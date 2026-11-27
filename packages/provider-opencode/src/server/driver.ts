@@ -814,6 +814,7 @@ export const OpenCodeDriver: ProviderDriver<
         ),
       checkProvider,
       checkUsageLimits,
+      recoverUsageOnInterval: true,
       enrichSnapshot: ({ settings, snapshot, publishSnapshot }) =>
         resolveMaintenance().pipe(
           Effect.flatMap((maintenanceCapabilities) =>
