@@ -13135,5 +13135,9 @@
   "d524901b60c8e30d": "Section colors",
   "d6b8c0afc4b07b6f": "Reset section colors to default",
   "214d2bdb892e8362": "Mark Working, Snoozed, and Settled threads with a colored icon beside their title, and color the lines of those headings.",
-  "6c8544e758399fb9": "color icon line border divider sidebar working snoozed settled heading"
+  "6c8544e758399fb9": "color icon line border divider sidebar working snoozed settled heading",
+  "d31fad30d9ae6fcd": "Continue in new thread",
+  "5196aa18d9e4a061": "Continues this thread with fewer tokens",
+  "dacae54602a07d9c": "Could not continue in a new thread",
+  "127c7d67711f57cf": "The new thread was created, but its data did not reach this client. Reconnect and open it from the sidebar."
 }

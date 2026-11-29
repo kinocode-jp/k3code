@@ -88,4 +88,23 @@ describe("buildThreadActionMenuItems", () => {
     const items = buildThreadActionMenuItems({ ...baseState, canRename: false });
     expect(items.filter((item) => item.disabled).map((item) => item.id)).toEqual(["rename"]);
   });
+
+  it.each([
+    { canHandOff: true, hasCompletedRun: true, offered: true },
+    { canHandOff: true, hasCompletedRun: false, offered: false },
+    { canHandOff: false, hasCompletedRun: true, offered: false },
+  ])(
+    "offers continuing in a new thread only with server support and a finished run: %o",
+    ({ canHandOff, hasCompletedRun, offered }) => {
+      const ids = buildThreadActionMenuItems({ ...baseState, canHandOff, hasCompletedRun }).map(
+        (item) => item.id,
+      );
+      expect(ids.includes("hand-off")).toBe(offered);
+    },
+  );
+
+  it("disables continuing in a new thread without permission", () => {
+    const items = buildThreadActionMenuItems({ ...baseState, canOperate: false, canHandOff: true });
+    expect(items.find((item) => item.id === "hand-off")?.disabled).toBe(true);
+  });
 });

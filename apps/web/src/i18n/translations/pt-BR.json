@@ -13117,5 +13117,9 @@
   "d524901b60c8e30d": "Cores das seções",
   "d6b8c0afc4b07b6f": "Redefinir as cores das seções",
   "214d2bdb892e8362": "Marcar conversas em andamento, adiadas e resolvidas com um ícone colorido ao lado do título e colorir as linhas desses títulos.",
-  "6c8544e758399fb9": "cor ícone linha borda divisor barra lateral seção título"
+  "6c8544e758399fb9": "cor ícone linha borda divisor barra lateral seção título",
+  "d31fad30d9ae6fcd": "Continuar em uma nova conversa",
+  "5196aa18d9e4a061": "Continua esta conversa usando menos tokens",
+  "dacae54602a07d9c": "Não foi possível continuar em uma nova conversa",
+  "127c7d67711f57cf": "A nova conversa foi criada, mas os dados dela não chegaram a este cliente. Reconecte e abra-a pela barra lateral."
 }

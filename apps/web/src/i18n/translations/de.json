@@ -13120,5 +13120,9 @@
   "d524901b60c8e30d": "Abschnittsfarben",
   "d6b8c0afc4b07b6f": "Abschnittsfarben auf Standard zurücksetzen",
   "214d2bdb892e8362": "Laufende, schlummernde und erledigte Threads mit einem farbigen Symbol neben dem Titel kennzeichnen und die Linien dieser Überschriften einfärben.",
-  "6c8544e758399fb9": "Farbe Symbol Linie Rahmen Trenner Seitenleiste Abschnitt Überschrift erledigt"
+  "6c8544e758399fb9": "Farbe Symbol Linie Rahmen Trenner Seitenleiste Abschnitt Überschrift erledigt",
+  "d31fad30d9ae6fcd": "In neuem Thread fortsetzen",
+  "5196aa18d9e4a061": "Setzt diesen Thread mit weniger Tokens fort",
+  "dacae54602a07d9c": "Fortsetzen in neuem Thread nicht möglich",
+  "127c7d67711f57cf": "Der neue Thread wurde erstellt, aber seine Daten haben diesen Client nicht erreicht. Verbinde dich neu und öffne ihn über die Seitenleiste."
 }

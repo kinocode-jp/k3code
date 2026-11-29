@@ -17,6 +17,15 @@ to retrieve saved messages and activity, including the remainder of a long item.
 constraint, you can still repeat it in your next message. A handoff is a budgeted selection, not an
 agent-written summary.
 
+## 新しいスレッドで続ける
+
+長くなったスレッドや、しばらく放置したスレッドは、スレッドの右クリック（スマホでは長押し）から
+**新しいスレッドで続ける**を選ぶと、同じタイトル・同じ作業フォルダの新しいスレッドで再開できます。
+新しいスレッドには、元の会話をまるごとではなく、上の決まりで選んだ履歴だけを引き継ぎます。選ばれ
+なかった部分は、エージェントが必要なときに元のスレッドから読みにいけます。元の会話を毎回読み直さずに
+済むので、古いスレッドをそのまま再開するより使うトークンが少なくなります。
+引き継ぐのは、最後に終わった依頼までです。元のスレッドはそのまま残ります。
+
 ## Context limits
 
 A handoff must leave room for existing provider context, your request and attachments, instructions,
