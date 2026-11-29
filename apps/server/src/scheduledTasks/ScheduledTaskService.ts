@@ -47,6 +47,7 @@ import * as Ref from "effect/Ref";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
+import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 
@@ -59,6 +60,7 @@ import { userFacingDispatchErrorMessage } from "../orchestration-v2/UserFacingEr
 import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as DueHint from "../scheduling/DueHint.ts";
+import * as K3RelayHookOrigin from "../relay/k3relay/K3RelayHookOrigin.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
 import { latestRootProviderFailure } from "@t3tools/shared/orchestrationV2ThreadError";
 import { isMissedFixedTimeRun, isSameSchedule, nextScheduledRunAt } from "./Schedule.ts";
@@ -135,11 +137,40 @@ export class ScheduledTaskWebhookOrigin extends Context.Reference<Effect.Effect<
   },
 ) {}
 
-/** 公開 URL の入口が変わったときに流れる。一覧を購読している画面に、新しい URL を出し直す。 */
-export class ScheduledTaskWebhookOriginChanges extends Context.Reference<Stream.Stream<void>>(
-  "t3/scheduledTasks/ScheduledTaskWebhookOriginChanges",
-  { defaultValue: () => Stream.empty },
-) {}
+/**
+ * 公開 URL の入口が変わったときに流れる。一覧を購読している画面に、新しい URL を出し直す。
+ * 一覧を読む前に購読できるよう、購読は Effect で始める。
+ */
+class ScheduledTaskWebhookOriginChanges extends Context.Reference<
+  Effect.Effect<Stream.Stream<void>, never, Scope.Scope>
+>("t3/scheduledTasks/ScheduledTaskWebhookOriginChanges", {
+  defaultValue: () => Effect.succeed(Stream.empty),
+}) {}
+
+/**
+ * 公開 URL の入口。T3 Connect の入口があれば、そちらを優先する。なければ K3 Relay の入口。
+ * K3 Relay の入口が変わったら、一覧を出し直す。
+ */
+export const layerWebhookOrigin = (t3ConnectBaseUrl: Effect.Effect<string | null>) =>
+  Layer.mergeAll(
+    Layer.effect(
+      ScheduledTaskWebhookOrigin,
+      Effect.map(K3RelayHookOrigin.K3RelayHookOrigin, (k3Relay) =>
+        Effect.gen(function* () {
+          const t3Connect = yield* t3ConnectBaseUrl;
+          return { relayHookBaseUrl: t3Connect ?? (yield* k3Relay.baseUrl) };
+        }),
+      ),
+    ),
+    Layer.effect(
+      ScheduledTaskWebhookOriginChanges,
+      Effect.map(K3RelayHookOrigin.K3RelayHookOrigin, (k3Relay) =>
+        Effect.map(k3Relay.subscribe, (subscription) =>
+          Stream.fromSubscription(subscription).pipe(Stream.as(undefined)),
+        ),
+      ),
+    ),
+  );
 
 class WebhookDeliverySkipped extends Schema.TaggedError<WebhookDeliverySkipped>()(
   "WebhookDeliverySkipped",
@@ -499,7 +530,7 @@ export const layer = Layer.effect(
     const secretRequests = yield* SecretRequests.SecretRequests;
     const scheduler = yield* Scheduler.Scheduler;
     const readWebhookOrigin = yield* ScheduledTaskWebhookOrigin;
-    const webhookOriginChanges = yield* ScheduledTaskWebhookOriginChanges;
+    const subscribeWebhookOriginChanges = yield* ScheduledTaskWebhookOriginChanges;
     const managedPolicy = yield* ManagedPolicy.ManagedPolicy;
     const webhookPolicyOrganization = ManagedPolicy.deniedBy(managedPolicy, "webhookTasks");
     // Existing webhook tasks stay stored but report why they do not run.
@@ -1433,6 +1464,7 @@ export const layer = Layer.effect(
         Effect.gen(function* () {
           // Subscribe before reading to buffer concurrent changes.
           const subscription = yield* PubSub.subscribe(changesPubSub);
+          const webhookOriginChanges = yield* subscribeWebhookOriginChanges;
           return Stream.concat(
             Stream.fromEffect(list()),
             Stream.merge(Stream.fromSubscription(subscription), webhookOriginChanges).pipe(

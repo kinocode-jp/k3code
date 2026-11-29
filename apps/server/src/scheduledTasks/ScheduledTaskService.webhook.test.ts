@@ -20,6 +20,7 @@ import * as Queue from "effect/Queue";
 import * as EffectScheduler from "effect/Scheduler";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import * as Tracer from "effect/Tracer";
 
@@ -30,6 +31,7 @@ import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
+import * as K3RelayHookOrigin from "../relay/k3relay/K3RelayHookOrigin.ts";
 import * as ScheduledTaskService from "./ScheduledTaskService.ts";
 import { renderWebhookPrompt } from "./webhookTemplate.ts";
 
@@ -173,6 +175,8 @@ const withService = <A, E>(
     readonly gate?: Deferred.Deferred<void>;
     readonly gateForTask?: (input: LaunchInput) => Deferred.Deferred<void> | undefined;
     readonly relayHookBaseUrl?: string;
+    /** 入口の参照（`ScheduledTaskWebhookOrigin` と変化）。参照なので層の型には出ない。 */
+    readonly webhookOrigin?: Layer.Layer<never>;
     readonly sql?: SqlClient.SqlClient;
     readonly workers?: Map<string, Effect.Effect<void>>;
     readonly policy?: ManagedPolicyDocument;
@@ -250,10 +254,11 @@ const withService = <A, E>(
             : Effect.succeed(value);
         },
       }),
-      Layer.succeed(
-        ScheduledTaskService.ScheduledTaskWebhookOrigin,
-        Effect.succeed({ relayHookBaseUrl: options.relayHookBaseUrl ?? null }),
-      ),
+      options.webhookOrigin ??
+        Layer.succeed(
+          ScheduledTaskService.ScheduledTaskWebhookOrigin,
+          Effect.succeed({ relayHookBaseUrl: options.relayHookBaseUrl ?? null }),
+        ),
       ManagedPolicy.layerTest(options.policy),
     );
     return yield* Effect.gen(function* () {
@@ -342,6 +347,65 @@ it.effect("gives webhook tasks a relay URL when the environment has a managed tu
       }),
     { relayHookBaseUrl: "https://relay.example.com/v1/hooks/0123456789abcdef" },
   ),
+);
+
+const T3_CONNECT_BASE = "https://relay.example.com/v1/hooks/0123456789abcdef";
+const K3_RELAY_BASE = "https://k3relay.example.com/h/abcdefghijklmnopqrstuvwxyz234567";
+
+const k3RelayOrigin = (
+  k3Relay: K3RelayHookOrigin.K3RelayHookOrigin["Service"],
+  t3Connect: { readonly value: string | null },
+) =>
+  ScheduledTaskService.layerWebhookOrigin(Effect.sync(() => t3Connect.value)).pipe(
+    Layer.provide(Layer.succeed(K3RelayHookOrigin.K3RelayHookOrigin, k3Relay)),
+  );
+
+it.effect("gives webhook tasks the K3 Relay URL, and prefers T3 Connect when it has one", () =>
+  Effect.gen(function* () {
+    const k3Relay = yield* K3RelayHookOrigin.make;
+    const t3Connect: { value: string | null } = { value: null };
+    yield* withService(
+      ({ service }) =>
+        Effect.gen(function* () {
+          const { task } = yield* service.upsert(yield* webhookTaskInput());
+          const suffix = `/scheduled-task%3Ahook/${task.webhook!.path.split("/").at(-1)}`;
+          assert.equal(task.webhook?.url, null);
+
+          yield* k3Relay.set(K3_RELAY_BASE);
+          const urlNow = Effect.map(service.list(), (listed) => listed.tasks[0]?.webhook?.url);
+          assert.equal(yield* urlNow, `${K3_RELAY_BASE}${suffix}`);
+
+          t3Connect.value = T3_CONNECT_BASE;
+          assert.equal(yield* urlNow, `${T3_CONNECT_BASE}${suffix}`);
+        }),
+      { webhookOrigin: k3RelayOrigin(k3Relay, t3Connect) },
+    );
+  }),
+);
+
+it.effect("sends the task list again when the K3 Relay URL changes", () =>
+  Effect.gen(function* () {
+    const k3Relay = yield* K3RelayHookOrigin.make;
+    yield* withService(
+      ({ service }) =>
+        Effect.gen(function* () {
+          yield* service.upsert(yield* webhookTaskInput());
+          const urls = yield* Queue.unbounded<string | null>();
+          yield* service.subscribeList().pipe(
+            Stream.runForEach((listed) => Queue.offer(urls, listed.tasks[0]?.webhook?.url ?? null)),
+            Effect.forkChild,
+          );
+          assert.equal(yield* Queue.take(urls), null);
+          yield* k3Relay.set(K3_RELAY_BASE);
+          assert.isTrue((yield* Queue.take(urls))?.startsWith(`${K3_RELAY_BASE}/`));
+          yield* k3Relay.set(K3_RELAY_BASE);
+          yield* k3Relay.set(null);
+          assert.equal(yield* Queue.take(urls), null);
+          assert.equal(yield* Queue.size(urls), 0);
+        }),
+      { webhookOrigin: k3RelayOrigin(k3Relay, { value: null }) },
+    );
+  }),
 );
 
 it.effect("answers not found for a wrong token or unknown hook without logging", () =>

@@ -125,7 +125,7 @@ its URL from the editor. Without one, the editor shows only the URL's path.
 
 T3 Connect がなくても、K3 Relay で公開 URL を作れます。**Settings → Sharing & access → K3 Relay** で
 **Webhooks through the relay** をオンにします（タスクの URL のそばの **Get a public URL through K3 Relay**
-からもオンにできます）。オンにすると、タスクの URL がリレーの URL（`https://<リレー>/h/…`）になります。
+からもオンにできます）。スマホでは、環境の設定の **K3 Relay** と、タスクの URL のそばから同じようにオンにできます。オンにすると、タスクの URL がリレーの URL（`https://<リレー>/h/…`）になります。
 T3 Connect の URL があるときは、そちらが優先されます。
 
 - **中身はリレーに見えます。** 端末からの接続と違い、Webhook は E2E で暗号化されません。送り手が送った

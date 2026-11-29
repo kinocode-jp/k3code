@@ -55,6 +55,9 @@ export function useK3RelayHostActions(environmentId: EnvironmentId) {
   return {
     setEnabled: (enabled: boolean) =>
       settle(updateSettings({ environmentId, input: { patch: { relay: { enabled } } } })),
+    /** 自動化の Webhook を、リレーの公開 URL で受けるか。 */
+    setWebhooks: (webhooks: boolean) =>
+      settle(updateSettings({ environmentId, input: { patch: { relay: { webhooks } } } })),
     setRelayUrl: (url: string) =>
       settle(updateSettings({ environmentId, input: { patch: { relay: { url } } } })),
     createOffer: (): K3RelayHostCall<K3RelayPairingOffer> =>

@@ -153,6 +153,12 @@ export interface RelayConfig {
   readonly hookPerMinute: number;
   readonly hookBytesPerMinutePerHost: number;
   readonly hookBytesPerMinute: number;
+  /** `/h/*` だけの IP ごとの枠。大きな送り手（GitHub など）の IP を、利用者全員で分け合うため緩い。 */
+  readonly hookPerMinutePerIp: number;
+  /** 全体と鍵ごとの枠は鍵が見つかったときだけ数えるので、でたらめな鍵の要求はここで抑える。 */
+  readonly hookMissesPerMinutePerIp: number;
+  /** 本文を読み終えるまでの締め切り。ゆっくり送って同時枠をふさがせない。 */
+  readonly hookBodyTimeoutMs: number;
 }
 
 export const DEFAULT_CONFIG: RelayConfig = {
@@ -266,6 +272,9 @@ export const DEFAULT_CONFIG: RelayConfig = {
   hookPerMinute: 600,
   hookBytesPerMinutePerHost: 16 * MIB,
   hookBytesPerMinute: 64 * MIB,
+  hookPerMinutePerIp: 1200,
+  hookMissesPerMinutePerIp: 60,
+  hookBodyTimeoutMs: 5_000,
 };
 
 type NumericKey = {
@@ -328,6 +337,9 @@ const NUMERIC_ENV: ReadonlyArray<readonly [NumericKey, string]> = [
   ["hookPerMinute", "HOOK_PER_MINUTE"],
   ["hookBytesPerMinutePerHost", "HOOK_BYTES_PER_MINUTE_PER_HOST"],
   ["hookBytesPerMinute", "HOOK_BYTES_PER_MINUTE"],
+  ["hookPerMinutePerIp", "HOOK_PER_MINUTE_PER_IP"],
+  ["hookMissesPerMinutePerIp", "HOOK_MISSES_PER_MINUTE_PER_IP"],
+  ["hookBodyTimeoutMs", "HOOK_BODY_TIMEOUT_MS"],
 ];
 
 export type RelayEnv = Readonly<Record<string, string | undefined>>;
@@ -394,6 +406,10 @@ export function loadConfig(env: RelayEnv): RelayConfig {
     );
   }
   if (!(config.egressBudgetBytes > 0)) throw new Error("EGRESS_BUDGET_BYTES must be > 0");
+  // ホスト（apps/server の webhookDelivery）は 1 MiB を超える本文を受けない。
+  if (!(config.hookMaxBodyBytes > 0) || config.hookMaxBodyBytes > MIB) {
+    throw new Error("HOOK_MAX_BODY_BYTES must be above 0 and at most 1048576");
+  }
   return config;
 }
 

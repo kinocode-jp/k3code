@@ -1,4 +1,5 @@
 import * as NodeCrypto from "node:crypto";
+import * as NodeHttp from "node:http";
 
 import { describe, expect, it } from "vite-plus/test";
 
@@ -51,6 +52,28 @@ const post = (
     ...(init.headers ? { headers: init.headers } : {}),
     ...(init.body === undefined ? {} : { body: init.body }),
   });
+
+/** 本文を `chunks` だけ送る（content-length なし）。`end` が false なら送り終えない。 */
+function chunkedPost(
+  relay: TestRelay,
+  path: string,
+  chunks: ReadonlyArray<string>,
+  end: boolean,
+): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const request = NodeHttp.request(
+      { host: "127.0.0.1", port: relay.port, path, method: "POST" },
+      (response) => {
+        response.resume();
+        resolve(response.statusCode ?? 0);
+        request.destroy();
+      },
+    );
+    request.on("error", reject);
+    for (const chunk of chunks) request.write(chunk);
+    if (end) request.end();
+  });
+}
 
 /** ホストの役: `session-open` を受けて data を張り、届いたフレームを返す。返事は `reply` を送る。 */
 async function serveOne(
@@ -240,6 +263,70 @@ describe("hook ingress", () => {
       );
       expect((await response).status).toBe(502);
     }));
+
+  it("counts unknown keys in their own per-IP window, never in the shared ones", () =>
+    withRelay(
+      { ...ON, hookPerMinute: 2, hookPerMinutePerKey: 2, hookMissesPerMinutePerIp: 3 },
+      async (relay) => {
+        const { control, key } = await hookHost(relay);
+        const statuses: number[] = [];
+        for (let index = 0; index < 5; index += 1) {
+          const random = NodeCrypto.randomBytes(20).toString("hex").slice(0, 32);
+          const guess = random.replace(/[^a-z2-7]/gu, "a");
+          statuses.push((await post(relay, `/h/${guess}/task/tok`, { body: "{}" })).status);
+        }
+        expect(statuses).toEqual([503, 503, 503, 429, 429]);
+        for (let index = 0; index < 2; index += 1) {
+          const response = post(relay, `/h/${key}/task${index}/tok`, { body: "{}" });
+          await serveOne(relay, control, { status: 202, outcome: "accepted", body: "{}" });
+          expect((await response).status).toBe(202);
+        }
+        expect((await post(relay, `/h/${key}/task9/tok`, { body: "{}" })).status).toBe(429);
+      },
+    ));
+
+  it("has its own per-IP window, apart from the one for sockets and the HTTP API", () =>
+    withRelay({ ...ON, preAuthPerMinutePerIp: 1, hookPerMinutePerIp: 3 }, async (relay) => {
+      const unknown = `/h/${"a".repeat(32)}/task/tok`;
+      const statuses: number[] = [];
+      for (let index = 0; index < 4; index += 1) {
+        statuses.push((await post(relay, unknown, { body: "{}" })).status);
+      }
+      expect(statuses).toEqual([503, 503, 503, 429]);
+    }));
+
+  it("closes the ingress when the host's control is replaced, and ends waiting deliveries", () =>
+    withRelay({ ...ON, hookTimeoutMs: 60_000 }, async (relay) => {
+      const { host, control, key } = await hookHost(relay);
+      const waiting = post(relay, `/h/${key}/task/tok`, { body: "{}" });
+      expect(await control.peer.json()).toMatchObject({ type: "session-open", kind: "hook" });
+      const replacement = await connectControl(relay, host);
+      expect((await waiting).status).toBe(503);
+      expect((await post(relay, `/h/${key}/task/tok`, { body: "{}" })).status).toBe(503);
+      await barrier(replacement);
+      expect(relay.relay.metrics.snapshot().hooks.results).toEqual({ offline: 2 });
+    }));
+
+  it("gives up on a body that arrives too slowly, and frees the slot", () =>
+    withRelay({ ...ON, hookBodyTimeoutMs: 50, hookMaxConcurrentPerHost: 1 }, async (relay) => {
+      const { control, key } = await hookHost(relay);
+      expect(await chunkedPost(relay, `/h/${key}/task/tok`, ['{"a":'], false)).toBe(408);
+      const response = post(relay, `/h/${key}/task/tok`, { body: "{}" });
+      await serveOne(relay, control, { status: 202, outcome: "accepted", body: "{}" });
+      expect((await response).status).toBe(202);
+    }));
+
+  it("holds chunked bodies to the per-minute byte limit too", () =>
+    withRelay({ ...ON, hookBytesPerMinutePerHost: 8 }, async (relay) => {
+      const { control, key } = await hookHost(relay);
+      expect(await chunkedPost(relay, `/h/${key}/task/tok`, ["12345", "67890"], true)).toBe(429);
+      await barrier(control);
+    }));
+
+  it("refuses a body limit above what the host accepts", () => {
+    expect(loadConfig({ HOOK_MAX_BODY_BYTES: "1048576" }).hookMaxBodyBytes).toBe(1048576);
+    expect(() => loadConfig({ HOOK_MAX_BODY_BYTES: "1048577" })).toThrow(/HOOK_MAX_BODY_BYTES/u);
+  });
 
   it("forwards only the headers a sender may set", () => {
     expect(

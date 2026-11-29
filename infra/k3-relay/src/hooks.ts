@@ -85,9 +85,9 @@ export class ByteWindow {
     return this.#recent(key).reduce((total, entry) => total + entry.bytes, 0);
   }
 
-  /** あと `bytes` 足しても上限に収まるか。記録はしない。 */
-  fits(key: string, bytes: number): boolean {
-    return this.used(key) + bytes <= this.max;
+  /** 上限まであと何バイト足せるか。記録はしない。 */
+  remaining(key: string): number {
+    return Math.max(0, this.max - this.used(key));
   }
 
   add(key: string, bytes: number): void {
