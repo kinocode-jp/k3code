@@ -132,6 +132,7 @@ object RelayNotify {
   }
 
   @Synchronized
+  @Suppress("ReturnCount") // 通知がオフ・開けない・作業状況、の場合ごとに抜ける。
   fun receive(context: Context, envelope: String) {
     val scheme = prefs(context).getString("scheme", null) ?: "k3code"
     if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return
@@ -273,6 +274,7 @@ object RelayNotify {
     }
   }
 
+  @Suppress("ReturnCount") // 形の崩れた欄ごとに null を返す。
   internal fun parseActivity(json: JSONObject?): RelayActivity? {
     if (json == null) return null
     val rows = json.optJSONArray("rows") ?: return null
