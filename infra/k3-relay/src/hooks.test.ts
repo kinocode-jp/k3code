@@ -5,7 +5,13 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { base64url } from "./bytes.ts";
 import { loadConfig, publicLimits } from "./config.ts";
-import { decodeHookFrame, encodeHookFrame, forwardedHookHeaders, hookIngressKey } from "./hooks.ts";
+import {
+  ByteWindow,
+  decodeHookFrame,
+  encodeHookFrame,
+  forwardedHookHeaders,
+  hookIngressKey,
+} from "./hooks.ts";
 import {
   barrier,
   connectControl,
@@ -59,10 +65,11 @@ function chunkedPost(
   path: string,
   chunks: ReadonlyArray<string>,
   end: boolean,
+  headers: Record<string, string> = {},
 ): Promise<number> {
   return new Promise((resolve, reject) => {
     const request = NodeHttp.request(
-      { host: "127.0.0.1", port: relay.port, path, method: "POST" },
+      { host: "127.0.0.1", port: relay.port, path, method: "POST", headers },
       (response) => {
         response.resume();
         resolve(response.statusCode ?? 0);
@@ -322,6 +329,103 @@ describe("hook ingress", () => {
       expect(await chunkedPost(relay, `/h/${key}/task/tok`, ["12345", "67890"], true)).toBe(429);
       await barrier(control);
     }));
+
+  it("ends waiting deliveries with 503 when the host sends hooks-close", () =>
+    withRelay({ ...ON, hookTimeoutMs: 60_000 }, async (relay) => {
+      const { control, key } = await hookHost(relay);
+      const waiting = post(relay, `/h/${key}/task/tok`, { body: "{}" });
+      expect(await control.peer.json()).toMatchObject({ type: "session-open", kind: "hook" });
+      await control.peer.send(JSON.stringify({ type: "hooks-close" }));
+      expect((await waiting).status).toBe(503);
+      expect(relay.relay.metrics.snapshot().hooks.results).toEqual({ offline: 1 });
+    }));
+
+  it("closes the connection when it answers before reading the body", () =>
+    withRelay(ON, async (relay) => {
+      const unknown = await post(relay, `/h/${"a".repeat(32)}/task/tok`, { body: "{}" });
+      expect(unknown.status).toBe(503);
+      expect(unknown.headers.get("connection")).toBe("close");
+      const empty = await post(relay, `/h/${"a".repeat(32)}/task/tok`, { method: "GET" });
+      expect(empty.status).toBe(503);
+      expect(empty.headers.get("connection")).not.toBe("close");
+    }));
+
+  it("keeps one sender IP from using up the shared count and byte limits", () =>
+    withRelay(
+      { ...ON, trustProxy: true, hookPerMinutePerIp: 3, hookBytesPerMinutePerIp: 8 },
+      async (relay) => {
+        const a = await hookHost(relay);
+        const b = await hookHost(relay);
+        const from = (ip: string) => ({ "x-forwarded-for": ip });
+        const deliver = async (target: typeof a, ip: string, body: string) => {
+          const response = post(relay, `/h/${target.key}/task/tok`, { body, headers: from(ip) });
+          await serveOne(relay, target.control, { status: 202, outcome: "accepted", body: "{}" });
+          return (await response).status;
+        };
+        expect(await deliver(a, "203.0.113.1", "1234")).toBe(202);
+        expect(await deliver(b, "203.0.113.1", "5678")).toBe(202);
+        const overBytes = await post(relay, `/h/${b.key}/task/tok`, {
+          body: "9",
+          headers: from("203.0.113.1"),
+        });
+        expect(overBytes.status).toBe(429);
+        expect(await deliver(b, "198.51.100.7", "1234")).toBe(202);
+        expect(
+          (
+            await post(relay, `/h/${a.key}/task/tok`, {
+              method: "GET",
+              headers: from("203.0.113.1"),
+            })
+          ).status,
+        ).toBe(429);
+        expect(await deliver(a, "198.51.100.7", "{}")).toBe(202);
+      },
+    ));
+
+  it("holds slow bodies to a per-IP slot, never to the shared ones", () =>
+    withRelay(
+      {
+        ...ON,
+        trustProxy: true,
+        hookMaxConcurrent: 1,
+        hookMaxConcurrentPerIp: 1,
+        hookBodyTimeoutMs: 1_000,
+      },
+      async (relay) => {
+        const a = await hookHost(relay);
+        const b = await hookHost(relay);
+        const slow = chunkedPost(relay, `/h/${a.key}/task/tok`, ['{"a":'], false, {
+          "x-forwarded-for": "203.0.113.1",
+        });
+        // 遅い本文が読まれ始めるまで、別の接続で 1 往復して待つ。
+        expect((await post(relay, `/h/${"a".repeat(32)}/task/tok`, { method: "GET" })).status).toBe(
+          503,
+        );
+        const second = await post(relay, `/h/${b.key}/task/tok`, {
+          method: "GET",
+          headers: { "x-forwarded-for": "203.0.113.1" },
+        });
+        expect(second.status).toBe(503);
+        const other = post(relay, `/h/${b.key}/task/tok`, {
+          body: "{}",
+          headers: { "x-forwarded-for": "198.51.100.7" },
+        });
+        await serveOne(relay, b.control, { status: 202, outcome: "accepted", body: "{}" });
+        expect((await other).status).toBe(202);
+        expect(await slow).toBe(408);
+      },
+    ));
+
+  it("reserves the expected bytes before reading, then settles on what arrived", () => {
+    let now = 0;
+    const window = new ByteWindow(60_000, 10, () => now);
+    const settle = window.reserve("host", 8);
+    expect(window.remaining("host")).toBe(2);
+    settle(3);
+    expect(window.remaining("host")).toBe(7);
+    now = 60_001;
+    expect(window.remaining("host")).toBe(10);
+  });
 
   it("refuses a body limit above what the host accepts", () => {
     expect(loadConfig({ HOOK_MAX_BODY_BYTES: "1048576" }).hookMaxBodyBytes).toBe(1048576);

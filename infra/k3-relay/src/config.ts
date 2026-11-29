@@ -148,12 +148,18 @@ export interface RelayConfig {
   readonly hookTimeoutMs: number;
   readonly hookMaxConcurrent: number;
   readonly hookMaxConcurrentPerHost: number;
+  /** 全体とホストごとの同時数は本文を読み終えてから取るので、読んでいる間はこれだけが抑える。 */
+  readonly hookMaxConcurrentPerIp: number;
   readonly hookPerMinutePerUrl: number;
   readonly hookPerMinutePerKey: number;
   readonly hookPerMinute: number;
   readonly hookBytesPerMinutePerHost: number;
   readonly hookBytesPerMinute: number;
-  /** `/h/*` だけの IP ごとの枠。大きな送り手（GitHub など）の IP を、利用者全員で分け合うため緩い。 */
+  readonly hookBytesPerMinutePerIp: number;
+  /**
+   * `/h/*` だけの IP ごとの枠（鍵が見つかった要求にも効く）。1 つの IP から全体の枠を使い切らせない
+   * よう全体より十分小さく、共有の IP の送り手（GitHub など）のために、鍵ごとの枠の 2 倍にしてある。
+   */
   readonly hookPerMinutePerIp: number;
   /** 全体と鍵ごとの枠は鍵が見つかったときだけ数えるので、でたらめな鍵の要求はここで抑える。 */
   readonly hookMissesPerMinutePerIp: number;
@@ -265,14 +271,16 @@ export const DEFAULT_CONFIG: RelayConfig = {
   hookIngress: false,
   hookMaxBodyBytes: MIB,
   hookTimeoutMs: 10_000,
-  hookMaxConcurrent: 16,
+  hookMaxConcurrent: 64,
   hookMaxConcurrentPerHost: 4,
+  hookMaxConcurrentPerIp: 8,
   hookPerMinutePerUrl: 60,
   hookPerMinutePerKey: 300,
-  hookPerMinute: 600,
+  hookPerMinute: 6000,
   hookBytesPerMinutePerHost: 16 * MIB,
-  hookBytesPerMinute: 64 * MIB,
-  hookPerMinutePerIp: 1200,
+  hookBytesPerMinute: 256 * MIB,
+  hookBytesPerMinutePerIp: 32 * MIB,
+  hookPerMinutePerIp: 600,
   hookMissesPerMinutePerIp: 60,
   hookBodyTimeoutMs: 5_000,
 };
@@ -332,11 +340,13 @@ const NUMERIC_ENV: ReadonlyArray<readonly [NumericKey, string]> = [
   ["hookTimeoutMs", "HOOK_TIMEOUT_MS"],
   ["hookMaxConcurrent", "HOOK_MAX_CONCURRENT"],
   ["hookMaxConcurrentPerHost", "HOOK_MAX_CONCURRENT_PER_HOST"],
+  ["hookMaxConcurrentPerIp", "HOOK_MAX_CONCURRENT_PER_IP"],
   ["hookPerMinutePerUrl", "HOOK_PER_MINUTE_PER_URL"],
   ["hookPerMinutePerKey", "HOOK_PER_MINUTE_PER_KEY"],
   ["hookPerMinute", "HOOK_PER_MINUTE"],
   ["hookBytesPerMinutePerHost", "HOOK_BYTES_PER_MINUTE_PER_HOST"],
   ["hookBytesPerMinute", "HOOK_BYTES_PER_MINUTE"],
+  ["hookBytesPerMinutePerIp", "HOOK_BYTES_PER_MINUTE_PER_IP"],
   ["hookPerMinutePerIp", "HOOK_PER_MINUTE_PER_IP"],
   ["hookMissesPerMinutePerIp", "HOOK_MISSES_PER_MINUTE_PER_IP"],
   ["hookBodyTimeoutMs", "HOOK_BODY_TIMEOUT_MS"],
