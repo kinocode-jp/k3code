@@ -13112,5 +13112,9 @@
   "d524901b60c8e30d": "Colores de sección",
   "d6b8c0afc4b07b6f": "Restablecer los colores de sección",
   "214d2bdb892e8362": "Marcar los hilos en curso, pospuestos y resueltos con un icono de color junto al título y colorear las líneas de esos encabezados.",
-  "6c8544e758399fb9": "color icono línea borde separador barra lateral sección encabezado"
+  "6c8544e758399fb9": "color icono línea borde separador barra lateral sección encabezado",
+  "d31fad30d9ae6fcd": "Continuar en un hilo nuevo",
+  "5196aa18d9e4a061": "Continúa este hilo con menos tokens",
+  "dacae54602a07d9c": "No se pudo continuar en un hilo nuevo",
+  "127c7d67711f57cf": "Se creó el hilo nuevo, pero sus datos no llegaron a este cliente. Vuelve a conectarte y ábrelo desde la barra lateral."
 }

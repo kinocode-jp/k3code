@@ -5794,5 +5794,9 @@
   "c1fd1a57d91464cf": "Arkivera alla…",
   "84ef37a4933bb484": "Ta bort alla…",
   "0eb0e3e0af2fae6b": "Inställningar för automatisk avklarning…",
-  "73bbf83b3a9088c5": "Visa avsnittet Pågående"
+  "73bbf83b3a9088c5": "Visa avsnittet Pågående",
+  "d31fad30d9ae6fcd": "Fortsätt i ny tråd",
+  "5196aa18d9e4a061": "Fortsätter tråden med färre tokens",
+  "dacae54602a07d9c": "Kunde inte fortsätta i en ny tråd",
+  "9a7cefff1ee9c19e": "Den nya tråden skapades, men den nådde inte den här enheten."
 }

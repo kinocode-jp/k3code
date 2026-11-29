@@ -5788,5 +5788,9 @@
   "c1fd1a57d91464cf": "Arquivar tudo…",
   "84ef37a4933bb484": "Excluir tudo…",
   "0eb0e3e0af2fae6b": "Configurações de resolução automática…",
-  "73bbf83b3a9088c5": "Mostrar a seção Em andamento"
+  "73bbf83b3a9088c5": "Mostrar a seção Em andamento",
+  "d31fad30d9ae6fcd": "Continuar em uma nova conversa",
+  "5196aa18d9e4a061": "Continua esta conversa usando menos tokens",
+  "dacae54602a07d9c": "Não foi possível continuar em uma nova conversa",
+  "9a7cefff1ee9c19e": "A nova conversa foi criada, mas não chegou a este dispositivo."
 }

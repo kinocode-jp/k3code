@@ -258,6 +258,12 @@ export interface ForkSideChatInput extends CommandMetadata {
   readonly title?: string;
 }
 
+export interface HandOffThreadInput extends CommandMetadata {
+  readonly sourceThreadId: ThreadId;
+  readonly targetThreadId: ThreadId;
+  readonly title: string;
+}
+
 export interface MergeThreadBackInput extends CommandMetadata {
   readonly sourceThreadId: ThreadId;
   readonly targetThreadId: ThreadId;
@@ -1147,6 +1153,23 @@ export const forkSideChat = Effect.fn("EnvironmentCommands.forkSideChat")(functi
     sourcePoint: { type: "latest_stable" },
     sideChat: true,
     ...(input.title === undefined ? {} : { title: input.title }),
+  });
+});
+
+/** 新しいスレッドで続ける。元の会話をまるごと複製せず、上限内で選んだ履歴だけを渡す。 */
+export const handOffThread = Effect.fn("EnvironmentCommands.handOffThread")(function* (
+  input: HandOffThreadInput,
+) {
+  return yield* dispatch({
+    type: "thread.fork",
+    commandId: yield* allocateCommandId(input),
+    createdBy: "user",
+    creationSource: input.creationSource ?? "web",
+    sourceThreadId: input.sourceThreadId,
+    targetThreadId: input.targetThreadId,
+    sourcePoint: { type: "latest_stable" },
+    compactContext: true,
+    title: input.title,
   });
 });
 

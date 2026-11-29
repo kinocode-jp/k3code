@@ -5788,5 +5788,9 @@
   "c1fd1a57d91464cf": "Archivar todo…",
   "84ef37a4933bb484": "Eliminar todo…",
   "0eb0e3e0af2fae6b": "Ajustes de resolución automática…",
-  "73bbf83b3a9088c5": "Mostrar la sección En curso"
+  "73bbf83b3a9088c5": "Mostrar la sección En curso",
+  "d31fad30d9ae6fcd": "Continuar en un hilo nuevo",
+  "5196aa18d9e4a061": "Continúa este hilo con menos tokens",
+  "dacae54602a07d9c": "No se pudo continuar en un hilo nuevo",
+  "9a7cefff1ee9c19e": "Se creó el hilo nuevo, pero no llegó a este dispositivo."
 }

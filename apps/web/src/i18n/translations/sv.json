@@ -13124,5 +13124,9 @@
   "d524901b60c8e30d": "Avsnittsfärger",
   "d6b8c0afc4b07b6f": "Återställ avsnittsfärger till standard",
   "214d2bdb892e8362": "Markera pågående, snoozade och avklarade trådar med en färgad ikon bredvid titeln och färglägg linjerna vid de rubrikerna.",
-  "6c8544e758399fb9": "färg ikon linje kant avdelare sidofält avsnitt rubrik"
+  "6c8544e758399fb9": "färg ikon linje kant avdelare sidofält avsnitt rubrik",
+  "d31fad30d9ae6fcd": "Fortsätt i ny tråd",
+  "5196aa18d9e4a061": "Fortsätter tråden med färre tokens",
+  "dacae54602a07d9c": "Kunde inte fortsätta i en ny tråd",
+  "127c7d67711f57cf": "Den nya tråden skapades, men dess data nådde inte den här klienten. Anslut igen och öppna den från sidofältet."
 }

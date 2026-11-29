@@ -5788,5 +5788,9 @@
   "c1fd1a57d91464cf": "Tout archiver…",
   "84ef37a4933bb484": "Tout supprimer…",
   "0eb0e3e0af2fae6b": "Réglages du règlement automatique…",
-  "73bbf83b3a9088c5": "Afficher la section En cours"
+  "73bbf83b3a9088c5": "Afficher la section En cours",
+  "d31fad30d9ae6fcd": "Continuer dans un nouveau fil",
+  "5196aa18d9e4a061": "Poursuit ce fil avec moins de jetons",
+  "dacae54602a07d9c": "Impossible de continuer dans un nouveau fil",
+  "9a7cefff1ee9c19e": "Le nouveau fil a été créé, mais il n’a pas atteint cet appareil."
 }

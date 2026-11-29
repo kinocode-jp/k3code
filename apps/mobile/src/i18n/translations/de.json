@@ -5794,5 +5794,9 @@
   "c1fd1a57d91464cf": "Alle archivieren…",
   "84ef37a4933bb484": "Alle löschen…",
   "0eb0e3e0af2fae6b": "Einstellungen für automatisches Erledigen…",
-  "73bbf83b3a9088c5": "Bereich für laufende Threads anzeigen"
+  "73bbf83b3a9088c5": "Bereich für laufende Threads anzeigen",
+  "d31fad30d9ae6fcd": "In neuem Thread fortsetzen",
+  "5196aa18d9e4a061": "Setzt diesen Thread mit weniger Tokens fort",
+  "dacae54602a07d9c": "Fortsetzen in neuem Thread nicht möglich",
+  "9a7cefff1ee9c19e": "Der neue Thread wurde erstellt, hat dieses Gerät aber nicht erreicht."
 }
