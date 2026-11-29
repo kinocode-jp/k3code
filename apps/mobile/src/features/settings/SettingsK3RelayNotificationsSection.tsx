@@ -11,7 +11,10 @@ import type { K3RelayNotificationPreferences } from "../../persistence/mobile-pr
 import { appAtomRegistry } from "../../state/atom-registry";
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
 import { supportsAgentAwarenessPush } from "../agent-awareness/capabilities";
-import { DEFAULT_K3_RELAY_NOTIFICATIONS } from "../agent-awareness/k3relayNotifications";
+import {
+  clearK3RelayActivityCards,
+  DEFAULT_K3_RELAY_NOTIFICATIONS,
+} from "../agent-awareness/k3relayNotifications";
 import { requestAgentNotificationPermission } from "../agent-awareness/notificationPermissions";
 import { SettingsSection } from "./components/SettingsSection";
 import { SettingsSwitchRow } from "./components/SettingsSwitchRow";
@@ -30,14 +33,17 @@ export function SettingsK3RelayNotificationsSection() {
   const supported = supportsAgentAwarenessPush();
   const loading = !AsyncResult.isSuccess(preferencesResult);
 
-  const save = (next: K3RelayNotificationPreferences) =>
-    Effect.runPromiseExit(
+  const save = (next: K3RelayNotificationPreferences) => {
+    // ホストは、次につながるまで設定の変更を知らないので、残ったカードはここで消す。
+    if (!next.enabled || next.activity === false) clearK3RelayActivityCards();
+    return Effect.runPromiseExit(
       saveMobilePreferences.run(appAtomRegistry, { k3relayNotifications: next }),
     ).then(async (saved) => {
       // The hosts connected now learn it at once, not at the next connection.
       await Effect.runPromise(resyncK3RelayNotifications);
       return saved;
     });
+  };
 
   const handleEnabledChange = async (enabled: boolean) => {
     if (enabled) {

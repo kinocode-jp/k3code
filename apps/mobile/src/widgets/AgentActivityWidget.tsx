@@ -69,7 +69,7 @@ export function AgentActivityWidget(
 
   // K3 Relay の作業状況（通知サービス拡張がホストごとに書く）を、ホストごとに 1 行で合算する。
   // アプリが見ていないホストか、アプリの公開より新しいときだけ、そのホストの行を入れ替える。
-  const now = environment.date?.getTime() ?? Date.now();
+  const now = environment.date instanceof Date ? environment.date.getTime() : Date.now();
   const appUpdatedAt = props.updatedAt ? Date.parse(props.updatedAt) : 0;
   const covered = props.coveredEnvironments ?? [];
   const hosts = (props.relayHosts ?? []).filter(

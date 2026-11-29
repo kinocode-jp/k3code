@@ -456,6 +456,15 @@ object AgentNotifications {
     )
   }
 
+  /** 端末で作業状況をオフにしたとき。ホストからの最後の状態を待たずに、すべてのカードを消す。 */
+  @Synchronized
+  fun clearRelayActivity(context: Context) {
+    relayPrefs(context).edit().clear().apply()
+    val manager = manager(context)
+    manager.activeNotifications.filter { it.tag == RELAY_ACTIVITY_TAG }
+      .forEach { manager.cancel(it.tag, it.id) }
+  }
+
   @Synchronized
   fun dismissRelay(context: Context, environmentId: String) {
     relayPrefs(context).edit().putBoolean("dismissed:$environmentId", true).apply()
