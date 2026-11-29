@@ -9,14 +9,17 @@ import { ClientSettingsPatch } from "@t3tools/contracts/settings";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { AsyncResult, type AtomRegistry } from "effect/reactivity";
+import { managedCapabilityDenial } from "@t3tools/client-runtime/contract-labels";
 import { useNavigate } from "@tanstack/react-router";
-import { T, useGT } from "gt-react";
+import { T, useGT, useMessages } from "gt-react";
 import { useContext, useEffect, useRef, useState } from "react";
 
 import { isElectron } from "../../env";
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { updateClientSettings } from "../../hooks/useSettings";
 import { legacyImportRestart, legacyImportRun, legacyImportScan } from "../../state/legacyImport";
+import { isWindowsPlatform } from "../../lib/utils";
+import { usePrimaryManagedPolicy } from "../../state/managedPolicy";
 import { previewBridge } from "../preview/previewBridge";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { Button } from "../ui/button";
@@ -141,13 +144,18 @@ export function LegacyImportDialog({
   const restartAbortRef = useRef<AbortController | null>(null);
   const navigate = useNavigate();
   const [browserSignInsAvailable, setBrowserSignInsAvailable] = useState(false);
+  const messages = useMessages();
+  const cookieImportDenied =
+    managedCapabilityDenial(usePrimaryManagedPolicy(), "browserCookieImport", messages) !==
+    undefined;
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- aborts any pending restart wait when the dialog unmounts
   useEffect(() => () => restartAbortRef.current?.abort(), []);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- このデスクトップに T3 Code のアプリ内ブラウザの cookie があるかを、開くたびに読み直す
   useEffect(() => {
-    if (!open || !previewBridge) return;
+    // T3 Code の取り込み元は Windows だけ。ほかでは全ブラウザを調べる処理を走らせない。
+    if (!open || !previewBridge || !isWindowsPlatform(navigator.platform)) return;
     let cancelled = false;
     void previewBridge
       .listBrowserImportSources()
@@ -256,9 +264,12 @@ export function LegacyImportDialog({
   const done = outcome._tag === "done" || outcome._tag === "restarting";
 
   // ブラウザのログインはこのデスクトップで取り込むので、web やリモートの画面には出さない。
+  // 押すと案内が閉じるので、履歴などの取り込みを済ませたあとか、取り込むものがないときだけ出す。
   const browserSignIns =
     previewBridge !== null &&
     browserSignInsAvailable &&
+    !cookieImportDenied &&
+    (done || available.length === 0) &&
     !busy &&
     !(outcome._tag === "done" && outcome.restartRequired) ? (
       <div className="flex items-start justify-between gap-3 rounded-md border border-border/60 px-3 py-2.5">
