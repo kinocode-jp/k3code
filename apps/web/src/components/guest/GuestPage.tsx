@@ -319,10 +319,15 @@ function GuestSession({ shareId }: { readonly shareId: string }) {
           const event = parseGuestStreamEvent(data);
           if (event === null) return;
           dispatch(event);
-          if (event.type === "ended") source.close();
+          if (event.type === "ended") {
+            source.close();
+            transport.endSession();
+          }
         },
         onError: (closed) => {
-          if (closed) setRejected(true);
+          if (!closed) return;
+          setRejected(true);
+          transport.endSession();
         },
       },
     );

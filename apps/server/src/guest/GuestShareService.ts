@@ -162,8 +162,11 @@ export interface GuestRelayRoute {
  * 依存できない。代わりに接続のほうが、作られたときにこれを取り付ける。
  */
 export interface GuestRelayLink {
-  /** リレーにつながっていて、ネットワークからの接続が許されているときの経路。ほかは null。 */
-  readonly route: Effect.Effect<GuestRelayRoute | null>;
+  /**
+   * リレーにつながっていて、ネットワークからの接続が許されているときの経路。つながっているが
+   * 「暗号化した非公開の経路だけ」の設定で使えないときは `"transport-policy"`。ほかは null。
+   */
+  readonly route: Effect.Effect<GuestRelayRoute | "transport-policy" | null>;
   /** 端末鍵に期限つきの grant を出し、リレーに登録する。出せないときは null。 */
   readonly registerGuest: (input: {
     readonly publicKey: Uint8Array;
@@ -379,8 +382,10 @@ const make = Effect.gen(function* () {
     });
 
   let relayLink: GuestRelayLink | undefined;
-  const relayRoute: Effect.Effect<GuestRelayRoute | null> = Effect.suspend(() =>
-    relayLink === undefined ? Effect.succeed(null) : relayLink.route,
+  const relayRouteState: Effect.Effect<GuestRelayRoute | "transport-policy" | null> =
+    Effect.suspend(() => (relayLink === undefined ? Effect.succeed(null) : relayLink.route));
+  const relayRoute = relayRouteState.pipe(
+    Effect.map((state) => (state === null || state === "transport-policy" ? null : state)),
   );
   /** この経路が、今もゲストを通すか。Connect のホスト名か、つながっている K3 Relay か。 */
   const routeServes = (host: string) =>
@@ -454,22 +459,22 @@ const make = Effect.gen(function* () {
     return { thread, share };
   });
 
-  /** 共有がまだ有効か。閉じた・置き換えた・保管した・期限が切れたものは null。 */
-  const liveShare = Effect.fn("GuestShareService.liveShare")(
-    function* (threadId: ThreadId, shareId: GuestShareId) {
-      const { thread } = yield* orchestrator.getThreadRecords(threadId, []);
-      const share = thread.guestShare;
-      const now = DateTime.toEpochMillis(yield* DateTime.now);
-      return share &&
-        share.id === shareId &&
-        thread.archivedAt === null &&
-        thread.deletedAt === null &&
-        now < Date.parse(share.expiresAt)
-        ? share
-        : null;
-    },
-    Effect.orElseSucceed(() => null),
-  );
+  /**
+   * 共有の今の状態。閉じた・置き換えた・保管した・消したものは `ended`。読めなかったときは
+   * 失敗のまま返すので、呼ぶ側は「終わった」と取り違えない。
+   */
+  const relayShareState = Effect.fn("GuestShareService.relayShareState")(function* (
+    threadId: ThreadId,
+    shareId: GuestShareId,
+  ) {
+    const { thread } = yield* orchestrator.getThreadRecords(threadId, []);
+    const share = thread.guestShare;
+    if (!share || share.id !== shareId || thread.archivedAt !== null || thread.deletedAt !== null) {
+      return "ended" as const;
+    }
+    const now = DateTime.toEpochMillis(yield* DateTime.now);
+    return now < Date.parse(share.expiresAt) ? ("live" as const) : ("expired" as const);
+  });
 
   const revokeRelayGuest = Effect.fn("GuestShareService.revokeRelayGuest")(function* (
     shareId: GuestShareId,
@@ -487,21 +492,15 @@ const make = Effect.gen(function* () {
     Effect.suspend(() => {
       if (watchedRelayShares.has(shareId)) return Effect.void;
       watchedRelayShares.add(shareId);
-      return liveShare(threadId, shareId).pipe(
+      // 読めなかった周期は、生きているものとして次の周期で読み直す。
+      return relayShareState(threadId, shareId).pipe(
+        Effect.orElseSucceed(() => "unreadable" as const),
         Effect.repeat({
           schedule: Schedule.spaced(ACCESS_RECHECK_INTERVAL),
-          until: (share) => share === null,
+          until: (state) => state === "ended" || state === "expired",
         }),
-        Effect.andThen(
-          Effect.gen(function* () {
-            const { thread } = yield* orchestrator.getThreadRecords(threadId, []);
-            const expired =
-              thread.guestShare?.id === shareId &&
-              DateTime.toEpochMillis(yield* DateTime.now) >=
-                Date.parse(thread.guestShare.expiresAt);
-            if (!expired) yield* revokeRelayGuest(shareId);
-          }).pipe(Effect.ignore),
-        ),
+        Effect.flatMap((state) => (state === "ended" ? revokeRelayGuest(shareId) : Effect.void)),
+        Effect.ignore,
         Effect.ensuring(Effect.sync(() => watchedRelayShares.delete(shareId))),
         Effect.forkIn(layerScope),
         Effect.asVoid,
@@ -528,7 +527,10 @@ const make = Effect.gen(function* () {
       .pipe(Effect.orElseSucceed(() => []));
     for (const candidate of shares) {
       if ((yield* guestDeviceKey(candidate.shareId)).deviceId !== deviceId) continue;
-      if ((yield* liveShare(candidate.threadId, candidate.shareId)) === null) return null;
+      const state = yield* relayShareState(candidate.threadId, candidate.shareId).pipe(
+        Effect.orElseSucceed(() => "unreadable" as const),
+      );
+      if (state !== "live") return null;
       // 再起動の後も、終わったら取り消しを送れるように見張り直す。
       yield* watchRelayShare(candidate.threadId, candidate.shareId);
       return candidate satisfies GuestRelayDevice;
@@ -542,7 +544,11 @@ const make = Effect.gen(function* () {
     }
     // Connect が使えるならそれを、なければつながっている K3 Relay を使う。
     const connect = yield* connectHostname;
-    const relay = connect === null ? yield* relayRoute : null;
+    const relayState = connect === null ? yield* relayRouteState : null;
+    if (relayState === "transport-policy") {
+      return yield* new GuestShareCreateError({ reason: "relay_transport_policy" });
+    }
+    const relay = relayState;
     const host = connect ?? (relay === null ? null : guestRelayRoute(relay.hostId));
     if (host === null) {
       return yield* new GuestShareCreateError({ reason: "connect_unavailable" });
@@ -554,6 +560,30 @@ const make = Effect.gen(function* () {
     const shareId = GuestShareId.make(base64UrlEncode(yield* random.randomBytes(SHARE_ID_BYTES)));
     const now = yield* DateTime.now;
     const expiresAt = DateTime.formatIso(DateTime.add(now, { milliseconds: GUEST_SHARE_TTL_MS }));
+    // K3 Relay では、鍵と grant を先に用意する。出せなければ何も変えずに断り、今のリンクも残す。
+    const relayIssued =
+      relay === null
+        ? null
+        : yield* Effect.gen(function* () {
+            const key = yield* guestDeviceKey(shareId);
+            const grant = yield* Effect.suspend(() =>
+              relayLink === undefined
+                ? Effect.succeed(null)
+                : relayLink.registerGuest({
+                    publicKey: key.publicKey,
+                    expiresAt: Date.parse(expiresAt),
+                  }),
+            );
+            if (grant === null || grant.alg !== "ed25519") {
+              return yield* new GuestShareCreateError({ reason: "connect_unavailable" });
+            }
+            return { key, grant: { ...grant, alg: "ed25519" as const } };
+          });
+    // 共有を開けなかったら、先に出した grant も取り消す。
+    const abandon = <E>(error: E) =>
+      (relayIssued === null ? Effect.void : revokeRelayGuest(shareId)).pipe(
+        Effect.andThen(Effect.fail(error)),
+      );
     yield* orchestrator
       .dispatch({
         type: "thread.guest-share.open",
@@ -563,38 +593,28 @@ const make = Effect.gen(function* () {
         host,
         expiresAt,
       })
-      .pipe(Effect.mapError(() => new GuestShareCreateError({ reason: "thread_unavailable" })));
+      .pipe(
+        Effect.catch(() => abandon(new GuestShareCreateError({ reason: "thread_unavailable" }))),
+      );
     const { thread } = yield* orchestrator
       .getThreadRecords(input.threadId, [])
-      .pipe(Effect.mapError(() => new GuestShareCreateError({ reason: "read_failed" })));
+      .pipe(Effect.catch(() => abandon(new GuestShareCreateError({ reason: "read_failed" }))));
     if (!thread.guestShare || thread.guestShare.id !== shareId) {
-      return yield* new GuestShareCreateError({ reason: "changed" });
+      return yield* abandon(new GuestShareCreateError({ reason: "changed" }));
     }
     // 置き換えた共有のゲストの端末は、もうどの共有にも結びつかない。リレーにも伝える。
     if (previous && isGuestRelayRoute(previous.host)) yield* revokeRelayGuest(previous.id);
     const credential = yield* signInvite(shareId);
-    if (relay === null) {
+    if (relay === null || relayIssued === null) {
       return { url: `https://${host}/guest#${credential}`, share: thread.guestShare };
-    }
-    const key = yield* guestDeviceKey(shareId);
-    const grant = yield* Effect.suspend(() =>
-      relayLink === undefined
-        ? Effect.succeed(null)
-        : relayLink.registerGuest({
-            publicKey: key.publicKey,
-            expiresAt: Date.parse(thread.guestShare!.expiresAt),
-          }),
-    );
-    if (grant === null || grant.alg !== "ed25519") {
-      return yield* new GuestShareCreateError({ reason: "connect_unavailable" });
     }
     yield* watchRelayShare(thread.id, shareId);
     const fragment = encodeFragment({
       v: 1,
       relayUrl: relay.relayUrl,
       hostIdentityKey: base64UrlEncode(relay.hostIdentityKey),
-      deviceSeed: base64UrlEncode(key.seed),
-      grant: { ...grant, alg: "ed25519" },
+      deviceSeed: base64UrlEncode(relayIssued.key.seed),
+      grant: relayIssued.grant,
       invite: credential,
     });
     return { url: `${relayPageUrl}#${fragment}`, share: thread.guestShare };

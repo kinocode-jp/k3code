@@ -408,6 +408,8 @@ describe("GuestPage", () => {
     const requests: Array<string> = [];
     const accepted: Array<number> = [];
     let joined = false;
+    let ended = 0;
+    let sendToStream: ((data: string) => void) | undefined;
     const transport: GuestTransport = {
       fetch: async (path) => {
         requests.push(path);
@@ -418,6 +420,9 @@ describe("GuestPage", () => {
           joined = true;
           return Response.json({ token: "session-token" });
         }
+        if (path.startsWith(GUEST_RENDER_ROUTE)) {
+          return new Response("<script>drawChart()</script>", { status: 200 });
+        }
         return new Response(null, { status: 204 });
       },
       openEvents: (path, { onMessage }) => {
@@ -425,6 +430,7 @@ describe("GuestPage", () => {
         const frames = path.startsWith(GUEST_COMMAND_OUTPUT_ROUTE)
           ? [finalOutput]
           : opening([run("run-1", 1, "completed")], items).map((event) => encodeEvent(event));
+        if (!path.startsWith(GUEST_COMMAND_OUTPUT_ROUTE)) sendToStream = onMessage;
         queueMicrotask(() => {
           for (const data of frames) onMessage(data);
         });
@@ -435,7 +441,10 @@ describe("GuestPage", () => {
       assetsVersion: () => 0,
       openAsset: () => {},
       fileHref: undefined,
-      loadRender: async () => ({ url: "blob:guest-render", release: () => {} }),
+      rendersHtml: false,
+      endSession: () => {
+        ended += 1;
+      },
       acceptRedeem: async (response) => {
         accepted.push(response.status);
       },
@@ -454,14 +463,23 @@ describe("GuestPage", () => {
     await expect.element(screen.getByText("All checks pass.")).toBeVisible();
     expect(accepted).toEqual([200]);
     expect(requests).toContain(`/api/guest/stream?share=${SHARE_ID}`);
-    // HTML の描画は、通信が渡す URL（K3 Relay では blob:）を、同じ sandbox の iframe に入れる。
+    // K3 Relay では HTML を描画せず、使えないことを伝えて、ソースを見せる。
     await expect
-      .element(screen.getByTitle("Chart"))
-      .toHaveAttribute("src", expect.stringMatching(/^blob:guest-render#/));
+      .element(
+        screen.getByText("HTML previews are not available through this link.", { exact: false }),
+      )
+      .toBeVisible();
     await expect
-      .element(screen.getByTitle("Chart"))
-      .toHaveAttribute("sandbox", "allow-scripts allow-forms allow-popups allow-downloads");
+      .element(screen.getByLabelText("Chart"))
+      .toHaveTextContent("<script>drawChart()</script>");
+    expect(document.querySelector("iframe")).toBeNull();
     expect(pageFetch).not.toHaveBeenCalled();
     expect(pageEvents).not.toHaveBeenCalled();
+
+    // 共有が終わったら、通信に伝える（K3 Relay では、タブに覚えたリンクを消す）。
+    expect(ended).toBe(0);
+    sendToStream?.(encodeEvent({ type: "ended" }));
+    await expect.element(screen.getByText("This link has ended")).toBeVisible();
+    expect(ended).toBe(1);
   });
 });

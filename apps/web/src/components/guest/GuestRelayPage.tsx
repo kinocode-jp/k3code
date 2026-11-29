@@ -48,6 +48,12 @@ function writeSavedLink(link: SavedLink) {
   } catch {}
 }
 
+function clearSavedLink() {
+  try {
+    sessionStorage.removeItem(SAVED_LINK_KEY);
+  } catch {}
+}
+
 /** アドレス欄の断片を一度だけ読み、すぐ消す。新しいリンクなら、前のセッションは使わない。 */
 function takeRelayLink(): (SavedLink & { readonly link: GuestRelayLinkFragment }) | null {
   let fromHash = "";
@@ -100,6 +106,7 @@ export function GuestRelayPage() {
             tunnel: opened.transport,
             session: taken.session,
             onSession: (session) => writeSavedLink({ fragment: taken.fragment, session }),
+            onEnded: clearSavedLink,
           }),
         });
       },

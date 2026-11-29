@@ -9163,7 +9163,6 @@
   "e4e91d155cb6a9b4": "Barre latérale classique (regrouper par projet)",
   "f079556d67367fe7": "Affiche les fils des dossiers sur deux lignes : le titre, puis la branche, la pull request et l’agent.",
   "ac1e5c94d1ad3c6a": "Lignes de dossier sur deux lignes",
-  "9ae293971d93c819": "Partagez un fil avec un invité qui le suit en direct dans un navigateur et envoie des messages que vous approuvez. Connectez-vous à T3 Connect pour utiliser les liens invités.",
   "0aa5406ac4d7f7c7": "Liens invités",
   "f0e853acd2006d53": "Environnements associés",
   "8c6d7decd12b3be8": "Exécutez des workflows en plusieurs étapes à partir des fichiers du dossier workflows du répertoire K3 de ce serveur. Ouvrez-les depuis la palette de commandes. Tant que c'est désactivé, rien dans ce dossier ne s'exécute ; les exécutions attendent sa réactivation.",
@@ -9176,16 +9175,6 @@
   "9c2f647882522302": "Les machines sélectionnées utilisent des modes de retour des agents différents.",
   "31bbf7bf8c0a5279": "Retours des agents",
   "d52b3d6bf9f2a013": "Mixte",
-  "ec7623deed751c05": [
-    "Partagez un fil avec un invité qui le suit en direct dans un navigateur et envoie des messages que vous approuvez. Nécessite T3 Connect : connectez-vous et associez cette machine dans",
-    " ",
-    {
-      "t": "Link",
-      "i": 1,
-      "c": "Partage et accès"
-    },
-    ". La désactivation arrête tous les liens invités."
-  ],
   "bff0033ea41eb38e": [
     "Permet aux agents d’ici de travailler sur vos autres machines, et aux leurs de travailler ici. Activez l’option sur chaque machine, puis associez-les dans",
     " ",
@@ -13125,5 +13114,21 @@
   "5275093391a4828c": "Ouverture d’une connexion chiffrée...",
   "f4181541bcaac67c": "La connexion à l’ordinateur du propriétaire a été perdue",
   "9f4fc73f8ce6d38f": "Impossible de joindre l’ordinateur du propriétaire",
-  "05a6248dea180e7e": "L’ordinateur du propriétaire est peut-être hors ligne, ou le lien a pris fin."
+  "05a6248dea180e7e": "L’ordinateur du propriétaire est peut-être hors ligne, ou le lien a pris fin.",
+  "13c7285b8a1be506": "Les liens invités via K3 Relay nécessitent que cette machine accepte les connexions par tous les chemins. « Transports privés uniquement » est activé.",
+  "375fcf009cf0f10f": "Modifier les connexions réseau",
+  "07834e05e7b9a320": "Les aperçus HTML ne sont pas disponibles avec ce lien. Vous pouvez lire le code source ou l'enregistrer.",
+  "861b4e83d656a7b4": "Enregistrer comme fichier",
+  "e944c3f3997ec60a": "Impossible de charger le code source HTML.",
+  "42c705c4ee78958b": "Partagez un fil avec un invité qui le suit en direct dans un navigateur et envoie des messages que vous approuvez. Connectez-vous à T3 Connect ou activez K3 Relay pour utiliser les liens invités.",
+  "49b85f8d3fcead77": [
+    "Partagez un fil avec un invité qui le suit en direct dans un navigateur et envoie des messages que vous approuvez. Nécessite T3 Connect ou K3 Relay : configurez-en un dans",
+    " ",
+    {
+      "t": "Link",
+      "i": 1,
+      "c": "Partage et accès"
+    },
+    ". La désactivation arrête tous les liens invités."
+  ]
 }

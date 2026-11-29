@@ -9162,7 +9162,6 @@
   "e4e91d155cb6a9b4": "Barra lateral sem graça (agrupar por projeto)",
   "f079556d67367fe7": "Mostra as threads das pastas em duas linhas: o título e, abaixo, o branch, o pull request e o agente.",
   "ac1e5c94d1ad3c6a": "Linhas de pasta em duas linhas",
-  "9ae293971d93c819": "Compartilhe uma thread com um convidado que a acompanha ao vivo no navegador e envia mensagens que você aprova. Entre no T3 Connect para usar links de convidado.",
   "0aa5406ac4d7f7c7": "Links de convidado",
   "f0e853acd2006d53": "Ambientes vinculados",
   "8c6d7decd12b3be8": "Execute workflows de várias etapas a partir de arquivos na pasta workflows da pasta K3 deste servidor. Abra-os pela paleta de comandos. Enquanto estiver desativado, nada dessa pasta é executado; as execuções aguardam até que seja ativado novamente.",
@@ -9175,16 +9174,6 @@
   "9c2f647882522302": "As máquinas selecionadas usam modos diferentes de feedback dos agentes.",
   "31bbf7bf8c0a5279": "Feedback dos agentes",
   "d52b3d6bf9f2a013": "Misto",
-  "ec7623deed751c05": [
-    "Compartilhe uma thread com um convidado que a acompanha ao vivo no navegador e envia mensagens que você aprova. Requer T3 Connect: entre e vincule esta máquina em",
-    " ",
-    {
-      "t": "Link",
-      "i": 1,
-      "c": "Compartilhamento"
-    },
-    ". Desativar encerra todos os links de convidado."
-  ],
   "bff0033ea41eb38e": [
     "Permite que os agentes daqui trabalhem nas suas outras máquinas, e os delas aqui. Ative em cada máquina e depois vincule-as em",
     " ",
@@ -13125,5 +13114,21 @@
   "5275093391a4828c": "Abrindo uma conexão criptografada...",
   "f4181541bcaac67c": "A conexão com o computador do proprietário foi perdida",
   "9f4fc73f8ce6d38f": "Não foi possível acessar o computador do proprietário",
-  "05a6248dea180e7e": "O computador do proprietário pode estar offline ou o link pode ter expirado."
+  "05a6248dea180e7e": "O computador do proprietário pode estar offline ou o link pode ter expirado.",
+  "13c7285b8a1be506": "Links de convidado pelo K3 Relay exigem que esta máquina aceite conexões por qualquer caminho. \"Somente transportes privados\" está ativado.",
+  "375fcf009cf0f10f": "Alterar conexões de rede",
+  "07834e05e7b9a320": "Prévias de HTML não estão disponíveis por este link. Você pode ler o código-fonte ou salvá-lo.",
+  "861b4e83d656a7b4": "Salvar como arquivo",
+  "e944c3f3997ec60a": "Não foi possível carregar o código-fonte HTML.",
+  "42c705c4ee78958b": "Compartilhe uma thread com um convidado que a acompanha ao vivo no navegador e envia mensagens que você aprova. Entre no T3 Connect ou ative o K3 Relay para usar links de convidado.",
+  "49b85f8d3fcead77": [
+    "Compartilhe uma thread com um convidado que a acompanha ao vivo no navegador e envia mensagens que você aprova. Requer T3 Connect ou K3 Relay: configure um em",
+    " ",
+    {
+      "t": "Link",
+      "i": 1,
+      "c": "Compartilhamento"
+    },
+    ". Desativar encerra todos os links de convidado."
+  ]
 }

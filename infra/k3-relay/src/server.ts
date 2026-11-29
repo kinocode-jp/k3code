@@ -1513,7 +1513,7 @@ class RelayServer implements Relay {
     if (!verifyGrantSignature(grant, host.hk)) return reply("invalid-grant");
     if (
       !this.store.hasGrant(control.hostId, grant.deviceId) &&
-      this.store.grantCount(control.hostId) >= this.#config.maxGrantsPerHost
+      this.store.liveGrantCount(control.hostId, this.#now()) >= this.#config.maxGrantsPerHost
     ) {
       return reply("limit");
     }

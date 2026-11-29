@@ -29,12 +29,14 @@ export interface GuestTransport {
   readonly openAsset: (path: string, name: string) => void;
   /** ファイルを保存するリンクの URL。リンクにできないとき（K3 Relay）は undefined。 */
   readonly fileHref: ((path: string) => string) | undefined;
-  /** HTML の描画を iframe に入れる URL。読み込みが終わったら `release` する。 */
-  readonly loadRender: (
-    path: string,
-  ) => Promise<{ readonly url: string; readonly release: () => void }>;
+  /**
+   * HTML の描画を iframe で見せられるか。K3 Relay では見せず、ソースを出す（`GuestHtmlRender`）。
+   */
+  readonly rendersHtml: boolean;
   /** redeem に成功した答え。K3 Relay では本文のトークンを覚える。 */
   readonly acceptRedeem: (response: Response) => Promise<void>;
+  /** 共有が終わった。K3 Relay では、タブに覚えたリンクとセッションを消す。 */
+  readonly endSession: () => void;
 }
 
 export const directGuestTransport: GuestTransport = {
@@ -52,8 +54,9 @@ export const directGuestTransport: GuestTransport = {
     window.open(path, "_blank", "noopener,noreferrer");
   },
   fileHref: (path) => path,
-  loadRender: (path) => Promise.resolve({ url: path, release: () => {} }),
+  rendersHtml: true,
   acceptRedeem: () => Promise.resolve(),
+  endSession: () => {},
 };
 
 export const GuestTransportContext = createContext<GuestTransport>(directGuestTransport);
@@ -89,6 +92,7 @@ export const makeGuestRelayTransport = (input: {
   readonly tunnel: Pick<ConnectionTransport, "fetch" | "eventSourceConstructor">;
   readonly session: string | null;
   readonly onSession: (token: string) => void;
+  readonly onEnded?: () => void;
 }): GuestTransport => {
   let token = input.session;
   const relayFetch = (request: RequestInfo | URL, init?: RequestInit) =>
@@ -162,19 +166,13 @@ export const makeGuestRelayTransport = (input: {
         })
         .catch(() => {});
     },
-    loadRender: async (path) => {
-      const response = await relayFetch(path);
-      if (!response.ok) throw new Error(`The render request failed with ${response.status}.`);
-      const url = URL.createObjectURL(
-        new Blob([await response.arrayBuffer()], { type: "text/html" }),
-      );
-      return { url, release: () => URL.revokeObjectURL(url) };
-    },
+    rendersHtml: false,
     acceptRedeem: async (response) => {
       const body = decodeRedeem(await response.json().catch(() => null));
       if (Option.isNone(body)) throw new Error("The host did not return a guest session.");
       token = body.value.token;
       input.onSession(token);
     },
+    endSession: () => input.onEnded?.(),
   };
 };

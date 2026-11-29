@@ -493,6 +493,28 @@ const make = Effect.gen(function* () {
     );
 
   /**
+   * 署名した取り消しを control で送る。control が切れている間は HTTP で送る。リレーの記録は
+   * 助言で、ホストはその端末をすでに断っている。
+   */
+  const sendRevocation = (
+    hostId: string,
+    revocation: { readonly deviceId: string; readonly issuedAt: number; readonly sig: string },
+  ) =>
+    Effect.suspend(() => {
+      if (controlWriter !== undefined) {
+        return Effect.ignore(controlWriter({ type: "revoke", ...revocation }));
+      }
+      if (endpoints === undefined) return Effect.void;
+      return http
+        .execute(
+          HttpClientRequest.post(`${endpoints.http}/v1/grants/revoke`).pipe(
+            HttpClientRequest.bodyJsonUnsafe({ hostId, ...revocation }),
+          ),
+        )
+        .pipe(Effect.ignore);
+    });
+
+  /**
    * The relay admits anonymous pairing connections while its window is open. QR pairing and an
    * introduction each need it until their claim arrives, so it stays open while either does.
    */
@@ -1765,18 +1787,7 @@ const make = Effect.gen(function* () {
     yield* grantOutbox.drop(deviceId);
     yield* forgetRelayHandlesOf(deviceId);
     yield* notifier.unregister(deviceId);
-    if (controlWriter !== undefined) {
-      yield* Effect.ignore(controlWriter({ type: "revoke", ...revocation }));
-    } else if (endpoints !== undefined) {
-      // The relay's copy is advisory; the host ledger already refuses the device.
-      yield* http
-        .execute(
-          HttpClientRequest.post(`${endpoints.http}/v1/grants/revoke`).pipe(
-            HttpClientRequest.bodyJsonUnsafe({ hostId: keys.hostId, ...revocation }),
-          ),
-        )
-        .pipe(Effect.ignore);
-    }
+    yield* sendRevocation(keys.hostId, revocation);
     yield* auth.revokeRelayDevice(deviceId).pipe(Effect.mapError(() => relayError("internal")));
     // Closing a session removes it from the map, so take the list first.
     const live = [...sessions.values()].filter((session) => session.deviceId === deviceId);
@@ -1849,13 +1860,8 @@ const make = Effect.gen(function* () {
     route: Effect.gen(function* () {
       const view = yield* Ref.get(connection);
       const settings = yield* currentSettings;
-      if (
-        !policyAllowed ||
-        view.status !== "connected" ||
-        settings.remoteTransportPolicy !== "any"
-      ) {
-        return null;
-      }
+      if (!policyAllowed || view.status !== "connected") return null;
+      if (settings.remoteTransportPolicy !== "any") return "transport-policy" as const;
       const keys = yield* hostKeys;
       return { hostId: keys.hostId, relayUrl: settings.relay.url, hostIdentityKey: keys.publicKey };
     }).pipe(Effect.orElseSucceed(() => null)),
@@ -1889,7 +1895,7 @@ const make = Effect.gen(function* () {
         const keys = yield* hostKeys;
         const now = yield* Clock.currentTimeMillis;
         const revocation = yield* signRevocation({ hostIdentitySeed: keys.seed, deviceId, now });
-        yield* sendControl({ type: "revoke", ...revocation });
+        yield* sendRevocation(keys.hostId, revocation);
         const live = [...guestSessions.values()].filter((session) => session.deviceId === deviceId);
         for (const session of live) yield* session.close("revoked");
       },

@@ -9167,7 +9167,6 @@
   "e4e91d155cb6a9b4": "Schlichte Seitenleiste (nach Projekt gruppieren)",
   "f079556d67367fe7": "Ordner-Threads zweizeilig anzeigen: den Titel, darunter Branch, Pull Request und Agent.",
   "ac1e5c94d1ad3c6a": "Zweizeilige Ordnerzeilen",
-  "9ae293971d93c819": "Teile einen Thread mit einem Gast, der ihn live im Browser verfolgt und Nachrichten sendet, die du genehmigst. Melde dich bei T3 Connect an, um Gastlinks zu nutzen.",
   "0aa5406ac4d7f7c7": "Gastlinks",
   "f0e853acd2006d53": "Verknüpfte Umgebungen",
   "8c6d7decd12b3be8": "Führe mehrstufige Workflows aus Dateien im Ordner workflows des K3-Home dieses Servers aus. Öffne sie über die Befehlspalette. Solange es aus ist, läuft nichts aus diesem Ordner; Läufe warten, bis es wieder an ist.",
@@ -9180,16 +9179,6 @@
   "9c2f647882522302": "Die ausgewählten Rechner verwenden unterschiedliche Modi für Agenten-Feedback.",
   "31bbf7bf8c0a5279": "Agenten-Feedback",
   "d52b3d6bf9f2a013": "Gemischt",
-  "ec7623deed751c05": [
-    "Teile einen Thread mit einem Gast, der ihn live im Browser verfolgt und Nachrichten sendet, die du genehmigst. Erfordert T3 Connect: Melde dich an und verknüpfe diesen Rechner unter",
-    " ",
-    {
-      "t": "Link",
-      "i": 1,
-      "c": "Freigabe & Zugriff"
-    },
-    ". Beim Ausschalten werden alle Gastlinks beendet."
-  ],
   "bff0033ea41eb38e": [
     "Lass Agenten hier auf deinen anderen Rechnern arbeiten und deren Agenten hier. Schalte es für jeden Rechner ein und verknüpfe sie dann unter",
     " ",
@@ -13128,5 +13117,21 @@
   "5275093391a4828c": "Verschlüsselte Verbindung wird geöffnet...",
   "f4181541bcaac67c": "Die Verbindung zum Computer des Besitzers wurde unterbrochen",
   "9f4fc73f8ce6d38f": "Der Computer des Besitzers ist nicht erreichbar",
-  "05a6248dea180e7e": "Der Computer des Besitzers ist möglicherweise offline oder der Link ist abgelaufen."
+  "05a6248dea180e7e": "Der Computer des Besitzers ist möglicherweise offline oder der Link ist abgelaufen.",
+  "13c7285b8a1be506": "Gastlinks über K3 Relay erfordern, dass dieser Rechner Verbindungen über alle Wege annimmt. „Nur private Übertragungswege“ ist aktiviert.",
+  "375fcf009cf0f10f": "Netzwerkverbindungen ändern",
+  "07834e05e7b9a320": "HTML-Vorschauen sind über diesen Link nicht verfügbar. Du kannst den Quelltext lesen oder speichern.",
+  "861b4e83d656a7b4": "Als Datei speichern",
+  "e944c3f3997ec60a": "Der HTML-Quelltext konnte nicht geladen werden.",
+  "42c705c4ee78958b": "Teile einen Thread mit einem Gast, der ihn live im Browser verfolgt und Nachrichten sendet, die du genehmigst. Melde dich bei T3 Connect an oder aktiviere K3 Relay, um Gastlinks zu nutzen.",
+  "49b85f8d3fcead77": [
+    "Teile einen Thread mit einem Gast, der ihn live im Browser verfolgt und Nachrichten sendet, die du genehmigst. Erfordert T3 Connect oder K3 Relay: Richte eines davon ein unter",
+    " ",
+    {
+      "t": "Link",
+      "i": 1,
+      "c": "Freigabe & Zugriff"
+    },
+    ". Beim Ausschalten werden alle Gastlinks beendet."
+  ]
 }

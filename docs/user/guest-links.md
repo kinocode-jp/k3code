@@ -10,11 +10,18 @@ Guest links are a beta. Turn on **Settings → Labs → Guest links** for the ma
 thread. They also need [T3 Connect](./remote-access.md): sign in and link that machine, because the
 link points at its T3 Connect address. The machine must stay online while the guest uses it.
 
-T3 Connect がないときは、K3 Relay でも共有できます。そのマシンが K3 Relay につながっていて、
-**ネットワークからの接続**で「すべての経路を許す」になっている必要があります。リンクはゲスト用の
-ページ（`https://kinocode-jp.github.io/k3code/guest/`）を開き、ゲストのブラウザーとあなたのマシンの
-間を暗号化してつなぎます。リレーには中身が見えません。ゲストが読み直しても同じタブなら入り直せますが、
-別のブラウザーやタブでは開けません。
+Without T3 Connect, you can share through K3 Relay instead. The machine must be connected to K3
+Relay, and **Private transports only** in **Settings → Sharing & access** must be off. The link opens
+the guest page at `https://kinocode-jp.github.io/k3code/guest/`, which connects the guest's browser
+to your machine with end-to-end encryption, so the relay cannot read the thread. Reloading the page
+in the same tab takes the guest back in; another browser or tab cannot open the link. Through K3
+Relay, visuals the agent published show as their HTML source, which the guest can save as a file,
+instead of rendering.
+
+The guest page keeps the link and the guest's session for that tab until the share ends. Its address,
+`kinocode-jp.github.io`, is shared with every other GitHub Pages site of the `kinocode-jp` account,
+so a page from one of those sites opened in the same tab could read them.
+
 While the setting is off, every guest link on that machine stops working; links that have not
 expired work again when you turn it back on.
 
@@ -27,9 +34,9 @@ expired work again when you turn it back on.
    message, and **Send** includes them.
 
 Choose **Stop sharing** to end the link at once. Archiving the thread, creating a new link, or
-unlinking the machine from T3 Connect also ends it. K3 Relay のリンクは、マシンが K3 Relay から
-切れている間は使えず、つながり直すとまた使えます。 The mobile app can send, dismiss, and stop
-sharing too.
+unlinking the machine from T3 Connect also ends it. A K3 Relay link stops working while the machine
+is disconnected from K3 Relay and works again when it reconnects. The mobile app can send, dismiss,
+and stop sharing too.
 
 ## What the guest sees
 

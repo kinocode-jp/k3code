@@ -9181,7 +9181,6 @@
   "e4e91d155cb6a9b4": "Boring sidebar (group by project)",
   "f079556d67367fe7": "Show folder threads on two lines: the title, then the branch, pull request, and agent.",
   "ac1e5c94d1ad3c6a": "Two-line folder rows",
-  "9ae293971d93c819": "Share a thread with a guest who watches it live in a browser and sends messages you approve. Sign in to T3 Connect to use guest links.",
   "0aa5406ac4d7f7c7": "Guest links",
   "f0e853acd2006d53": "Linked environments",
   "8c6d7decd12b3be8": "Run multi-step workflows from files in the workflows folder of this server's K3 home. Open them from the command palette. While off, nothing in that folder runs; runs wait until it is on again.",
@@ -9194,16 +9193,6 @@
   "9c2f647882522302": "The selected machines use different agent feedback modes.",
   "31bbf7bf8c0a5279": "Agent feedback",
   "d52b3d6bf9f2a013": "Mixed",
-  "ec7623deed751c05": [
-    "Share a thread with a guest who watches it live in a browser and sends messages you approve. Needs T3 Connect: sign in and link this machine in",
-    " ",
-    {
-      "t": "Link",
-      "i": 1,
-      "c": "Sharing & access"
-    },
-    ". Turning it off stops every guest link."
-  ],
   "bff0033ea41eb38e": [
     "Let agents here work on your other machines, and theirs here. Turn it on for each machine, then link them in",
     " ",
@@ -13143,5 +13132,21 @@
   "5275093391a4828c": "Opening an encrypted connection...",
   "f4181541bcaac67c": "The connection to the owner's computer was lost",
   "9f4fc73f8ce6d38f": "Could not reach the owner's computer",
-  "05a6248dea180e7e": "The owner's computer may be offline or the link may have ended."
+  "05a6248dea180e7e": "The owner's computer may be offline or the link may have ended.",
+  "13c7285b8a1be506": "Guest links through K3 Relay need this machine to accept connections over every route. Private transports only is on.",
+  "375fcf009cf0f10f": "Change network connections",
+  "07834e05e7b9a320": "HTML previews are not available through this link. You can read the source or save it.",
+  "861b4e83d656a7b4": "Save as file",
+  "e944c3f3997ec60a": "Could not load the HTML source.",
+  "42c705c4ee78958b": "Share a thread with a guest who watches it live in a browser and sends messages you approve. Sign in to T3 Connect or turn on K3 Relay to use guest links.",
+  "49b85f8d3fcead77": [
+    "Share a thread with a guest who watches it live in a browser and sends messages you approve. Needs T3 Connect or K3 Relay: set one up in",
+    " ",
+    {
+      "t": "Link",
+      "i": 1,
+      "c": "Sharing & access"
+    },
+    ". Turning it off stops every guest link."
+  ]
 }
