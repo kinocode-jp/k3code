@@ -6,6 +6,7 @@ import type { RelayAgentActivityAggregateState } from "@t3tools/contracts/relay"
 import {
   AGENT_ACTIVITY_WIDGET_STALE_AFTER_MS,
   agentActivityWidgetTimeline,
+  relayHostsFromAppGroup,
   withRelayHosts,
 } from "./agentActivityWidgetTimeline";
 
@@ -101,5 +102,19 @@ describe("agentActivityWidgetTimeline", () => {
       agentActivityWidgetTimeline({ kind: "snapshot", aggregate: null }, now)[0]?.props.text
         ?.active["9"],
     ).toBe("9 active");
+  });
+
+  it("拡張が App Group に書いたホストの状態を読み、形の合わないものは捨てる", () => {
+    const host = {
+      env: "env-2",
+      label: "Studio Mac",
+      ts: now,
+      active: 1,
+      attention: 0,
+      phases: ["running"],
+      thread: "thread-x",
+    };
+    expect(relayHostsFromAppGroup({ "env-2": host, broken: { env: "env-3" } })).toEqual([host]);
+    expect(relayHostsFromAppGroup(null)).toEqual([]);
   });
 });

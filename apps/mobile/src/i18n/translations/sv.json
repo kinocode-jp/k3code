@@ -3636,6 +3636,7 @@
   "f202da9755317b87": "Agentstatus",
   "84290e2468fa8b1e": "Visar en pågående avisering för varje värd medan agenter arbetar.",
   "7fc88c07a5a28aca": "Uppdaterar widgeten ”Agent Activity” medan agenter arbetar.",
+  "4d7aee0b65897172": "Kräver Android 13 eller senare.",
   "9ddc5a1e3ae7dc5d": "Enhetsaviseringar",
   "3f5506ebb3736478": "Liveuppdateringar från agenter",
   "54c35365b4a741c4": "Pågående agentaktivitet",

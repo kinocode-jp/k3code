@@ -3637,6 +3637,7 @@
   "f202da9755317b87": "Agent activity",
   "84290e2468fa8b1e": "Keeps an ongoing notification for each host while agents work.",
   "7fc88c07a5a28aca": "Updates the Agent Activity widget while agents work.",
+  "4d7aee0b65897172": "Requires Android 13 or later.",
   "9ddc5a1e3ae7dc5d": "Device Notifications",
   "3f5506ebb3736478": "Agent Live Updates",
   "54c35365b4a741c4": "Ongoing Agent Activity",

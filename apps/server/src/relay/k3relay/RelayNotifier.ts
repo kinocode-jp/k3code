@@ -10,8 +10,10 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as PubSub from "effect/PubSub";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
+import * as Stream from "effect/Stream";
 import { HttpClient, HttpClientRequest } from "effect/http";
 
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
@@ -109,6 +111,8 @@ export class RelayNotifier extends Context.Service<
     readonly notifyIntroduction: Effect.Effect<ReadonlyArray<RelayNotifyDelivery>>;
     /** 作業状況を望む、登録済みの端末。ホストで通知が切られていれば空。 */
     readonly activityDeviceIds: Effect.Effect<ReadonlyArray<string>>;
+    /** 作業状況を望んで登録した端末の ID。RelayActivityWatcher が、すぐに今の状態を送る。 */
+    readonly activityRegistrations: Stream.Stream<string>;
     /** 作業状況の集約を 1 台に送る。間引きは呼ぶ側（RelayActivityWatcher）が受け持つ。 */
     readonly sendActivity: (
       deviceId: string,
@@ -135,6 +139,7 @@ const make = Effect.gen(function* () {
   const filePath = path.join(relayStateDirectory(config.stateDir, path), "notify.json");
   const lock = yield* Semaphore.make(1);
   const lastTest = new Map<string, number>();
+  const activityRegistrations = yield* PubSub.unbounded<string>();
 
   const load = Effect.gen(function* () {
     if (!(yield* fs.exists(filePath))) return new Map<string, RegisteredDevice>();
@@ -201,6 +206,7 @@ const make = Effect.gen(function* () {
         return save;
       }),
     );
+    if (next.kinds.activity) yield* PubSub.publish(activityRegistrations, deviceId);
     return yield* statusOf(next);
   });
 
@@ -321,6 +327,7 @@ const make = Effect.gen(function* () {
         .filter((device) => device.kinds.activity)
         .map((device) => device.deviceId);
     }),
+    activityRegistrations: Stream.fromPubSub(activityRegistrations),
     sendActivity: Effect.fn("RelayNotifier.sendActivity")(function* (deviceId, input) {
       const device = devices.get(deviceId);
       if (device === undefined) return "not-registered" as const;

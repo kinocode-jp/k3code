@@ -4,8 +4,16 @@ import { m, type MessageResolver } from "../i18n/messages";
 import {
   agentActivityWidgetTimeline,
   type AgentActivityWidgetSource,
+  relayHostsFromAppGroup,
   withRelayHosts,
 } from "./agentActivityWidgetTimeline";
+
+/** 通知サービス拡張（NotificationService.swift の K3RelayActivityStore）が書くキー。 */
+const RELAY_HOSTS_KEY = "k3relay.activity.v1";
+
+interface ExpoWidgetsSharedStorage {
+  getSharedDictionary?(key: string): unknown;
+}
 
 let last: { readonly source: AgentActivityWidgetSource; readonly publishedAt: number } | null =
   null;
@@ -29,14 +37,15 @@ async function updateTimeline(
   publishedAt: number,
   resolve: MessageResolver,
 ) {
-  if (!requireOptionalNativeModule("ExpoWidgets")) return;
+  const native = requireOptionalNativeModule<ExpoWidgetsSharedStorage>("ExpoWidgets");
+  if (!native) return;
   const { default: widget } = await import("./AgentActivityWidget");
-  // 通知サービス拡張が K3 Relay の push から書いたホストの状態は、ここで引き継ぐ。
-  const current = await widget.getTimeline().catch(() => []);
+  // 通知サービス拡張が K3 Relay の push から書いたホストの状態は、timeline ではなく App Group の
+  // 元の値から作る（timeline を読んでから書くまでに拡張が書いた分を、消さないため）。
   widget.updateTimeline(
     withRelayHosts(
       agentActivityWidgetTimeline(source, publishedAt, resolve),
-      current.at(-1)?.props.relayHosts,
+      relayHostsFromAppGroup(native.getSharedDictionary?.(RELAY_HOSTS_KEY)),
     ),
   );
 }

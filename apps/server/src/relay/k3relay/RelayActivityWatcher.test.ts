@@ -9,12 +9,16 @@ import {
 } from "@t3tools/contracts";
 import { NOTIFY_ACTIVITY_MAX_ROWS } from "@t3tools/shared/notify";
 import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
 
 import {
   ACTIVITY_MIN_INTERVAL_MS,
+  ACTIVITY_REFRESH_MS,
   buildRelayActivity,
+  deliverRelayActivity,
   makeActivityThrottle,
 } from "./RelayActivityWatcher.ts";
+import type { RelayNotifyDelivery } from "./RelayNotifier.ts";
 
 const PROJECT_ID = ProjectId.make("project");
 const STARTED = "2026-11-29T12:00:00.000Z";
@@ -147,6 +151,31 @@ describe("作業状況の集約", () => {
     expect(built.activity.rows).toHaveLength(NOTIFY_ACTIVITY_MAX_ROWS);
   });
 
+  it("サブエージェントの承認待ちを、親のスレッドの待ちとして数える", () => {
+    const built = buildRelayActivity({
+      environmentId: EnvironmentId.make("env"),
+      startedAt,
+      now: startedAt + 60_000,
+      projects: [{ id: PROJECT_ID, title: "Project" }],
+      threads: [shell("parent")],
+      pendingSubagentRequests: new Map([
+        [
+          "parent",
+          {
+            requestId: RuntimeRequestId.make("child-request"),
+            updatedAt: at(2_000),
+            waitsForInput: false,
+          },
+        ],
+      ]),
+    });
+    expect(built.activity).toEqual({
+      active: 0,
+      attention: 1,
+      rows: [{ thread: "parent", phase: "waiting_for_approval" }],
+    });
+  });
+
   it("作業が無ければ、件数 0 で行も無い（端末は常時表示の通知を消す）", () => {
     expect(build([shell("idle", { status: "idle" })])).toEqual({
       threadId: undefined,
@@ -156,35 +185,124 @@ describe("作業状況の集約", () => {
   });
 });
 
+const LIVE = { active: 1, attention: 0, rows: [{ thread: "t", phase: "running" as const }] };
+const IDLE = { active: 0, attention: 0, rows: [] };
+
 describe("端末ごとの間引き", () => {
   it("同じ状態は送らず、変わっても最短の間隔まで待たせ、その時刻を返す", () => {
     const throttle = makeActivityThrottle();
     const devices = ["phone", "tablet"];
     expect(throttle.nextAllowedAt(devices, 0)).toBeNull();
-    expect(throttle.plan(devices, "a", 0)).toEqual({ send: devices, retryAt: null });
-    for (const device of devices) throttle.record(device, "a", 0);
+    expect(throttle.plan(devices, "a", IDLE, 0)).toEqual({ send: devices, retryAt: null });
+    for (const device of devices) throttle.record(device, "a", 0, true);
 
-    expect(throttle.plan(devices, "a", 1_000)).toEqual({ send: [], retryAt: null });
+    expect(throttle.plan(devices, "a", IDLE, 1_000)).toEqual({ send: [], retryAt: null });
     expect(throttle.nextAllowedAt(devices, 1_000)).toBe(ACTIVITY_MIN_INTERVAL_MS);
-    expect(throttle.plan(devices, "b", 1_000)).toEqual({
+    expect(throttle.plan(devices, "b", IDLE, 1_000)).toEqual({
       send: [],
       retryAt: ACTIVITY_MIN_INTERVAL_MS,
     });
-    expect(throttle.plan(devices, "b", ACTIVITY_MIN_INTERVAL_MS)).toEqual({
+    expect(throttle.plan(devices, "b", IDLE, ACTIVITY_MIN_INTERVAL_MS)).toEqual({
       send: devices,
       retryAt: null,
     });
   });
 
-  it("新しく望んだ端末にはすぐ送り、望まなくなった端末は忘れる", () => {
+  it("作業が続く間は、同じ状態でも送り直しの間隔で送る", () => {
     const throttle = makeActivityThrottle();
-    throttle.record("phone", "a", 0);
+    throttle.record("phone", "a", 0, true);
+    expect(throttle.plan(["phone"], "a", LIVE, 60_000)).toEqual({
+      send: [],
+      retryAt: ACTIVITY_REFRESH_MS,
+    });
+    expect(throttle.plan(["phone"], "a", LIVE, ACTIVITY_REFRESH_MS)).toEqual({
+      send: ["phone"],
+      retryAt: null,
+    });
+    // 作業が無ければ、送り直さない。
+    expect(throttle.plan(["phone"], "a", IDLE, ACTIVITY_REFRESH_MS)).toEqual({
+      send: [],
+      retryAt: null,
+    });
+  });
+
+  it("届かなかった状態は覚えず、間隔を倍にしながらやり直す", () => {
+    const throttle = makeActivityThrottle();
+    throttle.record("phone", "a", 0, true);
+    expect(throttle.record("phone", "b", 20_000, false)).toBe(20_000 + ACTIVITY_MIN_INTERVAL_MS);
+    expect(throttle.plan(["phone"], "b", IDLE, 25_000).send).toEqual([]);
+    expect(throttle.plan(["phone"], "b", IDLE, 30_000).send).toEqual(["phone"]);
+    expect(throttle.record("phone", "b", 30_000, false)).toBe(
+      30_000 + 2 * ACTIVITY_MIN_INTERVAL_MS,
+    );
+    // 届いている状態に戻ったなら、送らなくてよい。
+    expect(throttle.plan(["phone"], "a", IDLE, 60_000).send).toEqual([]);
+  });
+
+  it("新しく望んだ端末にはすぐ送り、望まなくなった端末と登録し直した端末は忘れる", () => {
+    const throttle = makeActivityThrottle();
+    throttle.record("phone", "a", 0, true);
     expect(throttle.nextAllowedAt(["phone", "tablet"], 1_000)).toBeNull();
-    expect(throttle.plan(["phone", "tablet"], "a", 1_000)).toEqual({
+    expect(throttle.plan(["phone", "tablet"], "a", IDLE, 1_000)).toEqual({
       send: ["tablet"],
       retryAt: null,
     });
     throttle.retain([]);
-    expect(throttle.plan(["phone"], "a", 2_000)).toEqual({ send: ["phone"], retryAt: null });
+    expect(throttle.plan(["phone"], "a", IDLE, 2_000)).toEqual({ send: ["phone"], retryAt: null });
+    throttle.record("phone", "a", 2_000, true);
+    throttle.forget("phone");
+    expect(throttle.nextAllowedAt(["phone"], 3_000)).toBeNull();
+    expect(throttle.plan(["phone"], "a", IDLE, 3_000).send).toEqual(["phone"]);
   });
+});
+
+describe("作業状況を送る", () => {
+  const finished = {
+    threadId: undefined,
+    activity: { active: 0, attention: 0, rows: [] },
+    recheckAt: null,
+  };
+
+  it.effect("最後の 0 件が送れなかったら、間隔をあけて送り直す", () =>
+    Effect.gen(function* () {
+      const throttle = makeActivityThrottle();
+      const responses: RelayNotifyDelivery[] = ["failed", "sent"];
+      const sent: Array<{ readonly deviceId: string; readonly activity: unknown }> = [];
+      const send = (deviceId: string, input: { readonly activity: unknown }) =>
+        Effect.sync(() => {
+          sent.push({ deviceId, activity: input.activity });
+          return responses.shift() ?? "sent";
+        });
+      const deliver = (now: number) =>
+        deliverRelayActivity({ throttle, deviceIds: ["phone"], built: finished, now, send });
+
+      const retryAt = yield* deliver(0);
+      expect(retryAt).toBe(ACTIVITY_MIN_INTERVAL_MS);
+      expect(yield* deliver(1_000)).toBe(ACTIVITY_MIN_INTERVAL_MS);
+      expect(sent).toHaveLength(1);
+
+      expect(yield* deliver(ACTIVITY_MIN_INTERVAL_MS)).toBeNull();
+      expect(sent).toEqual([
+        { deviceId: "phone", activity: finished.activity },
+        { deviceId: "phone", activity: finished.activity },
+      ]);
+      // 届いたあとは、同じ状態を送らない。
+      expect(yield* deliver(ACTIVITY_MIN_INTERVAL_MS * 3)).toBeNull();
+      expect(sent).toHaveLength(2);
+    }),
+  );
+
+  it.effect("作業が続いて届いたら、送り直しの時刻に見直す", () =>
+    Effect.gen(function* () {
+      const throttle = makeActivityThrottle();
+      const retryAt = yield* deliverRelayActivity({
+        throttle,
+        deviceIds: ["phone"],
+        built: { threadId: "t", activity: LIVE, recheckAt: null },
+        now: 0,
+        send: () => Effect.succeed("sent" as const),
+      });
+      expect(retryAt).toBe(ACTIVITY_REFRESH_MS);
+    }),
+  );
 });

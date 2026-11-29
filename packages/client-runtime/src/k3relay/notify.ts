@@ -232,16 +232,47 @@ export class K3RelayNotificationSource extends Context.Service<
   { readonly current: Effect.Effect<K3RelayNotificationChoice | null> }
 >()("@t3tools/client-runtime/k3relay/notify/K3RelayNotificationSource") {}
 
-const sameKinds = (left: K3RelayNotifyKinds | null, right: K3RelayNotifyKinds) =>
+// 古いホストは作業状況（`activity`）を知らず、状態に返さない。無いものは比べない（毎回の登録し直しを避ける）。
+const sameKinds = (
+  left: K3RelayNotifyKinds | null,
+  right: K3RelayNotifyKinds,
+  hostKnowsActivity: boolean,
+) =>
   left !== null &&
   left.approval === right.approval &&
   left.input === right.input &&
   left.completed === right.completed &&
   left.failed === right.failed &&
-  left.activity === right.activity;
+  (!hostKnowsActivity || left.activity === right.activity);
+
+const reportsActivityKind = (json: unknown) => {
+  const kinds = typeof json === "object" && json !== null ? Reflect.get(json, "kinds") : null;
+  return (
+    typeof kinds === "object" &&
+    kinds !== null &&
+    typeof Reflect.get(kinds, "activity") === "boolean"
+  );
+};
 
 // Reconnects are frequent and the relay limits registrations; a token it has is not sent again.
 const registeredTokens = new Map<string, string>();
+
+// つながっている接続ごとの、最後の同期。設定を変えたとき、次の接続を待たずにホストへ伝え直す。
+const liveSyncs = new Map<string, Effect.Effect<void>>();
+
+/** 接続が開いたときの同期を覚える（同じ接続の前のものは置き換える）。 */
+export const rememberK3RelayNotificationSync = (connectionId: string, sync: Effect.Effect<void>) =>
+  Effect.sync(() => {
+    liveSyncs.set(connectionId, sync);
+  });
+
+/** 端末が通知の設定を変えた。つながっているホストに、今の設定を登録し直す。 */
+export const resyncK3RelayNotifications = Effect.suspend(() =>
+  Effect.forEach([...liveSyncs.values()], (sync) => sync, {
+    concurrency: "unbounded",
+    discard: true,
+  }),
+);
 
 /**
  * Brings one host and the relay in line with this device's choice, after a relay connection
@@ -283,8 +314,13 @@ export const syncK3RelayNotifications = Effect.fn("K3RelayNotify.sync")(function
       hostLabel: input.hostLabel,
     })
     .pipe(Effect.mapError(() => new K3RelayNotifyError({ reason: "unavailable" })));
-  const status = yield* readK3RelayNotificationStatus(transport);
-  if (!status.registered || status.keyId !== key.keyId || !sameKinds(status.kinds, choice.kinds)) {
+  const statusJson = yield* hostCall(transport, "GET", K3_RELAY_NOTIFY_PATH);
+  const status = yield* statusFrom(statusJson);
+  if (
+    !status.registered ||
+    status.keyId !== key.keyId ||
+    !sameKinds(status.kinds, choice.kinds, reportsActivityKind(statusJson))
+  ) {
     yield* registerK3RelayNotificationKey(transport, {
       publicKey: key.publicKey,
       kinds: choice.kinds,

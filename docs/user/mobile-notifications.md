@@ -18,6 +18,6 @@ Notification permission and Android notification channels are controlled in syst
 
 K3 Relay でつないだホストからも、作業状況がスマホに届きます。T3 Connect へのサインインは要りません。**Settings → Notifications** の **K3 Relay** で、**Relay Notifications** と **Agent activity**（日本語の表示では「作業状況」）をオンにしてください（既定はオン）。
 
-- Android では、ホストごとに 1 枚の常時表示の通知が出て、作業がなくなると消えます。通知の **Settings** から、この設定へ直接行けます。
+- Android では、ホストごとに 1 枚の常時表示の通知が出て、作業がなくなると消えます。通知の **Settings**（日本語の表示では「設定」）から、この設定へ直接行けます。Android 12 以前では使えません（Android 13 以降が必要です）。
 - iOS では、**Agent Activity** ウィジェットが、アプリを閉じている間も更新されます。アプリを開いている間は、つながっているホストから、ウィジェットと Live Activity を直接更新します。
 - 中身は端末だけが読めるよう暗号化され、スレッドの題名は送られません。ウィジェットや通知には、ホストの名前と件数が出ます。

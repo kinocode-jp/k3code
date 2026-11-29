@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { resyncK3RelayNotifications } from "@t3tools/client-runtime/k3relay";
 import * as Effect from "effect/Effect";
 import { AsyncResult } from "effect/reactivity";
 import { useGT } from "gt-react-native";
@@ -11,8 +12,9 @@ import { appAtomRegistry } from "../../state/atom-registry";
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
 import { supportsAgentAwarenessPush } from "../agent-awareness/capabilities";
 import {
-  clearK3RelayActivityCards,
+  applyK3RelayActivityPreference,
   DEFAULT_K3_RELAY_NOTIFICATIONS,
+  supportsK3RelayActivity,
 } from "../agent-awareness/k3relayNotifications";
 import { requestAgentNotificationPermission } from "../agent-awareness/notificationPermissions";
 import { SettingsSection } from "./components/SettingsSection";
@@ -32,12 +34,16 @@ export function SettingsK3RelayNotificationsSection() {
   const supported = supportsAgentAwarenessPush();
   const loading = !AsyncResult.isSuccess(preferencesResult);
 
-  const save = (next: K3RelayNotificationPreferences) => {
-    // ホストは、次につながるまで設定の変更を知らないので、残ったカードはここで消す。
-    if (!next.enabled || next.activity === false) clearK3RelayActivityCards();
-    return Effect.runPromiseExit(
+  const activitySupported = supportsK3RelayActivity();
+
+  const save = async (next: K3RelayNotificationPreferences) => {
+    applyK3RelayActivityPreference(next);
+    const saved = await Effect.runPromiseExit(
       saveMobilePreferences.run(appAtomRegistry, { k3relayNotifications: next }),
     );
+    // 次の接続を待たずに、つながっているホストへ今の設定を伝える。
+    if (saved._tag === "Success") void Effect.runPromise(resyncK3RelayNotifications);
+    return saved;
   };
 
   const handleEnabledChange = async (enabled: boolean) => {
@@ -72,9 +78,13 @@ export function SettingsK3RelayNotificationsSection() {
       icon={icon}
       label={label}
       subtitle={subtitle}
-      disabled={!supported || loading || !current.enabled}
+      disabled={
+        !supported || loading || !current.enabled || (kind === "activity" && !activitySupported)
+      }
       // 作業状況は前の版の設定に無いので、無ければオン。
-      value={current.enabled && current[kind] !== false}
+      value={
+        current.enabled && current[kind] !== false && (kind !== "activity" || activitySupported)
+      }
       onValueChange={(value) => void save({ ...current, [kind]: value })}
     />
   );
@@ -103,9 +113,11 @@ export function SettingsK3RelayNotificationsSection() {
         "activity",
         gt("Agent activity", { $context: "notification kind: agent work status for widgets" }),
         "bolt.circle",
-        Platform.OS === "android"
-          ? gt("Keeps an ongoing notification for each host while agents work.")
-          : gt("Updates the Agent Activity widget while agents work."),
+        !activitySupported
+          ? gt("Requires Android 13 or later.")
+          : Platform.OS === "android"
+            ? gt("Keeps an ongoing notification for each host while agents work.")
+            : gt("Updates the Agent Activity widget while agents work."),
       )}
     </SettingsSection>
   );

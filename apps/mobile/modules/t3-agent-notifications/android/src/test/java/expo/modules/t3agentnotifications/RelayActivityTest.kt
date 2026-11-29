@@ -9,6 +9,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.util.Locale
 
 /** K3 Relay の作業状況（種類 `activity`）を、ホストごとの常時表示の通知に描く。 */
 @RunWith(RobolectricTestRunner::class)
@@ -60,11 +61,35 @@ class RelayActivityTest : AgentNotificationsFixture() {
   }
 
   @Test
-  fun turningActivityOffOnTheDeviceRemovesEveryHostCard() {
+  fun turningActivityOffOnTheDeviceRemovesEveryHostCardAndKeepsThemAway() {
     AgentNotifications.showRelayActivity(context, "k3code", opened("env-a", 1))
     AgentNotifications.showRelayActivity(context, "k3code", opened("env-b", 1))
-    AgentNotifications.clearRelayActivity(context)
+    AgentNotifications.setRelayActivityEnabled(context, false)
     assertTrue(relayCards().isEmpty())
+    // ホストが変更を知る前に届いたものも描かない。
+    AgentNotifications.showRelayActivity(context, "k3code", opened("env-a", 2))
+    assertTrue(relayCards().isEmpty())
+
+    AgentNotifications.setRelayActivityEnabled(context, true)
+    AgentNotifications.showRelayActivity(context, "k3code", opened("env-a", 2))
+    assertEquals(1, relayCards().size)
+  }
+
+  @Test
+  fun theCardTextFollowsTheDeviceLanguage() {
+    val previous = Locale.getDefault()
+    try {
+      Locale.setDefault(Locale.JAPANESE)
+      AgentNotifications.showRelayActivity(context, "k3code", opened("env-a", 2, attention = 1))
+      val card = relayCards().single()
+      assertEquals(
+        "対応待ち 1 件 · 作業中 2 件",
+        card.notification.extras.getCharSequence(Notification.EXTRA_TEXT).toString()
+      )
+      assertTrue(card.notification.actions.any { it.title == "設定" })
+    } finally {
+      Locale.setDefault(previous)
+    }
   }
 
   @Test

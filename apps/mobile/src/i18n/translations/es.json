@@ -3630,6 +3630,7 @@
   "f202da9755317b87": "Estado de los agentes",
   "84290e2468fa8b1e": "Mantiene una notificación continua por host mientras los agentes trabajan.",
   "7fc88c07a5a28aca": "Actualiza el widget «Agent Activity» mientras los agentes trabajan.",
+  "4d7aee0b65897172": "Requiere Android 13 o posterior.",
   "9ddc5a1e3ae7dc5d": "Notificaciones del dispositivo",
   "3f5506ebb3736478": "Actualizaciones en directo de agentes",
   "54c35365b4a741c4": "Actividad de agentes en curso",
