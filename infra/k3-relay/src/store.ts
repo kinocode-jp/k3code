@@ -182,6 +182,32 @@ export class RelayStore {
     );
   }
 
+  // 期限切れや取り消し済みの行は保存期間（30 日）のあいだ残る。それを上限に数えると、ゲストの
+  // リンクのような短い grant が枠をふさぎ、本物の端末の登録まで断ってしまう。
+  liveGrantCount(hostId: string, now: number): number {
+    return Number(
+      this.#stmt(
+        `SELECT COUNT(*) AS n FROM grants g
+         WHERE g.host_id = ? AND g.expires_at > ?
+           AND NOT EXISTS (
+             SELECT 1 FROM revocations r
+             WHERE r.host_id = g.host_id AND r.device_id = g.device_id
+               AND r.revoked_at >= g.issued_at)`,
+      ).get(hostId, now)?.n ?? 0,
+    );
+  }
+
+  /** 行の総数の上限に達したホストだけ、保存期間を待たずに期限切れ・取り消し済みの行を消す。 */
+  deleteDeadGrants(hostId: string, now: number): void {
+    this.#stmt(
+      `DELETE FROM grants
+       WHERE host_id = ? AND (expires_at <= ? OR EXISTS (
+         SELECT 1 FROM revocations r
+         WHERE r.host_id = grants.host_id AND r.device_id = grants.device_id
+           AND r.revoked_at >= grants.issued_at))`,
+    ).run(hostId, now);
+  }
+
   hasGrant(hostId: string, deviceId: string): boolean {
     return (
       this.#stmt("SELECT 1 AS ok FROM grants WHERE host_id = ? AND device_id = ?").get(

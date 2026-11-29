@@ -67,6 +67,7 @@ RELAY_DOMAIN=relay.example.com docker compose -f docker-compose.example.yml up -
 | `STATUS_PER_MINUTE_PER_DEVICE`                                       | `12`                 | `status` の問い合わせ                                                                                                           |
 | `PAIRING_ATTEMPTS_PER_HOUR`                                          | `10`                 | ホストごとのペアリング試行                                                                                                      |
 | `MAX_HOSTS` / `MAX_GRANTS_PER_HOST`                                  | `200000` / `256`     | 登録数の上限                                                                                                                    |
+| `MAX_GRANT_ROWS_PER_HOST`                                            | `1024`               | ホストごとに保存する grant の行の総数の上限（期限切れ・取り消し済みを含む）                                                     |
 | `EGRESS_BUDGET_BYTES`                                                | `10000000000000`     | リレー全体の月の送信量の予算（OCI の無料の送信量、10 TB）。中継したバイト数を、この予算に対して数える                           |
 | `EGRESS_WARN_FRACTION` / `EGRESS_DEGRADED_FRACTION`                  | `0.7` / `0.9`        | 警報と、優先度の低いホストの絞り込みを始める割合 / 縮退運転を始める割合                                                         |
 | `DEGRADED_HOST_MBPS`                                                 | `1`                  | 縮退運転中に、月の転送量の上限を超えたホストへかける 1 ホストあたりの上限                                                       |

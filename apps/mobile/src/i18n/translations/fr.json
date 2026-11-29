@@ -5792,5 +5792,7 @@
   "d31fad30d9ae6fcd": "Continuer dans un nouveau fil",
   "5196aa18d9e4a061": "Poursuit ce fil avec moins de jetons",
   "dacae54602a07d9c": "Impossible de continuer dans un nouveau fil",
-  "9a7cefff1ee9c19e": "Le nouveau fil a été créé, mais il n’a pas atteint cet appareil."
+  "9a7cefff1ee9c19e": "Le nouveau fil a été créé, mais il n’a pas atteint cet appareil.",
+  "280f785661b93c4e": "Les liens invité via K3 Relay nécessitent que l’hôte accepte les connexions par toutes les voies. Désactivez « Transports privés uniquement » sur l’hôte.",
+  "9c1efbb4eec187cf": "Ouvrir les réglages de connexion"
 }

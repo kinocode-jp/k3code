@@ -5817,6 +5817,8 @@
   "e0e736810f3cbef2": "Pide un enlace nuevo al propietario. Cada enlace funciona en un navegador.",
   "c3c53aa46f7330e5": "Este enlace terminó",
   "4a5ce89cc389c0cb": "El propietario dejó de compartir este hilo.",
+  "464df8f403d9da54": "No puedes abrir este enlace ahora mismo",
+  "090428ffa934ebab": "Es posible que el propietario haya pausado el uso compartido o que el enlace haya terminado. Inténtalo de nuevo más tarde.",
   "72fcd24abd213e79": "Tu nombre",
   "deba6c55f3fa2585": "Tú",
   "f3bf76280efcb4b3": "Modelo: {model}",
@@ -9162,7 +9164,6 @@
   "e4e91d155cb6a9b4": "Barra lateral simple (agrupar por proyecto)",
   "f079556d67367fe7": "Muestra los hilos de las carpetas en dos líneas: el título y, debajo, la rama, la pull request y el agente.",
   "ac1e5c94d1ad3c6a": "Filas de carpeta en dos líneas",
-  "9ae293971d93c819": "Comparte un hilo con un invitado que lo ve en directo en un navegador y envía mensajes que tú apruebas. Inicia sesión en T3 Connect para usar enlaces de invitado.",
   "0aa5406ac4d7f7c7": "Enlaces de invitado",
   "f0e853acd2006d53": "Entornos vinculados",
   "8c6d7decd12b3be8": "Ejecuta flujos de trabajo de varios pasos a partir de archivos en la carpeta workflows del directorio K3 de este servidor. Ábrelos desde la paleta de comandos. Mientras está desactivado, no se ejecuta nada de esa carpeta; las ejecuciones esperan hasta que se vuelva a activar.",
@@ -9175,16 +9176,6 @@
   "9c2f647882522302": "Las máquinas seleccionadas usan distintos modos de comentarios de agentes.",
   "31bbf7bf8c0a5279": "Comentarios de agentes",
   "d52b3d6bf9f2a013": "Mixto",
-  "ec7623deed751c05": [
-    "Comparte un hilo con un invitado que lo ve en directo en un navegador y envía mensajes que tú apruebas. Requiere T3 Connect: inicia sesión y vincula esta máquina en",
-    " ",
-    {
-      "t": "Link",
-      "i": 1,
-      "c": "Compartir y acceso"
-    },
-    ". Al desactivarlo se detienen todos los enlaces de invitado."
-  ],
   "bff0033ea41eb38e": [
     "Permite que los agentes de aquí trabajen en tus otras máquinas, y los de ellas aquí. Actívalo en cada máquina y luego vincúlalas en",
     " ",
@@ -13116,5 +13107,25 @@
   "d31fad30d9ae6fcd": "Continuar en un hilo nuevo",
   "5196aa18d9e4a061": "Continúa este hilo con menos tokens",
   "dacae54602a07d9c": "No se pudo continuar en un hilo nuevo",
-  "127c7d67711f57cf": "Se creó el hilo nuevo, pero sus datos no llegaron a este cliente. Vuelve a conectarte y ábrelo desde la barra lateral."
+  "127c7d67711f57cf": "Se creó el hilo nuevo, pero sus datos no llegaron a este cliente. Vuelve a conectarte y ábrelo desde la barra lateral.",
+  "5275093391a4828c": "Abriendo una conexión cifrada...",
+  "f4181541bcaac67c": "Se perdió la conexión con el equipo del propietario",
+  "9f4fc73f8ce6d38f": "No se pudo conectar con el equipo del propietario",
+  "05a6248dea180e7e": "Es posible que el equipo del propietario esté desconectado o que el enlace haya caducado.",
+  "13c7285b8a1be506": "Los enlaces de invitado a través de K3 Relay requieren que esta máquina acepte conexiones por cualquier ruta. «Solo transportes privados» está activado.",
+  "375fcf009cf0f10f": "Cambiar las conexiones de red",
+  "07834e05e7b9a320": "Las vistas previas HTML no están disponibles con este enlace. Puedes leer el código fuente o guardarlo.",
+  "861b4e83d656a7b4": "Guardar como archivo",
+  "e944c3f3997ec60a": "No se pudo cargar el código fuente HTML.",
+  "42c705c4ee78958b": "Comparte un hilo con un invitado que lo ve en directo en un navegador y envía mensajes que tú apruebas. Inicia sesión en T3 Connect o activa K3 Relay para usar enlaces de invitado.",
+  "49b85f8d3fcead77": [
+    "Comparte un hilo con un invitado que lo ve en directo en un navegador y envía mensajes que tú apruebas. Requiere T3 Connect o K3 Relay: configura uno en",
+    " ",
+    {
+      "t": "Link",
+      "i": 1,
+      "c": "Compartir y acceso"
+    },
+    ". Al desactivarlo se detienen todos los enlaces de invitado."
+  ]
 }

@@ -23,6 +23,7 @@ import "~/index.css";
 import { render } from "../../../test/render";
 import { makeThreadProjectionFixture } from "../../test-fixtures";
 import { GuestPage } from "./GuestPage";
+import { type GuestTransport, GuestTransportContext } from "./guestTransport";
 
 const SHARE_ID = "share-1";
 const encodeEvent = Schema.encodeSync(Schema.fromJsonString(Schema.toCodecJson(GuestStreamEvent)));
@@ -398,5 +399,134 @@ describe("GuestPage", () => {
       await expectAtEnd();
       await expect.element(screen.getByText("Logout reply")).toBeInTheDocument();
     }
+  });
+
+  // K3 Relay のリンク：ページは差し替えた通信だけを使い、ページ自身の fetch や EventSource は使わない。
+  it("talks only through the transport it is given, as a K3 Relay link does", async () => {
+    using pageFetch = vi.spyOn(window, "fetch");
+    using pageEvents = vi.spyOn(window, "EventSource");
+    const requests: Array<string> = [];
+    const accepted: Array<number> = [];
+    let joined = false;
+    let ended = 0;
+    let sendToStream: ((data: string) => void) | undefined;
+    const transport: GuestTransport = {
+      fetch: async (path) => {
+        requests.push(path);
+        if (path.startsWith("/api/guest/session")) {
+          return new Response(null, { status: joined ? 204 : 403 });
+        }
+        if (path === "/api/guest/redeem") {
+          joined = true;
+          return Response.json({ token: "session-token" });
+        }
+        if (path.startsWith(GUEST_RENDER_ROUTE)) {
+          return new Response("<script>drawChart()</script>", { status: 200 });
+        }
+        return new Response(null, { status: 204 });
+      },
+      openEvents: (path, { onMessage }) => {
+        requests.push(path);
+        const frames = path.startsWith(GUEST_COMMAND_OUTPUT_ROUTE)
+          ? [finalOutput]
+          : opening([run("run-1", 1, "completed")], items).map((event) => encodeEvent(event));
+        if (!path.startsWith(GUEST_COMMAND_OUTPUT_ROUTE)) sendToStream = onMessage;
+        queueMicrotask(() => {
+          for (const data of frames) onMessage(data);
+        });
+        return { close: () => {} };
+      },
+      assetUrl: () => undefined,
+      subscribeAssets: () => () => {},
+      assetsVersion: () => 0,
+      openAsset: () => {},
+      fileHref: undefined,
+      rendersHtml: false,
+      endSession: () => {
+        ended += 1;
+      },
+      acceptRedeem: async (response) => {
+        accepted.push(response.status);
+      },
+    };
+    const container = document.createElement("div");
+    container.style.cssText = "height: 900px; width: 900px; display: flex; flex-direction: column;";
+    await using screen = await render(
+      <GuestTransportContext value={transport}>
+        <GuestPage entry={{ credential: `${SHARE_ID}.signature`, shareId: SHARE_ID }} />
+      </GuestTransportContext>,
+      { container },
+    );
+
+    await userEvent.type(screen.getByLabelText("Your name"), "Sam");
+    await userEvent.click(screen.getByRole("button", { name: "Join" }));
+    await expect.element(screen.getByText("All checks pass.")).toBeVisible();
+    expect(accepted).toEqual([200]);
+    expect(requests).toContain(`/api/guest/stream?share=${SHARE_ID}`);
+    // K3 Relay では HTML を描画せず、使えないことを伝えて、ソースを見せる。
+    await expect
+      .element(
+        screen.getByText("HTML previews are not available through this link.", { exact: false }),
+      )
+      .toBeVisible();
+    await expect
+      .element(screen.getByLabelText("Chart"))
+      .toHaveTextContent("<script>drawChart()</script>");
+    expect(document.querySelector("iframe")).toBeNull();
+    expect(pageFetch).not.toHaveBeenCalled();
+    expect(pageEvents).not.toHaveBeenCalled();
+
+    // 共有が終わったら、通信に伝える（K3 Relay では、タブに覚えたリンクを消す）。
+    expect(ended).toBe(0);
+    sendToStream?.(encodeEvent({ type: "ended" }));
+    await expect.element(screen.getByText("This link has ended")).toBeVisible();
+    expect(ended).toBe(1);
+  });
+
+  // 持ち主が共有を一時的に止めると、ストリームは断られる。招待は一回限りなので、覚えたセッションを
+  // 捨てず、やり直せるようにする。
+  it("keeps the session when the stream is refused, and lets the guest try again", async () => {
+    let streams = 0;
+    let ended = 0;
+    const transport: GuestTransport = {
+      fetch: async () => new Response(null, { status: 204 }),
+      openEvents: (path, { onMessage, onError }) => {
+        if (path.startsWith(GUEST_COMMAND_OUTPUT_ROUTE)) return { close: () => {} };
+        streams += 1;
+        const refused = streams === 1;
+        queueMicrotask(() => {
+          if (refused) return onError(true);
+          for (const event of opening([run("run-1", 1, "completed")], items)) {
+            onMessage(encodeEvent(event));
+          }
+        });
+        return { close: () => {} };
+      },
+      assetUrl: () => undefined,
+      subscribeAssets: () => () => {},
+      assetsVersion: () => 0,
+      openAsset: () => {},
+      fileHref: undefined,
+      rendersHtml: false,
+      endSession: () => {
+        ended += 1;
+      },
+      acceptRedeem: async () => {},
+    };
+    const container = document.createElement("div");
+    container.style.cssText = "height: 900px; width: 900px; display: flex; flex-direction: column;";
+    await using screen = await render(
+      <GuestTransportContext value={transport}>
+        <GuestPage entry={{ credential: null, shareId: SHARE_ID }} />
+      </GuestTransportContext>,
+      { container },
+    );
+
+    await expect.element(screen.getByText("You can't open this link right now")).toBeVisible();
+    expect(ended).toBe(0);
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await expect.element(screen.getByText("All checks pass.")).toBeVisible();
+    expect(streams).toBe(2);
+    expect(ended).toBe(0);
   });
 });

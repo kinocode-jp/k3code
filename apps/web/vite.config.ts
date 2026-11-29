@@ -69,6 +69,10 @@ const sourcemapEnv = process.env.K3CODE_WEB_SOURCEMAP?.trim().toLowerCase();
 // is about 2 s of each build, and nothing in that mode reads it.
 const builtDev = process.env.K3CODE_BUILT_DEV === "1";
 
+// K3 Relay のゲストのリンクが開く静的なページ（guest.html）だけを作るビルド。GitHub Pages の
+// 下の階層に置くので、相対の URL で組み、公開フォルダーは持ち込まない。
+const guestPageBuild = process.env.K3CODE_GUEST_PAGE_BUILD === "1";
+
 const bundledDevEnv = process.env.K3CODE_BUNDLED_DEV?.trim().toLowerCase();
 const bundledDev = bundledDevEnv === "1" || bundledDevEnv === "true";
 
@@ -318,11 +322,12 @@ export default defineConfig(({ command }) => {
       },
     },
     assetsInclude: ["**/*.wasm"],
+    ...(guestPageBuild ? { base: "./", publicDir: false as const } : {}),
     plugins: [
       bootstrapTitlePlugin(),
       devCompressionPlugin(),
       chunkCycleGuardPlugin(),
-      builtDev
+      builtDev || guestPageBuild
         ? undefined
         : thirdPartyLicensesPlugin({
             bundleName: "web",
@@ -423,12 +428,13 @@ export default defineConfig(({ command }) => {
       devSourcemap: buildSourcemap !== false,
     },
     build: {
-      outDir: "dist",
+      outDir: guestPageBuild ? "dist-guest" : "dist",
       emptyOutDir: true,
-      manifest: true,
+      manifest: !guestPageBuild,
       sourcemap: buildSourcemap,
       ...(builtDev ? { watch: { exclude: rolldownWatchExclude } } : {}),
       rolldownOptions: {
+        ...(guestPageBuild ? { input: { guest: "guest.html" } } : {}),
         output: {
           // PDF.js resolves decoder modules and ICC data relative to wasmUrl.
           assetFileNames: (asset) =>
