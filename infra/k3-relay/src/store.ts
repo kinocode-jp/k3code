@@ -197,6 +197,17 @@ export class RelayStore {
     );
   }
 
+  /** 行の総数の上限に達したホストだけ、保存期間を待たずに期限切れ・取り消し済みの行を消す。 */
+  deleteDeadGrants(hostId: string, now: number): void {
+    this.#stmt(
+      `DELETE FROM grants
+       WHERE host_id = ? AND (expires_at <= ? OR EXISTS (
+         SELECT 1 FROM revocations r
+         WHERE r.host_id = grants.host_id AND r.device_id = grants.device_id
+           AND r.revoked_at >= grants.issued_at))`,
+    ).run(hostId, now);
+  }
+
   hasGrant(hostId: string, deviceId: string): boolean {
     return (
       this.#stmt("SELECT 1 AS ok FROM grants WHERE host_id = ? AND device_id = ?").get(

@@ -5,9 +5,15 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId, ThreadGuestShare, ThreadId } from "@t3tools/contracts";
+import {
+  type EnvironmentId,
+  GuestShareCreateError,
+  type ThreadGuestShare,
+  type ThreadId,
+} from "@t3tools/contracts";
 import { msg, T, useGT, useMessages } from "gt-react-native";
 import * as DateTime from "effect/DateTime";
+import * as Schema from "effect/Schema";
 import { useMemo, useState } from "react";
 import { Platform, ScrollView, Share, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -37,7 +43,16 @@ type CreateState =
   | { readonly status: "idle" }
   | { readonly status: "creating" }
   | { readonly status: "created"; readonly url: string; readonly share: ThreadGuestShare }
-  | { readonly status: "failed"; readonly message: string };
+  | {
+      readonly status: "failed";
+      readonly message: string;
+      /** 「非公開の経路だけ」の設定で、K3 Relay の経路が使えなかった。 */
+      readonly blockedByTransportPolicy: boolean;
+    };
+
+const isGuestShareCreateError = Schema.is(GuestShareCreateError);
+const isBlockedByTransportPolicy = (error: unknown) =>
+  isGuestShareCreateError(error) && error.reason === "relay_transport_policy";
 
 type GuestShareTarget = { readonly environmentId: EnvironmentId; readonly threadId: ThreadId };
 
@@ -98,10 +113,26 @@ export function ThreadGuestShareSheet({ route }: StaticScreenProps<GuestShareTar
       return;
     }
     const error = squashAtomCommandFailure(result);
+    if (isBlockedByTransportPolicy(error)) {
+      setState({
+        status: "failed",
+        message: gt(
+          "Guest links through K3 Relay need the host to accept connections over every route. Turn off Private transports only on the host.",
+        ),
+        blockedByTransportPolicy: true,
+      });
+      return;
+    }
     setState({
       status: "failed",
       message: error instanceof Error ? error.message : gt`Could not create a guest link.`,
+      blockedByTransportPolicy: false,
     });
+  };
+
+  const openEnvironmentSettings = () => {
+    close();
+    navigation.navigate("SettingsEnvironmentDetail", { environmentId });
   };
 
   const copy = async (url: string) => {
@@ -216,6 +247,15 @@ export function ThreadGuestShareSheet({ route }: StaticScreenProps<GuestShareTar
               <Text accessibilityRole="alert" className="text-sm text-danger-foreground">
                 {state.message}
               </Text>
+            ) : null}
+            {state.status === "failed" && state.blockedByTransportPolicy ? (
+              <View className="items-start">
+                <Button
+                  label={gt("Open connection settings")}
+                  icon="gearshape"
+                  onPress={openEnvironmentSettings}
+                />
+              </View>
             ) : null}
           </View>
           <Button

@@ -1951,11 +1951,18 @@ class RelayServer implements Relay {
     const dk = decodeBase64url(body.dk, keyLength(grant.alg));
     if (!dk || deviceIdOf(grant.alg, dk) !== grant.deviceId) return reply("invalid-grant");
     if (!verifyGrantSignature(grant, host.hk)) return reply("invalid-grant");
-    if (
-      !this.store.hasGrant(control.hostId, grant.deviceId) &&
-      this.store.liveGrantCount(control.hostId, this.#now()) >= this.#config.maxGrantsPerHost
-    ) {
-      return reply("limit");
+    const now = this.#now();
+    if (grant.expiresAt <= now) return reply("invalid-grant");
+    if (!this.store.hasGrant(control.hostId, grant.deviceId)) {
+      if (this.store.liveGrantCount(control.hostId, now) >= this.#config.maxGrantsPerHost) {
+        return reply("limit");
+      }
+      if (this.store.grantCount(control.hostId) >= this.#config.maxGrantRowsPerHost) {
+        this.store.deleteDeadGrants(control.hostId, now);
+        if (this.store.grantCount(control.hostId) >= this.#config.maxGrantRowsPerHost) {
+          return reply("limit");
+        }
+      }
     }
     this.store.upsertGrant({
       hostId: grant.hostId,
