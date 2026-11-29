@@ -180,6 +180,7 @@ function GuestShareDialog({
                   {" "}
                   <Link
                     to="/settings/access"
+                    search={{ machine: threadRef.environmentId }}
                     hash="private-transports-only"
                     className="underline underline-offset-2"
                     onClick={onClose}

@@ -413,7 +413,7 @@ it.effect("opens a link through K3 Relay that only the link's own device can use
     const connected = yield* Ref.get(relay.route);
     yield* Ref.set(relay.route, null);
     assert.isTrue(Exit.isFailure(yield* Effect.exit(guestShares.check(session, own))));
-    assert.isNull(yield* guestShares.relayGuest(deviceId));
+    assert.equal(yield* guestShares.relayGuest(deviceId), "unavailable");
     yield* Ref.set(relay.route, connected);
     assert.isTrue(Exit.isSuccess(yield* Effect.exit(guestShares.check(session, own))));
   }).pipe(Effect.scoped, Effect.provide(layerTest)),
@@ -439,6 +439,37 @@ it.effect("revokes a K3 Relay guest's device when the link is replaced or closed
     assert.include(relay.revoked, second.deviceId);
     assert.isNull(yield* guestShares.relayGuest(second.deviceId));
   }).pipe(Effect.scoped, Effect.provide(layerTest)),
+);
+
+it.effect("tells a K3 Relay guest to retry while the link is only paused", () =>
+  Effect.gen(function* () {
+    const { guestShares } = yield* shareThread;
+    const relay = yield* relayLinkFake;
+    yield* guestShares.attachRelay(relay.link);
+    yield* Ref.set(hostname, null);
+    const { deviceId } = decodeRelayLink((yield* guestShares.create({ threadId })).url);
+    // 見張りの最初の読み出しを先に済ませる。
+    yield* TestClock.adjust("1 second");
+    assert.isObject(yield* guestShares.relayGuest(deviceId));
+
+    // 持ち主がベータを一時的にオフにした。ゲストは覚えたセッションを残して、あとで入り直す。
+    const settings = yield* ServerSettings.ServerSettingsService;
+    yield* settings.updateSettings({ guestSharingEnabled: false });
+    assert.equal(yield* guestShares.relayGuest(deviceId), "unavailable");
+    yield* settings.updateSettings({ guestSharingEnabled: true });
+
+    // 「暗号化した非公開の経路だけ」を一時的にオンにした。
+    const connected = yield* Ref.get(relay.route);
+    yield* Ref.set(relay.route, "transport-policy");
+    assert.equal(yield* guestShares.relayGuest(deviceId), "unavailable");
+    yield* Ref.set(relay.route, connected);
+
+    // 共有が読めなかった。終わったとは取り違えない。
+    yield* Ref.set(failThreadReads, [true]);
+    assert.equal(yield* guestShares.relayGuest(deviceId), "unavailable");
+    assert.isObject(yield* guestShares.relayGuest(deviceId));
+    assert.deepEqual(relay.revoked, []);
+  }).pipe(Effect.ensuring(Ref.set(failThreadReads, [])), Effect.scoped, Effect.provide(layerTest)),
 );
 
 it.effect("refuses a link when neither T3 Connect nor K3 Relay can serve it", () =>

@@ -482,4 +482,51 @@ describe("GuestPage", () => {
     await expect.element(screen.getByText("This link has ended")).toBeVisible();
     expect(ended).toBe(1);
   });
+
+  // 持ち主が共有を一時的に止めると、ストリームは断られる。招待は一回限りなので、覚えたセッションを
+  // 捨てず、やり直せるようにする。
+  it("keeps the session when the stream is refused, and lets the guest try again", async () => {
+    let streams = 0;
+    let ended = 0;
+    const transport: GuestTransport = {
+      fetch: async () => new Response(null, { status: 204 }),
+      openEvents: (path, { onMessage, onError }) => {
+        if (path.startsWith(GUEST_COMMAND_OUTPUT_ROUTE)) return { close: () => {} };
+        streams += 1;
+        const refused = streams === 1;
+        queueMicrotask(() => {
+          if (refused) return onError(true);
+          for (const event of opening([run("run-1", 1, "completed")], items)) {
+            onMessage(encodeEvent(event));
+          }
+        });
+        return { close: () => {} };
+      },
+      assetUrl: () => undefined,
+      subscribeAssets: () => () => {},
+      assetsVersion: () => 0,
+      openAsset: () => {},
+      fileHref: undefined,
+      rendersHtml: false,
+      endSession: () => {
+        ended += 1;
+      },
+      acceptRedeem: async () => {},
+    };
+    const container = document.createElement("div");
+    container.style.cssText = "height: 900px; width: 900px; display: flex; flex-direction: column;";
+    await using screen = await render(
+      <GuestTransportContext value={transport}>
+        <GuestPage entry={{ credential: null, shareId: SHARE_ID }} />
+      </GuestTransportContext>,
+      { container },
+    );
+
+    await expect.element(screen.getByText("You can't open this link right now")).toBeVisible();
+    expect(ended).toBe(0);
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await expect.element(screen.getByText("All checks pass.")).toBeVisible();
+    expect(streams).toBe(2);
+    expect(ended).toBe(0);
+  });
 });

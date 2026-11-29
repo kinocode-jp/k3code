@@ -5817,6 +5817,8 @@
   "e0e736810f3cbef2": "Peça um novo link ao proprietário. Cada link funciona em um navegador.",
   "c3c53aa46f7330e5": "Este link expirou",
   "4a5ce89cc389c0cb": "O proprietário parou de compartilhar esta thread.",
+  "464df8f403d9da54": "Não é possível abrir este link agora",
+  "090428ffa934ebab": "O proprietário pode ter pausado o compartilhamento, ou o link pode ter terminado. Tente novamente mais tarde.",
   "72fcd24abd213e79": "Seu nome",
   "deba6c55f3fa2585": "Você",
   "f3bf76280efcb4b3": "Modelo: {model}",

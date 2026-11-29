@@ -263,9 +263,13 @@ export class GuestShareService extends Context.Service<
     /** K3 Relay の接続が、作られたときに口を取り付ける。スコープが閉じると外れる。 */
     readonly attachRelay: (link: GuestRelayLink) => Effect.Effect<void, never, Scope.Scope>;
     /**
-     * 台帳にない端末が、今有効な K3 Relay の共有から導いたゲストの鍵なら、その共有。ほかは null。
+     * 台帳にない端末が、今有効な K3 Relay の共有から導いたゲストの鍵なら、その共有。共有が
+     * 終わった・ほかの端末なら null。止まっているだけ・読めないときは `"unavailable"` で、
+     * ゲストはあとで入り直せる。
      */
-    readonly relayGuest: (deviceId: string) => Effect.Effect<GuestRelayDevice | null>;
+    readonly relayGuest: (
+      deviceId: string,
+    ) => Effect.Effect<GuestRelayDevice | "unavailable" | null>;
   }
 >()("t3/guest/GuestShareService") {}
 
@@ -518,18 +522,22 @@ const make = Effect.gen(function* () {
         }),
     );
 
+  // 止まっているだけ（ゲストのリンクのオフ、リレーの経路なし・非公開の経路だけ）や、読めない
+  // ときは "unavailable"。ゲストはタブに覚えたセッションを残し、あとで入り直せる。
   const relayGuest = Effect.fn("GuestShareService.relayGuest")(function* (deviceId: string) {
-    if (!(yield* sharingEnabled)) return null;
+    if (!(yield* sharingEnabled)) return "unavailable" as const;
     const route = yield* relayRoute;
-    if (route === null) return null;
+    if (route === null) return "unavailable" as const;
     const shares = yield* orchestrator
       .listGuestSharesByHost(guestRelayRoute(route.hostId))
-      .pipe(Effect.orElseSucceed(() => []));
+      .pipe(Effect.orElseSucceed(() => null));
+    if (shares === null) return "unavailable" as const;
     for (const candidate of shares) {
       if ((yield* guestDeviceKey(candidate.shareId)).deviceId !== deviceId) continue;
       const state = yield* relayShareState(candidate.threadId, candidate.shareId).pipe(
         Effect.orElseSucceed(() => "unreadable" as const),
       );
+      if (state === "unreadable") return "unavailable" as const;
       if (state !== "live") return null;
       // 再起動の後も、終わったら取り消しを送れるように見張り直す。
       yield* watchRelayShare(candidate.threadId, candidate.shareId);

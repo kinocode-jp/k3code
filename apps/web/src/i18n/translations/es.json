@@ -5817,6 +5817,8 @@
   "e0e736810f3cbef2": "Pide un enlace nuevo al propietario. Cada enlace funciona en un navegador.",
   "c3c53aa46f7330e5": "Este enlace terminó",
   "4a5ce89cc389c0cb": "El propietario dejó de compartir este hilo.",
+  "464df8f403d9da54": "No puedes abrir este enlace ahora mismo",
+  "090428ffa934ebab": "Es posible que el propietario haya pausado el uso compartido o que el enlace haya terminado. Inténtalo de nuevo más tarde.",
   "72fcd24abd213e79": "Tu nombre",
   "deba6c55f3fa2585": "Tú",
   "f3bf76280efcb4b3": "Modelo: {model}",

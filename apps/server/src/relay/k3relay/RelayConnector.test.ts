@@ -535,6 +535,34 @@ describe("RelayConnector through a real relay", () => {
     }).pipe(Effect.provide(layerTest)),
   );
 
+  it.live("refuses a paused guest link's device with a reason to retry, not unknown-device", () =>
+    Effect.gen(function* () {
+      const { url } = yield* startRelay;
+      const guest = yield* newDevice;
+      const guestId = relayDeviceId(guest.alg, guest.publicKey);
+      yield* Effect.gen(function* () {
+        const host = yield* hostView(url);
+        const keypair = yield* (yield* ServerE2eeIdentity.ServerE2eeIdentity).getKeypair;
+        const grant = yield* signGrant({
+          hostIdentitySeed: keypair.seed,
+          alg: guest.alg,
+          devicePublicKey: guest.publicKey,
+          now: yield* Clock.currentTimeMillis,
+          nonce: "paused-guest-nonce-000001",
+        });
+        // ゲストのページは unknown-device を「終わった」と読むので、止まっているだけなら使わない。
+        yield* expectRejected(handshake(host, guest, grant), "host-policy");
+      }).pipe(
+        Effect.provide(
+          layerHost({
+            relayUrl: url,
+            relayGuest: (deviceId) => (deviceId === guestId ? "unavailable" : null),
+          }),
+        ),
+      );
+    }).pipe(Effect.provide(layerTest)),
+  );
+
   it.live("cuts a revoked device itself when the relay ignores the revocation", () =>
     Effect.gen(function* () {
       const { url, clock } = yield* startRelay;

@@ -210,6 +210,8 @@ export function GuestPage({ entry }: { readonly entry?: GuestEntry } = {}) {
   // A browser that already joined this share goes straight back in, even from the spent link.
   // Sessions are per share, so one for another link never stands in for this one.
   const [access, setAccess] = useState<GuestAccess>(shareId === null ? "none" : "checking");
+  // 断られたストリームをやり直すときは、セッションの画面を作り直す。
+  const [attempt, setAttempt] = useState(0);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- fetches whether this browser already has a guest session and ignores the answer after cleanup
   useEffect(() => {
     if (shareId === null) return;
@@ -255,7 +257,11 @@ export function GuestPage({ entry }: { readonly entry?: GuestEntry } = {}) {
           }}
         />
       ) : access === "session" && shareId !== null ? (
-        <GuestSession shareId={shareId} />
+        <GuestSession
+          key={attempt}
+          shareId={shareId}
+          onRetry={() => setAttempt((count) => count + 1)}
+        />
       ) : (
         <Notice
           title={gt("This link has ended or is not valid")}
@@ -266,7 +272,13 @@ export function GuestPage({ entry }: { readonly entry?: GuestEntry } = {}) {
   );
 }
 
-function GuestSession({ shareId }: { readonly shareId: string }) {
+function GuestSession({
+  shareId,
+  onRetry,
+}: {
+  readonly shareId: string;
+  readonly onRetry: () => void;
+}) {
   const gt = useGT();
   const transport = use(GuestTransportContext);
   const [stream, dispatch] = useReducer(applyGuestStreamEvent, null, () => ({
@@ -324,21 +336,31 @@ function GuestSession({ shareId }: { readonly shareId: string }) {
             transport.endSession();
           }
         },
+        // 断られても、持ち主が共有を止めているだけかもしれない。覚えたセッションは残す。
         onError: (closed) => {
-          if (!closed) return;
-          setRejected(true);
-          transport.endSession();
+          if (closed) setRejected(true);
         },
       },
     );
     return () => source.close();
   }, [shareId, transport]);
 
-  if (stream.ended || (rejected && stream.view !== null)) {
+  if (stream.ended) {
     return (
       <Notice
         title={gt("This link has ended")}
         detail={gt("The owner stopped sharing this thread.")}
+      />
+    );
+  }
+  if (rejected) {
+    return (
+      <Notice
+        title={gt("You can't open this link right now")}
+        detail={gt(
+          "The owner may have paused sharing, or the link may have ended. Try again later.",
+        )}
+        onRetry={onRetry}
       />
     );
   }
@@ -353,20 +375,28 @@ function GuestSession({ shareId }: { readonly shareId: string }) {
       />
     );
   }
-  if (!rejected) return <Notice title={gt("Connecting...")} />;
-  return (
-    <Notice
-      title={gt("This link has ended or is not valid")}
-      detail={gt("Ask the owner for a new link. Each link works in one browser.")}
-    />
-  );
+  return <Notice title={gt("Connecting...")} />;
 }
 
-function Notice({ title, detail }: { readonly title: string; readonly detail?: string }) {
+function Notice({
+  title,
+  detail,
+  onRetry,
+}: {
+  readonly title: string;
+  readonly detail?: string;
+  readonly onRetry?: () => void;
+}) {
+  const gt = useGT();
   return (
-    <div className="m-auto flex max-w-sm flex-col gap-1 p-6 text-center">
+    <div className="m-auto flex max-w-sm flex-col items-center gap-1 p-6 text-center">
       <p className="text-sm font-medium">{title}</p>
       {detail ? <p className="text-xs text-muted-foreground">{detail}</p> : null}
+      {onRetry ? (
+        <Button className="mt-2" size="sm" variant="outline" onClick={onRetry}>
+          {gt("Try again")}
+        </Button>
+      ) : null}
     </div>
   );
 }

@@ -84,6 +84,7 @@ type RelayState =
   | { readonly phase: "invalid" }
   | { readonly phase: "connecting" }
   | { readonly phase: "failed" }
+  | { readonly phase: "unavailable" }
   | { readonly phase: "lost" }
   | { readonly phase: "ready"; readonly transport: GuestTransport };
 
@@ -117,6 +118,15 @@ export function GuestRelayPage() {
       },
       (error: unknown) => {
         if (!live) return;
+        // ホストが断っただけなら、持ち主が共有を止めているだけかもしれない。覚えたセッションは残す
+        // （招待は一回限りなので、捨てると、まだ有効なリンクにも二度と入れない）。
+        if (
+          isAdmissionError(error) &&
+          (error.reason === "unknown-device" || error.reason === "host-policy")
+        ) {
+          setState({ phase: "unavailable" });
+          return;
+        }
         // リレーが鍵や grant を認めない・取り消したなら、読み直しても入れない。覚えた鍵も捨てる。
         if (isAdmissionError(error) && k3relayNeedsRepair(error.reason)) {
           clearSavedLink();
@@ -156,12 +166,18 @@ export function GuestRelayPage() {
         ) : (
           <>
             <p className="text-sm font-medium">
-              {state.phase === "lost"
-                ? gt("The connection to the owner's computer was lost")
-                : gt("Could not reach the owner's computer")}
+              {state.phase === "unavailable"
+                ? gt("You can't open this link right now")
+                : state.phase === "lost"
+                  ? gt("The connection to the owner's computer was lost")
+                  : gt("Could not reach the owner's computer")}
             </p>
             <p className="text-xs text-muted-foreground">
-              {gt("The owner's computer may be offline or the link may have ended.")}
+              {state.phase === "unavailable"
+                ? gt(
+                    "The owner may have paused sharing, or the link may have ended. Try again later.",
+                  )
+                : gt("The owner's computer may be offline or the link may have ended.")}
             </p>
             <Button size="sm" variant="outline" onClick={() => window.location.reload()}>
               {gt("Try again")}

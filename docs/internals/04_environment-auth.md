@@ -52,7 +52,10 @@ model.
   記録は助言で、ホストの確認が正）。grant を出せてから共有を開くので、出せなければ前のリンクは
   残る。ゲストのページは `kinocode-jp.github.io` に置くが、このオリジンは同じアカウントの
   ほかの Pages と共有なので、タブに覚えるリンクとセッション（sessionStorage）は、そこから読まれ
-  うる。共有が終わったら消す。`deploy-pages` はこのリポジトリの Pages のサイト全体を置き換える
+  うる。共有が終わったと確かなとき（ストリームの `ended`、リレーの取り消しや grant の期限切れ）
+  だけ消す。招待は一回限りなので、消すと有効なリンクにも戻れない。だからホストは、止まっている
+  だけ（ゲストのリンクのオフ、経路がない、共有が読めない）の端末を `unknown-device` ではなく
+  `host-policy` で断り、ページはどちらでも覚えたものを残してやり直させる。`deploy-pages` はこのリポジトリの Pages のサイト全体を置き換える
   ので、`/guest/` 以外を Pages に置くなら、同じワークフローで組み立てる。
 - **MCP clients (`mcp-client`) are a separate audience.** Outside agents authenticate on `/mcp` via
   PKCE OAuth ([McpOAuth](../../apps/server/src/auth/McpOAuth.ts)), with stateless client

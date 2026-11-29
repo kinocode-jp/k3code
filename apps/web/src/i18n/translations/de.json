@@ -5818,6 +5818,8 @@
   "e0e736810f3cbef2": "Bitte den Besitzer um einen neuen Link. Jeder Link funktioniert in einem Browser.",
   "c3c53aa46f7330e5": "Dieser Link ist abgelaufen",
   "4a5ce89cc389c0cb": "Der Besitzer hat die Freigabe dieses Threads beendet.",
+  "464df8f403d9da54": "Dieser Link kann gerade nicht geöffnet werden",
+  "090428ffa934ebab": "Der Besitzer hat das Teilen eventuell pausiert, oder der Link ist abgelaufen. Versuche es später erneut.",
   "72fcd24abd213e79": "Dein Name",
   "deba6c55f3fa2585": "Du",
   "f3bf76280efcb4b3": "Modell: {model}",
