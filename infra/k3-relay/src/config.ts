@@ -55,6 +55,7 @@ export interface RelayConfig {
   readonly maxSessionsPerDevice: number;
   readonly controlMessagesPerMinute: number;
   readonly maxGrantsPerHost: number;
+  readonly maxGrantRowsPerHost: number;
   readonly maxHosts: number;
 
   readonly preAuthMaxConcurrentPerIp: number;
@@ -169,6 +170,7 @@ export const DEFAULT_CONFIG: RelayConfig = {
   maxSessionsPerDevice: 8,
   controlMessagesPerMinute: 120,
   maxGrantsPerHost: 256,
+  maxGrantRowsPerHost: 1_024,
   maxHosts: 200_000,
 
   preAuthMaxConcurrentPerIp: 30,
@@ -263,6 +265,7 @@ const NUMERIC_ENV: ReadonlyArray<readonly [NumericKey, string]> = [
   ["maxSessionsPerHost", "MAX_SESSIONS_PER_HOST"],
   ["maxSessionsPerDevice", "MAX_SESSIONS_PER_DEVICE"],
   ["maxGrantsPerHost", "MAX_GRANTS_PER_HOST"],
+  ["maxGrantRowsPerHost", "MAX_GRANT_ROWS_PER_HOST"],
   ["maxHosts", "MAX_HOSTS"],
   ["preAuthMaxConcurrentPerIp", "PREAUTH_MAX_CONCURRENT_PER_IP"],
   ["preAuthPerMinutePerIp", "PREAUTH_PER_MINUTE_PER_IP"],

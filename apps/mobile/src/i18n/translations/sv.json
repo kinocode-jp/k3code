@@ -5798,5 +5798,7 @@
   "d31fad30d9ae6fcd": "Fortsätt i ny tråd",
   "5196aa18d9e4a061": "Fortsätter tråden med färre tokens",
   "dacae54602a07d9c": "Kunde inte fortsätta i en ny tråd",
-  "9a7cefff1ee9c19e": "Den nya tråden skapades, men den nådde inte den här enheten."
+  "9a7cefff1ee9c19e": "Den nya tråden skapades, men den nådde inte den här enheten.",
+  "280f785661b93c4e": "Gästlänkar via K3 Relay kräver att värden tar emot anslutningar över alla vägar. Stäng av ”Endast privata transporter” på värden.",
+  "9c1efbb4eec187cf": "Öppna anslutningsinställningar"
 }

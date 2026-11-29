@@ -5800,5 +5800,7 @@
   "d31fad30d9ae6fcd": "Continue in new thread",
   "5196aa18d9e4a061": "Continues this thread with fewer tokens",
   "dacae54602a07d9c": "Could not continue in a new thread",
-  "9a7cefff1ee9c19e": "The new thread was created, but it did not reach this device."
+  "9a7cefff1ee9c19e": "The new thread was created, but it did not reach this device.",
+  "280f785661b93c4e": "Guest links through K3 Relay need the host to accept connections over every route. Turn off Private transports only on the host.",
+  "9c1efbb4eec187cf": "Open connection settings"
 }

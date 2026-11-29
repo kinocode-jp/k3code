@@ -235,6 +235,57 @@ describe("control connection", () => {
       expect(relay.relay.store.hasGrant(host.hostId, longLivedId)).toBe(true);
     }));
 
+  it("refuses grants that have already expired", () =>
+    withRelay({}, async (relay) => {
+      const host = await registered(relay);
+      const control = await connectControl(relay, host);
+      for (let i = 0; i < 3; i += 1) {
+        const device = newEd25519();
+        const grant = grantFor(host, device, relay.clock.now - 60_000, {
+          expiresAt: relay.clock.now - i,
+        });
+        await control.peer.send(
+          JSON.stringify({ type: "grant-register", grant, dk: base64url(device.pub) }),
+        );
+        expect(await control.peer.json()).toEqual({ type: "error", code: "invalid-grant" });
+      }
+      expect(relay.relay.store.grantCount(host.hostId)).toBe(0);
+    }));
+
+  it("keeps the stored rows per host bounded when short grants keep expiring", () =>
+    withRelay({ maxGrantsPerHost: 2, maxGrantRowsPerHost: 3 }, async (relay) => {
+      const host = await registered(relay);
+      const control = await connectControl(relay, host);
+      const keeper = newEd25519();
+      const keeperGrant = grantFor(host, keeper, relay.clock.now, {
+        expiresAt: relay.clock.now + 86_400_000,
+      });
+      await control.peer.send(
+        JSON.stringify({ type: "grant-register", grant: keeperGrant, dk: base64url(keeper.pub) }),
+      );
+      for (let i = 0; i < 10; i += 1) {
+        const device = newEd25519();
+        const grant = grantFor(host, device, relay.clock.now, {
+          expiresAt: relay.clock.now + 1_000,
+        });
+        await control.peer.send(
+          JSON.stringify({ type: "grant-register", grant, dk: base64url(device.pub) }),
+        );
+        relay.clock.now += 1_001;
+      }
+      // 成功には返事がないので、断られる登録を最後に送って処理を待つ。
+      const probe = newEd25519();
+      const forged = grantFor({ ...host, signer: newEd25519() }, probe, relay.clock.now);
+      await control.peer.send(
+        JSON.stringify({ type: "grant-register", grant: forged, dk: base64url(probe.pub) }),
+      );
+      expect(await control.peer.json()).toEqual({ type: "error", code: "invalid-grant" });
+      expect(relay.relay.store.grantCount(host.hostId)).toBeLessThanOrEqual(3);
+      expect(relay.relay.store.hasGrant(host.hostId, deviceIdOf(keeper.alg, keeper.pub))).toBe(
+        true,
+      );
+    }));
+
   it("only lets a host register grants for itself", () =>
     withRelay({}, async (relay) => {
       const host = await registered(relay);

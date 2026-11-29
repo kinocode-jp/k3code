@@ -5792,5 +5792,7 @@
   "d31fad30d9ae6fcd": "Continuar en un hilo nuevo",
   "5196aa18d9e4a061": "Continúa este hilo con menos tokens",
   "dacae54602a07d9c": "No se pudo continuar en un hilo nuevo",
-  "9a7cefff1ee9c19e": "Se creó el hilo nuevo, pero no llegó a este dispositivo."
+  "9a7cefff1ee9c19e": "Se creó el hilo nuevo, pero no llegó a este dispositivo.",
+  "280f785661b93c4e": "Los enlaces de invitado a través de K3 Relay requieren que el host acepte conexiones por cualquier ruta. Desactiva «Solo transportes privados» en el host.",
+  "9c1efbb4eec187cf": "Abrir ajustes de conexión"
 }

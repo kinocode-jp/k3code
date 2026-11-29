@@ -596,19 +596,27 @@ const make = Effect.gen(function* () {
       .pipe(
         Effect.catch(() => abandon(new GuestShareCreateError({ reason: "thread_unavailable" }))),
       );
+    // 開いた時点で前の共有は置き換わっている。そのゲストの端末は、もうどの共有にも結びつかない。
+    if (previous && isGuestRelayRoute(previous.host)) yield* revokeRelayGuest(previous.id);
+    // 開いた後に読めなくても、共有は開いたまま。新しい grant は取り消さず、見張りに任せる。
+    const watch = relayIssued === null ? Effect.void : watchRelayShare(input.threadId, shareId);
     const { thread } = yield* orchestrator
       .getThreadRecords(input.threadId, [])
-      .pipe(Effect.catch(() => abandon(new GuestShareCreateError({ reason: "read_failed" }))));
+      .pipe(
+        Effect.catch(() =>
+          watch.pipe(
+            Effect.andThen(Effect.fail(new GuestShareCreateError({ reason: "read_failed" }))),
+          ),
+        ),
+      );
     if (!thread.guestShare || thread.guestShare.id !== shareId) {
       return yield* abandon(new GuestShareCreateError({ reason: "changed" }));
     }
-    // 置き換えた共有のゲストの端末は、もうどの共有にも結びつかない。リレーにも伝える。
-    if (previous && isGuestRelayRoute(previous.host)) yield* revokeRelayGuest(previous.id);
     const credential = yield* signInvite(shareId);
     if (relay === null || relayIssued === null) {
       return { url: `https://${host}/guest#${credential}`, share: thread.guestShare };
     }
-    yield* watchRelayShare(thread.id, shareId);
+    yield* watch;
     const fragment = encodeFragment({
       v: 1,
       relayUrl: relay.relayUrl,

@@ -1,9 +1,12 @@
 import {
   decodeGuestRelayLinkFragment,
+  K3RelayAdmissionError,
+  k3relayNeedsRepair,
   openK3RelayGuestTunnel,
   type K3RelayGuestTunnel,
 } from "@t3tools/client-runtime/k3relay";
 import type { GuestRelayLinkFragment } from "@t3tools/contracts";
+import * as Schema from "effect/Schema";
 import { useEffect, useState } from "react";
 import { useGT } from "gt-react";
 
@@ -23,6 +26,8 @@ import {
 
 // タブを読み直しても入り直せるよう、このタブの間だけ覚える（ほかのタブとは分けない）。
 const SAVED_LINK_KEY = "k3:guest-relay-link";
+
+const isAdmissionError = Schema.is(K3RelayAdmissionError);
 
 interface SavedLink {
   readonly fragment: string;
@@ -110,8 +115,15 @@ export function GuestRelayPage() {
           }),
         });
       },
-      () => {
-        if (live) setState({ phase: "failed" });
+      (error: unknown) => {
+        if (!live) return;
+        // リレーが鍵や grant を認めない・取り消したなら、読み直しても入れない。覚えた鍵も捨てる。
+        if (isAdmissionError(error) && k3relayNeedsRepair(error.reason)) {
+          clearSavedLink();
+          setState({ phase: "invalid" });
+          return;
+        }
+        setState({ phase: "failed" });
       },
     );
     return () => {

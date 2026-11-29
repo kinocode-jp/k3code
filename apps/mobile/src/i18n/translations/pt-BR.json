@@ -5792,5 +5792,7 @@
   "d31fad30d9ae6fcd": "Continuar em uma nova conversa",
   "5196aa18d9e4a061": "Continua esta conversa usando menos tokens",
   "dacae54602a07d9c": "Não foi possível continuar em uma nova conversa",
-  "9a7cefff1ee9c19e": "A nova conversa foi criada, mas não chegou a este dispositivo."
+  "9a7cefff1ee9c19e": "A nova conversa foi criada, mas não chegou a este dispositivo.",
+  "280f785661b93c4e": "Links de convidado pelo K3 Relay exigem que o host aceite conexões por qualquer rota. Desative “Somente transportes privados” no host.",
+  "9c1efbb4eec187cf": "Abrir configurações de conexão"
 }
