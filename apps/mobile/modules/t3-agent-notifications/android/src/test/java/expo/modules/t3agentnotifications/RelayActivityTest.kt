@@ -1,6 +1,8 @@
 package expo.modules.t3agentnotifications
 
 import android.app.Notification
+import android.content.Context
+import android.util.Base64
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -130,5 +132,24 @@ class RelayActivityTest : AgentNotificationsFixture() {
     )) {
       assertNull(bad, RelayNotify.parseActivity(JSONObject(bad)))
     }
+  }
+
+  @Test
+  @Config(sdk = [33])
+  fun anEnvelopeForARemovedKeyIsDroppedButAnUnreadableKeyStillAlerts() {
+    val keyId = ByteArray(8) { it.toByte() }
+    val keyName = "k3relay.notify." + keyId.joinToString("") { "%02x".format(it) }
+    val envelope = byteArrayOf(1) + keyId + ByteArray(32 + 256 + 16)
+    val text = Base64.encodeToString(
+      envelope,
+      Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP
+    )
+    val now = System.currentTimeMillis()
+    // 端末で環境を外すと鍵を消す。そのホストからの封筒には、汎用の通知も出さない。
+    assertEquals(RelayNotify.Received.Dropped, RelayNotify.open(context, text, now))
+    // 鍵はあるのに読めない（Keystore の不具合など）ときは、今まで通り汎用の通知にする。
+    context.getSharedPreferences("k3relay-notify", Context.MODE_PRIVATE).edit()
+      .putString(keyName, "broken").commit()
+    assertEquals(RelayNotify.Received.Unopened, RelayNotify.open(context, text, now))
   }
 }

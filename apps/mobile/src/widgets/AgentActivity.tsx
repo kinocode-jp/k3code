@@ -91,6 +91,8 @@ export interface AgentActivityProps {
   readonly relayHosts?: ReadonlyArray<AgentActivityRelayHost>;
   /** アプリがつながって `activities` に反映した環境。そのホストの古い push は使わない。 */
   readonly coveredEnvironments?: ReadonlyArray<string>;
+  /** ホストの行を描き直すためだけに足した項目の印。拡張は次に書くとき、これを外して足し直す。 */
+  readonly relayStaleEntry?: boolean;
 }
 
 // Widget serialization excludes module helpers; use only imported view/modifier factories.

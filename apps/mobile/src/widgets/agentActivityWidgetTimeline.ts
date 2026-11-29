@@ -176,11 +176,43 @@ export function relayHostsFromAppGroup(value: unknown): AgentActivityRelayHost[]
   return hosts;
 }
 
-/** K3 Relay のホストの状態を、新しい timeline の各項目に載せる。 */
-export function withRelayHosts<Entry extends { readonly props: AgentActivityProps }>(
-  entries: ReadonlyArray<Entry>,
-  relayHosts: AgentActivityProps["relayHosts"],
-): Entry[] {
+/**
+ * ウィジェットが K3 Relay のホストの行を「古い」と出す時刻と、消す時刻（AgentActivityWidget.tsx と
+ * NotificationService.swift の K3RelayActivityStore と同じ）。
+ */
+export const RELAY_HOST_STALE_AFTER_MS = 10 * 60_000;
+export const RELAY_HOST_HIDE_AFTER_MS = 15 * 60_000;
+
+/**
+ * K3 Relay のホストの状態を、新しい timeline の各項目に載せる。ウィジェットは項目の時刻でしか
+ * 描き直さないので、拡張と同じく、作業中のホストが古くなる時刻と行を消す時刻の項目を、最後の
+ * 項目より後ろに足す（印を付け、拡張が次に書くときに外せるようにする）。
+ */
+export function withRelayHosts<
+  Entry extends { readonly date: Date; readonly props: AgentActivityProps },
+>(entries: ReadonlyArray<Entry>, relayHosts: AgentActivityProps["relayHosts"]): Entry[] {
   if (relayHosts === undefined || relayHosts.length === 0) return [...entries];
-  return entries.map((entry) => ({ ...entry, props: { ...entry.props, relayHosts } }));
+  const merged = entries.map((entry) => ({ ...entry, props: { ...entry.props, relayHosts } }));
+  const last = merged.at(-1);
+  if (last === undefined) return merged;
+  const lastTime = Math.max(...merged.map((entry) => entry.date.getTime()));
+  const boundaries = [
+    ...new Set(
+      relayHosts.flatMap((host) =>
+        host.active > 0 || host.attention > 0
+          ? [host.ts + RELAY_HOST_STALE_AFTER_MS, host.ts + RELAY_HOST_HIDE_AFTER_MS]
+          : [],
+      ),
+    ),
+  ]
+    .filter((time) => time > lastTime)
+    .sort((left, right) => left - right);
+  return [
+    ...merged,
+    ...boundaries.map((time) => ({
+      ...last,
+      date: new Date(time),
+      props: { ...last.props, relayStaleEntry: true },
+    })),
+  ];
 }

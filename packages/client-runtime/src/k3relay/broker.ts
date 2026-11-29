@@ -36,6 +36,7 @@ import {
   K3RelayNotificationSource,
   rememberK3RelayNotificationSync,
   syncK3RelayNotifications,
+  withdrawK3RelayNotifications,
 } from "./notify.ts";
 import { k3relayConnectionError } from "./failure.ts";
 import { authorizeWithReissue, reissueK3RelaySession } from "./reissue.ts";
@@ -240,7 +241,11 @@ export const makeK3RelayBroker = Effect.fn("clientRuntime.connection.broker.make
           ),
           Effect.provide(SecureRandom.layerWebCrypto),
         );
-        const serial = yield* rememberK3RelayNotificationSync(target.connectionId, sync);
+        const withdraw = withdrawK3RelayNotifications({
+          tunnel: input,
+          transport: tunnel.transport,
+        }).pipe(Effect.provide(SecureRandom.layerWebCrypto));
+        const serial = yield* rememberK3RelayNotificationSync(target.connectionId, sync, withdraw);
         // In the background: a slow or older host must not hold up the connection.
         yield* Effect.forkDetach(serial);
       }

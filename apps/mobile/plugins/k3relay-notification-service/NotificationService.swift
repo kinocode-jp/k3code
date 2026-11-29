@@ -22,13 +22,19 @@ final class NotificationService: UNNotificationServiceExtension {
       return
     }
     bestAttempt = content
-    let opened = (request.content.userInfo["k3"] as? String).flatMap {
+    let received = (request.content.userInfo["k3"] as? String).map {
       K3RelayEnvelope.open($0, now: Date())
     }
-    if let opened, let activity = opened.activity {
-      // 作業状況は通知として出さず、ウィジェットに渡す。中身の無い通知は表示されない
-      // （届いたときの扱いは iOS 次第なので、出たとしても音も点灯もない passive にする）。
+    var opened: K3RelayOpened?
+    if case .opened(let value)? = received { opened = value }
+    // 作業状況は通知として出さず、ウィジェットに渡す。鍵を消したホスト（端末で環境を外した）の
+    // 封筒と、中身の読めない作業状況は捨てる。中身の無い通知は表示されない
+    // （届いたときの扱いは iOS 次第なので、出たとしても音も点灯もない passive にする）。
+    let activity = opened?.activity
+    if let opened, let activity {
       K3RelayActivityStore.record(opened: opened, activity: activity, now: Date())
+    }
+    if activity != nil || received == .dropped {
       let silent = UNMutableNotificationContent()
       silent.interruptionLevel = .passive
       silent.relevanceScore = 0
@@ -88,7 +94,15 @@ enum K3RelayGenericAlert {
   }
 }
 
-struct K3RelayOpened {
+/// 封筒を受け取った結果。開けなければ汎用の通知を出し、捨てるものは何も出さない。
+enum K3RelayReceived: Equatable {
+  case opened(K3RelayOpened)
+  /// 鍵を消したホストからの封筒と、中身の読めない作業状況。
+  case dropped
+  case unopened
+}
+
+struct K3RelayOpened: Equatable {
   let kind: String
   let environmentId: String
   let threadId: String?
@@ -99,7 +113,7 @@ struct K3RelayOpened {
 }
 
 /// ホスト 1 台ぶんの作業状況。行の段階は大事な順に並んでいる。
-struct K3RelayActivity {
+struct K3RelayActivity: Equatable {
   let active: Int
   let attention: Int
   let phases: [String]
@@ -121,15 +135,19 @@ enum K3RelayEnvelope {
   private static let activityMaxRows = 6
   private static let info = Data("k3relay-v1/notify".utf8)
 
-  static func open(_ text: String, now: Date) -> K3RelayOpened? {
+  static func open(_ text: String, now: Date) -> K3RelayReceived {
     guard let envelope = base64url(text),
       envelope.count >= headerBytes + encBytes + 256 + 16,
       envelope.count <= headerBytes + encBytes + 1024 + 16,
       envelope[envelope.startIndex] == version
-    else { return nil }
+    else { return .unopened }
     let header = envelope.prefix(headerBytes)
     let keyId = header.dropFirst().map { String(format: "%02x", $0) }.joined()
-    guard let record = K3RelayKeychain.record(named: "k3relay.notify.\(keyId)"),
+    let lookup = K3RelayKeychain.record(named: "k3relay.notify.\(keyId)")
+    // 鍵が無いのは、端末で環境を外して鍵を消したホスト。読めない（最初のロック解除の前など）ときは
+    // 汎用の通知のまま。
+    if case .missing = lookup { return .dropped }
+    guard case .found(let record) = lookup,
       let secret = base64url(record.secretKey),
       let privateKey = try? Curve25519.KeyAgreement.PrivateKey(rawRepresentation: secret)
     else { return nil }
@@ -144,32 +162,39 @@ enum K3RelayEnvelope {
       ),
       let padded = try? recipient.open(Data(ciphertext), authenticating: Data(header)),
       buckets.contains(padded.count)
-    else { return nil }
+    else { return .unopened }
     let bytes = [UInt8](padded)
     let length = Int(bytes[0]) << 8 | Int(bytes[1])
-    guard length + 2 <= bytes.count, bytes[(2 + length)...].allSatisfy({ $0 == 0 }) else { return nil }
+    guard length + 2 <= bytes.count, bytes[(2 + length)...].allSatisfy({ $0 == 0 }) else {
+      return .unopened
+    }
     guard
       let json = try? JSONSerialization.jsonObject(with: Data(bytes[2..<(2 + length)])),
-      let payload = json as? [String: Any],
+      let payload = json as? [String: Any]
+    else { return .unopened }
+    // 作業状況は通知にしない。先の版の形で読めなくても、汎用の通知を出さずに捨てる。
+    if payload["kind"] as? String == "activity" && parseActivity(payload["activity"]) == nil {
+      return .dropped
+    }
+    guard
       payload["v"] as? Int == 1,
       let kind = payload["kind"] as? String, kinds.contains(kind),
       let environmentId = payload["env"] as? String, environmentId == record.environmentId,
       let ts = payload["ts"] as? Double
-    else { return nil }
+    else { return .unopened }
     let sent = Date(timeIntervalSince1970: ts / 1000)
     guard sent > now.addingTimeInterval(-maxAge), sent < now.addingTimeInterval(futureSkew) else {
-      return nil
+      return .unopened
     }
     let activity = kind == "activity" ? parseActivity(payload["activity"]) : nil
-    if kind == "activity" && activity == nil { return nil }
-    return K3RelayOpened(
+    return .opened(K3RelayOpened(
       kind: kind,
       environmentId: environmentId,
       threadId: payload["thread"] as? String,
       hostLabel: record.hostLabel,
       sentAt: ts,
       activity: activity
-    )
+    ))
   }
 
   static func parseActivity(_ value: Any?) -> K3RelayActivity? {
@@ -202,21 +227,40 @@ struct K3RelayKeyRecord {
 /// Reads the record the app wrote through expo-secure-store. Items go to the app's first
 /// keychain access group, which this extension's entitlements share.
 enum K3RelayKeychain {
-  static func record(named name: String) -> K3RelayKeyRecord? {
-    guard let data = item(account: Data(name.utf8)) ?? item(account: name),
-      let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+  enum Lookup {
+    case found(K3RelayKeyRecord)
+    /// 鍵チェーンに無い（アプリが消した）。
+    case missing
+    /// あるかどうか分からない（最初のロック解除の前など）か、形が合わない。
+    case unreadable
+  }
+
+  static func record(named name: String) -> Lookup {
+    var status = errSecItemNotFound
+    var data: Data?
+    for account in [Data(name.utf8) as Any, name as Any] {
+      let (found, itemStatus) = item(account: account)
+      if let found {
+        data = found
+        break
+      }
+      if itemStatus != errSecItemNotFound { status = itemStatus }
+    }
+    guard let data else { return status == errSecItemNotFound ? .missing : .unreadable }
+    guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
       json["v"] as? Int == 1,
       let secretKey = json["sk"] as? String,
       let environmentId = json["env"] as? String
-    else { return nil }
-    return K3RelayKeyRecord(
-      secretKey: secretKey,
-      environmentId: environmentId,
-      hostLabel: json["label"] as? String
-    )
+    else { return .unreadable }
+    return .found(
+      K3RelayKeyRecord(
+        secretKey: secretKey,
+        environmentId: environmentId,
+        hostLabel: json["label"] as? String
+      ))
   }
 
-  private static func item(account: Any) -> Data? {
+  private static func item(account: Any) -> (Data?, OSStatus) {
     let query: [String: Any] = [
       kSecClass as String: kSecClassGenericPassword,
       kSecAttrAccount as String: account,
@@ -224,8 +268,8 @@ enum K3RelayKeychain {
       kSecReturnData as String: true,
     ]
     var result: CFTypeRef?
-    guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess else { return nil }
-    return result as? Data
+    let status = SecItemCopyMatching(query as CFDictionary, &result)
+    return (status == errSecSuccess ? result as? Data : nil, status)
   }
 }
 
@@ -244,7 +288,7 @@ enum K3RelayActivityStore {
   private static let hideAfterMs: Double = 15 * 60 * 1000
   /// 0 件の記録も、遅れて届く push（24 時間まで有効）でホストがよみがえらないよう、この間は残す。
   private static let keepMs: Double = 24 * 60 * 60 * 1000
-  /// この拡張が足した「古くなる」項目の印（props の中。ウィジェットは読まない）。
+  /// この拡張とアプリが足した「古くなる」項目の印（props の中。ウィジェットは読まない）。
   private static let staleMarker = "relayStaleEntry"
 
   static func record(opened: K3RelayOpened, activity: K3RelayActivity, now: Date) {

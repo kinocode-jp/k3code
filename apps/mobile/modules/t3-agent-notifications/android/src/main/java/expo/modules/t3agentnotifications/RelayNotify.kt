@@ -78,6 +78,9 @@ object RelayNotify {
     prefs(context).edit().remove(name).apply()
   }
 
+  /** 鍵があるか。端末で環境を外した（鍵を消した）ホストの封筒は、汎用の通知も出さずに捨てる。 */
+  private fun hasKey(context: Context, name: String): Boolean = prefs(context).contains(name)
+
   private fun readKey(context: Context, name: String): String? = try {
     val sealed = prefs(context).getString(name, null)?.let { Base64.decode(it, Base64.NO_WRAP) }
     if (sealed == null || sealed.size < 13) {
@@ -126,17 +129,29 @@ object RelayNotify {
   /** ホスト 1 台ぶんの作業状況。行の段階は大事な順に並んでいる。 */
   data class RelayActivity(val active: Int, val attention: Int, val phases: List<String>)
 
+  /** 封筒を受け取った結果。開けなければ汎用の通知を出し、捨てるものは何も出さない。 */
+  sealed interface Received {
+    data class Shown(val opened: Opened) : Received
+
+    /** 鍵を消したホストからの封筒と、中身の読めない作業状況。 */
+    data object Dropped : Received
+
+    data object Unopened : Received
+  }
+
   @Synchronized
   fun setScheme(context: Context, scheme: String) {
     prefs(context).edit().putString("scheme", scheme).apply()
   }
 
   @Synchronized
-  @Suppress("ReturnCount") // 通知がオフ・開けない・作業状況、の場合ごとに抜ける。
+  @Suppress("ReturnCount") // 通知がオフ・捨てる・作業状況、の場合ごとに抜ける。
   fun receive(context: Context, envelope: String) {
     val scheme = prefs(context).getString("scheme", null) ?: "k3code"
     if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return
-    val opened = open(context, envelope, System.currentTimeMillis())
+    val received = open(context, envelope, System.currentTimeMillis())
+    if (received is Received.Dropped) return
+    val opened = (received as? Received.Shown)?.opened
     if (opened != null) {
       // FCM may deliver a message twice; show each notification id once.
       val seen = prefs(context).getString("seen", null)?.split('\n').orEmpty()
@@ -153,10 +168,10 @@ object RelayNotify {
     post(context, scheme, opened)
   }
 
-  fun open(context: Context, text: String, now: Long): Opened? = try {
+  fun open(context: Context, text: String, now: Long): Received = try {
     openUnsafe(context, text, now)
   } catch (_: Exception) {
-    null
+    Received.Unopened
   }
 
   private class KeyRecord(
@@ -173,9 +188,13 @@ object RelayNotify {
     val ciphertext: ByteArray
   )
 
-  private fun openUnsafe(context: Context, text: String, now: Long): Opened? {
+  private fun openUnsafe(context: Context, text: String, now: Long): Received {
     // XDH and its key specs arrive in API 33; older devices get the plain notification.
     val parsed = if (Build.VERSION.SDK_INT >= 33) parseEnvelope(text) else null
+    // 鍵を消したホストの封筒は捨てる（鍵はあるのに読めないときは、汎用の通知のまま）。
+    if (parsed != null && !hasKey(context, "k3relay.notify.${parsed.keyId}")) {
+      return Received.Dropped
+    }
     val record = parsed?.let { readKeyRecord(context, it.keyId) }
     val padded = if (parsed != null && record != null) {
       Hpke.open(
@@ -186,7 +205,13 @@ object RelayNotify {
       null
     }
     val payload = padded?.let(::unpadEnvelope)
-    return if (record != null && payload != null) parseOpened(payload, record, now) else null
+    return when {
+      record == null || payload == null -> Received.Unopened
+      // 作業状況は通知にしない。先の版の形で読めなくても、汎用の通知を出さずに捨てる。
+      payload.optString("kind") == "activity" &&
+        parseActivity(payload.optJSONObject("activity")) == null -> Received.Dropped
+      else -> parseOpened(payload, record, now)?.let { Received.Shown(it) } ?: Received.Unopened
+    }
   }
 
   private fun parseEnvelope(text: String): ParsedEnvelope? {

@@ -278,6 +278,25 @@ describe("端末ごとの間引き", () => {
     expect(throttle.plan(["phone"], "b", LIVE, later).send).toEqual(["phone"]);
   });
 
+  it("届け先が無い回数は、一時的な失敗を挟むと数え直し、続けて無いときだけ止める", () => {
+    const throttle = makeActivityThrottle();
+    let now = 0;
+    for (let round = 0; round < 3; round++) {
+      for (let attempt = 0; attempt < ACTIVITY_UNREACHABLE_RETRIES; attempt++) {
+        now = throttle.record("phone", "a", now, "unreachable")!;
+        expect(now).not.toBeNull();
+      }
+      now = throttle.record("phone", "a", now, "retry")!;
+      expect(now).not.toBeNull();
+    }
+    expect(throttle.reachable(["phone"])).toEqual(["phone"]);
+    for (let attempt = 0; attempt < ACTIVITY_UNREACHABLE_RETRIES; attempt++) {
+      now = throttle.record("phone", "a", now, "unreachable")!;
+    }
+    expect(throttle.record("phone", "a", now, "unreachable")).toBeNull();
+    expect(throttle.reachable(["phone"])).toEqual([]);
+  });
+
   it("一時的な失敗（429 / 5xx）は、何度でも間隔をあけてやり直す", () => {
     const throttle = makeActivityThrottle();
     let now = 0;

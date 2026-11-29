@@ -260,21 +260,41 @@ const registeredTokens = new Map<string, string>();
 
 // つながっている接続ごとの、最後の同期。設定を変えたとき、次の接続を待たずにホストへ伝え直す。
 // 同じ接続の同期は直列にする（それぞれが始まるときの設定を読むので、最後に始めたものが残る）。
+// 環境を外すときは、同じ接続でホストとリレーへの登録を取り下げる（`withdraw`）。
 const liveSyncs = new Map<
   string,
-  { readonly sync: Effect.Effect<void>; readonly lock: Semaphore.Semaphore }
+  {
+    readonly sync: Effect.Effect<void>;
+    readonly withdraw: Effect.Effect<void>;
+    readonly lock: Semaphore.Semaphore;
+  }
 >();
 
 /**
- * 接続が開いたときの同期を覚え（同じ接続の前のものは置き換える）、同じ接続のほかの同期と
- * 直列にしたものを返す。
+ * 接続が開いたときの同期と取り下げを覚え（同じ接続の前のものは置き換える）、同じ接続のほかの
+ * 同期と直列にした同期を返す。
  */
-export const rememberK3RelayNotificationSync = (connectionId: string, sync: Effect.Effect<void>) =>
+export const rememberK3RelayNotificationSync = (
+  connectionId: string,
+  sync: Effect.Effect<void>,
+  withdraw: Effect.Effect<void> = Effect.void,
+) =>
   Effect.sync(() => {
     const lock = liveSyncs.get(connectionId)?.lock ?? Semaphore.makeUnsafe(1);
     const serial = lock.withPermits(1)(sync);
-    liveSyncs.set(connectionId, { sync: serial, lock });
+    liveSyncs.set(connectionId, { sync: serial, withdraw: lock.withPermits(1)(withdraw), lock });
     return serial;
+  });
+
+/**
+ * 端末で環境を外す。つながっていれば、ホストの鍵の登録とリレーの push のトークンを取り下げる
+ * （どちらも試すだけ）。端末の鍵は呼ぶ側が、つながっていなくても消す。
+ */
+export const withdrawK3RelayNotificationsFor = (connectionId: string) =>
+  Effect.suspend(() => {
+    const entry = liveSyncs.get(connectionId);
+    liveSyncs.delete(connectionId);
+    return entry === undefined ? Effect.void : entry.withdraw;
   });
 
 /** 接続を手放した。閉じた経路で同期し直さない。 */
@@ -289,6 +309,32 @@ export const resyncK3RelayNotifications = Effect.suspend(() =>
     discard: true,
   }),
 );
+
+/** ホストとリレーから、この端末の通知の登録を外す。古いホストや届かないときも、残りを続ける。 */
+export const withdrawK3RelayNotifications = Effect.fn("K3RelayNotify.withdraw")(function* (input: {
+  readonly tunnel: K3RelayTunnelInput;
+  readonly transport: ConnectionTransport;
+}) {
+  const { tunnel } = input;
+  const deviceId = deviceIdFromPublicKey(tunnel.signer.alg, tunnel.signer.publicKey);
+  yield* unregisterK3RelayNotificationKey(input.transport).pipe(
+    Effect.catch((error) =>
+      Effect.logDebug("The host kept this device's notification key.", { reason: error.reason }),
+    ),
+  );
+  yield* registerK3RelayPushToken({
+    relayUrl: tunnel.relayUrl,
+    hostId: tunnel.hostId,
+    signer: tunnel.signer,
+    grant: tunnel.grant,
+    push: null,
+  }).pipe(
+    Effect.catch((error) =>
+      Effect.logDebug("The relay kept this device's push token.", { reason: error.reason }),
+    ),
+  );
+  registeredTokens.delete(`${tunnel.hostId}:${deviceId}`);
+});
 
 /**
  * Brings one host and the relay in line with this device's choice, after a relay connection
