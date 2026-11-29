@@ -347,6 +347,8 @@ object AgentNotifications {
     }
   }
 
+  // T3 Connect と K3 Relay の両方のカードを 1 か所で描くため、引数と分岐が多い。
+  @Suppress("LongParameterList", "CyclomaticComplexMethod")
   private fun showActivity(
     context: Context,
     scheme: String,
@@ -427,6 +429,7 @@ object AgentNotifications {
    * 古い順に届いたものは捨て、閉じられたカードは、次に作業が始まるまで出さない。
    */
   @Synchronized
+  @Suppress("ReturnCount") // 古い・閉じられた・オフなど、描かない理由ごとに抜ける。
   fun showRelayActivity(
     context: Context,
     scheme: String,
