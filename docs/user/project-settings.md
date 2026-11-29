@@ -121,6 +121,21 @@ GitHub on a new pull request or a CI job that failed. A public URL needs a
 its URL from the editor. Without one, the editor shows only the URL's path.
 **Rotate** replaces the URL and the old one stops working.
 
+### K3 Relay で公開 URL を受ける
+
+T3 Connect がなくても、K3 Relay で公開 URL を作れます。**Settings → Sharing & access → K3 Relay** で
+**Webhooks through the relay** をオンにします（タスクの URL のそばの **Get a public URL through K3 Relay**
+からもオンにできます）。オンにすると、タスクの URL がリレーの URL（`https://<リレー>/h/…`）になります。
+T3 Connect の URL があるときは、そちらが優先されます。
+
+- **中身はリレーに見えます。** 端末からの接続と違い、Webhook は E2E で暗号化されません。送り手が送った
+  本文やヘッダーはリレーを平文で通ります。リレーは保存もログへの記録もしませんが、中身を誰にも見せたく
+  ないときは使わないでください。
+- この環境がオフラインのときは、リレーが 503 を返します。リレーは要求を預からないので、送り手の再送
+  （GitHub の **Recent Deliveries** など）に任せます。
+- リレーの運営者が受け口を開いていないと使えません（設定画面に理由が出ます）。**Settings → Sharing &
+  access** の通信の制限を「E2E で暗号化された非公開の経路だけ」にしているときも、開きません。
+
 The prompt decides what the agent sees. Placeholders pull values out of the
 request: `{{body.path}}` for a JSON or form field, `{{headers.name}}`,
 `{{query.name}}`, `{{body}}` for the raw body, and `{{request}}` for everything.

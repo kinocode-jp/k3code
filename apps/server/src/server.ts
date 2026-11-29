@@ -119,6 +119,7 @@ import * as Keybindings from "./keybindings.ts";
 import * as ServerRuntimeStartup from "./serverRuntimeStartup.ts";
 import * as ServerOwnership from "./serverOwnership.ts";
 import * as AgentAwarenessRelay from "./relay/AgentAwarenessRelay.ts";
+import * as K3RelayHookOrigin from "./relay/k3relay/K3RelayHookOrigin.ts";
 import * as RelayConnector from "./relay/k3relay/RelayConnector.ts";
 import * as RelayNotifier from "./relay/k3relay/RelayNotifier.ts";
 import * as RelayNotifyWatcher from "./relay/k3relay/RelayNotifyWatcher.ts";
@@ -174,6 +175,7 @@ import * as ServerSecretStore from "./auth/ServerSecretStore.ts";
 import * as ServerE2eeIdentity from "./auth/ServerE2eeIdentity.ts";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as CodexManagedTokenBroker from "./provider/CodexManagedTokenBroker.ts";
+import * as WebhookDelivery from "./scheduledTasks/webhookDelivery.ts";
 import * as WebhookRoute from "./scheduledTasks/webhookRoute.ts";
 import * as RelayDeliveryProof from "./scheduledTasks/RelayDeliveryProof.ts";
 import * as HeldHooksWaker from "./relay/HeldHooksWaker.ts";
@@ -182,6 +184,7 @@ import * as McpOAuthHttp from "./auth/mcpOAuthHttp.ts";
 import {
   relayHookBaseUrl,
   ScheduledTaskWebhookOrigin,
+  ScheduledTaskWebhookOriginChanges,
 } from "./scheduledTasks/ScheduledTaskService.ts";
 import {
   CLOUD_ENDPOINT_RUNTIME_CONFIG,
@@ -611,24 +614,27 @@ const layerScheduledTaskWebhookOrigin = Layer.effect(
   ScheduledTaskWebhookOrigin,
   Effect.gen(function* () {
     const secrets = yield* ServerSecretStore.ServerSecretStore;
-    return Effect.gen(function* () {
+    const k3HookOrigin = yield* K3RelayHookOrigin.K3RelayHookOrigin;
+    const t3ConnectBaseUrl = Effect.gen(function* () {
       const [relayUrl, tunnelConfig] = yield* Effect.all([
         secrets.get(RELAY_URL_SECRET),
         secrets.get(CLOUD_ENDPOINT_RUNTIME_CONFIG),
       ]).pipe(Effect.orElseSucceed(() => [Option.none(), Option.none()] as const));
-      if (Option.isNone(relayUrl) || Option.isNone(tunnelConfig)) {
-        return { relayHookBaseUrl: null };
-      }
+      if (Option.isNone(relayUrl) || Option.isNone(tunnelConfig)) return null;
       const config = decodeRuntimeConfig(new TextDecoder().decode(tunnelConfig.value));
-      return {
-        relayHookBaseUrl: relayHookBaseUrl({
-          relayUrl: new TextDecoder().decode(relayUrl.value),
-          tunnelName: Option.isSome(config) ? config.value.tunnelName : undefined,
-        }),
-      };
+      return relayHookBaseUrl({
+        relayUrl: new TextDecoder().decode(relayUrl.value),
+        tunnelName: Option.isSome(config) ? config.value.tunnelName : undefined,
+      });
+    });
+    // T3 Connect の入口があれば、そちらを優先する。なければ K3 Relay の入口。
+    return Effect.gen(function* () {
+      const t3Connect = yield* t3ConnectBaseUrl;
+      if (t3Connect !== null) return { relayHookBaseUrl: t3Connect };
+      return { relayHookBaseUrl: yield* k3HookOrigin.baseUrl };
     });
   }),
-);
+).pipe(Layer.provide(K3RelayHookOrigin.layer));
 
 const layerTaskFolders = TaskFolders.layer.pipe(
   Layer.provide(
@@ -653,6 +659,14 @@ const layerOrchestrationV2Runtime = RuntimeLayer.layerProduction.pipe(
   Layer.provide(UsageLimitSources.layerResetFallback),
   Layer.provide(layerTaskFolders),
   Layer.provide(layerScheduledTaskWebhookOrigin),
+  Layer.provide(
+    Layer.effect(
+      ScheduledTaskWebhookOriginChanges,
+      Effect.map(K3RelayHookOrigin.K3RelayHookOrigin, (origin) =>
+        Stream.as(origin.changes, undefined),
+      ),
+    ).pipe(Layer.provide(K3RelayHookOrigin.layer)),
+  ),
   Layer.provide(layerCheckpointStore),
   Layer.provide(layerGitWorkflow),
   Layer.provide(
@@ -903,7 +917,12 @@ const layerMakeRoutes = Layer.mergeAll(
       Layer.provide(ProjectHttp.layer),
       Layer.provide(speechHttpApiLayer),
       Layer.provide(ServerHttp.layerServerEnvironmentHttpApi),
-      Layer.provide(WebhookRoute.layer.pipe(Layer.provide(RelayDeliveryProof.layer))),
+      Layer.provide(
+        WebhookRoute.layer.pipe(
+          Layer.provide(WebhookDelivery.layer),
+          Layer.provide(RelayDeliveryProof.layer),
+        ),
+      ),
       Layer.provide(AuthHttp.layerAuthenticatedAuth),
     ),
     ServerHttp.layerOtlpTracesProxyRoute,
@@ -948,6 +967,8 @@ const layerMakeRoutes = Layer.mergeAll(
   Layer.provide(PreviewBrowser.layer),
   // Answers devices that come through the K3 relay with these same routes, in process.
   Layer.provide(RelayConnector.layer),
+  // K3 Relay から届いた Webhook を、HTTP の受け口と同じ配達の関数で処理する。
+  Layer.provide(WebhookDelivery.layer),
   // Links to other environments, shared by clients (WebSocket) and agents (/mcp).
   Layer.provide(
     Layer.mergeAll(PeerForwarding.layer, PeerThreadRelay.layer, PeerClientPairing.layer).pipe(

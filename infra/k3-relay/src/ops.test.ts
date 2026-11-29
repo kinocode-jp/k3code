@@ -25,6 +25,19 @@ describe("deployment files", () => {
     expect(directives).toContain("max_size 16KB");
   });
 
+  it("lets only the webhook ingress carry bodies up to the relay's 1 MiB", () => {
+    expect(directives).toContain("@hooks path /h/*");
+    expect(directives).toContain("@nothooks not path /h/*");
+    const block = (matcher: string) => {
+      const start = directives.indexOf(`request_body ${matcher} {`);
+      expect(start, matcher).toBeGreaterThan(-1);
+      return directives[start + 1];
+    };
+    expect(block("@hooks")).toBe("max_size 1MiB");
+    expect(block("@nothooks")).toBe("max_size 16KB");
+    expect(directives.filter((line) => line.startsWith("request_body"))).toHaveLength(2);
+  });
+
   it("builds a small non-root image from the sources only", () => {
     const dockerfile = read("Dockerfile");
     expect(dockerfile).toMatch(/^USER node$/mu);

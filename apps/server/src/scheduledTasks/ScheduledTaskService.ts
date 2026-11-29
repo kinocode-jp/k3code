@@ -135,6 +135,12 @@ export class ScheduledTaskWebhookOrigin extends Context.Reference<Effect.Effect<
   },
 ) {}
 
+/** 公開 URL の入口が変わったときに流れる。一覧を購読している画面に、新しい URL を出し直す。 */
+export class ScheduledTaskWebhookOriginChanges extends Context.Reference<Stream.Stream<void>>(
+  "t3/scheduledTasks/ScheduledTaskWebhookOriginChanges",
+  { defaultValue: () => Stream.empty },
+) {}
+
 class WebhookDeliverySkipped extends Schema.TaggedError<WebhookDeliverySkipped>()(
   "WebhookDeliverySkipped",
   { reason: Schema.String },
@@ -493,6 +499,7 @@ export const layer = Layer.effect(
     const secretRequests = yield* SecretRequests.SecretRequests;
     const scheduler = yield* Scheduler.Scheduler;
     const readWebhookOrigin = yield* ScheduledTaskWebhookOrigin;
+    const webhookOriginChanges = yield* ScheduledTaskWebhookOriginChanges;
     const managedPolicy = yield* ManagedPolicy.ManagedPolicy;
     const webhookPolicyOrganization = ManagedPolicy.deniedBy(managedPolicy, "webhookTasks");
     // Existing webhook tasks stay stored but report why they do not run.
@@ -1428,7 +1435,9 @@ export const layer = Layer.effect(
           const subscription = yield* PubSub.subscribe(changesPubSub);
           return Stream.concat(
             Stream.fromEffect(list()),
-            Stream.fromSubscription(subscription).pipe(Stream.mapEffect(() => list())),
+            Stream.merge(Stream.fromSubscription(subscription), webhookOriginChanges).pipe(
+              Stream.mapEffect(() => list()),
+            ),
           );
         }),
       );

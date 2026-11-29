@@ -16,6 +16,7 @@ import {
   type K3RelayConnectionStatus,
   type K3RelayDevice,
   K3RelayError,
+  type K3RelayHookIngress,
   type K3RelayHostState,
   type K3RelayPairingOffer,
   type K3RelayPairingState,
@@ -115,6 +116,7 @@ import * as ManagedLimits from "../../policy/managedLimits.ts";
 import * as ManagedPolicy from "../../policy/ManagedPolicy.ts";
 import * as ServerActivation from "../../serverActivation.ts";
 import * as ServerSettingsService from "../../serverSettings.ts";
+import * as WebhookDelivery from "../../scheduledTasks/webhookDelivery.ts";
 import {
   type RelayEndpoints,
   forgetRegistration,
@@ -125,12 +127,20 @@ import {
   signWithHostSeed,
 } from "./hostRegistration.ts";
 import { captureRelayRouter, makeRelayMuxHandler, type RelayLocalRoute } from "./RelayBridge.ts";
+import * as K3RelayHookOrigin from "./K3RelayHookOrigin.ts";
 import * as RelayAccount from "./RelayAccount.ts";
 import * as RelayDeviceLedger from "./RelayDeviceLedger.ts";
 import { relayStateDirectory } from "./RelayDeviceLedger.ts";
 import * as RelayNotifier from "./RelayNotifier.ts";
 import { makeGrantOutbox } from "./grantOutbox.ts";
 import { forgetRelayHandlesOf } from "./relayHandles.ts";
+import {
+  HOOK_SOCKET_MAX_PAYLOAD,
+  hookIngressKey,
+  loadHookSalt,
+  relaySupportsHooks,
+  serveHookSocket,
+} from "./RelayHookIngress.ts";
 import { openRelayWebSocket } from "./relaySockets.ts";
 
 /** An E2E record is at most one 16 KiB fragment plus framing; control frames are small JSON. */
@@ -142,6 +152,8 @@ const PAIRING_CLAIM_TIMEOUT = "60 seconds";
 /** How long the introducer's claim request waits for the new device before answering `open`. */
 const INTRODUCTION_CLAIM_WAIT = "20 seconds";
 const CONTROL_READY_TIMEOUT = "15 seconds";
+/** リレーは 10 秒で 504 を返す。それより少し長く待てば十分。 */
+const HOOK_SESSION_TIMEOUT = "15 seconds";
 const BACKOFF_BASE_MS = 1_000;
 const BACKOFF_MAX_MS = 60_000;
 const BOOTSTRAP_MIN_INTERVAL_MS = 5_000;
@@ -380,6 +392,8 @@ const make = Effect.gen(function* () {
   const ledger = yield* RelayDeviceLedger.RelayDeviceLedger;
   const account = yield* RelayAccount.RelayAccount;
   const notifier = yield* RelayNotifier.RelayNotifier;
+  const hookOrigin = yield* K3RelayHookOrigin.K3RelayHookOrigin;
+  const webhookDelivery = yield* WebhookDelivery.WebhookDelivery;
   const http = yield* HttpClient.HttpClient;
   const services = yield* Effect.context<
     Aead.Aead | SecureRandom.SecureRandom | FileSystem.FileSystem | Path.Path
@@ -426,6 +440,23 @@ const make = Effect.gen(function* () {
 
   const currentSettings = settingsService.getSettings.pipe(Effect.orDie);
 
+  // ── Webhook の受け口（infra/k3-relay/docs/WEBHOOKS.md）────────────────────
+  const hooksLock = yield* Semaphore.make(1);
+  /** この接続のリレーが受け口を持つか。接続ごとに確かめ直す。undefined は未確認。 */
+  let hooksSupported: boolean | undefined;
+  // 接続が切れるとリレーは登録を忘れるので、つなぎ直すたびに送り直す。
+  let hooksOpen = false;
+  let hookBaseUrl: string | null = null;
+  const wantsHooks = (settings: ServerSettings) =>
+    policyAllowed && settings.relay.enabled && settings.relay.webhooks;
+  const hookIngressView = (settings: ServerSettings): K3RelayHookIngress => {
+    if (!wantsHooks(settings)) return { status: "off", baseUrl: null };
+    if (settings.remoteTransportPolicy !== "any")
+      return { status: "transport-policy", baseUrl: null };
+    if (hooksSupported === false) return { status: "unsupported", baseUrl: null };
+    return { status: hooksOpen ? "open" : "waiting", baseUrl: hookBaseUrl };
+  };
+
   const buildState = Effect.gen(function* () {
     const settings = yield* currentSettings;
     const view = yield* Ref.get(connection);
@@ -447,6 +478,8 @@ const make = Effect.gen(function* () {
       reachableWhenNetworkAccessOff: policyAllowed && settings.relay.enabled,
       requireApproval: approvalRequired(yield* account.approvalPolicy),
       notifications: settings.relay.notifications,
+      webhooks: settings.relay.webhooks,
+      hookIngress: hookIngressView(settings),
       pairing: pairingView(pairing, pendingApproval),
       introduction: introductionView(introduction),
       devices: devices.map((device) => toDevice(device, live, notified)),
@@ -498,6 +531,51 @@ const make = Effect.gen(function* () {
 
   const hostKeys = identity.getKeypair.pipe(
     Effect.map((keypair) => ({ ...keypair, hostId: relayHostId(keypair.publicKey) })),
+  );
+
+  const setHookBaseUrl = (baseUrl: string | null) =>
+    Effect.suspend(() => {
+      hookBaseUrl = baseUrl;
+      return hookOrigin.set(baseUrl);
+    });
+
+  /**
+   * 受け口を設定に合わせる。中身がリレーに見えるので、`private-e2ee-only` のときは開かない。
+   * リレーは未知の control の `type` で control を閉じるため、`/.well-known/k3-relay` で
+   * 対応を確かめてから `hooks-open` を送る。
+   */
+  const syncHooks = hooksLock.withPermit(
+    Effect.gen(function* () {
+      const settings = yield* currentSettings;
+      if (!wantsHooks(settings) || settings.remoteTransportPolicy !== "any") {
+        if (hooksOpen) yield* sendControl({ type: "hooks-close" });
+        hooksOpen = false;
+        yield* setHookBaseUrl(null);
+        return;
+      }
+      const writer = controlWriter;
+      const endpoint = endpoints;
+      if (writer === undefined || endpoint === undefined || hooksOpen) return;
+      if (hooksSupported === undefined) {
+        hooksSupported = yield* relaySupportsHooks(endpoint).pipe(
+          Effect.provideService(HttpClient.HttpClient, http),
+        );
+      }
+      if (hooksSupported !== true) {
+        yield* setHookBaseUrl(null);
+        return;
+      }
+      const keys = yield* hostKeys;
+      const salt = yield* withServices(loadHookSalt(directory));
+      yield* writer({ type: "hooks-open", salt: encodeBase64url(salt) });
+      hooksOpen = true;
+      yield* setHookBaseUrl(`${endpoint.http}/h/${hookIngressKey(keys.publicKey, salt)}`);
+    }).pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning("Could not open the K3 relay webhook ingress", cause),
+      ),
+      Effect.andThen(Effect.suspend(() => publish)),
+    ),
   );
 
   // ── Pairing ────────────────────────────────────────────────────────────────
@@ -1492,6 +1570,21 @@ const make = Effect.gen(function* () {
       ),
     );
 
+  /** リレーが受けた Webhook を 1 つ、data ソケットで受け取って配達し、返事を返す。 */
+  const serveHook = (endpoint: RelayEndpoints, sessionId: string, token: string) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const socket = yield* openRelayWebSocket(
+          `${endpoint.ws}/v1/host/data/${sessionId}?t=${token}`,
+          { maxPayload: HOOK_SOCKET_MAX_PAYLOAD },
+        );
+        yield* serveHookSocket(socket, webhookDelivery.deliver);
+      }),
+    ).pipe(
+      Effect.timeout(HOOK_SESSION_TIMEOUT),
+      Effect.catchCause((cause) => Effect.logDebug("K3 relay webhook delivery ended", { cause })),
+    );
+
   // ── Control connection ─────────────────────────────────────────────────────
 
   const connectOnce = (
@@ -1540,19 +1633,35 @@ const make = Effect.gen(function* () {
         const ready = yield* nextMessage.pipe(Effect.timeout(CONTROL_READY_TIMEOUT));
         if (ready.type !== "ready") return yield* new RelayControlError({ error: "unauthorized" });
         controlWriter = (frame) => writer.write(encodeFrame(frame));
+        hooksSupported = undefined;
+        hooksOpen = false;
         yield* Effect.addFinalizer(() =>
           Effect.sync(() => {
             controlWriter = undefined;
+            hooksOpen = false;
           }),
         );
         yield* onReady;
         yield* grantOutbox.flush(controlWriter);
         yield* setConnection({ status: "connected", error: null });
         yield* syncRelayWindow;
+        yield* syncHooks;
         while (true) {
           const message = yield* nextMessage;
           if (message.type !== "session-open") continue;
           const { sessionId, token, kind } = message;
+          if (kind === "hook") {
+            if (
+              hooksOpen &&
+              typeof sessionId === "string" &&
+              typeof token === "string" &&
+              SESSION_ID_PATTERN.test(sessionId) &&
+              DATA_TOKEN_PATTERN.test(token)
+            ) {
+              yield* Effect.forkScoped(serveHook(endpoint, sessionId, token));
+            }
+            continue;
+          }
           if (
             typeof sessionId !== "string" ||
             typeof token !== "string" ||
@@ -1633,11 +1742,18 @@ const make = Effect.gen(function* () {
   const applySettings = Effect.fn("RelayConnector.applySettings")(function* (
     settings: ServerSettings,
   ) {
-    // Turning notifications on or off must not drop the connection and its sessions.
-    const { notifications: _notifications, ...connectionSettings } = settings.relay;
+    // 通知や Webhook の切り替えで、接続とセッションを落とさない。
+    const {
+      notifications: _notifications,
+      webhooks: _webhooks,
+      ...connectionSettings
+    } = settings.relay;
     const key = encodeFrame(connectionSettings);
-    if (key === appliedKey) return yield* publish;
+    if (key === appliedKey) return yield* syncHooks;
     appliedKey = key;
+    // 別のリレーへの URL は、つなぎ直して確かめるまで出さない。
+    hooksOpen = false;
+    yield* setHookBaseUrl(null);
     // Tell connected devices why before their sockets go with the connection.
     const live = [...sessions.values()];
     for (const session of live) yield* session.close("host-policy");
@@ -1649,6 +1765,7 @@ const make = Effect.gen(function* () {
         error: policyAllowed ? null : "policy-disallowed",
       });
     }
+    yield* publish;
     running = yield* Effect.forkIn(superviseConnection(settings.relay), layerScope);
   });
 
@@ -1796,5 +1913,7 @@ export const layer = Layer.effect(RelayConnector, make).pipe(
   // One notifier, shared with the watcher that turns thread events into notifications.
   Layer.provideMerge(RelayNotifier.layer),
   Layer.provide(RelayDeviceLedger.layer),
+  // スケジュールのタスクが公開 URL を組み立てるときに読むものと、層のメモ化で同じものを使う。
+  Layer.provide(K3RelayHookOrigin.layer),
   Layer.provide(layerE2eeCrypto),
 );
