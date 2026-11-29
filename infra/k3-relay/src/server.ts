@@ -171,6 +171,11 @@ interface HookSession {
   settle: (outcome: HookDelivery) => void;
 }
 
+/** 時間切れがこの回数続いたホストは、同時数を 1 にする。正しく返せば戻す。 */
+const HOOK_SLOW_STRIKES = 2;
+/** 時間切れの記録を忘れるまでの時間。返事のないまま送られなくなったホストを、いつまでも抑えない。 */
+const HOOK_SLOW_FORGET_MS = 10 * MINUTE_MS;
+
 type HookBodyRead =
   | { readonly kind: "ok"; readonly size: number; readonly body: Buffer }
   | { readonly kind: "too-large" | "over-budget" | "slow" | "aborted"; readonly size: number };
@@ -316,6 +321,8 @@ class RelayServer implements Relay {
   readonly #hookIpBytes: ByteWindow;
   readonly #hookPerIp: SlidingWindow;
   readonly #hookMisses: SlidingWindow;
+  /** ホストごとの、続けて時間切れになった回数と、最後の時刻。 */
+  readonly #hookStrikes = new Map<string, { count: number; at: number }>();
   #closing = false;
 
   constructor(options: RelayOptions) {
@@ -606,6 +613,10 @@ class RelayServer implements Relay {
     this.#hookIpBytes.sweep();
     this.#hookPerIp.sweep();
     this.#hookMisses.sweep();
+    const strikeCutoff = this.#now() - HOOK_SLOW_FORGET_MS;
+    for (const [hostId, strike] of this.#hookStrikes) {
+      if (strike.at <= strikeCutoff) this.#hookStrikes.delete(hostId);
+    }
     const now = this.#now();
     for (const [hostId, state] of this.#pairing) {
       state.attempts = state.attempts.filter((at) => at > now - HOUR_MS);
@@ -833,6 +844,7 @@ class RelayServer implements Relay {
       return reply("offline", 503, "offline", { "Retry-After": "60" });
     }
     const urlKey = hookUrlKey(key, rawHookId, rawToken);
+    // 全体の件数は、通すと決まってから数える（ほかのホストの断られた要求で全体を減らさない）。
     if (
       this.#hookOverall.count("all") >= config.hookPerMinute ||
       this.#hookPerKey.count(key) >= config.hookPerMinutePerKey ||
@@ -840,15 +852,21 @@ class RelayServer implements Relay {
     ) {
       return limited();
     }
-    this.#hookOverall.tryHit("all");
     this.#hookPerKey.tryHit(key);
     this.#hookPerUrl.tryHit(urlKey);
-    if (!this.#traffic.admitsNewSession(this.#policy(hostId).baseWeight)) {
+    const baseWeight = this.#policy(hostId).baseWeight;
+    if (!this.#traffic.admitsNewSession(baseWeight)) {
       this.metrics.rejections += 1;
       return reply("degraded", 503, "degraded", { "Retry-After": "60" });
     }
-    // 全体とホストごとの同時数は読み終えてから取る。読んでいる間は IP ごとの同時数だけを使うので、
-    // 1 つの IP からの遅い本文で、ほかの送り手の配達をふさげない。
+    // 重みが 1 未満のホストは、ホストごとのバイト数と同時数を小さくする。招待なしで登録した
+    // ホストを並べて、全体の枠を埋めさせない。
+    const young = baseWeight < 1;
+    const hostBytes = young
+      ? Math.floor(config.hookBytesPerMinutePerHost / 2)
+      : config.hookBytesPerMinutePerHost;
+    // 全体とホストごとの同時数は読み終えてから取る。IP ごとの同時数は読んでいる間だけ持つので、
+    // 1 つの IP からの遅い本文でほかの送り手をふさげず、返事の遅いホストが共有の IP の枠を埋めない。
     const releaseIp = this.#hookIpSlots.acquire(clientKey);
     if (!releaseIp) return busy();
     let release: (() => void) | null = null;
@@ -856,7 +874,7 @@ class RelayServer implements Relay {
       // chunked（content-length なし）でも効くよう、読む前に見込みの量を予約し、読みながら打ち切る。
       const budget = Math.min(
         this.#hookOverallBytes.remaining("all"),
-        this.#hookHostBytes.remaining(hostId),
+        this.#hookHostBytes.remaining(hostId, hostBytes),
         this.#hookIpBytes.remaining(clientKey),
       );
       if (declared > budget) return limited();
@@ -867,6 +885,7 @@ class RelayServer implements Relay {
         this.#hookIpBytes.reserve(clientKey, expected),
       ];
       const read = await this.#readHookBody(req, config.hookMaxBodyBytes, budget);
+      releaseIp();
       for (const settle of settles) settle(read.size);
       switch (read.kind) {
         case "too-large":
@@ -880,17 +899,32 @@ class RelayServer implements Relay {
           return;
       }
       unread = false;
-      const body = read.body;
-      const releaseHost = this.#hookHostSlots.acquire(hostId);
+      // 読んでいる間に閉じられたか、置き換わった。閉じたホストへは届けない。
+      if (this.#hooks.lookup(key) !== hostId) {
+        return reply("offline", 503, "offline", { "Retry-After": "60" });
+      }
+      const hostSlots =
+        (this.#hookStrikes.get(hostId)?.count ?? 0) >= HOOK_SLOW_STRIKES
+          ? 1
+          : young
+            ? Math.min(config.hookMaxConcurrentPerHost, config.hookMaxConcurrentPerNewHost)
+            : config.hookMaxConcurrentPerHost;
+      const releaseHost = this.#hookHostSlots.acquire(hostId, hostSlots);
       const releaseAll = releaseHost ? this.#hookSlots.acquire("all") : null;
       if (!releaseHost || !releaseAll) {
         releaseHost?.();
         return busy();
       }
+      if (!this.#hookOverall.tryHit("all")) {
+        releaseAll();
+        releaseHost();
+        return limited();
+      }
       release = () => {
         releaseAll();
         releaseHost();
       };
+      const bodyLength = read.body.length;
       const queryIndex = (req.url ?? "").indexOf("?");
       const frame = encodeHookFrame(
         {
@@ -902,14 +936,19 @@ class RelayServer implements Relay {
           headers: forwardedHookHeaders(req.headers),
           receivedAt: new Date(this.#now()).toISOString(),
         },
-        body,
+        read.body,
       );
       const delivery = await this.#deliverHook(hostId, frame, res);
-      this.metrics.hookBytesIn += body.length;
+      this.metrics.hookBytesIn += bodyLength;
+      if (delivery.kind === "answer") this.#hookStrikes.delete(hostId);
+      if (delivery.kind === "timeout") {
+        const strike = this.#hookStrikes.get(hostId);
+        this.#hookStrikes.set(hostId, { count: (strike?.count ?? 0) + 1, at: this.#now() });
+      }
       switch (delivery.kind) {
         case "answer": {
           this.metrics.hookBytesOut += delivery.body.length;
-          this.#usage.add(hostId, body.length + delivery.body.length);
+          this.#usage.add(hostId, bodyLength + delivery.body.length);
           this.metrics.recordHook("delivered", delivery.header.outcome);
           res.writeHead(delivery.header.status, {
             "Content-Type": delivery.header.contentType,
@@ -1838,10 +1877,16 @@ class RelayServer implements Relay {
   }
 
   #onControlMessage(control: Control, data: RawData, isBinary: boolean): void {
-    // 置き換わった古い control から遅れて届いたものは、新しい control の状態を変えさせない。
-    if (this.#controls.get(control.hostId) !== control) return;
     const text = isMessageText(data, isBinary);
     const body = text ? parseJsonObject(text) : null;
+    // 置き換わった古い control から遅れて届いたものは、新しい control の状態を変えさせない。
+    // `revoke` だけは通す。署名付きで何度効かせても同じで、ホストはつなぎ直しても送り直さない。
+    if (this.#controls.get(control.hostId) !== control) {
+      if (body?.type === "revoke" && control.messages.tryHit("messages")) {
+        this.#applyRevocation(control.hostId, body.deviceId, body.issuedAt, body.sig);
+      }
+      return;
+    }
     if (!control.messages.tryHit("messages")) {
       this.metrics.rejections += 1;
       return this.#closeControl(control, CLOSE.limit, "limit");

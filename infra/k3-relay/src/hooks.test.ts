@@ -416,6 +416,101 @@ describe("hook ingress", () => {
       },
     ));
 
+  it("frees the per-IP slot once the body is read, before the host answers", () =>
+    withRelay(
+      { ...ON, trustProxy: true, hookMaxConcurrentPerIp: 1, hookTimeoutMs: 60_000 },
+      async (relay) => {
+        const a = await hookHost(relay);
+        const b = await hookHost(relay);
+        const headers = { "x-forwarded-for": "203.0.113.1" };
+        const waiting = post(relay, `/h/${a.key}/task/tok`, { body: "{}", headers });
+        const pending = await serveOne(relay, a.control, null);
+        const other = post(relay, `/h/${b.key}/task/tok`, { body: "{}", headers });
+        await serveOne(relay, b.control, { status: 202, outcome: "accepted", body: "{}" });
+        expect((await other).status).toBe(202);
+        await pending.data.send(
+          encodeHookFrame(
+            { status: 202, outcome: "accepted", contentType: "application/json" },
+            Buffer.from("{}"),
+          ),
+        );
+        expect((await waiting).status).toBe(202);
+      },
+    ));
+
+  it("keeps a few silent hosts from blocking deliveries to the others", () =>
+    withRelay({ ...ON, hookMaxConcurrent: 3, hookTimeoutMs: 300 }, async (relay) => {
+      const silent = [await hookHost(relay), await hookHost(relay)];
+      const good = await hookHost(relay);
+      for (const host of silent) {
+        for (let index = 0; index < 2; index += 1) {
+          const response = post(relay, `/h/${host.key}/task/tok`, { body: "{}" });
+          expect(await host.control.peer.json()).toMatchObject({ type: "session-open" });
+          expect((await response).status).toBe(504);
+        }
+      }
+      // 時間切れが続いたホストは 1 本だけ。新しいホストでも 2 本までなので、全体の 3 本は埋まらない。
+      const held = silent.map((host) =>
+        [0, 1].map(() => post(relay, `/h/${host.key}/task/tok`, { body: "{}" })),
+      );
+      for (const host of silent) {
+        expect(await host.control.peer.json()).toMatchObject({ type: "session-open" });
+      }
+      const response = post(relay, `/h/${good.key}/task/tok`, { body: "{}" });
+      await serveOne(relay, good.control, { status: 202, outcome: "accepted", body: "{}" });
+      expect((await response).status).toBe(202);
+      for (const pair of held) {
+        const statuses = await Promise.all(pair.map(async (pending) => (await pending).status));
+        expect(statuses.sort((x, y) => x - y)).toEqual([503, 504]);
+      }
+    }));
+
+  it("gives a young host fewer concurrent deliveries than an established one", () =>
+    withRelay({ ...ON, hookTimeoutMs: 60_000 }, async (relay) => {
+      const { control, key } = await hookHost(relay);
+      const first = [0, 1].map(() => post(relay, `/h/${key}/task/tok`, { body: "{}" }));
+      const pending = [await serveOne(relay, control, null), await serveOne(relay, control, null)];
+      expect((await post(relay, `/h/${key}/task/tok`, { body: "{}" })).status).toBe(503);
+      relay.clock.now += 8 * 86_400_000;
+      const third = post(relay, `/h/${key}/task/tok`, { body: "{}" });
+      await serveOne(relay, control, { status: 202, outcome: "accepted", body: "{}" });
+      expect((await third).status).toBe(202);
+      for (const { data } of pending) {
+        await data.send(
+          encodeHookFrame(
+            { status: 202, outcome: "accepted", contentType: "application/json" },
+            Buffer.from("{}"),
+          ),
+        );
+      }
+      for (const response of first) expect((await response).status).toBe(202);
+    }));
+
+  it("does not deliver when the ingress closes while the body is being read", () =>
+    withRelay({ ...ON, hookBodyTimeoutMs: 10_000 }, async (relay) => {
+      const { control, key } = await hookHost(relay);
+      const status = new Promise<number>((resolve, reject) => {
+        const request = NodeHttp.request(
+          { host: "127.0.0.1", port: relay.port, path: `/h/${key}/task/tok`, method: "POST" },
+          (response) => {
+            response.resume();
+            resolve(response.statusCode ?? 0);
+          },
+        );
+        request.on("error", reject);
+        request.write('{"a":');
+        // 本文が読まれ始めるまで、別の接続で 1 往復して待つ。
+        void post(relay, `/h/${"a".repeat(32)}/task/tok`, { method: "GET" }).then(async () => {
+          await control.peer.send(JSON.stringify({ type: "hooks-close" }));
+          await barrier(control);
+          request.end("1}");
+        });
+      });
+      expect(await status).toBe(503);
+      await barrier(control);
+      expect(relay.relay.metrics.snapshot().hooks.results).toEqual({ offline: 2 });
+    }));
+
   it("reserves the expected bytes before reading, then settles on what arrived", () => {
     let now = 0;
     const window = new ByteWindow(60_000, 10, () => now);

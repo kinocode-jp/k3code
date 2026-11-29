@@ -148,7 +148,9 @@ export interface RelayConfig {
   readonly hookTimeoutMs: number;
   readonly hookMaxConcurrent: number;
   readonly hookMaxConcurrentPerHost: number;
-  /** 全体とホストごとの同時数は本文を読み終えてから取るので、読んでいる間はこれだけが抑える。 */
+  /** 重みが 1 未満（登録して日が浅い、月の上限を超えた）ホストの同時数。数で全体を埋めさせない。 */
+  readonly hookMaxConcurrentPerNewHost: number;
+  /** 返事をしないホストへの配達で、共有の IP の送り手（GitHub など）の枠を埋めないよう、本文を読む間だけ持つ。 */
   readonly hookMaxConcurrentPerIp: number;
   readonly hookPerMinutePerUrl: number;
   readonly hookPerMinutePerKey: number;
@@ -271,14 +273,16 @@ export const DEFAULT_CONFIG: RelayConfig = {
   hookIngress: false,
   hookMaxBodyBytes: MIB,
   hookTimeoutMs: 10_000,
-  hookMaxConcurrent: 64,
+  // 1 本で最大 1 MiB のフレームを持つので 128 MiB。docker-compose.example.yml の mem_limit 400m の 3 分の 1。
+  hookMaxConcurrent: 128,
   hookMaxConcurrentPerHost: 4,
+  hookMaxConcurrentPerNewHost: 2,
   hookMaxConcurrentPerIp: 8,
   hookPerMinutePerUrl: 60,
   hookPerMinutePerKey: 300,
-  hookPerMinute: 6000,
+  hookPerMinute: 20_000,
   hookBytesPerMinutePerHost: 16 * MIB,
-  hookBytesPerMinute: 256 * MIB,
+  hookBytesPerMinute: 512 * MIB,
   hookBytesPerMinutePerIp: 32 * MIB,
   hookPerMinutePerIp: 600,
   hookMissesPerMinutePerIp: 60,
@@ -340,6 +344,7 @@ const NUMERIC_ENV: ReadonlyArray<readonly [NumericKey, string]> = [
   ["hookTimeoutMs", "HOOK_TIMEOUT_MS"],
   ["hookMaxConcurrent", "HOOK_MAX_CONCURRENT"],
   ["hookMaxConcurrentPerHost", "HOOK_MAX_CONCURRENT_PER_HOST"],
+  ["hookMaxConcurrentPerNewHost", "HOOK_MAX_CONCURRENT_PER_NEW_HOST"],
   ["hookMaxConcurrentPerIp", "HOOK_MAX_CONCURRENT_PER_IP"],
   ["hookPerMinutePerUrl", "HOOK_PER_MINUTE_PER_URL"],
   ["hookPerMinutePerKey", "HOOK_PER_MINUTE_PER_KEY"],
