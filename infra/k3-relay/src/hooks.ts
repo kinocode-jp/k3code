@@ -91,10 +91,21 @@ export class ByteWindow {
   }
 
   add(key: string, bytes: number): void {
-    if (bytes <= 0) return;
+    this.reserve(key, bytes);
+  }
+
+  /**
+   * 読む前に見込みの量を記録し、読み終えたら返す関数で実際の量に直す。確かめてから足すまでの間に、
+   * 同時に読んでいる分だけ上限を超えないようにするため。
+   */
+  reserve(key: string, bytes: number): (actual: number) => void {
+    const entry = { at: this.now(), bytes: Math.max(0, bytes) };
     const entries = this.#recent(key);
     if (entries.length === 0) this.#entries.set(key, entries);
-    entries.push({ at: this.now(), bytes });
+    entries.push(entry);
+    return (actual) => {
+      entry.bytes = Math.max(0, actual);
+    };
   }
 
   sweep(): void {
@@ -102,37 +113,28 @@ export class ByteWindow {
   }
 }
 
-/** 全体とホストごとの同時配達数。`acquire` は解放の関数を返し、満杯なら null。 */
-export class HookConcurrency {
-  readonly #perHost = new Map<string, number>();
-  #total = 0;
+/** キーごとの同時数。`acquire` は解放の関数を返し、満杯なら null。 */
+export class KeyedSlots {
+  readonly #counts = new Map<string, number>();
 
   private readonly max: number;
-  private readonly maxPerHost: number;
 
-  constructor(max: number, maxPerHost: number) {
+  constructor(max: number) {
     this.max = max;
-    this.maxPerHost = maxPerHost;
   }
 
-  acquire(hostId: string): (() => void) | null {
-    const current = this.#perHost.get(hostId) ?? 0;
-    if (this.#total >= this.max || current >= this.maxPerHost) return null;
-    this.#total += 1;
-    this.#perHost.set(hostId, current + 1);
+  acquire(key: string): (() => void) | null {
+    const current = this.#counts.get(key) ?? 0;
+    if (current >= this.max) return null;
+    this.#counts.set(key, current + 1);
     let released = false;
     return () => {
       if (released) return;
       released = true;
-      this.#total -= 1;
-      const remaining = (this.#perHost.get(hostId) ?? 1) - 1;
-      if (remaining <= 0) this.#perHost.delete(hostId);
-      else this.#perHost.set(hostId, remaining);
+      const remaining = (this.#counts.get(key) ?? 1) - 1;
+      if (remaining <= 0) this.#counts.delete(key);
+      else this.#counts.set(key, remaining);
     };
-  }
-
-  get active(): number {
-    return this.#total;
   }
 }
 
