@@ -117,12 +117,16 @@ class RelayActivityTest : AgentNotificationsFixture() {
     val good = JSONObject(
       """{"active":1,"attention":0,"rows":[{"thread":"t","phase":"running"}]}"""
     )
-    assertEquals(RelayNotify.RelayActivity(1, 0, listOf("running")), RelayNotify.parseActivity(good))
+    assertEquals(
+      RelayNotify.RelayActivity(1, 0, listOf("running")),
+      RelayNotify.parseActivity(good)
+    )
+    val sevenRows = List(7) { """{"phase":"running"}""" }.joinToString(",")
     for (bad in listOf(
       """{"active":1,"attention":0,"rows":[{"thread":"t","phase":"stale"}]}""",
       """{"active":-1,"attention":0,"rows":[]}""",
       """{"active":1,"attention":0}""",
-      """{"active":7,"attention":0,"rows":[${List(7) { """{"phase":"running"}""" }.joinToString(",")}]}"""
+      """{"active":7,"attention":0,"rows":[$sevenRows]}"""
     )) {
       assertNull(bad, RelayNotify.parseActivity(JSONObject(bad)))
     }
