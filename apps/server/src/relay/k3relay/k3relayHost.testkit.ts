@@ -326,7 +326,9 @@ export interface K3RelayTestHostOptions {
   /** リレーから届いた Webhook の配達。既定は、どれも `not_found` で返す。 */
   readonly deliverWebhook?: WebhookDelivery.WebhookDelivery["Service"]["deliver"];
   /** ゲストのリンクの端末として受ける端末。既定では、どの端末も受けない。 */
-  readonly relayGuest?: (deviceId: string) => GuestShareService.GuestRelayDevice | null;
+  readonly relayGuest?: (
+    deviceId: string,
+  ) => GuestShareService.GuestRelayDevice | "unavailable" | null;
   /** 接続がゲスト共有に貸した口を受け取る。 */
   readonly onAttachRelay?: (link: GuestShareService.GuestRelayLink) => void;
 }

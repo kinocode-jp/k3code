@@ -1534,14 +1534,22 @@ const make = Effect.gen(function* () {
       );
     };
 
-  /** 台帳にない端末が、今有効な共有のゲストの鍵なら、その共有。 */
+  /**
+   * 台帳にない端末が、今有効な共有のゲストの鍵なら、その共有。止まっているだけなら
+   * `host-policy` で断り、ゲストのページが覚えたセッションを捨てないようにする。
+   */
   const verifyGuestDevice = (device: { readonly deviceId: string }) =>
-    guestShares.relayGuest(device.deviceId).pipe(
-      Effect.filterOrFail(
-        (guest) => guest !== null,
-        () => new E2eeRejectedError({ reason: "unknown-device" }),
-      ),
-    );
+    guestShares
+      .relayGuest(device.deviceId)
+      .pipe(
+        Effect.flatMap((guest) =>
+          guest === null
+            ? Effect.fail(new E2eeRejectedError({ reason: "unknown-device" }))
+            : guest === "unavailable"
+              ? Effect.fail(new E2eeRejectedError({ reason: "host-policy" }))
+              : Effect.succeed(guest),
+        ),
+      );
 
   const serveDevice = Effect.fn("RelayConnector.serveDevice")(function* (
     sessionId: string,
