@@ -1,6 +1,7 @@
 export * from "./admission.ts";
 export * from "./deviceKeyStore.ts";
 export * from "./failure.ts";
+export * from "./guestTunnel.ts";
 export * from "./notificationKeyStore.ts";
 export * from "./notify.ts";
 export * from "./relayAssets.ts";

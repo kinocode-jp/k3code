@@ -23,6 +23,7 @@ import "~/index.css";
 import { render } from "../../../test/render";
 import { makeThreadProjectionFixture } from "../../test-fixtures";
 import { GuestPage } from "./GuestPage";
+import { type GuestTransport, GuestTransportContext } from "./guestTransport";
 
 const SHARE_ID = "share-1";
 const encodeEvent = Schema.encodeSync(Schema.fromJsonString(Schema.toCodecJson(GuestStreamEvent)));
@@ -398,5 +399,69 @@ describe("GuestPage", () => {
       await expectAtEnd();
       await expect.element(screen.getByText("Logout reply")).toBeInTheDocument();
     }
+  });
+
+  // K3 Relay のリンク：ページは差し替えた通信だけを使い、ページ自身の fetch や EventSource は使わない。
+  it("talks only through the transport it is given, as a K3 Relay link does", async () => {
+    using pageFetch = vi.spyOn(window, "fetch");
+    using pageEvents = vi.spyOn(window, "EventSource");
+    const requests: Array<string> = [];
+    const accepted: Array<number> = [];
+    let joined = false;
+    const transport: GuestTransport = {
+      fetch: async (path) => {
+        requests.push(path);
+        if (path.startsWith("/api/guest/session")) {
+          return new Response(null, { status: joined ? 204 : 403 });
+        }
+        if (path === "/api/guest/redeem") {
+          joined = true;
+          return Response.json({ token: "session-token" });
+        }
+        return new Response(null, { status: 204 });
+      },
+      openEvents: (path, { onMessage }) => {
+        requests.push(path);
+        const frames = path.startsWith(GUEST_COMMAND_OUTPUT_ROUTE)
+          ? [finalOutput]
+          : opening([run("run-1", 1, "completed")], items).map((event) => encodeEvent(event));
+        queueMicrotask(() => {
+          for (const data of frames) onMessage(data);
+        });
+        return { close: () => {} };
+      },
+      assetUrl: () => undefined,
+      subscribeAssets: () => () => {},
+      assetsVersion: () => 0,
+      openAsset: () => {},
+      fileHref: undefined,
+      loadRender: async () => ({ url: "blob:guest-render", release: () => {} }),
+      acceptRedeem: async (response) => {
+        accepted.push(response.status);
+      },
+    };
+    const container = document.createElement("div");
+    container.style.cssText = "height: 900px; width: 900px; display: flex; flex-direction: column;";
+    await using screen = await render(
+      <GuestTransportContext value={transport}>
+        <GuestPage entry={{ credential: `${SHARE_ID}.signature`, shareId: SHARE_ID }} />
+      </GuestTransportContext>,
+      { container },
+    );
+
+    await userEvent.type(screen.getByLabelText("Your name"), "Sam");
+    await userEvent.click(screen.getByRole("button", { name: "Join" }));
+    await expect.element(screen.getByText("All checks pass.")).toBeVisible();
+    expect(accepted).toEqual([200]);
+    expect(requests).toContain(`/api/guest/stream?share=${SHARE_ID}`);
+    // HTML の描画は、通信が渡す URL（K3 Relay では blob:）を、同じ sandbox の iframe に入れる。
+    await expect
+      .element(screen.getByTitle("Chart"))
+      .toHaveAttribute("src", expect.stringMatching(/^blob:guest-render#/));
+    await expect
+      .element(screen.getByTitle("Chart"))
+      .toHaveAttribute("sandbox", "allow-scripts allow-forms allow-popups allow-downloads");
+    expect(pageFetch).not.toHaveBeenCalled();
+    expect(pageEvents).not.toHaveBeenCalled();
   });
 });

@@ -13128,5 +13128,9 @@
   "d31fad30d9ae6fcd": "Fortsätt i ny tråd",
   "5196aa18d9e4a061": "Fortsätter tråden med färre tokens",
   "dacae54602a07d9c": "Kunde inte fortsätta i en ny tråd",
-  "127c7d67711f57cf": "Den nya tråden skapades, men dess data nådde inte den här klienten. Anslut igen och öppna den från sidofältet."
+  "127c7d67711f57cf": "Den nya tråden skapades, men dess data nådde inte den här klienten. Anslut igen och öppna den från sidofältet.",
+  "5275093391a4828c": "Öppnar en krypterad anslutning...",
+  "f4181541bcaac67c": "Anslutningen till ägarens dator bröts",
+  "9f4fc73f8ce6d38f": "Det gick inte att nå ägarens dator",
+  "05a6248dea180e7e": "Ägarens dator kan vara offline eller så har länken upphört."
 }

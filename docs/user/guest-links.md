@@ -9,6 +9,12 @@ until you send or dismiss it.
 Guest links are a beta. Turn on **Settings → Labs → Guest links** for the machine that runs the
 thread. They also need [T3 Connect](./remote-access.md): sign in and link that machine, because the
 link points at its T3 Connect address. The machine must stay online while the guest uses it.
+
+T3 Connect がないときは、K3 Relay でも共有できます。そのマシンが K3 Relay につながっていて、
+**ネットワークからの接続**で「すべての経路を許す」になっている必要があります。リンクはゲスト用の
+ページ（`https://kinocode-jp.github.io/k3code/guest/`）を開き、ゲストのブラウザーとあなたのマシンの
+間を暗号化してつなぎます。リレーには中身が見えません。ゲストが読み直しても同じタブなら入り直せますが、
+別のブラウザーやタブでは開けません。
 While the setting is off, every guest link on that machine stops working; links that have not
 expired work again when you turn it back on.
 
@@ -21,7 +27,8 @@ expired work again when you turn it back on.
    message, and **Send** includes them.
 
 Choose **Stop sharing** to end the link at once. Archiving the thread, creating a new link, or
-unlinking the machine from T3 Connect also ends it. The mobile app can send, dismiss, and stop
+unlinking the machine from T3 Connect also ends it. K3 Relay のリンクは、マシンが K3 Relay から
+切れている間は使えず、つながり直すとまた使えます。 The mobile app can send, dismiss, and stop
 sharing too.
 
 ## What the guest sees

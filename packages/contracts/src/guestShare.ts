@@ -14,6 +14,7 @@ import {
  * A guest share lets one unauthenticated browser watch a thread over T3 Connect and propose
  * messages the owner must send or dismiss. The thread projection holds this public state; the
  * credentials are derived from the share id with a server key and never stored.
+ * K3 Relay でも同じ共有を使える（経路は `ThreadGuestShare.host` を参照）。
  */
 export const GUEST_SHARE_TTL_MS = 24 * 60 * 60 * 1000;
 export const GUEST_MESSAGE_MAX_LENGTH = 4_000;
@@ -42,7 +43,10 @@ export type ThreadGuestMessage = typeof ThreadGuestMessage.Type;
 
 export const ThreadGuestShare = Schema.Struct({
   id: GuestShareId,
-  /** The T3 Connect tunnel hostname the link points at. Guest routes require it to still serve. */
+  /**
+   * リンクが通る経路。T3 Connect のトンネルのホスト名か、K3 Relay なら `k3relay:<host id>`
+   * （{@link guestRelayRoute}）。ゲストの経路は、同じ経路がまだ使えるときだけ答える。
+   */
   host: TrimmedNonEmptyString,
   createdAt: IsoDateTime,
   expiresAt: IsoDateTime,
@@ -66,7 +70,7 @@ export type GuestShareCreateResult = typeof GuestShareCreateResult.Type;
 
 const GUEST_SHARE_CREATE_MESSAGES = {
   disabled: "Guest links are off. Turn them on in Settings > Labs.",
-  connect_unavailable: "Guest links need a running T3 Connect tunnel.",
+  connect_unavailable: "Guest links need a running T3 Connect tunnel or a connected K3 Relay.",
   thread_unavailable: "This thread cannot be shared.",
   read_failed: "Failed to read the shared thread.",
   changed: "The guest link changed while it was being created.",
@@ -146,3 +150,55 @@ export const GUEST_ATTACHMENT_ROUTE = `${GUEST_ROUTE_PREFIX}/attachment`;
  * `?share=<share id>&path=<absolute path>`.
  */
 export const GUEST_MEDIA_ROUTE = `${GUEST_ROUTE_PREFIX}/media`;
+
+/** K3 Relay を通るリンクの `share.host`。`k3relay:<host id>` の形。 */
+const GUEST_RELAY_ROUTE_PREFIX = "k3relay:";
+export const guestRelayRoute = (hostId: string) => `${GUEST_RELAY_ROUTE_PREFIX}${hostId}`;
+export const isGuestRelayRoute = (host: string) => host.startsWith(GUEST_RELAY_ROUTE_PREFIX);
+
+/**
+ * K3 Relay 経由のゲストのページは mux の上で話すので、Cookie が効かない。そこで redeem は本文で
+ * セッションのトークンを返し、ページは `authorization: K3Guest <token>` で送り返す。ホストは、
+ * リレーを通って、その共有のゲストの端末として来た要求にだけ、これを認める。
+ */
+export const GUEST_RELAY_AUTHORIZATION_SCHEME = "K3Guest";
+export const GuestRelayRedeemResponse = Schema.Struct({ token: TrimmedNonEmptyString });
+export type GuestRelayRedeemResponse = typeof GuestRelayRedeemResponse.Type;
+
+/**
+ * ゲストの使い捨ての端末鍵に、ホストが出したリレーの grant（`packages/shared` の形）。
+ * ページは、つなぐ前に `hostIdentityKey` で署名を確かめる。
+ */
+export const GuestRelayGrant = Schema.Struct({
+  v: Schema.Literal(1),
+  hostId: Schema.String,
+  deviceId: Schema.String,
+  alg: Schema.Literal("ed25519"),
+  issuedAt: Schema.Number,
+  expiresAt: Schema.Number,
+  nonce: Schema.String,
+  sig: Schema.String,
+});
+export type GuestRelayGrant = typeof GuestRelayGrant.Type;
+
+/**
+ * K3 Relay のゲストのリンクが `#` の後ろに持つもの（JSON を base64url にしたもの）。サーバーには
+ * 届かない。静的なゲストのページが読み、アドレス欄から消してから、これでリレーにつなぐ。
+ * 形を変えたら `v` を上げる。古いページは、読めないリンクを断る。
+ */
+export const GuestRelayLinkFragment = Schema.Struct({
+  v: Schema.Literal(1),
+  /** K3 Relay の URL（例 `https://relay.example.com`）。 */
+  relayUrl: TrimmedNonEmptyString,
+  /** ホストの識別鍵 `Hk`（base64url）。これを証明できないホストを、ページは断る。 */
+  hostIdentityKey: TrimmedNonEmptyString,
+  /** このリンク専用の、使い捨ての Ed25519 の端末鍵のシード（base64url）。 */
+  deviceSeed: TrimmedNonEmptyString,
+  grant: GuestRelayGrant,
+  /** 招待 `<share id>.<signature>`。T3 Connect のリンクが持つものと同じ。 */
+  invite: TrimmedNonEmptyString,
+});
+export type GuestRelayLinkFragment = typeof GuestRelayLinkFragment.Type;
+
+/** K3 Relay のゲストのリンクを開くページの既定の URL。サーバーの設定で変えられる。 */
+export const DEFAULT_GUEST_RELAY_PAGE_URL = "https://kinocode-jp.github.io/k3code/guest/";

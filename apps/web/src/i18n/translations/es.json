@@ -13116,5 +13116,9 @@
   "d31fad30d9ae6fcd": "Continuar en un hilo nuevo",
   "5196aa18d9e4a061": "Continúa este hilo con menos tokens",
   "dacae54602a07d9c": "No se pudo continuar en un hilo nuevo",
-  "127c7d67711f57cf": "Se creó el hilo nuevo, pero sus datos no llegaron a este cliente. Vuelve a conectarte y ábrelo desde la barra lateral."
+  "127c7d67711f57cf": "Se creó el hilo nuevo, pero sus datos no llegaron a este cliente. Vuelve a conectarte y ábrelo desde la barra lateral.",
+  "5275093391a4828c": "Abriendo una conexión cifrada...",
+  "f4181541bcaac67c": "Se perdió la conexión con el equipo del propietario",
+  "9f4fc73f8ce6d38f": "No se pudo conectar con el equipo del propietario",
+  "05a6248dea180e7e": "Es posible que el equipo del propietario esté desconectado o que el enlace haya caducado."
 }

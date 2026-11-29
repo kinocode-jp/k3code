@@ -13124,5 +13124,9 @@
   "d31fad30d9ae6fcd": "In neuem Thread fortsetzen",
   "5196aa18d9e4a061": "Setzt diesen Thread mit weniger Tokens fort",
   "dacae54602a07d9c": "Fortsetzen in neuem Thread nicht möglich",
-  "127c7d67711f57cf": "Der neue Thread wurde erstellt, aber seine Daten haben diesen Client nicht erreicht. Verbinde dich neu und öffne ihn über die Seitenleiste."
+  "127c7d67711f57cf": "Der neue Thread wurde erstellt, aber seine Daten haben diesen Client nicht erreicht. Verbinde dich neu und öffne ihn über die Seitenleiste.",
+  "5275093391a4828c": "Verschlüsselte Verbindung wird geöffnet...",
+  "f4181541bcaac67c": "Die Verbindung zum Computer des Besitzers wurde unterbrochen",
+  "9f4fc73f8ce6d38f": "Der Computer des Besitzers ist nicht erreichbar",
+  "05a6248dea180e7e": "Der Computer des Besitzers ist möglicherweise offline oder der Link ist abgelaufen."
 }

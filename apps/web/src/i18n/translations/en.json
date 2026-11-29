@@ -13139,5 +13139,9 @@
   "d31fad30d9ae6fcd": "Continue in new thread",
   "5196aa18d9e4a061": "Continues this thread with fewer tokens",
   "dacae54602a07d9c": "Could not continue in a new thread",
-  "127c7d67711f57cf": "The new thread was created, but its data did not reach this client. Reconnect and open it from the sidebar."
+  "127c7d67711f57cf": "The new thread was created, but its data did not reach this client. Reconnect and open it from the sidebar.",
+  "5275093391a4828c": "Opening an encrypted connection...",
+  "f4181541bcaac67c": "The connection to the owner's computer was lost",
+  "9f4fc73f8ce6d38f": "Could not reach the owner's computer",
+  "05a6248dea180e7e": "The owner's computer may be offline or the link may have ended."
 }

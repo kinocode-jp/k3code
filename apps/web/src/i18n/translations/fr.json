@@ -13121,5 +13121,9 @@
   "d31fad30d9ae6fcd": "Continuer dans un nouveau fil",
   "5196aa18d9e4a061": "Poursuit ce fil avec moins de jetons",
   "dacae54602a07d9c": "Impossible de continuer dans un nouveau fil",
-  "127c7d67711f57cf": "Le nouveau fil a été créé, mais ses données n’ont pas atteint ce client. Reconnectez-vous et ouvrez-le depuis la barre latérale."
+  "127c7d67711f57cf": "Le nouveau fil a été créé, mais ses données n’ont pas atteint ce client. Reconnectez-vous et ouvrez-le depuis la barre latérale.",
+  "5275093391a4828c": "Ouverture d’une connexion chiffrée...",
+  "f4181541bcaac67c": "La connexion à l’ordinateur du propriétaire a été perdue",
+  "9f4fc73f8ce6d38f": "Impossible de joindre l’ordinateur du propriétaire",
+  "05a6248dea180e7e": "L’ordinateur du propriétaire est peut-être hors ligne, ou le lien a pris fin."
 }

@@ -5,6 +5,7 @@ import {
   GUEST_ITEM_ROUTE,
   GUEST_MEDIA_ROUTE,
   GUEST_RENDER_ROUTE,
+  GUEST_RELAY_AUTHORIZATION_SCHEME,
   GUEST_ROUTE_PREFIX,
   GUEST_SHARE_PARAM,
   GUEST_MESSAGE_MAX_ATTACHMENT_BYTES,
@@ -29,10 +30,15 @@ import * as HttpIncomingMessage from "effect/http/HttpIncomingMessage";
 
 import { htmlRenderFileName } from "@t3tools/shared/htmlRender";
 
+import { isRelayRequest, relayDeviceIdOf } from "../auth/transportSecurity.ts";
 import { eventStreamResponse } from "../eventStreamResponse.ts";
 import { assetFileResponse, downloadContentDisposition } from "../http.ts";
 import type { GuestUpload } from "./guestAttachments.ts";
-import { GuestShareAccessError, GuestShareService } from "./GuestShareService.ts";
+import {
+  GuestShareAccessError,
+  GuestShareService,
+  type GuestRequestVia,
+} from "./GuestShareService.ts";
 
 const NO_STORE = { "cache-control": "no-store" };
 // A file never runs as a page on this origin, whatever its bytes.
@@ -76,16 +82,35 @@ const badRequest = HttpServerResponse.json(
   { status: 400, headers: NO_STORE },
 );
 
-const sessionFor = (request: HttpServerRequest.HttpServerRequest, shareId: string | null) =>
-  shareId === null ? "" : (request.cookies[guestSessionCookieName(shareId)] ?? "");
+/**
+ * K3 Relay から来た要求なら、E2E で確かめた端末。印のない要求は、ヘッダーに何があっても null。
+ * 印があって端末がない要求は、どの共有の端末とも合わない空の id にする。
+ */
+const viaOf = (request: HttpServerRequest.HttpServerRequest): GuestRequestVia =>
+  isRelayRequest(request) ? { relayDeviceId: relayDeviceIdOf(request) ?? "" } : null;
+
+const RELAY_AUTHORIZATION_PREFIX = `${GUEST_RELAY_AUTHORIZATION_SCHEME} `;
+
+// mux の上では Cookie が効かないので、K3 Relay から来た要求に限って、ヘッダーのトークンを使う。
+const sessionFor = (request: HttpServerRequest.HttpServerRequest, shareId: string | null) => {
+  if (shareId === null) return "";
+  if (isRelayRequest(request)) {
+    const header = request.headers["authorization"] ?? "";
+    return header.startsWith(RELAY_AUTHORIZATION_PREFIX)
+      ? header.slice(RELAY_AUTHORIZATION_PREFIX.length).trim()
+      : "";
+  }
+  return request.cookies[guestSessionCookieName(shareId)] ?? "";
+};
 
 const requestedShareId = (request: HttpServerRequest.HttpServerRequest) =>
   new URLSearchParams(request.url.split("?", 2)[1] ?? "").get(GUEST_SHARE_PARAM);
 
-/** The session for the share the request names in `?share=`. */
-const sessionToken = Effect.map(HttpServerRequest.HttpServerRequest, (request) =>
-  sessionFor(request, requestedShareId(request)),
-);
+/** The session for the share the request names in `?share=`, and the way the request came. */
+const sessionAccess = Effect.map(HttpServerRequest.HttpServerRequest, (request) => ({
+  session: sessionFor(request, requestedShareId(request)),
+  via: viaOf(request),
+}));
 
 /** The `?item=` a per-item route names. */
 const itemParam = Effect.map(HttpServerRequest.HttpServerRequest, (request) =>
@@ -109,20 +134,25 @@ const redeemRoute = HttpRouter.add(
   "POST",
   `${GUEST_ROUTE_PREFIX}/redeem`,
   Effect.gen(function* () {
+    const request = yield* HttpServerRequest.HttpServerRequest;
     const body = yield* readJson.pipe(Effect.flatMap(decodeRedeem), Effect.option);
     if (body._tag === "None") return yield* badRequest;
     const guestShares = yield* GuestShareService;
-    return yield* guestShares.redeem(body.value).pipe(
+    const via = viaOf(request);
+    return yield* guestShares.redeem(body.value, via).pipe(
       Effect.flatMap(({ token, shareId }) =>
-        HttpServerResponse.empty({ status: 204, headers: NO_STORE }).pipe(
-          HttpServerResponse.setCookie(guestSessionCookieName(shareId), token, {
-            httpOnly: true,
-            secure: true,
-            sameSite: "strict",
-            path: GUEST_ROUTE_PREFIX,
-            maxAge: Duration.millis(GUEST_SHARE_TTL_MS),
-          }),
-        ),
+        // K3 Relay のページは Cookie を持てないので、本文で受け取ってヘッダーで送り返す。
+        via !== null
+          ? Effect.succeed(HttpServerResponse.jsonUnsafe({ token }, { headers: NO_STORE }))
+          : HttpServerResponse.empty({ status: 204, headers: NO_STORE }).pipe(
+              HttpServerResponse.setCookie(guestSessionCookieName(shareId), token, {
+                httpOnly: true,
+                secure: true,
+                sameSite: "strict",
+                path: GUEST_ROUTE_PREFIX,
+                maxAge: Duration.millis(GUEST_SHARE_TTL_MS),
+              }),
+            ),
       ),
       Effect.catchTags({ GuestShareAccessError: errorResponse }),
     );
@@ -188,10 +218,11 @@ const submitRoute = HttpRouter.add(
     // and store up to 10 MB.
     const shareId = requestedShareId(request);
     const session = sessionFor(request, shareId);
-    yield* guestShares.check(session);
+    const via = viaOf(request);
+    yield* guestShares.check(session, via);
     const submission = yield* readSubmission;
     if (submission === null || submission.fields.shareId !== shareId) return yield* badRequest;
-    yield* guestShares.submit(session, submission.fields, submission.uploads);
+    yield* guestShares.submit(session, submission.fields, submission.uploads, via);
     return HttpServerResponse.empty({ status: 204, headers: NO_STORE });
   }).pipe(
     Effect.catchTags({ GuestShareAccessError: errorResponse }),
@@ -205,7 +236,8 @@ const streamRoute = HttpRouter.add(
   `${GUEST_ROUTE_PREFIX}/stream`,
   Effect.gen(function* () {
     const guestShares = yield* GuestShareService;
-    return yield* guestShares.stream(yield* sessionToken).pipe(
+    const { session, via } = yield* sessionAccess;
+    return yield* guestShares.stream(session, via).pipe(
       Effect.map((events) => eventStreamResponse(events, encodeStreamEvent)),
       Effect.catchTags({ GuestShareAccessError: errorResponse }),
     );
@@ -218,8 +250,9 @@ const sessionRoute = HttpRouter.add(
   `${GUEST_ROUTE_PREFIX}/session`,
   Effect.gen(function* () {
     const guestShares = yield* GuestShareService;
+    const { session, via } = yield* sessionAccess;
     return yield* guestShares
-      .check(yield* sessionToken)
+      .check(session, via)
       .pipe(
         Effect.as(HttpServerResponse.empty({ status: 204, headers: NO_STORE })),
         Effect.catchTags({ GuestShareAccessError: errorResponse }),
@@ -236,7 +269,8 @@ const renderRoute = HttpRouter.add(
     const itemId = yield* itemParam;
     if (!itemId) return yield* badRequest;
     const guestShares = yield* GuestShareService;
-    return yield* guestShares.render(yield* sessionToken, itemId).pipe(
+    const { session, via } = yield* sessionAccess;
+    return yield* guestShares.render(session, itemId, via).pipe(
       Effect.flatMap(({ path, title }) =>
         assetFileResponse({ path, mimeType: "text/html", fileName: htmlRenderFileName(title) }),
       ),
@@ -254,7 +288,8 @@ const itemRoute = HttpRouter.add(
     const itemId = yield* itemParam;
     if (!itemId) return yield* badRequest;
     const guestShares = yield* GuestShareService;
-    return yield* guestShares.item(yield* sessionToken, itemId).pipe(
+    const { session, via } = yield* sessionAccess;
+    return yield* guestShares.item(session, itemId, via).pipe(
       Effect.flatMap((result) =>
         encodeItem(result).pipe(
           Effect.mapError(() => new GuestShareAccessError({ reason: "unavailable" })),
@@ -274,7 +309,8 @@ const historyRoute = HttpRouter.add(
     const cursor = new URLSearchParams(request.url.split("?", 2)[1] ?? "").get("cursor");
     if (!cursor) return yield* badRequest;
     const guestShares = yield* GuestShareService;
-    return yield* guestShares.history(yield* sessionToken, cursor).pipe(
+    const { session, via } = yield* sessionAccess;
+    return yield* guestShares.history(session, cursor, via).pipe(
       Effect.flatMap((page) =>
         encodeHistoryPage(page).pipe(
           Effect.mapError(() => new GuestShareAccessError({ reason: "unavailable" })),
@@ -295,7 +331,8 @@ const commandOutputRoute = HttpRouter.add(
     const itemId = yield* itemParam;
     if (!itemId) return yield* badRequest;
     const guestShares = yield* GuestShareService;
-    return yield* guestShares.commandOutput(yield* sessionToken, itemId).pipe(
+    const { session, via } = yield* sessionAccess;
+    return yield* guestShares.commandOutput(session, itemId, via).pipe(
       Effect.map((frames) => eventStreamResponse(frames, encodeOutputFrame)),
       Effect.catchTags({ GuestShareAccessError: errorResponse }),
     );
@@ -312,7 +349,8 @@ const attachmentRoute = HttpRouter.add(
     const attachmentId = new URLSearchParams(request.url.split("?", 2)[1] ?? "").get("id");
     if (!attachmentId) return yield* badRequest;
     const guestShares = yield* GuestShareService;
-    return yield* guestShares.attachment(yield* sessionToken, attachmentId).pipe(
+    const { session, via } = yield* sessionAccess;
+    return yield* guestShares.attachment(session, attachmentId, via).pipe(
       Effect.flatMap(({ path, attachment }) =>
         HttpServerResponse.file(path, {
           headers: {
@@ -342,7 +380,8 @@ const mediaRoute = HttpRouter.add(
     const path = new URLSearchParams(request.url.split("?", 2)[1] ?? "").get("path");
     if (!path) return yield* badRequest;
     const guestShares = yield* GuestShareService;
-    return yield* guestShares.media(yield* sessionToken, path).pipe(
+    const { session, via } = yield* sessionAccess;
+    return yield* guestShares.media(session, path, via).pipe(
       Effect.flatMap(({ path, mimeType }) =>
         HttpServerResponse.file(path, { headers: { ...FILE_HEADERS, "content-type": mimeType } }),
       ),

@@ -10,10 +10,11 @@ import {
   readHtmlRenderContentHeight,
   readHtmlRenderLinkRequest,
 } from "@t3tools/shared/htmlRender";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { use, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { useHtmlRenderTheme } from "~/hooks/useHtmlRenderTheme";
 import { observeResize } from "~/lib/observeResize";
+import { GuestTransportContext } from "./guestTransport";
 
 /**
  * A visual the agent published, as the guest sees it. The server sends it with a sandbox CSP and
@@ -36,10 +37,34 @@ export function GuestHtmlRender({
   const [contentHeight, setContentHeight] = useState<number>();
   // The theme rides in the fragment for the first paint; later changes are posted. The page sits
   // inline among the shared messages, so its scrollIntoView calls are contained.
-  const [src] = useState(
-    () =>
-      `${GUEST_RENDER_ROUTE}?${GUEST_SHARE_PARAM}=${encodeURIComponent(shareId)}&item=${encodeURIComponent(itemId)}${htmlRenderThemeFragment(theme)}${HTML_RENDER_CONTAIN_SCROLL_FRAGMENT}`,
+  const transport = use(GuestTransportContext);
+  const [fragment] = useState(
+    () => `${htmlRenderThemeFragment(theme)}${HTML_RENDER_CONTAIN_SCROLL_FRAGMENT}`,
   );
+  // K3 Relay では、ページを mux で受け取って `blob:` の URL にする。読み込んだら手放すので、
+  // その URL を別のタブで開き直して、このページのオリジンで動かすことはできない。
+  const [loaded, setLoaded] = useState<{ readonly url: string; readonly release: () => void }>();
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- loads the render through the guest transport and drops a load that finished after cleanup
+  useEffect(() => {
+    let live = true;
+    let release: (() => void) | undefined;
+    void transport
+      .loadRender(
+        `${GUEST_RENDER_ROUTE}?${GUEST_SHARE_PARAM}=${encodeURIComponent(shareId)}&item=${encodeURIComponent(itemId)}`,
+      )
+      .then(
+        (render) => {
+          if (!live) return render.release();
+          release = render.release;
+          setLoaded(render);
+        },
+        () => {},
+      );
+    return () => {
+      live = false;
+      release?.();
+    };
+  }, [itemId, shareId, transport]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- measures the frame box and follows its width with a ResizeObserver before paint
   useLayoutEffect(() => {
     const box = boxRef.current;
@@ -88,7 +113,10 @@ export function GuestHtmlRender({
     >
       <iframe
         ref={frameRef}
-        src={src}
+        src={loaded === undefined ? "about:blank" : `${loaded.url}${fragment}`}
+        onLoad={() => {
+          if (loaded !== undefined && loaded.url.startsWith("blob:")) loaded.release();
+        }}
         title={reference.title}
         sandbox="allow-scripts allow-forms allow-popups allow-downloads"
         className="block size-full rounded-lg border border-border"

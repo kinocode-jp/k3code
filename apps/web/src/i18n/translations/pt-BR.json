@@ -13121,5 +13121,9 @@
   "d31fad30d9ae6fcd": "Continuar em uma nova conversa",
   "5196aa18d9e4a061": "Continua esta conversa usando menos tokens",
   "dacae54602a07d9c": "Não foi possível continuar em uma nova conversa",
-  "127c7d67711f57cf": "A nova conversa foi criada, mas os dados dela não chegaram a este cliente. Reconecte e abra-a pela barra lateral."
+  "127c7d67711f57cf": "A nova conversa foi criada, mas os dados dela não chegaram a este cliente. Reconecte e abra-a pela barra lateral.",
+  "5275093391a4828c": "Abrindo uma conexão criptografada...",
+  "f4181541bcaac67c": "A conexão com o computador do proprietário foi perdida",
+  "9f4fc73f8ce6d38f": "Não foi possível acessar o computador do proprietário",
+  "05a6248dea180e7e": "O computador do proprietário pode estar offline ou o link pode ter expirado."
 }
