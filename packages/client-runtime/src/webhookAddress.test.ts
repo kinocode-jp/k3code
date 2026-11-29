@@ -19,11 +19,22 @@ describe("webhookAddress", () => {
     expect(result.note).toBeNull();
   });
 
-  it("is not copyable and points at T3 Connect when no base URL exists", () => {
+  it("says the K3 relay holds nothing while this environment is offline", () => {
+    const result = webhookAddress(
+      { ...endpoint, url: "https://relay.example.com/h/key/abc" },
+      null,
+      undefined,
+      "https://relay.example.com/h/key",
+    );
+    expect(result.copyable).toBe(true);
+    expect(result.note).toContain("503");
+  });
+
+  it("is not copyable and points at a relay when no base URL exists", () => {
     const result = webhookAddress(endpoint, null);
     expect(result.address).toBe("/hooks/abc");
     expect(result.copyable).toBe(false);
-    expect(result.note).toContain("T3 Connect");
+    expect(result.note).toContain("relay");
   });
 
   it("warns that loopback addresses only work on this computer", () => {

@@ -16,6 +16,7 @@ import {
 
 import { base64url } from "./bytes.ts";
 import { deviceIdOf } from "./crypto.ts";
+import { encodeHookFrame, hookIngressKey } from "./hooks.ts";
 import { registrationSigningInput, solveChallenge, type PowChallenge } from "./pow.ts";
 import { SCHEMA_HASH } from "./store.ts";
 import {
@@ -170,6 +171,75 @@ describe("what the relay keeps", () => {
       expect(text).not.toMatch(/\/v1|GET|POST|health/u);
       expect(text).not.toContain(host.hostId);
     }));
+});
+
+describe("webhook ingress", () => {
+  it("keeps the path, token, body, headers, host id and address out of the database, the logs and /metrics", async () => {
+    const directory = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "k3-relay-hooks-"));
+    const dbPath = NodePath.join(directory, "relay.sqlite");
+    const needles = [
+      "HOOKIDSECRET1",
+      "HOOKTOKENSECRET2",
+      "HOOK-BODY-SECRET-3",
+      "HOOK-HEADER-SECRET-4",
+      "HOOKQUERYSECRET5",
+      "127.0.0.1",
+    ];
+    let logs: string[] = [];
+    let metrics = "";
+    let hostId = "";
+    let key = "";
+    try {
+      await withRelay({ dbPath, hookIngress: true }, async (relay) => {
+        const host = newHost();
+        hostId = host.hostId;
+        await registerHost(relay, host);
+        const control = await connectControl(relay, host);
+        const salt = NodeCrypto.randomBytes(16);
+        await control.peer.send(JSON.stringify({ type: "hooks-open", salt: base64url(salt) }));
+        key = hookIngressKey(host.signer.pub, salt);
+        const response = fetch(
+          `http://127.0.0.1:${relay.port}/h/${key}/HOOKIDSECRET1/HOOKTOKENSECRET2?q=HOOKQUERYSECRET5`,
+          {
+            method: "POST",
+            headers: { "x-signature": "HOOK-HEADER-SECRET-4" },
+            body: "HOOK-BODY-SECRET-3",
+          },
+        );
+        const opened = await control.peer.json();
+        const data = await open(
+          relay.wsUrl(`/v1/host/data/${String(opened.sessionId)}?t=${String(opened.token)}`),
+        );
+        await data.next();
+        await data.send(
+          encodeHookFrame(
+            { status: 202, outcome: "accepted", contentType: "application/json" },
+            Buffer.from("{}"),
+          ),
+        );
+        expect((await response).status).toBe(202);
+        // 鍵の分からない受け口と、壊れたパスにも当てておく。
+        await fetch(`http://127.0.0.1:${relay.port}/h/${"b".repeat(32)}/HOOKIDSECRET1/x`);
+        await fetch(`http://127.0.0.1:${relay.port}/h/HOOKTOKENSECRET2`);
+        metrics = JSON.stringify(relay.relay.metrics.snapshot());
+        logs = relay.logs;
+      });
+      const raw = NodeFS.readdirSync(directory)
+        .map((name) => NodeFS.readFileSync(NodePath.join(directory, name)).toString("latin1"))
+        .join("\n");
+      const logText = logs.join("\n");
+      for (const needle of [...needles, key]) {
+        expect(raw, `file bytes contain ${needle}`).not.toContain(needle);
+        expect(logText, `logs contain ${needle}`).not.toContain(needle);
+        expect(metrics, `metrics contain ${needle}`).not.toContain(needle);
+      }
+      expect(logText).not.toContain(hostId);
+      expect(metrics).not.toContain(hostId);
+      expect(logText).not.toMatch(/\/h\//u);
+    } finally {
+      NodeFS.rmSync(directory, { recursive: true, force: true });
+    }
+  });
 });
 
 describe("addresses", () => {

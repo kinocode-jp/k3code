@@ -141,6 +141,32 @@ export interface RelayConfig {
   readonly pushMaxEnvelopeBytes: number;
   readonly maxPushTargetsPerHost: number;
   readonly pushTargetIdleDays: number;
+
+  /** Webhook の受け口（docs/WEBHOOKS.md）。運営者が `HOOK_INGRESS=1` にしたときだけ開く。 */
+  readonly hookIngress: boolean;
+  readonly hookMaxBodyBytes: number;
+  readonly hookTimeoutMs: number;
+  readonly hookMaxConcurrent: number;
+  readonly hookMaxConcurrentPerHost: number;
+  /** 重みが 1 未満（登録して日が浅い、月の上限を超えた）ホストの同時数。数で全体を埋めさせない。 */
+  readonly hookMaxConcurrentPerNewHost: number;
+  /** 返事をしないホストへの配達で、共有の IP の送り手（GitHub など）の枠を埋めないよう、本文を読む間だけ持つ。 */
+  readonly hookMaxConcurrentPerIp: number;
+  readonly hookPerMinutePerUrl: number;
+  readonly hookPerMinutePerKey: number;
+  readonly hookPerMinute: number;
+  readonly hookBytesPerMinutePerHost: number;
+  readonly hookBytesPerMinute: number;
+  readonly hookBytesPerMinutePerIp: number;
+  /**
+   * `/h/*` だけの IP ごとの枠（鍵が見つかった要求にも効く）。1 つの IP から全体の枠を使い切らせない
+   * よう全体より十分小さく、共有の IP の送り手（GitHub など）のために、鍵ごとの枠の 2 倍にしてある。
+   */
+  readonly hookPerMinutePerIp: number;
+  /** 全体と鍵ごとの枠は鍵が見つかったときだけ数えるので、でたらめな鍵の要求はここで抑える。 */
+  readonly hookMissesPerMinutePerIp: number;
+  /** 本文を読み終えるまでの締め切り。ゆっくり送って同時枠をふさがせない。 */
+  readonly hookBodyTimeoutMs: number;
 }
 
 export const DEFAULT_CONFIG: RelayConfig = {
@@ -243,6 +269,24 @@ export const DEFAULT_CONFIG: RelayConfig = {
   pushMaxEnvelopeBytes: 2048,
   maxPushTargetsPerHost: 64,
   pushTargetIdleDays: 90,
+
+  hookIngress: false,
+  hookMaxBodyBytes: MIB,
+  hookTimeoutMs: 10_000,
+  // 1 本で最大 1 MiB のフレームを持つので 128 MiB。docker-compose.example.yml の mem_limit 400m の 3 分の 1。
+  hookMaxConcurrent: 128,
+  hookMaxConcurrentPerHost: 4,
+  hookMaxConcurrentPerNewHost: 2,
+  hookMaxConcurrentPerIp: 8,
+  hookPerMinutePerUrl: 60,
+  hookPerMinutePerKey: 300,
+  hookPerMinute: 20_000,
+  hookBytesPerMinutePerHost: 16 * MIB,
+  hookBytesPerMinute: 512 * MIB,
+  hookBytesPerMinutePerIp: 32 * MIB,
+  hookPerMinutePerIp: 600,
+  hookMissesPerMinutePerIp: 60,
+  hookBodyTimeoutMs: 5_000,
 };
 
 type NumericKey = {
@@ -296,6 +340,21 @@ const NUMERIC_ENV: ReadonlyArray<readonly [NumericKey, string]> = [
   ["pushMaxEnvelopeBytes", "PUSH_MAX_ENVELOPE_BYTES"],
   ["maxPushTargetsPerHost", "MAX_PUSH_TARGETS_PER_HOST"],
   ["pushTargetIdleDays", "PUSH_TARGET_IDLE_DAYS"],
+  ["hookMaxBodyBytes", "HOOK_MAX_BODY_BYTES"],
+  ["hookTimeoutMs", "HOOK_TIMEOUT_MS"],
+  ["hookMaxConcurrent", "HOOK_MAX_CONCURRENT"],
+  ["hookMaxConcurrentPerHost", "HOOK_MAX_CONCURRENT_PER_HOST"],
+  ["hookMaxConcurrentPerNewHost", "HOOK_MAX_CONCURRENT_PER_NEW_HOST"],
+  ["hookMaxConcurrentPerIp", "HOOK_MAX_CONCURRENT_PER_IP"],
+  ["hookPerMinutePerUrl", "HOOK_PER_MINUTE_PER_URL"],
+  ["hookPerMinutePerKey", "HOOK_PER_MINUTE_PER_KEY"],
+  ["hookPerMinute", "HOOK_PER_MINUTE"],
+  ["hookBytesPerMinutePerHost", "HOOK_BYTES_PER_MINUTE_PER_HOST"],
+  ["hookBytesPerMinute", "HOOK_BYTES_PER_MINUTE"],
+  ["hookBytesPerMinutePerIp", "HOOK_BYTES_PER_MINUTE_PER_IP"],
+  ["hookPerMinutePerIp", "HOOK_PER_MINUTE_PER_IP"],
+  ["hookMissesPerMinutePerIp", "HOOK_MISSES_PER_MINUTE_PER_IP"],
+  ["hookBodyTimeoutMs", "HOOK_BODY_TIMEOUT_MS"],
 ];
 
 export type RelayEnv = Readonly<Record<string, string | undefined>>;
@@ -345,6 +404,7 @@ export function loadConfig(env: RelayEnv): RelayConfig {
   if (env.IMAGE_DIGEST) overrides.imageDigest = env.IMAGE_DIGEST;
   overrides.trustProxy = isTruthy(env.TRUST_PROXY);
   overrides.requireInvite = isTruthy(env.REQUIRE_INVITE);
+  overrides.hookIngress = isTruthy(env.HOOK_INGRESS);
   overrides.blockedHosts = (env.BLOCKED_HOSTS ?? "")
     .split(",")
     .map((entry) => entry.trim())
@@ -361,6 +421,10 @@ export function loadConfig(env: RelayEnv): RelayConfig {
     );
   }
   if (!(config.egressBudgetBytes > 0)) throw new Error("EGRESS_BUDGET_BYTES must be > 0");
+  // ホスト（apps/server の webhookDelivery）は 1 MiB を超える本文を受けない。
+  if (!(config.hookMaxBodyBytes > 0) || config.hookMaxBodyBytes > MIB) {
+    throw new Error("HOOK_MAX_BODY_BYTES must be above 0 and at most 1048576");
+  }
   return config;
 }
 
@@ -548,5 +612,14 @@ export function publicLimits(config: RelayConfig) {
     pushPerMinutePerHost: config.pushPerMinutePerHost,
     pushPerMinutePerDevice: config.pushPerMinutePerDevice,
     pushMaxEnvelopeBytes: config.pushMaxEnvelopeBytes,
+    // ホストは、これが null でないときだけ `hooks-open` を送る（未知の type は control を閉じるため）。
+    hooks: config.hookIngress
+      ? {
+          maxBodyBytes: config.hookMaxBodyBytes,
+          timeoutMs: config.hookTimeoutMs,
+          perMinutePerUrl: config.hookPerMinutePerUrl,
+          maxConcurrentPerHost: config.hookMaxConcurrentPerHost,
+        }
+      : null,
   };
 }

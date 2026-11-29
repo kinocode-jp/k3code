@@ -15,6 +15,8 @@ services:
     environment:
       TRUST_PROXY: "1"
       REQUIRE_INVITE: "0"
+      # "1" で Webhook の受け口（/h/*）を開く。中身がリレーに見えるので既定は閉じる（docs/WEBHOOKS.md）。
+      HOOK_INGRESS: "0"
       # Sized for a 1 GB machine shared with Caddy. See README for what was measured.
       BUFFER_BUDGET_BYTES: "67108864"
       GLOBAL_BANDWIDTH_MBPS: "45"
