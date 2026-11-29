@@ -60,6 +60,11 @@ object AgentNotifications {
   private const val RUNNING_LIFETIME_MS = 2 * 60 * 60 * 1000L
   private const val MAX_LIFETIME_MS = 24 * 60 * 60 * 1000L
   private const val RELAY_STORE = "k3relay-activity"
+  /**
+   * 作業状況のカードの寿命。ホストは作業が続く間（承認待ちも含む）5 分ごとに送り直すので、
+   * 2 回届かなければ、ホストが落ちたかオフにしたとみなして消す。
+   */
+  internal const val RELAY_LIFETIME_MS = 15 * 60 * 1000L
   internal const val RELAY_ACTIVITY_TAG = "k3relay-activity"
   internal const val EXTRA_RELAY_ENVIRONMENT = "k3relayEnvironment"
   private const val SETTINGS_PATH = "/settings/notifications"
@@ -391,7 +396,7 @@ object AgentNotifications {
     val busy = activity.active > 0 || activity.attention > 0
     prefs.edit().putLong("ts:$env", opened.sentAt).putBoolean("busy:$env", busy).apply()
     val id = relayActivityId(env)
-    val remainingMs = (opened.sentAt + RUNNING_LIFETIME_MS - now).coerceAtMost(MAX_LIFETIME_MS)
+    val remainingMs = (opened.sentAt + RELAY_LIFETIME_MS - now).coerceAtMost(RELAY_LIFETIME_MS)
     if (!busy) {
       prefs.edit().remove("dismissed:$env").apply()
       manager(context).cancel(RELAY_ACTIVITY_TAG, id)

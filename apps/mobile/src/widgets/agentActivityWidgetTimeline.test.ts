@@ -104,7 +104,7 @@ describe("agentActivityWidgetTimeline", () => {
     ).toBe("9 active");
   });
 
-  it("拡張が App Group に書いたホストの状態を読み、形の合わないものは捨てる", () => {
+  it("拡張が App Group に書いたホストの状態を読み、形の合わないものと 0 件のホストは捨てる", () => {
     const host = {
       env: "env-2",
       label: "Studio Mac",
@@ -114,7 +114,14 @@ describe("agentActivityWidgetTimeline", () => {
       phases: ["running"],
       thread: "thread-x",
     };
-    expect(relayHostsFromAppGroup({ "env-2": host, broken: { env: "env-3" } })).toEqual([host]);
+    expect(
+      relayHostsFromAppGroup({
+        "env-2": host,
+        broken: { env: "env-3" },
+        // 遅れて届く push でよみがえらないよう、拡張は 0 件のホストの時刻を残す。
+        "env-4": { env: "env-4", ts: now, active: 0, attention: 0, phases: [] },
+      }),
+    ).toEqual([host]);
     expect(relayHostsFromAppGroup(null)).toEqual([]);
   });
 });

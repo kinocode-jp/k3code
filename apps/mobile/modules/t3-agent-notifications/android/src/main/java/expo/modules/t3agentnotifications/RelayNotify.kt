@@ -40,6 +40,8 @@ object RelayNotify {
   private const val WRAP_ALIAS = "k3relay.notify.wrap"
   private const val CHANNEL = "agent-alerts"
   private const val TAG = "k3relay-notify"
+  /** 封筒を開けなかったときの汎用の通知。1 枚にまとめ、出ている間は鳴らし直さない。 */
+  internal const val GENERIC_ID = 0x6b33
   private const val HEADER_BYTES = 9
   private const val ENC_BYTES = 32
   private const val MAX_AGE_MS = 24 * 60 * 60 * 1000L
@@ -296,7 +298,9 @@ object RelayNotify {
     } else {
       "/"
     }
-    val id = (opened?.id ?: System.currentTimeMillis().toString()).hashCode()
+    // 開けない封筒には作業状況も混ざるので、汎用の通知は 1 枚だけにして、出ている間は鳴らさない
+    // （最初の 1 枚と、閉じたあとの次の 1 枚は鳴る）。
+    val id = opened?.id?.hashCode() ?: GENERIC_ID
     val intent = context.packageManager.getLaunchIntentForPackage(context.packageName)
       ?.setAction(Intent.ACTION_VIEW)?.setData(Uri.parse("$scheme:/$path"))
       ?.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
@@ -307,6 +311,7 @@ object RelayNotify {
       .setPriority(NotificationCompat.PRIORITY_HIGH)
       .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
       .setAutoCancel(true)
+      .setOnlyAlertOnce(opened == null)
       .apply {
         if (intent != null) {
           setContentIntent(

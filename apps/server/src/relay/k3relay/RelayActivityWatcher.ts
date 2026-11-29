@@ -15,6 +15,7 @@ import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as FiberHandle from "effect/FiberHandle";
 import * as Layer from "effect/Layer";
 import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
@@ -36,12 +37,22 @@ const COMPLETION_CONFIRM_MS = 5_000;
 /** 端末ごとの最短の間隔。リレーの上限（端末ごとに 1 分 10 通）より十分に少なくする。 */
 export const ACTIVITY_MIN_INTERVAL_MS = 10_000;
 /**
- * 作業が続く間は、中身が同じでもこの間隔で送り直す。iOS のウィジェットは 10 分で「古い」と出し、
- * Android のカードは届いてから 2 時間で消えるので、その手前で新しくする。
+ * 端末 1 台あたりに足す間隔。リレーのホストごとの上限（1 分 60 通）は承認の知らせと同じ枠なので、
+ * 端末が多くても、作業状況はその半分（1 分 30 通）を超えないようにする。
+ */
+export const ACTIVITY_INTERVAL_PER_DEVICE_MS = 60_000 / 30;
+/**
+ * 作業が続く間は、中身が同じでもこの間隔で送り直す。iOS のウィジェットは 10 分で「古い」と出して
+ * 15 分で行を消し、Android のカードは届いてから 15 分で消えるので、その手前で新しくする。
  */
 export const ACTIVITY_REFRESH_MS = 5 * 60_000;
 /** 送れなかったときのやり直しの間隔の上限（最短の間隔から倍にしていく）。 */
 const ACTIVITY_RETRY_MAX_MS = 5 * 60_000;
+/**
+ * 届け先が無い（`no-target` など）ときに、止める前に短くやり直す回数。古いアプリは鍵をホストに
+ * 登録してから push のトークンをリレーに登録するので、最初の 1 通はほぼ必ず届け先が無い。
+ */
+export const ACTIVITY_UNREACHABLE_RETRIES = 3;
 
 const phaseRank = (phase: NotifyActivityPhase): number => {
   switch (phase) {
@@ -137,6 +148,15 @@ const activityIdentity = (built: RelayActivitySnapshot): string =>
 /** 作業が続いていて、届いた状態を新しくし続ける必要があるか。 */
 const isLive = (activity: NotifyActivity) => activity.active > 0 || activity.attention > 0;
 
+/**
+ * 送った結果の分け方。`retry` はリレーや APNs / FCM の一時的な失敗（`429` / `5xx` など）で、
+ * `unreachable` は届け先が無い（`no-target` / `gone` / 失効した端末など）。
+ */
+export type ActivityOutcome = "sent" | "retry" | "unreachable";
+
+const activityOutcomeOf = (delivery: RelayNotifier.RelayNotifyDelivery): ActivityOutcome =>
+  delivery === "sent" ? "sent" : delivery === "failed" ? "retry" : "unreachable";
+
 interface ThrottleEntry {
   /** 端末に届いた最後の状態。まだ届いていなければ null。 */
   readonly identity: string | null;
@@ -145,22 +165,26 @@ interface ThrottleEntry {
   readonly attemptAt: number;
   /** 続けて届かなかった回数。やり直しの間隔を倍にしていく。 */
   readonly failures: number;
+  /** 届け先が無く、登録し直されるまで送らない。 */
+  readonly parked: boolean;
 }
 
 /**
  * 端末ごとの間引き。前に届いたものと同じなら送らず（作業が続く間は ACTIVITY_REFRESH_MS ごとに
- * 送り直す）、違っても前回から最短の間隔がたつまで待つ。届かなかった端末は、間隔を倍にしながら
- * やり直す。待たせた端末があるときは、次に見直す時刻を返す。
+ * 送り直す）、違っても前回から最短の間隔がたつまで待つ。最短の間隔は、端末が多いほど広げる。
+ * 一時的に届かなかった端末は、間隔を倍にしながらやり直す。届け先が無い端末は、数回だけ短く
+ * やり直してから、登録し直されるまで止める。待たせた端末があるときは、次に見直す時刻を返す。
  */
 export function makeActivityThrottle(input?: {
   readonly minIntervalMs?: number;
   readonly refreshMs?: number;
   readonly retryMaxMs?: number;
 }) {
-  const minIntervalMs = input?.minIntervalMs ?? ACTIVITY_MIN_INTERVAL_MS;
+  const baseIntervalMs = input?.minIntervalMs ?? ACTIVITY_MIN_INTERVAL_MS;
   const refreshMs = input?.refreshMs ?? ACTIVITY_REFRESH_MS;
   const retryMaxMs = input?.retryMaxMs ?? ACTIVITY_RETRY_MAX_MS;
   const sent = new Map<string, ThrottleEntry>();
+  let minIntervalMs = baseIntervalMs;
   const allowedAt = (entry: ThrottleEntry) =>
     entry.attemptAt +
     (entry.failures === 0
@@ -169,11 +193,15 @@ export function makeActivityThrottle(input?: {
   const earliest = (left: number | null, right: number) =>
     left === null ? right : Math.min(left, right);
   return {
+    /** 届け先が無くて止めた端末を除く。 */
+    reachable: (deviceIds: ReadonlyArray<string>) =>
+      deviceIds.filter((deviceId) => sent.get(deviceId)?.parked !== true),
     /** 今すぐ集約を作っても送れる端末が無いとき、その最も早い時刻。 */
     nextAllowedAt: (deviceIds: ReadonlyArray<string>, now: number): number | null => {
       let next: number | null = null;
       for (const deviceId of deviceIds) {
         const last = sent.get(deviceId);
+        if (last?.parked === true) continue;
         const at = last === undefined ? now : allowedAt(last);
         if (at <= now) return null;
         next = earliest(next, at);
@@ -194,6 +222,7 @@ export function makeActivityThrottle(input?: {
           send.push(deviceId);
           continue;
         }
+        if (last.parked) continue;
         const dueAt =
           last.identity !== identity
             ? allowedAt(last)
@@ -206,30 +235,42 @@ export function makeActivityThrottle(input?: {
       }
       return { send, retryAt };
     },
-    /** 送った結果を覚える。届いたときだけ、その状態を「届いた」とする。 */
-    record: (deviceId: string, identity: string, now: number, delivered: boolean) => {
+    /**
+     * 送った結果を覚える。届いたときだけ、その状態を「届いた」とする。やり直すときは、その時刻を
+     * 返す（止めたときと届いたときは null）。
+     */
+    record: (deviceId: string, identity: string, now: number, outcome: ActivityOutcome) => {
+      if (outcome === "sent") {
+        sent.set(deviceId, {
+          identity,
+          deliveredAt: now,
+          attemptAt: now,
+          failures: 0,
+          parked: false,
+        });
+        return null;
+      }
       const last = sent.get(deviceId);
-      sent.set(
-        deviceId,
-        delivered
-          ? { identity, deliveredAt: now, attemptAt: now, failures: 0 }
-          : {
-              identity: last?.identity ?? null,
-              deliveredAt: last?.deliveredAt ?? null,
-              attemptAt: now,
-              failures: (last?.failures ?? 0) + 1,
-            },
-      );
-      const entry = sent.get(deviceId)!;
-      return delivered ? null : allowedAt(entry);
+      const failures = (last?.failures ?? 0) + 1;
+      const entry: ThrottleEntry = {
+        identity: last?.identity ?? null,
+        deliveredAt: last?.deliveredAt ?? null,
+        attemptAt: now,
+        failures,
+        parked: outcome === "unreachable" && failures > ACTIVITY_UNREACHABLE_RETRIES,
+      };
+      sent.set(deviceId, entry);
+      return entry.parked ? null : allowedAt(entry);
     },
     /**
      * 見直しのときに、作業状況を望まなくなった端末を忘れる。望み直した端末は、次の見直しで
      * 新しい端末として、すぐに今の状態を送る（登録し直したときは `forget` で忘れる）。
+     * 端末の数から、最短の間隔も決め直す。
      */
     retain: (deviceIds: ReadonlyArray<string>) => {
       const keep = new Set(deviceIds);
       for (const deviceId of sent.keys()) if (!keep.has(deviceId)) sent.delete(deviceId);
+      minIntervalMs = Math.max(baseIntervalMs, deviceIds.length * ACTIVITY_INTERVAL_PER_DEVICE_MS);
     },
     /** 端末が作業状況を望んで登録し直した。端末の表示は消えているかもしれないので、送り直す。 */
     forget: (deviceId: string) => {
@@ -263,7 +304,7 @@ export const deliverRelayActivity = Effect.fn("RelayActivityWatcher.deliver")(fu
       input.send(deviceId, { threadId: built.threadId, activity: built.activity }).pipe(
         Effect.map((delivery) => ({
           delivery,
-          retryAt: throttle.record(deviceId, identity, now, delivery === "sent"),
+          retryAt: throttle.record(deviceId, identity, now, activityOutcomeOf(delivery)),
         })),
       ),
     { concurrency: 4 },
@@ -275,7 +316,7 @@ export const deliverRelayActivity = Effect.fn("RelayActivityWatcher.deliver")(fu
   }
   // 届いたあと作業が続くなら、送り直しの時刻にも見直す。
   const refreshAt =
-    isLive(built.activity) && results.some((result) => result.retryAt === null)
+    isLive(built.activity) && results.some((result) => result.delivery === "sent")
       ? now + ACTIVITY_REFRESH_MS
       : null;
   const next = [plan.retryAt, refreshAt, ...results.map((result) => result.retryAt)].filter(
@@ -308,21 +349,25 @@ const make = Effect.gen(function* () {
   let queued = false;
   let scheduledAt: number | null = null;
   let enqueue: Effect.Effect<void> = Effect.void;
+  // 次の見直しの予定は 1 本だけ持つ。早い予定に入れ替えるときは前の予定を止め、サービスの
+  // スコープが閉じたら一緒に止まる。
+  const schedule = yield* FiberHandle.make<void>();
 
   const scheduleAt = (at: number, now: number) =>
     Effect.suspend(() => {
       if (scheduledAt !== null && scheduledAt <= at) return Effect.void;
       scheduledAt = at;
-      return Effect.sleep(Math.max(0, at - now)).pipe(
-        Effect.andThen(
-          Effect.suspend(() => {
-            if (scheduledAt === at) scheduledAt = null;
-            return enqueue;
-          }),
+      return FiberHandle.run(
+        schedule,
+        Effect.sleep(Math.max(0, at - now)).pipe(
+          Effect.andThen(
+            Effect.suspend(() => {
+              if (scheduledAt === at) scheduledAt = null;
+              return enqueue;
+            }),
+          ),
         ),
-        Effect.forkDetach,
-        Effect.asVoid,
-      );
+      ).pipe(Effect.asVoid);
     });
 
   const readAwarenessThread = (threadId: AgentAwarenessThread["id"]) =>
@@ -384,8 +429,9 @@ const make = Effect.gen(function* () {
   });
 
   const evaluateUnsafe = Effect.fn("RelayActivityWatcher.evaluate")(function* () {
-    const deviceIds = yield* notifier.activityDeviceIds;
-    throttle.retain(deviceIds);
+    const wanted = yield* notifier.activityDeviceIds;
+    throttle.retain(wanted);
+    const deviceIds = throttle.reachable(wanted);
     if (deviceIds.length === 0) return;
     const now = yield* Clock.currentTimeMillis;
     // 集約は全スレッドを読むので、どの端末にも送れない間は作らない。

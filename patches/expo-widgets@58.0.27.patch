@@ -237,7 +237,7 @@ diff --git a/ios/WidgetsModule.swift b/ios/WidgetsModule.swift
 index 285136b3774e531b35c1a3e832506f93f61654be..d36eac46f435a78afda1724d92d685f3fb19406b 100644
 --- a/ios/WidgetsModule.swift
 +++ b/ios/WidgetsModule.swift
-@@ -63,6 +63,11 @@ public final class WidgetsModule: Module {
+@@ -63,6 +63,24 @@ public final class WidgetsModule: Module {
        WidgetCenter.shared.reloadAllTimelines()
      }
  
@@ -246,10 +246,23 @@ index 285136b3774e531b35c1a3e832506f93f61654be..d36eac46f435a78afda1724d92d685f3
 +      WidgetsStorage.getDictionary(forKey: key)
 +    }
 +
++    // K3 Relay: 作業状況をオフにした印（拡張はこれがあると書かない）と、拡張が書いた値を消す。
++    Function("getSharedFlag") { (key: String) -> Bool in
++      WidgetsStorage.defaults?.bool(forKey: key) ?? false
++    }
++
++    Function("setSharedFlag") { (key: String, on: Bool) in
++      if on { WidgetsStorage.defaults?.set(true, forKey: key) } else { WidgetsStorage.removeObject(forKey: key) }
++    }
++
++    Function("removeSharedValue") { (key: String) in
++      WidgetsStorage.removeObject(forKey: key)
++    }
++
      Class("Widget", WidgetObject.self) {
        Constructor { (name: String, layout: String, initialProps: [String: Any]?) in
          WidgetObject(name: name, layout: layout, initialProps: initialProps)
-@@ -97,6 +102,10 @@ public final class WidgetsModule: Module {
+@@ -97,6 +115,10 @@ public final class WidgetsModule: Module {
        Function("getInstances") { (liveActivity: LiveActivityFactory) in
          try liveActivity.getInstances()
        }

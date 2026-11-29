@@ -17,6 +17,7 @@ import * as SecureStore from "expo-secure-store";
 import { Platform } from "react-native";
 
 import * as MobilePreferences from "../../persistence/mobile-preferences";
+import { setRelayActivityWidgetEnabled } from "../../widgets/publishAgentActivityWidget";
 import { supportsAgentAwarenessPush } from "./capabilities";
 import { resolveApsEnvironment } from "./registrationPayload";
 
@@ -93,13 +94,19 @@ export function wantsK3RelayActivity(
 }
 
 /**
- * 作業状況の設定を、Android の受信サービスにも伝える。ホストは次につながるまで変更を知らないので、
- * オフのときは残ったカードを消し、届いてもカードを出さない。
+ * 作業状況の設定を、Android の受信サービスと iOS の通知サービス拡張にも伝える。ホストは次に
+ * つながるまで変更を知らないので、オフのときは残ったカードやウィジェットの行を消し、届いても出さない。
  */
 export function applyK3RelayActivityPreference(
   choice: MobilePreferences.K3RelayNotificationPreferences,
 ): void {
-  androidNative?.setRelayActivityEnabled?.(wantsK3RelayActivity(choice));
+  const enabled = wantsK3RelayActivity(choice);
+  androidNative?.setRelayActivityEnabled?.(enabled);
+  if (Platform.OS === "ios") {
+    setRelayActivityWidgetEnabled(enabled).catch((error: unknown) => {
+      console.warn("Could not update agent activity widget", error);
+    });
+  }
 }
 
 /** One store for the app: the relay broker registers with it, and taps open envelopes with it. */

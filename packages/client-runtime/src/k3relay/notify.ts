@@ -16,6 +16,7 @@ import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
 
 import type { ConnectionTransport } from "../connection/model.ts";
 import { NotificationKeyStore, type OpenedNotification } from "./notificationKeyStore.ts";
@@ -258,17 +259,32 @@ const reportsActivityKind = (json: unknown) => {
 const registeredTokens = new Map<string, string>();
 
 // つながっている接続ごとの、最後の同期。設定を変えたとき、次の接続を待たずにホストへ伝え直す。
-const liveSyncs = new Map<string, Effect.Effect<void>>();
+// 同じ接続の同期は直列にする（それぞれが始まるときの設定を読むので、最後に始めたものが残る）。
+const liveSyncs = new Map<
+  string,
+  { readonly sync: Effect.Effect<void>; readonly lock: Semaphore.Semaphore }
+>();
 
-/** 接続が開いたときの同期を覚える（同じ接続の前のものは置き換える）。 */
+/**
+ * 接続が開いたときの同期を覚え（同じ接続の前のものは置き換える）、同じ接続のほかの同期と
+ * 直列にしたものを返す。
+ */
 export const rememberK3RelayNotificationSync = (connectionId: string, sync: Effect.Effect<void>) =>
   Effect.sync(() => {
-    liveSyncs.set(connectionId, sync);
+    const lock = liveSyncs.get(connectionId)?.lock ?? Semaphore.makeUnsafe(1);
+    const serial = lock.withPermits(1)(sync);
+    liveSyncs.set(connectionId, { sync: serial, lock });
+    return serial;
   });
+
+/** 接続を手放した。閉じた経路で同期し直さない。 */
+export const forgetK3RelayNotificationSync = (connectionId: string) => {
+  liveSyncs.delete(connectionId);
+};
 
 /** 端末が通知の設定を変えた。つながっているホストに、今の設定を登録し直す。 */
 export const resyncK3RelayNotifications = Effect.suspend(() =>
-  Effect.forEach([...liveSyncs.values()], (sync) => sync, {
+  Effect.forEach([...liveSyncs.values()], (entry) => entry.sync, {
     concurrency: "unbounded",
     discard: true,
   }),
@@ -307,6 +323,14 @@ export const syncK3RelayNotifications = Effect.fn("K3RelayNotify.sync")(function
     return;
   }
   if (choice.push === null) return;
+  // トークンを先にリレーへ登録する。ホストは鍵の登録を受けるとすぐ作業状況を送るので、
+  // 逆の順では、その 1 通の届け先が無い。
+  const tokenKey = `${choice.push.platform}:${choice.push.token}`;
+  const tokenChanged = registeredTokens.get(cacheKey) !== tokenKey;
+  if (tokenChanged) {
+    yield* registerK3RelayPushToken({ ...relayInput, push: choice.push });
+    registeredTokens.set(cacheKey, tokenKey);
+  }
   const key = yield* input.keys
     .ensure({
       hostId: tunnel.hostId,
@@ -319,16 +343,13 @@ export const syncK3RelayNotifications = Effect.fn("K3RelayNotify.sync")(function
   if (
     !status.registered ||
     status.keyId !== key.keyId ||
-    !sameKinds(status.kinds, choice.kinds, reportsActivityKind(statusJson))
+    !sameKinds(status.kinds, choice.kinds, reportsActivityKind(statusJson)) ||
+    // ホストは届け先の無い端末へ作業状況を送るのを止めている。登録し直して、再開させる。
+    (tokenChanged && choice.kinds.activity)
   ) {
     yield* registerK3RelayNotificationKey(transport, {
       publicKey: key.publicKey,
       kinds: choice.kinds,
     });
-  }
-  const tokenKey = `${choice.push.platform}:${choice.push.token}`;
-  if (registeredTokens.get(cacheKey) !== tokenKey) {
-    yield* registerK3RelayPushToken({ ...relayInput, push: choice.push });
-    registeredTokens.set(cacheKey, tokenKey);
   }
 });

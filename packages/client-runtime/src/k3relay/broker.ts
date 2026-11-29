@@ -240,9 +240,9 @@ export const makeK3RelayBroker = Effect.fn("clientRuntime.connection.broker.make
           ),
           Effect.provide(SecureRandom.layerWebCrypto),
         );
-        yield* rememberK3RelayNotificationSync(target.connectionId, sync);
+        const serial = yield* rememberK3RelayNotificationSync(target.connectionId, sync);
         // In the background: a slow or older host must not hold up the connection.
-        yield* Effect.forkDetach(sync);
+        yield* Effect.forkDetach(serial);
       }
       const renewed = yield* renewK3RelayGrant({
         record: pairingRecordOf(profile, input.grant),
