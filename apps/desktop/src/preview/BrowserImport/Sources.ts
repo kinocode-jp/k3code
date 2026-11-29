@@ -25,7 +25,7 @@ export interface BrowserImportPathContext {
   readonly linuxChromeConfigHome: string;
   readonly appData: string | undefined;
   readonly localAppData: string | undefined;
-  /** T3 Code（フォーク元）のデスクトップの userData。製品版がなければ開発版を使う。 */
+  /** T3 Code（フォーク元）のデスクトップの userData。製品版だけを見る。 */
   readonly t3CodeUserData: string | undefined;
 }
 
