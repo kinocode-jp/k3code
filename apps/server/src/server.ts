@@ -211,11 +211,7 @@ import * as RelayDeliveryProof from "./scheduledTasks/RelayDeliveryProof.ts";
 import * as HeldHooksWaker from "./relay/HeldHooksWaker.ts";
 import * as McpOAuth from "./auth/McpOAuth.ts";
 import * as McpOAuthHttp from "./auth/mcpOAuthHttp.ts";
-import {
-  relayHookBaseUrl,
-  ScheduledTaskWebhookOrigin,
-  ScheduledTaskWebhookOriginChanges,
-} from "./scheduledTasks/ScheduledTaskService.ts";
+import { layerWebhookOrigin, relayHookBaseUrl } from "./scheduledTasks/ScheduledTaskService.ts";
 import {
   CLOUD_ENDPOINT_RUNTIME_CONFIG,
   decodeRuntimeConfig,
@@ -655,11 +651,9 @@ const layerCloudManagedEndpointRuntime = Layer.mergeAll(
   ),
 );
 
-const layerScheduledTaskWebhookOrigin = Layer.effect(
-  ScheduledTaskWebhookOrigin,
+const layerScheduledTaskWebhookOrigin = Layer.unwrap(
   Effect.gen(function* () {
     const secrets = yield* ServerSecretStore.ServerSecretStore;
-    const k3HookOrigin = yield* K3RelayHookOrigin.K3RelayHookOrigin;
     const t3ConnectBaseUrl = Effect.gen(function* () {
       const [relayUrl, tunnelConfig] = yield* Effect.all([
         secrets.get(RELAY_URL_SECRET),
@@ -672,14 +666,9 @@ const layerScheduledTaskWebhookOrigin = Layer.effect(
         tunnelName: Option.isSome(config) ? config.value.tunnelName : undefined,
       });
     });
-    // T3 Connect の入口があれば、そちらを優先する。なければ K3 Relay の入口。
-    return Effect.gen(function* () {
-      const t3Connect = yield* t3ConnectBaseUrl;
-      if (t3Connect !== null) return { relayHookBaseUrl: t3Connect };
-      return { relayHookBaseUrl: yield* k3HookOrigin.baseUrl };
-    });
+    return layerWebhookOrigin(t3ConnectBaseUrl);
   }),
-).pipe(Layer.provide(K3RelayHookOrigin.layer));
+);
 
 const layerTaskFolders = TaskFolders.layer.pipe(
   Layer.provide(
@@ -706,14 +695,6 @@ const layerOrchestrationV2Runtime = RuntimeLayer.layerProduction.pipe(
   Layer.provide(UsageLimitSources.layerResetFallback),
   Layer.provide(layerTaskFolders),
   Layer.provide(layerScheduledTaskWebhookOrigin),
-  Layer.provide(
-    Layer.effect(
-      ScheduledTaskWebhookOriginChanges,
-      Effect.map(K3RelayHookOrigin.K3RelayHookOrigin, (origin) =>
-        Stream.as(origin.changes, undefined),
-      ),
-    ).pipe(Layer.provide(K3RelayHookOrigin.layer)),
-  ),
   Layer.provide(layerCheckpointStore),
   Layer.provide(layerGitWorkflow),
   Layer.provide(
@@ -945,6 +926,8 @@ const layerRuntimeDependencies = layerRuntimeCoreDependencies.pipe(
   Layer.provideMerge(RemoteOpenTargets.layer),
   Layer.provideMerge(DirectEndpoints.layer.pipe(Layer.provide(layerServerEnvironment))),
   Layer.provideMerge(ServerLifecycleEvents.layer),
+  // RelayConnector（書く側、routes）とスケジュールのタスク（読む側）が同じものを使うよう、ここで 1 回だけ作る。
+  Layer.provideMerge(K3RelayHookOrigin.layer),
   // GitVcsDriver.layer is memoized and some of its build sites live outside this file, so the
   // fetch interval goes in context here, before the first build captures it.
   Layer.provideMerge(VcsAutomaticFetchInterval.layer.pipe(Layer.provide(layerServerSettings))),

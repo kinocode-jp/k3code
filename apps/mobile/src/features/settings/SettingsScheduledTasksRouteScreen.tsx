@@ -60,8 +60,9 @@ import type { ComposerEditorSelection } from "../../components/ComposerEditor";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import { SegmentedControl } from "../../components/ui/SegmentedControl";
 import { ThemedSwitch } from "../../components/ui/ThemedSwitch";
-import { webhookAddress } from "@t3tools/client-runtime/webhook-address";
-import { useK3RelayHostState } from "../k3relay/hostApi";
+import { isK3RelayWebhookUrl, webhookAddress } from "@t3tools/client-runtime/webhook-address";
+import { useK3RelayHostActions, useK3RelayHostState } from "../k3relay/hostApi";
+import { relayWebhookProblem } from "../k3relay/relayWebhookProblem";
 import { tryCopyTextWithHaptic } from "../../lib/copyTextWithHaptic";
 import { usePreparedConnection } from "../../state/session";
 import { buildModelOptions } from "../../lib/modelOptions";
@@ -1360,9 +1361,8 @@ function WebhookScheduleDetails({
     preparedConnection._tag === "Some" ? preparedConnection.value.httpBaseUrl : null;
   const webhook = task?.schedule.type === "webhook" ? task.webhook : undefined;
   const { state: relayState } = useK3RelayHostState(environmentId);
-  const resolved = webhook
-    ? webhookAddress(webhook, httpBaseUrl, m, relayState?.hookIngress.baseUrl ?? null)
-    : null;
+  const k3RelayHookBaseUrl = relayState?.hookIngress.baseUrl ?? null;
+  const resolved = webhook ? webhookAddress(webhook, httpBaseUrl, m, k3RelayHookBaseUrl) : null;
   return (
     <View className="gap-2 border-t border-border-subtle px-4 py-3">
       <Text className="text-sm text-foreground-muted">
@@ -1391,6 +1391,10 @@ function WebhookScheduleDetails({
           </Pressable>
           {resolved.note !== null ? (
             <Text className="text-sm text-foreground-muted">{resolved.note}</Text>
+          ) : null}
+          {webhook !== undefined &&
+          (webhook.url === null || isK3RelayWebhookUrl(webhook, k3RelayHookBaseUrl)) ? (
+            <K3RelayWebhookShortcut environmentId={environmentId} />
           ) : null}
           <Button
             label={rotating ? gt`Rotating…` : gt`Rotate URL`}
@@ -1426,6 +1430,48 @@ function WebhookScheduleDetails({
           <T>Signature check configured on desktop/web.</T>
         </Text>
       ) : null}
+    </View>
+  );
+}
+
+/**
+ * URL のそばで、K3 Relay の受け口をオンにする入口と、設定への近道。環境の設定の切り替えと同じ
+ * `relay.webhooks` を書く。
+ */
+function K3RelayWebhookShortcut({ environmentId }: { readonly environmentId: EnvironmentId }) {
+  const gt = useGT();
+  const navigation = useNavigation();
+  const { state } = useK3RelayHostState(environmentId);
+  const host = useK3RelayHostActions(environmentId);
+  const canWrite = useAtomValue(serverEnvironment.updateSettings.permissionAtom(environmentId));
+  const [busy, setBusy] = useState(false);
+  if (state === null || !state.policyAllowed) return null;
+  const problem = state.webhooks ? relayWebhookProblem(state.hookIngress.status, gt) : null;
+  const turnOn = () => {
+    setBusy(true);
+    void host.setWebhooks(true).then((result) => {
+      setBusy(false);
+      if (!result.ok && result.error !== null) {
+        Dialog.alert(gt("Could not change relay webhooks"), result.error);
+      }
+    });
+  };
+  return (
+    <View className="gap-2">
+      {problem !== null ? <Text className="text-sm text-foreground-muted">{problem}</Text> : null}
+      {state.enabled && !state.webhooks ? (
+        <Button
+          label={gt("Get a public URL through {relay}", { relay: "K3 Relay" })}
+          disabled={busy || !canWrite}
+          loading={busy}
+          onPress={turnOn}
+        />
+      ) : null}
+      <Button
+        tone="text"
+        label={gt("Change in environment settings")}
+        onPress={() => navigation.navigate("SettingsEnvironmentDetail", { environmentId })}
+      />
     </View>
   );
 }

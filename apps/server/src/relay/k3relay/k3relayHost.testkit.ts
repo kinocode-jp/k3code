@@ -79,6 +79,7 @@ import * as SqlitePersistence from "../../persistence/Sqlite.ts";
 import * as ManagedPolicy from "../../policy/ManagedPolicy.ts";
 import * as ServerSettings from "../../serverSettings.ts";
 import * as WebhookDelivery from "../../scheduledTasks/webhookDelivery.ts";
+import * as K3RelayHookOrigin from "./K3RelayHookOrigin.ts";
 import * as RelayAccount from "./RelayAccount.ts";
 import * as RelayConnector from "./RelayConnector.ts";
 import * as RelayDeviceLedger from "./RelayDeviceLedger.ts";
@@ -406,6 +407,7 @@ export const layerK3RelayTestHost = (options: K3RelayTestHostOptions) => {
         }),
       ),
     ),
+    Layer.provideMerge(K3RelayHookOrigin.layer),
     Layer.provideMerge(HttpRouter.layer),
     Layer.provideMerge(core),
     Layer.provideMerge(layerE2eeCrypto),

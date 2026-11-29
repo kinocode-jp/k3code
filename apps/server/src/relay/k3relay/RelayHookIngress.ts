@@ -75,6 +75,8 @@ export const loadHookSalt = Effect.fn("RelayHookIngress.loadHookSalt")(function*
   return salt;
 });
 
+const HOOK_SUPPORT_CHECK_TIMEOUT = "10 seconds";
+
 const WellKnown = Schema.Struct({
   limits: Schema.Struct({ hooks: Schema.optionalKey(Schema.NullOr(Schema.Unknown)) }),
 });
@@ -90,6 +92,7 @@ export const relaySupportsHooks = Effect.fn("RelayHookIngress.relaySupportsHooks
   const http = yield* HttpClient.HttpClient;
   const json = yield* http.get(`${endpoints.http}/.well-known/k3-relay`).pipe(
     Effect.flatMap((response) => (response.status === 200 ? response.json : Effect.fail(null))),
+    Effect.timeout(HOOK_SUPPORT_CHECK_TIMEOUT),
     Effect.option,
   );
   if (json._tag === "None") return undefined;

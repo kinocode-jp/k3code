@@ -19,6 +19,19 @@ describe("deployment files", () => {
     expect(directives).not.toContain("output file");
   });
 
+  it("drops per-request error records, which would carry webhook tokens and signatures", () => {
+    const filters = directives.filter((line) => /^(include|exclude)\b/u.test(line));
+    expect(filters).toHaveLength(1);
+    const [exclude = ""] = filters;
+    expect(exclude.split(/\s+/u)).toEqual(
+      expect.arrayContaining(["exclude", "http.log.error", "http.handlers.reverse_proxy"]),
+    );
+    // 全体のログ（サイトの外）にあること。
+    expect(directives.indexOf(exclude)).toBeLessThan(
+      directives.findIndex((line) => line.startsWith("{$RELAY_DOMAIN")),
+    );
+  });
+
   it("hides /metrics, replaces the forwarded address, and caps request bodies", () => {
     expect(directives).toContain("respond @metrics 404");
     expect(directives).toContain("header_up X-Forwarded-For {remote_host}");

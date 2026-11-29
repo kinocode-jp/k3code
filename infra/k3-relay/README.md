@@ -302,7 +302,7 @@ vp test run --config ../../vite.config.ts --dir .
 vp run typecheck   # effect-tsgo tsrs --noEmit
 ```
 
-テストは、同じプロセスの中で本物の WebSocket を張ります。ファイルごとの内容: `crypto`（Ed25519 と P-256 の相互運用、grant）、`pow`、`fair`（公平配分）、`limits`、`store`（保持期間）、`auth`、`splice`（スプライス、バックプレッシャー、セッションの上限）、`abuse`（認証前の上限、control、ペアリング）、`register`、`status`、`privacy`（DB のファイルのバイト列、全テーブル、ログに IP、端末名、通信内容、招待コードがないこと。IP ごとの登録数の上限が IPv6 の /64 でも数えられ、保存されないこと）、`ops`（Caddyfile と Dockerfile）、`traffic`（70% / 90% の警報、縮退運転、月の切り替わり、再起動をまたぐ計数、警報の本文に hostId と IP がないこと、1 ホストの上限）、`block`（遮断と解除）、`account`（OAuth の state、PKCE、コードの再利用、戻り先、ID トークンの署名と `aud` / `iss` / `exp` / nonce、GitHub の数値 ID、アカウントのトークンとノック。フェイクの提供元を同じプロセスに立てる）、`admin`（運営のコマンド）、`backup`（スナップショット）、`metrics`（実測の指標と自己通信）、`deploy`（`deploy/` の内容）、`hooks`（Webhook の受け口: 鍵の計算、ヘッダーの絞り込み、オフラインの `503`、本文と件数と同時数の上限、`504`、運営者の切り替え）。
+テストは、同じプロセスの中で本物の WebSocket を張ります。ファイルごとの内容: `crypto`（Ed25519 と P-256 の相互運用、grant）、`pow`、`fair`（公平配分）、`limits`、`store`（保持期間）、`auth`、`splice`（スプライス、バックプレッシャー、セッションの上限）、`abuse`（認証前の上限、control、ペアリング）、`register`、`status`、`privacy`（DB のファイルのバイト列、全テーブル、ログに IP、端末名、通信内容、招待コードがないこと。IP ごとの登録数の上限が IPv6 の /64 でも数えられ、保存されないこと）、`ops`（Caddyfile と Dockerfile）、`traffic`（70% / 90% の警報、縮退運転、月の切り替わり、再起動をまたぐ計数、警報の本文に hostId と IP がないこと、1 ホストの上限）、`block`（遮断と解除）、`account`（OAuth の state、PKCE、コードの再利用、戻り先、ID トークンの署名と `aud` / `iss` / `exp` / nonce、GitHub の数値 ID、アカウントのトークンとノック。フェイクの提供元を同じプロセスに立てる）、`admin`（運営のコマンド）、`backup`（スナップショット）、`metrics`（実測の指標と自己通信）、`deploy`（`deploy/` の内容）、`hooks`（Webhook の受け口: 鍵の計算、ヘッダーの絞り込み、オフラインの `503`、本文と件数と同時数の上限、見つからない鍵の枠、本文の締め切り、control の置き換え、`504`、運営者の切り替え）。
 
 ## 実測（このリポジトリの開発機で。マイクロではない）
 

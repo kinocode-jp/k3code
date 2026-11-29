@@ -154,6 +154,8 @@ const INTRODUCTION_CLAIM_WAIT = "20 seconds";
 const CONTROL_READY_TIMEOUT = "15 seconds";
 /** リレーは 10 秒で 504 を返す。それより少し長く待てば十分。 */
 const HOOK_SESSION_TIMEOUT = "15 seconds";
+/** リレーの受け口の対応を確かめられなかったとき、もう一度確かめるまでの間。 */
+const HOOK_SUPPORT_RETRY = "30 seconds";
 const BACKOFF_BASE_MS = 1_000;
 const BACKOFF_MAX_MS = 60_000;
 const BOOTSTRAP_MIN_INTERVAL_MS = 5_000;
@@ -447,6 +449,8 @@ const make = Effect.gen(function* () {
   // 接続が切れるとリレーは登録を忘れるので、つなぎ直すたびに送り直す。
   let hooksOpen = false;
   let hookBaseUrl: string | null = null;
+  /** 対応の確認は control の処理と分けて動かす（遅いリレーで control を止めない）。 */
+  let hookProbe: Fiber.Fiber<void> | undefined;
   const wantsHooks = (settings: ServerSettings) =>
     policyAllowed && settings.relay.enabled && settings.relay.webhooks;
   const hookIngressView = (settings: ServerSettings): K3RelayHookIngress => {
@@ -548,6 +552,7 @@ const make = Effect.gen(function* () {
     Effect.gen(function* () {
       const settings = yield* currentSettings;
       if (!wantsHooks(settings) || settings.remoteTransportPolicy !== "any") {
+        yield* stopHookProbe;
         if (hooksOpen) yield* sendControl({ type: "hooks-close" });
         hooksOpen = false;
         yield* setHookBaseUrl(null);
@@ -557,9 +562,10 @@ const make = Effect.gen(function* () {
       const endpoint = endpoints;
       if (writer === undefined || endpoint === undefined || hooksOpen) return;
       if (hooksSupported === undefined) {
-        hooksSupported = yield* relaySupportsHooks(endpoint).pipe(
-          Effect.provideService(HttpClient.HttpClient, http),
-        );
+        if (hookProbe === undefined) {
+          hookProbe = yield* Effect.forkIn(probeHookSupport(endpoint), layerScope);
+        }
+        return;
       }
       if (hooksSupported !== true) {
         yield* setHookBaseUrl(null);
@@ -577,6 +583,29 @@ const make = Effect.gen(function* () {
       Effect.andThen(Effect.suspend(() => publish)),
     ),
   );
+
+  /** 確かめられるまで、間をあけて確かめ直す。分かったら受け口を設定に合わせる。 */
+  const probeHookSupport: (endpoint: RelayEndpoints) => Effect.Effect<void> = Effect.fn(
+    "RelayConnector.probeHookSupport",
+  )(function* (endpoint: RelayEndpoints) {
+    while (true) {
+      const supported = yield* relaySupportsHooks(endpoint).pipe(
+        Effect.provideService(HttpClient.HttpClient, http),
+      );
+      if (supported !== undefined) {
+        hooksSupported = supported;
+        hookProbe = undefined;
+        return yield* syncHooks;
+      }
+      yield* Effect.sleep(HOOK_SUPPORT_RETRY);
+    }
+  });
+
+  const stopHookProbe = Effect.suspend(() => {
+    const probe = hookProbe;
+    hookProbe = undefined;
+    return probe === undefined ? Effect.void : Fiber.interrupt(probe);
+  });
 
   // ── Pairing ────────────────────────────────────────────────────────────────
 
@@ -1646,7 +1675,7 @@ const make = Effect.gen(function* () {
           Effect.sync(() => {
             controlWriter = undefined;
             hooksOpen = false;
-          }),
+          }).pipe(Effect.andThen(stopHookProbe)),
         );
         yield* onReady;
         yield* grantOutbox.flush(controlWriter);
@@ -1944,7 +1973,5 @@ export const layer = Layer.effect(RelayConnector, make).pipe(
   // One notifier, shared with the watcher that turns thread events into notifications.
   Layer.provideMerge(RelayNotifier.layer),
   Layer.provide(RelayDeviceLedger.layer),
-  // スケジュールのタスクが公開 URL を組み立てるときに読むものと、層のメモ化で同じものを使う。
-  Layer.provide(K3RelayHookOrigin.layer),
   Layer.provide(layerE2eeCrypto),
 );

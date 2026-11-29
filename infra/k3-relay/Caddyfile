@@ -3,11 +3,15 @@
 # No access log: Caddy writes none unless a `log` directive exists, and this file must never
 # contain one inside a site block (src/ops.test.ts checks it). The global logger is limited
 # to errors, which is what ACME and startup problems need.
+#
+# 要求ごとのエラーの記録（http.log.error と reverse_proxy の記録）は捨てる。上流のエラーのとき、
+# 要求の URI（Webhook の /h/<鍵>/<hookId>/<トークン>）とヘッダー（署名）が出るため。
 {
 	admin off
 	log {
 		output stderr
 		level ERROR
+		exclude http.log.error http.handlers.reverse_proxy
 	}
 }
 

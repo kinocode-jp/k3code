@@ -1,8 +1,10 @@
 import type { K3RelayHostState } from "@t3tools/contracts";
 import { assert, describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
 import { HttpClient, HttpClientRequest } from "effect/http";
 
 import * as ServerSettings from "../../serverSettings.ts";
@@ -12,7 +14,12 @@ import {
   startK3RelayTestRelayWith as startRelayWith,
 } from "./k3relayHost.testkit.ts";
 import * as RelayConnector from "./RelayConnector.ts";
-import { decodeHookRequest, encodeHookReply, hookIngressKey } from "./RelayHookIngress.ts";
+import {
+  decodeHookRequest,
+  encodeHookReply,
+  hookIngressKey,
+  relaySupportsHooks,
+} from "./RelayHookIngress.ts";
 
 const awaitState = (predicate: (state: K3RelayHostState) => boolean) =>
   Effect.flatMap(RelayConnector.RelayConnector, (connector) =>
@@ -149,19 +156,60 @@ describe("RelayHookIngress", () => {
     }),
   );
 
-  it.live("never opens the ingress under private-e2ee-only", () =>
+  it.live("never opens the ingress under private-e2ee-only, and closes it on the switch", () =>
     Effect.gen(function* () {
       const { url } = yield* startRelayWith({ hookIngress: true });
+      const delivered: Array<WebhookDeliveryRequest> = [];
       yield* Effect.gen(function* () {
-        const state = yield* awaitState(
+        const initial = yield* awaitState(
           (next) => next.status === "connected" && next.hookIngress.status === "transport-policy",
         );
-        expect(state.hookIngress.baseUrl).toBeNull();
+        expect(initial.hookIngress.baseUrl).toBeNull();
+
+        const settings = yield* ServerSettings.ServerSettingsService;
+        yield* settings.updateSettings({ remoteTransportPolicy: "any" });
+        const open = yield* awaitState((next) => next.hookIngress.status === "open");
+        const baseUrl = open.hookIngress.baseUrl;
+        assert.isNotNull(baseUrl);
+
+        yield* settings.updateSettings({ remoteTransportPolicy: "private-e2ee-only" });
+        const closed = yield* awaitState(
+          (next) => next.status === "connected" && next.hookIngress.status === "transport-policy",
+        );
+        expect(closed.hookIngress.baseUrl).toBeNull();
+        expect((yield* post(`${baseUrl}/task/tok`, { body: "{}" })).status).toBe(503);
+        expect(delivered).toHaveLength(0);
       }).pipe(
         Effect.provide(
-          layerHost({ relayUrl: url, webhooks: true, remoteTransportPolicy: "private-e2ee-only" }),
+          layerHost({
+            relayUrl: url,
+            webhooks: true,
+            remoteTransportPolicy: "private-e2ee-only",
+            deliverWebhook: (request) =>
+              Effect.sync(() => {
+                delivered.push(request);
+                return { status: 202, body: {}, outcome: "accepted" };
+              }),
+          }),
         ),
       );
+    }),
+  );
+
+  it.effect("stops waiting for a relay that does not answer the support check", () =>
+    Effect.gen(function* () {
+      const check = yield* relaySupportsHooks({
+        http: "https://relay.invalid",
+        ws: "wss://relay.invalid",
+      }).pipe(
+        Effect.provideService(
+          HttpClient.HttpClient,
+          HttpClient.make(() => Effect.never),
+        ),
+        Effect.forkChild,
+      );
+      yield* TestClock.adjust("10 seconds");
+      expect(yield* Fiber.join(check)).toBeUndefined();
     }),
   );
 });

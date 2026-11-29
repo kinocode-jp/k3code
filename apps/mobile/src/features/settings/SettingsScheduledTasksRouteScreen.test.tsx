@@ -43,6 +43,11 @@ vi.mock("@expo/ui/community/datetime-picker", () => ({
   },
 }));
 vi.mock("../../components/ui/Dialog", () => ({ alert: mocks.alert }));
+// 本物は接続の実行環境（expo）を読み込む。この画面のテストでは、リレーの状態はないものとする。
+vi.mock("../k3relay/hostApi", () => ({
+  useK3RelayHostState: () => ({ state: null, error: null }),
+  useK3RelayHostActions: () => ({ setWebhooks: async () => ({ ok: true, value: undefined }) }),
+}));
 vi.mock("../../components/ui/AppText", () => ({ AppText: Children }));
 vi.mock("../../components/ui/AppSymbol", () => ({ SymbolView: () => null }));
 vi.mock("../../components/EnvironmentMachineSymbol", () => ({

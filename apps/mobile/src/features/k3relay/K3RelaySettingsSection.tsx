@@ -11,6 +11,7 @@ import { ListActionRow } from "../../components/ui/ListActionRow";
 import { SettingsSection } from "../settings/components/SettingsSection";
 import { SettingsSwitchRow } from "../settings/components/SettingsSwitchRow";
 import { type K3RelayHostCall, useK3RelayHostActions, useK3RelayHostState } from "./hostApi";
+import { relayWebhookProblem } from "./relayWebhookProblem";
 
 const QR_MARGIN = 2;
 
@@ -85,6 +86,15 @@ export function K3RelaySettingsSection(props: {
   const nameOf = (deviceId: string | null) =>
     state.devices.find((device) => device.deviceId === deviceId)?.name ?? null;
   const introduction = state.introduction.phase === "idle" ? null : state.introduction;
+  const webhookProblem = state.webhooks ? relayWebhookProblem(state.hookIngress.status, gt) : null;
+  const webhookStatus =
+    !state.webhooks || webhookProblem !== null
+      ? null
+      : state.hookIngress.status === "open"
+        ? gt("Receiving", { $context: "relay webhook status" })
+        : state.hookIngress.status === "waiting"
+          ? gt("Waiting", { $context: "relay webhook status" })
+          : null;
 
   return (
     // oxlint-disable-next-line t3code/no-untranslated-copy -- product name
@@ -96,6 +106,27 @@ export function K3RelaySettingsSection(props: {
         disabled={disabled || !state.policyAllowed}
         onValueChange={(enabled) => run(gt`Could not change the relay`, host.setEnabled(enabled))}
       />
+      {state.enabled && state.policyAllowed ? (
+        <SettingsSwitchRow
+          label={gt("Webhooks through the relay")}
+          subtitle={webhookStatus ?? undefined}
+          value={state.webhooks}
+          disabled={disabled}
+          onValueChange={(webhooks) =>
+            run(gt("Could not change relay webhooks"), host.setWebhooks(webhooks))
+          }
+        />
+      ) : null}
+      {state.enabled && state.policyAllowed ? (
+        <View className="px-4 pb-3">
+          <Text className="text-sm leading-normal text-foreground-muted">
+            {webhookProblem ??
+              gt(
+                "Gives automation webhooks a public URL on the relay. Unlike connections from your devices, webhooks are not end-to-end encrypted: the relay can read what senders post, though it neither stores nor logs it. While this machine is offline, senders get 503 and retry on their own.",
+              )}
+          </Text>
+        </View>
+      ) : null}
       {state.reachableWhenNetworkAccessOff && !props.networkAccessEnabled ? (
         <View className="p-4">
           <Text className="text-sm leading-normal text-foreground-muted">
