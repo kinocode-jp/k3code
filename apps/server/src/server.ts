@@ -142,6 +142,7 @@ import * as ServerOwnership from "./serverOwnership.ts";
 import * as AgentAwarenessRelay from "./relay/AgentAwarenessRelay.ts";
 import * as K3RelayHookOrigin from "./relay/k3relay/K3RelayHookOrigin.ts";
 import * as RelayConnector from "./relay/k3relay/RelayConnector.ts";
+import * as RelayActivityWatcher from "./relay/k3relay/RelayActivityWatcher.ts";
 import * as RelayNotifier from "./relay/k3relay/RelayNotifier.ts";
 import * as RelayNotifyWatcher from "./relay/k3relay/RelayNotifyWatcher.ts";
 import { hasCloudPublicConfig } from "./cloud/publicConfig.ts";
@@ -774,8 +775,14 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   ProviderHostPathWatcher.layer.pipe(Layer.provide(layerDesktopTelemetryReceiver)),
   // The relay connector's notifier, by layer memoization: devices register with the same one.
   Layer.effectDiscard(
-    Effect.flatMap(RelayNotifyWatcher.RelayNotifyWatcher, (watcher) => watcher.start),
-  ).pipe(Layer.provide(RelayNotifyWatcher.layer), Layer.provide(RelayNotifier.layer)),
+    Effect.all([
+      Effect.flatMap(RelayNotifyWatcher.RelayNotifyWatcher, (watcher) => watcher.start),
+      Effect.flatMap(RelayActivityWatcher.RelayActivityWatcher, (watcher) => watcher.start),
+    ]),
+  ).pipe(
+    Layer.provide(Layer.merge(RelayNotifyWatcher.layer, RelayActivityWatcher.layer)),
+    Layer.provide(RelayNotifier.layer),
+  ),
   HeldHooksWaker.layer,
   layerThreadSettlementWorker,
   layerIdleCompactionWorker,

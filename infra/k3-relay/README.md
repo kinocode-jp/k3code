@@ -334,4 +334,5 @@ Apple Silicon の Mac、Node 22、同じマシンにクライアントを置い�
 - 自己通信は、アイドル回収を防ぐ保証になりません（上を参照）。
 - 端末の紹介（P1.5）の設計と使い方、仕様との差は、[docs/INTRODUCTION.md](docs/INTRODUCTION.md)。リレーには手を加えていない（既存のペアリングの窓を使う）。
 - アカウント（P3.5）の仕様との差は、[docs/ACCOUNTS.md](docs/ACCOUNTS.md) の末尾。デバイスコード（CLI のホスト）と、複数の提供元のひも付けは、まだ。
-- 未実装: push（P4）、ビルドの出所の証明。
+- 通知（P4）は、E2E で暗号化した push として実装済み（[docs/NOTIFICATIONS.md](docs/NOTIFICATIONS.md)）。実際の APNs / FCM には、まだつないでいません。作業状況（種類 `activity`）も同じ経路で送り、リレーには手を加えていません。
+- 未実装: ビルドの出所の証明。

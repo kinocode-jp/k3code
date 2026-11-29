@@ -3,6 +3,7 @@ import { resyncK3RelayNotifications } from "@t3tools/client-runtime/k3relay";
 import * as Effect from "effect/Effect";
 import { AsyncResult } from "effect/reactivity";
 import { useGT } from "gt-react-native";
+import { Platform } from "react-native";
 
 import * as Dialog from "../../components/ui/Dialog";
 import { runtime } from "../../lib/runtime";
@@ -53,16 +54,24 @@ export function SettingsK3RelayNotificationsSection() {
   };
 
   const kindRow = (
-    kind: "approval" | "input" | "completed" | "failed",
+    kind: "approval" | "input" | "completed" | "failed" | "activity",
     label: string,
-    icon: "person.fill.checkmark" | "text.bubble" | "checkmark.circle" | "exclamationmark.triangle",
+    icon:
+      | "person.fill.checkmark"
+      | "text.bubble"
+      | "checkmark.circle"
+      | "exclamationmark.triangle"
+      | "bolt.circle",
+    subtitle?: string,
   ) => (
     <SettingsSwitchRow
       key={kind}
       icon={icon}
       label={label}
+      subtitle={subtitle}
       disabled={!supported || loading || !current.enabled}
-      value={current.enabled && current[kind]}
+      // 作業状況は前の版の設定に無いので、無ければオン。
+      value={current.enabled && current[kind] !== false}
       onValueChange={(value) => void save({ ...current, [kind]: value })}
     />
   );
@@ -85,6 +94,14 @@ export function SettingsK3RelayNotificationsSection() {
       {kindRow("input", gt`Input needed`, "text.bubble")}
       {kindRow("completed", gt`Task completed`, "checkmark.circle")}
       {kindRow("failed", gt`Agent run failed`, "exclamationmark.triangle")}
+      {kindRow(
+        "activity",
+        gt({ context: "notification kind: agent work status for widgets" })`Agent activity`,
+        "bolt.circle",
+        Platform.OS === "android"
+          ? gt`Keeps an ongoing notification for each host while agents work.`
+          : gt`Updates the Agent Activity widget while agents work.`,
+      )}
     </SettingsSection>
   );
 }

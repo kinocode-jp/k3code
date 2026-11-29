@@ -83,6 +83,7 @@ export const DEFAULT_K3_RELAY_NOTIFICATIONS: MobilePreferences.K3RelayNotificati
   input: true,
   completed: true,
   failed: true,
+  activity: true,
 };
 
 const pushPlatform = () =>
@@ -123,6 +124,7 @@ const layerSource = Layer.effect(
             input: choice.input,
             completed: choice.completed,
             failed: choice.failed,
+            activity: choice.activity !== false,
           },
           quietCompletionProjects: (stored as MobilePreferences.Preferences).quietBotProjects ?? [],
           push: token === null ? null : { platform: pushPlatform(), token },

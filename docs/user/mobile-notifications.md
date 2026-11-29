@@ -18,3 +18,4 @@ Get push alerts, Live Activities, and home-screen widgets on iOS and Android whe
 
 - Ordinary alerts are muted while the mobile app is in the foreground, though viewing a thread on another device does not silence your phone.
 - Force-stopping K3 Code in Android system Settings pauses push delivery until you reopen the app.
+- Through **K3 Connect**, connected hosts also send end-to-end encrypted agent activity updates to the mobile **Agent Activity** widget and Android ongoing notifications (host name and counts only, never thread titles), controlled in **Settings → Notifications → K3 Connect → Agent activity**.

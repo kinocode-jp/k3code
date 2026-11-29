@@ -40,6 +40,7 @@ export const DEFAULT_NOTIFY_KINDS: K3RelayNotifyKinds = {
   input: true,
   completed: true,
   failed: true,
+  activity: true,
 };
 
 export class K3RelayNotifyError extends Schema.TaggedError<K3RelayNotifyError>()(
@@ -248,7 +249,8 @@ const sameKinds = (left: K3RelayNotifyKinds | null, right: K3RelayNotifyKinds) =
   left.approval === right.approval &&
   left.input === right.input &&
   left.completed === right.completed &&
-  left.failed === right.failed;
+  left.failed === right.failed &&
+  left.activity === right.activity;
 
 const sameProjects = (left: ReadonlyArray<string>, right: ReadonlyArray<string>) => {
   const rightSet = new Set(right);

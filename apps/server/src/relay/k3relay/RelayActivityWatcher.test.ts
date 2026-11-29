@@ -1,0 +1,190 @@
+import { describe, expect, it } from "@effect/vitest";
+import {
+  EnvironmentId,
+  type OrchestrationV2ThreadShell,
+  ProjectId,
+  ProviderInstanceId,
+  RuntimeRequestId,
+  ThreadId,
+} from "@t3tools/contracts";
+import { NOTIFY_ACTIVITY_MAX_ROWS } from "@t3tools/shared/notify";
+import * as DateTime from "effect/DateTime";
+
+import {
+  ACTIVITY_MIN_INTERVAL_MS,
+  buildRelayActivity,
+  makeActivityThrottle,
+} from "./RelayActivityWatcher.ts";
+
+const PROJECT_ID = ProjectId.make("project");
+const STARTED = "2026-11-29T12:00:00.000Z";
+const startedAt = DateTime.toEpochMillis(DateTime.makeUnsafe(STARTED));
+const at = (offsetMs: number) => DateTime.makeUnsafe(startedAt + offsetMs);
+
+function shell(
+  id: string,
+  overrides: Partial<OrchestrationV2ThreadShell> = {},
+): OrchestrationV2ThreadShell {
+  const threadId = ThreadId.make(id);
+  return {
+    id: threadId,
+    projectId: PROJECT_ID,
+    title: `Secret title ${id}`,
+    providerInstanceId: ProviderInstanceId.make("codex"),
+    modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "test-model" },
+    runtimeMode: "full-access",
+    interactionMode: "default",
+    worktreePath: null,
+    activeProviderThreadId: null,
+    lineage: { rootThreadId: threadId, parentThreadId: null, relationshipToParent: null },
+    forkedFrom: null,
+    createdBy: "user",
+    creationSource: "web",
+    activeRunId: null,
+    latestVisibleMessage: null,
+    hasActionableProposedPlan: false,
+    itemCount: 0,
+    visibleItemCount: 0,
+    lastVisitedAt: null,
+    deletedAt: null,
+    branch: null,
+    linkedPullRequest: null,
+    status: "running",
+    activityRunStatus: null,
+    pendingRuntimeRequest: null,
+    pendingBackgroundTasks: [],
+    latestRunId: null,
+    latestRunRequestedAt: null,
+    latestRunStartedAt: null,
+    latestRunCompletedAt: null,
+    latestUserMessageAt: null,
+    createdAt: at(0),
+    updatedAt: at(1_000),
+    archivedAt: null,
+    settledOverride: null,
+    settledAt: null,
+    snoozedUntil: null,
+    snoozedAt: null,
+    pinnedAt: null,
+    ...overrides,
+  };
+}
+
+const build = (threads: ReadonlyArray<OrchestrationV2ThreadShell>, now = startedAt + 60_000) =>
+  buildRelayActivity({
+    environmentId: EnvironmentId.make("env"),
+    startedAt,
+    now,
+    projects: [{ id: PROJECT_ID, title: "Project" }],
+    threads,
+  });
+
+describe("作業状況の集約", () => {
+  it("人を待つもの・失敗・動いているもの・完了の順に並べ、件数を数え、題名は入れない", () => {
+    const built = build([
+      shell("running"),
+      shell("done", {
+        status: "completed",
+        latestRunCompletedAt: at(30_000),
+        updatedAt: at(30_000),
+      }),
+      shell("old-done", { status: "completed", latestRunCompletedAt: at(-1_000) }),
+      shell("approval", {
+        pendingRuntimeRequest: {
+          id: RuntimeRequestId.make("request"),
+          kind: "command",
+          createdAt: at(0),
+        },
+      }),
+      shell("failed", { status: "failed", latestRunCompletedAt: at(20_000) }),
+      shell("idle", { status: "idle" }),
+      shell("archived", { archivedAt: at(0) }),
+      shell("child", {
+        lineage: {
+          rootThreadId: ThreadId.make("running"),
+          parentThreadId: ThreadId.make("running"),
+          relationshipToParent: "subagent",
+        },
+      }),
+    ]);
+    expect(built.activity).toEqual({
+      active: 1,
+      attention: 1,
+      rows: [
+        { thread: "approval", phase: "waiting_for_approval" },
+        { thread: "failed", phase: "failed" },
+        { thread: "running", phase: "running" },
+        { thread: "done", phase: "completed" },
+      ],
+    });
+    expect(built.threadId).toBe("approval");
+    expect(built.recheckAt).toBeNull();
+    expect(JSON.stringify(built)).not.toContain("Secret title");
+  });
+
+  it("終わったばかりの完了は 5 秒たつまで動いているものとし、その時刻に見直す", () => {
+    const completedAt = startedAt + 58_000;
+    const threads = [
+      shell("done", {
+        status: "completed",
+        latestRunCompletedAt: DateTime.makeUnsafe(completedAt),
+      }),
+    ];
+    const early = build(threads, startedAt + 60_000);
+    expect(early.activity).toMatchObject({ active: 1, rows: [{ phase: "running" }] });
+    expect(early.recheckAt).toBe(completedAt + 5_000);
+    const later = build(threads, completedAt + 5_000);
+    expect(later.activity).toMatchObject({ active: 0, rows: [{ phase: "completed" }] });
+    expect(later.recheckAt).toBeNull();
+  });
+
+  it("行は上限で切り、件数は全体を数える", () => {
+    const threads = Array.from({ length: NOTIFY_ACTIVITY_MAX_ROWS + 3 }, (_, index) =>
+      shell(`t-${index}`),
+    );
+    const built = build(threads);
+    expect(built.activity.active).toBe(NOTIFY_ACTIVITY_MAX_ROWS + 3);
+    expect(built.activity.rows).toHaveLength(NOTIFY_ACTIVITY_MAX_ROWS);
+  });
+
+  it("作業が無ければ、件数 0 で行も無い（端末は常時表示の通知を消す）", () => {
+    expect(build([shell("idle", { status: "idle" })])).toEqual({
+      threadId: undefined,
+      activity: { active: 0, attention: 0, rows: [] },
+      recheckAt: null,
+    });
+  });
+});
+
+describe("端末ごとの間引き", () => {
+  it("同じ状態は送らず、変わっても最短の間隔まで待たせ、その時刻を返す", () => {
+    const throttle = makeActivityThrottle();
+    const devices = ["phone", "tablet"];
+    expect(throttle.nextAllowedAt(devices, 0)).toBeNull();
+    expect(throttle.plan(devices, "a", 0)).toEqual({ send: devices, retryAt: null });
+    for (const device of devices) throttle.record(device, "a", 0);
+
+    expect(throttle.plan(devices, "a", 1_000)).toEqual({ send: [], retryAt: null });
+    expect(throttle.nextAllowedAt(devices, 1_000)).toBe(ACTIVITY_MIN_INTERVAL_MS);
+    expect(throttle.plan(devices, "b", 1_000)).toEqual({
+      send: [],
+      retryAt: ACTIVITY_MIN_INTERVAL_MS,
+    });
+    expect(throttle.plan(devices, "b", ACTIVITY_MIN_INTERVAL_MS)).toEqual({
+      send: devices,
+      retryAt: null,
+    });
+  });
+
+  it("新しく望んだ端末にはすぐ送り、望まなくなった端末は忘れる", () => {
+    const throttle = makeActivityThrottle();
+    throttle.record("phone", "a", 0);
+    expect(throttle.nextAllowedAt(["phone", "tablet"], 1_000)).toBeNull();
+    expect(throttle.plan(["phone", "tablet"], "a", 1_000)).toEqual({
+      send: ["tablet"],
+      retryAt: null,
+    });
+    throttle.retain([]);
+    expect(throttle.plan(["phone"], "a", 2_000)).toEqual({ send: ["phone"], retryAt: null });
+  });
+});

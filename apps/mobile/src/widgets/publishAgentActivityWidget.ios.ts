@@ -4,6 +4,7 @@ import { m, type MessageResolver } from "../i18n/messages";
 import {
   agentActivityWidgetTimeline,
   type AgentActivityWidgetSource,
+  withRelayHosts,
 } from "./agentActivityWidgetTimeline";
 
 let last: { readonly source: AgentActivityWidgetSource; readonly publishedAt: number } | null =
@@ -30,5 +31,12 @@ async function updateTimeline(
 ) {
   if (!requireOptionalNativeModule("ExpoWidgets")) return;
   const { default: widget } = await import("./AgentActivityWidget");
-  widget.updateTimeline(agentActivityWidgetTimeline(source, publishedAt, resolve));
+  // 通知サービス拡張が K3 Relay の push から書いたホストの状態は、ここで引き継ぐ。
+  const current = await widget.getTimeline().catch(() => []);
+  widget.updateTimeline(
+    withRelayHosts(
+      agentActivityWidgetTimeline(source, publishedAt, resolve),
+      current.at(-1)?.props.relayHosts,
+    ),
+  );
 }
