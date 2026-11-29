@@ -85,9 +85,9 @@ export class ByteWindow {
     return this.#recent(key).reduce((total, entry) => total + entry.bytes, 0);
   }
 
-  /** 上限まであと何バイト足せるか。記録はしない。 */
-  remaining(key: string): number {
-    return Math.max(0, this.max - this.used(key));
+  /** 上限（`max` を渡せばそれ）まであと何バイト足せるか。記録はしない。 */
+  remaining(key: string, max = this.max): number {
+    return Math.max(0, max - this.used(key));
   }
 
   add(key: string, bytes: number): void {
@@ -113,7 +113,7 @@ export class ByteWindow {
   }
 }
 
-/** キーごとの同時数。`acquire` は解放の関数を返し、満杯なら null。 */
+/** キーごとの同時数。`acquire` は解放の関数を返し、満杯（`max` を渡せばそれ）なら null。 */
 export class KeyedSlots {
   readonly #counts = new Map<string, number>();
 
@@ -123,9 +123,9 @@ export class KeyedSlots {
     this.max = max;
   }
 
-  acquire(key: string): (() => void) | null {
+  acquire(key: string, max = this.max): (() => void) | null {
     const current = this.#counts.get(key) ?? 0;
-    if (current >= this.max) return null;
+    if (current >= max) return null;
     this.#counts.set(key, current + 1);
     let released = false;
     return () => {
