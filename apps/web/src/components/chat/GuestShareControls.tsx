@@ -6,10 +6,13 @@ import {
 import {
   AuthOrchestrationOperateScope,
   type ChatAttachment,
+  GuestShareCreateError,
   type GuestMessageId,
   type ScopedThreadRef,
   type ThreadGuestShare,
 } from "@t3tools/contracts";
+import { Link } from "@tanstack/react-router";
+import * as Schema from "effect/Schema";
 import { msg, T, useGT, plural, part } from "gt-react";
 import { CheckIcon, CopyIcon, UserIcon } from "lucide-react";
 import { useState } from "react";
@@ -62,7 +65,16 @@ type CreateState =
   | { readonly status: "idle" }
   | { readonly status: "creating" }
   | { readonly status: "created"; readonly url: string }
-  | { readonly status: "failed"; readonly message: string };
+  | {
+      readonly status: "failed";
+      readonly message: string;
+      /** 「非公開の経路だけ」の設定で、K3 Relay の経路が使えなかった。 */
+      readonly blockedByTransportPolicy: boolean;
+    };
+
+const isGuestShareCreateError = Schema.is(GuestShareCreateError);
+const isBlockedByTransportPolicy = (error: unknown) =>
+  isGuestShareCreateError(error) && error.reason === "relay_transport_policy";
 
 function GuestShareDialog({
   threadRef,
@@ -103,9 +115,20 @@ function GuestShareDialog({
       return;
     }
     const error = squashAtomCommandFailure(result);
+    if (isBlockedByTransportPolicy(error)) {
+      setState({
+        status: "failed",
+        message: gt(
+          "Guest links through K3 Relay need this machine to accept connections over every route. Private transports only is on.",
+        ),
+        blockedByTransportPolicy: true,
+      });
+      return;
+    }
     setState({
       status: "failed",
       message: error instanceof Error ? error.message : gt`Could not create a guest link.`,
+      blockedByTransportPolicy: false,
     });
   };
 
@@ -152,6 +175,19 @@ function GuestShareDialog({
           {state.status === "failed" ? (
             <p role="alert" className="text-destructive text-xs">
               {state.message}
+              {state.blockedByTransportPolicy ? (
+                <>
+                  {" "}
+                  <Link
+                    to="/settings/access"
+                    hash="private-transports-only"
+                    className="underline underline-offset-2"
+                    onClick={onClose}
+                  >
+                    <T>Change network connections</T>
+                  </Link>
+                </>
+              ) : null}
             </p>
           ) : null}
         </DialogPanel>

@@ -981,6 +981,7 @@ export function TransportSecurityRows({
     <>
       {transportSecurity ? (
         <SettingsRow
+          id="private-transports-only"
           title={gt`Private transports only`}
           description={gt`Only accept remote connections over private end-to-end-encrypted transports: this machine, Tailscale, or SSH. Tunnels, proxies, and plain LAN addresses are refused.`}
           control={

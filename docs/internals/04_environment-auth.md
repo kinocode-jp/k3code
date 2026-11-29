@@ -60,7 +60,11 @@ model.
   ゲストの経路は毎回、セッションの共有から導いた端末が E2E の端末（`relayDeviceIdOf`）と同じことを
   確かめる。だから、ほかの端末がトークンを手に入れても使えず、K3 Relay の共有は relay の外から、
   Connect の共有は relay からは開けない。共有が終わると、ホストはリレーに取り消しを送る（リレーの
-  記録は助言で、ホストの確認が正）。
+  記録は助言で、ホストの確認が正）。grant を出せてから共有を開くので、出せなければ前のリンクは
+  残る。ゲストのページは `kinocode-jp.github.io` に置くが、このオリジンは同じアカウントの
+  ほかの Pages と共有なので、タブに覚えるリンクとセッション（sessionStorage）は、そこから読まれ
+  うる。共有が終わったら消す。`deploy-pages` はこのリポジトリの Pages のサイト全体を置き換える
+  ので、`/guest/` 以外を Pages に置くなら、同じワークフローで組み立てる。
 - **MCP clients (`mcp-client`) are a separate audience.** Outside agents authenticate on `/mcp` via
   PKCE OAuth ([McpOAuth](../../apps/server/src/auth/McpOAuth.ts)), with stateless client
   registration so unauthenticated callers cannot grow server state. Users grant read-only access or

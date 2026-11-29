@@ -5,6 +5,8 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NodeWS from "@effect/platform-node/NodeWS";
 import {
+  GuestShareId,
+  ThreadId,
   AuthAccessTokenType,
   AuthEnvironmentBootstrapTokenType,
   AuthTokenExchangeGrantType,
@@ -14,9 +16,11 @@ import {
 import { assert, describe, expect, it } from "@effect/vitest";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schedule from "effect/Schedule";
+import * as Scope from "effect/Scope";
 import * as Socket from "effect/socket/Socket";
 import * as Stream from "effect/Stream";
 import * as RpcClient from "effect/rpc/RpcClient";
@@ -49,6 +53,7 @@ import * as EnvironmentAuth from "../../auth/EnvironmentAuth.ts";
 import { makeDpopKey } from "../../auth/dpop.testkit.ts";
 import * as ServerE2eeIdentity from "../../auth/ServerE2eeIdentity.ts";
 import * as SessionStore from "../../auth/SessionStore.ts";
+import type * as GuestShareService from "../../guest/GuestShareService.ts";
 import * as ServerSettings from "../../serverSettings.ts";
 import {
   layerK3RelayTestHost as layerHost,
@@ -469,6 +474,64 @@ describe("RelayConnector through a real relay", () => {
         );
         yield* expectRejected(handshake(host, signer, paired.record.grant), "revoked");
       }).pipe(Effect.provide(layerHost({ relayUrl: url })));
+    }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.live("admits a guest link's device outside the ledger, two sessions per share", () =>
+    Effect.gen(function* () {
+      const { url, relay } = yield* startRelay;
+      const guest = yield* newDevice;
+      const guestId = relayDeviceId(guest.alg, guest.publicKey);
+      const links: Array<GuestShareService.GuestRelayLink> = [];
+      const share = {
+        threadId: ThreadId.make("thread:guest"),
+        shareId: GuestShareId.make("share-guest"),
+      };
+      yield* Effect.gen(function* () {
+        const host = yield* hostView(url);
+        const keypair = yield* (yield* ServerE2eeIdentity.ServerE2eeIdentity).getKeypair;
+        const grant = yield* signGrant({
+          hostIdentitySeed: keypair.seed,
+          alg: guest.alg,
+          devicePublicKey: guest.publicKey,
+          now: yield* Clock.currentTimeMillis,
+          nonce: "guest-device-nonce-000001",
+        });
+        const first = yield* Scope.make();
+        yield* handshake(host, guest, grant).pipe(Scope.provide(first));
+        const second = yield* Scope.make();
+        yield* handshake(host, guest, grant).pipe(Scope.provide(second));
+        // 共有ごとの本数の上限。普段の端末の上限とは別に数える。
+        yield* expectRejected(handshake(host, guest, grant), "limit");
+
+        // 切れた接続の分は戻る。ホストが切断に気づくまで、少し待つ。
+        yield* Scope.close(first, Exit.void);
+        yield* Effect.scoped(handshake(host, guest, grant)).pipe(
+          // oxlint-disable-next-line t3code/no-real-time-wait-in-tests -- ホストは本物のソケットで切断に気づく。知らせは来ない。
+          Effect.retry({ schedule: Schedule.spaced("100 millis"), times: 50 }),
+        );
+
+        // 共有が終わったら、取り消しをリレーに送る。
+        const [link] = links;
+        assert(link !== undefined);
+        yield* link.revokeGuest(guestId);
+        const stored = Effect.suspend(() =>
+          relay.store.getRevokedAt(host.hostId, guestId) === undefined
+            ? Effect.fail("not yet")
+            : Effect.void,
+        );
+        // oxlint-disable-next-line t3code/no-real-time-wait-in-tests -- リレーは本物のソケットで取り消しを受けて保存する。知らせは来ない。
+        yield* stored.pipe(Effect.retry({ schedule: Schedule.spaced("50 millis"), times: 100 }));
+        yield* Scope.close(second, Exit.void);
+      }).pipe(
+        Effect.provide(
+          layerHost({
+            relayUrl: url,
+            relayGuest: (deviceId) => (deviceId === guestId ? share : null),
+            onAttachRelay: (link) => void links.push(link),
+          }),
+        ),
+      );
     }).pipe(Effect.provide(layerTest)),
   );
 

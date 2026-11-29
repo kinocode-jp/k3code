@@ -325,6 +325,10 @@ export interface K3RelayTestHostOptions {
   readonly remoteTransportPolicy?: ServerSettingsValue["remoteTransportPolicy"];
   /** リレーから届いた Webhook の配達。既定は、どれも `not_found` で返す。 */
   readonly deliverWebhook?: WebhookDelivery.WebhookDelivery["Service"]["deliver"];
+  /** ゲストのリンクの端末として受ける端末。既定では、どの端末も受けない。 */
+  readonly relayGuest?: (deviceId: string) => GuestShareService.GuestRelayDevice | null;
+  /** 接続がゲスト共有に貸した口を受け取る。 */
+  readonly onAttachRelay?: (link: GuestShareService.GuestRelayLink) => void;
 }
 
 const notFoundDelivery: WebhookDelivery.WebhookDelivery["Service"]["deliver"] = () =>
@@ -409,11 +413,11 @@ export const layerK3RelayTestHost = (options: K3RelayTestHostOptions) => {
       ),
     ),
     Layer.provideMerge(K3RelayHookOrigin.layer),
-    // ゲスト共有はこの土台では使わない。リレーの口を受け取るだけで、ゲストの端末は知らない。
+    // ゲスト共有の本体は使わない。受けるゲストの端末は、テストが決める。
     Layer.provideMerge(
       Layer.mock(GuestShareService.GuestShareService)({
-        attachRelay: () => Effect.void,
-        relayGuest: () => Effect.succeed(null),
+        attachRelay: (link) => Effect.sync(() => options.onAttachRelay?.(link)),
+        relayGuest: (deviceId) => Effect.succeed(options.relayGuest?.(deviceId) ?? null),
       }),
     ),
     Layer.provideMerge(HttpRouter.layer),
@@ -426,7 +430,10 @@ export const layerK3RelayTestHost = (options: K3RelayTestHostOptions) => {
 
 /** The parts of `infra/k3-relay` these tests drive. */
 export interface InProcessRelay {
-  readonly store: { getHost(hostId: string): unknown };
+  readonly store: {
+    getHost(hostId: string): unknown;
+    getRevokedAt(hostId: string, deviceId: string): number | undefined;
+  };
   readonly metrics: { snapshot(): { readonly controls: number } };
   listen(): Promise<number>;
   close(): Promise<void>;

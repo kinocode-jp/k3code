@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { base64url } from "./bytes.ts";
+import { deviceIdOf } from "./crypto.ts";
 import { CLOSE } from "./server.ts";
 import {
   connectControl,
@@ -12,6 +13,7 @@ import {
   open,
   openSession,
   registerHost,
+  revocationFor,
   tryOpen,
   withRelay,
   type ControlLink,
@@ -189,6 +191,48 @@ describe("control connection", () => {
       );
       expect(await control.peer.json()).toEqual({ type: "error", code: "limit" });
       expect(relay.relay.store.grantCount(host.hostId)).toBe(1);
+    }));
+
+  it("frees a slot of the grant cap when a grant expires or is revoked, but keeps the row", () =>
+    withRelay({ maxGrantsPerHost: 2 }, async (relay) => {
+      const host = await registered(relay);
+      const control = await connectControl(relay, host);
+      const register = async (device: ReturnType<typeof newEd25519>, ttlMs: number) => {
+        const grant = grantFor(host, device, relay.clock.now, {
+          expiresAt: relay.clock.now + ttlMs,
+        });
+        await control.peer.send(
+          JSON.stringify({ type: "grant-register", grant, dk: base64url(device.pub) }),
+        );
+        // 成功には返事がないので、必ず断られる登録を後ろに送り、その返事で処理を待つ。
+        const probe = newEd25519();
+        const forged = grantFor({ ...host, signer: newEd25519() }, probe, relay.clock.now);
+        await control.peer.send(
+          JSON.stringify({ type: "grant-register", grant: forged, dk: base64url(probe.pub) }),
+        );
+        const replies = [await control.peer.json()];
+        if (replies[0]?.code !== "invalid-grant") replies.push(await control.peer.json());
+        return replies.some((reply) => reply.code === "limit") ? "limit" : "stored";
+      };
+      const shortLived = newEd25519();
+      const longLived = newEd25519();
+      expect(await register(shortLived, 60_000)).toBe("stored");
+      expect(await register(longLived, 86_400_000)).toBe("stored");
+      expect(await register(newEd25519(), 86_400_000)).toBe("limit");
+
+      relay.clock.now += 60_001;
+      expect(await register(newEd25519(), 86_400_000)).toBe("stored");
+      expect(await register(newEd25519(), 86_400_000)).toBe("limit");
+
+      const longLivedId = deviceIdOf(longLived.alg, longLived.pub);
+      await control.peer.send(
+        JSON.stringify({ type: "revoke", ...revocationFor(host, longLivedId, relay.clock.now) }),
+      );
+      relay.clock.now += 10;
+      expect(await register(newEd25519(), 86_400_000)).toBe("stored");
+      // 期限切れや取り消し済みの行は、保存期間のあいだ消さない。
+      expect(relay.relay.store.grantCount(host.hostId)).toBe(4);
+      expect(relay.relay.store.hasGrant(host.hostId, longLivedId)).toBe(true);
     }));
 
   it("only lets a host register grants for itself", () =>

@@ -5,6 +5,8 @@ name: Guest page (GitHub Pages)
 # （鍵と招待）はブラウザーの外へ出ない。サーバーが作るリンクの土台は K3CODE_GUEST_PAGE_URL で変えられる。
 #
 # 使う前に、リポジトリの Settings → Pages で、Source を「GitHub Actions」にする必要がある。
+# deploy-pages は、このリポジトリの Pages のサイト全体を置き換える。`/guest/` のほかに何かを Pages に
+# 置くなら、下の「Assemble the site」で一緒に組み立てること。
 # プルリクエストでは作れることだけを確かめ、公開はしない。
 
 on:
