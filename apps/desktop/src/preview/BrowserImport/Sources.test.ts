@@ -1036,22 +1036,18 @@ const t3CodeContext = Effect.fnUntraced(function* (platform: NodeJS.Platform = "
 });
 
 describe("T3 Code", () => {
-  it.effect("uses the release user data and falls back to the development one on Windows", () =>
+  it.effect("uses only the release user data on Windows", () =>
     run(
       Effect.gen(function* () {
         const fileSystem = yield* FileSystem.FileSystem;
         const { appData, makeContext } = yield* t3CodeContext();
         const release = NodePath.join(appData, "t3code-v2");
-        const development = NodePath.join(appData, "t3code-dev");
 
         assert.deepEqual([...t3code.platforms], ["win32"]);
         assert.equal(t3code.engine, "chromium");
         assert.equal(t3code.userDataDirectory(yield* makeContext), release);
 
-        yield* fileSystem.makeDirectory(development, { recursive: true });
-        assert.equal(t3code.userDataDirectory(yield* makeContext), development);
-
-        yield* fileSystem.makeDirectory(release, { recursive: true });
+        yield* fileSystem.makeDirectory(NodePath.join(appData, "t3code-dev"), { recursive: true });
         assert.equal(t3code.userDataDirectory(yield* makeContext), release);
       }),
     ),

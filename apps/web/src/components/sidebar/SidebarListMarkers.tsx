@@ -173,7 +173,7 @@ export function SidebarSectionHeader(props: {
                 "group-hover/shelf-header:invisible group-has-[[data-sidebar-action-for]:focus]/shelf-header:invisible pointer-coarse:me-7",
             )}
           >
-            {props.toggle.expanded
+            {props.toggle.expanded || props.count === 0
               ? props.count
               : props.hiddenCount > 0
                 ? gt("{count, plural, one {{count} hidden} other {{count} hidden}}", {

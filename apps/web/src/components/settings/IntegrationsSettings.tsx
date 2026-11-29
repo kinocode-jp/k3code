@@ -130,6 +130,9 @@ type BrowserProfileDataBridge = Pick<
   "clearCookies" | "clearCache"
 >;
 
+const isImportableSource = (source: BrowserImportSource) =>
+  source.unavailable !== "notInstalled" && source.unavailable !== "unsupportedPlatform";
+
 export interface ServerProfileData {
   readonly environmentIds: ReadonlyArray<EnvironmentId>;
   readonly clear: (environmentId: EnvironmentId, profileId: string) => Promise<void>;
@@ -1341,10 +1344,7 @@ function BrowserProfilesSetting({
     setProfilePendingRemoval(null);
   };
 
-  const importableSources = (sources ?? []).filter(
-    (source) =>
-      source.unavailable !== "notInstalled" && source.unavailable !== "unsupportedPlatform",
-  );
+  const importableSources = (sources ?? []).filter(isImportableSource);
 
   const loadSources = () => {
     if (!previewBridge) return;
@@ -1420,7 +1420,7 @@ function BrowserProfilesSetting({
       .then((latest) => {
         setSources(latest);
         const source = latest.find((candidate) => candidate.id === requestedSourceId);
-        if (source === undefined) return;
+        if (source === undefined || !isImportableSource(source)) return;
         setImportSession({
           source,
           environmentId: primaryEnvironmentId,

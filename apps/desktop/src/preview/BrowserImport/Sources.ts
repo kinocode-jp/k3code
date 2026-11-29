@@ -310,18 +310,6 @@ export function parseFirefoxProfiles(
   return profiles;
 }
 
-const existingDirectory = Effect.fnUntraced(function* (candidates: ReadonlyArray<string>) {
-  const fileSystem = yield* FileSystem.FileSystem;
-  for (const candidate of candidates) {
-    const isDirectory = yield* fileSystem.stat(candidate).pipe(
-      Effect.map((info) => info.type === "Directory"),
-      Effect.orElseSucceed(() => false),
-    );
-    if (isDirectory) return candidate;
-  }
-  return candidates[0];
-});
-
 export const sourcePathContext = Effect.gen(function* () {
   const path = yield* Path.Path;
   const platform = yield* HostProcess.Platform;
@@ -332,13 +320,9 @@ export const sourcePathContext = Effect.gen(function* () {
     xdgConfigHome && path.isAbsolute(xdgConfigHome) ? xdgConfigHome : path.join(home, ".config");
   const chromeConfigHome = environment.CHROME_CONFIG_HOME;
   const appData = environment.APPDATA;
+  // 製品版だけを見る。開発版は状態のフォルダーが別で、既定のプロファイルを見分けられない。
   const t3CodeUserData =
-    platform === "win32" && appData
-      ? yield* existingDirectory([
-          path.join(appData, "t3code-v2"),
-          path.join(appData, "t3code-dev"),
-        ])
-      : undefined;
+    platform === "win32" && appData ? path.join(appData, "t3code-v2") : undefined;
   return {
     path,
     platform,
@@ -477,6 +461,7 @@ const T3CODE_PROFILE_PARTITION_MARKER = "profile-";
 const T3CODE_HOME_DIRNAME = ".t3";
 
 /** T3 Code の BrowserSession.getPartition と同じく、scope の sha256 の先頭 20 桁を使う。 */
+// T3 Code は、ハッシュの前に `\` と対になっていないサロゲートを置き換える。UUID の形の id では差が出ないので省いている。
 export const t3CodePartitionHash = (scope: string): string =>
   NodeCrypto.createHash("sha256").update(scope).digest("hex").slice(0, 20);
 
