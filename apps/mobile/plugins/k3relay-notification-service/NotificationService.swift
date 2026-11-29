@@ -2,6 +2,7 @@ import CryptoKit
 import Foundation
 import Security
 import UserNotifications
+import WidgetKit
 
 /// Opens K3 relay notifications on the device (spec §13). The relay and APNs carry an envelope
 /// sealed to this device's notification key `Nk`; this extension opens it with the key the app
@@ -21,6 +22,20 @@ final class NotificationService: UNNotificationServiceExtension {
       return
     }
     bestAttempt = content
+    if let envelope = request.content.userInfo["k3"] as? String,
+      let opened = K3RelayEnvelope.open(envelope, now: Date()),
+      let activity = opened.activity
+    {
+      // 作業状況は通知として出さず、ウィジェットに渡す。中身の無い通知は表示されない
+      // （届いたときの扱いは iOS 次第なので、出たとしても音も点灯もない passive にする）。
+      K3RelayActivityStore.record(opened: opened, activity: activity, now: Date())
+      let silent = UNMutableNotificationContent()
+      silent.interruptionLevel = .passive
+      silent.relevanceScore = 0
+      bestAttempt = silent
+      contentHandler(silent)
+      return
+    }
     if let envelope = request.content.userInfo["k3"] as? String,
       let opened = K3RelayEnvelope.open(envelope, now: Date())
     {
@@ -53,6 +68,16 @@ struct K3RelayOpened {
   let environmentId: String
   let threadId: String?
   let hostLabel: String?
+  let sentAt: Double
+  /** 種類 `activity` のときだけある。 */
+  let activity: K3RelayActivity?
+}
+
+/// ホスト 1 台ぶんの作業状況。行の段階は大事な順に並んでいる。
+struct K3RelayActivity {
+  let active: Int
+  let attention: Int
+  let phases: [String]
 }
 
 enum K3RelayEnvelope {
@@ -62,7 +87,13 @@ enum K3RelayEnvelope {
   private static let buckets: Set<Int> = [256, 512, 1024]
   private static let maxAge: TimeInterval = 24 * 60 * 60
   private static let futureSkew: TimeInterval = 5 * 60
-  private static let kinds: Set<String> = ["approval", "input", "completed", "failed", "test"]
+  private static let kinds: Set<String> = [
+    "approval", "input", "completed", "failed", "test", "device", "activity",
+  ]
+  private static let activityPhases: Set<String> = [
+    "starting", "running", "waiting_for_approval", "waiting_for_input", "completed", "failed",
+  ]
+  private static let activityMaxRows = 6
   private static let info = Data("k3relay-v1/notify".utf8)
 
   static func open(_ text: String, now: Date) -> K3RelayOpened? {
@@ -104,12 +135,29 @@ enum K3RelayEnvelope {
     guard sent > now.addingTimeInterval(-maxAge), sent < now.addingTimeInterval(futureSkew) else {
       return nil
     }
+    let activity = kind == "activity" ? parseActivity(payload["activity"]) : nil
+    if kind == "activity" && activity == nil { return nil }
     return K3RelayOpened(
       kind: kind,
       environmentId: environmentId,
       threadId: payload["thread"] as? String,
-      hostLabel: record.hostLabel
+      hostLabel: record.hostLabel,
+      sentAt: ts,
+      activity: activity
     )
+  }
+
+  static func parseActivity(_ value: Any?) -> K3RelayActivity? {
+    guard let json = value as? [String: Any],
+      let active = json["active"] as? Int, active >= 0,
+      let attention = json["attention"] as? Int, attention >= 0,
+      let rows = json["rows"] as? [[String: Any]], rows.count <= activityMaxRows
+    else { return nil }
+    let phases = rows.compactMap { $0["phase"] as? String }
+    guard phases.count == rows.count, phases.allSatisfy({ activityPhases.contains($0) }) else {
+      return nil
+    }
+    return K3RelayActivity(active: active, attention: attention, phases: phases)
   }
 
   static func base64url(_ text: String) -> Data? {
@@ -156,19 +204,79 @@ enum K3RelayKeychain {
   }
 }
 
+/// 作業状況を App Group に環境ごとに書き、AgentActivity ウィジェットの timeline（expo-widgets が
+/// 保存する形）の各項目に `relayHosts` として合算して載せる。アプリは、次に timeline を書くときに
+/// これを引き継ぐ（apps/mobile/src/widgets/publishAgentActivityWidget.ios.ts）。
+enum K3RelayActivityStore {
+  private static let hostsKey = "k3relay.activity.v1"
+  private static let widgetKind = "AgentActivity"
+  private static let timelineKey = "__expo_widgets_AgentActivity_timeline"
+  private static let staleAfterMs: Double = 10 * 60 * 1000
+  private static let keepMs: Double = 24 * 60 * 60 * 1000
+
+  static func record(opened: K3RelayOpened, activity: K3RelayActivity, now: Date) {
+    guard let group = Bundle.main.object(forInfoDictionaryKey: "K3RelayAppGroup") as? String,
+      !group.isEmpty, let defaults = UserDefaults(suiteName: group)
+    else { return }
+    let nowMs = now.timeIntervalSince1970 * 1000
+    var hosts = defaults.dictionary(forKey: hostsKey) as? [String: [String: Any]] ?? [:]
+    // 古い順に届いたものは捨てる。
+    if let previous = hosts[opened.environmentId]?["ts"] as? Double, previous > opened.sentAt {
+      return
+    }
+    if activity.phases.isEmpty && activity.active == 0 && activity.attention == 0 {
+      hosts.removeValue(forKey: opened.environmentId)
+    } else {
+      hosts[opened.environmentId] = [
+        "env": opened.environmentId,
+        "label": opened.hostLabel ?? "K3 Code",
+        "ts": opened.sentAt,
+        "active": activity.active,
+        "attention": activity.attention,
+        "phases": activity.phases,
+        "thread": opened.threadId ?? "",
+      ]
+    }
+    hosts = hosts.filter { ($0.value["ts"] as? Double ?? 0) > nowMs - keepMs }
+    defaults.set(hosts, forKey: hostsKey)
+
+    let relayHosts = Array(hosts.values)
+    var entries = (defaults.array(forKey: timelineKey) as? [[String: Any]]) ?? []
+    if entries.isEmpty {
+      entries = [["timestamp": Int(nowMs), "props": [String: Any]()]]
+    }
+    entries = entries.map { entry in
+      var next = entry
+      var props = entry["props"] as? [String: Any] ?? [:]
+      props["relayHosts"] = relayHosts
+      next["props"] = props
+      return next
+    }
+    // ホストの状態が古くなる時刻に描き直させる（ウィジェットは項目の時刻と ts で判断する）。
+    let latest = relayHosts.compactMap { $0["ts"] as? Double }.max()
+    let lastTimestamp = entries.compactMap { $0["timestamp"] as? Int }.max() ?? Int(nowMs)
+    if let latest, Int(latest + staleAfterMs) > lastTimestamp, var last = entries.last {
+      last["timestamp"] = Int(latest + staleAfterMs)
+      entries.append(last)
+    }
+    defaults.set(entries, forKey: timelineKey)
+    WidgetCenter.shared.reloadTimelines(ofKind: widgetKind)
+  }
+}
+
 /// The notification text, in the app's languages. The envelope carries only a kind.
 enum K3RelayText {
   private static let table: [String: [String: String]] = [
-    "en": ["approval": "Approval needed", "input": "Input needed", "completed": "Task completed", "failed": "The agent run failed", "test": "Test notification", "": "New activity"],
-    "ja": ["approval": "承認が必要です", "input": "入力が必要です", "completed": "タスクが完了しました", "failed": "エージェントの実行に失敗しました", "test": "テスト通知", "": "新しいアクティビティ"],
-    "de": ["approval": "Freigabe erforderlich", "input": "Eingabe erforderlich", "completed": "Aufgabe abgeschlossen", "failed": "Der Agentenlauf ist fehlgeschlagen", "test": "Testbenachrichtigung", "": "Neue Aktivität"],
-    "es": ["approval": "Se necesita aprobación", "input": "Se necesita tu respuesta", "completed": "Tarea completada", "failed": "La ejecución del agente falló", "test": "Notificación de prueba", "": "Nueva actividad"],
-    "fr": ["approval": "Approbation requise", "input": "Réponse requise", "completed": "Tâche terminée", "failed": "L’exécution de l’agent a échoué", "test": "Notification de test", "": "Nouvelle activité"],
-    "ko": ["approval": "승인이 필요합니다", "input": "입력이 필요합니다", "completed": "작업이 완료되었습니다", "failed": "에이전트 실행에 실패했습니다", "test": "테스트 알림", "": "새 활동"],
-    "pt": ["approval": "Aprovação necessária", "input": "Resposta necessária", "completed": "Tarefa concluída", "failed": "A execução do agente falhou", "test": "Notificação de teste", "": "Nova atividade"],
-    "ru": ["approval": "Требуется одобрение", "input": "Требуется ваш ответ", "completed": "Задача выполнена", "failed": "Запуск агента завершился ошибкой", "test": "Тестовое уведомление", "": "Новая активность"],
-    "sv": ["approval": "Godkännande krävs", "input": "Svar krävs", "completed": "Uppgiften är klar", "failed": "Agentkörningen misslyckades", "test": "Testavisering", "": "Ny aktivitet"],
-    "zh": ["approval": "需要批准", "input": "需要你的输入", "completed": "任务已完成", "failed": "智能体运行失败", "test": "测试通知", "": "新动态"],
+    "en": ["approval": "Approval needed", "input": "Input needed", "completed": "Task completed", "failed": "The agent run failed", "test": "Test notification", "device": "A device was added by introduction", "": "New activity"],
+    "ja": ["approval": "承認が必要です", "input": "入力が必要です", "completed": "タスクが完了しました", "failed": "エージェントの実行に失敗しました", "test": "テスト通知", "device": "紹介で端末が追加されました", "": "新しいアクティビティ"],
+    "de": ["approval": "Freigabe erforderlich", "input": "Eingabe erforderlich", "completed": "Aufgabe abgeschlossen", "failed": "Der Agentenlauf ist fehlgeschlagen", "test": "Testbenachrichtigung", "device": "Ein Gerät wurde per Empfehlung hinzugefügt", "": "Neue Aktivität"],
+    "es": ["approval": "Se necesita aprobación", "input": "Se necesita tu respuesta", "completed": "Tarea completada", "failed": "La ejecución del agente falló", "test": "Notificación de prueba", "device": "Se añadió un dispositivo por presentación", "": "Nueva actividad"],
+    "fr": ["approval": "Approbation requise", "input": "Réponse requise", "completed": "Tâche terminée", "failed": "L’exécution de l’agent a échoué", "test": "Notification de test", "device": "Un appareil a été ajouté par présentation", "": "Nouvelle activité"],
+    "ko": ["approval": "승인이 필요합니다", "input": "입력이 필요합니다", "completed": "작업이 완료되었습니다", "failed": "에이전트 실행에 실패했습니다", "test": "테스트 알림", "device": "소개로 기기가 추가되었습니다", "": "새 활동"],
+    "pt": ["approval": "Aprovação necessária", "input": "Resposta necessária", "completed": "Tarefa concluída", "failed": "A execução do agente falhou", "test": "Notificação de teste", "device": "Um dispositivo foi adicionado por apresentação", "": "Nova atividade"],
+    "ru": ["approval": "Требуется одобрение", "input": "Требуется ваш ответ", "completed": "Задача выполнена", "failed": "Запуск агента завершился ошибкой", "test": "Тестовое уведомление", "device": "Устройство добавлено по приглашению", "": "Новая активность"],
+    "sv": ["approval": "Godkännande krävs", "input": "Svar krävs", "completed": "Uppgiften är klar", "failed": "Agentkörningen misslyckades", "test": "Testavisering", "device": "En enhet lades till via introduktion", "": "Ny aktivitet"],
+    "zh": ["approval": "需要批准", "input": "需要你的输入", "completed": "任务已完成", "failed": "智能体运行失败", "test": "测试通知", "device": "已通过引荐添加设备", "": "新动态"],
   ]
 
   static func body(for kind: String) -> String {

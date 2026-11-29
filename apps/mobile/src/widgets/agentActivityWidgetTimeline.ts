@@ -9,11 +9,18 @@ import type { AgentActivityProps, AgentActivityText } from "./AgentActivity";
 // claiming an agent is still working. Matches the Live Activity's stale date.
 export const AGENT_ACTIVITY_WIDGET_STALE_AFTER_MS = 10 * 60_000;
 
+// K3 Relay の push のホストの件数も、この表から引く（ウィジェットの拡張は数を訳せない）。
+const MIN_COUNT_TABLE = 9;
+
 export type AgentActivityWidgetSource =
-  | { readonly kind: "signed-out" }
   | { readonly kind: "unavailable" }
   | { readonly kind: "loading" }
-  | { readonly kind: "snapshot"; readonly aggregate: RelayAgentActivityAggregateState | null };
+  | {
+      readonly kind: "snapshot";
+      readonly aggregate: RelayAgentActivityAggregateState | null;
+      /** アプリが自分でつながって集約した環境（K3 の経路）。T3 Connect の集約では無い。 */
+      readonly coveredEnvironments?: ReadonlyArray<string>;
+    };
 
 function countTable(maxCount: number, format: (count: number) => string) {
   return Object.fromEntries(
@@ -70,33 +77,40 @@ export function agentActivityWidgetTimeline(
   resolve: MessageResolver = m,
 ) {
   const updatedAt = new Date(now).toISOString();
+  const coveredEnvironments =
+    source.kind === "snapshot" && source.coveredEnvironments !== undefined
+      ? { coveredEnvironments: source.coveredEnvironments }
+      : {};
   if (source.kind !== "snapshot" || !source.aggregate) {
     const props: AgentActivityProps = {
-      text: agentActivityText(0, resolve),
+      text: agentActivityText(MIN_COUNT_TABLE, resolve),
       title: "K3 Code",
       subtitle:
-        source.kind === "signed-out"
-          ? resolve(msg("Sign in to {product} to see agents", { product: "T3 Connect" }))
-          : source.kind === "unavailable"
-            ? resolve(msg("Couldn't reach {product}", { product: "T3 Connect" }))
-            : source.kind === "loading"
-              ? resolve(msg("Loading agents…"))
-              : resolve(msg("No active agents")),
+        source.kind === "unavailable"
+          ? resolve(msg("Couldn't reach {product}", { product: "T3 Connect" }))
+          : source.kind === "loading"
+            ? resolve(msg("Loading agents…"))
+            : resolve(msg("No active agents")),
       activeCount: 0,
       updatedAt,
       activities: [],
+      ...coveredEnvironments,
     };
     return [{ date: new Date(now), props }];
   }
 
   const { aggregate } = source;
   const props: AgentActivityProps = {
-    text: agentActivityText(Math.max(aggregate.activeCount, aggregate.activities.length), resolve),
+    text: agentActivityText(
+      Math.max(MIN_COUNT_TABLE, aggregate.activeCount, aggregate.activities.length),
+      resolve,
+    ),
     title: aggregate.title,
     subtitle: aggregate.subtitle,
     activeCount: aggregate.activeCount,
     updatedAt: aggregate.updatedAt,
     activities: aggregate.activities,
+    ...coveredEnvironments,
   };
   const hasInFlightRows = props.activities.some(
     (row) => row.phase !== "completed" && row.phase !== "failed",
@@ -116,4 +130,13 @@ export function agentActivityWidgetTimeline(
     { date: new Date(now), props },
     { date: new Date(now + AGENT_ACTIVITY_WIDGET_STALE_AFTER_MS), props: staleProps },
   ];
+}
+
+/** 前の timeline にあった K3 Relay のホストの状態を、新しい timeline の各項目に載せ替える。 */
+export function withRelayHosts<Entry extends { readonly props: AgentActivityProps }>(
+  entries: ReadonlyArray<Entry>,
+  relayHosts: AgentActivityProps["relayHosts"],
+): Entry[] {
+  if (relayHosts === undefined || relayHosts.length === 0) return [...entries];
+  return entries.map((entry) => ({ ...entry, props: { ...entry.props, relayHosts } }));
 }

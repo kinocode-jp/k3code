@@ -39,6 +39,7 @@ export const DEFAULT_NOTIFY_KINDS: K3RelayNotifyKinds = {
   input: true,
   completed: true,
   failed: true,
+  activity: true,
 };
 
 export class K3RelayNotifyError extends Schema.TaggedError<K3RelayNotifyError>()(
@@ -236,7 +237,8 @@ const sameKinds = (left: K3RelayNotifyKinds | null, right: K3RelayNotifyKinds) =
   left.approval === right.approval &&
   left.input === right.input &&
   left.completed === right.completed &&
-  left.failed === right.failed;
+  left.failed === right.failed &&
+  left.activity === right.activity;
 
 // Reconnects are frequent and the relay limits registrations; a token it has is not sent again.
 const registeredTokens = new Map<string, string>();

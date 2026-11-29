@@ -45,7 +45,16 @@ object RelayNotify {
   private const val MAX_AGE_MS = 24 * 60 * 60 * 1000L
   private const val FUTURE_SKEW_MS = 5 * 60 * 1000L
   private val BUCKETS = setOf(256, 512, 1024)
-  private val KINDS = setOf("approval", "input", "completed", "failed", "test", "device")
+  private val KINDS = setOf("approval", "input", "completed", "failed", "test", "device", "activity")
+  private val ACTIVITY_PHASES = setOf(
+    "starting",
+    "running",
+    "waiting_for_approval",
+    "waiting_for_input",
+    "completed",
+    "failed"
+  )
+  private const val ACTIVITY_MAX_ROWS = 6
   private val INFO = "k3relay-v1/notify".toByteArray()
   private val NAME = Regex("^k3relay\\.notify\\.[A-Za-z0-9._-]{1,96}$")
 
@@ -104,8 +113,14 @@ object RelayNotify {
     val kind: String,
     val environmentId: String,
     val threadId: String?,
-    val hostLabel: String?
+    val hostLabel: String?,
+    val sentAt: Long = 0,
+    /** 種類 `activity` のときだけある。 */
+    val activity: RelayActivity? = null
   )
+
+  /** ホスト 1 台ぶんの作業状況。行の段階は大事な順に並んでいる。 */
+  data class RelayActivity(val active: Int, val attention: Int, val phases: List<String>)
 
   @Synchronized
   fun setScheme(context: Context, scheme: String) {
@@ -123,6 +138,12 @@ object RelayNotify {
       if (opened.id in seen) return
       prefs(context).edit().putString("seen", (seen.takeLast(63) + opened.id).joinToString("\n"))
         .apply()
+      // 作業状況は通知として出さず、ホストごとの常時表示の通知を描き直す。
+      // T3 Connect の経路と違い、Clerk の user_id は確かめない（封筒をこの端末の Nk で開けた）。
+      if (opened.activity != null) {
+        AgentNotifications.showRelayActivity(context, scheme, opened)
+        return
+      }
     }
     post(context, scheme, opened)
   }
@@ -225,8 +246,10 @@ object RelayNotify {
     val environmentId = payload.optString("env")
     val ts = payload.optLong("ts", -1)
     val id = payload.optString("id")
+    val activity = if (kind == "activity") parseActivity(payload.optJSONObject("activity")) else null
     val valid = payload.optInt("v") == 1 &&
       kind in KINDS &&
+      (kind != "activity" || activity != null) &&
       environmentId == record.env &&
       id.length == 22 &&
       ts in (now - MAX_AGE_MS)..(now + FUTURE_SKEW_MS)
@@ -236,8 +259,24 @@ object RelayNotify {
         kind = kind,
         environmentId = environmentId,
         threadId = payload.optString("thread").takeIf { it.isNotEmpty() },
-        hostLabel = record.label
+        hostLabel = record.label,
+        sentAt = ts,
+        activity = activity
       )
+    } else {
+      null
+    }
+  }
+
+  internal fun parseActivity(json: JSONObject?): RelayActivity? {
+    if (json == null) return null
+    val rows = json.optJSONArray("rows") ?: return null
+    val active = json.optInt("active", -1)
+    val attention = json.optInt("attention", -1)
+    if (active < 0 || attention < 0 || rows.length() > ACTIVITY_MAX_ROWS) return null
+    val phases = (0 until rows.length()).map { rows.optJSONObject(it)?.optString("phase") }
+    return if (phases.all { it in ACTIVITY_PHASES }) {
+      RelayActivity(active, attention, phases.filterNotNull())
     } else {
       null
     }

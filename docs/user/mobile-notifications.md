@@ -6,10 +6,18 @@ Enable **Live Activity Updates** on iOS, **Agent Live Updates** on Android 16 an
 
 For activity without ordinary alerts on Android 8 or newer, leave **Ongoing agent activity** enabled and turn off **Agent alerts** in Android's notification settings for K3 Code. Activity updates continue, and the same card shows the finished result without a separate alert. On Android 16 and newer, the finished result remains a Live Update until dismissed or expired. Keep app-wide notification permission and **Live updates** enabled so Android can display it.
 
-On iOS you can also add the **Agent Activity** widget to your Home Screen or Lock Screen. It shows the same agents as the Live Activity, using your T3 Connect sign-in. The widget refreshes when you open T3 and shows unfinished work as out of date after 10 minutes.
+On iOS you can also add the **Agent Activity** widget to your Home Screen or Lock Screen. It shows the same agents as the Live Activity. The widget refreshes when you open T3 and shows unfinished work as out of date after 10 minutes.
 
 Ordinary alerts stay quiet while the mobile app is in the foreground. Ongoing activity continues to update. Viewing a thread on another device does not silence your phone's alerts.
 
 Android notifications require Android 7.0 or newer and Google Play services. Android 16 and newer can promote ongoing activity to a Live Update, subject to system settings and device support. Other devices show a regular ongoing notification. If Live Updates don't appear on Android 16 or newer, check **Live Update Settings** in K3 Code's **Settings → Notifications**. Android 7's battery-saving modes can delay removal of expired cards.
 
 Notification permission and Android notification channels are controlled in system Settings. Background delivery requires T3 Connect; a direct or Tailscale connection alone does not enable push notifications. The mobile app does not need to maintain a connection to your environment. Force-stopping the Android app in system Settings prevents push delivery until you open it again.
+
+## K3 Relay での作業状況
+
+K3 Relay でつないだホストからも、作業状況がスマホに届きます。T3 Connect へのサインインは要りません。**Settings → Notifications** の **K3 Relay** で、**Relay Notifications** と **Agent activity**（日本語の表示では「作業状況」）をオンにしてください（既定はオン）。
+
+- Android では、ホストごとに 1 枚の常時表示の通知が出て、作業がなくなると消えます。通知の **Settings** から、この設定へ直接行けます。
+- iOS では、**Agent Activity** ウィジェットが、アプリを閉じている間も更新されます。アプリを開いている間は、つながっているホストから、ウィジェットと Live Activity を直接更新します。
+- 中身は端末だけが読めるよう暗号化され、スレッドの題名は送られません。ウィジェットや通知には、ホストの名前と件数が出ます。
