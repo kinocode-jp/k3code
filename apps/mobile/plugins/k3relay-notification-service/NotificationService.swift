@@ -22,10 +22,10 @@ final class NotificationService: UNNotificationServiceExtension {
       return
     }
     bestAttempt = content
-    if let envelope = request.content.userInfo["k3"] as? String,
-      let opened = K3RelayEnvelope.open(envelope, now: Date()),
-      let activity = opened.activity
-    {
+    let opened = (request.content.userInfo["k3"] as? String).flatMap {
+      K3RelayEnvelope.open($0, now: Date())
+    }
+    if let opened, let activity = opened.activity {
       // 作業状況は通知として出さず、ウィジェットに渡す。中身の無い通知は表示されない
       // （届いたときの扱いは iOS 次第なので、出たとしても音も点灯もない passive にする）。
       K3RelayActivityStore.record(opened: opened, activity: activity, now: Date())
@@ -36,9 +36,7 @@ final class NotificationService: UNNotificationServiceExtension {
       contentHandler(silent)
       return
     }
-    if let envelope = request.content.userInfo["k3"] as? String,
-      let opened = K3RelayEnvelope.open(envelope, now: Date())
-    {
+    if let opened {
       content.title = opened.hostLabel ?? "K3 Code"
       content.body = K3RelayText.body(for: opened.kind)
       content.threadIdentifier = opened.threadId ?? opened.environmentId

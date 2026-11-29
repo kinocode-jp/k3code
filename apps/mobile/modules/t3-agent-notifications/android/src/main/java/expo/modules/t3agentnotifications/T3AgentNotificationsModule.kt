@@ -41,6 +41,10 @@ class T3AgentNotificationsModule : Module() {
       appContext.reactContext?.let { RelayNotify.removeKey(it, name) }
     }
 
+    Function("clearRelayActivity") {
+      appContext.reactContext?.let { AgentNotifications.clearRelayActivity(it) }
+    }
+
     Function("setThreadOnScreen") { path: String? ->
       AgentNotifications.setThreadOnScreen(path)
     }

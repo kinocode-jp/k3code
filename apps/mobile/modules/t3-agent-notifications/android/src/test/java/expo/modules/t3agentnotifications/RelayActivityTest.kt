@@ -60,6 +60,14 @@ class RelayActivityTest : AgentNotificationsFixture() {
   }
 
   @Test
+  fun turningActivityOffOnTheDeviceRemovesEveryHostCard() {
+    AgentNotifications.showRelayActivity(context, "k3code", opened("env-a", 1))
+    AgentNotifications.showRelayActivity(context, "k3code", opened("env-b", 1))
+    AgentNotifications.clearRelayActivity(context)
+    assertTrue(relayCards().isEmpty())
+  }
+
+  @Test
   fun anOlderStateArrivingLateDoesNotReplaceANewerOne() {
     val now = System.currentTimeMillis()
     AgentNotifications.showRelayActivity(context, "k3code", opened("env-a", 0, sentAt = now))

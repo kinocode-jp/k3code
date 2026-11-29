@@ -35,6 +35,7 @@ const keychainOptions = {
 interface AndroidRelayNotify {
   setRelayNotifyKey?(name: string, value: string, scheme: string): void;
   removeRelayNotifyKey?(name: string): void;
+  clearRelayActivity?(): void;
 }
 
 const androidNative =
@@ -73,6 +74,11 @@ const vault: NotificationSecretVault = {
       catch: vaultError("remove"),
     }),
 };
+
+/** 作業状況をオフにしたとき、Android のホストごとの常時表示の通知を、すぐに消す。 */
+export function clearK3RelayActivityCards(): void {
+  androidNative?.clearRelayActivity?.();
+}
 
 /** One store for the app: the relay broker registers with it, and taps open envelopes with it. */
 export const mobileNotificationKeyStore = makeNotificationKeyStore(vault);
