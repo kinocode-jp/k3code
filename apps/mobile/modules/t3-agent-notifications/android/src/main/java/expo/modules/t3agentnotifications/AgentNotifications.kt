@@ -62,6 +62,7 @@ object AgentNotifications {
   private const val RUNNING_LIFETIME_MS = 2 * 60 * 60 * 1000L
   private const val MAX_LIFETIME_MS = 24 * 60 * 60 * 1000L
   private const val RELAY_STORE = "k3relay-activity"
+
   /**
    * 作業状況のカードの寿命。ホストは作業が続く間（承認待ちも含む）5 分ごとに送り直すので、
    * 2 回届かなければ、ホストが落ちたかオフにしたとみなして消す。

@@ -38,6 +38,7 @@ object RelayNotify {
   private const val WRAP_ALIAS = "k3relay.notify.wrap"
   private const val CHANNEL = "agent-alerts"
   private const val TAG = "k3relay-notify"
+
   /** 封筒を開けなかったときの汎用の通知。1 枚にまとめ、出ている間は鳴らし直さない。 */
   internal const val GENERIC_ID = 0x6b33
   private const val HEADER_BYTES = 9
@@ -45,7 +46,8 @@ object RelayNotify {
   private const val MAX_AGE_MS = 24 * 60 * 60 * 1000L
   private const val FUTURE_SKEW_MS = 5 * 60 * 1000L
   private val BUCKETS = setOf(256, 512, 1024)
-  private val KINDS = setOf("approval", "input", "completed", "failed", "test", "device", "activity")
+  private val KINDS =
+    setOf("approval", "input", "completed", "failed", "test", "device", "activity")
   private val ACTIVITY_PHASES = setOf(
     "starting",
     "running",
@@ -246,7 +248,8 @@ object RelayNotify {
     val environmentId = payload.optString("env")
     val ts = payload.optLong("ts", -1)
     val id = payload.optString("id")
-    val activity = if (kind == "activity") parseActivity(payload.optJSONObject("activity")) else null
+    val activity =
+      if (kind == "activity") parseActivity(payload.optJSONObject("activity")) else null
     val valid = payload.optInt("v") == 1 &&
       kind in KINDS &&
       (kind != "activity" || activity != null) &&
