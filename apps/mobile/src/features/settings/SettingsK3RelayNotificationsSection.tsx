@@ -1,7 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
+import { resyncK3RelayNotifications } from "@t3tools/client-runtime/k3relay";
 import * as Effect from "effect/Effect";
 import { AsyncResult } from "effect/reactivity";
 import { useGT } from "gt-react-native";
+import { Platform } from "react-native";
 
 import * as Dialog from "../../components/ui/Dialog";
 import { runtime } from "../../lib/runtime";
@@ -9,7 +11,11 @@ import type { K3RelayNotificationPreferences } from "../../persistence/mobile-pr
 import { appAtomRegistry } from "../../state/atom-registry";
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
 import { supportsAgentAwarenessPush } from "../agent-awareness/capabilities";
-import { DEFAULT_K3_RELAY_NOTIFICATIONS } from "../agent-awareness/k3relayNotifications";
+import {
+  applyK3RelayActivityPreference,
+  DEFAULT_K3_RELAY_NOTIFICATIONS,
+  supportsK3RelayActivity,
+} from "../agent-awareness/k3relayNotifications";
 import { requestAgentNotificationPermission } from "../agent-awareness/notificationPermissions";
 import { SettingsSection } from "./components/SettingsSection";
 import { SettingsSwitchRow } from "./components/SettingsSwitchRow";
@@ -28,10 +34,17 @@ export function SettingsK3RelayNotificationsSection() {
   const supported = supportsAgentAwarenessPush();
   const loading = !AsyncResult.isSuccess(preferencesResult);
 
-  const save = (next: K3RelayNotificationPreferences) =>
-    Effect.runPromiseExit(
+  const activitySupported = supportsK3RelayActivity();
+
+  const save = async (next: K3RelayNotificationPreferences) => {
+    applyK3RelayActivityPreference(next);
+    const saved = await Effect.runPromiseExit(
       saveMobilePreferences.run(appAtomRegistry, { k3relayNotifications: next }),
     );
+    // 次の接続を待たずに、つながっているホストへ今の設定を伝える。
+    if (saved._tag === "Success") void Effect.runPromise(resyncK3RelayNotifications);
+    return saved;
+  };
 
   const handleEnabledChange = async (enabled: boolean) => {
     if (enabled) {
@@ -50,16 +63,28 @@ export function SettingsK3RelayNotificationsSection() {
   };
 
   const kindRow = (
-    kind: "approval" | "input" | "completed" | "failed",
+    kind: "approval" | "input" | "completed" | "failed" | "activity",
     label: string,
-    icon: "person.fill.checkmark" | "text.bubble" | "checkmark.circle" | "exclamationmark.triangle",
+    icon:
+      | "person.fill.checkmark"
+      | "text.bubble"
+      | "checkmark.circle"
+      | "exclamationmark.triangle"
+      | "bolt.circle",
+    subtitle?: string,
   ) => (
     <SettingsSwitchRow
       key={kind}
       icon={icon}
       label={label}
-      disabled={!supported || loading || !current.enabled}
-      value={current.enabled && current[kind]}
+      subtitle={subtitle}
+      disabled={
+        !supported || loading || !current.enabled || (kind === "activity" && !activitySupported)
+      }
+      // 作業状況は前の版の設定に無いので、無ければオン。
+      value={
+        current.enabled && current[kind] !== false && (kind !== "activity" || activitySupported)
+      }
       onValueChange={(value) => void save({ ...current, [kind]: value })}
     />
   );
@@ -84,6 +109,16 @@ export function SettingsK3RelayNotificationsSection() {
       {kindRow("input", gt("Input needed"), "text.bubble")}
       {kindRow("completed", gt("Task completed"), "checkmark.circle")}
       {kindRow("failed", gt("Agent run failed"), "exclamationmark.triangle")}
+      {kindRow(
+        "activity",
+        gt("Agent activity", { $context: "notification kind: agent work status for widgets" }),
+        "bolt.circle",
+        !activitySupported
+          ? gt("Requires Android 13 or later.")
+          : Platform.OS === "android"
+            ? gt("Keeps an ongoing notification for each host while agents work.")
+            : gt("Updates the Agent Activity widget while agents work."),
+      )}
     </SettingsSection>
   );
 }

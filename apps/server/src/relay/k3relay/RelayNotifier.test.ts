@@ -36,7 +36,7 @@ const awaitState = (predicate: (state: K3RelayHostState) => boolean) =>
     ),
   );
 
-const ALL = { approval: true, input: true, completed: true, failed: true };
+const ALL = { approval: true, input: true, completed: true, failed: true, activity: true };
 
 /** A device the ledger approved, as pairing leaves it. */
 const approvedDevice = Effect.gen(function* () {
@@ -111,15 +111,30 @@ describe("RelayNotifier", () => {
         expect(yield* notifier.notify({ kind: "completed", threadId: "t-1" })).toEqual([
           "kind-off",
         ]);
+        expect(yield* notifier.activityDeviceIds).toEqual([deviceId]);
+        expect(
+          yield* notifier.sendActivity(deviceId, {
+            threadId: "t-1",
+            activity: { active: 1, attention: 0, rows: [{ thread: "t-1", phase: "running" }] },
+          }),
+        ).toBe("no-target");
         // A device joining by introduction is told to every device, whatever it chose.
         yield* notifier.register(deviceId, {
           publicKey: encodeBase64url(hpkeGenerateKeyPair().publicKey),
-          kinds: { approval: false, input: false, completed: false, failed: false },
+          kinds: {
+            approval: false,
+            input: false,
+            completed: false,
+            failed: false,
+            activity: false,
+          },
         });
         expect(yield* notifier.notifyIntroduction).toEqual(["no-target"]);
+        expect(yield* notifier.activityDeviceIds).toEqual([]);
 
         yield* settings.updateSettings({ relay: { notifications: false } });
         expect(yield* notifier.notify({ kind: "approval", threadId: "t-1" })).toEqual([]);
+        expect(yield* notifier.activityDeviceIds).toEqual([]);
         expect((yield* notifier.status(deviceId)).hostEnabled).toBe(false);
         // Turning notifications off does not drop the relay connection.
         expect((yield* (yield* RelayConnector.RelayConnector).state).status).toBe("connected");

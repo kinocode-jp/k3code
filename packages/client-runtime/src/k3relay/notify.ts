@@ -16,6 +16,7 @@ import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
 
 import type { ConnectionTransport } from "../connection/model.ts";
 import { NotificationKeyStore, type OpenedNotification } from "./notificationKeyStore.ts";
@@ -39,6 +40,7 @@ export const DEFAULT_NOTIFY_KINDS: K3RelayNotifyKinds = {
   input: true,
   completed: true,
   failed: true,
+  activity: true,
 };
 
 export class K3RelayNotifyError extends Schema.TaggedError<K3RelayNotifyError>()(
@@ -231,15 +233,108 @@ export class K3RelayNotificationSource extends Context.Service<
   { readonly current: Effect.Effect<K3RelayNotificationChoice | null> }
 >()("@t3tools/client-runtime/k3relay/notify/K3RelayNotificationSource") {}
 
-const sameKinds = (left: K3RelayNotifyKinds | null, right: K3RelayNotifyKinds) =>
+// 古いホストは作業状況（`activity`）を知らず、状態に返さない。無いものは比べない（毎回の登録し直しを避ける）。
+const sameKinds = (
+  left: K3RelayNotifyKinds | null,
+  right: K3RelayNotifyKinds,
+  hostKnowsActivity: boolean,
+) =>
   left !== null &&
   left.approval === right.approval &&
   left.input === right.input &&
   left.completed === right.completed &&
-  left.failed === right.failed;
+  left.failed === right.failed &&
+  (!hostKnowsActivity || left.activity === right.activity);
+
+const reportsActivityKind = (json: unknown) => {
+  const kinds = typeof json === "object" && json !== null ? Reflect.get(json, "kinds") : null;
+  return (
+    typeof kinds === "object" &&
+    kinds !== null &&
+    typeof Reflect.get(kinds, "activity") === "boolean"
+  );
+};
 
 // Reconnects are frequent and the relay limits registrations; a token it has is not sent again.
 const registeredTokens = new Map<string, string>();
+
+// つながっている接続ごとの、最後の同期。設定を変えたとき、次の接続を待たずにホストへ伝え直す。
+// 同じ接続の同期は直列にする（それぞれが始まるときの設定を読むので、最後に始めたものが残る）。
+// 環境を外すときは、同じ接続でホストとリレーへの登録を取り下げる（`withdraw`）。
+const liveSyncs = new Map<
+  string,
+  {
+    readonly sync: Effect.Effect<void>;
+    readonly withdraw: Effect.Effect<void>;
+    readonly lock: Semaphore.Semaphore;
+  }
+>();
+
+/**
+ * 接続が開いたときの同期と取り下げを覚え（同じ接続の前のものは置き換える）、同じ接続のほかの
+ * 同期と直列にした同期を返す。
+ */
+export const rememberK3RelayNotificationSync = (
+  connectionId: string,
+  sync: Effect.Effect<void>,
+  withdraw: Effect.Effect<void> = Effect.void,
+) =>
+  Effect.sync(() => {
+    const lock = liveSyncs.get(connectionId)?.lock ?? Semaphore.makeUnsafe(1);
+    const serial = lock.withPermits(1)(sync);
+    liveSyncs.set(connectionId, { sync: serial, withdraw: lock.withPermits(1)(withdraw), lock });
+    return serial;
+  });
+
+/**
+ * 端末で環境を外す。つながっていれば、ホストの鍵の登録とリレーの push のトークンを取り下げる
+ * （どちらも試すだけ）。端末の鍵は呼ぶ側が、つながっていなくても消す。
+ */
+export const withdrawK3RelayNotificationsFor = (connectionId: string) =>
+  Effect.suspend(() => {
+    const entry = liveSyncs.get(connectionId);
+    liveSyncs.delete(connectionId);
+    return entry === undefined ? Effect.void : entry.withdraw;
+  });
+
+/** 接続を手放した。閉じた経路で同期し直さない。 */
+export const forgetK3RelayNotificationSync = (connectionId: string) => {
+  liveSyncs.delete(connectionId);
+};
+
+/** 端末が通知の設定を変えた。つながっているホストに、今の設定を登録し直す。 */
+export const resyncK3RelayNotifications = Effect.suspend(() =>
+  Effect.forEach([...liveSyncs.values()], (entry) => entry.sync, {
+    concurrency: "unbounded",
+    discard: true,
+  }),
+);
+
+/** ホストとリレーから、この端末の通知の登録を外す。古いホストや届かないときも、残りを続ける。 */
+export const withdrawK3RelayNotifications = Effect.fn("K3RelayNotify.withdraw")(function* (input: {
+  readonly tunnel: K3RelayTunnelInput;
+  readonly transport: ConnectionTransport;
+}) {
+  const { tunnel } = input;
+  const deviceId = deviceIdFromPublicKey(tunnel.signer.alg, tunnel.signer.publicKey);
+  yield* unregisterK3RelayNotificationKey(input.transport).pipe(
+    Effect.catch((error) =>
+      Effect.logDebug("The host kept this device's notification key.", { reason: error.reason }),
+    ),
+  );
+  yield* registerK3RelayPushToken({
+    relayUrl: tunnel.relayUrl,
+    hostId: tunnel.hostId,
+    signer: tunnel.signer,
+    grant: tunnel.grant,
+    push: null,
+  }).pipe(
+    Effect.catch((error) =>
+      Effect.logDebug("The relay kept this device's push token.", { reason: error.reason }),
+    ),
+  );
+  registeredTokens.delete(`${tunnel.hostId}:${deviceId}`);
+});
 
 /**
  * Brings one host and the relay in line with this device's choice, after a relay connection
@@ -274,6 +369,14 @@ export const syncK3RelayNotifications = Effect.fn("K3RelayNotify.sync")(function
     return;
   }
   if (choice.push === null) return;
+  // トークンを先にリレーへ登録する。ホストは鍵の登録を受けるとすぐ作業状況を送るので、
+  // 逆の順では、その 1 通の届け先が無い。
+  const tokenKey = `${choice.push.platform}:${choice.push.token}`;
+  const tokenChanged = registeredTokens.get(cacheKey) !== tokenKey;
+  if (tokenChanged) {
+    yield* registerK3RelayPushToken({ ...relayInput, push: choice.push });
+    registeredTokens.set(cacheKey, tokenKey);
+  }
   const key = yield* input.keys
     .ensure({
       hostId: tunnel.hostId,
@@ -281,16 +384,18 @@ export const syncK3RelayNotifications = Effect.fn("K3RelayNotify.sync")(function
       hostLabel: input.hostLabel,
     })
     .pipe(Effect.mapError(() => new K3RelayNotifyError({ reason: "unavailable" })));
-  const status = yield* readK3RelayNotificationStatus(transport);
-  if (!status.registered || status.keyId !== key.keyId || !sameKinds(status.kinds, choice.kinds)) {
+  const statusJson = yield* hostCall(transport, "GET", K3_RELAY_NOTIFY_PATH);
+  const status = yield* statusFrom(statusJson);
+  if (
+    !status.registered ||
+    status.keyId !== key.keyId ||
+    !sameKinds(status.kinds, choice.kinds, reportsActivityKind(statusJson)) ||
+    // ホストは届け先の無い端末へ作業状況を送るのを止めている。登録し直して、再開させる。
+    (tokenChanged && choice.kinds.activity)
+  ) {
     yield* registerK3RelayNotificationKey(transport, {
       publicKey: key.publicKey,
       kinds: choice.kinds,
     });
-  }
-  const tokenKey = `${choice.push.platform}:${choice.push.token}`;
-  if (registeredTokens.get(cacheKey) !== tokenKey) {
-    yield* registerK3RelayPushToken({ ...relayInput, push: choice.push });
-    registeredTokens.set(cacheKey, tokenKey);
   }
 });

@@ -37,9 +37,47 @@ const KEY_ID_LABEL = new TextEncoder().encode("k3relay-v1/notify-key-id");
 const ID_PATTERN = /^[A-Za-z0-9_-]{22}$/u;
 const REF_PATTERN = /^[A-Za-z0-9._:-]{1,128}$/u;
 
-/** `device`: a device joined the host by introduction; sent regardless of the device's choices. */
-const NOTIFY_KINDS = ["approval", "input", "completed", "failed", "test", "device"] as const;
+/**
+ * `device`: a device joined the host by introduction; sent regardless of the device's choices.
+ * `activity`: 作業状況の集約。通知としては出さず、ウィジェットと常時表示の通知を描き直す。
+ */
+const NOTIFY_KINDS = [
+  "approval",
+  "input",
+  "completed",
+  "failed",
+  "test",
+  "device",
+  "activity",
+] as const;
 export type NotifyKind = (typeof NOTIFY_KINDS)[number];
+
+/** 作業状況の行の段階。`stale` は端末が自分で決めるので、封筒には入れない。 */
+const NOTIFY_ACTIVITY_PHASES = [
+  "starting",
+  "running",
+  "waiting_for_approval",
+  "waiting_for_input",
+  "completed",
+  "failed",
+] as const;
+export type NotifyActivityPhase = (typeof NOTIFY_ACTIVITY_PHASES)[number];
+/** 行はこの数まで。スレッド ID が長くても、0 埋めの最大の段（1024 バイト）に収める。 */
+export const NOTIFY_ACTIVITY_MAX_ROWS = 6;
+const NOTIFY_ACTIVITY_MAX_COUNT = 9_999;
+
+export interface NotifyActivityRow {
+  /** スレッド ID。題名は入れない（中身を最小限にする）。 */
+  readonly thread: string;
+  readonly phase: NotifyActivityPhase;
+}
+
+/** ホスト 1 台ぶんの作業状況。`active` は動いている数、`attention` は人を待っている数。 */
+export interface NotifyActivity {
+  readonly active: number;
+  readonly attention: number;
+  readonly rows: ReadonlyArray<NotifyActivityRow>;
+}
 
 /**
  * Deliberately small: no thread title, project name or host name. `text` is an optional short
@@ -54,6 +92,8 @@ export interface NotifyPayload {
   readonly env: string;
   readonly thread?: string;
   readonly text?: string;
+  /** `kind` が `activity` のときだけある。 */
+  readonly activity?: NotifyActivity;
 }
 
 export type NotifyOpenFailure =
@@ -98,11 +138,41 @@ export const newNotifyId = (): string => encodeBase64url(randomBytes(16));
 const isRef = (value: unknown): value is string =>
   typeof value === "string" && REF_PATTERN.test(value);
 
+const isCount = (value: unknown): value is number =>
+  typeof value === "number" &&
+  Number.isSafeInteger(value) &&
+  value >= 0 &&
+  value <= NOTIFY_ACTIVITY_MAX_COUNT;
+
+const validateActivity = (value: unknown): NotifyActivity | null => {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
+  const record = value as Record<string, unknown>;
+  if (
+    Object.keys(record).some((key) => key !== "active" && key !== "attention" && key !== "rows")
+  ) {
+    return null;
+  }
+  if (!isCount(record.active) || !isCount(record.attention) || !Array.isArray(record.rows)) {
+    return null;
+  }
+  if (record.rows.length > NOTIFY_ACTIVITY_MAX_ROWS) return null;
+  const rows: NotifyActivityRow[] = [];
+  for (const row of record.rows as ReadonlyArray<unknown>) {
+    if (typeof row !== "object" || row === null || Array.isArray(row)) return null;
+    const fields = row as Record<string, unknown>;
+    if (Object.keys(fields).some((key) => key !== "thread" && key !== "phase")) return null;
+    if (!isRef(fields.thread)) return null;
+    if (!NOTIFY_ACTIVITY_PHASES.includes(fields.phase as NotifyActivityPhase)) return null;
+    rows.push({ thread: fields.thread, phase: fields.phase as NotifyActivityPhase });
+  }
+  return { active: record.active, attention: record.attention, rows };
+};
+
 /** The payload with every field checked, or a reason it is not one. */
 const validatePayload = (value: unknown): NotifyPayload | string => {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return "not an object";
   const record = value as Record<string, unknown>;
-  const allowed = new Set(["v", "id", "ts", "kind", "env", "thread", "text"]);
+  const allowed = new Set(["v", "id", "ts", "kind", "env", "thread", "text", "activity"]);
   for (const key of Object.keys(record)) if (!allowed.has(key)) return `unknown field ${key}`;
   if (record.v !== 1) return "version";
   if (typeof record.id !== "string" || !ID_PATTERN.test(record.id)) return "id";
@@ -120,6 +190,10 @@ const validatePayload = (value: unknown): NotifyPayload | string => {
   ) {
     return "text";
   }
+  const activity = record.activity === undefined ? undefined : validateActivity(record.activity);
+  if (activity === null || (record.kind === "activity") !== (activity !== undefined)) {
+    return "activity";
+  }
   return {
     v: 1,
     id: record.id,
@@ -128,7 +202,47 @@ const validatePayload = (value: unknown): NotifyPayload | string => {
     env: record.env,
     ...(record.thread === undefined ? {} : { thread: record.thread as string }),
     ...(record.text === undefined ? {} : { text: record.text as string }),
+    ...(activity === undefined ? {} : { activity }),
   };
+};
+
+const encodePayload = (payload: NotifyPayload): Uint8Array =>
+  new TextEncoder().encode(
+    JSON.stringify({
+      v: payload.v,
+      id: payload.id,
+      ts: payload.ts,
+      kind: payload.kind,
+      env: payload.env,
+      ...(payload.thread === undefined ? {} : { thread: payload.thread }),
+      ...(payload.text === undefined ? {} : { text: payload.text }),
+      ...(payload.activity === undefined
+        ? {}
+        : {
+            activity: {
+              active: payload.activity.active,
+              attention: payload.activity.attention,
+              rows: payload.activity.rows.map((row) => ({ thread: row.thread, phase: row.phase })),
+            },
+          }),
+    }),
+  );
+
+/**
+ * 収まらないときは、作業状況の行を後ろから落とす（件数は残る）。行は大事な順に並べて渡すこと。
+ * ほかの種類は、そのまま返す。
+ */
+const fitPayload = (payload: NotifyPayload): Uint8Array => {
+  let json = encodePayload(payload);
+  let rows = payload.activity?.rows.length ?? 0;
+  while (json.length + 2 > MAX_PADDED && payload.activity !== undefined && rows > 0) {
+    rows -= 1;
+    json = encodePayload({
+      ...payload,
+      activity: { ...payload.activity, rows: payload.activity.rows.slice(0, rows) },
+    });
+  }
+  return json;
 };
 
 const pad = (json: Uint8Array): Uint8Array => {
@@ -160,17 +274,7 @@ export const sealNotification = (input: {
   if (typeof payload === "string") {
     throw new NotifyPayloadError({ problem: payload });
   }
-  const json = new TextEncoder().encode(
-    JSON.stringify({
-      v: payload.v,
-      id: payload.id,
-      ts: payload.ts,
-      kind: payload.kind,
-      env: payload.env,
-      ...(payload.thread === undefined ? {} : { thread: payload.thread }),
-      ...(payload.text === undefined ? {} : { text: payload.text }),
-    }),
-  );
+  const json = fitPayload(payload);
   const header = new Uint8Array(NOTIFY_HEADER_BYTES);
   header[0] = NOTIFY_ENVELOPE_VERSION;
   const keyId = notifyKeyId(input.recipientPublicKey);

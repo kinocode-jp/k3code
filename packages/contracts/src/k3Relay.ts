@@ -219,6 +219,8 @@ export const K3RelayNotifyKinds = Schema.Struct({
   input: Schema.Boolean,
   completed: Schema.Boolean,
   failed: Schema.Boolean,
+  /** 作業状況（ウィジェットと常時表示の通知）。古い端末は送らないので、無いときはオフ。 */
+  activity: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
 });
 export type K3RelayNotifyKinds = typeof K3RelayNotifyKinds.Type;
 

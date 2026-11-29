@@ -130,6 +130,8 @@ export const K3RelayNotificationPreferences = Schema.Struct({
   input: Schema.Boolean,
   completed: Schema.Boolean,
   failed: Schema.Boolean,
+  /** 作業状況の push。前の版で保存した設定には無いので、無ければオン。 */
+  activity: Schema.optionalKey(Schema.Boolean),
 });
 export type K3RelayNotificationPreferences = typeof K3RelayNotificationPreferences.Type;
 const isK3RelayNotificationPreferences = Schema.is(K3RelayNotificationPreferences);

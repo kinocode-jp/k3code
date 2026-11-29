@@ -67,18 +67,68 @@ export function AgentActivityWidget(
     return 3;
   };
 
-  const loaded = props.activities !== undefined;
-  const rows = [...(props.activities ?? [])].sort(
+  // K3 Relay の作業状況（通知サービス拡張がホストごとに書く）を、ホストごとに 1 行で合算する。
+  // アプリが見ていないホストか、アプリの公開より新しいときだけ、そのホストの行を入れ替える。
+  // 0 件のホスト（拡張が時刻だけ残したもの）は出さない。ホストは作業が続く間 5 分ごとに送り直す
+  // ので、10 分届かなければ「古い」と出し、15 分で行を消す（ホストが落ちたかオフにした）。
+  const now = environment.date instanceof Date ? environment.date.getTime() : Date.now();
+  const appUpdatedAt = props.updatedAt ? Date.parse(props.updatedAt) : 0;
+  const covered = props.coveredEnvironments ?? [];
+  const hosts = (props.relayHosts ?? []).filter(
+    (host) =>
+      (host.active > 0 || host.attention > 0) &&
+      now - host.ts < 15 * 60_000 &&
+      (!covered.includes(host.env) || host.ts > appUpdatedAt),
+  );
+  const hostEnvs = hosts.map((host) => host.env);
+  let relayActive = 0;
+  let relayAttention = 0;
+  const relayRows: AgentActivityRowProps[] = hosts.map((host) => {
+    const stale = now - host.ts >= 10 * 60_000;
+    if (!stale) {
+      relayActive += host.active;
+      relayAttention += host.attention;
+    }
+    const first = host.phases[0] as AgentActivityPhase | undefined;
+    const phase: AgentActivityPhase = stale
+      ? "stale"
+      : (first ?? (host.attention > 0 ? "waiting_for_approval" : "running"));
+    const status = stale
+      ? (text?.outOfDate ?? "Out of date")
+      : host.attention > 0
+        ? (text?.needYou[String(host.attention)] ?? `${host.attention} need you`)
+        : (text?.active[String(host.active)] ?? `${host.active} active`);
+    return {
+      environmentId: host.env,
+      threadId: host.thread,
+      projectTitle: "",
+      threadTitle: host.label,
+      modelTitle: "",
+      phase,
+      status,
+      updatedAt: "",
+      deepLink: host.thread
+        ? `/threads/${encodeURIComponent(host.env)}/${encodeURIComponent(host.thread)}`
+        : "/",
+    };
+  });
+  const appRows = (props.activities ?? []).filter((row) => !hostEnvs.includes(row.environmentId));
+
+  const loaded = props.activities !== undefined || relayRows.length > 0;
+  const rows = [...appRows, ...relayRows].sort(
     (a, b) => phasePriority(a.phase) - phasePriority(b.phase),
   );
   const shown = rows.slice(0, accessory || small ? 2 : 4);
-  const attentionCount = rows.filter(
-    (row) => row.phase === "waiting_for_approval" || row.phase === "waiting_for_input",
-  ).length;
-  const workingCount = rows.filter(
+  const attentionCount =
+    appRows.filter(
+      (row) => row.phase === "waiting_for_approval" || row.phase === "waiting_for_input",
+    ).length + relayAttention;
+  const appWorkingCount = appRows.filter(
     (row) => row.phase === "running" || row.phase === "starting",
   ).length;
-  const activeCount = props.activeCount ?? workingCount;
+  const workingCount = appWorkingCount + relayActive;
+  const activeCount =
+    (hostEnvs.length > 0 ? appWorkingCount : (props.activeCount ?? appWorkingCount)) + relayActive;
   const summary =
     attentionCount > 0
       ? ((small ? text?.needYou : text?.needAttention)?.[String(attentionCount)] ??
