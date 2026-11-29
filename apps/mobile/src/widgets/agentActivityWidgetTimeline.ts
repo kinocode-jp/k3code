@@ -159,7 +159,7 @@ export function agentActivityWidgetTimeline(
 
 /**
  * 通知サービス拡張が App Group（`k3relay.activity.v1`）に書いた、環境ごとのホストの状態を読む。
- * 形の合わないものは捨てる。
+ * 形の合わないものと、0 件のホスト（遅れた push でよみがえらないよう、時刻だけ残したもの）は捨てる。
  */
 export function relayHostsFromAppGroup(value: unknown): AgentActivityRelayHost[] {
   if (typeof value !== "object" || value === null) return [];
@@ -179,7 +179,8 @@ export function relayHostsFromAppGroup(value: unknown): AgentActivityRelayHost[]
       typeof ts !== "number" ||
       typeof active !== "number" ||
       typeof attention !== "number" ||
-      !Array.isArray(phases)
+      !Array.isArray(phases) ||
+      (active === 0 && attention === 0)
     ) {
       continue;
     }

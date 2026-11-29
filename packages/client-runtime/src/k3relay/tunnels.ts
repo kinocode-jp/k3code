@@ -10,6 +10,7 @@ import * as Semaphore from "effect/Semaphore";
 import * as Socket from "effect/socket/Socket";
 
 import type { K3RelayAdmissionError } from "./admission.ts";
+import { forgetK3RelayNotificationSync } from "./notify.ts";
 import { type K3RelayTunnel, type K3RelayTunnelInput, openK3RelayTunnel } from "./tunnel.ts";
 
 /** A tunnel with no open stream for this long closes, so a closed session does not leave one behind. */
@@ -56,7 +57,10 @@ export const make = Effect.gen(function* () {
 
   const closeEntry = (connectionId: string, entry: Entry) =>
     Effect.suspend(() => {
-      if (entries.get(connectionId) === entry) entries.delete(connectionId);
+      if (entries.get(connectionId) === entry) {
+        entries.delete(connectionId);
+        forgetK3RelayNotificationSync(connectionId);
+      }
       return Scope.close(entry.scope, Exit.void);
     });
 

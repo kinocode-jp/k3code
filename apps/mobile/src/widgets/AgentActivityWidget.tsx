@@ -69,18 +69,22 @@ export function AgentActivityWidget(
 
   // K3 Relay の作業状況（通知サービス拡張がホストごとに書く）を、ホストごとに 1 行で合算する。
   // アプリが見ていないホストか、アプリの公開より新しいときだけ、そのホストの行を入れ替える。
+  // 0 件のホスト（拡張が時刻だけ残したもの）は出さない。ホストは作業が続く間 5 分ごとに送り直す
+  // ので、10 分届かなければ「古い」と出し、15 分で行を消す（ホストが落ちたかオフにした）。
   const now = environment.date instanceof Date ? environment.date.getTime() : Date.now();
   const appUpdatedAt = props.updatedAt ? Date.parse(props.updatedAt) : 0;
   const covered = props.coveredEnvironments ?? [];
   const hosts = (props.relayHosts ?? []).filter(
-    (host) => !covered.includes(host.env) || host.ts > appUpdatedAt,
+    (host) =>
+      (host.active > 0 || host.attention > 0) &&
+      now - host.ts < 15 * 60_000 &&
+      (!covered.includes(host.env) || host.ts > appUpdatedAt),
   );
   const hostEnvs = hosts.map((host) => host.env);
   let relayActive = 0;
   let relayAttention = 0;
   const relayRows: AgentActivityRowProps[] = hosts.map((host) => {
-    const busy = host.active > 0 || host.attention > 0;
-    const stale = busy && now - host.ts >= 10 * 60_000;
+    const stale = now - host.ts >= 10 * 60_000;
     if (!stale) {
       relayActive += host.active;
       relayAttention += host.attention;
@@ -88,16 +92,12 @@ export function AgentActivityWidget(
     const first = host.phases[0] as AgentActivityPhase | undefined;
     const phase: AgentActivityPhase = stale
       ? "stale"
-      : (first ?? (host.attention > 0 ? "waiting_for_approval" : busy ? "running" : "completed"));
+      : (first ?? (host.attention > 0 ? "waiting_for_approval" : "running"));
     const status = stale
       ? (text?.outOfDate ?? "Out of date")
       : host.attention > 0
         ? (text?.needYou[String(host.attention)] ?? `${host.attention} need you`)
-        : host.active > 0
-          ? (text?.active[String(host.active)] ?? `${host.active} active`)
-          : first === "failed"
-            ? (text?.failed ?? "Failed")
-            : (text?.done ?? "Done");
+        : (text?.active[String(host.active)] ?? `${host.active} active`);
     return {
       environmentId: host.env,
       threadId: host.thread,

@@ -52,12 +52,39 @@ final class NotificationService: UNNotificationServiceExtension {
     } else if request.content.userInfo["k3"] != nil {
       content.title = "K3 Code"
       content.body = K3RelayText.body(for: "")
+      content.threadIdentifier = "k3relay-unopened"
+      // 開けない封筒には作業状況も混ざる。続けて届く間は、音も点灯もない passive にする
+      // （しばらく途切れたあとの最初の 1 通は、今まで通り鳴る）。
+      if K3RelayGenericAlert.recentlyAlerted(now: Date()) {
+        content.sound = nil
+        content.interruptionLevel = .passive
+      }
     }
     contentHandler(content)
   }
 
   override func serviceExtensionTimeWillExpire() {
     if let contentHandler, let bestAttempt { contentHandler(bestAttempt) }
+  }
+}
+
+/// 封筒を開けられなかった汎用の通知を、最後に出した時刻。再起動から最初のロック解除までの間も
+/// 読み書きできるよう、保護なしのファイル（中身は時刻だけ）に置く。
+enum K3RelayGenericAlert {
+  private static let window: TimeInterval = 10 * 60
+  private static let fileName = "k3relay-generic-alert"
+
+  static func recentlyAlerted(now: Date) -> Bool {
+    guard let group = Bundle.main.object(forInfoDictionaryKey: "K3RelayAppGroup") as? String,
+      let container = FileManager.default.containerURL(
+        forSecurityApplicationGroupIdentifier: group)
+    else { return false }
+    let url = container.appendingPathComponent(fileName)
+    let previous = (try? String(contentsOf: url, encoding: .utf8)).flatMap(Double.init)
+    try? Data(String(now.timeIntervalSince1970).utf8).write(to: url, options: [.noFileProtection])
+    guard let previous else { return false }
+    let elapsed = now.timeIntervalSince1970 - previous
+    return elapsed >= 0 && elapsed < window
   }
 }
 
@@ -207,9 +234,15 @@ enum K3RelayKeychain {
 /// App Group のこの値から `relayHosts` を作る（apps/mobile/src/widgets/publishAgentActivityWidget.ios.ts）。
 enum K3RelayActivityStore {
   private static let hostsKey = "k3relay.activity.v1"
+  /// アプリが作業状況をオフにした印（apps/mobile/src/widgets/publishAgentActivityWidget.ios.ts）。
+  private static let offKey = "k3relay.activity.off"
   private static let widgetKind = "AgentActivity"
   private static let timelineKey = "__expo_widgets_AgentActivity_timeline"
+  /// ウィジェットが「古い」と出す時刻と、作業中のホストの行を消す時刻（AgentActivityWidget.tsx）。
+  /// ホストは作業が続く間 5 分ごとに送り直す。
   private static let staleAfterMs: Double = 10 * 60 * 1000
+  private static let hideAfterMs: Double = 15 * 60 * 1000
+  /// 0 件の記録も、遅れて届く push（24 時間まで有効）でホストがよみがえらないよう、この間は残す。
   private static let keepMs: Double = 24 * 60 * 60 * 1000
   /// この拡張が足した「古くなる」項目の印（props の中。ウィジェットは読まない）。
   private static let staleMarker = "relayStaleEntry"
@@ -218,17 +251,19 @@ enum K3RelayActivityStore {
     guard let group = Bundle.main.object(forInfoDictionaryKey: "K3RelayAppGroup") as? String,
       !group.isEmpty, let defaults = UserDefaults(suiteName: group)
     else { return }
+    if defaults.bool(forKey: offKey) { return }
     let nowMs = now.timeIntervalSince1970 * 1000
     var hosts = defaults.dictionary(forKey: hostsKey) as? [String: [String: Any]] ?? [:]
     // 古い順に届いたものは捨てる。
     if let previous = hosts[opened.environmentId]?["ts"] as? Double, previous > opened.sentAt {
       return
     }
-    // 作業がなくなったホストは消す（Android の常時表示の通知と同じ）。
-    if activity.active == 0 && activity.attention == 0 {
-      hosts.removeValue(forKey: opened.environmentId)
-    } else {
-      hosts[opened.environmentId] = [
+    // 作業がなくなったホストは、時刻だけを残して表示から外す（Android の常時表示の通知と同じ）。
+    let idle = activity.active == 0 && activity.attention == 0
+    let record: [String: Any] =
+      idle
+      ? ["env": opened.environmentId, "ts": opened.sentAt, "active": 0, "attention": 0]
+      : [
         "env": opened.environmentId,
         "label": opened.hostLabel ?? "K3 Code",
         "ts": opened.sentAt,
@@ -237,11 +272,14 @@ enum K3RelayActivityStore {
         "phases": activity.phases,
         "thread": opened.threadId ?? "",
       ]
-    }
+    hosts[opened.environmentId] = record
     hosts = hosts.filter { ($0.value["ts"] as? Double ?? 0) > nowMs - keepMs }
     defaults.set(hosts, forKey: hostsKey)
 
-    let relayHosts = Array(hosts.values)
+    let isBusy = { (host: [String: Any]) in
+      (host["active"] as? Int ?? 0) > 0 || (host["attention"] as? Int ?? 0) > 0
+    }
+    let relayHosts = hosts.values.filter(isBusy)
     let nowInt = Int(nowMs)
     let timestamp = { (entry: [String: Any]) in entry["timestamp"] as? Int ?? 0 }
     // 前にここで足した「古くなる」項目は除き、過ぎた項目は最後の 1 つだけ残す（際限なく増やさない）。
@@ -260,15 +298,23 @@ enum K3RelayActivityStore {
       next["props"] = props
       return next
     }
-    // ホストの状態が古くなる時刻に描き直させる（ウィジェットは項目の時刻と ts で判断する）。
-    let latest = relayHosts.compactMap { $0["ts"] as? Double }.max()
+    // ホストの状態が古くなる時刻と、行を消す時刻に描き直させる（ウィジェットは項目の時刻と ts で
+    // 判断する）。
     let lastTimestamp = entries.map(timestamp).max() ?? nowInt
-    if let latest, Int(latest + staleAfterMs) > lastTimestamp, var last = entries.last {
-      last["timestamp"] = Int(latest + staleAfterMs)
-      var props = last["props"] as? [String: Any] ?? [:]
-      props[staleMarker] = true
-      last["props"] = props
-      entries.append(last)
+    let boundaries = Set(
+      relayHosts.compactMap { $0["ts"] as? Double }.flatMap {
+        [Int($0 + staleAfterMs), Int($0 + hideAfterMs)]
+      }
+    ).filter { $0 > lastTimestamp }.sorted()
+    if let last = entries.last {
+      for boundary in boundaries {
+        var next = last
+        next["timestamp"] = boundary
+        var props = last["props"] as? [String: Any] ?? [:]
+        props[staleMarker] = true
+        next["props"] = props
+        entries.append(next)
+      }
     }
     defaults.set(entries, forKey: timelineKey)
     WidgetCenter.shared.reloadTimelines(ofKind: widgetKind)

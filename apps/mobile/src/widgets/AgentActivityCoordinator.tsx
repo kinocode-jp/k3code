@@ -27,7 +27,8 @@ import type { AgentActivityProps } from "./AgentActivity";
 import { agentActivityText } from "./agentActivityWidgetTimeline";
 import { publishAgentActivityWidget } from "./publishAgentActivityWidget";
 
-// 動いている間も、ウィジェットの「古い」表示（10 分）より前に描き直す。
+// 動いている間は、スレッドが変わらなくても、ウィジェットと Live Activity の「古い」表示（10 分）
+// より前に描き直す。
 const REPUBLISH_WHILE_BUSY_MS = 5 * 60_000;
 const LIVE_ACTIVITY_STALE_AFTER_MS = 10 * 60_000;
 
@@ -98,6 +99,42 @@ async function syncLocalLiveActivity(activity: LocalAgentActivity, resolve: Mess
 }
 
 /**
+ * つながっている環境から作業状況を作り、変わっていればウィジェットと Live Activity に書き出す。
+ * 動いている間は、次に描き直すまでの時間を返す。
+ */
+function publishLocalAgentActivity(
+  inputs: ReadonlyArray<LocalActivityEnvironment>,
+  resolve: MessageResolver,
+): number | null {
+  const now = Date.now();
+  const activity = buildLocalAgentActivity(inputs, now, resolve);
+  const identity = identityOf(activity);
+  const busy = (activity.aggregate?.activeCount ?? 0) > 0;
+  if (
+    lastPublished !== null &&
+    lastPublished.identity === identity &&
+    (!busy || now - lastPublished.at < REPUBLISH_WHILE_BUSY_MS)
+  ) {
+    return busy ? lastPublished.at + REPUBLISH_WHILE_BUSY_MS - now : null;
+  }
+  lastPublished = { identity, at: now };
+  void publishAgentActivityWidget(
+    {
+      kind: "snapshot",
+      aggregate: activity.aggregate,
+      coveredEnvironments: activity.coveredEnvironments,
+    },
+    resolve,
+  ).catch((error: unknown) => {
+    console.warn("Could not update agent activity widget", error);
+  });
+  void syncLocalLiveActivity(activity, resolve).catch((error: unknown) => {
+    console.warn("Could not update agent Live Activity", error);
+  });
+  return busy ? REPUBLISH_WHILE_BUSY_MS : null;
+}
+
+/**
  * T3 Connect にサインインしていない間、つながっている環境からウィジェットと Live Activity を描く。
  * サインインしている間は、T3 Connect のリレー（remoteRegistration）が描くので何もしない。
  */
@@ -115,31 +152,14 @@ export function AgentActivityCoordinator() {
       lastPublished = null;
       return;
     }
-    const now = Date.now();
-    const activity = buildLocalAgentActivity(inputs, now, resolve);
-    const identity = identityOf(activity);
-    const busy = (activity.aggregate?.activeCount ?? 0) > 0;
-    if (
-      lastPublished !== null &&
-      lastPublished.identity === identity &&
-      (!busy || now - lastPublished.at < REPUBLISH_WHILE_BUSY_MS)
-    ) {
-      return;
-    }
-    lastPublished = { identity, at: now };
-    void publishAgentActivityWidget(
-      {
-        kind: "snapshot",
-        aggregate: activity.aggregate,
-        coveredEnvironments: activity.coveredEnvironments,
-      },
-      resolve,
-    ).catch((error: unknown) => {
-      console.warn("Could not update agent activity widget", error);
-    });
-    void syncLocalLiveActivity(activity, resolve).catch((error: unknown) => {
-      console.warn("Could not update agent Live Activity", error);
-    });
+    // 動いている間は、スレッドが変わらなくても、描き直しの時刻にもう一度書き出す。
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const publish = () => {
+      const next = publishLocalAgentActivity(inputs, resolve);
+      timer = next === null ? undefined : setTimeout(publish, Math.max(0, next));
+    };
+    publish();
+    return () => clearTimeout(timer);
   }, [inputs, relayAccount, resolve]);
   return null;
 }
