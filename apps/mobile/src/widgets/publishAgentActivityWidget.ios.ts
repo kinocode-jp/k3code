@@ -18,6 +18,7 @@ interface ExpoWidgetsSharedStorage {
   getSharedFlag?(key: string): boolean;
   setSharedFlag?(key: string, on: boolean): void;
   removeSharedValue?(key: string): void;
+  removeTimelineRelayHosts?(name: string): void;
 }
 
 let last: {
@@ -56,6 +57,8 @@ export async function setRelayActivityWidgetEnabled(enabled: boolean) {
   if (enabled || wasOff) return;
   native.removeSharedValue?.(RELAY_HOSTS_KEY);
   if (last !== null) await updateTimeline(last.source, last.publishedAt, last.resolve);
+  // このプロセスでまだ書いていなければ、前の起動や拡張が書いた timeline からホストの状態を外す。
+  else native.removeTimelineRelayHosts?.("AgentActivity");
 }
 
 async function updateTimeline(

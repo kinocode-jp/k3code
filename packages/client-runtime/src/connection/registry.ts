@@ -28,6 +28,8 @@ import {
   connectionRegistrationCatalogEntry,
 } from "./catalog.ts";
 import { DeviceKeyStore } from "../k3relay/deviceKeyStore.ts";
+import { NotificationKeyStore } from "../k3relay/notificationKeyStore.ts";
+import { withdrawK3RelayNotificationsFor } from "../k3relay/notify.ts";
 import { K3RelayTunnels } from "../k3relay/tunnels.ts";
 import * as ConnectionCredentialStore from "./credentialStore.ts";
 import * as ConnectionProfileStore from "./profileStore.ts";
@@ -253,6 +255,7 @@ export const make = Effect.gen(function* () {
   const wakeups = yield* ConnectionWakeups.ConnectionWakeups;
   const ssh = yield* ClientCapabilities.SshEnvironmentGateway;
   const deviceKeys = yield* Effect.serviceOption(DeviceKeyStore);
+  const notificationKeys = yield* Effect.serviceOption(NotificationKeyStore);
   const k3relayTunnels = yield* Effect.serviceOption(K3RelayTunnels);
   const persistedTargets = yield* storage.list;
   const disabledEnvironmentIds = new Set(yield* storage.listDisabled);
@@ -960,13 +963,20 @@ export const make = Effect.gen(function* () {
       });
     }
     const entry = yield* getEntry(environmentId);
-    if (
-      connectionRoutes(entry).some(
-        (route) => Option.getOrNull(route.profile)?._tag === "K3RelayConnectionProfile",
-      )
-    ) {
-      yield* forgetOnK3RelayHost(environmentId);
+    const k3relayProfiles = connectionRoutes(entry).flatMap((route) => {
+      const profile = Option.getOrNull(route.profile);
+      return profile?._tag === "K3RelayConnectionProfile" ? [profile] : [];
+    });
+    // 通知の登録は、ホストが端末を忘れる前に、まだ通じる経路で取り下げる。
+    for (const profile of k3relayProfiles) {
+      yield* withdrawK3RelayNotificationsFor(profile.connectionId).pipe(
+        Effect.timeout(K3RELAY_FORGET_TIMEOUT),
+        Effect.catchCause((cause) =>
+          Effect.logInfo("Relay notifications were not withdrawn.", { environmentId, cause }),
+        ),
+      );
     }
+    if (k3relayProfiles.length > 0) yield* forgetOnK3RelayHost(environmentId);
 
     yield* pullRequestRoutingPermissions.forget(environmentId);
     yield* registrations.remove(environmentId);
@@ -1009,6 +1019,17 @@ export const make = Effect.gen(function* () {
       }
       if (profile?._tag === "K3RelayConnectionProfile" && Option.isSome(k3relayTunnels)) {
         yield* k3relayTunnels.value.close(profile.connectionId);
+      }
+      // 鍵を消すと、このホストから届く封筒は、端末で開けずに黙って捨てる。
+      if (profile?._tag === "K3RelayConnectionProfile" && Option.isSome(notificationKeys)) {
+        yield* notificationKeys.value.remove(profile.hostId).pipe(
+          Effect.catch((error) =>
+            Effect.logWarning("Could not delete the relay notification key.", {
+              environmentId,
+              error,
+            }),
+          ),
+        );
       }
       // The pairing's device key is useless without the pairing; the user pairs anew to return.
       if (profile?._tag === "K3RelayConnectionProfile" && Option.isSome(deviceKeys)) {

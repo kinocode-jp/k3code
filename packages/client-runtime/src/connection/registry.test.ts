@@ -55,6 +55,12 @@ import {
 import * as Persistence from "../platform/persistence.ts";
 import * as ConnectionProfileStore from "./profileStore.ts";
 import { K3RelayTunnels } from "../k3relay/tunnels.ts";
+import {
+  makeMemoryNotificationSecretVault,
+  makeNotificationKeyStore,
+  NotificationKeyStore,
+} from "../k3relay/notificationKeyStore.ts";
+import { rememberK3RelayNotificationSync } from "../k3relay/notify.ts";
 import * as EnvironmentRegistry from "./registry.ts";
 import {
   PullRequestRoutingPermissions,
@@ -2135,6 +2141,43 @@ describe("EnvironmentRegistry K3 relay profiles", () => {
         yield* registry.remove(relayTarget.environmentId);
         expect(yield* Ref.get(harness.closedTunnels)).toEqual([relayTarget.connectionId]);
       }).pipe(Effect.provide(harness.layer), Effect.scoped);
+    }),
+  );
+
+  it.effect("環境を外すと、つながっていれば通知の登録を取り下げ、端末の通知の鍵を消す", () =>
+    Effect.gen(function* () {
+      const vault = makeMemoryNotificationSecretVault();
+      const keys = makeNotificationKeyStore(vault);
+      const context = {
+        hostId: "h".repeat(32),
+        environmentId: relayTarget.environmentId,
+        hostLabel: null,
+      };
+      yield* keys.ensure(context);
+      yield* keys.ensure({ ...context, hostId: "other-host" });
+      const withdrawn = yield* Ref.make(0);
+      // 接続が開いたときに覚える同期（ここでは走らせない）と、取り下げ。
+      yield* rememberK3RelayNotificationSync(
+        relayTarget.connectionId,
+        Effect.void,
+        Ref.update(withdrawn, (count) => count + 1),
+      ).pipe(Effect.asVoid);
+      const harness = yield* makeHarness([relayTarget], [relayProfile(1_000)]);
+      yield* Effect.gen(function* () {
+        const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
+        yield* registry.remove(relayTarget.environmentId);
+      }).pipe(
+        Effect.provide(
+          harness.layer.pipe(Layer.provide(Layer.succeed(NotificationKeyStore, keys))),
+        ),
+        Effect.scoped,
+      );
+      expect(yield* Ref.get(withdrawn)).toBe(1);
+      // 外したホストの鍵だけを消す（ほかのホストの鍵と、その名前の対応は残る）。
+      expect([...vault.secrets.keys()].filter((name) => name.includes("host."))).toEqual([
+        "k3relay.notify.host.other-host",
+      ]);
+      expect(vault.secrets.size).toBe(2);
     }),
   );
 });

@@ -24,6 +24,7 @@ import * as ServerEnvironment from "../../environment/ServerEnvironment.ts";
 import type { AgentAwarenessThread } from "../../orchestration-v2/ProjectionStore.ts";
 import * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
 import * as ProjectService from "../../project/ProjectService.ts";
+import * as ServerSettingsService from "../../serverSettings.ts";
 import { forkParked } from "../../serverActivation.ts";
 import {
   resolveAgentAwarenessRelayActiveThreadIds,
@@ -165,15 +166,16 @@ interface ThrottleEntry {
   readonly attemptAt: number;
   /** 続けて届かなかった回数。やり直しの間隔を倍にしていく。 */
   readonly failures: number;
+  /** 続けて届け先が無かった回数。一時的な失敗や届いたときに 0 に戻す。 */
+  readonly unreachable: number;
   /** 届け先が無く、登録し直されるまで送らない。 */
   readonly parked: boolean;
 }
 
 /**
- * 端末ごとの間引き。前に届いたものと同じなら送らず（作業が続く間は ACTIVITY_REFRESH_MS ごとに
- * 送り直す）、違っても前回から最短の間隔がたつまで待つ。最短の間隔は、端末が多いほど広げる。
- * 一時的に届かなかった端末は、間隔を倍にしながらやり直す。届け先が無い端末は、数回だけ短く
- * やり直してから、登録し直されるまで止める。待たせた端末があるときは、次に見直す時刻を返す。
+ * 端末ごとの間引き。同じ状態は送らず（作業中は ACTIVITY_REFRESH_MS ごとに送り直す）、変わっても
+ * 最短の間隔（端末が多いほど広い）を待つ。一時的な失敗は間隔を倍にしてやり直し、続けて届け先が
+ * 無い端末は数回で止める（一時的な失敗を挟めば数え直す）。次に見直す時刻を返す。
  */
 export function makeActivityThrottle(input?: {
   readonly minIntervalMs?: number;
@@ -246,18 +248,20 @@ export function makeActivityThrottle(input?: {
           deliveredAt: now,
           attemptAt: now,
           failures: 0,
+          unreachable: 0,
           parked: false,
         });
         return null;
       }
       const last = sent.get(deviceId);
-      const failures = (last?.failures ?? 0) + 1;
+      const unreachable = outcome === "unreachable" ? (last?.unreachable ?? 0) + 1 : 0;
       const entry: ThrottleEntry = {
         identity: last?.identity ?? null,
         deliveredAt: last?.deliveredAt ?? null,
         attemptAt: now,
-        failures,
-        parked: outcome === "unreachable" && failures > ACTIVITY_UNREACHABLE_RETRIES,
+        failures: (last?.failures ?? 0) + 1,
+        unreachable,
+        parked: unreachable > ACTIVITY_UNREACHABLE_RETRIES,
       };
       sent.set(deviceId, entry);
       return entry.parked ? null : allowedAt(entry);
@@ -342,6 +346,7 @@ const make = Effect.gen(function* () {
   const threads = yield* ThreadManagement.ThreadManagementService;
   const projects = yield* ProjectService.ProjectService;
   const notifier = yield* RelayNotifier.RelayNotifier;
+  const settingsService = yield* ServerSettingsService.ServerSettingsService;
   const environmentId: EnvironmentId = yield* (yield* ServerEnvironment.ServerEnvironment)
     .getEnvironmentId;
   const startedAt = yield* Clock.currentTimeMillis;
@@ -480,6 +485,14 @@ const make = Effect.gen(function* () {
     yield* forkParked(
       Stream.runForEach(threads.streamDomainEvents, (event) =>
         shouldPublishAgentAwarenessEvent(event) ? enqueue : Effect.void,
+      ),
+    );
+    // ホストで K3 Relay や通知をオン・オフしたら、送り先を決め直す（オンにした端末へすぐ送る）。
+    yield* forkParked(
+      settingsService.streamChanges.pipe(
+        Stream.map(({ relay }) => `${relay.enabled}:${relay.notifications}:${relay.url}`),
+        Stream.changes,
+        Stream.runForEach(() => enqueue),
       ),
     );
     // 作業状況を望んで登録した端末（新しい端末や、オンにし直した端末）には、次の出来事を待たずに送る。

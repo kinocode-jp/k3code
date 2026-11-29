@@ -6,6 +6,8 @@ import type { RelayAgentActivityAggregateState } from "@t3tools/contracts/relay"
 import {
   AGENT_ACTIVITY_WIDGET_STALE_AFTER_MS,
   agentActivityWidgetTimeline,
+  RELAY_HOST_HIDE_AFTER_MS,
+  RELAY_HOST_STALE_AFTER_MS,
   relayHostsFromAppGroup,
   withRelayHosts,
 } from "./agentActivityWidgetTimeline";
@@ -90,7 +92,7 @@ describe("agentActivityWidgetTimeline", () => {
       thread: "thread-x",
     };
     const merged = withRelayHosts(timeline, [host]);
-    expect(merged).toHaveLength(2);
+    expect(merged).toHaveLength(3);
     for (const entry of merged) {
       expect(entry.props.coveredEnvironments).toEqual(["env-1"]);
       expect(entry.props.relayHosts).toEqual([host]);
@@ -101,6 +103,39 @@ describe("agentActivityWidgetTimeline", () => {
       agentActivityWidgetTimeline({ kind: "snapshot", aggregate: null }, now)[0]?.props.text
         ?.active["9"],
     ).toBe("9 active");
+  });
+
+  it("作業中のホストが古くなる時刻と行を消す時刻に、印を付けた描き直しの項目を足す", () => {
+    const timeline = agentActivityWidgetTimeline({ kind: "snapshot", aggregate: null }, now);
+    const busy = (env: string, ts: number) => ({
+      env,
+      label: env,
+      ts,
+      active: 1,
+      attention: 0,
+      phases: ["running"],
+      thread: "",
+    });
+    const hosts = [
+      busy("env-a", now - 1_000),
+      busy("env-b", now - 1_000),
+      // 古くなる時刻がもう過ぎたホストは、行を消す時刻だけ足す。
+      busy("env-c", now - RELAY_HOST_STALE_AFTER_MS - 1_000),
+      { ...busy("env-d", now + 60_000), active: 0 },
+    ];
+    const merged = withRelayHosts(timeline, hosts);
+    expect(merged.map((entry) => entry.date.getTime())).toEqual([
+      now,
+      now - RELAY_HOST_STALE_AFTER_MS - 1_000 + RELAY_HOST_HIDE_AFTER_MS,
+      now - 1_000 + RELAY_HOST_STALE_AFTER_MS,
+      now - 1_000 + RELAY_HOST_HIDE_AFTER_MS,
+    ]);
+    expect(merged[0]?.props.relayStaleEntry).toBeUndefined();
+    for (const entry of merged.slice(1)) {
+      expect(entry.props.relayStaleEntry).toBe(true);
+      expect(entry.props.relayHosts).toEqual(hosts);
+      expect(entry.props.subtitle).toBe(merged[0]?.props.subtitle);
+    }
   });
 
   it("拡張が App Group に書いたホストの状態を読み、形の合わないものと 0 件のホストは捨てる", () => {
