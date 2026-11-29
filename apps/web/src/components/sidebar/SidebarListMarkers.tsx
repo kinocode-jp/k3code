@@ -3,6 +3,7 @@ import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import type { ContextMenuSource } from "@t3tools/contracts";
 import { EllipsisIcon } from "lucide-react";
+import { useGT } from "gt-react";
 import { type ReactNode, useLayoutEffect } from "react";
 import { cn } from "~/lib/utils";
 import { useClientSettings } from "../../hooks/useSettings";
@@ -121,6 +122,8 @@ export function SidebarSectionHeader(props: {
   label: string;
   /** A muted trailing count. */
   count: number;
+  /** 閉じている間に隠れている件数。開いているスレッドは閉じても残るため、件数とは別に数える。 */
+  hiddenCount: number;
   className?: string;
   dragging?: boolean;
   isDropTarget?: boolean;
@@ -132,6 +135,7 @@ export function SidebarSectionHeader(props: {
   };
 }) {
   const { menu } = props;
+  const gt = useGT();
   const colored = useClientSettings((settings) => settings.sidebarSectionColorsEnabled);
   const shelf =
     props.marker === "working-header"
@@ -169,7 +173,13 @@ export function SidebarSectionHeader(props: {
                 "group-hover/shelf-header:invisible group-has-[[data-sidebar-action-for]:focus]/shelf-header:invisible pointer-coarse:me-7",
             )}
           >
-            {props.count}
+            {props.toggle.expanded
+              ? props.count
+              : props.hiddenCount > 0
+                ? gt("{count, plural, one {{count} hidden} other {{count} hidden}}", {
+                    count: props.hiddenCount,
+                  })
+                : gt("Closed", { $context: "collapsed sidebar section" })}
           </span>
         }
       >

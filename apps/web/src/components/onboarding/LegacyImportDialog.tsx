@@ -9,6 +9,7 @@ import { ClientSettingsPatch } from "@t3tools/contracts/settings";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { AsyncResult, type AtomRegistry } from "effect/reactivity";
+import { useNavigate } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 import { useContext, useEffect, useRef, useState } from "react";
 
@@ -16,6 +17,7 @@ import { isElectron } from "../../env";
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { updateClientSettings } from "../../hooks/useSettings";
 import { legacyImportRestart, legacyImportRun, legacyImportScan } from "../../state/legacyImport";
+import { previewBridge } from "../preview/previewBridge";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { Button } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";
@@ -137,9 +139,32 @@ export function LegacyImportDialog({
   const [unchecked, setUnchecked] = useState<ReadonlySet<LegacyImportKind>>(new Set());
   const [outcome, setOutcome] = useState<Outcome>({ _tag: "idle" });
   const restartAbortRef = useRef<AbortController | null>(null);
+  const navigate = useNavigate();
+  const [browserSignInsAvailable, setBrowserSignInsAvailable] = useState(false);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- aborts any pending restart wait when the dialog unmounts
   useEffect(() => () => restartAbortRef.current?.abort(), []);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- このデスクトップに T3 Code のアプリ内ブラウザの cookie があるかを、開くたびに読み直す
+  useEffect(() => {
+    if (!open || !previewBridge) return;
+    let cancelled = false;
+    void previewBridge
+      .listBrowserImportSources()
+      .then((sources) => {
+        if (cancelled) return;
+        const t3code = sources.find((source) => source.id === "t3code");
+        setBrowserSignInsAvailable(
+          t3code !== undefined &&
+            t3code.unavailable !== "notInstalled" &&
+            t3code.unavailable !== "unsupportedPlatform",
+        );
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [open]);
 
   const available = (scan?.items ?? []).filter((item) => item.available);
   const chosen = available.filter((item) => !unchecked.has(item.kind));
@@ -229,6 +254,35 @@ export function LegacyImportDialog({
   };
 
   const done = outcome._tag === "done" || outcome._tag === "restarting";
+
+  // ブラウザのログインはこのデスクトップで取り込むので、web やリモートの画面には出さない。
+  const browserSignIns =
+    previewBridge !== null &&
+    browserSignInsAvailable &&
+    !busy &&
+    !(outcome._tag === "done" && outcome.restartRequired) ? (
+      <div className="flex items-start justify-between gap-3 rounded-md border border-border/60 px-3 py-2.5">
+        <span className="flex min-w-0 flex-col">
+          <span className="text-sm text-foreground">{gt("Browser sign-ins")}</span>
+          <span className="text-xs text-muted-foreground">
+            {gt(
+              "Cookies from T3 Code's in-app browser are imported separately, into this app's default browser profile.",
+            )}
+          </span>
+        </span>
+        <Button
+          size="sm"
+          variant="outline"
+          className="shrink-0"
+          onClick={() => {
+            close();
+            void navigate({ to: "/settings/browser", search: { importFrom: "t3code" } });
+          }}
+        >
+          {gt("Import browser sign-ins")}
+        </Button>
+      </div>
+    ) : null;
 
   return (
     <Dialog
@@ -321,7 +375,10 @@ export function LegacyImportDialog({
                     : gt("Imported. Quit and reopen the app to finish bringing over your history.")}
               </p>
             ) : null}
+            {browserSignIns}
           </DialogPanel>
+        ) : browserSignIns !== null ? (
+          <DialogPanel>{browserSignIns}</DialogPanel>
         ) : null}
         <DialogFooter>
           {outcome._tag === "restarting" ? (

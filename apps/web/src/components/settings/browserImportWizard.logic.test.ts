@@ -21,6 +21,19 @@ describe("wizard target selection", () => {
     });
   });
 
+  it("starts on a listed preferred profile even when a new one could be created", () => {
+    const profiles = [
+      { id: "default", name: "Default" },
+      { id: "work", name: "Work" },
+    ];
+
+    expect(initialTargetSelection(true, profiles, "work")).toEqual({
+      kind: "existing",
+      profileId: "work",
+    });
+    expect(initialTargetSelection(true, profiles, "removed")).toEqual({ kind: "new" });
+  });
+
   it("rejects an existing target that is no longer listed", () => {
     expect(
       resolveWizardTarget({ kind: "existing", profileId: "removed" }, "generated", [

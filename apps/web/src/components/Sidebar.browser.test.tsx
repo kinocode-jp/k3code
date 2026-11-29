@@ -600,6 +600,65 @@ describe("対応済みの見出しメニュー", () => {
   });
 });
 
+// 開いているスレッドは閉じた区分にも残るので、1件だけだと閉じたことが見えなかった。
+describe("閉じた区分の見出し", () => {
+  it.each([
+    { routed: true, collapsed: "Closed" },
+    { routed: false, collapsed: "1 hidden" },
+  ])("閉じている間は隠れた件数を出す（開いている=$routed）", async ({ routed, collapsed }) => {
+    const activeProject = project("active");
+    const settled = makeThreadFixture({
+      environmentId: activeProject.environmentId,
+      projectId: activeProject.id,
+      id: ThreadId.make("settled-only"),
+      title: "Only settled thread",
+      settledOverride: "settled",
+      settledAt: "2026-01-01T00:00:00.000Z",
+    });
+    const threadRef = scopeThreadRef(settled.environmentId, settled.id);
+    localStorage.removeItem("k3code:sidebar:settled-expanded");
+    vi.mocked(readEnvironmentScope).mockReturnValue(true);
+    vi.mocked(useEnvironmentScope).mockReturnValue(true);
+    vi.mocked(readThreadShell).mockReturnValue(settled);
+    vi.mocked(useServerConfigs).mockReturnValue(
+      new Map([
+        [
+          activeProject.environmentId,
+          {
+            scratchWorkspaceRoot: null,
+            shellThreadFamilies: false,
+          } as unknown as EnvironmentServerConfig,
+        ],
+      ]),
+    );
+    vi.mocked(useConnectedEnvironmentIds).mockReturnValue([activeProject.environmentId]);
+    vi.mocked(useProjects).mockReturnValue([activeProject]);
+    vi.mocked(useQuietThreadShells).mockReturnValue([settled]);
+    vi.mocked(useThreadRouteTarget).mockReturnValue(routed ? { kind: "server", threadRef } : null);
+    vi.mocked(useHandleNewThread).mockReturnValue({
+      activeDraftThread: null,
+      activeThread: null,
+      defaultProjectRef: null,
+      defaultProjectFallbackReady: true,
+      handleNewThread: vi.fn().mockResolvedValue(null),
+      routeDraftId: null,
+      routeThreadRef: routed ? threadRef : null,
+    });
+    await using screen = await render(
+      <SidebarProvider>
+        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+      </SidebarProvider>,
+    );
+
+    const toggle = screen.getByTestId("sidebar-settled-shelf-toggle");
+    await expect.element(toggle).toHaveTextContent(`Settled${collapsed}`);
+    await act(() => (toggle.element() as HTMLButtonElement).click());
+    await expect.element(toggle).not.toHaveTextContent(collapsed);
+    expect(toggle.element().textContent).toBe("Settled1");
+    await act(() => (toggle.element() as HTMLButtonElement).click());
+  });
+});
+
 describe("区分のアイコン", () => {
   it.each([true, false])("受信箱より下の行のタイトル横に印を付ける（有効=%s）", async (enabled) => {
     using stack = new DisposableStack();
