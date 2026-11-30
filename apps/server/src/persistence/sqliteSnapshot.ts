@@ -26,7 +26,8 @@ const copy = async () => {
   if (database.prepare("PRAGMA auto_vacuum").get().auto_vacuum !== 0) {
     // VACUUM INTO と違い、バックアップは既存のファイルを上書きするので、先に新しく作れるかを確かめる。
     closeSync(openSync(workerData.snapshotPath, "wx"));
-    await backup(database, workerData.snapshotPath, { rate: -1 });
+    // 全ページを 1 回で写す。SQLite の -1 と同じ意味だが、新しい Node は負の rate を受け付けない。
+    await backup(database, workerData.snapshotPath, { rate: 0x7fffffff });
     return;
   }
   database.exec("PRAGMA auto_vacuum = INCREMENTAL");
