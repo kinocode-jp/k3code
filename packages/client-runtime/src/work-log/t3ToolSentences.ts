@@ -242,7 +242,7 @@ const T3_TOOL_SENTENCES: ReadonlyMap<string, T3ToolSentence> = new Map<string, T
     },
   ],
   [
-    "Create\nCreating\nCreated\nT3 threads",
+    "Create\nCreating\nCreated\nK3 threads",
     {
       detail: msg(
         "{status, select, inProgress {Creating K3 threads} completed {Created K3 threads} failed {Failed to create K3 threads} declined {Declined to create K3 threads} stopped {Stopped creating K3 threads} other {Creating K3 threads}}",
@@ -258,7 +258,7 @@ const T3_TOOL_SENTENCES: ReadonlyMap<string, T3ToolSentence> = new Map<string, T
     },
   ],
   [
-    "List\nListing\nListed\nT3 threads",
+    "List\nListing\nListed\nK3 threads",
     {
       detail: msg(
         "{status, select, inProgress {Listing K3 threads} completed {Listed K3 threads} failed {Failed to list K3 threads} declined {Declined to list K3 threads} stopped {Stopped listing K3 threads} other {Listing K3 threads}}",
@@ -682,7 +682,7 @@ const T3_TOOL_SENTENCES: ReadonlyMap<string, T3ToolSentence> = new Map<string, T
     },
   ],
   [
-    "Update\nUpdating\nUpdated\nT3 thread metadata",
+    "Update\nUpdating\nUpdated\nK3 thread metadata",
     {
       detail: msg(
         "{status, select, inProgress {Updating K3 thread metadata} completed {Updated K3 thread metadata} failed {Failed to update K3 thread metadata} declined {Declined to update K3 thread metadata} stopped {Stopped updating K3 thread metadata} other {Updating K3 thread metadata}}",

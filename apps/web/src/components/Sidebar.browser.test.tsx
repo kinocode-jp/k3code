@@ -600,6 +600,95 @@ describe("対応済みの見出しメニュー", () => {
   });
 });
 
+// 開いているスレッドは閉じた区分にも残るので、1件だけだと閉じたことが見えなかった。
+describe("閉じた区分の見出し", () => {
+  const SHELVES = {
+    settled: {
+      label: "Settled",
+      storageKey: "k3code:sidebar:settled-expanded",
+      fields: { settledOverride: "settled", settledAt: "2026-01-01T00:00:00.000Z" },
+    },
+    snoozed: {
+      label: "Snoozed",
+      storageKey: "k3code:sidebar:snoozed-expanded",
+      fields: { snoozedUntil: "2999-01-01T00:00:00.000Z" },
+    },
+  } as const;
+
+  async function renderShelf(shelf: keyof typeof SHELVES, count: 0 | 1, routed: boolean) {
+    const activeProject = project("active");
+    const thread = makeThreadFixture({
+      environmentId: activeProject.environmentId,
+      projectId: activeProject.id,
+      id: ThreadId.make(`${shelf}-only`),
+      title: `Only ${shelf} thread`,
+      ...(count === 0 ? {} : SHELVES[shelf].fields),
+    });
+    // 0 件のときは、区分の外に 1 件だけ置く（何もないと、一覧の代わりに空の案内が出る）。
+    const threads = [thread];
+    const threadRef = scopeThreadRef(thread.environmentId, thread.id);
+    localStorage.removeItem(SHELVES[shelf].storageKey);
+    vi.mocked(readEnvironmentScope).mockReturnValue(true);
+    vi.mocked(useEnvironmentScope).mockReturnValue(true);
+    vi.mocked(readThreadShell).mockReturnValue(thread);
+    vi.mocked(useServerConfigs).mockReturnValue(
+      new Map([
+        [
+          activeProject.environmentId,
+          {
+            scratchWorkspaceRoot: null,
+            shellThreadFamilies: false,
+          } as unknown as EnvironmentServerConfig,
+        ],
+      ]),
+    );
+    vi.mocked(useConnectedEnvironmentIds).mockReturnValue([activeProject.environmentId]);
+    vi.mocked(useProjects).mockReturnValue([activeProject]);
+    vi.mocked(useQuietThreadShells).mockReturnValue(threads);
+    vi.mocked(useThreadRouteTarget).mockReturnValue(routed ? { kind: "server", threadRef } : null);
+    vi.mocked(useHandleNewThread).mockReturnValue({
+      activeDraftThread: null,
+      activeThread: null,
+      defaultProjectRef: null,
+      defaultProjectFallbackReady: true,
+      handleNewThread: vi.fn().mockResolvedValue(null),
+      routeDraftId: null,
+      routeThreadRef: routed ? threadRef : null,
+    });
+    return render(
+      <SidebarProvider>
+        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+      </SidebarProvider>,
+    );
+  }
+
+  it.each([
+    { shelf: "settled", routed: true, collapsed: "Closed" },
+    { shelf: "settled", routed: false, collapsed: "1 hidden" },
+    { shelf: "snoozed", routed: true, collapsed: "Closed" },
+    { shelf: "snoozed", routed: false, collapsed: "1 hidden" },
+  ] as const)(
+    "閉じている間は隠れた件数を出す（$shelf、開いている=$routed）",
+    async ({ shelf, routed, collapsed }) => {
+      await using screen = await renderShelf(shelf, 1, routed);
+      const { label } = SHELVES[shelf];
+      const toggle = screen.getByTestId(`sidebar-${shelf}-shelf-toggle`);
+      await expect.element(toggle).toHaveTextContent(`${label}${collapsed}`);
+      await act(() => (toggle.element() as HTMLButtonElement).click());
+      await expect.element(toggle).not.toHaveTextContent(collapsed);
+      expect(toggle.element().textContent).toBe(`${label}1`);
+      await act(() => (toggle.element() as HTMLButtonElement).click());
+    },
+  );
+
+  it("空の区分は、閉じていても 0 と出す", async () => {
+    await using screen = await renderShelf("settled", 0, false);
+    const toggle = screen.getByTestId("sidebar-settled-shelf-toggle");
+    await expect.element(toggle).toHaveTextContent("Settled0");
+    expect(toggle.element().textContent).toBe("Settled0");
+  });
+});
+
 describe("区分のアイコン", () => {
   it.each([true, false])("受信箱より下の行のタイトル横に印を付ける（有効=%s）", async (enabled) => {
     using stack = new DisposableStack();

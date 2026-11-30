@@ -13,6 +13,7 @@ const BROWSER_IMPORT_SOURCE_IDS = [
   "firefox",
   "zen",
   "safari",
+  "t3code",
 ] as const;
 
 export const BrowserImportSourceId = Schema.Literals(BROWSER_IMPORT_SOURCE_IDS);

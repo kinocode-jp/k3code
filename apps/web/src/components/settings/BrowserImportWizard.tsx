@@ -47,6 +47,8 @@ interface BrowserImportWizardProps {
   readonly destinationEnvironmentName: string;
   readonly targetProfiles: ReadonlyArray<WizardTargetProfile>;
   readonly canCreateProfile: boolean;
+  /** 取り込み先として最初に選んでおく既存のプロファイル。 */
+  readonly initialTargetProfileId?: string | undefined;
   readonly onImport: (input: {
     readonly sourceProfileDirectory: string;
     readonly target: WizardTarget;
@@ -62,6 +64,7 @@ export function BrowserImportWizard({
   destinationEnvironmentName,
   targetProfiles,
   canCreateProfile,
+  initialTargetProfileId,
   onImport,
   onRefreshSource,
   onOpenFullDiskAccessSettings,
@@ -75,7 +78,7 @@ export function BrowserImportWizard({
     () => initialSource.profiles[0]?.directory ?? "",
   );
   const [target, setTarget] = useState<WizardTargetSelection>(() =>
-    initialTargetSelection(canCreateProfile, targetProfiles),
+    initialTargetSelection(canCreateProfile, targetProfiles, initialTargetProfileId),
   );
   const [targetError, setTargetError] = useState<string>();
   const newProfileId = useRef(`profile-${randomUUID()}`);

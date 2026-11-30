@@ -33,6 +33,7 @@ import {
   isBuiltInBrowserProfileId,
   resolveBrowserProfiles,
   type BrowserImportSource,
+  type BrowserImportSourceId,
   type PreviewAppearancePreference,
   type PreviewViewportSetting,
 } from "@t3tools/contracts";
@@ -41,7 +42,7 @@ import { isValidSearchUrlTemplate } from "@t3tools/shared/preview";
 import { PREVIEW_VIEWPORT_PRESETS } from "@t3tools/shared/previewViewport";
 import { MoreVertical, Plus as PlusIcon } from "lucide-react";
 import * as Schema from "effect/Schema";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { m as resolveNow, type MessageResolver } from "../../i18n/messages";
 
@@ -128,6 +129,9 @@ type BrowserProfileDataBridge = Pick<
   NonNullable<typeof previewBridge>,
   "clearCookies" | "clearCache"
 >;
+
+const isImportableSource = (source: BrowserImportSource) =>
+  source.unavailable !== "notInstalled" && source.unavailable !== "unsupportedPlatform";
 
 export interface ServerProfileData {
   readonly environmentIds: ReadonlyArray<EnvironmentId>;
@@ -1180,7 +1184,19 @@ function BrowserAutoShowFloatingPreviewSetting({ disabled }: { readonly disabled
   );
 }
 
-function BrowserProfilesSetting({ disabled }: { readonly disabled: boolean }) {
+/** ほかの画面からのリンクで、取り込み元を選んだ状態のウィザードを開くための指定。 */
+export interface BrowserImportRequest {
+  readonly sourceId: BrowserImportSourceId;
+  readonly onHandled: () => void;
+}
+
+function BrowserProfilesSetting({
+  disabled,
+  importRequest,
+}: {
+  readonly disabled: boolean;
+  readonly importRequest?: BrowserImportRequest | undefined;
+}) {
   const searchableSetting = useSearchableSetting();
   const gt = useGT();
   const userProfiles = useClientSettings((settings) => settings.browserProfiles);
@@ -1206,6 +1222,7 @@ function BrowserProfilesSetting({ disabled }: { readonly disabled: boolean }) {
     readonly source: BrowserImportSource;
     readonly environmentId: EnvironmentId;
     readonly environmentName: string;
+    readonly targetProfileId?: string;
   } | null>(null);
   const [profilePendingRemoval, setProfilePendingRemoval] = useState<BrowserProfile | null>(null);
   const [profilePendingClear, setProfilePendingClear] = useState<BrowserProfile | null>(null);
@@ -1234,6 +1251,7 @@ function BrowserProfilesSetting({ disabled }: { readonly disabled: boolean }) {
     serverProfileData.environmentIds.length,
   );
   const importInFlightRef = useRef(false);
+  const handledImportRequestRef = useRef<BrowserImportSourceId | null>(null);
   const [importInFlight, setImportInFlight] = useState(false);
   const profileWritesDisabled = disabled || !settingsHydrated;
 
@@ -1326,10 +1344,7 @@ function BrowserProfilesSetting({ disabled }: { readonly disabled: boolean }) {
     setProfilePendingRemoval(null);
   };
 
-  const importableSources = (sources ?? []).filter(
-    (source) =>
-      source.unavailable !== "notInstalled" && source.unavailable !== "unsupportedPlatform",
-  );
+  const importableSources = (sources ?? []).filter(isImportableSource);
 
   const loadSources = () => {
     if (!previewBridge) return;
@@ -1379,6 +1394,54 @@ function BrowserProfilesSetting({ disabled }: { readonly disabled: boolean }) {
   };
 
   const atProfileLimit = userProfiles.length >= BROWSER_PROFILE_MAX_COUNT;
+
+  const requestedSourceId = importRequest?.sourceId;
+  const onImportRequestHandled = importRequest?.onHandled;
+  const primaryEnvironmentId = primaryEnvironment?.environmentId ?? null;
+  const primaryEnvironmentLabel = primaryEnvironment?.label ?? null;
+  const importRequestReady =
+    previewBridge !== null &&
+    settingsHydrated &&
+    primaryEnvironmentId !== null &&
+    cookieImportDenial === undefined;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- リンクで指定された取り込み元を、デスクトップから読み直してウィザードで開く
+  useEffect(() => {
+    if (requestedSourceId === undefined) {
+      handledImportRequestRef.current = null;
+      return;
+    }
+    if (!importRequestReady || !previewBridge || primaryEnvironmentId === null) return;
+    if (handledImportRequestRef.current === requestedSourceId) return;
+    handledImportRequestRef.current = requestedSourceId;
+    // 一度だけ開くよう、リンクの指定はすぐに消す。
+    onImportRequestHandled?.();
+    void previewBridge
+      .listBrowserImportSources()
+      .then((latest) => {
+        setSources(latest);
+        const source = latest.find((candidate) => candidate.id === requestedSourceId);
+        if (source === undefined || !isImportableSource(source)) return;
+        setImportSession({
+          source,
+          environmentId: primaryEnvironmentId,
+          environmentName: resolveEnvironmentOptionLabel({
+            isPrimary: true,
+            environmentId: primaryEnvironmentId,
+            runtimeLabel: primaryEnvironmentLabel,
+          }),
+          targetProfileId: resolvedDefaultId,
+        });
+      })
+      .catch(() => undefined);
+  }, [
+    importRequestReady,
+    requestedSourceId,
+    primaryEnvironmentId,
+    primaryEnvironmentLabel,
+    resolvedDefaultId,
+    onImportRequestHandled,
+    handledImportRequestRef,
+  ]);
 
   return (
     <SettingsRow
@@ -1658,6 +1721,7 @@ function BrowserProfilesSetting({ disabled }: { readonly disabled: boolean }) {
           destinationEnvironmentName={importSession.environmentName}
           targetProfiles={listedProfiles.map((profile) => ({ id: profile.id, name: profile.name }))}
           canCreateProfile={settingsHydrated && !atProfileLimit}
+          initialTargetProfileId={importSession.targetProfileId}
           onImport={(input) =>
             runWizardImport(importSession.source, importSession.environmentId, input)
           }
@@ -1685,7 +1749,11 @@ function BrowserProfilesSetting({ disabled }: { readonly disabled: boolean }) {
   );
 }
 
-export function BrowserSettingsPanel() {
+export function BrowserSettingsPanel({
+  importRequest,
+}: {
+  readonly importRequest?: BrowserImportRequest | undefined;
+} = {}) {
   const searchableSetting = useSearchableSetting();
   const gt = useGT();
   const desktopOnly = !isElectron;
@@ -1698,7 +1766,7 @@ export function BrowserSettingsPanel() {
       </SettingsSection>
       <SettingsSection id="browser" title={gt("Browsing")}>
         <SettingsUnavailableGroup message={desktopOnlyMessage}>
-          <BrowserProfilesSetting disabled={desktopOnly} />
+          <BrowserProfilesSetting disabled={desktopOnly} importRequest={importRequest} />
           <BrowserLinkTargetSetting disabled={desktopOnly} />
           <BrowserAutoShowFloatingPreviewSetting disabled={desktopOnly} />
         </SettingsUnavailableGroup>

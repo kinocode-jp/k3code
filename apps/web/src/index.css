@@ -173,6 +173,8 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
     -apple-system, BlinkMacSystemFont, "Inter Variable", "Segoe UI", system-ui, sans-serif;
   --font-mono:
     ui-monospace, "SF Mono", "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;
+  /* アプリのアイコンと同じ青。テーマで変えない。 */
+  --color-brand: #165ef0;
 }
 
 @theme inline {
