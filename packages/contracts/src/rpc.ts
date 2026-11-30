@@ -140,6 +140,8 @@ import {
 } from "./agentSessions.ts";
 import {
   LegacyImportError,
+  LegacyImportProgress,
+  LegacyImportProgressInput,
   LegacyImportRestartInput,
   LegacyImportRestartResult,
   LegacyImportRunInput,
@@ -537,6 +539,7 @@ export const WS_METHODS = {
   legacyImportScan: "legacyImport.scan",
   legacyImportRun: "legacyImport.run",
   legacyImportRestart: "legacyImport.restart",
+  legacyImportSubscribeProgress: "legacyImport.subscribeProgress",
   assetsCreateUrl: "assets.createUrl",
   assetsPersistChatAttachments: "assets.persistChatAttachments",
   attachmentsCreateUploadUrl: "attachments.createUploadUrl",
@@ -1814,6 +1817,14 @@ const WsLegacyImportRunRpc = Rpc.make(WS_METHODS.legacyImportRun, {
   error: Schema.Union([LegacyImportError, EnvironmentAuthorizationError]),
 });
 
+// Null while no import runs, so a dialog opened mid-import still sees how far it got.
+const WsLegacyImportSubscribeProgressRpc = Rpc.make(WS_METHODS.legacyImportSubscribeProgress, {
+  payload: LegacyImportProgressInput,
+  success: Schema.NullOr(LegacyImportProgress),
+  error: EnvironmentAuthorizationError,
+  stream: true,
+});
+
 const WsLegacyImportRestartRpc = Rpc.make(WS_METHODS.legacyImportRestart, {
   payload: LegacyImportRestartInput,
   success: LegacyImportRestartResult,
@@ -2782,6 +2793,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsLegacyImportScanRpc,
   WsLegacyImportRunRpc,
   WsLegacyImportRestartRpc,
+  WsLegacyImportSubscribeProgressRpc,
   WsAssetsCreateUrlRpc,
   WsAssetsPersistChatAttachmentsRpc,
   WsAttachmentsCreateUploadUrlRpc,

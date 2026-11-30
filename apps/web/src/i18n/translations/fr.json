@@ -13125,5 +13125,19 @@
   "d31fad30d9ae6fcd": "Continuer dans un nouveau fil",
   "5196aa18d9e4a061": "Poursuit ce fil avec moins de jetons",
   "dacae54602a07d9c": "Impossible de continuer dans un nouveau fil",
-  "127c7d67711f57cf": "Le nouveau fil a été créé, mais ses données n’ont pas atteint ce client. Reconnectez-vous et ouvrez-le depuis la barre latérale."
+  "127c7d67711f57cf": "Le nouveau fil a été créé, mais ses données n’ont pas atteint ce client. Reconnectez-vous et ouvrez-le depuis la barre latérale.",
+  "276982e0c34aa4c8": "Démarrage de l’importation…",
+  "ba78d93661f45a24": "Importation des paramètres des fournisseurs…",
+  "77daf9e10c9327ca": "Importation des paramètres et des raccourcis clavier…",
+  "65b73820b5d504d0": "Copie de l’historique…",
+  "b00a56c18698310f": "Copie de l’historique : {done} sur {total} Mo",
+  "7bc28068f4cab6ea": "Copie des pièces jointes…",
+  "36f2516f94b86e36": "Copie des pièces jointes : {done} sur {total}",
+  "0dec6bac1693d33c": "Progression de l’importation",
+  "1bd929d1da3f9c75": "{time} écoulé",
+  "d34bb495a96af36c": "Moins d’une minute restante",
+  "fb8bbee4450b9493": "{count, plural, one {Environ {count} minute restante} other {Environ {count} minutes restantes}}",
+  "2e3e4e76321b7d8e": "Gardez l’application ouverte jusqu’à la fin de l’importation.",
+  "e917d02efcff3f80": "La copie prend moins d’une minute.",
+  "e9cf86dc28a03a40": "{count, plural, one {La copie prend environ {count} minute.} other {La copie prend environ {count} minutes.}}"
 }

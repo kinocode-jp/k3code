@@ -13143,5 +13143,19 @@
   "d31fad30d9ae6fcd": "Continue in new thread",
   "5196aa18d9e4a061": "Continues this thread with fewer tokens",
   "dacae54602a07d9c": "Could not continue in a new thread",
-  "127c7d67711f57cf": "The new thread was created, but its data did not reach this client. Reconnect and open it from the sidebar."
+  "127c7d67711f57cf": "The new thread was created, but its data did not reach this client. Reconnect and open it from the sidebar.",
+  "276982e0c34aa4c8": "Starting the import…",
+  "ba78d93661f45a24": "Importing provider settings…",
+  "77daf9e10c9327ca": "Importing settings and keyboard shortcuts…",
+  "65b73820b5d504d0": "Copying history…",
+  "b00a56c18698310f": "Copying history: {done} of {total} MB",
+  "7bc28068f4cab6ea": "Copying attachments…",
+  "36f2516f94b86e36": "Copying attachments: {done} of {total}",
+  "0dec6bac1693d33c": "Import progress",
+  "1bd929d1da3f9c75": "{time} elapsed",
+  "d34bb495a96af36c": "Less than a minute left",
+  "fb8bbee4450b9493": "{count, plural, one {About {count} minute left} other {About {count} minutes left}}",
+  "2e3e4e76321b7d8e": "Keep the app open until the import finishes.",
+  "e917d02efcff3f80": "Copying takes less than a minute.",
+  "e9cf86dc28a03a40": "{count, plural, one {Copying takes about {count} minute.} other {Copying takes about {count} minutes.}}"
 }

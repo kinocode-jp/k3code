@@ -6,7 +6,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 
-import { snapshotSqliteDatabase } from "./sqliteSnapshot.ts";
+import { estimateSqliteSnapshot, snapshotSqliteDatabase } from "./sqliteSnapshot.ts";
 
 const createDatabase = (file: string, autoVacuum: "NONE" | "INCREMENTAL") => {
   const database = new NodeSqlite.DatabaseSync(file);
@@ -55,6 +55,44 @@ it.layer(NodeServices.layer)("snapshotSqliteDatabase", (it) => {
           autoVacuum: autoVacuum === "NONE" ? 0 : 2,
         });
       }),
+  );
+
+  it.effect("keeps every committed row while another connection writes to the source", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const dir = yield* fs.makeTempDirectoryScoped({ prefix: "k3-snapshot-" });
+      const source = path.join(dir, "source.sqlite");
+      const snapshot = path.join(dir, "snapshot.sqlite");
+      createDatabase(source, "INCREMENTAL");
+      const writer = new NodeSqlite.DatabaseSync(source);
+      writer.exec("PRAGMA journal_mode = WAL");
+      writer.exec("INSERT INTO notes VALUES ('committed')");
+      writer.exec("BEGIN");
+      writer.exec("INSERT INTO notes VALUES ('uncommitted')");
+
+      yield* snapshotSqliteDatabase(source, snapshot).pipe(
+        Effect.ensuring(Effect.sync(() => writer.close())),
+      );
+
+      assert.deepEqual(inspect(snapshot).notes, ["kept", "committed"]);
+    }),
+  );
+
+  it.effect("estimates the copy's size, compacting only files without auto_vacuum", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const dir = yield* fs.makeTempDirectoryScoped({ prefix: "k3-snapshot-" });
+      for (const autoVacuum of ["NONE", "INCREMENTAL"] as const) {
+        const source = path.join(dir, `${autoVacuum}.sqlite`);
+        createDatabase(source, autoVacuum);
+        const estimate = estimateSqliteSnapshot(source);
+        assert.equal(estimate.compacts, autoVacuum === "NONE");
+        assert.isAbove(estimate.bytes, 0);
+        assert.isAtMost(estimate.bytes, Number((yield* fs.stat(source)).size));
+      }
+    }),
   );
 
   it.effect("lets the event loop run while it copies", () =>

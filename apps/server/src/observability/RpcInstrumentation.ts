@@ -213,6 +213,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.legacyImportScan]: "workspace",
   [WS_METHODS.legacyImportRun]: "workspace",
   [WS_METHODS.legacyImportRestart]: "server",
+  [WS_METHODS.legacyImportSubscribeProgress]: "workspace",
   [WS_METHODS.assetsCreateUrl]: "workspace",
   [WS_METHODS.assetsPersistChatAttachments]: "orchestration",
   [WS_METHODS.attachmentsCreateUploadUrl]: "workspace",

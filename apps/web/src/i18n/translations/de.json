@@ -13128,5 +13128,19 @@
   "d31fad30d9ae6fcd": "In neuem Thread fortsetzen",
   "5196aa18d9e4a061": "Setzt diesen Thread mit weniger Tokens fort",
   "dacae54602a07d9c": "Fortsetzen in neuem Thread nicht möglich",
-  "127c7d67711f57cf": "Der neue Thread wurde erstellt, aber seine Daten haben diesen Client nicht erreicht. Verbinde dich neu und öffne ihn über die Seitenleiste."
+  "127c7d67711f57cf": "Der neue Thread wurde erstellt, aber seine Daten haben diesen Client nicht erreicht. Verbinde dich neu und öffne ihn über die Seitenleiste.",
+  "276982e0c34aa4c8": "Import wird gestartet…",
+  "ba78d93661f45a24": "Anbietereinstellungen werden importiert…",
+  "77daf9e10c9327ca": "Einstellungen und Tastenkürzel werden importiert…",
+  "65b73820b5d504d0": "Verlauf wird kopiert…",
+  "b00a56c18698310f": "Verlauf wird kopiert: {done} von {total} MB",
+  "7bc28068f4cab6ea": "Anhänge werden kopiert…",
+  "36f2516f94b86e36": "Anhänge werden kopiert: {done} von {total}",
+  "0dec6bac1693d33c": "Importfortschritt",
+  "1bd929d1da3f9c75": "{time} vergangen",
+  "d34bb495a96af36c": "Weniger als eine Minute verbleibend",
+  "fb8bbee4450b9493": "{count, plural, one {Noch etwa {count} Minute} other {Noch etwa {count} Minuten}}",
+  "2e3e4e76321b7d8e": "Lass die App geöffnet, bis der Import abgeschlossen ist.",
+  "e917d02efcff3f80": "Das Kopieren dauert weniger als eine Minute.",
+  "e9cf86dc28a03a40": "{count, plural, one {Das Kopieren dauert etwa {count} Minute.} other {Das Kopieren dauert etwa {count} Minuten.}}"
 }

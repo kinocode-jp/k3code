@@ -13125,5 +13125,19 @@
   "d31fad30d9ae6fcd": "Continuar em uma nova conversa",
   "5196aa18d9e4a061": "Continua esta conversa usando menos tokens",
   "dacae54602a07d9c": "Não foi possível continuar em uma nova conversa",
-  "127c7d67711f57cf": "A nova conversa foi criada, mas os dados dela não chegaram a este cliente. Reconecte e abra-a pela barra lateral."
+  "127c7d67711f57cf": "A nova conversa foi criada, mas os dados dela não chegaram a este cliente. Reconecte e abra-a pela barra lateral.",
+  "276982e0c34aa4c8": "Iniciando a importação…",
+  "ba78d93661f45a24": "Importando as configurações dos provedores…",
+  "77daf9e10c9327ca": "Importando as configurações e os atalhos de teclado…",
+  "65b73820b5d504d0": "Copiando o histórico…",
+  "b00a56c18698310f": "Copiando o histórico: {done} de {total} MB",
+  "7bc28068f4cab6ea": "Copiando os anexos…",
+  "36f2516f94b86e36": "Copiando os anexos: {done} de {total}",
+  "0dec6bac1693d33c": "Progresso da importação",
+  "1bd929d1da3f9c75": "{time} decorrido",
+  "d34bb495a96af36c": "Falta menos de um minuto",
+  "fb8bbee4450b9493": "{count, plural, one {Falta cerca de {count} minuto} other {Faltam cerca de {count} minutos}}",
+  "2e3e4e76321b7d8e": "Mantenha o app aberto até a importação terminar.",
+  "e917d02efcff3f80": "A cópia leva menos de um minuto.",
+  "e9cf86dc28a03a40": "{count, plural, one {A cópia leva cerca de {count} minuto.} other {A cópia leva cerca de {count} minutos.}}"
 }

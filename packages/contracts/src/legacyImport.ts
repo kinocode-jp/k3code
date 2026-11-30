@@ -14,6 +14,8 @@ export const LegacyImportItem = Schema.Struct({
   // Provider instances for "providers"; bytes of the database for "sessions".
   count: Schema.optionalKey(NonNegativeInt),
   sizeBytes: Schema.optionalKey(NonNegativeInt),
+  // A rough figure for this machine's disk, so a multi-gigabyte history does not look stuck.
+  estimatedSeconds: Schema.optionalKey(NonNegativeInt),
 });
 export type LegacyImportItem = typeof LegacyImportItem.Type;
 
@@ -40,6 +42,26 @@ export const LegacyImportRunResult = Schema.Struct({
   clientSettings: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown)),
 });
 export type LegacyImportRunResult = typeof LegacyImportRunResult.Type;
+
+export const LegacyImportStep = Schema.Literals([
+  "providers",
+  "settings",
+  "history",
+  "attachments",
+]);
+export type LegacyImportStep = typeof LegacyImportStep.Type;
+
+export const LegacyImportProgressInput = Schema.Struct({});
+export type LegacyImportProgressInput = typeof LegacyImportProgressInput.Type;
+
+export const LegacyImportProgress = Schema.Struct({
+  step: LegacyImportStep,
+  // Bytes written for "history", files for "attachments". `total` is absent while unknown.
+  done: NonNegativeInt,
+  total: Schema.optionalKey(NonNegativeInt),
+  startedAtMs: NonNegativeInt,
+});
+export type LegacyImportProgress = typeof LegacyImportProgress.Type;
 
 export const LegacyImportRestartInput = Schema.Struct({});
 export type LegacyImportRestartInput = typeof LegacyImportRestartInput.Type;

@@ -3,10 +3,13 @@ import * as NodeSqlite from "node:sqlite";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import type { LegacyImportProgress } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as Stream from "effect/Stream";
 
 import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -183,8 +186,25 @@ it.layer(layer)("LegacyImport", (it) => {
         ],
       );
       assert.equal(scan.items.find((item) => item.kind === "providers")?.count, 1);
+      assert.isDefined(scan.items.find((item) => item.kind === "sessions")?.estimatedSeconds);
 
+      const seen: Array<LegacyImportProgress | null> = [];
+      const watcher = yield* importer.progress.pipe(
+        Stream.runForEach((progress) => Effect.sync(() => seen.push(progress))),
+        Effect.forkChild,
+      );
+      yield* Effect.yieldNow;
       const result = yield* importer.run({ kinds: ["settings", "providers", "sessions"] });
+      yield* Effect.yieldNow;
+      yield* Fiber.interrupt(watcher);
+      assert.isNull(seen[0]);
+      assert.isNull(seen.at(-1));
+      assert.includeMembers(
+        seen.flatMap((progress) => (progress === null ? [] : [progress.step])),
+        ["providers", "settings", "history"],
+      );
+      const history = seen.find((progress) => progress?.step === "history");
+      assert.isAbove(history?.total ?? 0, 0);
       assert.deepEqual([...result.applied].sort(), ["providers", "sessions", "settings"]);
       assert.isTrue(result.restartRequired);
       assert.equal(result.clientSettings?.chatWidth, "wide");
