@@ -7,10 +7,12 @@ import {
   ServerSettingsPatch,
   type LegacyImportItem,
   type LegacyImportKind,
+  type LegacyImportProgress,
   type LegacyImportRunInput,
   type LegacyImportRunResult,
   type LegacyImportScanResult,
 } from "@t3tools/contracts";
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
@@ -20,11 +22,13 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
+import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 
 import * as ServerConfig from "../config.ts";
 import * as DatabaseStorage from "../persistence/DatabaseStorage.ts";
-import { snapshotSqliteDatabase } from "../persistence/sqliteSnapshot.ts";
+import { estimateSqliteSnapshot, snapshotSqliteDatabase } from "../persistence/sqliteSnapshot.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import {
   DATABASE_FILENAME,
@@ -32,6 +36,11 @@ import {
   STAGING_DIRNAME,
   tableColumns,
 } from "./stagedImport.ts";
+
+// 見積もりの目安。ページをそのまま写すときと、VACUUM INTO で詰め直すときの、遅めのディスクでの速さ。
+const COPY_BYTES_PER_SECOND = 40 * 1024 * 1024;
+const COMPACT_BYTES_PER_SECOND = 12 * 1024 * 1024;
+const PROGRESS_INTERVAL = Duration.millis(500);
 
 /** The home directory of the T3 Code this app was forked from. */
 const LEGACY_HOME_DIRNAME = ".t3";
@@ -90,6 +99,8 @@ export class LegacyImport extends Context.Service<
     ) => Effect.Effect<LegacyImportRunResult, LegacyImportError>;
     /** Stops this server so its supervisor starts it again, which applies staged sessions. */
     readonly restart: Effect.Effect<boolean>;
+    /** The running import's step, or null while none runs. */
+    readonly progress: Stream.Stream<LegacyImportProgress | null>;
   }
 >()("t3/legacyImport/LegacyImport") {}
 
@@ -162,6 +173,12 @@ const make = Effect.gen(function* () {
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const restart = yield* DatabaseStorage.ServerRestart;
   const home = yield* HostProcess.HomeDirectory;
+  const progressRef = yield* SubscriptionRef.make<LegacyImportProgress | null>(null);
+  let startedAtMs = 0;
+  const report = (
+    step: LegacyImportProgress["step"],
+    counts: { readonly done: number; readonly total?: number } = { done: 0 },
+  ) => SubscriptionRef.set(progressRef, { step, ...counts, startedAtMs });
 
   const sourceDir = path.join(home, LEGACY_HOME_DIRNAME, "userdata");
   const sourceFile = (name: string) => path.join(sourceDir, name);
@@ -208,6 +225,12 @@ const make = Effect.gen(function* () {
       (name) => exists(sourceFile(name)),
     )).some(Boolean);
     const databaseInfo = yield* fs.stat(sourceFile(DATABASE_FILENAME)).pipe(Effect.option);
+    const estimate = Option.isSome(databaseInfo)
+      ? yield* Effect.try({
+          try: () => estimateSqliteSnapshot(sourceFile(DATABASE_FILENAME)),
+          catch: (cause) => new LegacyImportError({ operation: "scan", cause }),
+        }).pipe(Effect.option)
+      : Option.none();
     const items: Array<LegacyImportItem> = [
       { kind: "settings", available: settingsAvailable },
       { kind: "providers", available: providerCount > 0, count: providerCount },
@@ -215,6 +238,14 @@ const make = Effect.gen(function* () {
         kind: "sessions",
         available: Option.isSome(databaseInfo),
         ...(Option.isSome(databaseInfo) ? { sizeBytes: Number(databaseInfo.value.size) } : {}),
+        ...(Option.isSome(estimate)
+          ? {
+              estimatedSeconds: Math.ceil(
+                estimate.value.bytes /
+                  (estimate.value.compacts ? COMPACT_BYTES_PER_SECOND : COPY_BYTES_PER_SECOND),
+              ),
+            }
+          : {}),
       },
     ];
     return { sourceDir, items, sessionsStaged, canRestart };
@@ -290,7 +321,23 @@ const make = Effect.gen(function* () {
         "The T3 Code data is newer than this app. Update this app first.",
       );
     }
-    yield* snapshotSqliteDatabase(source, partialDatabase).pipe(Effect.mapError(sessionsError));
+    const total = yield* Effect.try({
+      try: () => estimateSqliteSnapshot(source).bytes,
+      catch: sessionsError,
+    });
+    yield* report("history", { done: 0, total });
+    // VACUUM INTO もバックアップも途中経過を返さないので、書きかけのファイルの大きさで測る。
+    const watchCopy = fs.stat(partialDatabase).pipe(
+      Effect.map((info) => Number(info.size)),
+      Effect.orElseSucceed(() => 0),
+      Effect.flatMap((written) => report("history", { done: Math.min(written, total), total })),
+      Effect.delay(PROGRESS_INTERVAL),
+      Effect.forever,
+    );
+    yield* snapshotSqliteDatabase(source, partialDatabase).pipe(
+      Effect.raceFirst(watchCopy),
+      Effect.mapError(sessionsError),
+    );
     const now = DateTime.formatIso(yield* DateTime.now);
     const refusal = yield* Effect.try({
       try: () => prepareCopiedDatabase({ copyPath: partialDatabase, livePath: config.dbPath, now }),
@@ -302,7 +349,8 @@ const make = Effect.gen(function* () {
     const sourceAttachments = sourceFile("attachments");
     if (yield* exists(sourceAttachments)) {
       const entries = yield* fs.readDirectory(sourceAttachments, { recursive: true });
-      for (const entry of entries) {
+      for (const [index, entry] of entries.entries()) {
+        yield* report("attachments", { done: index, total: entries.length });
         const from = path.join(sourceAttachments, entry);
         const to = path.join(config.attachmentsDir, entry);
         if ((yield* fs.stat(from)).type !== "File" || (yield* exists(to))) continue;
@@ -328,24 +376,29 @@ const make = Effect.gen(function* () {
     const kinds = new Set<LegacyImportKind>(input.kinds);
     const applied: Array<LegacyImportKind> = [];
     let clientSettings: Record<string, unknown> | undefined;
-    // Providers first: model preferences in settings may name their instances.
-    if (kinds.has("providers")) {
-      yield* importProviders;
-      applied.push("providers");
-    }
-    if (kinds.has("settings")) {
-      clientSettings = yield* importSettings;
-      applied.push("settings");
-    }
-    if (kinds.has("sessions")) {
-      yield* stageSessions;
-      applied.push("sessions");
-    }
-    return {
-      applied,
-      restartRequired: kinds.has("sessions"),
-      ...(clientSettings === undefined ? {} : { clientSettings }),
-    } satisfies LegacyImportRunResult;
+    startedAtMs = yield* Clock.currentTimeMillis;
+    return yield* Effect.gen(function* () {
+      // Providers first: model preferences in settings may name their instances.
+      if (kinds.has("providers")) {
+        yield* report("providers");
+        yield* importProviders;
+        applied.push("providers");
+      }
+      if (kinds.has("settings")) {
+        yield* report("settings");
+        clientSettings = yield* importSettings;
+        applied.push("settings");
+      }
+      if (kinds.has("sessions")) {
+        yield* stageSessions;
+        applied.push("sessions");
+      }
+      return {
+        applied,
+        restartRequired: kinds.has("sessions"),
+        ...(clientSettings === undefined ? {} : { clientSettings }),
+      } satisfies LegacyImportRunResult;
+    }).pipe(Effect.ensuring(SubscriptionRef.set(progressRef, null)));
   });
 
   const restartServer = Effect.gen(function* () {
@@ -355,7 +408,12 @@ const make = Effect.gen(function* () {
     return true;
   });
 
-  return LegacyImport.of({ scan, run, restart: restartServer });
+  return LegacyImport.of({
+    scan,
+    run,
+    restart: restartServer,
+    progress: SubscriptionRef.changes(progressRef),
+  });
 });
 
 export const layer = Layer.effect(LegacyImport, make);

@@ -202,6 +202,7 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.legacyImportScan]: AuthSettingsWriteScope,
   [WS_METHODS.legacyImportRun]: AuthSettingsWriteScope,
   [WS_METHODS.legacyImportRestart]: AuthEnvironmentMaintainScope,
+  [WS_METHODS.legacyImportSubscribeProgress]: AuthSettingsWriteScope,
   [WS_METHODS.assetsCreateUrl]: AuthOrchestrationReadScope,
   [WS_METHODS.assetsPersistChatAttachments]: AuthOrchestrationOperateScope,
   [WS_METHODS.attachmentsCreateUploadUrl]: AuthOrchestrationOperateScope,

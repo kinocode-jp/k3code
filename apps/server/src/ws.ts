@@ -3105,6 +3105,7 @@ export const layerWsRpc = (
         [WS_METHODS.legacyImportRun]: (input) => legacyImport.run(input),
         [WS_METHODS.legacyImportRestart]: () =>
           legacyImport.restart.pipe(Effect.map((restarting) => ({ restarting }))),
+        [WS_METHODS.legacyImportSubscribeProgress]: () => legacyImport.progress,
         [WS_METHODS.agentSessionsImport]: (input) =>
           agentSessionImporter.importRecentAgentThreads(input),
         [WS_METHODS.assetsCreateUrl]:

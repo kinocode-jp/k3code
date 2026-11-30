@@ -13132,5 +13132,19 @@
   "d31fad30d9ae6fcd": "Fortsätt i ny tråd",
   "5196aa18d9e4a061": "Fortsätter tråden med färre tokens",
   "dacae54602a07d9c": "Kunde inte fortsätta i en ny tråd",
-  "127c7d67711f57cf": "Den nya tråden skapades, men dess data nådde inte den här klienten. Anslut igen och öppna den från sidofältet."
+  "127c7d67711f57cf": "Den nya tråden skapades, men dess data nådde inte den här klienten. Anslut igen och öppna den från sidofältet.",
+  "276982e0c34aa4c8": "Startar importen…",
+  "ba78d93661f45a24": "Importerar leverantörsinställningar…",
+  "77daf9e10c9327ca": "Importerar inställningar och kortkommandon…",
+  "65b73820b5d504d0": "Kopierar historik…",
+  "b00a56c18698310f": "Kopierar historik: {done} av {total} MB",
+  "7bc28068f4cab6ea": "Kopierar bilagor…",
+  "36f2516f94b86e36": "Kopierar bilagor: {done} av {total}",
+  "0dec6bac1693d33c": "Importförlopp",
+  "1bd929d1da3f9c75": "{time} har gått",
+  "d34bb495a96af36c": "Mindre än en minut kvar",
+  "fb8bbee4450b9493": "{count, plural, one {Ungefär {count} minut kvar} other {Ungefär {count} minuter kvar}}",
+  "2e3e4e76321b7d8e": "Håll appen öppen tills importen är klar.",
+  "e917d02efcff3f80": "Kopieringen tar mindre än en minut.",
+  "e9cf86dc28a03a40": "{count, plural, one {Kopieringen tar ungefär {count} minut.} other {Kopieringen tar ungefär {count} minuter.}}"
 }

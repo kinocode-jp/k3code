@@ -4,11 +4,16 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId, LegacyImportKind, LegacyImportScanResult } from "@t3tools/contracts";
+import type {
+  EnvironmentId,
+  LegacyImportKind,
+  LegacyImportProgress,
+  LegacyImportScanResult,
+} from "@t3tools/contracts";
 import { ClientSettingsPatch } from "@t3tools/contracts/settings";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { AsyncResult, type AtomRegistry } from "effect/reactivity";
+import { AsyncResult, Atom, type AtomRegistry } from "effect/reactivity";
 import { managedCapabilityDenial } from "@t3tools/client-runtime/contract-labels";
 import { useNavigate } from "@tanstack/react-router";
 import { T, useGT, useMessages } from "gt-react";
@@ -17,7 +22,12 @@ import { useContext, useEffect, useRef, useState } from "react";
 import { isElectron } from "../../env";
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { updateClientSettings } from "../../hooks/useSettings";
-import { legacyImportRestart, legacyImportRun, legacyImportScan } from "../../state/legacyImport";
+import {
+  legacyImportProgress,
+  legacyImportRestart,
+  legacyImportRun,
+  legacyImportScan,
+} from "../../state/legacyImport";
 import { isWindowsPlatform } from "../../lib/utils";
 import { usePrimaryManagedPolicy } from "../../state/managedPolicy";
 import { previewBridge } from "../preview/previewBridge";
@@ -35,6 +45,9 @@ import {
 } from "../ui/dialog";
 
 const scanAtom = (environmentId: EnvironmentId) => legacyImportScan({ environmentId, input: {} });
+const progressAtom = (environmentId: EnvironmentId) =>
+  legacyImportProgress({ environmentId, input: {} });
+const NO_PROGRESS = Atom.make(AsyncResult.initial<LegacyImportProgress | null>());
 
 const SERVER_SHUTDOWN_DELAY_MS = 750;
 const RESTART_POLL_INTERVAL_MS = 300;
@@ -42,6 +55,96 @@ const RESTART_POLL_INTERVAL_MS = 300;
 const RESTART_TIMEOUT_MS = 180_000;
 
 const megabytes = (bytes: number) => Math.max(1, Math.round(bytes / (1024 * 1024)));
+const minutesFrom = (seconds: number) => Math.max(1, Math.round(seconds / 60));
+const clockTime = (seconds: number) =>
+  `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
+// 数 % 進むまでは速さが落ち着かないので、残りの見込みを出さない。
+const MIN_FRACTION_FOR_ESTIMATE = 0.03;
+const MIN_SECONDS_FOR_ESTIMATE = 5;
+
+const progressBarClassName =
+  "block h-1.5 w-full appearance-none overflow-hidden rounded-full bg-muted forced-colors:border [&::-moz-progress-bar]:rounded-full [&::-moz-progress-bar]:bg-primary forced-colors:[&::-moz-progress-bar]:bg-[Highlight] [&::-webkit-progress-bar]:rounded-full [&::-webkit-progress-bar]:bg-muted [&::-webkit-progress-value]:rounded-full [&::-webkit-progress-value]:bg-primary forced-colors:[&::-webkit-progress-value]:bg-[Highlight]";
+
+/** What the server is doing now, how long it has taken and how long it may still take. */
+function ImportProgressPanel({ progress }: { readonly progress: LegacyImportProgress | null }) {
+  const gt = useGT();
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- 経過時間の表示を 1 秒ごとに進める（取り込み中だけ）
+  useEffect(() => {
+    const timer = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  if (progress === null) {
+    return (
+      <p role="status" className="text-sm text-muted-foreground">
+        {gt("Starting the import…")}
+      </p>
+    );
+  }
+  // 別のマシンのサーバーは時計がずれていることがあるので、負にならないようにする。
+  const elapsedSeconds = Math.max(0, (nowMs - progress.startedAtMs) / 1000);
+  const total = progress.total;
+  const fraction = total !== undefined && total > 0 ? Math.min(1, progress.done / total) : null;
+  const remainingSeconds =
+    progress.step === "history" &&
+    fraction !== null &&
+    fraction >= MIN_FRACTION_FOR_ESTIMATE &&
+    fraction < 1 &&
+    elapsedSeconds >= MIN_SECONDS_FOR_ESTIMATE
+      ? (elapsedSeconds * (1 - fraction)) / fraction
+      : null;
+
+  const status =
+    progress.step === "providers"
+      ? gt("Importing provider settings…")
+      : progress.step === "settings"
+        ? gt("Importing settings and keyboard shortcuts…")
+        : progress.step === "history"
+          ? total === undefined
+            ? gt("Copying history…")
+            : gt("Copying history: {done} of {total} MB", {
+                done: Math.floor(progress.done / (1024 * 1024)),
+                total: megabytes(total),
+              })
+          : total === undefined
+            ? gt("Copying attachments…")
+            : gt("Copying attachments: {done} of {total}", { done: progress.done, total });
+
+  return (
+    <div className="flex flex-col gap-2 rounded-md border border-border/60 px-3 py-2.5">
+      <p role="status" className="text-sm text-foreground tabular-nums">
+        {status}
+      </p>
+      {fraction !== null ? (
+        <progress
+          aria-label={gt("Import progress")}
+          className={progressBarClassName}
+          value={fraction}
+          max={1}
+        />
+      ) : null}
+      <p className="flex flex-wrap justify-between gap-x-3 text-xs text-muted-foreground tabular-nums">
+        <span>{gt("{time} elapsed", { time: clockTime(elapsedSeconds) })}</span>
+        {remainingSeconds === null ? null : remainingSeconds < 60 ? (
+          <span>{gt("Less than a minute left")}</span>
+        ) : (
+          <span>
+            {gt(
+              "{count, plural, one {About {count} minute left} other {About {count} minutes left}}",
+              {
+                count: minutesFrom(remainingSeconds),
+              },
+            )}
+          </span>
+        )}
+      </p>
+      <p className="text-xs text-muted-foreground">
+        {gt("Keep the app open until the import finishes.")}
+      </p>
+    </div>
+  );
+}
 
 function waitForLegacyImportApplied(
   registry: AtomRegistry.AtomRegistry,
@@ -137,6 +240,10 @@ export function LegacyImportDialog({
   const gt = useGT();
   const registry = useContext(RegistryContext);
   const scan = AsyncResult.getOrElse(useAtomValue(scanAtom(environmentId)), () => null);
+  const progress = AsyncResult.getOrElse(
+    useAtomValue(open ? progressAtom(environmentId) : NO_PROGRESS),
+    () => null,
+  );
   const run = useAtomCommand(legacyImportRun, { reportFailure: false });
   const restart = useAtomCommand(legacyImportRestart, { reportFailure: false });
   const [unchecked, setUnchecked] = useState<ReadonlySet<LegacyImportKind>>(new Set());
@@ -176,7 +283,9 @@ export function LegacyImportDialog({
 
   const available = (scan?.items ?? []).filter((item) => item.available);
   const chosen = available.filter((item) => !unchecked.has(item.kind));
-  const busy = outcome._tag === "running" || outcome._tag === "restarting";
+  // 取り込みの途中で開き直した案内も、終わるまで別の取り込みを始めさせない。
+  const importing = outcome._tag === "running" || (progress !== null && outcome._tag === "idle");
+  const busy = importing || outcome._tag === "restarting";
 
   const labels: Record<LegacyImportKind, string> = {
     settings: gt("Settings and keyboard shortcuts"),
@@ -352,6 +461,16 @@ export function LegacyImportDialog({
                             { size: item.sizeBytes === undefined ? 0 : megabytes(item.sizeBytes) },
                           )
                         : null}
+                      {item.kind === "sessions" && item.estimatedSeconds !== undefined ? (
+                        <span className="mt-1 block">
+                          {item.estimatedSeconds < 60
+                            ? gt("Copying takes less than a minute.")
+                            : gt(
+                                "{count, plural, one {Copying takes about {count} minute.} other {Copying takes about {count} minutes.}}",
+                                { count: minutesFrom(item.estimatedSeconds) },
+                              )}
+                        </span>
+                      ) : null}
                       {item.kind === "sessions" ? (
                         <span className="mt-1 block">
                           {gt(
@@ -372,6 +491,11 @@ export function LegacyImportDialog({
                 </p>
               ) : null}
             </div>
+            {importing ? (
+              <div className="mt-3">
+                <ImportProgressPanel progress={progress} />
+              </div>
+            ) : null}
             {outcome._tag === "failed" ? (
               <p className="mt-3 text-sm text-destructive-foreground">
                 {gt("Could not import: {message}", { message: outcome.message })}
@@ -402,7 +526,7 @@ export function LegacyImportDialog({
           </Button>
           {!done && available.length > 0 ? (
             <Button disabled={busy || chosen.length === 0} onClick={() => void startImport()}>
-              {outcome._tag === "running" ? gt("Importing…") : gt("Import")}
+              {importing ? gt("Importing…") : gt("Import")}
             </Button>
           ) : null}
         </DialogFooter>

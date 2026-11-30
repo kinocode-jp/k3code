@@ -13120,5 +13120,19 @@
   "d31fad30d9ae6fcd": "Continuar en un hilo nuevo",
   "5196aa18d9e4a061": "Continúa este hilo con menos tokens",
   "dacae54602a07d9c": "No se pudo continuar en un hilo nuevo",
-  "127c7d67711f57cf": "Se creó el hilo nuevo, pero sus datos no llegaron a este cliente. Vuelve a conectarte y ábrelo desde la barra lateral."
+  "127c7d67711f57cf": "Se creó el hilo nuevo, pero sus datos no llegaron a este cliente. Vuelve a conectarte y ábrelo desde la barra lateral.",
+  "276982e0c34aa4c8": "Iniciando la importación…",
+  "ba78d93661f45a24": "Importando la configuración de proveedores…",
+  "77daf9e10c9327ca": "Importando la configuración y los atajos de teclado…",
+  "65b73820b5d504d0": "Copiando el historial…",
+  "b00a56c18698310f": "Copiando el historial: {done} de {total} MB",
+  "7bc28068f4cab6ea": "Copiando archivos adjuntos…",
+  "36f2516f94b86e36": "Copiando archivos adjuntos: {done} de {total}",
+  "0dec6bac1693d33c": "Progreso de la importación",
+  "1bd929d1da3f9c75": "{time} transcurrido",
+  "d34bb495a96af36c": "Queda menos de un minuto",
+  "fb8bbee4450b9493": "{count, plural, one {Queda aproximadamente {count} minuto} other {Quedan aproximadamente {count} minutos}}",
+  "2e3e4e76321b7d8e": "Mantén la aplicación abierta hasta que termine la importación.",
+  "e917d02efcff3f80": "La copia tarda menos de un minuto.",
+  "e9cf86dc28a03a40": "{count, plural, one {La copia tarda aproximadamente {count} minuto.} other {La copia tarda aproximadamente {count} minutos.}}"
 }
