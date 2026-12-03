@@ -1,12 +1,15 @@
 import {
   Bot,
   BotError,
+  type BotCreateInput,
   type BotDeleteInput,
   type BotDeleteResult,
   type BotId,
   type BotListResult,
   type BotUpsertInput,
   CommandId,
+  DEFAULT_PROVIDER_INTERACTION_MODE,
+  ProjectId,
   ThreadId,
   botTag,
 } from "@t3tools/contracts";
@@ -14,6 +17,7 @@ import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
 import * as Schema from "effect/Schema";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -22,6 +26,8 @@ import * as Stream from "effect/Stream";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
+import { ProjectService } from "../project/ProjectService.ts";
+import { BotMemory } from "./BotMemory.ts";
 
 const BotRow = Schema.Struct({
   bot_id: Schema.String,
@@ -58,11 +64,18 @@ export class BotService extends Context.Service<
   {
     readonly list: () => Effect.Effect<BotListResult, BotError>;
     readonly subscribeList: () => Stream.Stream<BotListResult, BotError>;
+    /**
+     * Makes a bot from nothing: its home folder, the project that folder is, and the home thread
+     * in it. The folders it is given become that project's, so its agent can work in them.
+     */
+    readonly create: (input: BotCreateInput) => Effect.Effect<{ bot: Bot }, BotError>;
     readonly upsert: (input: BotUpsertInput) => Effect.Effect<{ bot: Bot }, BotError>;
     /** Removes the stored record and the tag on the bot's home thread. */
     readonly delete: (input: BotDeleteInput) => Effect.Effect<BotDeleteResult, BotError>;
   }
 >()("t3/bots/BotService") {}
+
+const isBotError = Schema.is(BotError);
 
 function botError(message: string, input?: { botId?: BotId; cause?: unknown }) {
   return new BotError({
@@ -99,6 +112,8 @@ const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const random = yield* SecureRandom.SecureRandom;
   const threads = yield* ThreadManagementService.ThreadManagementService;
+  const memory = yield* BotMemory;
+  const projects = yield* ProjectService;
   // Notifications re-emit the full list; a slow subscriber needs only the newest dirty signal.
   const changesPubSub = yield* PubSub.sliding<void>(1);
 
@@ -144,8 +159,7 @@ const make = Effect.gen(function* () {
       WHERE bot_id = ${id}
     `.pipe(
       NodeSqliteClient.readOnly,
-      Effect.mapError((cause) => botError("Could not read the bot.", { botId: id, cause }),
-      ),
+      Effect.mapError((cause) => botError("Could not read the bot.", { botId: id, cause })),
     );
 
   /** A row some other bot already claims as its home, which is what makes a re-create collide. */
@@ -155,9 +169,7 @@ const make = Effect.gen(function* () {
     `.pipe(
       NodeSqliteClient.readOnly,
       Effect.map((rows) => (rows.length === 0 ? null : (rows[0]!.bot_id as BotId))),
-      Effect.mapError((cause) =>
-        botError("Could not read the bot's home thread.", { cause }),
-      ),
+      Effect.mapError((cause) => botError("Could not read the bot's home thread.", { cause })),
     );
 
   const list: BotService["Service"]["list"] = () =>
@@ -199,6 +211,19 @@ const make = Effect.gen(function* () {
       Effect.mapError((cause) => botError("Could not tag the bot's thread.", { botId, cause })),
     );
 
+  const commandId = random.uuidV4().pipe(Effect.map((id) => CommandId.make(id)));
+
+  /** A bot's own project carries its name; a project it only lives in keeps its own. */
+  const renameHomeProject = Effect.fn("BotService.renameHomeProject")(function* (bot: Bot) {
+    const project = yield* projects.getById(bot.projectId);
+    if (Option.isNone(project) || project.value.workspaceRoot !== memory.homeDir(bot.id)) return;
+    yield* projects.update({
+      commandId: yield* commandId,
+      projectId: bot.projectId,
+      title: bot.name,
+    });
+  });
+
   const upsert: BotService["Service"]["upsert"] = Effect.fn("BotService.upsert")(function* (input) {
     const [existing] = yield* rowsFor(input.id);
 
@@ -224,7 +249,15 @@ const make = Effect.gen(function* () {
 
     const name = input.name ?? existing?.name ?? shell.title;
     const purpose = input.purpose === undefined ? (existing?.purpose ?? null) : input.purpose;
-    const modelSelection = input.modelSelection ?? shell.modelSelection;
+    const storedModelSelection =
+      existing === undefined
+        ? null
+        : yield* decodeModelSelectionJson(existing.model_selection_json).pipe(
+            Effect.orElseSucceed(() => null),
+          );
+    // A save that names no model keeps the bot's own; only a new bot takes its thread's.
+    const modelSelection = input.modelSelection ?? storedModelSelection ?? shell.modelSelection;
+    const runtimeMode = input.runtimeMode ?? existing?.runtime_mode ?? shell.runtimeMode;
     const now = DateTime.formatIso(DateTime.toUtc(DateTime.nowUnsafe()));
 
     // One thread is at most one bot's home. A save that names a home another bot owns is a
@@ -234,12 +267,12 @@ const make = Effect.gen(function* () {
       return yield* botError("That thread is already another bot's home.", { botId: input.id });
     }
 
-    const previousHome =
-      existing === undefined ? null : (existing.home_thread_id as ThreadId);
+    const previousHome = existing === undefined ? null : (existing.home_thread_id as ThreadId);
     const movedHome = previousHome !== null && previousHome !== homeThreadId;
 
-    const write = existing === undefined
-      ? sql`
+    const write =
+      existing === undefined
+        ? sql`
           INSERT INTO bots (
             bot_id, home_thread_id, project_id, name, purpose, enabled,
             model_selection_json, runtime_mode, interaction_mode,
@@ -247,10 +280,10 @@ const make = Effect.gen(function* () {
           ) VALUES (
             ${input.id}, ${homeThreadId}, ${shell.projectId}, ${name}, ${purpose},
             ${input.enabled ? 1 : 0}, ${encodeModelSelectionJson(modelSelection)},
-            ${shell.runtimeMode}, ${shell.interactionMode}, 'user', 'web', ${now}, ${now}
+            ${runtimeMode}, ${shell.interactionMode}, 'user', 'web', ${now}, ${now}
           )
         `
-      : sql`
+        : sql`
           UPDATE bots SET
             home_thread_id = ${homeThreadId},
             project_id = ${shell.projectId},
@@ -258,6 +291,7 @@ const make = Effect.gen(function* () {
             purpose = ${purpose},
             enabled = ${input.enabled ? 1 : 0},
             model_selection_json = ${encodeModelSelectionJson(modelSelection)},
+            runtime_mode = ${runtimeMode},
             updated_at = ${now}
           WHERE bot_id = ${input.id}
         `;
@@ -271,8 +305,7 @@ const make = Effect.gen(function* () {
       Effect.catch((cause) =>
         (alreadyTagged ? Effect.void : setBotTag(input.id, homeThreadId, false)).pipe(
           Effect.andThen(
-            Effect.fail(botError("Could not save the bot.", { botId: input.id, cause }),
-            ),
+            Effect.fail(botError("Could not save the bot.", { botId: input.id, cause })),
           ),
         ),
       ),
@@ -286,9 +319,92 @@ const make = Effect.gen(function* () {
     const [row] = yield* rowsFor(input.id);
     const bot = row === undefined ? null : yield* decodeRow(row);
     if (bot === null) return yield* botError("Could not read the saved bot.", { botId: input.id });
+    // The instruction file names the bot, so it is written again on every save. A bot whose
+    // folder could not be written still exists; its next save tries again.
+    yield* memory
+      .writeHome({ botId: bot.id, name: bot.name, purpose: bot.purpose ?? null })
+      .pipe(
+        Effect.catch((cause) =>
+          Effect.logWarning("Could not write a bot's home folder.").pipe(
+            Effect.annotateLogs({ botId: bot.id, cause }),
+          ),
+        ),
+      );
+    if (existing !== undefined && existing.name !== bot.name) {
+      yield* renameHomeProject(bot).pipe(
+        Effect.catch((cause) =>
+          Effect.logWarning("Could not rename a bot's project.").pipe(
+            Effect.annotateLogs({ botId: bot.id, cause }),
+          ),
+        ),
+      );
+    }
     yield* notifyChanged;
     return { bot };
   });
+
+  const create: BotService["Service"]["create"] = Effect.fn("BotService.create")(
+    function* (input) {
+      const slug = input.name
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-+|-+$/g, "")
+        .slice(0, 24);
+      const botId =
+        `${slug.length === 0 ? "bot" : slug}-${(yield* random.uuidV4()).slice(0, 6)}` as BotId;
+      const projectId = ProjectId.make(yield* random.uuidV4());
+      const threadId = ThreadId.make(yield* random.uuidV4());
+      const purpose = input.purpose ?? null;
+
+      // The files go in first, so the bot's first turn already finds its instructions.
+      yield* memory.writeHome({ botId, name: input.name, purpose, soul: input.soul });
+      yield* projects.create({
+        commandId: yield* commandId,
+        projectId,
+        title: input.name,
+        workspaceRoot: memory.homeDir(botId),
+        createWorkspaceRootIfMissing: true,
+        trackedFolders: input.folders,
+      });
+      const made = yield* Effect.gen(function* () {
+        yield* threads.dispatch({
+          type: "thread.create",
+          commandId: yield* commandId,
+          threadId,
+          projectId,
+          title: input.name,
+          modelSelection: input.modelSelection,
+          runtimeMode: input.runtimeMode,
+          interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,
+          branch: null,
+          worktreePath: null,
+          createdBy: "user",
+          creationSource: "web",
+        });
+        return yield* upsert({
+          id: botId,
+          homeThreadId: threadId,
+          name: input.name,
+          ...(purpose === null ? {} : { purpose }),
+          enabled: true,
+          modelSelection: input.modelSelection,
+          runtimeMode: input.runtimeMode,
+        });
+      }).pipe(
+        // A bot that did not come to be leaves no project behind for its owner to wonder about.
+        Effect.tapError(() =>
+          commandId.pipe(
+            Effect.flatMap((id) => projects.delete({ commandId: id, projectId, force: true })),
+            Effect.ignore,
+          ),
+        ),
+      );
+      return made;
+    },
+    Effect.mapError((cause) =>
+      isBotError(cause) ? cause : botError("Could not create the bot.", { cause }),
+    ),
+  );
 
   const deleteBot: BotService["Service"]["delete"] = Effect.fn("BotService.delete")(
     function* (input) {
@@ -301,12 +417,26 @@ const make = Effect.gen(function* () {
           botError("Could not delete the bot.", { botId: input.id, cause }),
         ),
       );
+      // Its other conversations stop being a bot's too, so a later bot cannot inherit them.
+      const others = yield* sql<{ thread_id: string }>`
+        SELECT t.thread_id
+        FROM orchestration_v2_projection_threads t, json_each(json_extract(t.payload_json, '$.tags')) tag
+        WHERE tag.value = ${botTag(input.id)} AND t.thread_id <> ${existing.home_thread_id}
+      `.pipe(
+        NodeSqliteClient.readOnly,
+        Effect.orElseSucceed(() => [] as ReadonlyArray<{ thread_id: string }>),
+      );
+      yield* Effect.forEach(
+        others,
+        (row) => setBotTag(input.id, row.thread_id as ThreadId, false).pipe(Effect.ignore),
+        { discard: true },
+      );
       // The home thread keeps its messages; only the bot tag comes off it.
       yield* setBotTag(input.id, existing.home_thread_id as ThreadId, false).pipe(
         Effect.catch((cause) =>
-          Effect.logWarning("Could not untag a deleted bot's thread; a later save repairs it.").pipe(
-            Effect.annotateLogs({ botId: input.id, cause }),
-          ),
+          Effect.logWarning(
+            "Could not untag a deleted bot's thread; a later save repairs it.",
+          ).pipe(Effect.annotateLogs({ botId: input.id, cause })),
         ),
       );
       yield* notifyChanged;
@@ -317,6 +447,7 @@ const make = Effect.gen(function* () {
   return BotService.of({
     list,
     subscribeList,
+    create,
     upsert,
     delete: deleteBot,
   });

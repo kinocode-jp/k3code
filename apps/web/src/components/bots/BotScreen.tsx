@@ -1,98 +1,365 @@
-import { T, useGT } from "gt-react";
-import { BotIcon, FileTextIcon, ListIcon, SettingsIcon } from "lucide-react";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { useNavigate } from "@tanstack/react-router";
+import { msg, T, useGT, useMessages } from "gt-react";
+import {
+  BellRingIcon,
+  CalendarPlusIcon,
+  EllipsisIcon,
+  FileTextIcon,
+  FolderCogIcon,
+  HomeIcon,
+  ListIcon,
+  MessageSquarePlusIcon,
+  PencilIcon,
+  TelescopeIcon,
+  Trash2Icon,
+  UsersIcon,
+} from "lucide-react";
+import { useState } from "react";
 import {
   BOT_MEMORY_PATH,
   BOT_SOUL_PATH,
+  type Bot,
   type EnvironmentId,
+  ScheduledTaskId,
   type ThreadId,
-  botIdOfTags,
 } from "@t3tools/contracts";
 
-import { useEnvironmentBots } from "~/state/bots";
-import { useQuietThreadShell } from "~/state/entities";
+import { botOfThread, useEnvironmentBots } from "~/state/bots";
+import { useBotCompletionsQuiet, useBotNotificationStore } from "~/state/botNotifications";
+import { useProjects, useQuietThreadShell, useThreadShells } from "~/state/entities";
+import { useEnvironmentQuery } from "~/state/query";
+import { serverEnvironment } from "~/state/server";
+import { useAtomCommand } from "~/state/use-atom-command";
 import { cn } from "~/lib/utils";
+import { openGuestShareDialog } from "../chat/guestShareDialogState";
 import { ThreadDetailsSection } from "../chat/ThreadDetailsSection";
 import { ThreadDetailsControl } from "../chat/ThreadDetailsControl";
 import {
   THREAD_DETAILS_PANEL_ICON_CLASS,
-  THREAD_DETAILS_PANEL_ROW_CLASS,
   THREAD_DETAILS_PANEL_ROW_CONTENT_CLASS,
 } from "../chat/threadDetailsPanelStyles";
+import {
+  Menu,
+  MenuCheckboxItem,
+  MenuItem,
+  MenuPopup,
+  MenuSeparator,
+  MenuTrigger,
+} from "../ui/menu";
+import { Switch } from "../ui/switch";
+import { BotAvatar } from "./BotAvatar";
+import { openBotFileDialog, openDeleteBotDialog, openEditBotDialog } from "./BotDialogs";
+import { useBotActions } from "./useBotActions";
+
+/** Often enough to catch a stuck morning, rarely enough not to spend a subscription on it. */
+const LOOK_AROUND_EVERY_MS = 4 * 60 * 60 * 1000;
+const LOOK_AROUND_TITLE = msg("Look around");
+const LOOK_AROUND_PROMPT = msg(
+  "Look around. Check the folders you work in and what you were last asked to do. If something is waiting on your owner or looks stuck, say so in at most three short points, each with the next step you suggest. If nothing needs attention, answer only that nothing needs attention. Do not change anything.",
+);
+
+/** One per bot, so the switch finds its own task whatever the task is renamed to. */
+function lookAroundTaskId(bot: Bot): ScheduledTaskId {
+  return ScheduledTaskId.make(`bot-look-around-${bot.id}`);
+}
 
 /**
- * A bot's home: who it is, what it remembers, and what it runs on its own. Talking to a bot is
- * talking to the thread, so this panel sits beside the conversation rather than replacing it.
- *
- * It draws with the thread details panel's own rows, so a bot's card reads like every other card
- * in that panel instead of standing out as a second design.
+ * A bot's card beside its conversation: what needs its owner, who it is, what it does on its own
+ * and what it remembers. It draws with the thread details panel's own rows so it reads as part of
+ * that panel.
  */
 export function BotScreen(props: {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
+  /** The card is short of room: keep who the bot is and its menu, and leave the rest out. */
+  readonly compact?: boolean;
 }) {
   const gt = useGT();
-  const navigate = useNavigate();
   const { bots } = useEnvironmentBots(props.environmentId);
+  const actions = useBotActions(props.environmentId);
   const shell = useQuietThreadShell({
     environmentId: props.environmentId,
     threadId: props.threadId,
   });
+  const shells = useThreadShells();
 
-  const bot =
-    shell === null
-      ? null
-      : (bots.find((candidate) => botIdOfTags(shell.source.tags) === candidate.id) ?? null);
+  const bot = shell === null ? null : botOfThread(bots, shell);
   if (bot === null) return null;
 
-  const hasPurpose = bot.purpose !== undefined;
+  const isHome = bot.homeThreadId === props.threadId;
+  // The conversation on screen shows its own request; the card points at the bot's others.
+  const waiting = shells.filter(
+    (thread) =>
+      thread.environmentId === props.environmentId &&
+      thread.id !== props.threadId &&
+      botOfThread(bots, thread)?.id === bot.id &&
+      (thread.hasPendingApprovals || thread.hasPendingUserInput),
+  );
 
   return (
     <>
+      {waiting.length > 0 && props.compact !== true ? (
+        <ThreadDetailsSection
+          headingId="thread-details-bot-needs-you-heading"
+          title={gt("Needs you")}
+        >
+          <ul className="m-0 flex list-none flex-col p-0">
+            {waiting.map((thread) => (
+              <li key={thread.id}>
+                <ThreadDetailsControl variant="ghost" onClick={() => actions.openThread(thread.id)}>
+                  <BellRingIcon className={THREAD_DETAILS_PANEL_ICON_CLASS} aria-hidden />
+                  <span className="min-w-0 flex-1 truncate">{thread.title}</span>
+                  <span className="ms-2 shrink-0 text-2xs text-muted-foreground">
+                    {thread.hasPendingApprovals ? <T>Approval</T> : <T>Question</T>}
+                  </span>
+                </ThreadDetailsControl>
+              </li>
+            ))}
+          </ul>
+        </ThreadDetailsSection>
+      ) : null}
+
       <ThreadDetailsSection headingId="thread-details-bot-heading" title={gt("Bot")}>
         <div
           className={cn("flex items-start gap-2.5 py-1.5", THREAD_DETAILS_PANEL_ROW_CONTENT_CLASS)}
         >
-          <BotIcon className={cn(THREAD_DETAILS_PANEL_ICON_CLASS, "mt-0.5")} aria-hidden />
+          <BotAvatar
+            environmentId={props.environmentId}
+            bot={bot}
+            className={cn(THREAD_DETAILS_PANEL_ICON_CLASS, "mt-0.5")}
+          />
           <div className="min-w-0 flex-1">
             <p className="truncate text-sm font-medium text-foreground/80">{bot.name}</p>
+            <p className="mt-0.5 line-clamp-3 text-2xs leading-snug text-muted-foreground">
+              {bot.purpose ?? <T>No purpose written yet.</T>}
+            </p>
           </div>
           <ThreadDetailsControl
             size="icon-xs"
             variant="ghost"
             part="icon"
-            aria-label={gt("Manage bots")}
-            onClick={() => void navigate({ to: "/settings/bots" })}
+            aria-label={gt("Edit bot")}
+            disabled={!actions.canOperate}
+            onClick={() => openEditBotDialog(bot.id)}
           >
-            <SettingsIcon className="size-4" />
+            <PencilIcon className="size-3.5" />
           </ThreadDetailsControl>
+          <BotMoreMenu environmentId={props.environmentId} bot={bot} isHome={isHome} />
         </div>
-        <p className="text-2xs leading-snug text-muted-foreground">
-          {hasPurpose ? bot.purpose : <T>Automations and memory live in its workspace.</T>}
-        </p>
+        {props.compact === true ? null : (
+          <>
+            <ThreadDetailsControl
+              variant="ghost"
+              disabled={!actions.canOperate}
+              onClick={() => void actions.startConversation(bot)}
+            >
+              <MessageSquarePlusIcon className={THREAD_DETAILS_PANEL_ICON_CLASS} aria-hidden />
+              <span className="min-w-0 flex-1 truncate">
+                <T>New conversation</T>
+              </span>
+            </ThreadDetailsControl>
+            <BotLookAroundRow environmentId={props.environmentId} bot={bot} />
+          </>
+        )}
       </ThreadDetailsSection>
 
-      <ThreadDetailsSection
-        headingId="thread-details-bot-memory-heading"
-        title={gt("What it remembers")}
-      >
-        <ul className="m-0 flex list-none flex-col p-0">
-          <li className={cn("flex items-center", THREAD_DETAILS_PANEL_ROW_CLASS)}>
-            <FileTextIcon className={THREAD_DETAILS_PANEL_ICON_CLASS} aria-hidden />
-            <span className="min-w-0 flex-1 truncate font-mono text-2xs">{BOT_SOUL_PATH}</span>
-            <span className="ms-2 shrink-0 truncate pe-1 text-2xs text-muted-foreground">
-              <T>Who it is</T>
-            </span>
-          </li>
-          <li className={cn("flex items-center", THREAD_DETAILS_PANEL_ROW_CLASS)}>
-            <ListIcon className={THREAD_DETAILS_PANEL_ICON_CLASS} aria-hidden />
-            <span className="min-w-0 flex-1 truncate font-mono text-2xs">{BOT_MEMORY_PATH}</span>
-            <span className="ms-2 shrink-0 truncate pe-1 text-2xs text-muted-foreground">
-              <T>Facts it keeps</T>
-            </span>
-          </li>
-        </ul>
-      </ThreadDetailsSection>
+      {props.compact === true ? null : (
+        <ThreadDetailsSection
+          headingId="thread-details-bot-memory-heading"
+          title={gt("What it remembers")}
+        >
+          <ul className="m-0 flex list-none flex-col p-0">
+            <li>
+              <ThreadDetailsControl
+                variant="ghost"
+                onClick={() => openBotFileDialog(props.environmentId, bot.id, BOT_SOUL_PATH)}
+              >
+                <FileTextIcon className={THREAD_DETAILS_PANEL_ICON_CLASS} aria-hidden />
+                <span className="min-w-0 flex-1 truncate">
+                  <T>Who it is</T>
+                </span>
+                <span className="ms-2 shrink-0 font-mono text-2xs text-muted-foreground">
+                  {BOT_SOUL_PATH}
+                </span>
+              </ThreadDetailsControl>
+            </li>
+            <li>
+              <ThreadDetailsControl
+                variant="ghost"
+                onClick={() => openBotFileDialog(props.environmentId, bot.id, BOT_MEMORY_PATH)}
+              >
+                <ListIcon className={THREAD_DETAILS_PANEL_ICON_CLASS} aria-hidden />
+                <span className="min-w-0 flex-1 truncate">
+                  <T>Facts it keeps</T>
+                </span>
+                <span className="ms-2 shrink-0 font-mono text-2xs text-muted-foreground">
+                  {BOT_MEMORY_PATH}
+                </span>
+              </ThreadDetailsControl>
+            </li>
+          </ul>
+        </ThreadDetailsSection>
+      )}
     </>
+  );
+}
+
+/**
+ * Everything about a bot that is not wanted every day. The details card falls back to a shorter
+ * layout when it cannot fit, which would hide the whole bot, so the card keeps only what is used
+ * most and the rest opens from here.
+ */
+function BotMoreMenu(props: {
+  readonly environmentId: EnvironmentId;
+  readonly bot: Bot;
+  readonly isHome: boolean;
+}) {
+  const { environmentId, bot } = props;
+  const gt = useGT();
+  const navigate = useNavigate();
+  const actions = useBotActions(environmentId);
+  const project = useProjects().find(
+    (candidate) => candidate.environmentId === environmentId && candidate.id === bot.projectId,
+  );
+  const quiet = useBotCompletionsQuiet(environmentId, bot.projectId);
+  const setQuiet = useBotNotificationStore((state) => state.setQuiet);
+  // Folders someone gave the bot, not the ones found inside its own home.
+  const hasFolders = (project?.trackedFolders ?? []).some((folder) => folder.discovered !== true);
+
+  return (
+    <Menu>
+      <MenuTrigger
+        render={
+          <ThreadDetailsControl
+            size="icon-xs"
+            variant="ghost"
+            part="icon"
+            aria-label={gt("More bot actions")}
+          />
+        }
+      >
+        <EllipsisIcon className="size-3.5" />
+      </MenuTrigger>
+      <MenuPopup align="end">
+        {props.isHome ? null : (
+          <MenuItem onClick={() => actions.openThread(bot.homeThreadId)}>
+            <HomeIcon aria-hidden />
+            <T>Go to its home thread</T>
+          </MenuItem>
+        )}
+        <MenuItem
+          onClick={() =>
+            void navigate({ to: "/settings/scheduled-tasks", search: { environmentId } })
+          }
+        >
+          <CalendarPlusIcon aria-hidden />
+          <T>Schedule work or react to a webhook</T>
+        </MenuItem>
+        <MenuItem
+          onClick={() =>
+            void navigate({
+              to: "/settings/projects",
+              search: { project: undefined, machine: undefined, checkout: undefined },
+            })
+          }
+        >
+          <FolderCogIcon aria-hidden />
+          {hasFolders ? <T>Change its folders</T> : <T>Give it a folder to work in</T>}
+        </MenuItem>
+        <MenuItem
+          onClick={() => openGuestShareDialog(scopeThreadRef(environmentId, bot.homeThreadId))}
+        >
+          <UsersIcon aria-hidden />
+          <T>Let someone else ask it</T>
+        </MenuItem>
+        <MenuCheckboxItem
+          checked={!quiet}
+          onCheckedChange={(notify) => setQuiet(environmentId, bot.projectId, !notify)}
+        >
+          <T>Tell me when it finishes</T>
+        </MenuCheckboxItem>
+        <MenuSeparator />
+        <MenuItem
+          variant="destructive"
+          disabled={!actions.canOperate}
+          onClick={() => openDeleteBotDialog(bot.id)}
+        >
+          <Trash2Icon aria-hidden />
+          <T>Delete bot</T>
+        </MenuItem>
+      </MenuPopup>
+    </Menu>
+  );
+}
+
+/**
+ * Look around is an ordinary scheduled task on the bot's home thread, made the first time the
+ * switch goes on. Once it exists it lists with the thread's other automations, where its schedule
+ * and prompt can be changed.
+ */
+function BotLookAroundRow(props: { readonly environmentId: EnvironmentId; readonly bot: Bot }) {
+  const { environmentId, bot } = props;
+  const gt = useGT();
+  const resolve = useMessages();
+  const actions = useBotActions(environmentId);
+  const tasks = useEnvironmentQuery(
+    serverEnvironment.scheduledTasksLive({ environmentId, input: {} }),
+    resolve,
+  );
+  const upsertTask = useAtomCommand(serverEnvironment.upsertScheduledTask, {
+    label: "bot look around create",
+  });
+  const setTaskEnabled = useAtomCommand(serverEnvironment.setScheduledTaskEnabled, {
+    label: "bot look around toggle",
+  });
+  const [busy, setBusy] = useState(false);
+
+  const taskId = lookAroundTaskId(bot);
+  const task = (tasks.data?.tasks ?? []).find((candidate) => candidate.id === taskId) ?? null;
+
+  const toggle = async (enabled: boolean) => {
+    if (busy || !actions.canOperate) return;
+    setBusy(true);
+    await (task !== null
+      ? setTaskEnabled({ environmentId, input: { id: taskId, enabled } })
+      : upsertTask({
+          environmentId,
+          input: {
+            id: taskId,
+            title: resolve(LOOK_AROUND_TITLE),
+            prompt: resolve(LOOK_AROUND_PROMPT),
+            enabled: true,
+            schedule: { type: "interval", everyMs: LOOK_AROUND_EVERY_MS },
+            projectId: bot.projectId,
+            threadId: bot.homeThreadId,
+            workspaceStrategy: { type: "root" },
+            modelSelection: bot.modelSelection,
+            runtimeMode: bot.runtimeMode,
+            interactionMode: bot.interactionMode,
+          },
+        }));
+    // The commands report their own failures.
+    setBusy(false);
+  };
+
+  return (
+    <div className={cn("flex items-center py-1.5", THREAD_DETAILS_PANEL_ROW_CONTENT_CLASS)}>
+      <TelescopeIcon className={THREAD_DETAILS_PANEL_ICON_CLASS} aria-hidden />
+      <div className="min-w-0 flex-1">
+        <span className="block truncate text-sm font-medium text-foreground/80">
+          <T>Look around</T>
+        </span>
+        <p className="truncate text-2xs text-muted-foreground">
+          <T>Checks every few hours for anything waiting on you.</T>
+        </p>
+      </div>
+      <Switch
+        checked={task?.enabled === true}
+        disabled={busy || !actions.canOperate}
+        aria-label={gt("Look around")}
+        onCheckedChange={(enabled) => void toggle(enabled)}
+      />
+    </div>
   );
 }

@@ -256,8 +256,12 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
                 </ThreadDetailsSection>
               ) : null}
 
-              {density === "full" && !props.draftId ? (
-                <BotScreen environmentId={props.environmentId} threadId={props.threadId} />
+              {density !== "essential" && !props.draftId ? (
+                <BotScreen
+                  environmentId={props.environmentId}
+                  threadId={props.threadId}
+                  compact={density !== "full"}
+                />
               ) : null}
 
               {show.branch || show.pullRequests || show.git || show.repositories ? (

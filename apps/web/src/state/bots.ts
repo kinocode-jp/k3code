@@ -1,10 +1,4 @@
-import {
-  type Bot,
-  type BotId,
-  type EnvironmentId,
-  type OrchestrationV2ThreadShell,
-  botIdOfTags,
-} from "@t3tools/contracts";
+import { type Bot, type EnvironmentId, type ProjectId, botIdOfTags } from "@t3tools/contracts";
 
 import { serverEnvironment } from "./server";
 import { useEnvironmentQuery } from "./query";
@@ -24,14 +18,21 @@ export function useEnvironmentBots(environmentId: EnvironmentId | null): {
   };
 }
 
-/** The bot a thread belongs to, from the tag the server keeps on it. */
-export function botIdOfThread(
-  thread: Pick<OrchestrationV2ThreadShell, "tags"> | null,
-): BotId | null {
-  return thread === null ? null : botIdOfTags(thread.tags);
-}
-
-/** A bot tag as its id, for a row that shows the bot rather than the thread. */
-export function botIdFromTag(tag: string): BotId | null {
-  return botIdOfTags([tag]);
+/**
+ * The bot a thread is a conversation with. A bot is a project of its own, so every thread in that
+ * project is the bot's, including one started the ordinary way; the tag still names it for a
+ * thread the server has marked but the project list has not caught up with.
+ */
+export function botOfThread(
+  bots: ReadonlyArray<Bot>,
+  thread: {
+    readonly projectId: ProjectId;
+    /** Absent on a shell built before its server record arrives. */
+    readonly source?: { readonly tags?: ReadonlyArray<string> | undefined } | undefined;
+  },
+): Bot | null {
+  const byProject = bots.find((bot) => bot.projectId === thread.projectId);
+  if (byProject !== undefined) return byProject;
+  const taggedId = botIdOfTags(thread.source?.tags);
+  return taggedId === null ? null : (bots.find((bot) => bot.id === taggedId) ?? null);
 }

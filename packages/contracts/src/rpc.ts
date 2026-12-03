@@ -487,7 +487,12 @@ import {
 import { SecretRequestAnswerInput, SecretRequestError } from "./secretRequest.ts";
 import {
   BotDeleteInput,
+  BotCreateInput,
   BotDeleteResult,
+  BotFileReadInput,
+  BotFileReadResult,
+  BotFileWriteInput,
+  BotFileWriteResult,
   BotError,
   BotListInput,
   BotListResult,
@@ -691,8 +696,11 @@ export const WS_METHODS = {
   workflowsDeleteDefinition: "workflows.deleteDefinition",
 
   botsSubscribe: "bots.subscribe",
+  botsCreate: "bots.create",
   botsUpsert: "bots.upsert",
   botsDelete: "bots.delete",
+  botsReadFile: "bots.readFile",
+  botsWriteFile: "bots.writeFile",
 
   scheduledTasksSubscribe: "scheduledTasks.subscribe",
   scheduledTasksUpsert: "scheduledTasks.upsert",
@@ -2483,9 +2491,27 @@ const WsBotsSubscribeRpc = Rpc.make(WS_METHODS.botsSubscribe, {
   stream: true,
 });
 
+const WsBotsCreateRpc = Rpc.make(WS_METHODS.botsCreate, {
+  payload: BotCreateInput,
+  success: BotUpsertResult,
+  error: Schema.Union([BotError, EnvironmentAuthorizationError]),
+});
+
 const WsBotsUpsertRpc = Rpc.make(WS_METHODS.botsUpsert, {
   payload: BotUpsertInput,
   success: BotUpsertResult,
+  error: Schema.Union([BotError, EnvironmentAuthorizationError]),
+});
+
+const WsBotsReadFileRpc = Rpc.make(WS_METHODS.botsReadFile, {
+  payload: BotFileReadInput,
+  success: BotFileReadResult,
+  error: Schema.Union([BotError, EnvironmentAuthorizationError]),
+});
+
+const WsBotsWriteFileRpc = Rpc.make(WS_METHODS.botsWriteFile, {
+  payload: BotFileWriteInput,
+  success: BotFileWriteResult,
   error: Schema.Union([BotError, EnvironmentAuthorizationError]),
 });
 
@@ -2743,8 +2769,11 @@ export const WsRpcGroup = RpcGroup.make(
   WsWorkflowsSaveDefinitionRpc,
   WsWorkflowsDeleteDefinitionRpc,
   WsBotsSubscribeRpc,
+  WsBotsCreateRpc,
   WsBotsUpsertRpc,
   WsBotsDeleteRpc,
+  WsBotsReadFileRpc,
+  WsBotsWriteFileRpc,
   WsScheduledTasksSubscribeRpc,
   WsScheduledTasksUpsertRpc,
   WsScheduledTasksSetEnabledRpc,
