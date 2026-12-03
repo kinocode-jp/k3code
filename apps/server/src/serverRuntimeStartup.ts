@@ -31,6 +31,7 @@ import * as ServerConfig from "./config.ts";
 import * as ServiceLauncherClient from "./cloud/serviceLauncherClient.ts";
 import { flushCompileCache } from "./compileCache.ts";
 import * as Keybindings from "./keybindings.ts";
+import { runFirstStartAfterLegacyImport } from "./legacyImport/stagedImport.ts";
 import * as ExternalLauncher from "./process/externalLauncher.ts";
 import * as EffectWorker from "./orchestration-v2/EffectWorker.ts";
 import * as LegacyV1ThreadImporter from "./orchestration-v2/legacy/LegacyV1ThreadImporter.ts";
@@ -46,8 +47,6 @@ import * as AgentAwarenessRelay from "./relay/AgentAwarenessRelay.ts";
 import * as ServerLifecycleEvents from "./serverLifecycleEvents.ts";
 import * as ServerSettings from "./serverSettings.ts";
 import { forkParked, forkParkedFiber } from "./serverActivation.ts";
-import * as AnalyticsService from "./telemetry/AnalyticsService.ts";
-import { getServerOwners } from "./telemetry/Identify.ts";
 import * as ServerEnvironment from "./environment/ServerEnvironment.ts";
 import * as EnvironmentAuth from "./auth/EnvironmentAuth.ts";
 import { formatHeadlessServeOutput, issueHeadlessServeAccessInfo } from "./startupAccess.ts";
@@ -141,38 +140,6 @@ export const makeCommandGate = Effect.gen(function* () {
     }),
     enqueueCommand,
   } satisfies CommandGate;
-});
-
-const recordStartupHeartbeat = Effect.gen(function* () {
-  const analytics = yield* AnalyticsService.AnalyticsService;
-  const projects = yield* ProjectService.ProjectService;
-  const threads = yield* ThreadManagement.ThreadManagementService;
-
-  const { threadCount, projectCount } = yield* Effect.all({
-    projects: projects.snapshot,
-    threadCount: threads.countThreads(),
-  }).pipe(
-    Effect.map(({ projects: projectSnapshot, threadCount }) => ({
-      projectCount: projectSnapshot.projects.length,
-      threadCount,
-    })),
-    Effect.catch((cause) =>
-      Effect.logWarning("failed to gather V2 startup counts for telemetry", {
-        cause,
-      }).pipe(
-        Effect.as({
-          threadCount: 0,
-          projectCount: 0,
-        }),
-      ),
-    ),
-  );
-
-  yield* analytics.record("server.boot.heartbeat", {
-    threadCount,
-    projectCount,
-  });
-  yield* analytics.recordOwners(yield* getServerOwners, "server");
 });
 
 const getAutoBootstrapThreadModelSelection = (): ModelSelection => ({
@@ -357,7 +324,7 @@ const resolveStartupBrowserTarget = Effect.gen(function* () {
 
 /** Prints the one-time admin pairing URL to stdout only; logger records reach trace files and collectors. */
 export const announceStartupPairingUrl = (pairingUrl: string) =>
-  Effect.logInfo("Authentication required. Open T3 Code using the pairing URL.").pipe(
+  Effect.logInfo("Authentication required. Open K3 Code using the pairing URL.").pipe(
     Effect.andThen(Console.log(`  pairingUrl: ${pairingUrl}`)),
   );
 
@@ -542,40 +509,50 @@ const make = Effect.fn("serverRuntimeStartup.make")(function* (options?: Startup
         },
       });
     }
-    const { recovery, bootstrap: bootstrapTargets } = yield* runOrderedV2StartupPhases({
-      importLegacyShells: runStartupPhase(
-        "orchestration-v2.legacy-v1.import-shells",
-        legacyV1ThreadImporter.reconcileShells.pipe(
-          Effect.tap((summary) =>
-            summary.importedThreadCount === 0
-              ? Effect.void
-              : Effect.logInfo("Imported legacy v1 thread shells", summary),
-          ),
-        ),
-      ),
-      recover: runStartupPhase("orchestration-v2.recovery", providerRuntimeRecovery.recover),
-      recoverDelegatedTasks: runStartupPhase(
-        "orchestration-v2.delegated-tasks.recover",
-        orchestrator.recoverDelegatedTasks,
-      ),
-      startEffectWorker: runStartupPhase(
-        "orchestration-v2.effect-worker.start",
-        startEffectWorkerWithRelay({
-          runWorker: EffectWorker.runDaemon,
-          startRelay: agentAwarenessRelay.start(),
-          workerFiberRef: effectWorkerFiber,
-        }),
-      ),
-      autoBootstrap: (serverConfig.autoBootstrapProjectFromCwd
-        ? runStartupPhase(
-            "welcome.autobootstrap",
-            resolveAutoBootstrapWelcomeTargets.pipe(
-              Effect.provideService(SecureRandom.SecureRandom, random),
+    // 取り込んだ直後のデータベースの実行や配送は、取り込み元でまだ動いているかもしれない。
+    const { recovery, bootstrap: bootstrapTargets } = yield* runFirstStartAfterLegacyImport(
+      serverConfig.stateDir,
+      (importedDatabase) =>
+        runOrderedV2StartupPhases({
+          importLegacyShells: runStartupPhase(
+            "orchestration-v2.legacy-v1.import-shells",
+            legacyV1ThreadImporter.reconcileShells.pipe(
+              Effect.tap((summary) =>
+                summary.importedThreadCount === 0
+                  ? Effect.void
+                  : Effect.logInfo("Imported legacy v1 thread shells", summary),
+              ),
             ),
-          )
-        : Effect.succeed({})
-      ).pipe(Effect.map((targets): AutoBootstrapWelcomeTargets => targets)),
-    });
+          ),
+          recover: runStartupPhase(
+            "orchestration-v2.recovery",
+            importedDatabase
+              ? providerRuntimeRecovery.recoverImported
+              : providerRuntimeRecovery.recover,
+          ),
+          recoverDelegatedTasks: runStartupPhase(
+            "orchestration-v2.delegated-tasks.recover",
+            importedDatabase ? Effect.void : orchestrator.recoverDelegatedTasks,
+          ),
+          startEffectWorker: runStartupPhase(
+            "orchestration-v2.effect-worker.start",
+            startEffectWorkerWithRelay({
+              runWorker: EffectWorker.runDaemon,
+              startRelay: agentAwarenessRelay.start(),
+              workerFiberRef: effectWorkerFiber,
+            }),
+          ),
+          autoBootstrap: (serverConfig.autoBootstrapProjectFromCwd
+            ? runStartupPhase(
+                "welcome.autobootstrap",
+                resolveAutoBootstrapWelcomeTargets.pipe(
+                  Effect.provideService(SecureRandom.SecureRandom, random),
+                ),
+              )
+            : Effect.succeed({})
+          ).pipe(Effect.map((targets): AutoBootstrapWelcomeTargets => targets)),
+        }),
+    );
     yield* Effect.logInfo("V2 orchestration recovery completed", recovery);
     // Runs after activation: the status check fetches every enabled project's
     // remote, and awaiting it here held command readiness for that long.
@@ -619,13 +596,6 @@ const make = Effect.fn("serverRuntimeStartup.make")(function* (options?: Startup
 
     yield* forkParked(
       Effect.gen(function* () {
-        yield* Effect.logDebug("startup phase: recording startup heartbeat");
-        yield* recordStartupHeartbeat.pipe(
-          Effect.withSpan("server.startup.heartbeat.record", {
-            attributes: { "startup.phase": "heartbeat.record" },
-          }),
-          Effect.ignoreCause({ log: true }),
-        );
         if (serverConfig.startupPresentation === "headless") {
           yield* Effect.logDebug("startup phase: headless access info");
           const accessInfo = yield* issueHeadlessServeAccessInfo();

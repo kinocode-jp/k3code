@@ -27,6 +27,7 @@ import {
   ProviderMcpSignInError,
   PositiveInt,
   ProviderUserInputAnswers,
+  UserInputAnswerNotes,
   ProviderSessionId,
   ProviderThreadId,
   ProviderTurnId,
@@ -70,7 +71,7 @@ export const ProviderAdapterV2RuntimePolicy = Schema.Struct({
   sandboxPolicy: Schema.optional(Schema.Unknown),
   /**
    * The administrator's ceiling, when a managed policy sets one. `runtimeMode` is already under
-   * it; adapters use it to refuse native mode choices a user makes beside T3 Code's own.
+   * it; adapters use it to refuse native mode choices a user makes beside K3 Code's own.
    */
   maxRuntimeMode: Schema.optional(RuntimeMode),
   workspace: Schema.optional(ProviderAdapterV2RuntimeWorkspace),
@@ -646,6 +647,8 @@ export interface ProviderAdapterV2RuntimeRequestResponseInput {
   readonly decision?: ProviderApprovalDecision;
   readonly feedback?: string;
   readonly answers?: ProviderUserInputAnswers;
+  /** Only providers with a notes field read this; the rest get the combined text in `answers`. */
+  readonly answerNotes?: UserInputAnswerNotes;
 }
 
 export interface ProviderAdapterV2ThreadSnapshot {

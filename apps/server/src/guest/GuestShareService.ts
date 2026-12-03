@@ -49,7 +49,10 @@ import * as CommandOutputHub from "../orchestration-v2/CommandOutputHub.ts";
 import { GUEST_FAILURE } from "../orchestration-v2/GuestShareDecider.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import { coalesceThreadLiveStream } from "../orchestration-v2/ThreadLiveEventCoalescer.ts";
-import { buildBoundedThreadStreamSnapshot } from "../orchestration-v2/ThreadStream.ts";
+import {
+  buildBoundedThreadStreamSnapshot,
+  replaceInheritedInvalidations,
+} from "../orchestration-v2/ThreadStream.ts";
 import {
   projectTurnItemForDetail,
   projectTurnItemForWire,
@@ -58,7 +61,6 @@ import {
 import * as DocumentText from "../provider/DocumentText.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
-import * as AnalyticsService from "../telemetry/AnalyticsService.ts";
 import { guestShareView, guestThreadModel } from "./guestView.ts";
 import {
   classifyGuestUploads,
@@ -227,7 +229,6 @@ const make = Effect.gen(function* () {
   const { attachmentsDir } = yield* ServerConfig.ServerConfig;
   const fileSystem = yield* FileSystem.FileSystem;
   const random = yield* SecureRandom.SecureRandom;
-  const analytics = yield* AnalyticsService.AnalyticsService;
   const documents = yield* DocumentText.DocumentText;
   const signer = yield* PayloadSigner.make(SIGNING_SECRET_NAME);
   /** A truncated HMAC keeps invite links short. 128 bits is still far beyond guessing range. */
@@ -377,8 +378,6 @@ const make = Effect.gen(function* () {
       shareId: share.id,
       guestName: request.name,
     });
-    // Guests have no client connection, so their events carry no surface.
-    yield* analytics.record("feature.used", { feature: "guest_share.join" });
     const token = yield* signSession({ kind: "session", threadId: thread.id, shareId: share.id });
     return { token, shareId: share.id };
   });
@@ -475,10 +474,6 @@ const make = Effect.gen(function* () {
       text: request.text,
       ...(attachments.length === 0 ? {} : { attachments }),
     }).pipe(Effect.onError(() => removeStored(attachments)));
-    yield* analytics.record("feature.used", {
-      feature: "guest_message.submit",
-      variant: attachments.length === 0 ? "text_only" : "with_files",
-    });
   });
 
   /** Completes once the session no longer opens its share, so open reads end with it. */
@@ -549,6 +544,22 @@ const make = Effect.gen(function* () {
     const initialView = viewOf(snapshot.projection.thread);
     if (initialView === null) return yield* inactive;
 
+    const currentSnapshot = orchestrator
+      .getThreadSnapshotWindow(thread.id, {
+        rowLimit: SNAPSHOT_ROW_LIMIT,
+        userTurnLimit: SNAPSHOT_USER_TURN_LIMIT,
+      })
+      .pipe(
+        Effect.map((fresh) => ({
+          kind: "fresh" as const,
+          item: buildBoundedThreadStreamSnapshot({
+            snapshotSequence: fresh.snapshotSequence,
+            projection: fresh.projection,
+          }),
+          visibleItems: fresh.projection.visibleTurnItems.map((row) => row.item),
+        })),
+      );
+
     const ended: GuestStreamEvent = { type: "ended" };
     const endsShare = (event: OrchestrationV2DomainEvent) => {
       if (event.type === "thread.archived" || event.type === "thread.deleted") return true;
@@ -562,19 +573,36 @@ const make = Effect.gen(function* () {
         // Ending the source here flushes what the coalescer holds, so `ended` is not held back.
         Stream.takeUntil((item) => endsShare(item.event)),
         coalesceThreadLiveStream,
-        Stream.map((item): ReadonlyArray<GuestStreamEvent> => {
-          if (item.kind !== "event") return [];
-          if (endsShare(item.event)) return [ended];
-          if (item.event.type === "turn-item.updated") rememberSent(share.id, [item.event.payload]);
-          const updated = threadOf(item.event);
-          const view = updated === null ? null : viewOf(updated);
-          return view === null
-            ? [{ type: "thread", item }]
-            : [
-                { type: "thread", item },
-                { type: "view", view },
+        // Rows this fork inherits were trimmed at their source: send what it shows now, read once
+        // per batch however many copies it holds.
+        Stream.mapArrayEffect((items) =>
+          replaceInheritedInvalidations(items, thread.id, currentSnapshot),
+        ),
+        Stream.mapEffect((item): Effect.Effect<ReadonlyArray<GuestStreamEvent>, unknown> =>
+          Effect.gen(function* () {
+            if (item.kind === "fresh") {
+              rememberSent(share.id, item.visibleItems);
+              const replaced: ReadonlyArray<GuestStreamEvent> = [
+                { type: "thread", item: item.item },
               ];
-        }),
+              return replaced;
+            }
+            if (item.kind !== "event") return [];
+            if (endsShare(item.event)) return [ended];
+            if (item.event.type === "turn-item.updated")
+              rememberSent(share.id, [item.event.payload]);
+            const updated = threadOf(item.event);
+            const view = updated === null ? null : viewOf(updated);
+            const sent: ReadonlyArray<GuestStreamEvent> =
+              view === null
+                ? [{ type: "thread", item }]
+                : [
+                    { type: "thread", item },
+                    { type: "view", view },
+                  ];
+            return sent;
+          }),
+        ),
         Stream.flattenIterable,
         // A failed read closes the response without `ended`: the browser reconnects, and
         // `authorize` decides whether the link still works.

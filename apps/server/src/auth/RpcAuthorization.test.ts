@@ -5,6 +5,8 @@ import {
   AuthProvidersManageScope,
   AuthSettingsWriteScope,
   AuthAccessWriteScope,
+  AuthRelayConfigureScope,
+  AuthStandardClientScopes,
   DEFAULT_SERVER_SETTINGS,
   EnvironmentId,
   ProviderDriverKind,
@@ -42,6 +44,14 @@ import * as RpcAuthorization from "./RpcAuthorization.ts";
 describe("RPC authorization scopes", () => {
   it("declares exactly one scope for every RPC in the server group", () => {
     expect(new Set(Object.keys(RPC_REQUIRED_SCOPES))).toEqual(new Set(WsRpcGroup.requests.keys()));
+  });
+
+  it("lets only the host's owner choose which K3 relay devices may introduce others", () => {
+    expect(requiredScopeForRpcMethod(WS_METHODS.k3RelaySetDevicePermissions)).toBe(
+      AuthRelayConfigureScope,
+    );
+    // Relay devices, introduced or not, hold the standard scopes, which never include it.
+    expect(AuthStandardClientScopes).not.toContain(AuthRelayConfigureScope);
   });
 
   it("keeps webhook delivery logs, which hold request bodies, behind operate scope", () => {
@@ -99,6 +109,12 @@ describe("RPC authorization scopes", () => {
 
   it("still lets readers load settings the way installed Swift clients ask", () => {
     expect(requiredScopeForRpcMethod("server.getSettings")).toBe(AuthOrchestrationReadScope);
+  });
+
+  it("keeps the thread history preview, which walks every thread, behind maintain scope", () => {
+    expect(requiredScopeForRpcMethod(WS_METHODS.serverPreviewThreadHistoryTrim)).toBe(
+      AuthEnvironmentMaintainScope,
+    );
   });
 
   it("rejects unknown RPC method names", () => {
@@ -538,6 +554,35 @@ describe("settings mutation authorization", () => {
       }),
   );
 
+  it.effect("does not let a settings grant start a thread history trim", () =>
+    Effect.gen(function* () {
+      let handled = 0;
+      const client = yield* RpcTest.makeClient(group).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            group.toLayerHandler(WS_METHODS.serverUpdateSettings, () =>
+              Effect.sync(() => {
+                handled++;
+                return DEFAULT_SERVER_SETTINGS;
+              }),
+            ),
+            RpcAuthorization.layer([AuthSettingsWriteScope]),
+          ),
+        ),
+      );
+      expect(
+        yield* client[WS_METHODS.serverUpdateSettings]({
+          patch: { storageCleanup: { threadHistoryAfterDays: 30 } },
+        }).pipe(Effect.flip),
+      ).toMatchObject({ requiredPermission: AuthEnvironmentMaintainScope });
+      expect(handled).toBe(0);
+      yield* client[WS_METHODS.serverUpdateSettings]({
+        patch: { storageCleanup: { logsAfterDays: 7 } },
+      });
+      expect(handled).toBe(1);
+    }),
+  );
+
   it.effect("does not let a settings grant send a named secret to a gateway it picks", () =>
     Effect.gen(function* () {
       const group = WsRpcGroup.omit(
@@ -778,11 +823,13 @@ it.effect("requires provider management to send /logout through chat", () =>
       ),
     );
     const handled: string[] = [];
-    const handler = group.toLayerHandler(ORCHESTRATION_V2_WS_METHODS.dispatchCommand, (command) =>
-      Effect.sync(() => {
-        handled.push(command.commandId);
-        return { sequence: 1 };
-      }),
+    const handler = Layer.mergeAll(
+      group.toLayerHandler(ORCHESTRATION_V2_WS_METHODS.dispatchCommand, (command) =>
+        Effect.sync(() => {
+          handled.push(command.commandId);
+          return { sequence: 1 };
+        }),
+      ),
     );
     const message = (commandId: string, text: string) => ({
       type: "message.dispatch" as const,

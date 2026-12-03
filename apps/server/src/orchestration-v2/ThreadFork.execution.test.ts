@@ -439,6 +439,7 @@ it.effect.each(forkCases)(
 
 it.effect.each([
   { execution: "portable_context", rejected: true },
+  { execution: "compact_context", rejected: true },
   { execution: "native_fork", rejected: false },
 ] as const)(
   "a $execution fork's first /compact is rejected only when no history reaches it: $rejected",
@@ -607,6 +608,7 @@ it.effect.each([
         sourceThreadId,
         targetThreadId,
         sourcePoint: { type: "run", runId: sourceRunId },
+        ...(execution === "compact_context" ? { compactContext: true } : {}),
         createdBy: "user",
         creationSource: "web",
       });
@@ -625,7 +627,7 @@ it.effect.each([
       yield* worker.drain();
 
       const projection = yield* orchestrator.getThreadProjection(targetThreadId);
-      if (execution === "portable_context") {
+      if (execution !== "native_fork") {
         assert.equal(projection.contextTransfers[0]?.resolution?.strategy, "portable_context");
         assert.deepEqual(projection.contextHandoffs[0]?.history?.messages, []);
       } else {

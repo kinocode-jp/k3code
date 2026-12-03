@@ -13,9 +13,9 @@ const defaultInput = {
   platform: "darwin",
   processArch: "arm64",
   appVersion: "0.0.22",
-  appPath: "/Applications/T3 Code.app/Contents/Resources/app.asar",
+  appPath: "/Applications/K3 Code.app/Contents/Resources/app.asar",
   isPackaged: false,
-  resourcesPath: "/Applications/T3 Code.app/Contents/Resources",
+  resourcesPath: "/Applications/K3 Code.app/Contents/Resources",
   runningUnderArm64Translation: false,
 } satisfies DesktopEnvironment.MakeDesktopEnvironmentInput;
 
@@ -68,23 +68,8 @@ describe("DesktopEnvironment", () => {
       );
       const production = yield* makeEnvironment();
 
-      assert.equal(development.stateDir, "/Users/alice/.j3/dev");
-      assert.equal(production.stateDir, "/Users/alice/.j3/userdata");
-      assert.equal(production.branding.baseName, "J3 Code");
-      assert.equal(production.appUserModelId, "com.j3tools.j3code");
-      assert.equal(development.appUserModelId, "com.j3tools.j3code.dev");
-    }),
-  );
-
-  it.effect("prefers J3CODE_HOME over T3CODE_HOME when resolving state directories", () =>
-    Effect.gen(function* () {
-      const environment = yield* makeEnvironment(
-        {},
-        { J3CODE_HOME: "/custom/j3-home", T3CODE_HOME: "/custom/t3-home" },
-      );
-
-      assert.equal(environment.baseDir, "/custom/j3-home");
-      assert.equal(environment.stateDir, "/custom/j3-home/userdata");
+      assert.equal(development.stateDir, "/Users/alice/.k3code/dev");
+      assert.equal(production.stateDir, "/Users/alice/.k3code/userdata");
     }),
   );
 });

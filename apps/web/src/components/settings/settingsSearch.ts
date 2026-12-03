@@ -276,6 +276,17 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("storage cleanup run now results report removed kept failed")],
   },
   {
+    id: "storage-thread-history",
+    title: msg("Trim old threads"),
+    to: "/settings/maintenance",
+    scope: "environment-defaults",
+    searchTerms: [
+      msg(
+        "storage disk database space history tool output reasoning idle unused days trim now delete",
+      ),
+    ],
+  },
+  {
     id: "storage-worktrees",
     title: msg("Worktree cleanup"),
     to: "/settings/worktrees",
@@ -331,6 +342,13 @@ export const SETTINGS_SEARCH_ITEMS = [
     scope: "environment-defaults",
     searchTerms: [msg("fallback agent provider out of usage new threads")],
     environmentOnly: true,
+  },
+  {
+    id: "default-thread-environment",
+    title: msg("Environment"),
+    to: "/settings/threads",
+    scope: "environment-defaults",
+    searchTerms: [msg("default thread environment new threads machine server host")],
   },
   {
     id: "default-permissions",
@@ -526,6 +544,12 @@ export const SETTINGS_SEARCH_ITEMS = [
     title: msg("Working section"),
     to: "/settings/general",
     searchTerms: [msg("hide fold running monitoring threads inbox sidebar shelf")],
+  },
+  {
+    id: "section-colors",
+    title: msg("Section colors"),
+    to: "/settings/general",
+    searchTerms: [msg("color icon line border divider sidebar working snoozed settled heading")],
   },
   {
     id: "boring-sidebar",
@@ -1015,12 +1039,6 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("onboarding setup first run getting started agents import projects")],
   },
   {
-    id: "privacy-policy",
-    title: msg("Privacy policy"),
-    to: "/settings/about",
-    searchTerms: [msg("telemetry analytics usage data tracking legal opt out")],
-  },
-  {
     id: "telemetry-export",
     title: msg("OpenTelemetry export"),
     to: "/settings/diagnostics",
@@ -1247,7 +1265,7 @@ export const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "pull-request-links-open-in-app",
-    title: msg("Open pull requests in T3 Code"),
+    title: msg("Open pull requests in K3 Code"),
     to: "/settings/diffs",
     searchTerms: [
       `pr commit links ${SOURCE_CONTROL_HOST_LABELS} browser external click default pull request view panel`,
