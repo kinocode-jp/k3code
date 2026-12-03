@@ -3209,7 +3209,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "on the computer that opened this page"]
+      "c": [
+        " ",
+        "on the computer that opened this page"
+      ]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -3221,7 +3224,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "· whoever runs it gets this access"]
+      "c": [
+        " ",
+        "· whoever runs it gets this access"
+      ]
     }
   ],
   "c54cc9c75db9dc58": "Only approve a sign-in you just started.",
@@ -12829,5 +12835,27 @@
   "27d76249d09eb69f": "Review guide ready",
   "faa3bb26abb39c93": "Review guide failed",
   "b7df38b7d8792d78": "Open guide",
-  "9e91e9a77b664e4e": "Could not start a review guide"
+  "9e91e9a77b664e4e": "Could not start a review guide",
+  "085f3d64c434cafd": "Bots",
+  "b6363a52eb8619d8": "Bots",
+  "3928b1bae7731657": "What it remembers",
+  "8d60fb4acf4bf3b3": "Bot automations",
+  "6ee55b39b60b25df": "Automations and memory live in its workspace",
+  "9d09818fd3ba6e28": "Changes stay in its own workspace",
+  "5bbb1ef0a4bfd528": "Where it says who it is and how it works.",
+  "8e567f491b03d88d": "One line per fact it keeps across conversations.",
+  "40d4d718f7ba614e": "Manage bots",
+  "39e90bba95c28d65": "Start a bot",
+  "5a4a8bbd4495f323": "Bot name",
+  "b74c60f1de7504c1": "Home thread",
+  "ae0222364c16d9f9": "A bot is a thread with its own purpose, memory and automations. Open one to talk to it.",
+  "c3cb3fe916f6fec5": "No bots yet.",
+  "867031733dfe5fbf": "Pick a thread to be the bot's home. The bot keeps that conversation, and its memory and automations live in the same workspace.",
+  "16ffdfec60df751d": "Create bot",
+  "76f93349490dfe03": "bot purposes memory soul automations threads",
+  "15803be23a4fc975": "New bot",
+  "ae4ee49c01c45edf": "Bot",
+  "6924ab1264f59277": "Automations and memory live in its workspace.",
+  "13c82bdae666c1b5": "Who it is",
+  "3fc9bf23a95c3a0f": "Facts it keeps"
 }
