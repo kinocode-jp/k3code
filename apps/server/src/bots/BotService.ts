@@ -125,9 +125,39 @@ const make = Effect.gen(function* () {
     `.pipe(NodeSqliteClient.readOnly);
 
   const rowsFor = (id: BotId) =>
-    selectAllRows().pipe(
-      Effect.map((rows) => rows.filter((row) => row.bot_id === id)),
-      Effect.mapError((cause) => botError("Could not read the bot.", { botId: id, cause })),
+    sql<BotRow>`
+      SELECT
+        bot_id,
+        home_thread_id,
+        project_id,
+        name,
+        purpose,
+        enabled,
+        model_selection_json,
+        runtime_mode,
+        interaction_mode,
+        created_by,
+        creation_source,
+        created_at,
+        updated_at
+      FROM bots
+      WHERE bot_id = ${id}
+    `.pipe(
+      NodeSqliteClient.readOnly,
+      Effect.mapError((cause) => botError("Could not read the bot.", { botId: id, cause }),
+      ),
+    );
+
+  /** A row some other bot already claims as its home, which is what makes a re-create collide. */
+  const homeOwner = (threadId: ThreadId) =>
+    sql<{ bot_id: string }>`
+      SELECT bot_id FROM bots WHERE home_thread_id = ${threadId}
+    `.pipe(
+      NodeSqliteClient.readOnly,
+      Effect.map((rows) => (rows.length === 0 ? null : (rows[0]!.bot_id as BotId))),
+      Effect.mapError((cause) =>
+        botError("Could not read the bot's home thread.", { cause }),
+      ),
     );
 
   const list: BotService["Service"]["list"] = () =>
@@ -149,6 +179,24 @@ const make = Effect.gen(function* () {
           Stream.fromSubscription(subscription).pipe(Stream.mapEffect(() => list())),
         );
       }),
+    );
+
+  /**
+   * Marks or unmarks a thread as a bot's home. The command id comes from the server so a retry of
+   * the same save writes the same tag change rather than a second one.
+   */
+  const setBotTag = (botId: BotId, threadId: ThreadId, tagged: boolean) =>
+    random.uuidV4().pipe(
+      Effect.flatMap((id) =>
+        threads.dispatch({
+          type: "thread.tag.set",
+          commandId: CommandId.make(id),
+          threadId,
+          tag: botTag(botId),
+          tagged,
+        }),
+      ),
+      Effect.mapError((cause) => botError("Could not tag the bot's thread.", { botId, cause })),
     );
 
   const upsert: BotService["Service"]["upsert"] = Effect.fn("BotService.upsert")(function* (input) {
@@ -179,8 +227,19 @@ const make = Effect.gen(function* () {
     const modelSelection = input.modelSelection ?? shell.modelSelection;
     const now = DateTime.formatIso(DateTime.toUtc(DateTime.nowUnsafe()));
 
-    if (existing === undefined) {
-      yield* sql`
+    // One thread is at most one bot's home. A save that names a home another bot owns is a
+    // mistake worth refusing, not a constraint violation the caller has to decode.
+    const owner = yield* homeOwner(homeThreadId);
+    if (owner !== null && owner !== input.id) {
+      return yield* botError("That thread is already another bot's home.", { botId: input.id });
+    }
+
+    const previousHome =
+      existing === undefined ? null : (existing.home_thread_id as ThreadId);
+    const movedHome = previousHome !== null && previousHome !== homeThreadId;
+
+    const write = existing === undefined
+      ? sql`
           INSERT INTO bots (
             bot_id, home_thread_id, project_id, name, purpose, enabled,
             model_selection_json, runtime_mode, interaction_mode,
@@ -190,11 +249,8 @@ const make = Effect.gen(function* () {
             ${input.enabled ? 1 : 0}, ${encodeModelSelectionJson(modelSelection)},
             ${shell.runtimeMode}, ${shell.interactionMode}, 'user', 'web', ${now}, ${now}
           )
-        `.pipe(
-        Effect.mapError((cause) => botError("Could not save the bot.", { botId: input.id, cause })),
-      );
-    } else {
-      yield* sql`
+        `
+      : sql`
           UPDATE bots SET
             home_thread_id = ${homeThreadId},
             project_id = ${shell.projectId},
@@ -204,26 +260,28 @@ const make = Effect.gen(function* () {
             model_selection_json = ${encodeModelSelectionJson(modelSelection)},
             updated_at = ${now}
           WHERE bot_id = ${input.id}
-        `.pipe(
-        Effect.mapError((cause) => botError("Could not save the bot.", { botId: input.id, cause })),
-      );
-    }
+        `;
 
-    // The tag is what makes the thread a bot to every other surface; it goes on after the record
-    // so a reader never sees a tag with no home behind it.
-    yield* threads
-      .dispatch({
-        type: "thread.tag.set",
-        commandId: CommandId.make(yield* random.uuidV4()),
-        threadId: homeThreadId,
-        tag: botTag(input.id),
-        tagged: true,
-      })
-      .pipe(
-        Effect.mapError((cause) =>
-          botError("Could not tag the bot's thread.", { botId: input.id, cause }),
+    // The tag goes on before the record and comes off again if the write fails, so a retry finds
+    // a clean thread instead of a tag with no record behind it.
+    const alreadyTagged = existing !== undefined && !movedHome;
+    if (!alreadyTagged) yield* setBotTag(input.id, homeThreadId, true);
+
+    yield* write.pipe(
+      Effect.catch((cause) =>
+        (alreadyTagged ? Effect.void : setBotTag(input.id, homeThreadId, false)).pipe(
+          Effect.andThen(
+            Effect.fail(botError("Could not save the bot.", { botId: input.id, cause }),
+            ),
+          ),
         ),
-      );
+      ),
+    );
+
+    // A bot that moved home leaves its old thread behind as an ordinary thread.
+    if (movedHome && previousHome !== null) {
+      yield* setBotTag(input.id, previousHome, false).pipe(Effect.catch(() => Effect.void));
+    }
 
     const [row] = yield* rowsFor(input.id);
     const bot = row === undefined ? null : yield* decodeRow(row);
@@ -236,19 +294,19 @@ const make = Effect.gen(function* () {
     function* (input) {
       const [existing] = yield* rowsFor(input.id);
       if (existing === undefined) return { deleted: false };
-      // The home thread keeps its messages; only the bot tag comes off it.
-      yield* threads
-        .dispatch({
-          type: "thread.tag.set",
-          commandId: CommandId.make(yield* random.uuidV4()),
-          threadId: existing.home_thread_id as ThreadId,
-          tag: botTag(input.id),
-          tagged: false,
-        })
-        .pipe(Effect.catch(() => Effect.void));
+      // The record goes first: a failed untag then leaves a thread still tagged as this bot,
+      // which the next save or delete repairs, rather than a record with no tag.
       yield* sql`DELETE FROM bots WHERE bot_id = ${input.id}`.pipe(
         Effect.mapError((cause) =>
           botError("Could not delete the bot.", { botId: input.id, cause }),
+        ),
+      );
+      // The home thread keeps its messages; only the bot tag comes off it.
+      yield* setBotTag(input.id, existing.home_thread_id as ThreadId, false).pipe(
+        Effect.catch((cause) =>
+          Effect.logWarning("Could not untag a deleted bot's thread; a later save repairs it.").pipe(
+            Effect.annotateLogs({ botId: input.id, cause }),
+          ),
         ),
       );
       yield* notifyChanged;

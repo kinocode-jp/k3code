@@ -1,33 +1,35 @@
 # Bots
 
-A bot is a thread with a job. It keeps its own purpose, memory and automations, appears in its
-own **Bots** section of the sidebar, and can be handed work on a schedule or from a webhook.
+A bot is a thread with a job. It keeps its own section in the sidebar, has a home thread that
+carries its purpose, and can be given automations that continue its own conversation.
 
 Bots are built on the thread you already use: the conversation, runs, worktrees and diffs of a
-bot are that thread's. What a bot adds is a home thread that carries its purpose, and a record
-that holds the model and permission settings a new conversation from it starts with.
+bot are that thread's. A bot adds a home thread, a name and purpose, and the settings a new
+conversation from it starts with.
 
 ## Create a bot
 
-1. Start a thread the way you normally would, in the project the bot should work in. Its title
-   becomes the bot's name, though you can rename it later.
+1. Start a thread the way you normally would, in the project the bot should work in.
 2. Open **Settings → Bots**, pick that thread under **Home thread**, give the bot a name, and
    select **Create bot**.
 
-The thread is tagged `bot:<id>` and the bot's record is written in the same save. Nothing else in
-your setup changes: the thread keeps its messages and keeps working like any other thread.
+The thread is tagged `bot:<id>` and the bot's record is written in the same save. Nothing else about
+the thread changes: it keeps its messages and keeps working like any other thread.
 
-A thread can be at most one bot's home. Deleting a bot removes its record and the tag from its
-home thread; the conversation itself is kept.
+A thread can be at most one bot's home; the selector only offers threads that are not already one.
+Deleting a bot removes its record and the tag from its home thread, and keeps the conversation.
+
+Bots are listed from the server that holds them, and only the environment this window is connected
+to is shown. The web and desktop apps show the Bots section; the mobile app does not yet.
 
 ## What a bot's home shows
 
-Open the bot from the **Bots** section to read its home:
+Open the bot from the **Bots** section to read its home. The thread details card shows:
 
 - **Bot**: the bot's name and purpose, with a shortcut to **Settings → Bots**.
-- **What it remembers**: the two files a bot keeps in its workspace.
-  - `SOUL.md` says who the bot is and how it works. It is the first paragraph of the bot's
-    instructions.
+- **What it remembers**: the two files a bot keeps in its workspace. These are names the bot's
+  agent reads from its working folder; K3 Code shows them so you know where to look.
+  - `SOUL.md` says who the bot is and how it works.
   - `MEMORY.md` keeps one line per fact the bot should carry between conversations, newest first.
     Longer notes go beside it under `memory/<topic>.md`.
 - **Automations**: scheduled tasks bound to this thread, which you can pause or run now.
@@ -38,8 +40,7 @@ with it. Nothing in them is sent anywhere else.
 ## Automate a bot
 
 A bot's automations are ordinary scheduled tasks: an interval, a time of day, a one-time run, or a
-webhook. Because they are bound to the bot's thread, each run continues the same conversation, so
-the bot remembers what it already tried.
+webhook. Because they are bound to the bot's thread, each run continues the same conversation.
 
 To have a bot start work when something happens, give the task a webhook schedule and point your
 service at the URL it prints. To chain several stages (triage, a fix, your approval, a release),
@@ -51,12 +52,5 @@ A bot runs with the thread's runtime mode. Keep the default **Ask for approval**
 works with repositories you care about: it then asks before edits and commands it was not given
 ahead of time. Raise it to full access only for a bot whose workspace you would not mind losing.
 
-## Where bots live
-
-- The bot's record is stored in the server's database and travels with a backup of it.
-- The `bot:<id>` tag lives on the thread, so a client that only reads threads can still tell a
-  thread is a bot's.
-- `SOUL.md` and `MEMORY.md` live in the bot's workspace folder, next to the code it works on.
-
-Bots stay local to the server that holds them. A server linked from another environment shows
-their threads, but the bot list is read from the server that owns the record.
+The Bots page and the bot panel need permission to change threads. A read-only connection can
+still list bots.

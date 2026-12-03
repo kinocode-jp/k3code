@@ -3,6 +3,8 @@ import { useNavigate } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 import { BotIcon, PlusIcon, Trash2Icon } from "lucide-react";
 import { useState } from "react";
+import * as Cause from "effect/Cause";
+import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import {
   AuthOrchestrationOperateScope,
   type Bot,
@@ -15,8 +17,10 @@ import {
 import { isAtomCommandInterrupted } from "@t3tools/client-runtime/state/runtime";
 
 import { Button } from "../ui/button";
+import { stackedThreadToast, toastManager } from "../ui/toast";
 import { Input } from "../ui/input";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { m } from "../../i18n/messages";
 import { primaryEnvironmentIdAtom } from "../../state/primaryEnvironment";
 import { useEnvironmentBots } from "../../state/bots";
 import { useThreadShells } from "../../state/entities";
@@ -58,9 +62,37 @@ export function BotsSettings() {
       thread.environmentId === primaryEnvironmentId && botIdOfTags(thread.source.tags) === null,
   );
 
+  const reportFailure = (title: string, error: unknown) => {
+    // Command failures arrive as AsyncResult failures; a plain string is already readable.
+    const cause =
+      typeof error === "object" && error !== null && "_tag" in error && "cause" in error
+        ? (error as { readonly cause: Cause.Cause<unknown> }).cause
+        : null;
+    const description =
+      typeof error === "string"
+        ? error
+        : cause !== null
+          ? (thrownErrorMessage(Cause.squash(cause), m) ?? String(error))
+          : String(error);
+    toastManager.add(
+      stackedThreadToast({
+        type: "error",
+        title,
+        description,
+      }),
+    );
+  };
+
+  const canOperate =
+    primaryEnvironmentId !== null &&
+    readEnvironmentScope(primaryEnvironmentId, AuthOrchestrationOperateScope);
+
   const create = async () => {
     if (primaryEnvironmentId === null || busy) return;
-    if (!readEnvironmentScope(primaryEnvironmentId, AuthOrchestrationOperateScope)) return;
+    if (!canOperate) {
+      reportFailure(gt("Cannot change bots here"), gt("This connection cannot change bots."));
+      return;
+    }
     if (newHomeThreadId.length === 0) return;
     setBusy(true);
     const id = newBotId(newBotName.trim().length === 0 ? "bot" : newBotName.trim());
@@ -75,7 +107,7 @@ export function BotsSettings() {
     });
     setBusy(false);
     if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
-      console.warn("Bot create failed", result);
+      reportFailure(gt("Could not create the bot"), result);
       return;
     }
     setNewBotName("");
@@ -84,12 +116,15 @@ export function BotsSettings() {
 
   const remove = async (bot: Bot) => {
     if (primaryEnvironmentId === null || busy) return;
-    if (!readEnvironmentScope(primaryEnvironmentId, AuthOrchestrationOperateScope)) return;
+    if (!canOperate) {
+      reportFailure(gt("Cannot change bots here"), gt("This connection cannot change bots."));
+      return;
+    }
     setBusy(true);
     const result = await deleteBot({ environmentId: primaryEnvironmentId, input: { id: bot.id } });
     setBusy(false);
     if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
-      console.warn("Bot delete failed", result);
+      reportFailure(gt("Could not delete the bot"), result);
     }
   };
 
