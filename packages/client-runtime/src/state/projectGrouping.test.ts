@@ -8,6 +8,8 @@ import {
   deriveLogicalProjectKeyFromSettings,
   pickableProjectGroups,
   derivePhysicalProjectKey,
+  resolveConnectedDefaultThreadEnvironmentId,
+  resolveDefaultThreadEnvironmentId,
   resolveGroupDefaultProject,
   resolveScratchProjectScopeKey,
   sortProjectsByGroupOrder,
@@ -89,7 +91,7 @@ const repositoryIdentity = {
   provider: SourceControlProviderKind.make("github"),
   owner: "t3tools",
   name: "t3code",
-  displayName: "T3 Code",
+  displayName: "K3 Code",
 };
 
 function makeProject(
@@ -250,8 +252,8 @@ describe("buildProjectGroups", () => {
   it("preserves every physical clone as a selectable member in repository modes", () => {
     const projects = [
       makeProject("t3code", "/work/t3code"),
-      makeProject("t3code-2", "/work/t3code-2"),
-      makeProject("t3code-3", "/work/t3code-3"),
+      makeProject("k3code-2", "/work/t3code-2"),
+      makeProject("k3code-3", "/work/t3code-3"),
     ];
 
     for (const mode of ["repository", "repository_path"] as const) {
@@ -259,8 +261,8 @@ describe("buildProjectGroups", () => {
       expect(groups).toHaveLength(1);
       expect(groups[0]?.members.map((member) => member.project.id)).toEqual([
         "t3code",
-        "t3code-2",
-        "t3code-3",
+        "k3code-2",
+        "k3code-3",
       ]);
       expect(groups[0]?.memberProjectRefs).toHaveLength(3);
     }
@@ -342,13 +344,13 @@ describe("buildProjectGroups", () => {
   it("labels a renamed group by its title even when it matches the repository name", () => {
     const folderTitles = [
       makeProject("t3code", "/work/t3code", { title: "t3code" }),
-      makeProject("t3code-2", "/work/t3code-2", { title: "t3code" }),
+      makeProject("k3code-2", "/work/t3code-2", { title: "t3code" }),
     ];
     const renamed = folderTitles.map((project) => ({ ...project, hasCustomTitle: true }));
 
     const label = (projects: ReadonlyArray<EnvironmentProject>) =>
       buildProjectGroups({ projects, settings: settings("repository") })[0]?.label;
-    expect(label(folderTitles)).toBe("T3 Code");
+    expect(label(folderTitles)).toBe("K3 Code");
     expect(label(renamed)).toBe("t3code");
   });
 
@@ -368,7 +370,7 @@ describe("buildProjectGroups", () => {
       preferredEnvironmentId: environmentId,
     });
     expect(groups).toHaveLength(1);
-    expect(groups[0]?.label).toBe("T3 Code");
+    expect(groups[0]?.label).toBe("K3 Code");
 
     // A subfolder group in repository_path mode keeps its own title.
     const localIdentity = { ...repositoryIdentity, rootPath: "/work/t3code" };
@@ -398,8 +400,8 @@ describe("buildProjectGroups", () => {
 
   it("applies a physical-project override without dropping its siblings", () => {
     const first = makeProject("t3code", "/work/t3code");
-    const second = makeProject("t3code-2", "/work/t3code-2");
-    const third = makeProject("t3code-3", "/work/t3code-3");
+    const second = makeProject("k3code-2", "/work/t3code-2");
+    const third = makeProject("k3code-3", "/work/t3code-3");
     const groups = buildProjectGroups({
       projects: [first, second, third],
       settings: settings("repository", {
@@ -410,8 +412,8 @@ describe("buildProjectGroups", () => {
     expect(groups).toHaveLength(2);
     expect(groups.flatMap((group) => group.members.map((member) => member.project.id))).toEqual([
       "t3code",
-      "t3code-3",
-      "t3code-2",
+      "k3code-3",
+      "k3code-2",
     ]);
   });
 
@@ -541,5 +543,94 @@ describe("sortProjectsByGroupOrder", () => {
       ],
     );
     expect(sorted.map((entry) => entry.id)).toEqual(["pinned", "recent", "archived", "unlisted"]);
+  });
+});
+
+describe("resolveDefaultThreadEnvironmentId", () => {
+  const known = EnvironmentId.make("environment:known");
+  const isKnown = (id: EnvironmentId) => id === known;
+
+  it("keeps a default that is still in the list", () => {
+    expect(resolveDefaultThreadEnvironmentId(known, isKnown)).toBe(known);
+  });
+
+  it("treats a default missing from the list as Automatic", () => {
+    expect(resolveDefaultThreadEnvironmentId(EnvironmentId.make("environment:gone"), isKnown)).toBe(
+      null,
+    );
+  });
+
+  it("treats an unset default as Automatic", () => {
+    expect(resolveDefaultThreadEnvironmentId(null, isKnown)).toBe(null);
+    expect(resolveDefaultThreadEnvironmentId(undefined, isKnown)).toBe(null);
+  });
+});
+
+describe("resolveConnectedDefaultThreadEnvironmentId", () => {
+  const online = EnvironmentId.make("environment:online");
+  const offline = EnvironmentId.make("environment:offline");
+
+  it("keeps a default that is connected", () => {
+    expect(resolveConnectedDefaultThreadEnvironmentId(online, [online])).toBe(online);
+  });
+
+  it("treats a default that is known but offline as Automatic", () => {
+    expect(resolveConnectedDefaultThreadEnvironmentId(offline, [online])).toBe(null);
+  });
+
+  it("treats an unset default as Automatic", () => {
+    expect(resolveConnectedDefaultThreadEnvironmentId(null, [online])).toBe(null);
+  });
+
+  it("keeps the primary preferred for a group's representative when the default is offline", () => {
+    const projects = [
+      makeProject("local-app", "/work/workspace/app-a", {
+        repositoryIdentity: { ...repositoryIdentity, rootPath: "/work/workspace" },
+      }),
+      makeProject("offline-root", "/srv/workspace", {
+        environmentId: offline,
+        repositoryIdentity: { ...repositoryIdentity, rootPath: "/srv/workspace" },
+      }),
+    ];
+    const representative = (connected: EnvironmentId[]) =>
+      buildProjectGroups({
+        projects,
+        settings: settings("repository"),
+        preferredEnvironmentId:
+          resolveConnectedDefaultThreadEnvironmentId(offline, connected) ?? environmentId,
+      })[0]?.representative.id;
+
+    expect(representative([environmentId])).toBe("local-app");
+    expect(representative([environmentId, offline])).toBe("offline-root");
+  });
+});
+
+describe("a default machine that is no longer connected", () => {
+  it("keeps the primary environment preferred for a group's representative", () => {
+    const remoteEnvironmentId = EnvironmentId.make("remote");
+    const goneEnvironmentId = EnvironmentId.make("environment:gone");
+    const knownEnvironmentIds = new Set([environmentId, remoteEnvironmentId]);
+    const projects = [
+      // The primary only has a subfolder of the repository; the remote has its root.
+      makeProject("local-app", "/work/workspace/app-a", {
+        repositoryIdentity: { ...repositoryIdentity, rootPath: "/work/workspace" },
+      }),
+      makeProject("remote-root", "/srv/workspace", {
+        environmentId: remoteEnvironmentId,
+        repositoryIdentity: { ...repositoryIdentity, rootPath: "/srv/workspace" },
+      }),
+    ];
+    const representativeWithDefault = (saved: EnvironmentId | null) =>
+      buildProjectGroups({
+        projects,
+        settings: settings("repository"),
+        preferredEnvironmentId:
+          resolveDefaultThreadEnvironmentId(saved, (id) => knownEnvironmentIds.has(id)) ??
+          environmentId,
+      })[0]?.representative.id;
+
+    expect(representativeWithDefault(goneEnvironmentId)).toBe("local-app");
+    expect(representativeWithDefault(null)).toBe("local-app");
+    expect(representativeWithDefault(remoteEnvironmentId)).toBe("remote-root");
   });
 });

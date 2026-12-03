@@ -1,13 +1,10 @@
 {
   "id": "/",
-  "name": "J3 Code",
-  "short_name": "J3 Code",
-  "description": "Multilingual AI coding agent workspace with automatic provider fallback",
+  "name": "K3 Code",
+  "short_name": "K3 Code",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "orientation": "any",
-  "categories": ["developer", "productivity"],
   "background_color": "#161616",
   "theme_color": "#161616",
   "icons": [

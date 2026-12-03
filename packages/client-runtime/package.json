@@ -211,6 +211,10 @@
       "types": "./src/relay/index.ts",
       "default": "./src/relay/index.ts"
     },
+    "./k3relay": {
+      "types": "./src/k3relay/index.ts",
+      "default": "./src/k3relay/index.ts"
+    },
     "./state/auth": {
       "types": "./src/state/auth.ts",
       "default": "./src/state/auth.ts"
@@ -299,6 +303,10 @@
       "types": "./src/state/device.ts",
       "default": "./src/state/device.ts"
     },
+    "./state/k3relay": {
+      "types": "./src/state/k3relay.ts",
+      "default": "./src/state/k3relay.ts"
+    },
     "./state/deviceHubAccess": {
       "types": "./src/state/deviceHubAccess.ts",
       "default": "./src/state/deviceHubAccess.ts"
@@ -370,6 +378,10 @@
     "./state/server": {
       "types": "./src/state/server.ts",
       "default": "./src/state/server.ts"
+    },
+    "./state/threadHistoryTrim": {
+      "types": "./src/state/threadHistoryTrim.ts",
+      "default": "./src/state/threadHistoryTrim.ts"
     },
     "./state/outdatedServerUpdate": {
       "types": "./src/state/outdatedServerUpdate.ts",

@@ -85,6 +85,11 @@ export class ProviderRuntimeRecoveryService extends Context.Service<
     ) => Effect.Effect<ProviderRuntimeReconciliationSummary, ProviderRuntimeRecoveryError>;
     readonly prepareForShutdown: Effect.Effect<void, ProviderRuntimeRecoveryError>;
     readonly recover: Effect.Effect<ProviderRuntimeRecoverySummary, ProviderRuntimeRecoveryError>;
+    /** 別のインストールからコピーしたデータベース用の回復。途中の実行は止めるだけで、続きは始めない。 */
+    readonly recoverImported: Effect.Effect<
+      ProviderRuntimeRecoverySummary,
+      ProviderRuntimeRecoveryError
+    >;
   }
 >()("t3/orchestration-v2/ProviderRuntimeRecoveryService") {}
 
@@ -258,6 +263,7 @@ export const make = Effect.gen(function* () {
       trigger: "startup" | "shutdown",
       continueAfterRestart: boolean,
       stoppedThisPass: ReadonlyMap<string, RecoverySession> = new Map(),
+      imported = false,
     ) {
       const now = yield* DateTime.now;
       const projection = yield* rewindUnacceptedRuns(stored);
@@ -594,7 +600,9 @@ export const make = Effect.gen(function* () {
       const limitRecovery = projection.thread.limitRecovery;
       // The unsent resume spent the worker's request id, so a fresh one lets it send again. An
       // untagged resume from an older server stays cancelled: its copy couldn't be hidden.
+      // 取り込んだ直後は、その再開は取り込み元が送るものなので、このコピーは待つのをやめる。
       if (limitRecovery?.autoResume === true && unsentResumeRunIds.length > 0) {
+        const { requestId: _spent, ...withoutRequest } = limitRecovery;
         events.push({
           id: yield* allocateEventId(),
           type: "thread.metadata-updated",
@@ -602,13 +610,15 @@ export const make = Effect.gen(function* () {
           occurredAt: now,
           payload: {
             ...projection.thread,
-            limitRecovery: { ...limitRecovery, requestId: commandId },
+            limitRecovery: imported
+              ? { ...withoutRequest, autoResume: false }
+              : { ...limitRecovery, requestId: commandId },
             updatedAt: now,
           },
         });
       }
-      // The worker sends the auto-resume again, so the unsent copy leaves the transcript the way
-      // cancelled queued input does.
+      // The unsent copy leaves the transcript the way cancelled queued input does: the worker sends
+      // the auto-resume again, or after an import the source install does.
       const unsentResumePrompts =
         unsentResumeRunIds.length === 0
           ? []
@@ -1093,8 +1103,12 @@ export const make = Effect.gen(function* () {
 
   const reconcile = Effect.fn("ProviderRuntimeRecoveryService.reconcile")(function* (
     trigger: "startup" | "shutdown",
+    options?: { readonly neverContinue?: boolean },
   ) {
-    const continueAfterRestart = yield* settings.getSettings.pipe(Effect.orElseSucceed(() => null));
+    const continueAfterRestart =
+      options?.neverContinue === true
+        ? null
+        : yield* settings.getSettings.pipe(Effect.orElseSucceed(() => null));
     const threadIds = yield* projections
       .getRecoveryThreadIds("runtime")
       .pipe(
@@ -1129,7 +1143,13 @@ export const make = Effect.gen(function* () {
             continueAfterRestart !== null &&
             resolveProjectSettings(continueAfterRestart, projection.thread.projectId).settings
               .continueThreadsAfterServerUpdate;
-          const result = yield* reconcileProjection(projection, trigger, enabled, stoppedThisPass);
+          const result = yield* reconcileProjection(
+            projection,
+            trigger,
+            enabled,
+            stoppedThisPass,
+            options?.neverContinue === true,
+          );
           for (const session of projection.providerSessions) {
             if (session.status !== "stopped" && session.status !== "error") {
               stoppedThisPass.set(session.id, session);
@@ -1245,7 +1265,18 @@ export const make = Effect.gen(function* () {
     return (yield* reconcile("startup")) satisfies ProviderRuntimeRecoverySummary;
   });
 
-  return ProviderRuntimeRecoveryService.of({ reconcile, prepareForShutdown, recover });
+  const recoverImported = Effect.gen(function* () {
+    return (yield* reconcile("startup", {
+      neverContinue: true,
+    })) satisfies ProviderRuntimeRecoverySummary;
+  });
+
+  return ProviderRuntimeRecoveryService.of({
+    reconcile,
+    prepareForShutdown,
+    recover,
+    recoverImported,
+  });
 });
 
 export const layer = Layer.effect(ProviderRuntimeRecoveryService, make);

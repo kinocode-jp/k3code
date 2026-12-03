@@ -22,6 +22,7 @@ import {
   isSourceRunning,
   listSourceProfiles,
   sourcePathContext,
+  t3CodePartitionHash,
   windowsChromiumCookiesAreHeld,
 } from "./Sources.ts";
 import { symlinksSupported } from "@t3tools/shared/testing/symlinks";
@@ -30,7 +31,7 @@ const helium = BROWSER_IMPORT_SOURCES.find((source) => source.id === "helium")!;
 
 const withSourceHome = Effect.fnUntraced(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
-  const home = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3code-sources-" });
+  const home = yield* fileSystem.makeTempDirectoryScoped({ prefix: "k3code-sources-" });
   const context = yield* sourcePathContext.pipe(
     Effect.provideService(HostProcess.Environment, { HOME: home }),
     Effect.provideService(HostProcess.Platform, "darwin"),
@@ -82,7 +83,7 @@ describe("isSourceRunning", () => {
       Effect.gen(function* () {
         const fileSystem = yield* FileSystem.FileSystem;
         const home = yield* fileSystem.makeTempDirectoryScoped({
-          prefix: "t3code-helium-windows-lock-",
+          prefix: "k3code-helium-windows-lock-",
         });
         const context = yield* sourcePathContext.pipe(
           Effect.provideService(HostProcess.Environment, {
@@ -206,7 +207,7 @@ describe("isSourceInstalled", () => {
         Effect.gen(function* () {
           const fileSystem = yield* FileSystem.FileSystem;
           const path = yield* Path.Path;
-          const home = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3code-sources-xdg-" });
+          const home = yield* fileSystem.makeTempDirectoryScoped({ prefix: "k3code-sources-xdg-" });
           const xdgConfigHome =
             configHome === "relocated" || configHome === "chrome-override"
               ? path.join(home, "config")
@@ -435,7 +436,7 @@ describe("Zen", () => {
     run(
       Effect.gen(function* () {
         const fileSystem = yield* FileSystem.FileSystem;
-        const home = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3code-zen-" });
+        const home = yield* fileSystem.makeTempDirectoryScoped({ prefix: "k3code-zen-" });
         const context = yield* sourcePathContext.pipe(
           Effect.provideService(HostProcess.Environment, { HOME: home }),
           Effect.provideService(HostProcess.Platform, "darwin"),
@@ -487,7 +488,7 @@ describe("Zen", () => {
     run(
       Effect.gen(function* () {
         const fileSystem = yield* FileSystem.FileSystem;
-        const home = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3code-zen-linux-" });
+        const home = yield* fileSystem.makeTempDirectoryScoped({ prefix: "k3code-zen-linux-" });
         const context = yield* sourcePathContext.pipe(
           Effect.provideService(HostProcess.Environment, {
             HOME: home,
@@ -548,7 +549,7 @@ describe("Zen", () => {
     run(
       Effect.gen(function* () {
         const fileSystem = yield* FileSystem.FileSystem;
-        const home = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3code-zen-flatpak-" });
+        const home = yield* fileSystem.makeTempDirectoryScoped({ prefix: "k3code-zen-flatpak-" });
         const context = yield* sourcePathContext.pipe(
           Effect.provideService(HostProcess.Environment, { HOME: home }),
           Effect.provideService(HostProcess.Platform, "linux"),
@@ -578,7 +579,7 @@ describe("Zen", () => {
     run(
       Effect.gen(function* () {
         const fileSystem = yield* FileSystem.FileSystem;
-        const home = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3code-zen-snap-" });
+        const home = yield* fileSystem.makeTempDirectoryScoped({ prefix: "k3code-zen-snap-" });
         const context = yield* sourcePathContext.pipe(
           Effect.provideService(HostProcess.Environment, { HOME: home }),
           Effect.provideService(HostProcess.Platform, "linux"),
@@ -628,7 +629,7 @@ describe("Firefox Snap profiles", () => {
         Effect.gen(function* () {
           const fileSystem = yield* FileSystem.FileSystem;
           const home = yield* fileSystem.makeTempDirectoryScoped({
-            prefix: "t3code-firefox-snap-",
+            prefix: "k3code-firefox-snap-",
           });
           const context = yield* sourcePathContext.pipe(
             Effect.provideService(HostProcess.Environment, { HOME: home }),
@@ -669,7 +670,7 @@ describe("Firefox Snap profiles", () => {
     run(
       Effect.gen(function* () {
         const fileSystem = yield* FileSystem.FileSystem;
-        const home = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3code-firefox-snap-" });
+        const home = yield* fileSystem.makeTempDirectoryScoped({ prefix: "k3code-firefox-snap-" });
         const context = yield* sourcePathContext.pipe(
           Effect.provideService(HostProcess.Environment, { HOME: home }),
           Effect.provideService(HostProcess.Platform, "linux"),
@@ -718,7 +719,7 @@ describe("listSourceProfiles Firefox fallback", () => {
           const fileSystem = yield* FileSystem.FileSystem;
           const path = yield* Path.Path;
           const home = yield* fileSystem.makeTempDirectoryScoped({
-            prefix: `t3code-firefox-${platform}-`,
+            prefix: `k3code-firefox-${platform}-`,
           });
           const appData = path.join(home, "AppData", "Roaming");
           const context = yield* sourcePathContext.pipe(
@@ -756,7 +757,7 @@ describe("listSourceProfiles Firefox fallback", () => {
         const fileSystem = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
         const home = yield* fileSystem.makeTempDirectoryScoped({
-          prefix: "t3code-firefox-stale-ini-",
+          prefix: "k3code-firefox-stale-ini-",
         });
         const context = yield* sourcePathContext.pipe(
           Effect.provideService(HostProcess.Environment, { HOME: home }),
@@ -792,7 +793,7 @@ describe("listSourceProfiles Firefox fallback", () => {
         const fileSystem = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
         const home = yield* fileSystem.makeTempDirectoryScoped({
-          prefix: "t3code-firefox-counts-",
+          prefix: "k3code-firefox-counts-",
         });
         const context = yield* sourcePathContext.pipe(
           Effect.provideService(HostProcess.Environment, { HOME: home }),
@@ -844,7 +845,7 @@ describe("isSourceRunning for Firefox", () => {
     run(
       Effect.gen(function* () {
         const fileSystem = yield* FileSystem.FileSystem;
-        const home = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3code-firefox-" });
+        const home = yield* fileSystem.makeTempDirectoryScoped({ prefix: "k3code-firefox-" });
         const context = yield* sourcePathContext.pipe(
           Effect.provideService(HostProcess.Environment, { HOME: home }),
           Effect.provideService(HostProcess.Platform, "darwin"),
@@ -886,7 +887,7 @@ describe("isSourceRunning for Firefox", () => {
     run(
       Effect.gen(function* () {
         const fileSystem = yield* FileSystem.FileSystem;
-        const home = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3code-firefox-" });
+        const home = yield* fileSystem.makeTempDirectoryScoped({ prefix: "k3code-firefox-" });
         const context = yield* sourcePathContext.pipe(
           // Without APPDATA, the Windows Firefox fixture would escape into the repo.
           Effect.provideService(HostProcess.Environment, {
@@ -1017,5 +1018,146 @@ describe("Safari profiles", () => {
           assert.isTrue(yield* isSourceInstalled(safari, context));
         }),
       ),
+  );
+});
+
+const t3code = BROWSER_IMPORT_SOURCES.find((source) => source.id === "t3code")!;
+
+const t3CodeContext = Effect.fnUntraced(function* (platform: NodeJS.Platform = "win32") {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const home = yield* fileSystem.makeTempDirectoryScoped({ prefix: "k3code-t3code-" });
+  const appData = path.join(home, "AppData", "Roaming");
+  const makeContext = sourcePathContext.pipe(
+    Effect.provideService(HostProcess.Environment, { HOME: home, APPDATA: appData }),
+    Effect.provideService(HostProcess.Platform, platform),
+  );
+  return { home, appData, makeContext };
+});
+
+describe("T3 Code", () => {
+  it.effect("uses only the release user data on Windows", () =>
+    run(
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const { appData, makeContext } = yield* t3CodeContext();
+        const release = NodePath.join(appData, "t3code-v2");
+
+        assert.deepEqual([...t3code.platforms], ["win32"]);
+        assert.equal(t3code.engine, "chromium");
+        assert.equal(t3code.userDataDirectory(yield* makeContext), release);
+
+        yield* fileSystem.makeDirectory(NodePath.join(appData, "t3code-dev"), { recursive: true });
+        assert.equal(t3code.userDataDirectory(yield* makeContext), release);
+      }),
+    ),
+  );
+
+  it.effect("is not offered outside Windows", () =>
+    run(
+      Effect.gen(function* () {
+        const { makeContext } = yield* t3CodeContext("darwin");
+        const context = yield* makeContext;
+        assert.isUndefined(context.t3CodeUserData);
+        assert.isUndefined(t3code.userDataDirectory(context));
+      }),
+    ),
+  );
+
+  it.effect("names the default, shared and custom profiles from their partitions", () =>
+    run(
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const { home, appData, makeContext } = yield* t3CodeContext();
+        const environmentId = "environment-fixture";
+        const userdata = NodePath.join(home, ".t3", "userdata");
+        yield* fileSystem.makeDirectory(userdata, { recursive: true });
+        yield* fileSystem.writeFileString(
+          NodePath.join(userdata, "environment-id"),
+          `${environmentId}
+`,
+        );
+        yield* fileSystem.writeFileString(
+          NodePath.join(userdata, "client-settings.json"),
+          JSON.stringify({ browserProfiles: [{ id: "profile-work", name: "Work" }] }),
+        );
+
+        const partitions = NodePath.join(appData, "t3code-v2", "Partitions");
+        const partition = (name: string) => NodePath.join(partitions, name);
+        const defaultPartition = `t3code-preview-${t3CodePartitionHash(environmentId)}`;
+        const sharedPartition = "t3code-preview-a4d26868017c0ccffe2e";
+        const workPartition = `t3code-preview-profile-${t3CodePartitionHash(
+          JSON.stringify([environmentId, "profile-work"]),
+        )}`;
+        const unknownPartition = "t3code-preview-profile-0123456789abcdef0123";
+        yield* fileSystem.makeDirectory(NodePath.join(partition(defaultPartition), "Network"), {
+          recursive: true,
+        });
+        yield* writeCookieDatabase(
+          NodePath.join(partition(defaultPartition), "Network", "Cookies"),
+          2,
+        );
+        // 古い形のパーティションは Network/ を持たない。
+        yield* fileSystem.makeDirectory(partition(sharedPartition), { recursive: true });
+        yield* writeCookieDatabase(NodePath.join(partition(sharedPartition), "Cookies"), 1);
+        for (const name of [workPartition, unknownPartition]) {
+          yield* fileSystem.makeDirectory(NodePath.join(partition(name), "Network"), {
+            recursive: true,
+          });
+          yield* writeCookieDatabase(NodePath.join(partition(name), "Network", "Cookies"), 1);
+        }
+        yield* fileSystem.makeDirectory(partition("t3code-preview-nocookies"), { recursive: true });
+        yield* fileSystem.makeDirectory(NodePath.join(partition("other-app"), "Network"), {
+          recursive: true,
+        });
+        yield* writeCookieDatabase(NodePath.join(partition("other-app"), "Network", "Cookies"), 1);
+
+        const context = yield* makeContext;
+        const profiles = yield* listSourceProfiles(t3code, context);
+        const expectedOthers = [
+          {
+            directory: NodePath.join("Partitions", sharedPartition),
+            name: "Shared",
+            cookieCount: 1,
+          },
+          {
+            directory: NodePath.join("Partitions", unknownPartition),
+            name: "Profile 01234567",
+            cookieCount: 1,
+          },
+          { directory: NodePath.join("Partitions", workPartition), name: "Work", cookieCount: 1 },
+        ].sort((left, right) => (left.directory < right.directory ? -1 : 1));
+        assert.deepEqual(profiles, [
+          {
+            directory: NodePath.join("Partitions", defaultPartition),
+            name: "Default profile",
+            cookieCount: 2,
+          },
+          ...expectedOthers,
+        ]);
+        assert.equal(
+          yield* resolveCookieDatabase(t3code, context, profiles[0]!.directory),
+          NodePath.join(partition(defaultPartition), "Network", "Cookies"),
+        );
+        assert.isTrue(yield* isSourceInstalled(t3code, context));
+      }),
+    ),
+  );
+
+  it.effect("lists partitions without names when T3 Code's environment id is missing", () =>
+    run(
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const { appData, makeContext } = yield* t3CodeContext();
+        const name = `t3code-preview-${t3CodePartitionHash("environment-fixture")}`;
+        const directory = NodePath.join(appData, "t3code-v2", "Partitions", name);
+        yield* fileSystem.makeDirectory(NodePath.join(directory, "Network"), { recursive: true });
+        yield* writeCookieDatabase(NodePath.join(directory, "Network", "Cookies"), 1);
+
+        const [profile] = yield* listSourceProfiles(t3code, yield* makeContext);
+        assert.equal(profile?.directory, NodePath.join("Partitions", name));
+        assert.notEqual(profile?.name, "Default profile");
+      }),
+    ),
   );
 });
