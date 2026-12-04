@@ -13161,5 +13161,9 @@
   "fb8bbee4450b9493": "{count, plural, other {剩余约 {count} 分钟}}",
   "2e3e4e76321b7d8e": "导入完成前，请保持应用打开。",
   "e917d02efcff3f80": "复制用时不到 1 分钟。",
-  "e9cf86dc28a03a40": "{count, plural, other {复制大约需要 {count} 分钟。}}"
+  "e9cf86dc28a03a40": "{count, plural, other {复制大约需要 {count} 分钟。}}",
+  "259bdca30404c833": "PR 未合并即关闭时自动结算",
+  "42fb6b9a580b9ade": "当 PR 关闭且未合并时，将无活动的线程结算。",
+  "e74ebaccd23da34f": "将关闭时自动结算重置为默认值",
+  "7cf695035ee4afd0": "当 PR 合并时结算线程。关闭的 PR 遵循其自身的设置。"
 }

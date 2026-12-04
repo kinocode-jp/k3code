@@ -204,6 +204,7 @@ it.effect.each(["provider", "mcp"] as const)(
         nowMs: DateTime.toEpochMillis(DateTime.add(childCreatedAt, { days: 4 })),
         autoSettleAfterDays: 3,
         autoSettleOnMerge: false,
+        autoSettleOnClose: true,
       });
       assert.equal(settledAt && DateTime.formatIso(settledAt), DateTime.formatIso(childCreatedAt));
     }).pipe(

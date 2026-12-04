@@ -5798,5 +5798,6 @@
   "d31fad30d9ae6fcd": "In neuem Thread fortsetzen",
   "5196aa18d9e4a061": "Setzt diesen Thread mit weniger Tokens fort",
   "dacae54602a07d9c": "Fortsetzen in neuem Thread nicht möglich",
-  "9a7cefff1ee9c19e": "Der neue Thread wurde erstellt, hat dieses Gerät aber nicht erreicht."
+  "9a7cefff1ee9c19e": "Der neue Thread wurde erstellt, hat dieses Gerät aber nicht erreicht.",
+  "259bdca30404c833": "Automatisches Erledigen, wenn ein PR ohne Merge geschlossen wird"
 }

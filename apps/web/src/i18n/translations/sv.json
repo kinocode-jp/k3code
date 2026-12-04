@@ -13146,5 +13146,9 @@
   "fb8bbee4450b9493": "{count, plural, one {Ungefär {count} minut kvar} other {Ungefär {count} minuter kvar}}",
   "2e3e4e76321b7d8e": "Håll appen öppen tills importen är klar.",
   "e917d02efcff3f80": "Kopieringen tar mindre än en minut.",
-  "e9cf86dc28a03a40": "{count, plural, one {Kopieringen tar ungefär {count} minut.} other {Kopieringen tar ungefär {count} minuter.}}"
+  "e9cf86dc28a03a40": "{count, plural, one {Kopieringen tar ungefär {count} minut.} other {Kopieringen tar ungefär {count} minuter.}}",
+  "259bdca30404c833": "Markera som klar automatiskt när en PR stängs utan merge",
+  "42fb6b9a580b9ade": "Markera en inaktiv tråd som klar när dess PR stängs utan merge.",
+  "e74ebaccd23da34f": "Återställ automatisk klarmarkering vid stängning till standard",
+  "7cf695035ee4afd0": "Markera en tråd som klar när dess PR mergas. Stängda PR följer sin egen inställning."
 }

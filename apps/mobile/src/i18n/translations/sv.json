@@ -5798,5 +5798,6 @@
   "d31fad30d9ae6fcd": "Fortsätt i ny tråd",
   "5196aa18d9e4a061": "Fortsätter tråden med färre tokens",
   "dacae54602a07d9c": "Kunde inte fortsätta i en ny tråd",
-  "9a7cefff1ee9c19e": "Den nya tråden skapades, men den nådde inte den här enheten."
+  "9a7cefff1ee9c19e": "Den nya tråden skapades, men den nådde inte den här enheten.",
+  "259bdca30404c833": "Markera som klar automatiskt när en PR stängs utan merge"
 }

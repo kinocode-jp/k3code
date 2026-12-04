@@ -13139,5 +13139,9 @@
   "fb8bbee4450b9493": "{count, plural, one {Environ {count} minute restante} other {Environ {count} minutes restantes}}",
   "2e3e4e76321b7d8e": "Gardez l’application ouverte jusqu’à la fin de l’importation.",
   "e917d02efcff3f80": "La copie prend moins d’une minute.",
-  "e9cf86dc28a03a40": "{count, plural, one {La copie prend environ {count} minute.} other {La copie prend environ {count} minutes.}}"
+  "e9cf86dc28a03a40": "{count, plural, one {La copie prend environ {count} minute.} other {La copie prend environ {count} minutes.}}",
+  "259bdca30404c833": "Résoudre automatiquement lorsqu’une PR est fermée sans fusion",
+  "42fb6b9a580b9ade": "Résoudre un fil inactif lorsque sa PR est fermée sans fusion.",
+  "e74ebaccd23da34f": "Rétablir la résolution automatique à la fermeture par défaut",
+  "7cf695035ee4afd0": "Résoudre un fil lorsque sa PR est fusionnée. Les PR fermées suivent leur propre option."
 }

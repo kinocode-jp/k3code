@@ -5792,5 +5792,6 @@
   "d31fad30d9ae6fcd": "Continuar em uma nova conversa",
   "5196aa18d9e4a061": "Continua esta conversa usando menos tokens",
   "dacae54602a07d9c": "Não foi possível continuar em uma nova conversa",
-  "9a7cefff1ee9c19e": "A nova conversa foi criada, mas não chegou a este dispositivo."
+  "9a7cefff1ee9c19e": "A nova conversa foi criada, mas não chegou a este dispositivo.",
+  "259bdca30404c833": "Resolver automaticamente quando um PR é fechado sem mesclar"
 }

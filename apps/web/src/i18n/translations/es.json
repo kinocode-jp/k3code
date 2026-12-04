@@ -13134,5 +13134,9 @@
   "fb8bbee4450b9493": "{count, plural, one {Queda aproximadamente {count} minuto} other {Quedan aproximadamente {count} minutos}}",
   "2e3e4e76321b7d8e": "Mantén la aplicación abierta hasta que termine la importación.",
   "e917d02efcff3f80": "La copia tarda menos de un minuto.",
-  "e9cf86dc28a03a40": "{count, plural, one {La copia tarda aproximadamente {count} minuto.} other {La copia tarda aproximadamente {count} minutos.}}"
+  "e9cf86dc28a03a40": "{count, plural, one {La copia tarda aproximadamente {count} minuto.} other {La copia tarda aproximadamente {count} minutos.}}",
+  "259bdca30404c833": "Resolver automáticamente cuando un PR se cierra sin fusionarse",
+  "42fb6b9a580b9ade": "Resolver un hilo inactivo cuando su PR se cierra sin fusionarse.",
+  "e74ebaccd23da34f": "Restablecer el valor predeterminado de resolver al cerrar",
+  "7cf695035ee4afd0": "Resolver un hilo cuando su PR se fusiona. Los PR cerrados siguen su propia opción."
 }

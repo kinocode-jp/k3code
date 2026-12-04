@@ -13157,5 +13157,9 @@
   "fb8bbee4450b9493": "{count, plural, one {About {count} minute left} other {About {count} minutes left}}",
   "2e3e4e76321b7d8e": "Keep the app open until the import finishes.",
   "e917d02efcff3f80": "Copying takes less than a minute.",
-  "e9cf86dc28a03a40": "{count, plural, one {Copying takes about {count} minute.} other {Copying takes about {count} minutes.}}"
+  "e9cf86dc28a03a40": "{count, plural, one {Copying takes about {count} minute.} other {Copying takes about {count} minutes.}}",
+  "259bdca30404c833": "Auto-settle closed threads",
+  "42fb6b9a580b9ade": "Settle an idle thread when its pull request closes without merging.",
+  "e74ebaccd23da34f": "Reset auto-settle on close to default",
+  "7cf695035ee4afd0": "Settle a thread when its pull request merges. Closed pull requests follow their own setting."
 }

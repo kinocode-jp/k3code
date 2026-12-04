@@ -5792,5 +5792,6 @@
   "d31fad30d9ae6fcd": "Continuar en un hilo nuevo",
   "5196aa18d9e4a061": "Continúa este hilo con menos tokens",
   "dacae54602a07d9c": "No se pudo continuar en un hilo nuevo",
-  "9a7cefff1ee9c19e": "Se creó el hilo nuevo, pero no llegó a este dispositivo."
+  "9a7cefff1ee9c19e": "Se creó el hilo nuevo, pero no llegó a este dispositivo.",
+  "259bdca30404c833": "Resolver automáticamente cuando un PR se cierra sin fusionarse"
 }

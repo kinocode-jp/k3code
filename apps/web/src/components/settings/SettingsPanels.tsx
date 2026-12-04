@@ -560,6 +560,9 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(settings.sidebarAutoSettleOnMerge !== DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleOnMerge
       ? [gt("Auto-settle merged threads")]
       : []),
+    ...(settings.sidebarAutoSettleOnClose !== DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleOnClose
+      ? [gt("Auto-settle closed threads")]
+      : []),
     ...(settings.autoResumeLimitedThreads !== DEFAULT_UNIFIED_SETTINGS.autoResumeLimitedThreads
       ? [gt("Resume after usage limits")]
       : []),
@@ -767,6 +770,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       sidebarAutoSettleAfterDays: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleAfterDays,
       sidebarAutoSettleKeepPullRequests: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleKeepPullRequests,
       sidebarAutoSettleOnMerge: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleOnMerge,
+      sidebarAutoSettleOnClose: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleOnClose,
       autoResumeLimitedThreads: DEFAULT_UNIFIED_SETTINGS.autoResumeLimitedThreads,
       snoozeLimitedThreads: DEFAULT_UNIFIED_SETTINGS.snoozeLimitedThreads,
       providerFallbackOnError: DEFAULT_UNIFIED_SETTINGS.providerFallbackOnError,
@@ -2177,7 +2181,7 @@ export function ThreadsSettingsPanel() {
             settingKeys={["sidebarAutoSettleOnMerge"]}
             {...setting("auto-settle-merged-threads")}
             description={gt(
-              "Settle a thread when its pull request merges. Closed pull requests still settle automatically.",
+              "Settle a thread when its pull request merges. Closed pull requests follow their own setting.",
             )}
             resetAction={
               settings.sidebarAutoSettleOnMerge !==
@@ -2200,6 +2204,36 @@ export function ThreadsSettingsPanel() {
                   updateSettings({ sidebarAutoSettleOnMerge: Boolean(checked) })
                 }
                 aria-label={gt("Auto-settle merged threads")}
+              />
+            }
+          />
+
+          <SettingsRow
+            serverScoped
+            settingKeys={["sidebarAutoSettleOnClose"]}
+            {...setting("auto-settle-closed-threads")}
+            description={gt("Settle an idle thread when its pull request closes without merging.")}
+            resetAction={
+              settings.sidebarAutoSettleOnClose !==
+              DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleOnClose ? (
+                <SettingResetButton
+                  ariaLabel={gt("Reset auto-settle on close to default")}
+                  onClick={() =>
+                    updateSettings({
+                      sidebarAutoSettleOnClose: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleOnClose,
+                    })
+                  }
+                />
+              ) : null
+            }
+            control={
+              <ScopedSwitch
+                settingKeys={["sidebarAutoSettleOnClose"]}
+                checked={settings.sidebarAutoSettleOnClose}
+                onCheckedChange={(checked) =>
+                  updateSettings({ sidebarAutoSettleOnClose: Boolean(checked) })
+                }
+                aria-label={gt("Auto-settle closed threads")}
               />
             }
           />
