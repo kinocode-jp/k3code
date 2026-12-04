@@ -49,6 +49,7 @@ Scenarios are [e2e](https://e2e.com/docs) tests in [`scripts/scenarios`](../../s
 
 ```sh
 vp run scenarios                                                  # run all
+vp run scenarios:web "scenarios/bot-*.e2e.ts"                     # web only, one file pattern
 vp run scenarios:prove scripts/scenarios/<name>.e2e.ts --base main --upload-command "ghdrop upload"
 ```
 
@@ -57,4 +58,8 @@ vp run scenarios:prove scripts/scenarios/<name>.e2e.ts --base main --upload-comm
 - Put `expect` assertions only on the behavior the bug breaks, and take `app.screenshot("label")` where the bug shows so `scenarios:prove` pairs base and head captures. Never call `agent.act` or `agent.assert` (no model is configured).
 - The app starts with a minimal env (`PATH`, `HOME`, temp dir); pass extra env vars via `T3_SCENARIO_INHERIT_ENV='VAR,PREFIX_*'`. Run one scenario run at a time per checkout.
 - `scenarios:prove` exits `0` only when the test fails on base and passes on head (`1` = did not prove, `2` = app failed to start, `3` = scenario failed before its assertion). iOS scenarios lease a Simlock simulator and require `SIMLOCK_AGENT_DEVICE_URL` and `AGENT_DEVICE_DAEMON_AUTH_TOKEN`.
+- `scenarios:web` skips the iOS target, whose app needs a Simlock device and does not start on a machine without one. Every scenario in a run shares one app, so the start (about 20 s) is paid once: group related scenarios under a filename prefix and run the prefix. One file takes about 30 s beyond that.
+- `t3.open` sets the browser's language to English, because K3 starts in Japanese whatever the browser asks for. It also takes `{ inAppNotifications: true }`; turning that on by clicking the switch races the next page load and can lose the setting.
+- A toast leaves within seconds, often before a step that waits for the CLI returns. Start `t3.recordToasts()` before the step and assert on what it saw. Start it after the page has loaded: a thread already waiting at load is not announced.
+- A scenario that cannot fail proves nothing. Break the behavior it covers once and see it fail before relying on it.
 - Scenarios cannot cover desktop shell/IPC, Android, provider-specific protocol behavior (replay speaks generic ACP), or timing/perf regressions.

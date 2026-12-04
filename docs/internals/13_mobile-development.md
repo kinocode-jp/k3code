@@ -12,6 +12,12 @@
   Metro bundles the pnpm copy—run `vp i` after editing a local module's TypeScript or changes will
   not appear on device.
 
+- **Android on Windows.** The SDK's `cmake/3.22.1/bin/ninja.exe` (1.10.2) fails the last native
+  step with `build.ninja still dirty after 100 tries` once paths pass the long-path limit, even with
+  long paths enabled. Replace it with ninja 1.12 or newer. The first dev-client build takes over an
+  hour; after it, the emulator, `vp run dev:client` and `agent-device` are enough, and the app
+  reaches a server on the host at `http://10.0.2.2:<port>`.
+
 ## Measuring renders
 
 [`render-counter.ts`](../../apps/mobile/src/features/development/render-counter.ts) loads only when
