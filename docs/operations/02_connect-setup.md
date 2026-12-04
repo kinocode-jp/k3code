@@ -57,6 +57,14 @@ The relay sends Android push notifications directly via FCM HTTP v1 (no Expo Pus
 3. Enable the FCM API and store the Firebase service-account JSON only in the relay's `FCM_SERVICE_ACCOUNT` secret (never in EAS app env or the repo). Set `APNS_ENABLED=false` for an Android-only relay stage.
 4. For local smoke/watch verification without deploying a relay, use `vp run push:android:smoke` and `vp run push:android:watch` from `infra/relay`.
 
+## Android release signing
+
+`expo prebuild` signs release builds with the debug key. An app shipped with it can never be updated by a build signed with a real key, so the production variant (`APP_VARIANT=production`) refuses to build a release without one. Keep the keystore outside the repo and back it up: losing it ends updates for installed apps.
+
+Set these when running `gradlew app:assembleRelease` (or `bundleRelease`): `K3CODE_ANDROID_KEYSTORE_FILE` (absolute path), `K3CODE_ANDROID_KEYSTORE_PASSWORD`, `K3CODE_ANDROID_KEY_ALIAS`, `K3CODE_ANDROID_KEY_PASSWORD`. `K3CODE_ALLOW_DEBUG_SIGNED_RELEASE=1` allows a throwaway build with the debug key. The plugin is `apps/mobile/plugins/withAndroidReleaseSigning.cjs`.
+
+After changing the key, put its SHA-256 (`keytool -list -v -keystore <file>`) in `apps/web/public/.well-known/assetlinks.json` for that package, or Android App Links verification fails. With Play App Signing, add Google's app-signing certificate fingerprint as well.
+
 ## Desktop passkeys
 
 For a signed macOS build (`jp.kinocode.k3code`):
