@@ -70,7 +70,10 @@ export function BotsSettings() {
                     variant="ghost"
                     aria-label={gt("Edit {name}", { name: bot.name })}
                     disabled={!actions.canOperate}
-                    onClick={() => openEditBotDialog(bot.id)}
+                    onClick={() => {
+                      if (primaryEnvironmentId !== null)
+                        openEditBotDialog(primaryEnvironmentId, bot.id);
+                    }}
                   >
                     <PencilIcon className="size-3.5" />
                   </Button>
@@ -79,7 +82,10 @@ export function BotsSettings() {
                     variant="ghost"
                     aria-label={gt("Delete {name}", { name: bot.name })}
                     disabled={!actions.canOperate}
-                    onClick={() => openDeleteBotDialog(bot.id)}
+                    onClick={() => {
+                      if (primaryEnvironmentId !== null)
+                        openDeleteBotDialog(primaryEnvironmentId, bot.id);
+                    }}
                   >
                     <Trash2Icon className="size-3.5" />
                   </Button>

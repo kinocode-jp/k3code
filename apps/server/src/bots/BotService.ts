@@ -10,7 +10,9 @@ import {
   CommandId,
   DEFAULT_PROVIDER_INTERACTION_MODE,
   ProjectId,
+  ScheduledTaskId,
   ThreadId,
+  botLookAroundTaskId,
   botTag,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
@@ -27,6 +29,7 @@ import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import { ProjectService } from "../project/ProjectService.ts";
+import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import { BotMemory } from "./BotMemory.ts";
 
 const BotRow = Schema.Struct({
@@ -114,6 +117,7 @@ const make = Effect.gen(function* () {
   const threads = yield* ThreadManagementService.ThreadManagementService;
   const memory = yield* BotMemory;
   const projects = yield* ProjectService;
+  const scheduledTasks = yield* ScheduledTaskService.ScheduledTaskService;
   // Notifications re-emit the full list; a slow subscriber needs only the newest dirty signal.
   const changesPubSub = yield* PubSub.sliding<void>(1);
 
@@ -417,6 +421,11 @@ const make = Effect.gen(function* () {
           botError("Could not delete the bot.", { botId: input.id, cause }),
         ),
       );
+      // Look around is an ordinary scheduled task, and nothing would stop it once the bot's card is
+      // gone: it would keep starting turns in the old home thread.
+      yield* scheduledTasks
+        .delete({ id: ScheduledTaskId.make(botLookAroundTaskId(input.id)) })
+        .pipe(Effect.ignore);
       // Its other conversations stop being a bot's too, so a later bot cannot inherit them.
       const others = yield* sql<{ thread_id: string }>`
         SELECT t.thread_id

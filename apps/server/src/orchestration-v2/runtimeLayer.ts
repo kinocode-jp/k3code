@@ -350,7 +350,14 @@ const layerScheduledTaskProvided = ScheduledTaskService.layer.pipe(
   ),
 );
 const layerBotsProvided = BotService.layer.pipe(
-  Layer.provide(Layer.mergeAll(layerThreadManagementProvided, ProjectStore.layer, BotMemory.layer)),
+  Layer.provide(
+    Layer.mergeAll(
+      layerThreadManagementProvided,
+      ProjectStore.layer,
+      BotMemory.layer,
+      layerScheduledTaskProvided,
+    ),
+  ),
   // After the others: thread management needs the project service too.
   Layer.provide(layerProjectService),
 );

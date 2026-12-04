@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -13,11 +14,13 @@ import {
 import { useGT } from "gt-react-native";
 
 import * as Dialog from "../../components/ui/Dialog";
+import { m } from "../../i18n/messages";
 import { uuidv4 } from "../../lib/uuid";
 import { serverEnvironment } from "../../state/server";
 import { threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
+import { forgetQuietBot } from "./useBotQuiet";
 
 /** What a person does with a bot from any screen: open it, talk to it anew, delete it. */
 export function useBotActions(environmentId: EnvironmentId) {
@@ -36,7 +39,11 @@ export function useBotActions(environmentId: EnvironmentId) {
   /** Tells the person what failed and answers whether it did; a cancelled command is not one. */
   const failure = (title: string, result: AtomCommandResult<unknown, unknown>) => {
     if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
-      Dialog.alert(title, String(squashAtomCommandFailure(result)));
+      // The server's own words ("That file is too large to save."), not the error's shape.
+      Dialog.alert(
+        title,
+        thrownErrorMessage(squashAtomCommandFailure(result), m) ?? gt("An error occurred."),
+      );
       return true;
     }
     return result._tag === "Failure";
@@ -78,7 +85,10 @@ export function useBotActions(environmentId: EnvironmentId) {
           style: "destructive",
           onPress: () =>
             void deleteBot({ environmentId, input: { id: bot.id } }).then((result) => {
-              if (!failure(gt("Could not delete the bot"), result)) onDeleted?.();
+              if (failure(gt("Could not delete the bot"), result)) return;
+              // The project stays as an ordinary one: it must not stay silent with no switch left.
+              void forgetQuietBot(environmentId, bot.projectId);
+              onDeleted?.();
             }),
         },
       ],

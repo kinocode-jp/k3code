@@ -59,9 +59,14 @@ import { useBotActions } from "./useBotActions";
 
 type BotDialogRequest =
   | { readonly kind: "create" }
-  | { readonly kind: "edit"; readonly botId: BotId }
-  | { readonly kind: "delete"; readonly botId: BotId }
-  | { readonly kind: "file"; readonly botId: BotId; readonly path: BotFilePath };
+  | { readonly kind: "edit"; readonly environmentId: EnvironmentId; readonly botId: BotId }
+  | { readonly kind: "delete"; readonly environmentId: EnvironmentId; readonly botId: BotId }
+  | {
+      readonly kind: "file";
+      readonly environmentId: EnvironmentId;
+      readonly botId: BotId;
+      readonly path: BotFilePath;
+    };
 
 type FileState =
   | { readonly status: "loading" }
@@ -92,10 +97,12 @@ function close() {
 }
 
 export const openNewBotDialog = () => open({ kind: "create" });
-export const openEditBotDialog = (botId: BotId) => open({ kind: "edit", botId });
-export const openDeleteBotDialog = (botId: BotId) => open({ kind: "delete", botId });
+export const openEditBotDialog = (environmentId: EnvironmentId, botId: BotId) =>
+  open({ kind: "edit", environmentId, botId });
+export const openDeleteBotDialog = (environmentId: EnvironmentId, botId: BotId) =>
+  open({ kind: "delete", environmentId, botId });
 export function openBotFileDialog(environmentId: EnvironmentId, botId: BotId, path: BotFilePath) {
-  open({ kind: "file", botId, path });
+  open({ kind: "file", environmentId, botId, path });
   const session = useRequest.getState().session;
   useRequest.setState({ file: { status: "loading" } });
   void runAtomCommand(
@@ -124,7 +131,11 @@ export function openBotFileDialog(environmentId: EnvironmentId, botId: BotId, pa
 export function BotDialogHost() {
   const request = useRequest((state) => state.request);
   const session = useRequest((state) => state.session);
-  const environmentId = useAtomValue(primaryEnvironmentIdAtom);
+  const primaryEnvironmentId = useAtomValue(primaryEnvironmentIdAtom);
+  // A new bot goes to the primary environment. The others open for the environment whose bot
+  // was asked about, which a thread on a remote environment can be.
+  const environmentId =
+    request === null || request.kind === "create" ? primaryEnvironmentId : request.environmentId;
   const { bots } = useEnvironmentBots(environmentId);
   if (request === null || environmentId === null) return null;
   if (request.kind === "create") {

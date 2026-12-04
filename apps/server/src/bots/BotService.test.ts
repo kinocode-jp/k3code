@@ -10,6 +10,7 @@ import * as Migrations from "../persistence/Migrations.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import { ProjectService } from "../project/ProjectService.ts";
+import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import { BotMemory } from "./BotMemory.ts";
 import * as BotService from "./BotService.ts";
 
@@ -60,11 +61,22 @@ const threadManagement = (
     },
   });
 
+/** Look around tasks the service was asked to delete. */
+const deletedTaskIds: string[] = [];
+const scheduledTasks = Layer.mock(ScheduledTaskService.ScheduledTaskService)({
+  delete: (input: { readonly id: string }) =>
+    Effect.sync(() => {
+      deletedTaskIds.push(String(input.id));
+      return { id: input.id } as never;
+    }),
+});
+
 const botLayer = (shells: Shells, changes: Ref.Ref<ReadonlyArray<TagChange>>, failTag = false) =>
   BotService.layer.pipe(
     Layer.provide(
       Layer.mergeAll(
         threadManagement(shells, changes, failTag),
+        scheduledTasks,
         Scheduler.layer,
         NodeCrypto.layer,
         Layer.mock(BotMemory)({ homeDir: () => "/state/bots/x", writeHome: () => Effect.void }),
@@ -139,9 +151,12 @@ it.effect("deleting a bot removes the record and untags the thread", () =>
   withBots({ shells: new Map([["thread:home", { title: "Orca" }]]) }, (bot, changes) =>
     Effect.gen(function* () {
       yield* bot.upsert({ id: BotId.make("orca"), homeThreadId: home, enabled: true });
+      deletedTaskIds.length = 0;
       const result = yield* bot.delete({ id: BotId.make("orca") });
       assert.equal(result.deleted, true);
       assert.deepEqual(yield* bot.list(), { bots: [] });
+      // Its look around task goes with it: nothing else would stop it.
+      assert.deepEqual(deletedTaskIds, ["bot-look-around-orca"]);
       assert.deepEqual(yield* Ref.get(changes), [
         { threadId: "thread:home", tag: "bot:orca", tagged: true },
         { threadId: "thread:home", tag: "bot:orca", tagged: false },
@@ -231,6 +246,7 @@ it.effect("creating a bot gives it a project at its home folder and a home threa
       Layer.provide(
         Layer.mergeAll(
           threads,
+          scheduledTasks,
           Scheduler.layer,
           NodeCrypto.layer,
           Layer.mock(BotMemory)({

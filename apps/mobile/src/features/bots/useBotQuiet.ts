@@ -11,6 +11,22 @@ import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/prefer
  * reaches each host the next time the phone connects to it through the relay: the host decides
  * what to send, so it needs the list.
  */
+/** Takes a deleted bot's project off the quiet list, so the project is not silent for good. */
+export function forgetQuietBot(environmentId: EnvironmentId, projectId: ProjectId) {
+  const preferences = appAtomRegistry.get(mobilePreferencesAtom);
+  const stored = AsyncResult.isSuccess(preferences)
+    ? preferences.value.quietBotProjects
+    : undefined;
+  if (stored === undefined) return Promise.resolve();
+  const remaining = stored.filter(
+    (entry) => !(entry.environmentId === environmentId && entry.projectId === projectId),
+  );
+  if (remaining.length === stored.length) return Promise.resolve();
+  return Effect.runPromiseExit(
+    saveMobilePreferences.run(appAtomRegistry, { quietBotProjects: remaining }),
+  ).then(() => undefined);
+}
+
 export function useBotQuiet(environmentId: EnvironmentId, projectId: ProjectId) {
   const preferences = useAtomValue(mobilePreferencesAtom);
   const stored = AsyncResult.isSuccess(preferences)

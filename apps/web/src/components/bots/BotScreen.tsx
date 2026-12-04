@@ -141,7 +141,7 @@ export function BotScreen(props: {
             part="icon"
             aria-label={gt("Edit bot")}
             disabled={!actions.canOperate}
-            onClick={() => openEditBotDialog(bot.id)}
+            onClick={() => openEditBotDialog(props.environmentId, bot.id)}
           >
             <PencilIcon className="size-3.5" />
           </ThreadDetailsControl>
@@ -283,7 +283,7 @@ function BotMoreMenu(props: {
         <MenuItem
           variant="destructive"
           disabled={!actions.canOperate}
-          onClick={() => openDeleteBotDialog(bot.id)}
+          onClick={() => openDeleteBotDialog(props.environmentId, bot.id)}
         >
           <Trash2Icon aria-hidden />
           <T>Delete bot</T>

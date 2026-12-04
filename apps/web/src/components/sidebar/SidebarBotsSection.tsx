@@ -144,7 +144,10 @@ export function SidebarBotsSection() {
                 <MessageSquarePlusIcon aria-hidden />
                 <T>New conversation</T>
               </MenuItem>
-              <MenuItem disabled={!actions.canOperate} onClick={() => openEditBotDialog(bot.id)}>
+              <MenuItem
+                disabled={!actions.canOperate}
+                onClick={() => openEditBotDialog(environmentId, bot.id)}
+              >
                 <PencilIcon aria-hidden />
                 <T>Edit bot</T>
               </MenuItem>
@@ -152,7 +155,7 @@ export function SidebarBotsSection() {
               <MenuItem
                 variant="destructive"
                 disabled={!actions.canOperate}
-                onClick={() => openDeleteBotDialog(bot.id)}
+                onClick={() => openDeleteBotDialog(environmentId, bot.id)}
               >
                 <Trash2Icon aria-hidden />
                 <T>Delete bot</T>

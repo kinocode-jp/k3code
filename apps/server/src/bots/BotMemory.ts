@@ -203,12 +203,49 @@ const make = Effect.gen(function* () {
     },
   );
 
+  /** Copies MEMORY.md into the history, unless the newest copy already holds what it holds. */
+  const keepMemoryCopy = Effect.fn("BotMemory.keepMemoryCopy")(function* (botId: BotId) {
+    const current = path.join(homeDir(botId), BOT_MEMORY_PATH);
+    if (!(yield* fs.exists(current))) return;
+    const contents = yield* fs.readFileString(current);
+    const history = historyDir(botId);
+    yield* fs.makeDirectory(history, { recursive: true });
+    const copies = yield* listCopies(botId);
+    const latest = copies.at(-1);
+    // Most turns leave the memory alone, and those add no copy.
+    if (
+      latest !== undefined &&
+      (yield* fs.readFileString(path.join(history, latest))) === contents
+    ) {
+      return;
+    }
+    const stamp = DateTime.formatIso(DateTime.toUtc(DateTime.nowUnsafe())).replace(/[:.]/g, "-");
+    yield* fs.writeFileString(path.join(history, `MEMORY-${stamp}.md`), contents);
+    for (const old of copies.slice(0, Math.max(0, copies.length + 1 - HISTORY_MAX_COPIES))) {
+      yield* fs.remove(path.join(history, old));
+    }
+  });
+
   const writeFile: BotMemory["Service"]["writeFile"] = Effect.fn("BotMemory.writeFile")(
     function* (botId, file, contents) {
       if (Buffer.byteLength(contents) > BOT_FILE_MAX_BYTES) {
         return yield* new BotError({ message: "That file is too large to save.", botId });
       }
       yield* requireBot(botId);
+      // Copies are otherwise kept before a turn, so text an owner's own save replaces would be in
+      // none of them.
+      if (file === BOT_MEMORY_PATH) {
+        yield* Effect.gen(function* () {
+          const target = path.join(homeDir(botId), file);
+          // A save that changes nothing replaces nothing.
+          if ((yield* fs.exists(target)) && (yield* fs.readFileString(target)) === contents) return;
+          yield* keepMemoryCopy(botId);
+        }).pipe(
+          Effect.catch((cause) =>
+            Effect.logWarning("Could not keep a copy of a bot's memory.", { cause }),
+          ),
+        );
+      }
       yield* fs.makeDirectory(homeDir(botId), { recursive: true }).pipe(
         Effect.andThen(fs.writeFileString(path.join(homeDir(botId), file), contents)),
         Effect.mapError((cause) => fileError("Could not save the bot's file.", botId, cause)),
@@ -226,25 +263,7 @@ const make = Effect.gen(function* () {
       `.pipe(NodeSqliteClient.readOnly);
       const botId = (owners[0]?.bot_id as BotId | undefined) ?? botIdOfTags(thread.tags);
       if (botId === null) return;
-      const current = path.join(homeDir(botId), BOT_MEMORY_PATH);
-      if (!(yield* fs.exists(current))) return;
-      const contents = yield* fs.readFileString(current);
-      const history = historyDir(botId);
-      yield* fs.makeDirectory(history, { recursive: true });
-      const copies = yield* listCopies(botId);
-      const latest = copies.at(-1);
-      // Most turns leave the memory alone, and those add no copy.
-      if (
-        latest !== undefined &&
-        (yield* fs.readFileString(path.join(history, latest))) === contents
-      ) {
-        return;
-      }
-      const stamp = DateTime.formatIso(DateTime.toUtc(DateTime.nowUnsafe())).replace(/[:.]/g, "-");
-      yield* fs.writeFileString(path.join(history, `MEMORY-${stamp}.md`), contents);
-      for (const old of copies.slice(0, Math.max(0, copies.length + 1 - HISTORY_MAX_COPIES))) {
-        yield* fs.remove(path.join(history, old));
-      }
+      yield* keepMemoryCopy(botId);
     },
     // A turn runs whether or not its memory could be copied.
     Effect.catch((cause) =>

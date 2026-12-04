@@ -249,8 +249,13 @@ const sameKinds = (left: K3RelayNotifyKinds | null, right: K3RelayNotifyKinds) =
   left.completed === right.completed &&
   left.failed === right.failed;
 
-const sameProjects = (left: ReadonlyArray<string>, right: ReadonlyArray<string>) =>
-  left.length === right.length && left.every((projectId) => right.includes(projectId));
+const sameProjects = (left: ReadonlyArray<string>, right: ReadonlyArray<string>) => {
+  const rightSet = new Set(right);
+  const leftSet = new Set(left);
+  return (
+    leftSet.size === rightSet.size && [...leftSet].every((projectId) => rightSet.has(projectId))
+  );
+};
 
 // Reconnects are frequent and the relay limits registrations; a token it has is not sent again.
 const registeredTokens = new Map<string, string>();
@@ -304,7 +309,10 @@ export const syncK3RelayNotifications = Effect.fn("K3RelayNotify.sync")(function
     !status.registered ||
     status.keyId !== key.keyId ||
     !sameKinds(status.kinds, choice.kinds) ||
-    !sameProjects(status.quietCompletionProjects ?? [], quietCompletionProjects)
+    // A host older than this field reports none, and could not hold one: asking again at every
+    // connection would only spend the registrations the relay limits.
+    (status.quietCompletionProjects !== undefined &&
+      !sameProjects(status.quietCompletionProjects, quietCompletionProjects))
   ) {
     yield* registerK3RelayNotificationKey(transport, {
       publicKey: key.publicKey,

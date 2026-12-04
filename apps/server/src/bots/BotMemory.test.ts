@@ -138,6 +138,32 @@ it.effect("starts a bot from a template's soul, and keeps a copy of its memory b
   }).pipe(Effect.provide(memoryLayer)),
 );
 
+it.effect("keeps the text an owner's own save replaces, so the editor can bring it back", () =>
+  Effect.gen(function* () {
+    yield* insertBot;
+    const memory = yield* BotMemory;
+    yield* memory.writeHome({ botId, name: "Helper", purpose: null });
+
+    yield* memory.writeFile(botId, BOT_MEMORY_PATH, "- First.\n");
+    yield* memory.writeFile(botId, BOT_MEMORY_PATH, "- Second.\n");
+    // A save that changes nothing adds no copy.
+    yield* memory.writeFile(botId, BOT_MEMORY_PATH, "- Second.\n");
+
+    const now = yield* memory.readFile(botId, BOT_MEMORY_PATH);
+    assert.strictEqual(now.contents, "- Second.\n");
+    // Newest first: what the second save replaced, then the seed the first one replaced.
+    assert.lengthOf(now.versions, 2);
+    assert.strictEqual(
+      (yield* memory.readFile(botId, BOT_MEMORY_PATH, now.versions[0])).contents,
+      "- First.\n",
+    );
+    // The soul keeps no copies.
+    yield* memory.writeFile(botId, BOT_SOUL_PATH, "# One\n");
+    yield* memory.writeFile(botId, BOT_SOUL_PATH, "# Two\n");
+    assert.deepStrictEqual([...(yield* memory.readFile(botId, BOT_SOUL_PATH)).versions], []);
+  }).pipe(Effect.provide(memoryLayer)),
+);
+
 it.effect("refuses a file larger than the editor's limit", () =>
   Effect.gen(function* () {
     const memory = yield* BotMemory;
