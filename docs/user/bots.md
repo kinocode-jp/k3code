@@ -25,11 +25,15 @@ project is named after it. See [Projects with several repositories](./multi-repo
 Bots are listed from the server that holds them, and only the environment this window is connected
 to is shown.
 
-On the mobile app, bots are under **Settings → Bots**, one list per connected environment. From
-there you can open a bot, start another conversation with it, delete it, or make a new one by
-name. A bot made on a phone starts on the model and permissions that environment used last, and
-works only in its own folder; its purpose, folders, memory files and automations are set from the
-web or desktop app.
+On the mobile app, bots are under **Settings → Bots**, one list per connected environment. The
+menu beside a bot opens it, starts another conversation, opens **Bot settings** or deletes it, and
+**New bot** has the same form as on the web: a template, a name, what it is for, where it works,
+and its model and permissions. A bot's conversations show a bot settings button in the header.
+
+**Bot settings** is the bot's own page. It lists conversations waiting on you, and holds the
+bot's name, purpose, model and permissions, **Look around**, the files it remembers
+(`SOUL.md` and `MEMORY.md`, with earlier versions of the memory) and a link to its folders. The
+same changes made on the web or desktop app show up here, and the other way round.
 
 ## What a bot remembers
 
@@ -81,6 +85,9 @@ The **…** menu on the bot's card in its thread details holds what is not wante
   device you are using, which suits a bot that looks around on a timer. It still notifies you when
   it needs an approval or an answer.
 - **Schedule work or react to a webhook** and **Delete bot**.
+
+A phone has no per-bot switch for finished turns: its alerts follow the phone's own notification
+settings, the same for every thread. **Bot settings** links to them.
 
 ## Automate a bot
 

@@ -1,6 +1,6 @@
 // Bots for scenarios, made through the server's own RPC so a scenario starts from real state
 // instead of clicking through the create dialog. The dialog has its own scenario when it breaks.
-import { ProviderInstanceId } from "@t3tools/contracts";
+import { BotId, ProviderInstanceId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 
 import { T3_HOME } from "../e2e.config.ts";
@@ -71,4 +71,15 @@ export async function sendToBot(bot: ScenarioBot, message: string): Promise<void
       [0, 2],
     ),
   );
+}
+
+/** What the server holds in one of the bot's files, to check what the app wrote. */
+export async function readBotFile(bot: ScenarioBot, path: "SOUL.md" | "MEMORY.md", origin: string) {
+  const read = await runPromise(
+    Effect.gen(function* () {
+      const client = yield* rpcClient(bot.serverHome, origin);
+      return yield* client["bots.readFile"]({ id: BotId.make(bot.id), path });
+    }).pipe(Effect.scoped),
+  );
+  return read.contents;
 }

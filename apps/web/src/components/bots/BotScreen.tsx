@@ -17,12 +17,14 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 import {
+  BOT_LOOK_AROUND_EVERY_MS,
   BOT_MEMORY_PATH,
   BOT_SOUL_PATH,
   type Bot,
   type EnvironmentId,
   ScheduledTaskId,
   type ThreadId,
+  botLookAroundTaskId,
 } from "@t3tools/contracts";
 
 import { botOfThread, useEnvironmentBots } from "~/state/bots";
@@ -52,8 +54,6 @@ import { BotAvatar } from "./BotAvatar";
 import { openBotFileDialog, openDeleteBotDialog, openEditBotDialog } from "./BotDialogs";
 import { useBotActions } from "./useBotActions";
 
-/** Often enough to catch a stuck morning, rarely enough not to spend a subscription on it. */
-const LOOK_AROUND_EVERY_MS = 4 * 60 * 60 * 1000;
 const LOOK_AROUND_TITLE = msg("Look around");
 const LOOK_AROUND_PROMPT = msg(
   "Look around. Check the folders you work in and what you were last asked to do. If something is waiting on your owner or looks stuck, say so in at most three short points, each with the next step you suggest. If nothing needs attention, answer only that nothing needs attention. Do not change anything.",
@@ -61,7 +61,7 @@ const LOOK_AROUND_PROMPT = msg(
 
 /** One per bot, so the switch finds its own task whatever the task is renamed to. */
 function lookAroundTaskId(bot: Bot): ScheduledTaskId {
-  return ScheduledTaskId.make(`bot-look-around-${bot.id}`);
+  return ScheduledTaskId.make(botLookAroundTaskId(bot.id));
 }
 
 /**
@@ -330,7 +330,7 @@ function BotLookAroundRow(props: { readonly environmentId: EnvironmentId; readon
             title: resolve(LOOK_AROUND_TITLE),
             prompt: resolve(LOOK_AROUND_PROMPT),
             enabled: true,
-            schedule: { type: "interval", everyMs: LOOK_AROUND_EVERY_MS },
+            schedule: { type: "interval", everyMs: BOT_LOOK_AROUND_EVERY_MS },
             projectId: bot.projectId,
             threadId: bot.homeThreadId,
             workspaceStrategy: { type: "root" },

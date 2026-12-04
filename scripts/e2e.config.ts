@@ -210,6 +210,8 @@ export default {
     },
     {
       name: "android",
+      // Android's screenrecord stops at three minutes, and a scenario on a cold device takes longer.
+      video: "off",
       engine: mobile({
         platform: "android",
         device: ANDROID.device,
@@ -230,7 +232,9 @@ export default {
           ],
           cwd: APP_DIR,
           inheritEnv: resolved.inheritEnv,
-          startupTimeout: 300_000,
+          // A cold machine rebuilds the resource monitor and Metro's cache while the emulator runs,
+          // which has taken ten minutes.
+          startupTimeout: 900_000,
           log: ".e2e/android-app.log",
         },
       },
@@ -238,7 +242,8 @@ export default {
   ],
   // One server holds every test's state, and a dev stack is heavy.
   workers: 1,
-  timeout: 300_000,
+  // The first phone scenario also loads, bundles and pairs the app, which takes minutes.
+  timeout: 600_000,
   assertionTimeout: 15_000,
   video: "on",
   trace: "on",

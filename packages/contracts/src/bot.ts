@@ -35,6 +35,17 @@ export function botIdOfTags(tags: ReadonlyArray<string> | undefined): BotId | nu
  * Where a bot keeps its long-lived instructions. A bot's memory lives beside it in the same
  * folder on the server, one line per fact.
  */
+/**
+ * A bot's look around is an ordinary scheduled task, one per bot. Every client finds it by this
+ * id, so a switch on one device reads as on from the others.
+ */
+export function botLookAroundTaskId(botId: BotId): string {
+  return `bot-look-around-${botId}`;
+}
+
+/** Often enough to catch a stuck morning, rarely enough not to spend a subscription on it. */
+export const BOT_LOOK_AROUND_EVERY_MS = 4 * 60 * 60 * 1000;
+
 export const BOT_SOUL_PATH = "SOUL.md";
 export const BOT_MEMORY_PATH = "MEMORY.md";
 

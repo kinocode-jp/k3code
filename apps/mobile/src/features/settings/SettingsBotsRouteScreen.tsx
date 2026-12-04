@@ -1,15 +1,5 @@
-import { useAtomValue } from "@effect/atom-react";
-import {
-  isAtomCommandInterrupted,
-  squashAtomCommandFailure,
-  type AtomCommandResult,
-} from "@t3tools/client-runtime/state/runtime";
-import {
-  type Bot,
-  DEFAULT_PROVIDER_INTERACTION_MODE,
-  ThreadId,
-  resolveEnvironmentMachineKind,
-} from "@t3tools/contracts";
+import { useNavigation } from "@react-navigation/native";
+import { type Bot, type EnvironmentId, resolveEnvironmentMachineKind } from "@t3tools/contracts";
 import { T, useGT } from "gt-react-native";
 import { Platform, Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -17,24 +7,19 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { EnvironmentMachineSymbol } from "../../components/EnvironmentMachineSymbol";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
-import * as Dialog from "../../components/ui/Dialog";
 import { Menu } from "../../components/ui/Menu";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
-import { uuidv4 } from "../../lib/uuid";
-import { useThreadShells } from "../../state/entities";
-import { useEnvironmentQuery } from "../../state/query";
-import { serverEnvironment } from "../../state/server";
-import { threadEnvironment } from "../../state/threads";
-import { useAtomCommand } from "../../state/use-atom-command";
-import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
+import { emptyBotDraft, startBotDraft } from "../bots/bot-draft-state";
+import { useEnvironmentBots } from "../bots/useBots";
+import { useBotActions } from "../bots/useBotActions";
 import { useSettingsEnvironmentMenu } from "./components/SettingsEnvironmentFilterHeader";
 import { SettingsScreen } from "./components/SettingsScreen";
 import { SettingsSection } from "./components/SettingsSection";
 import { useSettingsEnvironmentFilter, type SettingsTarget } from "./settings-environment-filter";
 
 /**
- * Bots on a phone: see them, talk to them, start one. A bot's files, folders and automations are
- * set up where there is room for them, on web and desktop, and work the same from here.
+ * Bots on a phone: see them, talk to them, make one, and open a bot's own page for everything
+ * that web and desktop set on its card: who it is, what it remembers, what it does on its own.
  */
 export function SettingsBotsRouteScreen() {
   const gt = useGT();
@@ -69,112 +54,17 @@ export function SettingsBotsRouteScreen() {
 
 function EnvironmentBots({ environment }: { readonly environment: SettingsTarget }) {
   const gt = useGT();
-  const environmentId = environment.environmentId;
-  const bots = useEnvironmentQuery(serverEnvironment.botsLive({ environmentId, input: {} }));
-  const canOperate = useAtomValue(serverEnvironment.createBot.permissionAtom(environmentId));
-  const shells = useThreadShells();
-  const createBot = useAtomCommand(serverEnvironment.createBot, {
-    label: "bot create",
-    reportFailure: false,
-  });
-  const deleteBot = useAtomCommand(serverEnvironment.deleteBot, {
-    label: "bot delete",
-    reportFailure: false,
-  });
-  const createThread = useAtomCommand(threadEnvironment.create, {
-    label: "bot conversation",
-    reportFailure: false,
-  });
-  const selectDetail = useSelectWorkspaceDetail();
+  const navigation = useNavigation();
+  const environmentId: EnvironmentId = environment.environmentId;
+  const { bots, loaded, error } = useEnvironmentBots(environmentId);
+  const actions = useBotActions(environmentId);
 
-  const failure = (title: string, result: AtomCommandResult<unknown, unknown>) => {
-    if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
-      Dialog.alert(title, String(squashAtomCommandFailure(result)));
-      return true;
-    }
-    return result._tag === "Failure";
-  };
-  const openThread = (threadId: ThreadId) =>
-    selectDetail({
-      name: "Thread",
-      params: { environmentId: String(environmentId), threadId: String(threadId) },
-    });
-
-  // A phone has no room for a model picker here, so a new bot starts on the model this
-  // environment used last; its owner changes that from the bot's own thread.
-  const latest = shells
-    .filter((thread) => thread.environmentId === environmentId)
-    .sort((a, b) => (b.latestUserMessageAt ?? "").localeCompare(a.latestUserMessageAt ?? ""))
-    .at(0);
-
+  const openSettings = (bot: Bot) =>
+    navigation.navigate("SettingsBot", { environmentId, botId: bot.id });
   const startBot = () => {
-    if (latest === undefined) {
-      Dialog.alert(
-        gt("Start a thread first"),
-        gt("A new bot starts on the model you used last, and this environment has no threads yet."),
-      );
-      return;
-    }
-    Dialog.prompt({
-      title: gt("New bot"),
-      message: gt("Name it. You can say what it is for in its first message."),
-      placeholder: gt("Release helper"),
-      initialValue: "",
-      confirmText: gt("Create bot"),
-      onConfirm: (value) => {
-        const name = value.trim();
-        if (name.length === 0) return;
-        void createBot({
-          environmentId,
-          input: {
-            name,
-            modelSelection: latest.modelSelection,
-            runtimeMode: latest.runtimeMode,
-            folders: [],
-          },
-        }).then((result) => {
-          if (failure(gt("Could not create the bot"), result)) return;
-          if (result._tag === "Success") openThread(result.value.bot.homeThreadId);
-        });
-      },
-    });
+    startBotDraft(emptyBotDraft(environmentId));
+    navigation.navigate("SettingsBotNew", { environmentId });
   };
-
-  const startConversation = async (bot: Bot) => {
-    const threadId = ThreadId.make(uuidv4());
-    const result = await createThread({
-      environmentId,
-      input: {
-        threadId,
-        projectId: bot.projectId,
-        title: bot.name,
-        modelSelection: bot.modelSelection,
-        runtimeMode: bot.runtimeMode,
-        interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,
-        branch: null,
-        worktreePath: null,
-      },
-    });
-    if (failure(gt("Could not start a conversation"), result)) return;
-    openThread(threadId);
-  };
-
-  const remove = (bot: Bot) =>
-    Dialog.alert(
-      gt("Delete {name}?", { name: bot.name }),
-      gt("Its conversations and its home folder stay, as an ordinary project."),
-      [
-        { text: gt("Cancel"), style: "cancel" },
-        {
-          text: gt("Delete"),
-          style: "destructive",
-          onPress: () =>
-            void deleteBot({ environmentId, input: { id: bot.id } }).then((result) =>
-              failure(gt("Could not delete the bot"), result),
-            ),
-        },
-      ],
-    );
 
   return (
     <SettingsSection
@@ -189,20 +79,20 @@ function EnvironmentBots({ environment }: { readonly environment: SettingsTarget
         />
       }
     >
-      {bots.error ? (
-        <Text className="p-4 text-base text-danger-foreground">{bots.error}</Text>
-      ) : !bots.data ? (
+      {error ? (
+        <Text className="p-4 text-base text-danger-foreground">{error}</Text>
+      ) : !loaded ? (
         <Text className="p-4 text-base text-foreground-muted">
           <T>Loading bots…</T>
         </Text>
       ) : (
         <>
-          {bots.data.bots.length === 0 ? (
+          {bots.length === 0 ? (
             <Text className="p-4 text-base text-foreground-muted">
               <T>No bots yet.</T>
             </Text>
           ) : (
-            bots.data.bots.map((bot, index) => (
+            bots.map((bot, index) => (
               <View
                 key={bot.id}
                 className={
@@ -214,7 +104,7 @@ function EnvironmentBots({ environment }: { readonly environment: SettingsTarget
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel={gt("Open {name}", { name: bot.name })}
-                  onPress={() => openThread(bot.homeThreadId)}
+                  onPress={() => actions.openThread(bot.homeThreadId)}
                   className="min-w-0 flex-1 gap-1 active:opacity-70"
                 >
                   <Text textRole="body" className="text-foreground" numberOfLines={1}>
@@ -227,22 +117,24 @@ function EnvironmentBots({ environment }: { readonly environment: SettingsTarget
                 <Menu
                   actions={[
                     { id: "open", title: gt("Open") },
+                    { id: "settings", title: gt("Bot settings") },
                     {
                       id: "conversation",
                       title: gt("New conversation"),
-                      attributes: { disabled: !canOperate },
+                      attributes: { disabled: !actions.canOperate },
                     },
                     {
                       id: "delete",
                       title: gt("Delete"),
-                      attributes: { destructive: true, disabled: !canOperate },
+                      attributes: { destructive: true, disabled: !actions.canOperate },
                     },
                   ]}
                   onPressAction={({ nativeEvent }) => {
                     const action = nativeEvent.event;
-                    if (action === "open") openThread(bot.homeThreadId);
-                    else if (action === "conversation") void startConversation(bot);
-                    else if (action === "delete") remove(bot);
+                    if (action === "open") actions.openThread(bot.homeThreadId);
+                    else if (action === "settings") openSettings(bot);
+                    else if (action === "conversation") void actions.startConversation(bot);
+                    else if (action === "delete") actions.remove(bot);
                   }}
                 >
                   <Pressable
@@ -263,7 +155,7 @@ function EnvironmentBots({ environment }: { readonly environment: SettingsTarget
           )}
           <Pressable
             accessibilityRole="button"
-            disabled={!canOperate}
+            disabled={!actions.canOperate}
             onPress={startBot}
             className="flex-row items-center gap-2 border-t border-border-subtle px-4 py-3 active:opacity-70"
           >

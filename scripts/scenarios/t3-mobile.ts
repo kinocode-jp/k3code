@@ -106,6 +106,12 @@ ${created.stderr}`)?.[1];
           await device.openLink(url, { app: APP_ID });
           if (platform === "ios") await device.alert("accept").catch(() => {});
         };
+        // Loading the app again on an Android device often stalls while it downloads the bundle,
+        // and the app of the last scenario is paired and usable, so only the first scenario loads it.
+        if (platform === "android" && paired[platform]) {
+          if (target !== undefined) await openLink(`${SCHEME}://${target}`);
+          return;
+        }
         const metro = encodeURIComponent(`http://${host}:${metroPort}`);
         await openLink(
           `${SCHEME}://expo-development-client/?url=${metro}&disableOnboarding=1&disableFab=1&disableAutoLaunch=1`,
