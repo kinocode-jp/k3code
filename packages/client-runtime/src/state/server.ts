@@ -1949,9 +1949,27 @@ export function createServerEnvironmentAtoms<R, E>(
       scheduler: configScheduler,
       concurrency: configConcurrency,
     }),
+    createBot: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:bot:create",
+      tag: WS_METHODS.botsCreate,
+      scheduler: configScheduler,
+      concurrency: configConcurrency,
+    }),
     upsertBot: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:bot:upsert",
       tag: WS_METHODS.botsUpsert,
+      scheduler: configScheduler,
+      concurrency: configConcurrency,
+    }),
+    readBotFile: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:bot:read-file",
+      tag: WS_METHODS.botsReadFile,
+      scheduler: configScheduler,
+      concurrency: configConcurrency,
+    }),
+    writeBotFile: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:bot:write-file",
+      tag: WS_METHODS.botsWriteFile,
       scheduler: configScheduler,
       concurrency: configConcurrency,
     }),

@@ -115,7 +115,7 @@ const make = Effect.gen(function* () {
     }
     pendingCompletion.delete(threadId);
     alerted.set(threadId, key);
-    yield* notifier.notify({ kind, threadId });
+    yield* notifier.notify({ kind, threadId, projectId: thread.projectId });
   });
 
   const evaluate = (threadId: ThreadId) =>

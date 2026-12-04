@@ -231,6 +231,16 @@ export const makeK3RelayBroker = Effect.fn("clientRuntime.connection.broker.make
           hostLabel: profile.label,
           source: notificationSource.value,
           keys: notificationKeys.value,
+          currentGrant: profiles.get(target.connectionId).pipe(
+            Effect.map((stored) =>
+              Option.isSome(stored) &&
+              isK3RelayProfile(stored.value) &&
+              stored.value.hostId === input.hostId
+                ? (parseGrant(stored.value.grant) ?? input.grant)
+                : input.grant,
+            ),
+            Effect.orElseSucceed(() => input.grant),
+          ),
         }).pipe(
           Effect.catch((error) =>
             Effect.logDebug("Relay notifications not synced.", { reason: error.reason }),

@@ -213,12 +213,23 @@ const startApp = Effect.fn("startApp")(function* (input: {
       (listening) => listening,
       () => new ScenarioError({ message: "The server is not listening yet." }),
     ),
-    Effect.retry({ schedule: Schedule.spaced("500 millis"), times: 600 }),
+    // As long as the target's startup timeout: a loaded machine has taken over five minutes.
+    Effect.retry({ schedule: Schedule.spaced("500 millis"), times: 1800 }),
   );
   const metro = yield* start({
     cwd: path.join(checkout, "apps/mobile"),
-    command: "npx",
-    args: ["expo", "start", "--dev-client", "--scheme", "k3code-dev", "--lan", "--port", metroPort],
+    // Through node, not `npx`: Windows cannot spawn the `npx` shim without a shell.
+    command: node,
+    args: [
+      path.join(checkout, "apps/mobile/node_modules/expo/bin/cli"),
+      "start",
+      "--dev-client",
+      "--scheme",
+      "k3code-dev",
+      "--lan",
+      "--port",
+      metroPort,
+    ],
     env: {
       ...env,
       APP_VARIANT: "development",

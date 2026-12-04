@@ -3535,6 +3535,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           </SidebarGroup>
         }
       >
+        {/* Above the threads, so a long list never pushes a bot out of sight. */}
+        {!isSearchingThreads ? <SidebarBotsSection /> : null}
         <SidebarGroup className="flex-1" role="presentation">
           {isSearchingThreads ? (
             threadSearchResults.length > 0 ? (
@@ -4044,7 +4046,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             </TooltipProvider>
           ) : null}
         </SidebarGroup>
-        {!isSearchingThreads ? <SidebarBotsSection /> : null}
       </SidebarContent>
       <SidebarChromeFooter />
     </SidebarFolderDrop>

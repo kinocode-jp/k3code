@@ -1,3 +1,11 @@
+import { BotFileRouteScreen } from "./features/bots/BotFileRouteScreen";
+import {
+  BotEditRouteScreen,
+  BotModelRouteScreen,
+  BotNewRouteScreen,
+} from "./features/bots/BotFormRouteScreens";
+import { BotRouteScreen } from "./features/bots/BotRouteScreen";
+import { SettingsBotsRouteScreen } from "./features/settings/SettingsBotsRouteScreen";
 import { isDraftThreadRoute } from "./features/threads/thread-route-state";
 import { ComponentCatalogScreen } from "./features/development/ComponentCatalogScreen";
 import { PullRequestGuideStopScreen } from "./features/pull-requests/guide/PullRequestGuideScreen";
@@ -195,6 +203,11 @@ const ROUTE_TITLES: Readonly<Record<string, string>> = {
   SettingsVoice: msg("Voice"),
   SettingsFollowUp: msg("Chat", { $context: "noun, settings page title" }),
   SettingsScheduledTasks: msg("Scheduled tasks"),
+  SettingsBots: msg("Bots"),
+  SettingsBot: msg("Bot"),
+  SettingsBotNew: msg("New bot"),
+  SettingsBotEdit: msg("Edit bot"),
+  SettingsBotFile: msg("Bot file"),
   SettingsScheduledTaskNew: msg("New scheduled task"),
   SettingsScheduledTaskEdit: msg("Edit scheduled task"),
   SettingsScheduledTaskBranch: msg("Base branch"),
@@ -368,6 +381,32 @@ const SETTINGS_SCREENS = {
     screen: SettingsFollowUpRouteScreen,
     linking: "settings/follow-ups",
     options: settingsPage(),
+  }),
+  SettingsBots: createNativeStackScreen({
+    screen: SettingsBotsRouteScreen,
+    linking: "settings/bots",
+    options: settingsPage(),
+  }),
+  // These carry the bot and environment in their params, so there is no link path to go stale.
+  SettingsBot: createNativeStackScreen({
+    screen: BotRouteScreen,
+    options: settingsPage(),
+  }),
+  SettingsBotNew: createNativeStackScreen({
+    screen: BotNewRouteScreen,
+    options: settingsPage(),
+  }),
+  SettingsBotEdit: createNativeStackScreen({
+    screen: BotEditRouteScreen,
+    options: settingsPage(),
+  }),
+  SettingsBotFile: createNativeStackScreen({
+    screen: BotFileRouteScreen,
+    options: settingsPage(),
+  }),
+  SettingsBotModel: createNativeStackScreen({
+    screen: BotModelRouteScreen,
+    options: THREAD_SETTINGS_ROUTE,
   }),
   SettingsScheduledTasks: createNativeStackScreen({
     screen: SettingsScheduledTasksRouteScreen,

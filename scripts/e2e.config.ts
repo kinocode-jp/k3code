@@ -43,6 +43,15 @@ const resolved = await Effect.gen(function* () {
       serverPort: Number(env.T3_SCENARIO_SERVER_PORT ?? 13_990),
       metroPort: Number(env.T3_SCENARIO_METRO_PORT ?? 8_190),
     },
+    // An emulator reaches this machine as 10.0.2.2. A phone needs this machine's address on its
+    // network in T3_SCENARIO_ANDROID_HOST, and its serial or name in T3_SCENARIO_ANDROID_DEVICE.
+    // With no device named, the engine drives the one booted emulator.
+    android: {
+      host: env.T3_SCENARIO_ANDROID_HOST ?? "10.0.2.2",
+      device: env.T3_SCENARIO_ANDROID_DEVICE,
+      serverPort: Number(env.T3_SCENARIO_ANDROID_SERVER_PORT ?? 13_992),
+      metroPort: Number(env.T3_SCENARIO_ANDROID_METRO_PORT ?? 8_192),
+    },
   };
 }).pipe(Effect.provide(NodeServices.layer), Effect.runPromise);
 
@@ -51,6 +60,8 @@ export const APP_DIR = resolved.appDir;
 export const T3_HOME = resolved.home;
 export const MOBILE_T3_HOME = `${T3_HOME}-mobile`;
 export const MOBILE = resolved.mobile;
+export const ANDROID_T3_HOME = `${T3_HOME}-android`;
+export const ANDROID = resolved.android;
 const startApp = resolved.startApp;
 /**
  * The one address e2e opens the web app at and the app is told to bind. Never `localhost`: the
@@ -197,10 +208,42 @@ export default {
         },
       },
     },
+    {
+      name: "android",
+      // Android's screenrecord stops at three minutes, and a scenario on a cold device takes longer.
+      video: "off",
+      engine: mobile({
+        platform: "android",
+        device: ANDROID.device,
+        session: "t3-scenarios-android",
+      }),
+      app: {
+        bundleId: "jp.kinocode.k3code.dev",
+        readyUrl: `http://127.0.0.1:${ANDROID.metroPort}/status`,
+        command: {
+          executable: resolved.node,
+          args: [
+            startApp,
+            "mobile",
+            ANDROID_T3_HOME,
+            String(ANDROID.serverPort),
+            String(ANDROID.metroPort),
+            ANDROID.host,
+          ],
+          cwd: APP_DIR,
+          inheritEnv: resolved.inheritEnv,
+          // A cold machine rebuilds the resource monitor and Metro's cache while the emulator runs,
+          // which has taken ten minutes.
+          startupTimeout: 900_000,
+          log: ".e2e/android-app.log",
+        },
+      },
+    },
   ],
   // One server holds every test's state, and a dev stack is heavy.
   workers: 1,
-  timeout: 300_000,
+  // The first phone scenario also loads, bundles and pairs the app, which takes minutes.
+  timeout: 600_000,
   assertionTimeout: 15_000,
   video: "on",
   trace: "on",

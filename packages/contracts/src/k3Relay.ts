@@ -3,7 +3,7 @@ import * as Schema from "effect/Schema";
 import * as HttpServerRespondable from "effect/http/HttpServerRespondable";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 
-import { NonNegativeInt, PositiveInt, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { NonNegativeInt, PositiveInt, ProjectId, TrimmedNonEmptyString } from "./baseSchemas.ts";
 
 /**
  * The host side of the K3 relay (spec v3.5): its connection, pairing, and the device ledger.
@@ -222,10 +222,24 @@ export const K3RelayNotifyKinds = Schema.Struct({
 });
 export type K3RelayNotifyKinds = typeof K3RelayNotifyKinds.Type;
 
+/** Most projects one device can ask the host to keep quiet about finished runs. */
+export const K3_RELAY_QUIET_PROJECTS_MAX = 200;
+
+/**
+ * Projects whose finished runs a device does not want to hear about, such as a bot that looks
+ * around on a timer. The host keeps the list and sends no completion for these. An approval, a
+ * question or a failure still arrives.
+ */
+export const K3RelayQuietCompletionProjects = Schema.Array(ProjectId).check(
+  Schema.isMaxLength(K3_RELAY_QUIET_PROJECTS_MAX),
+);
+
 export const K3RelayNotifyRegistration = Schema.Struct({
   /** `Nk`'s X25519 public key, base64url. The secret never leaves the device. */
   publicKey: TrimmedNonEmptyString,
   kinds: K3RelayNotifyKinds,
+  /** Absent from older devices, which keep no project quiet. */
+  quietCompletionProjects: Schema.optional(K3RelayQuietCompletionProjects),
 });
 export type K3RelayNotifyRegistration = typeof K3RelayNotifyRegistration.Type;
 
@@ -234,6 +248,8 @@ export const K3RelayNotifyStatus = Schema.Struct({
   /** `notifyKeyId` of the registered key, so a device sees whether the host has its current key. */
   keyId: Schema.NullOr(TrimmedNonEmptyString),
   kinds: Schema.NullOr(K3RelayNotifyKinds),
+  /** Absent from older hosts, which keep no project quiet. */
+  quietCompletionProjects: Schema.optional(K3RelayQuietCompletionProjects),
   /** False when the host's user turned relay notifications off. */
   hostEnabled: Schema.Boolean,
 });

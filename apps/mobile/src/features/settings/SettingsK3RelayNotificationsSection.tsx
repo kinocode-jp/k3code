@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { resyncK3RelayNotifications } from "@t3tools/client-runtime/k3relay";
 import * as Effect from "effect/Effect";
 import { AsyncResult } from "effect/reactivity";
 import { useGT } from "gt-react-native";
@@ -31,7 +32,11 @@ export function SettingsK3RelayNotificationsSection() {
   const save = (next: K3RelayNotificationPreferences) =>
     Effect.runPromiseExit(
       saveMobilePreferences.run(appAtomRegistry, { k3relayNotifications: next }),
-    );
+    ).then(async (saved) => {
+      // The hosts connected now learn it at once, not at the next connection.
+      await Effect.runPromise(resyncK3RelayNotifications);
+      return saved;
+    });
 
   const handleEnabledChange = async (enabled: boolean) => {
     if (enabled) {
