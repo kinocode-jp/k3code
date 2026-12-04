@@ -424,13 +424,17 @@ describe("OpenAI-compatible status probe and adapter execution", () => {
     assert.include(result.output, "package.json");
   });
 
-  it("supports grep_files tool in workspace via persistent worker", async () => {
+  it("supports grep_files tool in workspace via persistent worker", async ({ skip }) => {
     const result = await executeCodingTool({
       name: "grep_files",
       rawArguments: JSON.stringify({ query: "provider-openai-compatible", limit: 5 }),
       cwd: process.cwd(),
       runtimeMode: "auto",
     });
+    // CI's Test job has no built sidecar binary; the Rust job covers the grep itself.
+    if (!result.ok && result.output.includes("Native workspace search binary not available")) {
+      skip();
+    }
     assert.isTrue(result.ok);
     assert.include(result.output, "provider-openai-compatible");
   });
