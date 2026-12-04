@@ -273,6 +273,8 @@ const syncOnce = Effect.fn("K3RelayNotify.syncOnce")(function* (input: {
   readonly hostLabel: string | null;
   readonly source: K3RelayNotificationSource["Service"];
   readonly keys: NotificationKeyStore["Service"];
+  /** The grant as stored now: a later resync must present a renewed one, not the tunnel's. */
+  readonly currentGrant?: Effect.Effect<RelayGrant>;
 }) {
   const { tunnel, transport } = input;
   const deviceId = deviceIdFromPublicKey(tunnel.signer.alg, tunnel.signer.publicKey);
@@ -281,7 +283,7 @@ const syncOnce = Effect.fn("K3RelayNotify.syncOnce")(function* (input: {
     relayUrl: tunnel.relayUrl,
     hostId: tunnel.hostId,
     signer: tunnel.signer,
-    grant: tunnel.grant,
+    grant: input.currentGrant === undefined ? tunnel.grant : yield* input.currentGrant,
   };
   const choice = yield* input.source.current;
   if (choice === null) {
@@ -346,21 +348,28 @@ export const syncK3RelayNotifications = Effect.fn("K3RelayNotify.sync")(function
     hostLocks.set(key, lock);
   }
   const run = lock.withPermit(syncOnce(input));
-  resyncs.set(key, run.pipe(Effect.ignore, Effect.provide(SecureRandom.layerWebCrypto)));
-  return yield* run;
+  // A host that fails a sync (closed tunnel, removed environment) is forgotten until its next
+  // connection registers it again, so later changes do not wait on it.
+  const forget = Effect.sync(() => {
+    if (resyncs.get(key) === resync) resyncs.delete(key);
+  });
+  const resync: Effect.Effect<void> = run.pipe(
+    Effect.timeout("10 seconds"),
+    Effect.tapError(() => forget),
+    Effect.ignore,
+    Effect.provide(SecureRandom.layerWebCrypto),
+  );
+  resyncs.set(key, resync);
+  return yield* run.pipe(Effect.tapError(() => forget));
 });
 
 /**
- * Brings every host this device was last connected to in line with its choice again, for a
- * change made in Settings. A host that cannot be reached is skipped; the next connection syncs it.
+ * Brings every host this device is connected to in line with its choice again, for a change
+ * made in Settings. A host that cannot be reached is skipped; the next connection syncs it.
  */
 export const resyncK3RelayNotifications = Effect.suspend(() =>
-  Effect.forEach(
-    [...resyncs.values()],
-    (run) => run.pipe(Effect.timeout("10 seconds"), Effect.ignore),
-    {
-      concurrency: "unbounded",
-      discard: true,
-    },
-  ),
+  Effect.forEach([...resyncs.values()], (resync) => resync, {
+    concurrency: "unbounded",
+    discard: true,
+  }),
 );

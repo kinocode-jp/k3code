@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { resyncK3RelayNotifications } from "@t3tools/client-runtime/k3relay";
 import * as Effect from "effect/Effect";
 import { AsyncResult } from "effect/reactivity";
 import { useGT } from "gt-react-native";
@@ -8,7 +9,6 @@ import { runtime } from "../../lib/runtime";
 import type { K3RelayNotificationPreferences } from "../../persistence/mobile-preferences";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
-import { resyncK3RelayNotifications } from "@t3tools/client-runtime/k3relay";
 import { supportsAgentAwarenessPush } from "../agent-awareness/capabilities";
 import { DEFAULT_K3_RELAY_NOTIFICATIONS } from "../agent-awareness/k3relayNotifications";
 import { requestAgentNotificationPermission } from "../agent-awareness/notificationPermissions";
