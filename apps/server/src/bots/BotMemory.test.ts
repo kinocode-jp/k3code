@@ -173,3 +173,18 @@ it.effect("refuses a file larger than the editor's limit", () =>
     assert.strictEqual(result.message, "That file is too large to save.");
   }).pipe(Effect.provide(memoryLayer)),
 );
+
+it.effect("claims a new bot's home only when nothing is there yet", () =>
+  Effect.gen(function* () {
+    const memory = yield* BotMemory;
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const fresh = BotId.make("fresh-cd34");
+
+    yield* memory.claimHome(fresh);
+    yield* memory.writeHome({ botId: fresh, name: "Fresh", purpose: null });
+    const taken = yield* memory.claimHome(fresh).pipe(Effect.flip);
+    assert.strictEqual(taken.message, "Could not make the bot's home folder.");
+    assert.isTrue(yield* fs.exists(path.join(memory.homeDir(fresh), BOT_MEMORY_PATH)));
+  }).pipe(Effect.provide(memoryLayer)),
+);

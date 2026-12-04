@@ -360,6 +360,8 @@ const make = Effect.gen(function* () {
       const threadId = ThreadId.make(yield* random.uuidV4());
       const purpose = input.purpose ?? null;
 
+      // Outside the cleanup below: a folder this bot did not make is never this bot's to remove.
+      yield* memory.claimHome(botId);
       const made = yield* Effect.gen(function* () {
         // The files go in first, so the bot's first turn already finds its instructions.
         yield* memory.writeHome({ botId, name: input.name, purpose, soul: input.soul });

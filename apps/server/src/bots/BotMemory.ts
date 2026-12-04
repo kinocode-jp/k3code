@@ -51,6 +51,11 @@ export class BotMemory extends Context.Service<
       /** The first SOUL.md, for a bot started from a template. */
       readonly soul?: string | undefined;
     }) => Effect.Effect<void, BotError>;
+    /**
+     * Makes a new bot's empty home, failing if the folder is already there, so a new bot never
+     * moves into (or, failing later, removes) a home another bot already has.
+     */
+    readonly claimHome: (botId: BotId) => Effect.Effect<void, BotError>;
     /** Removes a home folder that a bot which did not come to be left behind. Never fails. */
     readonly removeHome: (botId: BotId) => Effect.Effect<void>;
     /**
@@ -273,10 +278,25 @@ const make = Effect.gen(function* () {
     ),
   );
 
+  const claimHome: BotMemory["Service"]["claimHome"] = (botId) =>
+    fs.makeDirectory(path.dirname(homeDir(botId)), { recursive: true }).pipe(
+      // Not recursive: making the folder itself fails when it exists, with no check-then-act gap.
+      Effect.andThen(fs.makeDirectory(homeDir(botId))),
+      Effect.mapError((cause) => fileError("Could not make the bot's home folder.", botId, cause)),
+    );
+
   const removeHome: BotMemory["Service"]["removeHome"] = (botId) =>
     fs.remove(homeDir(botId), { recursive: true, force: true }).pipe(Effect.ignore);
 
-  return BotMemory.of({ homeDir, writeHome, removeHome, snapshotMemory, readFile, writeFile });
+  return BotMemory.of({
+    homeDir,
+    writeHome,
+    claimHome,
+    removeHome,
+    snapshotMemory,
+    readFile,
+    writeFile,
+  });
 });
 
 export const layer = Layer.effect(BotMemory, make);

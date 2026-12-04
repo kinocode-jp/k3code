@@ -1,7 +1,7 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as Scheduler from "../scheduling/Scheduler.ts";
 import { assert, it } from "@effect/vitest";
-import { BotId, ProjectId, ThreadId } from "@t3tools/contracts";
+import { BotError, BotId, ProjectId, ThreadId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Ref from "effect/Ref";
@@ -251,6 +251,7 @@ it.effect("creating a bot gives it a project at its home folder and a home threa
           NodeCrypto.layer,
           Layer.mock(BotMemory)({
             homeDir: (id) => `/state/bots/${id}`,
+            claimHome: () => Effect.void,
             writeHome: () => Effect.void,
           }),
           Layer.mock(ProjectService)({
@@ -304,6 +305,7 @@ it.effect("a bot that fails to come to be leaves no home folder and no record", 
           NodeCrypto.layer,
           Layer.mock(BotMemory)({
             homeDir: (id) => `/state/bots/${id}`,
+            claimHome: () => Effect.void,
             writeHome: () => Effect.void,
             removeHome: (id) => Ref.update(removed, (rows) => [...rows, String(id)]),
           }),
@@ -330,6 +332,51 @@ it.effect("a bot that fails to come to be leaves no home folder and no record", 
       const folders = yield* Ref.get(removed);
       assert.lengthOf(folders, 1);
       assert.match(folders[0]!, /^releases-[0-9a-f]{6}$/);
+    }).pipe(Effect.provide(layer));
+  }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
+);
+
+it.effect("a bot whose home folder is already taken leaves that folder alone", () =>
+  Effect.gen(function* () {
+    const touched = yield* Ref.make<ReadonlyArray<string>>([]);
+    const record = (what: string) => Ref.update(touched, (rows) => [...rows, what]);
+    const layer = BotService.layer.pipe(
+      Layer.provide(
+        Layer.mergeAll(
+          threadManagement(new Map(), yield* Ref.make<ReadonlyArray<TagChange>>([]), false),
+          scheduledTasks,
+          Scheduler.layer,
+          NodeCrypto.layer,
+          Layer.mock(BotMemory)({
+            homeDir: (id) => `/state/bots/${id}`,
+            claimHome: (botId) =>
+              Effect.fail(
+                new BotError({ message: "Could not make the bot's home folder.", botId }),
+              ),
+            writeHome: () => record("writeHome"),
+            removeHome: () => record("removeHome"),
+          }),
+          Layer.mock(ProjectService)({
+            create: () => record("createProject").pipe(Effect.as({} as never)),
+          }),
+        ),
+      ),
+    );
+
+    yield* Effect.gen(function* () {
+      yield* Migrations.runMigrations();
+      const bot = yield* BotService.BotService;
+      const failure = yield* Effect.flip(
+        bot.create({
+          name: "Releases",
+          modelSelection,
+          runtimeMode: "approval-required",
+          folders: [{ path: "/work/app", name: "app" }],
+        }),
+      );
+      assert.equal(failure._tag, "BotError");
+      assert.deepEqual(yield* Ref.get(touched), []);
+      assert.deepEqual(yield* bot.list(), { bots: [] });
     }).pipe(Effect.provide(layer));
   }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
 );

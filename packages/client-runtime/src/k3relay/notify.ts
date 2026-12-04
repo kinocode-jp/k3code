@@ -16,6 +16,7 @@ import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
 
 import type { ConnectionTransport } from "../connection/model.ts";
 import { NotificationKeyStore, type OpenedNotification } from "./notificationKeyStore.ts";
@@ -265,7 +266,7 @@ const registeredTokens = new Map<string, string>();
  * opens: the key and kinds to the host, the push token to the relay, or both withdrawn when the
  * device turned notifications off. Best effort; the next connection tries again.
  */
-const syncOnce = Effect.fn("K3RelayNotify.sync")(function* (input: {
+const syncOnce = Effect.fn("K3RelayNotify.syncOnce")(function* (input: {
   readonly tunnel: K3RelayTunnelInput;
   readonly transport: ConnectionTransport;
   readonly environmentId: string;
@@ -330,15 +331,24 @@ const syncOnce = Effect.fn("K3RelayNotify.sync")(function* (input: {
 // The last sync of each host, so a change made on this device reaches the hosts it is connected
 // to now, not at the next connection.
 const resyncs = new Map<string, Effect.Effect<void>>();
+// One sync at a time per host: each reads the choice when it starts, so an earlier one finishing
+// last would leave the host with a choice the device has already moved past.
+const hostLocks = new Map<string, Semaphore.Semaphore>();
 
-export const syncK3RelayNotifications = (input: Parameters<typeof syncOnce>[0]) => {
+export const syncK3RelayNotifications = Effect.fn("K3RelayNotify.sync")(function* (
+  input: Parameters<typeof syncOnce>[0],
+) {
   const deviceId = deviceIdFromPublicKey(input.tunnel.signer.alg, input.tunnel.signer.publicKey);
-  resyncs.set(
-    `${input.tunnel.hostId}:${deviceId}`,
-    syncOnce(input).pipe(Effect.ignore, Effect.provide(SecureRandom.layerWebCrypto)),
-  );
-  return syncOnce(input);
-};
+  const key = `${input.tunnel.hostId}:${deviceId}`;
+  let lock = hostLocks.get(key);
+  if (lock === undefined) {
+    lock = Semaphore.makeUnsafe(1);
+    hostLocks.set(key, lock);
+  }
+  const run = lock.withPermit(syncOnce(input));
+  resyncs.set(key, run.pipe(Effect.ignore, Effect.provide(SecureRandom.layerWebCrypto)));
+  return yield* run;
+});
 
 /**
  * Brings every host this device was last connected to in line with its choice again, for a
