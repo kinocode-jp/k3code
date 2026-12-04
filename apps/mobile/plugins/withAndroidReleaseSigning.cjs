@@ -72,5 +72,4 @@ function withAndroidReleaseSigning(config, { production } = {}) {
   });
 }
 
-module.exports = withAndroidReleaseSigning;
-module.exports.applyReleaseSigning = applyReleaseSigning;
+module.exports = Object.assign(withAndroidReleaseSigning, { applyReleaseSigning });
