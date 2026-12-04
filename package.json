@@ -47,6 +47,7 @@
     "mobile:e2e": "node scripts/mobile-e2e.ts",
     "scenarios": "vp run --filter @t3tools/scripts scenarios",
     "scenarios:web": "vp run --filter @t3tools/scripts scenarios:web",
+    "scenarios:android": "vp run --filter @t3tools/scripts scenarios:android",
     "scenarios:prove": "node scripts/prove-scenario.ts",
     "test": "vp run -r test",
     "test:cached": "node scripts/test-cached.ts",

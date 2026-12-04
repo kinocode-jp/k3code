@@ -12,6 +12,8 @@ export interface ScenarioBot {
   /** The thread the bot opens on, in the shape `t3.open` takes. */
   readonly home: T3Thread;
   readonly remove: () => Promise<void>;
+  /** The K3 home of the server the bot lives on. */
+  readonly serverHome: string;
 }
 
 export interface ScenarioBotInput {
@@ -21,11 +23,18 @@ export interface ScenarioBotInput {
   readonly runtimeMode: "approval-required" | "full-access";
 }
 
-/** `origin` is `app.baseUrl`: the server the open app talks to. */
-export async function createBot(origin: string, input: ScenarioBotInput): Promise<ScenarioBot> {
+/**
+ * `origin` is `app.baseUrl` on the web, or `t3.server.origin` on a phone, and `home` is
+ * `t3.server.home`: the server the open app talks to.
+ */
+export async function createBot(
+  origin: string,
+  input: ScenarioBotInput,
+  home: string = T3_HOME,
+): Promise<ScenarioBot> {
   const created = await runPromise(
     Effect.gen(function* () {
-      const client = yield* rpcClient(T3_HOME, origin);
+      const client = yield* rpcClient(home, origin);
       return yield* client["bots.create"]({
         name: input.name,
         modelSelection: { instanceId: ProviderInstanceId.make("devReplay"), model: input.model },
@@ -39,11 +48,12 @@ export async function createBot(origin: string, input: ScenarioBotInput): Promis
     id: bot.id,
     name: bot.name,
     home: { threadId: bot.homeThreadId },
+    serverHome: home,
     // The server outlives the test, so the next one must not see this bot.
     remove: () =>
       runPromise(
         Effect.gen(function* () {
-          const client = yield* rpcClient(T3_HOME, origin);
+          const client = yield* rpcClient(home, origin);
           yield* client["bots.delete"]({ id: bot.id });
         }).pipe(Effect.scoped),
       ),
@@ -56,7 +66,7 @@ export async function createBot(origin: string, input: ScenarioBotInput): Promis
  */
 export async function sendToBot(bot: ScenarioBot, message: string): Promise<void> {
   await runPromise(
-    makeState(T3_HOME).cli(
+    makeState(bot.serverHome).cli(
       ["thread", "send", bot.home.threadId, message, "--wait", "--json"],
       [0, 2],
     ),

@@ -5,6 +5,7 @@
   "scripts": {
     "scenarios": "E2E_TELEMETRY_DISABLED=1 e2e run",
     "scenarios:web": "E2E_TELEMETRY_DISABLED=1 e2e run --target web",
+    "scenarios:android": "E2E_TELEMETRY_DISABLED=1 e2e run --target android",
     "test": "vp test run --config ../vite.config.ts --dir ."
   },
   "dependencies": {

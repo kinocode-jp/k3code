@@ -16,7 +16,8 @@
   step with `build.ninja still dirty after 100 tries` once paths pass the long-path limit, even with
   long paths enabled. Replace it with ninja 1.12 or newer. The first dev-client build takes over an
   hour; after it, the emulator, `vp run dev:client` and `agent-device` are enough, and the app
-  reaches a server on the host at `http://10.0.2.2:<port>`.
+  reaches a server on the host at `http://10.0.2.2:<port>`. `vp run scenarios:android` runs
+  scenarios on that emulator; see [Scenarios](./15_testing.md#scenarios).
 
 ## Measuring renders
 
