@@ -5885,6 +5885,6 @@
   "bcc7699871459799": "Arbetar i",
   "a2de231d4cd142df": "Gårdagens commits, öppna pull requests och kontroller som misslyckas.",
   "f2141317633a4ddd": "Den hör av sig ändå när den behöver ett godkännande eller ett svar.",
-  "00105045c9a8abec": "Sparas på den här telefonen. En värd som nås via K3-reläet får veta det nästa gång telefonen ansluter, och bara medan reläaviseringar är på.",
-  "37223e149459e1a7": "Meddela mig när den är klar"
+  "37223e149459e1a7": "Meddela mig när den är klar",
+  "3d92e2f7348b7f79": "Sparas på den här telefonen och skickas till de värdar den är ansluten till via K3-reläet, bara medan reläaviseringar är på."
 }

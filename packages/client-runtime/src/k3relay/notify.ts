@@ -265,7 +265,7 @@ const registeredTokens = new Map<string, string>();
  * opens: the key and kinds to the host, the push token to the relay, or both withdrawn when the
  * device turned notifications off. Best effort; the next connection tries again.
  */
-export const syncK3RelayNotifications = Effect.fn("K3RelayNotify.sync")(function* (input: {
+const syncOnce = Effect.fn("K3RelayNotify.sync")(function* (input: {
   readonly tunnel: K3RelayTunnelInput;
   readonly transport: ConnectionTransport;
   readonly environmentId: string;
@@ -326,3 +326,31 @@ export const syncK3RelayNotifications = Effect.fn("K3RelayNotify.sync")(function
     registeredTokens.set(cacheKey, tokenKey);
   }
 });
+
+// The last sync of each host, so a change made on this device reaches the hosts it is connected
+// to now, not at the next connection.
+const resyncs = new Map<string, Effect.Effect<void>>();
+
+export const syncK3RelayNotifications = (input: Parameters<typeof syncOnce>[0]) => {
+  const deviceId = deviceIdFromPublicKey(input.tunnel.signer.alg, input.tunnel.signer.publicKey);
+  resyncs.set(
+    `${input.tunnel.hostId}:${deviceId}`,
+    syncOnce(input).pipe(Effect.ignore, Effect.provide(SecureRandom.layerWebCrypto)),
+  );
+  return syncOnce(input);
+};
+
+/**
+ * Brings every host this device was last connected to in line with its choice again, for a
+ * change made in Settings. A host that cannot be reached is skipped; the next connection syncs it.
+ */
+export const resyncK3RelayNotifications = Effect.suspend(() =>
+  Effect.forEach(
+    [...resyncs.values()],
+    (run) => run.pipe(Effect.timeout("10 seconds"), Effect.ignore),
+    {
+      concurrency: "unbounded",
+      discard: true,
+    },
+  ),
+);

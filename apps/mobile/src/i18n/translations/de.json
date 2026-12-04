@@ -5885,6 +5885,6 @@
   "bcc7699871459799": "Arbeitet in",
   "a2de231d4cd142df": "Die Commits von gestern, offene Pull Requests und fehlgeschlagene Prüfungen.",
   "f2141317633a4ddd": "Er meldet sich trotzdem, wenn er eine Freigabe oder eine Antwort braucht.",
-  "00105045c9a8abec": "Wird auf diesem Telefon gespeichert. Ein Host, der über das K3-Relay erreicht wird, erfährt es bei der nächsten Verbindung des Telefons, und nur solange Relay-Benachrichtigungen aktiv sind.",
-  "37223e149459e1a7": "Benachrichtigen, wenn er fertig ist"
+  "37223e149459e1a7": "Benachrichtigen, wenn er fertig ist",
+  "3d92e2f7348b7f79": "Wird auf diesem Telefon gespeichert und an die Hosts gesendet, mit denen es über das K3-Relay verbunden ist, nur solange Relay-Benachrichtigungen aktiv sind."
 }

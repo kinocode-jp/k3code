@@ -51,6 +51,8 @@ export class BotMemory extends Context.Service<
       /** The first SOUL.md, for a bot started from a template. */
       readonly soul?: string | undefined;
     }) => Effect.Effect<void, BotError>;
+    /** Removes a home folder that a bot which did not come to be left behind. Never fails. */
+    readonly removeHome: (botId: BotId) => Effect.Effect<void>;
     /**
      * Keeps a copy of a bot's MEMORY.md as it stood before a turn, so a turn that loses facts
      * cannot lose them for good. Does nothing for a thread that is not a bot's.
@@ -271,7 +273,10 @@ const make = Effect.gen(function* () {
     ),
   );
 
-  return BotMemory.of({ homeDir, writeHome, snapshotMemory, readFile, writeFile });
+  const removeHome: BotMemory["Service"]["removeHome"] = (botId) =>
+    fs.remove(homeDir(botId), { recursive: true, force: true }).pipe(Effect.ignore);
+
+  return BotMemory.of({ homeDir, writeHome, removeHome, snapshotMemory, readFile, writeFile });
 });
 
 export const layer = Layer.effect(BotMemory, make);

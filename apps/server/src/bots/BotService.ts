@@ -360,48 +360,53 @@ const make = Effect.gen(function* () {
       const threadId = ThreadId.make(yield* random.uuidV4());
       const purpose = input.purpose ?? null;
 
-      // The files go in first, so the bot's first turn already finds its instructions.
-      yield* memory.writeHome({ botId, name: input.name, purpose, soul: input.soul });
-      yield* projects.create({
-        commandId: yield* commandId,
-        projectId,
-        title: input.name,
-        workspaceRoot: memory.homeDir(botId),
-        createWorkspaceRootIfMissing: true,
-        trackedFolders: input.folders,
-      });
       const made = yield* Effect.gen(function* () {
-        yield* threads.dispatch({
-          type: "thread.create",
+        // The files go in first, so the bot's first turn already finds its instructions.
+        yield* memory.writeHome({ botId, name: input.name, purpose, soul: input.soul });
+        yield* projects.create({
           commandId: yield* commandId,
-          threadId,
           projectId,
           title: input.name,
-          modelSelection: input.modelSelection,
-          runtimeMode: input.runtimeMode,
-          interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,
-          branch: null,
-          worktreePath: null,
-          createdBy: "user",
-          creationSource: "web",
+          workspaceRoot: memory.homeDir(botId),
+          createWorkspaceRootIfMissing: true,
+          trackedFolders: input.folders,
         });
-        return yield* upsert({
-          id: botId,
-          homeThreadId: threadId,
-          name: input.name,
-          ...(purpose === null ? {} : { purpose }),
-          enabled: true,
-          modelSelection: input.modelSelection,
-          runtimeMode: input.runtimeMode,
-        });
-      }).pipe(
-        // A bot that did not come to be leaves no project behind for its owner to wonder about.
-        Effect.tapError(() =>
-          commandId.pipe(
-            Effect.flatMap((id) => projects.delete({ commandId: id, projectId, force: true })),
-            Effect.ignore,
+        return yield* Effect.gen(function* () {
+          yield* threads.dispatch({
+            type: "thread.create",
+            commandId: yield* commandId,
+            threadId,
+            projectId,
+            title: input.name,
+            modelSelection: input.modelSelection,
+            runtimeMode: input.runtimeMode,
+            interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,
+            branch: null,
+            worktreePath: null,
+            createdBy: "user",
+            creationSource: "web",
+          });
+          return yield* upsert({
+            id: botId,
+            homeThreadId: threadId,
+            name: input.name,
+            ...(purpose === null ? {} : { purpose }),
+            enabled: true,
+            modelSelection: input.modelSelection,
+            runtimeMode: input.runtimeMode,
+          });
+        }).pipe(
+          // A bot that did not come to be leaves no project behind for its owner to wonder about.
+          Effect.tapError(() =>
+            commandId.pipe(
+              Effect.flatMap((id) => projects.delete({ commandId: id, projectId, force: true })),
+              Effect.ignore,
+            ),
           ),
-        ),
+        );
+      }).pipe(
+        // Nor a folder: the files went in before the project did, and any step after can fail.
+        Effect.tapError(() => memory.removeHome(botId)),
       );
       return made;
     },

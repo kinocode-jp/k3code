@@ -291,3 +291,45 @@ it.effect("creating a bot gives it a project at its home folder and a home threa
     }).pipe(Effect.provide(layer));
   }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
 );
+
+it.effect("a bot that fails to come to be leaves no home folder and no record", () =>
+  Effect.gen(function* () {
+    const removed = yield* Ref.make<ReadonlyArray<string>>([]);
+    const layer = BotService.layer.pipe(
+      Layer.provide(
+        Layer.mergeAll(
+          threadManagement(new Map(), yield* Ref.make<ReadonlyArray<TagChange>>([]), false),
+          scheduledTasks,
+          Scheduler.layer,
+          NodeCrypto.layer,
+          Layer.mock(BotMemory)({
+            homeDir: (id) => `/state/bots/${id}`,
+            writeHome: () => Effect.void,
+            removeHome: (id) => Ref.update(removed, (rows) => [...rows, String(id)]),
+          }),
+          Layer.mock(ProjectService)({
+            create: () => Effect.fail(new Error("the folder is not usable") as never),
+          }),
+        ),
+      ),
+    );
+
+    yield* Effect.gen(function* () {
+      yield* Migrations.runMigrations();
+      const bot = yield* BotService.BotService;
+      const failure = yield* Effect.flip(
+        bot.create({
+          name: "Releases",
+          modelSelection,
+          runtimeMode: "approval-required",
+          folders: [{ path: "/work/missing", name: "missing" }],
+        }),
+      );
+      assert.equal(failure._tag, "BotError");
+      assert.deepEqual(yield* bot.list(), { bots: [] });
+      const folders = yield* Ref.get(removed);
+      assert.lengthOf(folders, 1);
+      assert.match(folders[0]!, /^releases-[0-9a-f]{6}$/);
+    }).pipe(Effect.provide(layer));
+  }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
+);

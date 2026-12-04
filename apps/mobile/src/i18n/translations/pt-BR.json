@@ -5879,6 +5879,6 @@
   "bcc7699871459799": "Trabalha em",
   "a2de231d4cd142df": "Os commits de ontem, os pull requests abertos e as verificações que falharam.",
   "f2141317633a4ddd": "Ainda assim avisa quando precisa de uma aprovação ou de uma resposta.",
-  "00105045c9a8abec": "Fica guardado neste celular. Um host acessado pelo relay do K3 fica sabendo na próxima vez que o celular se conectar, e só enquanto as notificações do relay estiverem ativadas.",
-  "37223e149459e1a7": "Avisar quando terminar"
+  "37223e149459e1a7": "Avisar quando terminar",
+  "3d92e2f7348b7f79": "Fica guardado neste celular e é enviado aos hosts aos quais ele está conectado pelo relay do K3, só enquanto as notificações do relay estiverem ativadas."
 }

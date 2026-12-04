@@ -233,7 +233,7 @@ function BotPage(props: { readonly environmentId: EnvironmentId; readonly botId:
       <SettingsSection
         title={gt("Notifications")}
         footer={gt(
-          "Kept on this phone. A host reached through the K3 relay learns it the next time the phone connects, and only while relay notifications are on.",
+          "Kept on this phone and sent to the hosts it is connected to through the K3 relay, only while relay notifications are on.",
         )}
       >
         <SettingsSwitchRow

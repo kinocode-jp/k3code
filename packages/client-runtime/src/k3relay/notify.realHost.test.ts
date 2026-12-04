@@ -23,6 +23,7 @@ import {
   registerK3RelayPushToken,
   type K3RelayNotificationChoice,
   sendK3RelayTestNotification,
+  resyncK3RelayNotifications,
   syncK3RelayNotifications,
   unregisterK3RelayNotificationKey,
 } from "./notify.ts";
@@ -345,9 +346,9 @@ describe("K3 relay notifications, end to end", () => {
       ]);
       expect(apns.requests).toHaveLength(1);
 
-      // Turning the bot's quiet off reaches the host on the next sync.
+      // Turning the bot's quiet off reaches the host at once, with no new connection.
       choice = { ...choice, quietCompletionProjects: [] };
-      yield* sync;
+      yield* resyncK3RelayNotifications;
       expect(
         (yield* readK3RelayNotificationStatus(tunnel.transport)).quietCompletionProjects,
       ).toEqual([]);

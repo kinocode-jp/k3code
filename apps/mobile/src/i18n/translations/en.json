@@ -5887,6 +5887,6 @@
   "bcc7699871459799": "Works in",
   "a2de231d4cd142df": "Yesterday's commits, open pull requests, and failing checks.",
   "f2141317633a4ddd": "It still tells you when it needs an approval or an answer.",
-  "00105045c9a8abec": "Kept on this phone. A host reached through the K3 relay learns it the next time the phone connects, and only while relay notifications are on.",
-  "37223e149459e1a7": "Tell me when it finishes"
+  "37223e149459e1a7": "Tell me when it finishes",
+  "3d92e2f7348b7f79": "Kept on this phone and sent to the hosts it is connected to through the K3 relay, only while relay notifications are on."
 }

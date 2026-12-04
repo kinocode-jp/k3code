@@ -87,8 +87,9 @@ The **…** menu on the bot's card in its thread details holds what is not wante
 - **Schedule work or react to a webhook** and **Delete bot**.
 
 On a phone, **Bot settings** has the same **Tell me when it finishes** switch, kept on that phone. A
-host the phone reaches through the K3 relay learns it the next time the phone connects, and the
-host then sends no notification for the bot's finished runs. The switch has an effect only while
+host the phone is connected to through the K3 relay learns it at once (the others, the next
+time the phone connects to them), and the host then sends no notification for the bot's finished
+runs. The switch has an effect only while
 relay notifications are on under **Settings → Notifications**. An approval, a question or a
 failure still arrives.
 
