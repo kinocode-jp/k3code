@@ -5871,12 +5871,14 @@
   "82213bf4bc0604a8": "Se aplica a las conversaciones nuevas. Una conversación ya abierta conserva su propio ajuste.",
   "38082c59d52e7871": "Este bot ya no está disponible.",
   "1ca6a8da357628c9": "Este archivo aún no existe. Al guardar se crea.",
-  "04147c6cb3f9c83f": "Los avisos de este teléfono siguen sus ajustes de notificaciones, iguales para todos los hilos.",
   "6a6249d36a6a10e8": "Lo que hago",
   "5b0c08b3701c3210": "Lo que vigilo",
   "58d49e9b9e748fe5": "Para qué sirve",
   "3928b1bae7731657": "Lo que recuerda",
   "1c3d9869bab8fa06": "Quién es",
   "bcc7699871459799": "Trabaja en",
-  "a2de231d4cd142df": "Los commits de ayer, las pull requests abiertas y las comprobaciones que fallan."
+  "a2de231d4cd142df": "Los commits de ayer, las pull requests abiertas y las comprobaciones que fallan.",
+  "f2141317633a4ddd": "Aun así avisa cuando necesita una aprobación o una respuesta.",
+  "00105045c9a8abec": "Se guarda en este teléfono. Un host al que se llega por el relay de K3 lo sabe la próxima vez que el teléfono se conecta, y solo mientras las notificaciones del relay estén activadas.",
+  "37223e149459e1a7": "Avisarme cuando termine"
 }

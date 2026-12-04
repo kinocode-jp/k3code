@@ -481,6 +481,7 @@ export interface K3RelayTestHost {
   readonly notify: (
     kind: "approval" | "input" | "completed" | "failed",
     threadId: string,
+    projectId?: string,
   ) => Promise<ReadonlyArray<string>>;
   /** This host's account at the relay (spec §20.4), as the settings screen drives it. */
   readonly account: {
@@ -587,8 +588,12 @@ export const startK3RelayTestHost = async (
             c.setDevicePermissions(deviceId, invite),
           ),
         ),
-      notify: (kind, threadId) =>
-        run(Effect.flatMap(RelayNotifier.RelayNotifier, (n) => n.notify({ kind, threadId }))),
+      notify: (kind, threadId, projectId) =>
+        run(
+          Effect.flatMap(RelayNotifier.RelayNotifier, (n) =>
+            n.notify({ kind, threadId, ...(projectId === undefined ? {} : { projectId }) }),
+          ),
+        ),
       account: {
         signIn: (provider) =>
           run(Effect.flatMap(RelayAccount.RelayAccount, (a) => a.signIn(provider))),

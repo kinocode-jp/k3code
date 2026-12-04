@@ -5871,12 +5871,14 @@
   "82213bf4bc0604a8": "Cela s'applique aux nouvelles conversations. Une conversation déjà ouverte garde son propre réglage.",
   "38082c59d52e7871": "Ce bot n'est plus disponible.",
   "1ca6a8da357628c9": "Ce fichier n'existe pas encore. L'enregistrement le crée.",
-  "04147c6cb3f9c83f": "Les alertes de ce téléphone suivent ses réglages de notifications, les mêmes pour tous les fils.",
   "6a6249d36a6a10e8": "Ce que je fais",
   "5b0c08b3701c3210": "Ce que je surveille",
   "58d49e9b9e748fe5": "À quoi il sert",
   "3928b1bae7731657": "Ce dont il se souvient",
   "1c3d9869bab8fa06": "Qui il est",
   "bcc7699871459799": "Travaille dans",
-  "a2de231d4cd142df": "Les commits d'hier, les pull requests ouvertes et les vérifications en échec."
+  "a2de231d4cd142df": "Les commits d'hier, les pull requests ouvertes et les vérifications en échec.",
+  "f2141317633a4ddd": "Il vous prévient quand même s'il a besoin d'une approbation ou d'une réponse.",
+  "00105045c9a8abec": "Conservé sur ce téléphone. Un hôte joint par le relais K3 le saura à la prochaine connexion du téléphone, et seulement si les notifications du relais sont activées.",
+  "37223e149459e1a7": "Me prévenir quand il a fini"
 }

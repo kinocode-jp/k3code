@@ -103,11 +103,17 @@ const statusFrom = (json: unknown) =>
 /** Gives the host this device's notification key and kinds, through the relay tunnel. */
 export const registerK3RelayNotificationKey = (
   transport: ConnectionTransport,
-  input: { readonly publicKey: Uint8Array; readonly kinds: K3RelayNotifyKinds },
+  input: {
+    readonly publicKey: Uint8Array;
+    readonly kinds: K3RelayNotifyKinds;
+    /** Projects of this host whose finished runs the device does not want to hear about. */
+    readonly quietCompletionProjects?: ReadonlyArray<string>;
+  },
 ) =>
   hostCall(transport, "PUT", K3_RELAY_NOTIFY_PATH, {
     publicKey: encodeBase64url(input.publicKey),
     kinds: input.kinds,
+    quietCompletionProjects: input.quietCompletionProjects ?? [],
   }).pipe(Effect.flatMap(statusFrom));
 
 export const readK3RelayNotificationStatus = (transport: ConnectionTransport) =>
@@ -221,6 +227,11 @@ export const openK3RelayPush = Effect.fn("K3RelayNotify.openPush")(function* (en
 /** What this device wants from relay notifications right now; `null` when they are off here. */
 export interface K3RelayNotificationChoice {
   readonly kinds: K3RelayNotifyKinds;
+  /** Projects, by the environment that holds them, whose finished runs stay quiet on this device. */
+  readonly quietCompletionProjects?: ReadonlyArray<{
+    readonly environmentId: string;
+    readonly projectId: string;
+  }>;
   /** `null` until the platform hands out a push token (permission not granted yet). */
   readonly push: { readonly platform: K3RelayPushPlatform; readonly token: string } | null;
 }
@@ -237,6 +248,9 @@ const sameKinds = (left: K3RelayNotifyKinds | null, right: K3RelayNotifyKinds) =
   left.input === right.input &&
   left.completed === right.completed &&
   left.failed === right.failed;
+
+const sameProjects = (left: ReadonlyArray<string>, right: ReadonlyArray<string>) =>
+  left.length === right.length && left.every((projectId) => right.includes(projectId));
 
 // Reconnects are frequent and the relay limits registrations; a token it has is not sent again.
 const registeredTokens = new Map<string, string>();
@@ -282,10 +296,20 @@ export const syncK3RelayNotifications = Effect.fn("K3RelayNotify.sync")(function
     })
     .pipe(Effect.mapError(() => new K3RelayNotifyError({ reason: "unavailable" })));
   const status = yield* readK3RelayNotificationStatus(transport);
-  if (!status.registered || status.keyId !== key.keyId || !sameKinds(status.kinds, choice.kinds)) {
+  // Projects belong to the environment that holds them, and a host is one environment.
+  const quietCompletionProjects = (choice.quietCompletionProjects ?? [])
+    .filter((entry) => entry.environmentId === input.environmentId)
+    .map((entry) => entry.projectId);
+  if (
+    !status.registered ||
+    status.keyId !== key.keyId ||
+    !sameKinds(status.kinds, choice.kinds) ||
+    !sameProjects(status.quietCompletionProjects ?? [], quietCompletionProjects)
+  ) {
     yield* registerK3RelayNotificationKey(transport, {
       publicKey: key.publicKey,
       kinds: choice.kinds,
+      quietCompletionProjects,
     });
   }
   const tokenKey = `${choice.push.platform}:${choice.push.token}`;

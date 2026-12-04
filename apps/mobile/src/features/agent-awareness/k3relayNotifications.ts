@@ -124,6 +124,7 @@ const layerSource = Layer.effect(
             completed: choice.completed,
             failed: choice.failed,
           },
+          quietCompletionProjects: (stored as MobilePreferences.Preferences).quietBotProjects ?? [],
           push: token === null ? null : { platform: pushPlatform(), token },
         };
       }),

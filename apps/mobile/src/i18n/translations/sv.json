@@ -5877,12 +5877,14 @@
   "82213bf4bc0604a8": "Detta gäller nya konversationer. En konversation som redan är öppen behåller sin egen inställning.",
   "38082c59d52e7871": "Den här boten finns inte längre.",
   "1ca6a8da357628c9": "Den här filen finns inte än. Den skapas när du sparar.",
-  "04147c6cb3f9c83f": "Den här telefonens aviseringar följer dess aviseringsinställningar, lika för alla trådar.",
   "6a6249d36a6a10e8": "Vad jag gör",
   "5b0c08b3701c3210": "Vad jag bevakar",
   "58d49e9b9e748fe5": "Vad den är till för",
   "3928b1bae7731657": "Vad den minns",
   "1c3d9869bab8fa06": "Vem den är",
   "bcc7699871459799": "Arbetar i",
-  "a2de231d4cd142df": "Gårdagens commits, öppna pull requests och kontroller som misslyckas."
+  "a2de231d4cd142df": "Gårdagens commits, öppna pull requests och kontroller som misslyckas.",
+  "f2141317633a4ddd": "Den hör av sig ändå när den behöver ett godkännande eller ett svar.",
+  "00105045c9a8abec": "Sparas på den här telefonen. En värd som nås via K3-reläet får veta det nästa gång telefonen ansluter, och bara medan reläaviseringar är på.",
+  "37223e149459e1a7": "Meddela mig när den är klar"
 }

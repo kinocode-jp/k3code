@@ -5,6 +5,7 @@ import {
   BOT_SOUL_PATH,
   type BotId,
   type EnvironmentId,
+  type ProjectId,
   ScheduledTaskId,
   botLookAroundTaskId,
 } from "@t3tools/contracts";
@@ -26,6 +27,7 @@ import { SettingsSection } from "../settings/components/SettingsSection";
 import { SettingsSwitchRow } from "../settings/components/SettingsSwitchRow";
 import { startBotDraft } from "./bot-draft-state";
 import { useBot } from "./useBots";
+import { useBotQuiet } from "./useBotQuiet";
 import { useBotActions } from "./useBotActions";
 
 const LOOK_AROUND_TITLE = msg("Look around");
@@ -78,6 +80,7 @@ function BotPage(props: { readonly environmentId: EnvironmentId; readonly botId:
     reportFailure: false,
   });
   const [busy, setBusy] = useState(false);
+  const quiet = useBotQuiet(environmentId, bot?.projectId ?? ("" as ProjectId));
 
   if (bot === null) return null;
 
@@ -230,9 +233,17 @@ function BotPage(props: { readonly environmentId: EnvironmentId; readonly botId:
       <SettingsSection
         title={gt("Notifications")}
         footer={gt(
-          "This phone's alerts follow its notification settings, the same for every thread.",
+          "Kept on this phone. A host reached through the K3 relay learns it the next time the phone connects, and only while relay notifications are on.",
         )}
       >
+        <SettingsSwitchRow
+          icon="bell.badge"
+          label={gt("Tell me when it finishes")}
+          subtitle={gt("It still tells you when it needs an approval or an answer.")}
+          value={!quiet.quiet}
+          disabled={!quiet.loaded}
+          onValueChange={(notify) => void quiet.setQuiet(!notify)}
+        />
         <ListRow
           icon="bell.badge"
           label={gt("Notifications")}

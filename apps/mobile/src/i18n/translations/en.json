@@ -5879,12 +5879,14 @@
   "82213bf4bc0604a8": "This applies to new conversations. A conversation already open keeps its own setting.",
   "38082c59d52e7871": "This bot is no longer available.",
   "1ca6a8da357628c9": "This file does not exist yet. Saving creates it.",
-  "04147c6cb3f9c83f": "This phone's alerts follow its notification settings, the same for every thread.",
   "6a6249d36a6a10e8": "What I do",
   "5b0c08b3701c3210": "What I watch",
   "58d49e9b9e748fe5": "What it is for",
   "3928b1bae7731657": "What it remembers",
   "1c3d9869bab8fa06": "Who it is",
   "bcc7699871459799": "Works in",
-  "a2de231d4cd142df": "Yesterday's commits, open pull requests, and failing checks."
+  "a2de231d4cd142df": "Yesterday's commits, open pull requests, and failing checks.",
+  "f2141317633a4ddd": "It still tells you when it needs an approval or an answer.",
+  "00105045c9a8abec": "Kept on this phone. A host reached through the K3 relay learns it the next time the phone connects, and only while relay notifications are on.",
+  "37223e149459e1a7": "Tell me when it finishes"
 }

@@ -5871,12 +5871,14 @@
   "82213bf4bc0604a8": "Vale para novas conversas. Uma conversa já aberta mantém a própria configuração.",
   "38082c59d52e7871": "Este bot não está mais disponível.",
   "1ca6a8da357628c9": "Este arquivo ainda não existe. Ao salvar, ele é criado.",
-  "04147c6cb3f9c83f": "Os alertas deste celular seguem as configurações de notificações, iguais para todas as conversas.",
   "6a6249d36a6a10e8": "O que eu faço",
   "5b0c08b3701c3210": "O que eu acompanho",
   "58d49e9b9e748fe5": "Para que serve",
   "3928b1bae7731657": "O que ele lembra",
   "1c3d9869bab8fa06": "Quem ele é",
   "bcc7699871459799": "Trabalha em",
-  "a2de231d4cd142df": "Os commits de ontem, os pull requests abertos e as verificações que falharam."
+  "a2de231d4cd142df": "Os commits de ontem, os pull requests abertos e as verificações que falharam.",
+  "f2141317633a4ddd": "Ainda assim avisa quando precisa de uma aprovação ou de uma resposta.",
+  "00105045c9a8abec": "Fica guardado neste celular. Um host acessado pelo relay do K3 fica sabendo na próxima vez que o celular se conectar, e só enquanto as notificações do relay estiverem ativadas.",
+  "37223e149459e1a7": "Avisar quando terminar"
 }
