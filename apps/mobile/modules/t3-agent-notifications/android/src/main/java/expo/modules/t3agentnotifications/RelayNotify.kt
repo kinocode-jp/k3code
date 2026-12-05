@@ -12,12 +12,10 @@ import android.security.keystore.KeyProperties
 import android.util.Base64
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
-import java.math.BigInteger
 import java.security.KeyFactory
 import java.security.KeyStore
-import java.security.spec.NamedParameterSpec
-import java.security.spec.XECPrivateKeySpec
-import java.security.spec.XECPublicKeySpec
+import java.security.spec.PKCS8EncodedKeySpec
+import java.security.spec.X509EncodedKeySpec
 import java.util.Locale
 import javax.crypto.Cipher
 import javax.crypto.KeyAgreement
@@ -350,15 +348,27 @@ internal object Hpke {
     }
   }
 
+  // Android's Conscrypt XDH factory rejects XECPrivateKeySpec and XECPublicKeySpec ("Must use
+  // XECPrivateKeySpec, PKCS8EncodedKeySpec or Raw EncodedKeySpec; was ...XECPrivateKeySpec"), so the
+  // keys go in as the standard PKCS#8 and X.509 encodings of a raw X25519 key (RFC 8410).
+  private val X25519_PKCS8_PREFIX = byteArrayOf(
+    0x30, 0x2e, 0x02, 0x01, 0x00, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x6e, 0x04, 0x22, 0x04, 0x20
+  )
+  private val X25519_X509_PREFIX = byteArrayOf(
+    0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x6e, 0x03, 0x21, 0x00
+  )
+
   private fun x25519(scalar: ByteArray, uCoordinate: ByteArray): ByteArray? {
-    if (Build.VERSION.SDK_INT < 33) return null
+    val supported = Build.VERSION.SDK_INT >= 33 && scalar.size == 32 && uCoordinate.size == 32
+    return if (supported) agree(scalar, uCoordinate) else null
+  }
+
+  private fun agree(scalar: ByteArray, uCoordinate: ByteArray): ByteArray {
     val factory = KeyFactory.getInstance("XDH")
-    val privateKey = factory.generatePrivate(XECPrivateKeySpec(NamedParameterSpec.X25519, scalar))
+    val privateKey = factory.generatePrivate(PKCS8EncodedKeySpec(X25519_PKCS8_PREFIX + scalar))
     // RFC 7748: the u-coordinate is little-endian, and its top bit is ignored.
-    val u = uCoordinate.reversedArray().also { it[0] = (it[0].toInt() and 0x7f).toByte() }
-    val publicKey = factory.generatePublic(
-      XECPublicKeySpec(NamedParameterSpec.X25519, BigInteger(1, u))
-    )
+    val u = uCoordinate.copyOf().also { it[31] = (it[31].toInt() and 0x7f).toByte() }
+    val publicKey = factory.generatePublic(X509EncodedKeySpec(X25519_X509_PREFIX + u))
     val agreement = KeyAgreement.getInstance("XDH")
     agreement.init(privateKey)
     agreement.doPhase(publicKey, true)

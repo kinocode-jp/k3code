@@ -73,6 +73,54 @@ const requestBodyStream = async (request: Request): Promise<ReadableStream<Uint8
 
 const REQUEST_BODY_CHUNK_BYTES = 64 * 1024;
 
+let responseTakesStreamBody: boolean | undefined;
+
+/**
+ * Whether `new Response(stream)` keeps the stream as the body. React Native's `Response` does not:
+ * it turns the stream into the text "[object ReadableStream]", so every JSON answer over the mux
+ * would fail to parse there.
+ */
+const responseTakesStream = (): boolean => {
+  if (responseTakesStreamBody === undefined) {
+    try {
+      const probe = new Response(new ReadableStream<Uint8Array>({ start: (c) => c.close() }));
+      responseTakesStreamBody = isReadableStream(probe.body);
+    } catch {
+      responseTakesStreamBody = false;
+    }
+  }
+  return responseTakesStreamBody;
+};
+
+const isTextContentType = (contentType: string | null): boolean =>
+  contentType !== null &&
+  /^(?:text\/|application\/(?:[\w.+-]*\+)?(?:json|xml)|application\/x-www-form-urlencoded)/iu.test(
+    contentType,
+  );
+
+/** A response body read whole, for runtimes whose `Response` cannot wrap a stream. */
+const readWholeBody = async (
+  body: ReadableStream<Uint8Array>,
+  asText: boolean,
+): Promise<string | ArrayBuffer> => {
+  const reader = body.getReader();
+  const chunks: Array<Uint8Array> = [];
+  let length = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    chunks.push(value);
+    length += value.byteLength;
+  }
+  const bytes = new Uint8Array(length);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return asText ? new TextDecoder().decode(bytes) : bytes.buffer;
+};
+
 /**
  * `fetch` over the mux. Request and response bodies stream with backpressure; an abort resets the
  * stream, so the host stops work. Redirects are not followed (the host's answer is returned as is).
@@ -175,14 +223,27 @@ export const makeMuxFetch = (client: MuxClient, options: MuxFetchOptions = {}): 
     }
 
     const responseHeaders = new Headers(head.headers as Array<[string, string]>);
+    // A server-sent event stream never ends, so it cannot be read whole; it stays a stream.
+    const contentType = responseHeaders.get("content-type");
+    const isEventStream = contentType !== null && /^text\/event-stream/iu.test(contentType);
+    let responseBody: ReadableStream<Uint8Array> | string | ArrayBuffer | null = body;
+    if (body !== null && !isEventStream && !responseTakesStream()) {
+      try {
+        responseBody = await readWholeBody(body, isTextContentType(contentType));
+        detach();
+      } catch (error) {
+        detach();
+        throw signal.aborted ? abortReason(signal) : networkError(error);
+      }
+    }
     try {
-      return new Response(body, {
+      return new Response(responseBody, {
         status: head.status,
         ...(head.statusText === undefined ? {} : { statusText: head.statusText }),
         headers: responseHeaders,
       });
     } catch {
-      return new Response(body, { status: head.status, headers: responseHeaders });
+      return new Response(responseBody, { status: head.status, headers: responseHeaders });
     }
   };
 };
