@@ -1,3 +1,4 @@
+import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import {
   isAtomCommandInterrupted,
@@ -12,15 +13,20 @@ import {
   type ThreadId,
   botTag,
 } from "@t3tools/contracts";
-import { useNavigate } from "@tanstack/react-router";
+import { useRouter } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 
+import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { m } from "../../i18n/messages";
 import { newThreadId } from "../../lib/utils";
+import { requestWorkspaceContentFocus } from "../../lib/workspaceFocus";
+import { usePaneStore } from "../../panes/paneStore";
 import { serverEnvironment } from "../../state/server";
 import { readEnvironmentScope } from "../../state/session";
 import { threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { buildThreadRouteParams, resolveThreadRouteTarget } from "../../threadRoutes";
+import { isAppModalPage } from "../sidebar/mainAppLocation";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 
 export interface CreateBotInput {
@@ -49,7 +55,8 @@ type CommandFailure = Parameters<typeof squashAtomCommandFailure>[0];
  */
 export function useBotActions(environmentId: EnvironmentId | null) {
   const gt = useGT();
-  const navigate = useNavigate();
+  const router = useRouter();
+  const isNarrowViewport = useMediaQuery("max-md");
   const createBot = useAtomCommand(serverEnvironment.createBot, {
     label: "bots create",
     reportFailure: false,
@@ -96,9 +103,29 @@ export function useBotActions(environmentId: EnvironmentId | null) {
 
   const openThread = (threadId: ThreadId) => {
     if (environmentId === null) return;
-    void navigate({
-      to: "/threads/$environmentId/$threadId",
-      params: { environmentId, threadId },
+    const threadRef = scopeThreadRef(environmentId, threadId);
+    if (!isNarrowViewport) {
+      const modalOpen = isAppModalPage(router.state.location.pathname);
+      const currentParams = router.state.matches[router.state.matches.length - 1]?.params ?? {};
+      const currentRouteTarget = resolveThreadRouteTarget(currentParams);
+      const isSameRouteTarget =
+        currentRouteTarget?.kind === "server" &&
+        scopedThreadKey(currentRouteTarget.threadRef) === scopedThreadKey(threadRef);
+      if (!modalOpen && isSameRouteTarget) {
+        if (usePaneStore.getState().focusOrFillEmptyPane({ kind: "server", threadRef })) {
+          requestWorkspaceContentFocus();
+        }
+        return;
+      }
+      if (modalOpen) {
+        if (usePaneStore.getState().focusOrFillEmptyPane({ kind: "server", threadRef })) {
+          requestWorkspaceContentFocus();
+        }
+      }
+    }
+    void router.navigate({
+      to: "/$environmentId/$threadId",
+      params: buildThreadRouteParams(threadRef),
     });
   };
 

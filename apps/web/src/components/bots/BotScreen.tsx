@@ -15,7 +15,7 @@ import {
   Trash2Icon,
   UsersIcon,
 } from "lucide-react";
-import { useState } from "react";
+import { useId, useState } from "react";
 import {
   BOT_LOOK_AROUND_EVERY_MS,
   BOT_MEMORY_PATH,
@@ -76,6 +76,7 @@ export function BotScreen(props: {
   readonly compact?: boolean;
 }) {
   const gt = useGT();
+  const headingIdPrefix = useId();
   const { bots } = useEnvironmentBots(props.environmentId);
   const actions = useBotActions(props.environmentId);
   const shell = useQuietThreadShell({
@@ -101,7 +102,8 @@ export function BotScreen(props: {
     <>
       {waiting.length > 0 && props.compact !== true ? (
         <ThreadDetailsSection
-          headingId="thread-details-bot-needs-you-heading"
+          data-bot-needs-you-section
+          headingId={`${headingIdPrefix}-needs-you`}
           title={gt("Needs you")}
         >
           <ul className="m-0 flex list-none flex-col p-0">
@@ -120,7 +122,7 @@ export function BotScreen(props: {
         </ThreadDetailsSection>
       ) : null}
 
-      <ThreadDetailsSection headingId="thread-details-bot-heading" title={gt("Bot")}>
+      <ThreadDetailsSection headingId={`${headingIdPrefix}-bot`} title={gt("Bot")}>
         <div
           className={cn("flex items-start gap-2.5 py-1.5", THREAD_DETAILS_PANEL_ROW_CONTENT_CLASS)}
         >
@@ -166,7 +168,7 @@ export function BotScreen(props: {
 
       {props.compact === true ? null : (
         <ThreadDetailsSection
-          headingId="thread-details-bot-memory-heading"
+          headingId={`${headingIdPrefix}-memory`}
           title={gt("What it remembers")}
         >
           <ul className="m-0 flex list-none flex-col p-0">

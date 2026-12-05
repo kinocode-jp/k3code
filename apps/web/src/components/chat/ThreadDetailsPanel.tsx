@@ -36,7 +36,8 @@ import {
 import { ThreadDetailsItemsMenuItems } from "./ThreadDetailsItemsMenu";
 import { resolveThreadDetailsVisibility, THREAD_DETAILS_ITEMS } from "./threadDetailsItems";
 import { useClientSettings } from "../../hooks/useSettings";
-import { useProject, useServerConfigs } from "../../state/entities";
+import { botOfThread, useEnvironmentBots } from "../../state/bots";
+import { useProject, useQuietThreadShell, useServerConfigs } from "../../state/entities";
 import { filesystemEnvironment } from "../../state/filesystem";
 import { useEnvironmentQuery } from "../../state/query";
 import { ThreadDetailsThreadPrRows } from "./ThreadDetailsPrRows";
@@ -159,14 +160,21 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
       : {}),
   };
 
+  const { bots } = useEnvironmentBots(props.environmentId);
+  const threadShell = useQuietThreadShell(
+    props.draftId ? null : { environmentId: props.environmentId, threadId: props.threadId },
+  );
+  const threadBotId = threadShell === null ? null : (botOfThread(bots, threadShell)?.id ?? null);
+  const visibleContentKey = THREAD_DETAILS_ITEMS.filter((item) => visible[item.id])
+    .map((item) => item.id)
+    .join(",");
+
   return (
     <ThreadDetailsCard
       threadRef={{ environmentId: props.environmentId, threadId: props.threadId }}
       anchor={props.anchor}
       handle={props.handle}
-      contentKey={THREAD_DETAILS_ITEMS.filter((item) => visible[item.id])
-        .map((item) => item.id)
-        .join(",")}
+      contentKey={threadBotId ? `${visibleContentKey}|bot:${threadBotId}` : visibleContentKey}
       onContextMenu={(event) => {
         // Popups the card opens bubble here through React; they, fields, links, and selected text
         // keep their own menus.
