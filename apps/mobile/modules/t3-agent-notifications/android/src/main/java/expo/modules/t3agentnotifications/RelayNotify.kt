@@ -359,8 +359,11 @@ internal object Hpke {
   )
 
   private fun x25519(scalar: ByteArray, uCoordinate: ByteArray): ByteArray? {
-    if (Build.VERSION.SDK_INT < 33) return null
-    if (scalar.size != 32 || uCoordinate.size != 32) return null
+    val supported = Build.VERSION.SDK_INT >= 33 && scalar.size == 32 && uCoordinate.size == 32
+    return if (supported) agree(scalar, uCoordinate) else null
+  }
+
+  private fun agree(scalar: ByteArray, uCoordinate: ByteArray): ByteArray {
     val factory = KeyFactory.getInstance("XDH")
     val privateKey = factory.generatePrivate(PKCS8EncodedKeySpec(X25519_PKCS8_PREFIX + scalar))
     // RFC 7748: the u-coordinate is little-endian, and its top bit is ignored.
