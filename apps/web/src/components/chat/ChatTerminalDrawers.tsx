@@ -9,6 +9,12 @@ import { useShallow } from "zustand/react/shallow";
 import { useComposerDraftStore } from "../../composerDraftStore";
 import type { TerminalContextSelection } from "../../lib/terminalContext";
 import { usePanelAnimationSettings, usePanelPresence } from "../../panelAnimations";
+import { usePaneViewContext } from "../../panes/paneContext";
+import {
+  selectOpenPaneDraftIds,
+  selectOpenPaneThreadKeys,
+  usePaneStore,
+} from "../../panes/paneStore";
 import { useThreadRefs } from "../../state/entities";
 import { useTerminalUiStateStore } from "../../terminalUiStateStore";
 import {
@@ -40,6 +46,11 @@ interface ChatTerminalDrawersProps {
  */
 export function ChatTerminalDrawers(props: ChatTerminalDrawersProps) {
   const { activeThreadKey } = props;
+  const pane = usePaneViewContext();
+  const isMultiPane = pane?.isMultiPane === true;
+  const isInactivePane = isMultiPane && pane?.isActivePane === false;
+  const openPaneThreadKeys = usePaneStore(selectOpenPaneThreadKeys);
+  const openPaneDraftIds = usePaneStore(selectOpenPaneDraftIds);
   const openTerminalThreadKeys = useTerminalUiStateStore(
     useShallow((state) =>
       Object.entries(state.terminalUiStateByThreadKey).flatMap(
@@ -66,14 +77,37 @@ export function ChatTerminalDrawers(props: ChatTerminalDrawersProps) {
   const [mountedTerminalThreadKeys, setMountedTerminalThreadKeys] = useState<string[]>([]);
   const existingOpenTerminalThreadKeys = (() => {
     const existingThreadKeys = new Set<string>([...serverThreadKeys, ...draftThreadKeys]);
-    return openTerminalThreadKeys.filter((nextThreadKey) => existingThreadKeys.has(nextThreadKey));
+    const openPaneDraftThreadKeys = new Set<string>();
+    if (isMultiPane && openPaneDraftIds.size > 0) {
+      for (const draftId of openPaneDraftIds) {
+        const draftThread = draftThreadsByThreadKey[draftId];
+        if (draftThread) {
+          openPaneDraftThreadKeys.add(
+            scopedThreadKey(scopeThreadRef(draftThread.environmentId, draftThread.threadId)),
+          );
+        }
+      }
+    }
+    return openTerminalThreadKeys.filter((nextThreadKey) => {
+      if (!existingThreadKeys.has(nextThreadKey)) return false;
+      // In multi-pane mode each pane owns only its own live thread, preventing duplicate WASM instances.
+      if (isInactivePane) return nextThreadKey === activeThreadKey;
+      if (
+        isMultiPane &&
+        nextThreadKey !== activeThreadKey &&
+        (openPaneThreadKeys.has(nextThreadKey) || openPaneDraftThreadKeys.has(nextThreadKey))
+      ) {
+        return false;
+      }
+      return true;
+    });
   })();
   const reconciledMountedTerminalThreadKeys = reconcileMountedTerminalThreadIds({
     currentThreadIds: mountedTerminalThreadKeys,
     openThreadIds: existingOpenTerminalThreadKeys,
     activeThreadId: activeThreadKey,
     activeThreadTerminalOpen: activeTerminalDrawerPresence.present,
-    maxHiddenThreadCount: MAX_HIDDEN_MOUNTED_TERMINAL_THREADS,
+    maxHiddenThreadCount: isInactivePane ? 0 : MAX_HIDDEN_MOUNTED_TERMINAL_THREADS,
   });
   if (
     reconciledMountedTerminalThreadKeys.length !== mountedTerminalThreadKeys.length ||

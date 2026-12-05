@@ -3,7 +3,9 @@ import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
 
 import { useProjects } from "~/state/entities";
 
+import { selectActivePaneLeaf, usePaneStore } from "../panes/paneStore";
 import { useHandleNewThread } from "./useHandleNewThread";
+import { useMediaQuery } from "./useMediaQuery";
 
 export interface ActiveProjectTarget {
   readonly environmentId: EnvironmentId;
@@ -13,8 +15,13 @@ export interface ActiveProjectTarget {
 }
 
 export function useActiveProjectTarget(): ActiveProjectTarget | null {
+  const isNarrowViewport = useMediaQuery("max-md");
+  const isActivePaneEmptyInStore = usePaneStore(
+    (state) => state.root.kind === "split" && selectActivePaneLeaf(state)?.target === null,
+  );
   const { activeDraftThread, activeThread } = useHandleNewThread();
   const projects = useProjects();
+  if (!isNarrowViewport && isActivePaneEmptyInStore) return null;
   const thread = activeThread ?? activeDraftThread;
   const threadId = activeThread?.id ?? activeDraftThread?.threadId;
   const project = thread

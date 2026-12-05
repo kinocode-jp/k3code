@@ -48,6 +48,7 @@ import {
   CircleDashedIcon,
   CircleDotDashedIcon,
   ClockIcon,
+  Columns2Icon,
   FolderGit2Icon,
   GitBranchIcon,
   MessageCircleQuestionIcon,
@@ -606,6 +607,7 @@ type SidebarThreadRowProps = {
   // Unlike isActive, never true for the ancestor standing in for an open
   // subagent: drafts and PR clicks care about which composer is on screen.
   isRouteThread: boolean;
+  isOpenInOtherPane?: boolean;
   // Read at click time; a prop would re-render every row on entering or leaving a thread route.
   readOpensPullRequestsInRightPanel: () => boolean;
   jumpLabel: string | null;
@@ -616,6 +618,7 @@ type SidebarThreadRowProps = {
   providerEntryByInstanceId: ReadonlyMap<string, SidebarProviderEntry>;
   timestampFormat: TimestampFormat;
   onThreadClick: (event: ReactMouseEvent, threadRef: ScopedThreadRef) => void;
+  onThreadMiddleClick?: (event: ReactMouseEvent, threadRef: ScopedThreadRef) => void;
   onThreadActivate: (threadRef: ScopedThreadRef) => void;
   onStartRename: (threadRef: ScopedThreadRef, title: string) => void;
   onRenameTitleChange: (title: string) => void;
@@ -893,6 +896,26 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
   const handleClick = (event: ReactMouseEvent) => {
     onThreadClick(event, threadRef);
   };
+  const handleAuxClick = (event: ReactMouseEvent) => {
+    if (event.button !== 1) return;
+    props.onThreadMiddleClick?.(event, threadRef);
+  };
+  const paneIndicator = props.isOpenInOtherPane ? (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <span
+            data-sidebar-open-in-pane-indicator
+            aria-label={gt("Open in another pane")}
+            className="inline-flex shrink-0 items-center text-primary/80"
+          >
+            <Columns2Icon className="size-3" />
+          </span>
+        }
+      />
+      <TooltipPopup side="right">{gt("Open in another pane")}</TooltipPopup>
+    </Tooltip>
+  ) : null;
   const handleAcknowledgeWokeClick = (event: ReactMouseEvent) => {
     event.preventDefault();
     event.stopPropagation();
@@ -1348,6 +1371,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                 tabIndex={0}
                 data-sidebar-row={threadKey}
                 data-sidebar-parent={props.navigationParent}
+                data-open-in-pane={props.isOpenInOtherPane ? "true" : undefined}
                 aria-label={accessibility.label}
                 aria-current={accessibility.current}
                 data-testid={inFolder ? "sidebar-row-folder" : "sidebar-row-slim"}
@@ -1361,6 +1385,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                   inFolder && "ps-9",
                 )}
                 onClick={handleClick}
+                onAuxClick={handleAuxClick}
                 onDoubleClick={handleDoubleClick}
                 onKeyDown={handleKeyDown}
                 onContextMenu={handleContextMenu}
@@ -1384,6 +1409,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                 </span>
               )}
               {draftIndicator}
+              {paneIndicator}
               {title}
               {multiline ? titleLineIcons : null}
               {pinIndicator}
@@ -1557,10 +1583,12 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
               data-sidebar-parent={props.navigationParent}
               aria-label={accessibility.label}
               aria-current={accessibility.current}
+              data-open-in-pane={props.isOpenInOtherPane ? "true" : undefined}
               data-testid="sidebar-row-card"
               aria-busy={isRegeneratingTitle || undefined}
               className={rowSurfaceClassName}
               onClick={handleClick}
+              onAuxClick={handleAuxClick}
               onDoubleClick={handleDoubleClick}
               onKeyDown={handleKeyDown}
               onContextMenu={handleContextMenu}
@@ -1575,6 +1603,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
           >
             <div className="flex h-5 min-w-0 items-center gap-1.5">
               {draftIndicator}
+              {paneIndicator}
               {props.project ? (
                 <ProjectFavicon project={props.project} className="size-4 shrink-0" />
               ) : null}
@@ -1773,13 +1802,15 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
   providerEntryByInstanceId: ReadonlyMap<string, SidebarProviderEntry>;
   isHighlighted: boolean;
   isRouteActive: boolean;
+  isOpenInOtherPane?: boolean;
   resultId: string;
   searchMatch: EnvironmentThreadSearchMatch | null;
   searchQuery: string;
   /** The query `searchMatch` was found for, which lags `searchQuery` while a search runs. */
   searchMatchQuery?: string;
   onHighlight: () => void;
-  onSelect: () => void;
+  onSelect: (event?: ReactMouseEvent) => void;
+  onMiddleClick?: (event: ReactMouseEvent, threadRef: ScopedThreadRef) => void;
   onContextMenu: (
     threadRef: ScopedThreadRef,
     position: { x: number; y: number },
@@ -1888,7 +1919,12 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
                 dragListeners?.onPointerDown?.(event);
                 event.preventDefault();
               }}
-              onClick={props.onSelect}
+              onClick={(event) => props.onSelect(event)}
+              onAuxClick={(event) => {
+                if (event.button !== 1) return;
+                props.onMiddleClick?.(event, threadRef);
+              }}
+              data-open-in-pane={props.isOpenInOtherPane ? "true" : undefined}
               onContextMenu={(event) => {
                 event.preventDefault();
                 props.onContextMenu(
@@ -1908,6 +1944,13 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
             />
           }
         >
+          {props.isOpenInOtherPane ? (
+            <Columns2Icon
+              aria-hidden
+              data-sidebar-open-in-pane-indicator
+              className="size-3 shrink-0 text-primary/80"
+            />
+          ) : null}
           {props.project ? (
             <ProjectFavicon
               project={props.project}

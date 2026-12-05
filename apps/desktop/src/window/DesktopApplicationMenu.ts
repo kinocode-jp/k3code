@@ -215,6 +215,9 @@ export const make = Effect.gen(function* () {
     const settingsClick = () => {
       runMenuEffect("open-settings", dispatchMenuAction("open-settings"));
     };
+    const paneActionClick = (action: string) => () => {
+      runMenuEffect(action, dispatchMenuAction(action));
+    };
     const pasteAsTextClick = (
       _item: Electron.MenuItem,
       _window: Electron.BaseWindow | undefined,
@@ -393,6 +396,31 @@ export const make = Effect.gen(function* () {
             accelerator: "CmdOrCtrl+numsub",
             visible: false,
             click: zoomClick("out"),
+          },
+          { type: "separator" },
+          {
+            label: m(msg("Split Pane Right")),
+            click: paneActionClick("pane.splitHorizontal"),
+          },
+          {
+            label: m(msg("Split Pane Down")),
+            click: paneActionClick("pane.splitVertical"),
+          },
+          {
+            label: m(msg("Close Pane")),
+            click: paneActionClick("pane.close"),
+          },
+          {
+            label: m(msg("Focus Next Pane")),
+            click: paneActionClick("pane.focusNext"),
+          },
+          {
+            label: m(msg("Focus Previous Pane")),
+            click: paneActionClick("pane.focusPrevious"),
+          },
+          {
+            label: m(msg("Equalize Pane Sizes")),
+            click: paneActionClick("pane.equalize"),
           },
           { type: "separator" },
           { role: "togglefullscreen", label: m(msg("Toggle Full Screen")) },
