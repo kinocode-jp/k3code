@@ -20,7 +20,7 @@ import ProjectScriptsControl, {
   type ProjectScriptActionResult,
 } from "../ProjectScriptsControl";
 import { T, useGT } from "gt-react";
-import { useState, type ComponentProps } from "react";
+import { useId, useState, type ComponentProps } from "react";
 import { ThreadDetailsCard } from "./ThreadDetailsCard";
 import { OpenInPicker } from "./OpenInPicker";
 import { ThreadDetailsSection } from "./ThreadDetailsSection";
@@ -101,6 +101,9 @@ interface ThreadDetailsPanelProps extends Pick<
 export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
   const visible = useClientSettings(resolveThreadDetailsVisibility);
   const gt = useGT();
+  const headingPrefix = useId();
+  const workspaceHeadingId = `${headingPrefix}-workspace`;
+  const versionControlHeadingId = `${headingPrefix}-version-control`;
   const [menuPosition, setMenuPosition] = useState<{ x: number; y: number } | null>(null);
   const fileScripts = useT3ProjectFileScripts(
     props.environmentId,
@@ -206,7 +209,7 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
             <div className="group/details-items">
               {show.environment || show.openIn || show.scripts ? (
                 <ThreadDetailsSection
-                  headingId="thread-details-workspace-heading"
+                  headingId={workspaceHeadingId}
                   title={gt("Workspace")}
                   separated={false}
                   showHeading={false}
@@ -266,7 +269,7 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
 
               {show.branch || show.pullRequests || show.git || show.repositories ? (
                 <ThreadDetailsSection
-                  headingId="thread-details-version-control-heading"
+                  headingId={versionControlHeadingId}
                   title={gt("Version Control")}
                   showHeading={false}
                   separated={density === "full"}

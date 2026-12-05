@@ -11,7 +11,7 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { T, useGT, Var } from "gt-react";
-import { ChevronDownIcon } from "lucide-react";
+import { ChevronDownIcon, GripVerticalIcon } from "lucide-react";
 import {
   memo,
   useEffect,
@@ -43,6 +43,7 @@ import { observeResize } from "~/lib/observeResize";
 import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
 import { useClientSettings } from "../../hooks/useSettings";
+import { usePaneViewContext } from "../../panes/paneContext";
 import { GuestShareIndicator } from "./GuestShareControls";
 
 interface ChatHeaderProps {
@@ -85,6 +86,7 @@ export const ChatHeader = memo(function ChatHeader({
   onFindInThread,
 }: ChatHeaderProps) {
   const gt = useGT();
+  const pane = usePaneViewContext();
   const activeProjectName = activeProject?.isScratch ? gt("No project") : activeProject?.title;
   const activeProjectCwd = activeProject?.workspaceRoot ?? null;
   const interfaceFont = useClientSettings((settings) => settings.fontFamilySans);
@@ -253,10 +255,34 @@ export const ChatHeader = memo(function ChatHeader({
       ref={breadcrumbContainerRef}
       className={cn(
         "flex min-w-0 flex-1 items-center gap-2 sm:gap-3",
-        rightPanelOpen ? "pr-10" : "pr-24",
+        rightPanelOpen ? "pr-10" : pane?.isMultiPane ? "pr-44" : pane ? "pr-36" : "pr-24",
+        pane?.isMultiPane &&
+          !pane.isActivePane &&
+          "opacity-75 transition-opacity hover:opacity-100",
       )}
       onContextMenu={handleHeaderContextMenu}
     >
+      {pane?.isMultiPane ? (
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <span
+                role="presentation"
+                data-pane-drag-handle
+                aria-label={gt("Drag pane to move or split")}
+                onPointerDown={(event) => {
+                  event.stopPropagation();
+                  pane.onHeaderPointerDown?.(event);
+                }}
+                className="-ml-1 inline-flex shrink-0 cursor-grab items-center justify-center rounded-sm p-0.5 text-muted-foreground/70 transition-colors hover:bg-accent hover:text-foreground active:cursor-grabbing [-webkit-app-region:no-drag]"
+              >
+                <GripVerticalIcon className="size-3.5" />
+              </span>
+            }
+          />
+          <TooltipPopup side="bottom">{gt("Drag pane to move or split")}</TooltipPopup>
+        </Tooltip>
+      ) : null}
       <WorkspaceBreadcrumb
         ariaLabel={gt("Thread breadcrumb")}
         className="flex-1 overflow-clip [overflow-clip-margin:2px]"

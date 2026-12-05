@@ -126,5 +126,11 @@
   "1b14230874f19eb9": "Images",
   "b4ca60005482e3f7": "Shared",
   "8203a179aa27ad05": "Default profile",
-  "3726abc04a4c8f60": "Profile {id}"
+  "3726abc04a4c8f60": "Profile {id}",
+  "2ab5e3ee714746fa": "Split Pane Right",
+  "b756791087866721": "Split Pane Down",
+  "3b350e5d45e9e786": "Close Pane",
+  "883152dab1e7ee64": "Focus Next Pane",
+  "add19d3f45999355": "Focus Previous Pane",
+  "49ab21240a9a72ca": "Equalize Pane Sizes"
 }

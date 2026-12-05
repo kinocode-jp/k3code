@@ -116,6 +116,11 @@ export function createWorkspaceFocusController(doc: Document) {
     keyboardArea = target;
     target.setAttribute("data-workspace-keyboard-focus", "");
   };
+  const areaFocusKey = (area: HTMLElement) => {
+    const base = area.dataset.workspaceFocusKey ?? area.dataset.workspaceArea!;
+    const paneId = area.closest<HTMLElement>("[data-pane-id]")?.getAttribute("data-pane-id");
+    return paneId ? `${paneId}:${base}` : base;
+  };
   const remember = (event: FocusEvent) => {
     if (event.target !== keyboardArea) unmarkKeyboardArea();
     // Window activation refocuses the same element; only focus arriving from elsewhere counts.
@@ -126,7 +131,7 @@ export function createWorkspaceFocusController(doc: Document) {
     if (!area?.dataset.workspaceArea) return;
     if (arrived && standsInFor(event.target, area)) markKeyboardArea(event.target);
     lastArea = area.dataset.workspaceArea;
-    const key = area.dataset.workspaceFocusKey ?? lastArea;
+    const key = areaFocusKey(area);
     lastFocused.delete(key);
     // Custom file trees retarget focusin to their nonfocusable shadow host.
     const target = event.composedPath().find((element) => element instanceof HTMLElement);
@@ -137,7 +142,7 @@ export function createWorkspaceFocusController(doc: Document) {
   doc.addEventListener("focusin", remember);
 
   const focusArea = (area: HTMLElement, restore = true, nested = true) => {
-    const key = area.dataset.workspaceFocusKey ?? area.dataset.workspaceArea!;
+    const key = areaFocusKey(area);
     const previous = restore ? lastFocused.get(key) : undefined;
     const usable = (element: HTMLElement) =>
       isWorkspaceElementVisible(element) && !element.matches(":disabled");
@@ -212,16 +217,24 @@ export function createWorkspaceFocusController(doc: Document) {
     const areas = Array.from(doc.querySelectorAll<HTMLElement>(AREA_SELECTOR)).filter(
       isWorkspaceElementVisible,
     );
-    const area =
+    const activePane = doc.querySelector<HTMLElement>('[data-pane-active="true"]');
+    const pickArea = (pool: ReadonlyArray<HTMLElement>) =>
       name === "content"
-        ? (areas.find((element) => element.dataset.workspaceArea === "composer") ??
-          areas.find(
+        ? (pool.find((element) => element.dataset.workspaceArea === "composer") ??
+          pool.find(
             (element) =>
               element.dataset.workspaceArea === "pull-requests" || element.matches("main"),
           ) ??
-          areas.find((element) => element.dataset.workspaceArea === "conversation") ??
-          areas.find((element) => element.dataset.workspaceArea === "panel"))
-        : areas.find((element) => element.dataset.workspaceArea === name);
+          pool.find((element) => element.dataset.workspaceArea === "conversation") ??
+          pool.find((element) => element.dataset.workspaceArea === "panel"))
+        : pool.find((element) => element.dataset.workspaceArea === name);
+    const activePaneAreas = activePane
+      ? areas.filter((element) => activePane.contains(element))
+      : [];
+    const nonPaneAreas = activePane
+      ? areas.filter((element) => !element.closest("[data-pane-id]"))
+      : areas;
+    const area = pickArea(activePaneAreas) ?? pickArea(nonPaneAreas);
     if (!area) return false;
     const surface = area.querySelector("[data-right-panel-surface-content]");
     // A lazy surface's Suspense fallback is empty. Wait for its content instead
@@ -262,19 +275,36 @@ export function createWorkspaceFocusController(doc: Document) {
       )
     )
       return false;
+    const paneRankOf = (element: HTMLElement) => {
+      const pane = element.closest<HTMLElement>("[data-pane-id]");
+      if (!pane) return 0;
+      const order = Number(pane.dataset.paneOrder);
+      return Number.isFinite(order) ? order + 1 : 1;
+    };
     const areas = Array.from((appModal ?? doc).querySelectorAll<HTMLElement>(AREA_SELECTOR))
       .filter(isWorkspaceElementVisible)
-      .sort(
-        (left, right) => Number(left.dataset.workspaceOrder) - Number(right.dataset.workspaceOrder),
-      );
+      .sort((left, right) => {
+        const paneDiff = paneRankOf(left) - paneRankOf(right);
+        if (paneDiff !== 0) return paneDiff;
+        return Number(left.dataset.workspaceOrder) - Number(right.dataset.workspaceOrder);
+      });
     if (areas.length === 0) return false;
     const activeArea = doc.activeElement?.closest<HTMLElement>(AREA_SELECTOR);
     const currentId = fromArea ?? activeArea?.dataset.workspaceArea ?? lastArea;
     // A side chat nests areas with the main chat's names, so prefer the focused element.
     const activeIndex = fromArea || !activeArea ? -1 : areas.indexOf(activeArea);
+    const activePane = doc.querySelector<HTMLElement>('[data-pane-active="true"]');
     const current =
       activeIndex === -1
-        ? areas.findIndex((area) => area.dataset.workspaceArea === currentId)
+        ? (() => {
+            if (activePane) {
+              const inActivePane = areas.findIndex(
+                (area) => area.dataset.workspaceArea === currentId && activePane.contains(area),
+              );
+              if (inActivePane !== -1) return inActivePane;
+            }
+            return areas.findIndex((area) => area.dataset.workspaceArea === currentId);
+          })()
         : activeIndex;
     const index =
       current === -1
@@ -291,6 +321,7 @@ export function createWorkspaceFocusController(doc: Document) {
   const recover = (event: FocusEvent) => {
     const lost = event.target;
     if (!(lost instanceof HTMLElement) || event.relatedTarget) return;
+    const lostPane = lost.closest<HTMLElement>("[data-pane-id]");
     const areaName = workspaceArea(lost)?.dataset.workspaceArea;
     const recoveryArea = areaName === "conversation" ? "composer" : areaName;
     const label = lost.getAttribute("aria-label");
@@ -303,14 +334,24 @@ export function createWorkspaceFocusController(doc: Document) {
         (isWorkspaceElementVisible(lost) && !lost.matches(":disabled"))
       )
         return;
-      const remounted = Array.from(doc.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).find(
-        (element) =>
-          element.tagName === lost.tagName &&
-          ((lost.id && element.id === lost.id) ||
-            (label && element.getAttribute("aria-label") === label)) &&
-          isWorkspaceElementVisible(element) &&
-          !element.matches(":disabled"),
-      );
+      // Keep pane focus recovery scoped to the originating pane so identically labeled controls
+      // in sibling panes cannot steal active-pane focus.
+      const searchRoot: ParentNode | null = lostPane
+        ? lostPane.isConnected
+          ? lostPane
+          : null
+        : doc;
+      const remounted = searchRoot
+        ? Array.from(searchRoot.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).find(
+            (element) =>
+              (lostPane !== null || !element.closest("[data-pane-id]")) &&
+              element.tagName === lost.tagName &&
+              ((lost.id && element.id === lost.id) ||
+                (label && element.getAttribute("aria-label") === label)) &&
+              isWorkspaceElementVisible(element) &&
+              !element.matches(":disabled"),
+          )
+        : undefined;
       if (remounted) remounted.focus({ preventScroll: true });
       else if (!recoveryArea || !focus(recoveryArea)) focus("content");
     });

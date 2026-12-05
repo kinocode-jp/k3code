@@ -65,7 +65,9 @@ import {
   ChartNoAxesColumnIcon,
   CheckIcon,
   ChevronRightIcon,
+  Columns2Icon,
   CornerLeftUpIcon,
+  EqualIcon,
   FileSearchIcon,
   FolderGit2Icon,
   FolderIcon,
@@ -75,6 +77,7 @@ import {
   MessageSquareIcon,
   PaletteIcon,
   RotateCcwIcon,
+  Rows2Icon,
   SettingsIcon,
   MonitorIcon,
   PinIcon,
@@ -84,6 +87,7 @@ import {
   TextSearchIcon,
   UserPlusIcon,
   WorkflowIcon,
+  XIcon,
 } from "lucide-react";
 import { openThreadFind } from "./chat/threadFindStore";
 import { dispatchPreviewAction } from "./preview/previewActionBus";
@@ -108,6 +112,7 @@ import { useOpenPanelPullRequestUrl } from "../hooks/useOpenPanelPullRequestUrl"
 import { copyThreadReference } from "../lib/copyThreadReference";
 import {
   queueWorkspaceFocusFromPalette,
+  requestWorkspaceContentFocus,
   restoreWorkspaceFocusFromPalette,
 } from "../lib/workspaceFocus";
 import {
@@ -116,6 +121,10 @@ import {
   promptLinkRepositoryOf,
 } from "./promptLinks/copyPromptLink";
 import { useClientSettings } from "../hooks/useSettings";
+import { useMediaQuery } from "../hooks/useMediaQuery";
+import { isAppModalPage } from "./sidebar/mainAppLocation";
+import { selectActivePaneLeaf, selectIsMultiPane, usePaneStore } from "../panes/paneStore";
+import { countPaneLeaves, MAX_PANES } from "../panes/paneTree.logic";
 import { useStableCallback } from "../hooks/useStableCallback";
 import { readLocalApi } from "../localApi";
 import { configuredHostedAppUrl } from "../hostedPairing";
@@ -502,9 +511,23 @@ function OpenCommandPaletteDialog(props: {
   const desktopLocalBootstraps = useDesktopLocalBootstraps();
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const availableSettingsSearchItems = useAvailableSettingsSearchItems();
-  const { activeDraftThread, activeThread, defaultProjectRef, handleNewThread } =
-    useHandleNewThread();
-  const paletteRouteTarget = useThreadRouteTarget();
+  const isNarrowViewport = useMediaQuery("max-md");
+  const isMultiPane = usePaneStore(selectIsMultiPane);
+  const isActivePaneEmptyInStore = usePaneStore(
+    (state) => state.root.kind === "split" && selectActivePaneLeaf(state)?.target === null,
+  );
+  const isActivePaneEmpty = !isNarrowViewport && isActivePaneEmptyInStore;
+  const canSplitMorePanes = usePaneStore((state) => countPaneLeaves(state.root) < MAX_PANES);
+  const {
+    activeDraftThread: routeActiveDraftThread,
+    activeThread: routeActiveThread,
+    defaultProjectRef,
+    handleNewThread,
+  } = useHandleNewThread();
+  const rawPaletteRouteTarget = useThreadRouteTarget();
+  const activeThread = isActivePaneEmpty ? null : routeActiveThread;
+  const activeDraftThread = isActivePaneEmpty ? null : routeActiveDraftThread;
+  const paletteRouteTarget = isActivePaneEmpty ? null : rawPaletteRouteTarget;
   const projects = useProjects();
   const referenceThreadRef =
     pathname === "/pull-requests"
@@ -863,9 +886,16 @@ function OpenCommandPaletteDialog(props: {
           clientSettings.sidebarThreadSortOrder,
         );
     if (latestThread) {
+      const threadRef = scopeThreadRef(latestThread.environmentId, latestThread.id);
+      if (
+        !isNarrowViewport &&
+        usePaneStore.getState().focusOrFillEmptyPane({ kind: "server", threadRef })
+      ) {
+        requestWorkspaceContentFocus();
+      }
       await navigate({
         to: "/$environmentId/$threadId",
-        params: buildThreadRouteParams(scopeThreadRef(latestThread.environmentId, latestThread.id)),
+        params: buildThreadRouteParams(threadRef),
       });
       return;
     }
@@ -1793,6 +1823,100 @@ function OpenCommandPaletteDialog(props: {
     });
   }
 
+  const paneWorkspaceVisible =
+    !isNarrowViewport &&
+    !isAppModalPage(pathname) &&
+    (isMultiPane || routeActiveThread !== null || routeActiveDraftThread !== null);
+
+  if (paneWorkspaceVisible) {
+    if (canSplitMorePanes) {
+      actionItems.push({
+        kind: "action",
+        value: "action:pane-split-horizontal",
+        title: gt("Split pane right"),
+        searchTerms: ["pane", "split", "horizontal", "right", "columns", "multi-pane"],
+        icon: <Columns2Icon className={ITEM_ICON_CLASS} />,
+        shortcutCommand: "pane.splitHorizontal",
+        run: async () => {
+          usePaneStore.getState().splitActivePane("horizontal");
+          requestWorkspaceContentFocus();
+        },
+      });
+      actionItems.push({
+        kind: "action",
+        value: "action:pane-split-vertical",
+        title: gt("Split pane down"),
+        searchTerms: ["pane", "split", "vertical", "down", "rows", "multi-pane"],
+        icon: <Rows2Icon className={ITEM_ICON_CLASS} />,
+        shortcutCommand: "pane.splitVertical",
+        run: async () => {
+          usePaneStore.getState().splitActivePane("vertical");
+          requestWorkspaceContentFocus();
+        },
+      });
+    }
+    if (isMultiPane) {
+      actionItems.push({
+        kind: "action",
+        value: "action:pane-focus-next",
+        title: gt("Focus next pane"),
+        searchTerms: ["pane", "focus", "next", "switch", "split"],
+        icon: <Columns2Icon className={ITEM_ICON_CLASS} />,
+        shortcutCommand: "pane.focusNext",
+        run: async () => {
+          usePaneStore.getState().cycleActivePane(1);
+          requestWorkspaceContentFocus();
+        },
+      });
+      actionItems.push({
+        kind: "action",
+        value: "action:pane-focus-previous",
+        title: gt("Focus previous pane"),
+        searchTerms: ["pane", "focus", "previous", "switch", "split"],
+        icon: <Columns2Icon className={ITEM_ICON_CLASS} />,
+        shortcutCommand: "pane.focusPrevious",
+        run: async () => {
+          usePaneStore.getState().cycleActivePane(-1);
+          requestWorkspaceContentFocus();
+        },
+      });
+      actionItems.push({
+        kind: "action",
+        value: "action:pane-equalize",
+        title: gt("Equalize pane sizes"),
+        searchTerms: ["pane", "equalize", "balance", "reset", "resize", "split"],
+        icon: <EqualIcon className={ITEM_ICON_CLASS} />,
+        shortcutCommand: "pane.equalize",
+        run: async () => {
+          usePaneStore.getState().equalizeSplits();
+        },
+      });
+      actionItems.push({
+        kind: "action",
+        value: "action:pane-close",
+        title: gt("Close active pane"),
+        searchTerms: ["pane", "close", "remove", "split"],
+        icon: <XIcon className={ITEM_ICON_CLASS} />,
+        shortcutCommand: "pane.close",
+        run: async () => {
+          usePaneStore.getState().closeActivePane();
+          requestWorkspaceContentFocus();
+        },
+      });
+      actionItems.push({
+        kind: "action",
+        value: "action:pane-close-others",
+        title: gt("Close other panes"),
+        searchTerms: ["pane", "close", "others", "single", "split"],
+        icon: <XIcon className={ITEM_ICON_CLASS} />,
+        run: async () => {
+          usePaneStore.getState().closeOtherPanes();
+          requestWorkspaceContentFocus();
+        },
+      });
+    }
+  }
+
   actionItems.push({
     kind: "action",
     value: "action:settings",
@@ -1950,9 +2074,16 @@ function OpenCommandPaletteDialog(props: {
                 query: linkedThreadSearch.query,
                 icon: <MessageSquareIcon className={ITEM_ICON_CLASS} />,
                 runThread: async (thread) => {
+                  const threadRef = scopeThreadRef(thread.environmentId, thread.id);
+                  if (
+                    !isNarrowViewport &&
+                    usePaneStore.getState().focusOrFillEmptyPane({ kind: "server", threadRef })
+                  ) {
+                    requestWorkspaceContentFocus();
+                  }
                   await navigate({
                     to: "/$environmentId/$threadId",
-                    params: buildThreadRouteParams(scopeThreadRef(thread.environmentId, thread.id)),
+                    params: buildThreadRouteParams(threadRef),
                   });
                 },
               },
@@ -2046,11 +2177,16 @@ function OpenCommandPaletteDialog(props: {
         clientSettings.sidebarThreadSortOrder,
       );
       if (latestThread && latestThread.settledOverride !== "settled") {
+        const threadRef = scopeThreadRef(latestThread.environmentId, latestThread.id);
+        if (
+          !isNarrowViewport &&
+          usePaneStore.getState().focusOrFillEmptyPane({ kind: "server", threadRef })
+        ) {
+          requestWorkspaceContentFocus();
+        }
         await navigate({
           to: "/$environmentId/$threadId",
-          params: buildThreadRouteParams(
-            scopeThreadRef(latestThread.environmentId, latestThread.id),
-          ),
+          params: buildThreadRouteParams(threadRef),
         });
       } else {
         const navigationResult = await settlePromise(() =>
