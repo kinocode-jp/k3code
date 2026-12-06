@@ -10482,7 +10482,6 @@
   "4df30d44eb0b0728": "Retoma as threads automaticamente quando os limites de uso delas forem redefinidos. Você pode cancelar a retomada automática em cada thread.",
   "0769f91ca46e3003": "Adia as threads até os limites de uso delas serem redefinidos. Ative a retomada automática para continuar o agente após a redefinição.",
   "7c27e91e75cce7a3": "Concluir automaticamente",
-  "cf6c5aa9b63957e6": "Conclui uma thread quando o pull request dela é mesclado. Pull requests fechados continuam sendo concluídos automaticamente.",
   "ad385f789ba891e3": "Redefinir a conclusão automática no merge para o padrão",
   "c60bd348673c77c3": "Threads da barra lateral sem atividade por esse tempo são concluídas automaticamente.",
   "1f17e629add0ec32": "Redefinir a conclusão automática para o padrão",
@@ -13334,5 +13333,10 @@
   "139b9a4a4a21493e": "Pane: Focus Next Pane",
   "904a34da47721336": "Pane: Focus Previous Pane",
   "b23576e2fa3d24b8": "Pane: Equalize Split Sizes",
-  "8410a228102d89b8": "Open in another pane"
+  "8410a228102d89b8": "Open in another pane",
+  "259bdca30404c833": "Resolver automaticamente quando um PR é fechado sem mesclar",
+  "7cf695035ee4afd0": "Resolver um tópico quando seu PR é mesclado. PRs fechados seguem sua própria opção.",
+  "42fb6b9a580b9ade": "Resolver um tópico inativo quando seu PR é fechado sem mesclar.",
+  "e74ebaccd23da34f": "Redefinir a resolução automática ao fechar para o padrão",
+  "ba01380b7a6315b9": "pull request close closed declined abandoned without merging automatically sidebar"
 }

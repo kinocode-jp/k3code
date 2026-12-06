@@ -189,9 +189,12 @@ settle every thread in that section between it and the one you release on.
 The **Un-settle** and **Wake** buttons work the same way in their sections.
 Press `Escape` while dragging to cancel.
 
-By default, environments settle inactive threads after seven days and settle
-threads whose pull request merged. A closed pull request can also settle an idle
-thread. An empty thread's inactivity counts from when it was created.
+By default, environments settle inactive threads after seven days, settle
+threads whose pull request merged, and settle an idle thread whose pull request
+closed without merging. **Auto-settle merged threads** and **Auto-settle closed
+threads** switch the two pull request outcomes apart, so you can keep merged work
+active while closed work settles, or the other way around. An empty thread's
+inactivity counts from when it was created.
 Work in progress, pending questions or approvals, and background work the agent
 is waiting on prevent automatic settlement. An open pull request does not prevent inactivity
 settlement unless you turn on **Keep threads with a PR** in **Settings → Threads**,

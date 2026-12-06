@@ -10442,7 +10442,6 @@
   "4df30d44eb0b0728": "사용량 한도가 초기화되면 스레드를 자동으로 재개합니다. 각 스레드에서 자동 재개를 취소할 수 있습니다.",
   "0769f91ca46e3003": "사용량 한도가 초기화될 때까지 스레드를 미룹니다. 초기화 후 에이전트를 계속하려면 자동 재개를 사용하세요.",
   "7c27e91e75cce7a3": "자동 정리",
-  "cf6c5aa9b63957e6": "풀 리퀘스트가 병합되면 스레드를 정리합니다. 닫힌 풀 리퀘스트는 계속 자동으로 정리됩니다.",
   "ad385f789ba891e3": "병합 시 자동 정리 기본값으로 재설정",
   "c60bd348673c77c3": "이 기간 동안 활동이 없는 사이드바 스레드는 자동으로 정리됩니다.",
   "1f17e629add0ec32": "자동 정리 기본값으로 재설정",
@@ -13273,5 +13272,10 @@
   "139b9a4a4a21493e": "Pane: Focus Next Pane",
   "904a34da47721336": "Pane: Focus Previous Pane",
   "b23576e2fa3d24b8": "Pane: Equalize Split Sizes",
-  "8410a228102d89b8": "Open in another pane"
+  "8410a228102d89b8": "Open in another pane",
+  "259bdca30404c833": "PR이 병합되지 않고 닫히면 자동으로 정리",
+  "7cf695035ee4afd0": "PR이 병합되면 스레드를 정리합니다. 닫힌 PR은 별도 설정을 따릅니다.",
+  "42fb6b9a580b9ade": "PR이 병합되지 않고 닫히면 활동이 없는 스레드를 정리합니다.",
+  "e74ebaccd23da34f": "닫힐 때 자동 정리를 기본값으로 재설정",
+  "ba01380b7a6315b9": "pull request close closed declined abandoned without merging automatically sidebar"
 }

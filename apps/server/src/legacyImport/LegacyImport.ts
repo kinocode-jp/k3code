@@ -66,6 +66,7 @@ const SETTINGS_KEYS = [
   "sidebarAutoSettleAfterDays",
   "sidebarAutoSettleKeepPullRequests",
   "sidebarAutoSettleOnMerge",
+  "sidebarAutoSettleOnClose",
   "autoResumeLimitedThreads",
   "snoozeLimitedThreads",
   "snoozePresets",

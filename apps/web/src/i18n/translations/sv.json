@@ -10490,7 +10490,6 @@
   "4df30d44eb0b0728": "Återuppta trådar automatiskt när deras användningsgränser återställs. Du kan avbryta automatisk återupptagning i varje tråd.",
   "0769f91ca46e3003": "Snooza trådar tills deras användningsgränser återställs. Aktivera automatisk återupptagning för att fortsätta agenten efter återställningen.",
   "7c27e91e75cce7a3": "Markera som klar automatiskt",
-  "cf6c5aa9b63957e6": "Markera en tråd som klar när dess pull request mergas. Stängda pull requests markeras fortfarande som klara automatiskt.",
   "ad385f789ba891e3": "Återställ markera som klar automatiskt vid merge till standard",
   "c60bd348673c77c3": "Trådar i sidofältet utan aktivitet så här länge markeras automatiskt som klara.",
   "1f17e629add0ec32": "Återställ markera som klar automatiskt till standard",
@@ -13342,5 +13341,10 @@
   "139b9a4a4a21493e": "Pane: Focus Next Pane",
   "904a34da47721336": "Pane: Focus Previous Pane",
   "b23576e2fa3d24b8": "Pane: Equalize Split Sizes",
-  "8410a228102d89b8": "Open in another pane"
+  "8410a228102d89b8": "Open in another pane",
+  "259bdca30404c833": "Markera som klar automatiskt när en PR stängs utan merge",
+  "7cf695035ee4afd0": "Markera en tråd som klar när dess PR mergas. Stängda PR följer sin egen inställning.",
+  "42fb6b9a580b9ade": "Markera en inaktiv tråd som klar när dess PR stängs utan merge.",
+  "e74ebaccd23da34f": "Återställ automatisk klarmarkering vid stängning till standard",
+  "ba01380b7a6315b9": "pull request close closed declined abandoned without merging automatically sidebar"
 }

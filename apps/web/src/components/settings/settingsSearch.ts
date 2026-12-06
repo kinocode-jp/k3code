@@ -775,6 +775,16 @@ export const SETTINGS_SEARCH_ITEMS = [
     scope: "project-defaults",
   },
   {
+    id: "auto-settle-closed-threads",
+    title: msg("Auto-settle closed threads"),
+    to: "/settings/threads",
+    searchTerms: [
+      msg("pull request close closed declined abandoned without merging automatically sidebar"),
+    ],
+    requiresThreadAutoSettlement: true,
+    scope: "project-defaults",
+  },
+  {
     id: "keep-threads-with-pull-requests",
     title: msg("Keep threads with a PR"),
     to: "/settings/threads",

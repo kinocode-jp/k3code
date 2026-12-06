@@ -10501,7 +10501,6 @@
   "4df30d44eb0b0728": "Automatically resume threads when their usage limits reset. You can cancel auto-resume in each thread.",
   "0769f91ca46e3003": "Snooze threads until their usage limits reset. Enable auto-resume to continue the agent after the reset.",
   "7c27e91e75cce7a3": "Auto-settle",
-  "cf6c5aa9b63957e6": "Settle a thread when its pull request merges. Closed pull requests still settle automatically.",
   "ad385f789ba891e3": "Reset auto-settle on merge to default",
   "c60bd348673c77c3": "Sidebar threads with no activity for this long settle automatically.",
   "1f17e629add0ec32": "Reset auto-settle to default",
@@ -13353,5 +13352,10 @@
   "139b9a4a4a21493e": "Pane: Focus Next Pane",
   "904a34da47721336": "Pane: Focus Previous Pane",
   "b23576e2fa3d24b8": "Pane: Equalize Split Sizes",
-  "8410a228102d89b8": "Open in another pane"
+  "8410a228102d89b8": "Open in another pane",
+  "259bdca30404c833": "Auto-settle closed threads",
+  "7cf695035ee4afd0": "Settle a thread when its pull request merges. Closed pull requests follow their own setting.",
+  "42fb6b9a580b9ade": "Settle an idle thread when its pull request closes without merging.",
+  "e74ebaccd23da34f": "Reset auto-settle on close to default",
+  "ba01380b7a6315b9": "pull request close closed declined abandoned without merging automatically sidebar"
 }

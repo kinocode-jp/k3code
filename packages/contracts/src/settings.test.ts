@@ -481,6 +481,18 @@ describe("ServerSettings project overrides across versions", () => {
   });
 });
 
+describe("auto-settlement pull request switches", () => {
+  it("keeps merge and close separately configurable", () => {
+    expect(DEFAULT_SERVER_SETTINGS.sidebarAutoSettleOnMerge).toBe(true);
+    expect(DEFAULT_SERVER_SETTINGS.sidebarAutoSettleOnClose).toBe(true);
+    expect(PROJECT_SCOPED_SERVER_SETTING_KEYS).toContain("sidebarAutoSettleOnClose");
+    expect(
+      decodeServerSettings({ sidebarAutoSettleOnMerge: false, sidebarAutoSettleOnClose: false })
+        .sidebarAutoSettleOnClose,
+    ).toBe(false);
+  });
+});
+
 describe("resolveProjectProviderInstanceEnabled", () => {
   const projectId = "project-a" as ProjectId;
   const instanceId = ProviderInstanceId.make("codex_work");
