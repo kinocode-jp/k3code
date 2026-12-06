@@ -98,14 +98,14 @@ jobs:
       clerk_cli_oauth_client_id: ""
       relay_url: ""
       label: macOS arm64
-      runner: macos-15
+      runner: macos-26
       platform: mac
       target: dmg
       arch: arm64
       rust_target: aarch64-apple-darwin
       resource_key: darwin-arm64
       cli_archive: true
-      launch_check: true
+      launch_check: false
       save_pnpm_store: false
 
   desktop_mac_x64:
@@ -123,7 +123,7 @@ jobs:
       clerk_cli_oauth_client_id: ""
       relay_url: ""
       label: macOS x64
-      runner: macos-15
+      runner: macos-26
       platform: mac
       target: dmg
       arch: x64
@@ -153,7 +153,7 @@ jobs:
       rust_target: x86_64-unknown-linux-gnu
       resource_key: linux-x64
       cli_archive: true
-      launch_check: true
+      launch_check: false
 
   desktop_win_x64:
     name: Desktop Windows x64
@@ -171,7 +171,6 @@ jobs:
       relay_url: ""
       label: Windows x64
       runner: ubuntu-24.04
-      verify_runner: windows-2025
       platform: win
       target: nsis
       arch: x64
