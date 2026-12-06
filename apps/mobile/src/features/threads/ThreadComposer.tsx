@@ -16,6 +16,7 @@ import {
   type EnvironmentId,
   type MessageId,
   type ModelSelection,
+  type ProviderOptionSelection,
   type ServerConfig as T3ServerConfig,
   type UsageLimitsReport,
 } from "@t3tools/contracts";
@@ -50,6 +51,8 @@ import {
   useComposerDraft,
   useComposerDraftResetGeneration,
 } from "../../state/use-composer-drafts";
+import { rememberModelOptions } from "../../state/use-model-option-memory";
+import { selectThreadModel } from "../../state/thread-model-selection";
 import type { ComposerDocumentAttachment } from "../../lib/composerContext";
 import { useProject, useVisibleThreadShells } from "../../state/entities";
 import { useMentionableEnvironments } from "../../state/environments";
@@ -81,6 +84,10 @@ import {
   ComposerToolbarRow,
 } from "../../components/ComposerToolbar";
 import { formatTokens } from "@t3tools/shared/usageFormat";
+import {
+  ComposerEffortControl,
+  resolveComposerEffortState,
+} from "../../components/ComposerEffortControl";
 import { ComposerModelControl } from "../../components/ComposerModelControl";
 import {
   composerStripAttachments,
@@ -127,6 +134,7 @@ import {
   useThreadSettingsSheetPresentation,
   type NavigationWithFinishTransitioning,
 } from "./use-thread-settings-sheet-presentation";
+import { J3QuickPromptsBar } from "../j3/J3QuickPromptsBar";
 
 export const COMPOSER_COLLAPSED_CHROME = 60;
 export const THREAD_COMPOSER_BOTTOM_GUTTER = COMPOSER_BOTTOM_GUTTER;
@@ -189,6 +197,9 @@ export interface ThreadComposerProps {
     stillSendable?: () => boolean,
   ) => Promise<MessageId | null>;
   readonly onShowUsageLimits: (report: UsageLimitsReport | null) => void;
+  readonly onUpdateModelOptions?: (
+    options: ReadonlyArray<ProviderOptionSelection> | undefined,
+  ) => void;
   readonly canSwitchProvider: boolean;
   readonly onHeightChange?: (height: number) => void;
   readonly onEditorFocusChange?: (focused: boolean) => void;
@@ -684,6 +695,35 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     </>
   ) : null;
 
+  const handleUpdateModelOptions = (
+    options: ReadonlyArray<ProviderOptionSelection> | undefined,
+  ) => {
+    if (props.onUpdateModelOptions) {
+      props.onUpdateModelOptions(options);
+      return;
+    }
+    if (props.isDraft) {
+      return;
+    }
+    rememberModelOptions(
+      currentModelSelection.instanceId,
+      currentModelSelection.model,
+      options ?? [],
+    );
+    selectThreadModel(
+      { environmentId: props.environmentId, threadId: props.selectedThread.id },
+      { ...currentModelSelection, options },
+    );
+  };
+
+  const hasEffortControl =
+    resolveComposerEffortState({
+      modelOption: currentModelOption,
+      selection: currentModelSelection,
+      reportedSelection: props.reportedModelSelection,
+      prompt: draftMessage,
+    }) !== null;
+
   const modelControl = (
     // Only the expanded label can truncate; shrinking the icon-only control clips the icon.
     <View className={compactEditor.isExpanded ? "min-w-0 shrink" : "shrink-0"}>
@@ -696,10 +736,27 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
         prompt={draftMessage}
         surfaceColor={composerPanel}
         iconOnly={!compactEditor.isExpanded}
+        hidePrimaryEffort={hasEffortControl}
         onPress={openSettings}
       />
     </View>
   );
+
+  const effortControl = hasEffortControl ? (
+    <View className="shrink-0">
+      <ComposerEffortControl
+        size={usesLargeControls ? "large" : "regular"}
+        modelOption={currentModelOption}
+        selection={currentModelSelection}
+        reportedSelection={props.reportedModelSelection}
+        prompt={draftMessage}
+        compact={!compactEditor.isExpanded}
+        disabled={isSubmissionLocked}
+        onPromptChange={props.onChangeDraftMessage}
+        onUpdateOptionSelections={handleUpdateModelOptions}
+      />
+    </View>
+  ) : null;
 
   const compactBeforeSend =
     props.compactBeforeSend && !showResumeAction && queuedEdit === null
@@ -795,6 +852,22 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
           />
         ) : null}
 
+        <J3QuickPromptsBar
+          visible={
+            !props.hidden &&
+            !isSubmissionLocked &&
+            !isVoiceInputPresented &&
+            !composerMenu.trigger &&
+            props.canOperateThread &&
+            draftMessage.trim().length === 0
+          }
+          disabled={isSubmissionLocked}
+          onSelectPrompt={(prompt) => {
+            props.onChangeDraftMessage(prompt);
+            inputRef.current?.focus();
+          }}
+        />
+
         <ComposerSurface
           animateLayout={false}
           style={{
@@ -851,7 +924,8 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                     minWidth:
                       compactEditor.isExpanded ||
                       stripAttachments.length > 0 ||
-                      compactControl !== null
+                      compactControl !== null ||
+                      effortControl !== null
                         ? 0
                         : INLINE_EDITOR_MIN_WIDTH,
                   },
@@ -1040,6 +1114,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                 >
                   {compactControl}
                   {modelControl}
+                  {effortControl}
                 </Animated.View>
                 <ComposerDictationStartAction
                   size={usesLargeControls ? "large" : "regular"}

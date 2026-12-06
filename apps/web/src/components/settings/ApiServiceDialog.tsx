@@ -6,13 +6,14 @@ import {
   ProviderInstanceId,
 } from "@t3tools/contracts";
 import { T, useGT, Var } from "gt-react";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 
 import {
   useEnvironmentSettings,
   usePersistEnvironmentProviderInstanceMutation,
 } from "../../hooks/useSettings";
 import { m as resolveMessage } from "~/i18n/messages";
+import { readLocalApi } from "../../localApi";
 import { readEnvironmentScope } from "../../state/session";
 import { Button } from "../ui/button";
 import {
@@ -31,11 +32,76 @@ import {
   type ApiService,
   apiServiceInstance,
   apiServiceInstanceId,
+  createPkcePair,
   isAllowedApiServiceUrl,
+  isValidBrowserAuthVerificationUrl,
   searchApiServices,
 } from "./apiServices";
 
 const CUSTOM_ID = "custom";
+const POLL_INTERVAL_MS = 2000;
+const REQUEST_TIMEOUT_MS = 10_000;
+const BROWSER_AUTH_TIMEOUT_MS = 10 * 60 * 1000;
+const MAX_TRANSIENT_POLL_FAILURES = 3;
+
+type BrowserAuthState =
+  | { readonly phase: "idle" }
+  | { readonly phase: "starting" }
+  | { readonly phase: "waiting"; readonly verificationUrl: string }
+  | { readonly phase: "error"; readonly message: string };
+
+async function openBrowserUrl(url: string): Promise<void> {
+  const api = readLocalApi();
+  if (api) {
+    await api.shell.openExternal(url);
+    return;
+  }
+  window.open(url, "_blank", "noopener,noreferrer");
+}
+
+function waitMs(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) {
+      reject(new DOMException("Aborted", "AbortError"));
+      return;
+    }
+    const timer = setTimeout(() => {
+      signal.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(new DOMException("Aborted", "AbortError"));
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
+async function fetchJsonWithTimeout(
+  url: string,
+  body: unknown,
+  parentSignal: AbortSignal,
+): Promise<Response> {
+  const requestController = new AbortController();
+  const onParentAbort = () => requestController.abort(parentSignal.reason);
+  if (parentSignal.aborted) {
+    requestController.abort(parentSignal.reason);
+  } else {
+    parentSignal.addEventListener("abort", onParentAbort, { once: true });
+  }
+  const timer = setTimeout(() => requestController.abort(new Error("Request timed out")), REQUEST_TIMEOUT_MS);
+  try {
+    return await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+      signal: requestController.signal,
+    });
+  } finally {
+    clearTimeout(timer);
+    parentSignal.removeEventListener("abort", onParentAbort);
+  }
+}
 
 export function ApiServiceDialog(props: {
   environmentId: EnvironmentId;
@@ -49,6 +115,23 @@ export function ApiServiceDialog(props: {
   const [selected, setSelected] = useState<ApiService | null>(null);
   const [key, setKey] = useState("");
   const [saving, setSaving] = useState(false);
+  const [browserAuth, setBrowserAuth] = useState<BrowserAuthState>({ phase: "idle" });
+  const authAbortRef = useRef<AbortController | null>(null);
+  const savingRef = useRef(false);
+
+  const cancelBrowserAuth = () => {
+    if (savingRef.current || saving) return;
+    authAbortRef.current?.abort();
+    authAbortRef.current = null;
+    setBrowserAuth({ phase: "idle" });
+  };
+
+  useEffect(() => {
+    return () => {
+      authAbortRef.current?.abort();
+      authAbortRef.current = null;
+    };
+  }, []);
 
   const isCustom = selected?.id === CUSTOM_ID;
   const ready =
@@ -57,40 +140,172 @@ export function ApiServiceDialog(props: {
     isAllowedApiServiceUrl(selected.baseUrl) &&
     key.trim() !== "";
 
-  const save = async (event: FormEvent) => {
-    event.preventDefault();
-    if (!ready || saving) return;
-    if (!readEnvironmentScope(props.environmentId, AuthProvidersManageScope)) return;
+  const saveKey = async (service: ApiService, rawKey: string): Promise<boolean> => {
+    if (savingRef.current || saving) return false;
+    if (!readEnvironmentScope(props.environmentId, AuthProvidersManageScope)) return false;
+    savingRef.current = true;
     setSaving(true);
-    const result = await persist({
-      operation: "create",
-      instanceId: ProviderInstanceId.make(
-        apiServiceInstanceId(selected.id, new Set(Object.keys(settings.providerInstances ?? {}))),
-      ),
-      instance: apiServiceInstance({
-        service: { ...selected, baseUrl: selected.baseUrl.trim() },
-        key: key.trim(),
-      }),
-    });
-    if (result._tag === "Failure") {
-      setSaving(false);
-      const error = squashAtomCommandFailure(result);
+    try {
+      const result = await persist({
+        operation: "create",
+        instanceId: ProviderInstanceId.make(
+          apiServiceInstanceId(service.id, new Set(Object.keys(settings.providerInstances ?? {}))),
+        ),
+        instance: apiServiceInstance({
+          service: { ...service, baseUrl: service.baseUrl.trim() },
+          key: rawKey.trim(),
+        }),
+      });
+      if (result._tag === "Failure") {
+        const error = squashAtomCommandFailure(result);
+        toastManager.add({
+          type: "error",
+          title: gt("Could not add the API service"),
+          description: thrownErrorMessage(error, resolveMessage) ?? gt("The settings update failed."),
+        });
+        return false;
+      }
+      toastManager.add({ type: "success", title: gt("API service added") });
+      props.onClose();
+      return true;
+    } catch {
       toastManager.add({
         type: "error",
         title: gt("Could not add the API service"),
-        description: thrownErrorMessage(error, resolveMessage) ?? gt("The settings update failed."),
+        description: gt("The settings update failed."),
       });
-      return;
+      return false;
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
     }
-    toastManager.add({ type: "success", title: gt("API service added") });
-    props.onClose();
+  };
+
+  const save = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!ready || savingRef.current || saving || selected === null) return;
+    cancelBrowserAuth();
+    await saveKey(selected, key);
+  };
+
+  const startBrowserAuth = async () => {
+    const auth = selected?.browserAuth;
+    if (!selected || !auth || savingRef.current || saving) return;
+    if (!readEnvironmentScope(props.environmentId, AuthProvidersManageScope)) return;
+
+    authAbortRef.current?.abort();
+    const controller = new AbortController();
+    authAbortRef.current = controller;
+    setBrowserAuth({ phase: "starting" });
+
+    try {
+      const { codeVerifier, codeChallenge } = await createPkcePair();
+      const startResponse = await fetchJsonWithTimeout(
+        auth.startUrl,
+        { code_challenge: codeChallenge },
+        controller.signal,
+      );
+      if (!startResponse.ok) {
+        throw new Error(gt("Could not start browser sign-in."));
+      }
+      const startData = (await startResponse.json()) as {
+        readonly session_id?: string;
+        readonly verification_url?: string;
+      };
+      if (controller.signal.aborted) return;
+      const sessionId = startData.session_id?.trim();
+      const verificationUrl = startData.verification_url?.trim();
+      if (
+        !sessionId ||
+        !verificationUrl ||
+        !isValidBrowserAuthVerificationUrl(verificationUrl, auth.startUrl)
+      ) {
+        throw new Error(gt("Browser sign-in returned an invalid response."));
+      }
+
+      setBrowserAuth({ phase: "waiting", verificationUrl });
+      await openBrowserUrl(verificationUrl);
+      if (controller.signal.aborted) return;
+
+      const deadline = Date.now() + BROWSER_AUTH_TIMEOUT_MS;
+      let transientFailures = 0;
+
+      while (!controller.signal.aborted) {
+        if (Date.now() >= deadline) {
+          throw new Error(gt("The sign-in session expired. Please try again."));
+        }
+        await waitMs(POLL_INTERVAL_MS, controller.signal);
+
+        let pollResponse: Response;
+        try {
+          pollResponse = await fetchJsonWithTimeout(
+            auth.pollUrl,
+            { session_id: sessionId, code_verifier: codeVerifier },
+            controller.signal,
+          );
+        } catch (error) {
+          if (controller.signal.aborted) throw error;
+          transientFailures += 1;
+          if (transientFailures >= MAX_TRANSIENT_POLL_FAILURES) {
+            throw new Error(gt("Could not complete browser sign-in."));
+          }
+          continue;
+        }
+
+        if (pollResponse.status === 404) {
+          throw new Error(gt("The sign-in session expired. Please try again."));
+        }
+        if (pollResponse.status >= 500) {
+          transientFailures += 1;
+          if (transientFailures >= MAX_TRANSIENT_POLL_FAILURES) {
+            throw new Error(gt("Could not complete browser sign-in."));
+          }
+          continue;
+        }
+        if (!pollResponse.ok) {
+          throw new Error(gt("Could not complete browser sign-in."));
+        }
+
+        transientFailures = 0;
+        const pollData = (await pollResponse.json()) as {
+          readonly status?: string;
+          readonly api_key?: string;
+        };
+        if (controller.signal.aborted) return;
+        if (
+          pollData.status === "approved" &&
+          typeof pollData.api_key === "string" &&
+          pollData.api_key.trim() !== ""
+        ) {
+          authAbortRef.current = null;
+          const saved = await saveKey(selected, pollData.api_key);
+          if (!saved) {
+            setBrowserAuth({
+              phase: "error",
+              message: gt("Could not save the API service."),
+            });
+          }
+          return;
+        }
+      }
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      setBrowserAuth({
+        phase: "error",
+        message: error instanceof Error ? error.message : gt("Browser sign-in failed."),
+      });
+    }
   };
 
   return (
     <Dialog
       open
       onOpenChange={(next) => {
-        if (!next) props.onClose();
+        if (!next) {
+          if (savingRef.current || saving) return;
+          cancelBrowserAuth();
+          props.onClose();
+        }
       }}
     >
       <DialogPopup className="max-w-md">
@@ -154,9 +369,73 @@ export function ApiServiceDialog(props: {
                     onChange={(event) => setSelected({ ...selected, baseUrl: event.target.value })}
                   />
                 </div>
+                {selected.browserAuth ? (
+                  <div className="grid gap-2 rounded-lg border p-3">
+                    <div className="text-sm font-medium">
+                      <T>Sign in with your browser</T>
+                    </div>
+                    <p className="text-xs text-muted-foreground">
+                      <T>
+                        Open <Var>{selected.name}</Var> in your browser to sign in and connect
+                        automatically.
+                      </T>
+                    </p>
+                    {browserAuth.phase === "waiting" ? (
+                      <div className="grid gap-2">
+                        <p className="text-xs text-muted-foreground">
+                          <T>Waiting for authorization in your browser…</T>
+                        </p>
+                        <div className="flex flex-wrap gap-2">
+                          <Button
+                            type="button"
+                            size="xs"
+                            variant="outline"
+                            disabled={saving}
+                            onClick={() => {
+                              void openBrowserUrl(browserAuth.verificationUrl).catch(() => {
+                                authAbortRef.current?.abort();
+                                authAbortRef.current = null;
+                                setBrowserAuth({
+                                  phase: "error",
+                                  message: gt("Could not start browser sign-in."),
+                                });
+                              });
+                            }}
+                          >
+                            <T>Open browser again</T>
+                          </Button>
+                          <Button
+                            type="button"
+                            size="xs"
+                            variant="ghost"
+                            disabled={saving}
+                            onClick={cancelBrowserAuth}
+                          >
+                            <T>Cancel sign-in</T>
+                          </Button>
+                        </div>
+                      </div>
+                    ) : (
+                      <Button
+                        type="button"
+                        disabled={saving || browserAuth.phase === "starting"}
+                        onClick={() => void startBrowserAuth()}
+                      >
+                        {browserAuth.phase === "starting" ? (
+                          <T>Opening browser…</T>
+                        ) : (
+                          <T>Sign in with browser</T>
+                        )}
+                      </Button>
+                    )}
+                    {browserAuth.phase === "error" ? (
+                      <p className="text-xs text-destructive">{browserAuth.message}</p>
+                    ) : null}
+                  </div>
+                ) : null}
                 <div className="grid gap-1.5">
                   <Label htmlFor="api-service-key">
-                    <T>API key</T>
+                    {selected.browserAuth ? <T>Or enter API key</T> : <T>API key</T>}
                   </Label>
                   <Input
                     id="api-service-key"
@@ -173,7 +452,10 @@ export function ApiServiceDialog(props: {
         <DialogFooter variant="bare">
           <Button
             variant="outline"
+            disabled={saving}
             onClick={() => {
+              if (savingRef.current || saving) return;
+              cancelBrowserAuth();
               if (selected === null) return props.onClose();
               setSelected(null);
               setKey("");

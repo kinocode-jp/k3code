@@ -176,6 +176,11 @@ import {
   resolveActiveThreadRouteRef,
   resolveThreadRouteTarget,
 } from "../threadRoutes";
+import { clearPaneDrag, getPaneDragState, updatePaneDrag } from "../panes/paneDrag";
+import { selectActivePaneLeaf, selectOpenPaneThreadKeys, usePaneStore } from "../panes/paneStore";
+import type { SplitDirection } from "../panes/paneTree.logic";
+import { requestWorkspaceContentFocus } from "../lib/workspaceFocus";
+import { isAppModalPage } from "./sidebar/mainAppLocation";
 import type { SidebarThreadSummary } from "../types";
 import { cn } from "~/lib/utils";
 import { ProjectEnvironmentBadge } from "./ProjectEnvironmentBadge";
@@ -263,6 +268,7 @@ import {
 } from "./ui/combobox";
 import { SidebarContent, SidebarGroup, useSidebar } from "./ui/sidebar";
 import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
+import { SidebarBotsSection } from "./sidebar/SidebarBotsSection";
 import { SidebarHeaderIconButton, SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
 import { TooltipProvider } from "./ui/tooltip";
 import {
@@ -940,6 +946,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const delegatedUnderParent = useDelegatedUnderParent();
   const router = useRouter();
   const { isMobile, setOpenMobile } = useSidebar();
+  const openPaneThreadKeys = usePaneStore(selectOpenPaneThreadKeys);
+  const isActivePaneEmptyInStore = usePaneStore(
+    (state) => state.root.kind === "split" && selectActivePaneLeaf(state)?.target === null,
+  );
+  const isActivePaneEmpty = !isMobile && isActivePaneEmptyInStore;
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const confirmThreadDelete = useClientSettings((s) => s.confirmThreadDelete);
   const confirmThreadArchive = useClientSettings((s) => s.confirmThreadArchive);
@@ -1139,7 +1150,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             : thread,
         );
   const routeRowThreadKey =
-    routeThreadRef === null
+    routeThreadRef === null || isActivePaneEmpty
       ? null
       : scopedThreadKey(resolveListedAncestorThreadRef(routeThreadRef, threads));
   const isSearchingThreads = threadSearchQuery.trim().length > 0;
@@ -1214,7 +1225,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       ? {}
       : { projectIds: scopedProjectRefs.map((projectRef) => projectRef.projectId) },
   );
-  const routeDraftIdForRows = routeTarget?.kind === "draft" ? routeTarget.draftId : null;
+  const routeDraftIdForRows =
+    !isActivePaneEmpty && routeTarget?.kind === "draft" ? routeTarget.draftId : null;
   const draftTerminalLabels = useDraftTerminalLabels();
   const visibleDraftSessionCount = useComposerDraftStore((store) => {
     let count = 0;
@@ -1485,7 +1497,54 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     return mapping;
   })();
 
-  const navigateToThread = (threadRef: ScopedThreadRef) => {
+  const navigateToThread = (
+    threadRef: ScopedThreadRef,
+    options?: { readonly focusContent?: boolean },
+  ) => {
+    if (useThreadSelectionStore.getState().selectedThreadKeys.size > 0) {
+      clearSelection();
+    }
+    const threadKey = scopedThreadKey(threadRef);
+    setSelectionAnchor(threadKey);
+    if (isMobile) {
+      setOpenMobile(false);
+    }
+    const focusPaneIfAllowed = () => {
+      if (options?.focusContent === false) return;
+      const activeEl = document.activeElement;
+      if (activeEl instanceof HTMLElement && activeEl.matches("[data-sidebar-row] input")) {
+        return;
+      }
+      requestWorkspaceContentFocus();
+    };
+    const modalOpen = isAppModalPage(router.state.location.pathname);
+    if (!modalOpen && routeThreadKey === threadKey) {
+      const targetPathname = router.buildLocation({
+        to: "/$environmentId/$threadId",
+        params: buildThreadRouteParams(threadRef),
+      }).pathname;
+      if (router.state.location.pathname === targetPathname) {
+        if (
+          !isMobile &&
+          usePaneStore.getState().focusOrFillEmptyPane({ kind: "server", threadRef })
+        ) {
+          focusPaneIfAllowed();
+        }
+        return Promise.resolve();
+      }
+    }
+    if (modalOpen && !isMobile) {
+      if (usePaneStore.getState().focusOrFillEmptyPane({ kind: "server", threadRef })) {
+        focusPaneIfAllowed();
+      }
+    }
+    return router.navigate({
+      to: "/$environmentId/$threadId",
+      params: buildThreadRouteParams(threadRef),
+    });
+  };
+
+  const openThreadInSplit = (threadRef: ScopedThreadRef, direction: SplitDirection) => {
     if (useThreadSelectionStore.getState().selectedThreadKeys.size > 0) {
       clearSelection();
     }
@@ -1493,10 +1552,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     if (isMobile) {
       setOpenMobile(false);
     }
-    return router.navigate({
-      to: "/$environmentId/$threadId",
-      params: buildThreadRouteParams(threadRef),
-    });
+    usePaneStore.getState().openTargetInSplit({ kind: "server", threadRef }, direction);
+    requestWorkspaceContentFocus();
+    if (routeThreadRef === null || isAppModalPage(router.state.location.pathname)) {
+      void router.navigate({
+        to: "/$environmentId/$threadId",
+        params: buildThreadRouteParams(threadRef),
+      });
+    }
   };
 
   const handleThreadFileDrop = async (threadRef: ScopedThreadRef, files: File[]) => {
@@ -1526,6 +1589,24 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     if (isMobile) {
       setOpenMobile(false);
     }
+    const modalOpen = isAppModalPage(router.state.location.pathname);
+    if (!modalOpen && routeTarget?.kind === "draft" && routeTarget.draftId === draftId) {
+      const targetPathname = router.buildLocation({
+        to: "/draft/$draftId",
+        params: { draftId },
+      }).pathname;
+      if (router.state.location.pathname === targetPathname) {
+        if (!isMobile && usePaneStore.getState().focusOrFillEmptyPane({ kind: "draft", draftId })) {
+          requestWorkspaceContentFocus();
+        }
+        return;
+      }
+    }
+    if (modalOpen && !isMobile) {
+      if (usePaneStore.getState().focusOrFillEmptyPane({ kind: "draft", draftId })) {
+        requestWorkspaceContentFocus();
+      }
+    }
     void router.navigate({ to: "/draft/$draftId", params: { draftId } });
   };
 
@@ -1541,7 +1622,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     );
     const query = threadSearch.query;
     clearThreadSearch();
-    navigateToThread(ref);
+    void navigateToThread(ref, { focusContent: !match });
     if (match) openThreadFindOnQuery(scopedThreadKey(ref), findForMessageMatch(match, query));
   };
   const handleThreadSearchKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {
@@ -1612,6 +1693,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     const isMac = isMacPlatform(navigator.platform);
     const isModClick = isMac ? event.metaKey : event.ctrlKey;
     const threadKey = scopedThreadKey(threadRef);
+    if (event.altKey && !isMobile) {
+      event.preventDefault();
+      openThreadInSplit(threadRef, event.shiftKey ? "vertical" : "horizontal");
+      return;
+    }
     if (isModClick) {
       event.preventDefault();
       toggleThreadSelection(threadKey);
@@ -1629,6 +1715,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     navigateToThread(threadRef);
   };
 
+  const handleThreadMiddleClick = (event: ReactMouseEvent, threadRef: ScopedThreadRef) => {
+    if (isMobile || isSidebarNestedLinkClick(event.target)) return;
+    event.preventDefault();
+    openThreadInSplit(threadRef, event.shiftKey ? "vertical" : "horizontal");
+  };
+
   // Snapshot navigation before partition mutation; background parks use a null plan.
   const planForwardNavigation = (
     threadKey: string,
@@ -1639,12 +1731,17 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     const orderedKeys = orderedThreadKeysRef.current;
     const settledKeys = settledThreadKeysRef.current;
     const snoozedKeys = snoozedThreadKeysRef.current;
+    const openInOtherPanes = usePaneStore.getState().openPaneThreadKeys;
     const currentIndex = orderedKeys.indexOf(threadKey);
     const nextCardKey =
       currentIndex === -1
         ? null
         : ([...orderedKeys.slice(currentIndex + 1), ...orderedKeys.slice(0, currentIndex)].find(
-            (key) => !settledKeys.has(key) && !snoozedKeys.has(key) && !coParkingKeys?.has(key),
+            (key) =>
+              !settledKeys.has(key) &&
+              !snoozedKeys.has(key) &&
+              !coParkingKeys?.has(key) &&
+              !openInOtherPanes.has(key),
           ) ?? null);
     const nextThread = nextCardKey ? threadByKeyRef.current.get(nextCardKey) : null;
     return nextThread
@@ -1782,6 +1879,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     contextDragKeyRef.current = null;
     dragScrollRef.current = null;
     endThreadContextDrag();
+    clearPaneDrag();
     if (started) {
       listMotionRef.current?.release();
       setDragState(null);
@@ -1823,6 +1921,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     );
     if (!contextDrag) {
       endThreadContextDrag();
+      clearPaneDrag();
       return false;
     }
     restoreDragScroll();
@@ -1830,12 +1929,35 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     const threadRef = parseScopedThreadKey(contextDragKeyRef.current ?? "");
     const title = (threadRef && readThreadShell(threadRef)?.title.trim()) || gt("Thread");
     moveThreadContextDragGhost(point, { title, count: threads.length });
+    if (!isMobile && threadRef) {
+      updatePaneDrag({
+        source: { kind: "target", target: { kind: "server", threadRef } },
+        label: title,
+        point,
+        showGhost: false,
+        ignoreComposerContextTarget: true,
+      });
+    } else {
+      clearPaneDrag();
+    }
     return true;
   };
   const dropThreadContextDrag = (point: { x: number; y: number }) => {
     if (!pointerOutsideThreadList(point)) return false;
     restoreDragScroll();
-    dropThreadContext(point, contextDragThreads());
+    const droppedInComposer = dropThreadContext(point, contextDragThreads());
+    if (!droppedInComposer && !isMobile) {
+      const preview = getPaneDragState()?.preview ?? null;
+      const threadRef = parseScopedThreadKey(contextDragKeyRef.current ?? "");
+      if (preview && threadRef) {
+        usePaneStore.getState().dropOnPane({
+          source: { kind: "target", target: { kind: "server", threadRef } },
+          targetPaneId: preview.targetPaneId,
+          position: preview.position,
+        });
+      }
+    }
+    clearPaneDrag();
     return true;
   };
   // useSensor memoizes options identity; fresh options rebuild DndContext and every sortable row.
@@ -2907,6 +3029,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   threadRef.environmentId,
                   AuthOrchestrationOperateScope,
                 ),
+                canOpenInSplit: !isMobile,
                 branch: thread.branch ?? null,
                 // An archived project is not a filter choice.
                 projectFilter:
@@ -2970,6 +3093,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           return;
         }
         switch (clicked.value) {
+          case "open-in-split-right":
+            openThreadInSplit(threadRef, "horizontal");
+            return;
+          case "open-in-split-down":
+            openThreadInSplit(threadRef, "vertical");
+            return;
           case "filter-by-project":
             if (threadProjectGroup) {
               setProjectScopeKeys(
@@ -3534,6 +3663,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           </SidebarGroup>
         }
       >
+        {/* Above the threads, so a long list never pushes a bot out of sight. */}
+        {!isSearchingThreads ? <SidebarBotsSection /> : null}
         <SidebarGroup className="flex-1" role="presentation">
           {isSearchingThreads ? (
             threadSearchResults.length > 0 ? (
@@ -3584,6 +3715,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           }
                           isHighlighted={activeSearchResultIndex === index}
                           isRouteActive={routeRowThreadKey === threadKey}
+                          isOpenInOtherPane={
+                            routeRowThreadKey !== threadKey && openPaneThreadKeys.has(threadKey)
+                          }
                           resultId={threadSearchResultId(index)}
                           searchMatch={
                             threadSearchMatchByKey.get(
@@ -3596,7 +3730,18 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           searchQuery={threadSearchQuery}
                           searchMatchQuery={threadSearch.query}
                           onHighlight={() => setActiveSearchResultIndex(index)}
-                          onSelect={() => selectThreadSearchResult(thread)}
+                          onSelect={(event) => {
+                            if (event?.altKey && !isMobile) {
+                              event.preventDefault();
+                              openThreadInSplit(
+                                scopeThreadRef(thread.environmentId, thread.id),
+                                event.shiftKey ? "vertical" : "horizontal",
+                              );
+                              return;
+                            }
+                            selectThreadSearchResult(thread);
+                          }}
+                          onMiddleClick={handleThreadMiddleClick}
                           onContextMenu={handleSearchResultContextMenu}
                           onFileDropThreads={handleThreadFileDrop}
                         />
@@ -3787,6 +3932,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               routeRowThreadKey === threadKey ? revealActiveRow : undefined
                             }
                             isRouteThread={routeThreadKey === threadKey}
+                            isOpenInOtherPane={
+                              routeRowThreadKey !== threadKey && openPaneThreadKeys.has(threadKey)
+                            }
                             readOpensPullRequestsInRightPanel={readOpensPullRequestsInRightPanel}
                             jumpLabel={
                               showJumpHints ? (jumpLabelByKey.get(threadKey) ?? null) : null
@@ -3812,6 +3960,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             }
                             timestampFormat={timestampFormat}
                             onThreadClick={handleThreadClick}
+                            onThreadMiddleClick={handleThreadMiddleClick}
                             onThreadActivate={navigateToThread}
                             onStartRename={startThreadRename}
                             onRenameTitleChange={setRenamingTitle}

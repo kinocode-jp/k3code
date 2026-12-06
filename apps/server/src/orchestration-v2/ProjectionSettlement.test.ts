@@ -342,6 +342,7 @@ it.effect(
           nowMs: DateTime.toEpochMillis(now),
           autoSettleAfterDays: 7,
           autoSettleOnMerge: false,
+          autoSettleOnClose: true,
         };
         assert.deepEqual(
           resolveAutoSettlementAt({ ...settings, thread: candidate }),

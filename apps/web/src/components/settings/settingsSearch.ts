@@ -31,6 +31,7 @@ export type SettingsPath =
   | "/settings/threads"
   | "/settings/browser"
   | "/settings/devices"
+  | "/settings/bots"
   | "/settings/scheduled-tasks"
   | "/settings/source-control"
   | "/settings/worktrees"
@@ -108,12 +109,13 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
   "/settings/providers": msg("Providers"),
   "/settings/threads": msg("Threads"),
   "/settings/browser": msg("Browser"),
-  "/settings/devices": msg("Devices"),
+  "/settings/devices": msg("Simulators"),
+  "/settings/bots": msg("Bots"),
   "/settings/scheduled-tasks": msg("Scheduled tasks"),
   "/settings/source-control": msg("Source control & issues"),
   "/settings/worktrees": msg("Worktrees"),
   "/settings/connections": msg("Environments"),
-  "/settings/access": msg("Sharing & access"),
+  "/settings/access": msg("Mobile & access"),
   "/settings/secrets": msg("Secrets"),
   "/settings/maintenance": msg("Maintenance"),
   "/settings/labs": msg("Labs"),
@@ -128,10 +130,12 @@ export const SETTINGS_NAV_LABELS: Readonly<Record<SettingsPath, string>> = {
   "/settings/source-control": msg("Source control & issues", {
     $context: "settings navigation item",
   }),
-  "/settings/access": msg("Sharing & access", { $context: "settings navigation item" }),
 };
 
+export type SettingsNavGroupId = "core" | "agents" | "code" | "interface" | "more";
+
 type SettingsNavGroup = {
+  readonly id: SettingsNavGroupId;
   readonly heading: string;
   readonly headingHidden?: true;
   readonly paths: ReadonlyArray<SettingsPath>;
@@ -140,40 +144,53 @@ type SettingsNavGroup = {
 /** Sidebar order. A group with a hidden heading is set apart on screen by space alone. */
 const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
   {
-    heading: msg("Preferences"),
+    id: "core",
+    heading: msg("Core"),
     headingHidden: true,
     paths: [
       "/settings/general",
+      "/settings/providers",
+      "/settings/access",
+      "/settings/connections",
+      "/settings/secrets",
+    ],
+  },
+  {
+    id: "agents",
+    heading: msg("Agents"),
+    paths: [
+      "/settings/threads",
+      "/settings/browser",
+      "/settings/devices",
+      "/settings/bots",
+      "/settings/scheduled-tasks",
+    ],
+  },
+  {
+    id: "code",
+    heading: msg("Code"),
+    paths: [
+      "/settings/projects",
+      "/settings/source-control",
+      "/settings/diffs",
+      "/settings/worktrees",
+    ],
+  },
+  {
+    id: "interface",
+    heading: msg("Interface"),
+    paths: [
       "/settings/appearance",
       "/settings/chat",
-      "/settings/diffs",
       "/settings/keybindings",
       "/settings/voice",
       "/settings/snap-shot",
     ],
   },
   {
-    heading: msg("Agents"),
-    paths: [
-      "/settings/providers",
-      "/settings/threads",
-      "/settings/browser",
-      "/settings/devices",
-      "/settings/scheduled-tasks",
-    ],
-  },
-  {
-    heading: msg("Code"),
-    paths: ["/settings/projects", "/settings/source-control", "/settings/worktrees"],
-  },
-  {
-    heading: msg("Connections"),
-    paths: ["/settings/connections", "/settings/access", "/settings/secrets"],
-  },
-  {
+    id: "more",
     heading: msg("More"),
-    headingHidden: true,
-    paths: ["/settings/maintenance", "/settings/labs", "/settings/about", "/settings/archived"],
+    paths: ["/settings/archived", "/settings/maintenance", "/settings/labs", "/settings/about"],
   },
 ];
 
@@ -513,6 +530,30 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("usage quota rate limit reset recover continue")],
   },
   {
+    id: "provider-fallback-on-error",
+    title: msg("Auto-fallback on provider error"),
+    to: "/settings/threads",
+    searchTerms: [msg("fallback secondary provider error retry failover switch")],
+  },
+  {
+    id: "provider-fallback-chain",
+    title: msg("Secondary provider chain"),
+    to: "/settings/threads",
+    searchTerms: [msg("fallback secondary backup model provider priority order")],
+  },
+  {
+    id: "provider-fallback-error-classes",
+    title: msg("Fallback error triggers"),
+    to: "/settings/threads",
+    searchTerms: [msg("fallback usage limit provider transport error class")],
+  },
+  {
+    id: "provider-fallback-max-attempts",
+    title: msg("Max consecutive fallbacks"),
+    to: "/settings/threads",
+    searchTerms: [msg("fallback limit attempts retries loop guard")],
+  },
+  {
     id: "working-shelf",
     title: msg("Working section"),
     to: "/settings/general",
@@ -744,6 +785,16 @@ export const SETTINGS_SEARCH_ITEMS = [
     title: msg("Auto-settle merged threads"),
     to: "/settings/threads",
     searchTerms: [msg("pull request merge closed automatically sidebar")],
+    requiresThreadAutoSettlement: true,
+    scope: "project-defaults",
+  },
+  {
+    id: "auto-settle-closed-threads",
+    title: msg("Auto-settle closed threads"),
+    to: "/settings/threads",
+    searchTerms: [
+      msg("pull request close closed declined abandoned without merging automatically sidebar"),
+    ],
     requiresThreadAutoSettlement: true,
     scope: "project-defaults",
   },
@@ -1134,6 +1185,12 @@ export const SETTINGS_SEARCH_ITEMS = [
     to: "/settings/scheduled-tasks",
   },
   {
+    id: "bots",
+    title: msg("Bots"),
+    to: "/settings/bots",
+    searchTerms: [msg("bot purposes memory soul automations threads")],
+  },
+  {
     id: "agent-browser-access",
     title: msg("Agent browser access"),
     to: "/settings/browser",
@@ -1390,7 +1447,10 @@ export const SETTINGS_SEARCH_ITEMS = [
     title: msg("Network access"),
     to: "/settings/access",
     targetId: "connections-environment",
-    searchTerms: [msg("expose backend remote pairing local machine interfaces host restart")],
+    searchTerms: [
+      msg("expose backend remote pairing local machine interfaces host restart"),
+      "sharing k3relay",
+    ],
     localBackendManagementOnly: true,
   },
   {
@@ -1553,6 +1613,7 @@ const SETTINGS_CATEGORY_SCOPES: Readonly<Record<SettingsPath, SettingsSearchScop
   "/settings/connections": "connections",
   "/settings/access": "connections",
   "/settings/secrets": null,
+  "/settings/bots": null,
   "/settings/scheduled-tasks": null,
   "/settings/maintenance": null,
   "/settings/labs": null,

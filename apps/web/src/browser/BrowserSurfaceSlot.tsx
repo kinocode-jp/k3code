@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef } from "react";
 
 import { acquireBrowserSurface } from "./browserSurfaceStore";
 import { observeResize } from "../lib/observeResize";
+import { usePaneViewContext } from "../panes/paneContext";
 
 export function BrowserSurfaceSlot(props: {
   readonly tabId: string;
@@ -60,9 +61,11 @@ export function BrowserSurfaceSlot(props: {
     updateRef.current = update;
     update();
     const observed: Element[] = [element];
-    // Inline shells animate without resizing the slot, so observe the shell too.
+    // Inline shells animate without resizing the slot, so observe the shell and pane too.
     const panel = element.closest('[data-preview-panel-mode="inline"]');
     if (panel) observed.push(panel);
+    const pane = element.closest("[data-pane-id]");
+    if (pane) observed.push(pane);
     // Sidebar width changes move the slot without changing its size or column offset.
     observed.push(...document.querySelectorAll('[data-slot="sidebar-gap"]'));
     const stopObserving = observeResize(observed, update);
@@ -77,14 +80,16 @@ export function BrowserSurfaceSlot(props: {
     };
   };
 
+  const paneLayoutVersion = usePaneViewContext()?.layoutVersion;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- pushes visibility, radius and stacking to the desktop browser surface after layout
   useLayoutEffect(() => {
     presentationRef.current = { visible, cornerRadius, zIndex };
     updateRef.current?.();
   }, [
     cornerRadius,
-    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- A layoutVersion bump means the slot moved without resizing, so it re-presents at the new position.
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- A layoutVersion or paneLayoutVersion bump means the slot moved without resizing, so it re-presents at the new position.
     layoutVersion,
+    paneLayoutVersion,
     visible,
     zIndex,
   ]);

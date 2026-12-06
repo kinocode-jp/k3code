@@ -1,6 +1,6 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { type K3RelayHostState, ThreadId } from "@t3tools/contracts";
+import { type K3RelayHostState, ProjectId, ThreadId } from "@t3tools/contracts";
 import { assert, describe, expect, it } from "@effect/vitest";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
@@ -126,6 +126,51 @@ describe("RelayNotifier", () => {
 
         yield* settings.updateSettings({ relay: { notifications: true, enabled: false } });
         expect(yield* notifier.notify({ kind: "approval", threadId: "t-1" })).toEqual([]);
+      }).pipe(Effect.provide(layerHost({ relayUrl: url })));
+    }).pipe(Effect.provide(layerTest)),
+  );
+});
+
+describe("a project a device keeps quiet", () => {
+  it.live("is not told that a run finished, but still hears of what it cannot go on without", () =>
+    Effect.gen(function* () {
+      const { url } = yield* startRelay;
+      yield* Effect.gen(function* () {
+        yield* awaitState((state) => state.status === "connected");
+        const notifier = yield* RelayNotifier.RelayNotifier;
+        const deviceId = yield* approvedDevice;
+        const quiet = ProjectId.make("project-quiet");
+        const publicKey = encodeBase64url(hpkeGenerateKeyPair().publicKey);
+        const status = yield* notifier.register(deviceId, {
+          publicKey,
+          kinds: ALL,
+          quietCompletionProjects: [quiet],
+        });
+        expect(status.quietCompletionProjects).toEqual([quiet]);
+
+        // Registered with the host, but no push token at the relay yet, so "no-target" is
+        // what a notification that is not held back comes to.
+        expect(
+          yield* notifier.notify({ kind: "completed", threadId: "t-1", projectId: quiet }),
+        ).toEqual(["project-quiet"]);
+        expect(
+          yield* notifier.notify({ kind: "completed", threadId: "t-1", projectId: "other" }),
+        ).toEqual(["no-target"]);
+        expect(yield* notifier.notify({ kind: "completed", threadId: "t-1" })).toEqual([
+          "no-target",
+        ]);
+        for (const kind of ["approval", "input", "failed"] as const) {
+          expect(yield* notifier.notify({ kind, threadId: "t-1", projectId: quiet })).toEqual([
+            "no-target",
+          ]);
+        }
+
+        // Registering again without the list, as an older device does, ends the quiet.
+        const again = yield* notifier.register(deviceId, { publicKey, kinds: ALL });
+        expect(again.quietCompletionProjects).toEqual([]);
+        expect(
+          yield* notifier.notify({ kind: "completed", threadId: "t-1", projectId: quiet }),
+        ).toEqual(["no-target"]);
       }).pipe(Effect.provide(layerHost({ relayUrl: url })));
     }).pipe(Effect.provide(layerTest)),
   );

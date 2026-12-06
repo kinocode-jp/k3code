@@ -11,6 +11,7 @@ import { threadRuntimeCanArchive } from "@t3tools/client-runtime/state/models";
 import {
   AuthOrchestrationOperateScope,
   AuthSourceControlWriteScope,
+  type BotId,
   EnvironmentAuthorizationError,
   EnvironmentId,
   type ScopedThreadRef,
@@ -26,12 +27,15 @@ import { useRouter } from "@tanstack/react-router";
 
 import { getFallbackThreadIdAfterDelete, pinOrderKeyBetween } from "../components/Sidebar.logic";
 import { useComposerDraftStore } from "../composerDraftStore";
+import { selectIsMultiPane, usePaneStore } from "../panes/paneStore";
+import { collectPaneLeaves, findPaneByTargetKey, paneTargetKey } from "../panes/paneTree.logic";
 import { environmentSession, readEnvironmentScope } from "../state/session";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { environmentServerConfigsAtom } from "../state/server";
 import { isScratchProject } from "@t3tools/client-runtime/state/projects";
 import { orchestrationEnvironment } from "../state/orchestration";
 import { projectEnvironment } from "../state/projects";
+import { serverEnvironment } from "../state/server";
 import { threadEnvironment } from "../state/threads";
 import { vcsEnvironment } from "../state/vcs";
 import { useNewThreadHandler } from "./useHandleNewThread";
@@ -341,6 +345,9 @@ export function useThreadActions() {
   const createProjectFromThread = useAtomCommand(projectEnvironment.createFromThread, {
     reportFailure: false,
   });
+  const upsertBotMutation = useAtomCommand(serverEnvironment.upsertBot, {
+    reportFailure: false,
+  });
   const stopThreadSession = useOrchestrationCommand(threadEnvironment.stopSession);
   const removeWorktree = useAtomCommand(vcsEnvironment.removeWorktree, {
     reportFailure: false,
@@ -636,10 +643,20 @@ export function useThreadActions() {
     const shouldNavigateToFallback =
       currentRouteThreadRef?.threadId === threadRef.threadId &&
       currentRouteThreadRef.environmentId === threadRef.environmentId;
+    const excludedThreadIds = new Set(deletedThreadIds);
+    for (const openKey of usePaneStore.getState().openPaneThreadKeys) {
+      const separator = openKey.indexOf(":");
+      if (separator === -1) continue;
+      if (openKey.slice(0, separator) !== threadRef.environmentId) continue;
+      const openThreadId = openKey.slice(separator + 1) as ThreadId;
+      if (openThreadId !== threadRef.threadId) {
+        excludedThreadIds.add(openThreadId);
+      }
+    }
     const fallbackThreadId = getFallbackThreadIdAfterDelete({
       threads,
       deletedThreadId: threadRef.threadId,
-      deletedThreadIds,
+      deletedThreadIds: excludedThreadIds,
       sortOrder: sidebarThreadSortOrder,
       now: new Date().toISOString(),
       delegatedUnderParent: readDelegatedUnderParent(),
@@ -681,17 +698,32 @@ export function useThreadActions() {
       const fallbackThread = fallbackThreadId
         ? readThreadShell(scopeThreadRef(threadRef.environmentId, fallbackThreadId))
         : null;
-      await navigateAfterThreadDeletion(() =>
-        fallbackThread
-          ? router.navigate({
-              to: "/$environmentId/$threadId",
-              params: buildThreadRouteParams(
-                scopeThreadRef(fallbackThread.environmentId, fallbackThread.id),
-              ),
-              replace: true,
-            })
-          : router.navigate({ to: "/", replace: true }),
-      );
+      const paneState = usePaneStore.getState();
+      const targetKey = paneTargetKey({ kind: "server", threadRef });
+      const deletedPane =
+        !fallbackThread && selectIsMultiPane(paneState) && targetKey
+          ? findPaneByTargetKey(paneState.root, targetKey)
+          : null;
+      const hasOtherPopulatedPane =
+        deletedPane !== null &&
+        collectPaneLeaves(paneState.root).some(
+          (leaf) => leaf.id !== deletedPane.id && leaf.target !== null,
+        );
+      if (deletedPane && hasOtherPopulatedPane) {
+        paneState.promotePaneTarget(deletedPane.id, null);
+      } else {
+        await navigateAfterThreadDeletion(() =>
+          fallbackThread
+            ? router.navigate({
+                to: "/$environmentId/$threadId",
+                params: buildThreadRouteParams(
+                  scopeThreadRef(fallbackThread.environmentId, fallbackThread.id),
+                ),
+                replace: true,
+              })
+            : router.navigate({ to: "/", replace: true }),
+        );
+      }
     }
 
     if (!shouldDeleteWorktree || !orphanedWorktreePath || !threadProject) {
@@ -1068,6 +1100,20 @@ export function useThreadActions() {
     return deleteThread(target);
   };
 
+  const makeThreadBot = async (target: ScopedThreadRef, botId: BotId) => {
+    const resolved = resolveThreadTarget(target);
+    // The record and the tag go together: the save names the home thread, and the server tags it.
+    return upsertBotMutation({
+      environmentId: target.environmentId,
+      input: {
+        id: botId,
+        homeThreadId: target.threadId,
+        ...(resolved === null ? {} : { name: resolved.thread.title }),
+        enabled: true,
+      },
+    });
+  };
+
   return {
     archiveThread,
     unarchiveThread,
@@ -1084,6 +1130,7 @@ export function useThreadActions() {
     reorderActiveThread,
     markThreadUnread,
     setThreadAutoSettle,
+    makeThreadBot,
     turnThreadIntoProject: (target: ScopedThreadRef) =>
       createProjectFromThread({
         environmentId: target.environmentId,

@@ -19,6 +19,10 @@ import { MessageSquareIcon } from "lucide-react";
 import { useState } from "react";
 import { useGT, useMessages } from "gt-react";
 
+import { useMediaQuery } from "../hooks/useMediaQuery";
+import { requestWorkspaceContentFocus } from "../lib/workspaceFocus";
+import { usePaneStore } from "../panes/paneStore";
+
 import {
   applyProviderInstanceSettings,
   deriveProviderInstanceEntries,
@@ -102,6 +106,7 @@ export function useCommandPaletteThreadItems(input: {
   const messages = useMessages();
   const gt = useGT();
   const navigate = useNavigate();
+  const isNarrowViewport = useMediaQuery("max-md");
   const threads = useVisibleThreadShells();
   const delegatedUnderParent = useDelegatedUnderParent();
   const { projectEnvironmentLocationById } = useEnvironmentLookups();
@@ -113,6 +118,50 @@ export function useCommandPaletteThreadItems(input: {
   const [now] = useState(() => Date.now());
 
   const { environments } = useEnvironments();
+  const openThread = async (
+    thread: (typeof threads)[number],
+    options?: { readonly focusContent?: boolean },
+  ) => {
+    // A pick sends its open with the query, always, so the server records
+    // it; the thread view then skips its own open. The open thread is no pick.
+    const isOpen =
+      activeThread?.environmentId === thread.environmentId && activeThread.id === thread.id;
+    if (threadSearchQuery.trim().length > 0 && !threadSearchQuery.startsWith(">") && !isOpen) {
+      // oxlint-disable-next-line react/purity -- runs in an event handler (oxc#27309)
+      claimThreadOpen(thread.environmentId, thread.id, Date.now());
+    }
+    if (
+      threadSearchQuery.trim().length > 0 &&
+      !threadSearchQuery.startsWith(">") &&
+      thread.lastVisitedAt !== undefined &&
+      !isOpen
+    ) {
+      void visitThread({
+        environmentId: thread.environmentId,
+        input: {
+          threadId: thread.id,
+          visitedAt: thread.updatedAt,
+          opened: true,
+          searchQuery: pickedQuery(threadSearchQuery),
+        },
+      });
+    }
+    const threadRef = scopeThreadRef(thread.environmentId, thread.id);
+    if (
+      !isNarrowViewport &&
+      usePaneStore.getState().focusOrFillEmptyPane({ kind: "server", threadRef }) &&
+      options?.focusContent !== false
+    ) {
+      requestWorkspaceContentFocus();
+    }
+    await navigate({
+      to: "/$environmentId/$threadId",
+      params: buildThreadRouteParams(threadRef),
+    });
+  };
+  const threadByKey = new Map(
+    threads.map((thread) => [`thread:${thread.environmentId}:${thread.id}`, thread]),
+  );
   const threadItems = buildThreadActionItems(
     {
       threads,
@@ -166,36 +215,7 @@ export function useCommandPaletteThreadItems(input: {
           />
         );
       },
-      runThread: async (thread) => {
-        // A pick sends its open with the query, always, so the server records
-        // it; the thread view then skips its own open. The open thread is no pick.
-        const isOpen =
-          activeThread?.environmentId === thread.environmentId && activeThread.id === thread.id;
-        if (threadSearchQuery.trim().length > 0 && !threadSearchQuery.startsWith(">") && !isOpen) {
-          // oxlint-disable-next-line react/purity -- runs in an event handler (oxc#27309)
-          claimThreadOpen(thread.environmentId, thread.id, Date.now());
-        }
-        if (
-          threadSearchQuery.trim().length > 0 &&
-          !threadSearchQuery.startsWith(">") &&
-          thread.lastVisitedAt !== undefined &&
-          !isOpen
-        ) {
-          void visitThread({
-            environmentId: thread.environmentId,
-            input: {
-              threadId: thread.id,
-              visitedAt: thread.updatedAt,
-              opened: true,
-              searchQuery: pickedQuery(threadSearchQuery),
-            },
-          });
-        }
-        await navigate({
-          to: "/$environmentId/$threadId",
-          params: buildThreadRouteParams(scopeThreadRef(thread.environmentId, thread.id)),
-        });
-      },
+      runThread: (thread) => openThread(thread, { focusContent: true }),
     },
     messages,
   );
@@ -211,7 +231,8 @@ export function useCommandPaletteThreadItems(input: {
     { withoutTitleMatches: true },
   ).flatMap((match) => {
     const item = itemForMatch(match);
-    if (!item) return [];
+    const matchedThread = threadByKey.get(`thread:${match.environmentId}:${match.threadId}`);
+    if (!item || !matchedThread) return [];
     // The snippet replaces the project line, so a message row is as tall as a title row.
     const { description: _description, ...rest } = item;
     return [
@@ -228,7 +249,7 @@ export function useCommandPaletteThreadItems(input: {
         },
         // Opens the thread with find on the word at the matched message, so it is in view.
         run: async () => {
-          await item.run();
+          await openThread(matchedThread, { focusContent: false });
           openThreadFindOnQuery(
             scopedThreadKey(scopeThreadRef(match.environmentId, match.threadId)),
             findForMessageMatch(match, messageSearch.query),

@@ -282,6 +282,34 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
     }).pipe(Effect.provide(layerServerSettings())),
   );
 
+  it.effect("keeps closed pull requests unsettled for a file that turned settlement off", () =>
+    Effect.gen(function* () {
+      const config = yield* ServerConfig.ServerConfig;
+      const fs = yield* FileSystem.FileSystem;
+      const service = yield* ServerSettingsModule.ServerSettingsService;
+      yield* fs.writeFileString(
+        config.settingsPath,
+        `{ "sidebarAutoSettleOnMerge": false, "sidebarAutoSettleAfterDays": null }`,
+      );
+      assert.strictEqual((yield* service.getSettings).sidebarAutoSettleOnClose, false);
+
+      // Turning the switch back on must survive a reload even though true is the default.
+      yield* service.updateSettings({ sidebarAutoSettleOnClose: true });
+      const persisted = JSON.parse(yield* fs.readFileString(config.settingsPath));
+      assert.strictEqual(persisted.sidebarAutoSettleOnClose, true);
+    }).pipe(Effect.provide(layerServerSettings())),
+  );
+
+  it.effect("settles closed pull requests by default when other settlement stays on", () =>
+    Effect.gen(function* () {
+      const config = yield* ServerConfig.ServerConfig;
+      const fs = yield* FileSystem.FileSystem;
+      const service = yield* ServerSettingsModule.ServerSettingsService;
+      yield* fs.writeFileString(config.settingsPath, `{ "sidebarAutoSettleOnMerge": false }`);
+      assert.strictEqual((yield* service.getSettings).sidebarAutoSettleOnClose, true);
+    }).pipe(Effect.provide(layerServerSettings())),
+  );
+
   it.effect("moves an idle compaction mode saved in the legacy switch to its own field", () =>
     Effect.gen(function* () {
       const config = yield* ServerConfig.ServerConfig;

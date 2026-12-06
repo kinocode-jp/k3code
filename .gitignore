@@ -51,3 +51,8 @@ node_modules/
 .pnpm-store/
 
 /packages/ssh/.ssh-launcher-test-*/
+apps/desktop/prod-resources/j3-native/
+
+# Firebase の設定と鍵。リポジトリの外に置く（K3CODE_ANDROID_GOOGLE_SERVICES_FILE で渡す）。
+google-services.json
+*firebase-adminsdk*.json

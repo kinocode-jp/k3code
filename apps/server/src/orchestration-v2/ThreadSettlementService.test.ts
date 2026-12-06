@@ -233,6 +233,7 @@ describe("resolveAutoSettlementAt", () => {
       nowMs: NOW_MS,
       autoSettleAfterDays: 3,
       autoSettleOnMerge: true,
+      autoSettleOnClose: true,
       autoSettleKeepPullRequests: true,
     };
     expect(ThreadSettlementService.resolveAutoSettlementAt(input)).toBeNull();
@@ -260,6 +261,7 @@ describe("resolveAutoSettlementAt", () => {
       nowMs: NOW_MS,
       autoSettleAfterDays: 3,
       autoSettleOnMerge: true,
+      autoSettleOnClose: true,
       autoSettleKeepPullRequests: false,
     };
     expect(ThreadSettlementService.resolveAutoSettlementAt(input)).toEqual(at(-4 * DAY_MS));
@@ -290,6 +292,7 @@ describe("resolveAutoSettlementAt", () => {
         nowMs: NOW_MS,
         autoSettleAfterDays: 3,
         autoSettleOnMerge: true,
+        autoSettleOnClose: true,
         autoSettleKeepPullRequests: false,
       }),
     ).toBeNull();
@@ -308,6 +311,7 @@ describe("resolveAutoSettlementAt", () => {
       nowMs: NOW_MS,
       autoSettleAfterDays: 2,
       autoSettleOnMerge: true,
+      autoSettleOnClose: true,
     };
     expect(ThreadSettlementService.resolveAutoSettlementAt(input)).toEqual(at(-3 * DAY_MS));
     expect(
@@ -325,6 +329,7 @@ describe("resolveAutoSettlementAt", () => {
       nowMs: NOW_MS,
       autoSettleAfterDays: 2,
       autoSettleOnMerge: false,
+      autoSettleOnClose: true,
     };
     expect(ThreadSettlementService.resolveAutoSettlementAt(input)).toEqual(at(-3 * DAY_MS));
     expect(
@@ -354,6 +359,7 @@ describe("resolveAutoSettlementAt", () => {
       nowMs: NOW_MS,
       autoSettleAfterDays: 1,
       autoSettleOnMerge: false,
+      autoSettleOnClose: true,
     };
     expect(ThreadSettlementService.resolveAutoSettlementAt(input)).toBeNull();
     expect(
@@ -375,6 +381,7 @@ describe("resolveAutoSettlementAt", () => {
       nowMs: NOW_MS,
       autoSettleAfterDays: null,
       autoSettleOnMerge: true,
+      autoSettleOnClose: true,
     };
     expect(ThreadSettlementService.resolveAutoSettlementAt(input)).toEqual(at(-90 * 60 * 1_000));
     expect(
@@ -392,8 +399,48 @@ describe("resolveAutoSettlementAt", () => {
         thread: shell(),
         pullRequest: { state: "closed", closedAt: DateTime.formatIso(at(-1)) },
         autoSettleOnMerge: false,
+        autoSettleOnClose: true,
       }),
     ).toEqual(shell().createdAt);
+  });
+
+  it("settles on close independently of the merge switch", () => {
+    const thread = shell({ latestUserMessageAt: at(-4 * 60 * 60 * 1_000) });
+    const close = { state: "closed" as const, closedAt: DateTime.formatIso(at(-60 * 60 * 1_000)) };
+    expect(
+      ThreadSettlementService.resolveAutoSettlementAt({
+        thread,
+        pullRequest: close,
+        nowMs: NOW_MS,
+        autoSettleAfterDays: null,
+        autoSettleOnMerge: false,
+        autoSettleOnClose: true,
+      }),
+    ).toEqual(thread.latestUserMessageAt);
+    expect(
+      ThreadSettlementService.resolveAutoSettlementAt({
+        thread,
+        pullRequest: close,
+        nowMs: NOW_MS,
+        autoSettleAfterDays: null,
+        autoSettleOnMerge: true,
+        autoSettleOnClose: false,
+      }),
+    ).toBeNull();
+  });
+
+  it("keeps merge settling independent of the close switch", () => {
+    const thread = shell({ latestUserMessageAt: at(-4 * 60 * 60 * 1_000) });
+    expect(
+      ThreadSettlementService.resolveAutoSettlementAt({
+        thread,
+        pullRequest: { state: "merged", mergedAt: DateTime.formatIso(at(-60 * 60 * 1_000)) },
+        nowMs: NOW_MS,
+        autoSettleAfterDays: null,
+        autoSettleOnMerge: true,
+        autoSettleOnClose: false,
+      }),
+    ).toEqual(thread.latestUserMessageAt);
   });
 
   it("settles on merge after agent-started runs, but not after the user writes again", () => {
@@ -409,6 +456,7 @@ describe("resolveAutoSettlementAt", () => {
       nowMs: NOW_MS,
       autoSettleAfterDays: null,
       autoSettleOnMerge: true,
+      autoSettleOnClose: true,
     };
     expect(ThreadSettlementService.resolveAutoSettlementAt(input)).toEqual(at(-29 * 60 * 1_000));
     expect(
@@ -450,6 +498,7 @@ describe("resolveAutoSettlementAt", () => {
       nowMs: NOW_MS,
       autoSettleAfterDays: null,
       autoSettleOnMerge: true,
+      autoSettleOnClose: true,
     };
     expect(ThreadSettlementService.resolveAutoSettlementAt(input)).toBeNull();
     expect(
@@ -480,6 +529,24 @@ describe("autoSettlementSettingsKey", () => {
       },
     });
     assert.notStrictEqual(inherits, never);
+  });
+
+  it("changes when only the close switch changes", () => {
+    const base = ThreadSettlementService.autoSettlementSettingsKey(DEFAULT_SERVER_SETTINGS);
+    assert.notStrictEqual(
+      ThreadSettlementService.autoSettlementSettingsKey({
+        ...DEFAULT_SERVER_SETTINGS,
+        sidebarAutoSettleOnClose: false,
+      }),
+      base,
+    );
+    assert.notStrictEqual(
+      ThreadSettlementService.autoSettlementSettingsKey({
+        ...DEFAULT_SERVER_SETTINGS,
+        projectSettingsOverrides: { [PROJECT_ID]: { sidebarAutoSettleOnClose: false } },
+      }),
+      base,
+    );
   });
 });
 
@@ -1054,6 +1121,7 @@ describe("ThreadSettlementServiceV2 worker", () => {
           ...DEFAULT_SERVER_SETTINGS,
           sidebarAutoSettleAfterDays: null,
           sidebarAutoSettleOnMerge: false,
+          sidebarAutoSettleOnClose: false,
           projectSettingsOverrides: { [PROJECT_ID]: { sidebarAutoSettleAfterDays: 2 } },
         },
       });
@@ -1259,6 +1327,7 @@ describe("ThreadSettlementServiceV2 worker", () => {
             ...DEFAULT_SERVER_SETTINGS,
             sidebarAutoSettleAfterDays: null,
             sidebarAutoSettleOnMerge: false,
+            sidebarAutoSettleOnClose: false,
           });
           const event = settledEvent({
             ...parent,
@@ -1323,6 +1392,7 @@ describe("ThreadSettlementServiceV2 worker", () => {
             ...DEFAULT_SERVER_SETTINGS,
             sidebarAutoSettleAfterDays: null,
             sidebarAutoSettleOnMerge: false,
+            sidebarAutoSettleOnClose: false,
           },
           projections: {
             ...store,
@@ -2533,6 +2603,7 @@ describe("isSnoozed", () => {
         nowMs: NOW_MS,
         autoSettleAfterDays: null,
         autoSettleOnMerge: true,
+        autoSettleOnClose: true,
       }),
     ).toBeNull();
   });

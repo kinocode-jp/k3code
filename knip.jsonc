@@ -50,7 +50,13 @@
       // The `t3` npm package's files: copied into the package, never imported.
       // knip-schemas.test.ts writes a throwaway project to .knip-test-*, which a
       // knip run beside it in check:changed must not report.
-      "ignore": ["npm-launcher/**", ".knip-test-*/**"],
+      // j3-i18n-sync.mjs and stage-native-binaries.mjs are run by hand (see HANDOFF.md).
+      "ignore": [
+        "npm-launcher/**",
+        ".knip-test-*/**",
+        "j3-i18n-sync.mjs",
+        "stage-native-binaries.mjs",
+      ],
     },
     "apps/server": {
       // Vite+ pack entries and the launcher used by installed background services.
@@ -126,6 +132,8 @@
         "src/features/devices/device-stream.browser.ts!",
         "src/features/browser/preview-stream.browser.ts!",
       ],
+      // The J3 connection probe card is kept for the connection screen (see HANDOFF.md).
+      "ignore": ["src/features/j3/J3ConnectionProbeCard.tsx"],
       // Fonts are configured as asset paths; Expo autolinks the native packages.
       "ignoreDependencies": [
         "@expo-google-fonts/dm-sans",

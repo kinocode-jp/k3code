@@ -20,7 +20,7 @@ import ProjectScriptsControl, {
   type ProjectScriptActionResult,
 } from "../ProjectScriptsControl";
 import { T, useGT } from "gt-react";
-import { useState, type ComponentProps } from "react";
+import { useId, useState, type ComponentProps } from "react";
 import { ThreadDetailsCard } from "./ThreadDetailsCard";
 import { OpenInPicker } from "./OpenInPicker";
 import { ThreadDetailsSection } from "./ThreadDetailsSection";
@@ -36,7 +36,8 @@ import {
 import { ThreadDetailsItemsMenuItems } from "./ThreadDetailsItemsMenu";
 import { resolveThreadDetailsVisibility, THREAD_DETAILS_ITEMS } from "./threadDetailsItems";
 import { useClientSettings } from "../../hooks/useSettings";
-import { useProject, useServerConfigs } from "../../state/entities";
+import { botOfThread, useEnvironmentBots } from "../../state/bots";
+import { useProject, useQuietThreadShell, useServerConfigs } from "../../state/entities";
 import { filesystemEnvironment } from "../../state/filesystem";
 import { useEnvironmentQuery } from "../../state/query";
 import { ThreadDetailsThreadPrRows } from "./ThreadDetailsPrRows";
@@ -48,6 +49,7 @@ import {
   THREAD_DETAILS_PANEL_LABEL_CLASS,
 } from "./threadDetailsPanelStyles";
 import { Menu, MenuPopup } from "../ui/menu";
+import { BotScreen } from "../bots/BotScreen";
 
 interface ThreadDetailsPanelProps extends Pick<
   ComponentProps<typeof ThreadDetailsCard>,
@@ -100,6 +102,9 @@ interface ThreadDetailsPanelProps extends Pick<
 export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
   const visible = useClientSettings(resolveThreadDetailsVisibility);
   const gt = useGT();
+  const headingPrefix = useId();
+  const workspaceHeadingId = `${headingPrefix}-workspace`;
+  const versionControlHeadingId = `${headingPrefix}-version-control`;
   const [menuPosition, setMenuPosition] = useState<{ x: number; y: number } | null>(null);
   const fileScripts = useT3ProjectFileScripts(
     props.environmentId,
@@ -155,14 +160,21 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
       : {}),
   };
 
+  const { bots } = useEnvironmentBots(props.environmentId);
+  const threadShell = useQuietThreadShell(
+    props.draftId ? null : { environmentId: props.environmentId, threadId: props.threadId },
+  );
+  const threadBotId = threadShell === null ? null : (botOfThread(bots, threadShell)?.id ?? null);
+  const visibleContentKey = THREAD_DETAILS_ITEMS.filter((item) => visible[item.id])
+    .map((item) => item.id)
+    .join(",");
+
   return (
     <ThreadDetailsCard
       threadRef={{ environmentId: props.environmentId, threadId: props.threadId }}
       anchor={props.anchor}
       handle={props.handle}
-      contentKey={THREAD_DETAILS_ITEMS.filter((item) => visible[item.id])
-        .map((item) => item.id)
-        .join(",")}
+      contentKey={threadBotId ? `${visibleContentKey}|bot:${threadBotId}` : visibleContentKey}
       onContextMenu={(event) => {
         // Popups the card opens bubble here through React; they, fields, links, and selected text
         // keep their own menus.
@@ -205,7 +217,7 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
             <div className="group/details-items">
               {show.environment || show.openIn || show.scripts ? (
                 <ThreadDetailsSection
-                  headingId="thread-details-workspace-heading"
+                  headingId={workspaceHeadingId}
                   title={gt("Workspace")}
                   separated={false}
                   showHeading={false}
@@ -255,9 +267,17 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
                 </ThreadDetailsSection>
               ) : null}
 
+              {density !== "essential" && !props.draftId ? (
+                <BotScreen
+                  environmentId={props.environmentId}
+                  threadId={props.threadId}
+                  compact={density !== "full"}
+                />
+              ) : null}
+
               {show.branch || show.pullRequests || show.git || show.repositories ? (
                 <ThreadDetailsSection
-                  headingId="thread-details-version-control-heading"
+                  headingId={versionControlHeadingId}
                   title={gt("Version Control")}
                   showHeading={false}
                   separated={density === "full"}

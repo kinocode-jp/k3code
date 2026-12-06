@@ -11,6 +11,8 @@ import {
   ArchiveIcon,
   FlaskConicalIcon,
   BotIcon,
+  ChevronDownIcon,
+  CpuIcon,
   createLucideIcon,
   CalendarClockIcon,
   FileDiffIcon,
@@ -20,6 +22,7 @@ import {
   InfoIcon,
   MessageSquareTextIcon,
   MessagesSquareIcon,
+  MonitorSmartphoneIcon,
   PanelsTopLeftIcon,
   KeyboardIcon,
   KeyRoundIcon,
@@ -28,17 +31,20 @@ import {
   SearchIcon,
   ServerIcon,
   Settings2Icon,
-  ShieldCheckIcon,
   SmartphoneIcon,
   WrenchIcon,
   XIcon,
 } from "lucide-react";
+import * as Schema from "effect/Schema";
 import { resolveEventKeys } from "@t3tools/shared/keybindings";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import { T, useGT, useMessages } from "gt-react";
 
+import { useLocalStorage } from "../../hooks/useLocalStorage";
+import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { cn } from "../../lib/utils";
 import { Button } from "../ui/button";
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import { Kbd } from "../ui/kbd";
 import {
   SidebarContent,
@@ -56,6 +62,7 @@ import {
   settingsNavGroups,
   SETTINGS_NAV_LABELS,
   SETTINGS_SECTION_LABELS,
+  type SettingsNavGroupId,
   type SettingsPath,
   type SettingsSearchItem,
 } from "./settingsSearch";
@@ -101,15 +108,16 @@ const SETTINGS_SECTION_ICONS: Readonly<
   "/settings/projects": PanelsTopLeftIcon,
   "/settings/keybindings": KeyboardIcon,
   "/settings/snap-shot": SnapShotIcon,
-  "/settings/providers": BotIcon,
+  "/settings/providers": CpuIcon,
   "/settings/threads": MessagesSquareIcon,
   "/settings/browser": GlobeIcon,
-  "/settings/devices": SmartphoneIcon,
+  "/settings/devices": MonitorSmartphoneIcon,
   "/settings/scheduled-tasks": CalendarClockIcon,
+  "/settings/bots": BotIcon,
   "/settings/source-control": GitBranchIcon,
   "/settings/worktrees": FolderTreeIcon,
   "/settings/connections": ServerIcon,
-  "/settings/access": ShieldCheckIcon,
+  "/settings/access": SmartphoneIcon,
   "/settings/secrets": KeyRoundIcon,
   "/settings/maintenance": WrenchIcon,
   "/settings/labs": FlaskConicalIcon,
@@ -122,6 +130,10 @@ const SETTINGS_DETAIL_PAGE_PARENTS: Readonly<Record<string, SettingsPath>> = {
   "/settings/diagnostics": "/settings/maintenance",
   "/settings/open-source-licenses": "/settings/about",
 };
+
+const SETTINGS_NAV_OPEN_GROUPS_STORAGE_KEY = "k3code:settings-nav-open-groups";
+const SETTINGS_NAV_OPEN_GROUPS_SCHEMA = Schema.Array(Schema.String);
+const EMPTY_OPEN_GROUPS: ReadonlyArray<string> = [];
 
 // Attached only to the highlighted result, so it runs whenever the highlight lands on a row.
 function scrollResultIntoView(row: HTMLElement | null) {
@@ -144,9 +156,46 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
   const [query, setQuery] = useState("");
   // Below md the nav is an icon rail; searching expands it over the page.
   const [compactSearchOpen, setCompactSearchOpen] = useState(false);
+  const isCompactViewport = useMediaQuery("max-md");
+  const isCompactIconRail = isCompactViewport && !compactSearchOpen;
   const [activeResultIndex, setActiveResultIndex] = useState(0);
   const searchableItems = useAvailableSettingsSearchItems();
   const navGroups = settingsNavGroups(useHasSecretProvidersEnvironment());
+  const [persistedOpenGroups, setPersistedOpenGroups] = useLocalStorage(
+    SETTINGS_NAV_OPEN_GROUPS_STORAGE_KEY,
+    EMPTY_OPEN_GROUPS,
+    SETTINGS_NAV_OPEN_GROUPS_SCHEMA,
+  );
+  const [lastActivePath, setLastActivePath] = useState(activePath);
+  const [manuallyClosedActiveGroup, setManuallyClosedActiveGroup] =
+    useState<SettingsNavGroupId | null>(null);
+  if (lastActivePath !== activePath) {
+    setLastActivePath(activePath);
+    setManuallyClosedActiveGroup(null);
+  }
+  const activeGroupId =
+    navGroups.find(
+      (group) =>
+        !group.headingHidden &&
+        group.paths.some((to) => activePath === to || activePath.startsWith(`${to}/`)),
+    )?.id ?? null;
+
+  const handleGroupOpenChange = (groupId: SettingsNavGroupId, nextOpen: boolean) => {
+    if (nextOpen) {
+      setPersistedOpenGroups((current) =>
+        current.includes(groupId) ? current : [...current, groupId],
+      );
+      if (manuallyClosedActiveGroup === groupId) {
+        setManuallyClosedActiveGroup(null);
+      }
+      return;
+    }
+    setPersistedOpenGroups((current) => current.filter((id) => id !== groupId));
+    if (activeGroupId === groupId) {
+      setManuallyClosedActiveGroup(groupId);
+    }
+  };
+
   const results = searchSettings(query, searchableItems, m);
   const isSearching = query.trim().length > 0;
   const hasResults = results.length > 0;
@@ -382,52 +431,104 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                     </SidebarMenuItem>
                   </SidebarMenu>
                 )}
-                <div onKeyDown={handleSettingsSectionKeyDown} className="flex flex-col gap-4">
-                  {navGroups.map((group, index) => (
-                    <div
-                      key={group.heading}
-                      className="flex flex-col gap-1 max-md:border-t max-md:border-sidebar-border max-md:pt-4 max-md:first:border-t-0 max-md:first:pt-0"
-                    >
-                      <h3
-                        id={`settings-nav-group-${index}`}
-                        className={cn(
-                          "px-2 text-xs font-medium text-sidebar-muted-foreground/80",
-                          group.headingHidden ? "sr-only" : !compactSearchOpen && "max-md:sr-only",
-                        )}
-                      >
-                        {m(group.heading)}
-                      </h3>
-                      {/* The heading stays outside the group it names so NVDA does not read the name twice. */}
-                      <div role="group" aria-labelledby={`settings-nav-group-${index}`}>
-                        <SidebarMenu>
-                          {group.paths.map((to) => {
-                            const Icon = SETTINGS_SECTION_ICONS[to];
-                            const isActive = activePath === to || activePath.startsWith(`${to}/`);
-                            return (
-                              <SidebarMenuItem key={to}>
-                                <SidebarMenuButton
-                                  data-settings-section={to}
-                                  aria-current={isActive ? "page" : undefined}
-                                  isActive={isActive}
-                                  onClick={() => handleSectionClick(to)}
+                <div onKeyDown={handleSettingsSectionKeyDown} className="flex flex-col gap-2">
+                  {navGroups.map((group, index) => {
+                    const renderGroupMenu = () => (
+                      <SidebarMenu>
+                        {group.paths.map((to) => {
+                          const Icon = SETTINGS_SECTION_ICONS[to];
+                          const isActive = activePath === to || activePath.startsWith(`${to}/`);
+                          return (
+                            <SidebarMenuItem key={to}>
+                              <SidebarMenuButton
+                                data-settings-section={to}
+                                aria-current={isActive ? "page" : undefined}
+                                isActive={isActive}
+                                onClick={() => handleSectionClick(to)}
+                              >
+                                <Icon />
+                                <span
+                                  className={cn("truncate", !compactSearchOpen && "max-md:sr-only")}
                                 >
-                                  <Icon />
-                                  <span
-                                    className={cn(
-                                      "truncate",
-                                      !compactSearchOpen && "max-md:sr-only",
-                                    )}
-                                  >
-                                    {m(SETTINGS_NAV_LABELS[to])}
-                                  </span>
-                                </SidebarMenuButton>
-                              </SidebarMenuItem>
-                            );
-                          })}
-                        </SidebarMenu>
+                                  {m(SETTINGS_NAV_LABELS[to])}
+                                </span>
+                              </SidebarMenuButton>
+                            </SidebarMenuItem>
+                          );
+                        })}
+                      </SidebarMenu>
+                    );
+
+                    if (group.headingHidden) {
+                      return (
+                        <div key={group.id} className="mb-1 flex flex-col gap-1">
+                          <h3 id={`settings-nav-group-${index}`} className="sr-only">
+                            {m(group.heading)}
+                          </h3>
+                          {/* The heading stays outside the group it names so NVDA does not read the name twice. */}
+                          <div role="group" aria-labelledby={`settings-nav-group-${index}`}>
+                            {renderGroupMenu()}
+                          </div>
+                        </div>
+                      );
+                    }
+
+                    const hasActiveChild = activeGroupId === group.id;
+                    const isOpen =
+                      isCompactIconRail ||
+                      persistedOpenGroups.includes(group.id) ||
+                      (hasActiveChild && manuallyClosedActiveGroup !== group.id);
+
+                    return (
+                      <div
+                        key={group.id}
+                        className="max-md:border-t max-md:border-sidebar-border max-md:pt-4"
+                      >
+                        <Collapsible
+                          open={isOpen}
+                          onOpenChange={(nextOpen) => handleGroupOpenChange(group.id, nextOpen)}
+                          className="flex flex-col"
+                        >
+                          <h3
+                            id={`settings-nav-group-${index}`}
+                            className={cn(!compactSearchOpen && "max-md:sr-only")}
+                          >
+                            <CollapsibleTrigger
+                              className={cn(
+                                "flex h-7 w-full items-center gap-2 rounded-md px-2 text-left text-xs font-medium transition-colors hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70",
+                                hasActiveChild && !isOpen
+                                  ? "text-sidebar-foreground"
+                                  : "text-sidebar-muted-foreground/80",
+                              )}
+                            >
+                              <span className="min-w-0 truncate">{m(group.heading)}</span>
+                              <span
+                                aria-hidden
+                                className="h-px min-w-2 flex-1 bg-sidebar-border/50"
+                              />
+                              <ChevronDownIcon
+                                aria-hidden
+                                className={cn(
+                                  "size-3 shrink-0 transition-transform duration-200",
+                                  !isOpen && "-rotate-90",
+                                )}
+                              />
+                            </CollapsibleTrigger>
+                          </h3>
+                          <CollapsiblePanel>
+                            {/* The heading stays outside the group it names so NVDA does not read the name twice. */}
+                            <div
+                              role="group"
+                              aria-labelledby={`settings-nav-group-${index}`}
+                              className="pt-1 max-md:pt-0"
+                            >
+                              {renderGroupMenu()}
+                            </div>
+                          </CollapsiblePanel>
+                        </Collapsible>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
             )}

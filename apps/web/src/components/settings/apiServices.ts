@@ -6,10 +6,16 @@ import {
 
 import catalog from "./apiServicesCatalog.json";
 
+export interface ApiServiceBrowserAuth {
+  readonly startUrl: string;
+  readonly pollUrl: string;
+}
+
 export interface ApiService {
   readonly id: string;
   readonly name: string;
   readonly baseUrl: string;
+  readonly browserAuth?: ApiServiceBrowserAuth;
 }
 
 const API_SERVICE_KEY_ENV = "K3_API_SERVICE_KEY";
@@ -18,7 +24,15 @@ const API_SERVICE_KEY_ENV = "K3_API_SERVICE_KEY";
 const FEATURED: ReadonlyArray<ApiService> = [
   { id: "opendesign", name: "OpenDesign", baseUrl: "https://amr-link.open-design.ai/v1" },
   { id: "mistral", name: "Mistral", baseUrl: "https://api.mistral.ai/v1" },
-  { id: "kinocode", name: "キノコード", baseUrl: "https://ai-runner.kinocode.jp/v1" },
+  {
+    id: "kinocode",
+    name: "キノコード",
+    baseUrl: "https://ai-runner.kinocode.jp/v1",
+    browserAuth: {
+      startUrl: "https://kinocode.jp/api/ai-runner/k3-auth/start",
+      pollUrl: "https://kinocode.jp/api/ai-runner/k3-auth/poll",
+    },
+  },
   { id: "commandcode", name: "CommandCode", baseUrl: "https://api.commandcode.ai/provider/v1" },
   { id: "openrouter", name: "OpenRouter", baseUrl: "https://openrouter.ai/api/v1" },
   { id: "opencode", name: "OpenCode Zen", baseUrl: "https://opencode.ai/inference/openai/v1" },
@@ -61,6 +75,26 @@ export function isAllowedApiServiceUrl(value: string): boolean {
   }
   if (url.protocol === "https:") return true;
   return url.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+}
+
+/** ブラウザ認証の遷移先 URL がサービス開始先と同一オリジンかつ安全なスキームであることを検証する。 */
+export function isValidBrowserAuthVerificationUrl(
+  verificationUrl: string,
+  startUrl: string,
+): boolean {
+  if (!isAllowedApiServiceUrl(verificationUrl)) return false;
+  try {
+    const verification = new URL(verificationUrl);
+    const start = new URL(startUrl);
+    return (
+      verification.username === "" &&
+      verification.password === "" &&
+      verification.origin === start.origin &&
+      verification.pathname.startsWith("/")
+    );
+  } catch {
+    return false;
+  }
 }
 
 /** 登録するインスタンス。接続先はこの時点の値で固定し、一覧が更新されても変えない。 */
@@ -136,4 +170,22 @@ export function apiServiceInstanceId(serviceId: string, taken: ReadonlySet<strin
   let suffix = 2;
   while (taken.has(`${base}_${suffix}`)) suffix += 1;
   return `${base}_${suffix}`;
+}
+
+function toBase64Url(bytes: Uint8Array): string {
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+}
+
+export async function createPkcePair(): Promise<{
+  readonly codeVerifier: string;
+  readonly codeChallenge: string;
+}> {
+  const verifierBytes = new Uint8Array(32);
+  crypto.getRandomValues(verifierBytes);
+  const codeVerifier = toBase64Url(verifierBytes);
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(codeVerifier));
+  const codeChallenge = toBase64Url(new Uint8Array(digest));
+  return { codeVerifier, codeChallenge };
 }
