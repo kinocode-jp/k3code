@@ -3272,7 +3272,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "на компьютере, который открыл эту страницу"]
+      "c": [
+        " ",
+        "на компьютере, который открыл эту страницу"
+      ]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -3284,7 +3287,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "· этот доступ получит любой, кто это запустит"]
+      "c": [
+        " ",
+        "· этот доступ получит любой, кто это запустит"
+      ]
     }
   ],
   "c54cc9c75db9dc58": "Подтверждайте только тот вход, который вы только что начали.",
@@ -13335,5 +13341,27 @@
   "e74ebaccd23da34f": "Сбросить автоматическое завершение при закрытии до значения по умолчанию",
   "ba01380b7a6315b9": "pull request close closed declined abandoned without merging automatically sidebar",
   "2f3dc23baf5d803d": "Основное",
-  "9849e8fa9170977d": "Мобильный доступ"
+  "9849e8fa9170977d": "Мобильный доступ",
+  "b195288ce49d2a0d": "Could not start browser sign-in.",
+  "da1727ffcf1a3775": "Browser sign-in returned an invalid response.",
+  "16b707bc17ff7cb9": "The sign-in session expired. Please try again.",
+  "c917c4491698fc1e": "Could not complete browser sign-in.",
+  "3808f06cb5af09ea": "Browser sign-in failed.",
+  "ef73243de5cda377": "Sign in with your browser",
+  "43748585d4d8ec3c": [
+    "Open ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " in your browser to sign in and connect automatically."
+  ],
+  "d678a95b866580ce": "Waiting for authorization in your browser…",
+  "dc411333f2549259": "Open browser again",
+  "ba58f96850068f18": "Cancel sign-in",
+  "b4582a188fcbdeac": "Opening browser…",
+  "ef05a5951ce6a667": "Sign in with browser",
+  "49c478d0579a41f3": "Or enter API key",
+  "3e8e26cb20638100": "Could not save the API service."
 }
