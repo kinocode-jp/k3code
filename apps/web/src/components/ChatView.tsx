@@ -166,6 +166,7 @@ import {
   derivePhase,
   deriveActiveWorkStartedAt,
   deriveCanInterruptRunningThread,
+  deriveRevertTurnCountByUserMessageId,
   findRevertCheckpoint,
   isLatestRunSettled,
 } from "../session-logic";
@@ -1959,15 +1960,23 @@ export default function ChatView(props: ChatViewProps) {
     useComposerFocus(composerRef);
   const canInterruptRunningThread =
     canOperateThread && deriveCanInterruptRunningThread(activeThread !== undefined, activeRuntime);
+  const interruptInFlightRef = useRef(false);
+  const lastIdleEscapeRef = useRef<{ readonly threadKey: string; readonly at: number } | null>(
+    null,
+  );
   const onInterrupt = async () => {
     if (
+      interruptInFlightRef.current ||
       !activeThread ||
       !readEnvironmentScope(activeThread.environmentId, AuthOrchestrationOperateScope)
     )
       return;
+    interruptInFlightRef.current = true;
     const result = await interruptThreadTurn({
       environmentId,
       input: { threadId: activeThread.id },
+    }).finally(() => {
+      interruptInFlightRef.current = false;
     });
     if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
       const error = squashAtomCommandFailure(result);
@@ -2925,6 +2934,27 @@ export default function ChatView(props: ChatViewProps) {
     }
   });
 
+  const { onConfirmRevertStable, onForkFromRunStable, onRevertTimelineTurnStable } =
+    useTimelineRewind({
+      environmentId,
+      routeThreadRef,
+      routeThreadKey,
+      currentRouteThreadKeyRef,
+      serverProjection,
+      activeThread,
+      timelineMessages,
+      phase,
+      isSendBusy,
+      isRevertingCheckpoint,
+      supportsConversationRollback,
+      activeEnvironmentUnavailable,
+      activeEnvironmentUnavailableLabel,
+      promptRef,
+      composerRef,
+      composerDraftTarget,
+      setThreadError,
+    });
+
   useChatShortcuts({
     enabled: activeThreadId !== null && !backgroundThread,
     embedded,
@@ -2938,6 +2968,53 @@ export default function ChatView(props: ChatViewProps) {
     closeThreadFind: () => {
       closeThreadFind();
       focusComposerStable();
+    },
+    onEscape: () => {
+      if (queuedRunEdit.isEditing) {
+        queuedRunEdit.cancelEdit();
+        lastIdleEscapeRef.current = null;
+        return true;
+      }
+      if (canInterruptRunningThread) {
+        lastIdleEscapeRef.current = null;
+        void onInterruptStable();
+        focusComposerStable();
+        return true;
+      }
+      if (
+        !supportsConversationRollback ||
+        phase === "running" ||
+        isSendBusy ||
+        isRevertingCheckpoint ||
+        promptRef.current.trim().length > 0
+      ) {
+        lastIdleEscapeRef.current = null;
+        return false;
+      }
+      const now = performance.now();
+      const previous = lastIdleEscapeRef.current;
+      if (previous !== null && previous.threadKey === routeThreadKey && now - previous.at <= 600) {
+        lastIdleEscapeRef.current = null;
+        const revertMap = deriveRevertTurnCountByUserMessageId({
+          timelineEntries,
+          checkpoints: turnDiffSummaries,
+          threadStartCheckpointAvailable,
+          availableRevertTurnCounts,
+          unsettledRunId: activeRunningTurnId,
+        });
+        for (let index = timelineEntries.length - 1; index >= 0; index -= 1) {
+          const entry = timelineEntries[index];
+          if (entry?.kind !== "message" || entry.message.role !== "user") continue;
+          const turnCount = revertMap.get(entry.message.id);
+          if (turnCount !== undefined) {
+            onRevertTimelineTurnStable(turnCount, entry.message.id);
+            return true;
+          }
+        }
+        return false;
+      }
+      lastIdleEscapeRef.current = { threadKey: routeThreadKey, at: now };
+      return false;
     },
     commands: {
       ...terminalShortcuts,
@@ -3052,26 +3129,6 @@ export default function ChatView(props: ChatViewProps) {
   const openSideChatStable = useStableCallback(() => void sideChat.open());
   const openSurfaceInMainView = useOpenSurfaceInMainView(activeThreadRef);
   const sendSideChatStable = useStableCallback(sideChat.open);
-  const { onConfirmRevertStable, onForkFromRunStable, onRevertTimelineTurnStable } =
-    useTimelineRewind({
-      environmentId,
-      routeThreadRef,
-      routeThreadKey,
-      currentRouteThreadKeyRef,
-      serverProjection,
-      activeThread,
-      timelineMessages,
-      phase,
-      isSendBusy,
-      isRevertingCheckpoint,
-      supportsConversationRollback,
-      activeEnvironmentUnavailable,
-      activeEnvironmentUnavailableLabel,
-      promptRef,
-      composerRef,
-      composerDraftTarget,
-      setThreadError,
-    });
   const onCompactContext = () => {
     if (compactDisabled) return;
     void sendStandaloneCommand("/compact", gt("Failed to compact context."));

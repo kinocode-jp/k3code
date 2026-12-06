@@ -50,6 +50,7 @@ import {
   EraserIcon,
   GitForkIcon,
   MessageSquareIcon,
+  PencilIcon,
 } from "lucide-react";
 
 import { Tooltip, TooltipTrigger, TooltipPopup } from "../ui/tooltip";
@@ -82,6 +83,8 @@ export function V2LifecycleRow(props: {
     environmentId?: EnvironmentId,
     intent?: SideThreadOpenIntent,
   ) => void;
+  readonly onRevertInterruptedRun?: (() => void) | undefined;
+  readonly revertDisabled?: boolean | undefined;
 }) {
   const { item } = props;
   const gt = useGT();
@@ -92,6 +95,16 @@ export function V2LifecycleRow(props: {
         detail={item.message}
         icon={CircleStopIcon}
         wrapDetail
+        {...(props.onRevertInterruptedRun
+          ? {
+              trailingAction: {
+                label: gt("Edit & resend"),
+                icon: PencilIcon,
+                disabled: props.revertDisabled === true,
+                onClick: props.onRevertInterruptedRun,
+              },
+            }
+          : {})}
       />
     );
   }

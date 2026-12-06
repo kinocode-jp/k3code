@@ -15,11 +15,12 @@ import { EnvironmentSubagentAvatar, SubagentElapsed, V2LifecycleRow } from "./V2
 import { FeedbackRequestCard } from "./FeedbackRequestCard";
 import { LinkRequestCard } from "./LinkRequestCard";
 import { SecretRequestCard } from "./SecretRequestCard";
-import { TimelineRowCtx, type TimelineRow } from "./timelineRowContext";
+import { TimelineRowActivityCtx, TimelineRowCtx, type TimelineRow } from "./timelineRowContext";
 import { subagentGroupTiming } from "./TimelineV2EventRow.logic";
 
 export function V2EventTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "event" }> }) {
   const ctx = use(TimelineRowCtx);
+  const activity = use(TimelineRowActivityCtx);
   const { item, visibility } = row.projectedItem;
   if (item.type === "subagent" && (row.subagents?.length ?? 1) > 1) {
     return <V2SubagentGroup key={row.id} row={row} />;
@@ -51,6 +52,7 @@ export function V2EventTimelineRow({ row }: { row: Extract<TimelineRow, { kind: 
       />
     );
   }
+  const revertTarget = row.revertTarget;
   return (
     <V2LifecycleRow
       environmentId={ctx.activeThreadEnvironmentId}
@@ -58,6 +60,13 @@ export function V2EventTimelineRow({ row }: { row: Extract<TimelineRow, { kind: 
       resourceSummary={row.resourceSummary}
       runs={ctx.runs}
       onOpenThread={ctx.onOpenThread}
+      {...(revertTarget === undefined
+        ? {}
+        : {
+            onRevertInterruptedRun: () =>
+              ctx.onRevertToTurnCount(revertTarget.turnCount, revertTarget.messageId),
+            revertDisabled: activity.isRevertingCheckpoint || activity.isWorking,
+          })}
     />
   );
 }

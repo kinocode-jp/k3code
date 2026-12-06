@@ -1021,6 +1021,75 @@ describe("deriveMessagesTimelineRows", () => {
     );
   });
 
+  it("attaches revertTarget to run_interrupt_result when its user message is revertible", () => {
+    const fixture = makeStreamingTimelineFixture();
+    const [history0, history1, history2, liveUser, , liveAssistant] = fixture.visibleTurnItems;
+    if (liveUser?.item.type !== "user_message" || liveAssistant?.item.type !== "assistant_message")
+      throw new Error("Expected live fixture items");
+    const interruptResult = {
+      ...liveAssistant,
+      item: {
+        ...liveAssistant.item,
+        id: TurnItemId.make("interrupt-result"),
+        type: "run_interrupt_result" as const,
+        status: "interrupted" as const,
+        message: "Interrupted by user",
+      },
+    };
+    const entries = deriveTimelineEntriesFromVisibleTurnItems({
+      visibleTurnItems: [history0!, history1!, history2!, liveUser, interruptResult],
+      optimisticMessages: [],
+    });
+    const historyRunId = history0!.item.runId!;
+    const rows = deriveMessagesTimelineRows({
+      timelineEntries: entries,
+      isWorking: false,
+      latestRun: {
+        runId: fixture.runId,
+        status: "interrupted",
+        startedAt: fixture.time(5),
+        completedAt: fixture.time(9),
+      },
+      turnDiffSummaries: [
+        {
+          runId: historyRunId,
+          checkpointTurnCount: 1,
+          checkpointRef: CheckpointRef.make("checkpoint-1"),
+          status: "ready",
+          files: [],
+          assistantMessageId: null,
+          completedAt: fixture.time(3),
+        },
+      ],
+      supportsConversationRollback: true,
+      threadStartCheckpointAvailable: true,
+      availableRevertTurnCounts: new Set([0, 1]),
+    });
+    const interruptedRow = rows.find((row) => row.id === "interrupt-result");
+    expect(interruptedRow).toMatchObject({
+      kind: "event",
+      revertTarget: { turnCount: 1, messageId: liveUser.item.messageId },
+    });
+
+    const withoutRollback = deriveMessagesTimelineRows({
+      timelineEntries: entries,
+      isWorking: false,
+      latestRun: {
+        runId: fixture.runId,
+        status: "interrupted",
+        startedAt: fixture.time(5),
+        completedAt: fixture.time(9),
+      },
+      turnDiffSummaries: [],
+      supportsConversationRollback: false,
+    });
+    const interruptedWithoutRollback = withoutRollback.find((row) => row.id === "interrupt-result");
+    expect(interruptedWithoutRollback?.kind).toBe("event");
+    if (interruptedWithoutRollback?.kind === "event") {
+      expect(interruptedWithoutRollback.revertTarget).toBeUndefined();
+    }
+  });
+
   it("only enables assistant copy for the terminal assistant message in a turn", () => {
     const rows = deriveMessagesTimelineRows({
       timelineEntries: [

@@ -47,9 +47,22 @@ interface ChatShortcutsInput {
   readonly composerRef: ComposerHandleRef;
   readonly branchToolbarRef: { readonly current: BranchToolbarHandle | null };
   readonly closeThreadFind: () => void;
+  /** Runs on an unhandled Escape in this chat (after modals, menus, and thread find). */
+  readonly onEscape?: (event: KeyboardEvent) => boolean | void;
   readonly commands: ChatShortcutCommands;
   /** Handles commands not in `commands`, such as project scripts. */
   readonly fallback: (command: KeybindingCommand) => ChatShortcutHandler | undefined;
+}
+
+function isEscapeBlockedByOverlay(target: EventTarget | null): boolean {
+  if (
+    target instanceof Element &&
+    target.closest('[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]') !==
+      null
+  ) {
+    return true;
+  }
+  return document.querySelector('[role="dialog"], [role="alertdialog"]') !== null;
 }
 
 /**
@@ -101,22 +114,33 @@ export function useChatShortcuts(input: ChatShortcutsInput) {
     event.preventDefault();
     event.stopPropagation();
   });
-  const dismissFind = useEffectEvent((event: KeyboardEvent) => {
+  const handleEscape = useEffectEvent((event: KeyboardEvent) => {
     if (
       !input.enabled ||
       event.key !== "Escape" ||
-      !input.threadFindActive ||
       event.defaultPrevented ||
       event.isComposing ||
       event.keyCode === 229 ||
-      isCommandPaletteOpen() ||
-      isInSideChatPane(event.target)
+      event.metaKey ||
+      event.ctrlKey ||
+      event.altKey ||
+      event.shiftKey ||
+      event.repeat ||
+      isCommandPaletteOpen()
     )
       return;
+    if (!embedded && isInSideChatPane(event.target)) return;
     const context = input.getShortcutContext(event.target);
     if (context.terminalFocus || context.previewFocus || context.modelPickerOpen) return;
-    event.preventDefault();
-    input.closeThreadFind();
+    if (isEscapeBlockedByOverlay(event.target)) return;
+    if (input.threadFindActive) {
+      event.preventDefault();
+      input.closeThreadFind();
+      return;
+    }
+    if (input.onEscape?.(event) === true) {
+      event.preventDefault();
+    }
   });
   const handleComposerShortcut = useEffectEvent((event: KeyboardEvent) => {
     if (event.defaultPrevented || isCommandPaletteOpen()) return;
@@ -130,16 +154,21 @@ export function useChatShortcuts(input: ChatShortcutsInput) {
     event.preventDefault();
     event.stopPropagation();
   });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- attaches keydown listeners for chat shortcuts and find dismissal: on the window, or on an embedded chat's composer
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- attaches keydown listeners for chat shortcuts and Escape handling: on the window, or on an embedded chat's composer
   useEffect(() => {
     if (embedded) {
       if (composerElement === null) return;
       const onComposerKeyDown = (event: KeyboardEvent) => handleComposerShortcut(event);
+      const onComposerEscape = (event: KeyboardEvent) => handleEscape(event);
       composerElement.addEventListener("keydown", onComposerKeyDown, true);
-      return () => composerElement.removeEventListener("keydown", onComposerKeyDown, true);
+      composerElement.addEventListener("keydown", onComposerEscape);
+      return () => {
+        composerElement.removeEventListener("keydown", onComposerKeyDown, true);
+        composerElement.removeEventListener("keydown", onComposerEscape);
+      };
     }
     const onKeyDownCapture = (event: KeyboardEvent) => handleShortcut(event);
-    const onKeyDown = (event: KeyboardEvent) => dismissFind(event);
+    const onKeyDown = (event: KeyboardEvent) => handleEscape(event);
     window.addEventListener("keydown", onKeyDownCapture, true);
     window.addEventListener("keydown", onKeyDown);
     return () => {

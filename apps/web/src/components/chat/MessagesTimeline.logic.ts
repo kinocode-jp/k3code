@@ -664,6 +664,7 @@ type MessagesTimelineRowContent =
       projectedItem: OrchestrationV2ProjectedTurnItem;
       subagents?: ReadonlyArray<OrchestrationV2ProjectedTurnItem>;
       resourceSummary?: boolean;
+      revertTarget?: { readonly turnCount: number; readonly messageId: MessageId };
     }
   | {
       kind: "proposed-plan";
@@ -1663,6 +1664,19 @@ export function deriveMessagesTimelineRows(
         availableRevertTurnCounts: input.availableRevertTurnCounts,
       })
     : new Map<MessageId, number>();
+  const revertTargetByRunId = new Map<
+    RunId,
+    { readonly turnCount: number; readonly messageId: MessageId }
+  >();
+  for (const entry of input.timelineEntries) {
+    if (entry.kind !== "message" || entry.message.role !== "user" || entry.message.runId == null) {
+      continue;
+    }
+    const turnCount = revertTurnCountByUserMessageId.get(entry.message.id);
+    if (turnCount !== undefined) {
+      revertTargetByRunId.set(entry.message.runId, { turnCount, messageId: entry.message.id });
+    }
+  }
   const nextRows: MessagesTimelineRow[] = [];
   const terminalAssistantMessageIds = deriveTerminalAssistantMessageIds(timelineEntries);
   const failedRunIds = failedTimelineRunIds(timelineEntries, input.latestRun ?? null);
@@ -2273,11 +2287,17 @@ export function deriveMessagesTimelineRows(
         };
         continue;
       }
+      const interruptRevertTarget =
+        timelineEntry.projectedItem.item.type === "run_interrupt_result" &&
+        timelineEntry.projectedItem.item.runId !== null
+          ? revertTargetByRunId.get(timelineEntry.projectedItem.item.runId)
+          : undefined;
       nextRows.push({
         kind: "event",
         id: timelineEntry.id,
         createdAt: timelineEntry.createdAt,
         projectedItem: timelineEntry.projectedItem,
+        ...(interruptRevertTarget === undefined ? {} : { revertTarget: interruptRevertTarget }),
       });
       continue;
     }
@@ -2866,12 +2886,16 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
       );
     }
 
-    case "event":
+    case "event": {
+      const be = b as typeof a;
       return (
-        a.projectedItem === (b as typeof a).projectedItem &&
-        a.resourceSummary === (b as typeof a).resourceSummary &&
-        Equal.equals(a.subagents, (b as typeof a).subagents)
+        a.projectedItem === be.projectedItem &&
+        a.resourceSummary === be.resourceSummary &&
+        a.revertTarget?.turnCount === be.revertTarget?.turnCount &&
+        a.revertTarget?.messageId === be.revertTarget?.messageId &&
+        Equal.equals(a.subagents, be.subagents)
       );
+    }
 
     case "work": {
       const bw = b as typeof a;

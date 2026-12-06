@@ -22,6 +22,7 @@ import { cn, isMacPlatform } from "~/lib/utils";
 import { useShortcutModifierState } from "../../shortcutModifierState";
 import { StageBackdropButtonArt, useSidebarStageBackdropVariant } from "../SidebarStageBackdrop";
 import { Button } from "../ui/button";
+import { Kbd } from "../ui/kbd";
 import { Spinner } from "../ui/spinner";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import {
@@ -181,9 +182,14 @@ function StopGenerationButton({
         </svg>
       </TooltipTrigger>
       <TooltipPopup>
-        {stopPhase === "pending"
-          ? gt("Stopping…")
-          : gt("Interrupt", { $context: "verb, stops the running agent" })}
+        {stopPhase === "pending" ? (
+          gt("Stopping…")
+        ) : (
+          <span className="inline-flex items-center gap-1.5">
+            {gt("Interrupt", { $context: "verb, stops the running agent" })}
+            <Kbd>Esc</Kbd>
+          </span>
+        )}
       </TooltipPopup>
     </Tooltip>
   );
