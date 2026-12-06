@@ -122,6 +122,7 @@ export function start(configuration: PreviewStreamConfiguration) {
   let touch: {
     start: PointerEvent;
     last: PointerEvent;
+    anchor: { readonly x: number; readonly y: number; readonly scale: number } | null;
     panning: boolean;
   } | null = null;
   let lastTap: {
@@ -176,6 +177,7 @@ export function start(configuration: PreviewStreamConfiguration) {
         onClipboard: (text) => post({ type: "clipboard", text }),
         onDownload: (download) => post({ type: "download", ...download }),
         onFileChooser: (chooser) => post({ type: "fileChooser", chooser }),
+        onSelectMenu: (menu) => post({ type: "selectMenu", menu }),
         onViewport: (page) => {
           if (viewport?.width === page.width && viewport.height === page.height) return;
           viewport = page;
@@ -387,8 +389,9 @@ export function start(configuration: PreviewStreamConfiguration) {
       send(mouseInput(event, point, "down", button));
       return;
     }
-    touch = { start: event, last: event, panning: false };
     const point = pagePoint(event.clientX, event.clientY, false);
+    const anchor = point ?? pagePoint(event.clientX, event.clientY, true);
+    touch = { start: event, last: event, anchor, panning: false };
     if (!point) {
       probe = null;
       return;
@@ -448,12 +451,14 @@ export function start(configuration: PreviewStreamConfiguration) {
       return;
     }
     touch.panning = true;
-    const point = pagePoint(event.clientX, event.clientY, true);
-    if (point) {
+    // Anchor wheel events at the touch origin so the same container scrolls and the server coalesces bursts.
+    const anchor = touch.anchor ?? pagePoint(event.clientX, event.clientY, true);
+    if (anchor) {
+      touch.anchor ??= anchor;
       queueWheel(
-        point,
-        (touch.last.clientX - event.clientX) * point.scale,
-        (touch.last.clientY - event.clientY) * point.scale,
+        anchor,
+        (touch.last.clientX - event.clientX) * anchor.scale,
+        (touch.last.clientY - event.clientY) * anchor.scale,
       );
     }
     touch.last = event;
@@ -485,6 +490,7 @@ export function start(configuration: PreviewStreamConfiguration) {
     const answered = probe;
     if (cancelled || ended.panning) {
       if (answered) answered.end = "panned";
+      if (!cancelled) flushWheel();
       return;
     }
     const point = pagePoint(event.clientX, event.clientY, false);
