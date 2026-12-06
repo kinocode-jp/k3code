@@ -72,29 +72,45 @@ it("opens search from the physical Slash and F keys on non-US layouts", async ()
   }
 });
 
-it("moves Tab through every settings section", async () => {
+it("collapses headed groups by default and expands them on click", async () => {
   await page.viewport(1280, 800);
+  window.localStorage.removeItem("k3code:settings-nav-open-groups");
   await using _screen = await renderNav();
-  await userEvent.click(page.getByRole("combobox", { name: "Search settings" }));
 
-  const sections = settingsNavGroups(false)
-    .flatMap((group) => group.paths)
-    .map((to) => SETTINGS_SECTION_LABELS[to]);
-  const tabbed: string[] = [];
-  for (let step = 0; step < sections.length; step += 1) {
-    await userEvent.tab();
-    const section = document.activeElement?.closest("[data-settings-section]");
-    if (!section) break;
-    tabbed.push(section.textContent ?? "");
+  const [coreGroup, ...collapsibleGroups] = settingsNavGroups(false);
+  expect(coreGroup).toBeDefined();
+
+  // Core items are visible immediately; headed accordion groups start collapsed.
+  for (const to of coreGroup!.paths) {
+    await expect
+      .element(page.getByRole("button", { name: SETTINGS_SECTION_LABELS[to] }))
+      .toBeVisible();
   }
-  expect(tabbed).toEqual(sections);
+  for (const name of ["Agents", "Code", "Interface", "More"]) {
+    const trigger = page.getByRole("button", { name });
+    await expect.element(trigger).toHaveAttribute("aria-expanded", "false");
+    await userEvent.click(trigger);
+    await expect.element(trigger).toHaveAttribute("aria-expanded", "true");
+  }
+
+  for (const group of collapsibleGroups) {
+    for (const to of group.paths) {
+      await expect
+        .element(page.getByRole("button", { name: SETTINGS_SECTION_LABELS[to] }))
+        .toBeVisible();
+    }
+  }
 });
 
 it.each([1280, 390])("names each group by a heading outside it at %ipx wide", async (width) => {
   await page.viewport(width, 800);
+  window.localStorage.setItem(
+    "k3code:settings-nav-open-groups",
+    JSON.stringify(["agents", "code", "interface", "more"]),
+  );
   await using _screen = await renderNav();
 
-  for (const name of ["Agents", "Code", "Connections"]) {
+  for (const name of ["Agents", "Code", "Interface", "More"]) {
     const heading = page.getByRole("heading", { name, level: 3 });
     await expect.element(heading).toBeInTheDocument();
     const group = page.getByRole("group", { name }).element();

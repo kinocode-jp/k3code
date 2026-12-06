@@ -12061,16 +12061,12 @@
   "3b958faa12d54484": "Raccourcis clavier",
   "2ab325baee3ec9a3": "Tâches planifiées",
   "0a59e086514a62a9": "Gestion de versions et tickets",
-  "1de0df2b8a4fb96e": "Partage et accès",
   "4c70e3e7b3e6c493": "Secrets",
   "79b768229c9ef672": "Maintenance",
   "54b188d65247e42f": "Labs",
   "af4b7734da1d5ce7": "Voix",
   "4ec62c39ca3192bf": "Versions et tickets",
-  "f2bf529f85e05494": "Partage et accès",
-  "7cf24feddad00a5e": "Préférences",
   "58058320796d28f6": "Code",
-  "1a07e4d043f5df4e": "Connexions",
   "d8cd577c915539bd": "Comptes et jeton {label}",
   "a5ea998202be1fbc": "Identifiants {label}",
   "8f636f473e42e657": "tous fichiers locaux modifications non commitées fichiers suivis modifiés ignorés env sortie de build nettoyage",
@@ -13338,5 +13334,7 @@
   "7cf695035ee4afd0": "Résoudre un fil lorsque sa PR est fusionnée. Les PR fermées suivent leur propre option.",
   "42fb6b9a580b9ade": "Résoudre un fil inactif lorsque sa PR est fermée sans fusion.",
   "e74ebaccd23da34f": "Rétablir la résolution automatique à la fermeture par défaut",
-  "ba01380b7a6315b9": "pull request close closed declined abandoned without merging automatically sidebar"
+  "ba01380b7a6315b9": "pull request close closed declined abandoned without merging automatically sidebar",
+  "2f3dc23baf5d803d": "Essentiels",
+  "9849e8fa9170977d": "Mobile et accès"
 }

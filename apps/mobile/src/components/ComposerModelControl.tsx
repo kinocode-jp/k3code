@@ -20,6 +20,7 @@ export function ComposerModelControl(props: {
   readonly disabled?: boolean;
   readonly size?: "regular" | "large";
   readonly iconOnly?: boolean;
+  readonly hidePrimaryEffort?: boolean;
   readonly onPress: () => void;
 }) {
   const gt = useGT();
@@ -29,12 +30,22 @@ export function ComposerModelControl(props: {
     selections: props.selection?.options,
   });
   const promptTraits = getPromptControlledTraits(descriptors, props.prompt);
+  const summaryDescriptors =
+    props.hidePrimaryEffort && promptTraits.primarySelectDescriptor
+      ? descriptors.filter(
+          (descriptor) => descriptor.id !== promptTraits.primarySelectDescriptor?.id,
+        )
+      : descriptors;
   const summary = props.provider
     ? buildTraitsTriggerDisplay(
         {
-          descriptors,
-          primarySelectDescriptorId: promptTraits.primarySelectDescriptor?.id ?? null,
-          ultrathinkPromptControlled: promptTraits.ultrathinkPromptControlled,
+          descriptors: summaryDescriptors,
+          primarySelectDescriptorId: props.hidePrimaryEffort
+            ? null
+            : (promptTraits.primarySelectDescriptor?.id ?? null),
+          ultrathinkPromptControlled: props.hidePrimaryEffort
+            ? false
+            : promptTraits.ultrathinkPromptControlled,
           modelSelection: props.selection,
           reportedModelSelection: props.reportedSelection,
         },
