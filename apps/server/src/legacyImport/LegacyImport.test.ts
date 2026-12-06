@@ -3,6 +3,7 @@ import * as NodeSqlite from "node:sqlite";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import type { LegacyImportProgress } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -12,6 +13,7 @@ import * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
 
 import * as ServerConfig from "../config.ts";
+import { runMigrations } from "../persistence/Migrations.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as LegacyImport from "./LegacyImport.ts";
 import {
@@ -286,7 +288,90 @@ it.layer(layer)("LegacyImport", (it) => {
       const importer = yield* LegacyImport.LegacyImport;
       const failure = yield* Effect.flip(importer.run({ kinds: ["sessions"] }));
       assert.equal(failure.operation, "sessions");
+      assert.include(failure.message, "Could not import sessions from T3 Code:");
+      assert.include(failure.message, "Update T3 Code first.");
       assert.isFalse((yield* importer.scan).sessionsStaged);
+    }),
+  );
+
+  it.effect("migrates an older T3 Code database before keeping this app's sign-ins", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const config = yield* ServerConfig.ServerConfig;
+      const home = yield* HostProcess.HomeDirectory;
+      const legacy = path.join(home, ".t3", "userdata");
+      const legacyDb = path.join(legacy, "statev2.sqlite");
+      yield* fs.remove(legacyDb, { force: true });
+      yield* fs.remove(config.dbPath, { force: true });
+
+      // T3 Code v0.1.9 相当（migration 81：auth_connect_devices や proof_key_thumbprint がまだない）
+      yield* runMigrations({ toMigrationInclusive: 81 }).pipe(
+        Effect.provide(NodeSqliteClient.layer({ filename: legacyDb })),
+      );
+      {
+        const db = new NodeSqlite.DatabaseSync(legacyDb);
+        try {
+          db.prepare(
+            `INSERT INTO auth_sessions (session_id, subject, scopes, method, issued_at, expires_at)
+             VALUES ('t3-old-session', 'owner', '[]', 'pairing', '2026-01-01T00:00:00.000Z', '2027-01-01T00:00:00.000Z')`,
+          ).run();
+        } finally {
+          db.close();
+        }
+      }
+
+      // 最新の K3 Code データベース
+      yield* runMigrations().pipe(
+        Effect.provide(NodeSqliteClient.layer({ filename: config.dbPath })),
+      );
+      {
+        const db = new NodeSqlite.DatabaseSync(config.dbPath);
+        try {
+          db.prepare(
+            `INSERT INTO auth_sessions (session_id, subject, scopes, method, issued_at, expires_at, proof_key_thumbprint)
+             VALUES ('k3-live-session', 'owner', '[]', 'pairing', '2026-01-01T00:00:00.000Z', '2027-01-01T00:00:00.000Z', 'thumb-1')`,
+          ).run();
+          db.prepare(
+            `INSERT INTO auth_connect_devices (proof_key_thumbprint, client_json, approved_at)
+             VALUES ('thumb-1', '{"label":"Pixel"}', '2026-01-01T00:00:00.000Z')`,
+          ).run();
+        } finally {
+          db.close();
+        }
+      }
+
+      const importer = yield* LegacyImport.LegacyImport;
+      const result = yield* importer.run({ kinds: ["sessions"] });
+      assert.deepEqual(result.applied, ["sessions"]);
+      assert.isTrue(result.restartRequired);
+      assert.isTrue((yield* importer.scan).sessionsStaged);
+      assert.deepEqual(yield* fs.readDirectory(path.join(config.stateDir, STAGING_DIRNAME)), [
+        "statev2.sqlite",
+      ]);
+
+      yield* applyStagedLegacyImport(config.stateDir, config.dbPath);
+      assert.isFalse((yield* importer.scan).sessionsStaged);
+      assert.deepEqual(readAuthSessions(config.dbPath), ["k3-live-session"]);
+      {
+        const db = new NodeSqlite.DatabaseSync(config.dbPath, { readOnly: true });
+        try {
+          const devices = db
+            .prepare("SELECT proof_key_thumbprint FROM auth_connect_devices")
+            .all()
+            .map((row) => String(row.proof_key_thumbprint));
+          assert.deepEqual(devices, ["thumb-1"]);
+          const maxId = (
+            db.prepare("SELECT MAX(migration_id) AS id FROM effect_sql_migrations").get() as {
+              id: number;
+            }
+          ).id;
+          assert.isAbove(maxId, 81);
+        } finally {
+          db.close();
+        }
+      }
+      yield* clearAppliedLegacyImport(config.stateDir);
     }),
   );
 
@@ -307,6 +392,8 @@ it.layer(layer)("LegacyImport", (it) => {
       );
       assert.equal(failure._tag, "LegacyImportError");
       assert.equal(failure.operation, "sessions");
+      assert.include(failure.message, "Could not import sessions from T3 Code:");
+      assert.include(failure.message, "Update this app first.");
       assert.equal(readNote(config.dbPath), "older");
     }),
   );

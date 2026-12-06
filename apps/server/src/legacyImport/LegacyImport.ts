@@ -22,12 +22,15 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 
 import * as ServerConfig from "../config.ts";
 import * as DatabaseStorage from "../persistence/DatabaseStorage.ts";
+import { runMigrations } from "../persistence/Migrations.ts";
 import { estimateSqliteSnapshot, snapshotSqliteDatabase } from "../persistence/sqliteSnapshot.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import {
@@ -116,6 +119,42 @@ const maxMigrationId = (databasePath: string) => {
     database.close();
   }
 };
+
+/** 取り込み元のデータベースが本アプリより古いマイグレーション世代で、先に引き上げられるか。 */
+const shouldMigrateCopy = (input: { readonly copyPath: string; readonly livePath: string }) => {
+  const copy = new NodeSqlite.DatabaseSync(input.copyPath, { readOnly: true });
+  const live = new NodeSqlite.DatabaseSync(input.livePath, { readOnly: true });
+  try {
+    // Effect SQL の標準マイグレーション台帳（name 列付き）を持つ実 DB のみ対象にする。
+    if (!tableColumns(copy, "effect_sql_migrations").includes("name")) return false;
+    const copyRow = copy
+      .prepare("SELECT MAX(migration_id) AS id FROM effect_sql_migrations")
+      .get() as { readonly id: number | null } | undefined;
+    const liveRow = live
+      .prepare("SELECT MAX(migration_id) AS id FROM effect_sql_migrations")
+      .get() as { readonly id: number | null } | undefined;
+    return (copyRow?.id ?? 0) < (liveRow?.id ?? 0);
+  } finally {
+    live.close();
+    copy.close();
+  }
+};
+
+/** コピー済みの取り込み元データベースを最新スキーマへ移行し、単一ファイルに整える。 */
+const migrateCopiedDatabase = Effect.fn("LegacyImport.migrateCopiedDatabase")(function* (
+  copyPath: string,
+) {
+  yield* Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`PRAGMA foreign_keys = ON;`;
+    yield* sql`PRAGMA temp_store = MEMORY;`;
+    yield* sql`PRAGMA cache_size = -64000;`;
+    yield* runMigrations();
+    // ステージングファイル単体で移動できるよう、WAL を反映して sidecar を残さない。
+    yield* sql`PRAGMA wal_checkpoint(TRUNCATE);`;
+    yield* sql`PRAGMA journal_mode = DELETE;`;
+  }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: copyPath })));
+});
 
 /** 取り込み元が古すぎて、このアプリのサインインの表を受け止められないとき。 */
 const TOO_OLD_FOR_LOCAL_TABLES =
@@ -303,13 +342,19 @@ const make = Effect.gen(function* () {
     }
   }).pipe(Effect.mapError((cause) => new LegacyImportError({ operation: "providers", cause })));
 
+  const removePartialFiles = Effect.forEach(
+    ["", "-wal", "-shm"] as const,
+    (suffix) => fs.remove(`${partialDatabase}${suffix}`, { force: true }).pipe(Effect.ignore),
+    { discard: true },
+  );
+
   // The live database cannot be replaced while this server has it open. The snapshot waits in the
   // state directory and `applyStagedLegacyImport` swaps it in before the next start opens it.
   const stageSessions = Effect.gen(function* () {
     const source = sourceFile(DATABASE_FILENAME);
     yield* fs.makeDirectory(stagingDir, { recursive: true });
     yield* fs.remove(stagedDatabase, { force: true });
-    yield* fs.remove(partialDatabase, { force: true });
+    yield* removePartialFiles;
     const sessionsError = (cause: unknown) =>
       new LegacyImportError({ operation: "sessions", cause });
     // An older app cannot run a database a newer app has migrated.
@@ -339,6 +384,16 @@ const make = Effect.gen(function* () {
       Effect.raceFirst(watchCopy),
       Effect.mapError(sessionsError),
     );
+    yield* report("history", { done: total, total });
+    // 古い T3 Code（マイグレーション世代が前）から取り込む場合は、コピー先へ先にマイグレーションを当てて
+    // 本アプリのサインイン表（LOCAL_TABLES）を受け止められる状態に引き上げる。
+    const needsMigration = yield* Effect.try({
+      try: () => shouldMigrateCopy({ copyPath: partialDatabase, livePath: config.dbPath }),
+      catch: sessionsError,
+    });
+    if (needsMigration) {
+      yield* migrateCopiedDatabase(partialDatabase).pipe(Effect.mapError(sessionsError));
+    }
     const now = DateTime.formatIso(yield* DateTime.now);
     const refusal = yield* Effect.try({
       try: () => prepareCopiedDatabase({ copyPath: partialDatabase, livePath: config.dbPath, now }),
@@ -361,7 +416,7 @@ const make = Effect.gen(function* () {
     }
     yield* fs.rename(partialDatabase, stagedDatabase);
   }).pipe(
-    Effect.onError(() => fs.remove(partialDatabase, { force: true }).pipe(Effect.ignore)),
+    Effect.onError(() => removePartialFiles),
     Effect.mapError((cause) =>
       isLegacyImportError(cause) ? cause : new LegacyImportError({ operation: "sessions", cause }),
     ),

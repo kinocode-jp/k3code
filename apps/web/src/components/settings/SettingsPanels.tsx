@@ -892,6 +892,10 @@ export function GeneralSettingsPanel() {
 
   return (
     <SettingsPageContainer>
+      <SettingsSection id="legacy-import" title={gt("Import")}>
+        <LegacyImportSettingsRow />
+      </SettingsSection>
+
       <SettingsSection id="notifications" title={gt("Notifications")}>
         <NotificationSettings />
         <SettingsRow
@@ -1199,10 +1203,6 @@ export function GeneralSettingsPanel() {
             }
           />
         ) : null}
-      </SettingsSection>
-
-      <SettingsSection id="legacy-import" title={gt("Import")}>
-        <LegacyImportSettingsRow />
       </SettingsSection>
 
       <SettingsSection id="display" title={gt("Display")}>
