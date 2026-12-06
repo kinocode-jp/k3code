@@ -195,16 +195,19 @@ jobs:
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
           TAG: ${{ needs.meta.outputs.tag }}
           VERSION: ${{ needs.meta.outputs.version }}
           REF: ${{ needs.meta.outputs.ref }}
         run: |
           set -euo pipefail
+          rm -f release-assets/builder-debug.yml
           ls -lh release-assets/
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" release-assets/* --clobber
+          if gh release view "$TAG" -R "$REPO" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-assets/* -R "$REPO" --clobber
           else
             gh release create "$TAG" release-assets/* \
+              -R "$REPO" \
               --target "$REF" \
               --title "K3 Code ${TAG}" \
               --notes "K3 Code ${TAG}: macOS (Apple Silicon / Intel, signed & notarized), Windows (x64), and Linux (x64). Download page: https://k3code.kinocode.jp/download"
