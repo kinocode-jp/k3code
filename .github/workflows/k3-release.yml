@@ -208,7 +208,5 @@ jobs:
             gh release create "$TAG" release-assets/* \
               --target "$REF" \
               --title "K3 Code ${TAG}" \
-              --notes "K3 Code ${TAG} — macOS (Apple Silicon / Intel, signed & notarized), Windows (x64), and Linux (x64).
-
-Download page: https://k3code.kinocode.jp/download"
-  fi
+              --notes "K3 Code ${TAG}: macOS (Apple Silicon / Intel, signed & notarized), Windows (x64), and Linux (x64). Download page: https://k3code.kinocode.jp/download"
+          fi
