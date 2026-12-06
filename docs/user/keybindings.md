@@ -173,8 +173,10 @@ a shortcut.
 
 ## Commands with special behavior
 
-`thread.stop` interrupts the running turn in the focused thread. It has no default
-shortcut; assign one in **Settings → Keybindings**.
+`thread.stop` interrupts the running turn in the focused thread. Pressing `Escape` while a turn is
+running also interrupts it (after closing open menus, dialogs, or thread find). Pressing `Escape`
+twice while idle with an empty composer rewinds the latest sent message so you can edit and resend
+it. You can also assign a dedicated shortcut to `thread.stop` in **Settings → Keybindings**.
 
 `thread.regenerateTitle` generates a new title for the focused thread, like
 **Regenerate title** in the thread menu. It has no default shortcut.
