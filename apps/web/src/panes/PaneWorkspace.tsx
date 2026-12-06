@@ -340,6 +340,7 @@ function PaneLeafView({
   rect,
   visualOrder,
   fallbackTarget,
+  preferLeafTarget,
   activePaneId,
   isMultiPane,
   canSplitMore,
@@ -351,6 +352,7 @@ function PaneLeafView({
   readonly rect: PaneRect;
   readonly visualOrder: number;
   readonly fallbackTarget: ThreadRouteTarget | null;
+  readonly preferLeafTarget: boolean;
   readonly activePaneId: PaneId;
   readonly isMultiPane: boolean;
   readonly canSplitMore: boolean;
@@ -360,7 +362,8 @@ function PaneLeafView({
 }) {
   const gt = useGT();
   const isActive = leaf.id === activePaneId;
-  const effectiveTarget = isMultiPane ? leaf.target : (fallbackTarget ?? leaf.target);
+  const effectiveTarget =
+    isMultiPane || preferLeafTarget ? leaf.target : (fallbackTarget ?? leaf.target);
   const label = resolvePaneLabel(leaf, gt("Pane"));
   const headerDragCleanupRef = useRef<(() => void) | null>(null);
   const layoutVersion = `${rect.left.toFixed(4)}:${rect.top.toFixed(4)}:${rect.width.toFixed(4)}:${rect.height.toFixed(4)}`;
@@ -508,7 +511,10 @@ function PaneRouterSync({
     const nextTarget = activeLeaf?.target ?? null;
     if (nextTarget === null) return;
     const nextKey = paneTargetKey(nextTarget);
-    if (nextKey === routeTargetKey) return;
+    if (nextKey === routeTargetKey) {
+      state.clearPendingSinglePaneRouteKey();
+      return;
+    }
     lastObservedRouteKeyRef.current = nextKey;
     if (nextTarget.kind === "server") {
       void navigate({
@@ -524,6 +530,17 @@ function PaneRouterSync({
       });
     }
   }, [background, navigate, navigationRevision, routeTargetKey]);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clears pending single-pane route sync once the router catches up or the workspace unmounts
+  useEffect(() => {
+    const pendingKey = usePaneStore.getState().pendingSinglePaneRouteKey;
+    if (pendingKey !== null && pendingKey === routeTargetKey) {
+      usePaneStore.getState().clearPendingSinglePaneRouteKey();
+    }
+  }, [routeTargetKey]);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clears pending single-pane route sync on unmount so a later mount never renders a stale collapsed target
+  useEffect(() => () => usePaneStore.getState().clearPendingSinglePaneRouteKey(), []);
 
   return null;
 }
@@ -579,6 +596,13 @@ export function PaneWorkspace({
 }) {
   const root = usePaneStore((state) => state.root);
   const activePaneId = usePaneStore((state) => state.activePaneId);
+  const hasPendingSinglePaneRouteSync = usePaneStore(
+    (state) =>
+      state.root.kind === "leaf" &&
+      state.root.target !== null &&
+      state.pendingSinglePaneRouteKey !== null &&
+      paneTargetKey(state.root.target) === state.pendingSinglePaneRouteKey,
+  );
   const workspaceRef = useRef<HTMLDivElement | null>(null);
   const [liveSplitOverride, setLiveSplitOverride] = useState<{
     readonly splitId: string;
@@ -706,6 +730,7 @@ export function PaneWorkspace({
             rect={rect}
             visualOrder={visualOrderById.get(leaf.id) ?? 0}
             fallbackTarget={routeTarget}
+            preferLeafTarget={hasPendingSinglePaneRouteSync}
             activePaneId={activePaneId}
             isMultiPane={isMultiPane}
             canSplitMore={canSplitMore}

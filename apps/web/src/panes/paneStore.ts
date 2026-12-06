@@ -63,10 +63,13 @@ function persistPaneLayout(state: PaneLayoutState): void {
 export interface PaneStore extends PaneLayoutState {
   /** Monotonic counter bumped only by explicit pane actions (not external route sync). */
   readonly navigationRevision: number;
+  /** Target key of a single pane collapsed by a pane action until the router catches up. */
+  readonly pendingSinglePaneRouteKey: string | null;
   /** Stable set of server thread keys open in multi-pane mode (empty in single-pane mode). */
   readonly openPaneThreadKeys: ReadonlySet<string>;
   /** Stable set of draft ids open in multi-pane mode (empty in single-pane mode). */
   readonly openPaneDraftIds: ReadonlySet<DraftId>;
+  readonly clearPendingSinglePaneRouteKey: () => void;
   readonly splitPane: (
     paneId: PaneId,
     direction: SplitDirection,
@@ -142,9 +145,12 @@ export const usePaneStore = create<PaneStore>((set, get) => {
     const next = updater({ root: current.root, activePaneId: current.activePaneId });
     if (next.root === current.root && next.activePaneId === current.activePaneId) return;
     persistPaneLayout(next);
+    const pendingSinglePaneRouteKey =
+      bumpNavigation && next.root.kind === "leaf" ? paneTargetKey(next.root.target) : null;
     set({
       root: next.root,
       activePaneId: next.activePaneId,
+      pendingSinglePaneRouteKey,
       ...(next.root !== current.root ? computeOpenPaneKeys(next.root) : {}),
       ...(bumpNavigation ? { navigationRevision: current.navigationRevision + 1 } : {}),
     });
@@ -157,8 +163,14 @@ export const usePaneStore = create<PaneStore>((set, get) => {
     root: initial.root,
     activePaneId: initial.activePaneId,
     navigationRevision: 0,
+    pendingSinglePaneRouteKey: null,
     openPaneThreadKeys: initialKeys.openPaneThreadKeys,
     openPaneDraftIds: initialKeys.openPaneDraftIds,
+    clearPendingSinglePaneRouteKey: () => {
+      if (get().pendingSinglePaneRouteKey !== null) {
+        set({ pendingSinglePaneRouteKey: null });
+      }
+    },
     splitPane: (paneId, direction, options) => {
       applyLayout((state) => splitPaneInLayout(state, paneId, direction, options), true);
     },
@@ -235,6 +247,7 @@ export const usePaneStore = create<PaneStore>((set, get) => {
       set({
         root: next.root,
         activePaneId: next.activePaneId,
+        pendingSinglePaneRouteKey: null,
         openPaneThreadKeys: EMPTY_STRING_SET,
         openPaneDraftIds: EMPTY_DRAFT_ID_SET,
         navigationRevision: get().navigationRevision + 1,

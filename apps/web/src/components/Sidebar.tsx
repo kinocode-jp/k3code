@@ -1518,22 +1518,20 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       requestWorkspaceContentFocus();
     };
     const modalOpen = isAppModalPage(router.state.location.pathname);
-    const targetPathname = router.buildLocation({
-      to: "/$environmentId/$threadId",
-      params: buildThreadRouteParams(threadRef),
-    }).pathname;
-    if (
-      !modalOpen &&
-      routeThreadKey === threadKey &&
-      router.state.location.pathname === targetPathname
-    ) {
-      if (
-        !isMobile &&
-        usePaneStore.getState().focusOrFillEmptyPane({ kind: "server", threadRef })
-      ) {
-        focusPaneIfAllowed();
+    if (!modalOpen && routeThreadKey === threadKey) {
+      const targetPathname = router.buildLocation({
+        to: "/$environmentId/$threadId",
+        params: buildThreadRouteParams(threadRef),
+      }).pathname;
+      if (router.state.location.pathname === targetPathname) {
+        if (
+          !isMobile &&
+          usePaneStore.getState().focusOrFillEmptyPane({ kind: "server", threadRef })
+        ) {
+          focusPaneIfAllowed();
+        }
+        return Promise.resolve();
       }
-      return Promise.resolve();
     }
     if (modalOpen && !isMobile) {
       if (usePaneStore.getState().focusOrFillEmptyPane({ kind: "server", threadRef })) {
@@ -1592,20 +1590,17 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       setOpenMobile(false);
     }
     const modalOpen = isAppModalPage(router.state.location.pathname);
-    const targetPathname = router.buildLocation({
-      to: "/draft/$draftId",
-      params: { draftId },
-    }).pathname;
-    if (
-      !modalOpen &&
-      routeTarget?.kind === "draft" &&
-      routeTarget.draftId === draftId &&
-      router.state.location.pathname === targetPathname
-    ) {
-      if (!isMobile && usePaneStore.getState().focusOrFillEmptyPane({ kind: "draft", draftId })) {
-        requestWorkspaceContentFocus();
+    if (!modalOpen && routeTarget?.kind === "draft" && routeTarget.draftId === draftId) {
+      const targetPathname = router.buildLocation({
+        to: "/draft/$draftId",
+        params: { draftId },
+      }).pathname;
+      if (router.state.location.pathname === targetPathname) {
+        if (!isMobile && usePaneStore.getState().focusOrFillEmptyPane({ kind: "draft", draftId })) {
+          requestWorkspaceContentFocus();
+        }
+        return;
       }
-      return;
     }
     if (modalOpen && !isMobile) {
       if (usePaneStore.getState().focusOrFillEmptyPane({ kind: "draft", draftId })) {
