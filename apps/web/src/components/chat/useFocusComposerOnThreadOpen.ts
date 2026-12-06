@@ -25,13 +25,15 @@ export function useFocusComposerOnThreadOpen(
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers thread focus tracking while enabled and restores DOM focus only on thread entry or drawer toggles (not pane clicks)
   useEffect(() => {
+    if (!threadRef || !root) return;
+
     const prev = lastStateRef.current;
     const isInitialMount = !prev.everMounted;
     const threadChanged = prev.threadKey !== threadKey;
     const terminalChanged = prev.terminalOpen !== terminalOpen;
     lastStateRef.current = { threadKey, terminalOpen, everMounted: true };
 
-    if (!threadRef || !enabled || !root) return;
+    if (!enabled) return;
 
     const shouldRestoreFocus = isInitialMount || threadChanged || terminalChanged;
     let frame: number | undefined;
