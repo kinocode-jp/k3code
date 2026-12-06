@@ -360,7 +360,7 @@ function PaneLeafView({
 }) {
   const gt = useGT();
   const isActive = leaf.id === activePaneId;
-  const effectiveTarget = leaf.target ?? (!isMultiPane ? fallbackTarget : null);
+  const effectiveTarget = isMultiPane ? leaf.target : (fallbackTarget ?? leaf.target);
   const label = resolvePaneLabel(leaf, gt("Pane"));
   const headerDragCleanupRef = useRef<(() => void) | null>(null);
   const layoutVersion = `${rect.left.toFixed(4)}:${rect.top.toFixed(4)}:${rect.width.toFixed(4)}:${rect.height.toFixed(4)}`;
