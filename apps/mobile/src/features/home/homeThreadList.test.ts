@@ -7,7 +7,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { buildHomeProjectScopes, findHomeProjectScope } from "./homeThreadList";
 import { makeThreadShellFixture } from "../../test-fixtures";
-import { buildThreadListV2Items } from "../threads/threadListV2";
+import { buildThreadListV2Items, getThreadListV2OrderedSection } from "../threads/threadListV2";
 
 function makeProject(
   input: Partial<EnvironmentProject> & Pick<EnvironmentProject, "environmentId" | "id" | "title">,
@@ -221,5 +221,82 @@ describe("home project scopes", () => {
     expect(findHomeProjectScope(scopes, "environment-local:project-target")).toBe(targetScope);
     expect(findHomeProjectScope(scopes, "environment-local:missing")).toBeNull();
     expect(findHomeProjectScope(scopes, null)).toBeNull();
+  });
+
+  it("excludes bot projects from scopes and bot threads from non-search thread lists", () => {
+    const environmentId = EnvironmentId.make("environment-local");
+    const appProject = makeProject({
+      environmentId,
+      id: ProjectId.make("project-app"),
+      title: "App",
+    });
+    const botProject = makeProject({
+      environmentId,
+      id: ProjectId.make("project-bot-home"),
+      title: "Helper Bot",
+    });
+    const botProjectKeys = new Set([`${environmentId}:${botProject.id}`]);
+
+    const scopes = buildHomeProjectScopes({
+      projects: [appProject, botProject],
+      environmentId,
+      projectGroupingMode: "separate",
+      excludedProjectKeys: botProjectKeys,
+    });
+    expect(scopes.map((scope) => scope.title)).toEqual(["App"]);
+
+    const regularThread = makeThread({
+      environmentId,
+      projectId: appProject.id,
+      id: ThreadId.make("thread-regular"),
+      title: "Fix sidebar",
+    });
+    const botHomeThread = makeThread({
+      environmentId,
+      projectId: botProject.id,
+      id: ThreadId.make("thread-bot-home"),
+      title: "Helper Bot",
+    });
+    const botTaggedBase = makeThread({
+      environmentId,
+      projectId: appProject.id,
+      id: ThreadId.make("thread-bot-tagged"),
+      title: "Helper report",
+    });
+    const botTaggedThread: EnvironmentThreadShell = {
+      ...botTaggedBase,
+      source: { ...botTaggedBase.source, tags: ["bot:helper"] },
+    };
+
+    const regularList = buildThreadListV2Items({
+      threads: [regularThread, botHomeThread, botTaggedThread],
+      environmentId,
+      projectRefs: null,
+      searchQuery: "",
+      now: "2026-06-01T00:00:00.000Z",
+      botProjectKeys,
+    });
+    expect(regularList.items.map((item) => item.thread.id)).toEqual([regularThread.id]);
+
+    const searchList = buildThreadListV2Items({
+      threads: [regularThread, botHomeThread, botTaggedThread],
+      environmentId,
+      projectRefs: null,
+      searchQuery: "Helper",
+      now: "2026-06-01T00:00:00.000Z",
+      botProjectKeys,
+    });
+    expect(searchList.items.map((item) => item.thread.id).sort()).toEqual(
+      [botHomeThread.id, botTaggedThread.id].sort(),
+    );
+
+    const orderedActive = getThreadListV2OrderedSection({
+      threads: [regularThread, botHomeThread, botTaggedThread],
+      section: "active",
+      now: "2026-06-01T00:00:00.000Z",
+      botProjectKeys,
+      botEnvironmentIds: new Set([environmentId]),
+    });
+    expect(orderedActive.map((thread) => thread.id)).toEqual([regularThread.id]);
   });
 });

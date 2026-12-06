@@ -32,6 +32,43 @@ export function botIdOfTags(tags: ReadonlyArray<string> | undefined): BotId | nu
 }
 
 /**
+ * Whether a thread belongs to a bot, by its home project or its `bot:<id>` tag.
+ * When `botEnvironmentIds` is given, tag-only matches are limited to those environments so a
+ * linked environment whose bots are not rendered separately keeps its threads visible.
+ */
+export function isBotThread(
+  thread: {
+    readonly environmentId: string;
+    readonly projectId: string;
+    readonly source?: { readonly tags?: ReadonlyArray<string> | undefined } | undefined;
+  },
+  botProjectKeys?: ReadonlySet<string>,
+  botEnvironmentIds?: ReadonlySet<string>,
+): boolean {
+  if (
+    botProjectKeys !== undefined &&
+    botProjectKeys.has(`${thread.environmentId}:${thread.projectId}`)
+  ) {
+    return true;
+  }
+  if (botEnvironmentIds !== undefined && !botEnvironmentIds.has(thread.environmentId)) {
+    return false;
+  }
+  return botIdOfTags(thread.source?.tags) !== null;
+}
+
+/** Deterministic palette index for a bot id, shared across web and mobile so each bot keeps one icon. */
+export function botAvatarIndex(botId: string, count: number): number {
+  if (count <= 1) return 0;
+  let hash = 2166136261;
+  for (let index = 0; index < botId.length; index += 1) {
+    hash ^= botId.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 0) % count;
+}
+
+/**
  * Where a bot keeps its long-lived instructions. A bot's memory lives beside it in the same
  * folder on the server, one line per fact.
  */
