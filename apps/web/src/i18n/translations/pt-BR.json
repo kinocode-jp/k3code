@@ -3273,7 +3273,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "no computador que abriu esta página"]
+      "c": [
+        " ",
+        "no computador que abriu esta página"
+      ]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -3285,7 +3288,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "· quem executar recebe este acesso"]
+      "c": [
+        " ",
+        "· quem executar recebe este acesso"
+      ]
     }
   ],
   "c54cc9c75db9dc58": "Aprove apenas um login que você acabou de iniciar.",
@@ -13360,5 +13366,39 @@
   "ef05a5951ce6a667": "Sign in with browser",
   "49c478d0579a41f3": "Or enter API key",
   "3e8e26cb20638100": "Could not save the API service.",
-  "3a9237c9cb933eb6": "Editar e reenviar"
+  "3a9237c9cb933eb6": "Editar e reenviar",
+  "29565e32195d6ebd": "Não foi possível ativar",
+  "e12552bdbdc6b08b": "Fechado sem ativar",
+  "87e8a3a23758a94f": "Não foi possível ativar a automação da área de trabalho. Tente novamente.",
+  "00aa127b501bba0c": "{count, plural, one {{count} ação de automação de desktop executada} other {{count} ações de automação de desktop executadas}}",
+  "e94c381f534f05bc": "{count, plural, one {{count} ação de automação de desktop tentada} other {{count} ações de automação de desktop tentadas}}",
+  "a55f036514385249": "Automação da área de trabalho",
+  "68b6c2750a9180af": "Ativar a automação da área de trabalho?",
+  "860d8b4464f36ad4": "Permite que agentes inspecionem e operem aplicativos de desktop em segundo plano usando o cua-driver. Ao ativar pela primeira vez, o driver é baixado automaticamente (~30–70 MB). Você pode desativar a qualquer momento em Configurações → Simuladores.",
+  "a05e19e4a01abd18": "Permite que agentes inspecionem e operem aplicativos de desktop em segundo plano usando o cua-driver. Você pode desativar a qualquer momento em Configurações → Simuladores.",
+  "142da35f83f02223": "Apenas quem pode alterar configurações nesta máquina pode ativar ou recusar.",
+  "6ea9a964abbc4f5f": "Baixando e ativando…",
+  "d82173b642e9bcbe": "Ativando…",
+  "df0b13d74a5eae90": "Ativar",
+  "5f599a09c622e699": "Não foi possível ativar a automação da área de trabalho",
+  "47ae38af26ddc36e": "Não foi possível desativar a automação da área de trabalho",
+  "3961713661cb93cd": "Falha na verificação da automação da área de trabalho",
+  "fdb9a4bc6c2c2a28": "Verificação da automação da área de trabalho concluída",
+  "04f6fed7f9dede08": "Não foi possível remover o cua-driver",
+  "298ff7a5cf4e2568": "Indisponível",
+  "00d02c5dc3ef3e18": "SO não suportado",
+  "653783451ae3b365": "Baixando…",
+  "5be3259dc52851fc": [
+    "v",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    }
+  ],
+  "4d8b6c21ef2d02c6": "Erro",
+  "a9a80d7e4fb398b9": "Não instalado",
+  "8353a5e6d62c0135": "Permite que agentes operem apps da área de trabalho em segundo plano com cua-driver gerenciado (baixado na primeira ativação, sem telemetria). Agentes também podem solicitar isso em um tópico.",
+  "4ecbe85f7c82f1e3": "Verificar",
+  "db726e02c7f9bb66": "computer use cua driver área de trabalho apps segundo plano gui automação"
 }

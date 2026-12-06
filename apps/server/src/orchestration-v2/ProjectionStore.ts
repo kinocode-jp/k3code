@@ -801,7 +801,7 @@ export interface ProjectionStoreV2Shape {
     threadId: ThreadId,
     runId: RunId,
     nodeId: NodeId,
-    cardType: "secret_request" | "link_request",
+    cardType: "secret_request" | "link_request" | "computer_use_request",
   ) => Effect.Effect<
     ProjectionRecords<
       "runs" | "nodes" | "providerThreads" | "providerTurns" | "attempts" | "turnItems"
@@ -1324,6 +1324,7 @@ type ShellThreadRow = {
   readonly pending_request_payload_json: string | null;
   readonly pending_secret_request_payload_json: string | null;
   readonly pending_link_request_payload_json: string | null;
+  readonly pending_computer_use_request_payload_json: string | null;
   readonly latest_user_message_at: string | null;
   readonly latest_user_authored_message_at: string | null;
   readonly has_actionable_proposed_plan: number;
@@ -1860,7 +1861,12 @@ function pendingRuntimeRequestSummary(
 function secretRequestAsPendingInput(
   item: OrchestrationV2TurnItem | null,
 ): OrchestrationV2PendingRuntimeRequestSummary | null {
-  if ((item?.type !== "secret_request" && item?.type !== "link_request") || item.nodeId === null)
+  if (
+    (item?.type !== "secret_request" &&
+      item?.type !== "link_request" &&
+      item?.type !== "computer_use_request") ||
+    item.nodeId === null
+  )
     return null;
   return {
     id: RuntimeRequestId.make(item.id),
@@ -1881,7 +1887,8 @@ const waitsOnUser = (
   liveRunIds: ReadonlySet<RunId>,
   latestUserAuthoredMessageAt: DateTime.Utc | null,
 ) =>
-  (item.type === "link_request" && linkCardStillAsks(item, latestUserAuthoredMessageAt)) ||
+  ((item.type === "link_request" || item.type === "computer_use_request") &&
+    linkCardStillAsks(item, latestUserAuthoredMessageAt)) ||
   (item.type === "secret_request" && item.runId !== null && liveRunIds.has(item.runId));
 
 const linkCardStillAsks = (
@@ -8748,6 +8755,14 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
                 LIMIT 1
               ) AS pending_link_request_payload_json,
               (
+                SELECT cu.payload_json
+                FROM orchestration_v2_projection_turn_items cu
+                WHERE cu.thread_id = t.thread_id
+                  AND cu.type = 'computer_use_request' AND cu.status = 'waiting'
+                ORDER BY cu.updated_at DESC, cu.turn_item_id DESC
+                LIMIT 1
+              ) AS pending_computer_use_request_payload_json,
+              (
                 SELECT message.updated_at
                 FROM orchestration_v2_projection_messages message
                 WHERE message.thread_id = t.thread_id
@@ -9133,6 +9148,20 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
                       )
                   )
               )
+              AND NOT EXISTS (
+                SELECT 1 FROM orchestration_v2_projection_turn_items cu
+                WHERE cu.thread_id = t.thread_id
+                  AND cu.type = 'computer_use_request' AND cu.status = 'waiting'
+                  AND NOT EXISTS (
+                    SELECT 1 FROM orchestration_v2_projection_messages message
+                    WHERE message.thread_id = t.thread_id AND message.role = 'user'
+                      AND json_extract(message.payload_json, '$.createdBy') = 'user'
+                      AND NOT ${isIdleCompactionMessage("message")}
+                      AND message.updated_at > COALESCE(
+                        json_extract(cu.payload_json, '$.startedAt'), cu.updated_at
+                      )
+                  )
+              )
             ORDER BY t.updated_at ASC, t.thread_id ASC
           `;
             if (rows.length === 0) return [];
@@ -9308,11 +9337,15 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
           row.pending_link_request_payload_json === null
             ? null
             : yield* decodeTurnItemPayload(row.pending_link_request_payload_json),
+          row.pending_computer_use_request_payload_json === null
+            ? null
+            : yield* decodeTurnItemPayload(row.pending_computer_use_request_payload_json),
         ]
           .filter((item) => item !== null)
           .filter(
             (item) =>
-              item.type !== "link_request" || linkCardStillAsks(item, latestUserAuthoredMessageAt),
+              (item.type !== "link_request" && item.type !== "computer_use_request") ||
+              linkCardStillAsks(item, latestUserAuthoredMessageAt),
           );
         let pendingRuntimeRequest =
           row.pending_request_payload_json !== null
@@ -9794,6 +9827,10 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
             OR t.thread_id IN (
               SELECT link_request.thread_id FROM orchestration_v2_projection_turn_items link_request
               WHERE link_request.type = 'link_request' AND link_request.status = 'waiting'
+            )
+            OR t.thread_id IN (
+              SELECT cu_request.thread_id FROM orchestration_v2_projection_turn_items cu_request
+              WHERE cu_request.type = 'computer_use_request' AND cu_request.status = 'waiting'
             )
             OR t.thread_id IN (
               SELECT provider_thread.thread_id

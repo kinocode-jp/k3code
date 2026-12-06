@@ -3274,7 +3274,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "auf dem Computer, der diese Seite geöffnet hat"]
+      "c": [
+        " ",
+        "auf dem Computer, der diese Seite geöffnet hat"
+      ]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -3286,7 +3289,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "· wer es ausführt, erhält diesen Zugriff"]
+      "c": [
+        " ",
+        "· wer es ausführt, erhält diesen Zugriff"
+      ]
     }
   ],
   "c54cc9c75db9dc58": "Genehmige nur eine Anmeldung, die du gerade selbst gestartet hast.",
@@ -13363,5 +13369,39 @@
   "ef05a5951ce6a667": "Sign in with browser",
   "49c478d0579a41f3": "Or enter API key",
   "3e8e26cb20638100": "Could not save the API service.",
-  "3a9237c9cb933eb6": "Bearbeiten & erneut senden"
+  "3a9237c9cb933eb6": "Bearbeiten & erneut senden",
+  "29565e32195d6ebd": "Konnte nicht aktiviert werden",
+  "e12552bdbdc6b08b": "Ohne Aktivierung geschlossen",
+  "87e8a3a23758a94f": "Desktop-Automatisierung konnte nicht aktiviert werden. Versuche es erneut.",
+  "00aa127b501bba0c": "{count, plural, one {{count} Desktop-Automatisierungsaktion ausgeführt} other {{count} Desktop-Automatisierungsaktionen ausgeführt}}",
+  "e94c381f534f05bc": "{count, plural, one {{count} Desktop-Automatisierungsaktion versucht} other {{count} Desktop-Automatisierungsaktionen versucht}}",
+  "a55f036514385249": "Desktop-Automatisierung",
+  "68b6c2750a9180af": "Desktop-Automatisierung aktivieren?",
+  "860d8b4464f36ad4": "Ermöglicht Agenten, Desktop-Apps im Hintergrund mit cua-driver zu untersuchen und zu bedienen. Beim ersten Aktivieren wird der Treiber automatisch heruntergeladen (~30–70 MB). Du kannst dies jederzeit unter Einstellungen → Simulatoren deaktivieren.",
+  "a05e19e4a01abd18": "Ermöglicht Agenten, Desktop-Apps im Hintergrund mit cua-driver zu untersuchen und zu bedienen. Du kannst dies jederzeit unter Einstellungen → Simulatoren deaktivieren.",
+  "142da35f83f02223": "Nur jemand, der Einstellungen auf diesem Gerät ändern darf, kann dies aktivieren oder ablehnen.",
+  "6ea9a964abbc4f5f": "Wird heruntergeladen und aktiviert…",
+  "d82173b642e9bcbe": "Wird aktiviert…",
+  "df0b13d74a5eae90": "Aktivieren",
+  "5f599a09c622e699": "Desktop-Automatisierung konnte nicht aktiviert werden",
+  "47ae38af26ddc36e": "Desktop-Automatisierung konnte nicht deaktiviert werden",
+  "3961713661cb93cd": "Prüfung der Desktop-Automatisierung fehlgeschlagen",
+  "fdb9a4bc6c2c2a28": "Prüfung der Desktop-Automatisierung abgeschlossen",
+  "04f6fed7f9dede08": "cua-driver konnte nicht entfernt werden",
+  "298ff7a5cf4e2568": "Nicht verfügbar",
+  "00d02c5dc3ef3e18": "Nicht unterstütztes Betriebssystem",
+  "653783451ae3b365": "Wird heruntergeladen…",
+  "5be3259dc52851fc": [
+    "v",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    }
+  ],
+  "4d8b6c21ef2d02c6": "Fehler",
+  "a9a80d7e4fb398b9": "Nicht installiert",
+  "8353a5e6d62c0135": "Lässt Agenten Desktop-Apps mit verwaltetem cua-driver im Hintergrund bedienen (automatischer Download beim ersten Aktivieren, ohne Telemetrie). Agenten können dies auch im Thread anfordern.",
+  "4ecbe85f7c82f1e3": "Prüfen",
+  "db726e02c7f9bb66": "computer use cua driver desktop apps hintergrund gui automatisierung"
 }

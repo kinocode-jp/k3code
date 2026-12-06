@@ -52,6 +52,7 @@ import { previewBridge } from "~/components/preview/previewBridge";
 import { cn, randomUUID } from "~/lib/utils";
 import { useEnvironments, usePrimaryEnvironment } from "~/state/environments";
 import { deviceEnvironment, useDeviceState } from "~/state/device";
+import { computerUseEnvironment, useComputerUseState } from "~/state/computerUse";
 import { readEnvironmentScope, useEnvironmentScope } from "~/state/session";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { formatEnvironmentQueryError } from "~/state/query";
@@ -1796,10 +1797,202 @@ export function BrowserSettingsPanel({
   );
 }
 
+function DesktopAutomationSettings() {
+  const searchableSetting = useSearchableSetting();
+  const gt = useGT();
+  const m = useMessages();
+  const { scope, environment: selected } = useSettingsScope();
+  const connected = selected?.connection.phase === "connected" && selected.serverConfig !== null;
+  const environmentId = connected ? selected.environmentId : null;
+  const canConfigure = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
+  const projectScope = scope.kind === "project" || scope.kind === "checkout";
+  const managedPolicy = usePrimaryManagedPolicy();
+  const lockedByPolicy = managedPolicy?.lockedSettings.includes("enableComputerUse") === true;
+  const { state, loaded, error, refresh } = useComputerUseState(environmentId);
+  const setEnabledCmd = useAtomCommand(computerUseEnvironment.setEnabled, { reportFailure: false });
+  const uninstallCmd = useAtomCommand(computerUseEnvironment.uninstall, { reportFailure: false });
+  const diagnoseCmd = useAtomCommand(computerUseEnvironment.diagnose, { reportFailure: false });
+  const [pending, setPending] = useState<"enable" | "disable" | "check" | "uninstall" | null>(null);
+
+  const busy = pending !== null || state.installState === "installing";
+
+  const handleToggle = async (checked: boolean) => {
+    if (!environmentId || !readEnvironmentScope(environmentId, AuthSettingsWriteScope)) return;
+    setPending(checked ? "enable" : "disable");
+    const result = await setEnabledCmd({
+      environmentId,
+      input: { enabled: checked },
+    }).finally(() => {
+      setPending(null);
+    });
+    if (result._tag === "Failure") {
+      toastManager.add({
+        type: "error",
+        title: checked
+          ? gt("Could not enable Desktop Automation")
+          : gt("Could not disable Desktop Automation"),
+        description: formatEnvironmentQueryError(result.cause, m),
+      });
+    }
+  };
+
+  const handleDiagnose = async () => {
+    if (!environmentId || !readEnvironmentScope(environmentId, AuthSettingsWriteScope)) return;
+    setPending("check");
+    const result = await diagnoseCmd({
+      environmentId,
+      input: {},
+    }).finally(() => {
+      setPending(null);
+    });
+    if (result._tag === "Failure") {
+      toastManager.add({
+        type: "error",
+        title: gt("Desktop Automation check failed"),
+        description: formatEnvironmentQueryError(result.cause, m),
+      });
+    } else {
+      toastManager.add({
+        type: "success",
+        title: gt("Desktop Automation check completed"),
+      });
+    }
+  };
+
+  const handleUninstall = async () => {
+    if (!environmentId || !readEnvironmentScope(environmentId, AuthSettingsWriteScope)) return;
+    setPending("uninstall");
+    const result = await uninstallCmd({
+      environmentId,
+      input: {},
+    }).finally(() => {
+      setPending(null);
+    });
+    if (result._tag === "Failure") {
+      toastManager.add({
+        type: "error",
+        title: gt("Could not remove cua-driver"),
+        description: formatEnvironmentQueryError(result.cause, m),
+      });
+    }
+  };
+
+  const isDownloading =
+    state.installState === "installing" ||
+    (pending === "enable" && state.installState !== "installed");
+
+  const statusBadge =
+    error !== null && !loaded ? (
+      <Badge variant="outline">
+        <T>Unavailable</T>
+      </Badge>
+    ) : !state.supported && loaded ? (
+      <Badge variant="outline">
+        <T>Unsupported OS</T>
+      </Badge>
+    ) : isDownloading ? (
+      <Badge variant="secondary">
+        <T>Downloading…</T>
+      </Badge>
+    ) : state.installState === "installed" ? (
+      <Badge variant="secondary">
+        <T>
+          v<Var>{state.installedVersion ?? state.targetVersion}</Var>
+        </T>
+      </Badge>
+    ) : state.installState === "error" ? (
+      <Badge variant="error">
+        <T>Error</T>
+      </Badge>
+    ) : (
+      <Badge variant="outline">
+        <T>Not installed</T>
+      </Badge>
+    );
+
+  return (
+    <SettingsSection id="desktop-automation" title={gt("Desktop automation")}>
+      <SettingsRow
+        {...searchableSetting("desktop-automation")}
+        serverScoped
+        settingKeys={["enableComputerUse"]}
+        description={
+          <span className="flex flex-col gap-1">
+            <span>
+              <T>
+                Let agents operate desktop apps in the background with managed cua-driver
+                (auto-downloaded on first enable, telemetry off). Agents can also request this from
+                a thread.
+              </T>
+            </span>
+            {error !== null && !loaded ? (
+              <span className="text-destructive">{error}</span>
+            ) : state.lastError ? (
+              <span className="text-destructive">{state.lastError}</span>
+            ) : state.permissions?.guidance ? (
+              <span>{state.permissions.guidance}</span>
+            ) : null}
+          </span>
+        }
+        control={
+          <div className="flex items-center gap-2">
+            {statusBadge}
+            {error !== null && !loaded ? (
+              <Button type="button" size="xs" variant="outline" onClick={refresh}>
+                <T>Retry</T>
+              </Button>
+            ) : null}
+            {state.installState === "installed" ? (
+              <>
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="outline"
+                  disabled={!canConfigure || projectScope || !environmentId || busy}
+                  onClick={() => void handleDiagnose()}
+                >
+                  <T>Check</T>
+                </Button>
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="ghost"
+                  disabled={
+                    !canConfigure || projectScope || !environmentId || lockedByPolicy || busy
+                  }
+                  onClick={() => void handleUninstall()}
+                >
+                  <T>Remove</T>
+                </Button>
+              </>
+            ) : null}
+            <ScopedSwitch
+              settingKeys={["enableComputerUse"]}
+              checked={state.enabled}
+              disabled={
+                !canConfigure ||
+                projectScope ||
+                !loaded ||
+                !environmentId ||
+                !state.supported ||
+                lockedByPolicy ||
+                busy
+              }
+              aria-label={gt("Desktop automation")}
+              onCheckedChange={(checked) => void handleToggle(Boolean(checked))}
+            />
+          </div>
+        }
+      />
+    </SettingsSection>
+  );
+}
+
 export function DevicesSettingsPanel() {
   return (
     <SettingsPageContainer>
       <DeviceIntegrationSettings />
+      <DesktopAutomationSettings />
     </SettingsPageContainer>
   );
 }

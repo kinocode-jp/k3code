@@ -86,6 +86,7 @@ export type T3McpToolSummaryAction =
   | "ci-rerun"
   | "browser"
   | "device"
+  | "computer-use"
   | "html-preview"
   | "html-render"
   | "send-to-user";
@@ -350,6 +351,15 @@ const T3_MCP_TOOLS: Readonly<Record<string, T3McpToolDefinition>> = {
     "device",
   ),
   device_close: tool(["Close", "Closing", "Closed", "a device"], "device", "device"),
+  computer_use_status: tool(
+    ["Check", "Checking", "Checked", "desktop automation status"],
+    "computer-use",
+  ),
+  computer_use_request_enable: tool(
+    ["Request", "Requesting", "Requested", "enabling desktop automation"],
+    "computer-use",
+  ),
+  computer_use_call: tool(["Automate", "Automating", "Automated", "the desktop"], "computer-use"),
   run_scheduled_task_now: tool(
     ["Run", "Running", "Requested a run of", "a scheduled task"],
     "schedule-run",

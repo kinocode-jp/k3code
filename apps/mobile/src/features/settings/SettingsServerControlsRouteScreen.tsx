@@ -52,6 +52,7 @@ import { PullRequestGlyph } from "../pull-requests/pullRequestGlyphs";
 import { resolveDefaultThreadEnvironmentId } from "@t3tools/client-runtime/state/project-grouping";
 import { AutoSettleSettingsRows } from "./ThreadSettingsSections";
 import { supportsSharedSettingsSync } from "@t3tools/client-runtime/state/shared-settings";
+import { computerUseEnvironment, useComputerUseState } from "../../state/computerUse";
 
 type SettingsPage = "threads" | "source-control" | "worktrees" | "maintenance";
 
@@ -178,6 +179,113 @@ function planServerSettingsWrites(
       ? planMobileScopedSettingsPatch(others, projectSelected, othersPatch)
       : []),
   ];
+}
+
+function MobileDesktopAutomationSection(props: {
+  readonly environmentId: EnvironmentId | null;
+  readonly disabled: boolean;
+  readonly managedSubtitle: string;
+}) {
+  const gt = useGT();
+  const { state, loaded, error } = useComputerUseState(props.environmentId);
+  const setEnabledCmd = useAtomCommand(computerUseEnvironment.setEnabled, {
+    label: "toggle desktop automation",
+    reportFailure: false,
+  });
+  const uninstallCmd = useAtomCommand(computerUseEnvironment.uninstall, {
+    label: "remove cua-driver",
+    reportFailure: false,
+  });
+  const [busyAction, setBusyAction] = useState<"enable" | "disable" | "uninstall" | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+
+  if (props.environmentId === null) {
+    return (
+      <SettingsSection title={gt("Desktop automation")}>
+        <SettingsRow
+          icon="desktopcomputer"
+          label={gt("Desktop automation")}
+          value={gt("Select a single environment to configure desktop automation.")}
+          valuePosition="below"
+        />
+      </SettingsSection>
+    );
+  }
+
+  const isBusy = busyAction !== null || state.installState === "installing";
+  const subtitle =
+    actionError ??
+    (error !== null && !loaded
+      ? error
+      : !state.supported && loaded
+        ? gt("Desktop automation is not supported on this host OS.")
+        : state.installState === "installing" ||
+            (busyAction === "enable" && state.installState !== "installed")
+          ? gt("Downloading cua-driver…")
+          : state.lastError
+            ? state.lastError
+            : state.permissions?.guidance
+              ? state.permissions.guidance
+              : props.managedSubtitle);
+
+  const toggle = async (checked: boolean) => {
+    const envId = props.environmentId;
+    if (envId === null) return;
+    setBusyAction(checked ? "enable" : "disable");
+    setActionError(null);
+    const result = await setEnabledCmd({
+      environmentId: envId,
+      input: { enabled: checked },
+    }).finally(() => {
+      setBusyAction(null);
+    });
+    if (result._tag === "Failure") {
+      setActionError(
+        checked
+          ? gt("Could not enable Desktop Automation.")
+          : gt("Could not disable Desktop Automation."),
+      );
+    }
+  };
+
+  const remove = async () => {
+    const envId = props.environmentId;
+    if (envId === null) return;
+    setBusyAction("uninstall");
+    setActionError(null);
+    const result = await uninstallCmd({
+      environmentId: envId,
+      input: {},
+    }).finally(() => {
+      setBusyAction(null);
+    });
+    if (result._tag === "Failure") {
+      setActionError(gt("Could not remove cua-driver."));
+    }
+  };
+
+  return (
+    <SettingsSection title={gt("Desktop automation")}>
+      <SettingsSwitchRow
+        icon="desktopcomputer"
+        label={gt("Desktop automation")}
+        subtitle={subtitle}
+        value={state.enabled}
+        disabled={props.disabled || !loaded || !state.supported || isBusy}
+        onValueChange={(value) => void toggle(value)}
+      />
+      {state.installState === "installed" ? (
+        <SettingsRow
+          icon="trash"
+          label={gt("Remove cua-driver")}
+          value={gt("Uninstall the managed desktop automation binary from this host.")}
+          valuePosition="below"
+          disabled={props.disabled || isBusy}
+          onPress={() => void remove()}
+        />
+      ) : null}
+    </SettingsSection>
+  );
 }
 
 export function SettingsThreadsRouteScreen() {
@@ -453,6 +561,22 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                     onValueChange={(value) => write({ enableAgentBrowserAccess: value })}
                   />
                 </SettingsSection>
+                {projectSelected ? null : (
+                  <MobileDesktopAutomationSection
+                    environmentId={
+                      selectedTargets.length === 1
+                        ? (selectedTargets[0]?.environmentId ?? null)
+                        : null
+                    }
+                    disabled={disabledFor("enableComputerUse")}
+                    managedSubtitle={managedSubtitle(
+                      "enableComputerUse",
+                      gt(
+                        "Allow agents to inspect and operate desktop apps in the background using cua-driver.",
+                      ),
+                    )}
+                  />
+                )}
                 <AutoSettleSettingsRows write={write} pending={pendingWrites > 0} />
               </>
             ) : null}

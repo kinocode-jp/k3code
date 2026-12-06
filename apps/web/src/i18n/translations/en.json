@@ -3273,7 +3273,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "on the computer that opened this page"]
+      "c": [
+        " ",
+        "on the computer that opened this page"
+      ]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -3285,7 +3288,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "· whoever runs it gets this access"]
+      "c": [
+        " ",
+        "· whoever runs it gets this access"
+      ]
     }
   ],
   "c54cc9c75db9dc58": "Only approve a sign-in you just started.",
@@ -13379,5 +13385,39 @@
   "ef05a5951ce6a667": "Sign in with browser",
   "49c478d0579a41f3": "Or enter API key",
   "3e8e26cb20638100": "Could not save the API service.",
-  "3a9237c9cb933eb6": "Edit & resend"
+  "3a9237c9cb933eb6": "Edit & resend",
+  "29565e32195d6ebd": "Could not enable",
+  "e12552bdbdc6b08b": "Closed without enabling",
+  "87e8a3a23758a94f": "Could not enable Desktop Automation. Try again.",
+  "00aa127b501bba0c": "{count, plural, one {Ran {count} desktop automation action} other {Ran {count} desktop automation actions}}",
+  "e94c381f534f05bc": "{count, plural, one {Tried {count} desktop automation action} other {Tried {count} desktop automation actions}}",
+  "a55f036514385249": "Desktop automation",
+  "68b6c2750a9180af": "Enable Desktop Automation?",
+  "860d8b4464f36ad4": "Allows agents to inspect and operate desktop apps in the background using cua-driver. First-time enable downloads the driver automatically (~30–70 MB). You can turn it off anytime in Settings → Simulators.",
+  "a05e19e4a01abd18": "Allows agents to inspect and operate desktop apps in the background using cua-driver. You can turn it off anytime in Settings → Simulators.",
+  "142da35f83f02223": "Only someone who can change settings on this machine can enable or decline it.",
+  "6ea9a964abbc4f5f": "Downloading & enabling…",
+  "d82173b642e9bcbe": "Enabling…",
+  "df0b13d74a5eae90": "Enable",
+  "5f599a09c622e699": "Could not enable Desktop Automation",
+  "47ae38af26ddc36e": "Could not disable Desktop Automation",
+  "3961713661cb93cd": "Desktop Automation check failed",
+  "fdb9a4bc6c2c2a28": "Desktop Automation check completed",
+  "04f6fed7f9dede08": "Could not remove cua-driver",
+  "298ff7a5cf4e2568": "Unavailable",
+  "00d02c5dc3ef3e18": "Unsupported OS",
+  "653783451ae3b365": "Downloading…",
+  "5be3259dc52851fc": [
+    "v",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    }
+  ],
+  "4d8b6c21ef2d02c6": "Error",
+  "a9a80d7e4fb398b9": "Not installed",
+  "8353a5e6d62c0135": "Let agents operate desktop apps in the background with managed cua-driver (auto-downloaded on first enable, telemetry off). Agents can also request this from a thread.",
+  "4ecbe85f7c82f1e3": "Check",
+  "db726e02c7f9bb66": "computer use cua driver desktop apps background gui automation"
 }

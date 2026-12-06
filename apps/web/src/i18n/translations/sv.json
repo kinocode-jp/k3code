@@ -3273,7 +3273,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "på datorn som öppnade den här sidan"]
+      "c": [
+        " ",
+        "på datorn som öppnade den här sidan"
+      ]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -3285,7 +3288,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "· den som kör den får den här åtkomsten"]
+      "c": [
+        " ",
+        "· den som kör den får den här åtkomsten"
+      ]
     }
   ],
   "c54cc9c75db9dc58": "Godkänn bara en inloggning som du själv precis har startat.",
@@ -13368,5 +13374,39 @@
   "ef05a5951ce6a667": "Sign in with browser",
   "49c478d0579a41f3": "Or enter API key",
   "3e8e26cb20638100": "Could not save the API service.",
-  "3a9237c9cb933eb6": "Redigera och skicka igen"
+  "3a9237c9cb933eb6": "Redigera och skicka igen",
+  "29565e32195d6ebd": "Kunde inte aktivera",
+  "e12552bdbdc6b08b": "Stängd utan aktivering",
+  "87e8a3a23758a94f": "Kunde inte aktivera skrivbordsautomatisering. Försök igen.",
+  "00aa127b501bba0c": "{count, plural, one {Körde {count} skrivbordsautomatiseringsåtgärd} other {Körde {count} skrivbordsautomatiseringsåtgärder}}",
+  "e94c381f534f05bc": "{count, plural, one {Försökte köra {count} skrivbordsautomatiseringsåtgärd} other {Försökte köra {count} skrivbordsautomatiseringsåtgärder}}",
+  "a55f036514385249": "Skrivbordsautomatisering",
+  "68b6c2750a9180af": "Aktivera skrivbordsautomatisering?",
+  "860d8b4464f36ad4": "Tillåter agenter att inspektera och styra skrivbordsappar i bakgrunden med cua-driver. Vid första aktiveringen laddas drivrutinen ned automatiskt (~30–70 MB). Du kan stänga av detta när som helst i Inställningar → Simulatorer.",
+  "a05e19e4a01abd18": "Tillåter agenter att inspektera och styra skrivbordsappar i bakgrunden med cua-driver. Du kan stänga av detta när som helst i Inställningar → Simulatorer.",
+  "142da35f83f02223": "Endast någon som kan ändra inställningar på den här datorn kan aktivera eller avböja.",
+  "6ea9a964abbc4f5f": "Laddar ner och aktiverar…",
+  "d82173b642e9bcbe": "Aktiverar…",
+  "df0b13d74a5eae90": "Aktivera",
+  "5f599a09c622e699": "Kunde inte aktivera skrivbordsautomatisering",
+  "47ae38af26ddc36e": "Kunde inte inaktivera skrivbordsautomatisering",
+  "3961713661cb93cd": "Kontroll av skrivbordsautomatisering misslyckades",
+  "fdb9a4bc6c2c2a28": "Kontroll av skrivbordsautomatisering slutförd",
+  "04f6fed7f9dede08": "Kunde inte ta bort cua-driver",
+  "298ff7a5cf4e2568": "Inte tillgänglig",
+  "00d02c5dc3ef3e18": "OS stöds inte",
+  "653783451ae3b365": "Laddar ner…",
+  "5be3259dc52851fc": [
+    "v",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    }
+  ],
+  "4d8b6c21ef2d02c6": "Fel",
+  "a9a80d7e4fb398b9": "Inte installerad",
+  "8353a5e6d62c0135": "Låter agenter styra skrivbordsappar i bakgrunden med hanterad cua-driver (hämtas automatiskt vid första aktivering, utan telemetri). Agenter kan också begära detta i en tråd.",
+  "4ecbe85f7c82f1e3": "Kontrollera",
+  "db726e02c7f9bb66": "computer use cua driver skrivbord appar bakgrund gui automatisering"
 }

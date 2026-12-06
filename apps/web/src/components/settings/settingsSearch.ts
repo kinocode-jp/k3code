@@ -1229,6 +1229,13 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("simulator support xcode android studio sdk avd runtime")],
   },
   {
+    id: "desktop-automation",
+    title: msg("Desktop automation"),
+    to: "/settings/devices",
+    targetId: "desktop-automation",
+    searchTerms: [msg("computer use cua driver desktop apps background gui automation")],
+  },
+  {
     id: "browser-profiles",
     title: msg("Browser profiles"),
     to: "/settings/browser",

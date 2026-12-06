@@ -3273,7 +3273,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "en el ordenador que abrió esta página"]
+      "c": [
+        " ",
+        "en el ordenador que abrió esta página"
+      ]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -3285,7 +3288,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "· quien lo ejecute obtiene este acceso"]
+      "c": [
+        " ",
+        "· quien lo ejecute obtiene este acceso"
+      ]
     }
   ],
   "c54cc9c75db9dc58": "Aprueba solo un inicio de sesión que acabes de iniciar.",
@@ -13355,5 +13361,39 @@
   "ef05a5951ce6a667": "Sign in with browser",
   "49c478d0579a41f3": "Or enter API key",
   "3e8e26cb20638100": "Could not save the API service.",
-  "3a9237c9cb933eb6": "Editar y reenviar"
+  "3a9237c9cb933eb6": "Editar y reenviar",
+  "29565e32195d6ebd": "No se pudo activar",
+  "e12552bdbdc6b08b": "Cerrado sin activar",
+  "87e8a3a23758a94f": "No se pudo activar la automatización de escritorio. Inténtalo de nuevo.",
+  "00aa127b501bba0c": "{count, plural, one {Se ejecutó {count} acción de automatización de escritorio} other {Se ejecutaron {count} acciones de automatización de escritorio}}",
+  "e94c381f534f05bc": "{count, plural, one {Se intentó {count} acción de automatización de escritorio} other {Se intentaron {count} acciones de automatización de escritorio}}",
+  "a55f036514385249": "Automatización de escritorio",
+  "68b6c2750a9180af": "¿Activar la automatización de escritorio?",
+  "860d8b4464f36ad4": "Permite a los agentes inspeccionar y operar aplicaciones de escritorio en segundo plano usando cua-driver. Al activarlo por primera vez, el controlador se descarga automáticamente (~30–70 MB). Puedes desactivarlo en cualquier momento en Configuración → Simuladores.",
+  "a05e19e4a01abd18": "Permite a los agentes inspeccionar y operar aplicaciones de escritorio en segundo plano usando cua-driver. Puedes desactivarlo en cualquier momento en Configuración → Simuladores.",
+  "142da35f83f02223": "Solo alguien que pueda cambiar la configuración de esta máquina puede activarlo o rechazarlo.",
+  "6ea9a964abbc4f5f": "Descargando y activando…",
+  "d82173b642e9bcbe": "Activando…",
+  "df0b13d74a5eae90": "Activar",
+  "5f599a09c622e699": "No se pudo activar la automatización de escritorio",
+  "47ae38af26ddc36e": "No se pudo desactivar la automatización de escritorio",
+  "3961713661cb93cd": "Falló la comprobación de la automatización de escritorio",
+  "fdb9a4bc6c2c2a28": "Comprobación de la automatización de escritorio completada",
+  "04f6fed7f9dede08": "No se pudo eliminar cua-driver",
+  "298ff7a5cf4e2568": "No disponible",
+  "00d02c5dc3ef3e18": "SO no compatible",
+  "653783451ae3b365": "Descargando…",
+  "5be3259dc52851fc": [
+    "v",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    }
+  ],
+  "4d8b6c21ef2d02c6": "Error",
+  "a9a80d7e4fb398b9": "No instalado",
+  "8353a5e6d62c0135": "Permite a los agentes operar apps de escritorio en segundo plano con cua-driver gestionado (descarga automática al activar, sin telemetría). Los agentes también pueden solicitarlo desde un hilo.",
+  "4ecbe85f7c82f1e3": "Comprobar",
+  "db726e02c7f9bb66": "computer use cua driver escritorio aplicaciones segundo plano gui automatización"
 }

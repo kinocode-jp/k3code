@@ -3273,7 +3273,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "sur l’ordinateur qui a ouvert cette page"]
+      "c": [
+        " ",
+        "sur l’ordinateur qui a ouvert cette page"
+      ]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -3285,7 +3288,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "· quiconque l’exécute obtient cet accès"]
+      "c": [
+        " ",
+        "· quiconque l’exécute obtient cet accès"
+      ]
     }
   ],
   "c54cc9c75db9dc58": "N’approuvez qu’une connexion que vous venez de lancer.",
@@ -13360,5 +13366,39 @@
   "ef05a5951ce6a667": "Sign in with browser",
   "49c478d0579a41f3": "Or enter API key",
   "3e8e26cb20638100": "Could not save the API service.",
-  "3a9237c9cb933eb6": "Modifier et renvoyer"
+  "3a9237c9cb933eb6": "Modifier et renvoyer",
+  "29565e32195d6ebd": "Impossible d’activer",
+  "e12552bdbdc6b08b": "Fermé sans activer",
+  "87e8a3a23758a94f": "Impossible d’activer l’automatisation du bureau. Réessayez.",
+  "00aa127b501bba0c": "{count, plural, one {{count} action d'automatisation de bureau exécutée} other {{count} actions d'automatisation de bureau exécutées}}",
+  "e94c381f534f05bc": "{count, plural, one {{count} action d'automatisation de bureau tentée} other {{count} actions d'automatisation de bureau tentées}}",
+  "a55f036514385249": "Automatisation du bureau",
+  "68b6c2750a9180af": "Activer l’automatisation du bureau ?",
+  "860d8b4464f36ad4": "Autorise les agents à inspecter et piloter des applications de bureau en arrière-plan à l'aide de cua-driver. La première activation télécharge automatiquement le pilote (~30–70 Mo). Vous pouvez le désactiver à tout moment dans Paramètres → Simulateurs.",
+  "a05e19e4a01abd18": "Autorise les agents à inspecter et piloter des applications de bureau en arrière-plan à l'aide de cua-driver. Vous pouvez le désactiver à tout moment dans Paramètres → Simulateurs.",
+  "142da35f83f02223": "Seule une personne autorisée à modifier les paramètres de cette machine peut l’activer ou le refuser.",
+  "6ea9a964abbc4f5f": "Téléchargement et activation…",
+  "d82173b642e9bcbe": "Activation…",
+  "df0b13d74a5eae90": "Activer",
+  "5f599a09c622e699": "Impossible d’activer l’automatisation du bureau",
+  "47ae38af26ddc36e": "Impossible de désactiver l’automatisation du bureau",
+  "3961713661cb93cd": "Échec de la vérification de l’automatisation du bureau",
+  "fdb9a4bc6c2c2a28": "Vérification de l’automatisation du bureau terminée",
+  "04f6fed7f9dede08": "Impossible de supprimer cua-driver",
+  "298ff7a5cf4e2568": "Indisponible",
+  "00d02c5dc3ef3e18": "OS non pris en charge",
+  "653783451ae3b365": "Téléchargement…",
+  "5be3259dc52851fc": [
+    "v",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    }
+  ],
+  "4d8b6c21ef2d02c6": "Erreur",
+  "a9a80d7e4fb398b9": "Non installé",
+  "8353a5e6d62c0135": "Permet aux agents de piloter les apps de bureau en arrière-plan via cua-driver géré (téléchargé à la première activation, sans télémétrie). Les agents peuvent aussi le demander depuis un fil.",
+  "4ecbe85f7c82f1e3": "Vérifier",
+  "db726e02c7f9bb66": "computer use cua driver bureau applications arrière-plan gui automatisation"
 }
