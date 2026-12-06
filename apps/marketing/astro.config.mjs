@@ -9,12 +9,11 @@ import { LOCALES } from "./src/i18n/locales.ts";
 delete process.env.VP_RUN_NODE_CLIENT_PATH;
 
 export default defineConfig({
-  site: "https://t3.codes",
-  // Vercel 308s `/path/` to `/path` (see vercel.ts), so every internal link and canonical uses one form.
+  site: process.env.SITE_URL ?? "https://k3code.kinocode.jp",
   trailingSlash: "never",
-  // English stays unprefixed at `/`; see src/i18n/locales.ts for each locale's URL segment.
+  // Japanese stays unprefixed at `/`; see src/i18n/locales.ts for each locale's URL segment.
   i18n: {
-    defaultLocale: "en",
+    defaultLocale: "ja",
     locales: LOCALES.map(({ code, path }) =>
       !path || path === code ? code : { path, codes: [code] },
     ),

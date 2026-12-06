@@ -1,0 +1,20 @@
+{
+  "name": "k3code-lp",
+  "account_id": "572e6c5788b1f121c845e5c96756ae2c",
+  "compatibility_date": "2026-05-15",
+  "workers_dev": true,
+  "routes": [
+    {
+      "pattern": "k3code.kinocode.jp",
+      "custom_domain": true,
+    },
+  ],
+  "assets": {
+    "directory": "./dist",
+    "not_found_handling": "404-page",
+    "html_handling": "drop-trailing-slash",
+  },
+  "observability": {
+    "enabled": true,
+  },
+}

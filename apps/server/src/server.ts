@@ -938,13 +938,8 @@ const layerMakeRoutes = Layer.mergeAll(
   Layer.provide(RemoteDelegation.layer.pipe(Layer.provide(ProjectionStoreV2.layer))),
   // Links agents ask for: shown in a thread from /mcp, answered over WebSocket.
   Layer.provide(
-    Layer.mergeAll(
-      PeerLinkRequests.layer,
-      ComputerUseRequests.layer,
-    ).pipe(
-      Layer.provideMerge(
-        ComputerUseService.layer.pipe(Layer.provide(ComputerUseToolchain.layer)),
-      ),
+    Layer.mergeAll(PeerLinkRequests.layer, ComputerUseRequests.layer).pipe(
+      Layer.provideMerge(ComputerUseService.layer.pipe(Layer.provide(ComputerUseToolchain.layer))),
     ),
   ),
   // Share the service so HTTP/WS clients single-flight reads and invalidate each other's cached patches.
