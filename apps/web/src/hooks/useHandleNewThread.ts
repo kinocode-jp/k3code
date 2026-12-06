@@ -32,6 +32,7 @@ import {
   type ProjectGroupingSettings,
 } from "@t3tools/client-runtime/state/project-grouping";
 import { resolveNewThreadEnvMode, resolveProjectSettings } from "@t3tools/shared/projectSettings";
+import { useBotProjectKeys } from "../state/bots";
 import {
   readProjects,
   readThreadShell,
@@ -571,7 +572,14 @@ export function useHandleNewThread() {
         : useComposerDraftStore.getState().getDraftSession(routeTarget.draftId)
       : null,
   );
-  const projects = useProjects();
+  const allProjects = useProjects();
+  const botProjectKeys = useBotProjectKeys();
+  const projects =
+    botProjectKeys.size === 0
+      ? allProjects
+      : allProjects.filter(
+          (project) => !botProjectKeys.has(`${project.environmentId}:${project.id}`),
+        );
   const handleNewThread = useNewThreadHandler();
   const groupingSettings = useClientSettings(selectProjectGroupingSettings);
   const defaultProjectRef = resolveDefaultProjectRef(

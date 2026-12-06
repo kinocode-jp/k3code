@@ -12,12 +12,20 @@ import {
   useEnvironmentIdentities,
   usePrimaryEnvironmentId,
 } from "../state/environments";
+import { useBotSidebarScope } from "../state/bots";
 import { useDelegatedUnderParent, useProjects, useQuietThreadShells } from "../state/entities";
 import { legacyProjectCwdPreferenceKey, useUiStateStore } from "../uiStateStore";
 import { useClientSettings } from "./useSettings";
 
 export function useSidebarProjectGroups() {
-  const projects = useProjects();
+  const allProjects = useProjects();
+  const { botProjectKeys, botEnvironmentIds } = useBotSidebarScope();
+  const projects =
+    botProjectKeys.size === 0
+      ? allProjects
+      : allProjects.filter(
+          (project) => !botProjectKeys.has(`${project.environmentId}:${project.id}`),
+        );
   // Activity order lags a running thread's streaming ticks until its next
   // real change; reading every tick re-rendered the whole sidebar with it.
   const threads = useQuietThreadShells();
@@ -58,5 +66,12 @@ export function useSidebarProjectGroups() {
     },
     resolve,
   );
-  return sortSidebarV2ProjectGroups(unsortedGroups, threads, sortOrder, delegatedUnderParent);
+  return sortSidebarV2ProjectGroups(
+    unsortedGroups,
+    threads,
+    sortOrder,
+    delegatedUnderParent,
+    botProjectKeys,
+    botEnvironmentIds,
+  );
 }

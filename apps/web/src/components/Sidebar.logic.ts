@@ -19,6 +19,7 @@ import {
 } from "@t3tools/client-runtime/state/thread-search";
 import { foldSearchQuery, rankSearchItems, scoreThreadSearch } from "@t3tools/shared/paletteSearch";
 import {
+  isBotThread,
   type ContextMenuItem,
   type EnvironmentId,
   type ResolvedKeybindingsConfig,
@@ -597,15 +598,19 @@ export async function deleteSelectedThreadEntries<
 export function filterSidebarV2VisibleThreads<
   T extends Pick<SidebarThreadSummary, "archivedAt" | "environmentId" | "id" | "lineage"> & {
     projectId: string;
+    source?: { readonly tags?: ReadonlyArray<string> | undefined } | undefined;
   },
 >(
   threads: readonly T[],
   scopedProjectKeys: ReadonlySet<string> | null,
   delegatedUnderParent: ReadonlySet<string>,
+  botProjectKeys?: ReadonlySet<string>,
+  botEnvironmentIds?: ReadonlySet<string>,
 ): T[] {
   return threads.filter(
     (thread) =>
       thread.archivedAt === null &&
+      !isBotThread(thread, botProjectKeys, botEnvironmentIds) &&
       !isShownUnderParent(
         { environmentId: thread.environmentId, threadId: thread.id },
         thread.lineage,
@@ -1458,16 +1463,26 @@ export function sortLogicalProjectsForSidebar<
 export function sortSidebarV2ProjectGroups<
   TProject extends LogicalSidebarProject,
   TThread extends ScopedSidebarThread &
-    Pick<SidebarThreadSummary, "environmentId" | "id" | "lineage">,
+    Pick<SidebarThreadSummary, "environmentId" | "id" | "lineage"> & {
+      source?: { readonly tags?: ReadonlyArray<string> | undefined } | undefined;
+    },
 >(
   projects: readonly TProject[],
   threads: readonly TThread[],
   sortOrder: SidebarProjectSortOrder,
   delegatedUnderParent: ReadonlySet<string>,
+  botProjectKeys?: ReadonlySet<string>,
+  botEnvironmentIds?: ReadonlySet<string>,
 ): TProject[] {
   return sortLogicalProjectsForSidebar(
     projects,
-    filterSidebarV2VisibleThreads(threads, null, delegatedUnderParent),
+    filterSidebarV2VisibleThreads(
+      threads,
+      null,
+      delegatedUnderParent,
+      botProjectKeys,
+      botEnvironmentIds,
+    ),
     sortOrder,
   );
 }

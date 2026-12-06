@@ -105,6 +105,8 @@ import { holdLaunchSplashForHomeRows, settleLaunchSplashHomeRows } from "./home-
 import { useWorkspaceTabs } from "../layout/workspace/WorkspaceTabsContext";
 import { ThreadListFilters } from "./ThreadListFilters";
 import { deriveHomeEmptyState } from "./home-empty-state";
+import { MobileBotsSection } from "../bots/MobileBotsSection";
+import { useBotSidebarScope } from "../bots/useBots";
 import { J3OpsSummaryBanner } from "../j3/J3OpsSummaryBanner";
 
 interface HomeScreenProps {
@@ -324,6 +326,8 @@ export function HomeScreen(props: HomeScreenProps) {
   });
 
   const { projects, selectedEnvironmentId, projectGroupingMode } = props;
+  const botsEnvironmentId = selectedEnvironmentId ?? props.environments[0]?.environmentId ?? null;
+  const { bots, botProjectKeys, botEnvironmentIds } = useBotSidebarScope(botsEnvironmentId);
   const projectScopes = useMemo(
     () =>
       buildHomeProjectScopes(
@@ -331,10 +335,11 @@ export function HomeScreen(props: HomeScreenProps) {
           projects,
           environmentId: selectedEnvironmentId,
           projectGroupingMode,
+          excludedProjectKeys: botProjectKeys,
         },
         m,
       ),
-    [projects, selectedEnvironmentId, projectGroupingMode, m],
+    [projects, selectedEnvironmentId, projectGroupingMode, botProjectKeys, m],
   );
   const hasSearchQuery = props.searchQuery.trim().length > 0;
   const projectByKey = (() => {
@@ -435,6 +440,8 @@ export function HomeScreen(props: HomeScreenProps) {
     pinReorderEnvironmentIds,
     activeReorderEnvironmentIds,
     queuedThreadKeys,
+    botProjectKeys,
+    botEnvironmentIds,
     settledLimit: settledVisibleCount,
     now,
     pendingOrder,
@@ -448,6 +455,8 @@ export function HomeScreen(props: HomeScreenProps) {
   const settledBulkActions = useSettledShelfBulkActions({
     threads: threadListV2Layout.settledThreads,
     scopes: settledScopes,
+    botProjectKeys,
+    botEnvironmentIds,
   });
   // Called as `props.onSelectThread(...)`, the compiler would cache this handler on the whole
   // props object, which is new on every render of Home's parent.
@@ -630,7 +639,8 @@ export function HomeScreen(props: HomeScreenProps) {
   const hasAnyThreads =
     props.threads.some((thread) => thread.archivedAt === null) ||
     props.pendingTasks.length > 0 ||
-    threadListV2Layout.settledCount > 0;
+    threadListV2Layout.settledCount > 0 ||
+    bots.length > 0;
   // A hidden list gets no layout, so it never reports its rows as laid out.
   const hasRowsToLayOut = props.visible && hasAnyThreads && threadListV2Items.length > 0;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- holds the native launch splash, which is outside React, until the rows are gone or this list unmounts; a layout effect runs before the splash hides in this commit
@@ -642,7 +652,10 @@ export function HomeScreen(props: HomeScreenProps) {
       ? null
       : (props.savedConnectionsById[props.selectedEnvironmentId]?.environmentLabel ??
         "this environment");
-  const emptyState = deriveHomeEmptyState(props.catalogState, props.projects.length, m);
+  const nonBotProjectCount = props.projects.filter(
+    (project) => !botProjectKeys.has(scopedProjectKey(project.environmentId, project.id)),
+  ).length;
+  const emptyState = deriveHomeEmptyState(props.catalogState, nonBotProjectCount, m);
 
   if (!hasAnyThreads) {
     return (
@@ -722,6 +735,14 @@ export function HomeScreen(props: HomeScreenProps) {
         threads={props.threads}
         selectedEnvironmentId={props.selectedEnvironmentId}
       />
+      {!hasSearchQuery ? (
+        <MobileBotsSection
+          environmentId={botsEnvironmentId}
+          threads={props.threads}
+          selectedThreadKey={selectedThreadKey}
+          onSelectThread={selectThread}
+        />
+      ) : null}
     </>
   );
 
@@ -766,7 +787,11 @@ export function HomeScreen(props: HomeScreenProps) {
       />
     );
 
-  if (Platform.OS === "android" && threadListV2Items.length === 0) {
+  if (
+    Platform.OS === "android" &&
+    threadListV2Items.length === 0 &&
+    (hasSearchQuery || bots.length === 0)
+  ) {
     return (
       <ScreenContent surface="screen">
         <View

@@ -1,5 +1,5 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import type { EnvironmentId } from "@t3tools/contracts";
+import { isBotThread, type EnvironmentId } from "@t3tools/contracts";
 import {
   type OlderSettledScope,
   readAllOlderSettledThreads,
@@ -28,6 +28,8 @@ import {
 export function useSettledShelfBulkActions(input: {
   readonly threads: ReadonlyArray<EnvironmentThreadShell>;
   readonly scopes: ReadonlyArray<OlderSettledScope>;
+  readonly botProjectKeys?: ReadonlySet<string>;
+  readonly botEnvironmentIds?: ReadonlySet<string>;
 }) {
   const executeAction = useThreadActionExecutor();
   const loadPage = useAtomQueryRunner(orchestrationEnvironment.olderSettledThreads, {
@@ -77,6 +79,12 @@ export function useSettledShelfBulkActions(input: {
       scopes,
       currentOf: (ref) => loaded.get(scopedThreadKey(ref.environmentId, ref.threadId)) ?? null,
       now: new Date().toISOString(),
+      isExcluded: (thread) =>
+        isBotThread(
+          thread,
+          latestInput.current.botProjectKeys,
+          latestInput.current.botEnvironmentIds,
+        ),
     }).filter((thread) => !queued.has(`${thread.environmentId}:${thread.id}`));
     const threads = all.filter((thread) => connected.has(thread.environmentId));
     const leftOut =

@@ -1,16 +1,19 @@
 import { type RuntimeRequestId, type ScopedThreadRef } from "@t3tools/contracts";
 import { markdownProseDirection, textDirection } from "~/textDirection";
 import { useGT } from "gt-react";
-import { memo, use, useEffect, useEffectEvent, useRef, useState } from "react";
+import { memo, use, useEffect, useEffectEvent, useState } from "react";
 import { BackgroundThreadContext } from "./backgroundThread";
-import { useStableCallback } from "~/hooks/useStableCallback";
 import { type PendingUserInput } from "../../session-logic";
-import type { PendingUserInputDraftAnswer } from "@t3tools/client-runtime/state/pending-user-input";
+import {
+  resolvePendingUserInputAnswer,
+  type PendingUserInputDraftAnswer,
+} from "@t3tools/client-runtime/state/pending-user-input";
 import { derivePendingUserInputProgress } from "../../pendingUserInput";
 import { CheckboxMark } from "../ui/checkbox";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import { Kbd } from "../ui/kbd";
 import { cn } from "~/lib/utils";
+import { isEditableFocused } from "~/lib/editableFocus";
 import { isInSideChatPane } from "~/lib/sideChatPane";
 import { ComposerBanner } from "./ComposerBanner";
 import ChatMarkdown from "../ChatMarkdown";
@@ -24,8 +27,22 @@ interface PendingUserInputPanelProps {
   answers: Record<string, PendingUserInputDraftAnswer>;
   questionIndex: number;
   onToggleOption: (questionId: string, optionValue: string) => void;
-  onAdvance: () => void;
+  onSelectQuestionIndex: (questionIndex: number) => void;
   onDismiss: (requestId: RuntimeRequestId) => void;
+}
+
+function formatPendingAnswerSummary(
+  question: PendingUserInput["questions"][number],
+  draft: PendingUserInputDraftAnswer | undefined,
+): string | null {
+  const answer = resolvePendingUserInputAnswer(question, draft);
+  if (answer === null) return null;
+  const optionLabel = (value: string) =>
+    question.options.find((option) => (option.value ?? option.label) === value)?.label ?? value;
+  if (typeof answer === "string") {
+    return answer.trim().length === 0 ? null : optionLabel(answer);
+  }
+  return answer.length === 0 ? null : answer.map(optionLabel).join(", ");
 }
 
 export const ComposerPendingUserInputPanel = memo(function ComposerPendingUserInputPanel({
@@ -37,7 +54,7 @@ export const ComposerPendingUserInputPanel = memo(function ComposerPendingUserIn
   answers,
   questionIndex,
   onToggleOption,
-  onAdvance,
+  onSelectQuestionIndex,
   onDismiss,
 }: PendingUserInputPanelProps) {
   if (pendingUserInputs.length === 0) return null;
@@ -55,7 +72,7 @@ export const ComposerPendingUserInputPanel = memo(function ComposerPendingUserIn
       answers={answers}
       questionIndex={questionIndex}
       onToggleOption={onToggleOption}
-      onAdvance={onAdvance}
+      onSelectQuestionIndex={onSelectQuestionIndex}
       onDismiss={onDismiss}
     />
   );
@@ -70,7 +87,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
   answers,
   questionIndex,
   onToggleOption,
-  onAdvance,
+  onSelectQuestionIndex,
   onDismiss,
 }: {
   prompt: PendingUserInput;
@@ -81,19 +98,13 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
   answers: Record<string, PendingUserInputDraftAnswer>;
   questionIndex: number;
   onToggleOption: (questionId: string, optionValue: string) => void;
-  onAdvance: () => void;
+  onSelectQuestionIndex: (questionIndex: number) => void;
   onDismiss: (requestId: RuntimeRequestId) => void;
 }) {
   const gt = useGT();
   // Message-mode requests remain answerable after their provider turn ends.
   const canRespond = prompt.responseCapability !== "not_resumable";
   const responseDisabled = disabled || isResponding || !canRespond;
-  const autoAdvanceTimerRef = useRef<number | null>(null);
-  const advance = useStableCallback(onAdvance);
-  const [optimisticSingleSelect, setOptimisticSingleSelect] = useState<{
-    questionId: string;
-    optionValue: string;
-  } | null>(null);
   const [collapsedQuestionId, setCollapsedQuestionId] = useState<string | null>(null);
   // Keep question identity stable for its shortcut listener.
   const progress = derivePendingUserInputProgress(prompt.questions, answers, questionIndex);
@@ -104,46 +115,15 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
     (option) =>
       !customAnswerActive && progress.selectedOptionValues.includes(option.value ?? option.label),
   );
+  const questionSummaries = prompt.questions.map((question) =>
+    formatPendingAnswerSummary(question, answers[question.id]),
+  );
+  const activeQuestionSummary = questionSummaries[progress.questionIndex] ?? null;
   const isCollapsed = collapsedQuestionId !== null && collapsedQuestionId === activeQuestion?.id;
-
-  if (
-    optimisticSingleSelect &&
-    activeQuestion &&
-    !activeQuestion.multiSelect &&
-    (optimisticSingleSelect.questionId !== activeQuestion.id ||
-      (!customAnswerActive &&
-        progress.selectedOptionValues.includes(optimisticSingleSelect.optionValue)))
-  ) {
-    setOptimisticSingleSelect(null);
-  }
-
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clears the auto-advance timer when the question changes, input is disabled, or the panel unmounts
-  useEffect(() => {
-    const clearAutoAdvance = () => {
-      if (autoAdvanceTimerRef.current !== null) {
-        window.clearTimeout(autoAdvanceTimerRef.current);
-        autoAdvanceTimerRef.current = null;
-      }
-    };
-    if (disabled || activeQuestion?.id === undefined) clearAutoAdvance();
-    return clearAutoAdvance;
-  }, [activeQuestion?.id, disabled]);
 
   const handleOptionSelection = (questionId: string, optionValue: string) => {
     if (disabled || isResponding) return;
-    if (activeQuestion?.multiSelect) {
-      onToggleOption(questionId, optionValue);
-      return;
-    }
-    setOptimisticSingleSelect({ questionId, optionValue });
     onToggleOption(questionId, optionValue);
-    if (autoAdvanceTimerRef.current !== null) {
-      window.clearTimeout(autoAdvanceTimerRef.current);
-    }
-    autoAdvanceTimerRef.current = window.setTimeout(() => {
-      autoAdvanceTimerRef.current = null;
-      advance();
-    }, 200);
   };
 
   const selectOptionFromShortcut = useEffectEvent(handleOptionSelection);
@@ -155,14 +135,11 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
     const handler = (event: globalThis.KeyboardEvent) => {
       if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
       const target = event.target;
-      if (isInSideChatPane(target)) return;
-      if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) {
-        return;
-      }
+      if (isInSideChatPane(target) || isEditableFocused(target)) return;
       if (
         target instanceof HTMLElement &&
         target.closest(
-          'select, [contenteditable]:not([contenteditable="false"]), [role="dialog"], [aria-modal="true"], [role="menu"], [role="combobox"], [data-slot$="popup"]',
+          '[role="dialog"], [aria-modal="true"], [role="menu"], [role="combobox"], [data-slot$="popup"]',
         )
       ) {
         return;
@@ -174,6 +151,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
       const option = activeQuestion.options[optionIndex];
       if (!option) return;
       event.preventDefault();
+      if (event.repeat) return;
       selectOptionFromShortcut(activeQuestion.id, option.value ?? option.label);
     };
     document.addEventListener("keydown", handler);
@@ -194,6 +172,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
       .join(" "),
   );
   const questionTextAlign = promptDirection === "rtl" ? "text-right" : "text-left";
+  const collapsedPreviewText = activeQuestionSummary ?? activeQuestion.question;
 
   return (
     <Collapsible
@@ -215,7 +194,10 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
       >
         <ComposerBanner.Content>
           <span
-            className={cn("min-w-0 truncate text-muted-foreground", isCollapsed && "max-w-1/2")}
+            className={cn(
+              "min-w-0 text-muted-foreground",
+              isCollapsed ? "max-w-1/2 truncate" : "wrap-anywhere",
+            )}
             dir={textDirection(activeQuestion.header)}
           >
             {activeQuestion.header}
@@ -225,9 +207,9 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
               <ComposerBanner.Separator />
               <span
                 className={cn("min-w-0 flex-1 truncate text-secondary-label", questionTextAlign)}
-                dir={markdownProseDirection(activeQuestion.question)}
+                dir={markdownProseDirection(collapsedPreviewText)}
               >
-                {activeQuestion.question}
+                {collapsedPreviewText}
               </span>
             </>
           ) : null}
@@ -235,7 +217,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
         <ComposerBanner.Actions className="gap-0">
           {prompt.questions.length > 1 ? (
             <ComposerBanner.Count>
-              {questionIndex + 1}/{prompt.questions.length}
+              {progress.questionIndex + 1}/{prompt.questions.length}
             </ComposerBanner.Count>
           ) : null}
           <ComposerBanner.ToggleIcon expanded={!isCollapsed} />
@@ -264,6 +246,57 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
       <CollapsiblePanel>
         <ComposerBanner.Scroll>
           <ComposerBanner.Body className="ps-6 pe-4 pb-1 wrap-anywhere sm:ps-5.5">
+            {prompt.questions.length > 1 ? (
+              <div className="mb-2 flex flex-wrap gap-1.5" data-pending-user-input-steps="true">
+                {prompt.questions.map((question, index) => {
+                  const summary = questionSummaries[index] ?? null;
+                  const isActive = index === progress.questionIndex;
+                  return (
+                    <button
+                      key={question.id}
+                      type="button"
+                      aria-current={isActive ? "step" : undefined}
+                      disabled={isResponding}
+                      onClick={() => {
+                        onSelectQuestionIndex(index);
+                      }}
+                      className={cn(
+                        "inline-flex max-w-full items-center gap-1.5 rounded-md border px-2 py-0.5 text-2xs transition-colors outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-primary/40",
+                        isActive
+                          ? "border-primary/45 bg-primary/10 text-foreground"
+                          : summary !== null
+                            ? "border-border/70 bg-muted/40 text-foreground/85 hover:bg-muted/65"
+                            : "border-border/50 bg-transparent text-muted-foreground hover:bg-muted/30",
+                        isResponding ? "cursor-not-allowed opacity-50" : "cursor-pointer",
+                      )}
+                    >
+                      <span className="shrink-0 font-medium tabular-nums text-muted-foreground">
+                        {index + 1}.
+                      </span>
+                      <span
+                        className="max-w-28 shrink-0 truncate font-medium"
+                        dir={textDirection(question.header)}
+                      >
+                        {question.header}
+                      </span>
+                      {summary !== null ? (
+                        <>
+                          <span aria-hidden className="shrink-0 text-muted-foreground/50">
+                            ·
+                          </span>
+                          <span
+                            className="min-w-0 max-w-44 truncate text-foreground"
+                            dir={textDirection(summary)}
+                          >
+                            {summary}
+                          </span>
+                        </>
+                      ) : null}
+                    </button>
+                  );
+                })}
+              </div>
+            ) : null}
             <ChatMarkdown
               text={activeQuestion.question}
               cwd={cwd}
@@ -275,15 +308,13 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
             <div className="-ms-2 mt-1.5 sm:-ms-1.5">
               {activeQuestion.options.map((option, index) => {
                 const optionValue = option.value ?? option.label;
-                const isOptimisticallySelected =
-                  optimisticSingleSelect?.questionId === activeQuestion.id &&
-                  optimisticSingleSelect.optionValue === optionValue;
-                const isSelected =
-                  isOptimisticallySelected || draftSelectedOptions?.[index] === true;
+                const isSelected = draftSelectedOptions?.[index] === true;
                 const className = cn(
                   questionTextAlign,
-                  "group flex w-full items-start gap-2.5 rounded-md bg-transparent py-1.5 ps-2 sm:ps-1.5 outline-none transition-colors duration-150 focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-primary/25",
-                  isSelected ? "text-foreground" : "text-foreground/70 hover:bg-muted/30",
+                  "group flex w-full items-start gap-2.5 rounded-md py-1.5 ps-2 sm:ps-1.5 outline-none transition-colors duration-150 focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-primary/25",
+                  isSelected
+                    ? "bg-primary/10 text-foreground"
+                    : "bg-transparent text-foreground/70 hover:bg-muted/30",
                   (disabled || isResponding) && "opacity-50 cursor-not-allowed",
                   !disabled && !isResponding && "cursor-pointer",
                 );
@@ -317,7 +348,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
                     ) : null}
                   </>
                 );
-                // The preview sits outside the button: it can hold links, and a click on a single-select option advances.
+                // The preview sits outside the button so links inside it remain clickable.
                 return (
                   <div key={`${activeQuestion.id}:${optionValue}`}>
                     <button
@@ -351,8 +382,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
   );
 });
 
-// Drawn with ui/radio-group's look instead of using its Radio: Radio only checks inside a
-// RadioGroup, whose arrow keys select options and would trip the single-select auto-advance.
+// Drawn with ui/radio-group's look instead of using its Radio, so arrow keys stay free for the composer.
 function OptionRadio({ checked }: { checked: boolean }) {
   return (
     <span

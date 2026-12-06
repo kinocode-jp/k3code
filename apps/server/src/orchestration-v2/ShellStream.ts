@@ -12,6 +12,7 @@ import type {
   ThreadId,
 } from "@t3tools/contracts";
 import {
+  botIdOfTags,
   isListedThreadLineage,
   isLiveSubagentShell,
   isOlderSettledThreadShell,
@@ -180,7 +181,11 @@ function buildActiveShellSnapshot(input: {
 type ShellTrimRow = Pick<
   OrchestrationV2ThreadShell,
   "id" | "projectId" | "lineage" | "settledOverride" | "settledAt"
-> & { readonly hasRemoteTasks?: boolean };
+> & {
+  readonly tags?: ReadonlyArray<string> | undefined;
+  readonly isBotTagged?: boolean | undefined;
+  readonly hasRemoteTasks?: boolean;
+};
 
 /**
  * What a subscriber's trims read across every active row. Computed from full shells or from the
@@ -210,6 +215,8 @@ function shellTrimFacts(rows: ReadonlyArray<ShellTrimRow>): ShellTrimFacts {
       if (row.lineage.parentThreadId) subagentParentIds.add(row.lineage.parentThreadId);
     } else if (
       isListedThreadLineage(row.lineage) &&
+      row.isBotTagged !== true &&
+      botIdOfTags(row.tags) === null &&
       row.settledOverride === "settled" &&
       row.settledAt !== null
     ) {

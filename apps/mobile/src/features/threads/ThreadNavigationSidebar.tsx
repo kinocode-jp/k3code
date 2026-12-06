@@ -82,6 +82,8 @@ import {
 } from "./threadListV2";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
 import { NativeScrollView } from "../../native/NativeScrollViewMarker";
+import { MobileBotsSection } from "../bots/MobileBotsSection";
+import { useBotSidebarScope } from "../bots/useBots";
 import { J3OpsSummaryBanner } from "../j3/J3OpsSummaryBanner";
 
 type SidebarListItem =
@@ -178,6 +180,10 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
           )
         ? [options.selectedEnvironmentId]
         : [];
+  const botsEnvironmentId =
+    options.selectedEnvironmentId ?? workspaceEnvironments[0]?.environmentId ?? null;
+  const { bots, botProjectKeys, botEnvironmentIds } = useBotSidebarScope(botsEnvironmentId);
+  const isSearching = props.searchQuery.trim().length > 0;
   const projectScopes = useMemo(
     () =>
       buildHomeProjectScopes(
@@ -185,10 +191,17 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
           projects,
           environmentId: options.selectedEnvironmentId,
           projectGroupingMode: options.projectGroupingMode,
+          excludedProjectKeys: botProjectKeys,
         },
         messages,
       ),
-    [projects, options.selectedEnvironmentId, options.projectGroupingMode, messages],
+    [
+      projects,
+      options.selectedEnvironmentId,
+      options.projectGroupingMode,
+      botProjectKeys,
+      messages,
+    ],
   );
   const projectFilterOptions = pickableProjectGroups(
     sortHomeProjectScopes({
@@ -293,6 +306,8 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     pinReorderEnvironmentIds,
     activeReorderEnvironmentIds,
     queuedThreadKeys,
+    botProjectKeys,
+    botEnvironmentIds,
     settledLimit: settledVisibleCount,
     now,
     pendingOrder,
@@ -306,6 +321,8 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
   const settledBulkActions = useSettledShelfBulkActions({
     threads: threadListV2Layout.settledThreads,
     scopes: settledScopes,
+    botProjectKeys,
+    botEnvironmentIds,
   });
   const listItems: readonly SidebarListItem[] =
     settledShelfExpanded && threadListV2Layout.hiddenSettledCount > 0
@@ -657,11 +674,21 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
                 showsVerticalScrollIndicator={false}
                 style={styles.threadList}
                 ListHeaderComponent={
-                  <J3OpsSummaryBanner
-                    threads={launchingThreads}
-                    selectedEnvironmentId={options.selectedEnvironmentId}
-                    compact
-                  />
+                  <>
+                    <J3OpsSummaryBanner
+                      threads={launchingThreads}
+                      selectedEnvironmentId={options.selectedEnvironmentId}
+                      compact
+                    />
+                    {!isSearching ? (
+                      <MobileBotsSection
+                        environmentId={botsEnvironmentId}
+                        threads={launchingThreads}
+                        selectedThreadKey={selectedThreadKey}
+                        onSelectThread={handleSelectThread}
+                      />
+                    ) : null}
+                  </>
                 }
                 ListEmptyComponent={listEmpty}
               />
@@ -687,7 +714,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
           overflow: "hidden",
         }}
       >
-        {listItems.length === 0 ? (
+        {listItems.length === 0 && (isSearching || bots.length === 0) ? (
           <View className="flex-1 items-center justify-center">{listEmpty}</View>
         ) : (
           <SwipeableScrollGateProvider enabled={swipeEnabled}>
@@ -717,11 +744,21 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
                 showsVerticalScrollIndicator={false}
                 style={styles.threadList}
                 ListHeaderComponent={
-                  <J3OpsSummaryBanner
-                    threads={launchingThreads}
-                    selectedEnvironmentId={options.selectedEnvironmentId}
-                    compact
-                  />
+                  <>
+                    <J3OpsSummaryBanner
+                      threads={launchingThreads}
+                      selectedEnvironmentId={options.selectedEnvironmentId}
+                      compact
+                    />
+                    {!isSearching ? (
+                      <MobileBotsSection
+                        environmentId={botsEnvironmentId}
+                        threads={launchingThreads}
+                        selectedThreadKey={selectedThreadKey}
+                        onSelectThread={handleSelectThread}
+                      />
+                    ) : null}
+                  </>
                 }
                 ListEmptyComponent={listEmpty}
               />
