@@ -4,6 +4,10 @@ import remarkParse from "remark-parse";
 import remarkGfm from "remark-gfm";
 import { remarkKeepWindowsProsePaths } from "@t3tools/shared/markdownWindowsPaths";
 import {
+  isBareLink,
+  remarkEndAutolinksAtScriptPunctuation,
+} from "@t3tools/shared/markdownScriptPunctuationAutolinks";
+import {
   absoluteFilePathMatches,
   inlineCodeFilePathCandidate,
   parseMarkdownFileLink,
@@ -20,16 +24,22 @@ interface MarkdownEdit {
   readonly content: string;
 }
 
+/** remark-parse omits one initial BOM from its source offsets, so they index the text after it. */
+export function splitLeadingBom(markdown: string): readonly [bom: string, source: string] {
+  return markdown.startsWith("\uFEFF") ? ["\uFEFF", markdown.slice(1)] : ["", markdown];
+}
+
 function applyMarkdownEdits(markdown: string, edits: MarkdownEdit[]): string {
   if (edits.length === 0) return markdown;
-  const parts: string[] = [];
+  const [bom, source] = splitLeadingBom(markdown);
+  const parts: string[] = [bom];
   let offset = 0;
   // AST traversal emits disjoint edits in source order.
   for (const edit of edits) {
-    parts.push(markdown.slice(offset, edit.start), edit.content);
+    parts.push(source.slice(offset, edit.start), edit.content);
     offset = edit.end;
   }
-  parts.push(markdown.slice(offset));
+  parts.push(source.slice(offset));
   return parts.join("");
 }
 
@@ -83,7 +93,9 @@ function attribute(tag: string, name: string): string | null {
 }
 
 function markdownDestination(url: string): string {
-  return `<${url.replace(/&/g, "\\&").replace(/</g, "%3C").replace(/>/g, "%3E").replace(/\|/g, "%7C").replace(/\n/g, "")}>`;
+  const normalized = url.replace(/[\r\n]/g, "");
+  const escaped = normalized.replace(/&/g, isWindowsAbsolutePath(normalized) ? "&amp;" : "\\&");
+  return `<${escaped.replace(/</g, "%3C").replace(/>/g, "%3E").replace(/\|/g, "%7C")}>`;
 }
 
 const ANCHOR_TAG = /^<\/?a[\s/>]/i;
@@ -325,7 +337,9 @@ export function withReferenceDefinitions(
 }
 
 // Start only at the beginning of a backtick run to avoid retrying every suffix.
-const INLINE_CODE_SPAN = /(?<!`)`+([^`\r\n]+)`+/g;
+const INLINE_CODE_SPAN = /(?<!`)`+([^`]+)(?=`)/g;
+const INLINE_CODE_LINE_ENDING = /\r\n|[\r\n]/g;
+const INLINE_CODE_SOURCE_CONTINUATION = /(?:\r\n|[\r\n])(?:[ \t]*>[ \t]?)*/g;
 
 // The native regex stops at whitespace; the shared classifier decides paths with spaces.
 function isInlineCodeFileLink(code: string, fileLink: RegExp): boolean {
@@ -345,7 +359,9 @@ function transformNativeMarkdown(
   let linkFiles = false;
   if (fileLink) {
     for (const [, code] of markdown.matchAll(INLINE_CODE_SPAN)) {
-      if (isInlineCodeFileLink(code!.trim(), fileLink)) {
+      if (
+        isInlineCodeFileLink(code!.replace(INLINE_CODE_SOURCE_CONTINUATION, " ").trim(), fileLink)
+      ) {
         linkFiles = true;
         break;
       }
@@ -353,6 +369,7 @@ function transformNativeMarkdown(
   }
   const linkProseFiles = fileLink !== undefined && absoluteFilePathMatches(markdown).length > 0;
   if (!linkFiles && !linkProseFiles && !breakTables) return markdown;
+  const [, source] = splitLeadingBom(markdown);
   const edits: MarkdownEdit[] = [];
   const fileEdits: MarkdownEdit[] = [];
   let rewritesPipe = false;
@@ -360,14 +377,15 @@ function transformNativeMarkdown(
     if (linkFiles && node.type === "inlineCode") {
       const start = node.position?.start.offset;
       const end = node.position?.end.offset;
-      const escaped = node.value.replace(/[\\[\]&]/g, "\\$&");
+      const code = node.value.replace(INLINE_CODE_LINE_ENDING, " ");
+      const escaped = code.replace(/[\\[\]&|]/g, "\\$&");
       if (
         start !== undefined &&
         end !== undefined &&
         fileLink !== undefined &&
-        isInlineCodeFileLink(node.value, fileLink) &&
-        parseMarkdownFileLink(node.value) !== null &&
-        !/[<>]/.test(node.value)
+        isInlineCodeFileLink(code, fileLink) &&
+        parseMarkdownFileLink(code) !== null &&
+        !/[<>]/.test(code)
       ) {
         const edit = {
           start,
@@ -376,7 +394,7 @@ function transformNativeMarkdown(
         };
         edits.push(edit);
         fileEdits.push(edit);
-        if (node.value.includes("|")) rewritesPipe = true;
+        if (code.includes("|")) rewritesPipe = true;
       }
     } else if (
       linkProseFiles &&
@@ -384,7 +402,7 @@ function transformNativeMarkdown(
       node.position?.start.offset !== undefined
     ) {
       const start = node.position.start.offset;
-      const raw = markdown.slice(start, node.position.end.offset);
+      const raw = source.slice(start, node.position.end.offset);
       for (const { index, path } of absoluteFilePathMatches(raw)) {
         // Source offsets stay valid for paths whose own text needs no Markdown decoding.
         if (raw !== node.value && /[\\&]/.test(path)) continue;
@@ -409,10 +427,10 @@ function transformNativeMarkdown(
           previous.position?.end.line === start.line - 1
         ) {
           let lineStart = start.offset;
-          while (lineStart > 0 && !/[\r\n]/.test(markdown[lineStart - 1]!)) lineStart -= 1;
+          while (lineStart > 0 && !/[\r\n]/.test(source[lineStart - 1]!)) lineStart -= 1;
           // Replace only the container prefix, leaving cell edits disjoint from the table break.
           const [, header = "", , ending = "\n", markers = ""] =
-            /^([ \t>]*)([^\r\n]*)(\r\n|\r|\n)([ \t>]*)/.exec(markdown.slice(lineStart)) ?? [];
+            /^([ \t>]*)([^\r\n]*)(\r\n|\r|\n)([ \t>]*)/.exec(source.slice(lineStart)) ?? [];
           edits.push({
             start: lineStart,
             end: lineStart + header.length,
@@ -464,12 +482,13 @@ interface DestinationToken {
 /**
  * Markdown reads `C:\work\.t3` as `C:\work.t3`. Web keeps authored Windows destinations
  * literally (see `remarkKeepWindowsPaths` in shared), so escape their backslashes to give
- * both parsers here the same path. `\&` stays an escape, as `markdownWithHtml` emits it.
+ * both parsers here the same path.
  * Expects authored Markdown: already escaped output would be escaped twice.
  */
 function markdownWithWindowsPathDestinations(markdown: string): string {
   // Skips the extra parse for the common message that has no Windows destination.
   if (!WINDOWS_DESTINATION.test(markdown)) return markdown;
+  const [, source] = splitLeadingBom(markdown);
   const edits: MarkdownEdit[] = [];
   function record(
     this: { resume(): string; sliceSerialize(token: DestinationToken): string },
@@ -481,9 +500,9 @@ function markdownWithWindowsPathDestinations(markdown: string): string {
       return;
     const start = token.start.offset;
     const end = token.end.offset;
-    const escaped = authored.replace(/\\(?!&)/g, "\\\\");
+    const escaped = authored.replaceAll("\\", "\\\\");
     // A bare destination ends at an unescaped `)`, so wrap it to keep `\)` inside.
-    const angled = markdown[start - 1] === "<";
+    const angled = source[start - 1] === "<";
     edits.push({ start, end, content: angled ? escaped : `<${escaped}>` });
   }
   unified()
@@ -498,9 +517,61 @@ function markdownWithWindowsPathDestinations(markdown: string): string {
   return applyMarkdownEdits(markdown, edits);
 }
 
+const autolinkParser = unified()
+  .use(remarkParse)
+  .use(remarkGfm)
+  .use(remarkKeepWindowsProsePaths)
+  .use(remarkEndAutolinksAtScriptPunctuation);
+
+// md4c links a bare URL only between whitespace and ASCII punctuation; ASCII neighbors it already handles.
+const blocksNativeAutolink = (character: string | undefined) =>
+  character !== undefined && /[^\0-\x7f\s]/u.test(character);
+
+/**
+ * Wraps bare URLs that touch CJK text or full-width punctuation as `<url>` so md4c links them,
+ * ending each where web does.
+ */
+export function markdownWithNativeAutolinks(markdown: string): string {
+  if (!/[^\0-\x7f]/u.test(markdown) || !/https?:\/\//i.test(markdown)) return markdown;
+  const [, source] = splitLeadingBom(markdown);
+  const edits: MarkdownEdit[] = [];
+  const visit = (node: MarkdownNode) => {
+    if (node.type === "link") {
+      const label = node.children.length === 1 ? node.children[0] : undefined;
+      const start = node.position?.start.offset;
+      const end = node.position?.end.offset;
+      if (
+        label?.type === "text" &&
+        label.value === node.url &&
+        /^https?:\/\/[^\s<>\\]+$/i.test(node.url) &&
+        start !== undefined &&
+        end !== undefined &&
+        isBareLink(node, source) &&
+        (blocksNativeAutolink(source[start - 1]) || blocksNativeAutolink(source[end]))
+      ) {
+        edits.push({ start, end, content: `<${node.url}>` });
+      }
+      return;
+    }
+    // md4c may read `$`, `\(` or `\[` as math when math rendering is on, and a URL inside math is not a link.
+    const inlineBlock =
+      node.type === "paragraph" || node.type === "heading" || node.type === "tableCell";
+    if (
+      inlineBlock &&
+      /\$|\\[([]/.test(source.slice(node.position?.start.offset, node.position?.end.offset))
+    )
+      return;
+    if (node.type !== "linkReference" && "children" in node) node.children.forEach(visit);
+  };
+  visit(autolinkParser.runSync(autolinkParser.parse(source), source));
+  return applyMarkdownEdits(markdown, edits);
+}
+
 // HTML wrappers can expose Markdown that wasn't in the first AST, so normalize them first.
 export function markdownForNativeParsing(markdown: string): string {
-  return markdownWithWindowsPathDestinations(markdownWithHtml(markdown));
+  return markdownWithNativeAutolinks(
+    markdownWithWindowsPathDestinations(markdownWithHtml(markdown)),
+  );
 }
 
 export function parseMarkdownDocument(markdown: string): Root {
