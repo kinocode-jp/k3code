@@ -10,6 +10,8 @@ import { useEffect, useState } from "react";
 import ChatView from "./ChatView";
 import { BackgroundThreadContext, HiddenThreadContext } from "./chat/backgroundThread";
 import { SidebarInset } from "./ui/sidebar";
+import { selectIsMultiPane, usePaneStore } from "../panes/paneStore";
+import { findPaneByTargetKey, paneTargetKey, type PaneId } from "../panes/paneTree.logic";
 import { useComposerDraftStore } from "../composerDraftStore";
 import { useSidebarPendingFileDropStore } from "../sidebarPendingFileDropStore";
 import {
@@ -51,14 +53,21 @@ export function useOpenThreadFamily(threadRef: ScopedThreadRef | null, missing: 
  * promotion runs in the draft store; this only follows the redirect it leaves behind.
  * `background` keeps the thread mounted, inert and in place under Settings or Usage.
  */
-export function ThreadRouteView({
+export function ThreadPaneContent({
   target,
   background = false,
+  hidden = background,
+  paneId,
 }: {
   target: ThreadRouteTarget;
   background?: boolean;
+  hidden?: boolean;
+  paneId?: PaneId;
 }) {
   const navigate = useNavigate();
+  const isMultiPane = usePaneStore(selectIsMultiPane);
+  const isManagedMultiPane = paneId !== undefined && isMultiPane;
+  const isInactivePane = paneId !== undefined && background && !hidden;
   const draftId = target.kind === "draft" ? target.draftId : null;
   const draftSession = useComposerDraftStore((store) =>
     draftId === null ? null : store.getDraftSession(draftId),
@@ -140,7 +149,7 @@ export function ThreadRouteView({
   });
   const environmentHasAnyThreads = environmentThreadRefs.length > 0 || environmentHasDraftThreads;
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clears pending file drops and navigates the router home once a server thread is confirmed missing
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clears pending file drops and updates the router or pane once a server thread is confirmed missing
   useEffect(() => {
     if (target.kind !== "server" || !bootstrapComplete) {
       return;
@@ -148,11 +157,78 @@ export function ThreadRouteView({
     if (renderState === "missing") {
       const { clearPendingFileDropsForThread } = useSidebarPendingFileDropStore.getState();
       clearPendingFileDropsForThread(target.threadRef);
+      if (isManagedMultiPane && paneId !== undefined) {
+        usePaneStore.getState().promotePaneTarget(paneId, null);
+        return;
+      }
       if (environmentHasAnyThreads && !background) {
         void navigate({ to: "/", replace: true });
       }
     }
-  }, [background, bootstrapComplete, environmentHasAnyThreads, navigate, renderState, target]);
+  }, [
+    background,
+    bootstrapComplete,
+    environmentHasAnyThreads,
+    isManagedMultiPane,
+    navigate,
+    paneId,
+    renderState,
+    target,
+  ]);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- promotes or clears a multi-pane slot when its draft promotes/disappears or its thread becomes hidden without collapsing other panes
+  useEffect(() => {
+    if (!isManagedMultiPane || paneId === undefined) return;
+    if (target.kind === "draft") {
+      if (
+        draftSession &&
+        hiddenKeys.has(
+          threadKey({ environmentId: draftSession.environmentId, threadId: draftSession.threadId }),
+        )
+      ) {
+        usePaneStore.getState().promotePaneTarget(paneId, null);
+        return;
+      }
+      if (draftSession === null && draftRedirect) {
+        if (hiddenKeys.has(threadKey(draftRedirect))) {
+          usePaneStore.getState().promotePaneTarget(paneId, null);
+        } else if (isInactivePane) {
+          const promotedTarget: ThreadRouteTarget = {
+            kind: "server",
+            threadRef: draftRedirect,
+          };
+          const paneState = usePaneStore.getState();
+          const promotedKey = paneTargetKey(promotedTarget);
+          const existingOwner = promotedKey
+            ? findPaneByTargetKey(paneState.root, promotedKey)
+            : null;
+          if (existingOwner && existingOwner.id !== paneId) {
+            paneState.promotePaneTarget(paneId, null);
+          } else {
+            paneState.promotePaneTarget(paneId, promotedTarget);
+          }
+        }
+      } else if (draftSession === null && !draftRedirect) {
+        usePaneStore.getState().promotePaneTarget(paneId, null);
+      }
+      return;
+    }
+    if (hiddenByTagFilter || (offShellBlocked && bootstrapComplete && unlistedThread !== null)) {
+      usePaneStore.getState().promotePaneTarget(paneId, null);
+    }
+  }, [
+    bootstrapComplete,
+    draftRedirect,
+    draftSession,
+    hiddenByTagFilter,
+    hiddenKeys,
+    isInactivePane,
+    isManagedMultiPane,
+    offShellBlocked,
+    paneId,
+    target.kind,
+    unlistedThread,
+  ]);
 
   let view: React.ReactNode = null;
   let redirect: React.ReactNode = null;
@@ -164,7 +240,7 @@ export function ThreadRouteView({
       )
     ) {
       // A draft whose thread is already live and hidden (mid-promotion): never mount it.
-      redirect = <Navigate to="/" replace />;
+      if (!isManagedMultiPane) redirect = <Navigate to="/" replace />;
     } else if (draftSession) {
       view = (
         <ChatView
@@ -178,7 +254,7 @@ export function ThreadRouteView({
       );
     } else if (draftRedirect && hiddenKeys.has(threadKey(draftRedirect))) {
       // Back to a promoted draft whose thread is now hidden: never mount it.
-      redirect = <Navigate to="/" replace />;
+      if (!isManagedMultiPane) redirect = <Navigate to="/" replace />;
     } else if (draftRedirect && hidingAnywhere && draftRedirectShell === null) {
       // While hiding, a thread outside the live list is judged by the server route, unmounted here.
       redirect = (
@@ -205,14 +281,16 @@ export function ThreadRouteView({
           replace
         />
       );
-    } else {
+    } else if (!isManagedMultiPane) {
       redirect = <Navigate to="/" replace />;
     }
   } else if (hiddenByTagFilter) {
-    redirect = <Navigate to="/" replace />;
+    if (!isManagedMultiPane) redirect = <Navigate to="/" replace />;
   } else if (offShellBlocked) {
     // Before the shell bootstraps, a listed visible thread can still look off-shell.
-    if (bootstrapComplete && unlistedThread !== null) redirect = <Navigate to="/" replace />;
+    if (bootstrapComplete && unlistedThread !== null && !isManagedMultiPane) {
+      redirect = <Navigate to="/" replace />;
+    }
   } else if (renderState === "ready" || (renderState === "loading" && serverThreadShell !== null)) {
     view = (
       <ChatView
@@ -225,14 +303,34 @@ export function ThreadRouteView({
   }
 
   return (
+    <>
+      <BackgroundThreadContext value={background}>
+        <HiddenThreadContext value={hidden}>{view}</HiddenThreadContext>
+      </BackgroundThreadContext>
+      {background ? null : redirect}
+    </>
+  );
+}
+
+/**
+ * Unkeyed so navigating between server threads reuses one ChatView. Rendered by the `_chat`
+ * layout, since an element only survives a route swap when the same parent renders it. Draft
+ * promotion runs in the draft store; this only follows the redirect it leaves behind.
+ * `background` keeps the thread mounted, inert and in place under Settings or Usage.
+ */
+export function ThreadRouteView({
+  target,
+  background = false,
+}: {
+  target: ThreadRouteTarget;
+  background?: boolean;
+}) {
+  return (
     <SidebarInset
       className="h-svh min-h-0 overflow-hidden overscroll-y-none md:h-dvh"
       inert={background}
     >
-      <BackgroundThreadContext value={background}>
-        <HiddenThreadContext value={background}>{view}</HiddenThreadContext>
-      </BackgroundThreadContext>
-      {background ? null : redirect}
+      <ThreadPaneContent target={target} background={background} hidden={background} />
     </SidebarInset>
   );
 }

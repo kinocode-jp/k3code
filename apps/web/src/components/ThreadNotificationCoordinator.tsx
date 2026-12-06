@@ -1,3 +1,4 @@
+import { botCompletionsAreQuiet } from "../state/botNotifications";
 import { msg } from "gt-react";
 import { m } from "../i18n/messages";
 import {
@@ -322,7 +323,15 @@ export function startThreadNotifications(
       unsubscribe: () => {},
       gate: createThreadNotificationGate<ThreadId>((threadId, kind) => {
         const state = entry.previous.get(threadId);
-        if (state) present(environmentId, state, kind);
+        if (!state) return;
+        // A bot told to work quietly still asks for what it cannot go on without.
+        if (
+          kind === "completion" &&
+          botCompletionsAreQuiet(environmentId, state.thread.projectId)
+        ) {
+          return;
+        }
+        present(environmentId, state, kind);
       }),
     };
     let threads: ReadonlyArray<OrchestrationV2ThreadShell> | null = null;

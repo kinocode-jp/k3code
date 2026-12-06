@@ -16,6 +16,7 @@ import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
 
 import type { ConnectionTransport } from "../connection/model.ts";
 import { NotificationKeyStore, type OpenedNotification } from "./notificationKeyStore.ts";
@@ -103,11 +104,17 @@ const statusFrom = (json: unknown) =>
 /** Gives the host this device's notification key and kinds, through the relay tunnel. */
 export const registerK3RelayNotificationKey = (
   transport: ConnectionTransport,
-  input: { readonly publicKey: Uint8Array; readonly kinds: K3RelayNotifyKinds },
+  input: {
+    readonly publicKey: Uint8Array;
+    readonly kinds: K3RelayNotifyKinds;
+    /** Projects of this host whose finished runs the device does not want to hear about. */
+    readonly quietCompletionProjects?: ReadonlyArray<string>;
+  },
 ) =>
   hostCall(transport, "PUT", K3_RELAY_NOTIFY_PATH, {
     publicKey: encodeBase64url(input.publicKey),
     kinds: input.kinds,
+    quietCompletionProjects: input.quietCompletionProjects ?? [],
   }).pipe(Effect.flatMap(statusFrom));
 
 export const readK3RelayNotificationStatus = (transport: ConnectionTransport) =>
@@ -221,6 +228,11 @@ export const openK3RelayPush = Effect.fn("K3RelayNotify.openPush")(function* (en
 /** What this device wants from relay notifications right now; `null` when they are off here. */
 export interface K3RelayNotificationChoice {
   readonly kinds: K3RelayNotifyKinds;
+  /** Projects, by the environment that holds them, whose finished runs stay quiet on this device. */
+  readonly quietCompletionProjects?: ReadonlyArray<{
+    readonly environmentId: string;
+    readonly projectId: string;
+  }>;
   /** `null` until the platform hands out a push token (permission not granted yet). */
   readonly push: { readonly platform: K3RelayPushPlatform; readonly token: string } | null;
 }
@@ -238,6 +250,14 @@ const sameKinds = (left: K3RelayNotifyKinds | null, right: K3RelayNotifyKinds) =
   left.completed === right.completed &&
   left.failed === right.failed;
 
+const sameProjects = (left: ReadonlyArray<string>, right: ReadonlyArray<string>) => {
+  const rightSet = new Set(right);
+  const leftSet = new Set(left);
+  return (
+    leftSet.size === rightSet.size && [...leftSet].every((projectId) => rightSet.has(projectId))
+  );
+};
+
 // Reconnects are frequent and the relay limits registrations; a token it has is not sent again.
 const registeredTokens = new Map<string, string>();
 
@@ -246,13 +266,15 @@ const registeredTokens = new Map<string, string>();
  * opens: the key and kinds to the host, the push token to the relay, or both withdrawn when the
  * device turned notifications off. Best effort; the next connection tries again.
  */
-export const syncK3RelayNotifications = Effect.fn("K3RelayNotify.sync")(function* (input: {
+const syncOnce = Effect.fn("K3RelayNotify.syncOnce")(function* (input: {
   readonly tunnel: K3RelayTunnelInput;
   readonly transport: ConnectionTransport;
   readonly environmentId: string;
   readonly hostLabel: string | null;
   readonly source: K3RelayNotificationSource["Service"];
   readonly keys: NotificationKeyStore["Service"];
+  /** The grant as stored now: a later resync must present a renewed one, not the tunnel's. */
+  readonly currentGrant?: Effect.Effect<RelayGrant>;
 }) {
   const { tunnel, transport } = input;
   const deviceId = deviceIdFromPublicKey(tunnel.signer.alg, tunnel.signer.publicKey);
@@ -261,7 +283,7 @@ export const syncK3RelayNotifications = Effect.fn("K3RelayNotify.sync")(function
     relayUrl: tunnel.relayUrl,
     hostId: tunnel.hostId,
     signer: tunnel.signer,
-    grant: tunnel.grant,
+    grant: input.currentGrant === undefined ? tunnel.grant : yield* input.currentGrant,
   };
   const choice = yield* input.source.current;
   if (choice === null) {
@@ -282,10 +304,23 @@ export const syncK3RelayNotifications = Effect.fn("K3RelayNotify.sync")(function
     })
     .pipe(Effect.mapError(() => new K3RelayNotifyError({ reason: "unavailable" })));
   const status = yield* readK3RelayNotificationStatus(transport);
-  if (!status.registered || status.keyId !== key.keyId || !sameKinds(status.kinds, choice.kinds)) {
+  // Projects belong to the environment that holds them, and a host is one environment.
+  const quietCompletionProjects = (choice.quietCompletionProjects ?? [])
+    .filter((entry) => entry.environmentId === input.environmentId)
+    .map((entry) => entry.projectId);
+  if (
+    !status.registered ||
+    status.keyId !== key.keyId ||
+    !sameKinds(status.kinds, choice.kinds) ||
+    // A host older than this field reports none, and could not hold one: asking again at every
+    // connection would only spend the registrations the relay limits.
+    (status.quietCompletionProjects !== undefined &&
+      !sameProjects(status.quietCompletionProjects, quietCompletionProjects))
+  ) {
     yield* registerK3RelayNotificationKey(transport, {
       publicKey: key.publicKey,
       kinds: choice.kinds,
+      quietCompletionProjects,
     });
   }
   const tokenKey = `${choice.push.platform}:${choice.push.token}`;
@@ -294,3 +329,47 @@ export const syncK3RelayNotifications = Effect.fn("K3RelayNotify.sync")(function
     registeredTokens.set(cacheKey, tokenKey);
   }
 });
+
+// The last sync of each host, so a change made on this device reaches the hosts it is connected
+// to now, not at the next connection.
+const resyncs = new Map<string, Effect.Effect<void>>();
+// One sync at a time per host: each reads the choice when it starts, so an earlier one finishing
+// last would leave the host with a choice the device has already moved past.
+const hostLocks = new Map<string, Semaphore.Semaphore>();
+
+export const syncK3RelayNotifications = Effect.fn("K3RelayNotify.sync")(function* (
+  input: Parameters<typeof syncOnce>[0],
+) {
+  const deviceId = deviceIdFromPublicKey(input.tunnel.signer.alg, input.tunnel.signer.publicKey);
+  const key = `${input.tunnel.hostId}:${deviceId}`;
+  let lock = hostLocks.get(key);
+  if (lock === undefined) {
+    lock = Semaphore.makeUnsafe(1);
+    hostLocks.set(key, lock);
+  }
+  const run = lock.withPermit(syncOnce(input));
+  // A host that fails a sync (closed tunnel, removed environment) is forgotten until its next
+  // connection registers it again, so later changes do not wait on it.
+  const forget = Effect.sync(() => {
+    if (resyncs.get(key) === resync) resyncs.delete(key);
+  });
+  const resync: Effect.Effect<void> = run.pipe(
+    Effect.timeout("10 seconds"),
+    Effect.tapError(() => forget),
+    Effect.ignore,
+    Effect.provide(SecureRandom.layerWebCrypto),
+  );
+  resyncs.set(key, resync);
+  return yield* run.pipe(Effect.tapError(() => forget));
+});
+
+/**
+ * Brings every host this device is connected to in line with its choice again, for a change
+ * made in Settings. A host that cannot be reached is skipped; the next connection syncs it.
+ */
+export const resyncK3RelayNotifications = Effect.suspend(() =>
+  Effect.forEach([...resyncs.values()], (resync) => resync, {
+    concurrency: "unbounded",
+    discard: true,
+  }),
+);

@@ -61,6 +61,7 @@ export function useChatShortcuts(input: ChatShortcutsInput) {
   const embedded = input.embedded === true;
   const composerElement = embedded ? (input.composerElement ?? null) : null;
   const handleShortcut = useEffectEvent((event: KeyboardEvent) => {
+    if (!input.enabled || isCommandPaletteOpen()) return;
     const { keybindings } = input;
     if (preventRepeatedTerminalCloseShortcut(event, keybindings)) {
       event.stopPropagation();
@@ -71,7 +72,6 @@ export function useChatShortcuts(input: ChatShortcutsInput) {
       event.stopPropagation();
       return;
     }
-    if (!input.enabled || isCommandPaletteOpen()) return;
     const inSideChatPane = isInSideChatPane(event.target);
     const terminalFocusOwner = getTerminalFocusOwner();
     if (event.defaultPrevented && terminalFocusOwner === null) return;
@@ -103,6 +103,7 @@ export function useChatShortcuts(input: ChatShortcutsInput) {
   });
   const dismissFind = useEffectEvent((event: KeyboardEvent) => {
     if (
+      !input.enabled ||
       event.key !== "Escape" ||
       !input.threadFindActive ||
       event.defaultPrevented ||

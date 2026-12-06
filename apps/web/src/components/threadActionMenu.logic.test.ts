@@ -107,4 +107,16 @@ describe("buildThreadActionMenuItems", () => {
     const items = buildThreadActionMenuItems({ ...baseState, canOperate: false, canHandOff: true });
     expect(items.find((item) => item.id === "hand-off")?.disabled).toBe(true);
   });
+
+  it("offers split-pane actions when enabled and keeps them enabled for read-only clients", () => {
+    const items = buildThreadActionMenuItems({
+      ...baseState,
+      canOperate: false,
+      canOpenInSplit: true,
+    });
+    const splitRight = items.find((item) => item.id === "open-in-split-right");
+    const splitDown = items.find((item) => item.id === "open-in-split-down");
+    expect(splitRight?.disabled).toBeUndefined();
+    expect(splitDown?.disabled).toBeUndefined();
+  });
 });

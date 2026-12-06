@@ -61,7 +61,8 @@ function returnFocus(host: HTMLElement, origin: HTMLElement | null) {
     origin.focus({ preventScroll: true });
     if (ownerDocument.activeElement === origin) return true;
   }
-  const toggle = ownerDocument.querySelector<HTMLButtonElement>("[data-right-panel-toggle]");
+  const scope = host.closest<HTMLElement>("[data-pane-id]") ?? ownerDocument;
+  const toggle = scope.querySelector<HTMLButtonElement>("[data-right-panel-toggle]");
   toggle?.focus();
   return toggle !== null && ownerDocument.activeElement === toggle;
 }

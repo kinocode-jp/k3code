@@ -1,6 +1,7 @@
 import {
   type K3RelayNotifyKinds,
   K3RelayNotifyKinds as K3RelayNotifyKindsSchema,
+  K3RelayQuietCompletionProjects,
   type K3RelayNotifyRegistration,
   type K3RelayNotifyStatus,
 } from "@t3tools/contracts";
@@ -48,6 +49,8 @@ const RegisteredDevice = Schema.Struct({
   deviceId: Schema.String,
   publicKey: Schema.String,
   kinds: K3RelayNotifyKindsSchema,
+  /** Projects whose finished runs this device asked not to hear about. Absent in older files. */
+  quietCompletionProjects: Schema.optional(K3RelayQuietCompletionProjects),
   updatedAt: Schema.Number,
 });
 type RegisteredDevice = typeof RegisteredDevice.Type;
@@ -74,6 +77,7 @@ export type RelayNotifyDelivery =
   | "notifications-off"
   | "not-registered"
   | "kind-off"
+  | "project-quiet"
   | "inactive-device"
   | "no-target"
   | "gone"
@@ -103,6 +107,8 @@ export class RelayNotifier extends Context.Service<
     readonly notify: (input: {
       readonly kind: Exclude<NotifyKind, "test" | "device">;
       readonly threadId: string;
+      /** The thread's project, so a device that keeps it quiet is not told a run finished. */
+      readonly projectId?: string;
     }) => Effect.Effect<ReadonlyArray<RelayNotifyDelivery>>;
     /** Tells every active, registered device that a device joined by introduction. */
     readonly notifyIntroduction: Effect.Effect<ReadonlyArray<RelayNotifyDelivery>>;
@@ -162,6 +168,7 @@ const make = Effect.gen(function* () {
       registered: device !== undefined,
       keyId: device === undefined ? null : notifyKeyId(decodeBase64url(device.publicKey, 32)!),
       kinds: device?.kinds ?? null,
+      quietCompletionProjects: device?.quietCompletionProjects ?? [],
       hostEnabled: enabled,
     }));
 
@@ -185,6 +192,7 @@ const make = Effect.gen(function* () {
       deviceId,
       publicKey: encodeBase64url(publicKey),
       kinds: registration.kinds,
+      quietCompletionProjects: registration.quietCompletionProjects ?? [],
       updatedAt: yield* Clock.currentTimeMillis,
     };
     yield* lock.withPermit(
@@ -206,6 +214,7 @@ const make = Effect.gen(function* () {
     device: RegisteredDevice,
     kind: NotifyKind,
     threadId: string | undefined,
+    projectId: string | undefined,
   ) {
     const settings = yield* settingsService.getSettings.pipe(Effect.orElseSucceed(() => null));
     if (settings === null || !policyAllowed || !settings.relay.enabled) {
@@ -213,6 +222,14 @@ const make = Effect.gen(function* () {
     }
     if (!settings.relay.notifications) return "notifications-off" as const;
     if (!kindAllowed(device.kinds, kind)) return "kind-off" as const;
+    // Only a finished run is held back: what the bot cannot go on without still arrives.
+    if (
+      kind === "completed" &&
+      projectId !== undefined &&
+      device.quietCompletionProjects?.some((quiet) => quiet === projectId) === true
+    ) {
+      return "project-quiet" as const;
+    }
     if (!(yield* isActive(device.deviceId))) return "inactive-device" as const;
     const endpoints = relayEndpoints(settings.relay.url);
     const publicKey = decodeBase64url(device.publicKey, 32);
@@ -271,18 +288,21 @@ const make = Effect.gen(function* () {
   const broadcast = Effect.fn("RelayNotifier.broadcast")(function* (
     kind: Exclude<NotifyKind, "test">,
     threadId: string | undefined,
+    projectId: string | undefined,
   ) {
     if (!(yield* hostEnabled)) return [];
     const targets = [...devices.values()];
-    const results = yield* Effect.forEach(targets, (device) => deliver(device, kind, threadId), {
-      concurrency: 4,
-    });
+    const results = yield* Effect.forEach(
+      targets,
+      (device) => deliver(device, kind, threadId, projectId),
+      { concurrency: 4 },
+    );
     yield* Effect.logDebug("K3 relay notifications", { kind, results });
     return results;
   });
 
   const notify: RelayNotifier["Service"]["notify"] = (input) =>
-    broadcast(input.kind, input.threadId);
+    broadcast(input.kind, input.threadId, input.projectId);
 
   const sendTest = Effect.fn("RelayNotifier.sendTest")(function* (deviceId: string) {
     const now = yield* Clock.currentTimeMillis;
@@ -293,7 +313,7 @@ const make = Effect.gen(function* () {
     lastTest.set(deviceId, now);
     const device = devices.get(deviceId);
     if (device === undefined) return "not-registered" as const;
-    return yield* deliver(device, "test", undefined);
+    return yield* deliver(device, "test", undefined, undefined);
   });
 
   return RelayNotifier.of({
@@ -304,7 +324,7 @@ const make = Effect.gen(function* () {
     unregister,
     registeredDeviceIds: Effect.sync(() => new Set(devices.keys())),
     notify,
-    notifyIntroduction: broadcast("device", undefined),
+    notifyIntroduction: broadcast("device", undefined, undefined),
     sendTest,
   });
 });

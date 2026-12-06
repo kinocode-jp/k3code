@@ -57,7 +57,24 @@ export interface T3 extends T3State {
    * Opens the app, signed in, at a path or on a thread `t3.thread` returned. Opening the thread
    * by its link is the reliable way to reach it: a sidebar row covers its own title text.
    */
-  readonly open: (target?: string | T3Thread) => Promise<void>;
+  readonly open: (
+    target?: string | T3Thread,
+    options?: {
+      /** Turns on the in-app toasts for other threads. Settings are saved on the browser. */
+      readonly inAppNotifications?: boolean;
+    },
+  ) => Promise<void>;
+  /**
+   * Starts recording every toast the app shows, as `Title | Description`. A toast leaves within
+   * seconds, so one that came and went during a step is still found.
+   */
+  readonly recordToasts: () => Promise<ToastRecording>;
+}
+
+export interface ToastRecording {
+  readonly shown: () => Promise<ReadonlyArray<string>>;
+  /** Waits for `entry` to have been shown, and fails with everything shown when it was not. */
+  readonly waitFor: (entry: string, timeoutMs?: number) => Promise<void>;
 }
 
 /** e2e's fixtures are promise functions; this is the one place an Effect becomes a promise. */
@@ -277,15 +294,81 @@ export const test = base.extend<{ t3: T3 }>({
     const { state, cleanup } = makeState(T3_HOME);
     await use({
       ...state,
-      open: async (target = "/") => {
+      recordToasts: async () => {
+        await browser.evaluate(() => {
+          const log: string[] = [];
+          Object.assign(window, { __toastLog: log });
+          const scan = () => {
+            for (const title of document.querySelectorAll('[data-slot="toast-title"]')) {
+              const description = title
+                .closest("[data-position]")
+                ?.querySelector<HTMLElement>('[data-slot="toast-description"]')?.innerText;
+              const entry = `${(title as HTMLElement).innerText} | ${description ?? ""}`;
+              if (!log.includes(entry)) log.push(entry);
+            }
+          };
+          new MutationObserver(scan).observe(document.body, {
+            childList: true,
+            subtree: true,
+            characterData: true,
+          });
+          return null;
+        });
+        const shown = () =>
+          browser.evaluate(() => (window as unknown as { __toastLog?: string[] }).__toastLog ?? []);
+        return {
+          shown,
+          waitFor: (entry, timeoutMs = 30_000) =>
+            runPromise(
+              Effect.tryPromise({
+                try: shown,
+                catch: (cause) => new ScenarioError({ message: `Could not read toasts: ${cause}` }),
+              }).pipe(
+                Effect.flatMap((seen) =>
+                  seen.includes(entry)
+                    ? Effect.void
+                    : Effect.fail(
+                        new ScenarioError({
+                          message: `No toast "${entry}". Shown: ${JSON.stringify(seen)}`,
+                        }),
+                      ),
+                ),
+                Effect.retry({
+                  schedule: Schedule.spaced("200 millis"),
+                  times: Math.ceil(timeoutMs / 200),
+                }),
+              ),
+            ),
+        };
+      },
+      open: async (target = "/", options = {}) => {
         await app.open(await runPromise(readPairingPath));
         // The pairing page signs in and then leaves itself. Going anywhere before it has done
         // so cancels the sign-in, and the next page is the pairing page again.
         await expect(browser).not.toHaveURL(/\/pair(?:[?#]|$)/, { timeout: 60_000 });
+        // K3 starts in Japanese whatever the browser asks for, and scenarios find elements by
+        // their English text. The next page load reads this.
+        await browser.evaluate(() => {
+          const key = "k3code:client-settings:v1";
+          const saved: Record<string, unknown> = JSON.parse(localStorage.getItem(key) ?? "{}");
+          localStorage.setItem(key, JSON.stringify({ ...saved, language: "en" }));
+          return null;
+        });
+        if (options.inAppNotifications === true) {
+          await browser.evaluate(() => {
+            const key = "k3code:client-settings:v1";
+            const saved: Record<string, unknown> = JSON.parse(localStorage.getItem(key) ?? "{}");
+            localStorage.setItem(
+              key,
+              JSON.stringify({ ...saved, inAppNotificationsEnabled: true }),
+            );
+            return null;
+          });
+        }
         if (typeof target !== "string") {
           const environment = await runPromise(environmentId(app.baseUrl ?? ""));
           await app.open(`/${environment}/${target.threadId}`);
-        } else if (target !== "/") await app.open(target);
+        } else await app.open(target);
       },
     });
     await runPromise(cleanup);

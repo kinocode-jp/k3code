@@ -8,6 +8,7 @@ import * as Semaphore from "effect/Semaphore";
 import { SavedViewIdentity } from "@t3tools/client-runtime/saved-views";
 import {
   EnvironmentId,
+  K3_RELAY_QUIET_PROJECTS_MAX,
   IssueInvolvement,
   IssueListSort,
   IssueListState,
@@ -168,6 +169,8 @@ export interface Preferences {
   readonly mathRenderingEnabled?: boolean;
   readonly connectOnboardingOptOutAccounts?: ReadonlyArray<string>;
   readonly collapsedProjectGroups?: readonly string[];
+  /** Bots, by their project, whose finished runs this phone is not told about. */
+  readonly quietBotProjects?: ReadonlyArray<typeof ThreadProject.Type>;
   readonly dismissedDatabaseStorageNotices?: readonly string[];
   /** Hardware-keyboard Return behavior in the composer. */
   readonly composerEnterBehavior?: ComposerEnterBehavior;
@@ -262,6 +265,7 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     mathRenderingEnabled?: boolean;
     connectOnboardingOptOutAccounts?: ReadonlyArray<string>;
     collapsedProjectGroups?: readonly string[];
+    quietBotProjects?: ReadonlyArray<typeof ThreadProject.Type>;
     dismissedDatabaseStorageNotices?: readonly string[];
     composerEnterBehavior?: ComposerEnterBehavior;
     followUpBehavior?: FollowUpBehavior;
@@ -365,6 +369,11 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     preferences.connectOnboardingOptOutAccounts = parsed.connectOnboardingOptOutAccounts.filter(
       (account): account is string => typeof account === "string",
     );
+  }
+  if (Array.isArray(parsed.quietBotProjects)) {
+    preferences.quietBotProjects = parsed.quietBotProjects
+      .filter(isThreadProject)
+      .slice(0, K3_RELAY_QUIET_PROJECTS_MAX);
   }
   if (Array.isArray(parsed.collapsedProjectGroups)) {
     preferences.collapsedProjectGroups = parsed.collapsedProjectGroups.filter(

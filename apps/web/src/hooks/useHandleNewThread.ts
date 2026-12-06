@@ -60,6 +60,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { defaultProjectFallbackReadyAtom } from "../state/projects";
 import { useThreadRouteTarget } from "./useThreadRouteTarget";
 import { readUnloadedThreadCount } from "../state/olderSettledShelf";
+import { selectActivePaneLeaf, selectIsMultiPane, usePaneStore } from "../panes/paneStore";
 import { resolveProjectDefaultProviderModelSelection } from "../providerInstances";
 import { resolveNewThreadModelSelection } from "@t3tools/shared/usageLimits";
 
@@ -143,6 +144,8 @@ export function createNewThreadHandler(router: AnyRouter) {
       envMode?: DraftThreadEnvMode;
       startFromOrigin?: boolean;
       replace?: boolean;
+      /** Always allocate a fresh draft instead of reusing an empty draft already open in another pane. */
+      forceNew?: boolean;
       /** Composer text for the draft, set before it shows. A draft with user text keeps it. */
       prompt?: string;
     },
@@ -339,7 +342,19 @@ export function createNewThreadHandler(router: AnyRouter) {
         ? getDraftThread(currentRouteTarget.threadRef)
         : getDraftSession(currentRouteTarget.draftId)
       : null;
-    if (emptyStoredDraftThread) {
+    const paneState = usePaneStore.getState();
+    const activePaneLeaf = selectIsMultiPane(paneState) ? selectActivePaneLeaf(paneState) : null;
+    const isActivePaneEmpty = activePaneLeaf !== null && activePaneLeaf.target === null;
+    const isStoredDraftOpenInOtherPane =
+      emptyStoredDraftThread !== null &&
+      paneState.openPaneDraftIds.has(emptyStoredDraftThread.draftId) &&
+      !(
+        activePaneLeaf?.target?.kind === "draft" &&
+        activePaneLeaf.target.draftId === emptyStoredDraftThread.draftId
+      );
+    const forceNewDraft =
+      Boolean(options?.forceNew) || isActivePaneEmpty || isStoredDraftOpenInOtherPane;
+    if (emptyStoredDraftThread && !forceNewDraft) {
       return (async () => {
         const isDraftAlreadyOpen =
           currentRouteTarget?.kind === "draft" &&
@@ -415,6 +430,7 @@ export function createNewThreadHandler(router: AnyRouter) {
     }
 
     if (
+      !forceNewDraft &&
       latestActiveDraftThread &&
       currentRouteTarget?.kind === "draft" &&
       latestActiveDraftThread.logicalProjectKey === logicalProjectKey &&

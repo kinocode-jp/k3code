@@ -23,6 +23,7 @@ import {
   registerK3RelayPushToken,
   type K3RelayNotificationChoice,
   sendK3RelayTestNotification,
+  resyncK3RelayNotifications,
   syncK3RelayNotifications,
   unregisterK3RelayNotificationKey,
 } from "./notify.ts";
@@ -49,6 +50,7 @@ interface RealHost {
   readonly notify: (
     kind: "approval" | "input" | "completed" | "failed",
     threadId: string,
+    projectId?: string,
   ) => Promise<ReadonlyArray<string>>;
   readonly dispose: () => Promise<void>;
 }
@@ -297,6 +299,62 @@ describe("K3 relay notifications, end to end", () => {
         status: "revoked",
         notifications: false,
       });
+    }).pipe(Effect.scoped, Effect.provide(layerDevice)),
+  );
+
+  it.live("a project the device keeps quiet stops its completions and nothing else", () =>
+    Effect.gen(function* () {
+      const { apns, host, token } = yield* startStack;
+      const { paired } = yield* pair(host);
+      const record = paired.record;
+      const tunnelInput = {
+        relayUrl: record.relayUrl,
+        hostId: record.hostId,
+        hostIdentityKey: decodeBase64url(record.hostIdentityKey, 32)!,
+        signer: paired.signer,
+        grant: record.grant,
+      };
+      const tunnel = yield* openK3RelayTunnel(tunnelInput);
+      const quiet = "project-quiet";
+      let choice: K3RelayNotificationChoice = {
+        kinds: DEFAULT_NOTIFY_KINDS,
+        push: { platform: "ios", token },
+        quietCompletionProjects: [
+          { environmentId: host.environmentId, projectId: quiet },
+          // Another environment's project is not this host's to keep quiet.
+          { environmentId: "someone-else", projectId: "other-project" },
+        ],
+      };
+      const sync = syncK3RelayNotifications({
+        tunnel: tunnelInput,
+        transport: tunnel.transport,
+        environmentId: host.environmentId,
+        hostLabel: "Studio Mac",
+        source: { current: Effect.sync(() => choice) },
+        keys: yield* NotificationKeyStore,
+      });
+      yield* sync;
+      expect(
+        (yield* readK3RelayNotificationStatus(tunnel.transport)).quietCompletionProjects,
+      ).toEqual([quiet]);
+      expect(yield* Effect.promise(() => host.notify("completed", THREAD_ID, quiet))).toEqual([
+        "project-quiet",
+      ]);
+      expect(apns.requests).toHaveLength(0);
+      expect(yield* Effect.promise(() => host.notify("approval", THREAD_ID, quiet))).toEqual([
+        "sent",
+      ]);
+      expect(apns.requests).toHaveLength(1);
+
+      // Turning the bot's quiet off reaches the host at once, with no new connection.
+      choice = { ...choice, quietCompletionProjects: [] };
+      yield* resyncK3RelayNotifications;
+      expect(
+        (yield* readK3RelayNotificationStatus(tunnel.transport)).quietCompletionProjects,
+      ).toEqual([]);
+      expect(yield* Effect.promise(() => host.notify("completed", THREAD_ID, quiet))).toEqual([
+        "sent",
+      ]);
     }).pipe(Effect.scoped, Effect.provide(layerDevice)),
   );
 

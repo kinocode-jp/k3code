@@ -1,43 +1,103 @@
 # Bots
 
-A bot is a thread with a job. It keeps its own section in the sidebar, has a home thread that
-carries its purpose, and can be given automations that continue its own conversation.
+A bot is an agent with a job, a home, and a memory. It keeps its own section in the sidebar, and
+can be given automations that continue its own conversation.
 
-Bots are built on the thread you already use: the conversation, runs, worktrees and diffs of a
-bot are that thread's. A bot adds a home thread, a name and purpose, and the settings a new
-conversation from it starts with.
+Each bot is a project of its own. The project's folder is the bot's home, on the server, and every
+conversation with the bot starts there. The conversations themselves are ordinary threads: their
+messages, runs and diffs work the way any thread's do.
 
 ## Create a bot
 
-1. Start a thread the way you normally would, in the project the bot should work in.
-2. Open **Settings → Bots**, pick that thread under **Home thread**, give the bot a name, and
-   select **Create bot**.
+Select **New bot** in the sidebar's **Bots** section, or in **Settings → Bots**. Give the bot a
+name, say what it is for, and pick the model and permissions its conversations start with. K3 Code
+makes the bot's home folder and its home thread, and opens it.
 
-The thread is tagged `bot:<id>` and the bot's record is written in the same save. Nothing else about
-the thread changes: it keeps its messages and keeps working like any other thread.
+**Start from** offers a few ready-made bots, such as a pull request reviewer or a daily reporter.
+Picking one fills in the name and purpose for you to change, and gives the bot a `SOUL.md` that
+already says what it watches, what it does and how it reports.
 
-A thread can be at most one bot's home; the selector only offers threads that are not already one.
-Deleting a bot removes its record and the tag from its home thread, and keeps the conversation.
+**Works in** names a project whose folder the bot may read and change. A bot with none works only
+in its own folder, which is enough for one that reports or answers questions. To add or remove
+folders later, open the bot's project under **Settings → Projects → Repositories**; a bot's
+project is named after it. See [Projects with several repositories](./multi-repo-projects.md).
 
 Bots are listed from the server that holds them, and only the environment this window is connected
-to is shown. The web and desktop apps show the Bots section; the mobile app does not yet.
+to is shown.
 
-## What a bot's home shows
+On the mobile app, bots are under **Settings → Bots**, one list per connected environment. The
+menu beside a bot opens it, starts another conversation, opens **Bot settings** or deletes it, and
+**New bot** has the same form as on the web: a template, a name, what it is for, where it works,
+and its model and permissions. A bot's conversations show a bot settings button in the header.
 
-Open the bot from the **Bots** section to read its home. The thread details card shows:
+**Bot settings** is the bot's own page. It lists conversations waiting on you, and holds the
+bot's name, purpose, model and permissions, **Look around**, the files it remembers
+(`SOUL.md` and `MEMORY.md`, with earlier versions of the memory) and a link to its folders. The
+same changes made on the web or desktop app show up here, and the other way round.
 
-- **Bot**: the bot's name and purpose, with a shortcut to **Settings → Bots**.
-- **What it remembers**: the two files a bot keeps in its workspace. These are names the bot's
-  agent reads from its working folder; K3 Code shows them so you know where to look.
-  - `SOUL.md` says who the bot is and how it works.
-  - `MEMORY.md` keeps one line per fact the bot should carry between conversations, newest first.
-    Longer notes go beside it under `memory/<topic>.md`.
-- **Automations**: scheduled tasks bound to this thread, which you can pause or run now.
+## What a bot remembers
 
-Both files live in the bot's workspace, so a bot that runs on another machine takes its memory
-with it. Nothing in them is sent anywhere else.
+A bot's home folder holds four things:
+
+- `SOUL.md` says who the bot is and how it works. A new bot starts with one written from its name
+  and purpose.
+- `MEMORY.md` keeps one line per fact the bot should carry between conversations, newest first.
+  Longer notes go beside it under `memory/<topic>.md`.
+- `AGENTS.md` and `CLAUDE.md` are the instructions the agent loads on starting in the folder. They
+  tell it that it is this bot, to read `SOUL.md` and `MEMORY.md` first, and to keep its memory
+  current. K3 Code writes these two and replaces any edit to them.
+
+Because these are the files an agent already looks for in a project, a bot remembers on every
+agent K3 Code runs, and a supervised or sandboxed bot can still write its memory: the folder is its
+own workspace.
+
+Before each turn, K3 Code keeps a copy of `MEMORY.md` under `memory/.history` if it changed since
+the last copy, and keeps the newest twenty. If a bot drops something it should have kept, open
+**Facts it keeps**, pick the copy under **Earlier versions**, and save.
+
+Select **Who it is** or **Facts it keeps** in the bot's thread details to read or edit `SOUL.md`
+or `MEMORY.md`. The editor also shows where the file is on the server's machine.
+
+## Change or remove a bot
+
+Right-click a bot in the sidebar, or use the **Bot** card in its thread details, to edit its name,
+purpose, model and permissions, start another conversation with it, or delete it. A new
+conversation starts fresh but keeps the bot's soul and memory; it lists under the bot in the
+sidebar.
+
+Deleting a bot removes it from the Bots section. Its conversations and its home folder stay, as an
+ordinary project you can keep or delete.
+
+## What needs you
+
+When another conversation of the bot is waiting for an approval or an answer, the bot's thread
+details list it under **Needs you**. Select one to go there. The bot's row in the sidebar shows
+the same with a dot.
+
+## Access and notifications
+
+The **…** menu on the bot's card in its thread details holds what is not wanted every day:
+
+- **Give it a folder to work in** opens the bot's project settings, where its folders are kept.
+- **Let someone else ask it** opens a guest link for the bot's home thread, so a teammate can ask
+  the bot without an account of their own.
+- **Tell me when it finishes** turns off the notification for the bot's finished turns on the
+  device you are using, which suits a bot that looks around on a timer. It still notifies you when
+  it needs an approval or an answer.
+- **Schedule work or react to a webhook** and **Delete bot**.
+
+On a phone, **Bot settings** has the same **Tell me when it finishes** switch, kept on that phone. A
+host the phone is connected to through the K3 relay learns it at once (the others, the next
+time the phone connects to them), and the host then sends no notification for the bot's finished
+runs. The switch has an effect only while
+relay notifications are on under **Settings → Notifications**. An approval, a question or a
+failure still arrives.
 
 ## Automate a bot
+
+**Look around** on the bot's card has the bot check, every four hours, whether anything
+is waiting on you or looks stuck, and say so in its home thread. It changes nothing. Turning it on
+makes an ordinary scheduled task, so its timing and wording can be changed like any other.
 
 A bot's automations are ordinary scheduled tasks: an interval, a time of day, a one-time run, or a
 webhook. Because they are bound to the bot's thread, each run continues the same conversation.
@@ -48,9 +108,9 @@ use a [workflow](./workflows.md) instead and target a project the bot works in.
 
 ## Permissions
 
-A bot runs with the thread's runtime mode. Keep the default **Ask for approval** when the bot
-works with repositories you care about: it then asks before edits and commands it was not given
-ahead of time. Raise it to full access only for a bot whose workspace you would not mind losing.
+A bot's conversations start with the permissions you picked for it. Keep **Supervised** when the
+bot works in repositories you care about: it then asks before edits and commands it was not given
+ahead of time. Raise it to full access only for a bot whose folders you would not mind losing.
 
 The Bots page and the bot panel need permission to change threads. A read-only connection can
 still list bots.
