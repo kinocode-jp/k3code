@@ -57,6 +57,8 @@ export function useThreadListV2(input: {
   readonly pinReorderEnvironmentIds: ReadonlySet<EnvironmentId>;
   readonly activeReorderEnvironmentIds: ReadonlySet<EnvironmentId>;
   readonly queuedThreadKeys: ReadonlySet<string>;
+  readonly botProjectKeys?: ReadonlySet<string>;
+  readonly botEnvironmentIds?: ReadonlySet<string>;
   readonly settledLimit: number;
   readonly now: string;
   readonly pendingOrder: LayoutInput["pendingOrder"];
@@ -98,6 +100,8 @@ export function useThreadListV2(input: {
           settlementEnvironmentIds: input.settlementEnvironmentIds,
           snoozeEnvironmentIds: input.snoozeEnvironmentIds,
           queuedThreadKeys: input.queuedThreadKeys,
+          botProjectKeys: input.botProjectKeys,
+          botEnvironmentIds: input.botEnvironmentIds,
         }),
       });
     return new Map([
@@ -113,6 +117,8 @@ export function useThreadListV2(input: {
     input.settlementEnvironmentIds,
     input.snoozeEnvironmentIds,
     input.queuedThreadKeys,
+    input.botProjectKeys,
+    input.botEnvironmentIds,
     workingShelfEnabled,
   ]);
   // Older settled threads load in pages; the shelf lists them only as far as they are loaded.
@@ -144,6 +150,8 @@ export function useThreadListV2(input: {
         settlementEnvironmentIds: input.settlementEnvironmentIds,
         snoozeEnvironmentIds: input.snoozeEnvironmentIds,
         queuedThreadKeys: input.queuedThreadKeys,
+        botProjectKeys: input.botProjectKeys,
+        botEnvironmentIds: input.botEnvironmentIds,
         settledLimit: input.settledLimit,
         now: layoutTime,
         workingShelfEnabled,
@@ -164,6 +172,7 @@ export function useThreadListV2(input: {
                   (scope.projectIds === null || scope.projectIds.includes(thread.projectId)),
               ),
           ),
+          input.botProjectKeys,
         ),
       }),
     [
@@ -176,6 +185,8 @@ export function useThreadListV2(input: {
       input.settlementEnvironmentIds,
       input.snoozeEnvironmentIds,
       input.queuedThreadKeys,
+      input.botProjectKeys,
+      input.botEnvironmentIds,
       input.settledLimit,
       layoutTime,
       workingShelfEnabled,

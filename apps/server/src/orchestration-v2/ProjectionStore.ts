@@ -541,6 +541,8 @@ export interface ActiveShellIndexEntry extends Pick<
   readonly mayBeLive: boolean;
   /** Whether it delegated a task to a linked environment, whose clients nest that task under it. */
   readonly hasRemoteTasks: boolean;
+  /** Whether the thread carries a `bot:<id>` tag, so it stays out of regular older settled counts. */
+  readonly isBotTagged?: boolean | undefined;
 }
 
 /** What thread listings filter and order an active thread by, without building its shell. */
@@ -9756,6 +9758,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
         readonly snoozed_until: string | null;
         readonly may_be_live: number;
         readonly has_remote_tasks: number;
+        readonly is_bot_tagged: number;
       }>`
         SELECT
           t.thread_id,
@@ -9815,7 +9818,13 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
             WHERE subagent.origin = 'app_owned'
               AND subagent.child_thread_id IS NULL
               AND json_type(subagent.payload_json, '$.remoteChild') = 'object'
-          ) AS has_remote_tasks
+          ) AS has_remote_tasks,
+          CASE WHEN ${indexedField("$.tags[0]", "json_type")} IS NOT NULL
+            THEN EXISTS (
+              SELECT 1 FROM json_each(t.payload_json, '$.tags') tag
+              WHERE tag.value LIKE 'bot:%' AND length(tag.value) > 4
+            )
+            ELSE 0 END AS is_bot_tagged
         FROM orchestration_v2_projection_threads t
         WHERE t.deleted_at IS NULL
           AND t.archived_at IS NULL
@@ -9835,6 +9844,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
         snoozedUntil: row.snoozed_until === null ? null : DateTime.makeUnsafe(row.snoozed_until),
         mayBeLive: row.may_be_live === 1,
         hasRemoteTasks: row.has_remote_tasks === 1,
+        isBotTagged: row.is_bot_tagged === 1,
       }));
     }, Effect.mapError(shellSnapshotReadError));
 

@@ -52,11 +52,14 @@ export function buildHomeProjectScopes(
     readonly projects: ReadonlyArray<EnvironmentProject>;
     readonly environmentId: EnvironmentId | null;
     readonly projectGroupingMode: SidebarProjectGroupingMode;
+    readonly excludedProjectKeys?: ReadonlySet<string>;
   },
   resolve: MessageResolver = m,
 ): ReadonlyArray<HomeProjectScope> {
   const projects = input.projects.filter(
-    (project) => input.environmentId === null || project.environmentId === input.environmentId,
+    (project) =>
+      (input.environmentId === null || project.environmentId === input.environmentId) &&
+      !input.excludedProjectKeys?.has(scopedProjectKey(project.environmentId, project.id)),
   );
   return buildProjectGroups(
     {

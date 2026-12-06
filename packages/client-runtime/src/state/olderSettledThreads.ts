@@ -170,19 +170,28 @@ export function unloadedOlderSettledCount(input: {
     readonly environmentId: EnvironmentId;
     readonly source: OlderSettledRow;
   }>;
+  readonly excludedProjectKeys?: ReadonlySet<string>;
 }): number {
+  const excluded = input.excludedProjectKeys;
   let unloaded = 0;
   for (const scope of input.scopes) {
     const older = input.olderSettled(scope.environmentId);
     if (older === null) continue;
     if (scope.projectIds === null) {
-      for (const count of older.counts.values()) unloaded += count;
+      for (const [projectId, count] of older.counts) {
+        if (excluded?.has(`${scope.environmentId}:${projectId}`)) continue;
+        unloaded += count;
+      }
     } else {
-      for (const projectId of scope.projectIds) unloaded += older.counts.get(projectId) ?? 0;
+      for (const projectId of scope.projectIds) {
+        if (excluded?.has(`${scope.environmentId}:${projectId}`)) continue;
+        unloaded += older.counts.get(projectId) ?? 0;
+      }
     }
     for (const thread of input.threads) {
       if (
         thread.environmentId === scope.environmentId &&
+        !excluded?.has(`${thread.environmentId}:${thread.source.projectId}`) &&
         (scope.projectIds === null || scope.projectIds.includes(thread.source.projectId)) &&
         isOlderSettledThreadShell(thread.source, older.beforeMs)
       ) {
@@ -557,6 +566,7 @@ export function settledShelfTargets(input: {
   readonly scopes: ReadonlyArray<OlderSettledScope>;
   readonly currentOf: (ref: ScopedThreadRef) => EnvironmentThreadShell | null;
   readonly now: string;
+  readonly isExcluded?: (thread: EnvironmentThreadShell) => boolean;
 }): ReadonlyArray<EnvironmentThreadShell> {
   const keyOf = (ref: ScopedThreadRef): string => `${ref.environmentId}:${ref.threadId}`;
   const older = new Map(
@@ -590,6 +600,8 @@ export function settledShelfTargets(input: {
             !effectiveSnoozed(current, { now: input.now })
           ? current
           : undefined;
-    return thread !== undefined && inScope(thread) ? [thread] : [];
+    return thread !== undefined && inScope(thread) && input.isExcluded?.(thread) !== true
+      ? [thread]
+      : [];
   });
 }

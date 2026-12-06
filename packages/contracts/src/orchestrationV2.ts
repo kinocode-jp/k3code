@@ -2531,16 +2531,24 @@ export function isLiveSubagentShell(
   );
 }
 
+const BOT_TAG_PATTERN = /^bot:[A-Za-z0-9_-]{1,40}$/;
+
 /**
  * A settled top-level thread settled before `beforeMs`. Shells that omit older settled threads
- * count every such thread, so the server and clients share this one rule.
+ * count every such thread, so the server and clients share this one rule. Bot-tagged threads are
+ * listed in the Bots section rather than the regular Settled shelf, so they are excluded here.
  */
 export function isOlderSettledThreadShell(
-  thread: Pick<OrchestrationV2ThreadShell, "lineage" | "settledOverride" | "settledAt">,
+  thread: Pick<OrchestrationV2ThreadShell, "lineage" | "settledOverride" | "settledAt"> & {
+    readonly tags?: ReadonlyArray<string> | undefined;
+    readonly isBotTagged?: boolean | undefined;
+  },
   beforeMs: number,
 ): boolean {
   return (
     isListedThreadLineage(thread.lineage) &&
+    thread.isBotTagged !== true &&
+    !(thread.tags?.some((tag) => BOT_TAG_PATTERN.test(tag)) ?? false) &&
     thread.settledOverride === "settled" &&
     thread.settledAt !== null &&
     DateTime.toEpochMillis(thread.settledAt) < beforeMs
