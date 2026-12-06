@@ -12013,16 +12013,12 @@
   "3b958faa12d54484": "단축키",
   "2ab325baee3ec9a3": "예약된 작업",
   "0a59e086514a62a9": "소스 제어 및 이슈",
-  "1de0df2b8a4fb96e": "공유 및 액세스",
   "4c70e3e7b3e6c493": "시크릿",
   "79b768229c9ef672": "유지 관리",
   "54b188d65247e42f": "실험 기능",
   "af4b7734da1d5ce7": "음성",
   "4ec62c39ca3192bf": "소스 제어 및 이슈",
-  "f2bf529f85e05494": "공유 및 액세스",
-  "7cf24feddad00a5e": "환경설정",
   "58058320796d28f6": "코드",
-  "1a07e4d043f5df4e": "연결",
   "d8cd577c915539bd": "{label} 계정 및 토큰",
   "a5ea998202be1fbc": "{label} 자격 증명",
   "8f636f473e42e657": "모든 로컬 파일 커밋하지 않은 변경 사항 편집된 추적 파일 무시된 env 빌드 출력 정리",
@@ -13277,5 +13273,7 @@
   "7cf695035ee4afd0": "PR이 병합되면 스레드를 정리합니다. 닫힌 PR은 별도 설정을 따릅니다.",
   "42fb6b9a580b9ade": "PR이 병합되지 않고 닫히면 활동이 없는 스레드를 정리합니다.",
   "e74ebaccd23da34f": "닫힐 때 자동 정리를 기본값으로 재설정",
-  "ba01380b7a6315b9": "pull request close closed declined abandoned without merging automatically sidebar"
+  "ba01380b7a6315b9": "pull request close closed declined abandoned without merging automatically sidebar",
+  "2f3dc23baf5d803d": "기본",
+  "9849e8fa9170977d": "모바일 및 액세스"
 }

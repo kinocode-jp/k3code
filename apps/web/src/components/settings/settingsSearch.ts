@@ -109,13 +109,13 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
   "/settings/providers": msg("Providers"),
   "/settings/threads": msg("Threads"),
   "/settings/browser": msg("Browser"),
-  "/settings/devices": msg("Devices"),
+  "/settings/devices": msg("Simulators"),
   "/settings/bots": msg("Bots"),
   "/settings/scheduled-tasks": msg("Scheduled tasks"),
   "/settings/source-control": msg("Source control & issues"),
   "/settings/worktrees": msg("Worktrees"),
   "/settings/connections": msg("Environments"),
-  "/settings/access": msg("Sharing & access"),
+  "/settings/access": msg("Mobile & access"),
   "/settings/secrets": msg("Secrets"),
   "/settings/maintenance": msg("Maintenance"),
   "/settings/labs": msg("Labs"),
@@ -130,10 +130,12 @@ export const SETTINGS_NAV_LABELS: Readonly<Record<SettingsPath, string>> = {
   "/settings/source-control": msg("Source control & issues", {
     $context: "settings navigation item",
   }),
-  "/settings/access": msg("Sharing & access", { $context: "settings navigation item" }),
 };
 
+export type SettingsNavGroupId = "core" | "agents" | "code" | "interface" | "more";
+
 type SettingsNavGroup = {
+  readonly id: SettingsNavGroupId;
   readonly heading: string;
   readonly headingHidden?: true;
   readonly paths: ReadonlyArray<SettingsPath>;
@@ -142,22 +144,21 @@ type SettingsNavGroup = {
 /** Sidebar order. A group with a hidden heading is set apart on screen by space alone. */
 const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
   {
-    heading: msg("Preferences"),
+    id: "core",
+    heading: msg("Core"),
     headingHidden: true,
     paths: [
       "/settings/general",
-      "/settings/appearance",
-      "/settings/chat",
-      "/settings/diffs",
-      "/settings/keybindings",
-      "/settings/voice",
-      "/settings/snap-shot",
+      "/settings/providers",
+      "/settings/access",
+      "/settings/connections",
+      "/settings/secrets",
     ],
   },
   {
+    id: "agents",
     heading: msg("Agents"),
     paths: [
-      "/settings/providers",
       "/settings/threads",
       "/settings/browser",
       "/settings/devices",
@@ -166,17 +167,30 @@ const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
     ],
   },
   {
+    id: "code",
     heading: msg("Code"),
-    paths: ["/settings/projects", "/settings/source-control", "/settings/worktrees"],
+    paths: [
+      "/settings/projects",
+      "/settings/source-control",
+      "/settings/diffs",
+      "/settings/worktrees",
+    ],
   },
   {
-    heading: msg("Connections"),
-    paths: ["/settings/connections", "/settings/access", "/settings/secrets"],
+    id: "interface",
+    heading: msg("Interface"),
+    paths: [
+      "/settings/appearance",
+      "/settings/chat",
+      "/settings/keybindings",
+      "/settings/voice",
+      "/settings/snap-shot",
+    ],
   },
   {
+    id: "more",
     heading: msg("More"),
-    headingHidden: true,
-    paths: ["/settings/maintenance", "/settings/labs", "/settings/about", "/settings/archived"],
+    paths: ["/settings/archived", "/settings/maintenance", "/settings/labs", "/settings/about"],
   },
 ];
 
@@ -1433,7 +1447,10 @@ export const SETTINGS_SEARCH_ITEMS = [
     title: msg("Network access"),
     to: "/settings/access",
     targetId: "connections-environment",
-    searchTerms: [msg("expose backend remote pairing local machine interfaces host restart")],
+    searchTerms: [
+      msg("expose backend remote pairing local machine interfaces host restart"),
+      "sharing k3relay",
+    ],
     localBackendManagementOnly: true,
   },
   {
