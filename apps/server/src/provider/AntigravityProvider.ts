@@ -31,6 +31,7 @@ import { acpProviderOptionDescriptors } from "@t3tools/provider-acp/server/sessi
 import {
   DeferringFailedCheck,
   makeManagedServerProvider,
+  type ManagedServerProvider,
 } from "@t3tools/provider-core/server/managedProvider";
 import {
   makeManualOnlyProviderMaintenanceCapabilities,
@@ -587,7 +588,15 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
   });
 
   return {
-    snapshot: { ...managed, getSnapshot },
+    snapshot: {
+      ...managed,
+      getSnapshot,
+      // Each read launches agy, so only a user's refresh skips the interval, and it joins a read already running.
+      refreshUsage: ({ fresh = false } = {}) => {
+        if (fresh) lastUsageReadAt = undefined;
+        return managed.refreshUsage?.() ?? Effect.void;
+      },
+    } satisfies ManagedServerProvider,
     onSessionStarted,
     onConfigOptionsUpdated,
     onAvailableCommands,
