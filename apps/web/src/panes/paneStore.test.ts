@@ -92,4 +92,28 @@ describe("paneStore", () => {
     expect(usePaneStore.getState().focusOrFillEmptyPane(serverTarget("t3"))).toBe(false);
     expect(selectActivePaneLeaf(usePaneStore.getState())?.target).toEqual(serverTarget("t1"));
   });
+
+  it("tracks pendingSinglePaneRouteKey only when collapsing to a populated single pane", () => {
+    usePaneStore.getState().syncRouteTarget(serverTarget("t1"));
+    expect(usePaneStore.getState().pendingSinglePaneRouteKey).toBeNull();
+
+    usePaneStore.getState().openTargetInSplit(serverTarget("t2"), "horizontal");
+    expect(usePaneStore.getState().pendingSinglePaneRouteKey).toBeNull();
+
+    // Closing the active pane (t2) collapses to single pane t1 and records it until the router catches up.
+    usePaneStore.getState().closeActivePane();
+    expect(usePaneStore.getState().pendingSinglePaneRouteKey).toBe("server:env-1:t1");
+
+    usePaneStore.getState().clearPendingSinglePaneRouteKey();
+    expect(usePaneStore.getState().pendingSinglePaneRouteKey).toBeNull();
+
+    // closeOtherPanes collapsing back to single pane also records pendingSinglePaneRouteKey,
+    // and an external syncRouteTarget clears it.
+    usePaneStore.getState().openTargetInSplit(serverTarget("t2"), "horizontal");
+    usePaneStore.getState().closeOtherPanes();
+    expect(usePaneStore.getState().pendingSinglePaneRouteKey).toBe("server:env-1:t2");
+
+    usePaneStore.getState().syncRouteTarget(serverTarget("t3"));
+    expect(usePaneStore.getState().pendingSinglePaneRouteKey).toBeNull();
+  });
 });

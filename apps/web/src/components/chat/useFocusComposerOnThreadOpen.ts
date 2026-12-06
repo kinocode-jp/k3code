@@ -15,6 +15,7 @@ export function useFocusComposerOnThreadOpen(
   enabled: boolean,
   terminalOpen: boolean,
   focusComposer: () => void,
+  hidden = false,
 ) {
   const threadKey = threadRef ? scopedThreadKey(threadRef) : null;
   const lastStateRef = useRef<{
@@ -23,9 +24,13 @@ export function useFocusComposerOnThreadOpen(
     readonly everMounted: boolean;
   }>({ threadKey: null, terminalOpen, everMounted: false });
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers thread focus tracking while enabled and restores DOM focus only on thread entry or drawer toggles (not pane clicks)
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers thread focus tracking while enabled and restores DOM focus on thread entry, drawer toggles, or modal dismissal (not inactive pane clicks)
   useEffect(() => {
     if (!threadRef || !root) return;
+    if (hidden) {
+      lastStateRef.current = { threadKey: null, terminalOpen, everMounted: false };
+      return;
+    }
 
     const prev = lastStateRef.current;
     const isInitialMount = !prev.everMounted;
@@ -42,6 +47,7 @@ export function useFocusComposerOnThreadOpen(
       restoreFocus: shouldRestoreFocus,
       focusComposer: () => {
         frame = window.requestAnimationFrame(() => {
+          frame = undefined;
           // Double-clicking a sidebar row opens its thread and its rename field in one gesture.
           if (document.activeElement?.matches("[data-sidebar-row] input")) return;
           focusComposer();
@@ -50,7 +56,10 @@ export function useFocusComposerOnThreadOpen(
     });
     return () => {
       leave();
-      if (frame !== undefined) window.cancelAnimationFrame(frame);
+      if (frame !== undefined) {
+        window.cancelAnimationFrame(frame);
+        lastStateRef.current = { threadKey: null, terminalOpen, everMounted: false };
+      }
     };
-  }, [threadKey, threadRef, root, enabled, terminalOpen, focusComposer]);
+  }, [threadKey, threadRef, root, enabled, terminalOpen, focusComposer, hidden]);
 }
