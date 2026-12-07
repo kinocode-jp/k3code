@@ -36,6 +36,7 @@ export const ru: Messages = {
     downloadForMac: "Скачать для macOS",
     downloadForWindows: "Скачать для Windows",
     downloadForLinux: "Скачать для Linux",
+    downloadForAndroid: "Скачать для Android",
     downloadDefault: "Скачать K3 Code",
     otherPlatforms: "Все платформы",
     sourceLink: "Исходный код на GitHub",

@@ -36,6 +36,7 @@ export const ko: Messages = {
     downloadForMac: "macOS용 다운로드",
     downloadForWindows: "Windows용 다운로드",
     downloadForLinux: "Linux용 다운로드",
+    downloadForAndroid: "Android용 다운로드",
     downloadDefault: "K3 Code 다운로드",
     otherPlatforms: "모든 플랫폼 보기",
     sourceLink: "GitHub에서 소스 보기",

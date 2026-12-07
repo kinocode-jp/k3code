@@ -36,6 +36,7 @@ export const en = {
     downloadForMac: "Download for macOS",
     downloadForWindows: "Download for Windows",
     downloadForLinux: "Download for Linux",
+    downloadForAndroid: "Download for Android",
     downloadDefault: "Download K3 Code",
     otherPlatforms: "All platforms",
     sourceLink: "View source on GitHub",

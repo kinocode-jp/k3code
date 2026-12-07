@@ -37,6 +37,7 @@ export const ja: Messages = {
     downloadForMac: "macOS 版をダウンロード",
     downloadForWindows: "Windows 版をダウンロード",
     downloadForLinux: "Linux 版をダウンロード",
+    downloadForAndroid: "Android 版をダウンロード",
     downloadDefault: "K3 Code をダウンロード",
     otherPlatforms: "全プラットフォーム一覧",
     sourceLink: "GitHub でソースを見る",
