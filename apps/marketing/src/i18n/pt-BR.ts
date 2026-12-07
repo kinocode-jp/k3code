@@ -36,6 +36,7 @@ export const ptBR: Messages = {
     downloadForMac: "Baixar para macOS",
     downloadForWindows: "Baixar para Windows",
     downloadForLinux: "Baixar para Linux",
+    downloadForAndroid: "Baixar para Android",
     downloadDefault: "Baixar K3 Code",
     otherPlatforms: "Todas as plataformas",
     sourceLink: "Ver código no GitHub",

@@ -35,6 +35,7 @@ export const zh: Messages = {
     downloadForMac: "下载 macOS 版",
     downloadForWindows: "下载 Windows 版",
     downloadForLinux: "下载 Linux 版",
+    downloadForAndroid: "下载 Android 版",
     downloadDefault: "下载 K3 Code",
     otherPlatforms: "查看全部平台",
     sourceLink: "在 GitHub 查看源码",

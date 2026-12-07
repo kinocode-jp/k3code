@@ -36,6 +36,7 @@ export const de: Messages = {
     downloadForMac: "Für macOS laden",
     downloadForWindows: "Für Windows laden",
     downloadForLinux: "Für Linux laden",
+    downloadForAndroid: "Für Android laden",
     downloadDefault: "K3 Code herunterladen",
     otherPlatforms: "Alle Plattformen",
     sourceLink: "Quellcode auf GitHub",
