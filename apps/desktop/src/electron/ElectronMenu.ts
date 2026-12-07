@@ -62,7 +62,10 @@ export class ElectronMenu extends Context.Service<
   }
 >()("@t3tools/desktop/electron/ElectronMenu") {}
 
-function normalizeContextMenuItems(source: readonly ContextMenuItem[]): ContextMenuItem[] {
+function normalizeContextMenuItems(
+  source: readonly ContextMenuItem[],
+  platform: NodeJS.Platform,
+): ContextMenuItem[] {
   const normalizedItems: ContextMenuItem[] = [];
 
   for (const sourceItem of source) {
@@ -77,10 +80,19 @@ function normalizeContextMenuItems(source: readonly ContextMenuItem[]): ContextM
 
     const normalizedItem: ContextMenuItem = {
       id: sourceItem.id,
+      // macOS shows `detail` as the item's native tooltip (set below); menus on other platforms
+      // have no such affordance, so they keep it visible in the label.
       label:
-        typeof sourceItem.detail === "string" && sourceItem.detail.length > 0
+        platform !== "darwin" &&
+        typeof sourceItem.detail === "string" &&
+        sourceItem.detail.length > 0
           ? `${sourceItem.label} (${sourceItem.detail})`
           : sourceItem.label,
+      ...(platform === "darwin" &&
+      typeof sourceItem.detail === "string" &&
+      sourceItem.detail.length > 0
+        ? { detail: sourceItem.detail }
+        : {}),
       destructive: sourceItem.destructive === true,
       disabled: sourceItem.disabled === true,
       ...(sourceItem.separatorBefore === true ? { separatorBefore: true } : {}),
@@ -88,7 +100,7 @@ function normalizeContextMenuItems(source: readonly ContextMenuItem[]): ContextM
     };
 
     if (sourceItem.children) {
-      const normalizedChildren = normalizeContextMenuItems(sourceItem.children);
+      const normalizedChildren = normalizeContextMenuItems(sourceItem.children, platform);
       if (normalizedChildren.length === 0) {
         continue;
       }
@@ -173,6 +185,8 @@ export const make = Effect.gen(function* () {
         label: item.label.replaceAll("&", "&&"),
         enabled: !item.disabled,
         ...(typeof item.checked === "boolean" ? { type: "checkbox", checked: item.checked } : {}),
+        // macOS-only: shows on hover instead of folding the explanation into the label.
+        ...(item.detail ? { toolTip: item.detail } : {}),
       };
       if (item.children && item.children.length > 0) {
         itemOption.submenu = buildTemplate(item.children, complete);
@@ -237,7 +251,7 @@ export const make = Effect.gen(function* () {
     }),
     showContextMenu: Effect.fn("ElectronMenu.showContextMenu")(function (input) {
       return Effect.callback<Option.Option<string>>((resume) => {
-        const normalizedItems = normalizeContextMenuItems(input.items);
+        const normalizedItems = normalizeContextMenuItems(input.items, platform);
         if (normalizedItems.length === 0) {
           resume(Effect.succeedNone);
           return;

@@ -16,7 +16,7 @@ import {
   Trash2Icon,
   UsersIcon,
 } from "lucide-react";
-import { useId, useState } from "react";
+import { useId, useState, type ReactElement, type ReactNode } from "react";
 import {
   AuthPreviewOperateScope,
   BOT_LOOK_AROUND_EVERY_MS,
@@ -62,9 +62,30 @@ import {
   MenuTrigger,
 } from "../ui/menu";
 import { Switch } from "../ui/switch";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { BotAvatar } from "./BotAvatar";
 import { openBotFileDialog, openDeleteBotDialog, openEditBotDialog } from "./BotDialogs";
 import { useBotActions } from "./useBotActions";
+
+/** Card rows truncate in a narrow panel, so hovering shows the whole text. */
+const FULL_TEXT_TOOLTIP_DELAY_MS = 150;
+
+function FullTextTooltip(props: {
+  readonly label: ReactNode;
+  readonly render: ReactElement;
+  readonly children: ReactNode;
+}) {
+  return (
+    <Tooltip>
+      <TooltipTrigger delay={FULL_TEXT_TOOLTIP_DELAY_MS} render={props.render}>
+        {props.children}
+      </TooltipTrigger>
+      <TooltipPopup side="top" align="start" className="max-w-72 whitespace-normal">
+        {props.label}
+      </TooltipPopup>
+    </Tooltip>
+  );
+}
 
 const LOOK_AROUND_TITLE = msg("Look around");
 const LOOK_AROUND_PROMPT = msg(
@@ -121,13 +142,21 @@ export function BotScreen(props: {
           <ul className="m-0 flex list-none flex-col p-0">
             {waiting.map((thread) => (
               <li key={thread.id}>
-                <ThreadDetailsControl variant="ghost" onClick={() => actions.openThread(thread.id)}>
+                <FullTextTooltip
+                  label={thread.title}
+                  render={
+                    <ThreadDetailsControl
+                      variant="ghost"
+                      onClick={() => actions.openThread(thread.id)}
+                    />
+                  }
+                >
                   <BellRingIcon className={THREAD_DETAILS_PANEL_ICON_CLASS} aria-hidden />
                   <span className="min-w-0 flex-1 truncate">{thread.title}</span>
                   <span className="ms-2 shrink-0 text-2xs text-muted-foreground">
                     {thread.hasPendingApprovals ? <T>Approval</T> : <T>Question</T>}
                   </span>
-                </ThreadDetailsControl>
+                </FullTextTooltip>
               </li>
             ))}
           </ul>
@@ -144,7 +173,12 @@ export function BotScreen(props: {
             className={cn(THREAD_DETAILS_PANEL_ICON_CLASS, "mt-0.5")}
           />
           <div className="min-w-0 flex-1">
-            <p className="truncate text-sm font-medium text-foreground/80">{bot.name}</p>
+            <FullTextTooltip
+              label={bot.name}
+              render={<p className="truncate text-sm font-medium text-foreground/80" />}
+            >
+              {bot.name}
+            </FullTextTooltip>
             <p className="mt-0.5 line-clamp-3 text-2xs leading-snug text-muted-foreground">
               {bot.purpose ?? <T>No purpose written yet.</T>}
             </p>
@@ -163,16 +197,21 @@ export function BotScreen(props: {
         </div>
         {props.compact === true ? null : (
           <>
-            <ThreadDetailsControl
-              variant="ghost"
-              disabled={!actions.canOperate}
-              onClick={() => void actions.startConversation(bot)}
+            <FullTextTooltip
+              label={<T>New conversation</T>}
+              render={
+                <ThreadDetailsControl
+                  variant="ghost"
+                  disabled={!actions.canOperate}
+                  onClick={() => void actions.startConversation(bot)}
+                />
+              }
             >
               <MessageSquarePlusIcon className={THREAD_DETAILS_PANEL_ICON_CLASS} aria-hidden />
               <span className="min-w-0 flex-1 truncate">
                 <T>New conversation</T>
               </span>
-            </ThreadDetailsControl>
+            </FullTextTooltip>
             <BotLookAroundRow environmentId={props.environmentId} bot={bot} />
             {bot.browserProfileId !== undefined ? (
               <BotBrowserProfileRow
@@ -192,9 +231,18 @@ export function BotScreen(props: {
         >
           <ul className="m-0 flex list-none flex-col p-0">
             <li>
-              <ThreadDetailsControl
-                variant="ghost"
-                onClick={() => openBotFileDialog(props.environmentId, bot.id, BOT_SOUL_PATH)}
+              <FullTextTooltip
+                label={
+                  <>
+                    <T>Who it is</T> ({BOT_SOUL_PATH})
+                  </>
+                }
+                render={
+                  <ThreadDetailsControl
+                    variant="ghost"
+                    onClick={() => openBotFileDialog(props.environmentId, bot.id, BOT_SOUL_PATH)}
+                  />
+                }
               >
                 <FileTextIcon className={THREAD_DETAILS_PANEL_ICON_CLASS} aria-hidden />
                 <span className="min-w-0 flex-1 truncate">
@@ -203,12 +251,21 @@ export function BotScreen(props: {
                 <span className="ms-2 shrink-0 font-mono text-2xs text-muted-foreground">
                   {BOT_SOUL_PATH}
                 </span>
-              </ThreadDetailsControl>
+              </FullTextTooltip>
             </li>
             <li>
-              <ThreadDetailsControl
-                variant="ghost"
-                onClick={() => openBotFileDialog(props.environmentId, bot.id, BOT_MEMORY_PATH)}
+              <FullTextTooltip
+                label={
+                  <>
+                    <T>Facts it keeps</T> ({BOT_MEMORY_PATH})
+                  </>
+                }
+                render={
+                  <ThreadDetailsControl
+                    variant="ghost"
+                    onClick={() => openBotFileDialog(props.environmentId, bot.id, BOT_MEMORY_PATH)}
+                  />
+                }
               >
                 <ListIcon className={THREAD_DETAILS_PANEL_ICON_CLASS} aria-hidden />
                 <span className="min-w-0 flex-1 truncate">
@@ -217,7 +274,7 @@ export function BotScreen(props: {
                 <span className="ms-2 shrink-0 font-mono text-2xs text-muted-foreground">
                   {BOT_MEMORY_PATH}
                 </span>
-              </ThreadDetailsControl>
+              </FullTextTooltip>
             </li>
           </ul>
         </ThreadDetailsSection>
@@ -367,14 +424,23 @@ function BotLookAroundRow(props: { readonly environmentId: EnvironmentId; readon
   return (
     <div className={cn("flex items-center py-1.5", THREAD_DETAILS_PANEL_ROW_CONTENT_CLASS)}>
       <TelescopeIcon className={THREAD_DETAILS_PANEL_ICON_CLASS} aria-hidden />
-      <div className="min-w-0 flex-1">
+      <FullTextTooltip
+        label={
+          <>
+            <T>Look around</T>
+            {": "}
+            <T>Checks every few hours for anything waiting on you.</T>
+          </>
+        }
+        render={<div className="min-w-0 flex-1" />}
+      >
         <span className="block truncate text-sm font-medium text-foreground/80">
           <T>Look around</T>
         </span>
         <p className="truncate text-2xs text-muted-foreground">
           <T>Checks every few hours for anything waiting on you.</T>
         </p>
-      </div>
+      </FullTextTooltip>
       <Switch
         checked={task?.enabled === true}
         disabled={busy || !actions.canOperate}
@@ -412,35 +478,42 @@ function BotBrowserProfileRow(props: {
   const openServerBrowser = async () => {
     if (opening || !canOperatePreview) return;
     setOpening(true);
-    try {
-      const result = await openPreview({
-        environmentId,
-        input: {
-          threadId,
-          profileId,
-          runtime: "server",
-          headless: true,
-          viewport: browserDefaults.viewport,
-          zoomFactor: browserDefaults.zoomFactor,
-          colorScheme: browserDefaults.appearance,
-          reveal: true,
-        },
-      });
-      if (result._tag === "Success") {
-        const hostRef = rightPanelHostRef(scopeThreadRef(environmentId, threadId));
-        applyPreviewServerSnapshot(hostRef, result.value);
-        useRightPanelStore.getState().openBrowser(hostRef, result.value.tabId);
-      }
-    } finally {
-      setOpening(false);
+    const result = await openPreview({
+      environmentId,
+      input: {
+        threadId,
+        profileId,
+        runtime: "server",
+        headless: true,
+        viewport: browserDefaults.viewport,
+        zoomFactor: browserDefaults.zoomFactor,
+        colorScheme: browserDefaults.appearance,
+        reveal: true,
+      },
+    });
+    setOpening(false);
+    if (result._tag === "Success") {
+      const hostRef = rightPanelHostRef(scopeThreadRef(environmentId, threadId));
+      applyPreviewServerSnapshot(hostRef, result.value);
+      useRightPanelStore.getState().openBrowser(hostRef, result.value.tabId);
     }
   };
 
   return (
-    <ThreadDetailsControl
-      variant="ghost"
-      disabled={opening || !canOperatePreview}
-      onClick={() => void openServerBrowser()}
+    <FullTextTooltip
+      label={
+        <>
+          <T>Open background browser</T>
+          {` (${profileName})`}
+        </>
+      }
+      render={
+        <ThreadDetailsControl
+          variant="ghost"
+          disabled={opening || !canOperatePreview}
+          onClick={() => void openServerBrowser()}
+        />
+      }
     >
       <GlobeIcon className={THREAD_DETAILS_PANEL_ICON_CLASS} aria-hidden />
       <span className="min-w-0 flex-1 truncate">
@@ -449,6 +522,6 @@ function BotBrowserProfileRow(props: {
       <span className="ms-2 max-w-28 shrink-0 truncate font-mono text-2xs text-muted-foreground">
         {profileName}
       </span>
-    </ThreadDetailsControl>
+    </FullTextTooltip>
   );
 }

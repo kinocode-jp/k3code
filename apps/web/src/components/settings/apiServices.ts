@@ -77,7 +77,6 @@ export function isAllowedApiServiceUrl(value: string): boolean {
   return url.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
 }
 
-/** ブラウザ認証の遷移先 URL がサービス開始先と同一オリジンかつ安全なスキームであることを検証する。 */
 export function isValidBrowserAuthVerificationUrl(
   verificationUrl: string,
   startUrl: string,

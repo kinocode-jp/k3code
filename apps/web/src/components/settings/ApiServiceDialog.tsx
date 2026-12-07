@@ -30,6 +30,7 @@ import { Label } from "../ui/label";
 import { toastManager } from "../ui/toast";
 import {
   type ApiService,
+  type ApiServiceBrowserAuth,
   apiServiceInstance,
   apiServiceInstanceId,
   createPkcePair,
@@ -89,7 +90,10 @@ async function fetchJsonWithTimeout(
   } else {
     parentSignal.addEventListener("abort", onParentAbort, { once: true });
   }
-  const timer = setTimeout(() => requestController.abort(new Error("Request timed out")), REQUEST_TIMEOUT_MS);
+  const timer = setTimeout(
+    () => requestController.abort(new Error("Request timed out")),
+    REQUEST_TIMEOUT_MS,
+  );
   try {
     return await fetch(url, {
       method: "POST",
@@ -101,6 +105,102 @@ async function fetchJsonWithTimeout(
     clearTimeout(timer);
     parentSignal.removeEventListener("abort", onParentAbort);
   }
+}
+
+type BrowserAuthFlowResult =
+  | { readonly status: "aborted" }
+  | { readonly status: "approved"; readonly apiKey: string };
+
+// Module-level (not a component/hook), so its throw-inside-try/catch control flow
+// doesn't force React Compiler to skip optimizing ApiServiceDialog.
+async function runBrowserAuthFlow(
+  auth: ApiServiceBrowserAuth,
+  controller: AbortController,
+  gt: ReturnType<typeof useGT>,
+  onWaiting: (verificationUrl: string) => void,
+): Promise<BrowserAuthFlowResult> {
+  const { codeVerifier, codeChallenge } = await createPkcePair();
+  const startResponse = await fetchJsonWithTimeout(
+    auth.startUrl,
+    { code_challenge: codeChallenge },
+    controller.signal,
+  );
+  if (!startResponse.ok) {
+    throw new Error(gt("Could not start browser sign-in."));
+  }
+  const startData = (await startResponse.json()) as {
+    readonly session_id?: string;
+    readonly verification_url?: string;
+  };
+  if (controller.signal.aborted) return { status: "aborted" };
+  const sessionId = startData.session_id?.trim();
+  const verificationUrl = startData.verification_url?.trim();
+  if (
+    !sessionId ||
+    !verificationUrl ||
+    !isValidBrowserAuthVerificationUrl(verificationUrl, auth.startUrl)
+  ) {
+    throw new Error(gt("Browser sign-in returned an invalid response."));
+  }
+
+  onWaiting(verificationUrl);
+  await openBrowserUrl(verificationUrl);
+  if (controller.signal.aborted) return { status: "aborted" };
+
+  const deadline = Date.now() + BROWSER_AUTH_TIMEOUT_MS;
+  let transientFailures = 0;
+
+  while (!controller.signal.aborted) {
+    if (Date.now() >= deadline) {
+      throw new Error(gt("The sign-in session expired. Please try again."));
+    }
+    await waitMs(POLL_INTERVAL_MS, controller.signal);
+
+    let pollResponse: Response;
+    try {
+      pollResponse = await fetchJsonWithTimeout(
+        auth.pollUrl,
+        { session_id: sessionId, code_verifier: codeVerifier },
+        controller.signal,
+      );
+    } catch (error) {
+      if (controller.signal.aborted) throw error;
+      transientFailures += 1;
+      if (transientFailures >= MAX_TRANSIENT_POLL_FAILURES) {
+        throw new Error(gt("Could not complete browser sign-in."));
+      }
+      continue;
+    }
+
+    if (pollResponse.status === 404) {
+      throw new Error(gt("The sign-in session expired. Please try again."));
+    }
+    if (pollResponse.status >= 500) {
+      transientFailures += 1;
+      if (transientFailures >= MAX_TRANSIENT_POLL_FAILURES) {
+        throw new Error(gt("Could not complete browser sign-in."));
+      }
+      continue;
+    }
+    if (!pollResponse.ok) {
+      throw new Error(gt("Could not complete browser sign-in."));
+    }
+
+    transientFailures = 0;
+    const pollData = (await pollResponse.json()) as {
+      readonly status?: string;
+      readonly api_key?: string;
+    };
+    if (controller.signal.aborted) return { status: "aborted" };
+    if (
+      pollData.status === "approved" &&
+      typeof pollData.api_key === "string" &&
+      pollData.api_key.trim() !== ""
+    ) {
+      return { status: "approved", apiKey: pollData.api_key };
+    }
+  }
+  return { status: "aborted" };
 }
 
 export function ApiServiceDialog(props: {
@@ -126,6 +226,7 @@ export function ApiServiceDialog(props: {
     setBrowserAuth({ phase: "idle" });
   };
 
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- cancels the in-flight browser-auth request (an external connection held until unmount), not state this component reads.
   useEffect(() => {
     return () => {
       authAbortRef.current?.abort();
@@ -161,12 +262,17 @@ export function ApiServiceDialog(props: {
         toastManager.add({
           type: "error",
           title: gt("Could not add the API service"),
-          description: thrownErrorMessage(error, resolveMessage) ?? gt("The settings update failed."),
+          description:
+            thrownErrorMessage(error, resolveMessage) ?? gt("The settings update failed."),
         });
+        savingRef.current = false;
+        setSaving(false);
         return false;
       }
       toastManager.add({ type: "success", title: gt("API service added") });
       props.onClose();
+      savingRef.current = false;
+      setSaving(false);
       return true;
     } catch {
       toastManager.add({
@@ -174,10 +280,9 @@ export function ApiServiceDialog(props: {
         title: gt("Could not add the API service"),
         description: gt("The settings update failed."),
       });
-      return false;
-    } finally {
       savingRef.current = false;
       setSaving(false);
+      return false;
     }
   };
 
@@ -189,8 +294,9 @@ export function ApiServiceDialog(props: {
   };
 
   const startBrowserAuth = async () => {
-    const auth = selected?.browserAuth;
-    if (!selected || !auth || savingRef.current || saving) return;
+    const service = selected;
+    const auth = service?.browserAuth;
+    if (!service || !auth || savingRef.current || saving) return;
     if (!readEnvironmentScope(props.environmentId, AuthProvidersManageScope)) return;
 
     authAbortRef.current?.abort();
@@ -199,94 +305,14 @@ export function ApiServiceDialog(props: {
     setBrowserAuth({ phase: "starting" });
 
     try {
-      const { codeVerifier, codeChallenge } = await createPkcePair();
-      const startResponse = await fetchJsonWithTimeout(
-        auth.startUrl,
-        { code_challenge: codeChallenge },
-        controller.signal,
-      );
-      if (!startResponse.ok) {
-        throw new Error(gt("Could not start browser sign-in."));
-      }
-      const startData = (await startResponse.json()) as {
-        readonly session_id?: string;
-        readonly verification_url?: string;
-      };
-      if (controller.signal.aborted) return;
-      const sessionId = startData.session_id?.trim();
-      const verificationUrl = startData.verification_url?.trim();
-      if (
-        !sessionId ||
-        !verificationUrl ||
-        !isValidBrowserAuthVerificationUrl(verificationUrl, auth.startUrl)
-      ) {
-        throw new Error(gt("Browser sign-in returned an invalid response."));
-      }
-
-      setBrowserAuth({ phase: "waiting", verificationUrl });
-      await openBrowserUrl(verificationUrl);
-      if (controller.signal.aborted) return;
-
-      const deadline = Date.now() + BROWSER_AUTH_TIMEOUT_MS;
-      let transientFailures = 0;
-
-      while (!controller.signal.aborted) {
-        if (Date.now() >= deadline) {
-          throw new Error(gt("The sign-in session expired. Please try again."));
-        }
-        await waitMs(POLL_INTERVAL_MS, controller.signal);
-
-        let pollResponse: Response;
-        try {
-          pollResponse = await fetchJsonWithTimeout(
-            auth.pollUrl,
-            { session_id: sessionId, code_verifier: codeVerifier },
-            controller.signal,
-          );
-        } catch (error) {
-          if (controller.signal.aborted) throw error;
-          transientFailures += 1;
-          if (transientFailures >= MAX_TRANSIENT_POLL_FAILURES) {
-            throw new Error(gt("Could not complete browser sign-in."));
-          }
-          continue;
-        }
-
-        if (pollResponse.status === 404) {
-          throw new Error(gt("The sign-in session expired. Please try again."));
-        }
-        if (pollResponse.status >= 500) {
-          transientFailures += 1;
-          if (transientFailures >= MAX_TRANSIENT_POLL_FAILURES) {
-            throw new Error(gt("Could not complete browser sign-in."));
-          }
-          continue;
-        }
-        if (!pollResponse.ok) {
-          throw new Error(gt("Could not complete browser sign-in."));
-        }
-
-        transientFailures = 0;
-        const pollData = (await pollResponse.json()) as {
-          readonly status?: string;
-          readonly api_key?: string;
-        };
-        if (controller.signal.aborted) return;
-        if (
-          pollData.status === "approved" &&
-          typeof pollData.api_key === "string" &&
-          pollData.api_key.trim() !== ""
-        ) {
-          authAbortRef.current = null;
-          const saved = await saveKey(selected, pollData.api_key);
-          if (!saved) {
-            setBrowserAuth({
-              phase: "error",
-              message: gt("Could not save the API service."),
-            });
-          }
-          return;
-        }
+      const result = await runBrowserAuthFlow(auth, controller, gt, (verificationUrl) => {
+        setBrowserAuth({ phase: "waiting", verificationUrl });
+      });
+      if (result.status === "aborted") return;
+      authAbortRef.current = null;
+      const saved = await saveKey(service, result.apiKey);
+      if (!saved) {
+        setBrowserAuth({ phase: "error", message: gt("Could not save the API service.") });
       }
     } catch (error) {
       if (controller.signal.aborted) return;

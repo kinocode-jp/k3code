@@ -4,23 +4,10 @@ import {
   threadRuntimeCanArchive,
   threadRuntimeIsActive,
 } from "@t3tools/client-runtime/state/models";
-import { isAtomCommandInterrupted } from "@t3tools/client-runtime/state/runtime";
+import { isAtomCommandInterrupted, settlePromise } from "@t3tools/client-runtime/state/runtime";
 import { isShownUnderParent } from "@t3tools/client-runtime/state/threads";
 import { T, useGT, useMessages } from "gt-react";
-import {
-  ArchiveIcon,
-  BotIcon,
-  CheckIcon,
-  ChevronDownIcon,
-  Columns2Icon,
-  EllipsisIcon,
-  MessageSquarePlusIcon,
-  PencilIcon,
-  PlusIcon,
-  RotateCcwIcon,
-  Rows2Icon,
-  Trash2Icon,
-} from "lucide-react";
+import { BotIcon, ChevronDownIcon, Columns2Icon, EllipsisIcon, PlusIcon } from "lucide-react";
 import {
   useEffect,
   useRef,
@@ -29,11 +16,18 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import { Link, useRouter } from "@tanstack/react-router";
-import { type Bot, type BotId, type ScopedThreadRef, type ThreadId } from "@t3tools/contracts";
+import {
+  type Bot,
+  type BotId,
+  type ContextMenuSource,
+  type ScopedThreadRef,
+  type ThreadId,
+} from "@t3tools/contracts";
 
 import { useClientSettings } from "~/hooks/useSettings";
 import { useShownThreadRouteTarget } from "~/hooks/useShownThreadRouteTarget";
 import { useThreadActions } from "~/hooks/useThreadActions";
+import { contextMenuSourceOf } from "~/contextMenuSource";
 import { readLocalApi } from "~/localApi";
 import { cn } from "~/lib/utils";
 import { requestWorkspaceContentFocus } from "~/lib/workspaceFocus";
@@ -53,7 +47,6 @@ import { useBotActions } from "../bots/useBotActions";
 import { runtimeModeConfig } from "../chat/runtimeModeConfig";
 import { Button } from "../ui/button";
 import { CollapsibleSectionHeader } from "../ui/collapsible-section-header";
-import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/menu";
 import { useSidebar } from "../ui/sidebar";
 import { toastManager } from "../ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
@@ -423,6 +416,66 @@ export function SidebarBotsSection() {
     const isHomeOpenInOtherPane =
       !isMobile && !isHomeActive && openPaneThreadKeys.has(homeThreadKey);
 
+    const openBotMenu = (position: { x: number; y: number }, source: ContextMenuSource) => {
+      void (async () => {
+        const api = readLocalApi();
+        if (!api) return;
+        setMenuTarget({ kind: "bot", botId: bot.id });
+        const clicked = await settlePromise(() =>
+          api.contextMenu.show(
+            [
+              ...(!isMobile
+                ? [
+                    { id: "split-right" as const, label: gt("Open in split right") },
+                    { id: "split-down" as const, label: gt("Open in split down") },
+                  ]
+                : []),
+              {
+                id: "new-conversation" as const,
+                label: gt("New conversation"),
+                disabled: !actions.canOperate,
+                separatorBefore: !isMobile,
+              },
+              {
+                id: "edit" as const,
+                label: gt("Edit bot"),
+                disabled: !actions.canOperate,
+              },
+              {
+                id: "delete" as const,
+                label: gt("Delete bot"),
+                destructive: true,
+                disabled: !actions.canOperate,
+                separatorBefore: true,
+              },
+            ],
+            position,
+            source,
+          ),
+        );
+        setMenuTarget(null);
+        if (clicked._tag === "Failure") return;
+        switch (clicked.value) {
+          case "split-right":
+            openBotThreadInSplit(homeThreadRef, "horizontal");
+            break;
+          case "split-down":
+            openBotThreadInSplit(homeThreadRef, "vertical");
+            break;
+          case "new-conversation":
+            if (isMobile) setOpenMobile(false);
+            void actions.startConversation(bot);
+            break;
+          case "edit":
+            openEditBotDialog(environmentId, bot.id);
+            break;
+          case "delete":
+            openDeleteBotDialog(environmentId, bot.id);
+            break;
+        }
+      })();
+    };
+
     const handleToggleSettleThread = async (
       threadRef: ScopedThreadRef,
       currentlySettled: boolean,
@@ -469,6 +522,61 @@ export function SidebarBotsSection() {
       const canArchiveThread = threadRuntimeCanArchive(thread.runtime);
       const threadMenuOpen = menuTarget?.kind === "thread" && menuTarget.threadId === thread.id;
       const threadActivity = botActivity([thread]);
+      const openThreadMenu = (position: { x: number; y: number }, source: ContextMenuSource) => {
+        void (async () => {
+          const api = readLocalApi();
+          if (!api) return;
+          setMenuTarget({ kind: "thread", threadId: thread.id });
+          const clicked = await settlePromise(() =>
+            api.contextMenu.show(
+              [
+                ...(!isMobile
+                  ? [
+                      {
+                        id: "split-right" as const,
+                        label: gt("Open in split right"),
+                      },
+                      {
+                        id: "split-down" as const,
+                        label: gt("Open in split down"),
+                      },
+                    ]
+                  : []),
+                {
+                  id: "toggle-settle" as const,
+                  label: isThreadSettled ? gt("Un-settle thread") : gt("Settle thread"),
+                  disabled: !actions.canOperate,
+                  separatorBefore: !isMobile,
+                },
+                {
+                  id: "archive" as const,
+                  label: gt("Archive"),
+                  destructive: true,
+                  disabled: !actions.canOperate || !canArchiveThread,
+                },
+              ],
+              position,
+              source,
+            ),
+          );
+          setMenuTarget(null);
+          if (clicked._tag === "Failure") return;
+          switch (clicked.value) {
+            case "split-right":
+              openBotThreadInSplit(threadRef, "horizontal");
+              break;
+            case "split-down":
+              openBotThreadInSplit(threadRef, "vertical");
+              break;
+            case "toggle-settle":
+              void handleToggleSettleThread(threadRef, isThreadSettled);
+              break;
+            case "archive":
+              void handleArchiveBotThread(thread);
+              break;
+          }
+        })();
+      };
       return (
         <div
           key={thread.id}
@@ -478,7 +586,7 @@ export function SidebarBotsSection() {
           )}
           onContextMenu={(event) => {
             event.preventDefault();
-            setMenuTarget({ kind: "thread", threadId: thread.id });
+            openThreadMenu({ x: event.clientX, y: event.clientY }, contextMenuSourceOf(event));
           }}
         >
           <Link
@@ -516,61 +624,20 @@ export function SidebarBotsSection() {
               />
             ) : null}
           </Link>
-          <Menu
-            open={threadMenuOpen}
-            onOpenChange={(next) =>
-              setMenuTarget(next ? { kind: "thread", threadId: thread.id } : null)
-            }
+          <button
+            type="button"
+            aria-label={gt("Actions for {name}", { name: thread.title || bot.name })}
+            onClick={(event) => {
+              const bounds = event.currentTarget.getBoundingClientRect();
+              openThreadMenu({ x: bounds.left, y: bounds.bottom }, contextMenuSourceOf(event));
+            }}
+            className={cn(
+              "me-1 inline-flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-md text-sidebar-muted-foreground hover:text-sidebar-foreground focus-visible:opacity-100",
+              threadMenuOpen ? "opacity-100" : "opacity-0 group-hover/bot-thread:opacity-100",
+            )}
           >
-            <MenuTrigger
-              render={
-                <button
-                  type="button"
-                  aria-label={gt("Actions for {name}", { name: thread.title || bot.name })}
-                  className={cn(
-                    "me-1 inline-flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-md text-sidebar-muted-foreground hover:text-sidebar-foreground focus-visible:opacity-100",
-                    threadMenuOpen ? "opacity-100" : "opacity-0 group-hover/bot-thread:opacity-100",
-                  )}
-                />
-              }
-            >
-              <EllipsisIcon className="size-3" aria-hidden />
-            </MenuTrigger>
-            <MenuPopup align="start">
-              {!isMobile ? (
-                <>
-                  <MenuItem onClick={() => openBotThreadInSplit(threadRef, "horizontal")}>
-                    <Columns2Icon aria-hidden />
-                    {gt("Open in split right")}
-                  </MenuItem>
-                  <MenuItem onClick={() => openBotThreadInSplit(threadRef, "vertical")}>
-                    <Rows2Icon aria-hidden />
-                    {gt("Open in split down")}
-                  </MenuItem>
-                  <MenuSeparator />
-                </>
-              ) : null}
-              <MenuItem
-                disabled={!actions.canOperate}
-                onClick={() => {
-                  void handleToggleSettleThread(threadRef, isThreadSettled);
-                }}
-              >
-                {isThreadSettled ? <RotateCcwIcon aria-hidden /> : <CheckIcon aria-hidden />}
-                {isThreadSettled ? <T>Un-settle thread</T> : <T>Settle thread</T>}
-              </MenuItem>
-              <MenuItem
-                variant="destructive"
-                disabled={!actions.canOperate || !canArchiveThread}
-                onClick={() => {
-                  void handleArchiveBotThread(thread);
-                }}
-              >
-                <ArchiveIcon aria-hidden />
-                {gt("Archive")}
-              </MenuItem>
-            </MenuPopup>
-          </Menu>
+            <EllipsisIcon className="size-3" aria-hidden />
+          </button>
         </div>
       );
     };
@@ -584,7 +651,7 @@ export function SidebarBotsSection() {
           )}
           onContextMenu={(event) => {
             event.preventDefault();
-            setMenuTarget({ kind: "bot", botId: bot.id });
+            openBotMenu({ x: event.clientX, y: event.clientY }, contextMenuSourceOf(event));
           }}
         >
           <Link
@@ -598,12 +665,23 @@ export function SidebarBotsSection() {
             className="flex min-w-0 flex-1 select-none items-center gap-2 rounded-md px-2 py-1.5 text-xs text-sidebar-foreground"
           >
             <BotAvatar environmentId={environmentId} bot={bot} className="size-3.5 shrink-0" />
-            <span className="flex min-w-0 flex-1 flex-col">
-              <span className="truncate font-medium">{bot.name}</span>
-              <span className="truncate text-2xs text-sidebar-muted-foreground">
-                {bot.modelSelection.model} · {resolve(runtimeModeConfig[bot.runtimeMode].label)}
-              </span>
-            </span>
+            <Tooltip>
+              <TooltipTrigger
+                delay={150}
+                render={<span className="flex min-w-0 flex-1 flex-col" />}
+              >
+                <span className="truncate font-medium">{bot.name}</span>
+                <span className="truncate text-2xs text-sidebar-muted-foreground">
+                  {bot.modelSelection.model} · {resolve(runtimeModeConfig[bot.runtimeMode].label)}
+                </span>
+              </TooltipTrigger>
+              <TooltipPopup side="right" align="start" className="max-w-72 whitespace-normal">
+                <span className="block font-medium">{bot.name}</span>
+                <span className="block">
+                  {bot.modelSelection.model} · {resolve(runtimeModeConfig[bot.runtimeMode].label)}
+                </span>
+              </TooltipPopup>
+            </Tooltip>
             {isHomeOpenInOtherPane ? (
               <Columns2Icon
                 className="size-3 shrink-0 text-primary/70"
@@ -621,66 +699,20 @@ export function SidebarBotsSection() {
               />
             ) : null}
           </Link>
-          <Menu
-            open={menuOpen}
-            onOpenChange={(next) => setMenuTarget(next ? { kind: "bot", botId: bot.id } : null)}
+          <button
+            type="button"
+            aria-label={gt("Actions for {name}", { name: bot.name })}
+            onClick={(event) => {
+              const bounds = event.currentTarget.getBoundingClientRect();
+              openBotMenu({ x: bounds.left, y: bounds.bottom }, contextMenuSourceOf(event));
+            }}
+            className={cn(
+              "me-1 inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-sidebar-muted-foreground hover:text-sidebar-foreground focus-visible:opacity-100",
+              menuOpen ? "opacity-100" : "opacity-0 group-hover/bot:opacity-100",
+            )}
           >
-            <MenuTrigger
-              render={
-                <button
-                  type="button"
-                  aria-label={gt("Actions for {name}", { name: bot.name })}
-                  className={cn(
-                    "me-1 inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-sidebar-muted-foreground hover:text-sidebar-foreground focus-visible:opacity-100",
-                    menuOpen ? "opacity-100" : "opacity-0 group-hover/bot:opacity-100",
-                  )}
-                />
-              }
-            >
-              <EllipsisIcon className="size-3.5" aria-hidden />
-            </MenuTrigger>
-            <MenuPopup align="start">
-              {!isMobile ? (
-                <>
-                  <MenuItem onClick={() => openBotThreadInSplit(homeThreadRef, "horizontal")}>
-                    <Columns2Icon aria-hidden />
-                    {gt("Open in split right")}
-                  </MenuItem>
-                  <MenuItem onClick={() => openBotThreadInSplit(homeThreadRef, "vertical")}>
-                    <Rows2Icon aria-hidden />
-                    {gt("Open in split down")}
-                  </MenuItem>
-                  <MenuSeparator />
-                </>
-              ) : null}
-              <MenuItem
-                disabled={!actions.canOperate}
-                onClick={() => {
-                  if (isMobile) setOpenMobile(false);
-                  void actions.startConversation(bot);
-                }}
-              >
-                <MessageSquarePlusIcon aria-hidden />
-                <T>New conversation</T>
-              </MenuItem>
-              <MenuItem
-                disabled={!actions.canOperate}
-                onClick={() => openEditBotDialog(environmentId, bot.id)}
-              >
-                <PencilIcon aria-hidden />
-                <T>Edit bot</T>
-              </MenuItem>
-              <MenuSeparator />
-              <MenuItem
-                variant="destructive"
-                disabled={!actions.canOperate}
-                onClick={() => openDeleteBotDialog(environmentId, bot.id)}
-              >
-                <Trash2Icon aria-hidden />
-                <T>Delete bot</T>
-              </MenuItem>
-            </MenuPopup>
-          </Menu>
+            <EllipsisIcon className="size-3.5" aria-hidden />
+          </button>
         </div>
         {activeOthers.map(renderOtherThread)}
         {settledOthers.length > 0 ? (

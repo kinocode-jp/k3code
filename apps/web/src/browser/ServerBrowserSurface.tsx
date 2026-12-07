@@ -14,10 +14,12 @@ import {
   type PreviewStreamSelectMenu,
   type PreviewStreamViewport,
   previewStreamHostSetupMessage,
+  previewStreamInstallingMessage,
 } from "@t3tools/client-runtime/preview/server-browser-stream";
 import type {
   EnvironmentId,
   PreviewStreamHostSetup,
+  PreviewStreamInstalling,
   PreviewViewportSetting,
 } from "@t3tools/contracts";
 import {
@@ -40,6 +42,7 @@ import { CommandBlock } from "~/components/CommandBlock";
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
 import { Menu, MenuPopup, MenuRadioGroup, MenuRadioItem } from "~/components/ui/menu";
+import { Spinner } from "~/components/ui/spinner";
 import { toastManager } from "~/components/ui/toast";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { m } from "~/i18n/messages";
@@ -212,6 +215,7 @@ export function ServerBrowserSurface(props: {
   const [accessDenied, setAccessDenied] = useState(false);
   const access = usePreviewStreamAccess(environmentId, { retry: visible && !accessDenied });
   const [hostSetup, setHostSetup] = useState<PreviewStreamHostSetup | null>(null);
+  const [installing, setInstalling] = useState<PreviewStreamInstalling | null>(null);
   const pendingMoveRef = useRef<MouseInput | null>(null);
   const pendingWheelRef = useRef<WheelInput | null>(null);
   const inputFrameRef = useRef<number | null>(null);
@@ -450,6 +454,7 @@ export function ServerBrowserSurface(props: {
         onConnectedChange: (connected) => {
           clearNoFrameTimer();
           if (connected) {
+            setInstalling(null);
             if (!hasFrameRef.current)
               noFrameTimer = setTimeout(() => {
                 setFramesStalled(true);
@@ -464,6 +469,7 @@ export function ServerBrowserSurface(props: {
           clearInput();
         },
         onHostSetup: setHostSetup,
+        onInstalling: setInstalling,
         onUnauthorized: () => {
           const refusals = ++unauthorizedRef.current;
           if (refusals >= MAX_UNAUTHORIZED_REFUSALS) {
@@ -986,6 +992,14 @@ export function ServerBrowserSurface(props: {
           </div>
         ) : null}
       </div>
+      {visible && installing && !hostSetup ? (
+        <div className="visible absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 bg-background p-4 text-center">
+          <Spinner size="lg" tone="muted" />
+          <p role="status" className="max-w-sm text-sm text-muted-foreground">
+            {previewStreamInstallingMessage(installing, resolve)}
+          </p>
+        </div>
+      ) : null}
       {visible && hostSetup ? (
         <div className="visible absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 bg-background p-4 text-center">
           <p role="alert" className="max-w-sm text-sm text-muted-foreground">

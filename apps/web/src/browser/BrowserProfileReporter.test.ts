@@ -11,8 +11,13 @@ import {
 const first = EnvironmentId.make("environment-1");
 const second = EnvironmentId.make("environment-2");
 const config = (label: string) => ({ label }) as unknown as EnvironmentServerConfig;
-const input = (recordingFrameRate: number) =>
-  ({ profiles: [], defaultProfileId: "default", recordingFrameRate }) as unknown as ProfileReport;
+const input = (recordingFrameRate: number, locale = "en") =>
+  ({
+    profiles: [],
+    defaultProfileId: "default",
+    recordingFrameRate,
+    locale,
+  }) as unknown as ProfileReport;
 
 describe("takeDueProfileReports", () => {
   it("reports each environment once per config and input", () => {
@@ -50,6 +55,17 @@ describe("takeDueProfileReports", () => {
     takeDueProfileReports(reported, targets, input(10));
 
     expect(takeDueProfileReports(reported, targets, input(30))).toEqual([first, second]);
+  });
+
+  it("reports every target again when the UI language changes", () => {
+    const reported: ReportedProfiles = new Map();
+    const targets = new Map([
+      [first, config("a")],
+      [second, config("b")],
+    ]);
+    takeDueProfileReports(reported, targets, input(30, "en"));
+
+    expect(takeDueProfileReports(reported, targets, input(30, "ja"))).toEqual([first, second]);
   });
 
   it("reports an environment again once it becomes operable again", () => {
