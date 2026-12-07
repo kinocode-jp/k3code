@@ -13405,5 +13405,7 @@
   "8dbb80cfbd0c41be": "Gestiona publicaciones programadas en segundo plano para varias cuentas de X alternando perfiles de navegador aislados.",
   "098a88f339a2b8e1": "accounts.json (mapa de cuenta a profileId del navegador), archivos schedule-queue.json por cuenta y posted.jsonl.",
   "cc81857ae7a73ddc": "Verifica perfiles en preview_status, abre cada cuenta estrictamente con su profileId y open: false, confirma que el @usuario activo coincida antes de publicar, registra lo publicado y alerta si caduca la sesión.",
-  "f7d5392434182e09": "Resumen agrupado por @cuenta con publicaciones enviadas, cola restante y cuentas que necesitan iniciar sesión de nuevo."
+  "f7d5392434182e09": "Resumen agrupado por @cuenta con publicaciones enviadas, cola restante y cuentas que necesitan iniciar sesión de nuevo.",
+  "2d7086dff1eaaf70": "Nueva conversación",
+  "842a1afab63d2b57": "Eliminar bot"
 }

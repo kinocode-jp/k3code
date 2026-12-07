@@ -13429,5 +13429,7 @@
   "8dbb80cfbd0c41be": "Manages scheduled background posts across multiple X accounts by switching isolated browser profiles.",
   "098a88f339a2b8e1": "accounts.json (account handle to browser profileId mapping), per-account schedule-queue.json files, and posted.jsonl.",
   "cc81857ae7a73ddc": "Checks preview_status for available profiles, opens each account strictly with its mapped profileId and open: false, confirms the active @handle matches before posting, records published items to prevent duplicates, and alerts the owner on login expiry.",
-  "f7d5392434182e09": "A grouped summary by @account showing published posts, remaining queue count, and any account needing re-login."
+  "f7d5392434182e09": "A grouped summary by @account showing published posts, remaining queue count, and any account needing re-login.",
+  "2d7086dff1eaaf70": "New conversation",
+  "842a1afab63d2b57": "Delete bot"
 }

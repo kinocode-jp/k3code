@@ -13410,5 +13410,7 @@
   "8dbb80cfbd0c41be": "Gère les publications programmées en arrière-plan sur plusieurs comptes X en basculant entre des profils de navigateur isolés.",
   "098a88f339a2b8e1": "accounts.json (correspondance compte ↔ profileId), fichiers schedule-queue.json par compte et posted.jsonl.",
   "cc81857ae7a73ddc": "Vérifie les profils via preview_status, ouvre chaque compte strictement avec son profileId et open: false, confirme le @handle actif avant publication, journalise les envois et alerte en cas de session expirée.",
-  "f7d5392434182e09": "Résumé groupé par @compte indiquant les publications effectuées, la file restante et les comptes nécessitant une reconnexion."
+  "f7d5392434182e09": "Résumé groupé par @compte indiquant les publications effectuées, la file restante et les comptes nécessitant une reconnexion.",
+  "2d7086dff1eaaf70": "Nouvelle conversation",
+  "842a1afab63d2b57": "Supprimer le bot"
 }

@@ -13410,5 +13410,7 @@
   "8dbb80cfbd0c41be": "Gerencia postagens agendadas em segundo plano em várias contas do X alternando perfis de navegador isolados.",
   "098a88f339a2b8e1": "accounts.json (mapeamento de conta para profileId do navegador), arquivos schedule-queue.json por conta e posted.jsonl.",
   "cc81857ae7a73ddc": "Verifica perfis em preview_status, abre cada conta estritamente com seu profileId e open: false, confirma o @handle ativo antes de postar, registra publicações e alerta se o login expirar.",
-  "f7d5392434182e09": "Resumo agrupado por @conta com posts publicados, fila restante e contas que precisam de novo login."
+  "f7d5392434182e09": "Resumo agrupado por @conta com posts publicados, fila restante e contas que precisam de novo login.",
+  "2d7086dff1eaaf70": "Nova conversa",
+  "842a1afab63d2b57": "Excluir bot"
 }

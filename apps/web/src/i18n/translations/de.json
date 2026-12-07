@@ -13413,5 +13413,7 @@
   "8dbb80cfbd0c41be": "Verwaltet geplante Hintergrund-Posts über mehrere X-Konten hinweg durch Wechsel isolierter Browserprofile.",
   "098a88f339a2b8e1": "accounts.json (Zuordnung von Konto-Handle zu Browser-profileId), kontospezifische schedule-queue.json-Dateien und posted.jsonl.",
   "cc81857ae7a73ddc": "Prüft verfügbare Profile über preview_status, öffnet jedes Konto strikt mit seiner profileId und open: false, verifiziert den aktiven @Handle vor dem Posten, protokolliert Veröffentlichungen und warnt bei abgelaufenem Login.",
-  "f7d5392434182e09": "Eine nach @Konto gruppierte Übersicht mit veröffentlichten Beiträgen, verbleibender Warteschlange und Konten mit nötigem Re-Login."
+  "f7d5392434182e09": "Eine nach @Konto gruppierte Übersicht mit veröffentlichten Beiträgen, verbleibender Warteschlange und Konten mit nötigem Re-Login.",
+  "2d7086dff1eaaf70": "Neue Unterhaltung",
+  "842a1afab63d2b57": "Bot löschen"
 }

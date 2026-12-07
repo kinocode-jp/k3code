@@ -13418,5 +13418,7 @@
   "8dbb80cfbd0c41be": "Hanterar schemalagda bakgrundsinlägg för flera X-konton genom att växla mellan isolerade webbläsarprofiler.",
   "098a88f339a2b8e1": "accounts.json (koppling mellan konto och profileId), schedule-queue.json per konto samt posted.jsonl.",
   "cc81857ae7a73ddc": "Kontrollerar profiler via preview_status, öppnar varje konto strikt med dess profileId och open: false, verifierar aktivt @handle före publicering, loggar publicerade inlägg och varnar vid utgången inloggning.",
-  "f7d5392434182e09": "Sammanfattning grupperad per @konto med publicerade inlägg, återstående kö och konton som kräver ny inloggning."
+  "f7d5392434182e09": "Sammanfattning grupperad per @konto med publicerade inlägg, återstående kö och konton som kräver ny inloggning.",
+  "2d7086dff1eaaf70": "Ny konversation",
+  "842a1afab63d2b57": "Ta bort bot"
 }
