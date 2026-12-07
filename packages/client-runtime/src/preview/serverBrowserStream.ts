@@ -2,7 +2,9 @@
 import { type DeviceHubAccess, withDeviceHubQuery } from "../device/hubAccess.ts";
 import {
   PREVIEW_STREAM_HOST_SETUP_CLOSE_CODE,
+  PREVIEW_STREAM_INSTALLING_CLOSE_CODE,
   type PreviewStreamHostSetup,
+  type PreviewStreamInstalling,
   type PreviewViewportSetting,
 } from "@t3tools/contracts";
 import { mFallback, msg } from "gt-i18n";
@@ -229,6 +231,8 @@ export interface PreviewStreamEvents {
   readonly onUnauthorized: () => void;
   readonly onGone?: () => void;
   readonly onHostSetup?: (setup: PreviewStreamHostSetup) => void;
+  /** The host is still downloading its browser; the client keeps retrying until it is ready. */
+  readonly onInstalling?: (installing: PreviewStreamInstalling) => void;
 }
 
 export interface PreviewStreamClient {
@@ -418,6 +422,11 @@ export function createPreviewStreamClient(
         events.onGone?.();
         return;
       }
+      if (event.code === PREVIEW_STREAM_INSTALLING_CLOSE_CODE) {
+        events.onInstalling?.(decodeInstalling(event.reason));
+        retryTimer = setTimeout(connect, INSTALLING_RETRY_MS);
+        return;
+      }
       if (event.code === PREVIEW_STREAM_HOST_SETUP_CLOSE_CODE) {
         stopped = true;
         events.onHostSetup?.(decodeHostSetup(event.reason));
@@ -507,6 +516,42 @@ export function createPreviewFramePainter(
     },
   };
 }
+
+// The server already holds each attempt while the download runs, so retrying soon only refreshes progress.
+const INSTALLING_RETRY_MS = 1_000;
+
+const decodeInstalling = (reason: string): PreviewStreamInstalling => {
+  try {
+    const value = JSON.parse(reason) as Partial<PreviewStreamInstalling>;
+    return {
+      downloadedBytes: typeof value.downloadedBytes === "number" ? value.downloadedBytes : 0,
+      totalBytes: typeof value.totalBytes === "number" ? value.totalBytes : 0,
+      unpacking: value.unpacking === true,
+    };
+  } catch {
+    return { downloadedBytes: 0, totalBytes: 0, unpacking: false };
+  }
+};
+
+const megabytes = (bytes: number) => String(Math.round(bytes / 1_000_000));
+
+export const previewStreamInstallingMessage = (
+  installing: PreviewStreamInstalling,
+  resolve: MFunctionType = mFallback,
+) =>
+  installing.unpacking
+    ? resolve(msg("Setting up the background browser. This happens only once. Unpacking…"))
+    : installing.totalBytes > 0
+      ? resolve(
+          msg(
+            "Downloading the background browser. This happens only once. {downloaded} of {total} MB…",
+            {
+              downloaded: megabytes(installing.downloadedBytes),
+              total: megabytes(installing.totalBytes),
+            },
+          ),
+        )
+      : resolve(msg("Downloading the background browser. This happens only once."));
 
 const decodeHostSetup = (reason: string): PreviewStreamHostSetup => {
   try {

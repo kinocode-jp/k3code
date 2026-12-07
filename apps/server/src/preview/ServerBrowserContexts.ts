@@ -1,10 +1,12 @@
 // @effect-diagnostics nodeBuiltinImport:off globalTimers:off -- Owns Playwright resources and their idle timer outside the Effect runtime.
 import { INCOGNITO_BROWSER_PROFILE_ID } from "@t3tools/contracts";
 import { constVoid } from "effect/Function";
+import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeModule from "node:module";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
+import * as NodeUtil from "node:util";
 import type { Browser, BrowserContext, CDPSession } from "playwright-core";
 
 import { sandboxDisabled } from "./PreviewBrowserHost.ts";
@@ -65,10 +67,42 @@ interface Options {
   readonly env?: NodeJS.ProcessEnv;
   /** Names Chrome in the browser's own user agent, which is all a service worker ever sends. */
   readonly chrome: { readonly version: string; readonly platform: NodeJS.Platform };
+  /** The UI language a client reported, read at each launch. Unset: the host user's language. */
+  readonly locale?: () => string | undefined;
   /** Closes the shared browser once it has held no context for this long. */
   readonly idleBrowserMs?: number;
   readonly onContextClose?: (context: BrowserContext) => void;
 }
+
+const execFile = NodeUtil.promisify(NodeChildProcess.execFile);
+
+const localeFromPosix = (value: string | undefined) => {
+  const tag = value?.split(/[.@]/)[0]?.replace("_", "-");
+  return tag && tag !== "C" && tag !== "POSIX" ? tag : undefined;
+};
+
+/**
+ * The headless shell ignores the system language and the desktop app starts the server with
+ * LANG=C.UTF-8, so pages would always see en-US. macOS keeps the user's choice in AppleLanguages.
+ */
+const hostBrowserLocale = async (
+  env: NodeJS.ProcessEnv,
+  platform: NodeJS.Platform,
+): Promise<string | undefined> => {
+  const fromEnv = localeFromPosix(env.LC_ALL) ?? localeFromPosix(env.LC_MESSAGES);
+  if (fromEnv) return fromEnv;
+  if (platform === "darwin") {
+    const languages = await execFile("defaults", ["read", "-g", "AppleLanguages"], {
+      timeout: 2_000,
+    }).then(
+      ({ stdout }) => stdout,
+      () => "",
+    );
+    const first = /"?([A-Za-z]{2,3}(?:-[A-Za-z0-9]+)*)"?/.exec(languages.replace(/^\s*\(/, ""));
+    if (first?.[1]) return first[1];
+  }
+  return localeFromPosix(env.LANG) ?? Intl.DateTimeFormat().resolvedOptions().locale;
+};
 
 const UA_PLATFORMS: Partial<Record<NodeJS.Platform, string>> = {
   darwin: "macOS",
@@ -141,6 +175,7 @@ export class ServerBrowserContexts {
   private closing: Promise<void> | undefined;
   private idleTimer: ReturnType<typeof setTimeout> | undefined;
   private pendingSharedContexts = 0;
+  private hostLocale: Promise<string | undefined> | undefined;
 
   constructor(options: Options) {
     this.options = options;
@@ -151,10 +186,13 @@ export class ServerBrowserContexts {
     const env = this.options.env ?? process.env;
     // A page's override never reaches its workers, so the browser itself must name Chrome.
     const userAgent = chromeUserAgent(this.options.chrome);
+    const locale = await this.resolveLocale(env);
     return {
       executable,
       env,
+      locale,
       args: [
+        ...(locale ? [`--lang=${locale}`] : []),
         "--disable-gpu",
         "--force-device-scale-factor=2",
         "--disable-blink-features=AutomationControlled",
@@ -165,6 +203,13 @@ export class ServerBrowserContexts {
       // Only an explicit operator opt-out disables sandboxing. Launch errors never do.
       chromiumSandbox: !sandboxDisabled(env),
     };
+  }
+
+  private resolveLocale(env: NodeJS.ProcessEnv) {
+    const reported = this.options.locale?.();
+    if (reported) return Promise.resolve(reported);
+    this.hostLocale ??= hostBrowserLocale(env, this.options.chrome.platform).catch(() => undefined);
+    return this.hostLocale;
   }
 
   private async launch<A>(executable: string, start: (executablePath: string) => Promise<A>) {
@@ -182,7 +227,7 @@ export class ServerBrowserContexts {
 
   private sharedBrowser() {
     if (!this.browser) {
-      const launched = this.launchOptions().then(async ({ executable, ...options }) => {
+      const launched = this.launchOptions().then(async ({ executable, locale: _, ...options }) => {
         const { chromium } = loadPlaywright();
         const browser = await this.launch(executable, (executablePath) =>
           chromium.launch({ ...options, executablePath }),
@@ -206,7 +251,9 @@ export class ServerBrowserContexts {
     this.pendingSharedContexts++;
     const launched = this.sharedBrowser();
     try {
-      const context = await (await launched).newContext(options);
+      const browser = await launched;
+      const locale = await this.resolveLocale(this.options.env ?? process.env);
+      const context = await browser.newContext({ ...(locale ? { locale } : {}), ...options });
       context.on("close", () => this.retireWhenIdle(launched));
       return context;
     } finally {

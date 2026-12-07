@@ -2,6 +2,7 @@
 // Screencasts ignore emulated device scale; real 2x keeps captures sharp.
 // --disable-gpu uses cheaper software compositing while preserving SwiftShader WebGL.
 import {
+  BrowserLocale,
   BrowserProfile,
   BrowserProfileId,
   BUILT_IN_BROWSER_PROFILES,
@@ -102,7 +103,11 @@ import { installPdfDocumentNavigation, isPdfAssetUrl } from "./PdfDocumentNaviga
 const SERVER_HOST_CLIENT_ID = SERVER_BROWSER_AUTOMATION_CLIENT_ID;
 // Each client's report is capped, but the saved catalog is their union, so it has no cap.
 const SavedProfilesJson = Schema.fromJsonString(
-  Schema.Struct({ profiles: Schema.Array(BrowserProfile), defaultProfileId: BrowserProfileId }),
+  Schema.Struct({
+    profiles: Schema.Array(BrowserProfile),
+    defaultProfileId: BrowserProfileId,
+    locale: Schema.optional(BrowserLocale),
+  }),
 );
 const decodeSavedProfiles = Schema.decodeUnknownEffect(SavedProfilesJson);
 const encodeSavedProfiles = Schema.encodeSync(SavedProfilesJson);
@@ -729,8 +734,11 @@ const make = Effect.gen(function* () {
   let hostConnectionId: string | null = null;
   let viewerResizeOrder = 0;
 
+  // The last UI language a client reported, kept on disk with the profiles for unattended runs.
+  let browserLocale: string | undefined;
   const contexts = new ServerBrowserContexts({
     profilesDir: NodePath.join(config.stateDir, "server-browser", "profiles"),
+    locale: () => browserLocale,
     idleBrowserMs: 5 * 60_000,
     executable: () => runPromise(previewBrowser.executable),
     chrome: { version: PreviewBrowser.VERSION, platform: host.platform },
@@ -2106,6 +2114,11 @@ const make = Effect.gen(function* () {
     readonly profiles: ReadonlyArray<BrowserProfile>;
     readonly defaultProfileId: string;
   } | null = yield* decodeSavedProfiles(savedProfiles).pipe(
+    Effect.tap((saved) =>
+      Effect.sync(() => {
+        browserLocale = saved.locale;
+      }),
+    ),
     Effect.map(resolveReportedProfiles),
     Effect.tapError((cause) =>
       savedProfiles === ""
@@ -2146,6 +2159,7 @@ const make = Effect.gen(function* () {
     const contents = encodeSavedProfiles({
       profiles: catalogToSave.profiles.filter((profile) => !isBuiltInBrowserProfileId(profile.id)),
       defaultProfileId: catalogToSave.defaultProfileId,
+      ...(browserLocale ? { locale: browserLocale } : {}),
     });
     if (contents === savedProfiles) return;
     yield* writeFileStringAtomically({ filePath: savedProfilesPath, contents }).pipe(
@@ -2175,6 +2189,7 @@ const make = Effect.gen(function* () {
           Effect.sync(() => {
             if (input.recordingFrameRate !== undefined)
               recordingFrameRate = input.recordingFrameRate;
+            if (input.locale !== undefined) browserLocale = input.locale;
             reportsByClient.delete(client);
             reportsByClient.set(client, input);
             rebuildReportedProfiles();
