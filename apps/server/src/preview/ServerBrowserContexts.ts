@@ -190,7 +190,7 @@ export class ServerBrowserContexts {
     return {
       executable,
       env,
-      locale,
+      ...(locale ? { locale } : {}),
       args: [
         ...(locale ? [`--lang=${locale}`] : []),
         "--disable-gpu",
