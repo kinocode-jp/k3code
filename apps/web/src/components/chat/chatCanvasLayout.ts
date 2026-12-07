@@ -57,13 +57,19 @@ export function resolveChatCanvasLayout({
   let overlapsChat = false;
   if (preview && container.width > 0 && container.height > 0) {
     frame = resolvePreviewMiniPlayerFrame({ ...preview, container });
+    const floatOverChatWithDetailsCard = Boolean(
+      detailsCard && preview.position !== null && preview.lastInteraction === "drag",
+    );
     // Reserve a chat lane only if the preview still has room to drag.
     const minimumPreviewX =
       preview.lastInteraction === "resize" ||
+      floatOverChatWithDetailsCard ||
       container.width <= padding + minChatWidth + frame.width + GAP * 2
         ? GAP
         : padding + minChatWidth + GAP;
-    if (preview.position === null) frame = { ...frame, y: container.height - frame.height - GAP };
+    if (preview.position === null && detailsCard) {
+      frame = { ...frame, y: container.height - frame.height - GAP };
+    }
     if (preview.lastInteraction === "resize" && composerHeight > 0) {
       const laneWidth = Math.min(normalWidth, minChatWidth);
       const transitionWidth = Math.max(GAP, normalWidth - laneWidth);
@@ -110,6 +116,7 @@ export function resolveChatCanvasLayout({
     const chatBeside = (player: PreviewMiniPlayerFrame) => {
       const normalRight = normalLeft + normalWidth;
       if (player.x >= normalRight + GAP) return chat;
+      if (floatOverChatWithDetailsCard) return null;
       const width = Math.min(maxChatWidth, player.x - GAP - padding);
       if (width < minChatWidth) return null;
       const left = Math.min(normalLeft, player.x - GAP - width);
@@ -121,7 +128,7 @@ export function resolveChatCanvasLayout({
       };
     };
     let nextChat = chatBeside(frame);
-    if (!nextChat && detailsCard) {
+    if (!nextChat && detailsCard && !floatOverChatWithDetailsCard) {
       nextChat = chatBeside(preferredFrame);
       if (nextChat) frame = preferredFrame;
     }
@@ -144,7 +151,8 @@ export function resolveChatCanvasLayout({
       frame = {
         ...frame,
         ...clampPreviewMiniPlayerPosition(
-          preview.position ?? { x: frame.x, y: container.height - frame.height - GAP },
+          preview.position ??
+            (detailsCard ? { x: frame.x, y: container.height - frame.height - GAP } : frame),
           container,
           frame,
           obstacles,
