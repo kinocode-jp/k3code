@@ -1424,7 +1424,6 @@ it.layer(layer)("OpenCodeDriver runtime selection", (it) => {
         };
         const instance = yield* OpenCodeDriver.create({
           instanceId: ProviderInstanceId.make("opencode-cold-start-usage"),
-          usageAccess: Effect.succeed(true),
           displayName: undefined,
           environment: [],
           enabled: true,

@@ -49,6 +49,7 @@ const failure: RefreshResult = AsyncResult.failure(Cause.fail("offline"));
 
 function setup(refresh: (environmentId: string) => Promise<RefreshResult>) {
   state.refresh = refresh;
+  state.fresh = [];
   const registry = AtomRegistry.make();
   return {
     registry,

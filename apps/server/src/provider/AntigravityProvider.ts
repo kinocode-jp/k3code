@@ -31,7 +31,6 @@ import { acpProviderOptionDescriptors } from "@t3tools/provider-acp/server/sessi
 import {
   DeferringFailedCheck,
   makeManagedServerProvider,
-  type ManagedServerProvider,
 } from "@t3tools/provider-core/server/managedProvider";
 import {
   makeManualOnlyProviderMaintenanceCapabilities,
@@ -596,7 +595,7 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
         if (fresh) lastUsageReadAt = undefined;
         return managed.refreshUsage?.() ?? Effect.void;
       },
-    } satisfies ManagedServerProvider,
+    },
     onSessionStarted,
     onConfigOptionsUpdated,
     onAvailableCommands,
