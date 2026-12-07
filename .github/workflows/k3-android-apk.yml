@@ -1,0 +1,138 @@
+name: K3 Code Android APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to attach the APK to (e.g. v0.2.1)"
+        required: true
+        type: string
+  push:
+    tags:
+      - "v*.*.*"
+      - "!v*-nightly.*"
+      - "!v*-preview.*"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: k3-android-apk-${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  android_apk:
+    name: Build Android APK
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      APP_VARIANT: production
+      EXPO_NO_GIT_STATUS: "1"
+      NODE_OPTIONS: --max-old-space-size=8192
+    steps:
+      - id: meta
+        name: Resolve version
+        run: |
+          if [[ "${{ github.event_name }}" == "push" ]]; then
+            tag="${GITHUB_REF_NAME}"
+          else
+            tag="${{ inputs.tag }}"
+            [[ "$tag" == v* ]] || tag="v${tag}"
+          fi
+          version="${tag#v}"
+          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          sparse-checkout: |
+            /*
+            !/.repos/
+          sparse-checkout-cone-mode: false
+
+      - name: Setup dependencies
+        uses: ./.github/actions/setup-ci-deps
+        with:
+          install-args: --filter=@t3tools/mobile...
+
+      - name: Setup Java
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Configure Android signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.K3CODE_ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.K3CODE_ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.K3CODE_ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.K3CODE_ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
+            keystore_path="$RUNNER_TEMP/k3code-release.jks"
+            printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$keystore_path"
+            {
+              echo "K3CODE_ANDROID_KEYSTORE_FILE=$keystore_path"
+              echo "K3CODE_ANDROID_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD"
+              echo "K3CODE_ANDROID_KEY_ALIAS=$KEY_ALIAS"
+              echo "K3CODE_ANDROID_KEY_PASSWORD=$KEY_PASSWORD"
+            } >> "$GITHUB_ENV"
+            echo "Using release keystore from repository secrets."
+          else
+            echo "K3CODE_ALLOW_DEBUG_SIGNED_RELEASE=1" >> "$GITHUB_ENV"
+            echo "::warning::K3CODE_ANDROID_KEYSTORE_* secrets are not set; building a debug-signed release APK."
+          fi
+
+      - name: Prebuild Android project
+        working-directory: apps/mobile
+        env:
+          K3CODE_MOBILE_VERSION: ${{ steps.meta.outputs.version }}
+        run: pnpm exec expo prebuild --clean --platform android --no-install
+
+      - name: Build release APK
+        working-directory: apps/mobile/android
+        env:
+          ORG_GRADLE_PROJECT_reactNativeArchitectures: armeabi-v7a,arm64-v8a
+        run: |
+          ./gradlew assembleRelease \
+            -x lintVitalAnalyzeRelease \
+            -x lintVitalRelease \
+            --no-daemon
+
+      - name: Package APK
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          set -euo pipefail
+          apk="apps/mobile/android/app/build/outputs/apk/release/app-release.apk"
+          out="K3-Code-${VERSION}-android.apk"
+          cp "$apk" "$out"
+          ls -lh "$out"
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-apk-${{ steps.meta.outputs.version }}
+          path: K3-Code-${{ steps.meta.outputs.version }}-android.apk
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Attach APK to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          set -euo pipefail
+          asset="K3-Code-${VERSION}-android.apk"
+          if gh release view "$TAG" -R "$REPO" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$asset" -R "$REPO" --clobber
+          else
+            gh release create "$TAG" "$asset" \
+              -R "$REPO" \
+              --title "K3 Code ${TAG}" \
+              --notes "K3 Code ${TAG} Android APK. Download page: https://k3code.kinocode.jp/download"
+          fi
