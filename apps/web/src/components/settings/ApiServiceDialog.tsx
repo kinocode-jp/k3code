@@ -89,7 +89,10 @@ async function fetchJsonWithTimeout(
   } else {
     parentSignal.addEventListener("abort", onParentAbort, { once: true });
   }
-  const timer = setTimeout(() => requestController.abort(new Error("Request timed out")), REQUEST_TIMEOUT_MS);
+  const timer = setTimeout(
+    () => requestController.abort(new Error("Request timed out")),
+    REQUEST_TIMEOUT_MS,
+  );
   try {
     return await fetch(url, {
       method: "POST",
@@ -161,7 +164,8 @@ export function ApiServiceDialog(props: {
         toastManager.add({
           type: "error",
           title: gt("Could not add the API service"),
-          description: thrownErrorMessage(error, resolveMessage) ?? gt("The settings update failed."),
+          description:
+            thrownErrorMessage(error, resolveMessage) ?? gt("The settings update failed."),
         });
         return false;
       }
