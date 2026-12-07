@@ -129,6 +129,7 @@ export function ApiServiceDialog(props: {
     setBrowserAuth({ phase: "idle" });
   };
 
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- cancels the in-flight browser-auth request (an external connection held until unmount), not state this component reads.
   useEffect(() => {
     return () => {
       authAbortRef.current?.abort();

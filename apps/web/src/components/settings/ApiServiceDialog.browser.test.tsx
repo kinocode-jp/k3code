@@ -1,9 +1,9 @@
 import { EnvironmentId } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 
-import { render } from "../../../test/render";
+import { fakeTimers, render } from "../../../test/render";
 import {
   useEnvironmentSettings,
   usePersistEnvironmentProviderInstanceMutation,
@@ -16,10 +16,15 @@ vi.mock("../../hooks/useSettings", { spy: true });
 vi.mock("../../localApi", { spy: true });
 vi.mock("../../state/session", { spy: true });
 
-afterEach(() => {
-  vi.unstubAllGlobals();
-  vi.restoreAllMocks();
-});
+// Each test's stubbed globals and spy mocks outlive it otherwise; `using` scopes them to it.
+function stubsAndMocks() {
+  return {
+    [Symbol.dispose]: () => {
+      vi.unstubAllGlobals();
+      vi.restoreAllMocks();
+    },
+  };
+}
 
 async function sha256Base64Url(value: string): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
@@ -30,6 +35,7 @@ async function sha256Base64Url(value: string): Promise<string> {
 
 describe("API サービスの追加画面", () => {
   it("送り先を見せたうえで、キーを秘密の値として登録する", async () => {
+    using _cleanup = stubsAndMocks();
     const persist = vi.fn().mockResolvedValue({ _tag: "Success" });
     vi.mocked(usePersistEnvironmentProviderInstanceMutation).mockReturnValue(persist);
     vi.mocked(useEnvironmentSettings).mockReturnValue({ providerInstances: {} } as never);
@@ -65,6 +71,7 @@ describe("API サービスの追加画面", () => {
   });
 
   it("キノコードではブラウザログインから PKCE 検証付きで自動取得して登録する", async () => {
+    using _cleanup = stubsAndMocks();
     const persist = vi.fn().mockResolvedValue({ _tag: "Success" });
     const openExternal = vi.fn().mockResolvedValue(undefined);
     vi.mocked(usePersistEnvironmentProviderInstanceMutation).mockReturnValue(persist);
@@ -140,6 +147,7 @@ describe("API サービスの追加画面", () => {
   });
 
   it("保存失敗時は待機状態に残らずエラー表示へ戻る", async () => {
+    using _cleanup = stubsAndMocks();
     const persist = vi
       .fn()
       .mockResolvedValue({ _tag: "Failure", cause: Cause.fail(new Error("save failed")) });
@@ -189,6 +197,7 @@ describe("API サービスの追加画面", () => {
   });
 
   it("不正な verification_url は開かずにエラーにする", async () => {
+    using _cleanup = stubsAndMocks();
     const persist = vi.fn().mockResolvedValue({ _tag: "Success" });
     const openExternal = vi.fn().mockResolvedValue(undefined);
     vi.mocked(usePersistEnvironmentProviderInstanceMutation).mockReturnValue(persist);
@@ -231,6 +240,7 @@ describe("API サービスの追加画面", () => {
   });
 
   it("別オリジンの verification_url は開かずにエラーにする", async () => {
+    using _cleanup = stubsAndMocks();
     const openExternal = vi.fn().mockResolvedValue(undefined);
     vi.mocked(usePersistEnvironmentProviderInstanceMutation).mockReturnValue(vi.fn());
     vi.mocked(useEnvironmentSettings).mockReturnValue({ providerInstances: {} } as never);
@@ -272,6 +282,7 @@ describe("API サービスの追加画面", () => {
   });
 
   it("Cancel sign-in 押下後は待機を中止し、遅延応答でも保存しない", async () => {
+    using _cleanup = stubsAndMocks();
     const persist = vi.fn().mockResolvedValue({ _tag: "Success" });
     const openExternal = vi.fn().mockResolvedValue(undefined);
     vi.mocked(usePersistEnvironmentProviderInstanceMutation).mockReturnValue(persist);
@@ -324,18 +335,21 @@ describe("API サービスの追加画面", () => {
       .element(screen.getByRole("button", { name: "Sign in with browser" }))
       .toBeVisible();
 
+    using _timers = fakeTimers();
     resolvePoll?.(
       new Response(JSON.stringify({ status: "approved", api_key: "kino_late_after_cancel" }), {
         status: 200,
         headers: { "Content-Type": "application/json" },
       }),
     );
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    // Drains the cancelled poll's response handling; no component timer to advance past.
+    await vi.advanceTimersByTimeAsync(20);
     expect(persist).not.toHaveBeenCalled();
     expect(onClose).not.toHaveBeenCalled();
   });
 
   it("userinfo を含む verification_url は開かずにエラーにする", async () => {
+    using _cleanup = stubsAndMocks();
     const openExternal = vi.fn().mockResolvedValue(undefined);
     vi.mocked(usePersistEnvironmentProviderInstanceMutation).mockReturnValue(vi.fn());
     vi.mocked(useEnvironmentSettings).mockReturnValue({ providerInstances: {} } as never);
@@ -377,6 +391,7 @@ describe("API サービスの追加画面", () => {
   });
 
   it("セッション期限切れ(404)時はエラー表示へ遷移する", async () => {
+    using _cleanup = stubsAndMocks();
     vi.mocked(usePersistEnvironmentProviderInstanceMutation).mockReturnValue(vi.fn());
     vi.mocked(useEnvironmentSettings).mockReturnValue({ providerInstances: {} } as never);
     vi.mocked(readEnvironmentScope).mockReturnValue(true);
