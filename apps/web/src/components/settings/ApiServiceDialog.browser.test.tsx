@@ -182,9 +182,7 @@ describe("API サービスの追加画面", () => {
     await userEvent.click(screen.getByRole("button", { name: "キノコード", exact: true }));
     await userEvent.click(screen.getByRole("button", { name: "Sign in with browser" }));
 
-    await expect.element(screen.getByText("Could not save the API service.")).toBeVisible({
-      timeout: 6000,
-    });
+    await expect.element(screen.getByText("Could not save the API service.")).toBeVisible();
     expect(onClose).not.toHaveBeenCalled();
   });
 
@@ -412,6 +410,6 @@ describe("API サービスの追加画面", () => {
 
     await expect
       .element(screen.getByText("The sign-in session expired. Please try again."))
-      .toBeVisible({ timeout: 6000 });
+      .toBeVisible();
   });
 });
