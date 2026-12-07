@@ -50,6 +50,8 @@ export class BotMemory extends Context.Service<
       readonly purpose: string | null;
       /** The first SOUL.md, for a bot started from a template. */
       readonly soul?: string | undefined;
+      /** Optional persistent browser profile pinned to this bot. */
+      readonly browserProfileId?: string | null | undefined;
     }) => Effect.Effect<void, BotError>;
     /**
      * Makes a new bot's empty home, failing if the folder is already there, so a new bot never
@@ -91,7 +93,16 @@ export class BotMemory extends Context.Service<
 >()("t3/bots/BotMemory") {}
 
 /** The instructions every agent reads on starting in a bot's home. K3 Code rewrites this file. */
-export function agentInstructions(name: string): string {
+export function agentInstructions(name: string, browserProfileId?: string | null): string {
+  const browserSection =
+    browserProfileId && browserProfileId.trim().length > 0
+      ? [
+          "",
+          `Your default persistent browser profile is \`${browserProfileId}\`.`,
+          "- When automating web tasks in the background, call `preview_open` with `open: false` (this profile is selected automatically when `profileId` is omitted, and always runs against the server's persistent profile storage).",
+          "- Do not switch to another account's browser profile unless your owner explicitly asks.",
+        ]
+      : [];
   return [
     `# ${name}`,
     "",
@@ -103,6 +114,7 @@ export function agentInstructions(name: string): string {
     `- ${BOT_MEMORY_PATH} is your memory across conversations: one line per fact, newest first, each starting with the date. Longer notes go in ${NOTES_FOLDER}/<topic>.md, with a one-line pointer in ${BOT_MEMORY_PATH}.`,
     `- When you are asked to remember something, it goes in this ${BOT_MEMORY_PATH}, not in any other memory your own tools offer. That file is the one every conversation with you reads.`,
     "- Keep your memory current. When you learn something that will matter in a later conversation (a decision, a preference, a pitfall that will come up again), add it before you finish. Replace a line that is no longer true instead of contradicting it. Never store secrets.",
+    ...browserSection,
     "",
     "The folders you work on are the other folders of this project. Do your work there, and keep this folder for your own notes.",
     "",
@@ -148,7 +160,10 @@ const make = Effect.gen(function* () {
     function* (input) {
       const home = homeDir(input.botId);
       yield* fs.makeDirectory(path.join(home, NOTES_FOLDER), { recursive: true });
-      yield* fs.writeFileString(path.join(home, AGENTS_FILE), agentInstructions(input.name));
+      yield* fs.writeFileString(
+        path.join(home, AGENTS_FILE),
+        agentInstructions(input.name, input.browserProfileId ?? null),
+      );
       yield* fs.writeFileString(path.join(home, CLAUDE_FILE), CLAUDE_INSTRUCTIONS);
       const soul = path.join(home, BOT_SOUL_PATH);
       if (!(yield* fs.exists(soul))) {

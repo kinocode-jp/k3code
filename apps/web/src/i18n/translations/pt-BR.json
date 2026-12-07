@@ -13394,5 +13394,21 @@
   "a9a80d7e4fb398b9": "Não instalado",
   "8353a5e6d62c0135": "Permite que agentes operem apps da área de trabalho em segundo plano com cua-driver gerenciado (baixado na primeira ativação, sem telemetria). Agentes também podem solicitar isso em um tópico.",
   "4ecbe85f7c82f1e3": "Verificar",
-  "db726e02c7f9bb66": "computer use cua driver área de trabalho apps segundo plano gui automação"
+  "db726e02c7f9bb66": "computer use cua driver área de trabalho apps segundo plano gui automação",
+  "91e0ba4a55e2365d": "Não fixado (alternar perfis livremente)",
+  "6042c31771973e17": "Não fixado (alternar perfis livremente)",
+  "7c3ed9eeafb4dba9": "Perfil do navegador",
+  "32ef652de613dbd4": "Perfil do navegador",
+  "d6c5d3e71a003970": "Fixe um perfil persistente por conta para postagens em segundo plano (recomendado) ou deixe sem fixar para gerenciar várias contas em um único bot.",
+  "7bfaae166d39275c": "Abrir navegador em segundo plano",
+  "9a8278e3b25f0f85": "Publicador agendado para X (Twitter)",
+  "bc7de3fd49d6ec61": "Publica atualizações na fila em uma conta do X em segundo plano usando seu perfil persistente dedicado (recomendado).",
+  "d6b1527820d74e1e": "schedule-queue.json na pasta inicial (posts agendados com texto, caminhos de mídia opcionais e status) e posted.jsonl para evitar duplicatas.",
+  "4e35efa2c6846870": "Abre o X em segundo plano com preview_open (open: false) usando o perfil fixado, verifica o login, publica os itens vencidos uma vez, registra em posted.jsonl e para com segurança avisando se precisar de novo login ou 2FA.",
+  "d4e8fb7442c63d0d": "Uma linha concisa por post publicado (hora, resumo, URL) ou alerta imediato se o login expirou ou a postagem falhou.",
+  "0549e5e06fbb6252": "Gerenciador multicontas do X (Twitter)",
+  "8dbb80cfbd0c41be": "Gerencia postagens agendadas em segundo plano em várias contas do X alternando perfis de navegador isolados.",
+  "098a88f339a2b8e1": "accounts.json (mapeamento de conta para profileId do navegador), arquivos schedule-queue.json por conta e posted.jsonl.",
+  "cc81857ae7a73ddc": "Verifica perfis em preview_status, abre cada conta estritamente com seu profileId e open: false, confirma o @handle ativo antes de postar, registra publicações e alerta se o login expirar.",
+  "f7d5392434182e09": "Resumo agrupado por @conta com posts publicados, fila restante e contas que precisam de novo login."
 }

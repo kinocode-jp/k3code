@@ -7,6 +7,7 @@ import {
   EllipsisIcon,
   FileTextIcon,
   FolderCogIcon,
+  GlobeIcon,
   HomeIcon,
   ListIcon,
   MessageSquarePlusIcon,
@@ -17,6 +18,7 @@ import {
 } from "lucide-react";
 import { useId, useState } from "react";
 import {
+  AuthPreviewOperateScope,
   BOT_LOOK_AROUND_EVERY_MS,
   BOT_MEMORY_PATH,
   BOT_SOUL_PATH,
@@ -27,11 +29,21 @@ import {
   botLookAroundTaskId,
 } from "@t3tools/contracts";
 
+import { useBrowserDefaults } from "~/browser/browserDefaults";
+import { applyPreviewServerSnapshot } from "~/previewStateStore";
+import { rightPanelHostRef, useRightPanelStore } from "~/rightPanelStore";
 import { botOfThread, useEnvironmentBots } from "~/state/bots";
 import { useBotCompletionsQuiet, useBotNotificationStore } from "~/state/botNotifications";
-import { useProjects, useQuietThreadShell, useThreadShells } from "~/state/entities";
+import {
+  useEnvironmentSupportsServerBrowser,
+  useProjects,
+  useQuietThreadShell,
+  useThreadShells,
+} from "~/state/entities";
 import { useEnvironmentQuery } from "~/state/query";
+import { previewEnvironment } from "~/state/preview";
 import { serverEnvironment } from "~/state/server";
+import { useEnvironmentScope } from "~/state/session";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { cn } from "~/lib/utils";
 import { openGuestShareDialog } from "../chat/guestShareDialogState";
@@ -162,6 +174,13 @@ export function BotScreen(props: {
               </span>
             </ThreadDetailsControl>
             <BotLookAroundRow environmentId={props.environmentId} bot={bot} />
+            {bot.browserProfileId !== undefined ? (
+              <BotBrowserProfileRow
+                environmentId={props.environmentId}
+                threadId={props.threadId}
+                bot={bot}
+              />
+            ) : null}
           </>
         )}
       </ThreadDetailsSection>
@@ -363,5 +382,73 @@ function BotLookAroundRow(props: { readonly environmentId: EnvironmentId; readon
         onCheckedChange={(enabled) => void toggle(enabled)}
       />
     </div>
+  );
+}
+
+/**
+ * Opens the bot's pinned persistent profile directly in the server's headless Chromium so logins
+ * and cookies saved interactively are shared with unattended background runs even when Desktop is
+ * closed.
+ */
+function BotBrowserProfileRow(props: {
+  readonly environmentId: EnvironmentId;
+  readonly threadId: ThreadId;
+  readonly bot: Bot;
+}) {
+  const { environmentId, threadId, bot } = props;
+  const profileId = bot.browserProfileId;
+  const browserDefaults = useBrowserDefaults();
+  const supportsServerBrowser = useEnvironmentSupportsServerBrowser(environmentId);
+  const canOperatePreview = useEnvironmentScope(environmentId, AuthPreviewOperateScope);
+  const openPreview = useAtomCommand(previewEnvironment.open, {
+    label: "bot open background browser",
+  });
+  const [opening, setOpening] = useState(false);
+
+  if (profileId === undefined || !supportsServerBrowser) return null;
+  const profileName =
+    browserDefaults.profiles.find((candidate) => candidate.id === profileId)?.name ?? profileId;
+
+  const openServerBrowser = async () => {
+    if (opening || !canOperatePreview) return;
+    setOpening(true);
+    try {
+      const result = await openPreview({
+        environmentId,
+        input: {
+          threadId,
+          profileId,
+          runtime: "server",
+          headless: true,
+          viewport: browserDefaults.viewport,
+          zoomFactor: browserDefaults.zoomFactor,
+          colorScheme: browserDefaults.appearance,
+          reveal: true,
+        },
+      });
+      if (result._tag === "Success") {
+        const hostRef = rightPanelHostRef(scopeThreadRef(environmentId, threadId));
+        applyPreviewServerSnapshot(hostRef, result.value);
+        useRightPanelStore.getState().openBrowser(hostRef, result.value.tabId);
+      }
+    } finally {
+      setOpening(false);
+    }
+  };
+
+  return (
+    <ThreadDetailsControl
+      variant="ghost"
+      disabled={opening || !canOperatePreview}
+      onClick={() => void openServerBrowser()}
+    >
+      <GlobeIcon className={THREAD_DETAILS_PANEL_ICON_CLASS} aria-hidden />
+      <span className="min-w-0 flex-1 truncate">
+        <T>Open background browser</T>
+      </span>
+      <span className="ms-2 max-w-28 shrink-0 truncate font-mono text-2xs text-muted-foreground">
+        {profileName}
+      </span>
+    </ThreadDetailsControl>
   );
 }

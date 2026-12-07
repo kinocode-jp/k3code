@@ -13394,5 +13394,21 @@
   "a9a80d7e4fb398b9": "Non installé",
   "8353a5e6d62c0135": "Permet aux agents de piloter les apps de bureau en arrière-plan via cua-driver géré (téléchargé à la première activation, sans télémétrie). Les agents peuvent aussi le demander depuis un fil.",
   "4ecbe85f7c82f1e3": "Vérifier",
-  "db726e02c7f9bb66": "computer use cua driver bureau applications arrière-plan gui automatisation"
+  "db726e02c7f9bb66": "computer use cua driver bureau applications arrière-plan gui automatisation",
+  "91e0ba4a55e2365d": "Non épinglé (changer de profil librement)",
+  "6042c31771973e17": "Non épinglé (changer de profil librement)",
+  "7c3ed9eeafb4dba9": "Profil du navigateur",
+  "32ef652de613dbd4": "Profil du navigateur",
+  "d6c5d3e71a003970": "Épinglez un profil persistant par compte pour la publication en arrière-plan (recommandé), ou laissez-le non épinglé pour gérer plusieurs comptes depuis un seul bot.",
+  "7bfaae166d39275c": "Ouvrir le navigateur d'arrière-plan",
+  "9a8278e3b25f0f85": "Publication programmée X (Twitter)",
+  "bc7de3fd49d6ec61": "Publie les messages en file d'attente sur un compte X en arrière-plan via son profil persistant dédié (recommandé).",
+  "d6b1527820d74e1e": "schedule-queue.json dans son dossier personnel (publications prévues avec texte, médias optionnels et statut) et posted.jsonl pour éviter les doublons.",
+  "4e35efa2c6846870": "Ouvre X en arrière-plan via preview_open (open: false) avec son profil épinglé, vérifie la connexion, publie une seule fois les éléments dus, les note dans posted.jsonl et s'arrête avec alerte si une reconnexion ou 2FA est requise.",
+  "d4e8fb7442c63d0d": "Une ligne concise par publication (heure, résumé, URL) ou une alerte immédiate en cas d'expiration de session ou d'échec.",
+  "0549e5e06fbb6252": "Gestionnaire multi-comptes X (Twitter)",
+  "8dbb80cfbd0c41be": "Gère les publications programmées en arrière-plan sur plusieurs comptes X en basculant entre des profils de navigateur isolés.",
+  "098a88f339a2b8e1": "accounts.json (correspondance compte ↔ profileId), fichiers schedule-queue.json par compte et posted.jsonl.",
+  "cc81857ae7a73ddc": "Vérifie les profils via preview_status, ouvre chaque compte strictement avec son profileId et open: false, confirme le @handle actif avant publication, journalise les envois et alerte en cas de session expirée.",
+  "f7d5392434182e09": "Résumé groupé par @compte indiquant les publications effectuées, la file restante et les comptes nécessitant une reconnexion."
 }

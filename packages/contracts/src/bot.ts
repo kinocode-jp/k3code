@@ -1,6 +1,7 @@
 import * as Schema from "effect/Schema";
 
 import { IsoDateTime, ProjectId, ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { BrowserProfileId, INCOGNITO_BROWSER_PROFILE_ID } from "./browserProfile.ts";
 import { ModelSelection } from "./modelSelection.ts";
 import { OrchestrationV2Actor, OrchestrationV2CreationSource } from "./orchestrationV2.ts";
 import { ProjectAddedFolders } from "./project.ts";
@@ -86,6 +87,16 @@ export const BOT_LOOK_AROUND_EVERY_MS = 4 * 60 * 60 * 1000;
 export const BOT_SOUL_PATH = "SOUL.md";
 export const BOT_MEMORY_PATH = "MEMORY.md";
 
+/** Only persistent profiles can be pinned to a bot; incognito drops cookies when the tab closes. */
+export const BotBrowserProfileId = BrowserProfileId.check(
+  Schema.makeFilter(
+    (value) =>
+      value !== INCOGNITO_BROWSER_PROFILE_ID ||
+      "Cannot pin the incognito browser profile to a bot.",
+  ),
+);
+export type BotBrowserProfileId = typeof BotBrowserProfileId.Type;
+
 export const Bot = Schema.Struct({
   id: BotId,
   /** The thread this bot calls home: it opens there and its purpose lives there. */
@@ -99,6 +110,8 @@ export const Bot = Schema.Struct({
   modelSelection: ModelSelection,
   runtimeMode: RuntimeMode,
   interactionMode: ProviderInteractionMode,
+  /** Optional persistent server-browser profile pinned to this bot (e.g. one SNS account per bot). */
+  browserProfileId: Schema.optional(BotBrowserProfileId),
   createdBy: OrchestrationV2Actor,
   creationSource: OrchestrationV2CreationSource,
   createdAt: IsoDateTime,
@@ -122,6 +135,8 @@ export const BotCreateInput = Schema.Struct({
   runtimeMode: RuntimeMode,
   /** The bot's first SOUL.md, when it starts from a template instead of its purpose alone. */
   soul: Schema.optional(Schema.String.check(Schema.isMaxLength(20_000))),
+  /** Optional persistent browser profile pinned to this bot. */
+  browserProfileId: Schema.optional(BotBrowserProfileId),
   /** Folders on the server's machine the bot works in, besides its own home. */
   folders: ProjectAddedFolders,
 });
@@ -139,6 +154,8 @@ export const BotUpsertInput = Schema.Struct({
   modelSelection: Schema.optional(ModelSelection),
   /** Omitted: keep the stored mode, or use the home thread's. */
   runtimeMode: Schema.optional(RuntimeMode),
+  /** Omitted: keep the stored profile. Null clears it so the bot can switch profiles freely. */
+  browserProfileId: Schema.optional(Schema.NullOr(BotBrowserProfileId)),
 });
 export type BotUpsertInput = typeof BotUpsertInput.Type;
 

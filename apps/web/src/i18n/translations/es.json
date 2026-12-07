@@ -13389,5 +13389,21 @@
   "a9a80d7e4fb398b9": "No instalado",
   "8353a5e6d62c0135": "Permite a los agentes operar apps de escritorio en segundo plano con cua-driver gestionado (descarga automática al activar, sin telemetría). Los agentes también pueden solicitarlo desde un hilo.",
   "4ecbe85f7c82f1e3": "Comprobar",
-  "db726e02c7f9bb66": "computer use cua driver escritorio aplicaciones segundo plano gui automatización"
+  "db726e02c7f9bb66": "computer use cua driver escritorio aplicaciones segundo plano gui automatización",
+  "91e0ba4a55e2365d": "Sin fijar (cambiar perfiles libremente)",
+  "6042c31771973e17": "Sin fijar (cambiar perfiles libremente)",
+  "7c3ed9eeafb4dba9": "Perfil del navegador",
+  "32ef652de613dbd4": "Perfil del navegador",
+  "d6c5d3e71a003970": "Fija un perfil persistente por cuenta para publicaciones en segundo plano (recomendado) o déjalo sin fijar para gestionar varias cuentas desde un solo bot.",
+  "7bfaae166d39275c": "Abrir navegador en segundo plano",
+  "9a8278e3b25f0f85": "Publicador programado de X (Twitter)",
+  "bc7de3fd49d6ec61": "Publica actualizaciones en cola en una cuenta de X en segundo plano usando su perfil persistente dedicado (recomendado).",
+  "d6b1527820d74e1e": "schedule-queue.json en su carpeta principal (publicaciones pendientes con texto, rutas de medios opcionales y estado) y posted.jsonl para evitar duplicados.",
+  "4e35efa2c6846870": "Abre X en segundo plano con preview_open (open: false) usando su perfil fijado, verifica la sesión, publica una sola vez los elementos vencidos, los registra en posted.jsonl y se detiene con aviso si requiere nuevo inicio de sesión o 2FA.",
+  "d4e8fb7442c63d0d": "Una línea concisa por publicación (hora, resumen, URL) o una alerta inmediata si caducó la sesión o falló el envío.",
+  "0549e5e06fbb6252": "Gestor multicuenta de X (Twitter)",
+  "8dbb80cfbd0c41be": "Gestiona publicaciones programadas en segundo plano para varias cuentas de X alternando perfiles de navegador aislados.",
+  "098a88f339a2b8e1": "accounts.json (mapa de cuenta a profileId del navegador), archivos schedule-queue.json por cuenta y posted.jsonl.",
+  "cc81857ae7a73ddc": "Verifica perfiles en preview_status, abre cada cuenta estrictamente con su profileId y open: false, confirma que el @usuario activo coincida antes de publicar, registra lo publicado y alerta si caduca la sesión.",
+  "f7d5392434182e09": "Resumen agrupado por @cuenta con publicaciones enviadas, cola restante y cuentas que necesitan iniciar sesión de nuevo."
 }

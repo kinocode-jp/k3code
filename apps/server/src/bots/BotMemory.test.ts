@@ -41,6 +41,13 @@ it("tells an agent who it is and to read its own files first", () => {
   assert.include(text, "You are Helper, a bot that runs in K3 Code.");
   assert.include(text, `read ${BOT_SOUL_PATH} and ${BOT_MEMORY_PATH}`);
   assert.include(text, "Never store secrets.");
+  assert.notInclude(text, "default persistent browser profile");
+});
+
+it("includes persistent browser profile guidance when pinned to a bot", () => {
+  const text = agentInstructions("X Official Bot", "x-official");
+  assert.include(text, "Your default persistent browser profile is `x-official`.");
+  assert.include(text, "open: false");
 });
 
 it.effect("writes the files an agent loads, and never overwrites what the bot wrote", () =>

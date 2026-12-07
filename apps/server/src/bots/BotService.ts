@@ -1,5 +1,6 @@
 import {
   Bot,
+  BotBrowserProfileId,
   BotError,
   type BotCreateInput,
   type BotDeleteInput,
@@ -7,11 +8,14 @@ import {
   type BotId,
   type BotListResult,
   type BotUpsertInput,
+  type BrowserProfileId,
   CommandId,
   DEFAULT_PROVIDER_INTERACTION_MODE,
+  INCOGNITO_BROWSER_PROFILE_ID,
   ProjectId,
   ScheduledTaskId,
   ThreadId,
+  botIdOfTags,
   botLookAroundTaskId,
   botTag,
 } from "@t3tools/contracts";
@@ -42,6 +46,7 @@ const BotRow = Schema.Struct({
   model_selection_json: Schema.String,
   runtime_mode: Schema.String,
   interaction_mode: Schema.String,
+  browser_profile_id: Schema.NullOr(Schema.String),
   created_by: Schema.String,
   creation_source: Schema.String,
   created_at: Schema.String,
@@ -49,6 +54,10 @@ const BotRow = Schema.Struct({
 });
 
 type BotRow = typeof BotRow.Type;
+
+const decodeStringArrayJson = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(Schema.Array(Schema.String)),
+);
 
 const decodeModelSelectionJson = Schema.decodeUnknownEffect(
   Schema.fromJsonString(Bot.fields.modelSelection),
@@ -75,10 +84,21 @@ export class BotService extends Context.Service<
     readonly upsert: (input: BotUpsertInput) => Effect.Effect<{ bot: Bot }, BotError>;
     /** Removes the stored record and the tag on the bot's home thread. */
     readonly delete: (input: BotDeleteInput) => Effect.Effect<BotDeleteResult, BotError>;
+    /** Returns the pinned persistent browser profile for a bot thread, or null when unpinned. */
+    readonly resolveBrowserProfileForThread: (
+      threadId: ThreadId,
+    ) => Effect.Effect<BrowserProfileId | null>;
   }
 >()("t3/bots/BotService") {}
 
 const isBotError = Schema.is(BotError);
+const isValidBotBrowserProfileId = Schema.is(BotBrowserProfileId);
+
+function normalizePinnedProfile(value: string | null | undefined): BrowserProfileId | null {
+  if (!value) return null;
+  const trimmed = value.trim();
+  return isValidBotBrowserProfileId(trimmed) ? trimmed : null;
+}
 
 function botError(message: string, input?: { botId?: BotId; cause?: unknown }) {
   return new BotError({
@@ -93,21 +113,25 @@ const decodeRow = (row: BotRow): Effect.Effect<Bot | null> =>
   decodeModelSelectionJson(row.model_selection_json).pipe(
     Effect.match({
       onFailure: () => null,
-      onSuccess: (modelSelection) => ({
-        id: row.bot_id as BotId,
-        homeThreadId: row.home_thread_id as ThreadId,
-        projectId: row.project_id as Bot["projectId"],
-        name: row.name,
-        ...(row.purpose === null ? {} : { purpose: row.purpose }),
-        enabled: row.enabled !== 0,
-        modelSelection,
-        runtimeMode: row.runtime_mode as Bot["runtimeMode"],
-        interactionMode: row.interaction_mode as Bot["interactionMode"],
-        createdBy: row.created_by as Bot["createdBy"],
-        creationSource: row.creation_source as Bot["creationSource"],
-        createdAt: row.created_at,
-        updatedAt: row.updated_at,
-      }),
+      onSuccess: (modelSelection) => {
+        const browserProfileId = normalizePinnedProfile(row.browser_profile_id);
+        return {
+          id: row.bot_id as BotId,
+          homeThreadId: row.home_thread_id as ThreadId,
+          projectId: row.project_id as Bot["projectId"],
+          name: row.name,
+          ...(row.purpose === null ? {} : { purpose: row.purpose }),
+          enabled: row.enabled !== 0,
+          modelSelection,
+          runtimeMode: row.runtime_mode as Bot["runtimeMode"],
+          interactionMode: row.interaction_mode as Bot["interactionMode"],
+          ...(browserProfileId === null ? {} : { browserProfileId }),
+          createdBy: row.created_by as Bot["createdBy"],
+          creationSource: row.creation_source as Bot["creationSource"],
+          createdAt: row.created_at,
+          updatedAt: row.updated_at,
+        };
+      },
     }),
   );
 
@@ -135,6 +159,7 @@ const make = Effect.gen(function* () {
         model_selection_json,
         runtime_mode,
         interaction_mode,
+        browser_profile_id,
         created_by,
         creation_source,
         created_at,
@@ -155,6 +180,7 @@ const make = Effect.gen(function* () {
         model_selection_json,
         runtime_mode,
         interaction_mode,
+        browser_profile_id,
         created_by,
         creation_source,
         created_at,
@@ -253,6 +279,15 @@ const make = Effect.gen(function* () {
 
     const name = input.name ?? existing?.name ?? shell.title;
     const purpose = input.purpose === undefined ? (existing?.purpose ?? null) : input.purpose;
+    const browserProfileId =
+      input.browserProfileId === undefined
+        ? (existing?.browser_profile_id ?? null)
+        : input.browserProfileId;
+    if (browserProfileId === INCOGNITO_BROWSER_PROFILE_ID) {
+      return yield* botError("Cannot pin the incognito browser profile to a bot.", {
+        botId: input.id,
+      });
+    }
     const storedModelSelection =
       existing === undefined
         ? null
@@ -279,12 +314,12 @@ const make = Effect.gen(function* () {
         ? sql`
           INSERT INTO bots (
             bot_id, home_thread_id, project_id, name, purpose, enabled,
-            model_selection_json, runtime_mode, interaction_mode,
+            model_selection_json, runtime_mode, interaction_mode, browser_profile_id,
             created_by, creation_source, created_at, updated_at
           ) VALUES (
             ${input.id}, ${homeThreadId}, ${shell.projectId}, ${name}, ${purpose},
             ${input.enabled ? 1 : 0}, ${encodeModelSelectionJson(modelSelection)},
-            ${runtimeMode}, ${shell.interactionMode}, 'user', 'web', ${now}, ${now}
+            ${runtimeMode}, ${shell.interactionMode}, ${browserProfileId}, 'user', 'web', ${now}, ${now}
           )
         `
         : sql`
@@ -296,6 +331,7 @@ const make = Effect.gen(function* () {
             enabled = ${input.enabled ? 1 : 0},
             model_selection_json = ${encodeModelSelectionJson(modelSelection)},
             runtime_mode = ${runtimeMode},
+            browser_profile_id = ${browserProfileId},
             updated_at = ${now}
           WHERE bot_id = ${input.id}
         `;
@@ -326,7 +362,12 @@ const make = Effect.gen(function* () {
     // The instruction file names the bot, so it is written again on every save. A bot whose
     // folder could not be written still exists; its next save tries again.
     yield* memory
-      .writeHome({ botId: bot.id, name: bot.name, purpose: bot.purpose ?? null })
+      .writeHome({
+        botId: bot.id,
+        name: bot.name,
+        purpose: bot.purpose ?? null,
+        browserProfileId: bot.browserProfileId ?? null,
+      })
       .pipe(
         Effect.catch((cause) =>
           Effect.logWarning("Could not write a bot's home folder.").pipe(
@@ -349,6 +390,9 @@ const make = Effect.gen(function* () {
 
   const create: BotService["Service"]["create"] = Effect.fn("BotService.create")(
     function* (input) {
+      if (input.browserProfileId === INCOGNITO_BROWSER_PROFILE_ID) {
+        return yield* botError("Cannot pin the incognito browser profile to a bot.");
+      }
       const slug = input.name
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, "-")
@@ -364,7 +408,13 @@ const make = Effect.gen(function* () {
       yield* memory.claimHome(botId);
       const made = yield* Effect.gen(function* () {
         // The files go in first, so the bot's first turn already finds its instructions.
-        yield* memory.writeHome({ botId, name: input.name, purpose, soul: input.soul });
+        yield* memory.writeHome({
+          botId,
+          name: input.name,
+          purpose,
+          soul: input.soul,
+          browserProfileId: input.browserProfileId ?? null,
+        });
         yield* projects.create({
           commandId: yield* commandId,
           projectId,
@@ -396,6 +446,9 @@ const make = Effect.gen(function* () {
             enabled: true,
             modelSelection: input.modelSelection,
             runtimeMode: input.runtimeMode,
+            ...(input.browserProfileId === undefined
+              ? {}
+              : { browserProfileId: input.browserProfileId }),
           });
         }).pipe(
           // A bot that did not come to be leaves no project behind for its owner to wonder about.
@@ -460,12 +513,82 @@ const make = Effect.gen(function* () {
     },
   );
 
+  /**
+   * Resolves the bot that owns `threadId` first (without filtering by `browser_profile_id IS NOT NULL`)
+   * so an unpinned bot in a shared project never falls back to another bot's pinned profile.
+   * Priority: (1) bot home thread, (2) `bot:<id>` tag on the thread, (3) single-bot home project.
+   */
+  const resolveBrowserProfileForThread: BotService["Service"]["resolveBrowserProfileForThread"] =
+    Effect.fn("BotService.resolveBrowserProfileForThread")(
+      function* (threadId) {
+        // 1. Direct match on the bot's home thread.
+        const homeRows = yield* sql<{ readonly browser_profile_id: string | null }>`
+          SELECT browser_profile_id
+          FROM bots
+          WHERE home_thread_id = ${threadId}
+          LIMIT 1
+        `.pipe(NodeSqliteClient.readOnly);
+        if (homeRows.length > 0) {
+          return normalizePinnedProfile(homeRows[0]?.browser_profile_id);
+        }
+
+        // 2. Inspect thread projection safely (guarding against malformed JSON or non-array tags).
+        const threadRows = yield* sql<{
+          readonly project_id: string | null;
+          readonly tags_json: string | null;
+        }>`
+          SELECT
+            project_id,
+            CASE
+              WHEN json_valid(payload_json) AND json_type(payload_json, '$.tags') = 'array'
+              THEN json_extract(payload_json, '$.tags')
+              ELSE NULL
+            END AS tags_json
+          FROM orchestration_v2_projection_threads
+          WHERE thread_id = ${threadId}
+          LIMIT 1
+        `.pipe(NodeSqliteClient.readOnly);
+        const threadRow = threadRows[0];
+        if (!threadRow) return null;
+
+        if (threadRow.tags_json !== null) {
+          const tags = yield* decodeStringArrayJson(threadRow.tags_json).pipe(
+            Effect.orElseSucceed(() => [] as ReadonlyArray<string>),
+          );
+          const taggedBotId = botIdOfTags(tags);
+          if (taggedBotId !== null) {
+            const taggedRows = yield* sql<{ readonly browser_profile_id: string | null }>`
+              SELECT browser_profile_id
+              FROM bots
+              WHERE bot_id = ${taggedBotId}
+              LIMIT 1
+            `.pipe(NodeSqliteClient.readOnly);
+            return normalizePinnedProfile(taggedRows[0]?.browser_profile_id);
+          }
+        }
+
+        // 3. Fallback only when the thread lives inside a single bot's own project.
+        if (!threadRow.project_id) return null;
+        const projectBots = yield* sql<{ readonly browser_profile_id: string | null }>`
+          SELECT browser_profile_id
+          FROM bots
+          WHERE project_id = ${threadRow.project_id}
+          ORDER BY bot_id ASC
+          LIMIT 2
+        `.pipe(NodeSqliteClient.readOnly);
+        if (projectBots.length !== 1) return null;
+        return normalizePinnedProfile(projectBots[0]?.browser_profile_id);
+      },
+      Effect.orElseSucceed(() => null),
+    );
+
   return BotService.of({
     list,
     subscribeList,
     create,
     upsert,
     delete: deleteBot,
+    resolveBrowserProfileForThread,
   });
 });
 

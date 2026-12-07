@@ -13402,5 +13402,21 @@
   "a9a80d7e4fb398b9": "Inte installerad",
   "8353a5e6d62c0135": "Låter agenter styra skrivbordsappar i bakgrunden med hanterad cua-driver (hämtas automatiskt vid första aktivering, utan telemetri). Agenter kan också begära detta i en tråd.",
   "4ecbe85f7c82f1e3": "Kontrollera",
-  "db726e02c7f9bb66": "computer use cua driver skrivbord appar bakgrund gui automatisering"
+  "db726e02c7f9bb66": "computer use cua driver skrivbord appar bakgrund gui automatisering",
+  "91e0ba4a55e2365d": "Ej fäst (byt profiler fritt)",
+  "6042c31771973e17": "Ej fäst (byt profiler fritt)",
+  "7c3ed9eeafb4dba9": "Webbläsarprofil",
+  "32ef652de613dbd4": "Webbläsarprofil",
+  "d6c5d3e71a003970": "Fäst en beständig profil per konto för bakgrundspublicering (rekommenderas), eller lämna den ofäst för att hantera flera konton från en bot.",
+  "7bfaae166d39275c": "Öppna bakgrundswebbläsare",
+  "9a8278e3b25f0f85": "Schemalagd X (Twitter)-publicerare",
+  "bc7de3fd49d6ec61": "Publicerar köade inlägg till ett X-konto i bakgrunden med dess dedikerade beständiga webbläsarprofil (rekommenderas).",
+  "d6b1527820d74e1e": "schedule-queue.json i hemkatalogen (planerade inlägg med text, valfria mediasökvägar och status) samt posted.jsonl mot dubbletter.",
+  "4e35efa2c6846870": "Öppnar X i bakgrunden med preview_open (open: false) i sin fästa profil, verifierar inloggning, publicerar förfallna inlägg en gång, loggar i posted.jsonl och stannar säkert med avisering vid ny inloggning eller 2FA.",
+  "d4e8fb7442c63d0d": "En kort rad per publicerat inlägg (tid, sammanfattning, URL) eller en direkt varning vid utgången inloggning eller fel.",
+  "0549e5e06fbb6252": "X (Twitter) flerkontohanterare",
+  "8dbb80cfbd0c41be": "Hanterar schemalagda bakgrundsinlägg för flera X-konton genom att växla mellan isolerade webbläsarprofiler.",
+  "098a88f339a2b8e1": "accounts.json (koppling mellan konto och profileId), schedule-queue.json per konto samt posted.jsonl.",
+  "cc81857ae7a73ddc": "Kontrollerar profiler via preview_status, öppnar varje konto strikt med dess profileId och open: false, verifierar aktivt @handle före publicering, loggar publicerade inlägg och varnar vid utgången inloggning.",
+  "f7d5392434182e09": "Sammanfattning grupperad per @konto med publicerade inlägg, återstående kö och konton som kräver ny inloggning."
 }

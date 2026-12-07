@@ -13413,5 +13413,21 @@
   "a9a80d7e4fb398b9": "Not installed",
   "8353a5e6d62c0135": "Let agents operate desktop apps in the background with managed cua-driver (auto-downloaded on first enable, telemetry off). Agents can also request this from a thread.",
   "4ecbe85f7c82f1e3": "Check",
-  "db726e02c7f9bb66": "computer use cua driver desktop apps background gui automation"
+  "db726e02c7f9bb66": "computer use cua driver desktop apps background gui automation",
+  "91e0ba4a55e2365d": "Unpinned (switch profiles freely)",
+  "6042c31771973e17": "Unpinned (switch profiles freely)",
+  "7c3ed9eeafb4dba9": "Browser profile",
+  "32ef652de613dbd4": "Browser profile",
+  "d6c5d3e71a003970": "Pin one persistent profile per account for background posting (recommended), or leave unpinned to manage multiple accounts from one bot.",
+  "7bfaae166d39275c": "Open background browser",
+  "9a8278e3b25f0f85": "X (Twitter) scheduled poster",
+  "bc7de3fd49d6ec61": "Posts queued updates to one X account in the background using its dedicated persistent browser profile (recommended).",
+  "d6b1527820d74e1e": "schedule-queue.json in its home folder (due posts with text, optional media paths, and status) and posted.jsonl to prevent duplicate posts.",
+  "4e35efa2c6846870": "Opens X in the background with preview_open (open: false) using its pinned browser profile, verifies the session is logged in, publishes due items once, marks them posted in posted.jsonl, and stops safely to notify the owner if re-login or 2FA is needed.",
+  "d4e8fb7442c63d0d": "One concise line per published post (time, text summary, URL) or an immediate alert if login expired or posting failed.",
+  "0549e5e06fbb6252": "X (Twitter) multi-account manager",
+  "8dbb80cfbd0c41be": "Manages scheduled background posts across multiple X accounts by switching isolated browser profiles.",
+  "098a88f339a2b8e1": "accounts.json (account handle to browser profileId mapping), per-account schedule-queue.json files, and posted.jsonl.",
+  "cc81857ae7a73ddc": "Checks preview_status for available profiles, opens each account strictly with its mapped profileId and open: false, confirms the active @handle matches before posting, records published items to prevent duplicates, and alerts the owner on login expiry.",
+  "f7d5392434182e09": "A grouped summary by @account showing published posts, remaining queue count, and any account needing re-login."
 }

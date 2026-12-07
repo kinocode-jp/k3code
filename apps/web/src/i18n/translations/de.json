@@ -13397,5 +13397,21 @@
   "a9a80d7e4fb398b9": "Nicht installiert",
   "8353a5e6d62c0135": "Lässt Agenten Desktop-Apps mit verwaltetem cua-driver im Hintergrund bedienen (automatischer Download beim ersten Aktivieren, ohne Telemetrie). Agenten können dies auch im Thread anfordern.",
   "4ecbe85f7c82f1e3": "Prüfen",
-  "db726e02c7f9bb66": "computer use cua driver desktop apps hintergrund gui automatisierung"
+  "db726e02c7f9bb66": "computer use cua driver desktop apps hintergrund gui automatisierung",
+  "91e0ba4a55e2365d": "Nicht angeheftet (Profile frei wechseln)",
+  "6042c31771973e17": "Nicht angeheftet (Profile frei wechseln)",
+  "7c3ed9eeafb4dba9": "Browserprofil",
+  "32ef652de613dbd4": "Browserprofil",
+  "d6c5d3e71a003970": "Hefte für Hintergrund-Posts ein dauerhaftes Profil pro Konto an (empfohlen) oder lasse es unangeheftet, um mehrere Konten mit einem Bot zu verwalten.",
+  "7bfaae166d39275c": "Hintergrundbrowser öffnen",
+  "9a8278e3b25f0f85": "X (Twitter) Zeitplan-Poster",
+  "bc7de3fd49d6ec61": "Veröffentlicht geplante Beiträge im Hintergrund über ein eigenes dauerhaftes Browserprofil auf einem X-Konto (empfohlen).",
+  "d6b1527820d74e1e": "schedule-queue.json im Home-Ordner (fällige Beiträge mit Text, optionalen Medienpfaden und Status) sowie posted.jsonl gegen Doppelposts.",
+  "4e35efa2c6846870": "Öffnet X im Hintergrund per preview_open (open: false) mit dem angehefteten Profil, prüft den Login-Status, veröffentlicht fällige Beiträge genau einmal, protokolliert sie in posted.jsonl und stoppt bei nötigem Re-Login oder 2FA sicher mit Benachrichtigung.",
+  "d4e8fb7442c63d0d": "Eine kurze Zeile pro veröffentlichtem Beitrag (Zeit, Kurzfassung, URL) oder eine sofortige Warnung bei abgelaufenem Login oder Fehler.",
+  "0549e5e06fbb6252": "X (Twitter) Multi-Konto-Manager",
+  "8dbb80cfbd0c41be": "Verwaltet geplante Hintergrund-Posts über mehrere X-Konten hinweg durch Wechsel isolierter Browserprofile.",
+  "098a88f339a2b8e1": "accounts.json (Zuordnung von Konto-Handle zu Browser-profileId), kontospezifische schedule-queue.json-Dateien und posted.jsonl.",
+  "cc81857ae7a73ddc": "Prüft verfügbare Profile über preview_status, öffnet jedes Konto strikt mit seiner profileId und open: false, verifiziert den aktiven @Handle vor dem Posten, protokolliert Veröffentlichungen und warnt bei abgelaufenem Login.",
+  "f7d5392434182e09": "Eine nach @Konto gruppierte Übersicht mit veröffentlichten Beiträgen, verbleibender Warteschlange und Konten mit nötigem Re-Login."
 }

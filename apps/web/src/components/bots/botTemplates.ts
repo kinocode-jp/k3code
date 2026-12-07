@@ -97,6 +97,38 @@ export const BOT_TEMPLATES: ReadonlyArray<BotTemplate> = [
     does: msg("Asks three short reflection questions and compares progress with past weeks."),
     reports: msg("A brief summary of your wins and a focused top-3 plan for next week."),
   },
+  {
+    id: "x-autopost-single",
+    name: msg("X (Twitter) scheduled poster"),
+    purpose: msg(
+      "Posts queued updates to one X account in the background using its dedicated persistent browser profile (recommended).",
+    ),
+    watches: msg(
+      "schedule-queue.json in its home folder (due posts with text, optional media paths, and status) and posted.jsonl to prevent duplicate posts.",
+    ),
+    does: msg(
+      "Opens X in the background with preview_open (open: false) using its pinned browser profile, verifies the session is logged in, publishes due items once, marks them posted in posted.jsonl, and stops safely to notify the owner if re-login or 2FA is needed.",
+    ),
+    reports: msg(
+      "One concise line per published post (time, text summary, URL) or an immediate alert if login expired or posting failed.",
+    ),
+  },
+  {
+    id: "x-autopost-multi",
+    name: msg("X (Twitter) multi-account manager"),
+    purpose: msg(
+      "Manages scheduled background posts across multiple X accounts by switching isolated browser profiles.",
+    ),
+    watches: msg(
+      "accounts.json (account handle to browser profileId mapping), per-account schedule-queue.json files, and posted.jsonl.",
+    ),
+    does: msg(
+      "Checks preview_status for available profiles, opens each account strictly with its mapped profileId and open: false, confirms the active @handle matches before posting, records published items to prevent duplicates, and alerts the owner on login expiry.",
+    ),
+    reports: msg(
+      "A grouped summary by @account showing published posts, remaining queue count, and any account needing re-login.",
+    ),
+  },
 ];
 
 const HEADING_WATCHES = msg("What I watch");
