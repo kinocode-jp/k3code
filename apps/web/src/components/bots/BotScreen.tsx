@@ -478,27 +478,24 @@ function BotBrowserProfileRow(props: {
   const openServerBrowser = async () => {
     if (opening || !canOperatePreview) return;
     setOpening(true);
-    try {
-      const result = await openPreview({
-        environmentId,
-        input: {
-          threadId,
-          profileId,
-          runtime: "server",
-          headless: true,
-          viewport: browserDefaults.viewport,
-          zoomFactor: browserDefaults.zoomFactor,
-          colorScheme: browserDefaults.appearance,
-          reveal: true,
-        },
-      });
-      if (result._tag === "Success") {
-        const hostRef = rightPanelHostRef(scopeThreadRef(environmentId, threadId));
-        applyPreviewServerSnapshot(hostRef, result.value);
-        useRightPanelStore.getState().openBrowser(hostRef, result.value.tabId);
-      }
-    } finally {
-      setOpening(false);
+    const result = await openPreview({
+      environmentId,
+      input: {
+        threadId,
+        profileId,
+        runtime: "server",
+        headless: true,
+        viewport: browserDefaults.viewport,
+        zoomFactor: browserDefaults.zoomFactor,
+        colorScheme: browserDefaults.appearance,
+        reveal: true,
+      },
+    });
+    setOpening(false);
+    if (result._tag === "Success") {
+      const hostRef = rightPanelHostRef(scopeThreadRef(environmentId, threadId));
+      applyPreviewServerSnapshot(hostRef, result.value);
+      useRightPanelStore.getState().openBrowser(hostRef, result.value.tabId);
     }
   };
 
