@@ -23,7 +23,7 @@ import { newThreadId } from "../../lib/utils";
 import { requestWorkspaceContentFocus } from "../../lib/workspaceFocus";
 import { usePaneStore } from "../../panes/paneStore";
 import { serverEnvironment } from "../../state/server";
-import { readEnvironmentScope } from "../../state/session";
+import { useEnvironmentScope } from "../../state/session";
 import { threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { buildThreadRouteParams, resolveThreadRouteTarget } from "../../threadRoutes";
@@ -86,8 +86,10 @@ export function useBotActions(environmentId: EnvironmentId | null) {
     reportFailure: false,
   });
 
-  const canOperate =
-    environmentId !== null && readEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
+  // A subscribed hook, not a one-off read: a bare `environmentId` read can outlive the fetch
+  // that resolves it, pinning every action here as disabled until something else happens to
+  // subscribe to this environment's session.
+  const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
 
   const fail = (title: string, failure: CommandFailure | string) => {
     const description =
