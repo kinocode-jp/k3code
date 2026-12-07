@@ -12,6 +12,7 @@ import {
   AgentFeedbackRequestStatus,
   AgentFeedbackTrace,
 } from "./agentFeedback.ts";
+import { ComputerUseRequestStatus } from "./computerUse.ts";
 import {
   GitRefName,
   CheckpointId,
@@ -1907,6 +1908,14 @@ const OrchestrationV2FeedbackRequestFields = {
   feedbackStatus: AgentFeedbackRequestStatus,
 } as const;
 
+const OrchestrationV2ComputerUseRequestFields = {
+  type: Schema.Literal("computer_use_request"),
+  reason: Schema.String,
+  needsDownload: Schema.Boolean,
+  computerUseStatus: ComputerUseRequestStatus,
+  failure: Schema.optional(Schema.String),
+} as const;
+
 export const OrchestrationV2TurnItem = Schema.Union([
   Schema.Struct({
     ...OrchestrationV2TurnItemBaseFields,
@@ -2117,6 +2126,10 @@ export const OrchestrationV2TurnItem = Schema.Union([
   Schema.Struct({
     ...OrchestrationV2TurnItemBaseFields,
     ...OrchestrationV2FeedbackRequestFields,
+  }),
+  Schema.Struct({
+    ...OrchestrationV2TurnItemBaseFields,
+    ...OrchestrationV2ComputerUseRequestFields,
   }),
   Schema.Struct({
     ...OrchestrationV2TurnItemBaseFields,
@@ -3028,6 +3041,10 @@ export const OrchestrationV2TurnItemJson = Schema.Union([
   Schema.Struct({
     ...OrchestrationV2TurnItemJsonBaseFields,
     ...OrchestrationV2FeedbackRequestFields,
+  }),
+  Schema.Struct({
+    ...OrchestrationV2TurnItemJsonBaseFields,
+    ...OrchestrationV2ComputerUseRequestFields,
   }),
   Schema.Struct({
     ...OrchestrationV2TurnItemJsonBaseFields,
@@ -4108,6 +4125,29 @@ const OrchestrationV2InternalCommand = Schema.Union([
      */
     answeringTurnItemIds: Schema.optional(Schema.Array(TurnItemId)),
     /** Tells the agent how the card ended, in the same commit that closes it. */
+    wake: Schema.optional(
+      Schema.Struct({
+        messageId: MessageId,
+        text: Schema.String,
+        notification: OrchestrationV2Notification,
+      }),
+    ),
+  }),
+  /**
+   * Records or updates an agent request to enable Desktop Automation (Computer Use).
+   * Internal so no client can mark a request enabled without the server enabling it.
+   */
+  Schema.Struct({
+    type: Schema.Literal("computer_use_request.record"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    runId: RunId,
+    nodeId: NodeId,
+    turnItemId: TurnItemId,
+    reason: Schema.String,
+    needsDownload: Schema.Boolean,
+    computerUseStatus: ComputerUseRequestStatus,
+    failure: Schema.optional(Schema.String),
     wake: Schema.optional(
       Schema.Struct({
         messageId: MessageId,

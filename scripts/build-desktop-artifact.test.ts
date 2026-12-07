@@ -39,6 +39,7 @@ import {
   packWindowsServerAsar,
   preflightWindowsDesktopBuild,
   renderMacPasskeyEntitlements,
+  renderMacStandardEntitlements,
   resolveMacFileExclusions,
   resolveMacWebAuthnEntitlements,
   resolveMacPasskeySigningConfiguration,
@@ -1636,6 +1637,40 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     assert.notInclude(entitlements, "keychain-access-groups");
     assert.notInclude(entitlements, "com.apple.developer.web-browser.public-key-credential");
   });
+
+  it("renders standard hardened runtime entitlements without passkey or provisioning requirements", () => {
+    const entitlements = renderMacStandardEntitlements();
+
+    assert.include(entitlements, "<key>com.apple.security.cs.allow-jit</key>");
+    assert.include(
+      entitlements,
+      "<key>com.apple.security.cs.allow-unsigned-executable-memory</key>",
+    );
+    assert.include(entitlements, "<key>com.apple.security.cs.disable-library-validation</key>");
+    assert.match(
+      entitlements,
+      /<key>com\.apple\.security\.automation\.apple-events<\/key>\s*<true\/>/u,
+    );
+    assert.match(entitlements, /<key>com\.apple\.security\.device\.camera<\/key>\s*<true\/>/u);
+    assert.match(entitlements, /<key>com\.apple\.security\.device\.audio-input<\/key>\s*<true\/>/u);
+    assert.notInclude(entitlements, "com.apple.developer.associated-domains");
+    assert.notInclude(entitlements, "keychain-access-groups");
+  });
+
+  it.effect(
+    "configures signed macOS build without provisioningProfile when only entitlements are provided",
+    () =>
+      Effect.gen(function* () {
+        const config = yield* createBuildConfig("mac", "dmg", "0.1.11", true, false, undefined, {
+          entitlementsPath: "/tmp/entitlements.mac.plist",
+        });
+        const mac = config.mac as Record<string, unknown>;
+
+        assert.isString(mac.sign);
+        assert.strictEqual(mac.entitlements, "/tmp/entitlements.mac.plist");
+        assert.isUndefined(mac.provisioningProfile);
+      }),
+  );
 
   it("grants in-app browser passkey entitlements only when the provisioning profile does", () => {
     const configuration = { appId: "jp.kinocode.k3code", teamId: "ABC1234567" };

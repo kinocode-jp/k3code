@@ -14,7 +14,7 @@ you can also sign in from **Settings > Providers** in the mobile app.
 
 Installation continues if you leave settings or reconnect. Setup requires
 permission to operate the environment; update an older server if it does not offer
-Antigravity setup.
+Antigravity setup. K3 Code requires Antigravity **1.5.1+** (**1.5.22+** recommended for usage limits).
 
 ### Sign in from a remote device
 
@@ -154,9 +154,10 @@ T3 does not support Antigravity goal status, pause, resume, or clear commands.
 
 ## Check access and troubleshoot
 
-Open **Usage > Limits** to see the remaining Gemini and shared Claude/GPT allowances
-for Google sign-ins. Each group has separate five-hour and weekly limits and reset
-times. Limits refresh with provider status and include usage outside K3 Code.
+With a Google sign-in and Antigravity 1.5.22+, open **Usage > Limits** to see the
+remaining Gemini and shared Claude/GPT allowances, read through `agy usage`. Each group
+has separate five-hour and weekly limits and reset times. Limits refresh with provider
+status and include usage outside K3 Code.
 
 A server restart keeps your Google sign-in. The provider shows the saved account
 until a session, a refresh, or a sign-out reports something new.

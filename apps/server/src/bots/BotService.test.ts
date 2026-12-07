@@ -5,6 +5,7 @@ import { BotError, BotId, ProjectId, ThreadId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Ref from "effect/Ref";
+import * as SqlClient from "effect/sql/SqlClient";
 
 import * as Migrations from "../persistence/Migrations.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
@@ -89,12 +90,12 @@ const botLayer = (shells: Shells, changes: Ref.Ref<ReadonlyArray<TagChange>>, fa
  * Runs the body against a migrated in-memory database. The tag-change ref is made first so the
  * mock records into the same one the assertions read.
  */
-const withBots = <A, E>(
+const withBots = <A, E, R = never>(
   input: { readonly shells: Shells; readonly failTag?: boolean },
   body: (
     bot: BotService.BotService["Service"],
     changes: Ref.Ref<ReadonlyArray<TagChange>>,
-  ) => Effect.Effect<A, E>,
+  ) => Effect.Effect<A, E, R>,
 ) =>
   Effect.gen(function* () {
     const changes = yield* Ref.make<ReadonlyArray<TagChange>>([]);
@@ -379,4 +380,109 @@ it.effect("a bot whose home folder is already taken leaves that folder alone", (
       assert.deepEqual(yield* bot.list(), { bots: [] });
     }).pipe(Effect.provide(layer));
   }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
+);
+
+it.effect("persists, updates, clears, and resolves a bot's browserProfileId", () =>
+  withBots({ shells: new Map([["thread:home", { title: "X Official" }]]) }, (bot) =>
+    Effect.gen(function* () {
+      const created = yield* bot.upsert({
+        id: BotId.make("x-official"),
+        homeThreadId: home,
+        name: "X Official",
+        enabled: true,
+        browserProfileId: "profile-x-main" as never,
+      });
+      assert.equal(created.bot.browserProfileId, "profile-x-main");
+      assert.equal(yield* bot.resolveBrowserProfileForThread(home), "profile-x-main");
+
+      // Omitting browserProfileId preserves the stored value.
+      const renamed = yield* bot.upsert({
+        id: BotId.make("x-official"),
+        name: "X Official Bot",
+        enabled: true,
+      });
+      assert.equal(renamed.bot.browserProfileId, "profile-x-main");
+
+      // Passing null clears the pinned profile (multi-account mode).
+      const cleared = yield* bot.upsert({
+        id: BotId.make("x-official"),
+        enabled: true,
+        browserProfileId: null,
+      });
+      assert.isUndefined(cleared.bot.browserProfileId);
+      assert.isNull(yield* bot.resolveBrowserProfileForThread(home));
+    }),
+  ),
+);
+
+it.effect("rejects pinning the incognito browser profile to a bot", () =>
+  withBots({ shells: new Map([["thread:home", { title: "X Official" }]]) }, (bot) =>
+    Effect.gen(function* () {
+      const failure = yield* Effect.flip(
+        bot.upsert({
+          id: BotId.make("x-official"),
+          homeThreadId: home,
+          name: "X Official",
+          enabled: true,
+          browserProfileId: "incognito" as never,
+        }),
+      );
+      assert.equal(failure._tag, "BotError");
+      assert.include(failure.message, "incognito");
+    }),
+  ),
+);
+
+it.effect("resolves thread browser profiles without leaking across bots in the same project", () =>
+  withBots(
+    {
+      shells: new Map([
+        ["thread:bot-a-home", { title: "Bot A" }],
+        ["thread:bot-b-home", { title: "Bot B" }],
+      ]),
+    },
+    (bot) =>
+      Effect.gen(function* () {
+        const botAHome = ThreadId.make("thread:bot-a-home");
+        const botBHome = ThreadId.make("thread:bot-b-home");
+        const botAChild = ThreadId.make("thread:bot-a-child");
+        const botBChild = ThreadId.make("thread:bot-b-child");
+        const plainThread = ThreadId.make("thread:plain");
+
+        yield* bot.upsert({
+          id: BotId.make("bot-a"),
+          homeThreadId: botAHome,
+          name: "Bot A",
+          enabled: true,
+          browserProfileId: "profile-a" as never,
+        });
+        yield* bot.upsert({
+          id: BotId.make("bot-b"),
+          homeThreadId: botBHome,
+          name: "Bot B",
+          enabled: true,
+        });
+
+        const sql = yield* SqlClient.SqlClient;
+        const insertThread = (id: ThreadId, payloadJson: string) => sql`
+          INSERT INTO orchestration_v2_projection_threads (
+            thread_id, project_id, title, default_provider, runtime_mode, interaction_mode,
+            active_provider_thread_id, created_at, updated_at, archived_at, deleted_at, payload_json
+          ) VALUES (
+            ${id}, ${projectId}, 'Thread', 'codex', 'ask', 'default',
+            NULL, '2026-12-01T00:00:00.000Z', '2026-12-01T00:00:00.000Z', NULL, NULL, ${payloadJson}
+          )
+        `;
+        yield* insertThread(botAChild, JSON.stringify({ tags: ["bot:bot-a"] }));
+        yield* insertThread(botBChild, JSON.stringify({ tags: ["bot:bot-b"] }));
+        yield* insertThread(plainThread, JSON.stringify({ tags: [] }));
+
+        assert.equal(yield* bot.resolveBrowserProfileForThread(botAHome), "profile-a");
+        // Unpinned Bot B must never inherit Bot A's profile even though both share projectId.
+        assert.isNull(yield* bot.resolveBrowserProfileForThread(botBHome));
+        assert.equal(yield* bot.resolveBrowserProfileForThread(botAChild), "profile-a");
+        assert.isNull(yield* bot.resolveBrowserProfileForThread(botBChild));
+        assert.isNull(yield* bot.resolveBrowserProfileForThread(plainThread));
+      }),
+  ),
 );

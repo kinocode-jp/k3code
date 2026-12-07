@@ -2299,9 +2299,11 @@ it.layer(
               slashCommands: [],
               skills: [],
             } as const satisfies ServerProvider;
+            const snapshotRef = yield* Ref.make<ServerProvider>(provider);
             const invalidations = yield* Ref.make(0);
             const probes = yield* Ref.make(0);
             const maintenanceReads = yield* Ref.make<ReadonlyArray<boolean | "afterUpdate">>([]);
+            const usageReads = yield* Ref.make<ReadonlyArray<boolean>>([]);
             const instance = {
               instanceId,
               driverKind: driver,
@@ -2321,8 +2323,19 @@ it.layer(
                       }),
                     ),
                   ),
-                getSnapshot: Effect.succeed(provider),
-                refresh: Ref.update(probes, (count) => count + 1).pipe(Effect.as(provider)),
+                getSnapshot: Ref.get(snapshotRef),
+                refresh: Ref.update(probes, (count) => count + 1).pipe(
+                  Effect.andThen(Ref.get(snapshotRef)),
+                ),
+                refreshUsage: (options) =>
+                  Ref.update(usageReads, (reads) => [...reads, options?.fresh === true]).pipe(
+                    Effect.andThen(
+                      Ref.update(snapshotRef, (current) => ({
+                        ...current,
+                        usageLimits: { checkedAt: "2026-06-10T00:05:00.000Z", windows: [] },
+                      })),
+                    ),
+                  ),
                 streamChanges: Stream.empty,
                 applyUsageLimits: () => Effect.void,
               },
@@ -2349,7 +2362,8 @@ it.layer(
               textGeneration: {} as ProviderInstance["textGeneration"],
             } satisfies ProviderInstance;
             const takeMaintenanceReads = Ref.getAndSet(maintenanceReads, []);
-            return { instance, invalidations, probes, takeMaintenanceReads };
+            const takeUsageReads = Ref.getAndSet(usageReads, []);
+            return { instance, invalidations, probes, takeMaintenanceReads, takeUsageReads };
           });
         const first = yield* makeInstance("codex_first");
         const second = yield* makeInstance("codex_second");
@@ -2432,6 +2446,23 @@ it.layer(
           assert.strictEqual(yield* Ref.get(second.probes), probesBefore + 1);
           // A changed manifest also rechecks latest CLI versions.
           assert.strictEqual(yield* readCachedVersion("codex_second-package", "3.0.0"), "3.0.0");
+
+          // A limits refresh updates limits directly and skips full probes and maintenance checks.
+          const probesBeforeLimits = yield* Ref.get(first.probes);
+          yield* first.takeMaintenanceReads;
+          yield* registry.refreshUsageLimits();
+          assert.strictEqual(yield* Ref.get(first.probes), probesBeforeLimits);
+          assert.deepStrictEqual(yield* first.takeMaintenanceReads, []);
+          const refreshedFirst = (yield* registry.getProviders).find(
+            (entry) => entry.instanceId === first.instance.instanceId,
+          );
+          assert.strictEqual(refreshedFirst?.usageLimits?.checkedAt, "2026-06-10T00:05:00.000Z");
+          // Only a user's refresh lets providers skip their read interval.
+          assert.deepStrictEqual(yield* first.takeUsageReads, [false]);
+          yield* registry.refreshUsageLimits(undefined, { fresh: true });
+          yield* registry.refreshUsageLimits(second.instance.instanceId, { fresh: true });
+          assert.deepStrictEqual(yield* first.takeUsageReads, [true]);
+          assert.deepStrictEqual(yield* second.takeUsageReads, [false, true, true]);
 
           yield* first.takeMaintenanceReads;
           yield* Ref.set(updateEvents, []);

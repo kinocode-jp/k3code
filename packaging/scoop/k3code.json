@@ -1,0 +1,23 @@
+{
+  "version": "0.1.0",
+  "description": "Open-source T3 Code fork with multi-pane splits, persistent Bots, and Japanese-first UI",
+  "homepage": "https://k3code.kinocode.jp/",
+  "license": "MIT",
+  "architecture": {
+    "64bit": {
+      "url": "https://github.com/kinocode-jp/k3code/releases/download/v0.1.0/K3-Code-0.1.0-x64.exe#/dl.7z",
+      "hash": ""
+    }
+  },
+  "shortcuts": [["K3 Code.exe", "K3 Code"]],
+  "checkver": {
+    "github": "https://github.com/kinocode-jp/k3code"
+  },
+  "autoupdate": {
+    "architecture": {
+      "64bit": {
+        "url": "https://github.com/kinocode-jp/k3code/releases/download/v$version/K3-Code-$version-x64.exe#/dl.7z"
+      }
+    }
+  }
+}

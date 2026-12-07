@@ -7,6 +7,7 @@ import {
   type BotFilePath,
   type BotId,
   type BotMemoryVersion,
+  type BrowserProfileId,
   type EnvironmentId,
   type ModelSelection,
   type RuntimeMode,
@@ -17,6 +18,7 @@ import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { useState } from "react";
 import { create } from "zustand";
 
+import { useBrowserDefaults } from "../../browser/browserDefaults";
 import { useEnvironmentSettings } from "../../hooks/useSettings";
 import { m } from "../../i18n/messages";
 import { getCustomModelOptionsByInstance } from "../../modelSelection";
@@ -156,6 +158,7 @@ export function BotDialogHost() {
 
 const NO_FOLDER = "none";
 const NO_TEMPLATE = "blank";
+const NO_BROWSER_PROFILE = "";
 
 function BotFormDialog(props: { readonly environmentId: EnvironmentId; readonly bot: Bot | null }) {
   const { environmentId, bot } = props;
@@ -163,6 +166,17 @@ function BotFormDialog(props: { readonly environmentId: EnvironmentId; readonly 
   const resolve = useMessages();
   const actions = useBotActions(environmentId);
   const settings = useEnvironmentSettings(environmentId);
+  const configuredBrowserProfiles = useBrowserDefaults().profiles.filter(
+    (profile) => profile.kind !== "incognito",
+  );
+  const browserProfiles =
+    bot?.browserProfileId !== undefined &&
+    !configuredBrowserProfiles.some((profile) => profile.id === bot.browserProfileId)
+      ? [
+          ...configuredBrowserProfiles,
+          { id: bot.browserProfileId, name: bot.browserProfileId, kind: "persistent" as const },
+        ]
+      : configuredBrowserProfiles;
   const providers = useEnvironmentProviders().get(environmentId) ?? EMPTY_SERVER_PROVIDERS;
   const { bots } = useEnvironmentBots(environmentId);
   // A bot's own project is its home, not somewhere another bot works.
@@ -177,6 +191,9 @@ function BotFormDialog(props: { readonly environmentId: EnvironmentId; readonly 
   const [purpose, setPurpose] = useState(bot?.purpose ?? "");
   const [templateId, setTemplateId] = useState<string>(NO_TEMPLATE);
   const [workProjectId, setWorkProjectId] = useState<string>(NO_FOLDER);
+  const [browserProfileId, setBrowserProfileId] = useState<string>(
+    bot?.browserProfileId ?? NO_BROWSER_PROFILE,
+  );
   const [pickedModel, setPickedModel] = useState<ModelSelection | null>(
     bot?.modelSelection ?? null,
   );
@@ -217,6 +234,8 @@ function BotFormDialog(props: { readonly environmentId: EnvironmentId; readonly 
   const submit = async () => {
     if (!ready || busy || model === null) return;
     setBusy(true);
+    const resolvedBrowserProfileId =
+      browserProfileId === NO_BROWSER_PROFILE ? null : (browserProfileId as BrowserProfileId);
     const done =
       bot !== null
         ? await actions.update(bot, {
@@ -224,12 +243,16 @@ function BotFormDialog(props: { readonly environmentId: EnvironmentId; readonly 
             purpose: trimmedPurpose.length === 0 ? null : trimmedPurpose,
             modelSelection: model,
             runtimeMode,
+            browserProfileId: resolvedBrowserProfileId,
           })
         : (await actions.create({
             name: trimmedName,
             purpose: trimmedPurpose.length === 0 ? null : trimmedPurpose,
             modelSelection: model,
             runtimeMode,
+            ...(resolvedBrowserProfileId === null
+              ? {}
+              : { browserProfileId: resolvedBrowserProfileId }),
             ...(template === null
               ? {}
               : {
@@ -410,6 +433,44 @@ function BotFormDialog(props: { readonly environmentId: EnvironmentId; readonly 
                   </p>
                 </div>
               ) : null}
+              <div className="flex flex-col gap-1.5">
+                <Label>
+                  <T>Browser profile</T>
+                </Label>
+                <Select
+                  value={browserProfileId}
+                  onValueChange={(value) => {
+                    if (value !== null) setBrowserProfileId(value);
+                  }}
+                  items={[
+                    { value: NO_BROWSER_PROFILE, label: gt("Unpinned (switch profiles freely)") },
+                    ...browserProfiles.map((profile) => ({
+                      value: profile.id as string,
+                      label: profile.name,
+                    })),
+                  ]}
+                >
+                  <SelectTrigger size="sm" aria-label={gt("Browser profile")}>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectPopup>
+                    <SelectItem value={NO_BROWSER_PROFILE}>
+                      <T>Unpinned (switch profiles freely)</T>
+                    </SelectItem>
+                    {browserProfiles.map((profile) => (
+                      <SelectItem key={profile.id} value={profile.id}>
+                        {profile.name}
+                      </SelectItem>
+                    ))}
+                  </SelectPopup>
+                </Select>
+                <p className="text-muted-foreground text-xs">
+                  <T>
+                    Pin one persistent profile per account for background posting (recommended), or
+                    leave unpinned to manage multiple accounts from one bot.
+                  </T>
+                </p>
+              </div>
               <div className="flex flex-col gap-1.5">
                 <Label>
                   <T>Permissions</T>

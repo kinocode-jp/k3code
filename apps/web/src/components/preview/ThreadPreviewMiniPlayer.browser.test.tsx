@@ -154,3 +154,49 @@ it("keeps one stream when switching between threads floating the same device", a
   await screen.rerender(harness(otherThreadRef));
   expect(viewId()).toBe(first);
 });
+
+it("moves the floating preview when dragged by the top drag handle", async () => {
+  using _state = vi
+    .spyOn(deviceEnvironment, "state")
+    .mockReturnValue(Atom.make<AsyncResult.AsyncResult<DeviceServiceState>>(AsyncResult.initial()));
+  using _store = {
+    [Symbol.dispose]: () => usePreviewMiniPlayerStore.getState().removeThread(threadRef),
+  };
+  usePreviewMiniPlayerStore.getState().open(threadRef, phone);
+  const container = document.createElement("div");
+  container.style.cssText = "display:flex;position:fixed;inset:0;width:800px;height:800px";
+  await using screen = await render(
+    <RegistryContext.Provider value={appAtomRegistry}>
+      <Harness />
+    </RegistryContext.Provider>,
+    { container },
+  );
+  const player = screen.container.querySelector<HTMLElement>("[data-preview-mini-player]")!;
+  const dragHandle = player.querySelector<HTMLElement>("[data-preview-mini-player-drag]")!;
+  const before = player.getBoundingClientRect();
+  const handleRect = dragHandle.getBoundingClientRect();
+  const startX = handleRect.left + handleRect.width / 2;
+  const startY = handleRect.top + handleRect.height / 2;
+  const point = (type: string, x: number, y: number, buttons: number) =>
+    act(() =>
+      dragHandle.dispatchEvent(
+        new PointerEvent(type, {
+          pointerId: 1,
+          pointerType: "mouse",
+          isPrimary: true,
+          button: type === "pointermove" ? -1 : 0,
+          buttons,
+          clientX: x,
+          clientY: y,
+          bubbles: true,
+          cancelable: true,
+        }),
+      ),
+    );
+  await point("pointerdown", startX, startY, 1);
+  await point("pointermove", startX - 200, startY + 180, 1);
+  await point("pointerup", startX - 200, startY + 180, 0);
+  const after = player.getBoundingClientRect();
+  expect(after.left).toBe(before.left - 200);
+  expect(after.top).toBe(before.top + 180);
+});

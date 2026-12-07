@@ -111,6 +111,10 @@
       "types": "./src/feedbackRequest.ts",
       "default": "./src/feedbackRequest.ts"
     },
+    "./computer-use-request": {
+      "types": "./src/computerUseRequest.ts",
+      "default": "./src/computerUseRequest.ts"
+    },
     "./link-batch": {
       "types": "./src/linkBatch.ts",
       "default": "./src/linkBatch.ts"
@@ -302,6 +306,10 @@
     "./state/device": {
       "types": "./src/state/device.ts",
       "default": "./src/state/device.ts"
+    },
+    "./state/computerUse": {
+      "types": "./src/state/computerUse.ts",
+      "default": "./src/state/computerUse.ts"
     },
     "./state/k3relay": {
       "types": "./src/state/k3relay.ts",

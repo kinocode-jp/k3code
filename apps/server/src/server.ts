@@ -103,6 +103,9 @@ import * as PeerThreadRelay from "./peer/PeerThreadRelay.ts";
 import * as McpSessionRegistry from "./mcp/McpSessionRegistry.ts";
 import * as PreviewAutomationBroker from "./mcp/PreviewAutomationBroker.ts";
 import * as DeviceService from "./device/DeviceService.ts";
+import * as ComputerUseRequests from "./computerUse/ComputerUseRequests.ts";
+import * as ComputerUseService from "./computerUse/ComputerUseService.ts";
+import * as ComputerUseToolchain from "./computerUse/ComputerUseToolchain.ts";
 import * as DeviceHubProxy from "./device/DeviceHubProxy.ts";
 import * as PreviewManager from "./preview/Manager.ts";
 import * as PortScanner from "./preview/PortScanner.ts";
@@ -934,7 +937,11 @@ const layerMakeRoutes = Layer.mergeAll(
   // delegate_task to a linked environment, from /mcp and the follower above.
   Layer.provide(RemoteDelegation.layer.pipe(Layer.provide(ProjectionStoreV2.layer))),
   // Links agents ask for: shown in a thread from /mcp, answered over WebSocket.
-  Layer.provide(PeerLinkRequests.layer),
+  Layer.provide(
+    Layer.mergeAll(PeerLinkRequests.layer, ComputerUseRequests.layer).pipe(
+      Layer.provideMerge(ComputerUseService.layer.pipe(Layer.provide(ComputerUseToolchain.layer))),
+    ),
+  ),
   // Share the service so HTTP/WS clients single-flight reads and invalidate each other's cached patches.
   Layer.provide(layerPullRequestService),
   Layer.provide(layerThreadIssueService),

@@ -1,0 +1,463 @@
+---
+import { Image } from "astro:assets";
+import Layout from "../layouts/Layout.astro";
+import compareOg from "../assets/social-card-compare.webp";
+import t3ImportShot from "../assets/k3-t3-import.webp";
+import splitPanesShot from "../assets/k3-split-panes.webp";
+import { breadcrumbJsonLd, faqJsonLd } from "../lib/seo";
+import { GITHUB_REPOSITORY_URL, UPSTREAM_REPOSITORY_URL } from "../lib/site";
+
+const title = "K3 Code vs T3 Code 徹底比較 & 1クリック移行ガイド | K3 Code";
+const description =
+  "T3 Code の最新機能をそのまま引き継ぎつつ、日本語デフォルト・最大8分割ペイン・常駐 Bot（SOUL.md / MEMORY.md）・~/.t3 非破壊の1クリック移行を追加した K3 Code の違いを詳しく比較します。";
+
+const rows = [
+  {
+    category: "ライセンス / オープンソース",
+    t3: "MIT ライセンス（pingdotgg/t3code）",
+    k3: "MIT ライセンス（kinocode-jp/k3code / 本家の著作権を保持）",
+  },
+  {
+    category: "最新機能への追従",
+    t3: "アップストリーム本家",
+    k3: "T3 Code の最新リリースに継続追従",
+  },
+  {
+    category: "初期表示言語",
+    t3: "英語デフォルト",
+    k3: "日本語デフォルト（9言語対応・いつでも切替可能）",
+  },
+  {
+    category: "マルチペイン分割",
+    t3: "単一ペイン中心",
+    k3: "最大 8 ペインの縦横ネスト分割・D&D 入替・ペイン独立ターミナル",
+  },
+  {
+    category: "常駐ボット（Bots）",
+    t3: "未対応",
+    k3: "SOUL.md / MEMORY.md（最大20世代履歴復元）・テンプレート・スケジュール/Webhook 自動実行",
+  },
+  {
+    category: "データ保存先 / 共存性",
+    t3: "~/.t3",
+    k3: "~/.k3code（~/.t3 には一切書き込みなし・安全に共存）",
+  },
+  {
+    category: "T3 Code からの移行",
+    t3: "未対応",
+    k3: "初回起動・設定から1クリック（読み取り専用コピー）",
+  },
+  {
+    category: "対応エージェント",
+    t3: "Claude Code / Codex / Cursor / OpenCode / Grok 等",
+    k3: "T3 Code の全プロバイダー + 日本語最適化",
+  },
+  {
+    category: "セキュリティ / 課金",
+    t3: "BYO サブスクリプション",
+    k3: "完全オープンソース・テレメトリなし・トークン再販なし・無料",
+  },
+];
+
+const compareFaqs = [
+  {
+    q: "T3 Code と K3 Code を同じ PC に両方入れても大丈夫ですか？",
+    a: "はい。K3 Code は専用のデータディレクトリ（~/.k3code）を使用するため、T3 Code（~/.t3）のデータベースや設定を上書きしません。両方を並べて試すことができます。",
+  },
+  {
+    q: "1クリック移行で T3 Code 側のデータが消えたり壊れたりしませんか？",
+    a: "いいえ。移行処理は ~/.t3 を読み取り専用で参照し、~/.k3code へ複製する設計です。T3 Code 側のファイルは一切変更・削除されません。",
+  },
+  {
+    q: "T3 Code の新機能は K3 Code でも使えますか？",
+    a: "はい。K3 Code はアップストリームの T3 Code を継続的にマージしているため、最新プロバイダーや機能改善に追従しつつ K3 Code 独自機能を使えます。",
+  },
+];
+
+const jsonLd = [
+  breadcrumbJsonLd([
+    { name: "ホーム", path: "/" },
+    { name: "T3 Code 比較 & 移行ガイド", path: "/compare" },
+  ]),
+  faqJsonLd(compareFaqs),
+];
+---
+
+<Layout title={title} description={description} jsonLd={jsonLd} ogImage={compareOg}>
+  <article class="doc-page">
+    <header class="doc-hero">
+      <div class="doc-eyebrow">COMPARISON &amp; MIGRATION</div>
+      <h1 class="doc-title">K3 Code vs T3 Code<br />違いと 1 クリック移行ガイド</h1>
+      <p class="doc-lead">
+        K3 Code は MIT ライセンスの <a href={UPSTREAM_REPOSITORY_URL} target="_blank" rel="noopener noreferrer">T3 Code</a> をベースに、
+        アップストリームの最新リリースへ追従しながら <strong>日本語デフォルト・最大 8 ペイン分割・常駐 Bot・非破壊 1 クリック移行</strong> を加えたオープンソースフォークです。
+      </p>
+      <div class="doc-actions">
+        <a
+          class="doc-btn doc-btn--primary"
+          href="/download"
+          data-track-event="compare_download_click"
+          data-track-location="compare_hero"
+        >
+          K3 Code を無料ダウンロード
+        </a>
+        <a
+          class="doc-btn doc-btn--ghost"
+          href={GITHUB_REPOSITORY_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          data-track-event="github_click"
+          data-track-location="compare_hero"
+        >
+          GitHub でソースコードを見る
+        </a>
+      </div>
+    </header>
+
+    <section class="doc-section">
+      <h2>機能比較一覧</h2>
+      <div class="compare-table-wrap">
+        <table class="compare-table">
+          <thead>
+            <tr>
+              <th>項目</th>
+              <th>T3 Code（本家）</th>
+              <th class="compare-k3-col">K3 Code</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row) => (
+              <tr>
+                <th scope="row">{row.category}</th>
+                <td>{row.t3}</td>
+                <td class="compare-k3-cell">{row.k3}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="doc-section doc-grid">
+      <div class="doc-card">
+        <div class="doc-step">STEP 1〜3</div>
+        <h2>T3 Code から 1 クリックで安全に移行する手順</h2>
+        <ol class="doc-steps">
+          <li>
+            <strong>K3 Code を起動する</strong>
+            <span>すでに T3 Code（<code>~/.t3</code>）をお使いの PC なら、初回起動時または「設定 → 一般」先頭にインポートメニューが表示されます。</span>
+          </li>
+          <li>
+            <strong>「T3 Code からインポート」をクリック</strong>
+            <span>プロジェクト一覧・スレッド履歴・プロバイダー設定・内蔵ブラウザのログイン情報を読み取り専用で <code>~/.k3code</code> へコピーします。</span>
+          </li>
+          <li>
+            <strong>そのまま続きから作業開始</strong>
+            <span>元の T3 Code には一切触れないため、いつでも T3 Code に戻したり併用したりできます。</span>
+          </li>
+        </ol>
+      </div>
+      <figure class="doc-shot">
+        <Image
+          src={t3ImportShot}
+          alt="K3 Code の設定画面にある T3 Code 1クリック移行メニュー"
+          width={960}
+          format="webp"
+          quality={90}
+        />
+        <figcaption>「設定 → 一般」からいつでもワンクリックで ~/.t3 から安全に引き継げます。</figcaption>
+      </figure>
+    </section>
+
+    <section class="doc-section doc-grid doc-grid--reverse">
+      <figure class="doc-shot">
+        <Image
+          src={splitPanesShot}
+          alt="K3 Code のマルチペイン分割ワークスペース画面"
+          width={960}
+          format="webp"
+          quality={90}
+        />
+        <figcaption>フロントエンド・バックエンド・テスト監視など複数エージェントを1画面で同時並列実行。</figcaption>
+      </figure>
+      <div class="doc-card">
+        <div class="doc-step">WHY K3 CODE</div>
+        <h2>乗り換えユーザーが最も評価する 3 つの拡張</h2>
+        <ul class="doc-bullets">
+          <li>
+            <strong>最大 8 ペインの縦横ネスト分割</strong>: タブを行き来せず、Claude Code・Codex・Cursor を同時に監視・操作できます。
+          </li>
+          <li>
+            <strong>記憶を持つ常駐 Bot</strong>: <code>SOUL.md</code> と <code>MEMORY.md</code> で役割と学習記憶を保持し、定期実行や Webhook で自律稼働します。
+          </li>
+          <li>
+            <strong>完全透明なセキュリティ</strong>: MIT ライセンスで全ソースを公開。独自クラウドへのコード送信やトークン再販は一切ありません。
+          </li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="doc-section">
+      <h2>移行に関するよくある質問</h2>
+      <div class="doc-faq-list">
+        {compareFaqs.map((item) => (
+          <details class="doc-faq" open>
+            <summary>{item.q}</summary>
+            <p>{item.a}</p>
+          </details>
+        ))}
+      </div>
+    </section>
+
+    <section class="doc-cta-banner">
+      <h2>いまの T3 Code 環境を壊さず、30 秒で体験できます</h2>
+      <p>macOS・Windows・Linux 対応。MIT ライセンスで完全無料。</p>
+      <div class="doc-actions">
+        <a
+          class="doc-btn doc-btn--primary"
+          href="/download"
+          data-track-event="compare_download_click"
+          data-track-location="compare_footer"
+        >
+          ダウンロードページへ
+        </a>
+        <a class="doc-btn doc-btn--ghost" href="/changelog">リリース履歴を見る</a>
+      </div>
+    </section>
+  </article>
+</Layout>
+
+<style>
+  .doc-page {
+    max-width: 1080px;
+    margin: 0 auto;
+    padding: 96px 24px 120px;
+  }
+  .doc-hero {
+    text-align: center;
+    max-width: 780px;
+    margin: 0 auto 64px;
+  }
+  .doc-eyebrow,
+  .doc-step {
+    display: inline-block;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    color: var(--accent);
+    background: var(--accent-soft);
+    border: 1px solid rgba(22, 94, 240, 0.2);
+    border-radius: 999px;
+    padding: 4px 12px;
+    margin-bottom: 16px;
+  }
+  .doc-title {
+    font-size: clamp(30px, 4.5vw, 48px);
+    line-height: 1.18;
+    letter-spacing: -0.025em;
+    color: var(--ink);
+    margin: 0 0 18px;
+  }
+  .doc-lead {
+    font-size: 17px;
+    line-height: 1.75;
+    color: var(--ink-soft);
+    margin: 0 0 28px;
+  }
+  .doc-lead a {
+    color: var(--accent);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  .doc-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 12px;
+  }
+  .doc-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 12px 22px;
+    border-radius: 12px;
+    font-weight: 600;
+    font-size: 15px;
+    text-decoration: none;
+    transition: transform 0.15s ease, background-color 0.15s ease, border-color 0.15s ease;
+  }
+  .doc-btn--primary {
+    background: var(--accent);
+    color: #ffffff;
+    box-shadow: 0 8px 24px rgba(22, 94, 240, 0.22);
+  }
+  .doc-btn--primary:hover {
+    background: var(--accent-hover);
+    transform: translateY(-1px);
+  }
+  .doc-btn--ghost {
+    background: var(--surface);
+    color: var(--ink);
+    border: 1px solid var(--border);
+  }
+  .doc-btn--ghost:hover {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+  .doc-section {
+    margin-bottom: 64px;
+  }
+  .doc-section h2 {
+    font-size: 26px;
+    letter-spacing: -0.02em;
+    margin: 0 0 20px;
+    color: var(--ink);
+  }
+  .compare-table-wrap {
+    overflow-x: auto;
+    border: 1px solid var(--border);
+    border-radius: 18px;
+    background: var(--surface);
+    box-shadow: 0 12px 32px rgba(15, 23, 42, 0.05);
+  }
+  .compare-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 15px;
+  }
+  .compare-table th,
+  .compare-table td {
+    padding: 16px 20px;
+    text-align: left;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  .compare-table thead th {
+    background: var(--surface-subtle);
+    font-weight: 700;
+    color: var(--ink);
+  }
+  .compare-table tbody tr:last-child th,
+  .compare-table tbody tr:last-child td {
+    border-bottom: none;
+  }
+  .compare-table tbody th {
+    font-weight: 600;
+    color: var(--ink);
+    width: 24%;
+  }
+  .compare-table td {
+    color: var(--ink-soft);
+  }
+  .compare-k3-col {
+    color: var(--accent) !important;
+    background: rgba(22, 94, 240, 0.08) !important;
+  }
+  .compare-k3-cell {
+    color: var(--ink) !important;
+    font-weight: 500;
+    background: rgba(22, 94, 240, 0.03);
+  }
+  .doc-grid {
+    display: grid;
+    grid-template-columns: 1fr 1.15fr;
+    gap: 32px;
+    align-items: center;
+  }
+  .doc-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 20px;
+    padding: 28px;
+    box-shadow: 0 10px 30px rgba(15, 23, 42, 0.04);
+  }
+  .doc-steps,
+  .doc-bullets {
+    margin: 0;
+    padding-left: 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    color: var(--ink-soft);
+    line-height: 1.7;
+  }
+  .doc-steps li strong,
+  .doc-bullets li strong {
+    display: block;
+    color: var(--ink);
+    margin-bottom: 4px;
+  }
+  .doc-steps code,
+  .doc-bullets code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.9em;
+    background: var(--surface-subtle);
+    border: 1px solid var(--border);
+    padding: 1px 6px;
+    border-radius: 6px;
+    color: var(--accent);
+  }
+  .doc-shot {
+    margin: 0;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 18px;
+    padding: 12px;
+    box-shadow: 0 16px 40px rgba(15, 23, 42, 0.08);
+  }
+  .doc-shot img {
+    width: 100%;
+    height: auto;
+    border-radius: 12px;
+    display: block;
+  }
+  .doc-shot figcaption {
+    margin-top: 10px;
+    font-size: 13px;
+    color: var(--ink-muted);
+    text-align: center;
+  }
+  .doc-faq-list {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .doc-faq {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 18px 22px;
+  }
+  .doc-faq summary {
+    font-weight: 700;
+    color: var(--ink);
+    cursor: pointer;
+    list-style: none;
+  }
+  .doc-faq p {
+    margin: 10px 0 0;
+    color: var(--ink-soft);
+    line-height: 1.75;
+  }
+  .doc-cta-banner {
+    text-align: center;
+    background: linear-gradient(135deg, rgba(22, 94, 240, 0.08), rgba(22, 94, 240, 0.02));
+    border: 1px solid rgba(22, 94, 240, 0.22);
+    border-radius: 24px;
+    padding: 44px 24px;
+  }
+  .doc-cta-banner h2 {
+    margin: 0 0 10px;
+    font-size: 26px;
+    color: var(--ink);
+  }
+  .doc-cta-banner p {
+    margin: 0 0 24px;
+    color: var(--ink-soft);
+  }
+  @media (max-width: 860px) {
+    .doc-grid {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>

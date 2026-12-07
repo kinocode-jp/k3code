@@ -2,99 +2,208 @@ import type { Messages } from "./en";
 
 export const es: Messages = {
   layout: {
-    defaultTitle: "T3 Code",
+    defaultTitle: "K3 Code",
     defaultDescription:
-      "T3 Code. El panel de control de código abierto para agentes de programación.",
+      "K3 Code es un fork de código abierto de T3 Code mantenido por Kinocode. Sigue la última versión de T3 Code e incluye paneles divididos, Bots con memoria, migración de T3 en 1 clic y seguridad limpia.",
     socialImageAlt:
-      "T3 Code: el panel de control de código abierto para agentes de programación, con Claude Code, Codex, Cursor, OpenCode, Grok y Antigravity.",
-    homeLabel: "Inicio de T3 Code",
+      "K3 Code: interfaz de código abierto compatible con T3 Code con Bots, paneles divididos y migración en 1 clic.",
+    homeLabel: "Inicio de K3 Code",
+    navFeatures: "Funciones",
+    navMigration: "Migración T3",
+    navSecurity: "Seguridad",
     download: "Descargar",
-    starsLabel: "Dale una estrella a T3 Code en GitHub, {stars} estrellas",
-    githubStars: "{stars} estrellas en GitHub",
+    starsLabel: "Dar estrella a K3 Code en GitHub ({stars} estrellas)",
+    githubStars: "GitHub · {stars}",
+    githubLabel: "GitHub",
     language: "Idioma",
     mitLicensed: "Licencia MIT",
-    iosApp: "App para iOS",
-    androidApp: "App para Android",
-    terms: "Términos",
-    privacy: "Privacidad",
-    security: "Seguridad",
+    basedOnT3: "Fork de T3 Code (MIT) · Mantenido por Kinocode · Sin afiliación con T3 Tools Inc.",
+    upstreamLink: "T3 Code original",
+    shareOnX: "Compartir en X",
+    shareText:
+      "K3 Code: Fork open source compatible con T3 Code con 8 paneles divididos, Bots con memoria y migración en 1 clic.",
+    keywords:
+      "K3 Code, fork T3 Code, interfaz agentes IA, Claude Code GUI, Codex GUI, paneles divididos, Bots IA, MIT",
   },
   home: {
-    title: "T3 Code | El panel de control de código abierto para agentes de programación",
-    description: "T3 Code. El panel de control de código abierto para agentes de programación.",
-    heroTitle: ["El panel de control", "de código abierto", "para agentes de código."],
+    title: "K3 Code | Interfaz compatible con T3 Code con Bots y paneles divididos",
+    description:
+      "Fork de código abierto de T3 Code que sigue la última versión oficial y añade paneles divididos, Bots persistentes, migración en 1 clic y seguridad completamente limpia.",
+    forkBadge: "Fork compatible con T3 Code · Código abierto MIT",
+    heroTitle: ["Basado en el último T3 Code.", "Potenciado con Bots", "y paneles divididos."],
     heroSub:
-      "Orquesta Claude Code, Codex, Antigravity, OpenCode, Cursor y Grok desde un solo lugar. Usa tu propia suscripción. Haz un fork del proyecto entero.",
+      "K3 Code es un fork limpio y de código abierto de T3 Code mantenido por Kinocode. Mantente al día con T3 Code mientras disfrutas de espacios divididos, Bots con memoria y migración de T3 en 1 clic.",
     downloadForMac: "Descargar para macOS",
     downloadForWindows: "Descargar para Windows",
     downloadForLinux: "Descargar para Linux",
-    downloadForIos: "Descargar para iOS",
-    downloadForAndroid: "Descargar para Android",
-    sourceLink: "Roba nuestro código (legalmente)",
-    alsoOnPhone: "También en tu teléfono:",
-    screenshotAlt: "T3 Code ejecutando subagentes de Claude, Codex, Muse y Gemini en un mismo hilo",
-    endorsementsTitle: "Tolerado por más de {users} desarrolladores",
-    endorsementsSub: "Algunos hasta tuitearon cosas buenas.",
-    endorsementsLabel: "Opiniones de desarrolladores",
-    readPost: "Leer la publicación de {handle} en X",
+    downloadDefault: "Descargar K3 Code",
+    otherPlatforms: "Todas las plataformas",
+    sourceLink: "Ver código en GitHub",
+    forkNotice:
+      "K3 Code es un fork independiente con licencia MIT de {t3}, mantenido por Kinocode (sin afiliación con T3 Tools Inc.).",
+    screenshotAlt:
+      "K3 Code ejecutando múltiples agentes de programación en una sola interfaz rápida",
+
+    exclusiveEyebrow: "Exclusivo de K3 Code",
+    exclusiveTitle: "Todo lo del último T3 Code, más funciones pensadas para trabajar en paralelo.",
+    exclusiveSub:
+      "Seguimos continuamente las actualizaciones de T3 Code y añadimos herramientas de espacio de trabajo y automatización.",
+
+    panesBadge: "Escritorio y Web",
+    panesTitle: "Espacio de trabajo multipanel",
+    panesBody:
+      "Ejecuta varios agentes, Bots, diffs y terminales lado a lado sin cambiar de pestaña. Divide horizontal y verticalmente hasta 8 paneles.",
+    panesPoints: [
+      "Hasta 8 paneles anidados en horizontal y vertical",
+      "Arrastra y suelta para dividir o intercambiar; Alt+clic desde la barra lateral",
+      "Foco, atajos, terminal y vista previa independientes por panel",
+    ],
+    panesVisualActive: "Activo",
+    panesVisualBot: "Bot",
+    panesVisualDiff: "Diff y Terminal",
+
+    botsBadge: "Escritorio, Web y Móvil",
+    botsTitle: "Bots persistentes con memoria",
+    botsBody:
+      "Crea agentes dedicados con rol, carpeta propia y memoria a largo plazo. Prográmalos con horarios o Webhooks y gestiónalos también desde el móvil.",
+    botsPoints: [
+      "SOUL.md y MEMORY.md por Bot con restauración de hasta 20 versiones",
+      "Plantillas listas (revisor de PR, reporte diario), horarios y Webhooks",
+      "Gestión y notificaciones por Bot en escritorio y móvil",
+    ],
+    botsVisualMemory: "Memoria",
+    botsVisualHistory: "20 versiones guardadas",
+    botsVisualSchedule: "Cada 4 h · Webhook",
+
+    migrationEyebrow: "Cambio sin fricción",
+    migrationTitle: "Migra desde T3 Code con un solo botón.",
+    migrationBody:
+      "¿Ya usas T3 Code? K3 Code guarda sus datos en ~/.k3code y nunca escribe en ~/.t3. Importa ajustes, proveedores, historial y sesiones del navegador en un clic.",
+    migrationPoints: [
+      "Importación de solo lectura: ~/.t3 nunca se modifica y ambas apps conviven",
+      "Copias de seguridad .before-import automáticas antes de reemplazar datos",
+      "Hilos activos y tareas programadas se importan pausados para evitar duplicados",
+      "Disponible al iniciar por primera vez o en Ajustes → General",
+    ],
+    migrationCardTitle: "Importar desde T3 Code",
+    migrationCardBadge: "Solo lectura · ~/.t3 intacto",
+    migrationItems: [
+      { label: "Ajustes y atajos de teclado", detail: "Tema, preferencias y teclas" },
+      { label: "Proveedores", detail: "Agentes configurados y valores por defecto" },
+      { label: "Sesiones e historial", detail: "Todos los hilos y adjuntos" },
+      { label: "Sesiones del navegador interno", detail: "Perfiles importados (Windows)" },
+    ],
+    migrationCardButton: "Importar desde T3 Code",
+
+    securityEyebrow: "Limpio y verificable",
+    securityTitle: "Completamente limpio, del código fuente a la ejecución.",
+    securityBody:
+      "Sin telemetría oculta, sin reventa de tokens y sin cajas negras. Todo K3 Code es código abierto MIT auditable directamente frente a T3 Code.",
+    securityPillars: [
+      {
+        title: "100% Código abierto (MIT)",
+        body: "Todo el código es público en GitHub. Verifica cada cambio frente al T3 Code original.",
+      },
+      {
+        title: "Cero telemetría ni adware",
+        body: "Ejecución local sin rastreo oculto ni comunicaciones no autorizadas.",
+      },
+      {
+        title: "Datos aislados (~/.k3code)",
+        body: "Totalmente separado de ~/.t3 para no alterar tu instalación ni tus credenciales.",
+      },
+      {
+        title: "Al día con T3 Code",
+        body: "Integra continuamente las mejoras y parches de seguridad del T3 Code oficial.",
+      },
+    ],
+
     harnessTitle: "Trae tu propia suscripción",
     harnessBody:
-      "T3 Code no revende tokens. Conecta Claude Code, Codex, Antigravity, OpenCode, Cursor o Grok con las credenciales que ya tienes. Nosotros los orquestamos, tú conservas tu plan.",
-    googleSignIn: "Inicio de sesión con Google",
+      "K3 Code no revende tokens. Conecta Claude Code, Codex, Antigravity, OpenCode, Cursor, Grok, Kiro, Pi, APIs compatibles con OpenAI o cualquier agente ACP con tus cuentas actuales.",
+    googleSignIn: "Iniciar sesión con Google",
     harnessPoints: [
-      "Sin venta de claves. Sin límites de cuota.",
-      "Cambia de modelo a mitad del hilo.",
-      "Nuevas integraciones cada semana.",
+      "Sin recargos ni límites artificiales",
+      "Cambia de modelo a mitad de hilo con respaldo automático",
+      "Soporte completo para agentes ACP",
     ],
-    gitVisualLabel:
-      "Ilustración del flujo de Git en T3 Code: revisar un diff, hacer commit y push de los cambios y abrir un pull request.",
+
+    gitVisualLabel: "Ilustración del flujo Git de K3 Code: revisar diff, confirmar y crear PR.",
     prReady: "Listo",
     prCommits: "3 commits",
     viewDiff: "Ver diff",
     openPullRequest: "Abrir pull request",
     commitPush: "Commit y push",
-    gitTitle: "Un botón para hacer commit, push y abrir un PR.",
+    gitTitle: "Worktrees aislados y PRs en un clic.",
     gitBody:
-      "Cada hilo de agente escribe en su propia rama. Cuando está listo, un botón abre el PR en GitHub con título, descripción y changelog generados. Sin malabares en la terminal.",
+      "Cada hilo trabaja en su propio worktree de Git sin colisiones. Revisa diffs en línea, vuelve a puntos de control y crea o fusiona PRs desde la interfaz.",
     gitPoints: [
-      "Títulos y descripciones de PR generados automáticamente",
-      "Revisa el diff en la app antes de hacer push",
-      "Crea PRs en borrador, apílalos o modifícalos",
-      "Funciona con tu autenticación de GitHub actual",
+      "Un worktree de Git por hilo para trabajo paralelo seguro",
+      "Revisión de diff en línea y puntos de control antes de subir",
+      "Cierre automático de hilos al fusionar o cerrar PRs",
+      "Compatible con proyectos multi-repo y tu autenticación de GitHub",
     ],
-    openTitle: "Si algo no te gusta, haz un fork.",
+
+    openTitle: "Código transparente. Compila o haz fork tú mismo.",
     openPoints: [
-      { lead: "Cambia la interfaz.", rest: "Rediseña cada pantalla a tu gusto." },
-      { lead: "Añade un agente.", rest: "Integra tus propias herramientas, modelos y flujos." },
-      { lead: "Publica tu propia versión.", rest: "Alójala tú mismo o distribúyela como tuya." },
+      { lead: "Audita cada cambio.", rest: "Compara K3 Code con T3 Code directamente en GitHub." },
+      {
+        lead: "Japonés principal y multilingüe.",
+        rest: "Disponible en 9 idiomas en cualquier momento.",
+      },
+      {
+        lead: "Compila desde el código fuente.",
+        rest: "Clona el repositorio y adáptalo a tu flujo.",
+      },
     ],
     stars: "{stars} estrellas",
-    forkOnGithub: "Hacer fork en GitHub",
-    browseSource: "Ver el código",
-    ctaTitle: "Tus agentes merecen algo mejor que una terminal.",
+    forkOnGithub: "Ver en GitHub",
+    browseUpstream: "T3 Code original",
+
+    faqEyebrow: "Preguntas frecuentes",
+    faqTitle: "Preguntas frecuentes",
+    faqItems: [
+      {
+        q: "¿En qué se diferencia K3 Code de T3 Code?",
+        a: "K3 Code sigue las últimas versiones de T3 Code (MIT) y añade espacios divididos hasta 8 paneles, Bots persistentes con SOUL.md/MEMORY.md (20 versiones) y migración en 1 clic desde T3 Code.",
+      },
+      {
+        q: "¿Importar desde T3 Code modifica mi instalación actual de T3 Code?",
+        a: "No. K3 Code guarda sus datos en ~/.k3code y lee ~/.t3 en modo solo lectura, por lo que ambas apps conviven sin problemas.",
+      },
+      {
+        q: "¿Es seguro y limpio desde el punto de vista de la seguridad?",
+        a: "Sí. Es 100% código abierto MIT en GitHub, sin telemetría oculta ni reventa de tokens, auditable directamente frente a T3 Code.",
+      },
+      {
+        q: "¿K3 Code es gratuito?",
+        a: "Sí, totalmente gratuito bajo licencia MIT. Conectas tus propias suscripciones de Claude Code, Codex, Cursor, OpenCode, Grok o Antigravity.",
+      },
+    ],
+
+    ctaTitle: "¿Listo para llevar T3 Code al siguiente nivel?",
     ctaSub:
-      "T3 Code es gratis, de código abierto y rápido. Instálalo, conecta la herramienta que ya pagas y deja que tus agentes se pongan a trabajar.",
-    otherPlatforms: "Otras plataformas",
+      "Descarga K3 Code gratis, importa tu configuración de T3 Code en un clic y empieza con Bots y paneles divididos.",
   },
   download: {
-    title: "Descarga T3 Code para macOS, Windows y Linux | T3 Code",
+    title: "Descargar K3 Code (macOS, Windows, Linux) | K3 Code",
     description:
-      "Descarga la app oficial de escritorio de T3 Code para macOS, Windows o Linux, o consigue las apps para iOS y Android. t3.codes es el único sitio oficial de descarga.",
+      "Descarga K3 Code directamente para macOS, Windows o Linux. Fork de código abierto MIT de T3 Code por Kinocode.",
     breadcrumb: "Descargar",
-    heading: "Descargar T3 Code",
-    channelLabel: "Canal de versiones",
+    heading: "Descargar K3 Code",
+    channelLabel: "Canal de lanzamiento",
     stable: "Estable",
     nightly: "Nightly",
-    intelNote: "¿Tienes un Mac con Intel? {link}.",
+    intelNote: "¿En un Mac con Intel? {link}.",
     intelLink: "Descarga la versión x64",
-    armNote: "¿Usas ARM? Descarga el {deb} o el {appimage} para arm64.",
-    mobile: "Móvil",
-    iphoneIpad: "iPhone y iPad",
-    terminal: "Terminal",
-    tryOnce: "O pruébalo sin instalar nada:",
+    armNote: "¿En ARM? Descarga el {deb} o {appimage} arm64.",
+    sourceTitle: "Compilar desde el código fuente",
+    sourceNote: "También puedes revisar el código y compilar K3 Code desde GitHub:",
+    migrationHint:
+      "¿Ya usas T3 Code? Abre K3 Code y pulsa «Importar desde T3 Code» para migrar tus ajustes sin tocar ~/.t3.",
     allBuilds: "Todas las compilaciones están en la {link}",
-    releasesPage: "página de versiones de GitHub",
-    builtAgo: "Compilada {age}",
-    releasesFallback: "Versiones",
+    releasesPage: "página de GitHub Releases",
+    builtAgo: "Compilado {age}",
+    releasesFallback: "GitHub Releases",
   },
 };

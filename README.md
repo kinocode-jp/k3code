@@ -1,8 +1,59 @@
 # K3 Code
 
+<p align="center">
+  <a href="https://k3code.kinocode.jp">
+    <img src="https://img.shields.io/badge/Official_Site-k3code.kinocode.jp-165EF0?style=for-the-badge" alt="Official Site" />
+  </a>
+  <a href="https://k3code.kinocode.jp/download">
+    <img src="https://img.shields.io/badge/Download-macOS_%7C_Windows_%7C_Linux-0f172a?style=for-the-badge" alt="Download" />
+  </a>
+  <a href="./LICENSE">
+    <img src="https://img.shields.io/badge/License-MIT-22c55e?style=for-the-badge" alt="MIT License" />
+  </a>
+  <a href="https://github.com/pingdotgg/t3code">
+    <img src="https://img.shields.io/badge/Upstream-T3_Code_Compatible-475569?style=for-the-badge" alt="Based on T3 Code" />
+  </a>
+</p>
+
 > **K3 Code** は [T3 Code](https://github.com/pingdotgg/t3code) をベースに [Kinocode](https://kinocode.jp) がメンテナンスしているフォークです。T3 Tools Inc. との提携・公式サポート関係はありません。T3 Code は MIT ライセンスで提供されており、元の著作権表示は [LICENSE](./LICENSE) に保持しています。
 
-K3 Code は、手元のマシンで動く複数のコーディングエージェントを 1 つの高速な UI でまとめて操作できるアプリです。デスクの PC でスレッドを立ち上げ、移動中にスマホから進捗確認や承認を行うことができます。
+K3 Code は、手元のマシンで動く複数のコーディングエージェントを 1 つの高速な UI でまとめて操作できるオープンソースアプリです。T3 Code の最新機能に継続追従しつつ、**日本語デフォルト UI・最大 8 ペインの画面分割・常駐ボット（`SOUL.md` / `MEMORY.md`）・`~/.t3` 非破壊の 1 クリック移行**を備えています。
+
+- **公式サイト / ダウンロード**: https://k3code.kinocode.jp
+- **T3 Code との比較 & 1クリック移行ガイド**: https://k3code.kinocode.jp/compare
+- **常駐 Bot（`SOUL.md`）テンプレート集**: https://k3code.kinocode.jp/templates
+- **リリース履歴**: https://k3code.kinocode.jp/changelog
+- **コミュニティ / 要望・質問**: https://github.com/kinocode-jp/k3code/discussions
+
+<p align="center">
+  <img src="./apps/marketing/src/assets/k3-hero.webp" alt="K3 Code メイン画面" width="100%" />
+</p>
+
+| 項目                | T3 Code（本家） | K3 Code                                                                    |
+| ------------------- | --------------- | -------------------------------------------------------------------------- |
+| 初期表示言語        | 英語            | **日本語デフォルト（9 言語対応）**                                         |
+| マルチペイン分割    | 単一ペイン中心  | **最大 8 ペインの縦横ネスト分割・D&D 入替**                                |
+| 常駐ボット（Bots）  | —               | **`SOUL.md` / `MEMORY.md`（20世代履歴復元）・スケジュール / Webhook 実行** |
+| データ保存先        | `~/.t3`         | **`~/.k3code`（`~/.t3` に書き込みなし・安全共存）**                        |
+| T3 Code からの移行  | —               | **設定から 1 クリック（読み取り専用コピー）**                              |
+| セキュリティ / 課金 | MIT / BYO       | **完全オープンソース・テレメトリなし・トークン再販なし・無料**             |
+
+<details>
+<summary>実機スクリーンショットをもっと見る（マルチペイン分割 / 常駐 Bot / 1クリック移行）</summary>
+
+#### 最大 8 ペインのマルチペイン分割
+
+![K3 Code マルチペイン分割](./apps/marketing/src/assets/k3-split-panes.webp)
+
+#### 記憶を持つ常駐ボット（Bots）
+
+![K3 Code 常駐ボット](./apps/marketing/src/assets/k3-bots.webp)
+
+#### T3 Code からの 1 クリック非破壊移行
+
+![K3 Code 1クリック移行](./apps/marketing/src/assets/k3-t3-import.webp)
+
+</details>
 
 Claude Code、Codex、Cursor、OpenCode、Grok Build、Antigravity、Kiro、Pi、Muse Code、fx、OpenAI 互換 API、および任意の [ACP](./docs/user/providers-acp.md) エージェントに対応しています。PC にセットアップ済みのエージェントをそのまま呼び出せます。
 

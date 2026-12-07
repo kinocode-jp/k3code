@@ -1,0 +1,358 @@
+---
+import Layout from "../layouts/Layout.astro";
+import { breadcrumbJsonLd } from "../lib/seo";
+import { RELEASES_URL } from "../lib/releases";
+import { GITHUB_REPOSITORY_URL, UPSTREAM_REPOSITORY_URL } from "../lib/site";
+
+const title = "リリース履歴 & アップストリーム追従状況 | K3 Code";
+const description =
+  "K3 Code の最新リリース履歴、T3 Code アップストリームへの追従状況、マルチペイン分割や常駐 Bot などの独自拡張マイルストーンを一覧できます。";
+
+const milestones = [
+  {
+    badge: "独自拡張",
+    title: "最大 8 ペインのマルチペイン分割ワークスペース",
+    detail:
+      "縦横のネスト分割・ドラッグ＆ドロップ入れ替え・ペイン独立ターミナル＆プレビューをデスクトップ / Web の両方でサポート。",
+  },
+  {
+    badge: "独自拡張",
+    title: "常駐ボット（Bots）,  SOUL.md / MEMORY.md & 自動実行",
+    detail:
+      "役割定義と長期記憶ファイル（最大20世代の履歴復元付き）を持つ専属 Bot を作成し、スケジュールや Webhook で自動実行可能。モバイルからも管理できます。",
+  },
+  {
+    badge: "移行・安全性",
+    title: "T3 Code からの 1 クリック非破壊インポート",
+    detail:
+      "専用のデータ領域 ~/.k3code に分離し、~/.t3 は読み取り専用で参照。プロジェクト・スレッド履歴・設定・ブラウザセッションを安全に引き継げます。",
+  },
+  {
+    badge: "ローカライズ",
+    title: "日本語デフォルト UI & 9 言語フル対応",
+    detail:
+      "初回起動から日本語で迷わず使え、英語・中国語・韓国語など 9 言語をワンクリックで切り替え可能。T3 Code アップストリームの最新リリースにも継続追従しています。",
+  },
+];
+
+const jsonLd = [
+  breadcrumbJsonLd([
+    { name: "ホーム", path: "/" },
+    { name: "リリース履歴", path: "/changelog" },
+  ]),
+];
+---
+
+<Layout title={title} description={description} jsonLd={jsonLd}>
+  <article class="cl-page">
+    <header class="cl-hero">
+      <div class="cl-eyebrow">CHANGELOG &amp; UPSTREAM SYNC</div>
+      <h1 class="cl-title">リリース履歴と<br />T3 Code アップストリーム追従</h1>
+      <p class="cl-lead">
+        K3 Code は <a href={UPSTREAM_REPOSITORY_URL} target="_blank" rel="noopener noreferrer">T3 Code</a> の最新版を継続的に取り込みながら、
+        日本語 UI・マルチペイン分割・常駐 Bot などの独自機能を進化させています。
+      </p>
+      <div class="cl-actions">
+        <a
+          class="cl-btn cl-btn--primary"
+          href="/download"
+          data-track-event="changelog_download_click"
+          data-track-location="changelog_hero"
+        >
+          最新版をダウンロード
+        </a>
+        <a
+          class="cl-btn cl-btn--ghost"
+          href={RELEASES_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          data-track-event="github_releases_click"
+          data-track-location="changelog_hero"
+        >
+          GitHub Releases を開く
+        </a>
+      </div>
+    </header>
+
+    <section class="cl-section">
+      <h2>最新の GitHub リリース</h2>
+      <div id="live-releases" class="cl-releases-list" data-repo="kinocode-jp/k3code">
+        <div class="cl-release-empty">
+          GitHub Releases を読み込み中...（表示されない場合は
+          <a href={RELEASES_URL} target="_blank" rel="noopener noreferrer">GitHub Releases</a>
+          をご確認ください）
+        </div>
+      </div>
+    </section>
+
+    <section class="cl-section">
+      <h2>K3 Code の主なマイルストーン</h2>
+      <div class="cl-milestones">
+        {milestones.map((item) => (
+          <div class="cl-card">
+            <span class="cl-badge">{item.badge}</span>
+            <h3>{item.title}</h3>
+            <p>{item.detail}</p>
+          </div>
+        ))}
+      </div>
+    </section>
+
+    <section class="cl-footer-cta">
+      <p>
+        T3 Code との違いや 1 クリック移行の詳細は
+        <a href="/compare">K3 Code vs T3 Code 比較ガイド</a>
+        をご覧ください。コントリビューションは
+        <a href={GITHUB_REPOSITORY_URL} target="_blank" rel="noopener noreferrer">kinocode-jp/k3code</a>
+        で歓迎しています。
+      </p>
+    </section>
+  </article>
+
+  <script>
+    const container = document.getElementById("live-releases");
+    if (container) {
+      fetch("https://api.github.com/repos/kinocode-jp/k3code/releases?per_page=8")
+        .then((res) => {
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          return res.json();
+        })
+        .then((releases) => {
+          if (!Array.isArray(releases) || releases.length === 0) {
+            container.innerHTML = `
+              <div class="cl-release-empty">
+                現在公開中のパッケージリリースを準備中です。最新コードは
+                <a href="https://github.com/kinocode-jp/k3code" target="_blank" rel="noopener noreferrer">GitHub リポジトリ</a>
+                からビルドできます。
+              </div>`;
+            return;
+          }
+          container.innerHTML = releases
+            .map((rel) => {
+              const date = rel.published_at
+                ? new Date(rel.published_at).toLocaleDateString("ja-JP")
+                : "";
+              const tag = String(rel.tag_name ?? "");
+              const name = String(rel.name || tag);
+              const url = String(rel.html_url || "https://github.com/kinocode-jp/k3code/releases");
+              const isPre = Boolean(rel.prerelease || tag.includes("nightly"));
+              const summary = String(rel.body ?? "")
+                .replace(/\r/g, "")
+                .split("\n")
+                .filter((line) => line.trim().length > 0)
+                .slice(0, 3)
+                .join(" / ")
+                .slice(0, 220);
+              return `
+                <a class="cl-release-row" href="${url}" target="_blank" rel="noopener noreferrer">
+                  <div class="cl-release-head">
+                    <span class="cl-release-tag">${tag}</span>
+                    ${isPre ? '<span class="cl-release-pill">Nightly</span>' : '<span class="cl-release-pill cl-release-pill--stable">Stable</span>'}
+                    <span class="cl-release-date">${date}</span>
+                  </div>
+                  <div class="cl-release-name">${name}</div>
+                  ${summary ? `<p class="cl-release-summary">${summary}</p>` : ""}
+                </a>`;
+            })
+            .join("");
+        })
+        .catch(() => {
+          container.innerHTML = `
+            <div class="cl-release-empty">
+              リリース一覧は
+              <a href="https://github.com/kinocode-jp/k3code/releases" target="_blank" rel="noopener noreferrer">GitHub Releases</a>
+              からご確認いただけます。
+            </div>`;
+        });
+    }
+  </script>
+</Layout>
+
+<style>
+  .cl-page {
+    max-width: 960px;
+    margin: 0 auto;
+    padding: 96px 24px 120px;
+  }
+  .cl-hero {
+    text-align: center;
+    max-width: 720px;
+    margin: 0 auto 64px;
+  }
+  .cl-eyebrow {
+    display: inline-block;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    color: var(--accent);
+    background: var(--accent-soft);
+    border: 1px solid rgba(22, 94, 240, 0.2);
+    border-radius: 999px;
+    padding: 4px 12px;
+    margin-bottom: 16px;
+  }
+  .cl-title {
+    font-size: clamp(30px, 4.5vw, 46px);
+    line-height: 1.2;
+    letter-spacing: -0.025em;
+    margin: 0 0 16px;
+    color: var(--ink);
+  }
+  .cl-lead {
+    font-size: 17px;
+    line-height: 1.75;
+    color: var(--ink-soft);
+    margin: 0 0 28px;
+  }
+  .cl-lead a,
+  .cl-footer-cta a,
+  :global(.cl-release-empty a) {
+    color: var(--accent);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  .cl-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 12px;
+  }
+  .cl-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 12px 22px;
+    border-radius: 12px;
+    font-weight: 600;
+    font-size: 15px;
+    text-decoration: none;
+  }
+  .cl-btn--primary {
+    background: var(--accent);
+    color: #fff;
+    box-shadow: 0 8px 24px rgba(22, 94, 240, 0.22);
+  }
+  .cl-btn--ghost {
+    background: var(--surface);
+    color: var(--ink);
+    border: 1px solid var(--border);
+  }
+  .cl-section {
+    margin-bottom: 56px;
+  }
+  .cl-section h2 {
+    font-size: 24px;
+    margin: 0 0 20px;
+    color: var(--ink);
+  }
+  .cl-releases-list {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  :global(.cl-release-empty) {
+    background: var(--surface);
+    border: 1px dashed var(--border);
+    border-radius: 16px;
+    padding: 24px;
+    color: var(--ink-soft);
+    font-size: 15px;
+  }
+  :global(.cl-release-row) {
+    display: block;
+    text-decoration: none;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 20px 22px;
+    transition: border-color 0.15s ease, transform 0.15s ease;
+  }
+  :global(.cl-release-row:hover) {
+    border-color: var(--accent);
+    transform: translateY(-1px);
+  }
+  :global(.cl-release-head) {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 8px;
+  }
+  :global(.cl-release-tag) {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-weight: 700;
+    font-size: 14px;
+    color: var(--accent);
+  }
+  :global(.cl-release-pill) {
+    font-size: 11px;
+    font-weight: 700;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: var(--surface-subtle);
+    color: var(--ink-soft);
+  }
+  :global(.cl-release-pill--stable) {
+    background: rgba(22, 94, 240, 0.1);
+    color: var(--accent);
+  }
+  :global(.cl-release-date) {
+    margin-left: auto;
+    font-size: 13px;
+    color: var(--ink-muted);
+  }
+  :global(.cl-release-name) {
+    font-size: 17px;
+    font-weight: 700;
+    color: var(--ink);
+  }
+  :global(.cl-release-summary) {
+    margin: 6px 0 0;
+    font-size: 14px;
+    color: var(--ink-soft);
+    line-height: 1.6;
+  }
+  .cl-milestones {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 18px;
+  }
+  .cl-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 18px;
+    padding: 24px;
+    box-shadow: 0 10px 26px rgba(15, 23, 42, 0.04);
+  }
+  .cl-badge {
+    display: inline-block;
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--accent);
+    background: var(--accent-soft);
+    padding: 3px 10px;
+    border-radius: 999px;
+    margin-bottom: 10px;
+  }
+  .cl-card h3 {
+    font-size: 18px;
+    margin: 0 0 8px;
+    color: var(--ink);
+  }
+  .cl-card p {
+    margin: 0;
+    font-size: 14.5px;
+    line-height: 1.7;
+    color: var(--ink-soft);
+  }
+  .cl-footer-cta {
+    text-align: center;
+    padding-top: 16px;
+    color: var(--ink-soft);
+    font-size: 15px;
+  }
+  @media (max-width: 720px) {
+    .cl-milestones {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>

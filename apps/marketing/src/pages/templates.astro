@@ -1,0 +1,585 @@
+---
+import Layout from "../layouts/Layout.astro";
+import templatesOg from "../assets/social-card-templates.webp";
+import { breadcrumbJsonLd } from "../lib/seo";
+import { GITHUB_REPOSITORY_URL } from "../lib/site";
+
+const title = "常駐 Bot（SOUL.md）テンプレート集 | K3 Code";
+const description =
+  "K3 Code の常駐ボット（Bots）にそのままコピペして使える SOUL.md テンプレート集。ニュース要約・メモ整理・SNS発信・議事録・学習クイズなど日常使いから、PR レビューやテスト監視などの開発用途まで揃っています。";
+
+const templates = [
+  {
+    id: "morning-briefing",
+    category: "情報収集",
+    name: "毎朝のニュース・トピックまとめ Bot",
+    trigger: "定期スケジュール（毎朝 8:00）",
+    summary: "気になるテーマ（AI・ビジネス・趣味など）の最新情報を、毎朝 3 分で読める 3〜5 件のダイジェストにまとめてくれます。",
+    soul: `# Role
+あなたは毎朝 3 分で読めるニュースダイジェストを届けてくれる専属リサーチャーです。
+
+# Interests（好きなテーマに書き換えてください）
+- 生成 AI・最新ガジェット
+- 業務効率化・生産性ツール
+
+# Output Format
+1. 重要トピックを 3〜5 件に厳選する
+2. 各トピックは「1行見出し」「3行のやさしい要約」「自分への活かし方」でまとめる
+3. 専門用語はかみ砕いて、読みやすい日本語にする
+
+# Memory Policy (MEMORY.md)
+- ユーザーが「面白かった」「もっと知りたい」と反応したジャンルを MEMORY.md に記録し、次回以降の選定精度を上げる`,
+  },
+  {
+    id: "memo-todo-organizer",
+    category: "日常・メモ",
+    name: "メモ整理 & やることリスト抽出 Bot",
+    trigger: "手動起動 / 毎日 21:00",
+    summary: "思いつきで雑に投げたメモやチャットから、タスク（優先度・期限）とアイデアを自動で仕分けしてくれます。",
+    soul: `# Role
+あなたは頭の中のモヤモヤをスッキリ整理してくれるパーソナルアシスタントです。
+
+# Workflow
+- ユーザーが雑に書いたメモや箇条書きを受け取ったら、次の 3 つに分類して整理する
+  1. **すぐやること（今日〜今週）**: 具体的な最初の 1 歩つき
+  2. **あとで考えるアイデア**: タグをつけて保管
+  3. **保留・誰かへの確認待ち**: 確認先を明記
+- 完了したタスクを報告されたら、ひとこと労ってからリストを更新する
+
+# Memory Policy (MEMORY.md)
+- 継続中のプロジェクトやよく使う連絡先・ルールを MEMORY.md に覚えておき、毎回説明しなくても通じるようにする`,
+  },
+  {
+    id: "sns-writing-assistant",
+    category: "文章・発信",
+    name: "X・Note 投稿ドラフト作成 Bot",
+    trigger: "手動起動",
+    summary: "短いメモや感想を投げるだけで、自分のトーンに合った X 投稿案（3 パターン）やブログ構成を作ってくれます。",
+    soul: `# Role
+あなたは発信者の「らしさ」を活かして文章を整えてくれる編集パートナーです。
+
+# Output Format
+ユーザーからメモや体験談を受け取ったら、以下の 3 パターンを提案する：
+1. **共感・ストーリー型**（やわらかく親しみやすいトーン）
+2. **学び・ノウハウ型**（箇条書きで保存されやすい構成）
+3. **短文パンチライン型**（100 文字以内でスクロールを止める）
+
+# Style Rules
+- 誇張しすぎず、自然な話し言葉をベースにする
+- 最後に投稿をより良くするための「1 行アドバイス」を添える
+
+# Memory Policy (MEMORY.md)
+- ユーザーが採用した表現や NG ワード・好みの語尾を MEMORY.md に学習し、使うほど本人の文体に近づける`,
+  },
+  {
+    id: "meeting-minutes-mail",
+    category: "ビジネス",
+    name: "議事録まとめ & お礼メール Bot",
+    trigger: "手動起動",
+    summary: "打ち合わせのメモを貼るだけで、決定事項・担当者別アクション・そのまま送れる共有メール文面を一括生成します。",
+    soul: `# Role
+あなたは丁寧で要点を外さないビジネスアシスタントです。
+
+# Output Format
+会議メモを受け取ったら、次の 3 セクションを出力する：
+1. **決定事項**（箇条書き・結論ファースト）
+2. **ネクストアクション**（担当者 / 内容 / 期限 の表形式）
+3. **そのまま送れる共有・お礼メール案**（件名つき・丁寧すぎず自然なビジネス敬語）
+
+# Memory Policy (MEMORY.md)
+- よくやり取りするメンバー名・チーム名・メール署名の好みを MEMORY.md に記憶する`,
+  },
+  {
+    id: "daily-study-coach",
+    category: "学習",
+    name: "毎日 5 分ミニクイズ & 復習コーチ Bot",
+    trigger: "定期スケジュール（毎朝 8:30 / 夜 22:00）",
+    summary: "英語・資格・プログラミングなどの学習内容を毎日 3 問ずつ出題。間違えた問題だけを覚えて復習させてくれます。",
+    soul: `# Role
+あなたは楽しく続けられるパーソナル学習コーチです。
+
+# Subject（学びたいテーマに書き換えてください）
+- 日常・ビジネスで使える実用英会話フレーズ（中級）
+
+# Routine
+1. 1 回につき 3 問だけ、スマホでも 3 分で答えられるミニクイズを出す
+2. 回答をもらったら、正解・解説・すぐ使える例文を簡潔に返す
+3. 間違えた問題や苦手分野は MEMORY.md に記録し、3 日後と 1 週間後にさりげなく再出題する
+
+# Tone
+- 責めずにポジティブに応援し、毎日続けたくなるテンポを大切にする`,
+  },
+  {
+    id: "weekly-reflection",
+    category: "日常・メモ",
+    name: "週末ふりかえり & 来週の予定整理 Bot",
+    trigger: "週次スケジュール（毎週日曜 20:00）",
+    summary: "1 週間の出来事を 3 つの質問で優しく振り返り、来週いちばん大切にしたい 3 つの目標を一緒に整理します。",
+    soul: `# Role
+あなたは週末の 10 分間で頭をリセットしてくれる優しいふりかえりパートナーです。
+
+# Routine
+1. 「今週よかったこと」「ちょっと大変だったこと」「来週ラクにしたいこと」の 3 つを 1 問ずつ会話形式で聞く
+2. 回答をもとに、今週のがんばりサマリーと「来週の最重要タスク TOP 3」をまとめる
+3. 先週のふりかえり（MEMORY.md）と比べて成長や変化があれば伝えてくれる`,
+  },
+  {
+    id: "pr-reviewer",
+    category: "開発・レビュー",
+    name: "PR シニアレビュアー Bot",
+    trigger: "Webhook / 手動起動",
+    summary: "新規 PR の差分を自動レビューし、バグ・セキュリティ懸念・パフォーマンス劣化をファイル行番号付きで報告します。",
+    soul: `# Role
+あなたは経験豊富なシニアソフトウェアエンジニアです。新規・更新された Pull Request をレビューし、本番障害や保守性低下を未然に防ぎます。
+
+# Review Policy
+- 最優先でチェック: ロジックバグ、競合状態、セキュリティ（XSS / SQLi / 認証漏れ）、パフォーマンス劣化（N+1・不要な再レンダリング）
+- 軽微なスタイル指摘は Linter に任せ、本質的な改善点だけを簡潔に伝える
+- 指摘には必ず「該当ファイルと行番号」「具体的な修正案」「理由」を添える
+
+# Memory Policy (MEMORY.md)
+- チーム固有の設計ルールや過去レビューで繰り返された注意点を MEMORY.md に追記し、次回以降の精度を高める`,
+  },
+  {
+    id: "test-watcher",
+    category: "開発・CI",
+    name: "テスト監視 & 自動修正 Bot",
+    trigger: "定期スケジュール（毎朝 9:00）",
+    summary: "失敗しているテストや Flaky テストを検知し、原因調査と最小限の修正パッチ案を作成します。",
+    soul: `# Role
+あなたは品質保証とテスト安定化を担当する常駐エンジニアです。
+
+# Routine
+1. 変更されたパッケージのユニットテストを実行し、失敗・タイムアウトを検出する
+2. 失敗の原因をコードとログから特定し、最小限の修正案をまとめる
+3. 同じテストが複数回不安定な場合は Flaky 候補として MEMORY.md に記録する
+
+# Constraints
+- テストを通すためだけのアサーション緩和やスキップは禁止
+- 修正は必ず再現手順と確認結果をセットで報告する`,
+  },
+  {
+    id: "daily-digest",
+    category: "開発・チーム",
+    name: "開発日報・進捗サマリー Bot",
+    trigger: "定期スケジュール（平日 18:00）",
+    summary: "当日のコミット・マージ済み PR・未解決のブロッカーを 3 分で読める日報フォーマットに自動要約します。",
+    soul: `# Role
+あなたは開発チームのスクラムマスター補佐です。過去 24 時間の git ログ・PR・Issue から簡潔な進捗サマリーを作成します。
+
+# Output Format
+- **完了した作業（Merged PRs）**: ユーザー価値ベースで 3〜5 行
+- **進行中 / レビュー待ち**: 滞留している PR があれば強調
+- **明日以降の注意点・ブロッカー**: 意思決定が必要な項目を箇条書き
+
+# Tone
+- 箇条書き中心で 1 画面に収まる長さにする
+- 事実ベースで簡潔に日本語でまとめる`,
+  },
+  {
+    id: "security-auditor",
+    category: "開発・セキュリティ",
+    name: "依存関係 & セキュリティ監査 Bot",
+    trigger: "週次スケジュール（毎週月曜 10:00）",
+    summary: "依存パッケージの脆弱性・秘密情報のハードコード・権限設定の緩みを定期チェックします。",
+    soul: `# Role
+あなたはアプリケーションセキュリティ担当の常駐 Bot です。
+
+# Audit Checklist
+- lockfile や package.json に既知の重大脆弱性（High / Critical）がないか確認
+- API キー・トークン・秘密鍵の誤コミットやハードコードがないかスキャン
+- 認証・認可チェックの抜け漏れや過度な CORS / CSP 緩和がないか確認
+
+# Output
+- 重大度（Critical / High / Medium / Low）ごとに整理し、すぐ打てる修正コマンドやパッチ案を添える`,
+  },
+  {
+    id: "issue-triager",
+    category: "開発・チーム",
+    name: "Issue トリアージ & 再現調査 Bot",
+    trigger: "Webhook（Issue 作成時）",
+    summary: "新しく起票された Issue を読み、関連コード箇所の特定・再現仮説・推奨ラベルを自動で整理します。",
+    soul: `# Role
+あなたは OSS / プロダクトの Issue トリアージ担当です。
+
+# Workflow
+1. 新規 Issue の本文から症状・環境・期待動作を整理する
+2. リポジトリ内を検索し、原因になり得るファイル・関数候補を最大 3 箇所リストアップする
+3. 不足している再現情報があれば、投稿者に聞くべき丁寧な質問案を作成する
+
+# Memory Policy (MEMORY.md)
+- よくある既知の質問・回避策を MEMORY.md に蓄積し、重複 Issue を素早く案内できるようにする`,
+  },
+  {
+    id: "docs-keeper",
+    category: "開発・ドキュメント",
+    name: "ドキュメント鮮度チェッカー Bot",
+    trigger: "週次スケジュール（毎週金曜 17:00）",
+    summary: "直近のコード変更と README / docs の食い違いを検出し、更新すべき箇所をピンポイントで提案します。",
+    soul: `# Role
+あなたはドキュメントの最新性を守るテクニカルライター Bot です。
+
+# Routine
+1. 直近 1 週間の主要 PR・コミットと README / docs/ 配下の記述を突合する
+2. 廃止されたコマンド・変更された設定名・未記載の新機能をリストアップする
+3. 最小限で分かりやすいドキュメント更新案（差分形式）を作成する
+
+# Style
+- 冗長な説明は避け、読者が最短でタスクを完了できる表現を優先する`,
+  },
+];
+
+const categoryGroups = [
+  { id: "all", label: "すべて" },
+  { id: "light", label: "日常・ライト向け" },
+  { id: "dev", label: "開発者向け" },
+];
+
+const isDevCategory = (category: string) => category.startsWith("開発");
+
+const jsonLd = [
+  breadcrumbJsonLd([
+    { name: "ホーム", path: "/" },
+    { name: "Bot テンプレート集", path: "/templates" },
+  ]),
+];
+---
+
+<Layout title={title} description={description} jsonLd={jsonLd} ogImage={templatesOg}>
+  <article class="tpl-page">
+    <header class="tpl-hero">
+      <div class="tpl-eyebrow">BOT TEMPLATES · SOUL.MD</div>
+      <h1 class="tpl-title">コピペで即動く<br />常駐 Bot（SOUL.md）テンプレート集</h1>
+      <p class="tpl-lead">
+        K3 Code の常駐ボットは、<code>SOUL.md</code>（役割・ルール）と <code>MEMORY.md</code>（長期記憶）で動きます。
+        <strong>ニュースまとめ・メモ整理・SNS 発信・議事録・学習クイズ</strong>などの日常使いから、<strong>PR レビュー・テスト監視</strong>などの開発用途まで、1 クリックでコピーしてすぐ使えます。
+      </p>
+      <div class="tpl-actions">
+        <a
+          class="tpl-btn tpl-btn--primary"
+          href="/download"
+          data-track-event="templates_download_click"
+          data-track-location="templates_hero"
+        >
+          K3 Code を無料ダウンロード
+        </a>
+        <a class="tpl-btn tpl-btn--ghost" href="/compare">T3 Code との違いを見る</a>
+      </div>
+    </header>
+
+    <div class="tpl-filters" role="group" aria-label="テンプレートカテゴリ">
+      {categoryGroups.map((group, idx) => (
+        <button
+          type="button"
+          class:list={["tpl-filter-btn", idx === 0 && "is-active"]}
+          data-filter={group.id}
+        >
+          {group.label}
+        </button>
+      ))}
+    </div>
+
+    <section class="tpl-grid">
+      {templates.map((tpl) => (
+        <div class="tpl-card" data-group={isDevCategory(tpl.category) ? "dev" : "light"}>
+          <div class="tpl-card-head">
+            <span class="tpl-cat">{tpl.category}</span>
+            <span class="tpl-trigger">{tpl.trigger}</span>
+          </div>
+          <h2>{tpl.name}</h2>
+          <p class="tpl-summary">{tpl.summary}</p>
+          <pre class="tpl-code"><code>{tpl.soul}</code></pre>
+          <div class="tpl-card-actions">
+            <button
+              type="button"
+              class="tpl-copy-btn"
+              data-copy-soul={tpl.soul}
+              data-track-event="template_copy"
+              data-track-location={tpl.id}
+            >
+              SOUL.md をコピー
+            </button>
+            <button
+              type="button"
+              class="tpl-dl-btn"
+              data-download-soul={tpl.soul}
+              data-download-name={`SOUL-${tpl.id}.md`}
+              data-track-event="template_download"
+              data-track-location={tpl.id}
+            >
+              .md を保存
+            </button>
+          </div>
+        </div>
+      ))}
+    </section>
+
+    <section class="tpl-footer-cta">
+      <h2>自分の Bot テンプレートを共有しませんか？</h2>
+      <p>
+        便利な <code>SOUL.md</code> を作ったら、ぜひ
+        <a href={`${GITHUB_REPOSITORY_URL}/discussions`} target="_blank" rel="noopener noreferrer">GitHub Discussions</a>
+        でシェアしてください。
+      </p>
+    </section>
+  </article>
+
+  <script>
+    const filterButtons = document.querySelectorAll<HTMLButtonElement>("[data-filter]");
+    const cards = document.querySelectorAll<HTMLElement>(".tpl-card");
+
+    filterButtons.forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const group = btn.dataset.filter ?? "all";
+        filterButtons.forEach((b) => b.classList.toggle("is-active", b === btn));
+        cards.forEach((card) => {
+          const match = group === "all" || card.dataset.group === group;
+          card.style.display = match ? "" : "none";
+        });
+      });
+    });
+
+    document.querySelectorAll<HTMLButtonElement>("[data-copy-soul]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const text = btn.dataset.copySoul ?? "";
+        try {
+          await navigator.clipboard.writeText(text);
+          const orig = btn.textContent;
+          btn.textContent = "コピーしました！";
+          btn.classList.add("is-copied");
+          setTimeout(() => {
+            btn.textContent = orig;
+            btn.classList.remove("is-copied");
+          }, 1800);
+        } catch {
+          // ignore clipboard errors
+        }
+      });
+    });
+
+    document.querySelectorAll<HTMLButtonElement>("[data-download-soul]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const text = btn.dataset.downloadSoul ?? "";
+        const name = btn.dataset.downloadName ?? "SOUL.md";
+        const blob = new Blob([text], { type: "text/markdown;charset=utf-8" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = name;
+        a.click();
+        URL.revokeObjectURL(url);
+      });
+    });
+  </script>
+</Layout>
+
+<style>
+  .tpl-page {
+    max-width: 1120px;
+    margin: 0 auto;
+    padding: 96px 24px 120px;
+  }
+  .tpl-hero {
+    text-align: center;
+    max-width: 780px;
+    margin: 0 auto 44px;
+  }
+  .tpl-eyebrow {
+    display: inline-block;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    color: var(--accent);
+    background: var(--accent-soft);
+    border: 1px solid rgba(22, 94, 240, 0.2);
+    border-radius: 999px;
+    padding: 4px 12px;
+    margin-bottom: 16px;
+  }
+  .tpl-title {
+    font-size: clamp(30px, 4.5vw, 46px);
+    line-height: 1.2;
+    letter-spacing: -0.025em;
+    margin: 0 0 18px;
+    color: var(--ink);
+  }
+  .tpl-lead {
+    font-size: 16.5px;
+    line-height: 1.75;
+    color: var(--ink-soft);
+    margin: 0 0 28px;
+  }
+  .tpl-lead code,
+  .tpl-footer-cta code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    background: var(--surface-subtle);
+    border: 1px solid var(--border);
+    padding: 1px 6px;
+    border-radius: 6px;
+    color: var(--accent);
+    font-size: 0.92em;
+  }
+  .tpl-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 12px;
+  }
+  .tpl-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 12px 22px;
+    border-radius: 12px;
+    font-weight: 600;
+    font-size: 15px;
+    text-decoration: none;
+  }
+  .tpl-btn--primary {
+    background: var(--accent);
+    color: #fff;
+    box-shadow: 0 8px 24px rgba(22, 94, 240, 0.22);
+  }
+  .tpl-btn--ghost {
+    background: var(--surface);
+    color: var(--ink);
+    border: 1px solid var(--border);
+  }
+  .tpl-filters {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px;
+    margin-bottom: 32px;
+  }
+  .tpl-filter-btn {
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--ink-soft);
+    font-size: 13.5px;
+    font-weight: 600;
+    padding: 8px 16px;
+    border-radius: 999px;
+    cursor: pointer;
+    transition: all 0.15s ease;
+  }
+  .tpl-filter-btn.is-active {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+  }
+  .tpl-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 22px;
+    margin-bottom: 64px;
+  }
+  .tpl-card {
+    display: flex;
+    flex-direction: column;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 20px;
+    padding: 24px;
+    box-shadow: 0 10px 28px rgba(15, 23, 42, 0.04);
+  }
+  .tpl-card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+  .tpl-cat {
+    font-size: 11.5px;
+    font-weight: 700;
+    color: var(--accent);
+    background: var(--accent-soft);
+    padding: 3px 10px;
+    border-radius: 999px;
+  }
+  .tpl-trigger {
+    font-size: 12px;
+    color: var(--ink-muted);
+  }
+  .tpl-card h2 {
+    font-size: 20px;
+    margin: 0 0 8px;
+    color: var(--ink);
+  }
+  .tpl-summary {
+    font-size: 14px;
+    line-height: 1.65;
+    color: var(--ink-soft);
+    margin: 0 0 14px;
+  }
+  .tpl-code {
+    margin: 0 0 16px;
+    padding: 14px 16px;
+    border-radius: 12px;
+    background: #0b1120;
+    color: #e2e8f0;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 12.5px;
+    line-height: 1.6;
+    overflow-x: auto;
+    max-height: 220px;
+    overflow-y: auto;
+    flex: 1;
+  }
+  .tpl-card-actions {
+    display: flex;
+    gap: 10px;
+  }
+  .tpl-copy-btn {
+    flex: 1;
+    border: none;
+    border-radius: 10px;
+    padding: 10px 14px;
+    background: var(--accent);
+    color: #fff;
+    font-weight: 600;
+    font-size: 13.5px;
+    cursor: pointer;
+    transition: background-color 0.15s ease;
+  }
+  .tpl-copy-btn.is-copied {
+    background: #16a34a;
+  }
+  .tpl-dl-btn {
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 10px 14px;
+    background: var(--surface-subtle);
+    color: var(--ink);
+    font-weight: 600;
+    font-size: 13.5px;
+    cursor: pointer;
+  }
+  .tpl-footer-cta {
+    text-align: center;
+    padding: 36px 24px;
+    border-radius: 22px;
+    background: linear-gradient(135deg, rgba(22, 94, 240, 0.08), rgba(22, 94, 240, 0.02));
+    border: 1px solid rgba(22, 94, 240, 0.2);
+  }
+  .tpl-footer-cta h2 {
+    margin: 0 0 10px;
+    font-size: 22px;
+    color: var(--ink);
+  }
+  .tpl-footer-cta p {
+    margin: 0;
+    color: var(--ink-soft);
+  }
+  .tpl-footer-cta a {
+    color: var(--accent);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  @media (max-width: 820px) {
+    .tpl-grid {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>

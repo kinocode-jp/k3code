@@ -165,6 +165,22 @@ export const actsAsCaller = <P, A, E, R>(handle: (params: P) => Effect.Effect<A,
     undefined,
   );
 
+const desktopFullAccessRequired =
+  "Desktop automation requires a live local thread in full-access and default (non-plan) mode.";
+
+/** For host-wide actions like desktop GUI control: blocks plan mode, restricted runtime modes, and linked callers. */
+export const actsAsFullAccessCaller = <P, A, E, R>(handle: (params: P) => Effect.Effect<A, E, R>) =>
+  declare(
+    (params: P) =>
+      requireThreadCaller.pipe(
+        Effect.andThen(writingCaller),
+        Effect.tap((caller) => assertNotLinked(caller, "operate this host's desktop")),
+        Effect.tap((caller) => assertFullAccess(caller, desktopFullAccessRequired)),
+        Effect.flatMap(() => handle(params)),
+      ),
+    undefined,
+  );
+
 /**
  * Changes something that belongs to no thread, such as a pending upload or a
  * scheduled task. Work a linked environment started may not: none of it

@@ -714,6 +714,7 @@ function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
     case "secret_request.record":
     case "link_request.record":
     case "feedback_request.record":
+    case "computer_use_request.record":
       return command.threadId;
     case "thread.fork":
     case "thread.merge_back":
@@ -11443,33 +11444,236 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     }) {
       const { turnItems } = yield* projectionStore
         .getThreadRecords(input.threadId, ["turnItems"], {
-          turnItemTypes: ["link_request"],
+          turnItemTypes: ["link_request", "computer_use_request"],
           turnItemStatuses: ["waiting"],
           messageRoles: [],
         })
         .pipe(mapDispatchError(input.command));
       for (const item of turnItems) {
-        if (item.type !== "link_request" || item.linkStatus !== "pending") continue;
-        yield* emit(
-          input.events,
-          input.command,
-        )({
-          type: "turn-item.updated",
-          threadId: input.threadId,
-          ...(item.runId === null ? {} : { runId: item.runId }),
-          ...(item.nodeId === null ? {} : { nodeId: item.nodeId }),
-          occurredAt: input.now,
-          payload: {
-            ...item,
-            status: "cancelled",
-            linkStatus: "cancelled",
-            completedAt: input.now,
-            updatedAt: input.now,
-          },
-        });
+        if (item.type === "link_request" && item.linkStatus === "pending") {
+          yield* emit(
+            input.events,
+            input.command,
+          )({
+            type: "turn-item.updated",
+            threadId: input.threadId,
+            ...(item.runId === null ? {} : { runId: item.runId }),
+            ...(item.nodeId === null ? {} : { nodeId: item.nodeId }),
+            occurredAt: input.now,
+            payload: {
+              ...item,
+              status: "cancelled",
+              linkStatus: "cancelled",
+              completedAt: input.now,
+              updatedAt: input.now,
+            },
+          });
+        } else if (item.type === "computer_use_request" && item.computerUseStatus === "pending") {
+          yield* emit(
+            input.events,
+            input.command,
+          )({
+            type: "turn-item.updated",
+            threadId: input.threadId,
+            ...(item.runId === null ? {} : { runId: item.runId }),
+            ...(item.nodeId === null ? {} : { nodeId: item.nodeId }),
+            occurredAt: input.now,
+            payload: {
+              ...item,
+              status: "cancelled",
+              computerUseStatus: "cancelled",
+              completedAt: input.now,
+              updatedAt: input.now,
+            },
+          });
+        }
       }
     },
   );
+
+  const dispatchComputerUseRequestRecord = Effect.fn(
+    "orchestrationV2.dispatch.computerUseRequestRecord",
+  )(function* (
+    command: Extract<
+      OrchestrationV2InternalCommand,
+      { readonly type: "computer_use_request.record" }
+    >,
+    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
+  ) {
+    const projection = yield* projectionStore
+      .getRunCardRecords(command.threadId, command.runId, command.nodeId, "computer_use_request")
+      .pipe(
+        Effect.mapError(
+          (cause) => new OrchestratorProjectionError({ threadId: command.threadId, cause }),
+        ),
+      );
+    const run = projection.runs.find((candidate) => candidate.id === command.runId);
+    if (run === undefined) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: `Run ${command.runId} was not found.`,
+      });
+    }
+    const existing = projection.turnItems.find((item) => item.id === command.turnItemId);
+    if (existing !== undefined && existing.type !== "computer_use_request") {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: `Turn item ${command.turnItemId} is not a computer use request.`,
+      });
+    }
+    if (existing !== undefined && existing.runId !== command.runId) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: `Computer use request ${command.turnItemId} belongs to another run.`,
+      });
+    }
+    if (existing === undefined && run.rootNodeId !== command.nodeId) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: `Node ${command.nodeId} is not the root of run ${command.runId}.`,
+      });
+    }
+    if (
+      existing === undefined &&
+      (!isActiveRun(run) || (yield* stopReachedRun(command, command.threadId, run.id)))
+    ) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: `Run ${command.runId} is not active.`,
+      });
+    }
+    const nodeId = existing?.nodeId ?? command.nodeId;
+    const now = yield* DateTime.now;
+    const unchanged =
+      existing !== undefined &&
+      (existing.computerUseStatus !== "pending" || command.computerUseStatus === "pending");
+    const pending = command.computerUseStatus === "pending";
+    const {
+      type: _type,
+      commandId: _commandId,
+      turnItemId: _turnItemId,
+      wake,
+      ...fields
+    } = command;
+    const turnItem: OrchestrationV2TurnItem = unchanged
+      ? existing
+      : {
+          ...fields,
+          id: command.turnItemId,
+          ...(existing === undefined
+            ? {
+                providerThreadId: run.providerThreadId,
+                providerTurnId: providerTurnForRun(projection, run)?.id ?? null,
+              }
+            : {
+                nodeId: existing.nodeId,
+                providerThreadId: existing.providerThreadId,
+                providerTurnId: existing.providerTurnId,
+              }),
+          nativeItemRef: null,
+          parentItemId: null,
+          ordinal: existing?.ordinal ?? (yield* nextTurnItemOrdinal(projection)),
+          status: pending
+            ? "waiting"
+            : command.computerUseStatus === "enabled"
+              ? "completed"
+              : command.computerUseStatus === "failed"
+                ? "failed"
+                : "cancelled",
+          title: "Enable Desktop Automation",
+          startedAt: existing?.startedAt ?? now,
+          completedAt: pending ? null : now,
+          updatedAt: now,
+          type: "computer_use_request",
+        };
+    if (
+      !unchanged &&
+      command.computerUseStatus === "enabled" &&
+      projection.thread.snoozedUntil != null
+    ) {
+      yield* emit(
+        events,
+        command,
+      )({
+        type: "thread.unsnoozed",
+        threadId: command.threadId,
+        providerInstanceId: projection.thread.providerInstanceId,
+        occurredAt: now,
+        payload: { ...projection.thread, snoozedUntil: null, snoozedAt: null, updatedAt: now },
+      });
+    }
+    yield* emit(
+      events,
+      command,
+    )({
+      type: "turn-item.updated",
+      threadId: command.threadId,
+      runId: command.runId,
+      nodeId,
+      providerInstanceId: run.providerInstanceId,
+      occurredAt: now,
+      payload: turnItem,
+    });
+    // Enabling answers older pending cards in this thread so none stay stuck waiting.
+    if (!unchanged && command.computerUseStatus === "enabled") {
+      for (const item of projection.turnItems) {
+        if (
+          item.type !== "computer_use_request" ||
+          item.computerUseStatus !== "pending" ||
+          item.id === turnItem.id
+        ) {
+          continue;
+        }
+        yield* emit(
+          events,
+          command,
+        )({
+          type: "turn-item.updated",
+          threadId: command.threadId,
+          ...(item.runId === null ? {} : { runId: item.runId }),
+          ...(item.nodeId === null ? {} : { nodeId: item.nodeId }),
+          occurredAt: now,
+          payload: {
+            ...item,
+            status: "cancelled",
+            computerUseStatus: "cancelled",
+            completedAt: now,
+            updatedAt: now,
+          },
+        });
+      }
+    }
+    if (
+      wake === undefined ||
+      unchanged ||
+      projection.thread.archivedAt !== null ||
+      projection.thread.deletedAt !== null
+    ) {
+      return;
+    }
+    yield* dispatchMessage(
+      {
+        type: "message.dispatch",
+        commandId: command.commandId,
+        threadId: command.threadId,
+        messageId: wake.messageId,
+        text: wake.text,
+        notification: wake.notification,
+        attachments: [],
+        dispatchMode: { type: "queue_after_active" },
+        createdBy: "agent",
+        creationSource: "server",
+      },
+      events,
+      effects,
+    );
+  });
 
   const dispatchRuntimeRequestRespond = Effect.fn("Orchestrator.dispatchRuntimeRequestRespond")(
     function* (
@@ -16309,6 +16513,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         break;
       case "link_request.record":
         yield* dispatchLinkRequestRecord(command, events, effects);
+        break;
+      case "computer_use_request.record":
+        yield* dispatchComputerUseRequestRecord(command, events, effects);
         break;
       default:
         return yield* dispatchUnsupported(command);

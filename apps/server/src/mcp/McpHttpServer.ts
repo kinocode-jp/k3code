@@ -19,6 +19,8 @@ import { AiError, McpProtocol, McpSchema, McpServer, Tool, Toolkit } from "effec
 import { HttpBody, HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import {
   AuthSessionId,
+  ComputerUseError,
+  type ComputerUseMcpCallResult,
   DeviceToolError,
   OrchestratorMcpFailure,
   PreviewAutomationError,
@@ -34,6 +36,7 @@ import * as SessionStore from "../auth/SessionStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as DeviceService from "../device/DeviceService.ts";
+import * as ComputerUseService from "../computerUse/ComputerUseService.ts";
 import * as HtmlRender from "../htmlRender/HtmlRender.ts";
 import * as MilestoneEvents from "../milestones/MilestoneEvents.ts";
 import * as ThreadCommandExecutor from "../orchestration-v2/ThreadCommandExecutor.ts";
@@ -91,6 +94,12 @@ import {
   DeviceScreenshotToolkit,
   DeviceStandardToolkit,
 } from "./toolkits/device/tools.ts";
+import * as ComputerUseHandlers from "./toolkits/computerUse/handlers.ts";
+import {
+  ComputerUseCallTool,
+  ComputerUseCallToolkit,
+  ComputerUseStandardToolkit,
+} from "./toolkits/computerUse/tools.ts";
 import * as HtmlHandlers from "./toolkits/html/handlers.ts";
 import { MessageToolkit } from "./toolkits/message/tools.ts";
 import * as MessageHandlers from "./toolkits/message/handlers.ts";
@@ -982,6 +991,121 @@ const registerDeviceScreenshot = Effect.fn("McpHttpServer.registerDeviceScreensh
 
 const isOrchestratorMcpFailure = Schema.is(OrchestratorMcpFailure);
 const isDeviceToolError = Schema.is(DeviceToolError);
+const isComputerUseError = Schema.is(ComputerUseError);
+
+const MAX_COMPUTER_USE_TEXT_BYTES = 20_000;
+const MAX_COMPUTER_USE_IMAGES = 2;
+const MAX_COMPUTER_USE_IMAGE_BYTES = 4 * 1024 * 1024;
+const DATA_URL_BASE64_PREFIX = /^data:[^;]+;base64,/i;
+const VALID_BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
+
+const truncateUtf8 = (text: string, maxBytes: number): string => {
+  if (Buffer.byteLength(text, "utf8") <= maxBytes) return text;
+  const sliced = Buffer.from(text, "utf8").subarray(0, maxBytes).toString("utf8");
+  return `${sliced}\n...[truncated to ${maxBytes} bytes]`;
+};
+
+const decodeBoundedImageBase64 = (raw: string): Uint8Array | null => {
+  const cleaned = raw.replace(DATA_URL_BASE64_PREFIX, "").replaceAll(/\s+/g, "");
+  if (cleaned.length === 0 || cleaned.length % 4 !== 0 || !VALID_BASE64.test(cleaned)) {
+    return null;
+  }
+  const bytes = Buffer.from(cleaned, "base64");
+  if (bytes.byteLength === 0 || bytes.byteLength > MAX_COMPUTER_USE_IMAGE_BYTES) {
+    return null;
+  }
+  return new Uint8Array(bytes);
+};
+
+function buildComputerUseCallToolResult(
+  result: ComputerUseMcpCallResult,
+): McpSchema.CallToolResult {
+  const content: Array<
+    | { readonly type: "text"; readonly text: string }
+    | {
+        readonly type: "image";
+        readonly data: Uint8Array;
+        readonly mimeType: string;
+      }
+  > = [];
+  if (result.text.length > 0) {
+    content.push({
+      type: "text",
+      text: truncateUtf8(result.text, MAX_COMPUTER_USE_TEXT_BYTES),
+    });
+  }
+  let attachedImages = 0;
+  for (const image of result.images) {
+    if (attachedImages >= MAX_COMPUTER_USE_IMAGES) break;
+    const decoded = decodeBoundedImageBase64(image.data);
+    if (decoded === null) continue;
+    content.push({
+      type: "image",
+      data: decoded,
+      mimeType: image.mimeType,
+    });
+    attachedImages += 1;
+  }
+  if (content.length === 0) {
+    content.push({ type: "text", text: "(ok)" });
+  }
+  return new McpSchema.CallToolResult({
+    isError: result.isError,
+    content,
+  });
+}
+
+const registerComputerUseCall = Effect.fn("McpHttpServer.registerComputerUseCall")(function* () {
+  const computerUse = yield* ComputerUseService.ComputerUseService;
+  const threads = yield* ThreadManagementService.ThreadManagementService;
+  const server = yield* McpServer.McpServer;
+  const built = yield* decodeAsAdvertised(ComputerUseCallToolkit);
+  const tool = ComputerUseCallTool;
+  yield* server.addTool({
+    tool: new McpSchema.Tool({
+      name: tool.name,
+      description: Tool.getDescription(tool),
+      inputSchema: advertisedJsonSchema(tool),
+      annotations: {
+        ...Context.getOption(tool.annotations, Tool.Title).pipe(
+          Option.map((title) => ({ title })),
+          Option.getOrUndefined,
+        ),
+        readOnlyHint: Context.get(tool.annotations, Tool.Readonly),
+        destructiveHint: Context.get(tool.annotations, Tool.Destructive),
+        idempotentHint: Context.get(tool.annotations, Tool.Idempotent),
+        openWorldHint: Context.get(tool.annotations, Tool.OpenWorld),
+      },
+    }),
+    annotations: tool.annotations,
+    handle: (payload) =>
+      Effect.withFiber((fiber) => {
+        const invocation = Context.getUnsafe(
+          fiber.context,
+          McpInvocationContext.McpInvocationContext,
+        );
+        return built.handle("computer_use_call", payload).pipe(
+          Stream.unwrap,
+          Stream.run(Sink.last()),
+          Effect.flatMap(Effect.fromOption),
+          Effect.provideService(ComputerUseService.ComputerUseService, computerUse),
+          Effect.provideService(ThreadManagementService.ThreadManagementService, threads),
+          Effect.provideService(McpInvocationContext.McpInvocationContext, invocation),
+          Effect.matchCauseEffect({
+            onFailure: imageToolFailure(tool.name, "call", (error) =>
+              isComputerUseError(error) || isOrchestratorMcpFailure(error)
+                ? error.message
+                : (parameterValidationMessage(error) ?? "Desktop automation tool call failed."),
+            ),
+            onSuccess: ({ encodedResult }) =>
+              Effect.succeed(
+                buildComputerUseCallToolResult(encodedResult as ComputerUseMcpCallResult),
+              ),
+          }),
+        );
+      }),
+  });
+});
 
 const registerHtmlPreview = Effect.fn("McpHttpServer.registerHtmlPreview")(function* () {
   const htmlRender = yield* HtmlRender.HtmlRender;
@@ -1198,6 +1322,21 @@ export const layerDeviceToolkit = Layer.mergeAll(
   layerDeviceScreenshotRegistration,
 );
 
+const layerComputerUseStandardToolkitRegistration = toolkitRegistration(
+  ComputerUseStandardToolkit,
+  ComputerUseHandlers.layerStandard,
+);
+
+const layerComputerUseCallRegistration = imageToolRegistration(
+  registerComputerUseCall(),
+  ComputerUseHandlers.layerCall,
+);
+
+export const layerComputerUseToolkit = Layer.mergeAll(
+  layerComputerUseStandardToolkitRegistration,
+  layerComputerUseCallRegistration,
+);
+
 /**
  * `McpServer` for in-process calls, which provide `McpInvocationContext`
  * around `callTool` as the auth middleware does for each /mcp request.
@@ -1243,6 +1382,7 @@ export const layerTools = Layer.mergeAll(
   layerPullRequestsToolkit,
   layerIssuesToolkit,
   layerDeviceToolkit,
+  layerComputerUseToolkit,
   layerHtmlToolkit,
   layerMessageToolkit,
 );

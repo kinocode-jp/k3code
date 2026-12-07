@@ -1787,6 +1787,23 @@ export function summarizeT3ToolCalls(
       }
       break;
     }
+    case "computer-use": {
+      const count = selected.length;
+      label = done
+        ? resolve(
+            msg(
+              "{count, plural, one {Ran {count} desktop automation action} other {Ran {count} desktop automation actions}}",
+              { count },
+            ),
+          )
+        : resolve(
+            msg(
+              "{count, plural, one {Tried {count} desktop automation action} other {Tried {count} desktop automation actions}}",
+              { count },
+            ),
+          );
+      break;
+    }
     case "review-pr": {
       const count = selected.length;
       label = done

@@ -324,6 +324,79 @@ describe("chat canvas layout", () => {
     expect(result.overlapsChat).toBe(true);
     expect(result.frame).toEqual({ x: 12, y: 396, width: 1300, height: 400 });
   });
+  it("anchors an unpositioned preview at the top unless the details card is open", () => {
+    const wide = resolve(1584, preview, 900);
+    expect(wide.frame).toEqual({ x: 1584 - 12 - 320, y: 12, width: 320, height: 200 });
+    expect(wide.overlapsChat).toBe(false);
+
+    const narrow = resolve(800, preview, 900);
+    expect(narrow.frame).toEqual({ x: 800 - 12 - 320, y: 12, width: 320, height: 200 });
+    expect(narrow.overlapsChat).toBe(true);
+
+    const withFindBar = resolveChatCanvasLayout({
+      container: { width: 800, height: 900 },
+      composerHeight: 180,
+      findBar: { left: 508, right: 788, bottom: 48 },
+      preview,
+    });
+    expect(withFindBar.frame).toEqual({ x: 800 - 12 - 320, y: 60, width: 320, height: 200 });
+
+    const withDetailsCard = resolveChatCanvasLayout({
+      container: { width: 1584, height: 988 },
+      maxChatWidth: 736,
+      composerHeight: 180,
+      detailsCard: { left: 1260, right: 1572, bottom: 339 },
+      preview,
+    });
+    expect(withDetailsCard.frame).toEqual({
+      x: 1584 - 12 - 320,
+      y: 988 - 12 - 200,
+      width: 320,
+      height: 200,
+    });
+    expect(withDetailsCard.overlapsDetailsCard).toBe(false);
+
+    const withTallDetailsCard = resolveChatCanvasLayout({
+      container: { width: 1024, height: 748 },
+      maxChatWidth: 736,
+      composerHeight: 180,
+      detailsCard: { left: 732, right: 1012, bottom: 556 },
+      preview: { ...preview, width: 256, source: { width: 256, height: 320 } },
+    });
+    expect(withTallDetailsCard.frame).toEqual({
+      x: 1024 - 12 - 256,
+      y: 748 - 12 - 320,
+      width: 256,
+      height: 320,
+    });
+    expect(withTallDetailsCard.overlapsDetailsCard).toBe(true);
+  });
+  it("floats over the chat without narrowing it when dragged left with the details card open", () => {
+    const detailsCard = { left: 732, right: 1012, bottom: 556 };
+    const baseline = resolveChatCanvasLayout({
+      container: { width: 1024, height: 748 },
+      maxChatWidth: 736,
+      composerHeight: 130,
+      detailsCard,
+      preview: null,
+    }).chat;
+    const dragged = resolveChatCanvasLayout({
+      container: { width: 1024, height: 748 },
+      maxChatWidth: 736,
+      composerHeight: 130,
+      detailsCard,
+      preview: {
+        ...preview,
+        width: 256,
+        source: { width: 256, height: 320 },
+        position: { x: 300, y: 200 },
+        lastInteraction: "drag",
+      },
+    });
+    expect(dragged.chat).toEqual(baseline);
+    expect(dragged.overlapsChat).toBe(true);
+    expect(dragged.frame).toEqual({ x: 300, y: 200, width: 256, height: 320 });
+  });
 });
 
 describe("workspace card beside chat", () => {

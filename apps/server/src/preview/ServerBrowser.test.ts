@@ -37,6 +37,7 @@ import { chromium, type BrowserContext, type Page } from "playwright-core";
 import { beforeEach, expect, vi } from "vite-plus/test";
 
 import * as ServerConfig from "../config.ts";
+import { BotService } from "../bots/BotService.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as Broker from "../mcp/PreviewAutomationBroker.ts";
 import * as DesktopChannel from "./DesktopBrowserChannel.ts";
@@ -5050,4 +5051,109 @@ it.live("a page's title change without navigation reaches its session", () =>
       });
     }).pipe(Effect.provide(layer));
   }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "uses a bot's pinned browser profile and forces headless when open=false even with Desktop connected",
+  () => {
+    const botLayer = ServerBrowser.layer.pipe(
+      Layer.provideMerge(
+        Layer.merge(
+          dependencies,
+          Layer.mock(BotService)({
+            resolveBrowserProfileForThread: (threadId) =>
+              Effect.succeed(threadId === scope.thread.threadId ? ("x-official" as never) : null),
+          }),
+        ),
+      ),
+    );
+    return Effect.gen(function* () {
+      desktopRendersNext = true;
+      contextRequests.length = 0;
+      const { broker } = yield* ready;
+      const manager = yield* Manager.PreviewManager;
+
+      const opened = yield* broker.invoke<PreviewAutomationStatus>({
+        scope,
+        operation: "open",
+        input: { url: "https://x.com/home", open: false },
+      });
+
+      expect(opened.tabId).toBeTruthy();
+      // Even though Desktop is connected, open=false must use the server's headless Chromium and pinned profile.
+      expect(desktopConnections).toHaveLength(0);
+      expect(contextRequests).toEqual([{ profileId: "x-official", isolated: false }]);
+      const { sessions } = yield* manager.list({ threadId: scope.thread.threadId });
+      const session = sessions.find((s) => s.tabId === opened.tabId);
+      expect(session?.profileId).toBe("x-official");
+      expect(session?.headless).toBe(true);
+    }).pipe(Effect.provide(botLayer));
+  },
+);
+
+it.effect(
+  "opens a new tab instead of reusing an implicit tab when switching browser profiles, and rejects explicit tabId mismatches",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const browser = yield* ServerBrowser.ServerBrowser;
+        const broker = yield* Broker.PreviewAutomationBroker;
+        const reportProfiles = yield* browser.profileReporter;
+        yield* reportProfiles({
+          profiles: [
+            { id: "acct-a" as never, name: "Account A", kind: "persistent" },
+            { id: "acct-b" as never, name: "Account B", kind: "persistent" },
+            { id: "acct-c" as never, name: "Account C", kind: "persistent" },
+          ],
+          defaultProfileId: "acct-a" as never,
+        });
+
+        const tabA = yield* broker.invoke<PreviewAutomationStatus>({
+          scope,
+          operation: "open",
+          input: { url: "https://x.com/home", profileId: "acct-a", open: false },
+        });
+        // Without reuseExistingTab=false, switching profileId must NOT reuse Account A's tab.
+        const tabB = yield* broker.invoke<PreviewAutomationStatus>({
+          scope,
+          operation: "open",
+          input: { url: "https://x.com/home", profileId: "acct-b", open: false },
+        });
+        // Switching to a third account or back to Account A must work without "Multiple tabs are open".
+        const tabC = yield* broker.invoke<PreviewAutomationStatus>({
+          scope,
+          operation: "open",
+          input: { url: "https://x.com/home", profileId: "acct-c", open: false },
+        });
+        const tabAAgain = yield* broker.invoke<PreviewAutomationStatus>({
+          scope,
+          operation: "open",
+          input: { url: "https://x.com/home", profileId: "acct-a", open: false },
+        });
+
+        expect(tabA.tabId).toBeTruthy();
+        expect(tabB.tabId).toBeTruthy();
+        expect(tabC.tabId).toBeTruthy();
+        expect(tabB.tabId).not.toBe(tabA.tabId);
+        expect(tabC.tabId).not.toBe(tabA.tabId);
+        expect(tabC.tabId).not.toBe(tabB.tabId);
+        expect(tabAAgain.tabId).toBe(tabA.tabId);
+        expect(contextRequests).toEqual([
+          { profileId: "acct-a", isolated: false },
+          { profileId: "acct-b", isolated: false },
+          { profileId: "acct-c", isolated: false },
+        ]);
+
+        // Explicitly passing Account A's tabId with Account B's profileId must fail instead of silently posting to A.
+        const mismatch = yield* broker
+          .invoke<PreviewAutomationStatus>({
+            scope,
+            tabId: PreviewTabId.make(tabA.tabId!),
+            operation: "open",
+            input: { url: "https://x.com/home", profileId: "acct-b", open: false },
+          })
+          .pipe(Effect.flip);
+        expect(mismatch).toMatchObject({ _tag: "PreviewAutomationExecutionError" });
+      }),
+    ).pipe(Effect.provide(layer)),
 );

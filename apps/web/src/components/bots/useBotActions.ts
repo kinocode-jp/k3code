@@ -7,6 +7,7 @@ import {
 import {
   AuthOrchestrationOperateScope,
   type Bot,
+  type BrowserProfileId,
   type EnvironmentId,
   type ModelSelection,
   type RuntimeMode,
@@ -22,7 +23,7 @@ import { newThreadId } from "../../lib/utils";
 import { requestWorkspaceContentFocus } from "../../lib/workspaceFocus";
 import { usePaneStore } from "../../panes/paneStore";
 import { serverEnvironment } from "../../state/server";
-import { readEnvironmentScope } from "../../state/session";
+import { useEnvironmentScope } from "../../state/session";
 import { threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { buildThreadRouteParams, resolveThreadRouteTarget } from "../../threadRoutes";
@@ -36,6 +37,8 @@ export interface CreateBotInput {
   readonly runtimeMode: RuntimeMode;
   /** The first SOUL.md, for a bot started from a template. */
   readonly soul?: string;
+  /** Optional persistent browser profile pinned to this bot. */
+  readonly browserProfileId?: BrowserProfileId;
   /** The folders the bot works in, besides its own home. */
   readonly folders: ReadonlyArray<{ readonly path: string; readonly name: string }>;
 }
@@ -45,6 +48,7 @@ export interface UpdateBotInput {
   readonly purpose?: string | null;
   readonly modelSelection?: ModelSelection;
   readonly runtimeMode?: RuntimeMode;
+  readonly browserProfileId?: BrowserProfileId | null;
 }
 
 type CommandFailure = Parameters<typeof squashAtomCommandFailure>[0];
@@ -82,8 +86,10 @@ export function useBotActions(environmentId: EnvironmentId | null) {
     reportFailure: false,
   });
 
-  const canOperate =
-    environmentId !== null && readEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
+  // A subscribed hook, not a one-off read: a bare `environmentId` read can outlive the fetch
+  // that resolves it, pinning every action here as disabled until something else happens to
+  // subscribe to this environment's session.
+  const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
 
   const fail = (title: string, failure: CommandFailure | string) => {
     const description =
@@ -142,6 +148,9 @@ export function useBotActions(environmentId: EnvironmentId | null) {
         modelSelection: input.modelSelection,
         runtimeMode: input.runtimeMode,
         ...(input.soul === undefined ? {} : { soul: input.soul }),
+        ...(input.browserProfileId === undefined
+          ? {}
+          : { browserProfileId: input.browserProfileId }),
         folders: input.folders,
       },
     });
@@ -167,6 +176,9 @@ export function useBotActions(environmentId: EnvironmentId | null) {
         // that only renames still has to carry the bot's own.
         modelSelection: patch.modelSelection ?? bot.modelSelection,
         ...(patch.runtimeMode === undefined ? {} : { runtimeMode: patch.runtimeMode }),
+        ...(patch.browserProfileId === undefined
+          ? {}
+          : { browserProfileId: patch.browserProfileId }),
       },
     });
     if (saved._tag === "Failure") {

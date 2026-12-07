@@ -7,6 +7,8 @@ import * as Context from "effect/Context";
 import * as NodeHttpServerRequest from "@effect/platform-node/NodeHttpServerRequest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Orchestrator from "./orchestration-v2/Orchestrator.ts";
+import * as ComputerUseRequests from "./computerUse/ComputerUseRequests.ts";
+import * as ComputerUseService from "./computerUse/ComputerUseService.ts";
 import * as PeerClientPairing from "./peer/PeerClientPairing.ts";
 import * as PeerLinkRequests from "./peer/PeerLinkRequests.ts";
 import * as PeerLinks from "./peer/PeerLinks.ts";
@@ -1546,6 +1548,8 @@ export const layerWsRpc = (
       const relayConnector = yield* RelayConnector.RelayConnector;
       const relayAccount = yield* RelayAccount.RelayAccount;
       const peerLinkRequests = yield* PeerLinkRequests.PeerLinkRequests;
+      const computerUseService = yield* ComputerUseService.ComputerUseService;
+      const computerUseRequests = yield* ComputerUseRequests.ComputerUseRequests;
       const peerThreadRelay = yield* PeerThreadRelay.PeerThreadRelay;
       const peerClientPairing = yield* PeerClientPairing.PeerClientPairing;
       const startup = yield* ServerRuntimeStartup.ServerRuntimeStartup;
@@ -2505,6 +2509,18 @@ export const layerWsRpc = (
               yield* providerRegistry.refreshModelCatalog;
               return { providers: [] };
             }
+            if (input.limitsOnly === true) {
+              yield* Effect.all(
+                [
+                  input.instanceId === undefined ? usageLimitSources.refresh : Effect.void,
+                  providerRegistry.refreshUsageLimits(input.instanceId, {
+                    fresh: input.fresh === true,
+                  }),
+                ],
+                { concurrency: "unbounded", discard: true },
+              );
+              return { providers: [] };
+            }
             if (input.refreshModels) {
               yield* providerRegistry.invalidateModelCaches({
                 instanceId: input.instanceId,
@@ -3418,6 +3434,12 @@ export const layerWsRpc = (
         [WS_METHODS.deviceDetail]: (input) => deviceService.detail(input),
         [WS_METHODS.deviceAction]: (input) => deviceService.action(input),
         [WS_METHODS.subscribeDeviceState]: (_input) => DeviceService.stateStream(deviceService),
+        [WS_METHODS.computerUseGetState]: (_input) => computerUseService.getState,
+        [WS_METHODS.computerUseSetEnabled]: ({ enabled }) => computerUseService.setEnabled(enabled),
+        [WS_METHODS.computerUseUninstall]: (_input) => computerUseService.uninstall(),
+        [WS_METHODS.computerUseDiagnose]: (_input) => computerUseService.diagnose(),
+        [WS_METHODS.computerUseAnswerRequest]: (input) => computerUseRequests.answer(input),
+        [WS_METHODS.subscribeComputerUseState]: (_input) => computerUseService.streamState,
         [WS_METHODS.previewStopLocalServer]: (input) => portDiscovery.stopServer(input),
         [WS_METHODS.subscribeDiscoveredLocalServers]: (input) =>
           Stream.callback<DiscoveredLocalServerList>((queue) =>
@@ -3737,6 +3759,8 @@ export const layer = Layer.unwrap(
     const relayConnector = yield* RelayConnector.RelayConnector;
     const relayAccount = yield* RelayAccount.RelayAccount;
     const peerLinkRequests = yield* PeerLinkRequests.PeerLinkRequests;
+    const computerUseService = yield* ComputerUseService.ComputerUseService;
+    const computerUseRequests = yield* ComputerUseRequests.ComputerUseRequests;
     const peerThreadRelay = yield* PeerThreadRelay.PeerThreadRelay;
     const peerClientPairing = yield* PeerClientPairing.PeerClientPairing;
     const sql = yield* SqlClient.SqlClient;
@@ -3874,7 +3898,13 @@ export const layer = Layer.unwrap(
               Layer.provide(Layer.succeed(PeerLinks.PeerLinks, peerLinks)),
               Layer.provide(Layer.succeed(RelayConnector.RelayConnector, relayConnector)),
               Layer.provide(Layer.succeed(RelayAccount.RelayAccount, relayAccount)),
-              Layer.provide(Layer.succeed(PeerLinkRequests.PeerLinkRequests, peerLinkRequests)),
+              Layer.provide(
+                Layer.mergeAll(
+                  Layer.succeed(PeerLinkRequests.PeerLinkRequests, peerLinkRequests),
+                  Layer.succeed(ComputerUseService.ComputerUseService, computerUseService),
+                  Layer.succeed(ComputerUseRequests.ComputerUseRequests, computerUseRequests),
+                ),
+              ),
               Layer.provide(Layer.succeed(PeerThreadRelay.PeerThreadRelay, peerThreadRelay)),
               Layer.provide(Layer.succeed(PeerClientPairing.PeerClientPairing, peerClientPairing)),
               Layer.provide(

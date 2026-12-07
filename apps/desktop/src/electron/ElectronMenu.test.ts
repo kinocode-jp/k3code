@@ -42,4 +42,34 @@ describe("ElectronMenu", () => {
       assert.equal(submenu[0]!.label, "C &&&& D");
     }).pipe(Effect.provideService(HostProcess.Platform, "win32")),
   );
+
+  it.effect("shows an item's detail as its native tooltip on macOS, not in the label", () =>
+    Effect.gen(function* () {
+      const electronMenu = yield* ElectronMenu.make;
+      yield* electronMenu.showContextMenu({
+        window: { webContents: { getZoomFactor: () => 1 } } as Electron.BrowserWindow,
+        items: [{ id: "continue", label: "Continue in new thread", detail: "Fewer tokens" }],
+        position: Option.none(),
+        source: Option.none(),
+      });
+
+      assert.equal(menu.template[0]!.label, "Continue in new thread");
+      assert.equal(menu.template[0]!.toolTip, "Fewer tokens");
+    }).pipe(Effect.provideService(HostProcess.Platform, "darwin")),
+  );
+
+  it.effect("folds an item's detail into its label where there is no native tooltip", () =>
+    Effect.gen(function* () {
+      const electronMenu = yield* ElectronMenu.make;
+      yield* electronMenu.showContextMenu({
+        window: { webContents: { getZoomFactor: () => 1 } } as Electron.BrowserWindow,
+        items: [{ id: "continue", label: "Continue in new thread", detail: "Fewer tokens" }],
+        position: Option.none(),
+        source: Option.none(),
+      });
+
+      assert.equal(menu.template[0]!.label, "Continue in new thread (Fewer tokens)");
+      assert.equal(menu.template[0]!.toolTip, undefined);
+    }).pipe(Effect.provideService(HostProcess.Platform, "win32")),
+  );
 });
