@@ -427,6 +427,168 @@ function BranchNamingSettings(props: {
   );
 }
 
+type SpendLimitField = "perSessionUsd" | "perDayUsd" | "perMonthUsd";
+
+function SpendLimitsSettings(props: {
+  readonly scopeKey: string;
+  readonly perSessionUsd: number | null | "mixed";
+  readonly perDayUsd: number | null | "mixed";
+  readonly perMonthUsd: number | null | "mixed";
+  readonly disabled: boolean;
+  readonly onChange: (patch: ServerSettingsPatch) => void;
+}) {
+  const theme = useTheme();
+  const m = useMessages();
+  const saved: Record<SpendLimitField, number | null | "mixed"> = {
+    perSessionUsd: props.perSessionUsd,
+    perDayUsd: props.perDayUsd,
+    perMonthUsd: props.perMonthUsd,
+  };
+  const drafts = useRef<
+    Partial<Record<SpendLimitField, { text: string; over: number | null | "mixed" }>>
+  >({});
+  const onChangeRef = useRef(props.onChange);
+  const savedRef = useRef(saved);
+  useEffect(() => {
+    onChangeRef.current = props.onChange;
+    savedRef.current = saved;
+  });
+
+  const [dirtyFields, setDirtyFields] = useState<Partial<Record<SpendLimitField, boolean>>>({});
+
+  const parseDraft = (text: string): number | null | "invalid" => {
+    const trimmed = text.trim();
+    if (trimmed === "") return null;
+    const parsed = Number(trimmed);
+    return Number.isFinite(parsed) && parsed > 0 ? Math.round(parsed * 100) / 100 : "invalid";
+  };
+
+  const edit = (field: SpendLimitField, text: string) => {
+    const base = savedRef.current[field];
+    drafts.current[field] = { text, over: base };
+    const parsed = parseDraft(text);
+    const dirty = parsed !== "invalid" && parsed !== base;
+    setDirtyFields((current) => ({ ...current, [field]: dirty }));
+  };
+
+  const flushAll = () => {
+    const patch: Partial<Record<SpendLimitField, number | null>> = {};
+    for (const field of ["perSessionUsd", "perDayUsd", "perMonthUsd"] as const) {
+      const draft = drafts.current[field];
+      delete drafts.current[field];
+      if (draft === undefined || draft.over !== savedRef.current[field]) continue;
+      const parsed = parseDraft(draft.text);
+      if (parsed === "invalid" || parsed === savedRef.current[field]) continue;
+      patch[field] = parsed;
+    }
+    setDirtyFields({});
+    if (Object.keys(patch).length > 0) {
+      onChangeRef.current({ spendLimits: patch });
+    }
+  };
+
+  useEffect(
+    () => () => {
+      const patch: Partial<Record<SpendLimitField, number | null>> = {};
+      for (const field of ["perSessionUsd", "perDayUsd", "perMonthUsd"] as const) {
+        const draft = drafts.current[field];
+        delete drafts.current[field];
+        if (draft === undefined || draft.over !== savedRef.current[field]) continue;
+        const trimmed = draft.text.trim();
+        const parsed =
+          trimmed === ""
+            ? null
+            : (() => {
+                const n = Number(trimmed);
+                return Number.isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : "invalid";
+              })();
+        if (parsed === "invalid" || parsed === savedRef.current[field]) continue;
+        patch[field] = parsed;
+      }
+      if (Object.keys(patch).length > 0) {
+        onChangeRef.current({ spendLimits: patch });
+      }
+    },
+    [drafts, onChangeRef, savedRef],
+  );
+
+  const hasDirty =
+    dirtyFields.perSessionUsd === true ||
+    dirtyFields.perDayUsd === true ||
+    dirtyFields.perMonthUsd === true;
+
+  return (
+    <GroupedSection title={m(msg("Spend limits"))}>
+      {(
+        [
+          ["perSessionUsd", m(msg("Per-session limit ($ USD)"))],
+          ["perDayUsd", m(msg("Per-day limit ($ USD)"))],
+          ["perMonthUsd", m(msg("Per-month limit ($ USD)"))],
+        ] as const
+      ).map(([field, label]) => {
+        const limitValue = saved[field];
+        const placeholder = limitValue === "mixed" ? m(msg("Mixed")) : m(msg("Off"));
+        const defaultValue =
+          limitValue === null || limitValue === "mixed" ? "" : String(limitValue);
+        return (
+          <View
+            key={field}
+            layout={{
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 12,
+              minHeight: 52,
+              paddingLeft: 18,
+              paddingRight: 18,
+              paddingTop: 8,
+              paddingBottom: 8,
+            }}
+          >
+            <Text fontSize={16} color={theme.foreground} layout={{ flex: 1 }}>
+              {label}
+            </Text>
+            <View
+              layout={{
+                paddingLeft: 10,
+                paddingRight: 10,
+                paddingTop: 4,
+                paddingBottom: 4,
+              }}
+              style={{ background: theme.inputBackground, cornerRadius: 10 }}
+            >
+              <TextInput
+                key={`${field}:${props.scopeKey}:${String(limitValue)}`}
+                defaultValue={defaultValue}
+                placeholder={placeholder}
+                onTextChanged={(change) => edit(field, change.text)}
+                onBeforeTextChange={(e) => (props.disabled ? e.text : e.proposedText)}
+                layout={{ minHeight: 32, width: 84 }}
+              />
+            </View>
+          </View>
+        );
+      })}
+      {hasDirty ? (
+        <View
+          layout={{
+            alignItems: "flex-end",
+            paddingLeft: 18,
+            paddingRight: 18,
+            paddingBottom: 12,
+          }}
+        >
+          <Button
+            label={m(msg("Save"))}
+            tone="secondary"
+            disabled={props.disabled}
+            onPress={flushAll}
+          />
+        </View>
+      ) : null}
+    </GroupedSection>
+  );
+}
+
 export function ServerSettingsScreen() {
   const { page } = useRoute().params as SettingsRoutes["ServerSettings"];
   const navigation = useNavigation<StackNavigationProp<SettingsRoutes>>();
@@ -738,68 +900,40 @@ export function ServerSettingsScreen() {
                 )}
               </GroupedSection>
             ) : null}
-            <GroupedSection title={m(msg("Spend limits"))}>
-              {(
-                [
-                  ["perSessionUsd", m(msg("Per-session limit ($ USD)"))],
-                  ["perDayUsd", m(msg("Per-day limit ($ USD)"))],
-                  ["perMonthUsd", m(msg("Per-month limit ($ USD)"))],
-                ] as const
-              ).map(([field, label]) => {
-                const limitValue = uniform("spendLimits")?.[field];
-                return (
-                  <View
-                    key={field}
-                    layout={{
-                      flexDirection: "row",
-                      alignItems: "center",
-                      gap: 12,
-                      minHeight: 52,
-                      paddingLeft: 18,
-                      paddingRight: 18,
-                      paddingTop: 8,
-                      paddingBottom: 8,
-                    }}
-                  >
-                    <Text fontSize={16} color={theme.foreground} layout={{ flex: 1 }}>
-                      {label}
-                    </Text>
-                    <View
-                      layout={{
-                        paddingLeft: 10,
-                        paddingRight: 10,
-                        paddingTop: 4,
-                        paddingBottom: 4,
-                      }}
-                      style={{ background: theme.inputBackground, cornerRadius: 10 }}
-                    >
-                      <TextInput
-                        key={`${field}:${limitValue ?? ""}`}
-                        defaultValue={
-                          limitValue === null || limitValue === undefined ? "" : String(limitValue)
-                        }
-                        placeholder={m(msg("Off"))}
-                        onTextChanged={(change) => {
-                          const trimmed = change.text.trim();
-                          if (trimmed === "") {
-                            write({ spendLimits: { [field]: null } });
-                            return;
-                          }
-                          const parsed = Number(trimmed);
-                          if (Number.isFinite(parsed) && parsed > 0) {
-                            write({ spendLimits: { [field]: Math.round(parsed * 100) / 100 } });
-                          }
-                        }}
-                        onBeforeTextChange={(e) =>
-                          disabledFor("spendLimits") ? e.text : e.proposedText
-                        }
-                        layout={{ minHeight: 32, width: 84 }}
-                      />
-                    </View>
-                  </View>
-                );
-              })}
-            </GroupedSection>
+            <SpendLimitsSettings
+              scopeKey={targets
+                .map((target) => `${target.environment.environmentId}:${target.projectId ?? ""}`)
+                .join("|")}
+              perSessionUsd={
+                targets.every(
+                  (target) =>
+                    target.settings.spendLimits.perSessionUsd ===
+                    targets[0]?.settings.spendLimits.perSessionUsd,
+                )
+                  ? (targets[0]?.settings.spendLimits.perSessionUsd ?? null)
+                  : "mixed"
+              }
+              perDayUsd={
+                targets.every(
+                  (target) =>
+                    target.settings.spendLimits.perDayUsd ===
+                    targets[0]?.settings.spendLimits.perDayUsd,
+                )
+                  ? (targets[0]?.settings.spendLimits.perDayUsd ?? null)
+                  : "mixed"
+              }
+              perMonthUsd={
+                targets.every(
+                  (target) =>
+                    target.settings.spendLimits.perMonthUsd ===
+                    targets[0]?.settings.spendLimits.perMonthUsd,
+                )
+                  ? (targets[0]?.settings.spendLimits.perMonthUsd ?? null)
+                  : "mixed"
+              }
+              disabled={disabledFor("spendLimits")}
+              onChange={(patch) => write(patch)}
+            />
             {autoSettleRef !== null ? (
               <GroupedSection title={m(msg("Auto-settle"))}>
                 <ToggleRow

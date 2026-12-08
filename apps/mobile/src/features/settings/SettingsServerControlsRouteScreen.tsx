@@ -72,8 +72,9 @@ const PAGE_PROJECT_KEYS: Record<SettingsPage, readonly ProjectScopedServerSettin
     "sidebarAutoSettleOnMerge",
     "sidebarAutoSettleOnClose",
     "sidebarAutoSettleAfterDays",
+    "spendLimits",
   ],
-  "source-control": ["defaultAutoPull", "removeAgentCreditsOnMerge"],
+  "source-control": ["defaultAutoPull", "removeAgentCreditsOnMerge", "reviewGuideVerify"],
   worktrees: [
     "newWorktreesStartFromOrigin",
     "worktreeSubmodules",

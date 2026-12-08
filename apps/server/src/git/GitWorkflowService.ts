@@ -34,6 +34,7 @@ import {
 import * as Path from "effect/Path";
 
 import { trimAsciiWhitespace } from "@t3tools/contracts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as GitManager from "./GitManager.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as VcsDriverRegistry from "../vcs/VcsDriverRegistry.ts";
@@ -786,17 +787,26 @@ export const make = Effect.gen(function* () {
         }
       }
 
-      const normalizedActive = new Set(
-        Array.from(input.activeWorktreePaths, (entry) => path.resolve(entry).toLowerCase()),
-      );
+      const hostPlatform = yield* HostProcess.Platform;
+      const normalizePathKey = (entry: string) => {
+        const resolved = path.resolve(entry);
+        return hostPlatform === "win32" ? resolved.toLowerCase() : resolved;
+      };
+      const mainRootKey = normalizePathKey(mainRoot);
+      const normalizedActive = new Set(Array.from(input.activeWorktreePaths, normalizePathKey));
       const removed: Array<WorktreeCleanupCandidate> = [];
       const kept: Array<WorktreeKeptCandidate> = [];
 
       for (const wt of worktrees) {
         const resolvedWt = path.resolve(wt.path);
-        if (resolvedWt.toLowerCase() === mainRoot.toLowerCase()) continue;
-        if (normalizedActive.has(resolvedWt.toLowerCase())) {
-          kept.push({ worktreePath: wt.path, branch: wt.branch, reason: "Active thread run" });
+        const resolvedKey = normalizePathKey(resolvedWt);
+        if (resolvedKey === mainRootKey) continue;
+        if (normalizedActive.has(resolvedKey)) {
+          kept.push({
+            worktreePath: wt.path,
+            branch: wt.branch,
+            reason: "Attached to open thread",
+          });
           continue;
         }
         const wtExists = yield* fileSystem

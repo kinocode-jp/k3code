@@ -58,8 +58,11 @@ export const verifyReviewGuideAttention = Effect.fn("review.verifyReviewGuideAtt
     readonly textGeneration: TextGeneration.TextGeneration["Service"];
     readonly fileSystem: FileSystem.FileSystem;
     readonly pathService: Path.Path;
+    readonly readExcerptSnippet?: (
+      excerpt: PullRequestReviewGuideStop["excerpts"][number],
+    ) => Effect.Effect<string>;
   }) {
-    const { textGeneration, fileSystem, pathService } = input;
+    const { textGeneration, fileSystem, pathService, readExcerptSnippet } = input;
 
     const flagged = input.stops
       .map((stop, stopIndex) => ({ stop, stopIndex }))
@@ -78,14 +81,16 @@ export const verifyReviewGuideAttention = Effect.fn("review.verifyReviewGuideAtt
         const targetExcerpt = stop.excerpts[0];
         const snippet =
           targetExcerpt !== undefined
-            ? yield* readBoundedSnippet(
-                fileSystem,
-                pathService,
-                input.cwd,
-                targetExcerpt.path,
-                targetExcerpt.start,
-                targetExcerpt.end,
-              )
+            ? yield* readExcerptSnippet !== undefined
+                ? readExcerptSnippet(targetExcerpt)
+                : readBoundedSnippet(
+                    fileSystem,
+                    pathService,
+                    input.cwd,
+                    targetExcerpt.path,
+                    targetExcerpt.start,
+                    targetExcerpt.end,
+                  )
             : `Files: ${stop.files.map((file) => file.path).join(", ")}`;
         return [
           `[${stopIndex}] Stop: ${stop.title}`,

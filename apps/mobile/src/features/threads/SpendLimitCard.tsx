@@ -5,7 +5,7 @@ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell
 import type { EnvironmentId } from "@t3tools/contracts";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { T, useGT } from "gt-react-native";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Pressable, View } from "react-native";
 
 import { AppText as Text } from "../../components/ui/AppText";
@@ -46,6 +46,27 @@ export function SpendLimitCard({
         })
       : null,
   );
+  const threadScopePrefix = hasAnyLimit ? `${environmentId}:${thread.id}:` : null;
+  const spendRefreshKey =
+    threadScopePrefix !== null
+      ? `${threadScopePrefix}${thread.latestRun?.completedAt ?? ""}:${thread.runtime?.activeRunId ?? ""}`
+      : null;
+  const lastSpendRefreshKeyRef = useRef<string | null>(spendRefreshKey);
+  const { refresh } = query;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- refreshes cached thread spend RPC query when a turn completes or active run clears
+  useEffect(() => {
+    const previous = lastSpendRefreshKeyRef.current;
+    lastSpendRefreshKeyRef.current = spendRefreshKey;
+    if (
+      threadScopePrefix !== null &&
+      spendRefreshKey !== null &&
+      previous !== null &&
+      previous.startsWith(threadScopePrefix) &&
+      previous !== spendRefreshKey
+    ) {
+      refresh();
+    }
+  }, [spendRefreshKey, threadScopePrefix, refresh]);
 
   const statusData = query.data;
   if (!statusData || statusData.status === "ok") return null;

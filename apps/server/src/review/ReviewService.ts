@@ -174,27 +174,76 @@ export const make = Effect.gen(function* () {
         detail: "Reverting diff hunks requires a Git repository.",
       });
     }
-    if (!input.patch.includes("@@ ") || input.patch.includes("\0")) {
+    const normalizedPatchLines = input.patch.replaceAll("\r\n", "\n").split("\n");
+    if (normalizedPatchLines.at(-1) === "") {
+      normalizedPatchLines.pop();
+    }
+    const validPatch =
+      !input.patch.includes("\0") &&
+      normalizedPatchLines.length >= 2 &&
+      normalizedPatchLines[0]!.startsWith("@@ ") &&
+      normalizedPatchLines.every((line, idx) =>
+        idx === 0
+          ? line.startsWith("@@ ")
+          : line.startsWith("+") ||
+            line.startsWith("-") ||
+            line.startsWith(" ") ||
+            line.startsWith("\\") ||
+            line.startsWith("@@ "),
+      );
+    if (!validPatch) {
       return yield* new CodeReviewError({
         operation: "revertDiffHunk",
-        detail: "Patch must contain a valid unified diff hunk.",
+        detail: "Patch must contain only valid unified diff hunk lines starting with @@.",
       });
     }
-    const fullPatch = input.patch.startsWith("diff --git ")
-      ? input.patch.endsWith("\n")
-        ? input.patch
-        : `${input.patch}\n`
-      : [
-          `diff --git a/${normalizedRel} b/${normalizedRel}`,
-          `--- a/${normalizedRel}`,
-          `+++ b/${normalizedRel}`,
-          input.patch.endsWith("\n") ? input.patch : `${input.patch}\n`,
-        ].join("\n");
+
+    const realCwd = yield* canonicalizePath(input.cwd);
+    const repoTopResult = yield* git
+      .execute({
+        operation: "ReviewService.revertDiffHunk.topLevel",
+        cwd: realCwd,
+        args: ["rev-parse", "--show-toplevel"],
+        allowNonZeroExit: true,
+      })
+      .pipe(Effect.map((result) => (result.exitCode === 0 ? result.stdout.trim() : "")));
+    const realRepoRoot = yield* canonicalizePath(repoTopResult || realCwd);
+    const targetResolved = path.resolve(realCwd, normalizedRel);
+    const realParent = yield* canonicalizePath(path.dirname(targetResolved));
+    const realTarget = yield* canonicalizePath(targetResolved);
+    if (
+      !KnownWorkspaces.isWithinRoot(path, realCwd, realRepoRoot) ||
+      !KnownWorkspaces.isWithinRoot(path, targetResolved, realCwd) ||
+      targetResolved === realCwd ||
+      !KnownWorkspaces.isWithinRoot(path, realParent, realCwd) ||
+      !KnownWorkspaces.isWithinRoot(path, realTarget, realCwd) ||
+      !KnownWorkspaces.isWithinRoot(path, realTarget, realRepoRoot)
+    ) {
+      return yield* new CodeReviewError({
+        operation: "revertDiffHunk",
+        detail: "Hunk path resolves outside the repository workspace.",
+      });
+    }
+    const canonicalTarget = path.join(realParent, path.basename(targetResolved));
+    const repoRel = path.relative(realRepoRoot, canonicalTarget).replaceAll("\\", "/");
+    if (repoRel.length === 0 || repoRel.startsWith("..") || path.isAbsolute(repoRel)) {
+      return yield* new CodeReviewError({
+        operation: "revertDiffHunk",
+        detail: "Hunk path must resolve inside the Git repository root.",
+      });
+    }
+
+    const fullPatch = [
+      `diff --git a/${repoRel} b/${repoRel}`,
+      `--- a/${repoRel}`,
+      `+++ b/${repoRel}`,
+      `${normalizedPatchLines.join("\n")}\n`,
+    ].join("\n");
 
     const check = yield* git.execute({
       operation: "ReviewService.revertDiffHunk.check",
-      cwd: input.cwd,
-      args: ["apply", "--check", "--reverse", "--whitespace=nowarn", "-"],
+      cwd: realRepoRoot,
+      args: ["apply", "--check", "--reverse", "--whitespace=nowarn", `--include=${repoRel}`, "-"],
       stdin: fullPatch,
       allowNonZeroExit: true,
     });
@@ -209,8 +258,8 @@ export const make = Effect.gen(function* () {
 
     yield* git.execute({
       operation: "ReviewService.revertDiffHunk.apply",
-      cwd: input.cwd,
-      args: ["apply", "--reverse", "--whitespace=nowarn", "-"],
+      cwd: realRepoRoot,
+      args: ["apply", "--reverse", "--whitespace=nowarn", `--include=${repoRel}`, "-"],
       stdin: fullPatch,
     });
 

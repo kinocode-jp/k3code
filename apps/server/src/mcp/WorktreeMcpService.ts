@@ -33,6 +33,7 @@ import * as ThreadManagementService from "../orchestration-v2/ThreadManagementSe
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as VcsStatusBroadcaster from "../vcs/VcsStatusBroadcaster.ts";
 import * as TaskFolders from "../workspace/TaskFolders.ts";
 import type { McpInvocationScope, McpThreadInvocationScope } from "./McpInvocationContext.ts";
@@ -659,6 +660,37 @@ const make = Effect.gen(function* () {
     } satisfies WorktreeMcpMergeBackResult;
   });
 
+  const authorizeThreadMutation = Effect.fnUntraced(function* (
+    callerScope: McpInvocationScope,
+    targetThreadId: ThreadId,
+  ) {
+    if (callerScope.thread === undefined) {
+      return { _tag: "all" } as GitVcsDriver.RepositoryHooksPolicy;
+    }
+    const caller = yield* loadThreadById(callerScope.thread.threadId);
+    if (caller.thread.interactionMode !== "default") {
+      return yield* failure(
+        "capability_denied",
+        "Plan-mode threads cannot merge worktrees or remove worktrees from disk.",
+      );
+    }
+    if (targetThreadId !== caller.thread.id) {
+      const target = yield* loadThreadById(targetThreadId);
+      if (
+        target.thread.lineage.rootThreadId !== caller.thread.lineage.rootThreadId ||
+        target.thread.projectId !== caller.thread.projectId
+      ) {
+        return yield* failure(
+          "capability_denied",
+          "Threads can only merge or clean up worktrees within their own thread lineage and project.",
+        );
+      }
+    }
+    return (
+      caller.thread.runtimeMode === "full-access" ? { _tag: "all" } : { _tag: "none" }
+    ) as GitVcsDriver.RepositoryHooksPolicy;
+  });
+
   const mergeBack: WorktreeMcpService["Service"]["mergeBack"] = Effect.fn(
     "WorktreeMcpService.mergeBack",
   )(function* (callerScope, input) {
@@ -670,7 +702,10 @@ const make = Effect.gen(function* () {
         "Pass `threadId` when calling `t3_worktree_merge_back` from outside a thread.",
       );
     }
-    return yield* mergeBackForThread({ ...input, threadId });
+    const hooksPolicy = yield* authorizeThreadMutation(callerScope, threadId);
+    return yield* mergeBackForThread({ ...input, threadId }).pipe(
+      Effect.provideService(GitVcsDriver.RepositoryHooks, hooksPolicy),
+    );
   });
 
   const cleanupEmptyForThread: WorktreeMcpService["Service"]["cleanupEmptyForThread"] = Effect.fn(
@@ -689,7 +724,7 @@ const make = Effect.gen(function* () {
       .pipe(Effect.orElseSucceed(() => null));
     const activeWorktreePaths = new Set<string>(
       (snapshot?.threads ?? [])
-        .filter((thread) => thread.activeRunId !== null && thread.worktreePath !== null)
+        .filter((thread) => thread.archivedAt === null && thread.worktreePath !== null)
         .map((thread) => thread.worktreePath!),
     );
     const result = yield* gitWorkflow
@@ -714,7 +749,10 @@ const make = Effect.gen(function* () {
         "Pass `threadId` when calling `t3_worktree_cleanup_empty` from outside a thread.",
       );
     }
-    return yield* cleanupEmptyForThread({ ...input, threadId });
+    const hooksPolicy = yield* authorizeThreadMutation(callerScope, threadId);
+    return yield* cleanupEmptyForThread({ ...input, threadId }).pipe(
+      Effect.provideService(GitVcsDriver.RepositoryHooks, hooksPolicy),
+    );
   });
 
   return WorktreeMcpService.of({

@@ -6,6 +6,7 @@ import type {
   RunCodeReviewResult,
   ThreadId,
 } from "@t3tools/contracts";
+import { useAtomValue } from "@effect/atom-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { BookOpenIcon, ShieldCheckIcon, Trash2Icon, XIcon } from "lucide-react";
@@ -81,6 +82,16 @@ export function LocalReviewToolsHeaderButtons({
   const generateLocalGuide = useAtomCommand(reviewEnvironment.generateLocalGuide);
   const mergeWorktreeBack = useAtomCommand(gitEnvironment.mergeWorktreeBack);
   const cleanupEmptyWorktrees = useAtomCommand(gitEnvironment.cleanupEmptyWorktrees);
+  const canRunReview = useAtomValue(reviewEnvironment.runCodeReview.permissionAtom(environmentId));
+  const canGenerateGuide = useAtomValue(
+    reviewEnvironment.generateLocalGuide.permissionAtom(environmentId),
+  );
+  const canMergeWorktree = useAtomValue(
+    gitEnvironment.mergeWorktreeBack.permissionAtom(environmentId),
+  );
+  const canCleanupWorktrees = useAtomValue(
+    gitEnvironment.cleanupEmptyWorktrees.permissionAtom(environmentId),
+  );
   const [reviewPending, setReviewPending] = useState(false);
   const [guidePending, setGuidePending] = useState(false);
   const [mergeConfirmOpen, setMergeConfirmOpen] = useState(false);
@@ -221,6 +232,11 @@ export function LocalReviewToolsHeaderButtons({
   };
 
   const isBusy = reviewPending || guidePending || isRunningReview || isRunningGuide;
+  const canShowWorktreeTools =
+    isWorktreeThread && threadId !== null && (canMergeWorktree || canCleanupWorktrees);
+  if (!canRunReview && !canGenerateGuide && !canShowWorktreeTools) {
+    return null;
+  }
 
   return (
     <>
@@ -243,30 +259,38 @@ export function LocalReviewToolsHeaderButtons({
           <ShieldCheckIcon className={isBusy ? "size-3.5 opacity-60" : "size-3.5"} aria-hidden />
         </SharedTooltipTrigger>
         <DropdownMenuContent align="end">
-          <DropdownMenuItem disabled={reviewPending || isRunningReview} onClick={handleRunReview}>
-            <ShieldCheckIcon className="size-3.5" aria-hidden />
-            <span>{reviewPending ? <T>Reviewing…</T> : <T>AI review</T>}</span>
-          </DropdownMenuItem>
-          <DropdownMenuItem disabled={guidePending || isRunningGuide} onClick={handleRunGuide}>
-            <BookOpenIcon className="size-3.5" aria-hidden />
-            <span>{guidePending ? <T>Guiding…</T> : <T>Walkthrough</T>}</span>
-          </DropdownMenuItem>
-          {isWorktreeThread && threadId !== null ? (
+          {canRunReview ? (
+            <DropdownMenuItem disabled={reviewPending || isRunningReview} onClick={handleRunReview}>
+              <ShieldCheckIcon className="size-3.5" aria-hidden />
+              <span>{reviewPending ? <T>Reviewing…</T> : <T>AI review</T>}</span>
+            </DropdownMenuItem>
+          ) : null}
+          {canGenerateGuide ? (
+            <DropdownMenuItem disabled={guidePending || isRunningGuide} onClick={handleRunGuide}>
+              <BookOpenIcon className="size-3.5" aria-hidden />
+              <span>{guidePending ? <T>Guiding…</T> : <T>Walkthrough</T>}</span>
+            </DropdownMenuItem>
+          ) : null}
+          {canShowWorktreeTools ? (
             <>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem disabled={merging} onClick={() => setMergeConfirmOpen(true)}>
-                <PullRequestGlyph.merged className="size-3.5" aria-hidden />
-                <span>{merging ? <T>Merging…</T> : <T>Merge back</T>}</span>
-              </DropdownMenuItem>
-              <DropdownMenuItem disabled={cleaning} onClick={handleCleanupEmpty}>
-                <Trash2Icon className="size-3.5" aria-hidden />
-                <span>{cleaning ? <T>Cleaning…</T> : <T>Clean empty worktrees</T>}</span>
-              </DropdownMenuItem>
+              {canRunReview || canGenerateGuide ? <DropdownMenuSeparator /> : null}
+              {canMergeWorktree ? (
+                <DropdownMenuItem disabled={merging} onClick={() => setMergeConfirmOpen(true)}>
+                  <PullRequestGlyph.merged className="size-3.5" aria-hidden />
+                  <span>{merging ? <T>Merging…</T> : <T>Merge back</T>}</span>
+                </DropdownMenuItem>
+              ) : null}
+              {canCleanupWorktrees ? (
+                <DropdownMenuItem disabled={cleaning} onClick={handleCleanupEmpty}>
+                  <Trash2Icon className="size-3.5" aria-hidden />
+                  <span>{cleaning ? <T>Cleaning…</T> : <T>Clean empty worktrees</T>}</span>
+                </DropdownMenuItem>
+              ) : null}
             </>
           ) : null}
         </DropdownMenuContent>
       </DropdownMenu>
-      {isWorktreeThread && threadId !== null ? (
+      {canShowWorktreeTools && canMergeWorktree ? (
         <AlertDialog open={mergeConfirmOpen} onOpenChange={setMergeConfirmOpen}>
           <AlertDialogPopup>
             <AlertDialogHeader>

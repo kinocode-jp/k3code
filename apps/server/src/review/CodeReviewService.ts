@@ -4,6 +4,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
@@ -164,64 +165,96 @@ export const make = Effect.gen(function* () {
     }
 
     const headRef = input.headRef ?? "HEAD";
-    const resolvedHeadSha = yield* git
+    const resolvedHeadResult = yield* git
       .execute({
         operation: `${input.operation}.revParseHead`,
         cwd: input.cwd,
-        args: ["rev-parse", headRef],
+        args: ["rev-parse", "--verify", "--end-of-options", `${headRef}^{commit}`],
       })
       .pipe(
-        Effect.map((result) => result.stdout.trim() || headRef),
-        Effect.orElseSucceed(() => "HEAD"),
+        Effect.map((result) => result.stdout.trim()),
+        Effect.option,
       );
 
     if (input.mode === "working-tree") {
+      const resolvedHeadSha = Option.getOrElse(resolvedHeadResult, () => "HEAD");
       const hasHead = resolvedHeadSha !== "HEAD" && /^[0-9a-f]{7,64}$/i.test(resolvedHeadSha);
       return {
         rangeArgs: hasHead ? (["HEAD"] as const) : ([] as const),
         baseLabel: "HEAD",
         baseCommit: resolvedHeadSha,
         headSha: resolvedHeadSha,
+        headCommitForNew: null as string | null,
       };
     }
 
+    if (Option.isNone(resolvedHeadResult)) {
+      return yield* new CodeReviewError({
+        operation: input.operation,
+        detail: `Could not resolve head ref '${headRef}' to a valid commit.`,
+      });
+    }
+    const resolvedHeadSha = resolvedHeadResult.value;
+
     let baseRef = input.baseRef;
+    let resolvedBaseSha: string | undefined;
     if (!baseRef) {
       for (const candidate of ["origin/main", "main", "origin/master", "master"]) {
-        const exists = yield* git
+        const resolved = yield* git
           .execute({
             operation: `${input.operation}.checkBaseRef`,
             cwd: input.cwd,
-            args: ["rev-parse", "--verify", "--quiet", candidate],
+            args: ["rev-parse", "--verify", "--quiet", "--end-of-options", `${candidate}^{commit}`],
           })
           .pipe(
-            Effect.as(true),
-            Effect.orElseSucceed(() => false),
+            Effect.map((result) => result.stdout.trim()),
+            Effect.option,
           );
-        if (exists) {
+        if (Option.isSome(resolved)) {
           baseRef = candidate;
+          resolvedBaseSha = resolved.value;
           break;
         }
       }
       baseRef ??= "HEAD~1";
+    }
+    if (resolvedBaseSha === undefined) {
+      const resolved = yield* git
+        .execute({
+          operation: `${input.operation}.revParseBase`,
+          cwd: input.cwd,
+          args: ["rev-parse", "--verify", "--end-of-options", `${baseRef}^{commit}`],
+        })
+        .pipe(
+          Effect.map((result) => result.stdout.trim()),
+          Effect.option,
+        );
+      if (Option.isNone(resolved)) {
+        return yield* new CodeReviewError({
+          operation: input.operation,
+          detail: `Could not resolve base ref '${baseRef}' to a valid commit.`,
+        });
+      }
+      resolvedBaseSha = resolved.value;
     }
 
     const mergeBase = yield* git
       .execute({
         operation: `${input.operation}.mergeBase`,
         cwd: input.cwd,
-        args: ["merge-base", baseRef, headRef],
+        args: ["merge-base", resolvedBaseSha, resolvedHeadSha],
       })
       .pipe(
         Effect.map((result) => result.stdout.trim()),
-        Effect.orElseSucceed(() => baseRef),
+        Effect.orElseSucceed(() => resolvedBaseSha),
       );
 
     return {
-      rangeArgs: [`${mergeBase}...${headRef}`] as const,
+      rangeArgs: [`${mergeBase}...${resolvedHeadSha}`] as const,
       baseLabel: baseRef,
       baseCommit: mergeBase,
       headSha: resolvedHeadSha,
+      headCommitForNew: resolvedHeadSha as string | null,
     };
   });
 
@@ -269,6 +302,7 @@ export const make = Effect.gen(function* () {
   const readBoundedSnippet = (
     cwd: string,
     baseCommit: string,
+    headCommitForNew: string | null,
     relPath: string,
     side: "new" | "old",
     startLine: number,
@@ -289,17 +323,24 @@ export const make = Effect.gen(function* () {
         .join("\n")
         .slice(0, 3_500);
     };
-    if (side === "old") {
+    const commitRef =
+      side === "old" ? baseCommit : headCommitForNew !== null ? headCommitForNew : null;
+    if (commitRef !== null) {
       return git
         .execute({
-          operation: "CodeReviewService.readOldSnippet",
+          operation:
+            side === "old"
+              ? "CodeReviewService.readOldSnippet"
+              : "CodeReviewService.readHeadSnippet",
           cwd,
-          args: ["show", `${baseCommit}:${relPath.replaceAll("\\", "/")}`],
+          args: ["show", `${commitRef}:${relPath.replaceAll("\\", "/")}`],
           maxOutputBytes: 2 * 1024 * 1024,
         })
         .pipe(
           Effect.map((result) => formatSnippet(result.stdout)),
-          Effect.orElseSucceed(() => "(file unavailable at base ref)"),
+          Effect.orElseSucceed(() =>
+            side === "old" ? "(file unavailable at base ref)" : "(file unavailable at head ref)",
+          ),
         );
     }
     return fileSystem.readFileString(full).pipe(
@@ -436,6 +477,7 @@ export const make = Effect.gen(function* () {
         const snippet = yield* readBoundedSnippet(
           input.cwd,
           target.baseCommit,
+          target.headCommitForNew,
           finding.path,
           finding.side,
           finding.startLine,
@@ -577,6 +619,16 @@ export const make = Effect.gen(function* () {
           textGeneration,
           fileSystem,
           pathService,
+          readExcerptSnippet: (excerpt) =>
+            readBoundedSnippet(
+              input.cwd,
+              target.baseCommit,
+              target.headCommitForNew,
+              excerpt.path,
+              excerpt.side,
+              excerpt.start,
+              excerpt.end,
+            ),
         })
       : { stops: base.stops, verifyPassRan: false, droppedAttentionCount: 0 };
 

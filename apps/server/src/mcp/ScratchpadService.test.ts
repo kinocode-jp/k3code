@@ -89,4 +89,23 @@ describe("ScratchpadService", () => {
         expect(otherRoot.entries).toEqual([]);
       }).pipe(Effect.provide(makeHarness())),
   );
+
+  it.effect("serializes concurrent append writes so no lines are lost", () =>
+    Effect.gen(function* () {
+      const scratchpad = yield* ScratchpadService.ScratchpadService;
+      yield* Effect.forEach(
+        [1, 2, 3, 4],
+        (index) =>
+          scratchpad.write(makeScope(index % 2 === 0 ? childA1 : childA2), {
+            key: "log/concurrent",
+            content: `line-${index}`,
+            append: true,
+          }),
+        { concurrency: "unbounded" },
+      );
+      const readBack = yield* scratchpad.read(makeScope(rootA), { key: "log/concurrent" });
+      const lines = (readBack.entries[0]?.content ?? "").split("\n").toSorted();
+      expect(lines).toEqual(["line-1", "line-2", "line-3", "line-4"]);
+    }).pipe(Effect.provide(makeHarness())),
+  );
 });

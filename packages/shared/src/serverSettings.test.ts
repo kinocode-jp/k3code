@@ -304,7 +304,7 @@ describe("serverSettings helpers", () => {
     const on = settings(true);
     expect(resolveSourceControlWriterModelSelection(on, [], null)).toBe(selection);
     expect(resolveSpeechPostProcessingModelSelection(on, [])).toBe(selection);
-    expect(resolveReviewGuideModelSelection(on, [], null)).toBe(selection);
+    expect(resolveReviewGuideModelSelection(on, [], null)).toBe(on.textGenerationModelSelection);
     expect(
       resolveReviewGuideModelSelection(
         { ...on, sourceControlWriterModelSelection: null },

@@ -1,6 +1,5 @@
 import {
   CodeReviewError,
-  OrchestratorMcpEnvironmentTarget,
   OrchestratorMcpFailure,
   RunCodeReviewInput,
   RunCodeReviewResult,
@@ -27,7 +26,6 @@ const CodeReviewTool = Tool.make("t3_code_review", {
   description:
     "Run two-stage adversarial code review on the current thread's working tree or branch range diff and return verified findings only.",
   parameters: Schema.Struct({
-    environmentId: OrchestratorMcpEnvironmentTarget,
     threadId: Schema.optional(ThreadId),
     mode: RunCodeReviewInput.fields.mode,
     baseRef: RunCodeReviewInput.fields.baseRef,

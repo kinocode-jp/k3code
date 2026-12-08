@@ -359,7 +359,7 @@ workflow(
 );
 `;
 
-const SHARDED_WORKTREE_FILE = `const { workflow, step, agent } = T3;
+const SHARDED_WORKTREE_FILE = `const { workflow, agent } = T3;
 
 workflow(
   "worktree-shard",
@@ -377,21 +377,19 @@ workflow(
     }),
   },
   Effect.fn(function* (input) {
-    yield* step("run-shards", () =>
-      Effect.forEach(
-        input.shards,
-        (shard) =>
-          agent(\`shard-\${shard.id}\`, {
-            project: input.project,
-            workspaceStrategy: { type: "worktree", branch: shard.branch },
-            brief: [
-              shard.brief,
-              "Record progress with t3_scratchpad_write and inspect peers via t3_scratchpad_read.",
-              "When clean, merge back via t3_worktree_merge_back.",
-            ].join("\\n"),
-          }),
-        { concurrency: 3 },
-      ),
+    yield* Effect.forEach(
+      input.shards,
+      (shard) =>
+        agent(\`shard-\${shard.id}\`, {
+          project: input.project,
+          workspace: { type: "worktree", baseRef: "HEAD", branch: shard.branch },
+          brief: [
+            shard.brief,
+            "Record progress with t3_scratchpad_write and inspect peers via t3_scratchpad_read.",
+            "When clean, merge back via t3_worktree_merge_back.",
+          ].join("\\n"),
+        }),
+      { concurrency: 3 },
     );
   }),
 );

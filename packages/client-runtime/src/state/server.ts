@@ -1277,7 +1277,9 @@ export function createServerEnvironmentAtoms<R, E>(
   const configScheduler = createAtomCommandScheduler();
   const updateScheduler = createAtomCommandScheduler();
   const forcedFreshUsageEnvironments = new Set<EnvironmentId>();
-  const threadSpendRefreshCounts = Atom.family((_key: string) => Atom.make(0).pipe(Atom.keepAlive));
+  const threadSpendRefreshCounts = Atom.family((_key: string) =>
+    Atom.make(0).pipe(Atom.setIdleTTL(5 * 60_000)),
+  );
   const configConcurrency = {
     mode: "serial" as const,
     key: ({ environmentId }: { readonly environmentId: string }) => environmentId,

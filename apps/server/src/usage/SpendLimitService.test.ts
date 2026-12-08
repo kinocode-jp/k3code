@@ -21,6 +21,7 @@ function makeHarness(input: {
   readonly globalPerDayUsd?: number | null;
   readonly projectPerSessionUsd?: number | null;
   readonly inputTokens: number;
+  readonly cachedInputTokens?: number;
   readonly outputTokens: number;
   readonly dayCostUsd?: number;
 }) {
@@ -56,6 +57,9 @@ function makeHarness(input: {
         turnTokenUsage: {
           models: ["claude-sonnet-4-6"],
           inputTokens: input.inputTokens,
+          ...(input.cachedInputTokens !== undefined
+            ? { cachedInputTokens: input.cachedInputTokens }
+            : {}),
           outputTokens: input.outputTokens,
         },
       },
@@ -170,6 +174,26 @@ describe("SpendLimitService", () => {
           inputTokens: 1_000,
           outputTokens: 0,
           dayCostUsd: 55,
+        }),
+      ),
+    ),
+  );
+
+  it.effect("does not double-count cached input tokens when pricing session spend", () =>
+    Effect.gen(function* () {
+      const spend = yield* SpendLimitService.SpendLimitService;
+      const status = yield* spend.getThreadSpendStatus({ threadId });
+      // 4,000 total input with 3,000 cached ($0/tok cache read) -> only 1,000 uncached billed ($1.00).
+      expect(status.sessionSpentUsd).toBeCloseTo(1.0, 4);
+      expect(status.status).toBe("ok");
+      yield* spend.assertAllowedForProject(projectId);
+    }).pipe(
+      Effect.provide(
+        makeHarness({
+          globalPerSessionUsd: 2,
+          inputTokens: 4_000,
+          cachedInputTokens: 3_000,
+          outputTokens: 0,
         }),
       ),
     ),

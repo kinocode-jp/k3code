@@ -81,14 +81,27 @@ const make = Effect.gen(function* () {
       );
     }
     const target = caller !== null && caller.id === targetId ? caller : yield* loadShell(targetId);
-    if (caller !== null && target.lineage.rootThreadId !== caller.lineage.rootThreadId) {
+    const sameWorkflowRun =
+      caller !== null &&
+      caller.workflowRun !== undefined &&
+      target.workflowRun !== undefined &&
+      caller.workflowRun.runId === target.workflowRun.runId;
+    if (
+      caller !== null &&
+      target.lineage.rootThreadId !== caller.lineage.rootThreadId &&
+      !sameWorkflowRun
+    ) {
       return yield* failure(
         "capability_denied",
-        "A thread can only access the scratchpad of its own thread lineage.",
+        "A thread can only access the scratchpad of its own thread lineage or workflow run.",
       );
     }
+    const scopeThreadId =
+      target.workflowRun !== undefined
+        ? ThreadId.make(`workflow:${target.workflowRun.runId}`)
+        : target.lineage.rootThreadId;
     return {
-      scopeThreadId: target.lineage.rootThreadId,
+      scopeThreadId,
       actorThreadId: caller?.id ?? target.id,
     };
   });
@@ -100,56 +113,62 @@ const make = Effect.gen(function* () {
         DateTime.makeUnsafe(yield* Clock.currentTimeMillis),
       ) as IsoDateTime;
 
-      const existingRows = yield* sql<ScratchpadRow>`
-        SELECT scope_thread_id, entry_key, content, updated_by_thread_id, updated_at
-        FROM thread_scratchpad_entries
-        WHERE scope_thread_id = ${scopeThreadId}
-        ORDER BY updated_at DESC
-      `.pipe(
-        NodeSqliteClient.readOnly,
-        Effect.mapError(() => failure("operation_failed", "Failed to read scratchpad state.")),
-      );
+      return yield* sql
+        .withTransaction(
+          Effect.gen(function* () {
+            const existingRows = yield* sql<ScratchpadRow>`
+              SELECT scope_thread_id, entry_key, content, updated_by_thread_id, updated_at
+              FROM thread_scratchpad_entries
+              WHERE scope_thread_id = ${scopeThreadId}
+              ORDER BY updated_at DESC
+            `;
 
-      const existing = existingRows.find((row) => row.entry_key === input.key);
-      if (existing === undefined && existingRows.length >= SCRATCHPAD_MAX_ENTRIES_PER_SCOPE) {
-        return yield* failure(
-          "limit_exceeded",
-          `Scratchpad scope '${scopeThreadId}' already has the maximum of ${SCRATCHPAD_MAX_ENTRIES_PER_SCOPE} entries.`,
-        );
-      }
+            const existing = existingRows.find((row) => row.entry_key === input.key);
+            if (existing === undefined && existingRows.length >= SCRATCHPAD_MAX_ENTRIES_PER_SCOPE) {
+              return yield* failure(
+                "limit_exceeded",
+                `Scratchpad scope '${scopeThreadId}' already has the maximum of ${SCRATCHPAD_MAX_ENTRIES_PER_SCOPE} entries.`,
+              );
+            }
 
-      const nextContent =
-        input.append && existing !== undefined && existing.content.length > 0
-          ? `${existing.content}\n${input.content}`
-          : input.content;
-      const sizeBytes = Buffer.byteLength(nextContent, "utf8");
-      if (sizeBytes > SCRATCHPAD_MAX_CONTENT_BYTES) {
-        return yield* failure(
-          "limit_exceeded",
-          `Scratchpad entry exceeds ${SCRATCHPAD_MAX_CONTENT_BYTES} bytes (${sizeBytes} bytes).`,
-        );
-      }
+            const nextContent =
+              input.append && existing !== undefined && existing.content.length > 0
+                ? `${existing.content}\n${input.content}`
+                : input.content;
+            const sizeBytes = Buffer.byteLength(nextContent, "utf8");
+            if (sizeBytes > SCRATCHPAD_MAX_CONTENT_BYTES) {
+              return yield* failure(
+                "limit_exceeded",
+                `Scratchpad entry exceeds ${SCRATCHPAD_MAX_CONTENT_BYTES} bytes (${sizeBytes} bytes).`,
+              );
+            }
 
-      yield* sql`
-        INSERT INTO thread_scratchpad_entries (
-          scope_thread_id, entry_key, content, updated_by_thread_id, updated_at
+            yield* sql`
+              INSERT INTO thread_scratchpad_entries (
+                scope_thread_id, entry_key, content, updated_by_thread_id, updated_at
+              )
+              VALUES (${scopeThreadId}, ${input.key}, ${nextContent}, ${actorThreadId}, ${now})
+              ON CONFLICT (scope_thread_id, entry_key) DO UPDATE SET
+                content = excluded.content,
+                updated_by_thread_id = excluded.updated_by_thread_id,
+                updated_at = excluded.updated_at
+            `;
+
+            return {
+              scopeThreadId,
+              key: input.key,
+              updatedByThreadId: actorThreadId,
+              updatedAt: now,
+              sizeBytes,
+            } satisfies ScratchpadWriteResult;
+          }),
         )
-        VALUES (${scopeThreadId}, ${input.key}, ${nextContent}, ${actorThreadId}, ${now})
-        ON CONFLICT (scope_thread_id, entry_key) DO UPDATE SET
-          content = excluded.content,
-          updated_by_thread_id = excluded.updated_by_thread_id,
-          updated_at = excluded.updated_at
-      `.pipe(
-        Effect.mapError(() => failure("operation_failed", "Failed to save scratchpad entry.")),
-      );
-
-      return {
-        scopeThreadId,
-        key: input.key,
-        updatedByThreadId: actorThreadId,
-        updatedAt: now,
-        sizeBytes,
-      } satisfies ScratchpadWriteResult;
+        .pipe(
+          Effect.catchTags({
+            SqlError: () =>
+              Effect.fail(failure("operation_failed", "Failed to save scratchpad entry.")),
+          }),
+        );
     },
   );
 

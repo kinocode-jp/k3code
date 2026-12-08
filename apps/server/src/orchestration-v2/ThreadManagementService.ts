@@ -853,91 +853,127 @@ const make = Effect.gen(function* () {
     }
   };
 
+  const pickHealthyFallbackSelection = Effect.fn(
+    "ThreadManagementService.pickHealthyFallbackSelection",
+  )(function* (
+    projectId: ProjectId,
+    selection: ModelSelection,
+    subjectId: string,
+  ): Effect.fn.Return<ModelSelection | null> {
+    const settings = yield* serverSettings.getSettings.pipe(Effect.orDie);
+    if (!settings.providerFallbackOnError) return null;
+    const now = yield* Clock.currentTimeMillis;
+    const snapshots = Option.isSome(providerRegistryOption)
+      ? yield* providerRegistryOption.value.getProviders.pipe(Effect.orElseSucceed(() => null))
+      : null;
+    const isTargetHealthy = (candidate: ModelSelection): boolean => {
+      if (!resolveProjectProviderInstanceEnabled(settings, projectId, candidate.instanceId)) {
+        return false;
+      }
+      if (snapshots === null) return true;
+      const snapshot = snapshots.find((entry) => entry.instanceId === candidate.instanceId);
+      if (snapshot === undefined) return false;
+      return (
+        snapshot.enabled &&
+        snapshot.installed &&
+        snapshot.status !== "error" &&
+        snapshot.auth.status !== "unauthenticated" &&
+        !exhaustedUsageWindow(snapshot, now, candidate.model)
+      );
+    };
+    if (isTargetHealthy(selection)) return null;
+    const failedSelections: Array<ModelSelection> = [];
+    let next = selectProviderFallbackTarget(
+      { projectId, modelSelection: selection, recentFailedSelections: failedSelections },
+      settings,
+    );
+    while (next !== null && !isTargetHealthy(next)) {
+      failedSelections.push(next);
+      next = selectProviderFallbackTarget(
+        { projectId, modelSelection: selection, recentFailedSelections: failedSelections },
+        settings,
+      );
+    }
+    if (next === null) return null;
+    yield* Effect.logInfo("orchestration-v2.provider-fallback.preflight-switched", {
+      targetId: subjectId,
+      from: selection,
+      to: next,
+    });
+    return next;
+  });
+
   const resolvePreFlightFallbackCommand = (
     command: OrchestrationV2ServerCommand,
   ): Effect.Effect<OrchestrationV2ServerCommand, Orchestrator.OrchestratorV2Error> => {
-    if (command.type !== "message.dispatch" || command.messageId.startsWith("provider-fallback:")) {
+    if (
+      command.type !== "message.dispatch" &&
+      !(command.type === "thread.create" && command.initialMessage !== undefined) &&
+      command.type !== "delegated_task.request"
+    ) {
+      return Effect.succeed(command);
+    }
+    if (command.type === "message.dispatch" && command.messageId.startsWith("provider-fallback:")) {
       return Effect.succeed(command);
     }
     return Effect.gen(function* () {
       if (yield* hasReceipt(command.commandId)) return command;
-      const settings = yield* serverSettings.getSettings.pipe(Effect.orDie);
-      if (!settings.providerFallbackOnError) return command;
+      if (command.type === "thread.create") {
+        const next = yield* pickHealthyFallbackSelection(
+          command.projectId,
+          command.modelSelection,
+          command.threadId,
+        );
+        return next === null ? command : { ...command, modelSelection: next };
+      }
+      if (command.type === "delegated_task.request") {
+        const parent = yield* orchestrator.getThreadRecords(command.parentThreadId, []);
+        const next = yield* pickHealthyFallbackSelection(
+          parent.thread.projectId,
+          command.modelSelection,
+          command.parentThreadId,
+        );
+        return next === null ? command : { ...command, modelSelection: next };
+      }
       const projection = yield* orchestrator.getThreadRecords(command.threadId, []);
       const selection = command.modelSelection ?? projection.thread.modelSelection;
-      const now = yield* Clock.currentTimeMillis;
-      const snapshots = Option.isSome(providerRegistryOption)
-        ? yield* providerRegistryOption.value.getProviders.pipe(Effect.orElseSucceed(() => null))
-        : null;
-      const isTargetHealthy = (candidate: ModelSelection): boolean => {
-        if (
-          !resolveProjectProviderInstanceEnabled(
-            settings,
-            projection.thread.projectId,
-            candidate.instanceId,
-          )
-        ) {
-          return false;
-        }
-        if (snapshots === null) return true;
-        const snapshot = snapshots.find((entry) => entry.instanceId === candidate.instanceId);
-        if (snapshot === undefined) return false;
-        return (
-          snapshot.enabled &&
-          snapshot.installed &&
-          snapshot.status !== "error" &&
-          snapshot.auth.status !== "unauthenticated" &&
-          !exhaustedUsageWindow(snapshot, now, candidate.model)
-        );
-      };
-      if (isTargetHealthy(selection)) return command;
-      const failedSelections: Array<ModelSelection> = [];
-      let next = selectProviderFallbackTarget(
-        {
-          projectId: projection.thread.projectId,
-          modelSelection: selection,
-          recentFailedSelections: failedSelections,
-        },
-        settings,
+      const next = yield* pickHealthyFallbackSelection(
+        projection.thread.projectId,
+        selection,
+        command.threadId,
       );
-      while (next !== null && !isTargetHealthy(next)) {
-        failedSelections.push(next);
-        next = selectProviderFallbackTarget(
-          {
-            projectId: projection.thread.projectId,
-            modelSelection: selection,
-            recentFailedSelections: failedSelections,
-          },
-          settings,
-        );
-      }
-      if (next === null) return command;
-      yield* Effect.logInfo("orchestration-v2.provider-fallback.preflight-switched", {
-        threadId: command.threadId,
-        from: selection,
-        to: next,
-      });
-      return { ...command, modelSelection: next };
+      return next === null ? command : { ...command, modelSelection: next };
     });
   };
 
   const assertSpendAllowedForDispatch = (
     command: OrchestrationV2ServerCommand,
   ): Effect.Effect<void, Orchestrator.OrchestratorV2Error> => {
-    if (command.type !== "message.dispatch" || Option.isNone(spendLimitsOption)) {
+    if (Option.isNone(spendLimitsOption)) {
+      return Effect.void;
+    }
+    const checkSpend: Effect.Effect<void, SpendLimitService.SpendLimitReachedError> | null =
+      command.type === "message.dispatch"
+        ? spendLimitsOption.value.assertAllowedForThread(command.threadId)
+        : command.type === "thread.create" && command.initialMessage !== undefined
+          ? spendLimitsOption.value.assertAllowedForProject(command.projectId)
+          : command.type === "delegated_task.request"
+            ? spendLimitsOption.value.assertAllowedForThread(command.parentThreadId)
+            : null;
+    if (checkSpend === null) {
       return Effect.void;
     }
     return hasReceipt(command.commandId).pipe(
       Effect.flatMap((exists) =>
         exists
           ? Effect.void
-          : spendLimitsOption.value.assertAllowedForThread(command.threadId).pipe(
+          : checkSpend.pipe(
               Effect.mapError(
                 (spendError) =>
                   new Orchestrator.OrchestratorCommandRejectedError({
                     commandId: command.commandId,
                     commandType: command.type,
-                    cause: spendError,
+                    cause: spendError.message,
                   }),
               ),
             ),

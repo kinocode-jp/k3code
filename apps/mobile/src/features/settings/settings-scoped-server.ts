@@ -94,6 +94,12 @@ export function planMobileScopedSettingsPatch(
         !isNullableProjectSettingsOverride(key as ProjectScopedServerSettingKey)
       ) {
         delete next[key];
+      } else if (key === "spendLimits" && value !== null && typeof value === "object") {
+        const previous =
+          next.spendLimits !== null && typeof next.spendLimits === "object"
+            ? (next.spendLimits as Record<string, unknown>)
+            : {};
+        next.spendLimits = { ...previous, ...(value as Record<string, unknown>) };
       } else {
         next[key] = value;
       }

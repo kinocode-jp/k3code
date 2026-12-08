@@ -1,4 +1,4 @@
-import { useAtomValue } from "@effect/atom-react";
+import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
@@ -7,7 +7,7 @@ import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { msg } from "gt-i18n";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Text, View } from "nitro-ui-renderer";
 
 import { useMessages } from "../../i18n/messages.ts";
@@ -41,14 +41,33 @@ export function SpendLimitCard(props: {
     limits !== null &&
     (limits.perSessionUsd !== null || limits.perDayUsd !== null || limits.perMonthUsd !== null);
 
-  const result = useAtomValue(
-    hasAnyLimit
-      ? serverEnvironment.threadSpendStatus({
-          environmentId,
-          input: { threadId: thread.id },
-        })
-      : EMPTY_SPEND_ATOM,
-  );
+  const spendAtom = hasAnyLimit
+    ? serverEnvironment.threadSpendStatus({
+        environmentId,
+        input: { threadId: thread.id },
+      })
+    : EMPTY_SPEND_ATOM;
+  const result = useAtomValue(spendAtom);
+  const refresh = useAtomRefresh(spendAtom);
+  const threadScopePrefix = hasAnyLimit ? `${environmentId}:${thread.id}:` : null;
+  const spendRefreshKey =
+    threadScopePrefix !== null
+      ? `${threadScopePrefix}${thread.latestRun?.completedAt ?? ""}:${thread.runtime?.activeRunId ?? ""}`
+      : null;
+  const lastSpendRefreshKeyRef = useRef<string | null>(spendRefreshKey);
+  useEffect(() => {
+    const previous = lastSpendRefreshKeyRef.current;
+    lastSpendRefreshKeyRef.current = spendRefreshKey;
+    if (
+      threadScopePrefix !== null &&
+      spendRefreshKey !== null &&
+      previous !== null &&
+      previous.startsWith(threadScopePrefix) &&
+      previous !== spendRefreshKey
+    ) {
+      refresh();
+    }
+  }, [spendRefreshKey, threadScopePrefix, refresh]);
   const statusData = Option.getOrNull(AsyncResult.value(result));
   if (!statusData || statusData.status === "ok") return null;
 

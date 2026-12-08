@@ -165,14 +165,48 @@ export function resolveReviewGuideModelSelection(
   providers: ReadonlyArray<ServerProvider> | undefined,
   projectId: ProjectId | null,
 ): ModelSelection {
-  const selection = settings.reviewGuideModelSelection;
-  // Text generators cannot investigate a checkout, so they never write review guides.
-  return selection &&
+  const isNonTextGen = (
+    selection: ModelSelection | null | undefined,
+  ): selection is ModelSelection =>
+    selection !== null &&
+    selection !== undefined &&
     textGeneratorForSelection(settings, selection.instanceId) === undefined &&
-    resolveProjectProviderInstanceEnabled(settings, projectId, selection.instanceId) &&
-    isTextGenerationTargetUsable(settings, providers, selection.instanceId)
-    ? selection
-    : resolveSourceControlWriterModelSelection(settings, providers, projectId);
+    resolveProjectProviderInstanceEnabled(settings, projectId, selection.instanceId);
+
+  const isEligibleAgent = (
+    selection: ModelSelection | null | undefined,
+  ): selection is ModelSelection =>
+    isNonTextGen(selection) &&
+    isTextGenerationTargetUsable(settings, providers, selection.instanceId);
+
+  if (isEligibleAgent(settings.reviewGuideModelSelection)) {
+    return settings.reviewGuideModelSelection;
+  }
+  if (isEligibleAgent(settings.sourceControlWriterModelSelection)) {
+    return settings.sourceControlWriterModelSelection;
+  }
+  if (isEligibleAgent(settings.auxiliaryModelSelection)) {
+    return settings.auxiliaryModelSelection;
+  }
+  if (isEligibleAgent(settings.textGenerationModelSelection)) {
+    return settings.textGenerationModelSelection;
+  }
+  const hasSnapshotForDefault = providers?.some(
+    (candidate) => candidate.instanceId === settings.textGenerationModelSelection.instanceId,
+  );
+  if (isNonTextGen(settings.textGenerationModelSelection) && !hasSnapshotForDefault) {
+    return settings.textGenerationModelSelection;
+  }
+  return (
+    fallbackTextGenerationModelSelection(
+      settings.providerInstances,
+      (instanceId) =>
+        textGeneratorForSelection(settings, instanceId) === undefined &&
+        resolveProjectProviderInstanceEnabled(settings, projectId, instanceId) &&
+        isTextGenerationTargetUsable(settings, providers, instanceId),
+      { defaultModelSelection: settings.defaultModelSelection },
+    ) ?? settings.textGenerationModelSelection
+  );
 }
 
 /** Transcript cleanup follows the auxiliary/text generation model unless its own usable model is set. */
@@ -663,6 +697,9 @@ export function applyServerSettingsPatch(
       ? { mcpServers: mergeSettingsEntries(current.mcpServers, mcpServersPatch) }
       : {}),
     ...(patch.disabledSkills !== undefined ? { disabledSkills: patch.disabledSkills } : {}),
+    ...(patch.auxiliaryModelSelection !== undefined
+      ? { auxiliaryModelSelection: patch.auxiliaryModelSelection }
+      : {}),
     ...(patch.sourceControlWriterModelSelection !== undefined
       ? { sourceControlWriterModelSelection: patch.sourceControlWriterModelSelection }
       : {}),

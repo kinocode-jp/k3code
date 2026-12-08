@@ -17,6 +17,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 
+import { fencingLinkOrigin } from "../mcp/linkOrigin.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
@@ -143,6 +144,19 @@ const make = Effect.gen(function* () {
         "Pass `threadId` when calling code structure tools from outside a thread session.",
       );
     }
+    const caller =
+      scope.thread === undefined
+        ? null
+        : yield* threads
+            .getThreadShell(scope.thread.threadId)
+            .pipe(
+              Effect.mapError(() =>
+                failure(
+                  "operation_failed",
+                  `Unable to load caller thread '${scope.thread!.threadId}'.`,
+                ),
+              ),
+            );
     const shell = yield* threads.getThreadShell(threadId).pipe(
       Effect.mapError(() => failure("operation_failed", `Unable to load thread '${threadId}'.`)),
       Effect.filterOrFail(
@@ -150,6 +164,21 @@ const make = Effect.gen(function* () {
         () => failure("thread_not_found", `Thread '${threadId}' was not found.`),
       ),
     );
+    if (caller !== null && shell.id !== caller.id) {
+      if (shell.projectId !== caller.projectId) {
+        return yield* failure(
+          "capability_denied",
+          "A thread can only inspect code structure within its own project.",
+        );
+      }
+      const fenced = fencingLinkOrigin({ scope, caller });
+      if (fenced !== undefined && shell.linkOrigin?.sessionId !== fenced.sessionId) {
+        return yield* failure(
+          "capability_denied",
+          "A fenced link can only inspect threads started by the same link.",
+        );
+      }
+    }
     const project = yield* projects.getById(shell.projectId).pipe(
       Effect.mapError(() =>
         failure("operation_failed", `Unable to load project '${shell.projectId}'.`),
@@ -164,9 +193,15 @@ const make = Effect.gen(function* () {
         }),
       ),
     );
-    const workspaceRoot = path.resolve(shell.worktreePath ?? project.workspaceRoot);
-    const scanRoot = subpath ? path.resolve(workspaceRoot, subpath) : workspaceRoot;
-    if (!isWithinDirectory(path, workspaceRoot, scanRoot)) {
+    const rawWorkspaceRoot = path.resolve(shell.worktreePath ?? project.workspaceRoot);
+    const workspaceRoot = yield* fileSystem
+      .realPath(rawWorkspaceRoot)
+      .pipe(Effect.orElseSucceed(() => rawWorkspaceRoot));
+    const rawScanRoot = subpath ? path.resolve(workspaceRoot, subpath) : workspaceRoot;
+    const scanRoot = subpath
+      ? yield* fileSystem.realPath(rawScanRoot).pipe(Effect.orElseSucceed(() => null))
+      : workspaceRoot;
+    if (scanRoot === null || !isWithinDirectory(path, workspaceRoot, scanRoot)) {
       return yield* failure("invalid_request", "subpath escapes the thread workspace root.");
     }
     return { workspaceRoot, scanRoot };
@@ -209,12 +244,14 @@ const make = Effect.gen(function* () {
           if (acc.length >= 2_000) break;
           if (SKIP_DIRS.has(name)) continue;
           const full = path.join(dir, name);
-          const stat = yield* fileSystem.stat(full).pipe(Effect.orElseSucceed(() => null));
+          const realFull = yield* fileSystem.realPath(full).pipe(Effect.orElseSucceed(() => null));
+          if (realFull === null || !isWithinDirectory(path, workspaceRoot, realFull)) continue;
+          const stat = yield* fileSystem.stat(realFull).pipe(Effect.orElseSucceed(() => null));
           if (stat === null) continue;
           if (stat.type === "Directory") {
-            yield* walk(full, acc);
+            yield* walk(realFull, acc);
           } else if (stat.type === "File" && SOURCE_EXTENSIONS.has(path.extname(name))) {
-            acc.push(path.relative(workspaceRoot, full).replaceAll("\\", "/"));
+            acc.push(path.relative(workspaceRoot, realFull).replaceAll("\\", "/"));
           }
         }
       });
@@ -227,11 +264,19 @@ const make = Effect.gen(function* () {
   const readBoundedSource = (workspaceRoot: string, relPath: string) => {
     const full = path.resolve(workspaceRoot, relPath);
     if (!isWithinDirectory(path, workspaceRoot, full)) return Effect.succeed(null);
-    return fileSystem.stat(full).pipe(
-      Effect.flatMap((info) =>
-        info.type !== "File" || Number(info.size) > MAX_SCAN_FILE_BYTES
-          ? Effect.succeed(null)
-          : fileSystem.readFileString(full).pipe(Effect.map((text) => text)),
+    return fileSystem.realPath(full).pipe(
+      Effect.flatMap((realFull) =>
+        isWithinDirectory(path, workspaceRoot, realFull)
+          ? fileSystem
+              .stat(realFull)
+              .pipe(
+                Effect.flatMap((info) =>
+                  info.type !== "File" || Number(info.size) > MAX_SCAN_FILE_BYTES
+                    ? Effect.succeed(null)
+                    : fileSystem.readFileString(realFull).pipe(Effect.map((text) => text)),
+                ),
+              )
+          : Effect.succeed(null),
       ),
       Effect.orElseSucceed(() => null),
     );

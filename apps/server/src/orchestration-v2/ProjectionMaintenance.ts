@@ -485,6 +485,12 @@ export const layer: Layer.Layer<ProjectionMaintenanceV2, never, SqlClient.SqlCli
             SELECT rowid FROM thread_scratchpad_entries WHERE scope_thread_id = ${threadId} LIMIT ${PURGE_BATCH_SIZE}
           )
             AND ${stillDeleted}
+            AND NOT EXISTS (
+              SELECT 1
+              FROM orchestration_v2_projection_threads AS live_thread
+              WHERE live_thread.deleted_at IS NULL
+                AND json_extract(live_thread.payload_json, '$.lineage.rootThreadId') = ${threadId}
+            )
           RETURNING 1 AS purged
         `);
         // Keep only what the pruner keeps for any stream: replay still delivers the deletion.

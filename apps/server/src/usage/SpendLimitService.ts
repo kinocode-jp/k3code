@@ -1,6 +1,8 @@
 import {
   IsoDateTime,
+  OrchestrationV2ProviderTurnJson,
   type ProjectId,
+  type ServerSettings as ServerSettingsValue,
   SPEND_LIMIT_REACHED_ERROR_CODE,
   SpendLimitError,
   type SpendLimitsSettings,
@@ -64,6 +66,9 @@ export class SpendLimitService extends Context.Service<
     readonly assertAllowedForThread: (
       threadId: ThreadId,
     ) => Effect.Effect<void, SpendLimitReachedError>;
+    readonly assertAllowedForProject: (
+      projectId: ProjectId,
+    ) => Effect.Effect<void, SpendLimitReachedError>;
   }
 >()("t3/usage/SpendLimitService") {}
 
@@ -71,12 +76,117 @@ interface ExtensionRow {
   readonly extra_usd: number;
 }
 
-function utcDays(millis: number): { readonly today: UsageDay; readonly monthStart: UsageDay } {
-  const isoDate = DateTime.formatIsoDateUtc(DateTime.makeUnsafe(millis));
-  return {
-    today: isoDate as UsageDay,
-    monthStart: `${isoDate.slice(0, 8)}01` as UsageDay,
-  };
+interface ProjectTurnSpendRow {
+  readonly turn_payload_json: string;
+  readonly fallback_model: string | null;
+}
+
+const decodeProviderTurnJson = Schema.decodeUnknownOption(
+  Schema.fromJsonString(OrchestrationV2ProviderTurnJson),
+);
+
+function localTimeZone(): string {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+  } catch {
+    return "UTC";
+  }
+}
+
+function formatDayInTimeZone(millis: number, timeZone: string): UsageDay {
+  try {
+    const parts = new Intl.DateTimeFormat("en-CA", {
+      timeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(millis);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(parts)) {
+      return parts as UsageDay;
+    }
+  } catch {
+    // Fall back to UTC formatting if ICU does not recognize host timezone.
+  }
+  return DateTime.formatIsoDateUtc(DateTime.makeUnsafe(millis)) as UsageDay;
+}
+
+function localUsageWindow(millis: number): {
+  readonly timeZone: string;
+  readonly today: UsageDay;
+  readonly monthStart: UsageDay;
+  readonly querySinceIso: string;
+} {
+  const timeZone = localTimeZone();
+  const today = formatDayInTimeZone(millis, timeZone);
+  const monthStart = `${today.slice(0, 8)}01` as UsageDay;
+  // Query 2 days earlier in UTC so timezone offsets never miss turns near month start.
+  const querySinceIso = DateTime.formatIso(
+    DateTime.makeUnsafe(Math.max(0, millis - 34 * 86_400_000)),
+  );
+  return { timeZone, today, monthStart, querySinceIso };
+}
+
+function priceThreadTurn(
+  turn: Pick<
+    ProjectionStore.ProjectionRecords<"providerTurns">["providerTurns"][number],
+    "model" | "turnTokenUsage" | "tokenUsage"
+  >,
+  fallbackModel: string,
+  rates: RateTable,
+  overrides: RateTable,
+): number {
+  if (turn.turnTokenUsage?.localCommand === true) {
+    return 0;
+  }
+  const model = turn.turnTokenUsage?.models?.[0] ?? turn.model ?? fallbackModel;
+  if (turn.turnTokenUsage !== undefined) {
+    const cached = turn.turnTokenUsage.cachedInputTokens ?? 0;
+    const creation = turn.turnTokenUsage.cacheCreationTokens ?? 0;
+    const uncachedInput = Math.max(0, (turn.turnTokenUsage.inputTokens ?? 0) - cached - creation);
+    const otherInput = turn.turnTokenUsage.otherUsage?.inputTokens ?? 0;
+    const outputTokens = turn.turnTokenUsage.outputTokens ?? 0;
+    const otherOutput = turn.turnTokenUsage.otherUsage?.outputTokens ?? 0;
+    return priceUsage(
+      rates,
+      {
+        model,
+        reportedCostUsd: null,
+        speed: "standard",
+        totals: {
+          uncachedInputTokens: uncachedInput + otherInput,
+          cachedInputTokens: cached,
+          cacheCreationTokens: creation,
+          outputTokens: outputTokens + otherOutput,
+          reasoningTokens: turn.turnTokenUsage.reasoningTokens ?? 0,
+        },
+      },
+      overrides,
+    ).costUsd;
+  }
+  if (turn.tokenUsage !== undefined) {
+    const output = turn.tokenUsage.outputTokens ?? 0;
+    const totalInput =
+      turn.tokenUsage.inputTokens ?? Math.max(0, turn.tokenUsage.usedTokens - output);
+    const cached = turn.tokenUsage.cachedInputTokens ?? 0;
+    const uncachedInput = Math.max(0, totalInput - cached);
+    return priceUsage(
+      rates,
+      {
+        model,
+        reportedCostUsd: null,
+        speed: "standard",
+        totals: {
+          uncachedInputTokens: uncachedInput,
+          cachedInputTokens: cached,
+          cacheCreationTokens: 0,
+          outputTokens: output,
+          reasoningTokens: turn.tokenUsage.reasoningOutputTokens ?? 0,
+        },
+      },
+      overrides,
+    ).costUsd;
+  }
+  return 0;
 }
 
 function priceThreadTurns(
@@ -87,50 +197,7 @@ function priceThreadTurns(
 ): number {
   let total = 0;
   for (const turn of turns) {
-    const model = turn.turnTokenUsage?.models?.[0] ?? turn.model ?? fallbackModel;
-    if (turn.turnTokenUsage !== undefined) {
-      const inputTokens = turn.turnTokenUsage.inputTokens ?? 0;
-      const outputTokens = turn.turnTokenUsage.outputTokens ?? 0;
-      const otherInput = turn.turnTokenUsage.otherUsage?.inputTokens ?? 0;
-      const otherOutput = turn.turnTokenUsage.otherUsage?.outputTokens ?? 0;
-      total += priceUsage(
-        rates,
-        {
-          model,
-          reportedCostUsd: null,
-          speed: "standard",
-          totals: {
-            uncachedInputTokens: inputTokens + otherInput,
-            cachedInputTokens: turn.turnTokenUsage.cachedInputTokens ?? 0,
-            cacheCreationTokens: turn.turnTokenUsage.cacheCreationTokens ?? 0,
-            outputTokens: outputTokens + otherOutput,
-            reasoningTokens: turn.turnTokenUsage.reasoningTokens ?? 0,
-          },
-        },
-        overrides,
-      ).costUsd;
-      continue;
-    }
-    if (turn.tokenUsage !== undefined) {
-      const input = turn.tokenUsage.inputTokens ?? turn.tokenUsage.usedTokens;
-      const output = turn.tokenUsage.outputTokens ?? 0;
-      total += priceUsage(
-        rates,
-        {
-          model,
-          reportedCostUsd: null,
-          speed: "standard",
-          totals: {
-            uncachedInputTokens: input,
-            cachedInputTokens: turn.tokenUsage.cachedInputTokens ?? 0,
-            cacheCreationTokens: 0,
-            outputTokens: output,
-            reasoningTokens: turn.tokenUsage.reasoningOutputTokens ?? 0,
-          },
-        },
-        overrides,
-      ).costUsd;
-    }
+    total += priceThreadTurn(turn, fallbackModel, rates, overrides);
   }
   return total;
 }
@@ -182,6 +249,88 @@ const make = Effect.gen(function* () {
       Effect.map((rows) => Math.max(0, rows[0]?.extra_usd ?? 0)),
       Effect.orElseSucceed(() => 0),
     );
+
+  const readRateTable = (): Effect.Effect<RateTable> =>
+    usageService.getRateTable === undefined
+      ? Effect.succeed(new Map())
+      : usageService.getRateTable.pipe(Effect.orElseSucceed((): RateTable => new Map()));
+
+  const computeWindowSpend = Effect.fnUntraced(function* (input: {
+    readonly projectId: ProjectId;
+    readonly settings: ServerSettingsValue;
+    readonly fallbackModel: string;
+    readonly nowMillis: number;
+    readonly needsGlobalWindow: boolean;
+    readonly needsProjectWindow: boolean;
+  }) {
+    const { timeZone, today, monthStart, querySinceIso } = localUsageWindow(input.nowMillis);
+    let globalDayUsd = 0;
+    let globalMonthUsd = 0;
+    if (input.needsGlobalWindow) {
+      const summary = yield* usageService
+        .readSummary({
+          sinceDay: monthStart,
+          untilDay: today,
+          timeZone,
+          provisional: true,
+          maxStaleMs: 15_000,
+        })
+        .pipe(Effect.orElseSucceed(() => null));
+      if (summary !== null) {
+        for (const bucket of summary.buckets) {
+          globalMonthUsd += bucket.costUsd;
+          if (bucket.day === today) {
+            globalDayUsd += bucket.costUsd;
+          }
+        }
+      }
+    }
+    let projectDayUsd = 0;
+    let projectMonthUsd = 0;
+    if (input.needsProjectWindow) {
+      const [rates, turnRows] = yield* Effect.all(
+        [
+          readRateTable(),
+          sql<ProjectTurnSpendRow>`
+            SELECT
+              turn.payload_json AS turn_payload_json,
+              json_extract(thread.payload_json, '$.modelSelection.model') AS fallback_model
+            FROM orchestration_v2_projection_provider_turns AS turn
+            INNER JOIN orchestration_v2_projection_threads AS thread
+              ON thread.thread_id = turn.thread_id
+            WHERE thread.project_id = ${input.projectId}
+              AND thread.deleted_at IS NULL
+              AND COALESCE(turn.started_at, turn.completed_at, '') >= ${querySinceIso}
+          `.pipe(
+            NodeSqliteClient.readOnly,
+            Effect.orElseSucceed(() => [] as ReadonlyArray<ProjectTurnSpendRow>),
+          ),
+        ],
+        { concurrency: "unbounded" },
+      );
+      const overrides = createOverrideRateTable(input.settings.usagePriceOverrides);
+      for (const row of turnRows) {
+        const decoded = decodeProviderTurnJson(row.turn_payload_json);
+        if (decoded._tag !== "Some") continue;
+        const turn = decoded.value;
+        const stamp = turn.completedAt ?? turn.startedAt;
+        if (stamp === null) continue;
+        const day = formatDayInTimeZone(DateTime.toEpochMillis(stamp), timeZone);
+        if (day < monthStart || day > today) continue;
+        const cost = priceThreadTurn(
+          turn,
+          row.fallback_model ?? input.fallbackModel,
+          rates,
+          overrides,
+        );
+        projectMonthUsd += cost;
+        if (day === today) {
+          projectDayUsd += cost;
+        }
+      }
+    }
+    return { globalDayUsd, globalMonthUsd, projectDayUsd, projectMonthUsd };
+  });
 
   const evaluateThreadSpend = Effect.fn("SpendLimitService.evaluateThreadSpend")(function* (
     threadId: ThreadId,
@@ -243,14 +392,6 @@ const make = Effect.gen(function* () {
     }
 
     const needsSession = configured.some((entry) => entry.scope === "session");
-    const needsWindow = configured.some(
-      (entry) => entry.scope === "day" || entry.scope === "month",
-    );
-
-    const readRateTable = (): Effect.Effect<RateTable> =>
-      usageService.getRateTable === undefined
-        ? Effect.succeed(new Map())
-        : usageService.getRateTable.pipe(Effect.orElseSucceed((): RateTable => new Map()));
 
     const sessionSpentUsd = needsSession
       ? yield* Effect.gen(function* () {
@@ -265,28 +406,23 @@ const make = Effect.gen(function* () {
         })
       : 0;
 
-    let daySpentUsd = 0;
-    let monthSpentUsd = 0;
-    if (needsWindow) {
-      const { today, monthStart } = utcDays(nowMillis);
-      const summary = yield* usageService
-        .readSummary({
-          sinceDay: monthStart,
-          untilDay: today,
-          timeZone: "UTC",
-          provisional: true,
-          maxStaleMs: 15_000,
-        })
-        .pipe(Effect.orElseSucceed(() => null));
-      if (summary !== null) {
-        for (const bucket of summary.buckets) {
-          monthSpentUsd += bucket.costUsd;
-          if (bucket.day === today) {
-            daySpentUsd += bucket.costUsd;
-          }
-        }
-      }
-    }
+    const needsGlobalWindow = configured.some(
+      (entry) => entry.source === "global" && (entry.scope === "day" || entry.scope === "month"),
+    );
+    const needsProjectWindow = configured.some(
+      (entry) => entry.source === "project" && (entry.scope === "day" || entry.scope === "month"),
+    );
+    const windowSpend =
+      needsGlobalWindow || needsProjectWindow
+        ? yield* computeWindowSpend({
+            projectId,
+            settings,
+            fallbackModel: projection.thread.modelSelection.model,
+            nowMillis,
+            needsGlobalWindow,
+            needsProjectWindow,
+          })
+        : { globalDayUsd: 0, globalMonthUsd: 0, projectDayUsd: 0, projectMonthUsd: 0 };
 
     const activeCaps: Array<SpendLimitWindowStatus> = configured.map((entry) => {
       const effectiveLimit =
@@ -294,9 +430,13 @@ const make = Effect.gen(function* () {
       const spentUsd =
         entry.scope === "session"
           ? sessionSpentUsd
-          : entry.scope === "day"
-            ? daySpentUsd
-            : monthSpentUsd;
+          : entry.source === "project"
+            ? entry.scope === "day"
+              ? windowSpend.projectDayUsd
+              : windowSpend.projectMonthUsd
+            : entry.scope === "day"
+              ? windowSpend.globalDayUsd
+              : windowSpend.globalMonthUsd;
       const ratio = effectiveLimit > 0 ? spentUsd / effectiveLimit : 0;
       return {
         scope: entry.scope,
@@ -309,6 +449,9 @@ const make = Effect.gen(function* () {
       };
     });
     activeCaps.sort((a, b) => b.ratio - a.ratio || a.limitUsd - b.limitUsd);
+
+    const daySpentUsd = Math.max(windowSpend.globalDayUsd, windowSpend.projectDayUsd);
+    const monthSpentUsd = Math.max(windowSpend.globalMonthUsd, windowSpend.projectMonthUsd);
 
     const anyExceeded = activeCaps.some((cap) => cap.exceeded);
     const anyWarning = activeCaps.some((cap) => cap.warning);
@@ -402,10 +545,61 @@ const make = Effect.gen(function* () {
     });
   });
 
+  const assertAllowedForProject: SpendLimitService["Service"]["assertAllowedForProject"] =
+    Effect.fn("SpendLimitService.assertAllowedForProject")(function* (projectId) {
+      const [settings, nowMillis] = yield* Effect.all(
+        [
+          serverSettings.getSettings.pipe(Effect.orElseSucceed(() => null)),
+          Clock.currentTimeMillis,
+        ],
+        { concurrency: "unbounded" },
+      );
+      if (settings === null) return;
+      const projectOverrides = settings.projectSettingsOverrides[projectId];
+      const windowCaps = collectConfiguredCaps(
+        settings.spendLimits,
+        projectOverrides?.spendLimits,
+      ).filter((entry) => entry.scope === "day" || entry.scope === "month");
+      if (windowCaps.length === 0) return;
+
+      const windowSpend = yield* computeWindowSpend({
+        projectId,
+        settings,
+        fallbackModel:
+          settings.defaultModelSelection?.model ?? settings.textGenerationModelSelection.model,
+        nowMillis,
+        needsGlobalWindow: windowCaps.some((entry) => entry.source === "global"),
+        needsProjectWindow: windowCaps.some((entry) => entry.source === "project"),
+      });
+
+      for (const cap of windowCaps) {
+        const spentUsd =
+          cap.source === "project"
+            ? cap.scope === "day"
+              ? windowSpend.projectDayUsd
+              : windowSpend.projectMonthUsd
+            : cap.scope === "day"
+              ? windowSpend.globalDayUsd
+              : windowSpend.globalMonthUsd;
+        if (spentUsd >= cap.baseLimitUsd) {
+          return yield* new SpendLimitReachedError({
+            code: SPEND_LIMIT_REACHED_ERROR_CODE,
+            threadId: projectId,
+            scope: cap.scope,
+            source: cap.source,
+            limitUsd: cap.baseLimitUsd,
+            spentUsd,
+            canExtendSession: false,
+          });
+        }
+      }
+    });
+
   return SpendLimitService.of({
     getThreadSpendStatus,
     extendSessionSpendLimit,
     assertAllowedForThread,
+    assertAllowedForProject,
   });
 });
 

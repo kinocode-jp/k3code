@@ -343,6 +343,9 @@ export default function DiffPanel({
     (draftThread ? scopeThreadRef(draftThread.environmentId, draftThread.threadId) : null);
   const fileAccess = useFilesystemReadAccess(activeThread?.environmentId ?? null, messages);
   const { canReadFiles } = fileAccess;
+  const canRevertDiffHunk = useAtomValue(
+    reviewEnvironment.revertDiffHunk.permissionAtom(activeThread?.environmentId ?? null),
+  );
   const activeProjectId = activeThread?.projectId ?? null;
   const activeProject = useProject(
     activeThread && activeProjectId
@@ -1731,11 +1734,11 @@ export default function DiffPanel({
         {isGitSelection &&
           diffSelection.kind !== "commit" &&
           activeThread &&
-          activeCwd &&
+          (preview?.cwd ?? gitCwd ?? activeCwd) &&
           canReadFiles && (
             <LocalReviewToolsHeaderButtons
               environmentId={activeThread.environmentId}
-              cwd={activeCwd}
+              cwd={(preview?.cwd ?? gitCwd ?? activeCwd)!}
               projectId={activeProjectId}
               threadId={serverThread ? serverThread.id : null}
               mode={diffSelection.kind === "branch" ? "branch-range" : "working-tree"}
@@ -2030,6 +2033,9 @@ export default function DiffPanel({
                       const state = fileStates.get(path);
                       const rawFileDiff =
                         state?.rawDiff ?? resolveFilePatchFromDiffBundle(gitDiff, path);
+                      const repositoryFile = repositoryFileTarget(path);
+                      const hunkCwd = repositoryFile?.cwd ?? preview?.cwd ?? gitCwd ?? activeCwd;
+                      const hunkFilePath = repositoryFile?.path ?? path;
                       return (
                         <span className="inline-flex flex-wrap items-center gap-1.5">
                           <DiffFileHeaderSuffix
@@ -2043,21 +2049,32 @@ export default function DiffPanel({
                           {isGitSelection &&
                           diffSelection.kind !== "commit" &&
                           activeThread &&
-                          activeCwd &&
+                          hunkCwd &&
                           rawFileDiff ? (
                             <DiffFileHunkActions
                               environmentId={activeThread.environmentId}
-                              cwd={activeCwd}
-                              filePath={path}
+                              cwd={hunkCwd}
+                              filePath={hunkFilePath}
                               rawFileDiff={rawFileDiff}
-                              scopeKey={`${collapseScopeKey ?? activeCwd}:${selectedGitSource?.diffHash ?? ""}`}
-                              canRevert={diffSelection.kind === "unstaged"}
+                              scopeKey={`${collapseScopeKey ?? hunkCwd}:${selectedGitSource?.diffHash ?? ""}`}
+                              canRevert={canRevertDiffHunk && diffSelection.kind === "unstaged"}
                               checkedKeys={checkedHunkKeys}
                               onToggleChecked={(hunkKey) => {
-                                setCheckedHunkKeys((current) => ({
-                                  ...current,
-                                  [hunkKey]: !current[hunkKey],
-                                }));
+                                setCheckedHunkKeys((current) => {
+                                  const next = { ...current };
+                                  if (next[hunkKey]) {
+                                    delete next[hunkKey];
+                                    return next;
+                                  }
+                                  next[hunkKey] = true;
+                                  const keys = Object.keys(next);
+                                  if (keys.length > 500) {
+                                    for (const oldest of keys.slice(0, keys.length - 500)) {
+                                      delete next[oldest];
+                                    }
+                                  }
+                                  return next;
+                                });
                               }}
                               onReverted={refreshDiffFromUserAction}
                             />

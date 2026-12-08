@@ -2992,6 +2992,8 @@ export default function ChatView(props: ChatViewProps) {
       projectId: activeThread?.projectId ?? null,
       settings,
       isServerThread,
+      latestRunCompletedAt: activeThreadShell?.latestRun?.completedAt ?? null,
+      activeRunId: activeThreadShell?.runtime?.activeRunId ?? null,
     },
     messages,
   );
@@ -4082,7 +4084,7 @@ export default function ChatView(props: ChatViewProps) {
                           dismissThreadErrorBannerForSession(threadErrorBannerKey);
                           setThreadErrorBannerDismissTick((tick) => tick + 1);
                           if (isServerThread && !isWorking && !isResuming) {
-                            void onResume();
+                            void onResume({ modelSelection: fallbackCandidate.selection });
                           }
                         }
                       : undefined

@@ -105,10 +105,10 @@ export const make = Effect.gen(function* () {
           }),
       ),
     );
-    const isCandidateUsable = (
+    const isCandidateUsable = Effect.fnUntraced(function* (
       candidate: ModelSelection,
       excluded: ReadonlyArray<ModelSelection>,
-    ) => {
+    ) {
       if (
         excluded.some(
           (item) => item.instanceId === candidate.instanceId && item.model === candidate.model,
@@ -116,11 +116,27 @@ export const make = Effect.gen(function* () {
       ) {
         return false;
       }
+      if (
+        !resolveProjectProviderInstanceEnabled(settings, projectId ?? null, candidate.instanceId)
+      ) {
+        return false;
+      }
+      const runner = yield* textGenerators.runner(candidate.instanceId);
       const provider = snapshots.find((entry) => entry.instanceId === candidate.instanceId);
+      if (runner !== undefined) {
+        return (
+          operation !== "generateReviewGuide" &&
+          (provider === undefined ||
+            (provider.enabled === true &&
+              provider.installed &&
+              provider.auth.status !== "unauthenticated" &&
+              provider.status !== "error" &&
+              !exhaustedUsageWindow(provider, now, candidate.model)))
+        );
+      }
       if (provider === undefined) return false;
       return (
         provider.enabled === true &&
-        resolveProjectProviderInstanceEnabled(settings, projectId ?? null, candidate.instanceId) &&
         provider.installed &&
         provider.auth.status !== "unauthenticated" &&
         provider.status !== "error" &&
@@ -131,8 +147,11 @@ export const make = Effect.gen(function* () {
         (operation !== "generateReviewGuide" || INVESTIGATING_DRIVERS.has(provider.driver)) &&
         !exhaustedUsageWindow(provider, now, candidate.model)
       );
-    };
-    const pickFallback = (excluded: ReadonlyArray<ModelSelection>): ModelSelection | null => {
+    });
+
+    const pickFallback = Effect.fnUntraced(function* (
+      excluded: ReadonlyArray<ModelSelection>,
+    ): Effect.fn.Return<ModelSelection | null> {
       const chainCandidates: ReadonlyArray<ModelSelection> = [
         ...settings.providerFallbackChain,
         ...(settings.auxiliaryModelSelection !== null &&
@@ -145,52 +164,56 @@ export const make = Effect.gen(function* () {
             : []),
       ];
       for (const candidate of chainCandidates) {
-        if (isCandidateUsable(candidate, excluded)) return candidate;
+        if (yield* isCandidateUsable(candidate, excluded)) return candidate;
       }
       const primary = excluded[0] ?? selection;
+      const syncProviderUsable = (
+        instanceId: ProviderInstanceId,
+        driver: string,
+        model: string,
+      ) => {
+        const candidate = { instanceId, model };
+        if (
+          excluded.some(
+            (item) => item.instanceId === candidate.instanceId && item.model === candidate.model,
+          )
+        ) {
+          return false;
+        }
+        const provider = snapshots.find((entry) => entry.instanceId === instanceId);
+        if (provider === undefined) return false;
+        return (
+          provider.enabled === true &&
+          resolveProjectProviderInstanceEnabled(settings, projectId ?? null, instanceId) &&
+          provider.installed &&
+          provider.auth.status !== "unauthenticated" &&
+          provider.status !== "error" &&
+          isProviderAvailable(provider) &&
+          isProviderTextGenerationCapable(provider) &&
+          provider.models.find((entry) => entry.slug === model)?.supportsTextGeneration !== false &&
+          (operation !== "generateReviewGuide" || INVESTIGATING_DRIVERS.has(driver)) &&
+          !exhaustedUsageWindow(provider, now, model)
+        );
+      };
       const fallbackWhere = (sameInstance: boolean) =>
         fallbackTextGenerationModelSelection(
           settings.providerInstances,
           (instanceId, driver, model) => {
-            const candidate = { instanceId, model };
             if (sameInstance ? model === primary.model : instanceId === primary.instanceId) {
               return false;
             }
-            if (operation === "generateReviewGuide" && !INVESTIGATING_DRIVERS.has(driver)) {
-              return false;
-            }
-            return isCandidateUsable(candidate, excluded);
+            return syncProviderUsable(instanceId, driver, model);
           },
           { defaultModelSelection: settings.defaultModelSelection },
         );
       return fallbackWhere(false) ?? fallbackWhere(true);
-    };
+    });
 
     const textGenerator = yield* textGenerators.runner(selection.instanceId);
     // A review guide reaches a text generator only through a fallback; it needs an agent instead.
     const textGeneratorId = selection.instanceId;
     const textGeneratorCannotRun =
       textGenerator !== undefined && operation === "generateReviewGuide";
-    if (textGenerator !== undefined && !textGeneratorCannotRun) {
-      return yield* invoke(
-        TextGenerationOperations.fromRunner("TextGenerator", textGenerator),
-        selection,
-      ).pipe(
-        Effect.catch((error) => {
-          const fallback =
-            settings.providerFallbackOnError || settings.auxiliaryModelSelection !== null
-              ? pickFallback([selection])
-              : null;
-          if (fallback === null) return Effect.fail(error);
-          return installationGate.execute(
-            fallback.instanceId,
-            resolveInstance(registry, operation, fallback.instanceId).pipe(
-              Effect.flatMap((service) => invoke(service, fallback)),
-            ),
-          );
-        }),
-      );
-    }
     const selected = snapshots.find((provider) => provider.instanceId === selection.instanceId);
     const selectedDisabled = selected?.enabled === false;
     // Only a failed probe counts: a pending one is also not installed yet.
@@ -205,7 +228,7 @@ export const make = Effect.gen(function* () {
             (!selected.installed || selected.auth.status === "unauthenticated"))));
     if (unusable || exhaustedUsageWindow(selected, now, selection.model)) {
       // Configured fallback chain or auxiliary->main fallback first; then driver defaults.
-      selection = pickFallback([selection]) ?? selection;
+      selection = (yield* pickFallback([selection])) ?? selection;
     }
     if (textGeneratorCannotRun && selection.instanceId === textGeneratorId) {
       return yield* new TextGenerationError({
@@ -221,23 +244,37 @@ export const make = Effect.gen(function* () {
           "No text generation provider is available. Enable a provider that can generate text in Settings → Providers.",
       });
     }
-    const executeSelection = (target: ModelSelection) =>
-      installationGate.execute(
+    const executeSelection = Effect.fnUntraced(function* (target: ModelSelection) {
+      const runner = yield* textGenerators.runner(target.instanceId);
+      if (runner !== undefined) {
+        if (operation === "generateReviewGuide") {
+          return yield* new TextGenerationError({
+            operation,
+            detail:
+              "Review guides need a coding agent that can read the checkout. None is ready. Pick Codex or Claude as the review guide model in Settings → Source control & issues.",
+          });
+        }
+        return yield* invoke(TextGenerationOperations.fromRunner("TextGenerator", runner), target);
+      }
+      return yield* installationGate.execute(
         target.instanceId,
         resolveInstance(registry, operation, target.instanceId).pipe(
           Effect.flatMap((service) => invoke(service, target)),
         ),
       );
+    });
     return yield* executeSelection(selection).pipe(
-      Effect.catch((error) => {
-        const shouldFallback =
-          settings.providerFallbackOnError ||
-          (settings.auxiliaryModelSelection !== null &&
-            selection.instanceId === settings.auxiliaryModelSelection.instanceId &&
-            selection.model === settings.auxiliaryModelSelection.model);
-        const fallback = shouldFallback ? pickFallback([selection]) : null;
-        return fallback === null ? Effect.fail(error) : executeSelection(fallback);
-      }),
+      Effect.catch(
+        Effect.fnUntraced(function* (error) {
+          const shouldFallback =
+            settings.providerFallbackOnError ||
+            (settings.auxiliaryModelSelection !== null &&
+              selection.instanceId === settings.auxiliaryModelSelection.instanceId &&
+              selection.model === settings.auxiliaryModelSelection.model);
+          const fallback = shouldFallback ? yield* pickFallback([selection]) : null;
+          return fallback === null ? yield* error : yield* executeSelection(fallback);
+        }),
+      ),
     );
   });
   return TextGeneration.of({

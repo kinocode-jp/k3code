@@ -53,6 +53,7 @@ const state = vi.hoisted(() => ({
   checkpointDiffReads: 0,
   turnItemDetailReads: 0,
   editorOpens: [] as string[],
+  permission: null as unknown as Atom.Atom<boolean>,
 }));
 
 vi.mock("~/state/server", () => ({
@@ -65,15 +66,15 @@ vi.mock("~/state/review", () => ({
     branchCommits: () => state.commits,
     diffFilePatch: () => state.patch,
     diffFileContents: {},
-    runCodeReview: {},
-    generateLocalGuide: {},
-    revertDiffHunk: {},
+    runCodeReview: { permissionAtom: () => state.permission },
+    generateLocalGuide: { permissionAtom: () => state.permission },
+    revertDiffHunk: { permissionAtom: () => state.permission },
   },
 }));
 vi.mock("~/state/git", () => ({
   gitEnvironment: {
-    mergeWorktreeBack: {},
-    cleanupEmptyWorktrees: {},
+    mergeWorktreeBack: { permissionAtom: () => state.permission },
+    cleanupEmptyWorktrees: { permissionAtom: () => state.permission },
   },
 }));
 vi.mock("~/state/vcs", () => ({
@@ -235,6 +236,7 @@ function setup(failedBaseRef: string | null) {
   state.checkpointDiffReads = 0;
   state.turnItemDetailReads = 0;
   state.editorOpens = [];
+  state.permission = Atom.make(true);
   const patch = Atom.make<AsyncResult.AsyncResult<ReviewDiffPreviewSource, Error>>(
     AsyncResult.initial(),
   );

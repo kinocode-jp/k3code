@@ -4285,7 +4285,8 @@ export const layerWsRpc = (
         [WS_METHODS.reviewGetDiffFileContents]: (input) => review.getDiffFileContents(input),
         [WS_METHODS.reviewRunCodeReview]: (input) => codeReview.runCodeReview(input),
         [WS_METHODS.reviewGenerateLocalGuide]: (input) => codeReview.generateLocalGuide(input),
-        [WS_METHODS.reviewRevertDiffHunk]: (input) => review.revertDiffHunk(input),
+        [WS_METHODS.reviewRevertDiffHunk]: (input) =>
+          review.revertDiffHunk(input).pipe(Effect.tap(() => refreshGitStatus(input.cwd))),
         [WS_METHODS.terminalOpen]: (input) =>
           prepareTerminalLaunch(input).pipe(
             Effect.flatMap((launch) =>

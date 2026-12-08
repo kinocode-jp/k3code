@@ -26,6 +26,7 @@ function layer(input: {
   readonly trackedFolders?: ReadonlyArray<string>;
   readonly threadWorktrees?: ReadonlyArray<{ worktreePath: string; deleted?: boolean }>;
   readonly gitWorktrees?: ReadonlyArray<string>;
+  readonly vcsKind?: "git" | null;
 }) {
   const projectRoots = input.projectRoots ?? [];
   return ReviewService.layer.pipe(
@@ -85,7 +86,7 @@ function layer(input: {
         detect: (request) =>
           Effect.sync(() => {
             input.detectCalls?.push({ cwd: request.cwd });
-            return null;
+            return input.vcsKind === "git" ? ({ kind: "git", root: request.cwd } as never) : null;
           }),
       }),
     ),
@@ -303,6 +304,21 @@ describe("ReviewService", () => {
         });
       }).pipe(Effect.provide(layer({ workspaceRoot, baseDir })), Effect.flip);
       assert.strictEqual(escapeError._tag, "CodeReviewError");
+
+      const headerSmuggleError = yield* Effect.gen(function* () {
+        const service = yield* ReviewService.ReviewService;
+        return yield* service.revertDiffHunk({
+          cwd: workspaceRoot,
+          path: "file.txt",
+          patch: "diff --git a/other.txt b/other.txt\n@@ -1,1 +1,1 @@\n-a\n+b\n",
+        });
+      }).pipe(
+        Effect.provide(
+          layer({ workspaceRoot, baseDir, gitWorktrees: [workspaceRoot], vcsKind: "git" }),
+        ),
+        Effect.flip,
+      );
+      assert.strictEqual(headerSmuggleError._tag, "CodeReviewError");
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 });

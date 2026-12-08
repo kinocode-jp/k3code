@@ -159,15 +159,27 @@ function resolveProjectOverrides(
       continue;
     }
     if (
-      (key === "textGenerationModelSelection" || key === "defaultModelSelection") &&
+      (key === "textGenerationModelSelection" ||
+        key === "defaultModelSelection" ||
+        key === "auxiliaryModelSelection") &&
       value !== undefined &&
       value !== null &&
       !(
-        key === "textGenerationModelSelection"
+        key === "textGenerationModelSelection" || key === "auxiliaryModelSelection"
           ? resolveTextGenerationSelectionEnabled
           : resolveProjectProviderInstanceEnabled
       )(settings, projectId, (value as ModelSelection).instanceId)
     ) {
+      continue;
+    }
+    if (key === "spendLimits" && value !== undefined && value !== null) {
+      const overrideLimits = value as ServerSettings["spendLimits"];
+      effective.spendLimits = {
+        perSessionUsd: overrideLimits.perSessionUsd ?? settings.spendLimits.perSessionUsd,
+        perDayUsd: overrideLimits.perDayUsd ?? settings.spendLimits.perDayUsd,
+        perMonthUsd: overrideLimits.perMonthUsd ?? settings.spendLimits.perMonthUsd,
+      };
+      sources[key] = "project";
       continue;
     }
     // Clients resolve a hidden model to the catalog's first visible one, so a

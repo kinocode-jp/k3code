@@ -1,6 +1,7 @@
 import type {
   EnvironmentId,
   ProjectId,
+  RunId,
   ServerSettings,
   SpendLimitWindowStatus,
   ThreadId,
@@ -10,7 +11,7 @@ import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime"
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { DollarSignIcon } from "lucide-react";
 import { msg, T, useGT } from "gt-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
@@ -41,6 +42,8 @@ export function useSpendLimitBannerItem(
     readonly projectId: ProjectId | null;
     readonly settings: ServerSettings;
     readonly isServerThread: boolean;
+    readonly latestRunCompletedAt?: string | null;
+    readonly activeRunId?: RunId | null;
   },
   resolve: MessageResolver = m,
 ): ComposerBannerStackItem | null {
@@ -60,6 +63,30 @@ export function useSpendLimitBannerItem(
         })
       : null,
   );
+  const threadScopePrefix =
+    input.isServerThread && input.threadId !== null && hasAnyLimit
+      ? `${input.environmentId}:${input.threadId}:`
+      : null;
+  const spendRefreshKey =
+    threadScopePrefix !== null
+      ? `${threadScopePrefix}${input.latestRunCompletedAt ?? ""}:${input.activeRunId ?? ""}`
+      : null;
+  const lastSpendRefreshKeyRef = useRef<string | null>(spendRefreshKey);
+  const { refresh } = query;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- refreshes cached thread spend RPC query when a turn completes or active run clears
+  useEffect(() => {
+    const previous = lastSpendRefreshKeyRef.current;
+    lastSpendRefreshKeyRef.current = spendRefreshKey;
+    if (
+      threadScopePrefix !== null &&
+      spendRefreshKey !== null &&
+      previous !== null &&
+      previous.startsWith(threadScopePrefix) &&
+      previous !== spendRefreshKey
+    ) {
+      refresh();
+    }
+  }, [spendRefreshKey, threadScopePrefix, refresh]);
 
   const statusData = query.data;
   if (!statusData || statusData.status === "ok" || input.threadId === null) {

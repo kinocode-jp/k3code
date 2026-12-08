@@ -422,6 +422,43 @@ const make = Effect.gen(function* () {
           if (projectSettings.reviewGuideVerify === false) {
             return base;
           }
+          const readSnippetFromCheckout = Effect.fnUntraced(function* (
+            excerpt: (typeof base.stops)[number]["excerpts"][number],
+          ) {
+            const rel = excerpt.path.replaceAll("\\", "/");
+            const formatSnippet = (content: string) => {
+              const lines = content.split(/\r?\n/u);
+              const from = Math.max(1, excerpt.start - 10);
+              const to = Math.min(lines.length, excerpt.end + 10);
+              return lines
+                .slice(from - 1, to)
+                .map((line, index) => `${from + index}: ${line}`)
+                .join("\n")
+                .slice(0, 3_000);
+            };
+            if (excerpt.side === "old") {
+              return yield* git
+                .execute({
+                  operation: "PullRequestReviewGuideService.readOldSnippet",
+                  cwd: checkout.path,
+                  args: ["show", `${checkout.baseCommit}:${rel}`],
+                  maxOutputBytes: 2 * 1024 * 1024,
+                })
+                .pipe(
+                  Effect.map((result) => formatSnippet(result.stdout)),
+                  Effect.orElseSucceed(() => "(file unavailable at base ref)"),
+                );
+            }
+            const full = pathService.resolve(checkout.path, excerpt.path);
+            const relative = pathService.relative(checkout.path, full);
+            if (relative.startsWith("..") || pathService.isAbsolute(relative)) {
+              return "(outside workspace)";
+            }
+            return yield* fileSystem.readFileString(full).pipe(
+              Effect.map(formatSnippet),
+              Effect.orElseSucceed(() => "(file unavailable in checkout)"),
+            );
+          });
           const verified = yield* verifyReviewGuideAttention({
             cwd: checkout.path,
             modelSelection,
@@ -431,6 +468,7 @@ const make = Effect.gen(function* () {
             textGeneration,
             fileSystem,
             pathService,
+            readExcerptSnippet: readSnippetFromCheckout,
           });
           return {
             ...base,
