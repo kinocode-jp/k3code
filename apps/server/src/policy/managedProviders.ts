@@ -447,6 +447,15 @@ export function makeManagedProviders(
       projectSettingsOverrides,
       // An allow-list names agent drivers; text generators would send code to any other API.
       ...(allowed === undefined ? {} : { textGenerators: {} }),
+      defaultModelSelection: allowedSelection(settings, settings.defaultModelSelection)
+        ? settings.defaultModelSelection
+        : null,
+      fallbackModelSelection: allowedSelection(settings, settings.fallbackModelSelection)
+        ? settings.fallbackModelSelection
+        : null,
+      providerFallbackChain: settings.providerFallbackChain.filter((selection) =>
+        allowedSelection(settings, selection),
+      ),
       auxiliaryModelSelection: allowedSelection(settings, settings.auxiliaryModelSelection)
         ? settings.auxiliaryModelSelection
         : null,

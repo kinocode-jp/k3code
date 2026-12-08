@@ -901,3 +901,6 @@ export function selectManualFallbackTarget(input: {
 
   return null;
 }
+
+export const MANUAL_PROVIDER_FALLBACK_CONTINUATION_PROMPT =
+  "The previous provider failed. Continue the task from where it stopped.";

@@ -389,6 +389,18 @@ it.layer(NodeServices.layer)("ManagedPolicy.load", (it) => {
         "Example Corp's policy does not allow the Grok Build provider.",
       );
       assert.isUndefined(disallowedDriverReason(policy.summary, ProviderDriverKind.make("codex")));
+
+      const disallowed = { instanceId: ProviderInstanceId.make("cursor"), model: "grok-code" };
+      const allowed = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" };
+      const filtered = policy.providers.applyLimits({
+        ...DEFAULT_SERVER_SETTINGS,
+        defaultModelSelection: disallowed,
+        fallbackModelSelection: disallowed,
+        providerFallbackChain: [disallowed, allowed],
+      });
+      assert.isNull(filtered.defaultModelSelection);
+      assert.isNull(filtered.fallbackModelSelection);
+      assert.deepEqual(filtered.providerFallbackChain, [allowed]);
     }),
   );
 

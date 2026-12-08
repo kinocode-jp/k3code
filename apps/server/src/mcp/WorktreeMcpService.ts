@@ -626,15 +626,18 @@ const make = Effect.gen(function* () {
       );
     }
 
-    yield* assertCheckoutIdle("WorktreeMcpService.mergeBack", project.workspaceRoot).pipe(
-      Effect.provideService(GitWorkflowService.GitWorkflowService, gitWorkflow),
-      Effect.provideService(ProjectService.ProjectService, projects),
-      Effect.provideService(ThreadManagementService.ThreadManagementService, threadManagement),
-      Effect.provideService(TaskFolders.TaskFolders, taskFolders),
-      Effect.provideService(FileSystem.FileSystem, fileSystem),
-      Effect.provideService(Path.Path, path),
-      Effect.mapError((error) => failure("invalid_request", errorMessage(error))),
-    );
+    const checkIdle = (cwd: string) =>
+      assertCheckoutIdle("WorktreeMcpService.mergeBack", cwd).pipe(
+        Effect.provideService(GitWorkflowService.GitWorkflowService, gitWorkflow),
+        Effect.provideService(ProjectService.ProjectService, projects),
+        Effect.provideService(ThreadManagementService.ThreadManagementService, threadManagement),
+        Effect.provideService(TaskFolders.TaskFolders, taskFolders),
+        Effect.provideService(FileSystem.FileSystem, fileSystem),
+        Effect.provideService(Path.Path, path),
+        Effect.mapError((error) => failure("invalid_request", errorMessage(error))),
+      );
+    yield* checkIdle(project.workspaceRoot);
+    yield* checkIdle(worktreePath);
 
     const merged = yield* gitWorkflow
       .mergeWorktreeBranch({
@@ -755,7 +758,9 @@ const make = Effect.gen(function* () {
       [
         ...snapshot.threads.filter((thread) => thread.worktreePath !== null),
         ...snapshot.archivedThreads.filter(
-          (thread) => thread.activeRunId !== null && thread.worktreePath !== null,
+          (thread) =>
+            ((thread.activityRunStatus ?? null) !== null || thread.activeRunId !== null) &&
+            thread.worktreePath !== null,
         ),
       ].map((thread) => thread.worktreePath!),
     );

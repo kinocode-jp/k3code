@@ -38,6 +38,7 @@ import { ThreadHistoryTrimSection } from "./components/ThreadHistoryTrimSection"
 import { ListChoiceRow as SettingsChoiceRow } from "../../components/ui/ListChoiceRow";
 import { SettingsSection } from "./components/SettingsSection";
 import { SettingsSwitchRow } from "./components/SettingsSwitchRow";
+import { ExternalCodeMcpMobileSection } from "./components/ExternalCodeMcpMobileSection";
 import { IssueTrackerSection } from "./components/IssueTrackerSection";
 import { SourceControlProvidersSection } from "./components/SourceControlProvidersSection";
 import { SettingsProjectOverridesSection } from "./components/SettingsProjectOverridesSection";
@@ -547,6 +548,23 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                       "enableComputerUse",
                       gt`Allow agents to inspect and operate desktop apps in the background using cua-driver.`,
                     )}
+                  />
+                )}
+                {projectSelected ? null : (
+                  <ExternalCodeMcpMobileSection
+                    environmentId={
+                      selectedTargets.length === 1
+                        ? (selectedTargets[0]?.environmentId ?? null)
+                        : null
+                    }
+                    settings={
+                      selectedTargets.length === 1
+                        ? (selectedTargets[0]?.serverConfig.settings ?? null)
+                        : null
+                    }
+                    disabled={disabledFor("externalCodeMcp")}
+                    footer={managed("externalCodeMcp")}
+                    onChange={write}
                   />
                 )}
                 <AutoSettleSettingsRows write={write} pending={pendingWrites > 0} />

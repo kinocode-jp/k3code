@@ -422,12 +422,13 @@ const make = Effect.gen(function* () {
           if (projectSettings.reviewGuideVerify === false) {
             return base;
           }
+          const realCheckoutRoot = yield* fileSystem.realPath(checkout.path);
           const readSnippetFromCheckout = Effect.fnUntraced(function* (
             excerpt: (typeof base.stops)[number]["excerpts"][number],
           ) {
             const full = pathService.resolve(checkout.path, excerpt.path);
             const relative = pathService.relative(checkout.path, full);
-            if (relative.startsWith("..") || pathService.isAbsolute(relative)) {
+            if (relative === "" || relative.startsWith("..") || pathService.isAbsolute(relative)) {
               return "(outside workspace)";
             }
             const rel = excerpt.path.replaceAll("\\", "/");
@@ -454,8 +455,21 @@ const make = Effect.gen(function* () {
                   Effect.orElseSucceed(() => "(file unavailable at base ref)"),
                 );
             }
-            return yield* fileSystem.readFileString(full).pipe(
-              Effect.map(formatSnippet),
+            return yield* fileSystem.realPath(full).pipe(
+              Effect.flatMap((realFull) => {
+                const realRelative = pathService.relative(realCheckoutRoot, realFull);
+                if (
+                  realRelative === "" ||
+                  realRelative.startsWith("..") ||
+                  pathService.isAbsolute(realRelative)
+                ) {
+                  return Effect.succeed("(outside workspace)");
+                }
+                return fileSystem.readFileString(realFull).pipe(
+                  Effect.map(formatSnippet),
+                  Effect.orElseSucceed(() => "(file unavailable in checkout)"),
+                );
+              }),
               Effect.orElseSucceed(() => "(file unavailable in checkout)"),
             );
           });

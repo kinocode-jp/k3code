@@ -78,8 +78,7 @@ import * as LegacyV1ThreadImporter from "./legacy/LegacyV1ThreadImporter.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as SpendLimitService from "../usage/SpendLimitService.ts";
-import { exhaustedUsageWindow } from "@t3tools/shared/usageLimits";
-import { selectProviderFallbackTarget } from "./ProviderFallbackWorker.ts";
+import { isProviderTargetHealthy, selectProviderFallbackTarget } from "./ProviderFallbackWorker.ts";
 import { ThreadWorktreeRestore } from "../workspace/restoreMissingWorktree.ts";
 import { checkOutput, outputRequestProblem } from "./runOutput.ts";
 import { routineSpan } from "@t3tools/shared/observability";
@@ -866,34 +865,20 @@ const make = Effect.gen(function* () {
     const snapshots = Option.isSome(providerRegistryOption)
       ? yield* providerRegistryOption.value.getProviders.pipe(Effect.orElseSucceed(() => null))
       : null;
-    const isTargetHealthy = (candidate: ModelSelection): boolean => {
-      if (!resolveProjectProviderInstanceEnabled(settings, projectId, candidate.instanceId)) {
-        return false;
-      }
-      if (snapshots === null) return true;
-      const snapshot = snapshots.find((entry) => entry.instanceId === candidate.instanceId);
-      if (snapshot === undefined) return false;
-      return (
-        snapshot.enabled &&
-        snapshot.installed &&
-        snapshot.status !== "error" &&
-        snapshot.auth.status !== "unauthenticated" &&
-        !exhaustedUsageWindow(snapshot, now, candidate.model)
-      );
-    };
-    if (isTargetHealthy(selection)) return null;
-    const failedSelections: Array<ModelSelection> = [];
-    let next = selectProviderFallbackTarget(
-      { projectId, modelSelection: selection, recentFailedSelections: failedSelections },
-      settings,
-    );
-    while (next !== null && !isTargetHealthy(next)) {
-      failedSelections.push(next);
-      next = selectProviderFallbackTarget(
-        { projectId, modelSelection: selection, recentFailedSelections: failedSelections },
+    const isTargetHealthy = (candidate: ModelSelection): boolean =>
+      isProviderTargetHealthy({
         settings,
-      );
-    }
+        projectId,
+        candidate,
+        snapshots,
+        nowMs: now,
+      });
+    if (isTargetHealthy(selection)) return null;
+    const next = selectProviderFallbackTarget(
+      { projectId, modelSelection: selection, recentFailedSelections: [] },
+      settings,
+      { snapshots, nowMs: now },
+    );
     if (next === null) return null;
     yield* Effect.logInfo("orchestration-v2.provider-fallback.preflight-switched", {
       targetId: subjectId,
@@ -959,7 +944,10 @@ const make = Effect.gen(function* () {
           ? spendLimitsOption.value.assertAllowedForProject(command.projectId)
           : command.type === "delegated_task.request"
             ? spendLimitsOption.value.assertAllowedForThread(command.parentThreadId)
-            : command.type === "thread.metadata.update" && command.continuation !== undefined
+            : (command.type === "thread.metadata.update" && command.continuation !== undefined) ||
+                command.type === "queue.resume" ||
+                command.type === "queued-run.start" ||
+                command.type === "prepared-run.retry"
               ? spendLimitsOption.value.assertAllowedForThread(command.threadId)
               : null;
     if (checkSpend === null) {

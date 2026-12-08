@@ -118,6 +118,12 @@ interface HarnessOptions {
   readonly deleteLocalBranchFails?: boolean;
   readonly createWorktreeGate?: Effect.Effect<void>;
   readonly existsFails?: boolean;
+  readonly shellSnapshot?: {
+    readonly threads: ReadonlyArray<Record<string, unknown>>;
+    readonly archivedThreads: ReadonlyArray<Record<string, unknown>>;
+  };
+  readonly cleanupEmptyWorktrees?: GitWorkflowService.GitWorkflowService["Service"]["cleanupEmptyWorktrees"];
+  readonly mergeWorktreeBranch?: GitWorkflowService.GitWorkflowService["Service"]["mergeWorktreeBranch"];
 }
 
 const makeHarness = (options: HarnessOptions = {}) => {
@@ -283,9 +289,13 @@ const makeHarness = (options: HarnessOptions = {}) => {
         Layer.mock(ThreadManagementService.ThreadManagementService)({
           dispatch,
           getThreadRecords,
+          ...(options.shellSnapshot
+            ? { getShellSnapshot: () => Effect.succeed(options.shellSnapshot as never) }
+            : {}),
         } satisfies Partial<ThreadManagementService.ThreadManagementService["Service"]>),
         Layer.mock(ProjectService.ProjectService)({
           getById,
+          snapshot: Effect.succeed({ projects: [project], archivedProjects: [] } as never),
         } satisfies Partial<ProjectService.ProjectService["Service"]>),
         ServerSettings.layerTest({
           newWorktreesStartFromOrigin: options.newWorktreesStartFromOrigin ?? false,
@@ -307,6 +317,13 @@ const makeHarness = (options: HarnessOptions = {}) => {
           createWorktree,
           removeWorktree,
           deleteLocalBranch,
+          repositoryRoot: () => Effect.succeed(null),
+          ...(options.cleanupEmptyWorktrees
+            ? { cleanupEmptyWorktrees: options.cleanupEmptyWorktrees }
+            : {}),
+          ...(options.mergeWorktreeBranch
+            ? { mergeWorktreeBranch: options.mergeWorktreeBranch }
+            : {}),
           ...options.git,
         } satisfies Partial<GitWorkflowService.GitWorkflowService["Service"]>),
         Layer.mock(ProjectSetupScriptRunner.ProjectSetupScriptRunner)({
@@ -564,5 +581,64 @@ describe("t3_worktree_handoff", () => {
       expectTypedFailure(yield* runMerge(harness.scope), { code: "capability_denied" });
       expectTypedFailure(yield* runCleanup(harness.scope), { code: "capability_denied" });
     }),
+  );
+
+  it.effect(
+    "blocks mergeBack when the target worktree is busy and protects archived threads with activityRunStatus",
+    () =>
+      Effect.gen(function* () {
+        const busyWorktreePath = "/worktrees/project/feature/busy";
+        const busyHarness = makeHarness({
+          thread: { branch: "feature/busy", worktreePath: busyWorktreePath },
+          currentBranch: "main",
+          shellSnapshot: {
+            threads: [
+              {
+                id: threadId,
+                projectId,
+                title: "Busy child",
+                worktreePath: busyWorktreePath,
+                activityRunStatus: "running",
+              },
+            ],
+            archivedThreads: [],
+          },
+          mergeWorktreeBranch: vi.fn(() => Effect.die("should not merge busy worktree")) as never,
+        });
+        const mergeExit = yield* Effect.gen(function* () {
+          const service = yield* WorktreeMcpService.WorktreeMcpService;
+          return yield* service.mergeBackForThread({ threadId, targetBranch: "main" });
+        }).pipe(Effect.provide(busyHarness.layer), Effect.exit);
+        expectTypedFailure(mergeExit, { code: "invalid_request" });
+
+        const cleanupSpy = vi.fn((input: { readonly activeWorktreePaths: ReadonlySet<string> }) =>
+          Effect.succeed({ removedPaths: [], keptPaths: [...input.activeWorktreePaths] } as never),
+        );
+        const cleanupHarness = makeHarness({
+          thread: { branch: "main", worktreePath: null },
+          shellSnapshot: {
+            threads: [],
+            archivedThreads: [
+              {
+                id: ThreadId.make("thread:archived-starting"),
+                projectId,
+                worktreePath: busyWorktreePath,
+                activeRunId: null,
+                activityRunStatus: "preparing",
+              },
+            ],
+          },
+          cleanupEmptyWorktrees: cleanupSpy,
+        });
+        yield* Effect.gen(function* () {
+          const service = yield* WorktreeMcpService.WorktreeMcpService;
+          return yield* service.cleanupEmptyForThread({ threadId });
+        }).pipe(Effect.provide(cleanupHarness.layer));
+        expect(cleanupSpy).toHaveBeenCalledWith(
+          expect.objectContaining({
+            activeWorktreePaths: new Set([busyWorktreePath]),
+          }),
+        );
+      }),
   );
 });

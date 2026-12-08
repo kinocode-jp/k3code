@@ -151,6 +151,37 @@ describe("ProviderFallbackWorker selection and command logic", () => {
     assert.deepStrictEqual(target, mistralSelection);
   });
 
+  it("skips unauthenticated, errored, or usage-exhausted provider snapshots in selectProviderFallbackTarget", () => {
+    const target = selectProviderFallbackTarget(
+      failedCandidate(),
+      basePreferences({
+        providerFallbackChain: [codexSelection, mistralSelection],
+      }),
+      {
+        nowMs,
+        snapshots: [
+          {
+            instanceId: codexSelection.instanceId,
+            enabled: true,
+            installed: true,
+            status: "ready",
+            auth: { status: "unauthenticated" },
+            usage: null,
+          } as never,
+          {
+            instanceId: mistralSelection.instanceId,
+            enabled: true,
+            installed: true,
+            status: "ready",
+            auth: { status: "authenticated" },
+            usage: null,
+          } as never,
+        ],
+      },
+    );
+    assert.deepStrictEqual(target, mistralSelection);
+  });
+
   it("builds an idempotent message.dispatch command targeting the secondary model", () => {
     const command = providerFallbackCommand(failedCandidate(), basePreferences(), nowMs);
     assert.isNotNull(command);

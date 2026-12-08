@@ -5,15 +5,20 @@ import {
   type OrchestrationV2Command,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2ProviderFailureClass,
+  type ProjectId,
   type ProviderFallbackErrorClass,
+  type ServerProvider,
   type ServerSettings,
   resolveProjectProviderInstanceEnabled,
 } from "@t3tools/contracts";
+import { exhaustedUsageWindow } from "@t3tools/shared/usageLimits";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 
+import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as DueHint from "../scheduling/DueHint.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
 import { forkParked } from "../serverActivation.ts";
@@ -58,6 +63,34 @@ export type ProviderFallbackPreferences = Pick<
   | "projectSettingsOverrides"
 >;
 
+export function isProviderTargetHealthy(input: {
+  readonly settings: Pick<ServerSettings, "providerInstances" | "projectSettingsOverrides">;
+  readonly projectId: ProjectId | null | undefined;
+  readonly candidate: ModelSelection;
+  readonly snapshots: ReadonlyArray<ServerProvider> | null;
+  readonly nowMs: number;
+}): boolean {
+  if (
+    !resolveProjectProviderInstanceEnabled(
+      input.settings,
+      input.projectId ?? null,
+      input.candidate.instanceId,
+    )
+  ) {
+    return false;
+  }
+  if (input.snapshots === null) return true;
+  const snapshot = input.snapshots.find((entry) => entry.instanceId === input.candidate.instanceId);
+  if (snapshot === undefined) return false;
+  return (
+    snapshot.enabled &&
+    snapshot.installed &&
+    snapshot.status !== "error" &&
+    snapshot.auth.status !== "unauthenticated" &&
+    !exhaustedUsageWindow(snapshot, input.nowMs, input.candidate.model)
+  );
+}
+
 export function selectProviderFallbackTarget(
   candidate: Pick<
     ProjectionStore.ProjectionProviderFallbackCandidate,
@@ -70,6 +103,10 @@ export function selectProviderFallbackTarget(
     | "providerInstances"
     | "projectSettingsOverrides"
   >,
+  health?: {
+    readonly snapshots: ReadonlyArray<ServerProvider> | null;
+    readonly nowMs: number;
+  },
 ): ModelSelection | null {
   const ordered: ReadonlyArray<ModelSelection> = [
     ...preferences.providerFallbackChain,
@@ -88,7 +125,13 @@ export function selectProviderFallbackTarget(
     if (seenCandidates.has(key) || failedKeys.has(key)) continue;
     seenCandidates.add(key);
     if (
-      !resolveProjectProviderInstanceEnabled(preferences, candidate.projectId, target.instanceId)
+      !isProviderTargetHealthy({
+        settings: preferences,
+        projectId: candidate.projectId,
+        candidate: target,
+        snapshots: health?.snapshots ?? null,
+        nowMs: health?.nowMs ?? 0,
+      })
     ) {
       continue;
     }
@@ -101,6 +144,7 @@ export function providerFallbackCommand(
   candidate: ProjectionStore.ProjectionProviderFallbackCandidate,
   preferences: ProviderFallbackPreferences,
   nowMs: number,
+  snapshots: ReadonlyArray<ServerProvider> | null = null,
 ): OrchestrationV2Command | null {
   if (
     !preferences.providerFallbackOnError ||
@@ -126,7 +170,7 @@ export function providerFallbackCommand(
   if (nowMs - failedAtMs > MAX_PROVIDER_FALLBACK_AGE_MS) {
     return null;
   }
-  const target = selectProviderFallbackTarget(candidate, preferences);
+  const target = selectProviderFallbackTarget(candidate, preferences, { snapshots, nowMs });
   if (target === null) {
     return null;
   }
@@ -161,6 +205,7 @@ const makeSweep = Effect.gen(function* () {
   const threads = yield* ThreadManagement.ThreadManagementService;
   const orchestrator = yield* Orchestrator.OrchestratorV2;
   const settings = yield* ServerSettingsService.ServerSettingsService;
+  const providerRegistryOption = yield* Effect.serviceOption(ProviderRegistry.ProviderRegistry);
   const due = DueHint.make();
   const attemptedRuns = new Set<string>();
 
@@ -194,12 +239,15 @@ const makeSweep = Effect.gen(function* () {
       since,
       errorClasses: preferences.providerFallbackErrorClasses,
     });
+    const snapshots = Option.isSome(providerRegistryOption)
+      ? yield* providerRegistryOption.value.getProviders.pipe(Effect.orElseSucceed(() => null))
+      : null;
     let acted = false;
     let retryAtMs = Infinity;
     for (const candidate of candidates) {
       const attemptKey = `${candidate.id}:${candidate.latestRunId}`;
       if (attemptedRuns.has(attemptKey)) continue;
-      const command = providerFallbackCommand(candidate, preferences, nowMs);
+      const command = providerFallbackCommand(candidate, preferences, nowMs, snapshots);
       if (command === null) continue;
       yield* threads.dispatch(command).pipe(
         Effect.tap(() =>

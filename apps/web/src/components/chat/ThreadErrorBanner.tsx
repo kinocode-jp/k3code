@@ -85,12 +85,14 @@ export const ThreadErrorBanner = memo(function ThreadErrorBanner({
   errorClass,
   errorCode,
   fallbackTargetLabel,
+  fallbackActionMode = "retry",
   onSwitchFallbackAndRetry,
 }: {
   error: string | null;
   errorClass?: OrchestrationV2ProviderFailureClass | null;
   errorCode?: string | null;
   fallbackTargetLabel?: string | null;
+  fallbackActionMode?: "retry" | "switch";
   onSwitchFallbackAndRetry?: () => void;
   onDismiss?: () => void;
 }) {
@@ -127,9 +129,15 @@ export const ThreadErrorBanner = memo(function ThreadErrorBanner({
           <AlertAction>
             {fallbackTargetLabel && onSwitchFallbackAndRetry ? (
               <Button variant="outline" size="sm" onClick={onSwitchFallbackAndRetry}>
-                <T>
-                  Switch to <Var>{fallbackTargetLabel}</Var> &amp; Retry
-                </T>
+                {fallbackActionMode === "switch" ? (
+                  <T>
+                    Switch to <Var>{fallbackTargetLabel}</Var>
+                  </T>
+                ) : (
+                  <T>
+                    Switch to <Var>{fallbackTargetLabel}</Var> &amp; Retry
+                  </T>
+                )}
               </Button>
             ) : null}
             {workspaceLimit ? (

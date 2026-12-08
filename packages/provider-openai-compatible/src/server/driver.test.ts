@@ -561,4 +561,22 @@ describe("OpenAI-compatible status probe and adapter execution", () => {
     assert.isTrue(fullAccessResult.ok);
     assert.equal(fullAccessResult.output.trim(), "missing|visible");
   });
+
+  it("blocks file edits, writes, and shell commands in plan interaction mode even under full-access", async () => {
+    for (const [name, rawArguments] of [
+      ["write_file", JSON.stringify({ path: "foo.txt", content: "hi" })],
+      ["edit_file", JSON.stringify({ path: "foo.txt", old_string: "a", new_string: "b" })],
+      ["run_command", JSON.stringify({ command: "echo hi" })],
+    ] as const) {
+      const result = await executeCodingTool({
+        name,
+        rawArguments,
+        cwd: process.cwd(),
+        runtimeMode: "full-access",
+        interactionMode: "plan",
+      });
+      assert.isFalse(result.ok);
+      assert.include(result.output, '"plan" interaction mode');
+    }
+  });
 });

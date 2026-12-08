@@ -51,6 +51,7 @@ import {
   uniformMobileSetting,
 } from "./scopedServerSettings.ts";
 import { SourceControlSections } from "./SourceControlScreens.tsx";
+import { ExternalCodeMcpSection } from "./ExternalCodeMcpSection.tsx";
 
 export const SERVER_SETTINGS_TITLES: Record<ServerSettingsPage, string | Msg> = {
   threads: msg({ context: "settings page title" })`Threads`,
@@ -861,6 +862,21 @@ export function ServerSettingsScreen() {
                 m(msg("Allow agents to use the in-app preview browser.")),
               )}
             </GroupedSection>
+            {projectSelected ? null : (
+              <ExternalCodeMcpSection
+                environmentId={
+                  selectedTargets.length === 1 ? (selectedTargets[0]?.environmentId ?? null) : null
+                }
+                settings={
+                  selectedTargets.length === 1
+                    ? (selectedTargets[0]?.serverConfig.settings ?? null)
+                    : null
+                }
+                disabled={disabledFor("externalCodeMcp")}
+                footer={managed("externalCodeMcp")}
+                onChange={write}
+              />
+            )}
             {!projectSelected && autoSettleRef !== null ? (
               <GroupedSection title={m(msg("Usage limits"))}>
                 {toggle(

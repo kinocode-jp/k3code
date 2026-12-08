@@ -3,7 +3,7 @@ import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 
-import type { RuntimeMode } from "@t3tools/contracts";
+import type { ProviderInteractionMode, RuntimeMode } from "@t3tools/contracts";
 import { createPersistentSidecarClient } from "@t3tools/shared/nativeSidecarWorker";
 
 const workspaceSearchClient = createPersistentSidecarClient({
@@ -279,6 +279,7 @@ export async function executeCodingTool(input: {
   readonly rawArguments: string;
   readonly cwd: string;
   readonly runtimeMode: RuntimeMode;
+  readonly interactionMode?: ProviderInteractionMode;
   readonly environment?: NodeJS.ProcessEnv;
   readonly platform?: NodeJS.Platform;
   readonly signal?: AbortSignal;
@@ -299,13 +300,15 @@ export async function executeCodingTool(input: {
   }
 
   const platform = input.platform;
+  const isPlanMode = input.interactionMode === "plan";
   const allowFullAccess = input.runtimeMode === "full-access";
   const allowEdits =
-    input.runtimeMode === "auto-accept-edits" ||
-    input.runtimeMode === "auto" ||
-    input.runtimeMode === "full-access";
+    !isPlanMode &&
+    (input.runtimeMode === "auto-accept-edits" ||
+      input.runtimeMode === "auto" ||
+      input.runtimeMode === "full-access");
   // This provider has no interactive command approval or OS sandbox, so shell execution requires full-access.
-  const allowCommands = allowFullAccess;
+  const allowCommands = !isPlanMode && allowFullAccess;
 
   try {
     switch (input.name) {
@@ -373,7 +376,9 @@ export async function executeCodingTool(input: {
           return {
             ok: false,
             kind: "file_change",
-            output: `File writes are disabled in "${input.runtimeMode}" mode. Switch to Auto-accept edits or Auto.`,
+            output: isPlanMode
+              ? 'File writes are disabled in "plan" interaction mode.'
+              : `File writes are disabled in "${input.runtimeMode}" mode. Switch to Auto-accept edits or Auto.`,
           };
         }
         const rawPath = typeof args.path === "string" ? args.path : "";
@@ -401,7 +406,9 @@ export async function executeCodingTool(input: {
           return {
             ok: false,
             kind: "file_change",
-            output: `File edits are disabled in "${input.runtimeMode}" mode. Switch to Auto-accept edits or Auto.`,
+            output: isPlanMode
+              ? 'File edits are disabled in "plan" interaction mode.'
+              : `File edits are disabled in "${input.runtimeMode}" mode. Switch to Auto-accept edits or Auto.`,
           };
         }
         const rawPath = typeof args.path === "string" ? args.path : "";
@@ -563,7 +570,9 @@ export async function executeCodingTool(input: {
             ok: false,
             kind: "command",
             command,
-            output: `Command execution is disabled in "${input.runtimeMode}" mode. Switch to Full access.`,
+            output: isPlanMode
+              ? 'Command execution is disabled in "plan" interaction mode.'
+              : `Command execution is disabled in "${input.runtimeMode}" mode. Switch to Full access.`,
           };
         }
         if (input.signal?.aborted) {

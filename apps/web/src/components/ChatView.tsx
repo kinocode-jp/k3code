@@ -1026,6 +1026,29 @@ export default function ChatView(props: ChatViewProps) {
     isServerThread &&
     serverProjection?.runs.some((run) => run.status === "queued" && run.queueHeld === true) ===
       true;
+  const heldQueuedUserRuns =
+    isServerThread && serverProjection !== null
+      ? serverProjection.runs.flatMap((run) => {
+          if (run.status !== "queued" || run.queueHeld !== true) return [];
+          const message = serverProjection.messages.find((item) => item.id === run.userMessageId);
+          if (
+            message === undefined ||
+            message.delegatedCompletion !== undefined ||
+            message.notification !== undefined
+          ) {
+            return [];
+          }
+          return [
+            {
+              runId: run.id,
+              text: message.text,
+              instanceId: run.modelSelection?.instanceId ?? null,
+            },
+          ];
+        })
+      : [];
+  const hasPendingRuntimeRequest =
+    serverProjection?.runtimeRequests.some((request) => request.status === "pending") ?? false;
   const resumableRunId =
     !isServerThread || serverProjection === null
       ? null
@@ -1033,6 +1056,10 @@ export default function ChatView(props: ChatViewProps) {
   const canResume =
     serverProjection !== null &&
     canResumeThread(serverProjection, resumableRunId, hasHeldQueuedRuns);
+  const canRetryFallback =
+    serverProjection !== null &&
+    !hasPendingRuntimeRequest &&
+    (canResume || serverLatestRun?.status === "failed");
   const parentSubagentThreadId =
     activeThread?.lineage.relationshipToParent === "subagent"
       ? activeThread.lineage.parentThreadId
@@ -3425,7 +3452,9 @@ export default function ChatView(props: ChatViewProps) {
     activeThread,
     resumableRunId,
     hasHeldQueuedRuns,
+    heldQueuedUserRuns,
     canResume: canResume && missingWorkspace === null,
+    canRetryFallback: canRetryFallback && missingWorkspace === null,
     isSendBusy,
     isRevertingCheckpoint,
     threadDetailLoading,
@@ -4075,6 +4104,9 @@ export default function ChatView(props: ChatViewProps) {
                   }
                   threadErrorBannerKey={threadErrorBannerKey}
                   fallbackTargetLabel={canSwitchToFallback ? fallbackCandidate.label : null}
+                  fallbackActionMode={
+                    canRetryFallback && missingWorkspace === null ? "retry" : "switch"
+                  }
                   onSwitchFallbackAndRetry={
                     canSwitchToFallback
                       ? () => {
@@ -4086,7 +4118,26 @@ export default function ChatView(props: ChatViewProps) {
                           dismissThreadErrorBannerForSession(threadErrorBannerKey);
                           setThreadErrorBannerDismissTick((tick) => tick + 1);
                           if (isServerThread && !isWorking && !isResuming) {
-                            void onResume({ modelSelection: fallbackCandidate.selection });
+                            if (canRetryFallback && missingWorkspace === null) {
+                              void onResume({
+                                modelSelection: fallbackCandidate.selection,
+                                ...(pendingHandoffSelection
+                                  ? { failedInstanceId: pendingHandoffSelection.instanceId }
+                                  : {}),
+                                fallbackContinue: !canResume,
+                              });
+                            } else {
+                              void persistThreadSettingsForNextTurn({
+                                threadId: activeThread.id,
+                                createdAt: new Date().toISOString(),
+                                ...(localCheckoutBranchMismatch
+                                  ? { branch: localCheckoutBranchMismatch.currentBranch }
+                                  : {}),
+                                modelSelection: fallbackCandidate.selection,
+                                runtimeMode,
+                                interactionMode: DEFAULT_INTERACTION_MODE,
+                              });
+                            }
                           }
                         }
                       : undefined

@@ -26,22 +26,30 @@ function readBoundedSnippet(
 ): Effect.Effect<string> {
   const full = pathService.resolve(cwd, relPath);
   const relative = pathService.relative(cwd, full);
-  if (relative.startsWith("..") || pathService.isAbsolute(relative)) {
+  if (relative === "" || relative.startsWith("..") || pathService.isAbsolute(relative)) {
     return Effect.succeed("(outside workspace)");
   }
-  return fileSystem.readFileString(full).pipe(
-    Effect.map((content) => {
-      const lines = content.split(/\r?\n/u);
-      const from = Math.max(1, startLine - 10);
-      const to = Math.min(lines.length, endLine + 10);
-      return lines
-        .slice(from - 1, to)
-        .map((line, index) => `${from + index}: ${line}`)
-        .join("\n")
-        .slice(0, 3_000);
-    }),
-    Effect.orElseSucceed(() => "(file unavailable in checkout)"),
-  );
+  return Effect.gen(function* () {
+    const realCwd = yield* fileSystem.realPath(cwd);
+    const realFull = yield* fileSystem.realPath(full);
+    const realRelative = pathService.relative(realCwd, realFull);
+    if (
+      realRelative === "" ||
+      realRelative.startsWith("..") ||
+      pathService.isAbsolute(realRelative)
+    ) {
+      return "(outside workspace)";
+    }
+    const content = yield* fileSystem.readFileString(realFull);
+    const lines = content.split(/\r?\n/u);
+    const from = Math.max(1, startLine - 10);
+    const to = Math.min(lines.length, Math.max(from, endLine) + 10);
+    return lines
+      .slice(from - 1, to)
+      .map((line, index) => `${from + index}: ${line}`)
+      .join("\n")
+      .slice(0, 3_000);
+  }).pipe(Effect.orElseSucceed(() => "(file unavailable in checkout)"));
 }
 
 /**

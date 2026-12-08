@@ -27,6 +27,7 @@ export function ChatBannerLane(props: {
   threadErrorCode: string | null;
   threadErrorBannerKey: string | null;
   fallbackTargetLabel?: string | null;
+  fallbackActionMode?: "retry" | "switch";
   onSwitchFallbackAndRetry?: (() => void) | undefined;
   setThreadError: (threadId: ThreadId | null, error: string | null) => void;
   setThreadErrorBannerDismissTick: Dispatch<SetStateAction<number>>;
@@ -41,6 +42,7 @@ export function ChatBannerLane(props: {
     threadErrorCode,
     threadErrorBannerKey,
     fallbackTargetLabel,
+    fallbackActionMode,
     onSwitchFallbackAndRetry,
     setThreadError,
     setThreadErrorBannerDismissTick,
@@ -58,6 +60,7 @@ export function ChatBannerLane(props: {
         errorClass={threadErrorClass}
         errorCode={threadErrorCode}
         {...(fallbackTargetLabel !== undefined ? { fallbackTargetLabel } : {})}
+        {...(fallbackActionMode !== undefined ? { fallbackActionMode } : {})}
         {...(onSwitchFallbackAndRetry !== undefined ? { onSwitchFallbackAndRetry } : {})}
         onDismiss={() => {
           setThreadError(threadId, null);

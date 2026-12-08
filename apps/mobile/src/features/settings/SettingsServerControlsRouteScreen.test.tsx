@@ -19,6 +19,7 @@ const { Children, mocks } = vi.hoisted(() => ({
 
 vi.mock("react-native", () => ({
   View: Children,
+  TextInput: () => null,
   Alert: { alert: mocks.alert },
   Pressable: ({
     children,
@@ -47,6 +48,9 @@ vi.mock("../../state/preferences", () => ({
 vi.mock("./components/AutoSettleDaysField", () => ({ AutoSettleDaysField: () => null }));
 vi.mock("./MobileProviderFallbackSection", () => ({ MobileProviderFallbackSection: () => null }));
 vi.mock("./components/IssueTrackerSection", () => ({ IssueTrackerSection: () => null }));
+vi.mock("./components/ExternalCodeMcpMobileSection", () => ({
+  ExternalCodeMcpMobileSection: () => null,
+}));
 vi.mock("./components/SourceControlProvidersSection", () => ({
   SourceControlProvidersSection: () => null,
 }));
@@ -62,6 +66,20 @@ vi.mock("../../state/session", () => ({
     ),
 }));
 vi.mock("../../state/server", () => ({ serverEnvironment: { updateSettings: {} } }));
+vi.mock("../../state/computerUse", () => ({
+  computerUseEnvironment: { setEnabled: {}, uninstall: {} },
+  useComputerUseState: () => ({
+    state: {
+      supported: false,
+      enabled: false,
+      installState: "not-installed",
+      permissions: null,
+      lastError: null,
+    },
+    loaded: true,
+    error: null,
+  }),
+}));
 vi.mock("../../state/environments", () => ({ useEnvironments: () => ({ environments: [] }) }));
 vi.mock("../../state/use-atom-command", () => ({
   useAtomCommand: () => mocks.updateSettings,

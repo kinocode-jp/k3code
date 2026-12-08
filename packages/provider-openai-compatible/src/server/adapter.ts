@@ -578,10 +578,17 @@ export function makeOpenAiCompatibleAdapterV2(input: {
         }
 
         const cwd = turnInput.runtimePolicy.cwd;
+        const isPlanMode = turnInput.runtimePolicy.interactionMode === "plan";
+        const availableTools = isPlanMode
+          ? CODING_TOOL_DEFINITIONS.filter((tool) => READ_ONLY_CODING_TOOLS.has(tool.function.name))
+          : CODING_TOOL_DEFINITIONS;
         const systemPrompt = [
           "You are a concise, thorough AI coding assistant running inside K3 Code.",
           cwd ? `Current workspace directory: ${cwd}` : "",
           `Current permission mode: ${turnInput.runtimePolicy.runtimeMode}.`,
+          isPlanMode
+            ? "Current interaction mode: plan (READ-ONLY: analyze the repository and write a plan only; do not modify files or run shell commands)."
+            : "",
           ...(turnInput.appContext ?? []).map((note) => note.text),
         ]
           .filter((part) => part.length > 0)
@@ -622,7 +629,7 @@ export function makeOpenAiCompatibleAdapterV2(input: {
             model,
             messages: memory.history,
             stream: true,
-            ...(cwd ? { tools: CODING_TOOL_DEFINITIONS, tool_choice: "auto" } : {}),
+            ...(cwd ? { tools: availableTools, tool_choice: "auto" } : {}),
           };
 
           const httpResult = yield* input.httpClient
@@ -883,6 +890,7 @@ export function makeOpenAiCompatibleAdapterV2(input: {
                       rawArguments: call.arguments,
                       cwd,
                       runtimeMode: turnInput.runtimePolicy.runtimeMode,
+                      interactionMode: turnInput.runtimePolicy.interactionMode,
                       environment: input.environment,
                       ...(input.platform ? { platform: input.platform } : {}),
                       signal,
