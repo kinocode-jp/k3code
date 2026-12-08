@@ -119,6 +119,17 @@ const SUBAGENTS_STILL_WORK =
 const fromRemote = (cause: OrchestratorMcpFailure) =>
   new ThreadHandoffError({ reason: "failed", message: cause.message, cause });
 
+const resolvePeerUploadUrl = (baseUrl: string, relativeUrl: string): URL | null => {
+  if (!relativeUrl.startsWith("/") || relativeUrl.startsWith("//")) return null;
+  try {
+    const resolvedOrigin = new URL(baseUrl).origin;
+    const uploadUrl = new URL(relativeUrl, baseUrl);
+    return uploadUrl.origin === resolvedOrigin ? uploadUrl : null;
+  } catch {
+    return null;
+  }
+};
+
 const make = Effect.gen(function* () {
   const handoffs = yield* Scope.Scope;
   const threads = yield* ThreadManagement.ThreadManagementService;
@@ -327,6 +338,13 @@ const make = Effect.gen(function* () {
           (error) => new ThreadHandoffError({ reason: "failed", message: error.message }),
         ),
       );
+    const uploadUrl = resolvePeerUploadUrl(resolved.url, prepared.relativeUrl);
+    if (uploadUrl === null) {
+      return yield* new ThreadHandoffError({
+        reason: "failed",
+        message: "The linked environment returned an invalid or off-origin upload URL.",
+      });
+    }
     const bytes = yield* fileSystem.readFile(packed.bundlePath).pipe(
       Effect.mapError(
         () =>
@@ -338,7 +356,7 @@ const make = Effect.gen(function* () {
     );
     const response = yield* httpClient
       .execute(
-        HttpClientRequest.post(`${resolved.url}${prepared.relativeUrl}`).pipe(
+        HttpClientRequest.post(uploadUrl.toString()).pipe(
           HttpClientRequest.setBody(HttpBody.uint8Array(bytes, "application/x-git-bundle")),
         ),
       )

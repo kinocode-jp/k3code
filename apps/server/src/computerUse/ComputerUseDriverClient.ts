@@ -53,6 +53,35 @@ interface PendingRpcCall {
 const CALL_TIMEOUT_MS = 60_000;
 const INIT_TIMEOUT_MS = 15_000;
 const MAX_STDERR_TAIL_CHARS = 2_048;
+const MAX_STDOUT_BUFFER_CHARS = 16 * 1024 * 1024;
+const BLOCKED_DRIVER_ENV_KEYS = new Set([
+  "OPENAI_API_KEY",
+  "ANTHROPIC_API_KEY",
+  "MISTRAL_API_KEY",
+  "OPENDESIGN_API_KEY",
+  "GEMINI_API_KEY",
+  "GOOGLE_API_KEY",
+  "OPENROUTER_API_KEY",
+]);
+
+function sanitizeDriverEnv(): Record<string, string> {
+  const sanitized: Record<string, string> = {};
+  for (const [key, value] of Object.entries(process.env)) {
+    if (value === undefined) continue;
+    const upper = key.toUpperCase();
+    if (
+      upper.startsWith("K3CODE_") ||
+      upper.startsWith("T3_") ||
+      upper.startsWith("J3CODE_") ||
+      upper.startsWith("K3_RELAY_") ||
+      BLOCKED_DRIVER_ENV_KEYS.has(upper)
+    ) {
+      continue;
+    }
+    sanitized[key] = value;
+  }
+  return { ...sanitized, ...CUA_NO_TELEMETRY_ENV };
+}
 
 interface JsonRpcResponse {
   readonly id?: number;
@@ -194,6 +223,10 @@ export class ManagedCuaDriverProcess {
   }
 
   private handleStdoutChunk(chunk: string): void {
+    if (this.buffer.length + chunk.length > MAX_STDOUT_BUFFER_CHARS) {
+      this.stop();
+      return;
+    }
     this.buffer += chunk;
     let newlineIndex = this.buffer.indexOf("\n");
     while (newlineIndex !== -1) {
@@ -276,7 +309,7 @@ export class ManagedCuaDriverProcess {
       const child = NodeChildProcess.spawn(binaryPath, ["mcp"], {
         stdio: ["pipe", "pipe", "pipe"],
         windowsHide: true,
-        env: { ...process.env, ...CUA_NO_TELEMETRY_ENV },
+        env: sanitizeDriverEnv(),
       });
       this.child = child;
       // Prevent unhandled EPIPE errors on stdin if the child exits mid-write.
@@ -408,6 +441,17 @@ export class ManagedCuaDriverProcess {
     if (child && child.exitCode === null && !child.killed) {
       try {
         child.kill();
+        // @effect-diagnostics-next-line globalTimers:off -- Unreferenced teardown timer escalates stop() to SIGKILL if the child ignores graceful exit.
+        const killTimer = setTimeout(() => {
+          try {
+            if (child.exitCode === null) {
+              child.kill("SIGKILL");
+            }
+          } catch {
+            // Ignore SIGKILL failures if the process already exited.
+          }
+        }, 1_000);
+        killTimer.unref();
       } catch {
         // Ignore kill failures on already-exited processes.
       }

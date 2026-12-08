@@ -4723,6 +4723,7 @@ export const layer = Layer.unwrap(
     const peerThreadRelay = yield* PeerThreadRelay.PeerThreadRelay;
     const peerClientPairing = yield* PeerClientPairing.PeerClientPairing;
     const threadHandoff = yield* ThreadHandoff.ThreadHandoff;
+    const sourceControlDiscovery = yield* SourceControlDiscovery.SourceControlDiscovery;
     const sql = yield* SqlClient.SqlClient;
     const e2eeEnvironmentId = yield* Effect.flatMap(
       ServerEnvironment.ServerEnvironment,
@@ -4872,16 +4873,9 @@ export const layer = Layer.unwrap(
                 ),
               ),
               Layer.provide(
-                SourceControlDiscovery.layer.pipe(
-                  Layer.provide(
-                    SourceControlProviderRegistry.layer.pipe(
-                      Layer.provide(SourceControlBuiltInDrivers.layer),
-                      Layer.provideMerge(GitVcsDriver.layer),
-                      Layer.provide(
-                        VcsDriverRegistry.layer.pipe(Layer.provide(VcsProjectConfig.layer)),
-                      ),
-                    ),
-                  ),
+                Layer.succeed(
+                  SourceControlDiscovery.SourceControlDiscovery,
+                  sourceControlDiscovery,
                 ),
               ),
             ),
@@ -4944,4 +4938,16 @@ export const layer = Layer.unwrap(
   // The E2EE socket wrap runs per upgrade and needs these services; providing
   // them here keeps them out of every consumer of this layer.
   Layer.provide(layerE2eeCrypto),
+  // Build source-control discovery and VCS drivers once per server rather than per WebSocket upgrade.
+  Layer.provide(
+    SourceControlDiscovery.layer.pipe(
+      Layer.provide(
+        SourceControlProviderRegistry.layer.pipe(
+          Layer.provide(SourceControlBuiltInDrivers.layer),
+          Layer.provideMerge(GitVcsDriver.layer),
+          Layer.provide(VcsDriverRegistry.layer.pipe(Layer.provide(VcsProjectConfig.layer))),
+        ),
+      ),
+    ),
+  ),
 );

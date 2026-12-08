@@ -95,6 +95,9 @@ function toNumberValue(value: unknown): number | null {
 }
 
 function unixNanoToDateTime(value: unknown): DateTime.Utc | null {
+  if (typeof value === "number" && Number.isFinite(value)) {
+    return Option.getOrNull(DateTime.make(Math.trunc(value / 1_000_000)));
+  }
   const text = toStringValue(value);
   if (!text) return null;
   try {

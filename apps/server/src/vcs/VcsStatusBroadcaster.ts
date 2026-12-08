@@ -468,6 +468,9 @@ export const make = Effect.gen(function* () {
       // mistake an older result for a later request.
       localRefreshResults.delete(candidate);
       upstreamReads.delete(candidate);
+      if (!branchChangesDemand.has(candidate)) {
+        branches.delete(candidate);
+      }
     }
     return cache;
   };

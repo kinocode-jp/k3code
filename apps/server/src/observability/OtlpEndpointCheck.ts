@@ -39,6 +39,20 @@ const emptyExport = (
   }
 };
 
+const isAllowedOtlpUrl = (rawUrl: string): boolean => {
+  try {
+    const parsed = new URL(rawUrl);
+    const host = parsed.hostname.toLowerCase();
+    return (
+      (parsed.protocol === "http:" || parsed.protocol === "https:") &&
+      host !== "169.254.169.254" &&
+      host !== "metadata.google.internal"
+    );
+  } catch {
+    return false;
+  }
+};
+
 const make = Effect.gen(function* () {
   const config = yield* ServerConfig.ServerConfig;
   const httpClient = yield* HttpClient.HttpClient;
@@ -76,6 +90,9 @@ const make = Effect.gen(function* () {
       (url === runningUrl ||
         (isSaved ? saved === runningUrl : url === redactConfiguredUrl(runningUrl)));
     const target = isRunning ? runningUrl : isSaved ? saved : url;
+    if (!isAllowedOtlpUrl(target)) {
+      return { _tag: "Unreachable", timedOut: false } as const;
+    }
     const headers = isRunning ? signalExport.headers : undefined;
     const body = yield* Effect.gen(function* () {
       const serialization = yield* OtlpSerialization.OtlpSerialization;

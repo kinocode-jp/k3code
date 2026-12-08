@@ -112,27 +112,46 @@ const REFUSED_ROUTES: ReadonlyArray<readonly [prefix: string, feature: K3RelayUn
     ["/api/hooks", "signed-url"],
   ];
 
+const normalizePosixPath = (rawPath: string): string => {
+  const stack: Array<string> = [];
+  for (const segment of rawPath.replace(/\\/gu, "/").split("/")) {
+    if (segment === "" || segment === ".") continue;
+    if (segment === "..") {
+      stack.pop();
+      continue;
+    }
+    stack.push(segment);
+  }
+  return `/${stack.join("/")}`;
+};
+
+const parseRelayedPathname = (path: string): string | null => {
+  if (!path.startsWith("/") || /[\0\r\n]/u.test(path)) return null;
+  let parsed: URL;
+  try {
+    parsed = new URL(relayUrl(path));
+  } catch {
+    return null;
+  }
+  if (parsed.origin !== K3_RELAY_PROVISIONAL_ORIGIN) return null;
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(parsed.pathname);
+  } catch {
+    return null;
+  }
+  return normalizePosixPath(decoded).toLowerCase();
+};
+
 /** The refused feature for a relayed path. Matching is loose on purpose: refusing more is safe. */
 export const refusedRelayFeature = (path: string): K3RelayUnsupportedFeature | undefined => {
-  let pathname: string;
-  try {
-    pathname = new URL(relayUrl(path)).pathname;
-  } catch {
-    return undefined;
-  }
-  const normalized = decodeURIComponentSafe(pathname).toLowerCase().replace(/\/+/gu, "/");
+  const normalized = parseRelayedPathname(path);
+  // Fail closed on malformed paths or encodings rather than risking a route check bypass.
+  if (normalized === null) return "signed-url";
   for (const [prefix, feature] of REFUSED_ROUTES) {
     if (normalized === prefix || normalized.startsWith(`${prefix}/`)) return feature;
   }
   return undefined;
-};
-
-const decodeURIComponentSafe = (value: string) => {
-  try {
-    return decodeURIComponent(value);
-  } catch {
-    return value;
-  }
 };
 
 const refusalBody = (feature: K3RelayUnsupportedFeature) =>

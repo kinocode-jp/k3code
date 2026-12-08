@@ -250,6 +250,15 @@ describe("refusedRelayFeature", () => {
     expect(refusedRelayFeature("/api/hooks/abc/token")).toBe("signed-url");
   });
 
+  it("refuses encoded dot traversal, percent-encoded slashes, backslashes, and malformed paths", () => {
+    expect(refusedRelayFeature("/api/%2e%2e/api/guest/stream")).toBe("guest-share");
+    expect(refusedRelayFeature("/api/foo/..%2fguest")).toBe("guest-share");
+    expect(refusedRelayFeature("/api%2fpreview%2ftunnel")).toBe("preview-tunnel");
+    expect(refusedRelayFeature("/api\\guest")).toBe("guest-share");
+    expect(refusedRelayFeature("@evil/api/guest")).toBe("signed-url");
+    expect(refusedRelayFeature("/bad%ZZ")).toBe("signed-url");
+  });
+
   it("lets everything else through", () => {
     for (const path of [
       "/ws",

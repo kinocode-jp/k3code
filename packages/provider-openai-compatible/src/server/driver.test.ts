@@ -533,4 +533,32 @@ describe("OpenAI-compatible status probe and adapter execution", () => {
       }
     }).pipe(Effect.scoped),
   );
+
+  it("blocks run_command in auto mode and strips sensitive provider env keys in full-access mode", async () => {
+    const autoResult = await executeCodingTool({
+      name: "run_command",
+      rawArguments: JSON.stringify({ command: "echo hi" }),
+      cwd: process.cwd(),
+      runtimeMode: "auto",
+      environment: { PATH: process.env.PATH, MISTRAL_API_KEY: "secret-key" },
+    });
+    assert.isFalse(autoResult.ok);
+    assert.include(autoResult.output, "Full access");
+
+    const fullAccessResult = await executeCodingTool({
+      name: "run_command",
+      rawArguments: JSON.stringify({
+        command: `"${process.execPath}" -e "console.log((process.env.MISTRAL_API_KEY || 'missing') + '|' + (process.env.SAFE_VAR || 'missing'))"`,
+      }),
+      cwd: process.cwd(),
+      runtimeMode: "full-access",
+      environment: {
+        ...process.env,
+        MISTRAL_API_KEY: "secret-key",
+        SAFE_VAR: "visible",
+      },
+    });
+    assert.isTrue(fullAccessResult.ok);
+    assert.equal(fullAccessResult.output.trim(), "missing|visible");
+  });
 });

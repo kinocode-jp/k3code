@@ -26,6 +26,7 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 import { HttpClient, HttpClientRequest } from "effect/http";
 
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
+import { timingSafeEqualBase64Url } from "../../auth/utils.ts";
 import {
   ACCOUNT_LOOPBACK_PATH,
   type ApprovalPolicy,
@@ -120,6 +121,22 @@ const random64 = (bytes: number) =>
 const HTML_DONE = `<!doctype html><meta charset="utf-8"><title>K3 Code</title><p>Signed in. You can close this tab and return to K3 Code.</p>`;
 const HTML_FAILED = `<!doctype html><meta charset="utf-8"><title>K3 Code</title><p>Sign-in did not finish. Return to K3 Code and try again.</p>`;
 
+const isAllowedAuthorizeUrl = (raw: string): boolean => {
+  try {
+    const parsed = new URL(raw);
+    if (parsed.username || parsed.password) return false;
+    if (parsed.protocol === "https:") return true;
+    return (
+      parsed.protocol === "http:" &&
+      (parsed.hostname === "127.0.0.1" ||
+        parsed.hostname === "localhost" ||
+        parsed.hostname === "[::1]")
+    );
+  } catch {
+    return false;
+  }
+};
+
 /**
  * A listener on 127.0.0.1 with a port the OS picks, answering one path once. It hands back the
  * query of the first request whose `state` matches, and closes with the scope.
@@ -129,9 +146,22 @@ const loopbackListener = Effect.fn("RelayAccount.loopbackListener")(function* (a
   const server = yield* Effect.acquireRelease(
     Effect.callback<NodeHttp.Server, K3RelayAccountError>((resume) => {
       const instance = NodeHttp.createServer((req, res) => {
-        const url = new URL(req.url ?? "/", "http://127.0.0.1");
+        let url: URL;
+        try {
+          url = new URL(req.url ?? "/", "http://127.0.0.1");
+        } catch {
+          res.writeHead(400, {
+            "content-type": "text/html; charset=utf-8",
+            "cache-control": "no-store",
+            "referrer-policy": "no-referrer",
+          });
+          res.end(HTML_FAILED);
+          return;
+        }
         const done = url.pathname === ACCOUNT_LOOPBACK_PATH && req.method === "GET";
-        const matches = done && url.searchParams.get("state") === appState;
+        const stateParam = url.searchParams.get("state");
+        const matches =
+          done && stateParam !== null && timingSafeEqualBase64Url(stateParam, appState);
         res.writeHead(matches ? 200 : 400, {
           "content-type": "text/html; charset=utf-8",
           "cache-control": "no-store",
@@ -427,7 +457,7 @@ const make = Effect.gen(function* () {
             state: appState,
           });
           const url = reply.json?.authorizeUrl;
-          if (reply.status !== 200 || typeof url !== "string") {
+          if (reply.status !== 200 || typeof url !== "string" || !isAllowedAuthorizeUrl(url)) {
             return yield* relayFailure(
               reply.status === 404 ? "provider-unavailable" : "sign-in-failed",
             );

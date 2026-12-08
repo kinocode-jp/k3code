@@ -297,7 +297,7 @@ const make = Effect.gen(function* () {
     // A save that names no model keeps the bot's own; only a new bot takes its thread's.
     const modelSelection = input.modelSelection ?? storedModelSelection ?? shell.modelSelection;
     const runtimeMode = input.runtimeMode ?? existing?.runtime_mode ?? shell.runtimeMode;
-    const now = DateTime.formatIso(DateTime.toUtc(DateTime.nowUnsafe()));
+    const now = DateTime.formatIso(yield* DateTime.now);
 
     // One thread is at most one bot's home. A save that names a home another bot owns is a
     // mistake worth refusing, not a constraint violation the caller has to decode.

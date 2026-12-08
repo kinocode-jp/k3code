@@ -154,7 +154,43 @@ export interface ExecutedToolResult {
 }
 
 const MAX_TOOL_OUTPUT_CHARS = 32_000;
+const MAX_TEXT_FILE_BYTES = 2 * 1024 * 1024;
 const COMMAND_TIMEOUT_MS = 60_000;
+const BLOCKED_COMMAND_ENV_KEYS = new Set([
+  "PORT",
+  "ELECTRON_RENDERER_PORT",
+  "ELECTRON_RUN_AS_NODE",
+  "OPENAI_API_KEY",
+  "ANTHROPIC_API_KEY",
+  "MISTRAL_API_KEY",
+  "OPENDESIGN_API_KEY",
+  "GEMINI_API_KEY",
+  "GOOGLE_API_KEY",
+  "OPENROUTER_API_KEY",
+  "XAI_API_KEY",
+  "GROQ_API_KEY",
+]);
+
+function sanitizeCommandEnv(environment: NodeJS.ProcessEnv | undefined): Record<string, string> {
+  if (!environment) return {};
+  const sanitized: Record<string, string> = {};
+  for (const [key, value] of Object.entries(environment)) {
+    if (value === undefined) continue;
+    const upper = key.toUpperCase();
+    if (
+      upper.startsWith("K3CODE_") ||
+      upper.startsWith("T3_") ||
+      upper.startsWith("J3CODE_") ||
+      upper.startsWith("K3_RELAY_") ||
+      upper.startsWith("VITE_") ||
+      BLOCKED_COMMAND_ENV_KEYS.has(upper)
+    ) {
+      continue;
+    }
+    sanitized[key] = value;
+  }
+  return sanitized;
+}
 
 function truncateOutput(text: string): string {
   if (text.length <= MAX_TOOL_OUTPUT_CHARS) return text;
@@ -226,7 +262,15 @@ function killProcessTree(child: NodeChildProcess.ChildProcess, platform?: NodeJS
       // fall back to child.kill()
     }
   }
-  child.kill();
+  if (child.pid !== undefined && platform !== undefined && platform !== "win32") {
+    try {
+      process.kill(-child.pid, "SIGKILL");
+      return;
+    } catch {
+      // fall back to child.kill()
+    }
+  }
+  child.kill("SIGKILL");
 }
 
 export async function executeCodingTool(input: {
@@ -253,12 +297,14 @@ export async function executeCodingTool(input: {
     };
   }
 
+  const platform = input.platform;
   const allowFullAccess = input.runtimeMode === "full-access";
   const allowEdits =
     input.runtimeMode === "auto-accept-edits" ||
     input.runtimeMode === "auto" ||
     input.runtimeMode === "full-access";
-  const allowCommands = input.runtimeMode === "auto" || input.runtimeMode === "full-access";
+  // This provider has no interactive command approval or OS sandbox, so shell execution requires full-access.
+  const allowCommands = allowFullAccess;
 
   try {
     switch (input.name) {
@@ -271,6 +317,23 @@ export async function executeCodingTool(input: {
           rawPath,
           allowFullAccess,
         );
+        const stat = await NodeFSP.stat(absolutePath);
+        if (!stat.isFile()) {
+          return {
+            ok: false,
+            kind: "read",
+            fileName: displayPath,
+            output: "Path is not a regular file.",
+          };
+        }
+        if (stat.size > MAX_TEXT_FILE_BYTES) {
+          return {
+            ok: false,
+            kind: "read",
+            fileName: displayPath,
+            output: `File exceeds ${MAX_TEXT_FILE_BYTES} bytes limit (${stat.size} bytes).`,
+          };
+        }
         const content = await NodeFSP.readFile(absolutePath, "utf8");
         const lines = content.split(/\r?\n/u);
         const start =
@@ -355,6 +418,23 @@ export async function executeCodingTool(input: {
           rawPath,
           allowFullAccess,
         );
+        const stat = await NodeFSP.stat(absolutePath);
+        if (!stat.isFile()) {
+          return {
+            ok: false,
+            kind: "file_change",
+            fileName: displayPath,
+            output: "Path is not a regular file.",
+          };
+        }
+        if (stat.size > MAX_TEXT_FILE_BYTES) {
+          return {
+            ok: false,
+            kind: "file_change",
+            fileName: displayPath,
+            output: `File exceeds ${MAX_TEXT_FILE_BYTES} bytes limit (${stat.size} bytes).`,
+          };
+        }
         const existing = await NodeFSP.readFile(absolutePath, "utf8");
         if (!existing.includes(oldStr)) {
           return {
@@ -482,7 +562,7 @@ export async function executeCodingTool(input: {
             ok: false,
             kind: "command",
             command,
-            output: `Command execution is disabled in "${input.runtimeMode}" mode. Switch to Auto or Full access.`,
+            output: `Command execution is disabled in "${input.runtimeMode}" mode. Switch to Full access.`,
           };
         }
         if (input.signal?.aborted) {
@@ -500,8 +580,9 @@ export async function executeCodingTool(input: {
             };
             const child = NodeChildProcess.spawn(command, {
               cwd: input.cwd,
-              env: input.environment,
+              env: sanitizeCommandEnv(input.environment),
               shell: true,
+              detached: platform !== undefined && platform !== "win32",
               stdio: ["ignore", "pipe", "pipe"],
             });
             let combined = "";
@@ -513,7 +594,7 @@ export async function executeCodingTool(input: {
             child.stdout.on("data", append);
             child.stderr.on("data", append);
             const onAbort = () => {
-              killProcessTree(child, input.platform);
+              killProcessTree(child, platform);
               finish({
                 exitCode: 130,
                 output: `${truncateOutput(combined)}\n[command interrupted]`.trim(),
@@ -521,7 +602,7 @@ export async function executeCodingTool(input: {
             };
             input.signal?.addEventListener("abort", onAbort, { once: true });
             const timer = setTimeout(() => {
-              killProcessTree(child, input.platform);
+              killProcessTree(child, platform);
               finish({
                 exitCode: 124,
                 output: `${truncateOutput(combined)}\n[command timed out]`,

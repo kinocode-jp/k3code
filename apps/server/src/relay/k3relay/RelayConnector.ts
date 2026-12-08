@@ -1445,13 +1445,16 @@ const make = Effect.gen(function* () {
     });
     const info = yield* authenticated;
     const deviceId = info.device.deviceId;
-    sessions.set(sessionId, {
+    const liveSession: LiveSession = {
       deviceId,
       close: (reason) => Effect.ignore(e2ee.closeWithReason(reason)),
-    });
+    };
+    sessions.set(sessionId, liveSession);
     yield* Effect.addFinalizer(() =>
       Effect.suspend(() => {
-        sessions.delete(sessionId);
+        if (sessions.get(sessionId) === liveSession) {
+          sessions.delete(sessionId);
+        }
         return publish;
       }),
     );
@@ -1548,6 +1551,10 @@ const make = Effect.gen(function* () {
         yield* onReady;
         yield* grantOutbox.flush(controlWriter);
         yield* setConnection({ status: "connected", error: null });
+        let activeClientSessions = 0;
+        let activePairingSessions = 0;
+        const MAX_CONCURRENT_CLIENT_SESSIONS = 64;
+        const MAX_CONCURRENT_PAIRING_SESSIONS = 8;
         yield* syncRelayWindow;
         while (true) {
           const message = yield* nextMessage;
@@ -1562,8 +1569,28 @@ const make = Effect.gen(function* () {
           ) {
             continue;
           }
+          const isPairingKind = kind === "pairing" || kind === "account";
+          if (
+            (isPairingKind && activePairingSessions >= MAX_CONCURRENT_PAIRING_SESSIONS) ||
+            (!isPairingKind && activeClientSessions >= MAX_CONCURRENT_CLIENT_SESSIONS)
+          ) {
+            yield* Effect.logWarning("Skipping relay session-open over concurrency limit", {
+              kind,
+              sessionId,
+            });
+            continue;
+          }
+          if (isPairingKind) activePairingSessions += 1;
+          else activeClientSessions += 1;
           yield* Effect.forkScoped(
-            serveSession(endpoint, { sessionId, token, kind }, seed, hostId, relaySettings),
+            serveSession(endpoint, { sessionId, token, kind }, seed, hostId, relaySettings).pipe(
+              Effect.ensuring(
+                Effect.sync(() => {
+                  if (isPairingKind) activePairingSessions -= 1;
+                  else activeClientSessions -= 1;
+                }),
+              ),
+            ),
           );
         }
       }),

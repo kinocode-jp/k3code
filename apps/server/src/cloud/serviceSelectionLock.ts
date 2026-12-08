@@ -44,7 +44,11 @@ export async function acquireServiceSelectionLock(
         // Publish the owner atomically; rename cannot replace another populated directory.
         NodeFS.renameSync(candidate, lock);
         return () => {
-          NodeFS.unlinkSync(NodePath.join(lock, owner));
+          try {
+            NodeFS.unlinkSync(NodePath.join(lock, owner));
+          } catch (error) {
+            if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+          }
           removeEmptyLock();
         };
       } catch (error) {
