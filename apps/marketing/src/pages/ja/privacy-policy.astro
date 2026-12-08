@@ -1,0 +1,131 @@
+---
+import LegalPage from "../../components/LegalPage.astro";
+import { GITHUB_REPOSITORY_URL, KINOCODE_URL } from "../../lib/site";
+
+const sections = [
+  ["basics", "基本方針"],
+  ["information", "当方が取得する情報"],
+  ["uses", "利用目的"],
+  ["sharing", "第三者への提供"],
+  ["permissions", "端末の権限"],
+  ["third-party", "外部サービス"],
+  ["deletion", "情報の削除"],
+  ["children", "お子さまの利用"],
+  ["updates", "改定"],
+  ["contact", "お問い合わせ"],
+] as const;
+---
+
+<LegalPage
+  title="プライバシーポリシー | K3 Code"
+  description="K3 Code のデスクトップアプリ、モバイルアプリ、K3 Relay における利用者の情報の取り扱いについて。"
+  heading="プライバシーポリシー"
+  lede="Kinocode（以下「当方」）は、K3 Code のデスクトップアプリ、モバイルアプリ、および当方が運営する中継サービス「K3 Relay」（以下まとめて「本サービス」）における利用者の情報の取り扱いを、次のとおり定めます。"
+  effectiveDate="2026-12-08"
+  lastUpdated="2026-12-08"
+  sections={sections}
+  locale="ja"
+  eyebrow="K3 Code / Kinocode"
+  labels={{
+    backToIndex: "規約の一覧",
+    effectiveDate: "施行日",
+    lastUpdated: "最終更新日",
+    onThisPage: "このページの内容",
+  }}
+>
+  <section id="basics">
+    <p class="section-number">01</p>
+    <h2>基本方針</h2>
+    <p>
+      K3 Code は、利用者ご自身の PC やサーバーで動くソフトウェアです。会話、ソースコード、ファイルなどの内容は、利用者の端末と利用者のサーバーの間でだけやり取りされ、当方のサーバーには保存されません。
+    </p>
+    <p>当方は、分析データ、クラッシュレポート、広告 ID を収集しません。</p>
+  </section>
+
+  <section id="information">
+    <p class="section-number">02</p>
+    <h2>当方が取得する情報</h2>
+    <p>K3 Relay を利用する場合に限り、次の情報を取得します。</p>
+    <ul>
+      <li>端末の識別情報（端末ごとに作られる公開鍵、プッシュ通知用のトークン、端末の種類）</li>
+      <li>
+        K3 Relay のアカウントでサインインした場合、サインインに使ったサービスから受け取る利用者 ID（およびメールアドレス）
+      </li>
+      <li>接続の記録（IP アドレス、接続日時など、障害対応と不正利用の防止に必要な範囲）</li>
+    </ul>
+    <p>
+      K3 Relay を通る通信は、利用者の端末とサーバーの間で暗号化されており、当方は内容を読むことができません。
+    </p>
+  </section>
+
+  <section id="uses">
+    <p class="section-number">03</p>
+    <h2>利用目的</h2>
+    <ul>
+      <li>利用者の端末とサーバーを接続するため</li>
+      <li>エージェントの作業完了などをプッシュ通知でお知らせするため</li>
+      <li>障害対応、不正利用の防止、サービスの安定運用のため</li>
+    </ul>
+  </section>
+
+  <section id="sharing">
+    <p class="section-number">04</p>
+    <h2>第三者への提供</h2>
+    <p>
+      法令に基づく場合を除き、取得した情報を第三者に提供しません。プッシュ通知の配信には、Apple Push Notification service と Firebase Cloud Messaging を使います。
+    </p>
+  </section>
+
+  <section id="permissions">
+    <p class="section-number">05</p>
+    <h2>端末の権限</h2>
+    <p>
+      モバイルアプリは、次の権限を、それぞれの機能を使うときにだけ求めます。これらの権限で得た情報を当方に送ることはありません。
+    </p>
+    <ul>
+      <li>カメラ：ペアリング用の QR コードの読み取り</li>
+      <li>マイク：音声入力</li>
+      <li>ローカルネットワーク：同じネットワーク上の K3 Code サーバーへの接続</li>
+      <li>写真ライブラリ：画像の保存</li>
+      <li>通知：エージェントの作業完了などのお知らせ</li>
+    </ul>
+  </section>
+
+  <section id="third-party">
+    <p class="section-number">06</p>
+    <h2>外部サービス</h2>
+    <p>
+      利用者が K3 Code から使うコーディングエージェント（Claude Code、Codex など）や AI の提供元は、それぞれの提供元の規約とプライバシーポリシーに従います。
+    </p>
+  </section>
+
+  <section id="deletion">
+    <p class="section-number">07</p>
+    <h2>情報の削除</h2>
+    <p>
+      通知をオフにするか、アプリから端末の登録を外すと、プッシュ通知用のトークンは削除されます。K3 Relay のアカウントの削除をご希望の場合は、下記の窓口までご連絡ください。
+    </p>
+  </section>
+
+  <section id="children">
+    <p class="section-number">08</p>
+    <h2>お子さまの利用</h2>
+    <p>本サービスは、13歳未満の方を対象としていません。</p>
+  </section>
+
+  <section id="updates">
+    <p class="section-number">09</p>
+    <h2>改定</h2>
+    <p>本ポリシーを変更する場合は、このページでお知らせします。</p>
+  </section>
+
+  <section id="contact">
+    <p class="section-number">10</p>
+    <h2>お問い合わせ</h2>
+    <p>Kinocode</p>
+    <ul>
+      <li>お問い合わせフォーム：<a href={`${KINOCODE_URL}/contact`}>{`${KINOCODE_URL}/contact`}</a></li>
+      <li>GitHub：<a href={`${GITHUB_REPOSITORY_URL}/issues`}>{`${GITHUB_REPOSITORY_URL}/issues`}</a></li>
+    </ul>
+  </section>
+</LegalPage>
