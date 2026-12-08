@@ -4,6 +4,9 @@ Customize keyboard shortcuts in **Settings → Keybindings** on web and desktop.
 
 To free a default shortcut, choose **Unassign** from its row menu (**Reset to default** restores it).
 
+Keybindings live on the environment's machine, in
+`~/.k3code/userdata/keybindings.json` by default. You can edit this file directly.
+
 > Note: `mod` means `Cmd` on macOS and `Ctrl` on Windows and Linux.
 
 ## Common composer shortcuts
@@ -67,6 +70,11 @@ Join modifiers and keys with `+` (`mod`, `cmd`/`meta`, `ctrl`/`control`, `alt`/`
 ### When conditions
 
 Available context keys: `terminalFocus`, `terminalOpen`, `previewFocus`, `previewOpen`, `rightPanelOpen`, `modelPickerOpen`, `usagePageOpen`, `composerFocus`, `draftThreadRoute`, `turnRunning`, `composerEmpty`, `editableFocus`, `isMac`, `isWeb`, `isDesktop`. Unknown keys evaluate to `false`.
+
+`thread.stop` interrupts the running turn in the focused thread. Pressing `Escape` while a turn is
+running also interrupts it (after closing open menus, dialogs, or thread find). Pressing `Escape`
+twice while idle with an empty composer rewinds the latest sent message so you can edit and resend
+it. You can also assign a dedicated shortcut to `thread.stop` in **Settings → Keybindings**.
 
 Combine with `!`, `&&`, `||`, and parentheses:
 

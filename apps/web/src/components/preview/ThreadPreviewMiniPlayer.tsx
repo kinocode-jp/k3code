@@ -4,7 +4,7 @@ import { m } from "~/i18n/messages";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { previewPdfAssetUrl } from "@t3tools/shared/preview";
 import { useEnvironmentHttpBaseUrl } from "~/state/environments";
-import { PanelRightIcon, PictureInPicture2, XIcon } from "lucide-react";
+import { GripHorizontalIcon, PanelRightIcon, PictureInPicture2, XIcon } from "lucide-react";
 import {
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
@@ -493,6 +493,19 @@ function MiniPlayerShell({
             borderRadius: radius,
           }}
         >
+          <div
+            role="presentation"
+            data-preview-mini-player-drag=""
+            className="pointer-events-auto absolute z-[49] flex h-5 cursor-grab touch-none items-center justify-center rounded-full border border-border/70 bg-popover/80 px-2 text-muted-foreground shadow-sm backdrop-blur-md transition-colors hover:border-border hover:bg-popover hover:text-foreground active:cursor-grabbing"
+            style={{ left: pillInset, top: pillInset }}
+            onPointerDown={(event) => beginGesture(event, null)}
+            onPointerMove={handlePointerMove}
+            onPointerUp={endGesture}
+            onPointerCancel={endGesture}
+            onLostPointerCapture={handleLostCapture}
+          >
+            <GripHorizontalIcon className="size-3.5" />
+          </div>
           <div
             ref={handleRef}
             data-pill-open={pillOpen ? "" : undefined}

@@ -9,6 +9,7 @@ const reference = {
     ...DEFAULT_SERVER_SETTINGS,
     sidebarAutoSettleAfterDays: 7,
     sidebarAutoSettleOnMerge: true,
+    sidebarAutoSettleOnClose: false,
     newWorktreesStartFromOrigin: false,
     continueThreadsAfterServerUpdate: false,
   },
@@ -23,6 +24,7 @@ describe("auto-settle settings sync", () => {
         ...reference.settings,
         sidebarAutoSettleAfterDays: null,
         sidebarAutoSettleOnMerge: false,
+        sidebarAutoSettleOnClose: true,
         newWorktreesStartFromOrigin: true,
         continueThreadsAfterServerUpdate: true,
         sourceControlWritingStyle: {
@@ -38,6 +40,7 @@ describe("auto-settle settings sync", () => {
     expect(plan.mismatches).toEqual([target]);
     expect(updated.sidebarAutoSettleAfterDays).toBe(7);
     expect(updated.sidebarAutoSettleOnMerge).toBe(true);
+    expect(updated.sidebarAutoSettleOnClose).toBe(false);
     expect(updated.newWorktreesStartFromOrigin).toBe(true);
     expect(updated.continueThreadsAfterServerUpdate).toBe(true);
     expect(updated.sourceControlWritingStyle).toEqual(target.settings.sourceControlWritingStyle);

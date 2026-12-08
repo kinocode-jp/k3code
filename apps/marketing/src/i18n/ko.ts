@@ -2,99 +2,211 @@ import type { Messages } from "./en";
 
 export const ko: Messages = {
   layout: {
-    defaultTitle: "T3 Code",
-    defaultDescription: "T3 Code. 코딩 에이전트를 위한 오픈 소스 컨트롤 플레인.",
+    defaultTitle: "K3 Code",
+    defaultDescription:
+      "K3 Code는 최신 T3 Code를 기반으로 Kinocode가 유지보수하는 오픈소스 포크입니다. 멀티 페인 분할, 기억을 가진 Bot, 원클릭 T3 설정 마이그레이션, 완전히 깨끗한 보안 설계를 제공합니다.",
     socialImageAlt:
-      "T3 Code: 코딩 에이전트를 위한 오픈 소스 컨트롤 플레인. Claude Code, Codex, OpenCode, Grok Build, Muse Code, Antigravity 지원.",
-    homeLabel: "T3 Code 홈",
-    docs: "문서",
+      "K3 Code: Bot, 멀티 페인 분할, 원클릭 T3 마이그레이션을 지원하는 T3 Code 호환 오픈소스 코딩 에이전트 UI.",
+    homeLabel: "K3 Code 홈",
+    navFeatures: "고유 기능",
+    navMigration: "T3 마이그레이션",
+    navSecurity: "보안",
     download: "다운로드",
-    starsLabel: "GitHub에서 T3 Code에 스타 주기, 현재 스타 {stars}",
-    githubStars: "GitHub 스타 {stars}",
+    starsLabel: "GitHub에서 K3 Code에 스타 주기 ({stars} 스타)",
+    githubStars: "GitHub · {stars}",
+    githubLabel: "GitHub",
     language: "언어",
     mitLicensed: "MIT 라이선스",
-    iosApp: "iOS 앱",
-    androidApp: "Android 앱",
-    terms: "이용약관",
-    privacy: "개인정보처리방침",
-    security: "보안",
+    basedOnT3: "T3 Code(MIT) 기반 Kinocode 포크 · T3 Tools Inc.와 제휴 관계가 아닙니다",
+    upstreamLink: "원본 T3 Code",
+    shareOnX: "X에 공유",
+    shareText:
+      "K3 Code: 최신 T3 Code 준수 오픈소스 포크. 8페인 분할, 상주 Bot, 원클릭 T3 마이그레이션 지원.",
+    keywords:
+      "K3 Code, T3 Code 포크, 코딩 에이전트 UI, Claude Code GUI, Codex GUI, 멀티 페인 분할, 상주 Bot, MIT 오픈소스",
   },
   home: {
-    title: "T3 Code | 코딩 에이전트를 위한 오픈 소스 컨트롤 플레인",
-    description: "T3 Code. 코딩 에이전트를 위한 오픈 소스 컨트롤 플레인.",
-    heroTitle: ["코딩 에이전트를 위한", "오픈 소스", "컨트롤 플레인."],
+    title: "K3 Code | T3 Code 호환 Bot·페인 분할 코딩 에이전트 UI",
+    description:
+      "최신 T3 Code를 준수하면서 최대 8페인 분할, 상주 Bot, 원클릭 T3 설정 마이그레이션, 깨끗한 오픈소스 보안을 제공하는 코딩 에이전트 UI.",
+    forkBadge: "최신 T3 Code 준수 포크 · MIT 오픈소스 · 다국어 지원",
+    heroTitle: ["최신 T3 Code 기반,", "Bot과 페인 분할을 더한", "차세대 에이전트 UI."],
     heroSub:
-      "Claude Code, Codex, Antigravity, OpenCode, Grok Build, Muse Code를 한 화면에서 오케스트레이션하세요. 구독은 쓰던 그대로. 통째로 포크하세요.",
+      "K3 Code는 Kinocode가 유지보수하는 T3 Code의 오픈소스 포크입니다. 원본 T3 Code의 최신 업데이트를 따르면서 멀티 페인 분할, 기억을 가진 상주 Bot, 원클릭 T3 마이그레이션, 깨끗한 보안 설계를 제공합니다.",
     downloadForMac: "macOS용 다운로드",
     downloadForWindows: "Windows용 다운로드",
     downloadForLinux: "Linux용 다운로드",
-    downloadForIos: "iOS용 다운로드",
     downloadForAndroid: "Android용 다운로드",
-    sourceLink: "코드 훔쳐 가기(합법적으로)",
-    alsoOnPhone: "휴대폰에서도:",
-    screenshotAlt: "하나의 스레드에서 Claude, Codex, Muse, Gemini 서브에이전트를 실행 중인 T3 Code",
-    endorsementsTitle: "{users}명이 넘는 개발자가 나쁘지 않다고 합니다",
-    endorsementsSub: "몇몇은 트윗까지 했습니다.",
-    endorsementsLabel: "개발자 추천",
-    readPost: "X에서 {handle}님의 게시물 읽기",
-    harnessTitle: "쓰던 구독 그대로",
+    downloadDefault: "K3 Code 다운로드",
+    otherPlatforms: "모든 플랫폼 보기",
+    sourceLink: "GitHub에서 소스 보기",
+    forkNotice:
+      "K3 Code는 {t3}(MIT 라이선스)를 기반으로 Kinocode가 유지보수하는 독립 포크입니다(T3 Tools Inc.와 무관).",
+    screenshotAlt: "하나의 빠른 화면에서 여러 코딩 에이전트를 실행하는 K3 Code 데스크톱 앱",
+
+    exclusiveEyebrow: "K3 Code 고유 기능",
+    exclusiveTitle: "최신 T3 Code의 모든 기능에 병렬 개발을 위한 확장 기능을 더했습니다.",
+    exclusiveSub:
+      "업스트림 T3 Code를 지속적으로 반영하며, 여러 에이전트를 동시에 다루기 위한 워크스페이스 및 자동화 기능을 제공합니다.",
+
+    panesBadge: "데스크톱 / Web",
+    panesTitle: "멀티 페인 분할 워크스페이스",
+    panesBody:
+      "탭을 전환하지 않고 여러 에이전트, Bot, diff, 터미널을 한 화면에 나란히 배치하세요. VS Code나 tmux처럼 가로/세로 중첩 분할이 가능합니다.",
+    panesPoints: [
+      "최대 8개 페인의 가로/세로 중첩 분할 지원",
+      "드래그 앤 드롭으로 분할·교체·크기 조절, 사이드바에서 Alt+클릭으로 즉시 열기",
+      "페인별 독립된 포커스, 단축키, 터미널, 내장 프리뷰",
+    ],
+    panesVisualActive: "실행 중",
+    panesVisualBot: "Bot",
+    panesVisualDiff: "Diff & 터미널",
+
+    botsBadge: "데스크톱 / Web / 모바일",
+    botsTitle: "목적과 기억을 가진 상주 Bot",
+    botsBody:
+      "PR 리뷰어나 일일 리포트 등 전용 홈 폴더와 장기 기억을 가진 상주 에이전트를 만드세요. 정기 스케줄과 Webhook으로 자동 실행하고 모바일에서도 관리할 수 있습니다.",
+    botsPoints: [
+      "Bot별 SOUL.md / MEMORY.md 관리 (최근 20개 버전 이력 복원 지원)",
+      "템플릿으로 빠른 생성, 정기 스케줄 및 Webhook 트리거 지원",
+      "데스크톱과 모바일 모두에서 생성·설정 및 Bot별 완료 알림 ON/OFF 가능",
+    ],
+    botsVisualMemory: "기억 파일",
+    botsVisualHistory: "20개 버전 보관",
+    botsVisualSchedule: "4시간마다 · Webhook",
+
+    migrationEyebrow: "원클릭 마이그레이션",
+    migrationTitle: "버튼 하나로 T3 Code 설정을 그대로 이전.",
+    migrationBody:
+      "이미 T3 Code를 쓰고 계신가요? K3 Code는 ~/.k3code에 데이터를 분리 저장하며 ~/.t3에는 절대 쓰지 않습니다. 버튼 한 번으로 안전하게 가져오세요.",
+    migrationPoints: [
+      "읽기 전용 가져오기: ~/.t3를 변경하지 않아 두 앱이 안전하게 공존",
+      "로컬 데이터 교체 전 .before-import 자동 백업 생성",
+      "진행 중 스레드와 스케줄 작업은 중복 실행 방지를 위해 일시정지 상태로 이전",
+      "최초 실행 또는 '설정 → 일반'에서 언제든 실행 가능",
+    ],
+    migrationCardTitle: "T3 Code에서 가져오기",
+    migrationCardBadge: "읽기 전용 · ~/.t3 무변경",
+    migrationItems: [
+      { label: "설정 및 키보드 단축키", detail: "테마, 환경설정, 키 바인딩" },
+      { label: "프로바이더 설정", detail: "구성된 하네스 및 기본값" },
+      { label: "세션 및 기록", detail: "모든 스레드와 첨부 파일" },
+      { label: "앱 내 브라우저 로그인", detail: "프로필 가져오기 (Windows)" },
+    ],
+    migrationCardButton: "T3 Code에서 가져오기",
+
+    securityEyebrow: "깨끗하고 검증 가능한 보안",
+    securityTitle: "소스부터 실행까지, 완전히 깨끗합니다.",
+    securityBody:
+      "숨겨진 텔레메트리, 무단 통신, 토큰 재판매가 전혀 없습니다. MIT 라이선스로 모든 소스가 공개되어 있어 원본 T3 Code와의 차이를 누구나 검증할 수 있습니다.",
+    securityPillars: [
+      {
+        title: "100% 오픈소스 (MIT)",
+        body: "모든 소스 코드를 GitHub에 공개합니다. 원본 T3 Code와의 변경 사항을 커밋 단위로 확인하세요.",
+      },
+      {
+        title: "텔레메트리·애드웨어 제로",
+        body: "숨겨진 추적이나 외부 전송 없이 로컬에서 안전하게 동작합니다.",
+      },
+      {
+        title: "데이터 완전 분리 (~/.k3code)",
+        body: "~/.t3와 완전히 분리 저장되어 기존 환경과 인증 정보를 건드리지 않습니다.",
+      },
+      {
+        title: "최신 T3 Code 보안 패치 반영",
+        body: "업스트림 T3 Code의 개선 사항과 보안 업데이트를 지속적으로 병합합니다.",
+      },
+    ],
+
+    harnessTitle: "기존 구독을 그대로 연결",
     harnessBody:
-      "T3 Code는 토큰을 재판매하지 않습니다. 이미 쓰고 있는 계정으로 Claude Code, Codex, Antigravity, OpenCode, Grok Build, Muse Code를 연결하세요. 오케스트레이션은 저희가, 요금제는 그대로.",
-    googleSignIn: "Google 로그인",
+      "K3 Code는 토큰을 재판매하지 않습니다. 이미 사용 중인 계정으로 Claude Code, Codex, Antigravity, OpenCode, Cursor, Grok, Kiro, Pi, OpenAI 호환 API 및 모든 ACP 에이전트를 연결하세요.",
+    googleSignIn: "Google로 로그인",
     harnessPoints: [
-      "키 재판매 없음. 사용량 한도 없음.",
-      "스레드 도중 모델 전환.",
-      "매주 새 에이전트 추가.",
+      "토큰 재판매 없음, 별도 사용량 제한 없음",
+      "스레드 중간 모델 전환·핸드오프·자동 폴백 지원",
+      "모든 ACP 에이전트 지원",
     ],
-    gitVisualLabel:
-      "T3 Code Git 워크플로 그림: diff를 검토하고, 변경 사항을 커밋 및 푸시하고, 풀 리퀘스트를 엽니다.",
+
+    gitVisualLabel: "K3 Code Git 워크플로 그림: diff 검토, 커밋 및 푸시, Pull Request 생성.",
     prReady: "준비됨",
-    prCommits: "커밋 3개",
+    prCommits: "3개 커밋",
     viewDiff: "diff 보기",
-    openPullRequest: "풀 리퀘스트 열기",
+    openPullRequest: "Pull Request 열기",
     commitPush: "커밋 & 푸시",
-    gitTitle: "버튼 하나로 커밋, 푸시, PR까지.",
+    gitTitle: "독립 워크트리와 원클릭 PR 생성.",
     gitBody:
-      "에이전트 스레드마다 별도 브랜치에서 작업합니다. 결과가 마음에 들면 버튼 하나로 GitHub에 PR이 열리고, 제목과 본문, 변경 로그까지 자동으로 생성됩니다. 터미널에서 씨름할 필요가 없습니다.",
+      "각 스레드가 독립된 Git worktree에서 실행되어 충돌이 없습니다. 인라인 diff 검토, 체크포인트 되돌리기, 커밋·푸시·PR 병합을 UI에서 바로 처리하세요.",
     gitPoints: [
-      "PR 제목과 본문 자동 생성",
-      "푸시 전에 인라인 diff 리뷰",
-      "드래프트 PR, 스택 PR, PR 수정",
-      "기존 GitHub 인증 그대로 사용",
+      "스레드별 Git worktree로 안전한 병렬 작업",
+      "푸시 전 인라인 diff 리뷰 및 체크포인트 복원",
+      "PR 병합/종료 시 스레드 자동 완료(Settle)",
+      "멀티 레포 프로젝트 및 기존 GitHub 인증 지원",
     ],
-    openTitle: "마음에 안 들면 포크하세요.",
+
+    openTitle: "투명한 코드. 직접 빌드하고 포크하세요.",
     openPoints: [
-      { lead: "UI를 바꾸세요.", rest: "모든 화면을 취향대로 꾸밀 수 있습니다." },
-      { lead: "에이전트를 추가하세요.", rest: "나만의 도구, 모델, 워크플로를 연결하세요." },
-      { lead: "나만의 빌드를 만드세요.", rest: "직접 호스팅하거나 내 이름으로 배포하세요." },
+      {
+        lead: "모든 변경 사항 검증 가능.",
+        rest: "GitHub에서 원본 T3 Code와의 차이를 직접 확인하세요.",
+      },
+      {
+        lead: "일본어 기본 및 다국어 지원.",
+        rest: "한국어, 일본어, 영어 등 9개 언어를 언제든 전환할 수 있습니다.",
+      },
+      {
+        lead: "소스에서 직접 빌드.",
+        rest: "저장소를 클론해 로컬에서 실행하거나 자유롭게 커스터마이즈하세요.",
+      },
     ],
-    stars: "스타 {stars}",
-    forkOnGithub: "GitHub에서 포크",
-    browseSource: "소스 보기",
-    ctaTitle: "에이전트에게 터미널보다 나은 작업 공간을.",
+    stars: "{stars} 스타",
+    forkOnGithub: "GitHub에서 보기",
+    browseUpstream: "원본 T3 Code",
+
+    faqEyebrow: "자주 묻는 질문",
+    faqTitle: "도입 전 자주 묻는 질문",
+    faqItems: [
+      {
+        q: "K3 Code와 원본 T3 Code의 차이점은 무엇인가요?",
+        a: "K3 Code는 최신 T3 Code(MIT)를 지속적으로 반영하면서 최대 8페인 분할, SOUL.md/MEMORY.md(20개 버전 복원) 상주 Bot, 원클릭 T3 마이그레이션을 추가한 포크입니다.",
+      },
+      {
+        q: "T3 Code에서 가져오면 기존 T3 Code 데이터가 변경되나요?",
+        a: "아니요. K3 Code는 ~/.k3code에 데이터를 분리 저장하며 ~/.t3는 읽기 전용으로만 접근합니다. 두 앱이 안전하게 공존합니다.",
+      },
+      {
+        q: "보안상 완전히 깨끗한가요?",
+        a: "네. 100% MIT 오픈소스이며 숨겨진 텔레메트리, 애드웨어, 토큰 재판매가 전혀 없습니다. GitHub에서 원본 T3 Code와의 차이를 직접 검증할 수 있습니다.",
+      },
+      {
+        q: "무료로 사용할 수 있나요?",
+        a: "네, K3 Code는 완전 무료이며 MIT 라이선스입니다. 기존에 사용 중인 Claude Code, Codex, Cursor, OpenCode, Grok, Antigravity 계정을 그대로 연결하세요.",
+      },
+    ],
+
+    ctaTitle: "T3 Code 워크플로를 한 단계 업그레이드하세요.",
     ctaSub:
-      "T3 Code는 무료이고, 오픈 소스이며, 빠릅니다. 설치하고 이미 쓰고 있는 에이전트를 연결하면 바로 일을 시작합니다.",
-    otherPlatforms: "다른 플랫폼",
+      "무료 오픈소스 K3 Code를 다운로드하고, 버튼 하나로 T3 Code 설정을 가져와 Bot과 페인 분할을 시작하세요.",
   },
   download: {
-    title: "macOS, Windows, Linux용 T3 Code 다운로드 | T3 Code",
+    title: "K3 Code 다운로드 (macOS, Windows, Linux) | K3 Code",
     description:
-      "macOS, Windows, Linux용 공식 T3 Code 데스크톱 앱을 다운로드하거나 iOS 및 Android 앱을 받으세요. 공식 다운로드 사이트는 t3.codes뿐입니다.",
+      "macOS, Windows, Linux용 K3 Code 데스크톱 앱을 직접 다운로드하세요. T3 Code 기반 MIT 오픈소스 포크.",
     breadcrumb: "다운로드",
-    heading: "T3 Code 다운로드",
+    heading: "K3 Code 다운로드",
     channelLabel: "릴리스 채널",
     stable: "안정판",
     nightly: "Nightly",
-    intelNote: "Intel Mac을 쓰시나요? {link}.",
+    intelNote: "Intel Mac을 사용 중이신가요? {link}.",
     intelLink: "x64 빌드 다운로드",
-    armNote: "ARM을 쓰시나요? arm64 {deb} 또는 {appimage}를 다운로드하세요.",
-    mobile: "모바일",
-    iphoneIpad: "iPhone & iPad",
-    terminal: "터미널",
-    tryOnce: "설치 없이 한 번 실행해 보려면:",
-    allBuilds: "모든 빌드: {link}",
-    releasesPage: "GitHub 릴리스 페이지",
+    armNote: "ARM 환경인가요? arm64 {deb} 또는 {appimage}를 다운로드하세요.",
+    sourceTitle: "소스에서 빌드",
+    sourceNote: "GitHub에서 소스를 직접 확인하고 빌드할 수도 있습니다:",
+    migrationHint:
+      "T3 Code 사용자이신가요? K3 Code 실행 후 'T3 Code에서 가져오기'를 누르면 ~/.t3를 건드리지 않고 안전하게 이전됩니다.",
+    allBuilds: "모든 빌드와 체크섬은 {link}에서 확인할 수 있습니다",
+    releasesPage: "GitHub Releases 페이지",
     builtAgo: "{age} 빌드됨",
-    releasesFallback: "릴리스",
+    releasesFallback: "GitHub Releases",
   },
 };

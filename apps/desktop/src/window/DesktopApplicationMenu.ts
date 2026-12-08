@@ -85,7 +85,7 @@ const checkForUpdatesFromMenu = Effect.gen(function* () {
       type: "info",
       title: m(msg("You're up to date!")),
       message: m(
-        msg`T3 Code ${{ version: updateState.currentVersion }} is currently the newest version available.`,
+        msg`K3 Code ${{ version: updateState.currentVersion }} is currently the newest version available.`,
       ),
       buttons: [m(msg("OK"))],
     });
@@ -95,9 +95,9 @@ const checkForUpdatesFromMenu = Effect.gen(function* () {
       title: m(msg("Update available")),
       message:
         updateState.availableVersion === null
-          ? m(msg("A new version of T3 Code is available."))
-          : m(msg`T3 Code ${{ version: updateState.availableVersion }} is available.`),
-      detail: m(msg`You're running T3 Code ${{ version: updateState.currentVersion }}.`),
+          ? m(msg("A new version of K3 Code is available."))
+          : m(msg`K3 Code ${{ version: updateState.availableVersion }} is available.`),
+      detail: m(msg`You're running K3 Code ${{ version: updateState.currentVersion }}.`),
       buttons: [m(msg({ context: "button, downloads an app update" })`Download`), m(msg("Later"))],
       defaultId: 0,
       cancelId: 1,
@@ -109,8 +109,8 @@ const checkForUpdatesFromMenu = Effect.gen(function* () {
       title: m(msg("Update downloading")),
       message:
         updateState.availableVersion === null
-          ? m(msg("A new version of T3 Code is already downloading."))
-          : m(msg`T3 Code ${{ version: updateState.availableVersion }} is already downloading.`),
+          ? m(msg("A new version of K3 Code is already downloading."))
+          : m(msg`K3 Code ${{ version: updateState.availableVersion }} is already downloading.`),
       buttons: [m(msg("OK"))],
     });
   } else if (updateState.status === "downloaded") {
@@ -120,9 +120,9 @@ const checkForUpdatesFromMenu = Effect.gen(function* () {
       title: m(msg("Update ready")),
       message:
         version === null
-          ? m(msg("A new version of T3 Code is ready to install."))
-          : m(msg`T3 Code ${{ version }} is ready to install.`),
-      detail: m(msg("T3 Code will restart to install it. Any running tasks will be interrupted.")),
+          ? m(msg("A new version of K3 Code is ready to install."))
+          : m(msg`K3 Code ${{ version }} is ready to install.`),
+      detail: m(msg("K3 Code will restart to install it. Any running tasks will be interrupted.")),
       buttons: [m(msg({ context: "button, restarts the app" })`Restart`), m(msg("Later"))],
       defaultId: 0,
       cancelId: 1,
@@ -201,6 +201,9 @@ export const make = Effect.gen(function* () {
     };
     const settingsClick = () => {
       runMenuEffect("open-settings", dispatchMenuAction("open-settings"));
+    };
+    const paneActionClick = (action: string) => () => {
+      runMenuEffect(action, dispatchMenuAction(action));
     };
     const pasteAsTextClick = (
       _item: Electron.MenuItem,
@@ -380,6 +383,31 @@ export const make = Effect.gen(function* () {
             accelerator: "CmdOrCtrl+numsub",
             visible: false,
             click: zoomClick("out"),
+          },
+          { type: "separator" },
+          {
+            label: m(msg("Split Pane Right")),
+            click: paneActionClick("pane.splitHorizontal"),
+          },
+          {
+            label: m(msg("Split Pane Down")),
+            click: paneActionClick("pane.splitVertical"),
+          },
+          {
+            label: m(msg("Close Pane")),
+            click: paneActionClick("pane.close"),
+          },
+          {
+            label: m(msg("Focus Next Pane")),
+            click: paneActionClick("pane.focusNext"),
+          },
+          {
+            label: m(msg("Focus Previous Pane")),
+            click: paneActionClick("pane.focusPrevious"),
+          },
+          {
+            label: m(msg("Equalize Pane Sizes")),
+            click: paneActionClick("pane.equalize"),
           },
           { type: "separator" },
           { role: "togglefullscreen", label: m(msg("Toggle Full Screen")) },

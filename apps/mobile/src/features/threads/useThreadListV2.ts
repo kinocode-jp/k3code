@@ -179,6 +179,8 @@ export function useThreadListV2(input: {
   readonly pinReorderEnvironmentIds: ReadonlySet<EnvironmentId>;
   readonly activeReorderEnvironmentIds: ReadonlySet<EnvironmentId>;
   readonly queuedThreadKeys: ReadonlySet<string>;
+  readonly botProjectKeys?: ReadonlySet<string>;
+  readonly botEnvironmentIds?: ReadonlySet<string>;
   readonly settledLimit: number;
   readonly now: string;
   readonly pendingOrder: LayoutInput["pendingOrder"];
@@ -317,6 +319,8 @@ export function useThreadListV2(input: {
         settlementEnvironmentIds: input.settlementEnvironmentIds,
         snoozeEnvironmentIds: input.snoozeEnvironmentIds,
         queuedThreadKeys: input.queuedThreadKeys,
+        botProjectKeys: input.botProjectKeys,
+        botEnvironmentIds: input.botEnvironmentIds,
         settledLimit: input.settledLimit,
         now: layoutTime,
         workingShelfEnabled,
@@ -338,6 +342,7 @@ export function useThreadListV2(input: {
                   (scope.projectIds === null || scope.projectIds.includes(thread.projectId)),
               ),
           ),
+          input.botProjectKeys,
         ),
       }),
     [
@@ -352,6 +357,8 @@ export function useThreadListV2(input: {
       input.settlementEnvironmentIds,
       input.snoozeEnvironmentIds,
       input.queuedThreadKeys,
+      input.botProjectKeys,
+      input.botEnvironmentIds,
       input.settledLimit,
       layoutTime,
       workingShelfEnabled,
@@ -436,7 +443,7 @@ export function useThreadListV2(input: {
     input.shelfPreferencesLoaded,
     messages,
   ]);
-  return { layout, items, contentOnlyThreadKeys, olderSettledShelf };
+  return { layout, items, contentOnlyThreadKeys, olderSettledShelf, settledScopes: scopes };
 }
 
 const EMPTY_PROJECT_SCOPES: ReadonlyMap<string, HomeProjectScope> = new Map();

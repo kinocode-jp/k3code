@@ -90,6 +90,7 @@ import { ThreadSwipeable } from "../home/thread-swipe-actions";
 import { buildThreadTitleRegenerationMenuItems } from "./thread-title-regeneration-menu";
 import { useCanMoveThreadWorkspace } from "./useThreadWorkspace";
 import { canTurnThreadIntoProject, turnThreadIntoProject } from "./turnThreadIntoProject";
+import { canHandOffThread, useHandOffThread } from "./handOffThread";
 import { threadCanArchive } from "../home/threadArchive";
 import { threadCanStartHandoff } from "@t3tools/client-runtime/state/peerLinks";
 import {
@@ -105,8 +106,12 @@ import {
   resolveThreadListV2SwipeActions,
   layoutThreadListV2RowMenuActions,
   threadListV2RowAccessibilityLabel,
+  type ThreadListV2Section as ThreadListV2ListSection,
   type ThreadListV2Status,
 } from "./threadListV2";
+import { saveMobilePreferences } from "../../state/preferences";
+import { openSettings } from "../settings/settings-navigation";
+import { useThreadListV2ShelfPreferences } from "./use-thread-list-v2-shelf-preferences";
 import { QueuedMessageIcon } from "./queued-message-icon";
 import { shouldFadeThreadRow } from "./thread-row-emphasis";
 import { ThreadSearchMatchExcerpt } from "./thread-search-match";
@@ -377,8 +382,36 @@ const LEGACY_MENU_ACTIONS: UnresolvedMenuAction[] = [
   },
 ];
 
+// Web のサイドバーと同じ色分け。区分ごとに、行のアイコンと見出しの線で色をそろえる。
+const SECTION_MARKS = {
+  working: {
+    icon: "circle.dashed",
+    iconTintClassName: "accent-adaptive-sky-600-400",
+    lineClassName: "bg-adaptive-sky-600-400 opacity-40",
+  },
+  snoozed: {
+    icon: "clock",
+    iconTintClassName: "accent-warning-foreground",
+    lineClassName: "bg-warning-foreground opacity-40",
+  },
+  settled: {
+    icon: "checkmark",
+    iconTintClassName: "accent-adaptive-emerald-700-300",
+    lineClassName: "bg-adaptive-emerald-700-300 opacity-40",
+  },
+} as const satisfies Record<
+  ThreadListV2ListSection,
+  { icon: AppSymbolName; iconTintClassName: string; lineClassName: string }
+>;
+
 function ThreadListV2Section(props: {
   readonly label: string;
+  readonly lineClassName?: string | undefined;
+  /** 長押しで開く。設定の切り替えと、区分全体の操作。 */
+  readonly menu?: {
+    readonly actions: MenuAction[];
+    readonly onPressAction: (event: { readonly nativeEvent: { readonly event: string } }) => void;
+  };
   readonly pane?: "screen" | "sidebar";
 }) {
   const sidebarPane = props.pane === "sidebar";
@@ -412,6 +445,9 @@ type ThreadListV2ShelfHeaderProps = {
   readonly expanded: boolean;
   readonly onToggle: () => void;
   readonly pane?: "screen" | "sidebar";
+  /** 対応済みの区分だけで使う。 */
+  readonly onArchiveAll?: () => void;
+  readonly onDeleteAll?: () => void;
 };
 
 const TRIAGE_MENU_ACTION_IDS = new Set(["select", "settle", "snooze", "unsettle", "unsnooze"]);
@@ -461,11 +497,59 @@ const SHELF_COPY = {
 function ThreadListV2ShelfHeader(
   props: ThreadListV2ShelfHeaderProps & { readonly kind: keyof typeof SHELF_COPY },
 ) {
+  const gt = useGT();
   const m = useMessages();
   const copy = SHELF_COPY[props.kind];
   const sidebarPane = props.pane === "sidebar";
   const textToneClassName = sidebarPane ? "text-drawer-foreground-muted" : "text-foreground-muted";
-  return (
+  const navigation = useNavigation();
+  const { sectionColorsEnabled, workingShelfEnabled } = useThreadListV2ShelfPreferences();
+  const savePreferences = useAtomCommand(saveMobilePreferences);
+  const actions: MenuAction[] = [
+    ...(props.kind === "settled"
+      ? [
+          {
+            id: "archive-all",
+            title: gt`Archive all…`,
+            image: "archivebox",
+          },
+          {
+            id: "delete-all",
+            title: gt`Delete all…`,
+            image: "trash",
+            attributes: { destructive: true },
+          },
+          { id: "auto-settle-settings", title: gt`Auto-settle settings…`, image: "gearshape" },
+        ]
+      : []),
+    {
+      id: "section-colors",
+      title: gt`Section colors`,
+      state: sectionColorsEnabled ? "on" : "off",
+    },
+    {
+      id: "working-section",
+      title: gt`Working section`,
+      state: workingShelfEnabled ? "on" : "off",
+    },
+  ];
+  const handleMenuAction = ({
+    nativeEvent,
+  }: {
+    readonly nativeEvent: { readonly event: string };
+  }) => {
+    if (nativeEvent.event === "archive-all") props.onArchiveAll?.();
+    if (nativeEvent.event === "delete-all") props.onDeleteAll?.();
+    // 環境とプロジェクトごとに値が違うので、設定画面を開く。
+    if (nativeEvent.event === "auto-settle-settings") openSettings(navigation, "SettingsThreads");
+    if (nativeEvent.event === "section-colors") {
+      void savePreferences({ sectionColorsEnabled: !sectionColorsEnabled });
+    }
+    if (nativeEvent.event === "working-section") {
+      void savePreferences({ workingShelfEnabled: !workingShelfEnabled });
+    }
+  };
+  const header = (
     <Pressable
       accessibilityHint={m(props.expanded ? copy.collapse : copy.expand)}
       accessibilityLabel={m(copy.count({ count: props.count }))}
@@ -496,6 +580,11 @@ function ThreadListV2ShelfHeader(
         style={{ transform: [{ rotate: props.expanded ? "0deg" : "-90deg" }] }}
       />
     </Pressable>
+  );
+  return (
+    <Menu actions={actions} onPressAction={handleMenuAction} shouldOpenOnLongPress>
+      {header}
+    </Menu>
   );
 }
 
@@ -779,6 +868,7 @@ const DRAFT_TASK_MENU_ACTIONS: UnresolvedMenuAction[] = [
 export const ThreadListV2PendingRow = memo(function ThreadListV2PendingRow(props: {
   readonly pendingTask: PendingNewTask;
   readonly selected?: boolean;
+  readonly leadingIcon?: ReactNode;
   readonly project: EnvironmentProject | null;
   /** Projects whose icons the row tries, in order, when its own checkout has none. */
   readonly projectIconFallbacks: ReadonlyArray<EnvironmentProject> | undefined;
@@ -1069,6 +1159,8 @@ export const ThreadListV2PendingRow = memo(function ThreadListV2PendingRow(props
 export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
   readonly thread: EnvironmentThreadShell;
   readonly variant: ThreadListV2Variant;
+  /** 受信箱より下で、この行が入っている区分。色分けがオンのときだけ渡す。 */
+  readonly sectionMark?: ThreadListV2ListSection | undefined;
   readonly hasQueuedMessages?: boolean;
   readonly snoozed?: boolean;
   readonly pinned?: boolean;
@@ -1110,6 +1202,8 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
   readonly onPinThread: (thread: EnvironmentThreadShell) => void;
   readonly onUnpinThread: (thread: EnvironmentThreadShell) => void;
   readonly onSetThreadAutoSettle: (thread: EnvironmentThreadShell, enabled: boolean) => void;
+  /** 作業中の区分がオフのときだけ渡す。見出しが消えても、行のメニューから戻せる。 */
+  readonly onShowWorkingSection?: (() => void) | undefined;
   readonly settlementSupported: boolean;
   readonly snoozeSupported: boolean;
   readonly snoozePresets: ReadonlyArray<SnoozePresetSetting> | undefined;
@@ -1161,6 +1255,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
     onMoveThread,
     onStartMultiSelect,
     onToggleMultiSelect,
+    onShowWorkingSection,
   } = props;
   const snoozedRow = props.snoozed === true;
   const pinnedRow = props.pinned === true;
@@ -1306,6 +1401,8 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
     thread.lineage.relationshipToParent !== "subagent" &&
     threadCanStartHandoff(thread.handoff) &&
     thread.archivedAt === null;
+  const handOffThread = useHandOffThread();
+  const canHandOff = canHandOffThread(thread);
   const navigation = useNavigation();
   const handleOpenIssues = useCallback(() => {
     if (issueCount === 1 && firstIssue) {
@@ -1518,6 +1615,16 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
             },
           ]
         : []),
+      ...(canHandOff
+        ? [
+            {
+              id: "hand-off",
+              title: gt`Continue in new thread`,
+              subtitle: gt`Continues this thread with fewer tokens`,
+              image: "arrow.triangle.branch",
+            },
+          ]
+        : []),
       { id: "copy-thread", title: gt`Copy thread`, image: "text.bubble" },
       { id: "copy-thread-id", title: gt`Copy thread ID`, image: "doc.on.doc" },
       ...(canShareWithGuest
@@ -1623,6 +1730,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
     );
   }, [
     autoSettleMenuItems,
+    canHandOff,
     canShareWithGuest,
     canContinueElsewhere,
     canMoveWorkspace,
@@ -1647,6 +1755,11 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
         return;
       }
       if (nativeEvent.event === "new-thread-on-branch") onNewThreadOnBranch(thread);
+      if (nativeEvent.event === "hand-off") {
+        void handOffThread(thread).then((target) => {
+          if (target) onSelectThread(target);
+        });
+      }
       if (nativeEvent.event === "settle") handleSettle();
       if (nativeEvent.event === "unsettle") handleUnsettle();
       if (nativeEvent.event === "unsnooze") handleUnsnooze();
@@ -1654,6 +1767,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
       if (nativeEvent.event === "unpin") handleUnpin();
       if (nativeEvent.event === "auto-settle:enabled") handleSetAutoSettle(true);
       if (nativeEvent.event === "auto-settle:disabled") handleSetAutoSettle(false);
+      if (nativeEvent.event === "show-working-section") onShowWorkingSection?.();
       if (nativeEvent.event === "arrange") appAtomRegistry.set(threadArrangementOpenAtom, true);
       if (nativeEvent.event === "move-up") handleMoveUp();
       if (nativeEvent.event === "move-down") handleMoveDown();
@@ -1725,6 +1839,8 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
       m,
       onNewThreadOnBranch,
       onStartMultiSelect,
+      handOffThread,
+      onSelectThread,
       thread,
       navigation,
       handleArchive,
@@ -1741,6 +1857,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
       handleUnsettle,
       handleUnsnooze,
       markThreadUnread,
+      onShowWorkingSection,
       setCustomSnoozeOpen,
       snoozePresets,
       props.snoozePresets,
@@ -1818,10 +1935,26 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
       ? primaryAction.swipeHint
       : primaryAction.swipeSnoozeHint;
 
+  const mark = props.sectionMark ? SECTION_MARKS[props.sectionMark] : null;
+  // 状態は行の読み上げ文に含まれるので、アイコンは見た目だけにする。
+  const sectionIcon = mark ? (
+    <View className="justify-center" style={{ height: metrics.titleLineHeight }}>
+      <SymbolView
+        name={mark.icon}
+        size={12}
+        tintColorClassName={
+          selected ? selectedThreadRowColors.iconTintClassName : mark.iconTintClassName
+        }
+        type="monochrome"
+        weight="semibold"
+      />
+    </View>
+  ) : null;
   const projectIconFallbacks = props.projectIconFallbacks ?? [];
   const rowItemContent: ThreadRowItemContent = {
     environmentId: thread.environmentId,
     title: thread.title,
+    leadingIcon: sectionIcon,
     titleClassName: cn(
       "text-base",
       !recede && "font-t3-medium",
@@ -2127,6 +2260,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
                 ),
           )}
         >
+          {sectionIcon}
           {selectionCheckbox}
           {!inFolder && props.project ? (
             <View className={selected && snoozedRow ? undefined : "opacity-40"}>
@@ -2279,11 +2413,14 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
         {(close) => (
           <Menu
             accessibilityLabel={rowAccessibilityLabel}
-            actions={
-              triageOnly
-                ? menuActions.filter((action) => TRIAGE_MENU_ACTION_IDS.has(action.id ?? ""))
-                : menuActions
-            }
+            actions={(() => {
+              const allActions = props.onShowWorkingSection
+                ? [...menuActions, { id: "show-working-section", title: gt`Show Working section` }]
+                : menuActions;
+              return triageOnly
+                ? allActions.filter((action) => TRIAGE_MENU_ACTION_IDS.has(action.id ?? ""))
+                : allActions;
+            })()}
             onPressAction={handleMenuAction}
             shouldOpenOnLongPress
           >
@@ -2327,6 +2464,7 @@ export function useThreadRowMetrics() {
 /** What a thread row shows for each layout item, so the list and the settings preview match. */
 export interface ThreadRowItemContent {
   readonly environmentId: EnvironmentId;
+  readonly leadingIcon?: ReactNode;
   readonly title: string;
   readonly titleClassName: string;
   readonly project:
@@ -2726,7 +2864,10 @@ export function ThreadRowLines(props: {
                   )}
                 </>
               ) : (
-                renderItems(shown, isTitleLine)
+                <>
+                  {isTitleLine ? content.leadingIcon : null}
+                  {renderItems(shown, isTitleLine)}
+                </>
               )}
               {line === "top" && showsTopTrailing ? (
                 <View

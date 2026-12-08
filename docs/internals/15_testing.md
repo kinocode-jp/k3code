@@ -47,10 +47,12 @@ Rules for writing tests, and for asking for them in review.
 
 ## Scenarios
 
-Scenarios are [e2e](https://e2e.com/docs) tests in [`scripts/scenarios`](../../scripts/scenarios) (`*.e2e.ts`) that drive the real app (server, HTTP/WS, web browser or pooled iOS simulator) using the free `Replay (dev)` agent. Use one as real-app proof for a user-reproducible bug fix:
+Scenarios are [e2e](https://e2e.com/docs) tests in [`scripts/scenarios`](../../scripts/scenarios) (`*.e2e.ts`) that drive the real app (server, HTTP/WS, web browser, pooled iOS simulator, or Android emulator or phone) using the free `Replay (dev)` agent. Use one as real-app proof for a user-reproducible bug fix:
 
 ```sh
 vp run scenarios                                                  # run all
+vp run scenarios:web "scenarios/bot-*.e2e.ts"                     # web only, one file pattern
+vp run scenarios:android "scenarios/bot-phone-*.e2e.ts"           # the booted Android emulator or phone
 vp run scenarios:prove scripts/scenarios/<name>.e2e.ts --base main --upload-command "ghdrop upload"
 ```
 
@@ -59,4 +61,11 @@ vp run scenarios:prove scripts/scenarios/<name>.e2e.ts --base main --upload-comm
 - Put `expect` assertions only on the behavior the bug breaks, and take `app.screenshot("label")` where the bug shows so `scenarios:prove` pairs base and head captures. Never call `agent.act` or `agent.assert` (no model is configured).
 - The app starts with a minimal env (`PATH`, `HOME`, temp dir); pass extra env vars via `T3_SCENARIO_INHERIT_ENV='VAR,PREFIX_*'`. Run one scenario run at a time per checkout.
 - `scenarios:prove` exits `0` only when the test fails on base and passes on head (`1` = did not prove, `2` = app failed to start, `3` = scenario failed before its assertion). iOS scenarios lease a Simlock simulator and require `SIMLOCK_AGENT_DEVICE_URL` and `AGENT_DEVICE_DAEMON_AUTH_TOKEN`.
-- Scenarios cannot cover desktop shell/IPC, Android, provider-specific protocol behavior (replay speaks generic ACP), or timing/perf regressions.
+- `scenarios:web` skips the iOS target, whose app needs a Simlock device and does not start on a machine without one. Every scenario in a run shares one app, so the start (about 20 s) is paid once: group related scenarios under a filename prefix and run the prefix. One file takes about 30 s beyond that.
+- `scenarios:android` drives the one booted Android emulator, or the device named in `T3_SCENARIO_ANDROID_DEVICE` (a serial or name). The emulator reaches this machine at the default `T3_SCENARIO_ANDROID_HOST=10.0.2.2`; a phone needs this machine's address on its network there. The dev client must already be installed (`T3_SCENARIO_ANDROID_APK` installs an APK; building one is described in [13_mobile-development.md](./13_mobile-development.md)), and `ANDROID_HOME` must be set so the run finds `adb`. Each run clears the app's data first, because an emulator keeps the environments of the last run, unlike a leased iOS device. Starting the server and Metro takes from 20 s to ten minutes, depending on how loaded the machine is, and the first scenario also loads and pairs the app; the three bot scenarios took about ten minutes in all. Later scenarios reuse the paired app: loading it again often stalls while it downloads the bundle. Video is off for this target, because Android's screenrecord stops at three minutes.
+- Use `PHONE` from `./t3-mobile.ts` for a scenario that both phone apps share, `IOS` or `ANDROID_ONLY` for one that is not, and `t3.go("settings/bots")` to open a screen by link without loading the app again (`t3.open(target)` loads the iOS app each time, and the Android app only the first time). Create state through `t3.server`, as `createBot(t3.server.origin, input, t3.server.home)` does.
+- The phone apps start in K3's default language, Japanese, and a scenario cannot switch it, so a phone scenario looks up the Japanese labels. A dialog's buttons have no names; find them by their text.
+- `t3.open` sets the browser's language to English, because K3 starts in Japanese whatever the browser asks for. It also takes `{ inAppNotifications: true }`; turning that on by clicking the switch races the next page load and can lose the setting.
+- A toast leaves within seconds, often before a step that waits for the CLI returns. Start `t3.recordToasts()` before the step and assert on what it saw. Start it after the page has loaded: a thread already waiting at load is not announced.
+- A scenario that cannot fail proves nothing. Break the behavior it covers once and see it fail before relying on it.
+- Scenarios cannot cover desktop shell/IPC, provider-specific protocol behavior (replay speaks generic ACP), or timing/perf regressions.

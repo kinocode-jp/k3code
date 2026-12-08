@@ -32,6 +32,7 @@ export type SettingsPath =
   | "/settings/threads"
   | "/settings/browser"
   | "/settings/devices"
+  | "/settings/bots"
   | "/settings/scheduled-tasks"
   | "/settings/source-control"
   | "/settings/worktrees"
@@ -112,13 +113,14 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
   "/settings/providers": msg("Providers"),
   "/settings/threads": msg("Threads"),
   "/settings/browser": msg("Browser"),
-  "/settings/devices": msg("Devices"),
+  "/settings/devices": msg("Simulators"),
+  "/settings/bots": msg("Bots"),
   "/settings/scheduled-tasks": msg("Scheduled tasks"),
   "/settings/tools": msg("Tools"),
   "/settings/source-control": msg("Source control & issues"),
   "/settings/worktrees": msg("Worktrees"),
   "/settings/connections": msg("Environments"),
-  "/settings/access": msg("Sharing & access"),
+  "/settings/access": msg("Mobile & access"),
   "/settings/secrets": msg("Secrets"),
   "/settings/maintenance": msg("Maintenance"),
   "/settings/labs": msg("Labs"),
@@ -131,10 +133,12 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
 export const SETTINGS_NAV_LABELS: Readonly<Record<SettingsPath, string | Msg>> = {
   ...SETTINGS_SECTION_LABELS,
   "/settings/source-control": msg({ context: "settings navigation item" })`Source control & issues`,
-  "/settings/access": msg({ context: "settings navigation item" })`Sharing & access`,
 };
 
+export type SettingsNavGroupId = "core" | "agents" | "code" | "interface" | "more";
+
 type SettingsNavGroup = {
+  readonly id: SettingsNavGroupId;
   readonly heading: string;
   readonly headingHidden?: true;
   readonly paths: ReadonlyArray<SettingsPath>;
@@ -143,19 +147,19 @@ type SettingsNavGroup = {
 /** Sidebar order. A group with a hidden heading is set apart on screen by space alone. */
 const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
   {
-    heading: msg("Preferences"),
+    id: "core",
+    heading: msg("Core"),
     headingHidden: true,
     paths: [
       "/settings/general",
-      "/settings/appearance",
-      "/settings/chat",
-      "/settings/diffs",
-      "/settings/keybindings",
-      "/settings/voice",
-      "/settings/snap-shot",
+      "/settings/providers",
+      "/settings/access",
+      "/settings/connections",
+      "/settings/secrets",
     ],
   },
   {
+    id: "agents",
     heading: msg("Agents"),
     paths: [
       "/settings/providers",
@@ -163,21 +167,35 @@ const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
       "/settings/threads",
       "/settings/browser",
       "/settings/devices",
+      "/settings/bots",
       "/settings/scheduled-tasks",
     ],
   },
   {
+    id: "code",
     heading: msg("Code"),
-    paths: ["/settings/projects", "/settings/source-control", "/settings/worktrees"],
+    paths: [
+      "/settings/projects",
+      "/settings/source-control",
+      "/settings/diffs",
+      "/settings/worktrees",
+    ],
   },
   {
-    heading: msg("Connections"),
-    paths: ["/settings/connections", "/settings/access", "/settings/secrets"],
+    id: "interface",
+    heading: msg("Interface"),
+    paths: [
+      "/settings/appearance",
+      "/settings/chat",
+      "/settings/keybindings",
+      "/settings/voice",
+      "/settings/snap-shot",
+    ],
   },
   {
+    id: "more",
     heading: msg("More"),
-    headingHidden: true,
-    paths: ["/settings/maintenance", "/settings/labs", "/settings/about", "/settings/archived"],
+    paths: ["/settings/archived", "/settings/maintenance", "/settings/labs", "/settings/about"],
   },
 ];
 
@@ -292,6 +310,17 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("storage cleanup run now results report removed kept failed")],
   },
   {
+    id: "storage-thread-history",
+    title: msg("Trim old threads"),
+    to: "/settings/maintenance",
+    scope: "environment-defaults",
+    searchTerms: [
+      msg(
+        "storage disk database space history tool output reasoning idle unused days trim now delete",
+      ),
+    ],
+  },
+  {
     id: "storage-worktrees",
     title: msg("Worktree cleanup"),
     to: "/settings/worktrees",
@@ -352,6 +381,13 @@ const SETTINGS_SEARCH_ITEMS = [
     scope: "environment-defaults",
     searchTerms: [msg("fallback agent provider out of usage new threads")],
     environmentOnly: true,
+  },
+  {
+    id: "default-thread-environment",
+    title: msg("Environment"),
+    to: "/settings/threads",
+    scope: "environment-defaults",
+    searchTerms: [msg("default thread environment new threads machine server host")],
   },
   {
     id: "default-permissions",
@@ -541,10 +577,40 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("usage quota rate limit reset recover continue")],
   },
   {
+    id: "provider-fallback-on-error",
+    title: msg("Auto-fallback on provider error"),
+    to: "/settings/threads",
+    searchTerms: [msg("fallback secondary provider error retry failover switch")],
+  },
+  {
+    id: "provider-fallback-chain",
+    title: msg("Secondary provider chain"),
+    to: "/settings/threads",
+    searchTerms: [msg("fallback secondary backup model provider priority order")],
+  },
+  {
+    id: "provider-fallback-error-classes",
+    title: msg("Fallback error triggers"),
+    to: "/settings/threads",
+    searchTerms: [msg("fallback usage limit provider transport error class")],
+  },
+  {
+    id: "provider-fallback-max-attempts",
+    title: msg("Max consecutive fallbacks"),
+    to: "/settings/threads",
+    searchTerms: [msg("fallback limit attempts retries loop guard")],
+  },
+  {
     id: "working-shelf",
     title: msg("Working section"),
     to: "/settings/general",
     searchTerms: [msg("hide fold running monitoring threads inbox sidebar shelf")],
+  },
+  {
+    id: "section-colors",
+    title: msg("Section colors"),
+    to: "/settings/general",
+    searchTerms: [msg("color icon line border divider sidebar working snoozed settled heading")],
   },
   {
     id: "boring-sidebar",
@@ -797,6 +863,16 @@ const SETTINGS_SEARCH_ITEMS = [
     title: msg("Auto-settle merged threads"),
     to: "/settings/threads",
     searchTerms: [msg("pull request merge closed automatically sidebar")],
+    requiresThreadAutoSettlement: true,
+    scope: "project-defaults",
+  },
+  {
+    id: "auto-settle-closed-threads",
+    title: msg("Auto-settle closed threads"),
+    to: "/settings/threads",
+    searchTerms: [
+      msg("pull request close closed declined abandoned without merging automatically sidebar"),
+    ],
     requiresThreadAutoSettlement: true,
     scope: "project-defaults",
   },
@@ -1065,12 +1141,6 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("onboarding setup first run getting started agents import projects")],
   },
   {
-    id: "privacy-policy",
-    title: msg("Privacy policy"),
-    to: "/settings/about",
-    searchTerms: [msg("telemetry analytics usage data tracking legal opt out")],
-  },
-  {
     id: "telemetry-export",
     title: msg("OpenTelemetry export"),
     to: "/settings/diagnostics",
@@ -1214,6 +1284,12 @@ const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "bots",
+    title: msg("Bots"),
+    to: "/settings/bots",
+    searchTerms: [msg("bot purposes memory soul automations threads")],
+  },
+  {
     id: "agent-browser-access",
     title: msg("Agent browser access"),
     to: "/settings/browser",
@@ -1250,6 +1326,13 @@ const SETTINGS_SEARCH_ITEMS = [
     to: "/settings/devices",
     targetId: "device-sources",
     searchTerms: [msg("simulator support xcode android studio sdk avd runtime")],
+  },
+  {
+    id: "desktop-automation",
+    title: msg("Desktop automation"),
+    to: "/settings/devices",
+    targetId: "desktop-automation",
+    searchTerms: [msg("computer use cua driver desktop apps background gui automation")],
   },
   {
     id: "browser-profiles",
@@ -1312,7 +1395,7 @@ const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "pull-request-links-open-in-app",
-    title: msg("Open pull requests in T3 Code"),
+    title: msg("Open pull requests in K3 Code"),
     to: "/settings/diffs",
     searchTerms: [
       `pr commit links ${SOURCE_CONTROL_HOST_LABELS} browser external click default pull request view panel`,
@@ -1475,7 +1558,10 @@ const SETTINGS_SEARCH_ITEMS = [
     title: msg("Network access"),
     to: "/settings/access",
     targetId: "connections-environment",
-    searchTerms: [msg("expose backend remote pairing local machine interfaces host restart")],
+    searchTerms: [
+      msg("expose backend remote pairing local machine interfaces host restart"),
+      "sharing k3relay",
+    ],
     localBackendManagementOnly: true,
   },
   {
@@ -1646,6 +1732,7 @@ const SETTINGS_CATEGORY_SCOPES: Readonly<Record<SettingsPath, SettingsSearchScop
   "/settings/connections": "connections",
   "/settings/access": "connections",
   "/settings/secrets": null,
+  "/settings/bots": null,
   "/settings/scheduled-tasks": null,
   "/settings/tools": null,
   "/settings/maintenance": null,

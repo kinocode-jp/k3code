@@ -20,6 +20,13 @@ import {
   SOCKET_BYTE_WINDOWED_STREAMS,
   SOCKET_FRAME_PARTS_QUERY_PARAM,
 } from "@t3tools/shared/socketFrameParts";
+import {
+  decodeIdentityKey,
+  layerE2eeCrypto,
+  SOCKET_E2EE_QUERY_PARAM,
+  wrapClientSocketWithE2ee,
+} from "@t3tools/shared/socketE2ee";
+import { Aead } from "effect/crypto";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -411,22 +418,68 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
     // from this session's one socket.
     let inboundFrames = 0;
     let awaitingReply = false;
+    const transport = connection.transport;
+    const baseWebSocketConstructor: typeof webSocketConstructor =
+      transport === undefined
+        ? webSocketConstructor
+        : (url, options) =>
+            transport.webSocketConstructor(
+              url,
+              typeof options === "string" || Array.isArray(options) ? options : options?.protocols,
+            );
     const countingWebSocketConstructor: typeof webSocketConstructor = (url, options) => {
-      const socket = webSocketConstructor(url, options);
+      const socket = baseWebSocketConstructor(url, options);
       socket.addEventListener("message", () => {
         inboundFrames += 1;
         awaitingReply = false;
       });
       return socket;
     };
+    // A pinned E2EE identity key means this session must be end-to-end
+    // encrypted: the socket asks for it and refuses a plaintext fallback.
+    const e2eeServerIdentityKey =
+      connection.e2eeServerIdentityKey !== undefined
+        ? decodeIdentityKey(connection.e2eeServerIdentityKey)
+        : undefined;
+    if (connection.e2eeServerIdentityKey !== undefined && e2eeServerIdentityKey === undefined) {
+      return yield* new ConnectionBlockedError({
+        reason: "configuration",
+        ...translatableDetail(
+          msg("The saved end-to-end encryption key is invalid. Re-pair this environment."),
+        ),
+      });
+    }
+    // Optional so runtimes without the crypto layer keep working for
+    // non-pinned environments; a pinned one fails closed below.
+    const e2eeAead =
+      e2eeServerIdentityKey === undefined ? Option.none() : yield* Effect.serviceOption(Aead.Aead);
+    if (e2eeServerIdentityKey !== undefined && Option.isNone(e2eeAead)) {
+      return yield* new ConnectionBlockedError({
+        reason: "configuration",
+        ...translatableDetail(
+          msg`This app build cannot run end-to-end encryption. Update the app to connect to ${{ host: connection.label }}.`,
+        ),
+      });
+    }
     const socketUrl = new URL(connection.socketUrl);
     socketUrl.searchParams.set(SOCKET_FRAME_PARTS_QUERY_PARAM, "1");
     socketUrl.searchParams.set(SOCKET_ACK_WINDOW_QUERY_PARAM, String(DEFAULT_SOCKET_ACK_WINDOW));
+    if (e2eeServerIdentityKey !== undefined) {
+      socketUrl.searchParams.set(SOCKET_E2EE_QUERY_PARAM, "1");
+    }
     const layerSocket = Layer.effect(
       Socket.Socket,
       Effect.gen(function* () {
         const clock = yield* Clock.Clock;
-        const socket = joinSocketFrameParts(yield* Effect.service(Socket.Socket));
+        const rawSocket = yield* Effect.service(Socket.Socket);
+        const e2eeSocket =
+          e2eeServerIdentityKey !== undefined && Option.isSome(e2eeAead)
+            ? yield* wrapClientSocketWithE2ee(rawSocket, {
+                environmentId: connection.environmentId,
+                expectedServerIdentityKey: e2eeServerIdentityKey,
+              })
+            : rawSocket;
+        const socket = joinSocketFrameParts(e2eeSocket);
         return withIdleOnlyClientPings(socket, clock, {
           pingInterval,
           pingTimeout: PING_TIMEOUT_DURATION,
@@ -443,6 +496,7 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
         }),
       ),
       Layer.provide(Layer.succeed(Socket.WebSocketConstructor, countingWebSocketConstructor)),
+      Layer.provide(layerE2eeCrypto),
     );
     const layerProtocol = Layer.effect(
       RpcClient.Protocol,

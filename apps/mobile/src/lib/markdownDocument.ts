@@ -601,11 +601,6 @@ function markdownWithImageParagraphs(markdown: string): string {
   );
 }
 
-// HTML wrappers can expose Markdown that wasn't in the first AST, so normalize them first.
-function normalizedMarkdown(markdown: string): string {
-  return markdownWithWindowsPathDestinations(markdownWithHtml(markdown));
-}
-
 const autolinkParser = unified()
   .use(remarkParse)
   .use(remarkGfm)
@@ -654,6 +649,13 @@ export function markdownWithNativeAutolinks(markdown: string): string {
   };
   visit(autolinkParser.runSync(autolinkParser.parse(source), source));
   return applyMarkdownEdits(markdown, edits);
+}
+
+// HTML wrappers can expose Markdown that wasn't in the first AST, so normalize them first.
+function normalizedMarkdown(markdown: string): string {
+  return markdownWithNativeAutolinks(
+    markdownWithWindowsPathDestinations(markdownWithHtml(markdown)),
+  );
 }
 
 export function markdownForNativeParsing(markdown: string): string {

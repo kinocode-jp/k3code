@@ -140,6 +140,10 @@
       "types": "./src/handoffRequest.ts",
       "default": "./src/handoffRequest.ts"
     },
+    "./computer-use-request": {
+      "types": "./src/computerUseRequest.ts",
+      "default": "./src/computerUseRequest.ts"
+    },
     "./link-batch": {
       "types": "./src/linkBatch.ts",
       "default": "./src/linkBatch.ts"
@@ -260,6 +264,10 @@
       "types": "./src/state/revisionedQuery.ts",
       "default": "./src/state/revisionedQuery.ts"
     },
+    "./k3relay": {
+      "types": "./src/k3relay/index.ts",
+      "default": "./src/k3relay/index.ts"
+    },
     "./state/auth": {
       "types": "./src/state/auth.ts",
       "default": "./src/state/auth.ts"
@@ -352,6 +360,14 @@
       "types": "./src/state/device.ts",
       "default": "./src/state/device.ts"
     },
+    "./state/computerUse": {
+      "types": "./src/state/computerUse.ts",
+      "default": "./src/state/computerUse.ts"
+    },
+    "./state/k3relay": {
+      "types": "./src/state/k3relay.ts",
+      "default": "./src/state/k3relay.ts"
+    },
     "./state/deviceHubAccess": {
       "types": "./src/state/deviceHubAccess.ts",
       "default": "./src/state/deviceHubAccess.ts"
@@ -423,6 +439,10 @@
     "./state/server": {
       "types": "./src/state/server.ts",
       "default": "./src/state/server.ts"
+    },
+    "./state/threadHistoryTrim": {
+      "types": "./src/state/threadHistoryTrim.ts",
+      "default": "./src/state/threadHistoryTrim.ts"
     },
     "./state/outdatedServerUpdate": {
       "types": "./src/state/outdatedServerUpdate.ts",
@@ -799,6 +819,7 @@
     "@t3tools/provider-fx": "workspace:*",
     "@t3tools/provider-kiro": "workspace:*",
     "@t3tools/provider-muse": "workspace:*",
+    "@t3tools/provider-openai-compatible": "workspace:*",
     "@t3tools/provider-opencode": "workspace:*",
     "@t3tools/provider-pi": "workspace:*",
     "@t3tools/secret-provider-definitions": "workspace:*",

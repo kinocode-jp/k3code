@@ -3,13 +3,15 @@ import {
   OrchestrationV2PlanArtifact,
   OrchestrationV2TurnItem,
   type MessageId,
+  type OrchestrationV2DomainEvent,
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2ThreadStreamItem,
   type OrchestrationV2ThreadTextDelta,
   type PlanId,
+  type ThreadId,
   type TurnItemId,
 } from "@t3tools/contracts";
-import type * as Arr from "effect/Array";
+import * as Arr from "effect/Array";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -33,7 +35,7 @@ export const THREAD_RESUME_MAX_REPLAY_EVENTS = 128;
 export const THREAD_RESUME_MAX_REPLAY_ENCODED_BYTES = 1_048_576;
 
 /** Decoded objects and temporary strings exceed stored JSON size, even before wire slimming. */
-const THREAD_RESUME_MAX_RAW_PAYLOAD_BYTES = 1_048_576;
+export const THREAD_RESUME_MAX_RAW_PAYLOAD_BYTES = 1_048_576;
 
 export function isThreadReplayRawPayloadSafe(rawPayloadBytes: number): boolean {
   return rawPayloadBytes <= THREAD_RESUME_MAX_RAW_PAYLOAD_BYTES;
@@ -615,4 +617,39 @@ export function withLiveTextDeltas<E, R>(
       return Effect.map(pull, encodeBatch);
     }),
   ).pipe(Stream.scoped);
+}
+
+/** A fork's copy of its source's history trim, which names no rows: read a fresh snapshot. */
+export function invalidatesInheritedRows(
+  event: OrchestrationV2DomainEvent,
+  threadId: ThreadId,
+): boolean {
+  return event.type === "thread.history-trimmed" && event.payload.sourceThreadId !== threadId;
+}
+
+/**
+ * A batch can hold several copies of a source's trim, and only a snapshot read after the last one
+ * means anything: read it once, in the last copy's place, and drop the earlier copies.
+ */
+export function replaceInheritedInvalidations<
+  Item extends OrchestrationV2ThreadStreamItem,
+  Fresh,
+  E,
+  R,
+>(
+  items: Arr.NonEmptyReadonlyArray<Item>,
+  threadId: ThreadId,
+  loadFresh: Effect.Effect<Fresh, E, R>,
+): Effect.Effect<Arr.NonEmptyReadonlyArray<Item | Fresh>, E, R> {
+  const invalidates = (item: Item) =>
+    item.kind === "event" && invalidatesInheritedRows(item.event, threadId);
+  const last = items.findLastIndex(invalidates);
+  if (last === -1) return Effect.succeed(items);
+  return Effect.map(loadFresh, (fresh) => {
+    const replaced = items.flatMap((item, index): ReadonlyArray<Item | Fresh> => {
+      if (index === last) return [fresh];
+      return invalidates(item) ? [] : [item];
+    });
+    return Arr.isReadonlyArrayNonEmpty(replaced) ? replaced : [fresh];
+  });
 }

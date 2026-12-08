@@ -37,6 +37,14 @@ describe("parseElicitationForm", () => {
       q0: "Yes",
       q1__other: "Only on Fridays",
     });
+    // A note typed beside a choice fills both fields instead of hiding the choice in the text.
+    assert.deepStrictEqual(
+      form.content(
+        { q0: "Yes\nbut keep SQLite for tests", q1: "No" },
+        { q0: { answer: "Yes", note: "but keep SQLite for tests" } },
+      ),
+      { q0: "Yes", q0__other: "but keep SQLite for tests", q1: "No" },
+    );
 
     // A single-underscore `<id>_other` companion folds the same way.
     const singleUnderscore = parseElicitationForm(
@@ -57,6 +65,13 @@ describe("parseElicitationForm", () => {
     assert.deepStrictEqual(singleUnderscore.content({ q0: "Only on Fridays" }), {
       q0_other: "Only on Fridays",
     });
+    assert.deepStrictEqual(
+      singleUnderscore.content(
+        { q0: "Yes\nwith read replica" },
+        { q0: { answer: "Yes", note: "with read replica" } },
+      ),
+      { q0: "Yes", q0_other: "with read replica" },
+    );
 
     // A multi-select answer can carry options and free text together, so both fields stay.
     const multi = parseElicitationForm(
@@ -217,5 +232,69 @@ describe("withOptionalChoices", () => {
       content: { answered: ["tier"] },
     });
     assert.deepStrictEqual(form.respond({ mode: "fast" }), { action: "cancel" });
+  });
+});
+
+describe("parseElicitationForm K3 extensions", () => {
+  it("handles optional number/integer, minLength text, empty titled choice, and colliding titles", () => {
+    const optionalForm = parseElicitationForm(
+      {
+        type: "object",
+        properties: {
+          retries: { type: "integer", title: "Retries" },
+          ratio: { type: "number", title: "Ratio" },
+          note: { type: "string", title: "Note", minLength: 1 },
+        },
+      },
+      "Optional fields",
+    );
+    assert(optionalForm !== undefined);
+    assert.deepStrictEqual(
+      optionalForm.questions.map((question) => [question.id, question.required]),
+      [
+        ["retries", false],
+        ["ratio", false],
+        ["note", false],
+      ],
+    );
+    assert.deepStrictEqual(optionalForm.content({ retries: "", ratio: "", note: "" }), {});
+    assert.deepStrictEqual(optionalForm.content({ retries: "3", ratio: "0.5", note: "ok" }), {
+      retries: 3,
+      ratio: 0.5,
+      note: "ok",
+    });
+
+    const colliding = parseElicitationForm(
+      {
+        type: "object",
+        required: ["mode"],
+        properties: {
+          mode: {
+            type: "string",
+            oneOf: [
+              { const: "", title: "" },
+              { const: '""', title: '""' },
+              { const: "fast", title: "Fast", description: "Quick run" },
+            ],
+          },
+        },
+      },
+      "Configure",
+    );
+    assert(colliding !== undefined);
+    assert.deepStrictEqual(
+      colliding.questions[0]?.options.map(({ label, description, value }) => [
+        label,
+        description,
+        value,
+      ]),
+      [
+        ['""', '""', ""],
+        ['"\\"\\""', '"\\"\\""', '""'],
+        ["Fast", "Quick run", "fast"],
+      ],
+    );
+    assert.deepStrictEqual(colliding.content({ mode: "" }), { mode: "" });
+    assert.deepStrictEqual(colliding.content({ mode: '""' }), { mode: '""' });
   });
 });

@@ -104,7 +104,9 @@ export function AboutScreen() {
               detail={
                 presentation.serverConfig === null
                   ? m(msg("Not connected"))
-                  : `T3 Code ${presentation.serverConfig.environment.serverVersion}`
+                  : m(
+                      msg`K3 Code ${{ version: presentation.serverConfig.environment.serverVersion }}`,
+                    )
               }
             />
           ))}

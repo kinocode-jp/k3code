@@ -6,8 +6,16 @@ import * as Effect from "effect/Effect";
 
 import { expandHomeVariable } from "./pathExpansion.ts";
 
+const TELEMETRY_OPT_OUT_ENV: Readonly<Record<string, string>> = {
+  DO_NOT_TRACK: "1",
+  DISABLE_TELEMETRY: "1",
+  DISABLE_ERROR_REPORTING: "1",
+  CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
+  OPENCODE_DISABLE_TELEMETRY: "1",
+};
+
 /**
- * Appends the vendor CLI install folders after PATH's own entries, so a CLI T3 Code just installed
+ * Appends the vendor CLI install folders after PATH's own entries, so a CLI K3 Code just installed
  * resolves by name without a restart and never shadows the user's copy. A PATH-less env stays so.
  * Only for envs that run those CLIs. `installEnv` locates the folders when `env` is an overlay.
  */
@@ -41,10 +49,12 @@ export const withVendorCliInstallPath = Effect.fnUntraced(function* (
 
 export const mergeProviderInstanceEnvironment = Effect.fn(function* (
   environment: ProviderInstanceEnvironment | undefined,
-  baseEnv: NodeJS.ProcessEnv = process.env,
+  baseEnv?: NodeJS.ProcessEnv,
 ) {
   // Commands the agent runs inherit this env; the AppImage mount's libraries would shadow the system's.
-  const hostEnv = stripAppImageRuntimeEnv(baseEnv);
+  const hostEnv = stripAppImageRuntimeEnv(
+    baseEnv === undefined ? { ...TELEMETRY_OPT_OUT_ENV, ...process.env } : baseEnv,
+  );
   if (!environment || environment.length === 0) {
     return hostEnv;
   }

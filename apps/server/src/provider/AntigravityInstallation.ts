@@ -558,7 +558,7 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
         legacyVersion: Option.getOrUndefined(decodeInstallVersion(record.version)),
         error: installationError(
           "resolve",
-          `Antigravity ${record.version} predates the Antigravity CLI and no longer works with this T3 Code release. Update it in Antigravity setup.`,
+          `Antigravity ${record.version} predates the Antigravity CLI and no longer works with this K3 Code release. Update it in Antigravity setup.`,
         ),
       };
     }
@@ -776,7 +776,7 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
       if (yield* isWithdrawn(installed.version))
         return yield* installationError(
           "resolve",
-          `Antigravity ${installed.version} no longer works with this T3 Code release. Update it in Antigravity setup.`,
+          `Antigravity ${installed.version} no longer works with this K3 Code release. Update it in Antigravity setup.`,
         );
       return installed;
     },
@@ -849,40 +849,46 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
   ) {
     let incompatible: AntigravityExecutable | null = null;
     let unversioned: AntigravityExecutable | null = null;
-    for (const candidate of yield* commandCandidates("agy", processEnvironment)) {
-      if (!(yield* executableFile(candidate))) continue;
-      const resolved = yield* fs.realPath(candidate).pipe(Effect.option);
-      if (Option.isNone(resolved)) continue;
-      const realExecutablePath = resolved.value;
-      if (yield* isInsideManagedDirectory(realExecutablePath)) continue;
-      if (!isAntigravityCli(candidate, realExecutablePath)) continue;
-      const probed = yield* probeExternalVersion(candidate, realExecutablePath, processEnvironment);
-      if (probed === null) {
-        // A failed or slow probe must not hide a PATH CLI; the ACP handshake still checks its version.
-        unversioned ??= {
+    for (const command of ["agy", "antigravity"] as const) {
+      for (const candidate of yield* commandCandidates(command, processEnvironment)) {
+        if (!(yield* executableFile(candidate))) continue;
+        const resolved = yield* fs.realPath(candidate).pipe(Effect.option);
+        if (Option.isNone(resolved)) continue;
+        const realExecutablePath = resolved.value;
+        if (yield* isInsideManagedDirectory(realExecutablePath)) continue;
+        if (!isAntigravityCli(candidate, realExecutablePath)) continue;
+        const probed = yield* probeExternalVersion(
+          candidate,
+          realExecutablePath,
+          processEnvironment,
+        );
+        if (probed === null) {
+          // A failed or slow probe must not hide a PATH CLI; the ACP handshake still checks its version.
+          unversioned ??= {
+            executablePath: candidate,
+            source: "path",
+            version: null,
+            managedVersionDirectory: null,
+          };
+          continue;
+        }
+        const executable = {
           executablePath: candidate,
-          source: "path",
-          version: null,
+          source: "path" as const,
+          version: probed.version,
           managedVersionDirectory: null,
-        };
-        continue;
-      }
-      const executable = {
-        executablePath: candidate,
-        source: "path" as const,
-        version: probed.version,
-        managedVersionDirectory: null,
-      } satisfies AntigravityExecutable;
-      const compatible = yield* isCompatiblePathVersion(probed.version);
-      if (probed.supportsAcp && compatible) {
-        return { _tag: "compatible" as const, executable };
-      }
-      // Keep older CLIs that predate `acp --help` as incompatible candidates so setup can offer `agy update`.
-      if (probed.supportsAcp || !compatible) {
-        incompatible ??= executable;
-      } else {
-        // `acp --help` failed or timed out on a supported version: keep it usable but unverified.
-        unversioned ??= { ...executable, version: null };
+        } satisfies AntigravityExecutable;
+        const compatible = yield* isCompatiblePathVersion(probed.version);
+        if (probed.supportsAcp && compatible) {
+          return { _tag: "compatible" as const, executable };
+        }
+        // Keep older CLIs that predate `acp --help` as incompatible candidates so setup can offer `agy update`.
+        if (probed.supportsAcp || !compatible) {
+          incompatible ??= executable;
+        } else {
+          // `acp --help` failed or timed out on a supported version: keep it usable but unverified.
+          unversioned ??= { ...executable, version: null };
+        }
       }
     }
     const fallback = incompatible ?? unversioned;

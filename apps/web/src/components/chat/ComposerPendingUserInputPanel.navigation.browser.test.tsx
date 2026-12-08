@@ -190,6 +190,26 @@ it("stays on an unanswered question when the composer submits", async () => {
   await expect.element(screen.getByRole("status")).toHaveTextContent("Question 2");
 });
 
+it("jumps directly to any question index while clamping bounds and keeping drafts", async () => {
+  const environmentId = EnvironmentId.make("jump-environment");
+  await using _screen = await render(
+    <PendingRequestsProbe
+      environmentId={environmentId}
+      projection={questionProjection(threadRef.threadId)}
+    />,
+  );
+  await act(() => requests.onSelectActivePendingUserInputOption("question-0", "Incremental"));
+  await act(() => requests.onSelectActivePendingUserInputQuestionIndex(2));
+  expect(requests.activePendingQuestionIndex).toBe(2);
+  await act(() => requests.onSelectActivePendingUserInputQuestionIndex(99));
+  expect(requests.activePendingQuestionIndex).toBe(2);
+  await act(() => requests.onSelectActivePendingUserInputQuestionIndex(-5));
+  expect(requests.activePendingQuestionIndex).toBe(0);
+  expect(requests.activePendingDraftAnswers["question-0"]).toMatchObject({
+    selectedOptionValues: ["Incremental"],
+  });
+});
+
 it("isolates drafts by environment, thread and request and discards only resolved requests", async () => {
   using _timers = fakeTimers();
   const environmentId = EnvironmentId.make("scope-environment");

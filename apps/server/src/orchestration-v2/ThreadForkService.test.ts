@@ -110,7 +110,7 @@ function makeSourceProjection(sourceRun: OrchestrationV2Run): OrchestrationV2Thr
 const planFork = (
   sourceRun: OrchestrationV2Run,
   sourceProjection = makeSourceProjection(sourceRun),
-  options: { readonly sideChat?: boolean } = {},
+  options: { readonly sideChat?: boolean; readonly compactContext?: boolean } = {},
 ) =>
   Effect.gen(function* () {
     const service = yield* ThreadForkService.ThreadForkServiceV2;
@@ -194,6 +194,19 @@ it.effect("resets a fork's pin, snooze, settle and delegation state but keeps it
       threadId: sourceThreadId,
       runId: sourceRunId,
     });
+  }),
+);
+
+it.effect("keeps a hand-off's title through its first message, unlike a plain fork", () =>
+  Effect.gen(function* () {
+    const sourceRun = makeSourceRun("completed");
+    const fork = yield* planFork(sourceRun);
+    const handOff = yield* planFork(sourceRun, undefined, { compactContext: true });
+
+    assert.isFalse(fork.targetThread.titleRenamed);
+    assert.isUndefined(fork.transfer.compactContext);
+    assert.isTrue(handOff.targetThread.titleRenamed);
+    assert.isTrue(handOff.transfer.compactContext);
   }),
 );
 

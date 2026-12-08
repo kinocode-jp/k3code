@@ -3,7 +3,11 @@ import { page, userEvent } from "vite-plus/test/browser";
 import { act, render } from "../../../test/render";
 import { SidebarProvider } from "../ui/sidebar";
 import { SettingsSidebarNav } from "./SettingsSidebarNav";
-import { type SettingsSearchItem } from "./settingsSearch";
+import {
+  SETTINGS_SECTION_LABELS,
+  type SettingsSearchItem,
+  settingsNavGroups,
+} from "./settingsSearch";
 
 const THEME_ITEM: SettingsSearchItem = { id: "theme", title: "Theme", to: "/settings/appearance" };
 const settingsSearch = vi.hoisted((): { items: ReadonlyArray<SettingsSearchItem> } => ({
@@ -52,4 +56,88 @@ it("ignores composing keys in the search", async () => {
   await vi.waitFor(() =>
     expect(screen.router?.state.location.pathname).toBe("/settings/appearance"),
   );
+});
+
+function renderNav() {
+  return render(
+    <SidebarProvider defaultOpen>
+      <SettingsSidebarNav pathname="/settings/general" />
+    </SidebarProvider>,
+    { router: "/settings/general" },
+  );
+}
+
+it("opens search from the physical Slash and F keys on non-US layouts", async () => {
+  await using _screen = await renderNav();
+  const search = page.getByRole("combobox", { name: "Search settings" });
+
+  for (const { init, opens } of [
+    { init: { key: "/", code: "Digit7", shiftKey: true }, opens: true }, // German Shift+7
+    { init: { key: ".", code: "Slash" }, opens: true }, // Russian Slash key
+    { init: { key: "а", code: "KeyF", ctrlKey: true }, opens: true }, // Russian Ctrl+F
+    { init: { key: "?", code: "Slash", shiftKey: true }, opens: false },
+  ]) {
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    const event = new KeyboardEvent("keydown", { ...init, bubbles: true, cancelable: true });
+    await act(() => document.body.dispatchEvent(event));
+    expect(event.defaultPrevented, JSON.stringify(init)).toBe(opens);
+    if (opens) await expect.element(search).toHaveFocus();
+  }
+});
+
+it("collapses headed groups by default and expands them on click", async () => {
+  await page.viewport(1280, 800);
+  window.localStorage.removeItem("k3code:settings-nav-open-groups");
+  await using _screen = await renderNav();
+
+  const [coreGroup, ...collapsibleGroups] = settingsNavGroups(false, false);
+  expect(coreGroup).toBeDefined();
+
+  // Core items are visible immediately; headed accordion groups start collapsed.
+  for (const to of coreGroup!.paths) {
+    await expect
+      .element(page.getByRole("button", { name: SETTINGS_SECTION_LABELS[to] }))
+      .toBeVisible();
+  }
+  for (const name of ["Agents", "Code", "Interface", "More"]) {
+    const trigger = page.getByRole("button", { name });
+    await expect.element(trigger).toHaveAttribute("aria-expanded", "false");
+    await userEvent.click(trigger);
+    await expect.element(trigger).toHaveAttribute("aria-expanded", "true");
+  }
+
+  for (const group of collapsibleGroups) {
+    for (const to of group.paths) {
+      await expect
+        .element(page.getByRole("button", { name: SETTINGS_SECTION_LABELS[to] }))
+        .toBeVisible();
+    }
+  }
+});
+
+it.each([1280, 390])("names each group by a heading outside it at %ipx wide", async (width) => {
+  await page.viewport(width, 800);
+  window.localStorage.setItem(
+    "k3code:settings-nav-open-groups",
+    JSON.stringify(["agents", "code", "interface", "more"]),
+  );
+  await using _screen = await renderNav();
+
+  for (const name of ["Agents", "Code", "Interface", "More"]) {
+    const heading = page.getByRole("heading", { name, level: 3 });
+    await expect.element(heading).toBeInTheDocument();
+    const group = page.getByRole("group", { name }).element();
+    expect(group.getAttribute("aria-labelledby")).toBe(heading.element().id);
+    expect(group.contains(heading.element()), `the ${name} heading is inside its group`).toBe(
+      false,
+    );
+  }
+  const groups = page.getByRole("group").elements();
+  expect(groups).toHaveLength(settingsNavGroups(false, false).length);
+  for (const group of groups) {
+    const first = group.querySelector("[data-settings-section]")?.textContent;
+    const heading = document.getElementById(group.getAttribute("aria-labelledby") ?? "");
+    expect(heading?.tagName, `the group starting at ${first} has no heading`).toBe("H3");
+  }
+  expect(page.getByRole("tree").query()).toBeNull();
 });

@@ -28,6 +28,7 @@ import {
   type ProviderRequestKind,
   type ProviderThreadId,
   type ProviderUserInputAnswers,
+  type UserInputAnswerNotes,
   type RuntimeMode,
   mcpServerVariableRecord,
   type ResolvedMcpServer,
@@ -342,6 +343,7 @@ export interface AcpAdapterV2ExtensionContext {
     {
       readonly acknowledgeNativeResponse: Effect.Effect<void, EffectAcpErrors.AcpError>;
       readonly answers: ProviderUserInputAnswers | null;
+      readonly answerNotes?: UserInputAnswerNotes;
     },
     EffectAcpErrors.AcpError
   >;
@@ -1344,10 +1346,10 @@ export function acpMcpContext(
     ...(bridgeToolExposure === undefined ? {} : { bridgeToolExposure }),
     processEnvironment: {
       // The thread id every process the agent starts inherits, so a tool run
-      // from its shell can find its T3 thread. Claude and Codex sessions set
+      // from its shell can find its K3 thread. Claude and Codex sessions set
       // the same variable (PortScanner.AGENT_THREAD_ENV; a string literal here
       // because this package cannot reach apps/server).
-      T3CODE_THREAD_ID: session.threadId,
+      K3CODE_THREAD_ID: session.threadId,
       T3_ACP_MCP_ENDPOINT: session.endpoint,
       T3_ACP_MCP_AUTHORIZATION: session.authorizationHeader,
       T3_ACP_MCP_NODE: self.command,
@@ -2613,9 +2615,14 @@ type PendingRuntimeRequest = {
     }
   | {
       readonly type: "user_input";
-      readonly answers: Deferred.Deferred<ProviderUserInputAnswers | null>;
+      readonly answers: Deferred.Deferred<AcpUserInputResponse | null>;
     }
 );
+
+interface AcpUserInputResponse {
+  readonly answers: ProviderUserInputAnswers;
+  readonly answerNotes?: UserInputAnswerNotes;
+}
 
 /** Writers update `order` and `messages` in place; readers copy them out. */
 interface SnapshotMessageState {
@@ -8293,7 +8300,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
             providerTurnId: context.providerTurnId,
             nativeRequestId: request.nativeRequestId,
           });
-          const answers = yield* Deferred.make<ProviderUserInputAnswers | null>();
+          const answers = yield* Deferred.make<AcpUserInputResponse | null>();
           const nativeResponseAcknowledgement = yield* Deferred.make<
             void,
             EffectAcpErrors.AcpError
@@ -8434,7 +8441,10 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                                 generation,
                                 transportRequestId,
                               ),
-                              answers: checked.value,
+                              answers: checked.value?.answers ?? null,
+                              ...(checked.value?.answerNotes === undefined
+                                ? {}
+                                : { answerNotes: checked.value.answerNotes }),
                             })
                           : Effect.never,
                       ),
@@ -9446,8 +9456,8 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                     ? undefined
                     : {
                         questions: parsedForm.questions,
-                        respond: (answers) => {
-                          const content = parsedForm.content(answers);
+                        respond: (answers, answerNotes) => {
+                          const content = parsedForm.content(answers, answerNotes);
                           return content === undefined
                             ? { action: "cancel" }
                             : { action: "accept", content };
@@ -9477,7 +9487,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
               const response =
                 userInput.answers === null
                   ? ({ action: "cancel" } as const)
-                  : form.respond(userInput.answers);
+                  : form.respond(userInput.answers, userInput.answerNotes);
               yield* userInput.acknowledgeNativeResponse;
               return response;
             }).pipe(holdingAgentRequest(handlerGeneration)),
@@ -10892,7 +10902,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                 recorded?.failure ??
                   makeProviderFailure({
                     class: "provider_error",
-                    message: `${flavor.runtimeHarness ?? driver} sent nothing for ${minutes} ${minutes === 1 ? "minute" : "minutes"}, so T3 Code stopped the turn and restarted the agent. Send a message to continue.`,
+                    message: `${flavor.runtimeHarness ?? driver} sent nothing for ${minutes} ${minutes === 1 ? "minute" : "minutes"}, so K3 Code stopped the turn and restarted the agent. Send a message to continue.`,
                   }),
                 recorded === undefined
                   ? undefined
@@ -13068,7 +13078,17 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                   }
                   const settled =
                     pending.type === "user_input"
-                      ? yield* Deferred.succeed(pending.answers, requestInput.answers ?? null)
+                      ? yield* Deferred.succeed(
+                          pending.answers,
+                          requestInput.answers === undefined
+                            ? null
+                            : {
+                                answers: requestInput.answers,
+                                ...(requestInput.answerNotes === undefined
+                                  ? {}
+                                  : { answerNotes: requestInput.answerNotes }),
+                              },
+                        )
                       : requestInput.decision === undefined
                         ? yield* new ProviderAdapter.ProviderAdapterProtocolError({
                             driver,

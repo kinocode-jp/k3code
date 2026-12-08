@@ -14,7 +14,8 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Cause from "effect/Cause";
 import { T, useGT, useMessages } from "gt-react";
 import { ChevronsDownUpIcon, ChevronsUpDownIcon } from "lucide-react";
-import { type Ref, useEffect, useEffectEvent, useRef, useState } from "react";
+import { type Ref, use, useEffect, useEffectEvent, useRef, useState } from "react";
+import { BackgroundThreadContext } from "../chat/backgroundThread";
 
 import { Button } from "~/components/ui/button";
 import { InputGroup, InputGroupInput } from "~/components/ui/input-group";
@@ -403,15 +404,16 @@ export default function FileBrowserPanel({
     searchInputRef.current?.focus();
     searchInputRef.current?.select();
   };
+  const backgroundThread = use(BackgroundThreadContext);
   const onPanelAction = useEffectEvent((action: PreviewAction) => {
-    // Hidden panel tabs stay mounted; only the visible Files tab answers.
+    // Hidden panel tabs stay mounted; only the visible Files tab in the active pane answers.
     if (action === "find" && searchInputRef.current?.getClientRects().length) focusSearch();
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to the panel find command, which fires while focus is anywhere in the right panel
   useEffect(() => {
-    if (!answersPanelFind) return;
+    if (!answersPanelFind || backgroundThread) return;
     return subscribePreviewAction(onPanelAction);
-  }, [answersPanelFind]);
+  }, [answersPanelFind, backgroundThread]);
   const expandedPathsRef = useRef(new Set<string>());
   const expansionRoot = `${environmentId}:${cwd}`;
   // Folders expanded when the panel last unmounted; each reopens once lazy loading lists it.

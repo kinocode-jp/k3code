@@ -35,13 +35,6 @@ catalog:
   "@alchemy.run/drizzle": 2.0.0-beta.85
   "@alchemy.run/planetscale": 2.0.0-beta.85
   "@alchemy.run/test": 2.0.0-beta.85
-  "@clerk/backend": 3.36.0
-  "@clerk/clerk-js": 6.50.1
-  "@clerk/electron": 0.1.25
-  "@clerk/electron-passkeys": 0.0.3
-  "@clerk/expo": 4.18.1
-  "@clerk/react": 6.20.1
-  "@clerk/shared": 4.53.0
   # Must match the version alchemy depends on: the relay overrides its
   # Cloudflare retry policy through this package's Retry service.
   "@distilled.cloud/cloudflare": 1.0.0-rc.18
@@ -123,7 +116,7 @@ overrides:
   alchemy: "catalog:"
   expo-audio: 58.0.12
   expo-network: 58.0.5
-  "@clerk/expo-native-components": 1.0.0
+  expo-quick-actions: 6.0.2
   "@cursor/sdk": 1.5.5
   expo-sharing: 58.0.23
   expo-widgets: 58.0.29
@@ -168,16 +161,6 @@ overrides:
   "@anthropic-ai/claude-agent-sdk>@anthropic-ai/claude-agent-sdk-linux-x64-musl": "-"
   "@anthropic-ai/claude-agent-sdk>@anthropic-ai/claude-agent-sdk-win32-arm64": "-"
   "@anthropic-ai/claude-agent-sdk>@anthropic-ai/claude-agent-sdk-win32-x64": "-"
-  "@clerk/backend": "catalog:"
-  "@clerk/clerk-js": "catalog:"
-  "@clerk/clerk-js>@base-org/account": "-"
-  "@clerk/clerk-js>@coinbase/wallet-sdk": "-"
-  "@clerk/clerk-js>@wallet-standard/core": "-"
-  "@clerk/electron": "catalog:"
-  "@clerk/electron-passkeys": "catalog:"
-  "@clerk/expo": "catalog:"
-  "@clerk/react": "catalog:"
-  "@clerk/shared": "catalog:"
   "@effect/atom-react": "catalog:"
   "@effect/platform-bun": "catalog:"
   "@effect/platform-node": "catalog:"
@@ -254,7 +237,8 @@ patchedDependencies:
   expo-audio@58.0.12: patches/expo-audio@58.0.12.patch
   expo-video@58.0.14: patches/expo-video@58.0.14.patch
   expo-network@58.0.5: patches/expo-network@58.0.5.patch
-  "@clerk/expo-native-components@1.0.0": patches/@clerk__expo-native-components@1.0.0.patch
+  # Kotlin 2.3 rejects setIcon's inferred intersection return type; the patch declares it Any?.
+  expo-quick-actions@6.0.2: patches/expo-quick-actions@6.0.2.patch
   "@alchemy.run/test@2.0.0-beta.85": patches/@alchemy.run__test@2.0.0-beta.85.patch
   "@effect/vitest@4.2.0": patches/@effect__vitest@4.2.0.patch
   expo-sharing@58.0.23: patches/expo-sharing@58.0.23.patch

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 import * as Schema from "effect/Schema";
 
 import { DEFAULT_READ_ALOUD_SETTINGS } from "./readAloud.ts";
+import { AuthEnvironmentMaintainScope, AuthSettingsWriteScope } from "./auth.ts";
 import { type CommandId, ProjectId } from "./baseSchemas.ts";
 import {
   ProviderDriverKind,
@@ -9,10 +10,13 @@ import {
   ProviderInstanceId,
 } from "./providerInstance.ts";
 import {
+  ClientSettingsPatch,
   ClientSettingsSchema,
   ClaudeSettings,
   DEFAULT_SERVER_SETTINGS,
+  PROJECT_SCOPED_SERVER_SETTING_KEYS,
   requiredScopesForProjectMutation,
+  requiredScopesForServerSettingsPatch,
   resolveIdleCompaction,
   resolveProjectProviderInstanceEnabled,
   resolveProviderInstanceEnabled,
@@ -22,6 +26,7 @@ import {
 } from "./settings.ts";
 
 const decodeClientSettings = Schema.decodeUnknownSync(ClientSettingsSchema);
+const decodeClientSettingsPatch = Schema.decodeUnknownSync(ClientSettingsPatch);
 const encodeClientSettings = Schema.encodeSync(ClientSettingsSchema);
 const decodeServerSettings = Schema.decodeUnknownSync(ServerSettings);
 const encodeProviderInstanceEnvironment = Schema.encodeSync(ProviderInstanceEnvironment);
@@ -49,6 +54,7 @@ describe("storage cleanup settings", () => {
       worktreeKeepWhen: "uncommitted-changes",
       browserArtifactsAfterDays: null,
       logsAfterDays: null,
+      threadHistoryAfterDays: null,
     });
   });
 
@@ -272,6 +278,18 @@ describe("ServerSettings project overrides across versions", () => {
   });
 });
 
+describe("auto-settlement pull request switches", () => {
+  it("keeps merge and close separately configurable", () => {
+    expect(DEFAULT_SERVER_SETTINGS.sidebarAutoSettleOnMerge).toBe(true);
+    expect(DEFAULT_SERVER_SETTINGS.sidebarAutoSettleOnClose).toBe(true);
+    expect(PROJECT_SCOPED_SERVER_SETTING_KEYS).toContain("sidebarAutoSettleOnClose");
+    expect(
+      decodeServerSettings({ sidebarAutoSettleOnMerge: false, sidebarAutoSettleOnClose: false })
+        .sidebarAutoSettleOnClose,
+    ).toBe(false);
+  });
+});
+
 describe("resolveProjectProviderInstanceEnabled", () => {
   const projectId = "project-a" as ProjectId;
   const instanceId = ProviderInstanceId.make("codex_work");
@@ -308,6 +326,22 @@ describe("requiredScopesForProjectMutation", () => {
   });
 });
 
+describe("ClientSettings.defaultThreadEnvironmentId", () => {
+  it("defaults to null (automatic) and accepts an environment id or null in patches", () => {
+    expect(decodeClientSettings({}).defaultThreadEnvironmentId).toBeNull();
+    expect(
+      decodeClientSettings({ defaultThreadEnvironmentId: "env-spark" }).defaultThreadEnvironmentId,
+    ).toBe("env-spark");
+    expect(
+      decodeClientSettingsPatch({ defaultThreadEnvironmentId: "env-spark" })
+        .defaultThreadEnvironmentId,
+    ).toBe("env-spark");
+    expect(
+      decodeClientSettingsPatch({ defaultThreadEnvironmentId: null }).defaultThreadEnvironmentId,
+    ).toBeNull();
+  });
+});
+
 describe("server model preferences", () => {
   it("distinguishes unmigrated lists from deliberately cleared lists", () => {
     expect(decodeServerSettings({})).toMatchObject({
@@ -341,3 +375,23 @@ it.each(["chatgpt", "openai"])(
     expect(settings.speechCorrectionWord).toBe("correct");
   },
 );
+
+describe("thread history trim settings authorization", () => {
+  it("asks for maintain authority when the patch turns threadHistoryAfterDays on", () => {
+    expect(
+      requiredScopesForServerSettingsPatch({ storageCleanup: { threadHistoryAfterDays: 30 } }),
+    ).toEqual([AuthSettingsWriteScope, AuthEnvironmentMaintainScope]);
+  });
+
+  it("lets settings write alone turn threadHistoryAfterDays off", () => {
+    expect(
+      requiredScopesForServerSettingsPatch({ storageCleanup: { threadHistoryAfterDays: null } }),
+    ).toEqual([AuthSettingsWriteScope]);
+  });
+
+  it("keeps other storage cleanup settings on settings write", () => {
+    expect(requiredScopesForServerSettingsPatch({ storageCleanup: { logsAfterDays: 7 } })).toEqual([
+      AuthSettingsWriteScope,
+    ]);
+  });
+});

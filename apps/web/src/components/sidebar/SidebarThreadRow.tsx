@@ -50,6 +50,7 @@ import {
   CircleDashedIcon,
   CircleDotDashedIcon,
   ClockIcon,
+  Columns2Icon,
   FolderGit2Icon,
   GitBranchIcon,
   MessageCircleQuestionIcon,
@@ -132,6 +133,7 @@ import {
 import { pickSnoozePreset, resolveSnoozePresets, type SnoozePreset } from "../Sidebar.snooze";
 import { useThreadShell } from "../../state/entities";
 import { ProjectFavicon, type ProjectFaviconProject } from "../ProjectFavicon";
+import { SIDEBAR_SECTION_MARKS, type SidebarMarkedSection } from "./sectionMarks";
 import { ThreadSearchMatchExcerpt } from "../ThreadSearchMatch";
 import { makeWorkspaceFileDropHandlers } from "../chat/workspaceFileDrop";
 import { preloadThreadPullRequestsPanel } from "../chat/rightPanelSurfacePreload";
@@ -143,6 +145,7 @@ import { InlineButton } from "../ui/button";
 import { Kbd } from "../ui/kbd";
 import { Menu, MenuItem, MenuItemDetail, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/menu";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import {
   SidebarThreadHostPressureIcon,
   SidebarThreadHostPressureLine,
@@ -668,6 +671,8 @@ type SidebarThreadRowProps = {
   variant: "card" | "slim" | "folder" | "folder-multiline";
   layout: SidebarRowLayout;
   navigationParent?: string | undefined;
+  /** 受信箱より下で、この行が入っている区分。色分けがオンのときだけ渡す。 */
+  sectionMark?: SidebarMarkedSection | undefined;
   variantAction: SidebarSweepAction;
   settlementSupported: boolean;
   snoozeSupported: boolean;
@@ -686,6 +691,7 @@ type SidebarThreadRowProps = {
   // Unlike isActive, never true for the ancestor standing in for an open
   // subagent: drafts and PR clicks care about which composer is on screen.
   isRouteThread: boolean;
+  isOpenInOtherPane?: boolean;
   // Read at click time; a prop would re-render every row on entering or leaving a thread route.
   readOpensPullRequestsInRightPanel: () => boolean;
   jumpLabel: string | null;
@@ -698,6 +704,7 @@ type SidebarThreadRowProps = {
   providerEntryByInstanceId: ReadonlyMap<string, SidebarProviderEntry>;
   timestampFormat: TimestampFormat;
   onThreadClick: (event: ReactMouseEvent, threadRef: ScopedThreadRef) => void;
+  onThreadMiddleClick?: (event: ReactMouseEvent, threadRef: ScopedThreadRef) => void;
   onThreadActivate: (threadRef: ScopedThreadRef) => void;
   onStartRename: (threadRef: ScopedThreadRef, title: string) => void;
   onRenameTitleChange: (title: string) => void;
@@ -1031,6 +1038,26 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   const handleClick = (event: ReactMouseEvent) => {
     onThreadClick(event, threadRef);
   };
+  const handleAuxClick = (event: ReactMouseEvent) => {
+    if (event.button !== 1) return;
+    props.onThreadMiddleClick?.(event, threadRef);
+  };
+  const paneIndicator = props.isOpenInOtherPane ? (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <span
+            data-sidebar-open-in-pane-indicator
+            aria-label={gt`Open in another pane`}
+            className="inline-flex shrink-0 items-center text-primary/80"
+          >
+            <Columns2Icon className="size-3" />
+          </span>
+        }
+      />
+      <TooltipPopup side="right">{gt`Open in another pane`}</TooltipPopup>
+    </Tooltip>
+  ) : null;
   const handleAcknowledgeWokeClick = (event: ReactMouseEvent) => {
     event.preventDefault();
     event.stopPropagation();
@@ -1155,7 +1182,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     "group/sidebar-row relative w-full cursor-pointer overflow-hidden rounded-md text-left outline-none select-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
     variantAction === "unsettle" &&
       !props.isActive &&
-      "[&:not(:hover):not(:focus-within)_*:not(.live-activity-focus_*)]:text-secondary-label",
+      "[&:not(:hover):not(:focus-within)_*:not(.live-activity-focus_*):not([data-section-icon]):not([data-section-icon]_*)]:text-secondary-label",
     props.isActive
       ? "bg-sidebar-row-active text-sidebar-foreground light:ring-1 light:ring-inset light:ring-sidebar-border/70"
       : isSelected || props.sweepAction !== null
@@ -1739,6 +1766,18 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   })}rem`;
   const shows = (id: SidebarRowItemId) => !props.layout.hidden.some((token) => token.id === id);
 
+  const sectionMark = props.sectionMark ? SIDEBAR_SECTION_MARKS[props.sectionMark] : null;
+  // 状態は行の読み上げ文に含まれるので、アイコンは見た目だけにする。
+  const sectionIcon = sectionMark ? (
+    <sectionMark.icon
+      aria-hidden
+      data-testid="sidebar-row-section-icon"
+      // 対応済みの行は全体を灰色にするが、この印は除く。
+      data-section-icon
+      className={cn("size-3 shrink-0", sectionMark.iconClassName)}
+    />
+  ) : null;
+
   if (variant !== "card") {
     const multiline = variant === "folder-multiline";
     const inFolder = variant === "folder" || multiline;
@@ -1763,6 +1802,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               tabIndex={0}
               data-sidebar-row={threadKey}
               data-sidebar-parent={props.navigationParent}
+              data-open-in-pane={props.isOpenInOtherPane ? "true" : undefined}
               aria-label={accessibility.label}
               aria-current={accessibility.current}
               data-testid={inFolder ? "sidebar-row-folder" : "sidebar-row-slim"}
@@ -1776,6 +1816,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                 inFolder && "ps-9",
               )}
               onClick={handleClick}
+              onAuxClick={handleAuxClick}
               onPointerEnter={intentPrefetch.onPointerEnter}
               onPointerLeave={intentPrefetch.onPointerLeave}
               onPointerDown={intentPrefetch.onPointerDown}
@@ -1787,6 +1828,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         >
           {/* `contents` keeps one-line rows a single flex row. */}
           <div className={multiline ? "flex h-6 min-w-0 items-center gap-2.5" : "contents"}>
+            {sectionIcon}
             {inFolder ? null : (
               <span
                 className={cn(
@@ -1805,6 +1847,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               </span>
             )}
             {draftIndicator}
+            {paneIndicator}
             {title}
             {multiline ? titleLineItems : null}
             {pinIndicator}
@@ -2011,12 +2054,14 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             tabIndex={0}
             data-sidebar-row={threadKey}
             data-sidebar-parent={props.navigationParent}
+            data-open-in-pane={props.isOpenInOtherPane ? "true" : undefined}
             aria-label={accessibility.label}
             aria-current={accessibility.current}
             data-testid="sidebar-row-card"
             aria-busy={isRegeneratingTitle || undefined}
             className={rowSurfaceClassName}
             onClick={handleClick}
+            onAuxClick={handleAuxClick}
             onPointerEnter={intentPrefetch.onPointerEnter}
             onPointerLeave={intentPrefetch.onPointerLeave}
             onPointerDown={intentPrefetch.onPointerDown}
@@ -2050,6 +2095,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               )}
             >
               {draftIndicator}
+              {paneIndicator}
               {renderLine("top", topTokens.slice(0, leadingTopTokens))}
               {/* Left of the status slot, the pin would slide when hover swaps the
                   label for the wider row controls. */}
@@ -2167,6 +2213,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                   : "h-5 items-center",
               )}
             >
+              {sectionIcon}
               {titleLineItems}
             </div>
           )}
@@ -2193,13 +2240,15 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
   isHighlighted: boolean;
   scrollIntoView: boolean;
   isRouteActive: boolean;
+  isOpenInOtherPane?: boolean;
   resultId: string;
   searchMatch: EnvironmentThreadSearchMatch | null;
   searchQuery: string;
   /** The query `searchMatch` was found for, which lags `searchQuery` while a search runs. */
   searchMatchQuery?: string;
   onHighlight: () => void;
-  onSelect: () => void;
+  onSelect: (event?: ReactMouseEvent) => void;
+  onMiddleClick?: (event: ReactMouseEvent, threadRef: ScopedThreadRef) => void;
   onContextMenu: (
     threadRef: ScopedThreadRef,
     position: { x: number; y: number },
@@ -2326,7 +2375,12 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
               dragListeners?.onPointerDown?.(event);
               event.preventDefault();
             }}
-            onClick={props.onSelect}
+            onClick={(event) => props.onSelect(event)}
+            onAuxClick={(event) => {
+              if (event.button !== 1) return;
+              props.onMiddleClick?.(event, threadRef);
+            }}
+            data-open-in-pane={props.isOpenInOtherPane ? "true" : undefined}
             onContextMenu={(event) => {
               event.preventDefault();
               props.onContextMenu(
@@ -2346,6 +2400,13 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
           />
         }
       >
+        {props.isOpenInOtherPane ? (
+          <Columns2Icon
+            aria-hidden
+            data-sidebar-open-in-pane-indicator
+            className="size-3 shrink-0 text-primary/80"
+          />
+        ) : null}
         {props.project ? (
           <ProjectFavicon
             project={props.project}

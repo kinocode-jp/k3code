@@ -48,7 +48,7 @@ import {
   resolveThreadActivityTimestamp,
   sortPinnedThreadsByOrderKey,
 } from "@t3tools/client-runtime/state/thread-sort";
-import type { EnvironmentId, ProjectId } from "@t3tools/contracts";
+import { isBotThread, type EnvironmentId, type ProjectId } from "@t3tools/contracts";
 import type { SnoozePresetSetting } from "@t3tools/contracts/settings";
 import type { MenuAction } from "@react-native-menu/menu";
 
@@ -346,11 +346,16 @@ export function getThreadListV2OrderedSection(input: {
   readonly settlementEnvironmentIds?: ReadonlySet<EnvironmentId>;
   readonly snoozeEnvironmentIds?: ReadonlySet<EnvironmentId>;
   readonly queuedThreadKeys?: ReadonlySet<string>;
+  readonly botProjectKeys?: ReadonlySet<string>;
+  readonly botEnvironmentIds?: ReadonlySet<string>;
 }): EnvironmentThreadShell[] {
   const queuedThreadKeys = input.queuedThreadKeys?.size ? input.queuedThreadKeys : undefined;
-  const visible = filterVisibleThreadListThreads(input.threads, {
-    delegatedUnderParent: input.delegatedUnderParent,
-  });
+  const visible = filterVisibleThreadListThreads(
+    input.threads.filter(
+      (thread) => !isBotThread(thread, input.botProjectKeys, input.botEnvironmentIds),
+    ),
+    { delegatedUnderParent: input.delegatedUnderParent },
+  );
   const threads = visible.filter((thread) => {
     const snoozed =
       (input.snoozeEnvironmentIds?.has(thread.environmentId) ?? true) &&
@@ -388,6 +393,8 @@ export interface ThreadListV2Layout {
   readonly items: ThreadListV2Item[];
   readonly projectFolders?: ReadonlyArray<ThreadListV2ProjectFolder> | null;
   readonly hiddenSettledCount: number;
+  /** 範囲内で手元にある対応済みスレッドのすべて。区分全体の操作に使う。 */
+  readonly settledThreads: ReadonlyArray<EnvironmentThreadShell>;
   /** The settled rows the shelf may list, before its visible limit. */
   readonly listedSettledThreads: ReadonlyArray<EnvironmentThreadShell>;
   readonly workingCount: number;
@@ -402,10 +409,14 @@ export interface ThreadListV2Layout {
   readonly contentOnlyThreadKeys: ReadonlySet<string>;
 }
 
+export type ThreadListV2Section = "working" | "snoozed" | "settled";
+
 export interface ThreadListV2ThreadListItem {
   readonly type: "v2-thread";
   readonly key: string;
   readonly item: ThreadListV2Item;
+  /** 受信箱より下で、この行が入っている区分。 */
+  readonly sectionMark: ThreadListV2Section | undefined;
   readonly snoozeWakeLabelText: string | undefined;
   readonly timeLabel: string;
   readonly snoozePresetMinute: string | undefined;
@@ -483,6 +494,7 @@ export function threadListV2ListItemsAreEqual(
       return (
         previous.type === "v2-thread" &&
         previous.key === item.key &&
+        previous.sectionMark === item.sectionMark &&
         previous.item.thread === item.item.thread &&
         previous.item.variant === item.item.variant &&
         previous.item.snoozed === item.item.snoozed &&
@@ -607,6 +619,7 @@ export function buildThreadListV2ListItems(input: {
       type: "v2-thread",
       key: `v2-thread:${item.thread.environmentId}:${item.thread.id}`,
       item,
+      sectionMark: undefined,
       snoozeWakeLabelText,
       timeLabel: resolveThreadListV2ItemTimeLabel(item, snoozeWakeLabelText !== undefined, resolve),
       snoozePresetMinute,
@@ -641,6 +654,8 @@ export function buildThreadListV2ListItems(input: {
       ? spliceProjectFolderListItems(threadItems, activeEnd, input.projectFolders, shelfDisabled)
       : threadItems.slice(0, activeEnd)),
   ];
+  const marked = (section: ThreadListV2Section, rows: ReadonlyArray<ThreadListV2ListItem>) =>
+    rows.map((row) => (row.type === "v2-thread" ? { ...row, sectionMark: section } : row));
   if (workingShelfHeaderIndex !== null && workingCount > 0) {
     result.push({
       type: "v2-working-shelf",
@@ -649,7 +664,7 @@ export function buildThreadListV2ListItems(input: {
       expanded: input.workingShelfExpanded === true,
       disabled: shelfDisabled,
     });
-    result.push(...threadItems.slice(workingShelfHeaderIndex, workingEnd));
+    result.push(...marked("working", threadItems.slice(workingShelfHeaderIndex, workingEnd)));
   }
   if (snoozedShelfHeaderIndex !== null && snoozedCount > 0) {
     result.push({
@@ -659,7 +674,7 @@ export function buildThreadListV2ListItems(input: {
       expanded: input.snoozedShelfExpanded === true,
       disabled: shelfDisabled,
     });
-    result.push(...threadItems.slice(snoozedShelfHeaderIndex, snoozedEnd));
+    result.push(...marked("snoozed", threadItems.slice(snoozedShelfHeaderIndex, snoozedEnd)));
   }
   if (settledShelfHeaderIndex !== null && settledCount > 0) {
     result.push({
@@ -669,7 +684,7 @@ export function buildThreadListV2ListItems(input: {
       expanded: input.settledShelfExpanded !== false,
       disabled: shelfDisabled,
     });
-    result.push(...threadItems.slice(settledShelfHeaderIndex));
+    result.push(...marked("settled", threadItems.slice(settledShelfHeaderIndex)));
   }
   return result.map((entry, index) => {
     if (entry.type !== "v2-thread" && entry.type !== "v2-pending") return entry;
@@ -710,6 +725,8 @@ export function buildThreadListV2Items(input: {
   readonly settledShelfExpanded?: boolean;
   readonly selectedThreadKey?: string | null;
   readonly queuedThreadKeys?: ReadonlySet<string>;
+  readonly botProjectKeys?: ReadonlySet<string>;
+  readonly botEnvironmentIds?: ReadonlySet<string>;
   /** Whether the shelf may list a settled row yet; older settled rows load in pages. */
   readonly isListedSettled?: (thread: EnvironmentThreadShell) => boolean;
   /** Settled threads in scope that are not local (older settled threads not loaded). */
@@ -733,7 +750,12 @@ export function buildThreadListV2Items(input: {
   const projectFolders = input.projectFolders ?? null;
   const workingShelfEnabled = input.workingShelfEnabled === true && projectFolders === null;
   const partition = partitionThreadList({
-    threads: input.threads,
+    threads:
+      foldSearchQuery(input.searchQuery).length > 0
+        ? input.threads
+        : input.threads.filter(
+            (thread) => !isBotThread(thread, input.botProjectKeys, input.botEnvironmentIds),
+          ),
     now,
     environmentId: input.environmentId,
     scopedProjectKeys,
@@ -791,6 +813,7 @@ export function buildThreadListV2Items(input: {
         isLast: index === results.length - 1,
       })),
       hiddenSettledCount: 0,
+      settledThreads: [],
       listedSettledThreads: [],
       workingCount: 0,
       workingShelfHeaderIndex: null,
@@ -894,6 +917,7 @@ export function buildThreadListV2Items(input: {
     items,
     projectFolders: builtFolders?.folders ?? null,
     hiddenSettledCount: shelves.hiddenSettledCount,
+    settledThreads: partition.settledThreads,
     listedSettledThreads: shelves.listedSettledThreads,
     workingCount: shelves.workingCount,
     workingShelfHeaderIndex,

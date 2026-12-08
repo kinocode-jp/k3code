@@ -158,7 +158,7 @@ export function PreviewChromeRow({
 
         {leadingActions}
 
-        <InputGroup variant="ghost" className="group/address h-7 flex-1">
+        <InputGroup className="group/address h-7 flex-1">
           <Tooltip>
             <TooltipTrigger
               render={

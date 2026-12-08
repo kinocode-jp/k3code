@@ -33,6 +33,7 @@ import {
   isBuiltInBrowserProfileId,
   resolveBrowserProfiles,
   type BrowserImportSource,
+  type BrowserImportSourceId,
   type PreviewAppearancePreference,
   type PreviewViewportSetting,
 } from "@t3tools/contracts";
@@ -41,7 +42,7 @@ import { isValidSearchUrlTemplate } from "@t3tools/shared/preview";
 import { PREVIEW_VIEWPORT_PRESETS } from "@t3tools/shared/previewViewport";
 import { MoreVertical, Plus as PlusIcon } from "lucide-react";
 import * as Schema from "effect/Schema";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { msg, T, useGT, useMessages, Var, type Msg } from "gt-react";
 import { m as resolveNow, type MessageResolver } from "../../i18n/messages";
 
@@ -51,6 +52,7 @@ import { previewBridge } from "~/components/preview/previewBridge";
 import { cn, randomUUID } from "~/lib/utils";
 import { useEnvironments, usePrimaryEnvironment } from "~/state/environments";
 import { deviceEnvironment, useDeviceState } from "~/state/device";
+import { computerUseEnvironment, useComputerUseState } from "~/state/computerUse";
 import { readEnvironmentScope, useEnvironmentScope } from "~/state/session";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { formatEnvironmentQueryError } from "~/state/query";
@@ -129,6 +131,9 @@ type BrowserProfileDataBridge = Pick<
   NonNullable<typeof previewBridge>,
   "clearCookies" | "clearCache"
 >;
+
+const isImportableSource = (source: BrowserImportSource) =>
+  source.unavailable !== "notInstalled" && source.unavailable !== "unsupportedPlatform";
 
 export interface ServerProfileData {
   readonly environmentIds: ReadonlyArray<EnvironmentId>;
@@ -691,7 +696,7 @@ function BrowserRecordingFrameRateSetting({ disabled }: { readonly disabled: boo
 
 const LINK_TARGET_LABELS: Readonly<Record<BrowserLinkTarget, string>> = {
   system: msg("Your default browser"),
-  app: "T3 Code",
+  app: "K3 Code",
 };
 
 function BrowserLinkTargetSetting({ disabled }: { readonly disabled: boolean }) {
@@ -839,11 +844,11 @@ export function PullRequestLinksOpenInAppSetting() {
   return (
     <SettingsRow
       {...searchableSetting("pull-request-links-open-in-app")}
-      description={gt`Clicking a pull request link opens it in T3 Code. Turn off to open pull request links like any other link, on your git host.`}
+      description={gt`Clicking a pull request link opens it in K3 Code. Turn off to open pull request links like any other link, on your git host.`}
       resetAction={
         openInApp ? null : (
           <SettingResetButton
-            ariaLabel={gt`Reset open pull requests in T3 Code to default`}
+            ariaLabel={gt`Reset open pull requests in K3 Code to default`}
             onClick={() => updateSettings({ pullRequestLinksOpenInApp: true })}
           />
         )
@@ -854,7 +859,7 @@ export function PullRequestLinksOpenInAppSetting() {
           onCheckedChange={(checked) =>
             updateSettings({ pullRequestLinksOpenInApp: Boolean(checked) })
           }
-          aria-label={gt`Open pull requests in T3 Code`}
+          aria-label={gt`Open pull requests in K3 Code`}
         />
       }
     />
@@ -1169,7 +1174,19 @@ function BrowserAutoShowFloatingPreviewSetting({ disabled }: { readonly disabled
   );
 }
 
-function BrowserProfilesSetting({ disabled }: { readonly disabled: boolean }) {
+/** ほかの画面からのリンクで、取り込み元を選んだ状態のウィザードを開くための指定。 */
+export interface BrowserImportRequest {
+  readonly sourceId: BrowserImportSourceId;
+  readonly onHandled: () => void;
+}
+
+function BrowserProfilesSetting({
+  disabled,
+  importRequest,
+}: {
+  readonly disabled: boolean;
+  readonly importRequest?: BrowserImportRequest | undefined;
+}) {
   const searchableSetting = useSearchableSetting();
   const gt = useGT();
   const userProfiles = useClientSettings((settings) => settings.browserProfiles);
@@ -1195,6 +1212,7 @@ function BrowserProfilesSetting({ disabled }: { readonly disabled: boolean }) {
     readonly source: BrowserImportSource;
     readonly environmentId: EnvironmentId;
     readonly environmentName: string;
+    readonly targetProfileId?: string;
   } | null>(null);
   const [profilePendingRemoval, setProfilePendingRemoval] = useState<BrowserProfile | null>(null);
   const [profilePendingClear, setProfilePendingClear] = useState<BrowserProfile | null>(null);
@@ -1223,6 +1241,7 @@ function BrowserProfilesSetting({ disabled }: { readonly disabled: boolean }) {
     serverProfileData.environmentIds.length,
   );
   const importInFlightRef = useRef(false);
+  const handledImportRequestRef = useRef<BrowserImportSourceId | null>(null);
   const [importInFlight, setImportInFlight] = useState(false);
   const profileWritesDisabled = disabled || !settingsHydrated;
 
@@ -1315,10 +1334,7 @@ function BrowserProfilesSetting({ disabled }: { readonly disabled: boolean }) {
     setProfilePendingRemoval(null);
   };
 
-  const importableSources = (sources ?? []).filter(
-    (source) =>
-      source.unavailable !== "notInstalled" && source.unavailable !== "unsupportedPlatform",
-  );
+  const importableSources = (sources ?? []).filter(isImportableSource);
 
   const loadSources = () => {
     if (!previewBridge) return;
@@ -1368,6 +1384,54 @@ function BrowserProfilesSetting({ disabled }: { readonly disabled: boolean }) {
   };
 
   const atProfileLimit = userProfiles.length >= BROWSER_PROFILE_MAX_COUNT;
+
+  const requestedSourceId = importRequest?.sourceId;
+  const onImportRequestHandled = importRequest?.onHandled;
+  const primaryEnvironmentId = primaryEnvironment?.environmentId ?? null;
+  const primaryEnvironmentLabel = primaryEnvironment?.label ?? null;
+  const importRequestReady =
+    previewBridge !== null &&
+    settingsHydrated &&
+    primaryEnvironmentId !== null &&
+    cookieImportDenial === undefined;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- リンクで指定された取り込み元を、デスクトップから読み直してウィザードで開く
+  useEffect(() => {
+    if (requestedSourceId === undefined) {
+      handledImportRequestRef.current = null;
+      return;
+    }
+    if (!importRequestReady || !previewBridge || primaryEnvironmentId === null) return;
+    if (handledImportRequestRef.current === requestedSourceId) return;
+    handledImportRequestRef.current = requestedSourceId;
+    // 一度だけ開くよう、リンクの指定はすぐに消す。
+    onImportRequestHandled?.();
+    void previewBridge
+      .listBrowserImportSources()
+      .then((latest) => {
+        setSources(latest);
+        const source = latest.find((candidate) => candidate.id === requestedSourceId);
+        if (source === undefined || !isImportableSource(source)) return;
+        setImportSession({
+          source,
+          environmentId: primaryEnvironmentId,
+          environmentName: resolveEnvironmentOptionLabel({
+            isPrimary: true,
+            environmentId: primaryEnvironmentId,
+            runtimeLabel: primaryEnvironmentLabel,
+          }),
+          targetProfileId: resolvedDefaultId,
+        });
+      })
+      .catch(() => undefined);
+  }, [
+    importRequestReady,
+    requestedSourceId,
+    primaryEnvironmentId,
+    primaryEnvironmentLabel,
+    resolvedDefaultId,
+    onImportRequestHandled,
+    handledImportRequestRef,
+  ]);
 
   return (
     <SettingsRow
@@ -1645,6 +1709,7 @@ function BrowserProfilesSetting({ disabled }: { readonly disabled: boolean }) {
           destinationEnvironmentName={importSession.environmentName}
           targetProfiles={listedProfiles.map((profile) => ({ id: profile.id, name: profile.name }))}
           canCreateProfile={settingsHydrated && !atProfileLimit}
+          initialTargetProfileId={importSession.targetProfileId}
           onImport={(input) =>
             runWizardImport(importSession.source, importSession.environmentId, input)
           }
@@ -1672,7 +1737,11 @@ function BrowserProfilesSetting({ disabled }: { readonly disabled: boolean }) {
   );
 }
 
-export function BrowserSettingsPanel() {
+export function BrowserSettingsPanel({
+  importRequest,
+}: {
+  readonly importRequest?: BrowserImportRequest | undefined;
+} = {}) {
   const searchableSetting = useSearchableSetting();
   const gt = useGT();
   const desktopOnly = !isElectron;
@@ -1685,7 +1754,7 @@ export function BrowserSettingsPanel() {
       </SettingsSection>
       <SettingsSection id="browser" title={gt`Browsing`}>
         <SettingsUnavailableGroup message={desktopOnlyMessage}>
-          <BrowserProfilesSetting disabled={desktopOnly} />
+          <BrowserProfilesSetting disabled={desktopOnly} importRequest={importRequest} />
           <BrowserLinkTargetSetting disabled={desktopOnly} />
           <BrowserAutoShowFloatingPreviewSetting disabled={desktopOnly} />
         </SettingsUnavailableGroup>
@@ -1715,10 +1784,202 @@ export function BrowserSettingsPanel() {
   );
 }
 
+function DesktopAutomationSettings() {
+  const searchableSetting = useSearchableSetting();
+  const gt = useGT();
+  const m = useMessages();
+  const { scope, environment: selected } = useSettingsScope();
+  const connected = selected?.connection.phase === "connected" && selected.serverConfig !== null;
+  const environmentId = connected ? selected.environmentId : null;
+  const canConfigure = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
+  const projectScope = scope.kind === "project" || scope.kind === "checkout";
+  const managedPolicy = usePrimaryManagedPolicy();
+  const lockedByPolicy = managedPolicy?.lockedSettings.includes("enableComputerUse") === true;
+  const { state, loaded, error, refresh } = useComputerUseState(environmentId);
+  const setEnabledCmd = useAtomCommand(computerUseEnvironment.setEnabled, { reportFailure: false });
+  const uninstallCmd = useAtomCommand(computerUseEnvironment.uninstall, { reportFailure: false });
+  const diagnoseCmd = useAtomCommand(computerUseEnvironment.diagnose, { reportFailure: false });
+  const [pending, setPending] = useState<"enable" | "disable" | "check" | "uninstall" | null>(null);
+
+  const busy = pending !== null || state.installState === "installing";
+
+  const handleToggle = async (checked: boolean) => {
+    if (!environmentId || !readEnvironmentScope(environmentId, AuthSettingsWriteScope)) return;
+    setPending(checked ? "enable" : "disable");
+    const result = await setEnabledCmd({
+      environmentId,
+      input: { enabled: checked },
+    }).finally(() => {
+      setPending(null);
+    });
+    if (result._tag === "Failure") {
+      toastManager.add({
+        type: "error",
+        title: checked
+          ? gt`Could not enable Desktop Automation`
+          : gt`Could not disable Desktop Automation`,
+        description: formatEnvironmentQueryError(result.cause, m),
+      });
+    }
+  };
+
+  const handleDiagnose = async () => {
+    if (!environmentId || !readEnvironmentScope(environmentId, AuthSettingsWriteScope)) return;
+    setPending("check");
+    const result = await diagnoseCmd({
+      environmentId,
+      input: {},
+    }).finally(() => {
+      setPending(null);
+    });
+    if (result._tag === "Failure") {
+      toastManager.add({
+        type: "error",
+        title: gt`Desktop Automation check failed`,
+        description: formatEnvironmentQueryError(result.cause, m),
+      });
+    } else {
+      toastManager.add({
+        type: "success",
+        title: gt`Desktop Automation check completed`,
+      });
+    }
+  };
+
+  const handleUninstall = async () => {
+    if (!environmentId || !readEnvironmentScope(environmentId, AuthSettingsWriteScope)) return;
+    setPending("uninstall");
+    const result = await uninstallCmd({
+      environmentId,
+      input: {},
+    }).finally(() => {
+      setPending(null);
+    });
+    if (result._tag === "Failure") {
+      toastManager.add({
+        type: "error",
+        title: gt`Could not remove cua-driver`,
+        description: formatEnvironmentQueryError(result.cause, m),
+      });
+    }
+  };
+
+  const isDownloading =
+    state.installState === "installing" ||
+    (pending === "enable" && state.installState !== "installed");
+
+  const statusBadge =
+    error !== null && !loaded ? (
+      <Badge variant="outline">
+        <T>Unavailable</T>
+      </Badge>
+    ) : !state.supported && loaded ? (
+      <Badge variant="outline">
+        <T>Unsupported OS</T>
+      </Badge>
+    ) : isDownloading ? (
+      <Badge variant="secondary">
+        <T>Downloading…</T>
+      </Badge>
+    ) : state.installState === "installed" ? (
+      <Badge variant="secondary">
+        <T>
+          v<Var>{state.installedVersion ?? state.targetVersion}</Var>
+        </T>
+      </Badge>
+    ) : state.installState === "error" ? (
+      <Badge variant="error">
+        <T>Error</T>
+      </Badge>
+    ) : (
+      <Badge variant="outline">
+        <T>Not installed</T>
+      </Badge>
+    );
+
+  return (
+    <SettingsSection id="desktop-automation" title={gt`Desktop automation`}>
+      <SettingsRow
+        {...searchableSetting("desktop-automation")}
+        serverScoped
+        settingKeys={["enableComputerUse"]}
+        description={
+          <span className="flex flex-col gap-1">
+            <span>
+              <T>
+                Let agents operate desktop apps in the background with managed cua-driver
+                (auto-downloaded on first enable, telemetry off). Agents can also request this from
+                a thread.
+              </T>
+            </span>
+            {error !== null && !loaded ? (
+              <span className="text-destructive">{error}</span>
+            ) : state.lastError ? (
+              <span className="text-destructive">{state.lastError}</span>
+            ) : state.permissions?.guidance ? (
+              <span>{state.permissions.guidance}</span>
+            ) : null}
+          </span>
+        }
+        control={
+          <div className="flex items-center gap-2">
+            {statusBadge}
+            {error !== null && !loaded ? (
+              <Button type="button" size="xs" variant="outline" onClick={refresh}>
+                <T>Retry</T>
+              </Button>
+            ) : null}
+            {state.installState === "installed" ? (
+              <>
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="outline"
+                  disabled={!canConfigure || projectScope || !environmentId || busy}
+                  onClick={() => void handleDiagnose()}
+                >
+                  <T>Check</T>
+                </Button>
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="ghost"
+                  disabled={
+                    !canConfigure || projectScope || !environmentId || lockedByPolicy || busy
+                  }
+                  onClick={() => void handleUninstall()}
+                >
+                  <T>Remove</T>
+                </Button>
+              </>
+            ) : null}
+            <ScopedSwitch
+              settingKeys={["enableComputerUse"]}
+              checked={state.enabled}
+              disabled={
+                !canConfigure ||
+                projectScope ||
+                !loaded ||
+                !environmentId ||
+                !state.supported ||
+                lockedByPolicy ||
+                busy
+              }
+              aria-label={gt`Desktop automation`}
+              onCheckedChange={(checked) => void handleToggle(Boolean(checked))}
+            />
+          </div>
+        }
+      />
+    </SettingsSection>
+  );
+}
+
 export function DevicesSettingsPanel() {
   return (
     <SettingsPageContainer>
       <DeviceIntegrationSettings />
+      <DesktopAutomationSettings />
     </SettingsPageContainer>
   );
 }

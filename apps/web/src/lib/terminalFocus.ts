@@ -129,7 +129,11 @@ export function focusTerminalOnNavigation(threadRef: ScopedThreadRef, terminalId
 /** Restores composer or terminal focus; explicit terminal navigation takes precedence. */
 export function restoreFocusOnThreadEnter(
   threadRef: ScopedThreadRef,
-  content: { readonly root: HTMLElement; readonly focusComposer: () => void },
+  content: {
+    readonly root: HTMLElement;
+    readonly focusComposer: () => void;
+    readonly restoreFocus?: boolean;
+  },
 ): () => void {
   const threadKey = scopedThreadKey(threadRef);
   const requestedByHandler =
@@ -191,7 +195,7 @@ export function restoreFocusOnThreadEnter(
   content.root.ownerDocument.addEventListener("focusin", onFocusIn);
   content.root.ownerDocument.addEventListener("pointerdown", onPointerDown, true);
   content.root.ownerDocument.addEventListener("keydown", onKeyDown, true);
-  if (!requestedByHandler) {
+  if (!requestedByHandler && content.restoreFocus !== false) {
     const drawer = selectThreadTerminalUiState(
       useTerminalUiStateStore.getState().terminalUiStateByThreadKey,
       threadRef,

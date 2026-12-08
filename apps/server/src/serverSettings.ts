@@ -522,7 +522,7 @@ const decodeLegacyProviderSettingsJsonExit = Schema.decodeUnknownExit(LegacyProv
 
 /**
  * An MCP server written the way other agents' configs and server docs write one, as
- * `{command, args, env}` or `{url, headers, oauth}`, read as T3's shape. Headers (often a login)
+ * `{command, args, env}` or `{url, headers, oauth}`, read as K3's shape. Headers (often a login)
  * and the OAuth client secret read as sensitive: clients see them redacted, and saving the
  * redacted entry moves the value to the secret store.
  */
@@ -608,6 +608,26 @@ function readInstanceBinaryPaths(file: unknown): unknown {
 }
 
 /**
+ * Before closed pull requests had their own switch, turning off merge and inactivity
+ * settlement everywhere also stopped closed ones. A file saved then keeps that meaning.
+ */
+function withLegacyAutoSettleOnClose(file: unknown, settings: ServerSettings): ServerSettings {
+  if (typeof file !== "object" || file === null || "sidebarAutoSettleOnClose" in file) {
+    return settings;
+  }
+  const settlementWasOn =
+    settings.sidebarAutoSettleOnMerge ||
+    settings.sidebarAutoSettleAfterDays !== null ||
+    Object.values(settings.projectSettingsOverrides).some(
+      (entry) =>
+        entry.sidebarAutoSettleOnMerge === true ||
+        (entry.sidebarAutoSettleAfterDays !== undefined &&
+          entry.sidebarAutoSettleAfterDays !== null),
+    );
+  return settlementWasOn ? settings : { ...settings, sidebarAutoSettleOnClose: false };
+}
+
+/**
  * A settings file as the server reads it: its settings, or the defaults when the file or its
  * legacy fields are rejected, with the cause. Pure, so the CLI reads files as the server does.
  */
@@ -616,10 +636,14 @@ function decodeSettingsFile(
   managed: ManagedPolicy.ManagedPolicy["Service"]["settings"],
 ) {
   const parsed = decodeSettingsFileJsonExit(raw);
+  const file = Exit.isSuccess(parsed) ? managed.withDefaults(parsed.value) : undefined;
   const decoded = Exit.isFailure(parsed)
     ? parsed
-    : decodePersistedServerSettingsExit(
-        managed.withDefaults(readInstanceBinaryPaths(readMcpServerSnippets(parsed.value))),
+    : Exit.map(
+        decodePersistedServerSettingsExit(
+          managed.withDefaults(readInstanceBinaryPaths(readMcpServerSnippets(parsed.value))),
+        ),
+        (settings) => withLegacyAutoSettleOnClose(file, settings),
       );
   const legacy = decodeLegacyProviderSettingsJsonExit(raw);
   const failure = Exit.isFailure(decoded)
@@ -983,7 +1007,15 @@ const make = Effect.gen(function* () {
 
   const writeSettingsAtomically = Effect.fnUntraced(
     function* (settings: ServerSettings) {
-      const stripped = stripDefaultServerSettings(settings, managed.defaults) ?? {};
+      const strippedDefaults = stripDefaultServerSettings(settings, managed.defaults);
+      const stripped =
+        typeof strippedDefaults === "object" && strippedDefaults !== null
+          ? {
+              ...(strippedDefaults as Record<string, unknown>),
+              // Kept even at its default: a file without it reads as the pre-switch behavior.
+              sidebarAutoSettleOnClose: settings.sidebarAutoSettleOnClose,
+            }
+          : { sidebarAutoSettleOnClose: settings.sidebarAutoSettleOnClose };
       const sparseSettingsJson = yield* encodeServerSettingsJson(
         managed.keepStored === undefined
           ? stripped

@@ -210,8 +210,8 @@ const PACKAGE_FIELD_TEXT: ReadonlyMap<string, string | Msg> = new Map([
   ],
   ["Path to the OpenCode binary.", msg("Path to the OpenCode binary.")],
   [
-    "Leave blank to let T3 Code spawn the server when needed.",
-    msg("Leave blank to let T3 Code spawn the server when needed."),
+    "Leave blank to let K3 Code spawn the server when needed.",
+    msg("Leave blank to let K3 Code spawn the server when needed."),
   ],
   ["Stored separately on the host.", msg("Stored separately on the host.")],
   ["Path to the Pi coding agent binary.", msg("Path to the Pi coding agent binary.")],
@@ -253,6 +253,32 @@ const PACKAGE_FIELD_TEXT: ReadonlyMap<string, string | Msg> = new Map([
   ["Google account", msg("Google account")],
   ["Gemini API key", msg("Gemini API key")],
   ["Local command", msg("Local command")],
+  ["API preset", msg("API preset")],
+  ["Base URL", msg("Base URL")],
+  ["Default model", msg("Default model")],
+  [
+    "Choose a built-in API endpoint preset (Mistral, OpenDesign, OpenRouter, DeepSeek, Ollama) or Custom.",
+    msg(
+      "Choose a built-in API endpoint preset (Mistral, OpenDesign, OpenRouter, DeepSeek, Ollama) or Custom.",
+    ),
+  ],
+  [
+    "Leave blank to use the selected preset's default OpenAI-compatible /v1 URL.",
+    msg("Leave blank to use the selected preset's default OpenAI-compatible /v1 URL."),
+  ],
+  [
+    "Stored separately on the host. Leave blank to read the preset's environment variable (e.g. MISTRAL_API_KEY).",
+    msg(
+      "Stored separately on the host. Leave blank to read the preset's environment variable (e.g. MISTRAL_API_KEY).",
+    ),
+  ],
+  [
+    "Optional model slug to prefer as default for this instance.",
+    msg("Optional model slug to prefer as default for this instance."),
+  ],
+  ["Optional if set in environment", msg("Optional if set in environment")],
+  ["Ollama (Local)", msg("Ollama (Local)")],
+  ["Custom OpenAI-Compatible API", msg("Custom OpenAI-Compatible API")],
 ]);
 
 function packageFieldText(text: string, resolve: MessageResolver): string {

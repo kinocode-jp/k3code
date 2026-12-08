@@ -47,6 +47,8 @@ interface BrowserImportWizardProps {
   readonly destinationEnvironmentName: string;
   readonly targetProfiles: ReadonlyArray<WizardTargetProfile>;
   readonly canCreateProfile: boolean;
+  /** 取り込み先として最初に選んでおく既存のプロファイル。 */
+  readonly initialTargetProfileId?: string | undefined;
   readonly onImport: (input: {
     readonly sourceProfileDirectory: string;
     readonly target: WizardTarget;
@@ -62,6 +64,7 @@ export function BrowserImportWizard({
   destinationEnvironmentName,
   targetProfiles,
   canCreateProfile,
+  initialTargetProfileId,
   onImport,
   onRefreshSource,
   onOpenFullDiskAccessSettings,
@@ -75,7 +78,7 @@ export function BrowserImportWizard({
     () => initialSource.profiles[0]?.directory ?? "",
   );
   const [target, setTarget] = useState<WizardTargetSelection>(() =>
-    initialTargetSelection(canCreateProfile, targetProfiles),
+    initialTargetSelection(canCreateProfile, targetProfiles, initialTargetProfileId),
   );
   const [targetError, setTargetError] = useState<string>();
   const newProfileId = useRef(`profile-${randomUUID()}`);
@@ -285,12 +288,12 @@ function FullDiskAccessStep({
       <DialogHeader>
         <DialogTitle>
           <T>
-            Let T3 Code read <Var>{source.name}</Var>&rsquo;s cookies
+            Let K3 Code read <Var>{source.name}</Var>&rsquo;s cookies
           </T>
         </DialogTitle>
         <DialogDescription>
           <T>
-            To import cookies from <Var>{source.name}</Var>, T3 Code needs Full Disk Access. Turn it
+            To import cookies from <Var>{source.name}</Var>, K3 Code needs Full Disk Access. Turn it
             on in System Settings, then come back to finish the import. You can revoke it again once
             the import is done.
           </T>
@@ -323,8 +326,8 @@ function FullDiskAccessStep({
         {!permission.isReady(["fullDiskAccess"]) ? (
           <p className="mt-3 text-xs text-muted-foreground">
             {stillRequired
-              ? gt`Access is still required. Quit and reopen T3 Code if you just allowed it, then retry the import.`
-              : gt`If access doesn't update after you allow it, quit and reopen T3 Code, then retry the import.`}
+              ? gt`Access is still required. Quit and reopen K3 Code if you just allowed it, then retry the import.`
+              : gt`If access doesn't update after you allow it, quit and reopen K3 Code, then retry the import.`}
           </p>
         ) : null}
       </DialogPanel>

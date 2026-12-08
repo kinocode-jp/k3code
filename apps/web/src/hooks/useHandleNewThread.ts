@@ -5,6 +5,7 @@ import {
 } from "@t3tools/client-runtime/environment";
 import {
   DEFAULT_SERVER_SETTINGS,
+  type EnvironmentId,
   type ScopedProjectRef,
   type T3ProjectFile,
   type ThreadId,
@@ -23,11 +24,13 @@ import { orderItemsByPreferredIds } from "../components/Sidebar.logic";
 import {
   deriveLogicalProjectKeyFromSettings,
   getProjectOrderKey,
+  resolveConnectedDefaultThreadEnvironmentId,
   resolveGroupDefaultProject,
   selectProjectGroupingSettings,
   type ProjectGroupingSettings,
 } from "@t3tools/client-runtime/state/project-grouping";
 import { resolveNewThreadEnvMode, resolveProjectSettings } from "@t3tools/shared/projectSettings";
+import { useBotProjectKeys } from "../state/bots";
 import {
   readProjects,
   readThreadShell,
@@ -57,10 +60,11 @@ import { useAtomValue } from "@effect/atom-react";
 import { defaultProjectFallbackReadyAtom } from "../state/projects";
 import { useThreadRouteTarget } from "./useThreadRouteTarget";
 import { readUnloadedThreadCount } from "../state/olderSettledShelf";
+import { selectActivePaneLeaf, selectIsMultiPane, usePaneStore } from "../panes/paneStore";
 import { resolveProjectDefaultProviderModelSelection } from "../providerInstances";
 import { resolveNewThreadModelSelection } from "@t3tools/shared/usageLimits";
 
-export const LAST_USED_PROJECT_STORAGE_KEY = "t3code:last-used-project:v1";
+export const LAST_USED_PROJECT_STORAGE_KEY = "k3code:last-used-project:v1";
 export const lastUsedProjectKeySchema = Schema.NullOr(Schema.String);
 
 export function readLastUsedProjectKey(): string | null {
@@ -111,6 +115,8 @@ export function createNewThreadHandler(router: AnyRouter) {
       envMode?: DraftThreadEnvMode;
       startFromOrigin?: boolean;
       replace?: boolean;
+      /** Always allocate a fresh draft instead of reusing an empty draft already open in another pane. */
+      forceNew?: boolean;
       /** Composer text for the draft, set before it shows. A draft with user text keeps it. */
       prompt?: string;
     },
@@ -291,7 +297,19 @@ export function createNewThreadHandler(router: AnyRouter) {
         ? getDraftThread(currentRouteTarget.threadRef)
         : getDraftSession(currentRouteTarget.draftId)
       : null;
-    if (emptyStoredDraftThread) {
+    const paneState = usePaneStore.getState();
+    const activePaneLeaf = selectIsMultiPane(paneState) ? selectActivePaneLeaf(paneState) : null;
+    const isActivePaneEmpty = activePaneLeaf !== null && activePaneLeaf.target === null;
+    const isStoredDraftOpenInOtherPane =
+      emptyStoredDraftThread !== null &&
+      paneState.openPaneDraftIds.has(emptyStoredDraftThread.draftId) &&
+      !(
+        activePaneLeaf?.target?.kind === "draft" &&
+        activePaneLeaf.target.draftId === emptyStoredDraftThread.draftId
+      );
+    const forceNewDraft =
+      Boolean(options?.forceNew) || isActivePaneEmpty || isStoredDraftOpenInOtherPane;
+    if (emptyStoredDraftThread && !forceNewDraft) {
       return (async () => {
         const isDraftAlreadyOpen =
           currentRouteTarget?.kind === "draft" &&
@@ -369,6 +387,7 @@ export function createNewThreadHandler(router: AnyRouter) {
     }
 
     if (
+      !forceNewDraft &&
       latestActiveDraftThread &&
       currentRouteTarget?.kind === "draft" &&
       latestActiveDraftThread.logicalProjectKey === logicalProjectKey &&
@@ -439,17 +458,41 @@ export function resolveDefaultProjectRef(
   lastUsedProjectKey: string | null,
   fallbackReady = true,
   groupingSettings?: ProjectGroupingSettings,
+  savedDefaultThreadEnvironmentId: EnvironmentId | null | undefined = null,
+  connectedEnvironmentIds: ReadonlyArray<EnvironmentId> | undefined = undefined,
 ): ScopedProjectRef | null {
-  const lastUsed = projects.find(
+  const defaultThreadEnvironmentId =
+    connectedEnvironmentIds === undefined
+      ? savedDefaultThreadEnvironmentId
+      : resolveConnectedDefaultThreadEnvironmentId(
+          savedDefaultThreadEnvironmentId,
+          connectedEnvironmentIds,
+        );
+  const activeProjects = projects.filter((project) => project.archivedAt == null);
+  const lastUsed = activeProjects.find(
     (project) =>
-      project.archivedAt == null &&
       scopedProjectKey(scopeProjectRef(project.environmentId, project.id)) === lastUsedProjectKey,
   );
-  if (lastUsed) return scopeProjectRef(lastUsed.environmentId, lastUsed.id);
+  // Until the project list is complete, the last used project stands in, whatever its environment.
+  if (
+    lastUsed &&
+    (!fallbackReady ||
+      defaultThreadEnvironmentId === null ||
+      lastUsed.environmentId === defaultThreadEnvironmentId)
+  ) {
+    return scopeProjectRef(lastUsed.environmentId, lastUsed.id);
+  }
   if (!fallbackReady) return null;
-  const liveProjects = projects.filter((project) => project.archivedAt == null);
+  const preferredPool =
+    defaultThreadEnvironmentId !== null
+      ? activeProjects.filter((project) => project.environmentId === defaultThreadEnvironmentId)
+      : [];
+  const candidatePool = preferredPool.length > 0 ? preferredPool : activeProjects;
+  if (preferredPool.length === 0 && lastUsed) {
+    return scopeProjectRef(lastUsed.environmentId, lastUsed.id);
+  }
   const [firstProject] = orderItemsByPreferredIds({
-    items: liveProjects,
+    items: candidatePool,
     preferredIds: projectOrder,
     getId: getProjectOrderKey,
     getPreferenceIds: (project) => [
@@ -459,18 +502,20 @@ export function resolveDefaultProjectRef(
   });
   if (!firstProject) return null;
   const defaultProject = groupingSettings
-    ? resolveGroupDefaultProject(firstProject, liveProjects, groupingSettings)
+    ? resolveGroupDefaultProject(firstProject, activeProjects, groupingSettings)
     : firstProject;
   return scopeProjectRef(defaultProject.environmentId, defaultProject.id);
 }
 
 export function useHandleNewThread() {
   const projectOrder = useUiStateStore((store) => store.projectOrder);
+  const savedDefaultThreadEnvironmentId = useClientSettings((s) => s.defaultThreadEnvironmentId);
   const [lastUsedProjectKey] = useLocalStorage(
     LAST_USED_PROJECT_STORAGE_KEY,
     null,
     lastUsedProjectKeySchema,
   );
+  const connectedEnvironmentIds = useAtomValue(environmentSummaries.connectedEnvironmentIdsAtom);
   const defaultProjectFallbackReady = useAtomValue(
     defaultProjectFallbackReadyAtom(lastUsedProjectKey),
   );
@@ -486,7 +531,14 @@ export function useHandleNewThread() {
         : useComposerDraftStore.getState().getDraftSession(routeTarget.draftId)
       : null,
   );
-  const projects = useProjects();
+  const allProjects = useProjects();
+  const botProjectKeys = useBotProjectKeys();
+  const projects =
+    botProjectKeys.size === 0
+      ? allProjects
+      : allProjects.filter(
+          (project) => !botProjectKeys.has(`${project.environmentId}:${project.id}`),
+        );
   const handleNewThread = useNewThreadHandler();
   const groupingSettings = useClientSettings(selectProjectGroupingSettings);
   const defaultProjectRef = resolveDefaultProjectRef(
@@ -495,6 +547,8 @@ export function useHandleNewThread() {
     lastUsedProjectKey,
     defaultProjectFallbackReady,
     groupingSettings,
+    savedDefaultThreadEnvironmentId,
+    connectedEnvironmentIds,
   );
 
   return {

@@ -52,6 +52,7 @@ import {
 } from "./thread-handoff-row";
 import { GuestBubbleTint, GuestMessageName } from "./guestMessageStyle";
 import { ThreadGuestPendingMessage, useThreadGuestShare } from "./ThreadGuestShareBar";
+import { ComputerUseRequestCard } from "./ComputerUseRequestCard";
 import { LinkRequestCard } from "./LinkRequestCard";
 import { FeedbackRequestCard } from "./FeedbackRequestCard";
 import { HandoffRequestCard } from "./HandoffRequestCard";
@@ -98,8 +99,8 @@ import {
 import type { ToolCallVisibility } from "@t3tools/contracts/settings";
 import { encodeComposerContextFragment } from "@t3tools/shared/composerContextClipboard";
 import {
+  copiedThreadLink,
   hasThreadLinks,
-  hostedThreadLink,
   parseThreadLinkHref,
   threadLinkRefs,
 } from "@t3tools/shared/threadLinks";
@@ -143,6 +144,7 @@ import { useFocusEffect, useIsFocused, useNavigation } from "@react-navigation/n
 import { useNativeWorkspaceColumnsSupported } from "../../native/NativeWorkspaceColumns";
 import { useDeviceType } from "../../native/native-layout-metrics";
 import { isDuoDevice } from "../../lib/device-type";
+import { configuredHostedAppUrl } from "../../lib/hostedApp";
 import {
   memo,
   useCallback,
@@ -274,6 +276,7 @@ import {
   isContextCompactionActivityGroup,
   isContextHandoffActivityGroup,
   isLinkRequestActivityGroup,
+  isComputerUseRequestActivityGroup,
   isFeedbackRequestActivityGroup,
   isHandoffRequestActivityGroup,
   isSecretRequestActivityGroup,
@@ -1954,7 +1957,7 @@ function ThreadAutomationMessageRow(props: {
   );
 }
 
-/** Leads with why T3 Code compacted, when it did so without being asked. */
+/** Leads with why K3 Code compacted, when it did so without being asked. */
 function compactionLabel(
   label: string,
   title: string | undefined,
@@ -2381,6 +2384,16 @@ function renderFeedEntry(
     );
   }
 
+  if (entry.type === "activity-group" && isComputerUseRequestActivityGroup(entry)) {
+    return (
+      <ComputerUseRequestCard
+        environmentId={props.environmentId}
+        projectedItem={entry.activities[0]!.projectedItem}
+        iconColor={iconSubtleColor}
+      />
+    );
+  }
+
   if (entry.type === "activity-group" && isContextCompactionActivityGroup(entry)) {
     const label = entry.activities[0]!.summary;
     const item = entry.activities[0]!.projectedItem.item;
@@ -2554,7 +2567,7 @@ function renderFeedEntry(
         >
           {presentation.attribution === "t3code" ? (
             <Text className="mb-1 pr-1 font-t3-medium text-2xs text-foreground-muted opacity-60">
-              {m(msg("Sent by T3 Code"))}
+              {m(msg("Sent by K3 Code"))}
             </Text>
           ) : null}
           {presentation.guestName !== undefined ? (
@@ -3812,7 +3825,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
         if (actionId === "open-thread") onMarkdownLinkPress(href);
         else if (actionId === "copy-thread-link") {
           cancelPendingWorkRowCopy();
-          copyTextWithHaptic(hostedThreadLink(thread));
+          copyTextWithHaptic(copiedThreadLink(thread, configuredHostedAppUrl()));
         }
         return;
       }

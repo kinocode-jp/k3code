@@ -1,6 +1,6 @@
 # Working with threads
 
-Use a separate thread for each task. Choose **New worktree** when a task needs its own Git branch and working directory; threads sharing a checkout share its branch, so T3 Code blocks branch switches while one is running.
+Use a separate thread for each task. Choose **New worktree** when a task needs its own Git branch and working directory; threads sharing a checkout share its branch, so K3 Code blocks branch switches while one is running.
 
 ## Start a thread
 
@@ -10,10 +10,10 @@ Use a separate thread for each task. Choose **New worktree** when a task needs i
 
 ### Start without a project
 
-Threads don't require a project. Pick **No project** (or press `mod+alt+n` on web/desktop) to start a scratch thread in `~/.t3/scratch/<date>-<slug>-<id>`.
+Threads don't require a project. Pick **No project** (or press `mod+alt+n` on web/desktop) to start a scratch thread in `~/.k3code/scratch/<date>-<slug>-<id>`.
 
 - Deleting a scratch thread leaves its folder on disk.
-- Git branch, worktree, and diff controls are hidden (and scratch threads are unavailable if your T3 data directory itself is inside a Git repo).
+- Git branch, worktree, and diff controls are hidden (and scratch threads are unavailable if your K3 data directory itself is inside a Git repo).
 - Choose **Turn into project** from the thread menu to promote the folder into a real project in place, then **Initialize Git** if needed.
 
 ### Start in the background and multi-model runs
@@ -29,7 +29,7 @@ Choose **Move to project…** from an idle thread's menu or the command palette.
 If a turn fails because its workspace folder is missing, T3 pauses sending and shows recovery options at the end of the conversation. If you restore the folder yourself, use **Check again** to re-enable sending.
 
 - **Change project folder** opens the folder picker on the thread's machine. Threads that use the project folder pick up the new path. For a thread in a missing worktree, **Choose folder** changes that thread's workspace.
-- **Continue without project** moves only this thread to an empty folder managed by T3 Code. Use **Move to project…** when you want to attach it to a project again.
+- **Continue without project** moves only this thread to an empty folder managed by K3 Code. Use **Move to project…** when you want to attach it to a project again.
 
 ## Sidebar layout and organization
 
@@ -48,6 +48,11 @@ On web and desktop, drag a thread in **Active** to change its position. When a t
 ### Group threads by project (beta)
 
 Enable **Settings → Labs → Boring sidebar (group by project)** on web, desktop, or mobile (per device) to group active threads into collapsible project folders. Pinned threads stay above; Snoozed and Settled stay below. In this mode, the Working section and active thread reordering are disabled (dragging a thread onto the composer on web/desktop still works).
+
+区分の見出しを右クリック（スマホでは長押し）すると、区分に関する設定を切り替えられます。
+**対応済み**の見出しからは、区分の中身をまとめてアーカイブ・削除できます。まだ表示していない古い
+スレッドも対象で、プロジェクトの絞り込みには従います。まとめて削除する操作ではワークツリーを消し
+ませんが、ワークツリーの自動クリーンアップを有効にしている場合は、その設定に従って消えます。
 
 ## Settle, snooze, and archive
 

@@ -1,24 +1,23 @@
 // `code` is Astro's locale code and the BCP 47 tag for `<html lang>` and hreflang. `path` is the URL
-// segment. pt-BR lives at `/pt-br`: lowercase like every other path on the site, with the region
-// kept so a future pt-PT can sit beside it. zh is Simplified Chinese.
+// segment. Japanese is the primary locale at `/`; English lives at `/en`, and other locales follow.
 export const LOCALES = [
-  { code: "en", path: "", name: "English" },
-  { code: "es", path: "es", name: "Español" },
+  { code: "ja", path: "", name: "日本語" },
+  { code: "en", path: "en", name: "English" },
   { code: "zh-Hans", path: "zh", name: "简体中文" },
+  { code: "ko", path: "ko", name: "한국어" },
+  { code: "es", path: "es", name: "Español" },
   { code: "pt-BR", path: "pt-br", name: "Português (Brasil)" },
   { code: "fr", path: "fr", name: "Français" },
   { code: "de", path: "de", name: "Deutsch" },
-  { code: "ja", path: "ja", name: "日本語" },
-  { code: "ko", path: "ko", name: "한국어" },
   { code: "pl", path: "pl", name: "Polski" },
   { code: "ru", path: "ru", name: "Русский" },
 ] as const;
 
 export type Locale = (typeof LOCALES)[number]["code"];
 
-export const DEFAULT_LOCALE: Locale = "en";
+export const DEFAULT_LOCALE: Locale = "ja";
 
-/** Pages that exist in every locale. Legal pages, the 404, and /95 stay English-only. */
+/** Pages that exist in every locale. */
 export const LOCALIZED_PATHS = ["/", "/download"] as const;
 
 export type LocalizedPath = (typeof LOCALIZED_PATHS)[number];
@@ -34,7 +33,7 @@ export const localizedHref = (locale: Locale, path: LocalizedPath): string => {
   return path === "/" ? `/${prefix}` : `/${prefix}${path}`;
 };
 
-/** `getStaticPaths` entries for a `[...locale]` route: English at the root, the rest prefixed. */
+/** `getStaticPaths` entries for a `[...locale]` route: Japanese at the root, the rest prefixed. */
 export const localeStaticPaths = () =>
   LOCALES.map((entry) => ({
     params: { locale: entry.path || undefined },

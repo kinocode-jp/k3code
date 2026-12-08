@@ -19,7 +19,10 @@ export type WizardTargetSelection =
 export function initialTargetSelection(
   canCreateProfile: boolean,
   targetProfiles: ReadonlyArray<WizardTargetProfile>,
+  preferredProfileId?: string,
 ): WizardTargetSelection {
+  const preferred = targetProfiles.find((profile) => profile.id === preferredProfileId);
+  if (preferred) return { kind: "existing", profileId: preferred.id };
   if (canCreateProfile) return { kind: "new" };
   const first = targetProfiles[0];
   return first ? { kind: "existing", profileId: first.id } : { kind: "new" };

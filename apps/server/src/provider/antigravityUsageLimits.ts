@@ -214,7 +214,6 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
       ),
     );
   });
-
   return {
     probe: read.pipe(
       Effect.scoped,

@@ -1,4 +1,5 @@
 import { useGT } from "gt-react-native";
+import { savedConnectionsByIdAtom } from "../../state/use-remote-environment-registry";
 import { AndroidHomeFabLayout } from "../home/AndroidHomeFab";
 import {
   WorkspaceColumnsRendererContext,
@@ -62,6 +63,7 @@ import {
   isWorkspaceListPath,
   nativeInspectorColumnWidth,
 } from "../../lib/layout";
+import { resolveDefaultThreadEnvironmentId } from "@t3tools/client-runtime/state/project-grouping";
 import type { ThreadListFilters } from "../../persistence/mobile-preferences";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { useProjects } from "../../state/entities";
@@ -95,8 +97,12 @@ import {
   useWorkspaceTabControls,
   useWorkspaceTabsSelector,
 } from "./workspace/WorkspaceTabsContext";
-import { HomeListOptionsProvider } from "../home/home-list-options";
-import { buildHomeProjectScopes, resolveHomeProjectFilterScope } from "../home/homeThreadList";
+import { createHomeListOptionsAtom, HomeListOptionsProvider } from "../home/home-list-options";
+import {
+  buildHomeProjectScopes,
+  resolveHomeProjectFilterScope,
+  sortHomeProjectScopes,
+} from "../home/homeThreadList";
 import {
   newTaskDestination,
   newTaskFilteredProject,
@@ -285,6 +291,9 @@ function AdaptiveWorkspaceLayoutContent(
   const gt = useGT();
   const floatingTabsEnabled = useAndroidFloatingTabs();
   const projectGroupingMode = props.projectGroupingMode;
+  const [homeListOptionsAtom] = useState(() =>
+    createHomeListOptionsAtom(props.savedThreadListFilters),
+  );
   const nativeWorkspace = use(NativeWorkspaceModeContext);
   const usesPresentationHost = use(WorkspacePresentationHostContext);
   const windowDimensions = useWindowDimensions();
@@ -648,6 +657,10 @@ function AdaptiveWorkspaceLayoutContent(
     const listFilters = saved?.threadListFilters;
     const environments = appAtomRegistry.get(workspaceConnections.environmentsAtom);
     const listEnvironmentId = newTaskListEnvironmentId(listFilters?.environmentId, environments);
+    const defaultEnvironmentId = resolveDefaultThreadEnvironmentId(
+      saved?.defaultThreadEnvironmentId,
+      (id) => appAtomRegistry.get(savedConnectionsByIdAtom)[id] !== undefined,
+    );
     const filteredScope = resolveHomeProjectFilterScope(
       buildHomeProjectScopes({ projects, environmentId: listEnvironmentId, projectGroupingMode }),
       projects,
@@ -666,11 +679,24 @@ function AdaptiveWorkspaceLayoutContent(
       filteredProject: filteredScope
         ? newTaskFilteredProject(
             filteredScope,
-            listEnvironmentId,
+            listEnvironmentId ?? defaultEnvironmentId,
             connectedEnvironmentIds,
             saved?.lastThreadProject,
           )
         : undefined,
+      defaultEnvironmentId,
+      connectedEnvironmentIds,
+      // The sidebar's order, so the default machine's first project matches what the list shows.
+      projectGroups: sortHomeProjectScopes({
+        scopes: buildHomeProjectScopes({ projects, environmentId: null, projectGroupingMode }),
+        threads: appAtomRegistry.get(environmentThreadShells.threadShellsAtom),
+        pendingTasks: [],
+        projectSortOrder: appAtomRegistry.get(homeListOptionsAtom).projectSortOrder,
+      }).map((scope) => ({
+        memberProjectRefs: scope.projectRefs,
+        pinned: scope.pinned,
+        archived: scope.archived,
+      })),
       lastProject: saved?.lastThreadProject,
     });
     // Without a project the draft would only push the picker over itself a frame later; open it directly.
@@ -1012,6 +1038,7 @@ function AdaptiveWorkspaceLayoutContent(
       <HomeListOptionsProvider
         projectGroupingMode={projectGroupingMode}
         savedFilters={props.savedThreadListFilters}
+        optionsAtom={homeListOptionsAtom}
       >
         <AdaptiveWorkspaceContext value={contextValue}>
           <WorkspacePaneStateContext value={paneState}>
@@ -1208,6 +1235,7 @@ function AdaptiveWorkspaceLayoutContent(
     <HomeListOptionsProvider
       projectGroupingMode={projectGroupingMode}
       savedFilters={props.savedThreadListFilters}
+      optionsAtom={homeListOptionsAtom}
     >
       <AdaptiveWorkspaceContext value={contextValue}>
         <WorkspacePaneStateContext value={paneState}>

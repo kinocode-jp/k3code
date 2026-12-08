@@ -1138,7 +1138,6 @@ it.effect.each([
     }).pipe(Effect.provide(harness.layer));
   }),
 );
-
 it.effect("renames a temporary branch with a configured prefix when generation succeeds", () => {
   const harness = makeHarness({
     serverSettings: { branchNamingMode: "static", branchNamePrefix: "my-prefix" },

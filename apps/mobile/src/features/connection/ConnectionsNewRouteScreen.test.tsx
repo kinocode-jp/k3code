@@ -41,12 +41,18 @@ vi.mock("@react-navigation/native", () => ({
   useNavigation: () => harness.navigation,
   useRoute: () => ({ name: "ConnectionsNew" }),
 }));
-vi.mock("@effect/atom-react", () => ({ useAtomValue: () => null }));
-vi.mock("@clerk/expo", () => ({ useAuth: () => ({ isLoaded: false, isSignedIn: false }) }));
+vi.mock("@effect/atom-react", () => ({
+  useAtomValue: () => null,
+  useAtom: () => [null, vi.fn()],
+}));
+vi.mock("../cloud/CloudAuthProvider", () => ({
+  useCloudAuth: () => ({ isLoaded: false, isSignedIn: false }),
+}));
 vi.mock("expo-camera", () => ({
   CameraView: () => null,
   useCameraPermissions: () => [null, vi.fn()],
 }));
+vi.mock("expo-device", () => ({ deviceName: "Test Phone" }));
 vi.mock("expo-haptics", () => ({
   notificationAsync: harness.haptics,
   NotificationFeedbackType: { Success: "success", Error: "error" },
@@ -105,6 +111,11 @@ vi.mock("../layout/workspace/workspace-selection-store", () => ({
 }));
 vi.mock("../cloud/publicConfig", () => ({ hasCloudPublicConfig: () => false }));
 vi.mock("./CloudEnvironmentRows", () => ({ CloudEnvironmentRows: () => null }));
+vi.mock("./K3RelayAccountCard", () => ({ K3RelayAccountCard: () => null }));
+vi.mock("./K3RelayPairingCard", () => ({
+  isK3RelayLink: (value: string) => value.trim().toLowerCase().startsWith("k3relay:"),
+  K3RelayPairingCard: () => null,
+}));
 vi.mock("./environmentSections", () => ({
   splitEnvironmentSections: () => ({ connectedCloudEnvironments: [] }),
 }));

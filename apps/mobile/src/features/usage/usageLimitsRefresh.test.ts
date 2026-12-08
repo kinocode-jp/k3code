@@ -38,13 +38,18 @@ vi.mock("../../state/server", async () => {
   };
 });
 
-import { limitsRefreshFailuresAtom, refreshEnvironmentLimits } from "./usageLimitsRefresh";
+import {
+  limitsAutoRefreshSetAtom,
+  limitsRefreshFailuresAtom,
+  refreshEnvironmentLimits,
+} from "./usageLimitsRefresh";
 
 const success: RefreshResult = AsyncResult.success(undefined);
 const failure: RefreshResult = AsyncResult.failure(Cause.fail("offline"));
 
 function setup(refresh: (environmentId: string) => Promise<RefreshResult>) {
   state.refresh = refresh;
+  state.fresh = [];
   const registry = AtomRegistry.make();
   return {
     registry,
@@ -69,4 +74,23 @@ it("skips an automatic refresh inside the throttle window without touching the o
   expect(failures([a])).toEqual([]);
   // Only the user's refreshes reached the server, and each asked providers to read again.
   expect(state.fresh).toEqual([true, true]);
+});
+
+it("keeps an environment id containing a comma as one environment", async () => {
+  const id = EnvironmentId.make("lab,west");
+  const requested: string[] = [];
+  const firstRequest = Promise.withResolvers<void>();
+  const pending = Promise.withResolvers<RefreshResult>();
+  const { registry, failures } = setup((environmentId) => {
+    requested.push(environmentId);
+    firstRequest.resolve();
+    return pending.promise;
+  });
+  registry.mount(limitsAutoRefreshSetAtom(environmentIdsKey([id])));
+  await firstRequest.promise;
+  expect(requested).toEqual(["lab,west"]);
+
+  pending.resolve(failure);
+  await refreshEnvironmentLimits(registry, id);
+  expect(failures([id])).toEqual([id]);
 });

@@ -171,6 +171,15 @@ export const PreviewStreamHostSetup = Schema.Struct({
 export type PreviewStreamHostSetup = typeof PreviewStreamHostSetup.Type;
 export const PREVIEW_STREAM_HOST_SETUP_CLOSE_CODE = 4503;
 
+/** JSON reason for close code 4504: the host is still downloading its headless browser. */
+export const PreviewStreamInstalling = Schema.Struct({
+  downloadedBytes: Schema.Number,
+  totalBytes: Schema.Number,
+  unpacking: Schema.Boolean,
+});
+export type PreviewStreamInstalling = typeof PreviewStreamInstalling.Type;
+export const PREVIEW_STREAM_INSTALLING_CLOSE_CODE = 4504;
+
 export const PreviewSessionSnapshot = Schema.Struct({
   threadId: TrimmedNonEmptyString,
   tabId: PreviewTabId,
@@ -200,6 +209,8 @@ export const PreviewOpenInput = Schema.Struct({
   viewport: Schema.optional(PreviewViewportSetting),
   profileId: Schema.optional(BrowserProfileId),
   runtime: Schema.optional(PreviewRuntime),
+  /** Runs the tab in the server's headless Chromium (sharing its persistent profile) even when Desktop is connected. */
+  headless: Schema.optional(Schema.Boolean),
   colorScheme: Schema.optional(PreviewAppearancePreference),
   zoomFactor: Schema.optional(PreviewZoomFactor),
   reveal: Schema.optional(Schema.Boolean),
@@ -244,11 +255,20 @@ export const BrowserRecordingFrameRate = Schema.Literals(BROWSER_RECORDING_FRAME
 export type BrowserRecordingFrameRate = typeof BrowserRecordingFrameRate.Type;
 export const DEFAULT_BROWSER_RECORDING_FRAME_RATE: BrowserRecordingFrameRate = 30;
 
+/** A BCP 47 language tag such as `ja` or `pt-BR`. */
+export const BrowserLocale = TrimmedNonEmptyString.check(
+  Schema.isMaxLength(35),
+  Schema.isPattern(/^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{1,8})*$/),
+);
+export type BrowserLocale = typeof BrowserLocale.Type;
+
 export const PreviewReportProfilesInput = Schema.Struct({
   profiles: Schema.Array(BrowserProfile).check(Schema.isMaxLength(BROWSER_PROFILE_MAX_COUNT)),
   defaultProfileId: BrowserProfileId,
   /** Optional so older clients keep reporting; omitting it keeps the last reported rate. */
   recordingFrameRate: Schema.optional(BrowserRecordingFrameRate),
+  /** The client's UI language, which server browser pages and Accept-Language follow. */
+  locale: Schema.optional(BrowserLocale),
 });
 export type PreviewReportProfilesInput = typeof PreviewReportProfilesInput.Type;
 
@@ -364,7 +384,7 @@ export class PreviewStopLocalServerError extends Schema.TaggedError<PreviewStopL
       case "not-found":
         return "This server is no longer running.";
       case "shared-group":
-        return "This server shares a process group with T3 Code, an agent, or a terminal shell, so it can't be stopped on its own.";
+        return "This server shares a process group with K3 Code, an agent, or a terminal shell, so it can't be stopped on its own.";
       case "unsupported":
         return "Stopping servers is not supported on this environment's platform.";
       case "signal-failed":

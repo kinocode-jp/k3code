@@ -88,6 +88,16 @@ export const refuseConnect = (policy: PolicyDocument) => refuse(policy, "T3 Conn
 const isEnotdir = (cause: unknown) =>
   cause instanceof Error && "code" in cause && cause.code === "ENOTDIR";
 
+/**
+ * The K3 relay lets a remote device in, as T3 Connect does, so it needs both `limits.connect` and
+ * `remote` in `limits.clients`. `allowsConnect` already implies the second; both are named so the
+ * relay stays shut if either rule ever stops implying the other.
+ */
+export const allowsRelay = (policy: PolicyDocument) =>
+  allowsConnect(policy) && allowsRemoteClients(policy);
+
+export const refuseRelay = (policy: PolicyDocument) => refuse(policy, "the K3 relay");
+
 // A PATH that ends in a file fails the spawn with ENOTDIR, typed or as a thrown defect.
 const isMissingCli = (cause: unknown) =>
   PlatformError.isPlatformError(cause)
@@ -227,7 +237,7 @@ export const checkServerReachability = Effect.fn("managedLimits.checkServerReach
       refuseRemoteClients(
         policy,
         input.privateNetworkOnly === true
-          ? "so the background service cannot listen on private networks; set T3CODE_HOST=127.0.0.1 in its service.env"
+          ? "so the background service cannot listen on private networks; set K3CODE_HOST=127.0.0.1 in its service.env"
           : `so the server cannot listen on ${input.host === "" ? "every interface" : (input.host ?? "this host")}`,
       );
     if (!allowsAuthPolicy(policy, input.authPolicy)) {

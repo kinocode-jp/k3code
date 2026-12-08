@@ -212,6 +212,7 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
               targetThreadId,
               sourcePoint,
               ...(title === undefined ? {} : { title }),
+              ...(input.compactContext ? { compactContext: true } : {}),
               createdBy: "agent",
               creationSource: "mcp",
             })

@@ -90,6 +90,20 @@ export function contextCompactionLabel(item: CompactionLabelItem, resolve: M = m
     : resolve(msg("Context compacted"));
 }
 
+/** A notice's text in the user's language; rows without a kind, such as saved ones, show `message`. */
+export function systemNoticeText(
+  item: {
+    readonly message: string;
+    readonly historyTrim?: { readonly afterDays: number } | undefined;
+  },
+  resolve: M = mFallback,
+): string {
+  if (item.historyTrim === undefined) return item.message;
+  return resolve(
+    msg`Tool output and reasoning above this point were removed to save space after ${plural({ afterDays: item.historyTrim.afterDays }, { one: part`${{ afterDays: item.historyTrim.afterDays }} day`, other: part`${{ afterDays: item.historyTrim.afterDays }} days` })} without use. Messages, plans and file changes are kept.`,
+  );
+}
+
 export interface WorkLogPresentationEntry {
   readonly questionAnswer?: import("@t3tools/contracts").UserInputAttachmentAnswerPayload;
   readonly id: string;
@@ -823,6 +837,7 @@ function summaryActionPriority(action: ToolGroupAction | T3McpToolSummaryAction)
     case "attachment-prepare":
     case "attachment-discard":
     case "attachment-send":
+    case "computer-use":
       return 0;
     case "other":
     case "update":

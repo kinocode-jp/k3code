@@ -93,6 +93,10 @@ const SETTINGS_SEARCH_TERMS = {
     msg({ context: "settings search keyword" })`microphone order`,
     msg({ context: "settings search keyword" })`bluetooth`,
   ],
+  SettingsBots: [
+    msg({ context: "settings search keyword" })`bot`,
+    msg({ context: "settings search keyword" })`memory`,
+  ],
   SettingsScheduledTasks: [
     msg({ context: "settings search keyword" })`automations`,
     msg({ context: "settings search keyword" })`schedule`,
@@ -118,6 +122,7 @@ const SETTINGS_SEARCH_TERMS = {
     msg({ context: "settings search keyword" })`organization`,
     msg({ context: "settings search keyword" })`sidebar`,
     msg({ context: "settings search keyword" })`working section`,
+    msg({ context: "settings search keyword" })`section colors`,
     msg({ context: "settings search keyword" })`new threads`,
     msg({ context: "settings search keyword" })`last project`,
   ],
@@ -134,6 +139,8 @@ const SETTINGS_SEARCH_TERMS = {
     msg({ context: "settings search keyword" })`snooze`,
     msg({ context: "settings search keyword" })`usage limits`,
     msg({ context: "settings search keyword" })`auto-resume`,
+    msg({ context: "settings search keyword" })`provider fallback`,
+    msg({ context: "settings search keyword" })`secondary provider`,
     msg({ context: "settings search keyword" })`thread behavior`,
   ],
   SettingsFollowUp: [
@@ -158,6 +165,8 @@ const SETTINGS_SEARCH_TERMS = {
     "claude",
     "cursor",
     "opencode",
+    "mistral",
+    "opendesign",
     msg({ context: "settings search keyword" })`sign in`,
     msg({ context: "settings search keyword" })`login`,
     msg({ context: "settings search keyword" })`auth`,

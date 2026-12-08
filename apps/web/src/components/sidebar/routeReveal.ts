@@ -1,11 +1,9 @@
 import { useRef } from "react";
 
 import { observeResize } from "~/lib/observeResize";
+import { filterSidebarV2VisibleThreads } from "../Sidebar.logic";
 
-import {
-  filterVisibleThreadListThreads,
-  type VisibleThreadListThread,
-} from "@t3tools/client-runtime/state/thread-list";
+import { type VisibleThreadListThread } from "@t3tools/client-runtime/state/thread-list";
 
 // AppSidebarLayout owns this so drawer and Settings remounts preserve the chosen project scope.
 // Only route changes may widen that scope; scroll position is lost on remount.
@@ -117,18 +115,39 @@ export function resolveSidebarRouteReveal<T extends RevealableThread>(input: {
   readonly isSearching: boolean;
   readonly scopedProjectKeys: ReadonlySet<string> | null;
   readonly delegatedUnderParent: ReadonlySet<string>;
+  readonly botProjectKeys?: ReadonlySet<string>;
+  readonly botEnvironmentIds?: ReadonlySet<string>;
   readonly findThread: (key: string) => T | undefined;
 }): { readonly pendingKey: string | null; readonly widensScope: boolean } {
-  const { reveal, routeKey, isSearching, scopedProjectKeys, delegatedUnderParent, findThread } =
-    input;
+  const {
+    reveal,
+    routeKey,
+    isSearching,
+    scopedProjectKeys,
+    delegatedUnderParent,
+    botProjectKeys,
+    botEnvironmentIds,
+    findThread,
+  } = input;
   const pendingKey = pendingSidebarRouteReveal(reveal, routeKey, input.routeKeyInPlace);
   // Search results replace the thread list; the reveal waits for it to return.
   const thread = pendingKey === null || isSearching ? undefined : findThread(pendingKey);
   const widensScope =
     thread !== undefined &&
     scopedProjectKeys !== null &&
-    filterVisibleThreadListThreads([thread], { scopedProjectKeys, delegatedUnderParent }).length ===
-      0 &&
-    filterVisibleThreadListThreads([thread], { delegatedUnderParent }).length === 1;
+    filterSidebarV2VisibleThreads(
+      [thread],
+      scopedProjectKeys,
+      delegatedUnderParent,
+      botProjectKeys,
+      botEnvironmentIds,
+    ).length === 0 &&
+    filterSidebarV2VisibleThreads(
+      [thread],
+      null,
+      delegatedUnderParent,
+      botProjectKeys,
+      botEnvironmentIds,
+    ).length === 1;
   return { pendingKey, widensScope };
 }

@@ -51,6 +51,7 @@ import {
   EraserIcon,
   GitForkIcon,
   MessageSquareIcon,
+  PencilIcon,
 } from "lucide-react";
 
 import { Tooltip, TooltipTrigger } from "../ui/tooltip";
@@ -85,6 +86,8 @@ export function V2LifecycleRow(props: {
     environmentId?: EnvironmentId,
     intent?: SideThreadOpenIntent,
   ) => void;
+  readonly onRevertInterruptedRun?: (() => void) | undefined;
+  readonly revertDisabled?: boolean | undefined;
 }) {
   const { item } = props;
   const gt = useGT();
@@ -97,6 +100,16 @@ export function V2LifecycleRow(props: {
           detail={runStopReasonLabel(item.message, m)}
           icon={CircleStopIcon}
           wrapDetail
+          {...(props.onRevertInterruptedRun
+            ? {
+                trailingAction: {
+                  label: gt`Edit & resend`,
+                  icon: PencilIcon,
+                  disabled: props.revertDisabled === true,
+                  onClick: props.onRevertInterruptedRun,
+                },
+              }
+            : {})}
         />
         {props.onRetryWorkspacePreparation ? (
           <div className="flex justify-center pb-2">

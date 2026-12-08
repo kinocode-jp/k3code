@@ -30,9 +30,19 @@ export function registerOpenFavoriteEditorCommand(): () => void {
     {
       "editor.openFavorite": (event) => {
         if (event.repeat) return false;
-        const button = [
-          ...document.querySelectorAll<HTMLButtonElement>(`[${OPEN_FAVORITE_EDITOR_ATTRIBUTE}]`),
-        ].at(-1);
+        const activePane = document.querySelector<HTMLElement>('[data-pane-active="true"]');
+        const activeButton = activePane
+          ? [
+              ...activePane.querySelectorAll<HTMLButtonElement>(
+                `[${OPEN_FAVORITE_EDITOR_ATTRIBUTE}]`,
+              ),
+            ].at(-1)
+          : undefined;
+        const button =
+          activeButton ??
+          [
+            ...document.querySelectorAll<HTMLButtonElement>(`[${OPEN_FAVORITE_EDITOR_ATTRIBUTE}]`),
+          ].at(-1);
         if (button === undefined || button.disabled) return false;
         event.preventDefault();
         button.click();

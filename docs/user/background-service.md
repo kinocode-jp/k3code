@@ -1,6 +1,6 @@
-# Running T3 Code in the background
+# Running K3 Code in the background
 
-Run T3 Code as a background user service on Linux, macOS, or Windows so your host stays reachable without keeping a terminal open.
+Run K3 Code as a background user service on Linux, macOS, or Windows so your host stays reachable without keeping a terminal open.
 
 ## Manage the service
 
@@ -22,23 +22,23 @@ Install the `t3` CLI first ([Command line](./install.md#command-line)), then run
 
 ## Local network access
 
-New services bind to localhost only. Run `t3 up --lan` (sets `T3CODE_LAN=true` in `service.env`) to listen on LAN and Tailscale addresses for direct desktop/mobile connections, or `t3 up --no-lan` to disable it. Anyone on that network can reach the port (gated by pairing). `T3CODE_HOST` overrides `T3CODE_LAN`. Hosted `app.t3.codes` always uses T3 Connect.
+New services bind to localhost only. Run `t3 up --lan` (sets `K3CODE_LAN=true` in `service.env`) to listen on LAN and Tailscale addresses for direct desktop/mobile connections, or `t3 up --no-lan` to disable it. Anyone on that network can reach the port (gated by pairing). `K3CODE_HOST` overrides `K3CODE_LAN`. Hosted `app.t3.codes` always uses T3 Connect.
 
 ## Configure the service environment
 
-Add `KEY=VALUE` entries to `service.env` in your T3 home directory (`~/.t3/service.env` by default). Values are literal (quote spaces or `#`; no shell expansion) and survive installs and updates.
+Add `KEY=VALUE` entries to `service.env` in your K3 home directory (`~/.k3code/service.env` by default). Values are literal (quote spaces or `#`; no shell expansion) and survive installs and updates.
 
 ```dotenv
-T3CODE_PORT=3773
-T3CODE_HOST=127.0.0.1
+K3CODE_PORT=3773
+K3CODE_HOST=127.0.0.1
 ```
 
-- `PATH`, `T3CODE_HOME`, `T3_BOOT_SERVICE_UNIT`, and `T3_SERVICE_LAUNCHER_CONTEXT` cannot be overridden here.
-- Run `t3 service restart` after editing (and `chmod 600 ~/.t3/service.env` if it holds secrets).
+- `PATH`, `K3CODE_HOME`, `T3_BOOT_SERVICE_UNIT`, and `T3_SERVICE_LAUNCHER_CONTEXT` cannot be overridden here.
+- Run `t3 service restart` after editing (and `chmod 600 ~/.k3code/service.env` if it holds secrets).
 
 ## Platform support
 
-- **Linux**: Requires systemd user services with lingering enabled so T3 Code starts at boot and survives logout.
+- **Linux**: Requires systemd user services with lingering enabled so K3 Code starts at boot and survives logout.
 - **macOS**: Starts at login, stops at logout. Keep the Mac logged in and awake for unattended access. If agents can't read Desktop/Documents/Downloads, grant Full Disk Access to the `t3` path in `~/Library/LaunchAgents/com.t3tools.t3code.service.plist`.
 - **Windows**: Runs windowless via Task Scheduler (`t3code-<domain>-<user>`) while signed in and auto-restarts on exit. Lock the screen instead of signing out for unattended access.
 
@@ -97,6 +97,27 @@ t3 doctor          # Interactive repair (auto-stops/restarts a background servic
 t3 doctor --dry-run
 t3 doctor --fix    # Non-interactive recommended repairs
 ```
+
+## Trim old threads
+
+Tool output and agent reasoning take up most of the space a thread uses. This is
+off by default, because deleting them can't be undone. Once you turn on **Trim
+old threads** and set a number of days (30 is a good start), K3 Code deletes the
+finished tool output and reasoning of any thread that goes that long without
+use, and adds a short note to the thread saying older detail was trimmed.
+Messages, plans, file changes, attachments and checkpoints stay, so you can
+still read, search and continue the thread. Running, pinned and snoozed threads
+and threads with an open pull request are never trimmed.
+
+Set the days or turn trimming off again with **Trim old threads** in Settings >
+Maintenance. It applies to the whole environment. A pass runs every 30 days;
+**Trim now** shows how many threads qualify and about how much space they use,
+and trims them once you confirm. Trimming can't be undone.
+
+On databases created before automatic shrinking, the database file keeps its
+size until you [reclaim database space](#reclaim-database-space).
+
+## Reclaim database space
 
 - Needs free disk space of ~2× active data size (in `TMPDIR`/`/var/tmp` and beside the database). Large databases can take over an hour.
 - `t3 doctor` optionally offers to remove the legacy pre-0.1.0 `state.sqlite` backup only when all active projects and threads exist in the current database (`--fix` never deletes it automatically).

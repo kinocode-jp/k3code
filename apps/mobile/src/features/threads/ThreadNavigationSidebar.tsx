@@ -77,6 +77,7 @@ import {
 } from "../home/homeThreadList";
 import { SwipeableScrollGateProvider, useSwipeableScrollGate } from "../home/thread-swipe-actions";
 import { usePendingTaskListActions } from "../home/usePendingTaskListActions";
+import { useSettledShelfBulkActions } from "../home/useSettledShelfBulkActions";
 import { useThreadListActions } from "../home/useThreadListActions";
 import { useFabScroll } from "../home/FabScrollContext";
 import { WorkspaceListHeader } from "../layout/workspace/WorkspaceListHeader";
@@ -114,6 +115,9 @@ import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { useThreadSearchHistory } from "../home/useThreadSearchHistory";
 import { NativeWorkspaceTabActivityContext } from "../../native/v5-workspace-context";
 import { useThreadListSelection } from "./ThreadListSelectionBar";
+import { MobileBotsSection } from "../bots/MobileBotsSection";
+import { useBotSidebarScope } from "../bots/useBots";
+import { J3OpsSummaryBanner } from "../j3/J3OpsSummaryBanner";
 
 type SidebarListItem =
   | ThreadListV2ListItem
@@ -227,6 +231,10 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
           )
         ? [options.selectedEnvironmentId]
         : [];
+  const botsEnvironmentId =
+    options.selectedEnvironmentId ?? workspaceEnvironments[0]?.environmentId ?? null;
+  const { bots, botProjectKeys, botEnvironmentIds } = useBotSidebarScope(botsEnvironmentId);
+  const isSearching = props.searchQuery.trim().length > 0;
   const projectScopes = useMemo(
     () =>
       buildHomeProjectScopes(
@@ -234,10 +242,17 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
           projects,
           environmentId: options.selectedEnvironmentId,
           projectGroupingMode: options.projectGroupingMode,
+          excludedProjectKeys: botProjectKeys,
         },
         messages,
       ),
-    [projects, options.selectedEnvironmentId, options.projectGroupingMode, messages],
+    [
+      projects,
+      options.selectedEnvironmentId,
+      options.projectGroupingMode,
+      botProjectKeys,
+      messages,
+    ],
   );
   const projectFilterOptions = pickableProjectGroups(
     sortHomeProjectScopes({
@@ -321,6 +336,8 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     workingShelfExpanded,
     boringSidebarEnabled,
     collapsedProjectFolderKeys,
+    sectionColorsEnabled,
+    showWorkingSection,
     toggleSettledShelf,
     toggleSnoozedShelf,
     toggleWorkingShelf,
@@ -364,6 +381,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     items: threadListV2Items,
     contentOnlyThreadKeys,
     olderSettledShelf,
+    settledScopes,
   } = useThreadListV2({
     threads: launchingThreads,
     pendingTasks,
@@ -380,6 +398,8 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     pinReorderEnvironmentIds,
     activeReorderEnvironmentIds,
     queuedThreadKeys,
+    botProjectKeys,
+    botEnvironmentIds,
     settledLimit: settledVisibleCount,
     now,
     pendingOrder,
@@ -408,6 +428,12 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
       actions: threadListActions,
       onBeforeEnterSelection: () => openSwipeableRef.current?.close(),
     });
+  const settledBulkActions = useSettledShelfBulkActions({
+    threads: threadListV2Layout.settledThreads,
+    scopes: settledScopes,
+    botProjectKeys,
+    botEnvironmentIds,
+  });
   const baseListItems: readonly Exclude<SidebarListItem, ThreadListV2ShelfSpacerItem>[] =
     settledShelfExpanded && threadListV2Layout.hiddenSettledCount > 0
       ? [
@@ -521,6 +547,8 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     rowPermissionsByEnvironmentId,
     threadSearchMatchByKey,
     rowLayout,
+    workingShelfEnabled,
+    sectionColorsEnabled,
   };
   useThreadJumpShortcuts(threadListV2Items, handleSelectThread, props.onOpenPendingTask);
   const sidebarItemsAreEqual = (previous: SidebarListItem, item: SidebarListItem): boolean => {
@@ -590,6 +618,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
             onNewThreadOnBranch={props.onNewThreadOnBranch}
             thread={thread}
             variant={item.item.variant}
+            sectionMark={sectionColorsEnabled ? item.sectionMark : undefined}
             hasQueuedMessages={item.hasQueuedMessages}
             snoozed={item.item.snoozed}
             pinned={item.item.pinned}
@@ -658,6 +687,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
             onPinThread={pinThread}
             onUnpinThread={unpinThread}
             onSetThreadAutoSettle={setThreadAutoSettle}
+            onShowWorkingSection={workingShelfEnabled ? undefined : showWorkingSection}
             onMoveThread={moveThread}
             onSwipeableClose={handleSwipeableClose}
             onSwipeableWillOpen={handleSwipeableWillOpen}
@@ -707,6 +737,8 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
             disabled={item.disabled}
             expanded={item.expanded}
             onToggle={toggleSettledShelf}
+            onArchiveAll={settledBulkActions.archiveAll}
+            onDeleteAll={settledBulkActions.deleteAll}
             pane="sidebar"
           />
         );
@@ -723,7 +755,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
   };
   const header = (
     <WorkspaceListHeader
-      accessibilityLabel={gt`${{ appName: "T3 Code" }}, Threads`}
+      accessibilityLabel={gt`${{ appName: "K3 Code" }}, Threads`}
       onOpenEnvironments={props.onOpenEnvironmentSettings}
       onOpenSettings={props.onOpenSettings}
       search={{
@@ -838,6 +870,23 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
                 scrollEventThrottle={16}
                 showsVerticalScrollIndicator={false}
                 style={styles.threadList}
+                ListHeaderComponent={
+                  <>
+                    <J3OpsSummaryBanner
+                      threads={launchingThreads}
+                      selectedEnvironmentId={options.selectedEnvironmentId}
+                      compact
+                    />
+                    {!isSearching ? (
+                      <MobileBotsSection
+                        environmentId={botsEnvironmentId}
+                        threads={launchingThreads}
+                        selectedThreadKey={selectedThreadKey}
+                        onSelectThread={handleSelectThread}
+                      />
+                    ) : null}
+                  </>
+                }
                 ListEmptyComponent={listEmpty}
               />
             </GestureDetector>
@@ -868,7 +917,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
           overflow: "hidden",
         }}
       >
-        {listItems.length === 0 ? (
+        {listItems.length === 0 && (isSearching || bots.length === 0) ? (
           <View className="flex-1 items-center justify-center">{listEmpty}</View>
         ) : (
           <SwipeableScrollGateProvider enabled={swipeEnabled}>
@@ -901,6 +950,23 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
                 scrollEventThrottle={16}
                 showsVerticalScrollIndicator={false}
                 style={styles.threadList}
+                ListHeaderComponent={
+                  <>
+                    <J3OpsSummaryBanner
+                      threads={launchingThreads}
+                      selectedEnvironmentId={options.selectedEnvironmentId}
+                      compact
+                    />
+                    {!isSearching ? (
+                      <MobileBotsSection
+                        environmentId={botsEnvironmentId}
+                        threads={launchingThreads}
+                        selectedThreadKey={selectedThreadKey}
+                        onSelectThread={handleSelectThread}
+                      />
+                    ) : null}
+                  </>
+                }
                 ListEmptyComponent={listEmpty}
               />
             </GestureDetector>

@@ -228,11 +228,22 @@ export const extractAntigravityElicitationForm: NonNullable<
   });
   return {
     questions,
-    respond: (answers) => {
-      // Typed text and attachment references (appended to the selection) go to `qN_other`.
+    respond: (answers, answerNotes) => {
+      // Typed text, notes, and attachment references (appended to the selection) go to `qN_other`.
       const prepared: Record<string, unknown> = { ...answers };
       for (const [id, values] of multiSelectValues) {
-        const answer = answers[id];
+        const noted = answerNotes && Object.hasOwn(answerNotes, id) ? answerNotes[id] : undefined;
+        const notedSelected = Array.isArray(noted?.answer)
+          ? noted.answer.filter(
+              (item): item is string => typeof item === "string" && values.has(item),
+            )
+          : [];
+        if (noted !== undefined && notedSelected.length > 0) {
+          prepared[id] = notedSelected;
+          prepared[`${id}_other`] = noted.note;
+          continue;
+        }
+        const answer = Object.hasOwn(answers, id) ? answers[id] : undefined;
         const extra =
           typeof answer === "string"
             ? [answer]
@@ -244,7 +255,7 @@ export const extractAntigravityElicitationForm: NonNullable<
         prepared[id] = selected.length > 0 ? selected : undefined;
         prepared[`${id}_other`] = extra.join("\n");
       }
-      const content = form.content(prepared);
+      const content = form.content(prepared, answerNotes);
       return content === undefined ? { action: "cancel" } : { action: "accept", content };
     },
   };

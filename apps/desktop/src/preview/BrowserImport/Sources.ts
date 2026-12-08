@@ -1,3 +1,5 @@
+// @effect-diagnostics nodeBuiltinImport:off - T3 Code のパーティション名は、scope の sha256 から同期的に作る。
+import * as NodeCrypto from "node:crypto";
 import type { BrowserImportSourceId, BrowserImportSourceProfile } from "@t3tools/contracts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -9,6 +11,9 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import * as SqlClient from "effect/sql/SqlClient";
+import { msg } from "gt-i18n";
+
+import { m } from "../../i18n/messages.ts";
 
 export type BrowserImportEngine = "chromium" | "firefox" | "safari";
 
@@ -20,6 +25,8 @@ export interface BrowserImportPathContext {
   readonly linuxChromeConfigHome: string;
   readonly appData: string | undefined;
   readonly localAppData: string | undefined;
+  /** T3 Code（フォーク元）のデスクトップの userData。製品版だけを見る。 */
+  readonly t3CodeUserData: string | undefined;
 }
 
 export interface BrowserImportSourceDefinition {
@@ -155,6 +162,16 @@ export const BROWSER_IMPORT_SOURCES: ReadonlyArray<BrowserImportSourceDefinition
     // Helium retains Chromium's libsecret application name on Linux.
     linuxSecretApplication: "chromium",
   }),
+  {
+    id: "t3code",
+    name: "T3 Code",
+    engine: "chromium",
+    // macOS と Linux の鍵は Keychain / Secret Service に「アプリ名 + Safe Storage」で入るが、
+    // T3 Code のアプリ名は配布の種類で変わる（"T3 Code (Beta)" など）ため、確かめられる Windows だけにする。
+    platforms: ["win32"],
+    userDataDirectory: (context) =>
+      context.platform === "win32" ? context.t3CodeUserData : undefined,
+  },
   {
     id: "safari",
     name: "Safari",
@@ -313,6 +330,10 @@ export const sourcePathContext = Effect.gen(function* () {
   const linuxConfigHome =
     xdgConfigHome && path.isAbsolute(xdgConfigHome) ? xdgConfigHome : path.join(home, ".config");
   const chromeConfigHome = environment.CHROME_CONFIG_HOME;
+  const appData = environment.APPDATA;
+  // 製品版だけを見る。開発版は状態のフォルダーが別で、既定のプロファイルを見分けられない。
+  const t3CodeUserData =
+    platform === "win32" && appData ? path.join(appData, "t3code-v2") : undefined;
   return {
     path,
     platform,
@@ -320,8 +341,9 @@ export const sourcePathContext = Effect.gen(function* () {
     linuxConfigHome,
     linuxChromeConfigHome:
       chromeConfigHome && path.isAbsolute(chromeConfigHome) ? chromeConfigHome : linuxConfigHome,
-    appData: environment.APPDATA,
+    appData,
     localAppData: environment.LOCALAPPDATA,
+    t3CodeUserData,
   } satisfies BrowserImportPathContext;
 });
 
@@ -444,6 +466,100 @@ const listSafariProfiles = Effect.fnUntraced(function* (
   return profiles;
 });
 
+/** T3 Code のアプリ内ブラウザは Electron のパーティションごとに cookie を持つ。 */
+const T3CODE_PARTITION_PREFIX = "t3code-preview-";
+const T3CODE_PROFILE_PARTITION_MARKER = "profile-";
+const T3CODE_HOME_DIRNAME = ".t3";
+
+/** T3 Code の BrowserSession.getPartition と同じく、scope の sha256 の先頭 20 桁を使う。 */
+// T3 Code は、ハッシュの前に `\` と対になっていないサロゲートを置き換える。UUID の形の id では差が出ないので省いている。
+export const t3CodePartitionHash = (scope: string): string =>
+  NodeCrypto.createHash("sha256").update(scope).digest("hex").slice(0, 20);
+
+/** 既定以外のプロファイルは、T3 Code の resolvePartitionScope と同じく JSON の組を scope にする。 */
+const t3CodeProfilePartitionKey = (environmentId: string, profileId: string): string =>
+  `${T3CODE_PROFILE_PARTITION_MARKER}${t3CodePartitionHash(JSON.stringify([environmentId, profileId]))}`;
+
+const T3CodeClientSettings = Schema.Struct({
+  browserProfiles: Schema.optional(
+    Schema.Array(Schema.Struct({ id: Schema.String, name: Schema.String })),
+  ),
+});
+const decodeT3CodeClientSettings = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(T3CodeClientSettings),
+);
+
+// パーティション名はハッシュだけなので、分かっている scope から計算して突き合わせ、名前を当てる。
+const listT3CodeProfiles = Effect.fnUntraced(function* (
+  definition: BrowserImportSourceDefinition,
+  context: BrowserImportPathContext,
+  root: string,
+) {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const userdata = context.path.join(context.home, T3CODE_HOME_DIRNAME, "userdata");
+  const environmentId = yield* fileSystem
+    .readFileString(context.path.join(userdata, "environment-id"))
+    .pipe(
+      Effect.map((text) => text.trim()),
+      Effect.orElseSucceed(() => ""),
+    );
+  const customProfiles = yield* fileSystem
+    .readFileString(context.path.join(userdata, "client-settings.json"))
+    .pipe(
+      Effect.flatMap(decodeT3CodeClientSettings),
+      Effect.map((settings) => settings.browserProfiles ?? []),
+      Effect.orElseSucceed(() => []),
+    );
+  const names = new Map<string, string>([
+    [
+      t3CodePartitionHash("shared"),
+      m(msg({ context: "Name of a T3 Code in-app browser profile to import from" })`Shared`),
+    ],
+  ]);
+  if (environmentId !== "") {
+    for (const profile of customProfiles) {
+      const name = profile.name.trim();
+      if (name === "") continue;
+      names.set(t3CodeProfilePartitionKey(environmentId, profile.id), name);
+    }
+  }
+  const defaultKey = environmentId === "" ? undefined : t3CodePartitionHash(environmentId);
+
+  const entries = yield* fileSystem
+    .readDirectory(context.path.join(root, "Partitions"))
+    .pipe(Effect.orElseSucceed(() => [] as ReadonlyArray<string>));
+  const profiles: Array<BrowserImportSourceProfile> = [];
+  for (const entry of [...entries].sort()) {
+    if (!entry.startsWith(T3CODE_PARTITION_PREFIX) || !isSafeProfileDirectory(entry)) continue;
+    const directory = context.path.join("Partitions", entry);
+    if ((yield* resolveCookieDatabase(definition, context, directory)) === undefined) continue;
+    const key = entry.slice(T3CODE_PARTITION_PREFIX.length);
+    if (key === defaultKey) {
+      profiles.unshift({
+        directory,
+        name: m(
+          msg({
+            context: "Name of a T3 Code in-app browser profile to import from",
+          })`Default profile`,
+        ),
+      });
+      continue;
+    }
+    profiles.push({
+      directory,
+      name:
+        names.get(key) ??
+        m(
+          msg({
+            context:
+              "Name of a T3 Code in-app browser profile whose name is unknown; id is a short code",
+          })`Profile ${{ id: key.replace(T3CODE_PROFILE_PARTITION_MARKER, "").slice(0, 8) }}`,
+        ),
+    });
+  }
+  return yield* withCookieCounts(definition, context, profiles);
+});
+
 const listSourceProfilesInDirectory = Effect.fnUntraced(function* (
   definition: BrowserImportSourceDefinition,
   context: BrowserImportPathContext,
@@ -454,6 +570,10 @@ const listSourceProfilesInDirectory = Effect.fnUntraced(function* (
 
   if (definition.engine === "safari") {
     return yield* listSafariProfiles(context, root);
+  }
+
+  if (definition.id === "t3code") {
+    return yield* listT3CodeProfiles(definition, context, root);
   }
 
   if (definition.engine === "firefox") {

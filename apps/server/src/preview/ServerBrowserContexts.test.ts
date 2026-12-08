@@ -137,10 +137,14 @@ describe("ServerBrowserContexts", () => {
       expect.objectContaining({ executablePath: "/test/chromium-launcher" }),
     );
     expect(launches.persistent).not.toHaveBeenCalled();
-    expect(browser.newContext).toHaveBeenCalledWith({
-      viewport: { width: 1280, height: 800 },
-      deviceScaleFactor: 2,
-    });
+    // The CI host's own locale rides along (there is no client-reported one in these tests),
+    // and that locale is environment-dependent, so this only asserts the options under test.
+    expect(browser.newContext).toHaveBeenCalledWith(
+      expect.objectContaining({
+        viewport: { width: 1280, height: 800 },
+        deviceScaleFactor: 2,
+      }),
+    );
     await pool.close();
     expect(browser.close).toHaveBeenCalledTimes(1);
     for (const context of browser.created) expect(context.close).toHaveBeenCalled();

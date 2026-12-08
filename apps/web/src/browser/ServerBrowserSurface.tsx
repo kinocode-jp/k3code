@@ -14,10 +14,12 @@ import {
   type PreviewStreamSelectMenu,
   type PreviewStreamViewport,
   previewStreamHostSetupMessage,
+  previewStreamInstallingMessage,
 } from "@t3tools/client-runtime/preview/server-browser-stream";
 import type {
   EnvironmentId,
   PreviewStreamHostSetup,
+  PreviewStreamInstalling,
   PreviewViewportSetting,
 } from "@t3tools/contracts";
 import {
@@ -41,6 +43,7 @@ import { CommandBlock } from "~/components/CommandBlock";
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
 import { Menu, MenuPopup, MenuRadioGroup, MenuRadioItem } from "~/components/ui/menu";
+import { Spinner } from "~/components/ui/spinner";
 import { toastManager } from "~/components/ui/toast";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { useStableCallback } from "~/hooks/useStableCallback";
@@ -102,6 +105,7 @@ interface TouchGesture {
   readonly startY: number;
   lastX: number;
   lastY: number;
+  anchor: PagePoint | null;
   panning: boolean;
 }
 
@@ -266,6 +270,7 @@ export function ServerBrowserSurface(props: {
   );
   const access = usePreviewStreamAccess(environmentId, { retry: visible && !accessDenied });
   const [hostSetup, setHostSetup] = useState<PreviewStreamHostSetup | null>(null);
+  const [installing, setInstalling] = useState<PreviewStreamInstalling | null>(null);
   const pendingMoveRef = useRef<MouseInput | null>(null);
   const pendingWheelRef = useRef<WheelInput | null>(null);
   const inputFrameRef = useRef<number | null>(null);
@@ -583,6 +588,7 @@ export function ServerBrowserSurface(props: {
         onConnectedChange: (connected) => {
           connectedRef.current = connected;
           if (connected) {
+            setInstalling(null);
             syncNoFrameTimer(getDocumentHidden());
             return;
           }
@@ -594,6 +600,7 @@ export function ServerBrowserSurface(props: {
           clearInput();
         },
         onHostSetup: setHostSetup,
+        onInstalling: setInstalling,
         onUnauthorized: () => {
           const refusals = ++unauthorizedRef.current;
           if (refusals >= MAX_UNAUTHORIZED_REFUSALS) {
@@ -694,6 +701,7 @@ export function ServerBrowserSurface(props: {
           startY: clientY,
           lastX: clientX,
           lastY: clientY,
+          anchor: point ?? pagePoint(clientX, clientY, true),
           panning: false,
         };
         const last = lastProbeRef.current;
@@ -722,13 +730,17 @@ export function ServerBrowserSurface(props: {
         )
           return;
         touch.panning = true;
-        if (point)
+        // Anchor wheel events at the touch origin so the same container scrolls and the server coalesces bursts.
+        const anchor = touch.anchor ?? point;
+        if (anchor) {
+          if (!touch.anchor) touch.anchor = anchor;
           queueWheel(
-            point,
-            (touch.lastX - clientX) * point.scale,
-            (touch.lastY - clientY) * point.scale,
+            anchor,
+            (touch.lastX - clientX) * anchor.scale,
+            (touch.lastY - clientY) * anchor.scale,
             0,
           );
+        }
         touch.lastX = clientX;
         touch.lastY = clientY;
         return;
@@ -737,6 +749,7 @@ export function ServerBrowserSurface(props: {
       const probe = probeRef.current;
       if (touch.panning) {
         probeRef.current = null;
+        flushInput();
         return;
       }
       if (!point) return;
@@ -1169,6 +1182,14 @@ export function ServerBrowserSurface(props: {
           </div>
         ) : null}
       </div>
+      {visible && installing && !hostSetup ? (
+        <div className="visible absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 bg-background p-4 text-center">
+          <Spinner size="lg" tone="muted" />
+          <p role="status" className="max-w-sm text-sm text-muted-foreground">
+            {previewStreamInstallingMessage(installing, resolve)}
+          </p>
+        </div>
+      ) : null}
       {visible && hostSetup ? (
         <div className="visible absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 bg-background p-4 text-center">
           <p role="alert" className="max-w-sm text-sm text-muted-foreground">

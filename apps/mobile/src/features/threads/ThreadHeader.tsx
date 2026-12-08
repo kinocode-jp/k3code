@@ -1,3 +1,5 @@
+import { useNavigation } from "@react-navigation/native";
+import type { ProjectId } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react-native";
 import { useAtomValue } from "@effect/atom-react";
 import { AuthOrchestrationOperateScope, EnvironmentId } from "@t3tools/contracts";
@@ -16,6 +18,7 @@ import {
   useAdaptiveWorkspaceLayout,
   useWorkspacePaneState,
 } from "../layout/AdaptiveWorkspaceLayout";
+import { useBotOfProject } from "../bots/useBots";
 import type { ThreadInspectorMode } from "./thread-inspector-navigation";
 import { useWorkspaceBackNavigation } from "../layout/workspace/useAndroidWorkspaceNavigation";
 import {
@@ -34,6 +37,9 @@ export function ThreadHeader(props: {
   readonly cwd: string | null;
   readonly inspectorMode: ThreadInspectorMode | null;
   readonly onOpenFilesInspector: () => void;
+  /** The thread's place, so a bot's conversation can open that bot's settings from its header. */
+  readonly environmentId?: EnvironmentId;
+  readonly projectId?: ProjectId;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -46,19 +52,37 @@ export function ThreadHeader(props: {
   const serverConfig = useAtomValue(serverEnvironment.configValueAtom(environmentId));
   const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const openInEditor = useAtomCommand(shellEnvironment.openInEditor, { reportFailure: false });
+  const navigation = useNavigation();
+  const bot = useBotOfProject(props.environmentId ?? null, props.projectId ?? null);
   const filesVisible = props.inspectorMode === "files" && panes.auxiliaryPaneVisible;
-  const actions: AppBarAction[] = props.hasThreadCwd
-    ? [
-        {
-          accessibilityLabel: filesVisible ? gt`Close files` : gt`Open files`,
-          icon: "folder",
-          selected: filesVisible,
-          disabled: !props.gitControls.canOpenFiles,
-          separateBackground: false,
-          onPress: filesVisible ? toggleAuxiliaryPane : props.onOpenFilesInspector,
-        },
-      ]
-    : [];
+  const actions: AppBarAction[] = [
+    ...(bot === null || props.environmentId === undefined
+      ? []
+      : [
+          {
+            accessibilityLabel: gt`Bot settings`,
+            icon: "person.crop.circle" as const,
+            separateBackground: false,
+            onPress: () =>
+              navigation.navigate("SettingsBot", {
+                environmentId: props.environmentId as EnvironmentId,
+                botId: bot.id,
+              }),
+          },
+        ]),
+    ...(props.hasThreadCwd
+      ? [
+          {
+            accessibilityLabel: filesVisible ? gt`Close files` : gt`Open files`,
+            icon: "folder" as const,
+            selected: filesVisible,
+            disabled: !props.gitControls.canOpenFiles,
+            separateBackground: false,
+            onPress: filesVisible ? toggleAuxiliaryPane : props.onOpenFilesInspector,
+          },
+        ]
+      : []),
+  ];
   if (props.cwd && serverConfig?.availableEditors.includes("devin")) {
     actions.push({
       accessibilityLabel: gt`Open in ${{ editor: "Devin" }}`,

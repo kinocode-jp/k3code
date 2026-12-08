@@ -80,6 +80,12 @@ const PREVIEW_FORWARDED_COMMANDS = [
   "preview.zoomOut",
   "preview.resetZoom",
   "preview.find",
+  "pane.splitHorizontal",
+  "pane.splitVertical",
+  "pane.close",
+  "pane.focusNext",
+  "pane.focusPrevious",
+  "pane.equalize",
 ] as const;
 
 const isGlobalPullRequests = (ref: ScopedThreadRef) =>

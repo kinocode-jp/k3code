@@ -299,3 +299,50 @@ it("runs right panel commands from inside a side chat pane, but not thread comma
 
   expect(ran).toEqual(["toggle", "close", "toggle"]);
 });
+
+function EscapeChat(props: { threadFindActive: boolean; showDialog?: boolean; events: string[] }) {
+  useChatShortcuts({
+    enabled: true,
+    keybindings: [],
+    scriptKeybindings: [],
+    getShortcutContext: () => shortcutContext,
+    threadFindActive: props.threadFindActive,
+    composerRef: { current: null },
+    branchToolbarRef: { current: null },
+    closeThreadFind: () => {
+      props.events.push("close-find");
+    },
+    onEscape: () => {
+      props.events.push("escape");
+      return true;
+    },
+    commands: {},
+    fallback: () => undefined,
+  });
+  return (
+    <div>
+      <textarea aria-label="Composer" />
+      {props.showDialog ? <div role="dialog" aria-label="Confirm" /> : null}
+    </div>
+  );
+}
+
+it("routes Escape to thread find before onEscape, and yields to open dialogs", async () => {
+  const events: string[] = [];
+  await using screen = await render(
+    <EscapeChat threadFindActive={true} showDialog={false} events={events} />,
+    options,
+  );
+  await userEvent.click(screen.getByLabelText("Composer"));
+
+  await userEvent.keyboard("{Escape}");
+  expect(events).toEqual(["close-find"]);
+
+  await screen.rerender(<EscapeChat threadFindActive={false} showDialog={true} events={events} />);
+  await userEvent.keyboard("{Escape}");
+  expect(events).toEqual(["close-find"]);
+
+  await screen.rerender(<EscapeChat threadFindActive={false} showDialog={false} events={events} />);
+  await userEvent.keyboard("{Escape}");
+  expect(events).toEqual(["close-find", "escape"]);
+});

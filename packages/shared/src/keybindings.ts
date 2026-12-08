@@ -60,6 +60,11 @@ type WhenToken =
 
 export const DEFAULT_KEYBINDINGS: ReadonlyArray<KeybindingRule> = [
   { key: "mod+b", command: "sidebar.toggle" },
+  { key: "mod+\\", command: "pane.splitHorizontal", when: "!terminalFocus" },
+  { key: "mod+shift+\\", command: "pane.splitVertical", when: "!terminalFocus" },
+  { key: "mod+shift+w", command: "pane.close", when: "!terminalFocus" },
+  { key: "mod+alt+]", command: "pane.focusNext", when: "!terminalFocus" },
+  { key: "mod+alt+[", command: "pane.focusPrevious", when: "!terminalFocus" },
   { key: "f6", command: "workspace.focusNext" },
   { key: "shift+f6", command: "workspace.focusPrevious" },
   // Some browsers keep plain F6 for their own toolbars; mod+F6 reaches the page in all of them.

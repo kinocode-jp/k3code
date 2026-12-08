@@ -12,6 +12,7 @@ import { cn } from "~/lib/utils";
 import { requestWorkspaceContentFocus } from "~/lib/workspaceFocus";
 
 import type { ThreadPanelPresentation } from "../../rightPanelLayout";
+import { PaneSplitControls } from "../../panes/PaneSplitControls";
 import { PopoverCreateHandle, PopoverTrigger } from "../ui/popover";
 import { useMobileSidebarSheetMounted } from "../ui/sidebar";
 import { Toggle } from "../ui/toggle";
@@ -25,6 +26,7 @@ export interface PanelLayoutControlsProps {
   showThreadPanelControl?: boolean;
   showTerminalControl?: boolean;
   showRightPanelControl?: boolean;
+  showPaneSplitControls?: boolean;
   terminalAvailable: boolean;
   terminalOpen: boolean;
   terminalShortcutLabel: string | null;
@@ -45,6 +47,7 @@ export const PanelLayoutControls = memo(function PanelLayoutControls({
   showThreadPanelControl = true,
   showTerminalControl = true,
   showRightPanelControl = true,
+  showPaneSplitControls = true,
   terminalAvailable,
   terminalOpen,
   terminalShortcutLabel,
@@ -163,6 +166,7 @@ export const PanelLayoutControls = memo(function PanelLayoutControls({
           </Toggle>
         </SharedTooltipTrigger>
       ) : null}
+      {showPaneSplitControls ? <PaneSplitControls /> : null}
     </div>
   );
 });
@@ -214,7 +218,12 @@ export function ThreadPanelHeaderControl(props: PanelLayoutControlsProps) {
       )}
       data-workspace-titlebar-controls
     >
-      <PanelLayoutControls {...props} showTerminalControl={false} showRightPanelControl={false} />
+      <PanelLayoutControls
+        {...props}
+        showTerminalControl={false}
+        showRightPanelControl={false}
+        showPaneSplitControls={false}
+      />
     </div>
   );
 }
@@ -225,11 +234,14 @@ export function WorkspaceTitlebarControls(props: {
   readonly rightPanelOpen: boolean;
   readonly animationsActive: boolean;
   readonly maximized: boolean;
+  readonly anchoredToPane?: boolean;
+  readonly reserveNativeWindowControlsInset?: boolean;
   readonly onToggleMaximized: () => void;
   readonly maximizeShortcutLabel: string | null;
   readonly children: ReactNode;
 }) {
   const { rightPanelOpen, maximized } = props;
+  const anchoredToPane = props.anchoredToPane === true;
   const controlsRef = useRef<HTMLDivElement | null>(null);
   const previous = useRef({ rightPanelOpen, maximized });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- starts the toggle's slide before the commit that swapped it in paints; the animation is cancelled on change or unmount.
@@ -238,7 +250,8 @@ export function WorkspaceTitlebarControls(props: {
     previous.current = { rightPanelOpen, maximized };
     if (!wasOpen || rightPanelOpen || wasMaximized) return;
     const toggle = controlsRef.current?.querySelector("[data-thread-panel-toggle]");
-    const panel = toggle?.ownerDocument.querySelector("[data-preview-panel-mode='inline']");
+    const panelScope = anchoredToPane ? toggle?.closest("[data-pane-id]") : toggle?.ownerDocument;
+    const panel = panelScope?.querySelector("[data-preview-panel-mode='inline']");
     const timing = panel?.getAnimations()[0]?.effect?.getTiming();
     if (!toggle || !panel || !timing) return;
     // The header's toggle was just removed, so slide this one in from where it sat.
@@ -249,14 +262,17 @@ export function WorkspaceTitlebarControls(props: {
       { ...timing, easing: getComputedStyle(panel).transitionTimingFunction },
     );
     return () => animation.cancel();
-  }, [rightPanelOpen, maximized]);
+  }, [anchoredToPane, rightPanelOpen, maximized]);
 
   const mobileSidebarSheetMounted = useMobileSidebarSheetMounted();
+  const reserveNativeInset = props.reserveNativeWindowControlsInset !== false;
   return (
     <div
       ref={controlsRef}
       className={cn(
-        "pointer-events-none fixed top-[var(--workspace-controls-top)] right-[var(--workspace-controls-right)] z-50 mr-px flex h-[var(--workspace-topbar-height)] items-center gap-1 [-webkit-app-region:no-drag]",
+        "pointer-events-none z-50 mr-px flex h-[var(--workspace-topbar-height)] items-center gap-1 [-webkit-app-region:no-drag]",
+        anchoredToPane ? "absolute top-0" : "fixed top-[var(--workspace-controls-top)]",
+        reserveNativeInset ? "right-[var(--workspace-controls-right)]" : "right-3",
         mobileSidebarSheetMounted && "hidden",
       )}
       data-workspace-titlebar-controls

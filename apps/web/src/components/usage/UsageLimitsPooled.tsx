@@ -43,7 +43,6 @@ import {
   collectExternalUsageLinks,
   collectLimitNotices,
   cursorUsageWindowDetails,
-  formatDuration,
   formatResetsIn,
   resetCreditChoices,
 } from "@t3tools/shared/usageLimitsCopy";
@@ -633,7 +632,7 @@ function PoolWindowCard({
               <span className="font-medium text-foreground">
                 ↻ +<Var>{nextRefill.restoresPercent}</Var>%
               </span>{" "}
-              in <Var>{formatDuration(nextRefill.at - now, m)}</Var>
+              <Var>{formatResetsIn(nextRefill.member.window, now, m, "in")}</Var>
             </T>
           </span>
         ) : null}

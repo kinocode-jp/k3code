@@ -1,8 +1,13 @@
+import { useAtomValue } from "@effect/atom-react";
+import { AsyncResult } from "effect/reactivity";
 import { msg, T, useGT, useMessages, Var, type Msg } from "gt-react-native";
 import { useNavigation } from "@react-navigation/native";
 import { SettingsRow } from "./components/SettingsRow";
-import { AuthSettingsWriteScope } from "@t3tools/contracts";
+import { AuthSettingsWriteScope, type EnvironmentId } from "@t3tools/contracts";
 import { readEnvironmentScope, useEnvironmentsWithScope } from "../../state/session";
+import { useEnvironments } from "../../state/environments";
+import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
+import { useAtomCommand } from "../../state/use-atom-command";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import { AppText as Text } from "../../components/ui/AppText";
 import {
@@ -26,6 +31,7 @@ import { SettingsScreen } from "./components/SettingsScreen";
 import { useSettingsEnvironmentMenu } from "./components/SettingsEnvironmentFilterHeader";
 import { BranchNamingSettings } from "./components/BranchNamingSettings";
 import { DatabaseStorageNotice } from "./components/DatabaseStorageNotice";
+import { ThreadHistoryTrimSection } from "./components/ThreadHistoryTrimSection";
 import { ListChoiceRow as SettingsChoiceRow } from "../../components/ui/ListChoiceRow";
 import { SettingsSection } from "./components/SettingsSection";
 import { SettingsSwitchRow } from "./components/SettingsSwitchRow";
@@ -43,8 +49,10 @@ import {
   type ScopedMobileSettingsTarget,
 } from "./settings-scoped-server";
 import { PullRequestGlyph } from "../pull-requests/pullRequestGlyphs";
+import { resolveDefaultThreadEnvironmentId } from "@t3tools/client-runtime/state/project-grouping";
 import { AutoSettleSettingsRows } from "./ThreadSettingsSections";
 import { supportsSharedSettingsSync } from "@t3tools/client-runtime/state/shared-settings";
+import { computerUseEnvironment, useComputerUseState } from "../../state/computerUse";
 
 type SettingsPage = "threads" | "source-control" | "worktrees" | "maintenance";
 
@@ -62,6 +70,7 @@ const PAGE_PROJECT_KEYS: Record<SettingsPage, readonly ProjectScopedServerSettin
     "responseStreamingMode",
     "enableAgentBrowserAccess",
     "sidebarAutoSettleOnMerge",
+    "sidebarAutoSettleOnClose",
     "sidebarAutoSettleAfterDays",
   ],
   "source-control": ["defaultAutoPull", "removeAgentCreditsOnMerge"],
@@ -144,9 +153,14 @@ const STREAMING_CHOICES: ReadonlyArray<{
 // Only servers with thread auto-settlement store these, so other targets get the rest of a patch.
 const AUTO_SETTLE_SETTING_KEYS: ReadonlySet<string> = new Set([
   "sidebarAutoSettleOnMerge",
+  "sidebarAutoSettleOnClose",
   "sidebarAutoSettleAfterDays",
   "autoResumeLimitedThreads",
   "snoozeLimitedThreads",
+  "providerFallbackOnError",
+  "providerFallbackChain",
+  "providerFallbackErrorClasses",
+  "providerFallbackMaxAttempts",
 ]);
 
 function planServerSettingsWrites(
@@ -165,6 +179,113 @@ function planServerSettingsWrites(
       ? planMobileScopedSettingsPatch(others, projectSelected, othersPatch)
       : []),
   ];
+}
+
+function MobileDesktopAutomationSection(props: {
+  readonly environmentId: EnvironmentId | null;
+  readonly disabled: boolean;
+  readonly managedSubtitle: string;
+}) {
+  const gt = useGT();
+  const { state, loaded, error } = useComputerUseState(props.environmentId);
+  const setEnabledCmd = useAtomCommand(computerUseEnvironment.setEnabled, {
+    label: "toggle desktop automation",
+    reportFailure: false,
+  });
+  const uninstallCmd = useAtomCommand(computerUseEnvironment.uninstall, {
+    label: "remove cua-driver",
+    reportFailure: false,
+  });
+  const [busyAction, setBusyAction] = useState<"enable" | "disable" | "uninstall" | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+
+  if (props.environmentId === null) {
+    return (
+      <SettingsSection title={gt`Desktop automation`}>
+        <SettingsRow
+          icon="desktopcomputer"
+          label={gt`Desktop automation`}
+          value={gt`Select a single environment to configure desktop automation.`}
+          valuePosition="below"
+        />
+      </SettingsSection>
+    );
+  }
+
+  const isBusy = busyAction !== null || state.installState === "installing";
+  const subtitle =
+    actionError ??
+    (error !== null && !loaded
+      ? error
+      : !state.supported && loaded
+        ? gt`Desktop automation is not supported on this host OS.`
+        : state.installState === "installing" ||
+            (busyAction === "enable" && state.installState !== "installed")
+          ? gt`Downloading cua-driver…`
+          : state.lastError
+            ? state.lastError
+            : state.permissions?.guidance
+              ? state.permissions.guidance
+              : props.managedSubtitle);
+
+  const toggle = async (checked: boolean) => {
+    const envId = props.environmentId;
+    if (envId === null) return;
+    setBusyAction(checked ? "enable" : "disable");
+    setActionError(null);
+    const result = await setEnabledCmd({
+      environmentId: envId,
+      input: { enabled: checked },
+    }).finally(() => {
+      setBusyAction(null);
+    });
+    if (result._tag === "Failure") {
+      setActionError(
+        checked
+          ? gt`Could not enable Desktop Automation.`
+          : gt`Could not disable Desktop Automation.`,
+      );
+    }
+  };
+
+  const remove = async () => {
+    const envId = props.environmentId;
+    if (envId === null) return;
+    setBusyAction("uninstall");
+    setActionError(null);
+    const result = await uninstallCmd({
+      environmentId: envId,
+      input: {},
+    }).finally(() => {
+      setBusyAction(null);
+    });
+    if (result._tag === "Failure") {
+      setActionError(gt`Could not remove cua-driver.`);
+    }
+  };
+
+  return (
+    <SettingsSection title={gt`Desktop automation`}>
+      <SettingsSwitchRow
+        icon="desktopcomputer"
+        label={gt`Desktop automation`}
+        subtitle={subtitle}
+        value={state.enabled}
+        disabled={props.disabled || !loaded || !state.supported || isBusy}
+        onValueChange={(value) => void toggle(value)}
+      />
+      {state.installState === "installed" ? (
+        <SettingsRow
+          icon="trash"
+          label={gt`Remove cua-driver`}
+          value={gt`Uninstall the managed desktop automation binary from this host.`}
+          valuePosition="below"
+          disabled={props.disabled || isBusy}
+          onPress={() => void remove()}
+        />
+      ) : null}
+    </SettingsSection>
+  );
 }
 
 export function SettingsThreadsRouteScreen() {
@@ -190,6 +311,19 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
   const insets = useSafeAreaInsets();
   const navigation = useNavigation();
   const { selectedTargets, projectGroups, selectedProjectKey } = useSettingsEnvironmentFilter();
+  const { environments } = useEnvironments();
+  const preferencesResult = useAtomValue(mobilePreferencesAtom);
+  const defaultThreadEnvironmentId = resolveDefaultThreadEnvironmentId(
+    AsyncResult.isSuccess(preferencesResult)
+      ? preferencesResult.value.defaultThreadEnvironmentId
+      : null,
+    (environmentId) =>
+      environments.some((environment) => environment.environmentId === environmentId),
+  );
+  const savePreferences = useAtomCommand(saveMobilePreferences);
+  const setDefaultThreadEnvironmentId = (environmentId: EnvironmentId | null) => {
+    void savePreferences({ defaultThreadEnvironmentId: environmentId });
+  };
   const selectedProject = projectGroups.find((group) => group.key === selectedProjectKey);
   const writableEnvironments = useEnvironmentsWithScope(selectedTargets, AuthSettingsWriteScope);
   const projectSelected = selectedProjectKey !== null;
@@ -324,6 +458,26 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
             ) : null}
             {props.page === "threads" ? (
               <>
+                {!projectSelected && environments.length > 0 ? (
+                  <SettingsSection title={gt`Default environment`}>
+                    <SettingsChoiceRow
+                      label={gt`Automatic`}
+                      description={gt`Use your last used or primary environment.`}
+                      selected={defaultThreadEnvironmentId === null}
+                      separated={false}
+                      onPress={() => setDefaultThreadEnvironmentId(null)}
+                    />
+                    {environments.map((environment) => (
+                      <SettingsChoiceRow
+                        key={environment.environmentId}
+                        label={environment.label}
+                        selected={defaultThreadEnvironmentId === environment.environmentId}
+                        separated
+                        onPress={() => setDefaultThreadEnvironmentId(environment.environmentId)}
+                      />
+                    ))}
+                  </SettingsSection>
+                ) : null}
                 <SettingsSection
                   title={gt`Default workspace`}
                   footer={managed("defaultThreadEnvMode")}
@@ -407,6 +561,20 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                     onValueChange={(value) => write({ enableAgentBrowserAccess: value })}
                   />
                 </SettingsSection>
+                {projectSelected ? null : (
+                  <MobileDesktopAutomationSection
+                    environmentId={
+                      selectedTargets.length === 1
+                        ? (selectedTargets[0]?.environmentId ?? null)
+                        : null
+                    }
+                    disabled={disabledFor("enableComputerUse")}
+                    managedSubtitle={managedSubtitle(
+                      "enableComputerUse",
+                      gt`Allow agents to inspect and operate desktop apps in the background using cua-driver.`,
+                    )}
+                  />
+                )}
                 <AutoSettleSettingsRows write={write} pending={pendingWrites > 0} />
               </>
             ) : null}
@@ -525,6 +693,7 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                     )}
                   />
                 ) : null}
+                {!projectSelected ? <ThreadHistoryTrimSection targets={selectedTargets} /> : null}
                 {!projectSelected ? (
                   <SettingsSection title={gt`Manage environments`}>
                     {selectedTargets.map((target) => (

@@ -19,6 +19,10 @@ import { MessageSquareIcon } from "lucide-react";
 import { createContext, use, useState } from "react";
 import { useGT, useMessages } from "gt-react";
 
+import { useMediaQuery } from "../hooks/useMediaQuery";
+import { requestWorkspaceContentFocus } from "../lib/workspaceFocus";
+import { usePaneStore } from "../panes/paneStore";
+
 import {
   applyProviderInstanceSettings,
   deriveProviderInstanceEntries,
@@ -195,14 +199,22 @@ export function useCommandPaletteThreadItems(input: {
   const { activeThread, threadSearchQuery, hasInteractedWithResults = false } = input;
   const messages = useMessages();
   const navigate = useNavigate();
+  const isNarrowViewport = useMediaQuery("max-md");
+  const threads = useVisibleThreadShells();
   const messageSearch = useConnectedThreadSearch(threadSearchQuery);
   const visitThread = useAtomCommand(threadEnvironment.visit, { reportFailure: false });
   // Ranking is relative to when the palette opened, so rows do not reorder as time passes.
   const [now] = useState(() => Date.now());
   // Rows already shown keep their places when a slower environment answers.
   const [shownOrder, setShownOrder] = useState<ShownOrder | null>(null);
+  const threadByKey = new Map(
+    threads.map((thread) => [`thread:${thread.environmentId}:${thread.id}`, thread]),
+  );
   // Reads the query when picked, so the rows need not be rebuilt on every keystroke.
-  const runThread = useStableCallback(async (thread: SidebarThreadSummary) => {
+  const openThread = async (
+    thread: SidebarThreadSummary,
+    options?: { readonly focusContent?: boolean },
+  ) => {
     // A pick sends its open with the query, always, so the server records
     // it; the thread view then skips its own open. The open thread is no pick.
     const isOpen =
@@ -226,11 +238,22 @@ export function useCommandPaletteThreadItems(input: {
         },
       });
     }
+    const threadRef = scopeThreadRef(thread.environmentId, thread.id);
+    if (
+      !isNarrowViewport &&
+      usePaneStore.getState().focusOrFillEmptyPane({ kind: "server", threadRef }) &&
+      options?.focusContent !== false
+    ) {
+      requestWorkspaceContentFocus();
+    }
     await navigate({
       to: "/$environmentId/$threadId",
-      params: buildThreadRouteParams(scopeThreadRef(thread.environmentId, thread.id)),
+      params: buildThreadRouteParams(threadRef),
     });
-  });
+  };
+  const runThread = useStableCallback((thread: SidebarThreadSummary) =>
+    openThread(thread, { focusContent: true }),
+  );
   const threadItems = useThreadActionItems({ activeThread, runThread });
 
   const itemByValue = new Map(threadItems.map((item) => [item.value, item]));
@@ -244,7 +267,8 @@ export function useCommandPaletteThreadItems(input: {
     { withoutTitleMatches: true },
   ).flatMap((match) => {
     const item = itemForMatch(match);
-    if (!item) return [];
+    const matchedThread = threadByKey.get(`thread:${match.environmentId}:${match.threadId}`);
+    if (!item || !matchedThread) return [];
     // The snippet replaces the project line, so a message row is as tall as a title row.
     const { description: _description, ...rest } = item;
     return [
@@ -262,7 +286,7 @@ export function useCommandPaletteThreadItems(input: {
         },
         // Opens the thread with find on the word at the matched message, so it is in view.
         run: async () => {
-          await item.run();
+          await openThread(matchedThread, { focusContent: false });
           openThreadFindOnQuery(
             scopedThreadKey(scopeThreadRef(match.environmentId, match.threadId)),
             findForMessageMatch(match, messageSearch.query),

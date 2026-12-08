@@ -108,9 +108,22 @@ interface ChatShortcutsInput {
   readonly composerRef: ComposerHandleRef;
   readonly branchToolbarRef: { readonly current: BranchToolbarHandle | null };
   readonly closeThreadFind: () => void;
+  /** Runs on an unhandled Escape in this chat (after modals, menus, and thread find). */
+  readonly onEscape?: (event: KeyboardEvent) => boolean | void;
   readonly commands: ChatShortcutCommands;
   /** Handles commands not in `commands`, such as project scripts. */
   readonly fallback: (command: KeybindingCommand) => ChatShortcutHandler | undefined;
+}
+
+function isEscapeBlockedByOverlay(target: EventTarget | null): boolean {
+  if (
+    target instanceof Element &&
+    target.closest('[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]') !==
+      null
+  ) {
+    return true;
+  }
+  return document.querySelector('[role="dialog"], [role="alertdialog"]') !== null;
 }
 
 /**
@@ -204,23 +217,35 @@ export function useChatShortcuts(input: ChatShortcutsInput) {
     event.preventDefault();
     event.stopPropagation();
   });
-  const dismissFind = useEffectEvent((event: KeyboardEvent) => {
+  const handleEscape = useEffectEvent((event: KeyboardEvent) => {
     if (
+      !input.enabled ||
       event.key !== "Escape" ||
-      !input.threadFindActive ||
       event.defaultPrevented ||
       event.isComposing ||
       event.keyCode === 229 ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.altKey ||
+      event.shiftKey ||
+      event.repeat ||
       isCommandPaletteOpen() ||
       (sideChatOwnerFor(event.target) !== null) !== embedded
     )
       return;
     const context = input.getShortcutContext(event.target);
     if (context.terminalFocus || context.previewFocus || context.modelPickerOpen) return;
-    // The narrow right panel sheet closes on Escape and ignores defaultPrevented.
-    event.preventDefault();
-    event.stopPropagation();
-    input.closeThreadFind();
+    if (isEscapeBlockedByOverlay(event.target)) return;
+    if (input.threadFindActive) {
+      // The narrow right panel sheet closes on Escape and ignores defaultPrevented.
+      event.preventDefault();
+      event.stopPropagation();
+      input.closeThreadFind();
+      return;
+    }
+    if (input.onEscape?.(event) === true) {
+      event.preventDefault();
+    }
   });
   const handleSideChatShortcut = useEffectEvent((event: KeyboardEvent, pane: HTMLElement) => {
     if (event.defaultPrevented || isCommandPaletteOpen()) return;
@@ -266,7 +291,7 @@ export function useChatShortcuts(input: ChatShortcutsInput) {
     }
     const onKeyDownCapture = (event: KeyboardEvent) =>
       pane ? handleSideChatShortcut(event, pane) : handleShortcut(event);
-    const onKeyDown = (event: KeyboardEvent) => dismissFind(event);
+    const onKeyDown = (event: KeyboardEvent) => handleEscape(event);
     window.addEventListener("keydown", onKeyDownCapture, true);
     target.addEventListener("keydown", onKeyDown);
     return () => {

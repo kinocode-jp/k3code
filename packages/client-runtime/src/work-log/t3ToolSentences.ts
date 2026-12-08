@@ -598,103 +598,103 @@ const T3_TOOL_SENTENCES: ReadonlyMap<string, T3ToolSentence> = new Map<string, T
     },
   ],
   [
-    "Create\nCreating\nCreated\nT3 threads",
+    "Create\nCreating\nCreated\nK3 threads",
     {
       detail: ({ status }: { status: string }) =>
         msg`${select(
           { status },
           {
-            inProgress: "Creating T3 threads",
-            completed: "Created T3 threads",
-            failed: "Failed to create T3 threads",
-            declined: "Declined to create T3 threads",
-            stopped: "Stopped creating T3 threads",
-            other: "Creating T3 threads",
+            inProgress: "Creating K3 threads",
+            completed: "Created K3 threads",
+            failed: "Failed to create K3 threads",
+            declined: "Declined to create K3 threads",
+            stopped: "Stopped creating K3 threads",
+            other: "Creating K3 threads",
           },
         )}`,
     },
   ],
   [
-    "Start\nStarting\nStarted\na T3 thread",
+    "Start\nStarting\nStarted\na K3 thread",
     {
       detail: ({ status }: { status: string }) =>
         msg`${select(
           { status },
           {
-            inProgress: "Starting a T3 thread",
-            completed: "Started a T3 thread",
-            failed: "Failed to start a T3 thread",
-            declined: "Declined to start a T3 thread",
-            stopped: "Stopped starting a T3 thread",
-            other: "Starting a T3 thread",
+            inProgress: "Starting a K3 thread",
+            completed: "Started a K3 thread",
+            failed: "Failed to start a K3 thread",
+            declined: "Declined to start a K3 thread",
+            stopped: "Stopped starting a K3 thread",
+            other: "Starting a K3 thread",
           },
         )}`,
     },
   ],
   [
-    "List\nListing\nListed\nT3 threads",
+    "List\nListing\nListed\nK3 threads",
     {
       detail: ({ status }: { status: string }) =>
         msg`${select(
           { status },
           {
-            inProgress: "Listing T3 threads",
-            completed: "Listed T3 threads",
-            failed: "Failed to list T3 threads",
-            declined: "Declined to list T3 threads",
-            stopped: "Stopped listing T3 threads",
-            other: "Listing T3 threads",
+            inProgress: "Listing K3 threads",
+            completed: "Listed K3 threads",
+            failed: "Failed to list K3 threads",
+            declined: "Declined to list K3 threads",
+            stopped: "Stopped listing K3 threads",
+            other: "Listing K3 threads",
           },
         )}`,
     },
   ],
   [
-    "Read\nReading\nRead\na T3 thread",
+    "Read\nReading\nRead\na K3 thread",
     {
       detail: ({ status }: { status: string }) =>
         msg`${select(
           { status },
           {
-            inProgress: "Reading a T3 thread",
-            completed: "Read a T3 thread",
-            failed: "Failed to read a T3 thread",
-            declined: "Declined to read a T3 thread",
-            stopped: "Stopped reading a T3 thread",
-            other: "Reading a T3 thread",
+            inProgress: "Reading a K3 thread",
+            completed: "Read a K3 thread",
+            failed: "Failed to read a K3 thread",
+            declined: "Declined to read a K3 thread",
+            stopped: "Stopped reading a K3 thread",
+            other: "Reading a K3 thread",
           },
         )}`,
     },
   ],
   [
-    "Send\nSending\nSent\nto a T3 thread",
+    "Send\nSending\nSent\nto a K3 thread",
     {
       detail: ({ status }: { status: string }) =>
         msg`${select(
           { status },
           {
-            inProgress: "Sending to a T3 thread",
-            completed: "Sent to a T3 thread",
-            failed: "Failed to send to a T3 thread",
-            declined: "Declined to send to a T3 thread",
-            stopped: "Stopped sending to a T3 thread",
-            other: "Sending to a T3 thread",
+            inProgress: "Sending to a K3 thread",
+            completed: "Sent to a K3 thread",
+            failed: "Failed to send to a K3 thread",
+            declined: "Declined to send to a K3 thread",
+            stopped: "Stopped sending to a K3 thread",
+            other: "Sending to a K3 thread",
           },
         )}`,
     },
   ],
   [
-    "Wait\nWaiting\nWaited\nfor a T3 thread",
+    "Wait\nWaiting\nWaited\nfor a K3 thread",
     {
       detail: ({ status }: { status: string }) =>
         msg`${select(
           { status },
           {
-            inProgress: "Waiting for a T3 thread",
-            completed: "Waited for a T3 thread",
-            failed: "Failed to wait for a T3 thread",
-            declined: "Declined to wait for a T3 thread",
-            stopped: "Stopped waiting for a T3 thread",
-            other: "Waiting for a T3 thread",
+            inProgress: "Waiting for a K3 thread",
+            completed: "Waited for a K3 thread",
+            failed: "Failed to wait for a K3 thread",
+            declined: "Declined to wait for a K3 thread",
+            stopped: "Stopped waiting for a K3 thread",
+            other: "Waiting for a K3 thread",
           },
         )}`,
     },
@@ -734,18 +734,18 @@ const T3_TOOL_SENTENCES: ReadonlyMap<string, T3ToolSentence> = new Map<string, T
     },
   ],
   [
-    "Interrupt\nInterrupting\nRequested an interrupt of\na T3 thread",
+    "Interrupt\nInterrupting\nRequested an interrupt of\na K3 thread",
     {
       detail: ({ status }: { status: string }) =>
         msg`${select(
           { status },
           {
-            inProgress: "Interrupting a T3 thread",
-            completed: "Requested an interrupt of a T3 thread",
-            failed: "Failed to interrupt a T3 thread",
-            declined: "Declined to interrupt a T3 thread",
-            stopped: "Stopped interrupting a T3 thread",
-            other: "Interrupting a T3 thread",
+            inProgress: "Interrupting a K3 thread",
+            completed: "Requested an interrupt of a K3 thread",
+            failed: "Failed to interrupt a K3 thread",
+            declined: "Declined to interrupt a K3 thread",
+            stopped: "Stopped interrupting a K3 thread",
+            other: "Interrupting a K3 thread",
           },
         )}`,
     },
@@ -1533,18 +1533,18 @@ const T3_TOOL_SENTENCES: ReadonlyMap<string, T3ToolSentence> = new Map<string, T
     },
   ],
   [
-    "Update\nUpdating\nUpdated\nT3 thread metadata",
+    "Update\nUpdating\nUpdated\nK3 thread metadata",
     {
       detail: ({ status }: { status: string }) =>
         msg`${select(
           { status },
           {
-            inProgress: "Updating T3 thread metadata",
-            completed: "Updated T3 thread metadata",
-            failed: "Failed to update T3 thread metadata",
-            declined: "Declined to update T3 thread metadata",
-            stopped: "Stopped updating T3 thread metadata",
-            other: "Updating T3 thread metadata",
+            inProgress: "Updating K3 thread metadata",
+            completed: "Updated K3 thread metadata",
+            failed: "Failed to update K3 thread metadata",
+            declined: "Declined to update K3 thread metadata",
+            stopped: "Stopped updating K3 thread metadata",
+            other: "Updating K3 thread metadata",
           },
         )}`,
     },
@@ -1970,6 +1970,40 @@ const T3_TOOL_SENTENCES: ReadonlyMap<string, T3ToolSentence> = new Map<string, T
             declined: "Declined to render an HTML page",
             stopped: "Stopped rendering an HTML page",
             other: "Rendering an HTML page",
+          },
+        )}`,
+    },
+  ],
+  [
+    "Ask\nAsking\nAsked\nto move this thread to another environment",
+    {
+      detail: ({ status }: { status: string }) =>
+        msg`${select(
+          { status },
+          {
+            inProgress: "Asking to move this thread to another environment",
+            completed: "Asked to move this thread to another environment",
+            failed: "Failed to ask to move this thread to another environment",
+            declined: "Declined to ask to move this thread to another environment",
+            stopped: "Stopped asking to move this thread to another environment",
+            other: "Asking to move this thread to another environment",
+          },
+        )}`,
+    },
+  ],
+  [
+    "Import\nImporting\nImported\na thread from another environment",
+    {
+      detail: ({ status }: { status: string }) =>
+        msg`${select(
+          { status },
+          {
+            inProgress: "Importing a thread from another environment",
+            completed: "Imported a thread from another environment",
+            failed: "Failed to import a thread from another environment",
+            declined: "Declined to import a thread from another environment",
+            stopped: "Stopped importing a thread from another environment",
+            other: "Importing a thread from another environment",
           },
         )}`,
     },

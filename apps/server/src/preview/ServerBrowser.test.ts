@@ -16,6 +16,7 @@ import {
   type PreviewAutomationResizeResult,
   type PreviewAutomationSnapshot,
   type PreviewAutomationStatus,
+  type PreviewViewportSetting,
 } from "@t3tools/contracts";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -34,6 +35,7 @@ import { chromium, type BrowserContext, type Page } from "playwright-core";
 import { beforeEach, expect, vi } from "vite-plus/test";
 
 import * as ServerConfig from "../config.ts";
+import { BotService } from "../bots/BotService.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as Broker from "../mcp/PreviewAutomationBroker.ts";
 import * as DesktopChannel from "./DesktopBrowserChannel.ts";
@@ -1238,6 +1240,39 @@ it.effect("drops duplicate screencast frames while still acking Chromium", () =>
         .filter(([method]) => method === "Page.screencastFrameAck")
         .map(([, payload]) => (payload as { sessionId: number }).sessionId);
       expect(ackedIds.toSorted((a, b) => a - b)).toEqual([1, 2, 3]);
+    }),
+  ).pipe(Effect.provide(layer)),
+);
+
+// A desktop host leaves one frame unacked, so a hold per frame would be the whole frame interval.
+it.effect("acks a viewer's screencast frames at an even pace instead of holding each one", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { browser, tabId } = yield* ready;
+      const viewer = yield* browser.attachViewer(viewerInput(tabId, false));
+      const session = contexts[0]!.sessions.at(-1)!;
+      session.send.mockClear();
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+      yield* Effect.addFinalizer(() => Effect.sync(() => vi.useRealTimers()));
+      for (const sessionId of [1, 2, 3]) {
+        session.emit("Page.screencastFrame", { data: "", sessionId, metadata: {} });
+      }
+      // The viewer's first still is a frame too; the emitted ones carry no image.
+      const frames = yield* Stream.fromQueue(viewer.output).pipe(
+        Stream.filter((output) => output._tag === "frame"),
+        Stream.filter((frame) => frame.data.byteLength === 0),
+        Stream.take(3),
+        Stream.runCollect,
+      );
+      for (const frame of frames) yield* Effect.forkScoped(frame.ack);
+      const acks = () =>
+        session.send.mock.calls.filter(([method]) => method === "Page.screencastFrameAck").length;
+      yield* Effect.promise(() => vi.advanceTimersByTimeAsync(0));
+      expect(acks()).toBe(1);
+      yield* Effect.promise(() => vi.advanceTimersByTimeAsync(33));
+      expect(acks()).toBe(2);
+      yield* Effect.promise(() => vi.advanceTimersByTimeAsync(33));
+      expect(acks()).toBe(3);
     }),
   ).pipe(Effect.provide(layer)),
 );
@@ -2911,6 +2946,69 @@ it.effect.each([
   ).pipe(Effect.provide(layer)),
 );
 
+it.effect("a slow touch probe does not block the tap that follows", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { browser, tabId } = yield* ready;
+      const viewer = yield* browser.attachViewer(viewerInput(tabId, true));
+      yield* viewer.input({ type: "takeControl" });
+      yield* Queue.clear(viewer.output);
+      const session = contexts[0]!.sessions.at(-1)!;
+      const send = session.send.getMockImplementation()!;
+      const probeStarted = Promise.withResolvers<void>();
+      const probeRelease = Promise.withResolvers<void>();
+      yield* Effect.addFinalizer(() => Effect.sync(() => probeRelease.resolve()));
+      session.send.mockClear();
+      session.send.mockImplementation(async (method, input) => {
+        if (
+          method === "Runtime.evaluate" &&
+          typeof input === "object" &&
+          input !== null &&
+          "expression" in input &&
+          typeof input.expression === "string" &&
+          input.expression.includes("isContentEditable")
+        ) {
+          probeStarted.resolve();
+          await probeRelease.promise;
+          return { result: { value: true } };
+        }
+        return send(method, input);
+      });
+      const probing = yield* viewer
+        .input({ type: "probe", x: 40, y: 80 })
+        .pipe(Effect.forkScoped({ startImmediately: true }));
+      yield* Effect.promise(() => probeStarted.promise);
+      yield* viewer.input({
+        type: "mouse",
+        action: "down",
+        x: 40,
+        y: 80,
+        button: "left",
+        buttons: 1,
+        clickCount: 1,
+      });
+      yield* viewer.input({
+        type: "mouse",
+        action: "up",
+        x: 40,
+        y: 80,
+        button: "left",
+        buttons: 0,
+        clickCount: 1,
+      });
+      expect(
+        session.send.mock.calls.filter(([method]) => method === "Input.dispatchMouseEvent"),
+      ).toHaveLength(2);
+      probeRelease.resolve();
+      yield* Fiber.join(probing);
+      const items = yield* Queue.clear(viewer.output);
+      expect(items.filter((item) => item._tag === "probe")).toEqual([
+        { _tag: "probe", x: 40, y: 80, editable: true },
+      ]);
+    }),
+  ).pipe(Effect.provide(layer)),
+);
+
 it.effect("only the controlling viewer's copy and cut keys reach its clipboard", () =>
   Effect.scoped(
     Effect.gen(function* () {
@@ -3088,41 +3186,6 @@ it.effect("a restarted server removes the previous run's downloads and keeps its
       expect(yield* fs.exists(previousTab)).toBe(false);
       expect(yield* fs.readFileString(path.join(profile, "Preferences"))).toBe("{}");
     }),
-  ).pipe(Effect.provide(dependencies)),
-);
-
-it.effect("a page's file picker goes to the controller and takes its uploaded files", () =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      const { browser, tabId } = yield* ready;
-      const page = contexts[0]!.page;
-      const viewer = yield* browser.attachViewer(viewerInput(tabId, true));
-      yield* viewer.input({ type: "takeControl" });
-      const setFiles = vi.fn(async (_files: unknown) => {});
-      page.emit("filechooser", {
-        isMultiple: () => false,
-        element: () => fileChooserElement(".csv"),
-        setFiles,
-      });
-      let offered = yield* Queue.take(viewer.output);
-      while (offered._tag !== "fileChooser") offered = yield* Queue.take(viewer.output);
-      expect(offered).toMatchObject({ multiple: false, accept: ".csv" });
-      const file = (name: string) => ({ name, mimeType: "text/csv", buffer: Buffer.from(name) });
-      const answer = (chooserId: string) =>
-        browser.answerFileChooser({
-          threadId: scope.thread.threadId,
-          tabId,
-          chooserId,
-          files: [file("a.csv"), file("b.csv")],
-        });
-      expect(yield* answer("other")).toBe(false);
-      expect(yield* answer(offered.id)).toBe(true);
-      expect(setFiles).toHaveBeenCalledExactlyOnceWith([file("a.csv")]);
-      let closed = yield* Queue.take(viewer.output);
-      while (closed._tag !== "fileChooserClosed") closed = yield* Queue.take(viewer.output);
-      expect(closed.id).toBe(offered.id);
-      expect(yield* answer(offered.id)).toBe(false);
-    }),
   ).pipe(Effect.provide(layer)),
 );
 
@@ -3202,6 +3265,583 @@ it.live("a click on a native select offers its options to the viewer and takes i
       expect(yield* chosen()).toEqual({ value: "Three", events: "" });
       yield* viewer.input({ type: "selectMenu", id: offers[0]!.id, index: 0 });
       expect(yield* chosen()).toEqual({ value: "One", events: "input change " });
+    }),
+  ).pipe(Effect.provide(layer)),
+);
+
+it.live("a relayed select press reaches page handlers, and a page can keep its own press", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { page, viewer, click, output, evaluate } = yield* realSelectPage(
+        `<style>
+          select { position: absolute; left: 40px; width: 200px; height: 30px }
+          #custom, #custom::picker(select) { appearance: base-select }
+          #half { appearance: base-select }
+          iframe { position: absolute; left: 300px; top: 20px; width: 400px; height: 200px; border: 0 }
+        </style>
+        <select id="relayed" style="top: 20px"><option>One</option><option>Two</option></select>
+        <select id="readonly" style="top: 80px" onmousedown="return false">
+          <option>One</option><option>Two</option>
+        </select>
+        <select id="custom" style="top: 140px"><option>One</option><option>Two</option></select>
+        <select id="half" style="top: 200px"><option>One</option><option>Two</option></select>
+        <select id="shift" style="top: 260px" onmousedown="if (event.shiftKey) event.preventDefault()">
+          <option>One</option><option>Two</option>
+        </select>
+        <select id="lazy" style="top: 320px"
+          onclick="if (!this.dataset.loaded) { this.dataset.loaded = 1; this.innerHTML = '<option>Loaded</option><option>Later</option>'; }">
+          <option>Loading</option>
+        </select>
+        <select id="gone" style="top: 380px" onclick="this.remove()"><option>One</option></select>
+        <select id="stopped" style="top: 440px" onmousedown="event.stopPropagation()">
+          <option>One</option><option>Two</option>
+        </select>
+        <select id="stoppedCancelled" style="top: 500px"
+          onmousedown="event.preventDefault(); event.stopPropagation()">
+          <option>One</option>
+        </select>
+        <select id="stoppedThenCancelled" style="top: 560px"
+          onmousedown="event.stopPropagation(); event.preventDefault()">
+          <option>One</option>
+        </select>
+        <select id="stoppedImmediatelyThenCancelled" style="top: 620px"
+          onmousedown="event.stopImmediatePropagation(); event.preventDefault()">
+          <option>One</option>
+        </select>
+        <iframe srcdoc="<select style='position: absolute; left: 0; top: 0; width: 200px; height: 30px'><option>One</option></select>"></iframe>
+        <script>
+          for (const select of document.querySelectorAll("select"))
+            for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"])
+              select.addEventListener(type, (event) => {
+                select.dataset.events =
+                  (select.dataset.events ?? "") + type + (event.isTrusted ? "!" : "") + " ";
+              });
+        </script>`,
+      );
+      const events = (id: string) =>
+        evaluate(`({
+          events: document.getElementById("${id}").dataset.events,
+          value: document.getElementById("${id}").value,
+          open: document.getElementById("${id}").matches(":open"),
+        })`);
+
+      yield* click(140, 35);
+      expect(yield* output("selectMenu"), "a plain select is offered").toHaveLength(1);
+      expect(
+        yield* events("relayed"),
+        "the page sees the trusted press, never the native popup",
+      ).toEqual({
+        events: "pointerdown! mousedown! pointerup! mouseup! click! ",
+        value: "One",
+        open: false,
+      });
+
+      yield* click(140, 95);
+      expect(yield* output("selectMenu"), "a cancelled press offers nothing").toEqual([]);
+      expect(yield* events("readonly")).toEqual({
+        events: "pointerdown! mousedown! pointerup! mouseup! click! ",
+        value: "One",
+        open: false,
+      });
+
+      yield* click(140, 215);
+      expect(
+        yield* output("selectMenu"),
+        "a select without a customizable picker still opens a native one",
+      ).toHaveLength(1);
+
+      yield* click(140, 155);
+      expect(yield* output("selectMenu"), "a customizable select draws its own picker").toEqual([]);
+      expect(
+        ((yield* events("custom")) as { events: string }).events,
+        "the real press reaches it",
+      ).toContain("mousedown!");
+
+      yield* click(140, 275, 8);
+      expect(yield* output("selectMenu"), "the page sees the press's modifier keys").toEqual([]);
+
+      yield* click(140, 335);
+      const [lazy] = yield* output("selectMenu");
+      expect(lazy?.options, "options the page's click handler loads are offered").toEqual([
+        { label: "Loaded", disabled: false },
+        { label: "Later", disabled: false },
+      ]);
+      yield* viewer.input({ type: "selectMenu", id: lazy!.id, index: 1 });
+      expect(yield* evaluate(`document.getElementById("lazy").value`)).toBe("Later");
+
+      yield* click(140, 395);
+      expect(yield* output("selectMenu"), "a select its click removed offers nothing").toEqual([]);
+
+      yield* click(140, 455);
+      expect(yield* output("selectMenu"), "a press the page stops is still offered").toHaveLength(
+        1,
+      );
+      expect(((yield* events("stopped")) as { open: boolean }).open).toBe(false);
+
+      yield* click(140, 515);
+      expect(yield* output("selectMenu"), "a press cancelled before it stops").toEqual([]);
+
+      yield* click(140, 575);
+      expect(yield* output("selectMenu"), "a press cancelled after it stops").toEqual([]);
+
+      yield* click(140, 635);
+      expect(yield* output("selectMenu"), "a press cancelled after it stops immediately").toEqual(
+        [],
+      );
+
+      yield* click(340, 35);
+      expect(yield* output("selectMenu"), "a select in a frame keeps the real press").toEqual([]);
+
+      // A loaded page is activated by the server's title read, which Playwright evaluates with a
+      // gesture; about:blank skips that read, and content written without a gesture keeps it so.
+      yield* Effect.promise(() => page.goto("about:blank"));
+      const cdp = yield* Effect.promise(() => page.context().newCDPSession(page));
+      yield* Effect.promise(() =>
+        cdp.send("Runtime.evaluate", {
+          expression: `document.body.innerHTML = \`
+            <select style="position: absolute; left: 40px; top: 20px; width: 200px; height: 30px"
+              onmousedown="if (!event.isTrusted) return; event.preventDefault(); document.querySelector('input').showPicker()">
+              <option>Upload</option>
+            </select><input type="file">\``,
+        }),
+      );
+      yield* Queue.clear(viewer.output);
+      yield* click(140, 35);
+      let chooser = yield* Queue.take(viewer.output);
+      while (chooser._tag !== "fileChooser") chooser = yield* Queue.take(viewer.output);
+      expect(chooser._tag, "the press stays trusted and carries the viewer's user activation").toBe(
+        "fileChooser",
+      );
+    }),
+  ).pipe(Effect.provide(layer)),
+);
+
+it.live("a select answer applies the option that was offered, wherever the page moved it", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { viewer, click, output, evaluate } = yield* realSelectPage(
+        `<select style="position: absolute; left: 40px; top: 20px; width: 200px; height: 30px">
+          <option hidden>Pick</option><option>One</option><option selected>Two</option>
+          <option style="display: none">Gone</option><optgroup hidden><option>Ghost</option></optgroup>
+          <option>Three</option>
+        </select>`,
+      );
+      const value = () => evaluate(`document.querySelector("select").value`);
+
+      yield* click(140, 35);
+      const [offer] = yield* output("selectMenu");
+      expect(offer, "hidden options are not offered").toMatchObject({
+        options: [
+          { label: "One", disabled: false },
+          { label: "Two", disabled: false },
+          { label: "Three", disabled: false },
+        ],
+        selectedIndex: 1,
+      });
+      yield* evaluate(`(() => {
+        const select = document.querySelector("select");
+        for (const option of [...select.querySelectorAll(":scope > option")].reverse())
+          select.append(option);
+      })()`);
+      yield* viewer.input({ type: "selectMenu", id: offer!.id, index: 0 });
+      expect(yield* value(), "the offered option, not whatever is first now").toBe("One");
+
+      yield* click(140, 35);
+      const [second] = yield* output("selectMenu");
+      yield* evaluate(
+        `[...document.querySelectorAll("option")].find((option) => option.text === "Three").remove()`,
+      );
+      yield* viewer.input({ type: "selectMenu", id: second!.id, index: 2 });
+      expect(yield* value(), "a removed option applies nothing").toBe("One");
+    }),
+  ).pipe(Effect.provide(layer)),
+);
+
+it.live("navigating away or releasing control withdraws an offered select menu", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { page, viewer, click, output } = yield* realSelectPage(
+        `<select style="position: absolute; left: 40px; top: 20px; width: 200px; height: 30px">
+          <option>One</option><option>Two</option>
+        </select>`,
+      );
+      yield* click(140, 35);
+      const [offer] = yield* output("selectMenu");
+      yield* Effect.promise(() => page.goto("data:text/html,<p>Next page</p>"));
+      expect(yield* output("selectMenuClosed")).toEqual([
+        { _tag: "selectMenuClosed", id: offer!.id },
+      ]);
+
+      yield* Effect.promise(() =>
+        page.setContent(
+          `<select style="position: absolute; left: 40px; top: 20px; width: 200px; height: 30px">
+            <option>One</option></select>`,
+        ),
+      );
+      yield* Queue.clear(viewer.output);
+      yield* click(140, 35);
+      const [held] = yield* output("selectMenu");
+      yield* viewer.input({ type: "releaseControl" });
+      expect(yield* output("selectMenuClosed"), "releasing control withdraws its offer").toEqual([
+        { _tag: "selectMenuClosed", id: held!.id },
+      ]);
+    }),
+  ).pipe(Effect.provide(layer)),
+);
+
+it.effect("overlapping file pickers keep the newer offer answerable", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { browser, tabId } = yield* ready;
+      const page = contexts[0]!.page;
+      const viewer = yield* browser.attachViewer(viewerInput(tabId, true));
+      yield* viewer.input({ type: "takeControl" });
+      const accept = Promise.withResolvers<string | null>();
+      const firstFiles = vi.fn(async (_files: unknown) => {});
+      const secondFiles = vi.fn(async (_files: unknown) => {});
+      page.emit("filechooser", {
+        isMultiple: () => false,
+        element: () => ({ ...fileChooserElement(""), getAttribute: () => accept.promise }),
+        setFiles: firstFiles,
+      });
+      page.emit("filechooser", {
+        isMultiple: () => false,
+        element: () => fileChooserElement(".csv"),
+        setFiles: secondFiles,
+      });
+      accept.resolve(".txt");
+      let first = yield* Queue.take(viewer.output);
+      while (first._tag !== "fileChooser") first = yield* Queue.take(viewer.output);
+      let second = yield* Queue.take(viewer.output);
+      while (second._tag !== "fileChooser") second = yield* Queue.take(viewer.output);
+      expect(second.accept).toBe(".csv");
+      expect(
+        yield* browser.answerFileChooser({
+          threadId: scope.thread.threadId,
+          tabId,
+          chooserId: second.id,
+          files: [{ name: "a.csv", mimeType: "text/csv", buffer: Buffer.from("a") }],
+        }),
+      ).toBe(true);
+      expect(firstFiles).not.toHaveBeenCalled();
+      expect(secondFiles).toHaveBeenCalledOnce();
+    }),
+  ).pipe(Effect.provide(layer)),
+);
+
+it.effect("a detached file picker stays open across same-document navigation", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { browser, tabId } = yield* ready;
+      const page = contexts[0]!.page;
+      const pageDocument = {};
+      vi.stubGlobal("document", pageDocument);
+      yield* Effect.addFinalizer(() => Effect.sync(() => vi.unstubAllGlobals()));
+      const detachedInput = { isConnected: false, ownerDocument: pageDocument };
+      const navigationProbe = Promise.withResolvers<boolean>();
+      const navigationProbeStarted = Promise.withResolvers<void>();
+      const navigationProbeFinished = Promise.withResolvers<void>();
+      let probeCount = 0;
+      const viewer = yield* browser.attachViewer(viewerInput(tabId, true));
+      yield* viewer.input({ type: "takeControl" });
+      page.emit("filechooser", {
+        isMultiple: () => false,
+        element: () => ({
+          getAttribute: async () => "",
+          evaluate: (probe: (element: typeof detachedInput) => boolean) => {
+            probeCount++;
+            if (probeCount === 1) return Promise.resolve(probe(detachedInput));
+            navigationProbeStarted.resolve();
+            return navigationProbe.promise.then((current) => {
+              const result = probe(detachedInput);
+              navigationProbeFinished.resolve();
+              return current && result;
+            });
+          },
+        }),
+        setFiles: vi.fn(async (_files: unknown) => {}),
+      });
+      let offered = yield* Queue.take(viewer.output);
+      while (offered._tag !== "fileChooser") offered = yield* Queue.take(viewer.output);
+
+      page.emit("framenavigated", page);
+      yield* Effect.promise(() => navigationProbeStarted.promise);
+      navigationProbe.resolve(true);
+      yield* Effect.promise(() => navigationProbeFinished.promise);
+      yield* viewer.input({ type: "releaseControl" });
+      let closedAfterNavigation = false;
+      let control = yield* Queue.take(viewer.output);
+      while (control._tag !== "control" || control.controller === "you") {
+        if (control._tag === "fileChooserClosed") closedAfterNavigation = true;
+        control = yield* Queue.take(viewer.output);
+      }
+      expect(closedAfterNavigation).toBe(false);
+      yield* viewer.input({ type: "takeControl" });
+      let restoredControl = yield* Queue.take(viewer.output);
+      while (restoredControl._tag !== "control" || restoredControl.controller !== "you") {
+        restoredControl = yield* Queue.take(viewer.output);
+      }
+
+      expect(
+        yield* browser.answerFileChooser({
+          threadId: scope.thread.threadId,
+          tabId,
+          chooserId: offered.id,
+          files: [{ name: "a.csv", mimeType: "text/csv", buffer: Buffer.from("a") }],
+        }),
+      ).toBe(true);
+    }),
+  ).pipe(Effect.provide(layer)),
+);
+
+it.effect.each(["main", "iframe"])(
+  "a file picker closes at %s document commit before DOMContentLoaded",
+  (frame) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { browser, tabId } = yield* ready;
+        const page = contexts[0]!.page;
+        const viewer = yield* browser.attachViewer(viewerInput(tabId, true));
+        yield* viewer.input({ type: "takeControl" });
+        const setFiles = vi.fn(async (_files: unknown) => {});
+        const probeStarted = Promise.withResolvers<void>();
+        const probeSettled = Promise.withResolvers<void>();
+        let probeCount = 0;
+        page.emit("filechooser", {
+          isMultiple: () => false,
+          element: () => ({
+            getAttribute: async () => "",
+            evaluate: () => {
+              probeCount++;
+              if (probeCount === 1) return Promise.resolve(true);
+              probeStarted.resolve();
+              return Promise.reject(new Error("Execution context was destroyed")).finally(() =>
+                probeSettled.resolve(),
+              );
+            },
+          }),
+          setFiles,
+        });
+        let offered = yield* Queue.take(viewer.output);
+        while (offered._tag !== "fileChooser") offered = yield* Queue.take(viewer.output);
+
+        page.emit("framenavigated", frame === "main" ? page : makeFrame());
+        yield* Effect.promise(() => probeStarted.promise);
+        yield* Effect.promise(() => probeSettled.promise);
+        let closed = yield* Queue.take(viewer.output);
+        while (closed._tag !== "fileChooserClosed") closed = yield* Queue.take(viewer.output);
+        expect(closed.id).toBe(offered.id);
+        expect(
+          yield* browser.answerFileChooser({
+            threadId: scope.thread.threadId,
+            tabId,
+            chooserId: offered.id,
+            files: [{ name: "a.csv", mimeType: "text/csv", buffer: Buffer.from("a") }],
+          }),
+        ).toBe(false);
+        expect(setFiles).not.toHaveBeenCalled();
+      }),
+    ).pipe(Effect.provide(layer)),
+);
+
+it.effect("a file picker closes when its page is replaced while control changes hands", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { broker, browser, tabId } = yield* ready;
+      const page = contexts[0]!.page;
+      const first = yield* browser.attachViewer(viewerInput(tabId, true));
+      yield* first.input({ type: "takeControl" });
+      const current = Promise.withResolvers<boolean>();
+      const probeStarted = Promise.withResolvers<void>();
+      let probeCount = 0;
+      page.emit("filechooser", {
+        isMultiple: () => false,
+        element: () => ({
+          getAttribute: async () => "",
+          evaluate: () => {
+            probeCount++;
+            if (probeCount === 1) return Promise.resolve(true);
+            probeStarted.resolve();
+            return current.promise;
+          },
+        }),
+        setFiles: vi.fn(async (_files: unknown) => {}),
+      });
+      let offered = yield* Queue.take(first.output);
+      while (offered._tag !== "fileChooser") offered = yield* Queue.take(first.output);
+
+      page.emit("framenavigated", page);
+      yield* Effect.promise(() => probeStarted.promise);
+      const second = yield* browser.attachViewer(viewerInput(tabId, true));
+      yield* first.input({ type: "releaseControl" });
+      yield* second.input({ type: "takeControl" });
+      let reoffered = yield* Queue.take(second.output);
+      while (reoffered._tag !== "fileChooser") reoffered = yield* Queue.take(second.output);
+      current.resolve(false);
+      let closed = yield* Queue.take(second.output);
+      while (closed._tag !== "fileChooserClosed") closed = yield* Queue.take(second.output);
+      expect(closed.id).toBe(reoffered.id);
+      const status = yield* broker.invoke<PreviewAutomationStatus>({
+        scope,
+        tabId,
+        operation: "status",
+        input: {},
+      });
+      expect(status.fileChooser).toBeNull();
+    }),
+  ).pipe(Effect.provide(layer)),
+);
+
+it.effect("a page's file picker goes to the controller and takes its uploaded files", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { browser, tabId } = yield* ready;
+      const page = contexts[0]!.page;
+      const viewer = yield* browser.attachViewer(viewerInput(tabId, true));
+      yield* viewer.input({ type: "takeControl" });
+      const setFiles = vi.fn(async (_files: unknown) => {});
+      page.emit("filechooser", {
+        isMultiple: () => false,
+        element: () => fileChooserElement(".csv"),
+        setFiles,
+      });
+      let offered = yield* Queue.take(viewer.output);
+      while (offered._tag !== "fileChooser") offered = yield* Queue.take(viewer.output);
+      expect(offered).toMatchObject({ multiple: false, accept: ".csv" });
+      const file = (name: string) => ({ name, mimeType: "text/csv", buffer: Buffer.from(name) });
+      const answer = (chooserId: string) =>
+        browser.answerFileChooser({
+          threadId: scope.thread.threadId,
+          tabId,
+          chooserId,
+          files: [file("a.csv"), file("b.csv")],
+        });
+      expect(yield* answer("other")).toBe(false);
+      expect(yield* answer(offered.id)).toBe(true);
+      expect(setFiles).toHaveBeenCalledExactlyOnceWith([file("a.csv")]);
+      let closed = yield* Queue.take(viewer.output);
+      while (closed._tag !== "fileChooserClosed") closed = yield* Queue.take(viewer.output);
+      expect(closed.id).toBe(offered.id);
+      expect(yield* answer(offered.id)).toBe(false);
+    }),
+  ).pipe(Effect.provide(layer)),
+);
+
+it.live("a click on a native select offers its options to the viewer and takes its choice", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      // Chromium draws the select popup outside the page, so the screencast never shows it.
+      const { viewer, click, output, evaluate } = yield* realSelectPage(
+        `<select style="position: absolute; left: 40px; top: 60px; width: 200px; height: 30px">
+          <option>One</option><option disabled>Two</option><option selected>Three</option>
+          <option>${"a".repeat(149)}😀</option>
+        </select>
+        <script>
+          for (const type of ["input", "change"])
+            document.querySelector("select").addEventListener(type, () => {
+              document.body.dataset.events = (document.body.dataset.events ?? "") + type + " ";
+            });
+        </script>`,
+      );
+      yield* click(140, 75);
+      const offers = yield* output("selectMenu");
+      expect(offers, "the viewer is offered the select's options").toEqual([
+        {
+          _tag: "selectMenu",
+          id: expect.any(String),
+          options: [
+            { label: "One", disabled: false },
+            { label: "Two", disabled: true },
+            { label: "Three", disabled: false },
+            { label: "a".repeat(149), disabled: false },
+          ],
+          selectedIndex: 2,
+          x: 40,
+          y: 60,
+          width: 200,
+          height: 30,
+        },
+      ]);
+      expect(
+        yield* evaluate(`document.querySelector("select").matches(":open")`),
+        "the native picker stays closed",
+      ).toBe(false);
+      const chosen = () =>
+        evaluate(
+          `({ value: document.querySelector("select").value, events: document.body.dataset.events ?? "" })`,
+        );
+      yield* viewer.input({ type: "selectMenu", id: "unknown", index: 0 });
+      expect(yield* chosen()).toEqual({ value: "Three", events: "" });
+      yield* viewer.input({ type: "selectMenu", id: offers[0]!.id, index: 0 });
+      expect(yield* chosen()).toEqual({ value: "One", events: "input change " });
+    }),
+  ).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "a desktop tab offers the desktop its newest viewer's size while the setting is fill",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const browser = yield* ServerBrowser.ServerBrowser;
+        // Lets the browser subscribe to manager events, as `ready` does.
+        yield* Effect.yieldNow;
+        const first = yield* Scope.make();
+        const { tabId, viewer } = yield* openDesktopViewer.pipe(Scope.provide(first));
+        yield* viewer.input({ type: "resize", width: 1200, height: 900 });
+        yield* viewer.input({
+          type: "viewport",
+          setting: { _tag: "freeform", width: 390, height: 844 },
+        });
+        // A fixed setting wins, and the viewer's size waits until fill returns.
+        yield* viewer.input({ type: "resize", width: 1000, height: 700 });
+        yield* viewer.input({ type: "viewport", setting: { _tag: "fill" } });
+        const [second, third] = [yield* Scope.make(), yield* Scope.make()];
+        yield* browser.attachViewer(viewerInput(tabId, false)).pipe(Scope.provide(second));
+        yield* browser.attachViewer(viewerInput(tabId, false)).pipe(Scope.provide(third));
+        yield* Scope.close(second, Exit.void);
+        yield* Scope.close(first, Exit.void);
+        expect(desktopViewerSizes).toEqual(["1200x900", null, "1000x700", "1000x700", null]);
+        // A released tab holds no size, so a viewer leaving after it offers none.
+        yield* Effect.promise(() => desktopDetachReady.promise);
+        desktopDetaches.emit("detach", { threadId: scope.thread.threadId, tabId });
+        yield* Effect.promise(() => desktopReleased.promise);
+        yield* Scope.close(third, Exit.void);
+        expect(desktopViewerSizes).toHaveLength(5);
+      }),
+    ).pipe(Effect.provide(layer)),
+);
+
+it.effect("a desktop tab offers its viewer's size when the setting changes elsewhere", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const manager = yield* Manager.PreviewManager;
+      // Lets the browser subscribe to manager events, as `ready` does.
+      yield* Effect.yieldNow;
+      const { tabId, viewer } = yield* openDesktopViewer;
+      yield* viewer.input({ type: "resize", width: 1200, height: 900 });
+      // An agent or another client changes the setting through the manager, not this viewer.
+      const resize = (viewport: PreviewViewportSetting) =>
+        Effect.gen(function* () {
+          const offered = new Promise((resolve) => desktopViewerSizeOffers.once("offer", resolve));
+          yield* manager.resize({ threadId: scope.thread.threadId, tabId, viewport });
+          yield* Effect.promise(() => offered);
+        });
+      yield* resize({ _tag: "freeform", width: 390, height: 844 });
+      yield* viewer.input({ type: "resize", width: 1000, height: 700 });
+      yield* resize({ _tag: "fill" });
+      expect(desktopViewerSizes).toEqual(["1200x900", null, "1000x700"]);
+    }),
+  ).pipe(Effect.provide(layer)),
+);
+
+it.effect("a desktop tab stops using a viewer's size once that viewer releases control", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { viewer } = yield* openDesktopViewer;
+      yield* viewer.input({ type: "resize", width: 1200, height: 900 });
+      yield* viewer.input({ type: "releaseControl" });
+      expect(desktopViewerSizes).toEqual(["1200x900", null]);
     }),
   ).pipe(Effect.provide(layer)),
 );
@@ -4143,4 +4783,108 @@ it.effect("a popup opens in its opener's appearance and names its opener", () =>
       expect(event.snapshot.openerTabId).toBe(opened.tabId);
     }),
   ).pipe(Effect.provide(layer)),
+);
+it.effect(
+  "uses a bot's pinned browser profile and forces headless when open=false even with Desktop connected",
+  () => {
+    const botLayer = ServerBrowser.layer.pipe(
+      Layer.provideMerge(
+        Layer.merge(
+          dependencies,
+          Layer.mock(BotService)({
+            resolveBrowserProfileForThread: (threadId) =>
+              Effect.succeed(threadId === scope.thread.threadId ? ("x-official" as never) : null),
+          }),
+        ),
+      ),
+    );
+    return Effect.gen(function* () {
+      desktopRendersNext = true;
+      contextRequests.length = 0;
+      const { broker } = yield* ready;
+      const manager = yield* Manager.PreviewManager;
+
+      const opened = yield* broker.invoke<PreviewAutomationStatus>({
+        scope,
+        operation: "open",
+        input: { url: "https://x.com/home", open: false },
+      });
+
+      expect(opened.tabId).toBeTruthy();
+      // Even though Desktop is connected, open=false must use the server's headless Chromium and pinned profile.
+      expect(desktopConnections).toHaveLength(0);
+      expect(contextRequests).toEqual([{ profileId: "x-official", isolated: false }]);
+      const { sessions } = yield* manager.list({ threadId: scope.thread.threadId });
+      const session = sessions.find((s) => s.tabId === opened.tabId);
+      expect(session?.profileId).toBe("x-official");
+      expect(session?.headless).toBe(true);
+    }).pipe(Effect.provide(botLayer));
+  },
+);
+
+it.effect(
+  "opens a new tab instead of reusing an implicit tab when switching browser profiles, and rejects explicit tabId mismatches",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const browser = yield* ServerBrowser.ServerBrowser;
+        const broker = yield* Broker.PreviewAutomationBroker;
+        const reportProfiles = yield* browser.profileReporter;
+        yield* reportProfiles({
+          profiles: [
+            { id: "acct-a" as never, name: "Account A", kind: "persistent" },
+            { id: "acct-b" as never, name: "Account B", kind: "persistent" },
+            { id: "acct-c" as never, name: "Account C", kind: "persistent" },
+          ],
+          defaultProfileId: "acct-a" as never,
+        });
+
+        const tabA = yield* broker.invoke<PreviewAutomationStatus>({
+          scope,
+          operation: "open",
+          input: { url: "https://x.com/home", profileId: "acct-a", open: false },
+        });
+        // Without reuseExistingTab=false, switching profileId must NOT reuse Account A's tab.
+        const tabB = yield* broker.invoke<PreviewAutomationStatus>({
+          scope,
+          operation: "open",
+          input: { url: "https://x.com/home", profileId: "acct-b", open: false },
+        });
+        // Switching to a third account or back to Account A must work without "Multiple tabs are open".
+        const tabC = yield* broker.invoke<PreviewAutomationStatus>({
+          scope,
+          operation: "open",
+          input: { url: "https://x.com/home", profileId: "acct-c", open: false },
+        });
+        const tabAAgain = yield* broker.invoke<PreviewAutomationStatus>({
+          scope,
+          operation: "open",
+          input: { url: "https://x.com/home", profileId: "acct-a", open: false },
+        });
+
+        expect(tabA.tabId).toBeTruthy();
+        expect(tabB.tabId).toBeTruthy();
+        expect(tabC.tabId).toBeTruthy();
+        expect(tabB.tabId).not.toBe(tabA.tabId);
+        expect(tabC.tabId).not.toBe(tabA.tabId);
+        expect(tabC.tabId).not.toBe(tabB.tabId);
+        expect(tabAAgain.tabId).toBe(tabA.tabId);
+        expect(contextRequests).toEqual([
+          { profileId: "acct-a", isolated: false },
+          { profileId: "acct-b", isolated: false },
+          { profileId: "acct-c", isolated: false },
+        ]);
+
+        // Explicitly passing Account A's tabId with Account B's profileId must fail instead of silently posting to A.
+        const mismatch = yield* broker
+          .invoke<PreviewAutomationStatus>({
+            scope,
+            tabId: PreviewTabId.make(tabA.tabId!),
+            operation: "open",
+            input: { url: "https://x.com/home", profileId: "acct-b", open: false },
+          })
+          .pipe(Effect.flip);
+        expect(mismatch).toMatchObject({ _tag: "PreviewAutomationExecutionError" });
+      }),
+    ).pipe(Effect.provide(layer)),
 );

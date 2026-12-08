@@ -3,6 +3,8 @@ import { EasDeviceHostConfigs, SimlockDeviceHostConfigs, SshDeviceHostConfigs } 
 import {
   AuthOrchestrationOperateScope,
   AuthAccessWriteScope,
+  AuthEnvironmentMaintainScope,
+  AuthRelayConfigureScope,
   AuthSettingsWriteScope,
   AuthProvidersManageScope,
   type AuthEnvironmentScope,
@@ -37,6 +39,7 @@ import {
   WorktreeSubmodules,
 } from "./environment.ts";
 import { KeybindingShortcut } from "./keybindings.ts";
+import { K3RelaySettings, K3RelaySettingsPatch } from "./k3Relay.ts";
 import {
   CustomModelSetting,
   DEFAULT_TEXT_GENERATION_MODEL,
@@ -85,6 +88,9 @@ export const TimestampFormat = Schema.Literals(["locale", "12-hour", "24-hour"])
 export type TimestampFormat = typeof TimestampFormat.Type;
 const DEFAULT_TIMESTAMP_FORMAT: TimestampFormat = "locale";
 
+// UI language when none is saved. Not the catalogs' source locale (English), which gt.config.json names.
+export const DEFAULT_LANGUAGE = "ja";
+
 export const DiffLayout = Schema.Literals(["stacked", "split"]);
 export type DiffLayout = typeof DiffLayout.Type;
 const DEFAULT_DIFF_LAYOUT: DiffLayout = "stacked";
@@ -117,6 +123,33 @@ const DEFAULT_SIDEBAR_AUTO_SETTLE_AFTER_DAYS: SidebarAutoSettleAfterDays = 7;
 
 export const MAX_SNOOZE_PRESET_MINUTES = 30 * 24 * 60;
 export const MAX_SNOOZE_PRESETS = 8;
+
+export const ProviderFallbackErrorClass = Schema.Literals([
+  "usage_limit",
+  "provider_error",
+  "transport_error",
+  "unknown",
+]);
+export type ProviderFallbackErrorClass = typeof ProviderFallbackErrorClass.Type;
+export const DEFAULT_PROVIDER_FALLBACK_ERROR_CLASSES: ReadonlyArray<ProviderFallbackErrorClass> = [
+  "usage_limit",
+  "provider_error",
+  "transport_error",
+  "unknown",
+];
+export const MAX_PROVIDER_FALLBACK_CHAIN = 5;
+export const MIN_PROVIDER_FALLBACK_ATTEMPTS = 1;
+export const MAX_PROVIDER_FALLBACK_ATTEMPTS = 5;
+export const DEFAULT_PROVIDER_FALLBACK_ATTEMPTS = 2;
+export const ProviderFallbackChain = Schema.Array(ModelSelection).check(
+  Schema.isMaxLength(MAX_PROVIDER_FALLBACK_CHAIN),
+);
+export const ProviderFallbackMaxAttempts = Schema.Int.check(
+  Schema.isBetween({
+    minimum: MIN_PROVIDER_FALLBACK_ATTEMPTS,
+    maximum: MAX_PROVIDER_FALLBACK_ATTEMPTS,
+  }),
+);
 export const SnoozePresetDay = Schema.Literals([
   "today",
   "tomorrow",
@@ -592,6 +625,9 @@ export const ClientSettingsSchema = Schema.Struct({
     Schema.withDecodingDefault(Effect.succeed({})),
   ),
   sidebarWorkingShelfEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  sidebarSectionColorsEnabled: Schema.Boolean.pipe(
+    Schema.withDecodingDefault(Effect.succeed(true)),
+  ),
   sidebarProjectGroupingMode: SidebarProjectGroupingMode.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_SIDEBAR_PROJECT_GROUPING_MODE)),
   ),
@@ -629,7 +665,7 @@ export const ClientSettingsSchema = Schema.Struct({
   ),
   speechCorrectionWord: SpeechCorrectionCue.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
   // A locale code or "system". Open string so new locales and downgrades need no migration.
-  language: Schema.String.pipe(Schema.withDecodingDefault(Effect.succeed("en"))),
+  language: Schema.String.pipe(Schema.withDecodingDefault(Effect.succeed(DEFAULT_LANGUAGE))),
   snapShotEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   snapShotIncludeAccessibility: Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(true)),
@@ -647,6 +683,10 @@ export const ClientSettingsSchema = Schema.Struct({
   // Opt-in TeX typesetting in rendered Markdown. Off keeps math parsing and
   // KaTeX out of the render path entirely.
   mathRenderingEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  // Preferred environment for new threads. Null selects automatically (last used or primary).
+  defaultThreadEnvironmentId: Schema.NullOr(EnvironmentId).pipe(
+    Schema.withDecodingDefault(Effect.succeed(null)),
+  ),
 });
 export type ClientSettings = typeof ClientSettingsSchema.Type;
 
@@ -1202,6 +1242,20 @@ export type ResponseStreamingMode = typeof ResponseStreamingMode.Type;
 export const AgentFeedbackMode = Schema.Literals(["off", "on-request", "auto"]);
 export type AgentFeedbackMode = typeof AgentFeedbackMode.Type;
 
+/**
+ * Which transports may reach this server from another machine. `any` keeps
+ * every route; `private-e2ee-only` refuses tunnel, proxy, and plain-LAN peers
+ * and answers only loopback, Tailscale/WireGuard, and SSH-forwarded ones.
+ */
+export const RemoteTransportPolicy = Schema.Literals(["any", "private-e2ee-only"]);
+export type RemoteTransportPolicy = typeof RemoteTransportPolicy.Type;
+const DEFAULT_REMOTE_TRANSPORT_POLICY: RemoteTransportPolicy = "any";
+
+/** Application-layer E2EE on the WebSocket RPC channel. */
+export const E2eeMode = Schema.Literals(["off", "prefer", "require"]);
+export type E2eeMode = typeof E2eeMode.Type;
+const DEFAULT_E2EE_MODE: E2eeMode = "off";
+
 const StorageRetentionDays = Schema.NullOr(
   Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 3650 })),
 );
@@ -1261,6 +1315,7 @@ export const PROJECT_SCOPED_SERVER_SETTING_KEYS = [
   "branchNameInstructions",
   "pullRequestMergeMethod",
   "sidebarAutoSettleOnMerge",
+  "sidebarAutoSettleOnClose",
   "sidebarAutoSettleAfterDays",
   "sidebarAutoSettleKeepPullRequests",
   "continueThreadsAfterServerUpdate",
@@ -1301,6 +1356,7 @@ export const ProjectSettingsOverrides = Schema.Struct({
   branchNameInstructions: Schema.optionalKey(TrimmedString),
   pullRequestMergeMethod: Schema.optionalKey(Schema.NullOr(PullRequestMergeMethod)),
   sidebarAutoSettleOnMerge: Schema.optionalKey(Schema.Boolean),
+  sidebarAutoSettleOnClose: Schema.optionalKey(Schema.Boolean),
   sidebarAutoSettleAfterDays: Schema.optionalKey(Schema.NullOr(SidebarAutoSettleAfterDays)),
   sidebarAutoSettleKeepPullRequests: Schema.optionalKey(Schema.Boolean),
   continueThreadsAfterServerUpdate: Schema.optionalKey(Schema.Boolean),
@@ -1404,6 +1460,37 @@ export const StorageCleanupReport = Schema.Struct({
 });
 export type StorageCleanupReport = typeof StorageCleanupReport.Type;
 
+/** Deleting history cannot be undone, so it starts only once someone sets days; this is the first value offered. */
+export const SUGGESTED_THREAD_HISTORY_AFTER_DAYS = 30;
+
+/** What a thread-history trim pass removes, or would remove when `dryRun`. */
+export const ThreadHistoryTrimReport = Schema.Struct({
+  dryRun: Schema.Boolean,
+  afterDays: Schema.Int,
+  threadCount: Schema.Int,
+  itemCount: Schema.Int,
+  /** Stored size of the removed rows; the file shrinks by about this once free pages are reclaimed. */
+  estimatedBytes: Schema.Number,
+});
+export type ThreadHistoryTrimReport = typeof ThreadHistoryTrimReport.Type;
+
+/** Trimming was asked for while the setting is off, so nothing was queued. */
+export class ThreadHistoryTrimDisabledError extends Schema.TaggedError<ThreadHistoryTrimDisabledError>()(
+  "ThreadHistoryTrimDisabledError",
+  {},
+) {
+  override get message() {
+    return "Thread history trimming is turned off.";
+  }
+}
+
+/** ISO times. A pass runs every 30 days; both are null until the first one finishes. */
+export const ThreadHistoryTrimStatus = Schema.Struct({
+  lastTrimmedAt: Schema.NullOr(Schema.String),
+  nextTrimAt: Schema.NullOr(Schema.String),
+});
+export type ThreadHistoryTrimStatus = typeof ThreadHistoryTrimStatus.Type;
+
 export const StorageCleanupSettings = Schema.Struct({
   worktreeKeepWhen: WorktreeKeepWhen.pipe(
     Schema.withDecodingDefault(Effect.succeed("uncommitted-changes")),
@@ -1419,6 +1506,10 @@ export const StorageCleanupSettings = Schema.Struct({
     Schema.withDecodingDefault(Effect.succeed(null)),
   ),
   logsAfterDays: StorageRetentionDays.pipe(Schema.withDecodingDefault(Effect.succeed(null))),
+  /** Days a thread goes unused before its finished tool output and reasoning are deleted; null, the default, leaves it off. */
+  threadHistoryAfterDays: StorageRetentionDays.pipe(
+    Schema.withDecodingDefault(Effect.succeed(null)),
+  ),
 });
 export type StorageCleanupSettings = typeof StorageCleanupSettings.Type;
 
@@ -1476,6 +1567,16 @@ export const ServerSettings = Schema.Struct({
   /** New T3 Connect device keys wait for approval from someone already trusted here. */
   requireConnectDeviceApproval: Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(false)),
+  ),
+  /** Restricts remote access to loopback, Tailscale, and SSH transports. */
+  remoteTransportPolicy: RemoteTransportPolicy.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_REMOTE_TRANSPORT_POLICY)),
+  ),
+  /** Application-layer E2EE for remote WebSocket clients. */
+  e2eeMode: E2eeMode.pipe(Schema.withDecodingDefault(Effect.succeed(DEFAULT_E2EE_MODE))),
+  /** The K3 relay: this host dials out to it, so devices reach it without a public address. */
+  relay: K3RelaySettings.pipe(
+    Schema.withDecodingDefault(Effect.succeed(Schema.decodeSync(K3RelaySettings)({}))),
   ),
 
   enableAgentBrowserAccess: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
@@ -1536,6 +1637,7 @@ export const ServerSettings = Schema.Struct({
   enableAgentDeviceAccess: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   /** Enabling the Device panel must not grant providers device control. */
   enableDeviceSupport: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  enableComputerUse: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   deviceOnboardingCompleted: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   githubStarPromptDismissed: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   deviceHosts: SshDeviceHostConfigs.pipe(Schema.withDecodingDefault(Effect.succeed([]))),
@@ -1552,6 +1654,14 @@ export const ServerSettings = Schema.Struct({
   idleCompaction: Schema.optionalKey(IdleCompactionMode),
   snoozeLimitedThreads: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   autoResumeLimitedThreads: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  providerFallbackOnError: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  providerFallbackChain: ProviderFallbackChain.pipe(Schema.withDecodingDefault(Effect.succeed([]))),
+  providerFallbackErrorClasses: Schema.Array(ProviderFallbackErrorClass).pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_PROVIDER_FALLBACK_ERROR_CLASSES)),
+  ),
+  providerFallbackMaxAttempts: ProviderFallbackMaxAttempts.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_PROVIDER_FALLBACK_ATTEMPTS)),
+  ),
   snoozePresets: SnoozePresetSettings.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_SNOOZE_PRESETS)),
   ),
@@ -1574,7 +1684,7 @@ export const ServerSettings = Schema.Struct({
    * and tasks on another machine; tasks already running there finish.
    */
   linkedEnvironmentsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
-  /** Beta: durable workflows from the workflows folder of the T3 home. Off runs none of them. */
+  /** Beta: durable workflows from the workflows folder of the K3 home. Off runs none of them. */
   workflowsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   /** Skipped top-level runs kept per workflow; older ones are deleted. */
   workflowSkippedRunsKept: WorkflowSkippedRunsKept.pipe(
@@ -1588,6 +1698,7 @@ export const ServerSettings = Schema.Struct({
     Schema.withDecodingDefault(Effect.succeed(false)),
   ),
   sidebarAutoSettleOnMerge: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  sidebarAutoSettleOnClose: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   backgroundActivity: BackgroundActivitySettings,
 
   automaticGitFetchInterval: Schema.DurationFromMillis.pipe(
@@ -1962,8 +2073,8 @@ export const providerInstanceConfigEnabledFlag = (config: unknown): boolean | un
 
 // Must match each driver's enabled decoding default.
 const DEFAULT_DISABLED_PROVIDER_DRIVERS: ReadonlySet<ProviderDriverKind> = new Set(
-  ["cursor", "fx", "kiro", "muse", "pi", "opencode", "antigravity"].map((driver) =>
-    ProviderDriverKind.make(driver),
+  ["cursor", "fx", "kiro", "muse", "pi", "opencode", "antigravity", "openai-compatible"].map(
+    (driver) => ProviderDriverKind.make(driver),
   ),
 );
 
@@ -2194,6 +2305,7 @@ export const ServerSettingsPatch = Schema.Struct({
       worktreeUnchanged: Schema.optionalKey(Schema.Boolean),
       browserArtifactsAfterDays: Schema.optionalKey(StorageRetentionDays),
       logsAfterDays: Schema.optionalKey(StorageRetentionDays),
+      threadHistoryAfterDays: Schema.optionalKey(StorageRetentionDays),
     }),
   ),
   worktreesDirectory: Schema.optionalKey(TrimmedString),
@@ -2204,6 +2316,9 @@ export const ServerSettingsPatch = Schema.Struct({
   continueThreadsAfterServerUpdate: Schema.optionalKey(Schema.Boolean),
   keepAwakeWhileAgentsWork: Schema.optionalKey(Schema.Boolean),
   requireConnectDeviceApproval: Schema.optionalKey(Schema.Boolean),
+  remoteTransportPolicy: Schema.optionalKey(RemoteTransportPolicy),
+  e2eeMode: Schema.optionalKey(E2eeMode),
+  relay: Schema.optionalKey(K3RelaySettingsPatch),
   enableAgentBrowserAccess: Schema.optionalKey(Schema.Boolean),
   enablePreviewTunnel: Schema.optionalKey(Schema.Boolean),
   cloudSpeechCredentials: Schema.optionalKey(
@@ -2249,6 +2364,7 @@ export const ServerSettingsPatch = Schema.Struct({
   ),
   enableAgentDeviceAccess: Schema.optionalKey(Schema.Boolean),
   enableDeviceSupport: Schema.optionalKey(Schema.Boolean),
+  enableComputerUse: Schema.optionalKey(Schema.Boolean),
   deviceOnboardingCompleted: Schema.optionalKey(Schema.Boolean),
   githubStarPromptDismissed: Schema.optionalKey(Schema.Boolean),
   deviceHosts: Schema.optionalKey(SshDeviceHostConfigs),
@@ -2260,8 +2376,13 @@ export const ServerSettingsPatch = Schema.Struct({
   idleCompaction: Schema.optionalKey(IdleCompactionMode),
   sidebarAutoSettleKeepPullRequests: Schema.optionalKey(Schema.Boolean),
   sidebarAutoSettleOnMerge: Schema.optionalKey(Schema.Boolean),
+  sidebarAutoSettleOnClose: Schema.optionalKey(Schema.Boolean),
   autoResumeLimitedThreads: Schema.optionalKey(Schema.Boolean),
   snoozeLimitedThreads: Schema.optionalKey(Schema.Boolean),
+  providerFallbackOnError: Schema.optionalKey(Schema.Boolean),
+  providerFallbackChain: Schema.optionalKey(ProviderFallbackChain),
+  providerFallbackErrorClasses: Schema.optionalKey(Schema.Array(ProviderFallbackErrorClass)),
+  providerFallbackMaxAttempts: Schema.optionalKey(ProviderFallbackMaxAttempts),
   snoozePresets: Schema.optionalKey(SnoozePresetSettings),
   hiddenThreadTags: Schema.optionalKey(Schema.Array(Schema.String)),
   hideTaggedThreads: Schema.optionalKey(Schema.Boolean),
@@ -2375,11 +2496,20 @@ export function requiredScopesForServerSettingsPatch(
   let changesProviders = false;
   let changesSettings = false;
   let changesAccess = false;
+  let changesRelay = false;
+  // Turning the trim on starts deleting history without waiting out the 30 days, so a settings
+  // write alone must not be able to do it. Turning it off deletes nothing.
+  const threadHistoryAfterDays = patch.storageCleanup?.threadHistoryAfterDays;
+  const changesThreadHistoryTrim = threadHistoryAfterDays != null;
   for (const [key, value] of Object.entries(patch)) {
     if (value === undefined) continue;
-    if (key === "requireConnectDeviceApproval" || key === "enablePreviewTunnel") {
+    if (key === "relay") {
+      changesRelay = true;
+    } else if (key === "requireConnectDeviceApproval" || key === "enablePreviewTunnel") {
       changesAccess = true;
     } else if (
+      key === "remoteTransportPolicy" ||
+      key === "e2eeMode" ||
       key === "providers" ||
       key === "providerInstances" ||
       key === "usageLimitSources" ||
@@ -2408,11 +2538,16 @@ export function requiredScopesForServerSettingsPatch(
     changesProviders = true;
   }
   return [
-    ...(changesSettings || (!changesProviders && !changesAccess) ? [AuthSettingsWriteScope] : []),
+    ...(changesSettings || (!changesProviders && !changesAccess && !changesRelay)
+      ? [AuthSettingsWriteScope]
+      : []),
     ...(changesProviders ? [AuthProvidersManageScope] : []),
     ...(changesAccess ? [AuthAccessWriteScope] : []),
     // Saving a script is choosing a command for the host to run, wherever the patch carries it.
     ...(carriesProjectScripts(patch) ? [AuthOrchestrationOperateScope] : []),
+    ...(changesThreadHistoryTrim ? [AuthEnvironmentMaintainScope] : []),
+    // The relay opens this host to devices elsewhere, as linking T3 Connect does.
+    ...(changesRelay ? [AuthRelayConfigureScope] : []),
   ];
 }
 
@@ -2498,6 +2633,7 @@ export const ClientSettingsPatch = Schema.Struct({
   threadDetailsOrder: Schema.optionalKey(Schema.Array(Schema.String)),
   sidebarRowLayout: Schema.optionalKey(Schema.Record(Schema.String, Schema.Array(Schema.String))),
   sidebarWorkingShelfEnabled: Schema.optionalKey(Schema.Boolean),
+  sidebarSectionColorsEnabled: Schema.optionalKey(Schema.Boolean),
   sidebarProjectGroupingMode: Schema.optionalKey(SidebarProjectGroupingMode),
   sidebarProjectGroupingOverrides: Schema.optionalKey(
     Schema.Record(TrimmedNonEmptyString, SidebarProjectGroupingMode),
@@ -2527,5 +2663,6 @@ export const ClientSettingsPatch = Schema.Struct({
   snapShotAnimations: Schema.optionalKey(Schema.Boolean),
   wordWrap: Schema.optionalKey(Schema.Boolean),
   mathRenderingEnabled: Schema.optionalKey(Schema.Boolean),
+  defaultThreadEnvironmentId: Schema.optionalKey(Schema.NullOr(EnvironmentId)),
 });
 export type ClientSettingsPatch = typeof ClientSettingsPatch.Type;

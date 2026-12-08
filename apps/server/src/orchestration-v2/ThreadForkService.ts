@@ -60,6 +60,7 @@ export interface ThreadForkServiceV2Shape {
     readonly targetThreadId: ThreadId;
     readonly title?: string;
     readonly sideChat?: boolean;
+    readonly compactContext?: boolean;
     readonly createdBy: OrchestrationV2Actor;
     readonly creationSource: OrchestrationV2CreationSource;
     readonly createdAt: DateTime.Utc;
@@ -119,7 +120,8 @@ export const layer: Layer.Layer<ThreadForkServiceV2> = Layer.succeed(
         title: input.title ?? `${input.sourceProjection.thread.title} fork`,
         // The source's title job and rename stay with the source thread.
         titleRegeneration: null,
-        titleRenamed: false,
+        // 引き継ぎは元のスレッドの続きなので、最初のメッセージでタイトルを付け直さない。
+        titleRenamed: input.compactContext === true,
         activeProviderThreadId: null,
         lineage: {
           parentThreadId: input.sourceProjection.thread.id,
@@ -154,6 +156,7 @@ export const layer: Layer.Layer<ThreadForkServiceV2> = Layer.succeed(
       const transfer: OrchestrationV2ContextTransfer = {
         id: input.transferId,
         type: "fork",
+        ...(input.compactContext ? { compactContext: true } : {}),
         sourceThreadId: input.sourceProjection.thread.id,
         targetThreadId: input.targetThreadId,
         sourcePoint: input.canonicalSourcePoint,
@@ -162,6 +165,7 @@ export const layer: Layer.Layer<ThreadForkServiceV2> = Layer.succeed(
           sourceRun?.providerInstanceId ?? input.sourceProjection.thread.providerInstanceId,
         // Only native forks retain this context; portable handoffs rebuild it.
         sourceTokenUsage:
+          !input.compactContext &&
           (sourceRun?.status === "completed" || sourceRun?.status === "waiting") &&
           input.sourceProviderThread?.nativeThreadRef?.strength === "strong"
             ? input.sourceTokenUsage

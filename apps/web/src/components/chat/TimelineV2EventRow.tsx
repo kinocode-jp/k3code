@@ -12,15 +12,17 @@ import { ChevronDownIcon } from "lucide-react";
 import { cn } from "~/lib/utils";
 import { Collapsible, CollapsibleTrigger, CollapsiblePanel } from "../ui/collapsible";
 import { EnvironmentSubagentAvatar, SubagentElapsed, V2LifecycleRow } from "./V2LifecycleRow";
+import { ComputerUseRequestCard } from "./ComputerUseRequestCard";
 import { FeedbackRequestCard } from "./FeedbackRequestCard";
 import { HandoffRequestCard } from "./HandoffRequestCard";
 import { LinkRequestCard } from "./LinkRequestCard";
 import { SecretRequestCard } from "./SecretRequestCard";
-import { TimelineRowCtx, type TimelineRow } from "./timelineRowContext";
+import { TimelineRowActivityCtx, TimelineRowCtx, type TimelineRow } from "./timelineRowContext";
 import { subagentGroupTiming } from "./TimelineV2EventRow.logic";
 
 export function V2EventTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "event" }> }) {
   const ctx = use(TimelineRowCtx);
+  const activity = use(TimelineRowActivityCtx);
   const { item, visibility } = row.projectedItem;
   const retryRunId =
     visibility === "local" &&
@@ -68,6 +70,16 @@ export function V2EventTimelineRow({ row }: { row: Extract<TimelineRow, { kind: 
       />
     );
   }
+  if (item.type === "computer_use_request") {
+    return (
+      <ComputerUseRequestCard
+        environmentId={ctx.activeThreadEnvironmentId}
+        item={item}
+        visibility={visibility}
+      />
+    );
+  }
+  const revertTarget = row.revertTarget;
   return (
     <V2LifecycleRow
       environmentId={ctx.activeThreadEnvironmentId}
@@ -78,6 +90,13 @@ export function V2EventTimelineRow({ row }: { row: Extract<TimelineRow, { kind: 
       onRetryWorkspacePreparation={
         retryRunId === null ? undefined : () => ctx.onRetryWorkspacePreparation?.(retryRunId)
       }
+      {...(revertTarget === undefined
+        ? {}
+        : {
+            onRevertInterruptedRun: () =>
+              ctx.onRevertToTurnCount(revertTarget.turnCount, revertTarget.messageId),
+            revertDisabled: activity.isRevertingCheckpoint || activity.isWorking,
+          })}
     />
   );
 }

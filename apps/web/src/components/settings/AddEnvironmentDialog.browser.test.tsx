@@ -69,7 +69,7 @@ function Owner({ prefill = null }: { readonly prefill?: AddEnvironmentPrefill | 
 function setup() {
   mocks.connectSshEnvironment.mockClear();
   mocks.connectPairing.mockClear();
-  return stubGlobal("desktopBridge", {});
+  return stubGlobal("desktopBridge", { getClientPlatform: () => "darwin" });
 }
 
 const remoteCard = () => page.getByRole("button", { name: /Remote link/ });

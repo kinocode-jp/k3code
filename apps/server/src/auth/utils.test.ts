@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
+import { markRelayRequest } from "./transportSecurity.ts";
 import { deriveAuthClientMetadata, resolveSessionCookieName } from "./utils.ts";
 
 describe("deriveAuthClientMetadata", () => {
@@ -24,6 +25,87 @@ describe("deriveAuthClientMetadata", () => {
       } as never,
     });
     expect(direct.ipAddress).toBe("192.168.1.20");
+  });
+
+  it("records the synthetic relay address, whatever the device's headers or peer say", () => {
+    for (const [headers, source] of [
+      [{}, {}],
+      [{ "x-forwarded-for": "127.0.0.1" }, { remoteAddress: "127.0.0.1" }],
+      [{ "x-forwarded-for": "100.64.0.2" }, { remoteAddress: "127.0.0.1" }],
+      [{ "x-forwarded-for": "203.0.113.9", "cf-connecting-ip": "203.0.113.9" }, {}],
+    ] as const) {
+      const metadata = deriveAuthClientMetadata({
+        request: markRelayRequest({ headers, source }) as never,
+      });
+      expect(metadata.ipAddress).toBe("k3relay");
+    }
+  });
+
+  it("does not record the relay address for a request nobody marked", () => {
+    const metadata = deriveAuthClientMetadata({
+      request: {
+        headers: { "x-forwarded-for": "k3relay" },
+        source: { remoteAddress: "127.0.0.1" },
+      } as never,
+    });
+    expect(metadata.ipAddress).toBe("127.0.0.1");
+  });
+
+  it.each([
+    [
+      "Edge on Android",
+      "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Mobile Safari/537.36 EdgA/129.0.0.0",
+      "Edge",
+    ],
+    [
+      "Edge on iOS",
+      "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 EdgiOS/129.0.2792.84 Mobile/15E148 Safari/605.1.15",
+      "Edge",
+    ],
+    [
+      "Firefox on iOS",
+      "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) FxiOS/131.0 Mobile/15E148 Safari/605.1.15",
+      "Firefox",
+    ],
+    [
+      "Opera on iOS",
+      "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 OPiOS/5.0.0 Mobile/15E148 Safari/605.1.15",
+      "Opera",
+    ],
+  ])("labels %s by its own browser token", (_name, userAgent, browser) => {
+    const metadata = deriveAuthClientMetadata({
+      request: { headers: { "user-agent": userAgent }, source: {} } as never,
+    });
+
+    expect(metadata.browser).toBe(browser);
+  });
+
+  it("applies client-presented display identity without replacing transport metadata", () => {
+    const metadata = deriveAuthClientMetadata({
+      request: {
+        headers: {
+          "user-agent":
+            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/136.0.7103.93 Electron/36.3.2 Safari/537.36",
+        },
+        source: {
+          remoteAddress: "::ffff:192.168.213.72",
+        },
+      } as never,
+      presented: {
+        label: "K3 Code Mobile",
+        deviceType: "mobile",
+        os: "iOS",
+      },
+    });
+
+    expect(metadata).toMatchObject({
+      label: "K3 Code Mobile",
+      browser: "Electron",
+      deviceType: "mobile",
+      ipAddress: "192.168.213.72",
+      os: "iOS",
+    });
+    expect(metadata.userAgent).toContain("Electron/36.3.2");
   });
 });
 

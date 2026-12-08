@@ -33,6 +33,7 @@ export function providerAuthLabel(
   resolve: MessageResolver = m,
 ): string | undefined {
   if (auth.type === "customEndpoint") return resolve(msg("Custom API endpoint"));
+  if (auth.type === "opendesign") return auth.label ?? "OpenDesign";
   return auth.label ?? auth.type;
 }
 
@@ -73,7 +74,7 @@ export function getProviderSummary(
       headline: resolve(msg({ context: "provider status" })`Disabled`),
       detail:
         provider.message ??
-        resolve(msg("This provider is installed but disabled for new sessions in T3 Code.")),
+        resolve(msg("This provider is installed but disabled for new sessions in K3 Code.")),
     };
   }
   if (!provider.installed) {

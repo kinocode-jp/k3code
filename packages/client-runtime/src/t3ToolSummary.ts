@@ -2577,6 +2577,17 @@ export function summarizeT3ToolCalls(
       }
       break;
     }
+    case "computer-use": {
+      const count = selected.length;
+      label = done
+        ? resolve(
+            msg`${plural({ count }, { one: part`Ran ${{ count }} desktop automation action`, other: part`Ran ${{ count }} desktop automation actions` })}`,
+          )
+        : resolve(
+            msg`${plural({ count }, { one: part`Tried ${{ count }} desktop automation action`, other: part`Tried ${{ count }} desktop automation actions` })}`,
+          );
+      break;
+    }
     case "review-pr": {
       const count = selected.length;
       label = done

@@ -286,6 +286,24 @@ describe("Antigravity permissions and questions", () => {
       action: "accept",
       content: { q2: ["1", "3"], q2_other: fileRef },
     });
+    expect(
+      form?.respond(
+        { q1: "2\nroll out slowly", q2: "1, 3\nskip slow fuzzers", q10: "1" },
+        {
+          q1: { answer: "2", note: "roll out slowly" },
+          q2: { answer: ["1", "3"], note: "skip slow fuzzers" },
+        },
+      ),
+    ).toEqual({
+      action: "accept",
+      content: {
+        q1: "2",
+        q1_other: "roll out slowly",
+        q2: ["1", "3"],
+        q2_other: "skip slow fuzzers",
+        q10: "1",
+      },
+    });
   });
 });
 

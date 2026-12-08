@@ -466,3 +466,45 @@ describe("ServerBrowserSurface frames", () => {
       .toHaveValue("other");
   });
 });
+
+describe("ServerBrowserSurface touch scrolling", () => {
+  it("anchors touch-scroll wheel events at the touch origin and flushes on lift", async () => {
+    setup();
+    const { screen, canvas } = await renderSurface("you");
+    await using _screen = screen;
+    canvas.width = 400;
+    canvas.height = 300;
+    const handlers = mocks.createClient.mock.calls.at(-1)![1];
+    await act(() => {
+      mocks.painted?.();
+      handlers.onViewport({ width: 400, height: 300 });
+    });
+    const { left, top } = canvas.getBoundingClientRect();
+    const touch = (type: "pointerdown" | "pointermove" | "pointerup", x: number, y: number) =>
+      canvas.dispatchEvent(
+        new PointerEvent(type, {
+          pointerId: 1,
+          isPrimary: true,
+          pointerType: "touch",
+          clientX: left + x,
+          clientY: top + y,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+
+    touch("pointerdown", 120, 220);
+    touch("pointermove", 120, 180);
+    touch("pointermove", 125, 130);
+    touch("pointerup", 125, 130);
+
+    const wheels = mocks.sent.filter((input) => input.type === "wheel");
+    expect(wheels.length).toBeGreaterThan(0);
+    for (const wheel of wheels) {
+      expect(wheel.x).toBeCloseTo(120, 3);
+      expect(wheel.y).toBeCloseTo(220, 3);
+    }
+    const totalDeltaY = wheels.reduce((sum, wheel) => sum + wheel.deltaY, 0);
+    expect(totalDeltaY).toBeCloseTo(90, 3);
+  });
+});

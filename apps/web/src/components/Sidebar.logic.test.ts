@@ -13,6 +13,7 @@ import {
   shouldRecedeThreadListRow,
 } from "@t3tools/client-runtime/state/thread-status";
 import {
+  filterSidebarV2VisibleThreads,
   shouldCreateNewThreadInCurrentProject,
   resolveScopedNewThreadProjectRef,
   deleteSelectedThreadEntries,
@@ -739,7 +740,7 @@ describe("groupSidebarThreadsByProject", () => {
   it("puts each thread in its project's folder and drops empty projects unless kept", () => {
     const remoteEnvironmentId = EnvironmentId.make("environment-remote");
     const t3code = ProjectId.make("t3code");
-    const t3codeRemote = ProjectId.make("t3code-remote");
+    const t3codeRemote = ProjectId.make("k3code-remote");
     const fleet = ProjectId.make("fleet");
     const thread = (id: string, environmentId: EnvironmentId, projectId: ProjectId) => ({
       id,
@@ -832,5 +833,80 @@ describe("resolveScopedNewThreadProjectRef", () => {
         viewed: { environmentId: "env-remote", projectId: "api-remote" },
       }),
     ).toBe(remote);
+  });
+});
+
+describe("filterSidebarV2VisibleThreads", () => {
+  it("excludes bot threads by bot tag or bot home project key", () => {
+    const envId = EnvironmentId.make("environment-local");
+    const threads = [
+      makeThreadFixture({
+        environmentId: envId,
+        id: ThreadId.make("regular"),
+        projectId: ProjectId.make("project-app"),
+      }),
+      {
+        ...makeThreadFixture({
+          environmentId: envId,
+          id: ThreadId.make("bot-by-tag"),
+          projectId: ProjectId.make("project-app"),
+        }),
+        source: { tags: ["bot:helper"] },
+      },
+      makeThreadFixture({
+        environmentId: envId,
+        id: ThreadId.make("bot-by-project"),
+        projectId: ProjectId.make("project-bot-home"),
+      }),
+    ];
+
+    const visible = filterSidebarV2VisibleThreads(
+      threads,
+      null,
+      new Set(),
+      new Set([`${envId}:project-bot-home`]),
+    );
+
+    expect(visible.map((thread) => thread.id)).toEqual(["regular"]);
+  });
+
+  it("does not widen project scope when revealing a bot thread", () => {
+    const botThread = makeThreadFixture({
+      projectId: ProjectId.make("project-bot-home"),
+    });
+    const botKey = "environment-test:thread-test";
+    expect(
+      resolveSidebarRouteReveal({
+        reveal: { observedKey: "environment-test:other", pendingKey: null },
+        routeKey: botKey,
+        routeKeyInPlace: false,
+        isSearching: false,
+        scopedProjectKeys: new Set(["environment-test:project-scoped"]),
+        delegatedUnderParent: new Set(),
+        botProjectKeys: new Set(["environment-test:project-bot-home"]),
+        botEnvironmentIds: new Set(["environment-test"]),
+        findThread: (key) => (key === botKey ? botThread : undefined),
+      }),
+    ).toEqual({ pendingKey: botKey, widensScope: false });
+  });
+
+  it("keeps tagged bot threads on unrendered environments visible", () => {
+    const remoteEnv = EnvironmentId.make("environment-remote");
+    const remoteBotThread = {
+      ...makeThreadFixture({
+        environmentId: remoteEnv,
+        id: ThreadId.make("remote-bot"),
+        projectId: ProjectId.make("project-remote"),
+      }),
+      source: { tags: ["bot:helper"] },
+    };
+    const visible = filterSidebarV2VisibleThreads(
+      [remoteBotThread],
+      null,
+      new Set(),
+      new Set(),
+      new Set(["environment-local"]),
+    );
+    expect(visible.map((thread) => thread.id)).toEqual(["remote-bot"]);
   });
 });

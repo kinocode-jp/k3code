@@ -4,7 +4,6 @@ import { useAtomValue } from "@effect/atom-react";
 import { NotificationSettings } from "./NotificationSettings";
 import { SidebarNavigationSettings } from "./SidebarNavigationSettings";
 import { useHiddenNavigationEntries } from "../../hooks/useHiddenNavigationEntries";
-import { PRIVACY_POLICY_URL } from "../../legalLinks";
 import { CheckIcon } from "lucide-react";
 import { msg, T, useGT, useMessages, plural, part, type Msg } from "gt-react";
 import { Link, useNavigate } from "@tanstack/react-router";
@@ -42,6 +41,7 @@ import { APP_VERSION, HOSTED_APP_CHANNEL, HOSTED_APP_CHANNEL_LABEL } from "../..
 import { AboutVersionTitle } from "./AboutVersionTitle";
 import { CliCommandSettingsRow } from "./CliCommandSettingsRow";
 import { MobileAppSettingsRow } from "./MobileAppSettingsRow";
+import { ProviderFallbackSettings } from "./ProviderFallbackSettings";
 import {
   canCheckForUpdate,
   getDesktopUpdateActionError,
@@ -74,7 +74,7 @@ import { ProjectDefaultsSettings } from "./ProjectDefaultsSettings";
 import { ThreadTitleInstructionsSettings } from "./ThreadTitleInstructionsSettings";
 import { SnoozePresetsRow, sameSnoozePresets } from "./SnoozePresetsSettings";
 import { useDesktopUpdateState } from "../../state/desktopUpdate";
-import { managedTelemetryOffMessage, usePrimaryManagedPolicy } from "../../state/managedPolicy";
+import { usePrimaryManagedPolicy } from "../../state/managedPolicy";
 import {
   getTextGenerationModelOptionsByInstance,
   resolveAppModelSelectionState,
@@ -131,6 +131,7 @@ import { useSearchableSetting } from "./settingsSearch";
 import { nativeLanguageName, SYSTEM_LANGUAGE } from "@t3tools/client-runtime/locales";
 import { SUPPORTED_LOCALES } from "../../i18n/locales";
 import { BackgroundActivitySettingsRow } from "./BackgroundActivitySettings";
+import { LegacyImportSettingsRow } from "./LegacyImportSettings";
 import { AdvancedSettings } from "./AdvancedSettings";
 import { PullRequestLinksOpenInAppSetting } from "./IntegrationsSettings";
 import { StorageCleanupSections } from "./StorageSettings";
@@ -459,9 +460,10 @@ function AboutVersionSection() {
               value={selectedHostedAppChannel}
               onValueChange={(value) => {
                 if (value === selectedHostedAppChannel) return;
-                window.location.assign(
-                  buildHostedChannelSelectionUrl({ channel: value as HostedAppChannel }),
-                );
+                const channelUrl = buildHostedChannelSelectionUrl({
+                  channel: value as HostedAppChannel,
+                });
+                if (channelUrl !== null) window.location.assign(channelUrl);
               }}
             >
               <SelectTrigger size="sm" className="w-full sm:w-40" aria-label={gt`Update track`}>
@@ -557,6 +559,10 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(settings.sidebarWorkingShelfEnabled !== DEFAULT_UNIFIED_SETTINGS.sidebarWorkingShelfEnabled
       ? [gt`Working section`]
       : []),
+    ...(settings.sidebarSectionColorsEnabled !==
+    DEFAULT_UNIFIED_SETTINGS.sidebarSectionColorsEnabled
+      ? [gt`Section colors`]
+      : []),
     ...(settings.sidebarAutoSettleAfterDays !== DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleAfterDays
       ? [gt`Auto-settle inactive threads`]
       : []),
@@ -567,11 +573,33 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(settings.sidebarAutoSettleOnMerge !== DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleOnMerge
       ? [gt`Auto-settle merged threads`]
       : []),
+    ...(settings.sidebarAutoSettleOnClose !== DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleOnClose
+      ? [gt`Auto-settle closed threads`]
+      : []),
     ...(settings.autoResumeLimitedThreads !== DEFAULT_UNIFIED_SETTINGS.autoResumeLimitedThreads
       ? [gt`Resume after usage limits`]
       : []),
     ...(settings.snoozeLimitedThreads !== DEFAULT_UNIFIED_SETTINGS.snoozeLimitedThreads
       ? [gt`Snooze until limits reset`]
+      : []),
+    ...(settings.providerFallbackOnError !== DEFAULT_UNIFIED_SETTINGS.providerFallbackOnError
+      ? [gt`Auto-fallback on provider error`]
+      : []),
+    ...(!Equal.equals(
+      settings.providerFallbackChain,
+      DEFAULT_UNIFIED_SETTINGS.providerFallbackChain,
+    )
+      ? [gt`Secondary provider chain`]
+      : []),
+    ...(!Equal.equals(
+      settings.providerFallbackErrorClasses,
+      DEFAULT_UNIFIED_SETTINGS.providerFallbackErrorClasses,
+    )
+      ? [gt`Fallback error triggers`]
+      : []),
+    ...(settings.providerFallbackMaxAttempts !==
+    DEFAULT_UNIFIED_SETTINGS.providerFallbackMaxAttempts
+      ? [gt`Max consecutive fallbacks`]
       : []),
     ...(!sameSnoozePresets(settings.snoozePresets, DEFAULT_UNIFIED_SETTINGS.snoozePresets)
       ? [gt`Snooze options`]
@@ -637,6 +665,9 @@ export function useSettingsRestore(onRestored?: () => void) {
       : []),
     ...(settings.defaultThreadEnvMode !== DEFAULT_UNIFIED_SETTINGS.defaultThreadEnvMode
       ? [gt`New thread mode`]
+      : []),
+    ...(settings.defaultThreadEnvironmentId !== DEFAULT_UNIFIED_SETTINGS.defaultThreadEnvironmentId
+      ? [gt`Default thread environment`]
       : []),
     ...(settings.newWorktreesStartFromOrigin !==
     DEFAULT_UNIFIED_SETTINGS.newWorktreesStartFromOrigin
@@ -754,11 +785,17 @@ export function useSettingsRestore(onRestored?: () => void) {
       sidebarProjectGroupingMode: DEFAULT_UNIFIED_SETTINGS.sidebarProjectGroupingMode,
       sidebarProjectSortOrder: DEFAULT_UNIFIED_SETTINGS.sidebarProjectSortOrder,
       sidebarWorkingShelfEnabled: DEFAULT_UNIFIED_SETTINGS.sidebarWorkingShelfEnabled,
+      sidebarSectionColorsEnabled: DEFAULT_UNIFIED_SETTINGS.sidebarSectionColorsEnabled,
       sidebarAutoSettleAfterDays: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleAfterDays,
       sidebarAutoSettleKeepPullRequests: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleKeepPullRequests,
       sidebarAutoSettleOnMerge: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleOnMerge,
+      sidebarAutoSettleOnClose: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleOnClose,
       autoResumeLimitedThreads: DEFAULT_UNIFIED_SETTINGS.autoResumeLimitedThreads,
       snoozeLimitedThreads: DEFAULT_UNIFIED_SETTINGS.snoozeLimitedThreads,
+      providerFallbackOnError: DEFAULT_UNIFIED_SETTINGS.providerFallbackOnError,
+      providerFallbackChain: DEFAULT_UNIFIED_SETTINGS.providerFallbackChain,
+      providerFallbackErrorClasses: DEFAULT_UNIFIED_SETTINGS.providerFallbackErrorClasses,
+      providerFallbackMaxAttempts: DEFAULT_UNIFIED_SETTINGS.providerFallbackMaxAttempts,
       snoozePresets: DEFAULT_UNIFIED_SETTINGS.snoozePresets,
       responseStreamingMode: DEFAULT_UNIFIED_SETTINGS.responseStreamingMode,
       enableProviderUpdateChecks: DEFAULT_UNIFIED_SETTINGS.enableProviderUpdateChecks,
@@ -769,6 +806,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       automaticGitFetchInterval: DEFAULT_UNIFIED_SETTINGS.automaticGitFetchInterval,
       providerHealthRefreshInterval: DEFAULT_UNIFIED_SETTINGS.providerHealthRefreshInterval,
       defaultThreadEnvMode: DEFAULT_UNIFIED_SETTINGS.defaultThreadEnvMode,
+      defaultThreadEnvironmentId: DEFAULT_UNIFIED_SETTINGS.defaultThreadEnvironmentId,
       newWorktreesStartFromOrigin: DEFAULT_UNIFIED_SETTINGS.newWorktreesStartFromOrigin,
       addProjectBaseDirectory: DEFAULT_UNIFIED_SETTINGS.addProjectBaseDirectory,
       ghqCloneLayout: DEFAULT_UNIFIED_SETTINGS.ghqCloneLayout,
@@ -881,6 +919,10 @@ export function GeneralSettingsPanel() {
 
   return (
     <SettingsPageContainer>
+      <SettingsSection id="legacy-import" title={gt`Import`}>
+        <LegacyImportSettingsRow />
+      </SettingsSection>
+
       <SettingsSection id="notifications" title={gt`Notifications`}>
         <NotificationSettings />
         <SettingsRow
@@ -1006,6 +1048,38 @@ export function GeneralSettingsPanel() {
                 updateSettings({ sidebarWorkingShelfEnabled: Boolean(checked) })
               }
               aria-label={gt`Working section`}
+            />
+          }
+        />
+        <SettingsRow
+          {...setting("section-colors")}
+          description={
+            <T>
+              Mark Working, Snoozed, and Settled threads with a colored icon beside their title, and
+              color the lines of those headings.
+            </T>
+          }
+          resetAction={
+            settings.sidebarSectionColorsEnabled !==
+            DEFAULT_UNIFIED_SETTINGS.sidebarSectionColorsEnabled ? (
+              <SettingResetButton
+                ariaLabel={gt`Reset section colors to default`}
+                onClick={() =>
+                  updateSettings({
+                    sidebarSectionColorsEnabled:
+                      DEFAULT_UNIFIED_SETTINGS.sidebarSectionColorsEnabled,
+                  })
+                }
+              />
+            ) : null
+          }
+          control={
+            <Switch
+              checked={settings.sidebarSectionColorsEnabled}
+              onCheckedChange={(checked) =>
+                updateSettings({ sidebarSectionColorsEnabled: Boolean(checked) })
+              }
+              aria-label={gt`Section colors`}
             />
           }
         />
@@ -2082,13 +2156,15 @@ export function ThreadsSettingsPanel() {
         />
       </SettingsSection>
 
+      <ProviderFallbackSettings />
+
       {hasServerTargets ? (
         <SettingsSection id="auto-settle" title={gt`Auto-settle`}>
           <SettingsRow
             serverScoped
             settingKeys={["sidebarAutoSettleOnMerge"]}
             {...setting("auto-settle-merged-threads")}
-            description={gt`Settle a thread when its pull request merges. Closed pull requests still settle automatically.`}
+            description={gt`Settle a thread when its pull request merges. Closed pull requests follow their own setting.`}
             resetAction={
               settings.sidebarAutoSettleOnMerge !==
               DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleOnMerge ? (
@@ -2110,6 +2186,36 @@ export function ThreadsSettingsPanel() {
                   updateSettings({ sidebarAutoSettleOnMerge: Boolean(checked) })
                 }
                 aria-label={gt`Auto-settle merged threads`}
+              />
+            }
+          />
+
+          <SettingsRow
+            serverScoped
+            settingKeys={["sidebarAutoSettleOnClose"]}
+            {...setting("auto-settle-closed-threads")}
+            description={gt`Settle an idle thread when its pull request closes without merging.`}
+            resetAction={
+              settings.sidebarAutoSettleOnClose !==
+              DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleOnClose ? (
+                <SettingResetButton
+                  ariaLabel={gt`Reset auto-settle on close to default`}
+                  onClick={() =>
+                    updateSettings({
+                      sidebarAutoSettleOnClose: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleOnClose,
+                    })
+                  }
+                />
+              ) : null
+            }
+            control={
+              <ScopedSwitch
+                settingKeys={["sidebarAutoSettleOnClose"]}
+                checked={settings.sidebarAutoSettleOnClose}
+                onCheckedChange={(checked) =>
+                  updateSettings({ sidebarAutoSettleOnClose: Boolean(checked) })
+                }
+                aria-label={gt`Auto-settle closed threads`}
               />
             }
           />
@@ -2496,11 +2602,9 @@ export function MaintenanceSettingsPanel() {
 export function AboutSettingsPanel() {
   const setting = useSearchableSetting();
   const gt = useGT();
-  const messages = useMessages();
   const primaryPolicy = usePrimaryManagedPolicy();
   // The Welcome page sets up this computer, so it needs one.
   const primaryEnvironmentId = usePrimaryEnvironmentId();
-  const telemetryOff = managedTelemetryOffMessage(primaryPolicy, messages);
   return (
     <SettingsPageContainer>
       <SettingsSection id="about" title={gt`App`}>
@@ -2550,25 +2654,8 @@ export function AboutSettingsPanel() {
 
       <SettingsSection id="legal" title={gt`Legal`}>
         <SettingsRow
-          {...setting("privacy-policy")}
-          description={
-            telemetryOff === undefined
-              ? gt`How we handle your data, including the pseudonymous product usage data T3 Code collects.`
-              : gt`How we handle your data. ${{ telemetryOff }}`
-          }
-          control={
-            <Button
-              render={<a href={PRIVACY_POLICY_URL} target="_blank" rel="noreferrer noopener" />}
-              size="sm"
-              variant="outline"
-            >
-              <T>View policy</T>
-            </Button>
-          }
-        />
-        <SettingsRow
           {...setting("open-source-licenses")}
-          description={gt`Notices for dependencies, assets, and optional tools used by T3 Code.`}
+          description={gt`Notices for dependencies, assets, and optional tools used by K3 Code.`}
           control={
             <Button
               render={<Link to="/settings/open-source-licenses" />}

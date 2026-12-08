@@ -10,6 +10,7 @@ import {
   subscribeClientSettings,
   subscribeClientSettingsHydration,
 } from "~/hooks/useSettings";
+import { getI18nSnapshot, subscribeI18n } from "~/i18n/runtime";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { environmentPresentations } from "~/state/presentation";
 import { previewEnvironment } from "~/state/preview";
@@ -19,6 +20,8 @@ export interface ProfileReport {
   readonly profiles: ClientSettings["browserProfiles"];
   readonly defaultProfileId: ClientSettings["browserDefaultProfileId"];
   readonly recordingFrameRate: ClientSettings["browserRecordingFrameRate"];
+  /** The UI language, so server browser pages read in it too. */
+  readonly locale: string;
 }
 
 /** Server-browser environments this client may operate, keyed by live RPC session generation. */
@@ -50,6 +53,7 @@ export function startBrowserProfileReporting(): () => void {
       profiles: settings.browserProfiles,
       defaultProfileId: settings.browserDefaultProfileId,
       recordingFrameRate: settings.browserRecordingFrameRate,
+      locale: getI18nSnapshot().locale,
     };
     const targets = appAtomRegistry.get(reportTargetsAtom);
     void dispatchDueProfileReports(reported, targets, input, (environmentId, reportInput) =>
@@ -65,6 +69,7 @@ export function startBrowserProfileReporting(): () => void {
     appAtomRegistry.subscribe(reportTargetsAtom, report),
     subscribeClientSettings(report),
     subscribeClientSettingsHydration(report),
+    subscribeI18n(report),
   ];
   report();
   return () => {
@@ -140,6 +145,7 @@ function sameReportInput(left: ProfileReport, right: ProfileReport): boolean {
   return (
     left.profiles === right.profiles &&
     left.defaultProfileId === right.defaultProfileId &&
-    left.recordingFrameRate === right.recordingFrameRate
+    left.recordingFrameRate === right.recordingFrameRate &&
+    left.locale === right.locale
   );
 }

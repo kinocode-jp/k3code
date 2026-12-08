@@ -23,6 +23,13 @@ import {
   McpAppUpdateModelContextInput,
 } from "./mcpApps.ts";
 import {
+  ComputerUseError,
+  ComputerUseRequestAnswerInput,
+  ComputerUseRequestError,
+  ComputerUseSetEnabledInput,
+  ComputerUseState,
+} from "./computerUse.ts";
+import {
   PeerLink,
   PeerLinkClientPairingInput,
   PeerLinkLinkPairingInput,
@@ -50,6 +57,13 @@ import {
 } from "./providerSetup.ts";
 import * as Schema from "effect/Schema";
 import * as Rpc from "effect/rpc/Rpc";
+import {
+  K3_RELAY_ACCOUNT_METHODS,
+  WsK3RelayAccountSetApprovalRpc,
+  WsK3RelayAccountSignInRpc,
+  WsK3RelayAccountSignOutRpc,
+  WsK3RelayAccountSubscribeRpc,
+} from "./k3RelayAccount.ts";
 import * as RpcGroup from "effect/rpc/RpcGroup";
 import * as RpcMiddleware from "effect/rpc/RpcMiddleware";
 import {
@@ -107,6 +121,16 @@ import {
   AuthAccessStreamEvent,
   EnvironmentAuthorizationError,
 } from "./auth.ts";
+import {
+  K3RelayApproveInput,
+  K3RelayDevice,
+  K3RelayDeviceInput,
+  K3RelayError,
+  K3RelayHostState,
+  K3RelayPairingOffer,
+  K3RelayRenameDeviceInput,
+  K3RelaySetDevicePermissionsInput,
+} from "./k3Relay.ts";
 import { ClientActivityReportInput } from "./background.ts";
 import {
   FilesystemGetMetadataInput,
@@ -139,6 +163,17 @@ import {
   AgentSessionScanResult,
   AgentSessionScanError,
 } from "./agentSessions.ts";
+import {
+  LegacyImportError,
+  LegacyImportProgress,
+  LegacyImportProgressInput,
+  LegacyImportRestartInput,
+  LegacyImportRestartResult,
+  LegacyImportRunInput,
+  LegacyImportRunResult,
+  LegacyImportScanInput,
+  LegacyImportScanResult,
+} from "./legacyImport.ts";
 import {
   AssetAccessError,
   AssetCreateUrlInput,
@@ -441,6 +476,9 @@ import {
 import { UsagePricing, UsageReadError, UsageSummary, UsageSummaryInput } from "./usage.ts";
 import {
   StorageCleanupReport,
+  ThreadHistoryTrimDisabledError,
+  ThreadHistoryTrimReport,
+  ThreadHistoryTrimStatus,
   DatabaseReclaimError,
   DatabaseStorageStatus,
   ServerSettings,
@@ -487,6 +525,20 @@ import {
   ScheduledTaskMutationResult,
 } from "./scheduledTask.ts";
 import { SecretRequestAnswerInput, SecretRequestError } from "./secretRequest.ts";
+import {
+  BotDeleteInput,
+  BotCreateInput,
+  BotDeleteResult,
+  BotFileReadInput,
+  BotFileReadResult,
+  BotFileWriteInput,
+  BotFileWriteResult,
+  BotError,
+  BotListInput,
+  BotListResult,
+  BotUpsertInput,
+  BotUpsertResult,
+} from "./bot.ts";
 import { AgentFeedbackAnswerInput, AgentFeedbackRequestError } from "./agentFeedback.ts";
 import {
   ProjectCloneActionInput,
@@ -541,6 +593,10 @@ export const WS_METHODS = {
   filesystemGetMetadata: "filesystem.getMetadata",
   agentSessionsScan: "agentSessions.scan",
   agentSessionsImport: "agentSessions.import",
+  legacyImportScan: "legacyImport.scan",
+  legacyImportRun: "legacyImport.run",
+  legacyImportRestart: "legacyImport.restart",
+  legacyImportSubscribeProgress: "legacyImport.subscribeProgress",
   assetsCreateUrl: "assets.createUrl",
   assetsPersistChatAttachments: "assets.persistChatAttachments",
   attachmentsCreateUploadUrl: "attachments.createUploadUrl",
@@ -621,6 +677,12 @@ export const WS_METHODS = {
   deviceDetail: "device.detail",
   deviceAction: "device.action",
 
+  computerUseGetState: "computerUse.getState",
+  computerUseSetEnabled: "computerUse.setEnabled",
+  computerUseUninstall: "computerUse.uninstall",
+  computerUseDiagnose: "computerUse.diagnose",
+  computerUseAnswerRequest: "computerUse.answerRequest",
+
   serverProbe: "server.probe",
   serverGetConfig: "server.getConfig",
   serverGetNpmRelease: "server.getNpmRelease",
@@ -638,6 +700,9 @@ export const WS_METHODS = {
   serverGetStorageCleanupReport: "server.getStorageCleanupReport",
   serverGetDatabaseStorage: "server.getDatabaseStorage",
   serverReclaimDatabaseSpace: "server.reclaimDatabaseSpace",
+  serverGetThreadHistoryTrim: "server.getThreadHistoryTrim",
+  serverPreviewThreadHistoryTrim: "server.previewThreadHistoryTrim",
+  serverTrimThreadHistory: "server.trimThreadHistory",
   peerLinksList: "peerLinks.list",
   peerLinksNames: "peerLinks.names",
   threadHandoffOptions: "threadHandoff.options",
@@ -691,6 +756,13 @@ export const WS_METHODS = {
   workflowsGetDefinition: "workflows.getDefinition",
   workflowsSaveDefinition: "workflows.saveDefinition",
   workflowsDeleteDefinition: "workflows.deleteDefinition",
+
+  botsSubscribe: "bots.subscribe",
+  botsCreate: "bots.create",
+  botsUpsert: "bots.upsert",
+  botsDelete: "bots.delete",
+  botsReadFile: "bots.readFile",
+  botsWriteFile: "bots.writeFile",
 
   scheduledTasksSubscribe: "scheduledTasks.subscribe",
   scheduledTasksUpsert: "scheduledTasks.upsert",
@@ -783,10 +855,26 @@ export const WS_METHODS = {
   subscribeHtmlPreviewTheme: "subscribeHtmlPreviewTheme",
   subscribeDiscoveredLocalServers: "subscribeDiscoveredLocalServers",
   subscribeDeviceState: "subscribeDeviceState",
+  subscribeComputerUseState: "subscribeComputerUseState",
   subscribeServerConfig: "subscribeServerConfig",
   subscribeServerLifecycle: "subscribeServerLifecycle",
   subscribeAuthAccess: "subscribeAuthAccess",
   subscribeResourceTelemetry: "subscribeResourceTelemetry",
+
+  // K3 relay host
+  k3RelaySubscribe: "k3relay.subscribe",
+  k3RelayCreatePairingOffer: "k3relay.createPairingOffer",
+  k3RelayCancelPairing: "k3relay.cancelPairing",
+  k3RelayApprovePairing: "k3relay.approvePairing",
+  k3RelayRejectPairing: "k3relay.rejectPairing",
+  k3RelayRevokeDevice: "k3relay.revokeDevice",
+  k3RelayRenameDevice: "k3relay.renameDevice",
+  k3RelaySetDevicePermissions: "k3relay.setDevicePermissions",
+  k3RelayAccountSubscribe: K3_RELAY_ACCOUNT_METHODS.subscribe,
+  k3RelayAccountSignIn: K3_RELAY_ACCOUNT_METHODS.signIn,
+  k3RelayAccountSignOut: K3_RELAY_ACCOUNT_METHODS.signOut,
+  k3RelayAccountSetApproval: K3_RELAY_ACCOUNT_METHODS.setApproval,
+  k3RelayForgetThisDevice: "k3relay.forgetThisDevice",
 } as const;
 
 const WsServerUpsertKeybindingRpc = Rpc.make(WS_METHODS.serverUpsertKeybinding, {
@@ -1078,6 +1166,25 @@ const WsThreadHandoffAdoptRpc = Rpc.make(WS_METHODS.threadHandoffAdopt, {
 const WsServerReclaimDatabaseSpaceRpc = Rpc.make(WS_METHODS.serverReclaimDatabaseSpace, {
   payload: Schema.Struct({}),
   error: Schema.Union([DatabaseReclaimError, EnvironmentAuthorizationError]),
+});
+
+const WsServerGetThreadHistoryTrimRpc = Rpc.make(WS_METHODS.serverGetThreadHistoryTrim, {
+  payload: Schema.Struct({}),
+  success: ThreadHistoryTrimStatus,
+  stream: true,
+  error: EnvironmentAuthorizationError,
+});
+
+const WsServerPreviewThreadHistoryTrimRpc = Rpc.make(WS_METHODS.serverPreviewThreadHistoryTrim, {
+  payload: Schema.Struct({}),
+  success: ThreadHistoryTrimReport,
+  error: EnvironmentAuthorizationError,
+});
+
+const WsServerTrimThreadHistoryRpc = Rpc.make(WS_METHODS.serverTrimThreadHistory, {
+  payload: Schema.Struct({}),
+  success: ThreadHistoryTrimReport,
+  error: Schema.Union([ThreadHistoryTrimDisabledError, EnvironmentAuthorizationError]),
 });
 
 const WsPeerLinksListRpc = Rpc.make(WS_METHODS.peerLinksList, {
@@ -1894,6 +2001,32 @@ const WsAgentSessionsScanRpc = Rpc.make(WS_METHODS.agentSessionsScan, {
   error: Schema.Union([AgentSessionScanError, EnvironmentAuthorizationError]),
 });
 
+const WsLegacyImportScanRpc = Rpc.make(WS_METHODS.legacyImportScan, {
+  payload: LegacyImportScanInput,
+  success: LegacyImportScanResult,
+  error: Schema.Union([LegacyImportError, EnvironmentAuthorizationError]),
+});
+
+const WsLegacyImportRunRpc = Rpc.make(WS_METHODS.legacyImportRun, {
+  payload: LegacyImportRunInput,
+  success: LegacyImportRunResult,
+  error: Schema.Union([LegacyImportError, EnvironmentAuthorizationError]),
+});
+
+// Null while no import runs, so a dialog opened mid-import still sees how far it got.
+const WsLegacyImportSubscribeProgressRpc = Rpc.make(WS_METHODS.legacyImportSubscribeProgress, {
+  payload: LegacyImportProgressInput,
+  success: Schema.NullOr(LegacyImportProgress),
+  error: EnvironmentAuthorizationError,
+  stream: true,
+});
+
+const WsLegacyImportRestartRpc = Rpc.make(WS_METHODS.legacyImportRestart, {
+  payload: LegacyImportRestartInput,
+  success: LegacyImportRestartResult,
+  error: Schema.Union([LegacyImportError, EnvironmentAuthorizationError]),
+});
+
 const WsAgentSessionsImportRpc = Rpc.make(WS_METHODS.agentSessionsImport, {
   payload: AgentSessionImportInput,
   success: AgentSessionImportResult,
@@ -2298,6 +2431,42 @@ const WsSubscribeDeviceStateRpc = Rpc.make(WS_METHODS.subscribeDeviceState, {
   stream: true,
 });
 
+const WsComputerUseGetStateRpc = Rpc.make(WS_METHODS.computerUseGetState, {
+  payload: Schema.Struct({}),
+  success: ComputerUseState,
+  error: EnvironmentAuthorizationError,
+});
+
+const WsComputerUseSetEnabledRpc = Rpc.make(WS_METHODS.computerUseSetEnabled, {
+  payload: ComputerUseSetEnabledInput,
+  success: ComputerUseState,
+  error: Schema.Union([ComputerUseError, EnvironmentAuthorizationError]),
+});
+
+const WsComputerUseUninstallRpc = Rpc.make(WS_METHODS.computerUseUninstall, {
+  payload: Schema.Struct({}),
+  success: ComputerUseState,
+  error: Schema.Union([ComputerUseError, EnvironmentAuthorizationError]),
+});
+
+const WsComputerUseDiagnoseRpc = Rpc.make(WS_METHODS.computerUseDiagnose, {
+  payload: Schema.Struct({}),
+  success: ComputerUseState,
+  error: Schema.Union([ComputerUseError, EnvironmentAuthorizationError]),
+});
+
+const WsComputerUseAnswerRequestRpc = Rpc.make(WS_METHODS.computerUseAnswerRequest, {
+  payload: ComputerUseRequestAnswerInput,
+  error: Schema.Union([ComputerUseRequestError, EnvironmentAuthorizationError]),
+});
+
+const WsSubscribeComputerUseStateRpc = Rpc.make(WS_METHODS.subscribeComputerUseState, {
+  payload: Schema.Struct({}),
+  success: ComputerUseState,
+  error: EnvironmentAuthorizationError,
+  stream: true,
+});
+
 const WsOrchestrationV2DispatchCommandRpc = Rpc.make(ORCHESTRATION_V2_WS_METHODS.dispatchCommand, {
   payload: OrchestrationV2RpcSchemas.dispatchCommand.input,
   success: OrchestrationV2RpcSchemas.dispatchCommand.output,
@@ -2594,6 +2763,43 @@ const WsWorkflowsDeleteDefinitionRpc = Rpc.make(WS_METHODS.workflowsDeleteDefini
   error: EnvironmentAuthorizationError,
 });
 
+const WsBotsSubscribeRpc = Rpc.make(WS_METHODS.botsSubscribe, {
+  payload: BotListInput,
+  success: BotListResult,
+  error: Schema.Union([BotError, EnvironmentAuthorizationError]),
+  stream: true,
+});
+
+const WsBotsCreateRpc = Rpc.make(WS_METHODS.botsCreate, {
+  payload: BotCreateInput,
+  success: BotUpsertResult,
+  error: Schema.Union([BotError, EnvironmentAuthorizationError]),
+});
+
+const WsBotsUpsertRpc = Rpc.make(WS_METHODS.botsUpsert, {
+  payload: BotUpsertInput,
+  success: BotUpsertResult,
+  error: Schema.Union([BotError, EnvironmentAuthorizationError]),
+});
+
+const WsBotsReadFileRpc = Rpc.make(WS_METHODS.botsReadFile, {
+  payload: BotFileReadInput,
+  success: BotFileReadResult,
+  error: Schema.Union([BotError, EnvironmentAuthorizationError]),
+});
+
+const WsBotsWriteFileRpc = Rpc.make(WS_METHODS.botsWriteFile, {
+  payload: BotFileWriteInput,
+  success: BotFileWriteResult,
+  error: Schema.Union([BotError, EnvironmentAuthorizationError]),
+});
+
+const WsBotsDeleteRpc = Rpc.make(WS_METHODS.botsDelete, {
+  payload: BotDeleteInput,
+  success: BotDeleteResult,
+  error: Schema.Union([BotError, EnvironmentAuthorizationError]),
+});
+
 const WsScheduledTasksSubscribeRpc = Rpc.make(WS_METHODS.scheduledTasksSubscribe, {
   payload: ScheduledTaskListInput,
   success: ScheduledTaskListResult,
@@ -2675,6 +2881,66 @@ const WsSubscribeAuthAccessRpc = Rpc.make(WS_METHODS.subscribeAuthAccess, {
   stream: true,
 });
 
+const K3RelayRpcError = Schema.Union([K3RelayError, EnvironmentAuthorizationError]);
+
+const WsK3RelaySubscribeRpc = Rpc.make(WS_METHODS.k3RelaySubscribe, {
+  payload: Schema.Struct({}),
+  success: K3RelayHostState,
+  error: EnvironmentAuthorizationError,
+  stream: true,
+});
+
+const WsK3RelayCreatePairingOfferRpc = Rpc.make(WS_METHODS.k3RelayCreatePairingOffer, {
+  payload: Schema.Struct({}),
+  success: K3RelayPairingOffer,
+  error: K3RelayRpcError,
+});
+
+const WsK3RelayCancelPairingRpc = Rpc.make(WS_METHODS.k3RelayCancelPairing, {
+  payload: Schema.Struct({}),
+  error: K3RelayRpcError,
+});
+
+/** Names the device the user compared codes for, so a newer claim is never approved by accident. */
+const WsK3RelayApprovePairingRpc = Rpc.make(WS_METHODS.k3RelayApprovePairing, {
+  payload: K3RelayApproveInput,
+  success: K3RelayDevice,
+  error: K3RelayRpcError,
+});
+
+const WsK3RelayRejectPairingRpc = Rpc.make(WS_METHODS.k3RelayRejectPairing, {
+  payload: Schema.Struct({}),
+  error: K3RelayRpcError,
+});
+
+const WsK3RelayRevokeDeviceRpc = Rpc.make(WS_METHODS.k3RelayRevokeDevice, {
+  payload: K3RelayDeviceInput,
+  success: K3RelayDevice,
+  error: K3RelayRpcError,
+});
+
+const WsK3RelayRenameDeviceRpc = Rpc.make(WS_METHODS.k3RelayRenameDevice, {
+  payload: K3RelayRenameDeviceInput,
+  success: K3RelayDevice,
+  error: K3RelayRpcError,
+});
+
+/** Grants or withdraws `devices:invite`; an introduced device never gets it. */
+const WsK3RelaySetDevicePermissionsRpc = Rpc.make(WS_METHODS.k3RelaySetDevicePermissions, {
+  payload: K3RelaySetDevicePermissionsInput,
+  success: K3RelayDevice,
+  error: K3RelayRpcError,
+});
+
+/**
+ * A device paired through the relay takes itself off the host's ledger. Only its own entry: the
+ * host reads the device from the session, never from the payload, and needs no `relay:configure`.
+ */
+const WsK3RelayForgetThisDeviceRpc = Rpc.make(WS_METHODS.k3RelayForgetThisDevice, {
+  payload: Schema.Struct({}),
+  error: K3RelayRpcError,
+});
+
 const WsSubscribeResourceTelemetryRpc = Rpc.make(WS_METHODS.subscribeResourceTelemetry, {
   payload: Schema.Struct({}),
   success: ResourceTelemetrySnapshot,
@@ -2735,6 +3001,9 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerGetDatabaseStorageRpc,
   WsServerGetSettingsRpc,
   WsServerReclaimDatabaseSpaceRpc,
+  WsServerGetThreadHistoryTrimRpc,
+  WsServerPreviewThreadHistoryTrimRpc,
+  WsServerTrimThreadHistoryRpc,
   WsServerUpdateSettingsRpc,
   WsPeerLinksListRpc,
   WsPeerLinksNamesRpc,
@@ -2786,6 +3055,12 @@ export const WsRpcGroup = RpcGroup.make(
   WsWorkflowsGetDefinitionRpc,
   WsWorkflowsSaveDefinitionRpc,
   WsWorkflowsDeleteDefinitionRpc,
+  WsBotsSubscribeRpc,
+  WsBotsCreateRpc,
+  WsBotsUpsertRpc,
+  WsBotsDeleteRpc,
+  WsBotsReadFileRpc,
+  WsBotsWriteFileRpc,
   WsScheduledTasksSubscribeRpc,
   WsScheduledTasksUpsertRpc,
   WsScheduledTasksSetEnabledRpc,
@@ -2869,6 +3144,10 @@ export const WsRpcGroup = RpcGroup.make(
   WsFilesystemGetMetadataRpc,
   WsAgentSessionsScanRpc,
   WsAgentSessionsImportRpc,
+  WsLegacyImportScanRpc,
+  WsLegacyImportRunRpc,
+  WsLegacyImportRestartRpc,
+  WsLegacyImportSubscribeProgressRpc,
   WsAssetsCreateUrlRpc,
   WsAssetsPersistChatAttachmentsRpc,
   WsAttachmentsCreateUploadUrlRpc,
@@ -2935,10 +3214,29 @@ export const WsRpcGroup = RpcGroup.make(
   WsDeviceDetailRpc,
   WsDeviceActionRpc,
   WsSubscribeDeviceStateRpc,
+  WsComputerUseGetStateRpc,
+  WsComputerUseSetEnabledRpc,
+  WsComputerUseUninstallRpc,
+  WsComputerUseDiagnoseRpc,
+  WsComputerUseAnswerRequestRpc,
+  WsSubscribeComputerUseStateRpc,
   WsSubscribeServerConfigRpc,
   WsSubscribeServerLifecycleRpc,
   WsSubscribeAuthAccessRpc,
   WsSubscribeResourceTelemetryRpc,
+  WsK3RelaySubscribeRpc,
+  WsK3RelayCreatePairingOfferRpc,
+  WsK3RelayCancelPairingRpc,
+  WsK3RelayApprovePairingRpc,
+  WsK3RelayRejectPairingRpc,
+  WsK3RelayRevokeDeviceRpc,
+  WsK3RelayRenameDeviceRpc,
+  WsK3RelaySetDevicePermissionsRpc,
+  WsK3RelayAccountSubscribeRpc,
+  WsK3RelayAccountSignInRpc,
+  WsK3RelayAccountSignOutRpc,
+  WsK3RelayAccountSetApprovalRpc,
+  WsK3RelayForgetThisDeviceRpc,
   WsOrchestrationV2DispatchCommandRpc,
   WsOrchestrationV2GetWorkflowScriptRpc,
   WsOrchestrationV2GetNativeChildWorkRpc,

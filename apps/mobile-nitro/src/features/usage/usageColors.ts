@@ -11,6 +11,7 @@ export function useProviderColors(): Record<UsageProviderKind, string> {
     grok: dark ? "#a1a1aa" : "#52525b",
     cursor: "#8b8b8b",
     opencode: "#5b9bbd",
+    opendesign: "#2ea08c",
     antigravity: "#8c7bd1",
     pi: "#4d9f8a",
     muse: "#0866ff",

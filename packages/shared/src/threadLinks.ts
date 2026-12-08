@@ -6,16 +6,14 @@ import remarkGfm from "remark-gfm";
 import remarkParse from "remark-parse";
 import { unified, type Processor } from "unified";
 
-import { DEFAULT_HOSTED_APP_URL } from "./connectAuth.ts";
+import { hostedAppOrigin } from "./hostedApp.ts";
 import { UNFINISHED_DRIVE_PATH } from "./markdownLinks.ts";
 import { remarkKeepWindowsPaths } from "./markdownWindowsPaths.ts";
 
 export const THREAD_LINK_PROTOCOL = "t3-thread";
 const V1_PREFIX = `${THREAD_LINK_PROTOCOL}://v1/`;
 const V2_PREFIX = `${THREAD_LINK_PROTOCOL}://v2/`;
-const HOSTED_PREFIX = `${DEFAULT_HOSTED_APP_URL}/threads/`;
 const HOSTED_SEGMENT = "[A-Za-z0-9_%-]+(?:\\.+[A-Za-z0-9_%-]+)*";
-const HOSTED_LINK = `${HOSTED_PREFIX.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")}${HOSTED_SEGMENT}/${HOSTED_SEGMENT}`;
 const THREAD_HREF = String.raw`t3-thread:\/\/v[12]\/`;
 // Unescaped brackets end a label, so consecutive unclosed brackets cannot restart a long scan.
 // Code spans and autolinks bind tighter than brackets, so a label holding ` or < is left to the parser.
@@ -57,33 +55,76 @@ const LABEL_MARKER = new RegExp(String.raw`${ESCAPED_CHARACTER}|[[\]\n<\`]`, "g"
 const DESTINATION_PADDING = String.raw`[ \t]*(?:(?:\r\n?|\n)[ \t]*)?`;
 const DESTINATION_END = String.raw`${DESTINATION_PADDING}\)`;
 const PADDED_DESTINATION_END = new RegExp(`^${DESTINATION_END}`);
-const THREAD_DESTINATION = String.raw`(?:(?:<(?<angleHref>${THREAD_HREF}[^\s<>]+|${HOSTED_LINK})>|(?<href>${HOSTED_LINK}))${DESTINATION_END}|(?<customHref>${THREAD_HREF}))`;
-const PARSED_THREAD_DESTINATION = new RegExp(`^${THREAD_DESTINATION}`);
 const TITLE_BREAK = String.raw`(?:\r\n?|\n)(?![ \t]*(?:\r|\n))`;
 const titleChars = (forbidden: string) =>
   String.raw`(?:\\(?:[^\r\n]|(?=\r|\n))|[^${forbidden}\\\r\n]|${TITLE_BREAK})*`;
 const LINK_TITLE = String.raw`(?:"${titleChars('"')}"|'${titleChars("'")}'|\(${titleChars("()")}\))`;
 const TITLE_SEPARATOR = String.raw`(?=[ \t\r\n])${DESTINATION_PADDING}`;
 const LINK_TITLE_END = new RegExp(`^${TITLE_SEPARATOR}${LINK_TITLE}${DESTINATION_END}`);
-const LINK_PATTERNS = [
-  String.raw`\[(?<label>${LABEL})\]\(${DESTINATION_PADDING}${THREAD_DESTINATION}`,
-  // A bare destination is read by readDestination, which balances nested parentheses and escapes.
-  String.raw`\[${LABEL}\]\((?:${DESTINATION_PADDING}(?:<[^<>\r\n]*>(?:${TITLE_SEPARATOR}${LINK_TITLE})?${DESTINATION_END}|${LINK_TITLE}${DESTINATION_END}|(?<siteHref>(?=[^\s)])))|${DESTINATION_END})`,
-  String.raw`<(?<autolink>${THREAD_HREF}[^\s<>]+|${HOSTED_LINK})>`,
-  // After a URL character the hosted link is part of a longer URL, such as a redirect target.
-  String.raw`(?<![A-Za-z0-9%/?#=&@+-])(?<bare>${HOSTED_LINK})(?!\.*[\w%/?#-])`,
-].join("|");
-const THREAD_LINK = new RegExp(`${ESCAPED_CHARACTER}|${LINK_PATTERNS}`, "gm");
-const THREAD_LINK_OUTSIDE_CODE = new RegExp(
-  [
-    ESCAPED_CHARACTER,
-    fencedCode("`", "bt"),
-    fencedCode("~", "tl"),
-    String.raw`(?<spanTicks>\`+)`,
-    LINK_PATTERNS,
-  ].join("|"),
-  "gm",
-);
+
+/**
+ * K3 Code has no hosted app unless one is configured, so by default only `t3-thread://` links
+ * name a thread. A client with a configured hosted app registers its origin once at startup, and
+ * links to that origin's `/threads/` route are then recognized as well.
+ */
+let hostedOrigin: string | undefined;
+let cachedPatterns:
+  | {
+      readonly origin: string | undefined;
+      readonly parsedThreadDestination: RegExp;
+      readonly threadLink: RegExp;
+      readonly threadLinkOutsideCode: RegExp;
+    }
+  | undefined;
+
+export function setHostedThreadLinkOrigin(hostedAppUrl: string | null | undefined): void {
+  hostedOrigin = hostedAppOrigin(hostedAppUrl);
+}
+
+const hostedPrefix = (origin: string | undefined) =>
+  origin === undefined ? undefined : `${origin}/threads/`;
+
+function threadLinkPatterns() {
+  if (cachedPatterns !== undefined && cachedPatterns.origin === hostedOrigin) {
+    return cachedPatterns;
+  }
+  const prefix = hostedPrefix(hostedOrigin);
+  const hostedLink =
+    prefix === undefined
+      ? undefined
+      : `${prefix.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")}${HOSTED_SEGMENT}/${HOSTED_SEGMENT}`;
+  const hostedAlternative = hostedLink === undefined ? "" : `|${hostedLink}`;
+  const threadDestination =
+    hostedLink === undefined
+      ? String.raw`(?:<(?<angleHref>${THREAD_HREF}[^\s<>]+)>${DESTINATION_END}|(?<customHref>${THREAD_HREF}))`
+      : String.raw`(?:(?:<(?<angleHref>${THREAD_HREF}[^\s<>]+|${hostedLink})>|(?<href>${hostedLink}))${DESTINATION_END}|(?<customHref>${THREAD_HREF}))`;
+  const linkPatterns = [
+    String.raw`\[(?<label>${LABEL})\]\(${DESTINATION_PADDING}${threadDestination}`,
+    // A bare destination is read by readDestination, which balances nested parentheses and escapes.
+    String.raw`\[${LABEL}\]\((?:${DESTINATION_PADDING}(?:<[^<>\r\n]*>(?:${TITLE_SEPARATOR}${LINK_TITLE})?${DESTINATION_END}|${LINK_TITLE}${DESTINATION_END}|(?<siteHref>(?=[^\s)])))|${DESTINATION_END})`,
+    String.raw`<(?<autolink>${THREAD_HREF}[^\s<>]+${hostedAlternative})>`,
+    // After a URL character the hosted link is part of a longer URL, such as a redirect target.
+    ...(hostedLink === undefined
+      ? []
+      : [String.raw`(?<![A-Za-z0-9%/?#=&@+-])(?<bare>${hostedLink})(?!\.*[\w%/?#-])`]),
+  ].join("|");
+  cachedPatterns = {
+    origin: hostedOrigin,
+    parsedThreadDestination: new RegExp(`^${threadDestination}`),
+    threadLink: new RegExp(`${ESCAPED_CHARACTER}|${linkPatterns}`, "gm"),
+    threadLinkOutsideCode: new RegExp(
+      [
+        ESCAPED_CHARACTER,
+        fencedCode("`", "bt"),
+        fencedCode("~", "tl"),
+        String.raw`(?<spanTicks>\`+)`,
+        linkPatterns,
+      ].join("|"),
+      "gm",
+    ),
+  };
+  return cachedPatterns;
+}
 
 function codeSpanLines(markdown: string) {
   const lines: Array<{ start: number; depth: number; breaksSpan: boolean }> = [];
@@ -186,16 +227,37 @@ const hostedSegment = (id: string) =>
     (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`,
   );
 
-/** Opens the thread from anywhere: the hosted app offers the desktop app, the mobile app, or itself. */
-export function hostedThreadLink(ref: ScopedThreadRef, origin = DEFAULT_HOSTED_APP_URL): string {
+const resolveHostedOrigin = (origin: string | null | undefined) =>
+  origin === undefined ? hostedOrigin : hostedAppOrigin(origin);
+
+/**
+ * The thread's link on a hosted app: `origin`, else the registered one. Without a hosted app it is
+ * the `t3-thread://` link, which only K3 Code clients open; it never names a service nobody set up.
+ */
+export function hostedThreadLink(ref: ScopedThreadRef, origin?: string | null): string {
+  const hosted = resolveHostedOrigin(origin);
+  if (hosted === undefined) {
+    return threadLinkHref({ environmentId: ref.environmentId, threadId: ref.threadId });
+  }
   const path = `/threads/${hostedSegment(ref.environmentId)}/${hostedSegment(ref.threadId)}`;
-  return new URL(path, origin).toString();
+  return new URL(path, hosted).toString();
+}
+
+/**
+ * What Copy thread puts on the clipboard as text: the hosted app's link, which offers the desktop
+ * app, the mobile app, or itself; without a hosted app, a `t3-thread://` autolink. Either one
+ * pastes back into a K3 Code composer as a thread chip.
+ */
+export function copiedThreadLink(ref: ScopedThreadRef, origin?: string | null): string {
+  return resolveHostedOrigin(origin) === undefined
+    ? formatThreadLink(ref)
+    : hostedThreadLink(ref, origin);
 }
 
 const HOSTED_PATH = new RegExp(`^(${HOSTED_SEGMENT})/(${HOSTED_SEGMENT})$`);
 
-function parseHostedThreadLink(href: string): ThreadLink | null {
-  const match = HOSTED_PATH.exec(href.slice(HOSTED_PREFIX.length));
+function parseHostedThreadLink(href: string, prefix: string): ThreadLink | null {
+  const match = HOSTED_PATH.exec(href.slice(prefix.length));
   if (!match) return null;
   try {
     const environmentId = Option.getOrNull(decodeEnvironmentId(decodeURIComponent(match[1]!)));
@@ -213,7 +275,8 @@ function parseHostedThreadLink(href: string): ThreadLink | null {
  * except in a hosted link, which escapes them itself.
  */
 export function parseThreadLinkHref(href: string): ThreadLink | null {
-  if (href.startsWith(HOSTED_PREFIX)) return parseHostedThreadLink(href);
+  const prefix = hostedPrefix(hostedOrigin);
+  if (prefix !== undefined && href.startsWith(prefix)) return parseHostedThreadLink(href, prefix);
   if (href.startsWith(V1_PREFIX)) {
     const threadId = Option.getOrNull(decodeThreadId(href.slice(V1_PREFIX.length)));
     return threadId === null ? null : { environmentId: null, threadId };
@@ -326,19 +389,24 @@ export function formatThreadLink(ref: ThreadLink, label?: string): string {
   return cleaned ? `[${cleaned}](${destination})` : `<${href}>`;
 }
 
-/** What a person copies out of T3 Code: a Markdown link that opens the thread anywhere. */
+/** A Markdown link to the thread, as `copiedThreadLink` chooses its destination. */
 export function formatHostedThreadLink(
   ref: ScopedThreadRef,
   label: string,
   origin?: string,
 ): string {
+  if (resolveHostedOrigin(origin) === undefined) return formatThreadLink(ref, label);
   const href = hostedThreadLink(ref, origin);
   const cleaned = linkLabel(label);
   return cleaned ? `[${cleaned}](${href})` : href;
 }
 
 export function hasThreadLinks(markdown: string): boolean {
-  return markdown.includes(`${THREAD_LINK_PROTOCOL}://v`) || markdown.includes(HOSTED_PREFIX);
+  const prefix = hostedPrefix(hostedOrigin);
+  return (
+    markdown.includes(`${THREAD_LINK_PROTOCOL}://v`) ||
+    (prefix !== undefined && markdown.includes(prefix))
+  );
 }
 
 /** Every thread the markdown's links can name, so their titles are keyed reads. */
@@ -563,9 +631,10 @@ function readDestination(markdown: string, match: RegExpExecArray) {
 
 function readParsedThreadDestination(destination: string, decoded: string) {
   // Hosted URLs allow Markdown escapes. Custom-scheme IDs keep their literal spelling.
-  if (decoded.startsWith(HOSTED_PREFIX)) return decoded;
+  const prefix = hostedPrefix(hostedOrigin);
+  if (prefix !== undefined && decoded.startsWith(prefix)) return decoded;
   const source = destination + ")";
-  const match = PARSED_THREAD_DESTINATION.exec(source);
+  const match = threadLinkPatterns().parsedThreadDestination.exec(source);
   return match?.groups?.customHref ? readDestination(source, match).href : match?.groups?.angleHref;
 }
 
@@ -580,7 +649,8 @@ export function replaceThreadLinks(
     return `\uFEFF${replaceThreadLinks(markdown.slice(1), replace)}`;
   // Hermes' matchAll yields matches without `groups`; exec keeps them.
   const { text, source, links, skippedRanges } = parsedLinkSource(markdown);
-  const basePattern = skippedRanges ? THREAD_LINK : THREAD_LINK_OUTSIDE_CODE;
+  const { threadLink, threadLinkOutsideCode } = threadLinkPatterns();
+  const basePattern = skippedRanges ? threadLink : threadLinkOutsideCode;
   const pattern = new RegExp(
     links.size ? String.raw`${basePattern.source}|\[` : basePattern.source,
     "gm",

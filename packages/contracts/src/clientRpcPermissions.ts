@@ -7,6 +7,7 @@ import {
   AuthOrchestrationReadScope,
   AuthPreviewOperateScope,
   AuthProvidersManageScope,
+  AuthRelayConfigureScope,
   AuthSettingsWriteScope,
   AuthSourceControlWriteScope,
   AuthTerminalOperateScope,
@@ -19,6 +20,19 @@ import { WS_METHODS } from "./rpc.ts";
 
 /** Incremental client enforcement; the server still authorizes every request. */
 export const CLIENT_GUARDED_RPC_SCOPES = {
+  // Who may reach this host through the K3 relay is the owner's call, as linking T3 Connect is.
+  [WS_METHODS.k3RelayCreatePairingOffer]: AuthRelayConfigureScope,
+  [WS_METHODS.k3RelayCancelPairing]: AuthRelayConfigureScope,
+  [WS_METHODS.k3RelayApprovePairing]: AuthRelayConfigureScope,
+  [WS_METHODS.k3RelayRejectPairing]: AuthRelayConfigureScope,
+  [WS_METHODS.k3RelayRevokeDevice]: AuthRelayConfigureScope,
+  [WS_METHODS.k3RelayRenameDevice]: AuthRelayConfigureScope,
+  // Who may introduce devices is the owner's call; a device can never grant it.
+  [WS_METHODS.k3RelaySetDevicePermissions]: AuthRelayConfigureScope,
+  // Putting this host on an account, and the approval policy, are the owner's call too.
+  [WS_METHODS.k3RelayAccountSignIn]: AuthRelayConfigureScope,
+  [WS_METHODS.k3RelayAccountSignOut]: AuthRelayConfigureScope,
+  [WS_METHODS.k3RelayAccountSetApproval]: AuthRelayConfigureScope,
   [WS_METHODS.providerAuthRemoveMethod]: AuthProvidersManageScope,
   // An MCP sign-in stores a credential for the agent, as an account sign-in does.
   [WS_METHODS.providerMcpSignInStart]: AuthProvidersManageScope,
@@ -32,8 +46,15 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.serverRunStorageCleanup]: AuthSettingsWriteScope,
   // Restarts the server, as an update does.
   [WS_METHODS.serverReclaimDatabaseSpace]: AuthEnvironmentMaintainScope,
+  // Walks every thread's history, which is heavy enough to hold to the same bar as trimming.
+  [WS_METHODS.serverPreviewThreadHistoryTrim]: AuthEnvironmentMaintainScope,
+  // Deletes stored history, which no settings write can undo.
+  [WS_METHODS.serverTrimThreadHistory]: AuthEnvironmentMaintainScope,
   [WS_METHODS.serverCheckOtlpEndpoint]: AuthSettingsWriteScope,
   [WS_METHODS.serverCheckSecretSource]: AuthSettingsWriteScope,
+  [WS_METHODS.legacyImportRun]: AuthSettingsWriteScope,
+  // Restarts the server, as an update does.
+  [WS_METHODS.legacyImportRestart]: AuthEnvironmentMaintainScope,
   // Listing models spends the stored API key, so only those who can choose a model may.
   [WS_METHODS.serverListTextGeneratorModels]: AuthSettingsWriteScope,
   [WS_METHODS.serverRefreshProviders]: AuthOrchestrationReadScope,
@@ -89,6 +110,11 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.scheduledTasksDelete]: AuthOrchestrationOperateScope,
   [WS_METHODS.scheduledTasksRunNow]: AuthOrchestrationOperateScope,
   [WS_METHODS.scheduledTasksRotateWebhookToken]: AuthOrchestrationOperateScope,
+  [WS_METHODS.botsCreate]: AuthOrchestrationOperateScope,
+  [WS_METHODS.botsUpsert]: AuthOrchestrationOperateScope,
+  [WS_METHODS.botsDelete]: AuthOrchestrationOperateScope,
+  [WS_METHODS.botsReadFile]: AuthOrchestrationOperateScope,
+  [WS_METHODS.botsWriteFile]: AuthOrchestrationOperateScope,
   [ORCHESTRATION_V2_WS_METHODS.stopWorkflow]: AuthOrchestrationOperateScope,
   // An answer, a resume and a cancel each decide what a run's agents do next.
   [WS_METHODS.workflowsAnswer]: AuthOrchestrationOperateScope,
@@ -113,6 +139,11 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.threadHandoffAdopt]: AuthOrchestrationOperateScope,
   // Send stores and sends a report from a thread's turn: the bar of running that thread.
   [WS_METHODS.agentFeedbackAnswerRequest]: AuthOrchestrationOperateScope,
+  // Enabling desktop automation installs and runs the local driver: Settings' bar.
+  [WS_METHODS.computerUseSetEnabled]: AuthSettingsWriteScope,
+  [WS_METHODS.computerUseUninstall]: AuthSettingsWriteScope,
+  [WS_METHODS.computerUseDiagnose]: AuthSettingsWriteScope,
+  [WS_METHODS.computerUseAnswerRequest]: AuthSettingsWriteScope,
 } as const;
 export type ClientGuardedRpcTag = keyof typeof CLIENT_GUARDED_RPC_SCOPES;
 

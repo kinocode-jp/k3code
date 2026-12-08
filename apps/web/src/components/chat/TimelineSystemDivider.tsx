@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import type { LucideIcon } from "lucide-react";
 
 import { cn } from "~/lib/utils";
+import { Button } from "~/components/ui/button";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 
 export function TimelineSystemDivider(props: {
@@ -13,8 +14,15 @@ export function TimelineSystemDivider(props: {
   readonly wrapDetail?: boolean;
   readonly actionLabel?: string;
   readonly onAction?: () => void;
+  readonly trailingAction?: {
+    readonly label: string;
+    readonly icon?: LucideIcon;
+    readonly disabled?: boolean;
+    readonly onClick: () => void;
+  };
 }) {
   const Icon = props.icon;
+  const TrailingIcon = props.trailingAction?.icon;
   const content = (
     <>
       <span
@@ -77,6 +85,18 @@ export function TimelineSystemDivider(props: {
           {content}
         </span>
       )}
+      {props.trailingAction ? (
+        <Button
+          type="button"
+          size="micro"
+          variant="outline"
+          disabled={props.trailingAction.disabled}
+          onClick={props.trailingAction.onClick}
+        >
+          {TrailingIcon ? <TrailingIcon aria-hidden="true" className="size-3" /> : null}
+          {props.trailingAction.label}
+        </Button>
+      ) : null}
       <span aria-hidden="true" className="h-px flex-1 bg-border/70" />
     </div>
   );

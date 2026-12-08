@@ -121,6 +121,24 @@ export function memberIconFallbacks<
   return first ? [first, ...others.filter((candidate) => candidate !== first)] : others;
 }
 
+/** A saved default machine whose connection was removed reads as Automatic (null). */
+export function resolveDefaultThreadEnvironmentId(
+  saved: EnvironmentId | null | undefined,
+  isKnownEnvironment: (environmentId: EnvironmentId) => boolean,
+): EnvironmentId | null {
+  return saved != null && isKnownEnvironment(saved) ? saved : null;
+}
+
+/** An offline default machine would open a thread that cannot send, so it reads as Automatic too. */
+export function resolveConnectedDefaultThreadEnvironmentId(
+  saved: EnvironmentId | null | undefined,
+  connectedEnvironmentIds: ReadonlyArray<EnvironmentId>,
+): EnvironmentId | null {
+  return resolveDefaultThreadEnvironmentId(saved, (environmentId) =>
+    connectedEnvironmentIds.includes(environmentId),
+  );
+}
+
 export function derivePhysicalProjectKeyFromPath(environmentId: string, cwd: string): string {
   return `${environmentId}:${normalizeProjectPathForComparison(cwd)}`;
 }

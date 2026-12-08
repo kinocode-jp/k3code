@@ -39,7 +39,6 @@ export function environmentIdsKey(environmentIds: Iterable<EnvironmentId>): stri
   const sorted = [...environmentIds].sort();
   return sorted.length === 0 ? "" : JSON.stringify(sorted);
 }
-
 const limitsRefreshAfter = new Map<EnvironmentId, number>();
 const limitsRefreshes = new Map<
   EnvironmentId,

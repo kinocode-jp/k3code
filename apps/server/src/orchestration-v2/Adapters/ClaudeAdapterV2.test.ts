@@ -372,6 +372,26 @@ describe("ClaudeAdapterV2 runtime query policy", () => {
     assert.equal(nonblocking({ MCP_CONNECTION_NONBLOCKING: "1" }, true), "1");
   });
 
+  it("splits AskUserQuestion choices and notes into answers and annotations", () => {
+    assert.deepEqual(
+      ClaudeAdapterV2.claudeSdkUserInputResponse({
+        answers: { "Deploy now?": "Yes\nafter the backup", "Which approach?": "Simple" },
+        answerNotes: {
+          "Deploy now?": { answer: "Yes", note: "after the backup" },
+          "Unasked?": { answer: "No", note: "ignored" },
+        },
+      }),
+      {
+        answers: { "Deploy now?": "Yes", "Which approach?": "Simple" },
+        annotations: { "Deploy now?": { notes: "after the backup" } },
+      },
+    );
+    assert.deepEqual(
+      ClaudeAdapterV2.claudeSdkUserInputResponse({ answers: { "Deploy now?": "Yes" } }),
+      { answers: { "Deploy now?": "Yes" } },
+    );
+  });
+
   it("maps canonical read-only never policy to Claude dontAsk with read-only tools", () => {
     const queryPolicy = ClaudeAdapterV2.claudeRuntimeQueryPolicyForRuntimePolicy(
       ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
@@ -714,7 +734,7 @@ describe("ClaudeAdapterV2 native protocol logging", () => {
     assert.equal(systemPrompt.preset, "claude_code");
     assert.include(systemPrompt.append ?? "", "Use `delegate_task`");
     assert.include(systemPrompt.append ?? "", "call `t3_background_wait`");
-    assert.notInclude(systemPrompt.append ?? "", "## T3 Code devices");
+    assert.notInclude(systemPrompt.append ?? "", "## K3 Code devices");
     const logged = ClaudeAdapterV2.loggedClaudeQueryOptions(options);
     assert.equal(logged.hasMcpServers, true);
     assert.notInclude(JSON.stringify(logged), "secret-claude-token");
@@ -734,7 +754,7 @@ describe("ClaudeAdapterV2 native protocol logging", () => {
   });
 });
 
-describe("ClaudeAdapterV2 T3 tool instructions", () => {
+describe("ClaudeAdapterV2 K3 tool instructions", () => {
   const options = (input: {
     readonly mcp: boolean;
     readonly deviceToolsAvailable: boolean;

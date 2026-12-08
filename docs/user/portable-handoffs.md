@@ -1,6 +1,6 @@
 # Context in portable handoffs
 
-When you switch providers mid-thread, continue after a portable restart, or fork a thread the provider cannot resume natively, T3 Code transfers a budgeted selection of conversation history to the new provider session.
+When you switch providers mid-thread, continue after a portable restart, or fork a thread the provider cannot resume natively, K3 Code transfers a budgeted selection of conversation history to the new provider session.
 
 ## What transfers
 
@@ -13,8 +13,17 @@ When you switch providers mid-thread, continue after a portable restart, or fork
 
 ## Context limits and configuration
 
-If the target session doesn't have enough context room, T3 Code automatically starts a fresh provider session with a bounded history selection and sends your request—no manual `/compact` needed. If your request and attachments alone exceed the model's window, shorten the message or choose a larger-context model.
+## 新しいスレッドで続ける
 
-- **History budget**: Operators can set `T3CODE_CONTEXT_HANDOFF_TOKEN_CAP` (default `16000`, range `1024`–`64000`) to adjust the initial history allowance. Imported history has a separate 64,000-byte ceiling.
-- **Fallback estimates**: When a model doesn't report capacity, T3 Code assumes a 128,000-token window, reserves at least 16,000 tokens (or 25%) for instructions/tools/work, and conservatively estimates 1 token per UTF-8 byte, 8,192 tokens per image, and 4,096 tokens per other attachment.
+長くなったスレッドや、しばらく放置したスレッドは、スレッドの右クリック（スマホでは長押し）から
+**新しいスレッドで続ける**を選ぶと、同じタイトル・同じ作業フォルダの新しいスレッドで再開できます。
+新しいスレッドには、元の会話をまるごとではなく、上の決まりで選んだ履歴だけを引き継ぎます。選ばれ
+なかった部分は、エージェントが必要なときに元のスレッドから読みにいけます。元の会話を毎回読み直さずに
+済むので、古いスレッドをそのまま再開するより使うトークンが少なくなります。
+引き継ぐのは、最後に終わった依頼までです。元のスレッドはそのまま残ります。
+
+If the target session doesn't have enough context room, K3 Code automatically starts a fresh provider session with a bounded history selection and sends your request—no manual `/compact` needed. If your request and attachments alone exceed the model's window, shorten the message or choose a larger-context model.
+
+- **History budget**: Operators can set `K3CODE_CONTEXT_HANDOFF_TOKEN_CAP` (default `16000`, range `1024`–`64000`) to adjust the initial history allowance. Imported history has a separate 64,000-byte ceiling.
+- **Fallback estimates**: When a model doesn't report capacity, K3 Code assumes a 128,000-token window, reserves at least 16,000 tokens (or 25%) for instructions/tools/work, and conservatively estimates 1 token per UTF-8 byte, 8,192 tokens per image, and 4,096 tokens per other attachment.
 - Running background work stays intact during recovery—let it finish or stop it before retrying a handoff.

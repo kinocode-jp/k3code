@@ -13,8 +13,13 @@ import {
 
 const first = EnvironmentId.make("environment-1");
 const second = EnvironmentId.make("environment-2");
-const input = (recordingFrameRate: number) =>
-  ({ profiles: [], defaultProfileId: "default", recordingFrameRate }) as unknown as ProfileReport;
+const input = (recordingFrameRate: number, locale = "en") =>
+  ({
+    profiles: [],
+    defaultProfileId: "default",
+    recordingFrameRate,
+    locale,
+  }) as unknown as ProfileReport;
 
 describe("takeDueProfileReports", () => {
   it("reports each environment once per session generation and input", () => {
@@ -85,5 +90,18 @@ describe("takeDueProfileReports", () => {
 
     expect(dispatchDueProfileReports(reported, targets, initial, send)).toEqual([]);
     expect(sent).toHaveLength(4);
+  });
+
+  it("reports every target again when the UI language changes", () => {
+    const reported: ReportedProfiles = new Map();
+    const targets = new Map([
+      [first, 1],
+      [second, 1],
+    ]);
+    takeDueProfileReports(reported, targets, input(30, "en"));
+
+    expect(
+      takeDueProfileReports(reported, targets, input(30, "ja")).map((due) => due.environmentId),
+    ).toEqual([first, second]);
   });
 });

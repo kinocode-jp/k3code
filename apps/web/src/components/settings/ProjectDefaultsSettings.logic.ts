@@ -1,4 +1,5 @@
-import type { ModelSelection, ProjectId, ServerProvider } from "@t3tools/contracts";
+import { resolveDefaultThreadEnvironmentId } from "@t3tools/client-runtime/state/project-grouping";
+import type { EnvironmentId, ModelSelection, ProjectId, ServerProvider } from "@t3tools/contracts";
 import type { UnifiedSettings } from "@t3tools/contracts/settings";
 import { msg } from "gt-react";
 
@@ -60,4 +61,14 @@ function providerNote(entry: ProviderInstanceEntry | undefined, resolve: Message
   if (!entry) return resolve(msg("This provider is not available on this environment."));
   if (!entry.enabled) return resolve(msg`${{ provider: entry.displayName }} is turned off.`);
   return resolve(msg`${{ provider: entry.displayName }} is unavailable.`);
+}
+
+/** A default removed from the list reads as Automatic; an offline one stays selected. */
+export function resolveDefaultThreadEnvironmentSelection<
+  Environment extends { readonly environmentId: EnvironmentId },
+>(saved: EnvironmentId | null, environments: ReadonlyArray<Environment>): Environment | null {
+  const environmentId = resolveDefaultThreadEnvironmentId(saved, (id) =>
+    environments.some((environment) => environment.environmentId === id),
+  );
+  return environments.find((environment) => environment.environmentId === environmentId) ?? null;
 }

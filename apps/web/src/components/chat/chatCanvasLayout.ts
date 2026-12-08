@@ -11,6 +11,7 @@ export interface ChatCanvasPreview {
   readonly key: string;
   readonly width: number | null;
   readonly position: PreviewMiniPlayerPosition | null;
+  readonly lastInteraction?: "drag" | "resize" | null;
   readonly source: PreviewMiniPlayerSize;
 }
 
@@ -59,14 +60,19 @@ export function resolveChatCanvasLayout({
       normalWidth === centeredWidth &&
       container.width > padding + minChatWidth + PREVIEW_MINI_PLAYER_MIN_SIZE.width + GAP * 2;
     frame = resolvePreviewMiniPlayerFrame({ ...preview, container });
+    const floatOverChatWithDetailsCard = Boolean(
+      detailsCard && preview.position !== null && preview.lastInteraction === "drag",
+    );
     // Reserve a chat lane only if the preview still has room to drag.
     const minimumPreviewX =
       explicitlySized ||
       !canReflowChat ||
+      floatOverChatWithDetailsCard ||
       container.width <= padding + minChatWidth + frame.width + GAP * 2
         ? GAP
         : padding + minChatWidth + GAP;
-    if (preview.position === null) frame = { ...frame, y: container.height - frame.height - GAP };
+    if (preview.position === null && detailsCard)
+      frame = { ...frame, y: container.height - frame.height - GAP };
     if (explicitlySized && composerHeight > 0) {
       const laneWidth = Math.min(normalWidth, minChatWidth);
       const transitionWidth = Math.max(GAP, normalWidth - laneWidth);
@@ -114,6 +120,7 @@ export function resolveChatCanvasLayout({
       const normalRight = normalLeft + normalWidth;
       if (player.x >= normalRight + GAP) return chat;
       if (!canReflowChat) return null;
+      if (floatOverChatWithDetailsCard) return null;
       const width = Math.min(maxChatWidth, player.x - GAP - padding);
       if (width < minChatWidth) return null;
       const left = Math.min(normalLeft, player.x - GAP - width);
@@ -125,7 +132,7 @@ export function resolveChatCanvasLayout({
       };
     };
     let nextChat = chatBeside(frame);
-    if (!nextChat && detailsCard) {
+    if (!nextChat && detailsCard && !floatOverChatWithDetailsCard) {
       nextChat = chatBeside(preferredFrame);
       if (nextChat) frame = preferredFrame;
     }
@@ -148,7 +155,8 @@ export function resolveChatCanvasLayout({
       frame = {
         ...frame,
         ...clampPreviewMiniPlayerPosition(
-          preview.position ?? { x: frame.x, y: container.height - frame.height - GAP },
+          preview.position ??
+            (detailsCard ? { x: frame.x, y: container.height - frame.height - GAP } : frame),
           container,
           frame,
           obstacles,

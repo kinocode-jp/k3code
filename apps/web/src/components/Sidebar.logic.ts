@@ -25,6 +25,7 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import { defaultAnimateLayoutChanges, type AnimateLayoutChanges } from "@dnd-kit/sortable";
 import {
+  isBotThread,
   type ContextMenuItem,
   type EnvironmentId,
   type ResolvedKeybindingsConfig,
@@ -567,6 +568,29 @@ export async function deleteSelectedThreadEntries<
   }
 
   return { deletedThreadKeys, firstFailure };
+}
+
+/**
+ * `delegatedUnderParent` holds the tasks linked environments run for a thread
+ * the sidebar lists, by thread key; they show under that thread, as subagents do.
+ */
+export function filterSidebarV2VisibleThreads<
+  T extends Pick<SidebarThreadSummary, "archivedAt" | "environmentId" | "id" | "lineage"> & {
+    projectId: string;
+    handoff?: SidebarThreadSummary["handoff"];
+    source?: { readonly tags?: ReadonlyArray<string> | undefined } | undefined;
+  },
+>(
+  threads: readonly T[],
+  scopedProjectKeys: ReadonlySet<string> | null,
+  delegatedUnderParent: ReadonlySet<string>,
+  botProjectKeys?: ReadonlySet<string>,
+  botEnvironmentIds?: ReadonlySet<string>,
+): T[] {
+  return filterVisibleThreadListThreads(
+    threads.filter((thread) => !isBotThread(thread, botProjectKeys, botEnvironmentIds)),
+    { scopedProjectKeys, delegatedUnderParent },
+  );
 }
 
 export function buildBulkTitleRegenerationContextMenuItem(input: {
@@ -1247,16 +1271,23 @@ export function sortLogicalProjectsForSidebar<
 export function sortSidebarV2ProjectGroups<
   TProject extends LogicalSidebarProject,
   TThread extends ScopedSidebarThread &
-    Pick<SidebarThreadSummary, "environmentId" | "id" | "lineage">,
+    Pick<SidebarThreadSummary, "environmentId" | "id" | "lineage"> & {
+      source?: { readonly tags?: ReadonlyArray<string> | undefined } | undefined;
+    },
 >(
   projects: readonly TProject[],
   threads: readonly TThread[],
   sortOrder: SidebarProjectSortOrder,
   delegatedUnderParent: ReadonlySet<string>,
+  botProjectKeys?: ReadonlySet<string>,
+  botEnvironmentIds?: ReadonlySet<string>,
 ): TProject[] {
   return sortLogicalProjectsForSidebar(
     projects,
-    filterVisibleThreadListThreads(threads, { delegatedUnderParent }),
+    filterVisibleThreadListThreads(
+      threads.filter((thread) => !isBotThread(thread, botProjectKeys, botEnvironmentIds)),
+      { delegatedUnderParent },
+    ),
     sortOrder,
   );
 }

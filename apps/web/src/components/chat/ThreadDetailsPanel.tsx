@@ -41,7 +41,8 @@ import {
 } from "./threadDetailsItems";
 import { ThreadDetailsBlocks } from "./ThreadDetailsBlocks";
 import { useClientSettings } from "../../hooks/useSettings";
-import { useProject, useServerConfigs } from "../../state/entities";
+import { botOfThread, useEnvironmentBots } from "../../state/bots";
+import { useProject, useQuietThreadShell, useServerConfigs } from "../../state/entities";
 import { filesystemEnvironment } from "../../state/filesystem";
 import { useEnvironmentQuery } from "../../state/query";
 import { ThreadDetailsThreadPrRows } from "./ThreadDetailsPrRows";
@@ -53,6 +54,7 @@ import {
   THREAD_DETAILS_PANEL_LABEL_CLASS,
 } from "./threadDetailsPanelStyles";
 import { Menu, MenuPopup } from "../ui/menu";
+import { BotScreen } from "../bots/BotScreen";
 
 interface ThreadDetailsPanelProps extends Pick<
   ComponentProps<typeof ThreadDetailsCard>,
@@ -158,14 +160,21 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
       : {}),
   };
 
+  const { bots } = useEnvironmentBots(props.environmentId);
+  const threadShell = useQuietThreadShell(
+    props.draftId ? null : { environmentId: props.environmentId, threadId: props.threadId },
+  );
+  const threadBotId = threadShell === null ? null : (botOfThread(bots, threadShell)?.id ?? null);
+  const visibleContentKey = THREAD_DETAILS_ITEMS.filter((item) => visible[item.id])
+    .map((item) => item.id)
+    .join(",");
+
   return (
     <ThreadDetailsCard
       threadRef={{ environmentId: props.environmentId, threadId: props.threadId }}
       anchor={props.anchor}
       handle={props.handle}
-      contentKey={`${order.join()}:${THREAD_DETAILS_ITEMS.filter((item) => visible[item.id])
-        .map((item) => item.id)
-        .join()}`}
+      contentKey={`${order.join()}:${visibleContentKey}${threadBotId ? `|bot:${threadBotId}` : ""}`}
       onContextMenu={(event) => {
         // Popups the card opens bubble here through React; they, fields, links, and selected text
         // keep their own menus.
@@ -326,6 +335,13 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
           <>
             <div className="group/details-items">
               <ThreadDetailsBlocks order={order} blocks={blocks} density={density} />
+              {density !== "essential" && !props.draftId ? (
+                <BotScreen
+                  environmentId={props.environmentId}
+                  threadId={props.threadId}
+                  compact={density !== "full"}
+                />
+              ) : null}
 
               {/* Shown only when no section above has content, so an emptied card can be refilled. */}
               <div className="p-2 group-has-[[data-thread-details-block]:not(:empty)]/details-items:hidden">

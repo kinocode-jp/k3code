@@ -45,6 +45,7 @@ export function getCommandPaletteReturnFocus(): HTMLElement | boolean {
   )
     return false;
   const { element } = returnFocus;
+  if (element?.closest('[data-pane-active="false"]')) return false;
   return element?.isConnected && !element.matches(":disabled") ? element : true;
 }
 

@@ -1,0 +1,24 @@
+PackageIdentifier: Kinocode.K3Code
+PackageVersion: 0.1.0
+PackageLocale: ja-JP
+Publisher: Kinocode
+PublisherUrl: https://kinocode.jp
+PackageName: K3 Code
+PackageUrl: https://k3code.kinocode.jp
+License: MIT
+LicenseUrl: https://github.com/kinocode-jp/k3code/blob/main/LICENSE
+ShortDescription: T3 Code 準拠・最大8ペイン分割と常駐Botを備えたオープンソースのコーディングエージェントUI
+Tags:
+  - ai
+  - coding-agent
+  - claude-code
+  - codex
+  - t3-code
+  - open-source
+Installers:
+  - Architecture: x64
+    InstallerType: nullsoft
+    InstallerUrl: https://github.com/kinocode-jp/k3code/releases/download/v0.1.0/K3-Code-0.1.0-x64.exe
+    InstallerSha256: REPLACE_WITH_RELEASE_SHA256
+ManifestType: singleton
+ManifestVersion: 1.6.0

@@ -273,6 +273,24 @@ it("preserves in-app thread links through the shared Markdown sanitizer", () => 
   expect(JSON.stringify(tree)).not.toContain("javascript:");
 });
 
+it("keeps links and images with uppercase HTTPS/FILE schemes and ends prose file paths at CJK punctuation", () => {
+  const processor = unified()
+    .use(remarkParse)
+    .use(CHAT_MARKDOWN_REMARK_PLUGINS)
+    .use(remarkRehype, { allowDangerousHtml: true })
+    .use(CHAT_MARKDOWN_REHYPE_PLUGINS);
+  const tree = processor.runSync(
+    processor.parse(
+      "[Docs](HTTPS://EXAMPLE.COM/path) ![Shot](HTTPS://EXAMPLE.COM/a.png) [File](FILE:///tmp/a.ts)\n\n確認 /tmp/a.ts。",
+    ),
+  );
+  const html = JSON.stringify(tree);
+  expect(html).toContain('"href":"https://EXAMPLE.COM/path"');
+  expect(html).toContain('"src":"https://EXAMPLE.COM/a.png"');
+  expect(html).toContain('"href":"file:///tmp/a.ts"');
+  expect(html).toContain('"href":"/tmp/a.ts"');
+});
+
 it("builds the tree rehype-raw builds for markdown without HTML", () => {
   type Node = {
     type: string;
@@ -690,7 +708,7 @@ it.each([["default", CHAT_MARKDOWN_REMARK_PLUGINS]] as const)(
       "/Users/me/app.ts:42",
     ]);
     expect(
-      links("Config lives in /Users/me/Library/Application Support/T3 Code/settings.json now."),
+      links("Config lives in /Users/me/Library/Application Support/K3 Code/settings.json now."),
     ).toEqual([]);
     expect(links(`/chat/settings and https://example.com${path}`)).toEqual([
       `https://example.com${path}`,

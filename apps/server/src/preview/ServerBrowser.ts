@@ -2,6 +2,7 @@
 // Screencasts ignore emulated device scale; real 2x keeps captures sharp.
 // --disable-gpu uses cheaper software compositing while preserving SwiftShader WebGL.
 import {
+  BrowserLocale,
   BrowserProfile,
   BrowserProfileId,
   BUILT_IN_BROWSER_PROFILES,
@@ -85,6 +86,7 @@ import type {
 } from "playwright-core";
 
 import { PENDING_ATTACHMENT_THREAD_SEGMENT } from "../attachmentStore.ts";
+import { BotService } from "../bots/BotService.ts";
 import * as ServerConfig from "../config.ts";
 import { resolveRootCliCommand } from "../cli/invocation.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
@@ -102,7 +104,11 @@ import { installPdfDocumentNavigation, isPdfAssetUrl } from "./PdfDocumentNaviga
 const SERVER_HOST_CLIENT_ID = SERVER_BROWSER_AUTOMATION_CLIENT_ID;
 // Each client's report is capped, but the saved catalog is their union, so it has no cap.
 const SavedProfilesJson = Schema.fromJsonString(
-  Schema.Struct({ profiles: Schema.Array(BrowserProfile), defaultProfileId: BrowserProfileId }),
+  Schema.Struct({
+    profiles: Schema.Array(BrowserProfile),
+    defaultProfileId: BrowserProfileId,
+    locale: Schema.optional(BrowserLocale),
+  }),
 );
 const decodeSavedProfiles = Schema.decodeUnknownEffect(SavedProfilesJson);
 const encodeSavedProfiles = Schema.encodeSync(SavedProfilesJson);
@@ -754,6 +760,7 @@ const make = Effect.gen(function* () {
   const environment = yield* ServerEnvironment.ServerEnvironment;
   const previewBrowser = yield* PreviewBrowser.PreviewBrowser;
   const desktopChannel = yield* DesktopBrowserChannel.DesktopBrowserChannel;
+  const botService = Option.getOrUndefined(yield* Effect.serviceOption(BotService));
   const agentTurns = yield* (yield* PreviewAgentActivity.PreviewAgentActivity).changes;
   const runFork = Effect.runForkWith(yield* Effect.context<never>());
   const runPromise = Effect.runPromiseWith(yield* Effect.context<never>());
@@ -782,8 +789,11 @@ const make = Effect.gen(function* () {
   let hostConnectionId: string | null = null;
   let viewerResizeOrder = 0;
 
+  // The last UI language a client reported, kept on disk with the profiles for unattended runs.
+  let browserLocale: string | undefined;
   const contexts = new ServerBrowserContexts({
     profilesDir: NodePath.join(config.stateDir, "server-browser", "profiles"),
+    locale: () => browserLocale,
     idleBrowserMs: 5 * 60_000,
     executable: () => runPromise(previewBrowser.executable),
     chrome: { version: PreviewBrowser.VERSION, platform: host.platform },
@@ -2259,6 +2269,11 @@ const make = Effect.gen(function* () {
     readonly profiles: ReadonlyArray<BrowserProfile>;
     readonly defaultProfileId: string;
   } | null = yield* decodeSavedProfiles(savedProfiles).pipe(
+    Effect.tap((saved) =>
+      Effect.sync(() => {
+        browserLocale = saved.locale;
+      }),
+    ),
     Effect.map(resolveReportedProfiles),
     Effect.tapError((cause) =>
       savedProfiles === ""
@@ -2299,6 +2314,7 @@ const make = Effect.gen(function* () {
     const contents = encodeSavedProfiles({
       profiles: catalogToSave.profiles.filter((profile) => !isBuiltInBrowserProfileId(profile.id)),
       defaultProfileId: catalogToSave.defaultProfileId,
+      ...(browserLocale ? { locale: browserLocale } : {}),
     });
     if (contents === savedProfiles) return;
     yield* writeFileStringAtomically({ filePath: savedProfilesPath, contents }).pipe(
@@ -2328,6 +2344,7 @@ const make = Effect.gen(function* () {
           Effect.sync(() => {
             if (input.recordingFrameRate !== undefined)
               recordingFrameRate = input.recordingFrameRate;
+            if (input.locale !== undefined) browserLocale = input.locale;
             reportsByClient.delete(client);
             reportsByClient.set(client, input);
             rebuildReportedProfiles();
@@ -2955,50 +2972,78 @@ const make = Effect.gen(function* () {
         const open = input as PreviewAutomationOpenInput;
         const url = open.url === undefined ? undefined : normalizePreviewUrl(open.url);
         const reuse = open.reuseExistingTab ?? true;
-        if (
-          reuse &&
-          !request.tabIdExplicit &&
-          [...tabs.values()].filter(
-            (tab) =>
-              tab.threadId === request.threadId && tab.control.agentId === request.agentSessionId,
-          ).length > 1
-        )
-          throw new BrowserControlInterrupted({
-            message: "Multiple tabs are open. Pass tabId or reuseExistingTab=false.",
-            reason: "tabRequired",
-          });
-
-        const found =
-          reuse && request.tabId !== undefined
-            ? await runPromise(
-                findTab(request.threadId, request.tabId).pipe(
-                  Effect.catchTags({
-                    ServerBrowserTabNotFoundError: () => Effect.void,
-                  }),
-                ),
-              )
-            : undefined;
-        if (reuse && request.tabIdExplicit && !found) {
-          const { sessions } = await runPromise(
-            manager.list({ threadId: ThreadId.make(request.threadId) }),
-          );
-          const desktop = sessions.some(
-            (session) => session.tabId === request.tabId && session.runtime !== "server",
-          );
-          throw new ServerBrowserPage.ServerBrowserOperationError({
-            tag: desktop ? "PreviewAutomationExecutionError" : "PreviewAutomationTabNotFoundError",
-            message: desktop
-              ? "This tab belongs to the desktop runtime. This environment's server browser cannot control desktop tabs. Omit tabId to open a server tab instead."
-              : "The requested server preview tab does not exist.",
-          });
-        }
-        // Reusing another session's tab requires explicit tabId; reading it grants no implicit takeover.
-        const existing =
-          found && (request.tabIdExplicit || found.control.agentId === request.agentSessionId)
-            ? found
-            : undefined;
         const navigationTimeout = Math.min(request.timeoutMs, NAVIGATION_TIMEOUT_MS);
-        const profileId = existing ? undefined : resolveOpenProfile(open.profileId);
+        const reveal = open.open ?? open.show;
+        // Background automation (`open: false`) always runs in the server's headless Chromium so
+        // persistent profile cookies stay consistent regardless of whether Desktop is open.
+        const forceHeadless = reveal === false;
+        const explicitProfileId =
+          open.profileId === undefined ? undefined : resolveOpenProfile(open.profileId);
+        let botProfileId: string | null | undefined;
+        const resolveBotProfileId = async () => {
+          if (botProfileId !== undefined) return botProfileId;
+          botProfileId =
+            open.profileId === undefined && botService !== undefined
+              ? await runPromise(botService.resolveBrowserProfileForThread(request.threadId))
+              : null;
+          return botProfileId;
+        };
+        const desiredProfileId = explicitProfileId ?? (await resolveBotProfileId()) ?? undefined;
+
+        let existing: ServerTab | undefined;
+        if (reuse && request.tabIdExplicit && request.tabId !== undefined) {
+          const found = await runPromise(
+            findTab(request.threadId, request.tabId).pipe(
+              Effect.catchTags({
+                ServerBrowserTabNotFoundError: () => Effect.void,
+              }),
+            ),
+          );
+          if (!found) {
+            const { sessions } = await runPromise(
+              manager.list({ threadId: ThreadId.make(request.threadId) }),
+            );
+            const desktop = sessions.some(
+              (session) => session.tabId === request.tabId && session.runtime !== "server",
+            );
+            throw new ServerBrowserPage.ServerBrowserOperationError({
+              tag: desktop
+                ? "PreviewAutomationExecutionError"
+                : "PreviewAutomationTabNotFoundError",
+              message: desktop
+                ? "This tab belongs to the desktop runtime. This environment's server browser cannot control desktop tabs. Omit tabId to open a server tab instead."
+                : "The requested server preview tab does not exist.",
+            });
+          }
+          if (explicitProfileId !== undefined && found.profileId !== explicitProfileId) {
+            throw new ServerBrowserPage.ServerBrowserOperationError({
+              tag: "PreviewAutomationExecutionError",
+              message: `Tab ${found.tabId} uses browser profile "${found.profileId ?? "isolated"}", not "${explicitProfileId}". Omit tabId or pass reuseExistingTab=false to open a tab in another profile.`,
+            });
+          }
+          existing = found;
+        } else if (reuse) {
+          // Match only tabs owned by this session that satisfy the requested profile and headless
+          // constraint so switching accounts or calling open:false after a Desktop tab never
+          // collides with or leaks into an unrelated tab.
+          const matchingOwnedTabs = [...tabs.values()].filter(
+            (tab) =>
+              tab.threadId === request.threadId &&
+              tab.control.agentId === request.agentSessionId &&
+              (!forceHeadless || tab.desktop === null) &&
+              (desiredProfileId === undefined || tab.profileId === desiredProfileId),
+          );
+          if (matchingOwnedTabs.length > 1) {
+            throw new BrowserControlInterrupted({
+              message: "Multiple tabs are open. Pass tabId or reuseExistingTab=false.",
+              reason: "tabRequired",
+            });
+          }
+          existing = matchingOwnedTabs[0];
+        }
+        const profileId = existing
+          ? undefined
+          : (desiredProfileId ?? resolveOpenProfile(undefined));
         if (!existing) closeIdleAgentTabs();
         const tab =
           existing ??
@@ -3009,6 +3054,7 @@ const make = Effect.gen(function* () {
                 ...(url ? { url } : {}),
                 ...(profileId === undefined ? {} : { profileId }),
                 runtime: "server",
+                ...(forceHeadless ? { headless: true } : {}),
                 reveal: false,
                 automationOwner: request.agentSessionId,
               },
@@ -3054,7 +3100,6 @@ const make = Effect.gen(function* () {
                   throw cause;
                 });
             }
-            const reveal = open.open ?? open.show;
             let shown: Promise<void> | undefined;
             if (reveal !== false) {
               await runPromise(
@@ -3268,7 +3313,7 @@ const make = Effect.gen(function* () {
           throw new ServerBrowserPage.ServerBrowserOperationError({
             tag: "PreviewAutomationExecutionError",
             message:
-              "The desktop did not draw the page at the new size. Show or restore the T3 Code window and try again.",
+              "The desktop did not draw the page at the new size. Show or restore the K3 Code window and try again.",
           });
         }
         // Only a read after the draw, with no page resize or load during it, measures this resize.
@@ -3452,6 +3497,7 @@ const make = Effect.gen(function* () {
     viewer.selectPress = null;
     if (press) releaseSelectHandle(viewer, session, press);
     withdrawSelectMenu(viewer);
+    viewer.requestedSize = null;
   };
 
   const releaseSelectHandle = (viewer: ViewerState, session: CDPSession, objectId: string) => {
@@ -3715,7 +3761,9 @@ const make = Effect.gen(function* () {
           expression: `(${EDITABLE_AT_POINT_SCRIPT})(${x}, ${y})`,
           returnByValue: true,
         });
-        viewer.push({ _tag: "probe", x, y, editable: result.result.value === true });
+        if (tab.control.controller === viewer.id) {
+          viewer.push({ _tag: "probe", x, y, editable: result.result.value === true });
+        }
         return;
       }
     }
@@ -4085,6 +4133,14 @@ const make = Effect.gen(function* () {
                 ...(typeof message.username === "string" ? { username: message.username } : {}),
                 ...(typeof message.password === "string" ? { password: message.password } : {}),
               });
+            } else if (message.type === "probe") {
+              if (tab.control.controller === viewer.id && !tab.dialog) {
+                // Probes only check editability; keeping them out of the serial human queue
+                // prevents slow page scripts from delaying the tap itself.
+                await tab.control
+                  .observe(() => dispatchViewerInput(tab, session, viewer, message))
+                  .catch(constVoid);
+              }
             } else {
               const dispatch = async (input: Record<string, unknown>) => {
                 await dispatchViewerInput(tab, session, viewer, input);
@@ -4140,7 +4196,7 @@ const make = Effect.gen(function* () {
     (yield* PreviewBrowserHost.sandboxBlocked)
   ) {
     yield* Effect.logWarning(
-      `This host blocks the sandbox T3's browser runs in, so browser tabs and HTML previews will not start. Run \`${setupCommand}\` once to allow it.`,
+      `This host blocks the sandbox K3's browser runs in, so browser tabs and HTML previews will not start. Run \`${setupCommand}\` once to allow it.`,
     );
   }
 

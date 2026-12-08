@@ -5,7 +5,7 @@ import {
   MessageId,
   ThreadId,
 } from "@t3tools/contracts";
-import { describe, expect, it } from "vite-plus/test";
+import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { serializeAssistantCitation } from "./assistantCitations.ts";
 import {
@@ -23,6 +23,7 @@ import {
   threadLinkContextReferences,
   toComposerContextId,
 } from "./composerContextReferences.ts";
+import { setHostedThreadLinkOrigin } from "./threadLinks.ts";
 
 const ctx = (value: string) => value as ComposerContextId;
 
@@ -501,6 +502,9 @@ describe("threadContextRecord", () => {
 });
 
 describe("threadLinkContextReferences", () => {
+  beforeEach(() => setHostedThreadLinkOrigin("https://hosted.example.test"));
+  afterEach(() => setHostedThreadLinkOrigin(undefined));
+
   const thread = (environmentId: string, threadId: string) => ({
     environmentId: EnvironmentId.make(environmentId),
     threadId: ThreadId.make(threadId),
@@ -511,9 +515,9 @@ describe("threadLinkContextReferences", () => {
   it("makes a chip of a copied link, a v2 link, and a labeled link, titled here", () => {
     const pasted = threadLinkContextReferences(
       [
-        "https://app.t3.codes/threads/env-1/t1",
+        "https://hosted.example.test/threads/env-1/t1",
         "<t3-thread://v2/env-1/t2>",
-        "[Written](https://app.t3.codes/threads/env-2/t3)",
+        "[Written](https://hosted.example.test/threads/env-2/t3)",
       ].join(" "),
       [],
       ({ threadId }) => (threadId === "t3" ? undefined : `Title ${threadId}`),
@@ -542,5 +546,34 @@ describe("threadLinkContextReferences", () => {
       threadContextRecord(thread("env-1", "t1"), "snake_case *notes*"),
       threadContextRecord(thread("env-1", "t2"), "first second"),
     ]);
+  });
+
+  it("resolves hosted links when a hosted origin is configured and skips code/v1", () => {
+    const copied = threadContextRecord(thread("env-1", "t1"), "Copied");
+    setHostedThreadLinkOrigin("https://hosted.example.test");
+    try {
+      const pasted = threadLinkContextReferences(
+        "https://hosted.example.test/threads/env-1/t1 https://hosted.example.test/threads/env-9/t9",
+        [copied],
+        () => "Here",
+      );
+      expect(pasted.records).toEqual([copied, threadContextRecord(thread("env-9", "t9"), "Here")]);
+      expect(
+        threadLinkContextReferences(
+          "https://hosted.example.test/threads/env-9/t9",
+          [],
+          () => undefined,
+        ).records,
+      ).toEqual([threadContextRecord(thread("env-9", "t9"), "Thread")]);
+
+      const skipped = threadLinkContextReferences(
+        ["[Old](t3-thread://v1/t2)", "`https://hosted.example.test/threads/env-1/t3`"].join(" "),
+        [],
+        () => undefined,
+      );
+      expect(skipped.records).toEqual([]);
+    } finally {
+      setHostedThreadLinkOrigin(undefined);
+    }
   });
 });

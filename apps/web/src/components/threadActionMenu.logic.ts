@@ -6,7 +6,10 @@ import { m, type MessageResolver } from "../i18n/messages";
 
 export type ThreadActionMenuId =
   | "find"
+  | "open-in-split-right"
+  | "open-in-split-down"
   | "new-thread-on-branch"
+  | "hand-off"
   | "filter-by-project"
   | "turn-into-project"
   | "project-settings"
@@ -100,6 +103,7 @@ export interface ThreadActionMenuState {
   /** Settle, snooze and their undo stay available until the host denies the operate scope. */
   readonly canTriage?: boolean;
   readonly canFind?: boolean;
+  readonly canOpenInSplit?: boolean;
   /** False where no inline title editor is rendered, such as sidebar search results. */
   readonly canRename?: boolean;
   readonly branch: string | null;
@@ -132,12 +136,16 @@ export interface ThreadActionMenuState {
   readonly canMoveWorkspace?: boolean;
   /** A No project thread with its own folder, on a server that can promote it. */
   readonly canTurnIntoProject?: boolean;
+  /** サーバーが対応しているか。引き継げるのは、終わった依頼があるスレッドだけ。 */
+  readonly canHandOff?: boolean;
 }
 
 /** Local navigation, read markers, and copying remain available to read-only clients. */
 export function threadActionRequiresOperate(action: ThreadActionMenuId): boolean {
   return ![
     "find",
+    "open-in-split-right",
+    "open-in-split-down",
     "new-thread-on-branch",
     "project-settings",
     "mark-unread",
@@ -178,12 +186,36 @@ export function buildThreadActionMenuItems(
     ...(state.canFind
       ? [{ id: "find" as const, label: resolve(msg("Find in thread")), icon: "text-search" }]
       : []),
+    ...(state.canOpenInSplit
+      ? [
+          {
+            id: "open-in-split-right" as const,
+            label: resolve(msg("Open in split right")),
+            icon: "columns-2",
+          },
+          {
+            id: "open-in-split-down" as const,
+            label: resolve(msg("Open in split down")),
+            icon: "rows-2",
+          },
+        ]
+      : []),
     ...(state.branch
       ? [
           {
             id: "new-thread-on-branch" as const,
             label: resolve(msg`New thread on ${{ branch: state.branch }}`),
             icon: "message-square-plus",
+          },
+        ]
+      : []),
+    ...(state.canHandOff && state.hasCompletedRun
+      ? [
+          {
+            id: "hand-off" as const,
+            label: resolve(msg("Continue in new thread")),
+            detail: resolve(msg("Continues this thread with fewer tokens")),
+            icon: "git-fork",
           },
         ]
       : []),

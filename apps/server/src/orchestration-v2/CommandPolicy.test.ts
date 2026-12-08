@@ -265,6 +265,29 @@ it.each(["/compact"])("queues a steer sent while %s runs", (text) => {
 const layer = it.layer(CommandPolicy.layer);
 
 layer("CommandPolicyV2", (it) => {
+  it.effect("carries a summary when a native fork is possible but compact context was asked", () =>
+    Effect.gen(function* () {
+      const policy = yield* CommandPolicy.CommandPolicyV2;
+      const decide = (compactContext: boolean) =>
+        policy.decideForkExecution({
+          commandId,
+          threadId,
+          providerInstanceId: ProviderInstanceId.make("claudeAgent"),
+          capabilities: ClaudeProviderCapabilitiesV2,
+          sameProvider: true,
+          hasStrongNativeSource: true,
+          hasNativeTurnBoundary: true,
+          sourceRunStatus: "completed",
+          fromSpecificTurn: true,
+          sourceBusy: false,
+          compactContext,
+        });
+
+      assert.equal(yield* decide(false), "native_fork");
+      assert.equal(yield* decide(true), "portable_context");
+    }),
+  );
+
   it.effect("falls back to portable context when Cursor cannot fork natively", () =>
     Effect.gen(function* () {
       const policy = yield* CommandPolicy.CommandPolicyV2;

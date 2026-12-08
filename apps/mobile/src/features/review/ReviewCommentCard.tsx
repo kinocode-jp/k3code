@@ -4,6 +4,8 @@ import { getFiletypeFromFileName } from "@pierre/diffs/utils/getFiletypeFromFile
 import { ScrollView, StyleSheet, Text as NativeText, View, type ColorValue } from "react-native";
 import { isUserAuthoredReviewComment } from "@t3tools/shared/reviewCommentFormat";
 import { SelectableMarkdownText } from "../../native/SelectableMarkdownText";
+import { resolveMarkdownLinkPresentation } from "../../lib/markdownLinks";
+import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
 import { useMarkdownPreviewStyles } from "../files/FileMarkdownPreview";
 import { AppText as Text } from "../../components/ui/AppText";
 import { SymbolView } from "../../components/ui/AppSymbol";
@@ -171,6 +173,12 @@ export const ReviewCommentCard = memo(function ReviewCommentCard(props: {
             markdown={props.comment.text}
             userMessage={isUserAuthoredReviewComment(props.comment)}
             textStyle={markdownStyles.nativeTextStyle}
+            onLinkPress={(href) => {
+              const link = resolveMarkdownLinkPresentation(href);
+              if (link.kind === "external" && link.href) {
+                void tryOpenExternalUrl(link.href, "markdown-link");
+              }
+            }}
           />
         </View>
       ) : null}

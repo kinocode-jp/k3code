@@ -3,7 +3,9 @@ import {
   AuthOrchestrationReadScope,
   AuthPreviewOperateScope,
   PREVIEW_STREAM_HOST_SETUP_CLOSE_CODE,
+  PREVIEW_STREAM_INSTALLING_CLOSE_CODE,
   PreviewStreamHostSetup,
+  PreviewStreamInstalling,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
@@ -24,6 +26,7 @@ import * as Socket from "effect/socket/Socket";
 import { authenticateMediaRequest, failEnvironmentInternal } from "../auth/http.ts";
 import * as SessionStore from "../auth/SessionStore.ts";
 import { assetResponseHeaders } from "../http.ts";
+import { PreviewBrowserInstallingError } from "./PreviewBrowser.ts";
 import * as PreviewBrowserHost from "./PreviewBrowserHost.ts";
 import { makePreviewFrameWindow } from "./PreviewFrameWindow.ts";
 import * as ServerBrowser from "./ServerBrowser.ts";
@@ -80,7 +83,7 @@ const makeHandler = Effect.fnUntraced(function* (browser: ServerBrowser.ServerBr
   ) {
     return HttpServerResponse.text("Not Found", { status: 404 });
   }
-  const session = yield* authenticateMediaRequest(AuthOrchestrationReadScope);
+  const session = yield* authenticateMediaRequest(AuthOrchestrationReadScope, "preview-stream");
   const params = url.value.searchParams;
   const canOperate =
     session.scopes.includes(AuthPreviewOperateScope) && params.get("interactive") !== "false";
@@ -108,6 +111,13 @@ const makeHandler = Effect.fnUntraced(function* (browser: ServerBrowser.ServerBr
           Effect.catchTags({
             ServerBrowserTabNotFoundError: () => Effect.succeed({ _tag: "gone" as const }),
             ServerBrowserLaunchError: (error) => {
+              if (isInstallingError(error.cause)) {
+                const { downloadedBytes, totalBytes, unpacking } = error.cause;
+                return Effect.succeed({
+                  _tag: "installing" as const,
+                  reason: encodeInstalling({ downloadedBytes, totalBytes, unpacking }),
+                });
+              }
               const setup = hostSetup(error.cause);
               return setup === undefined
                 ? Effect.fail(error)
@@ -128,6 +138,12 @@ const makeHandler = Effect.fnUntraced(function* (browser: ServerBrowser.ServerBr
       const gone = writer.write(new Socket.CloseEvent(TAB_GONE_CODE, "tab closed"));
       if (attached._tag === "gone") {
         yield* gone;
+        return HttpServerResponse.empty();
+      }
+      if (attached._tag === "installing") {
+        yield* writer.write(
+          new Socket.CloseEvent(PREVIEW_STREAM_INSTALLING_CLOSE_CODE, attached.reason),
+        );
         return HttpServerResponse.empty();
       }
       if (attached._tag === "hostSetup") {
@@ -291,13 +307,15 @@ const closeReason = (setup: PreviewStreamHostSetup) => {
     ? reason
     : encodeHostSetup({ need: setup.need, command: "sudo npx t3 browser setup" });
 };
+const isInstallingError = Schema.is(PreviewBrowserInstallingError);
+const encodeInstalling = Schema.encodeSync(Schema.fromJsonString(PreviewStreamInstalling));
 
 // The request span already covers this download route.
 const serveDownload = Effect.fnUntraced(function* (
   browser: ServerBrowser.ServerBrowser["Service"],
   params: URLSearchParams,
 ) {
-  yield* authenticateMediaRequest(AuthOrchestrationReadScope);
+  yield* authenticateMediaRequest(AuthOrchestrationReadScope, "preview-stream");
   const download = yield* browser.openDownload({
     threadId: params.get("threadId") ?? "",
     tabId: params.get("tabId") ?? "",
@@ -318,7 +336,7 @@ const UPLOAD_MAX_FILES = 20;
 // The request span already covers this upload route.
 const receiveUpload = Effect.fnUntraced(
   function* (browser: ServerBrowser.ServerBrowser["Service"], params: URLSearchParams) {
-    yield* authenticateMediaRequest(AuthPreviewOperateScope);
+    yield* authenticateMediaRequest(AuthPreviewOperateScope, "preview-stream");
     const request = yield* HttpServerRequest.HttpServerRequest;
     const fs = yield* FileSystem.FileSystem;
     const parts = yield* request.multipart.pipe(

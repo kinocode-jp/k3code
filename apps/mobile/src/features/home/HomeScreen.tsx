@@ -106,6 +106,7 @@ import {
 } from "../threads/thread-list-shelf-anchor";
 import { useThreadListScrollAnchor } from "../threads/thread-list-scroll-anchor";
 import { useThreadListV2ShelfPreferences } from "../threads/use-thread-list-v2-shelf-preferences";
+import { useSettledShelfBulkActions } from "./useSettledShelfBulkActions";
 import type { HomeListFilterMenuEnvironment } from "./home-list-filter-menu";
 import {
   buildHomeProjectScopes,
@@ -131,6 +132,9 @@ import {
   useThreadListSelection,
   type BulkThreadListHandlers,
 } from "../threads/ThreadListSelectionBar";
+import { MobileBotsSection } from "../bots/MobileBotsSection";
+import { useBotSidebarScope } from "../bots/useBots";
+import { J3OpsSummaryBanner } from "../j3/J3OpsSummaryBanner";
 
 interface HomeScreenProps {
   /** Whether this list is the one on screen; see `useHomeRouteVisible`. */
@@ -360,6 +364,8 @@ export function HomeScreen(props: HomeScreenProps) {
   });
 
   const { projects, selectedEnvironmentId, projectGroupingMode } = props;
+  const botsEnvironmentId = selectedEnvironmentId ?? props.environments[0]?.environmentId ?? null;
+  const { bots, botProjectKeys, botEnvironmentIds } = useBotSidebarScope(botsEnvironmentId);
   const projectScopes = useMemo(
     () =>
       buildHomeProjectScopes(
@@ -367,10 +373,11 @@ export function HomeScreen(props: HomeScreenProps) {
           projects,
           environmentId: selectedEnvironmentId,
           projectGroupingMode,
+          excludedProjectKeys: botProjectKeys,
         },
         m,
       ),
-    [projects, selectedEnvironmentId, projectGroupingMode, m],
+    [projects, selectedEnvironmentId, projectGroupingMode, botProjectKeys, m],
   );
   const projectIconFallbacksByKey = useMemo(
     () => homeProjectIconFallbacksByKey(projectScopes),
@@ -451,6 +458,8 @@ export function HomeScreen(props: HomeScreenProps) {
     workingShelfExpanded,
     boringSidebarEnabled,
     collapsedProjectFolderKeys,
+    sectionColorsEnabled,
+    showWorkingSection,
     toggleSettledShelf,
     toggleSnoozedShelf,
     toggleWorkingShelf,
@@ -494,6 +503,7 @@ export function HomeScreen(props: HomeScreenProps) {
     items: threadListV2Items,
     contentOnlyThreadKeys,
     olderSettledShelf,
+    settledScopes,
   } = useThreadListV2({
     threads: props.threads,
     pendingTasks: props.pendingTasks,
@@ -510,6 +520,8 @@ export function HomeScreen(props: HomeScreenProps) {
     pinReorderEnvironmentIds,
     activeReorderEnvironmentIds,
     queuedThreadKeys,
+    botProjectKeys,
+    botEnvironmentIds,
     settledLimit: settledVisibleCount,
     now,
     pendingOrder,
@@ -520,6 +532,12 @@ export function HomeScreen(props: HomeScreenProps) {
     snoozedShelfExpanded,
     settledShelfExpanded,
     selectedThreadKey,
+  });
+  const settledBulkActions = useSettledShelfBulkActions({
+    threads: threadListV2Layout.settledThreads,
+    scopes: settledScopes,
+    botProjectKeys,
+    botEnvironmentIds,
   });
   // Called as `props.onSelectThread(...)`, the compiler would cache this handler on the whole
   // props object, which is new on every render of Home's parent.
@@ -570,6 +588,7 @@ export function HomeScreen(props: HomeScreenProps) {
     props.threads.some((thread) => thread.archivedAt === null) ||
     props.pendingTasks.length > 0 ||
     threadListV2Layout.settledCount > 0 ||
+    bots.length > 0 ||
     (boringSidebarEnabled &&
       (props.projects.some((project) => project.pinnedAt != null && project.archivedAt == null) ||
         v2ScopedProjectGroup !== null ||
@@ -702,6 +721,8 @@ export function HomeScreen(props: HomeScreenProps) {
           expanded={item.expanded}
           onToggle={toggleSettledShelf}
           pane={sidebarSurface ? "sidebar" : "screen"}
+          onArchiveAll={settledBulkActions.archiveAll}
+          onDeleteAll={settledBulkActions.deleteAll}
         />
       );
     }
@@ -722,6 +743,7 @@ export function HomeScreen(props: HomeScreenProps) {
         onNewThreadOnBranch={props.onNewThreadOnBranch}
         thread={thread}
         variant={item.item.variant}
+        sectionMark={sectionColorsEnabled ? item.sectionMark : undefined}
         hasQueuedMessages={item.hasQueuedMessages}
         snoozed={item.item.snoozed}
         pinned={item.item.pinned}
@@ -784,6 +806,7 @@ export function HomeScreen(props: HomeScreenProps) {
         onPinThread={handlePinThread}
         onUnpinThread={handleUnpinThread}
         onSetThreadAutoSettle={handleSetThreadAutoSettle}
+        onShowWorkingSection={workingShelfEnabled ? undefined : showWorkingSection}
         onMoveThread={handleMoveThread}
         onSwipeableClose={handleSwipeableClose}
         onSwipeableWillOpen={handleSwipeableWillOpen}
@@ -819,6 +842,8 @@ export function HomeScreen(props: HomeScreenProps) {
     folderScopeByKey,
     threadSearchMatchByKey,
     rowLayout,
+    workingShelfEnabled,
+    sectionColorsEnabled,
   };
 
   // A hidden list gets no layout, so it never reports its rows as laid out.
@@ -831,7 +856,13 @@ export function HomeScreen(props: HomeScreenProps) {
     props.selectedEnvironmentId === null
       ? null
       : (environmentLabelsById.get(props.selectedEnvironmentId) ?? "this environment");
-  const emptyState = deriveHomeEmptyState(props.catalogState, props.projects.length, m);
+  const emptyState = deriveHomeEmptyState(
+    props.catalogState,
+    props.projects.filter(
+      (project) => !botProjectKeys.has(scopedProjectKey(project.environmentId, project.id)),
+    ).length,
+    m,
+  );
   const bottomNotice = (
     <ThreadUndoNotice
       visible={props.visible}
@@ -922,6 +953,18 @@ export function HomeScreen(props: HomeScreenProps) {
           }
         />
       ) : null}
+      <J3OpsSummaryBanner
+        threads={props.threads}
+        selectedEnvironmentId={props.selectedEnvironmentId}
+      />
+      {!hasSearchQuery ? (
+        <MobileBotsSection
+          environmentId={botsEnvironmentId}
+          threads={props.threads}
+          selectedThreadKey={selectedThreadKey}
+          onSelectThread={selectThread}
+        />
+      ) : null}
     </>
   );
 
@@ -964,7 +1007,11 @@ export function HomeScreen(props: HomeScreenProps) {
       />
     );
 
-  if (Platform.OS === "android" && threadListV2Items.length === 0) {
+  if (
+    Platform.OS === "android" &&
+    threadListV2Items.length === 0 &&
+    (hasSearchQuery || bots.length === 0)
+  ) {
     return (
       <View className={containerClassName}>
         <ScreenContent surface="screen">
