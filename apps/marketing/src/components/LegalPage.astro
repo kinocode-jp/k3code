@@ -1,5 +1,6 @@
 ---
 import Layout from "../layouts/Layout.astro";
+import type { Locale } from "../i18n/locales";
 
 interface Props {
   readonly title: string;
@@ -9,25 +10,49 @@ interface Props {
   readonly effectiveDate: string;
   readonly lastUpdated: string;
   readonly sections: ReadonlyArray<readonly [id: string, label: string]>;
+  readonly locale?: Locale;
+  readonly eyebrow?: string;
+  readonly labels?: {
+    readonly backToIndex: string;
+    readonly effectiveDate: string;
+    readonly lastUpdated: string;
+    readonly onThisPage: string;
+  };
 }
 
-const { title, description, heading, lede, effectiveDate, lastUpdated, sections } = Astro.props;
+const {
+  title,
+  description,
+  heading,
+  lede,
+  effectiveDate,
+  lastUpdated,
+  sections,
+  locale,
+  eyebrow = "T3 Tools, Inc. / Legal",
+  labels = {
+    backToIndex: "All legal documents",
+    effectiveDate: "Effective Date",
+    lastUpdated: "Last Updated",
+    onThisPage: "On this page",
+  },
+} = Astro.props;
 ---
 
-<Layout title={title} description={description} pageClass="legal-document-page">
+<Layout title={title} description={description} pageClass="legal-document-page" locale={locale}>
   <div class="legal-page">
-    <a class="legal-index-link" href="/legal"><span aria-hidden="true">&#8592;</span> All legal documents</a>
+    <a class="legal-index-link" href="/legal"><span aria-hidden="true">&#8592;</span> {labels.backToIndex}</a>
     <header class="legal-hero">
-      <p class="eyebrow">T3 Tools, Inc. / Legal</p>
+      <p class="eyebrow">{eyebrow}</p>
       <h1>{heading}</h1>
       <p class="legal-lede">{lede}</p>
       <dl class="legal-dates" aria-label="Document dates">
         <div>
-          <dt>Effective Date</dt>
+          <dt>{labels.effectiveDate}</dt>
           <dd>{effectiveDate}</dd>
         </div>
         <div>
-          <dt>Last Updated</dt>
+          <dt>{labels.lastUpdated}</dt>
           <dd>{lastUpdated}</dd>
         </div>
       </dl>
@@ -36,8 +61,8 @@ const { title, description, heading, lede, effectiveDate, lastUpdated, sections 
     <div class="legal-rule" aria-hidden="true"></div>
 
     <div class="legal-layout">
-      <aside class="legal-nav" aria-label="On this page">
-        <p class="legal-nav-label">On this page</p>
+      <aside class="legal-nav" aria-label={labels.onThisPage}>
+        <p class="legal-nav-label">{labels.onThisPage}</p>
         <ol>
           {sections.map(([id, label], index) => (
             <li>
