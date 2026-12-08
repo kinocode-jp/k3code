@@ -1446,6 +1446,8 @@ function ThreadRouteContent(
               inspectorMode={inspectorMode}
               onOpenFilesInspector={handleOpenFilesInspector}
               onReturnToThread={props.onReturnToThread}
+              environmentId={selectedThread.environmentId}
+              projectId={selectedThread.projectId}
             />
           )
         }

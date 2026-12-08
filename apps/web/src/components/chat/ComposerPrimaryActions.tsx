@@ -23,6 +23,7 @@ import { cn, isMacPlatform } from "~/lib/utils";
 import { useShortcutModifierState } from "../../shortcutModifierState";
 import { StageBackdropButtonArt, useSidebarStageBackdropVariant } from "../SidebarStageBackdrop";
 import { Button } from "../ui/button";
+import { Kbd } from "../ui/kbd";
 import { Spinner } from "../ui/spinner";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
@@ -177,9 +178,14 @@ function StopGenerationButton({
         />
       }
       label={
-        stopPhase === "pending"
-          ? gt`Stopping…`
-          : gt({ context: "verb, stops the running agent" })`Interrupt`
+        stopPhase === "pending" ? (
+          gt`Stopping…`
+        ) : (
+          <span className="inline-flex items-center gap-1.5">
+            {gt({ context: "verb, stops the running agent" })`Interrupt`}
+            <Kbd>Esc</Kbd>
+          </span>
+        )
       }
     >
       <svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true">
