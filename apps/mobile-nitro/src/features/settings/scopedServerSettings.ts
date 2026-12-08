@@ -17,6 +17,7 @@ import {
 } from "@t3tools/contracts";
 import {
   clearProjectSettingsOverrides,
+  MOBILE_LEGACY_AUTO_SETTLE_SETTING_KEYS,
   resolveProjectSettings,
 } from "@t3tools/shared/projectSettings";
 import { msg } from "gt-i18n";
@@ -51,12 +52,7 @@ export interface AutoSettleSyncTarget {
   readonly settings: AutoSettleSettings | null;
 }
 
-const AUTO_SETTLE_SETTING_KEYS: ReadonlySet<string> = new Set([
-  "sidebarAutoSettleOnMerge",
-  "sidebarAutoSettleAfterDays",
-  "autoResumeLimitedThreads",
-  "snoozeLimitedThreads",
-]);
+const AUTO_SETTLE_SETTING_KEYS = MOBILE_LEGACY_AUTO_SETTLE_SETTING_KEYS;
 
 export function clampAutoSettleDays(value: number): number {
   if (!Number.isFinite(value)) return MIN_SIDEBAR_AUTO_SETTLE_AFTER_DAYS;

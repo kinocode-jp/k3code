@@ -404,14 +404,57 @@ export function makeManagedProviders(
         providerInstances[instanceId] = overlayInstance(instance, rule, variableKey);
       }
     }
+    const projectSettingsOverrides: ServerSettings["projectSettingsOverrides"] = Object.fromEntries(
+      Object.entries(settings.projectSettingsOverrides).map(([projectId, override]) => {
+        const sanitized = { ...override };
+        if (
+          sanitized.defaultModelSelection !== undefined &&
+          !allowedSelection(settings, sanitized.defaultModelSelection)
+        ) {
+          delete sanitized.defaultModelSelection;
+        }
+        if (
+          sanitized.textGenerationModelSelection !== undefined &&
+          !allowedSelection(settings, sanitized.textGenerationModelSelection)
+        ) {
+          delete sanitized.textGenerationModelSelection;
+        }
+        if (
+          sanitized.auxiliaryModelSelection !== undefined &&
+          !allowedSelection(settings, sanitized.auxiliaryModelSelection)
+        ) {
+          delete sanitized.auxiliaryModelSelection;
+        }
+        if (
+          sanitized.sourceControlWriterModelSelection !== undefined &&
+          !allowedSelection(settings, sanitized.sourceControlWriterModelSelection)
+        ) {
+          delete sanitized.sourceControlWriterModelSelection;
+        }
+        if (
+          sanitized.reviewGuideModelSelection !== undefined &&
+          !allowedSelection(settings, sanitized.reviewGuideModelSelection)
+        ) {
+          delete sanitized.reviewGuideModelSelection;
+        }
+        return [projectId, sanitized] as const;
+      }),
+    );
     // A cleared selection falls back to the text generation model, which is resolved afterwards.
     const result: ServerSettings = {
       ...settings,
       providerInstances: providerInstances as ServerSettings["providerInstances"],
+      projectSettingsOverrides,
       // An allow-list names agent drivers; text generators would send code to any other API.
       ...(allowed === undefined ? {} : { textGenerators: {} }),
       auxiliaryModelSelection: allowedSelection(settings, settings.auxiliaryModelSelection)
         ? settings.auxiliaryModelSelection
+        : null,
+      speechPostProcessingModelSelection: allowedSelection(
+        settings,
+        settings.speechPostProcessingModelSelection,
+      )
+        ? settings.speechPostProcessingModelSelection
         : null,
       sourceControlWriterModelSelection: allowedSelection(
         settings,

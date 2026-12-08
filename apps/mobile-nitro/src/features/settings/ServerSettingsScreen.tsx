@@ -16,6 +16,7 @@ import {
   type ThreadEnvMode,
   type WorktreeSubmodules,
 } from "@t3tools/contracts";
+import { MOBILE_SETTINGS_PAGE_PROJECT_KEYS } from "@t3tools/shared/projectSettings";
 import { msg, part, plural, type Msg } from "gt-i18n";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useNavigation, useRoute } from "nitro-ui-navigation";
@@ -58,26 +59,8 @@ export const SERVER_SETTINGS_TITLES: Record<ServerSettingsPage, string | Msg> = 
   maintenance: msg("Maintenance"),
 };
 
-const PAGE_PROJECT_KEYS: Record<ServerSettingsPage, readonly ProjectScopedServerSettingKey[]> = {
-  threads: [
-    "defaultThreadEnvMode",
-    "defaultRuntimeMode",
-    "responseStreamingMode",
-    "enableAgentBrowserAccess",
-    "sidebarAutoSettleOnMerge",
-    "sidebarAutoSettleAfterDays",
-    "spendLimits",
-  ],
-  "source-control": ["defaultAutoPull", "removeAgentCreditsOnMerge", "reviewGuideVerify"],
-  worktrees: [
-    "newWorktreesStartFromOrigin",
-    "worktreeSubmodules",
-    "branchNamingMode",
-    "branchNamePrefix",
-    "branchNameInstructions",
-  ],
-  maintenance: ["continueThreadsAfterServerUpdate"],
-};
+const PAGE_PROJECT_KEYS: Record<ServerSettingsPage, readonly ProjectScopedServerSettingKey[]> =
+  MOBILE_SETTINGS_PAGE_PROJECT_KEYS;
 
 interface Choice<T> {
   readonly value: T;

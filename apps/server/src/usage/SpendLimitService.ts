@@ -27,6 +27,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import { resolveModelAliases } from "./usageAggregation.ts";
 import * as UsageService from "./UsageService.ts";
 import { createOverrideRateTable, priceUsage, type RateTable } from "./usagePricing.ts";
 
@@ -134,11 +135,13 @@ function priceThreadTurn(
   fallbackModel: string,
   rates: RateTable,
   overrides: RateTable,
+  aliases: ReadonlyMap<string, string>,
 ): number {
   if (turn.turnTokenUsage?.localCommand === true) {
     return 0;
   }
-  const model = turn.turnTokenUsage?.models?.[0] ?? turn.model ?? fallbackModel;
+  const rawModel = turn.turnTokenUsage?.models?.[0] ?? turn.model ?? fallbackModel;
+  const model = aliases.get(rawModel) ?? rawModel;
   if (turn.turnTokenUsage !== undefined) {
     const cached = turn.turnTokenUsage.cachedInputTokens ?? 0;
     const creation = turn.turnTokenUsage.cacheCreationTokens ?? 0;
@@ -194,10 +197,11 @@ function priceThreadTurns(
   fallbackModel: string,
   rates: RateTable,
   overrides: RateTable,
+  aliases: ReadonlyMap<string, string>,
 ): number {
   let total = 0;
   for (const turn of turns) {
-    total += priceThreadTurn(turn, fallbackModel, rates, overrides);
+    total += priceThreadTurn(turn, fallbackModel, rates, overrides, aliases);
   }
   return total;
 }
@@ -299,7 +303,6 @@ const make = Effect.gen(function* () {
             INNER JOIN orchestration_v2_projection_threads AS thread
               ON thread.thread_id = turn.thread_id
             WHERE thread.project_id = ${input.projectId}
-              AND thread.deleted_at IS NULL
               AND COALESCE(turn.started_at, turn.completed_at, '') >= ${querySinceIso}
           `.pipe(
             NodeSqliteClient.readOnly,
@@ -309,6 +312,7 @@ const make = Effect.gen(function* () {
         { concurrency: "unbounded" },
       );
       const overrides = createOverrideRateTable(input.settings.usagePriceOverrides);
+      const aliases = resolveModelAliases(input.settings.usageModelAliases);
       for (const row of turnRows) {
         const decoded = decodeProviderTurnJson(row.turn_payload_json);
         if (decoded._tag !== "Some") continue;
@@ -322,6 +326,7 @@ const make = Effect.gen(function* () {
           row.fallback_model ?? input.fallbackModel,
           rates,
           overrides,
+          aliases,
         );
         projectMonthUsd += cost;
         if (day === today) {
@@ -397,11 +402,13 @@ const make = Effect.gen(function* () {
       ? yield* Effect.gen(function* () {
           const rates = yield* readRateTable();
           const overrides = createOverrideRateTable(settings.usagePriceOverrides);
+          const aliases = resolveModelAliases(settings.usageModelAliases);
           return priceThreadTurns(
             projection.providerTurns,
             projection.thread.modelSelection.model,
             rates,
             overrides,
+            aliases,
           );
         })
       : 0;

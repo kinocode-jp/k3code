@@ -1,6 +1,7 @@
 import {
   CommandId,
   type GitCommandError,
+  linkOriginIsFenced,
   type TaskFolderError,
   MessageId,
   type ProjectId,
@@ -26,9 +27,11 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import type * as PlatformError from "effect/PlatformError";
 
 import * as GitWorkflowService from "../git/GitWorkflowService.ts";
+import { assertCheckoutIdle } from "../git/sharedCheckoutGuard.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
@@ -36,6 +39,7 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as VcsStatusBroadcaster from "../vcs/VcsStatusBroadcaster.ts";
 import * as TaskFolders from "../workspace/TaskFolders.ts";
+import { fencingLinkOrigin } from "./linkOrigin.ts";
 import type { McpInvocationScope, McpThreadInvocationScope } from "./McpInvocationContext.ts";
 
 export class WorktreeMcpService extends Context.Service<
@@ -91,6 +95,7 @@ const asOperationFailed = (prefix: string) =>
 const make = Effect.gen(function* () {
   const random = yield* SecureRandom.SecureRandom;
   const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
   const threadManagement = yield* ThreadManagementService.ThreadManagementService;
   const projects = yield* ProjectService.ProjectService;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
@@ -621,6 +626,16 @@ const make = Effect.gen(function* () {
       );
     }
 
+    yield* assertCheckoutIdle("WorktreeMcpService.mergeBack", project.workspaceRoot).pipe(
+      Effect.provideService(GitWorkflowService.GitWorkflowService, gitWorkflow),
+      Effect.provideService(ProjectService.ProjectService, projects),
+      Effect.provideService(ThreadManagementService.ThreadManagementService, threadManagement),
+      Effect.provideService(TaskFolders.TaskFolders, taskFolders),
+      Effect.provideService(FileSystem.FileSystem, fileSystem),
+      Effect.provideService(Path.Path, path),
+      Effect.mapError((error) => failure("invalid_request", errorMessage(error))),
+    );
+
     const merged = yield* gitWorkflow
       .mergeWorktreeBranch({
         targetCwd: project.workspaceRoot,
@@ -664,14 +679,22 @@ const make = Effect.gen(function* () {
     callerScope: McpInvocationScope,
     targetThreadId: ThreadId,
   ) {
-    if (callerScope.thread === undefined) {
-      return { _tag: "all" } as GitVcsDriver.RepositoryHooksPolicy;
-    }
-    const caller = yield* loadThreadById(callerScope.thread.threadId);
+    const threadScope = yield* requireThreadScope(callerScope);
+    const caller = yield* loadThreadById(threadScope.thread.threadId);
     if (caller.thread.interactionMode !== "default") {
       return yield* failure(
         "capability_denied",
         "Plan-mode threads cannot merge worktrees or remove worktrees from disk.",
+      );
+    }
+    const fenced =
+      (caller.thread.linkOrigin !== undefined && linkOriginIsFenced(caller.thread.linkOrigin)
+        ? caller.thread.linkOrigin
+        : undefined) ?? fencingLinkOrigin({ scope: callerScope, caller: undefined });
+    if (fenced !== undefined) {
+      return yield* failure(
+        "capability_denied",
+        "Fenced peer-link threads cannot modify the host main checkout or run workspace-wide worktree cleanup.",
       );
     }
     if (targetThreadId !== caller.thread.id) {
@@ -686,8 +709,14 @@ const make = Effect.gen(function* () {
         );
       }
     }
+    const hooksPermitted =
+      TaskFolders.projectCommandsForAgent(
+        caller.thread.linkOrigin,
+        caller.thread,
+        maxRuntimeMode,
+      ) === "permitted";
     return (
-      caller.thread.runtimeMode === "full-access" ? { _tag: "all" } : { _tag: "none" }
+      hooksPermitted ? { _tag: "all" } : { _tag: "none" }
     ) as GitVcsDriver.RepositoryHooksPolicy;
   });
 
@@ -721,11 +750,14 @@ const make = Effect.gen(function* () {
     const project = yield* loadProjectById(input.threadId, projection.thread.projectId);
     const snapshot = yield* threadManagement
       .getShellSnapshot({ projectId: project.id })
-      .pipe(Effect.orElseSucceed(() => null));
+      .pipe(asOperationFailed("Unable to inspect active project threads"));
     const activeWorktreePaths = new Set<string>(
-      (snapshot?.threads ?? [])
-        .filter((thread) => thread.archivedAt === null && thread.worktreePath !== null)
-        .map((thread) => thread.worktreePath!),
+      [
+        ...snapshot.threads.filter((thread) => thread.worktreePath !== null),
+        ...snapshot.archivedThreads.filter(
+          (thread) => thread.activeRunId !== null && thread.worktreePath !== null,
+        ),
+      ].map((thread) => thread.worktreePath!),
     );
     const result = yield* gitWorkflow
       .cleanupEmptyWorktrees({
@@ -771,6 +803,7 @@ export const layer: Layer.Layer<
   never,
   | SecureRandom.SecureRandom
   | FileSystem.FileSystem
+  | Path.Path
   | ThreadManagementService.ThreadManagementService
   | ProjectService.ProjectService
   | ServerSettings.ServerSettingsService

@@ -1326,6 +1326,13 @@ export const make = Effect.gen(function* () {
               yield* sql`DELETE FROM workflow_steps WHERE ${sql.in("run_id", ids)}`;
               yield* sql`DELETE FROM workflow_marks WHERE ${sql.in("run_id", ids)}`;
               yield* sql`DELETE FROM workflow_run_references WHERE ${sql.in("run_id", ids)}`;
+              yield* sql`
+                DELETE FROM thread_scratchpad_entries
+                WHERE ${sql.in(
+                  "scope_thread_id",
+                  ids.map((id) => `workflow:${id}`),
+                )}
+              `;
               yield* sql`DELETE FROM workflow_runs WHERE ${sql.in("run_id", ids)}`;
             }),
           );

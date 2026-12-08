@@ -220,6 +220,8 @@ export const make = Effect.gen(function* () {
     const unusable =
       textGeneratorCannotRun ||
       selectedDisabled ||
+      !resolveProjectProviderInstanceEnabled(settings, projectId ?? null, selection.instanceId) ||
+      (textGenerator === undefined && selected === undefined) ||
       (selected?.enabled === true &&
         (!isProviderTextGenerationCapable(selected) ||
           selected.models.find((model) => model.slug === selection.model)

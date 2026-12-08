@@ -529,4 +529,40 @@ describe("t3_worktree_handoff", () => {
       expect(result.worktreePath).toBe("/worktrees/project/feature/elsewhere");
     });
   });
+
+  it.effect("rejects external callers and fenced peer links on mergeBack and cleanupEmpty", () =>
+    Effect.gen(function* () {
+      const harness = makeHarness({
+        thread: {
+          worktreePath: "/worktrees/project/feature/fenced",
+          linkOrigin: {
+            sessionId: "link-session-1" as never,
+            label: "Peer",
+            access: "auto-accept-edits",
+          },
+        },
+      });
+      const externalScope: McpInvocationContext.McpInvocationScope = {
+        ...harness.scope,
+        thread: undefined,
+      };
+
+      const runMerge = (scope: McpInvocationContext.McpInvocationScope) =>
+        Effect.gen(function* () {
+          const service = yield* WorktreeMcpService.WorktreeMcpService;
+          return yield* service.mergeBack(scope, { threadId });
+        }).pipe(Effect.provide(harness.layer), Effect.exit);
+
+      const runCleanup = (scope: McpInvocationContext.McpInvocationScope) =>
+        Effect.gen(function* () {
+          const service = yield* WorktreeMcpService.WorktreeMcpService;
+          return yield* service.cleanupEmpty(scope, { threadId });
+        }).pipe(Effect.provide(harness.layer), Effect.exit);
+
+      expectTypedFailure(yield* runMerge(externalScope), { code: "thread_credential_required" });
+      expectTypedFailure(yield* runCleanup(externalScope), { code: "thread_credential_required" });
+      expectTypedFailure(yield* runMerge(harness.scope), { code: "capability_denied" });
+      expectTypedFailure(yield* runCleanup(harness.scope), { code: "capability_denied" });
+    }),
+  );
 });

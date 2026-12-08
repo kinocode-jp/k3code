@@ -959,7 +959,9 @@ const make = Effect.gen(function* () {
           ? spendLimitsOption.value.assertAllowedForProject(command.projectId)
           : command.type === "delegated_task.request"
             ? spendLimitsOption.value.assertAllowedForThread(command.parentThreadId)
-            : null;
+            : command.type === "thread.metadata.update" && command.continuation !== undefined
+              ? spendLimitsOption.value.assertAllowedForThread(command.threadId)
+              : null;
     if (checkSpend === null) {
       return Effect.void;
     }

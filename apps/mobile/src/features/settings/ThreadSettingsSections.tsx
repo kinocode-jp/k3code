@@ -179,7 +179,14 @@ export function AutoSettleSettingsRows(props: {
             ["perMonthUsd", gt`Per-month limit ($ USD)`],
           ] as const
         ).map(([field, label], idx) => {
-          const val = referenceSettings.spendLimits?.[field];
+          const firstVal = displayTargets[0]?.settings.spendLimits?.[field] ?? null;
+          const isUniform = displayTargets.every(
+            (target) => (target.settings.spendLimits?.[field] ?? null) === firstVal,
+          );
+          const val = isUniform ? firstVal : "mixed";
+          const scopeKey = displayTargets
+            .map((target) => `${target.environment.environmentId}:${target.projectId ?? ""}`)
+            .join("|");
           return (
             <View
               key={field}
@@ -191,10 +198,10 @@ export function AutoSettleSettingsRows(props: {
             >
               <Text className="flex-1 text-base text-foreground">{label}</Text>
               <TextInput
-                key={`${field}:${val ?? ""}`}
+                key={`${field}:${scopeKey}:${String(val)}`}
                 keyboardType="decimal-pad"
-                defaultValue={val === null || val === undefined ? "" : String(val)}
-                placeholder={gt`Off`}
+                defaultValue={val === null || val === "mixed" ? "" : String(val)}
+                placeholder={val === "mixed" ? gt`Mixed` : gt`Off`}
                 editable={!disabledFor("spendLimits")}
                 onEndEditing={(event) => {
                   const trimmed = event.nativeEvent.text.trim();

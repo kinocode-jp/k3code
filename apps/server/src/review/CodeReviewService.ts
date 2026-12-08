@@ -163,12 +163,26 @@ export const make = Effect.gen(function* () {
         detail: "Automated code review requires a Git repository.",
       });
     }
+    const detectedTopLevel =
+      handle.repository?.rootPath ??
+      (yield* git
+        .execute({
+          operation: `${input.operation}.topLevel`,
+          cwd: input.cwd,
+          args: ["rev-parse", "--show-toplevel"],
+          allowNonZeroExit: true,
+        })
+        .pipe(
+          Effect.map((result) => (result.exitCode === 0 ? result.stdout.trim() : "")),
+          Effect.orElseSucceed(() => ""),
+        ));
+    const repoRoot = yield* canonicalizePath(input.operation, detectedTopLevel || input.cwd);
 
     const headRef = input.headRef ?? "HEAD";
     const resolvedHeadResult = yield* git
       .execute({
         operation: `${input.operation}.revParseHead`,
-        cwd: input.cwd,
+        cwd: repoRoot,
         args: ["rev-parse", "--verify", "--end-of-options", `${headRef}^{commit}`],
       })
       .pipe(
@@ -180,6 +194,7 @@ export const make = Effect.gen(function* () {
       const resolvedHeadSha = Option.getOrElse(resolvedHeadResult, () => "HEAD");
       const hasHead = resolvedHeadSha !== "HEAD" && /^[0-9a-f]{7,64}$/i.test(resolvedHeadSha);
       return {
+        repoRoot,
         rangeArgs: hasHead ? (["HEAD"] as const) : ([] as const),
         baseLabel: "HEAD",
         baseCommit: resolvedHeadSha,
@@ -203,7 +218,7 @@ export const make = Effect.gen(function* () {
         const resolved = yield* git
           .execute({
             operation: `${input.operation}.checkBaseRef`,
-            cwd: input.cwd,
+            cwd: repoRoot,
             args: ["rev-parse", "--verify", "--quiet", "--end-of-options", `${candidate}^{commit}`],
           })
           .pipe(
@@ -222,7 +237,7 @@ export const make = Effect.gen(function* () {
       const resolved = yield* git
         .execute({
           operation: `${input.operation}.revParseBase`,
-          cwd: input.cwd,
+          cwd: repoRoot,
           args: ["rev-parse", "--verify", "--end-of-options", `${baseRef}^{commit}`],
         })
         .pipe(
@@ -241,7 +256,7 @@ export const make = Effect.gen(function* () {
     const mergeBase = yield* git
       .execute({
         operation: `${input.operation}.mergeBase`,
-        cwd: input.cwd,
+        cwd: repoRoot,
         args: ["merge-base", resolvedBaseSha, resolvedHeadSha],
       })
       .pipe(
@@ -250,6 +265,7 @@ export const make = Effect.gen(function* () {
       );
 
     return {
+      repoRoot,
       rangeArgs: [`${mergeBase}...${resolvedHeadSha}`] as const,
       baseLabel: baseRef,
       baseCommit: mergeBase,
@@ -300,7 +316,7 @@ export const make = Effect.gen(function* () {
   });
 
   const readBoundedSnippet = (
-    cwd: string,
+    repoRoot: string,
     baseCommit: string,
     headCommitForNew: string | null,
     relPath: string,
@@ -308,8 +324,8 @@ export const make = Effect.gen(function* () {
     startLine: number,
     endLine: number,
   ): Effect.Effect<string> => {
-    const full = pathService.resolve(cwd, relPath);
-    const relative = pathService.relative(cwd, full);
+    const full = pathService.resolve(repoRoot, relPath);
+    const relative = pathService.relative(repoRoot, full);
     if (relative.startsWith("..") || pathService.isAbsolute(relative)) {
       return Effect.succeed("(outside workspace)");
     }
@@ -332,7 +348,7 @@ export const make = Effect.gen(function* () {
             side === "old"
               ? "CodeReviewService.readOldSnippet"
               : "CodeReviewService.readHeadSnippet",
-          cwd,
+          cwd: repoRoot,
           args: ["show", `${commitRef}:${relPath.replaceAll("\\", "/")}`],
           maxOutputBytes: 2 * 1024 * 1024,
         })
@@ -343,8 +359,14 @@ export const make = Effect.gen(function* () {
           ),
         );
     }
-    return fileSystem.readFileString(full).pipe(
-      Effect.map(formatSnippet),
+    return fileSystem.realPath(full).pipe(
+      Effect.flatMap((realFull) => {
+        const realRel = pathService.relative(repoRoot, realFull);
+        if (realRel.startsWith("..") || pathService.isAbsolute(realRel)) {
+          return Effect.succeed("(outside workspace)");
+        }
+        return fileSystem.readFileString(realFull).pipe(Effect.map(formatSnippet));
+      }),
       Effect.orElseSucceed(() => "(file unavailable in working tree)"),
     );
   };
@@ -475,7 +497,7 @@ export const make = Effect.gen(function* () {
     const evidenceBlocks = yield* Effect.forEach(candidates, (finding, index) =>
       Effect.gen(function* () {
         const snippet = yield* readBoundedSnippet(
-          input.cwd,
+          target.repoRoot,
           target.baseCommit,
           target.headCommitForNew,
           finding.path,
@@ -621,7 +643,7 @@ export const make = Effect.gen(function* () {
           pathService,
           readExcerptSnippet: (excerpt) =>
             readBoundedSnippet(
-              input.cwd,
+              target.repoRoot,
               target.baseCommit,
               target.headCommitForNew,
               excerpt.path,

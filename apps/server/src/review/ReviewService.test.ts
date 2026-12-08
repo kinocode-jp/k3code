@@ -319,6 +319,21 @@ describe("ReviewService", () => {
         Effect.flip,
       );
       assert.strictEqual(headerSmuggleError._tag, "CodeReviewError");
+
+      const mismatchedCountError = yield* Effect.gen(function* () {
+        const service = yield* ReviewService.ReviewService;
+        return yield* service.revertDiffHunk({
+          cwd: workspaceRoot,
+          path: "file.txt",
+          patch: "@@ -1,1 +1,1 @@\n-a\n+b\n--- a/other.txt\n",
+        });
+      }).pipe(
+        Effect.provide(
+          layer({ workspaceRoot, baseDir, gitWorktrees: [workspaceRoot], vcsKind: "git" }),
+        ),
+        Effect.flip,
+      );
+      assert.strictEqual(mismatchedCountError._tag, "CodeReviewError");
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 });

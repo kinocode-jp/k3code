@@ -17,8 +17,11 @@ import {
   type ThreadEnvMode,
   type WorktreeSubmodules,
   PROJECT_SCOPED_SERVER_SETTING_KEYS,
-  type ProjectScopedServerSettingKey,
 } from "@t3tools/contracts";
+import {
+  MOBILE_LEGACY_AUTO_SETTLE_SETTING_KEYS,
+  MOBILE_SETTINGS_PAGE_PROJECT_KEYS,
+} from "@t3tools/shared/projectSettings";
 import { useRef, useState } from "react";
 import { View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -63,27 +66,7 @@ const PAGE_TITLES: Record<SettingsPage, string | Msg> = {
   maintenance: msg("Maintenance"),
 };
 
-const PAGE_PROJECT_KEYS: Record<SettingsPage, readonly ProjectScopedServerSettingKey[]> = {
-  threads: [
-    "defaultThreadEnvMode",
-    "defaultRuntimeMode",
-    "responseStreamingMode",
-    "enableAgentBrowserAccess",
-    "sidebarAutoSettleOnMerge",
-    "sidebarAutoSettleOnClose",
-    "sidebarAutoSettleAfterDays",
-    "spendLimits",
-  ],
-  "source-control": ["defaultAutoPull", "removeAgentCreditsOnMerge", "reviewGuideVerify"],
-  worktrees: [
-    "newWorktreesStartFromOrigin",
-    "worktreeSubmodules",
-    "branchNamingMode",
-    "branchNamePrefix",
-    "branchNameInstructions",
-  ],
-  maintenance: ["continueThreadsAfterServerUpdate"],
-};
+const PAGE_PROJECT_KEYS = MOBILE_SETTINGS_PAGE_PROJECT_KEYS;
 
 const SUBMODULE_CHOICES: ReadonlyArray<{
   readonly mode: WorktreeSubmodules | null;
@@ -152,20 +135,7 @@ const STREAMING_CHOICES: ReadonlyArray<{
 ];
 
 // Only servers with thread auto-settlement store these, so other targets get the rest of a patch.
-const AUTO_SETTLE_SETTING_KEYS: ReadonlySet<string> = new Set([
-  "sidebarAutoSettleOnMerge",
-  "sidebarAutoSettleOnClose",
-  "sidebarAutoSettleAfterDays",
-  "autoResumeLimitedThreads",
-  "snoozeLimitedThreads",
-  "spendLimits",
-  "auxiliaryModelSelection",
-  "reviewGuideVerify",
-  "providerFallbackOnError",
-  "providerFallbackChain",
-  "providerFallbackErrorClasses",
-  "providerFallbackMaxAttempts",
-]);
+const AUTO_SETTLE_SETTING_KEYS = MOBILE_LEGACY_AUTO_SETTLE_SETTING_KEYS;
 
 function planServerSettingsWrites(
   targets: readonly ScopedMobileSettingsTarget[],

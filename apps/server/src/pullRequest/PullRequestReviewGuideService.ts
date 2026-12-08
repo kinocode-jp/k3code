@@ -425,11 +425,16 @@ const make = Effect.gen(function* () {
           const readSnippetFromCheckout = Effect.fnUntraced(function* (
             excerpt: (typeof base.stops)[number]["excerpts"][number],
           ) {
+            const full = pathService.resolve(checkout.path, excerpt.path);
+            const relative = pathService.relative(checkout.path, full);
+            if (relative.startsWith("..") || pathService.isAbsolute(relative)) {
+              return "(outside workspace)";
+            }
             const rel = excerpt.path.replaceAll("\\", "/");
             const formatSnippet = (content: string) => {
               const lines = content.split(/\r?\n/u);
               const from = Math.max(1, excerpt.start - 10);
-              const to = Math.min(lines.length, excerpt.end + 10);
+              const to = Math.min(lines.length, Math.max(from, excerpt.end) + 10);
               return lines
                 .slice(from - 1, to)
                 .map((line, index) => `${from + index}: ${line}`)
@@ -448,11 +453,6 @@ const make = Effect.gen(function* () {
                   Effect.map((result) => formatSnippet(result.stdout)),
                   Effect.orElseSucceed(() => "(file unavailable at base ref)"),
                 );
-            }
-            const full = pathService.resolve(checkout.path, excerpt.path);
-            const relative = pathService.relative(checkout.path, full);
-            if (relative.startsWith("..") || pathService.isAbsolute(relative)) {
-              return "(outside workspace)";
             }
             return yield* fileSystem.readFileString(full).pipe(
               Effect.map(formatSnippet),

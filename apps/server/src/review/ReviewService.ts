@@ -19,6 +19,7 @@ import {
   type ReviewDiffPreviewInput,
   type ReviewDiffPreviewResult,
 } from "@t3tools/contracts";
+import { quoteGitPatchPath } from "@t3tools/shared/gitPatchPath";
 
 import * as ServerConfig from "../config.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
@@ -178,20 +179,36 @@ export const make = Effect.gen(function* () {
     if (normalizedPatchLines.at(-1) === "") {
       normalizedPatchLines.pop();
     }
-    const validPatch =
-      !input.patch.includes("\0") &&
-      normalizedPatchLines.length >= 2 &&
-      normalizedPatchLines[0]!.startsWith("@@ ") &&
-      normalizedPatchLines.every((line, idx) =>
-        idx === 0
-          ? line.startsWith("@@ ")
-          : line.startsWith("+") ||
-            line.startsWith("-") ||
-            line.startsWith(" ") ||
-            line.startsWith("\\") ||
-            line.startsWith("@@ "),
-      );
-    if (!validPatch) {
+    const validateUnifiedHunkLines = (lines: ReadonlyArray<string>): boolean => {
+      if (lines.length < 2) return false;
+      let remainingOld = 0;
+      let remainingNew = 0;
+      let inHunk = false;
+      for (const line of lines) {
+        const header = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@(?:\s|$)/u.exec(line);
+        if (header !== null) {
+          if (inHunk && (remainingOld !== 0 || remainingNew !== 0)) return false;
+          remainingOld = header[2] === undefined ? 1 : Number(header[2]);
+          remainingNew = header[4] === undefined ? 1 : Number(header[4]);
+          inHunk = true;
+          continue;
+        }
+        if (!inHunk) return false;
+        if (line.startsWith(" ")) {
+          remainingOld -= 1;
+          remainingNew -= 1;
+        } else if (line.startsWith("-")) {
+          remainingOld -= 1;
+        } else if (line.startsWith("+")) {
+          remainingNew -= 1;
+        } else if (!line.startsWith("\\")) {
+          return false;
+        }
+        if (remainingOld < 0 || remainingNew < 0) return false;
+      }
+      return inHunk && remainingOld === 0 && remainingNew === 0;
+    };
+    if (input.patch.includes("\0") || !validateUnifiedHunkLines(normalizedPatchLines)) {
       return yield* new CodeReviewError({
         operation: "revertDiffHunk",
         detail: "Patch must contain only valid unified diff hunk lines starting with @@.",
@@ -233,17 +250,27 @@ export const make = Effect.gen(function* () {
       });
     }
 
+    const quotedOld = quoteGitPatchPath(`a/${repoRel}`);
+    const quotedNew = quoteGitPatchPath(`b/${repoRel}`);
+    const escapedIncludeRel = repoRel.replace(/([*?[\]\\])/gu, "\\$1");
     const fullPatch = [
-      `diff --git a/${repoRel} b/${repoRel}`,
-      `--- a/${repoRel}`,
-      `+++ b/${repoRel}`,
+      `diff --git ${quotedOld} ${quotedNew}`,
+      `--- ${quotedOld}`,
+      `+++ ${quotedNew}`,
       `${normalizedPatchLines.join("\n")}\n`,
     ].join("\n");
 
     const check = yield* git.execute({
       operation: "ReviewService.revertDiffHunk.check",
       cwd: realRepoRoot,
-      args: ["apply", "--check", "--reverse", "--whitespace=nowarn", `--include=${repoRel}`, "-"],
+      args: [
+        "apply",
+        "--check",
+        "--reverse",
+        "--whitespace=nowarn",
+        `--include=${escapedIncludeRel}`,
+        "-",
+      ],
       stdin: fullPatch,
       allowNonZeroExit: true,
     });
@@ -259,7 +286,7 @@ export const make = Effect.gen(function* () {
     yield* git.execute({
       operation: "ReviewService.revertDiffHunk.apply",
       cwd: realRepoRoot,
-      args: ["apply", "--reverse", "--whitespace=nowarn", `--include=${repoRel}`, "-"],
+      args: ["apply", "--reverse", "--whitespace=nowarn", `--include=${escapedIncludeRel}`, "-"],
       stdin: fullPatch,
     });
 

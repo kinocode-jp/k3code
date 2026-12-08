@@ -333,3 +333,45 @@ export function resolveWorktreeCleanup(
     worktreeUnchanged,
   };
 }
+
+export const MOBILE_SETTINGS_PAGE_PROJECT_KEYS: Readonly<
+  Record<
+    "threads" | "source-control" | "worktrees" | "maintenance",
+    readonly ProjectScopedServerSettingKey[]
+  >
+> = {
+  threads: [
+    "defaultThreadEnvMode",
+    "defaultRuntimeMode",
+    "responseStreamingMode",
+    "enableAgentBrowserAccess",
+    "sidebarAutoSettleOnMerge",
+    "sidebarAutoSettleOnClose",
+    "sidebarAutoSettleAfterDays",
+    "spendLimits",
+  ],
+  "source-control": ["defaultAutoPull", "removeAgentCreditsOnMerge", "reviewGuideVerify"],
+  worktrees: [
+    "newWorktreesStartFromOrigin",
+    "worktreeSubmodules",
+    "branchNamingMode",
+    "branchNamePrefix",
+    "branchNameInstructions",
+  ],
+  maintenance: ["continueThreadsAfterServerUpdate"],
+};
+
+export const MOBILE_LEGACY_AUTO_SETTLE_SETTING_KEYS: ReadonlySet<string> = new Set([
+  "sidebarAutoSettleOnMerge",
+  "sidebarAutoSettleOnClose",
+  "sidebarAutoSettleAfterDays",
+  "autoResumeLimitedThreads",
+  "snoozeLimitedThreads",
+  "spendLimits",
+  "auxiliaryModelSelection",
+  "reviewGuideVerify",
+  "providerFallbackOnError",
+  "providerFallbackChain",
+  "providerFallbackErrorClasses",
+  "providerFallbackMaxAttempts",
+]);
