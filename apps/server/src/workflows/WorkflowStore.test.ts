@@ -21,6 +21,7 @@ import WorkflowRunSubjectMigration from "../persistence/Migrations/119_WorkflowR
 import WorkflowOpenedRunReceiptsMigration from "../persistence/Migrations/122_WorkflowOpenedRunReceipts.ts";
 import WorkflowRunTagIndexMigration from "../persistence/Migrations/123_WorkflowRunTagIndex.ts";
 import WorkflowRunResultPreviewsMigration from "../persistence/Migrations/131_WorkflowRunResultPreviews.ts";
+import ScratchpadAndSpendExtensionsMigration from "../persistence/Migrations/136_ScratchpadAndSpendExtensions.ts";
 import * as MilestoneHub from "../milestones/MilestoneHub.ts";
 import * as WorkflowStore from "./WorkflowStore.ts";
 
@@ -868,6 +869,39 @@ it.effect("a run paused again before its places came back keeps nobody waiting",
       assert.isTrue(yield* ask("z", "lock", 1));
       assert.deepStrictEqual(yield* resume("a"), []);
       assert.deepStrictEqual(yield* leave("z", "lock"), ["a/lock"]);
+    }),
+  ),
+);
+
+it.effect("pruneSkipped deletes workflow scratchpad entries for pruned runs only", () =>
+  withStore(
+    Effect.gen(function* () {
+      yield* ScratchpadAndSpendExtensionsMigration;
+      const store = yield* WorkflowStore.WorkflowStore;
+      const sql = yield* SqlClient.SqlClient;
+      const finishSkipped = Effect.fnUntraced(function* (runId: string) {
+        yield* started(store, runId);
+        yield* store.runEnded(runId, "skipped", "only a ping", null);
+        yield* store.enginePruned(runId);
+      });
+      yield* finishSkipped("old1");
+      yield* finishSkipped("new1");
+      for (const scope of ["workflow:old1", "workflow:new1", "thread:other"]) {
+        yield* sql`
+          INSERT INTO thread_scratchpad_entries (
+            scope_thread_id,
+            entry_key,
+            content,
+            updated_by_thread_id,
+            updated_at
+          ) VALUES (${scope}, 'notes', 'value', 't1', '2026-01-01T00:00:00.000Z')
+        `;
+      }
+      assert.equal(yield* store.pruneSkipped(1, 100), 1);
+      const remainingScopes = (yield* sql<{ scope_thread_id: string }>`
+        SELECT scope_thread_id FROM thread_scratchpad_entries ORDER BY scope_thread_id
+      `).map((row) => row.scope_thread_id);
+      assert.deepStrictEqual(remainingScopes, ["thread:other", "workflow:new1"]);
     }),
   ),
 );
