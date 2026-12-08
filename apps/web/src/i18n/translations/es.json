@@ -11983,47 +11983,6 @@
   "caaf2ca5395728f5": "No volver a mostrar",
   "fb4516dffeebe159": "Terminado",
   "a4461ecfdea68985": "Aún no hay otros entornos publicados en tu cuenta. Publica uno desde otro dispositivo y aparecerá aquí.",
-  "f86e7e678621647e": "Could not add machine",
-  "8b883c038d6b98a6": "Could not reject machine",
-  "d87189f4efe88d9a": "Try again in a moment.",
-  "cd54512f1e4f9f95": "Machines waiting to join",
-  "ddecc47231b39c7f": [
-    "Reported: ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " ",
-    {
-      "i": 2,
-      "v": "v"
-    },
-    ", K3 Code",
-    " ",
-    {
-      "i": 3,
-      "v": "v"
-    }
-  ],
-  "e68641b96cc3941d": [
-    "Seen from ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
-  "b8993e80e33c44b6": [
-    "Requested ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
-  "b8cdfff5c128f754": "Rechazar",
-  "826346d0d6895dd7": "Add machine",
-  "60886391b6fa0380": "This request's key does not match. Reject it.",
-  "53d86c6c1d6bd54c": "Add it only if the machine shows this code.",
-  "ed5a32eddd489a9d": "Waiting for the machine to connect",
   "1a8f76b3aee18b3c": "Checking current installation",
   "eff1b91c43c2b398": "Waiting for installer",
   "5e9af86ca862bfd6": "Downloading relay client",
@@ -17907,6 +17866,7 @@
   ],
   "99f0d8b46be2e12b": "Llegó mientras «Añadir dispositivo» estaba abierto, así que un toque lo aprueba. Apruébalo solo si tienes el dispositivo nuevo en tus manos.",
   "84f968865049f697": "Aprueba solo si tienes el dispositivo nuevo en la mano y muestra exactamente este código. Un código distinto significa que otra persona se está emparejando: recházalo.",
+  "b8cdfff5c128f754": "Rechazar",
   "c68fc13caa838bf6": [
     "Valid until ",
     {

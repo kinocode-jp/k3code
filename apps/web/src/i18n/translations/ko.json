@@ -11982,47 +11982,6 @@
   "caaf2ca5395728f5": "다시 표시하지 않음",
   "fb4516dffeebe159": "완료",
   "a4461ecfdea68985": "아직 계정에 게시된 다른 환경이 없습니다. 다른 기기에서 게시하면 여기에 표시됩니다.",
-  "f86e7e678621647e": "Could not add machine",
-  "8b883c038d6b98a6": "Could not reject machine",
-  "d87189f4efe88d9a": "Try again in a moment.",
-  "cd54512f1e4f9f95": "Machines waiting to join",
-  "ddecc47231b39c7f": [
-    "Reported: ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " ",
-    {
-      "i": 2,
-      "v": "v"
-    },
-    ", K3 Code",
-    " ",
-    {
-      "i": 3,
-      "v": "v"
-    }
-  ],
-  "e68641b96cc3941d": [
-    "Seen from ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
-  "b8993e80e33c44b6": [
-    "Requested ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
-  "b8cdfff5c128f754": "거부",
-  "826346d0d6895dd7": "Add machine",
-  "60886391b6fa0380": "This request's key does not match. Reject it.",
-  "53d86c6c1d6bd54c": "Add it only if the machine shows this code.",
-  "ed5a32eddd489a9d": "Waiting for the machine to connect",
   "1a8f76b3aee18b3c": "Checking current installation",
   "eff1b91c43c2b398": "Waiting for installer",
   "5e9af86ca862bfd6": "Downloading relay client",
@@ -17904,6 +17863,7 @@
   ],
   "99f0d8b46be2e12b": "'기기 추가'가 열려 있는 동안 들어온 기기이므로 한 번 탭하면 승인됩니다. 새 기기가 손에 있을 때만 승인하세요.",
   "84f968865049f697": "새 기기가 손에 있고 정확히 이 코드를 표시할 때만 승인하세요. 코드가 다르면 다른 사람이 페어링 중입니다. 거부하세요.",
+  "b8cdfff5c128f754": "거부",
   "c68fc13caa838bf6": [
     "Valid until ",
     {

@@ -11982,47 +11982,6 @@
   "caaf2ca5395728f5": "今後表示しない",
   "fb4516dffeebe159": "完了",
   "a4461ecfdea68985": "あなたのアカウントに公開されている他の環境はまだありません。別のデバイスから公開すると、ここに表示されます。",
-  "f86e7e678621647e": "Could not add machine",
-  "8b883c038d6b98a6": "Could not reject machine",
-  "d87189f4efe88d9a": "Try again in a moment.",
-  "cd54512f1e4f9f95": "Machines waiting to join",
-  "ddecc47231b39c7f": [
-    "Reported: ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " ",
-    {
-      "i": 2,
-      "v": "v"
-    },
-    ", K3 Code",
-    " ",
-    {
-      "i": 3,
-      "v": "v"
-    }
-  ],
-  "e68641b96cc3941d": [
-    "Seen from ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
-  "b8993e80e33c44b6": [
-    "Requested ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
-  "b8cdfff5c128f754": "拒否",
-  "826346d0d6895dd7": "Add machine",
-  "60886391b6fa0380": "This request's key does not match. Reject it.",
-  "53d86c6c1d6bd54c": "Add it only if the machine shows this code.",
-  "ed5a32eddd489a9d": "Waiting for the machine to connect",
   "1a8f76b3aee18b3c": "Checking current installation",
   "eff1b91c43c2b398": "Waiting for installer",
   "5e9af86ca862bfd6": "Downloading relay client",
@@ -17904,6 +17863,7 @@
   ],
   "99f0d8b46be2e12b": "「端末を追加」を開いている間に来た端末なので、1 回のタップで承認できます。新しい端末が手元にあるときだけ、承認してください。",
   "84f968865049f697": "新しい端末が手元にあり、まったく同じコードが出ているときだけ承認してください。コードが違うなら、別の誰かがペアリングしています。拒否してください。",
+  "b8cdfff5c128f754": "拒否",
   "c68fc13caa838bf6": [
     "Valid until ",
     {
