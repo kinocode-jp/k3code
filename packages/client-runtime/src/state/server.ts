@@ -1277,6 +1277,7 @@ export function createServerEnvironmentAtoms<R, E>(
   const configScheduler = createAtomCommandScheduler();
   const updateScheduler = createAtomCommandScheduler();
   const forcedFreshUsageEnvironments = new Set<EnvironmentId>();
+  const threadSpendRefreshCounts = Atom.family((_key: string) => Atom.make(0).pipe(Atom.keepAlive));
   const configConcurrency = {
     mode: "serial" as const,
     key: ({ environmentId }: { readonly environmentId: string }) => environmentId,
@@ -2698,6 +2699,28 @@ export function createServerEnvironmentAtoms<R, E>(
         mode: "singleFlight",
         key: ({ environmentId }) => environmentId,
       },
+    }),
+    threadSpendStatus: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:thread-spend-status",
+      tag: WS_METHODS.usageGetThreadSpendStatus,
+      staleTimeMs: 10_000,
+      refreshTrigger: ({ environmentId, input }) =>
+        threadSpendRefreshCounts(`${environmentId}:${input.threadId}`),
+    }),
+    extendThreadSpendLimit: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:extend-thread-spend-limit",
+      tag: WS_METHODS.usageExtendThreadSpendLimit,
+      concurrency: {
+        mode: "singleFlight",
+        key: ({ environmentId, input }) => `${environmentId}:${input.threadId}`,
+      },
+      onSettled: ({ environmentId, input }, registry) =>
+        Effect.sync(() => {
+          registry.update(
+            threadSpendRefreshCounts(`${environmentId}:${input.threadId}`),
+            (count) => count + 1,
+          );
+        }),
     }),
   };
 }

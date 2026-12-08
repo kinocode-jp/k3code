@@ -192,6 +192,8 @@ import * as NativeTelemetryClient from "../src/resourceTelemetry/NativeTelemetry
 import * as ResourceAttribution from "../src/resourceTelemetry/ResourceAttribution.ts";
 import * as ResourceTelemetry from "../src/resourceTelemetry/ResourceTelemetry.ts";
 import * as ReviewService from "../src/review/ReviewService.ts";
+import * as CodeReviewService from "../src/review/CodeReviewService.ts";
+import * as WorktreeMcpService from "../src/mcp/WorktreeMcpService.ts";
 import * as ScheduledTasks from "../src/scheduledTasks/ScheduledTaskService.ts";
 import * as SecretCheck from "../src/secrets/SecretCheck.ts";
 import * as SecretRequests from "../src/secrets/SecretRequests.ts";
@@ -208,6 +210,7 @@ import * as TextGenerators from "../src/textGeneration/TextGenerators.ts";
 import * as TriageService from "../src/triage/TriageService.ts";
 import * as UsageLimitSources from "../src/usage/UsageLimitSources.ts";
 import * as UsageService from "../src/usage/UsageService.ts";
+import * as SpendLimitService from "../src/usage/SpendLimitService.ts";
 import * as VcsAutomaticFetchInterval from "../src/vcs/VcsAutomaticFetchInterval.ts";
 import * as VcsProcess from "../src/vcs/VcsProcess.ts";
 import * as VcsProvisioningService from "../src/vcs/VcsProvisioningService.ts";
@@ -1379,6 +1382,8 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
         Layer.mock(ReviewService.ReviewService)({
           getDiffPreview: () => Effect.succeed(reviewDiffFixture),
         }),
+        Layer.mock(CodeReviewService.CodeReviewService)({}),
+        Layer.mock(WorktreeMcpService.WorktreeMcpService)({}),
         Layer.mock(ScheduledTasks.ScheduledTaskService)({}),
         Workflows.layerDisabled,
         Layer.mock(WorkflowRuntime.WorkflowDefinitions)({}),
@@ -1399,6 +1404,7 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
         Layer.mock(ThreadLaunchService.ThreadLaunchService)({}),
         Layer.mock(ThreadSearch.ThreadSearch)({}),
         Layer.mock(UsageService.UsageService)({}),
+        Layer.mock(SpendLimitService.SpendLimitService)({}),
         Layer.mock(VcsProvisioningService.VcsProvisioningService)({}),
         Layer.mock(WorkspaceEntries.WorkspaceEntries)({
           list: () =>

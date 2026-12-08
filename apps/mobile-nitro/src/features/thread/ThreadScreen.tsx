@@ -161,6 +161,7 @@ import {
   type TimelineRow,
 } from "./Timeline.tsx";
 import { UsageLimitRecoveryCard } from "./UsageLimitRecoveryCard.tsx";
+import { SpendLimitCard } from "./SpendLimitCard.tsx";
 import {
   syncWorktreeSetupDetails,
   useWorktreeSetup,
@@ -1510,11 +1511,14 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
                   ) : null}
                   {shell ? <ThreadHandoffCard thread={shell} /> : null}
                   {shell ? (
-                    <UsageLimitRecoveryCard
-                      key={shell.latestRun?.runId}
-                      thread={shell}
-                      environmentId={environmentId}
-                    />
+                    <>
+                      <UsageLimitRecoveryCard
+                        key={shell.latestRun?.runId}
+                        thread={shell}
+                        environmentId={environmentId}
+                      />
+                      <SpendLimitCard thread={shell} environmentId={environmentId} />
+                    </>
                   ) : null}
                   <ChildThreadApprovals threadRef={threadRef} />
                   <ThreadGuestShareBar threadRef={threadRef} canOperateThread={canOperate} />

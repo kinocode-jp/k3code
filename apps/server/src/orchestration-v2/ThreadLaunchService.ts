@@ -694,7 +694,8 @@ const make = Effect.gen(function* () {
             input.projectId,
           ).settings;
           const modelSelection =
-            settings.sourceControlWriterModelSelection === null
+            settings.sourceControlWriterModelSelection === null &&
+            settings.auxiliaryModelSelection === null
               ? settings.textGenerationModelSelection
               : ServerSettings.resolveSourceControlWriterModelSelection(
                   settings,

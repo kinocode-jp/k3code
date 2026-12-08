@@ -66,8 +66,9 @@ const PAGE_PROJECT_KEYS: Record<ServerSettingsPage, readonly ProjectScopedServer
     "enableAgentBrowserAccess",
     "sidebarAutoSettleOnMerge",
     "sidebarAutoSettleAfterDays",
+    "spendLimits",
   ],
-  "source-control": ["defaultAutoPull", "removeAgentCreditsOnMerge"],
+  "source-control": ["defaultAutoPull", "removeAgentCreditsOnMerge", "reviewGuideVerify"],
   worktrees: [
     "newWorktreesStartFromOrigin",
     "worktreeSubmodules",
@@ -737,6 +738,68 @@ export function ServerSettingsScreen() {
                 )}
               </GroupedSection>
             ) : null}
+            <GroupedSection title={m(msg("Spend limits"))}>
+              {(
+                [
+                  ["perSessionUsd", m(msg("Per-session limit ($ USD)"))],
+                  ["perDayUsd", m(msg("Per-day limit ($ USD)"))],
+                  ["perMonthUsd", m(msg("Per-month limit ($ USD)"))],
+                ] as const
+              ).map(([field, label]) => {
+                const limitValue = uniform("spendLimits")?.[field];
+                return (
+                  <View
+                    key={field}
+                    layout={{
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: 12,
+                      minHeight: 52,
+                      paddingLeft: 18,
+                      paddingRight: 18,
+                      paddingTop: 8,
+                      paddingBottom: 8,
+                    }}
+                  >
+                    <Text fontSize={16} color={theme.foreground} layout={{ flex: 1 }}>
+                      {label}
+                    </Text>
+                    <View
+                      layout={{
+                        paddingLeft: 10,
+                        paddingRight: 10,
+                        paddingTop: 4,
+                        paddingBottom: 4,
+                      }}
+                      style={{ background: theme.inputBackground, cornerRadius: 10 }}
+                    >
+                      <TextInput
+                        key={`${field}:${limitValue ?? ""}`}
+                        defaultValue={
+                          limitValue === null || limitValue === undefined ? "" : String(limitValue)
+                        }
+                        placeholder={m(msg("Off"))}
+                        onTextChanged={(change) => {
+                          const trimmed = change.text.trim();
+                          if (trimmed === "") {
+                            write({ spendLimits: { [field]: null } });
+                            return;
+                          }
+                          const parsed = Number(trimmed);
+                          if (Number.isFinite(parsed) && parsed > 0) {
+                            write({ spendLimits: { [field]: Math.round(parsed * 100) / 100 } });
+                          }
+                        }}
+                        onBeforeTextChange={(e) =>
+                          disabledFor("spendLimits") ? e.text : e.proposedText
+                        }
+                        layout={{ minHeight: 32, width: 84 }}
+                      />
+                    </View>
+                  </View>
+                );
+              })}
+            </GroupedSection>
             {autoSettleRef !== null ? (
               <GroupedSection title={m(msg("Auto-settle"))}>
                 <ToggleRow
@@ -814,6 +877,15 @@ export function ServerSettingsScreen() {
                 m(
                   msg(
                     "Remove recognized agent credits from merge and squash messages on hosts that support it, keeping human co-authors. Includes auto-merge. Excludes merge queues, stack merges, and existing commits.",
+                  ),
+                ),
+              )}
+              {toggle(
+                "reviewGuideVerify",
+                m(msg("Verify review guides & AI reviews")),
+                m(
+                  msg(
+                    "Run an adversarial second pass that verifies findings against actual files before surfacing them.",
                   ),
                 ),
               )}

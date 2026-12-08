@@ -1,6 +1,8 @@
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import type * as Schema from "effect/Schema";
+import type * as Duration from "effect/Duration";
 import type { ModelSelection, ProjectId, ProviderInstanceId } from "@t3tools/contracts";
 import {
   isProviderAvailable,
@@ -79,13 +81,91 @@ export const make = Effect.gen(function* () {
   const textGenerators = yield* TextGenerators.TextGenerators;
   const generate = Effect.fn("TextGeneration.generate")(function* <A>(
     operation: TextGenerationOp,
-    selection: ModelSelection,
+    initialSelection: ModelSelection,
     projectId: ProjectId | null | undefined,
     invoke: (
       service: ProviderTextGeneration,
       modelSelection: ModelSelection,
     ) => Effect.Effect<A, TextGenerationError>,
   ) {
+    let selection = initialSelection;
+    const snapshots = yield* registry.listInstances.pipe(
+      Effect.flatMap((instances) =>
+        Effect.forEach(instances, (instance) => instance.snapshot.getSnapshot),
+      ),
+    );
+    const now = DateTime.toEpochMillis(yield* DateTime.now);
+    const settings = yield* serverSettings.getSettings.pipe(
+      Effect.mapError(
+        (cause) =>
+          new TextGenerationError({
+            operation,
+            detail: "Could not read fallback model settings.",
+            cause,
+          }),
+      ),
+    );
+    const isCandidateUsable = (
+      candidate: ModelSelection,
+      excluded: ReadonlyArray<ModelSelection>,
+    ) => {
+      if (
+        excluded.some(
+          (item) => item.instanceId === candidate.instanceId && item.model === candidate.model,
+        )
+      ) {
+        return false;
+      }
+      const provider = snapshots.find((entry) => entry.instanceId === candidate.instanceId);
+      if (provider === undefined) return false;
+      return (
+        provider.enabled === true &&
+        resolveProjectProviderInstanceEnabled(settings, projectId ?? null, candidate.instanceId) &&
+        provider.installed &&
+        provider.auth.status !== "unauthenticated" &&
+        provider.status !== "error" &&
+        isProviderAvailable(provider) &&
+        isProviderTextGenerationCapable(provider) &&
+        provider.models.find((entry) => entry.slug === candidate.model)?.supportsTextGeneration !==
+          false &&
+        (operation !== "generateReviewGuide" || INVESTIGATING_DRIVERS.has(provider.driver)) &&
+        !exhaustedUsageWindow(provider, now, candidate.model)
+      );
+    };
+    const pickFallback = (excluded: ReadonlyArray<ModelSelection>): ModelSelection | null => {
+      const chainCandidates: ReadonlyArray<ModelSelection> = [
+        ...settings.providerFallbackChain,
+        ...(settings.auxiliaryModelSelection !== null &&
+        settings.textGenerationModelSelection.instanceId !==
+          settings.auxiliaryModelSelection.instanceId
+          ? [settings.textGenerationModelSelection]
+          : settings.auxiliaryModelSelection !== null &&
+              settings.textGenerationModelSelection.model !== settings.auxiliaryModelSelection.model
+            ? [settings.textGenerationModelSelection]
+            : []),
+      ];
+      for (const candidate of chainCandidates) {
+        if (isCandidateUsable(candidate, excluded)) return candidate;
+      }
+      const primary = excluded[0] ?? selection;
+      const fallbackWhere = (sameInstance: boolean) =>
+        fallbackTextGenerationModelSelection(
+          settings.providerInstances,
+          (instanceId, driver, model) => {
+            const candidate = { instanceId, model };
+            if (sameInstance ? model === primary.model : instanceId === primary.instanceId) {
+              return false;
+            }
+            if (operation === "generateReviewGuide" && !INVESTIGATING_DRIVERS.has(driver)) {
+              return false;
+            }
+            return isCandidateUsable(candidate, excluded);
+          },
+          { defaultModelSelection: settings.defaultModelSelection },
+        );
+      return fallbackWhere(false) ?? fallbackWhere(true);
+    };
+
     const textGenerator = yield* textGenerators.runner(selection.instanceId);
     // A review guide reaches a text generator only through a fallback; it needs an agent instead.
     const textGeneratorId = selection.instanceId;
@@ -95,14 +175,22 @@ export const make = Effect.gen(function* () {
       return yield* invoke(
         TextGenerationOperations.fromRunner("TextGenerator", textGenerator),
         selection,
+      ).pipe(
+        Effect.catch((error) => {
+          const fallback =
+            settings.providerFallbackOnError || settings.auxiliaryModelSelection !== null
+              ? pickFallback([selection])
+              : null;
+          if (fallback === null) return Effect.fail(error);
+          return installationGate.execute(
+            fallback.instanceId,
+            resolveInstance(registry, operation, fallback.instanceId).pipe(
+              Effect.flatMap((service) => invoke(service, fallback)),
+            ),
+          );
+        }),
       );
     }
-    const snapshots = yield* registry.listInstances.pipe(
-      Effect.flatMap((instances) =>
-        Effect.forEach(instances, (instance) => instance.snapshot.getSnapshot),
-      ),
-    );
-    const now = DateTime.toEpochMillis(yield* DateTime.now);
     const selected = snapshots.find((provider) => provider.instanceId === selection.instanceId);
     const selectedDisabled = selected?.enabled === false;
     // Only a failed probe counts: a pending one is also not installed yet.
@@ -116,41 +204,8 @@ export const make = Effect.gen(function* () {
           (selected.status === "error" &&
             (!selected.installed || selected.auth.status === "unauthenticated"))));
     if (unusable || exhaustedUsageWindow(selected, now, selection.model)) {
-      const settings = yield* serverSettings.getSettings.pipe(
-        Effect.mapError(
-          (cause) =>
-            new TextGenerationError({
-              operation,
-              detail: "Could not read fallback model settings.",
-              cause,
-            }),
-        ),
-      );
-      const rejected = selection;
-      const fallbackWhere = (sameInstance: boolean) =>
-        fallbackTextGenerationModelSelection(
-          settings.providerInstances,
-          (instanceId, driver, model) => {
-            const provider = snapshots.find((candidate) => candidate.instanceId === instanceId);
-            return (
-              (sameInstance ? model !== rejected.model : instanceId !== rejected.instanceId) &&
-              provider?.enabled === true &&
-              resolveProjectProviderInstanceEnabled(settings, projectId ?? null, instanceId) &&
-              provider.installed &&
-              provider.auth.status !== "unauthenticated" &&
-              provider.status !== "error" &&
-              isProviderAvailable(provider) &&
-              isProviderTextGenerationCapable(provider) &&
-              provider.models.find((candidate) => candidate.slug === model)
-                ?.supportsTextGeneration !== false &&
-              (operation !== "generateReviewGuide" || INVESTIGATING_DRIVERS.has(driver)) &&
-              !exhaustedUsageWindow(provider, now, model)
-            );
-          },
-          { defaultModelSelection: settings.defaultModelSelection },
-        );
-      // Another instance first; the rejected instance's other models only when none qualifies.
-      selection = fallbackWhere(false) ?? fallbackWhere(true) ?? selection;
+      // Configured fallback chain or auxiliary->main fallback first; then driver defaults.
+      selection = pickFallback([selection]) ?? selection;
     }
     if (textGeneratorCannotRun && selection.instanceId === textGeneratorId) {
       return yield* new TextGenerationError({
@@ -166,11 +221,23 @@ export const make = Effect.gen(function* () {
           "No text generation provider is available. Enable a provider that can generate text in Settings → Providers.",
       });
     }
-    return yield* installationGate.execute(
-      selection.instanceId,
-      resolveInstance(registry, operation, selection.instanceId).pipe(
-        Effect.flatMap((service) => invoke(service, selection)),
-      ),
+    const executeSelection = (target: ModelSelection) =>
+      installationGate.execute(
+        target.instanceId,
+        resolveInstance(registry, operation, target.instanceId).pipe(
+          Effect.flatMap((service) => invoke(service, target)),
+        ),
+      );
+    return yield* executeSelection(selection).pipe(
+      Effect.catch((error) => {
+        const shouldFallback =
+          settings.providerFallbackOnError ||
+          (settings.auxiliaryModelSelection !== null &&
+            selection.instanceId === settings.auxiliaryModelSelection.instanceId &&
+            selection.model === settings.auxiliaryModelSelection.model);
+        const fallback = shouldFallback ? pickFallback([selection]) : null;
+        return fallback === null ? Effect.fail(error) : executeSelection(fallback);
+      }),
     );
   });
   return TextGeneration.of({
@@ -238,6 +305,32 @@ export const make = Effect.gen(function* () {
               modelSelection,
             });
           }),
+      );
+    }),
+    generateStructured: Effect.fn("TextGeneration.generateStructured")(function* <
+      S extends Schema.Top & { readonly DecodingServices: never },
+    >(input: {
+      readonly operation: TextGenerationOp;
+      readonly cwd: string;
+      readonly prompt: string;
+      readonly outputSchema: S;
+      readonly modelSelection: ModelSelection;
+      readonly projectId?: ProjectId | null | undefined;
+      readonly responseTimeout?: `${number} ${Duration.Unit}` | undefined;
+    }) {
+      return yield* generate(
+        input.operation,
+        input.modelSelection,
+        input.projectId,
+        (service, modelSelection) =>
+          service.generateStructured
+            ? service.generateStructured({ ...input, modelSelection })
+            : Effect.fail(
+                new TextGenerationError({
+                  operation: input.operation,
+                  detail: `Provider '${modelSelection.instanceId}' does not support structured review output.`,
+                }),
+              ),
       );
     }),
   });

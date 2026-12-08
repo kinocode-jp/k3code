@@ -269,3 +269,86 @@ export function letterStopNotes(stop: PullRequestReviewGuideStop) {
   });
   return { lettered, byExcerpt };
 }
+
+export function diffHunkKey(
+  scopeKey: string,
+  path: string,
+  oldStart: number,
+  oldLines: number,
+  newStart: number,
+  newLines: number,
+): string {
+  return `${scopeKey}:${path}:-${oldStart},${oldLines}+${newStart},${newLines}`;
+}
+
+export interface UnifiedDiffHunkEntry {
+  readonly header: string;
+  readonly oldStart: number;
+  readonly oldLines: number;
+  readonly newStart: number;
+  readonly newLines: number;
+  readonly patch: string;
+}
+
+/** Extracts single-hunk unified git patches from a multi-hunk file diff for safe `--reverse` revert. */
+export function extractUnifiedDiffHunks(
+  filePatch: string,
+  relativePath: string,
+): Array<UnifiedDiffHunkEntry> {
+  const normalized = relativePath.replaceAll("\\", "/");
+  const lines = filePatch.replace(/\r\n/g, "\n").split("\n");
+  const headerLines: Array<string> = [];
+  const hunkStarts: Array<{
+    readonly lineIndex: number;
+    readonly header: string;
+    readonly oldStart: number;
+    readonly oldLines: number;
+    readonly newStart: number;
+    readonly newLines: number;
+  }> = [];
+
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index]!;
+    const match = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@(.*)$/u.exec(line);
+    if (match) {
+      hunkStarts.push({
+        lineIndex: index,
+        header: line,
+        oldStart: Number(match[1]),
+        oldLines: match[2] !== undefined ? Number(match[2]) : 1,
+        newStart: Number(match[3]),
+        newLines: match[4] !== undefined ? Number(match[4]) : 1,
+      });
+    } else if (
+      hunkStarts.length === 0 &&
+      (line.startsWith("diff --git ") ||
+        line.startsWith("--- ") ||
+        line.startsWith("+++ ") ||
+        line.startsWith("index "))
+    ) {
+      headerLines.push(line);
+    }
+  }
+
+  if (hunkStarts.length === 0) return [];
+  const quoted = quoteGitPatchPath(normalized);
+  const effectiveHeader =
+    headerLines.some((line) => line.startsWith("--- ")) &&
+    headerLines.some((line) => line.startsWith("+++ "))
+      ? headerLines.join("\n")
+      : `diff --git a/${quoted} b/${quoted}\n--- a/${quoted}\n+++ b/${quoted}`;
+
+  return hunkStarts.map((entry, idx) => {
+    const end = idx + 1 < hunkStarts.length ? hunkStarts[idx + 1]!.lineIndex : lines.length;
+    const body = lines.slice(entry.lineIndex, end);
+    while (body.length > 0 && body[body.length - 1] === "") body.pop();
+    return {
+      header: entry.header,
+      oldStart: entry.oldStart,
+      oldLines: entry.oldLines,
+      newStart: entry.newStart,
+      newLines: entry.newLines,
+      patch: `${effectiveHeader}\n${body.join("\n")}\n`,
+    };
+  });
+}

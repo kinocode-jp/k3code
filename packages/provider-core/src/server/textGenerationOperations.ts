@@ -6,7 +6,7 @@ import { type ChatAttachment, type ModelSelection, TextGenerationError } from "@
 import { formatGeneratedBranchName, sanitizeFeatureBranchName } from "@t3tools/shared/git";
 import { extractJsonObject } from "@t3tools/shared/schemaJson";
 
-import type { ProviderTextGeneration } from "./textGeneration.ts";
+import type { ProviderTextGeneration, TextGenerationOperation } from "./textGeneration.ts";
 import {
   buildBranchNamePrompt,
   buildCommitMessagePrompt,
@@ -22,7 +22,7 @@ import {
 
 export const TranscriptionPostProcessingOutput = Schema.Struct({ transcription: Schema.String });
 
-export type Operation = keyof ProviderTextGeneration;
+export type Operation = TextGenerationOperation;
 
 export interface Request<S extends Schema.Top> {
   readonly operation: Operation;
@@ -233,6 +233,16 @@ export function fromRunner(
     });
   });
 
+  const generateStructured: NonNullable<ProviderTextGeneration["generateStructured"]> = (input) =>
+    run({
+      operation: input.operation,
+      cwd: input.cwd,
+      prompt: input.prompt,
+      outputSchema: input.outputSchema,
+      modelSelection: input.modelSelection,
+      ...(input.responseTimeout !== undefined ? { responseTimeout: input.responseTimeout } : {}),
+    });
+
   return {
     generateCommitMessage,
     generatePrContent,
@@ -240,5 +250,6 @@ export function fromRunner(
     generateThreadTitle,
     generateReviewGuide,
     generateTranscriptionPostProcessing,
+    generateStructured,
   } satisfies ProviderTextGeneration;
 }

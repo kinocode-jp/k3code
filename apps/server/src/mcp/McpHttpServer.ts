@@ -122,6 +122,12 @@ import * as HtmlHandlers from "./toolkits/html/handlers.ts";
 import { MessageToolkit } from "./toolkits/message/tools.ts";
 import * as MessageHandlers from "./toolkits/message/handlers.ts";
 import { HtmlPreviewTool, HtmlPreviewToolkit, HtmlRenderToolkit } from "./toolkits/html/tools.ts";
+import { ScratchpadToolkit } from "./toolkits/scratchpad/tools.ts";
+import * as ScratchpadHandlers from "./toolkits/scratchpad/handlers.ts";
+import { CodeStructureToolkit } from "./toolkits/codeStructure/tools.ts";
+import * as CodeStructureHandlers from "./toolkits/codeStructure/handlers.ts";
+import { ReviewToolkit } from "./toolkits/review/tools.ts";
+import * as ReviewHandlers from "./toolkits/review/handlers.ts";
 import { MCP_HTTP_PATH } from "../httpCors.ts";
 import { requestUrl } from "../requestUrl.ts";
 import { routineSpan } from "@t3tools/shared/observability";
@@ -1461,6 +1467,15 @@ const layerWorktreeToolkitRegistration = toolkitRegistration(
   WorktreeHandlers.layer,
 ).pipe(Layer.provide(WorktreeMcpService.layer));
 
+const layerScratchpadToolkit = toolkitRegistration(ScratchpadToolkit, ScratchpadHandlers.layer);
+
+const layerCodeStructureToolkit = toolkitRegistration(
+  CodeStructureToolkit,
+  CodeStructureHandlers.layer,
+);
+
+const layerReviewToolkit = toolkitRegistration(ReviewToolkit, ReviewHandlers.layer);
+
 const layerPreviewControlsRegistration = toolkitRegistration(
   PreviewControlsToolkit,
   PreviewControlsHandlers.layer,
@@ -1578,6 +1593,9 @@ export const layerTools = Layer.mergeAll(
   layerComputerUseToolkit,
   layerHtmlToolkit,
   layerMessageToolkit,
+  layerScratchpadToolkit,
+  layerCodeStructureToolkit,
+  layerReviewToolkit,
 );
 
 const enabledWhenFallbackClient = {

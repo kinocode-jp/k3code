@@ -6,6 +6,9 @@ import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 
 import {
+  CodeReviewError,
+  type RevertDiffHunkInput,
+  type RevertDiffHunkResult,
   VcsRepositoryDetectionError,
   VcsUnsupportedOperationError,
   type ReviewBranchCommitsInput,
@@ -26,6 +29,7 @@ const WORKSPACE_BOUND_SUBJECTS = {
   "ReviewService.getBranchCommits": "commit list",
   "ReviewService.getDiffPreview": "diff preview",
   "ReviewService.getDiffFileContents": "diff file contents",
+  "ReviewService.revertDiffHunk": "diff hunk revert",
 } as const;
 
 export class ReviewService extends Context.Service<
@@ -40,6 +44,9 @@ export class ReviewService extends Context.Service<
     readonly getDiffFileContents: (
       input: ReviewDiffFileContentsInput,
     ) => Effect.Effect<ReviewDiffFileContentsResult, ReviewDiffPreviewError>;
+    readonly revertDiffHunk: (
+      input: RevertDiffHunkInput,
+    ) => Effect.Effect<RevertDiffHunkResult, ReviewDiffPreviewError | CodeReviewError>;
   }
 >()("t3/review/ReviewService") {}
 
@@ -144,10 +151,77 @@ export const make = Effect.gen(function* () {
     return yield* git.getReviewDiffFileContents(input);
   });
 
+  const revertDiffHunk: ReviewService["Service"]["revertDiffHunk"] = Effect.fn(
+    "ReviewService.revertDiffHunk",
+  )(function* (input) {
+    yield* assertWorkspaceBoundCwd("ReviewService.revertDiffHunk", input.cwd);
+    const normalizedRel = input.path.replaceAll("\\", "/");
+    if (
+      normalizedRel.length === 0 ||
+      path.isAbsolute(input.path) ||
+      normalizedRel.split("/").includes("..")
+    ) {
+      return yield* new CodeReviewError({
+        operation: "revertDiffHunk",
+        detail: "Hunk path must stay relative to the workspace root.",
+      });
+    }
+    const handle = yield* vcsRegistry.detect({ cwd: input.cwd, requestedKind: "auto" });
+    if (handle?.kind !== "git") {
+      return yield* new VcsUnsupportedOperationError({
+        operation: "ReviewService.revertDiffHunk",
+        kind: handle?.kind ?? "unknown",
+        detail: "Reverting diff hunks requires a Git repository.",
+      });
+    }
+    if (!input.patch.includes("@@ ") || input.patch.includes("\0")) {
+      return yield* new CodeReviewError({
+        operation: "revertDiffHunk",
+        detail: "Patch must contain a valid unified diff hunk.",
+      });
+    }
+    const fullPatch = input.patch.startsWith("diff --git ")
+      ? input.patch.endsWith("\n")
+        ? input.patch
+        : `${input.patch}\n`
+      : [
+          `diff --git a/${normalizedRel} b/${normalizedRel}`,
+          `--- a/${normalizedRel}`,
+          `+++ b/${normalizedRel}`,
+          input.patch.endsWith("\n") ? input.patch : `${input.patch}\n`,
+        ].join("\n");
+
+    const check = yield* git.execute({
+      operation: "ReviewService.revertDiffHunk.check",
+      cwd: input.cwd,
+      args: ["apply", "--check", "--reverse", "--whitespace=nowarn", "-"],
+      stdin: fullPatch,
+      allowNonZeroExit: true,
+    });
+    if (check.exitCode !== 0) {
+      return yield* new CodeReviewError({
+        operation: "revertDiffHunk",
+        detail:
+          check.stderr.trim() ||
+          "The hunk no longer matches the working file cleanly and was not reverted.",
+      });
+    }
+
+    yield* git.execute({
+      operation: "ReviewService.revertDiffHunk.apply",
+      cwd: input.cwd,
+      args: ["apply", "--reverse", "--whitespace=nowarn", "-"],
+      stdin: fullPatch,
+    });
+
+    return { reverted: true, path: input.path };
+  });
+
   return ReviewService.of({
     getBranchCommits,
     getDiffPreview,
     getDiffFileContents,
+    revertDiffHunk,
   });
 });
 

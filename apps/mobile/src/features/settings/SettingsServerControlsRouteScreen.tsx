@@ -157,6 +157,9 @@ const AUTO_SETTLE_SETTING_KEYS: ReadonlySet<string> = new Set([
   "sidebarAutoSettleAfterDays",
   "autoResumeLimitedThreads",
   "snoozeLimitedThreads",
+  "spendLimits",
+  "auxiliaryModelSelection",
+  "reviewGuideVerify",
   "providerFallbackOnError",
   "providerFallbackChain",
   "providerFallbackErrorClasses",
@@ -600,6 +603,19 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                     disabled={disabledFor("removeAgentCreditsOnMerge")}
                     onValueChange={(value) => write({ removeAgentCreditsOnMerge: value })}
                   />
+                  <View className="border-t border-border-subtle">
+                    <SettingsSwitchRow
+                      icon="checkmark.circle"
+                      label={gt`Verify review guides & AI reviews`}
+                      subtitle={managedSubtitle(
+                        "reviewGuideVerify",
+                        gt`Run an adversarial second pass that verifies findings against actual files before surfacing them.`,
+                      )}
+                      value={uniform("reviewGuideVerify")}
+                      disabled={disabledFor("reviewGuideVerify")}
+                      onValueChange={(value) => write({ reviewGuideVerify: value })}
+                    />
+                  </View>
                 </SettingsSection>
                 <SettingsSection title={gt`Default branch`}>
                   <SettingsSwitchRow

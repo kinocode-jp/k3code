@@ -359,6 +359,44 @@ workflow(
 );
 `;
 
+const SHARDED_WORKTREE_FILE = `const { workflow, step, agent } = T3;
+
+workflow(
+  "worktree-shard",
+  {
+    version: 1,
+    payload: Schema.Struct({
+      project: Schema.String,
+      shards: Schema.Array(
+        Schema.Struct({
+          id: Schema.String,
+          branch: Schema.String,
+          brief: Schema.String,
+        }),
+      ),
+    }),
+  },
+  Effect.fn(function* (input) {
+    yield* step("run-shards", () =>
+      Effect.forEach(
+        input.shards,
+        (shard) =>
+          agent(\`shard-\${shard.id}\`, {
+            project: input.project,
+            workspaceStrategy: { type: "worktree", branch: shard.branch },
+            brief: [
+              shard.brief,
+              "Record progress with t3_scratchpad_write and inspect peers via t3_scratchpad_read.",
+              "When clean, merge back via t3_worktree_merge_back.",
+            ].join("\\n"),
+          }),
+        { concurrency: 3 },
+      ),
+    );
+  }),
+);
+`;
+
 /**
  * The files that define this server's workflows: the list of them, or `file` in an editor. A
  * `file` the folder does not have yet is a new one, which exists once it is saved.
@@ -494,7 +532,9 @@ export default function WorkflowDefinitionEditor({
             source={shown?.source ?? ""}
             revision={revision}
             onDisk={shown?.problems ?? []}
-            {...(shown === null ? { draft: NEW_FILE } : {})}
+            {...(shown === null
+              ? { draft: file === "worktree-shard.ts" ? SHARDED_WORKTREE_FILE : NEW_FILE }
+              : {})}
             offline={away !== null}
             onDelete={single || shown === null ? undefined : () => removeFile(file)}
             onClose={() => onOpen(null)}
@@ -521,10 +561,15 @@ export default function WorkflowDefinitionEditor({
               </T>
             </p>
             {single || !canChange ? null : naming === null ? (
-              <Button size="sm" variant="outline" onClick={() => setNaming("")}>
-                <PlusIcon />
-                <T>New file</T>
-              </Button>
+              <div className="flex shrink-0 items-center gap-1.5">
+                <Button size="sm" variant="ghost" onClick={() => onOpen("worktree-shard.ts")}>
+                  <T>Worktree shard template</T>
+                </Button>
+                <Button size="sm" variant="outline" onClick={() => setNaming("")}>
+                  <PlusIcon />
+                  <T>New file</T>
+                </Button>
+              </div>
             ) : (
               <form
                 className="flex shrink-0 items-center gap-1"

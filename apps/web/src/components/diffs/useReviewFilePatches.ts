@@ -168,6 +168,7 @@ export function useReviewFilePatches({
                   (candidate) => resolveFileDiffPath(candidate) === file.path,
                 ))),
           truncated: patch?._tag === "Success" && patch.value.source.truncated,
+          rawDiff: patch?._tag === "Success" ? patch.value.source.diff : null,
         },
       ] as const;
     }),

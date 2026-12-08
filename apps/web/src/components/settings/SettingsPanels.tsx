@@ -42,6 +42,7 @@ import { AboutVersionTitle } from "./AboutVersionTitle";
 import { CliCommandSettingsRow } from "./CliCommandSettingsRow";
 import { MobileAppSettingsRow } from "./MobileAppSettingsRow";
 import { ProviderFallbackSettings } from "./ProviderFallbackSettings";
+import { SpendLimitsSettingsSection } from "./SpendLimitsSettings";
 import {
   canCheckForUpdate,
   getDesktopUpdateActionError,
@@ -2155,6 +2156,8 @@ export function ThreadsSettingsPanel() {
           }
         />
       </SettingsSection>
+
+      <SpendLimitsSettingsSection />
 
       <ProviderFallbackSettings />
 

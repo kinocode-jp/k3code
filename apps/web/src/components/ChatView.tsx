@@ -46,6 +46,8 @@ import { ThreadFind, ThreadFindCanvas } from "./chat/ThreadFindProvider";
 import { closeThreadFind, openThreadFind, useThreadFindOpen } from "./chat/threadFindStore";
 import { THREAD_FIND_BAR_RESERVED_HEIGHT } from "./chat/ThreadFindBar";
 import { useUsageLimitRecoveryBannerItem } from "./chat/UsageLimitRecoveryBanner";
+import { useSpendLimitBannerItem } from "./chat/SpendLimitBanner";
+import { selectManualFallbackTarget } from "@t3tools/shared/serverSettings";
 import {
   isThreadEnvironmentLocked,
   resolveDraftHeroState,
@@ -380,6 +382,7 @@ import {
   useProviderStatusBannerDismissed,
 } from "./chat/ProviderStatusBanner";
 import {
+  dismissThreadErrorBannerForSession,
   getThreadErrorBannerKey,
   isThreadErrorBannerDismissedForSession,
   shouldShowThreadErrorBanner,
@@ -2982,6 +2985,16 @@ export default function ChatView(props: ChatViewProps) {
       : null,
     messages,
   );
+  const spendLimitBanner = useSpendLimitBannerItem(
+    {
+      environmentId,
+      threadId: activeThreadId,
+      projectId: activeThread?.projectId ?? null,
+      settings,
+      isServerThread,
+    },
+    messages,
+  );
   const threadHandoffBannerItem = useThreadHandoffBannerItem(activeThreadShell);
   const composerBannerItems = (() => {
     const handoffItems = threadHandoffBannerItem === null ? [] : [threadHandoffBannerItem];
@@ -3034,6 +3047,7 @@ export default function ChatView(props: ChatViewProps) {
           ]
         : [];
     const limitRecoveryItems = limitRecoveryBanner === null ? [] : [limitRecoveryBanner];
+    const spendLimitItems = spendLimitBanner === null ? [] : [spendLimitBanner];
     const extensionStatusBanner = extensionStatusBannerItem(
       deriveProviderExtensionStatuses(serverProjection),
     );
@@ -3058,6 +3072,7 @@ export default function ChatView(props: ChatViewProps) {
         ...feedbackBannerItems,
         ...fallbackItems,
         ...limitRecoveryItems,
+        ...spendLimitItems,
         ...extensionStatusItems,
         ...usageLimitsItems,
         ...projectCloneItems,
@@ -3071,6 +3086,7 @@ export default function ChatView(props: ChatViewProps) {
       ...feedbackBannerItems,
       ...fallbackItems,
       ...limitRecoveryItems,
+      ...spendLimitItems,
       ...extensionStatusItems,
       ...usageLimitsItems,
       ...projectCloneItems,
@@ -4020,25 +4036,62 @@ export default function ChatView(props: ChatViewProps) {
           >
             <ThreadFind onClose={focusComposerStable} />
             {isWorkspaceFileDragActive ? <WorkspaceFileDropOverlay /> : null}
-            <ChatBannerLane
-              environmentId={activeThread.environmentId}
-              providerStatus={visibleProviderStatus}
-              providerStatusDismissalKey={providerStatusDismissalKey}
-              onOpenProviderSetup={openProviderSetupStable}
-              threadId={activeThread.id}
-              threadError={
-                workspaceError && threadErrorIsServerRuntimeError ? null : timelineThreadError
-              }
-              threadErrorClass={
-                threadErrorIsServerRuntimeError ? (serverRuntime?.lastErrorClass ?? null) : null
-              }
-              threadErrorCode={
-                threadErrorIsServerRuntimeError ? (serverRuntime?.lastErrorCode ?? null) : null
-              }
-              threadErrorBannerKey={threadErrorBannerKey}
-              setThreadError={setThreadError}
-              setThreadErrorBannerDismissTick={setThreadErrorBannerDismissTick}
-            />
+            {(() => {
+              const shownThreadError =
+                workspaceError && threadErrorIsServerRuntimeError ? null : timelineThreadError;
+              const fallbackCandidate =
+                shownThreadError && pendingHandoffSelection
+                  ? selectManualFallbackTarget({
+                      settings,
+                      providers: providerStatuses,
+                      currentInstanceId: pendingHandoffSelection.instanceId,
+                      projectId: activeThread.projectId,
+                    })
+                  : null;
+              const canSwitchToFallback =
+                fallbackCandidate !== null &&
+                (supportsProviderSwitchingViaHandoff ||
+                  lockedProvider === null ||
+                  providerStatuses.find(
+                    (entry) => entry.instanceId === fallbackCandidate.selection.instanceId,
+                  )?.driver === lockedProvider);
+              return (
+                <ChatBannerLane
+                  environmentId={activeThread.environmentId}
+                  providerStatus={visibleProviderStatus}
+                  providerStatusDismissalKey={providerStatusDismissalKey}
+                  onOpenProviderSetup={openProviderSetupStable}
+                  threadId={activeThread.id}
+                  threadError={shownThreadError}
+                  threadErrorClass={
+                    threadErrorIsServerRuntimeError ? (serverRuntime?.lastErrorClass ?? null) : null
+                  }
+                  threadErrorCode={
+                    threadErrorIsServerRuntimeError ? (serverRuntime?.lastErrorCode ?? null) : null
+                  }
+                  threadErrorBannerKey={threadErrorBannerKey}
+                  fallbackTargetLabel={canSwitchToFallback ? fallbackCandidate.label : null}
+                  onSwitchFallbackAndRetry={
+                    canSwitchToFallback
+                      ? () => {
+                          onProviderModelSelectStable(
+                            fallbackCandidate.selection.instanceId,
+                            fallbackCandidate.selection.model,
+                          );
+                          setThreadError(activeThread.id, null);
+                          dismissThreadErrorBannerForSession(threadErrorBannerKey);
+                          setThreadErrorBannerDismissTick((tick) => tick + 1);
+                          if (isServerThread && !isWorking && !isResuming) {
+                            void onResume();
+                          }
+                        }
+                      : undefined
+                  }
+                  setThreadError={setThreadError}
+                  setThreadErrorBannerDismissTick={setThreadErrorBannerDismissTick}
+                />
+              );
+            })()}
             <div
               {...conversationArea}
               className="relative flex min-h-0 flex-1 flex-col bg-background"

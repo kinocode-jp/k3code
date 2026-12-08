@@ -1292,6 +1292,29 @@ export const WorktreeCleanup = Schema.NullOr(
 );
 export type WorktreeCleanup = typeof WorktreeCleanup.Type;
 
+export const SpendLimitUsd = Schema.Number.check(
+  Schema.isFinite(),
+  Schema.isGreaterThan(0),
+  Schema.isLessThanOrEqualTo(1_000_000),
+);
+export type SpendLimitUsd = typeof SpendLimitUsd.Type;
+
+export const SpendLimitsSettings = Schema.Struct({
+  perSessionUsd: Schema.NullOr(SpendLimitUsd).pipe(
+    Schema.withDecodingDefault(Effect.succeed(null)),
+  ),
+  perDayUsd: Schema.NullOr(SpendLimitUsd).pipe(Schema.withDecodingDefault(Effect.succeed(null))),
+  perMonthUsd: Schema.NullOr(SpendLimitUsd).pipe(Schema.withDecodingDefault(Effect.succeed(null))),
+});
+export type SpendLimitsSettings = typeof SpendLimitsSettings.Type;
+
+export const SpendLimitsPatch = Schema.Struct({
+  perSessionUsd: Schema.optionalKey(Schema.NullOr(SpendLimitUsd)),
+  perDayUsd: Schema.optionalKey(Schema.NullOr(SpendLimitUsd)),
+  perMonthUsd: Schema.optionalKey(Schema.NullOr(SpendLimitUsd)),
+});
+export type SpendLimitsPatch = typeof SpendLimitsPatch.Type;
+
 export const PROJECT_SCOPED_SERVER_SETTING_KEYS = [
   "worktreeCleanup",
   "defaultModelSelection",
@@ -1304,10 +1327,13 @@ export const PROJECT_SCOPED_SERVER_SETTING_KEYS = [
   "enableAgentBrowserAccess",
   "enableAgentDeviceAccess",
   "textGenerationModelSelection",
+  "auxiliaryModelSelection",
   "threadTitleInstructions",
   "sourceControlWriterModelSelection",
   "reviewGuideModelSelection",
+  "reviewGuideVerify",
   "reviewGuideInstructions",
+  "spendLimits",
   "sourceControlWritingStyle",
   "removeAgentCreditsOnMerge",
   "branchNamingMode",
@@ -1345,10 +1371,13 @@ export const ProjectSettingsOverrides = Schema.Struct({
   enableAgentBrowserAccess: Schema.optionalKey(Schema.Boolean),
   enableAgentDeviceAccess: Schema.optionalKey(Schema.Boolean),
   textGenerationModelSelection: Schema.optionalKey(ModelSelection),
+  auxiliaryModelSelection: Schema.optionalKey(Schema.NullOr(ModelSelection)),
   threadTitleInstructions: Schema.optionalKey(TrimmedString),
   sourceControlWriterModelSelection: Schema.optionalKey(Schema.NullOr(ModelSelection)),
   reviewGuideModelSelection: Schema.optionalKey(Schema.NullOr(ModelSelection)),
+  reviewGuideVerify: Schema.optionalKey(Schema.Boolean),
   reviewGuideInstructions: Schema.optionalKey(TrimmedString),
+  spendLimits: Schema.optionalKey(SpendLimitsSettings),
   sourceControlWritingStyle: Schema.optionalKey(SourceControlWritingStyleSetting),
   removeAgentCreditsOnMerge: Schema.optionalKey(Schema.Boolean),
   branchNamingMode: Schema.optionalKey(BranchNamingMode),
@@ -1756,6 +1785,9 @@ export const ServerSettings = Schema.Struct({
       }),
     ),
   ),
+  auxiliaryModelSelection: Schema.NullOr(ModelSelection).pipe(
+    Schema.withDecodingDefault(Effect.succeed(null)),
+  ),
   threadTitleInstructions: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
   branchNamingMode: BranchNamingMode.pipe(
     Schema.withDecodingDefault(Effect.succeed("static" as const)),
@@ -1773,6 +1805,7 @@ export const ServerSettings = Schema.Struct({
   reviewGuideModelSelection: Schema.NullOr(ModelSelection).pipe(
     Schema.withDecodingDefault(Effect.succeed(null)),
   ),
+  reviewGuideVerify: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   reviewGuideInstructions: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
 
   pullRequestMergeMethod: Schema.NullOr(PullRequestMergeMethod).pipe(
@@ -1816,6 +1849,7 @@ export const ServerSettings = Schema.Struct({
 
   /** Sent by the Usage tab with each summary request to this environment; edit in settings.json. Invalid values are ignored. */
   usageModelFilter: ForwardCompatibleOptional(UsageModelFilter),
+  spendLimits: SpendLimitsSettings.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
   /** MCP servers T3 adds to every provider session, keyed by server name. */
   mcpServers: McpServers.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
   /** Skill names hidden from every agent on this environment. */
@@ -1847,6 +1881,7 @@ const SPARSE_NESTED_SETTINGS_KEYS: ReadonlySet<string> = new Set([
   "cloudSpeechCredentials",
   "observability",
   "sourceControlWritingStyle",
+  "spendLimits",
 ]);
 
 const LEGACY_PROJECT_OVERRIDE_KEYS = [
@@ -2415,6 +2450,7 @@ export const ServerSettingsPatch = Schema.Struct({
   addProjectBaseDirectory: Schema.optionalKey(TrimmedString),
   ghqCloneLayout: Schema.optionalKey(Schema.Boolean),
   textGenerationModelSelection: Schema.optionalKey(ModelSelectionPatch),
+  auxiliaryModelSelection: Schema.optionalKey(Schema.NullOr(ModelSelection)),
   threadTitleInstructions: Schema.optionalKey(TrimmedString),
   branchNamingMode: Schema.optionalKey(BranchNamingMode),
   branchNamePrefix: Schema.optionalKey(TrimmedString),
@@ -2430,6 +2466,7 @@ export const ServerSettingsPatch = Schema.Struct({
   sourceControlWriterModelSelection: Schema.optionalKey(Schema.NullOr(ModelSelection)),
   reviewGuidesEnabled: Schema.optionalKey(Schema.Boolean),
   reviewGuideModelSelection: Schema.optionalKey(Schema.NullOr(ModelSelection)),
+  reviewGuideVerify: Schema.optionalKey(Schema.Boolean),
   reviewGuideInstructions: Schema.optionalKey(TrimmedString),
   pullRequestMergeMethod: Schema.optionalKey(Schema.NullOr(PullRequestMergeMethod)),
   observability: Schema.optionalKey(
@@ -2465,6 +2502,7 @@ export const ServerSettingsPatch = Schema.Struct({
   usageModelAliases: Schema.optionalKey(
     Schema.Record(TrimmedNonEmptyString, Schema.NullOr(TrimmedNonEmptyString)),
   ),
+  spendLimits: Schema.optionalKey(SpendLimitsPatch),
   /**
    * Each entry replaces one server; `null` removes it. A sensitive variable
    * sent back with `valueRedacted` and no value keeps its stored secret.

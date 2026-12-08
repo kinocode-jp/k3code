@@ -26,6 +26,8 @@ export function ChatBannerLane(props: {
   threadErrorClass: OrchestrationV2ProviderFailureClass | null;
   threadErrorCode: string | null;
   threadErrorBannerKey: string | null;
+  fallbackTargetLabel?: string | null;
+  onSwitchFallbackAndRetry?: (() => void) | undefined;
   setThreadError: (threadId: ThreadId | null, error: string | null) => void;
   setThreadErrorBannerDismissTick: Dispatch<SetStateAction<number>>;
 }) {
@@ -38,6 +40,8 @@ export function ChatBannerLane(props: {
     threadErrorClass,
     threadErrorCode,
     threadErrorBannerKey,
+    fallbackTargetLabel,
+    onSwitchFallbackAndRetry,
     setThreadError,
     setThreadErrorBannerDismissTick,
   } = props;
@@ -53,6 +57,8 @@ export function ChatBannerLane(props: {
         error={threadError}
         errorClass={threadErrorClass}
         errorCode={threadErrorCode}
+        {...(fallbackTargetLabel !== undefined ? { fallbackTargetLabel } : {})}
+        {...(onSwitchFallbackAndRetry !== undefined ? { onSwitchFallbackAndRetry } : {})}
         onDismiss={() => {
           setThreadError(threadId, null);
           dismissThreadErrorBannerForSession(threadErrorBannerKey);

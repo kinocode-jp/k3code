@@ -226,6 +226,11 @@ import {
   VcsStatusStreamEvent,
 } from "./git.ts";
 import {
+  CodeReviewError,
+  GenerateLocalReviewGuideInput,
+  GenerateLocalReviewGuideResult,
+  RevertDiffHunkInput,
+  RevertDiffHunkResult,
   ReviewBranchCommitsInput,
   ReviewBranchCommitsResult,
   ReviewDiffFileContentsInput,
@@ -233,7 +238,16 @@ import {
   ReviewDiffPreviewError,
   ReviewDiffPreviewInput,
   ReviewDiffPreviewResult,
+  RunCodeReviewInput,
+  RunCodeReviewResult,
 } from "./review.ts";
+import {
+  WorktreeMcpCleanupEmptyInput,
+  WorktreeMcpCleanupEmptyResult,
+  WorktreeMcpFailure,
+  WorktreeMcpMergeBackInput,
+  WorktreeMcpMergeBackResult,
+} from "./worktreeMcp.ts";
 import { KeybindingsConfigError } from "./keybindings.ts";
 import { OrchestrationSearchThreadsError } from "./threadSearch.ts";
 import {
@@ -473,7 +487,17 @@ import {
   ProviderConsumeResetCreditInput,
   ProviderConsumeResetCreditResult,
 } from "./providerUsageLimits.ts";
-import { UsagePricing, UsageReadError, UsageSummary, UsageSummaryInput } from "./usage.ts";
+import {
+  ExtendThreadSpendLimitInput,
+  ExtendThreadSpendLimitResult,
+  SpendLimitError,
+  ThreadSpendStatusInput,
+  ThreadSpendStatusResult,
+  UsagePricing,
+  UsageReadError,
+  UsageSummary,
+  UsageSummaryInput,
+} from "./usage.ts";
 import {
   StorageCleanupReport,
   ThreadHistoryTrimDisabledError,
@@ -643,10 +667,15 @@ export const WS_METHODS = {
   gitRunStackedAction: "git.runStackedAction",
   gitResolvePullRequest: "git.resolvePullRequest",
   gitPreparePullRequestThread: "git.preparePullRequestThread",
+  gitMergeWorktreeBack: "git.mergeWorktreeBack",
+  gitCleanupEmptyWorktrees: "git.cleanupEmptyWorktrees",
 
   reviewGetBranchCommits: "review.getBranchCommits",
   reviewGetDiffPreview: "review.getDiffPreview",
   reviewGetDiffFileContents: "review.getDiffFileContents",
+  reviewRunCodeReview: "review.runCodeReview",
+  reviewGenerateLocalGuide: "review.generateLocalGuide",
+  reviewRevertDiffHunk: "review.revertDiffHunk",
 
   terminalOpen: "terminal.open",
   terminalAttach: "terminal.attach",
@@ -745,6 +774,8 @@ export const WS_METHODS = {
   serverReportClientActivity: "server.reportClientActivity",
   serverGetUsageSummary: "server.getUsageSummary",
   serverRefreshUsageRates: "server.refreshUsageRates",
+  usageGetThreadSpendStatus: "usage.getThreadSpendStatus",
+  usageExtendThreadSpendLimit: "usage.extendThreadSpendLimit",
 
   workflowsSubscribe: "workflows.subscribe",
   workflowsCounts: "workflows.counts",
@@ -1420,6 +1451,18 @@ const WsServerRefreshUsageRatesRpc = Rpc.make(WS_METHODS.serverRefreshUsageRates
   payload: Schema.Struct({}),
   success: UsagePricing,
   error: EnvironmentAuthorizationError,
+});
+
+const WsUsageGetThreadSpendStatusRpc = Rpc.make(WS_METHODS.usageGetThreadSpendStatus, {
+  payload: ThreadSpendStatusInput,
+  success: ThreadSpendStatusResult,
+  error: Schema.Union([SpendLimitError, EnvironmentAuthorizationError]),
+});
+
+const WsUsageExtendThreadSpendLimitRpc = Rpc.make(WS_METHODS.usageExtendThreadSpendLimit, {
+  payload: ExtendThreadSpendLimitInput,
+  success: ExtendThreadSpendLimitResult,
+  error: Schema.Union([SpendLimitError, EnvironmentAuthorizationError]),
 });
 
 const WsServerSignalProcessRpc = Rpc.make(WS_METHODS.serverSignalProcess, {
@@ -2254,6 +2297,36 @@ const WsReviewGetDiffFileContentsRpc = Rpc.make(WS_METHODS.reviewGetDiffFileCont
   error: Schema.Union([ReviewDiffPreviewError, EnvironmentAuthorizationError]),
 });
 
+const WsReviewRunCodeReviewRpc = Rpc.make(WS_METHODS.reviewRunCodeReview, {
+  payload: RunCodeReviewInput,
+  success: RunCodeReviewResult,
+  error: Schema.Union([CodeReviewError, EnvironmentAuthorizationError]),
+});
+
+const WsReviewGenerateLocalGuideRpc = Rpc.make(WS_METHODS.reviewGenerateLocalGuide, {
+  payload: GenerateLocalReviewGuideInput,
+  success: GenerateLocalReviewGuideResult,
+  error: Schema.Union([CodeReviewError, EnvironmentAuthorizationError]),
+});
+
+const WsReviewRevertDiffHunkRpc = Rpc.make(WS_METHODS.reviewRevertDiffHunk, {
+  payload: RevertDiffHunkInput,
+  success: RevertDiffHunkResult,
+  error: Schema.Union([ReviewDiffPreviewError, CodeReviewError, EnvironmentAuthorizationError]),
+});
+
+const WsGitMergeWorktreeBackRpc = Rpc.make(WS_METHODS.gitMergeWorktreeBack, {
+  payload: WorktreeMcpMergeBackInput,
+  success: WorktreeMcpMergeBackResult,
+  error: Schema.Union([WorktreeMcpFailure, EnvironmentAuthorizationError]),
+});
+
+const WsGitCleanupEmptyWorktreesRpc = Rpc.make(WS_METHODS.gitCleanupEmptyWorktrees, {
+  payload: WorktreeMcpCleanupEmptyInput,
+  success: WorktreeMcpCleanupEmptyResult,
+  error: Schema.Union([WorktreeMcpFailure, EnvironmentAuthorizationError]),
+});
+
 const WsTerminalOpenRpc = Rpc.make(WS_METHODS.terminalOpen, {
   payload: TerminalOpenInput,
   success: TerminalSessionSnapshot,
@@ -3044,6 +3117,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerPrepareTriageRpc,
   WsServerGetUsageSummaryRpc,
   WsServerRefreshUsageRatesRpc,
+  WsUsageGetThreadSpendStatusRpc,
+  WsUsageExtendThreadSpendLimitRpc,
   WsServerSignalProcessRpc,
   WsWorkflowsSubscribeRpc,
   WsWorkflowsCountsRpc,
@@ -3174,6 +3249,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsGitRunStackedActionRpc,
   WsGitResolvePullRequestRpc,
   WsGitPreparePullRequestThreadRpc,
+  WsGitMergeWorktreeBackRpc,
+  WsGitCleanupEmptyWorktreesRpc,
   WsVcsListRefsRpc,
   WsVcsCreateWorktreeRpc,
   WsVcsRemoveWorktreeRpc,
@@ -3183,6 +3260,9 @@ export const WsRpcGroup = RpcGroup.make(
   WsReviewGetBranchCommitsRpc,
   WsReviewGetDiffPreviewRpc,
   WsReviewGetDiffFileContentsRpc,
+  WsReviewRunCodeReviewRpc,
+  WsReviewGenerateLocalGuideRpc,
+  WsReviewRevertDiffHunkRpc,
   WsTerminalOpenRpc,
   WsTerminalAttachRpc,
   WsTerminalObserveRpc,

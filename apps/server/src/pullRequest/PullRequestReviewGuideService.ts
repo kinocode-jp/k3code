@@ -6,6 +6,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import * as Ref from "effect/Ref";
 import * as Result from "effect/Result";
 import * as Semaphore from "effect/Semaphore";
@@ -39,6 +40,7 @@ import * as PullRequestService from "./PullRequestService.ts";
 import { ownPullRequestRepositories, pullRequestSyncKey } from "./pullRequestSyncKey.ts";
 import { reviewGuideInputFromPullRequest } from "./pullRequestReviewGuideInput.ts";
 import { normalizeReviewGuide, parseReviewGuideChange } from "./pullRequestReviewGuideNormalize.ts";
+import { verifyReviewGuideAttention } from "../review/verifyReviewAttention.ts";
 
 const COMMIT_HASH_PATTERN = /^[0-9a-f]{7,64}$/;
 
@@ -72,6 +74,7 @@ const make = Effect.gen(function* () {
   const textGeneration = yield* TextGeneration.TextGeneration;
   const git = yield* GitVcsDriver.GitVcsDriver;
   const fileSystem = yield* FileSystem.FileSystem;
+  const pathService = yield* Path.Path;
   const config = yield* ServerConfig.ServerConfig;
   const serviceScope = yield* Effect.scope;
   const random = yield* SecureRandom.SecureRandom;
@@ -390,7 +393,7 @@ const make = Effect.gen(function* () {
       providers,
       input.projectId,
     );
-    const { generated, change } = yield* checkoutHead(
+    const normalizedGuide = yield* checkoutHead(
       workspaceRoot,
       locator,
       detail,
@@ -399,21 +402,41 @@ const make = Effect.gen(function* () {
       runId,
     ).pipe(
       Effect.flatMap((checkout) =>
-        Effect.all(
-          {
-            generated: textGeneration.generateReviewGuide({
-              ...reviewGuideInputFromPullRequest(detail, activity, checkout.baseCommit),
-              cwd: checkout.path,
-              projectCwd: workspaceRoot,
-              modelSelection,
-              projectId: input.projectId,
-              instructions: projectSettings.reviewGuideInstructions,
-              stack: checkout.stack,
-            }),
-            change: readChange(checkout.path, checkout.baseCommit),
-          },
-          { concurrency: "unbounded" },
-        ),
+        Effect.gen(function* () {
+          const { generated, change } = yield* Effect.all(
+            {
+              generated: textGeneration.generateReviewGuide({
+                ...reviewGuideInputFromPullRequest(detail, activity, checkout.baseCommit),
+                cwd: checkout.path,
+                projectCwd: workspaceRoot,
+                modelSelection,
+                projectId: input.projectId,
+                instructions: projectSettings.reviewGuideInstructions,
+                stack: checkout.stack,
+              }),
+              change: readChange(checkout.path, checkout.baseCommit),
+            },
+            { concurrency: "unbounded" },
+          );
+          const base = normalizeReviewGuide(generated, change);
+          if (projectSettings.reviewGuideVerify === false) {
+            return base;
+          }
+          const verified = yield* verifyReviewGuideAttention({
+            cwd: checkout.path,
+            modelSelection,
+            projectId: input.projectId,
+            stops: base.stops,
+            change,
+            textGeneration,
+            fileSystem,
+            pathService,
+          });
+          return {
+            ...base,
+            stops: verified.stops,
+          };
+        }),
       ),
       Effect.scoped,
     );
@@ -421,7 +444,7 @@ const make = Effect.gen(function* () {
       headSha,
       generatedAt: yield* nowIso,
       modelSelection,
-      ...normalizeReviewGuide(generated, change),
+      ...normalizedGuide,
     };
     yield* ownership.withPermits(1)(
       Effect.gen(function* () {

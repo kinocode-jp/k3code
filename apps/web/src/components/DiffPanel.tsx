@@ -10,7 +10,9 @@ import { safeErrorLogAttributes } from "@t3tools/client-runtime/errors";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   CHECKPOINT_DIFF_TRUNCATED_MARKER,
+  type GenerateLocalReviewGuideResult,
   type ReviewBranchCommitsResult,
+  type RunCodeReviewResult,
   type ScopedThreadRef,
   type RunId,
 } from "@t3tools/contracts";
@@ -91,6 +93,11 @@ import {
 } from "../state/entities";
 import { useClientSettings, updateClientSettings } from "../hooks/useSettings";
 import { formatRelativeTimeLabel, formatShortTimestamp } from "../timestampFormat";
+import { DiffFileHunkActions, resolveFilePatchFromDiffBundle } from "./diffs/DiffFileHunkActions";
+import {
+  LocalReviewResultsStrip,
+  LocalReviewToolsHeaderButtons,
+} from "./diffs/LocalReviewToolsBar";
 import { DiffFilePathCopyButton } from "./DiffFilePathCopyButton";
 import { DiffPanelLoadingState, DiffPanelShell, type DiffPanelMode } from "./DiffPanelShell";
 import { useDiffWorkerPool, useDiffWorkerPoolReady } from "./DiffWorkerPoolProvider";
@@ -157,6 +164,9 @@ const THREAD_FOLDER = "__thread_folder__";
 const NO_GIT_REPOSITORIES: ReturnType<typeof threadChangedRepositories> = Object.freeze([]);
 const NO_TURN_DIFF_SECTIONS: ReadonlyArray<TurnDiffSection> = [];
 const DIFF_FILE_TREE_STORAGE_KEY = "k3code.diffFileTreeOpen";
+const CHECKED_HUNKS_STORAGE_KEY = "t3code:diff-checked-hunks";
+const CHECKED_HUNKS_SCHEMA = Schema.Record(Schema.String, Schema.Boolean);
+const EMPTY_CHECKED_HUNKS: Record<string, boolean> = {};
 
 const EMPTY_COLLAPSED_DIFF_FILE_KEYS: ReadonlySet<string> = new Set();
 
@@ -301,6 +311,15 @@ export default function DiffPanel({
     DIFF_FILE_TREE_STORAGE_KEY,
     false,
     Schema.Boolean,
+  );
+  const [checkedHunkKeys, setCheckedHunkKeys] = useLocalStorage(
+    CHECKED_HUNKS_STORAGE_KEY,
+    EMPTY_CHECKED_HUNKS,
+    CHECKED_HUNKS_SCHEMA,
+  );
+  const [aiReviewResult, setAiReviewResult] = useState<RunCodeReviewResult | null>(null);
+  const [localGuideResult, setLocalGuideResult] = useState<GenerateLocalReviewGuideResult | null>(
+    null,
   );
   const [hideTestFiles, setHideTestFiles] = useHideTestFiles();
   const [baseRefQuery, setBaseRefQuery] = useState("");
@@ -1709,6 +1728,26 @@ export default function DiffPanel({
             <RefreshIcon size="sm" refreshing={isRefreshingDiff} />
           </SharedTooltipTrigger>
         )}
+        {isGitSelection &&
+          diffSelection.kind !== "commit" &&
+          activeThread &&
+          activeCwd &&
+          canReadFiles && (
+            <LocalReviewToolsHeaderButtons
+              environmentId={activeThread.environmentId}
+              cwd={activeCwd}
+              projectId={activeProjectId}
+              threadId={serverThread ? serverThread.id : null}
+              mode={diffSelection.kind === "branch" ? "branch-range" : "working-tree"}
+              baseRef={selectedGitSource?.baseRef ?? rememberedBaseRef ?? null}
+              isWorktreeThread={serverThread !== null && serverThread.worktreePath !== null}
+              isRunningReview={false}
+              isRunningGuide={false}
+              onRunReview={setAiReviewResult}
+              onRunGuide={setLocalGuideResult}
+              onAfterWorktreeChange={refreshDiffFromUserAction}
+            />
+          )}
         {diffFileKeys.length > 0 && (
           <SharedTooltipTrigger
             render={
@@ -1874,6 +1913,15 @@ export default function DiffPanel({
                 {gt`This tool call changed ${{ recorded: recordedToolCallFileCount }} files. The recorded patch omits ${{ omitted: omittedToolCallFiles }} of them.`}
               </p>
             )}
+            <LocalReviewResultsStrip
+              reviewResult={aiReviewResult}
+              guideResult={localGuideResult}
+              onClearReview={() => setAiReviewResult(null)}
+              onClearGuide={() => setLocalGuideResult(null)}
+              onRevealFile={(path) => {
+                revealDiffFile(path);
+              }}
+            />
             {selectedPatchError && !renderablePatch && (
               <div className="px-3">
                 <p className="mb-2 text-2xs text-error/80">{selectedPatchError}</p>
@@ -1980,15 +2028,41 @@ export default function DiffPanel({
                     renderHeaderFilenameSuffix={(fileDiff) => {
                       const path = resolveFileDiffPath(fileDiff);
                       const state = fileStates.get(path);
+                      const rawFileDiff =
+                        state?.rawDiff ?? resolveFilePatchFromDiffBundle(gitDiff, path);
                       return (
-                        <DiffFileHeaderSuffix
-                          filePath={path}
-                          workspaceRoot={activeCwd}
-                          hasStat={fileStats.has(path)}
-                          error={state?.error ?? false}
-                          truncated={state?.truncated ?? false}
-                          onRetry={retry}
-                        />
+                        <span className="inline-flex flex-wrap items-center gap-1.5">
+                          <DiffFileHeaderSuffix
+                            filePath={path}
+                            workspaceRoot={activeCwd}
+                            hasStat={fileStats.has(path)}
+                            error={state?.error ?? false}
+                            truncated={state?.truncated ?? false}
+                            onRetry={retry}
+                          />
+                          {isGitSelection &&
+                          diffSelection.kind !== "commit" &&
+                          activeThread &&
+                          activeCwd &&
+                          rawFileDiff ? (
+                            <DiffFileHunkActions
+                              environmentId={activeThread.environmentId}
+                              cwd={activeCwd}
+                              filePath={path}
+                              rawFileDiff={rawFileDiff}
+                              scopeKey={`${collapseScopeKey ?? activeCwd}:${selectedGitSource?.diffHash ?? ""}`}
+                              canRevert={diffSelection.kind === "unstaged"}
+                              checkedKeys={checkedHunkKeys}
+                              onToggleChecked={(hunkKey) => {
+                                setCheckedHunkKeys((current) => ({
+                                  ...current,
+                                  [hunkKey]: !current[hunkKey],
+                                }));
+                              }}
+                              onReverted={refreshDiffFromUserAction}
+                            />
+                          ) : null}
+                        </span>
                       );
                     }}
                     {...(lazySource

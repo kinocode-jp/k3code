@@ -232,7 +232,11 @@ const make = Effect.gen(function* () {
         ...(input.kind.type === "regenerate" ? { previousTitle: projection.thread.title } : {}),
         ...(inherited === undefined ? {} : { forkSource: inherited }),
         instructions: settings.threadTitleInstructions,
-        modelSelection: settings.textGenerationModelSelection,
+        modelSelection: ServerSettings.resolveAuxiliaryModelSelection(
+          settings,
+          undefined,
+          projection.thread.projectId,
+        ),
         projectId: projection.thread.projectId,
       });
       const generatedTitle = result.title.trim();

@@ -471,6 +471,22 @@ export const layer: Layer.Layer<ProjectionMaintenanceV2, never, SqlClient.SqlCli
             RETURNING 1 AS purged
           `);
         }
+        yield* drain(sql`
+          DELETE FROM thread_spend_extensions
+          WHERE rowid IN (
+            SELECT rowid FROM thread_spend_extensions WHERE thread_id = ${threadId} LIMIT ${PURGE_BATCH_SIZE}
+          )
+            AND ${stillDeleted}
+          RETURNING 1 AS purged
+        `);
+        yield* drain(sql`
+          DELETE FROM thread_scratchpad_entries
+          WHERE rowid IN (
+            SELECT rowid FROM thread_scratchpad_entries WHERE scope_thread_id = ${threadId} LIMIT ${PURGE_BATCH_SIZE}
+          )
+            AND ${stillDeleted}
+          RETURNING 1 AS purged
+        `);
         // Keep only what the pruner keeps for any stream: replay still delivers the deletion.
         yield* drain(sql`
           DELETE FROM orchestration_events

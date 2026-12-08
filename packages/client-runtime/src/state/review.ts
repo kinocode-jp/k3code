@@ -255,5 +255,17 @@ export function createReviewEnvironmentAtoms<R, E>(
           ]),
       },
     }),
+    runCodeReview: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:review:run-code-review",
+      tag: WS_METHODS.reviewRunCodeReview,
+    }),
+    generateLocalGuide: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:review:generate-local-guide",
+      tag: WS_METHODS.reviewGenerateLocalGuide,
+    }),
+    revertDiffHunk: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:review:revert-diff-hunk",
+      tag: WS_METHODS.reviewRevertDiffHunk,
+    }),
   };
 }

@@ -28,7 +28,10 @@ import {
   type VcsStatusLocalResult,
   type VcsStatusRemoteResult,
   type VcsStatusResult,
+  type WorktreeCleanupCandidate,
+  type WorktreeKeptCandidate,
 } from "@t3tools/contracts";
+import * as Path from "effect/Path";
 
 import { trimAsciiWhitespace } from "@t3tools/contracts";
 import * as GitManager from "./GitManager.ts";
@@ -161,6 +164,33 @@ export class GitWorkflowService extends Context.Service<
       readonly oldBranch: string;
       readonly newBranch: string;
     }) => Effect.Effect<{ readonly branch: string }, GitManagerServiceError>;
+    readonly mergeWorktreeBranch: (input: {
+      readonly targetCwd: string;
+      readonly childCwd: string;
+      readonly targetBranch: string;
+      readonly sourceBranch: string;
+      readonly squash?: boolean;
+      readonly removeWorktree?: boolean;
+    }) => Effect.Effect<
+      {
+        readonly status: "merged" | "conflict" | "nothing_to_merge";
+        readonly mergedCommitSha: string | null;
+        readonly conflictedFiles: ReadonlyArray<string>;
+        readonly removedWorktree: boolean;
+      },
+      GitManagerServiceError
+    >;
+    readonly cleanupEmptyWorktrees: (input: {
+      readonly cwd: string;
+      readonly activeWorktreePaths: ReadonlySet<string>;
+      readonly dryRun?: boolean;
+    }) => Effect.Effect<
+      {
+        readonly removed: ReadonlyArray<WorktreeCleanupCandidate>;
+        readonly kept: ReadonlyArray<WorktreeKeptCandidate>;
+      },
+      GitManagerServiceError
+    >;
   }
 >()("t3/git/GitWorkflowService") {}
 
@@ -209,6 +239,7 @@ export const make = Effect.gen(function* () {
   const git = yield* GitVcsDriver.GitVcsDriver;
   const gitManager = yield* GitManager.GitManager;
   const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
 
   // Nested projects and path aliases must share the checkout's branch-mutation lease.
   const withCheckoutLease = <A, E, R>(rootPath: string, effect: Effect.Effect<A, E, R>) =>
@@ -584,6 +615,245 @@ export const make = Effect.gen(function* () {
       return ensureGit("GitWorkflowService.renameBranch", input.cwd).pipe(
         Effect.andThen(git.renameBranch(input)),
       );
+    }),
+    mergeWorktreeBranch: Effect.fn("GitWorkflowService.mergeWorktreeBranch")(function* (input) {
+      const handle = yield* ensureGitCommand(
+        "GitWorkflowService.mergeWorktreeBranch",
+        input.targetCwd,
+      );
+      return yield* withCheckoutLease(
+        handle.repository.rootPath,
+        Effect.gen(function* () {
+          const childDirty = yield* git.execute({
+            operation: "GitWorkflowService.mergeWorktreeBranch.childStatus",
+            cwd: input.childCwd,
+            args: ["status", "--porcelain"],
+          });
+          if (childDirty.stdout.trim().length > 0) {
+            return yield* new GitManagerError({
+              operation: "mergeWorktreeBranch",
+              cwd: input.childCwd,
+              detail:
+                "Child worktree has uncommitted changes. Commit or stash them before merging back.",
+            });
+          }
+
+          const targetDirty = yield* git.execute({
+            operation: "GitWorkflowService.mergeWorktreeBranch.targetStatus",
+            cwd: input.targetCwd,
+            args: ["status", "--porcelain"],
+          });
+          if (targetDirty.stdout.trim().length > 0) {
+            return yield* new GitManagerError({
+              operation: "mergeWorktreeBranch",
+              cwd: input.targetCwd,
+              detail:
+                "Target checkout has uncommitted changes. Commit or stash them before merging a worktree back.",
+            });
+          }
+
+          const currentTarget = yield* git.status({ cwd: input.targetCwd });
+          if (currentTarget.refName !== input.targetBranch) {
+            yield* Effect.scoped(
+              git.switchRef({ cwd: input.targetCwd, refName: input.targetBranch }),
+            );
+          }
+
+          const ahead = yield* git.execute({
+            operation: "GitWorkflowService.mergeWorktreeBranch.revList",
+            cwd: input.targetCwd,
+            args: ["rev-list", "--count", `${input.targetBranch}..${input.sourceBranch}`],
+          });
+          if (Number.parseInt(ahead.stdout.trim(), 10) <= 0) {
+            return {
+              status: "nothing_to_merge" as const,
+              mergedCommitSha: null,
+              conflictedFiles: [],
+              removedWorktree: false,
+            };
+          }
+
+          const mergeArgs = input.squash
+            ? ["merge", "--squash", input.sourceBranch]
+            : ["merge", "--no-ff", "--no-edit", input.sourceBranch];
+          const mergeResult = yield* git.execute({
+            operation: "GitWorkflowService.mergeWorktreeBranch.merge",
+            cwd: input.targetCwd,
+            args: mergeArgs,
+            allowNonZeroExit: true,
+          });
+          if (mergeResult.exitCode !== 0) {
+            const conflicts = yield* git
+              .execute({
+                operation: "GitWorkflowService.mergeWorktreeBranch.conflicts",
+                cwd: input.targetCwd,
+                args: ["diff", "--name-only", "--diff-filter=U"],
+                allowNonZeroExit: true,
+              })
+              .pipe(
+                Effect.map((result) =>
+                  result.stdout
+                    .split(/\r?\n/u)
+                    .map((line) => line.trim())
+                    .filter((line) => line.length > 0),
+                ),
+              );
+            yield* git
+              .execute({
+                operation: "GitWorkflowService.mergeWorktreeBranch.abort",
+                cwd: input.targetCwd,
+                args: ["merge", "--abort"],
+                allowNonZeroExit: true,
+              })
+              .pipe(Effect.ignore);
+            if (conflicts.length > 0) {
+              return {
+                status: "conflict" as const,
+                mergedCommitSha: null,
+                conflictedFiles: conflicts,
+                removedWorktree: false,
+              };
+            }
+            return yield* new GitManagerError({
+              operation: "mergeWorktreeBranch",
+              cwd: input.targetCwd,
+              detail: mergeResult.stderr.trim() || "git merge failed.",
+            });
+          }
+
+          if (input.squash) {
+            yield* git.execute({
+              operation: "GitWorkflowService.mergeWorktreeBranch.squashCommit",
+              cwd: input.targetCwd,
+              args: ["commit", "-m", `Merge worktree branch ${input.sourceBranch}`],
+            });
+          }
+
+          const resolved = yield* git.resolveCommit({
+            cwd: input.targetCwd,
+            revision: "HEAD",
+          });
+          let removedWorktree = false;
+          if (input.removeWorktree !== false) {
+            yield* git
+              .removeWorktree({ cwd: input.targetCwd, path: input.childCwd, force: false })
+              .pipe(
+                Effect.andThen(() => Effect.sync(() => (removedWorktree = true))),
+                Effect.ignore,
+              );
+            if (removedWorktree) {
+              yield* git
+                .deleteLocalBranch({ cwd: input.targetCwd, refName: input.sourceBranch })
+                .pipe(Effect.ignore);
+            }
+          }
+          return {
+            status: "merged" as const,
+            mergedCommitSha: resolved.commitSha,
+            conflictedFiles: [],
+            removedWorktree,
+          };
+        }),
+      );
+    }),
+    cleanupEmptyWorktrees: Effect.fn("GitWorkflowService.cleanupEmptyWorktrees")(function* (input) {
+      const handle = yield* ensureGitCommand("GitWorkflowService.cleanupEmptyWorktrees", input.cwd);
+      const mainRoot = path.resolve(handle.repository.rootPath);
+      const primaryStatus = yield* git.status({ cwd: mainRoot });
+      const baseBranch = primaryStatus.refName ?? "HEAD";
+      const listResult = yield* git.execute({
+        operation: "GitWorkflowService.cleanupEmptyWorktrees.list",
+        cwd: mainRoot,
+        args: ["worktree", "list", "--porcelain"],
+      });
+
+      const worktrees: Array<{ readonly path: string; readonly branch: string | null }> = [];
+      let currentPath: string | null = null;
+      let currentBranch: string | null = null;
+      for (const rawLine of [...listResult.stdout.split(/\r?\n/u), ""]) {
+        if (rawLine.length === 0) {
+          if (currentPath !== null) {
+            worktrees.push({ path: currentPath, branch: currentBranch });
+            currentPath = null;
+            currentBranch = null;
+          }
+          continue;
+        }
+        if (rawLine.startsWith("worktree ")) {
+          currentPath = rawLine.slice("worktree ".length).trim();
+        } else if (rawLine.startsWith("branch refs/heads/")) {
+          currentBranch = rawLine.slice("branch refs/heads/".length).trim();
+        }
+      }
+
+      const normalizedActive = new Set(
+        Array.from(input.activeWorktreePaths, (entry) => path.resolve(entry).toLowerCase()),
+      );
+      const removed: Array<WorktreeCleanupCandidate> = [];
+      const kept: Array<WorktreeKeptCandidate> = [];
+
+      for (const wt of worktrees) {
+        const resolvedWt = path.resolve(wt.path);
+        if (resolvedWt.toLowerCase() === mainRoot.toLowerCase()) continue;
+        if (normalizedActive.has(resolvedWt.toLowerCase())) {
+          kept.push({ worktreePath: wt.path, branch: wt.branch, reason: "Active thread run" });
+          continue;
+        }
+        const wtExists = yield* fileSystem
+          .exists(resolvedWt)
+          .pipe(Effect.orElseSucceed(() => false));
+        if (!wtExists) {
+          if (!input.dryRun) {
+            yield* git.pruneWorktrees({ cwd: mainRoot }).pipe(Effect.ignore);
+          }
+          removed.push({ worktreePath: wt.path, branch: wt.branch });
+          continue;
+        }
+        const wtDirty = yield* git
+          .execute({
+            operation: "GitWorkflowService.cleanupEmptyWorktrees.status",
+            cwd: resolvedWt,
+            args: ["status", "--porcelain"],
+            allowNonZeroExit: true,
+          })
+          .pipe(Effect.map((res) => res.exitCode !== 0 || res.stdout.trim().length > 0));
+        if (wtDirty) {
+          kept.push({
+            worktreePath: wt.path,
+            branch: wt.branch,
+            reason: "Has uncommitted changes",
+          });
+          continue;
+        }
+        const aheadCount = yield* git
+          .execute({
+            operation: "GitWorkflowService.cleanupEmptyWorktrees.ahead",
+            cwd: resolvedWt,
+            args: ["rev-list", "--count", `${baseBranch}..HEAD`],
+            allowNonZeroExit: true,
+          })
+          .pipe(
+            Effect.map((res) =>
+              res.exitCode === 0 ? Number.parseInt(res.stdout.trim(), 10) || 0 : 1,
+            ),
+          );
+        if (aheadCount > 0) {
+          kept.push({
+            worktreePath: wt.path,
+            branch: wt.branch,
+            reason: `Has ${aheadCount} unmerged commit(s)`,
+          });
+          continue;
+        }
+        if (!input.dryRun) {
+          yield* git.removeWorktree({ cwd: mainRoot, path: resolvedWt, force: false });
+          if (wt.branch !== null) {
+            yield* git.deleteLocalBranch({ cwd: mainRoot, refName: wt.branch }).pipe(Effect.ignore);
+          }
+        }
+        removed.push({ worktreePath: wt.path, branch: wt.branch });
+      }
+      return { removed, kept };
     }),
   });
 });

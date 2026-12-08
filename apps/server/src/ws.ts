@@ -278,6 +278,8 @@ import { assertCheckoutIdle } from "./git/sharedCheckoutGuard.ts";
 import { refreshPushedPullRequests } from "./git/refreshPushedPullRequests.ts";
 import { linkCreatedPullRequest } from "./git/linkCreatedPullRequest.ts";
 import * as ReviewService from "./review/ReviewService.ts";
+import * as CodeReviewService from "./review/CodeReviewService.ts";
+import * as WorktreeMcpService from "./mcp/WorktreeMcpService.ts";
 import * as ProjectEnrichmentService from "./project/ProjectEnrichmentService.ts";
 import * as ProjectService from "./project/ProjectService.ts";
 import { threadWorkspaceRoot } from "./project/threadWorkspaceRoot.ts";
@@ -309,6 +311,7 @@ import * as ProcessResourceMonitor from "./diagnostics/ProcessResourceMonitor.ts
 import * as ResourceTelemetry from "./resourceTelemetry/ResourceTelemetry.ts";
 import * as HostResources from "./resourceTelemetry/HostResources.ts";
 import * as UsageService from "./usage/UsageService.ts";
+import * as SpendLimitService from "./usage/SpendLimitService.ts";
 import * as TraceDiagnostics from "./diagnostics/TraceDiagnostics.ts";
 import * as TriageService from "./triage/TriageService.ts";
 import * as PullRequestService from "./pullRequest/PullRequestService.ts";
@@ -2018,6 +2021,7 @@ export const layerWsRpc = (
               Effect.orElseSucceed(() => null),
             );
       const usage = yield* UsageService.UsageService;
+      const spendLimits = yield* SpendLimitService.SpendLimitService;
       const usageLimitSources = yield* UsageLimitSources.UsageLimitSources;
       const worktreeSetupTracker = yield* WorktreeSetupTracker.WorktreeSetupTracker;
       const projectCloneTracker = yield* ProjectCloneTracker.ProjectCloneTracker;
@@ -2036,7 +2040,9 @@ export const layerWsRpc = (
       const remoteOpenTargets = yield* RemoteOpenTargets.RemoteOpenTargets;
       const directEndpoints = yield* DirectEndpoints.DirectEndpoints;
       const gitWorkflow = yield* GitWorkflowService.GitWorkflowService;
+      const worktreeMcp = yield* WorktreeMcpService.WorktreeMcpService;
       const review = yield* ReviewService.ReviewService;
+      const codeReview = yield* CodeReviewService.CodeReviewService;
       const vcsProvisioning = yield* VcsProvisioningService.VcsProvisioningService;
       const vcsStatusBroadcaster = yield* VcsStatusBroadcaster.VcsStatusBroadcaster;
       const terminalManager = yield* TerminalManager.TerminalManager;
@@ -3670,6 +3676,9 @@ export const layerWsRpc = (
           resourceTelemetry.readHistory(input),
         [WS_METHODS.serverGetUsageSummary]: (input) => usage.readSummary(input),
         [WS_METHODS.serverRefreshUsageRates]: (_input) => usage.refreshRates,
+        [WS_METHODS.usageGetThreadSpendStatus]: (input) => spendLimits.getThreadSpendStatus(input),
+        [WS_METHODS.usageExtendThreadSpendLimit]: (input) =>
+          spendLimits.extendSessionSpendLimit(input),
         [WS_METHODS.serverRetryResourceTelemetry]: (_input) => resourceTelemetry.retry,
         [WS_METHODS.serverCheckOtlpEndpoint]: (input) => otlpEndpointCheck.check(input),
         [WS_METHODS.serverListTextGeneratorModels]: (input) => textGenerators.listModels(input),
@@ -4205,6 +4214,8 @@ export const layerWsRpc = (
             Effect.andThen(gitWorkflow.preparePullRequestThread(input)),
             Effect.tap(() => refreshGitStatus(input.cwd)),
           ),
+        [WS_METHODS.gitMergeWorktreeBack]: (input) => worktreeMcp.mergeBackForThread(input),
+        [WS_METHODS.gitCleanupEmptyWorktrees]: (input) => worktreeMcp.cleanupEmptyForThread(input),
         [WS_METHODS.vcsListRefs]: (input) => gitWorkflow.listRefs(input),
         [WS_METHODS.vcsCreateWorktree]: (input) =>
           // A project that tracks repositories gets a task folder, as its new worktree threads do.
@@ -4272,6 +4283,9 @@ export const layerWsRpc = (
         [WS_METHODS.reviewGetBranchCommits]: (input) => review.getBranchCommits(input),
         [WS_METHODS.reviewGetDiffPreview]: (input) => review.getDiffPreview(input),
         [WS_METHODS.reviewGetDiffFileContents]: (input) => review.getDiffFileContents(input),
+        [WS_METHODS.reviewRunCodeReview]: (input) => codeReview.runCodeReview(input),
+        [WS_METHODS.reviewGenerateLocalGuide]: (input) => codeReview.generateLocalGuide(input),
+        [WS_METHODS.reviewRevertDiffHunk]: (input) => review.revertDiffHunk(input),
         [WS_METHODS.terminalOpen]: (input) =>
           prepareTerminalLaunch(input).pipe(
             Effect.flatMap((launch) =>
@@ -4714,6 +4728,8 @@ export const layer = Layer.unwrap(
     const threadIssues = yield* ThreadIssueService.ThreadIssueService;
     const issueTrackers = yield* IssueTrackerConnections.IssueTrackerConnections;
     const reviewGuides = yield* PullRequestReviewGuideService.PullRequestReviewGuideService;
+    const codeReview = yield* CodeReviewService.CodeReviewService;
+    const worktreeMcp = yield* WorktreeMcpService.WorktreeMcpService;
     const peerLinks = yield* PeerLinks.PeerLinks;
     const relayConnector = yield* RelayConnector.RelayConnector;
     const relayAccount = yield* RelayAccount.RelayAccount;
@@ -4857,6 +4873,12 @@ export const layer = Layer.unwrap(
                 Layer.succeed(
                   PullRequestReviewGuideService.PullRequestReviewGuideService,
                   reviewGuides,
+                ),
+              ),
+              Layer.provide(
+                Layer.merge(
+                  Layer.succeed(CodeReviewService.CodeReviewService, codeReview),
+                  Layer.succeed(WorktreeMcpService.WorktreeMcpService, worktreeMcp),
                 ),
               ),
               Layer.provide(

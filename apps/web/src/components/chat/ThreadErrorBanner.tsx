@@ -4,7 +4,7 @@ import {
   CHATGPT_WORKSPACE_ADMIN_REQUEST,
   CHATGPT_WORKSPACE_USAGE_LIMIT_CODE,
 } from "@t3tools/shared/usageLimits";
-import { msg, T, useGT } from "gt-react";
+import { msg, T, useGT, Var } from "gt-react";
 import { memo } from "react";
 import { m } from "../../i18n/messages";
 import { writeTextToClipboard } from "../../hooks/useCopyToClipboard";
@@ -84,10 +84,14 @@ export const ThreadErrorBanner = memo(function ThreadErrorBanner({
   onDismiss,
   errorClass,
   errorCode,
+  fallbackTargetLabel,
+  onSwitchFallbackAndRetry,
 }: {
   error: string | null;
   errorClass?: OrchestrationV2ProviderFailureClass | null;
   errorCode?: string | null;
+  fallbackTargetLabel?: string | null;
+  onSwitchFallbackAndRetry?: () => void;
   onDismiss?: () => void;
 }) {
   const gt = useGT();
@@ -119,8 +123,15 @@ export const ThreadErrorBanner = memo(function ThreadErrorBanner({
             <ExpandableText text={error} collapsedText={getThreadErrorBannerMessage(error)} />
           )}
         </AlertDescription>
-        {(chatGptLimit || onDismiss) && (
+        {(chatGptLimit || onDismiss || (fallbackTargetLabel && onSwitchFallbackAndRetry)) && (
           <AlertAction>
+            {fallbackTargetLabel && onSwitchFallbackAndRetry ? (
+              <Button variant="outline" size="sm" onClick={onSwitchFallbackAndRetry}>
+                <T>
+                  Switch to <Var>{fallbackTargetLabel}</Var> &amp; Retry
+                </T>
+              </Button>
+            ) : null}
             {workspaceLimit ? (
               <Button variant="default" size="sm" onClick={copyAdminRequest}>
                 <T>Copy request for admin</T>

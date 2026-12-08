@@ -1,6 +1,16 @@
 import * as Schema from "effect/Schema";
-import { GitRefName, NonBlankString, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import {
+  GitRefName,
+  IsoDateTime,
+  NonBlankString,
+  NonNegativeInt,
+  PositiveInt,
+  ProjectId,
+  TrimmedNonEmptyString,
+} from "./baseSchemas.ts";
 import { GitCommandError } from "./git.ts";
+import { ModelSelection } from "./modelSelection.ts";
+import { PullRequestReviewGuide } from "./pullRequestReviewGuide.ts";
 import { VcsError } from "./vcs.ts";
 
 // An object id or HEAD, never an option-looking ref, since it is passed to git as a revision.
@@ -128,3 +138,83 @@ export type ReviewDiffPreviewResult = typeof ReviewDiffPreviewResult.Type;
 
 export const ReviewDiffPreviewError = Schema.Union([VcsError, GitCommandError]);
 export type ReviewDiffPreviewError = typeof ReviewDiffPreviewError.Type;
+
+export const CodeReviewSeverity = Schema.Literals(["critical", "high", "medium", "low"]);
+export type CodeReviewSeverity = typeof CodeReviewSeverity.Type;
+
+export const CodeReviewFinding = Schema.Struct({
+  severity: CodeReviewSeverity,
+  path: Schema.NonEmptyString,
+  side: Schema.Literals(["new", "old"]),
+  startLine: PositiveInt,
+  endLine: PositiveInt,
+  title: TrimmedNonEmptyString,
+  reason: Schema.String,
+  evidence: Schema.String,
+  verified: Schema.Boolean,
+});
+export type CodeReviewFinding = typeof CodeReviewFinding.Type;
+
+export const CodeReviewSourceMode = Schema.Literals(["working-tree", "branch-range"]);
+export type CodeReviewSourceMode = typeof CodeReviewSourceMode.Type;
+
+export const RunCodeReviewInput = Schema.Struct({
+  cwd: NonBlankString,
+  mode: Schema.optional(CodeReviewSourceMode),
+  baseRef: Schema.optional(GitRefName),
+  headRef: Schema.optional(GitRefName),
+  verify: Schema.optional(Schema.Boolean),
+  projectId: Schema.optional(Schema.NullOr(ProjectId)),
+});
+export type RunCodeReviewInput = typeof RunCodeReviewInput.Type;
+
+export const RunCodeReviewResult = Schema.Struct({
+  cwd: NonBlankString,
+  mode: CodeReviewSourceMode,
+  generatedAt: IsoDateTime,
+  modelSelection: ModelSelection,
+  verifyPassRan: Schema.Boolean,
+  droppedUnverifiedCount: NonNegativeInt,
+  findings: Schema.Array(CodeReviewFinding),
+});
+export type RunCodeReviewResult = typeof RunCodeReviewResult.Type;
+
+export const GenerateLocalReviewGuideInput = Schema.Struct({
+  cwd: NonBlankString,
+  projectId: Schema.optional(Schema.NullOr(ProjectId)),
+  mode: Schema.optional(CodeReviewSourceMode),
+  baseRef: Schema.optional(GitRefName),
+  verify: Schema.optional(Schema.Boolean),
+});
+export type GenerateLocalReviewGuideInput = typeof GenerateLocalReviewGuideInput.Type;
+
+export const GenerateLocalReviewGuideResult = Schema.Struct({
+  guide: PullRequestReviewGuide,
+  sourceKind: CodeReviewSourceMode,
+  verifyPassRan: Schema.Boolean,
+  droppedAttentionCount: NonNegativeInt,
+});
+export type GenerateLocalReviewGuideResult = typeof GenerateLocalReviewGuideResult.Type;
+
+export const RevertDiffHunkInput = Schema.Struct({
+  cwd: NonBlankString,
+  path: Schema.NonEmptyString,
+  patch: Schema.NonEmptyString.check(Schema.isMaxLength(200_000)),
+});
+export type RevertDiffHunkInput = typeof RevertDiffHunkInput.Type;
+
+export const RevertDiffHunkResult = Schema.Struct({
+  reverted: Schema.Boolean,
+  path: Schema.NonEmptyString,
+});
+export type RevertDiffHunkResult = typeof RevertDiffHunkResult.Type;
+
+export class CodeReviewError extends Schema.TaggedError<CodeReviewError>()("CodeReviewError", {
+  operation: TrimmedNonEmptyString,
+  detail: TrimmedNonEmptyString,
+  cause: Schema.optional(Schema.Defect()),
+}) {
+  override get message(): string {
+    return `${this.operation}: ${this.detail}`;
+  }
+}

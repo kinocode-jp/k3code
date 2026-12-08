@@ -4710,7 +4710,8 @@ export const make = Effect.gen(function* () {
 
         const textGenerationSettings = yield* projectSettingsFor(input).pipe(
           Effect.flatMap(({ settings, projectId }) =>
-            settings.sourceControlWriterModelSelection === null
+            settings.sourceControlWriterModelSelection === null &&
+            settings.auxiliaryModelSelection === null
               ? Effect.succeed({
                   modelSelection: settings.textGenerationModelSelection,
                   projectId,

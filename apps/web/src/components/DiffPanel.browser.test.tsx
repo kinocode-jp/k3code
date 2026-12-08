@@ -65,6 +65,15 @@ vi.mock("~/state/review", () => ({
     branchCommits: () => state.commits,
     diffFilePatch: () => state.patch,
     diffFileContents: {},
+    runCodeReview: {},
+    generateLocalGuide: {},
+    revertDiffHunk: {},
+  },
+}));
+vi.mock("~/state/git", () => ({
+  gitEnvironment: {
+    mergeWorktreeBack: {},
+    cleanupEmptyWorktrees: {},
   },
 }));
 vi.mock("~/state/vcs", () => ({

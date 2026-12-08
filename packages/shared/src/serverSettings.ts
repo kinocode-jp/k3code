@@ -134,6 +134,19 @@ function isTextGenerationTargetUsable(
   );
 }
 
+export function resolveAuxiliaryModelSelection(
+  settings: ServerSettings,
+  providers: ReadonlyArray<ServerProvider> | undefined,
+  projectId: ProjectId | null,
+): ModelSelection {
+  const selection = settings.auxiliaryModelSelection;
+  return selection &&
+    resolveTextGenerationSelectionEnabled(settings, projectId, selection.instanceId) &&
+    isTextGenerationTargetUsable(settings, providers, selection.instanceId)
+    ? selection
+    : settings.textGenerationModelSelection;
+}
+
 export function resolveSourceControlWriterModelSelection(
   settings: ServerSettings,
   providers: ReadonlyArray<ServerProvider> | undefined,
@@ -144,7 +157,7 @@ export function resolveSourceControlWriterModelSelection(
     resolveTextGenerationSelectionEnabled(settings, projectId, selection.instanceId) &&
     isTextGenerationTargetUsable(settings, providers, selection.instanceId)
     ? selection
-    : settings.textGenerationModelSelection;
+    : resolveAuxiliaryModelSelection(settings, providers, projectId);
 }
 
 export function resolveReviewGuideModelSelection(
@@ -162,7 +175,7 @@ export function resolveReviewGuideModelSelection(
     : resolveSourceControlWriterModelSelection(settings, providers, projectId);
 }
 
-/** Transcript cleanup follows the text generation model unless its own usable model is set. */
+/** Transcript cleanup follows the auxiliary/text generation model unless its own usable model is set. */
 export function resolveSpeechPostProcessingModelSelection(
   settings: ServerSettings,
   providers?: ReadonlyArray<ServerProvider>,
@@ -172,7 +185,7 @@ export function resolveSpeechPostProcessingModelSelection(
     isModelSelectionProviderEnabled(settings, selection) &&
     isTextGenerationTargetUsable(settings, providers, selection.instanceId)
     ? selection
-    : settings.textGenerationModelSelection;
+    : resolveAuxiliaryModelSelection(settings, providers, null);
 }
 
 export interface PersistedServerObservabilitySettings {
@@ -783,4 +796,62 @@ export function modelPreferencesMigrationPatch(
           ...(providerModelPreferences === undefined ? {} : { providerModelPreferences }),
         },
       };
+}
+
+/**
+ * Picks the next healthy enabled provider target for manual 1-click error fallback.
+ * Prefers configured `providerFallbackChain`, falling back to any healthy alternate provider.
+ */
+export function selectManualFallbackTarget(input: {
+  readonly settings: Pick<
+    ServerSettings,
+    "providerFallbackChain" | "projectSettingsOverrides" | "providerInstances"
+  >;
+  readonly providers: ReadonlyArray<ServerProvider>;
+  readonly currentInstanceId: ProviderInstanceId;
+  readonly projectId: ProjectId | null;
+}): {
+  readonly selection: ModelSelection;
+  readonly label: string;
+  readonly fromChain: boolean;
+} | null {
+  const isProviderHealthy = (instanceId: ProviderInstanceId): ServerProvider | null => {
+    if (instanceId === input.currentInstanceId) return null;
+    if (!resolveProjectProviderInstanceEnabled(input.settings, input.projectId, instanceId)) {
+      return null;
+    }
+    const provider = input.providers.find((entry) => entry.instanceId === instanceId);
+    if (!provider || !provider.enabled || !provider.installed || !isProviderAvailable(provider)) {
+      return null;
+    }
+    return provider;
+  };
+
+  for (const candidate of input.settings.providerFallbackChain) {
+    const provider = isProviderHealthy(candidate.instanceId);
+    if (provider !== null) {
+      return {
+        selection: candidate,
+        label: provider.displayName ?? provider.driver,
+        fromChain: true,
+      };
+    }
+  }
+
+  for (const provider of input.providers) {
+    const healthy = isProviderHealthy(provider.instanceId);
+    if (healthy === null) continue;
+    const model =
+      healthy.models.find((entry) => entry.isDefault)?.slug ??
+      healthy.models[0]?.slug ??
+      DEFAULT_MODEL_BY_PROVIDER[healthy.driver];
+    if (!model) continue;
+    return {
+      selection: { instanceId: healthy.instanceId, model },
+      label: healthy.displayName ?? healthy.driver,
+      fromChain: false,
+    };
+  }
+
+  return null;
 }

@@ -4,8 +4,12 @@ import {
   OrchestratorMcpFailure,
   VcsListRefsInput,
   VcsListRefsResult,
+  WorktreeMcpCleanupEmptyInput,
+  WorktreeMcpCleanupEmptyResult,
   WorktreeMcpHandoffInput,
   WorktreeMcpHandoffResult,
+  WorktreeMcpMergeBackInput,
+  WorktreeMcpMergeBackResult,
   WorktreeMcpStatusResult,
   ThreadId,
 } from "@t3tools/contracts";
@@ -84,8 +88,42 @@ const WorktreeListTool = Tool.make("t3_worktree_list", {
 })
   .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false);
+const WorktreeMergeBackTool = Tool.make("t3_worktree_merge_back", {
+  description:
+    "Merge a committed child worktree branch back into its target/parent branch in the main checkout, aborting cleanly on conflicts and removing the ephemeral worktree on clean merge.",
+  parameters: WorktreeMcpMergeBackInput,
+  success: WorktreeMcpMergeBackResult,
+  failure: WorktreeToolFailure,
+  failureMode: "return",
+  dependencies,
+})
+  .annotate(Tool.Title, "Merge worktree back")
+  .annotate(Tool.Readonly, false)
+  .annotate(Tool.Destructive, true)
+  .annotate(Tool.Idempotent, false)
+  .annotate(Tool.OpenWorld, false)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+
+const WorktreeCleanupEmptyTool = Tool.make("t3_worktree_cleanup_empty", {
+  description:
+    "Safely remove idle secondary worktrees that have zero uncommitted changes and zero commits ahead of the main checkout branch.",
+  parameters: WorktreeMcpCleanupEmptyInput,
+  success: WorktreeMcpCleanupEmptyResult,
+  failure: WorktreeToolFailure,
+  failureMode: "return",
+  dependencies,
+})
+  .annotate(Tool.Title, "Clean up empty worktrees")
+  .annotate(Tool.Readonly, false)
+  .annotate(Tool.Destructive, true)
+  .annotate(Tool.Idempotent, true)
+  .annotate(Tool.OpenWorld, false)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+
 export const WorktreeToolkit = Toolkit.make(
   WorktreeHandoffTool,
   WorktreeStatusTool,
   WorktreeListTool,
+  WorktreeMergeBackTool,
+  WorktreeCleanupEmptyTool,
 );

@@ -2,8 +2,11 @@ import * as Schema from "effect/Schema";
 
 import {
   ForwardCompatibleArray,
+  IsoDateTime,
   NonBlankString,
   NonNegativeInt,
+  ProjectId,
+  ThreadId,
   TrimmedNonEmptyString,
 } from "./baseSchemas.ts";
 import { ProviderDriverKind, ProviderInstanceId } from "./providerInstance.ts";
@@ -197,5 +200,69 @@ export class UsageReadError extends Schema.TaggedError<UsageReadError>()("UsageR
 }) {
   override get message(): string {
     return `Usage read failed (${this.reason}): ${this.detail}`;
+  }
+}
+
+export const SPEND_LIMIT_REACHED_ERROR_CODE = "spend_limit_reached" as const;
+
+export const SpendLimitScope = Schema.Literals(["session", "day", "month"]);
+export type SpendLimitScope = typeof SpendLimitScope.Type;
+
+export const SpendLimitSource = Schema.Literals(["global", "project"]);
+export type SpendLimitSource = typeof SpendLimitSource.Type;
+
+export const SpendLimitWindowStatus = Schema.Struct({
+  scope: SpendLimitScope,
+  source: SpendLimitSource,
+  limitUsd: Schema.Number,
+  spentUsd: Schema.Number,
+  ratio: Schema.Number,
+  warning: Schema.Boolean,
+  exceeded: Schema.Boolean,
+});
+export type SpendLimitWindowStatus = typeof SpendLimitWindowStatus.Type;
+
+export const SpendLimitStatusLevel = Schema.Literals(["ok", "warning", "blocked"]);
+export type SpendLimitStatusLevel = typeof SpendLimitStatusLevel.Type;
+
+export const ThreadSpendStatusInput = Schema.Struct({
+  threadId: ThreadId,
+});
+export type ThreadSpendStatusInput = typeof ThreadSpendStatusInput.Type;
+
+export const ThreadSpendStatusResult = Schema.Struct({
+  threadId: ThreadId,
+  projectId: Schema.NullOr(ProjectId),
+  status: SpendLimitStatusLevel,
+  sessionSpentUsd: Schema.Number,
+  daySpentUsd: Schema.Number,
+  monthSpentUsd: Schema.Number,
+  extensionUsd: Schema.Number,
+  activeCaps: Schema.Array(SpendLimitWindowStatus),
+  canExtendSession: Schema.Boolean,
+  nextSessionCapUsd: Schema.NullOr(Schema.Number),
+  evaluatedAt: IsoDateTime,
+});
+export type ThreadSpendStatusResult = typeof ThreadSpendStatusResult.Type;
+
+export const ExtendThreadSpendLimitInput = Schema.Struct({
+  threadId: ThreadId,
+});
+export type ExtendThreadSpendLimitInput = typeof ExtendThreadSpendLimitInput.Type;
+
+export const ExtendThreadSpendLimitResult = Schema.Struct({
+  threadId: ThreadId,
+  addedUsd: Schema.Number,
+  status: ThreadSpendStatusResult,
+});
+export type ExtendThreadSpendLimitResult = typeof ExtendThreadSpendLimitResult.Type;
+
+export class SpendLimitError extends Schema.TaggedError<SpendLimitError>()("SpendLimitError", {
+  reason: Schema.Literals(["threadNotFound", "notExtendable", "failed"]),
+  detail: TrimmedNonEmptyString,
+  cause: Schema.optional(Schema.Defect()),
+}) {
+  override get message(): string {
+    return `Spend limit operation failed (${this.reason}): ${this.detail}`;
   }
 }

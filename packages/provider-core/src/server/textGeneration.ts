@@ -8,6 +8,7 @@ import type {
 } from "@t3tools/contracts";
 import type * as Duration from "effect/Duration";
 import type * as Effect from "effect/Effect";
+import type * as Schema from "effect/Schema";
 
 import type { TextGenerationPolicy } from "./textGenerationPolicy.ts";
 import type { ChangeProducer, ThreadTitleForkSource } from "./textGenerationPrompts.ts";
@@ -121,6 +122,14 @@ export interface TranscriptionPostProcessingResult {
   transcription: string;
 }
 
+export type TextGenerationOperation =
+  | "generateTranscriptionPostProcessing"
+  | "generateCommitMessage"
+  | "generatePrContent"
+  | "generateBranchName"
+  | "generateThreadTitle"
+  | "generateReviewGuide";
+
 export interface ProviderTextGeneration {
   readonly generateTranscriptionPostProcessing: (
     input: TranscriptionPostProcessingInput,
@@ -145,4 +154,16 @@ export interface ProviderTextGeneration {
   readonly generateReviewGuide: (
     input: ReviewGuideGenerationInput,
   ) => Effect.Effect<ReviewGuideGenerationResult, TextGenerationError>;
+
+  readonly generateStructured?: <
+    S extends Schema.Top & { readonly DecodingServices: never },
+  >(request: {
+    readonly operation: TextGenerationOperation;
+    readonly cwd: string;
+    readonly prompt: string;
+    readonly outputSchema: S;
+    readonly modelSelection: ModelSelection;
+    readonly projectId?: ProjectId | null | undefined;
+    readonly responseTimeout?: `${number} ${Duration.Unit}` | undefined;
+  }) => Effect.Effect<S["Type"], TextGenerationError>;
 }

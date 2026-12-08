@@ -12,7 +12,7 @@ import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScroll
 import { useAtomValue } from "@effect/atom-react";
 import { AsyncResult } from "effect/reactivity";
 import type { ComponentProps } from "react";
-import { View } from "react-native";
+import { TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts";
@@ -171,6 +171,50 @@ export function AutoSettleSettingsRows(props: {
           />
         </SettingsSection>
       ) : null}
+      <SettingsSection title={gt`Spend limits`}>
+        {(
+          [
+            ["perSessionUsd", gt`Per-session limit ($ USD)`],
+            ["perDayUsd", gt`Per-day limit ($ USD)`],
+            ["perMonthUsd", gt`Per-month limit ($ USD)`],
+          ] as const
+        ).map(([field, label], idx) => {
+          const val = referenceSettings.spendLimits?.[field];
+          return (
+            <View
+              key={field}
+              className={
+                idx > 0
+                  ? "flex-row items-center justify-between gap-3 border-t border-border-subtle px-4 py-3"
+                  : "flex-row items-center justify-between gap-3 px-4 py-3"
+              }
+            >
+              <Text className="flex-1 text-base text-foreground">{label}</Text>
+              <TextInput
+                key={`${field}:${val ?? ""}`}
+                keyboardType="decimal-pad"
+                defaultValue={val === null || val === undefined ? "" : String(val)}
+                placeholder={gt`Off`}
+                editable={!disabledFor("spendLimits")}
+                onEndEditing={(event) => {
+                  const trimmed = event.nativeEvent.text.trim();
+                  if (trimmed === "") {
+                    props.write({ spendLimits: { [field]: null } });
+                    return;
+                  }
+                  const parsed = Number(trimmed);
+                  if (Number.isFinite(parsed) && parsed > 0) {
+                    props.write({
+                      spendLimits: { [field]: Math.round(parsed * 100) / 100 },
+                    });
+                  }
+                }}
+                className="min-w-24 rounded-lg border border-border-subtle bg-surface px-2.5 py-1.5 text-right text-sm text-foreground"
+              />
+            </View>
+          );
+        })}
+      </SettingsSection>
       {!projectSelected ? (
         <MobileProviderFallbackSection
           displayTargets={displayTargets}
