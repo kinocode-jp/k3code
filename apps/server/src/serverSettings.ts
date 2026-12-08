@@ -670,6 +670,8 @@ function decodeSettingsFile(
             profile: "off",
             pauseWrites: true,
             allowedProjectIds: [],
+            mcpHubEnabled: false,
+            allowedMcpServers: [],
           },
         };
   return { settings, legacy: Exit.isSuccess(legacy) ? legacy.value : undefined, failure };

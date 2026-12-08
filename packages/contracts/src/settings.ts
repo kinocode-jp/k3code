@@ -1731,12 +1731,18 @@ export const ServerSettings = Schema.Struct({
     ),
     pauseWrites: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
     allowedProjectIds: Schema.Array(ProjectId).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
+    mcpHubEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+    allowedMcpServers: Schema.Array(McpServerName).pipe(
+      Schema.withDecodingDefault(Effect.succeed([])),
+    ),
   }).pipe(
     Schema.withDecodingDefault(
       Effect.succeed({
         profile: "standard" as const,
         pauseWrites: false,
         allowedProjectIds: [],
+        mcpHubEnabled: false,
+        allowedMcpServers: [],
       }),
     ),
   ),
@@ -2452,6 +2458,8 @@ export const ServerSettingsPatch = Schema.Struct({
       profile: Schema.optionalKey(Schema.Literals(["off", "readonly", "standard", "power"])),
       pauseWrites: Schema.optionalKey(Schema.Boolean),
       allowedProjectIds: Schema.optionalKey(Schema.Array(ProjectId)),
+      mcpHubEnabled: Schema.optionalKey(Schema.Boolean),
+      allowedMcpServers: Schema.optionalKey(Schema.Array(McpServerName)),
     }),
   ),
   backgroundActivity: Schema.optionalKey(

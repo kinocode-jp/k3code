@@ -83,6 +83,8 @@ describe("ExternalCodeSecurity", () => {
         profile: "standard" as const,
         pauseWrites: false,
         allowedProjectIds: [],
+        mcpHubEnabled: false,
+        allowedMcpServers: [],
       };
       const okRead = yield* assertProfileAllows(standardSettings, makeScope("read-only"), "read");
       expect(okRead.profile).toBe("readonly");

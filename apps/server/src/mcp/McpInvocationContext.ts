@@ -172,6 +172,8 @@ export interface McpInvocationScope {
   readonly workflows?: boolean;
   /** External Code MCP profile from server settings; `/mcp` reads it per request. */
   readonly externalCodeProfile?: ExternalCodeMcpProfile | undefined;
+  /** True while External Code MCP local stdio Hub is enabled; `/mcp` reads it per request. */
+  readonly externalMcpHubEnabled?: boolean | undefined;
   /**
    * The origin this `/mcp` request reached, e.g. a T3 Connect tunnel. Hosted clients cannot
    * see the URL they were configured with, so links they must fetch carry it. Unset in-process.
@@ -285,6 +287,19 @@ export const hiddenUnlessExternalCodeEnabled = (): boolean => {
     scope.thread === undefined &&
     scope.externalCodeProfile !== undefined &&
     scope.externalCodeProfile !== "off"
+  );
+};
+
+/** `McpSchema.EnabledWhen` for External stdio MCP Hub tools: outside clients only, while profile != off and hub enabled. */
+export const hiddenUnlessExternalMcpHubEnabled = (): boolean => {
+  const fiber = Fiber.getCurrent();
+  const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
+  return (
+    scope !== undefined &&
+    scope.thread === undefined &&
+    scope.externalCodeProfile !== undefined &&
+    scope.externalCodeProfile !== "off" &&
+    scope.externalMcpHubEnabled === true
   );
 };
 

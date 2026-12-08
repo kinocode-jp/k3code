@@ -1,6 +1,7 @@
 import {
   type EnvironmentId,
   type ExternalCodeMcpProfile,
+  type McpServerName,
   type ProjectId,
 } from "@t3tools/contracts";
 import { useGT } from "gt-react";
@@ -38,6 +39,17 @@ export function ExternalCodeMcpSection({
 
   const config = settings.externalCodeMcp;
   const allowedSet = new Set(config.allowedProjectIds);
+  const allowedMcpSet = new Set<string>(config.allowedMcpServers);
+  const stdioMcpServers = Object.entries(settings.mcpServers)
+    .filter(([, server]) => server.enabled && server.transport.type === "stdio")
+    .map(([name, server]) => ({
+      name: name as McpServerName,
+      command:
+        server.transport.type === "stdio"
+          ? [server.transport.command, ...server.transport.args].join(" ")
+          : "",
+    }))
+    .toSorted((a, b) => a.name.localeCompare(b.name));
 
   const profileLabels: Record<ExternalCodeMcpProfile, string> = {
     off: gt`Off`,
@@ -58,6 +70,8 @@ export function ExternalCodeMcpSection({
       readonly profile: ExternalCodeMcpProfile;
       readonly pauseWrites: boolean;
       readonly allowedProjectIds: ReadonlyArray<ProjectId>;
+      readonly mcpHubEnabled: boolean;
+      readonly allowedMcpServers: ReadonlyArray<McpServerName>;
     }>,
   ) => {
     updateSettings({
@@ -73,6 +87,13 @@ export function ExternalCodeMcpSection({
       ? config.allowedProjectIds.filter((id) => id !== projectId)
       : [...config.allowedProjectIds, projectId];
     updateExternalCode({ allowedProjectIds: next });
+  };
+
+  const toggleMcpServer = (serverName: McpServerName) => {
+    const next = allowedMcpSet.has(serverName)
+      ? config.allowedMcpServers.filter((name) => name !== serverName)
+      : [...config.allowedMcpServers, serverName];
+    updateExternalCode({ allowedMcpServers: next });
   };
 
   return (
@@ -167,6 +188,55 @@ export function ExternalCodeMcpSection({
           </div>
         )}
       </SettingsRow>
+      <SettingsRow
+        title={gt`Local stdio MCP Hub`}
+        description={gt`Expose selected local stdio MCP servers to external clients in catalog mode (search & call) without flooding the tool list.`}
+        control={
+          <Switch
+            checked={config.mcpHubEnabled}
+            disabled={!canEdit}
+            aria-label={gt`Local stdio MCP Hub`}
+            onCheckedChange={(checked) => updateExternalCode({ mcpHubEnabled: checked })}
+          />
+        }
+      />
+
+      {config.mcpHubEnabled ? (
+        <SettingsRow
+          title={gt`Allowed local stdio MCP servers`}
+          description={
+            config.allowedMcpServers.length === 0
+              ? gt`No local stdio MCP servers are allowed yet. Select servers below to expose them in catalog mode.`
+              : gt`${config.allowedMcpServers.length} local stdio MCP server(s) exposed to external clients.`
+          }
+        >
+          {stdioMcpServers.length === 0 ? (
+            <p className="text-xs text-muted-foreground">
+              {gt`No enabled local stdio MCP servers configured above.`}
+            </p>
+          ) : (
+            <div className="flex flex-col gap-2">
+              {stdioMcpServers.map((server) => {
+                const checked = allowedMcpSet.has(server.name);
+                return (
+                  <label
+                    key={server.name}
+                    className="flex cursor-pointer items-center gap-2.5 text-xs text-foreground"
+                  >
+                    <Checkbox
+                      checked={checked}
+                      disabled={!canEdit}
+                      onCheckedChange={() => toggleMcpServer(server.name)}
+                    />
+                    <span className="truncate font-medium">{server.name}</span>
+                    <span className="truncate text-muted-foreground">{server.command}</span>
+                  </label>
+                );
+              })}
+            </div>
+          )}
+        </SettingsRow>
+      ) : null}
     </SettingsSection>
   );
 }

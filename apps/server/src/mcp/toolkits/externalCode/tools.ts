@@ -8,6 +8,7 @@ import * as Schema from "effect/Schema";
 import { McpSchema, Tool, Toolkit } from "effect/ai";
 
 import * as ExternalCodeService from "../../../externalCode/ExternalCodeService.ts";
+import * as ExternalMcpHubService from "../../../externalCode/ExternalMcpHubService.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 
@@ -17,6 +18,13 @@ const dependencies = [
 ];
 
 const writeDependencies = [...dependencies, ThreadManagementService.ThreadManagementService];
+
+const hubDependencies = [
+  McpInvocationContext.McpInvocationContext,
+  ExternalMcpHubService.ExternalMcpHubService,
+];
+
+const hubWriteDependencies = [...hubDependencies, ThreadManagementService.ThreadManagementService];
 
 const OutputFormatSchema = Schema.Literals([
   "vitest-jest",
@@ -337,6 +345,99 @@ const RunCommandTool = Tool.make("ext_run_command", {
   .annotate(Tool.OpenWorld, false)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenUnlessExternalCodeEnabled);
 
+const McpListServersTool = Tool.make("ext_mcp_list_servers", {
+  description:
+    "List local stdio MCP servers explicitly allowed for external clients in K3 Code Settings → Tools (catalog mode).",
+  parameters: Schema.Struct({}),
+  success: Schema.Struct({
+    effectiveProfile: ExternalCodeMcpProfile,
+    pauseWrites: Schema.Boolean,
+    servers: Schema.Array(
+      Schema.Struct({
+        name: Schema.String,
+        command: Schema.String,
+        status: Schema.Literals(["idle", "running", "error"]),
+        cachedToolCount: Schema.Number,
+        lastError: Schema.optional(Schema.String),
+      }),
+    ),
+  }),
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies: hubDependencies,
+})
+  .annotate(Tool.Title, "List local stdio MCP servers")
+  .annotate(Tool.Readonly, true)
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, true)
+  .annotate(Tool.OpenWorld, false)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenUnlessExternalMcpHubEnabled);
+
+const McpSearchToolsTool = Tool.make("ext_mcp_search_tools", {
+  description:
+    "Search tools across allowed local stdio MCP servers by keyword or server name (catalog mode). Lazily connects and caches tool schemas.",
+  parameters: Schema.Struct({
+    query: Schema.optional(Schema.String),
+    server: Schema.optional(TrimmedNonEmptyString),
+    limit: Schema.optional(Schema.Number),
+    refresh: Schema.optional(Schema.Boolean),
+  }),
+  success: Schema.Struct({
+    tools: Schema.Array(
+      Schema.Struct({
+        server: Schema.String,
+        name: Schema.String,
+        description: Schema.optional(Schema.String),
+        inputSchema: Schema.optional(Schema.Unknown),
+      }),
+    ),
+    totalMatched: Schema.Number,
+    truncated: Schema.Boolean,
+    errors: Schema.Array(
+      Schema.Struct({
+        server: Schema.String,
+        error: Schema.String,
+      }),
+    ),
+  }),
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies: hubDependencies,
+})
+  .annotate(Tool.Title, "Search local stdio MCP tools")
+  .annotate(Tool.Readonly, true)
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, true)
+  .annotate(Tool.OpenWorld, false)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenUnlessExternalMcpHubEnabled);
+
+const McpCallToolTool = Tool.make("ext_mcp_call_tool", {
+  description:
+    "Invoke a tool on an allowed local stdio MCP server (catalog mode). Requires 'standard' or 'power' profile and Pause writes disabled; output is secret-redacted.",
+  parameters: Schema.Struct({
+    server: TrimmedNonEmptyString,
+    tool: TrimmedNonEmptyString,
+    arguments: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
+    timeoutMs: Schema.optional(Schema.Number),
+  }),
+  success: Schema.Struct({
+    server: Schema.String,
+    tool: Schema.String,
+    isError: Schema.Boolean,
+    output: Schema.String,
+    truncated: Schema.Boolean,
+  }),
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies: hubWriteDependencies,
+})
+  .annotate(Tool.Title, "Call local stdio MCP tool")
+  .annotate(Tool.Readonly, false)
+  .annotate(Tool.Destructive, true)
+  .annotate(Tool.Idempotent, false)
+  .annotate(Tool.OpenWorld, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenUnlessExternalMcpHubEnabled);
+
 export const ExternalCodeToolkit = Toolkit.make(
   WorkspaceSnapshotTool,
   FilesReadBatchTool,
@@ -346,4 +447,7 @@ export const ExternalCodeToolkit = Toolkit.make(
   FindReferencesTool,
   FilesPatchTool,
   RunCommandTool,
+  McpListServersTool,
+  McpSearchToolsTool,
+  McpCallToolTool,
 );

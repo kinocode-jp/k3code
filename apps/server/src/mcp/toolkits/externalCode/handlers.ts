@@ -1,6 +1,7 @@
 import * as Effect from "effect/Effect";
 
 import * as ExternalCodeService from "../../../externalCode/ExternalCodeService.ts";
+import * as ExternalMcpHubService from "../../../externalCode/ExternalMcpHubService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import { ExternalCodeToolkit } from "./tools.ts";
@@ -60,6 +61,27 @@ const handlers = {
       const scope = yield* McpInvocationContext.McpInvocationContext;
       const service = yield* ExternalCodeService.ExternalCodeService;
       return yield* service.runCommand(scope, input);
+    }),
+  ),
+  ext_mcp_list_servers: McpToolAccess.reads(() =>
+    Effect.gen(function* () {
+      const scope = yield* McpInvocationContext.McpInvocationContext;
+      const hub = yield* ExternalMcpHubService.ExternalMcpHubService;
+      return yield* hub.listServers(scope);
+    }),
+  ),
+  ext_mcp_search_tools: McpToolAccess.reads((input) =>
+    Effect.gen(function* () {
+      const scope = yield* McpInvocationContext.McpInvocationContext;
+      const hub = yield* ExternalMcpHubService.ExternalMcpHubService;
+      return yield* hub.searchTools(scope, input);
+    }),
+  ),
+  ext_mcp_call_tool: McpToolAccess.writes((input) =>
+    Effect.gen(function* () {
+      const scope = yield* McpInvocationContext.McpInvocationContext;
+      const hub = yield* ExternalMcpHubService.ExternalMcpHubService;
+      return yield* hub.callTool(scope, input);
     }),
   ),
 } satisfies McpToolAccess.Handlers<typeof ExternalCodeToolkit.tools>;
