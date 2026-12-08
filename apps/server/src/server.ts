@@ -183,6 +183,7 @@ import * as GitWorkflowService from "./git/GitWorkflowService.ts";
 import * as ReviewService from "./review/ReviewService.ts";
 import * as CodeReviewService from "./review/CodeReviewService.ts";
 import * as CodeStructureService from "./workspace/CodeStructureService.ts";
+import * as ExternalCodeService from "./externalCode/ExternalCodeService.ts";
 import * as ScratchpadService from "./mcp/ScratchpadService.ts";
 import * as WorktreeMcpService from "./mcp/WorktreeMcpService.ts";
 import * as SourceControlProviderRegistry from "./sourceControl/SourceControlProviderRegistry.ts";
@@ -1005,6 +1006,7 @@ const layerMakeRoutes = Layer.mergeAll(
       CodeReviewService.layer,
       ScratchpadService.layer,
       CodeStructureService.layer,
+      ExternalCodeService.layer,
       WorktreeMcpService.layer,
     ),
   ),

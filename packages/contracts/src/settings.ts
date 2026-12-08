@@ -1724,6 +1724,22 @@ export const ServerSettings = Schema.Struct({
   promptSuggestionsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   /** Beta: agents reach HTTP MCP servers T3 signed in to through T3, which adds the sign-in. */
   mcpGatewayEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  /** External MCP clients (e.g. Gemini Web / Claude Web) direct code-operations settings. */
+  externalCodeMcp: Schema.Struct({
+    profile: Schema.Literals(["off", "readonly", "standard", "power"]).pipe(
+      Schema.withDecodingDefault(Effect.succeed("standard" as const)),
+    ),
+    pauseWrites: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+    allowedProjectIds: Schema.Array(ProjectId).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
+  }).pipe(
+    Schema.withDecodingDefault(
+      Effect.succeed({
+        profile: "standard" as const,
+        pauseWrites: false,
+        allowedProjectIds: [],
+      }),
+    ),
+  ),
   sidebarAutoSettleKeepPullRequests: Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(false)),
   ),
@@ -1857,6 +1873,9 @@ export const ServerSettings = Schema.Struct({
   disabledSkills: DisabledSkills.pipe(Schema.withDecodingDefault(Effect.succeed([]))),
 });
 export type ServerSettings = typeof ServerSettings.Type;
+export const ExternalCodeMcpProfile = Schema.Literals(["off", "readonly", "standard", "power"]);
+export type ExternalCodeMcpProfile = typeof ExternalCodeMcpProfile.Type;
+export type ExternalCodeMcpSettings = ServerSettings["externalCodeMcp"];
 
 export const DEFAULT_SERVER_SETTINGS: ServerSettings = Schema.decodeSync(ServerSettings)({});
 
@@ -2428,6 +2447,13 @@ export const ServerSettingsPatch = Schema.Struct({
   workflowSkippedRunsKept: Schema.optionalKey(WorkflowSkippedRunsKept),
   promptSuggestionsEnabled: Schema.optionalKey(Schema.Boolean),
   mcpGatewayEnabled: Schema.optionalKey(Schema.Boolean),
+  externalCodeMcp: Schema.optionalKey(
+    Schema.Struct({
+      profile: Schema.optionalKey(Schema.Literals(["off", "readonly", "standard", "power"])),
+      pauseWrites: Schema.optionalKey(Schema.Boolean),
+      allowedProjectIds: Schema.optionalKey(Schema.Array(ProjectId)),
+    }),
+  ),
   backgroundActivity: Schema.optionalKey(
     Schema.Struct({
       schemaVersion: Schema.optionalKey(Schema.Literal(1)),

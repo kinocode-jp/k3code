@@ -126,6 +126,8 @@ import { ScratchpadToolkit } from "./toolkits/scratchpad/tools.ts";
 import * as ScratchpadHandlers from "./toolkits/scratchpad/handlers.ts";
 import { CodeStructureToolkit } from "./toolkits/codeStructure/tools.ts";
 import * as CodeStructureHandlers from "./toolkits/codeStructure/handlers.ts";
+import { ExternalCodeToolkit } from "./toolkits/externalCode/tools.ts";
+import * as ExternalCodeHandlers from "./toolkits/externalCode/handlers.ts";
 import { ReviewToolkit } from "./toolkits/review/tools.ts";
 import * as ReviewHandlers from "./toolkits/review/handlers.ts";
 import { MCP_HTTP_PATH } from "../httpCors.ts";
@@ -342,11 +344,13 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
       linkedEnvironments: settings.linkedEnvironmentsEnabled,
       agentFeedback: settings.agentFeedback.mode,
       workflows: settings.workflowsEnabled,
+      externalCodeProfile: settings.externalCodeMcp.profile,
     })),
     Effect.orElseSucceed(() => ({
       linkedEnvironments: false,
       agentFeedback: "off" as const,
       workflows: false,
+      externalCodeProfile: "off" as const,
     })),
   );
   const pullRequests = yield* Effect.serviceOption(PullRequestService.PullRequestService);
@@ -425,7 +429,8 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
     );
     if (asked === undefined) return invalidModeLimit;
     const limited = McpInvocationContext.withRuntimeModeCeiling(asked, runtimeModeCeiling);
-    const { linkedEnvironments, agentFeedback, workflows } = yield* settingsFlags;
+    const { linkedEnvironments, agentFeedback, workflows, externalCodeProfile } =
+      yield* settingsFlags;
     if (limited.client?.linked === true && !linkedEnvironments) return linkedEnvironmentsOff;
     const origin = Option.getOrUndefined(Option.map(requestUrl(request), (url) => url.origin));
     // A hung forge CLI must not hold the request past the client's connect timeout, and an
@@ -445,6 +450,7 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
       linkedEnvironments,
       agentFeedback,
       workflows,
+      externalCodeProfile,
       origin,
       ...(forge === undefined ? {} : { forge }),
       ...(toolExposure === undefined ? {} : { toolExposure }),
@@ -1474,6 +1480,11 @@ const layerCodeStructureToolkit = toolkitRegistration(
   CodeStructureHandlers.layer,
 );
 
+export const layerExternalCodeToolkit = toolkitRegistration(
+  ExternalCodeToolkit,
+  ExternalCodeHandlers.layer,
+);
+
 const layerReviewToolkit = toolkitRegistration(ReviewToolkit, ReviewHandlers.layer);
 
 const layerPreviewControlsRegistration = toolkitRegistration(
@@ -1864,7 +1875,7 @@ export const layerMilestoneEvents = Layer.effectDiscard(
 );
 
 export const layer = layerMcpTransport(
-  Layer.mergeAll(layerTools, layerToolSearch, layerMilestoneEvents).pipe(
+  Layer.mergeAll(layerTools, layerToolSearch, layerMilestoneEvents, layerExternalCodeToolkit).pipe(
     Layer.provide(ToolFailures.layer),
   ),
 );

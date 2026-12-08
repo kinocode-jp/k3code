@@ -2,6 +2,7 @@ import {
   type AgentFeedbackMode,
   type AuthMcpClientAccess,
   type EnvironmentId,
+  type ExternalCodeMcpProfile,
   McpCapabilityUnavailableError,
   OrchestratorMcpFailure,
   PreviewAutomationUnavailableError,
@@ -169,6 +170,8 @@ export interface McpInvocationScope {
   readonly runtimeModeCeiling?: RuntimeMode | undefined;
   /** True while Labs → Workflows is on here; `/mcp` reads it per request. Unset is off. */
   readonly workflows?: boolean;
+  /** External Code MCP profile from server settings; `/mcp` reads it per request. */
+  readonly externalCodeProfile?: ExternalCodeMcpProfile | undefined;
   /**
    * The origin this `/mcp` request reached, e.g. a T3 Connect tunnel. Hosted clients cannot
    * see the URL they were configured with, so links they must fetch carry it. Unset in-process.
@@ -271,6 +274,18 @@ export const hiddenUnlessWorkflowEvents = (): boolean => {
   const fiber = Fiber.getCurrent();
   const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
   return scope !== undefined && scope.thread === undefined && scope.workflows === true;
+};
+
+/** `McpSchema.EnabledWhen` for External Code MCP tools: outside clients only, while profile != off. */
+export const hiddenUnlessExternalCodeEnabled = (): boolean => {
+  const fiber = Fiber.getCurrent();
+  const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
+  return (
+    scope !== undefined &&
+    scope.thread === undefined &&
+    scope.externalCodeProfile !== undefined &&
+    scope.externalCodeProfile !== "off"
+  );
 };
 
 /** `McpSchema.EnabledWhen` for tools that act on the thread's forge, hidden where it has none. */

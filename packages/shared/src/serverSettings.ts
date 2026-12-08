@@ -456,6 +456,7 @@ export function applyServerSettingsPatch(
     usagePriceOverrides: usagePriceOverridesPatch,
     usageModelAliases: usageModelAliasesPatch,
     mcpServers: mcpServersPatch,
+    externalCodeMcp: externalCodeMcpPatch,
     // Entry replacement: deepMerge would keep keys the client meant to clear.
     projectSettingsOverrides: projectSettingsOverridesPatch,
     projectAgentBrowserAccessOverrides: _legacyBrowserAccess,
@@ -555,6 +556,14 @@ export function applyServerSettingsPatch(
     ...next,
     favorites,
     providerModelPreferences: nextModelPreferences,
+    ...(externalCodeMcpPatch === undefined
+      ? {}
+      : {
+          externalCodeMcp: {
+            ...current.externalCodeMcp,
+            ...externalCodeMcpPatch,
+          },
+        }),
     ...(worktreeCleanupPatch === undefined
       ? {}
       : {

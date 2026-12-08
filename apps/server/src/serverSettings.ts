@@ -666,6 +666,11 @@ function decodeSettingsFile(
           defaultRuntimeMode: "approval-required",
           sidebarAutoSettleAfterDays: null,
           sidebarAutoSettleOnMerge: false,
+          externalCodeMcp: {
+            profile: "off",
+            pauseWrites: true,
+            allowedProjectIds: [],
+          },
         };
   return { settings, legacy: Exit.isSuccess(legacy) ? legacy.value : undefined, failure };
 }
