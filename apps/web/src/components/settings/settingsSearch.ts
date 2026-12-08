@@ -1284,6 +1284,17 @@ const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "external-code-mcp",
+    title: msg("External Code MCP"),
+    to: "/settings/tools",
+    scope: "environment",
+    mcpGatewayOnly: true,
+    searchTerms: [
+      msg("external code mcp profile readonly standard power pause writes allowed projects"),
+      msg("local stdio mcp hub allowed servers catalog external clients"),
+    ],
+  },
+  {
     id: "bots",
     title: msg("Bots"),
     to: "/settings/bots",

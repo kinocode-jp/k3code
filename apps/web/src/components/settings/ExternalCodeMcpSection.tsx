@@ -12,6 +12,7 @@ import { Badge } from "../ui/badge";
 import { Checkbox } from "../ui/checkbox";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Switch } from "../ui/switch";
+import { useSearchableSetting } from "./settingsSearch";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
 import { useScopedSettings, useUpdateScopedSettings } from "./useScopedSettings";
 
@@ -25,13 +26,18 @@ const PROFILE_OPTIONS: ReadonlyArray<ExternalCodeMcpProfile> = [
 export function ExternalCodeMcpSection({
   environmentId,
   canEdit,
+  lockedReason,
   disabledReason,
 }: {
   readonly environmentId: EnvironmentId;
   readonly canEdit: boolean;
+  readonly lockedReason?: string | undefined;
   readonly disabledReason: string | undefined;
 }) {
   const gt = useGT();
+  const searchableSetting = useSearchableSetting();
+  const effectiveCanEdit = canEdit && lockedReason === undefined;
+  const effectiveDisabledReason = lockedReason ?? disabledReason;
   const settings = useScopedSettings();
   const updateSettings = useUpdateScopedSettings();
   const allProjects = useProjects();
@@ -98,10 +104,14 @@ export function ExternalCodeMcpSection({
 
   return (
     <SettingsSection
-      id="external-code-mcp"
+      {...searchableSetting("external-code-mcp")}
       title={gt`External Code MCP`}
       headerAction={
-        config.pauseWrites ? (
+        lockedReason ? (
+          <Badge variant="outline" size="sm">
+            {lockedReason}
+          </Badge>
+        ) : config.pauseWrites ? (
           <Badge variant="warning" size="sm">
             <ShieldAlertIcon aria-hidden />
             {gt`Writes paused`}
@@ -111,11 +121,11 @@ export function ExternalCodeMcpSection({
     >
       <SettingsRow
         title={gt`Access profile`}
-        description={disabledReason ?? profileDescription[config.profile]}
+        description={effectiveDisabledReason ?? profileDescription[config.profile]}
         control={
           <Select
             value={config.profile}
-            disabled={!canEdit}
+            disabled={!effectiveCanEdit}
             onValueChange={(value) => {
               if (
                 value === "off" ||
@@ -147,7 +157,7 @@ export function ExternalCodeMcpSection({
         control={
           <Switch
             checked={config.pauseWrites}
-            disabled={!canEdit}
+            disabled={!effectiveCanEdit}
             aria-label={gt`Pause writes`}
             onCheckedChange={(checked) => updateExternalCode({ pauseWrites: checked })}
           />
@@ -177,7 +187,7 @@ export function ExternalCodeMcpSection({
                 >
                   <Checkbox
                     checked={checked}
-                    disabled={!canEdit}
+                    disabled={!effectiveCanEdit}
                     onCheckedChange={() => toggleProject(project.id)}
                   />
                   <span className="truncate font-medium">{project.title}</span>
@@ -194,7 +204,7 @@ export function ExternalCodeMcpSection({
         control={
           <Switch
             checked={config.mcpHubEnabled}
-            disabled={!canEdit}
+            disabled={!effectiveCanEdit}
             aria-label={gt`Local stdio MCP Hub`}
             onCheckedChange={(checked) => updateExternalCode({ mcpHubEnabled: checked })}
           />
@@ -225,7 +235,7 @@ export function ExternalCodeMcpSection({
                   >
                     <Checkbox
                       checked={checked}
-                      disabled={!canEdit}
+                      disabled={!effectiveCanEdit}
                       onCheckedChange={() => toggleMcpServer(server.name)}
                     />
                     <span className="truncate font-medium">{server.name}</span>

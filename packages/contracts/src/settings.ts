@@ -1727,7 +1727,7 @@ export const ServerSettings = Schema.Struct({
   /** External MCP clients (e.g. Gemini Web / Claude Web) direct code-operations settings. */
   externalCodeMcp: Schema.Struct({
     profile: Schema.Literals(["off", "readonly", "standard", "power"]).pipe(
-      Schema.withDecodingDefault(Effect.succeed("standard" as const)),
+      Schema.withDecodingDefault(Effect.succeed("off" as const)),
     ),
     pauseWrites: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
     allowedProjectIds: Schema.Array(ProjectId).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
@@ -1738,7 +1738,7 @@ export const ServerSettings = Schema.Struct({
   }).pipe(
     Schema.withDecodingDefault(
       Effect.succeed({
-        profile: "standard" as const,
+        profile: "off" as const,
         pauseWrites: false,
         allowedProjectIds: [],
         mcpHubEnabled: false,
@@ -2570,6 +2570,7 @@ export function requiredScopesForServerSettingsPatch(
   let changesSettings = false;
   let changesAccess = false;
   let changesRelay = false;
+  let changesExternalCodeMcp = false;
   // Turning the trim on starts deleting history without waiting out the 30 days, so a settings
   // write alone must not be able to do it. Turning it off deletes nothing.
   const threadHistoryAfterDays = patch.storageCleanup?.threadHistoryAfterDays;
@@ -2578,6 +2579,12 @@ export function requiredScopesForServerSettingsPatch(
     if (value === undefined) continue;
     if (key === "relay") {
       changesRelay = true;
+    } else if (key === "externalCodeMcp") {
+      // Enabling direct external code tools or stdio MCP Hub grants write/command/provider authority.
+      changesSettings = true;
+      changesProviders = true;
+      changesAccess = true;
+      changesExternalCodeMcp = true;
     } else if (key === "requireConnectDeviceApproval" || key === "enablePreviewTunnel") {
       changesAccess = true;
     } else if (
@@ -2617,7 +2624,9 @@ export function requiredScopesForServerSettingsPatch(
     ...(changesProviders ? [AuthProvidersManageScope] : []),
     ...(changesAccess ? [AuthAccessWriteScope] : []),
     // Saving a script is choosing a command for the host to run, wherever the patch carries it.
-    ...(carriesProjectScripts(patch) ? [AuthOrchestrationOperateScope] : []),
+    ...(carriesProjectScripts(patch) || changesExternalCodeMcp
+      ? [AuthOrchestrationOperateScope]
+      : []),
     ...(changesThreadHistoryTrim ? [AuthEnvironmentMaintainScope] : []),
     // The relay opens this host to devices elsewhere, as linking T3 Connect does.
     ...(changesRelay ? [AuthRelayConfigureScope] : []),

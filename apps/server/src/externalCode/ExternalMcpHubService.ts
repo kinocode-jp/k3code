@@ -18,6 +18,7 @@ import {
   type ExternalMcpStdioError,
   type ExternalMcpToolDescriptor,
   stdioTransportFingerprint,
+  truncateUtf8ToBytes,
 } from "./ExternalMcpStdioClient.ts";
 
 const DEFAULT_SEARCH_LIMIT = 20;
@@ -166,7 +167,7 @@ function formatCallOutput(
   if (Buffer.byteLength(redacted, "utf8") <= MAX_CALL_OUTPUT_BYTES) {
     return { output: redacted, truncated: false };
   }
-  const truncatedText = `${Buffer.from(redacted, "utf8").subarray(0, MAX_CALL_OUTPUT_BYTES).toString("utf8")}\n...[truncated]`;
+  const truncatedText = `${truncateUtf8ToBytes(redacted, MAX_CALL_OUTPUT_BYTES)}\n...[truncated]`;
   return { output: truncatedText, truncated: true };
 }
 
@@ -306,7 +307,13 @@ const make = Effect.gen(function* () {
     scope: McpInvocationContext.McpInvocationScope,
     input: ExternalMcpHubSearchToolsInput,
   ): Effect.fn.Return<ExternalMcpHubSearchToolsResult, OrchestratorMcpFailure> {
-    const { allowed } = yield* assertHubAccess(scope, "read");
+    const { access, allowed } = yield* assertHubAccess(scope, "read");
+    const canSpawnServers =
+      scope.client?.access !== "read-only" &&
+      scope.client?.linked !== true &&
+      access.profile !== "readonly" &&
+      access.allowExec &&
+      !access.pauseWrites;
     const targets =
       input.server !== undefined && input.server.trim().length > 0
         ? allowed.filter((s) => s.name === input.server!.trim())
@@ -341,6 +348,13 @@ const make = Effect.gen(function* () {
           : undefined;
 
       if (tools === undefined) {
+        if (!canSpawnServers) {
+          errors.push({
+            server: server.name,
+            error: `Starting uncached local stdio MCP server '${server.name}' requires write/exec access (non-read-only, unpaused session).`,
+          });
+          continue;
+        }
         const fetched = yield* ensureClient(server).pipe(
           Effect.flatMap((client) => client.listTools()),
           Effect.tap((list) =>

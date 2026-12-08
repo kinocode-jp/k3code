@@ -6,10 +6,11 @@ import {
   type ExternalCodeMcpProfile,
   type ExternalCodeMcpSettings,
   OrchestratorMcpFailure,
+  type RuntimeMode,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 
-import type * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
+import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 
 // NTFS reaches .git through trailing dots/spaces, stream suffixes and GIT~1.
 const isGitMetadataSegment = (segment: string): boolean => {
@@ -103,20 +104,75 @@ export function isSensitiveRelativePath(relativePath: string): boolean {
   return false;
 }
 
+const PROFILE_RANK: Record<ExternalCodeMcpProfile, number> = {
+  off: 0,
+  readonly: 1,
+  standard: 2,
+  power: 3,
+};
+
+const RUNTIME_RANK: Record<RuntimeMode, number> = {
+  "approval-required": 0,
+  "auto-accept-edits": 1,
+  auto: 2,
+  "full-access": 3,
+};
+
+const clampProfile = (
+  configured: ExternalCodeMcpProfile,
+  ceiling: ExternalCodeMcpProfile,
+): ExternalCodeMcpProfile =>
+  PROFILE_RANK[configured] <= PROFILE_RANK[ceiling] ? configured : ceiling;
+
 export function resolveEffectiveProfile(
   settings: ExternalCodeMcpSettings,
   scope: McpInvocationContext.McpInvocationScope,
 ): {
   readonly profile: ExternalCodeMcpProfile;
   readonly pauseWrites: boolean;
+  readonly allowExec: boolean;
 } {
   if (settings.profile === "off") {
-    return { profile: "off", pauseWrites: settings.pauseWrites };
+    return { profile: "off", pauseWrites: settings.pauseWrites, allowExec: false };
   }
-  if (scope.client?.access === "read-only") {
-    return { profile: "readonly", pauseWrites: settings.pauseWrites };
+  const limits = McpInvocationContext.clientModeCeiling(scope.client);
+  const cappedRuntime =
+    scope.runtimeModeCeiling !== undefined &&
+    RUNTIME_RANK[scope.runtimeModeCeiling] < RUNTIME_RANK[limits.runtimeMode]
+      ? scope.runtimeModeCeiling
+      : limits.runtimeMode;
+
+  if (
+    scope.client?.access === "read-only" ||
+    scope.client?.linked === true ||
+    limits.interactionMode === "plan" ||
+    cappedRuntime === "approval-required"
+  ) {
+    return {
+      profile: clampProfile(settings.profile, "readonly"),
+      pauseWrites: settings.pauseWrites,
+      allowExec: false,
+    };
   }
-  return { profile: settings.profile, pauseWrites: settings.pauseWrites };
+  if (cappedRuntime === "auto-accept-edits") {
+    return {
+      profile: clampProfile(settings.profile, "standard"),
+      pauseWrites: settings.pauseWrites,
+      allowExec: false,
+    };
+  }
+  if (cappedRuntime === "auto") {
+    return {
+      profile: clampProfile(settings.profile, "standard"),
+      pauseWrites: settings.pauseWrites,
+      allowExec: true,
+    };
+  }
+  return {
+    profile: settings.profile,
+    pauseWrites: settings.pauseWrites,
+    allowExec: true,
+  };
 }
 
 export function assertProfileAllows(
@@ -124,7 +180,11 @@ export function assertProfileAllows(
   scope: McpInvocationContext.McpInvocationScope,
   required: "read" | "write" | "exec",
 ): Effect.Effect<
-  { readonly profile: ExternalCodeMcpProfile; readonly pauseWrites: boolean },
+  {
+    readonly profile: ExternalCodeMcpProfile;
+    readonly pauseWrites: boolean;
+    readonly allowExec: boolean;
+  },
   OrchestratorMcpFailure
 > {
   const resolved = resolveEffectiveProfile(settings, scope);
@@ -153,7 +213,16 @@ export function assertProfileAllows(
       new OrchestratorMcpFailure({
         code: "capability_denied",
         message:
-          "This operation requires 'standard' or 'power' profile (and a non-read-only MCP client session).",
+          "This operation requires 'standard' or 'power' profile (and write-capable non-plan MCP session limits).",
+      }),
+    );
+  }
+  if (required === "exec" && !resolved.allowExec) {
+    return Effect.fail(
+      new OrchestratorMcpFailure({
+        code: "capability_denied",
+        message:
+          "Command and external tool execution require at least 'auto' MCP session/policy access.",
       }),
     );
   }
@@ -166,21 +235,6 @@ const isWithinRealRoot = (realRoot: string, realCandidate: string): boolean => {
     rel === "" ||
     (rel !== ".." && !rel.startsWith(`..${NodePath.sep}`) && !NodePath.isAbsolute(rel))
   );
-};
-
-const findExistingAncestorRealPath = async (targetPath: string): Promise<string> => {
-  let current = targetPath;
-  while (true) {
-    try {
-      return await NodeFSP.realpath(current);
-    } catch (error) {
-      const code = (error as NodeJS.ErrnoException).code;
-      if (code !== "ENOENT" && code !== "ENOTDIR") throw error;
-      const parent = NodePath.dirname(current);
-      if (parent === current) return current;
-      current = parent;
-    }
-  }
 };
 
 export interface SafePathResolution {
@@ -241,55 +295,93 @@ export const resolveSafeWorkspacePath = Effect.fn("ExternalCodeSecurity.resolveS
       });
     }
 
-    const realTargetOrAncestor = yield* Effect.tryPromise({
-      try: async () => {
-        try {
-          return await NodeFSP.realpath(candidate);
-        } catch (error) {
-          const code = (error as NodeJS.ErrnoException).code;
-          if (input.allowMissing && (code === "ENOENT" || code === "ENOTDIR")) {
-            return await findExistingAncestorRealPath(candidate);
+    const segments = normalizedRelative.split("/").filter((segment) => segment.length > 0);
+    const resolvedSegments: Array<string> = [];
+    for (let depth = 1; depth <= segments.length; depth += 1) {
+      const prefix = NodePath.join(realWorkspaceRoot, ...segments.slice(0, depth));
+      const step = yield* Effect.tryPromise({
+        try: async () => {
+          try {
+            const realPrefix = await NodeFSP.realpath(prefix);
+            return { kind: "resolved" as const, realPrefix };
+          } catch (error) {
+            const code = (error as NodeJS.ErrnoException).code;
+            const exists = await NodeFSP.lstat(prefix).then(
+              () => true,
+              () => false,
+            );
+            if (exists) {
+              return { kind: "dangling_symlink" as const };
+            }
+            if (input.allowMissing && (code === "ENOENT" || code === "ENOTDIR")) {
+              return { kind: "missing" as const };
+            }
+            return { kind: "not_found" as const };
           }
-          throw error;
-        }
-      },
-      catch: () =>
-        new OrchestratorMcpFailure({
+        },
+        catch: () =>
+          new OrchestratorMcpFailure({
+            code: "invalid_request",
+            message: `Path '${normalizedRelative}' could not be resolved.`,
+          }),
+      });
+      if (step.kind === "dangling_symlink") {
+        return yield* new OrchestratorMcpFailure({
+          code: "capability_denied",
+          message: `Path '${normalizedRelative}' resolves through a dangling symbolic link.`,
+        });
+      }
+      if (step.kind === "not_found") {
+        return yield* new OrchestratorMcpFailure({
           code: "invalid_request",
           message: `Path '${normalizedRelative}' does not exist.`,
-        }),
-    });
-
-    if (!isWithinRealRoot(realWorkspaceRoot, realTargetOrAncestor)) {
-      return yield* new OrchestratorMcpFailure({
-        code: "capability_denied",
-        message: `Path '${normalizedRelative}' resolves outside the project workspace root.`,
-      });
+        });
+      }
+      if (step.kind === "missing") {
+        break;
+      }
+      if (!isWithinRealRoot(realWorkspaceRoot, step.realPrefix)) {
+        return yield* new OrchestratorMcpFailure({
+          code: "capability_denied",
+          message: `Path '${normalizedRelative}' resolves outside the project workspace root.`,
+        });
+      }
+      const realRelative = NodePath.relative(realWorkspaceRoot, step.realPrefix).replace(
+        /\\/gu,
+        "/",
+      );
+      if (realRelative.length > 0 && isSensitiveRelativePath(realRelative)) {
+        return yield* new OrchestratorMcpFailure({
+          code: "capability_denied",
+          message: `Access to sensitive path '${normalizedRelative}' is blocked by security policy.`,
+        });
+      }
+      if (yield* input.isServerInternalPath(step.realPrefix)) {
+        return yield* new OrchestratorMcpFailure({
+          code: "capability_denied",
+          message: `Access to server-internal path '${normalizedRelative}' is blocked.`,
+        });
+      }
+      resolvedSegments.push(step.realPrefix);
     }
 
-    const realRelative = NodePath.relative(realWorkspaceRoot, realTargetOrAncestor).replace(
-      /\\/gu,
-      "/",
-    );
-    if (realRelative.length > 0 && isSensitiveRelativePath(realRelative)) {
-      return yield* new OrchestratorMcpFailure({
-        code: "capability_denied",
-        message: `Access to sensitive path '${normalizedRelative}' is blocked by security policy.`,
-      });
-    }
-
-    if (
-      (yield* input.isServerInternalPath(candidate)) ||
-      (yield* input.isServerInternalPath(realTargetOrAncestor))
-    ) {
+    if (yield* input.isServerInternalPath(candidate)) {
       return yield* new OrchestratorMcpFailure({
         code: "capability_denied",
         message: `Access to server-internal path '${normalizedRelative}' is blocked.`,
       });
     }
 
+    const lastReal = resolvedSegments.at(-1);
+    const resolvedAbsolutePath =
+      lastReal !== undefined && resolvedSegments.length === segments.length
+        ? lastReal
+        : lastReal !== undefined
+          ? NodePath.join(lastReal, ...segments.slice(resolvedSegments.length))
+          : NodePath.join(realWorkspaceRoot, ...segments);
+
     return {
-      absolutePath: candidate,
+      absolutePath: resolvedAbsolutePath,
       relativePath: normalizedRelative,
       realWorkspaceRoot,
     };
@@ -372,7 +464,6 @@ const STANDARD_CARGO_SUBCOMMANDS = new Set(["test", "check", "clippy", "fmt", "m
 const STANDARD_PKG_MANAGER_SUBCOMMANDS = new Set([
   "test",
   "run",
-  "exec",
   "vitest",
   "jest",
   "tsc",
@@ -382,6 +473,17 @@ const STANDARD_PKG_MANAGER_SUBCOMMANDS = new Set([
   "build",
   "format",
   "fmt",
+]);
+const STANDARD_GIT_READONLY_BRANCH_FLAGS = new Set([
+  "-a",
+  "--all",
+  "-r",
+  "--remotes",
+  "-v",
+  "-vv",
+  "--verbose",
+  "--list",
+  "--show-current",
 ]);
 const STANDARD_PYTHON_MODULES = new Set([
   "pytest",
@@ -467,6 +569,16 @@ export function validateExternalCommand(input: {
     );
   }
 
+  if (trimmedCommand.includes("/") || trimmedCommand.includes("\\")) {
+    return Effect.fail(
+      new OrchestratorMcpFailure({
+        code: "capability_denied",
+        message:
+          "Commands with directory paths are not allowed in 'standard' profile; use a bare command resolved from PATH.",
+      }),
+    );
+  }
+
   const base = normalizeCommandBase(trimmedCommand);
   if (!STANDARD_ALLOWED_COMMANDS.has(base)) {
     return Effect.fail(
@@ -490,13 +602,17 @@ export function validateExternalCommand(input: {
           arg.startsWith("--work-tree") ||
           arg.startsWith("--exec-path") ||
           arg.startsWith("--upload-pack") ||
-          arg.startsWith("--receive-pack"),
+          arg.startsWith("--receive-pack") ||
+          arg === "--output" ||
+          arg.startsWith("--output=") ||
+          arg === "--ext-diff",
       )
     ) {
       return Effect.fail(
         new OrchestratorMcpFailure({
           code: "capability_denied",
-          message: "Git configuration or path overrides are not allowed in 'standard' profile.",
+          message:
+            "Git configuration, output, or path overrides are not allowed in 'standard' profile.",
         }),
       );
     }
@@ -505,6 +621,20 @@ export function validateExternalCommand(input: {
         new OrchestratorMcpFailure({
           code: "capability_denied",
           message: `Only read-only git subcommands (${[...STANDARD_GIT_SUBCOMMANDS].join(", ")}) are allowed in 'standard' profile.`,
+        }),
+      );
+    }
+    if (
+      firstArg === "branch" &&
+      input.args
+        .slice(1)
+        .some((arg) => !STANDARD_GIT_READONLY_BRANCH_FLAGS.has(arg.trim().toLowerCase()))
+    ) {
+      return Effect.fail(
+        new OrchestratorMcpFailure({
+          code: "capability_denied",
+          message:
+            "In 'standard' profile, 'git branch' only allows read-only listing flags (--show-current, --list, -a, -r, -v).",
         }),
       );
     }

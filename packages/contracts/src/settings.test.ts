@@ -2,7 +2,13 @@ import { describe, expect, it } from "vite-plus/test";
 import * as Schema from "effect/Schema";
 
 import { DEFAULT_READ_ALOUD_SETTINGS } from "./readAloud.ts";
-import { AuthEnvironmentMaintainScope, AuthSettingsWriteScope } from "./auth.ts";
+import {
+  AuthAccessWriteScope,
+  AuthEnvironmentMaintainScope,
+  AuthOrchestrationOperateScope,
+  AuthProvidersManageScope,
+  AuthSettingsWriteScope,
+} from "./auth.ts";
 import { type CommandId, ProjectId } from "./baseSchemas.ts";
 import {
   ProviderDriverKind,
@@ -392,6 +398,20 @@ describe("thread history trim settings authorization", () => {
   it("keeps other storage cleanup settings on settings write", () => {
     expect(requiredScopesForServerSettingsPatch({ storageCleanup: { logsAfterDays: 7 } })).toEqual([
       AuthSettingsWriteScope,
+    ]);
+  });
+
+  it("defaults externalCodeMcp to off and requires elevated scopes to change externalCodeMcp", () => {
+    expect(DEFAULT_SERVER_SETTINGS.externalCodeMcp.profile).toBe("off");
+    expect(
+      requiredScopesForServerSettingsPatch({
+        externalCodeMcp: { profile: "standard" },
+      }),
+    ).toEqual([
+      AuthSettingsWriteScope,
+      AuthProvidersManageScope,
+      AuthAccessWriteScope,
+      AuthOrchestrationOperateScope,
     ]);
   });
 });

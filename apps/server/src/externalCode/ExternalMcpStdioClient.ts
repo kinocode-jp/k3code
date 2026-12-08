@@ -1,10 +1,17 @@
 // @effect-diagnostics nodeBuiltinImport:off globalJsonInEffect:off globalTimers:off
 import * as NodeChildProcess from "node:child_process";
 
-import type { McpServerVariable, McpStdioTransport } from "@t3tools/contracts";
+import {
+  McpServerName,
+  type McpServerVariable,
+  type McpStdioTransport,
+  type ResolvedMcpServer,
+} from "@t3tools/contracts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
+import { expandEnvironmentReferences } from "../mcp/mcpEnvironmentReferences.ts";
 import { redactSensitiveOutput } from "./ExternalCodeSecurity.ts";
 
 export class ExternalMcpStdioError extends Schema.TaggedError<ExternalMcpStdioError>()(
@@ -30,8 +37,15 @@ const INITIALIZE_TIMEOUT_MS = 15_000;
 const LIST_TOOLS_TIMEOUT_MS = 15_000;
 const MAX_LIST_PAGES = 10;
 const MAX_STDERR_BYTES = 4096;
+const MAX_STDOUT_BUFFER_BYTES = 8 * 1024 * 1024;
+const CLOSE_GRACE_MS = 1500;
 
-const ENV_REF_RE = /^\$\{(?:env:)?([A-Za-z_][A-Za-z0-9_]*)\}$/;
+export function truncateUtf8ToBytes(text: string, maxBytes: number): string {
+  const bytes = Buffer.from(text, "utf8");
+  if (bytes.byteLength <= maxBytes) return text;
+  // { stream: true } omits an incomplete trailing multi-byte UTF-8 sequence instead of inserting U+FFFD.
+  return new TextDecoder("utf-8").decode(bytes.subarray(0, maxBytes), { stream: true });
+}
 
 export interface ExternalMcpToolDescriptor {
   readonly name: string;
@@ -63,24 +77,48 @@ interface PendingRequest {
   readonly timer: ReturnType<typeof setTimeout>;
 }
 
+export function resolveStdioTransport(
+  serverName: string,
+  transport: McpStdioTransport,
+  baseEnv: NodeJS.ProcessEnv = process.env,
+): {
+  readonly command: string;
+  readonly args: ReadonlyArray<string>;
+  readonly env: NodeJS.ProcessEnv;
+} {
+  const server: ResolvedMcpServer = {
+    name: McpServerName.make(serverName),
+    transport,
+  };
+  const { servers, missing } = expandEnvironmentReferences([server], (name) => baseEnv[name]);
+  const expanded = servers[0];
+  if (expanded === undefined || expanded.transport.type !== "stdio") {
+    throw new ExternalMcpStdioError({
+      message: `stdio MCP '${serverName}' is missing required environment variable(s): ${missing.join(", ")}`,
+    });
+  }
+  const env: NodeJS.ProcessEnv = { ...baseEnv };
+  for (const variable of expanded.transport.env) {
+    if (variable.value.length > 0 || !variable.valueRedacted) {
+      env[variable.name] = variable.value;
+    }
+  }
+  return {
+    command: expanded.transport.command,
+    args: expanded.transport.args,
+    env,
+  };
+}
+
 export function resolveStdioEnv(
   variables: ReadonlyArray<McpServerVariable>,
   baseEnv: NodeJS.ProcessEnv = process.env,
 ): NodeJS.ProcessEnv {
-  const env: NodeJS.ProcessEnv = { ...baseEnv };
-  for (const variable of variables) {
-    const match = ENV_REF_RE.exec(variable.value);
-    if (match) {
-      const refName = match[1]!;
-      const resolved = baseEnv[refName];
-      if (resolved !== undefined) {
-        env[variable.name] = resolved;
-      }
-    } else if (variable.value.length > 0 || !variable.valueRedacted) {
-      env[variable.name] = variable.value;
-    }
-  }
-  return env;
+  return resolveStdioTransport(
+    "stdio",
+    { type: "stdio", command: "", args: [], env: variables },
+    baseEnv,
+  ).env;
 }
 
 export function stdioTransportFingerprint(transport: McpStdioTransport): string {
@@ -98,17 +136,21 @@ export class ExternalMcpStdioClient {
   private stdoutBuffer = "";
   private stderrTail = "";
   private closed = false;
+  private killTimer: ReturnType<typeof setTimeout> | undefined = undefined;
 
   readonly fingerprint: string;
   readonly serverName: string;
+  private readonly platform: NodeJS.Platform;
 
   private constructor(
     serverName: string,
     fingerprint: string,
+    platform: NodeJS.Platform,
     child: NodeChildProcess.ChildProcessWithoutNullStreams,
   ) {
     this.serverName = serverName;
     this.fingerprint = fingerprint;
+    this.platform = platform;
     this.child = child;
 
     child.stdout.setEncoding("utf8");
@@ -126,6 +168,10 @@ export class ExternalMcpStdioClient {
     });
 
     child.on("exit", (code, signal) => {
+      if (this.killTimer !== undefined) {
+        clearTimeout(this.killTimer);
+        this.killTimer = undefined;
+      }
       const detail = this.stderrTail.trim();
       const suffix = detail.length > 0 ? ` (${redactSensitiveOutput(detail).slice(-400)})` : "";
       this.failAllPending(
@@ -140,19 +186,22 @@ export class ExternalMcpStdioClient {
     return !this.closed && this.child.exitCode === null && !this.child.killed;
   }
 
-  static connect(
+  static connect = Effect.fn("ExternalMcpStdioClient.connect")(function* (
     serverName: string,
     transport: McpStdioTransport,
-  ): Effect.Effect<ExternalMcpStdioClient, ExternalMcpStdioError> {
-    return Effect.tryPromise({
+  ) {
+    const platform = yield* HostProcess.Platform;
+    return yield* Effect.tryPromise({
       try: async () => {
         const fingerprint = stdioTransportFingerprint(transport);
-        const child = NodeChildProcess.spawn(transport.command, [...transport.args], {
+        const resolved = resolveStdioTransport(serverName, transport);
+        const child = NodeChildProcess.spawn(resolved.command, [...resolved.args], {
           stdio: ["pipe", "pipe", "pipe"],
-          env: resolveStdioEnv(transport.env),
+          env: resolved.env,
+          detached: platform !== "win32",
           windowsHide: true,
         });
-        const client = new ExternalMcpStdioClient(serverName, fingerprint, child);
+        const client = new ExternalMcpStdioClient(serverName, fingerprint, platform, child);
         try {
           await client.request(
             "initialize",
@@ -175,7 +224,7 @@ export class ExternalMcpStdioClient {
       },
       catch: toStdioError,
     });
-  }
+  });
 
   listTools(): Effect.Effect<ReadonlyArray<ExternalMcpToolDescriptor>, ExternalMcpStdioError> {
     return Effect.tryPromise({
@@ -265,16 +314,59 @@ export class ExternalMcpStdioClient {
     } catch {
       // Ignore already-closed stdin.
     }
+    const pid = this.child.pid;
+    const isWindows = this.platform === "win32";
     if (this.child.exitCode === null && !this.child.killed) {
       try {
-        this.child.kill();
+        if (pid !== undefined && !isWindows) {
+          process.kill(-pid, "SIGTERM");
+        } else {
+          this.child.kill();
+        }
       } catch {
         // Ignore kill errors on exited processes.
+      }
+      if (pid !== undefined) {
+        this.killTimer = setTimeout(() => {
+          this.killTimer = undefined;
+          if (this.child.exitCode !== null) return;
+          if (isWindows) {
+            NodeChildProcess.execFile(
+              "taskkill",
+              ["/pid", String(pid), "/T", "/F"],
+              { windowsHide: true },
+              () => undefined,
+            );
+          } else {
+            try {
+              process.kill(-pid, "SIGKILL");
+            } catch {
+              try {
+                this.child.kill("SIGKILL");
+              } catch {
+                // Ignore exited process group.
+              }
+            }
+          }
+        }, CLOSE_GRACE_MS);
+        this.killTimer.unref?.();
       }
     }
   }
 
   private handleStdoutChunk(chunk: string): void {
+    if (
+      Buffer.byteLength(this.stdoutBuffer, "utf8") + Buffer.byteLength(chunk, "utf8") >
+      MAX_STDOUT_BUFFER_BYTES
+    ) {
+      this.stdoutBuffer = "";
+      this.stderrTail =
+        `${this.stderrTail}\n[stdout exceeded ${MAX_STDOUT_BUFFER_BYTES} bytes limit]`.slice(
+          -MAX_STDERR_BYTES,
+        );
+      this.close();
+      return;
+    }
     this.stdoutBuffer += chunk;
     let newlineIndex = this.stdoutBuffer.indexOf("\n");
     while (newlineIndex !== -1) {
@@ -341,6 +433,7 @@ export class ExternalMcpStdioClient {
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(id);
+        this.close();
         reject(
           new Error(
             `stdio MCP '${this.serverName}' timed out on '${method}' after ${timeoutMs}ms.`,

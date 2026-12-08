@@ -167,6 +167,7 @@ function ToolsSections({ environmentId }: { readonly environmentId: EnvironmentI
       <ExternalCodeMcpSection
         environmentId={environmentId}
         canEdit={canEdit}
+        lockedReason={isManagedSettingPath(policy, "externalCodeMcp") ? managed : undefined}
         disabledReason={editDisabledReason}
       />
       {servers.dialog}

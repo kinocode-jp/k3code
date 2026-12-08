@@ -135,7 +135,12 @@ describe("ExternalCodeService", () => {
           );
         });
 
-        const layer = buildTestLayer({ workspaceRoot: root });
+        const layer = buildTestLayer({
+          workspaceRoot: root,
+          settingsOverrides: {
+            externalCodeMcp: { profile: "standard", pauseWrites: false, allowedProjectIds: [] },
+          },
+        });
         const scope = makeScope("auto");
 
         const snapshot = yield* ExternalCodeService.ExternalCodeService.pipe(
@@ -189,6 +194,9 @@ describe("ExternalCodeService", () => {
 
       const layer = buildTestLayer({
         workspaceRoot: root,
+        settingsOverrides: {
+          externalCodeMcp: { profile: "standard", pauseWrites: false, allowedProjectIds: [] },
+        },
         runProcess: () =>
           Effect.succeed({
             stdout:
@@ -242,7 +250,12 @@ describe("ExternalCodeService", () => {
         NodeFSP.writeFile(targetPath, "export const value = 1;\n", "utf8"),
       );
 
-      const okLayer = buildTestLayer({ workspaceRoot: root });
+      const okLayer = buildTestLayer({
+        workspaceRoot: root,
+        settingsOverrides: {
+          externalCodeMcp: { profile: "standard", pauseWrites: false, allowedProjectIds: [] },
+        },
+      });
       const okResult = yield* ExternalCodeService.ExternalCodeService.pipe(
         Effect.flatMap((svc) =>
           svc.patchFiles(makeScope("auto"), {
@@ -319,5 +332,39 @@ describe("ExternalCodeService", () => {
       );
       expect(insideThread).toBe(false);
     }),
+  );
+
+  it.effect(
+    "clamps multi-byte UTF-8 reads without replacement characters and rejects ReDoS fallback regexes",
+    () =>
+      Effect.gen(function* () {
+        const root = yield* createTempWorkspace();
+        yield* Effect.promise(async () => {
+          // 1024+ bytes of Japanese text guarantees a multi-byte boundary cut when maxBytes=1024.
+          await NodeFSP.writeFile(NodePath.join(root, "jp.txt"), "あ".repeat(400), "utf8");
+        });
+        const layer = buildTestLayer({
+          workspaceRoot: root,
+          settingsOverrides: {
+            externalCodeMcp: { profile: "standard", pauseWrites: false, allowedProjectIds: [] },
+          },
+        });
+        const scope = makeScope("auto");
+
+        const [readRes, searchRes] = yield* Effect.gen(function* () {
+          const svc = yield* ExternalCodeService.ExternalCodeService;
+          const read = yield* svc.readBatch(scope, {
+            files: [{ path: "jp.txt", maxBytes: 1024 }],
+          });
+          const search = yield* svc.searchBatch(scope, {
+            queries: [{ query: "(a+)+$", mode: "grep", useRegex: true }],
+          });
+          return [read, search] as const;
+        }).pipe(Effect.provide(layer));
+
+        expect(readRes.files[0]?.ok).toBe(true);
+        expect(readRes.files[0]?.content).not.toContain("\uFFFD");
+        expect(searchRes.results[0]?.error).toMatch(/backtracking|nested quantifiers/i);
+      }),
   );
 });

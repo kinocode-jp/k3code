@@ -305,4 +305,37 @@ describe("ExternalMcpHubService", () => {
       expect(onThread).toBe(false);
     }),
   );
+
+  it.effect("blocks read-only clients from spawning uncached stdio servers in searchTools", () =>
+    Effect.gen(function* () {
+      const scriptPath = yield* createDummyServerScript();
+      const layer = buildTestLayer({
+        externalCodeMcp: {
+          profile: "standard",
+          pauseWrites: false,
+          allowedProjectIds: [],
+          mcpHubEnabled: true,
+          allowedMcpServers: [McpServerName.make("dummy")],
+        },
+        mcpServers: {
+          dummy: {
+            enabled: true,
+            transport: {
+              type: "stdio",
+              command: process.execPath,
+              args: [scriptPath],
+              env: [],
+            },
+          },
+        },
+      });
+      const res = yield* ExternalMcpHubService.ExternalMcpHubService.pipe(
+        Effect.flatMap((hub) => hub.searchTools(makeScope("read-only"), { query: "echo" })),
+        Effect.provide(layer),
+      );
+      expect(res.tools).toEqual([]);
+      expect(res.errors[0]?.server).toBe("dummy");
+      expect(res.errors[0]?.error).toMatch(/write\/exec access/i);
+    }),
+  );
 });

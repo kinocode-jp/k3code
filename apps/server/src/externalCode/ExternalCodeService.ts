@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off
+import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 
@@ -13,6 +14,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
 
 import { makeIsServerInternalPath } from "../auth/serverInternalPaths.ts";
 import type * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
@@ -363,18 +365,91 @@ const extractTopLevelSymbols = (content: string): ReadonlyArray<string> => {
   return symbols;
 };
 
+const MAX_SAFE_REGEX_LENGTH = 256;
+
+const hasNestedQuantifier = (pattern: string): boolean => {
+  const stack: Array<{ hasQuantifier: boolean }> = [];
+  let escaped = false;
+  let inCharClass = false;
+  for (let i = 0; i < pattern.length; i += 1) {
+    const ch = pattern[i]!;
+    if (escaped) {
+      escaped = false;
+      continue;
+    }
+    if (ch === "\\") {
+      escaped = true;
+      continue;
+    }
+    if (inCharClass) {
+      if (ch === "]") inCharClass = false;
+      continue;
+    }
+    if (ch === "[") {
+      inCharClass = true;
+      continue;
+    }
+    if (ch === "(") {
+      stack.push({ hasQuantifier: false });
+      continue;
+    }
+    if (ch === ")") {
+      const top = stack.pop();
+      const next = pattern[i + 1];
+      const quantifiedGroup = next === "*" || next === "+" || next === "?" || next === "{";
+      if (top?.hasQuantifier && quantifiedGroup) {
+        return true;
+      }
+      if (quantifiedGroup && stack.length > 0) {
+        stack[stack.length - 1]!.hasQuantifier = true;
+      }
+      continue;
+    }
+    if ((ch === "*" || ch === "+" || ch === "?" || ch === "{") && stack.length > 0) {
+      stack[stack.length - 1]!.hasQuantifier = true;
+    }
+  }
+  return false;
+};
+
+const validateSafeSearchRegex = (pattern: string): string | null => {
+  if (pattern.length > MAX_SAFE_REGEX_LENGTH) {
+    return `Regex query exceeds ${MAX_SAFE_REGEX_LENGTH} characters limit.`;
+  }
+  if (/\\[1-9]|(?<!\\)\(\?[=!<]/u.test(pattern)) {
+    return "Regex backreferences and lookarounds are not supported in fallback search.";
+  }
+  if (hasNestedQuantifier(pattern)) {
+    return "Regex contains nested quantifiers and was rejected to prevent backtracking stalls.";
+  }
+  return null;
+};
+
+const writeFileNoFollow = (filePath: string, contents: string | Uint8Array): Promise<void> =>
+  NodeFSP.writeFile(filePath, contents, {
+    flag:
+      NodeFS.constants.O_WRONLY |
+      NodeFS.constants.O_CREAT |
+      NodeFS.constants.O_TRUNC |
+      (NodeFS.constants.O_NOFOLLOW ?? 0),
+  });
+
 const walkWorkspaceFiles = async (input: {
   readonly root: string;
   readonly baseRelative: string;
   readonly maxDepth: number;
   readonly maxEntries: number;
   readonly filesOnly?: boolean;
+  readonly isExcludedPath?: (absolutePath: string) => Promise<boolean>;
 }): Promise<{ readonly entries: ReadonlyArray<string>; readonly truncated: boolean }> => {
   const entries: Array<string> = [];
   let truncated = false;
 
   const visit = async (dir: string, relPrefix: string, depth: number) => {
     if (truncated || depth > input.maxDepth) return;
+    if (input.isExcludedPath !== undefined && (await input.isExcludedPath(dir))) {
+      return;
+    }
     let dirents;
     try {
       dirents = await NodeFSP.readdir(dir, { withFileTypes: true });
@@ -388,15 +463,18 @@ const walkWorkspaceFiles = async (input: {
         return;
       }
       if (dirent.isSymbolicLink()) continue;
+      const fullPath = NodePath.join(dir, dirent.name);
       const rel = relPrefix ? `${relPrefix}/${dirent.name}` : dirent.name;
       if (dirent.isDirectory()) {
         if (SKIP_DIRS.has(dirent.name) || isSensitiveRelativePath(rel)) continue;
+        if (input.isExcludedPath !== undefined && (await input.isExcludedPath(fullPath))) continue;
         if (!input.filesOnly) entries.push(`${rel}/`);
         if (depth < input.maxDepth) {
-          await visit(NodePath.join(dir, dirent.name), rel, depth + 1);
+          await visit(fullPath, rel, depth + 1);
         }
       } else if (dirent.isFile()) {
         if (isSensitiveRelativePath(rel)) continue;
+        if (input.isExcludedPath !== undefined && (await input.isExcludedPath(fullPath))) continue;
         entries.push(rel);
       }
     }
@@ -418,7 +496,7 @@ const restoreSnapshots = async (snapshots: ReadonlyArray<FileSnapshot>): Promise
     try {
       if (snap.existed && snap.content !== undefined) {
         await NodeFSP.mkdir(NodePath.dirname(snap.absolutePath), { recursive: true });
-        await NodeFSP.writeFile(snap.absolutePath, snap.content);
+        await writeFileNoFollow(snap.absolutePath, snap.content);
       } else if (!snap.existed) {
         await NodeFSP.rm(snap.absolutePath, { force: true });
       }
@@ -434,6 +512,18 @@ export const make = Effect.gen(function* () {
   const knownWorkspaces = yield* KnownWorkspaces.KnownWorkspaces;
   const processRunner = yield* ProcessRunner.ProcessRunner;
   const isServerInternalPath = yield* makeIsServerInternalPath;
+  const runInternalCheck = Effect.runPromiseWith(yield* Effect.context<never>());
+  const checkInternalPath = (absPath: string): Promise<boolean> =>
+    runInternalCheck(isServerInternalPath(absPath));
+  const patchLocks = new Map<string, Semaphore.Semaphore>();
+  const withPatchLock = (key: string) => {
+    let lock = patchLocks.get(key);
+    if (lock === undefined) {
+      lock = Semaphore.makeUnsafe(1);
+      patchLocks.set(key, lock);
+    }
+    return lock.withPermits(1);
+  };
 
   const getExternalSettings = serverSettings.getSettings.pipe(
     Effect.map((s) => s.externalCodeMcp),
@@ -598,6 +688,7 @@ export const make = Effect.gen(function* () {
         baseRelative: "",
         maxDepth,
         maxEntries: maxTreeEntries,
+        isExcludedPath: checkInternalPath,
       }),
     );
 
@@ -618,22 +709,49 @@ export const make = Effect.gen(function* () {
       [
         runGit(["rev-parse", "--abbrev-ref", "HEAD"]),
         runGit(["rev-parse", "--short", "HEAD"]),
-        runGit(["status", "--porcelain", "-uall"]),
+        runGit(["status", "--porcelain", "-z", "-uall"]),
         runGit(["log", "-n", "5", "--oneline"]),
       ],
       { concurrency: 4 },
     );
 
     const isGitRepo = branchRes !== null && branchRes.code === 0;
-    const dirtyFiles =
-      isGitRepo && statusRes !== null && statusRes.code === 0
-        ? statusRes.stdout
-            .split(/\r?\n/u)
-            .map((line) => line.trimEnd())
-            .filter((line) => line.length > 0)
-            .filter((line) => !isSensitiveRelativePath(line.slice(3).trim()))
-            .slice(0, 50)
-        : [];
+    const rawDirtyFiles: Array<string> = [];
+    if (isGitRepo && statusRes !== null && statusRes.code === 0) {
+      const tokens = statusRes.stdout.split("\0");
+      for (let i = 0; i < tokens.length; i += 1) {
+        const entry = tokens[i];
+        if (entry === undefined || entry.length < 4) continue;
+        const statusCode = entry.slice(0, 2);
+        const primaryPath = entry.slice(3);
+        const isRenameOrCopy =
+          entry[0] === "R" || entry[0] === "C" || entry[1] === "R" || entry[1] === "C";
+        const secondaryPath = isRenameOrCopy ? tokens[i + 1] : undefined;
+        if (isRenameOrCopy && secondaryPath !== undefined) {
+          i += 1;
+        }
+        const candidatePaths =
+          secondaryPath !== undefined ? [secondaryPath, primaryPath] : [primaryPath];
+        let hidden = false;
+        for (const relPath of candidatePaths) {
+          if (
+            isSensitiveRelativePath(relPath) ||
+            (yield* isServerInternalPath(NodePath.join(project.workspaceRoot, relPath)))
+          ) {
+            hidden = true;
+            break;
+          }
+        }
+        if (hidden) continue;
+        rawDirtyFiles.push(
+          secondaryPath !== undefined
+            ? `${statusCode} ${secondaryPath} -> ${primaryPath}`
+            : `${statusCode} ${primaryPath}`,
+        );
+        if (rawDirtyFiles.length >= 50) break;
+      }
+    }
+    const dirtyFiles = rawDirtyFiles;
     const recentCommits =
       isGitRepo && logRes !== null && logRes.code === 0
         ? redactSensitiveOutput(logRes.stdout)
@@ -765,7 +883,8 @@ export const make = Effect.gen(function* () {
                   error: "File appears to be binary.",
                 } satisfies ExternalReadBatchItemResult;
               }
-              const text = redactSensitiveOutput(buf.toString("utf8"));
+              const decoded = new TextDecoder("utf-8").decode(buf, { stream: truncatedBySize });
+              const text = redactSensitiveOutput(decoded);
               const allLines = text.split(/\r?\n/u);
               const startLine = Math.max(1, item.startLine ?? 1);
               const endLine = Math.min(allLines.length, item.endLine ?? allLines.length);
@@ -873,10 +992,13 @@ export const make = Effect.gen(function* () {
             includeHidden: false,
           }).catch(() => null);
           if (native !== null) {
-            const safe = native.entries
-              .filter((e) => !isSensitiveRelativePath(e.path))
-              .slice(0, limit)
-              .map((e) => ({ path: e.path }) satisfies ExternalSearchMatch);
+            const safe: Array<ExternalSearchMatch> = [];
+            for (const e of native.entries) {
+              if (isSensitiveRelativePath(e.path)) continue;
+              if (await checkInternalPath(NodePath.join(project.workspaceRoot, e.path))) continue;
+              safe.push({ path: e.path });
+              if (safe.length >= limit) break;
+            }
             return {
               query: q.query,
               mode,
@@ -890,6 +1012,7 @@ export const make = Effect.gen(function* () {
             maxDepth: 8,
             maxEntries: 5_000,
             filesOnly: true,
+            isExcludedPath: checkInternalPath,
           });
           const needle = q.query.toLowerCase();
           const filtered = walked.entries
@@ -917,18 +1040,18 @@ export const make = Effect.gen(function* () {
           if (native.error) {
             return { query: q.query, mode, matches: [], truncated: false, error: native.error };
           }
-          const safe = native.matches
-            .filter((m) => !isSensitiveRelativePath(m.path))
-            .slice(0, limit)
-            .map(
-              (m) =>
-                ({
-                  path: m.path,
-                  line: m.line,
-                  column: m.column,
-                  text: redactSensitiveOutput(m.text.slice(0, 240)),
-                }) satisfies ExternalSearchMatch,
-            );
+          const safe: Array<ExternalSearchMatch> = [];
+          for (const m of native.matches) {
+            if (isSensitiveRelativePath(m.path)) continue;
+            if (await checkInternalPath(NodePath.join(project.workspaceRoot, m.path))) continue;
+            safe.push({
+              path: m.path,
+              line: m.line,
+              column: m.column,
+              text: redactSensitiveOutput(m.text.slice(0, 240)),
+            });
+            if (safe.length >= limit) break;
+          }
           return {
             query: q.query,
             mode,
@@ -940,6 +1063,18 @@ export const make = Effect.gen(function* () {
         // TS fallback when native sidecar is unavailable.
         let matcher: RegExp;
         try {
+          if (q.useRegex) {
+            const unsafeReason = validateSafeSearchRegex(q.query);
+            if (unsafeReason !== null) {
+              return {
+                query: q.query,
+                mode,
+                matches: [],
+                truncated: false,
+                error: unsafeReason,
+              };
+            }
+          }
           const pattern = q.useRegex ? q.query : escapeRegExp(q.query);
           const wrapped = q.wholeWord ? `\\b(?:${pattern})\\b` : pattern;
           matcher = new RegExp(wrapped, q.caseSensitive ? "u" : "iu");
@@ -958,6 +1093,7 @@ export const make = Effect.gen(function* () {
           maxDepth: 8,
           maxEntries: 2_000,
           filesOnly: true,
+          isExcludedPath: checkInternalPath,
         });
         const matches: Array<ExternalSearchMatch> = [];
         let truncated = walked.truncated;
@@ -1027,6 +1163,7 @@ export const make = Effect.gen(function* () {
         maxDepth: 8,
         maxEntries: 2_000,
         filesOnly: true,
+        isExcludedPath: checkInternalPath,
       }),
     );
 
@@ -1091,6 +1228,7 @@ export const make = Effect.gen(function* () {
         maxDepth: 8,
         maxEntries: 2_000,
         filesOnly: true,
+        isExcludedPath: checkInternalPath,
       }),
     );
 
@@ -1164,6 +1302,7 @@ export const make = Effect.gen(function* () {
     }
 
     if (input.verify !== undefined) {
+      yield* assertProfileAllows(extSettings, scope, "exec");
       yield* validateExternalCommand({
         command: input.verify.command,
         args: input.verify.args ?? [],
@@ -1172,160 +1311,177 @@ export const make = Effect.gen(function* () {
       });
     }
 
-    // Validate all target paths up front before touching disk.
-    const resolvedTargets = yield* Effect.forEach(input.edits, (edit) =>
-      resolveSafeWorkspacePath({
-        workspaceRoot: project.workspaceRoot,
-        relativePath: edit.path,
-        allowMissing: edit.action === "write",
-        isServerInternalPath,
-      }).pipe(Effect.map((resolved) => ({ edit, resolved }))),
-    );
-
     const dryRun = input.dryRun === true;
-    const snapshots: Array<FileSnapshot> = [];
-    const snapshottedPaths = new Set<string>();
-    const changedFiles: Array<{
-      readonly path: string;
-      readonly action: "replace" | "write" | "delete";
-      readonly replacements?: number | undefined;
-    }> = [];
-
-    // Plan and apply sequentially so multiple edits to the same file compose deterministically.
-    const virtualContents = new Map<string, string | null>();
-    const applyError = yield* Effect.tryPromise({
-      try: async () => {
-        for (const { edit, resolved } of resolvedTargets) {
-          let current: string | null;
-          if (virtualContents.has(resolved.absolutePath)) {
-            current = virtualContents.get(resolved.absolutePath) ?? null;
-          } else {
-            try {
-              const rawBuf = await NodeFSP.readFile(resolved.absolutePath);
-              if (!snapshottedPaths.has(resolved.absolutePath)) {
-                snapshottedPaths.add(resolved.absolutePath);
-                snapshots.push({
-                  absolutePath: resolved.absolutePath,
-                  existed: true,
-                  content: rawBuf,
-                });
-              }
-              current = rawBuf.toString("utf8");
-            } catch (error) {
-              const code = (error as NodeJS.ErrnoException).code;
-              if (code !== "ENOENT") throw error;
-              if (!snapshottedPaths.has(resolved.absolutePath)) {
-                snapshottedPaths.add(resolved.absolutePath);
-                snapshots.push({
-                  absolutePath: resolved.absolutePath,
-                  existed: false,
-                  content: undefined,
-                });
-              }
-              current = null;
-            }
-          }
-
-          if (edit.action === "replace") {
-            if (current === null) {
-              throw new Error(`File '${resolved.relativePath}' does not exist for replace.`);
-            }
-            if (edit.oldText === undefined || edit.oldText.length === 0) {
-              throw new Error(`oldText is required for replace on '${resolved.relativePath}'.`);
-            }
-            const newText = edit.newText ?? "";
-            const parts = current.split(edit.oldText);
-            const occurrences = parts.length - 1;
-            if (occurrences === 0) {
-              throw new Error(`oldText was not found in '${resolved.relativePath}'.`);
-            }
-            if (occurrences > 1 && edit.replaceAll !== true) {
-              throw new Error(
-                `oldText matched ${occurrences} times in '${resolved.relativePath}'. Provide more context or set replaceAll=true.`,
-              );
-            }
-            const updated =
-              edit.replaceAll === true
-                ? parts.join(newText)
-                : current.replace(edit.oldText, () => newText);
-            virtualContents.set(resolved.absolutePath, updated);
-            changedFiles.push({
-              path: resolved.relativePath,
-              action: "replace",
-              replacements: edit.replaceAll === true ? occurrences : 1,
-            });
-          } else if (edit.action === "write") {
-            virtualContents.set(resolved.absolutePath, edit.newText ?? "");
-            changedFiles.push({ path: resolved.relativePath, action: "write" });
-          } else if (edit.action === "delete") {
-            if (current === null) {
-              throw new Error(`File '${resolved.relativePath}' does not exist for delete.`);
-            }
-            virtualContents.set(resolved.absolutePath, null);
-            changedFiles.push({ path: resolved.relativePath, action: "delete" });
-          }
-        }
-
-        if (!dryRun) {
-          for (const [absPath, nextContent] of virtualContents) {
-            if (nextContent === null) {
-              await NodeFSP.rm(absPath, { force: true });
-            } else {
-              await NodeFSP.mkdir(NodePath.dirname(absPath), { recursive: true });
-              await NodeFSP.writeFile(absPath, nextContent, "utf8");
-            }
-          }
-        }
-        return undefined;
-      },
-      catch: (cause) => (cause instanceof Error ? cause.message : String(cause)),
-    }).pipe(Effect.result);
-
-    if (Result.isFailure(applyError)) {
-      if (!dryRun && snapshots.length > 0) {
-        yield* Effect.promise(() => restoreSnapshots(snapshots));
-      }
-      return {
-        projectId: project.id,
-        applied: false,
-        dryRun,
-        rolledBack: !dryRun && snapshots.length > 0,
-        changedFiles: [],
-        error: applyError.failure,
-      };
-    }
-
-    if (dryRun || input.verify === undefined) {
-      return {
-        projectId: project.id,
-        applied: !dryRun,
-        dryRun,
-        rolledBack: false,
-        changedFiles,
-      };
-    }
-
-    const verifyResult = yield* runSafeProcess({
-      command: input.verify.command,
-      args: input.verify.args ?? [],
-      cwd: project.workspaceRoot,
-      timeoutMs: input.verify.timeoutMs,
-      compact: input.verify.compact,
+    const realProjectRoot = yield* Effect.tryPromise({
+      try: () => NodeFSP.realpath(project.workspaceRoot),
+      catch: () =>
+        new OrchestratorMcpFailure({
+          code: "invalid_request",
+          message: "Workspace root could not be resolved.",
+        }),
     });
 
-    const shouldRollback = !verifyResult.ok && input.rollbackOnFail !== false;
-    if (shouldRollback) {
-      yield* Effect.promise(() => restoreSnapshots(snapshots));
-    }
+    const runLockedPatch = Effect.gen(function* () {
+      // Validate all target paths up front before touching disk.
+      const resolvedTargets = yield* Effect.forEach(input.edits, (edit) =>
+        resolveSafeWorkspacePath({
+          workspaceRoot: project.workspaceRoot,
+          relativePath: edit.path,
+          allowMissing: edit.action === "write",
+          isServerInternalPath,
+        }).pipe(Effect.map((resolved) => ({ edit, resolved }))),
+      );
 
-    return {
-      projectId: project.id,
-      applied: !shouldRollback,
-      dryRun: false,
-      rolledBack: shouldRollback,
-      changedFiles,
-      verify: verifyResult,
-    };
+      const snapshots: Array<FileSnapshot> = [];
+      const snapshottedPaths = new Set<string>();
+      const changedFiles: Array<{
+        readonly path: string;
+        readonly action: "replace" | "write" | "delete";
+        readonly replacements?: number | undefined;
+      }> = [];
+
+      // Plan and apply sequentially so multiple edits to the same file compose deterministically.
+      const virtualContents = new Map<string, string | null>();
+      const applyError = yield* Effect.tryPromise({
+        try: async () => {
+          for (const { edit, resolved } of resolvedTargets) {
+            let current: string | null;
+            if (virtualContents.has(resolved.absolutePath)) {
+              current = virtualContents.get(resolved.absolutePath) ?? null;
+            } else {
+              try {
+                const lstat = await NodeFSP.lstat(resolved.absolutePath);
+                if (lstat.isSymbolicLink()) {
+                  throw new Error(`Refusing to modify symbolic link '${resolved.relativePath}'.`);
+                }
+                const rawBuf = await NodeFSP.readFile(resolved.absolutePath);
+                if (!snapshottedPaths.has(resolved.absolutePath)) {
+                  snapshottedPaths.add(resolved.absolutePath);
+                  snapshots.push({
+                    absolutePath: resolved.absolutePath,
+                    existed: true,
+                    content: rawBuf,
+                  });
+                }
+                current = rawBuf.toString("utf8");
+              } catch (error) {
+                const code = (error as NodeJS.ErrnoException).code;
+                if (code !== "ENOENT") throw error;
+                if (!snapshottedPaths.has(resolved.absolutePath)) {
+                  snapshottedPaths.add(resolved.absolutePath);
+                  snapshots.push({
+                    absolutePath: resolved.absolutePath,
+                    existed: false,
+                    content: undefined,
+                  });
+                }
+                current = null;
+              }
+            }
+
+            if (edit.action === "replace") {
+              if (current === null) {
+                throw new Error(`File '${resolved.relativePath}' does not exist for replace.`);
+              }
+              if (edit.oldText === undefined || edit.oldText.length === 0) {
+                throw new Error(`oldText is required for replace on '${resolved.relativePath}'.`);
+              }
+              const newText = edit.newText ?? "";
+              const parts = current.split(edit.oldText);
+              const occurrences = parts.length - 1;
+              if (occurrences === 0) {
+                throw new Error(`oldText was not found in '${resolved.relativePath}'.`);
+              }
+              if (occurrences > 1 && edit.replaceAll !== true) {
+                throw new Error(
+                  `oldText matched ${occurrences} times in '${resolved.relativePath}'. Provide more context or set replaceAll=true.`,
+                );
+              }
+              const updated =
+                edit.replaceAll === true
+                  ? parts.join(newText)
+                  : current.replace(edit.oldText, () => newText);
+              virtualContents.set(resolved.absolutePath, updated);
+              changedFiles.push({
+                path: resolved.relativePath,
+                action: "replace",
+                replacements: edit.replaceAll === true ? occurrences : 1,
+              });
+            } else if (edit.action === "write") {
+              virtualContents.set(resolved.absolutePath, edit.newText ?? "");
+              changedFiles.push({ path: resolved.relativePath, action: "write" });
+            } else if (edit.action === "delete") {
+              if (current === null) {
+                throw new Error(`File '${resolved.relativePath}' does not exist for delete.`);
+              }
+              virtualContents.set(resolved.absolutePath, null);
+              changedFiles.push({ path: resolved.relativePath, action: "delete" });
+            }
+          }
+
+          if (!dryRun) {
+            for (const [absPath, nextContent] of virtualContents) {
+              if (nextContent === null) {
+                await NodeFSP.rm(absPath, { force: true });
+              } else {
+                await NodeFSP.mkdir(NodePath.dirname(absPath), { recursive: true });
+                await writeFileNoFollow(absPath, nextContent);
+              }
+            }
+          }
+          return undefined;
+        },
+        catch: (cause) => (cause instanceof Error ? cause.message : String(cause)),
+      }).pipe(Effect.result);
+
+      if (Result.isFailure(applyError)) {
+        if (!dryRun && snapshots.length > 0) {
+          yield* Effect.promise(() => restoreSnapshots(snapshots));
+        }
+        return {
+          projectId: project.id,
+          applied: false,
+          dryRun,
+          rolledBack: !dryRun && snapshots.length > 0,
+          changedFiles: [],
+          error: applyError.failure,
+        };
+      }
+
+      if (dryRun || input.verify === undefined) {
+        return {
+          projectId: project.id,
+          applied: !dryRun,
+          dryRun,
+          rolledBack: false,
+          changedFiles,
+        };
+      }
+
+      const verifyResult = yield* runSafeProcess({
+        command: input.verify.command,
+        args: input.verify.args ?? [],
+        cwd: project.workspaceRoot,
+        timeoutMs: input.verify.timeoutMs,
+        compact: input.verify.compact,
+      });
+
+      const shouldRollback = !verifyResult.ok && input.rollbackOnFail !== false;
+      if (shouldRollback) {
+        yield* Effect.promise(() => restoreSnapshots(snapshots));
+      }
+
+      return {
+        projectId: project.id,
+        applied: !shouldRollback,
+        dryRun: false,
+        rolledBack: shouldRollback,
+        changedFiles,
+        verify: verifyResult,
+      };
+    });
+
+    return yield* dryRun ? runLockedPatch : withPatchLock(realProjectRoot)(runLockedPatch);
   });
 
   const runCommand: ExternalCodeService["Service"]["runCommand"] = Effect.fn(

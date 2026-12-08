@@ -192,4 +192,11 @@ describe("searchSettings", () => {
       expect(isSettingsSearchScopeAvailable(scope, "checkout")).toBe(true);
     }
   });
+
+  it("finds External Code MCP settings in Tools search", () => {
+    expect(searchSettings("external code mcp")[0]).toMatchObject({
+      id: "external-code-mcp",
+      to: "/settings/tools",
+    });
+  });
 });

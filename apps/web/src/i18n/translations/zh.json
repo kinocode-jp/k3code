@@ -11074,6 +11074,13 @@
   "f67e08a6379e5113": "You've reached your workspace's limit for using your ChatGPT plan in other apps. Copy a request to ask your workspace admin for increased usage limits.",
   "eb14f029220a1981": "Dismiss error",
   "e2dd1df33d37f171": "已达到 ChatGPT 用量上限",
+  "3f2a49a89d19f97d": [
+    "Switch to ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "49d5cbe75d6b266d": [
     "Switch to ",
     {
@@ -20572,6 +20579,8 @@
   "66029954dc3532cb": "MCP servers",
   "d0a704131bf21945": "tools mcp server add edit remove sign in sign out oauth gateway connector token revoke",
   "152ac21fae301582": "import mcp servers claude codex grok cursor kiro antigravity config",
+  "19067b2ba1f5e116": "external code mcp profile readonly standard power pause writes allowed projects",
+  "da3be761e5cb173a": "local stdio mcp hub allowed servers catalog external clients",
   "39f3ac654cbad0eb": "bot purposes memory soul automations threads",
   "9218dce2812c9f0d": "allow disable enable open drive preview tools sessions project override",
   "81aca3de1b2118ca": "device hosts ssh remote mac mini identity key connection eas expo cloud simlock pool gateway local simulators",
@@ -22020,13 +22029,6 @@
   "b12bea69716ccd10": "This app's updates are off here, so reinstall it yourself to switch.",
   "6154d5c04df13161": "If K3 Code does not reopen after it restarts, open it again.",
   "af1ffbe630449b72": ["Switch to ", ["label"]],
-  "3f2a49a89d19f97d": [
-    "Switch to ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
   "72c93eccca3a0af2": "No usage sources configured.",
   "2a942f0bc16dcc63": "HTTP quota source",
   "d0c48c036ea14b08": [["name"], " · Disabled"],

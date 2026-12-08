@@ -277,6 +277,86 @@ describe("ExternalCodeSecurity", () => {
           }),
           /Pause writes/i,
         );
+
+        yield* expectFailureMessage(
+          validateExternalCommand({
+            command: "./vitest",
+            args: ["run"],
+            profile: "standard",
+            pauseWrites: false,
+          }),
+          /directory paths/i,
+        );
+        yield* expectFailureMessage(
+          validateExternalCommand({
+            command: "pnpm",
+            args: ["exec", "python3", "-c", "print(1)"],
+            profile: "standard",
+            pauseWrites: false,
+          }),
+          /not allowed/i,
+        );
+        yield* expectFailureMessage(
+          validateExternalCommand({
+            command: "git",
+            args: ["branch", "-D", "main"],
+            profile: "standard",
+            pauseWrites: false,
+          }),
+          /read-only listing flags/i,
+        );
+        yield* expectFailureMessage(
+          validateExternalCommand({
+            command: "git",
+            args: ["diff", "--output=/tmp/leak.txt"],
+            profile: "standard",
+            pauseWrites: false,
+          }),
+          /overrides/i,
+        );
+      }),
+  );
+
+  it.effect(
+    "clamps effective profile and exec capability using clientModeCeiling and plan limits",
+    () =>
+      Effect.gen(function* () {
+        const powerSettings = {
+          profile: "power" as const,
+          pauseWrites: false,
+          allowedProjectIds: [],
+          mcpHubEnabled: false,
+          allowedMcpServers: [],
+        };
+        const autoAcceptScope: McpInvocationContext.McpInvocationScope = {
+          ...makeScope("auto"),
+          client: { sessionId: "s-auto-accept", label: "Client", access: "auto-accept-edits" },
+        };
+        const writeOk = yield* assertProfileAllows(powerSettings, autoAcceptScope, "write");
+        expect(writeOk.profile).toBe("standard");
+        expect(writeOk.allowExec).toBe(false);
+        yield* expectFailureMessage(
+          assertProfileAllows(powerSettings, autoAcceptScope, "exec"),
+          /exec/i,
+        );
+
+        const planScope: McpInvocationContext.McpInvocationScope = {
+          ...makeScope("full-access"),
+          client: {
+            sessionId: "s-plan",
+            label: "Client",
+            access: "full-access",
+            narrowedTo: { runtimeMode: "full-access", interactionMode: "plan" },
+          },
+        };
+        yield* expectFailureMessage(
+          assertProfileAllows(powerSettings, planScope, "write"),
+          /readonly|non-plan/i,
+        );
+
+        const autoScope = makeScope("auto");
+        const autoExec = yield* assertProfileAllows(powerSettings, autoScope, "exec");
+        expect(autoExec.profile).toBe("standard");
       }),
   );
 });
