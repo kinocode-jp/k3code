@@ -1449,6 +1449,10 @@ const make = Effect.gen(function* () {
       deviceId,
       close: (reason) => Effect.ignore(e2ee.closeWithReason(reason)),
     };
+    const displacedSession = sessions.get(sessionId);
+    if (displacedSession !== undefined) {
+      yield* displacedSession.close("limit");
+    }
     sessions.set(sessionId, liveSession);
     yield* Effect.addFinalizer(() =>
       Effect.suspend(() => {

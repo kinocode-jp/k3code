@@ -279,6 +279,7 @@ fn parse_request_head(head: &[u8]) -> Option<ParsedRequestHead> {
     let mut has_body_framing = false;
     let mut has_connection_upgrade = false;
     let mut has_upgrade_header = false;
+    let mut saw_close = false;
 
     for line in lines {
         if line.is_empty() {
@@ -299,8 +300,9 @@ fn parse_request_head(head: &[u8]) -> Option<ParsedRequestHead> {
                 for token in value.split(',') {
                     let token = token.trim();
                     if token.eq_ignore_ascii_case("close") {
+                        saw_close = true;
                         keep_alive = false;
-                    } else if token.eq_ignore_ascii_case("keep-alive") {
+                    } else if token.eq_ignore_ascii_case("keep-alive") && !saw_close {
                         keep_alive = true;
                     } else if token.eq_ignore_ascii_case("upgrade") {
                         has_connection_upgrade = true;
@@ -550,10 +552,13 @@ fn write_static_response(
 }
 
 fn is_spoofed_proxy_header(name: &str) -> bool {
-    name.eq_ignore_ascii_case("x-forwarded-for")
-        || name.eq_ignore_ascii_case("forwarded")
-        || name.eq_ignore_ascii_case("x-real-ip")
-        || name.eq_ignore_ascii_case("x-j3-relay")
+    let lower = name.to_ascii_lowercase();
+    lower.starts_with("x-forwarded-")
+        || lower.starts_with("cf-")
+        || lower == "forwarded"
+        || lower == "x-real-ip"
+        || lower == "true-client-ip"
+        || lower == "x-j3-relay"
 }
 
 fn prepare_upstream_head(head: &[u8], peer: Option<SocketAddr>, force_close: bool) -> Vec<u8> {

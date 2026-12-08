@@ -179,6 +179,7 @@ function sanitizeCommandEnv(environment: NodeJS.ProcessEnv | undefined): Record<
     const upper = key.toUpperCase();
     if (
       upper.startsWith("K3CODE_") ||
+      upper.startsWith("T3CODE_") ||
       upper.startsWith("T3_") ||
       upper.startsWith("J3CODE_") ||
       upper.startsWith("K3_RELAY_") ||

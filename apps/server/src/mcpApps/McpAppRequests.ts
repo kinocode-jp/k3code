@@ -174,7 +174,7 @@ const make = Effect.gen(function* () {
       .readResource({
         providerThread: resolved.providerThread,
         server: resolved.app.server,
-        uri: input.uri,
+        uri: trimmedUri,
       })
       .pipe(Effect.mapError(adapterFailure(input.threadId)));
   });

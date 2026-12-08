@@ -222,4 +222,25 @@ describe("OtlpEndpointCheck", () => {
       }),
     ).pipe(Effect.provide(NodeHttpServer.layerTest)),
   );
+
+  it.effect(
+    "blocks link-local, IMDSv6, and metadata endpoints before issuing HTTP requests",
+    () => {
+      const { requests, layer } = checkWith(200);
+      return Effect.gen(function* () {
+        for (const blockedUrl of [
+          "http://169.254.169.254/latest/meta-data/",
+          "http://[::ffff:169.254.169.254]/latest/meta-data/",
+          "http://[fd00:ec2::254]/latest/meta-data/",
+          "http://metadata.google.internal./computeMetadata/v1/",
+          "http://100.100.100.200/latest/meta-data/",
+          "file:///etc/passwd",
+        ]) {
+          const result = yield* check({ signal: "traces", url: blockedUrl });
+          assert.deepStrictEqual(result, { _tag: "Unreachable", timedOut: false });
+        }
+        assert.lengthOf(requests, 0);
+      }).pipe(Effect.provide(layer));
+    },
+  );
 });

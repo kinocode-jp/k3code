@@ -1,3 +1,7 @@
+// @effect-diagnostics nodeBuiltinImport:off -- Endpoint validation inspects literal and resolved IPs against metadata ranges.
+import * as NodeDnsPromises from "node:dns/promises";
+import * as NodeNet from "node:net";
+
 import type {
   OtlpEndpointCheckInput,
   OtlpEndpointCheckResult,
@@ -39,19 +43,49 @@ const emptyExport = (
   }
 };
 
-const isAllowedOtlpUrl = (rawUrl: string): boolean => {
+const METADATA_BLOCKLIST = new NodeNet.BlockList();
+METADATA_BLOCKLIST.addSubnet("169.254.0.0", 16, "ipv4");
+METADATA_BLOCKLIST.addAddress("100.100.100.200", "ipv4");
+METADATA_BLOCKLIST.addSubnet("fe80::", 10, "ipv6");
+METADATA_BLOCKLIST.addAddress("fd00:ec2::254", "ipv6");
+
+const BLOCKED_METADATA_HOSTS = new Set(["metadata.google.internal", "metadata.goog"]);
+
+const normalizeHost = (hostname: string): string =>
+  hostname
+    .replace(/^\[|\]$/gu, "")
+    .replace(/%.+$/u, "")
+    .replace(/\.+$/u, "")
+    .toLowerCase();
+
+const isBlockedMetadataIp = (address: string): boolean => {
+  const clean = normalizeHost(address);
+  const ipVersion = NodeNet.isIP(clean);
+  if (ipVersion === 0) return false;
+  return METADATA_BLOCKLIST.check(clean, ipVersion === 6 ? "ipv6" : "ipv4");
+};
+
+const parseAllowedOtlpHost = (rawUrl: string): string | null => {
   try {
     const parsed = new URL(rawUrl);
-    const host = parsed.hostname.toLowerCase();
-    return (
-      (parsed.protocol === "http:" || parsed.protocol === "https:") &&
-      host !== "169.254.169.254" &&
-      host !== "metadata.google.internal"
-    );
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
+    const host = normalizeHost(parsed.hostname);
+    if (!host || BLOCKED_METADATA_HOSTS.has(host) || isBlockedMetadataIp(host)) return null;
+    return host;
   } catch {
-    return false;
+    return null;
   }
 };
+
+const resolvesToMetadataIp = Effect.fn("OtlpEndpointCheck.resolvesToMetadataIp")(function* (
+  host: string,
+) {
+  if (NodeNet.isIP(host) !== 0) return false;
+  const addresses = yield* Effect.promise(() =>
+    NodeDnsPromises.lookup(host, { all: true }).catch(() => []),
+  );
+  return addresses.some((entry) => isBlockedMetadataIp(entry.address));
+});
 
 const make = Effect.gen(function* () {
   const config = yield* ServerConfig.ServerConfig;
@@ -90,7 +124,8 @@ const make = Effect.gen(function* () {
       (url === runningUrl ||
         (isSaved ? saved === runningUrl : url === redactConfiguredUrl(runningUrl)));
     const target = isRunning ? runningUrl : isSaved ? saved : url;
-    if (!isAllowedOtlpUrl(target)) {
+    const targetHost = parseAllowedOtlpHost(target);
+    if (targetHost === null || (yield* resolvesToMetadataIp(targetHost))) {
       return { _tag: "Unreachable", timedOut: false } as const;
     }
     const headers = isRunning ? signalExport.headers : undefined;
