@@ -223,8 +223,7 @@ export const makeK3RelayBroker = Effect.fn("clientRuntime.connection.broker.make
         ),
       });
       if (Option.isSome(notificationSource) && Option.isSome(notificationKeys)) {
-        // In the background: a slow or older host must not hold up the connection.
-        yield* syncK3RelayNotifications({
+        const sync = syncK3RelayNotifications({
           tunnel: input,
           transport: tunnel.transport,
           environmentId: profile.environmentId,
@@ -246,8 +245,9 @@ export const makeK3RelayBroker = Effect.fn("clientRuntime.connection.broker.make
             Effect.logDebug("Relay notifications not synced.", { reason: error.reason }),
           ),
           Effect.provide(SecureRandom.layerWebCrypto),
-          Effect.forkDetach,
         );
+        // In the background: a slow or older host must not hold up the connection.
+        yield* Effect.forkDetach(sync);
       }
       const renewed = yield* renewK3RelayGrant({
         record: pairingRecordOf(profile, input.grant),

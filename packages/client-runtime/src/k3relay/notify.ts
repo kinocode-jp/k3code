@@ -244,13 +244,27 @@ export class K3RelayNotificationSource extends Context.Service<
   { readonly current: Effect.Effect<K3RelayNotificationChoice | null> }
 >()("@t3tools/client-runtime/k3relay/notify/K3RelayNotificationSource") {}
 
-const sameKinds = (left: K3RelayNotifyKinds | null, right: K3RelayNotifyKinds) =>
+// 古いホストは作業状況（`activity`）を知らず、状態に返さない。無いものは比べない（毎回の登録し直しを避ける）。
+const sameKinds = (
+  left: K3RelayNotifyKinds | null,
+  right: K3RelayNotifyKinds,
+  hostKnowsActivity: boolean,
+) =>
   left !== null &&
   left.approval === right.approval &&
   left.input === right.input &&
   left.completed === right.completed &&
   left.failed === right.failed &&
-  left.activity === right.activity;
+  (!hostKnowsActivity || left.activity === right.activity);
+
+const reportsActivityKind = (json: unknown) => {
+  const kinds = typeof json === "object" && json !== null ? Reflect.get(json, "kinds") : null;
+  return (
+    typeof kinds === "object" &&
+    kinds !== null &&
+    typeof Reflect.get(kinds, "activity") === "boolean"
+  );
+};
 
 const sameProjects = (left: ReadonlyArray<string>, right: ReadonlyArray<string>) => {
   const rightSet = new Set(right);
@@ -305,7 +319,8 @@ const syncOnce = Effect.fn("K3RelayNotify.syncOnce")(function* (input: {
       hostLabel: input.hostLabel,
     })
     .pipe(Effect.mapError(() => new K3RelayNotifyError({ reason: "unavailable" })));
-  const status = yield* readK3RelayNotificationStatus(transport);
+  const statusJson = yield* hostCall(transport, "GET", K3_RELAY_NOTIFY_PATH);
+  const status = yield* statusFrom(statusJson);
   // Projects belong to the environment that holds them, and a host is one environment.
   const quietCompletionProjects = (choice.quietCompletionProjects ?? [])
     .filter((entry) => entry.environmentId === input.environmentId)
@@ -313,7 +328,7 @@ const syncOnce = Effect.fn("K3RelayNotify.syncOnce")(function* (input: {
   if (
     !status.registered ||
     status.keyId !== key.keyId ||
-    !sameKinds(status.kinds, choice.kinds) ||
+    !sameKinds(status.kinds, choice.kinds, reportsActivityKind(statusJson)) ||
     // A host older than this field reports none, and could not hold one: asking again at every
     // connection would only spend the registrations the relay limits.
     (status.quietCompletionProjects !== undefined &&

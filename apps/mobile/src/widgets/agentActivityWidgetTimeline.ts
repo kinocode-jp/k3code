@@ -3,7 +3,11 @@ import { msg, plural, part } from "gt-react-native";
 
 import { m, type MessageResolver } from "../i18n/messages";
 
-import type { AgentActivityProps, AgentActivityText } from "./AgentActivity";
+import type {
+  AgentActivityProps,
+  AgentActivityRelayHost,
+  AgentActivityText,
+} from "./AgentActivity";
 
 // The widget only refreshes while the app is open, so after this long it stops
 // claiming an agent is still working. Matches the Live Activity's stale date.
@@ -153,7 +157,46 @@ export function agentActivityWidgetTimeline(
   ];
 }
 
-/** 前の timeline にあった K3 Relay のホストの状態を、新しい timeline の各項目に載せ替える。 */
+/**
+ * 通知サービス拡張が App Group（`k3relay.activity.v1`）に書いた、環境ごとのホストの状態を読む。
+ * 形の合わないものは捨てる。
+ */
+export function relayHostsFromAppGroup(value: unknown): AgentActivityRelayHost[] {
+  if (typeof value !== "object" || value === null) return [];
+  const hosts: AgentActivityRelayHost[] = [];
+  for (const host of Object.values(value)) {
+    if (typeof host !== "object" || host === null) continue;
+    const field = (name: string): unknown => Reflect.get(host, name);
+    const env = field("env");
+    const label = field("label");
+    const ts = field("ts");
+    const active = field("active");
+    const attention = field("attention");
+    const phases = field("phases");
+    const thread = field("thread");
+    if (
+      typeof env !== "string" ||
+      typeof ts !== "number" ||
+      typeof active !== "number" ||
+      typeof attention !== "number" ||
+      !Array.isArray(phases)
+    ) {
+      continue;
+    }
+    hosts.push({
+      env,
+      label: typeof label === "string" ? label : "K3 Code",
+      ts,
+      active,
+      attention,
+      phases: phases.filter((phase): phase is string => typeof phase === "string"),
+      thread: typeof thread === "string" ? thread : "",
+    });
+  }
+  return hosts;
+}
+
+/** K3 Relay のホストの状態を、新しい timeline の各項目に載せる。 */
 export function withRelayHosts<Entry extends { readonly props: AgentActivityProps }>(
   entries: ReadonlyArray<Entry>,
   relayHosts: AgentActivityProps["relayHosts"],

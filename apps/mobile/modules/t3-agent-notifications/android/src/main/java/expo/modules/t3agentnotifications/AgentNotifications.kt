@@ -65,6 +65,7 @@ object AgentNotifications {
   internal const val RELAY_ACTIVITY_TAG = "k3relay-activity"
   internal const val EXTRA_RELAY_ENVIRONMENT = "k3relayEnvironment"
   private const val SETTINGS_PATH = "/settings/notifications"
+  private const val RELAY_OFF = "off"
 
   @Synchronized
   fun configure(
@@ -348,7 +349,8 @@ object AgentNotifications {
     remainingMs: Long,
     tag: String = ACTIVITY_TAG,
     id: Int = ACTIVITY_ID,
-    relayEnvironment: String? = null
+    relayEnvironment: String? = null,
+    relayText: RelayActivityText.Strings? = null
   ) {
     val dismissIntent = PendingIntent.getBroadcast(
       context,
@@ -372,12 +374,12 @@ object AgentNotifications {
       .setContentIntent(openThread)
       .setDeleteIntent(dismissIntent)
     presentation.applyTo(builder, context)
-    val action = presentation.action
+    val action = presentation.action?.let { relayText?.open ?: it }
     if (action != null && openThread != null) builder.addAction(0, action, openThread)
-    if (ongoing) builder.addAction(0, "Dismiss", dismissIntent)
+    if (ongoing) builder.addAction(0, relayText?.dismiss ?: "Dismiss", dismissIntent)
     // 作業状況の設定（端末ごとの切り替え）へ、カードから直接行けるようにする。
-    val settings = if (relayEnvironment != null) settingsIntent(context, scheme, id) else null
-    if (settings != null) builder.addAction(0, "Settings", settings)
+    val settings = if (relayText != null) settingsIntent(context, scheme, id) else null
+    if (settings != null) builder.addAction(0, relayText!!.settings, settings)
     manager(context).notify(tag, id, builder.build())
     if (relayEnvironment == null && Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
       // Notification timeouts were added in API 26. One inexact alarm also
@@ -428,6 +430,8 @@ object AgentNotifications {
     val activity = opened.activity ?: return
     val env = opened.environmentId
     val prefs = relayPrefs(context)
+    // 端末で作業状況をオフにした。ホストが変更を知るまでに届いたものは描かない。
+    if (prefs.getBoolean(RELAY_OFF, false)) return
     if (opened.sentAt < prefs.getLong("ts:$env", 0)) return
     val wasBusy = prefs.getBoolean("busy:$env", false)
     val busy = activity.active > 0 || activity.attention > 0
@@ -444,22 +448,32 @@ object AgentNotifications {
     if (!wasBusy) prefs.edit().remove("dismissed:$env").apply()
     if (prefs.getBoolean("dismissed:$env", false)) return
     channels(context)
+    val text = RelayActivityText.current()
     showActivity(
       context,
       scheme,
-      relayActivityData(opened, activity),
+      relayActivityData(opened, activity, text),
       true,
       remainingMs,
       RELAY_ACTIVITY_TAG,
       id,
-      env
+      env,
+      text
     )
   }
 
-  /** 端末で作業状況をオフにしたとき。ホストからの最後の状態を待たずに、すべてのカードを消す。 */
+  /**
+   * 端末で作業状況を切り替えたとき。オフなら、ホストからの最後の状態を待たずにすべてのカードを消し、
+   * ホストが変更を知るまでに届いたものも描かない。
+   */
   @Synchronized
-  fun clearRelayActivity(context: Context) {
-    relayPrefs(context).edit().clear().apply()
+  fun setRelayActivityEnabled(context: Context, enabled: Boolean) {
+    val prefs = relayPrefs(context)
+    if (enabled) {
+      prefs.edit().remove(RELAY_OFF).apply()
+      return
+    }
+    prefs.edit().clear().putBoolean(RELAY_OFF, true).apply()
     val manager = manager(context)
     manager.activeNotifications.filter { it.tag == RELAY_ACTIVITY_TAG }
       .forEach { manager.cancel(it.tag, it.id) }
@@ -474,17 +488,18 @@ object AgentNotifications {
   /** ActivityPresentation が読む形に直す。行の題名は封筒に無いので、見出しと本文で表す。 */
   internal fun relayActivityData(
     opened: RelayNotify.Opened,
-    activity: RelayNotify.RelayActivity
+    activity: RelayNotify.RelayActivity,
+    text: RelayActivityText.Strings = RelayActivityText.current()
   ): Map<String, String> {
     val phase = activity.phases.firstOrNull()
       ?: if (activity.attention > 0) "waiting_for_approval" else "running"
     val body = listOfNotNull(
       when {
-        activity.attention == 1 -> "1 needs you"
-        activity.attention > 1 -> "${activity.attention} need you"
+        activity.attention == 1 -> text.needsYouOne
+        activity.attention > 1 -> text.needYou.format(activity.attention)
         else -> null
       },
-      if (activity.active > 0) "${activity.active} working" else null
+      if (activity.active > 0) text.working.format(activity.active) else null
     ).joinToString(" · ")
     return buildMap {
       put("activity_title", opened.hostLabel?.takeIf { it.isNotBlank() } ?: "K3 Code")

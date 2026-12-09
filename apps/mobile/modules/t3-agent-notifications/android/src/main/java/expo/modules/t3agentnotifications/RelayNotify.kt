@@ -446,6 +446,64 @@ internal object Hpke {
     ByteArray(length) { index -> (value shr (8 * (length - 1 - index))).toByte() }
 }
 
+/**
+ * 作業状況のカードの文言（アプリの 10 言語）。封筒には件数しかないので、ここで文にする。
+ * `%d` に件数が入る。複数形を持たない書き方にしている言語もある。
+ */
+internal object RelayActivityText {
+  data class Strings(
+    val working: String,
+    val needsYouOne: String,
+    val needYou: String,
+    val settings: String,
+    val dismiss: String,
+    val open: String
+  )
+
+  private val TABLE =
+    mapOf(
+      "en" to Strings("%d working", "1 needs you", "%d need you", "Settings", "Dismiss", "Open"),
+      "ja" to Strings("作業中 %d 件", "対応待ち 1 件", "対応待ち %d 件", "設定", "閉じる", "開く"),
+      "de" to
+        Strings(
+          "%d in Arbeit",
+          "1 wartet auf dich",
+          "%d warten auf dich",
+          "Einstellungen",
+          "Schließen",
+          "Öffnen"
+        ),
+      "es" to
+        Strings("%d en curso", "1 te necesita", "%d te necesitan", "Ajustes", "Cerrar", "Abrir"),
+      "fr" to
+        Strings(
+          "%d en cours",
+          "1 attend votre action",
+          "%d attendent votre action",
+          "Réglages",
+          "Fermer",
+          "Ouvrir"
+        ),
+      "ko" to Strings("작업 중 %d개", "응답 대기 1개", "응답 대기 %d개", "설정", "닫기", "열기"),
+      "pt" to
+        Strings(
+          "%d em andamento",
+          "1 precisa de você",
+          "%d precisam de você",
+          "Configurações",
+          "Fechar",
+          "Abrir"
+        ),
+      "ru" to
+        Strings("В работе: %d", "Ждёт вас: 1", "Ждут вас: %d", "Настройки", "Закрыть", "Открыть"),
+      "sv" to
+        Strings("%d pågår", "1 behöver dig", "%d behöver dig", "Inställningar", "Stäng", "Öppna"),
+      "zh" to Strings("%d 个进行中", "1 个需要你处理", "%d 个需要你处理", "设置", "关闭", "打开"),
+    )
+
+  fun current(): Strings = TABLE[Locale.getDefault().language] ?: TABLE.getValue("en")
+}
+
 /** The notification text, in the app's languages. The envelope carries only a kind. */
 internal object RelayNotifyText {
   private val TABLE =

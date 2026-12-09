@@ -203,14 +203,16 @@ enum K3RelayKeychain {
 }
 
 /// 作業状況を App Group に環境ごとに書き、AgentActivity ウィジェットの timeline（expo-widgets が
-/// 保存する形）の各項目に `relayHosts` として合算して載せる。アプリは、次に timeline を書くときに
-/// これを引き継ぐ（apps/mobile/src/widgets/publishAgentActivityWidget.ios.ts）。
+/// 保存する形）の各項目に `relayHosts` として合算して載せる。アプリは、timeline を書くときに
+/// App Group のこの値から `relayHosts` を作る（apps/mobile/src/widgets/publishAgentActivityWidget.ios.ts）。
 enum K3RelayActivityStore {
   private static let hostsKey = "k3relay.activity.v1"
   private static let widgetKind = "AgentActivity"
   private static let timelineKey = "__expo_widgets_AgentActivity_timeline"
   private static let staleAfterMs: Double = 10 * 60 * 1000
   private static let keepMs: Double = 24 * 60 * 60 * 1000
+  /// この拡張が足した「古くなる」項目の印（props の中。ウィジェットは読まない）。
+  private static let staleMarker = "relayStaleEntry"
 
   static func record(opened: K3RelayOpened, activity: K3RelayActivity, now: Date) {
     guard let group = Bundle.main.object(forInfoDictionaryKey: "K3RelayAppGroup") as? String,
@@ -222,7 +224,8 @@ enum K3RelayActivityStore {
     if let previous = hosts[opened.environmentId]?["ts"] as? Double, previous > opened.sentAt {
       return
     }
-    if activity.phases.isEmpty && activity.active == 0 && activity.attention == 0 {
+    // 作業がなくなったホストは消す（Android の常時表示の通知と同じ）。
+    if activity.active == 0 && activity.attention == 0 {
       hosts.removeValue(forKey: opened.environmentId)
     } else {
       hosts[opened.environmentId] = [
@@ -239,9 +242,16 @@ enum K3RelayActivityStore {
     defaults.set(hosts, forKey: hostsKey)
 
     let relayHosts = Array(hosts.values)
-    var entries = (defaults.array(forKey: timelineKey) as? [[String: Any]]) ?? []
+    let nowInt = Int(nowMs)
+    let timestamp = { (entry: [String: Any]) in entry["timestamp"] as? Int ?? 0 }
+    // 前にここで足した「古くなる」項目は除き、過ぎた項目は最後の 1 つだけ残す（際限なく増やさない）。
+    let own = ((defaults.array(forKey: timelineKey) as? [[String: Any]]) ?? []).filter {
+      ($0["props"] as? [String: Any])?[staleMarker] == nil
+    }
+    let past = own.filter { timestamp($0) <= nowInt }
+    var entries = (past.last.map { [$0] } ?? []) + own.filter { timestamp($0) > nowInt }
     if entries.isEmpty {
-      entries = [["timestamp": Int(nowMs), "props": [String: Any]()]]
+      entries = [["timestamp": nowInt, "props": [String: Any]()]]
     }
     entries = entries.map { entry in
       var next = entry
@@ -252,9 +262,12 @@ enum K3RelayActivityStore {
     }
     // ホストの状態が古くなる時刻に描き直させる（ウィジェットは項目の時刻と ts で判断する）。
     let latest = relayHosts.compactMap { $0["ts"] as? Double }.max()
-    let lastTimestamp = entries.compactMap { $0["timestamp"] as? Int }.max() ?? Int(nowMs)
+    let lastTimestamp = entries.map(timestamp).max() ?? nowInt
     if let latest, Int(latest + staleAfterMs) > lastTimestamp, var last = entries.last {
       last["timestamp"] = Int(latest + staleAfterMs)
+      var props = last["props"] as? [String: Any] ?? [:]
+      props[staleMarker] = true
+      last["props"] = props
       entries.append(last)
     }
     defaults.set(entries, forKey: timelineKey)
