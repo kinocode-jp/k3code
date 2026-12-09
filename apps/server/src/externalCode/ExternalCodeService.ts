@@ -434,10 +434,7 @@ const validateSafeSearchRegex = (
       if (top.hasQuantifier && repeatingGroupQuantifier) {
         return "Regex contains nested quantifiers and was rejected to prevent backtracking stalls.";
       }
-      if (
-        (repeatingGroupQuantifier || (quantifiedGroup && top.hasQuantifier)) &&
-        stack.length > 0
-      ) {
+      if ((quantifiedGroup || top.hasQuantifier) && stack.length > 0) {
         stack[stack.length - 1]!.hasQuantifier = true;
       }
       continue;

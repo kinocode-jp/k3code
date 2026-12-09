@@ -20,6 +20,25 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as KnownWorkspaces from "../workspace/KnownWorkspaces.ts";
 import * as ExternalCodeService from "./ExternalCodeService.ts";
 
+const swapDisableNativeAcceleratorsEnv = (next: string | undefined): string | undefined => {
+  const prev = process.env.J3CODE_DISABLE_NATIVE_ACCELERATORS;
+  if (next === undefined) {
+    delete process.env.J3CODE_DISABLE_NATIVE_ACCELERATORS;
+  } else {
+    process.env.J3CODE_DISABLE_NATIVE_ACCELERATORS = next;
+  }
+  return prev;
+};
+
+const withNativeAcceleratorsDisabled = <A, E, R>(
+  effect: Effect.Effect<A, E, R>,
+): Effect.Effect<A, E, R> =>
+  Effect.acquireUseRelease(
+    Effect.sync(() => swapDisableNativeAcceleratorsEnv("1")),
+    () => effect,
+    (prev) => Effect.sync(() => swapDisableNativeAcceleratorsEnv(prev)),
+  );
+
 const FIXED_EPOCH_MS = 1_700_000_000_000;
 
 const tempDirs: Array<string> = [];
@@ -351,16 +370,18 @@ describe("ExternalCodeService", () => {
         });
         const scope = makeScope("auto");
 
-        const [readRes, searchRes] = yield* Effect.gen(function* () {
-          const svc = yield* ExternalCodeService.ExternalCodeService;
-          const read = yield* svc.readBatch(scope, {
-            files: [{ path: "jp.txt", maxBytes: 1024 }],
-          });
-          const search = yield* svc.searchBatch(scope, {
-            queries: [{ query: "(a+)+$", mode: "grep", useRegex: true }],
-          });
-          return [read, search] as const;
-        }).pipe(Effect.provide(layer));
+        const [readRes, searchRes] = yield* withNativeAcceleratorsDisabled(
+          Effect.gen(function* () {
+            const svc = yield* ExternalCodeService.ExternalCodeService;
+            const read = yield* svc.readBatch(scope, {
+              files: [{ path: "jp.txt", maxBytes: 1024 }],
+            });
+            const search = yield* svc.searchBatch(scope, {
+              queries: [{ query: "(a+)+$", mode: "grep", useRegex: true }],
+            });
+            return [read, search] as const;
+          }),
+        ).pipe(Effect.provide(layer));
 
         expect(readRes.files[0]?.ok).toBe(true);
         expect(readRes.files[0]?.content).not.toContain("\uFFFD");
@@ -388,22 +409,24 @@ describe("ExternalCodeService", () => {
         });
         const scope = makeScope("auto");
 
-        const searchRes = yield* ExternalCodeService.ExternalCodeService.pipe(
-          Effect.flatMap((svc) =>
-            svc.searchBatch(scope, {
-              queries: [
-                { query: "(?:async\\s+)?function\\s+(?<fn>\\w+)", mode: "grep", useRegex: true },
-                { query: "\\\\1", mode: "grep", useRegex: true },
-                { query: "\\\\(?=foo)", mode: "grep", useRegex: true },
-                { query: "((?:a+)?)+", mode: "grep", useRegex: true },
-                { query: "a+)+x|(?:b", mode: "grep", useRegex: true, wholeWord: true },
-                { query: "(?i:demoFn)", mode: "grep", useRegex: true },
-                { query: "demoFn", mode: "grep", useRegex: true, wholeWord: true },
-              ],
-            }),
+        const searchRes = yield* withNativeAcceleratorsDisabled(
+          ExternalCodeService.ExternalCodeService.pipe(
+            Effect.flatMap((svc) =>
+              svc.searchBatch(scope, {
+                queries: [
+                  { query: "(?:async\\s+)?function\\s+(?<fn>\\w+)", mode: "grep", useRegex: true },
+                  { query: "\\\\1", mode: "grep", useRegex: true },
+                  { query: "\\\\(?=foo)", mode: "grep", useRegex: true },
+                  { query: "((?:a+)?)+", mode: "grep", useRegex: true },
+                  { query: "a+)+x|(?:b", mode: "grep", useRegex: true, wholeWord: true },
+                  { query: "(?i:demoFn)", mode: "grep", useRegex: true },
+                  { query: "demoFn", mode: "grep", useRegex: true, wholeWord: true },
+                  { query: "((a+))+", mode: "grep", useRegex: true },
+                ],
+              }),
+            ),
           ),
-          Effect.provide(layer),
-        );
+        ).pipe(Effect.provide(layer));
 
         expect(searchRes.results[0]?.error).toBeUndefined();
         expect(searchRes.results[0]?.matches).toHaveLength(1);
@@ -414,6 +437,7 @@ describe("ExternalCodeService", () => {
         expect(searchRes.results[5]?.error).toMatch(/unsupported regex group syntax/i);
         expect(searchRes.results[6]?.error).toBeUndefined();
         expect(searchRes.results[6]?.matches).toHaveLength(1);
+        expect(searchRes.results[7]?.error).toMatch(/nested quantifiers/i);
       }),
   );
 });
