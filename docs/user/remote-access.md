@@ -2,7 +2,25 @@
 
 Drive K3 Code from your phone, browser (`app.t3.codes`), or another desktop app while your agents run on a host computer or server. The host must stay awake and running while you work.
 
-## T3 Connect (recommended)
+## K3 Connect (recommended)
+
+Connect safely to K3 Code on your home PC or server from your phone or a browser anywhere without router port-forwarding.
+
+- **Kinocode Cloud (Simple & Recommended)**: Open **Settings → Sharing & access → K3 Connect**, choose **Kinocode Cloud**, and sign in with your Kinocode account (or pair with a one-time QR/pairing link).
+- **Self-host (`k3-relay`, No account needed)**: Choose **Self-host (`k3-relay`)** and enter your own relay WebSocket URL (`wss://...`). You get equivalent E2E-encrypted remote access, push notifications, webhooks, guest links, and external MCP without a Kinocode account.
+- **Transparency**: Regular actions, chats, code, notifications, and guest shares are end-to-end encrypted and cannot be read by the relay server. External integrations (webhooks and external MCP `/mcp`) are off by default; when turned on, only those HTTPS ingresses terminate TLS on the relay without storing or logging requests or tokens.
+
+### Add a headless host without signing in on it
+
+On the headless server, run this command with the 32-character K3 Connect account ID copied from **Settings → Sharing & access → K3 Connect account** (or the phone onboarding sheet):
+
+```sh
+t3 connect --for <accountId>
+```
+
+Check that the printed 8-character confirmation code matches on a signed-in device and tap **Approve**. The host links automatically once approved without storing account credentials on the server. Use `t3 connect request status` or `t3 connect request cancel` to inspect or withdraw a pending request.
+
+## T3 Connect (upstream compatibility)
 
 T3 Connect links your host to your other devices without router port-forwarding.
 

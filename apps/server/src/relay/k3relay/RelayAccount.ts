@@ -7,6 +7,7 @@ import {
   type K3RelayAccountPendingDevice,
   type K3RelayAccountProvider,
   type K3RelayAccountState,
+  K3RelayHostRequestView,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -49,7 +50,20 @@ import * as ServerConfig from "../../config.ts";
 import * as ManagedLimits from "../../policy/managedLimits.ts";
 import * as ManagedPolicy from "../../policy/ManagedPolicy.ts";
 import * as ServerSettingsService from "../../serverSettings.ts";
-import { isRegistered, relayEndpoints, signWithHostSeed } from "./hostRegistration.ts";
+import {
+  claimRelayHostRequest,
+  isActiveRelayHostRequestStatus,
+  pollRelayHostRequest,
+  readLocalRelayHostRequest,
+  writeLocalRelayHostRequest,
+} from "./hostEnrollment.ts";
+import {
+  isRegistered,
+  recordRegistration,
+  registerHost,
+  relayEndpoints,
+  signWithHostSeed,
+} from "./hostRegistration.ts";
 import { relayStateDirectory } from "./RelayDeviceLedger.ts";
 
 /**
@@ -69,7 +83,7 @@ const AccountFile = Schema.Struct({
   issuer: Schema.String,
   accountId: Schema.String,
   accountKey: Schema.String,
-  provider: Schema.Literals(["github", "google", "apple"]),
+  provider: Schema.Literals(["kinocode", "github", "google", "apple"]),
   signedInAt: Schema.Number,
 });
 type AccountFile = typeof AccountFile.Type;
@@ -94,6 +108,10 @@ const WellKnown = Schema.Struct({
   ),
 });
 const decodeWellKnown = Schema.decodeUnknownOption(WellKnown);
+const HostRequestsReply = Schema.Struct({
+  requests: Schema.Array(K3RelayHostRequestView),
+});
+const decodeHostRequestsReply = Schema.decodeUnknownOption(HostRequestsReply);
 
 const toPolicy = (file: typeof ApprovalFile.Type | null): ApprovalPolicy =>
   file === null || file.requireApproval || file.optOutAt === null
@@ -204,6 +222,13 @@ export class RelayAccount extends Context.Service<
     readonly approvalPolicy: Effect.Effect<ApprovalPolicy>;
     /** Set by the connector while an account device waits for approval. */
     readonly setPendingDevice: (device: K3RelayAccountPendingDevice | null) => Effect.Effect<void>;
+    readonly approveHostRequest: (
+      requestId: string,
+      hk: string,
+    ) => Effect.Effect<{ readonly ok: boolean }, K3RelayAccountError>;
+    readonly rejectHostRequest: (
+      requestId: string,
+    ) => Effect.Effect<{ readonly ok: boolean }, K3RelayAccountError>;
   }
 >()("t3/relay/k3relay/RelayAccount") {}
 
@@ -216,7 +241,7 @@ const make = Effect.gen(function* () {
   const identity = yield* ServerE2eeIdentity.ServerE2eeIdentity;
   const http = yield* HttpClient.HttpClient;
   const services = yield* Effect.context<
-    FileSystem.FileSystem | Path.Path | SecureRandom.SecureRandom
+    FileSystem.FileSystem | Path.Path | SecureRandom.SecureRandom | HttpClient.HttpClient
   >();
   const layerScope = yield* Effect.scope;
   const policyAllowed = ManagedLimits.allowsRelay(managedPolicy);
@@ -245,6 +270,7 @@ const make = Effect.gen(function* () {
   let lastError: K3RelayAccountFailure | null = null;
   let pendingDevice: K3RelayAccountPendingDevice | null = null;
   let hostSession: HostSession | undefined;
+  let hostRequests: ReadonlyArray<K3RelayHostRequestView> = [];
 
   const buildState = Effect.gen(function* () {
     const account = yield* readAccount;
@@ -254,12 +280,14 @@ const make = Effect.gen(function* () {
       availableProviders: providers,
       signedIn: account !== null,
       provider: account?.provider ?? null,
+      accountId: account?.accountId ?? null,
       signedInAt: account?.signedInAt ?? null,
       signInPending: pendingSignIn !== undefined,
       lastError,
       requireApproval: approvalRequired(policy),
       approvalOptOutAt: policy.optOut?.chosenAt ?? null,
       pendingDevice,
+      hostRequests,
     } satisfies K3RelayAccountState;
   });
   const output = yield* SubscriptionRef.make(yield* buildState);
@@ -565,12 +593,221 @@ const make = Effect.gen(function* () {
         : { issuer: account.issuer, accountId: account.accountId, accountKey };
     });
 
-  yield* refreshProviders.pipe(Effect.andThen(publish), Effect.forkIn(layerScope));
-  const settingsChanges = yield* settingsService.subscribeChanges;
-  yield* settingsChanges.pipe(
-    Stream.runForEach(() => refreshProviders.pipe(Effect.andThen(publish))),
+  const refreshHostRequests = Effect.gen(function* () {
+    const session = hostSession;
+    const now = yield* Clock.currentTimeMillis;
+    if (session === undefined || session.expiresAt <= now) {
+      hostRequests = [];
+      return;
+    }
+    const keys = yield* Effect.option(identity.getKeypair);
+    if (keys._tag === "None") return;
+    const reply = yield* accountCall(
+      session.relayUrl,
+      keys.value.seed,
+      keys.value.publicKey,
+      session.token,
+      "/v1/account/host-requests",
+    ).pipe(Effect.orElseSucceed(() => ({ status: 0, json: null })));
+    if (reply.status === 200 && reply.json !== null) {
+      const parsed = decodeHostRequestsReply(reply.json);
+      if (parsed._tag === "Some") {
+        hostRequests = parsed.value.requests;
+      }
+    }
+  });
+
+  /**
+   * Finishes an unattended `t3 connect --for <ownerId>` request once approved from a signed-in
+   * device, persisting `account.json` without storing any user OAuth credentials on disk.
+   */
+  const reconcilePendingHostRequest = Effect.gen(function* () {
+    if (!policyAllowed) return false;
+    const existingAccount = yield* readAccount;
+    if (existingAccount !== null) return false;
+    const saved = yield* readLocalRelayHostRequest(directory);
+    if (saved === null || !isActiveRelayHostRequestStatus(saved.status)) return false;
+    const keys = yield* Effect.option(identity.getKeypair);
+    if (keys._tag === "None" || saved.hostId !== relayHostId(keys.value.publicKey)) return false;
+
+    const endpoints = relayEndpoints(saved.relayUrl);
+    if (endpoints === null) return false;
+
+    let current = saved;
+    if (current.status === "pending") {
+      const polled = yield* pollRelayHostRequest({
+        relayUrl: endpoints.http,
+        requestId: current.requestId,
+        seed: keys.value.seed,
+        hostKey: keys.value.publicKey,
+      }).pipe(Effect.orElseSucceed(() => null));
+      if (polled !== null && polled.status === 200 && polled.json !== null) {
+        const remoteStatus = polled.json.status;
+        if (
+          remoteStatus === "pending" ||
+          remoteStatus === "approved" ||
+          remoteStatus === "rejected" ||
+          remoteStatus === "expired" ||
+          remoteStatus === "cancelled" ||
+          remoteStatus === "linked"
+        ) {
+          if (remoteStatus !== current.status) {
+            current = {
+              ...current,
+              status: remoteStatus,
+              decidedAt: typeof polled.json.decidedAt === "number" ? polled.json.decidedAt : null,
+              lastError: null,
+            };
+            yield* writeLocalRelayHostRequest(directory, current).pipe(Effect.ignore);
+          }
+        }
+      } else if (polled !== null && polled.status === 404) {
+        current = { ...current, status: "expired", lastError: null };
+        yield* writeLocalRelayHostRequest(directory, current).pipe(Effect.ignore);
+        return false;
+      }
+    }
+
+    if (current.status !== "approved") {
+      return isActiveRelayHostRequestStatus(current.status);
+    }
+
+    const alreadyRegistered = yield* isRegistered(directory, endpoints, current.hostId).pipe(
+      Effect.orElseSucceed(() => false),
+    );
+    if (!alreadyRegistered) {
+      const registeredHostId = yield* registerHost(endpoints, keys.value.seed).pipe(
+        Effect.orElseSucceed(() => null),
+      );
+      if (registeredHostId === null) return true;
+      const registeredAt = yield* Clock.currentTimeMillis;
+      yield* recordRegistration(directory, endpoints, registeredHostId, registeredAt).pipe(
+        Effect.ignore,
+      );
+    }
+
+    const claimed = yield* claimRelayHostRequest({
+      relayUrl: endpoints.http,
+      requestId: current.requestId,
+      seed: keys.value.seed,
+      hostKey: keys.value.publicKey,
+    }).pipe(Effect.orElseSucceed(() => null));
+    if (claimed === null || claimed.status !== 200 || claimed.json === null) {
+      if (claimed?.status === 410) {
+        yield* writeLocalRelayHostRequest(directory, { ...current, status: "expired" }).pipe(
+          Effect.ignore,
+        );
+        return false;
+      }
+      return true;
+    }
+
+    const token = claimed.json.token;
+    const accountKeyRaw = claimed.json.accountKey;
+    const accountIdRaw = claimed.json.accountId;
+    const issuerRaw = claimed.json.issuer;
+    const accountKey = decodeBase64url(accountKeyRaw, 32);
+    if (
+      typeof token !== "string" ||
+      typeof accountIdRaw !== "string" ||
+      typeof issuerRaw !== "string" ||
+      typeof accountKeyRaw !== "string" ||
+      accountKey === null
+    ) {
+      return true;
+    }
+    const claims = readAccountSessionToken(token, accountKey);
+    if (
+      claims === null ||
+      claims.use !== "host" ||
+      claims.kid !== current.hostId ||
+      claims.sub !== accountIdRaw ||
+      claims.iss !== issuerRaw
+    ) {
+      return true;
+    }
+    const signedInAt = yield* Clock.currentTimeMillis;
+    hostSession = { relayUrl: endpoints.http, token, expiresAt: claims.exp };
+    yield* writeFileStringAtomically({
+      filePath: accountPath,
+      contents: `${encodeAccountFile({
+        version: 1,
+        relayUrl: endpoints.http,
+        issuer: issuerRaw,
+        accountId: accountIdRaw,
+        accountKey: accountKeyRaw,
+        provider: "kinocode",
+        signedInAt,
+      } satisfies AccountFile)}\n`,
+    }).pipe(Effect.ignore);
+    yield* writeLocalRelayHostRequest(directory, {
+      ...current,
+      status: "linked",
+      decidedAt: signedInAt,
+      lastError: null,
+    }).pipe(Effect.ignore);
+    yield* publish;
+    return false;
+  });
+
+  yield* Effect.gen(function* () {
+    let keepPolling = yield* reconcilePendingHostRequest;
+    while (keepPolling) {
+      yield* Effect.sleep("5 seconds");
+      keepPolling = yield* reconcilePendingHostRequest;
+    }
+  }).pipe(Effect.provide(services), Effect.forkIn(layerScope));
+
+  yield* refreshProviders.pipe(
+    Effect.andThen(refreshHostRequests),
+    Effect.andThen(publish),
     Effect.forkIn(layerScope),
   );
+  const settingsChanges = yield* settingsService.subscribeChanges;
+  yield* settingsChanges.pipe(
+    Stream.runForEach(() =>
+      refreshProviders.pipe(Effect.andThen(refreshHostRequests), Effect.andThen(publish)),
+    ),
+    Effect.forkIn(layerScope),
+  );
+
+  const decideHostRequest = Effect.fn("RelayAccount.decideHostRequest")(function* (
+    action: "approve" | "reject",
+    requestId: string,
+    hk?: string,
+  ) {
+    const session = hostSession;
+    const now = yield* Clock.currentTimeMillis;
+    if (session === undefined || session.expiresAt <= now) {
+      return yield* relayFailure("sign-in-failed");
+    }
+    const keys = yield* identity.getKeypair.pipe(Effect.mapError(() => relayFailure("internal")));
+    const pathUrl =
+      action === "approve"
+        ? "/v1/account/host-requests/approve"
+        : "/v1/account/host-requests/reject";
+    const params: ReadonlyArray<readonly [string, string]> =
+      action === "approve"
+        ? [
+            ["requestId", requestId],
+            ["hk", hk ?? ""],
+          ]
+        : [["requestId", requestId]];
+    const reply = yield* accountCall(
+      session.relayUrl,
+      keys.seed,
+      keys.publicKey,
+      session.token,
+      pathUrl,
+      params,
+    );
+    if (reply.status !== 200) {
+      return yield* relayFailure("internal");
+    }
+    yield* refreshHostRequests;
+    yield* publish;
+    return { ok: true } as const;
+  });
 
   return RelayAccount.of({
     state: SubscriptionRef.get(output),
@@ -597,6 +834,13 @@ const make = Effect.gen(function* () {
       pendingDevice = device;
       yield* publish;
     }),
+    approveHostRequest: Effect.fn("RelayAccount.approveHostRequest")(
+      (requestId: string, hk: string) =>
+        decideHostRequest("approve", requestId, hk).pipe(Effect.provide(services)),
+    ),
+    rejectHostRequest: Effect.fn("RelayAccount.rejectHostRequest")((requestId: string) =>
+      decideHostRequest("reject", requestId).pipe(Effect.provide(services)),
+    ),
   });
 });
 

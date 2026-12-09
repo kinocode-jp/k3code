@@ -90,12 +90,12 @@ export function SettingsK3RelayNotificationsSection() {
   return (
     <SettingsSection
       // oxlint-disable-next-line t3code/no-untranslated-copy -- product name
-      title="K3 Relay"
-      footer={gt`Notifications from hosts you reach through the K3 relay are end-to-end encrypted to this device. The relay, Apple and Google cannot read them; they only carry what happened, never thread titles or file contents. Changes reach each host the next time this device connects to it.`}
+      title="K3 Connect"
+      footer={gt`Notifications from hosts you reach through K3 Connect are end-to-end encrypted to this device. The relay server, Apple and Google cannot read them; they only carry what happened, never thread titles or file contents. Changes reach each host the next time this device connects to it.`}
     >
       <SettingsSwitchRow
         icon="bell.badge"
-        label={gt`Relay Notifications`}
+        label={gt`K3 Connect notifications`}
         subtitle={supported ? undefined : gt`This app build cannot receive notifications.`}
         disabled={!supported || loading}
         value={supported && current.enabled}

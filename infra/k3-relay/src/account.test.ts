@@ -2,7 +2,12 @@ import * as NodeCrypto from "node:crypto";
 
 import { describe, expect, it } from "vite-plus/test";
 
-import { ACCOUNT_LABELS, AccountTokens, isAllowedAppRedirect } from "./account.ts";
+import {
+  ACCOUNT_LABELS,
+  AccountTokens,
+  hostRequestConfirmationCode,
+  isAllowedAppRedirect,
+} from "./account.ts";
 import {
   PUBLIC_URL,
   TEST_SEED,
@@ -716,9 +721,226 @@ describe("the account key", () => {
       const known = await relay.http("GET", "/.well-known/k3-relay");
       const tokens = new AccountTokens(decodeBase64url(TEST_SEED, 32)!);
       expect(known.json?.accounts).toEqual({
-        providers: ["github", "google", "apple"],
+        providers: ["kinocode", "github", "google", "apple"],
         issuer: PUBLIC_URL,
         key: base64url(tokens.publicKey),
       });
     }));
+
+  it("supports Kinocode OIDC sign-in", () =>
+    withAccounts(async (relay) => {
+      const device = newEd25519();
+      const session = await signIn(relay, "kinocode", device);
+      expect(session.use).toBe("device");
+      expect((await listHosts(relay, session)).json).toEqual({ hosts: [] });
+    }));
+});
+
+describe("unattended host enrollment requests", () => {
+  const hostSigned = (
+    relay: TestRelay,
+    host: TestHost,
+    path: string,
+    params: Record<string, string>,
+    order: ReadonlyArray<string>,
+    extra: Record<string, unknown> = {},
+  ) => {
+    const ts = relay.clock.now;
+    const nonce = base64url(NodeCrypto.randomBytes(16));
+    const hk = base64url(host.signer.pub);
+    const values = order.map((k) => params[k] ?? "");
+    const sig = base64url(
+      host.signer.sign(
+        Buffer.concat(
+          [ACCOUNT_LABELS.hostRequest, path, String(ts), nonce, ...values, host.hostId, hk].map(
+            (part) => {
+              const bytes = Buffer.from(part, "utf8");
+              const prefix = Buffer.alloc(4);
+              prefix.writeUInt32BE(bytes.length, 0);
+              return Buffer.concat([prefix, bytes]);
+            },
+          ),
+        ),
+      ),
+    );
+    return relay.http("POST", path, {
+      alg: "ed25519",
+      hostId: host.hostId,
+      hk,
+      ts,
+      nonce,
+      sig,
+      ...params,
+      ...extra,
+    });
+  };
+
+  it("completes create -> list -> approve (hk-bound) -> poll -> claim (single use) with zero PII persisted", async () => {
+    await withAccounts(async (relay) => {
+      const device = newEd25519();
+      const deviceSession = await signIn(relay, "kinocode", device);
+      const tokenPayload = JSON.parse(
+        Buffer.from(deviceSession.token.split(".")[1]!, "base64url").toString("utf8"),
+      ) as { sub: string };
+      const ownerId = tokenPayload.sub;
+
+      const host = newHost();
+      await registerHost(relay, host);
+
+      const created = await hostSigned(
+        relay,
+        host,
+        "/v1/account/host-requests/create",
+        { ownerId },
+        ["ownerId"],
+        { hint: { hostName: "gpu-box-01", platform: "linux", arch: "x64", version: "1.0.0" } },
+      );
+      expect(created.status).toBe(200);
+      const requestId = String(created.json?.requestId);
+      const hk = base64url(host.signer.pub);
+      const expectedCode = hostRequestConfirmationCode(
+        requestId,
+        ownerId,
+        host.hostId,
+        host.signer.pub,
+      );
+      expect(created.json?.confirmationCode).toBe(expectedCode);
+
+      const listed = await accountCall(relay, deviceSession, "/v1/account/host-requests");
+      expect(listed.status).toBe(200);
+      expect(listed.json?.requests).toEqual([
+        expect.objectContaining({
+          requestId,
+          hostId: host.hostId,
+          hk,
+          status: "pending",
+          confirmationCode: expectedCode,
+          hostName: "gpu-box-01",
+          platform: "linux",
+          arch: "x64",
+          version: "1.0.0",
+        }),
+      ]);
+
+      // Wrong hk cannot approve.
+      const wrongHk = base64url(newEd25519().pub);
+      const mismatch = await accountCall(
+        relay,
+        deviceSession,
+        "/v1/account/host-requests/approve",
+        { requestId, hk: wrongHk },
+        ["requestId", "hk"],
+      );
+      expect(mismatch.status).toBe(409);
+
+      const approved = await accountCall(
+        relay,
+        deviceSession,
+        "/v1/account/host-requests/approve",
+        { requestId, hk },
+        ["requestId", "hk"],
+      );
+      expect(approved.status).toBe(200);
+
+      const polled = await hostSigned(
+        relay,
+        host,
+        "/v1/account/host-requests/poll",
+        { requestId },
+        ["requestId"],
+      );
+      expect(polled.status).toBe(200);
+      expect(polled.json?.status).toBe("approved");
+
+      const claimed = await hostSigned(
+        relay,
+        host,
+        "/v1/account/host-requests/claim",
+        { requestId },
+        ["requestId"],
+      );
+      expect(claimed.status).toBe(200);
+      expect(claimed.json?.accountId).toBe(ownerId);
+      expect(typeof claimed.json?.token).toBe("string");
+
+      // Single-use: a second claim is rejected.
+      const secondClaim = await hostSigned(
+        relay,
+        host,
+        "/v1/account/host-requests/claim",
+        { requestId },
+        ["requestId"],
+      );
+      expect(secondClaim.status).toBe(409);
+
+      // The host is now listed on the account.
+      const hosts = await listHosts(relay, deviceSession);
+      expect(hosts.json?.hosts).toEqual([{ hostId: host.hostId, hk }]);
+    });
+  });
+
+  it("supports reject, cancel, and expiry enforcement", async () => {
+    await withAccounts(async (relay) => {
+      const deviceSession = await signIn(relay, "kinocode", newEd25519());
+      const ownerId = (
+        JSON.parse(
+          Buffer.from(deviceSession.token.split(".")[1]!, "base64url").toString("utf8"),
+        ) as { sub: string }
+      ).sub;
+
+      const host1 = newHost();
+      await registerHost(relay, host1);
+      const r1 = await hostSigned(relay, host1, "/v1/account/host-requests/create", { ownerId }, [
+        "ownerId",
+      ]);
+      const req1 = String(r1.json?.requestId);
+      const rejected = await accountCall(
+        relay,
+        deviceSession,
+        "/v1/account/host-requests/reject",
+        { requestId: req1 },
+        ["requestId"],
+      );
+      expect(rejected.status).toBe(200);
+      expect(
+        (
+          await hostSigned(relay, host1, "/v1/account/host-requests/poll", { requestId: req1 }, [
+            "requestId",
+          ])
+        ).json?.status,
+      ).toBe("rejected");
+
+      const host2 = newHost();
+      await registerHost(relay, host2);
+      const r2 = await hostSigned(relay, host2, "/v1/account/host-requests/create", { ownerId }, [
+        "ownerId",
+      ]);
+      const req2 = String(r2.json?.requestId);
+      const cancelled = await hostSigned(
+        relay,
+        host2,
+        "/v1/account/host-requests/cancel",
+        { requestId: req2 },
+        ["requestId"],
+      );
+      expect(cancelled.status).toBe(200);
+      expect(cancelled.json?.status).toBe("cancelled");
+
+      const host3 = newHost();
+      await registerHost(relay, host3);
+      const r3 = await hostSigned(relay, host3, "/v1/account/host-requests/create", { ownerId }, [
+        "ownerId",
+      ]);
+      const req3 = String(r3.json?.requestId);
+      relay.clock.now += 20 * 60_000;
+      const pollExpired = await hostSigned(
+        relay,
+        host3,
+        "/v1/account/host-requests/poll",
+        { requestId: req3 },
+        ["requestId"],
+      );
+      expect(pollExpired.json?.status).toBe("expired");
+    });
+  });
 });

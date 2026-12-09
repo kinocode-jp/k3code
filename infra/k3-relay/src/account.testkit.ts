@@ -68,6 +68,7 @@ export interface FakeProvider {
 }
 
 const CLIENT_SECRETS: Record<AccountProviderKind, string> = {
+  kinocode: "kinocode-secret-DO-NOT-LOG",
   github: "gh-secret-DO-NOT-LOG",
   google: "google-secret-DO-NOT-LOG",
   apple: "",
@@ -304,7 +305,7 @@ export async function startFakeProvider(): Promise<FakeProvider> {
 /** Relay settings with accounts on, pointed at the fake provider. */
 export function accountConfig(
   fake: FakeProvider,
-  kinds: ReadonlyArray<AccountProviderKind> = ["github", "google", "apple"],
+  kinds: ReadonlyArray<AccountProviderKind> = ["kinocode", "github", "google", "apple"],
   extra: Partial<RelayConfig> = {},
 ): Partial<RelayConfig> {
   return {

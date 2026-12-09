@@ -118,7 +118,7 @@ function GuestShareDialog({
     if (isBlockedByTransportPolicy(error)) {
       setState({
         status: "failed",
-        message: gt`Guest links through K3 Relay need this machine to accept connections over every route. Private transports only is on.`,
+        message: gt`Guest links through K3 Connect need this machine to accept connections over every route. Private transports only is on.`,
         blockedByTransportPolicy: true,
       });
       return;

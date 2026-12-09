@@ -145,6 +145,11 @@ export const K3RelaySettings = Schema.Struct({
    * 見える（infra/k3-relay/docs/WEBHOOKS.md）。既定はオフ。
    */
   webhooks: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
+  /**
+   * 外部 AI クライアント（Gemini Web / Claude Web 等）向けの `/mcp` 公開 HTTPS 受け口。
+   * この受け口だけは E2E の外で、リレーが TLS 終端・認証ヘッダー/本文を中継する（既定オフ）。
+   */
+  mcp: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
 });
 export type K3RelaySettings = typeof K3RelaySettings.Type;
 
@@ -157,6 +162,7 @@ export const K3RelaySettingsPatch = Schema.Struct({
   ),
   notifications: Schema.optionalKey(Schema.Boolean),
   webhooks: Schema.optionalKey(Schema.Boolean),
+  mcp: Schema.optionalKey(Schema.Boolean),
 });
 export type K3RelaySettingsPatch = typeof K3RelaySettingsPatch.Type;
 
@@ -334,6 +340,13 @@ export const K3RelayHookIngress = Schema.Struct({
 });
 export type K3RelayHookIngress = typeof K3RelayHookIngress.Type;
 
+export const K3RelayMcpIngress = Schema.Struct({
+  status: K3RelayHookIngressStatus,
+  /** `https://<relay>/m/<ingressKey>/mcp`。外部 AI クライアント（Claude / Gemini 等）が使う公開 URL。 */
+  mcpUrl: Schema.NullOr(TrimmedNonEmptyString),
+});
+export type K3RelayMcpIngress = typeof K3RelayMcpIngress.Type;
+
 export const K3RelayHostState = Schema.Struct({
   enabled: Schema.Boolean,
   /** False when the managed policy forbids the relay; the connector never starts then. */
@@ -361,6 +374,10 @@ export const K3RelayHostState = Schema.Struct({
   webhooks: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
   hookIngress: K3RelayHookIngress.pipe(
     Schema.withDecodingDefaultKey(Effect.succeed({ status: "off" as const, baseUrl: null })),
+  ),
+  mcp: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
+  mcpIngress: K3RelayMcpIngress.pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed({ status: "off" as const, mcpUrl: null })),
   ),
   pairing: K3RelayPairingState,
   introduction: K3RelayIntroductionState.pipe(

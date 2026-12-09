@@ -70,9 +70,9 @@ export type GuestShareCreateResult = typeof GuestShareCreateResult.Type;
 
 const GUEST_SHARE_CREATE_MESSAGES = {
   disabled: "Guest links are off. Turn them on in Settings > Labs.",
-  connect_unavailable: "Guest links need a running T3 Connect tunnel or a connected K3 Relay.",
+  connect_unavailable: "Guest links need a running K3 Connect connection.",
   relay_transport_policy:
-    "Guest links through K3 Relay need network connections to allow every route. Change it in Settings > Sharing & access.",
+    "Guest links through K3 Connect need network connections to allow every route. Change it in Settings > Sharing & access.",
   thread_unavailable: "This thread cannot be shared.",
   read_failed: "Failed to read the shared thread.",
   changed: "The guest link changed while it was being created.",

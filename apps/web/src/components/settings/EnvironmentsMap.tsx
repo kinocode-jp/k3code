@@ -208,7 +208,7 @@ function routeKindLabel(kind: ConnectionRouteKind, gt: GT): string {
       return "T3 Connect";
     case "k3relay":
       // oxlint-disable-next-line t3code/no-untranslated-copy -- product name
-      return "K3 Relay";
+      return "K3 Connect";
     case "loopback":
       return gt`This device`;
     case "lan":

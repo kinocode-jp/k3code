@@ -4698,6 +4698,10 @@ export const layerWsRpc = (
         [WS_METHODS.k3RelayAccountSignIn]: (input) => relayAccount.signIn(input.provider),
         [WS_METHODS.k3RelayAccountSignOut]: (_input) => relayAccount.signOut,
         [WS_METHODS.k3RelayAccountSetApproval]: (input) => relayAccount.setApproval(input),
+        [WS_METHODS.k3RelayAccountApproveHostRequest]: (input) =>
+          relayAccount.approveHostRequest(input.requestId, input.hk),
+        [WS_METHODS.k3RelayAccountRejectHostRequest]: (input) =>
+          relayAccount.rejectHostRequest(input.requestId),
         // The device is the session's, never the payload's: a device removes itself and no other.
         [WS_METHODS.k3RelayForgetThisDevice]: (_input) =>
           relayConnector.forgetSessionDevice({ subject: currentSession.subject, relayDeviceId }),

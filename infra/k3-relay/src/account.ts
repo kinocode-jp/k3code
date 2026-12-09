@@ -29,6 +29,8 @@ export const ACCOUNT_LABELS = {
   bind: "k3relay-v1/account-bind",
   client: "k3relay-v1/account-client",
   subject: "k3relay-v1/account-subject",
+  hostRequest: "k3relay-v1/host-request",
+  hostRequestCode: "k3relay-v1/host-request-code",
 } as const;
 
 export const ACCOUNT_TOKEN_PREFIX = "k3a1";
@@ -47,10 +49,80 @@ const CHALLENGE_PATTERN = /^[A-Za-z0-9_-]{43}$/u;
 const VERIFIER_PATTERN = /^[A-Za-z0-9._~-]{43,128}$/u;
 const APP_STATE_PATTERN = /^[A-Za-z0-9_-]{16,128}$/u;
 const NONCE_PATTERN = /^[A-Za-z0-9_-]{16,64}$/u;
-const OIDC_ALGS: Record<"google" | "apple", ReadonlyArray<"RS256" | "ES256">> = {
+const HOST_REQUEST_ID_PATTERN = /^[A-Za-z0-9_-]{12,64}$/u;
+const CONFIRMATION_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+const HOST_REQUEST_TTL_MS = 15 * MINUTE_MS;
+const HOST_REQUEST_MAX_PENDING_PER_OWNER = 20;
+const HOST_REQUEST_MAX_HINTS = 1024;
+const OIDC_ALGS: Record<"kinocode" | "google" | "apple", ReadonlyArray<"RS256" | "ES256">> = {
+  kinocode: ["RS256", "ES256"],
   google: ["RS256"],
   apple: ["ES256", "RS256"],
 };
+
+interface HostRequestHint {
+  readonly hostName: string | null;
+  readonly platform: string | null;
+  readonly arch: string | null;
+  readonly version: string | null;
+  readonly expiresAt: number;
+}
+
+export interface HostRequestView {
+  readonly requestId: string;
+  readonly hostId: string;
+  readonly hk: string;
+  readonly status: string;
+  readonly confirmationCode: string;
+  readonly createdAt: number;
+  readonly expiresAt: number;
+  readonly decidedAt: number | null;
+  readonly hostName: string | null;
+  readonly platform: string | null;
+  readonly arch: string | null;
+  readonly version: string | null;
+}
+
+function sanitizeHintField(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.replace(/[\u0000-\u001f\u007f]/gu, "").trim();
+  if (trimmed.length === 0) return null;
+  return trimmed.slice(0, 64);
+}
+
+function parseHostHint(value: unknown, expiresAt: number): HostRequestHint | null {
+  if (!isRecord(value)) return null;
+  const hostName = sanitizeHintField(value.hostName);
+  const platform = sanitizeHintField(value.platform);
+  const arch = sanitizeHintField(value.arch);
+  const version = sanitizeHintField(value.version);
+  if (hostName === null && platform === null && arch === null && version === null) return null;
+  return { hostName, platform, arch, version, expiresAt };
+}
+
+export function hostRequestConfirmationCode(
+  requestId: string,
+  ownerId: string,
+  hostId: string,
+  hk: Uint8Array,
+): string {
+  const digest = sha256(
+    lengthPrefixed(ACCOUNT_LABELS.hostRequestCode, requestId, ownerId, hostId, hk),
+  );
+  let buffer = 0;
+  let bits = 0;
+  let code = "";
+  for (const byte of digest) {
+    if (code.length >= 8) break;
+    buffer = (buffer << 8) | byte;
+    bits += 8;
+    while (bits >= 5 && code.length < 8) {
+      code += CONFIRMATION_CODE_ALPHABET.charAt((buffer >>> (bits - 5)) & 31);
+      bits -= 5;
+    }
+  }
+  return `${code.slice(0, 4)}-${code.slice(4)}`;
+}
 
 export type AccountUse = "device" | "host";
 
@@ -429,6 +501,7 @@ export class AccountService {
   readonly #starts: SlidingWindow;
   readonly #accountsByIp: SlidingWindow;
   readonly #requestNonces: ExpiringSet;
+  readonly #hostHints = new Map<string, HostRequestHint>();
 
   constructor(options: AccountServiceOptions) {
     const { config } = options;
@@ -474,6 +547,9 @@ export class AccountService {
     const now = this.#now();
     for (const [state, flow] of this.#flows) if (flow.expiresAt <= now) this.#flows.delete(state);
     for (const [hash, code] of this.#codes) if (code.expiresAt <= now) this.#codes.delete(hash);
+    for (const [requestId, hint] of this.#hostHints) {
+      if (hint.expiresAt <= now) this.#hostHints.delete(requestId);
+    }
     this.#starts.sweep();
     this.#accountsByIp.sweep();
     this.#requestNonces.sweep();
@@ -851,6 +927,261 @@ export class AccountService {
       claims.cnf === deviceId &&
       this.#store.accountHasHost(claims.sub, hostId)
     );
+  }
+
+  // ── Unattended host enrollment requests (Plan E) ───────────────────────────
+
+  #toHostRequestView(
+    row: ReturnType<RelayStore["listHostRequestsForOwner"]>[number],
+  ): HostRequestView {
+    const hkText = base64url(row.hk);
+    const hint = this.#hostHints.get(row.requestId);
+    return {
+      requestId: row.requestId,
+      hostId: row.hostId,
+      hk: hkText,
+      status: row.status,
+      confirmationCode: hostRequestConfirmationCode(row.requestId, row.ownerId, row.hostId, row.hk),
+      createdAt: row.createdAt,
+      expiresAt: row.expiresAt,
+      decidedAt: row.decidedAt,
+      hostName: hint?.hostName ?? null,
+      platform: hint?.platform ?? null,
+      arch: hint?.arch ?? null,
+      version: hint?.version ?? null,
+    };
+  }
+
+  #verifyHostCall(
+    path: string,
+    body: Record<string, unknown>,
+    params: ReadonlyArray<string>,
+    allowOptionalHint = false,
+  ): { hostId: string; hk: Buffer; hkText: string; values: string[] } {
+    const keys = Object.keys(body);
+    const required = new Set(["alg", "hk", "hostId", "nonce", "sig", "ts", ...params]);
+    for (const reqKey of required) {
+      if (!(reqKey in body)) throw unauthorized();
+    }
+    for (const key of keys) {
+      if (!required.has(key) && !(allowOptionalHint && key === "hint")) throw unauthorized();
+    }
+    if (body.alg !== "ed25519" || typeof body.hostId !== "string" || !isId(body.hostId)) {
+      throw unauthorized();
+    }
+    const hkText = typeof body.hk === "string" ? body.hk : "";
+    const hk = decodeBase64url(hkText, 32);
+    if (!hk || hostIdOf(hk) !== body.hostId) throw unauthorized();
+    const now = this.#now();
+    if (!isTime(body.ts) || Math.abs(now - body.ts) > this.#config.statusMaxSkewMs) {
+      throw unauthorized();
+    }
+    if (typeof body.nonce !== "string" || !NONCE_PATTERN.test(body.nonce)) throw unauthorized();
+    const values: string[] = [];
+    for (const name of params) {
+      const value = body[name];
+      if (typeof value !== "string" || value.length > 1024) throw unauthorized();
+      values.push(value);
+    }
+    const sig = decodeBase64url(body.sig, signatureLength);
+    const message = lengthPrefixed(
+      ACCOUNT_LABELS.hostRequest,
+      path,
+      String(body.ts),
+      body.nonce,
+      ...values,
+      body.hostId,
+      hkText,
+    );
+    if (!sig || !verifySignature("ed25519", hk, message, sig)) throw unauthorized();
+    if (
+      !this.#requestNonces.add(
+        `hr:${body.hostId}:${body.nonce}`,
+        this.#config.statusMaxSkewMs * 2 + 1000,
+      )
+    ) {
+      throw unauthorized();
+    }
+    return { hostId: body.hostId, hk, hkText, values };
+  }
+
+  createHostRequest(
+    body: Record<string, unknown>,
+    ipKey: string,
+  ): {
+    requestId: string;
+    hostId: string;
+    hk: string;
+    confirmationCode: string;
+    status: string;
+    expiresAt: number;
+  } {
+    if (!this.#starts.tryHit(ipKey)) throw new AccountHttpError(429, "rate-limited");
+    const call = this.#verifyHostCall("/v1/account/host-requests/create", body, ["ownerId"], true);
+    const ownerId = call.values[0]!;
+    if (!isId(ownerId)) throw new AccountHttpError(400, "bad-request");
+    if (!this.#store.accountExists(ownerId)) throw new AccountHttpError(404, "not-found");
+    const now = this.#now();
+    if (this.#store.countPendingHostRequests(ownerId, now) >= HOST_REQUEST_MAX_PENDING_PER_OWNER) {
+      throw new AccountHttpError(429, "limit");
+    }
+    const requestId = base64url(NodeCrypto.randomBytes(18));
+    const expiresAt = now + HOST_REQUEST_TTL_MS;
+    this.#store.createHostRequest({
+      requestId,
+      ownerId,
+      hostId: call.hostId,
+      hk: call.hk,
+      status: "pending",
+      createdAt: now,
+      expiresAt,
+      decidedAt: null,
+    });
+    const hint = parseHostHint(body.hint, expiresAt);
+    if (hint) {
+      if (this.#hostHints.size >= HOST_REQUEST_MAX_HINTS) {
+        this.sweep();
+        const oldestKey = this.#hostHints.keys().next().value;
+        if (oldestKey !== undefined && this.#hostHints.size >= HOST_REQUEST_MAX_HINTS) {
+          this.#hostHints.delete(oldestKey);
+        }
+      }
+      this.#hostHints.set(requestId, hint);
+    }
+    return {
+      requestId,
+      hostId: call.hostId,
+      hk: call.hkText,
+      confirmationCode: hostRequestConfirmationCode(requestId, ownerId, call.hostId, call.hk),
+      status: "pending",
+      expiresAt,
+    };
+  }
+
+  pollHostRequest(body: Record<string, unknown>): {
+    requestId: string;
+    status: string;
+    expiresAt: number;
+    decidedAt: number | null;
+  } {
+    const call = this.#verifyHostCall("/v1/account/host-requests/poll", body, ["requestId"]);
+    const requestId = call.values[0]!;
+    if (!HOST_REQUEST_ID_PATTERN.test(requestId)) throw new AccountHttpError(400, "bad-request");
+    const row = this.#store.getHostRequest(requestId);
+    if (!row || row.hostId !== call.hostId || !row.hk.equals(call.hk)) {
+      throw new AccountHttpError(404, "not-found");
+    }
+    const now = this.#now();
+    const expired = (row.status === "pending" || row.status === "approved") && row.expiresAt <= now;
+    return {
+      requestId: row.requestId,
+      status: expired ? "expired" : row.status,
+      expiresAt: row.expiresAt,
+      decidedAt: row.decidedAt,
+    };
+  }
+
+  claimHostRequest(body: Record<string, unknown>): {
+    accountId: string;
+    issuer: string;
+    accountKey: string;
+    token: string;
+    expiresAt: number;
+  } {
+    const call = this.#verifyHostCall("/v1/account/host-requests/claim", body, ["requestId"]);
+    const requestId = call.values[0]!;
+    if (!HOST_REQUEST_ID_PATTERN.test(requestId)) throw new AccountHttpError(400, "bad-request");
+    if (!this.#store.getHost(call.hostId)) {
+      throw new AccountHttpError(409, "host-not-registered");
+    }
+    const now = this.#now();
+    const claimed = this.#store.claimApprovedHostRequest(
+      requestId,
+      call.hostId,
+      call.hk,
+      now,
+      this.#config.maxHostsPerAccount,
+    );
+    if (claimed.outcome !== "claimed") {
+      switch (claimed.outcome) {
+        case "not-found":
+          throw new AccountHttpError(404, "not-found");
+        case "expired":
+          throw new AccountHttpError(410, "expired");
+        case "not-approved":
+          throw new AccountHttpError(409, "not-approved");
+        case "limit":
+          throw new AccountHttpError(429, "limit");
+      }
+    }
+    this.#hostHints.delete(requestId);
+    const expiresAt = now + this.#config.accountTokenTtlMs;
+    const token = this.tokens.sign({
+      v: 1,
+      typ: "session",
+      iss: this.issuer,
+      sub: claimed.row.ownerId,
+      kid: call.hostId,
+      use: "host",
+      iat: now,
+      exp: expiresAt,
+    });
+    return {
+      accountId: claimed.row.ownerId,
+      issuer: this.issuer,
+      accountKey: base64url(this.tokens.publicKey),
+      token,
+      expiresAt,
+    };
+  }
+
+  cancelHostRequest(body: Record<string, unknown>): { ok: boolean; status: string } {
+    const call = this.#verifyHostCall("/v1/account/host-requests/cancel", body, ["requestId"]);
+    const requestId = call.values[0]!;
+    if (!HOST_REQUEST_ID_PATTERN.test(requestId)) throw new AccountHttpError(400, "bad-request");
+    const row = this.#store.cancelHostRequest(requestId, call.hostId, call.hk, this.#now());
+    this.#hostHints.delete(requestId);
+    if (!row) throw new AccountHttpError(404, "not-found");
+    return { ok: true, status: row.status };
+  }
+
+  listHostRequests(ownerId: string): { requests: HostRequestView[] } {
+    const rows = this.#store.listHostRequestsForOwner(ownerId, this.#now());
+    return { requests: rows.map((row) => this.#toHostRequestView(row)) };
+  }
+
+  approveHostRequest(
+    ownerId: string,
+    requestId: string,
+    hkText: string,
+  ): { ok: true; request: HostRequestView } {
+    const hk = decodeBase64url(hkText, 32);
+    if (!HOST_REQUEST_ID_PATTERN.test(requestId) || !hk) {
+      throw new AccountHttpError(400, "bad-request");
+    }
+    const now = this.#now();
+    const existing = this.#store.getHostRequest(requestId);
+    if (!existing || existing.ownerId !== ownerId) throw new AccountHttpError(404, "not-found");
+    if (existing.expiresAt <= now) throw new AccountHttpError(410, "expired");
+    if (existing.status !== "pending" || !existing.hk.equals(hk)) {
+      throw new AccountHttpError(409, "not-pending");
+    }
+    const updated = this.#store.decideHostRequest(requestId, ownerId, hk, "approved", now);
+    if (!updated) throw new AccountHttpError(409, "not-pending");
+    return { ok: true, request: this.#toHostRequestView(updated) };
+  }
+
+  rejectHostRequest(ownerId: string, requestId: string): { ok: true; request: HostRequestView } {
+    if (!HOST_REQUEST_ID_PATTERN.test(requestId)) throw new AccountHttpError(400, "bad-request");
+    const now = this.#now();
+    const existing = this.#store.getHostRequest(requestId);
+    if (!existing || existing.ownerId !== ownerId) throw new AccountHttpError(404, "not-found");
+    if (existing.expiresAt <= now) throw new AccountHttpError(410, "expired");
+    if (existing.status !== "pending") throw new AccountHttpError(409, "not-pending");
+    const updated = this.#store.decideHostRequest(requestId, ownerId, null, "rejected", now);
+    if (!updated) throw new AccountHttpError(409, "not-pending");
+    this.#hostHints.delete(requestId);
+    return { ok: true, request: this.#toHostRequestView(updated) };
   }
 }
 

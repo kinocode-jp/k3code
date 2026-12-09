@@ -17,8 +17,13 @@ import {
 
 export type K3RelayAccountPlatform = "ios" | "android" | "web";
 
-const PROVIDER_ORDER: ReadonlyArray<AccountProvider> = ["github", "google", "apple"];
-const IOS_PROVIDER_ORDER: ReadonlyArray<AccountProvider> = ["apple", "github", "google"];
+const PROVIDER_ORDER: ReadonlyArray<AccountProvider> = ["kinocode", "github", "google", "apple"];
+const IOS_PROVIDER_ORDER: ReadonlyArray<AccountProvider> = [
+  "apple",
+  "kinocode",
+  "github",
+  "google",
+];
 
 export interface K3RelayAccountSignInChoices {
   readonly providers: ReadonlyArray<AccountProvider>;

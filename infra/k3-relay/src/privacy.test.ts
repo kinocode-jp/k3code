@@ -129,6 +129,7 @@ describe("what the relay keeps", () => {
         "accounts",
         "blocked_hosts",
         "grants",
+        "host_requests",
         "hosts",
         "identities",
         "invites",

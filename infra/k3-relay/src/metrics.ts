@@ -1,4 +1,5 @@
 import { HOOK_HOST_OUTCOMES, type HookResult } from "./hooks.ts";
+import type { McpResult } from "./mcp.ts";
 import type { TrafficStatus } from "./traffic.ts";
 
 export type DisconnectReason =
@@ -58,6 +59,9 @@ export class Metrics {
   readonly hookHostOutcomes = new Map<string, number>();
   hookBytesIn = 0;
   hookBytesOut = 0;
+  readonly mcpResults = new Map<McpResult, number>();
+  mcpBytesIn = 0;
+  mcpBytesOut = 0;
   #secondBytes = 0;
   #secondBuffered = 0;
   #lastCpu = process.cpuUsage();
@@ -86,6 +90,10 @@ export class Metrics {
     if (hostOutcome === undefined) return;
     const key = HOOK_HOST_OUTCOMES.has(hostOutcome) ? hostOutcome : "other";
     this.hookHostOutcomes.set(key, (this.hookHostOutcomes.get(key) ?? 0) + 1);
+  }
+
+  recordMcp(result: McpResult): void {
+    this.mcpResults.set(result, (this.mcpResults.get(result) ?? 0) + 1);
   }
 
   /** Bytes accepted from a peer to pass on. This is what the monthly count is made of. */
@@ -166,6 +174,11 @@ export class Metrics {
         hostOutcomes: Object.fromEntries(this.hookHostOutcomes),
         bytesIn: this.hookBytesIn,
         bytesOut: this.hookBytesOut,
+      },
+      mcp: {
+        results: Object.fromEntries(this.mcpResults),
+        bytesIn: this.mcpBytesIn,
+        bytesOut: this.mcpBytesOut,
       },
     };
   }

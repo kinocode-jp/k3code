@@ -45,6 +45,22 @@ import {
   type HookResponseHeader,
   type HookResult,
 } from "./hooks.ts";
+import {
+  MCP_FRAME_HEADER_MAX_BYTES,
+  MCP_FRAME_RESPONSE_CHUNK,
+  MCP_FRAME_RESPONSE_END,
+  MCP_FRAME_RESPONSE_HEAD,
+  MCP_METHODS,
+  MCP_RESPONSE_CHUNK_MAX_BYTES,
+  MCP_SALT_BYTES,
+  encodeMcpRequestFrame,
+  mcpIngressKey,
+  parseMcpIngressRoute,
+  parseMcpResponseChunkFrame,
+  parseMcpResponseHeadFrame,
+  type McpResult,
+  type ParsedMcpIngressRoute,
+} from "./mcp.ts";
 import { SelfPing } from "./keepalive.ts";
 import { ExpiringSet, PreAuthLimiter, SlidingWindow, ipKey } from "./limits.ts";
 import { Metrics, type DisconnectReason } from "./metrics.ts";
@@ -79,6 +95,9 @@ const ACCOUNT_API_PATHS: Readonly<Record<string, ReadonlyArray<string>>> = {
   "/v1/account/hosts/add": [],
   "/v1/account/hosts/remove": ["hostId"],
   "/v1/account/hosts/token": ["hostId", "dalg", "dk", "dsig"],
+  "/v1/account/host-requests": [],
+  "/v1/account/host-requests/approve": ["requestId", "hk"],
+  "/v1/account/host-requests/reject": ["requestId"],
   "/v1/account/delete": [],
 };
 const CLIENT_NONCE = /^[A-Za-z0-9_-]{16,64}$/u;
@@ -183,6 +202,28 @@ type HookBodyRead =
 type HookDelivery =
   | { readonly kind: "answer"; readonly header: HookResponseHeader; readonly body: Buffer }
   | { readonly kind: "offline" | "timeout" | "error" | "gone" };
+
+/** 外部 MCP（`/mcp` + OAuth）の 1 回のやり取り。ヘッダーと本文チャンクを順次流す。 */
+interface McpSession {
+  readonly id: string;
+  readonly hostId: string;
+  readonly key: string;
+  readonly token: Buffer;
+  tokenSpent: boolean;
+  readonly tokenExpiresAt: number;
+  readonly frame: Buffer;
+  ws: WebSocket | null;
+  ended: boolean;
+  headSent: boolean;
+  bytesOut: number;
+  touchIdle: () => void;
+  onFrame: (ws: WebSocket, frame: Buffer) => void;
+  settle: (outcome: McpDelivery) => void;
+}
+
+type McpDelivery =
+  | { readonly kind: "delivered"; readonly bytesOut: number }
+  | { readonly kind: "offline" | "timeout" | "error" | "gone"; readonly bytesOut: number };
 
 interface PairingState {
   expiresAt: number;
@@ -323,6 +364,19 @@ class RelayServer implements Relay {
   readonly #hookMisses: SlidingWindow;
   /** ホストごとの、続けて時間切れになった回数と、最後の時刻。 */
   readonly #hookStrikes = new Map<string, { count: number; at: number }>();
+  readonly #mcp = new HookRegistry();
+  readonly #mcpSessions = new Map<string, McpSession>();
+  readonly #mcpSlots: KeyedSlots;
+  readonly #mcpHostSlots: KeyedSlots;
+  readonly #mcpIpSlots: KeyedSlots;
+  readonly #mcpPerKey: SlidingWindow;
+  readonly #mcpOverall: SlidingWindow;
+  readonly #mcpHostBytes: ByteWindow;
+  readonly #mcpOverallBytes: ByteWindow;
+  readonly #mcpIpBytes: ByteWindow;
+  readonly #mcpPerIp: SlidingWindow;
+  readonly #mcpMisses: SlidingWindow;
+  readonly #mcpStrikes = new Map<string, { count: number; at: number }>();
   #closing = false;
 
   constructor(options: RelayOptions) {
@@ -449,6 +503,16 @@ class RelayServer implements Relay {
     this.#hookIpBytes = new ByteWindow(MINUTE_MS, config.hookBytesPerMinutePerIp, now);
     this.#hookPerIp = new SlidingWindow(MINUTE_MS, config.hookPerMinutePerIp, now);
     this.#hookMisses = new SlidingWindow(MINUTE_MS, config.hookMissesPerMinutePerIp, now);
+    this.#mcpSlots = new KeyedSlots(config.mcpMaxConcurrent);
+    this.#mcpHostSlots = new KeyedSlots(config.mcpMaxConcurrentPerHost);
+    this.#mcpIpSlots = new KeyedSlots(config.mcpMaxConcurrentPerIp);
+    this.#mcpPerKey = new SlidingWindow(MINUTE_MS, config.mcpPerMinutePerKey, now);
+    this.#mcpOverall = new SlidingWindow(MINUTE_MS, config.mcpPerMinute, now);
+    this.#mcpHostBytes = new ByteWindow(MINUTE_MS, config.mcpBytesPerMinutePerHost, now);
+    this.#mcpOverallBytes = new ByteWindow(MINUTE_MS, config.mcpBytesPerMinute, now);
+    this.#mcpIpBytes = new ByteWindow(MINUTE_MS, config.mcpBytesPerMinutePerIp, now);
+    this.#mcpPerIp = new SlidingWindow(MINUTE_MS, config.mcpPerMinutePerIp, now);
+    this.#mcpMisses = new SlidingWindow(MINUTE_MS, config.mcpMissesPerMinutePerIp, now);
 
     this.#wss = new WebSocketServer({
       noServer: true,
@@ -517,6 +581,9 @@ class RelayServer implements Relay {
       this.#endSession(session, "shutdown", 1001, "shutdown");
     }
     for (const session of this.#hookSessions.values()) session.settle({ kind: "offline" });
+    for (const session of this.#mcpSessions.values()) {
+      session.settle({ kind: "offline", bytesOut: session.bytesOut });
+    }
     for (const ws of this.#webSockets) ws.close(1001, "shutdown");
     const closed = new Promise<void>((resolve) => this.#http.close(() => resolve()));
     this.#http.closeIdleConnections();
@@ -613,9 +680,19 @@ class RelayServer implements Relay {
     this.#hookIpBytes.sweep();
     this.#hookPerIp.sweep();
     this.#hookMisses.sweep();
+    this.#mcpPerKey.sweep();
+    this.#mcpOverall.sweep();
+    this.#mcpHostBytes.sweep();
+    this.#mcpOverallBytes.sweep();
+    this.#mcpIpBytes.sweep();
+    this.#mcpPerIp.sweep();
+    this.#mcpMisses.sweep();
     const strikeCutoff = this.#now() - HOOK_SLOW_FORGET_MS;
     for (const [hostId, strike] of this.#hookStrikes) {
       if (strike.at <= strikeCutoff) this.#hookStrikes.delete(hostId);
+    }
+    for (const [hostId, strike] of this.#mcpStrikes) {
+      if (strike.at <= strikeCutoff) this.#mcpStrikes.delete(hostId);
     }
     const now = this.#now();
     for (const [hostId, state] of this.#pairing) {
@@ -745,6 +822,11 @@ class RelayServer implements Relay {
     const key = this.#clientKey(req);
     if (path.startsWith("/h/") && this.#config.hookIngress) {
       await this.#hookIngress(req, res, method, path, key);
+      return;
+    }
+    const mcpRoute = this.#config.mcpIngress ? parseMcpIngressRoute(path) : null;
+    if (mcpRoute !== null) {
+      await this.#mcpIngress(req, res, method, mcpRoute, key);
       return;
     }
     if (method === "POST" && path === "/v1/hosts") {
@@ -884,7 +966,12 @@ class RelayServer implements Relay {
         this.#hookHostBytes.reserve(hostId, expected),
         this.#hookIpBytes.reserve(clientKey, expected),
       ];
-      const read = await this.#readHookBody(req, config.hookMaxBodyBytes, budget);
+      const read = await this.#readLimitedBody(
+        req,
+        config.hookMaxBodyBytes,
+        budget,
+        config.hookBodyTimeoutMs,
+      );
       releaseIp();
       for (const settle of settles) settle(read.size);
       switch (read.kind) {
@@ -978,10 +1065,15 @@ class RelayServer implements Relay {
 
   /**
    * 本文を読む。`max` を超えたら too-large、`budget`（1 分のバイト数の残り）を超えたら
-   * over-budget、`hookBodyTimeoutMs` までに読み終わらなければ slow。どれも、そこで読むのをやめる。
+   * over-budget、`timeoutMs` までに読み終わらなければ slow。どれも、そこで読むのをやめる。
    * `size` は、どの結果でも、そこまでに届いたバイト数。
    */
-  #readHookBody(req: NodeHttp.IncomingMessage, max: number, budget: number): Promise<HookBodyRead> {
+  #readLimitedBody(
+    req: NodeHttp.IncomingMessage,
+    max: number,
+    budget: number,
+    timeoutMs: number,
+  ): Promise<HookBodyRead> {
     return new Promise((resolve) => {
       const chunks: Buffer[] = [];
       let size = 0;
@@ -1003,7 +1095,7 @@ class RelayServer implements Relay {
       };
       const onEnd = () => finish("ok");
       const onAbort = () => finish("aborted");
-      const timer = setTimeout(() => finish("slow"), this.#config.hookBodyTimeoutMs);
+      const timer = setTimeout(() => finish("slow"), timeoutMs);
       timer.unref();
       req.on("data", onData);
       req.once("end", onEnd);
@@ -1081,6 +1173,337 @@ class RelayServer implements Relay {
     ws.send(session.frame, { binary: true });
   }
 
+  /**
+   * 外部 MCP（`/m/<key>/...` + OAuth `.well-known`）の受け口。Streamable HTTP と SSE をそのまま
+   * ホストへ中継する。本文・トークン・鍵・hostId・IP は一切保存・記録しない。
+   */
+  async #mcpIngress(
+    req: NodeHttp.IncomingMessage,
+    res: NodeHttp.ServerResponse,
+    method: string,
+    route: ParsedMcpIngressRoute,
+    clientKey: string,
+  ): Promise<void> {
+    const config = this.#config;
+    const declared = Number(req.headers["content-length"] ?? "0");
+    let unread = declared !== 0 || req.headers["transfer-encoding"] !== undefined;
+    const reply = (
+      result: McpResult,
+      status: number,
+      error: string,
+      headers: Readonly<Record<string, string>> = {},
+    ) => {
+      this.metrics.recordMcp(result);
+      if (res.headersSent) {
+        res.destroy();
+        return;
+      }
+      res.writeHead(status, {
+        "Content-Type": "application/json",
+        "Cache-Control": "no-store",
+        "X-Content-Type-Options": "nosniff",
+        ...(unread ? { Connection: "close" } : {}),
+        ...headers,
+      });
+      res.end(JSON.stringify({ error }));
+    };
+    const limited = () => {
+      this.metrics.rejections += 1;
+      reply("rate-limited", 429, "rate-limited", { "Retry-After": "60" });
+    };
+    const busy = () => {
+      this.metrics.rejections += 1;
+      reply("busy", 503, "busy", { "Retry-After": "5" });
+    };
+    if (!MCP_METHODS.has(method)) {
+      return reply("bad-request", 405, "method-not-allowed", {
+        Allow: "GET, POST, DELETE, OPTIONS",
+      });
+    }
+    if (!this.#mcpPerIp.tryHit(clientKey)) return limited();
+    if (!Number.isFinite(declared) || declared < 0 || declared > config.mcpMaxBodyBytes) {
+      return reply("too-large", 413, "too-large");
+    }
+    const hostId = this.#mcp.lookup(route.key);
+    const control = hostId === undefined ? undefined : this.#controls.get(hostId);
+    if (
+      hostId === undefined ||
+      !control ||
+      control.ws.readyState !== WebSocket.OPEN ||
+      this.#blocked.has(hostId)
+    ) {
+      if (!this.#mcpMisses.tryHit(clientKey)) return limited();
+      return reply("offline", 503, "offline", { "Retry-After": "60" });
+    }
+    if (
+      this.#mcpOverall.count("all") >= config.mcpPerMinute ||
+      this.#mcpPerKey.count(route.key) >= config.mcpPerMinutePerKey
+    ) {
+      return limited();
+    }
+    this.#mcpPerKey.tryHit(route.key);
+    const baseWeight = this.#policy(hostId).baseWeight;
+    if (!this.#traffic.admitsNewSession(baseWeight)) {
+      this.metrics.rejections += 1;
+      return reply("degraded", 503, "degraded", { "Retry-After": "60" });
+    }
+    const young = baseWeight < 1;
+    const hostBytes = young
+      ? Math.floor(config.mcpBytesPerMinutePerHost / 2)
+      : config.mcpBytesPerMinutePerHost;
+    const releaseIp = this.#mcpIpSlots.acquire(clientKey);
+    if (!releaseIp) return busy();
+    let release: (() => void) | null = null;
+    try {
+      const budget = Math.min(
+        this.#mcpOverallBytes.remaining("all"),
+        this.#mcpHostBytes.remaining(hostId, hostBytes),
+        this.#mcpIpBytes.remaining(clientKey),
+      );
+      if (declared > budget) return limited();
+      const expected = declared > 0 ? declared : Math.min(config.mcpMaxBodyBytes, budget);
+      const settles = [
+        this.#mcpOverallBytes.reserve("all", expected),
+        this.#mcpHostBytes.reserve(hostId, expected),
+        this.#mcpIpBytes.reserve(clientKey, expected),
+      ];
+      const read = await this.#readLimitedBody(
+        req,
+        config.mcpMaxBodyBytes,
+        budget,
+        config.mcpBodyTimeoutMs,
+      );
+      releaseIp();
+      for (const settle of settles) settle(read.size);
+      switch (read.kind) {
+        case "too-large":
+          return reply("too-large", 413, "too-large");
+        case "over-budget":
+          return limited();
+        case "slow":
+          return reply("bad-request", 408, "body-timeout");
+        case "aborted":
+          this.metrics.recordMcp("error");
+          return;
+      }
+      unread = false;
+      if (this.#mcp.lookup(route.key) !== hostId) {
+        return reply("offline", 503, "offline", { "Retry-After": "60" });
+      }
+      const hostSlots =
+        (this.#mcpStrikes.get(hostId)?.count ?? 0) >= HOOK_SLOW_STRIKES
+          ? 1
+          : young
+            ? Math.min(config.mcpMaxConcurrentPerHost, config.mcpMaxConcurrentPerNewHost)
+            : config.mcpMaxConcurrentPerHost;
+      const releaseHost = this.#mcpHostSlots.acquire(hostId, hostSlots);
+      const releaseAll = releaseHost ? this.#mcpSlots.acquire("all") : null;
+      if (!releaseHost || !releaseAll) {
+        releaseHost?.();
+        return busy();
+      }
+      if (!this.#mcpOverall.tryHit("all")) {
+        releaseAll();
+        releaseHost();
+        return limited();
+      }
+      release = () => {
+        releaseAll();
+        releaseHost();
+      };
+      req.setTimeout(config.mcpTimeoutMs + 5_000);
+      res.setTimeout(config.mcpTimeoutMs + 5_000);
+      const bodyLength = read.body.length;
+      const queryIndex = (req.url ?? "").indexOf("?");
+      const frame = encodeMcpRequestFrame(
+        {
+          v: 1,
+          method,
+          path: route.targetPath,
+          query: queryIndex === -1 ? "" : (req.url ?? "").slice(queryIndex + 1),
+          headers: forwardedHookHeaders(req.headers),
+        },
+        read.body,
+      );
+      const delivery = await this.#deliverMcp(hostId, route.key, frame, res);
+      this.metrics.mcpBytesIn += bodyLength;
+      this.metrics.mcpBytesOut += delivery.bytesOut;
+      if (delivery.bytesOut > 0 || delivery.kind === "delivered") {
+        this.#usage.add(hostId, bodyLength + delivery.bytesOut);
+      }
+      if (delivery.kind === "delivered") this.#mcpStrikes.delete(hostId);
+      if (delivery.kind === "timeout") {
+        const strike = this.#mcpStrikes.get(hostId);
+        this.#mcpStrikes.set(hostId, { count: (strike?.count ?? 0) + 1, at: this.#now() });
+      }
+      switch (delivery.kind) {
+        case "delivered":
+          this.metrics.recordMcp("delivered");
+          return;
+        case "offline":
+          return reply("offline", 503, "offline", { "Retry-After": "60" });
+        case "timeout":
+          return reply("timeout", 504, "timeout");
+        case "gone":
+          this.metrics.recordMcp("error");
+          if (res.headersSent && !res.writableEnded) res.destroy();
+          return;
+        case "error":
+          return reply("error", 502, "bad-gateway");
+      }
+    } finally {
+      release?.();
+      releaseIp();
+    }
+  }
+
+  #deliverMcp(
+    hostId: string,
+    key: string,
+    frame: Buffer,
+    res: NodeHttp.ServerResponse,
+  ): Promise<McpDelivery> {
+    return new Promise((resolve) => {
+      const control = this.#controls.get(hostId);
+      if (!control || control.ws.readyState !== WebSocket.OPEN) {
+        resolve({ kind: "offline", bytesOut: 0 });
+        return;
+      }
+      const token = NodeCrypto.randomBytes(16);
+      const id = NodeCrypto.randomBytes(16).toString("hex");
+      const maxTimer = setTimeout(
+        () => session.settle({ kind: "timeout", bytesOut: session.bytesOut }),
+        this.#config.mcpTimeoutMs,
+      );
+      maxTimer.unref();
+      let idleTimer: NodeJS.Timeout | null = null;
+      const armIdle = () => {
+        if (idleTimer !== null) clearTimeout(idleTimer);
+        idleTimer = setTimeout(
+          () => session.settle({ kind: "timeout", bytesOut: session.bytesOut }),
+          this.#config.mcpIdleTimeoutMs,
+        );
+        idleTimer.unref();
+      };
+      armIdle();
+      const session: McpSession = {
+        id,
+        hostId,
+        key,
+        token,
+        tokenSpent: false,
+        tokenExpiresAt: this.#now() + this.#config.dataTokenTtlMs,
+        frame,
+        ws: null,
+        ended: false,
+        headSent: false,
+        bytesOut: 0,
+        touchIdle: armIdle,
+        onFrame: (ws, data) => {
+          if (session.ended || data.length === 0) return;
+          const kind = data[0];
+          if (kind === MCP_FRAME_RESPONSE_HEAD) {
+            if (session.headSent) {
+              session.settle({ kind: "error", bytesOut: session.bytesOut });
+              return;
+            }
+            const head = parseMcpResponseHeadFrame(data, key);
+            if (!head) {
+              session.settle({ kind: "error", bytesOut: session.bytesOut });
+              return;
+            }
+            session.headSent = true;
+            session.touchIdle();
+            const contentType = head.headers["content-type"]?.toLowerCase() ?? "";
+            const csp = contentType.startsWith("text/html")
+              ? "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'"
+              : "sandbox; default-src 'none'";
+            res.writeHead(head.status, {
+              ...head.headers,
+              "x-content-type-options": "nosniff",
+              "content-security-policy": csp,
+            });
+            return;
+          }
+          if (kind === MCP_FRAME_RESPONSE_CHUNK) {
+            if (!session.headSent) {
+              session.settle({ kind: "error", bytesOut: session.bytesOut });
+              return;
+            }
+            const chunk = parseMcpResponseChunkFrame(data);
+            if (!chunk || session.bytesOut + chunk.length > this.#config.mcpMaxResponseBytes) {
+              session.settle({ kind: "error", bytesOut: session.bytesOut });
+              return;
+            }
+            session.bytesOut += chunk.length;
+            session.touchIdle();
+            if (!res.write(chunk) && ws.readyState === WebSocket.OPEN) {
+              ws.pause();
+              res.once("drain", () => {
+                if (!session.ended && ws.readyState === WebSocket.OPEN) ws.resume();
+              });
+            }
+            return;
+          }
+          if (kind === MCP_FRAME_RESPONSE_END && data.length === 1) {
+            if (!session.headSent) {
+              session.settle({ kind: "error", bytesOut: session.bytesOut });
+              return;
+            }
+            res.end();
+            session.settle({ kind: "delivered", bytesOut: session.bytesOut });
+            return;
+          }
+          session.settle({ kind: "error", bytesOut: session.bytesOut });
+        },
+        settle: (outcome) => {
+          if (session.ended) return;
+          session.ended = true;
+          clearTimeout(maxTimer);
+          if (idleTimer !== null) clearTimeout(idleTimer);
+          this.#mcpSessions.delete(id);
+          if (session.ws && session.ws.readyState === WebSocket.OPEN) session.ws.close(1000, "");
+          resolve(outcome);
+        },
+      };
+      this.#mcpSessions.set(id, session);
+      res.once("close", () => {
+        if (!res.writableEnded) session.settle({ kind: "gone", bytesOut: session.bytesOut });
+      });
+      control.ws.send(
+        JSON.stringify({
+          type: "session-open",
+          kind: "mcp",
+          sessionId: id,
+          token: base64url(token),
+        }),
+      );
+    });
+  }
+
+  #onMcpDataSocket(ws: WebSocket, session: McpSession): void {
+    this.#webSockets.add(ws);
+    ws.on("error", () => {});
+    ws.once("close", () => {
+      this.#webSockets.delete(ws);
+      session.settle({ kind: "error", bytesOut: session.bytesOut });
+    });
+    if (session.ended) {
+      ws.close(1000, "closed");
+      return;
+    }
+    if (!setMaxPayload(ws, 1 + MCP_FRAME_HEADER_MAX_BYTES + MCP_RESPONSE_CHUNK_MAX_BYTES)) return;
+    session.ws = ws;
+    ws.on("message", (data, isBinary) => {
+      if (!isBinary || !Buffer.isBuffer(data)) {
+        session.settle({ kind: "error", bytesOut: session.bytesOut });
+        return;
+      }
+      session.onFrame(ws, data);
+    });
+    ws.send(session.frame, { binary: true });
+  }
+
   /** Accounts (spec section 20). Only reached when at least one provider is configured. */
   async #accountRoute(
     accounts: AccountService,
@@ -1144,6 +1567,32 @@ class RelayServer implements Relay {
       this.#admitRequest(key);
       const body = await this.#readJson(req);
       await wrap(async () => sendJson(res, 200, JSON.stringify(accounts.redeem(body))));
+      return;
+    }
+    if (method === "POST" && path === "/v1/account/host-requests/create") {
+      this.#admitRequest(key);
+      const body = await this.#readJson(req);
+      await wrap(async () =>
+        sendJson(res, 200, JSON.stringify(accounts.createHostRequest(body, key))),
+      );
+      return;
+    }
+    if (method === "POST" && path === "/v1/account/host-requests/poll") {
+      this.#admitRequest(key);
+      const body = await this.#readJson(req);
+      await wrap(async () => sendJson(res, 200, JSON.stringify(accounts.pollHostRequest(body))));
+      return;
+    }
+    if (method === "POST" && path === "/v1/account/host-requests/claim") {
+      this.#admitRequest(key);
+      const body = await this.#readJson(req);
+      await wrap(async () => sendJson(res, 200, JSON.stringify(accounts.claimHostRequest(body))));
+      return;
+    }
+    if (method === "POST" && path === "/v1/account/host-requests/cancel") {
+      this.#admitRequest(key);
+      const body = await this.#readJson(req);
+      await wrap(async () => sendJson(res, 200, JSON.stringify(accounts.cancelHostRequest(body))));
       return;
     }
     const params = ACCOUNT_API_PATHS[path];
@@ -1215,6 +1664,17 @@ class RelayServer implements Relay {
         }
         const ticket = accounts.hostToken(caller.accountId, hostId, deviceIdOf(dalg, deviceKey));
         return { ...ticket, hostId, hk: base64url(host.hk) };
+      }
+      case "/v1/account/host-requests": {
+        return accounts.listHostRequests(caller.accountId);
+      }
+      case "/v1/account/host-requests/approve": {
+        const [requestId = "", hk = ""] = caller.values;
+        return accounts.approveHostRequest(caller.accountId, requestId, hk);
+      }
+      case "/v1/account/host-requests/reject": {
+        const [requestId = ""] = caller.values;
+        return accounts.rejectHostRequest(caller.accountId, requestId);
       }
       case "/v1/account/delete": {
         this.store.deleteAccount(caller.accountId);
@@ -1700,6 +2160,16 @@ class RelayServer implements Relay {
         this.#wss.handleUpgrade(req, socket, head, (ws) => this.#onHookDataSocket(ws, hookSession));
         return;
       }
+      const mcpSession = this.#mcpSessions.get(dataMatch[1]);
+      if (mcpSession) {
+        const mcpToken = decodeBase64url(url.searchParams.get("t") ?? "", 16);
+        if (!mcpToken || !this.#acceptHookToken(mcpSession, mcpToken)) {
+          return rejectUpgrade(socket, 401, "Unauthorized");
+        }
+        release();
+        this.#wss.handleUpgrade(req, socket, head, (ws) => this.#onMcpDataSocket(ws, mcpSession));
+        return;
+      }
       const session = this.#sessions.get(dataMatch[1]);
       const token = decodeBase64url(url.searchParams.get("t") ?? "", 16);
       if (!session || !token || !this.#acceptDataToken(session, token)) {
@@ -1751,7 +2221,15 @@ class RelayServer implements Relay {
     return true;
   }
 
-  #acceptHookToken(session: HookSession, token: Buffer): boolean {
+  #acceptHookToken(
+    session: {
+      readonly ended: boolean;
+      tokenSpent: boolean;
+      readonly tokenExpiresAt: number;
+      readonly token: Buffer;
+    },
+    token: Buffer,
+  ): boolean {
     if (session.ended || session.tokenSpent) return false;
     if (this.#now() > session.tokenExpiresAt) return false;
     if (!NodeCrypto.timingSafeEqual(session.token, token)) return false;
@@ -1837,9 +2315,10 @@ class RelayServer implements Relay {
     };
     this.#controls.set(hostId, control);
     if (previous) {
-      // 新しい control が `hooks-open` を送り直すまで、受け口は閉じておく（オフにしたホストへ
+      // 新しい control が `hooks-open` / `mcp-open` を送り直すまで、受け口は閉じておく（オフにしたホストへ
       // 送り続けない）。古い control へ送った `session-open` には、もう誰も答えない。
       this.#closeHooks(hostId);
+      this.#closeMcp(hostId);
       previous.accounted = true;
       this.metrics.recordDisconnect("replaced");
       previous.ws.close(CLOSE.replaced, "replaced");
@@ -1854,6 +2333,7 @@ class RelayServer implements Relay {
       if (this.#controls.get(hostId) === control) {
         this.#controls.delete(hostId);
         this.#closeHooks(hostId);
+        this.#closeMcp(hostId);
         const state = this.#pairing.get(hostId);
         if (state) state.expiresAt = 0;
         for (const session of this.#hostSessions.get(hostId) ?? []) {
@@ -1873,6 +2353,15 @@ class RelayServer implements Relay {
     this.#hooks.close(hostId);
     for (const session of this.#hookSessions.values()) {
       if (session.hostId === hostId && session.ws === null) session.settle({ kind: "offline" });
+    }
+  }
+
+  #closeMcp(hostId: string): void {
+    this.#mcp.close(hostId);
+    for (const session of this.#mcpSessions.values()) {
+      if (session.hostId === hostId && session.ws === null) {
+        session.settle({ kind: "offline", bytesOut: 0 });
+      }
     }
   }
 
@@ -1921,6 +2410,10 @@ class RelayServer implements Relay {
         return this.#openHooks(control, body);
       case "hooks-close":
         return this.#closeHooks(control.hostId);
+      case "mcp-open":
+        return this.#openMcp(control, body);
+      case "mcp-close":
+        return this.#closeMcp(control.hostId);
       case "revoke": {
         const ok = this.#applyRevocation(control.hostId, body.deviceId, body.issuedAt, body.sig);
         if (!ok) control.ws.send(JSON.stringify({ type: "error", code: "invalid-revocation" }));
@@ -1941,6 +2434,17 @@ class RelayServer implements Relay {
     const host = this.store.getHost(control.hostId);
     if (!salt || !host) return reply("invalid-hooks");
     this.#hooks.open(control.hostId, hookIngressKey(host.hk, salt));
+  }
+
+  #openMcp(control: Control, body: Record<string, unknown>): void {
+    const reply = (code: string) => control.ws.send(JSON.stringify({ type: "error", code }));
+    if (!this.#config.mcpIngress) return reply("mcp-disabled");
+    const salt = hasExactKeys(body, ["type", "salt"])
+      ? decodeBase64url(body.salt, MCP_SALT_BYTES)
+      : null;
+    const host = this.store.getHost(control.hostId);
+    if (!salt || !host) return reply("invalid-mcp");
+    this.#mcp.open(control.hostId, mcpIngressKey(host.hk, salt));
   }
 
   #registerGrant(control: Control, body: Record<string, unknown>): void {

@@ -720,6 +720,8 @@ class EnvironmentMcpOAuthHttpApi extends HttpApiGroup.make("mcpOAuth")
     }),
   )
   .add(HttpApiEndpoint.get("authorize", "/oauth/mcp/authorize"))
+  .add(HttpApiEndpoint.get("consentPage", "/oauth/mcp/consent"))
+  .add(HttpApiEndpoint.post("consentSubmit", "/oauth/mcp/consent"))
   .add(
     HttpApiEndpoint.post("approval", "/oauth/mcp/approval", {
       // The hosted app sends the owner's T3 Connect credential; the environment's own page uses its cookie.

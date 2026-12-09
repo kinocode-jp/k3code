@@ -1624,6 +1624,17 @@ const SETTINGS_SEARCH_ITEMS = [
     wslAvailableOnly: true,
   },
   {
+    id: "k3-connect",
+    title: msg("K3 Connect"),
+    to: "/settings/access",
+    targetId: "k3-relay",
+    searchTerms: [
+      msg(
+        "k3 connect k3-relay kinocode cloud self host remote pairing qr webhook external mcp headless enrollment",
+      ),
+    ],
+  },
+  {
     id: "t3-connect",
     localEnvironmentOnly: true,
     title: msg("T3 Connect"),

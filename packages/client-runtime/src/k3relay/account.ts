@@ -8,6 +8,7 @@ import {
   createAccountClaim,
   decodeBase64url,
   encodeBase64url,
+  hostRequestConfirmationCode,
   isAccountProvider,
   isRelayId,
   pkceChallenge,
@@ -114,6 +115,7 @@ export interface K3RelayAccountPendingSignIn {
 /** An hour's account session, bound to `signer`. Memory only; signing in again is cheap. */
 export interface K3RelayAccountSession {
   readonly offer: K3RelayAccountOffer;
+  readonly accountId: string;
   readonly token: string;
   readonly expiresAt: number;
   readonly keyId: string;
@@ -123,6 +125,21 @@ export interface K3RelayAccountSession {
 export interface K3RelayAccountHost {
   readonly hostId: string;
   readonly hostIdentityKey: Uint8Array;
+}
+
+export interface K3RelayAccountHostRequest {
+  readonly requestId: string;
+  readonly hostId: string;
+  readonly hk: string;
+  readonly status: "pending" | "approved" | "rejected" | "expired" | "cancelled" | "linked";
+  readonly confirmationCode: string;
+  readonly createdAt: number;
+  readonly expiresAt: number;
+  readonly decidedAt: number | null;
+  readonly hostName: string | null;
+  readonly platform: string | null;
+  readonly arch: string | null;
+  readonly version: string | null;
 }
 
 const parseUrl = (text: string): URL | null => {
@@ -273,6 +290,7 @@ export const completeK3RelayAccountSignIn = Effect.fn("K3RelayAccount.completeSi
   }
   return {
     offer: pending.offer,
+    accountId: claims.sub,
     token,
     expiresAt: claims.exp,
     keyId: pending.keyId,
@@ -336,6 +354,91 @@ export const listK3RelayAccountHosts = Effect.fn("K3RelayAccount.listHosts")(fun
   }
   return result;
 });
+
+/** Lists unattended host enrollment requests addressed to this account. */
+export const listK3RelayAccountHostRequests = Effect.fn("K3RelayAccount.listHostRequests")(
+  function* (session: K3RelayAccountSession) {
+    const reply = yield* accountCall(session, "/v1/account/host-requests");
+    const requests = reply.json?.requests;
+    if (reply.status !== 200 || !Array.isArray(requests)) {
+      return yield* failure("invalid-reply", "The relay's host request list is not usable.");
+    }
+    const result: K3RelayAccountHostRequest[] = [];
+    for (const entry of requests) {
+      if (
+        !isRecord(entry) ||
+        typeof entry.requestId !== "string" ||
+        !isRelayId(entry.hostId) ||
+        typeof entry.hk !== "string" ||
+        typeof entry.status !== "string" ||
+        typeof entry.createdAt !== "number" ||
+        typeof entry.expiresAt !== "number"
+      ) {
+        continue;
+      }
+      const hkBytes = decodeBase64url(entry.hk, 32);
+      if (hkBytes === null || relayHostId(hkBytes) !== entry.hostId) continue;
+      const expectedCode = hostRequestConfirmationCode(
+        entry.requestId,
+        session.accountId,
+        entry.hostId,
+        hkBytes,
+      );
+      if (entry.confirmationCode !== expectedCode) continue;
+      const status = entry.status;
+      if (
+        status !== "pending" &&
+        status !== "approved" &&
+        status !== "rejected" &&
+        status !== "expired" &&
+        status !== "cancelled" &&
+        status !== "linked"
+      ) {
+        continue;
+      }
+      result.push({
+        requestId: entry.requestId,
+        hostId: entry.hostId,
+        hk: entry.hk,
+        status,
+        confirmationCode: expectedCode,
+        createdAt: entry.createdAt,
+        expiresAt: entry.expiresAt,
+        decidedAt: typeof entry.decidedAt === "number" ? entry.decidedAt : null,
+        hostName: typeof entry.hostName === "string" ? entry.hostName : null,
+        platform: typeof entry.platform === "string" ? entry.platform : null,
+        arch: typeof entry.arch === "string" ? entry.arch : null,
+        version: typeof entry.version === "string" ? entry.version : null,
+      });
+    }
+    return result;
+  },
+);
+
+/** Approves a pending unattended host enrollment request, cryptographically bound to `hk`. */
+export const approveK3RelayAccountHostRequest = Effect.fn("K3RelayAccount.approveHostRequest")(
+  function* (session: K3RelayAccountSession, requestId: string, hk: string) {
+    const reply = yield* accountCall(session, "/v1/account/host-requests/approve", [
+      ["requestId", requestId],
+      ["hk", hk],
+    ]);
+    if (reply.status !== 200) {
+      return yield* failure("invalid-reply", "Could not approve the host request.");
+    }
+  },
+);
+
+/** Rejects a pending unattended host enrollment request. */
+export const rejectK3RelayAccountHostRequest = Effect.fn("K3RelayAccount.rejectHostRequest")(
+  function* (session: K3RelayAccountSession, requestId: string) {
+    const reply = yield* accountCall(session, "/v1/account/host-requests/reject", [
+      ["requestId", requestId],
+    ]);
+    if (reply.status !== 200) {
+      return yield* failure("invalid-reply", "Could not reject the host request.");
+    }
+  },
+);
 
 /**
  * Knocks on one host with a fresh per-host key and waits for its user. The confirmation code

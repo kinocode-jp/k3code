@@ -61,6 +61,8 @@ export interface K3RelayHostActions {
   readonly setNotifications: (notifications: boolean) => K3RelayHostCall;
   /** 自動化の Webhook を、リレーの公開 URL で受けるか。 */
   readonly setWebhooks: (webhooks: boolean) => K3RelayHostCall;
+  /** 外部 AI クライアント向けの公開 `/mcp` 受け口をリレー上に開くか。 */
+  readonly setMcp: (mcp: boolean) => K3RelayHostCall;
   readonly setRelayUrl: (url: string) => K3RelayHostCall;
   readonly createOffer: () => K3RelayHostCall<K3RelayPairingOffer>;
   readonly cancelOffer: () => K3RelayHostCall;
@@ -90,6 +92,8 @@ export function useK3RelayHostActions(environmentId: EnvironmentId): K3RelayHost
       settle(updateSettings({ environmentId, input: { patch: { relay: { notifications } } } })),
     setWebhooks: (webhooks) =>
       settle(updateSettings({ environmentId, input: { patch: { relay: { webhooks } } } })),
+    setMcp: (mcp) =>
+      settle(updateSettings({ environmentId, input: { patch: { relay: { mcp } } } })),
     setRelayUrl: (url) =>
       settle(updateSettings({ environmentId, input: { patch: { relay: { url } } } })),
     createOffer: () => settle(createPairingOffer({ environmentId, input: {} })),
@@ -132,6 +136,8 @@ export interface K3RelayAccountActions {
   ) => K3RelayHostCall<{ readonly authorizeUrl: string }>;
   readonly signOut: () => K3RelayHostCall;
   readonly setApproval: (requireApproval: boolean, acknowledgedRisk: boolean) => K3RelayHostCall;
+  readonly approveHostRequest: (requestId: string, hk: string) => K3RelayHostCall;
+  readonly rejectHostRequest: (requestId: string) => K3RelayHostCall;
 }
 
 export function useK3RelayAccountActions(environmentId: EnvironmentId): K3RelayAccountActions {
@@ -139,10 +145,16 @@ export function useK3RelayAccountActions(environmentId: EnvironmentId): K3RelayA
   const signIn = useAtomCommand(k3RelayEnvironment.accountSignIn, options);
   const signOut = useAtomCommand(k3RelayEnvironment.accountSignOut, options);
   const setApproval = useAtomCommand(k3RelayEnvironment.accountSetApproval, options);
+  const approveHostRequest = useAtomCommand(k3RelayEnvironment.accountApproveHostRequest, options);
+  const rejectHostRequest = useAtomCommand(k3RelayEnvironment.accountRejectHostRequest, options);
   return {
     signIn: (provider) => settle(signIn({ environmentId, input: { provider } })),
     signOut: () => settle(signOut({ environmentId, input: {} })),
     setApproval: (requireApproval, acknowledgedRisk) =>
       settle(setApproval({ environmentId, input: { requireApproval, acknowledgedRisk } })),
+    approveHostRequest: (requestId, hk) =>
+      settle(approveHostRequest({ environmentId, input: { requestId, hk } })),
+    rejectHostRequest: (requestId) =>
+      settle(rejectHostRequest({ environmentId, input: { requestId } })),
   };
 }

@@ -2,7 +2,7 @@ const MIB = 1024 * 1024;
 
 import type { ApnsCredentials, FcmCredentials } from "./push.ts";
 
-export type AccountProviderKind = "github" | "google" | "apple";
+export type AccountProviderKind = "kinocode" | "github" | "google" | "apple";
 
 /**
  * One OAuth / OIDC provider the relay signs people in with (spec section 20.2). The relay is the
@@ -168,6 +168,25 @@ export interface RelayConfig {
   readonly hookMissesPerMinutePerIp: number;
   /** 本文を読み終えるまでの締め切り。ゆっくり送って同時枠をふさがせない。 */
   readonly hookBodyTimeoutMs: number;
+
+  /** 外部 MCP（`/mcp` + OAuth）の公開 HTTPS 受け口。運営者が `MCP_INGRESS=1` にしたときだけ開く。 */
+  readonly mcpIngress: boolean;
+  readonly mcpMaxBodyBytes: number;
+  readonly mcpMaxResponseBytes: number;
+  readonly mcpTimeoutMs: number;
+  readonly mcpIdleTimeoutMs: number;
+  readonly mcpMaxConcurrent: number;
+  readonly mcpMaxConcurrentPerHost: number;
+  readonly mcpMaxConcurrentPerNewHost: number;
+  readonly mcpMaxConcurrentPerIp: number;
+  readonly mcpPerMinutePerKey: number;
+  readonly mcpPerMinute: number;
+  readonly mcpBytesPerMinutePerHost: number;
+  readonly mcpBytesPerMinute: number;
+  readonly mcpBytesPerMinutePerIp: number;
+  readonly mcpPerMinutePerIp: number;
+  readonly mcpMissesPerMinutePerIp: number;
+  readonly mcpBodyTimeoutMs: number;
 }
 
 export const DEFAULT_CONFIG: RelayConfig = {
@@ -289,6 +308,24 @@ export const DEFAULT_CONFIG: RelayConfig = {
   hookPerMinutePerIp: 600,
   hookMissesPerMinutePerIp: 60,
   hookBodyTimeoutMs: 5_000,
+
+  mcpIngress: false,
+  mcpMaxBodyBytes: 4 * MIB,
+  mcpMaxResponseBytes: 16 * MIB,
+  mcpTimeoutMs: 15 * 60_000,
+  mcpIdleTimeoutMs: 90_000,
+  mcpMaxConcurrent: 128,
+  mcpMaxConcurrentPerHost: 8,
+  mcpMaxConcurrentPerNewHost: 2,
+  mcpMaxConcurrentPerIp: 8,
+  mcpPerMinutePerKey: 300,
+  mcpPerMinute: 20_000,
+  mcpBytesPerMinutePerHost: 32 * MIB,
+  mcpBytesPerMinute: 512 * MIB,
+  mcpBytesPerMinutePerIp: 64 * MIB,
+  mcpPerMinutePerIp: 600,
+  mcpMissesPerMinutePerIp: 60,
+  mcpBodyTimeoutMs: 10_000,
 };
 
 type NumericKey = {
@@ -358,6 +395,22 @@ const NUMERIC_ENV: ReadonlyArray<readonly [NumericKey, string]> = [
   ["hookPerMinutePerIp", "HOOK_PER_MINUTE_PER_IP"],
   ["hookMissesPerMinutePerIp", "HOOK_MISSES_PER_MINUTE_PER_IP"],
   ["hookBodyTimeoutMs", "HOOK_BODY_TIMEOUT_MS"],
+  ["mcpMaxBodyBytes", "MCP_MAX_BODY_BYTES"],
+  ["mcpMaxResponseBytes", "MCP_MAX_RESPONSE_BYTES"],
+  ["mcpTimeoutMs", "MCP_TIMEOUT_MS"],
+  ["mcpIdleTimeoutMs", "MCP_IDLE_TIMEOUT_MS"],
+  ["mcpMaxConcurrent", "MCP_MAX_CONCURRENT"],
+  ["mcpMaxConcurrentPerHost", "MCP_MAX_CONCURRENT_PER_HOST"],
+  ["mcpMaxConcurrentPerNewHost", "MCP_MAX_CONCURRENT_PER_NEW_HOST"],
+  ["mcpMaxConcurrentPerIp", "MCP_MAX_CONCURRENT_PER_IP"],
+  ["mcpPerMinutePerKey", "MCP_PER_MINUTE_PER_KEY"],
+  ["mcpPerMinute", "MCP_PER_MINUTE"],
+  ["mcpBytesPerMinutePerHost", "MCP_BYTES_PER_MINUTE_PER_HOST"],
+  ["mcpBytesPerMinute", "MCP_BYTES_PER_MINUTE"],
+  ["mcpBytesPerMinutePerIp", "MCP_BYTES_PER_MINUTE_PER_IP"],
+  ["mcpPerMinutePerIp", "MCP_PER_MINUTE_PER_IP"],
+  ["mcpMissesPerMinutePerIp", "MCP_MISSES_PER_MINUTE_PER_IP"],
+  ["mcpBodyTimeoutMs", "MCP_BODY_TIMEOUT_MS"],
 ];
 
 export type RelayEnv = Readonly<Record<string, string | undefined>>;
@@ -408,6 +461,7 @@ export function loadConfig(env: RelayEnv): RelayConfig {
   overrides.trustProxy = isTruthy(env.TRUST_PROXY);
   overrides.requireInvite = isTruthy(env.REQUIRE_INVITE);
   overrides.hookIngress = isTruthy(env.HOOK_INGRESS);
+  overrides.mcpIngress = isTruthy(env.MCP_INGRESS);
   overrides.blockedHosts = (env.BLOCKED_HOSTS ?? "")
     .split(",")
     .map((entry) => entry.trim())
@@ -433,6 +487,12 @@ export function loadConfig(env: RelayEnv): RelayConfig {
 
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
+const KINOCODE_DEFAULTS = {
+  authorizeUrl: "https://kinocode.jp/oauth/authorize",
+  tokenUrl: "https://kinocode.jp/oauth/token",
+  issuers: ["https://kinocode.jp"],
+  jwksUrl: "https://kinocode.jp/.well-known/jwks.json",
+};
 const GITHUB_DEFAULTS = {
   authorizeUrl: "https://github.com/login/oauth/authorize",
   tokenUrl: "https://github.com/login/oauth/access_token",
@@ -471,6 +531,28 @@ function group(env: RelayEnv, provider: string, names: ReadonlyArray<string>): b
  */
 function loadAccountConfig(env: RelayEnv): Partial<RelayConfig> {
   const providers: AccountProviderConfig[] = [];
+  if (group(env, "Kinocode", ["KINOCODE_CLIENT_ID", "KINOCODE_CLIENT_SECRET"])) {
+    const issuer = present(env.KINOCODE_ISSUER)
+      ? checkedUrl("KINOCODE_ISSUER", env.KINOCODE_ISSUER.trim()).replace(/\/$/u, "")
+      : null;
+    providers.push({
+      kind: "kinocode",
+      clientId: env.KINOCODE_CLIENT_ID!.trim(),
+      clientSecret: env.KINOCODE_CLIENT_SECRET!.trim(),
+      appleKey: null,
+      apiUrl: null,
+      authorizeUrl: present(env.KINOCODE_AUTHORIZE_URL)
+        ? checkedUrl("KINOCODE_AUTHORIZE_URL", env.KINOCODE_AUTHORIZE_URL.trim())
+        : KINOCODE_DEFAULTS.authorizeUrl,
+      tokenUrl: present(env.KINOCODE_TOKEN_URL)
+        ? checkedUrl("KINOCODE_TOKEN_URL", env.KINOCODE_TOKEN_URL.trim())
+        : KINOCODE_DEFAULTS.tokenUrl,
+      issuers: issuer ? [issuer] : KINOCODE_DEFAULTS.issuers,
+      jwksUrl: present(env.KINOCODE_JWKS_URL)
+        ? checkedUrl("KINOCODE_JWKS_URL", env.KINOCODE_JWKS_URL.trim())
+        : KINOCODE_DEFAULTS.jwksUrl,
+    });
+  }
   if (group(env, "GitHub", ["GITHUB_CLIENT_ID", "GITHUB_CLIENT_SECRET"])) {
     providers.push({
       kind: "github",
@@ -622,6 +704,15 @@ export function publicLimits(config: RelayConfig) {
           timeoutMs: config.hookTimeoutMs,
           perMinutePerUrl: config.hookPerMinutePerUrl,
           maxConcurrentPerHost: config.hookMaxConcurrentPerHost,
+        }
+      : null,
+    // ホストは、これが null でないときだけ `mcp-open` を送る（未知の type は control を閉じるため）。
+    mcp: config.mcpIngress
+      ? {
+          maxBodyBytes: config.mcpMaxBodyBytes,
+          maxResponseBytes: config.mcpMaxResponseBytes,
+          timeoutMs: config.mcpTimeoutMs,
+          maxConcurrentPerHost: config.mcpMaxConcurrentPerHost,
         }
       : null,
   };

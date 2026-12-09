@@ -132,12 +132,18 @@ import { ReviewToolkit } from "./toolkits/review/tools.ts";
 import * as ReviewHandlers from "./toolkits/review/handlers.ts";
 import { MCP_HTTP_PATH } from "../httpCors.ts";
 import { requestUrl } from "../requestUrl.ts";
+import { relayMcpIngressBaseUrl } from "../auth/transportSecurity.ts";
 import { routineSpan } from "@t3tools/shared/observability";
 
-const mcpResourceMetadataUrl = (request: HttpServerRequest.HttpServerRequest) =>
-  requestUrl(request).pipe(
+const mcpResourceMetadataUrl = (request: HttpServerRequest.HttpServerRequest) => {
+  const ingress = relayMcpIngressBaseUrl(request);
+  if (ingress !== undefined) {
+    return Option.some(`${ingress}/.well-known/oauth-protected-resource/mcp`);
+  }
+  return requestUrl(request).pipe(
     Option.map((url) => `${url.origin}/.well-known/oauth-protected-resource/mcp`),
   );
+};
 
 /** Launched agents cannot open OAuth browsers; OAuth would mint credentials outliving their session. */
 const unauthorized = (input: {

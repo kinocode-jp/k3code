@@ -445,7 +445,7 @@ function presentK3RelayDiagnosis(
   const failure = input.state.lastFailure;
   const facts: Array<readonly [string, string]> = [
     [resolve(msg({ context: "diagnostics field label" })`Cause`), reason],
-    [resolve(msg({ context: "diagnostics field label" })`Route`), "K3 Relay"],
+    [resolve(msg({ context: "diagnostics field label" })`Route`), "K3 Connect"],
   ];
   if (input.state.attempt > 0) {
     facts.push([

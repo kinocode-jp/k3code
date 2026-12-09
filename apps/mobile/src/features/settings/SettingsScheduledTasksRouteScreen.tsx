@@ -1461,7 +1461,7 @@ function K3RelayWebhookShortcut({ environmentId }: { readonly environmentId: Env
       {problem !== null ? <Text className="text-sm text-foreground-muted">{problem}</Text> : null}
       {state.enabled && !state.webhooks ? (
         <Button
-          label={gt`Get a public URL through ${{ relay: "K3 Relay" }}`}
+          label={gt`Get a public URL through ${{ relay: "K3 Connect" }}`}
           disabled={busy || !canWrite}
           loading={busy}
           onPress={turnOn}

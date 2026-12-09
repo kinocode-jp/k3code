@@ -2,6 +2,7 @@ import { RegistryContext, useAtom, useAtomValue } from "@effect/atom-react";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import {
   type K3RelayAccountHost,
+  type K3RelayAccountHostRequest,
   type K3RelayAccountScreenError,
   k3relayAccountCallbackMatches,
   k3relayAccountScreenError,
@@ -12,7 +13,7 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId } from "@t3tools/contracts";
+import { DEFAULT_K3_RELAY_URL, type EnvironmentId } from "@t3tools/contracts";
 import { ACCOUNT_APP_REDIRECT, type AccountProvider } from "@t3tools/shared/relay";
 import * as Option from "effect/Option";
 import * as WebBrowser from "expo-web-browser";
@@ -36,6 +37,7 @@ import {
 } from "./k3relayAccount";
 
 const PROVIDER_NAMES: Record<AccountProvider, string> = {
+  kinocode: "Kinocode",
   github: "GitHub",
   google: "Google",
   apple: "Apple",
@@ -87,12 +89,23 @@ export function K3RelayAccountCard({
   const [linkedCallback, setLinkedCallback] = useAtom(pendingK3RelayAccountCallbackAtom);
   const [deviceName, setDeviceName] = useState(defaultDeviceName);
   const [relayDraft, setRelayDraft] = useState<string | null>(null);
+  const [hostRequests, setHostRequests] = useState<ReadonlyArray<K3RelayAccountHostRequest>>([]);
+  const [decidingRequestId, setDecidingRequestId] = useState<string | null>(null);
   const redeemingRef = useRef(false);
   const offer = useAtomCommand(k3relayAccount.offer, { reportFailure: false });
   const startSignIn = useAtomCommand(k3relayAccount.startSignIn, { reportFailure: false });
   const completeSignIn = useAtomCommand(k3relayAccount.completeSignIn, { reportFailure: false });
   const forget = useAtomCommand(k3relayAccount.forget, { reportFailure: false });
   const listHosts = useAtomCommand(k3relayAccount.listHosts, { reportFailure: false });
+  const listHostRequests = useAtomCommand(k3relayAccount.listHostRequests, {
+    reportFailure: false,
+  });
+  const approveHostRequestCmd = useAtomCommand(k3relayAccount.approveHostRequest, {
+    reportFailure: false,
+  });
+  const rejectHostRequestCmd = useAtomCommand(k3relayAccount.rejectHostRequest, {
+    reportFailure: false,
+  });
   const connectHost = useAtomCommand(k3relayAccount.connectHost, { reportFailure: false });
   const errorText = (error: K3RelayAccountScreenError) =>
     k3relayAccountScreenErrorText(error, resolve);
@@ -125,7 +138,13 @@ export function K3RelayAccountCard({
     if (current.kind !== "signed-in") return;
     const session = current.session;
     dispatch({ type: "hosts-requested" });
-    const result = await listHosts({ session });
+    const [result, reqResult] = await Promise.all([
+      listHosts({ session }),
+      listHostRequests({ session }),
+    ]);
+    if (reqResult._tag === "Success") {
+      setHostRequests(reqResult.value);
+    }
     if (result._tag === "Success") {
       dispatch({ type: "hosts-loaded", hosts: result.value });
       return;
@@ -133,6 +152,28 @@ export function K3RelayAccountCard({
     const error = screenError(result);
     if (isSessionExpired(error)) void forget({ keyId: session.keyId });
     dispatch({ type: "hosts-failed", error });
+  };
+
+  const approveHostRequest = async (requestId: string, hk: string) => {
+    if (state.kind !== "signed-in") return;
+    setDecidingRequestId(requestId);
+    const result = await approveHostRequestCmd({ session: state.session, requestId, hk }).finally(
+      () => setDecidingRequestId(null),
+    );
+    if (result._tag === "Success") {
+      await loadHosts();
+    }
+  };
+
+  const rejectHostRequest = async (requestId: string) => {
+    if (state.kind !== "signed-in") return;
+    setDecidingRequestId(requestId);
+    const result = await rejectHostRequestCmd({ session: state.session, requestId }).finally(() =>
+      setDecidingRequestId(null),
+    );
+    if (result._tag === "Success") {
+      await loadHosts();
+    }
   };
 
   const receiveCallback = async (url: string) => {
@@ -249,6 +290,10 @@ export function K3RelayAccountCard({
     onLinkedCallback(linkedCallback);
   }, [linkedCallback, setLinkedCallback]);
 
+  const pendingHostRequests = hostRequests.filter((req) => req.status === "pending");
+  const isOfficialCloud =
+    state.relayUrl === DEFAULT_K3_RELAY_URL ||
+    state.relayUrl === DEFAULT_K3_RELAY_URL.replace(/^wss:/u, "https:");
   const choices =
     state.kind === "signed-out" && state.offer.status === "ready"
       ? k3relayAccountSignInChoices(
@@ -259,7 +304,7 @@ export function K3RelayAccountCard({
   return (
     <View collapsable={false} className="gap-2">
       <Text className="px-4 text-sm font-t3-medium text-foreground-muted">
-        <T>Or sign in with an account</T>
+        <T>K3 Connect account</T>
       </Text>
       <View
         collapsable={false}
@@ -267,18 +312,65 @@ export function K3RelayAccountCard({
       >
         <Text className="text-sm leading-normal text-foreground-muted">
           <T>
-            An account only lets this device into the relay and lists your hosts. To use a host, you
-            still approve this device on that host. The relay does not store your email address or
-            name.
+            Connect safely to K3 Code on your home PC or server. Regular actions, chats, and
+            notifications are end-to-end encrypted; the relay server cannot read them and does not
+            store your email address or name.
           </T>
         </Text>
 
         {state.kind === "signed-out" ? (
           <>
+            <View collapsable={false} className="flex-row flex-wrap gap-2">
+              <Pressable
+                accessibilityRole="button"
+                disabled={state.signIn !== null}
+                onPress={() => {
+                  setRelayDraft(null);
+                  if (!isOfficialCloud) {
+                    dispatch({ type: "relay-url-changed", relayUrl: DEFAULT_K3_RELAY_URL });
+                  }
+                }}
+                className={cn(
+                  "min-h-[40px] justify-center rounded-full px-4",
+                  isOfficialCloud && relayDraft === null ? "bg-primary" : "border border-border",
+                )}
+              >
+                <Text
+                  className={cn(
+                    "text-sm font-t3-medium",
+                    isOfficialCloud && relayDraft === null
+                      ? "text-primary-foreground"
+                      : "text-foreground",
+                  )}
+                >
+                  <T>Kinocode Cloud</T>
+                </Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                disabled={state.signIn !== null}
+                onPress={() => setRelayDraft(state.relayUrl)}
+                className={cn(
+                  "min-h-[40px] justify-center rounded-full px-4",
+                  !isOfficialCloud || relayDraft !== null ? "bg-primary" : "border border-border",
+                )}
+              >
+                <Text
+                  className={cn(
+                    "text-sm font-t3-medium",
+                    !isOfficialCloud || relayDraft !== null
+                      ? "text-primary-foreground"
+                      : "text-foreground",
+                  )}
+                >
+                  <T>Self-host (k3-relay)</T>
+                </Text>
+              </Pressable>
+            </View>
             {relayDraft === null ? (
               <View collapsable={false} className="flex-row flex-wrap items-center gap-2">
                 <Text className="flex-1 text-sm leading-normal text-foreground-muted">
-                  {gt`Relay: ${{ relayUrl: state.relayUrl }}`}
+                  {gt`Server: ${{ relayUrl: state.relayUrl }}`}
                 </Text>
                 <Pressable
                   accessibilityRole="button"
@@ -429,6 +521,71 @@ export function K3RelayAccountCard({
                 </Text>
               </Pressable>
             </View>
+
+            <View
+              collapsable={false}
+              className="gap-1 rounded-2xl border border-border px-3 py-2.5"
+            >
+              <Text className="text-xs font-t3-medium text-foreground-muted">
+                <T>Headless server enrollment</T>
+              </Text>
+              <Text selectable className="font-mono text-xs text-foreground">
+                {/* oxlint-disable-next-line t3code/no-untranslated-copy -- CLI command */}
+                {`t3 connect --for ${state.session.accountId}`}
+              </Text>
+            </View>
+
+            {pendingHostRequests.length > 0 ? (
+              <View collapsable={false} className="gap-2">
+                <Text className="text-sm font-t3-medium text-foreground">
+                  <T>Machines waiting to join</T>
+                </Text>
+                {pendingHostRequests.map((req) => (
+                  <View
+                    key={req.requestId}
+                    collapsable={false}
+                    className="gap-2 rounded-2xl border border-border p-3"
+                  >
+                    <View
+                      collapsable={false}
+                      className="flex-row items-center justify-between gap-2"
+                    >
+                      <Text className="flex-1 text-sm font-t3-medium text-foreground">
+                        {req.hostName ?? shortHostId(req.hostId)}
+                      </Text>
+                      <Text
+                        selectable
+                        className="font-mono text-base font-t3-semibold text-foreground"
+                      >
+                        {req.confirmationCode}
+                      </Text>
+                    </View>
+                    <View collapsable={false} className="flex-row justify-end gap-2">
+                      <Pressable
+                        accessibilityRole="button"
+                        disabled={decidingRequestId === req.requestId}
+                        onPress={() => void rejectHostRequest(req.requestId)}
+                        className="min-h-[40px] justify-center rounded-full border border-border px-4"
+                      >
+                        <Text className="text-sm font-t3-medium text-danger-foreground">
+                          <T>Reject</T>
+                        </Text>
+                      </Pressable>
+                      <Pressable
+                        accessibilityRole="button"
+                        disabled={decidingRequestId === req.requestId}
+                        onPress={() => void approveHostRequest(req.requestId, req.hk)}
+                        className="min-h-[40px] justify-center rounded-full bg-primary px-4"
+                      >
+                        <Text className="text-sm font-t3-medium text-primary-foreground">
+                          <T>Approve</T>
+                        </Text>
+                      </Pressable>
+                    </View>
+                  </View>
+                ))}
+              </View>
+            ) : null}
 
             {state.connecting?.step === "awaiting-approval" ? (
               <View collapsable={false} className="items-center gap-2 py-2">

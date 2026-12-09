@@ -103,6 +103,8 @@ export {
   accountRequestSigningInput,
   createAccountClaim,
   decideAccountApproval,
+  hostRequestConfirmationCode,
+  hostRequestSigningInput,
   isAccountProvider,
   pkceChallenge,
   readAccountSessionToken,

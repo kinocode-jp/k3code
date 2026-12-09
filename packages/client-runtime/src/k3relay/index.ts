@@ -25,6 +25,7 @@ export {
   K3RelayAccountClientError,
   K3RelayAccountFailureReason,
   type K3RelayAccountHost,
+  type K3RelayAccountHostRequest,
   type K3RelayAccountOffer,
   type K3RelayAccountPendingSignIn,
   type K3RelayAccountSession,

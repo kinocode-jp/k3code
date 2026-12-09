@@ -1,8 +1,12 @@
 import { QrCode } from "@t3tools/shared/qrCode";
-import type { EnvironmentId, K3RelayPairingOffer } from "@t3tools/contracts";
+import {
+  DEFAULT_K3_RELAY_URL,
+  type EnvironmentId,
+  type K3RelayPairingOffer,
+} from "@t3tools/contracts";
 import { T, useGT } from "gt-react-native";
 import { useState } from "react";
-import { View } from "react-native";
+import { Pressable, View } from "react-native";
 import Svg, { Path, Rect } from "react-native-svg";
 
 import { AppText as Text, AppTextInput } from "../../components/ui/AppText";
@@ -11,7 +15,7 @@ import { ListActionRow } from "../../components/ui/ListActionRow";
 import { SettingsSection } from "../settings/components/SettingsSection";
 import { SettingsSwitchRow } from "../settings/components/SettingsSwitchRow";
 import { type K3RelayHostCall, useK3RelayHostActions, useK3RelayHostState } from "./hostApi";
-import { relayWebhookProblem } from "./relayWebhookProblem";
+import { relayMcpProblem, relayWebhookProblem } from "./relayWebhookProblem";
 
 const QR_MARGIN = 2;
 
@@ -95,17 +99,35 @@ export function K3RelaySettingsSection(props: {
         : state.hookIngress.status === "waiting"
           ? gt({ context: "relay webhook status" })`Waiting`
           : null;
+  const mcpProblem = state.mcp ? relayMcpProblem(state.mcpIngress.status, gt) : null;
+  const mcpStatus =
+    !state.mcp || mcpProblem !== null
+      ? null
+      : state.mcpIngress.status === "open"
+        ? gt({ context: "relay mcp status" })`Open`
+        : state.mcpIngress.status === "waiting"
+          ? gt({ context: "relay mcp status" })`Waiting`
+          : null;
 
   return (
     // oxlint-disable-next-line t3code/no-untranslated-copy -- product name
-    <SettingsSection title="K3 Relay">
+    <SettingsSection title="K3 Connect">
       <SettingsSwitchRow
-        label={gt`Reach this machine through the relay`}
+        label={gt`Connect safely from any network`}
         subtitle={status}
         value={state.enabled}
         disabled={disabled || !state.policyAllowed}
-        onValueChange={(enabled) => run(gt`Could not change the relay`, host.setEnabled(enabled))}
+        onValueChange={(enabled) => run(gt`Could not change K3 Connect`, host.setEnabled(enabled))}
       />
+      <View className="px-4 pb-3">
+        <Text className="text-sm leading-normal text-foreground-muted">
+          <T>
+            Connect safely to K3 Code on your home PC or server from your phone or a browser
+            anywhere. Regular actions, chats, and notifications are end-to-end encrypted and cannot
+            be read by the relay server.
+          </T>
+        </Text>
+      </View>
       {state.enabled && state.policyAllowed ? (
         <SettingsSwitchRow
           label={gt`Webhooks through the relay`}
@@ -125,6 +147,25 @@ export function K3RelaySettingsSection(props: {
           </Text>
         </View>
       ) : null}
+      {state.enabled && state.policyAllowed ? (
+        <SettingsSwitchRow
+          label={gt`External MCP endpoint (/mcp)`}
+          subtitle={mcpStatus ?? undefined}
+          value={state.mcp}
+          disabled={disabled}
+          onValueChange={(mcp) => run(gt`Could not change external MCP endpoint`, host.setMcp(mcp))}
+        />
+      ) : null}
+      {state.enabled && state.policyAllowed ? (
+        <View className="px-4 pb-3">
+          <Text className="text-sm leading-normal text-foreground-muted">
+            {mcpProblem ??
+              (state.mcp && state.mcpIngress.mcpUrl !== null
+                ? gt`Public MCP URL: ${{ url: state.mcpIngress.mcpUrl }}`
+                : gt`Exposes a public HTTPS URL for external AI apps (such as Gemini Web or Claude Web). Off by default; forwards OAuth and MCP traffic over TLS without storing or logging requests or tokens.`)}
+          </Text>
+        </View>
+      ) : null}
       {state.reachableWhenNetworkAccessOff && !props.networkAccessEnabled ? (
         <View className="p-4">
           <Text className="text-sm leading-normal text-foreground-muted">
@@ -136,30 +177,95 @@ export function K3RelaySettingsSection(props: {
         </View>
       ) : null}
       <View className="gap-2 px-4 py-3">
-        <Text className="text-sm text-foreground-muted">
-          <T>Relay server</T>
+        <Text className="text-sm font-t3-medium text-foreground">
+          <T>Connection server</T>
         </Text>
-        <AppTextInput
-          accessibilityLabel={gt`Relay server address`}
-          value={relayUrl}
-          onChangeText={setRelayUrlDraft}
-          editable={!disabled}
-          autoCapitalize="none"
-          autoCorrect={false}
-          keyboardType="url"
-          className="min-h-10 rounded-xl px-3 py-2 text-base text-foreground"
-        />
+        <View className="flex-row flex-wrap gap-2">
+          <Pressable
+            accessibilityRole="button"
+            disabled={disabled}
+            onPress={() => {
+              setRelayUrlDraft(null);
+              if (state.relayUrl !== DEFAULT_K3_RELAY_URL) {
+                run(gt`Could not switch to Kinocode Cloud`, host.setRelayUrl(DEFAULT_K3_RELAY_URL));
+              }
+            }}
+            className={
+              state.relayUrl === DEFAULT_K3_RELAY_URL && relayUrlDraft === null
+                ? "min-h-10 justify-center rounded-full bg-primary px-4"
+                : "min-h-10 justify-center rounded-full border border-border px-4"
+            }
+          >
+            <Text
+              className={
+                state.relayUrl === DEFAULT_K3_RELAY_URL && relayUrlDraft === null
+                  ? "text-sm font-t3-medium text-primary-foreground"
+                  : "text-sm font-t3-medium text-foreground"
+              }
+            >
+              <T>Kinocode Cloud</T>
+            </Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            disabled={disabled}
+            onPress={() =>
+              setRelayUrlDraft(state.relayUrl === DEFAULT_K3_RELAY_URL ? "wss://" : state.relayUrl)
+            }
+            className={
+              state.relayUrl !== DEFAULT_K3_RELAY_URL || relayUrlDraft !== null
+                ? "min-h-10 justify-center rounded-full bg-primary px-4"
+                : "min-h-10 justify-center rounded-full border border-border px-4"
+            }
+          >
+            <Text
+              className={
+                state.relayUrl !== DEFAULT_K3_RELAY_URL || relayUrlDraft !== null
+                  ? "text-sm font-t3-medium text-primary-foreground"
+                  : "text-sm font-t3-medium text-foreground"
+              }
+            >
+              <T>Self-host (k3-relay)</T>
+            </Text>
+          </Pressable>
+        </View>
+        <Text className="text-xs leading-normal text-foreground-muted">
+          {state.relayUrl === DEFAULT_K3_RELAY_URL
+            ? gt`Kinocode Cloud (Simple · Recommended): Sign in with your Kinocode account to connect automatically.`
+            : gt`Self-host (No account needed · Full parity): Specify your own k3-relay server URL.`}
+        </Text>
       </View>
-      {relayUrlDraft !== null && relayUrlDraft.trim() !== state.relayUrl ? (
-        <ListActionRow
-          label={gt`Save`}
-          disabled={disabled || relayUrlDraft.trim() === ""}
-          onPress={() =>
-            run(gt`Could not save the relay address`, host.setRelayUrl(relayUrlDraft.trim()), () =>
-              setRelayUrlDraft(null),
-            )
-          }
-        />
+      {state.relayUrl !== DEFAULT_K3_RELAY_URL || relayUrlDraft !== null ? (
+        <>
+          <View className="gap-2 px-4 py-3">
+            <Text className="text-sm text-foreground-muted">
+              <T>Self-host k3-relay address</T>
+            </Text>
+            <AppTextInput
+              accessibilityLabel={gt`Relay server address`}
+              value={relayUrl}
+              onChangeText={setRelayUrlDraft}
+              editable={!disabled}
+              autoCapitalize="none"
+              autoCorrect={false}
+              keyboardType="url"
+              className="min-h-10 rounded-xl px-3 py-2 text-base text-foreground"
+            />
+          </View>
+          {relayUrlDraft !== null && relayUrlDraft.trim() !== state.relayUrl ? (
+            <ListActionRow
+              label={gt`Save`}
+              disabled={disabled || relayUrlDraft.trim() === ""}
+              onPress={() =>
+                run(
+                  gt`Could not save the relay address`,
+                  host.setRelayUrl(relayUrlDraft.trim()),
+                  () => setRelayUrlDraft(null),
+                )
+              }
+            />
+          ) : null}
+        </>
       ) : null}
       {pending !== null ? (
         <View className="gap-2 p-4">

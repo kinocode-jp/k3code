@@ -322,6 +322,10 @@ export interface K3RelayTestHostOptions {
   readonly policy?: ManagedPolicyDocument;
   /** `relay.webhooks`。既定はオフ。 */
   readonly webhooks?: boolean;
+  /** `relay.mcp`。既定はオフ。 */
+  readonly mcp?: boolean;
+  /** 追加のテスト用 HTTP ルート。 */
+  readonly extraRoutes?: Layer.Layer<never, never, HttpRouter.HttpRouter>;
   readonly remoteTransportPolicy?: ServerSettingsValue["remoteTransportPolicy"];
   /** リレーから届いた Webhook の配達。既定は、どれも `not_found` で返す。 */
   readonly deliverWebhook?: WebhookDelivery.WebhookDelivery["Service"]["deliver"];
@@ -354,6 +358,7 @@ export const layerK3RelayTestHost = (options: K3RelayTestHostOptions) => {
           url: options.relayUrl,
           maxSessions: options.maxSessions ?? 8,
           webhooks: options.webhooks ?? false,
+          mcp: options.mcp ?? false,
         },
         ...(options.remoteTransportPolicy
           ? { remoteTransportPolicy: options.remoteTransportPolicy }
@@ -380,6 +385,7 @@ export const layerK3RelayTestHost = (options: K3RelayTestHostOptions) => {
     layerEventsProbeRoute,
     layerAssetRoute,
     layerAttachmentUploadRoute,
+    ...(options.extraRoutes ? [options.extraRoutes] : []),
   ).pipe(
     // Routes read these per request, as `HttpRouter.serve` provides them in the server.
     HttpRouter.provideRequest(

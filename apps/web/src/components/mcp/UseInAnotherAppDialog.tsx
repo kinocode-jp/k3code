@@ -49,6 +49,8 @@ import { mintMcpApprovalCodeOn } from "~/state/peerPairingCode";
 import { peerLinkEnvironment } from "~/state/peerLinks";
 import { useEnvironmentQuery } from "~/state/query";
 import { relayEnvironmentDiscovery } from "~/state/relay";
+import { serverEnvironment } from "~/state/server";
+import { useK3RelayHostState } from "~/k3relay/hostApi";
 import { useEnvironmentScope, useEnvironmentSessionState } from "~/state/session";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { useT3ConnectAuthPrompt } from "../clerk/useT3ConnectAuthPrompt";
@@ -112,8 +114,12 @@ function Wizard({
   const [picked, setPicked] = useState<AuthMcpClientAccess | null>(null);
   const access = picked ?? DEFAULT_LEVELS.find((level) => levels.get(level) === undefined) ?? null;
   const open = gate.gate.kind === "open";
+  const k3Relay = useK3RelayHostState(environment.environmentId).state;
+  const k3RelayMcpOpen =
+    k3Relay?.mcpIngress.status === "open" && k3Relay.mcpIngress.mcpUrl !== null;
   // The level is picked on the sign-in page, so the wizard neither asks for it nor needs a code.
   const hostedApproval =
+    !k3RelayMcpOpen &&
     environment.serverConfig?.environment.capabilities.mcpHostedApproval === true;
   const steps = hostedApproval ? HOSTED_APPROVAL_STEPS : STEPS;
   const shownStep = hostedApproval && step === 2 ? 1 : step;
@@ -238,15 +244,30 @@ function useGate(environment: EnvironmentPresentation) {
   const thisMachine =
     environmentId === usePrimaryEnvironmentId() ||
     isDesktopLocalConnectionTarget(environment.entry.target);
+  const { state: k3RelayState } = useK3RelayHostState(environmentId);
+  const k3RelayMcpUrl =
+    k3RelayState?.mcpIngress.status === "open" ? k3RelayState.mcpIngress.mcpUrl : null;
   const httpBaseUrl = useEnvironmentHttpBaseUrl(environmentId);
-  const directMcpUrl = !hasCloudPublicConfig()
-    ? (() => {
-        const base =
-          httpBaseUrl ??
-          (thisMachine && typeof window !== "undefined" ? window.location.origin : null);
-        return base ? `${base.replace(/\/+$/, "")}/mcp` : null;
-      })()
-    : null;
+  const directMcpUrl =
+    k3RelayMcpUrl ??
+    (!hasCloudPublicConfig()
+      ? (() => {
+          const base =
+            httpBaseUrl ??
+            (thisMachine && typeof window !== "undefined" ? window.location.origin : null);
+          return base ? `${base.replace(/\/+$/, "")}/mcp` : null;
+        })()
+      : null);
+  const enableK3RelayMcp = useAtomCommand(serverEnvironment.updateSettings, {
+    reportFailure: true,
+  });
+  const canEnableK3RelayMcp =
+    k3RelayState !== null &&
+    k3RelayState.policyAllowed &&
+    k3RelayState.transportPolicyAllowed &&
+    k3RelayMcpUrl === null &&
+    k3RelayState.mcpIngress.status !== "unsupported";
+  const [enablingRelayMcp, setEnablingRelayMcp] = useState(false);
   const discovery = useAtomValue(relayEnvironmentDiscovery.stateValueAtom);
   const refreshDiscovery = useAtomCommand(relayEnvironmentDiscovery.refresh, {
     reportFailure: false,
@@ -362,6 +383,16 @@ function useGate(environment: EnvironmentPresentation) {
     turnOn,
     operationError: controller.operationError,
     tunnelLimit: controller.tunnelLimit,
+    canEnableK3RelayMcp,
+    k3RelayMcpStatus: k3RelayState?.mcpIngress.status ?? "off",
+    enablingRelayMcp,
+    enableRelayMcp: async () => {
+      setEnablingRelayMcp(true);
+      await enableK3RelayMcp({
+        environmentId,
+        input: { patch: { relay: { enabled: true, mcp: true } } },
+      }).finally(() => setEnablingRelayMcp(false));
+    },
   };
 }
 
@@ -369,7 +400,18 @@ type Gate = ReturnType<typeof useGate>;
 
 function GateScreen({
   environment,
-  gate: { gate, connecting, check, refreshList, turnOn, operationError, tunnelLimit },
+  gate: {
+    gate,
+    connecting,
+    check,
+    refreshList,
+    turnOn,
+    operationError,
+    tunnelLimit,
+    canEnableK3RelayMcp,
+    enablingRelayMcp,
+    enableRelayMcp,
+  },
 }: {
   readonly environment: EnvironmentPresentation;
   readonly gate: Gate;
@@ -404,14 +446,27 @@ function GateScreen({
           ]}
         >
           {/* Clerk's sign-in is its own modal, so this dialog closes first. */}
-          <Button
-            onClick={() => {
-              closeUseInAnotherApp();
-              openAuthPrompt();
-            }}
-          >
-            <T>Sign in to T3 Connect</T>
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              onClick={() => {
+                closeUseInAnotherApp();
+                openAuthPrompt();
+              }}
+            >
+              <T>Sign in to T3 Connect</T>
+            </Button>
+            {canEnableK3RelayMcp ? (
+              <Button
+                variant="outline"
+                disabled={enablingRelayMcp}
+                onClick={() => void enableRelayMcp()}
+              >
+                {enablingRelayMcp
+                  ? gt`Turning on K3 Connect MCP…`
+                  : gt`Use K3 Connect external MCP`}
+              </Button>
+            ) : null}
+          </div>
         </GateMessage>
       );
     case "disconnected":
@@ -460,9 +515,22 @@ function GateScreen({
         >
           {turnOnHere.kind === "here" ? (
             <div className="space-y-2">
-              <Button disabled={connecting} onClick={() => void turnOn()}>
-                {connecting ? gt`Connecting…` : gt`Turn on`}
-              </Button>
+              <div className="flex flex-wrap gap-2">
+                <Button disabled={connecting} onClick={() => void turnOn()}>
+                  {connecting ? gt`Connecting…` : gt`Turn on`}
+                </Button>
+                {canEnableK3RelayMcp ? (
+                  <Button
+                    variant="outline"
+                    disabled={enablingRelayMcp}
+                    onClick={() => void enableRelayMcp()}
+                  >
+                    {enablingRelayMcp
+                      ? gt`Turning on K3 Connect MCP…`
+                      : gt`Use K3 Connect external MCP`}
+                  </Button>
+                ) : null}
+              </div>
               {operationError ? (
                 <p className="text-xs text-destructive-foreground">{operationError}</p>
               ) : null}

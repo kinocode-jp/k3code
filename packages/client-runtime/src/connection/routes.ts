@@ -236,7 +236,7 @@ function routeAddressKey(route: ConnectionRoute): string | null {
 }
 
 const T3_CONNECT_NAME = "T3 Connect";
-const K3_RELAY_NAME = "K3 Relay";
+const K3_RELAY_NAME = "K3 Connect";
 
 /** @public */
 export function connectionRouteLabelText(route: ConnectionRoute, resolve: M = mFallback): string {

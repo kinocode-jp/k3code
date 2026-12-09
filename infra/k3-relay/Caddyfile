@@ -20,13 +20,17 @@
 	@metrics path /metrics
 	respond @metrics 404
 
-	# Webhook の受け口（/h/*）だけ、リレーの本文の上限（1 MiB）まで通す。ほかは 16KB のまま。
-	# 2 つの request_body が同じ要求に重ならないよう、matcher で分ける。
+	# Webhook（/h/* は 1 MiB）と外部 MCP（/m/* は 4 MiB）の受け口だけ大きい本文を通す。ほかは 16KB のまま。
+	# request_body が同じ要求に重ならないよう、matcher で分ける。
 	@hooks path /h/*
 	request_body @hooks {
 		max_size 1MiB
 	}
-	@nothooks not path /h/*
+	@mcp path /m/*
+	request_body @mcp {
+		max_size 4MiB
+	}
+	@nothooks not path /h/* /m/*
 	request_body @nothooks {
 		max_size 16KB
 	}

@@ -314,7 +314,7 @@ export function k3relayPairingFailureText(
 ): string {
   switch (reason) {
     case "malformed":
-      return resolve(msg("This is not a K3 Relay pairing link."));
+      return resolve(msg("This is not a K3 Connect pairing link."));
     case "insecure-relay":
       return resolve(msg("The pairing link names a relay without HTTPS. It was not used."));
     case "host-mismatch":

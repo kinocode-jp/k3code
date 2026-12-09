@@ -417,7 +417,9 @@ describe("GuestPage", () => {
     await userEvent.click(screen.getByRole("button", { name: "Join" }));
     await expect.element(screen.getByText("All checks pass.")).toBeVisible();
     expect(accepted).toEqual([200]);
-    expect(requests).toContain(`/api/guest/stream?share=${SHARE_ID}`);
+    expect(requests).toContain(
+      `/api/guest/stream?share=${SHARE_ID}&compactTurnItems=1&dedupeBodies=1&compactIds=1`,
+    );
     // K3 Relay では HTML を描画せず、使えないことを伝えて、ソースを見せる。
     await expect
       .element(

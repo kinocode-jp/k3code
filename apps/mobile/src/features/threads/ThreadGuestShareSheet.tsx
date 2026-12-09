@@ -116,7 +116,7 @@ export function ThreadGuestShareSheet({ route }: StaticScreenProps<GuestShareTar
     if (isBlockedByTransportPolicy(error)) {
       setState({
         status: "failed",
-        message: gt`Guest links through K3 Relay need the host to accept connections over every route. Turn off Private transports only on the host.`,
+        message: gt`Guest links through K3 Connect need the host to accept connections over every route. Turn off Private transports only on the host.`,
         blockedByTransportPolicy: true,
       });
       return;

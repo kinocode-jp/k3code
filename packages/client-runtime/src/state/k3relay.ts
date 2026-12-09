@@ -130,6 +130,18 @@ export function createK3RelayEnvironmentAtoms<R, E>(
       scheduler,
       concurrency,
     }),
+    accountApproveHostRequest: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:k3relay:account-approve-host-request",
+      tag: WS_METHODS.k3RelayAccountApproveHostRequest,
+      scheduler,
+      concurrency,
+    }),
+    accountRejectHostRequest: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:k3relay:account-reject-host-request",
+      tag: WS_METHODS.k3RelayAccountRejectHostRequest,
+      scheduler,
+      concurrency,
+    }),
     /** A relayed device takes itself off the host; the host reads which device from the session. */
     forgetThisDevice: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:k3relay:forget-this-device",
@@ -188,6 +200,35 @@ export function createK3RelayAccountCommands<R, E>(
       execute: (input: { readonly session: K3RelayAccountSession }) =>
         K3RelayAccountOnboarding.pipe(
           Effect.flatMap((accounts) => accounts.listHosts(input.session)),
+        ),
+    }),
+    listHostRequests: createRuntimeCommand(runtime, {
+      label: `${label}:list-host-requests`,
+      execute: (input: { readonly session: K3RelayAccountSession }) =>
+        K3RelayAccountOnboarding.pipe(
+          Effect.flatMap((accounts) => accounts.listHostRequests(input.session)),
+        ),
+    }),
+    approveHostRequest: createRuntimeCommand(runtime, {
+      label: `${label}:approve-host-request`,
+      scheduler,
+      execute: (input: {
+        readonly session: K3RelayAccountSession;
+        readonly requestId: string;
+        readonly hk: string;
+      }) =>
+        K3RelayAccountOnboarding.pipe(
+          Effect.flatMap((accounts) =>
+            accounts.approveHostRequest(input.session, input.requestId, input.hk),
+          ),
+        ),
+    }),
+    rejectHostRequest: createRuntimeCommand(runtime, {
+      label: `${label}:reject-host-request`,
+      scheduler,
+      execute: (input: { readonly session: K3RelayAccountSession; readonly requestId: string }) =>
+        K3RelayAccountOnboarding.pipe(
+          Effect.flatMap((accounts) => accounts.rejectHostRequest(input.session, input.requestId)),
         ),
     }),
     connectHost: createRuntimeCommand(runtime, {

@@ -17,6 +17,7 @@ import {
   type K3RelayDevice,
   K3RelayError,
   type K3RelayHookIngress,
+  type K3RelayMcpIngress,
   type K3RelayHostState,
   type K3RelayPairingOffer,
   type K3RelayPairingState,
@@ -147,6 +148,13 @@ import {
   relaySupportsHooks,
   serveHookSocket,
 } from "./RelayHookIngress.ts";
+import {
+  MCP_SOCKET_MAX_PAYLOAD,
+  loadMcpSalt,
+  mcpIngressKey,
+  relaySupportsMcp,
+  serveMcpSocket,
+} from "./RelayMcpIngress.ts";
 import { openRelayWebSocket } from "./relaySockets.ts";
 
 /** An E2E record is at most one 16 KiB fragment plus framing; control frames are small JSON. */
@@ -162,6 +170,8 @@ const CONTROL_READY_TIMEOUT = "15 seconds";
 const HOOK_SESSION_TIMEOUT = "15 seconds";
 /** リレーの受け口の対応を確かめられなかったとき、もう一度確かめるまでの間。 */
 const HOOK_SUPPORT_RETRY = "30 seconds";
+/** 外部 MCP セッションの上限（リレーの 15 分より少し長く待つ）。 */
+const MCP_SESSION_TIMEOUT = "16 minutes";
 const BACKOFF_BASE_MS = 1_000;
 const BACKOFF_MAX_MS = 60_000;
 const BOOTSTRAP_MIN_INTERVAL_MS = 5_000;
@@ -476,6 +486,25 @@ const make = Effect.gen(function* () {
     return { status: hooksOpen ? "open" : "waiting", baseUrl: hookBaseUrl };
   };
 
+  // ── 外部 MCP（/m/<key>/mcp + OAuth 2.1）の受け口 ────────────────────────────
+  const mcpLock = yield* Semaphore.make(1);
+  let mcpSupported: boolean | undefined;
+  let mcpOpen = false;
+  let mcpBaseUrl: string | null = null;
+  let mcpProbe: Fiber.Fiber<void> | undefined;
+  const wantsMcp = (settings: ServerSettings) =>
+    policyAllowed && settings.relay.enabled && settings.relay.mcp;
+  const mcpIngressView = (settings: ServerSettings): K3RelayMcpIngress => {
+    if (!wantsMcp(settings)) return { status: "off", mcpUrl: null };
+    if (settings.remoteTransportPolicy !== "any")
+      return { status: "transport-policy", mcpUrl: null };
+    if (mcpSupported === false) return { status: "unsupported", mcpUrl: null };
+    return {
+      status: mcpOpen ? "open" : "waiting",
+      mcpUrl: mcpBaseUrl === null ? null : `${mcpBaseUrl}/mcp`,
+    };
+  };
+
   const buildState = Effect.gen(function* () {
     const settings = yield* currentSettings;
     const view = yield* Ref.get(connection);
@@ -499,6 +528,8 @@ const make = Effect.gen(function* () {
       notifications: settings.relay.notifications,
       webhooks: settings.relay.webhooks,
       hookIngress: hookIngressView(settings),
+      mcp: settings.relay.mcp,
+      mcpIngress: mcpIngressView(settings),
       pairing: pairingView(pairing, pendingApproval),
       introduction: introductionView(introduction),
       devices: devices.map((device) => toDevice(device, live, notified)),
@@ -641,6 +672,64 @@ const make = Effect.gen(function* () {
   const stopHookProbe = Effect.suspend(() => {
     const probe = hookProbe;
     hookProbe = undefined;
+    return probe === undefined ? Effect.void : Fiber.interrupt(probe);
+  });
+
+  const syncMcp = mcpLock.withPermit(
+    Effect.gen(function* () {
+      const settings = yield* currentSettings;
+      if (!wantsMcp(settings) || settings.remoteTransportPolicy !== "any") {
+        yield* stopMcpProbe;
+        if (mcpOpen) yield* sendControl({ type: "mcp-close" });
+        mcpOpen = false;
+        mcpBaseUrl = null;
+        return;
+      }
+      const writer = controlWriter;
+      const endpoint = endpoints;
+      if (writer === undefined || endpoint === undefined || mcpOpen) return;
+      if (mcpSupported === undefined) {
+        if (mcpProbe === undefined) {
+          mcpProbe = yield* Effect.forkIn(probeMcpSupport(endpoint), layerScope);
+        }
+        return;
+      }
+      if (mcpSupported !== true) {
+        mcpBaseUrl = null;
+        return;
+      }
+      const keys = yield* hostKeys;
+      const salt = yield* withServices(loadMcpSalt(directory));
+      yield* writer({ type: "mcp-open", salt: encodeBase64url(salt) });
+      mcpOpen = true;
+      mcpBaseUrl = `${endpoint.http}/m/${mcpIngressKey(keys.publicKey, salt)}`;
+    }).pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning("Could not open the K3 relay MCP ingress", cause),
+      ),
+      Effect.andThen(Effect.suspend(() => publish)),
+    ),
+  );
+
+  const probeMcpSupport: (endpoint: RelayEndpoints) => Effect.Effect<void> = Effect.fn(
+    "RelayConnector.probeMcpSupport",
+  )(function* (endpoint: RelayEndpoints) {
+    while (true) {
+      const supported = yield* relaySupportsMcp(endpoint).pipe(
+        Effect.provideService(HttpClient.HttpClient, http),
+      );
+      if (supported !== undefined) {
+        mcpSupported = supported;
+        mcpProbe = undefined;
+        return yield* syncMcp;
+      }
+      yield* Effect.sleep(HOOK_SUPPORT_RETRY);
+    }
+  });
+
+  const stopMcpProbe = Effect.suspend(() => {
+    const probe = mcpProbe;
+    mcpProbe = undefined;
     return probe === undefined ? Effect.void : Fiber.interrupt(probe);
   });
 
@@ -1718,6 +1807,21 @@ const make = Effect.gen(function* () {
       Effect.catchCause((cause) => Effect.logDebug("K3 relay webhook delivery ended", { cause })),
     );
 
+  /** 外部 MCP クライアントの HTTP/SSE 要求を data ソケット経由で処理して返す。 */
+  const serveMcp = (endpoint: RelayEndpoints, sessionId: string, token: string, baseUrl: string) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const socket = yield* openRelayWebSocket(
+          `${endpoint.ws}/v1/host/data/${sessionId}?t=${token}`,
+          { maxPayload: MCP_SOCKET_MAX_PAYLOAD },
+        );
+        yield* serveMcpSocket({ socket, mcpBaseUrl: baseUrl, relay: relayRouter });
+      }),
+    ).pipe(
+      Effect.timeout(MCP_SESSION_TIMEOUT),
+      Effect.catchCause((cause) => Effect.logDebug("K3 relay MCP delivery ended", { cause })),
+    );
+
   // ── Control connection ─────────────────────────────────────────────────────
 
   const connectOnce = (
@@ -1768,11 +1872,14 @@ const make = Effect.gen(function* () {
         controlWriter = (frame) => writer.write(encodeFrame(frame));
         hooksSupported = undefined;
         hooksOpen = false;
+        mcpSupported = undefined;
+        mcpOpen = false;
         yield* Effect.addFinalizer(() =>
           Effect.sync(() => {
             controlWriter = undefined;
             hooksOpen = false;
-          }).pipe(Effect.andThen(stopHookProbe)),
+            mcpOpen = false;
+          }).pipe(Effect.andThen(stopHookProbe), Effect.andThen(stopMcpProbe)),
         );
         yield* onReady;
         yield* grantOutbox.flush(controlWriter);
@@ -1783,6 +1890,7 @@ const make = Effect.gen(function* () {
         const MAX_CONCURRENT_PAIRING_SESSIONS = 8;
         yield* syncRelayWindow;
         yield* syncHooks;
+        yield* syncMcp;
         while (true) {
           const message = yield* nextMessage;
           if (message.type !== "session-open") continue;
@@ -1796,6 +1904,19 @@ const make = Effect.gen(function* () {
               DATA_TOKEN_PATTERN.test(token)
             ) {
               yield* Effect.forkScoped(serveHook(endpoint, sessionId, token));
+            }
+            continue;
+          }
+          if (kind === "mcp") {
+            if (
+              mcpOpen &&
+              mcpBaseUrl !== null &&
+              typeof sessionId === "string" &&
+              typeof token === "string" &&
+              SESSION_ID_PATTERN.test(sessionId) &&
+              DATA_TOKEN_PATTERN.test(token)
+            ) {
+              yield* Effect.forkScoped(serveMcp(endpoint, sessionId, token, mcpBaseUrl));
             }
             continue;
           }
@@ -1899,18 +2020,25 @@ const make = Effect.gen(function* () {
   const applySettings = Effect.fn("RelayConnector.applySettings")(function* (
     settings: ServerSettings,
   ) {
-    // 通知や Webhook の切り替えで、接続とセッションを落とさない。
+    // 通知、Webhook、外部 MCP の切り替えで、接続とセッションを落とさない。
     const {
       notifications: _notifications,
       webhooks: _webhooks,
+      mcp: _mcp,
       ...connectionSettings
     } = settings.relay;
     const key = encodeFrame(connectionSettings);
-    if (key === appliedKey) return yield* syncHooks;
+    if (key === appliedKey) {
+      yield* syncHooks;
+      yield* syncMcp;
+      return;
+    }
     appliedKey = key;
     // 別のリレーへの URL は、つなぎ直して確かめるまで出さない。
     hooksOpen = false;
     yield* setHookBaseUrl(null);
+    mcpOpen = false;
+    mcpBaseUrl = null;
     // Tell connected devices why before their sockets go with the connection.
     const live = [...sessions.values()];
     for (const session of live) yield* session.close("host-policy");

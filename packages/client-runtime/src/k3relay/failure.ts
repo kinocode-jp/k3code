@@ -143,7 +143,7 @@ export const k3relayNeedsRepair = (reason: K3RelayFailureReason): boolean =>
   reason === "device-key-missing" ||
   reason === "unauthorized";
 
-const K3_RELAY_NAME = "K3 Relay";
+const K3_RELAY_NAME = "K3 Connect";
 
 /** What to try next for `reason`, in the order to try it (diagnostics, spec §18.1). */
 export function k3relayFailureSteps(

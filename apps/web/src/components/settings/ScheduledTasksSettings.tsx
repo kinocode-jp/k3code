@@ -1288,7 +1288,7 @@ function K3RelayWebhookShortcut({ environmentId }: { readonly environmentId: Env
           disabled={busy || !canWrite}
           onClick={() => void turnOn()}
         >
-          {gt`Get a public URL through ${{ relay: "K3 Relay" }}`}
+          {gt`Get a public URL through ${{ relay: "K3 Connect" }}`}
         </Button>
       ) : null}
       <Link to="/settings/access" hash="k3-relay" className="underline underline-offset-2">

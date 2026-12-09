@@ -16,13 +16,17 @@ import * as ManagedRelay from "../relay/managedRelay.ts";
 import {
   type K3RelayAccountClientError,
   type K3RelayAccountHost,
+  type K3RelayAccountHostRequest,
   type K3RelayAccountOffer,
   type K3RelayAccountPendingSignIn,
   type K3RelayAccountSession,
+  approveK3RelayAccountHostRequest,
   completeK3RelayAccountSignIn,
   connectK3RelayAccountHost,
   fetchK3RelayAccountOffer,
+  listK3RelayAccountHostRequests,
   listK3RelayAccountHosts,
+  rejectK3RelayAccountHostRequest,
   startK3RelayAccountSignIn,
 } from "./account.ts";
 import { DeviceKeyStore } from "./deviceKeyStore.ts";
@@ -63,6 +67,18 @@ export class K3RelayAccountOnboarding extends Context.Service<
     readonly listHosts: (
       session: K3RelayAccountSession,
     ) => Effect.Effect<ReadonlyArray<K3RelayAccountHost>, K3RelayAccountClientError>;
+    readonly listHostRequests: (
+      session: K3RelayAccountSession,
+    ) => Effect.Effect<ReadonlyArray<K3RelayAccountHostRequest>, K3RelayAccountClientError>;
+    readonly approveHostRequest: (
+      session: K3RelayAccountSession,
+      requestId: string,
+      hk: string,
+    ) => Effect.Effect<void, K3RelayAccountClientError>;
+    readonly rejectHostRequest: (
+      session: K3RelayAccountSession,
+      requestId: string,
+    ) => Effect.Effect<void, K3RelayAccountClientError>;
     /** Knocks on the host, waits for its user to approve, then saves the environment. */
     readonly connectHost: (
       input: {
@@ -124,6 +140,22 @@ export const make = Effect.gen(function* () {
     forget,
     listHosts: Effect.fn("K3RelayAccountOnboarding.listHosts")(function* (session) {
       return yield* listK3RelayAccountHosts(session);
+    }, provided),
+    listHostRequests: Effect.fn("K3RelayAccountOnboarding.listHostRequests")(function* (session) {
+      return yield* listK3RelayAccountHostRequests(session);
+    }, provided),
+    approveHostRequest: Effect.fn("K3RelayAccountOnboarding.approveHostRequest")(function* (
+      session,
+      requestId,
+      hk,
+    ) {
+      return yield* approveK3RelayAccountHostRequest(session, requestId, hk);
+    }, provided),
+    rejectHostRequest: Effect.fn("K3RelayAccountOnboarding.rejectHostRequest")(function* (
+      session,
+      requestId,
+    ) {
+      return yield* rejectK3RelayAccountHostRequest(session, requestId);
     }, provided),
     connectHost: Effect.fn("K3RelayAccountOnboarding.connectHost")(function* (input, onProgress) {
       const paired = yield* optional(
