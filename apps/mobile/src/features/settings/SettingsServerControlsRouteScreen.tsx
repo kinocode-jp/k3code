@@ -3,7 +3,14 @@ import { AsyncResult } from "effect/reactivity";
 import { msg, T, useGT, useMessages, Var, type Msg } from "gt-react-native";
 import { useNavigation } from "@react-navigation/native";
 import { SettingsRow } from "./components/SettingsRow";
-import { AuthSettingsWriteScope, type EnvironmentId } from "@t3tools/contracts";
+import {
+  AuthAccessWriteScope,
+  AuthOrchestrationOperateScope,
+  AuthProvidersManageScope,
+  AuthSettingsWriteScope,
+  requiredScopesForServerSettingsPatch,
+  type EnvironmentId,
+} from "@t3tools/contracts";
 import { readEnvironmentScope, useEnvironmentsWithScope } from "../../state/session";
 import { useEnvironments } from "../../state/environments";
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
@@ -301,6 +308,12 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
   };
   const selectedProject = projectGroups.find((group) => group.key === selectedProjectKey);
   const writableEnvironments = useEnvironmentsWithScope(selectedTargets, AuthSettingsWriteScope);
+  const providersManageEnvs = useEnvironmentsWithScope(selectedTargets, AuthProvidersManageScope);
+  const accessWriteEnvs = useEnvironmentsWithScope(selectedTargets, AuthAccessWriteScope);
+  const orchestrationOperateEnvs = useEnvironmentsWithScope(
+    selectedTargets,
+    AuthOrchestrationOperateScope,
+  );
   const projectSelected = selectedProjectKey !== null;
   const targets = resolveMobileSettingsTargets(
     selectedTargets,
@@ -319,6 +332,17 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
   const canWriteSettings =
     targets.length > 0 &&
     targets.every((target) => writableEnvironments.has(target.environment.environmentId));
+  const canWriteExternalCode =
+    targets.length > 0 &&
+    targets.every((target) => {
+      const id = target.environment.environmentId;
+      return (
+        writableEnvironments.has(id) &&
+        providersManageEnvs.has(id) &&
+        accessWriteEnvs.has(id) &&
+        orchestrationOperateEnvs.has(id)
+      );
+    });
   const displayTargets = pendingWrites > 0 && pendingTargets !== null ? pendingTargets : targets;
   const hasConnectedSelection = targets.length > 0;
   const reference = displayTargets[0] ?? null;
@@ -338,10 +362,13 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
       };
       return;
     }
+    const neededScopes = requiredScopesForServerSettingsPatch(patch);
     if (
       !hasConnectedSelection ||
       !targets.every((target) =>
-        readEnvironmentScope(target.environment.environmentId, AuthSettingsWriteScope),
+        neededScopes.every((scope) =>
+          readEnvironmentScope(target.environment.environmentId, scope),
+        ),
       )
     )
       return;
@@ -562,7 +589,7 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                         ? (selectedTargets[0]?.serverConfig.settings ?? null)
                         : null
                     }
-                    disabled={disabledFor("externalCodeMcp")}
+                    disabled={disabledFor("externalCodeMcp") || !canWriteExternalCode}
                     footer={managed("externalCodeMcp")}
                     onChange={write}
                   />

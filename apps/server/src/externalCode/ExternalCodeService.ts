@@ -34,6 +34,7 @@ import {
   validateExternalCommand,
 } from "./ExternalCodeSecurity.ts";
 import { compactCommandOutput, type DetectedOutputFormat } from "./OutputCompactor.ts";
+import { truncateUtf8ToBytes } from "./ExternalMcpStdioClient.ts";
 
 const SKIP_DIRS = new Set([
   ".git",
@@ -367,18 +368,22 @@ const extractTopLevelSymbols = (content: string): ReadonlyArray<string> => {
 
 const MAX_SAFE_REGEX_LENGTH = 256;
 
-const hasNestedQuantifier = (pattern: string): boolean => {
+const validateSafeSearchRegex = (pattern: string): string | null => {
+  if (pattern.length > MAX_SAFE_REGEX_LENGTH) {
+    return `Regex query exceeds ${MAX_SAFE_REGEX_LENGTH} characters limit.`;
+  }
   const stack: Array<{ hasQuantifier: boolean }> = [];
-  let escaped = false;
   let inCharClass = false;
   for (let i = 0; i < pattern.length; i += 1) {
     const ch = pattern[i]!;
-    if (escaped) {
-      escaped = false;
-      continue;
-    }
     if (ch === "\\") {
-      escaped = true;
+      const next = pattern[i + 1];
+      if (!inCharClass && next !== undefined && ((next >= "1" && next <= "9") || next === "k")) {
+        if (next !== "k" || pattern[i + 2] === "<") {
+          return "Regex backreferences are not supported in fallback search.";
+        }
+      }
+      i += 1;
       continue;
     }
     if (inCharClass) {
@@ -390,17 +395,35 @@ const hasNestedQuantifier = (pattern: string): boolean => {
       continue;
     }
     if (ch === "(") {
+      if (
+        pattern.startsWith("(?=", i) ||
+        pattern.startsWith("(?!", i) ||
+        pattern.startsWith("(?<=", i) ||
+        pattern.startsWith("(?<!", i)
+      ) {
+        return "Regex lookarounds are not supported in fallback search.";
+      }
       stack.push({ hasQuantifier: false });
+      if (pattern.startsWith("(?:", i)) {
+        i += 2;
+      } else if (pattern.startsWith("(?<", i)) {
+        const closeGt = pattern.indexOf(">", i + 3);
+        if (closeGt !== -1) i = closeGt;
+      }
       continue;
     }
     if (ch === ")") {
       const top = stack.pop();
       const next = pattern[i + 1];
       const quantifiedGroup = next === "*" || next === "+" || next === "?" || next === "{";
-      if (top?.hasQuantifier && quantifiedGroup) {
-        return true;
+      const repeatingGroupQuantifier = next === "*" || next === "+" || next === "{";
+      if (top?.hasQuantifier && repeatingGroupQuantifier) {
+        return "Regex contains nested quantifiers and was rejected to prevent backtracking stalls.";
       }
-      if (quantifiedGroup && stack.length > 0) {
+      if (
+        (repeatingGroupQuantifier || (quantifiedGroup && top?.hasQuantifier)) &&
+        stack.length > 0
+      ) {
         stack[stack.length - 1]!.hasQuantifier = true;
       }
       continue;
@@ -408,19 +431,6 @@ const hasNestedQuantifier = (pattern: string): boolean => {
     if ((ch === "*" || ch === "+" || ch === "?" || ch === "{") && stack.length > 0) {
       stack[stack.length - 1]!.hasQuantifier = true;
     }
-  }
-  return false;
-};
-
-const validateSafeSearchRegex = (pattern: string): string | null => {
-  if (pattern.length > MAX_SAFE_REGEX_LENGTH) {
-    return `Regex query exceeds ${MAX_SAFE_REGEX_LENGTH} characters limit.`;
-  }
-  if (/\\[1-9]|(?<!\\)\(\?[=!<]/u.test(pattern)) {
-    return "Regex backreferences and lookarounds are not supported in fallback search.";
-  }
-  if (hasNestedQuantifier(pattern)) {
-    return "Regex contains nested quantifiers and was rejected to prevent backtracking stalls.";
   }
   return null;
 };
@@ -936,7 +946,7 @@ export const make = Effect.gen(function* () {
         budgetTruncated = true;
         const remaining = Math.max(0, MAX_READ_BATCH_TOTAL_BYTES - totalBytesReturned);
         if (remaining > 256) {
-          const clipped = item.content.slice(0, remaining);
+          const clipped = truncateUtf8ToBytes(item.content, remaining);
           totalBytesReturned += Buffer.byteLength(clipped, "utf8");
           boundedResults.push({ ...item, content: clipped, truncated: true });
         } else {

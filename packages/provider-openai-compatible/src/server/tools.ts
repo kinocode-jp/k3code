@@ -1,5 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off globalTimers:off - Local tool execution runs Node fs/process APIs directly.
 import * as NodeChildProcess from "node:child_process";
+import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 
@@ -198,23 +199,24 @@ function truncateOutput(text: string): string {
   return `${text.slice(0, MAX_TOOL_OUTPUT_CHARS)}\n...[truncated ${text.length - MAX_TOOL_OUTPUT_CHARS} chars]`;
 }
 
-async function resolveRealOrAncestor(targetPath: string): Promise<string> {
-  const pendingSegments: Array<string> = [];
-  let cursor = NodePath.resolve(targetPath);
-  for (;;) {
-    try {
-      const realBase = await NodeFSP.realpath(cursor);
-      return pendingSegments.length === 0
-        ? realBase
-        : NodePath.join(realBase, ...pendingSegments.toReversed());
-    } catch {
-      const parent = NodePath.dirname(cursor);
-      if (parent === cursor) {
-        return NodePath.resolve(targetPath);
-      }
-      pendingSegments.push(NodePath.basename(cursor));
-      cursor = parent;
-    }
+const isGitMetadataName = (segment: string): boolean => {
+  const name = (segment.split(":")[0] ?? "").replace(/[. ]+$/u, "").toUpperCase();
+  return name === ".GIT" || name === "GIT~1";
+};
+
+async function isInGitFolder(absolutePath: string): Promise<boolean> {
+  if (absolutePath.split(NodePath.sep).some(isGitMetadataName)) return true;
+  for (let folder = NodePath.dirname(absolutePath); ; folder = NodePath.dirname(folder)) {
+    const [head, commondir, objects, refs, dotGit] = await Promise.all(
+      ["HEAD", "commondir", "objects", "refs", ".git"].map((name) =>
+        NodeFSP.lstat(NodePath.join(folder, name)).catch((error: NodeJS.ErrnoException) => {
+          if (error.code === "ENOENT" || error.code === "ENOTDIR") return null;
+          throw error;
+        }),
+      ),
+    );
+    if (head && (commondir || (objects && refs))) return true;
+    if (dotGit?.isFile() || NodePath.dirname(folder) === folder) return false;
   }
 }
 
@@ -229,6 +231,7 @@ async function resolveWorkspacePath(
   cwd: string,
   requestedPath: string,
   allowOutsideWorkspace: boolean,
+  options?: { readonly forWrite?: boolean },
 ): Promise<{ readonly absolutePath: string; readonly displayPath: string }> {
   const root = NodePath.resolve(cwd);
   const resolved = NodePath.isAbsolute(requestedPath)
@@ -238,16 +241,56 @@ async function resolveWorkspacePath(
   if (outsideLexical && !allowOutsideWorkspace) {
     throw new Error(`Path "${requestedPath}" is outside the workspace root.`);
   }
+  let targetPath = resolved;
   if (!allowOutsideWorkspace) {
-    const realRoot = await NodeFSP.realpath(root).catch(() => root);
-    const realTarget = await resolveRealOrAncestor(resolved);
-    if (isOutsideRoot(realRoot, realTarget)) {
+    const realRoot = await NodeFSP.realpath(root);
+    const segments = NodePath.relative(root, resolved).split(NodePath.sep).filter(Boolean);
+    const resolvedSegments: Array<string> = [];
+    for (let depth = 1; depth <= segments.length; depth += 1) {
+      const prefix = NodePath.join(realRoot, ...segments.slice(0, depth));
+      try {
+        const realPrefix = await NodeFSP.realpath(prefix);
+        if (isOutsideRoot(realRoot, realPrefix)) {
+          throw new Error(`Path "${requestedPath}" resolves outside the workspace root.`);
+        }
+        resolvedSegments.push(realPrefix);
+      } catch (error) {
+        const code = (error as NodeJS.ErrnoException).code;
+        const exists = await NodeFSP.lstat(prefix).then(
+          () => true,
+          () => false,
+        );
+        if (exists) {
+          throw new Error(`Path "${requestedPath}" resolves through a dangling symbolic link.`, {
+            cause: error,
+          });
+        }
+        if (code !== "ENOENT" && code !== "ENOTDIR") {
+          throw error;
+        }
+        break;
+      }
+    }
+    const lastReal = resolvedSegments.at(-1);
+    targetPath =
+      lastReal !== undefined && resolvedSegments.length === segments.length
+        ? lastReal
+        : lastReal !== undefined
+          ? NodePath.join(lastReal, ...segments.slice(resolvedSegments.length))
+          : NodePath.join(realRoot, ...segments);
+    if (isOutsideRoot(realRoot, targetPath)) {
       throw new Error(`Path "${requestedPath}" resolves outside the workspace root.`);
+    }
+    if (
+      options?.forWrite === true &&
+      ((await isInGitFolder(resolved)) || (await isInGitFolder(targetPath)))
+    ) {
+      throw new Error(`Refusing to write inside Git metadata: "${requestedPath}".`);
     }
   }
   const relative = NodePath.relative(root, resolved);
   return {
-    absolutePath: resolved,
+    absolutePath: targetPath,
     displayPath: outsideLexical ? resolved : relative || ".",
   };
 }
@@ -320,8 +363,19 @@ export async function executeCodingTool(input: {
           input.cwd,
           rawPath,
           allowFullAccess,
+          { forWrite: true },
         );
-        const stat = await NodeFSP.stat(absolutePath);
+        const stat = allowFullAccess
+          ? await NodeFSP.stat(absolutePath)
+          : await NodeFSP.lstat(absolutePath);
+        if (!allowFullAccess && stat.isSymbolicLink()) {
+          return {
+            ok: false,
+            kind: "file_change",
+            fileName: displayPath,
+            output: "Refusing to edit a symbolic link outside full-access mode.",
+          };
+        }
         if (!stat.isFile()) {
           return {
             ok: false,
@@ -390,9 +444,23 @@ export async function executeCodingTool(input: {
           input.cwd,
           rawPath,
           allowFullAccess,
+          { forWrite: true },
         );
         await NodeFSP.mkdir(NodePath.dirname(absolutePath), { recursive: true });
-        await NodeFSP.writeFile(absolutePath, content, "utf8");
+        await NodeFSP.writeFile(
+          absolutePath,
+          content,
+          allowFullAccess
+            ? "utf8"
+            : {
+                encoding: "utf8",
+                flag:
+                  NodeFS.constants.O_WRONLY |
+                  NodeFS.constants.O_CREAT |
+                  NodeFS.constants.O_TRUNC |
+                  (NodeFS.constants.O_NOFOLLOW ?? 0),
+              },
+        );
         return {
           ok: true,
           kind: "file_change",
@@ -425,8 +493,19 @@ export async function executeCodingTool(input: {
           input.cwd,
           rawPath,
           allowFullAccess,
+          { forWrite: true },
         );
-        const stat = await NodeFSP.stat(absolutePath);
+        const stat = allowFullAccess
+          ? await NodeFSP.stat(absolutePath)
+          : await NodeFSP.lstat(absolutePath);
+        if (!allowFullAccess && stat.isSymbolicLink()) {
+          return {
+            ok: false,
+            kind: "file_change",
+            fileName: displayPath,
+            output: "Refusing to edit a symbolic link outside full-access mode.",
+          };
+        }
         if (!stat.isFile()) {
           return {
             ok: false,
@@ -453,7 +532,20 @@ export async function executeCodingTool(input: {
           };
         }
         const updated = existing.replace(oldStr, () => newStr);
-        await NodeFSP.writeFile(absolutePath, updated, "utf8");
+        await NodeFSP.writeFile(
+          absolutePath,
+          updated,
+          allowFullAccess
+            ? "utf8"
+            : {
+                encoding: "utf8",
+                flag:
+                  NodeFS.constants.O_WRONLY |
+                  NodeFS.constants.O_CREAT |
+                  NodeFS.constants.O_TRUNC |
+                  (NodeFS.constants.O_NOFOLLOW ?? 0),
+              },
+        );
         return {
           ok: true,
           kind: "file_change",

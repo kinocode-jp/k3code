@@ -8,6 +8,8 @@ import {
   type ResolvedMcpServer,
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { resolveSpawnCommand } from "@t3tools/shared/shell";
+import { windowsSystem32Path } from "@t3tools/shared/windowsSystem";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
@@ -141,16 +143,19 @@ export class ExternalMcpStdioClient {
   readonly fingerprint: string;
   readonly serverName: string;
   private readonly platform: NodeJS.Platform;
+  private readonly hostEnv: NodeJS.ProcessEnv;
 
   private constructor(
     serverName: string,
     fingerprint: string,
     platform: NodeJS.Platform,
+    hostEnv: NodeJS.ProcessEnv,
     child: NodeChildProcess.ChildProcessWithoutNullStreams,
   ) {
     this.serverName = serverName;
     this.fingerprint = fingerprint;
     this.platform = platform;
+    this.hostEnv = hostEnv;
     this.child = child;
 
     child.stdout.setEncoding("utf8");
@@ -191,17 +196,31 @@ export class ExternalMcpStdioClient {
     transport: McpStdioTransport,
   ) {
     const platform = yield* HostProcess.Platform;
+    const hostEnv = yield* HostProcess.Environment;
+    const fingerprint = stdioTransportFingerprint(transport);
+    const resolved = yield* Effect.try({
+      try: () => resolveStdioTransport(serverName, transport, hostEnv),
+      catch: toStdioError,
+    });
+    const spawnCmd = yield* resolveSpawnCommand(resolved.command, resolved.args, {
+      env: resolved.env,
+    });
     return yield* Effect.tryPromise({
       try: async () => {
-        const fingerprint = stdioTransportFingerprint(transport);
-        const resolved = resolveStdioTransport(serverName, transport);
-        const child = NodeChildProcess.spawn(resolved.command, [...resolved.args], {
+        const child = NodeChildProcess.spawn(spawnCmd.command, [...spawnCmd.args], {
           stdio: ["pipe", "pipe", "pipe"],
           env: resolved.env,
+          shell: spawnCmd.shell,
           detached: platform !== "win32",
           windowsHide: true,
         });
-        const client = new ExternalMcpStdioClient(serverName, fingerprint, platform, child);
+        const client = new ExternalMcpStdioClient(
+          serverName,
+          fingerprint,
+          platform,
+          hostEnv,
+          child,
+        );
         try {
           await client.request(
             "initialize",
@@ -317,8 +336,38 @@ export class ExternalMcpStdioClient {
     const pid = this.child.pid;
     const isWindows = this.platform === "win32";
     if (this.child.exitCode === null && !this.child.killed) {
+      if (isWindows) {
+        // Windows child.kill() ends cmd.exe immediately before taskkill can reap grandchildren.
+        if (pid !== undefined) {
+          const taskkill = NodeChildProcess.spawn(
+            windowsSystem32Path(this.hostEnv, "taskkill.exe"),
+            ["/PID", String(pid), "/T", "/F"],
+            { stdio: "ignore", windowsHide: true },
+          );
+          const fallbackKill = () => {
+            try {
+              if (this.child.exitCode === null && !this.child.killed) {
+                this.child.kill();
+              }
+            } catch {
+              // Ignore kill errors on exited processes.
+            }
+          };
+          taskkill.once("error", fallbackKill);
+          taskkill.once("exit", (code) => {
+            if (code !== 0) fallbackKill();
+          });
+        } else {
+          try {
+            this.child.kill();
+          } catch {
+            // Ignore kill errors on exited processes.
+          }
+        }
+        return;
+      }
       try {
-        if (pid !== undefined && !isWindows) {
+        if (pid !== undefined) {
           process.kill(-pid, "SIGTERM");
         } else {
           this.child.kill();
@@ -330,22 +379,13 @@ export class ExternalMcpStdioClient {
         this.killTimer = setTimeout(() => {
           this.killTimer = undefined;
           if (this.child.exitCode !== null) return;
-          if (isWindows) {
-            NodeChildProcess.execFile(
-              "taskkill",
-              ["/pid", String(pid), "/T", "/F"],
-              { windowsHide: true },
-              () => undefined,
-            );
-          } else {
+          try {
+            process.kill(-pid, "SIGKILL");
+          } catch {
             try {
-              process.kill(-pid, "SIGKILL");
+              this.child.kill("SIGKILL");
             } catch {
-              try {
-                this.child.kill("SIGKILL");
-              } catch {
-                // Ignore exited process group.
-              }
+              // Ignore exited process group.
             }
           }
         }, CLOSE_GRACE_MS);

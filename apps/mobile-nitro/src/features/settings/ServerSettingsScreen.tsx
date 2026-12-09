@@ -7,6 +7,7 @@ import {
   MAX_SIDEBAR_AUTO_SETTLE_AFTER_DAYS,
   MIN_SIDEBAR_AUTO_SETTLE_AFTER_DAYS,
   PROJECT_SCOPED_SERVER_SETTING_KEYS,
+  requiredScopesForServerSettingsPatch,
   type EnvironmentId,
   type ProjectScopedServerSettingKey,
   type ResponseStreamingMode,
@@ -607,6 +608,16 @@ export function ServerSettingsScreen() {
     targets.every((target) =>
       readEnvironmentScope(target.environment.environmentId, AuthSettingsWriteScope),
     );
+  const externalCodeRequiredScopes = requiredScopesForServerSettingsPatch({
+    externalCodeMcp: {},
+  });
+  const canWriteExternalCode =
+    targets.length > 0 &&
+    targets.every((target) =>
+      externalCodeRequiredScopes.every((scope) =>
+        readEnvironmentScope(target.environment.environmentId, scope),
+      ),
+    );
   const pending = pendingWrites > 0;
 
   const executeWrites = (
@@ -655,10 +666,13 @@ export function ServerSettingsScreen() {
       };
       return;
     }
+    const neededScopes = requiredScopesForServerSettingsPatch(patch);
     if (
       targets.length === 0 ||
       !targets.every((target) =>
-        readEnvironmentScope(target.environment.environmentId, AuthSettingsWriteScope),
+        neededScopes.every((scope) =>
+          readEnvironmentScope(target.environment.environmentId, scope),
+        ),
       )
     ) {
       return;
@@ -872,7 +886,7 @@ export function ServerSettingsScreen() {
                     ? (selectedTargets[0]?.serverConfig.settings ?? null)
                     : null
                 }
-                disabled={disabledFor("externalCodeMcp")}
+                disabled={disabledFor("externalCodeMcp") || !canWriteExternalCode}
                 footer={managed("externalCodeMcp")}
                 onChange={write}
               />

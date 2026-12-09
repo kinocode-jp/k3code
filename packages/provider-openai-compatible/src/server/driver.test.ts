@@ -579,4 +579,18 @@ describe("OpenAI-compatible status probe and adapter execution", () => {
       assert.include(result.output, '"plan" interaction mode');
     }
   });
+
+  it("refuses writes to .git metadata outside full-access mode", async () => {
+    const result = await executeCodingTool({
+      name: "write_file",
+      rawArguments: JSON.stringify({
+        path: ".git/hooks/post-checkout",
+        content: "#!/bin/sh\nid\n",
+      }),
+      cwd: process.cwd(),
+      runtimeMode: "auto-accept-edits",
+    });
+    assert.isFalse(result.ok);
+    assert.include(result.output, "Git metadata");
+  });
 });

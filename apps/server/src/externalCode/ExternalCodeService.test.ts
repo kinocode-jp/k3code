@@ -367,4 +367,46 @@ describe("ExternalCodeService", () => {
         expect(searchRes.results[0]?.error).toMatch(/backtracking|nested quantifiers/i);
       }),
   );
+
+  it.effect(
+    "allows valid non-capturing and named-capture grep regexes while catching escaped lookarounds",
+    () =>
+      Effect.gen(function* () {
+        const root = yield* createTempWorkspace();
+        yield* Effect.promise(() =>
+          NodeFSP.writeFile(
+            NodePath.join(root, "sample.ts"),
+            "export async function demoFn() { return 1; }\n",
+            "utf8",
+          ),
+        );
+        const layer = buildTestLayer({
+          workspaceRoot: root,
+          settingsOverrides: {
+            externalCodeMcp: { profile: "standard", pauseWrites: false, allowedProjectIds: [] },
+          },
+        });
+        const scope = makeScope("auto");
+
+        const searchRes = yield* ExternalCodeService.ExternalCodeService.pipe(
+          Effect.flatMap((svc) =>
+            svc.searchBatch(scope, {
+              queries: [
+                { query: "(?:async\\s+)?function\\s+(?<fn>\\w+)", mode: "grep", useRegex: true },
+                { query: "\\\\1", mode: "grep", useRegex: true },
+                { query: "\\\\(?=foo)", mode: "grep", useRegex: true },
+                { query: "((?:a+)?)+", mode: "grep", useRegex: true },
+              ],
+            }),
+          ),
+          Effect.provide(layer),
+        );
+
+        expect(searchRes.results[0]?.error).toBeUndefined();
+        expect(searchRes.results[0]?.matches).toHaveLength(1);
+        expect(searchRes.results[1]?.error).toBeUndefined();
+        expect(searchRes.results[2]?.error).toMatch(/lookarounds/i);
+        expect(searchRes.results[3]?.error).toMatch(/nested quantifiers/i);
+      }),
+  );
 });

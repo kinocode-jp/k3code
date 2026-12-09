@@ -250,23 +250,25 @@ export const resolveSafeWorkspacePath = Effect.fn("ExternalCodeSecurity.resolveS
     readonly allowMissing?: boolean;
     readonly isServerInternalPath: (candidate: string) => Effect.Effect<boolean>;
   }): Effect.fn.Return<SafePathResolution, OrchestratorMcpFailure> {
-    const raw = input.relativePath.trim();
-    if (raw.length === 0) {
+    const rawInput = input.relativePath.trim();
+    if (rawInput.length === 0) {
       return yield* new OrchestratorMcpFailure({
         code: "invalid_request",
         message: "Path must not be empty.",
       });
     }
-    if (raw.includes("\0")) {
+    if (rawInput.includes("\0")) {
       return yield* new OrchestratorMcpFailure({
         code: "invalid_request",
         message: "Path contains an invalid null byte.",
       });
     }
-    if (NodePath.isAbsolute(raw) || /^[a-zA-Z]:/u.test(raw)) {
+    // Normalize backslashes before path checks so POSIX never treats `a\..\..\b` as one literal name.
+    const raw = rawInput.replace(/\\/gu, "/");
+    if (NodePath.isAbsolute(rawInput) || NodePath.isAbsolute(raw) || /^[a-zA-Z]:/u.test(raw)) {
       return yield* new OrchestratorMcpFailure({
         code: "invalid_request",
-        message: `Path '${raw}' must be relative to the project workspace root.`,
+        message: `Path '${rawInput}' must be relative to the project workspace root.`,
       });
     }
 
@@ -283,11 +285,12 @@ export const resolveSafeWorkspacePath = Effect.fn("ExternalCodeSecurity.resolveS
     if (!isWithinRealRoot(realWorkspaceRoot, candidate)) {
       return yield* new OrchestratorMcpFailure({
         code: "capability_denied",
-        message: `Path '${raw}' escapes the project workspace root.`,
+        message: `Path '${rawInput}' escapes the project workspace root.`,
       });
     }
 
-    const normalizedRelative = NodePath.relative(realWorkspaceRoot, candidate).replace(/\\/gu, "/");
+    const hostRelative = NodePath.relative(realWorkspaceRoot, candidate);
+    const normalizedRelative = hostRelative.replace(/\\/gu, "/");
     if (isSensitiveRelativePath(normalizedRelative)) {
       return yield* new OrchestratorMcpFailure({
         code: "capability_denied",
@@ -295,7 +298,13 @@ export const resolveSafeWorkspacePath = Effect.fn("ExternalCodeSecurity.resolveS
       });
     }
 
-    const segments = normalizedRelative.split("/").filter((segment) => segment.length > 0);
+    const segments = hostRelative.split(NodePath.sep).filter((segment) => segment.length > 0);
+    if (segments.includes("..")) {
+      return yield* new OrchestratorMcpFailure({
+        code: "capability_denied",
+        message: `Path '${rawInput}' escapes the project workspace root.`,
+      });
+    }
     const resolvedSegments: Array<string> = [];
     for (let depth = 1; depth <= segments.length; depth += 1) {
       const prefix = NodePath.join(realWorkspaceRoot, ...segments.slice(0, depth));
@@ -365,13 +374,6 @@ export const resolveSafeWorkspacePath = Effect.fn("ExternalCodeSecurity.resolveS
       resolvedSegments.push(step.realPrefix);
     }
 
-    if (yield* input.isServerInternalPath(candidate)) {
-      return yield* new OrchestratorMcpFailure({
-        code: "capability_denied",
-        message: `Access to server-internal path '${normalizedRelative}' is blocked.`,
-      });
-    }
-
     const lastReal = resolvedSegments.at(-1);
     const resolvedAbsolutePath =
       lastReal !== undefined && resolvedSegments.length === segments.length
@@ -379,6 +381,29 @@ export const resolveSafeWorkspacePath = Effect.fn("ExternalCodeSecurity.resolveS
         : lastReal !== undefined
           ? NodePath.join(lastReal, ...segments.slice(resolvedSegments.length))
           : NodePath.join(realWorkspaceRoot, ...segments);
+
+    const finalRelative = NodePath.relative(realWorkspaceRoot, resolvedAbsolutePath).replace(
+      /\\/gu,
+      "/",
+    );
+    if (
+      !isWithinRealRoot(realWorkspaceRoot, resolvedAbsolutePath) ||
+      isSensitiveRelativePath(finalRelative)
+    ) {
+      return yield* new OrchestratorMcpFailure({
+        code: "capability_denied",
+        message: `Path '${rawInput}' resolves outside the permitted workspace boundary.`,
+      });
+    }
+    if (
+      (yield* input.isServerInternalPath(candidate)) ||
+      (yield* input.isServerInternalPath(resolvedAbsolutePath))
+    ) {
+      return yield* new OrchestratorMcpFailure({
+        code: "capability_denied",
+        message: `Access to server-internal path '${normalizedRelative}' is blocked.`,
+      });
+    }
 
     return {
       absolutePath: resolvedAbsolutePath,

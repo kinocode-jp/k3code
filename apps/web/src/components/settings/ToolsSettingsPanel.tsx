@@ -1,4 +1,6 @@
 import {
+  AuthAccessWriteScope,
+  AuthOrchestrationOperateScope,
   AuthSettingsWriteScope,
   isManagedSettingPath,
   mcpServerTransportSummary,
@@ -109,9 +111,12 @@ function ToolsSections({ environmentId }: { readonly environmentId: EnvironmentI
     },
   });
   const canWriteSettings = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
+  const hasAccessWrite = useEnvironmentScope(environmentId, AuthAccessWriteScope);
+  const hasOrchestrationOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const projectScoped = scope.kind === "project" || scope.kind === "checkout";
   // Servers are environment-wide, like the other settings a project scope can't change.
   const canEdit = canManage && canWriteSettings && settings !== null && !projectScoped;
+  const canEditExternalCode = canEdit && hasAccessWrite && hasOrchestrationOperate;
   const editDisabledReason = !canManage
     ? undefined
     : !canWriteSettings
@@ -119,6 +124,11 @@ function ToolsSections({ environmentId }: { readonly environmentId: EnvironmentI
       : projectScoped
         ? gt`MCP servers apply to the whole environment. Select All projects to change them.`
         : undefined;
+  const externalCodeDisabledReason =
+    editDisabledReason ??
+    (!hasAccessWrite || !hasOrchestrationOperate
+      ? gt`This connection lacks permission to change settings on the selected environment.`
+      : undefined);
   const policy = useManagedPolicy(environmentId);
   // A locked server keeps its sign-in too: removing it would sign out, then fail to save.
   const managed = policy && gt`Managed by ${{ organization: policy.organization }}.`;
@@ -166,9 +176,9 @@ function ToolsSections({ environmentId }: { readonly environmentId: EnvironmentI
       ) : null}
       <ExternalCodeMcpSection
         environmentId={environmentId}
-        canEdit={canEdit}
+        canEdit={canEditExternalCode}
         lockedReason={isManagedSettingPath(policy, "externalCodeMcp") ? managed : undefined}
-        disabledReason={editDisabledReason}
+        disabledReason={externalCodeDisabledReason}
       />
       {servers.dialog}
     </SettingsPageContainer>

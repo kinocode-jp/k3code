@@ -359,4 +359,19 @@ describe("ExternalCodeSecurity", () => {
         expect(autoExec.profile).toBe("standard");
       }),
   );
+
+  it.effect("blocks mixed-backslash traversal even when parent segment does not exist", () =>
+    Effect.gen(function* () {
+      const root = yield* createTempDir();
+      yield* expectFailureMessage(
+        resolveSafeWorkspacePath({
+          workspaceRoot: root,
+          relativePath: "nonexistent\\..\\..\\escaped.txt",
+          allowMissing: true,
+          isServerInternalPath: () => Effect.succeed(false),
+        }),
+        /escapes the project workspace/i,
+      );
+    }),
+  );
 });
