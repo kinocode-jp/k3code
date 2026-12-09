@@ -409,7 +409,8 @@ const make = Effect.gen(function* () {
         yield* report("attachments", { done: index, total: entries.length });
         const from = path.join(sourceAttachments, entry);
         const to = path.join(config.attachmentsDir, entry);
-        if ((yield* fs.stat(from)).type !== "File" || (yield* exists(to))) continue;
+        const isSymlink = Option.isSome(yield* fs.readLink(from).pipe(Effect.option));
+        if (isSymlink || (yield* fs.stat(from)).type !== "File" || (yield* exists(to))) continue;
         yield* fs.makeDirectory(path.dirname(to), { recursive: true });
         yield* fs.copyFile(from, to);
       }

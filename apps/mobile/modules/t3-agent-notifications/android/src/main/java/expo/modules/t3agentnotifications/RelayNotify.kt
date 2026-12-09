@@ -38,12 +38,25 @@ object RelayNotify {
   private const val WRAP_ALIAS = "k3relay.notify.wrap"
   private const val CHANNEL = "agent-alerts"
   private const val TAG = "k3relay-notify"
+
+  /** 封筒を開けなかったときの汎用の通知。1 枚にまとめ、出ている間は鳴らし直さない。 */
+  internal const val GENERIC_ID = 0x6b33
   private const val HEADER_BYTES = 9
   private const val ENC_BYTES = 32
   private const val MAX_AGE_MS = 24 * 60 * 60 * 1000L
   private const val FUTURE_SKEW_MS = 5 * 60 * 1000L
   private val BUCKETS = setOf(256, 512, 1024)
-  private val KINDS = setOf("approval", "input", "completed", "failed", "test", "device")
+  private val KINDS =
+    setOf("approval", "input", "completed", "failed", "test", "device", "activity")
+  private val ACTIVITY_PHASES = setOf(
+    "starting",
+    "running",
+    "waiting_for_approval",
+    "waiting_for_input",
+    "completed",
+    "failed"
+  )
+  private const val ACTIVITY_MAX_ROWS = 6
   private val INFO = "k3relay-v1/notify".toByteArray()
   private val NAME = Regex("^k3relay\\.notify\\.[A-Za-z0-9._-]{1,96}$")
 
@@ -62,6 +75,9 @@ object RelayNotify {
   fun removeKey(context: Context, name: String) {
     prefs(context).edit().remove(name).apply()
   }
+
+  /** 鍵があるか。端末で環境を外した（鍵を消した）ホストの封筒は、汎用の通知も出さずに捨てる。 */
+  private fun hasKey(context: Context, name: String): Boolean = prefs(context).contains(name)
 
   private fun readKey(context: Context, name: String): String? = try {
     val sealed = prefs(context).getString(name, null)?.let { Base64.decode(it, Base64.NO_WRAP) }
@@ -102,8 +118,24 @@ object RelayNotify {
     val kind: String,
     val environmentId: String,
     val threadId: String?,
-    val hostLabel: String?
+    val hostLabel: String?,
+    val sentAt: Long = 0,
+    /** 種類 `activity` のときだけある。 */
+    val activity: RelayActivity? = null
   )
+
+  /** ホスト 1 台ぶんの作業状況。行の段階は大事な順に並んでいる。 */
+  data class RelayActivity(val active: Int, val attention: Int, val phases: List<String>)
+
+  /** 封筒を受け取った結果。開けなければ汎用の通知を出し、捨てるものは何も出さない。 */
+  sealed interface Received {
+    data class Shown(val opened: Opened) : Received
+
+    /** 鍵を消したホストからの封筒と、中身の読めない作業状況。 */
+    data object Dropped : Received
+
+    data object Unopened : Received
+  }
 
   @Synchronized
   fun setScheme(context: Context, scheme: String) {
@@ -111,24 +143,33 @@ object RelayNotify {
   }
 
   @Synchronized
+  @Suppress("ReturnCount") // 通知がオフ・捨てる・作業状況、の場合ごとに抜ける。
   fun receive(context: Context, envelope: String) {
     val scheme = prefs(context).getString("scheme", null) ?: "k3code"
     if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return
-    val opened = open(context, envelope, System.currentTimeMillis())
+    val received = open(context, envelope, System.currentTimeMillis())
+    if (received is Received.Dropped) return
+    val opened = (received as? Received.Shown)?.opened
     if (opened != null) {
       // FCM may deliver a message twice; show each notification id once.
       val seen = prefs(context).getString("seen", null)?.split('\n').orEmpty()
       if (opened.id in seen) return
       prefs(context).edit().putString("seen", (seen.takeLast(63) + opened.id).joinToString("\n"))
         .apply()
+      // 作業状況は通知として出さず、ホストごとの常時表示の通知を描き直す。
+      // T3 Connect の経路と違い、Clerk の user_id は確かめない（封筒をこの端末の Nk で開けた）。
+      if (opened.activity != null) {
+        AgentNotifications.showRelayActivity(context, scheme, opened)
+        return
+      }
     }
     post(context, scheme, opened)
   }
 
-  fun open(context: Context, text: String, now: Long): Opened? = try {
+  fun open(context: Context, text: String, now: Long): Received = try {
     openUnsafe(context, text, now)
   } catch (_: Exception) {
-    null
+    Received.Unopened
   }
 
   private class KeyRecord(
@@ -145,9 +186,13 @@ object RelayNotify {
     val ciphertext: ByteArray
   )
 
-  private fun openUnsafe(context: Context, text: String, now: Long): Opened? {
+  private fun openUnsafe(context: Context, text: String, now: Long): Received {
     // XDH and its key specs arrive in API 33; older devices get the plain notification.
     val parsed = if (Build.VERSION.SDK_INT >= 33) parseEnvelope(text) else null
+    // 鍵を消したホストの封筒は捨てる（鍵はあるのに読めないときは、汎用の通知のまま）。
+    if (parsed != null && !hasKey(context, "k3relay.notify.${parsed.keyId}")) {
+      return Received.Dropped
+    }
     val record = parsed?.let { readKeyRecord(context, it.keyId) }
     val padded = if (parsed != null && record != null) {
       Hpke.open(
@@ -158,7 +203,13 @@ object RelayNotify {
       null
     }
     val payload = padded?.let(::unpadEnvelope)
-    return if (record != null && payload != null) parseOpened(payload, record, now) else null
+    return when {
+      record == null || payload == null -> Received.Unopened
+      // 作業状況は通知にしない。先の版の形で読めなくても、汎用の通知を出さずに捨てる。
+      payload.optString("kind") == "activity" &&
+        parseActivity(payload.optJSONObject("activity")) == null -> Received.Dropped
+      else -> parseOpened(payload, record, now)?.let { Received.Shown(it) } ?: Received.Unopened
+    }
   }
 
   private fun parseEnvelope(text: String): ParsedEnvelope? {
@@ -223,8 +274,11 @@ object RelayNotify {
     val environmentId = payload.optString("env")
     val ts = payload.optLong("ts", -1)
     val id = payload.optString("id")
+    val activity =
+      if (kind == "activity") parseActivity(payload.optJSONObject("activity")) else null
     val valid = payload.optInt("v") == 1 &&
       kind in KINDS &&
+      (kind != "activity" || activity != null) &&
       environmentId == record.env &&
       id.length == 22 &&
       ts in (now - MAX_AGE_MS)..(now + FUTURE_SKEW_MS)
@@ -234,8 +288,25 @@ object RelayNotify {
         kind = kind,
         environmentId = environmentId,
         threadId = payload.optString("thread").takeIf { it.isNotEmpty() },
-        hostLabel = record.label
+        hostLabel = record.label,
+        sentAt = ts,
+        activity = activity
       )
+    } else {
+      null
+    }
+  }
+
+  @Suppress("ReturnCount") // 形の崩れた欄ごとに null を返す。
+  internal fun parseActivity(json: JSONObject?): RelayActivity? {
+    if (json == null) return null
+    val rows = json.optJSONArray("rows") ?: return null
+    val active = json.optInt("active", -1)
+    val attention = json.optInt("attention", -1)
+    if (active < 0 || attention < 0 || rows.length() > ACTIVITY_MAX_ROWS) return null
+    val phases = (0 until rows.length()).map { rows.optJSONObject(it)?.optString("phase") }
+    return if (phases.all { it in ACTIVITY_PHASES }) {
+      RelayActivity(active, attention, phases.filterNotNull())
     } else {
       null
     }
@@ -255,7 +326,9 @@ object RelayNotify {
     } else {
       "/"
     }
-    val id = (opened?.id ?: System.currentTimeMillis().toString()).hashCode()
+    // 開けない封筒には作業状況も混ざるので、汎用の通知は 1 枚だけにして、出ている間は鳴らさない
+    // （最初の 1 枚と、閉じたあとの次の 1 枚は鳴る）。
+    val id = opened?.id?.hashCode() ?: GENERIC_ID
     val intent = context.packageManager.getLaunchIntentForPackage(context.packageName)
       ?.setAction(Intent.ACTION_VIEW)?.setData(Uri.parse("$scheme:/$path"))
       ?.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
@@ -266,6 +339,7 @@ object RelayNotify {
       .setPriority(NotificationCompat.PRIORITY_HIGH)
       .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
       .setAutoCancel(true)
+      .setOnlyAlertOnce(opened == null)
       .apply {
         if (intent != null) {
           setContentIntent(
@@ -405,6 +479,64 @@ internal object Hpke {
 
   private fun i2osp(value: Int, length: Int): ByteArray =
     ByteArray(length) { index -> (value shr (8 * (length - 1 - index))).toByte() }
+}
+
+/**
+ * 作業状況のカードの文言（アプリの 10 言語）。封筒には件数しかないので、ここで文にする。
+ * `%d` に件数が入る。複数形を持たない書き方にしている言語もある。
+ */
+internal object RelayActivityText {
+  data class Strings(
+    val working: String,
+    val needsYouOne: String,
+    val needYou: String,
+    val settings: String,
+    val dismiss: String,
+    val open: String
+  )
+
+  private val TABLE =
+    mapOf(
+      "en" to Strings("%d working", "1 needs you", "%d need you", "Settings", "Dismiss", "Open"),
+      "ja" to Strings("作業中 %d 件", "対応待ち 1 件", "対応待ち %d 件", "設定", "閉じる", "開く"),
+      "de" to
+        Strings(
+          "%d in Arbeit",
+          "1 wartet auf dich",
+          "%d warten auf dich",
+          "Einstellungen",
+          "Schließen",
+          "Öffnen"
+        ),
+      "es" to
+        Strings("%d en curso", "1 te necesita", "%d te necesitan", "Ajustes", "Cerrar", "Abrir"),
+      "fr" to
+        Strings(
+          "%d en cours",
+          "1 attend votre action",
+          "%d attendent votre action",
+          "Réglages",
+          "Fermer",
+          "Ouvrir"
+        ),
+      "ko" to Strings("작업 중 %d개", "응답 대기 1개", "응답 대기 %d개", "설정", "닫기", "열기"),
+      "pt" to
+        Strings(
+          "%d em andamento",
+          "1 precisa de você",
+          "%d precisam de você",
+          "Configurações",
+          "Fechar",
+          "Abrir"
+        ),
+      "ru" to
+        Strings("В работе: %d", "Ждёт вас: 1", "Ждут вас: %d", "Настройки", "Закрыть", "Открыть"),
+      "sv" to
+        Strings("%d pågår", "1 behöver dig", "%d behöver dig", "Inställningar", "Stäng", "Öppna"),
+      "zh" to Strings("%d 个进行中", "1 个需要你处理", "%d 个需要你处理", "设置", "关闭", "打开"),
+    )
+
+  fun current(): Strings = TABLE[Locale.getDefault().language] ?: TABLE.getValue("en")
 }
 
 /** The notification text, in the app's languages. The envelope carries only a kind. */

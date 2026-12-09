@@ -3,7 +3,7 @@ import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import type { ContextMenuSource } from "@t3tools/contracts";
 import { EllipsisIcon } from "lucide-react";
-import { useGT } from "gt-react";
+import { useGT, plural, part } from "gt-react";
 import { type ReactNode, useLayoutEffect } from "react";
 import { cn } from "~/lib/utils";
 import { useClientSettings } from "../../hooks/useSettings";
@@ -92,7 +92,7 @@ export function SidebarDragBoundary(props: {
     <SortableSidebarMarker
       marker={props.marker}
       data-testid={`sidebar-${props.marker}`}
-      className="pointer-events-none relative mx-0.5 -mb-px h-0"
+      className={cn("pointer-events-none relative mx-0.5 -mb-px", props.visible ? "h-6" : "h-0")}
     >
       {props.visible ? (
         <div className="sidebar-drag-boundary-label absolute inset-x-2 top-1 flex h-4 items-center gap-2">
@@ -176,10 +176,8 @@ export function SidebarSectionHeader(props: {
             {props.toggle.expanded || props.count === 0
               ? props.count
               : props.hiddenCount > 0
-                ? gt("{count, plural, one {{count} hidden} other {{count} hidden}}", {
-                    count: props.hiddenCount,
-                  })
-                : gt("Closed", { $context: "collapsed sidebar section" })}
+                ? gt`${plural({ count: props.hiddenCount }, { one: part`${{ count: props.hiddenCount }} hidden`, other: part`${{ count: props.hiddenCount }} hidden` })}`
+                : gt({ context: "collapsed sidebar section" })`Closed`}
           </span>
         }
       >

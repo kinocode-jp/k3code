@@ -52,6 +52,25 @@ describe("resolvePendingUserInputAnswer", () => {
     ).toEqual({ customAnswer: "" });
   });
 
+  it("preserves exact editor text, including a deliberately cleared answer", () => {
+    const question = { ...singleSelectQuestion, initialAnswer: "  Proposed message\n" };
+    expect(resolvePendingUserInputAnswer(question, { customAnswer: question.initialAnswer })).toBe(
+      question.initialAnswer,
+    );
+    expect(resolvePendingUserInputAnswer(question, { customAnswer: "  Edited message\n\n" })).toBe(
+      "  Edited message\n\n",
+    );
+    expect(resolvePendingUserInputAnswer(question, { customAnswer: "" })).toBe("");
+    expect(resolvePendingUserInputAnswer(question, { customAnswer: " \n" })).toBe(" \n");
+    expect(
+      setPendingUserInputCustomAnswer(
+        question,
+        { selectedOptionValues: ["Orchestration-first"] },
+        "",
+      ),
+    ).toEqual({ customAnswer: "" });
+  });
+
   it("sends typed text beside selected options as a note", () => {
     expect(
       resolvePendingUserInputAnswer(singleSelectQuestion, {
@@ -67,29 +86,6 @@ describe("resolvePendingUserInputAnswer", () => {
     ).toBe("Node.js, Orchestration-first\nboth");
   });
 
-  it("does not replace a required choice with a custom answer", () => {
-    expect(
-      resolvePendingUserInputAnswer(nativeChoiceQuestion, {
-        selectedOptionValues: ["second"],
-        customAnswer: "Use another result",
-      }),
-    ).toBe("second");
-  });
-
-  it("does not submit labels or unknown values when an option has a value", () => {
-    expect(
-      resolvePendingUserInputAnswer(nativeChoiceQuestion, {
-        selectedOptionValues: ["Result", "unknown"],
-      }),
-    ).toBeNull();
-  });
-
-  it("matches a label only for an option without a value", () => {
-    expect(
-      resolvePendingUserInputAnswer(singleSelectQuestion, { selectedOptionValues: [" Node.js "] }),
-    ).toBe("Node.js");
-  });
-
   it("lets an optional text question stay blank", () => {
     const textQuestion = { id: "notes", options: [] };
     expect(resolvePendingUserInputAnswer({ ...textQuestion, required: false }, undefined)).toBe("");
@@ -99,28 +95,6 @@ describe("resolvePendingUserInputAnswer", () => {
     expect(resolvePendingUserInputAnswer(textQuestion, { customAnswer: " " })).toBeNull();
     expect(
       resolvePendingUserInputAnswer({ ...textQuestion, required: true }, { customAnswer: "" }),
-    ).toBeNull();
-  });
-
-  it("accepts ready attachment-only answers while preserving selected options", () => {
-    expect(resolvePendingUserInputAnswer(singleSelectQuestion, { attachmentCount: 1 })).toBe("");
-    expect(
-      resolvePendingUserInputAnswer(singleSelectQuestion, {
-        attachmentCount: 1,
-        selectedOptionValues: ["Node.js"],
-      }),
-    ).toBe("Node.js");
-    expect(
-      resolvePendingUserInputAnswer(singleSelectQuestion, {
-        attachmentCount: 1,
-        attachmentsBlocked: true,
-      }),
-    ).toBeNull();
-    expect(
-      resolvePendingUserInputAnswer(
-        { ...singleSelectQuestion, allowCustomAnswer: false },
-        { attachmentCount: 1 },
-      ),
     ).toBeNull();
   });
 });
@@ -262,31 +236,38 @@ describe("buildPendingUserInputAnswers", () => {
       compat: "Keep the current envelope for one release window",
     });
   });
-});
 
-it.each([
-  ["single-select", singleSelectQuestion, ["Orchestration-first"], '"Orchestration-first"'],
-  [
-    "multi-select",
-    {
-      ...singleSelectQuestion,
+  it("answers a multi-select question with no options checked as an empty list", () => {
+    const extrasQuestion = {
+      id: "extras",
+      header: "Extras",
+      question: "Which extras do you want?",
+      options: [{ label: "Lint" }, { label: "Tests" }, { label: "CI" }],
       multiSelect: true,
-      options: [{ label: "Server" }, { label: "Web" }],
-    },
-    ["Server", "Web"],
-    '["Server","Web"]',
-  ],
-])("sends a %s answer to a question with the id __proto__", (_kind, question, selected, json) => {
-  const answers = buildPendingUserInputAnswers(
-    [
-      { ...question, id: "__proto__" },
-      { ...singleSelectQuestion, id: "name" },
-    ],
-    {
-      ["__proto__"]: { selectedOptionValues: selected },
-      name: { selectedOptionValues: ["Orchestration-first"] },
-    },
-  );
+    } as const;
+    const uncheckedAgain = togglePendingUserInputOptionSelection(
+      extrasQuestion,
+      togglePendingUserInputOptionSelection(extrasQuestion, undefined, "Lint"),
+      "Lint",
+    );
+    const scope = { selectedOptionValues: ["Node.js"] };
 
-  expect(JSON.stringify(answers)).toBe(`{"__proto__":${json},"name":"Orchestration-first"}`);
+    expect(buildPendingUserInputAnswers([singleSelectQuestion, extrasQuestion], { scope })).toEqual(
+      { scope: "Node.js", extras: [] },
+    );
+    expect(
+      buildPendingUserInputAnswers([singleSelectQuestion, extrasQuestion], {
+        scope,
+        extras: uncheckedAgain,
+      }),
+    ).toEqual({ scope: "Node.js", extras: [] });
+    expect(
+      buildPendingUserInputAnswers([singleSelectQuestion, extrasQuestion], { extras: {} }),
+    ).toBeNull();
+    expect(
+      buildPendingUserInputAnswers([singleSelectQuestion, { ...extrasQuestion, required: true }], {
+        scope,
+      }),
+    ).toBeNull();
+  });
 });

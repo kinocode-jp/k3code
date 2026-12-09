@@ -4,6 +4,7 @@ import "./src/features/development/behavior-probe-entry";
 import "./src/i18n/intl-polyfills";
 // Hermes has no globalThis.crypto; the relay pairing needs getRandomValues before anything runs.
 import "./src/lib/webCryptoPolyfill";
+import "./src/features/files/text-decoder-polyfill";
 // Record errors thrown while the rest of the app loads.
 import { registerRootComponent } from "expo";
 import "react-native-gesture-handler";

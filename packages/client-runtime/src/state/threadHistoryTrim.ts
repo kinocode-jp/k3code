@@ -6,14 +6,14 @@ import type {
 } from "@t3tools/contracts";
 import * as Predicate from "effect/Predicate";
 import { mFallback, msg } from "gt-i18n";
-import type { MFunctionType } from "gt-i18n/types";
+import type { M } from "gt-i18n";
 
 /** Names the last and next pass, or says none has run or that the next one is due. */
 export function describeThreadHistoryTrimSchedule(input: {
   readonly status: ThreadHistoryTrimStatus;
   readonly nowMs: number;
   readonly formatDate: (iso: string) => string;
-  readonly resolve?: MFunctionType;
+  readonly resolve?: M;
 }): string {
   const resolve = input.resolve ?? mFallback;
   const { lastTrimmedAt, nextTrimAt } = input.status;
@@ -26,10 +26,10 @@ export function describeThreadHistoryTrimSchedule(input: {
   }
   const last = input.formatDate(lastTrimmedAt);
   if (Date.parse(nextTrimAt) <= input.nowMs) {
-    return resolve(msg("Last trimmed {last}. The next pass is due.", { last }));
+    return resolve(msg`Last trimmed ${{ last }}. The next pass is due.`);
   }
   return resolve(
-    msg("Last trimmed {last}. Next pass {next}.", { last, next: input.formatDate(nextTrimAt) }),
+    msg`Last trimmed ${{ last }}. Next pass ${{ next: input.formatDate(nextTrimAt) }}.`,
   );
 }
 

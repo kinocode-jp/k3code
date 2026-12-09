@@ -1,24 +1,24 @@
 import { useAtomValue } from "@effect/atom-react";
 import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { parseThreadKey, threadKey } from "@t3tools/client-runtime/state/entities";
-import { visibilityParentKey } from "@t3tools/client-runtime/state/threads";
+import { threadErrorText, visibilityParentKey } from "@t3tools/client-runtime/state/threads";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import * as Option from "effect/Option";
-import { Navigate, useNavigate } from "@tanstack/react-router";
+import { Link, Navigate, useNavigate, useRouterState } from "@tanstack/react-router";
+import { T, useMessages } from "gt-react";
 import { useEffect, useState } from "react";
 
 import ChatView from "./ChatView";
 import { BackgroundThreadContext, HiddenThreadContext } from "./chat/backgroundThread";
+import { Button } from "./ui/button";
+import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "./ui/empty";
 import { SidebarInset } from "./ui/sidebar";
 import { selectIsMultiPane, usePaneStore } from "../panes/paneStore";
 import { findPaneByTargetKey, paneTargetKey, type PaneId } from "../panes/paneTree.logic";
 import { useComposerDraftStore } from "../composerDraftStore";
 import { useSidebarPendingFileDropStore } from "../sidebarPendingFileDropStore";
-import {
-  useEnvironmentThreadRefs,
-  useAnyEnvironmentHiding,
-  useQuietThreadShell,
-} from "../state/entities";
+import { useAnyEnvironmentHiding, useQuietThreadShell } from "../state/entities";
+import { environmentUnreachableAtom } from "../state/presentation";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { useEnvironmentShellStatus } from "../state/shell";
 import { environmentThreadShells, threadFamilies, useEnvironmentThread } from "../state/threads";
@@ -26,6 +26,7 @@ import {
   buildThreadRouteParams,
   isThreadRouteSnapshotAuthoritative,
   resolveThreadRouteRenderState,
+  type ThreadRouteRenderState,
   type ThreadRouteTarget,
 } from "../threadRoutes";
 
@@ -48,6 +49,29 @@ export function useOpenThreadFamily(threadRef: ScopedThreadRef | null, missing: 
 }
 
 /**
+ * The load error of an unloaded thread, or null. Each retry clears the error while it runs, so
+ * the failure stays until a retry succeeds or the thread changes.
+ */
+export function useThreadLoadFailure(
+  threadRef: ScopedThreadRef | null,
+  renderState: ThreadRouteRenderState,
+  error: Option.Option<string>,
+): string | null {
+  const key = threadRef === null ? null : scopedThreadKey(threadRef);
+  const [last, setLast] = useState<{ key: string; error: string } | null>(null);
+  const next =
+    renderState === "failed" && key !== null && Option.isSome(error)
+      ? last?.key === key && last.error === error.value
+        ? last
+        : { key, error: error.value }
+      : renderState === "loading" && last?.key === key
+        ? last
+        : null;
+  if (next !== last) setLast(next);
+  return next?.error ?? null;
+}
+
+/**
  * Unkeyed so navigating between server threads reuses one ChatView. Rendered by the `_chat`
  * layout, since an element only survives a route swap when the same parent renders it. Draft
  * promotion runs in the draft store; this only follows the redirect it leaves behind.
@@ -65,6 +89,8 @@ export function ThreadPaneContent({
   paneId?: PaneId;
 }) {
   const navigate = useNavigate();
+  // Matches still name the thread being left while a navigation away from it loads.
+  const navigating = useRouterState({ select: (state) => state.isLoading });
   const isMultiPane = usePaneStore(selectIsMultiPane);
   const isManagedMultiPane = paneId !== undefined && isMultiPane;
   const isInactivePane = paneId !== undefined && background && !hidden;
@@ -78,7 +104,9 @@ export function ThreadPaneContent({
   const serverThreadRef = target.kind === "server" ? target.threadRef : null;
   const serverThreadShell = useQuietThreadShell(serverThreadRef);
   const shellStatus = useEnvironmentShellStatus(serverThreadRef?.environmentId ?? null);
-  const environmentThreadRefs = useEnvironmentThreadRefs(serverThreadRef?.environmentId ?? null);
+  const environmentUnreachable = useAtomValue(
+    environmentUnreachableAtom(serverThreadRef?.environmentId ?? null),
+  );
   const bootstrapComplete = isThreadRouteSnapshotAuthoritative(shellStatus);
   const draftThread = useComposerDraftStore((store) =>
     serverThreadRef ? store.getDraftThreadByRef(serverThreadRef) : null,
@@ -103,9 +131,6 @@ export function ThreadPaneContent({
   if (nextHandoffKey !== handoffKey) {
     setHandoffKey(nextHandoffKey);
   }
-  const environmentHasDraftThreads = useComposerDraftStore((store) =>
-    serverThreadRef ? store.hasDraftThreadsInEnvironment(serverThreadRef.environmentId) : false,
-  );
   // Until the shell lists the thread, its own load (HTTP, then the socket)
   // decides whether it exists. Read only then: once listed, ChatView keeps
   // this stream open and its updates need not re-render the route.
@@ -146,8 +171,13 @@ export function ThreadPaneContent({
     serverThreadDeleted: serverThreadShell?.deletedAt != null,
     unlistedThreadDetail,
     draftThreadExists: draftThread !== null,
+    environmentUnreachable,
   });
-  const environmentHasAnyThreads = environmentThreadRefs.length > 0 || environmentHasDraftThreads;
+  const loadFailure = useThreadLoadFailure(
+    unlistedThreadRef,
+    renderState,
+    unlistedThreadDetail.error,
+  );
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clears pending file drops and updates the router or pane once a server thread is confirmed missing
   useEffect(() => {
@@ -161,16 +191,17 @@ export function ThreadPaneContent({
         usePaneStore.getState().promotePaneTarget(paneId, null);
         return;
       }
-      if (environmentHasAnyThreads && !background) {
+      // A navigation under way, such as archive opening the project's draft, is not replaced.
+      if (!background && !navigating) {
         void navigate({ to: "/", replace: true });
       }
     }
   }, [
     background,
     bootstrapComplete,
-    environmentHasAnyThreads,
     isManagedMultiPane,
     navigate,
+    navigating,
     paneId,
     renderState,
     target,
@@ -284,8 +315,12 @@ export function ThreadPaneContent({
     } else if (!isManagedMultiPane) {
       redirect = <Navigate to="/" replace />;
     }
+  } else if (renderState === "unreachable") {
+    view = <UnreachableEnvironmentState />;
   } else if (hiddenByTagFilter) {
     if (!isManagedMultiPane) redirect = <Navigate to="/" replace />;
+  } else if (loadFailure !== null) {
+    view = <ThreadLoadFailedState error={loadFailure} />;
   } else if (offShellBlocked) {
     // Before the shell bootstraps, a listed visible thread can still look off-shell.
     if (bootstrapComplete && unlistedThread !== null && !isManagedMultiPane) {
@@ -332,5 +367,39 @@ export function ThreadRouteView({
     >
       <ThreadPaneContent target={target} background={background} hidden={background} />
     </SidebarInset>
+  );
+}
+
+function ThreadLoadFailedState({ error }: { error: string }) {
+  const messages = useMessages();
+  return (
+    <Empty className="flex-1">
+      <EmptyHeader>
+        <EmptyTitle>
+          <T>Could not load this thread</T>
+        </EmptyTitle>
+        <EmptyDescription>{threadErrorText(error, messages)}</EmptyDescription>
+      </EmptyHeader>
+    </Empty>
+  );
+}
+
+function UnreachableEnvironmentState() {
+  return (
+    <Empty className="flex-1">
+      <EmptyHeader>
+        <EmptyTitle>
+          <T>Thread unavailable</T>
+        </EmptyTitle>
+        <EmptyDescription>
+          <T>This thread is on an environment this app is not connected to.</T>
+        </EmptyDescription>
+      </EmptyHeader>
+      <EmptyContent>
+        <Button render={<Link to="/settings/connections" />} size="sm">
+          <T>Open Environments</T>
+        </Button>
+      </EmptyContent>
+    </Empty>
   );
 }

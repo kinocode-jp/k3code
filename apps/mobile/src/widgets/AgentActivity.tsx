@@ -63,6 +63,23 @@ export interface AgentActivityText {
   readonly needYou: Readonly<Record<string, string>>;
 }
 
+/**
+ * K3 Relay の作業状況の push で、iOS の通知サービス拡張がホストごとに書くもの
+ * （plugins/k3relay-notification-service/NotificationService.swift の K3RelayActivityStore）。
+ */
+export interface AgentActivityRelayHost {
+  readonly env: string;
+  readonly label: string;
+  /** ホストが送った時刻（ミリ秒）。 */
+  readonly ts: number;
+  readonly active: number;
+  readonly attention: number;
+  /** 大事な順の段階。題名は封筒に無い。 */
+  readonly phases: ReadonlyArray<string>;
+  /** 先頭の行のスレッド ID。無ければ空。 */
+  readonly thread: string;
+}
+
 export interface AgentActivityProps {
   readonly text?: AgentActivityText;
   readonly title: string;
@@ -70,6 +87,12 @@ export interface AgentActivityProps {
   readonly activeCount: number;
   readonly updatedAt: string;
   readonly activities: ReadonlyArray<AgentActivityRowProps>;
+  /** ウィジェットだけが読む。Live Activity には載せない。 */
+  readonly relayHosts?: ReadonlyArray<AgentActivityRelayHost>;
+  /** アプリがつながって `activities` に反映した環境。そのホストの古い push は使わない。 */
+  readonly coveredEnvironments?: ReadonlyArray<string>;
+  /** ホストの行を描き直すためだけに足した項目の印。拡張は次に書くとき、これを外して足し直す。 */
+  readonly relayStaleEntry?: boolean;
 }
 
 // Widget serialization excludes module helpers; use only imported view/modifier factories.
@@ -352,7 +375,6 @@ function AgentActivity(
     compactTrailing: showCompactGlyph ? (
       <HStack
         modifiers={[
-          padding({ trailing: 2 }),
           accessibilityElement("ignore"),
           accessibilityLabel(agentsLabel),
           ...linkModifiers,
@@ -389,7 +411,7 @@ function AgentActivity(
       <HStack spacing={5} alignment="center" modifiers={[padding({ leading: 4, vertical: 4 })]}>
         {renderLogo(15, tint)}
         <Text modifiers={[font({ weight: "bold", size: 13 }), foregroundStyle(tint)]}>
-          {allDone ? doneLabel : `${props.activeCount}`}
+          {allDone || environment.isStale ? activeLabel : `${props.activeCount}`}
         </Text>
       </HStack>
     ),

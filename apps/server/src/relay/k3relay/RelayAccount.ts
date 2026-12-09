@@ -8,6 +8,7 @@ import {
   type K3RelayAccountProvider,
   type K3RelayAccountState,
 } from "@t3tools/contracts";
+import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -26,6 +27,7 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 import { HttpClient, HttpClientRequest } from "effect/http";
 
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
+import { timingSafeEqualBase64Url } from "../../auth/utils.ts";
 import {
   ACCOUNT_LOOPBACK_PATH,
   type ApprovalPolicy,
@@ -37,7 +39,6 @@ import {
   defaultApprovalPolicy,
   disableApproval,
   encodeBase64url,
-  isAccountProvider,
   pkceChallenge,
   readAccountSessionToken,
   relayHostId,
@@ -48,7 +49,21 @@ import * as ServerConfig from "../../config.ts";
 import * as ManagedLimits from "../../policy/managedLimits.ts";
 import * as ManagedPolicy from "../../policy/ManagedPolicy.ts";
 import * as ServerSettingsService from "../../serverSettings.ts";
-import { isRegistered, relayEndpoints, signWithHostSeed } from "./hostRegistration.ts";
+import {
+  type RelayAccountFile,
+  type WellKnownRelayAccountInfo,
+  decodeRelayAccountFile,
+  encodeRelayAccountFile,
+  fetchWellKnownRelayAccountInfo,
+  stepRelayHostEnrollment,
+} from "./hostEnrollment.ts";
+import {
+  isRegistered,
+  recordRegistration,
+  registerHost,
+  relayEndpoints,
+  signWithHostSeed,
+} from "./hostRegistration.ts";
 import { relayStateDirectory } from "./RelayDeviceLedger.ts";
 
 /**
@@ -62,19 +77,6 @@ const MAX_RESPONSE_BYTES = 64 * 1024;
 
 const relayFailure = (failure: K3RelayAccountFailure) => new K3RelayAccountError({ failure });
 
-const AccountFile = Schema.Struct({
-  version: Schema.Literal(1),
-  relayUrl: Schema.String,
-  issuer: Schema.String,
-  accountId: Schema.String,
-  accountKey: Schema.String,
-  provider: Schema.Literals(["github", "google", "apple"]),
-  signedInAt: Schema.Number,
-});
-type AccountFile = typeof AccountFile.Type;
-const decodeAccountFile = Schema.decodeUnknownOption(Schema.fromJsonString(AccountFile));
-const encodeAccountFile = Schema.encodeSync(Schema.fromJsonString(AccountFile));
-
 const ApprovalFile = Schema.Struct({
   version: Schema.Literal(1),
   requireApproval: Schema.Boolean,
@@ -83,27 +85,12 @@ const ApprovalFile = Schema.Struct({
 const decodeApprovalFile = Schema.decodeUnknownOption(Schema.fromJsonString(ApprovalFile));
 const encodeApprovalFile = Schema.encodeSync(Schema.fromJsonString(ApprovalFile));
 
-const WellKnown = Schema.Struct({
-  accounts: Schema.optionalKey(
-    Schema.Struct({
-      providers: Schema.Array(Schema.String),
-      issuer: Schema.String,
-      key: Schema.String,
-    }),
-  ),
-});
-const decodeWellKnown = Schema.decodeUnknownOption(WellKnown);
-
 const toPolicy = (file: typeof ApprovalFile.Type | null): ApprovalPolicy =>
   file === null || file.requireApproval || file.optOutAt === null
     ? defaultApprovalPolicy
     : disableApproval(file.optOutAt);
 
-interface RelayAccountInfo {
-  readonly providers: ReadonlyArray<K3RelayAccountProvider>;
-  readonly issuer: string;
-  readonly key: Uint8Array;
-}
+type RelayAccountInfo = WellKnownRelayAccountInfo;
 
 interface HostSession {
   readonly relayUrl: string;
@@ -120,6 +107,22 @@ const random64 = (bytes: number) =>
 const HTML_DONE = `<!doctype html><meta charset="utf-8"><title>K3 Code</title><p>Signed in. You can close this tab and return to K3 Code.</p>`;
 const HTML_FAILED = `<!doctype html><meta charset="utf-8"><title>K3 Code</title><p>Sign-in did not finish. Return to K3 Code and try again.</p>`;
 
+const isAllowedAuthorizeUrl = (raw: string): boolean => {
+  try {
+    const parsed = new URL(raw);
+    if (parsed.username || parsed.password) return false;
+    if (parsed.protocol === "https:") return true;
+    return (
+      parsed.protocol === "http:" &&
+      (parsed.hostname === "127.0.0.1" ||
+        parsed.hostname === "localhost" ||
+        parsed.hostname === "[::1]")
+    );
+  } catch {
+    return false;
+  }
+};
+
 /**
  * A listener on 127.0.0.1 with a port the OS picks, answering one path once. It hands back the
  * query of the first request whose `state` matches, and closes with the scope.
@@ -129,9 +132,22 @@ const loopbackListener = Effect.fn("RelayAccount.loopbackListener")(function* (a
   const server = yield* Effect.acquireRelease(
     Effect.callback<NodeHttp.Server, K3RelayAccountError>((resume) => {
       const instance = NodeHttp.createServer((req, res) => {
-        const url = new URL(req.url ?? "/", "http://127.0.0.1");
+        let url: URL;
+        try {
+          url = new URL(req.url ?? "/", "http://127.0.0.1");
+        } catch {
+          res.writeHead(400, {
+            "content-type": "text/html; charset=utf-8",
+            "cache-control": "no-store",
+            "referrer-policy": "no-referrer",
+          });
+          res.end(HTML_FAILED);
+          return;
+        }
         const done = url.pathname === ACCOUNT_LOOPBACK_PATH && req.method === "GET";
-        const matches = done && url.searchParams.get("state") === appState;
+        const stateParam = url.searchParams.get("state");
+        const matches =
+          done && stateParam !== null && timingSafeEqualBase64Url(stateParam, appState);
         res.writeHead(matches ? 200 : 400, {
           "content-type": "text/html; charset=utf-8",
           "cache-control": "no-store",
@@ -186,7 +202,7 @@ const make = Effect.gen(function* () {
   const identity = yield* ServerE2eeIdentity.ServerE2eeIdentity;
   const http = yield* HttpClient.HttpClient;
   const services = yield* Effect.context<
-    FileSystem.FileSystem | Path.Path | SecureRandom.SecureRandom
+    FileSystem.FileSystem | Path.Path | SecureRandom.SecureRandom | HttpClient.HttpClient
   >();
   const layerScope = yield* Effect.scope;
   const policyAllowed = ManagedLimits.allowsRelay(managedPolicy);
@@ -197,7 +213,7 @@ const make = Effect.gen(function* () {
 
   const readAccount = fs.readFileString(accountPath).pipe(
     Effect.map((text) => {
-      const file = decodeAccountFile(text);
+      const file = decodeRelayAccountFile(text);
       return file._tag === "Some" ? file.value : null;
     }),
     Effect.orElseSucceed(() => null),
@@ -224,6 +240,7 @@ const make = Effect.gen(function* () {
       availableProviders: providers,
       signedIn: account !== null,
       provider: account?.provider ?? null,
+      accountId: account?.accountId ?? null,
       signedInAt: account?.signedInAt ?? null,
       signInPending: pendingSignIn !== undefined,
       lastError,
@@ -266,22 +283,7 @@ const make = Effect.gen(function* () {
     );
 
   /** The relay's account offer: providers, issuer, and the key its tickets are signed with. */
-  const fetchRelayInfo = (relayUrl: string) =>
-    http.get(`${relayUrl}/.well-known/k3-relay`).pipe(
-      Effect.flatMap((response) => response.json),
-      Effect.mapError(() => relayFailure("relay-unreachable")),
-      Effect.flatMap((json) => {
-        const decoded = decodeWellKnown(json);
-        const accounts = decoded._tag === "Some" ? decoded.value.accounts : undefined;
-        const key = accounts ? decodeBase64url(accounts.key, 32) : null;
-        if (accounts === undefined || key === null) return Effect.succeed(null);
-        return Effect.succeed({
-          providers: accounts.providers.filter(isAccountProvider),
-          issuer: accounts.issuer,
-          key,
-        } satisfies RelayAccountInfo);
-      }),
-    );
+  const fetchRelayInfo = fetchWellKnownRelayAccountInfo;
 
   const refreshProviders = Effect.gen(function* () {
     const endpoints = yield* Effect.option(currentEndpoints);
@@ -374,7 +376,7 @@ const make = Effect.gen(function* () {
     hostSession = { relayUrl: input.relayUrl, token, expiresAt: claims.exp };
     yield* writeFileStringAtomically({
       filePath: accountPath,
-      contents: `${encodeAccountFile({
+      contents: `${encodeRelayAccountFile({
         version: 1,
         relayUrl: input.relayUrl,
         issuer: input.info.issuer,
@@ -382,7 +384,7 @@ const make = Effect.gen(function* () {
         accountKey: encodeBase64url(input.info.key),
         provider: input.provider,
         signedInAt,
-      } satisfies AccountFile)}\n`,
+      } satisfies RelayAccountFile)}\n`,
     }).pipe(Effect.mapError(() => relayFailure("internal")));
   });
 
@@ -427,7 +429,7 @@ const make = Effect.gen(function* () {
             state: appState,
           });
           const url = reply.json?.authorizeUrl;
-          if (reply.status !== 200 || typeof url !== "string") {
+          if (reply.status !== 200 || typeof url !== "string" || !isAllowedAuthorizeUrl(url)) {
             return yield* relayFailure(
               reply.status === 404 ? "provider-unavailable" : "sign-in-failed",
             );
@@ -534,6 +536,73 @@ const make = Effect.gen(function* () {
         ? null
         : { issuer: account.issuer, accountId: account.accountId, accountKey };
     });
+
+  const ensureHostRegistered = Effect.fn("RelayAccount.ensureHostRegistered")(function* (
+    endpoints: NonNullable<ReturnType<typeof relayEndpoints>>,
+  ) {
+    const keys = yield* Effect.option(identity.getKeypair);
+    if (keys._tag === "None") return false;
+    const hostId = relayHostId(keys.value.publicKey);
+    const alreadyRegistered = yield* isRegistered(directory, endpoints, hostId).pipe(
+      Effect.orElseSucceed(() => false),
+    );
+    if (alreadyRegistered) return true;
+    const registeredHostId = yield* registerHost(endpoints, keys.value.seed).pipe(
+      Effect.orElseSucceed(() => null),
+    );
+    if (registeredHostId === null) return false;
+    const registeredAt = yield* Clock.currentTimeMillis;
+    yield* recordRegistration(directory, endpoints, registeredHostId, registeredAt).pipe(
+      Effect.ignore,
+    );
+    return true;
+  });
+
+  /**
+   * Finishes an unattended `t3 connect --for <ownerId>` request once approved from a signed-in
+   * device, persisting `account.json` without storing any user OAuth credentials on disk.
+   */
+  const reconcilePendingHostRequest = Effect.gen(function* () {
+    if (!policyAllowed) return false;
+    const beforeState = yield* SubscriptionRef.get(output);
+    const existingAccount = yield* readAccount;
+    const keys = yield* Effect.option(identity.getKeypair);
+    if (keys._tag === "None") return false;
+    const result = yield* stepRelayHostEnrollment({
+      directory,
+      accountPath,
+      existingAccount,
+      seed: keys.value.seed,
+      hostKey: keys.value.publicKey,
+      ensureRegistered: ensureHostRegistered,
+    }).pipe(Effect.orElseSucceed(() => ({ kind: "waiting" }) as const));
+    const afterAccount = yield* readAccount;
+    const accountChanged =
+      beforeState.signedIn !== (afterAccount !== null) ||
+      beforeState.accountId !== (afterAccount?.accountId ?? null) ||
+      beforeState.provider !== (afterAccount?.provider ?? null);
+    if (result.kind === "linked" || accountChanged) {
+      yield* publish;
+    }
+    return result.kind === "waiting";
+  });
+
+  if (policyAllowed) {
+    yield* Effect.gen(function* () {
+      while (true) {
+        const keepFast = yield* reconcilePendingHostRequest.pipe(
+          Effect.catchCause((cause) =>
+            Cause.hasInterrupts(cause)
+              ? Effect.interrupt
+              : Effect.logWarning("Relay host enrollment check failed", { cause }).pipe(
+                  Effect.as(false),
+                ),
+          ),
+        );
+        yield* Effect.sleep(keepFast ? "5 seconds" : "15 seconds");
+      }
+    }).pipe(Effect.provide(services), Effect.forkIn(layerScope));
+  }
 
   yield* refreshProviders.pipe(Effect.andThen(publish), Effect.forkIn(layerScope));
   const settingsChanges = yield* settingsService.subscribeChanges;

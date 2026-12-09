@@ -32,7 +32,12 @@ import * as ConnectionProfileStore from "../connection/profileStore.ts";
 import { credentialConnectionId } from "../connection/routes.ts";
 import { DeviceKeyStore } from "./deviceKeyStore.ts";
 import { NotificationKeyStore } from "./notificationKeyStore.ts";
-import { K3RelayNotificationSource, syncK3RelayNotifications } from "./notify.ts";
+import {
+  K3RelayNotificationSource,
+  rememberK3RelayNotificationSync,
+  syncK3RelayNotifications,
+  withdrawK3RelayNotifications,
+} from "./notify.ts";
 import { k3relayConnectionError } from "./failure.ts";
 import { authorizeWithReissue, reissueK3RelaySession } from "./reissue.ts";
 import { K3RelayTunnels } from "./tunnels.ts";
@@ -223,8 +228,7 @@ export const makeK3RelayBroker = Effect.fn("clientRuntime.connection.broker.make
         ),
       });
       if (Option.isSome(notificationSource) && Option.isSome(notificationKeys)) {
-        // In the background: a slow or older host must not hold up the connection.
-        yield* syncK3RelayNotifications({
+        const sync = syncK3RelayNotifications({
           tunnel: input,
           transport: tunnel.transport,
           environmentId: profile.environmentId,
@@ -243,11 +247,19 @@ export const makeK3RelayBroker = Effect.fn("clientRuntime.connection.broker.make
           ),
         }).pipe(
           Effect.catch((error) =>
-            Effect.logDebug("Relay notifications not synced.", { reason: error.reason }),
+            Effect.logDebug("Relay notifications not synced.", {
+              reason: error._tag === "K3RelayNotifyError" ? error.reason : "timeout",
+            }),
           ),
           Effect.provide(SecureRandom.layerWebCrypto),
-          Effect.forkDetach,
         );
+        const withdraw = withdrawK3RelayNotifications({
+          tunnel: input,
+          transport: tunnel.transport,
+        }).pipe(Effect.provide(SecureRandom.layerWebCrypto));
+        const serial = yield* rememberK3RelayNotificationSync(target.connectionId, sync, withdraw);
+        // In the background: a slow or older host must not hold up the connection.
+        yield* Effect.forkDetach(serial);
       }
       const renewed = yield* renewK3RelayGrant({
         record: pairingRecordOf(profile, input.grant),

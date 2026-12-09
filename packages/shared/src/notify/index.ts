@@ -5,6 +5,10 @@
 
 export { HpkeError, hpkeGenerateKeyPair, hpkePublicKey } from "./hpke.ts";
 export {
+  NOTIFY_ACTIVITY_MAX_ROWS,
+  type NotifyActivity,
+  type NotifyActivityPhase,
+  type NotifyActivityRow,
   type NotifyKind,
   type NotifyOpenFailure,
   type NotifyOpenResult,

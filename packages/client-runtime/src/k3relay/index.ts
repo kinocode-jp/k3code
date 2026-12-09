@@ -1,6 +1,7 @@
 export * from "./admission.ts";
 export * from "./deviceKeyStore.ts";
 export * from "./failure.ts";
+export * from "./guestTunnel.ts";
 export * from "./notificationKeyStore.ts";
 export * from "./notify.ts";
 export * from "./relayAssets.ts";
@@ -24,6 +25,7 @@ export {
   K3RelayAccountClientError,
   K3RelayAccountFailureReason,
   type K3RelayAccountHost,
+  type K3RelayAccountHostRequest,
   type K3RelayAccountOffer,
   type K3RelayAccountPendingSignIn,
   type K3RelayAccountSession,

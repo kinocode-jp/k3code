@@ -26,6 +26,7 @@ function layer(input: {
   readonly trackedFolders?: ReadonlyArray<string>;
   readonly threadWorktrees?: ReadonlyArray<{ worktreePath: string; deleted?: boolean }>;
   readonly gitWorktrees?: ReadonlyArray<string>;
+  readonly vcsKind?: "git" | null;
 }) {
   const projectRoots = input.projectRoots ?? [];
   return ReviewService.layer.pipe(
@@ -85,7 +86,7 @@ function layer(input: {
         detect: (request) =>
           Effect.sync(() => {
             input.detectCalls?.push({ cwd: request.cwd });
-            return null;
+            return input.vcsKind === "git" ? ({ kind: "git", root: request.cwd } as never) : null;
           }),
       }),
     ),
@@ -288,31 +289,51 @@ describe("ReviewService", () => {
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 
-  it.effect("allows a thread's worktree linked from a managed folder to a checkout elsewhere", () =>
+  it.effect("rejects invalid paths or non-matching hunks before applying git reverse patch", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
-      const workspaceRoot = yield* fs.makeTempDirectoryScoped({ prefix: "t3-review-workspace-" });
-      const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-review-base-" });
-      const managed = yield* fs.realPath(
-        yield* fs.makeTempDirectoryScoped({ prefix: "t3-review-worktrees-" }),
-      );
-      const checkout = yield* fs.makeTempDirectoryScoped({ prefix: "t3-review-checkout-" });
-      yield* fs.symlink(checkout, `${managed}/feature`);
+      const workspaceRoot = yield* fs.makeTempDirectoryScoped({ prefix: "t3-review-hunk-" });
+      const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-review-hunk-base-" });
 
-      const result = yield* Effect.gen(function* () {
-        const review = yield* ReviewService.ReviewService;
-        return yield* review.getDiffPreview({ cwd: checkout });
+      const escapeError = yield* Effect.gen(function* () {
+        const service = yield* ReviewService.ReviewService;
+        return yield* service.revertDiffHunk({
+          cwd: workspaceRoot,
+          path: "../secret.txt",
+          patch: "@@ -1,1 +1,1 @@\n-a\n+b\n",
+        });
+      }).pipe(Effect.provide(layer({ workspaceRoot, baseDir })), Effect.flip);
+      assert.strictEqual(escapeError._tag, "CodeReviewError");
+
+      const headerSmuggleError = yield* Effect.gen(function* () {
+        const service = yield* ReviewService.ReviewService;
+        return yield* service.revertDiffHunk({
+          cwd: workspaceRoot,
+          path: "file.txt",
+          patch: "diff --git a/other.txt b/other.txt\n@@ -1,1 +1,1 @@\n-a\n+b\n",
+        });
       }).pipe(
         Effect.provide(
-          layer({
-            workspaceRoot,
-            baseDir,
-            worktreesDirectory: managed,
-            threadWorktrees: [{ worktreePath: `${managed}/feature` }],
-          }),
+          layer({ workspaceRoot, baseDir, gitWorktrees: [workspaceRoot], vcsKind: "git" }),
         ),
+        Effect.flip,
       );
-      assert.strictEqual(result.cwd, checkout);
+      assert.strictEqual(headerSmuggleError._tag, "CodeReviewError");
+
+      const mismatchedCountError = yield* Effect.gen(function* () {
+        const service = yield* ReviewService.ReviewService;
+        return yield* service.revertDiffHunk({
+          cwd: workspaceRoot,
+          path: "file.txt",
+          patch: "@@ -1,1 +1,1 @@\n-a\n+b\n--- a/other.txt\n",
+        });
+      }).pipe(
+        Effect.provide(
+          layer({ workspaceRoot, baseDir, gitWorktrees: [workspaceRoot], vcsKind: "git" }),
+        ),
+        Effect.flip,
+      );
+      assert.strictEqual(mismatchedCountError._tag, "CodeReviewError");
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 });

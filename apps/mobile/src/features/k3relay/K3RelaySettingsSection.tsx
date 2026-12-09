@@ -1,8 +1,12 @@
 import { QrCode } from "@t3tools/shared/qrCode";
-import type { EnvironmentId, K3RelayPairingOffer } from "@t3tools/contracts";
+import {
+  DEFAULT_K3_RELAY_URL,
+  type EnvironmentId,
+  type K3RelayPairingOffer,
+} from "@t3tools/contracts";
 import { T, useGT } from "gt-react-native";
 import { useState } from "react";
-import { View } from "react-native";
+import { Pressable, View } from "react-native";
 import Svg, { Path, Rect } from "react-native-svg";
 
 import { AppText as Text, AppTextInput } from "../../components/ui/AppText";
@@ -11,6 +15,7 @@ import { ListActionRow } from "../../components/ui/ListActionRow";
 import { SettingsSection } from "../settings/components/SettingsSection";
 import { SettingsSwitchRow } from "../settings/components/SettingsSwitchRow";
 import { type K3RelayHostCall, useK3RelayHostActions, useK3RelayHostState } from "./hostApi";
+import { relayMcpProblem, relayWebhookProblem } from "./relayWebhookProblem";
 
 const QR_MARGIN = 2;
 
@@ -68,14 +73,14 @@ export function K3RelaySettingsSection(props: {
   };
   const status =
     state.status === "connected"
-      ? gt("Online", { $context: "relay connection status" })
+      ? gt({ context: "relay connection status" })`Online`
       : state.status === "disconnected"
-        ? gt("Offline", { $context: "relay connection status" })
+        ? gt({ context: "relay connection status" })`Offline`
         : state.status === "connecting"
-          ? gt("Connecting", { $context: "relay connection status" })
+          ? gt({ context: "relay connection status" })`Connecting`
           : state.status === "error"
-            ? gt("Error", { $context: "relay connection status" })
-            : gt("Off", { $context: "relay connection status" });
+            ? gt({ context: "relay connection status" })`Error`
+            : gt({ context: "relay connection status" })`Off`;
   const pending = state.pairing.phase === "awaiting-approval" ? state.pairing : null;
   const openOffer =
     state.pairing.phase === "open" && offer !== null && offer.expiresAt === state.pairing.expiresAt
@@ -85,17 +90,82 @@ export function K3RelaySettingsSection(props: {
   const nameOf = (deviceId: string | null) =>
     state.devices.find((device) => device.deviceId === deviceId)?.name ?? null;
   const introduction = state.introduction.phase === "idle" ? null : state.introduction;
+  const webhookProblem = state.webhooks ? relayWebhookProblem(state.hookIngress.status, gt) : null;
+  const webhookStatus =
+    !state.webhooks || webhookProblem !== null
+      ? null
+      : state.hookIngress.status === "open"
+        ? gt({ context: "relay webhook status" })`Receiving`
+        : state.hookIngress.status === "waiting"
+          ? gt({ context: "relay webhook status" })`Waiting`
+          : null;
+  const mcpProblem = state.mcp ? relayMcpProblem(state.mcpIngress.status, gt) : null;
+  const mcpStatus =
+    !state.mcp || mcpProblem !== null
+      ? null
+      : state.mcpIngress.status === "open"
+        ? gt({ context: "relay mcp status" })`Open`
+        : state.mcpIngress.status === "waiting"
+          ? gt({ context: "relay mcp status" })`Waiting`
+          : null;
 
   return (
     // oxlint-disable-next-line t3code/no-untranslated-copy -- product name
-    <SettingsSection title="K3 Relay">
+    <SettingsSection title="K3 Connect">
       <SettingsSwitchRow
-        label={gt("Reach this machine through the relay")}
+        label={gt`Connect safely from any network`}
         subtitle={status}
         value={state.enabled}
         disabled={disabled || !state.policyAllowed}
-        onValueChange={(enabled) => run(gt("Could not change the relay"), host.setEnabled(enabled))}
+        onValueChange={(enabled) => run(gt`Could not change K3 Connect`, host.setEnabled(enabled))}
       />
+      <View className="px-4 pb-3">
+        <Text className="text-sm leading-normal text-foreground-muted">
+          <T>
+            Connect safely to K3 Code on your home PC or server from your phone or a browser
+            anywhere. Regular actions, chats, and notifications are end-to-end encrypted and cannot
+            be read by the relay server.
+          </T>
+        </Text>
+      </View>
+      {state.enabled && state.policyAllowed ? (
+        <SettingsSwitchRow
+          label={gt`Webhooks through the relay`}
+          subtitle={webhookStatus ?? undefined}
+          value={state.webhooks}
+          disabled={disabled}
+          onValueChange={(webhooks) =>
+            run(gt`Could not change relay webhooks`, host.setWebhooks(webhooks))
+          }
+        />
+      ) : null}
+      {state.enabled && state.policyAllowed ? (
+        <View className="px-4 pb-3">
+          <Text className="text-sm leading-normal text-foreground-muted">
+            {webhookProblem ??
+              gt`Gives automation webhooks a public URL on the relay. Unlike connections from your devices, webhooks are not end-to-end encrypted: the relay can read what senders post, though it neither stores nor logs it. While this machine is offline, senders get 503 and retry on their own.`}
+          </Text>
+        </View>
+      ) : null}
+      {state.enabled && state.policyAllowed ? (
+        <SettingsSwitchRow
+          label={gt`External MCP endpoint (/mcp)`}
+          subtitle={mcpStatus ?? undefined}
+          value={state.mcp}
+          disabled={disabled}
+          onValueChange={(mcp) => run(gt`Could not change external MCP endpoint`, host.setMcp(mcp))}
+        />
+      ) : null}
+      {state.enabled && state.policyAllowed ? (
+        <View className="px-4 pb-3">
+          <Text className="text-sm leading-normal text-foreground-muted">
+            {mcpProblem ??
+              (state.mcp && state.mcpIngress.mcpUrl !== null
+                ? gt`Public MCP URL: ${{ url: state.mcpIngress.mcpUrl }}`
+                : gt`Exposes a public HTTPS URL for external AI apps (such as Gemini Web or Claude Web). Off by default; forwards OAuth and MCP traffic over TLS without storing or logging requests or tokens.`)}
+          </Text>
+        </View>
+      ) : null}
       {state.reachableWhenNetworkAccessOff && !props.networkAccessEnabled ? (
         <View className="p-4">
           <Text className="text-sm leading-normal text-foreground-muted">
@@ -107,37 +177,100 @@ export function K3RelaySettingsSection(props: {
         </View>
       ) : null}
       <View className="gap-2 px-4 py-3">
-        <Text className="text-sm text-foreground-muted">
-          <T>Relay server</T>
+        <Text className="text-sm font-t3-medium text-foreground">
+          <T>Connection server</T>
         </Text>
-        <AppTextInput
-          accessibilityLabel={gt("Relay server address")}
-          value={relayUrl}
-          onChangeText={setRelayUrlDraft}
-          editable={!disabled}
-          autoCapitalize="none"
-          autoCorrect={false}
-          keyboardType="url"
-          className="min-h-10 rounded-xl px-3 py-2 text-base text-foreground"
-        />
+        <View className="flex-row flex-wrap gap-2">
+          <Pressable
+            accessibilityRole="button"
+            disabled={disabled}
+            onPress={() => {
+              setRelayUrlDraft(null);
+              if (state.relayUrl !== DEFAULT_K3_RELAY_URL) {
+                run(gt`Could not switch to Kinocode Cloud`, host.setRelayUrl(DEFAULT_K3_RELAY_URL));
+              }
+            }}
+            className={
+              state.relayUrl === DEFAULT_K3_RELAY_URL && relayUrlDraft === null
+                ? "min-h-10 justify-center rounded-full bg-primary px-4"
+                : "min-h-10 justify-center rounded-full border border-border px-4"
+            }
+          >
+            <Text
+              className={
+                state.relayUrl === DEFAULT_K3_RELAY_URL && relayUrlDraft === null
+                  ? "text-sm font-t3-medium text-primary-foreground"
+                  : "text-sm font-t3-medium text-foreground"
+              }
+            >
+              <T>Kinocode Cloud</T>
+            </Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            disabled={disabled}
+            onPress={() =>
+              setRelayUrlDraft(state.relayUrl === DEFAULT_K3_RELAY_URL ? "wss://" : state.relayUrl)
+            }
+            className={
+              state.relayUrl !== DEFAULT_K3_RELAY_URL || relayUrlDraft !== null
+                ? "min-h-10 justify-center rounded-full bg-primary px-4"
+                : "min-h-10 justify-center rounded-full border border-border px-4"
+            }
+          >
+            <Text
+              className={
+                state.relayUrl !== DEFAULT_K3_RELAY_URL || relayUrlDraft !== null
+                  ? "text-sm font-t3-medium text-primary-foreground"
+                  : "text-sm font-t3-medium text-foreground"
+              }
+            >
+              <T>Self-host (k3-relay)</T>
+            </Text>
+          </Pressable>
+        </View>
+        <Text className="text-xs leading-normal text-foreground-muted">
+          {state.relayUrl === DEFAULT_K3_RELAY_URL
+            ? gt`Kinocode Cloud (Simple · Recommended): Sign in with your Kinocode account to connect automatically.`
+            : gt`Self-host (No account needed · Full parity): Specify your own k3-relay server URL.`}
+        </Text>
       </View>
-      {relayUrlDraft !== null && relayUrlDraft.trim() !== state.relayUrl ? (
-        <ListActionRow
-          label={gt("Save")}
-          disabled={disabled || relayUrlDraft.trim() === ""}
-          onPress={() =>
-            run(
-              gt("Could not save the relay address"),
-              host.setRelayUrl(relayUrlDraft.trim()),
-              () => setRelayUrlDraft(null),
-            )
-          }
-        />
+      {state.relayUrl !== DEFAULT_K3_RELAY_URL || relayUrlDraft !== null ? (
+        <>
+          <View className="gap-2 px-4 py-3">
+            <Text className="text-sm text-foreground-muted">
+              <T>Self-host k3-relay address</T>
+            </Text>
+            <AppTextInput
+              accessibilityLabel={gt`Relay server address`}
+              value={relayUrl}
+              onChangeText={setRelayUrlDraft}
+              editable={!disabled}
+              autoCapitalize="none"
+              autoCorrect={false}
+              keyboardType="url"
+              className="min-h-10 rounded-xl px-3 py-2 text-base text-foreground"
+            />
+          </View>
+          {relayUrlDraft !== null && relayUrlDraft.trim() !== state.relayUrl ? (
+            <ListActionRow
+              label={gt`Save`}
+              disabled={disabled || relayUrlDraft.trim() === ""}
+              onPress={() =>
+                run(
+                  gt`Could not save the relay address`,
+                  host.setRelayUrl(relayUrlDraft.trim()),
+                  () => setRelayUrlDraft(null),
+                )
+              }
+            />
+          ) : null}
+        </>
       ) : null}
       {pending !== null ? (
         <View className="gap-2 p-4">
           <Text className="text-base text-foreground">
-            {gt("{name} wants to connect", { name: pending.deviceName })}
+            {gt`${{ name: pending.deviceName }} wants to connect`}
           </Text>
           {pending.approval === "one-tap" ? (
             <Text className="text-sm leading-normal text-foreground-muted">
@@ -166,11 +299,11 @@ export function K3RelaySettingsSection(props: {
       ) : null}
       {pending !== null ? (
         <ListActionRow
-          label={gt("Approve")}
+          label={gt`Approve`}
           disabled={disabled}
           onPress={() =>
             run(
-              gt("Could not approve the device"),
+              gt`Could not approve the device`,
               host.approve(
                 pending.deviceId,
                 pending.approval === "one-tap" ? undefined : pending.confirmationCode,
@@ -182,9 +315,9 @@ export function K3RelaySettingsSection(props: {
       {pending !== null ? (
         <ListActionRow
           tone="danger"
-          label={gt("Reject")}
+          label={gt`Reject`}
           disabled={disabled}
-          onPress={() => run(gt("Could not reject the device"), host.reject())}
+          onPress={() => run(gt`Could not reject the device`, host.reject())}
         />
       ) : null}
       {state.enabled && pending === null && openOffer !== null ? (
@@ -194,37 +327,32 @@ export function K3RelaySettingsSection(props: {
           </Text>
           <OfferQrCode
             link={openOffer.link}
-            title={gt("Relay pairing code. Scan it with the new device")}
+            title={gt`Relay pairing code. Scan it with the new device`}
           />
         </View>
       ) : null}
       {state.enabled && pending === null && openOffer !== null ? (
         <ListActionRow
-          label={gt("Cancel")}
+          label={gt`Cancel`}
           disabled={disabled}
           onPress={() =>
-            run(gt("Could not cancel pairing"), host.cancelOffer(), () => setOffer(null))
+            run(gt`Could not cancel pairing`, host.cancelOffer(), () => setOffer(null))
           }
         />
       ) : null}
       {state.enabled && pending === null && openOffer === null ? (
         <ListActionRow
-          label={gt("Add device")}
+          label={gt`Add device`}
           disabled={disabled}
-          onPress={() => run(gt("Could not create a pairing code"), host.createOffer(), setOffer)}
+          onPress={() => run(gt`Could not create a pairing code`, host.createOffer(), setOffer)}
         />
       ) : null}
       {introduction !== null ? (
         <View className="gap-1 p-4">
           <Text className="text-base text-foreground">
             {introduction.deviceName === null
-              ? gt("{introducer} is introducing a new device", {
-                  introducer: nameOf(introduction.introducerDeviceId) ?? "?",
-                })
-              : gt("{introducer} is introducing {name}", {
-                  introducer: nameOf(introduction.introducerDeviceId) ?? "?",
-                  name: introduction.deviceName,
-                })}
+              ? gt`${{ introducer: nameOf(introduction.introducerDeviceId) ?? "?" }} is introducing a new device`
+              : gt`${{ introducer: nameOf(introduction.introducerDeviceId) ?? "?" }} is introducing ${{ name: introduction.deviceName }}`}
           </Text>
           <Text className="text-sm leading-normal text-foreground-muted">
             <T>
@@ -241,25 +369,20 @@ export function K3RelaySettingsSection(props: {
             <View key={`${device.deviceId}-introduced`} className="px-4 py-2">
               <Text className="text-sm text-foreground-muted">
                 {nameOf(device.introducedBy) === null
-                  ? gt("{name}: added by introduction from another device", { name: device.name })
-                  : gt("{name}: added by introduction from {introducer}", {
-                      name: device.name,
-                      introducer: nameOf(device.introducedBy) ?? "",
-                    })}
+                  ? gt`${{ name: device.name }}: added by introduction from another device`
+                  : gt`${{ name: device.name }}: added by introduction from ${{ introducer: nameOf(device.introducedBy) ?? "" }}`}
               </Text>
             </View>
           ) : (
             <SettingsSwitchRow
               key={`${device.deviceId}-invite`}
-              label={gt("Let {name} introduce devices", { name: device.name })}
-              subtitle={gt(
-                "Adds your other devices after one code comparison, and can revoke ordinary devices if one is lost.",
-              )}
+              label={gt`Let ${{ name: device.name }} introduce devices`}
+              subtitle={gt`Adds your other devices after one code comparison, and can revoke ordinary devices if one is lost.`}
               value={device.permissions.includes("devices:invite")}
               disabled={disabled}
               onValueChange={(invite) =>
                 run(
-                  gt("Could not change what the device may do"),
+                  gt`Could not change what the device may do`,
                   host.setInvite(device.deviceId, invite),
                 )
               }
@@ -272,19 +395,19 @@ export function K3RelaySettingsSection(props: {
           <ListActionRow
             key={device.deviceId}
             tone="danger"
-            label={gt("Revoke {name}", { name: device.name })}
+            label={gt`Revoke ${{ name: device.name }}`}
             disabled={disabled}
             onPress={() =>
               Dialog.alert(
-                gt("Revoke {name}?", { name: device.name }),
-                gt("It disconnects now and must be paired again to come back."),
+                gt`Revoke ${{ name: device.name }}?`,
+                gt`It disconnects now and must be paired again to come back.`,
                 [
-                  { text: gt("Cancel"), style: "cancel" },
+                  { text: gt`Cancel`, style: "cancel" },
                   {
-                    text: gt("Revoke"),
+                    text: gt`Revoke`,
                     style: "destructive",
                     onPress: () =>
-                      run(gt("Could not revoke the device"), host.revoke(device.deviceId)),
+                      run(gt`Could not revoke the device`, host.revoke(device.deviceId)),
                   },
                 ],
               )

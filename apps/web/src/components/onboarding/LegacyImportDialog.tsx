@@ -16,7 +16,7 @@ import * as Schema from "effect/Schema";
 import { AsyncResult, Atom, type AtomRegistry } from "effect/reactivity";
 import { managedCapabilityDenial } from "@t3tools/client-runtime/contract-labels";
 import { useNavigate } from "@tanstack/react-router";
-import { T, useGT, useMessages } from "gt-react";
+import { T, useGT, useMessages, plural, part } from "gt-react";
 import { useContext, useEffect, useRef, useState } from "react";
 
 import { isElectron } from "../../env";
@@ -78,7 +78,7 @@ function ImportProgressPanel({ progress }: { readonly progress: LegacyImportProg
   if (progress === null) {
     return (
       <p role="status" className="text-sm text-muted-foreground">
-        {gt("Starting the import…")}
+        {gt`Starting the import…`}
       </p>
     );
   }
@@ -97,19 +97,16 @@ function ImportProgressPanel({ progress }: { readonly progress: LegacyImportProg
 
   const status =
     progress.step === "providers"
-      ? gt("Importing provider settings…")
+      ? gt`Importing provider settings…`
       : progress.step === "settings"
-        ? gt("Importing settings and keyboard shortcuts…")
+        ? gt`Importing settings and keyboard shortcuts…`
         : progress.step === "history"
           ? total === undefined
-            ? gt("Copying history…")
-            : gt("Copying history: {done} of {total} MB", {
-                done: Math.floor(progress.done / (1024 * 1024)),
-                total: megabytes(total),
-              })
+            ? gt`Copying history…`
+            : gt`Copying history: ${{ done: Math.floor(progress.done / (1024 * 1024)) }} of ${{ total: megabytes(total) }} MB`
           : total === undefined
-            ? gt("Copying attachments…")
-            : gt("Copying attachments: {done} of {total}", { done: progress.done, total });
+            ? gt`Copying attachments…`
+            : gt`Copying attachments: ${{ done: progress.done }} of ${{ total }}`;
 
   return (
     <div className="flex flex-col gap-2 rounded-md border border-border/60 px-3 py-2.5">
@@ -118,29 +115,24 @@ function ImportProgressPanel({ progress }: { readonly progress: LegacyImportProg
       </p>
       {fraction !== null ? (
         <progress
-          aria-label={gt("Import progress")}
+          aria-label={gt`Import progress`}
           className={progressBarClassName}
           value={fraction}
           max={1}
         />
       ) : null}
       <p className="flex flex-wrap justify-between gap-x-3 text-xs text-muted-foreground tabular-nums">
-        <span>{gt("{time} elapsed", { time: clockTime(elapsedSeconds) })}</span>
+        <span>{gt`${{ time: clockTime(elapsedSeconds) }} elapsed`}</span>
         {remainingSeconds === null ? null : remainingSeconds < 60 ? (
-          <span>{gt("Less than a minute left")}</span>
+          <span>{gt`Less than a minute left`}</span>
         ) : (
           <span>
-            {gt(
-              "{count, plural, one {About {count} minute left} other {About {count} minutes left}}",
-              {
-                count: minutesFrom(remainingSeconds),
-              },
-            )}
+            {gt`${plural({ count: minutesFrom(remainingSeconds) }, { one: part`About ${{ count: minutesFrom(remainingSeconds) }} minute left`, other: part`About ${{ count: minutesFrom(remainingSeconds) }} minutes left` })}`}
           </span>
         )}
       </p>
       <p className="text-xs text-muted-foreground">
-        {gt("Keep the app open until the import finishes.")}
+        {gt`Keep the app open until the import finishes.`}
       </p>
     </div>
   );
@@ -288,9 +280,9 @@ export function LegacyImportDialog({
   const busy = importing || outcome._tag === "restarting";
 
   const labels: Record<LegacyImportKind, string> = {
-    settings: gt("Settings and keyboard shortcuts"),
-    providers: gt("Provider settings"),
-    sessions: gt("Sessions and history"),
+    settings: gt`Settings and keyboard shortcuts`,
+    providers: gt`Provider settings`,
+    sessions: gt`Sessions and history`,
   };
 
   const close = () => {
@@ -321,7 +313,7 @@ export function LegacyImportDialog({
     }
     setOutcome({
       _tag: "failed",
-      message: thrownErrorMessage(squashAtomCommandFailure(result)) ?? gt("Unknown error."),
+      message: thrownErrorMessage(squashAtomCommandFailure(result)) ?? gt`Unknown error.`,
     });
   };
 
@@ -340,7 +332,7 @@ export function LegacyImportDialog({
       }
       setOutcome({
         _tag: "failed",
-        message: thrownErrorMessage(squashAtomCommandFailure(result)) ?? gt("Unknown error."),
+        message: thrownErrorMessage(squashAtomCommandFailure(result)) ?? gt`Unknown error.`,
       });
       return;
     }
@@ -383,11 +375,9 @@ export function LegacyImportDialog({
     !(outcome._tag === "done" && outcome.restartRequired) ? (
       <div className="flex items-start justify-between gap-3 rounded-md border border-border/60 px-3 py-2.5">
         <span className="flex min-w-0 flex-col">
-          <span className="text-sm text-foreground">{gt("Browser sign-ins")}</span>
+          <span className="text-sm text-foreground">{gt`Browser sign-ins`}</span>
           <span className="text-xs text-muted-foreground">
-            {gt(
-              "Cookies from T3 Code's in-app browser are imported separately, into this app's default browser profile.",
-            )}
+            {gt`Cookies from T3 Code's in-app browser are imported separately, into this app's default browser profile.`}
           </span>
         </span>
         <Button
@@ -399,7 +389,7 @@ export function LegacyImportDialog({
             void navigate({ to: "/settings/browser", search: { importFrom: "t3code" } });
           }}
         >
-          {gt("Import browser sign-ins")}
+          {gt`Import browser sign-ins`}
         </Button>
       </div>
     ) : null;
@@ -414,7 +404,7 @@ export function LegacyImportDialog({
     >
       <DialogPopup className="w-full sm:w-[30rem]">
         <DialogHeader>
-          <DialogTitle>{gt("Import from T3 Code")}</DialogTitle>
+          <DialogTitle>{gt`Import from T3 Code`}</DialogTitle>
           <DialogDescription>
             {scan === null || scan.sourceDir === null ? (
               <T>No T3 Code data was found on this computer.</T>
@@ -451,35 +441,25 @@ export function LegacyImportDialog({
                     <span className="text-sm text-foreground">{labels[item.kind]}</span>
                     <span className="text-xs text-muted-foreground">
                       {item.kind === "providers" && item.count !== undefined
-                        ? gt("{count, plural, one {{count} provider} other {{count} providers}}", {
-                            count: item.count,
-                          })
+                        ? gt`${plural({ count: item.count }, { one: part`${{ count: item.count }} provider`, other: part`${{ count: item.count }} providers` })}`
                         : null}
                       {item.kind === "sessions"
-                        ? gt(
-                            "Replaces the history in this app after a restart. {size} MB. The current history is kept as a backup file.",
-                            { size: item.sizeBytes === undefined ? 0 : megabytes(item.sizeBytes) },
-                          )
+                        ? gt`Replaces the history in this app after a restart. ${{ size: item.sizeBytes === undefined ? 0 : megabytes(item.sizeBytes) }} MB. The current history is kept as a backup file.`
                         : null}
                       {item.kind === "sessions" && item.estimatedSeconds !== undefined ? (
                         <span className="mt-1 block">
                           {item.estimatedSeconds < 60
-                            ? gt("Copying takes less than a minute.")
-                            : gt(
-                                "{count, plural, one {Copying takes about {count} minute.} other {Copying takes about {count} minutes.}}",
-                                { count: minutesFrom(item.estimatedSeconds) },
-                              )}
+                            ? gt`Copying takes less than a minute.`
+                            : gt`${plural({ count: minutesFrom(item.estimatedSeconds) }, { one: part`Copying takes about ${{ count: minutesFrom(item.estimatedSeconds) }} minute.`, other: part`Copying takes about ${{ count: minutesFrom(item.estimatedSeconds) }} minutes.` })}`}
                         </span>
                       ) : null}
                       {item.kind === "sessions" ? (
                         <span className="mt-1 block">
-                          {gt(
-                            "So nothing runs twice, threads still working in T3 Code stop here and scheduled tasks arrive paused. Continue them in this app once you stop using T3 Code.",
-                          )}
+                          {gt`So nothing runs twice, threads still working in T3 Code stop here and scheduled tasks arrive paused. Continue them in this app once you stop using T3 Code.`}
                         </span>
                       ) : null}
                       {item.kind === "settings"
-                        ? gt("Appearance, shortcuts and preferences. Sign-ins and devices stay.")
+                        ? gt`Appearance, shortcuts and preferences. Sign-ins and devices stay.`
                         : null}
                     </span>
                   </span>
@@ -498,16 +478,16 @@ export function LegacyImportDialog({
             ) : null}
             {outcome._tag === "failed" ? (
               <p className="mt-3 text-sm text-destructive-foreground">
-                {gt("Could not import: {message}", { message: outcome.message })}
+                {gt`Could not import: ${{ message: outcome.message }}`}
               </p>
             ) : null}
             {done ? (
               <p className="mt-3 text-sm text-foreground">
                 {outcome._tag === "done" && !outcome.restartRequired
-                  ? gt("Imported.")
+                  ? gt`Imported.`
                   : scan.canRestart
-                    ? gt("Imported. Restart to finish bringing over your history.")
-                    : gt("Imported. Quit and reopen the app to finish bringing over your history.")}
+                    ? gt`Imported. Restart to finish bringing over your history.`
+                    : gt`Imported. Quit and reopen the app to finish bringing over your history.`}
               </p>
             ) : null}
             {browserSignIns}
@@ -517,16 +497,16 @@ export function LegacyImportDialog({
         ) : null}
         <DialogFooter>
           {outcome._tag === "restarting" ? (
-            <Button disabled>{gt("Restarting…")}</Button>
+            <Button disabled>{gt`Restarting…`}</Button>
           ) : outcome._tag === "done" && outcome.restartRequired && scan?.canRestart === true ? (
-            <Button onClick={() => void restartNow()}>{gt("Restart now")}</Button>
+            <Button onClick={() => void restartNow()}>{gt`Restart now`}</Button>
           ) : null}
           <Button variant="outline" disabled={busy} onClick={close}>
-            {done ? gt("Close") : gt("Skip")}
+            {done ? gt`Close` : gt`Skip`}
           </Button>
           {!done && available.length > 0 ? (
             <Button disabled={busy || chosen.length === 0} onClick={() => void startImport()}>
-              {importing ? gt("Importing…") : gt("Import")}
+              {importing ? gt`Importing…` : gt`Import`}
             </Button>
           ) : null}
         </DialogFooter>

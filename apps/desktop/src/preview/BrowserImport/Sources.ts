@@ -78,7 +78,9 @@ const chromiumSource = (input: {
     }
     return input.linuxSegments
       ? context.path.join(
-          input.id === "chrome" ? context.linuxChromeConfigHome : context.linuxConfigHome,
+          input.id === "chrome" || input.id === "chromium"
+            ? context.linuxChromeConfigHome
+            : context.linuxConfigHome,
           ...input.linuxSegments,
         )
       : undefined;
@@ -95,6 +97,15 @@ export const BROWSER_IMPORT_SOURCES: ReadonlyArray<BrowserImportSourceDefinition
     macSegments: ["Google", "Chrome"],
     linuxSegments: ["google-chrome"],
     linuxSecretApplication: "chrome",
+  }),
+  chromiumSource({
+    id: "chromium",
+    name: "Chromium",
+    keychainService: "Chromium Safe Storage",
+    keychainAccount: "Chromium",
+    macSegments: ["Chromium"],
+    linuxSegments: ["chromium"],
+    linuxSecretApplication: "chromium",
   }),
   chromiumSource({
     id: "edge",
@@ -502,7 +513,7 @@ const listT3CodeProfiles = Effect.fnUntraced(function* (
   const names = new Map<string, string>([
     [
       t3CodePartitionHash("shared"),
-      m(msg("Shared", { $context: "Name of a T3 Code in-app browser profile to import from" })),
+      m(msg({ context: "Name of a T3 Code in-app browser profile to import from" })`Shared`),
     ],
   ]);
   if (environmentId !== "") {
@@ -527,9 +538,9 @@ const listT3CodeProfiles = Effect.fnUntraced(function* (
       profiles.unshift({
         directory,
         name: m(
-          msg("Default profile", {
-            $context: "Name of a T3 Code in-app browser profile to import from",
-          }),
+          msg({
+            context: "Name of a T3 Code in-app browser profile to import from",
+          })`Default profile`,
         ),
       });
       continue;
@@ -539,11 +550,10 @@ const listT3CodeProfiles = Effect.fnUntraced(function* (
       name:
         names.get(key) ??
         m(
-          msg("Profile {id}", {
-            id: key.replace(T3CODE_PROFILE_PARTITION_MARKER, "").slice(0, 8),
-            $context:
+          msg({
+            context:
               "Name of a T3 Code in-app browser profile whose name is unknown; id is a short code",
-          }),
+          })`Profile ${{ id: key.replace(T3CODE_PROFILE_PARTITION_MARKER, "").slice(0, 8) }}`,
         ),
     });
   }
@@ -670,7 +680,7 @@ const databaseFileExists = Effect.fnUntraced(function* (path: string) {
 
 type ProcessLivenessProbe = (pid: number) => Effect.Effect<boolean>;
 
-export const chromiumProcessIsAlive = (
+const chromiumProcessIsAlive = (
   pid: number,
   signalProcess: (pid: number, signal: 0) => unknown = process.kill.bind(process),
 ) =>
@@ -691,7 +701,7 @@ export const chromiumProcessIsAlive = (
 
 const processIsAlive: ProcessLivenessProbe = (pid) => chromiumProcessIsAlive(pid);
 
-export const chromiumSingletonLockIsHeld = Effect.fnUntraced(function* (
+const chromiumSingletonLockIsHeld = Effect.fnUntraced(function* (
   target: string,
   currentHost: string,
   isProcessAlive: ProcessLivenessProbe,
@@ -727,7 +737,7 @@ const windowsLockIsHeld = Effect.fnUntraced(function* (lockPath: string) {
 type WindowsLockProbe = (path: string) => Effect.Effect<boolean, never, FileSystem.FileSystem>;
 
 /** Windows Chromium locks cookie databases without sharing instead of creating POSIX SingletonLock symlinks. */
-export const windowsChromiumCookiesAreHeld = Effect.fnUntraced(function* (
+const windowsChromiumCookiesAreHeld = Effect.fnUntraced(function* (
   definition: BrowserImportSourceDefinition,
   context: BrowserImportPathContext,
   lockIsHeld: WindowsLockProbe = windowsLockIsHeld,
@@ -743,7 +753,7 @@ export const windowsChromiumCookiesAreHeld = Effect.fnUntraced(function* (
   return held.some(Boolean);
 });
 
-export const firefoxSymlinkLockIsHeld = Effect.fnUntraced(function* (
+const firefoxSymlinkLockIsHeld = Effect.fnUntraced(function* (
   target: string,
   localAddresses: ReadonlySet<string>,
   isProcessAlive: ProcessLivenessProbe,

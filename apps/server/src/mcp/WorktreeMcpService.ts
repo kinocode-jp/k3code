@@ -1,13 +1,19 @@
 import {
   CommandId,
   type GitCommandError,
+  linkOriginIsFenced,
   type TaskFolderError,
   MessageId,
   type ProjectId,
+  type ThreadId,
   WorktreeMcpFailure,
+  type WorktreeMcpCleanupEmptyInput,
+  type WorktreeMcpCleanupEmptyResult,
   type WorktreeMcpContinuationStatus,
   type WorktreeMcpHandoffInput,
   type WorktreeMcpHandoffResult,
+  type WorktreeMcpMergeBackInput,
+  type WorktreeMcpMergeBackResult,
   type WorktreeMcpSetupScriptStatus,
   type WorktreeMcpStatusResult,
   type VcsListRefsInput,
@@ -21,15 +27,19 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import type * as PlatformError from "effect/PlatformError";
 
 import * as GitWorkflowService from "../git/GitWorkflowService.ts";
+import { assertCheckoutIdle } from "../git/sharedCheckoutGuard.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as VcsStatusBroadcaster from "../vcs/VcsStatusBroadcaster.ts";
 import * as TaskFolders from "../workspace/TaskFolders.ts";
+import { fencingLinkOrigin } from "./linkOrigin.ts";
 import type { McpInvocationScope, McpThreadInvocationScope } from "./McpInvocationContext.ts";
 
 export class WorktreeMcpService extends Context.Service<
@@ -48,6 +58,20 @@ export class WorktreeMcpService extends Context.Service<
         readonly workspaceRoot: string;
       },
     ) => Effect.Effect<VcsListRefsResult, GitCommandError | PlatformError.PlatformError>;
+    readonly mergeBack: (
+      scope: McpInvocationScope,
+      input: WorktreeMcpMergeBackInput,
+    ) => Effect.Effect<WorktreeMcpMergeBackResult, WorktreeMcpFailure>;
+    readonly mergeBackForThread: (
+      input: WorktreeMcpMergeBackInput,
+    ) => Effect.Effect<WorktreeMcpMergeBackResult, WorktreeMcpFailure>;
+    readonly cleanupEmpty: (
+      scope: McpInvocationScope,
+      input: WorktreeMcpCleanupEmptyInput,
+    ) => Effect.Effect<WorktreeMcpCleanupEmptyResult, WorktreeMcpFailure>;
+    readonly cleanupEmptyForThread: (
+      input: WorktreeMcpCleanupEmptyInput,
+    ) => Effect.Effect<WorktreeMcpCleanupEmptyResult, WorktreeMcpFailure>;
   }
 >()("t3/mcp/WorktreeMcpService") {}
 
@@ -71,6 +95,7 @@ const asOperationFailed = (prefix: string) =>
 const make = Effect.gen(function* () {
   const random = yield* SecureRandom.SecureRandom;
   const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
   const threadManagement = yield* ThreadManagementService.ThreadManagementService;
   const projects = yield* ProjectService.ProjectService;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
@@ -78,6 +103,8 @@ const make = Effect.gen(function* () {
   const setupScriptRunner = yield* ProjectSetupScriptRunner.ProjectSetupScriptRunner;
   const vcsStatusBroadcaster = yield* VcsStatusBroadcaster.VcsStatusBroadcaster;
   const taskFolders = yield* TaskFolders.TaskFolders;
+  // The administrator's limit, fixed for the server's life as it is where turns start.
+  const maxRuntimeMode = serverSettings.managedPolicy?.limits?.maxRuntimeMode;
 
   // Serialize handoffs per thread to avoid creating two worktrees and orphaning one.
   const handoffThreadsInFlight = new Set<string>();
@@ -99,23 +126,25 @@ const make = Effect.gen(function* () {
           failure("capability_denied", "This MCP credential does not grant worktree capabilities."),
         );
 
-  const loadThread = (scope: McpThreadInvocationScope) =>
-    threadManagement.getThreadRecords(scope.thread.threadId, []).pipe(
+  const loadThreadById = (threadId: ThreadId) =>
+    threadManagement.getThreadRecords(threadId, []).pipe(
       Effect.mapError((error) =>
         error._tag === "OrchestratorProjectionError"
-          ? failure("thread_not_found", `Thread '${scope.thread.threadId}' was not found.`)
+          ? failure("thread_not_found", `Thread '${threadId}' was not found.`)
           : failure(
               "operation_failed",
-              `Unable to read thread ${scope.thread.threadId}: ${errorMessage(error)}`,
+              `Unable to read thread ${threadId}: ${errorMessage(error)}`,
             ),
       ),
       Effect.filterOrFail(
         (projection) => projection.thread.deletedAt === null,
-        () => failure("thread_not_found", `Thread '${scope.thread.threadId}' was not found.`),
+        () => failure("thread_not_found", `Thread '${threadId}' was not found.`),
       ),
     );
 
-  const loadProject = (scope: McpThreadInvocationScope, projectId: ProjectId) =>
+  const loadThread = (scope: McpThreadInvocationScope) => loadThreadById(scope.thread.threadId);
+
+  const loadProjectById = (threadId: ThreadId, projectId: ProjectId) =>
     projects.getById(projectId).pipe(
       asOperationFailed(`Unable to read project ${projectId}`),
       Effect.flatMap(
@@ -124,13 +153,16 @@ const make = Effect.gen(function* () {
             Effect.fail(
               failure(
                 "project_not_found",
-                `Project '${projectId}' was not found for thread '${scope.thread.threadId}'.`,
+                `Project '${projectId}' was not found for thread '${threadId}'.`,
               ),
             ),
           onSome: Effect.succeed,
         }),
       ),
     );
+
+  const loadProject = (scope: McpThreadInvocationScope, projectId: ProjectId) =>
+    loadProjectById(scope.thread.threadId, projectId);
 
   const readDefaultStartFromOrigin = (projectId: ProjectId) =>
     serverSettings.getSettings.pipe(
@@ -179,12 +211,24 @@ const make = Effect.gen(function* () {
 
     const project = yield* loadProject(scope, projection.thread.projectId);
     const projectCwd = project.workspaceRoot;
+    // The agent asks, so its thread's modes decide what of the project's own code runs for it:
+    // as they are when each piece is about to run, since the fetch in between can take a while.
+    const projectCommandsNow = loadThread(scope).pipe(
+      Effect.map(({ thread }) =>
+        TaskFolders.projectCommandsForAgent(thread.linkOrigin, thread, maxRuntimeMode),
+      ),
+      // A thread that cannot be read might be below Full access.
+      Effect.orElseSucceed((): TaskFolders.ProjectCommands => "agent-below-full-access"),
+    );
 
     // A project that tracks repositories moves into a task folder: its own folder, which need
     // not be a repository, and a worktree of each tracked one.
     const taskPlan = yield* taskFolders
       .plan({ projectId: project.id })
       .pipe(asOperationFailed("Unable to read the project's repositories"));
+    yield* TaskFolders.requireSomeRepository(taskPlan).pipe(
+      Effect.mapError((error) => failure("invalid_request", error.detail)),
+    );
     const projectIsRepository = taskPlan === null || taskPlan.projectIsRepository;
     const localStatus = yield* gitWorkflow
       .localStatus({ cwd: projectCwd })
@@ -284,6 +328,7 @@ const make = Effect.gen(function* () {
                       projectStart: { refName: worktreeBaseRef, baseRefName },
                       baseBranch: input.baseRef,
                       startFromOrigin,
+                      projectCommands: projectCommandsNow,
                     })
                     .pipe(
                       Effect.map((created) => {
@@ -312,9 +357,10 @@ const make = Effect.gen(function* () {
             }).pipe(Effect.as({ status: "failed", detail } as const));
           });
 
+        const createdTaskFolder = worktree.taskFolder;
         const removeCreatedWorktree = Effect.suspend(
           (): Effect.Effect<unknown, GitCommandError | TaskFolderError> =>
-            worktree.taskFolder === null
+            createdTaskFolder === null
               ? gitWorkflow
                   .removeWorktree({ cwd: projectCwd, path: worktreePath, force: true })
                   .pipe(
@@ -329,9 +375,10 @@ const make = Effect.gen(function* () {
                     ),
                   )
               : taskFolders.remove({
-                  root: worktree.taskFolder,
+                  root: createdTaskFolder,
                   force: true,
                   forget: true,
+                  projectCommands: projectCommandsNow,
                   deleteBranch: worktree.refName,
                 }),
         ).pipe(Effect.ignoreCause({ log: true }));
@@ -403,13 +450,17 @@ const make = Effect.gen(function* () {
           .pipe(Effect.ignoreCause({ log: true }), Effect.forkDetach);
 
         let setupScript: WorktreeMcpSetupScriptStatus = { status: "skipped" };
-        if (input.runSetupScript ?? true) {
+        const setupPermission = input.runSetupScript === false ? null : yield* projectCommandsNow;
+        if (setupPermission === "permitted") {
           setupScript = yield* setupScriptRunner
             .runForThread({
               threadId: scope.thread.threadId,
               projectId: projection.thread.projectId,
               projectCwd,
               worktreePath,
+              canWriteCommand: projectCommandsNow.pipe(
+                Effect.map((policy) => policy === "permitted"),
+              ),
               project: {
                 id: project.id,
                 workspaceRoot: project.workspaceRoot,
@@ -439,10 +490,15 @@ const make = Effect.gen(function* () {
           startedFromOrigin,
           setupScript,
           continuation,
-          note:
+          note: `${
             continuation.status === "scheduled"
               ? "Handoff recorded. Changing the workspace detaches this provider session, so the current turn ends shortly after this call; the queued continuation prompt then starts the next turn inside the worktree with the conversation preserved. The worktree is not removed automatically when the thread is deleted."
-              : "Handoff recorded. Changing the workspace detaches this provider session, so the current turn ends shortly after this call; the conversation continues inside the worktree when the thread receives its next message. Pass continuationPrompt to resume automatically. The worktree is not removed automatically when the thread is deleted.",
+              : "Handoff recorded. Changing the workspace detaches this provider session, so the current turn ends shortly after this call; the conversation continues inside the worktree when the thread receives its next message. Pass continuationPrompt to resume automatically. The worktree is not removed automatically when the thread is deleted."
+          }${
+            setupPermission === "agent-below-full-access"
+              ? " Project setup scripts do not run for a handoff from a thread below Full access."
+              : ""
+          }`,
         };
         return result;
       }),
@@ -506,7 +562,245 @@ const make = Effect.gen(function* () {
     return yield* gitWorkflow.listRefs({ ...refs, cwd });
   });
 
-  return WorktreeMcpService.of({ handoff, status, listRefs });
+  const mergeBackForThread: WorktreeMcpService["Service"]["mergeBackForThread"] = Effect.fn(
+    "WorktreeMcpService.mergeBackForThread",
+  )(function* (input) {
+    if (input.threadId === undefined) {
+      return yield* failure("invalid_request", "threadId is required to merge a worktree back.");
+    }
+    const projection = yield* loadThreadById(input.threadId);
+    if (projection.thread.archivedAt !== null) {
+      return yield* failure(
+        "invalid_request",
+        `Thread '${input.threadId}' is archived and cannot merge its worktree back.`,
+      );
+    }
+    const project = yield* loadProjectById(input.threadId, projection.thread.projectId);
+    const worktreePath = projection.thread.worktreePath;
+    const sourceBranch = projection.thread.branch;
+    if (worktreePath === null || sourceBranch === null) {
+      return yield* failure(
+        "invalid_request",
+        `Thread '${input.threadId}' is not attached to a worktree branch.`,
+      );
+    }
+    if (worktreePath === project.workspaceRoot) {
+      return yield* failure(
+        "invalid_request",
+        "Cannot merge the main project checkout into itself.",
+      );
+    }
+    if (!(yield* fileSystem.exists(worktreePath).pipe(Effect.orElseSucceed(() => false)))) {
+      return yield* failure(
+        "invalid_request",
+        `Worktree path '${worktreePath}' does not exist on disk.`,
+      );
+    }
+
+    let targetBranch = input.targetBranch;
+    if (targetBranch === undefined && projection.thread.lineage.parentThreadId !== null) {
+      const parentBranch = yield* loadThreadById(projection.thread.lineage.parentThreadId).pipe(
+        Effect.map((parent) => parent.thread.branch),
+        Effect.orElseSucceed(() => null),
+      );
+      if (parentBranch !== null && parentBranch !== sourceBranch) {
+        targetBranch = parentBranch;
+      }
+    }
+    if (targetBranch === undefined) {
+      const mainStatus = yield* gitWorkflow
+        .localStatus({ cwd: project.workspaceRoot })
+        .pipe(asOperationFailed("Unable to inspect target repository branch"));
+      if (mainStatus.refName === null) {
+        return yield* failure(
+          "invalid_request",
+          "Could not determine target branch from main checkout; pass `targetBranch` explicitly.",
+        );
+      }
+      targetBranch = mainStatus.refName;
+    }
+    if (targetBranch === sourceBranch) {
+      return yield* failure(
+        "invalid_request",
+        `Target branch '${targetBranch}' is the same as the worktree branch.`,
+      );
+    }
+
+    const checkIdle = (cwd: string) =>
+      assertCheckoutIdle("WorktreeMcpService.mergeBack", cwd).pipe(
+        Effect.provideService(GitWorkflowService.GitWorkflowService, gitWorkflow),
+        Effect.provideService(ProjectService.ProjectService, projects),
+        Effect.provideService(ThreadManagementService.ThreadManagementService, threadManagement),
+        Effect.provideService(TaskFolders.TaskFolders, taskFolders),
+        Effect.provideService(FileSystem.FileSystem, fileSystem),
+        Effect.provideService(Path.Path, path),
+        Effect.mapError((error) => failure("invalid_request", errorMessage(error))),
+      );
+    yield* checkIdle(project.workspaceRoot);
+    yield* checkIdle(worktreePath);
+
+    const merged = yield* gitWorkflow
+      .mergeWorktreeBranch({
+        targetCwd: project.workspaceRoot,
+        childCwd: worktreePath,
+        targetBranch,
+        sourceBranch,
+        ...(input.squash === undefined ? {} : { squash: input.squash }),
+        ...(input.removeWorktree === undefined ? {} : { removeWorktree: input.removeWorktree }),
+      })
+      .pipe(Effect.mapError((error) => failure("invalid_request", errorMessage(error))));
+
+    yield* Effect.all(
+      [
+        vcsStatusBroadcaster.refreshStatus(project.workspaceRoot),
+        vcsStatusBroadcaster.refreshStatus(worktreePath),
+      ],
+      { discard: true },
+    ).pipe(Effect.ignoreCause({ log: true }));
+
+    const message =
+      merged.status === "conflict"
+        ? `Merge from '${sourceBranch}' into '${targetBranch}' hit conflicts in ${merged.conflictedFiles.length} file(s); merge was aborted cleanly so you can resolve them in '${worktreePath}'.`
+        : merged.status === "nothing_to_merge"
+          ? `No new commits on '${sourceBranch}' ahead of '${targetBranch}'.`
+          : `Merged '${sourceBranch}' into '${targetBranch}' (${merged.mergedCommitSha ?? "ok"})${
+              merged.removedWorktree ? " and removed temporary worktree." : "."
+            }`;
+
+    return {
+      status: merged.status,
+      targetBranch,
+      sourceBranch,
+      mergedCommitSha: merged.mergedCommitSha,
+      conflictedFiles: merged.conflictedFiles,
+      removedWorktree: merged.removedWorktree,
+      message,
+    } satisfies WorktreeMcpMergeBackResult;
+  });
+
+  const authorizeThreadMutation = Effect.fnUntraced(function* (
+    callerScope: McpInvocationScope,
+    targetThreadId: ThreadId,
+  ) {
+    const threadScope = yield* requireThreadScope(callerScope);
+    const caller = yield* loadThreadById(threadScope.thread.threadId);
+    if (caller.thread.interactionMode !== "default") {
+      return yield* failure(
+        "capability_denied",
+        "Plan-mode threads cannot merge worktrees or remove worktrees from disk.",
+      );
+    }
+    const fenced =
+      (caller.thread.linkOrigin !== undefined && linkOriginIsFenced(caller.thread.linkOrigin)
+        ? caller.thread.linkOrigin
+        : undefined) ?? fencingLinkOrigin({ scope: callerScope, caller: undefined });
+    if (fenced !== undefined) {
+      return yield* failure(
+        "capability_denied",
+        "Fenced peer-link threads cannot modify the host main checkout or run workspace-wide worktree cleanup.",
+      );
+    }
+    if (targetThreadId !== caller.thread.id) {
+      const target = yield* loadThreadById(targetThreadId);
+      if (
+        target.thread.lineage.rootThreadId !== caller.thread.lineage.rootThreadId ||
+        target.thread.projectId !== caller.thread.projectId
+      ) {
+        return yield* failure(
+          "capability_denied",
+          "Threads can only merge or clean up worktrees within their own thread lineage and project.",
+        );
+      }
+    }
+    const hooksPermitted =
+      TaskFolders.projectCommandsForAgent(
+        caller.thread.linkOrigin,
+        caller.thread,
+        maxRuntimeMode,
+      ) === "permitted";
+    return (
+      hooksPermitted ? { _tag: "all" } : { _tag: "none" }
+    ) as GitVcsDriver.RepositoryHooksPolicy;
+  });
+
+  const mergeBack: WorktreeMcpService["Service"]["mergeBack"] = Effect.fn(
+    "WorktreeMcpService.mergeBack",
+  )(function* (callerScope, input) {
+    yield* requireCapability(callerScope);
+    const threadId = input.threadId ?? callerScope.thread?.threadId;
+    if (threadId === undefined) {
+      return yield* failure(
+        "thread_credential_required",
+        "Pass `threadId` when calling `t3_worktree_merge_back` from outside a thread.",
+      );
+    }
+    const hooksPolicy = yield* authorizeThreadMutation(callerScope, threadId);
+    return yield* mergeBackForThread({ ...input, threadId }).pipe(
+      Effect.provideService(GitVcsDriver.RepositoryHooks, hooksPolicy),
+    );
+  });
+
+  const cleanupEmptyForThread: WorktreeMcpService["Service"]["cleanupEmptyForThread"] = Effect.fn(
+    "WorktreeMcpService.cleanupEmptyForThread",
+  )(function* (input) {
+    if (input.threadId === undefined) {
+      return yield* failure(
+        "invalid_request",
+        "threadId is required to locate the workspace for worktree cleanup.",
+      );
+    }
+    const projection = yield* loadThreadById(input.threadId);
+    const project = yield* loadProjectById(input.threadId, projection.thread.projectId);
+    const snapshot = yield* threadManagement
+      .getShellSnapshot({ projectId: project.id })
+      .pipe(asOperationFailed("Unable to inspect active project threads"));
+    const activeWorktreePaths = new Set<string>(
+      [
+        ...snapshot.threads.filter((thread) => thread.worktreePath !== null),
+        ...snapshot.archivedThreads.filter(
+          (thread) =>
+            ((thread.activityRunStatus ?? null) !== null || thread.activeRunId !== null) &&
+            thread.worktreePath !== null,
+        ),
+      ].map((thread) => thread.worktreePath!),
+    );
+    const result = yield* gitWorkflow
+      .cleanupEmptyWorktrees({
+        cwd: project.workspaceRoot,
+        activeWorktreePaths,
+        ...(input.dryRun === undefined ? {} : { dryRun: input.dryRun }),
+      })
+      .pipe(asOperationFailed("Unable to clean up empty worktrees"));
+
+    return result satisfies WorktreeMcpCleanupEmptyResult;
+  });
+
+  const cleanupEmpty: WorktreeMcpService["Service"]["cleanupEmpty"] = Effect.fn(
+    "WorktreeMcpService.cleanupEmpty",
+  )(function* (callerScope, input) {
+    yield* requireCapability(callerScope);
+    const threadId = input.threadId ?? callerScope.thread?.threadId;
+    if (threadId === undefined) {
+      return yield* failure(
+        "thread_credential_required",
+        "Pass `threadId` when calling `t3_worktree_cleanup_empty` from outside a thread.",
+      );
+    }
+    const hooksPolicy = yield* authorizeThreadMutation(callerScope, threadId);
+    return yield* cleanupEmptyForThread({ ...input, threadId }).pipe(
+      Effect.provideService(GitVcsDriver.RepositoryHooks, hooksPolicy),
+    );
+  });
+
+  return WorktreeMcpService.of({
+    handoff,
+    status,
+    listRefs,
+    mergeBack,
+    mergeBackForThread,
+    cleanupEmpty,
+    cleanupEmptyForThread,
+  });
 });
 
 export const layer: Layer.Layer<
@@ -514,6 +808,7 @@ export const layer: Layer.Layer<
   never,
   | SecureRandom.SecureRandom
   | FileSystem.FileSystem
+  | Path.Path
   | ThreadManagementService.ThreadManagementService
   | ProjectService.ProjectService
   | ServerSettings.ServerSettingsService

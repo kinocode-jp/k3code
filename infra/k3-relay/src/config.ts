@@ -2,7 +2,7 @@ const MIB = 1024 * 1024;
 
 import type { ApnsCredentials, FcmCredentials } from "./push.ts";
 
-export type AccountProviderKind = "github" | "google" | "apple";
+export type AccountProviderKind = "kinocode" | "github" | "google" | "apple";
 
 /**
  * One OAuth / OIDC provider the relay signs people in with (spec section 20.2). The relay is the
@@ -55,6 +55,7 @@ export interface RelayConfig {
   readonly maxSessionsPerDevice: number;
   readonly controlMessagesPerMinute: number;
   readonly maxGrantsPerHost: number;
+  readonly maxGrantRowsPerHost: number;
   readonly maxHosts: number;
 
   readonly preAuthMaxConcurrentPerIp: number;
@@ -141,6 +142,51 @@ export interface RelayConfig {
   readonly pushMaxEnvelopeBytes: number;
   readonly maxPushTargetsPerHost: number;
   readonly pushTargetIdleDays: number;
+
+  /** Webhook の受け口（docs/WEBHOOKS.md）。運営者が `HOOK_INGRESS=1` にしたときだけ開く。 */
+  readonly hookIngress: boolean;
+  readonly hookMaxBodyBytes: number;
+  readonly hookTimeoutMs: number;
+  readonly hookMaxConcurrent: number;
+  readonly hookMaxConcurrentPerHost: number;
+  /** 重みが 1 未満（登録して日が浅い、月の上限を超えた）ホストの同時数。数で全体を埋めさせない。 */
+  readonly hookMaxConcurrentPerNewHost: number;
+  /** 返事をしないホストへの配達で、共有の IP の送り手（GitHub など）の枠を埋めないよう、本文を読む間だけ持つ。 */
+  readonly hookMaxConcurrentPerIp: number;
+  readonly hookPerMinutePerUrl: number;
+  readonly hookPerMinutePerKey: number;
+  readonly hookPerMinute: number;
+  readonly hookBytesPerMinutePerHost: number;
+  readonly hookBytesPerMinute: number;
+  readonly hookBytesPerMinutePerIp: number;
+  /**
+   * `/h/*` だけの IP ごとの枠（鍵が見つかった要求にも効く）。1 つの IP から全体の枠を使い切らせない
+   * よう全体より十分小さく、共有の IP の送り手（GitHub など）のために、鍵ごとの枠の 2 倍にしてある。
+   */
+  readonly hookPerMinutePerIp: number;
+  /** 全体と鍵ごとの枠は鍵が見つかったときだけ数えるので、でたらめな鍵の要求はここで抑える。 */
+  readonly hookMissesPerMinutePerIp: number;
+  /** 本文を読み終えるまでの締め切り。ゆっくり送って同時枠をふさがせない。 */
+  readonly hookBodyTimeoutMs: number;
+
+  /** 外部 MCP（`/mcp` + OAuth）の公開 HTTPS 受け口。運営者が `MCP_INGRESS=1` にしたときだけ開く。 */
+  readonly mcpIngress: boolean;
+  readonly mcpMaxBodyBytes: number;
+  readonly mcpMaxResponseBytes: number;
+  readonly mcpTimeoutMs: number;
+  readonly mcpIdleTimeoutMs: number;
+  readonly mcpMaxConcurrent: number;
+  readonly mcpMaxConcurrentPerHost: number;
+  readonly mcpMaxConcurrentPerNewHost: number;
+  readonly mcpMaxConcurrentPerIp: number;
+  readonly mcpPerMinutePerKey: number;
+  readonly mcpPerMinute: number;
+  readonly mcpBytesPerMinutePerHost: number;
+  readonly mcpBytesPerMinute: number;
+  readonly mcpBytesPerMinutePerIp: number;
+  readonly mcpPerMinutePerIp: number;
+  readonly mcpMissesPerMinutePerIp: number;
+  readonly mcpBodyTimeoutMs: number;
 }
 
 export const DEFAULT_CONFIG: RelayConfig = {
@@ -169,6 +215,7 @@ export const DEFAULT_CONFIG: RelayConfig = {
   maxSessionsPerDevice: 8,
   controlMessagesPerMinute: 120,
   maxGrantsPerHost: 256,
+  maxGrantRowsPerHost: 1_024,
   maxHosts: 200_000,
 
   preAuthMaxConcurrentPerIp: 30,
@@ -243,6 +290,42 @@ export const DEFAULT_CONFIG: RelayConfig = {
   pushMaxEnvelopeBytes: 2048,
   maxPushTargetsPerHost: 64,
   pushTargetIdleDays: 90,
+
+  hookIngress: false,
+  hookMaxBodyBytes: MIB,
+  hookTimeoutMs: 10_000,
+  // 1 本で最大 1 MiB のフレームを持つので 128 MiB。docker-compose.example.yml の mem_limit 400m の 3 分の 1。
+  hookMaxConcurrent: 128,
+  hookMaxConcurrentPerHost: 4,
+  hookMaxConcurrentPerNewHost: 2,
+  hookMaxConcurrentPerIp: 8,
+  hookPerMinutePerUrl: 60,
+  hookPerMinutePerKey: 300,
+  hookPerMinute: 20_000,
+  hookBytesPerMinutePerHost: 16 * MIB,
+  hookBytesPerMinute: 512 * MIB,
+  hookBytesPerMinutePerIp: 32 * MIB,
+  hookPerMinutePerIp: 600,
+  hookMissesPerMinutePerIp: 60,
+  hookBodyTimeoutMs: 5_000,
+
+  mcpIngress: false,
+  mcpMaxBodyBytes: 4 * MIB,
+  mcpMaxResponseBytes: 16 * MIB,
+  mcpTimeoutMs: 15 * 60_000,
+  mcpIdleTimeoutMs: 90_000,
+  mcpMaxConcurrent: 128,
+  mcpMaxConcurrentPerHost: 8,
+  mcpMaxConcurrentPerNewHost: 2,
+  mcpMaxConcurrentPerIp: 8,
+  mcpPerMinutePerKey: 300,
+  mcpPerMinute: 20_000,
+  mcpBytesPerMinutePerHost: 32 * MIB,
+  mcpBytesPerMinute: 512 * MIB,
+  mcpBytesPerMinutePerIp: 64 * MIB,
+  mcpPerMinutePerIp: 600,
+  mcpMissesPerMinutePerIp: 60,
+  mcpBodyTimeoutMs: 10_000,
 };
 
 type NumericKey = {
@@ -263,6 +346,7 @@ const NUMERIC_ENV: ReadonlyArray<readonly [NumericKey, string]> = [
   ["maxSessionsPerHost", "MAX_SESSIONS_PER_HOST"],
   ["maxSessionsPerDevice", "MAX_SESSIONS_PER_DEVICE"],
   ["maxGrantsPerHost", "MAX_GRANTS_PER_HOST"],
+  ["maxGrantRowsPerHost", "MAX_GRANT_ROWS_PER_HOST"],
   ["maxHosts", "MAX_HOSTS"],
   ["preAuthMaxConcurrentPerIp", "PREAUTH_MAX_CONCURRENT_PER_IP"],
   ["preAuthPerMinutePerIp", "PREAUTH_PER_MINUTE_PER_IP"],
@@ -296,6 +380,37 @@ const NUMERIC_ENV: ReadonlyArray<readonly [NumericKey, string]> = [
   ["pushMaxEnvelopeBytes", "PUSH_MAX_ENVELOPE_BYTES"],
   ["maxPushTargetsPerHost", "MAX_PUSH_TARGETS_PER_HOST"],
   ["pushTargetIdleDays", "PUSH_TARGET_IDLE_DAYS"],
+  ["hookMaxBodyBytes", "HOOK_MAX_BODY_BYTES"],
+  ["hookTimeoutMs", "HOOK_TIMEOUT_MS"],
+  ["hookMaxConcurrent", "HOOK_MAX_CONCURRENT"],
+  ["hookMaxConcurrentPerHost", "HOOK_MAX_CONCURRENT_PER_HOST"],
+  ["hookMaxConcurrentPerNewHost", "HOOK_MAX_CONCURRENT_PER_NEW_HOST"],
+  ["hookMaxConcurrentPerIp", "HOOK_MAX_CONCURRENT_PER_IP"],
+  ["hookPerMinutePerUrl", "HOOK_PER_MINUTE_PER_URL"],
+  ["hookPerMinutePerKey", "HOOK_PER_MINUTE_PER_KEY"],
+  ["hookPerMinute", "HOOK_PER_MINUTE"],
+  ["hookBytesPerMinutePerHost", "HOOK_BYTES_PER_MINUTE_PER_HOST"],
+  ["hookBytesPerMinute", "HOOK_BYTES_PER_MINUTE"],
+  ["hookBytesPerMinutePerIp", "HOOK_BYTES_PER_MINUTE_PER_IP"],
+  ["hookPerMinutePerIp", "HOOK_PER_MINUTE_PER_IP"],
+  ["hookMissesPerMinutePerIp", "HOOK_MISSES_PER_MINUTE_PER_IP"],
+  ["hookBodyTimeoutMs", "HOOK_BODY_TIMEOUT_MS"],
+  ["mcpMaxBodyBytes", "MCP_MAX_BODY_BYTES"],
+  ["mcpMaxResponseBytes", "MCP_MAX_RESPONSE_BYTES"],
+  ["mcpTimeoutMs", "MCP_TIMEOUT_MS"],
+  ["mcpIdleTimeoutMs", "MCP_IDLE_TIMEOUT_MS"],
+  ["mcpMaxConcurrent", "MCP_MAX_CONCURRENT"],
+  ["mcpMaxConcurrentPerHost", "MCP_MAX_CONCURRENT_PER_HOST"],
+  ["mcpMaxConcurrentPerNewHost", "MCP_MAX_CONCURRENT_PER_NEW_HOST"],
+  ["mcpMaxConcurrentPerIp", "MCP_MAX_CONCURRENT_PER_IP"],
+  ["mcpPerMinutePerKey", "MCP_PER_MINUTE_PER_KEY"],
+  ["mcpPerMinute", "MCP_PER_MINUTE"],
+  ["mcpBytesPerMinutePerHost", "MCP_BYTES_PER_MINUTE_PER_HOST"],
+  ["mcpBytesPerMinute", "MCP_BYTES_PER_MINUTE"],
+  ["mcpBytesPerMinutePerIp", "MCP_BYTES_PER_MINUTE_PER_IP"],
+  ["mcpPerMinutePerIp", "MCP_PER_MINUTE_PER_IP"],
+  ["mcpMissesPerMinutePerIp", "MCP_MISSES_PER_MINUTE_PER_IP"],
+  ["mcpBodyTimeoutMs", "MCP_BODY_TIMEOUT_MS"],
 ];
 
 export type RelayEnv = Readonly<Record<string, string | undefined>>;
@@ -345,6 +460,8 @@ export function loadConfig(env: RelayEnv): RelayConfig {
   if (env.IMAGE_DIGEST) overrides.imageDigest = env.IMAGE_DIGEST;
   overrides.trustProxy = isTruthy(env.TRUST_PROXY);
   overrides.requireInvite = isTruthy(env.REQUIRE_INVITE);
+  overrides.hookIngress = isTruthy(env.HOOK_INGRESS);
+  overrides.mcpIngress = isTruthy(env.MCP_INGRESS);
   overrides.blockedHosts = (env.BLOCKED_HOSTS ?? "")
     .split(",")
     .map((entry) => entry.trim())
@@ -361,11 +478,21 @@ export function loadConfig(env: RelayEnv): RelayConfig {
     );
   }
   if (!(config.egressBudgetBytes > 0)) throw new Error("EGRESS_BUDGET_BYTES must be > 0");
+  // ホスト（apps/server の webhookDelivery）は 1 MiB を超える本文を受けない。
+  if (!(config.hookMaxBodyBytes > 0) || config.hookMaxBodyBytes > MIB) {
+    throw new Error("HOOK_MAX_BODY_BYTES must be above 0 and at most 1048576");
+  }
   return config;
 }
 
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
+const KINOCODE_DEFAULTS = {
+  authorizeUrl: "https://kinocode.jp/oauth/authorize",
+  tokenUrl: "https://kinocode.jp/oauth/token",
+  issuers: ["https://kinocode.jp"],
+  jwksUrl: "https://kinocode.jp/.well-known/jwks.json",
+};
 const GITHUB_DEFAULTS = {
   authorizeUrl: "https://github.com/login/oauth/authorize",
   tokenUrl: "https://github.com/login/oauth/access_token",
@@ -404,6 +531,28 @@ function group(env: RelayEnv, provider: string, names: ReadonlyArray<string>): b
  */
 function loadAccountConfig(env: RelayEnv): Partial<RelayConfig> {
   const providers: AccountProviderConfig[] = [];
+  if (group(env, "Kinocode", ["KINOCODE_CLIENT_ID", "KINOCODE_CLIENT_SECRET"])) {
+    const issuer = present(env.KINOCODE_ISSUER)
+      ? checkedUrl("KINOCODE_ISSUER", env.KINOCODE_ISSUER.trim()).replace(/\/$/u, "")
+      : null;
+    providers.push({
+      kind: "kinocode",
+      clientId: env.KINOCODE_CLIENT_ID!.trim(),
+      clientSecret: env.KINOCODE_CLIENT_SECRET!.trim(),
+      appleKey: null,
+      apiUrl: null,
+      authorizeUrl: present(env.KINOCODE_AUTHORIZE_URL)
+        ? checkedUrl("KINOCODE_AUTHORIZE_URL", env.KINOCODE_AUTHORIZE_URL.trim())
+        : KINOCODE_DEFAULTS.authorizeUrl,
+      tokenUrl: present(env.KINOCODE_TOKEN_URL)
+        ? checkedUrl("KINOCODE_TOKEN_URL", env.KINOCODE_TOKEN_URL.trim())
+        : KINOCODE_DEFAULTS.tokenUrl,
+      issuers: issuer ? [issuer] : KINOCODE_DEFAULTS.issuers,
+      jwksUrl: present(env.KINOCODE_JWKS_URL)
+        ? checkedUrl("KINOCODE_JWKS_URL", env.KINOCODE_JWKS_URL.trim())
+        : KINOCODE_DEFAULTS.jwksUrl,
+    });
+  }
   if (group(env, "GitHub", ["GITHUB_CLIENT_ID", "GITHUB_CLIENT_SECRET"])) {
     providers.push({
       kind: "github",
@@ -548,5 +697,23 @@ export function publicLimits(config: RelayConfig) {
     pushPerMinutePerHost: config.pushPerMinutePerHost,
     pushPerMinutePerDevice: config.pushPerMinutePerDevice,
     pushMaxEnvelopeBytes: config.pushMaxEnvelopeBytes,
+    // ホストは、これが null でないときだけ `hooks-open` を送る（未知の type は control を閉じるため）。
+    hooks: config.hookIngress
+      ? {
+          maxBodyBytes: config.hookMaxBodyBytes,
+          timeoutMs: config.hookTimeoutMs,
+          perMinutePerUrl: config.hookPerMinutePerUrl,
+          maxConcurrentPerHost: config.hookMaxConcurrentPerHost,
+        }
+      : null,
+    // ホストは、これが null でないときだけ `mcp-open` を送る（未知の type は control を閉じるため）。
+    mcp: config.mcpIngress
+      ? {
+          maxBodyBytes: config.mcpMaxBodyBytes,
+          maxResponseBytes: config.mcpMaxResponseBytes,
+          timeoutMs: config.mcpTimeoutMs,
+          maxConcurrentPerHost: config.mcpMaxConcurrentPerHost,
+        }
+      : null,
   };
 }

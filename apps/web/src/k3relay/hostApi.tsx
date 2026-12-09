@@ -59,6 +59,10 @@ const settle = async <A, E>(pending: Promise<AtomCommandResult<A, E>>): K3RelayH
 export interface K3RelayHostActions {
   readonly setEnabled: (enabled: boolean) => K3RelayHostCall;
   readonly setNotifications: (notifications: boolean) => K3RelayHostCall;
+  /** 自動化の Webhook を、リレーの公開 URL で受けるか。 */
+  readonly setWebhooks: (webhooks: boolean) => K3RelayHostCall;
+  /** 外部 AI クライアント向けの公開 `/mcp` 受け口をリレー上に開くか。 */
+  readonly setMcp: (mcp: boolean) => K3RelayHostCall;
   readonly setRelayUrl: (url: string) => K3RelayHostCall;
   readonly createOffer: () => K3RelayHostCall<K3RelayPairingOffer>;
   readonly cancelOffer: () => K3RelayHostCall;
@@ -86,6 +90,10 @@ export function useK3RelayHostActions(environmentId: EnvironmentId): K3RelayHost
       settle(updateSettings({ environmentId, input: { patch: { relay: { enabled } } } })),
     setNotifications: (notifications) =>
       settle(updateSettings({ environmentId, input: { patch: { relay: { notifications } } } })),
+    setWebhooks: (webhooks) =>
+      settle(updateSettings({ environmentId, input: { patch: { relay: { webhooks } } } })),
+    setMcp: (mcp) =>
+      settle(updateSettings({ environmentId, input: { patch: { relay: { mcp } } } })),
     setRelayUrl: (url) =>
       settle(updateSettings({ environmentId, input: { patch: { relay: { url } } } })),
     createOffer: () => settle(createPairingOffer({ environmentId, input: {} })),

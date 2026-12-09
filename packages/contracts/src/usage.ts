@@ -1,6 +1,15 @@
 import * as Schema from "effect/Schema";
 
-import { ForwardCompatibleArray, NonNegativeInt, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import {
+  ForwardCompatibleArray,
+  IsoDateTime,
+  NonBlankString,
+  NonNegativeInt,
+  ProjectId,
+  ThreadId,
+  TrimmedNonEmptyString,
+} from "./baseSchemas.ts";
+import { ProviderDriverKind, ProviderInstanceId } from "./providerInstance.ts";
 
 /** Bump for incompatible UsageSummary changes; skipped unknown array variants need no bump. */
 export const USAGE_CONTRACT_VERSION = 6 as const;
@@ -56,7 +65,7 @@ export const UsageBucket = Schema.Struct({
   hourStart: Schema.optional(TrimmedNonEmptyString),
   provider: UsageProviderKind,
   model: TrimmedNonEmptyString,
-  sourcePath: Schema.optional(TrimmedNonEmptyString),
+  sourcePath: Schema.optional(NonBlankString),
   totals: UsageTokenTotals,
   costUsd: Schema.Number,
   cacheSavingsUsd: Schema.Number,
@@ -76,7 +85,7 @@ export type UsageBucket = typeof UsageBucket.Type;
 export const UsageSourceFingerprint = Schema.Struct({
   hostId: TrimmedNonEmptyString,
   provider: UsageProviderKind,
-  resolvedHomePath: TrimmedNonEmptyString,
+  resolvedHomePath: NonBlankString,
   /** Transcript directory device:inode distinguishes machines sharing a hostname and home path. */
   volumeId: Schema.String,
   /**
@@ -145,9 +154,23 @@ export const UsageSummaryInput = Schema.Struct({
   awaitRefresh: Schema.optional(Schema.Boolean),
   /** Accept an immediate answer from the last scan; its sources are marked refreshing. */
   provisional: Schema.optional(Schema.Boolean),
+  /** Reuse a completed scan covering this window when it finished within this many milliseconds. */
+  maxStaleMs: Schema.optional(NonNegativeInt),
   modelFilter: Schema.optional(UsageModelFilter),
+  /** Revision from a previous summary; when matched, the server omits `buckets` and sets `notModified`. */
+  ifRevision: Schema.optional(TrimmedNonEmptyString),
 });
 export type UsageSummaryInput = typeof UsageSummaryInput.Type;
+
+/** An enabled provider whose usage files T3 has not been allowed to read yet. Nothing was read. */
+export const UsageAccessRequest = Schema.Struct({
+  instanceId: ProviderInstanceId,
+  driver: ProviderDriverKind,
+  provider: UsageProviderKind,
+  /** Folders a grant would let T3 read; empty when finding them would itself read the provider. */
+  paths: Schema.Array(TrimmedNonEmptyString),
+});
+export type UsageAccessRequest = typeof UsageAccessRequest.Type;
 
 export const UsageSummary = Schema.Struct({
   contractVersion: Schema.Number,
@@ -161,6 +184,12 @@ export const UsageSummary = Schema.Struct({
   scanDurationMs: NonNegativeInt,
   /** The filter the server applied; absent means unfiltered, including servers that predate filters. */
   modelFilter: Schema.optional(UsageModelFilter),
+  /** Absent from servers that read every provider without asking. */
+  accessRequests: Schema.optional(ForwardCompatibleArray(UsageAccessRequest)),
+  /** Content digest of this summary's bucket payload for conditional `ifRevision` re-reads. */
+  revision: Schema.optional(TrimmedNonEmptyString),
+  /** True when `ifRevision` matched `revision`; `buckets` is empty and the caller reuses cached buckets. */
+  notModified: Schema.optional(Schema.Literal(true)),
 });
 export type UsageSummary = typeof UsageSummary.Type;
 
@@ -171,5 +200,69 @@ export class UsageReadError extends Schema.TaggedError<UsageReadError>()("UsageR
 }) {
   override get message(): string {
     return `Usage read failed (${this.reason}): ${this.detail}`;
+  }
+}
+
+export const SPEND_LIMIT_REACHED_ERROR_CODE = "spend_limit_reached" as const;
+
+export const SpendLimitScope = Schema.Literals(["session", "day", "month"]);
+export type SpendLimitScope = typeof SpendLimitScope.Type;
+
+export const SpendLimitSource = Schema.Literals(["global", "project"]);
+export type SpendLimitSource = typeof SpendLimitSource.Type;
+
+export const SpendLimitWindowStatus = Schema.Struct({
+  scope: SpendLimitScope,
+  source: SpendLimitSource,
+  limitUsd: Schema.Number,
+  spentUsd: Schema.Number,
+  ratio: Schema.Number,
+  warning: Schema.Boolean,
+  exceeded: Schema.Boolean,
+});
+export type SpendLimitWindowStatus = typeof SpendLimitWindowStatus.Type;
+
+export const SpendLimitStatusLevel = Schema.Literals(["ok", "warning", "blocked"]);
+export type SpendLimitStatusLevel = typeof SpendLimitStatusLevel.Type;
+
+export const ThreadSpendStatusInput = Schema.Struct({
+  threadId: ThreadId,
+});
+export type ThreadSpendStatusInput = typeof ThreadSpendStatusInput.Type;
+
+export const ThreadSpendStatusResult = Schema.Struct({
+  threadId: ThreadId,
+  projectId: Schema.NullOr(ProjectId),
+  status: SpendLimitStatusLevel,
+  sessionSpentUsd: Schema.Number,
+  daySpentUsd: Schema.Number,
+  monthSpentUsd: Schema.Number,
+  extensionUsd: Schema.Number,
+  activeCaps: Schema.Array(SpendLimitWindowStatus),
+  canExtendSession: Schema.Boolean,
+  nextSessionCapUsd: Schema.NullOr(Schema.Number),
+  evaluatedAt: IsoDateTime,
+});
+export type ThreadSpendStatusResult = typeof ThreadSpendStatusResult.Type;
+
+export const ExtendThreadSpendLimitInput = Schema.Struct({
+  threadId: ThreadId,
+});
+export type ExtendThreadSpendLimitInput = typeof ExtendThreadSpendLimitInput.Type;
+
+export const ExtendThreadSpendLimitResult = Schema.Struct({
+  threadId: ThreadId,
+  addedUsd: Schema.Number,
+  status: ThreadSpendStatusResult,
+});
+export type ExtendThreadSpendLimitResult = typeof ExtendThreadSpendLimitResult.Type;
+
+export class SpendLimitError extends Schema.TaggedError<SpendLimitError>()("SpendLimitError", {
+  reason: Schema.Literals(["threadNotFound", "notExtendable", "failed"]),
+  detail: TrimmedNonEmptyString,
+  cause: Schema.optional(Schema.Defect()),
+}) {
+  override get message(): string {
+    return `Spend limit operation failed (${this.reason}): ${this.detail}`;
   }
 }

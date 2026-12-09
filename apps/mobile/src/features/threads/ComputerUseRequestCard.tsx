@@ -127,9 +127,9 @@ function PendingComputerUseRequest(props: {
         label={
           submitting === "enable"
             ? props.item.needsDownload
-              ? gt("Downloading & enabling…")
-              : gt("Enabling…")
-            : gt("Enable")
+              ? gt`Downloading & enabling…`
+              : gt`Enabling…`
+            : gt`Enable`
         }
         tone="primary"
         fullWidth
@@ -137,7 +137,7 @@ function PendingComputerUseRequest(props: {
         onPress={() => void send("enable")}
       />
       <Button
-        label={gt("Decline")}
+        label={gt`Decline`}
         tone="text"
         disabled={disabled}
         onPress={() => void send("decline")}

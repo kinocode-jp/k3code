@@ -28,7 +28,7 @@ export function SettingsBotsRouteScreen() {
   const environmentMenu = useSettingsEnvironmentMenu();
 
   return (
-    <SettingsScreen title={gt("Bots")} menus={[environmentMenu]}>
+    <SettingsScreen title={gt`Bots`} menus={[environmentMenu]}>
       <ScrollView
         contentInsetAdjustmentBehavior="automatic"
         showsVerticalScrollIndicator={false}
@@ -43,8 +43,8 @@ export function SettingsBotsRouteScreen() {
         ) : (
           <Text className="px-2 text-base text-foreground-muted">
             {availableTargets.length === 0
-              ? gt("Connect an environment to see its bots.")
-              : gt("No environments match these filters. Change the filter above.")}
+              ? gt`Connect an environment to see its bots.`
+              : gt`No environments match these filters. Change the filter above.`}
           </Text>
         )}
       </ScrollView>
@@ -103,7 +103,7 @@ function EnvironmentBots({ environment }: { readonly environment: SettingsTarget
               >
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel={gt("Open {name}", { name: bot.name })}
+                  accessibilityLabel={gt`Open ${{ name: bot.name }}`}
                   onPress={() => actions.openThread(bot.homeThreadId)}
                   className="min-w-0 flex-1 gap-1 active:opacity-70"
                 >
@@ -116,16 +116,16 @@ function EnvironmentBots({ environment }: { readonly environment: SettingsTarget
                 </Pressable>
                 <Menu
                   actions={[
-                    { id: "open", title: gt("Open") },
-                    { id: "settings", title: gt("Bot settings") },
+                    { id: "open", title: gt`Open` },
+                    { id: "settings", title: gt`Bot settings` },
                     {
                       id: "conversation",
-                      title: gt("New conversation"),
+                      title: gt`New conversation`,
                       attributes: { disabled: !actions.canOperate },
                     },
                     {
                       id: "delete",
-                      title: gt("Delete"),
+                      title: gt`Delete`,
                       attributes: { destructive: true, disabled: !actions.canOperate },
                     },
                   ]}
@@ -139,7 +139,7 @@ function EnvironmentBots({ environment }: { readonly environment: SettingsTarget
                 >
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel={gt("Actions for {name}", { name: bot.name })}
+                    accessibilityLabel={gt`Actions for ${{ name: bot.name }}`}
                     className="h-11 w-11 items-center justify-center"
                   >
                     <SymbolView

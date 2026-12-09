@@ -18,7 +18,6 @@ import {
 import { acpRegistryClient } from "@t3tools/provider-acp-registry/client";
 import { cursorClient } from "@t3tools/provider-cursor/client";
 import { fxClient } from "@t3tools/provider-fx/client";
-import { grokClient } from "@t3tools/provider-grok/client";
 import { kiroClient } from "@t3tools/provider-kiro/client";
 import { museClient } from "@t3tools/provider-muse/client";
 import { openAiCompatibleClient } from "@t3tools/provider-openai-compatible/client";
@@ -45,7 +44,6 @@ const known = (
 
 const PACKAGED_CLIENTS: ReadonlyArray<ProviderClientDefinition> = [
   cursorClient,
-  grokClient,
   fxClient,
   kiroClient,
   museClient,
@@ -313,12 +311,14 @@ export function makeManagedProviders(
   // Windows reads a variable name without regard to case, so there a lock covers every spelling.
   const variableKey = (name: string) => (platform === "win32" ? name.toUpperCase() : name);
   for (const driver of limits.allowedDrivers ?? []) {
-    if (!KNOWN_DRIVERS.has(driver)) {
+    if (driver !== "grok" && !KNOWN_DRIVERS.has(driver)) {
       return { _tag: "Invalid", reason: `"${driver}" in allowedDrivers is not a known provider` };
     }
   }
   const pins = new Map<ProviderDriverKind, ManagedProviderInstance>();
   for (const [rawDriver, pin] of Object.entries(limits.instances ?? {})) {
+    // A policy from before the ACP driver was retired must still enforce its allowlist.
+    if (rawDriver === "grok") continue;
     const driver = ProviderDriverKind.make(rawDriver);
     const known = KNOWN_DRIVERS.get(driver);
     if (known === undefined) {
@@ -404,12 +404,67 @@ export function makeManagedProviders(
         providerInstances[instanceId] = overlayInstance(instance, rule, variableKey);
       }
     }
+    const projectSettingsOverrides: ServerSettings["projectSettingsOverrides"] = Object.fromEntries(
+      Object.entries(settings.projectSettingsOverrides).map(([projectId, override]) => {
+        const sanitized = { ...override };
+        if (
+          sanitized.defaultModelSelection !== undefined &&
+          !allowedSelection(settings, sanitized.defaultModelSelection)
+        ) {
+          delete sanitized.defaultModelSelection;
+        }
+        if (
+          sanitized.textGenerationModelSelection !== undefined &&
+          !allowedSelection(settings, sanitized.textGenerationModelSelection)
+        ) {
+          delete sanitized.textGenerationModelSelection;
+        }
+        if (
+          sanitized.auxiliaryModelSelection !== undefined &&
+          !allowedSelection(settings, sanitized.auxiliaryModelSelection)
+        ) {
+          delete sanitized.auxiliaryModelSelection;
+        }
+        if (
+          sanitized.sourceControlWriterModelSelection !== undefined &&
+          !allowedSelection(settings, sanitized.sourceControlWriterModelSelection)
+        ) {
+          delete sanitized.sourceControlWriterModelSelection;
+        }
+        if (
+          sanitized.reviewGuideModelSelection !== undefined &&
+          !allowedSelection(settings, sanitized.reviewGuideModelSelection)
+        ) {
+          delete sanitized.reviewGuideModelSelection;
+        }
+        return [projectId, sanitized] as const;
+      }),
+    );
     // A cleared selection falls back to the text generation model, which is resolved afterwards.
     const result: ServerSettings = {
       ...settings,
       providerInstances: providerInstances as ServerSettings["providerInstances"],
+      projectSettingsOverrides,
       // An allow-list names agent drivers; text generators would send code to any other API.
       ...(allowed === undefined ? {} : { textGenerators: {} }),
+      defaultModelSelection: allowedSelection(settings, settings.defaultModelSelection)
+        ? settings.defaultModelSelection
+        : null,
+      fallbackModelSelection: allowedSelection(settings, settings.fallbackModelSelection)
+        ? settings.fallbackModelSelection
+        : null,
+      providerFallbackChain: settings.providerFallbackChain.filter((selection) =>
+        allowedSelection(settings, selection),
+      ),
+      auxiliaryModelSelection: allowedSelection(settings, settings.auxiliaryModelSelection)
+        ? settings.auxiliaryModelSelection
+        : null,
+      speechPostProcessingModelSelection: allowedSelection(
+        settings,
+        settings.speechPostProcessingModelSelection,
+      )
+        ? settings.speechPostProcessingModelSelection
+        : null,
       sourceControlWriterModelSelection: allowedSelection(
         settings,
         settings.sourceControlWriterModelSelection,

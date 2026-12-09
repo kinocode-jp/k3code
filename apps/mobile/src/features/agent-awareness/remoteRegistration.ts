@@ -145,6 +145,32 @@ export function subscribeAgentAwarenessRegistrationStatus(listener: () => void):
 let activeLiveActivityRegistrationRetry: ReturnType<typeof setTimeout> | null = null;
 let relayTokenProvider: (() => Promise<string | null>) | null = null;
 let relayTokenProviderIdentity: string | null = null;
+
+/**
+ * T3 Connect のアカウントの状態。`none`（サインインしていない）の間は、ウィジェットと
+ * Live Activity をアプリ自身の集約（K3 の経路、localAgentActivity）で描く。`detached` は
+ * プロバイダーの付け直しの途中で、サインインは続いているので、どちらの経路も描かない。
+ */
+export type AgentAwarenessRelayAccount = "none" | "active" | "detached";
+let relayAccount: AgentAwarenessRelayAccount = "none";
+const relayAccountListeners = new Set<() => void>();
+
+function setRelayAccount(next: AgentAwarenessRelayAccount): void {
+  if (relayAccount === next) return;
+  relayAccount = next;
+  for (const listener of relayAccountListeners) listener();
+}
+
+export function getAgentAwarenessRelayAccount(): AgentAwarenessRelayAccount {
+  return relayAccount;
+}
+
+export function subscribeAgentAwarenessRelayAccount(listener: () => void): () => void {
+  relayAccountListeners.add(listener);
+  return () => {
+    relayAccountListeners.delete(listener);
+  };
+}
 let deviceRegistrationGeneration = 0;
 let activeDeviceRegistration: {
   readonly input: DeviceRegistrationInput;
@@ -217,6 +243,7 @@ export function setAgentAwarenessRelayTokenProvider(
   }
   relayTokenProvider = provider;
   relayTokenProviderIdentity = provider ? (identity ?? null) : null;
+  setRelayAccount(provider ? "active" : "none");
   if (!provider) {
     clearAndroidAgentNotifications();
     pushTokenSubscription?.remove();
@@ -228,8 +255,8 @@ export function setAgentAwarenessRelayTokenProvider(
       activeLiveActivityRegistrationRetry = null;
     }
     // Signed-out activities would be orphaned because the relay can no longer update or end them.
+    // ウィジェットと新しい Live Activity は、ここからアプリ自身の集約（K3 の経路）が描く。
     endLocalLiveActivities("live activity cleanup after cloud sign-out failed");
-    publishWidget({ kind: "signed-out" });
     setRegistrationStatus("unknown");
     void clearAgentAwarenessRegistrationRecord().catch((error: unknown) => {
       logRegistrationError("clear registration record on sign-out failed", error);
@@ -255,6 +282,7 @@ export function setAgentAwarenessRelayTokenProvider(
 export function releaseAgentAwarenessRelayTokenProvider(): void {
   relayTokenProvider = null;
   relayTokenProviderIdentity = null;
+  setRelayAccount("detached");
   deviceRegistrationGeneration++;
   activeDeviceRegistration = null;
   pendingDeviceRegistration = null;
@@ -540,7 +568,7 @@ function armAgentAwarenessLiveActivityForLocalWorkNow(input: {
             threadTitle: input.threadTitle,
             modelTitle: "",
             phase: "starting",
-            status: m(msg("Connecting", { $context: "agent status" })),
+            status: m(msg({ context: "agent status" })`Connecting`),
             updatedAt: nowIso,
             deepLink: "/",
           },
@@ -886,6 +914,8 @@ export function __resetAgentAwarenessRemoteRegistrationForTest(): void {
   }
   relayTokenProvider = null;
   relayTokenProviderIdentity = null;
+  relayAccount = "none";
+  relayAccountListeners.clear();
   deviceRegistrationGeneration++;
   activeDeviceRegistration = null;
   pendingDeviceRegistration = null;

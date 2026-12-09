@@ -6,9 +6,11 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import * as Ref from "effect/Ref";
 import * as Result from "effect/Result";
 import * as Semaphore from "effect/Semaphore";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 
 import {
   PullRequestOperationError,
@@ -22,6 +24,7 @@ import {
   type ThreadPullRequestKey,
 } from "@t3tools/contracts";
 import type { ReviewGuideStackLayer } from "@t3tools/provider-core/server/textGeneration";
+import { withoutRemoteUrlCredentials } from "@t3tools/shared/cloneUrl";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { sourceControlDefinitions } from "../sourceControl/sourceControlDefinitions.ts";
 
@@ -37,6 +40,7 @@ import * as PullRequestService from "./PullRequestService.ts";
 import { ownPullRequestRepositories, pullRequestSyncKey } from "./pullRequestSyncKey.ts";
 import { reviewGuideInputFromPullRequest } from "./pullRequestReviewGuideInput.ts";
 import { normalizeReviewGuide, parseReviewGuideChange } from "./pullRequestReviewGuideNormalize.ts";
+import { verifyReviewGuideAttention } from "../review/verifyReviewAttention.ts";
 
 const COMMIT_HASH_PATTERN = /^[0-9a-f]{7,64}$/;
 
@@ -70,10 +74,11 @@ const make = Effect.gen(function* () {
   const textGeneration = yield* TextGeneration.TextGeneration;
   const git = yield* GitVcsDriver.GitVcsDriver;
   const fileSystem = yield* FileSystem.FileSystem;
+  const pathService = yield* Path.Path;
   const config = yield* ServerConfig.ServerConfig;
   const serviceScope = yield* Effect.scope;
+  const random = yield* SecureRandom.SecureRandom;
   const runs = yield* Ref.make<ReadonlyMap<string, PullRequestReviewGuideRun>>(new Map());
-  let runCounter = 0;
   // Serialize claims and guide writes so a newer claim cannot steal ownership between checking and storing.
   const ownership = yield* Semaphore.make(1);
 
@@ -170,7 +175,11 @@ const make = Effect.gen(function* () {
                 args,
               })
               .pipe(
-                Effect.map((result) => result.stdout.split("\n")[0]?.trim() === locator.remoteUrl),
+                Effect.map(
+                  (result) =>
+                    withoutRemoteUrlCredentials(result.stdout.split("\n")[0]?.trim() ?? "") ===
+                    locator.remoteUrl,
+                ),
                 Effect.orElseSucceed(() => false),
               ),
           { concurrency: "unbounded" },
@@ -208,7 +217,7 @@ const make = Effect.gen(function* () {
       );
     // FETCH_HEAD is workspace-global; isolate this run's base from concurrent fetches.
     const baseRef = `refs/t3/review-guide/${runId}/base`;
-    yield* fetch([`+refs/heads/${detail.baseBranch}:${baseRef}`]);
+    // Registered before the fetch: git can write the ref before an interrupt reaches the fetch.
     yield* Effect.addFinalizer(() =>
       git
         .execute({
@@ -218,6 +227,7 @@ const make = Effect.gen(function* () {
         })
         .pipe(Effect.ignore({ log: true })),
     );
+    yield* fetch([`+refs/heads/${detail.baseBranch}:${baseRef}`]);
     const baseTip = yield* git.resolveCommit({ cwd: workspaceRoot, revision: baseRef });
     const fetchHead = Effect.fn("PullRequestReviewGuideService.fetchHead")(function* (
       number: number,
@@ -383,7 +393,7 @@ const make = Effect.gen(function* () {
       providers,
       input.projectId,
     );
-    const { generated, change } = yield* checkoutHead(
+    const normalizedGuide = yield* checkoutHead(
       workspaceRoot,
       locator,
       detail,
@@ -392,20 +402,93 @@ const make = Effect.gen(function* () {
       runId,
     ).pipe(
       Effect.flatMap((checkout) =>
-        Effect.all(
-          {
-            generated: textGeneration.generateReviewGuide({
-              ...reviewGuideInputFromPullRequest(detail, activity, checkout.baseCommit),
-              cwd: checkout.path,
-              modelSelection,
-              projectId: input.projectId,
-              instructions: projectSettings.reviewGuideInstructions,
-              stack: checkout.stack,
-            }),
-            change: readChange(checkout.path, checkout.baseCommit),
-          },
-          { concurrency: "unbounded" },
-        ),
+        Effect.gen(function* () {
+          const { generated, change } = yield* Effect.all(
+            {
+              generated: textGeneration.generateReviewGuide({
+                ...reviewGuideInputFromPullRequest(detail, activity, checkout.baseCommit),
+                cwd: checkout.path,
+                projectCwd: workspaceRoot,
+                modelSelection,
+                projectId: input.projectId,
+                instructions: projectSettings.reviewGuideInstructions,
+                stack: checkout.stack,
+              }),
+              change: readChange(checkout.path, checkout.baseCommit),
+            },
+            { concurrency: "unbounded" },
+          );
+          const base = normalizeReviewGuide(generated, change);
+          if (projectSettings.reviewGuideVerify === false) {
+            return base;
+          }
+          const realCheckoutRoot = yield* fileSystem.realPath(checkout.path);
+          const readSnippetFromCheckout = Effect.fnUntraced(function* (
+            excerpt: (typeof base.stops)[number]["excerpts"][number],
+          ) {
+            const full = pathService.resolve(checkout.path, excerpt.path);
+            const relative = pathService.relative(checkout.path, full);
+            if (relative === "" || relative.startsWith("..") || pathService.isAbsolute(relative)) {
+              return "(outside workspace)";
+            }
+            const rel = excerpt.path.replaceAll("\\", "/");
+            const formatSnippet = (content: string) => {
+              const lines = content.split(/\r?\n/u);
+              const from = Math.max(1, excerpt.start - 10);
+              const to = Math.min(lines.length, Math.max(from, excerpt.end) + 10);
+              return lines
+                .slice(from - 1, to)
+                .map((line, index) => `${from + index}: ${line}`)
+                .join("\n")
+                .slice(0, 3_000);
+            };
+            if (excerpt.side === "old") {
+              return yield* git
+                .execute({
+                  operation: "PullRequestReviewGuideService.readOldSnippet",
+                  cwd: checkout.path,
+                  args: ["show", `${checkout.baseCommit}:${rel}`],
+                  maxOutputBytes: 2 * 1024 * 1024,
+                })
+                .pipe(
+                  Effect.map((result) => formatSnippet(result.stdout)),
+                  Effect.orElseSucceed(() => "(file unavailable at base ref)"),
+                );
+            }
+            return yield* fileSystem.realPath(full).pipe(
+              Effect.flatMap((realFull) => {
+                const realRelative = pathService.relative(realCheckoutRoot, realFull);
+                if (
+                  realRelative === "" ||
+                  realRelative.startsWith("..") ||
+                  pathService.isAbsolute(realRelative)
+                ) {
+                  return Effect.succeed("(outside workspace)");
+                }
+                return fileSystem.readFileString(realFull).pipe(
+                  Effect.map(formatSnippet),
+                  Effect.orElseSucceed(() => "(file unavailable in checkout)"),
+                );
+              }),
+              Effect.orElseSucceed(() => "(file unavailable in checkout)"),
+            );
+          });
+          const verified = yield* verifyReviewGuideAttention({
+            cwd: checkout.path,
+            modelSelection,
+            projectId: input.projectId,
+            stops: base.stops,
+            change,
+            textGeneration,
+            fileSystem,
+            pathService,
+            readExcerptSnippet: readSnippetFromCheckout,
+          });
+          return {
+            ...base,
+            stops: verified.stops,
+          };
+        }),
       ),
       Effect.scoped,
     );
@@ -413,7 +496,7 @@ const make = Effect.gen(function* () {
       headSha,
       generatedAt: yield* nowIso,
       modelSelection,
-      ...normalizeReviewGuide(generated, change),
+      ...normalizedGuide,
     };
     yield* ownership.withPermits(1)(
       Effect.gen(function* () {
@@ -500,7 +583,8 @@ const make = Effect.gen(function* () {
         else updated.set(runKey, next);
         return updated;
       });
-    const runId = `${runCounter++}`;
+    // Servers sharing this repository's refs (linked worktrees) must not name the same base ref.
+    const runId = yield* random.uuidV4();
     yield* write(input, key, workspaceRoot, locator, detail, currentHeadSha, runId, owns).pipe(
       Effect.andThen(finish(null)),
       Effect.catchCause((cause) =>

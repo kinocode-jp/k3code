@@ -18,7 +18,6 @@ import { resolveOpenAiCompatibleEndpoint } from "./presets.ts";
 const OPENAI_COMPATIBLE_SUPPORTED_RUNTIME_MODES: ReadonlyArray<RuntimeMode> = [
   "approval-required",
   "auto-accept-edits",
-  "auto",
   "full-access",
 ];
 

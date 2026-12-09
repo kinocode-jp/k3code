@@ -15,13 +15,13 @@ export function LegacyImportSettingsRow() {
   return (
     <>
       <SettingsRow
-        title={gt("Import from T3 Code")}
+        title={gt`Import from T3 Code`}
         description={
           <T>Bring over settings, providers and history from a T3 Code install on this computer.</T>
         }
         control={
           <Button size="sm" variant="outline" onClick={() => setOpen(true)}>
-            {gt("Choose what to import")}
+            {gt`Choose what to import`}
           </Button>
         }
       />

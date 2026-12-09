@@ -1,8 +1,11 @@
 import { msg } from "gt-react";
+import { MANUAL_PROVIDER_FALLBACK_CONTINUATION_PROMPT } from "@t3tools/shared/serverSettings";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { m } from "~/i18n/messages";
 import {
   type EnvironmentId,
+  type ModelSelection,
+  type ProviderInstanceId,
   type ProviderInteractionMode,
   type RunId,
   type RuntimeMode,
@@ -31,7 +34,13 @@ interface ComposerResumeInput {
   readonly activeThread: EnvironmentThreadShell | undefined;
   readonly resumableRunId: RunId | null;
   readonly hasHeldQueuedRuns: boolean;
+  readonly heldQueuedUserRuns?: ReadonlyArray<{
+    readonly runId: RunId;
+    readonly text: string;
+    readonly instanceId: ProviderInstanceId | null;
+  }>;
   readonly canResume: boolean;
+  readonly canRetryFallback?: boolean;
   readonly isSendBusy: boolean;
   readonly isRevertingCheckpoint: boolean;
   readonly threadDetailLoading: boolean;
@@ -43,6 +52,7 @@ interface ComposerResumeInput {
     threadId: EnvironmentThreadShell["id"];
     createdAt: string;
     branch?: string;
+    modelSelection?: ModelSelection;
     runtimeMode: RuntimeMode;
     interactionMode: ProviderInteractionMode;
   }) => Promise<AtomCommandResult<void, unknown>>;
@@ -63,7 +73,9 @@ export function useComposerResume(input: ComposerResumeInput) {
     activeThread,
     resumableRunId,
     hasHeldQueuedRuns,
+    heldQueuedUserRuns = [],
     canResume,
+    canRetryFallback = canResume,
     isSendBusy,
     isRevertingCheckpoint,
     threadDetailLoading,
@@ -82,16 +94,24 @@ export function useComposerResume(input: ComposerResumeInput) {
   const resumeThreadQueue = useOrchestrationCommand(threadEnvironment.resumeThreadQueue, {
     reportFailure: false,
   });
+  const editQueuedRun = useOrchestrationCommand(threadEnvironment.editQueuedRun, {
+    reportFailure: false,
+  });
   const [resumingThreadKeys, setResumingThreadKeys] = useState<ReadonlySet<string>>(
     () => new Set(),
   );
   const isResuming = resumingThreadKeys.has(routeThreadKey);
   const { sendInFlight: sendInFlightRef } = draftSendState(routeThreadKey);
 
-  const onResume = async () => {
+  const onResume = async (options?: {
+    readonly modelSelection?: ModelSelection;
+    readonly failedInstanceId?: ProviderInstanceId;
+    readonly fallbackContinue?: boolean;
+  }) => {
+    const canFallbackTurn = options?.fallbackContinue === true && canRetryFallback;
     if (
       !activeThread ||
-      !canResume ||
+      (!canResume && !canFallbackTurn) ||
       isSendBusy ||
       isResuming ||
       isRevertingCheckpoint ||
@@ -105,14 +125,59 @@ export function useComposerResume(input: ComposerResumeInput) {
     sendInFlightRef.current = true;
     setResumingThreadKeys((current) => new Set(current).add(routeThreadKey));
     setThreadError(threadId, null);
+    const retargetHeldQueuedRuns = async (
+      nextSelection: ModelSelection,
+      failedInstanceId: ProviderInstanceId | undefined,
+    ) => {
+      for (const queued of heldQueuedUserRuns) {
+        if (
+          failedInstanceId !== undefined &&
+          queued.instanceId !== null &&
+          queued.instanceId !== failedInstanceId
+        ) {
+          continue;
+        }
+        if (queued.text.trim().length === 0) continue;
+        const edited = await editQueuedRun({
+          environmentId,
+          input: {
+            threadId,
+            runId: queued.runId,
+            text: queued.text,
+            modelSelection: nextSelection,
+          },
+        });
+        if (edited._tag === "Failure") return edited;
+      }
+      return null;
+    };
     // Commands settle into a result, so this always runs.
     const resume = async () => {
-      if (resumableRunId === null) {
-        return resumeThreadQueue({ environmentId, input: { threadId } });
-      }
       // Read before the first await: the composer follows the route, so after the user switches
       // threads it holds the other thread's model.
-      const modelSelection = composerRef.current?.getSendContext().selectedModelSelection;
+      const modelSelection =
+        options?.modelSelection ?? composerRef.current?.getSendContext().selectedModelSelection;
+      if (resumableRunId === null && !canFallbackTurn) {
+        if (options?.modelSelection !== undefined) {
+          const settingsResult = await persistThreadSettingsForNextTurn({
+            threadId,
+            createdAt: new Date().toISOString(),
+            ...(localCheckoutBranchMismatch
+              ? { branch: localCheckoutBranchMismatch.currentBranch }
+              : {}),
+            modelSelection: options.modelSelection,
+            runtimeMode,
+            interactionMode: DEFAULT_INTERACTION_MODE,
+          });
+          if (settingsResult._tag === "Failure") return settingsResult;
+          const retargetResult = await retargetHeldQueuedRuns(
+            options.modelSelection,
+            options.failedInstanceId,
+          );
+          if (retargetResult !== null) return retargetResult;
+        }
+        return resumeThreadQueue({ environmentId, input: { threadId } });
+      }
       const createdAt = new Date().toISOString();
       const settingsResult = await persistThreadSettingsForNextTurn({
         threadId,
@@ -120,6 +185,7 @@ export function useComposerResume(input: ComposerResumeInput) {
         ...(localCheckoutBranchMismatch
           ? { branch: localCheckoutBranchMismatch.currentBranch }
           : {}),
+        ...(options?.modelSelection ? { modelSelection: options.modelSelection } : {}),
         runtimeMode,
         interactionMode: DEFAULT_INTERACTION_MODE,
       });
@@ -128,12 +194,12 @@ export function useComposerResume(input: ComposerResumeInput) {
         environmentId,
         input: {
           threadId,
-          manualContinuationOfRunId: resumableRunId,
+          ...(resumableRunId !== null ? { manualContinuationOfRunId: resumableRunId } : {}),
           ...(modelSelection ? { modelSelection } : {}),
           message: {
             messageId: newMessageId(),
             role: "user",
-            text: "",
+            text: resumableRunId === null ? MANUAL_PROVIDER_FALLBACK_CONTINUATION_PROMPT : "",
             attachments: [],
           },
           runtimeMode,
@@ -143,6 +209,13 @@ export function useComposerResume(input: ComposerResumeInput) {
       });
       if (turnResult._tag === "Failure" || !hasHeldQueuedRuns) return turnResult;
       clearUsageLimitsFor(routeThreadKey);
+      if (options?.modelSelection !== undefined) {
+        const retargetResult = await retargetHeldQueuedRuns(
+          options.modelSelection,
+          options.failedInstanceId,
+        );
+        if (retargetResult !== null) return retargetResult;
+      }
       return resumeThreadQueue({ environmentId, input: { threadId } });
     };
     const result = await resume();

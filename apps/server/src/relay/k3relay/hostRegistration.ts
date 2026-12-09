@@ -19,7 +19,7 @@ import { identityPublicKeyFromSeed } from "@t3tools/shared/socketE2ee";
 
 const LABEL_POW = "k3relay-v1/pow";
 const LABEL_REGISTER = "k3relay-v1/register";
-const MAX_DIFFICULTY = 32;
+const MAX_DIFFICULTY = 24;
 const POW_BATCH = 4096;
 /** PKCS#8 prefix for a raw Ed25519 seed. */
 const ED25519_PKCS8_PREFIX = Buffer.from("302e020100300506032b657004220420", "hex");
@@ -143,6 +143,7 @@ export const registerHost = Effect.fn("RelayRegistration.registerHost")(function
           (json) => ({ status: response.status, json }),
         ),
       ),
+      Effect.timeout("15 seconds"),
     );
   const first = yield* post({ hk }).pipe(
     Effect.mapError((cause) => new RelayRegistrationError({ stage: "challenge", cause })),
@@ -152,7 +153,10 @@ export const registerHost = Effect.fn("RelayRegistration.registerHost")(function
     return yield* new RelayRegistrationError({ stage: "challenge", status: first.status });
   }
   const challenge = reply.value.challenge;
-  const nonce = yield* solveChallenge(hostIdentityKey, challenge.mac, challenge.difficulty);
+  const nonce = yield* solveChallenge(hostIdentityKey, challenge.mac, challenge.difficulty).pipe(
+    Effect.timeout("30 seconds"),
+    Effect.mapError(() => new RelayRegistrationError({ stage: "work" })),
+  );
   const sig = signWithHostSeed(
     hostIdentitySeed,
     relaySigningInput(LABEL_REGISTER, hostIdentityKey, challenge.mac, nonce),

@@ -20,7 +20,7 @@ export function BotsSettings() {
 
   return (
     <SettingsPageContainer>
-      <SettingsSection title={gt("Bots")}>
+      <SettingsSection title={gt`Bots`}>
         <p className="text-xs text-muted-foreground">
           <T>
             A bot is a thread with its own purpose, memory and automations. Open one to talk to it.
@@ -68,7 +68,7 @@ export function BotsSettings() {
                   <Button
                     size="icon-xs"
                     variant="ghost"
-                    aria-label={gt("Edit {name}", { name: bot.name })}
+                    aria-label={gt`Edit ${{ name: bot.name }}`}
                     disabled={!actions.canOperate}
                     onClick={() => {
                       if (primaryEnvironmentId !== null)
@@ -80,7 +80,7 @@ export function BotsSettings() {
                   <Button
                     size="icon-xs"
                     variant="ghost"
-                    aria-label={gt("Delete {name}", { name: bot.name })}
+                    aria-label={gt`Delete ${{ name: bot.name }}`}
                     disabled={!actions.canOperate}
                     onClick={() => {
                       if (primaryEnvironmentId !== null)

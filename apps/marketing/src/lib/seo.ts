@@ -23,6 +23,7 @@ const OG_LOCALE_MAP: Record<Locale, string> = {
   "pt-BR": "pt_BR",
   fr: "fr_FR",
   de: "de_DE",
+  pl: "pl_PL",
   ru: "ru_RU",
 };
 

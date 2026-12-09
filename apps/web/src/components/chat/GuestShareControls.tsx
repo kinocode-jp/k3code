@@ -6,11 +6,14 @@ import {
 import {
   AuthOrchestrationOperateScope,
   type ChatAttachment,
+  GuestShareCreateError,
   type GuestMessageId,
   type ScopedThreadRef,
   type ThreadGuestShare,
 } from "@t3tools/contracts";
-import { msg, T, useGT } from "gt-react";
+import { Link } from "@tanstack/react-router";
+import * as Schema from "effect/Schema";
+import { msg, T, useGT, plural, part } from "gt-react";
 import { CheckIcon, CopyIcon, UserIcon } from "lucide-react";
 import { useState } from "react";
 
@@ -62,7 +65,16 @@ type CreateState =
   | { readonly status: "idle" }
   | { readonly status: "creating" }
   | { readonly status: "created"; readonly url: string }
-  | { readonly status: "failed"; readonly message: string };
+  | {
+      readonly status: "failed";
+      readonly message: string;
+      /** 「非公開の経路だけ」の設定で、K3 Relay の経路が使えなかった。 */
+      readonly blockedByTransportPolicy: boolean;
+    };
+
+const isGuestShareCreateError = Schema.is(GuestShareCreateError);
+const isBlockedByTransportPolicy = (error: unknown) =>
+  isGuestShareCreateError(error) && error.reason === "relay_transport_policy";
 
 function GuestShareDialog({
   threadRef,
@@ -103,9 +115,18 @@ function GuestShareDialog({
       return;
     }
     const error = squashAtomCommandFailure(result);
+    if (isBlockedByTransportPolicy(error)) {
+      setState({
+        status: "failed",
+        message: gt`Guest links through K3 Connect need this machine to accept connections over every route. Private transports only is on.`,
+        blockedByTransportPolicy: true,
+      });
+      return;
+    }
     setState({
       status: "failed",
-      message: error instanceof Error ? error.message : gt("Could not create a guest link."),
+      message: error instanceof Error ? error.message : gt`Could not create a guest link.`,
+      blockedByTransportPolicy: false,
     });
   };
 
@@ -133,25 +154,39 @@ function GuestShareDialog({
             <div className="flex items-center gap-2">
               <Input
                 readOnly
-                aria-label={gt("Guest link")}
+                aria-label={gt`Guest link`}
                 value={state.url}
                 onFocus={(event) => event.currentTarget.select()}
               />
               <Button size="sm" variant="outline" onClick={() => copyToClipboard(state.url)}>
                 {isCopied ? <CheckIcon /> : <CopyIcon />}
-                {isCopied ? gt("Copied") : gt("Copy", { $context: "verb, copy the link" })}
+                {isCopied ? gt`Copied` : gt({ context: "verb, copy the link" })`Copy`}
               </Button>
             </div>
           ) : (
             <p className="text-muted-foreground text-sm">
               {activeShare !== null
-                ? gt("A new link ends the current one.")
-                : gt("The link works once and expires in 24 hours.")}
+                ? gt`A new link ends the current one.`
+                : gt`The link works once and expires in 24 hours.`}
             </p>
           )}
           {state.status === "failed" ? (
             <p role="alert" className="text-destructive text-xs">
               {state.message}
+              {state.blockedByTransportPolicy ? (
+                <>
+                  {" "}
+                  <Link
+                    to="/settings/access"
+                    search={{ machine: threadRef.environmentId }}
+                    hash="private-transports-only"
+                    className="underline underline-offset-2"
+                    onClick={onClose}
+                  >
+                    <T>Change network connections</T>
+                  </Link>
+                </>
+              ) : null}
             </p>
           ) : null}
         </DialogPanel>
@@ -175,7 +210,7 @@ function GuestShareDialog({
                 onClick={() => void create()}
                 disabled={!canCreate || state.status === "creating"}
               >
-                {state.status === "creating" ? gt("Creating...") : gt("Create link")}
+                {state.status === "creating" ? gt`Creating...` : gt`Create link`}
               </Button>
             </>
           )}
@@ -230,8 +265,8 @@ function GuestShareStatus({ share }: { readonly share: ThreadGuestShare }) {
   return (
     <span>
       {share.guestName !== null
-        ? gt("{guestName} is a guest", { guestName: share.guestName })
-        : gt("Guest link active")}
+        ? gt`${{ guestName: share.guestName }} is a guest`
+        : gt`Guest link active`}
     </span>
   );
 }
@@ -270,7 +305,7 @@ export function GuestPendingMessages({
     }),
   );
   if (share === null || pending.length === 0) return null;
-  const guestName = share.guestName ?? gt("Guest");
+  const guestName = share.guestName ?? gt`Guest`;
   const openImage = (attachment: ChatAttachment) => {
     const preview = buildExpandedImagePreview(
       images.map((image) => ({ ...image, previewUrl: imageUrlById.get(image.id) ?? "" })),
@@ -295,10 +330,13 @@ export function GuestPendingMessages({
   return (
     <ol
       className="chat-content-lane flex flex-col gap-4 pb-4"
-      aria-label={gt(
-        "{count, plural, one {{count} guest message waiting} other {{count} guest messages waiting}}",
+      aria-label={gt`${plural(
         { count: pending.length },
-      )}
+        {
+          one: part`${{ count: pending.length }} guest message waiting`,
+          other: part`${{ count: pending.length }} guest messages waiting`,
+        },
+      )}`}
       aria-live="polite"
     >
       {pending.map((message) => {
@@ -330,7 +368,7 @@ export function GuestPendingMessages({
                   size="xs"
                   variant="ghost-muted"
                   disabled={busy}
-                  aria-label={gt("Dismiss message from {guestName}", { guestName })}
+                  aria-label={gt`Dismiss message from ${{ guestName }}`}
                   onClick={() => void resolve(message.id, "dismiss")}
                 >
                   <T>Dismiss</T>
@@ -338,7 +376,7 @@ export function GuestPendingMessages({
                 <Button
                   size="xs"
                   disabled={busy}
-                  aria-label={gt("Send message from {guestName}", { guestName })}
+                  aria-label={gt`Send message from ${{ guestName }}`}
                   onClick={() => void resolve(message.id, "send")}
                 >
                   <T>Send</T>

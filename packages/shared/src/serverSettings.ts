@@ -65,7 +65,6 @@ const TEXT_GENERATION_FALLBACK_DRIVERS = [
   "codex",
   "claudeAgent",
   "cursor",
-  "grok",
   "muse",
   "pi",
   "opencode",
@@ -81,7 +80,9 @@ export function fallbackTextGenerationModelSelection(
   const threadDefault = options?.defaultModelSelection;
   // The thread default's custom model wins on its instance; the driver default still serves when that model is unusable.
   const selectionsFor = (instanceId: ProviderInstanceId, driver: ProviderDriverKind) => {
-    const config = providerInstances[instanceId]?.config as { customModels?: unknown } | undefined;
+    const instance = providerInstances[instanceId];
+    if (instance && instance.driver !== driver) return [];
+    const config = instance?.config as { customModels?: unknown } | undefined;
     const driverDefault = { instanceId, model: defaultTextGenerationModel(driver) };
     return threadDefault?.instanceId === instanceId &&
       readCustomModelEntries(config?.customModels).some(
@@ -133,6 +134,19 @@ function isTextGenerationTargetUsable(
   );
 }
 
+export function resolveAuxiliaryModelSelection(
+  settings: ServerSettings,
+  providers: ReadonlyArray<ServerProvider> | undefined,
+  projectId: ProjectId | null,
+): ModelSelection {
+  const selection = settings.auxiliaryModelSelection;
+  return selection &&
+    resolveTextGenerationSelectionEnabled(settings, projectId, selection.instanceId) &&
+    isTextGenerationTargetUsable(settings, providers, selection.instanceId)
+    ? selection
+    : settings.textGenerationModelSelection;
+}
+
 export function resolveSourceControlWriterModelSelection(
   settings: ServerSettings,
   providers: ReadonlyArray<ServerProvider> | undefined,
@@ -143,7 +157,7 @@ export function resolveSourceControlWriterModelSelection(
     resolveTextGenerationSelectionEnabled(settings, projectId, selection.instanceId) &&
     isTextGenerationTargetUsable(settings, providers, selection.instanceId)
     ? selection
-    : settings.textGenerationModelSelection;
+    : resolveAuxiliaryModelSelection(settings, providers, projectId);
 }
 
 export function resolveReviewGuideModelSelection(
@@ -151,17 +165,51 @@ export function resolveReviewGuideModelSelection(
   providers: ReadonlyArray<ServerProvider> | undefined,
   projectId: ProjectId | null,
 ): ModelSelection {
-  const selection = settings.reviewGuideModelSelection;
-  // Text generators cannot investigate a checkout, so they never write review guides.
-  return selection &&
+  const isNonTextGen = (
+    selection: ModelSelection | null | undefined,
+  ): selection is ModelSelection =>
+    selection !== null &&
+    selection !== undefined &&
     textGeneratorForSelection(settings, selection.instanceId) === undefined &&
-    resolveProjectProviderInstanceEnabled(settings, projectId, selection.instanceId) &&
-    isTextGenerationTargetUsable(settings, providers, selection.instanceId)
-    ? selection
-    : resolveSourceControlWriterModelSelection(settings, providers, projectId);
+    resolveProjectProviderInstanceEnabled(settings, projectId, selection.instanceId);
+
+  const isEligibleAgent = (
+    selection: ModelSelection | null | undefined,
+  ): selection is ModelSelection =>
+    isNonTextGen(selection) &&
+    isTextGenerationTargetUsable(settings, providers, selection.instanceId);
+
+  if (isEligibleAgent(settings.reviewGuideModelSelection)) {
+    return settings.reviewGuideModelSelection;
+  }
+  if (isEligibleAgent(settings.sourceControlWriterModelSelection)) {
+    return settings.sourceControlWriterModelSelection;
+  }
+  if (isEligibleAgent(settings.auxiliaryModelSelection)) {
+    return settings.auxiliaryModelSelection;
+  }
+  if (isEligibleAgent(settings.textGenerationModelSelection)) {
+    return settings.textGenerationModelSelection;
+  }
+  const hasSnapshotForDefault = providers?.some(
+    (candidate) => candidate.instanceId === settings.textGenerationModelSelection.instanceId,
+  );
+  if (isNonTextGen(settings.textGenerationModelSelection) && !hasSnapshotForDefault) {
+    return settings.textGenerationModelSelection;
+  }
+  return (
+    fallbackTextGenerationModelSelection(
+      settings.providerInstances,
+      (instanceId) =>
+        textGeneratorForSelection(settings, instanceId) === undefined &&
+        resolveProjectProviderInstanceEnabled(settings, projectId, instanceId) &&
+        isTextGenerationTargetUsable(settings, providers, instanceId),
+      { defaultModelSelection: settings.defaultModelSelection },
+    ) ?? settings.textGenerationModelSelection
+  );
 }
 
-/** Transcript cleanup follows the text generation model unless its own usable model is set. */
+/** Transcript cleanup follows the auxiliary/text generation model unless its own usable model is set. */
 export function resolveSpeechPostProcessingModelSelection(
   settings: ServerSettings,
   providers?: ReadonlyArray<ServerProvider>,
@@ -171,7 +219,7 @@ export function resolveSpeechPostProcessingModelSelection(
     isModelSelectionProviderEnabled(settings, selection) &&
     isTextGenerationTargetUsable(settings, providers, selection.instanceId)
     ? selection
-    : settings.textGenerationModelSelection;
+    : resolveAuxiliaryModelSelection(settings, providers, null);
 }
 
 export interface PersistedServerObservabilitySettings {
@@ -407,6 +455,8 @@ export function applyServerSettingsPatch(
     sourceControlHosts: sourceControlHostsPatch,
     usagePriceOverrides: usagePriceOverridesPatch,
     usageModelAliases: usageModelAliasesPatch,
+    mcpServers: mcpServersPatch,
+    externalCodeMcp: externalCodeMcpPatch,
     // Entry replacement: deepMerge would keep keys the client meant to clear.
     projectSettingsOverrides: projectSettingsOverridesPatch,
     projectAgentBrowserAccessOverrides: _legacyBrowserAccess,
@@ -506,6 +556,14 @@ export function applyServerSettingsPatch(
     ...next,
     favorites,
     providerModelPreferences: nextModelPreferences,
+    ...(externalCodeMcpPatch === undefined
+      ? {}
+      : {
+          externalCodeMcp: {
+            ...current.externalCodeMcp,
+            ...externalCodeMcpPatch,
+          },
+        }),
     ...(worktreeCleanupPatch === undefined
       ? {}
       : {
@@ -642,6 +700,15 @@ export function applyServerSettingsPatch(
           ),
         }
       : {}),
+    // Each server is replaced whole: deepMerge would mix a stdio and an http
+    // transport, or keep a variable the client removed.
+    ...(mcpServersPatch !== undefined
+      ? { mcpServers: mergeSettingsEntries(current.mcpServers, mcpServersPatch) }
+      : {}),
+    ...(patch.disabledSkills !== undefined ? { disabledSkills: patch.disabledSkills } : {}),
+    ...(patch.auxiliaryModelSelection !== undefined
+      ? { auxiliaryModelSelection: patch.auxiliaryModelSelection }
+      : {}),
     ...(patch.sourceControlWriterModelSelection !== undefined
       ? { sourceControlWriterModelSelection: patch.sourceControlWriterModelSelection }
       : {}),
@@ -695,6 +762,64 @@ export function resolveModelPreferences(
   };
 }
 
+type ModelFavorite = ModelPreferences["favorites"][number];
+type FavoriteCatalog = ReadonlyArray<Pick<ServerProvider, "instanceId" | "models">>;
+
+// A provider's model list is replaced, never changed, so each list is indexed once.
+const slugsByModelName = new WeakMap<ServerProvider["models"], Map<string, string>>();
+
+/**
+ * The catalog slug of the row a saved favorite sits on. Older mobile builds saved a favorite
+ * under an alias of its model, such as Antigravity's default. An exact slug wins over an alias,
+ * and a model the instance does not list keeps its saved name.
+ */
+export function resolveModelFavoriteSlug(
+  providers: FavoriteCatalog,
+  favorite: ModelFavorite,
+): string {
+  const models = providers.find((provider) => provider.instanceId === favorite.provider)?.models;
+  if (!models) return favorite.model;
+  let slugs = slugsByModelName.get(models);
+  if (!slugs) {
+    slugs = new Map();
+    for (const model of models) {
+      for (const alias of model.aliases ?? []) {
+        if (!slugs.has(alias)) slugs.set(alias, model.slug);
+      }
+    }
+    for (const model of models) slugs.set(model.slug, model.slug);
+    slugsByModelName.set(models, slugs);
+  }
+  return slugs.get(favorite.model) ?? favorite.model;
+}
+
+/**
+ * The `setModelFavorites` changes that star or unstar the catalog row `row.model`. A star saves
+ * the slug. An unstar also names each saved alias of the row, because the server removes by exact
+ * model.
+ */
+export function modelFavoriteChanges(
+  providers: FavoriteCatalog,
+  favorites: ReadonlyArray<ModelFavorite>,
+  row: ModelFavorite,
+  favorite: boolean,
+): NonNullable<ServerSettingsPatch["setModelFavorites"]> {
+  const saved = favorite
+    ? []
+    : favorites
+        .filter(
+          (candidate) =>
+            candidate.provider === row.provider &&
+            resolveModelFavoriteSlug(providers, candidate) === row.model,
+        )
+        .map((candidate) => candidate.model);
+  return [...new Set([row.model, ...saved])].map((model) => ({
+    provider: row.provider,
+    model,
+    favorite,
+  }));
+}
+
 /** Empty legacy values do not claim ownership before another client can migrate its saved list. */
 export function modelPreferencesMigrationPatch(
   settings: Pick<ServerSettings, "favorites" | "providerModelPreferences">,
@@ -718,3 +843,64 @@ export function modelPreferencesMigrationPatch(
         },
       };
 }
+
+/**
+ * Picks the next healthy enabled provider target for manual 1-click error fallback.
+ * Prefers configured `providerFallbackChain`, falling back to any healthy alternate provider.
+ */
+export function selectManualFallbackTarget(input: {
+  readonly settings: Pick<
+    ServerSettings,
+    "providerFallbackChain" | "projectSettingsOverrides" | "providerInstances"
+  >;
+  readonly providers: ReadonlyArray<ServerProvider>;
+  readonly currentInstanceId: ProviderInstanceId;
+  readonly projectId: ProjectId | null;
+}): {
+  readonly selection: ModelSelection;
+  readonly label: string;
+  readonly fromChain: boolean;
+} | null {
+  const isProviderHealthy = (instanceId: ProviderInstanceId): ServerProvider | null => {
+    if (instanceId === input.currentInstanceId) return null;
+    if (!resolveProjectProviderInstanceEnabled(input.settings, input.projectId, instanceId)) {
+      return null;
+    }
+    const provider = input.providers.find((entry) => entry.instanceId === instanceId);
+    if (!provider || !provider.enabled || !provider.installed || !isProviderAvailable(provider)) {
+      return null;
+    }
+    return provider;
+  };
+
+  for (const candidate of input.settings.providerFallbackChain) {
+    const provider = isProviderHealthy(candidate.instanceId);
+    if (provider !== null) {
+      return {
+        selection: candidate,
+        label: provider.displayName ?? provider.driver,
+        fromChain: true,
+      };
+    }
+  }
+
+  for (const provider of input.providers) {
+    const healthy = isProviderHealthy(provider.instanceId);
+    if (healthy === null) continue;
+    const model =
+      healthy.models.find((entry) => entry.isDefault)?.slug ??
+      healthy.models[0]?.slug ??
+      DEFAULT_MODEL_BY_PROVIDER[healthy.driver];
+    if (!model) continue;
+    return {
+      selection: { instanceId: healthy.instanceId, model },
+      label: healthy.displayName ?? healthy.driver,
+      fromChain: false,
+    };
+  }
+
+  return null;
+}
+
+export const MANUAL_PROVIDER_FALLBACK_CONTINUATION_PROMPT =
+  "The previous provider failed. Continue the task from where it stopped.";

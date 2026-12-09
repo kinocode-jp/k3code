@@ -34,9 +34,9 @@ export function J3OpsSummaryBanner(props: {
   const fallbackEnabled = summary.fallbackEnabledCount > 0;
   const fallbackLabel = fallbackEnabled
     ? summary.fallbackChainMaxCount > 0
-      ? gt("Fallback ON ({count})", { count: summary.fallbackChainMaxCount })
-      : gt("Fallback ON")
-    : gt("Fallback OFF");
+      ? gt`Fallback ON (${{ count: summary.fallbackChainMaxCount }})`
+      : gt`Fallback ON`
+    : gt`Fallback OFF`;
 
   const hasActivity =
     summary.workingCount > 0 || summary.attentionCount > 0 || summary.failedCount > 0;
@@ -54,7 +54,7 @@ export function J3OpsSummaryBanner(props: {
                 type="monochrome"
               />
               <Text className="text-xs font-t3-medium text-foreground">
-                {gt("Working {count}", { count: summary.workingCount })}
+                {gt`Working ${{ count: summary.workingCount }}`}
               </Text>
             </View>
           ) : null}
@@ -68,7 +68,7 @@ export function J3OpsSummaryBanner(props: {
                 type="monochrome"
               />
               <Text className="text-xs font-t3-medium text-warning-foreground">
-                {gt("Needs you {count}", { count: summary.attentionCount })}
+                {gt`Needs you ${{ count: summary.attentionCount }}`}
               </Text>
             </View>
           ) : null}
@@ -82,7 +82,7 @@ export function J3OpsSummaryBanner(props: {
                 type="monochrome"
               />
               <Text className="text-xs font-t3-medium text-danger-foreground">
-                {gt("Failed {count}", { count: summary.failedCount })}
+                {gt`Failed ${{ count: summary.failedCount }}`}
               </Text>
             </View>
           ) : null}
@@ -95,14 +95,14 @@ export function J3OpsSummaryBanner(props: {
                 tintColorClassName="accent-foreground-muted"
                 type="monochrome"
               />
-              <Text className="text-xs text-foreground-muted">{gt("All threads idle")}</Text>
+              <Text className="text-xs text-foreground-muted">{gt`All threads idle`}</Text>
             </View>
           ) : null}
         </View>
 
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={gt("Open provider fallback settings")}
+          accessibilityLabel={gt`Open provider fallback settings`}
           onPress={() => openSettings(navigation, "SettingsThreads")}
           className={cn(
             "flex-row items-center gap-1 rounded-full px-2.5 py-1 active:opacity-75",

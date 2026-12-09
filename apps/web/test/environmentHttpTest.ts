@@ -4,6 +4,7 @@ import {
   EnvironmentAuthenticatedAuth,
   EnvironmentAuthenticatedPrincipal,
   EnvironmentHttpApi,
+  EnvironmentMcpOAuthTransportPolicy,
   EnvironmentVoiceBodyLimit,
   type AuthBrowserSessionRequest,
   type AuthBrowserSessionResult,
@@ -74,6 +75,7 @@ export async function installEnvironmentHttpTest(scenario: EnvironmentHttpTestSc
       Effect.provide([
         NodeHttpServer.layerHttpServices,
         Layer.succeed(EnvironmentVoiceBodyLimit, () => unexpectedEndpoint("voice")),
+        Layer.succeed(EnvironmentMcpOAuthTransportPolicy, (effect) => effect),
         HttpApiBuilder.group(EnvironmentHttpApi, "metadata", (handlers) =>
           handlers.handle(
             "descriptor",
@@ -110,7 +112,7 @@ export async function installEnvironmentHttpTest(scenario: EnvironmentHttpTestSc
                 calls.pairingCredential.push(payload);
                 return yield* (
                   scenario.pairingCredential?.(payload) ??
-                    unexpectedEndpoint("auth.pairingCredential")
+                  unexpectedEndpoint("auth.pairingCredential")
                 );
               }),
             )

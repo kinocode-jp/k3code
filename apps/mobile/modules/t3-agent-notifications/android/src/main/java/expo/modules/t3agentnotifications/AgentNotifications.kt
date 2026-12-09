@@ -17,6 +17,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ProcessLifecycleOwner
 import com.google.firebase.messaging.RemoteMessage
 import expo.modules.notifications.service.ExpoFirebaseMessagingService
+import java.security.MessageDigest
 
 class AgentMessagingService : ExpoFirebaseMessagingService() {
   override fun onMessageReceived(remoteMessage: RemoteMessage) {
@@ -33,7 +34,12 @@ class AgentMessagingService : ExpoFirebaseMessagingService() {
 
 class AgentActivityDismissReceiver : BroadcastReceiver() {
   override fun onReceive(context: Context, intent: Intent) {
-    AgentNotifications.dismiss(context)
+    val relayEnvironment = intent.getStringExtra(AgentNotifications.EXTRA_RELAY_ENVIRONMENT)
+    if (relayEnvironment != null) {
+      AgentNotifications.dismissRelay(context, relayEnvironment)
+    } else {
+      AgentNotifications.dismiss(context)
+    }
   }
 }
 
@@ -50,10 +56,22 @@ object AgentNotifications {
   private const val ALERT_CHANNEL = "agent-alerts"
   private const val ACTIVITY_TAG = "t3-agent-activity"
   private const val ALERT_TAG = "t3-agent-alert"
+  private const val ALERT_THREAD_TAG = "$ALERT_TAG-thread:"
   private const val ACTIVITY_ID = 73001
   private const val MAX_MESSAGE_AGE_MS = 10 * 60 * 1000L
   private const val RUNNING_LIFETIME_MS = 2 * 60 * 60 * 1000L
   private const val MAX_LIFETIME_MS = 24 * 60 * 60 * 1000L
+  private const val RELAY_STORE = "k3relay-activity"
+
+  /**
+   * 作業状況のカードの寿命。ホストは作業が続く間（承認待ちも含む）5 分ごとに送り直すので、
+   * 2 回届かなければ、ホストが落ちたかオフにしたとみなして消す。
+   */
+  internal const val RELAY_LIFETIME_MS = 15 * 60 * 1000L
+  internal const val RELAY_ACTIVITY_TAG = "k3relay-activity"
+  internal const val EXTRA_RELAY_ENVIRONMENT = "k3relayEnvironment"
+  private const val SETTINGS_PATH = "/settings/notifications"
+  private const val RELAY_OFF = "off"
 
   @Synchronized
   fun configure(
@@ -89,6 +107,7 @@ object AgentNotifications {
     val manager = manager(context)
     manager.activeNotifications.filter {
       it.tag == ACTIVITY_TAG || it.tag == ALERT_TAG ||
+        it.tag?.startsWith(ALERT_THREAD_TAG) == true ||
         it.tag?.startsWith("$ALERT_TAG-summary:") == true
     }
       .forEach { manager.cancel(it.tag, it.id) }
@@ -123,9 +142,12 @@ object AgentNotifications {
   fun receive(context: Context, data: Map<String, String>) {
     val prefs = context.getSharedPreferences(STORE, Context.MODE_PRIVATE)
     val updatedAt = data["updated_at"]?.toLongOrNull() ?: return
+    val deviceId = prefs.getString("deviceId", null)
+    val userId = prefs.getString("userId", null)
     val registered = prefs.getBoolean("enabled", false) &&
-      data["device_id"] == prefs.getString("deviceId", null) &&
-      data["user_id"] == prefs.getString("userId", null)
+      deviceId != null && userId != null &&
+      data["device_id"] == deviceId &&
+      data["user_hash"] == userHash(userId, deviceId)
     val fresh = System.currentTimeMillis() - updatedAt in -MAX_MESSAGE_AGE_MS..MAX_MESSAGE_AGE_MS
     if (registered && fresh && NotificationManagerCompat.from(context).areNotificationsEnabled()) {
       channels(context)
@@ -134,6 +156,11 @@ object AgentNotifications {
       updateActivity(context, prefs, data, updatedAt, alerted)
     }
   }
+
+  // The relay sends this hash instead of the account id, which FCM would see.
+  private fun userHash(userId: String, deviceId: String): String =
+    MessageDigest.getInstance("SHA-256").digest("$userId:$deviceId".toByteArray())
+      .joinToString("") { "%02x".format(it) }
 
   private fun showAlert(
     context: Context,
@@ -153,7 +180,8 @@ object AgentNotifications {
       )
       val visibleThread = threadOnScreen
       val onScreen = resumed && visibleThread != null && data["alert_path"] == visibleThread
-      if (!onScreen) {
+      val current = advanceThreadAlert(prefs, data)
+      if (!onScreen && current) {
         postAlert(context, scheme, data, alertId)
       }
       prefs.edit().remove("seenAlerts").putString(
@@ -161,7 +189,7 @@ object AgentNotifications {
         (seen.takeLast(63) + alertId).joinToString("\n")
       ).apply()
       // Android drops posts to a blocked channel, so that alert shows nothing.
-      return !onScreen && (
+      return !onScreen && current && (
         Build.VERSION.SDK_INT < 26 ||
           manager(context).getNotificationChannel(ALERT_CHANNEL)?.importance !=
           NotificationManager.IMPORTANCE_NONE
@@ -179,36 +207,70 @@ object AgentNotifications {
     val title = data["alert_title"].orEmpty().take(120)
     // Grouped alerts list up to five 120-character thread titles.
     val body = data["alert_body"].orEmpty().take(608)
-    val id = alertId.hashCode()
-    val group = data["alert_group"]?.takeIf { it.isNotBlank() } ?: ALERT_TAG
+    val threadGroup = data["alert_group"]?.takeIf { it.isNotBlank() }
+    // alert_id is unique per turn; keying on the thread makes its next alert replace this one.
+    // The tag carries the whole group, since distinct groups can share a String hash.
+    val tag = threadGroup?.let { "$ALERT_THREAD_TAG$it" } ?: ALERT_TAG
+    val id = if (threadGroup != null) 0 else alertId.hashCode()
+    val group = threadGroup ?: ALERT_TAG
     val notification = base(context, ALERT_CHANNEL)
       .setContentTitle(title).setContentText(body)
       .setStyle(NotificationCompat.BigTextStyle().bigText(body))
       .setAutoCancel(true)
       .setGroup(group)
-      .setContentIntent(contentIntent(context, scheme, data["alert_path"], id))
+      .setContentIntent(
+        contentIntent(context, scheme, data["alert_path"], (threadGroup ?: alertId).hashCode()),
+      )
       .build()
-    manager(context).notify(ALERT_TAG, id, notification)
+    manager(context).notify(tag, id, notification)
+    postGroupSummary(context, scheme, group, data)
+  }
+
+  // updated_at is when the relay read the thread's current state, so unlike the turn's own
+  // time it never moves backward: a push stamped earlier than the thread's last alert is late.
+  private fun advanceThreadAlert(prefs: SharedPreferences, data: Map<String, String>): Boolean {
+    val group = data["alert_group"]?.takeIf { it.isNotBlank() }
+    val at = data["updated_at"]?.toLongOrNull()
+    if (group == null || at == null) return true
+    val times = prefs.getString("threadAlertTimes", null)?.lines().orEmpty()
+      .mapNotNull { line ->
+        val parts = line.split('\t', limit = 2)
+        parts.getOrNull(1)?.let { key -> parts[0].toLongOrNull()?.let { key to it } }
+      }
+      .toMap()
+    val late = at < (times[group] ?: Long.MIN_VALUE)
+    if (!late) {
+      val kept = (times - group).entries.toList().takeLast(63).map { "${it.value}\t${it.key}" }
+      prefs.edit().putString("threadAlertTimes", (kept + "$at\t$group").joinToString("\n")).apply()
+    }
+    return !late
+  }
+
+  private fun postGroupSummary(
+    context: Context,
+    scheme: String,
+    group: String,
+    data: Map<String, String>
+  ) {
     val children = manager(context).activeNotifications.filter {
       it.tag == ALERT_TAG && it.notification.group == group
     }
-    if (children.size > 1) {
-      val style = NotificationCompat.InboxStyle()
-      children.forEach {
-        style.addLine(it.notification.extras.getCharSequence(android.app.Notification.EXTRA_TEXT))
-      }
-      val summary = base(context, ALERT_CHANNEL)
-        .setContentTitle(title)
-        .setContentText(body)
-        .setStyle(style)
-        .setGroup(group)
-        .setGroupSummary(true)
-        .setSilent(true)
-        .setAutoCancel(true)
-        .setContentIntent(contentIntent(context, scheme, data["alert_path"], 0))
-        .build()
-      manager(context).notify("$ALERT_TAG-summary:$group", 0, summary)
+    if (children.size <= 1) return
+    val style = NotificationCompat.InboxStyle()
+    children.forEach {
+      style.addLine(it.notification.extras.getCharSequence(android.app.Notification.EXTRA_TEXT))
     }
+    val summary = base(context, ALERT_CHANNEL)
+      .setContentTitle(data["alert_title"].orEmpty().take(120))
+      .setContentText(data["alert_body"].orEmpty().take(608))
+      .setStyle(style)
+      .setGroup(group)
+      .setGroupSummary(true)
+      .setSilent(true)
+      .setAutoCancel(true)
+      .setContentIntent(contentIntent(context, scheme, data["alert_path"], 0))
+      .build()
+    manager(context).notify("$ALERT_TAG-summary:$group", 0, summary)
   }
 
   /**
@@ -285,21 +347,29 @@ object AgentNotifications {
     }
   }
 
+  // T3 Connect と K3 Relay の両方のカードを 1 か所で描くため、引数と分岐が多い。
+  @Suppress("LongParameterList", "CyclomaticComplexMethod")
   private fun showActivity(
     context: Context,
     scheme: String,
     data: Map<String, String>,
     active: Boolean,
-    remainingMs: Long
+    remainingMs: Long,
+    tag: String = ACTIVITY_TAG,
+    id: Int = ACTIVITY_ID,
+    relayEnvironment: String? = null,
+    relayText: RelayActivityText.Strings? = null
   ) {
     val dismissIntent = PendingIntent.getBroadcast(
       context,
-      ACTIVITY_ID,
-      Intent(context, AgentActivityDismissReceiver::class.java),
+      id,
+      Intent(context, AgentActivityDismissReceiver::class.java).apply {
+        if (relayEnvironment != null) putExtra(EXTRA_RELAY_ENVIRONMENT, relayEnvironment)
+      },
       PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
     )
     val presentation = ActivityPresentation(data, active)
-    val openThread = contentIntent(context, scheme, data["activity_path"], ACTIVITY_ID)
+    val openThread = contentIntent(context, scheme, data["activity_path"], id)
     // Retained results still need Android's ongoing flag to remain promoted.
     val ongoing = active || Build.VERSION.SDK_INT >= 36
     val builder = base(context, ACTIVITY_CHANNEL)
@@ -312,11 +382,14 @@ object AgentNotifications {
       .setContentIntent(openThread)
       .setDeleteIntent(dismissIntent)
     presentation.applyTo(builder, context)
-    val action = presentation.action
+    val action = presentation.action?.let { relayText?.open ?: it }
     if (action != null && openThread != null) builder.addAction(0, action, openThread)
-    if (ongoing) builder.addAction(0, "Dismiss", dismissIntent)
-    manager(context).notify(ACTIVITY_TAG, ACTIVITY_ID, builder.build())
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+    if (ongoing) builder.addAction(0, relayText?.dismiss ?: "Dismiss", dismissIntent)
+    // 作業状況の設定（端末ごとの切り替え）へ、カードから直接行けるようにする。
+    val settings = if (relayText != null) settingsIntent(context, scheme, id) else null
+    if (settings != null) builder.addAction(0, relayText!!.settings, settings)
+    manager(context).notify(tag, id, builder.build())
+    if (relayEnvironment == null && Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
       // Notification timeouts were added in API 26. One inexact alarm also
       // expires cards on Android 7, including when the app process has exited.
       // No exact-alarm permission, foreground service or periodic work needed.
@@ -342,6 +415,124 @@ object AgentNotifications {
       context.getSystemService(AlarmManager::class.java).cancel(expiryIntent(context))
       context.getSharedPreferences(STORE, Context.MODE_PRIVATE).edit().remove("expiresAt").apply()
     }
+  }
+
+  // ── K3 Relay の作業状況（種類 `activity`）。ホストごとに 1 枚 ──
+
+  private fun relayPrefs(context: Context) =
+    context.getSharedPreferences(RELAY_STORE, Context.MODE_PRIVATE)
+
+  internal fun relayActivityId(environmentId: String) = environmentId.hashCode()
+
+  /**
+   * 封筒で届いた作業状況を、ホストごとの常時表示の通知に描く。作業がなくなったら消す。
+   * 古い順に届いたものは捨て、閉じられたカードは、次に作業が始まるまで出さない。
+   */
+  @Synchronized
+  @Suppress("ReturnCount") // 古い・閉じられた・オフなど、描かない理由ごとに抜ける。
+  fun showRelayActivity(
+    context: Context,
+    scheme: String,
+    opened: RelayNotify.Opened,
+    now: Long = System.currentTimeMillis()
+  ) {
+    val activity = opened.activity ?: return
+    val env = opened.environmentId
+    val prefs = relayPrefs(context)
+    // 端末で作業状況をオフにした。ホストが変更を知るまでに届いたものは描かない。
+    if (prefs.getBoolean(RELAY_OFF, false)) return
+    if (opened.sentAt < prefs.getLong("ts:$env", 0)) return
+    val wasBusy = prefs.getBoolean("busy:$env", false)
+    val busy = activity.active > 0 || activity.attention > 0
+    prefs.edit().putLong("ts:$env", opened.sentAt).putBoolean("busy:$env", busy).apply()
+    val id = relayActivityId(env)
+    val remainingMs = (opened.sentAt + RELAY_LIFETIME_MS - now).coerceAtMost(RELAY_LIFETIME_MS)
+    if (!busy) {
+      prefs.edit().remove("dismissed:$env").apply()
+      manager(context).cancel(RELAY_ACTIVITY_TAG, id)
+      return
+    }
+    // 遅れて届いた古い状態では、カードを出し直さない。
+    if (remainingMs <= 0 || now - opened.sentAt > MAX_MESSAGE_AGE_MS) return
+    if (!wasBusy) prefs.edit().remove("dismissed:$env").apply()
+    if (prefs.getBoolean("dismissed:$env", false)) return
+    channels(context)
+    val text = RelayActivityText.current()
+    showActivity(
+      context,
+      scheme,
+      relayActivityData(opened, activity, text),
+      true,
+      remainingMs,
+      RELAY_ACTIVITY_TAG,
+      id,
+      env,
+      text
+    )
+  }
+
+  /**
+   * 端末で作業状況を切り替えたとき。オフなら、ホストからの最後の状態を待たずにすべてのカードを消し、
+   * ホストが変更を知るまでに届いたものも描かない。
+   */
+  @Synchronized
+  fun setRelayActivityEnabled(context: Context, enabled: Boolean) {
+    val prefs = relayPrefs(context)
+    if (enabled) {
+      prefs.edit().remove(RELAY_OFF).apply()
+      return
+    }
+    prefs.edit().clear().putBoolean(RELAY_OFF, true).apply()
+    val manager = manager(context)
+    manager.activeNotifications.filter { it.tag == RELAY_ACTIVITY_TAG }
+      .forEach { manager.cancel(it.tag, it.id) }
+  }
+
+  @Synchronized
+  fun dismissRelay(context: Context, environmentId: String) {
+    relayPrefs(context).edit().putBoolean("dismissed:$environmentId", true).apply()
+    manager(context).cancel(RELAY_ACTIVITY_TAG, relayActivityId(environmentId))
+  }
+
+  /** ActivityPresentation が読む形に直す。行の題名は封筒に無いので、見出しと本文で表す。 */
+  internal fun relayActivityData(
+    opened: RelayNotify.Opened,
+    activity: RelayNotify.RelayActivity,
+    text: RelayActivityText.Strings = RelayActivityText.current()
+  ): Map<String, String> {
+    val phase = activity.phases.firstOrNull()
+      ?: if (activity.attention > 0) "waiting_for_approval" else "running"
+    val body = listOfNotNull(
+      when {
+        activity.attention == 1 -> text.needsYouOne
+        activity.attention > 1 -> text.needYou.format(activity.attention)
+        else -> null
+      },
+      if (activity.active > 0) text.working.format(activity.active) else null
+    ).joinToString(" · ")
+    return buildMap {
+      put("activity_title", opened.hostLabel?.takeIf { it.isNotBlank() } ?: "K3 Code")
+      put("activity_body", body)
+      put("activity_phase", phase)
+      put("activity_active_count", activity.active.toString())
+      put("activity_attention_count", activity.attention.toString())
+      opened.threadId?.let {
+        put("activity_path", "/threads/${Uri.encode(opened.environmentId)}/${Uri.encode(it)}")
+      }
+    }
+  }
+
+  private fun settingsIntent(context: Context, scheme: String, id: Int): PendingIntent? {
+    val intent = context.packageManager.getLaunchIntentForPackage(context.packageName)
+      ?: return null
+    intent.setAction(Intent.ACTION_VIEW).setData(Uri.parse("$scheme:/$SETTINGS_PATH"))
+      .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+    return PendingIntent.getActivity(
+      context,
+      id xor 0x5e771e5,
+      intent,
+      PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+    )
   }
 
   private fun manager(context: Context) = context.getSystemService(NotificationManager::class.java)

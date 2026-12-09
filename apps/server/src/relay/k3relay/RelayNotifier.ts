@@ -11,13 +11,16 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as PubSub from "effect/PubSub";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
+import * as Stream from "effect/Stream";
 import { HttpClient, HttpClientRequest } from "effect/http";
 
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import {
+  type NotifyActivity,
   type NotifyKind,
   newNotifyId,
   notifyKeyId,
@@ -105,13 +108,22 @@ export class RelayNotifier extends Context.Service<
     readonly registeredDeviceIds: Effect.Effect<ReadonlySet<string>>;
     /** Seals one notification for every active device that wants this kind, and sends them. */
     readonly notify: (input: {
-      readonly kind: Exclude<NotifyKind, "test" | "device">;
+      readonly kind: Exclude<NotifyKind, "test" | "device" | "activity">;
       readonly threadId: string;
       /** The thread's project, so a device that keeps it quiet is not told a run finished. */
       readonly projectId?: string;
     }) => Effect.Effect<ReadonlyArray<RelayNotifyDelivery>>;
     /** Tells every active, registered device that a device joined by introduction. */
     readonly notifyIntroduction: Effect.Effect<ReadonlyArray<RelayNotifyDelivery>>;
+    /** 作業状況を望む、登録済みの端末。ホストで通知が切られていれば空。 */
+    readonly activityDeviceIds: Effect.Effect<ReadonlyArray<string>>;
+    /** 作業状況を望んで登録した端末の ID。RelayActivityWatcher が、すぐに今の状態を送る。 */
+    readonly activityRegistrations: Stream.Stream<string>;
+    /** 作業状況の集約を 1 台に送る。間引きは呼ぶ側（RelayActivityWatcher）が受け持つ。 */
+    readonly sendActivity: (
+      deviceId: string,
+      input: { readonly threadId: string | undefined; readonly activity: NotifyActivity },
+    ) => Effect.Effect<RelayNotifyDelivery>;
     /** A test notification to the asking device only. */
     readonly sendTest: (deviceId: string) => Effect.Effect<RelayNotifyDelivery, RelayNotifyError>;
   }
@@ -133,6 +145,7 @@ const make = Effect.gen(function* () {
   const filePath = path.join(relayStateDirectory(config.stateDir, path), "notify.json");
   const lock = yield* Semaphore.make(1);
   const lastTest = new Map<string, number>();
+  const activityRegistrations = yield* PubSub.unbounded<string>();
 
   const load = Effect.gen(function* () {
     if (!(yield* fs.exists(filePath))) return new Map<string, RegisteredDevice>();
@@ -201,6 +214,7 @@ const make = Effect.gen(function* () {
         return save;
       }),
     );
+    if (next.kinds.activity) yield* PubSub.publish(activityRegistrations, deviceId);
     return yield* statusOf(next);
   });
 
@@ -215,6 +229,7 @@ const make = Effect.gen(function* () {
     kind: NotifyKind,
     threadId: string | undefined,
     projectId: string | undefined,
+    activity?: NotifyActivity,
   ) {
     const settings = yield* settingsService.getSettings.pipe(Effect.orElseSucceed(() => null));
     if (settings === null || !policyAllowed || !settings.relay.enabled) {
@@ -246,6 +261,7 @@ const make = Effect.gen(function* () {
             kind,
             env: environmentId,
             ...(threadId === undefined ? {} : { thread: threadId }),
+            ...(activity === undefined ? {} : { activity }),
           },
         }),
       catch: () => "seal-failed" as const,
@@ -286,7 +302,7 @@ const make = Effect.gen(function* () {
   const environmentId = yield* environment.getEnvironmentId;
 
   const broadcast = Effect.fn("RelayNotifier.broadcast")(function* (
-    kind: Exclude<NotifyKind, "test">,
+    kind: Exclude<NotifyKind, "test" | "activity">,
     threadId: string | undefined,
     projectId: string | undefined,
   ) {
@@ -325,6 +341,18 @@ const make = Effect.gen(function* () {
     registeredDeviceIds: Effect.sync(() => new Set(devices.keys())),
     notify,
     notifyIntroduction: broadcast("device", undefined, undefined),
+    activityDeviceIds: Effect.gen(function* () {
+      if (!(yield* hostEnabled)) return [];
+      return [...devices.values()]
+        .filter((device) => device.kinds.activity)
+        .map((device) => device.deviceId);
+    }),
+    activityRegistrations: Stream.fromPubSub(activityRegistrations),
+    sendActivity: Effect.fn("RelayNotifier.sendActivity")(function* (deviceId, input) {
+      const device = devices.get(deviceId);
+      if (device === undefined) return "not-registered" as const;
+      return yield* deliver(device, "activity", input.threadId, undefined, input.activity);
+    }),
     sendTest,
   });
 });

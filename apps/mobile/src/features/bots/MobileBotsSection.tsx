@@ -154,7 +154,7 @@ export function MobileBotsSection(props: {
         </Text>
         {threadActivity !== null ? (
           <View
-            accessibilityLabel={threadActivity === "waiting" ? gt("Waiting") : gt("Working")}
+            accessibilityLabel={threadActivity === "waiting" ? gt`Waiting` : gt`Working`}
             className={cn(
               "h-1.5 w-1.5 rounded-full",
               threadActivity === "waiting" ? "bg-warning" : "bg-info",
@@ -186,7 +186,7 @@ export function MobileBotsSection(props: {
           type="monochrome"
         />
         <Text className="flex-1 text-xs font-semibold uppercase tracking-wide text-foreground-muted">
-          {gt("Bots")}
+          {gt`Bots`}
         </Text>
         <Text className="text-xs text-foreground-muted">{bots.length}</Text>
       </Pressable>
@@ -218,7 +218,7 @@ export function MobileBotsSection(props: {
                 >
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel={gt("Open {name}", { name: bot.name })}
+                    accessibilityLabel={gt`Open ${{ name: bot.name }}`}
                     onPress={() => openThreadById(bot.homeThreadId)}
                     className="min-w-0 flex-1 flex-row items-center gap-2.5 px-2.5 py-2 active:opacity-70"
                   >
@@ -233,7 +233,7 @@ export function MobileBotsSection(props: {
                     </View>
                     {activity !== null ? (
                       <View
-                        accessibilityLabel={activity === "waiting" ? gt("Waiting") : gt("Working")}
+                        accessibilityLabel={activity === "waiting" ? gt`Waiting` : gt`Working`}
                         className={cn(
                           "h-2 w-2 rounded-full",
                           activity === "waiting" ? "bg-warning" : "bg-info",
@@ -243,7 +243,7 @@ export function MobileBotsSection(props: {
                   </Pressable>
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel={gt("Bot settings")}
+                    accessibilityLabel={gt`Bot settings`}
                     onPress={() =>
                       navigation.navigate("SettingsBot", { environmentId, botId: bot.id })
                     }
@@ -273,7 +273,7 @@ export function MobileBotsSection(props: {
                         type="monochrome"
                       />
                       <Text className="text-xs text-foreground-muted">
-                        {gt("Settled", { $context: "thread list section" })} {settledOthers.length}
+                        {gt({ context: "thread list section" })`Settled`} {settledOthers.length}
                       </Text>
                     </Pressable>
                     {visibleSettledOthers.map((thread) => renderChildThread(bot, thread))}

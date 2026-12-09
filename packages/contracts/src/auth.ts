@@ -8,7 +8,7 @@ import {
   ClientWebDeployment,
   TrimmedNonEmptyString,
 } from "./baseSchemas.ts";
-import { RuntimeMode } from "./providerPolicy.ts";
+import { isRuntimeModeAbove, RuntimeMode } from "./providerPolicy.ts";
 
 export const ServerAuthPolicy = Schema.Literals([
   "desktop-managed-local",
@@ -276,6 +276,18 @@ export const AuthMcpClientAccess = Schema.Literals([
 ]);
 export type AuthMcpClientAccess = typeof AuthMcpClientAccess.Type;
 
+export const isMcpClientAccessAllowed = (
+  access: AuthMcpClientAccess,
+  ceiling: RuntimeMode | undefined,
+): boolean => access === "read-only" || !isRuntimeModeAbove(access, ceiling);
+
+export const allowedMcpClientAccess = (
+  ceiling: RuntimeMode | undefined,
+): ReadonlyArray<AuthMcpClientAccess> =>
+  ceiling === undefined
+    ? AuthMcpClientAccess.literals
+    : AuthMcpClientAccess.literals.filter((access) => isMcpClientAccessAllowed(access, ceiling));
+
 /** The scopes an agent session gets for an access level, and a pairing code must carry. */
 export const mcpClientScopes = (access: AuthMcpClientAccess): ReadonlyArray<AuthGrantScope> =>
   access === "read-only"
@@ -536,6 +548,8 @@ export const AuthSessionState = Schema.Struct({
   scopes: Schema.optionalKey(AuthEnvironmentScopes),
   permissions: authScopeResponseFields.permissions,
   sessionMethod: Schema.optionalKey(ServerAuthSessionMethod),
+  /** This client's own session, so it can tell what it did from what another client did. */
+  sessionId: Schema.optionalKey(AuthSessionId),
   expiresAt: Schema.optionalKey(Schema.DateTimeUtc),
 });
 export type AuthSessionState = typeof AuthSessionState.Type;

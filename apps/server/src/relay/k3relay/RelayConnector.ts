@@ -16,6 +16,8 @@ import {
   type K3RelayConnectionStatus,
   type K3RelayDevice,
   K3RelayError,
+  type K3RelayHookIngress,
+  type K3RelayMcpIngress,
   type K3RelayHostState,
   type K3RelayPairingOffer,
   type K3RelayPairingState,
@@ -109,12 +111,14 @@ import {
 } from "@t3tools/shared/socketE2ee";
 
 import * as EnvironmentAuth from "../../auth/EnvironmentAuth.ts";
+import * as GuestShareService from "../../guest/GuestShareService.ts";
 import * as ServerE2eeIdentity from "../../auth/ServerE2eeIdentity.ts";
 import * as ServerConfig from "../../config.ts";
 import * as ManagedLimits from "../../policy/managedLimits.ts";
 import * as ManagedPolicy from "../../policy/ManagedPolicy.ts";
 import * as ServerActivation from "../../serverActivation.ts";
 import * as ServerSettingsService from "../../serverSettings.ts";
+import * as WebhookDelivery from "../../scheduledTasks/webhookDelivery.ts";
 import {
   type RelayEndpoints,
   forgetRegistration,
@@ -124,13 +128,33 @@ import {
   relayEndpoints,
   signWithHostSeed,
 } from "./hostRegistration.ts";
-import { captureRelayRouter, makeRelayMuxHandler, type RelayLocalRoute } from "./RelayBridge.ts";
+import {
+  captureRelayRouter,
+  makeGuestRelayMuxHandler,
+  makeRelayMuxHandler,
+  type RelayLocalRoute,
+} from "./RelayBridge.ts";
+import * as K3RelayHookOrigin from "./K3RelayHookOrigin.ts";
 import * as RelayAccount from "./RelayAccount.ts";
 import * as RelayDeviceLedger from "./RelayDeviceLedger.ts";
 import { relayStateDirectory } from "./RelayDeviceLedger.ts";
 import * as RelayNotifier from "./RelayNotifier.ts";
 import { makeGrantOutbox } from "./grantOutbox.ts";
 import { forgetRelayHandlesOf } from "./relayHandles.ts";
+import {
+  HOOK_SOCKET_MAX_PAYLOAD,
+  hookIngressKey,
+  loadHookSalt,
+  relaySupportsHooks,
+  serveHookSocket,
+} from "./RelayHookIngress.ts";
+import {
+  MCP_SOCKET_MAX_PAYLOAD,
+  loadMcpSalt,
+  mcpIngressKey,
+  relaySupportsMcp,
+  serveMcpSocket,
+} from "./RelayMcpIngress.ts";
 import { openRelayWebSocket } from "./relaySockets.ts";
 
 /** An E2E record is at most one 16 KiB fragment plus framing; control frames are small JSON. */
@@ -142,12 +166,23 @@ const PAIRING_CLAIM_TIMEOUT = "60 seconds";
 /** How long the introducer's claim request waits for the new device before answering `open`. */
 const INTRODUCTION_CLAIM_WAIT = "20 seconds";
 const CONTROL_READY_TIMEOUT = "15 seconds";
+/** リレーは 10 秒で 504 を返す。それより少し長く待てば十分。 */
+const HOOK_SESSION_TIMEOUT = "15 seconds";
+/** リレーの受け口の対応を確かめられなかったとき、もう一度確かめるまでの間。 */
+const HOOK_SUPPORT_RETRY = "30 seconds";
+/** 外部 MCP セッションの上限（リレーの 15 分より少し長く待つ）。 */
+const MCP_SESSION_TIMEOUT = "16 minutes";
 const BACKOFF_BASE_MS = 1_000;
 const BACKOFF_MAX_MS = 60_000;
 const BOOTSTRAP_MIN_INTERVAL_MS = 5_000;
 const SESSION_ID_PATTERN = /^[0-9a-f]{32}$/u;
 const DATA_TOKEN_PATTERN = /^[A-Za-z0-9_-]{22}$/u;
 const LABEL_HOST_CONTROL = "k3relay-v1/host-control";
+/**
+ * ゲストのリンク 1 本が同時に張れる接続の数。普段の端末の上限とは別に数える。開き直しや
+ * 二つ目のタブの分だけ余裕を見る。
+ */
+const GUEST_SESSIONS_PER_SHARE = 2;
 
 /** Relay close codes (infra/k3-relay README). */
 const CLOSE_UNAUTHORIZED = 4401;
@@ -380,6 +415,9 @@ const make = Effect.gen(function* () {
   const ledger = yield* RelayDeviceLedger.RelayDeviceLedger;
   const account = yield* RelayAccount.RelayAccount;
   const notifier = yield* RelayNotifier.RelayNotifier;
+  const hookOrigin = yield* K3RelayHookOrigin.K3RelayHookOrigin;
+  const webhookDelivery = yield* WebhookDelivery.WebhookDelivery;
+  const guestShares = yield* GuestShareService.GuestShareService;
   const http = yield* HttpClient.HttpClient;
   const services = yield* Effect.context<
     Aead.Aead | SecureRandom.SecureRandom | FileSystem.FileSystem | Path.Path
@@ -403,6 +441,9 @@ const make = Effect.gen(function* () {
   });
   const sessions = new Map<string, LiveSession>();
   let activeSessions = 0;
+  /** ゲストのリンクの接続。端末の一覧や上限には数えない。 */
+  const guestSessions = new Map<string, LiveSession>();
+  const guestSessionCounts = new Map<string, number>();
   let controlWriter: ((frame: object) => Effect.Effect<void, Socket.SocketError>) | undefined;
   let endpoints: RelayEndpoints | undefined;
 
@@ -426,6 +467,48 @@ const make = Effect.gen(function* () {
 
   const currentSettings = settingsService.getSettings.pipe(Effect.orDie);
 
+  // ── Webhook の受け口（infra/k3-relay/docs/WEBHOOKS.md）────────────────────
+  const hooksLock = yield* Semaphore.make(1);
+  /** この接続のリレーが受け口を持つか。接続ごとに確かめ直す。undefined は未確認。 */
+  let hooksSupported: boolean | undefined;
+  // 接続が切れるとリレーは登録を忘れるので、つなぎ直すたびに送り直す。
+  let hooksOpen = false;
+  let hookBaseUrl: string | null = null;
+  /** 対応の確認は control の処理と分けて動かす（遅いリレーで control を止めない）。 */
+  let hookProbe: Fiber.Fiber<void> | undefined;
+  const wantsHooks = (settings: ServerSettings) =>
+    policyAllowed && settings.relay.enabled && settings.relay.webhooks;
+  const hookIngressView = (settings: ServerSettings): K3RelayHookIngress => {
+    if (!wantsHooks(settings)) return { status: "off", baseUrl: null };
+    if (settings.remoteTransportPolicy !== "any")
+      return { status: "transport-policy", baseUrl: null };
+    if (hooksSupported === false) return { status: "unsupported", baseUrl: null };
+    return { status: hooksOpen ? "open" : "waiting", baseUrl: hookBaseUrl };
+  };
+
+  // ── 外部 MCP（/m/<key>/mcp + OAuth 2.1）の受け口 ────────────────────────────
+  const mcpLock = yield* Semaphore.make(1);
+  let mcpSupported: boolean | undefined;
+  let mcpOpen = false;
+  let mcpBaseUrl: string | null = null;
+  let mcpProbe: Fiber.Fiber<void> | undefined;
+  const activeMcpFibers = new Set<Fiber.Fiber<void>>();
+  const interruptActiveMcpFibers = Effect.suspend(() =>
+    Effect.forEach([...activeMcpFibers], (fiber) => Fiber.interrupt(fiber), { discard: true }),
+  );
+  const wantsMcp = (settings: ServerSettings) =>
+    policyAllowed && settings.relay.enabled && settings.relay.mcp;
+  const mcpIngressView = (settings: ServerSettings): K3RelayMcpIngress => {
+    if (!wantsMcp(settings)) return { status: "off", mcpUrl: null };
+    if (settings.remoteTransportPolicy !== "any")
+      return { status: "transport-policy", mcpUrl: null };
+    if (mcpSupported === false) return { status: "unsupported", mcpUrl: null };
+    return {
+      status: mcpOpen ? "open" : "waiting",
+      mcpUrl: mcpBaseUrl === null ? null : `${mcpBaseUrl}/mcp`,
+    };
+  };
+
   const buildState = Effect.gen(function* () {
     const settings = yield* currentSettings;
     const view = yield* Ref.get(connection);
@@ -447,6 +530,10 @@ const make = Effect.gen(function* () {
       reachableWhenNetworkAccessOff: policyAllowed && settings.relay.enabled,
       requireApproval: approvalRequired(yield* account.approvalPolicy),
       notifications: settings.relay.notifications,
+      webhooks: settings.relay.webhooks,
+      hookIngress: hookIngressView(settings),
+      mcp: settings.relay.mcp,
+      mcpIngress: mcpIngressView(settings),
       pairing: pairingView(pairing, pendingApproval),
       introduction: introductionView(introduction),
       devices: devices.map((device) => toDevice(device, live, notified)),
@@ -478,6 +565,28 @@ const make = Effect.gen(function* () {
     );
 
   /**
+   * 署名した取り消しを control で送る。control が切れている間は HTTP で送る。リレーの記録は
+   * 助言で、ホストはその端末をすでに断っている。
+   */
+  const sendRevocation = (
+    hostId: string,
+    revocation: { readonly deviceId: string; readonly issuedAt: number; readonly sig: string },
+  ) =>
+    Effect.suspend(() => {
+      if (controlWriter !== undefined) {
+        return Effect.ignore(controlWriter({ type: "revoke", ...revocation }));
+      }
+      if (endpoints === undefined) return Effect.void;
+      return http
+        .execute(
+          HttpClientRequest.post(`${endpoints.http}/v1/grants/revoke`).pipe(
+            HttpClientRequest.bodyJsonUnsafe({ hostId, ...revocation }),
+          ),
+        )
+        .pipe(Effect.ignore);
+    });
+
+  /**
    * The relay admits anonymous pairing connections while its window is open. QR pairing and an
    * introduction each need it until their claim arrives, so it stays open while either does.
    */
@@ -499,6 +608,135 @@ const make = Effect.gen(function* () {
   const hostKeys = identity.getKeypair.pipe(
     Effect.map((keypair) => ({ ...keypair, hostId: relayHostId(keypair.publicKey) })),
   );
+
+  const setHookBaseUrl = (baseUrl: string | null) =>
+    Effect.suspend(() => {
+      hookBaseUrl = baseUrl;
+      return hookOrigin.set(baseUrl);
+    });
+
+  /**
+   * 受け口を設定に合わせる。中身がリレーに見えるので、`private-e2ee-only` のときは開かない。
+   * リレーは未知の control の `type` で control を閉じるため、`/.well-known/k3-relay` で
+   * 対応を確かめてから `hooks-open` を送る。
+   */
+  const syncHooks = hooksLock.withPermit(
+    Effect.gen(function* () {
+      const settings = yield* currentSettings;
+      if (!wantsHooks(settings) || settings.remoteTransportPolicy !== "any") {
+        yield* stopHookProbe;
+        if (hooksOpen) yield* sendControl({ type: "hooks-close" });
+        hooksOpen = false;
+        yield* setHookBaseUrl(null);
+        return;
+      }
+      const writer = controlWriter;
+      const endpoint = endpoints;
+      if (writer === undefined || endpoint === undefined || hooksOpen) return;
+      if (hooksSupported === undefined) {
+        if (hookProbe === undefined) {
+          hookProbe = yield* Effect.forkIn(probeHookSupport(endpoint), layerScope);
+        }
+        return;
+      }
+      if (hooksSupported !== true) {
+        yield* setHookBaseUrl(null);
+        return;
+      }
+      const keys = yield* hostKeys;
+      const salt = yield* withServices(loadHookSalt(directory));
+      yield* writer({ type: "hooks-open", salt: encodeBase64url(salt) });
+      hooksOpen = true;
+      yield* setHookBaseUrl(`${endpoint.http}/h/${hookIngressKey(keys.publicKey, salt)}`);
+    }).pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning("Could not open the K3 relay webhook ingress", cause),
+      ),
+      Effect.andThen(Effect.suspend(() => publish)),
+    ),
+  );
+
+  /** 確かめられるまで、間をあけて確かめ直す。分かったら受け口を設定に合わせる。 */
+  const probeHookSupport: (endpoint: RelayEndpoints) => Effect.Effect<void> = Effect.fn(
+    "RelayConnector.probeHookSupport",
+  )(function* (endpoint: RelayEndpoints) {
+    while (true) {
+      const supported = yield* relaySupportsHooks(endpoint).pipe(
+        Effect.provideService(HttpClient.HttpClient, http),
+      );
+      if (supported !== undefined) {
+        hooksSupported = supported;
+        hookProbe = undefined;
+        return yield* syncHooks;
+      }
+      yield* Effect.sleep(HOOK_SUPPORT_RETRY);
+    }
+  });
+
+  const stopHookProbe = Effect.suspend(() => {
+    const probe = hookProbe;
+    hookProbe = undefined;
+    return probe === undefined ? Effect.void : Fiber.interrupt(probe);
+  });
+
+  const syncMcp = mcpLock.withPermit(
+    Effect.gen(function* () {
+      const settings = yield* currentSettings;
+      if (!wantsMcp(settings) || settings.remoteTransportPolicy !== "any") {
+        yield* stopMcpProbe;
+        if (mcpOpen) yield* sendControl({ type: "mcp-close" });
+        mcpOpen = false;
+        mcpBaseUrl = null;
+        yield* interruptActiveMcpFibers;
+        return;
+      }
+      const writer = controlWriter;
+      const endpoint = endpoints;
+      if (writer === undefined || endpoint === undefined || mcpOpen) return;
+      if (mcpSupported === undefined) {
+        if (mcpProbe === undefined) {
+          mcpProbe = yield* Effect.forkIn(probeMcpSupport(endpoint), layerScope);
+        }
+        return;
+      }
+      if (mcpSupported !== true) {
+        mcpBaseUrl = null;
+        return;
+      }
+      const keys = yield* hostKeys;
+      const salt = yield* withServices(loadMcpSalt(directory));
+      yield* writer({ type: "mcp-open", salt: encodeBase64url(salt) });
+      mcpOpen = true;
+      mcpBaseUrl = `${endpoint.http}/m/${mcpIngressKey(keys.publicKey, salt)}`;
+    }).pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning("Could not open the K3 relay MCP ingress", cause),
+      ),
+      Effect.andThen(Effect.suspend(() => publish)),
+    ),
+  );
+
+  const probeMcpSupport: (endpoint: RelayEndpoints) => Effect.Effect<void> = Effect.fn(
+    "RelayConnector.probeMcpSupport",
+  )(function* (endpoint: RelayEndpoints) {
+    while (true) {
+      const supported = yield* relaySupportsMcp(endpoint).pipe(
+        Effect.provideService(HttpClient.HttpClient, http),
+      );
+      if (supported !== undefined) {
+        mcpSupported = supported;
+        mcpProbe = undefined;
+        return yield* syncMcp;
+      }
+      yield* Effect.sleep(HOOK_SUPPORT_RETRY);
+    }
+  });
+
+  const stopMcpProbe = Effect.suspend(() => {
+    const probe = mcpProbe;
+    mcpProbe = undefined;
+    return probe === undefined ? Effect.void : Fiber.interrupt(probe);
+  });
 
   // ── Pairing ────────────────────────────────────────────────────────────────
 
@@ -1390,6 +1628,23 @@ const make = Effect.gen(function* () {
       );
     };
 
+  /**
+   * 台帳にない端末が、今有効な共有のゲストの鍵なら、その共有。止まっているだけなら
+   * `host-policy` で断り、ゲストのページが覚えたセッションを捨てないようにする。
+   */
+  const verifyGuestDevice = (device: { readonly deviceId: string }) =>
+    guestShares
+      .relayGuest(device.deviceId)
+      .pipe(
+        Effect.flatMap((guest) =>
+          guest === null
+            ? Effect.fail(new E2eeRejectedError({ reason: "unknown-device" }))
+            : guest === "unavailable"
+              ? Effect.fail(new E2eeRejectedError({ reason: "host-policy" }))
+              : Effect.succeed(guest),
+        ),
+      );
+
   const serveDevice = Effect.fn("RelayConnector.serveDevice")(function* (
     sessionId: string,
     socket: Socket.Socket,
@@ -1398,26 +1653,51 @@ const make = Effect.gen(function* () {
     relaySettings: K3RelaySettings,
   ) {
     let reserved = false;
+    /** ゲストとして受けたなら、その共有。普段の端末なら undefined。 */
+    let guestShareId: string | undefined;
     yield* Effect.addFinalizer(() =>
       Effect.sync(() => {
         if (reserved) activeSessions -= 1;
+        if (guestShareId !== undefined) {
+          const left = (guestSessionCounts.get(guestShareId) ?? 1) - 1;
+          if (left <= 0) guestSessionCounts.delete(guestShareId);
+          else guestSessionCounts.set(guestShareId, left);
+        }
       }),
     );
+    const reserveDevice = Effect.suspend(() => {
+      if (activeSessions >= relaySettings.maxSessions) {
+        return Effect.fail(new E2eeRejectedError({ reason: "limit" }));
+      }
+      activeSessions += 1;
+      reserved = true;
+      return Effect.void;
+    });
+    const reserveGuest = (shareId: string) =>
+      Effect.suspend(() => {
+        const open = guestSessionCounts.get(shareId) ?? 0;
+        if (open >= GUEST_SESSIONS_PER_SHARE) {
+          return Effect.fail(new E2eeRejectedError({ reason: "limit" }));
+        }
+        guestSessionCounts.set(shareId, open + 1);
+        guestShareId = shareId;
+        return Effect.void;
+      });
     const e2ee = yield* wrapServerSocketWithE2eeV2(socket, {
       environmentId: k3RelayE2eeEnvironmentId(hostId),
       identitySeed: seed,
       verifyDevice: (device) =>
         verifyActiveDevice(device).pipe(
-          Effect.andThen(
-            Effect.suspend(() => {
-              if (activeSessions >= relaySettings.maxSessions) {
-                return Effect.fail(new E2eeRejectedError({ reason: "limit" }));
-              }
-              activeSessions += 1;
-              reserved = true;
-              return Effect.void;
-            }),
-          ),
+          Effect.matchEffect({
+            onSuccess: () => reserveDevice,
+            // 台帳にない端末は、ゲストのリンクの使い捨ての端末かもしれない。
+            onFailure: (error) =>
+              error.reason === "unknown-device"
+                ? verifyGuestDevice(device).pipe(
+                    Effect.flatMap((guest) => reserveGuest(guest.shareId)),
+                  )
+                : Effect.fail(error),
+          }),
         ),
       requireDeviceAuth: true,
       requireGrant: true,
@@ -1435,23 +1715,48 @@ const make = Effect.gen(function* () {
       socket: requireAuthenticatedDevice(e2ee),
       handler: (open, stream) =>
         Effect.flatMap(authenticated, (info) =>
-          makeRelayMuxHandler({
-            relay: relayRouter,
-            deviceId: info.device.deviceId,
-            local: localRoutes(info),
-          })(open, stream),
+          // verifyDevice が終わってから認証済みになるので、ここでは受け方が決まっている。
+          guestShareId !== undefined
+            ? makeGuestRelayMuxHandler({ relay: relayRouter, deviceId: info.device.deviceId })(
+                open,
+                stream,
+              )
+            : makeRelayMuxHandler({
+                relay: relayRouter,
+                deviceId: info.device.deviceId,
+                local: localRoutes(info),
+              })(open, stream),
         ),
       limits: muxLimitsFor(relaySettings),
     });
     const info = yield* authenticated;
     const deviceId = info.device.deviceId;
-    sessions.set(sessionId, {
+    if (guestShareId !== undefined) {
+      guestSessions.set(sessionId, {
+        deviceId,
+        close: (reason) => Effect.ignore(e2ee.closeWithReason(reason)),
+      });
+      yield* Effect.addFinalizer(() => Effect.sync(() => guestSessions.delete(sessionId)));
+      // 握手の間に共有が終わっていたら、ここで切る。
+      if (Exit.isFailure(yield* Effect.exit(verifyGuestDevice(info.device)))) {
+        return yield* Effect.ignore(e2ee.closeWithReason("revoked"));
+      }
+      return yield* mux.closed;
+    }
+    const liveSession: LiveSession = {
       deviceId,
       close: (reason) => Effect.ignore(e2ee.closeWithReason(reason)),
-    });
+    };
+    const displacedSession = sessions.get(sessionId);
+    if (displacedSession !== undefined) {
+      yield* displacedSession.close("limit");
+    }
+    sessions.set(sessionId, liveSession);
     yield* Effect.addFinalizer(() =>
       Effect.suspend(() => {
-        sessions.delete(sessionId);
+        if (sessions.get(sessionId) === liveSession) {
+          sessions.delete(sessionId);
+        }
         return publish;
       }),
     );
@@ -1490,6 +1795,36 @@ const make = Effect.gen(function* () {
       Effect.catchCause((cause) =>
         Effect.logDebug("K3 relay session ended", { kind: frame.kind, cause }),
       ),
+    );
+
+  /** リレーが受けた Webhook を 1 つ、data ソケットで受け取って配達し、返事を返す。 */
+  const serveHook = (endpoint: RelayEndpoints, sessionId: string, token: string) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const socket = yield* openRelayWebSocket(
+          `${endpoint.ws}/v1/host/data/${sessionId}?t=${token}`,
+          { maxPayload: HOOK_SOCKET_MAX_PAYLOAD },
+        );
+        yield* serveHookSocket(socket, webhookDelivery.deliver);
+      }),
+    ).pipe(
+      Effect.timeout(HOOK_SESSION_TIMEOUT),
+      Effect.catchCause((cause) => Effect.logDebug("K3 relay webhook delivery ended", { cause })),
+    );
+
+  /** 外部 MCP クライアントの HTTP/SSE 要求を data ソケット経由で処理して返す。 */
+  const serveMcp = (endpoint: RelayEndpoints, sessionId: string, token: string, baseUrl: string) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const socket = yield* openRelayWebSocket(
+          `${endpoint.ws}/v1/host/data/${sessionId}?t=${token}`,
+          { maxPayload: MCP_SOCKET_MAX_PAYLOAD },
+        );
+        yield* serveMcpSocket({ socket, mcpBaseUrl: baseUrl, relay: relayRouter });
+      }),
+    ).pipe(
+      Effect.timeout(MCP_SESSION_TIMEOUT),
+      Effect.catchCause((cause) => Effect.logDebug("K3 relay MCP delivery ended", { cause })),
     );
 
   // ── Control connection ─────────────────────────────────────────────────────
@@ -1540,19 +1875,84 @@ const make = Effect.gen(function* () {
         const ready = yield* nextMessage.pipe(Effect.timeout(CONTROL_READY_TIMEOUT));
         if (ready.type !== "ready") return yield* new RelayControlError({ error: "unauthorized" });
         controlWriter = (frame) => writer.write(encodeFrame(frame));
+        hooksSupported = undefined;
+        hooksOpen = false;
+        mcpSupported = undefined;
+        mcpOpen = false;
         yield* Effect.addFinalizer(() =>
           Effect.sync(() => {
             controlWriter = undefined;
-          }),
+            hooksOpen = false;
+            mcpOpen = false;
+          }).pipe(Effect.andThen(stopHookProbe), Effect.andThen(stopMcpProbe)),
         );
         yield* onReady;
         yield* grantOutbox.flush(controlWriter);
         yield* setConnection({ status: "connected", error: null });
+        let activeClientSessions = 0;
+        let activePairingSessions = 0;
+        let activeHookSessions = 0;
+        let activeMcpSessions = 0;
+        const MAX_CONCURRENT_CLIENT_SESSIONS = 64;
+        const MAX_CONCURRENT_PAIRING_SESSIONS = 8;
+        const MAX_CONCURRENT_HOOK_SESSIONS = 16;
+        const MAX_CONCURRENT_MCP_SESSIONS = 16;
         yield* syncRelayWindow;
+        yield* syncHooks;
+        yield* syncMcp;
         while (true) {
           const message = yield* nextMessage;
           if (message.type !== "session-open") continue;
           const { sessionId, token, kind } = message;
+          if (kind === "hook") {
+            if (
+              hooksOpen &&
+              activeHookSessions < MAX_CONCURRENT_HOOK_SESSIONS &&
+              typeof sessionId === "string" &&
+              typeof token === "string" &&
+              SESSION_ID_PATTERN.test(sessionId) &&
+              DATA_TOKEN_PATTERN.test(token)
+            ) {
+              activeHookSessions += 1;
+              yield* Effect.forkScoped(
+                serveHook(endpoint, sessionId, token).pipe(
+                  Effect.ensuring(
+                    Effect.sync(() => {
+                      activeHookSessions -= 1;
+                    }),
+                  ),
+                ),
+              );
+            }
+            continue;
+          }
+          if (kind === "mcp") {
+            if (
+              mcpOpen &&
+              mcpBaseUrl !== null &&
+              activeMcpSessions < MAX_CONCURRENT_MCP_SESSIONS &&
+              typeof sessionId === "string" &&
+              typeof token === "string" &&
+              SESSION_ID_PATTERN.test(sessionId) &&
+              DATA_TOKEN_PATTERN.test(token)
+            ) {
+              activeMcpSessions += 1;
+              const baseUrl = mcpBaseUrl;
+              let fiber: Fiber.Fiber<void> | undefined;
+              fiber = yield* Effect.forkScoped(
+                serveMcp(endpoint, sessionId, token, baseUrl).pipe(
+                  Effect.ensuring(
+                    Effect.sync(() => {
+                      activeMcpSessions -= 1;
+                      if (fiber !== undefined) activeMcpFibers.delete(fiber);
+                    }),
+                  ),
+                ),
+              );
+              activeMcpFibers.add(fiber);
+            }
+            continue;
+          }
           if (
             typeof sessionId !== "string" ||
             typeof token !== "string" ||
@@ -1562,8 +1962,28 @@ const make = Effect.gen(function* () {
           ) {
             continue;
           }
+          const isPairingKind = kind === "pairing" || kind === "account";
+          if (
+            (isPairingKind && activePairingSessions >= MAX_CONCURRENT_PAIRING_SESSIONS) ||
+            (!isPairingKind && activeClientSessions >= MAX_CONCURRENT_CLIENT_SESSIONS)
+          ) {
+            yield* Effect.logWarning("Skipping relay session-open over concurrency limit", {
+              kind,
+              sessionId,
+            });
+            continue;
+          }
+          if (isPairingKind) activePairingSessions += 1;
+          else activeClientSessions += 1;
           yield* Effect.forkScoped(
-            serveSession(endpoint, { sessionId, token, kind }, seed, hostId, relaySettings),
+            serveSession(endpoint, { sessionId, token, kind }, seed, hostId, relaySettings).pipe(
+              Effect.ensuring(
+                Effect.sync(() => {
+                  if (isPairingKind) activePairingSessions -= 1;
+                  else activeClientSessions -= 1;
+                }),
+              ),
+            ),
           );
         }
       }),
@@ -1633,11 +2053,25 @@ const make = Effect.gen(function* () {
   const applySettings = Effect.fn("RelayConnector.applySettings")(function* (
     settings: ServerSettings,
   ) {
-    // Turning notifications on or off must not drop the connection and its sessions.
-    const { notifications: _notifications, ...connectionSettings } = settings.relay;
+    // 通知、Webhook、外部 MCP の切り替えで、接続とセッションを落とさない。
+    const {
+      notifications: _notifications,
+      webhooks: _webhooks,
+      mcp: _mcp,
+      ...connectionSettings
+    } = settings.relay;
     const key = encodeFrame(connectionSettings);
-    if (key === appliedKey) return yield* publish;
+    if (key === appliedKey) {
+      yield* syncHooks;
+      yield* syncMcp;
+      return;
+    }
     appliedKey = key;
+    // 別のリレーへの URL は、つなぎ直して確かめるまで出さない。
+    hooksOpen = false;
+    yield* setHookBaseUrl(null);
+    mcpOpen = false;
+    mcpBaseUrl = null;
     // Tell connected devices why before their sockets go with the connection.
     const live = [...sessions.values()];
     for (const session of live) yield* session.close("host-policy");
@@ -1649,6 +2083,7 @@ const make = Effect.gen(function* () {
         error: policyAllowed ? null : "policy-disallowed",
       });
     }
+    yield* publish;
     running = yield* Effect.forkIn(superviseConnection(settings.relay), layerScope);
   });
 
@@ -1698,18 +2133,7 @@ const make = Effect.gen(function* () {
     yield* grantOutbox.drop(deviceId);
     yield* forgetRelayHandlesOf(deviceId);
     yield* notifier.unregister(deviceId);
-    if (controlWriter !== undefined) {
-      yield* Effect.ignore(controlWriter({ type: "revoke", ...revocation }));
-    } else if (endpoints !== undefined) {
-      // The relay's copy is advisory; the host ledger already refuses the device.
-      yield* http
-        .execute(
-          HttpClientRequest.post(`${endpoints.http}/v1/grants/revoke`).pipe(
-            HttpClientRequest.bodyJsonUnsafe({ hostId: keys.hostId, ...revocation }),
-          ),
-        )
-        .pipe(Effect.ignore);
-    }
+    yield* sendRevocation(keys.hostId, revocation);
     yield* auth.revokeRelayDevice(deviceId).pipe(Effect.mapError(() => relayError("internal")));
     // Closing a session removes it from the map, so take the list first.
     const live = [...sessions.values()].filter((session) => session.deviceId === deviceId);
@@ -1774,6 +2198,55 @@ const make = Effect.gen(function* () {
       return yield* relayError("not-a-relay-device");
     }
     yield* revokeDevice(deviceId);
+  });
+
+  // ゲスト共有に、リレーの経路・grant の登録・取り消しの口を貸す。ゲストの経路は
+  // ネットワークからの接続にあたるので、「すべての経路を許す」設定のときだけ出す。
+  yield* guestShares.attachRelay({
+    route: Effect.gen(function* () {
+      const view = yield* Ref.get(connection);
+      const settings = yield* currentSettings;
+      if (!policyAllowed || view.status !== "connected") return null;
+      if (settings.remoteTransportPolicy !== "any") return "transport-policy" as const;
+      const keys = yield* hostKeys;
+      return { hostId: keys.hostId, relayUrl: settings.relay.url, hostIdentityKey: keys.publicKey };
+    }).pipe(Effect.orElseSucceed(() => null)),
+    registerGuest: Effect.fn("RelayConnector.registerGuest")(
+      function* ({
+        publicKey,
+        expiresAt,
+      }: {
+        readonly publicKey: Uint8Array;
+        readonly expiresAt: number;
+      }) {
+        const now = yield* Clock.currentTimeMillis;
+        const keys = yield* hostKeys;
+        const grant = yield* withServices(
+          issueGrant({
+            hostIdentitySeed: keys.seed,
+            alg: "ed25519",
+            devicePublicKey: publicKey,
+            now,
+            ttlMs: Math.floor(expiresAt - now),
+          }),
+        );
+        yield* sendGrantRegistration(grant.deviceId, grantRegisterFrame(grant, publicKey));
+        return grant;
+      },
+      Effect.orElseSucceed(() => null),
+    ),
+    revokeGuest: Effect.fn("RelayConnector.revokeGuest")(
+      function* (deviceId: string) {
+        yield* grantOutbox.drop(deviceId);
+        const keys = yield* hostKeys;
+        const now = yield* Clock.currentTimeMillis;
+        const revocation = yield* signRevocation({ hostIdentitySeed: keys.seed, deviceId, now });
+        yield* sendRevocation(keys.hostId, revocation);
+        const live = [...guestSessions.values()].filter((session) => session.deviceId === deviceId);
+        for (const session of live) yield* session.close("revoked");
+      },
+      (effect) => Effect.ignore(effect),
+    ),
   });
 
   return RelayConnector.of({

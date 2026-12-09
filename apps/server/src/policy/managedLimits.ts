@@ -85,6 +85,9 @@ const refuse = (policy: PolicyDocument, action: string, detail?: string) =>
 
 export const refuseConnect = (policy: PolicyDocument) => refuse(policy, "T3 Connect");
 
+const isEnotdir = (cause: unknown) =>
+  cause instanceof Error && "code" in cause && cause.code === "ENOTDIR";
+
 /**
  * The K3 relay lets a remote device in, as T3 Connect does, so it needs both `limits.connect` and
  * `remote` in `limits.clients`. `allowsConnect` already implies the second; both are named so the
@@ -95,10 +98,12 @@ export const allowsRelay = (policy: PolicyDocument) =>
 
 export const refuseRelay = (policy: PolicyDocument) => refuse(policy, "the K3 relay");
 
-// Node throws ENOTDIR, outside the spawner's error mapping, when PATH ends in a file.
+// A PATH that ends in a file fails the spawn with ENOTDIR, typed or as a thrown defect.
 const isMissingCli = (cause: unknown) =>
-  (PlatformError.isPlatformError(cause) && cause.reason._tag === "NotFound") ||
-  (cause instanceof Error && "code" in cause && cause.code === "ENOTDIR");
+  PlatformError.isPlatformError(cause)
+    ? cause.reason._tag === "NotFound" ||
+      (cause.reason._tag === "BadResource" && isEnotdir(cause.reason.cause))
+    : isEnotdir(cause);
 
 const NOTHING_FORWARDED: ReadonlyArray<TailscaleServeRoute> = [];
 

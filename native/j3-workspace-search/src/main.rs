@@ -401,13 +401,28 @@ fn run_grep(
     } else {
         regex::escape(query)
     };
+    // Keep Unicode folding off for pure-ASCII literal queries so regex::bytes uses SIMD prefilters.
+    let enable_unicode = use_regex || !query.is_ascii();
+    if use_regex && whole_word {
+        if let Err(err) = RegexBuilder::new(&base_pattern)
+            .case_insensitive(!case_sensitive)
+            .unicode(enable_unicode)
+            .size_limit(10 * 1024 * 1024)
+            .build()
+        {
+            return GrepResponse {
+                matches: Vec::new(),
+                truncated: false,
+                searched_files: 0,
+                error: Some(format!("Invalid search pattern: {err}")),
+            };
+        }
+    }
     let full_pattern = if whole_word {
         format!(r"\b(?:{base_pattern})\b")
     } else {
         base_pattern
     };
-    // Keep Unicode folding off for pure-ASCII literal queries so regex::bytes uses SIMD prefilters.
-    let enable_unicode = use_regex || !query.is_ascii();
     let regex = match RegexBuilder::new(&full_pattern)
         .case_insensitive(!case_sensitive)
         .unicode(enable_unicode)
@@ -1016,6 +1031,16 @@ mod tests {
 
         let whole = run_grep(dir.to_str().unwrap(), "greet", false, false, true, 20, 10);
         assert_eq!(whole.matches.len(), 0);
+
+        let broken_regex = run_grep(dir.to_str().unwrap(), "a+)+x|(?:b", false, true, true, 20, 10);
+        assert!(
+            broken_regex
+                .error
+                .as_deref()
+                .is_some_and(|err| err.starts_with("Invalid search pattern:")),
+            "expected invalid pattern error, got: {:?}",
+            broken_regex.error
+        );
 
         let _ = fs::remove_dir_all(&dir);
     }

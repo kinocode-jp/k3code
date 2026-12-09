@@ -25,7 +25,7 @@ describe("K3 Relay failure reasons", () => {
       diagnosis?.hops.map((hop) => [hop.label, hop.result]),
       [
         ["This device", "ok"],
-        ["K3 Relay", "ok"],
+        ["K3 Connect", "ok"],
         ["K3 Code on Studio Mac", "failed"],
       ],
     );

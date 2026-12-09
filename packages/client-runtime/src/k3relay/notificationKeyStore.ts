@@ -145,8 +145,9 @@ export const makeNotificationKeyStore = (vault: NotificationSecretVault) => {
   const remove = Effect.fn("NotificationKeyStore.remove")(function* (hostId: string) {
     const existing = yield* vault.read(notificationHostName(hostId));
     if (Option.isNone(existing)) return;
-    yield* vault.remove(notificationKeyName(existing.value));
+    // Drop the host pointer first so a partial failure never leaves a stale key lookup.
     yield* vault.remove(notificationHostName(hostId));
+    yield* vault.remove(notificationKeyName(existing.value));
   });
 
   const open = Effect.fn("NotificationKeyStore.open")(function* (envelope: Uint8Array) {

@@ -73,11 +73,14 @@ import * as Orchestrator from "../../orchestration-v2/Orchestrator.ts";
 import * as ProjectFaviconResolver from "../../project/ProjectFaviconResolver.ts";
 import * as RepositoryIdentityResolver from "../../project/RepositoryIdentityResolver.ts";
 import * as DocumentText from "../../provider/DocumentText.ts";
+import * as GuestShareService from "../../guest/GuestShareService.ts";
 import * as SourceControlDrivers from "../../sourceControl/builtInDrivers.ts";
 import * as WorkspacePaths from "../../workspace/WorkspacePaths.ts";
 import * as SqlitePersistence from "../../persistence/Sqlite.ts";
 import * as ManagedPolicy from "../../policy/ManagedPolicy.ts";
 import * as ServerSettings from "../../serverSettings.ts";
+import * as WebhookDelivery from "../../scheduledTasks/webhookDelivery.ts";
+import * as K3RelayHookOrigin from "./K3RelayHookOrigin.ts";
 import * as RelayAccount from "./RelayAccount.ts";
 import * as RelayConnector from "./RelayConnector.ts";
 import * as RelayDeviceLedger from "./RelayDeviceLedger.ts";
@@ -317,7 +320,25 @@ export interface K3RelayTestHostOptions {
   readonly enabled?: boolean;
   readonly maxSessions?: number;
   readonly policy?: ManagedPolicyDocument;
+  /** `relay.webhooks`。既定はオフ。 */
+  readonly webhooks?: boolean;
+  /** `relay.mcp`。既定はオフ。 */
+  readonly mcp?: boolean;
+  /** 追加のテスト用 HTTP ルート。 */
+  readonly extraRoutes?: Layer.Layer<never, never, HttpRouter.HttpRouter>;
+  readonly remoteTransportPolicy?: ServerSettingsValue["remoteTransportPolicy"];
+  /** リレーから届いた Webhook の配達。既定は、どれも `not_found` で返す。 */
+  readonly deliverWebhook?: WebhookDelivery.WebhookDelivery["Service"]["deliver"];
+  /** ゲストのリンクの端末として受ける端末。既定では、どの端末も受けない。 */
+  readonly relayGuest?: (
+    deviceId: string,
+  ) => GuestShareService.GuestRelayDevice | "unavailable" | null;
+  /** 接続がゲスト共有に貸した口を受け取る。 */
+  readonly onAttachRelay?: (link: GuestShareService.GuestRelayLink) => void;
 }
+
+const notFoundDelivery: WebhookDelivery.WebhookDelivery["Service"]["deliver"] = () =>
+  Effect.succeed({ status: 404, body: { error: "hook_not_found" }, outcome: "not_found" });
 
 /** Each call is a separate host: its own state directory, database, and so its own `Hk`. */
 export const layerK3RelayTestHost = (options: K3RelayTestHostOptions) => {
@@ -336,7 +357,12 @@ export const layerK3RelayTestHost = (options: K3RelayTestHostOptions) => {
           enabled: options.enabled ?? true,
           url: options.relayUrl,
           maxSessions: options.maxSessions ?? 8,
+          webhooks: options.webhooks ?? false,
+          mcp: options.mcp ?? false,
         },
+        ...(options.remoteTransportPolicy
+          ? { remoteTransportPolicy: options.remoteTransportPolicy }
+          : {}),
       }),
     ),
     Layer.provideMerge(storage),
@@ -359,6 +385,7 @@ export const layerK3RelayTestHost = (options: K3RelayTestHostOptions) => {
     layerEventsProbeRoute,
     layerAssetRoute,
     layerAttachmentUploadRoute,
+    ...(options.extraRoutes ? [options.extraRoutes] : []),
   ).pipe(
     // Routes read these per request, as `HttpRouter.serve` provides them in the server.
     HttpRouter.provideRequest(
@@ -385,6 +412,22 @@ export const layerK3RelayTestHost = (options: K3RelayTestHostOptions) => {
   return routes.pipe(
     // The connector reads the router lazily, per relayed request, so routes may come after it.
     Layer.provideMerge(Layer.mergeAll(RelayConnector.layer, RelayDeviceLedger.layer)),
+    Layer.provideMerge(
+      Layer.succeed(
+        WebhookDelivery.WebhookDelivery,
+        WebhookDelivery.WebhookDelivery.of({
+          deliver: options.deliverWebhook ?? notFoundDelivery,
+        }),
+      ),
+    ),
+    Layer.provideMerge(K3RelayHookOrigin.layer),
+    // ゲスト共有の本体は使わない。受けるゲストの端末は、テストが決める。
+    Layer.provideMerge(
+      Layer.mock(GuestShareService.GuestShareService)({
+        attachRelay: (link) => Effect.sync(() => options.onAttachRelay?.(link)),
+        relayGuest: (deviceId) => Effect.succeed(options.relayGuest?.(deviceId) ?? null),
+      }),
+    ),
     Layer.provideMerge(HttpRouter.layer),
     Layer.provideMerge(core),
     Layer.provideMerge(layerE2eeCrypto),
@@ -395,7 +438,10 @@ export const layerK3RelayTestHost = (options: K3RelayTestHostOptions) => {
 
 /** The parts of `infra/k3-relay` these tests drive. */
 export interface InProcessRelay {
-  readonly store: { getHost(hostId: string): unknown };
+  readonly store: {
+    getHost(hostId: string): unknown;
+    getRevokedAt(hostId: string, deviceId: string): number | undefined;
+  };
   readonly metrics: { snapshot(): { readonly controls: number } };
   listen(): Promise<number>;
   close(): Promise<void>;

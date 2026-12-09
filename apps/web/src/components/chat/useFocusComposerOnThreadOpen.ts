@@ -41,25 +41,15 @@ export function useFocusComposerOnThreadOpen(
     if (!enabled) return;
 
     const shouldRestoreFocus = isInitialMount || threadChanged || terminalChanged;
-    let frame: number | undefined;
-    const leave = restoreFocusOnThreadEnter(threadRef, {
+    return restoreFocusOnThreadEnter(threadRef, {
       root,
       restoreFocus: shouldRestoreFocus,
       focusComposer: () => {
-        frame = window.requestAnimationFrame(() => {
-          frame = undefined;
-          // Double-clicking a sidebar row opens its thread and its rename field in one gesture.
-          if (document.activeElement?.matches("[data-sidebar-row] input")) return;
-          focusComposer();
-        });
+        // Keep focus on a sidebar rename input or the draft project picker trigger.
+        const active = root.ownerDocument.activeElement;
+        if (active?.matches("[data-sidebar-row] input, [data-draft-project-trigger]")) return;
+        focusComposer();
       },
     });
-    return () => {
-      leave();
-      if (frame !== undefined) {
-        window.cancelAnimationFrame(frame);
-        lastStateRef.current = { threadKey: null, terminalOpen, everMounted: false };
-      }
-    };
   }, [threadKey, threadRef, root, enabled, terminalOpen, focusComposer, hidden]);
 }

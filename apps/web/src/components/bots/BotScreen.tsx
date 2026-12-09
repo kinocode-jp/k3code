@@ -137,7 +137,7 @@ export function BotScreen(props: {
         <ThreadDetailsSection
           data-bot-needs-you-section
           headingId={`${headingIdPrefix}-needs-you`}
-          title={gt("Needs you")}
+          title={gt`Needs you`}
         >
           <ul className="m-0 flex list-none flex-col p-0">
             {waiting.map((thread) => (
@@ -163,7 +163,7 @@ export function BotScreen(props: {
         </ThreadDetailsSection>
       ) : null}
 
-      <ThreadDetailsSection headingId={`${headingIdPrefix}-bot`} title={gt("Bot")}>
+      <ThreadDetailsSection headingId={`${headingIdPrefix}-bot`} title={gt`Bot`}>
         <div
           className={cn("flex items-start gap-2.5 py-1.5", THREAD_DETAILS_PANEL_ROW_CONTENT_CLASS)}
         >
@@ -187,7 +187,7 @@ export function BotScreen(props: {
             size="icon-xs"
             variant="ghost"
             part="icon"
-            aria-label={gt("Edit bot")}
+            aria-label={gt`Edit bot`}
             disabled={!actions.canOperate}
             onClick={() => openEditBotDialog(props.environmentId, bot.id)}
           >
@@ -225,10 +225,7 @@ export function BotScreen(props: {
       </ThreadDetailsSection>
 
       {props.compact === true ? null : (
-        <ThreadDetailsSection
-          headingId={`${headingIdPrefix}-memory`}
-          title={gt("What it remembers")}
-        >
+        <ThreadDetailsSection headingId={`${headingIdPrefix}-memory`} title={gt`What it remembers`}>
           <ul className="m-0 flex list-none flex-col p-0">
             <li>
               <FullTextTooltip
@@ -313,7 +310,7 @@ function BotMoreMenu(props: {
             size="icon-xs"
             variant="ghost"
             part="icon"
-            aria-label={gt("More bot actions")}
+            aria-label={gt`More bot actions`}
           />
         }
       >
@@ -444,7 +441,7 @@ function BotLookAroundRow(props: { readonly environmentId: EnvironmentId; readon
       <Switch
         checked={task?.enabled === true}
         disabled={busy || !actions.canOperate}
-        aria-label={gt("Look around")}
+        aria-label={gt`Look around`}
         onCheckedChange={(enabled) => void toggle(enabled)}
       />
     </div>

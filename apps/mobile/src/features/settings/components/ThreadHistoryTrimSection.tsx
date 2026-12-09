@@ -18,7 +18,7 @@ import {
   type ThreadHistoryTrimReport,
 } from "@t3tools/contracts";
 import { Atom, AsyncResult } from "effect/reactivity";
-import { useGT, useMessages } from "gt-react-native";
+import { useGT, useMessages, plural, part } from "gt-react-native";
 import { useMemo, useState } from "react";
 import { View } from "react-native";
 
@@ -27,7 +27,7 @@ import { ListActionRow as SettingsActionRow } from "../../../components/ui/ListA
 import { NumberField } from "../../../components/ui/NumberField";
 import { AppText as Text } from "../../../components/ui/AppText";
 import { useNowMinuteMs } from "../../../lib/clock";
-import { formatBytes } from "../../../lib/formatBytes";
+import { formatBytes } from "@t3tools/shared/formatBytes";
 import { serverEnvironment } from "../../../state/server";
 import { useEnvironmentsWithScope } from "../../../state/session";
 import { useAtomCommand } from "../../../state/use-atom-command";
@@ -141,7 +141,7 @@ export function ThreadHistoryTrimSection({
           Dialog.alert(
             failureTitle(target.label),
             isThreadHistoryTrimDisabled(failure)
-              ? gt("Thread history trimming is turned off.")
+              ? gt`Thread history trimming is turned off.`
               : String(failure),
           );
         }
@@ -161,7 +161,7 @@ export function ThreadHistoryTrimSection({
     const results = await runOn(
       trim,
       confirming.filter(({ report }) => report.threadCount > 0).map(({ target }) => target),
-      (label) => gt("Could not trim threads on {label}", { label }),
+      (label) => gt`Could not trim threads on ${{ label }}`,
     ).finally(() => setPending(null));
     if (results.length === 0) return;
     // The server queues the pass without estimating again, so the size is the preview's.
@@ -173,35 +173,30 @@ export function ThreadHistoryTrimSection({
         .map(({ report }) => report),
     );
     Dialog.alert(
-      gt("{count, plural, one {Trimming {count} thread} other {Trimming {count} threads}}", {
-        count: threadCount,
-      }),
-      gt("About {size} of tool output and reasoning is being removed.", {
-        size: formatBytes(estimatedBytes),
-      }),
+      gt`${plural({ count: threadCount }, { one: part`Trimming ${{ count: threadCount }} thread`, other: part`Trimming ${{ count: threadCount }} threads` })}`,
+      gt`About ${{ size: formatBytes(estimatedBytes) }} of tool output and reasoning is being removed.`,
     );
   };
 
   const checkTrim = async () => {
     setPending("preview");
-    const results = await runOn(preview, runnable, (label) =>
-      gt("Could not check old threads on {label}", { label }),
+    const results = await runOn(
+      preview,
+      runnable,
+      (label) => gt`Could not check old threads on ${{ label }}`,
     ).finally(() => setPending(null));
     if (results.length === 0) return;
     const { threadCount, estimatedBytes } = sumThreadHistoryTrimReports(
       results.map(({ report }) => report),
     );
     if (threadCount === 0) {
-      Dialog.alert(gt("Nothing to trim"), gt("No threads have gone unused long enough yet."));
+      Dialog.alert(gt`Nothing to trim`, gt`No threads have gone unused long enough yet.`);
       return;
     }
     Dialog.confirm({
-      title: gt("Trim old threads?"),
-      message: gt(
-        "{count, plural, one {Delete tool output and reasoning from {count} unused thread, about {size}? Messages, plans, file changes and attachments are kept. This can't be undone.} other {Delete tool output and reasoning from {count} unused threads, about {size}? Messages, plans, file changes and attachments are kept. This can't be undone.}}",
-        { count: threadCount, size: formatBytes(estimatedBytes) },
-      ),
-      confirmText: gt("Trim threads"),
+      title: gt`Trim old threads?`,
+      message: gt`${plural({ count: threadCount }, { one: part`Delete tool output and reasoning from ${{ count: threadCount }} unused thread, about ${{ size: formatBytes(estimatedBytes) }}? Messages, plans, file changes and attachments are kept. This can't be undone.`, other: part`Delete tool output and reasoning from ${{ count: threadCount }} unused threads, about ${{ size: formatBytes(estimatedBytes) }}? Messages, plans, file changes and attachments are kept. This can't be undone.` })}`,
+      confirmText: gt`Trim threads`,
       destructive: true,
       onConfirm: () => void confirmTrim(results),
     });
@@ -209,19 +204,17 @@ export function ThreadHistoryTrimSection({
 
   return (
     <SettingsSection
-      title={gt("Thread history")}
+      title={gt`Thread history`}
       footer={
         !canMaintain
-          ? gt("Changing thread history trimming needs maintenance access to this environment.")
+          ? gt`Changing thread history trimming needs maintenance access to this environment.`
           : managed
       }
     >
       <SettingsSwitchRow
         icon="clock"
-        label={gt("Trim old threads")}
-        subtitle={gt(
-          "After this many days without use, a thread's finished tool output and reasoning are deleted to save space. Messages, plans, file changes and attachments stay, and you can still search and continue the thread. Running, pinned and snoozed threads and threads with an open pull request are skipped.",
-        )}
+        label={gt`Trim old threads`}
+        subtitle={gt`After this many days without use, a thread's finished tool output and reasoning are deleted to save space. Messages, plans, file changes and attachments stay, and you can still search and continue the thread. Running, pinned and snoozed threads and threads with an open pull request are skipped.`}
         value={days === "mixed" ? null : days !== null}
         disabled={!canChange && !canTurnOff}
         onValueChange={(on) => {
@@ -233,16 +226,16 @@ export function ThreadHistoryTrimSection({
         <View className="flex-row items-center gap-4 border-t border-border-subtle px-4 py-4 android:min-h-14 android:py-3">
           <View className="w-[22px] android:w-6" />
           <Text className="flex-1 text-foreground text-lg android:text-base">
-            {gt("Days without use")}
+            {gt`Days without use`}
           </Text>
           <NumberField
             value={days}
             min={MIN_DAYS}
             max={MAX_DAYS}
             disabled={!canChange}
-            label={gt("Days without use")}
+            label={gt`Days without use`}
             formatValue={(value) =>
-              gt("{count, plural, one {{count} day} other {{count} days}}", { count: value })
+              gt`${plural({ count: value }, { one: part`${{ count: value }} day`, other: part`${{ count: value }} days` })}`
             }
             onValueChange={saveDays}
           />
@@ -253,13 +246,13 @@ export function ThreadHistoryTrimSection({
           icon="trash"
           label={
             pending === "preview"
-              ? gt("Checking…")
+              ? gt`Checking…`
               : pending === "trim"
-                ? gt("Trimming…")
-                : gt("Trim now")
+                ? gt`Trimming…`
+                : gt`Trim now`
           }
           description={[
-            gt("Shows how many threads qualify, then deletes their old output once you confirm."),
+            gt`Shows how many threads qualify, then deletes their old output once you confirm.`,
             ...schedule,
           ].join("\n")}
           disabled={pending !== null || runnable.length === 0}

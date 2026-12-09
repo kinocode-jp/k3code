@@ -277,7 +277,9 @@ fn parse_request_head(head: &[u8]) -> Option<ParsedRequestHead> {
     let mut accept_gzip = false;
     let mut keep_alive = version.eq_ignore_ascii_case("HTTP/1.1");
     let mut has_body_framing = false;
-    let mut is_upgrade = false;
+    let mut has_connection_upgrade = false;
+    let mut has_upgrade_header = false;
+    let mut saw_close = false;
 
     for line in lines {
         if line.is_empty() {
@@ -295,18 +297,20 @@ fn parse_request_head(head: &[u8]) -> Option<ParsedRequestHead> {
                     accept_gzip = true;
                 }
             } else if name.eq_ignore_ascii_case("connection") {
-                let lower = value.to_ascii_lowercase();
-                if lower.contains("close") {
-                    keep_alive = false;
-                } else if lower.contains("keep-alive") {
-                    keep_alive = true;
-                }
-                if lower.contains("upgrade") {
-                    is_upgrade = true;
+                for token in value.split(',') {
+                    let token = token.trim();
+                    if token.eq_ignore_ascii_case("close") {
+                        saw_close = true;
+                        keep_alive = false;
+                    } else if token.eq_ignore_ascii_case("keep-alive") && !saw_close {
+                        keep_alive = true;
+                    } else if token.eq_ignore_ascii_case("upgrade") {
+                        has_connection_upgrade = true;
+                    }
                 }
             } else if name.eq_ignore_ascii_case("upgrade") {
                 if !value.is_empty() {
-                    is_upgrade = true;
+                    has_upgrade_header = true;
                 }
             } else if name.eq_ignore_ascii_case("transfer-encoding") {
                 has_body_framing = true;
@@ -317,6 +321,8 @@ fn parse_request_head(head: &[u8]) -> Option<ParsedRequestHead> {
             }
         }
     }
+
+    let is_upgrade = has_connection_upgrade && has_upgrade_header;
 
     Some(ParsedRequestHead {
         method,
@@ -475,6 +481,10 @@ fn load_static_asset(
         return Some(entry.clone());
     }
 
+    if size > STATIC_CACHE_MAX_TOTAL_BYTES as u64 {
+        return None;
+    }
+
     let bytes = Arc::new(fs::read(&disk_path).ok()?);
     let etag = format!("W/\"{size:x}-{mtime_secs:x}\"");
     let asset = CachedStaticAsset {
@@ -541,6 +551,16 @@ fn write_static_response(
     stream.flush()
 }
 
+fn is_spoofed_proxy_header(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    lower.starts_with("x-forwarded-")
+        || lower.starts_with("cf-")
+        || lower == "forwarded"
+        || lower == "x-real-ip"
+        || lower == "true-client-ip"
+        || lower == "x-j3-relay"
+}
+
 fn prepare_upstream_head(head: &[u8], peer: Option<SocketAddr>, force_close: bool) -> Vec<u8> {
     let Some(end) = find_header_end(head) else {
         return head.to_vec();
@@ -549,20 +569,26 @@ fn prepare_upstream_head(head: &[u8], peer: Option<SocketAddr>, force_close: boo
         .map(|addr| addr.ip().to_string())
         .unwrap_or_else(|| "unknown".to_string());
     let mut out = Vec::with_capacity(head.len() + 128);
-    if force_close && let Ok(header_text) = std::str::from_utf8(&head[..end - 4]) {
+    if let Ok(header_text) = std::str::from_utf8(&head[..end - 4]) {
         for (idx, line) in header_text.split("\r\n").enumerate() {
             if idx > 0
                 && let Some((name, _)) = line.split_once(':')
-                && name.trim().eq_ignore_ascii_case("connection")
             {
-                continue;
+                let trimmed = name.trim();
+                if is_spoofed_proxy_header(trimmed)
+                    || (force_close && trimmed.eq_ignore_ascii_case("connection"))
+                {
+                    continue;
+                }
             }
             out.extend_from_slice(line.as_bytes());
             out.extend_from_slice(b"\r\n");
         }
+        if force_close {
+            out.extend_from_slice(b"Connection: close\r\n");
+        }
         out.extend_from_slice(
-            format!("Connection: close\r\nX-Forwarded-For: {peer_ip}\r\nX-J3-Relay: 1\r\n\r\n")
-                .as_bytes(),
+            format!("X-Forwarded-For: {peer_ip}\r\nX-J3-Relay: 1\r\n\r\n").as_bytes(),
         );
     } else {
         out.extend_from_slice(&head[..end - 2]);
@@ -601,14 +627,27 @@ fn handle_client(mut client: TcpStream, peer: Option<SocketAddr>, state: Arc<Sha
         let raw = match read_http_head(&mut client, &mut carry) {
             Ok(Some(bytes)) if !bytes.is_empty() => bytes,
             Ok(_) => return,
-            Err(_) => {
-                let _ = write_simple_response(
-                    &mut client,
-                    "431 Request Header Fields Too Large",
-                    "application/json",
-                    "{\"error\":\"header_too_large\"}",
-                    false,
-                );
+            Err(err) => {
+                if err.kind() == io::ErrorKind::InvalidData {
+                    let _ = write_simple_response(
+                        &mut client,
+                        "431 Request Header Fields Too Large",
+                        "application/json",
+                        "{\"error\":\"header_too_large\"}",
+                        false,
+                    );
+                } else if matches!(
+                    err.kind(),
+                    io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock
+                ) {
+                    let _ = write_simple_response(
+                        &mut client,
+                        "408 Request Timeout",
+                        "application/json",
+                        "{\"error\":\"header_timeout\"}",
+                        false,
+                    );
+                }
                 return;
             }
         };
@@ -757,7 +796,8 @@ fn handle_client(mut client: TcpStream, peer: Option<SocketAddr>, state: Arc<Sha
             });
 
         let _ = io::copy(&mut upstream, &mut client);
-        let _ = client.shutdown(Shutdown::Write);
+        let _ = client.shutdown(Shutdown::Both);
+        let _ = upstream.shutdown(Shutdown::Both);
         if let Ok(handle) = c2u {
             let _ = handle.join();
         }

@@ -46,10 +46,10 @@ export function BotRouteScreen({
   const gt = useGT();
   const bot = useBot(environmentId, botId);
   return (
-    <SettingsScreen title={bot?.name ?? gt("Bot")}>
+    <SettingsScreen title={bot?.name ?? gt`Bot`}>
       {bot === null ? (
         <Text className="p-5 text-base text-foreground-muted">
-          {gt("This bot is no longer available.")}
+          {gt`This bot is no longer available.`}
         </Text>
       ) : (
         <BotPage environmentId={environmentId} botId={botId} />
@@ -121,7 +121,7 @@ function BotPage(props: { readonly environmentId: EnvironmentId; readonly botId:
             },
           });
     setBusy(false);
-    actions.failure(gt("Could not change look around"), result);
+    actions.failure(gt`Could not change look around`, result);
   };
 
   return (
@@ -133,25 +133,25 @@ function BotPage(props: { readonly environmentId: EnvironmentId; readonly botId:
       contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 18) + 18 }}
     >
       {waiting.length === 0 ? null : (
-        <SettingsSection title={gt("Needs you")}>
+        <SettingsSection title={gt`Needs you`}>
           {waiting.map((thread) => (
             <ListRow
               key={thread.id}
               icon="exclamationmark.circle"
               label={thread.title}
-              detail={thread.hasPendingApprovals ? gt("Approval") : gt("Question")}
+              detail={thread.hasPendingApprovals ? gt`Approval` : gt`Question`}
               onPress={() => actions.openThread(thread.id)}
             />
           ))}
         </SettingsSection>
       )}
 
-      <SettingsSection title={gt("Bot")}>
+      <SettingsSection title={gt`Bot`}>
         <ListRow
           icon="square.and.pencil"
           label={bot.name}
-          description={bot.purpose ?? gt("No purpose written yet.")}
-          detail={gt("Edit bot")}
+          description={bot.purpose ?? gt`No purpose written yet.`}
+          detail={gt`Edit bot`}
           onPress={() => {
             startBotDraft({
               environmentId,
@@ -168,37 +168,37 @@ function BotPage(props: { readonly environmentId: EnvironmentId; readonly botId:
         />
         <ListRow
           icon="bubble.left"
-          label={gt("Open its home thread")}
+          label={gt`Open its home thread`}
           onPress={() => actions.openThread(bot.homeThreadId)}
         />
         <ListRow
           icon="plus.bubble"
-          label={gt("New conversation")}
+          label={gt`New conversation`}
           disabled={!actions.canOperate}
           onPress={() => void actions.startConversation(bot)}
         />
       </SettingsSection>
 
-      <SettingsSection title={gt("On its own")}>
+      <SettingsSection title={gt`On its own`}>
         <SettingsSwitchRow
           icon="calendar.badge.clock"
-          label={gt("Look around")}
-          subtitle={gt("Checks every few hours for anything waiting on you.")}
+          label={gt`Look around`}
+          subtitle={gt`Checks every few hours for anything waiting on you.`}
           value={task?.enabled === true}
           disabled={busy || !actions.canOperate}
           onValueChange={(enabled) => void toggleLookAround(enabled)}
         />
         <ListRow
           icon="calendar.badge.clock"
-          label={gt("Schedule work or react to a webhook")}
+          label={gt`Schedule work or react to a webhook`}
           onPress={() => navigation.navigate("SettingsScheduledTasks")}
         />
       </SettingsSection>
 
-      <SettingsSection title={gt("What it remembers")}>
+      <SettingsSection title={gt`What it remembers`}>
         <ListRow
           icon="doc.text"
-          label={gt("Who it is")}
+          label={gt`Who it is`}
           detail={BOT_SOUL_PATH}
           onPress={() =>
             navigation.navigate("SettingsBotFile", { environmentId, botId, path: BOT_SOUL_PATH })
@@ -206,7 +206,7 @@ function BotPage(props: { readonly environmentId: EnvironmentId; readonly botId:
         />
         <ListRow
           icon="list.number"
-          label={gt("Facts it keeps")}
+          label={gt`Facts it keeps`}
           detail={BOT_MEMORY_PATH}
           onPress={() =>
             navigation.navigate("SettingsBotFile", { environmentId, botId, path: BOT_MEMORY_PATH })
@@ -215,14 +215,12 @@ function BotPage(props: { readonly environmentId: EnvironmentId; readonly botId:
       </SettingsSection>
 
       <SettingsSection
-        title={gt("Folders")}
-        footer={gt("Folders are set under Settings, Projects, as for any project.")}
+        title={gt`Folders`}
+        footer={gt`Folders are set under Settings, Projects, as for any project.`}
       >
         <ListRow
           icon="folder.fill"
-          label={
-            folders.length === 0 ? gt("Give it a folder to work in") : gt("Change its folders")
-          }
+          label={folders.length === 0 ? gt`Give it a folder to work in` : gt`Change its folders`}
           detail={
             folders.length === 0 ? undefined : folders.map((folder) => folder.name).join(", ")
           }
@@ -231,22 +229,20 @@ function BotPage(props: { readonly environmentId: EnvironmentId; readonly botId:
       </SettingsSection>
 
       <SettingsSection
-        title={gt("Notifications")}
-        footer={gt(
-          "Kept on this phone and sent to the hosts it is connected to through the K3 relay, only while relay notifications are on.",
-        )}
+        title={gt`Notifications`}
+        footer={gt`Kept on this phone and sent to the hosts it is connected to through the K3 relay, only while relay notifications are on.`}
       >
         <SettingsSwitchRow
           icon="bell.badge"
-          label={gt("Tell me when it finishes")}
-          subtitle={gt("It still tells you when it needs an approval or an answer.")}
+          label={gt`Tell me when it finishes`}
+          subtitle={gt`It still tells you when it needs an approval or an answer.`}
           value={!quiet.quiet}
           disabled={!quiet.loaded}
           onValueChange={(notify) => void quiet.setQuiet(!notify)}
         />
         <ListRow
           icon="bell.badge"
-          label={gt("Notifications")}
+          label={gt`Notifications`}
           onPress={() => navigation.navigate("SettingsNotifications")}
         />
       </SettingsSection>
@@ -256,7 +252,7 @@ function BotPage(props: { readonly environmentId: EnvironmentId; readonly botId:
           tone="danger"
           fullWidth
           disabled={!actions.canOperate}
-          label={gt("Delete bot")}
+          label={gt`Delete bot`}
           onPress={() => actions.remove(bot, () => navigation.goBack())}
         />
       </View>

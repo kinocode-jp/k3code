@@ -2,6 +2,7 @@
 
 // Adds the Notification Service Extension that opens K3 relay notifications (spec §13). It shares
 // the app's keychain group, where the app keeps each host's notification key `Nk`.
+// 作業状況（種類 `activity`）をウィジェットに渡すため、ウィジェットと同じ App Group にも入る。
 
 const fs = require("fs");
 const path = require("path");
@@ -13,8 +14,10 @@ const SOURCE_FILES = ["NotificationService.swift"];
 const DEPLOYMENT_TARGET = "18.0";
 
 const keychainGroup = (bundleIdentifier) => `$(AppIdentifierPrefix)${bundleIdentifier}`;
+// app.config.ts の expo-widgets の groupIdentifier と同じもの。
+const appGroup = (bundleIdentifier) => `group.${bundleIdentifier}`;
 
-function entitlementsPlist(group) {
+function entitlementsPlist(group, applicationGroup) {
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -23,12 +26,16 @@ function entitlementsPlist(group) {
   <array>
     <string>${group}</string>
   </array>
+  <key>com.apple.security.application-groups</key>
+  <array>
+    <string>${applicationGroup}</string>
+  </array>
 </dict>
 </plist>
 `;
 }
 
-function withExtensionFiles(config, group) {
+function withExtensionFiles(config, group, applicationGroup) {
   return withDangerousMod(config, [
     "ios",
     (cfg) => {
@@ -39,14 +46,14 @@ function withExtensionFiles(config, group) {
       }
       fs.writeFileSync(
         path.join(directory, `${TARGET_NAME}.entitlements`),
-        entitlementsPlist(group),
+        entitlementsPlist(group, applicationGroup),
       );
       return cfg;
     },
   ]);
 }
 
-function withExtensionTarget(config, { extensionBundleIdentifier }) {
+function withExtensionTarget(config, { extensionBundleIdentifier, applicationGroup }) {
   return withXcodeProject(config, (cfg) => {
     const project = cfg.modResults;
     if (project.pbxTargetByName(TARGET_NAME)) return cfg;
@@ -87,6 +94,7 @@ function withExtensionTarget(config, { extensionBundleIdentifier }) {
         CODE_SIGN_ENTITLEMENTS: `${TARGET_NAME}/${TARGET_NAME}.entitlements`,
         CODE_SIGN_STYLE: "Automatic",
         INFOPLIST_FILE: `${TARGET_NAME}/Info.plist`,
+        K3RELAY_APP_GROUP: `"${applicationGroup}"`,
         IPHONEOS_DEPLOYMENT_TARGET: DEPLOYMENT_TARGET,
         MARKETING_VERSION: cfg.version ?? "1.0.0",
         CURRENT_PROJECT_VERSION: cfg.ios?.buildNumber ?? "1",
@@ -102,7 +110,7 @@ function withExtensionTarget(config, { extensionBundleIdentifier }) {
 }
 
 /** EAS manages credentials for the extension only when it is declared. */
-function withEasAppExtension(config, { extensionBundleIdentifier, group }) {
+function withEasAppExtension(config, { extensionBundleIdentifier, group, applicationGroup }) {
   const extra = config.extra ?? {};
   const eas = extra.eas ?? {};
   const build = eas.build ?? {};
@@ -114,7 +122,10 @@ function withEasAppExtension(config, { extensionBundleIdentifier, group }) {
   appExtensions.push({
     targetName: TARGET_NAME,
     bundleIdentifier: extensionBundleIdentifier,
-    entitlements: { "keychain-access-groups": [group] },
+    entitlements: {
+      "keychain-access-groups": [group],
+      "com.apple.security.application-groups": [applicationGroup],
+    },
   });
   return {
     ...config,
@@ -137,7 +148,8 @@ module.exports = function withK3RelayNotificationService(config) {
   const groups = config.ios?.entitlements?.["keychain-access-groups"] ?? [];
   const group = groups[0] ?? keychainGroup(bundleIdentifier);
   const extensionBundleIdentifier = `${bundleIdentifier}.k3relay-notifications`;
-  let next = withEasAppExtension(config, { extensionBundleIdentifier, group });
-  next = withExtensionFiles(next, group);
-  return withExtensionTarget(next, { extensionBundleIdentifier });
+  const applicationGroup = appGroup(bundleIdentifier);
+  let next = withEasAppExtension(config, { extensionBundleIdentifier, group, applicationGroup });
+  next = withExtensionFiles(next, group, applicationGroup);
+  return withExtensionTarget(next, { extensionBundleIdentifier, applicationGroup });
 };

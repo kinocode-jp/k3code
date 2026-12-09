@@ -23,6 +23,10 @@ const baseState: K3RelayHostState = {
   reachableWhenNetworkAccessOff: true,
   requireApproval: true,
   notifications: true,
+  webhooks: false,
+  hookIngress: { status: "off", baseUrl: null },
+  mcp: false,
+  mcpIngress: { status: "off", mcpUrl: null },
   pairing: { phase: "idle" },
   introduction: { phase: "idle" },
   devices: [],
@@ -32,6 +36,8 @@ const makeActions = () =>
   ({
     setEnabled: vi.fn(),
     setNotifications: vi.fn(),
+    setWebhooks: vi.fn(),
+    setMcp: vi.fn(),
     setRelayUrl: vi.fn(),
     createOffer: vi.fn(),
     cancelOffer: vi.fn(),
@@ -321,5 +327,24 @@ describe("K3RelaySettingsView", () => {
     expect(screen.getByRole("switch", { name: "Let Tablet introduce devices" }).query()).toBeNull();
     await screen.getByRole("switch", { name: "Let Phone introduce devices" }).click();
     expect(actions.setInvite).toHaveBeenCalledWith("e".repeat(32), false);
+  });
+
+  it("renders K3 Connect 2-choice mode and lets user toggle to self-host input", async () => {
+    const actions = makeActions();
+    await using screen = await render(
+      <K3RelaySettingsView
+        canWrite
+        busy={false}
+        offer={null}
+        networkAccessEnabled
+        actions={actions}
+        state={baseState}
+      />,
+    );
+    await expect.element(screen.getByText("K3 Connect")).toBeVisible();
+    await screen.getByRole("button", { name: "Self-host (k3-relay)" }).click();
+    await expect
+      .element(screen.getByRole("textbox", { name: "Relay server address" }))
+      .toBeVisible();
   });
 });

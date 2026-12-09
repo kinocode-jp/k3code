@@ -1,8 +1,13 @@
+// @effect-diagnostics nodeBuiltinImport:off -- Endpoint validation inspects literal and resolved IPs against metadata ranges.
+import * as NodeDnsPromises from "node:dns/promises";
+import * as NodeNet from "node:net";
+
 import type {
   OtlpEndpointCheckInput,
   OtlpEndpointCheckResult,
   OtlpSignal,
 } from "@t3tools/contracts";
+import { redactConfiguredUrl } from "@t3tools/shared/httpObservability";
 import { layerOtlpSerialization } from "@t3tools/shared/observability";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -13,6 +18,7 @@ import { FetchHttpClient, HttpClient } from "effect/http";
 import { OtlpSerialization } from "effect/observability";
 
 import * as ServerConfig from "../config.ts";
+import * as ServerSettings from "../serverSettings.ts";
 
 const CHECK_TIMEOUT = "5 seconds";
 
@@ -37,22 +43,92 @@ const emptyExport = (
   }
 };
 
+const METADATA_BLOCKLIST = new NodeNet.BlockList();
+METADATA_BLOCKLIST.addSubnet("169.254.0.0", 16, "ipv4");
+METADATA_BLOCKLIST.addAddress("100.100.100.200", "ipv4");
+METADATA_BLOCKLIST.addSubnet("fe80::", 10, "ipv6");
+METADATA_BLOCKLIST.addAddress("fd00:ec2::254", "ipv6");
+
+const BLOCKED_METADATA_HOSTS = new Set(["metadata.google.internal", "metadata.goog"]);
+
+const normalizeHost = (hostname: string): string =>
+  hostname
+    .replace(/^\[|\]$/gu, "")
+    .replace(/%.+$/u, "")
+    .replace(/\.+$/u, "")
+    .toLowerCase();
+
+const isBlockedMetadataIp = (address: string): boolean => {
+  const clean = normalizeHost(address);
+  const ipVersion = NodeNet.isIP(clean);
+  if (ipVersion === 0) return false;
+  return METADATA_BLOCKLIST.check(clean, ipVersion === 6 ? "ipv6" : "ipv4");
+};
+
+const parseAllowedOtlpHost = (rawUrl: string): string | null => {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
+    const host = normalizeHost(parsed.hostname);
+    if (!host || BLOCKED_METADATA_HOSTS.has(host) || isBlockedMetadataIp(host)) return null;
+    return host;
+  } catch {
+    return null;
+  }
+};
+
+const resolvesToMetadataIp = Effect.fn("OtlpEndpointCheck.resolvesToMetadataIp")(function* (
+  host: string,
+) {
+  if (NodeNet.isIP(host) !== 0) return false;
+  const addresses = yield* Effect.promise(() =>
+    NodeDnsPromises.lookup(host, { all: true }).catch(() => []),
+  );
+  return addresses.some((entry) => isBlockedMetadataIp(entry.address));
+});
+
 const make = Effect.gen(function* () {
   const config = yield* ServerConfig.ServerConfig;
   const httpClient = yield* HttpClient.HttpClient;
+  const serverSettings = yield* ServerSettings.ServerSettingsService;
 
   const running = {
     traces: { url: config.otlpTracesUrl, export: config.otlpTracesExport },
     metrics: { url: config.otlpMetricsUrl, export: config.otlpMetricsExport },
     logs: { url: config.otlpLogsUrl, export: config.otlpLogsExport },
   } satisfies Record<OtlpSignal, unknown>;
+  const savedKey = {
+    traces: "otlpTracesUrl",
+    metrics: "otlpMetricsUrl",
+    logs: "otlpLogsUrl",
+  } as const satisfies Record<OtlpSignal, string>;
 
   const check = Effect.fn("OtlpEndpointCheck.check")(function* ({
     signal,
     url,
   }: OtlpEndpointCheckInput) {
     const { url: runningUrl, export: signalExport } = running[signal];
-    const headers = url === runningUrl ? signalExport.headers : undefined;
+    const saved =
+      runningUrl !== undefined && url === runningUrl
+        ? undefined
+        : yield* serverSettings.getSettings.pipe(
+            Effect.map((settings) => settings.observability[savedKey[signal]]),
+            Effect.orElseSucceed(() => undefined),
+          );
+    // Clients see saved and running endpoints redacted. A saved endpoint whose credentials changed
+    // since startup can share the running one's redacted form; the saved one is what is shown, so
+    // it is checked, without running headers, as at startup.
+    const isSaved = saved !== undefined && url === redactConfiguredUrl(saved);
+    const isRunning =
+      runningUrl !== undefined &&
+      (url === runningUrl ||
+        (isSaved ? saved === runningUrl : url === redactConfiguredUrl(runningUrl)));
+    const target = isRunning ? runningUrl : isSaved ? saved : url;
+    const targetHost = parseAllowedOtlpHost(target);
+    if (targetHost === null || (yield* resolvesToMetadataIp(targetHost))) {
+      return { _tag: "Unreachable", timedOut: false } as const;
+    }
+    const headers = isRunning ? signalExport.headers : undefined;
     const body = yield* Effect.gen(function* () {
       const serialization = yield* OtlpSerialization.OtlpSerialization;
       return emptyExport(serialization, signal);
@@ -60,7 +136,7 @@ const make = Effect.gen(function* () {
     const startedAt = yield* Clock.currentTimeMillis;
     // Close after reading status so open bodies cannot hang; disable tracing to keep URLs and credentials out of spans.
     const response = yield* HttpClient.withScope(httpClient)
-      .post(url, { body, headers })
+      .post(target, { body, headers })
       .pipe(
         Effect.map(({ status }) => ({ status })),
         Effect.scoped,

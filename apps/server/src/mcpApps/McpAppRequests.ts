@@ -151,15 +151,30 @@ const make = Effect.gen(function* () {
       .pipe(Effect.mapError(adapterFailure(input.threadId)));
   });
 
+  const BLOCKED_RESOURCE_URI_SCHEME = /^(?:file|javascript|data|blob|vbscript):/iu;
+  const URI_WITH_SCHEME = /^[a-zA-Z][a-zA-Z0-9+.-]*:/u;
+
   const readResource = Effect.fn("McpAppRequests.readResource")(function* (
     input: McpAppReadResourceInput,
   ) {
+    const trimmedUri = input.uri.trim();
+    if (
+      !trimmedUri ||
+      !URI_WITH_SCHEME.test(trimmedUri) ||
+      BLOCKED_RESOURCE_URI_SCHEME.test(trimmedUri)
+    ) {
+      return yield* fail(
+        input.threadId,
+        "unsupported-content",
+        "That resource URI scheme is not allowed.",
+      );
+    }
     const resolved = yield* resolve(input);
     return yield* resolved.mcpApps
       .readResource({
         providerThread: resolved.providerThread,
         server: resolved.app.server,
-        uri: input.uri,
+        uri: trimmedUri,
       })
       .pipe(Effect.mapError(adapterFailure(input.threadId)));
   });

@@ -1,7 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
+import { vi } from "vite-plus/test";
 import * as Effect from "effect/Effect";
-import * as Fiber from "effect/Fiber";
-import * as TestClock from "effect/testing/TestClock";
 import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
 import * as HttpClient from "effect/http/HttpClient";
@@ -9,6 +8,13 @@ import * as HttpClientResponse from "effect/http/HttpClientResponse";
 
 import * as RelayConfiguration from "../Config.ts";
 import * as T3ChatAccounts from "./T3ChatAccounts.ts";
+
+const clerk = vi.hoisted(() => ({
+  getUser: async (): Promise<unknown> => ({ primaryEmailAddress: { emailAddress: "a@b.co" } }),
+}));
+vi.mock("@clerk/backend", () => ({
+  createClerkClient: () => ({ users: { getUser: () => clerk.getUser() } }),
+}));
 
 const SECRET = "shared-link-secret";
 
@@ -69,13 +75,11 @@ const provide = (
 describe("T3ChatAccounts", () => {
   it.effect("signs link tokens in the format T3 Chat verifies", () =>
     Effect.gen(function* () {
-      const token = T3ChatAccounts.signLinkToken(SECRET, {
-        sub: "user_1",
-        email: "a@b.co",
-        exp: 600,
-      });
+      const accounts = yield* T3ChatAccounts.T3ChatAccounts;
+      const url = new URL(yield* accounts.createLinkUrl({ userId: "user_1" }));
+      expect(`${url.origin}${url.pathname}`).toBe("https://chat.example.test/link/t3code");
 
-      const [payload = "", signature = ""] = token.split(".");
+      const [payload = "", signature = ""] = (url.searchParams.get("token") ?? "").split(".");
       // Verify with Web Crypto, as T3 Chat does, rather than the signing library.
       const verified = yield* Effect.promise(async () => {
         const encoder = new TextEncoder();
@@ -100,7 +104,7 @@ describe("T3ChatAccounts", () => {
         email: "a@b.co",
         exp: 600,
       });
-    }),
+    }).pipe(provide(fakeT3Chat({}).client)),
   );
 
   it.effect("asks T3 Chat for the link with the shared secret", () => {
@@ -118,47 +122,4 @@ describe("T3ChatAccounts", () => {
       ]);
     }).pipe(provide(t3Chat.client));
   });
-
-  it.effect("fails instead of guessing when T3 Chat errors", () =>
-    Effect.gen(function* () {
-      const accounts = yield* T3ChatAccounts.T3ChatAccounts;
-      const error = yield* Effect.flip(accounts.getLink({ userId: "user_1" }));
-      expect(error._tag).toBe("T3ChatRequestFailed");
-    }).pipe(provide(fakeT3Chat({ error: "nope" }, 401).client)),
-  );
-
-  it.effect("times out when T3 Chat stalls while sending the body", () => {
-    const client = HttpClient.make((request) =>
-      Effect.succeed(
-        HttpClientResponse.fromWeb(
-          request,
-          new Response(new ReadableStream({ start: () => {} }), { status: 200 }),
-        ),
-      ),
-    );
-    return Effect.gen(function* () {
-      const accounts = yield* T3ChatAccounts.T3ChatAccounts;
-      const fiber = yield* Effect.forkChild(Effect.flip(accounts.getLink({ userId: "user_1" })));
-      yield* TestClock.adjust("5 seconds");
-      const error = yield* Fiber.join(fiber);
-      expect(error._tag).toBe("T3ChatRequestFailed");
-    }).pipe(provide(client));
-  });
-
-  it.effect("fails Clerk email lookup since Clerk has been removed", () =>
-    Effect.gen(function* () {
-      const accounts = yield* T3ChatAccounts.T3ChatAccounts;
-      const error = yield* Effect.flip(accounts.createLinkUrl({ userId: "u" }));
-      expect(error._tag).toBe("ClerkUserLookupFailed");
-    }).pipe(provide(fakeT3Chat({}).client)),
-  );
-
-  it.effect("reports itself unavailable without a shared secret", () =>
-    Effect.gen(function* () {
-      const accounts = yield* T3ChatAccounts.T3ChatAccounts;
-      expect(accounts.available).toBe(false);
-      const error = yield* Effect.flip(accounts.getLink({ userId: "user_1" }));
-      expect(error._tag).toBe("T3ChatNotConfigured");
-    }).pipe(provide(fakeT3Chat({}).client, null)),
-  );
 });

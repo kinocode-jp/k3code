@@ -56,7 +56,7 @@ const TABLE_NOTES: Readonly<Record<string, TableNote>> = {
   },
   grants: {
     purpose:
-      "ホストが許可した端末（ペアリング済みの端末）の公開鍵と、ホストが署名した許可証（grant）。grant に名前や権限は入れられません。",
+      "ホストが許可した端末（ペアリング済みの端末と、ゲストのリンクごとの使い捨ての端末）の公開鍵と、ホストが署名した許可証（grant）。grant に名前や権限は入れられません。ゲストのリンクの端末は、ほかの端末と同じ形で、共有の期限（最長 24 時間）で切れる grant を持ちます。",
     retention:
       "期限から 30 日、その端末が失効されてから 30 日、またはホストが削除されたとき。いちばん早いものが適用されます。",
   },
@@ -80,13 +80,13 @@ const TABLE_NOTES: Readonly<Record<string, TableNote>> = {
   },
   accounts: {
     purpose:
-      "アカウント（GitHub / Google / Apple でサインインした人）。ランダムな ID と作成日だけで、メールアドレス、氏名、アバター、ログイン名は持ちません。アカウントを使わない人の行はありません。",
+      "アカウント（Kinocode / GitHub / Google / Apple でサインインした人）。ランダムな ID と作成日だけで、メールアドレス、氏名、アバター、ログイン名は持ちません。アカウントを使わない人の行はありません。",
     retention:
       "アカウントの削除まで（サインインした端末から削除できます）。削除したデータは、バックアップに最大 30 日残ります。",
   },
   identities: {
     purpose:
-      "提供元の識別子（GitHub の数値の ID、Google / Apple の `sub`）の HMAC と、それが指すアカウント。HMAC の鍵は、DB とバックアップの外（環境変数 `ACCOUNT_ID_HMAC_KEY`）にあります。メールアドレスでのひも付けはしません。",
+      "提供元の識別子（Kinocode / Google / Apple の `sub`、GitHub の数値の ID）の HMAC と、それが指すアカウント。HMAC の鍵は、DB とバックアップの外（環境変数 `ACCOUNT_ID_HMAC_KEY`）にあります。メールアドレスでのひも付けはしません。",
     retention: "アカウントの削除まで。",
   },
   account_hosts: {
@@ -94,6 +94,11 @@ const TABLE_NOTES: Readonly<Record<string, TableNote>> = {
       "アカウントに登録されたホストの一覧（「同じ人のホストのつながり」）。ホスト名は持ちません。端末がこの一覧を受け取っても、ホストの承認なしには、ホストに入れません。",
     retention:
       "ホストが一覧から外されたとき、アカウントの削除、またはホストが 365 日接続しなかったときまで。",
+  },
+  host_requests: {
+    purpose:
+      "無人ホスト（CLI `--for`）からのアカウント参加申請。宛先アカウント ID とホストの公開鍵 `Hk`・状態・期限だけを保持し、承認時に 1 回だけ消費されて `account_hosts` に追加されます。",
+    retention: "期限切れ・キャンセル・拒否・リンク完了後 1 日、またはアカウントの削除まで。",
   },
   push_targets: {
     purpose:
@@ -132,7 +137,7 @@ const COLUMN_NOTES: Readonly<Record<string, string>> = {
   "accounts.owner_id":
     "アカウント ID。サインインのたびに変わらない、ランダムな値（提供元の識別子から作らない）",
   "accounts.created_day": "作成した日（日数。時刻は持たない）",
-  "identities.provider": "提供元（`github`、`google`、`apple`）",
+  "identities.provider": "提供元（`kinocode`、`github`、`google`、`apple`）",
   "identities.subject_mac":
     "`HMAC-SHA256(ACCOUNT_ID_HMAC_KEY, 提供元 ‖ 識別子)`。識別子そのものは保存しない",
   "identities.owner_id": "アカウント ID",
@@ -146,6 +151,15 @@ const COLUMN_NOTES: Readonly<Record<string, string>> = {
   "push_targets.token":
     "APNs / FCM のプッシュのトークン。通知を届けるためだけに使い、ログには出しません",
   "push_targets.last_used_day": "最後に登録された日か、通知を届けた日（日数。時刻は持たない）",
+  "host_requests.request_id": "ホスト参加申請のランダムな ID",
+  "host_requests.owner_id": "宛先のアカウント ID",
+  "host_requests.host_id": "参加を申請したホストの ID（公開鍵 `Hk` のハッシュ）",
+  "host_requests.hk": "参加を申請したホストの公開鍵（Ed25519）",
+  "host_requests.status":
+    "状態（`pending` / `approved` / `rejected` / `expired` / `cancelled` / `linked`）",
+  "host_requests.created_at": "申請を受け付けた時刻（ミリ秒）",
+  "host_requests.expires_at": "申請の有効期限（ミリ秒）",
+  "host_requests.decided_at": "承認・拒否・リンク完了・キャンセルされた時刻（ミリ秒。未決なら空）",
 };
 
 /** What the relay never writes to disk (spec section 10). Fixed text, not derived from the schema. */
@@ -183,6 +197,7 @@ const IN_MEMORY_ONLY: readonly string[] = [
   "サインインの途中の状態（`state`、PKCE、nonce。10 分）と、一回限りの K3 のコード（1 分）",
   "アカウントのトークン（署名つきで、リレーは保存しない。1 時間）",
   "IP ごとの接続や登録の回数（上限の判断のため。再起動で消えます）",
+  "無人ホスト参加申請の表示用ヒント（任意のホスト名・OS・arch・版。SQLite やログには書かず、期限後に破棄）",
   "指標（接続数、帯域、切断の理由の内訳など）",
 ];
 

@@ -95,7 +95,7 @@ export function useBotActions(environmentId: EnvironmentId | null) {
     const description =
       typeof failure === "string"
         ? failure
-        : (thrownErrorMessage(squashAtomCommandFailure(failure), m) ?? gt("An error occurred."));
+        : (thrownErrorMessage(squashAtomCommandFailure(failure), m) ?? gt`An error occurred.`);
     toastManager.add(stackedThreadToast({ type: "error", title, description }));
   };
 
@@ -103,7 +103,7 @@ export function useBotActions(environmentId: EnvironmentId | null) {
   const writableEnvironment = (): EnvironmentId | null => {
     if (environmentId === null) return null;
     if (canOperate) return environmentId;
-    fail(gt("Cannot change bots here"), gt("This connection cannot change bots."));
+    fail(gt`Cannot change bots here`, gt`This connection cannot change bots.`);
     return null;
   };
 
@@ -155,7 +155,7 @@ export function useBotActions(environmentId: EnvironmentId | null) {
       },
     });
     if (saved._tag === "Failure") {
-      if (!isAtomCommandInterrupted(saved)) fail(gt("Could not create the bot"), saved);
+      if (!isAtomCommandInterrupted(saved)) fail(gt`Could not create the bot`, saved);
       return null;
     }
     openThread(saved.value.bot.homeThreadId);
@@ -182,7 +182,7 @@ export function useBotActions(environmentId: EnvironmentId | null) {
       },
     });
     if (saved._tag === "Failure") {
-      if (!isAtomCommandInterrupted(saved)) fail(gt("Could not save the bot"), saved);
+      if (!isAtomCommandInterrupted(saved)) fail(gt`Could not save the bot`, saved);
       return false;
     }
     return true;
@@ -193,7 +193,7 @@ export function useBotActions(environmentId: EnvironmentId | null) {
     if (environmentId === null) return false;
     const result = await deleteBot({ environmentId, input: { id: bot.id } });
     if (result._tag === "Failure") {
-      if (!isAtomCommandInterrupted(result)) fail(gt("Could not delete the bot"), result);
+      if (!isAtomCommandInterrupted(result)) fail(gt`Could not delete the bot`, result);
       return false;
     }
     return true;
@@ -219,7 +219,7 @@ export function useBotActions(environmentId: EnvironmentId | null) {
     });
     if (created._tag === "Failure") {
       if (!isAtomCommandInterrupted(created)) {
-        fail(gt("Could not start a conversation"), created);
+        fail(gt`Could not start a conversation`, created);
       }
       return null;
     }
@@ -229,7 +229,7 @@ export function useBotActions(environmentId: EnvironmentId | null) {
     });
     if (tagged._tag === "Failure") {
       void deleteThread({ environmentId, input: { threadId, onlyIfUnused: true } });
-      if (!isAtomCommandInterrupted(tagged)) fail(gt("Could not start a conversation"), tagged);
+      if (!isAtomCommandInterrupted(tagged)) fail(gt`Could not start a conversation`, tagged);
       return null;
     }
     openThread(threadId);

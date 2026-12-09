@@ -1,19 +1,32 @@
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
-
 import { act, render } from "../../../test/render";
 import { SidebarProvider } from "../ui/sidebar";
 import { SettingsSidebarNav } from "./SettingsSidebarNav";
-import { settingsNavGroups, SETTINGS_SECTION_LABELS } from "./settingsSearch";
+import {
+  SETTINGS_SECTION_LABELS,
+  type SettingsSearchItem,
+  settingsNavGroups,
+} from "./settingsSearch";
 
-vi.mock("./useAvailableSettingsSearchItems", () => ({
-  useAvailableSettingsSearchItems: () => [
-    { id: "theme", title: "Theme", to: "/settings/appearance" },
-  ],
-  useHasSecretProvidersEnvironment: () => false,
+const THEME_ITEM: SettingsSearchItem = { id: "theme", title: "Theme", to: "/settings/appearance" };
+const settingsSearch = vi.hoisted((): { items: ReadonlyArray<SettingsSearchItem> } => ({
+  items: [],
 }));
 
+function setup(items: ReadonlyArray<SettingsSearchItem> = [THEME_ITEM]) {
+  settingsSearch.items = items;
+}
+
+vi.mock("./useAvailableSettingsSearchItems", () => ({
+  useAvailableSettingsSearchItems: () => settingsSearch.items,
+  useHasSecretProvidersEnvironment: () => false,
+  useHasMcpGatewayEnvironment: () => false,
+}));
+vi.mock("../chat/GlobalVoiceInputIndicator", () => ({ GlobalVoiceInputIndicator: () => null }));
+
 it("ignores composing keys in the search", async () => {
+  setup();
   await using screen = await render(
     <SidebarProvider defaultOpen>
       <SettingsSidebarNav pathname="/settings/general" />
@@ -77,7 +90,7 @@ it("collapses headed groups by default and expands them on click", async () => {
   window.localStorage.removeItem("k3code:settings-nav-open-groups");
   await using _screen = await renderNav();
 
-  const [coreGroup, ...collapsibleGroups] = settingsNavGroups(false);
+  const [coreGroup, ...collapsibleGroups] = settingsNavGroups(false, false);
   expect(coreGroup).toBeDefined();
 
   // Core items are visible immediately; headed accordion groups start collapsed.
@@ -120,7 +133,7 @@ it.each([1280, 390])("names each group by a heading outside it at %ipx wide", as
     );
   }
   const groups = page.getByRole("group").elements();
-  expect(groups).toHaveLength(settingsNavGroups(false).length);
+  expect(groups).toHaveLength(settingsNavGroups(false, false).length);
   for (const group of groups) {
     const first = group.querySelector("[data-settings-section]")?.textContent;
     const heading = document.getElementById(group.getAttribute("aria-labelledby") ?? "");

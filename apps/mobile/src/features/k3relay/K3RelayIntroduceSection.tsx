@@ -107,7 +107,7 @@ export function K3RelayIntroduceSection() {
   };
 
   return (
-    <SettingsSection title={gt("Introduce a device")}>
+    <SettingsSection title={gt`Introduce a device`}>
       <View className="p-4">
         <Text className="text-sm leading-normal text-foreground-muted">
           <T>
@@ -128,19 +128,14 @@ export function K3RelayIntroduceSection() {
           </Text>
           <OfferQrCode
             link={phase.session.link}
-            title={gt("Introduction code. Scan it with the new device")}
+            title={gt`Introduction code. Scan it with the new device`}
           />
           <Text className="text-sm text-foreground-muted">
-            {gt("For {hosts}. Show it in person only.", {
-              hosts: phase.session.opened.map((window) => window.host.label).join(", "),
-            })}
+            {gt`For ${{ hosts: phase.session.opened.map((window) => window.host.label).join(", ") }}. Show it in person only.`}
           </Text>
           {phase.session.refused.map(({ host, reason }) => (
             <Text key={host.hostId} className="text-sm text-foreground-muted">
-              {gt("Not included: {host}. {reason}", {
-                host: host.label,
-                reason: k3relayIntroductionFailureText(reason, resolve),
-              })}
+              {gt`Not included: ${{ host: host.label }}. ${{ reason: k3relayIntroductionFailureText(reason, resolve) }}`}
             </Text>
           ))}
           <View className="flex-row items-center gap-2">
@@ -154,10 +149,7 @@ export function K3RelayIntroduceSection() {
       {phase.kind === "compare" ? (
         <View className="gap-2 p-4">
           <Text className="text-base text-foreground">
-            {gt("{name} wants to join {hosts}", {
-              name: phase.claims.deviceName,
-              hosts: phase.claims.claims.map(({ window }) => window.host.label).join(", "),
-            })}
+            {gt`${{ name: phase.claims.deviceName }} wants to join ${{ hosts: phase.claims.claims.map(({ window }) => window.host.label).join(", ") }}`}
           </Text>
           <Text
             selectable
@@ -174,18 +166,15 @@ export function K3RelayIntroduceSection() {
         </View>
       ) : null}
       {phase.kind === "compare" ? (
-        <ListActionRow label={gt("Approve")} onPress={() => void confirm(phase.claims)} />
+        <ListActionRow label={gt`Approve`} onPress={() => void confirm(phase.claims)} />
       ) : null}
       {phase.kind === "done"
         ? phase.approvals.map(({ host, result }) => (
             <View key={host.hostId} className="px-4 py-1">
               <Text className="text-sm text-foreground-muted">
                 {result.ok
-                  ? gt("{host}: added", { host: host.label })
-                  : gt("{host}: {reason}", {
-                      host: host.label,
-                      reason: k3relayIntroductionFailureText(result.reason, resolve),
-                    })}
+                  ? gt`${{ host: host.label }}: added`
+                  : gt`${{ host: host.label }}: ${{ reason: k3relayIntroductionFailureText(result.reason, resolve) }}`}
               </Text>
             </View>
           ))
@@ -198,9 +187,9 @@ export function K3RelayIntroduceSection() {
         </View>
       ) : null}
       {phase.kind === "waiting" || phase.kind === "compare" ? (
-        <ListActionRow tone="danger" label={gt("Cancel")} onPress={stop} />
+        <ListActionRow tone="danger" label={gt`Cancel`} onPress={stop} />
       ) : phase.kind === "busy" ? null : (
-        <ListActionRow label={gt("Introduce a device")} onPress={() => void start()} />
+        <ListActionRow label={gt`Introduce a device`} onPress={() => void start()} />
       )}
     </SettingsSection>
   );

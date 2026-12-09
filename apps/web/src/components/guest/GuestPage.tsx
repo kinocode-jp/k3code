@@ -16,17 +16,24 @@ import {
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { formatAttachmentSize } from "@t3tools/client-runtime/state/attachments";
+import {
+  EMPTY_EARLIER_HISTORY_CONTINUATION_BUDGET,
+  nextEarlierHistoryContinuationBudget,
+} from "@t3tools/client-runtime/state/thread-history-merge";
+import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { ArrowUpIcon, PaperclipIcon, XIcon } from "lucide-react";
 import {
+  use,
   useEffect,
   useReducer,
   useRef,
   useState,
+  useSyncExternalStore,
   type ClipboardEvent,
   type FormEvent,
   type KeyboardEvent,
 } from "react";
-import { msg, T, useGT, useMessages } from "gt-react";
+import { msg, T, useGT, useMessages, type Msg } from "gt-react";
 
 import { m } from "~/i18n/messages";
 
@@ -63,8 +70,13 @@ import {
   unplacedGuestMessages,
 } from "./guestStream.logic";
 import { guestTurnItemSource } from "./guestTurnItemSource";
+import {
+  GUEST_ASSET_PLACEHOLDER,
+  type GuestTransport,
+  GuestTransportContext,
+} from "./guestTransport";
 
-interface GuestEntry {
+export interface GuestEntry {
   /** Unspent invite from the URL hash, if this load came from a link. */
   readonly credential: string | null;
   readonly shareId: string | null;
@@ -131,13 +143,14 @@ const decodeHistoryPage = Schema.decodeUnknownOption(
 
 /** Resolves to the page, or to a message the guest can read. */
 async function fetchGuestHistoryPage(
+  transport: GuestTransport,
   shareId: string,
   cursor: string,
 ): Promise<OrchestrationV2ThreadHistoryPage | string> {
   const failed = m(msg("Could not load earlier turns. Try again."));
   try {
-    const response = await fetch(
-      `${GUEST_HISTORY_ROUTE}?${GUEST_SHARE_PARAM}=${encodeURIComponent(shareId)}&cursor=${encodeURIComponent(cursor)}`,
+    const response = await transport.fetch(
+      `${GUEST_HISTORY_ROUTE}?${GUEST_SHARE_PARAM}=${encodeURIComponent(shareId)}&cursor=${encodeURIComponent(cursor)}&compactIds=1`,
     );
     const json: unknown = await response.json().catch(() => null);
     if (!response.ok) {
@@ -154,11 +167,12 @@ async function fetchGuestHistoryPage(
 
 /** Resolves to null on success, or to a message the guest can read. */
 async function postGuest(
+  transport: GuestTransport,
   path: "redeem" | `messages?${string}`,
   body: typeof GuestRedeemRequest.Encoded | FormData,
 ): Promise<string | null> {
   try {
-    const response = await fetch(
+    const response = await transport.fetch(
       `${GUEST_ROUTE_PREFIX}/${path}`,
       body instanceof FormData
         ? { method: "POST", body }
@@ -168,7 +182,10 @@ async function postGuest(
             body: JSON.stringify(body),
           },
     );
-    if (response.ok) return null;
+    if (response.ok) {
+      if (path === "redeem") await transport.acceptRedeem(response);
+      return null;
+    }
     const json: unknown = await response.json().catch(() => null);
     return Option.match(decodeErrorBody(json), {
       onNone: () => m(msg("Something went wrong. Try again.")),
@@ -179,9 +196,9 @@ async function postGuest(
   }
 }
 
-const STATUS_LABEL: Record<ThreadGuestMessageStatus, string> = {
+const STATUS_LABEL: Record<ThreadGuestMessageStatus, string | Msg> = {
   pending: msg("Waiting for approval"),
-  sent: msg("Sent", { $context: "message status" }),
+  sent: msg({ context: "message status" })`Sent`,
   dismissed: msg("Not sent"),
 };
 
@@ -190,17 +207,22 @@ const LANE = "chat-content-lane px-4";
 
 type GuestAccess = "checking" | "session" | "name" | "none";
 
-export function GuestPage() {
+/** `entry` は、K3 Relay のページが断片から読んだもの。ないときはアドレスから読む。 */
+export function GuestPage({ entry }: { readonly entry?: GuestEntry } = {}) {
   const gt = useGT();
-  const [{ credential, shareId }] = useState(takeGuestEntry);
+  const transport = use(GuestTransportContext);
+  const [{ credential, shareId }] = useState(() => entry ?? takeGuestEntry());
   // A browser that already joined this share goes straight back in, even from the spent link.
   // Sessions are per share, so one for another link never stands in for this one.
   const [access, setAccess] = useState<GuestAccess>(shareId === null ? "none" : "checking");
+  // 断られたストリームをやり直すときは、セッションの画面を作り直す。
+  const [attempt, setAttempt] = useState(0);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- fetches whether this browser already has a guest session and ignores the answer after cleanup
   useEffect(() => {
     if (shareId === null) return;
     let live = true;
-    void fetch(`${GUEST_ROUTE_PREFIX}/session?${GUEST_SHARE_PARAM}=${encodeURIComponent(shareId)}`)
+    void transport
+      .fetch(`${GUEST_ROUTE_PREFIX}/session?${GUEST_SHARE_PARAM}=${encodeURIComponent(shareId)}`)
       .then(
         (response): GuestAccess =>
           response.ok ? "session" : credential !== null ? "name" : "none",
@@ -214,7 +236,7 @@ export function GuestPage() {
     return () => {
       live = false;
     };
-  }, [credential, shareId]);
+  }, [credential, shareId, transport]);
   // Pasting another guest link into this tab changes only the hash, which does not reload the
   // page; reload so the new invite is read instead of the one already captured.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- hashchange listener reloads the page when another guest link is pasted into this tab
@@ -229,7 +251,7 @@ export function GuestPage() {
   return (
     <div className="flex h-dvh flex-col bg-background text-foreground">
       {access === "checking" ? (
-        <Notice title={gt("Connecting...")} />
+        <Notice title={gt`Connecting...`} />
       ) : access === "name" && credential !== null ? (
         <NameForm
           credential={credential}
@@ -240,19 +262,30 @@ export function GuestPage() {
           }}
         />
       ) : access === "session" && shareId !== null ? (
-        <GuestSession shareId={shareId} />
+        <GuestSession
+          key={attempt}
+          shareId={shareId}
+          onRetry={() => setAttempt((count) => count + 1)}
+        />
       ) : (
         <Notice
-          title={gt("This link has ended or is not valid")}
-          detail={gt("Ask the owner for a new link. Each link works in one browser.")}
+          title={gt`This link has ended or is not valid`}
+          detail={gt`Ask the owner for a new link. Each link works in one browser.`}
         />
       )}
     </div>
   );
 }
 
-function GuestSession({ shareId }: { readonly shareId: string }) {
+function GuestSession({
+  shareId,
+  onRetry,
+}: {
+  readonly shareId: string;
+  readonly onRetry: () => void;
+}) {
   const gt = useGT();
+  const transport = use(GuestTransportContext);
   const [stream, dispatch] = useReducer(applyGuestStreamEvent, null, () => ({
     ...initialGuestStreamState,
     awaitingRowIds: readAwaitingRowIds(),
@@ -267,6 +300,7 @@ function GuestSession({ shareId }: { readonly shareId: string }) {
     readonly cursor: string;
     readonly error: string | null;
   } | null>(null);
+  const snapshotGenRef = useRef(0);
   const historyCursor = stream.historyCursor;
   // A load for an older cursor is stale: a page or a reconnect snapshot moved the cursor on.
   const currentLoad = historyLoad?.cursor === historyCursor ? historyLoad : null;
@@ -274,10 +308,34 @@ function GuestSession({ shareId }: { readonly shareId: string }) {
   const historyError = currentLoad?.error ?? null;
   const loadEarlier = async () => {
     if (historyCursor === null || loadingHistory) return;
-    setHistoryLoad({ cursor: historyCursor, error: null });
-    const result = await fetchGuestHistoryPage(shareId, historyCursor);
-    if (typeof result === "string") setHistoryLoad({ cursor: historyCursor, error: result });
-    else dispatch({ type: "history-page", cursor: historyCursor, page: result });
+    const startGen = snapshotGenRef.current;
+    let cursor = historyCursor;
+    let continuationBudget = EMPTY_EARLIER_HISTORY_CONTINUATION_BUDGET;
+    while (true) {
+      const request = { cursor, error: null };
+      setHistoryLoad(request);
+      const result = await fetchGuestHistoryPage(transport, shareId, cursor);
+      if (snapshotGenRef.current !== startGen) return;
+      if (typeof result === "string") {
+        setHistoryLoad((current) =>
+          current === request ? { ...request, error: result } : current,
+        );
+        return;
+      }
+      if (result.hasMoreHistory && result.nextCursor === cursor) {
+        const error = m(msg("Could not load earlier turns. Try again."));
+        setHistoryLoad((current) => (current === request ? { ...request, error } : current));
+        return;
+      }
+      dispatch({ type: "history-page", cursor, page: result });
+      const nextBudget = nextEarlierHistoryContinuationBudget(result, continuationBudget);
+      if (nextBudget === null || result.nextCursor === null) {
+        setHistoryLoad((current) => (current === request ? null : current));
+        return;
+      }
+      continuationBudget = nextBudget;
+      cursor = result.nextCursor;
+    }
   };
   const historyControls: MessagesTimelineHistoryControls | undefined =
     historyCursor === null
@@ -296,31 +354,50 @@ function GuestSession({ shareId }: { readonly shareId: string }) {
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- opens the guest EventSource stream and closes it on cleanup
   useEffect(() => {
-    const source = new EventSource(
-      `${GUEST_ROUTE_PREFIX}/stream?${GUEST_SHARE_PARAM}=${encodeURIComponent(shareId)}`,
+    const source = transport.openEvents(
+      `${GUEST_ROUTE_PREFIX}/stream?${GUEST_SHARE_PARAM}=${encodeURIComponent(shareId)}&compactTurnItems=1&dedupeBodies=1&compactIds=1`,
+      {
+        onMessage: (data) => {
+          const event = parseGuestStreamEvent(data);
+          if (event === null) return;
+          if (event.type === "thread" && event.item.kind === "snapshot") {
+            snapshotGenRef.current += 1;
+            setHistoryLoad(null);
+          }
+          dispatch(event);
+          if (event.type === "ended") {
+            source.close();
+            transport.endSession();
+          }
+        },
+        // 断られても、持ち主が共有を止めているだけかもしれない。覚えたセッションは残す。
+        onError: (closed) => {
+          if (closed) setRejected(true);
+        },
+      },
     );
-    source.addEventListener("message", (message) => {
-      const event = parseGuestStreamEvent(message.data);
-      if (event === null) return;
-      dispatch(event);
-      if (event.type === "ended") source.close();
-    });
-    source.addEventListener("error", () => {
-      if (source.readyState === EventSource.CLOSED) setRejected(true);
-    });
-    return () => source.close();
-  }, [shareId]);
+    return () => {
+      snapshotGenRef.current += 1;
+      source.close();
+    };
+  }, [shareId, transport]);
 
-  if (stream.ended || (rejected && stream.view !== null)) {
+  if (stream.ended) {
+    return (
+      <Notice title={gt`This link has ended`} detail={gt`The owner stopped sharing this thread.`} />
+    );
+  }
+  if (rejected) {
     return (
       <Notice
-        title={gt("This link has ended")}
-        detail={gt("The owner stopped sharing this thread.")}
+        title={gt`You can't open this link right now`}
+        detail={gt`The owner may have paused sharing, or the link may have ended. Try again later.`}
+        onRetry={onRetry}
       />
     );
   }
   if (stream.view !== null) {
-    if (stream.projection === null) return <Notice title={gt("Connecting...")} />;
+    if (stream.projection === null) return <Notice title={gt`Connecting...`} />;
     return (
       <GuestThread
         view={stream.view}
@@ -330,20 +407,28 @@ function GuestSession({ shareId }: { readonly shareId: string }) {
       />
     );
   }
-  if (!rejected) return <Notice title={gt("Connecting...")} />;
-  return (
-    <Notice
-      title={gt("This link has ended or is not valid")}
-      detail={gt("Ask the owner for a new link. Each link works in one browser.")}
-    />
-  );
+  return <Notice title={gt`Connecting...`} />;
 }
 
-function Notice({ title, detail }: { readonly title: string; readonly detail?: string }) {
+function Notice({
+  title,
+  detail,
+  onRetry,
+}: {
+  readonly title: string;
+  readonly detail?: string;
+  readonly onRetry?: () => void;
+}) {
+  const gt = useGT();
   return (
-    <div className="m-auto flex max-w-sm flex-col gap-1 p-6 text-center">
+    <div className="m-auto flex max-w-sm flex-col items-center gap-1 p-6 text-center">
       <p className="text-sm font-medium">{title}</p>
       {detail ? <p className="text-xs text-muted-foreground">{detail}</p> : null}
+      {onRetry ? (
+        <Button className="mt-2" size="sm" variant="outline" onClick={onRetry}>
+          {gt`Try again`}
+        </Button>
+      ) : null}
     </div>
   );
 }
@@ -356,6 +441,7 @@ function NameForm({
   readonly onJoined: () => void;
 }) {
   const gt = useGT();
+  const transport = use(GuestTransportContext);
   const [name, setName] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -364,7 +450,7 @@ function NameForm({
     const trimmed = name.trim();
     if (trimmed === "" || submitting) return;
     setSubmitting(true);
-    const failure = await postGuest("redeem", { credential, name: trimmed });
+    const failure = await postGuest(transport, "redeem", { credential, name: trimmed });
     setSubmitting(false);
     if (failure === null) onJoined();
     else setError(failure);
@@ -375,7 +461,7 @@ function NameForm({
         <T>Join a shared thread</T>
       </h1>
       <label className="flex flex-col gap-1.5 text-sm" htmlFor="guest-name">
-        {gt("Your name")}
+        {gt`Your name`}
         <Input
           id="guest-name"
           autoFocus
@@ -412,14 +498,23 @@ function GuestThread({
   readonly awaitingRowIds: GuestStreamState["awaitingRowIds"];
   readonly historyControls: MessagesTimelineHistoryControls | undefined;
 }) {
+  const transport = use(GuestTransportContext);
+  // K3 Relay では画像が後から読み込まれるので、そのたびに URL を引き直す。
+  const assetsVersion = useSyncExternalStore(transport.subscribeAssets, transport.assetsVersion);
   // Files load through the guest route.
-  const [attachmentUrls] = useState(() => createGuestAttachmentUrls(shareId));
-  // Expanded rows read detail and command output through the guest routes.
-  const [turnItemSource] = useState(() => guestTurnItemSource(shareId));
-  const openFile = useStableCallback((file: { readonly id: string }) =>
-    openInNewTab(guestAttachmentUrl(shareId, file.id)),
+  // React Compiler が、共有・通信・版が変わったときだけ作り直す。
+  const attachmentUrls = createGuestAttachmentUrls(
+    shareId,
+    (url) => transport.assetUrl(url) ?? GUEST_ASSET_PLACEHOLDER,
+    assetsVersion,
   );
-  const hostImageUrl = useStableCallback((path: string) => guestMediaUrl(shareId, path));
+  // Expanded rows read detail and command output through the guest routes.
+  const [turnItemSource] = useState(() => guestTurnItemSource(shareId, transport));
+  const openFile = useStableCallback((file: { readonly id: string; readonly name: string }) =>
+    transport.openAsset(guestAttachmentUrl(shareId, file.id), file.name),
+  );
+  // 版が変わると関数も変わるので、読み込みが済んだ画像を markdown が描き直す。
+  const hostImageUrl = guestHostImageUrl(transport, shareId, assetsVersion);
   const renderHtmlRender = useStableCallback(
     (row: Extract<TimelineRow, { kind: "html-render" }>) => (
       <GuestHtmlRender itemId={row.id} reference={row.htmlRender} shareId={shareId} />
@@ -480,11 +575,18 @@ function ExpiryLabel({ expiresAt }: { readonly expiresAt: string }) {
 const BUBBLE =
   "flex min-w-0 max-w-[80%] flex-col gap-2 rounded-2xl p-3 text-sm whitespace-pre-wrap [overflow-wrap:anywhere]";
 
-const openInNewTab = (url: string) => window.open(url, "_blank", "noopener,noreferrer");
+const guestHostImageUrl =
+  (transport: GuestTransport, shareId: string, _assetsVersion: number) => (path: string) =>
+    transport.assetUrl(guestMediaUrl(shareId, path)) ?? GUEST_ASSET_PLACEHOLDER;
+
 /** Guests have no image viewer; the browser shows the picture in its own tab. */
 const openExpandedImage = (preview: ExpandedImagePreview) => {
-  const src = preview.images[preview.index]?.src;
-  if (src) openInNewTab(src);
+  const image = preview.images[preview.index];
+  if (!image?.src) return;
+  // K3 Relay の画像は `blob:` の URL。開いたタブで見られるよう、noopener を付けない。
+  // 中身は確かめた種類の画像だけなので、スクリプトは動かない。
+  if (image.src.startsWith("blob:")) window.open(image.src, "_blank");
+  else window.open(image.src, "_blank", "noopener,noreferrer");
 };
 
 /** A guest message the owner has not sent yet, or chose not to send. */
@@ -499,10 +601,12 @@ function UnplacedGuestMessage({
   const served = message.status !== "dismissed";
   const gt = useGT();
   const m = useMessages();
+  const transport = use(GuestTransportContext);
+  useSyncExternalStore(transport.subscribeAssets, transport.assetsVersion);
   const url = (attachment: { readonly id: string }) => guestAttachmentUrl(shareId, attachment.id);
   return (
     <div className="flex flex-col items-end gap-1">
-      <GuestMessageName name={gt("You", { $context: "the guest's own messages" })} />
+      <GuestMessageName name={gt({ context: "the guest's own messages" })`You`} />
       <div
         className={cn(
           BUBBLE,
@@ -512,9 +616,13 @@ function UnplacedGuestMessage({
       >
         <GuestMessageAttachments
           attachments={message.attachments ?? []}
-          imageUrl={(attachment) => (served ? url(attachment) : undefined)}
-          onOpenImage={(attachment) => openInNewTab(url(attachment))}
-          {...(served ? { fileHref: url } : {})}
+          imageUrl={(attachment) => (served ? transport.assetUrl(url(attachment)) : undefined)}
+          onOpenImage={(attachment) => transport.openAsset(url(attachment), attachment.name)}
+          {...(!served
+            ? {}
+            : transport.fileHref === undefined
+              ? { onOpenFile: (file) => transport.openAsset(url(file), file.name) }
+              : { fileHref: (file) => transport.fileHref!(url(file)) })}
         />
         {message.text ? <span>{message.text}</span> : null}
       </div>
@@ -531,7 +639,7 @@ function GuestModelLabel({ model }: { readonly model: GuestThreadModel }) {
   return (
     <ComposerControl
       render={<span />}
-      aria-label={gt("Model: {model}", { model: fullLabel })}
+      aria-label={gt`Model: ${{ model: fullLabel }}`}
       className="pointer-events-none min-w-0 shrink"
     >
       {model.driver === null ? null : (
@@ -582,12 +690,15 @@ function GuestComposer({
 }) {
   const gt = useGT();
   const m = useMessages();
+  const locale = useFormattingLocale();
   const [text, setText] = useState("");
   const [files, setFiles] = useState<ReadonlyArray<StagedFile>>([]);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const nextFileKey = useRef(0);
+  const textEdits = useRef(0);
+  const transport = use(GuestTransportContext);
   const { resolvedTheme } = useTheme();
   const addFiles = (added: ReadonlyArray<File>) => {
     if (added.length === 0) return;
@@ -607,11 +718,13 @@ function GuestComposer({
     if ((trimmed === "" && files.length === 0) || sending) return;
     setSending(true);
     const sentFiles = files;
+    const sentTextEdit = textEdits.current;
     const form = new FormData();
     form.append("shareId", shareId);
     form.append("text", trimmed);
     for (const staged of sentFiles) form.append("file", staged.file, staged.file.name);
     const failure = await postGuest(
+      transport,
       `messages?${GUEST_SHARE_PARAM}=${encodeURIComponent(shareId)}`,
       form,
     );
@@ -620,15 +733,20 @@ function GuestComposer({
     // Keep anything typed or attached while the request was in flight.
     if (failure === null) {
       onSent();
-      setText((current) => (current.trim() === trimmed ? "" : current));
+      if (textEdits.current === sentTextEdit) setText("");
       setFiles((current) => current.filter((staged) => !sentFiles.includes(staged)));
     }
   };
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    // Same as the app composer: Enter sends, Shift+Enter adds a line, IME composition is left alone.
-    if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+    // Same as the app composer: Enter sends, Shift/Alt+Enter and IME composition are left alone.
+    if (
+      event.key === "Enter" &&
+      !event.shiftKey &&
+      !event.altKey &&
+      !event.nativeEvent.isComposing
+    ) {
       event.preventDefault();
-      void send();
+      if (!event.repeat) void send();
     }
   };
   // As in the app composer: pasted images attach, and other files attach when no text came along.
@@ -658,7 +776,7 @@ function GuestComposer({
       }}
     >
       {files.length > 0 ? (
-        <ul className="flex flex-wrap gap-2" aria-label={gt("Attached files")}>
+        <ul className="flex flex-wrap gap-2" aria-label={gt`Attached files`}>
           {files.map((staged) => (
             <li
               key={staged.key}
@@ -673,14 +791,14 @@ function GuestComposer({
                   <PierreEntryIcon pathValue={staged.file.name} kind="file" theme={resolvedTheme} />
                   <span className="max-w-40 truncate">{staged.file.name}</span>
                   <span className="shrink-0 text-xs text-muted-foreground">
-                    {formatAttachmentSize(staged.file.size, m)}
+                    {formatAttachmentSize(staged.file.size, m, locale)}
                   </span>
                 </span>
               )}
               <Button
                 size="icon-xs"
                 variant="ghost-muted"
-                aria-label={gt("Remove {name}", { name: staged.file.name })}
+                aria-label={gt`Remove ${{ name: staged.file.name }}`}
                 onClick={() => {
                   setError(null);
                   setFiles((current) => current.filter((candidate) => candidate !== staged));
@@ -693,12 +811,15 @@ function GuestComposer({
         </ul>
       ) : null}
       <textarea
-        aria-label={gt("Message", { $context: "message input" })}
-        placeholder={gt("Message", { $context: "message input" })}
+        aria-label={gt({ context: "message input" })`Message`}
+        placeholder={gt({ context: "message input" })`Message`}
         rows={2}
         maxLength={GUEST_MESSAGE_MAX_LENGTH}
         value={text}
-        onChange={(event) => setText(event.target.value)}
+        onChange={(event) => {
+          textEdits.current += 1;
+          setText(event.target.value);
+        }}
         onKeyDown={onKeyDown}
         onPaste={onPaste}
         className="max-h-60 min-h-12 w-full resize-none bg-transparent text-sm outline-none field-sizing-content placeholder:text-placeholder"
@@ -709,7 +830,7 @@ function GuestComposer({
           type="file"
           multiple
           hidden
-          aria-label={gt("Files to attach")}
+          aria-label={gt`Files to attach`}
           onChange={(event) => {
             addFiles(Array.from(event.target.files ?? []));
             // The same file can be picked again after it is removed.
@@ -717,7 +838,7 @@ function GuestComposer({
           }}
         />
         <ComposerControl
-          aria-label={gt("Attach files")}
+          aria-label={gt`Attach files`}
           onClick={() => fileInputRef.current?.click()}
         >
           <ComposerControlIcon icon={PaperclipIcon} />
@@ -734,7 +855,7 @@ function GuestComposer({
         )}
         <button
           type="submit"
-          aria-label={gt("Send", { $context: "verb, sends the message" })}
+          aria-label={gt({ context: "verb, sends the message" })`Send`}
           disabled={sending || (text.trim() === "" && files.length === 0)}
           className="flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full bg-message-action text-message-action-foreground shadow-xs hover:bg-message-action-hover focus-visible:outline-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-64"
         >

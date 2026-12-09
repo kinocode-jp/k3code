@@ -1,3 +1,4 @@
+import * as Effect from "effect/Effect";
 import * as Rpc from "effect/rpc/Rpc";
 import * as Schema from "effect/Schema";
 
@@ -17,7 +18,7 @@ export const K3_RELAY_ACCOUNT_METHODS = {
   setApproval: "k3relay.account.setApproval",
 } as const;
 
-export const K3RelayAccountProvider = Schema.Literals(["github", "google", "apple"]);
+export const K3RelayAccountProvider = Schema.Literals(["kinocode", "github", "google", "apple"]);
 export type K3RelayAccountProvider = typeof K3RelayAccountProvider.Type;
 
 export const K3RelayAccountFailure = Schema.Literals([
@@ -77,6 +78,10 @@ export const K3RelayAccountState = Schema.Struct({
   availableProviders: Schema.Array(K3RelayAccountProvider),
   signedIn: Schema.Boolean,
   provider: Schema.NullOr(K3RelayAccountProvider),
+  /** Account identifier (`sub`) used by headless hosts via `--for <id>`. */
+  accountId: Schema.NullOr(TrimmedNonEmptyString).pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed(null)),
+  ),
   /** Epoch milliseconds. */
   signedInAt: Schema.NullOr(NonNegativeInt),
   /** A sign-in waits for the browser to come back to this machine. */

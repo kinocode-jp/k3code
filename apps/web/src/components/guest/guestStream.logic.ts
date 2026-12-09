@@ -164,8 +164,8 @@ export function formatGuestExpiry(
   if (remainingMs <= 0) return resolve(msg("Expired"));
   const minutes = Math.max(1, Math.floor(remainingMs / 60_000));
   return minutes >= 60
-    ? resolve(msg("{hours}h left", { hours: Math.floor(minutes / 60) }))
-    : resolve(msg("{minutes}m left", { minutes }));
+    ? resolve(msg`${{ hours: Math.floor(minutes / 60) }}h left`)
+    : resolve(msg`${{ minutes }}m left`);
 }
 
 /**
@@ -195,7 +195,7 @@ export function guestFilesProblem(
 ): string | null {
   if (files.length > GUEST_MESSAGE_MAX_ATTACHMENTS) {
     return resolve(
-      msg("Attach up to {count} files to a message.", { count: GUEST_MESSAGE_MAX_ATTACHMENTS }),
+      msg`Attach up to ${{ count: GUEST_MESSAGE_MAX_ATTACHMENTS }} files to a message.`,
     );
   }
   if (files.reduce((total, file) => total + file.size, 0) > GUEST_MESSAGE_MAX_ATTACHMENT_BYTES) {
@@ -216,7 +216,15 @@ export function guestFilesProblem(
  * Image URLs for the thread's messages, which the timeline shows as previews. The map keeps its
  * identity while the rows do, because the timeline rebuilds its entries when it changes.
  */
-export function createGuestAttachmentUrls(shareId: string) {
+/**
+ * `resolve` は、経路の URL を画像として読める URL にする（K3 Relay では `blob:`）。`_version`
+ * は、読み込みが済むたびに作り直させるための印で、中では使わない。
+ */
+export function createGuestAttachmentUrls(
+  shareId: string,
+  resolve: (url: string) => string = (url) => url,
+  _version = 0,
+) {
   let previousItems: ReadonlyArray<OrchestrationV2ProjectedTurnItem> | null = null;
   let previous: ReadonlyMap<string, string> = new Map();
   return (items: ReadonlyArray<OrchestrationV2ProjectedTurnItem>): ReadonlyMap<string, string> => {
@@ -226,7 +234,8 @@ export function createGuestAttachmentUrls(shareId: string) {
       items.flatMap(({ item }) =>
         item.type === "user_message"
           ? item.attachments.map(
-              (attachment) => [attachment.id, guestAttachmentUrl(shareId, attachment.id)] as const,
+              (attachment) =>
+                [attachment.id, resolve(guestAttachmentUrl(shareId, attachment.id))] as const,
             )
           : [],
       ),

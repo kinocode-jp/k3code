@@ -21,6 +21,7 @@ import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
 
 import type { TurnItemSource } from "../chat/timelineRowContext";
+import { directGuestTransport, type GuestTransport } from "./guestTransport";
 
 /** What an expanded guest row says when it cannot read the item. */
 class GuestItemReadError extends Schema.TaggedError<GuestItemReadError>()("GuestItemReadError", {
@@ -37,70 +38,83 @@ const itemUrl = (route: string, shareId: string, itemId: string) =>
 
 /** `item` is null when the thread no longer has the item, or the share ended. */
 async function fetchGuestItemDetail(
+  transport: GuestTransport,
   shareId: string,
   itemId: string,
 ): Promise<OrchestrationV2GetTurnItemResult> {
-  const response = await fetch(itemUrl(GUEST_ITEM_ROUTE, shareId, itemId));
+  const response = await transport.fetch(itemUrl(GUEST_ITEM_ROUTE, shareId, itemId));
   if (response.status === 403) return { item: null };
   if (!response.ok) throw new Error(`Guest item request failed with ${response.status}.`);
   return decodeDetail(await response.json());
 }
 
-// Keys are JSON so a share id or item id can never run into the next part.
-const guestItemDetailAtom = Atom.family((key: string) => {
-  const [shareId, itemId] = JSON.parse(key) as [string, string, string];
-  return Atom.make(
-    Effect.tryPromise({
-      try: () => fetchGuestItemDetail(shareId, itemId),
-      catch: () => new GuestItemReadError({ message: m(msg("Could not load this item.")) }),
-    }),
-  );
-});
-
-/** Ends after the frame of a settled command, so the browser does not reconnect to it. */
-const guestCommandOutputAtom = Atom.family((key: string) => {
-  const [shareId, itemId] = JSON.parse(key) as [string, string];
-  const frames = Stream.callback<OrchestrationV2CommandOutputFrame, GuestItemReadError>((queue) =>
-    Effect.acquireRelease(
-      Effect.sync(() => {
-        const source = new EventSource(itemUrl(GUEST_COMMAND_OUTPUT_ROUTE, shareId, itemId));
-        source.addEventListener("message", (message) => {
-          const frame = decodeFrame(message.data);
-          if (Option.isNone(frame)) return;
-          Queue.offerUnsafe(queue, frame.value);
-          if (!frame.value.running) {
-            source.close();
-            Queue.endUnsafe(queue);
-          }
-        });
-        // A non-200 response closes the source for good: the share ended or the item is gone.
-        source.addEventListener("error", () => {
-          if (source.readyState === EventSource.CLOSED) {
-            Queue.failCauseUnsafe(
-              queue,
-              Cause.fail(
-                new GuestItemReadError({ message: m(msg("Output is no longer available.")) }),
-              ),
-            );
-          }
-        });
-        return source;
+/**
+ * Expanded rows on the guest page read through the guest routes, with the page's share cookie
+ * (K3 Relay では、通信の差し替え口が持つセッション)。通信ごとに別の atom を作る。
+ */
+export const guestTurnItemSource = (
+  shareId: string,
+  transport: GuestTransport = directGuestTransport,
+): TurnItemSource => {
+  // Keys are JSON so an item id or revision can never run into the next part.
+  const detailAtom = Atom.family((key: string) => {
+    const [itemId] = JSON.parse(key) as [string, string];
+    return Atom.make(
+      Effect.tryPromise({
+        try: () => fetchGuestItemDetail(transport, shareId, itemId),
+        catch: () => new GuestItemReadError({ message: m(msg("Could not load this item.")) }),
       }),
-      (source) => Effect.sync(() => source.close()),
-    ),
-  );
-  // `scan` emits its seed first; skipping it keeps the row "loading" until the first frame.
-  return Atom.make(
-    frames.pipe(
-      Stream.scan(() => EMPTY_COMMAND_OUTPUT, applyCommandOutputFrame),
-      Stream.filter((view) => view !== EMPTY_COMMAND_OUTPUT),
-    ),
-  );
-});
+    );
+  });
 
-/** Expanded rows on the guest page read through the guest routes, with the page's share cookie. */
-export const guestTurnItemSource = (shareId: string): TurnItemSource => ({
-  detail: ({ itemId, revision }) =>
-    guestItemDetailAtom(JSON.stringify([shareId, itemId, revision])),
-  commandOutput: ({ itemId }) => guestCommandOutputAtom(JSON.stringify([shareId, itemId])),
-});
+  /** Ends after the frame of a settled command, so the browser does not reconnect to it. */
+  const commandOutputAtom = Atom.family((itemId: string) => {
+    const frames = Stream.callback<OrchestrationV2CommandOutputFrame, GuestItemReadError>((queue) =>
+      Effect.acquireRelease(
+        Effect.sync(() => {
+          const source = transport.openEvents(
+            itemUrl(GUEST_COMMAND_OUTPUT_ROUTE, shareId, itemId),
+            {
+              onMessage: (data) => {
+                const frame = decodeFrame(data);
+                if (Option.isNone(frame)) return;
+                Queue.offerUnsafe(queue, frame.value);
+                if (!frame.value.running) {
+                  source.close();
+                  Queue.endUnsafe(queue);
+                }
+              },
+              // A non-200 response closes the source for good: the share ended or the item is gone.
+              onError: (closed) => {
+                if (closed) {
+                  Queue.failCauseUnsafe(
+                    queue,
+                    Cause.fail(
+                      new GuestItemReadError({
+                        message: m(msg("Output is no longer available.")),
+                      }),
+                    ),
+                  );
+                }
+              },
+            },
+          );
+          return source;
+        }),
+        (source) => Effect.sync(() => source.close()),
+      ),
+    );
+    // `scan` emits its seed first; skipping it keeps the row "loading" until the first frame.
+    return Atom.make(
+      frames.pipe(
+        Stream.scan(() => EMPTY_COMMAND_OUTPUT, applyCommandOutputFrame),
+        Stream.filter((view) => view !== EMPTY_COMMAND_OUTPUT),
+      ),
+    );
+  });
+
+  return {
+    detail: ({ itemId, revision }) => detailAtom(JSON.stringify([itemId, revision])),
+    commandOutput: ({ itemId }) => commandOutputAtom(itemId),
+  };
+};

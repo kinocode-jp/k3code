@@ -100,10 +100,10 @@ export function BotFileRouteScreen({
       navigation.dispatch(data.action);
       return;
     }
-    Dialog.alert(gt("Discard changes?"), gt("Your unsaved changes will be lost."), [
-      { text: gt("Keep editing"), style: "cancel" },
+    Dialog.alert(gt`Discard changes?`, gt`Your unsaved changes will be lost.`, [
+      { text: gt`Keep editing`, style: "cancel" },
       {
-        text: gt("Discard changes"),
+        text: gt`Discard changes`,
         style: "destructive",
         onPress: () => navigation.dispatch(data.action),
       },
@@ -121,7 +121,7 @@ export function BotFileRouteScreen({
       environmentId,
       input: { id: botId, path, version: next as BotMemoryVersion },
     });
-    if (actions.failure(gt("Could not open that version"), result)) return;
+    if (actions.failure(gt`Could not open that version`, result)) return;
     if (result._tag === "Success") setContents(result.value.contents);
   };
 
@@ -130,20 +130,16 @@ export function BotFileRouteScreen({
     setSaving(true);
     const result = await writeFile({ environmentId, input: { id: botId, path, contents } });
     setSaving(false);
-    if (actions.failure(gt("Could not save {file}", { file: path }), result)) return;
+    if (actions.failure(gt`Could not save ${{ file: path }}`, result)) return;
     done.current = true;
     navigation.goBack();
   };
 
-  const title = path === BOT_SOUL_PATH ? gt("Who it is") : gt("Facts it keeps");
+  const title = path === BOT_SOUL_PATH ? gt`Who it is` : gt`Facts it keeps`;
   const description =
     path === BOT_SOUL_PATH
-      ? gt(
-          "The bot reads this at the start of every conversation. Write who it is and how it should work.",
-        )
-      : gt(
-          "The bot reads this at the start of every conversation and adds to it as it learns. One line per fact, newest first.",
-        );
+      ? gt`The bot reads this at the start of every conversation. Write who it is and how it should work.`
+      : gt`The bot reads this at the start of every conversation and adds to it as it learns. One line per fact, newest first.`;
 
   return (
     <SettingsScreen title={title} guardBack={hasChanges}>
@@ -164,23 +160,21 @@ export function BotFileRouteScreen({
         <Text className="px-2 text-sm text-foreground-muted">{description}</Text>
         {failed ? (
           <Text className="px-2 text-base text-danger-foreground">
-            {gt("Could not open {file}", { file: path })}
+            {gt`Could not open ${{ file: path }}`}
           </Text>
         ) : loaded === null ? (
-          <Text className="px-2 text-base text-foreground-muted">{gt("Loading…")}</Text>
+          <Text className="px-2 text-base text-foreground-muted">{gt`Loading…`}</Text>
         ) : (
           <>
             {loaded.versions.length === 0 ? null : (
               <SettingsSection
-                footer={gt(
-                  "A copy is kept before each turn that follows a change. Pick one to bring its text back, then save.",
-                )}
+                footer={gt`A copy is kept before each turn that follows a change. Pick one to bring its text back, then save.`}
               >
                 <SelectRow
-                  label={gt("Earlier versions")}
-                  value={version === CURRENT ? gt("Now") : versionLabel(version)}
+                  label={gt`Earlier versions`}
+                  value={version === CURRENT ? gt`Now` : versionLabel(version)}
                   actions={[
-                    { id: CURRENT, title: gt("Now") },
+                    { id: CURRENT, title: gt`Now` },
                     ...loaded.versions.map((name) => ({ id: name, title: versionLabel(name) })),
                   ]}
                   onSelect={(id) => void showVersion(id)}
@@ -189,8 +183,8 @@ export function BotFileRouteScreen({
             )}
             <SettingsSection
               footer={[
-                loaded.exists ? "" : gt("This file does not exist yet. Saving creates it."),
-                gt("Kept on the server at {location}.", { location: loaded.location }),
+                loaded.exists ? "" : gt`This file does not exist yet. Saving creates it.`,
+                gt`Kept on the server at ${{ location: loaded.location }}.`,
               ]
                 .filter((line) => line.length > 0)
                 .join(" ")}
@@ -214,7 +208,7 @@ export function BotFileRouteScreen({
               fullWidth
               loading={saving}
               disabled={!actions.canOperate}
-              label={gt("Save")}
+              label={gt`Save`}
               onPress={() => void save()}
             />
           </>

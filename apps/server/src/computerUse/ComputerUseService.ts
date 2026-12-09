@@ -183,15 +183,14 @@ const make = Effect.gen(function* () {
     );
   });
 
-  const getState: Effect.Effect<ComputerUseState> = Effect.gen(function* () {
-    const current = yield* Ref.get(stateRef);
+  const readLatestState: Effect.Effect<ComputerUseState> = Effect.gen(function* () {
     const installed = yield* toolchain.getInstalled();
-    const currentSettings = yield* settings.getSettings.pipe(
-      Effect.orElseSucceed(() => ({ enableComputerUse: current.enabled })),
-    );
-    const next: ComputerUseState = {
+    const currentSettings = yield* settings.getSettings.pipe(Effect.option);
+    return yield* Ref.updateAndGet(stateRef, (current): ComputerUseState => ({
       ...current,
-      enabled: currentSettings.enableComputerUse,
+      enabled: Option.isSome(currentSettings)
+        ? currentSettings.value.enableComputerUse
+        : current.enabled,
       installState:
         current.installState === "installing"
           ? "installing"
@@ -202,10 +201,10 @@ const make = Effect.gen(function* () {
               : "not_installed",
       installedVersion: Option.isSome(installed) ? installed.value.version : null,
       driverRunning: driver.isRunning,
-    };
-    yield* Ref.set(stateRef, next);
-    return next;
+    }));
   });
+
+  const getState: Effect.Effect<ComputerUseState> = lifecycleLock.withPermits(1)(readLatestState);
 
   // Subscribe before snapshotting state so transitions during getState are never dropped.
   const streamState: Stream.Stream<ComputerUseState> = Stream.unwrap(
@@ -344,7 +343,36 @@ const make = Effect.gen(function* () {
   const getMcpStatus = Effect.fn("ComputerUseService.getMcpStatus")(function* (
     input: ComputerUseMcpStatusInput,
   ): Effect.fn.Return<ComputerUseMcpStatusResult, ComputerUseError> {
-    const state = yield* getState;
+    const { state, tools, installedVersion } = yield* lifecycleLock.withPermits(1)(
+      Effect.gen(function* () {
+        const state = yield* readLatestState;
+        if (!state.supported || !state.enabled) {
+          return { state, tools: null, installedVersion: state.installedVersion };
+        }
+        // Strictly read-only: never download or extract during a status check.
+        const installed = yield* toolchain.getInstalled();
+        if (Option.isNone(installed)) {
+          return {
+            state: { ...state, installedVersion: null },
+            tools: null,
+            installedVersion: null,
+          };
+        }
+        const tools = yield* driver.listTools(installed.value.binaryPath).pipe(
+          Effect.mapError(
+            (cause) =>
+              new ComputerUseError({
+                code: "driver_unavailable",
+                detail: cause.message,
+                cause,
+              }),
+          ),
+        );
+        yield* updateState((current) => current);
+        return { state, tools, installedVersion: installed.value.version };
+      }),
+    );
+
     if (!state.supported) {
       return {
         enabled: false,
@@ -372,9 +400,7 @@ const make = Effect.gen(function* () {
           "Desktop Automation is currently OFF. Call `computer_use_request_enable` with a brief reason so the user gets an inline confirmation card to enable it (and auto-download cua-driver if needed).",
       };
     }
-    // Strictly read-only: never download or extract during a status check.
-    const installed = yield* toolchain.getInstalled();
-    if (Option.isNone(installed)) {
+    if (tools === null) {
       return {
         enabled: true,
         ready: false,
@@ -388,17 +414,6 @@ const make = Effect.gen(function* () {
           "Desktop Automation is enabled, but cua-driver is not installed yet. Call `computer_use_request_enable` to prompt the user to download and initialize it.",
       };
     }
-    const tools = yield* driver.listTools(installed.value.binaryPath).pipe(
-      Effect.mapError(
-        (cause) =>
-          new ComputerUseError({
-            code: "driver_unavailable",
-            detail: cause.message,
-            cause,
-          }),
-      ),
-    );
-    yield* updateState((current) => current);
 
     if (input.tool !== undefined) {
       const match = tools.find((candidate) => candidate.name === input.tool);
@@ -406,7 +421,7 @@ const make = Effect.gen(function* () {
         enabled: true,
         ready: true,
         installState: "installed",
-        installedVersion: installed.value.version,
+        installedVersion: installedVersion ?? "",
         targetVersion: state.targetVersion,
         platform: state.platform,
         supported: true,
@@ -427,7 +442,7 @@ const make = Effect.gen(function* () {
       enabled: true,
       ready: true,
       installState: "installed",
-      installedVersion: installed.value.version,
+      installedVersion: installedVersion ?? "",
       targetVersion: state.targetVersion,
       platform: state.platform,
       supported: true,
@@ -443,7 +458,7 @@ const make = Effect.gen(function* () {
   ): Effect.fn.Return<ComputerUseMcpCallResult, ComputerUseError> {
     const installed = yield* lifecycleLock.withPermits(1)(
       Effect.gen(function* () {
-        const state = yield* getState;
+        const state = yield* readLatestState;
         if (!state.supported) {
           return yield* new ComputerUseError({
             code: "unsupported_platform",

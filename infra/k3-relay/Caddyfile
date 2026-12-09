@@ -3,11 +3,15 @@
 # No access log: Caddy writes none unless a `log` directive exists, and this file must never
 # contain one inside a site block (src/ops.test.ts checks it). The global logger is limited
 # to errors, which is what ACME and startup problems need.
+#
+# 要求ごとのエラーの記録（http.log.error と reverse_proxy の記録）は捨てる。上流のエラーのとき、
+# 要求の URI（Webhook の /h/<鍵>/<hookId>/<トークン>）とヘッダー（署名）が出るため。
 {
 	admin off
 	log {
 		output stderr
 		level ERROR
+		exclude http.log.error http.handlers.reverse_proxy
 	}
 }
 
@@ -16,7 +20,18 @@
 	@metrics path /metrics
 	respond @metrics 404
 
-	request_body {
+	# Webhook（/h/* は 1 MiB）と外部 MCP（/m/* は 4 MiB）の受け口だけ大きい本文を通す。ほかは 16KB のまま。
+	# request_body が同じ要求に重ならないよう、matcher で分ける。
+	@hooks path /h/*
+	request_body @hooks {
+		max_size 1MiB
+	}
+	@mcp path /m/*
+	request_body @mcp {
+		max_size 4MiB
+	}
+	@nothooks not path /h/* /m/*
+	request_body @nothooks {
 		max_size 16KB
 	}
 

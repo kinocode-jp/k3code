@@ -44,8 +44,8 @@ export function useHandOffThread() {
     if (result._tag === "Failure") {
       if (!isAtomCommandInterrupted(result)) {
         Dialog.alert(
-          gt("Could not continue in a new thread"),
-          errorDisplayMessage(squashAtomCommandFailure(result), m) ?? gt("An error occurred."),
+          gt`Could not continue in a new thread`,
+          errorDisplayMessage(squashAtomCommandFailure(result), m) ?? gt`An error occurred.`,
         );
       }
       return null;
@@ -53,8 +53,8 @@ export function useHandOffThread() {
     const targetRef = scopeThreadRef(thread.environmentId, targetThreadId);
     if (!(await waitForThreadShell(targetRef))) {
       Dialog.alert(
-        gt("Could not continue in a new thread"),
-        gt("The new thread was created, but it did not reach this device."),
+        gt`Could not continue in a new thread`,
+        gt`The new thread was created, but it did not reach this device.`,
       );
       return null;
     }

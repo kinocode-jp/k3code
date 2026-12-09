@@ -1,6 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 
 import {
+  NOTIFY_ACTIVITY_MAX_ROWS,
   NOTIFY_HEADER_BYTES,
   NOTIFY_MAX_AGE_MS,
   NOTIFY_MAX_ENVELOPE_BYTES,
@@ -14,7 +15,7 @@ import {
   openNotification,
   sealNotification,
 } from "./envelope.ts";
-import { hpkeGenerateKeyPair } from "./hpke.ts";
+import { hpkeGenerateKeyPair, hpkeSeal } from "./hpke.ts";
 
 const NOW = 1_800_000_000_000;
 
@@ -31,6 +32,23 @@ const payload = (overrides: Partial<NotifyPayload> = {}): NotifyPayload => ({
 const device = hpkeGenerateKeyPair();
 const keyId = notifyKeyId(device.publicKey);
 const keys = (id: string) => (id === keyId ? device.secretKey : undefined);
+
+/** 新しいホストが送る、この版の知らない形の封筒を、検証を通さずに作る。 */
+const sealRaw = (json: unknown): Uint8Array => {
+  const body = new TextEncoder().encode(JSON.stringify(json));
+  const padded = new Uint8Array(256);
+  padded[0] = body.length >>> 8;
+  padded[1] = body.length & 0xff;
+  padded.set(body, 2);
+  const header = Uint8Array.of(1, ...Buffer.from(keyId, "hex"));
+  const { enc, ciphertext } = hpkeSeal({
+    recipientPublicKey: device.publicKey,
+    info: new TextEncoder().encode("k3relay-v1/notify"),
+    aad: header,
+    plaintext: padded,
+  });
+  return Uint8Array.from([...header, ...enc, ...ciphertext]);
+};
 
 describe("notification envelopes", () => {
   it("round-trips, and carries only the header in the clear", () => {
@@ -122,6 +140,82 @@ describe("notification envelopes", () => {
     expect(() =>
       sealNotification({ recipientPublicKey: device.publicKey, payload: badKind }),
     ).toThrow(NotifyPayloadError);
+  });
+
+  it("作業状況を往復させ、行が多すぎるときは後ろから落として最大の段に収める", () => {
+    const sent = payload({
+      kind: "activity",
+      thread: "thread-5678",
+      activity: {
+        active: 2,
+        attention: 1,
+        rows: [
+          { thread: "thread-5678", phase: "waiting_for_approval" },
+          { thread: "thread-9", phase: "running" },
+        ],
+      },
+    });
+    const envelope = sealNotification({ recipientPublicKey: device.publicKey, payload: sent });
+    expect(openNotification({ envelope, secretKeyFor: keys, now: NOW })).toEqual({
+      ok: true,
+      payload: sent,
+      keyId,
+    });
+
+    const longRows = Array.from({ length: NOTIFY_ACTIVITY_MAX_ROWS }, (_, index) => ({
+      thread: `${index}`.padEnd(128, "t"),
+      phase: "running" as const,
+    }));
+    const crowded = sealNotification({
+      recipientPublicKey: device.publicKey,
+      payload: payload({ kind: "activity", activity: { active: 6, attention: 0, rows: longRows } }),
+    });
+    expect(crowded.length).toBeLessThanOrEqual(NOTIFY_MAX_ENVELOPE_BYTES);
+    const opened = openNotification({ envelope: crowded, secretKeyFor: keys, now: NOW });
+    if (!opened.ok) throw new Error(opened.reason);
+    expect(opened.payload.activity?.active).toBe(6);
+    expect(opened.payload.activity?.rows.length).toBeLessThan(NOTIFY_ACTIVITY_MAX_ROWS);
+    expect(opened.payload.activity?.rows).toEqual(
+      longRows.slice(0, opened.payload.activity?.rows.length),
+    );
+  });
+
+  it("作業状況は、その種類にだけ、正しい形で入れられる", () => {
+    const activity = { active: 1, attention: 0, rows: [{ thread: "t-1", phase: "running" }] };
+    const cases = [
+      payload({ kind: "approval", activity } as Partial<NotifyPayload>),
+      payload({ kind: "activity" }),
+      payload({
+        kind: "activity",
+        activity: { ...activity, active: -1 },
+      } as Partial<NotifyPayload>),
+      payload({
+        kind: "activity",
+        activity: { ...activity, rows: [{ thread: "t-1", phase: "stale" }] },
+      } as unknown as Partial<NotifyPayload>),
+      payload({
+        kind: "activity",
+        activity: { ...activity, rows: [{ thread: "t-1", phase: "running", title: "Secret" }] },
+      } as unknown as Partial<NotifyPayload>),
+    ];
+    for (const candidate of cases) {
+      expect(() =>
+        sealNotification({ recipientPublicKey: device.publicKey, payload: candidate }),
+      ).toThrow(NotifyPayloadError);
+    }
+  });
+
+  it("この版の知らない種類や欄は、壊れずに bad-payload として捨てる（古いアプリと同じ扱い）", () => {
+    const base = { v: 1, id: newNotifyId(), ts: NOW, env: "env-1234" };
+    for (const json of [
+      { ...base, kind: "something-newer" },
+      { ...base, kind: "approval", extra: { rows: [] } },
+    ]) {
+      expect(openNotification({ envelope: sealRaw(json), secretKeyFor: keys, now: NOW })).toEqual({
+        ok: false,
+        reason: "bad-payload",
+      });
+    }
   });
 
   it("drops a replayed envelope, and one that is too old or from the future", () => {

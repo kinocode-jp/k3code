@@ -33,6 +33,7 @@ function makeModelOption(optionDescriptors: ReadonlyArray<ProviderOptionDescript
   };
   return {
     key: `${selection.instanceId}:${selection.model}`,
+    slug: selection.model,
     label: "Claude Opus 4.6",
     shortName: "Opus 4.6",
     subtitle: "Claude",
