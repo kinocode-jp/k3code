@@ -248,12 +248,9 @@ async function resolveWorkspacePath(
     const resolvedSegments: Array<string> = [];
     for (let depth = 1; depth <= segments.length; depth += 1) {
       const prefix = NodePath.join(realRoot, ...segments.slice(0, depth));
+      let realPrefix: string;
       try {
-        const realPrefix = await NodeFSP.realpath(prefix);
-        if (isOutsideRoot(realRoot, realPrefix)) {
-          throw new Error(`Path "${requestedPath}" resolves outside the workspace root.`);
-        }
-        resolvedSegments.push(realPrefix);
+        realPrefix = await NodeFSP.realpath(prefix);
       } catch (error) {
         const code = (error as NodeJS.ErrnoException).code;
         const exists = await NodeFSP.lstat(prefix).then(
@@ -270,6 +267,10 @@ async function resolveWorkspacePath(
         }
         break;
       }
+      if (isOutsideRoot(realRoot, realPrefix)) {
+        throw new Error(`Path "${requestedPath}" resolves outside the workspace root.`);
+      }
+      resolvedSegments.push(realPrefix);
     }
     const lastReal = resolvedSegments.at(-1);
     targetPath =
@@ -363,19 +364,8 @@ export async function executeCodingTool(input: {
           input.cwd,
           rawPath,
           allowFullAccess,
-          { forWrite: true },
         );
-        const stat = allowFullAccess
-          ? await NodeFSP.stat(absolutePath)
-          : await NodeFSP.lstat(absolutePath);
-        if (!allowFullAccess && stat.isSymbolicLink()) {
-          return {
-            ok: false,
-            kind: "file_change",
-            fileName: displayPath,
-            output: "Refusing to edit a symbolic link outside full-access mode.",
-          };
-        }
+        const stat = await NodeFSP.stat(absolutePath);
         if (!stat.isFile()) {
           return {
             ok: false,

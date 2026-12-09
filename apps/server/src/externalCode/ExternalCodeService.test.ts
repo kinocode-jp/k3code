@@ -396,6 +396,9 @@ describe("ExternalCodeService", () => {
                 { query: "\\\\1", mode: "grep", useRegex: true },
                 { query: "\\\\(?=foo)", mode: "grep", useRegex: true },
                 { query: "((?:a+)?)+", mode: "grep", useRegex: true },
+                { query: "a+)+x|(?:b", mode: "grep", useRegex: true, wholeWord: true },
+                { query: "(?i:demoFn)", mode: "grep", useRegex: true },
+                { query: "demoFn", mode: "grep", useRegex: true, wholeWord: true },
               ],
             }),
           ),
@@ -407,6 +410,10 @@ describe("ExternalCodeService", () => {
         expect(searchRes.results[1]?.error).toBeUndefined();
         expect(searchRes.results[2]?.error).toMatch(/lookarounds/i);
         expect(searchRes.results[3]?.error).toMatch(/nested quantifiers/i);
+        expect(searchRes.results[4]?.error).toMatch(/unmatched closing parenthesis/i);
+        expect(searchRes.results[5]?.error).toMatch(/unsupported regex group syntax/i);
+        expect(searchRes.results[6]?.error).toBeUndefined();
+        expect(searchRes.results[6]?.matches).toHaveLength(1);
       }),
   );
 });

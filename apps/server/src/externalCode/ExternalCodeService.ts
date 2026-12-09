@@ -368,8 +368,11 @@ const extractTopLevelSymbols = (content: string): ReadonlyArray<string> => {
 
 const MAX_SAFE_REGEX_LENGTH = 256;
 
-const validateSafeSearchRegex = (pattern: string): string | null => {
-  if (pattern.length > MAX_SAFE_REGEX_LENGTH) {
+const validateSafeSearchRegex = (
+  pattern: string,
+  maxLength = MAX_SAFE_REGEX_LENGTH,
+): string | null => {
+  if (pattern.length > maxLength) {
     return `Regex query exceeds ${MAX_SAFE_REGEX_LENGTH} characters limit.`;
   }
   const stack: Array<{ hasQuantifier: boolean }> = [];
@@ -403,25 +406,36 @@ const validateSafeSearchRegex = (pattern: string): string | null => {
       ) {
         return "Regex lookarounds are not supported in fallback search.";
       }
-      stack.push({ hasQuantifier: false });
-      if (pattern.startsWith("(?:", i)) {
-        i += 2;
-      } else if (pattern.startsWith("(?<", i)) {
-        const closeGt = pattern.indexOf(">", i + 3);
-        if (closeGt !== -1) i = closeGt;
+      if (pattern.startsWith("(?", i)) {
+        if (pattern.startsWith("(?:", i)) {
+          stack.push({ hasQuantifier: false });
+          i += 2;
+          continue;
+        }
+        const namedMatch = /^\(\?<([A-Za-z_$][A-Za-z0-9_$]*)>/u.exec(pattern.slice(i));
+        if (namedMatch) {
+          stack.push({ hasQuantifier: false });
+          i += namedMatch[0].length - 1;
+          continue;
+        }
+        return "Unsupported regex group syntax in fallback search.";
       }
+      stack.push({ hasQuantifier: false });
       continue;
     }
     if (ch === ")") {
       const top = stack.pop();
+      if (!top) {
+        return "Regex contains unmatched closing parenthesis.";
+      }
       const next = pattern[i + 1];
       const quantifiedGroup = next === "*" || next === "+" || next === "?" || next === "{";
       const repeatingGroupQuantifier = next === "*" || next === "+" || next === "{";
-      if (top?.hasQuantifier && repeatingGroupQuantifier) {
+      if (top.hasQuantifier && repeatingGroupQuantifier) {
         return "Regex contains nested quantifiers and was rejected to prevent backtracking stalls.";
       }
       if (
-        (repeatingGroupQuantifier || (quantifiedGroup && top?.hasQuantifier)) &&
+        (repeatingGroupQuantifier || (quantifiedGroup && top.hasQuantifier)) &&
         stack.length > 0
       ) {
         stack[stack.length - 1]!.hasQuantifier = true;
@@ -431,6 +445,9 @@ const validateSafeSearchRegex = (pattern: string): string | null => {
     if ((ch === "*" || ch === "+" || ch === "?" || ch === "{") && stack.length > 0) {
       stack[stack.length - 1]!.hasQuantifier = true;
     }
+  }
+  if (stack.length > 0 || inCharClass) {
+    return "Regex contains unclosed group or character class.";
   }
   return null;
 };
@@ -1073,6 +1090,7 @@ export const make = Effect.gen(function* () {
         // TS fallback when native sidecar is unavailable.
         let matcher: RegExp;
         try {
+          const flags = q.caseSensitive ? "u" : "iu";
           if (q.useRegex) {
             const unsafeReason = validateSafeSearchRegex(q.query);
             if (unsafeReason !== null) {
@@ -1084,10 +1102,24 @@ export const make = Effect.gen(function* () {
                 error: unsafeReason,
               };
             }
+            // Validate standalone query syntax before wholeWord wrapping can stitch broken groups together.
+            void new RegExp(q.query, flags);
           }
           const pattern = q.useRegex ? q.query : escapeRegExp(q.query);
           const wrapped = q.wholeWord ? `\\b(?:${pattern})\\b` : pattern;
-          matcher = new RegExp(wrapped, q.caseSensitive ? "u" : "iu");
+          if (q.useRegex && q.wholeWord) {
+            const wrappedUnsafeReason = validateSafeSearchRegex(wrapped, MAX_SAFE_REGEX_LENGTH + 8);
+            if (wrappedUnsafeReason !== null) {
+              return {
+                query: q.query,
+                mode,
+                matches: [],
+                truncated: false,
+                error: wrappedUnsafeReason,
+              };
+            }
+          }
+          matcher = new RegExp(wrapped, flags);
         } catch (err) {
           return {
             query: q.query,

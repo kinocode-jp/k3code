@@ -1,3 +1,8 @@
+// @effect-diagnostics nodeBuiltinImport:off - Test fixture sets up temporary .git metadata directory.
+import * as NodeFSP from "node:fs/promises";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+
 import { assert, describe, it } from "@effect/vitest";
 import {
   MessageId,
@@ -592,5 +597,24 @@ describe("OpenAI-compatible status probe and adapter execution", () => {
     });
     assert.isFalse(result.ok);
     assert.include(result.output, "Git metadata");
+  });
+
+  it("allows read_file on .git/HEAD outside full-access mode without file_change refusal", async () => {
+    const tmp = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "k3-oaic-read-"));
+    try {
+      await NodeFSP.mkdir(NodePath.join(tmp, ".git"), { recursive: true });
+      await NodeFSP.writeFile(NodePath.join(tmp, ".git", "HEAD"), "ref: refs/heads/main\n", "utf8");
+      const result = await executeCodingTool({
+        name: "read_file",
+        rawArguments: JSON.stringify({ path: ".git/HEAD" }),
+        cwd: tmp,
+        runtimeMode: "auto",
+      });
+      assert.isTrue(result.ok);
+      assert.equal(result.kind, "read");
+      assert.include(result.output, "refs/heads/main");
+    } finally {
+      await NodeFSP.rm(tmp, { recursive: true, force: true });
+    }
   });
 });
