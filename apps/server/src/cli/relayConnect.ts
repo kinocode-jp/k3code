@@ -288,12 +288,19 @@ const runRequestEnrollment = Effect.fn("cli.k3connect.request")(function* (flags
         hostKey: keys.publicKey,
         ensureRegistered: () => Effect.succeed(true),
       }).pipe(Effect.orElseSucceed(() => ({ kind: "waiting" as const, record })));
-      if (step.kind !== "idle") record = step.record;
+      if (step.kind === "idle") {
+        const latest = yield* readLocalRelayHostRequest(directory);
+        record = latest ?? { ...record, status: "cancelled" };
+        break;
+      }
+      record = step.record;
       if (step.kind === "linked" || step.kind === "terminal" || step.kind === "error") break;
       yield* Effect.sleep("3 seconds");
     }
-    if (record.lastError !== null && !flags.json) {
-      return yield* fail(record.lastError);
+    if (!flags.json && (record.lastError !== null || record.status !== "linked")) {
+      return yield* fail(
+        record.lastError ?? `K3 Connect host request ended with status: ${record.status}.`,
+      );
     }
   }
 

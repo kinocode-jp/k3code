@@ -552,10 +552,12 @@ export function K3RelayAccountPanel({
       listHosts({ session }),
       listHostRequests({ session }),
     ]);
-    if (reqResult._tag === "Success") {
-      registry.set(k3relayHostRequestsAtom, reqResult.value);
-    }
+    const latest = registry.get(k3relayAccountScreenAtom);
+    if (latest.kind !== "signed-in" || latest.session !== session) return;
     if (result._tag === "Success") {
+      if (reqResult._tag === "Success") {
+        registry.set(k3relayHostRequestsAtom, reqResult.value);
+      }
       dispatch({ type: "hosts-loaded", hosts: result.value });
       return;
     }
