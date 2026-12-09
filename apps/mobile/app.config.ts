@@ -243,13 +243,29 @@ const sharingPlugin: NonNullable<ExpoConfig["plugins"]>[number] = [
 
 // Match iOS PostScript names on Android so RN and the native composer share fonts before runtime loading.
 
+const appVersion = repoEnv.K3CODE_MOBILE_VERSION ?? "2.5.0";
+
+function resolveAndroidVersionCode(version: string, rawOverride: string | undefined): number {
+  const override = rawOverride?.trim();
+  if (override && /^\d+$/.test(override)) {
+    const parsed = Number.parseInt(override, 10);
+    if (parsed > 0) return parsed;
+  }
+  const match = version.trim().match(/^(\d+)\.(\d+)\.(\d+)/);
+  if (!match) return 1;
+  const major = Number.parseInt(match[1]!, 10);
+  const minor = Number.parseInt(match[2]!, 10);
+  const patch = Number.parseInt(match[3]!, 10);
+  return Math.max(1, major * 10000 + minor * 100 + patch);
+}
+
 const config: ExpoConfig = {
   name: variant.appName,
   slug: "t3-code",
   platforms: ["ios", "android"],
   // `k3relay://` pairing links from a K3 Relay host (spec §8) open the app too.
   scheme: [variant.scheme, "k3relay"],
-  version: repoEnv.K3CODE_MOBILE_VERSION ?? "2.5.0",
+  version: appVersion,
   runtimeVersion: {
     // Skip costly fingerprinting on dev launches; preview and production OTAs require matching native projects.
     policy: runtimeVersionPolicy,
@@ -312,6 +328,7 @@ const config: ExpoConfig = {
   android: {
     icon: variant.assets.appIcon,
     package: variant.androidPackage,
+    versionCode: resolveAndroidVersionCode(appVersion, repoEnv.K3CODE_ANDROID_VERSION_CODE),
     ...(repoEnv.K3CODE_ANDROID_GOOGLE_SERVICES_FILE
       ? { googleServicesFile: repoEnv.K3CODE_ANDROID_GOOGLE_SERVICES_FILE }
       : {}),
