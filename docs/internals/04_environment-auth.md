@@ -46,8 +46,21 @@ model.
 - **Guest links are not sessions.** [GuestShareService](../../apps/server/src/guest/GuestShareService.ts)
   issues HMAC tokens bound to one share in the thread projection—never `SessionStore` rows—so no
   RPC, WebSocket, or MCP route can accept one. Closing, replacing, or archiving the share revokes
-  every token. Guest routes also require T3 Connect to still serve the link's hostname (never rely
-  on the request `Host` header alone).
+  every token. `share.host` は経路で、ゲストの経路は、その経路が今も答えるときだけ通す（要求の
+  `Host` ヘッダーには頼らない）。T3 Connect ならトンネルのホスト名、K3 Relay なら
+  `k3relay:<host id>`。
+- **K3 Relay のゲストは、共有から導いた使い捨ての端末。** 端末鍵は共有の id から HMAC で導くので、
+  秘密を何も保存しない。ホストはその公開鍵に共有の期限で切れる grant を出し、鍵・grant・招待を
+  リンクの `#` に入れて、静的なゲストのページ（GitHub Pages）に渡す。ページはブラウザーの中で E2E
+  を張るので、リレーにもページの置き場にも中身は見えない。
+  [RelayConnector](../../apps/server/src/relay/k3relay/RelayConnector.ts) は、台帳にない端末が
+  今有効な共有の鍵のときだけ受け、ゲストの経路しか通さない受け口（`makeGuestRelayMuxHandler`）に
+  回す。数は普段の端末の上限とは別に、共有ごとに数える。mux の上では Cookie が効かないので、
+  relay から来た要求に限って、redeem が本文でトークンを返し、`authorization: K3Guest` を受ける。
+  ゲストの経路は毎回、セッションの共有から導いた端末が E2E の端末（`relayDeviceIdOf`）と同じことを
+  確かめる。だから、ほかの端末がトークンを手に入れても使えず、K3 Relay の共有は relay の外から、
+  Connect の共有は relay からは開けない。共有が終わると、ホストはリレーに取り消しを送る（リレーの
+  記録は助言で、ホストの確認が正）。
 - **MCP clients (`mcp-client`) are a separate audience.** Outside agents authenticate on `/mcp` via
   PKCE OAuth ([McpOAuth](../../apps/server/src/auth/McpOAuth.ts)), with stateless client
   registration so unauthenticated callers cannot grow server state. Users grant read-only access or

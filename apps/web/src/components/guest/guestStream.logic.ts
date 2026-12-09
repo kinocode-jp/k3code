@@ -216,7 +216,15 @@ export function guestFilesProblem(
  * Image URLs for the thread's messages, which the timeline shows as previews. The map keeps its
  * identity while the rows do, because the timeline rebuilds its entries when it changes.
  */
-export function createGuestAttachmentUrls(shareId: string) {
+/**
+ * `resolve` は、経路の URL を画像として読める URL にする（K3 Relay では `blob:`）。`_version`
+ * は、読み込みが済むたびに作り直させるための印で、中では使わない。
+ */
+export function createGuestAttachmentUrls(
+  shareId: string,
+  resolve: (url: string) => string = (url) => url,
+  _version = 0,
+) {
   let previousItems: ReadonlyArray<OrchestrationV2ProjectedTurnItem> | null = null;
   let previous: ReadonlyMap<string, string> = new Map();
   return (items: ReadonlyArray<OrchestrationV2ProjectedTurnItem>): ReadonlyMap<string, string> => {
@@ -226,7 +234,8 @@ export function createGuestAttachmentUrls(shareId: string) {
       items.flatMap(({ item }) =>
         item.type === "user_message"
           ? item.attachments.map(
-              (attachment) => [attachment.id, guestAttachmentUrl(shareId, attachment.id)] as const,
+              (attachment) =>
+                [attachment.id, resolve(guestAttachmentUrl(shareId, attachment.id))] as const,
             )
           : [],
       ),

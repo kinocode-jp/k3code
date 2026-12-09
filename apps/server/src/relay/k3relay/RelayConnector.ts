@@ -110,6 +110,7 @@ import {
 } from "@t3tools/shared/socketE2ee";
 
 import * as EnvironmentAuth from "../../auth/EnvironmentAuth.ts";
+import * as GuestShareService from "../../guest/GuestShareService.ts";
 import * as ServerE2eeIdentity from "../../auth/ServerE2eeIdentity.ts";
 import * as ServerConfig from "../../config.ts";
 import * as ManagedLimits from "../../policy/managedLimits.ts";
@@ -126,7 +127,12 @@ import {
   relayEndpoints,
   signWithHostSeed,
 } from "./hostRegistration.ts";
-import { captureRelayRouter, makeRelayMuxHandler, type RelayLocalRoute } from "./RelayBridge.ts";
+import {
+  captureRelayRouter,
+  makeGuestRelayMuxHandler,
+  makeRelayMuxHandler,
+  type RelayLocalRoute,
+} from "./RelayBridge.ts";
 import * as K3RelayHookOrigin from "./K3RelayHookOrigin.ts";
 import * as RelayAccount from "./RelayAccount.ts";
 import * as RelayDeviceLedger from "./RelayDeviceLedger.ts";
@@ -162,6 +168,11 @@ const BOOTSTRAP_MIN_INTERVAL_MS = 5_000;
 const SESSION_ID_PATTERN = /^[0-9a-f]{32}$/u;
 const DATA_TOKEN_PATTERN = /^[A-Za-z0-9_-]{22}$/u;
 const LABEL_HOST_CONTROL = "k3relay-v1/host-control";
+/**
+ * ゲストのリンク 1 本が同時に張れる接続の数。普段の端末の上限とは別に数える。開き直しや
+ * 二つ目のタブの分だけ余裕を見る。
+ */
+const GUEST_SESSIONS_PER_SHARE = 2;
 
 /** Relay close codes (infra/k3-relay README). */
 const CLOSE_UNAUTHORIZED = 4401;
@@ -396,6 +407,7 @@ const make = Effect.gen(function* () {
   const notifier = yield* RelayNotifier.RelayNotifier;
   const hookOrigin = yield* K3RelayHookOrigin.K3RelayHookOrigin;
   const webhookDelivery = yield* WebhookDelivery.WebhookDelivery;
+  const guestShares = yield* GuestShareService.GuestShareService;
   const http = yield* HttpClient.HttpClient;
   const services = yield* Effect.context<
     Aead.Aead | SecureRandom.SecureRandom | FileSystem.FileSystem | Path.Path
@@ -419,6 +431,9 @@ const make = Effect.gen(function* () {
   });
   const sessions = new Map<string, LiveSession>();
   let activeSessions = 0;
+  /** ゲストのリンクの接続。端末の一覧や上限には数えない。 */
+  const guestSessions = new Map<string, LiveSession>();
+  const guestSessionCounts = new Map<string, number>();
   let controlWriter: ((frame: object) => Effect.Effect<void, Socket.SocketError>) | undefined;
   let endpoints: RelayEndpoints | undefined;
 
@@ -1497,6 +1512,15 @@ const make = Effect.gen(function* () {
       );
     };
 
+  /** 台帳にない端末が、今有効な共有のゲストの鍵なら、その共有。 */
+  const verifyGuestDevice = (device: { readonly deviceId: string }) =>
+    guestShares.relayGuest(device.deviceId).pipe(
+      Effect.filterOrFail(
+        (guest) => guest !== null,
+        () => new E2eeRejectedError({ reason: "unknown-device" }),
+      ),
+    );
+
   const serveDevice = Effect.fn("RelayConnector.serveDevice")(function* (
     sessionId: string,
     socket: Socket.Socket,
@@ -1505,26 +1529,51 @@ const make = Effect.gen(function* () {
     relaySettings: K3RelaySettings,
   ) {
     let reserved = false;
+    /** ゲストとして受けたなら、その共有。普段の端末なら undefined。 */
+    let guestShareId: string | undefined;
     yield* Effect.addFinalizer(() =>
       Effect.sync(() => {
         if (reserved) activeSessions -= 1;
+        if (guestShareId !== undefined) {
+          const left = (guestSessionCounts.get(guestShareId) ?? 1) - 1;
+          if (left <= 0) guestSessionCounts.delete(guestShareId);
+          else guestSessionCounts.set(guestShareId, left);
+        }
       }),
     );
+    const reserveDevice = Effect.suspend(() => {
+      if (activeSessions >= relaySettings.maxSessions) {
+        return Effect.fail(new E2eeRejectedError({ reason: "limit" }));
+      }
+      activeSessions += 1;
+      reserved = true;
+      return Effect.void;
+    });
+    const reserveGuest = (shareId: string) =>
+      Effect.suspend(() => {
+        const open = guestSessionCounts.get(shareId) ?? 0;
+        if (open >= GUEST_SESSIONS_PER_SHARE) {
+          return Effect.fail(new E2eeRejectedError({ reason: "limit" }));
+        }
+        guestSessionCounts.set(shareId, open + 1);
+        guestShareId = shareId;
+        return Effect.void;
+      });
     const e2ee = yield* wrapServerSocketWithE2eeV2(socket, {
       environmentId: k3RelayE2eeEnvironmentId(hostId),
       identitySeed: seed,
       verifyDevice: (device) =>
         verifyActiveDevice(device).pipe(
-          Effect.andThen(
-            Effect.suspend(() => {
-              if (activeSessions >= relaySettings.maxSessions) {
-                return Effect.fail(new E2eeRejectedError({ reason: "limit" }));
-              }
-              activeSessions += 1;
-              reserved = true;
-              return Effect.void;
-            }),
-          ),
+          Effect.matchEffect({
+            onSuccess: () => reserveDevice,
+            // 台帳にない端末は、ゲストのリンクの使い捨ての端末かもしれない。
+            onFailure: (error) =>
+              error.reason === "unknown-device"
+                ? verifyGuestDevice(device).pipe(
+                    Effect.flatMap((guest) => reserveGuest(guest.shareId)),
+                  )
+                : Effect.fail(error),
+          }),
         ),
       requireDeviceAuth: true,
       requireGrant: true,
@@ -1542,16 +1591,34 @@ const make = Effect.gen(function* () {
       socket: requireAuthenticatedDevice(e2ee),
       handler: (open, stream) =>
         Effect.flatMap(authenticated, (info) =>
-          makeRelayMuxHandler({
-            relay: relayRouter,
-            deviceId: info.device.deviceId,
-            local: localRoutes(info),
-          })(open, stream),
+          // verifyDevice が終わってから認証済みになるので、ここでは受け方が決まっている。
+          guestShareId !== undefined
+            ? makeGuestRelayMuxHandler({ relay: relayRouter, deviceId: info.device.deviceId })(
+                open,
+                stream,
+              )
+            : makeRelayMuxHandler({
+                relay: relayRouter,
+                deviceId: info.device.deviceId,
+                local: localRoutes(info),
+              })(open, stream),
         ),
       limits: muxLimitsFor(relaySettings),
     });
     const info = yield* authenticated;
     const deviceId = info.device.deviceId;
+    if (guestShareId !== undefined) {
+      guestSessions.set(sessionId, {
+        deviceId,
+        close: (reason) => Effect.ignore(e2ee.closeWithReason(reason)),
+      });
+      yield* Effect.addFinalizer(() => Effect.sync(() => guestSessions.delete(sessionId)));
+      // 握手の間に共有が終わっていたら、ここで切る。
+      if (Exit.isFailure(yield* Effect.exit(verifyGuestDevice(info.device)))) {
+        return yield* Effect.ignore(e2ee.closeWithReason("revoked"));
+      }
+      return yield* mux.closed;
+    }
     const liveSession: LiveSession = {
       deviceId,
       close: (reason) => Effect.ignore(e2ee.closeWithReason(reason)),
@@ -1951,6 +2018,60 @@ const make = Effect.gen(function* () {
       return yield* relayError("not-a-relay-device");
     }
     yield* revokeDevice(deviceId);
+  });
+
+  // ゲスト共有に、リレーの経路・grant の登録・取り消しの口を貸す。ゲストの経路は
+  // ネットワークからの接続にあたるので、「すべての経路を許す」設定のときだけ出す。
+  yield* guestShares.attachRelay({
+    route: Effect.gen(function* () {
+      const view = yield* Ref.get(connection);
+      const settings = yield* currentSettings;
+      if (
+        !policyAllowed ||
+        view.status !== "connected" ||
+        settings.remoteTransportPolicy !== "any"
+      ) {
+        return null;
+      }
+      const keys = yield* hostKeys;
+      return { hostId: keys.hostId, relayUrl: settings.relay.url, hostIdentityKey: keys.publicKey };
+    }).pipe(Effect.orElseSucceed(() => null)),
+    registerGuest: Effect.fn("RelayConnector.registerGuest")(
+      function* ({
+        publicKey,
+        expiresAt,
+      }: {
+        readonly publicKey: Uint8Array;
+        readonly expiresAt: number;
+      }) {
+        const now = yield* Clock.currentTimeMillis;
+        const keys = yield* hostKeys;
+        const grant = yield* withServices(
+          issueGrant({
+            hostIdentitySeed: keys.seed,
+            alg: "ed25519",
+            devicePublicKey: publicKey,
+            now,
+            ttlMs: Math.floor(expiresAt - now),
+          }),
+        );
+        yield* sendGrantRegistration(grant.deviceId, grantRegisterFrame(grant, publicKey));
+        return grant;
+      },
+      Effect.orElseSucceed(() => null),
+    ),
+    revokeGuest: Effect.fn("RelayConnector.revokeGuest")(
+      function* (deviceId: string) {
+        yield* grantOutbox.drop(deviceId);
+        const keys = yield* hostKeys;
+        const now = yield* Clock.currentTimeMillis;
+        const revocation = yield* signRevocation({ hostIdentitySeed: keys.seed, deviceId, now });
+        yield* sendControl({ type: "revoke", ...revocation });
+        const live = [...guestSessions.values()].filter((session) => session.deviceId === deviceId);
+        for (const session of live) yield* session.close("revoked");
+      },
+      (effect) => Effect.ignore(effect),
+    ),
   });
 
   return RelayConnector.of({

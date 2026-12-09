@@ -73,6 +73,7 @@ import * as Orchestrator from "../../orchestration-v2/Orchestrator.ts";
 import * as ProjectFaviconResolver from "../../project/ProjectFaviconResolver.ts";
 import * as RepositoryIdentityResolver from "../../project/RepositoryIdentityResolver.ts";
 import * as DocumentText from "../../provider/DocumentText.ts";
+import * as GuestShareService from "../../guest/GuestShareService.ts";
 import * as SourceControlDrivers from "../../sourceControl/builtInDrivers.ts";
 import * as WorkspacePaths from "../../workspace/WorkspacePaths.ts";
 import * as SqlitePersistence from "../../persistence/Sqlite.ts";
@@ -408,6 +409,13 @@ export const layerK3RelayTestHost = (options: K3RelayTestHostOptions) => {
       ),
     ),
     Layer.provideMerge(K3RelayHookOrigin.layer),
+    // ゲスト共有はこの土台では使わない。リレーの口を受け取るだけで、ゲストの端末は知らない。
+    Layer.provideMerge(
+      Layer.mock(GuestShareService.GuestShareService)({
+        attachRelay: () => Effect.void,
+        relayGuest: () => Effect.succeed(null),
+      }),
+    ),
     Layer.provideMerge(HttpRouter.layer),
     Layer.provideMerge(core),
     Layer.provideMerge(layerE2eeCrypto),

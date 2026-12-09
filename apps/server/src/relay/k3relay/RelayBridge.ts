@@ -9,6 +9,7 @@ import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 
 import {
+  GUEST_MESSAGE_MAX_ATTACHMENT_BYTES,
   GUEST_ROUTE_PREFIX,
   K3_RELAY_PROVISIONAL_ORIGIN,
   type K3RelayUnsupportedFeature,
@@ -154,6 +155,26 @@ export const refusedRelayFeature = (path: string): K3RelayUnsupportedFeature | u
   return undefined;
 };
 
+/**
+ * ゲストの端末が通れる道か。ゲストの経路の下だけで、`..` などで外へ出る形は通さない。
+ * URL として解いた道と、解く前の道の両方が、ゲストの経路の下にあることを求める。
+ */
+export const isGuestRelayPath = (path: string): boolean => {
+  const normalized = parseRelayedPathname(path);
+  const raw = path.split(/[?#]/u, 1)[0] ?? "";
+  let decodedRaw: string;
+  try {
+    decodedRaw = decodeURIComponent(raw);
+  } catch {
+    return false;
+  }
+  return (
+    normalized !== null &&
+    normalized.startsWith(`${GUEST_ROUTE_PREFIX}/`) &&
+    raw.startsWith(`${GUEST_ROUTE_PREFIX}/`) &&
+    !/(^|\/)\.\.?(\/|$)/u.test(decodedRaw)
+  );
+};
 const refusalBody = (feature: K3RelayUnsupportedFeature) =>
   new TextEncoder().encode(JSON.stringify(k3RelayUnsupportedResponse(feature)));
 
@@ -210,8 +231,9 @@ const forwardHttp = Effect.fn("RelayBridge.forwardHttp")(function* (
   deviceId: string,
   request: MuxHttpRequest,
   maxBodyBytes: number,
+  refuse: (path: string) => K3RelayUnsupportedFeature | undefined = refusedRelayFeature,
 ) {
-  const refused = refusedRelayFeature(request.path);
+  const refused = refuse(request.path);
   if (refused !== undefined) {
     return {
       status: 403,
@@ -333,6 +355,46 @@ export const makeRelayMuxHandler = (input: {
       input.maxRequestBodyBytes ?? RELAY_MAX_REQUEST_BODY_BYTES,
     ),
     ws: serveWebSocket((request) => forwardWebSocket(input.relay, input.deviceId, request)),
+  });
+
+/** ゲストのメッセージの添付の上限に、本文の分の余裕を足したもの。 */
+const GUEST_MAX_REQUEST_BODY_BYTES = GUEST_MESSAGE_MAX_ATTACHMENT_BYTES + 256 * 1024;
+
+const guestRefusal: MuxHttpResponse<never> = {
+  status: 403,
+  headers: refusalHeaders,
+  body: new TextEncoder().encode(
+    JSON.stringify({ reason: "invalid", message: "A guest link reaches only its shared thread." }),
+  ),
+};
+
+/**
+ * ゲストのリンクの使い捨ての端末の mux の受け口。ゲストの経路だけを通し、ほかの HTTP と
+ * WebSocket はすべて 403 にする。通した要求も、普段の端末と同じく印をつけて経路に渡すので、
+ * ゲストの経路が毎回、端末と共有が合うかを確かめる。
+ */
+export const makeGuestRelayMuxHandler = (input: {
+  readonly relay: RelayRouter;
+  readonly deviceId: string;
+}): MuxHandler<MuxStreamError> =>
+  makeMuxHandler({
+    http: (...args: Parameters<ReturnType<typeof serveHttp>>) =>
+      Effect.scoped(
+        serveHttp((request: MuxHttpRequest) =>
+          isGuestRelayPath(request.path)
+            ? (forwardHttp(
+                input.relay,
+                input.deviceId,
+                request,
+                GUEST_MAX_REQUEST_BODY_BYTES,
+                () => undefined,
+              ) as Effect.Effect<MuxHttpResponse<MuxStreamStateError>, never, Scope.Scope>)
+            : Effect.succeed(guestRefusal),
+        )(...args),
+      ),
+    ws: serveWebSocket((request) =>
+      request.reject(403, { headers: guestRefusal.headers, body: guestRefusal.body as Uint8Array }),
+    ),
   });
 
 /**

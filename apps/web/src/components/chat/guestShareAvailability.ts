@@ -8,7 +8,8 @@ import { serverEnvironment } from "~/state/server";
 /**
  * Whether this environment offers "Share with guest": the user may create links there, and its
  * Guest links beta is on (Settings > Labs). The server refuses links while the beta is off.
- * Guests arrive through T3 Connect, so a policy that turns Connect off hides sharing too.
+ * ゲストは T3 Connect か K3 Relay から来る。K3 Relay も Connect のポリシーに従うので、Connect を
+ * 止めるポリシーでは共有も隠す。どちらがつながっているかは、リンクを作るときにサーバーが確かめる。
  */
 export const canShareWithGuestAtom = Atom.family((environmentId: EnvironmentId) =>
   Atom.make((get) => {
