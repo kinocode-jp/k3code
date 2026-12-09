@@ -215,6 +215,7 @@ interface McpSession {
   ws: WebSocket | null;
   ended: boolean;
   headSent: boolean;
+  draining: boolean;
   bytesOut: number;
   touchIdle: () => void;
   onFrame: (ws: WebSocket, frame: Buffer) => void;
@@ -611,6 +612,8 @@ class RelayServer implements Relay {
   }
 
   #cutOff(hostId: string): void {
+    this.#closeHooks(hostId, true);
+    this.#closeMcp(hostId, true);
     for (const session of this.#hostSessions.get(hostId) ?? []) {
       this.#endSession(session, "blocked", CLOSE.blocked, "blocked");
     }
@@ -1397,6 +1400,7 @@ class RelayServer implements Relay {
         ws: null,
         ended: false,
         headSent: false,
+        draining: false,
         bytesOut: 0,
         touchIdle: armIdle,
         onFrame: (ws, data) => {
@@ -1437,9 +1441,11 @@ class RelayServer implements Relay {
             }
             session.bytesOut += chunk.length;
             session.touchIdle();
-            if (!res.write(chunk) && ws.readyState === WebSocket.OPEN) {
+            if (!res.write(chunk) && ws.readyState === WebSocket.OPEN && !session.draining) {
+              session.draining = true;
               ws.pause();
               res.once("drain", () => {
+                session.draining = false;
                 if (!session.ended && ws.readyState === WebSocket.OPEN) ws.resume();
               });
             }
@@ -1666,17 +1672,21 @@ class RelayServer implements Relay {
         return { ...ticket, hostId, hk: base64url(host.hk) };
       }
       case "/v1/account/host-requests": {
+        if (caller.use !== "device") throw forbidden();
         return accounts.listHostRequests(caller.accountId);
       }
       case "/v1/account/host-requests/approve": {
+        if (caller.use !== "device") throw forbidden();
         const [requestId = "", hk = ""] = caller.values;
         return accounts.approveHostRequest(caller.accountId, requestId, hk);
       }
       case "/v1/account/host-requests/reject": {
+        if (caller.use !== "device") throw forbidden();
         const [requestId = ""] = caller.values;
         return accounts.rejectHostRequest(caller.accountId, requestId);
       }
       case "/v1/account/delete": {
+        if (caller.use !== "device") throw forbidden();
         this.store.deleteAccount(caller.accountId);
         return { ok: true };
       }
@@ -2333,7 +2343,7 @@ class RelayServer implements Relay {
       if (this.#controls.get(hostId) === control) {
         this.#controls.delete(hostId);
         this.#closeHooks(hostId);
-        this.#closeMcp(hostId);
+        this.#closeMcp(hostId, true);
         const state = this.#pairing.get(hostId);
         if (state) state.expiresAt = 0;
         for (const session of this.#hostSessions.get(hostId) ?? []) {
@@ -2348,19 +2358,21 @@ class RelayServer implements Relay {
     return control;
   }
 
-  /** 受け口の登録を消し、まだ data を張られていないフックのセッションを offline で終える。 */
-  #closeHooks(hostId: string): void {
+  /** 受け口の登録を消し、フックのセッションを終える。`closeActive` はブロック時に進行中データソケットも切る。 */
+  #closeHooks(hostId: string, closeActive = false): void {
     this.#hooks.close(hostId);
     for (const session of this.#hookSessions.values()) {
-      if (session.hostId === hostId && session.ws === null) session.settle({ kind: "offline" });
+      if (session.hostId === hostId && (closeActive || session.ws === null)) {
+        session.settle({ kind: "offline" });
+      }
     }
   }
 
-  #closeMcp(hostId: string): void {
+  #closeMcp(hostId: string, closeActive = false): void {
     this.#mcp.close(hostId);
     for (const session of this.#mcpSessions.values()) {
-      if (session.hostId === hostId && session.ws === null) {
-        session.settle({ kind: "offline", bytesOut: 0 });
+      if (session.hostId === hostId && (closeActive || session.ws === null)) {
+        session.settle({ kind: session.headSent ? "gone" : "offline", bytesOut: session.bytesOut });
       }
     }
   }
@@ -2413,7 +2425,7 @@ class RelayServer implements Relay {
       case "mcp-open":
         return this.#openMcp(control, body);
       case "mcp-close":
-        return this.#closeMcp(control.hostId);
+        return this.#closeMcp(control.hostId, true);
       case "revoke": {
         const ok = this.#applyRevocation(control.hostId, body.deviceId, body.issuedAt, body.sig);
         if (!ok) control.ws.send(JSON.stringify({ type: "error", code: "invalid-revocation" }));

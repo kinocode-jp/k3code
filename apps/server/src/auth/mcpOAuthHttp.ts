@@ -1,13 +1,16 @@
 import {
+  allowedMcpClientAccess,
   AuthMcpApprovalError,
   AuthMcpAuthorizationRequest,
   AuthMcpClientAccess,
   AuthMcpClientRegistration,
   AuthMcpRegistrationError,
   EnvironmentHttpApi,
+  EnvironmentMcpOAuthTransportPolicy,
   mcpClientScopes,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import * as Result from "effect/Result";
@@ -19,10 +22,15 @@ import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import * as CloudLink from "../cloud/CloudLink.ts";
 import { optionalHostedAppUrlConfig } from "../cloud/publicConfig.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import * as EnvironmentAuth from "./EnvironmentAuth.ts";
 import * as McpOAuth from "./McpOAuth.ts";
 import { renderErrorPage, renderMcpIngressConsentPage } from "./mcpOAuthHtml.ts";
-import { relayMcpIngressBaseUrl } from "./transportSecurity.ts";
+import {
+  classifyRequestTransport,
+  relayMcpIngressBaseUrl,
+  transportAllowedByPolicy,
+} from "./transportSecurity.ts";
 
 const APPROVAL_PAGE_PATH = "/connect-agent";
 const MCP_CONSENT_PAGE_PATH = "/oauth/mcp/consent";
@@ -73,11 +81,42 @@ const forwardedAuthorization =
     );
   });
 
+export const layerTransportPolicy = Layer.effect(
+  EnvironmentMcpOAuthTransportPolicy,
+  Effect.gen(function* () {
+    const settingsService = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
+    return (httpEffect) =>
+      Effect.gen(function* () {
+        if (Option.isSome(settingsService)) {
+          const request = yield* HttpServerRequest.HttpServerRequest;
+          const settings = yield* settingsService.value.getSettings.pipe(Effect.orDie);
+          if (
+            !transportAllowedByPolicy(
+              classifyRequestTransport(request),
+              settings.remoteTransportPolicy,
+            )
+          ) {
+            return HttpServerResponse.jsonUnsafe(
+              {
+                code: "REMOTE_TRANSPORT_NOT_ALLOWED",
+                message:
+                  "This host only accepts remote connections over private end-to-end-encrypted transports (Tailscale or SSH). Connect over one of those, or change the policy on the host.",
+              },
+              { status: 403 },
+            );
+          }
+        }
+        return yield* httpEffect;
+      });
+  }),
+);
+
 export const layer = HttpApiBuilder.group(
   EnvironmentHttpApi,
   "mcpOAuth",
   Effect.fnUntraced(function* (handlers) {
     const oauth = yield* McpOAuth.McpOAuth;
+    const allowedLevels = allowedMcpClientAccess(oauth.runtimeModeCeiling?.maxRuntimeMode);
     const environmentAuth = yield* EnvironmentAuth.EnvironmentAuth;
     const cloudLink = yield* CloudLink.CloudLink;
     const serverEnvironment = yield* ServerEnvironment.ServerEnvironmentIdentity;
@@ -218,7 +257,7 @@ export const layer = HttpApiBuilder.group(
             clientName: authorization.success.client.name,
             redirectHost: new URL(authorization.success.redirectUri).host,
             hiddenFields,
-            levels: AuthMcpClientAccess.literals,
+            levels: allowedLevels,
             selectedAccess: "read-only",
           });
           return HttpServerResponse.text(html, {
@@ -287,7 +326,7 @@ export const layer = HttpApiBuilder.group(
               clientName: authorization.success.client.name,
               redirectHost: new URL(authorization.success.redirectUri).host,
               hiddenFields: authEntries,
-              levels: AuthMcpClientAccess.literals,
+              levels: allowedLevels,
               selectedAccess: access,
               errorMessage: "Enter an approval code from K3 Code.",
             });
@@ -310,7 +349,7 @@ export const layer = HttpApiBuilder.group(
               clientName: authorization.success.client.name,
               redirectHost: new URL(authorization.success.redirectUri).host,
               hiddenFields: authEntries,
-              levels: AuthMcpClientAccess.literals,
+              levels: allowedLevels,
               selectedAccess: access,
               errorMessage: approved.failure.message,
             });

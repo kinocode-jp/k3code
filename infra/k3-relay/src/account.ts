@@ -1085,8 +1085,6 @@ export class AccountService {
     accountId: string;
     issuer: string;
     accountKey: string;
-    token: string;
-    expiresAt: number;
   } {
     const call = this.#verifyHostCall("/v1/account/host-requests/claim", body, ["requestId"]);
     const requestId = call.values[0]!;
@@ -1115,23 +1113,10 @@ export class AccountService {
       }
     }
     this.#hostHints.delete(requestId);
-    const expiresAt = now + this.#config.accountTokenTtlMs;
-    const token = this.tokens.sign({
-      v: 1,
-      typ: "session",
-      iss: this.issuer,
-      sub: claimed.row.ownerId,
-      kid: call.hostId,
-      use: "host",
-      iat: now,
-      exp: expiresAt,
-    });
     return {
       accountId: claimed.row.ownerId,
       issuer: this.issuer,
       accountKey: base64url(this.tokens.publicKey),
-      token,
-      expiresAt,
     };
   }
 

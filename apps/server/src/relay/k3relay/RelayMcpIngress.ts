@@ -305,20 +305,31 @@ export const serveMcpSocket = Effect.fn("RelayMcpIngress.serveMcpSocket")(functi
         encodeMcpResponseHead(response.status, collectResponseHeaders(response.headers)),
       );
       if (response.body !== null) {
-        const bodyReader = response.body.getReader();
-        while (true) {
-          const next = yield* Effect.promise(() => bodyReader.read());
-          if (next.done) break;
-          const value = next.value;
-          if (value.byteLength === 0) continue;
-          for (let offset = 0; offset < value.byteLength; offset += MCP_RESPONSE_CHUNK_MAX_BYTES) {
-            const slice = value.subarray(
-              offset,
-              Math.min(offset + MCP_RESPONSE_CHUNK_MAX_BYTES, value.byteLength),
-            );
-            yield* writer.write(encodeMcpResponseChunk(slice));
-          }
-        }
+        const body = response.body;
+        yield* Effect.acquireUseRelease(
+          Effect.sync(() => body.getReader()),
+          (bodyReader) =>
+            Effect.gen(function* () {
+              while (true) {
+                const next = yield* Effect.promise(() => bodyReader.read());
+                if (next.done) break;
+                const value = next.value;
+                if (value.byteLength === 0) continue;
+                for (
+                  let offset = 0;
+                  offset < value.byteLength;
+                  offset += MCP_RESPONSE_CHUNK_MAX_BYTES
+                ) {
+                  const slice = value.subarray(
+                    offset,
+                    Math.min(offset + MCP_RESPONSE_CHUNK_MAX_BYTES, value.byteLength),
+                  );
+                  yield* writer.write(encodeMcpResponseChunk(slice));
+                }
+              }
+            }),
+          (bodyReader) => Effect.promise(() => bodyReader.cancel().catch(() => {})),
+        );
       }
       yield* writer.write(MCP_RESPONSE_END_FRAME);
     }),

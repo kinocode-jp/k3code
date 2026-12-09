@@ -469,6 +469,11 @@ export class EnvironmentAuthenticatedAuth extends HttpApiMiddleware.Service<
   error: EnvironmentAuthenticationErrors,
 }) {}
 
+export class EnvironmentMcpOAuthTransportPolicy extends HttpApiMiddleware.Service<
+  EnvironmentMcpOAuthTransportPolicy,
+  {}
+>()("EnvironmentMcpOAuthTransportPolicy", {}) {}
+
 const EnvironmentHttpCloudErrors = [
   EnvironmentHttpBadRequestError,
   EnvironmentHttpUnauthorizedError,
@@ -752,7 +757,8 @@ class EnvironmentMcpOAuthHttpApi extends HttpApiGroup.make("mcpOAuth")
       payload: AuthMcpRevokeRequest,
       success: HttpApiSchema.Empty(200),
     }),
-  ) {}
+  )
+  .middleware(EnvironmentMcpOAuthTransportPolicy) {}
 
 const EnvironmentOrchestrationThreadSnapshotParams = Schema.Struct({
   threadId: ThreadId,

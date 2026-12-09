@@ -81,6 +81,7 @@ describe("mcp ingress", () => {
       targetPath: "/.well-known/oauth-authorization-server",
     });
     expect(parseMcpIngressRoute(`/m/${key}/api/settings`)).toBeNull();
+    expect(parseMcpIngressRoute(`/m/${key}/connect-agent`)).toBeNull();
     expect(parseMcpIngressRoute(`/m/${key}/../admin`)).toBeNull();
   });
 
@@ -153,6 +154,46 @@ describe("mcp ingress", () => {
       expect(MCP_FRAME_RESPONSE_HEAD).toBe(2);
       expect(MCP_FRAME_RESPONSE_CHUNK).toBe(3);
       expect(MCP_FRAME_RESPONSE_END).toBe(4);
+    });
+  });
+
+  it("terminates active streaming MCP sessions immediately on mcp-close", async () => {
+    await withRelay(ON, async (relay) => {
+      const { control, key } = await mcpHost(relay);
+      const pendingReply = fetch(`http://127.0.0.1:${relay.port}/m/${key}/mcp`);
+
+      const msg = JSON.parse((await control.peer.next()).data.toString("utf8")) as {
+        type: string;
+        sessionId: string;
+        token: string;
+      };
+      const peer = await open(
+        `ws://127.0.0.1:${relay.port}/v1/host/data/${msg.sessionId}?t=${msg.token}`,
+      );
+      await peer.next();
+      await peer.send(
+        encodeMcpResponseHeadFrame({
+          status: 200,
+          headers: { "content-type": "text/event-stream", "cache-control": "no-store" },
+        }),
+      );
+      await peer.send(encodeMcpResponseChunkFrame(Buffer.from("data: open\n\n")));
+
+      const response = await pendingReply;
+      expect(response.status).toBe(200);
+      const reader = response.body!.getReader();
+      const first = await reader.read();
+      expect(new TextDecoder().decode(first.value)).toBe("data: open\n\n");
+
+      await control.peer.send(JSON.stringify({ type: "mcp-close" }));
+      await barrier(control);
+
+      // Stream ends/aborts promptly without waiting 15m idle/max timeout.
+      const closed = await reader.read().then(
+        (r) => ({ ok: r.done }),
+        () => ({ ok: true }),
+      );
+      expect(closed.ok).toBe(true);
     });
   });
 });

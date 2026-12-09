@@ -137,7 +137,8 @@ export function K3RelaySettingsView({
   readonly actions: K3RelaySettingsActions;
 }) {
   const gt = useGT();
-  const [relayUrlDraft, setRelayUrlDraft] = useState(state.relayUrl);
+  const [relayUrlDraft, setRelayUrlDraft] = useState<string | null>(null);
+  const displayedRelayUrl = relayUrlDraft ?? state.relayUrl;
   const [showLink, setShowLink] = useState(false);
   const [renaming, setRenaming] = useState<{ deviceId: string; name: string } | null>(null);
   const { copyToClipboard: copyMcpUrl, isCopied: mcpUrlCopied } = useCopyToClipboard({
@@ -401,10 +402,10 @@ export function K3RelaySettingsView({
           <div className="flex flex-wrap items-center gap-2">
             <Button
               size="xs"
-              variant={state.relayUrl === DEFAULT_K3_RELAY_URL ? "default" : "outline"}
+              variant={displayedRelayUrl === DEFAULT_K3_RELAY_URL ? "default" : "outline"}
               disabled={disabled}
               onClick={() => {
-                setRelayUrlDraft(DEFAULT_K3_RELAY_URL);
+                setRelayUrlDraft(null);
                 if (state.relayUrl !== DEFAULT_K3_RELAY_URL) {
                   actions.setRelayUrl(DEFAULT_K3_RELAY_URL);
                 }
@@ -414,10 +415,10 @@ export function K3RelaySettingsView({
             </Button>
             <Button
               size="xs"
-              variant={state.relayUrl !== DEFAULT_K3_RELAY_URL ? "default" : "outline"}
+              variant={displayedRelayUrl !== DEFAULT_K3_RELAY_URL ? "default" : "outline"}
               disabled={disabled}
               onClick={() => {
-                if (state.relayUrl === DEFAULT_K3_RELAY_URL) {
+                if (displayedRelayUrl === DEFAULT_K3_RELAY_URL) {
                   setRelayUrlDraft("wss://");
                 }
               }}
@@ -427,7 +428,7 @@ export function K3RelaySettingsView({
           </div>
         }
       />
-      {state.relayUrl !== DEFAULT_K3_RELAY_URL || relayUrlDraft !== DEFAULT_K3_RELAY_URL ? (
+      {displayedRelayUrl !== DEFAULT_K3_RELAY_URL ? (
         <SettingsRow
           title={gt`Self-host k3-relay address`}
           description={gt`Specify the WebSocket URL of your self-hosted k3-relay instance (e.g. wss://relay.example). Devices paired before keep using the server they were paired with.`}
@@ -436,21 +437,38 @@ export function K3RelaySettingsView({
               className="flex w-full items-center gap-2 sm:w-80"
               onSubmit={(event) => {
                 event.preventDefault();
-                actions.setRelayUrl(relayUrlDraft.trim());
+                const nextUrl = displayedRelayUrl.trim();
+                setRelayUrlDraft(null);
+                actions.setRelayUrl(nextUrl);
               }}
             >
               <Input
-                value={relayUrlDraft}
+                value={displayedRelayUrl}
                 onChange={(event) => setRelayUrlDraft(event.target.value)}
                 disabled={disabled}
                 spellCheck={false}
                 aria-label={gt`Relay server address`}
               />
+              {relayUrlDraft !== null ? (
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="ghost"
+                  disabled={disabled}
+                  onClick={() => setRelayUrlDraft(null)}
+                >
+                  <T>Cancel</T>
+                </Button>
+              ) : null}
               <Button
                 type="submit"
                 size="xs"
                 variant="outline"
-                disabled={disabled || relayUrlDraft.trim() === state.relayUrl}
+                disabled={
+                  disabled ||
+                  displayedRelayUrl.trim() === "" ||
+                  displayedRelayUrl.trim() === state.relayUrl
+                }
               >
                 <T>Save</T>
               </Button>

@@ -16,8 +16,6 @@ export const K3_RELAY_ACCOUNT_METHODS = {
   signIn: "k3relay.account.signIn",
   signOut: "k3relay.account.signOut",
   setApproval: "k3relay.account.setApproval",
-  approveHostRequest: "k3relay.account.approveHostRequest",
-  rejectHostRequest: "k3relay.account.rejectHostRequest",
 } as const;
 
 export const K3RelayAccountProvider = Schema.Literals(["kinocode", "github", "google", "apple"]);
@@ -75,32 +73,6 @@ export const K3RelayAccountPendingDevice = Schema.Struct({
 });
 export type K3RelayAccountPendingDevice = typeof K3RelayAccountPendingDevice.Type;
 
-export const K3RelayHostRequestStatus = Schema.Literals([
-  "pending",
-  "approved",
-  "rejected",
-  "expired",
-  "cancelled",
-  "linked",
-]);
-export type K3RelayHostRequestStatus = typeof K3RelayHostRequestStatus.Type;
-
-export const K3RelayHostRequestView = Schema.Struct({
-  requestId: TrimmedNonEmptyString,
-  hostId: TrimmedNonEmptyString,
-  hk: TrimmedNonEmptyString,
-  status: K3RelayHostRequestStatus,
-  confirmationCode: TrimmedNonEmptyString,
-  createdAt: NonNegativeInt,
-  expiresAt: NonNegativeInt,
-  decidedAt: Schema.NullOr(NonNegativeInt),
-  hostName: Schema.NullOr(Schema.String),
-  platform: Schema.NullOr(Schema.String),
-  arch: Schema.NullOr(Schema.String),
-  version: Schema.NullOr(Schema.String),
-});
-export type K3RelayHostRequestView = typeof K3RelayHostRequestView.Type;
-
 export const K3RelayAccountState = Schema.Struct({
   /** What the relay offers; empty when it has no accounts or could not be reached. */
   availableProviders: Schema.Array(K3RelayAccountProvider),
@@ -120,9 +92,6 @@ export const K3RelayAccountState = Schema.Struct({
   /** When the user turned approval off after being shown the risk. */
   approvalOptOutAt: Schema.NullOr(NonNegativeInt),
   pendingDevice: Schema.NullOr(K3RelayAccountPendingDevice),
-  hostRequests: Schema.Array(K3RelayHostRequestView).pipe(
-    Schema.withDecodingDefaultKey(Effect.succeed([])),
-  ),
 });
 export type K3RelayAccountState = typeof K3RelayAccountState.Type;
 
@@ -141,17 +110,6 @@ export const K3RelayAccountApprovalInput = Schema.Struct({
   acknowledgedRisk: Schema.Boolean,
 });
 export type K3RelayAccountApprovalInput = typeof K3RelayAccountApprovalInput.Type;
-
-export const K3RelayHostRequestApproveInput = Schema.Struct({
-  requestId: TrimmedNonEmptyString,
-  hk: TrimmedNonEmptyString,
-});
-export type K3RelayHostRequestApproveInput = typeof K3RelayHostRequestApproveInput.Type;
-
-export const K3RelayHostRequestRejectInput = Schema.Struct({
-  requestId: TrimmedNonEmptyString,
-});
-export type K3RelayHostRequestRejectInput = typeof K3RelayHostRequestRejectInput.Type;
 
 const K3RelayAccountRpcError = Schema.Union([K3RelayAccountError, EnvironmentAuthorizationError]);
 
@@ -178,21 +136,3 @@ export const WsK3RelayAccountSetApprovalRpc = Rpc.make(K3_RELAY_ACCOUNT_METHODS.
   success: K3RelayAccountState,
   error: K3RelayAccountRpcError,
 });
-
-export const WsK3RelayAccountApproveHostRequestRpc = Rpc.make(
-  K3_RELAY_ACCOUNT_METHODS.approveHostRequest,
-  {
-    payload: K3RelayHostRequestApproveInput,
-    success: Schema.Struct({ ok: Schema.Boolean }),
-    error: K3RelayAccountRpcError,
-  },
-);
-
-export const WsK3RelayAccountRejectHostRequestRpc = Rpc.make(
-  K3_RELAY_ACCOUNT_METHODS.rejectHostRequest,
-  {
-    payload: K3RelayHostRequestRejectInput,
-    success: Schema.Struct({ ok: Schema.Boolean }),
-    error: K3RelayAccountRpcError,
-  },
-);

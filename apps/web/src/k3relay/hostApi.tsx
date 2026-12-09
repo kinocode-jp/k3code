@@ -136,8 +136,6 @@ export interface K3RelayAccountActions {
   ) => K3RelayHostCall<{ readonly authorizeUrl: string }>;
   readonly signOut: () => K3RelayHostCall;
   readonly setApproval: (requireApproval: boolean, acknowledgedRisk: boolean) => K3RelayHostCall;
-  readonly approveHostRequest: (requestId: string, hk: string) => K3RelayHostCall;
-  readonly rejectHostRequest: (requestId: string) => K3RelayHostCall;
 }
 
 export function useK3RelayAccountActions(environmentId: EnvironmentId): K3RelayAccountActions {
@@ -145,16 +143,10 @@ export function useK3RelayAccountActions(environmentId: EnvironmentId): K3RelayA
   const signIn = useAtomCommand(k3RelayEnvironment.accountSignIn, options);
   const signOut = useAtomCommand(k3RelayEnvironment.accountSignOut, options);
   const setApproval = useAtomCommand(k3RelayEnvironment.accountSetApproval, options);
-  const approveHostRequest = useAtomCommand(k3RelayEnvironment.accountApproveHostRequest, options);
-  const rejectHostRequest = useAtomCommand(k3RelayEnvironment.accountRejectHostRequest, options);
   return {
     signIn: (provider) => settle(signIn({ environmentId, input: { provider } })),
     signOut: () => settle(signOut({ environmentId, input: {} })),
     setApproval: (requireApproval, acknowledgedRisk) =>
       settle(setApproval({ environmentId, input: { requireApproval, acknowledgedRisk } })),
-    approveHostRequest: (requestId, hk) =>
-      settle(approveHostRequest({ environmentId, input: { requestId, hk } })),
-    rejectHostRequest: (requestId) =>
-      settle(rejectHostRequest({ environmentId, input: { requestId } })),
   };
 }

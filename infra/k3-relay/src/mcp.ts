@@ -56,7 +56,6 @@ export function parseMcpIngressRoute(rawPath: string): ParsedMcpIngressRoute | n
     ) {
       return { key: rawKey, targetPath: "/.well-known/oauth-authorization-server" };
     }
-    if (tail === "/connect-agent") return { key: rawKey, targetPath: "/connect-agent" };
     const oauthMatch =
       /^\/oauth\/mcp\/(register|authorize|consent|approval|decision|token|revoke)$/u.exec(tail);
     if (oauthMatch?.[1]) {

@@ -36,6 +36,7 @@ import packageJson from "../../package.json" with { type: "json" };
 import * as PendingUploadOwners from "../assets/PendingUploadOwners.ts";
 import { parseBearerToken } from "../auth/EnvironmentAuth.ts";
 import * as SessionStore from "../auth/SessionStore.ts";
+import { classifyRequestTransport, transportAllowedByPolicy } from "../auth/transportSecurity.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as DeviceService from "../device/DeviceService.ts";
@@ -352,6 +353,7 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
       workflows: settings.workflowsEnabled,
       externalCodeProfile: settings.externalCodeMcp.profile,
       externalMcpHubEnabled: settings.externalCodeMcp.mcpHubEnabled,
+      remoteTransportPolicy: settings.remoteTransportPolicy,
     })),
     Effect.orElseSucceed(() => ({
       linkedEnvironments: false,
@@ -359,6 +361,7 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
       workflows: false,
       externalCodeProfile: "off" as const,
       externalMcpHubEnabled: false,
+      remoteTransportPolicy: "any" as const,
     })),
   );
   const pullRequests = yield* Effect.serviceOption(PullRequestService.PullRequestService);
@@ -473,6 +476,17 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
   // Untraced: a span here would wrap the tool call; the HTTP server span already covers it.
   return Effect.fnUntraced(function* (httpEffect) {
     const request = yield* HttpServerRequest.HttpServerRequest;
+    const { remoteTransportPolicy } = yield* settingsFlags;
+    if (!transportAllowedByPolicy(classifyRequestTransport(request), remoteTransportPolicy)) {
+      return HttpServerResponse.jsonUnsafe(
+        {
+          code: "REMOTE_TRANSPORT_NOT_ALLOWED",
+          message:
+            "This host only accepts remote connections over private end-to-end-encrypted transports (Tailscale or SSH). Connect over one of those, or change the policy on the host.",
+        },
+        { status: 403 },
+      );
+    }
     // The transport allows no browser Origin; refuse it before credentials, as the MCP spec requires.
     if (request.headers.origin !== undefined) return HttpServerResponse.empty({ status: 403 });
     const admitted = yield* authenticateRequest(request);

@@ -32,6 +32,7 @@ import * as Sqlite from "../persistence/Sqlite.ts";
 import * as EnvironmentAuth from "./EnvironmentAuth.ts";
 import * as McpOAuth from "./McpOAuth.ts";
 import * as McpOAuthHttp from "./mcpOAuthHttp.ts";
+import { markRelayMcpIngressRequest } from "./transportSecurity.ts";
 import * as ServerSecretStore from "./ServerSecretStore.ts";
 import * as AuthHttp from "./http.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
@@ -41,13 +42,6 @@ class AuthTestApi extends HttpApi.make("environment")
   .add(EnvironmentHttpApi.groups.mcpOAuth) {}
 
 const layerConfig = ServerConfig.layerTest(process.cwd(), { prefix: "t3-mcp-oauth-test-" });
-const layerEnvironmentAuth = EnvironmentAuth.layer.pipe(
-  Layer.provide(ManagedPolicy.layerTest()),
-  Layer.provide(Sqlite.layerMemory),
-  Layer.provideMerge(ServerSecretStore.layer),
-  Layer.provideMerge(ServerEnvironment.layerIdentity),
-  Layer.provide(layerConfig),
-);
 const notLinked: EnvironmentCloudLinkStateResult = {
   linked: false,
   cloudUserId: null,
@@ -59,8 +53,31 @@ const makeLayerRoutes = (
   capture: (auth: EnvironmentAuth.EnvironmentAuth["Service"]) => void,
   linkState: EnvironmentCloudLinkStateResult,
   env: Readonly<Record<string, string>>,
-) =>
-  Layer.mergeAll(
+  settingsOverrides: Parameters<typeof ServerSettings.layerTest>[0] = {},
+  managedPolicy?: Parameters<typeof ManagedPolicy.layerTest>[0],
+) => {
+  const policyLayer = ManagedPolicy.layerTest(managedPolicy);
+  const authLayer = EnvironmentAuth.layer.pipe(
+    Layer.provide(policyLayer),
+    Layer.provide(Sqlite.layerMemory),
+    Layer.provideMerge(ServerSecretStore.layer),
+    Layer.provideMerge(ServerEnvironment.layerIdentity),
+    Layer.provide(layerConfig),
+  );
+  const settingsLayer = ServerSettings.layerTest(
+    {
+      linkedEnvironmentsEnabled: true,
+      ...settingsOverrides,
+    },
+    managedPolicy === undefined
+      ? undefined
+      : {
+          organization: managedPolicy.organization,
+          lockedSettings: [],
+          ...(managedPolicy.limits === undefined ? {} : { limits: managedPolicy.limits }),
+        },
+  ).pipe(Layer.provide(policyLayer));
+  return Layer.mergeAll(
     Layer.effectDiscard(
       EnvironmentAuth.EnvironmentAuth.pipe(Effect.tap((auth) => Effect.sync(() => capture(auth)))),
     ),
@@ -69,7 +86,7 @@ const makeLayerRoutes = (
       Layer.provide(
         McpOAuthHttp.layer.pipe(
           Layer.provide(McpOAuth.layer),
-          Layer.provide(ServerSettings.layerTest({ linkedEnvironmentsEnabled: true })),
+          Layer.provide(settingsLayer),
           Layer.provide(
             Layer.mock(CloudLink.CloudLink)({ linkState: () => Effect.succeed(linkState) }),
           ),
@@ -77,11 +94,12 @@ const makeLayerRoutes = (
           Layer.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env }))),
         ),
       ),
+      Layer.provide(McpOAuthHttp.layerTransportPolicy.pipe(Layer.provide(settingsLayer))),
       Layer.provide(AuthHttp.layerAuthenticatedAuth),
       Layer.provide(ServerHttp.layerApiBodyLimit),
     ),
   ).pipe(
-    Layer.provideMerge(layerEnvironmentAuth),
+    Layer.provideMerge(authLayer),
     Layer.provide(layerConfig),
     Layer.provideMerge(
       HttpPlatform.layer.pipe(
@@ -91,6 +109,7 @@ const makeLayerRoutes = (
     ),
     Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
   );
+};
 
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 const ORIGIN = "https://box.example.ts.net";
@@ -103,6 +122,11 @@ const at = (path: string, init?: RequestInit) =>
     ...init,
     headers: { host: "box.example.ts.net", "x-forwarded-proto": "https", ...init?.headers },
   });
+const mcpAt = (path: string, init?: RequestInit) => {
+  const req = at(path, init);
+  markRelayMcpIngressRequest({ source: req }, "https://relay.example/m/abc");
+  return req;
+};
 const form = (body: Record<string, string>) => ({
   method: "POST",
   headers: { "content-type": "application/x-www-form-urlencoded" },
@@ -115,6 +139,8 @@ const withRoutes = <A, E>(
   use: (handler: Handler, auth: EnvironmentAuth.EnvironmentAuth["Service"]) => Effect.Effect<A, E>,
   linkState = notLinked,
   env: Readonly<Record<string, string>> = {},
+  settingsOverrides: Parameters<typeof ServerSettings.layerTest>[0] = {},
+  managedPolicy?: Parameters<typeof ManagedPolicy.layerTest>[0],
 ) =>
   Effect.gen(function* () {
     const random = yield* SecureRandom.SecureRandom;
@@ -126,6 +152,8 @@ const withRoutes = <A, E>(
       },
       linkState,
       env,
+      settingsOverrides,
+      managedPolicy,
     );
     return yield* Effect.acquireUseRelease(
       Effect.sync(() => HttpRouter.toWebHandler(layerRoutes, { disableLogger: true })),
@@ -942,3 +970,55 @@ it("matches loopback redirects on everything but the port, and https redirects e
   expect(matches("https://bot.example/cb", "https://bot.example/cb?x=1")).toBe(false);
   expect(matches("https://bot.example/cb", "https://evil.example/cb")).toBe(false);
 });
+
+it.effect("blocks OAuth routes when remoteTransportPolicy is private-e2ee-only", () =>
+  withRoutes(
+    (handler) =>
+      Effect.gen(function* () {
+        const res = yield* handler(mcpAt("/.well-known/oauth-authorization-server"));
+        expect(res.status).toBe(403);
+      }),
+    notLinked,
+    {},
+    { remoteTransportPolicy: "private-e2ee-only" },
+  ),
+);
+
+it.effect("filters consent page levels and refuses decisions above managed maxRuntimeMode", () =>
+  withRoutes(
+    (handler, auth) =>
+      Effect.gen(function* () {
+        const clientId = yield* registeredClientId(handler);
+        const params = authorizeParams(clientId);
+        const consentQuery = new URLSearchParams({
+          ...params,
+          resource: "https://relay.example/m/abc/mcp",
+        }).toString();
+        const consentPage = yield* handler(mcpAt(`/oauth/mcp/consent?${consentQuery}`));
+        expect(consentPage.status).toBe(200);
+        const html = yield* Effect.promise(() => consentPage.text());
+        expect(html).toContain('value="read-only"');
+        expect(html).toContain('value="approval-required"');
+        expect(html).not.toContain('value="full-access"');
+
+        const pairing = yield* auth.issuePairingCredential({
+          scopes: [...AuthStandardClientScopes],
+        });
+        const overCeiling = yield* decide(handler, params, {
+          _tag: "pairing-code",
+          access: "full-access",
+          code: pairing.credential,
+        });
+        expect(overCeiling.status).toBe(400);
+        expect(overCeiling.message).toContain("Example Corp limits threads");
+      }),
+    notLinked,
+    {},
+    {},
+    {
+      schemaVersion: 1,
+      organization: "Example Corp",
+      limits: { maxRuntimeMode: "approval-required" },
+    },
+  ),
+);

@@ -137,6 +137,7 @@ export const servePeer = <E, R, E2 = never, R2 = never>(
             ),
           ),
         ),
+        Layer.provide(McpOAuthHttp.layerTransportPolicy),
         Layer.provide(PeerHttp.layer.pipe(Layer.provide(PeerClientPairing.layerIssuer))),
         Layer.provide(ServerHttp.layerServerEnvironmentHttpApi),
         Layer.provide(AuthHttp.layerAuthenticatedAuth),

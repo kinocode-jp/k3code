@@ -1,5 +1,6 @@
 import {
   type K3RelayAccountHost,
+  type K3RelayAccountHostRequest,
   type K3RelayAccountPendingSignIn,
   type K3RelayAccountScreenEvent,
   type K3RelayAccountScreenState,
@@ -41,10 +42,20 @@ export const k3relayAccountScreenAtom: Atom.Writable<WebK3RelayAccountScreen> = 
   ),
 ).pipe(Atom.withLabel("k3relay-account-screen"), Atom.keepAlive);
 
+export const k3relayHostRequestsAtom = Atom.make<ReadonlyArray<K3RelayAccountHostRequest>>([]).pipe(
+  Atom.withLabel("k3relay-host-requests"),
+  Atom.keepAlive,
+);
+
 export const dispatchK3RelayAccount = (
   registry: AtomRegistry.AtomRegistry,
   event: WebK3RelayAccountEvent,
-) => registry.update(k3relayAccountScreenAtom, (state) => reduceK3RelayAccountScreen(state, event));
+) => {
+  if (event.type === "signed-out" || event.type === "relay-url-changed") {
+    registry.set(k3relayHostRequestsAtom, []);
+  }
+  registry.update(k3relayAccountScreenAtom, (state) => reduceK3RelayAccountScreen(state, event));
+};
 
 /** A `k3relay://account/callback` the OS handed the desktop app, until the account panel takes it. */
 export const pendingK3RelayAccountCallbackAtom = Atom.make<string | null>(null).pipe(

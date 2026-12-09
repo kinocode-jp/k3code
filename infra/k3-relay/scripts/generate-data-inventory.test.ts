@@ -30,6 +30,7 @@ describe("data inventory", () => {
       "identities",
       "account_hosts",
       "push_targets",
+      "host_requests",
     ]);
     const markdown = renderDataMarkdown();
     for (const table of tables) {

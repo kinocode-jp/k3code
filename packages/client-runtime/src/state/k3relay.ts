@@ -130,18 +130,6 @@ export function createK3RelayEnvironmentAtoms<R, E>(
       scheduler,
       concurrency,
     }),
-    accountApproveHostRequest: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:k3relay:account-approve-host-request",
-      tag: WS_METHODS.k3RelayAccountApproveHostRequest,
-      scheduler,
-      concurrency,
-    }),
-    accountRejectHostRequest: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:k3relay:account-reject-host-request",
-      tag: WS_METHODS.k3RelayAccountRejectHostRequest,
-      scheduler,
-      concurrency,
-    }),
     /** A relayed device takes itself off the host; the host reads which device from the session. */
     forgetThisDevice: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:k3relay:forget-this-device",

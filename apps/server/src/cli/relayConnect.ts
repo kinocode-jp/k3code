@@ -10,7 +10,6 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as References from "effect/References";
-import * as Schema from "effect/Schema";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import { Command, Flag, GlobalFlag } from "effect/cli";
 import * as CliError from "effect/cli/CliError";
@@ -26,14 +25,14 @@ import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import { readServerSettingsFromDisk } from "../serverSettings.ts";
 import {
   cancelRelayHostRequest,
-  claimRelayHostRequest,
   createRelayHostRequest,
+  decodeRelayAccountFile,
   isActiveRelayHostRequestStatus,
   isRelayAccountId,
   type LocalRelayHostRequest,
-  pollRelayHostRequest,
   readHostRequestHint,
   readLocalRelayHostRequest,
+  stepRelayHostEnrollment,
   writeLocalRelayHostRequest,
 } from "../relay/k3relay/hostEnrollment.ts";
 import {
@@ -73,18 +72,6 @@ const waitFlag = Flag.Boolean("wait").pipe(
 
 const fail = (message: string) =>
   Effect.fail(new CliError.UserError({ cause: "k3connect", userMessage: message }));
-
-const AccountFileSchema = Schema.Struct({
-  version: Schema.Literal(1),
-  relayUrl: Schema.String,
-  issuer: Schema.String,
-  accountId: Schema.String,
-  accountKey: Schema.String,
-  provider: Schema.String,
-  signedInAt: Schema.Number,
-});
-const decodeAccountFile = Schema.decodeUnknownOption(Schema.fromJsonString(AccountFileSchema));
-const encodeAccountFile = Schema.encodeSync(Schema.fromJsonString(AccountFileSchema));
 
 const formatIsoMillis = (ms: number): string => DateTime.formatIso(DateTime.makeUnsafe(ms));
 
@@ -147,7 +134,7 @@ const readExistingAccount = Effect.fn("cli.k3connect.read_account")(function* (d
   const text = yield* fs
     .readFileString(path.join(directory, "account.json"))
     .pipe(Effect.orElseSucceed(() => ""));
-  const parsed = decodeAccountFile(text);
+  const parsed = decodeRelayAccountFile(text);
   return parsed._tag === "Some" ? parsed.value : null;
 });
 
@@ -291,61 +278,22 @@ const runRequestEnrollment = Effect.fn("cli.k3connect.request")(function* (flags
         ].join("\n"),
       );
     }
-    while (isActiveRelayHostRequestStatus(record.status)) {
-      if (record.status === "pending") {
-        const polled = yield* pollRelayHostRequest({
-          relayUrl: endpoints.http,
-          requestId: record.requestId,
-          seed: keys.seed,
-          hostKey: keys.publicKey,
-        }).pipe(Effect.orElseSucceed(() => null));
-        const remoteStatus = polled?.status === 200 ? polled.json?.status : undefined;
-        if (
-          remoteStatus === "approved" ||
-          remoteStatus === "rejected" ||
-          remoteStatus === "expired" ||
-          remoteStatus === "cancelled" ||
-          remoteStatus === "linked"
-        ) {
-          record = Object.assign({}, record, { status: remoteStatus });
-          yield* writeLocalRelayHostRequest(directory, record).pipe(Effect.ignore);
-        }
-      }
-      if (record.status === "approved") {
-        const claimed = yield* claimRelayHostRequest({
-          relayUrl: endpoints.http,
-          requestId: record.requestId,
-          seed: keys.seed,
-          hostKey: keys.publicKey,
-        }).pipe(Effect.orElseSucceed(() => null));
-        if (
-          claimed !== null &&
-          claimed.status === 200 &&
-          claimed.json !== null &&
-          typeof claimed.json.accountId === "string" &&
-          typeof claimed.json.issuer === "string" &&
-          typeof claimed.json.accountKey === "string"
-        ) {
-          const signedInAt = yield* Clock.currentTimeMillis;
-          yield* writeFileStringAtomically({
-            filePath: path.join(directory, "account.json"),
-            contents: `${encodeAccountFile({
-              version: 1,
-              relayUrl: endpoints.http,
-              issuer: claimed.json.issuer,
-              accountId: claimed.json.accountId,
-              accountKey: claimed.json.accountKey,
-              provider: "kinocode",
-              signedInAt,
-            })}\n`,
-          });
-          record = Object.assign({}, record, { status: "linked" as const, decidedAt: signedInAt });
-          yield* writeLocalRelayHostRequest(directory, record).pipe(Effect.ignore);
-          break;
-        }
-      }
-      if (!isActiveRelayHostRequestStatus(record.status)) break;
+    while (isActiveRelayHostRequestStatus(record.status) && record.lastError === null) {
+      const existingAccount = yield* readExistingAccount(directory);
+      const step = yield* stepRelayHostEnrollment({
+        directory,
+        accountPath: path.join(directory, "account.json"),
+        existingAccount,
+        seed: keys.seed,
+        hostKey: keys.publicKey,
+        ensureRegistered: () => Effect.succeed(true),
+      }).pipe(Effect.orElseSucceed(() => ({ kind: "waiting" as const, record })));
+      if (step.kind !== "idle") record = step.record;
+      if (step.kind === "linked" || step.kind === "terminal" || step.kind === "error") break;
       yield* Effect.sleep("3 seconds");
+    }
+    if (record.lastError !== null && !flags.json) {
+      return yield* fail(record.lastError);
     }
   }
 

@@ -28,6 +28,7 @@ import {
   type WebK3RelayAccountScreen,
   dispatchK3RelayAccount,
   k3relayAccountScreenAtom,
+  k3relayHostRequestsAtom,
   listenForK3RelayAccountCallbacks,
   pendingK3RelayAccountCallbackAtom,
 } from "~/k3relay/accountSignIn";
@@ -492,7 +493,7 @@ export function K3RelayAccountPanel({
   const state = useAtomValue(k3relayAccountScreenAtom);
   const [desktopCallback, setDesktopCallback] = useAtom(pendingK3RelayAccountCallbackAtom);
   const [deviceName, setDeviceName] = useState(defaultDeviceName);
-  const [hostRequests, setHostRequests] = useState<ReadonlyArray<K3RelayAccountHostRequest>>([]);
+  const hostRequests = useAtomValue(k3relayHostRequestsAtom);
   const [decidingRequestId, setDecidingRequestId] = useState<string | null>(null);
   const redeemingRef = useRef(false);
   const offer = useAtomCommand(k3relayAccount.offer, { reportFailure: false });
@@ -552,7 +553,7 @@ export function K3RelayAccountPanel({
       listHostRequests({ session }),
     ]);
     if (reqResult._tag === "Success") {
-      setHostRequests(reqResult.value);
+      registry.set(k3relayHostRequestsAtom, reqResult.value);
     }
     if (result._tag === "Success") {
       dispatch({ type: "hosts-loaded", hosts: result.value });
@@ -673,11 +674,18 @@ export function K3RelayAccountPanel({
   };
 
   const onCallback = useEffectEvent((url: string) => void receiveCallback(url));
-  const loadOfferOnOpen = useEffectEvent(loadOfferIfUnasked);
+  const loadAccountOnOpen = useEffectEvent(() => {
+    const current = registry.get(k3relayAccountScreenAtom);
+    if (current.kind === "signed-in") {
+      void loadHosts();
+    } else {
+      loadOfferIfUnasked();
+    }
+  });
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- asks the relay which sign-ins it offers when the screen opens
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- loads relay providers or account hosts/requests when the screen opens
   useEffect(() => {
-    loadOfferOnOpen();
+    loadAccountOnOpen();
   }, []);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to the callback pages of this origin's other tabs, where a browser sign-in returns

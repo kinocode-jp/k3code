@@ -13,6 +13,8 @@ import {
   type AuthEnvironmentScope,
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
+  isMcpClientAccessAllowed,
+  managedRuntimeModeCeilingMessage,
   MCP_PEER_LINK_SOFTWARE_ID,
   mcpClientScopes,
   parseMcpApprovalCode,
@@ -474,6 +476,18 @@ const make = Effect.gen(function* () {
 
   const approve: McpOAuth["Service"]["approve"] = Effect.fn("McpOAuth.approve")(function* (input) {
     const { decision } = input;
+    const managed = serverSettings.managedPolicy;
+    const maxMode = managed?.limits?.maxRuntimeMode;
+    // Check before consuming a pairing code so a ceiling denial never wastes a one-time credential.
+    if (
+      managed !== undefined &&
+      maxMode !== undefined &&
+      !isMcpClientAccessAllowed(decision.access, maxMode)
+    ) {
+      return yield* new McpOAuthPageError({
+        description: managedRuntimeModeCeilingMessage(managed.organization, maxMode),
+      });
+    }
     // Read before the approver is checked: "revoke all others" then ends this sign-in whether
     // it lands before the check or after the code is handed out.
     const approvedAtRevocationCount = yield* environmentAuth.otherSessionRevocationCount;
@@ -500,6 +514,15 @@ const make = Effect.gen(function* () {
             ),
           ),
         );
+      if (
+        managed !== undefined &&
+        maxMode !== undefined &&
+        !isMcpClientAccessAllowed(access, maxMode)
+      ) {
+        return yield* new McpOAuthPageError({
+          description: managedRuntimeModeCeilingMessage(managed.organization, maxMode),
+        });
+      }
     } else {
       const session = yield* approvingSession(input.request, input.authorization);
       if (

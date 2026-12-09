@@ -861,7 +861,25 @@ describe("unattended host enrollment requests", () => {
       );
       expect(claimed.status).toBe(200);
       expect(claimed.json?.accountId).toBe(ownerId);
-      expect(typeof claimed.json?.token).toBe("string");
+      expect("token" in (claimed.json ?? {})).toBe(false);
+
+      // Even a signed-in host session (use: "host") cannot list/approve/reject host requests or delete accounts.
+      const hostSession = await signIn(relay, "kinocode", host.signer, {
+        use: "host",
+        redirect: "http://127.0.0.1:3773/k3relay/account/callback",
+      });
+      for (const forbiddenPath of ["/v1/account/host-requests", "/v1/account/delete"] as const) {
+        const res = await accountCall(relay, hostSession, forbiddenPath);
+        expect(res.status).toBe(403);
+      }
+      const approveAsHost = await accountCall(
+        relay,
+        hostSession,
+        "/v1/account/host-requests/approve",
+        { requestId, hk },
+        ["requestId", "hk"],
+      );
+      expect(approveAsHost.status).toBe(403);
 
       // Single-use: a second claim is rejected.
       const secondClaim = await hostSigned(

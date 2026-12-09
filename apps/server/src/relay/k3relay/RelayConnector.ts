@@ -492,6 +492,10 @@ const make = Effect.gen(function* () {
   let mcpOpen = false;
   let mcpBaseUrl: string | null = null;
   let mcpProbe: Fiber.Fiber<void> | undefined;
+  const activeMcpFibers = new Set<Fiber.Fiber<void>>();
+  const interruptActiveMcpFibers = Effect.suspend(() =>
+    Effect.forEach([...activeMcpFibers], (fiber) => Fiber.interrupt(fiber), { discard: true }),
+  );
   const wantsMcp = (settings: ServerSettings) =>
     policyAllowed && settings.relay.enabled && settings.relay.mcp;
   const mcpIngressView = (settings: ServerSettings): K3RelayMcpIngress => {
@@ -683,6 +687,7 @@ const make = Effect.gen(function* () {
         if (mcpOpen) yield* sendControl({ type: "mcp-close" });
         mcpOpen = false;
         mcpBaseUrl = null;
+        yield* interruptActiveMcpFibers;
         return;
       }
       const writer = controlWriter;
@@ -1886,8 +1891,12 @@ const make = Effect.gen(function* () {
         yield* setConnection({ status: "connected", error: null });
         let activeClientSessions = 0;
         let activePairingSessions = 0;
+        let activeHookSessions = 0;
+        let activeMcpSessions = 0;
         const MAX_CONCURRENT_CLIENT_SESSIONS = 64;
         const MAX_CONCURRENT_PAIRING_SESSIONS = 8;
+        const MAX_CONCURRENT_HOOK_SESSIONS = 16;
+        const MAX_CONCURRENT_MCP_SESSIONS = 16;
         yield* syncRelayWindow;
         yield* syncHooks;
         yield* syncMcp;
@@ -1898,12 +1907,22 @@ const make = Effect.gen(function* () {
           if (kind === "hook") {
             if (
               hooksOpen &&
+              activeHookSessions < MAX_CONCURRENT_HOOK_SESSIONS &&
               typeof sessionId === "string" &&
               typeof token === "string" &&
               SESSION_ID_PATTERN.test(sessionId) &&
               DATA_TOKEN_PATTERN.test(token)
             ) {
-              yield* Effect.forkScoped(serveHook(endpoint, sessionId, token));
+              activeHookSessions += 1;
+              yield* Effect.forkScoped(
+                serveHook(endpoint, sessionId, token).pipe(
+                  Effect.ensuring(
+                    Effect.sync(() => {
+                      activeHookSessions -= 1;
+                    }),
+                  ),
+                ),
+              );
             }
             continue;
           }
@@ -1911,12 +1930,26 @@ const make = Effect.gen(function* () {
             if (
               mcpOpen &&
               mcpBaseUrl !== null &&
+              activeMcpSessions < MAX_CONCURRENT_MCP_SESSIONS &&
               typeof sessionId === "string" &&
               typeof token === "string" &&
               SESSION_ID_PATTERN.test(sessionId) &&
               DATA_TOKEN_PATTERN.test(token)
             ) {
-              yield* Effect.forkScoped(serveMcp(endpoint, sessionId, token, mcpBaseUrl));
+              activeMcpSessions += 1;
+              const baseUrl = mcpBaseUrl;
+              let fiber: Fiber.Fiber<void> | undefined;
+              fiber = yield* Effect.forkScoped(
+                serveMcp(endpoint, sessionId, token, baseUrl).pipe(
+                  Effect.ensuring(
+                    Effect.sync(() => {
+                      activeMcpSessions -= 1;
+                      if (fiber !== undefined) activeMcpFibers.delete(fiber);
+                    }),
+                  ),
+                ),
+              );
+              activeMcpFibers.add(fiber);
             }
             continue;
           }

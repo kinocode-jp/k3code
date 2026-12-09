@@ -9,6 +9,7 @@ import { offersLinkedEnvironments } from "@t3tools/client-runtime/link-request";
 import {
   AuthAccessWriteScope,
   AuthMcpClientAccess,
+  AuthRelayConfigureScope,
   AuthRelayReadScope,
   type EnvironmentConnectReachability,
   type EnvironmentId,
@@ -261,8 +262,10 @@ function useGate(environment: EnvironmentPresentation) {
   const enableK3RelayMcp = useAtomCommand(serverEnvironment.updateSettings, {
     reportFailure: true,
   });
+  const canConfigureRelay = useEnvironmentScope(environmentId, AuthRelayConfigureScope);
   const canEnableK3RelayMcp =
     k3RelayState !== null &&
+    canConfigureRelay &&
     k3RelayState.policyAllowed &&
     k3RelayState.transportPolicyAllowed &&
     k3RelayMcpUrl === null &&

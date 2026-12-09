@@ -67,8 +67,6 @@ export interface K3RelayAccountSettingsActions {
   readonly signIn: (provider: K3RelayAccountProvider) => void;
   readonly signOut: () => void;
   readonly setApproval: (requireApproval: boolean) => void;
-  readonly approveHostRequest: (requestId: string, hk: string) => void;
-  readonly rejectHostRequest: (requestId: string) => void;
 }
 
 function K3RelayAccountSettingsView({
@@ -88,7 +86,6 @@ function K3RelayAccountSettingsView({
     useCopyToClipboard();
   const disabled = !canWrite || busy;
   const offered = state.availableProviders;
-  const pendingRequests = state.hostRequests.filter((req) => req.status === "pending");
   if (!state.signedIn && offered.length === 0) return null;
 
   return (
@@ -101,7 +98,9 @@ function K3RelayAccountSettingsView({
         title={
           state.signedIn && state.provider !== null
             ? gt`Signed in with ${{ provider: PROVIDER_NAMES[state.provider] }}`
-            : gt`Find this machine by signing in`
+            : state.signedIn
+              ? gt`Linked to K3 Connect account`
+              : gt`Find this machine by signing in`
         }
         description={gt`Optional. Devices signed in to the same account see this machine and can ask to connect. They still need your approval. Pairing with a QR code works without an account.`}
         control={
@@ -155,7 +154,7 @@ function K3RelayAccountSettingsView({
       {state.signedIn && state.accountId !== null ? (
         <SettingsRow
           title={gt`Unattended server enrollment`}
-          description={gt`Run this command on a headless server to request linking without saving credentials on the server.`}
+          description={gt`Run this command on a headless server to request linking without saving credentials there, then approve the request from K3 Connect on a signed-in device.`}
           control={
             <Button
               size="xs"
@@ -167,41 +166,6 @@ function K3RelayAccountSettingsView({
           }
         />
       ) : null}
-      {pendingRequests.map((request) => (
-        <div
-          key={request.requestId}
-          className={ITEM_ROW_CLASSNAME}
-          data-testid="k3relay-host-request"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="min-w-0 space-y-1">
-              <p className="text-sm font-medium text-foreground">
-                {request.hostName ?? request.hostId.slice(0, 10)}
-              </p>
-              <p className="font-mono text-xs text-foreground">
-                {gt`Verification code: ${{ code: request.confirmationCode }}`}
-              </p>
-            </div>
-            <div className="flex gap-2">
-              <Button
-                size="xs"
-                variant="destructive-outline"
-                disabled={disabled}
-                onClick={() => actions.rejectHostRequest(request.requestId)}
-              >
-                <T>Reject</T>
-              </Button>
-              <Button
-                size="xs"
-                disabled={disabled}
-                onClick={() => actions.approveHostRequest(request.requestId, request.hk)}
-              >
-                <T>Approve</T>
-              </Button>
-            </div>
-          </div>
-        </div>
-      ))}
       <SettingsRow
         title={gt`Approve new devices`}
         description={
@@ -305,10 +269,6 @@ export function K3RelayAccountSettings({
             requireApproval,
             !requireApproval,
           ),
-        approveHostRequest: (requestId, hk) =>
-          run(gt`Could not approve host request`, account.approveHostRequest)(requestId, hk),
-        rejectHostRequest: (requestId) =>
-          run(gt`Could not reject host request`, account.rejectHostRequest)(requestId),
       }}
     />
   );
