@@ -28,7 +28,7 @@ export const en = {
   home: {
     title: "K3 Code | T3 Code-Compatible Coding Agent UI with Bots & Split Panes",
     description:
-      "An open-source T3 Code fork tracking the latest upstream release, adding multi-pane workspaces, persistent Bots, 1-click T3 migration, and a security-clean local architecture.",
+      "An open-source T3 Code fork tracking upstream v0.1.15, adding multi-pane workspaces, persistent Bots, K3 Connect E2E remote access, External Code MCP & stdio Hub, spend limits, and 1-click T3 migration.",
     forkBadge: "T3 Code-compatible fork · MIT Open Source",
     heroTitle: ["Built on latest T3 Code.", "Enhanced with Bots", "and Split Panes."],
     heroSub:
@@ -47,7 +47,7 @@ export const en = {
     exclusiveEyebrow: "K3 Code Exclusives",
     exclusiveTitle: "Everything in latest T3 Code, plus features power users asked for.",
     exclusiveSub:
-      "We continuously track upstream T3 Code so you never fall behind, and layer on workspace and automation features built for parallel agent workflows.",
+      "We continuously track upstream T3 Code (v0.1.15+) so you never fall behind, and layer on multi-pane workspaces, persistent Bots, E2E K3 Connect, External Code MCP, and spend/review guardrails.",
 
     panesBadge: "Desktop & Web",
     panesTitle: "Multi-Pane Split Workspace",
@@ -74,6 +74,42 @@ export const en = {
     botsVisualMemory: "Memory",
     botsVisualHistory: "20 versions saved",
     botsVisualSchedule: "Every 4h · Webhook",
+
+    connectBadge: "Desktop, Web & Mobile",
+    connectTitle: "K3 Connect: E2E Remote Access & Public /mcp",
+    connectBody:
+      "Reach your home PC or VPS safely from mobile and browser. Pick Kinocode Cloud for instant sign-in or self-host k3-relay with zero accounts, and regular chats, code, notifications, and guest links stay end-to-end encrypted.",
+    connectPoints: [
+      "Two equivalent modes: Kinocode Cloud (1-click sign-in) or self-hosted k3-relay (no account needed)",
+      "Unattended VPS host enrollment (t3 connect --for <accountId>) with 8-char confirmation code & zero server-side credentials",
+      "E2E mobile live activity notifications, browser-based guest sharing, optional Webhook & OAuth 2.1 external /mcp ingress (off by default, zero logging)",
+    ],
+    connectVisualTitle: "K3 Connect",
+    connectVisualE2E: "E2E Encrypted · Zero PII stored",
+    connectVisualCloudTitle: "Kinocode Cloud",
+    connectVisualCloudDesc: "Sign in to link PC, mobile & VPS automatically",
+    connectVisualSelfHostTitle: "Self-host (k3-relay)",
+    connectVisualSelfHostDesc: "Your own relay URL · No account required",
+    connectVisualTags: [
+      "t3 connect --for",
+      "Live Activity",
+      "Guest Links",
+      "Public /mcp (OAuth 2.1)",
+    ],
+
+    mcpBadge: "External Agents & Guardrails",
+    mcpTitle: "External Code MCP, Spend Limits & 2-Stage Review",
+    mcpBody:
+      "Let Gemini Web, ChatGPT, or CLI agents read, search, and patch workspaces safely via OAuth 2.1 MCP, while protecting budgets and code quality with spend caps, auxiliary models, and verified two-stage reviews.",
+    mcpPoints: [
+      "External Code MCP (ext_*) & local stdio MCP Hub with 4 profiles (Off / Read-only / Standard / Power), auto-rollback patches, and instant Writes paused switch",
+      "Session, daily, and monthly spend limits with +25% extensions plus auxiliary small-model routing & one-click/auto provider fallback",
+      "Two-stage adversarial code review (t3_code_review), diff hunk revert, symbol/repo maps, shared scratchpad, and child worktree merge MCP",
+    ],
+    mcpVisualTitle: "External Code MCP & Guardrails",
+    mcpVisualProfile: "Profile: Standard (Auto-rollback)",
+    mcpVisualCap: "Spend cap: $25/day · Auxiliary model active",
+    mcpVisualGuard: "Writes paused toggle · Secret redaction ON",
 
     migrationEyebrow: "Zero-Friction Switch",
     migrationTitle: "Migrate from T3 Code with a single button.",
@@ -124,8 +160,8 @@ export const en = {
     googleSignIn: "Google sign-in",
     harnessPoints: [
       "No token markup or artificial quota caps",
-      "Switch models or hand off mid-thread, with automatic fallback",
-      "Full ACP support for any compatible agent",
+      "Session/daily/monthly spend limits & auxiliary small-model routing",
+      "Switch models or hand off mid-thread, with manual/auto fallback & ACP support",
     ],
 
     gitVisualLabel:
@@ -139,10 +175,10 @@ export const en = {
     gitBody:
       "Run every thread in its own Git worktree so parallel agents never collide. Review diffs inline, rewind to checkpoints, and commit, push, or merge PRs right from the UI.",
     gitPoints: [
-      "Per-thread Git worktrees with conflict-free parallel runs",
-      "Inline diff review & checkpoint rewind before pushing",
+      "Per-thread Git worktrees & child worktree merge MCP for safe parallel runs",
+      "Two-stage adversarial code review (t3_code_review) & hunk-level revert",
       "Auto-settle threads independently when PRs merge or close",
-      "Multi-repo projects & existing GitHub auth supported",
+      "Shared thread scratchpad, multi-repo projects & existing GitHub auth",
     ],
 
     openTitle: "Transparent code. Build or fork it yourself.",
@@ -153,7 +189,7 @@ export const en = {
       },
       {
         lead: "Japanese-first & multilingual.",
-        rest: "Starts in Japanese by default and switches to 9+ languages anytime.",
+        rest: "Starts in Japanese by default and switches between 10+ languages anytime.",
       },
       {
         lead: "Build from source.",
@@ -178,6 +214,14 @@ export const en = {
       {
         q: "Is K3 Code safe and clean from a security standpoint?",
         a: "Yes. K3 Code is 100% open source under the MIT license on GitHub, with zero hidden telemetry, no adware, and no token reselling. Anyone can audit the exact diff against upstream T3 Code.",
+      },
+      {
+        q: "Can I self-host K3 Connect without creating a Kinocode account?",
+        a: "Yes. K3 Connect gives you two equivalent choices: Kinocode Cloud for instant sign-in, or self-hosted k3-relay (Docker) using only a relay URL with zero accounts required. Regular actions, chats, code, notifications, and guest shares remain end-to-end encrypted.",
+      },
+      {
+        q: "How does K3 Code keep external MCP access and AI spend under control?",
+        a: "Public /mcp ingress is off by default with zero relay logging and requires OAuth 2.1. In Tools settings you choose Off / Read-only / Standard / Power, restrict allowed projects or stdio MCP servers, and pause writes in one click. Spend limits also enforce session, daily, and monthly caps.",
       },
       {
         q: "Is K3 Code free to use?",

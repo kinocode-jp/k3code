@@ -8,7 +8,7 @@ export const GET: APIRoute = () => {
 
 > ${SITE_TAGLINE}.
 
-K3 Code is a free, MIT-licensed open-source fork of T3 Code (${UPSTREAM_REPOSITORY_URL}) maintained by Kinocode (${KINOCODE_URL}). It is not affiliated with T3 Tools Inc. K3 Code tracks upstream T3 Code releases while adding Japanese-first localization, multi-pane split workspaces (up to 8 panes), persistent Bots (SOUL.md / MEMORY.md with history), and 1-click non-destructive T3 Code migration (~/.k3code isolated from ~/.t3).
+K3 Code is a free, MIT-licensed open-source fork of T3 Code (${UPSTREAM_REPOSITORY_URL}) maintained by Kinocode (${KINOCODE_URL}). It is not affiliated with T3 Tools Inc. K3 Code tracks upstream T3 Code releases (synced with v0.1.15) while adding Japanese-first localization, multi-pane split workspaces (up to 8 panes), persistent Bots (SOUL.md / MEMORY.md with history), K3 Connect E2E remote access (Kinocode Cloud or self-hosted k3-relay with unattended host enrollment, guest links, webhooks, and public /mcp ingress), External Code MCP & local stdio MCP Hub, session/daily/monthly spend limits, two-stage adversarial code review, and 1-click non-destructive T3 Code migration (~/.k3code isolated from ~/.t3).
 
 ## Official links
 
