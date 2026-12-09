@@ -9,7 +9,7 @@ import { GITHUB_REPOSITORY_URL, UPSTREAM_REPOSITORY_URL } from "../lib/site";
 
 const title = "K3 Code vs T3 Code 徹底比較 & 1クリック移行ガイド | K3 Code";
 const description =
-  "T3 Code の最新機能をそのまま引き継ぎつつ、日本語デフォルト・最大8分割ペイン・常駐 Bot（SOUL.md / MEMORY.md）・~/.t3 非破壊の1クリック移行を追加した K3 Code の違いを詳しく比較します。";
+  "T3 Code（v0.1.15 追従）の最新機能に、日本語デフォルト・最大8分割ペイン・常駐 Bot・K3 Connect（E2E リモート接続）・External Code MCP / stdio MCP Hub・コスト上限管理＆2段階コードレビュー・1クリック移行を加えた K3 Code の違いを比較します。";
 
 const rows = [
   {
@@ -20,12 +20,12 @@ const rows = [
   {
     category: "最新機能への追従",
     t3: "アップストリーム本家",
-    k3: "T3 Code の最新リリースに継続追従",
+    k3: "T3 Code v0.1.15 相当を含む最新リリースに継続追従",
   },
   {
     category: "初期表示言語",
     t3: "英語デフォルト",
-    k3: "日本語デフォルト（9言語対応・いつでも切替可能）",
+    k3: "日本語デフォルト（10 言語以上対応・いつでも切替可能）",
   },
   {
     category: "マルチペイン分割",
@@ -36,6 +36,21 @@ const rows = [
     category: "常駐ボット（Bots）",
     t3: "未対応",
     k3: "SOUL.md / MEMORY.md（最大20世代履歴復元）・テンプレート・スケジュール/Webhook 自動実行",
+  },
+  {
+    category: "リモート接続",
+    t3: "T3 Connect（クラウド中心）",
+    k3: "K3 Connect（Kinocode Cloud / 自前 Docker k3-relay の2択・E2E 暗号化・無人ホスト登録・作業状況通知・ゲスト共有）",
+  },
+  {
+    category: "外部 MCP / ローカル Hub",
+    t3: "スレッド操作 MCP 中心",
+    k3: "External Code MCP（並列読取・自動ロールバック編集）＋ ローカル stdio MCP Hub ＋ 公開 /mcp 受け口（OAuth 2.1）",
+  },
+  {
+    category: "コスト管理・コードレビュー",
+    t3: "利用量表示中心",
+    k3: "セッション/日別/月別 Spend Limits（+25% 延長）・補助モデル分離・2段階対立レビュー（t3_code_review）・部分リバート",
   },
   {
     category: "データ保存先 / 共存性",
@@ -50,7 +65,7 @@ const rows = [
   {
     category: "対応エージェント",
     t3: "Claude Code / Codex / Cursor / OpenCode / Grok 等",
-    k3: "T3 Code の全プロバイダー + 日本語最適化",
+    k3: "T3 Code の全プロバイダー + 補助モデル / 手動・自動フォールバック + 日本語最適化",
   },
   {
     category: "セキュリティ / 課金",
@@ -67,6 +82,14 @@ const compareFaqs = [
   {
     q: "1クリック移行で T3 Code 側のデータが消えたり壊れたりしませんか？",
     a: "いいえ。移行処理は ~/.t3 を読み取り専用で参照し、~/.k3code へ複製する設計です。T3 Code 側のファイルは一切変更・削除されません。",
+  },
+  {
+    q: "K3 Connect は公式クラウドを使わずにセルフホストできますか？",
+    a: "はい。K3 Connect は「Kinocode クラウド（アカウントログインで簡単接続）」と「セルフホスト（k3-relay Docker イメージ / アカウント不要）」の 2 択です。どちらを選んでも通常の操作・会話・通知・ゲスト共有は E2E 暗号化され、中継サーバーから内容を読むことはできません。",
+  },
+  {
+    q: "Gemini Web や ChatGPT など外部 AI へコード操作を公開しても安全ですか？",
+    a: "はい。外部 MCP（/mcp）や External Code MCP は既定オフになっており、Off / Read-only / Standard / Power の4段階プロファイル、対象プロジェクト制限、ワンクリックの書き込み一時停止（Writes paused）で細かく制御できます。編集時は検証失敗で自動ロールバックされ、通信内容はリレー側に保存されません。",
   },
   {
     q: "T3 Code の新機能は K3 Code でも使えますか？",
@@ -182,7 +205,7 @@ const jsonLd = [
       </figure>
       <div class="doc-card">
         <div class="doc-step">WHY K3 CODE</div>
-        <h2>乗り換えユーザーが最も評価する 3 つの拡張</h2>
+        <h2>乗り換えユーザーが評価する 5 つの独自拡張</h2>
         <ul class="doc-bullets">
           <li>
             <strong>最大 8 ペインの縦横ネスト分割</strong>: タブを行き来せず、Claude Code・Codex・Cursor を同時に監視・操作できます。
@@ -191,7 +214,13 @@ const jsonLd = [
             <strong>記憶を持つ常駐 Bot</strong>: <code>SOUL.md</code> と <code>MEMORY.md</code> で役割と学習記憶を保持し、定期実行や Webhook で自律稼働します。
           </li>
           <li>
-            <strong>完全透明なセキュリティ</strong>: MIT ライセンスで全ソースを公開。独自クラウドへのコード送信やトークン再販は一切ありません。
+            <strong>K3 Connect（E2E リモート接続）</strong>: Kinocode クラウドと自前 <code>k3-relay</code> の 2 択。無人ホスト登録（<code>t3 connect --for</code>）や E2E ゲスト共有、作業状況通知、外部 MCP 公開 <code>/mcp</code> まで完備。
+          </li>
+          <li>
+            <strong>External Code MCP &amp; コスト・レビュー管理</strong>: 外部 AI 向けの一括読取/ロールバック付編集 MCP、ローカル stdio MCP Hub、セッション/日/月別 Spend Limits、2 段階コードレビューを搭載。
+          </li>
+          <li>
+            <strong>完全透明なセキュリティ</strong>: MIT ライセンスで全ソースを公開。隠れたテレメトリやトークン再販は一切ありません。
           </li>
         </ul>
       </div>

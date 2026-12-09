@@ -29,7 +29,7 @@ export const ja: Messages = {
   home: {
     title: "K3 Code | T3 Code 準拠・Bot とペイン分割を備えたエージェント UI",
     description:
-      "T3 Code の最新版に準拠しつつ、最大 8 ペイン分割、記憶を持つ常駐 Bot、ボタン 1 つの T3 設定移行、完全クリーンなオープンソース設計を実現したコーディングエージェント UI。",
+      "T3 Code（v0.1.15 追従）に準拠しつつ、最大 8 ペイン分割、常駐 Bot、E2E リモート接続「K3 Connect」、External Code MCP & stdio MCP Hub、利用上限管理と 2 段階コードレビュー、ボタン 1 つの T3 設定移行を実現したオープンソース UI。",
     forkBadge: "T3 Code 最新準拠フォーク · MIT オープンソース · 日本語対応",
     heroTitle: ["T3 Code の最新に準拠。", "Bot とペイン分割を備えた", "次世代エージェント UI。"],
     heroSub:
@@ -48,7 +48,7 @@ export const ja: Messages = {
     exclusiveEyebrow: "K3 Code だけの独自機能",
     exclusiveTitle: "T3 Code の最新機能はそのまま。並列開発を加速する独自拡張。",
     exclusiveSub:
-      "本家 T3 Code のアップデートを継続的に取り込みつつ、複数エージェントを同時に操るためのワークスペース機能と自動化機能を追加しています。",
+      "本家 T3 Code（v0.1.15 相当）のアップデートを継続的に取り込みつつ、マルチペイン分割・常駐 Bot・E2E の K3 Connect・External Code MCP・コスト上限と 2 段階レビューなどの独自機能を追加しています。",
 
     panesBadge: "デスクトップ / Web",
     panesTitle: "マルチペイン分割ワークスペース",
@@ -75,6 +75,37 @@ export const ja: Messages = {
     botsVisualMemory: "記憶ファイル",
     botsVisualHistory: "20 世代の履歴を保存",
     botsVisualSchedule: "4 時間ごと · Webhook",
+
+    connectBadge: "デスクトップ / Web / モバイル",
+    connectTitle: "K3 Connect（E2E リモート接続 & 公開 /mcp）",
+    connectBody:
+      "自宅 PC や VPS の K3 Code にスマホ・外出先のブラウザから安全にアクセス。Kinocode クラウド（簡単ログイン）とセルフホスト（k3-relay / アカウント不要）の 2 択を選べ、普段の操作・会話・通知・ゲスト共有はすべて完全 E2E 暗号化されます。",
+    connectPoints: [
+      "Kinocode クラウド（ログインで自動接続）と自前 k3-relay（アカウント不要）が同等に使える 2 択 UX",
+      "VPS 向け無人ホスト登録（t3 connect --for <accountId>）：サーバー側に資格情報を保存せず 8 文字コードで安全承認",
+      "E2E モバイル作業状況通知・ブラウザ E2E ゲスト共有・公開 Webhook ＆ OAuth 2.1 外部 /mcp 受け口（既定オフ・ログ非保存）",
+    ],
+    connectVisualTitle: "K3 Connect",
+    connectVisualE2E: "完全 E2E 暗号化 · メール等非保存",
+    connectVisualCloudTitle: "Kinocode クラウド（おすすめ）",
+    connectVisualCloudDesc: "ログインだけで PC・スマホ・VPS を自動接続",
+    connectVisualSelfHostTitle: "セルフホスト（k3-relay）",
+    connectVisualSelfHostDesc: "自前リレー URL を指定 · アカウント不要",
+    connectVisualTags: ["t3 connect --for", "作業状況通知", "ゲスト共有", "公開 /mcp (OAuth 2.1)"],
+
+    mcpBadge: "外部 AI 連携 & コスト・品質ガード",
+    mcpTitle: "External Code MCP・Spend Limits・2 段階レビュー",
+    mcpBody:
+      "Gemini Web・ChatGPT・Claude Code などの外部クライアントから OAuth 2.1 経由でリポジトリ調査や自動ロールバック付き編集を安全に許可。同時に利用上限（Spend Limits）・補助モデル・2 段階対立レビューで予算とコード品質を守ります。",
+    mcpPoints: [
+      "External Code MCP（ext_*）＆ローカル stdio MCP Hub：4 段階プロファイル（Off / Read-only / Standard / Power）と即時書き込み停止",
+      "セッション/日別/月別 Spend Limits（+25% 延長可）に加え、軽量タスク向け補助モデル分離と手動・自動フォールバックを搭載",
+      "検証済み指摘だけを返す 2 段階対立レビュー（t3_code_review）、ハンク単位リバート、共有スクラッチパッド、子 worktree マージ MCP",
+    ],
+    mcpVisualTitle: "External Code MCP & ガードレール",
+    mcpVisualProfile: "プロファイル: Standard（失敗時自動ロールバック）",
+    mcpVisualCap: "利用上限: $25/日 · 補助モデルルーティング有効",
+    mcpVisualGuard: "Writes paused 即時遮断 · 機密自動マスク有効",
 
     migrationEyebrow: "ワンクリック移行",
     migrationTitle: "ボタン 1 つで、T3 Code の設定をそのまま移行。",
@@ -125,8 +156,8 @@ export const ja: Messages = {
     googleSignIn: "Google でサインイン",
     harnessPoints: [
       "トークン再販なし・独自の利用制限なし",
-      "スレッド途中でのモデル切替・ハンドオフ・自動フォールバックに対応",
-      "任意の ACP エージェントにも対応",
+      "セッション/日別/月別 Spend Limits と軽量タスク用補助モデル分離",
+      "スレッド途中でのモデル切替・手動/自動フォールバック・ACP 対応",
     ],
 
     gitVisualLabel:
@@ -140,10 +171,10 @@ export const ja: Messages = {
     gitBody:
       "各スレッドを独立した Git worktree で動かすため、並列作業でも衝突しません。インライン差分レビュー、チェックポイントへの巻き戻し、PR の作成・マージまで UI だけで完結します。",
     gitPoints: [
-      "スレッド単位の Git worktree で複数作業を安全に並列実行",
-      "プッシュ前のインライン diff レビュー＆チェックポイント巻き戻し",
+      "スレッド単位の Git worktree & 子 worktree マージ MCP で安全に並列実行",
+      "2 段階対立コードレビュー（t3_code_review）＆ Diff ハンク単位リバート",
       "PR のマージ／クローズ連動でスレッドを自動対応済み（Settle）",
-      "複数リポジトリプロジェクト・既存の GitHub 認証に対応",
+      "共有スクラッチパッド・複数リポジトリ・既存の GitHub 認証に対応",
     ],
 
     openTitle: "すべて透明。自分でビルドもフォークも自由。",
@@ -154,7 +185,7 @@ export const ja: Messages = {
       },
       {
         lead: "日本語デフォルト＆多言語対応。",
-        rest: "初回から日本語 UI で使え、英語ほか全 9 言語へいつでも切替できます。",
+        rest: "初回から日本語 UI で使え、英語・中国語ほか 10 言語以上へいつでも切替できます。",
       },
       {
         lead: "ソースから即ビルド。",
@@ -179,6 +210,14 @@ export const ja: Messages = {
       {
         q: "セキュリティ的に安全ですか？怪しい通信やテレメトリはありませんか？",
         a: "はい、完全にクリーンです。K3 Code は MIT ライセンスの 100% オープンソースとして GitHub に全コードを公開しており、隠れたテレメトリや無断データ送信、トークン再販は一切ありません。本家 T3 Code からの差分も誰でも検証できます。",
+      },
+      {
+        q: "K3 Connect は Kinocode アカウントなしでもセルフホストできますか？",
+        a: "はい。K3 Connect は「Kinocode クラウド（ログインだけで簡単接続）」と「セルフホスト（k3-relay Docker イメージ / アカウント不要）」の 2 択に対応しています。どちらを使っても通常の操作・会話・通知・ゲスト共有は E2E 暗号化され、サーバー側からは読めません。",
+      },
+      {
+        q: "外部 MCP や利用コストが暴走しないための保護機能はありますか？",
+        a: "はい。公開 /mcp 受け口は既定オフ・ログ非保存・OAuth 2.1 必須です。設定画面で Off / Read-only / Standard / Power を選び、対象プロジェクトや stdio MCP サーバーを制限したり、ワンクリックで書き込みを一時停止できます。セッション・日次・月次の Spend Limits によるコスト上限管理も備えています。",
       },
       {
         q: "K3 Code は無料で使えますか？",

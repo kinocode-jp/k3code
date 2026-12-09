@@ -27,7 +27,7 @@ export const zh: Messages = {
   home: {
     title: "K3 Code | 兼容 T3 Code 的多窗格与 Bot 编程代理界面",
     description:
-      "紧跟最新 T3 Code 的开源分支，新增最多 8 窗格分屏、常驻 Bot 记忆、一键迁移 T3 设置以及完全透明干净的本地安全架构。",
+      "紧跟最新 T3 Code（v0.1.15）的开源分支，新增最多 8 窗格分屏、常驻 Bot 记忆、K3 Connect 端到端远程连接、External Code MCP 与 stdio Hub、预算上限和两阶段代码审查。",
     forkBadge: "兼容最新 T3 Code · MIT 开源 · 多语言支持",
     heroTitle: ["紧跟最新 T3 Code，", "融合常驻 Bot 与分屏的", "新一代代理界面。"],
     heroSub:
@@ -46,7 +46,7 @@ export const zh: Messages = {
     exclusiveEyebrow: "K3 Code 专属扩展",
     exclusiveTitle: "保留最新 T3 Code 全部能力，叠加面向并行开发的独家功能。",
     exclusiveSub:
-      "持续跟进上游 T3 Code 更新，并针对多代理并行开发场景打造原生分屏工作区与自动化 Bot。",
+      "持续同步上游 T3 Code（v0.1.15+），打造原生分屏工作区、常驻 Bot、K3 Connect 远程访问、External Code MCP 与费用/代码审查保护。",
 
     panesBadge: "桌面端 / Web",
     panesTitle: "多窗格分屏工作区",
@@ -73,6 +73,37 @@ export const zh: Messages = {
     botsVisualMemory: "记忆文件",
     botsVisualHistory: "已保存 20 个版本",
     botsVisualSchedule: "每 4 小时 · Webhook",
+
+    connectBadge: "桌面端 / Web / 移动端",
+    connectTitle: "K3 Connect：端到端加密远程访问与公开 /mcp",
+    connectBody:
+      "随时从手机或浏览器安全连接家中电脑与 VPS。支持 Kinocode Cloud 一键登录或自托管 k3-relay（无需账号），常规操作、对话、通知与访客分享全程端到端加密。",
+    connectPoints: [
+      "双模式同等体验：Kinocode Cloud（登录即用）或自托管 k3-relay（免账号）",
+      "无头 VPS 无人值守注册（t3 connect --for <accountId>）：8 位确认码安全批准，服务器不存凭据",
+      "移动端 E2E 实时活动通知、浏览器 E2E 访客链接，以及默认关闭且零日志的 Webhook 与 OAuth 2.1 /mcp 入口",
+    ],
+    connectVisualTitle: "K3 Connect",
+    connectVisualE2E: "端到端加密 · 不保存邮箱等个人资料",
+    connectVisualCloudTitle: "Kinocode Cloud（推荐）",
+    connectVisualCloudDesc: "登录后自动关联 PC、手机与 VPS",
+    connectVisualSelfHostTitle: "自托管（k3-relay）",
+    connectVisualSelfHostDesc: "填入自建中继 URL · 无需账号",
+    connectVisualTags: ["t3 connect --for", "实时状态通知", "访客分享", "公开 /mcp (OAuth 2.1)"],
+
+    mcpBadge: "外部代理与费用/质量防护",
+    mcpTitle: "External Code MCP、消费上限与两阶段审查",
+    mcpBody:
+      "让 Gemini Web、ChatGPT 或 CLI 代理通过 OAuth 2.1 安全读取、搜索并带自动回滚地修改项目；同时提供消费限额、辅助小模型分流和两阶段对抗审查。",
+    mcpPoints: [
+      "External Code MCP（ext_*）与本地 stdio MCP Hub：4 级权限（Off / Read-only / Standard / Power）与一键暂停写入",
+      "会话/每日/每月消费限额（支持 +25% 延长）、辅助小模型分流及手动/自动故障转移",
+      "两阶段对抗代码审查（t3_code_review）、Diff 块级回退、符号/仓库映射、共享草稿本及子 worktree 合并 MCP",
+    ],
+    mcpVisualTitle: "External Code MCP 与安全护栏",
+    mcpVisualProfile: "权限模式：Standard（验证失败自动回滚）",
+    mcpVisualCap: "消费上限：$25/日 · 辅助模型已启用",
+    mcpVisualGuard: "一键暂停写入 · 自动脱敏敏感信息",
 
     migrationEyebrow: "零门槛切换",
     migrationTitle: "一键从 T3 Code 安全迁移全部设置。",
@@ -123,8 +154,8 @@ export const zh: Messages = {
     googleSignIn: "使用 Google 登录",
     harnessPoints: [
       "无 Token 加价，无额外额度限制",
-      "支持会话中途切换模型、交接任务与自动故障转移",
-      "完整支持任意 ACP 协议代理",
+      "支持会话/每日/每月消费限额与轻量任务辅助小模型",
+      "会话中途切换模型、手动/自动故障转移与完整 ACP 支持",
     ],
 
     gitVisualLabel: "K3 Code Git 工作流示意图：审查差异、提交并推送更改、创建 Pull Request。",
@@ -137,16 +168,16 @@ export const zh: Messages = {
     gitBody:
       "每个线程运行在独立的 Git worktree 中，多代理并行互不冲突。支持行内差异审查、检查点回退，并在界面中一键完成提交、推送与合并。",
     gitPoints: [
-      "按线程隔离 Git worktree，安全并行开发",
-      "推送前行内审查 diff，随时回退至检查点",
+      "按线程隔离 Git worktree，支持子 worktree 合并清理 MCP",
+      "两阶段对抗代码审查（t3_code_review）与块级 Diff 回退",
       "PR 合并或关闭时自动将线程标记为已处理",
-      "支持多仓库项目与现有 GitHub 认证",
+      "支持线程共享草稿本、多仓库项目与现有 GitHub 认证",
     ],
 
     openTitle: "代码完全透明，自由构建与分支。",
     openPoints: [
       { lead: "每处改动皆可审计。", rest: "随时在 GitHub 对比上游 T3 Code 的差异。" },
-      { lead: "默认日语且支持多语言。", rest: "支持中文、日语、英语等 9 种语言随时切换。" },
+      { lead: "默认日语且支持多语言。", rest: "支持中文、日语、英语等 10 种以上语言随时切换。" },
       { lead: "支持从源码构建。", rest: "克隆仓库即可本地运行或按需二次开发。" },
     ],
     stars: "{stars} 星",
@@ -167,6 +198,14 @@ export const zh: Messages = {
       {
         q: "K3 Code 在安全性上是否干净透明？",
         a: "是的。K3 Code 100% MIT 开源，无隐藏遥测、无广告软件、无 Token 转售，所有与上游的差异均可直接在 GitHub 审计。",
+      },
+      {
+        q: "不注册 Kinocode 账号也能自托管 K3 Connect 吗？",
+        a: "可以。K3 Connect 提供 Kinocode Cloud（登录即连）与自托管 k3-relay（Docker，无需账号）两种同等选择，常规会话、操作、通知与访客链接均端到端加密。",
+      },
+      {
+        q: "如何确保外部 MCP 与 AI 消费安全可控？",
+        a: "公开 /mcp 入口默认关闭、零请求日志且强制 OAuth 2.1；可在工具设置中切换 4 级权限、限制可见项目/stdio 服务器或一键暂停写入，并配合会话/日/月消费上限。",
       },
       {
         q: "K3 Code 是免费的吗？",
