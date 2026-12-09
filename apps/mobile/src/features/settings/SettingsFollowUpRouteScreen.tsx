@@ -10,6 +10,8 @@ import { DEFAULT_FOLLOW_UP_BEHAVIOR, type FollowUpBehavior } from "../../lib/fol
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { ListChoiceRow as SettingsChoiceRow } from "../../components/ui/ListChoiceRow";
+import { resolveQuickPrompts } from "../j3/quickPrompts";
+import { SettingsRow } from "./components/SettingsRow";
 import { SettingsSection } from "./components/SettingsSection";
 import { SettingsSwitchRow } from "./components/SettingsSwitchRow";
 import { SettingsScreen } from "./components/SettingsScreen";
@@ -41,9 +43,13 @@ export function SettingsFollowUpRouteScreen() {
   const selectedBehavior = AsyncResult.isSuccess(preferencesResult)
     ? (preferencesResult.value.followUpBehavior ?? DEFAULT_FOLLOW_UP_BEHAVIOR)
     : null;
-  const streamingHapticsEnabled = AsyncResult.isSuccess(preferencesResult)
-    ? preferencesResult.value.streamingHapticsEnabled === true
-    : false;
+  const preferences = AsyncResult.isSuccess(preferencesResult)
+    ? preferencesResult.value
+    : undefined;
+  const streamingHapticsEnabled = preferences?.streamingHapticsEnabled === true;
+  const quickPromptsEnabled = preferences?.quickPromptsEnabled !== false;
+  const quickPrompts = resolveQuickPrompts(preferences?.quickPrompts, m);
+  const enabledQuickPromptCount = quickPrompts.filter((item) => item.enabled).length;
 
   const content = (
     <ScrollView
@@ -77,6 +83,23 @@ export function SettingsFollowUpRouteScreen() {
           </T>
         </Text>
       </View>
+      <SettingsSection title={gt`Quick prompts`}>
+        <SettingsSwitchRow
+          label={gt`Show quick prompts`}
+          subtitle={gt`Display quick prompt chips above the composer.`}
+          value={quickPromptsEnabled}
+          disabled={!preferencesReady}
+          onValueChange={(value) => {
+            void savePreferences({ quickPromptsEnabled: value });
+          }}
+        />
+        <SettingsRow
+          icon="bolt.circle"
+          label={gt`Customize quick prompts`}
+          value={gt`${{ enabled: enabledQuickPromptCount }} / ${{ total: quickPrompts.length }} shown`}
+          target="SettingsQuickPrompts"
+        />
+      </SettingsSection>
       <SettingsSection title={gt({ context: "settings section for haptic feedback" })`Feedback`}>
         <SettingsSwitchRow
           label={gt`Streaming haptics`}

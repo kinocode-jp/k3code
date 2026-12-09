@@ -62,7 +62,12 @@ import {
   reconcileRowsDraft,
   seedRowsDraft,
 } from "./ProviderSettingsForm";
-import { apiServiceModelSlug, readApiService, refreshedApiServiceConfig } from "./apiServices";
+import {
+  API_SERVICE_KEY_ENV,
+  apiServiceModelSlug,
+  readApiService,
+  refreshedApiServiceConfig,
+} from "./apiServices";
 import { ProviderModelsSection } from "./ProviderModelsSection";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { ProviderAccentColorPicker } from "./ProviderAccentColorPicker";
@@ -1028,7 +1033,18 @@ export function ProviderInstanceCard({
         : (rest as ProviderInstanceConfig),
     );
   };
-  const environmentFields = driverOption?.environmentFields ?? [];
+  const apiServiceKeyField: ReadonlyArray<ProviderEnvironmentField> = apiService
+    ? [
+        {
+          name: API_SERVICE_KEY_ENV,
+          label: gt`API key`,
+          description: gt`Sent to ${{ url: apiService.baseUrl }}.`,
+          placeholder: gt`Enter API key`,
+          sensitive: true,
+        },
+      ]
+    : [];
+  const environmentFields = [...(driverOption?.environmentFields ?? []), ...apiServiceKeyField];
   const environmentFieldNames = new Set(environmentFields.map((field) => field.name));
   const genericEnvironment = providerEnvironmentWithoutNames(
     instance.environment,

@@ -1,3 +1,4 @@
+import { providerAuthText } from "@t3tools/client-runtime/contract-labels";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { m } from "~/i18n/messages";
 import {
@@ -47,8 +48,9 @@ export function ProviderAuthenticationSection({
   readonly readOnly: boolean;
 }) {
   const gt = useGT();
+  const resolve = useMessages();
   const target = { environmentId, input: { instanceId } };
-  const query = useEnvironmentQuery(serverEnvironment.providerAuthState(target), useMessages());
+  const query = useEnvironmentQuery(serverEnvironment.providerAuthState(target), resolve);
   const commands = { reportFailure: false, reportDefect: false };
   const start = useAtomCommand(serverEnvironment.startProviderAuth, commands);
   const respond = useAtomCommand(serverEnvironment.respondProviderAuth, commands);
@@ -87,7 +89,11 @@ export function ProviderAuthenticationSection({
     (provider.auth.type === "gemini-api-key" || provider.auth.type === "agent-platform");
   const accountDescription = active
     ? auth?.phase === "starting"
-      ? (auth.message ?? (usesCredentials ? gt`Connecting…` : gt`Starting sign-in…`))
+      ? auth.message
+        ? providerAuthText(auth.message, resolve)
+        : usesCredentials
+          ? gt`Connecting…`
+          : gt`Starting sign-in…`
       : auth?.phase === "verifying"
         ? usesCredentials
           ? gt`Checking credentials and loading models…`
@@ -106,7 +112,8 @@ export function ProviderAuthenticationSection({
           : usesCredentials
             ? gt`Connect on ${{ environment: environmentLabel }} to load models.`
             : gt`Sign in on ${{ environment: environmentLabel }}.`;
-  const statusMessage = auth?.phase === "failed" ? auth.message : null;
+  const statusMessage =
+    auth?.phase === "failed" && auth.message ? providerAuthText(auth.message, resolve) : null;
   const disabled = readOnly || pending || query.error !== null || isDiscovering;
   const draftId = `${auth?.flowId ?? ""}:${interaction?.id ?? ""}`;
   const values = draft.id === draftId ? draft.values : {};
@@ -515,6 +522,7 @@ export function ProviderAuthCredentialsForm({
   readonly submitLabel?: string;
   readonly onSubmit: (values: Record<string, string>) => Promise<boolean>;
 }) {
+  const resolve = useMessages();
   const [values, setValues] = useState<Record<string, string>>({});
   return (
     <form
@@ -528,7 +536,7 @@ export function ProviderAuthCredentialsForm({
     >
       {fields.map((field) => (
         <label key={field.name} className="grid gap-1">
-          {field.label}
+          {providerAuthText(field.label, resolve)}
           <Input
             size="sm"
             type={field.secret ? "password" : "text"}

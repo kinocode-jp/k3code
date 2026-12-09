@@ -173,7 +173,29 @@ it.layer(layer)("OpenCodeDriver runtime selection", (it) => {
           modelSelection: { instanceId: instance.instanceId, model: "opencode/big-pickle" },
         }),
       );
+      assert.strictEqual(serverStarts.length, 1);
       assert.deepStrictEqual(serverStarts, ["start"]);
+    }),
+  );
+
+  it.effect("disables OpenDesign sign-in for apiService instances", () =>
+    Effect.gen(function* () {
+      const apiServiceInstance = yield* create(
+        {
+          apiService: {
+            id: "mistral",
+            name: "Mistral",
+            baseUrl: "https://api.mistral.ai/v1",
+          },
+        },
+        noHttp,
+      );
+      assert.strictEqual(apiServiceInstance.auth, undefined);
+      const snapshot = yield* apiServiceInstance.snapshot.getSnapshot;
+      assert.strictEqual(snapshot.setup?.canAuthenticate, false);
+
+      const defaultInstance = yield* create({}, noHttp);
+      assert.isDefined(defaultInstance.auth);
     }),
   );
 

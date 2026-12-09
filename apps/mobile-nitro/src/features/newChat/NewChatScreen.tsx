@@ -509,18 +509,28 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
             </View>
           </View>
         ) : (
-          <View layout={{ alignItems: "center", gap: 24 }}>
-            <View layout={{ alignItems: "center", gap: 9 }}>
-              <Text {...headingText}>{headingFirstLine}</Text>
-              <View layout={{ flexDirection: "row", alignItems: "center" }}>
-                <Text {...headingText}>{headingLead}</Text>
-                <Pressable onPress={chooseProject} layout={{ maxWidth: 250, flexShrink: 1 }}>
-                  <Text {...headingText} numberOfLines={1} iosRenderer="label" ellipsizeMode="tail">
+          <View layout={{ alignItems: "center", gap: 24, alignSelf: "stretch" }}>
+            <View layout={{ alignItems: "center", gap: 9, alignSelf: "stretch" }}>
+              {headingFirstLine.trim().length > 0 ? (
+                <Text {...headingText}>{headingFirstLine}</Text>
+              ) : null}
+              <View
+                layout={{
+                  flexDirection: "row",
+                  flexWrap: "wrap",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  maxWidth: "100%",
+                }}
+              >
+                {headingLead ? <Text {...headingText}>{headingLead}</Text> : null}
+                <Pressable onPress={chooseProject} layout={{ maxWidth: "100%", flexShrink: 1 }}>
+                  <Text {...headingText} numberOfLines={0} iosRenderer="label">
                     {projectLabel ?? project.title}
                   </Text>
                   <View layout={{ height: 1 }} style={{ background: theme.muted }} />
                 </Pressable>
-                <Text {...headingText}>{headingAfter}</Text>
+                {headingAfter ? <Text {...headingText}>{headingAfter}</Text> : null}
               </View>
             </View>
             {environmentControl}

@@ -125,6 +125,7 @@ import {
 } from "./features/settings/SettingsSourceControlDetailRouteScreens";
 import { SettingsEnvironmentsRouteScreen } from "./features/settings/SettingsEnvironmentsRouteScreen";
 import { SettingsFollowUpRouteScreen } from "./features/settings/SettingsFollowUpRouteScreen";
+import { SettingsQuickPromptsRouteScreen } from "./features/settings/SettingsQuickPromptsRouteScreen";
 import { SettingsLanguageRouteScreen } from "./features/settings/SettingsLanguageRouteScreen";
 import {
   SettingsEnvironmentMaintenanceRouteScreen,
@@ -210,6 +211,7 @@ const ROUTE_TITLES: Readonly<Record<string, string | Msg>> = {
   SettingsKeyboard: msg("Keyboard"),
   SettingsVoice: msg("Voice"),
   SettingsFollowUp: msg({ context: "noun, settings page title" })`Chat`,
+  SettingsQuickPrompts: msg("Quick prompts"),
   SettingsScheduledTasks: msg("Scheduled tasks"),
   SettingsBots: msg("Bots"),
   SettingsBot: msg("Bot"),
@@ -393,6 +395,11 @@ const SETTINGS_SCREENS = {
   SettingsFollowUp: createNativeStackScreen({
     screen: SettingsFollowUpRouteScreen,
     linking: "settings/follow-ups",
+    options: settingsPage(),
+  }),
+  SettingsQuickPrompts: createNativeStackScreen({
+    screen: SettingsQuickPromptsRouteScreen,
+    linking: "settings/quick-prompts",
     options: settingsPage(),
   }),
   SettingsBots: createNativeStackScreen({
