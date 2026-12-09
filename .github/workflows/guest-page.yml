@@ -1,0 +1,95 @@
+name: Guest page (GitHub Pages)
+
+# K3 Relay のゲストのリンクが開く静的なページ（apps/web/guest.html）を作り、GitHub Pages の
+# `/guest/` に置く。リンクは `https://kinocode-jp.github.io/k3code/guest/#...` の形で、`#` の後ろ
+# （鍵と招待）はブラウザーの外へ出ない。サーバーが作るリンクの土台は K3CODE_GUEST_PAGE_URL で変えられる。
+#
+# 使う前に、リポジトリの Settings → Pages で、Source を「GitHub Actions」にする必要がある。
+# deploy-pages は、このリポジトリの Pages のサイト全体を置き換える。`/guest/` のほかに何かを Pages に
+# 置くなら、下の「Assemble the site」で一緒に組み立てること。
+# プルリクエストでは作れることだけを確かめ、公開はしない。
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "apps/web/**"
+      - "packages/client-runtime/**"
+      - "packages/contracts/**"
+      - "packages/shared/**"
+      - ".github/workflows/guest-page.yml"
+  pull_request:
+    paths:
+      - "apps/web/guest.html"
+      - "apps/web/src/guestMain.tsx"
+      - "apps/web/src/components/guest/**"
+      - "apps/web/vite.config.ts"
+      - "packages/client-runtime/src/k3relay/**"
+      - ".github/workflows/guest-page.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: guest-page-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build the guest page
+    if: github.repository == 'kinocode-jp/k3code'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          sparse-checkout: |
+            /*
+            !/.repos/
+          sparse-checkout-cone-mode: false
+
+      - name: Setup Node.js
+        uses: ./.github/actions/setup-ci-deps
+        with:
+          install-args: --filter=@t3tools/scripts... --filter=@t3tools/web...
+
+      - name: Build
+        working-directory: apps/web
+        env:
+          K3CODE_GUEST_PAGE_BUILD: "1"
+          K3CODE_WEB_SOURCEMAP: "false"
+        run: vp build
+
+      # Pages は `/guest/` を開くと index.html を返すので、名前をそろえる。
+      - name: Assemble the site
+        run: |
+          set -euo pipefail
+          mkdir -p _site/guest
+          cp -R apps/web/dist-guest/. _site/guest/
+          mv _site/guest/guest.html _site/guest/index.html
+          touch _site/.nojekyll
+
+      - name: Upload the site
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: _site
+
+  deploy:
+    name: Publish to GitHub Pages
+    if: github.repository == 'kinocode-jp/k3code' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}guest/
+    steps:
+      - id: deploy
+        name: Deploy
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

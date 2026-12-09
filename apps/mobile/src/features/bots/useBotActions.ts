@@ -42,7 +42,7 @@ export function useBotActions(environmentId: EnvironmentId) {
       // The server's own words ("That file is too large to save."), not the error's shape.
       Dialog.alert(
         title,
-        thrownErrorMessage(squashAtomCommandFailure(result), m) ?? gt("An error occurred."),
+        thrownErrorMessage(squashAtomCommandFailure(result), m) ?? gt`An error occurred.`,
       );
       return true;
     }
@@ -70,22 +70,22 @@ export function useBotActions(environmentId: EnvironmentId) {
         worktreePath: null,
       },
     });
-    if (failure(gt("Could not start a conversation"), result)) return;
+    if (failure(gt`Could not start a conversation`, result)) return;
     openThread(threadId);
   };
 
   const remove = (bot: Bot, onDeleted?: () => void) =>
     Dialog.alert(
-      gt("Delete {name}?", { name: bot.name }),
-      gt("Its conversations and its home folder stay, as an ordinary project."),
+      gt`Delete ${{ name: bot.name }}?`,
+      gt`Its conversations and its home folder stay, as an ordinary project.`,
       [
-        { text: gt("Cancel"), style: "cancel" },
+        { text: gt`Cancel`, style: "cancel" },
         {
-          text: gt("Delete"),
+          text: gt`Delete`,
           style: "destructive",
           onPress: () =>
             void deleteBot({ environmentId, input: { id: bot.id } }).then((result) => {
-              if (failure(gt("Could not delete the bot"), result)) return;
+              if (failure(gt`Could not delete the bot`, result)) return;
               // The project stays as an ordinary one: it must not stay silent with no switch left.
               void forgetQuietBot(environmentId, bot.projectId);
               onDeleted?.();

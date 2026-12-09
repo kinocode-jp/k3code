@@ -279,11 +279,16 @@ const make = Effect.gen(function* () {
     "BotMemory.snapshotMemory",
   )(
     function* (thread) {
-      // Every thread in a bot's own project is the bot's, tagged or not.
+      // Honor explicit bot tags before falling back to the project's owning bot.
+      const taggedBotId = botIdOfTags(thread.tags);
+      if (taggedBotId !== null) {
+        yield* keepMemoryCopy(taggedBotId);
+        return;
+      }
       const owners = yield* sql<{ bot_id: string }>`
         SELECT bot_id FROM bots WHERE project_id = ${thread.projectId}
       `.pipe(NodeSqliteClient.readOnly);
-      const botId = (owners[0]?.bot_id as BotId | undefined) ?? botIdOfTags(thread.tags);
+      const botId = (owners[0]?.bot_id as BotId | undefined) ?? null;
       if (botId === null) return;
       yield* keepMemoryCopy(botId);
     },

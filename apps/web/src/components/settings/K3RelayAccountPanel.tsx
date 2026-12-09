@@ -2,6 +2,7 @@ import { RegistryContext, useAtom, useAtomValue } from "@effect/atom-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import {
   type K3RelayAccountHost,
+  type K3RelayAccountHostRequest,
   type K3RelayAccountScreenError,
   k3relayAccountCallbackMatches,
   k3relayAccountScreenError,
@@ -13,19 +14,21 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId } from "@t3tools/contracts";
+import { DEFAULT_K3_RELAY_URL, type EnvironmentId } from "@t3tools/contracts";
 import { ACCOUNT_APP_REDIRECT, type AccountProvider } from "@t3tools/shared/relay";
 import { RadioTowerIcon, ShieldCheckIcon } from "lucide-react";
 import { T, useGT, useMessages, Var } from "gt-react";
 import { useContext, useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { k3relayAccount } from "~/connection/onboarding";
+import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import { m } from "~/i18n/messages";
 import {
   type WebK3RelayAccountEvent,
   type WebK3RelayAccountScreen,
   dispatchK3RelayAccount,
   k3relayAccountScreenAtom,
+  k3relayHostRequestsAtom,
   listenForK3RelayAccountCallbacks,
   pendingK3RelayAccountCallbackAtom,
 } from "~/k3relay/accountSignIn";
@@ -36,6 +39,7 @@ import { Input } from "../ui/input";
 import { Spinner } from "../ui/spinner";
 
 const PROVIDER_NAMES: Record<AccountProvider, string> = {
+  kinocode: "Kinocode",
   github: "GitHub",
   google: "Google",
   apple: "Apple",
@@ -52,6 +56,8 @@ export interface K3RelayAccountPanelActions {
   readonly signOut: () => void;
   readonly refreshHosts: () => void;
   readonly connect: (host: K3RelayAccountHost) => void;
+  readonly approveHostRequest?: (requestId: string, hk: string) => void;
+  readonly rejectHostRequest?: (requestId: string) => void;
 }
 
 /** Stateless apart from the relay field being edited, so tests render each step directly. */
@@ -60,6 +66,8 @@ export function K3RelayAccountView({
   canReturn,
   deviceName,
   savedHostIds,
+  hostRequests = [],
+  decidingRequestId = null,
   onDeviceNameChange,
   actions,
 }: {
@@ -68,14 +76,21 @@ export function K3RelayAccountView({
   readonly canReturn: boolean;
   readonly deviceName: string;
   readonly savedHostIds: ReadonlySet<string>;
+  readonly hostRequests?: ReadonlyArray<K3RelayAccountHostRequest>;
+  readonly decidingRequestId?: string | null;
   readonly onDeviceNameChange: (name: string) => void;
   readonly actions: K3RelayAccountPanelActions;
 }) {
   const gt = useGT();
   const resolve = useMessages();
   const [relayDraft, setRelayDraft] = useState<string | null>(null);
+  const { copyToClipboard, isCopied } = useCopyToClipboard();
   const errorText = (error: K3RelayAccountScreenError) =>
     k3relayAccountScreenErrorText(error, resolve);
+  const isOfficialCloud =
+    state.relayUrl === DEFAULT_K3_RELAY_URL ||
+    state.relayUrl === DEFAULT_K3_RELAY_URL.replace(/^wss:/u, "https:");
+  const pendingRequests = hostRequests.filter((req) => req.status === "pending");
 
   return (
     <div className="space-y-4">
@@ -99,12 +114,33 @@ export function K3RelayAccountView({
 
       {state.kind === "signed-out" ? (
         <>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              size="xs"
+              variant={isOfficialCloud && relayDraft === null ? "default" : "outline"}
+              disabled={state.signIn !== null}
+              onClick={() => {
+                setRelayDraft(null);
+                if (!isOfficialCloud) actions.changeRelayUrl(DEFAULT_K3_RELAY_URL);
+              }}
+            >
+              <T>Kinocode Cloud</T>
+            </Button>
+            <Button
+              size="xs"
+              variant={!isOfficialCloud || relayDraft !== null ? "default" : "outline"}
+              disabled={state.signIn !== null}
+              onClick={() => setRelayDraft(state.relayUrl)}
+            >
+              <T>Self-host (k3-relay)</T>
+            </Button>
+          </div>
           {relayDraft === null ? (
             <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-2xs text-muted-foreground">
               <RadioTowerIcon aria-hidden className="size-3 shrink-0" />
               <span>
                 <T>
-                  Relay:{" "}
+                  Server:{" "}
                   <span className="font-mono break-all text-foreground">
                     <Var>{state.relayUrl}</Var>
                   </span>
@@ -134,7 +170,7 @@ export function K3RelayAccountView({
                 onChange={(event) => setRelayDraft(event.target.value)}
                 spellCheck={false}
                 autoComplete="off"
-                aria-label={gt("Relay server address")}
+                aria-label={gt`Relay server address`}
               />
               <Button type="submit" size="xs" variant="outline">
                 <T>Save</T>
@@ -159,9 +195,7 @@ export function K3RelayAccountView({
             <div className="space-y-3 rounded-lg border border-border/60 px-4 py-4" role="status">
               <p className="flex items-center gap-2 text-sm text-foreground">
                 <Spinner className="size-3" />
-                {gt("Finish signing in with {provider} in your browser.", {
-                  provider: PROVIDER_NAMES[state.signIn.provider],
-                })}
+                {gt`Finish signing in with ${{ provider: PROVIDER_NAMES[state.signIn.provider] }} in your browser.`}
               </p>
               <div className="flex flex-wrap gap-2">
                 <Button
@@ -202,8 +236,8 @@ export function K3RelayAccountView({
                     onClick={() => actions.signIn(provider)}
                   >
                     {state.signIn?.provider === provider
-                      ? gt("Opening {provider}…", { provider: PROVIDER_NAMES[provider] })
-                      : gt("Sign in with {provider}", { provider: PROVIDER_NAMES[provider] })}
+                      ? gt`Opening ${{ provider: PROVIDER_NAMES[provider] }}…`
+                      : gt`Sign in with ${{ provider: PROVIDER_NAMES[provider] }}`}
                   </Button>
                 ),
               )}
@@ -215,7 +249,7 @@ export function K3RelayAccountView({
           <div className="flex items-center justify-between gap-3">
             <div className="min-w-0">
               <p className="text-sm font-medium text-foreground">
-                {gt("Signed in with {provider}", { provider: PROVIDER_NAMES[state.provider] })}
+                {gt`Signed in with ${{ provider: PROVIDER_NAMES[state.provider] }}`}
               </p>
               <p className="truncate font-mono text-2xs text-muted-foreground">{state.relayUrl}</p>
             </div>
@@ -228,6 +262,73 @@ export function K3RelayAccountView({
               <T>Sign out</T>
             </Button>
           </div>
+
+          <div className="flex items-center justify-between gap-2 rounded-md border border-border/60 bg-muted/20 px-3 py-2">
+            <div className="min-w-0">
+              <p className="text-2xs font-medium text-muted-foreground">
+                <T>Headless server enrollment</T>
+              </p>
+              <p className="truncate font-mono text-2xs text-foreground">
+                {/* oxlint-disable-next-line t3code/no-untranslated-copy -- CLI command */}
+                {`t3 connect --for ${state.session.accountId}`}
+              </p>
+            </div>
+            <Button
+              size="xs"
+              variant="outline"
+              onClick={() =>
+                copyToClipboard(`t3 connect --for ${state.session.accountId}`, undefined)
+              }
+            >
+              {isCopied ? <T>Copied</T> : <T>Copy</T>}
+            </Button>
+          </div>
+
+          {pendingRequests.length > 0 ? (
+            <div className="space-y-2">
+              <p className="text-xs font-medium text-foreground">
+                <T>Machines waiting to join</T>
+              </p>
+              <ul className="divide-y divide-border/60 rounded-md border border-border/60">
+                {pendingRequests.map((req) => (
+                  <li key={req.requestId} className="space-y-2 px-3 py-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-medium text-foreground">
+                          {req.hostName ?? shortHostId(req.hostId)}
+                        </p>
+                        {(req.platform || req.version) && (
+                          <p className="text-2xs text-muted-foreground">
+                            {[req.platform, req.arch, req.version].filter(Boolean).join(" · ")}
+                          </p>
+                        )}
+                      </div>
+                      <p className="font-mono text-sm font-semibold text-foreground">
+                        {req.confirmationCode}
+                      </p>
+                    </div>
+                    <div className="flex justify-end gap-2">
+                      <Button
+                        size="xs"
+                        variant="destructive-outline"
+                        disabled={decidingRequestId === req.requestId}
+                        onClick={() => actions.rejectHostRequest?.(req.requestId)}
+                      >
+                        <T>Reject</T>
+                      </Button>
+                      <Button
+                        size="xs"
+                        disabled={decidingRequestId === req.requestId}
+                        onClick={() => actions.approveHostRequest?.(req.requestId, req.hk)}
+                      >
+                        <T>Approve</T>
+                      </Button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
 
           {state.connecting?.step === "awaiting-approval" ? (
             <div className="space-y-3 rounded-lg border border-primary/40 bg-primary/5 px-4 py-4 text-center">
@@ -329,12 +430,12 @@ export function K3RelayAccountView({
                             onClick={() => actions.connect(host)}
                           >
                             {saved
-                              ? gt("Added", { $context: "an environment already on this device" })
+                              ? gt({ context: "an environment already on this device" })`Added`
                               : connecting
                                 ? state.connecting?.step === "redeeming"
-                                  ? gt("Signing in…")
-                                  : gt("Connecting…")
-                                : gt("Connect", { $context: "verb, connects to a host" })}
+                                  ? gt`Signing in…`
+                                  : gt`Connecting…`
+                                : gt({ context: "verb, connects to a host" })`Connect`}
                           </Button>
                         </li>
                       );
@@ -392,12 +493,23 @@ export function K3RelayAccountPanel({
   const state = useAtomValue(k3relayAccountScreenAtom);
   const [desktopCallback, setDesktopCallback] = useAtom(pendingK3RelayAccountCallbackAtom);
   const [deviceName, setDeviceName] = useState(defaultDeviceName);
+  const hostRequests = useAtomValue(k3relayHostRequestsAtom);
+  const [decidingRequestId, setDecidingRequestId] = useState<string | null>(null);
   const redeemingRef = useRef(false);
   const offer = useAtomCommand(k3relayAccount.offer, { reportFailure: false });
   const startSignIn = useAtomCommand(k3relayAccount.startSignIn, { reportFailure: false });
   const completeSignIn = useAtomCommand(k3relayAccount.completeSignIn, { reportFailure: false });
   const forget = useAtomCommand(k3relayAccount.forget, { reportFailure: false });
   const listHosts = useAtomCommand(k3relayAccount.listHosts, { reportFailure: false });
+  const listHostRequests = useAtomCommand(k3relayAccount.listHostRequests, {
+    reportFailure: false,
+  });
+  const approveHostRequestCmd = useAtomCommand(k3relayAccount.approveHostRequest, {
+    reportFailure: false,
+  });
+  const rejectHostRequestCmd = useAtomCommand(k3relayAccount.rejectHostRequest, {
+    reportFailure: false,
+  });
   const connectHost = useAtomCommand(k3relayAccount.connectHost, { reportFailure: false });
   const desktop = window.desktopBridge;
   // Desktop opens the system browser, which returns through the app's own scheme.
@@ -436,14 +548,44 @@ export function K3RelayAccountPanel({
     if (current.kind !== "signed-in") return;
     const session = current.session;
     dispatch({ type: "hosts-requested" });
-    const result = await listHosts({ session });
+    const [result, reqResult] = await Promise.all([
+      listHosts({ session }),
+      listHostRequests({ session }),
+    ]);
+    const latest = registry.get(k3relayAccountScreenAtom);
+    if (latest.kind !== "signed-in" || latest.session !== session) return;
     if (result._tag === "Success") {
+      if (reqResult._tag === "Success") {
+        registry.set(k3relayHostRequestsAtom, reqResult.value);
+      }
       dispatch({ type: "hosts-loaded", hosts: result.value });
       return;
     }
     const error = screenError(result);
     if (isSessionExpired(error)) void forget({ keyId: session.keyId });
     dispatch({ type: "hosts-failed", error });
+  };
+
+  const approveHostRequest = async (requestId: string, hk: string) => {
+    if (state.kind !== "signed-in") return;
+    setDecidingRequestId(requestId);
+    const result = await approveHostRequestCmd({ session: state.session, requestId, hk }).finally(
+      () => setDecidingRequestId(null),
+    );
+    if (result._tag === "Success") {
+      await loadHosts();
+    }
+  };
+
+  const rejectHostRequest = async (requestId: string) => {
+    if (state.kind !== "signed-in") return;
+    setDecidingRequestId(requestId);
+    const result = await rejectHostRequestCmd({ session: state.session, requestId }).finally(() =>
+      setDecidingRequestId(null),
+    );
+    if (result._tag === "Success") {
+      await loadHosts();
+    }
   };
 
   const receiveCallback = async (url: string) => {
@@ -534,11 +676,18 @@ export function K3RelayAccountPanel({
   };
 
   const onCallback = useEffectEvent((url: string) => void receiveCallback(url));
-  const loadOfferOnOpen = useEffectEvent(loadOfferIfUnasked);
+  const loadAccountOnOpen = useEffectEvent(() => {
+    const current = registry.get(k3relayAccountScreenAtom);
+    if (current.kind === "signed-in") {
+      void loadHosts();
+    } else {
+      loadOfferIfUnasked();
+    }
+  });
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- asks the relay which sign-ins it offers when the screen opens
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- loads relay providers or account hosts/requests when the screen opens
   useEffect(() => {
-    loadOfferOnOpen();
+    loadAccountOnOpen();
   }, []);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to the callback pages of this origin's other tabs, where a browser sign-in returns
@@ -560,6 +709,8 @@ export function K3RelayAccountPanel({
       canReturn={redirect !== null}
       deviceName={deviceName}
       savedHostIds={savedHostIds}
+      hostRequests={hostRequests}
+      decidingRequestId={decidingRequestId}
       onDeviceNameChange={setDeviceName}
       actions={{
         changeRelayUrl: (relayUrl) => dispatch({ type: "relay-url-changed", relayUrl }),
@@ -571,6 +722,8 @@ export function K3RelayAccountPanel({
         signOut,
         refreshHosts: () => void loadHosts(),
         connect: (host) => void connect(host),
+        approveHostRequest: (requestId, hk) => void approveHostRequest(requestId, hk),
+        rejectHostRequest: (requestId) => void rejectHostRequest(requestId),
       }}
     />
   );

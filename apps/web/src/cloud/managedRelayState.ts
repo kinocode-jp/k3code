@@ -5,6 +5,7 @@ import {
   managedRelaySessionAtom,
   readManagedRelaySnapshotState,
 } from "@t3tools/client-runtime/relay";
+import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import {
   DEFAULT_MANAGED_TUNNEL_LIMIT,
   T3CHAT_PLAN_TUNNEL_LIMITS,
@@ -18,6 +19,7 @@ import { AsyncResult, Atom } from "effect/reactivity";
 
 import { runtime } from "../lib/runtime";
 import { appAtomRegistry } from "../rpc/atomRegistry";
+import { relayEnvironmentDiscovery } from "../state/relay";
 
 const managedRelayAtomRuntime = Atom.runtime(
   Layer.effect(
@@ -28,7 +30,10 @@ const managedRelayAtomRuntime = Atom.runtime(
   ),
 );
 
-const managedRelayQueryManager = createManagedRelayQueryManager(managedRelayAtomRuntime);
+const managedRelayQueryManager = createManagedRelayQueryManager(managedRelayAtomRuntime, {
+  onHostLinked: (registry) =>
+    void runAtomCommand(registry, relayEnvironmentDiscovery.refreshAfterMutation, undefined),
+});
 
 const EMPTY_T3CHAT_LINK_ATOM = Atom.make(
   AsyncResult.success<RelayT3ChatLinkResponse>({ available: false, link: null }),
@@ -118,10 +123,13 @@ export function useManagedTunnelUsage() {
           (environment) => environment.endpoint.providerKind === "cloudflare_tunnel",
         ).length ?? null);
   const cap = t3Chat.accountId !== null && t3Chat.data ? managedTunnelCap(t3Chat.data) : null;
+  const firstLoad = (query: { accountId: string | null; data: unknown; isPending: boolean }) =>
+    query.accountId !== null && query.data === null && query.isPending;
   return {
     used,
     limit: cap?.limit ?? null,
     upgrade: cap?.upgrade ?? null,
+    loading: firstLoad(environments) || firstLoad(t3Chat),
     refresh: refreshManagedTunnelUsage,
   };
 }

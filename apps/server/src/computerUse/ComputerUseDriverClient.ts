@@ -12,7 +12,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
 import * as ProcessRunner from "../processRunner.ts";
-import { CUA_NO_TELEMETRY_ENV } from "./ComputerUseToolchain.ts";
+import { sanitizeCuaEnv } from "./ComputerUseToolchain.ts";
 
 export interface DriverToolDefinition {
   readonly name: string;
@@ -53,6 +53,7 @@ interface PendingRpcCall {
 const CALL_TIMEOUT_MS = 60_000;
 const INIT_TIMEOUT_MS = 15_000;
 const MAX_STDERR_TAIL_CHARS = 2_048;
+const MAX_STDOUT_BUFFER_CHARS = 16 * 1024 * 1024;
 
 interface JsonRpcResponse {
   readonly id?: number;
@@ -194,6 +195,10 @@ export class ManagedCuaDriverProcess {
   }
 
   private handleStdoutChunk(chunk: string): void {
+    if (this.buffer.length + chunk.length > MAX_STDOUT_BUFFER_CHARS) {
+      this.stop();
+      return;
+    }
     this.buffer += chunk;
     let newlineIndex = this.buffer.indexOf("\n");
     while (newlineIndex !== -1) {
@@ -276,7 +281,7 @@ export class ManagedCuaDriverProcess {
       const child = NodeChildProcess.spawn(binaryPath, ["mcp"], {
         stdio: ["pipe", "pipe", "pipe"],
         windowsHide: true,
-        env: { ...process.env, ...CUA_NO_TELEMETRY_ENV },
+        env: sanitizeCuaEnv(),
       });
       this.child = child;
       // Prevent unhandled EPIPE errors on stdin if the child exits mid-write.
@@ -405,9 +410,21 @@ export class ManagedCuaDriverProcess {
     this.spawnGeneration += 1;
     const child = this.child;
     this.resetState("STOPPED:stopped");
-    if (child && child.exitCode === null && !child.killed) {
+    if (child && child.exitCode === null && child.signalCode === null && !child.killed) {
       try {
         child.kill();
+        // @effect-diagnostics-next-line globalTimers:off -- Unreferenced teardown timer escalates stop() to SIGKILL if the child ignores graceful exit.
+        const killTimer = setTimeout(() => {
+          try {
+            if (child.exitCode === null && child.signalCode === null) {
+              child.kill("SIGKILL");
+            }
+          } catch {
+            // Ignore SIGKILL failures if the process already exited.
+          }
+        }, 1_000);
+        killTimer.unref();
+        child.once("exit", () => clearTimeout(killTimer));
       } catch {
         // Ignore kill failures on already-exited processes.
       }
@@ -433,7 +450,7 @@ export const runDriverDoctor = Effect.fn("ComputerUseDriverClient.runDriverDocto
     .run({
       command: binaryPath,
       args: ["doctor", "--json"],
-      env: { ...process.env, ...CUA_NO_TELEMETRY_ENV },
+      env: sanitizeCuaEnv(),
       timeout: Duration.seconds(15),
     })
     .pipe(

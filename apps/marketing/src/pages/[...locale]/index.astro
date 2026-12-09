@@ -47,8 +47,8 @@ const screenshot = await getImage({
         { key: "antigravity", icon: "/harnesses/antigravity.svg", cls: "hf-antigravity" },
         { key: "claude", icon: "/harnesses/claude-ai-icon.svg", cls: "hf-claude" },
         { key: "codex", icon: "/harnesses/openai_dark.svg", cls: "hf-codex" },
-        { key: "grok", icon: "/harnesses/grok-dark.svg", cls: "hf-grok" },
-        { key: "cursor", icon: "/harnesses/cursor_light.svg", cls: "hf-cursor" },
+        { key: "grok", icon: "/harnesses/grok-build-light.svg", cls: "hf-grok" },
+        { key: "muse", icon: "/harnesses/meta.svg", cls: "hf-muse" },
       ].map((m) => (
         <span class:list={["hero-float-mark", m.cls]}>
           <span class="hero-float-card"><img src={m.icon} alt="" /></span>
@@ -454,17 +454,17 @@ const screenshot = await getImage({
           </div>
         </div>
         <div class="harness">
-          <div class="harness-mark"><img src="/harnesses/cursor_light.svg" alt="" /></div>
+          <div class="harness-mark"><img src="/harnesses/grok-build-light.svg" alt="" /></div>
           <div class="harness-meta">
-            <div class="harness-name">Cursor</div>
+            <div class="harness-name">Grok Build</div>
             <div class="harness-tag">@cursor/sdk</div>
           </div>
         </div>
         <div class="harness">
-          <div class="harness-mark"><img src="/harnesses/grok-dark.svg" alt="" /></div>
+          <div class="harness-mark"><img src="/harnesses/meta.svg" alt="" /></div>
           <div class="harness-meta">
-            <div class="harness-name">Grok CLI</div>
-            <div class="harness-tag">grok login</div>
+            <div class="harness-name">Muse Code</div>
+            <div class="harness-tag">muse login</div>
           </div>
         </div>
         <div class="harness">
@@ -664,8 +664,9 @@ const screenshot = await getImage({
       );
     }
     if (platform.os === "linux") {
+      const suffix = platform.arch === "arm64" ? "-arm64.AppImage" : "-x86_64.AppImage";
       return (
-        assets.find((a) => a.name.endsWith("-x86_64.AppImage"))?.browser_download_url ??
+        assets.find((a) => a.name.endsWith(suffix))?.browser_download_url ??
         assets.find((a) => a.name.endsWith(".AppImage"))?.browser_download_url ??
         null
       );
@@ -2154,6 +2155,12 @@ const screenshot = await getImage({
     .hf-claude, .hf-codex { --s: 74px; }
     .hf-grok, .hf-cursor { --s: 62px; }
     .security-grid { grid-template-columns: repeat(2, 1fr); }
+  }
+
+  @media (max-width: 1180px) {
+    .harness-grid { grid-template-columns: repeat(3, 1fr); }
+    .harness:nth-child(3n) { border-right: 0; }
+    .harness:nth-child(-n+3) { border-bottom: 1px solid var(--border); }
   }
 
   @media (max-width: 960px) {

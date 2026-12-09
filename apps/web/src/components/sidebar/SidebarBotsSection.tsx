@@ -35,9 +35,9 @@ import { clearPaneDrag, getPaneDragState, updatePaneDrag } from "~/panes/paneDra
 import { selectActivePaneLeaf, selectOpenPaneThreadKeys, usePaneStore } from "~/panes/paneStore";
 import type { SplitDirection } from "~/panes/paneTree.logic";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
+import { sortActiveThreadsByOrderKey } from "@t3tools/client-runtime/state/thread-sort";
 import { useDelegatedUnderParent, useQuietThreadShells } from "~/state/entities";
 import { botOfThread, useEnvironmentBots } from "~/state/bots";
-import { sortThreadsForSidebar } from "../Sidebar.logic";
 import { primaryEnvironmentIdAtom } from "~/state/primaryEnvironment";
 import { buildThreadRouteParams } from "~/threadRoutes";
 import { useThreadSelectionStore } from "~/threadSelectionStore";
@@ -396,7 +396,7 @@ export function SidebarBotsSection() {
 
   const botRow = (bot: Bot) => {
     const threads = threadsByBotId.get(bot.id) ?? [];
-    const others = sortThreadsForSidebar(
+    const others = sortActiveThreadsByOrderKey(
       threads.filter((thread) => thread.id !== bot.homeThreadId),
     );
     const activeOthers = others.filter((thread) => thread.settledOverride !== "settled");
@@ -426,24 +426,24 @@ export function SidebarBotsSection() {
             [
               ...(!isMobile
                 ? [
-                    { id: "split-right" as const, label: gt("Open in split right") },
-                    { id: "split-down" as const, label: gt("Open in split down") },
+                    { id: "split-right" as const, label: gt`Open in split right` },
+                    { id: "split-down" as const, label: gt`Open in split down` },
                   ]
                 : []),
               {
                 id: "new-conversation" as const,
-                label: gt("New conversation"),
+                label: gt`New conversation`,
                 disabled: !actions.canOperate,
                 separatorBefore: !isMobile,
               },
               {
                 id: "edit" as const,
-                label: gt("Edit bot"),
+                label: gt`Edit bot`,
                 disabled: !actions.canOperate,
               },
               {
                 id: "delete" as const,
-                label: gt("Delete bot"),
+                label: gt`Delete bot`,
                 destructive: true,
                 disabled: !actions.canOperate,
                 separatorBefore: true,
@@ -486,9 +486,7 @@ export function SidebarBotsSection() {
       if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
         toastManager.add({
           type: "error",
-          title: currentlySettled
-            ? gt("Failed to un-settle thread")
-            : gt("Failed to settle thread"),
+          title: currentlySettled ? gt`Failed to un-settle thread` : gt`Failed to settle thread`,
         });
       }
     };
@@ -499,7 +497,7 @@ export function SidebarBotsSection() {
         const api = readLocalApi();
         if (!api) return;
         const confirmed = await api.dialogs.confirm(
-          gt('Archive thread "{title}"?', { title: thread.title }),
+          gt`Archive thread "${{ title: thread.title }}"?`,
         );
         if (!confirmed) return;
       }
@@ -507,7 +505,7 @@ export function SidebarBotsSection() {
       if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
         toastManager.add({
           type: "error",
-          title: gt("Failed to archive thread"),
+          title: gt`Failed to archive thread`,
         });
       }
     };
@@ -534,23 +532,23 @@ export function SidebarBotsSection() {
                   ? [
                       {
                         id: "split-right" as const,
-                        label: gt("Open in split right"),
+                        label: gt`Open in split right`,
                       },
                       {
                         id: "split-down" as const,
-                        label: gt("Open in split down"),
+                        label: gt`Open in split down`,
                       },
                     ]
                   : []),
                 {
                   id: "toggle-settle" as const,
-                  label: isThreadSettled ? gt("Un-settle thread") : gt("Settle thread"),
+                  label: isThreadSettled ? gt`Un-settle thread` : gt`Settle thread`,
                   disabled: !actions.canOperate,
                   separatorBefore: !isMobile,
                 },
                 {
                   id: "archive" as const,
-                  label: gt("Archive"),
+                  label: gt`Archive`,
                   destructive: true,
                   disabled: !actions.canOperate || !canArchiveThread,
                 },
@@ -610,13 +608,13 @@ export function SidebarBotsSection() {
             {isThreadOpenInOtherPane ? (
               <Columns2Icon
                 className="size-3 shrink-0 text-primary/70"
-                aria-label={gt("Open in another pane")}
+                aria-label={gt`Open in another pane`}
               />
             ) : null}
             {threadActivity !== null ? (
               <span
                 role="img"
-                aria-label={threadActivity === "waiting" ? gt("Waiting for you") : gt("Working")}
+                aria-label={threadActivity === "waiting" ? gt`Waiting for you` : gt`Working`}
                 className={cn(
                   "size-1.5 shrink-0 rounded-full",
                   threadActivity === "waiting" ? "bg-warning" : "bg-info",
@@ -626,7 +624,7 @@ export function SidebarBotsSection() {
           </Link>
           <button
             type="button"
-            aria-label={gt("Actions for {name}", { name: thread.title || bot.name })}
+            aria-label={gt`Actions for ${{ name: thread.title || bot.name }}`}
             onClick={(event) => {
               const bounds = event.currentTarget.getBoundingClientRect();
               openThreadMenu({ x: bounds.left, y: bounds.bottom }, contextMenuSourceOf(event));
@@ -685,13 +683,13 @@ export function SidebarBotsSection() {
             {isHomeOpenInOtherPane ? (
               <Columns2Icon
                 className="size-3 shrink-0 text-primary/70"
-                aria-label={gt("Open in another pane")}
+                aria-label={gt`Open in another pane`}
               />
             ) : null}
             {activity !== null ? (
               <span
                 role="img"
-                aria-label={activity === "waiting" ? gt("Waiting for you") : gt("Working")}
+                aria-label={activity === "waiting" ? gt`Waiting for you` : gt`Working`}
                 className={cn(
                   "size-1.5 shrink-0 rounded-full",
                   activity === "waiting" ? "bg-warning" : "bg-info",
@@ -701,7 +699,7 @@ export function SidebarBotsSection() {
           </Link>
           <button
             type="button"
-            aria-label={gt("Actions for {name}", { name: bot.name })}
+            aria-label={gt`Actions for ${{ name: bot.name }}`}
             onClick={(event) => {
               const bounds = event.currentTarget.getBoundingClientRect();
               openBotMenu({ x: bounds.left, y: bounds.bottom }, contextMenuSourceOf(event));
@@ -730,7 +728,7 @@ export function SidebarBotsSection() {
                   !settledExpanded && "-rotate-90",
                 )}
               />
-              <span className="truncate">{gt("Settled", { $context: "sidebar section" })}</span>
+              <span className="truncate">{gt({ context: "sidebar section" })`Settled`}</span>
               <span className="tabular-nums">{settledOthers.length}</span>
             </button>
             {visibleSettledOthers.map(renderOtherThread)}

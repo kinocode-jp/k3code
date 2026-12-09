@@ -102,13 +102,13 @@ export function MobileProviderFallbackSection(props: {
   const errorClassLabel = (errorClass: ProviderFallbackErrorClass): string => {
     switch (errorClass) {
       case "usage_limit":
-        return gt("Usage / rate limits");
+        return gt`Usage / rate limits`;
       case "provider_error":
-        return gt("Provider errors");
+        return gt`Provider errors`;
       case "transport_error":
-        return gt("Connection errors");
+        return gt`Connection errors`;
       case "unknown":
-        return gt("Unknown errors");
+        return gt`Unknown errors`;
     }
   };
 
@@ -150,13 +150,11 @@ export function MobileProviderFallbackSection(props: {
   };
 
   return (
-    <SettingsSection title={gt("Provider fallback")}>
+    <SettingsSection title={gt`Provider fallback`}>
       <SettingsSwitchRow
         icon="arrow.triangle.branch"
-        label={gt("Auto-fallback on provider error")}
-        subtitle={gt(
-          "Automatically hand off a failed turn to the next available secondary provider and continue the task.",
-        )}
+        label={gt`Auto-fallback on provider error`}
+        subtitle={gt`Automatically hand off a failed turn to the next available secondary provider and continue the task.`}
         value={uniformMobileSetting(props.displayTargets, "providerFallbackOnError")}
         disabled={disabledFor("providerFallbackOnError")}
         onValueChange={(value) => props.write({ providerFallbackOnError: value })}
@@ -165,12 +163,12 @@ export function MobileProviderFallbackSection(props: {
       <View className="gap-3 px-4 py-3">
         <View className="flex-row items-center justify-between gap-2">
           <Text className="text-sm font-t3-medium text-foreground">
-            {gt("Secondary provider chain")}
+            {gt`Secondary provider chain`}
           </Text>
           <Button
             size="compact"
             tone="secondary"
-            label={gt("Max: {count}", { count: settings.providerFallbackMaxAttempts })}
+            label={gt`Max: ${{ count: settings.providerFallbackMaxAttempts }}`}
             disabled={disabledFor("providerFallbackMaxAttempts")}
             onPress={cycleMaxAttempts}
           />
@@ -178,9 +176,7 @@ export function MobileProviderFallbackSection(props: {
 
         {chain.length === 0 ? (
           <Text className="text-xs text-foreground-muted">
-            {gt(
-              "No secondary providers configured yet. Falls back to the default fallback model if set.",
-            )}
+            {gt`No secondary providers configured yet. Falls back to the default fallback model if set.`}
           </Text>
         ) : (
           <View className="gap-2">
@@ -197,7 +193,7 @@ export function MobileProviderFallbackSection(props: {
                     size="compact"
                     tone="text"
                     label="↑"
-                    accessibilityLabel={gt("Move fallback up")}
+                    accessibilityLabel={gt`Move fallback up`}
                     disabled={index === 0 || disabledFor("providerFallbackChain")}
                     onPress={() => moveEntry(index, -1)}
                   />
@@ -205,14 +201,14 @@ export function MobileProviderFallbackSection(props: {
                     size="compact"
                     tone="text"
                     label="↓"
-                    accessibilityLabel={gt("Move fallback down")}
+                    accessibilityLabel={gt`Move fallback down`}
                     disabled={index === chain.length - 1 || disabledFor("providerFallbackChain")}
                     onPress={() => moveEntry(index, 1)}
                   />
                   <Button
                     size="compact"
                     tone="danger"
-                    label={gt("Remove")}
+                    label={gt`Remove`}
                     disabled={disabledFor("providerFallbackChain")}
                     onPress={() => removeEntry(index)}
                   />
@@ -226,7 +222,7 @@ export function MobileProviderFallbackSection(props: {
           <Button
             size="compact"
             tone="secondary"
-            label={pickerOpen ? gt("Close picker") : gt("Add secondary provider")}
+            label={pickerOpen ? gt`Close picker` : gt`Add secondary provider`}
             disabled={
               disabledFor("providerFallbackChain") ||
               chain.length >= MAX_PROVIDER_FALLBACK_CHAIN ||
@@ -238,7 +234,7 @@ export function MobileProviderFallbackSection(props: {
             <Button
               size="compact"
               tone="text"
-              label={gt("Reset error triggers")}
+              label={gt`Reset error triggers`}
               disabled={disabledFor("providerFallbackErrorClasses")}
               onPress={() =>
                 props.write({
@@ -254,7 +250,7 @@ export function MobileProviderFallbackSection(props: {
             <TextInput
               value={pickerQuery}
               onChangeText={setPickerQuery}
-              placeholder={gt("Filter providers or models")}
+              placeholder={gt`Filter providers or models`}
               autoCapitalize="none"
               autoCorrect={false}
               clearButtonMode="while-editing"
@@ -267,7 +263,7 @@ export function MobileProviderFallbackSection(props: {
             >
               {filteredAddableModels.length === 0 ? (
                 <Text className="px-3 py-3 text-xs text-foreground-muted">
-                  {gt("No matching models found.")}
+                  {gt`No matching models found.`}
                 </Text>
               ) : (
                 filteredAddableModels.map((entry, idx) => (

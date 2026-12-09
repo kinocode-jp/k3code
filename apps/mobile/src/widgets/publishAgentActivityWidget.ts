@@ -7,3 +7,5 @@ export async function publishAgentActivityWidget(
 ) {}
 
 export async function republishAgentActivityWidget(_resolve: MessageResolver) {}
+
+export async function setRelayActivityWidgetEnabled(_enabled: boolean) {}

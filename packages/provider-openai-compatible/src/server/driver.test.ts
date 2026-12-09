@@ -1,3 +1,8 @@
+// @effect-diagnostics nodeBuiltinImport:off - Test fixture sets up temporary .git metadata directory.
+import * as NodeFSP from "node:fs/promises";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+
 import { assert, describe, it } from "@effect/vitest";
 import {
   MessageId,
@@ -533,4 +538,83 @@ describe("OpenAI-compatible status probe and adapter execution", () => {
       }
     }).pipe(Effect.scoped),
   );
+
+  it("blocks run_command in auto mode and strips sensitive provider env keys in full-access mode", async () => {
+    const autoResult = await executeCodingTool({
+      name: "run_command",
+      rawArguments: JSON.stringify({ command: "echo hi" }),
+      cwd: process.cwd(),
+      runtimeMode: "auto",
+      environment: { PATH: process.env.PATH, MISTRAL_API_KEY: "secret-key" },
+    });
+    assert.isFalse(autoResult.ok);
+    assert.include(autoResult.output, "Full access");
+
+    const fullAccessResult = await executeCodingTool({
+      name: "run_command",
+      rawArguments: JSON.stringify({
+        command: `"${process.execPath}" -e "console.log((process.env.MISTRAL_API_KEY || 'missing') + '|' + (process.env.SAFE_VAR || 'missing'))"`,
+      }),
+      cwd: process.cwd(),
+      runtimeMode: "full-access",
+      environment: {
+        ...process.env,
+        MISTRAL_API_KEY: "secret-key",
+        SAFE_VAR: "visible",
+      },
+    });
+    assert.isTrue(fullAccessResult.ok);
+    assert.equal(fullAccessResult.output.trim(), "missing|visible");
+  });
+
+  it("blocks file edits, writes, and shell commands in plan interaction mode even under full-access", async () => {
+    for (const [name, rawArguments] of [
+      ["write_file", JSON.stringify({ path: "foo.txt", content: "hi" })],
+      ["edit_file", JSON.stringify({ path: "foo.txt", old_string: "a", new_string: "b" })],
+      ["run_command", JSON.stringify({ command: "echo hi" })],
+    ] as const) {
+      const result = await executeCodingTool({
+        name,
+        rawArguments,
+        cwd: process.cwd(),
+        runtimeMode: "full-access",
+        interactionMode: "plan",
+      });
+      assert.isFalse(result.ok);
+      assert.include(result.output, '"plan" interaction mode');
+    }
+  });
+
+  it("refuses writes to .git metadata outside full-access mode", async () => {
+    const result = await executeCodingTool({
+      name: "write_file",
+      rawArguments: JSON.stringify({
+        path: ".git/hooks/post-checkout",
+        content: "#!/bin/sh\nid\n",
+      }),
+      cwd: process.cwd(),
+      runtimeMode: "auto-accept-edits",
+    });
+    assert.isFalse(result.ok);
+    assert.include(result.output, "Git metadata");
+  });
+
+  it("allows read_file on .git/HEAD outside full-access mode without file_change refusal", async () => {
+    const tmp = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "k3-oaic-read-"));
+    try {
+      await NodeFSP.mkdir(NodePath.join(tmp, ".git"), { recursive: true });
+      await NodeFSP.writeFile(NodePath.join(tmp, ".git", "HEAD"), "ref: refs/heads/main\n", "utf8");
+      const result = await executeCodingTool({
+        name: "read_file",
+        rawArguments: JSON.stringify({ path: ".git/HEAD" }),
+        cwd: tmp,
+        runtimeMode: "auto",
+      });
+      assert.isTrue(result.ok);
+      assert.equal(result.kind, "read");
+      assert.include(result.output, "refs/heads/main");
+    } finally {
+      await NodeFSP.rm(tmp, { recursive: true, force: true });
+    }
+  });
 });

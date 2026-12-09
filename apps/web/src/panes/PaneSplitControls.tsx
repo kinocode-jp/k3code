@@ -41,7 +41,7 @@ export const PaneSplitControls = memo(function PaneSplitControls() {
                   <Button
                     variant="ghost"
                     size="icon-sm"
-                    aria-label={gt("Split pane")}
+                    aria-label={gt`Split pane`}
                     data-pane-split-trigger
                   >
                     <Columns2Icon className="size-4" />
@@ -52,21 +52,21 @@ export const PaneSplitControls = memo(function PaneSplitControls() {
           />
           <TooltipPopup side="bottom">
             {splitHorizontalShortcut
-              ? gt("Split pane ({shortcut})", { shortcut: splitHorizontalShortcut })
-              : gt("Split pane")}
+              ? gt`Split pane (${{ shortcut: splitHorizontalShortcut }})`
+              : gt`Split pane`}
           </TooltipPopup>
         </Tooltip>
         <MenuPopup align="end">
           <MenuItem disabled={!pane.canSplitMore} onClick={() => pane.onSplitPane("horizontal")}>
             <Columns2Icon className="size-4" />
-            <span>{gt("Split right")}</span>
+            <span>{gt`Split right`}</span>
             {splitHorizontalShortcut ? (
               <MenuShortcut>{splitHorizontalShortcut}</MenuShortcut>
             ) : null}
           </MenuItem>
           <MenuItem disabled={!pane.canSplitMore} onClick={() => pane.onSplitPane("vertical")}>
             <Rows2Icon className="size-4" />
-            <span>{gt("Split down")}</span>
+            <span>{gt`Split down`}</span>
             {splitVerticalShortcut ? <MenuShortcut>{splitVerticalShortcut}</MenuShortcut> : null}
           </MenuItem>
           {pane.isMultiPane ? (
@@ -74,15 +74,15 @@ export const PaneSplitControls = memo(function PaneSplitControls() {
               <MenuSeparator />
               <MenuItem onClick={pane.onEqualizePanes}>
                 <EqualIcon className="size-4" />
-                <span>{gt("Equalize split sizes")}</span>
+                <span>{gt`Equalize split sizes`}</span>
               </MenuItem>
               <MenuItem onClick={pane.onCloseOtherPanes}>
                 <XIcon className="size-4" />
-                <span>{gt("Close other panes")}</span>
+                <span>{gt`Close other panes`}</span>
               </MenuItem>
               <MenuItem onClick={pane.onClosePane}>
                 <XIcon className="size-4" />
-                <span>{gt("Close pane")}</span>
+                <span>{gt`Close pane`}</span>
                 {closePaneShortcut ? <MenuShortcut>{closePaneShortcut}</MenuShortcut> : null}
               </MenuItem>
             </>
@@ -96,7 +96,7 @@ export const PaneSplitControls = memo(function PaneSplitControls() {
               <Button
                 variant="ghost"
                 size="icon-sm"
-                aria-label={gt("Close pane")}
+                aria-label={gt`Close pane`}
                 data-pane-close-button
                 onClick={pane.onClosePane}
               >
@@ -106,8 +106,8 @@ export const PaneSplitControls = memo(function PaneSplitControls() {
           />
           <TooltipPopup side="bottom">
             {closePaneShortcut
-              ? gt("Close pane ({shortcut})", { shortcut: closePaneShortcut })
-              : gt("Close pane")}
+              ? gt`Close pane (${{ shortcut: closePaneShortcut }})`
+              : gt`Close pane`}
           </TooltipPopup>
         </Tooltip>
       ) : null}

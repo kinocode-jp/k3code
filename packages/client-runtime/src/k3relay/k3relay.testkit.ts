@@ -319,7 +319,7 @@ export const startTestHost = Effect.fn("K3RelayTestHost.start")(function* (
       yield* Queue.offer(codes, submitted.outcome.confirmationCode);
       const decision = yield* (
         options.decidePairing?.(submitted.outcome.confirmationCode) ??
-          Effect.succeed<PairingDecision>({ kind: "ignore" })
+        Effect.succeed<PairingDecision>({ kind: "ignore" })
       );
       if (decision.kind === "ignore") return yield* Effect.never.pipe(Effect.asVoid);
       if (decision.kind === "reject") {

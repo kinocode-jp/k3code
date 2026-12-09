@@ -26,7 +26,7 @@ import * as Schema from "effect/Schema";
 import * as Socket from "effect/socket/Socket";
 import * as HttpClient from "effect/http/HttpClient";
 import { mFallback, msg } from "gt-i18n";
-import type { MFunctionType } from "gt-i18n/types";
+import type { M } from "gt-i18n";
 
 import { exchangeRemoteDpopAccessToken } from "../authorization/remote.ts";
 import {
@@ -310,11 +310,11 @@ export const redeemK3RelayPairing = Effect.fn("K3Relay.redeemPairing")(function*
 /** The sentence a screen shows for a pairing that did not finish. */
 export function k3relayPairingFailureText(
   reason: K3RelayPairingFailureReason,
-  resolve: MFunctionType = mFallback,
+  resolve: M = mFallback,
 ): string {
   switch (reason) {
     case "malformed":
-      return resolve(msg("This is not a K3 Relay pairing link."));
+      return resolve(msg("This is not a K3 Connect pairing link."));
     case "insecure-relay":
       return resolve(msg("The pairing link names a relay without HTTPS. It was not used."));
     case "host-mismatch":

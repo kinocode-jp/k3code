@@ -12,7 +12,7 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { LockKeyholeIcon, RadioTowerIcon } from "lucide-react";
-import { T, useGT, useMessages, Var } from "gt-react";
+import { T, useGT, useMessages, Var, plural, part } from "gt-react";
 import { useRef, useState } from "react";
 
 import { connectK3RelayIntroduction, connectK3RelayPairing } from "~/connection/onboarding";
@@ -152,10 +152,7 @@ export function K3RelayPairingView({
           </label>
           {introduction !== null ? (
             <p className="text-2xs text-muted-foreground" data-testid="k3relay-introduction-link">
-              {gt(
-                "An introduction from one of your devices, for {count, plural, =1 {one host} other {{count} hosts}}. Approve it on that device after comparing codes.",
-                { count: introduction.hosts },
-              )}
+              {gt`An introduction from one of your devices, for ${plural({ count: introduction.hosts }, { "=1": "one host", other: part`${{ count: introduction.hosts }} hosts` })}. Approve it on that device after comparing codes.`}
             </p>
           ) : offer !== null ? (
             <p className="flex items-start gap-2 text-2xs text-muted-foreground">
@@ -211,10 +208,10 @@ export function K3RelayPairingView({
           onClick={onPair}
         >
           {phase.kind === "connecting"
-            ? gt("Connecting to the relay…")
+            ? gt`Connecting to the relay…`
             : phase.kind === "redeeming"
-              ? gt("Signing in…")
-              : gt("Pair through the relay")}
+              ? gt`Signing in…`
+              : gt`Pair through the relay`}
         </Button>
       ) : null}
     </div>

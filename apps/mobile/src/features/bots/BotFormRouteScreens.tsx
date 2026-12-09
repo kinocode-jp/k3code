@@ -44,7 +44,7 @@ export function BotNewRouteScreen({
   route,
 }: StaticScreenProps<{ readonly environmentId: EnvironmentId }>) {
   const gt = useGT();
-  return <BotFormScreen title={gt("New bot")} environmentId={route.params.environmentId} />;
+  return <BotFormScreen title={gt`New bot`} environmentId={route.params.environmentId} />;
 }
 
 export function BotEditRouteScreen({
@@ -53,7 +53,7 @@ export function BotEditRouteScreen({
   const gt = useGT();
   return (
     <BotFormScreen
-      title={gt("Edit bot")}
+      title={gt`Edit bot`}
       environmentId={route.params.environmentId}
       botId={route.params.botId}
     />
@@ -90,8 +90,8 @@ function useBotDraftDefaults(environmentId: EnvironmentId | null, draft: BotDraf
 function MissingDraft() {
   const gt = useGT();
   return (
-    <SettingsScreen title={gt("Bot")}>
-      <Text className="p-5 text-base text-foreground-muted">{gt("Open a bot form first.")}</Text>
+    <SettingsScreen title={gt`Bot`}>
+      <Text className="p-5 text-base text-foreground-muted">{gt`Open a bot form first.`}</Text>
     </SettingsScreen>
   );
 }
@@ -159,7 +159,7 @@ function BotForm(props: {
 
   const modelLabel =
     model === null
-      ? gt("No models available")
+      ? gt`No models available`
       : (buildModelOptions(config, model, undefined, settingsProject?.id ?? null).find(
           (option) =>
             option.selection.instanceId === model.instanceId &&
@@ -174,10 +174,10 @@ function BotForm(props: {
       return;
     }
     if (saving) return;
-    Dialog.alert(gt("Discard changes?"), gt("Your unsaved changes will be lost."), [
-      { text: gt("Keep editing"), style: "cancel" },
+    Dialog.alert(gt`Discard changes?`, gt`Your unsaved changes will be lost.`, [
+      { text: gt`Keep editing`, style: "cancel" },
       {
-        text: gt("Discard changes"),
+        text: gt`Discard changes`,
         style: "destructive",
         onPress: () => {
           clearBotDraft();
@@ -222,7 +222,7 @@ function BotForm(props: {
             },
           });
     setSaving(false);
-    const title = bot !== null ? gt("Could not save the bot") : gt("Could not create the bot");
+    const title = bot !== null ? gt`Could not save the bot` : gt`Could not create the bot`;
     if (actions.failure(title, result)) return;
     saved.current = true;
     clearBotDraft();
@@ -244,22 +244,20 @@ function BotForm(props: {
       >
         {isNew ? (
           <SettingsSection
-            footer={gt(
-              "A bot has a home folder of its own, where it keeps who it is and what it remembers. Every conversation with it starts there.",
-            )}
+            footer={gt`A bot has a home folder of its own, where it keeps who it is and what it remembers. Every conversation with it starts there.`}
           >
             <SelectRow
-              label={gt("Start from")}
+              label={gt`Start from`}
               value={
                 BOT_TEMPLATES.find((template) => template.id === draft.templateId) === undefined
-                  ? gt("A blank bot")
+                  ? gt`A blank bot`
                   : resolve(
                       BOT_TEMPLATES.find((template) => template.id === draft.templateId)?.name ??
                         "",
                     )
               }
               actions={[
-                { id: BLANK, title: gt("A blank bot") },
+                { id: BLANK, title: gt`A blank bot` },
                 ...BOT_TEMPLATES.map((template) => ({
                   id: template.id,
                   title: resolve(template.name),
@@ -284,16 +282,16 @@ function BotForm(props: {
 
         <SettingsSection>
           <FormField
-            label={gt("Name")}
+            label={gt`Name`}
             value={draft.name}
-            placeholder={gt("Release helper")}
+            placeholder={gt`Release helper`}
             disabled={saving}
             onChange={(name) => updateBotDraft((current) => ({ ...current, name }))}
           />
           <FormField
-            label={gt("What it is for")}
+            label={gt`What it is for`}
             value={draft.purpose}
-            placeholder={gt("Checks open pull requests every morning and reports what is stuck.")}
+            placeholder={gt`Checks open pull requests every morning and reports what is stuck.`}
             disabled={saving}
             borderTop
             onChange={(purpose) => updateBotDraft((current) => ({ ...current, purpose }))}
@@ -305,16 +303,14 @@ function BotForm(props: {
             footer={
               workProject === null
                 ? undefined
-                : gt(
-                    "The bot can read and change this project's folder. Add or remove folders later under Settings, Projects.",
-                  )
+                : gt`The bot can read and change this project's folder. Add or remove folders later under Settings, Projects.`
             }
           >
             <SelectRow
-              label={gt("Works in")}
-              value={workProject?.title ?? gt("Only its own folder")}
+              label={gt`Works in`}
+              value={workProject?.title ?? gt`Only its own folder`}
               actions={[
-                { id: OWN_FOLDER, title: gt("Only its own folder") },
+                { id: OWN_FOLDER, title: gt`Only its own folder` },
                 ...workProjects.map((project) => ({ id: project.id, title: project.title })),
               ]}
               onSelect={(id) =>
@@ -329,19 +325,17 @@ function BotForm(props: {
 
         <SettingsSection
           footer={[
-            gt("New conversations with this bot start on this model."),
+            gt`New conversations with this bot start on this model.`,
             modeChoice === undefined ? "" : resolve(modeChoice.description),
             isNew
               ? ""
-              : gt(
-                  "This applies to new conversations. A conversation already open keeps its own setting.",
-                ),
+              : gt`This applies to new conversations. A conversation already open keeps its own setting.`,
           ]
             .filter((line) => line.length > 0)
             .join(" ")}
         >
           <PickerRow
-            label={gt("Model and permissions")}
+            label={gt`Model and permissions`}
             value={`${modelLabel} · ${modeChoice === undefined ? runtimeMode : resolve(modeChoice.label)}`}
             disabled={saving}
             onPress={() => navigation.navigate("SettingsBotModel")}
@@ -354,7 +348,7 @@ function BotForm(props: {
             fullWidth
             loading={saving}
             disabled={!actions.canOperate || !ready}
-            label={isNew ? gt("Create bot") : gt("Save")}
+            label={isNew ? gt`Create bot` : gt`Save`}
             onPress={() => void submit()}
           />
         </View>

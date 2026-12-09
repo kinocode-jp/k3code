@@ -20,6 +20,7 @@ import {
 import { type AddDeviceWindow, type ApprovalPolicy, approvalRequired } from "./approval.ts";
 import { isValidDeviceName } from "./ledger.ts";
 import {
+  CONFIRMATION_CODE_ALPHABET,
   type DevicePairingState,
   type HostPairingState,
   PAIRING_APPROVAL_TIMEOUT_MS,
@@ -39,7 +40,7 @@ import {
 const ACCOUNT_TOKEN_PREFIX = "k3a1";
 export const ACCOUNT_APP_REDIRECT = "k3relay://account/callback";
 export const ACCOUNT_LOOPBACK_PATH = "/k3relay/account/callback";
-const ACCOUNT_PROVIDERS = ["github", "google", "apple"] as const;
+const ACCOUNT_PROVIDERS = ["kinocode", "github", "google", "apple"] as const;
 export type AccountProvider = (typeof ACCOUNT_PROVIDERS)[number];
 
 const LABEL_TOKEN = "k3relay-v1/account-token";
@@ -48,6 +49,8 @@ const LABEL_REQUEST = "k3relay-v1/account-request";
 const LABEL_BIND = "k3relay-v1/account-bind";
 const LABEL_CLIENT = "k3relay-v1/account-client";
 const LABEL_CLAIM_KEY_PROOF = "k3code-e2ee-v2/account-claim";
+const LABEL_HOST_REQUEST_CODE = "k3relay-v1/host-request-code";
+const LABEL_HOST_REQUEST = "k3relay-v1/host-request";
 const TICKET_FUTURE_SKEW_MS = 5 * 60_000;
 const CLAIM_KEYS = ["alg", "dk", "keyProof", "name", "ticket", "type"];
 const MAX_TICKET_CHARS = 2048;
@@ -85,6 +88,42 @@ export const accountClientSigningInput = (
 
 /** The PKCE S256 challenge for a verifier. */
 export const pkceChallenge = (verifier: string): string => encodeBase64url(sha256(utf8(verifier)));
+
+/** What a headless host signs to open, poll, cancel, or claim an enrollment request. */
+export const hostRequestSigningInput = (
+  path: string,
+  ts: number,
+  nonce: string,
+  values: ReadonlyArray<string>,
+): Uint8Array => relaySigningInput(LABEL_HOST_REQUEST, path, String(ts), nonce, ...values);
+
+/**
+ * Cryptographic confirmation code shown by both a headless host (`--for <account>`) and the
+ * approving client so a tampered key or request cannot match.
+ */
+export const hostRequestConfirmationCode = (
+  requestId: string,
+  ownerId: string,
+  hostId: string,
+  hostPublicKey: Uint8Array,
+): string => {
+  const digest = sha256(
+    relaySigningInput(LABEL_HOST_REQUEST_CODE, requestId, ownerId, hostId, hostPublicKey),
+  );
+  let buffer = 0;
+  let bits = 0;
+  let code = "";
+  for (const byte of digest) {
+    if (code.length >= 8) break;
+    buffer = (buffer << 8) | byte;
+    bits += 8;
+    while (bits >= 5 && code.length < 8) {
+      code += CONFIRMATION_CODE_ALPHABET.charAt((buffer >>> (bits - 5)) & 31);
+      bits -= 5;
+    }
+  }
+  return `${code.slice(0, 4)}-${code.slice(4)}`;
+};
 
 // ── Tickets ───────────────────────────────────────────────────────────────────
 

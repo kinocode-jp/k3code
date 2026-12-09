@@ -29,32 +29,32 @@ export function J3QuickPromptsBar(props: {
     {
       id: "continue",
       icon: "play",
-      label: gt("Continue"),
-      prompt: gt("Continue with the next step."),
+      label: gt`Continue`,
+      prompt: gt`Continue with the next step.`,
     },
     {
       id: "tests",
       icon: "flask",
-      label: gt("Run tests"),
-      prompt: gt("Run the tests and report any failures."),
+      label: gt`Run tests`,
+      prompt: gt`Run the tests and report any failures.`,
     },
     {
       id: "diff",
       icon: "file.diff",
-      label: gt("Summarize diff"),
-      prompt: gt("Summarize the current changes and git diff."),
+      label: gt`Summarize diff`,
+      prompt: gt`Summarize the current changes and git diff.`,
     },
     {
       id: "fix",
       icon: "wrench.and.screwdriver",
-      label: gt("Fix error"),
-      prompt: gt("Investigate the latest error and fix the root cause."),
+      label: gt`Fix error`,
+      prompt: gt`Investigate the latest error and fix the root cause.`,
     },
     {
       id: "commit",
       icon: "git.commit",
-      label: gt("Review & commit"),
-      prompt: gt("Review the changes, run checks, and prepare a clean commit."),
+      label: gt`Review & commit`,
+      prompt: gt`Review the changes, run checks, and prepare a clean commit.`,
     },
   ];
 
@@ -69,7 +69,7 @@ export function J3QuickPromptsBar(props: {
       <View className="mb-1.5 flex-row justify-start px-1">
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={gt("Show quick prompts")}
+          accessibilityLabel={gt`Show quick prompts`}
           onPress={() => setCollapsed(false)}
           className="flex-row items-center gap-1 rounded-full border border-border-subtle bg-card/90 px-2.5 py-1"
         >
@@ -79,9 +79,7 @@ export function J3QuickPromptsBar(props: {
             tintColorClassName="accent-foreground-muted"
             type="monochrome"
           />
-          <Text className="text-xs font-t3-medium text-foreground-muted">
-            {gt("Quick prompts")}
-          </Text>
+          <Text className="text-xs font-t3-medium text-foreground-muted">{gt`Quick prompts`}</Text>
         </Pressable>
       </View>
     );
@@ -91,7 +89,7 @@ export function J3QuickPromptsBar(props: {
     <View className="mb-1.5 flex-row items-center gap-1.5">
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={gt("Hide quick prompts")}
+        accessibilityLabel={gt`Hide quick prompts`}
         onPress={() => setCollapsed(true)}
         className="size-7 items-center justify-center rounded-full border border-border-subtle bg-card/90"
       >

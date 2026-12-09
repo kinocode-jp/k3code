@@ -9,7 +9,6 @@ import {
   makeCloudCliOAuthConfig,
   makeRelayUrlConfig,
   optionalHostedAppUrlConfig,
-  resolveRelayClientTracingConfig,
 } from "./publicConfig.ts";
 
 const provideEnv = (env: Readonly<Record<string, string>>) =>
@@ -89,29 +88,3 @@ it.effect("derives direct Clerk OAuth endpoints from statically injected public 
     });
   }),
 );
-
-it("product opt-out disables relay tracing with either built-in or runtime credentials", () => {
-  const fallback = {
-    tracesUrl: "https://embedded.example.test/v1/traces",
-    tracesDataset: "embedded-dataset",
-    tracesToken: "embedded-token",
-  };
-  const env = {
-    K3CODE_TELEMETRY_ENABLED: "false",
-    K3CODE_OTEL_SDK_DISABLED: "false",
-  };
-
-  assert.equal(resolveRelayClientTracingConfig(env, fallback), null);
-  assert.equal(
-    resolveRelayClientTracingConfig(
-      {
-        ...env,
-        K3CODE_RELAY_CLIENT_OTLP_TRACES_URL: "https://runtime.example.test/v1/traces",
-        K3CODE_RELAY_CLIENT_OTLP_TRACES_DATASET: "runtime-dataset",
-        K3CODE_RELAY_CLIENT_OTLP_TRACES_TOKEN: "runtime-token",
-      },
-      fallback,
-    ),
-    null,
-  );
-});

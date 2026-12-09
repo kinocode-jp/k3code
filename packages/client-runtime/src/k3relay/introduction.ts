@@ -37,7 +37,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import { mFallback, msg } from "gt-i18n";
-import type { MFunctionType } from "gt-i18n/types";
+import type { M } from "gt-i18n";
 
 import { K3RelayConnectionProfile } from "../connection/catalog.ts";
 import type { ConnectionTransport } from "../connection/model.ts";
@@ -476,7 +476,7 @@ export const runK3RelayIntroducedPairing = Effect.fn("K3Relay.runIntroducedPairi
 /** The sentence a screen shows for an introduction the introducer could not finish. */
 export function k3relayIntroductionFailureText(
   reason: K3RelayIntroductionFailureReason,
-  resolve: MFunctionType = mFallback,
+  resolve: M = mFallback,
 ): string {
   switch (reason) {
     case "not-permitted":

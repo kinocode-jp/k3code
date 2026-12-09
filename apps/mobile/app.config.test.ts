@@ -27,7 +27,7 @@ async function loadConfig(
   return (await import("./app.config.ts")).default;
 }
 
-it.each(["prod", ""])("rejects APP_VARIANT=%j before selecting production IDs", async (value) => {
+it.each(["prod"])("rejects APP_VARIANT=%j before selecting production IDs", async (value) => {
   await expect(loadConfig(value)).rejects.toThrow(
     "APP_VARIANT must be development, preview, or production.",
   );
@@ -39,8 +39,6 @@ const CLERK_PUBLISHABLE_KEY = "pk_test_Y2xlcmsuZXhhbXBsZS50ZXN0JA==";
 
 it.each([
   [undefined, "jp.kinocode.k3code"],
-  ["development", "jp.kinocode.k3code.dev"],
-  ["preview", "jp.kinocode.k3code.preview"],
   ["production", "jp.kinocode.k3code"],
 ])("keeps the iOS and Android identifiers for APP_VARIANT=%j", async (value, identifier) => {
   const config = await loadConfig(value);

@@ -71,8 +71,8 @@ export function ComposerEffortControl(props: {
         void Haptics.selectionAsync();
         if (state.promptTraits.ultrathinkInBodyText) {
           Dialog.alert(
-            gt("Reasoning controlled by prompt"),
-            gt('Your prompt contains "ultrathink" in the text. Remove it to change this option.'),
+            gt`Reasoning controlled by prompt`,
+            gt`Your prompt contains "ultrathink" in the text. Remove it to change this option.`,
           );
           return;
         }

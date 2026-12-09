@@ -318,11 +318,11 @@ function BotFormDialog(props: { readonly environmentId: EnvironmentId; readonly 
                       }
                     }}
                     items={[
-                      { value: NO_TEMPLATE, label: gt("A blank bot") },
+                      { value: NO_TEMPLATE, label: gt`A blank bot` },
                       ...BOT_TEMPLATES.map((t) => ({ value: t.id, label: resolve(t.name) })),
                     ]}
                   >
-                    <SelectTrigger size="sm" aria-label={gt("Start from")}>
+                    <SelectTrigger size="sm" aria-label={gt`Start from`}>
                       <SelectValue />
                     </SelectTrigger>
                     <SelectPopup>
@@ -347,7 +347,7 @@ function BotFormDialog(props: { readonly environmentId: EnvironmentId; readonly 
                   value={name}
                   autoFocus
                   maxLength={80}
-                  placeholder={gt("Release helper")}
+                  placeholder={gt`Release helper`}
                   onChange={(event) => setName(event.target.value)}
                 />
               </div>
@@ -360,9 +360,7 @@ function BotFormDialog(props: { readonly environmentId: EnvironmentId; readonly 
                   value={purpose}
                   rows={2}
                   maxLength={300}
-                  placeholder={gt(
-                    "Checks open pull requests every morning and reports what is stuck.",
-                  )}
+                  placeholder={gt`Checks open pull requests every morning and reports what is stuck.`}
                   onChange={(event) => setPurpose(event.target.value)}
                 />
               </div>
@@ -380,11 +378,11 @@ function BotFormDialog(props: { readonly environmentId: EnvironmentId; readonly 
                       }
                     }}
                     items={[
-                      { value: NO_FOLDER, label: gt("Only its own folder") },
+                      { value: NO_FOLDER, label: gt`Only its own folder` },
                       ...workProjects.map((p) => ({ value: p.id as string, label: p.title })),
                     ]}
                   >
-                    <SelectTrigger size="sm" aria-label={gt("Works in")}>
+                    <SelectTrigger size="sm" aria-label={gt`Works in`}>
                       <SelectValue />
                     </SelectTrigger>
                     <SelectPopup>
@@ -421,7 +419,7 @@ function BotFormDialog(props: { readonly environmentId: EnvironmentId; readonly 
                       lockedProvider={null}
                       instanceEntries={entries}
                       modelOptionsByInstance={modelOptions}
-                      triggerAriaLabel={gt("Model")}
+                      triggerAriaLabel={gt`Model`}
                       popupAlign="start"
                       onInstanceModelChange={(instanceId, nextModel) =>
                         setPickedModel(pickModelSelection(model, instanceId, nextModel))
@@ -443,14 +441,14 @@ function BotFormDialog(props: { readonly environmentId: EnvironmentId; readonly 
                     if (value !== null) setBrowserProfileId(value);
                   }}
                   items={[
-                    { value: NO_BROWSER_PROFILE, label: gt("Unpinned (switch profiles freely)") },
+                    { value: NO_BROWSER_PROFILE, label: gt`Unpinned (switch profiles freely)` },
                     ...browserProfiles.map((profile) => ({
                       value: profile.id as string,
                       label: profile.name,
                     })),
                   ]}
                 >
-                  <SelectTrigger size="sm" aria-label={gt("Browser profile")}>
+                  <SelectTrigger size="sm" aria-label={gt`Browser profile`}>
                     <SelectValue />
                   </SelectTrigger>
                   <SelectPopup>
@@ -485,7 +483,7 @@ function BotFormDialog(props: { readonly environmentId: EnvironmentId; readonly 
                     label: resolve(runtimeModeConfig[mode].label),
                   }))}
                 >
-                  <SelectTrigger size="sm" aria-label={gt("Permissions")}>
+                  <SelectTrigger size="sm" aria-label={gt`Permissions`}>
                     <RuntimeModeIcon className="size-3.5 shrink-0 text-muted-foreground" />
                     <SelectValue />
                   </SelectTrigger>
@@ -676,9 +674,9 @@ function BotFileEditor(props: {
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: gt("Could not open that version"),
+          title: gt`Could not open that version`,
           description:
-            thrownErrorMessage(squashAtomCommandFailure(read), m) ?? gt("An error occurred."),
+            thrownErrorMessage(squashAtomCommandFailure(read), m) ?? gt`An error occurred.`,
         }),
       );
       return;
@@ -700,9 +698,9 @@ function BotFileEditor(props: {
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: gt("Could not save {file}", { file: path }),
+          title: gt`Could not save ${{ file: path }}`,
           description:
-            thrownErrorMessage(squashAtomCommandFailure(written), m) ?? gt("An error occurred."),
+            thrownErrorMessage(squashAtomCommandFailure(written), m) ?? gt`An error occurred.`,
         }),
       );
       return;
@@ -725,11 +723,11 @@ function BotFileEditor(props: {
                   if (value) void showVersion(value);
                 }}
                 items={[
-                  { value: CURRENT_VERSION, label: gt("Now") },
+                  { value: CURRENT_VERSION, label: gt`Now` },
                   ...file.versions.map((name) => ({ value: name, label: versionLabel(name) })),
                 ]}
               >
-                <SelectTrigger size="sm" aria-label={gt("Earlier versions")}>
+                <SelectTrigger size="sm" aria-label={gt`Earlier versions`}>
                   <SelectValue />
                 </SelectTrigger>
                 <SelectPopup>

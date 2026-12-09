@@ -21,7 +21,7 @@ import {
 } from "./ProviderUpdateLaunchNotification.logic";
 import { Button } from "./ui/button";
 import { stackedThreadToast, toastManager } from "./ui/toast";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "./ui/tooltip";
+import { SharedTooltipTrigger } from "./ui/shared-tooltip";
 
 const PROVIDER_REFRESH_TIMEOUT_MS = 60_000;
 
@@ -59,12 +59,12 @@ export function useCheckProviderUpdates() {
           );
           if (result === "timeout") {
             return [
-              `${label}: ${gt("No answer after {seconds} seconds.", { seconds: PROVIDER_REFRESH_TIMEOUT_MS / 1000 })}`,
+              `${label}: ${gt`No answer after ${{ seconds: PROVIDER_REFRESH_TIMEOUT_MS / 1000 }} seconds.`}`,
             ];
           }
           if (result._tag !== "Failure" || isAtomCommandInterrupted(result)) return [];
           const error = squashAtomCommandFailure(result);
-          return [`${label}: ${thrownErrorMessage(error, m) ?? gt("Refresh failed.")}`];
+          return [`${label}: ${thrownErrorMessage(error, m) ?? gt`Refresh failed.`}`];
         }),
     );
     const lines = failures.flat();
@@ -72,7 +72,7 @@ export function useCheckProviderUpdates() {
     toastManager.add(
       stackedThreadToast({
         type: "error",
-        title: gt("Could not check provider updates"),
+        title: gt`Could not check provider updates`,
         description: <span className="whitespace-pre-line">{lines.join("\n")}</span>,
       }),
     );
@@ -160,29 +160,25 @@ export function ProviderUpdatesAction() {
   };
 
   return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <Button
-            size="xs"
-            variant="ghost-muted"
-            disabled={isPending}
-            onClick={() => void handleUpdate()}
-          >
-            {isPending ? <T>Updating…</T> : <T>Update all</T>}
-          </Button>
-        }
-      />
-      <TooltipPopup side="top">
-        {machines.map((machine) => (
-          <div key={machine.environmentId}>
-            {machine.label}:{" "}
-            {machine.candidates
-              .map((candidate) => PROVIDER_DISPLAY_NAMES[candidate.driver] ?? candidate.driver)
-              .join(", ")}
-          </div>
-        ))}
-      </TooltipPopup>
-    </Tooltip>
+    <SharedTooltipTrigger
+      render={
+        <Button
+          size="xs"
+          variant="ghost-muted"
+          disabled={isPending}
+          onClick={() => void handleUpdate()}
+        >
+          {isPending ? <T>Updating…</T> : <T>Update all</T>}
+        </Button>
+      }
+      label={machines.map((machine) => (
+        <div key={machine.environmentId}>
+          {machine.label}:{" "}
+          {machine.candidates
+            .map((candidate) => PROVIDER_DISPLAY_NAMES[candidate.driver] ?? candidate.driver)
+            .join(", ")}
+        </div>
+      ))}
+    />
   );
 }

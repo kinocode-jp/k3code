@@ -64,6 +64,28 @@ export const CUA_NO_TELEMETRY_ENV: Record<string, string> = {
   DO_NOT_TRACK: "1",
 };
 
+export function sanitizeCuaEnv(baseEnv: NodeJS.ProcessEnv = process.env): Record<string, string> {
+  const sanitized: Record<string, string> = {};
+  for (const [key, value] of Object.entries(baseEnv)) {
+    if (value === undefined) continue;
+    const upper = key.toUpperCase();
+    if (
+      upper.startsWith("K3CODE_") ||
+      upper.startsWith("T3CODE_") ||
+      upper.startsWith("T3_") ||
+      upper.startsWith("J3CODE_") ||
+      upper.startsWith("K3_RELAY_") ||
+      upper.endsWith("_API_KEY") ||
+      upper.endsWith("_SECRET") ||
+      upper.endsWith("_TOKEN")
+    ) {
+      continue;
+    }
+    sanitized[key] = value;
+  }
+  return { ...sanitized, ...CUA_NO_TELEMETRY_ENV };
+}
+
 export function resolveComputerUseAsset(
   platform: string,
   arch: string,
@@ -101,6 +123,7 @@ const make = Effect.gen(function* () {
   const processRunner = yield* ProcessRunner.ProcessRunner;
   const hostPlatform = yield* HostProcess.Platform;
   const hostArch = yield* HostProcess.Architecture;
+  const hostEnv = yield* HostProcess.Environment;
   const installLock = Semaphore.makeUnsafe(1);
 
   const rootDir = path.join(config.stateDir, "tools", "cua-driver");
@@ -359,7 +382,7 @@ const make = Effect.gen(function* () {
         .run({
           command: binaryPath,
           args: ["telemetry", "disable"],
-          env: { ...process.env, ...CUA_NO_TELEMETRY_ENV },
+          env: sanitizeCuaEnv(hostEnv),
           timeout: Duration.seconds(10),
         })
         .pipe(Effect.ignore);

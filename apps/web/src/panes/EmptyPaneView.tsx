@@ -86,29 +86,29 @@ export function EmptyPaneView({ paneId }: { readonly paneId: PaneId }) {
       >
         <div className="flex min-w-0 items-center gap-2 text-sm text-muted-foreground">
           <Columns2Icon className="size-3.5 shrink-0" />
-          <span className="truncate font-medium">{gt("Open thread in pane")}</span>
+          <span className="truncate font-medium">{gt`Open thread in pane`}</span>
         </div>
         <PaneSplitControls />
       </header>
 
       <main
-        {...workspaceAreaProps("empty-pane", 1, gt("Open thread in pane"))}
+        {...workspaceAreaProps("empty-pane", 1, gt`Open thread in pane`)}
         className="scrollbar-gutter-both flex min-h-0 flex-1 flex-col items-center justify-center overflow-y-auto p-6 outline-hidden"
       >
         <div className="flex w-full max-w-md flex-col gap-4">
           <div className="flex items-center justify-between gap-2">
             <div>
               <h2 className="text-sm font-medium text-foreground">
-                {gt("Choose a thread for this pane")}
+                {gt`Choose a thread for this pane`}
               </h2>
               <p className="mt-0.5 text-xs text-muted-foreground">
-                {gt("Select a thread from the sidebar, drop one here, or pick below.")}
+                {gt`Select a thread from the sidebar, drop one here, or pick below.`}
               </p>
             </div>
             {defaultProjectRef ? (
               <Button size="sm" variant="outline" onClick={createNewThreadHere}>
                 <PlusIcon className="size-3.5" />
-                <span>{gt("New thread")}</span>
+                <span>{gt`New thread`}</span>
               </Button>
             ) : null}
           </div>
@@ -120,8 +120,8 @@ export function EmptyPaneView({ paneId }: { readonly paneId: PaneId }) {
               size="compact"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
-              placeholder={gt("Filter threads…")}
-              aria-label={gt("Filter threads")}
+              placeholder={gt`Filter threads…`}
+              aria-label={gt`Filter threads`}
               data-workspace-focus-default=""
             />
           </div>
@@ -129,7 +129,7 @@ export function EmptyPaneView({ paneId }: { readonly paneId: PaneId }) {
           <div className="flex max-h-80 flex-col gap-0.5 overflow-y-auto rounded-lg border border-border/60 bg-card/40 p-1">
             {recentThreads.length === 0 ? (
               <p className="px-3 py-6 text-center text-xs text-muted-foreground">
-                {gt("No matching threads.")}
+                {gt`No matching threads.`}
               </p>
             ) : (
               recentThreads.map((thread) => {
@@ -150,7 +150,7 @@ export function EmptyPaneView({ paneId }: { readonly paneId: PaneId }) {
                       <MessageSquareIcon className="size-3.5 shrink-0 text-muted-foreground" />
                     )}
                     <span className="min-w-0 flex-1 truncate text-foreground">
-                      {thread.title.trim() || gt("Untitled thread")}
+                      {thread.title.trim() || gt`Untitled thread`}
                     </span>
                     {project && !project.isScratch ? (
                       <span className="max-w-28 shrink-0 truncate text-xs text-muted-foreground">
@@ -159,7 +159,7 @@ export function EmptyPaneView({ paneId }: { readonly paneId: PaneId }) {
                     ) : null}
                     {alreadyOpen ? (
                       <Badge variant="outline" size="sm">
-                        {gt("Open")}
+                        {gt`Open`}
                       </Badge>
                     ) : null}
                   </button>

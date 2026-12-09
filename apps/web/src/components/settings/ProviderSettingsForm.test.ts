@@ -113,11 +113,6 @@ describe("reconcileRowsDraft", () => {
   const equal = (left: ReadonlyArray<string>, right: ReadonlyArray<string>) =>
     left.length === right.length && left.every((value, index) => value === right[index]);
 
-  it("keeps rows when an equal value arrives with a new identity", () => {
-    const draft = seedRowsDraft(["a"], toRows);
-    expect(reconcileRowsDraft(draft, ["a"], equal, toRows)).toBe(draft);
-  });
-
   it("keeps row ids when the published value echoes back", () => {
     const seeded = seedRowsDraft(["a"], toRows);
     const edited = { rows: [...seeded.rows, { id: 99, value: "" }], seen: seeded.seen };

@@ -314,7 +314,7 @@ function PaneResizeHandle({
     <div
       role="separator"
       aria-orientation={isHorizontal ? "vertical" : "horizontal"}
-      aria-label={isHorizontal ? gt("Resize horizontal split") : gt("Resize vertical split")}
+      aria-label={isHorizontal ? gt`Resize horizontal split` : gt`Resize vertical split`}
       aria-valuenow={Math.round(handle.ratio * 100)}
       aria-valuemin={Math.round(MIN_SPLIT_RATIO * 100)}
       aria-valuemax={Math.round(MAX_SPLIT_RATIO * 100)}
@@ -364,7 +364,7 @@ function PaneLeafView({
   const isActive = leaf.id === activePaneId;
   const effectiveTarget =
     isMultiPane || preferLeafTarget ? leaf.target : (fallbackTarget ?? leaf.target);
-  const label = resolvePaneLabel(leaf, gt("Pane"));
+  const label = resolvePaneLabel(leaf, gt`Pane`);
   const headerDragCleanupRef = useRef<(() => void) | null>(null);
   const layoutVersion = `${rect.left.toFixed(4)}:${rect.top.toFixed(4)}:${rect.width.toFixed(4)}:${rect.height.toFixed(4)}`;
 

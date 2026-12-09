@@ -190,6 +190,35 @@ export function createK3RelayAccountCommands<R, E>(
           Effect.flatMap((accounts) => accounts.listHosts(input.session)),
         ),
     }),
+    listHostRequests: createRuntimeCommand(runtime, {
+      label: `${label}:list-host-requests`,
+      execute: (input: { readonly session: K3RelayAccountSession }) =>
+        K3RelayAccountOnboarding.pipe(
+          Effect.flatMap((accounts) => accounts.listHostRequests(input.session)),
+        ),
+    }),
+    approveHostRequest: createRuntimeCommand(runtime, {
+      label: `${label}:approve-host-request`,
+      scheduler,
+      execute: (input: {
+        readonly session: K3RelayAccountSession;
+        readonly requestId: string;
+        readonly hk: string;
+      }) =>
+        K3RelayAccountOnboarding.pipe(
+          Effect.flatMap((accounts) =>
+            accounts.approveHostRequest(input.session, input.requestId, input.hk),
+          ),
+        ),
+    }),
+    rejectHostRequest: createRuntimeCommand(runtime, {
+      label: `${label}:reject-host-request`,
+      scheduler,
+      execute: (input: { readonly session: K3RelayAccountSession; readonly requestId: string }) =>
+        K3RelayAccountOnboarding.pipe(
+          Effect.flatMap((accounts) => accounts.rejectHostRequest(input.session, input.requestId)),
+        ),
+    }),
     connectHost: createRuntimeCommand(runtime, {
       label: `${label}:connect-host`,
       scheduler,

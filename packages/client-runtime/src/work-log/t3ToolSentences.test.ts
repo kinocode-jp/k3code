@@ -1,4 +1,4 @@
-import type { MFunctionType } from "gt-i18n/types";
+import type { M } from "gt-i18n";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -16,7 +16,7 @@ describe("T3 のツールの文と表示名", () => {
       (tool) => tool === "create_threads" || tool.startsWith("t3_thread_"),
     );
     expect(threadTools.length).toBeGreaterThan(0);
-    const translated = (() => "訳あり") as unknown as MFunctionType;
+    const translated = (() => "訳あり") as unknown as M;
     for (const tool of threadTools) {
       const definition = resolveT3McpToolDefinition(tool);
       expect(definition, tool).not.toBeNull();

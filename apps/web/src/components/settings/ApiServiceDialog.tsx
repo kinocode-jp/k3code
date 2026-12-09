@@ -126,7 +126,7 @@ async function runBrowserAuthFlow(
     controller.signal,
   );
   if (!startResponse.ok) {
-    throw new Error(gt("Could not start browser sign-in."));
+    throw new Error(gt`Could not start browser sign-in.`);
   }
   const startData = (await startResponse.json()) as {
     readonly session_id?: string;
@@ -140,7 +140,7 @@ async function runBrowserAuthFlow(
     !verificationUrl ||
     !isValidBrowserAuthVerificationUrl(verificationUrl, auth.startUrl)
   ) {
-    throw new Error(gt("Browser sign-in returned an invalid response."));
+    throw new Error(gt`Browser sign-in returned an invalid response.`);
   }
 
   onWaiting(verificationUrl);
@@ -152,7 +152,7 @@ async function runBrowserAuthFlow(
 
   while (!controller.signal.aborted) {
     if (Date.now() >= deadline) {
-      throw new Error(gt("The sign-in session expired. Please try again."));
+      throw new Error(gt`The sign-in session expired. Please try again.`);
     }
     await waitMs(POLL_INTERVAL_MS, controller.signal);
 
@@ -167,23 +167,23 @@ async function runBrowserAuthFlow(
       if (controller.signal.aborted) throw error;
       transientFailures += 1;
       if (transientFailures >= MAX_TRANSIENT_POLL_FAILURES) {
-        throw new Error(gt("Could not complete browser sign-in."));
+        throw new Error(gt`Could not complete browser sign-in.`);
       }
       continue;
     }
 
     if (pollResponse.status === 404) {
-      throw new Error(gt("The sign-in session expired. Please try again."));
+      throw new Error(gt`The sign-in session expired. Please try again.`);
     }
     if (pollResponse.status >= 500) {
       transientFailures += 1;
       if (transientFailures >= MAX_TRANSIENT_POLL_FAILURES) {
-        throw new Error(gt("Could not complete browser sign-in."));
+        throw new Error(gt`Could not complete browser sign-in.`);
       }
       continue;
     }
     if (!pollResponse.ok) {
-      throw new Error(gt("Could not complete browser sign-in."));
+      throw new Error(gt`Could not complete browser sign-in.`);
     }
 
     transientFailures = 0;
@@ -261,15 +261,14 @@ export function ApiServiceDialog(props: {
         const error = squashAtomCommandFailure(result);
         toastManager.add({
           type: "error",
-          title: gt("Could not add the API service"),
-          description:
-            thrownErrorMessage(error, resolveMessage) ?? gt("The settings update failed."),
+          title: gt`Could not add the API service`,
+          description: thrownErrorMessage(error, resolveMessage) ?? gt`The settings update failed.`,
         });
         savingRef.current = false;
         setSaving(false);
         return false;
       }
-      toastManager.add({ type: "success", title: gt("API service added") });
+      toastManager.add({ type: "success", title: gt`API service added` });
       props.onClose();
       savingRef.current = false;
       setSaving(false);
@@ -277,8 +276,8 @@ export function ApiServiceDialog(props: {
     } catch {
       toastManager.add({
         type: "error",
-        title: gt("Could not add the API service"),
-        description: gt("The settings update failed."),
+        title: gt`Could not add the API service`,
+        description: gt`The settings update failed.`,
       });
       savingRef.current = false;
       setSaving(false);
@@ -312,13 +311,13 @@ export function ApiServiceDialog(props: {
       authAbortRef.current = null;
       const saved = await saveKey(service, result.apiKey);
       if (!saved) {
-        setBrowserAuth({ phase: "error", message: gt("Could not save the API service.") });
+        setBrowserAuth({ phase: "error", message: gt`Could not save the API service.` });
       }
     } catch (error) {
       if (controller.signal.aborted) return;
       setBrowserAuth({
         phase: "error",
-        message: error instanceof Error ? error.message : gt("Browser sign-in failed."),
+        message: error instanceof Error ? error.message : gt`Browser sign-in failed.`,
       });
     }
   };
@@ -336,7 +335,7 @@ export function ApiServiceDialog(props: {
     >
       <DialogPopup className="max-w-md">
         <DialogHeader>
-          <DialogTitle>{gt("Add an API service")}</DialogTitle>
+          <DialogTitle>{gt`Add an API service`}</DialogTitle>
           <DialogDescription>
             <T>
               Models run through OpenCode on <Var>{props.environmentLabel}</Var>. The key is stored
@@ -350,8 +349,8 @@ export function ApiServiceDialog(props: {
               <div className="grid gap-2">
                 <Input
                   autoFocus
-                  aria-label={gt("Search services")}
-                  placeholder={gt("Search services")}
+                  aria-label={gt`Search services`}
+                  placeholder={gt`Search services`}
                   value={query}
                   onChange={(event) => setQuery(event.target.value)}
                 />
@@ -423,7 +422,7 @@ export function ApiServiceDialog(props: {
                                 authAbortRef.current = null;
                                 setBrowserAuth({
                                   phase: "error",
-                                  message: gt("Could not start browser sign-in."),
+                                  message: gt`Could not start browser sign-in.`,
                                 });
                               });
                             }}

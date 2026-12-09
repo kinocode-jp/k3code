@@ -9,6 +9,7 @@ export const LOCALES = [
   { code: "pt-BR", path: "pt-br", name: "Português (Brasil)" },
   { code: "fr", path: "fr", name: "Français" },
   { code: "de", path: "de", name: "Deutsch" },
+  { code: "pl", path: "pl", name: "Polski" },
   { code: "ru", path: "ru", name: "Русский" },
 ] as const;
 

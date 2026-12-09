@@ -1,9 +1,10 @@
 // @effect-diagnostics nodeBuiltinImport:off globalTimers:off - Local tool execution runs Node fs/process APIs directly.
 import * as NodeChildProcess from "node:child_process";
+import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 
-import type { RuntimeMode } from "@t3tools/contracts";
+import type { ProviderInteractionMode, RuntimeMode } from "@t3tools/contracts";
 import { createPersistentSidecarClient } from "@t3tools/shared/nativeSidecarWorker";
 
 const workspaceSearchClient = createPersistentSidecarClient({
@@ -154,30 +155,68 @@ export interface ExecutedToolResult {
 }
 
 const MAX_TOOL_OUTPUT_CHARS = 32_000;
+const MAX_TEXT_FILE_BYTES = 2 * 1024 * 1024;
 const COMMAND_TIMEOUT_MS = 60_000;
+const BLOCKED_COMMAND_ENV_KEYS = new Set([
+  "PORT",
+  "ELECTRON_RENDERER_PORT",
+  "ELECTRON_RUN_AS_NODE",
+  "OPENAI_API_KEY",
+  "ANTHROPIC_API_KEY",
+  "MISTRAL_API_KEY",
+  "OPENDESIGN_API_KEY",
+  "GEMINI_API_KEY",
+  "GOOGLE_API_KEY",
+  "OPENROUTER_API_KEY",
+  "XAI_API_KEY",
+  "GROQ_API_KEY",
+]);
+
+function sanitizeCommandEnv(environment: NodeJS.ProcessEnv | undefined): Record<string, string> {
+  if (!environment) return {};
+  const sanitized: Record<string, string> = {};
+  for (const [key, value] of Object.entries(environment)) {
+    if (value === undefined) continue;
+    const upper = key.toUpperCase();
+    if (
+      upper.startsWith("K3CODE_") ||
+      upper.startsWith("T3CODE_") ||
+      upper.startsWith("T3_") ||
+      upper.startsWith("J3CODE_") ||
+      upper.startsWith("K3_RELAY_") ||
+      upper.startsWith("VITE_") ||
+      BLOCKED_COMMAND_ENV_KEYS.has(upper)
+    ) {
+      continue;
+    }
+    sanitized[key] = value;
+  }
+  return sanitized;
+}
 
 function truncateOutput(text: string): string {
   if (text.length <= MAX_TOOL_OUTPUT_CHARS) return text;
   return `${text.slice(0, MAX_TOOL_OUTPUT_CHARS)}\n...[truncated ${text.length - MAX_TOOL_OUTPUT_CHARS} chars]`;
 }
 
-async function resolveRealOrAncestor(targetPath: string): Promise<string> {
-  const pendingSegments: Array<string> = [];
-  let cursor = NodePath.resolve(targetPath);
-  for (;;) {
-    try {
-      const realBase = await NodeFSP.realpath(cursor);
-      return pendingSegments.length === 0
-        ? realBase
-        : NodePath.join(realBase, ...pendingSegments.toReversed());
-    } catch {
-      const parent = NodePath.dirname(cursor);
-      if (parent === cursor) {
-        return NodePath.resolve(targetPath);
-      }
-      pendingSegments.push(NodePath.basename(cursor));
-      cursor = parent;
-    }
+const isGitMetadataName = (segment: string): boolean => {
+  const name = (segment.split(":")[0] ?? "").replace(/[. ]+$/u, "").toUpperCase();
+  return name === ".GIT" || name === "GIT~1";
+};
+
+async function isInGitFolder(absolutePath: string): Promise<boolean> {
+  if (absolutePath.split(NodePath.sep).some(isGitMetadataName)) return true;
+  for (let folder = NodePath.dirname(absolutePath); ; folder = NodePath.dirname(folder)) {
+    const [head, commondir, objects, refs, dotGit] = await Promise.all(
+      ["HEAD", "commondir", "objects", "refs", ".git"].map((name) =>
+        NodeFSP.lstat(NodePath.join(folder, name)).catch((error: NodeJS.ErrnoException) => {
+          if (error.code === "ENOENT" || error.code === "ENOTDIR") return null;
+          throw error;
+        }),
+      ),
+    );
+    if (head && (commondir || (objects && refs))) return true;
+    if (dotGit?.isFile() || NodePath.dirname(folder) === folder) return false;
   }
 }
 
@@ -192,6 +231,7 @@ async function resolveWorkspacePath(
   cwd: string,
   requestedPath: string,
   allowOutsideWorkspace: boolean,
+  options?: { readonly forWrite?: boolean },
 ): Promise<{ readonly absolutePath: string; readonly displayPath: string }> {
   const root = NodePath.resolve(cwd);
   const resolved = NodePath.isAbsolute(requestedPath)
@@ -201,16 +241,57 @@ async function resolveWorkspacePath(
   if (outsideLexical && !allowOutsideWorkspace) {
     throw new Error(`Path "${requestedPath}" is outside the workspace root.`);
   }
+  let targetPath = resolved;
   if (!allowOutsideWorkspace) {
-    const realRoot = await NodeFSP.realpath(root).catch(() => root);
-    const realTarget = await resolveRealOrAncestor(resolved);
-    if (isOutsideRoot(realRoot, realTarget)) {
+    const realRoot = await NodeFSP.realpath(root);
+    const segments = NodePath.relative(root, resolved).split(NodePath.sep).filter(Boolean);
+    const resolvedSegments: Array<string> = [];
+    for (let depth = 1; depth <= segments.length; depth += 1) {
+      const prefix = NodePath.join(realRoot, ...segments.slice(0, depth));
+      let realPrefix: string;
+      try {
+        realPrefix = await NodeFSP.realpath(prefix);
+      } catch (error) {
+        const code = (error as NodeJS.ErrnoException).code;
+        const exists = await NodeFSP.lstat(prefix).then(
+          () => true,
+          () => false,
+        );
+        if (exists) {
+          throw new Error(`Path "${requestedPath}" resolves through a dangling symbolic link.`, {
+            cause: error,
+          });
+        }
+        if (code !== "ENOENT" && code !== "ENOTDIR") {
+          throw error;
+        }
+        break;
+      }
+      if (isOutsideRoot(realRoot, realPrefix)) {
+        throw new Error(`Path "${requestedPath}" resolves outside the workspace root.`);
+      }
+      resolvedSegments.push(realPrefix);
+    }
+    const lastReal = resolvedSegments.at(-1);
+    targetPath =
+      lastReal !== undefined && resolvedSegments.length === segments.length
+        ? lastReal
+        : lastReal !== undefined
+          ? NodePath.join(lastReal, ...segments.slice(resolvedSegments.length))
+          : NodePath.join(realRoot, ...segments);
+    if (isOutsideRoot(realRoot, targetPath)) {
       throw new Error(`Path "${requestedPath}" resolves outside the workspace root.`);
+    }
+    if (
+      options?.forWrite === true &&
+      ((await isInGitFolder(resolved)) || (await isInGitFolder(targetPath)))
+    ) {
+      throw new Error(`Refusing to write inside Git metadata: "${requestedPath}".`);
     }
   }
   const relative = NodePath.relative(root, resolved);
   return {
-    absolutePath: resolved,
+    absolutePath: targetPath,
     displayPath: outsideLexical ? resolved : relative || ".",
   };
 }
@@ -226,7 +307,15 @@ function killProcessTree(child: NodeChildProcess.ChildProcess, platform?: NodeJS
       // fall back to child.kill()
     }
   }
-  child.kill();
+  if (child.pid !== undefined && platform !== undefined && platform !== "win32") {
+    try {
+      process.kill(-child.pid, "SIGKILL");
+      return;
+    } catch {
+      // fall back to child.kill()
+    }
+  }
+  child.kill("SIGKILL");
 }
 
 export async function executeCodingTool(input: {
@@ -234,6 +323,7 @@ export async function executeCodingTool(input: {
   readonly rawArguments: string;
   readonly cwd: string;
   readonly runtimeMode: RuntimeMode;
+  readonly interactionMode?: ProviderInteractionMode;
   readonly environment?: NodeJS.ProcessEnv;
   readonly platform?: NodeJS.Platform;
   readonly signal?: AbortSignal;
@@ -253,12 +343,16 @@ export async function executeCodingTool(input: {
     };
   }
 
+  const platform = input.platform;
+  const isPlanMode = input.interactionMode === "plan";
   const allowFullAccess = input.runtimeMode === "full-access";
   const allowEdits =
-    input.runtimeMode === "auto-accept-edits" ||
-    input.runtimeMode === "auto" ||
-    input.runtimeMode === "full-access";
-  const allowCommands = input.runtimeMode === "auto" || input.runtimeMode === "full-access";
+    !isPlanMode &&
+    (input.runtimeMode === "auto-accept-edits" ||
+      input.runtimeMode === "auto" ||
+      input.runtimeMode === "full-access");
+  // This provider has no interactive command approval or OS sandbox, so shell execution requires full-access.
+  const allowCommands = !isPlanMode && allowFullAccess;
 
   try {
     switch (input.name) {
@@ -271,6 +365,23 @@ export async function executeCodingTool(input: {
           rawPath,
           allowFullAccess,
         );
+        const stat = await NodeFSP.stat(absolutePath);
+        if (!stat.isFile()) {
+          return {
+            ok: false,
+            kind: "read",
+            fileName: displayPath,
+            output: "Path is not a regular file.",
+          };
+        }
+        if (stat.size > MAX_TEXT_FILE_BYTES) {
+          return {
+            ok: false,
+            kind: "read",
+            fileName: displayPath,
+            output: `File exceeds ${MAX_TEXT_FILE_BYTES} bytes limit (${stat.size} bytes).`,
+          };
+        }
         const content = await NodeFSP.readFile(absolutePath, "utf8");
         const lines = content.split(/\r?\n/u);
         const start =
@@ -309,7 +420,9 @@ export async function executeCodingTool(input: {
           return {
             ok: false,
             kind: "file_change",
-            output: `File writes are disabled in "${input.runtimeMode}" mode. Switch to Auto-accept edits or Auto.`,
+            output: isPlanMode
+              ? 'File writes are disabled in "plan" interaction mode.'
+              : `File writes are disabled in "${input.runtimeMode}" mode. Switch to Auto-accept edits or Auto.`,
           };
         }
         const rawPath = typeof args.path === "string" ? args.path : "";
@@ -321,9 +434,23 @@ export async function executeCodingTool(input: {
           input.cwd,
           rawPath,
           allowFullAccess,
+          { forWrite: true },
         );
         await NodeFSP.mkdir(NodePath.dirname(absolutePath), { recursive: true });
-        await NodeFSP.writeFile(absolutePath, content, "utf8");
+        await NodeFSP.writeFile(
+          absolutePath,
+          content,
+          allowFullAccess
+            ? "utf8"
+            : {
+                encoding: "utf8",
+                flag:
+                  NodeFS.constants.O_WRONLY |
+                  NodeFS.constants.O_CREAT |
+                  NodeFS.constants.O_TRUNC |
+                  (NodeFS.constants.O_NOFOLLOW ?? 0),
+              },
+        );
         return {
           ok: true,
           kind: "file_change",
@@ -337,7 +464,9 @@ export async function executeCodingTool(input: {
           return {
             ok: false,
             kind: "file_change",
-            output: `File edits are disabled in "${input.runtimeMode}" mode. Switch to Auto-accept edits or Auto.`,
+            output: isPlanMode
+              ? 'File edits are disabled in "plan" interaction mode.'
+              : `File edits are disabled in "${input.runtimeMode}" mode. Switch to Auto-accept edits or Auto.`,
           };
         }
         const rawPath = typeof args.path === "string" ? args.path : "";
@@ -354,7 +483,35 @@ export async function executeCodingTool(input: {
           input.cwd,
           rawPath,
           allowFullAccess,
+          { forWrite: true },
         );
+        const stat = allowFullAccess
+          ? await NodeFSP.stat(absolutePath)
+          : await NodeFSP.lstat(absolutePath);
+        if (!allowFullAccess && stat.isSymbolicLink()) {
+          return {
+            ok: false,
+            kind: "file_change",
+            fileName: displayPath,
+            output: "Refusing to edit a symbolic link outside full-access mode.",
+          };
+        }
+        if (!stat.isFile()) {
+          return {
+            ok: false,
+            kind: "file_change",
+            fileName: displayPath,
+            output: "Path is not a regular file.",
+          };
+        }
+        if (stat.size > MAX_TEXT_FILE_BYTES) {
+          return {
+            ok: false,
+            kind: "file_change",
+            fileName: displayPath,
+            output: `File exceeds ${MAX_TEXT_FILE_BYTES} bytes limit (${stat.size} bytes).`,
+          };
+        }
         const existing = await NodeFSP.readFile(absolutePath, "utf8");
         if (!existing.includes(oldStr)) {
           return {
@@ -365,7 +522,20 @@ export async function executeCodingTool(input: {
           };
         }
         const updated = existing.replace(oldStr, () => newStr);
-        await NodeFSP.writeFile(absolutePath, updated, "utf8");
+        await NodeFSP.writeFile(
+          absolutePath,
+          updated,
+          allowFullAccess
+            ? "utf8"
+            : {
+                encoding: "utf8",
+                flag:
+                  NodeFS.constants.O_WRONLY |
+                  NodeFS.constants.O_CREAT |
+                  NodeFS.constants.O_TRUNC |
+                  (NodeFS.constants.O_NOFOLLOW ?? 0),
+              },
+        );
         return {
           ok: true,
           kind: "file_change",
@@ -482,7 +652,9 @@ export async function executeCodingTool(input: {
             ok: false,
             kind: "command",
             command,
-            output: `Command execution is disabled in "${input.runtimeMode}" mode. Switch to Auto or Full access.`,
+            output: isPlanMode
+              ? 'Command execution is disabled in "plan" interaction mode.'
+              : `Command execution is disabled in "${input.runtimeMode}" mode. Switch to Full access.`,
           };
         }
         if (input.signal?.aborted) {
@@ -500,8 +672,9 @@ export async function executeCodingTool(input: {
             };
             const child = NodeChildProcess.spawn(command, {
               cwd: input.cwd,
-              env: input.environment,
+              env: sanitizeCommandEnv(input.environment),
               shell: true,
+              detached: platform !== undefined && platform !== "win32",
               stdio: ["ignore", "pipe", "pipe"],
             });
             let combined = "";
@@ -513,7 +686,7 @@ export async function executeCodingTool(input: {
             child.stdout.on("data", append);
             child.stderr.on("data", append);
             const onAbort = () => {
-              killProcessTree(child, input.platform);
+              killProcessTree(child, platform);
               finish({
                 exitCode: 130,
                 output: `${truncateOutput(combined)}\n[command interrupted]`.trim(),
@@ -521,7 +694,7 @@ export async function executeCodingTool(input: {
             };
             input.signal?.addEventListener("abort", onAbort, { once: true });
             const timer = setTimeout(() => {
-              killProcessTree(child, input.platform);
+              killProcessTree(child, platform);
               finish({
                 exitCode: 124,
                 output: `${truncateOutput(combined)}\n[command timed out]`,

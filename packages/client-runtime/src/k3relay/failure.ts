@@ -1,5 +1,5 @@
 import { mFallback, msg } from "gt-i18n";
-import type { MFunctionType } from "gt-i18n/types";
+import type { M } from "gt-i18n";
 
 import { translatableDetail } from "../errors/translatable.ts";
 import {
@@ -72,7 +72,7 @@ const HOP: Record<K3RelayFailureReason, ConnectionHop> = {
 export function k3relayFailureText(
   reason: K3RelayFailureReason,
   host: string,
-  resolve: MFunctionType = mFallback,
+  resolve: M = mFallback,
 ): string {
   return resolve(k3relayFailureMessage(reason, host));
 }
@@ -80,38 +80,31 @@ export function k3relayFailureText(
 function k3relayFailureMessage(reason: K3RelayFailureReason, host: string) {
   switch (reason) {
     case "revoked":
-      return msg("{host} revoked this device. Pair it again to reconnect.", { host });
+      return msg`${{ host }} revoked this device. Pair it again to reconnect.`;
     case "unknown-device":
-      return msg("{host} does not know this device. Pair it again to reconnect.", { host });
+      return msg`${{ host }} does not know this device. Pair it again to reconnect.`;
     case "key-mismatch":
-      return msg(
-        "{host} answered with a different key than the one saved at pairing. This device did not connect.",
-        { host },
-      );
+      return msg`${{ host }} answered with a different key than the one saved at pairing. This device did not connect.`;
     case "grant-expired":
-      return msg("This device's relay pass for {host} expired. Pair it again to reconnect.", {
-        host,
-      });
+      return msg`This device's relay pass for ${{ host }} expired. Pair it again to reconnect.`;
     case "host-policy":
-      return msg("{host} does not allow relay connections right now.", { host });
+      return msg`${{ host }} does not allow relay connections right now.`;
     case "limit":
-      return msg("{host} has too many relay connections open. Close one and retry.", { host });
+      return msg`${{ host }} has too many relay connections open. Close one and retry.`;
     case "degraded":
       return msg(
         "The relay is throttling new connections because its monthly traffic is high. LAN and VPN connections are not affected.",
       );
     case "host-offline":
-      return msg("{host} is offline or not connected to the relay.", { host });
+      return msg`${{ host }} is offline or not connected to the relay.`;
     case "blocked":
-      return msg("The relay operator blocked {host}.", { host });
+      return msg`The relay operator blocked ${{ host }}.`;
     case "unauthorized":
-      return msg("The relay did not accept this device for {host}.", { host });
+      return msg`The relay did not accept this device for ${{ host }}.`;
     case "relay-unreachable":
       return msg("This device can't reach the relay.");
     case "device-key-missing":
-      return msg("This device's key for {host} is missing. Pair it again to reconnect.", {
-        host,
-      });
+      return msg`This device's key for ${{ host }} is missing. Pair it again to reconnect.`;
   }
 }
 
@@ -150,18 +143,16 @@ export const k3relayNeedsRepair = (reason: K3RelayFailureReason): boolean =>
   reason === "device-key-missing" ||
   reason === "unauthorized";
 
-const K3_RELAY_NAME = "K3 Relay";
+const K3_RELAY_NAME = "K3 Connect";
 
 /** What to try next for `reason`, in the order to try it (diagnostics, spec §18.1). */
 export function k3relayFailureSteps(
   reason: K3RelayFailureReason,
   host: string,
-  resolve: MFunctionType = mFallback,
+  resolve: M = mFallback,
 ): ReadonlyArray<string> {
   const repair = resolve(
-    msg("On {host}, open Settings > Relay, create a pairing link, and pair this device again.", {
-      host,
-    }),
+    msg`On ${{ host }}, open Settings > Relay, create a pairing link, and pair this device again.`,
   );
   switch (reason) {
     case "revoked":
@@ -173,20 +164,15 @@ export function k3relayFailureSteps(
     case "key-mismatch":
       return [
         resolve(
-          msg(
-            "If {host} was reinstalled or its key was reset, remove it here and pair again. Otherwise, do not connect: someone may be intercepting the relay.",
-            { host },
-          ),
+          msg`If ${{ host }} was reinstalled or its key was reset, remove it here and pair again. Otherwise, do not connect: someone may be intercepting the relay.`,
         ),
       ];
     case "host-policy":
-      return [
-        resolve(msg("On {host}, check that the relay is turned on in Settings > Relay.", { host })),
-      ];
+      return [resolve(msg`On ${{ host }}, check that the relay is turned on in Settings > Relay.`)];
     case "host-offline":
       return [
-        resolve(msg("Make sure {host} is awake and K3 Code is running on it.", { host })),
-        resolve(msg("On {host}, check that the relay is turned on in Settings > Relay.", { host })),
+        resolve(msg`Make sure ${{ host }} is awake and K3 Code is running on it.`),
+        resolve(msg`On ${{ host }}, check that the relay is turned on in Settings > Relay.`),
       ];
     case "limit":
     case "degraded":
@@ -211,7 +197,7 @@ export interface K3RelayDiagnosisHop {
 export function k3relayDiagnosisHops(
   reason: K3RelayFailureReason,
   host: string,
-  resolve: MFunctionType = mFallback,
+  resolve: M = mFallback,
 ): ReadonlyArray<K3RelayDiagnosisHop> {
   const order: ReadonlyArray<ConnectionHop> = ["device", "relay", "server"];
   const failed = order.indexOf(HOP[reason]);
@@ -222,7 +208,7 @@ export function k3relayDiagnosisHops(
         ? resolve(msg("This device"))
         : hop === "relay"
           ? K3_RELAY_NAME
-          : resolve(msg("K3 Code on {host}", { host })),
+          : resolve(msg`K3 Code on ${{ host }}`),
     result: index === failed ? "failed" : index < failed ? "ok" : "unchecked",
   }));
 }

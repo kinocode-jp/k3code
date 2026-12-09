@@ -5,9 +5,15 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId, ThreadGuestShare, ThreadId } from "@t3tools/contracts";
+import {
+  type EnvironmentId,
+  GuestShareCreateError,
+  type ThreadGuestShare,
+  type ThreadId,
+} from "@t3tools/contracts";
 import { msg, T, useGT, useMessages } from "gt-react-native";
 import * as DateTime from "effect/DateTime";
+import * as Schema from "effect/Schema";
 import { useMemo, useState } from "react";
 import { Platform, ScrollView, Share, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -37,7 +43,16 @@ type CreateState =
   | { readonly status: "idle" }
   | { readonly status: "creating" }
   | { readonly status: "created"; readonly url: string; readonly share: ThreadGuestShare }
-  | { readonly status: "failed"; readonly message: string };
+  | {
+      readonly status: "failed";
+      readonly message: string;
+      /** 「非公開の経路だけ」の設定で、K3 Relay の経路が使えなかった。 */
+      readonly blockedByTransportPolicy: boolean;
+    };
+
+const isGuestShareCreateError = Schema.is(GuestShareCreateError);
+const isBlockedByTransportPolicy = (error: unknown) =>
+  isGuestShareCreateError(error) && error.reason === "relay_transport_policy";
 
 type GuestShareTarget = { readonly environmentId: EnvironmentId; readonly threadId: ThreadId };
 
@@ -84,7 +99,7 @@ export function ThreadGuestShareSheet({ route }: StaticScreenProps<GuestShareTar
 
   const create = async () => {
     if (hasPendingMessages) {
-      Dialog.alert(gt("Guest messages are waiting"), m(PENDING_MESSAGES_NOTICE));
+      Dialog.alert(gt`Guest messages are waiting`, m(PENDING_MESSAGES_NOTICE));
       return;
     }
     setState({ status: "creating" });
@@ -98,15 +113,29 @@ export function ThreadGuestShareSheet({ route }: StaticScreenProps<GuestShareTar
       return;
     }
     const error = squashAtomCommandFailure(result);
+    if (isBlockedByTransportPolicy(error)) {
+      setState({
+        status: "failed",
+        message: gt`Guest links through K3 Connect need the host to accept connections over every route. Turn off Private transports only on the host.`,
+        blockedByTransportPolicy: true,
+      });
+      return;
+    }
     setState({
       status: "failed",
-      message: error instanceof Error ? error.message : gt("Could not create a guest link."),
+      message: error instanceof Error ? error.message : gt`Could not create a guest link.`,
+      blockedByTransportPolicy: false,
     });
+  };
+
+  const openEnvironmentSettings = () => {
+    close();
+    navigation.navigate("SettingsEnvironmentDetail", { environmentId });
   };
 
   const copy = async (url: string) => {
     if (!(await tryCopyTextWithHaptic(url, { target: "guest link" }))) {
-      Dialog.alert(gt("Could not copy"), gt("Try again."));
+      Dialog.alert(gt`Could not copy`, gt`Try again.`);
       return;
     }
     setCopiedAtMs(Date.now());
@@ -116,7 +145,7 @@ export function ThreadGuestShareSheet({ route }: StaticScreenProps<GuestShareTar
     // Android ignores `url`; iOS turns a `message` URL into plain text instead of a link preview.
     Share.share(Platform.OS === "ios" ? { url } : { message: url }).catch((cause: unknown) => {
       console.error("Failed to share guest link.", cause);
-      Dialog.alert(gt("Could not share the link"), gt("Copy it instead."));
+      Dialog.alert(gt`Could not share the link`, gt`Copy it instead.`);
     });
   };
 
@@ -157,7 +186,7 @@ export function ThreadGuestShareSheet({ route }: StaticScreenProps<GuestShareTar
           <View className="flex-row gap-3">
             <View className="flex-1">
               <Button
-                label={copied ? gt("Copied") : gt("Copy")}
+                label={copied ? gt`Copied` : gt`Copy`}
                 icon={copied ? "checkmark" : "doc.on.doc"}
                 fullWidth
                 onPress={() => void copy(createdLink.url)}
@@ -165,7 +194,7 @@ export function ThreadGuestShareSheet({ route }: StaticScreenProps<GuestShareTar
             </View>
             <View className="flex-1">
               <Button
-                label={gt("Share")}
+                label={gt`Share`}
                 icon="square.and.arrow.up"
                 tone="primary"
                 fullWidth
@@ -195,16 +224,14 @@ export function ThreadGuestShareSheet({ route }: StaticScreenProps<GuestShareTar
             {!threadLoaded ? (
               <Text className="text-sm text-foreground-muted">
                 {threadDeleted
-                  ? gt("This thread was deleted.")
-                  : (threadLoadError ?? gt("Checking for an active link…"))}
+                  ? gt`This thread was deleted.`
+                  : (threadLoadError ?? gt`Checking for an active link…`)}
               </Text>
             ) : activeShare !== null ? (
               <Text className="text-sm text-foreground">
                 {activeShare.guestName !== null
-                  ? gt("{name} is a guest. A new link ends their access.", {
-                      name: activeShare.guestName,
-                    })
-                  : gt("A guest link is active. A new link ends the current one.")}
+                  ? gt`${{ name: activeShare.guestName }} is a guest. A new link ends their access.`
+                  : gt`A guest link is active. A new link ends the current one.`}
               </Text>
             ) : (
               <Text className="text-sm text-foreground">
@@ -219,16 +246,25 @@ export function ThreadGuestShareSheet({ route }: StaticScreenProps<GuestShareTar
                 {state.message}
               </Text>
             ) : null}
+            {state.status === "failed" && state.blockedByTransportPolicy ? (
+              <View className="items-start">
+                <Button
+                  label={gt`Open connection settings`}
+                  icon="gearshape"
+                  onPress={openEnvironmentSettings}
+                />
+              </View>
+            ) : null}
           </View>
           <Button
             label={
               creating
-                ? gt("Creating link…")
+                ? gt`Creating link…`
                 : state.status === "failed"
-                  ? gt("Try again")
+                  ? gt`Try again`
                   : activeShare !== null
-                    ? gt("Create new link")
-                    : gt("Create link")
+                    ? gt`Create new link`
+                    : gt`Create link`
             }
             tone="primary"
             fullWidth

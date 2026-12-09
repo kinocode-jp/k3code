@@ -4,11 +4,7 @@ K3 Code does not send product usage data. There is no analytics service, no anon
 installation ID, and no crash reporter in the server, desktop app, web app, or mobile app. Your code
 and prompts go to the providers you set up, not to K3 Code.
 
-## Agent feedback
-
-**Agent feedback** in **Settings > Labs** lets an agent write down a problem it hit with a K3 tool
-or command. Nothing is sent anywhere: reports are saved on your machine, and
-`t3 feedback list` shows them. The setting stays off unless you turn it on.
+The server sends usage events to `ingest.t3.codes` under a hashed random install ID (plus a hashed T3 Connect account ID when signed in, and random client device IDs). Events contain provider, catalog model name (non-catalog models report as custom), reasoning effort, permission mode, turn/request outcome, duration, release channel, and token counts.
 
 ## Relay connection traces
 
@@ -17,7 +13,7 @@ Relay connection traces for T3 Connect are off. They start only when you set
 configured. Without both, nothing is exported. An administrator can still switch them off with a
 [managed policy](./managed-policy.md#other-capabilities).
 
-## Agent activity for mobile notifications
+Open **Settings → Maintenance → Diagnostics** (per environment) and enter OTLP HTTP endpoints (e.g. `http://localhost:4318/v1/traces`), save, and restart the server. Use **Test** to verify connectivity.
 
 When **Publish agent activity** is enabled on a host, it sends project and thread titles, model
 names, activity status, and environment and thread identifiers to the T3 Connect relay for

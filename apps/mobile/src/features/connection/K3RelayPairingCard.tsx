@@ -11,7 +11,7 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId } from "@t3tools/contracts";
-import { T, useGT, useMessages } from "gt-react-native";
+import { T, useGT, useMessages, plural, part } from "gt-react-native";
 import { useRef, useState } from "react";
 import { ActivityIndicator, Pressable, View } from "react-native";
 
@@ -180,14 +180,11 @@ export function K3RelayPairingCard({
         </Text>
         {introduction !== null ? (
           <Text className="text-sm leading-normal text-foreground-muted">
-            {gt(
-              "An introduction from one of your devices, for {count, plural, =1 {one host} other {{count} hosts}}. Approve it on that device after comparing codes.",
-              { count: introduction.hosts },
-            )}
+            {gt`An introduction from one of your devices, for ${plural({ count: introduction.hosts }, { "=1": "one host", other: part`${{ count: introduction.hosts }} hosts` })}. Approve it on that device after comparing codes.`}
           </Text>
         ) : offer !== null ? (
           <Text className="text-sm leading-normal text-foreground-muted">
-            {gt("Relay: {relayUrl}", { relayUrl: offer.relayUrl })}
+            {gt`Relay: ${{ relayUrl: offer.relayUrl }}`}
           </Text>
         ) : (
           <Text className="text-sm leading-normal text-danger-foreground">
@@ -205,9 +202,7 @@ export function K3RelayPairingCard({
             </Text>
             <Text
               selectable
-              accessibilityLabel={gt("Confirmation code {code}", {
-                code: phase.confirmationCode,
-              })}
+              accessibilityLabel={gt`Confirmation code ${{ code: phase.confirmationCode }}`}
               className="font-mono text-3xl font-t3-semibold tracking-widest text-foreground"
             >
               {phase.confirmationCode}
@@ -242,7 +237,7 @@ export function K3RelayPairingCard({
               onChangeText={setDeviceName}
               maxLength={64}
               editable={!busy}
-              accessibilityLabel={gt("Name for this device")}
+              accessibilityLabel={gt`Name for this device`}
               className="min-h-[44px] text-base"
             />
             <Text className="text-xs text-foreground-muted">
@@ -282,10 +277,10 @@ export function K3RelayPairingCard({
             >
               <Text className="text-base font-t3-medium text-primary-foreground">
                 {phase.kind === "connecting"
-                  ? gt("Connecting to the relay…")
+                  ? gt`Connecting to the relay…`
                   : phase.kind === "redeeming"
-                    ? gt("Signing in…")
-                    : gt("Pair")}
+                    ? gt`Signing in…`
+                    : gt`Pair`}
               </Text>
             </Pressable>
           ) : null}

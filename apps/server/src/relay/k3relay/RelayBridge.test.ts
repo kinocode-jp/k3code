@@ -13,7 +13,13 @@ import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import { makeMuxClient, makeMuxFetch, makeMuxHost } from "@t3tools/shared/mux";
 
 import { classifyRequestTransport, relayDeviceIdOf } from "../../auth/transportSecurity.ts";
-import { captureRelayRouter, makeRelayMuxHandler, refusedRelayFeature } from "./RelayBridge.ts";
+import {
+  captureRelayRouter,
+  isGuestRelayPath,
+  makeGuestRelayMuxHandler,
+  makeRelayMuxHandler,
+  refusedRelayFeature,
+} from "./RelayBridge.ts";
 
 /**
  * The bridge on its own: a router with a few routes, a mux over an in-memory socket, and the
@@ -83,6 +89,18 @@ const routes = Layer.mergeAll(
       }),
     ),
   ),
+  // ゲストの経路の代わり。リレーの印と端末を返す。
+  HttpRouter.add(
+    "GET",
+    "/api/guest/session",
+    Effect.map(HttpServerRequest.HttpServerRequest, (request) => {
+      routeCalls += 1;
+      return HttpServerResponse.jsonUnsafe({
+        transport: classifyRequestTransport(request),
+        deviceId: relayDeviceIdOf(request) ?? null,
+      });
+    }),
+  ),
   // As the device hub, preview stream and preview tunnel do: the Node socket under the request.
   HttpRouter.add(
     "*",
@@ -115,6 +133,17 @@ const openBridge = (maxRequestBodyBytes?: number) =>
     const client = yield* makeMuxClient({ socket: pair.a });
     return makeMuxFetch(client, { baseUrl: "https://k3host.invalid" });
   });
+
+const openGuestBridge = Effect.gen(function* () {
+  const relay = yield* captureRelayRouter(yield* HttpRouter.HttpRouter);
+  const pair = yield* socketPair;
+  yield* makeMuxHost({
+    socket: pair.b,
+    handler: makeGuestRelayMuxHandler({ relay, deviceId: DEVICE }),
+  });
+  const client = yield* makeMuxClient({ socket: pair.a });
+  return makeMuxFetch(client, { baseUrl: "https://k3host.invalid" });
+});
 
 const chunkedBody = (chunks: number, chunkBytes: number) => {
   let sent = 0;
@@ -239,6 +268,48 @@ describe("RelayBridge", () => {
   );
 });
 
+describe("guest relay sessions", () => {
+  it.effect("reach only the guest routes, marked with the guest's device", () =>
+    Effect.gen(function* () {
+      const fetch = yield* openGuestBridge;
+      routeCalls = 0;
+      const allowed = yield* Effect.promise(async () => {
+        const response = await fetch("/api/guest/session?share=a");
+        return { status: response.status, body: await response.json() };
+      });
+      expect(allowed).toEqual({ status: 200, body: { transport: "k3relay", deviceId: DEVICE } });
+      expect(routeCalls).toBe(1);
+      // ゲストの経路の外は、ふだんの端末なら通る道でも、経路に届く前に断る。
+      for (const path of [
+        "/seen",
+        "/api/guestx/session",
+        "/api/guest/../device-hub/x",
+        "/api/guest/%2e%2e/device-hub/x",
+        "/api/device-hub/x",
+        "/ws",
+      ]) {
+        const status = yield* Effect.promise(async () => {
+          const response = await fetch(path);
+          await response.body?.cancel();
+          return response.status;
+        });
+        expect(status, path).toBe(403);
+      }
+      expect(routeCalls).toBe(1);
+    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(layerRouter, NodeServices.layer))),
+  );
+
+  it("treats only paths under the guest prefix as guest paths", () => {
+    expect(isGuestRelayPath("/api/guest/stream?share=a")).toBe(true);
+    expect(isGuestRelayPath("/api/guest/redeem")).toBe(true);
+    expect(isGuestRelayPath("/api/guest")).toBe(false);
+    expect(isGuestRelayPath("/api/guests/x")).toBe(false);
+    expect(isGuestRelayPath("/api/guest/../ws")).toBe(false);
+    expect(isGuestRelayPath("/API/guest/stream")).toBe(false);
+    expect(isGuestRelayPath("//api/guest/stream")).toBe(false);
+  });
+});
+
 describe("refusedRelayFeature", () => {
   it("names what each refused route is", () => {
     expect(refusedRelayFeature("/api/guest/stream?share=a")).toBe("guest-share");
@@ -248,6 +319,15 @@ describe("refusedRelayFeature", () => {
     expect(refusedRelayFeature("/api/preview-stream/ws")).toBe("preview-stream");
     expect(refusedRelayFeature("/ws/voice")).toBe("voice-input");
     expect(refusedRelayFeature("/api/hooks/abc/token")).toBe("signed-url");
+  });
+
+  it("refuses encoded dot traversal, percent-encoded slashes, backslashes, and malformed paths", () => {
+    expect(refusedRelayFeature("/api/%2e%2e/api/guest/stream")).toBe("guest-share");
+    expect(refusedRelayFeature("/api/foo/..%2fguest")).toBe("guest-share");
+    expect(refusedRelayFeature("/api%2fpreview%2ftunnel")).toBe("preview-tunnel");
+    expect(refusedRelayFeature("/api\\guest")).toBe("guest-share");
+    expect(refusedRelayFeature("@evil/api/guest")).toBe("signed-url");
+    expect(refusedRelayFeature("/bad%ZZ")).toBe("signed-url");
   });
 
   it("lets everything else through", () => {

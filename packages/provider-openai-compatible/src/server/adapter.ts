@@ -578,10 +578,17 @@ export function makeOpenAiCompatibleAdapterV2(input: {
         }
 
         const cwd = turnInput.runtimePolicy.cwd;
+        const isPlanMode = turnInput.runtimePolicy.interactionMode === "plan";
+        const availableTools = isPlanMode
+          ? CODING_TOOL_DEFINITIONS.filter((tool) => READ_ONLY_CODING_TOOLS.has(tool.function.name))
+          : CODING_TOOL_DEFINITIONS;
         const systemPrompt = [
-          "You are a concise, thorough AI coding assistant running inside J3 Code.",
+          "You are a concise, thorough AI coding assistant running inside K3 Code.",
           cwd ? `Current workspace directory: ${cwd}` : "",
           `Current permission mode: ${turnInput.runtimePolicy.runtimeMode}.`,
+          isPlanMode
+            ? "Current interaction mode: plan (READ-ONLY: analyze the repository and write a plan only; do not modify files or run shell commands)."
+            : "",
           ...(turnInput.appContext ?? []).map((note) => note.text),
         ]
           .filter((part) => part.length > 0)
@@ -622,7 +629,7 @@ export function makeOpenAiCompatibleAdapterV2(input: {
             model,
             messages: memory.history,
             stream: true,
-            ...(cwd ? { tools: CODING_TOOL_DEFINITIONS, tool_choice: "auto" } : {}),
+            ...(cwd ? { tools: availableTools, tool_choice: "auto" } : {}),
           };
 
           const httpResult = yield* input.httpClient
@@ -750,22 +757,39 @@ export function makeOpenAiCompatibleAdapterV2(input: {
           if (contentType.includes("text/event-stream")) {
             const accumulator = new SseTurnAccumulator();
             const decoder = new TextDecoder();
+            const streamEmitIntervalMs = 75;
+            let lastReasoningEmitMs: number | null = null;
+            let lastAssistantEmitMs: number | null = null;
             const streamResult = yield* response.stream.pipe(
+              Stream.timeoutOrElse({
+                duration: "120 seconds",
+                orElse: () => Stream.fail(new Error("Stream idle timeout after 120 seconds")),
+              }),
               Stream.runForEach((bytes) =>
                 Effect.gen(function* () {
                   const textChunk = decoder.decode(bytes, { stream: true });
                   const deltas = accumulator.pushChunk(textChunk);
                   if (deltas.length === 0) return;
                   const deltaAt = yield* DateTime.now;
-                  if (deltas.some((delta) => delta.reasoning !== undefined)) {
+                  const nowMs = DateTime.toEpochMillis(deltaAt);
+                  if (
+                    deltas.some((delta) => delta.reasoning !== undefined) &&
+                    (lastReasoningEmitMs === null ||
+                      nowMs - lastReasoningEmitMs >= streamEmitIntervalMs)
+                  ) {
+                    lastReasoningEmitMs = nowMs;
                     yield* emitReasoning(accumulator.reasoning, true, deltaAt);
                   }
-                  if (deltas.some((delta) => delta.text !== undefined)) {
+                  if (
+                    deltas.some((delta) => delta.text !== undefined) &&
+                    (lastAssistantEmitMs === null ||
+                      nowMs - lastAssistantEmitMs >= streamEmitIntervalMs)
+                  ) {
+                    lastAssistantEmitMs = nowMs;
                     yield* emitAssistant(accumulator.text, true, "final_answer", deltaAt);
                   }
                 }),
               ),
-              Effect.timeout("120 seconds"),
               Effect.result,
             );
             const trailing = decoder.decode();
@@ -866,6 +890,7 @@ export function makeOpenAiCompatibleAdapterV2(input: {
                       rawArguments: call.arguments,
                       cwd,
                       runtimeMode: turnInput.runtimePolicy.runtimeMode,
+                      interactionMode: turnInput.runtimePolicy.interactionMode,
                       environment: input.environment,
                       ...(input.platform ? { platform: input.platform } : {}),
                       signal,

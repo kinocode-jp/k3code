@@ -44,3 +44,16 @@ it.each([
   const platform = detectPlatform(userAgent, maxTouchPoints);
   expect(platform?.os).toBe(os);
 });
+
+it.each([
+  {
+    userAgent: "Mozilla/5.0 (X11; Linux aarch64; rv:128.0) Gecko/20100101 Firefox/128.0",
+    arch: "arm64",
+  },
+  {
+    userAgent: "Mozilla/5.0 (X11; Linux x86_64; rv:128.0) Gecko/20100101 Firefox/128.0",
+    arch: undefined,
+  },
+])("Linux visitors keep the architecture their browser reports ($arch)", ({ userAgent, arch }) => {
+  expect(detectPlatform(userAgent, 0)).toEqual({ os: "linux", arch });
+});

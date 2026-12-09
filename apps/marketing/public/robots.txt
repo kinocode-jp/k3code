@@ -2,3 +2,4 @@ User-agent: *
 Allow: /
 
 Sitemap: https://k3code.kinocode.jp/sitemap.xml
+Sitemap: https://k3code.kinocode.jp/docs/sitemap.xml

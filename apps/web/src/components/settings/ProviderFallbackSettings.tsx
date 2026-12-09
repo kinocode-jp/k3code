@@ -128,24 +128,22 @@ export function ProviderFallbackSettings() {
   const errorClassLabel = (errorClass: ProviderFallbackErrorClass): string => {
     switch (errorClass) {
       case "usage_limit":
-        return gt("Usage / rate limits");
+        return gt`Usage / rate limits`;
       case "provider_error":
-        return gt("Provider errors");
+        return gt`Provider errors`;
       case "transport_error":
-        return gt("Connection errors");
+        return gt`Connection errors`;
       case "unknown":
-        return gt("Unknown errors");
+        return gt`Unknown errors`;
     }
   };
 
   return (
-    <SettingsSection id="provider-fallback" title={gt("Provider fallback")}>
+    <SettingsSection id="provider-fallback" title={gt`Provider fallback`}>
       <SettingsRow
         serverScoped
         {...searchableSetting("provider-fallback-on-error")}
-        description={gt(
-          "Automatically hand off a failed turn to the next available secondary provider and continue the task.",
-        )}
+        description={gt`Automatically hand off a failed turn to the next available secondary provider and continue the task.`}
         settingKeys={["providerFallbackOnError"]}
         control={
           <Switch
@@ -153,7 +151,7 @@ export function ProviderFallbackSettings() {
             onCheckedChange={(checked) =>
               updateSettings({ providerFallbackOnError: Boolean(checked) })
             }
-            aria-label={gt("Auto-fallback on provider error")}
+            aria-label={gt`Auto-fallback on provider error`}
           />
         }
       />
@@ -161,14 +159,12 @@ export function ProviderFallbackSettings() {
       <SettingsRow
         serverScoped
         {...searchableSetting("provider-fallback-chain")}
-        description={gt(
-          "Ordered secondary providers tried when the active provider fails. Falls back to the default fallback model if left empty.",
-        )}
+        description={gt`Ordered secondary providers tried when the active provider fails. Falls back to the default fallback model if left empty.`}
         settingKeys={["providerFallbackChain"]}
         resetAction={
           chain.length > 0 ? (
             <SettingResetButton
-              ariaLabel={gt("Clear provider fallback chain")}
+              ariaLabel={gt`Clear provider fallback chain`}
               onClick={() => updateSettings({ providerFallbackChain: [] })}
             />
           ) : null
@@ -198,7 +194,7 @@ export function ProviderFallbackSettings() {
                     instanceEntries={entries}
                     modelOptionsByInstance={modelOptions}
                     triggerClassName={SETTINGS_PICKER_TRIGGER_CLASSNAME}
-                    triggerAriaLabel={gt("Secondary fallback provider")}
+                    triggerAriaLabel={gt`Secondary fallback provider`}
                     getModelDisabledReason={modelDisabledReason}
                     onInstanceModelChange={(instanceId, model) => {
                       updateFallbackEntry(index, pickModelSelection(selection, instanceId, model));
@@ -209,7 +205,7 @@ export function ProviderFallbackSettings() {
                     size="icon-xs"
                     variant="ghost"
                     disabled={index === 0}
-                    aria-label={gt("Move fallback up")}
+                    aria-label={gt`Move fallback up`}
                     onClick={() => moveFallbackEntry(index, -1)}
                   >
                     <ArrowUpIcon className="size-3.5" />
@@ -219,7 +215,7 @@ export function ProviderFallbackSettings() {
                     size="icon-xs"
                     variant="ghost"
                     disabled={index === chain.length - 1}
-                    aria-label={gt("Move fallback down")}
+                    aria-label={gt`Move fallback down`}
                     onClick={() => moveFallbackEntry(index, 1)}
                   >
                     <ArrowDownIcon className="size-3.5" />
@@ -228,7 +224,7 @@ export function ProviderFallbackSettings() {
                     type="button"
                     size="icon-xs"
                     variant="ghost"
-                    aria-label={gt("Remove fallback provider")}
+                    aria-label={gt`Remove fallback provider`}
                     onClick={() => removeFallbackEntry(index)}
                   >
                     <Trash2Icon className="size-3.5" />
@@ -246,7 +242,7 @@ export function ProviderFallbackSettings() {
               onClick={addFallbackEntry}
             >
               <PlusIcon className="size-3.5" />
-              {gt("Add secondary provider")}
+              {gt`Add secondary provider`}
             </Button>
           </div>
         }
@@ -255,14 +251,12 @@ export function ProviderFallbackSettings() {
       <SettingsRow
         serverScoped
         {...searchableSetting("provider-fallback-error-classes")}
-        description={gt(
-          "Failure types that trigger automatic fallback. Validation and permission errors never trigger fallback.",
-        )}
+        description={gt`Failure types that trigger automatic fallback. Validation and permission errors never trigger fallback.`}
         settingKeys={["providerFallbackErrorClasses"]}
         resetAction={
           errorClasses.join(",") !== DEFAULT_PROVIDER_FALLBACK_ERROR_CLASSES.join(",") ? (
             <SettingResetButton
-              ariaLabel={gt("Reset fallback error triggers to default")}
+              ariaLabel={gt`Reset fallback error triggers to default`}
               onClick={() =>
                 updateSettings({
                   providerFallbackErrorClasses: [...DEFAULT_PROVIDER_FALLBACK_ERROR_CLASSES],
@@ -295,14 +289,12 @@ export function ProviderFallbackSettings() {
       <SettingsRow
         serverScoped
         {...searchableSetting("provider-fallback-max-attempts")}
-        description={gt(
-          "Maximum consecutive automatic fallbacks before pausing for manual intervention.",
-        )}
+        description={gt`Maximum consecutive automatic fallbacks before pausing for manual intervention.`}
         settingKeys={["providerFallbackMaxAttempts"]}
         resetAction={
           settings.providerFallbackMaxAttempts !== DEFAULT_PROVIDER_FALLBACK_ATTEMPTS ? (
             <SettingResetButton
-              ariaLabel={gt("Reset max fallback attempts to default")}
+              ariaLabel={gt`Reset max fallback attempts to default`}
               onClick={() =>
                 updateSettings({
                   providerFallbackMaxAttempts: DEFAULT_PROVIDER_FALLBACK_ATTEMPTS,
@@ -321,7 +313,7 @@ export function ProviderFallbackSettings() {
               }
             }}
           >
-            <SelectTrigger className="w-24" aria-label={gt("Max consecutive fallbacks")}>
+            <SelectTrigger className="w-24" aria-label={gt`Max consecutive fallbacks`}>
               <SelectValue />
             </SelectTrigger>
             <SelectPopup align="end">

@@ -1,13 +1,17 @@
 import {
+  allowedMcpClientAccess,
   AuthMcpApprovalError,
   AuthMcpAuthorizationRequest,
   AuthMcpClientAccess,
   AuthMcpClientRegistration,
   AuthMcpRegistrationError,
   EnvironmentHttpApi,
+  EnvironmentMcpOAuthTransportPolicy,
   mcpClientScopes,
+  parseMcpApprovalCode,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import * as Result from "effect/Result";
@@ -19,12 +23,20 @@ import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import * as CloudLink from "../cloud/CloudLink.ts";
 import { optionalHostedAppUrlConfig } from "../cloud/publicConfig.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import * as EnvironmentAuth from "./EnvironmentAuth.ts";
 import * as McpOAuth from "./McpOAuth.ts";
-import { renderErrorPage } from "./mcpOAuthHtml.ts";
+import { renderErrorPage, renderMcpIngressConsentPage } from "./mcpOAuthHtml.ts";
+import {
+  classifyRequestTransport,
+  relayMcpIngressBaseUrl,
+  transportAllowedByPolicy,
+} from "./transportSecurity.ts";
 
 const APPROVAL_PAGE_PATH = "/connect-agent";
+const MCP_CONSENT_PAGE_PATH = "/oauth/mcp/consent";
 const HOSTED_APPROVAL_PATH = "/approve-agent";
+const decodeClientAccess = Schema.decodeUnknownOption(AuthMcpClientAccess);
 
 const PAGE_HEADERS = {
   "content-security-policy":
@@ -70,11 +82,42 @@ const forwardedAuthorization =
     );
   });
 
+export const layerTransportPolicy = Layer.effect(
+  EnvironmentMcpOAuthTransportPolicy,
+  Effect.gen(function* () {
+    const settingsService = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
+    return (httpEffect) =>
+      Effect.gen(function* () {
+        if (Option.isSome(settingsService)) {
+          const request = yield* HttpServerRequest.HttpServerRequest;
+          const settings = yield* settingsService.value.getSettings.pipe(Effect.orDie);
+          if (
+            !transportAllowedByPolicy(
+              classifyRequestTransport(request),
+              settings.remoteTransportPolicy,
+            )
+          ) {
+            return HttpServerResponse.jsonUnsafe(
+              {
+                code: "REMOTE_TRANSPORT_NOT_ALLOWED",
+                message:
+                  "This host only accepts remote connections over private end-to-end-encrypted transports (Tailscale or SSH). Connect over one of those, or change the policy on the host.",
+              },
+              { status: 403 },
+            );
+          }
+        }
+        return yield* httpEffect;
+      });
+  }),
+);
+
 export const layer = HttpApiBuilder.group(
   EnvironmentHttpApi,
   "mcpOAuth",
   Effect.fnUntraced(function* (handlers) {
     const oauth = yield* McpOAuth.McpOAuth;
+    const allowedLevels = allowedMcpClientAccess(oauth.runtimeModeCeiling?.maxRuntimeMode);
     const environmentAuth = yield* EnvironmentAuth.EnvironmentAuth;
     const cloudLink = yield* CloudLink.CloudLink;
     const serverEnvironment = yield* ServerEnvironment.ServerEnvironmentIdentity;
@@ -150,11 +193,18 @@ export const layer = HttpApiBuilder.group(
           const headers = { "cache-control": "no-store", "referrer-policy": "no-referrer" };
           if (Result.isSuccess(authorization)) {
             // A link needs a plain pairing code, so it stays on this environment's own page.
+            const ingress = relayMcpIngressBaseUrl(request);
+            const approvalPath =
+              ingress !== undefined
+                ? `${new URL(ingress).pathname}${MCP_CONSENT_PAGE_PATH}`
+                : APPROVAL_PAGE_PATH;
             const hosted = authorization.success.client.peerLink
               ? Option.none()
-              : yield* hostedApprovalUrl(urls.issuer, url.search);
+              : ingress !== undefined
+                ? Option.none()
+                : yield* hostedApprovalUrl(urls.issuer, url.search);
             return HttpServerResponse.redirect(
-              Option.getOrElse(hosted, () => `${APPROVAL_PAGE_PATH}${url.search}`),
+              Option.getOrElse(hosted, () => `${approvalPath}${url.search}`),
               { headers },
             );
           }
@@ -168,6 +218,157 @@ export const layer = HttpApiBuilder.group(
             : HttpServerResponse.redirect(McpOAuth.redirectForError(error, urls.issuer), {
                 headers,
               });
+        }),
+      )
+      .handleRaw("consentPage", ({ request }) =>
+        Effect.gen(function* () {
+          const ingress = relayMcpIngressBaseUrl(request);
+          if (ingress === undefined) {
+            return HttpServerResponse.empty({
+              status: 404,
+              headers: { "cache-control": "no-store" },
+            });
+          }
+          const urls = yield* requestUrls;
+          const url = new URL(request.url, urls.issuer);
+          const authorizationRequest = yield* decodeAuthorizationRequest(
+            Object.fromEntries(url.searchParams),
+          ).pipe(Effect.orDie);
+          const authorization = yield* oauth
+            .validateAuthorization({ urls, request: authorizationRequest })
+            .pipe(Effect.result);
+          if (Result.isFailure(authorization)) {
+            const error = authorization.failure;
+            return error._tag === "McpOAuthPageError"
+              ? HttpServerResponse.text(renderErrorPage(error.description), {
+                  status: 400,
+                  contentType: "text/html; charset=utf-8",
+                  headers: PAGE_HEADERS,
+                })
+              : HttpServerResponse.redirect(McpOAuth.redirectForError(error, urls.issuer), {
+                  headers: { "cache-control": "no-store", "referrer-policy": "no-referrer" },
+                });
+          }
+          const hiddenFields: Array<readonly [string, string]> = [];
+          for (const [k, v] of url.searchParams.entries()) {
+            hiddenFields.push([k, v]);
+          }
+          const html = renderMcpIngressConsentPage({
+            actionPath: `${new URL(ingress).pathname}${MCP_CONSENT_PAGE_PATH}`,
+            clientName: authorization.success.client.name,
+            redirectHost: new URL(authorization.success.redirectUri).host,
+            hiddenFields,
+            levels: allowedLevels,
+            selectedAccess: "read-only",
+          });
+          return HttpServerResponse.text(html, {
+            status: 200,
+            contentType: "text/html; charset=utf-8",
+            headers: PAGE_HEADERS,
+          });
+        }),
+      )
+      .handleRaw("consentSubmit", ({ request }) =>
+        Effect.gen(function* () {
+          const ingress = relayMcpIngressBaseUrl(request);
+          if (ingress === undefined) {
+            return HttpServerResponse.empty({
+              status: 404,
+              headers: { "cache-control": "no-store" },
+            });
+          }
+          const urls = yield* requestUrls;
+          const bodyText = yield* request.text.pipe(Effect.orElseSucceed(() => ""));
+          const form = new URLSearchParams(bodyText);
+          const authEntries: Array<[string, string]> = [];
+          for (const key of [
+            "client_id",
+            "redirect_uri",
+            "code_challenge",
+            "code_challenge_method",
+            "response_type",
+            "state",
+            "resource",
+          ]) {
+            const value = form.get(key);
+            if (value !== null) authEntries.push([key, value]);
+          }
+          const authorizationRequest = yield* decodeAuthorizationRequest(
+            Object.fromEntries(authEntries),
+          ).pipe(Effect.orDie);
+          const authorization = yield* oauth
+            .validateAuthorization({ urls, request: authorizationRequest })
+            .pipe(Effect.result);
+          const redirectHeaders = { "cache-control": "no-store", "referrer-policy": "no-referrer" };
+          if (Result.isFailure(authorization)) {
+            const error = authorization.failure;
+            return error._tag === "McpOAuthPageError"
+              ? HttpServerResponse.text(renderErrorPage(error.description), {
+                  status: 400,
+                  contentType: "text/html; charset=utf-8",
+                  headers: PAGE_HEADERS,
+                })
+              : HttpServerResponse.redirect(McpOAuth.redirectForError(error, urls.issuer), {
+                  headers: redirectHeaders,
+                });
+          }
+          if (form.get("decision") === "deny") {
+            return HttpServerResponse.redirect(oauth.deny(authorization.success), {
+              status: 303,
+              headers: redirectHeaders,
+            });
+          }
+          const accessOption = decodeClientAccess(form.get("access"));
+          const selectedAccess = Option.isSome(accessOption)
+            ? accessOption.value
+            : ("read-only" as const);
+          const code = form.get("code")?.trim() ?? "";
+          if (code === "") {
+            const html = renderMcpIngressConsentPage({
+              actionPath: `${new URL(ingress).pathname}${MCP_CONSENT_PAGE_PATH}`,
+              clientName: authorization.success.client.name,
+              redirectHost: new URL(authorization.success.redirectUri).host,
+              hiddenFields: authEntries,
+              levels: allowedLevels,
+              selectedAccess,
+              errorMessage: "Enter an approval code from K3 Code.",
+            });
+            return HttpServerResponse.text(html, {
+              status: 400,
+              contentType: "text/html; charset=utf-8",
+              headers: PAGE_HEADERS,
+            });
+          }
+          const effectiveAccess = parseMcpApprovalCode(code)?.access ?? selectedAccess;
+          const approved = yield* oauth
+            .approve({
+              request,
+              authorization: authorization.success,
+              decision: { _tag: "pairing-code", access: effectiveAccess, code },
+            })
+            .pipe(Effect.result);
+          if (Result.isFailure(approved)) {
+            const html = renderMcpIngressConsentPage({
+              actionPath: `${new URL(ingress).pathname}${MCP_CONSENT_PAGE_PATH}`,
+              clientName: authorization.success.client.name,
+              redirectHost: new URL(authorization.success.redirectUri).host,
+              hiddenFields: authEntries,
+              levels: allowedLevels,
+              selectedAccess: allowedLevels.includes(effectiveAccess)
+                ? effectiveAccess
+                : selectedAccess,
+              errorMessage: approved.failure.message,
+            });
+            return HttpServerResponse.text(html, {
+              status: 400,
+              contentType: "text/html; charset=utf-8",
+              headers: PAGE_HEADERS,
+            });
+          }
+          return HttpServerResponse.redirect(approved.success, {
+            status: 303,
+            headers: redirectHeaders,
+          });
         }),
       )
       .handle("approval", ({ payload, request }) =>

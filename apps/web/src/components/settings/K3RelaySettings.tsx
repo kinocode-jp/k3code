@@ -1,15 +1,18 @@
-import type {
-  EnvironmentId,
-  K3RelayConnectionError,
-  K3RelayConnectionStatus,
-  K3RelayDevice,
-  K3RelayHostState,
-  K3RelayPairingOffer,
+import {
+  DEFAULT_K3_RELAY_URL,
+  type EnvironmentId,
+  type K3RelayConnectionError,
+  type K3RelayConnectionStatus,
+  type K3RelayDevice,
+  type K3RelayHookIngressStatus,
+  type K3RelayHostState,
+  type K3RelayPairingOffer,
 } from "@t3tools/contracts";
-import { AlertTriangleIcon, RadioTowerIcon } from "lucide-react";
+import { AlertTriangleIcon, CheckIcon, CopyIcon, RadioTowerIcon } from "lucide-react";
 import { T, useGT, Var } from "gt-react";
 import { useState } from "react";
 
+import { namedClipboardTarget, useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import {
   type K3RelayHostCall,
   useK3RelayHostActions,
@@ -30,15 +33,15 @@ type GT = ReturnType<typeof useGT>;
 function statusLabel(status: K3RelayConnectionStatus, gt: GT): string {
   switch (status) {
     case "connected":
-      return gt("Online", { $context: "relay connection status" });
+      return gt({ context: "relay connection status" })`Online`;
     case "disconnected":
-      return gt("Offline", { $context: "relay connection status" });
+      return gt({ context: "relay connection status" })`Offline`;
     case "connecting":
-      return gt("Connecting", { $context: "relay connection status" });
+      return gt({ context: "relay connection status" })`Connecting`;
     case "error":
-      return gt("Error", { $context: "relay connection status" });
+      return gt({ context: "relay connection status" })`Error`;
     case "disabled":
-      return gt("Off", { $context: "relay connection status" });
+      return gt({ context: "relay connection status" })`Off`;
   }
 }
 
@@ -54,28 +57,57 @@ const statusVariant = (status: K3RelayConnectionStatus) =>
 function errorText(error: K3RelayConnectionError, gt: GT): string {
   switch (error) {
     case "policy-disallowed":
-      return gt("A managed policy does not allow relay connections on this machine.");
+      return gt`A managed policy does not allow relay connections on this machine.`;
     case "invalid-url":
-      return gt("The relay server address is not a valid wss:// or https:// URL.");
+      return gt`The relay server address is not a valid wss:// or https:// URL.`;
     case "registration-failed":
-      return gt("The relay did not accept this machine's registration. It will try again.");
+      return gt`The relay did not accept this machine's registration. It will try again.`;
     case "unauthorized":
-      return gt("The relay no longer recognizes this machine. It will register again.");
+      return gt`The relay no longer recognizes this machine. It will register again.`;
     case "blocked":
-      return gt("The relay operator has blocked this machine.");
+      return gt`The relay operator has blocked this machine.`;
     case "network":
-      return gt("This machine can't reach the relay. It will keep trying.");
+      return gt`This machine can't reach the relay. It will keep trying.`;
     case "identity-unavailable":
-      return gt("This machine's identity key could not be loaded.");
+      return gt`This machine's identity key could not be loaded.`;
   }
 }
 
 const formatTime = (epochMs: number) =>
   new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(epochMs);
 
+/** 受け口が開かない理由。開いている、または待っているだけなら null。 */
+export function relayWebhookProblem(status: K3RelayHookIngressStatus, gt: GT): string | null {
+  switch (status) {
+    case "unsupported":
+      return gt`This relay does not accept webhooks. Its operator can turn them on with ${{ setting: "HOOK_INGRESS=1" }}.`;
+    case "transport-policy":
+      return gt`Remote access is limited to private, end-to-end encrypted transports, so webhooks through the relay stay closed.`;
+    case "off":
+    case "waiting":
+    case "open":
+      return null;
+  }
+}
+
+function relayMcpProblem(status: K3RelayHookIngressStatus, gt: GT): string | null {
+  switch (status) {
+    case "unsupported":
+      return gt`This relay does not accept external MCP connections. Its operator can turn them on with ${{ setting: "MCP_INGRESS=1" }}.`;
+    case "transport-policy":
+      return gt`Remote access is limited to private, end-to-end encrypted transports, so external MCP through the relay stays closed.`;
+    case "off":
+    case "waiting":
+    case "open":
+      return null;
+  }
+}
+
 export interface K3RelaySettingsActions {
   readonly setEnabled: (enabled: boolean) => void;
   readonly setNotifications: (notifications: boolean) => void;
+  readonly setWebhooks: (webhooks: boolean) => void;
+  readonly setMcp: (mcp: boolean) => void;
   readonly setRelayUrl: (relayUrl: string) => void;
   readonly createOffer: () => void;
   readonly cancelOffer: () => void;
@@ -105,9 +137,15 @@ export function K3RelaySettingsView({
   readonly actions: K3RelaySettingsActions;
 }) {
   const gt = useGT();
-  const [relayUrlDraft, setRelayUrlDraft] = useState(state.relayUrl);
+  const [relayUrlDraft, setRelayUrlDraft] = useState<string | null>(null);
+  const displayedRelayUrl = relayUrlDraft ?? state.relayUrl;
   const [showLink, setShowLink] = useState(false);
   const [renaming, setRenaming] = useState<{ deviceId: string; name: string } | null>(null);
+  const { copyToClipboard: copyMcpUrl, isCopied: mcpUrlCopied } = useCopyToClipboard({
+    timeout: 1500,
+    target: namedClipboardTarget("MCP URL"),
+  });
+  const mcpUrl = state.mcp ? state.mcpIngress.mcpUrl : null;
   const disabled = !canWrite || busy;
   const activeDevices = state.devices.filter((device) => device.status === "active");
   const revokedDevices = state.devices.filter((device) => device.status === "revoked");
@@ -137,7 +175,7 @@ export function K3RelaySettingsView({
                 value={renaming.name}
                 onChange={(event) => setRenaming({ ...renaming, name: event.target.value })}
                 maxLength={64}
-                aria-label={gt("Device name")}
+                aria-label={gt`Device name`}
                 autoFocus
               />
               <Button type="submit" size="xs" disabled={renaming.name.trim() === ""}>
@@ -188,7 +226,7 @@ export function K3RelaySettingsView({
                   checked={device.permissions.includes("devices:invite")}
                   disabled={disabled}
                   onCheckedChange={(checked) => actions.setInvite(device.deviceId, checked)}
-                  aria-label={gt("Let {name} introduce devices", { name: device.name })}
+                  aria-label={gt`Let ${{ name: device.name }} introduce devices`}
                 />
                 <T>Can introduce</T>
               </label>
@@ -219,14 +257,12 @@ export function K3RelaySettingsView({
     <SettingsSection
       id="k3-relay"
       // oxlint-disable-next-line t3code/no-untranslated-copy -- product name
-      title="K3 Relay"
+      title="K3 Connect"
       icon={<RadioTowerIcon aria-hidden className="size-4" />}
     >
       <SettingsRow
-        title={gt("Reach this machine through the relay")}
-        description={gt(
-          "Devices you pair connect from any network, end-to-end encrypted. The relay only passes along ciphertext it cannot read.",
-        )}
+        title={gt`Connect safely from any network`}
+        description={gt`Connect safely to K3 Code on your home PC or server from your phone or a browser anywhere. Regular actions, chats, and notifications are end-to-end encrypted and cannot be read by the relay server.`}
         status={
           <Badge variant={statusVariant(state.status)} data-testid="k3relay-status">
             {statusLabel(state.status, gt)}
@@ -237,77 +273,209 @@ export function K3RelaySettingsView({
             checked={state.enabled}
             disabled={disabled || !state.policyAllowed}
             onCheckedChange={(checked) => actions.setEnabled(checked)}
-            aria-label={gt("Turn the relay on or off")}
+            aria-label={gt`Turn K3 Connect on or off`}
           />
         }
       />
       {!state.policyAllowed ? (
         <SettingsRow
-          title={gt("Turned off by your organization")}
-          description={gt("A managed policy does not allow relay connections on this machine.")}
+          title={gt`Turned off by your organization`}
+          description={gt`A managed policy does not allow relay connections on this machine.`}
         />
       ) : null}
       {state.enabled && state.policyAllowed ? (
         <SettingsRow
-          title={gt("Notifications through the relay")}
-          description={gt(
-            "Paired phones that turn on relay notifications hear about approvals, input requests and finished or failed runs. Each notification is end-to-end encrypted to its device; the relay, Apple and Google cannot read it, and it never carries thread titles or file contents.",
-          )}
+          title={gt`Notifications through the relay`}
+          description={gt`Paired phones that turn on relay notifications hear about approvals, input requests and finished or failed runs. Each notification is end-to-end encrypted to its device; the relay, Apple and Google cannot read it, and it never carries thread titles or file contents.`}
           control={
             <Switch
               checked={state.notifications}
               disabled={disabled}
               onCheckedChange={(checked) => actions.setNotifications(checked)}
-              aria-label={gt("Turn relay notifications on or off")}
+              aria-label={gt`Turn relay notifications on or off`}
             />
           }
         />
       ) : null}
+      {state.enabled && state.policyAllowed ? (
+        <SettingsRow
+          title={gt`Webhooks through the relay`}
+          description={gt`Gives automation webhooks a public URL on the relay. Unlike connections from your devices, webhooks are not end-to-end encrypted: the relay can read what senders post, though it neither stores nor logs it. While this machine is offline, senders get 503 and retry on their own.`}
+          status={
+            state.webhooks && state.hookIngress.status === "open" ? (
+              <Badge variant="success">{gt({ context: "relay webhook status" })`Receiving`}</Badge>
+            ) : state.webhooks && state.hookIngress.status === "waiting" ? (
+              <Badge variant="outline">{gt({ context: "relay webhook status" })`Waiting`}</Badge>
+            ) : null
+          }
+          control={
+            <Switch
+              checked={state.webhooks}
+              disabled={disabled}
+              onCheckedChange={(checked) => actions.setWebhooks(checked)}
+              aria-label={gt`Turn relay webhooks on or off`}
+            />
+          }
+        />
+      ) : null}
+      {state.enabled && state.policyAllowed && relayWebhookProblem(state.hookIngress.status, gt) ? (
+        <SettingsRow
+          title={gt`Webhooks through the relay are closed`}
+          description={relayWebhookProblem(state.hookIngress.status, gt)}
+        />
+      ) : null}
+      {state.enabled && state.policyAllowed ? (
+        <SettingsRow
+          title={gt`External MCP endpoint (/mcp)`}
+          description={gt`Exposes a public HTTPS URL for external AI apps (such as Gemini Web or Claude Web). Off by default; when enabled, the relay forwards OAuth and MCP traffic over TLS without storing or logging requests or tokens.`}
+          status={
+            state.mcp && state.mcpIngress.status === "open" ? (
+              <Badge variant="success">{gt({ context: "relay mcp status" })`Open`}</Badge>
+            ) : state.mcp && state.mcpIngress.status === "waiting" ? (
+              <Badge variant="outline">{gt({ context: "relay mcp status" })`Waiting`}</Badge>
+            ) : null
+          }
+          control={
+            <Switch
+              checked={state.mcp}
+              disabled={disabled}
+              onCheckedChange={(checked) => actions.setMcp(checked)}
+              aria-label={gt`Turn external MCP endpoint on or off`}
+            />
+          }
+        />
+      ) : null}
+      {state.enabled && state.policyAllowed && relayMcpProblem(state.mcpIngress.status, gt) ? (
+        <SettingsRow
+          title={gt`External MCP through the relay is closed`}
+          description={relayMcpProblem(state.mcpIngress.status, gt)}
+        />
+      ) : null}
+      {state.enabled && state.policyAllowed && mcpUrl !== null ? (
+        <div className={ITEM_ROW_CLASSNAME}>
+          <div className={ITEM_ROW_INNER_CLASSNAME}>
+            <div className="flex min-w-0 flex-1 items-center gap-2">
+              <span className="shrink-0 text-xs text-muted-foreground">{gt`MCP URL`}</span>
+              <Input
+                readOnly
+                value={mcpUrl}
+                onFocus={(event) => event.target.select()}
+                aria-label={gt`External MCP URL`}
+                spellCheck={false}
+              />
+              <Button
+                size="icon-xs"
+                variant="outline"
+                aria-label={gt`Copy external MCP URL`}
+                onClick={() => copyMcpUrl(mcpUrl, undefined)}
+              >
+                {mcpUrlCopied ? (
+                  <CheckIcon className="size-3.5" />
+                ) : (
+                  <CopyIcon className="size-3.5" />
+                )}
+              </Button>
+            </div>
+          </div>
+        </div>
+      ) : null}
       {state.reachableWhenNetworkAccessOff && !networkAccessEnabled ? (
         <SettingsRow
-          title={gt("Network access is off")}
-          description={gt(
-            "Devices paired through the relay can still reach this machine. Revoke them below to stop that.",
-          )}
+          title={gt`Network access is off`}
+          description={gt`Devices paired through the relay can still reach this machine. Revoke them below to stop that.`}
         />
       ) : null}
       {state.policyAllowed && state.enabled && state.error !== null ? (
         <SettingsRow
-          title={gt("The relay reported a problem")}
+          title={gt`The relay reported a problem`}
           description={errorText(state.error, gt)}
         />
       ) : null}
       <SettingsRow
-        title={gt("Relay server")}
-        description={gt(
-          "Use your own relay by entering its address. Devices paired before keep using the relay they were paired with.",
-        )}
+        title={gt`Connection server`}
+        description={
+          state.relayUrl === DEFAULT_K3_RELAY_URL
+            ? gt`Kinocode Cloud (Simple · Recommended): Sign in with your Kinocode account to connect phones, PCs, and unattended servers automatically.`
+            : gt`Self-host (No account needed · Full parity): Connected to your own k3-relay server without using a Kinocode account or official servers.`
+        }
         control={
-          <form
-            className="flex w-full items-center gap-2 sm:w-80"
-            onSubmit={(event) => {
-              event.preventDefault();
-              actions.setRelayUrl(relayUrlDraft.trim());
-            }}
-          >
-            <Input
-              value={relayUrlDraft}
-              onChange={(event) => setRelayUrlDraft(event.target.value)}
-              disabled={disabled}
-              spellCheck={false}
-              aria-label={gt("Relay server address")}
-            />
+          <div className="flex flex-wrap items-center gap-2">
             <Button
-              type="submit"
               size="xs"
-              variant="outline"
-              disabled={disabled || relayUrlDraft.trim() === state.relayUrl}
+              variant={displayedRelayUrl === DEFAULT_K3_RELAY_URL ? "default" : "outline"}
+              disabled={disabled}
+              onClick={() => {
+                setRelayUrlDraft(null);
+                if (state.relayUrl !== DEFAULT_K3_RELAY_URL) {
+                  actions.setRelayUrl(DEFAULT_K3_RELAY_URL);
+                }
+              }}
             >
-              <T>Save</T>
+              <T>Kinocode Cloud</T>
             </Button>
-          </form>
+            <Button
+              size="xs"
+              variant={displayedRelayUrl !== DEFAULT_K3_RELAY_URL ? "default" : "outline"}
+              disabled={disabled}
+              onClick={() => {
+                if (displayedRelayUrl === DEFAULT_K3_RELAY_URL) {
+                  setRelayUrlDraft("wss://");
+                }
+              }}
+            >
+              <T>Self-host (k3-relay)</T>
+            </Button>
+          </div>
         }
       />
+      {displayedRelayUrl !== DEFAULT_K3_RELAY_URL ? (
+        <SettingsRow
+          title={gt`Self-host k3-relay address`}
+          description={gt`Specify the WebSocket URL of your self-hosted k3-relay instance (e.g. wss://relay.example). Devices paired before keep using the server they were paired with.`}
+          control={
+            <form
+              className="flex w-full items-center gap-2 sm:w-80"
+              onSubmit={(event) => {
+                event.preventDefault();
+                const nextUrl = displayedRelayUrl.trim();
+                setRelayUrlDraft(null);
+                actions.setRelayUrl(nextUrl);
+              }}
+            >
+              <Input
+                value={displayedRelayUrl}
+                onChange={(event) => setRelayUrlDraft(event.target.value)}
+                disabled={disabled}
+                spellCheck={false}
+                aria-label={gt`Relay server address`}
+              />
+              {relayUrlDraft !== null ? (
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="ghost"
+                  disabled={disabled}
+                  onClick={() => setRelayUrlDraft(null)}
+                >
+                  <T>Cancel</T>
+                </Button>
+              ) : null}
+              <Button
+                type="submit"
+                size="xs"
+                variant="outline"
+                disabled={
+                  disabled ||
+                  displayedRelayUrl.trim() === "" ||
+                  displayedRelayUrl.trim() === state.relayUrl
+                }
+              >
+                <T>Save</T>
+              </Button>
+            </form>
+          }
+        />
+      ) : null}
 
       {state.enabled ? (
         <div className={ITEM_ROW_CLASSNAME}>
@@ -372,7 +540,7 @@ export function K3RelaySettingsView({
                   size={148}
                   level="M"
                   marginSize={2}
-                  title={gt("Relay pairing code. Scan it with the new device")}
+                  title={gt`Relay pairing code. Scan it with the new device`}
                 />
               </div>
               <p className="text-xs text-muted-foreground">
@@ -397,7 +565,7 @@ export function K3RelaySettingsView({
                     readOnly
                     value={openOffer.link}
                     onFocus={(event) => event.target.select()}
-                    aria-label={gt("Relay pairing link")}
+                    aria-label={gt`Relay pairing link`}
                     spellCheck={false}
                   />
                 </div>
@@ -484,8 +652,8 @@ export function K3RelaySettings({
   const [offer, setOffer] = useState<K3RelayPairingOffer | null>(null);
   if (state === null) {
     return error === null ? null : (
-      <SettingsSection id="k3-relay" title={gt("Relay")}>
-        <SettingsRow title={gt("Could not load the relay settings")} description={error} />
+      <SettingsSection id="k3-relay" title={gt`Relay`}>
+        <SettingsRow title={gt`Could not load the relay settings`} description={error} />
       </SettingsSection>
     );
   }
@@ -509,16 +677,18 @@ export function K3RelaySettings({
         .finally(() => setBusy(false));
     };
   const actions = {
-    setEnabled: run(gt("Could not change the relay"), host.setEnabled),
-    setNotifications: run(gt("Could not change relay notifications"), host.setNotifications),
-    setRelayUrl: run(gt("Could not save the relay address"), host.setRelayUrl),
-    createOffer: run(gt("Could not create a pairing code"), host.createOffer, setOffer),
-    cancelOffer: run(gt("Could not cancel pairing"), host.cancelOffer, () => setOffer(null)),
-    approve: run(gt("Could not approve the device"), host.approve),
-    reject: run(gt("Could not reject the device"), host.reject),
-    revoke: run(gt("Could not revoke the device"), host.revoke),
-    rename: run(gt("Could not rename the device"), host.rename),
-    setInvite: run(gt("Could not change what the device may do"), host.setInvite),
+    setEnabled: run(gt`Could not change the relay`, host.setEnabled),
+    setNotifications: run(gt`Could not change relay notifications`, host.setNotifications),
+    setWebhooks: run(gt`Could not change relay webhooks`, host.setWebhooks),
+    setMcp: run(gt`Could not change external MCP endpoint`, host.setMcp),
+    setRelayUrl: run(gt`Could not save the relay address`, host.setRelayUrl),
+    createOffer: run(gt`Could not create a pairing code`, host.createOffer, setOffer),
+    cancelOffer: run(gt`Could not cancel pairing`, host.cancelOffer, () => setOffer(null)),
+    approve: run(gt`Could not approve the device`, host.approve),
+    reject: run(gt`Could not reject the device`, host.reject),
+    revoke: run(gt`Could not revoke the device`, host.revoke),
+    rename: run(gt`Could not rename the device`, host.rename),
+    setInvite: run(gt`Could not change what the device may do`, host.setInvite),
   } satisfies K3RelaySettingsActions;
   return (
     <K3RelaySettingsView

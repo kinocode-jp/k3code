@@ -769,7 +769,10 @@ const googleSiteVerification = import.meta.env.PUBLIC_GOOGLE_SITE_VERIFICATION?.
       height: 34px;
       padding: 0 8px;
     }
+  }
 
+  /* No room beside Docs and Download; the footer still links GitHub. */
+  @media (max-width: 600px) {
     .nav-stars {
       height: 34px;
       gap: 6px;

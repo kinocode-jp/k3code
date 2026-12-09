@@ -15,6 +15,7 @@ import {
   ThreadId,
   TurnItemId,
 } from "@t3tools/contracts";
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -58,7 +59,7 @@ const dependencies = (afterDays: number) =>
     ServerSettings.ServerSettingsService.layerTest({
       storageCleanup: { threadHistoryAfterDays: afterDays <= 0 ? null : afterDays },
     }),
-  );
+  ).pipe(Layer.provide(NodeCrypto.layer));
 const layerTest = (afterDays: number) =>
   ThreadHistoryTrim.layer.pipe(Layer.provideMerge(dependencies(afterDays)));
 
@@ -1661,7 +1662,7 @@ const dependenciesWhoseSettingsChange = Layer.mergeAll(
   EventSink.layer.pipe(Layer.provide(stores)),
   IdAllocator.layer,
   publishingSettings,
-);
+).pipe(Layer.provide(NodeCrypto.layer));
 
 it.layer(dependenciesWhoseSettingsChange)("ThreadHistoryTrim turned on while running", (it) => {
   it.effect("runs one pass five minutes after the setting goes from off to on", () =>

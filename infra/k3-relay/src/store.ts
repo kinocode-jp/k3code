@@ -77,6 +77,16 @@ CREATE TABLE IF NOT EXISTS push_targets (
   last_used_day INTEGER NOT NULL,
   PRIMARY KEY (host_id, device_id)
 ) STRICT;
+CREATE TABLE IF NOT EXISTS host_requests (
+  request_id TEXT PRIMARY KEY,
+  owner_id TEXT NOT NULL,
+  host_id TEXT NOT NULL,
+  hk BLOB NOT NULL,
+  status TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL,
+  decided_at INTEGER
+) STRICT;
 `;
 
 export const SCHEMA_HASH = NodeCrypto.createHash("sha256").update(SCHEMA_SQL).digest("hex");
@@ -104,6 +114,25 @@ export interface PushTargetRow {
   readonly lastUsedDay: number;
 }
 
+export type HostRequestStatus =
+  | "pending"
+  | "approved"
+  | "rejected"
+  | "expired"
+  | "cancelled"
+  | "linked";
+
+export interface HostRequestRow {
+  readonly requestId: string;
+  readonly ownerId: string;
+  readonly hostId: string;
+  readonly hk: Buffer;
+  readonly status: HostRequestStatus;
+  readonly createdAt: number;
+  readonly expiresAt: number;
+  readonly decidedAt: number | null;
+}
+
 export interface PurgeResult {
   readonly hosts: number;
   readonly grants: number;
@@ -112,6 +141,7 @@ export interface PurgeResult {
   readonly usage: number;
   readonly accountHosts: number;
   readonly pushTargets: number;
+  readonly hostRequests: number;
 }
 
 type Row = Record<string, NodeSqlite.SQLOutputValue>;
@@ -180,6 +210,32 @@ export class RelayStore {
     return Number(
       this.#stmt("SELECT COUNT(*) AS n FROM grants WHERE host_id = ?").get(hostId)?.n ?? 0,
     );
+  }
+
+  // 期限切れや取り消し済みの行は保存期間（30 日）のあいだ残る。それを上限に数えると、ゲストの
+  // リンクのような短い grant が枠をふさぎ、本物の端末の登録まで断ってしまう。
+  liveGrantCount(hostId: string, now: number): number {
+    return Number(
+      this.#stmt(
+        `SELECT COUNT(*) AS n FROM grants g
+         WHERE g.host_id = ? AND g.expires_at > ?
+           AND NOT EXISTS (
+             SELECT 1 FROM revocations r
+             WHERE r.host_id = g.host_id AND r.device_id = g.device_id
+               AND r.revoked_at >= g.issued_at)`,
+      ).get(hostId, now)?.n ?? 0,
+    );
+  }
+
+  /** 行の総数の上限に達したホストだけ、保存期間を待たずに期限切れ・取り消し済みの行を消す。 */
+  deleteDeadGrants(hostId: string, now: number): void {
+    this.#stmt(
+      `DELETE FROM grants
+       WHERE host_id = ? AND (expires_at <= ? OR EXISTS (
+         SELECT 1 FROM revocations r
+         WHERE r.host_id = grants.host_id AND r.device_id = grants.device_id
+           AND r.revoked_at >= grants.issued_at))`,
+    ).run(hostId, now);
   }
 
   hasGrant(hostId: string, deviceId: string): boolean {
@@ -307,12 +363,154 @@ export class RelayStore {
   deleteAccount(accountId: string): boolean {
     let existed = false;
     this.transaction(() => {
+      this.#stmt("DELETE FROM host_requests WHERE owner_id = ?").run(accountId);
       this.#stmt("DELETE FROM account_hosts WHERE owner_id = ?").run(accountId);
       this.#stmt("DELETE FROM identities WHERE owner_id = ?").run(accountId);
       existed =
         Number(this.#stmt("DELETE FROM accounts WHERE owner_id = ?").run(accountId).changes) > 0;
     });
     return existed;
+  }
+
+  createHostRequest(row: HostRequestRow): void {
+    this.#stmt(
+      `INSERT INTO host_requests
+         (request_id, owner_id, host_id, hk, status, created_at, expires_at, decided_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(
+      row.requestId,
+      row.ownerId,
+      row.hostId,
+      row.hk,
+      row.status,
+      row.createdAt,
+      row.expiresAt,
+      row.decidedAt,
+    );
+  }
+
+  getHostRequest(requestId: string): HostRequestRow | undefined {
+    const row = this.#stmt(
+      `SELECT request_id, owner_id, host_id, hk, status, created_at, expires_at, decided_at
+       FROM host_requests WHERE request_id = ?`,
+    ).get(requestId) as Row | undefined;
+    return row ? toHostRequestRow(row) : undefined;
+  }
+
+  listHostRequestsForOwner(ownerId: string, now: number): HostRequestRow[] {
+    this.#stmt(
+      `UPDATE host_requests SET status = 'expired'
+       WHERE owner_id = ? AND status IN ('pending', 'approved') AND expires_at <= ?`,
+    ).run(ownerId, now);
+    return this.#stmt(
+      `SELECT request_id, owner_id, host_id, hk, status, created_at, expires_at, decided_at
+       FROM host_requests WHERE owner_id = ? ORDER BY created_at DESC LIMIT 50`,
+    )
+      .all(ownerId)
+      .map((row) => toHostRequestRow(row as Row));
+  }
+
+  countPendingHostRequests(ownerId: string, now: number): number {
+    return Number(
+      this.#stmt(
+        "SELECT COUNT(*) AS n FROM host_requests WHERE owner_id = ? AND status = 'pending' AND expires_at > ?",
+      ).get(ownerId, now)?.n ?? 0,
+    );
+  }
+
+  decideHostRequest(
+    requestId: string,
+    ownerId: string,
+    expectedHk: Buffer | null,
+    decision: "approved" | "rejected",
+    now: number,
+  ): HostRequestRow | undefined {
+    const row = this.getHostRequest(requestId);
+    if (!row || row.ownerId !== ownerId || row.expiresAt <= now) return undefined;
+    if (expectedHk !== null && !row.hk.equals(expectedHk)) return undefined;
+    const result = this.#stmt(
+      `UPDATE host_requests
+       SET status = ?, decided_at = ?
+       WHERE request_id = ? AND owner_id = ? AND status = 'pending' AND expires_at > ?`,
+    ).run(decision, now, requestId, ownerId, now);
+    if (Number(result.changes) === 0) return undefined;
+    return this.getHostRequest(requestId);
+  }
+
+  claimApprovedHostRequest(
+    requestId: string,
+    hostId: string,
+    hk: Buffer,
+    now: number,
+    maxHosts: number,
+  ):
+    | { readonly outcome: "claimed"; readonly row: HostRequestRow }
+    | { readonly outcome: "limit" | "not-approved" | "expired" | "not-found" } {
+    let outcome:
+      | { readonly outcome: "claimed"; readonly row: HostRequestRow }
+      | { readonly outcome: "limit" | "not-approved" | "expired" | "not-found" } = {
+      outcome: "not-found",
+    };
+    this.transaction(() => {
+      const row = this.getHostRequest(requestId);
+      if (!row || row.hostId !== hostId || !row.hk.equals(hk)) {
+        outcome = { outcome: "not-found" };
+        return;
+      }
+      if (row.expiresAt <= now) {
+        if (row.status === "pending" || row.status === "approved") {
+          this.#stmt("UPDATE host_requests SET status = 'expired' WHERE request_id = ?").run(
+            requestId,
+          );
+        }
+        outcome = { outcome: "expired" };
+        return;
+      }
+      if (row.status !== "approved") {
+        outcome = { outcome: "not-approved" };
+        return;
+      }
+      if (!this.accountExists(row.ownerId)) {
+        outcome = { outcome: "not-found" };
+        return;
+      }
+      if (
+        !this.accountHasHost(row.ownerId, hostId) &&
+        this.accountHostCount(row.ownerId) >= maxHosts
+      ) {
+        outcome = { outcome: "limit" };
+        return;
+      }
+      const updated = this.#stmt(
+        `UPDATE host_requests
+         SET status = 'linked', decided_at = COALESCE(decided_at, ?)
+         WHERE request_id = ? AND status = 'approved'`,
+      ).run(now, requestId);
+      if (Number(updated.changes) === 0) {
+        outcome = { outcome: "not-approved" };
+        return;
+      }
+      this.addAccountHost(row.ownerId, hostId, Math.floor(now / DAY_MS));
+      const next = this.getHostRequest(requestId);
+      outcome = next ? { outcome: "claimed", row: next } : { outcome: "not-found" };
+    });
+    return outcome;
+  }
+
+  cancelHostRequest(
+    requestId: string,
+    hostId: string,
+    hk: Buffer,
+    now: number,
+  ): HostRequestRow | undefined {
+    const row = this.getHostRequest(requestId);
+    if (!row || row.hostId !== hostId || !row.hk.equals(hk)) return undefined;
+    this.#stmt(
+      `UPDATE host_requests
+       SET status = 'cancelled', decided_at = ?
+       WHERE request_id = ? AND status IN ('pending', 'approved') AND expires_at > ?`,
+    ).run(now, requestId, now);
+    return this.getHostRequest(requestId);
   }
 
   accountHostIds(accountId: string): string[] {
@@ -481,6 +679,7 @@ export class RelayStore {
       usage: 0,
       accountHosts: 0,
       pushTargets: 0,
+      hostRequests: 0,
     };
     this.transaction(() => {
       const idleBefore = Math.floor(now / DAY_MS) - retention.hostIdleDays;
@@ -525,7 +724,22 @@ export class RelayStore {
           Math.floor(now / DAY_MS) - retention.pushTargetIdleDays,
         ),
       );
-      result = { hosts, grants, revocations, invites, usage, accountHosts, pushTargets };
+      const hostRequests = count(
+        this.#stmt(
+          `DELETE FROM host_requests
+           WHERE expires_at < ? OR (status IN ('rejected', 'cancelled', 'linked') AND COALESCE(decided_at, created_at) < ?)`,
+        ).run(now - DAY_MS, now - DAY_MS),
+      );
+      result = {
+        hosts,
+        grants,
+        revocations,
+        invites,
+        usage,
+        accountHosts,
+        pushTargets,
+        hostRequests,
+      };
     });
     return result;
   }
@@ -557,4 +771,17 @@ export function verifySnapshot(path: string): SnapshotInfo {
 export function monthKey(timestamp: number): string {
   const date = new Date(timestamp);
   return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, "0")}`;
+}
+
+function toHostRequestRow(row: Row): HostRequestRow {
+  return {
+    requestId: String(row.request_id),
+    ownerId: String(row.owner_id),
+    hostId: String(row.host_id),
+    hk: Buffer.from(row.hk as Uint8Array),
+    status: String(row.status) as HostRequestStatus,
+    createdAt: Number(row.created_at),
+    expiresAt: Number(row.expires_at),
+    decidedAt: row.decided_at === null ? null : Number(row.decided_at),
+  };
 }

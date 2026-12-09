@@ -5,7 +5,7 @@ import {
   readAllOlderSettledThreads,
   settledShelfTargets,
 } from "@t3tools/client-runtime/state/threads";
-import { msg } from "gt-react-native";
+import { msg, plural, part } from "gt-react-native";
 import { useLayoutEffect, useRef, useState } from "react";
 
 import * as Dialog from "../../components/ui/Dialog";
@@ -111,15 +111,14 @@ export function useSettledShelfBulkActions(input: {
     let failed = 0;
     for (const thread of latestTargets.threads) {
       if (!confirmed.has(scopedThreadKey(thread.environmentId, thread.id))) continue;
-      if (!(await executeAction(action, thread, undefined, undefined, true))) failed += 1;
+      if (!(await executeAction(action, thread, undefined, undefined, undefined, true)))
+        failed += 1;
     }
     if (failed > 0) {
       Dialog.alert(
         actionFailureTitle(action),
         m(
-          msg("{count, plural, one {{count} thread failed.} other {{count} threads failed.}}", {
-            count: failed,
-          }),
+          msg`${plural({ count: failed }, { one: part`${{ count: failed }} thread failed.`, other: part`${{ count: failed }} threads failed.` })}`,
         ),
       );
     }
@@ -152,16 +151,10 @@ export function useSettledShelfBulkActions(input: {
       title:
         action === "archive"
           ? m(
-              msg(
-                "{count, plural, one {Archive {count} settled thread?} other {Archive {count} settled threads?}}",
-                { count },
-              ),
+              msg`${plural({ count }, { one: part`Archive ${{ count }} settled thread?`, other: part`Archive ${{ count }} settled threads?` })}`,
             )
           : m(
-              msg(
-                "{count, plural, one {Delete {count} settled thread?} other {Delete {count} settled threads?}}",
-                { count },
-              ),
+              msg`${plural({ count }, { one: part`Delete ${{ count }} settled thread?`, other: part`Delete ${{ count }} settled threads?` })}`,
             ),
       message: [
         action === "archive"
@@ -171,8 +164,8 @@ export function useSettledShelfBulkActions(input: {
       ].join("\n"),
       confirmText:
         action === "archive"
-          ? m(msg("Archive", { $context: "verb, thread action" }))
-          : m(msg("Delete", { $context: "verb, confirms deleting a thread" })),
+          ? m(msg({ context: "verb, thread action" })`Archive`)
+          : m(msg({ context: "verb, confirms deleting a thread" })`Delete`),
       destructive: action === "delete",
       onConfirm: () => {
         if (running.current) return;

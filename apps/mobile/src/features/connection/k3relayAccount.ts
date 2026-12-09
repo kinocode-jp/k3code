@@ -1,5 +1,6 @@
 import {
   type K3RelayAccountHost,
+  type K3RelayAccountHostRequest,
   type K3RelayAccountPendingSignIn,
   type K3RelayAccountScreenEvent,
   type K3RelayAccountScreenState,
@@ -34,10 +35,20 @@ export const k3relayAccountScreenAtom: Atom.Writable<MobileK3RelayAccountScreen>
   >(DEFAULT_K3_RELAY_URL),
 ).pipe(Atom.withLabel("k3relay-account-screen"), Atom.keepAlive);
 
+export const k3relayHostRequestsAtom = Atom.make<ReadonlyArray<K3RelayAccountHostRequest>>([]).pipe(
+  Atom.withLabel("k3relay-host-requests"),
+  Atom.keepAlive,
+);
+
 export const dispatchK3RelayAccount = (
   registry: AtomRegistry.AtomRegistry,
   event: MobileK3RelayAccountEvent,
-) => registry.update(k3relayAccountScreenAtom, (state) => reduceK3RelayAccountScreen(state, event));
+) => {
+  registry.update(k3relayAccountScreenAtom, (state) => reduceK3RelayAccountScreen(state, event));
+  if (registry.get(k3relayAccountScreenAtom).kind !== "signed-in") {
+    registry.set(k3relayHostRequestsAtom, []);
+  }
+};
 
 /**
  * A `k3relay://account/callback` that reached the app as a link rather than through the auth

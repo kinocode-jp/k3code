@@ -1,5 +1,5 @@
 import { mFallback, msg } from "gt-i18n";
-import type { MFunctionType } from "gt-i18n/types";
+import type { M } from "gt-i18n";
 import type { OrchestrationV2TurnItem } from "@t3tools/contracts";
 
 export type ComputerUseRequestItem = Extract<
@@ -20,7 +20,7 @@ export type ComputerUseRequestDisplay =
 export function computerUseRequestDisplay(
   item: Pick<ComputerUseRequestItem, "computerUseStatus" | "failure">,
   visibility: "local" | "inherited" | "synthetic",
-  resolve: MFunctionType = mFallback,
+  resolve: M = mFallback,
 ): ComputerUseRequestDisplay {
   switch (item.computerUseStatus) {
     case "pending":
@@ -46,10 +46,7 @@ export function computerUseRequestDisplay(
   }
 }
 
-export function computerUseRequestFailureMessage(
-  failure: unknown,
-  resolve: MFunctionType = mFallback,
-): string {
+export function computerUseRequestFailureMessage(failure: unknown, resolve: M = mFallback): string {
   return typeof failure === "object" &&
     failure !== null &&
     "_tag" in failure &&

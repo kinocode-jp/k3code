@@ -17,6 +17,7 @@ import * as SecureStore from "expo-secure-store";
 import { Platform } from "react-native";
 
 import * as MobilePreferences from "../../persistence/mobile-preferences";
+import { setRelayActivityWidgetEnabled } from "../../widgets/publishAgentActivityWidget";
 import { supportsAgentAwarenessPush } from "./capabilities";
 import { resolveApsEnvironment } from "./registrationPayload";
 
@@ -35,6 +36,7 @@ const keychainOptions = {
 interface AndroidRelayNotify {
   setRelayNotifyKey?(name: string, value: string, scheme: string): void;
   removeRelayNotifyKey?(name: string): void;
+  setRelayActivityEnabled?(enabled: boolean): void;
 }
 
 const androidNative =
@@ -74,6 +76,39 @@ const vault: NotificationSecretVault = {
     }),
 };
 
+/**
+ * Android 12 以前は X25519 が無く、封筒を開けない（届くたびに汎用の通知が鳴ってしまう）。
+ * そこでは作業状況を使えないものとし、ホストにも望まない。
+ */
+export function supportsK3RelayActivity(): boolean {
+  return (
+    Platform.OS !== "android" || (typeof Platform.Version === "number" && Platform.Version >= 33)
+  );
+}
+
+/** 端末で作業状況を望んでいるか。前の版の設定に無ければオン。 */
+export function wantsK3RelayActivity(
+  choice: MobilePreferences.K3RelayNotificationPreferences,
+): boolean {
+  return choice.enabled && choice.activity !== false && supportsK3RelayActivity();
+}
+
+/**
+ * 作業状況の設定を、Android の受信サービスと iOS の通知サービス拡張にも伝える。ホストは次に
+ * つながるまで変更を知らないので、オフのときは残ったカードやウィジェットの行を消し、届いても出さない。
+ */
+export function applyK3RelayActivityPreference(
+  choice: MobilePreferences.K3RelayNotificationPreferences,
+): void {
+  const enabled = wantsK3RelayActivity(choice);
+  androidNative?.setRelayActivityEnabled?.(enabled);
+  if (Platform.OS === "ios") {
+    setRelayActivityWidgetEnabled(enabled).catch((error: unknown) => {
+      console.warn("Could not update agent activity widget", error);
+    });
+  }
+}
+
 /** One store for the app: the relay broker registers with it, and taps open envelopes with it. */
 export const mobileNotificationKeyStore = makeNotificationKeyStore(vault);
 
@@ -83,6 +118,7 @@ export const DEFAULT_K3_RELAY_NOTIFICATIONS: MobilePreferences.K3RelayNotificati
   input: true,
   completed: true,
   failed: true,
+  activity: true,
 };
 
 const pushPlatform = () =>
@@ -115,6 +151,7 @@ const layerSource = Layer.effect(
         const choice =
           (stored as MobilePreferences.Preferences).k3relayNotifications ??
           DEFAULT_K3_RELAY_NOTIFICATIONS;
+        applyK3RelayActivityPreference(choice);
         if (!choice.enabled) return null;
         const token = yield* devicePushToken;
         return {
@@ -123,6 +160,7 @@ const layerSource = Layer.effect(
             input: choice.input,
             completed: choice.completed,
             failed: choice.failed,
+            activity: wantsK3RelayActivity(choice),
           },
           quietCompletionProjects: (stored as MobilePreferences.Preferences).quietBotProjects ?? [],
           push: token === null ? null : { platform: pushPlatform(), token },

@@ -28,6 +28,39 @@ import {
 } from "./crypto.ts";
 import { createAlertNotifier } from "./alerts.ts";
 import { FairScheduler } from "./fair.ts";
+import {
+  ByteWindow,
+  HOOK_FRAME_HEADER_MAX_BYTES,
+  HOOK_METHODS,
+  HOOK_PATH,
+  HOOK_RESPONSE_BODY_MAX_BYTES,
+  HOOK_SALT_BYTES,
+  HookRegistry,
+  KeyedSlots,
+  encodeHookFrame,
+  forwardedHookHeaders,
+  hookIngressKey,
+  hookUrlKey,
+  parseHookResponse,
+  type HookResponseHeader,
+  type HookResult,
+} from "./hooks.ts";
+import {
+  MCP_FRAME_HEADER_MAX_BYTES,
+  MCP_FRAME_RESPONSE_CHUNK,
+  MCP_FRAME_RESPONSE_END,
+  MCP_FRAME_RESPONSE_HEAD,
+  MCP_METHODS,
+  MCP_RESPONSE_CHUNK_MAX_BYTES,
+  MCP_SALT_BYTES,
+  encodeMcpRequestFrame,
+  mcpIngressKey,
+  parseMcpIngressRoute,
+  parseMcpResponseChunkFrame,
+  parseMcpResponseHeadFrame,
+  type McpResult,
+  type ParsedMcpIngressRoute,
+} from "./mcp.ts";
 import { SelfPing } from "./keepalive.ts";
 import { ExpiringSet, PreAuthLimiter, SlidingWindow, ipKey } from "./limits.ts";
 import { Metrics, type DisconnectReason } from "./metrics.ts";
@@ -62,6 +95,9 @@ const ACCOUNT_API_PATHS: Readonly<Record<string, ReadonlyArray<string>>> = {
   "/v1/account/hosts/add": [],
   "/v1/account/hosts/remove": ["hostId"],
   "/v1/account/hosts/token": ["hostId", "dalg", "dk", "dsig"],
+  "/v1/account/host-requests": [],
+  "/v1/account/host-requests/approve": ["requestId", "hk"],
+  "/v1/account/host-requests/reject": ["requestId"],
   "/v1/account/delete": [],
 };
 const CLIENT_NONCE = /^[A-Za-z0-9_-]{16,64}$/u;
@@ -140,6 +176,55 @@ interface Session {
   setupTimer: NodeJS.Timeout | null;
   lifetimeTimer: NodeJS.Timeout | null;
 }
+
+/** Webhook の 1 回の配達。本文を持つのは、ホストの data が張られて渡すまでの間だけ。 */
+interface HookSession {
+  readonly id: string;
+  readonly hostId: string;
+  readonly token: Buffer;
+  tokenSpent: boolean;
+  readonly tokenExpiresAt: number;
+  readonly frame: Buffer;
+  ws: WebSocket | null;
+  ended: boolean;
+  settle: (outcome: HookDelivery) => void;
+}
+
+/** 時間切れがこの回数続いたホストは、同時数を 1 にする。正しく返せば戻す。 */
+const HOOK_SLOW_STRIKES = 2;
+/** 時間切れの記録を忘れるまでの時間。返事のないまま送られなくなったホストを、いつまでも抑えない。 */
+const HOOK_SLOW_FORGET_MS = 10 * MINUTE_MS;
+
+type HookBodyRead =
+  | { readonly kind: "ok"; readonly size: number; readonly body: Buffer }
+  | { readonly kind: "too-large" | "over-budget" | "slow" | "aborted"; readonly size: number };
+
+type HookDelivery =
+  | { readonly kind: "answer"; readonly header: HookResponseHeader; readonly body: Buffer }
+  | { readonly kind: "offline" | "timeout" | "error" | "gone" };
+
+/** 外部 MCP（`/mcp` + OAuth）の 1 回のやり取り。ヘッダーと本文チャンクを順次流す。 */
+interface McpSession {
+  readonly id: string;
+  readonly hostId: string;
+  readonly key: string;
+  readonly token: Buffer;
+  tokenSpent: boolean;
+  readonly tokenExpiresAt: number;
+  readonly frame: Buffer;
+  ws: WebSocket | null;
+  ended: boolean;
+  headSent: boolean;
+  draining: boolean;
+  bytesOut: number;
+  touchIdle: () => void;
+  onFrame: (ws: WebSocket, frame: Buffer) => void;
+  settle: (outcome: McpDelivery) => void;
+}
+
+type McpDelivery =
+  | { readonly kind: "delivered"; readonly bytesOut: number }
+  | { readonly kind: "offline" | "timeout" | "error" | "gone"; readonly bytesOut: number };
 
 interface PairingState {
   expiresAt: number;
@@ -265,6 +350,34 @@ class RelayServer implements Relay {
   readonly #pushPerDevice: SlidingWindow;
   readonly #pushRegistrations: SlidingWindow;
   readonly #pushNonces: ExpiringSet;
+  readonly #hooks = new HookRegistry();
+  readonly #hookSessions = new Map<string, HookSession>();
+  readonly #hookSlots: KeyedSlots;
+  readonly #hookHostSlots: KeyedSlots;
+  readonly #hookIpSlots: KeyedSlots;
+  readonly #hookPerUrl: SlidingWindow;
+  readonly #hookPerKey: SlidingWindow;
+  readonly #hookOverall: SlidingWindow;
+  readonly #hookHostBytes: ByteWindow;
+  readonly #hookOverallBytes: ByteWindow;
+  readonly #hookIpBytes: ByteWindow;
+  readonly #hookPerIp: SlidingWindow;
+  readonly #hookMisses: SlidingWindow;
+  /** ホストごとの、続けて時間切れになった回数と、最後の時刻。 */
+  readonly #hookStrikes = new Map<string, { count: number; at: number }>();
+  readonly #mcp = new HookRegistry();
+  readonly #mcpSessions = new Map<string, McpSession>();
+  readonly #mcpSlots: KeyedSlots;
+  readonly #mcpHostSlots: KeyedSlots;
+  readonly #mcpIpSlots: KeyedSlots;
+  readonly #mcpPerKey: SlidingWindow;
+  readonly #mcpOverall: SlidingWindow;
+  readonly #mcpHostBytes: ByteWindow;
+  readonly #mcpOverallBytes: ByteWindow;
+  readonly #mcpIpBytes: ByteWindow;
+  readonly #mcpPerIp: SlidingWindow;
+  readonly #mcpMisses: SlidingWindow;
+  readonly #mcpStrikes = new Map<string, { count: number; at: number }>();
   #closing = false;
 
   constructor(options: RelayOptions) {
@@ -380,6 +493,27 @@ class RelayServer implements Relay {
       now,
     );
     this.#pushNonces = new ExpiringSet(now);
+    this.#hookSlots = new KeyedSlots(config.hookMaxConcurrent);
+    this.#hookHostSlots = new KeyedSlots(config.hookMaxConcurrentPerHost);
+    this.#hookIpSlots = new KeyedSlots(config.hookMaxConcurrentPerIp);
+    this.#hookPerUrl = new SlidingWindow(MINUTE_MS, config.hookPerMinutePerUrl, now);
+    this.#hookPerKey = new SlidingWindow(MINUTE_MS, config.hookPerMinutePerKey, now);
+    this.#hookOverall = new SlidingWindow(MINUTE_MS, config.hookPerMinute, now);
+    this.#hookHostBytes = new ByteWindow(MINUTE_MS, config.hookBytesPerMinutePerHost, now);
+    this.#hookOverallBytes = new ByteWindow(MINUTE_MS, config.hookBytesPerMinute, now);
+    this.#hookIpBytes = new ByteWindow(MINUTE_MS, config.hookBytesPerMinutePerIp, now);
+    this.#hookPerIp = new SlidingWindow(MINUTE_MS, config.hookPerMinutePerIp, now);
+    this.#hookMisses = new SlidingWindow(MINUTE_MS, config.hookMissesPerMinutePerIp, now);
+    this.#mcpSlots = new KeyedSlots(config.mcpMaxConcurrent);
+    this.#mcpHostSlots = new KeyedSlots(config.mcpMaxConcurrentPerHost);
+    this.#mcpIpSlots = new KeyedSlots(config.mcpMaxConcurrentPerIp);
+    this.#mcpPerKey = new SlidingWindow(MINUTE_MS, config.mcpPerMinutePerKey, now);
+    this.#mcpOverall = new SlidingWindow(MINUTE_MS, config.mcpPerMinute, now);
+    this.#mcpHostBytes = new ByteWindow(MINUTE_MS, config.mcpBytesPerMinutePerHost, now);
+    this.#mcpOverallBytes = new ByteWindow(MINUTE_MS, config.mcpBytesPerMinute, now);
+    this.#mcpIpBytes = new ByteWindow(MINUTE_MS, config.mcpBytesPerMinutePerIp, now);
+    this.#mcpPerIp = new SlidingWindow(MINUTE_MS, config.mcpPerMinutePerIp, now);
+    this.#mcpMisses = new SlidingWindow(MINUTE_MS, config.mcpMissesPerMinutePerIp, now);
 
     this.#wss = new WebSocketServer({
       noServer: true,
@@ -447,6 +581,10 @@ class RelayServer implements Relay {
     for (const session of this.#sessions.values()) {
       this.#endSession(session, "shutdown", 1001, "shutdown");
     }
+    for (const session of this.#hookSessions.values()) session.settle({ kind: "offline" });
+    for (const session of this.#mcpSessions.values()) {
+      session.settle({ kind: "offline", bytesOut: session.bytesOut });
+    }
     for (const ws of this.#webSockets) ws.close(1001, "shutdown");
     const closed = new Promise<void>((resolve) => this.#http.close(() => resolve()));
     this.#http.closeIdleConnections();
@@ -474,6 +612,8 @@ class RelayServer implements Relay {
   }
 
   #cutOff(hostId: string): void {
+    this.#closeHooks(hostId, true);
+    this.#closeMcp(hostId, true);
     for (const session of this.#hostSessions.get(hostId) ?? []) {
       this.#endSession(session, "blocked", CLOSE.blocked, "blocked");
     }
@@ -535,6 +675,28 @@ class RelayServer implements Relay {
     this.#pushPerDevice.sweep();
     this.#pushRegistrations.sweep();
     this.#pushNonces.sweep();
+    this.#hookPerUrl.sweep();
+    this.#hookPerKey.sweep();
+    this.#hookOverall.sweep();
+    this.#hookHostBytes.sweep();
+    this.#hookOverallBytes.sweep();
+    this.#hookIpBytes.sweep();
+    this.#hookPerIp.sweep();
+    this.#hookMisses.sweep();
+    this.#mcpPerKey.sweep();
+    this.#mcpOverall.sweep();
+    this.#mcpHostBytes.sweep();
+    this.#mcpOverallBytes.sweep();
+    this.#mcpIpBytes.sweep();
+    this.#mcpPerIp.sweep();
+    this.#mcpMisses.sweep();
+    const strikeCutoff = this.#now() - HOOK_SLOW_FORGET_MS;
+    for (const [hostId, strike] of this.#hookStrikes) {
+      if (strike.at <= strikeCutoff) this.#hookStrikes.delete(hostId);
+    }
+    for (const [hostId, strike] of this.#mcpStrikes) {
+      if (strike.at <= strikeCutoff) this.#mcpStrikes.delete(hostId);
+    }
     const now = this.#now();
     for (const [hostId, state] of this.#pairing) {
       state.attempts = state.attempts.filter((at) => at > now - HOUR_MS);
@@ -661,6 +823,15 @@ class RelayServer implements Relay {
     }
 
     const key = this.#clientKey(req);
+    if (path.startsWith("/h/") && this.#config.hookIngress) {
+      await this.#hookIngress(req, res, method, path, key);
+      return;
+    }
+    const mcpRoute = this.#config.mcpIngress ? parseMcpIngressRoute(path) : null;
+    if (mcpRoute !== null) {
+      await this.#mcpIngress(req, res, method, mcpRoute, key);
+      return;
+    }
     if (method === "POST" && path === "/v1/hosts") {
       this.#admitRequest(key);
       await this.#register(req, res, key);
@@ -693,6 +864,650 @@ class RelayServer implements Relay {
       return;
     }
     throw new HttpError(404, JSON.stringify({ error: "not-found" }));
+  }
+
+  /**
+   * Webhook の受け口（docs/WEBHOOKS.md）。全体・鍵ごと・URL ごとの枠は、鍵が見つかったときだけ
+   * 数える（でたらめな鍵で、ほかのホストの枠を使い切らせない）。見つからない要求は IP ごとの
+   * 別の枠で数える。パス、トークン、本文、ヘッダー、hostId、IP は、ログにも指標にも出さない。
+   */
+  async #hookIngress(
+    req: NodeHttp.IncomingMessage,
+    res: NodeHttp.ServerResponse,
+    method: string,
+    path: string,
+    clientKey: string,
+  ): Promise<void> {
+    const config = this.#config;
+    const declared = Number(req.headers["content-length"] ?? "0");
+    // 本文を読まずに返すときは接続を閉じる。閉じないと Node が残りの本文を読み捨てに行く。
+    let unread = declared !== 0 || req.headers["transfer-encoding"] !== undefined;
+    const reply = (
+      result: HookResult,
+      status: number,
+      error: string,
+      headers: Readonly<Record<string, string>> = {},
+    ) => {
+      this.metrics.recordHook(result);
+      res.writeHead(status, {
+        "Content-Type": "application/json",
+        "Cache-Control": "no-store",
+        "X-Content-Type-Options": "nosniff",
+        ...(unread ? { Connection: "close" } : {}),
+        ...headers,
+      });
+      res.end(JSON.stringify({ error }));
+    };
+    const limited = () => {
+      this.metrics.rejections += 1;
+      reply("rate-limited", 429, "rate-limited", { "Retry-After": "60" });
+    };
+    const busy = () => {
+      this.metrics.rejections += 1;
+      reply("busy", 503, "busy", { "Retry-After": "5" });
+    };
+    const match = HOOK_PATH.exec(path);
+    const [, key = "", rawHookId = "", rawToken = ""] = match ?? [];
+    if (!match) throw new HttpError(404, JSON.stringify({ error: "not-found" }));
+    if (!HOOK_METHODS.has(method)) {
+      return reply("bad-request", 405, "method-not-allowed", { Allow: "GET, POST, PUT, PATCH" });
+    }
+    if (!this.#hookPerIp.tryHit(clientKey)) return limited();
+    if (!Number.isFinite(declared) || declared < 0 || declared > config.hookMaxBodyBytes) {
+      return reply("too-large", 413, "too-large");
+    }
+    const hostId = this.#hooks.lookup(key);
+    const control = hostId === undefined ? undefined : this.#controls.get(hostId);
+    if (
+      hostId === undefined ||
+      !control ||
+      control.ws.readyState !== WebSocket.OPEN ||
+      this.#blocked.has(hostId)
+    ) {
+      if (!this.#hookMisses.tryHit(clientKey)) return limited();
+      // 預からない。送り手の再送に任せる。
+      return reply("offline", 503, "offline", { "Retry-After": "60" });
+    }
+    const urlKey = hookUrlKey(key, rawHookId, rawToken);
+    // 全体の件数は、通すと決まってから数える（ほかのホストの断られた要求で全体を減らさない）。
+    if (
+      this.#hookOverall.count("all") >= config.hookPerMinute ||
+      this.#hookPerKey.count(key) >= config.hookPerMinutePerKey ||
+      this.#hookPerUrl.count(urlKey) >= config.hookPerMinutePerUrl
+    ) {
+      return limited();
+    }
+    this.#hookPerKey.tryHit(key);
+    this.#hookPerUrl.tryHit(urlKey);
+    const baseWeight = this.#policy(hostId).baseWeight;
+    if (!this.#traffic.admitsNewSession(baseWeight)) {
+      this.metrics.rejections += 1;
+      return reply("degraded", 503, "degraded", { "Retry-After": "60" });
+    }
+    // 重みが 1 未満のホストは、ホストごとのバイト数と同時数を小さくする。招待なしで登録した
+    // ホストを並べて、全体の枠を埋めさせない。
+    const young = baseWeight < 1;
+    const hostBytes = young
+      ? Math.floor(config.hookBytesPerMinutePerHost / 2)
+      : config.hookBytesPerMinutePerHost;
+    // 全体とホストごとの同時数は読み終えてから取る。IP ごとの同時数は読んでいる間だけ持つので、
+    // 1 つの IP からの遅い本文でほかの送り手をふさげず、返事の遅いホストが共有の IP の枠を埋めない。
+    const releaseIp = this.#hookIpSlots.acquire(clientKey);
+    if (!releaseIp) return busy();
+    let release: (() => void) | null = null;
+    try {
+      // chunked（content-length なし）でも効くよう、読む前に見込みの量を予約し、読みながら打ち切る。
+      const budget = Math.min(
+        this.#hookOverallBytes.remaining("all"),
+        this.#hookHostBytes.remaining(hostId, hostBytes),
+        this.#hookIpBytes.remaining(clientKey),
+      );
+      if (declared > budget) return limited();
+      const expected = declared > 0 ? declared : Math.min(config.hookMaxBodyBytes, budget);
+      const settles = [
+        this.#hookOverallBytes.reserve("all", expected),
+        this.#hookHostBytes.reserve(hostId, expected),
+        this.#hookIpBytes.reserve(clientKey, expected),
+      ];
+      const read = await this.#readLimitedBody(
+        req,
+        config.hookMaxBodyBytes,
+        budget,
+        config.hookBodyTimeoutMs,
+      );
+      releaseIp();
+      for (const settle of settles) settle(read.size);
+      switch (read.kind) {
+        case "too-large":
+          return reply("too-large", 413, "too-large");
+        case "over-budget":
+          return limited();
+        case "slow":
+          return reply("bad-request", 408, "body-timeout");
+        case "aborted":
+          this.metrics.recordHook("error");
+          return;
+      }
+      unread = false;
+      // 読んでいる間に閉じられたか、置き換わった。閉じたホストへは届けない。
+      if (this.#hooks.lookup(key) !== hostId) {
+        return reply("offline", 503, "offline", { "Retry-After": "60" });
+      }
+      const hostSlots =
+        (this.#hookStrikes.get(hostId)?.count ?? 0) >= HOOK_SLOW_STRIKES
+          ? 1
+          : young
+            ? Math.min(config.hookMaxConcurrentPerHost, config.hookMaxConcurrentPerNewHost)
+            : config.hookMaxConcurrentPerHost;
+      const releaseHost = this.#hookHostSlots.acquire(hostId, hostSlots);
+      const releaseAll = releaseHost ? this.#hookSlots.acquire("all") : null;
+      if (!releaseHost || !releaseAll) {
+        releaseHost?.();
+        return busy();
+      }
+      if (!this.#hookOverall.tryHit("all")) {
+        releaseAll();
+        releaseHost();
+        return limited();
+      }
+      release = () => {
+        releaseAll();
+        releaseHost();
+      };
+      const bodyLength = read.body.length;
+      const queryIndex = (req.url ?? "").indexOf("?");
+      const frame = encodeHookFrame(
+        {
+          v: 1,
+          method,
+          rawHookId,
+          rawToken,
+          query: queryIndex === -1 ? "" : (req.url ?? "").slice(queryIndex + 1),
+          headers: forwardedHookHeaders(req.headers),
+          receivedAt: new Date(this.#now()).toISOString(),
+        },
+        read.body,
+      );
+      const delivery = await this.#deliverHook(hostId, frame, res);
+      this.metrics.hookBytesIn += bodyLength;
+      if (delivery.kind === "answer") this.#hookStrikes.delete(hostId);
+      if (delivery.kind === "timeout") {
+        const strike = this.#hookStrikes.get(hostId);
+        this.#hookStrikes.set(hostId, { count: (strike?.count ?? 0) + 1, at: this.#now() });
+      }
+      switch (delivery.kind) {
+        case "answer": {
+          this.metrics.hookBytesOut += delivery.body.length;
+          this.#usage.add(hostId, bodyLength + delivery.body.length);
+          this.metrics.recordHook("delivered", delivery.header.outcome);
+          res.writeHead(delivery.header.status, {
+            "Content-Type": delivery.header.contentType,
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
+            // 返事はリレーのオリジンで返る。描画も実行もさせない。
+            "Content-Security-Policy": "sandbox; default-src 'none'",
+          });
+          res.end(delivery.body);
+          return;
+        }
+        case "offline":
+          return reply("offline", 503, "offline", { "Retry-After": "60" });
+        case "timeout":
+          return reply("timeout", 504, "timeout");
+        case "gone":
+          this.metrics.recordHook("error");
+          return;
+        case "error":
+          return reply("error", 502, "bad-gateway");
+      }
+    } finally {
+      release?.();
+      releaseIp();
+    }
+  }
+
+  /**
+   * 本文を読む。`max` を超えたら too-large、`budget`（1 分のバイト数の残り）を超えたら
+   * over-budget、`timeoutMs` までに読み終わらなければ slow。どれも、そこで読むのをやめる。
+   * `size` は、どの結果でも、そこまでに届いたバイト数。
+   */
+  #readLimitedBody(
+    req: NodeHttp.IncomingMessage,
+    max: number,
+    budget: number,
+    timeoutMs: number,
+  ): Promise<HookBodyRead> {
+    return new Promise((resolve) => {
+      const chunks: Buffer[] = [];
+      let size = 0;
+      const finish = (kind: HookBodyRead["kind"]) => {
+        clearTimeout(timer);
+        req.off("data", onData);
+        req.off("end", onEnd);
+        req.off("error", onAbort);
+        req.off("close", onAbort);
+        if (kind === "ok") return resolve({ kind, size, body: Buffer.concat(chunks) });
+        req.pause();
+        resolve({ kind, size });
+      };
+      const onData = (chunk: Buffer) => {
+        size += chunk.length;
+        if (size > max) return finish("too-large");
+        if (size > budget) return finish("over-budget");
+        chunks.push(chunk);
+      };
+      const onEnd = () => finish("ok");
+      const onAbort = () => finish("aborted");
+      const timer = setTimeout(() => finish("slow"), timeoutMs);
+      timer.unref();
+      req.on("data", onData);
+      req.once("end", onEnd);
+      req.once("error", onAbort);
+      req.once("close", onAbort);
+    });
+  }
+
+  /**
+   * フック専用のセッションを作り、control で `session-open`（`kind: "hook"`）を送る。ホストが
+   * data を張ったらフレームを 1 つ渡し、返事のフレームを 1 つ待つ。`hookTimeoutMs` で打ち切る。
+   */
+  #deliverHook(hostId: string, frame: Buffer, res: NodeHttp.ServerResponse): Promise<HookDelivery> {
+    return new Promise((resolve) => {
+      const control = this.#controls.get(hostId);
+      if (!control || control.ws.readyState !== WebSocket.OPEN) {
+        resolve({ kind: "offline" });
+        return;
+      }
+      const token = NodeCrypto.randomBytes(16);
+      const id = NodeCrypto.randomBytes(16).toString("hex");
+      const timer = setTimeout(
+        () => session.settle({ kind: "timeout" }),
+        this.#config.hookTimeoutMs,
+      );
+      timer.unref();
+      const session: HookSession = {
+        id,
+        hostId,
+        token,
+        tokenSpent: false,
+        tokenExpiresAt: this.#now() + this.#config.dataTokenTtlMs,
+        frame,
+        ws: null,
+        ended: false,
+        settle: (outcome) => {
+          if (session.ended) return;
+          session.ended = true;
+          clearTimeout(timer);
+          this.#hookSessions.delete(id);
+          if (session.ws && session.ws.readyState === WebSocket.OPEN) session.ws.close(1000, "");
+          resolve(outcome);
+        },
+      };
+      this.#hookSessions.set(id, session);
+      res.once("close", () => session.settle({ kind: "gone" }));
+      control.ws.send(
+        JSON.stringify({
+          type: "session-open",
+          kind: "hook",
+          sessionId: id,
+          token: base64url(token),
+        }),
+      );
+    });
+  }
+
+  #onHookDataSocket(ws: WebSocket, session: HookSession): void {
+    this.#webSockets.add(ws);
+    ws.on("error", () => {});
+    ws.once("close", () => {
+      this.#webSockets.delete(ws);
+      session.settle({ kind: "error" });
+    });
+    if (session.ended) {
+      ws.close(1000, "closed");
+      return;
+    }
+    if (!setMaxPayload(ws, 4 + HOOK_FRAME_HEADER_MAX_BYTES + HOOK_RESPONSE_BODY_MAX_BYTES)) return;
+    session.ws = ws;
+    ws.once("message", (data, isBinary) => {
+      const parsed = isBinary && Buffer.isBuffer(data) ? parseHookResponse(data) : null;
+      session.settle(parsed ? { kind: "answer", ...parsed } : { kind: "error" });
+    });
+    ws.send(session.frame, { binary: true });
+  }
+
+  /**
+   * 外部 MCP（`/m/<key>/...` + OAuth `.well-known`）の受け口。Streamable HTTP と SSE をそのまま
+   * ホストへ中継する。本文・トークン・鍵・hostId・IP は一切保存・記録しない。
+   */
+  async #mcpIngress(
+    req: NodeHttp.IncomingMessage,
+    res: NodeHttp.ServerResponse,
+    method: string,
+    route: ParsedMcpIngressRoute,
+    clientKey: string,
+  ): Promise<void> {
+    const config = this.#config;
+    const declared = Number(req.headers["content-length"] ?? "0");
+    let unread = declared !== 0 || req.headers["transfer-encoding"] !== undefined;
+    const reply = (
+      result: McpResult,
+      status: number,
+      error: string,
+      headers: Readonly<Record<string, string>> = {},
+    ) => {
+      this.metrics.recordMcp(result);
+      if (res.headersSent) {
+        res.destroy();
+        return;
+      }
+      res.writeHead(status, {
+        "Content-Type": "application/json",
+        "Cache-Control": "no-store",
+        "X-Content-Type-Options": "nosniff",
+        ...(unread ? { Connection: "close" } : {}),
+        ...headers,
+      });
+      res.end(JSON.stringify({ error }));
+    };
+    const limited = () => {
+      this.metrics.rejections += 1;
+      reply("rate-limited", 429, "rate-limited", { "Retry-After": "60" });
+    };
+    const busy = () => {
+      this.metrics.rejections += 1;
+      reply("busy", 503, "busy", { "Retry-After": "5" });
+    };
+    if (!MCP_METHODS.has(method)) {
+      return reply("bad-request", 405, "method-not-allowed", {
+        Allow: "GET, POST, DELETE, OPTIONS",
+      });
+    }
+    if (!this.#mcpPerIp.tryHit(clientKey)) return limited();
+    if (!Number.isFinite(declared) || declared < 0 || declared > config.mcpMaxBodyBytes) {
+      return reply("too-large", 413, "too-large");
+    }
+    const hostId = this.#mcp.lookup(route.key);
+    const control = hostId === undefined ? undefined : this.#controls.get(hostId);
+    if (
+      hostId === undefined ||
+      !control ||
+      control.ws.readyState !== WebSocket.OPEN ||
+      this.#blocked.has(hostId)
+    ) {
+      if (!this.#mcpMisses.tryHit(clientKey)) return limited();
+      return reply("offline", 503, "offline", { "Retry-After": "60" });
+    }
+    if (
+      this.#mcpOverall.count("all") >= config.mcpPerMinute ||
+      this.#mcpPerKey.count(route.key) >= config.mcpPerMinutePerKey
+    ) {
+      return limited();
+    }
+    this.#mcpPerKey.tryHit(route.key);
+    const baseWeight = this.#policy(hostId).baseWeight;
+    if (!this.#traffic.admitsNewSession(baseWeight)) {
+      this.metrics.rejections += 1;
+      return reply("degraded", 503, "degraded", { "Retry-After": "60" });
+    }
+    const young = baseWeight < 1;
+    const hostBytes = young
+      ? Math.floor(config.mcpBytesPerMinutePerHost / 2)
+      : config.mcpBytesPerMinutePerHost;
+    const releaseIp = this.#mcpIpSlots.acquire(clientKey);
+    if (!releaseIp) return busy();
+    let release: (() => void) | null = null;
+    try {
+      const budget = Math.min(
+        this.#mcpOverallBytes.remaining("all"),
+        this.#mcpHostBytes.remaining(hostId, hostBytes),
+        this.#mcpIpBytes.remaining(clientKey),
+      );
+      if (declared > budget) return limited();
+      const expected = declared > 0 ? declared : Math.min(config.mcpMaxBodyBytes, budget);
+      const settles = [
+        this.#mcpOverallBytes.reserve("all", expected),
+        this.#mcpHostBytes.reserve(hostId, expected),
+        this.#mcpIpBytes.reserve(clientKey, expected),
+      ];
+      const read = await this.#readLimitedBody(
+        req,
+        config.mcpMaxBodyBytes,
+        budget,
+        config.mcpBodyTimeoutMs,
+      );
+      releaseIp();
+      for (const settle of settles) settle(read.size);
+      switch (read.kind) {
+        case "too-large":
+          return reply("too-large", 413, "too-large");
+        case "over-budget":
+          return limited();
+        case "slow":
+          return reply("bad-request", 408, "body-timeout");
+        case "aborted":
+          this.metrics.recordMcp("error");
+          return;
+      }
+      unread = false;
+      if (this.#mcp.lookup(route.key) !== hostId) {
+        return reply("offline", 503, "offline", { "Retry-After": "60" });
+      }
+      const hostSlots =
+        (this.#mcpStrikes.get(hostId)?.count ?? 0) >= HOOK_SLOW_STRIKES
+          ? 1
+          : young
+            ? Math.min(config.mcpMaxConcurrentPerHost, config.mcpMaxConcurrentPerNewHost)
+            : config.mcpMaxConcurrentPerHost;
+      const releaseHost = this.#mcpHostSlots.acquire(hostId, hostSlots);
+      const releaseAll = releaseHost ? this.#mcpSlots.acquire("all") : null;
+      if (!releaseHost || !releaseAll) {
+        releaseHost?.();
+        return busy();
+      }
+      if (!this.#mcpOverall.tryHit("all")) {
+        releaseAll();
+        releaseHost();
+        return limited();
+      }
+      release = () => {
+        releaseAll();
+        releaseHost();
+      };
+      req.setTimeout(config.mcpTimeoutMs + 5_000);
+      res.setTimeout(config.mcpTimeoutMs + 5_000);
+      const bodyLength = read.body.length;
+      const queryIndex = (req.url ?? "").indexOf("?");
+      const frame = encodeMcpRequestFrame(
+        {
+          v: 1,
+          method,
+          path: route.targetPath,
+          query: queryIndex === -1 ? "" : (req.url ?? "").slice(queryIndex + 1),
+          headers: forwardedHookHeaders(req.headers),
+        },
+        read.body,
+      );
+      const delivery = await this.#deliverMcp(hostId, route.key, frame, res);
+      this.metrics.mcpBytesIn += bodyLength;
+      this.metrics.mcpBytesOut += delivery.bytesOut;
+      if (delivery.bytesOut > 0 || delivery.kind === "delivered") {
+        this.#usage.add(hostId, bodyLength + delivery.bytesOut);
+      }
+      if (delivery.kind === "delivered") this.#mcpStrikes.delete(hostId);
+      if (delivery.kind === "timeout") {
+        const strike = this.#mcpStrikes.get(hostId);
+        this.#mcpStrikes.set(hostId, { count: (strike?.count ?? 0) + 1, at: this.#now() });
+      }
+      switch (delivery.kind) {
+        case "delivered":
+          this.metrics.recordMcp("delivered");
+          return;
+        case "offline":
+          return reply("offline", 503, "offline", { "Retry-After": "60" });
+        case "timeout":
+          return reply("timeout", 504, "timeout");
+        case "gone":
+          this.metrics.recordMcp("error");
+          if (res.headersSent && !res.writableEnded) res.destroy();
+          return;
+        case "error":
+          return reply("error", 502, "bad-gateway");
+      }
+    } finally {
+      release?.();
+      releaseIp();
+    }
+  }
+
+  #deliverMcp(
+    hostId: string,
+    key: string,
+    frame: Buffer,
+    res: NodeHttp.ServerResponse,
+  ): Promise<McpDelivery> {
+    return new Promise((resolve) => {
+      const control = this.#controls.get(hostId);
+      if (!control || control.ws.readyState !== WebSocket.OPEN) {
+        resolve({ kind: "offline", bytesOut: 0 });
+        return;
+      }
+      const token = NodeCrypto.randomBytes(16);
+      const id = NodeCrypto.randomBytes(16).toString("hex");
+      const maxTimer = setTimeout(
+        () => session.settle({ kind: "timeout", bytesOut: session.bytesOut }),
+        this.#config.mcpTimeoutMs,
+      );
+      maxTimer.unref();
+      let idleTimer: NodeJS.Timeout | null = null;
+      const armIdle = () => {
+        if (idleTimer !== null) clearTimeout(idleTimer);
+        idleTimer = setTimeout(
+          () => session.settle({ kind: "timeout", bytesOut: session.bytesOut }),
+          this.#config.mcpIdleTimeoutMs,
+        );
+        idleTimer.unref();
+      };
+      armIdle();
+      const session: McpSession = {
+        id,
+        hostId,
+        key,
+        token,
+        tokenSpent: false,
+        tokenExpiresAt: this.#now() + this.#config.dataTokenTtlMs,
+        frame,
+        ws: null,
+        ended: false,
+        headSent: false,
+        draining: false,
+        bytesOut: 0,
+        touchIdle: armIdle,
+        onFrame: (ws, data) => {
+          if (session.ended || data.length === 0) return;
+          const kind = data[0];
+          if (kind === MCP_FRAME_RESPONSE_HEAD) {
+            if (session.headSent) {
+              session.settle({ kind: "error", bytesOut: session.bytesOut });
+              return;
+            }
+            const head = parseMcpResponseHeadFrame(data, key);
+            if (!head) {
+              session.settle({ kind: "error", bytesOut: session.bytesOut });
+              return;
+            }
+            session.headSent = true;
+            session.touchIdle();
+            const contentType = head.headers["content-type"]?.toLowerCase() ?? "";
+            const csp = contentType.startsWith("text/html")
+              ? "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'"
+              : "sandbox; default-src 'none'";
+            res.writeHead(head.status, {
+              ...head.headers,
+              "x-content-type-options": "nosniff",
+              "content-security-policy": csp,
+            });
+            return;
+          }
+          if (kind === MCP_FRAME_RESPONSE_CHUNK) {
+            if (!session.headSent) {
+              session.settle({ kind: "error", bytesOut: session.bytesOut });
+              return;
+            }
+            const chunk = parseMcpResponseChunkFrame(data);
+            if (!chunk || session.bytesOut + chunk.length > this.#config.mcpMaxResponseBytes) {
+              session.settle({ kind: "error", bytesOut: session.bytesOut });
+              return;
+            }
+            session.bytesOut += chunk.length;
+            session.touchIdle();
+            if (!res.write(chunk) && ws.readyState === WebSocket.OPEN && !session.draining) {
+              session.draining = true;
+              ws.pause();
+              res.once("drain", () => {
+                session.draining = false;
+                if (!session.ended && ws.readyState === WebSocket.OPEN) ws.resume();
+              });
+            }
+            return;
+          }
+          if (kind === MCP_FRAME_RESPONSE_END && data.length === 1) {
+            if (!session.headSent) {
+              session.settle({ kind: "error", bytesOut: session.bytesOut });
+              return;
+            }
+            res.end();
+            session.settle({ kind: "delivered", bytesOut: session.bytesOut });
+            return;
+          }
+          session.settle({ kind: "error", bytesOut: session.bytesOut });
+        },
+        settle: (outcome) => {
+          if (session.ended) return;
+          session.ended = true;
+          clearTimeout(maxTimer);
+          if (idleTimer !== null) clearTimeout(idleTimer);
+          this.#mcpSessions.delete(id);
+          if (session.ws && session.ws.readyState === WebSocket.OPEN) session.ws.close(1000, "");
+          resolve(outcome);
+        },
+      };
+      this.#mcpSessions.set(id, session);
+      res.once("close", () => {
+        if (!res.writableEnded) session.settle({ kind: "gone", bytesOut: session.bytesOut });
+      });
+      control.ws.send(
+        JSON.stringify({
+          type: "session-open",
+          kind: "mcp",
+          sessionId: id,
+          token: base64url(token),
+        }),
+      );
+    });
+  }
+
+  #onMcpDataSocket(ws: WebSocket, session: McpSession): void {
+    this.#webSockets.add(ws);
+    ws.on("error", () => {});
+    ws.once("close", () => {
+      this.#webSockets.delete(ws);
+      session.settle({ kind: "error", bytesOut: session.bytesOut });
+    });
+    if (session.ended) {
+      ws.close(1000, "closed");
+      return;
+    }
+    if (!setMaxPayload(ws, 1 + MCP_FRAME_HEADER_MAX_BYTES + MCP_RESPONSE_CHUNK_MAX_BYTES)) return;
+    session.ws = ws;
+    ws.on("message", (data, isBinary) => {
+      if (!isBinary || !Buffer.isBuffer(data)) {
+        session.settle({ kind: "error", bytesOut: session.bytesOut });
+        return;
+      }
+      session.onFrame(ws, data);
+    });
+    ws.send(session.frame, { binary: true });
   }
 
   /** Accounts (spec section 20). Only reached when at least one provider is configured. */
@@ -758,6 +1573,32 @@ class RelayServer implements Relay {
       this.#admitRequest(key);
       const body = await this.#readJson(req);
       await wrap(async () => sendJson(res, 200, JSON.stringify(accounts.redeem(body))));
+      return;
+    }
+    if (method === "POST" && path === "/v1/account/host-requests/create") {
+      this.#admitRequest(key);
+      const body = await this.#readJson(req);
+      await wrap(async () =>
+        sendJson(res, 200, JSON.stringify(accounts.createHostRequest(body, key))),
+      );
+      return;
+    }
+    if (method === "POST" && path === "/v1/account/host-requests/poll") {
+      this.#admitRequest(key);
+      const body = await this.#readJson(req);
+      await wrap(async () => sendJson(res, 200, JSON.stringify(accounts.pollHostRequest(body))));
+      return;
+    }
+    if (method === "POST" && path === "/v1/account/host-requests/claim") {
+      this.#admitRequest(key);
+      const body = await this.#readJson(req);
+      await wrap(async () => sendJson(res, 200, JSON.stringify(accounts.claimHostRequest(body))));
+      return;
+    }
+    if (method === "POST" && path === "/v1/account/host-requests/cancel") {
+      this.#admitRequest(key);
+      const body = await this.#readJson(req);
+      await wrap(async () => sendJson(res, 200, JSON.stringify(accounts.cancelHostRequest(body))));
       return;
     }
     const params = ACCOUNT_API_PATHS[path];
@@ -830,7 +1671,22 @@ class RelayServer implements Relay {
         const ticket = accounts.hostToken(caller.accountId, hostId, deviceIdOf(dalg, deviceKey));
         return { ...ticket, hostId, hk: base64url(host.hk) };
       }
+      case "/v1/account/host-requests": {
+        if (caller.use !== "device") throw forbidden();
+        return accounts.listHostRequests(caller.accountId);
+      }
+      case "/v1/account/host-requests/approve": {
+        if (caller.use !== "device") throw forbidden();
+        const [requestId = "", hk = ""] = caller.values;
+        return accounts.approveHostRequest(caller.accountId, requestId, hk);
+      }
+      case "/v1/account/host-requests/reject": {
+        if (caller.use !== "device") throw forbidden();
+        const [requestId = ""] = caller.values;
+        return accounts.rejectHostRequest(caller.accountId, requestId);
+      }
       case "/v1/account/delete": {
+        if (caller.use !== "device") throw forbidden();
         this.store.deleteAccount(caller.accountId);
         return { ok: true };
       }
@@ -1304,6 +2160,26 @@ class RelayServer implements Relay {
     }
 
     if (dataMatch?.[1]) {
+      const hookSession = this.#hookSessions.get(dataMatch[1]);
+      if (hookSession) {
+        const hookToken = decodeBase64url(url.searchParams.get("t") ?? "", 16);
+        if (!hookToken || !this.#acceptHookToken(hookSession, hookToken)) {
+          return rejectUpgrade(socket, 401, "Unauthorized");
+        }
+        release();
+        this.#wss.handleUpgrade(req, socket, head, (ws) => this.#onHookDataSocket(ws, hookSession));
+        return;
+      }
+      const mcpSession = this.#mcpSessions.get(dataMatch[1]);
+      if (mcpSession) {
+        const mcpToken = decodeBase64url(url.searchParams.get("t") ?? "", 16);
+        if (!mcpToken || !this.#acceptHookToken(mcpSession, mcpToken)) {
+          return rejectUpgrade(socket, 401, "Unauthorized");
+        }
+        release();
+        this.#wss.handleUpgrade(req, socket, head, (ws) => this.#onMcpDataSocket(ws, mcpSession));
+        return;
+      }
       const session = this.#sessions.get(dataMatch[1]);
       const token = decodeBase64url(url.searchParams.get("t") ?? "", 16);
       if (!session || !token || !this.#acceptDataToken(session, token)) {
@@ -1349,6 +2225,22 @@ class RelayServer implements Relay {
   /** Single use: the token is spent the first time it is presented correctly. */
   #acceptDataToken(session: Session, token: Buffer): boolean {
     if (session.ended || session.tokenSpent || session.splice) return false;
+    if (this.#now() > session.tokenExpiresAt) return false;
+    if (!NodeCrypto.timingSafeEqual(session.token, token)) return false;
+    session.tokenSpent = true;
+    return true;
+  }
+
+  #acceptHookToken(
+    session: {
+      readonly ended: boolean;
+      tokenSpent: boolean;
+      readonly tokenExpiresAt: number;
+      readonly token: Buffer;
+    },
+    token: Buffer,
+  ): boolean {
+    if (session.ended || session.tokenSpent) return false;
     if (this.#now() > session.tokenExpiresAt) return false;
     if (!NodeCrypto.timingSafeEqual(session.token, token)) return false;
     session.tokenSpent = true;
@@ -1433,6 +2325,10 @@ class RelayServer implements Relay {
     };
     this.#controls.set(hostId, control);
     if (previous) {
+      // 新しい control が `hooks-open` / `mcp-open` を送り直すまで、受け口は閉じておく（オフにしたホストへ
+      // 送り続けない）。古い control へ送った `session-open` には、もう誰も答えない。
+      this.#closeHooks(hostId, true);
+      this.#closeMcp(hostId, true);
       previous.accounted = true;
       this.metrics.recordDisconnect("replaced");
       previous.ws.close(CLOSE.replaced, "replaced");
@@ -1446,6 +2342,8 @@ class RelayServer implements Relay {
     ws.once("close", () => {
       if (this.#controls.get(hostId) === control) {
         this.#controls.delete(hostId);
+        this.#closeHooks(hostId, true);
+        this.#closeMcp(hostId, true);
         const state = this.#pairing.get(hostId);
         if (state) state.expiresAt = 0;
         for (const session of this.#hostSessions.get(hostId) ?? []) {
@@ -1460,9 +2358,36 @@ class RelayServer implements Relay {
     return control;
   }
 
+  /** 受け口の登録を消し、フックのセッションを終える。`closeActive` はブロック時に進行中データソケットも切る。 */
+  #closeHooks(hostId: string, closeActive = false): void {
+    this.#hooks.close(hostId);
+    for (const session of this.#hookSessions.values()) {
+      if (session.hostId === hostId && (closeActive || session.ws === null)) {
+        session.settle({ kind: "offline" });
+      }
+    }
+  }
+
+  #closeMcp(hostId: string, closeActive = false): void {
+    this.#mcp.close(hostId);
+    for (const session of this.#mcpSessions.values()) {
+      if (session.hostId === hostId && (closeActive || session.ws === null)) {
+        session.settle({ kind: session.headSent ? "gone" : "offline", bytesOut: session.bytesOut });
+      }
+    }
+  }
+
   #onControlMessage(control: Control, data: RawData, isBinary: boolean): void {
     const text = isMessageText(data, isBinary);
     const body = text ? parseJsonObject(text) : null;
+    // 置き換わった古い control から遅れて届いたものは、新しい control の状態を変えさせない。
+    // `revoke` だけは通す。署名付きで何度効かせても同じで、ホストはつなぎ直しても送り直さない。
+    if (this.#controls.get(control.hostId) !== control) {
+      if (body?.type === "revoke" && control.messages.tryHit("messages")) {
+        this.#applyRevocation(control.hostId, body.deviceId, body.issuedAt, body.sig);
+      }
+      return;
+    }
     if (!control.messages.tryHit("messages")) {
       this.metrics.rejections += 1;
       return this.#closeControl(control, CLOSE.limit, "limit");
@@ -1493,6 +2418,14 @@ class RelayServer implements Relay {
       }
       case "grant-register":
         return this.#registerGrant(control, body);
+      case "hooks-open":
+        return this.#openHooks(control, body);
+      case "hooks-close":
+        return this.#closeHooks(control.hostId, true);
+      case "mcp-open":
+        return this.#openMcp(control, body);
+      case "mcp-close":
+        return this.#closeMcp(control.hostId, true);
       case "revoke": {
         const ok = this.#applyRevocation(control.hostId, body.deviceId, body.issuedAt, body.sig);
         if (!ok) control.ws.send(JSON.stringify({ type: "error", code: "invalid-revocation" }));
@@ -1503,6 +2436,29 @@ class RelayServer implements Relay {
     }
   }
 
+  /** 受け口の鍵は、ホストの `Hk` と送られた salt から、リレーが自分で計算し直す。 */
+  #openHooks(control: Control, body: Record<string, unknown>): void {
+    const reply = (code: string) => control.ws.send(JSON.stringify({ type: "error", code }));
+    if (!this.#config.hookIngress) return reply("hooks-disabled");
+    const salt = hasExactKeys(body, ["type", "salt"])
+      ? decodeBase64url(body.salt, HOOK_SALT_BYTES)
+      : null;
+    const host = this.store.getHost(control.hostId);
+    if (!salt || !host) return reply("invalid-hooks");
+    this.#hooks.open(control.hostId, hookIngressKey(host.hk, salt));
+  }
+
+  #openMcp(control: Control, body: Record<string, unknown>): void {
+    const reply = (code: string) => control.ws.send(JSON.stringify({ type: "error", code }));
+    if (!this.#config.mcpIngress) return reply("mcp-disabled");
+    const salt = hasExactKeys(body, ["type", "salt"])
+      ? decodeBase64url(body.salt, MCP_SALT_BYTES)
+      : null;
+    const host = this.store.getHost(control.hostId);
+    if (!salt || !host) return reply("invalid-mcp");
+    this.#mcp.open(control.hostId, mcpIngressKey(host.hk, salt));
+  }
+
   #registerGrant(control: Control, body: Record<string, unknown>): void {
     const reply = (code: string) => control.ws.send(JSON.stringify({ type: "error", code }));
     const grant = hasExactKeys(body, ["type", "grant", "dk"]) ? parseGrant(body.grant) : null;
@@ -1511,11 +2467,18 @@ class RelayServer implements Relay {
     const dk = decodeBase64url(body.dk, keyLength(grant.alg));
     if (!dk || deviceIdOf(grant.alg, dk) !== grant.deviceId) return reply("invalid-grant");
     if (!verifyGrantSignature(grant, host.hk)) return reply("invalid-grant");
-    if (
-      !this.store.hasGrant(control.hostId, grant.deviceId) &&
-      this.store.grantCount(control.hostId) >= this.#config.maxGrantsPerHost
-    ) {
-      return reply("limit");
+    const now = this.#now();
+    if (grant.expiresAt <= now) return reply("invalid-grant");
+    if (!this.store.hasGrant(control.hostId, grant.deviceId)) {
+      if (this.store.liveGrantCount(control.hostId, now) >= this.#config.maxGrantsPerHost) {
+        return reply("limit");
+      }
+      if (this.store.grantCount(control.hostId) >= this.#config.maxGrantRowsPerHost) {
+        this.store.deleteDeadGrants(control.hostId, now);
+        if (this.store.grantCount(control.hostId) >= this.#config.maxGrantRowsPerHost) {
+          return reply("limit");
+        }
+      }
     }
     this.store.upsertGrant({
       hostId: grant.hostId,

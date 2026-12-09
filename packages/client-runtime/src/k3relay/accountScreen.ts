@@ -1,6 +1,6 @@
 import { ACCOUNT_LOOPBACK_PATH, type AccountProvider } from "@t3tools/shared/relay";
 import { mFallback } from "gt-i18n";
-import type { MFunctionType } from "gt-i18n/types";
+import type { M } from "gt-i18n";
 
 import { type K3RelayAccountFailureReason, k3relayAccountFailureText } from "./account.ts";
 import {
@@ -17,8 +17,13 @@ import {
 
 export type K3RelayAccountPlatform = "ios" | "android" | "web";
 
-const PROVIDER_ORDER: ReadonlyArray<AccountProvider> = ["github", "google", "apple"];
-const IOS_PROVIDER_ORDER: ReadonlyArray<AccountProvider> = ["apple", "github", "google"];
+const PROVIDER_ORDER: ReadonlyArray<AccountProvider> = ["kinocode", "github", "google", "apple"];
+const IOS_PROVIDER_ORDER: ReadonlyArray<AccountProvider> = [
+  "apple",
+  "kinocode",
+  "github",
+  "google",
+];
 
 export interface K3RelayAccountSignInChoices {
   readonly providers: ReadonlyArray<AccountProvider>;
@@ -119,7 +124,7 @@ export function k3relayAccountScreenError(error: unknown): K3RelayAccountScreenE
 
 export function k3relayAccountScreenErrorText(
   error: K3RelayAccountScreenError,
-  resolve: MFunctionType = mFallback,
+  resolve: M = mFallback,
 ): string {
   switch (error.kind) {
     case "account":

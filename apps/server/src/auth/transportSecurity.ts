@@ -23,8 +23,34 @@ export type RequestTransportKind = "loopback" | "tailscale" | "tunnel" | "lan-or
  * and middleware. Nothing a peer sends (headers, address, URL) can add to it.
  */
 const relayRequestSources = new WeakMap<object, { readonly deviceId: string | undefined }>();
+const relayMcpIngressSources = new WeakMap<object, string>();
 
 type RelayMarkable = { readonly source?: object | undefined };
+
+/**
+ * Marks a request as having arrived through K3 Relay's opt-in external MCP HTTPS ingress (`/m/<key>`).
+ * The baseUrl (`https://<relay>/m/<key>`) comes from the host's own verified endpoint + key salt,
+ * never from request headers.
+ */
+export const markRelayMcpIngressRequest = <R extends RelayMarkable>(
+  request: R,
+  baseUrl: string,
+): R => {
+  const source = request.source;
+  if (typeof source !== "object" || source === null) {
+    throw new TypeError("A relay MCP ingress request needs an object source.");
+  }
+  relayMcpIngressSources.set(source, baseUrl);
+  return request;
+};
+
+/** The verified external `https://<relay>/m/<key>` base URL for an ingress request, if any. */
+export const relayMcpIngressBaseUrl = (request: RelayMarkable): string | undefined => {
+  const source = request.source;
+  return typeof source === "object" && source !== null
+    ? relayMcpIngressSources.get(source)
+    : undefined;
+};
 
 /**
  * Marks a request as having arrived through the relay and returns it. Only the
@@ -96,6 +122,7 @@ export const classifyRequestTransport = (
 ): RequestTransportKind => {
   // The route decides first: a device behind the relay controls every header it sends.
   if (isRelayRequest(request)) return "k3relay";
+  if (relayMcpIngressBaseUrl(request) !== undefined) return "tunnel";
   const headers = request.headers;
   for (const header of TUNNEL_HEADERS) {
     if (headers[header] !== undefined) return "tunnel";

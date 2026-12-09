@@ -78,15 +78,15 @@ export function J3ConnectionProbeCard(props: { readonly hostInput: string }) {
   const kindLabel = (() => {
     switch (effectiveKind) {
       case "tailscale":
-        return gt("Tailscale network");
+        return gt`Tailscale network`;
       case "relay":
-        return gt("J3 Relay Proxy");
+        return gt`J3 Relay Proxy`;
       case "local":
-        return gt("Local network");
+        return gt`Local network`;
       case "remote":
-        return gt("Remote host");
+        return gt`Remote host`;
       case "invalid":
-        return gt("Invalid address");
+        return gt`Invalid address`;
     }
   })();
 
@@ -113,20 +113,20 @@ export function J3ConnectionProbeCard(props: { readonly hostInput: string }) {
     if (!activeResult) return null;
     if (activeResult.ok) {
       if (activeResult.relayDetected) {
-        return gt("J3 Relay reachable ({ms} ms)", { ms: activeResult.latencyMs });
+        return gt`J3 Relay reachable (${{ ms: activeResult.latencyMs }} ms)`;
       }
-      return gt("Server reachable ({ms} ms)", { ms: activeResult.latencyMs });
+      return gt`Server reachable (${{ ms: activeResult.latencyMs }} ms)`;
     }
     if (activeResult.errorCode === "timeout") {
-      return gt("Connection timed out");
+      return gt`Connection timed out`;
     }
     if (activeResult.errorCode === "unreachable") {
-      return gt("Host unreachable");
+      return gt`Host unreachable`;
     }
     if (activeResult.errorCode === "http_error" && activeResult.statusCode !== null) {
-      return gt("Server returned HTTP {status}", { status: activeResult.statusCode });
+      return gt`Server returned HTTP ${{ status: activeResult.statusCode }}`;
     }
-    return gt("Could not reach address");
+    return gt`Could not reach address`;
   })();
 
   return (
@@ -155,7 +155,7 @@ export function J3ConnectionProbeCard(props: { readonly hostInput: string }) {
 
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={gt("Test connection")}
+          accessibilityLabel={gt`Test connection`}
           disabled={isProbing || classification.kind === "invalid"}
           onPress={() => void handleTestPress()}
           className={cn(
@@ -164,7 +164,7 @@ export function J3ConnectionProbeCard(props: { readonly hostInput: string }) {
           )}
         >
           <Text className="text-xs font-t3-medium text-foreground">
-            {isProbing ? gt("Testing…") : gt("Test")}
+            {isProbing ? gt`Testing…` : gt`Test`}
           </Text>
         </Pressable>
       </View>

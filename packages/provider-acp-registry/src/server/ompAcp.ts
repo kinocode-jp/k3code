@@ -68,6 +68,7 @@ export const extractOmpElicitationForm: NonNullable<
           continue;
         }
         const answer = Object.hasOwn(answers, question.id) ? answers[question.id] : undefined;
+        if (answer === undefined) continue;
         if (typeof answer !== "string" || !answer.trim()) return { action: "cancel" };
         if (question.options.some((option) => option.value === answer))
           content[question.id] = answer;

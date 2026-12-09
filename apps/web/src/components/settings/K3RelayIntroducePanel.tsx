@@ -58,14 +58,12 @@ export function K3RelayIntroduceView({
   return (
     <SettingsSection
       id="k3-relay-introduce"
-      title={gt("Introduce a device")}
+      title={gt`Introduce a device`}
       icon={<UsersRoundIcon aria-hidden className="size-4" />}
     >
       <SettingsRow
-        title={gt("Add a new device to all your relay hosts at once")}
-        description={gt(
-          "The new device scans a QR code from this one, and you compare one code on both screens. Each host must first allow this device to introduce, in its relay settings.",
-        )}
+        title={gt`Add a new device to all your relay hosts at once`}
+        description={gt`The new device scans a QR code from this one, and you compare one code on both screens. Each host must first allow this device to introduce, in its relay settings.`}
         control={
           phase.kind === "idle" || phase.kind === "done" || phase.kind === "failed" ? (
             <Button
@@ -98,7 +96,7 @@ export function K3RelayIntroduceView({
                 size={168}
                 level="M"
                 marginSize={2}
-                title={gt("Introduction code. Scan it with the new device")}
+                title={gt`Introduction code. Scan it with the new device`}
               />
             </div>
             <p className="text-xs text-muted-foreground">

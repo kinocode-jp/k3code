@@ -68,7 +68,10 @@ function publicKeyObject(alg: DeviceAlg, key: Uint8Array): NodeCrypto.KeyObject 
       format: "der",
       type: "spki",
     });
-    if (keyCache.size >= KEY_CACHE_LIMIT) keyCache.clear();
+    if (keyCache.size >= KEY_CACHE_LIMIT) {
+      const oldestKey = keyCache.keys().next().value;
+      if (oldestKey !== undefined) keyCache.delete(oldestKey);
+    }
     keyCache.set(cacheKey, object);
     return object;
   } catch {

@@ -23,5 +23,23 @@ export function createGitEnvironmentAtoms<R, E>(
       onSettled: ({ environmentId, input }, registry) =>
         invalidateCachedVcsRefs(registry, { environmentId, cwd: input.cwd }),
     }),
+    mergeWorktreeBack: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:git:merge-worktree-back",
+      tag: WS_METHODS.gitMergeWorktreeBack,
+      scheduler: vcsCommandScheduler,
+      concurrency: {
+        mode: "serial",
+        key: ({ environmentId, input }) => JSON.stringify([environmentId, input.threadId]),
+      },
+    }),
+    cleanupEmptyWorktrees: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:git:cleanup-empty-worktrees",
+      tag: WS_METHODS.gitCleanupEmptyWorktrees,
+      scheduler: vcsCommandScheduler,
+      concurrency: {
+        mode: "serial",
+        key: ({ environmentId, input }) => JSON.stringify([environmentId, input.threadId ?? "all"]),
+      },
+    }),
   };
 }
