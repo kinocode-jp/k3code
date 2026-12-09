@@ -3,6 +3,7 @@ import type {
   K3RelayConnectionError,
   K3RelayConnectionStatus,
   K3RelayDevice,
+  K3RelayHookIngressStatus,
   K3RelayHostState,
   K3RelayPairingOffer,
 } from "@t3tools/contracts";
@@ -73,9 +74,31 @@ function errorText(error: K3RelayConnectionError, gt: GT): string {
 const formatTime = (epochMs: number) =>
   new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(epochMs);
 
+/** 受け口が開かない理由。開いている、または待っているだけなら null。 */
+export function relayWebhookProblem(status: K3RelayHookIngressStatus, gt: GT): string | null {
+  switch (status) {
+    case "unsupported":
+      return gt(
+        "This relay does not accept webhooks. Its operator can turn them on with {setting}.",
+        {
+          setting: "HOOK_INGRESS=1",
+        },
+      );
+    case "transport-policy":
+      return gt(
+        "Remote access is limited to private, end-to-end encrypted transports, so webhooks through the relay stay closed.",
+      );
+    case "off":
+    case "waiting":
+    case "open":
+      return null;
+  }
+}
+
 export interface K3RelaySettingsActions {
   readonly setEnabled: (enabled: boolean) => void;
   readonly setNotifications: (notifications: boolean) => void;
+  readonly setWebhooks: (webhooks: boolean) => void;
   readonly setRelayUrl: (relayUrl: string) => void;
   readonly createOffer: () => void;
   readonly cancelOffer: () => void;
@@ -257,6 +280,37 @@ export function K3RelaySettingsView({
               aria-label={gt`Turn relay notifications on or off`}
             />
           }
+        />
+      ) : null}
+      {state.enabled && state.policyAllowed ? (
+        <SettingsRow
+          title={gt("Webhooks through the relay")}
+          description={gt(
+            "Gives automation webhooks a public URL on the relay. Unlike connections from your devices, webhooks are not end-to-end encrypted: the relay can read what senders post, though it neither stores nor logs it. While this machine is offline, senders get 503 and retry on their own.",
+          )}
+          status={
+            state.webhooks && state.hookIngress.status === "open" ? (
+              <Badge variant="success">
+                {gt("Receiving", { $context: "relay webhook status" })}
+              </Badge>
+            ) : state.webhooks && state.hookIngress.status === "waiting" ? (
+              <Badge variant="outline">{gt("Waiting", { $context: "relay webhook status" })}</Badge>
+            ) : null
+          }
+          control={
+            <Switch
+              checked={state.webhooks}
+              disabled={disabled}
+              onCheckedChange={(checked) => actions.setWebhooks(checked)}
+              aria-label={gt("Turn relay webhooks on or off")}
+            />
+          }
+        />
+      ) : null}
+      {state.enabled && state.policyAllowed && relayWebhookProblem(state.hookIngress.status, gt) ? (
+        <SettingsRow
+          title={gt("Webhooks through the relay are closed")}
+          description={relayWebhookProblem(state.hookIngress.status, gt)}
         />
       ) : null}
       {state.reachableWhenNetworkAccessOff && !networkAccessEnabled ? (
@@ -503,6 +557,7 @@ export function K3RelaySettings({
   const actions = {
     setEnabled: run(gt`Could not change the relay`, host.setEnabled),
     setNotifications: run(gt`Could not change relay notifications`, host.setNotifications),
+    setWebhooks: run(gt`Could not change relay webhooks`, host.setWebhooks),
     setRelayUrl: run(gt`Could not save the relay address`, host.setRelayUrl),
     createOffer: run(gt`Could not create a pairing code`, host.createOffer, setOffer),
     cancelOffer: run(gt`Could not cancel pairing`, host.cancelOffer, () => setOffer(null)),

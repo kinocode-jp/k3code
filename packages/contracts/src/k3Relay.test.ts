@@ -16,6 +16,7 @@ describe("K3 relay settings", () => {
       maxSessions: 8,
       maxSessionBufferBytes: 16 * 1024 * 1024,
       notifications: true,
+      webhooks: false,
     });
     expect(DEFAULT_K3_RELAY_URL).toBe("wss://relay.k3.kinocode.jp");
   });

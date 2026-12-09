@@ -1,3 +1,4 @@
+import { HOOK_HOST_OUTCOMES, type HookResult } from "./hooks.ts";
 import type { TrafficStatus } from "./traffic.ts";
 
 export type DisconnectReason =
@@ -52,6 +53,11 @@ export class Metrics {
   sessionsOpened = 0;
   peakSessions = 0;
   rejections = 0;
+  /** Webhook の受け口: 結果ごとの件数と、ホストの結果ごとの件数、受けた本文と返した本文のバイト数。 */
+  readonly hookResults = new Map<HookResult, number>();
+  readonly hookHostOutcomes = new Map<string, number>();
+  hookBytesIn = 0;
+  hookBytesOut = 0;
   #secondBytes = 0;
   #secondBuffered = 0;
   #lastCpu = process.cpuUsage();
@@ -73,6 +79,13 @@ export class Metrics {
 
   recordDisconnect(reason: DisconnectReason): void {
     this.disconnects.set(reason, (this.disconnects.get(reason) ?? 0) + 1);
+  }
+
+  recordHook(result: HookResult, hostOutcome?: string): void {
+    this.hookResults.set(result, (this.hookResults.get(result) ?? 0) + 1);
+    if (hostOutcome === undefined) return;
+    const key = HOOK_HOST_OUTCOMES.has(hostOutcome) ? hostOutcome : "other";
+    this.hookHostOutcomes.set(key, (this.hookHostOutcomes.get(key) ?? 0) + 1);
   }
 
   /** Bytes accepted from a peer to pass on. This is what the monthly count is made of. */
@@ -148,6 +161,12 @@ export class Metrics {
       rejections: this.rejections,
       traffic: this.#traffic(),
       disconnects: Object.fromEntries(this.disconnects),
+      hooks: {
+        results: Object.fromEntries(this.hookResults),
+        hostOutcomes: Object.fromEntries(this.hookHostOutcomes),
+        bytesIn: this.hookBytesIn,
+        bytesOut: this.hookBytesOut,
+      },
     };
   }
 }

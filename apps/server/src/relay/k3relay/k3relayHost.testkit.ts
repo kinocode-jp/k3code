@@ -78,6 +78,7 @@ import * as WorkspacePaths from "../../workspace/WorkspacePaths.ts";
 import * as SqlitePersistence from "../../persistence/Sqlite.ts";
 import * as ManagedPolicy from "../../policy/ManagedPolicy.ts";
 import * as ServerSettings from "../../serverSettings.ts";
+import * as WebhookDelivery from "../../scheduledTasks/webhookDelivery.ts";
 import * as RelayAccount from "./RelayAccount.ts";
 import * as RelayConnector from "./RelayConnector.ts";
 import * as RelayDeviceLedger from "./RelayDeviceLedger.ts";
@@ -317,7 +318,15 @@ export interface K3RelayTestHostOptions {
   readonly enabled?: boolean;
   readonly maxSessions?: number;
   readonly policy?: ManagedPolicyDocument;
+  /** `relay.webhooks`。既定はオフ。 */
+  readonly webhooks?: boolean;
+  readonly remoteTransportPolicy?: ServerSettingsValue["remoteTransportPolicy"];
+  /** リレーから届いた Webhook の配達。既定は、どれも `not_found` で返す。 */
+  readonly deliverWebhook?: WebhookDelivery.WebhookDelivery["Service"]["deliver"];
 }
+
+const notFoundDelivery: WebhookDelivery.WebhookDelivery["Service"]["deliver"] = () =>
+  Effect.succeed({ status: 404, body: { error: "hook_not_found" }, outcome: "not_found" });
 
 /** Each call is a separate host: its own state directory, database, and so its own `Hk`. */
 export const layerK3RelayTestHost = (options: K3RelayTestHostOptions) => {
@@ -336,7 +345,11 @@ export const layerK3RelayTestHost = (options: K3RelayTestHostOptions) => {
           enabled: options.enabled ?? true,
           url: options.relayUrl,
           maxSessions: options.maxSessions ?? 8,
+          webhooks: options.webhooks ?? false,
         },
+        ...(options.remoteTransportPolicy
+          ? { remoteTransportPolicy: options.remoteTransportPolicy }
+          : {}),
       }),
     ),
     Layer.provideMerge(storage),
@@ -385,6 +398,14 @@ export const layerK3RelayTestHost = (options: K3RelayTestHostOptions) => {
   return routes.pipe(
     // The connector reads the router lazily, per relayed request, so routes may come after it.
     Layer.provideMerge(Layer.mergeAll(RelayConnector.layer, RelayDeviceLedger.layer)),
+    Layer.provideMerge(
+      Layer.succeed(
+        WebhookDelivery.WebhookDelivery,
+        WebhookDelivery.WebhookDelivery.of({
+          deliver: options.deliverWebhook ?? notFoundDelivery,
+        }),
+      ),
+    ),
     Layer.provideMerge(HttpRouter.layer),
     Layer.provideMerge(core),
     Layer.provideMerge(layerE2eeCrypto),

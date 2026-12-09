@@ -2,6 +2,8 @@
 
 NAT の内側にある K3 ホストへ、スマホや別 PC からつなぐための中継サーバーです。ホストと端末の間で暗号文をそのまま渡すだけで、通信内容は読めません（暗号化は端末とホストの間の E2E チャネルが行い、リレーはその外側にいます）。
 
+**例外は Webhook の受け口（`/h/...`）だけです。** 運営者が `HOOK_INGRESS=1` で開き、ホストの利用者がオンにしたときだけ、送り手の Webhook の中身がリレーを平文で通ります（保存も記録もしません）。[docs/WEBHOOKS.md](docs/WEBHOOKS.md) を読んでください。
+
 状態: P1（非公開の試験運用）。仕様は `spec-v3.5.md`（§4 API、§5 grant、§9 上限、§10 保存データ）で、実装との差は末尾の「仕様との差」にまとめています。
 
 - ランタイム: Node 22.18 以上（Docker イメージは Node 24）。`ws` だけに依存し、DB は Node 組み込みの `node:sqlite` です。外部の DB やクラウドは要りません。
@@ -76,6 +78,8 @@ RELAY_DOMAIN=relay.example.com docker compose -f docker-compose.example.yml up -
 | `K3_SELF_PING_URL` / `K3_SELF_PING_INTERVAL_SEC`                     | なし / `0`（オフ）   | リレー自身の公開 URL（`https://<ドメイン>/health`）へ、この秒数ごとに軽い GET を送る（アイドル回収への備え。下を参照）          |
 | `GIT_COMMIT` / `IMAGE_DIGEST`                                        | `unknown`            | `/.well-known/k3-relay` に出す。`GIT_COMMIT` はビルド引数、`IMAGE_DIGEST` は配備のときに渡す                                    |
 
+Webhook の受け口の変数（`HOOK_INGRESS` と上限。既定は閉じている）は、[docs/WEBHOOKS.md](docs/WEBHOOKS.md) にまとめています。
+
 通知（P4）の変数（`APNS_KEY_ID`、`APNS_TEAM_ID`、`APNS_PRIVATE_KEY`、`APNS_TOPIC`、`FCM_PROJECT_ID`、`FCM_CLIENT_EMAIL`、`FCM_PRIVATE_KEY` と上限）は、[docs/NOTIFICATIONS.md](docs/NOTIFICATIONS.md) にまとめています。**APNs にも FCM にも資格情報がなければ、通知の API はすべて `404` です。**
 
 アカウント（GitHub / Google / Apple でのサインイン）の変数（`RELAY_PUBLIC_URL`、`ACCOUNT_TOKEN_SEED`、`ACCOUNT_ID_HMAC_KEY`、提供元ごとの ID と秘密など）は、[docs/ACCOUNTS.md](docs/ACCOUNTS.md) にまとめています。**どの提供元も設定しなければ、アカウントは無効で、その API はすべて `404` です。**
@@ -99,9 +103,9 @@ SQLite（`node:sqlite`）に、次の 10 だけを置きます（スキーマは
 | `account_hosts` | アカウント ID、hostId                                                          | 一覧から外すか、アカウントの削除まで                                            |
 | `push_targets`  | hostId、deviceId、OS、プッシュのトークン、最後に使った日（通知を使う端末だけ） | 90 日使われなければ削除。失効、無効なトークン、端末による取り消しで、すぐに削除 |
 
-メモリだけに置くもの: nonce、セッション、token、ペアリングの窓、IP ごとの数（IP は保存しない）、指標。
+メモリだけに置くもの: nonce、セッション、token、ペアリングの窓、IP ごとの数（IP は保存しない）、指標、Webhook の受け口の鍵と hostId の対応。
 
-**保存しない**: 通信内容、通知の中身、端末名、ホスト名、プロジェクト名、IP アドレス、メールアドレス、氏名、アバター、ログイン名、提供元のトークン。grant に未知の項目があれば拒否し、保存する grant は読み取った項目だけから作り直します。
+**保存しない**: 通信内容、通知の中身、Webhook の中身（本文、ヘッダー、URL のトークン）、端末名、ホスト名、プロジェクト名、IP アドレス、メールアドレス、氏名、アバター、ログイン名、提供元のトークン。grant に未知の項目があれば拒否し、保存する grant は読み取った項目だけから作り直します。
 
 **ログ**: アクセスログは出しません。リレーが書く行は `listening`、`purged`、`closed`、全体の転送量の警報（`alert`。しきい値と数字だけ）、自己通信の失敗と回復（`self-ping-failed`、`self-ping-recovered`）、警報 webhook の失敗（`alert-webhook-failed`）と、例外の種類（`error.code`）だけで、パス、メソッド、hostId、IP、URL は含みません。Caddy も、`log` を書かないので、アクセスログは出ません（`src/ops.test.ts` が CI で検査します）。ただし Caddy のエラーログ（ERROR）には、TLS の失敗などで接続元が出ることがあります。compose の例は、そのログを 1 MiB の 1 ファイルで回します。残したくなければ `logging: driver: none` にしてください。
 
@@ -109,7 +113,7 @@ SQLite（`node:sqlite`）に、次の 10 だけを置きます（スキーマは
 
 `GET /metrics`（ローカルからだけ）が JSON を返します。転送のヘッダー（`X-Forwarded-For`、`Forwarded`、`X-Real-IP`）が付いたリクエストには 404 を返します。Caddyfile も `/metrics` を 404 にしています。
 
-同時セッション数（と最大）、WebSocket の数、RSS と RSS の p95、CPU と CPU の p95、送信の帯域（書き込みが終わったバイト数から。Mbps と p95）、送信待ちのバイト数、`bufferedAmount` の最大値（起動からの最大 `maxBufferedAmount` と、直近 5 分の最大 `maxBufferedAmountRecent`）、一時停止と切断の回数、切断の理由の内訳（`peer-closed`、`auth-failed`、`auth-timeout`、`setup-timeout`、`host-offline`、`backpressure`、`limit`、`degraded`、`blocked`、`replaced`、`revoked`、`ping-timeout`、`oversize`、`shutdown`、`error`、`normal`）、全体の月の転送量（`traffic`: 月、バイト数、予算、割合、`level`）、自己通信の回数（`selfPing`）。1 秒ごとに標本を取り、直近 5 分の p95 を出します。
+同時セッション数（と最大）、WebSocket の数、RSS と RSS の p95、CPU と CPU の p95、送信の帯域（書き込みが終わったバイト数から。Mbps と p95）、送信待ちのバイト数、`bufferedAmount` の最大値（起動からの最大 `maxBufferedAmount` と、直近 5 分の最大 `maxBufferedAmountRecent`）、一時停止と切断の回数、切断の理由の内訳（`peer-closed`、`auth-failed`、`auth-timeout`、`setup-timeout`、`host-offline`、`backpressure`、`limit`、`degraded`、`blocked`、`replaced`、`revoked`、`ping-timeout`、`oversize`、`shutdown`、`error`、`normal`）、全体の月の転送量（`traffic`: 月、バイト数、予算、割合、`level`）、自己通信の回数（`selfPing`）、Webhook の受け口の結果ごとの件数とバイト数（`hooks`。[docs/WEBHOOKS.md](docs/WEBHOOKS.md)）。1 秒ごとに標本を取り、直近 5 分の p95 を出します。
 
 ## プロトコル
 
@@ -128,6 +132,8 @@ SQLite（`node:sqlite`）に、次の 10 だけを置きます（スキーマは
 | `POST`   | `/v1/hosts`                  | 登録。1 回目は `{hk}` を送ると `428` と課題 `{ts, difficulty, salt, mac}` が返る。2 回目は `{hk, challenge, nonce, sig, invite?}`。新規は `201`、登録済みは `200`。`sha256(lp("k3relay-v1/pow") ‖ lp(Hk) ‖ lp(mac の文字列) ‖ lp(nonce のバイト列))` の先頭のゼロが `difficulty` ビット以上で、`sig` は `Hk` による `k3relay-v1/register`、`Hk`、`mac`、`nonce`（送った文字列のまま）への署名。課題は有効 5 分、一回限り |
 | `POST`   | `/v1/grants/revoke`          | `{hostId, deviceId, issuedAt, sig}`。`sig` は `Hk` による `k3relay-v1/revoke`、hostId、deviceId、`issuedAt`（10 進の文字列）への署名。`issuedAt` は現在から 5 分以内                                                                                                                                                                                                                                                     |
 | `POST`   | `/v1/client/<hostId>/status` | `{alg, dk, grant, ts, nonce, sig}`。`sig` は `Dk` による `k3relay-v1/status`、hostId、deviceId、`ts`（10 進の文字列）、`nonce`（文字列）への署名。`ts` は ±60 秒、nonce は一回限り                                                                                                                                                                                                                                       |
+
+Webhook の受け口（[docs/WEBHOOKS.md](docs/WEBHOOKS.md)。`HOOK_INGRESS=1` でなければ `404`）: `GET`/`POST`/`PUT`/`PATCH` `/h/<受け口の鍵>/<hookId>/<トークン>`。ホストがオフラインなら `503`（`Retry-After: 60`）。中身は平文でホストへ渡す（E2E の例外）。
 
 通知（[docs/NOTIFICATIONS.md](docs/NOTIFICATIONS.md)。APNs も FCM も設定されていなければ、すべて `404`）: `POST /v1/client/<hostId>/push`（端末がトークンを登録）、`POST /v1/client/<hostId>/push/remove`、`POST /v1/push/send`（ホストが暗号文を渡す）。
 
@@ -154,8 +160,8 @@ SQLite（`node:sqlite`）に、次の 10 だけを置きます（スキーマは
 接続したら、リレーが `{"type":"nonce","nonce":"<32 バイト>"}` を送ります。5 秒以内に返事がなければ閉じます。認証前の 1 メッセージは 4 KiB までです。
 
 - `WS /v1/host/control`: ホストが `{"type":"auth","hostId","sig"}` を返す（`sig` は `k3relay-v1/host-control`、hostId、nonce）。通れば `{"type":"ready"}`。同じ hostId の古い control は `4409` で閉じる。
-  - ホスト → リレー: `{"type":"pairing-open","expiresAt"}`、`{"type":"pairing-close"}`、`{"type":"grant-register","grant","dk"}`、`{"type":"revoke","deviceId","issuedAt","sig"}`。
-  - リレー → ホスト: `{"type":"session-open","sessionId","token","kind":"client"|"pairing","deviceId"?}`、`{"type":"error","code"}`。`deviceId` はリレーが見た値で、ホストは信じず、E2E の中の `Dk` から決める。
+  - ホスト → リレー: `{"type":"pairing-open","expiresAt"}`、`{"type":"pairing-close"}`、`{"type":"grant-register","grant","dk"}`、`{"type":"revoke","deviceId","issuedAt","sig"}`、`{"type":"hooks-open","salt"}`、`{"type":"hooks-close"}`（Webhook。`/.well-known/k3-relay` の `limits.hooks` が `null` でないリレーにだけ送る。未知の `type` で control は閉じる）。
+  - リレー → ホスト: `{"type":"session-open","sessionId","token","kind":"client"|"pairing"|"account"|"hook","deviceId"?}`、`{"type":"error","code"}`。`kind: "hook"` の data ソケットは、Webhook を 1 つ渡して返事を 1 つ受けたら閉じる（[docs/WEBHOOKS.md](docs/WEBHOOKS.md)）。`deviceId` はリレーが見た値で、ホストは信じず、E2E の中の `Dk` から決める。
 - `WS /v1/host/data/<sessionId>?t=<token>`: token は 16 バイトの一回限り、有効 10 秒。誤りは、アップグレードの前に `401`。
 - `WS /v1/client/<hostId>`: 端末が `{"type":"auth","alg","dk","grant","sig"}` を返す。`sig` は `Dk` による `k3relay-v1/client`、hostId、deviceId、nonce。通れば、リレーが `{"type":"accepted"}` を 1 回だけ送り、ホストの data が張られたところから、2 本をそのまま（テキストはテキスト、バイナリはバイナリのまま）つなぐ。以降のフレームは、すべて E2E のものです。10 秒で張られなければ閉じる。
 - `WS /v1/client/<hostId>?account=1`: アカウント経由のノック（アカウントが無効なら `404`）。端末が `{"type":"auth","alg","dk","token","sig"}` を返す（`token` は `/v1/account/hosts/token` のチケット、`sig` は `Dk` による `k3relay-v1/account-client`、hostId、deviceId、nonce）。通れば、ペアリングと同じ匿名の E2E のセッション（`session-open` の `kind` は `account`）になり、ホストが、チケットを自分で検証して、利用者の承認を求める。ホストごとに 1 時間 20 回、同時 2 本、1 つの接続は最長 11 分。
@@ -296,7 +302,7 @@ vp test run --config ../../vite.config.ts --dir .
 vp run typecheck   # effect-tsgo tsrs --noEmit
 ```
 
-テストは、同じプロセスの中で本物の WebSocket を張ります。ファイルごとの内容: `crypto`（Ed25519 と P-256 の相互運用、grant）、`pow`、`fair`（公平配分）、`limits`、`store`（保持期間）、`auth`、`splice`（スプライス、バックプレッシャー、セッションの上限）、`abuse`（認証前の上限、control、ペアリング）、`register`、`status`、`privacy`（DB のファイルのバイト列、全テーブル、ログに IP、端末名、通信内容、招待コードがないこと。IP ごとの登録数の上限が IPv6 の /64 でも数えられ、保存されないこと）、`ops`（Caddyfile と Dockerfile）、`traffic`（70% / 90% の警報、縮退運転、月の切り替わり、再起動をまたぐ計数、警報の本文に hostId と IP がないこと、1 ホストの上限）、`block`（遮断と解除）、`account`（OAuth の state、PKCE、コードの再利用、戻り先、ID トークンの署名と `aud` / `iss` / `exp` / nonce、GitHub の数値 ID、アカウントのトークンとノック。フェイクの提供元を同じプロセスに立てる）、`admin`（運営のコマンド）、`backup`（スナップショット）、`metrics`（実測の指標と自己通信）、`deploy`（`deploy/` の内容）。
+テストは、同じプロセスの中で本物の WebSocket を張ります。ファイルごとの内容: `crypto`（Ed25519 と P-256 の相互運用、grant）、`pow`、`fair`（公平配分）、`limits`、`store`（保持期間）、`auth`、`splice`（スプライス、バックプレッシャー、セッションの上限）、`abuse`（認証前の上限、control、ペアリング）、`register`、`status`、`privacy`（DB のファイルのバイト列、全テーブル、ログに IP、端末名、通信内容、招待コードがないこと。IP ごとの登録数の上限が IPv6 の /64 でも数えられ、保存されないこと）、`ops`（Caddyfile と Dockerfile）、`traffic`（70% / 90% の警報、縮退運転、月の切り替わり、再起動をまたぐ計数、警報の本文に hostId と IP がないこと、1 ホストの上限）、`block`（遮断と解除）、`account`（OAuth の state、PKCE、コードの再利用、戻り先、ID トークンの署名と `aud` / `iss` / `exp` / nonce、GitHub の数値 ID、アカウントのトークンとノック。フェイクの提供元を同じプロセスに立てる）、`admin`（運営のコマンド）、`backup`（スナップショット）、`metrics`（実測の指標と自己通信）、`deploy`（`deploy/` の内容）、`hooks`（Webhook の受け口: 鍵の計算、ヘッダーの絞り込み、オフラインの `503`、本文と件数と同時数の上限、`504`、運営者の切り替え）。
 
 ## 実測（このリポジトリの開発機で。マイクロではない）
 

@@ -58,7 +58,9 @@ import { getCustomModelOptionsByInstance, selectsPlanAgent } from "../../modelSe
 import { providerInstanceEntriesFor } from "../../providerInstances";
 import { usePrimaryCloudLinkState } from "../../cloud/cloudLinkState";
 import { requestConfirmDialog } from "../../confirmDialog";
-import { webhookAddress } from "@t3tools/client-runtime/webhook-address";
+import { isK3RelayWebhookUrl, webhookAddress } from "@t3tools/client-runtime/webhook-address";
+import { useK3RelayHostActions, useK3RelayHostState } from "~/k3relay/hostApi";
+import { relayWebhookProblem } from "./K3RelaySettings";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { ScheduledRelativeLabel } from "./ScheduledRelativeLabel";
@@ -1162,6 +1164,7 @@ function WebhookEndpointField({
     serverEnvironment.rotateScheduledTaskWebhookToken.permissionAtom(environmentId),
   );
   const httpBaseUrl = useEnvironmentHttpBaseUrl(environmentId);
+  const { state: relayState } = useK3RelayHostState(environmentId);
   const { copyToClipboard, isCopied } = useCopyToClipboard({
     target: {
       target: "webhook URL",
@@ -1181,7 +1184,12 @@ function WebhookEndpointField({
       </p>
     );
   }
-  const { address: url, copyable, note } = webhookAddress(endpoint, httpBaseUrl, messages);
+  const k3RelayHookBaseUrl = relayState?.hookIngress.baseUrl ?? null;
+  const {
+    address: url,
+    copyable,
+    note,
+  } = webhookAddress(endpoint, httpBaseUrl, messages, k3RelayHookBaseUrl);
   const rotateUrl = async () => {
     const confirmed =
       (await requestConfirmDialog(
@@ -1234,7 +1242,58 @@ function WebhookEndpointField({
         </Button>
       </div>
       {note !== null ? <p className="text-xs text-muted-foreground">{note}</p> : null}
-      {endpoint.url !== null ? <WebhookDeliveryMode environmentId={environmentId} /> : null}
+      {endpoint.url === null || isK3RelayWebhookUrl(endpoint, k3RelayHookBaseUrl) ? (
+        <K3RelayWebhookShortcut environmentId={environmentId} />
+      ) : (
+        <WebhookDeliveryMode environmentId={environmentId} />
+      )}
+    </div>
+  );
+}
+
+/**
+ * URL のそばで、K3 Relay の受け口をオンにする入口と、設定への近道。設定画面の切り替えと同じ
+ * `relay.webhooks` を書く。
+ */
+function K3RelayWebhookShortcut({ environmentId }: { readonly environmentId: EnvironmentId }) {
+  const gt = useGT();
+  const { state } = useK3RelayHostState(environmentId);
+  const host = useK3RelayHostActions(environmentId);
+  const canWrite = useAtomValue(serverEnvironment.updateSettings.permissionAtom(environmentId));
+  const [busy, setBusy] = useState(false);
+  if (state === null || !state.policyAllowed) return null;
+  const turnOn = async () => {
+    setBusy(true);
+    const result = await host.setWebhooks(true);
+    setBusy(false);
+    if (!result.ok && result.error !== null) {
+      toastManager.add(
+        stackedThreadToast({
+          type: "error",
+          title: gt("Could not change relay webhooks"),
+          description: result.error,
+        }),
+      );
+    }
+  };
+  const problem = state.webhooks ? relayWebhookProblem(state.hookIngress.status, gt) : null;
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+      {problem !== null ? <span>{problem}</span> : null}
+      {state.enabled && !state.webhooks ? (
+        <Button
+          size="xs"
+          variant="outline"
+          type="button"
+          disabled={busy || !canWrite}
+          onClick={() => void turnOn()}
+        >
+          {gt("Get a public URL through {relay}", { relay: "K3 Relay" })}
+        </Button>
+      ) : null}
+      <Link to="/settings/access" hash="k3-relay" className="underline underline-offset-2">
+        <T>Change in Sharing & access</T>
+      </Link>
     </div>
   );
 }

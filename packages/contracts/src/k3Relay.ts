@@ -140,6 +140,11 @@ export const K3RelaySettings = Schema.Struct({
   ).pipe(Schema.withDecodingDefaultKey(Effect.succeed(16 * 1024 * 1024))),
   /** Sends end-to-end encrypted notifications to devices that asked for them (spec §13). */
   notifications: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(true))),
+  /**
+   * 自動化の Webhook をリレーの公開 URL で受ける。この受け口だけは E2E の外で、中身がリレーに
+   * 見える（infra/k3-relay/docs/WEBHOOKS.md）。既定はオフ。
+   */
+  webhooks: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
 });
 export type K3RelaySettings = typeof K3RelaySettings.Type;
 
@@ -151,6 +156,7 @@ export const K3RelaySettingsPatch = Schema.Struct({
     PositiveInt.check(Schema.isBetween({ minimum: 1024 * 1024, maximum: 256 * 1024 * 1024 })),
   ),
   notifications: Schema.optionalKey(Schema.Boolean),
+  webhooks: Schema.optionalKey(Schema.Boolean),
 });
 export type K3RelaySettingsPatch = typeof K3RelaySettingsPatch.Type;
 
@@ -306,6 +312,26 @@ export const K3RelayIntroductionState = Schema.Union([
 ]);
 export type K3RelayIntroductionState = typeof K3RelayIntroductionState.Type;
 
+/**
+ * リレー経由の Webhook の受け口。`off`: 設定がオフ。`transport-policy`: `private-e2ee-only` の
+ * ため開かない。`unsupported`: リレーが受け口を持たない。`waiting`: 接続待ち。`open`: 受けている。
+ */
+export const K3RelayHookIngressStatus = Schema.Literals([
+  "off",
+  "transport-policy",
+  "unsupported",
+  "waiting",
+  "open",
+]);
+export type K3RelayHookIngressStatus = typeof K3RelayHookIngressStatus.Type;
+
+export const K3RelayHookIngress = Schema.Struct({
+  status: K3RelayHookIngressStatus,
+  /** `https://<relay>/h/<ingressKey>`。タスクの URL はこの後ろに `/<hookId>/<token>` が付く。 */
+  baseUrl: Schema.NullOr(TrimmedNonEmptyString),
+});
+export type K3RelayHookIngress = typeof K3RelayHookIngress.Type;
+
 export const K3RelayHostState = Schema.Struct({
   enabled: Schema.Boolean,
   /** False when the managed policy forbids the relay; the connector never starts then. */
@@ -329,6 +355,11 @@ export const K3RelayHostState = Schema.Struct({
   requireApproval: Schema.Boolean,
   /** End-to-end encrypted notifications to devices that registered for them (spec §13). */
   notifications: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
+  /** 古いホストは送らない。 */
+  webhooks: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
+  hookIngress: K3RelayHookIngress.pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed({ status: "off" as const, baseUrl: null })),
+  ),
   pairing: K3RelayPairingState,
   introduction: K3RelayIntroductionState.pipe(
     Schema.withDecodingDefaultKey(Effect.succeed({ phase: "idle" as const })),

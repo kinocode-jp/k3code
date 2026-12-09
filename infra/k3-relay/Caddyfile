@@ -16,7 +16,14 @@
 	@metrics path /metrics
 	respond @metrics 404
 
-	request_body {
+	# Webhook の受け口（/h/*）だけ、リレーの本文の上限（1 MiB）まで通す。ほかは 16KB のまま。
+	# 2 つの request_body が同じ要求に重ならないよう、matcher で分ける。
+	@hooks path /h/*
+	request_body @hooks {
+		max_size 1MiB
+	}
+	@nothooks not path /h/*
+	request_body @nothooks {
 		max_size 16KB
 	}
 

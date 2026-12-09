@@ -9,19 +9,43 @@ export interface WebhookAddress {
   readonly note: string | null;
 }
 
+/** `url` が K3 Relay の受け口（ホストの `hookIngress.baseUrl`）の下にあるか。 */
+export function isK3RelayWebhookUrl(
+  endpoint: ScheduledTaskWebhookEndpoint,
+  k3RelayHookBaseUrl: string | null,
+): boolean {
+  return (
+    endpoint.url !== null &&
+    k3RelayHookBaseUrl !== null &&
+    endpoint.url.startsWith(`${k3RelayHookBaseUrl}/`)
+  );
+}
+
 export function webhookAddress(
   endpoint: ScheduledTaskWebhookEndpoint,
   httpBaseUrl: string | null,
   resolve: M = mFallback,
+  k3RelayHookBaseUrl: string | null = null,
 ): WebhookAddress {
   if (endpoint.url !== null) {
-    return { address: endpoint.url, copyable: true, note: null };
+    return {
+      address: endpoint.url,
+      copyable: true,
+      // K3 Relay は預からない。オフラインのときの扱いを、URL のそばで伝える。
+      note: isK3RelayWebhookUrl(endpoint, k3RelayHookBaseUrl)
+        ? resolve(
+            msg(
+              "While this environment is offline, the relay answers 503 and leaves retrying to the sender.",
+            ),
+          )
+        : null,
+    };
   }
   if (httpBaseUrl === null) {
     return {
       address: endpoint.path,
       copyable: false,
-      note: resolve(msg("Link this environment to T3 Connect for a public URL.")),
+      note: resolve(msg("Turn on webhooks through a relay for a public URL.")),
     };
   }
   const url = new URL(endpoint.path, httpBaseUrl);
@@ -29,10 +53,14 @@ export function webhookAddress(
     address: url.href,
     copyable: true,
     note: isLocalLoopbackHost(url.hostname)
-      ? resolve(msg("Only this computer can call this address. Link T3 Connect for a public URL."))
+      ? resolve(
+          msg(
+            "Only this computer can call this address. Turn on webhooks through a relay for a public URL.",
+          ),
+        )
       : resolve(
           msg(
-            "Works wherever this environment's address is reachable, for example over Tailscale or your own proxy. Link T3 Connect for a public URL.",
+            "Works wherever this environment's address is reachable, for example over Tailscale or your own proxy. Turn on webhooks through a relay for a public URL.",
           ),
         ),
   };

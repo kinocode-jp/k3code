@@ -23,6 +23,8 @@ const baseState: K3RelayHostState = {
   reachableWhenNetworkAccessOff: true,
   requireApproval: true,
   notifications: true,
+  webhooks: false,
+  hookIngress: { status: "off", baseUrl: null },
   pairing: { phase: "idle" },
   introduction: { phase: "idle" },
   devices: [],
@@ -32,6 +34,7 @@ const makeActions = () =>
   ({
     setEnabled: vi.fn(),
     setNotifications: vi.fn(),
+    setWebhooks: vi.fn(),
     setRelayUrl: vi.fn(),
     createOffer: vi.fn(),
     cancelOffer: vi.fn(),
