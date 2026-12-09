@@ -6,7 +6,7 @@ import {
 import { splitsSurrogatePair } from "@t3tools/shared/assistantCitations";
 import { markdownDestinationHostPath } from "@t3tools/shared/markdownLinks";
 import { chatMarkdownImageSources } from "@t3tools/shared/markdownPipeline";
-import { isAbsolutePath, isNetworkPath } from "@t3tools/shared/path";
+import { isAbsolutePath, isNetworkPath, isWindowsAbsolutePath } from "@t3tools/shared/path";
 
 /** A file from a guest's message request, saved by the multipart parser to a temporary path. */
 export interface GuestUpload {
@@ -81,10 +81,20 @@ export function repliesShowImage<Reply extends { readonly text: string }>(
     chatMarkdownImageSources(reply.text),
 ) {
   // Parsing is the slow part; a reply with no image syntax shows no image.
+  const winPath = isWindowsAbsolutePath(path) ? path.replaceAll("\\", "/") : null;
   return replies.some(
     (reply) =>
       (reply.text.includes("![") || /<img/i.test(reply.text)) &&
-      imageSources(reply).some((source) => markdownDestinationHostPath(source) === path),
+      imageSources(reply).some((source) => {
+        const hostPath = markdownDestinationHostPath(source);
+        return (
+          hostPath === path ||
+          (winPath !== null &&
+            hostPath !== null &&
+            isWindowsAbsolutePath(hostPath) &&
+            hostPath.replaceAll("\\", "/") === winPath)
+        );
+      }),
   );
 }
 

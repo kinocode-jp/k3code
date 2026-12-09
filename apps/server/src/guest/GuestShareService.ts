@@ -221,12 +221,12 @@ export class GuestShareService extends Context.Service<
     ) => Effect.Effect<void, GuestShareAccessError>;
     readonly stream: (
       session: string,
-      via?: GuestRequestVia,
       options?: {
         readonly compactTurnItems?: boolean;
         readonly dedupeBodies?: boolean;
         readonly compactIds?: boolean;
       },
+      via?: GuestRequestVia,
     ) => Effect.Effect<Stream.Stream<GuestStreamEvent>, GuestShareAccessError>;
     /** The file of an HTML render in the shared thread, and its title. */
     readonly render: (
@@ -497,21 +497,23 @@ const make = Effect.gen(function* () {
     return now < Date.parse(share.expiresAt) ? ("live" as const) : ("expired" as const);
   });
 
-  const revokeRelayGuest = Effect.fn("GuestShareService.revokeRelayGuest")(function* (
-    shareId: GuestShareId,
-  ) {
-    const link = relayLink;
-    if (link === undefined) return;
-    yield* link.revokeGuest((yield* guestDeviceKey(shareId)).deviceId);
-  });
-
   // 見張っている K3 Relay の共有。共有が終わったら、リレーに端末の取り消しを送る。期限切れは
   // grant も同じときに切れるので送らない。再起動で見張りは消えるが、ホストは共有の終わった
   // 端末をどのみち断り、grant も共有の期限で切れる。
   const watchedRelayShares = new Set<GuestShareId>();
+  const revokedRelayShares = new Set<GuestShareId>();
+  const revokeRelayGuest = Effect.fn("GuestShareService.revokeRelayGuest")(function* (
+    shareId: GuestShareId,
+  ) {
+    const link = relayLink;
+    if (link === undefined || revokedRelayShares.has(shareId)) return;
+    revokedRelayShares.add(shareId);
+    yield* link.revokeGuest((yield* guestDeviceKey(shareId)).deviceId);
+  });
+
   const watchRelayShare = (threadId: ThreadId, shareId: GuestShareId) =>
     Effect.suspend(() => {
-      if (watchedRelayShares.has(shareId)) return Effect.void;
+      if (watchedRelayShares.has(shareId) || revokedRelayShares.has(shareId)) return Effect.void;
       watchedRelayShares.add(shareId);
       // 読めなかった周期は、生きているものとして次の周期で読み直す。
       return relayShareState(threadId, shareId).pipe(
@@ -820,12 +822,12 @@ const make = Effect.gen(function* () {
    */
   const stream = Effect.fn("GuestShareService.stream")(function* (
     session: string,
-    via: GuestRequestVia = null,
     options?: {
       readonly compactTurnItems?: boolean;
       readonly dedupeBodies?: boolean;
       readonly compactIds?: boolean;
     },
+    via: GuestRequestVia = null,
   ) {
     const { thread, share } = yield* authorize(session, "session", via);
     const snapshot = yield* orchestrator

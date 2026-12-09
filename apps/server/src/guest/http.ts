@@ -243,7 +243,7 @@ const streamRoute = HttpRouter.add(
     const guestShares = yield* GuestShareService;
     const { session, via } = yield* sessionAccess;
     return yield* guestShares
-      .stream(session, via, { compactTurnItems, dedupeBodies, compactIds })
+      .stream(session, { compactTurnItems, dedupeBodies, compactIds }, via)
       .pipe(
         Effect.map((events) => eventStreamResponse(events, encodeStreamEvent)),
         Effect.catchTags({ GuestShareAccessError: errorResponse }),

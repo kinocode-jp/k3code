@@ -247,7 +247,9 @@ export const makeK3RelayBroker = Effect.fn("clientRuntime.connection.broker.make
           ),
         }).pipe(
           Effect.catch((error) =>
-            Effect.logDebug("Relay notifications not synced.", { reason: error.reason }),
+            Effect.logDebug("Relay notifications not synced.", {
+              reason: error._tag === "K3RelayNotifyError" ? error.reason : "timeout",
+            }),
           ),
           Effect.provide(SecureRandom.layerWebCrypto),
         );

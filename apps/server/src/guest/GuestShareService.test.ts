@@ -1,3 +1,5 @@
+import * as NodeURL from "node:url";
+
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
@@ -390,7 +392,9 @@ it.effect("opens a link through K3 Relay that only the link's own device can use
     assert.isTrue(Exit.isFailure(yield* Effect.exit(guestShares.check(session))));
     assert.isTrue(
       Exit.isFailure(
-        yield* Effect.exit(guestShares.stream(session, { relayDeviceId: "someone-else" })),
+        yield* Effect.exit(
+          guestShares.stream(session, undefined, { relayDeviceId: "someone-else" }),
+        ),
       ),
     );
     // リレーの接続が切れたら、経路はもう答えない。戻れば、また答える。
@@ -1420,7 +1424,7 @@ it.effect("serves an image on the host only when an agent reply the guest sees s
       events: [
         item("item:agent-images", 1, {
           type: "assistant_message",
-          text: `Done: ![Shot](<${shot}>) ![Other](file://${encodeURI(fileUrl)}) ![Page](${page})`,
+          text: `Done: ![Shot](<${shot}>) ![Other](${NodeURL.pathToFileURL(fileUrl).href}) ![Page](${page})`,
         }),
         // A guest's sent message is a user message; it must not open files on the host.
         item("item:guest-image", 2, { type: "user_message", text: `![Mine](${fromUser})` }),

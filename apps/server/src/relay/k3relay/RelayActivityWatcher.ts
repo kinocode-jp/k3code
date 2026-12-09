@@ -2,7 +2,7 @@ import { type EnvironmentId, isListedThreadLineage, type Project } from "@t3tool
 import {
   projectThreadAwarenessV2,
   type SubagentRequestAwareness,
-  subagentAwaitsUser,
+  subagentUserWait,
 } from "@t3tools/shared/agentAwareness";
 import { makeDrainableWorker } from "@t3tools/shared/DrainableWorker";
 import {
@@ -402,9 +402,8 @@ const make = Effect.gen(function* () {
     });
     for (const childId of liveChildIds) {
       const child = yield* read(childId);
-      if (child === null || child.archivedAt !== null || !subagentAwaitsUser(child)) continue;
-      const requestId = child.pendingRuntimeRequest?.id;
-      if (requestId === undefined) continue;
+      const wait = child !== null && child.archivedAt === null ? subagentUserWait(child) : null;
+      if (child === null || wait === null) continue;
       const seen = new Set<string>([child.id]);
       let current: AgentAwarenessThread | null = child;
       while (
@@ -424,9 +423,9 @@ const make = Effect.gen(function* () {
       // いちばん新しい待ちを出す。
       if (previous === undefined || DateTime.isGreaterThan(child.updatedAt, previous.updatedAt)) {
         pending.set(current.id, {
-          requestId,
+          requestId: wait.id,
           updatedAt: child.updatedAt,
-          waitsForInput: child.pendingRuntimeRequest?.kind === "user_input",
+          waitsForInput: wait.waitsForInput,
         });
       }
     }

@@ -390,10 +390,8 @@ function GuestSession({
   if (rejected) {
     return (
       <Notice
-        title={gt("You can't open this link right now")}
-        detail={gt(
-          "The owner may have paused sharing, or the link may have ended. Try again later.",
-        )}
+        title={gt`You can't open this link right now`}
+        detail={gt`The owner may have paused sharing, or the link may have ended. Try again later.`}
         onRetry={onRetry}
       />
     );
@@ -428,7 +426,7 @@ function Notice({
       {detail ? <p className="text-xs text-muted-foreground">{detail}</p> : null}
       {onRetry ? (
         <Button className="mt-2" size="sm" variant="outline" onClick={onRetry}>
-          {gt("Try again")}
+          {gt`Try again`}
         </Button>
       ) : null}
     </div>

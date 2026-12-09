@@ -78,16 +78,9 @@ const formatTime = (epochMs: number) =>
 export function relayWebhookProblem(status: K3RelayHookIngressStatus, gt: GT): string | null {
   switch (status) {
     case "unsupported":
-      return gt(
-        "This relay does not accept webhooks. Its operator can turn them on with {setting}.",
-        {
-          setting: "HOOK_INGRESS=1",
-        },
-      );
+      return gt`This relay does not accept webhooks. Its operator can turn them on with ${{ setting: "HOOK_INGRESS=1" }}.`;
     case "transport-policy":
-      return gt(
-        "Remote access is limited to private, end-to-end encrypted transports, so webhooks through the relay stay closed.",
-      );
+      return gt`Remote access is limited to private, end-to-end encrypted transports, so webhooks through the relay stay closed.`;
     case "off":
     case "waiting":
     case "open":
@@ -284,17 +277,13 @@ export function K3RelaySettingsView({
       ) : null}
       {state.enabled && state.policyAllowed ? (
         <SettingsRow
-          title={gt("Webhooks through the relay")}
-          description={gt(
-            "Gives automation webhooks a public URL on the relay. Unlike connections from your devices, webhooks are not end-to-end encrypted: the relay can read what senders post, though it neither stores nor logs it. While this machine is offline, senders get 503 and retry on their own.",
-          )}
+          title={gt`Webhooks through the relay`}
+          description={gt`Gives automation webhooks a public URL on the relay. Unlike connections from your devices, webhooks are not end-to-end encrypted: the relay can read what senders post, though it neither stores nor logs it. While this machine is offline, senders get 503 and retry on their own.`}
           status={
             state.webhooks && state.hookIngress.status === "open" ? (
-              <Badge variant="success">
-                {gt("Receiving", { $context: "relay webhook status" })}
-              </Badge>
+              <Badge variant="success">{gt({ context: "relay webhook status" })`Receiving`}</Badge>
             ) : state.webhooks && state.hookIngress.status === "waiting" ? (
-              <Badge variant="outline">{gt("Waiting", { $context: "relay webhook status" })}</Badge>
+              <Badge variant="outline">{gt({ context: "relay webhook status" })`Waiting`}</Badge>
             ) : null
           }
           control={
@@ -302,14 +291,14 @@ export function K3RelaySettingsView({
               checked={state.webhooks}
               disabled={disabled}
               onCheckedChange={(checked) => actions.setWebhooks(checked)}
-              aria-label={gt("Turn relay webhooks on or off")}
+              aria-label={gt`Turn relay webhooks on or off`}
             />
           }
         />
       ) : null}
       {state.enabled && state.policyAllowed && relayWebhookProblem(state.hookIngress.status, gt) ? (
         <SettingsRow
-          title={gt("Webhooks through the relay are closed")}
+          title={gt`Webhooks through the relay are closed`}
           description={relayWebhookProblem(state.hookIngress.status, gt)}
         />
       ) : null}

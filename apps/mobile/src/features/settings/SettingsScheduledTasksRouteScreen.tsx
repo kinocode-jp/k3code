@@ -1452,7 +1452,7 @@ function K3RelayWebhookShortcut({ environmentId }: { readonly environmentId: Env
     void host.setWebhooks(true).then((result) => {
       setBusy(false);
       if (!result.ok && result.error !== null) {
-        Dialog.alert(gt("Could not change relay webhooks"), result.error);
+        Dialog.alert(gt`Could not change relay webhooks`, result.error);
       }
     });
   };
@@ -1461,7 +1461,7 @@ function K3RelayWebhookShortcut({ environmentId }: { readonly environmentId: Env
       {problem !== null ? <Text className="text-sm text-foreground-muted">{problem}</Text> : null}
       {state.enabled && !state.webhooks ? (
         <Button
-          label={gt("Get a public URL through {relay}", { relay: "K3 Relay" })}
+          label={gt`Get a public URL through ${{ relay: "K3 Relay" }}`}
           disabled={busy || !canWrite}
           loading={busy}
           onPress={turnOn}
@@ -1469,7 +1469,7 @@ function K3RelayWebhookShortcut({ environmentId }: { readonly environmentId: Env
       ) : null}
       <Button
         tone="text"
-        label={gt("Change in environment settings")}
+        label={gt`Change in environment settings`}
         onPress={() => navigation.navigate("SettingsEnvironmentDetail", { environmentId })}
       />
     </View>

@@ -91,9 +91,9 @@ export function K3RelaySettingsSection(props: {
     !state.webhooks || webhookProblem !== null
       ? null
       : state.hookIngress.status === "open"
-        ? gt("Receiving", { $context: "relay webhook status" })
+        ? gt({ context: "relay webhook status" })`Receiving`
         : state.hookIngress.status === "waiting"
-          ? gt("Waiting", { $context: "relay webhook status" })
+          ? gt({ context: "relay webhook status" })`Waiting`
           : null;
 
   return (
@@ -108,12 +108,12 @@ export function K3RelaySettingsSection(props: {
       />
       {state.enabled && state.policyAllowed ? (
         <SettingsSwitchRow
-          label={gt("Webhooks through the relay")}
+          label={gt`Webhooks through the relay`}
           subtitle={webhookStatus ?? undefined}
           value={state.webhooks}
           disabled={disabled}
           onValueChange={(webhooks) =>
-            run(gt("Could not change relay webhooks"), host.setWebhooks(webhooks))
+            run(gt`Could not change relay webhooks`, host.setWebhooks(webhooks))
           }
         />
       ) : null}
@@ -121,9 +121,7 @@ export function K3RelaySettingsSection(props: {
         <View className="px-4 pb-3">
           <Text className="text-sm leading-normal text-foreground-muted">
             {webhookProblem ??
-              gt(
-                "Gives automation webhooks a public URL on the relay. Unlike connections from your devices, webhooks are not end-to-end encrypted: the relay can read what senders post, though it neither stores nor logs it. While this machine is offline, senders get 503 and retry on their own.",
-              )}
+              gt`Gives automation webhooks a public URL on the relay. Unlike connections from your devices, webhooks are not end-to-end encrypted: the relay can read what senders post, though it neither stores nor logs it. While this machine is offline, senders get 503 and retry on their own.`}
           </Text>
         </View>
       ) : null}

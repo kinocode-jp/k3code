@@ -155,32 +155,30 @@ export function GuestRelayPage() {
     <div className="flex h-dvh flex-col bg-background text-foreground">
       <div className="m-auto flex max-w-sm flex-col items-center gap-2 p-6 text-center">
         {state.phase === "connecting" ? (
-          <p className="text-sm font-medium">{gt("Opening an encrypted connection...")}</p>
+          <p className="text-sm font-medium">{gt`Opening an encrypted connection...`}</p>
         ) : state.phase === "invalid" ? (
           <>
-            <p className="text-sm font-medium">{gt("This link has ended or is not valid")}</p>
+            <p className="text-sm font-medium">{gt`This link has ended or is not valid`}</p>
             <p className="text-xs text-muted-foreground">
-              {gt("Ask the owner for a new link. Each link works in one browser.")}
+              {gt`Ask the owner for a new link. Each link works in one browser.`}
             </p>
           </>
         ) : (
           <>
             <p className="text-sm font-medium">
               {state.phase === "unavailable"
-                ? gt("You can't open this link right now")
+                ? gt`You can't open this link right now`
                 : state.phase === "lost"
-                  ? gt("The connection to the owner's computer was lost")
-                  : gt("Could not reach the owner's computer")}
+                  ? gt`The connection to the owner's computer was lost`
+                  : gt`Could not reach the owner's computer`}
             </p>
             <p className="text-xs text-muted-foreground">
               {state.phase === "unavailable"
-                ? gt(
-                    "The owner may have paused sharing, or the link may have ended. Try again later.",
-                  )
-                : gt("The owner's computer may be offline or the link may have ended.")}
+                ? gt`The owner may have paused sharing, or the link may have ended. Try again later.`
+                : gt`The owner's computer may be offline or the link may have ended.`}
             </p>
             <Button size="sm" variant="outline" onClick={() => window.location.reload()}>
-              {gt("Try again")}
+              {gt`Try again`}
             </Button>
           </>
         )}

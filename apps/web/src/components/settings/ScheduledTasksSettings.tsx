@@ -1270,7 +1270,7 @@ function K3RelayWebhookShortcut({ environmentId }: { readonly environmentId: Env
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: gt("Could not change relay webhooks"),
+          title: gt`Could not change relay webhooks`,
           description: result.error,
         }),
       );
@@ -1288,7 +1288,7 @@ function K3RelayWebhookShortcut({ environmentId }: { readonly environmentId: Env
           disabled={busy || !canWrite}
           onClick={() => void turnOn()}
         >
-          {gt("Get a public URL through {relay}", { relay: "K3 Relay" })}
+          {gt`Get a public URL through ${{ relay: "K3 Relay" }}`}
         </Button>
       ) : null}
       <Link to="/settings/access" hash="k3-relay" className="underline underline-offset-2">
