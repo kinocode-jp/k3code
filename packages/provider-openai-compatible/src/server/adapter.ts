@@ -414,6 +414,7 @@ export function makeOpenAiCompatibleAdapterV2(input: {
         readonly nodeId: ProviderAdapter.ProviderAdapterV2TurnInput["rootNodeId"];
         readonly runAttemptId: ProviderAdapter.ProviderAdapterV2TurnInput["attemptId"];
         readonly ordinal: number;
+        readonly runOrdinal: ProviderAdapter.ProviderAdapterV2TurnInput["runOrdinal"];
         readonly startedAt: DateTime.Utc;
         readonly model: string;
       }
@@ -529,6 +530,18 @@ export function makeOpenAiCompatibleAdapterV2(input: {
             driver: OPENAI_COMPATIBLE_DRIVER_KIND,
             threadId: turnInput.threadId,
             providerTurn: baseTurn("failed", failedAt),
+          });
+          yield* emit({
+            type: "turn.terminal",
+            driver: OPENAI_COMPATIBLE_DRIVER_KIND,
+            providerThreadId: turnInput.providerThread.id,
+            providerTurnId,
+            runOrdinal: turnInput.runOrdinal,
+            failureItemOrdinal: errorItem.ordinal,
+            failureItemId: errorItem.id,
+            status: "failed",
+            failure,
+            threadDisposition: "reusable",
           });
         });
 
@@ -973,6 +986,16 @@ export function makeOpenAiCompatibleAdapterV2(input: {
           threadId: turnInput.threadId,
           providerTurn: baseTurn("completed", completedAt),
         });
+        yield* emit({
+          type: "turn.terminal",
+          driver: OPENAI_COMPATIBLE_DRIVER_KIND,
+          providerThreadId: turnInput.providerThread.id,
+          providerTurnId,
+          runOrdinal: turnInput.runOrdinal,
+          status: "completed",
+          failure: null,
+          threadDisposition: "reusable",
+        });
       });
 
       const runtime: ProviderAdapter.ProviderAdapterV2SessionRuntime = {
@@ -1069,6 +1092,7 @@ export function makeOpenAiCompatibleAdapterV2(input: {
             nodeId: turnInput.rootNodeId,
             runAttemptId: turnInput.attemptId,
             ordinal: turnInput.providerTurnOrdinal,
+            runOrdinal: turnInput.runOrdinal,
             startedAt,
             model,
           });
@@ -1108,6 +1132,18 @@ export function makeOpenAiCompatibleAdapterV2(input: {
                 ...(active?.model ? { model: active.model } : {}),
               },
             });
+            if (active) {
+              yield* emit({
+                type: "turn.terminal",
+                driver: OPENAI_COMPATIBLE_DRIVER_KIND,
+                providerThreadId: active.providerThreadId,
+                providerTurnId: interruptInput.providerTurnId,
+                runOrdinal: active.runOrdinal,
+                status: "interrupted",
+                failure: null,
+                threadDisposition: "reusable",
+              });
+            }
           },
         ),
         respondToRuntimeRequest: () => Effect.void,
