@@ -150,7 +150,7 @@ enum K3RelayEnvelope {
     guard case .found(let record) = lookup,
       let secret = base64url(record.secretKey),
       let privateKey = try? Curve25519.KeyAgreement.PrivateKey(rawRepresentation: secret)
-    else { return nil }
+    else { return .unopened }
     let enc = envelope.dropFirst(headerBytes).prefix(encBytes)
     let ciphertext = envelope.dropFirst(headerBytes + encBytes)
     guard
