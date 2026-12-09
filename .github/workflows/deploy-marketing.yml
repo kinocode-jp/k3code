@@ -44,10 +44,12 @@ jobs:
       - name: Astro build
         run: pnpm exec astro build
 
+      - name: Install Wrangler
+        working-directory: .
+        run: npm install -g wrangler@4
+
       - name: Deploy to Cloudflare Workers
-        uses: cloudflare/wrangler-action@v3
-        with:
-          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          accountId: 572e6c5788b1f121c845e5c96756ae2c
-          workingDirectory: apps/marketing
-          command: deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: 572e6c5788b1f121c845e5c96756ae2c
+        run: wrangler deploy
