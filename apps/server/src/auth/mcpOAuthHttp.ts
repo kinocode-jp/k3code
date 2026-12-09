@@ -8,6 +8,7 @@ import {
   EnvironmentHttpApi,
   EnvironmentMcpOAuthTransportPolicy,
   mcpClientScopes,
+  parseMcpApprovalCode,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -318,7 +319,9 @@ export const layer = HttpApiBuilder.group(
             });
           }
           const accessOption = decodeClientAccess(form.get("access"));
-          const access = Option.isSome(accessOption) ? accessOption.value : ("read-only" as const);
+          const selectedAccess = Option.isSome(accessOption)
+            ? accessOption.value
+            : ("read-only" as const);
           const code = form.get("code")?.trim() ?? "";
           if (code === "") {
             const html = renderMcpIngressConsentPage({
@@ -327,7 +330,7 @@ export const layer = HttpApiBuilder.group(
               redirectHost: new URL(authorization.success.redirectUri).host,
               hiddenFields: authEntries,
               levels: allowedLevels,
-              selectedAccess: access,
+              selectedAccess,
               errorMessage: "Enter an approval code from K3 Code.",
             });
             return HttpServerResponse.text(html, {
@@ -336,11 +339,12 @@ export const layer = HttpApiBuilder.group(
               headers: PAGE_HEADERS,
             });
           }
+          const effectiveAccess = parseMcpApprovalCode(code)?.access ?? selectedAccess;
           const approved = yield* oauth
             .approve({
               request,
               authorization: authorization.success,
-              decision: { _tag: "pairing-code", access, code },
+              decision: { _tag: "pairing-code", access: effectiveAccess, code },
             })
             .pipe(Effect.result);
           if (Result.isFailure(approved)) {
@@ -350,7 +354,9 @@ export const layer = HttpApiBuilder.group(
               redirectHost: new URL(authorization.success.redirectUri).host,
               hiddenFields: authEntries,
               levels: allowedLevels,
-              selectedAccess: access,
+              selectedAccess: allowedLevels.includes(effectiveAccess)
+                ? effectiveAccess
+                : selectedAccess,
               errorMessage: approved.failure.message,
             });
             return HttpServerResponse.text(html, {

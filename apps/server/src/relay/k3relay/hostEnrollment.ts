@@ -343,14 +343,20 @@ export const stepRelayHostEnrollment = Effect.fn("RelayHostEnrollment.step")(fun
   ) => Effect.Effect<boolean, never, R>;
 }) {
   const saved = yield* readLocalRelayHostRequest(input.directory);
-  if (saved === null || !isActiveRelayHostRequestStatus(saved.status) || saved.lastError !== null) {
+  if (saved === null || !isActiveRelayHostRequestStatus(saved.status)) {
     return { kind: "idle" } satisfies RelayHostEnrollmentStepResult;
   }
   const hostId = relayHostId(input.hostKey);
   if (saved.hostId !== hostId) {
     return { kind: "idle" } satisfies RelayHostEnrollmentStepResult;
   }
-  if (input.existingAccount !== null) {
+  const endpoints = relayEndpoints(saved.relayUrl);
+  if (
+    input.existingAccount !== null &&
+    endpoints !== null &&
+    input.existingAccount.relayUrl === endpoints.http &&
+    input.existingAccount.accountId === saved.ownerId
+  ) {
     const linked: LocalRelayHostRequest = {
       ...saved,
       status: "linked",
@@ -366,7 +372,6 @@ export const stepRelayHostEnrollment = Effect.fn("RelayHostEnrollment.step")(fun
     yield* writeLocalRelayHostRequest(input.directory, expired).pipe(Effect.ignore);
     return { kind: "terminal", record: expired } satisfies RelayHostEnrollmentStepResult;
   }
-  const endpoints = relayEndpoints(saved.relayUrl);
   if (endpoints === null) {
     const failed: LocalRelayHostRequest = {
       ...saved,

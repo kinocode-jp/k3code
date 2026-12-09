@@ -58,7 +58,8 @@ export function renderErrorPage(description: string): string {
 }
 
 const ACCESS_LABELS: Readonly<Record<string, string>> = {
-  auto: "Full access (Auto)",
+  "full-access": "Full access",
+  auto: "Auto",
   "auto-accept-edits": "Auto accept edits",
   "approval-required": "Approval required",
   "read-only": "Read only",

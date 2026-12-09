@@ -564,6 +564,7 @@ const make = Effect.gen(function* () {
    */
   const reconcilePendingHostRequest = Effect.gen(function* () {
     if (!policyAllowed) return false;
+    const beforeState = yield* SubscriptionRef.get(output);
     const existingAccount = yield* readAccount;
     const keys = yield* Effect.option(identity.getKeypair);
     if (keys._tag === "None") return false;
@@ -575,9 +576,13 @@ const make = Effect.gen(function* () {
       hostKey: keys.value.publicKey,
       ensureRegistered: ensureHostRegistered,
     }).pipe(Effect.orElseSucceed(() => ({ kind: "waiting" }) as const));
-    if (result.kind === "linked") {
+    const afterAccount = yield* readAccount;
+    const accountChanged =
+      beforeState.signedIn !== (afterAccount !== null) ||
+      beforeState.accountId !== (afterAccount?.accountId ?? null) ||
+      beforeState.provider !== (afterAccount?.provider ?? null);
+    if (result.kind === "linked" || accountChanged) {
       yield* publish;
-      return false;
     }
     return result.kind === "waiting";
   });

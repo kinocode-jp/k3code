@@ -2,7 +2,6 @@ import { RegistryContext, useAtom, useAtomValue } from "@effect/atom-react";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import {
   type K3RelayAccountHost,
-  type K3RelayAccountHostRequest,
   type K3RelayAccountScreenError,
   k3relayAccountCallbackMatches,
   k3relayAccountScreenError,
@@ -33,6 +32,7 @@ import {
   authSessionCallback,
   dispatchK3RelayAccount,
   k3relayAccountScreenAtom,
+  k3relayHostRequestsAtom,
   pendingK3RelayAccountCallbackAtom,
 } from "./k3relayAccount";
 
@@ -89,7 +89,7 @@ export function K3RelayAccountCard({
   const [linkedCallback, setLinkedCallback] = useAtom(pendingK3RelayAccountCallbackAtom);
   const [deviceName, setDeviceName] = useState(defaultDeviceName);
   const [relayDraft, setRelayDraft] = useState<string | null>(null);
-  const [hostRequests, setHostRequests] = useState<ReadonlyArray<K3RelayAccountHostRequest>>([]);
+  const [hostRequests, setHostRequests] = useAtom(k3relayHostRequestsAtom);
   const [decidingRequestId, setDecidingRequestId] = useState<string | null>(null);
   const redeemingRef = useRef(false);
   const offer = useAtomCommand(k3relayAccount.offer, { reportFailure: false });
@@ -275,12 +275,17 @@ export function K3RelayAccountCard({
     dispatch({ type: "connect-ended", error });
   };
 
-  const loadOfferOnOpen = useEffectEvent(loadOfferIfUnasked);
+  const onOpen = useEffectEvent(() => {
+    loadOfferIfUnasked();
+    if (registry.get(k3relayAccountScreenAtom).kind === "signed-in") {
+      void loadHosts();
+    }
+  });
   const onLinkedCallback = useEffectEvent((url: string) => void receiveCallback(url));
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- asks the relay which sign-ins it offers when the screen opens
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- asks the relay which sign-ins it offers or refreshes hosts when the screen opens
   useEffect(() => {
-    loadOfferOnOpen();
+    onOpen();
   }, []);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- takes a callback that reached the app as a link; one with no sign-in waiting is dropped

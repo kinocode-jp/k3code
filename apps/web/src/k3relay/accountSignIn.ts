@@ -51,10 +51,10 @@ export const dispatchK3RelayAccount = (
   registry: AtomRegistry.AtomRegistry,
   event: WebK3RelayAccountEvent,
 ) => {
-  if (event.type === "signed-out" || event.type === "relay-url-changed") {
+  registry.update(k3relayAccountScreenAtom, (state) => reduceK3RelayAccountScreen(state, event));
+  if (registry.get(k3relayAccountScreenAtom).kind !== "signed-in") {
     registry.set(k3relayHostRequestsAtom, []);
   }
-  registry.update(k3relayAccountScreenAtom, (state) => reduceK3RelayAccountScreen(state, event));
 };
 
 /** A `k3relay://account/callback` the OS handed the desktop app, until the account panel takes it. */

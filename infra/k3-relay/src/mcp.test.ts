@@ -196,4 +196,39 @@ describe("mcp ingress", () => {
       expect(closed.ok).toBe(true);
     });
   });
+
+  it("terminates active streaming MCP sessions immediately when control is replaced", async () => {
+    await withRelay(ON, async (relay) => {
+      const { host, control, key } = await mcpHost(relay);
+      const pendingReply = fetch(`http://127.0.0.1:${relay.port}/m/${key}/mcp`);
+
+      const msg = JSON.parse((await control.peer.next()).data.toString("utf8")) as {
+        sessionId: string;
+        token: string;
+      };
+      const peer = await open(
+        `ws://127.0.0.1:${relay.port}/v1/host/data/${msg.sessionId}?t=${msg.token}`,
+      );
+      await peer.next();
+      await peer.send(
+        encodeMcpResponseHeadFrame({
+          status: 200,
+          headers: { "content-type": "text/event-stream", "cache-control": "no-store" },
+        }),
+      );
+      await peer.send(encodeMcpResponseChunkFrame(Buffer.from("data: open\n\n")));
+
+      const response = await pendingReply;
+      const reader = response.body!.getReader();
+      expect(new TextDecoder().decode((await reader.read()).value)).toBe("data: open\n\n");
+
+      const nextControl = await connectControl(relay, host);
+      const closed = await reader.read().then(
+        (r) => ({ ok: r.done }),
+        () => ({ ok: true }),
+      );
+      expect(closed.ok).toBe(true);
+      await nextControl.peer.close();
+    });
+  });
 });

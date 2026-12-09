@@ -1022,3 +1022,46 @@ it.effect("filters consent page levels and refuses decisions above managed maxRu
     },
   ),
 );
+
+it.live("renders accurate ACCESS_LABELS and resolves level-bound codes on /oauth/mcp/consent", () =>
+  withRoutes(
+    (handler, auth) =>
+      Effect.gen(function* () {
+        const clientId = yield* registeredClientId(handler);
+        const params = authorizeParams(clientId);
+        const ingressParams = {
+          ...params,
+          resource: "https://relay.example/m/abc/mcp",
+        };
+        const page = yield* handler(
+          mcpAt(`/oauth/mcp/consent?${new URLSearchParams(ingressParams).toString()}`),
+        );
+        expect(page.status).toBe(200);
+        const html = yield* Effect.promise(() => page.text());
+        expect(html).toContain('<option value="auto">Auto</option>');
+        expect(html).toContain('<option value="full-access">Full access</option>');
+        expect(html).not.toContain("Full access (Auto)");
+
+        const autoCode = yield* auth.issuePairingCredential({
+          scopes: [...AuthStandardClientScopes],
+          access: "auto",
+        });
+        const submitted = yield* handler(
+          mcpAt("/oauth/mcp/consent", {
+            method: "POST",
+            headers: { "content-type": "application/x-www-form-urlencoded" },
+            body: new URLSearchParams({
+              ...ingressParams,
+              access: "read-only",
+              code: autoCode.credential,
+              decision: "approve",
+            }).toString(),
+          }),
+        );
+        expect(submitted.status).toBe(303);
+        const location = submitted.headers.get("location");
+        expect(location).toContain("http://localhost:51234/callback?code=");
+      }),
+    notLinked,
+  ),
+);

@@ -350,6 +350,7 @@ const requestStatusCommand = Command.make("status", {
             : [
                 `K3 Connect request for account ${record.ownerId}`,
                 `  Status             ${record.status}`,
+                ...(record.lastError !== null ? [`  Error              ${record.lastError}`] : []),
                 `  Verification code  ${record.confirmationCode}`,
                 `  Relay              ${record.relayUrl}`,
                 `  Expires            ${formatIsoMillis(record.expiresAt)}`,
@@ -446,7 +447,7 @@ const relayConnectStatusCommand = Command.make("status", {
             "K3 Connect",
             `  Enabled   ${settings.relay.enabled ? "yes" : "no"}`,
             `  Relay     ${settings.relay.url}`,
-            `  Account   ${account ? `${account.accountId} (${account.provider})` : "not linked"}`,
+            `  Account   ${account ? (account.provider ? `${account.accountId} (${account.provider})` : account.accountId) : "not linked"}`,
             ...(pending ? [`  Request   ${pending.status} (${pending.confirmationCode})`] : []),
           ].join("\n"),
         );

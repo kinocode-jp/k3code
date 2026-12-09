@@ -2327,8 +2327,8 @@ class RelayServer implements Relay {
     if (previous) {
       // 新しい control が `hooks-open` / `mcp-open` を送り直すまで、受け口は閉じておく（オフにしたホストへ
       // 送り続けない）。古い control へ送った `session-open` には、もう誰も答えない。
-      this.#closeHooks(hostId);
-      this.#closeMcp(hostId);
+      this.#closeHooks(hostId, true);
+      this.#closeMcp(hostId, true);
       previous.accounted = true;
       this.metrics.recordDisconnect("replaced");
       previous.ws.close(CLOSE.replaced, "replaced");
@@ -2342,7 +2342,7 @@ class RelayServer implements Relay {
     ws.once("close", () => {
       if (this.#controls.get(hostId) === control) {
         this.#controls.delete(hostId);
-        this.#closeHooks(hostId);
+        this.#closeHooks(hostId, true);
         this.#closeMcp(hostId, true);
         const state = this.#pairing.get(hostId);
         if (state) state.expiresAt = 0;
@@ -2421,7 +2421,7 @@ class RelayServer implements Relay {
       case "hooks-open":
         return this.#openHooks(control, body);
       case "hooks-close":
-        return this.#closeHooks(control.hostId);
+        return this.#closeHooks(control.hostId, true);
       case "mcp-open":
         return this.#openMcp(control, body);
       case "mcp-close":
