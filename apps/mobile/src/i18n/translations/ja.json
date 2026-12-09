@@ -2436,6 +2436,8 @@
   "ba5546045af86fc2": "Font size",
   "65ff4c2423e824b4": "Word break",
   "47918b4364fd4f57": "Terminal",
+  "c3a48b9bbe9004ae": "使用済みの割合を表示",
+  "9fb5b0ab2b41bf4d": "使用制限バーを残量に応じて減らす代わりに、使用量に応じて0%から100%まで増やします。",
   "7ce1b1a6af4ca98c": "The thread could not be unarchived.",
   "042e6c3043feea7e": "Could not unarchive thread",
   "10cef7320fb0d0e9": "Unarchive",
@@ -2554,6 +2556,10 @@
   "f162c234def3ab67": "Tried in this order. Add a route by pairing this environment again with a link from another network.",
   "d6d44db75e57322b": "In use",
   "40f2237f3d34185f": "Sign-in refused",
+  "e0714695efb14842": "自動検出",
+  "7277ba8fdbec9bf4": "直接ペアリング済み",
+  "ef47854ab3206640": "ペアリング中…",
+  "38d7dab5d4d934bd": "直接ペアリング",
   "56a8ce1ec65b9995": ["Updated to ", ["version"], "."],
   "33568e1ec527ca9b": "Restarting and reconnecting…",
   "b87311431b699e09": "Installing update…",
@@ -2620,6 +2626,8 @@
   "305873990baf4738": "Group sidebar threads into project folders. Pinned threads stay on top, and Snoozed and Settled stay below the folders.",
   "ccc1e5c173b087a2": "Boring sidebar (group by project)",
   "7f4410b72f4ab572": ["Beta: ", ["feature"]],
+  "2f50aa20dc2b1bf0": "スレッドグループ",
+  "af6b4f3907152a1f": "マシンの関連するスレッドを、ほかのプロジェクトやマシンのスレッドと一緒にスレッド一覧でまとめます。そのマシンのエージェントはグループを読み取り、変更できます。マシンごとにオンにしてください。グループの作成と編集は Web またはデスクトップで行います。",
   "1c1929d5704758d3": "Linked environments",
   "c7bf5f50c9f01bd4": "Let agents on a machine work on your other machines, and theirs on it. Turn it on for each machine. While off, nothing new starts over a link; running tasks finish.",
   "eaa192350a5a77de": "Fast worktree checkout",
@@ -3187,6 +3195,14 @@
   "fd51645cde0e6cce": "working section",
   "92d59673ade785d3": "use last project",
   "f5de81fe9637381f": "new threads",
+  "1eeeba74738311e6": "使用済みの割合を表示",
+  "c574c9ec59fa6145": "usage limits",
+  "772245fdd12318ab": "使用量バー",
+  "71c594e13438765f": "バーの方向",
+  "24c14f913d529100": "使用済み",
+  "5850f79d2878dffd": "残り",
+  "60c30249e2f08911": "クォータ",
+  "d3763974939986f2": "パーセント",
   "188778c40233720d": "theme",
   "43d902dbe42420e5": "dark mode",
   "5f26aef235acd5f7": "light mode",
@@ -3720,6 +3736,7 @@
   "6cd96f5df77bdddd": "under pace",
   "0d005f86cce397b6": "This provider does not currently report limits.",
   "809a44f7d19a7a67": "Manage usage",
+  "0f31682a17c49180": [["used"], "% 使用済み"],
   "6742616f8bdf1698": [["title"], " fork"],
   "df92dd799e6892c1": "Could not confirm fork",
   "56ecc44609d48e5f": "Reconnect and check the thread list before trying again.",
@@ -3823,6 +3840,7 @@
   "46537f0d9f731ba8": "Could not open the sign-in page.",
   "26b95e1b582381ed": "Approve access in your browser. It then opens a page that may not load: copy that page's address and paste it here.",
   "08ace06c89b1257e": "Finish sign-in",
+  "702686f194689cec": "今後表示しない",
   "da64789fe051c23a": "File",
   "59663bc2895bd020": "Thread not found",
   "c7e754bdace59255": ["It may be deleted or not on ", ["environment"], "."],
@@ -3931,7 +3949,7 @@
   "dbdf2bf688ab29ef": "Stop",
   "82da957e7e4f0b27": "Could not stop workflow",
   "00dc6c25d399e444": "Could not stop agent",
-  "db457aeeb32629cc": "No agents in this turn.",
+  "20102b1884591f73": "エージェントはまだいません",
   "c0ba1ec68e4e3faf": "Command",
   "56a4f42d7088ad75": "Monitor",
   "51501c6c2d5a471e": "Background task",
@@ -4117,6 +4135,7 @@
     ]
   ],
   "46215f972e430c49": "Guest",
+  "31bba4f1e8eedc76": "Syncing messages…",
   "6852a074969dc277": "No conversation yet",
   "6b6c65f2ed1d5b86": "Ask the agent to inspect the repo, run a command, or continue the active thread.",
   "f3867dc4375508d8": "Side chats",
@@ -4228,6 +4247,7 @@
   "b7a969be583e9bde": "This connection cannot manage provider accounts.",
   "f4371ee0a9c00c07": "This account is no longer reporting limits on the selected environments.",
   "48ccf4190b671dc7": ["Resets ", ["time"]],
+  "c7f781342da64658": ["均等ペース: 現時点で ", ["elapsed"], "% 使用済み"],
   "5b31351313f09d8a": ["Even pace: ", ["evenPace"], "% left by now"],
   "2de85d59e0eebe92": ["Restores ", ["percent"], "% of the pool"],
   "fb2fe827fc0ce688": "Signed in",
@@ -4237,6 +4257,7 @@
   "552e139c0166cffe": "On pace",
   "e9a32d3bc6c4b17d": "Under pace",
   "b6ce3d3b43671157": "Account",
+  "7a394a97cf7b831e": "使用済み",
   "748868c96e771b99": "Select an environment to see limits.",
   "51aa0219340d940c": "No provider on the selected environments reports subscription limits.",
   "0feee62454e0bc13": [["labels"], " could not refresh limits. Showing the last known values."],
@@ -7337,6 +7358,11 @@
   "bc1e9f13486ec3a5": [["host"], " is waiting for someone to approve this device"],
   "54a8c015f0153289": [["host"], " runs an older K3 Code"],
   "1264a8595d7f54c0": "This device's clock is off",
+  "4b3c32488aeb6888": ["このデバイスの ", ["host"], " でのセッションが期限切れになりました"],
+  "4f999b756625e3c9": ["このデバイスの ", ["host"], " へのアクセスが取り消されました"],
+  "2c0262f6931c8c4d": [["host"], " の T3 Code がこのデバイスのサインインを受け取れませんでした"],
+  "96b19540d3b0d48b": "T3 Connect がこのデバイスのサインイン証明を拒否しました",
+  "133b5b6c6db541b9": [["host"], " の T3 Code がこのデバイスのサインイン証明を拒否しました"],
   "7f1fbbeca06af652": [["host"], " is not linked to your T3 Connect account"],
   "a74cb03733de05dd": "T3 Connect returned an error",
   "9cb566bb725d2984": [["host"], "'s tunnel is still being set up"],
@@ -7353,6 +7379,7 @@
   "c987a6d0235cc6c4": "This device can't reach T3 Connect",
   "8f820ec6dbabefd2": ["This device can't reach ", ["host"], "'s tunnel"],
   "5ec39810fe974f5c": ["T3 Connect could not reach ", ["host"], "'s tunnel"],
+  "99764ff16fb386f2": ["このデバイスには ", ["host"], " にアクセスする権限がありません"],
   "5dac8f6fceba7c51": ["K3 Code on ", ["host"], " did not accept this device"],
   "4bfc043e7512d17b": ["K3 Code on ", ["host"], " did not answer"],
   "bb54c41bcdcd711b": [
@@ -7382,6 +7409,44 @@
     ["host"],
     ", then retry."
   ],
+  "f121312ffb55e385": [
+    "このデバイスの ",
+    ["host"],
+    " でのセッションが期限切れになりました。再試行するか、T3 Connect からサインアウトして再度サインインしてください。"
+  ],
+  "296de0abdaad2844": [
+    "このデバイスの ",
+    ["host"],
+    " でのセッションが期限切れになりました。",
+    ["host"],
+    " の新しいペアリングリンクでもう一度ペアリングしてください。"
+  ],
+  "055014fc8f5555d6": [
+    "このデバイスの ",
+    ["host"],
+    " へのアクセスが取り消されました。再試行するか、",
+    ["host"],
+    " でこのデバイスをもう一度承認してください。"
+  ],
+  "f74bda2f439dc17e": [
+    "このデバイスの ",
+    ["host"],
+    " へのアクセスが取り消されました。",
+    ["host"],
+    " の新しいペアリングリンクでもう一度ペアリングしてください。"
+  ],
+  "2e7dc4607c528a79": "再試行してください。失敗が続く場合は、T3 Connect からサインアウトして再度サインインしてください。",
+  "16c7db717f07a9cc": [
+    ["host"],
+    " の前にあるリバースプロキシが Authorization ヘッダーを削除していないか確認するか、",
+    ["host"],
+    " の新しいペアリングリンクでこのデバイスをもう一度ペアリングしてください。"
+  ],
+  "f6b8265f592c9ff9": [
+    "再試行してください。失敗が続く場合は、このデバイスと ",
+    ["host"],
+    " の間にあるプロキシを確認するか、このデバイスをもう一度ペアリングしてください。"
+  ],
   "959db46811a67482": "Check that this device is signed in to the same T3 Connect account as the host.",
   "08623649139481e8": [
     "On ",
@@ -7410,6 +7475,22 @@
   "886730f4461ac81a": "A VPN, firewall, or ad blocker on this device can block T3 Connect.",
   "78e71c35396e1200": "A VPN, firewall, or DNS filter on this device can block the tunnel.",
   "1a91e028fcc66d25": "Try another network, or add a direct route such as a Tailscale address.",
+  "cfce15ec99663778": [
+    "このデバイスの ",
+    ["host"],
+    " へのサインインに必要なアクセス権がありません。再試行するか、T3 Connect からサインアウトして再度サインインしてください。"
+  ],
+  "be9c037310085460": [
+    "このデバイスの ",
+    ["host"],
+    " へのサインインに必要なアクセス権がありません。必要な権限を含む ",
+    ["host"],
+    " のペアリングリンクでもう一度ペアリングしてください。"
+  ],
+  "a424fe10a4cfed9d": [
+    ["host"],
+    " の T3 Code がこのデバイスのサインインを受け付けませんでした。再試行するか、T3 Connect からサインアウトして再度サインインしてください。"
+  ],
   "a13e24621d73dee1": [
     "This device's sign-in to ",
     ["host"],
@@ -7441,6 +7522,9 @@
     ["expected"],
     "). Remove this connection and add it again."
   ],
+  "57b997ea239b01eb": "環境はこのリクエストの資格情報を受け取りませんでした。",
+  "4e35f20768655e8d": "環境のセッションが期限切れになりました。",
+  "3db2fe8775c0c11c": "環境のセッションが取り消されました。",
   "6a7eefcdebd51956": "The environment credential is invalid.",
   "0a923bdf389555ac": "The environment credential does not grant the required access.",
   "b554ce38015db36b": "The environment rejected the authentication request.",
@@ -7469,6 +7553,14 @@
     ["host"],
     ", a different machine. Add it as its own environment instead."
   ],
+  "a00650204a67f954": "直接ペアリングできるのは T3 Connect が見つけたアドレスだけです。",
+  "3706b4712aa54731": "直接ペアリングする前に、この環境に接続してください。",
+  "4d46008614db6682": "直接ペアリングする前に、T3 Connect 経由でこの環境に接続してください。",
+  "19ec7f443ee94399": "直接ペアリングするには、この環境の T3 Code を更新してください。",
+  "2f27f3ecb9bf8c15": ["環境がペアリングコードを発行できませんでした: ", ["cause"]],
+  "fdf05ae83a79abfe": "この環境はもう保存されていません。",
+  "515cd49a93147b17": "このデバイスはペアリング要求に署名できませんでした。",
+  "392aee0f679754d8": "ペアリング中に T3 Connect からサインアウトしました。",
   "9e0bfb0117e752dd": "The environment URL is invalid.",
   "78b74c9039fcde9a": "Only saved bearer environments can be edited.",
   "3aebd53b885b54da": "The saved bearer credential is unavailable.",
@@ -7497,6 +7589,7 @@
     ["host"],
     ", which is already saved. Add it as a route from that environment's settings instead."
   ],
+  "cf60d69dc03bf548": "ペアリング中にこのルートが変更または削除されました。",
   "dbd54874f8c4c135": "The route order must list every saved route once.",
   "35ae3cbd471897be": ["Connection profile ", ["connectionId"], " is not a bearer connection."],
   "da5aa1c1c5cb3638": ["Connection profile ", ["connectionId"], " is not an SSH connection."],
@@ -7514,6 +7607,7 @@
   "52b4d993806cfd39": ["This browser cannot decode ", ["codec"], "."],
   "76db937530aeb1a3": ["Video decoder: ", ["message"]],
   "9689a1f05388dacc": "This browser cannot play this device's WebRTC stream.",
+  "fb333d76045b519b": "このデバイスは利用できなくなりました。続けるにはもう一度開いてください。",
   "a39d28427152ff07": "This Device Hub does not provide fixed Duo display feeds.",
   "f87190afbed03e8a": "Device stream stopped receiving video. Reconnecting…",
   "734a300760368b8c": ["This browser cannot decode this device's ", ["codec"], " stream."],
@@ -8085,6 +8179,8 @@
   "bebcd316dae945d9": "This removes only the project entries, not the files on disk.",
   "35dbd4fa0d95b57e": "Other entries in this grouped project are unaffected.",
   "0e54bead1984a4c7": "This action cannot be undone.",
+  "dfed99393c514126": "この環境のセッションは期限切れになりました。ページを再読み込みするか、このデバイスをもう一度ペアリングしてください。",
+  "e86e515f1ecc08b7": "この環境のセッションは取り消されました。アクセスを復元するには、このデバイスをもう一度ペアリングしてください。",
   "505859aa49125ae2": "This environment session is no longer valid (invalid_credential). Refresh the page or quit and reopen K3 Code.",
   "f35ed412353e4761": "The environment did not respond to the PR request.",
   "fbd8f6c6e68baa18": "The environment was removed.",
@@ -12473,6 +12569,7 @@
   "ecfde332cd778baf": "Remove key",
   "a2f4d7c36423bbe5": "一致する文字起こしモデルはありません。",
   "ac6e291d0364e865": ["Could not check releases (", ["status"], "). Try again."],
+  "d26940b4c84bc412": "直接ペアリングできませんでした",
   "13ae98076a9970ef": ["Remove ", ["route"], "?"],
   "78901263cee625c0": "Your permissions",
   "d1df54e97a50d299": [["scope"], ": Allowed"],
@@ -12481,8 +12578,11 @@
   "9baafd679777cbfd": "The host refused this device's sign-in. Pair this address again with Add route.",
   "7b7075fbefa09a51": ["Remove ", ["route"], " route"],
   "8b2c656056276495": "Found automatically",
+  "e5b172ccc7d67441": "直接ペアリング済み",
+  "58e50732a57c3e94": "T3 Connect からサインアウトするか、アカウントを切り替えると削除されます。",
   "3d4be11b053efa4a": ["Route ", ["position"], " of ", ["count"]],
   "ebecc712208e02ad": [["address"], " · found automatically"],
+  "5a6ecd53c23f1ef1": [["address"], " · 直接ペアリング済み"],
   "369d06ab8037283f": "「使用中」と表示されたルートに適用されます。他のルートでは権限が異なる場合があり、確認されていません。",
   "fd5639b545281ae6": "Could not check for updates.",
   "caa740edef55246a": "Checking for updates timed out. Try again.",
@@ -12633,6 +12733,9 @@
   "5e1c8b8b6c8dc95c": "preferred microphone",
   "344f18b7e0c9de55": "microphone order",
   "854d61dc6458ad00": "bluetooth",
+  "4caa6ffee1092bb4": "読み上げ",
+  "546215171deda60b": "音声合成",
+  "2146c98fa97a90de": "音声プロバイダー",
   "1b3aca609f19918c": "bot",
   "9e09d40ef2078af9": "memory",
   "dc845cca193227bc": "pinned projects",
@@ -12647,7 +12750,6 @@
   "2fa709ed138cb0d5": "mcp hub",
   "04999b7c7a17727c": "settle",
   "fdd539ba2fe4dd04": "snooze",
-  "c574c9ec59fa6145": "usage limits",
   "0fd8b9a4441ca901": "auto-resume",
   "c3f6482e8daffae4": "provider fallback",
   "998c24ec7e4e4bde": "secondary provider",
@@ -12754,6 +12856,7 @@
   "2e6a07a7d9171845": ["Notifications require ", ["product"], " in this app build."],
   "ef321515d35aa916": "Install a newer app build to enable notifications",
   "a4003c18149ab034": "Agent notifications are unavailable on this platform.",
+  "d54834c9ff78cc32": "エージェントのアクティビティの更新をオフにできませんでした。",
   "5446e5374cd0f737": "Search open-source licenses",
   "4a80e125de9c47ab": "Clear package search",
   "3b9f6d1b64931317": "Opens the project website",
@@ -12893,6 +12996,8 @@
   "8fad9df87dfc16db": "Search models or languages",
   "840f960ceb691cbb": "Close transcription models",
   "0a70d902051d79b2": "Clear model search",
+  "45ec8af7ad5160ba": "文字起こしモデルを読み込めませんでした",
+  "7ee572efc5170f66": [["environment"], " からモデル一覧を取得できませんでした。"],
   "e72fc91d7b66d8a9": "No models match",
   "855412abbed9880e": "No transcription models",
   "bdd86981622f76e5": "Try another name or language.",
@@ -13541,7 +13646,7 @@
   "44ac2acedecb3119": "Show full script",
   "24eea689f67a94a3": "ワークフローを開始しました",
   "721cb639ea5ceb9c": "Provider-managed agent. Its work appears in the transcript.",
-  "4c0433f2ec281a32": "このターンにエージェントはいません。",
+  "2a61b633ec5035a5": "エージェントはまだいません",
   "9f8dd2a1ed8088ef": ["Reorder ", ["title"]],
   "dc00611d101531f3": "Move up and Move down reorder within this section. Other actions move between sections.",
   "667bf02685203ecc": "Close arrange threads",
@@ -13564,7 +13669,6 @@
   "26e3b5867302b070": "Messages not cached",
   "c090d9a671e29ce6": "Reconnect this environment to load the conversation.",
   "b93a0fc300745519": "Could not sync messages",
-  "31bba4f1e8eedc76": "Syncing messages…",
   "df4264a13829e7f0": "Loading messages…",
   "9c285087ff3b7120": "Edit task",
   "2269639b96d04225": "タスクを開始できませんでした",
@@ -13774,7 +13878,6 @@
     ]
   ],
   "ad759f5617a56aad": "Its thread is not available yet",
-  "2a61b633ec5035a5": "エージェントはまだいません",
   "0ee67c40e79362f8": "Workspace folder missing",
   "2df76011417604dd": "This thread will continue in an empty folder. Its conversation stays here.",
   "9ed416604a3e6a5f": "The conversation stays with the thread. Files stay in their current folder.",
@@ -13845,6 +13948,18 @@
   "20b2af0ee024aed5": [["environment"], " · ", ["detail"]],
   "a4620bf76d66be52": "Allow",
   "25c7d7571a5d3ccf": "Don't allow",
+  "38d68ba0b865e92e": ["セグメント ", ["index"], "、", ["account"], "、", ["used"], "% 使用済み"],
+  "97ae0f5d60afd341": [
+    "セグメント ",
+    ["index"],
+    "、",
+    ["account"],
+    "、",
+    ["used"],
+    "% 使用済み、期間の残り ",
+    ["timeLeft"],
+    "%"
+  ],
   "ab1e5c251a7e98be": ["Segment ", ["index"], ", ", ["account"], ", ", ["remaining"], "% left"],
   "10dd7f02db88e9bd": [
     "Segment ",
@@ -13858,6 +13973,50 @@
     "% of the window left"
   ],
   "94cdb67e3a37baf6": "Show account details",
+  "9bf9b364249a5911": [
+    "セグメント ",
+    ["index"],
+    "、",
+    ["account"],
+    "、",
+    ["used"],
+    "% 使用済み、",
+    ["resetsIn"],
+    "、",
+    [
+      "credits",
+      "plural",
+      {
+        "other": ["リセットクレジット ", ["credits"], " 件を保有"]
+      }
+    ]
+  ],
+  "de9f2cc636afcbcc": [
+    "セグメント ",
+    ["index"],
+    "、",
+    ["account"],
+    "、",
+    ["used"],
+    "% 使用済み、",
+    ["resetsIn"]
+  ],
+  "e5335fa1b7001d1d": [
+    "セグメント ",
+    ["index"],
+    "、",
+    ["account"],
+    "、",
+    ["used"],
+    "% 使用済み、",
+    [
+      "credits",
+      "plural",
+      {
+        "other": ["リセットクレジット ", ["credits"], " 件を保有"]
+      }
+    ]
+  ],
   "4dc2eff55b627972": [
     "Segment ",
     ["index"],
@@ -13906,6 +14065,21 @@
   ],
   "d0fa717d49d42313": "Hide account email",
   "9028c87074e02483": "Reveal account email",
+  "5b846858b8f65524": [
+    {
+      "t": "Text",
+      "i": 1,
+      "c": [
+        {
+          "i": 2,
+          "v": "v"
+        },
+        "%"
+      ]
+    },
+    " ",
+    "使用済み"
+  ],
   "15e5138588b1ae1d": [
     {
       "t": "Text",
@@ -13929,6 +14103,13 @@
     " could not refresh limits. Showing the last known values."
   ],
   "726ece0c7139ce8a": "このアカウントは、選択した環境で上限を報告しなくなりました。",
+  "e888395725d21116": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "% 使用済み"
+  ],
   "3ef5c308620f2dd2": [
     {
       "i": 1,
@@ -13943,6 +14124,14 @@
       "i": 1,
       "v": "v"
     }
+  ],
+  "e38451cf750023a4": [
+    "均等なペース: 現時点で ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "% 使用済み"
   ],
   "d0c561575b60fb4c": [
     "Even pace: ",
