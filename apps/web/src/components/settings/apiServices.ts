@@ -18,7 +18,7 @@ export interface ApiService {
   readonly browserAuth?: ApiServiceBrowserAuth;
 }
 
-const API_SERVICE_KEY_ENV = "K3_API_SERVICE_KEY";
+export const API_SERVICE_KEY_ENV = "K3_API_SERVICE_KEY";
 
 /** よく使うもの。models.dev にないサービスもここで足す。 */
 const FEATURED: ReadonlyArray<ApiService> = [

@@ -1,5 +1,6 @@
+import { providerAuthText } from "@t3tools/client-runtime/contract-labels";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
-import { T, useGT, Var } from "gt-react-native";
+import { T, useGT, useMessages, Var } from "gt-react-native";
 import * as Dialog from "../../components/ui/Dialog";
 import {
   isAtomCommandInterrupted,
@@ -149,6 +150,7 @@ function ProviderAccount({
   readonly divider: boolean;
 }) {
   const gt = useGT();
+  const resolve = useMessages();
   const environmentId = environment.environmentId;
   const instanceId = provider.instanceId;
   const target = { environmentId, input: { instanceId } };
@@ -262,6 +264,8 @@ function ProviderAccount({
   const status =
     active || state?.phase === "failed" || state?.phase === "cancelled"
       ? state.message
+        ? providerAuthText(state.message, resolve)
+        : state.message
       : !provider.enabled
         ? gt`Turned off`
         : signedIn
@@ -469,7 +473,9 @@ function ProviderAccount({
           {interaction?.type === "credentials" ? (
             <>
               {interaction.fields.map((entry) => (
-                <View key={entry.name}>{field(entry.name, entry.label, entry.secret)}</View>
+                <View key={entry.name}>
+                  {field(entry.name, providerAuthText(entry.label, resolve), entry.secret)}
+                </View>
               ))}
               <SettingsActionRow
                 icon="person.crop.circle"

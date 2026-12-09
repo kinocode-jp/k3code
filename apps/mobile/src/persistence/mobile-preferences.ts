@@ -140,6 +140,16 @@ const ThreadProject = Schema.Struct({
 });
 const isThreadProject = Schema.is(ThreadProject);
 
+export const QuickPromptPreference = Schema.Struct({
+  id: Schema.NonEmptyString,
+  label: Schema.NonEmptyString,
+  prompt: Schema.NonEmptyString,
+  icon: Schema.optionalKey(Schema.String),
+  enabled: Schema.Boolean,
+});
+export type QuickPromptPreference = typeof QuickPromptPreference.Type;
+const isQuickPromptPreference = Schema.is(QuickPromptPreference);
+
 export interface Preferences {
   readonly readAloud?: ReadAloudSettings;
   readonly navigationTabOrder?: readonly string[];
@@ -165,6 +175,7 @@ export interface Preferences {
   readonly markdownFontSize?: number;
   readonly codeFontSize?: number | null;
   readonly codeWordBreak?: boolean;
+  readonly usageLimitsShowUsed?: boolean;
   readonly mathRenderingEnabled?: boolean;
   readonly connectOnboardingOptOutAccounts?: ReadonlyArray<string>;
   readonly collapsedProjectGroups?: readonly string[];
@@ -209,6 +220,8 @@ export interface Preferences {
   readonly workspaceSelections?: WorkspaceSelections;
   readonly pullRequestSavedViews?: ReadonlyArray<PullRequestSavedView>;
   readonly issueSavedViews?: ReadonlyArray<IssueSavedView>;
+  readonly quickPromptsEnabled?: boolean;
+  readonly quickPrompts?: ReadonlyArray<QuickPromptPreference>;
 }
 
 export class MobilePreferencesLoadError extends Schema.TaggedError<MobilePreferencesLoadError>()(
@@ -278,6 +291,7 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     markdownFontSize?: number;
     codeFontSize?: number | null;
     codeWordBreak?: boolean;
+    usageLimitsShowUsed?: boolean;
     mathRenderingEnabled?: boolean;
     connectOnboardingOptOutAccounts?: ReadonlyArray<string>;
     collapsedProjectGroups?: readonly string[];
@@ -312,6 +326,8 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     workspaceSelections?: WorkspaceSelections;
     pullRequestSavedViews?: ReadonlyArray<PullRequestSavedView>;
     issueSavedViews?: ReadonlyArray<IssueSavedView>;
+    quickPromptsEnabled?: boolean;
+    quickPrompts?: ReadonlyArray<QuickPromptPreference>;
   } = {};
 
   if (isReadAloudSettings(parsed.readAloud)) preferences.readAloud = parsed.readAloud;
@@ -397,6 +413,8 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     preferences.codeFontSize = parsed.codeFontSize;
   }
   if (typeof parsed.codeWordBreak === "boolean") preferences.codeWordBreak = parsed.codeWordBreak;
+  if (typeof parsed.usageLimitsShowUsed === "boolean")
+    preferences.usageLimitsShowUsed = parsed.usageLimitsShowUsed;
   if (typeof parsed.mathRenderingEnabled === "boolean")
     preferences.mathRenderingEnabled = parsed.mathRenderingEnabled;
   if (Array.isArray(parsed.connectOnboardingOptOutAccounts)) {
@@ -546,6 +564,30 @@ function sanitizePreferences(parsed: Preferences): Preferences {
   }
   if (Array.isArray(parsed.issueSavedViews)) {
     preferences.issueSavedViews = parsed.issueSavedViews.filter(isIssueSavedView);
+  }
+  if (typeof parsed.quickPromptsEnabled === "boolean") {
+    preferences.quickPromptsEnabled = parsed.quickPromptsEnabled;
+  }
+  if (Array.isArray(parsed.quickPrompts)) {
+    const seen = new Set<string>();
+    const sanitized: QuickPromptPreference[] = [];
+    for (const entry of parsed.quickPrompts) {
+      if (!isQuickPromptPreference(entry)) continue;
+      const id = entry.id.trim();
+      const label = entry.label.trim();
+      const prompt = entry.prompt.trim();
+      if (!id || !label || !prompt || seen.has(id)) continue;
+      seen.add(id);
+      const icon = entry.icon?.trim();
+      sanitized.push({
+        id,
+        label,
+        prompt,
+        ...(icon ? { icon } : {}),
+        enabled: entry.enabled,
+      });
+    }
+    preferences.quickPrompts = sanitized;
   }
   return preferences;
 }

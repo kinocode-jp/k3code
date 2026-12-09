@@ -261,3 +261,37 @@ export function sourceControlInstallHintText(hint: string, resolve: M = mFallbac
   const known = INSTALL_HINTS.find((entry) => mFallback(entry) === hint);
   return known === undefined ? hint : resolve(known);
 }
+
+const PROVIDER_AUTH_MESSAGES: Readonly<Record<string, string>> = {
+  "Code from the Antigravity page": msg("Code from the Antigravity page"),
+  "Open the Google sign-in link, then paste the code from the Antigravity page here.": msg(
+    "Open the Google sign-in link, then paste the code from the Antigravity page here.",
+  ),
+  "Open the Google sign-in link. If you are remote, paste the redirect URL here.": msg(
+    "Open the Google sign-in link. If you are remote, paste the redirect URL here.",
+  ),
+  "Paste the code from the Antigravity page, or that page's full URL.": msg(
+    "Paste the code from the Antigravity page, or that page's full URL.",
+  ),
+  "Starting Google sign-in.": msg("Starting Google sign-in."),
+  "Checking credentials.": msg("Checking credentials."),
+  "Waiting for Google to finish sign-in.": msg("Waiting for Google to finish sign-in."),
+  "Google sign-in was cancelled.": msg("Google sign-in was cancelled."),
+  "Antigravity setup is already in progress.": msg("Antigravity setup is already in progress."),
+  "Could not start Google sign-in. Try again.": msg("Could not start Google sign-in. Try again."),
+  "The sign-in response was already sent. Wait for Google to finish.": msg(
+    "The sign-in response was already sent. Wait for Google to finish.",
+  ),
+  "Wait for the Google sign-in link before you send a code.": msg(
+    "Wait for the Google sign-in link before you send a code.",
+  ),
+  "Wait for the Google sign-in link before you send a redirect URL.": msg(
+    "Wait for the Google sign-in link before you send a redirect URL.",
+  ),
+};
+
+/** @public Fixed server-authored provider sign-in messages and credential labels, translated. */
+export function providerAuthText(text: string, resolve: M = mFallback): string {
+  const known = PROVIDER_AUTH_MESSAGES[text];
+  return known === undefined ? text : resolve(known);
+}

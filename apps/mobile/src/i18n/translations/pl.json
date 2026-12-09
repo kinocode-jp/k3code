@@ -4130,7 +4130,6 @@
   "dbdf2bf688ab29ef": "Zatrzymaj",
   "82da957e7e4f0b27": "Nie udało się zatrzymać workflow",
   "00dc6c25d399e444": "Nie udało się zatrzymać agenta",
-  "db457aeeb32629cc": "Brak agentów w tej wymianie.",
   "c0ba1ec68e4e3faf": "Polecenie",
   "56a4f42d7088ad75": "Monitor",
   "51501c6c2d5a471e": "Zadanie w tle",
@@ -14794,7 +14793,6 @@
   "44ac2acedecb3119": "Pokaż pełny skrypt",
   "24eea689f67a94a3": "Workflow uruchomiony",
   "721cb639ea5ceb9c": "Agent zarządzany przez dostawcę. Jego praca pojawia się w transkrypcji.",
-  "4c0433f2ec281a32": "Brak agentów w tej wymianie.",
   "9f8dd2a1ed8088ef": ["Zmień kolejność ", ["title"]],
   "dc00611d101531f3": "Przenieś w górę i Przenieś w dół zmieniają kolejność w tej sekcji. Pozostałe działania przenoszą między sekcjami.",
   "667bf02685203ecc": "Zamknij uporządkowanie wątków",
@@ -15615,5 +15613,242 @@
   "1ab119761e56e578": "Ustawia zarówno jasny, jak i ciemny wygląd",
   "24acaf6376f08666": ["Motyw ", ["theme"]],
   "fc81bc22e1922b68": ["Wygląd ", ["mode"]],
-  "8d545d54c0a9e950": "Ukrywa polecenia, edycje i wyszukiwania uruchamiane przez agentów. Ukryj udane zachowuje niepowodzenia. Zen pokazuje tylko końcowe odpowiedzi. Zatwierdzenia, pytania i błędy są zawsze widoczne."
+  "8d545d54c0a9e950": "Ukrywa polecenia, edycje i wyszukiwania uruchamiane przez agentów. Ukryj udane zachowuje niepowodzenia. Zen pokazuje tylko końcowe odpowiedzi. Zatwierdzenia, pytania i błędy są zawsze widoczne.",
+  "d54834c9ff78cc32": "Nie udało się wyłączyć aktualizacji aktywności agenta.",
+  "702686f194689cec": "Nie pytaj ponownie",
+  "fb333d76045b519b": "To urządzenie nie jest już dostępne. Otwórz je ponownie, aby kontynuować.",
+  "45ec8af7ad5160ba": "Nie udało się wczytać modeli transkrypcji",
+  "7ee572efc5170f66": [["environment"], " nie zwróciło listy modeli."],
+  "4caa6ffee1092bb4": "czytanie na głos",
+  "546215171deda60b": "zamiana tekstu na mowę",
+  "2146c98fa97a90de": "dostawca mowy",
+  "af6b4f3907152a1f": "Trzymaj powiązane wątki komputera razem na liście wątków, z wątkami z innych projektów i komputerów. Jego agenci mogą odczytywać i zmieniać grupy. Włącz to dla każdego komputera. Grupy twórz i edytuj w wersji internetowej lub na komputerze.",
+  "2f50aa20dc2b1bf0": "Grupy wątków",
+  "4b3c32488aeb6888": ["Sesja tego urządzenia na ", ["host"], " wygasła"],
+  "4f999b756625e3c9": ["Dostęp tego urządzenia do ", ["host"], " został odwołany"],
+  "2c0262f6931c8c4d": ["T3 Code na ", ["host"], " nie otrzymał logowania tego urządzenia"],
+  "96b19540d3b0d48b": "T3 Connect odrzuciło dowód logowania tego urządzenia",
+  "133b5b6c6db541b9": ["T3 Code na ", ["host"], " odrzucił dowód logowania tego urządzenia"],
+  "99764ff16fb386f2": ["To urządzenie nie ma uprawnień do dostępu do ", ["host"]],
+  "f121312ffb55e385": [
+    "Sesja tego urządzenia na ",
+    ["host"],
+    " wygasła. Spróbuj ponownie albo wyloguj się z T3 Connect i zaloguj się ponownie."
+  ],
+  "296de0abdaad2844": [
+    "Sesja tego urządzenia na ",
+    ["host"],
+    " wygasła. Sparuj je ponownie z nowym linkiem parowania z ",
+    ["host"],
+    "."
+  ],
+  "055014fc8f5555d6": [
+    "Dostęp tego urządzenia do ",
+    ["host"],
+    " został odwołany. Spróbuj ponownie albo zatwierdź to urządzenie ponownie na ",
+    ["host"],
+    "."
+  ],
+  "f74bda2f439dc17e": [
+    "Dostęp tego urządzenia do ",
+    ["host"],
+    " został odwołany. Sparuj je ponownie z nowym linkiem parowania z ",
+    ["host"],
+    "."
+  ],
+  "16c7db717f07a9cc": [
+    "Sprawdź, czy reverse proxy przed ",
+    ["host"],
+    " nie usuwa nagłówka Authorization, albo sparuj to urządzenie ponownie z nowym linkiem parowania z ",
+    ["host"],
+    "."
+  ],
+  "2e7dc4607c528a79": "Spróbuj ponownie. Jeśli błąd nadal występuje, wyloguj się z T3 Connect i zaloguj się ponownie.",
+  "f6b8265f592c9ff9": [
+    "Spróbuj ponownie. Jeśli błąd nadal występuje, sprawdź ewentualne proxy między tym urządzeniem a ",
+    ["host"],
+    " albo sparuj to urządzenie ponownie."
+  ],
+  "cfce15ec99663778": [
+    "Logowanie tego urządzenia do ",
+    ["host"],
+    " nie przyznaje wymaganego dostępu. Spróbuj ponownie albo wyloguj się z T3 Connect i zaloguj się ponownie."
+  ],
+  "be9c037310085460": [
+    "Logowanie tego urządzenia do ",
+    ["host"],
+    " nie przyznaje wymaganego dostępu. Sparuj je ponownie za pomocą linku parowania z ",
+    ["host"],
+    ", który przyznaje potrzebne uprawnienia."
+  ],
+  "a424fe10a4cfed9d": [
+    "T3 Code na ",
+    ["host"],
+    " nie zaakceptował logowania tego urządzenia. Spróbuj ponownie albo wyloguj się z T3 Connect i zaloguj się ponownie."
+  ],
+  "57b997ea239b01eb": "Środowisko nie otrzymało poświadczeń dla tego żądania.",
+  "4e35f20768655e8d": "Sesja środowiska wygasła.",
+  "3db2fe8775c0c11c": "Sesja środowiska została odwołana.",
+  "dfed99393c514126": "Ta sesja środowiska wygasła. Odśwież stronę lub sparuj to urządzenie ponownie.",
+  "e86e515f1ecc08b7": "Ta sesja środowiska została odwołana. Sparuj to urządzenie ponownie, aby przywrócić dostęp.",
+  "a00650204a67f954": "Bezpośrednio można sparować tylko adres znaleziony przez T3 Connect.",
+  "3706b4712aa54731": "Połącz się z tym środowiskiem przed bezpośrednim parowaniem.",
+  "19ec7f443ee94399": "Zaktualizuj T3 Code w tym środowisku, aby sparować bezpośrednio.",
+  "2f27f3ecb9bf8c15": ["Środowisko nie mogło wydać kodu parowania: ", ["cause"]],
+  "fdf05ae83a79abfe": "To środowisko nie jest już zapisane.",
+  "515cd49a93147b17": "To urządzenie nie mogło podpisać żądania parowania.",
+  "e0714695efb14842": "znaleziono automatycznie",
+  "ef47854ab3206640": "Parowanie…",
+  "38d7dab5d4d934bd": "Sparuj bezpośrednio",
+  "4d46008614db6682": "Połącz się z tym środowiskiem przez T3 Connect przed bezpośrednim parowaniem.",
+  "392aee0f679754d8": "Wylogowano z T3 Connect podczas parowania.",
+  "7277ba8fdbec9bf4": "sparowano bezpośrednio",
+  "e5b172ccc7d67441": "Sparowano bezpośrednio",
+  "58e50732a57c3e94": "Usuwane po wylogowaniu z T3 Connect lub zmianie konta.",
+  "5a6ecd53c23f1ef1": [["address"], " · sparowano bezpośrednio"],
+  "d26940b4c84bc412": "Nie udało się sparować bezpośrednio",
+  "cf60d69dc03bf548": "Podczas parowania ta trasa została zmieniona lub usunięta.",
+  "20102b1884591f73": "Brak agentów",
+  "c3a48b9bbe9004ae": "Pokaż wykorzystane limity",
+  "9fb5b0ab2b41bf4d": "Wypełniaj paski limitów od 0% do 100% wykorzystania zamiast zmniejszać pozostały limit.",
+  "5b846858b8f65524": [
+    {
+      "t": "Text",
+      "i": 1,
+      "c": [
+        {
+          "i": 2,
+          "v": "v"
+        },
+        "%"
+      ]
+    },
+    " ",
+    "wykorzystano"
+  ],
+  "e888395725d21116": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "% wykorzystano"
+  ],
+  "38d68ba0b865e92e": ["Segment ", ["index"], ", ", ["account"], ", wykorzystano ", ["used"], "%"],
+  "97ae0f5d60afd341": [
+    "Segment ",
+    ["index"],
+    ", ",
+    ["account"],
+    ", wykorzystano ",
+    ["used"],
+    "%, pozostało ",
+    ["timeLeft"],
+    "% okna"
+  ],
+  "9bf9b364249a5911": [
+    "Segment ",
+    ["index"],
+    ", ",
+    ["account"],
+    ", wykorzystano ",
+    ["used"],
+    "%, ",
+    ["resetsIn"],
+    ", ",
+    [
+      "credits",
+      "plural",
+      {
+        "few": ["zgromadzono ", ["credits"], " kredyty resetu"],
+        "many": ["zgromadzono ", ["credits"], " kredytów resetu"],
+        "one": ["zgromadzono ", ["credits"], " kredyt resetu"],
+        "other": ["zgromadzono ", ["credits"], " kredytów resetu"]
+      }
+    ]
+  ],
+  "de9f2cc636afcbcc": [
+    "Segment ",
+    ["index"],
+    ", ",
+    ["account"],
+    ", wykorzystano ",
+    ["used"],
+    "%, ",
+    ["resetsIn"]
+  ],
+  "e5335fa1b7001d1d": [
+    "Segment ",
+    ["index"],
+    ", ",
+    ["account"],
+    ", wykorzystano ",
+    ["used"],
+    "%, ",
+    [
+      "credits",
+      "plural",
+      {
+        "few": ["zgromadzono ", ["credits"], " kredyty resetu"],
+        "many": ["zgromadzono ", ["credits"], " kredytów resetu"],
+        "one": ["zgromadzono ", ["credits"], " kredyt resetu"],
+        "other": ["zgromadzono ", ["credits"], " kredytów resetu"]
+      }
+    ]
+  ],
+  "1eeeba74738311e6": "pokaż wykorzystane limity",
+  "772245fdd12318ab": "paski użycia",
+  "71c594e13438765f": "kierunek paska",
+  "24c14f913d529100": "wykorzystano",
+  "5850f79d2878dffd": "pozostało",
+  "60c30249e2f08911": "limit",
+  "d3763974939986f2": "procent",
+  "0f31682a17c49180": ["wykorzystano ", ["used"], "%"],
+  "c7f781342da64658": ["Równe tempo: do tej pory wykorzystano ", ["elapsed"], "%"],
+  "7a394a97cf7b831e": "wykorzystano",
+  "e38451cf750023a4": [
+    "Równe tempo: ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "% wykorzystano do tej pory"
+  ],
+  "bf958e876d7cf88f": "Code from the Antigravity page",
+  "e2fd1333dbdc6a50": "Open the Google sign-in link, then paste the code from the Antigravity page here.",
+  "2fb298f5586ca679": "Open the Google sign-in link. If you are remote, paste the redirect URL here.",
+  "da4115790b232ec5": "Paste the code from the Antigravity page, or that page's full URL.",
+  "39ea9498ac94c9ea": "Starting Google sign-in.",
+  "280df613ec397982": "Checking credentials.",
+  "506e6c6d76415f10": "Waiting for Google to finish sign-in.",
+  "898243c29c8b894f": "Google sign-in was cancelled.",
+  "f4a365729316aeed": "Antigravity setup is already in progress.",
+  "2e7e3d163c21c77c": "Could not start Google sign-in. Try again.",
+  "08c3d9f46d470134": "The sign-in response was already sent. Wait for Google to finish.",
+  "0e59eff473596c56": "Wait for the Google sign-in link before you send a code.",
+  "029c8ba1ae1ca746": "Wait for the Google sign-in link before you send a redirect URL.",
+  "50f11ab6570cf200": [["label"], ": ", ["percent"], "% left"],
+  "dc2dba10a4ff852d": [["percent"], "% left"],
+  "52aaa197f448d181": "Customize quick prompts",
+  "c0731298397b54ba": "quick prompts",
+  "67ec388b9b9ae68e": "prompts",
+  "0d60d5e9a29bd0b5": "presets",
+  "90d25be313f6b31e": "Display quick prompt chips above the composer.",
+  "57f5b30eb86cd816": [["enabled"], " / ", ["total"], " shown"],
+  "c5445cf762f146e0": "Delete quick prompt?",
+  "8b70b503698d95e3": "Restore default quick prompts?",
+  "b4003d8e3d829a55": "Custom prompts will be removed and built-in prompts will reset to defaults.",
+  "38cff4f1fa314e4a": "Restore",
+  "f6ec8c08a5db2c97": "Show quick prompt chips above the composer when the draft is empty.",
+  "cff6118bfb82a8c5": "Prompts",
+  "49513804809d6513": "Tap a prompt to edit its title, text, or icon. Use the switch to show or hide it.",
+  "7935f4e92d897592": "No quick prompts configured yet.",
+  "96f46fc6fb6f61f4": ["Edit ", ["label"]],
+  "ea0f9d8aeff5adde": "Add quick prompt",
+  "efa8a673eb071fb3": "Restore default prompts",
+  "e1107553340a4716": "Edit quick prompt",
+  "0efaf1a678b29f5d": "New quick prompt",
+  "cd31ebcb15054d4a": "Label",
+  "4b742de6922dacaa": "e.g. Run lint",
+  "6b8bc10ac365490e": "Prompt text",
+  "1780529596811599": "Prompt text inserted into the composer"
 }

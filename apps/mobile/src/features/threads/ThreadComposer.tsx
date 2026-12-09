@@ -141,6 +141,7 @@ import {
   type NavigationWithFinishTransitioning,
 } from "./use-thread-settings-sheet-presentation";
 import { J3QuickPromptsBar } from "../j3/J3QuickPromptsBar";
+import { resolveSelectedModelUsageSummary } from "../j3/quickPrompts";
 
 export const COMPOSER_COLLAPSED_CHROME = 60;
 export const THREAD_COMPOSER_BOTTOM_GUTTER = COMPOSER_BOTTOM_GUTTER;
@@ -421,6 +422,13 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     messages,
   );
   const sendLabel = sendPresentation.label;
+  const [usageNowMs] = useState(() => Date.now());
+  const selectedModelUsageSummary = resolveSelectedModelUsageSummary({
+    selection: currentModelSelection,
+    providers: props.serverConfig?.providers ?? [],
+    sources: props.serverConfig?.usageLimitSources ?? [],
+    now: usageNowMs,
+  });
   const openUsageLimits = () => {
     const report = collectProviderUsageLimits(
       currentModelSelection.instanceId,
@@ -496,11 +504,34 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
   const { usesLargeControls, paddingVertical: surfacePaddingVertical } = useComposerChrome();
   const [compactRowWidth, setCompactRowWidth] = useState(0);
   const compactAttachmentLimit = compactRowWidth >= 500 ? 3 : 1;
+  const lockedProviderInstanceId = props.canSwitchProvider
+    ? undefined
+    : currentModelSelection.instanceId;
+  const modelOptions = buildModelOptions(
+    serverConfigForCwd(props.serverConfig, props.projectCwd),
+    currentModelSelection,
+    lockedProviderInstanceId,
+    props.selectedThread.projectId,
+  );
+  const currentModelOption =
+    modelOptions.find(
+      (option) =>
+        option.selection.instanceId === currentModelSelection.instanceId &&
+        option.selection.model === currentModelSelection.model,
+    ) ?? null;
+  const hasEffortControl =
+    resolveComposerEffortState({
+      modelOption: currentModelOption,
+      selection: currentModelSelection,
+      reportedSelection: props.reportedModelSelection,
+      prompt: draftMessage,
+    }) !== null;
   // Animate only while typing; a thread switch or restored draft lands in place.
   const compactEditor = useCompactComposerEditor(
     bodyText,
     draftMessage,
     Platform.OS === "ios" && isFocused,
+    hasEffortControl && compactRowWidth < 500,
   );
   const showsCompactDictation = isVoiceInputPresented;
   const isToolbarVisible = isVoiceInputPresented;
@@ -639,21 +670,6 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     onSubmit: (followUp) => void handleSend(followUp),
   });
 
-  const lockedProviderInstanceId = props.canSwitchProvider
-    ? undefined
-    : currentModelSelection.instanceId;
-  const modelOptions = buildModelOptions(
-    serverConfigForCwd(props.serverConfig, props.projectCwd),
-    currentModelSelection,
-    lockedProviderInstanceId,
-    props.selectedThread.projectId,
-  );
-  const currentModelOption =
-    modelOptions.find(
-      (option) =>
-        option.selection.instanceId === currentModelSelection.instanceId &&
-        option.selection.model === currentModelSelection.model,
-    ) ?? null;
   const openSettings = () => {
     settingsSheetPresentation.open();
   };
@@ -745,14 +761,6 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
       { ...currentModelSelection, options },
     );
   };
-
-  const hasEffortControl =
-    resolveComposerEffortState({
-      modelOption: currentModelOption,
-      selection: currentModelSelection,
-      reportedSelection: props.reportedModelSelection,
-      prompt: draftMessage,
-    }) !== null;
 
   const modelControl = (
     // Only the expanded label can truncate; shrinking the icon-only control clips the icon.
@@ -892,6 +900,12 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
             draftMessage.trim().length === 0
           }
           disabled={isSubmissionLocked}
+          usageSummary={selectedModelUsageSummary}
+          onPressUsageLimits={usageLimitsOffered ? openUsageLimits : undefined}
+          onOpenSettings={() => {
+            Keyboard.dismiss();
+            navigation.navigate("SettingsQuickPrompts");
+          }}
           onSelectPrompt={(prompt) => {
             props.onChangeDraftMessage(prompt);
             inputRef.current?.focus();

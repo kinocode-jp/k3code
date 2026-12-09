@@ -35,6 +35,11 @@ export class BearerConnectionProfile extends Schema.TaggedClass<BearerConnection
      * link. Set once at pairing; a changed key fails the handshake loudly.
      */
     serverIdentityKey: Schema.optionalKey(Schema.String),
+    /**
+     * Paired with a code minted over T3 Connect. The session is the host's own, but this device
+     * holds it for the signed-in account, so signing out or switching accounts removes it.
+     */
+    pairedOver: Schema.optionalKey(Schema.Literal("t3-connect")),
   },
 ) {}
 

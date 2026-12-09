@@ -2436,6 +2436,8 @@
   "ba5546045af86fc2": "Font size",
   "65ff4c2423e824b4": "Word break",
   "47918b4364fd4f57": "Terminal",
+  "c3a48b9bbe9004ae": "Visa förbrukad användning",
+  "9fb5b0ab2b41bf4d": "Fyll gränsstaplarna från 0 % till 100 % använt i stället för att tömma den återstående kvoten.",
   "7ce1b1a6af4ca98c": "The thread could not be unarchived.",
   "042e6c3043feea7e": "Could not unarchive thread",
   "10cef7320fb0d0e9": "Unarchive",
@@ -2554,6 +2556,10 @@
   "f162c234def3ab67": "Tried in this order. Add a route by pairing this environment again with a link from another network.",
   "d6d44db75e57322b": "In use",
   "40f2237f3d34185f": "Sign-in refused",
+  "e0714695efb14842": "hittades automatiskt",
+  "7277ba8fdbec9bf4": "parkopplad direkt",
+  "ef47854ab3206640": "Parkopplar…",
+  "38d7dab5d4d934bd": "Parkoppla direkt",
   "56a8ce1ec65b9995": ["Updated to ", ["version"], "."],
   "33568e1ec527ca9b": "Restarting and reconnecting…",
   "b87311431b699e09": "Installing update…",
@@ -2620,6 +2626,8 @@
   "305873990baf4738": "Group sidebar threads into project folders. Pinned threads stay on top, and Snoozed and Settled stay below the folders.",
   "ccc1e5c173b087a2": "Boring sidebar (group by project)",
   "7f4410b72f4ab572": ["Beta: ", ["feature"]],
+  "2f50aa20dc2b1bf0": "Trådgrupper",
+  "af6b4f3907152a1f": "Håll en dators relaterade trådar samlade i trådlistan, med trådar från andra projekt och datorer. Dess agenter kan läsa och ändra grupper. Slå på det för varje dator. Skapa och redigera grupper på webben eller datorn.",
   "1c1929d5704758d3": "Linked environments",
   "c7bf5f50c9f01bd4": "Let agents on a machine work on your other machines, and theirs on it. Turn it on for each machine. While off, nothing new starts over a link; running tasks finish.",
   "eaa192350a5a77de": "Fast worktree checkout",
@@ -3187,6 +3195,14 @@
   "fd51645cde0e6cce": "working section",
   "92d59673ade785d3": "use last project",
   "f5de81fe9637381f": "new threads",
+  "1eeeba74738311e6": "visa förbrukad användning",
+  "c574c9ec59fa6145": "usage limits",
+  "772245fdd12318ab": "användningsstaplar",
+  "71c594e13438765f": "stapelriktning",
+  "24c14f913d529100": "använt",
+  "5850f79d2878dffd": "kvar",
+  "60c30249e2f08911": "kvot",
+  "d3763974939986f2": "procent",
   "188778c40233720d": "theme",
   "43d902dbe42420e5": "dark mode",
   "5f26aef235acd5f7": "light mode",
@@ -3720,6 +3736,7 @@
   "6cd96f5df77bdddd": "under pace",
   "0d005f86cce397b6": "This provider does not currently report limits.",
   "809a44f7d19a7a67": "Manage usage",
+  "0f31682a17c49180": [["used"], " % använt"],
   "6742616f8bdf1698": [["title"], " fork"],
   "df92dd799e6892c1": "Could not confirm fork",
   "56ecc44609d48e5f": "Reconnect and check the thread list before trying again.",
@@ -3823,6 +3840,7 @@
   "46537f0d9f731ba8": "Could not open the sign-in page.",
   "26b95e1b582381ed": "Approve access in your browser. It then opens a page that may not load: copy that page's address and paste it here.",
   "08ace06c89b1257e": "Finish sign-in",
+  "702686f194689cec": "Fråga inte igen",
   "da64789fe051c23a": "File",
   "59663bc2895bd020": "Thread not found",
   "c7e754bdace59255": ["It may be deleted or not on ", ["environment"], "."],
@@ -3931,7 +3949,7 @@
   "dbdf2bf688ab29ef": "Stop",
   "82da957e7e4f0b27": "Could not stop workflow",
   "00dc6c25d399e444": "Could not stop agent",
-  "db457aeeb32629cc": "No agents in this turn.",
+  "20102b1884591f73": "Inga agenter än",
   "c0ba1ec68e4e3faf": "Command",
   "56a4f42d7088ad75": "Monitor",
   "51501c6c2d5a471e": "Background task",
@@ -4117,6 +4135,7 @@
     ]
   ],
   "46215f972e430c49": "Guest",
+  "31bba4f1e8eedc76": "Syncing messages…",
   "6852a074969dc277": "No conversation yet",
   "6b6c65f2ed1d5b86": "Ask the agent to inspect the repo, run a command, or continue the active thread.",
   "f3867dc4375508d8": "Side chats",
@@ -4228,6 +4247,7 @@
   "b7a969be583e9bde": "This connection cannot manage provider accounts.",
   "f4371ee0a9c00c07": "This account is no longer reporting limits on the selected environments.",
   "48ccf4190b671dc7": ["Resets ", ["time"]],
+  "c7f781342da64658": ["Jämn takt: ", ["elapsed"], " % använt vid det här laget"],
   "5b31351313f09d8a": ["Even pace: ", ["evenPace"], "% left by now"],
   "2de85d59e0eebe92": ["Restores ", ["percent"], "% of the pool"],
   "fb2fe827fc0ce688": "Signed in",
@@ -4237,6 +4257,7 @@
   "552e139c0166cffe": "On pace",
   "e9a32d3bc6c4b17d": "Under pace",
   "b6ce3d3b43671157": "Account",
+  "7a394a97cf7b831e": "använt",
   "748868c96e771b99": "Select an environment to see limits.",
   "51aa0219340d940c": "No provider on the selected environments reports subscription limits.",
   "0feee62454e0bc13": [["labels"], " could not refresh limits. Showing the last known values."],
@@ -4774,6 +4795,19 @@
     ["variable"],
     " on the server."
   ],
+  "bf958e876d7cf88f": "Code from the Antigravity page",
+  "e2fd1333dbdc6a50": "Open the Google sign-in link, then paste the code from the Antigravity page here.",
+  "2fb298f5586ca679": "Open the Google sign-in link. If you are remote, paste the redirect URL here.",
+  "da4115790b232ec5": "Paste the code from the Antigravity page, or that page's full URL.",
+  "39ea9498ac94c9ea": "Starting Google sign-in.",
+  "280df613ec397982": "Checking credentials.",
+  "506e6c6d76415f10": "Waiting for Google to finish sign-in.",
+  "898243c29c8b894f": "Google sign-in was cancelled.",
+  "f4a365729316aeed": "Antigravity setup is already in progress.",
+  "2e7e3d163c21c77c": "Could not start Google sign-in. Try again.",
+  "08c3d9f46d470134": "The sign-in response was already sent. Wait for Google to finish.",
+  "0e59eff473596c56": "Wait for the Google sign-in link before you send a code.",
+  "029c8ba1ae1ca746": "Wait for the Google sign-in link before you send a redirect URL.",
   "ba8d5d38bac36bdf": "Sent",
   "d9fb5f81e4193e31": "Not sent",
   "f41c35d5ff8f3efe": "Closed without sending",
@@ -7337,6 +7371,11 @@
   "bc1e9f13486ec3a5": [["host"], " is waiting for someone to approve this device"],
   "54a8c015f0153289": [["host"], " runs an older K3 Code"],
   "1264a8595d7f54c0": "This device's clock is off",
+  "4b3c32488aeb6888": ["Den här enhetens session på ", ["host"], " har gått ut"],
+  "4f999b756625e3c9": ["Den här enhetens åtkomst till ", ["host"], " har återkallats"],
+  "2c0262f6931c8c4d": ["T3 Code på ", ["host"], " tog inte emot den här enhetens inloggning"],
+  "96b19540d3b0d48b": "T3 Connect avvisade den här enhetens inloggningsbevis",
+  "133b5b6c6db541b9": ["T3 Code på ", ["host"], " avvisade den här enhetens inloggningsbevis"],
   "7f1fbbeca06af652": [["host"], " is not linked to your T3 Connect account"],
   "a74cb03733de05dd": "T3 Connect returned an error",
   "9cb566bb725d2984": [["host"], "'s tunnel is still being set up"],
@@ -7353,6 +7392,7 @@
   "c987a6d0235cc6c4": "This device can't reach T3 Connect",
   "8f820ec6dbabefd2": ["This device can't reach ", ["host"], "'s tunnel"],
   "5ec39810fe974f5c": ["T3 Connect could not reach ", ["host"], "'s tunnel"],
+  "99764ff16fb386f2": ["Den här enheten har inte behörighet att komma åt ", ["host"]],
   "5dac8f6fceba7c51": ["K3 Code on ", ["host"], " did not accept this device"],
   "4bfc043e7512d17b": ["K3 Code on ", ["host"], " did not answer"],
   "bb54c41bcdcd711b": [
@@ -7382,6 +7422,45 @@
     ["host"],
     ", then retry."
   ],
+  "f121312ffb55e385": [
+    "Den här enhetens session på ",
+    ["host"],
+    " har gått ut. Försök igen, eller logga ut från T3 Connect och logga in igen."
+  ],
+  "296de0abdaad2844": [
+    "Den här enhetens session på ",
+    ["host"],
+    " har gått ut. Parkoppla den igen med en ny parkopplingslänk från ",
+    ["host"],
+    "."
+  ],
+  "055014fc8f5555d6": [
+    "Den här enhetens åtkomst till ",
+    ["host"],
+    " har återkallats. Försök igen, eller godkänn den här enheten igen på ",
+    ["host"],
+    "."
+  ],
+  "f74bda2f439dc17e": [
+    "Den här enhetens åtkomst till ",
+    ["host"],
+    " har återkallats. Parkoppla den igen med en ny parkopplingslänk från ",
+    ["host"],
+    "."
+  ],
+  "2e7dc4607c528a79": "Försök igen. Om det fortsätter att misslyckas, logga ut från T3 Connect och logga in igen.",
+  "16c7db717f07a9cc": [
+    "Kontrollera om en omvänd proxy framför ",
+    ["host"],
+    " tar bort Authorization-huvudet, eller parkoppla den här enheten igen med en ny parkopplingslänk från ",
+    ["host"],
+    "."
+  ],
+  "f6b8265f592c9ff9": [
+    "Försök igen. Om det fortsätter att misslyckas, kontrollera eventuella proxys mellan den här enheten och ",
+    ["host"],
+    ", eller parkoppla den här enheten igen."
+  ],
   "959db46811a67482": "Check that this device is signed in to the same T3 Connect account as the host.",
   "08623649139481e8": [
     "On ",
@@ -7410,6 +7489,23 @@
   "886730f4461ac81a": "A VPN, firewall, or ad blocker on this device can block T3 Connect.",
   "78e71c35396e1200": "A VPN, firewall, or DNS filter on this device can block the tunnel.",
   "1a91e028fcc66d25": "Try another network, or add a direct route such as a Tailscale address.",
+  "cfce15ec99663778": [
+    "Den här enhetens inloggning till ",
+    ["host"],
+    " ger inte den åtkomst som krävs. Försök igen, eller logga ut från T3 Connect och logga in igen."
+  ],
+  "be9c037310085460": [
+    "Den här enhetens inloggning till ",
+    ["host"],
+    " ger inte den åtkomst som krävs. Parkoppla den igen med en parkopplingslänk från ",
+    ["host"],
+    " som ger de behörigheter som behövs."
+  ],
+  "a424fe10a4cfed9d": [
+    "T3 Code på ",
+    ["host"],
+    " godtog inte den här enhetens inloggning. Försök igen, eller logga ut från T3 Connect och logga in igen."
+  ],
   "a13e24621d73dee1": [
     "This device's sign-in to ",
     ["host"],
@@ -7441,6 +7537,9 @@
     ["expected"],
     "). Remove this connection and add it again."
   ],
+  "57b997ea239b01eb": "Miljön tog inte emot några autentiseringsuppgifter för den här begäran.",
+  "4e35f20768655e8d": "Miljösessionen har gått ut.",
+  "3db2fe8775c0c11c": "Miljösessionen har återkallats.",
   "6a7eefcdebd51956": "The environment credential is invalid.",
   "0a923bdf389555ac": "The environment credential does not grant the required access.",
   "b554ce38015db36b": "The environment rejected the authentication request.",
@@ -7469,6 +7568,14 @@
     ["host"],
     ", a different machine. Add it as its own environment instead."
   ],
+  "a00650204a67f954": "Bara en adress som T3 Connect hittat kan parkopplas direkt.",
+  "3706b4712aa54731": "Anslut till den här miljön innan du parkopplar direkt.",
+  "4d46008614db6682": "Anslut till den här miljön via T3 Connect innan du parkopplar direkt.",
+  "19ec7f443ee94399": "Uppdatera T3 Code i den här miljön för att parkoppla direkt.",
+  "2f27f3ecb9bf8c15": ["Miljön kunde inte utfärda en parkopplingskod: ", ["cause"]],
+  "fdf05ae83a79abfe": "Den här miljön är inte längre sparad.",
+  "515cd49a93147b17": "Den här enheten kunde inte signera parkopplingsbegäran.",
+  "392aee0f679754d8": "Du loggade ut från T3 Connect under parkopplingen.",
   "9e0bfb0117e752dd": "The environment URL is invalid.",
   "78b74c9039fcde9a": "Only saved bearer environments can be edited.",
   "3aebd53b885b54da": "The saved bearer credential is unavailable.",
@@ -7497,6 +7604,7 @@
     ["host"],
     ", which is already saved. Add it as a route from that environment's settings instead."
   ],
+  "cf60d69dc03bf548": "Den här rutten ändrades eller togs bort under parkopplingen.",
   "dbd54874f8c4c135": "The route order must list every saved route once.",
   "35ae3cbd471897be": ["Connection profile ", ["connectionId"], " is not a bearer connection."],
   "da5aa1c1c5cb3638": ["Connection profile ", ["connectionId"], " is not an SSH connection."],
@@ -7514,6 +7622,7 @@
   "52b4d993806cfd39": ["This browser cannot decode ", ["codec"], "."],
   "76db937530aeb1a3": ["Video decoder: ", ["message"]],
   "9689a1f05388dacc": "This browser cannot play this device's WebRTC stream.",
+  "fb333d76045b519b": "Den här enheten är inte längre tillgänglig. Öppna den igen för att fortsätta.",
   "a39d28427152ff07": "This Device Hub does not provide fixed Duo display feeds.",
   "f87190afbed03e8a": "Device stream stopped receiving video. Reconnecting…",
   "734a300760368b8c": ["This browser cannot decode this device's ", ["codec"], " stream."],
@@ -8085,6 +8194,8 @@
   "bebcd316dae945d9": "This removes only the project entries, not the files on disk.",
   "35dbd4fa0d95b57e": "Other entries in this grouped project are unaffected.",
   "0e54bead1984a4c7": "This action cannot be undone.",
+  "dfed99393c514126": "Den här miljösessionen har gått ut. Uppdatera sidan eller parkoppla den här enheten igen.",
+  "e86e515f1ecc08b7": "Den här miljösessionen har återkallats. Parkoppla den här enheten igen för att återställa åtkomsten.",
   "505859aa49125ae2": "This environment session is no longer valid (invalid_credential). Refresh the page or quit and reopen K3 Code.",
   "f35ed412353e4761": "The environment did not respond to the PR request.",
   "fbd8f6c6e68baa18": "The environment was removed.",
@@ -10623,6 +10734,7 @@
   "ef8e07afd76da1f0": ["↻ ", ["duration"]],
   "816a5b426cba009e": "Archive",
   "16da8b4d8924a6a2": "Chat",
+  "696c8e7dee8b6db8": "Quick prompts",
   "03027d58fe8e299a": "Bots",
   "fdb07d6509f37d90": "Bot",
   "22bce906cfb793b2": "New bot",
@@ -11847,6 +11959,11 @@
   "031e6abc5e35ea94": ["Failed ", ["count"]],
   "23b3a50b44623945": "All threads idle",
   "f037a51a12dec15c": "Open provider fallback settings",
+  "50f11ab6570cf200": [["label"], ": ", ["percent"], "% left"],
+  "dc2dba10a4ff852d": [["percent"], "% left"],
+  "522f41519cab071e": "Show quick prompts",
+  "0a8df6f9c27b0b98": "Hide quick prompts",
+  "52aaa197f448d181": "Customize quick prompts",
   "4496eef9950d1607": "Continue with the next step.",
   "9d35932925b4737b": "Run tests",
   "a041988a102fe6af": "Run the tests and report any failures.",
@@ -11856,9 +11973,6 @@
   "3e9d43ef5e29e482": "Investigate the latest error and fix the root cause.",
   "e34904f8ffb080cb": "Review & commit",
   "8e864d9c823efada": "Review the changes, run checks, and prepare a clean commit.",
-  "522f41519cab071e": "Show quick prompts",
-  "696c8e7dee8b6db8": "Quick prompts",
-  "0a8df6f9c27b0b98": "Hide quick prompts",
   "adbfa50ab488405a": "Introduce a device",
   "333ec8d1ed2c12c4": "Introduction code. Scan it with the new device",
   "7484ec13522bc6f1": ["For ", ["hosts"], ". Show it in person only."],
@@ -12474,6 +12588,7 @@
   "ecfde332cd778baf": "Remove key",
   "a2f4d7c36423bbe5": "Ingen transkriberingsmodell matchar.",
   "ac6e291d0364e865": ["Could not check releases (", ["status"], "). Try again."],
+  "d26940b4c84bc412": "Det gick inte att parkoppla direkt",
   "13ae98076a9970ef": ["Remove ", ["route"], "?"],
   "78901263cee625c0": "Your permissions",
   "d1df54e97a50d299": [["scope"], ": Allowed"],
@@ -12482,8 +12597,11 @@
   "9baafd679777cbfd": "The host refused this device's sign-in. Pair this address again with Add route.",
   "7b7075fbefa09a51": ["Remove ", ["route"], " route"],
   "8b2c656056276495": "Found automatically",
+  "e5b172ccc7d67441": "Parkopplad direkt",
+  "58e50732a57c3e94": "Tas bort när du loggar ut från T3 Connect eller byter konto.",
   "3d4be11b053efa4a": ["Route ", ["position"], " of ", ["count"]],
   "ebecc712208e02ad": [["address"], " · found automatically"],
+  "5a6ecd53c23f1ef1": [["address"], " · parkopplad direkt"],
   "369d06ab8037283f": "Gäller rutten som är markerad Används. Andra rutter kan ha andra behörigheter och har inte kontrollerats.",
   "fd5639b545281ae6": "Could not check for updates.",
   "caa740edef55246a": "Checking for updates timed out. Try again.",
@@ -12634,6 +12752,9 @@
   "5e1c8b8b6c8dc95c": "preferred microphone",
   "344f18b7e0c9de55": "microphone order",
   "854d61dc6458ad00": "bluetooth",
+  "4caa6ffee1092bb4": "läs upp",
+  "546215171deda60b": "text till tal",
+  "2146c98fa97a90de": "talleverantör",
   "1b3aca609f19918c": "bot",
   "9e09d40ef2078af9": "memory",
   "dc845cca193227bc": "pinned projects",
@@ -12648,11 +12769,13 @@
   "2fa709ed138cb0d5": "mcp hub",
   "04999b7c7a17727c": "settle",
   "fdd539ba2fe4dd04": "snooze",
-  "c574c9ec59fa6145": "usage limits",
   "0fd8b9a4441ca901": "auto-resume",
   "c3f6482e8daffae4": "provider fallback",
   "998c24ec7e4e4bde": "secondary provider",
   "4fa5f8de74277060": "thread behavior",
+  "c0731298397b54ba": "quick prompts",
+  "67ec388b9b9ae68e": "prompts",
+  "0d60d5e9a29bd0b5": "presets",
   "71f9ecae9e2b676f": "co-authors",
   "b97458947ebf9019": "clone into host folders",
   "a9030c9eba6d00fd": "link machine",
@@ -12720,6 +12843,8 @@
     }
   ],
   "d3284a7eb4a66f1b": "Uppdatera leverantören på miljöns dator.",
+  "90d25be313f6b31e": "Display quick prompt chips above the composer.",
+  "57f5b30eb86cd816": [["enabled"], " / ", ["total"], " shown"],
   "c44d11fba59128ae": [
     "Long-press the send button to use the other option for a single message. With a hardware keyboard, hold ",
     {
@@ -12755,6 +12880,7 @@
   "2e6a07a7d9171845": ["Notifications require ", ["product"], " in this app build."],
   "ef321515d35aa916": "Install a newer app build to enable notifications",
   "a4003c18149ab034": "Agent notifications are unavailable on this platform.",
+  "d54834c9ff78cc32": "Kunde inte stänga av uppdateringar av agentaktivitet.",
   "5446e5374cd0f737": "Search open-source licenses",
   "4a80e125de9c47ab": "Clear package search",
   "3b9f6d1b64931317": "Opens the project website",
@@ -12812,6 +12938,23 @@
     },
     " on the sign-in page."
   ],
+  "c5445cf762f146e0": "Delete quick prompt?",
+  "8b70b503698d95e3": "Restore default quick prompts?",
+  "b4003d8e3d829a55": "Custom prompts will be removed and built-in prompts will reset to defaults.",
+  "38cff4f1fa314e4a": "Restore",
+  "f6ec8c08a5db2c97": "Show quick prompt chips above the composer when the draft is empty.",
+  "cff6118bfb82a8c5": "Prompts",
+  "49513804809d6513": "Tap a prompt to edit its title, text, or icon. Use the switch to show or hide it.",
+  "7935f4e92d897592": "No quick prompts configured yet.",
+  "96f46fc6fb6f61f4": ["Edit ", ["label"]],
+  "ea0f9d8aeff5adde": "Add quick prompt",
+  "efa8a673eb071fb3": "Restore default prompts",
+  "e1107553340a4716": "Edit quick prompt",
+  "0efaf1a678b29f5d": "New quick prompt",
+  "cd31ebcb15054d4a": "Label",
+  "4b742de6922dacaa": "e.g. Run lint",
+  "6b8bc10ac365490e": "Prompt text",
+  "1780529596811599": "Prompt text inserted into the composer",
   "b10ae6065e6c2f3f": "Unavailable on this platform",
   "7d81605f6f229643": "K3 Account",
   "2c4a1f91841daf05": "One thread, same conversation",
@@ -12894,6 +13037,8 @@
   "8fad9df87dfc16db": "Search models or languages",
   "840f960ceb691cbb": "Close transcription models",
   "0a70d902051d79b2": "Clear model search",
+  "45ec8af7ad5160ba": "Det gick inte att läsa in transkriberingsmodeller",
+  "7ee572efc5170f66": [["environment"], " returnerade inte sin modellista."],
   "e72fc91d7b66d8a9": "No models match",
   "855412abbed9880e": "No transcription models",
   "bdd86981622f76e5": "Try another name or language.",
@@ -13542,7 +13687,7 @@
   "44ac2acedecb3119": "Show full script",
   "24eea689f67a94a3": "Arbetsflödet startades",
   "721cb639ea5ceb9c": "Provider-managed agent. Its work appears in the transcript.",
-  "4c0433f2ec281a32": "Inga agenter i den här omgången.",
+  "2a61b633ec5035a5": "Inga agenter än",
   "9f8dd2a1ed8088ef": ["Reorder ", ["title"]],
   "dc00611d101531f3": "Move up and Move down reorder within this section. Other actions move between sections.",
   "667bf02685203ecc": "Close arrange threads",
@@ -13565,7 +13710,6 @@
   "26e3b5867302b070": "Messages not cached",
   "c090d9a671e29ce6": "Reconnect this environment to load the conversation.",
   "b93a0fc300745519": "Could not sync messages",
-  "31bba4f1e8eedc76": "Syncing messages…",
   "df4264a13829e7f0": "Loading messages…",
   "9c285087ff3b7120": "Edit task",
   "2269639b96d04225": "Kunde inte starta uppgiften",
@@ -13775,7 +13919,6 @@
     ]
   ],
   "ad759f5617a56aad": "Its thread is not available yet",
-  "2a61b633ec5035a5": "Inga agenter än",
   "0ee67c40e79362f8": "Workspace folder missing",
   "2df76011417604dd": "This thread will continue in an empty folder. Its conversation stays here.",
   "9ed416604a3e6a5f": "The conversation stays with the thread. Files stay in their current folder.",
@@ -13846,6 +13989,18 @@
   "20b2af0ee024aed5": [["environment"], " · ", ["detail"]],
   "a4620bf76d66be52": "Allow",
   "25c7d7571a5d3ccf": "Don't allow",
+  "38d68ba0b865e92e": ["Segment ", ["index"], ", ", ["account"], ", ", ["used"], " % använt"],
+  "97ae0f5d60afd341": [
+    "Segment ",
+    ["index"],
+    ", ",
+    ["account"],
+    ", ",
+    ["used"],
+    " % använt, ",
+    ["timeLeft"],
+    " % av fönstret kvar"
+  ],
   "ab1e5c251a7e98be": ["Segment ", ["index"], ", ", ["account"], ", ", ["remaining"], "% left"],
   "10dd7f02db88e9bd": [
     "Segment ",
@@ -13859,6 +14014,52 @@
     "% of the window left"
   ],
   "94cdb67e3a37baf6": "Show account details",
+  "9bf9b364249a5911": [
+    "Segment ",
+    ["index"],
+    ", ",
+    ["account"],
+    ", ",
+    ["used"],
+    " % använt, ",
+    ["resetsIn"],
+    ", ",
+    [
+      "credits",
+      "plural",
+      {
+        "one": [["credits"], " återställningskredit sparad"],
+        "other": [["credits"], " återställningskrediter sparade"]
+      }
+    ]
+  ],
+  "de9f2cc636afcbcc": [
+    "Segment ",
+    ["index"],
+    ", ",
+    ["account"],
+    ", ",
+    ["used"],
+    " % använt, ",
+    ["resetsIn"]
+  ],
+  "e5335fa1b7001d1d": [
+    "Segment ",
+    ["index"],
+    ", ",
+    ["account"],
+    ", ",
+    ["used"],
+    " % använt, ",
+    [
+      "credits",
+      "plural",
+      {
+        "one": [["credits"], " återställningskredit sparad"],
+        "other": [["credits"], " återställningskrediter sparade"]
+      }
+    ]
+  ],
   "4dc2eff55b627972": [
     "Segment ",
     ["index"],
@@ -13907,6 +14108,21 @@
   ],
   "d0fa717d49d42313": "Hide account email",
   "9028c87074e02483": "Reveal account email",
+  "5b846858b8f65524": [
+    {
+      "t": "Text",
+      "i": 1,
+      "c": [
+        {
+          "i": 2,
+          "v": "v"
+        },
+        "%"
+      ]
+    },
+    " ",
+    "använt"
+  ],
   "15e5138588b1ae1d": [
     {
       "t": "Text",
@@ -13930,6 +14146,13 @@
     " could not refresh limits. Showing the last known values."
   ],
   "726ece0c7139ce8a": "Kontot rapporterar inte längre gränser i de valda miljöerna.",
+  "e888395725d21116": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "% använt"
+  ],
   "3ef5c308620f2dd2": [
     {
       "i": 1,
@@ -13944,6 +14167,14 @@
       "i": 1,
       "v": "v"
     }
+  ],
+  "e38451cf750023a4": [
+    "Jämn takt: ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " % använt vid det här laget"
   ],
   "d0c561575b60fb4c": [
     "Even pace: ",

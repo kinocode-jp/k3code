@@ -670,16 +670,18 @@ export const OpenCodeDriver: ProviderDriver<
     );
 
     let snapshot: ManagedServerProvider | undefined;
-    const openDesignStore = yield* makeOpenDesignCredentialStore(instanceId);
-    const openDesignAuth = yield* makeOpenDesignAuth({
-      instanceId,
-      enabled: effectiveConfig.enabled,
-      environment: processEnv,
-      store: openDesignStore,
-      onChanged: () => (snapshot ? snapshot.refresh.pipe(Effect.asVoid) : Effect.void),
-    });
+    const openDesignAuth =
+      apiService === undefined
+        ? yield* makeOpenDesignAuth({
+            instanceId,
+            enabled: effectiveConfig.enabled,
+            environment: processEnv,
+            store: yield* makeOpenDesignCredentialStore(instanceId),
+            onChanged: () => (snapshot ? snapshot.refresh.pipe(Effect.asVoid) : Effect.void),
+          })
+        : undefined;
     const baseSetup = {
-      canAuthenticate: !openDesignAuth.usesControlKeyEnv,
+      canAuthenticate: openDesignAuth !== undefined && !openDesignAuth.usesControlKeyEnv,
       canInstall: false,
     } as const;
     // Reads OpenCode's auth.json and credential table for the Go key.
@@ -735,7 +737,7 @@ export const OpenCodeDriver: ProviderDriver<
         Effect.provideService(Digest.Digest, digest),
       );
     const checkUsageLimits = Effect.gen(function* () {
-      if (!effectiveConfig.enabled || apiService !== undefined) return yield* legacyUsageLimits;
+      if (!effectiveConfig.enabled || !openDesignAuth) return yield* legacyUsageLimits;
       const openDesign = yield* openDesignAuth.resolveControlKey;
       if (openDesign.controlKey) {
         return (yield* readConfiguredOpenDesignUsage(openDesign.controlKey)).limits;
@@ -743,7 +745,9 @@ export const OpenCodeDriver: ProviderDriver<
       return yield* checkOpenCodeBaseUsageLimits;
     });
     const checkProvider = Effect.gen(function* () {
-      const openDesign = yield* openDesignAuth.resolveControlKey;
+      const openDesign = openDesignAuth
+        ? yield* openDesignAuth.resolveControlKey
+        : { controlKey: undefined, email: undefined };
       const { installedVersion, provider, limitsResult } = yield* Effect.all(
         {
           // A configured loopback server reports its running version. Probe the local
@@ -794,7 +798,7 @@ export const OpenCodeDriver: ProviderDriver<
             ...(limitsResult.result.workspaceId
               ? { workspaceId: limitsResult.result.workspaceId }
               : {}),
-            canLogout: !openDesignAuth.usesControlKeyEnv,
+            canLogout: openDesignAuth !== undefined && !openDesignAuth.usesControlKeyEnv,
           },
           usageLimits: limitsResult.result.limits,
           ...(installedVersion === undefined ? {} : { installedVersion }),
@@ -1123,8 +1127,13 @@ export const OpenCodeDriver: ProviderDriver<
             ),
       workspaceRescans: Stream.merge(catalogWatch.rescans, Stream.fromQueue(skillRescans)),
       invalidateCaches: openCode2Server.forget,
+      // On Windows a running server locks the executable the installer must replace.
+      beforeUpdate: Effect.all([serverOwner.closeIdle, openCode2Server.closeIdle], {
+        concurrency: "unbounded",
+        discard: true,
+      }),
       afterUpdate,
-      auth: openDesignAuth.controller,
+      ...(openDesignAuth ? { auth: openDesignAuth.controller } : {}),
       orchestrationAdapter,
       textGeneration,
     } satisfies ProviderInstance;

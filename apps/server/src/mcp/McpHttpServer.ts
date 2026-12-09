@@ -354,6 +354,7 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
       externalCodeProfile: settings.externalCodeMcp.profile,
       externalMcpHubEnabled: settings.externalCodeMcp.mcpHubEnabled,
       remoteTransportPolicy: settings.remoteTransportPolicy,
+      threadGroups: settings.threadGroupsEnabled,
     })),
     Effect.orElseSucceed(() => ({
       linkedEnvironments: false,
@@ -362,6 +363,7 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
       externalCodeProfile: "off" as const,
       externalMcpHubEnabled: false,
       remoteTransportPolicy: "any" as const,
+      threadGroups: false,
     })),
   );
   const pullRequests = yield* Effect.serviceOption(PullRequestService.PullRequestService);
@@ -446,6 +448,7 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
       workflows,
       externalCodeProfile,
       externalMcpHubEnabled,
+      threadGroups,
     } = yield* settingsFlags;
     if (limited.client?.linked === true && !linkedEnvironments) return linkedEnvironmentsOff;
     const origin = Option.getOrUndefined(Option.map(requestUrl(request), (url) => url.origin));
@@ -468,6 +471,7 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
       workflows,
       externalCodeProfile,
       externalMcpHubEnabled,
+      threadGroups,
       origin,
       ...(forge === undefined ? {} : { forge }),
       ...(toolExposure === undefined ? {} : { toolExposure }),

@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { providerAuthText } from "@t3tools/client-runtime/contract-labels";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import {
   isAtomCommandInterrupted,
@@ -207,6 +208,8 @@ function ProviderAccount(props: {
   const status =
     active || state?.phase === "failed" || state?.phase === "cancelled"
       ? state.message
+        ? providerAuthText(state.message, m)
+        : state.message
       : !provider.enabled
         ? m(msg("Turned off"))
         : signedIn
@@ -295,7 +298,7 @@ function ProviderAccount(props: {
           {interaction.fields.map((entry) => (
             <FieldRow
               key={`${draftId}:${entry.name}`}
-              placeholder={entry.label}
+              placeholder={providerAuthText(entry.label, m)}
               defaultValue=""
               onChange={(text) => setField(entry.name, text)}
             />
