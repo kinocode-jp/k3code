@@ -49,7 +49,8 @@ export function getPaneDragState(): PaneDragState | null {
 
 /**
  * Splits a pane rect into 5 drop zones: left/right/top/bottom edges (25% band) and center.
- * Empty panes always accept into center so dropping anywhere fills them cleanly.
+ * 空のペインは常に中央。左右の帯を上下より先に判定する（ヘッダーを横へ動かすと
+ * 指は上端近くを通るため、近さだけで決めると上端が勝って左右へ置けなくなる）。
  */
 export function resolvePaneDropPosition(
   point: { readonly x: number; readonly y: number },
@@ -66,16 +67,11 @@ export function resolvePaneDropPosition(
   const relX = (point.x - rect.left) / rect.width;
   const relY = (point.y - rect.top) / rect.height;
   const edgeThreshold = 0.25;
-  const distLeft = relX;
-  const distRight = 1 - relX;
-  const distTop = relY;
-  const distBottom = 1 - relY;
-  const minDist = Math.min(distLeft, distRight, distTop, distBottom);
-  if (minDist > edgeThreshold) return "center";
-  if (minDist === distLeft) return "left";
-  if (minDist === distRight) return "right";
-  if (minDist === distTop) return "top";
-  return "bottom";
+  if (relX < edgeThreshold) return "left";
+  if (relX > 1 - edgeThreshold) return "right";
+  if (relY < edgeThreshold) return "top";
+  if (relY > 1 - edgeThreshold) return "bottom";
+  return "center";
 }
 
 function hitTestPaneDropTarget(
