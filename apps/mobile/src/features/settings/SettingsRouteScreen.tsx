@@ -23,7 +23,6 @@ import { deriveProjectGroupLabel } from "@t3tools/client-runtime/state/project-g
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { hasCloudPublicConfig } from "../cloud/publicConfig";
-import { useAdaptiveWorkspaceLayout } from "../layout/adaptive-workspace-context";
 import { useSavedRemoteConnections } from "../../state/use-remote-environment-registry";
 import { SettingsRow } from "./components/SettingsRow";
 import { SettingsSection, SettingsSidebarContext } from "./components/SettingsSection";
@@ -133,13 +132,13 @@ function ConfiguredSettingsRouteScreen() {
           disabled: !isLoaded,
           onPress: () => navigation.navigate("SettingsAuth"),
         },
-        environmentsRow(gt`Environments`, Object.keys(savedConnectionsById).length),
         {
           id: "SettingsNotifications",
           icon: "bell.badge",
           label: gt`Notifications`,
           target: "SettingsNotifications",
         },
+        environmentsRow(gt`Environments`, Object.keys(savedConnectionsById).length),
       ]}
     />
   );
@@ -179,9 +178,13 @@ function SettingsList(props: { readonly connections: readonly SettingsListRow[] 
   const workspace = useWorkspaceTabControls();
   const query = useWorkspaceTabsSelector((state) => state.tabs.settings.query) ?? "";
   const overflowRows = useOverflowRows();
-  const indexSections = useSettingsIndexSections();
+  const { coreRows, sections: indexSections } = useSettingsIndexSections();
   const sections = filterSettingsSections(
-    [{ rows: overflowRows }, { title: gt`Connections`, rows: props.connections }, ...indexSections],
+    [
+      ...(overflowRows.length > 0 ? [{ rows: overflowRows }] : []),
+      { rows: [...coreRows, ...props.connections] },
+      ...indexSections,
+    ],
     query,
     m,
   );
@@ -223,7 +226,10 @@ function SettingsList(props: { readonly connections: readonly SettingsListRow[] 
   );
 }
 
-function useSettingsIndexSections(): SettingsListSection[] {
+function useSettingsIndexSections(): {
+  readonly coreRows: SettingsListRow[];
+  readonly sections: SettingsListSection[];
+} {
   const gt = useGT();
   const { selectedTargets, projectGroups, selectedProjectKey } = useSettingsEnvironmentFilter();
   const noServerTargets = selectedTargets.length === 0;
@@ -251,62 +257,64 @@ function useSettingsIndexSections(): SettingsListSection[] {
   const serverPage = (target: SettingsPageTarget, icon: SettingsListRow["icon"], label: string) =>
     page(target, icon, label, { disabled: noServerTargets });
   // The same pages and groups as Settings on web, minus what mobile has no setting for.
-  return [
-    {
-      rows: [
-        page("SettingsOrganization", "gearshape", gt`General`),
-        page("SettingsAppearance", "paintbrush", gt`Appearance`),
-        page("SettingsThreadRows", "text.alignleft", gt`Thread rows`),
-        page("SettingsFollowUp", "bubble.left.and.bubble.right", gt`Chat`),
-        page("SettingsNavigation", "line.3.horizontal", gt`Navigation tabs`),
-        page("SettingsKeyboard", "keyboard", gt`Keyboard`),
-        page("SettingsVoice", "mic", gt`Voice`),
-      ],
-    },
-    {
-      title: gt`Agents`,
-      rows: [
-        serverPage("SettingsProviderAccounts", "person.crop.circle", gt`Providers`),
-        serverPage("SettingsThreads", "text.bubble", gt`Threads`),
-        page("SettingsScheduledTasks", "clock", gt`Scheduled tasks`),
-        serverPage("SettingsBots", "robot", gt`Bots`),
-      ],
-    },
-    {
-      title: gt`Code`,
-      rows: [
-        page(
-          "SettingsProjectOverview",
-          "folder",
-          gt`Projects`,
-          selectedProjectKey !== null ? { value: projectLabel } : undefined,
-        ),
-        serverPage(
-          "SettingsEnvironmentSourceControl",
-          "arrow.triangle.branch",
-          gt`Source control & issues`,
-        ),
-        serverPage("SettingsWorktrees", "square.on.square", gt`Worktrees`),
-      ],
-    },
-    {
-      rows: [
-        serverPage("SettingsEnvironmentMaintenance", "arrow.clockwise", gt`Maintenance`),
-        page("SettingsLabs", "flask", gt`Labs`),
-        page("SettingsAbout", "info.circle", gt`About`),
-        page("SettingsArchive", "archivebox", gt`Archive`),
-      ],
-    },
-  ];
+  return {
+    coreRows: [page("SettingsOrganization", "gearshape", gt`General`)],
+    sections: [
+      {
+        title: gt`Agents`,
+        rows: [
+          serverPage("SettingsProviderAccounts", "person.crop.circle", gt`Providers`),
+          serverPage("SettingsThreads", "text.bubble", gt`Threads`),
+          serverPage("SettingsBots", "robot", gt`Bots`),
+          page("SettingsScheduledTasks", "clock", gt`Scheduled tasks`),
+        ],
+      },
+      {
+        title: gt`Code`,
+        rows: [
+          page(
+            "SettingsProjectOverview",
+            "folder",
+            gt`Projects`,
+            selectedProjectKey !== null ? { value: projectLabel } : undefined,
+          ),
+          serverPage(
+            "SettingsEnvironmentSourceControl",
+            "arrow.triangle.branch",
+            gt`Source control & issues`,
+          ),
+          serverPage("SettingsWorktrees", "square.on.square", gt`Worktrees`),
+        ],
+      },
+      {
+        title: gt`Interface`,
+        rows: [
+          page("SettingsAppearance", "paintbrush", gt`Appearance`),
+          page("SettingsFollowUp", "bubble.left.and.bubble.right", gt`Chat`),
+          page("SettingsKeyboard", "keyboard", gt`Keyboard`),
+          page("SettingsVoice", "mic", gt`Voice`),
+          page("SettingsThreadRows", "text.alignleft", gt`Thread rows`),
+          page("SettingsNavigation", "line.3.horizontal", gt`Navigation tabs`),
+        ],
+      },
+      {
+        title: gt`More`,
+        rows: [
+          page("SettingsArchive", "archivebox", gt`Archive`),
+          serverPage("SettingsEnvironmentMaintenance", "arrow.clockwise", gt`Maintenance`),
+          page("SettingsLabs", "flask", gt`Labs`),
+          page("SettingsAbout", "info.circle", gt`About`),
+        ],
+      },
+    ],
+  };
 }
 
 function useOverflowRows(): SettingsListRow[] {
   const m = useMessages();
   const order = useNavigationTabOrder();
   const hidden = useHiddenNavigationTabs();
-  const { layout } = useAdaptiveWorkspaceLayout();
-  const tabs =
-    Platform.OS === "android" && layout.usesSplitView ? [] : overflowNavigationTabs(order, hidden);
+  const tabs = Platform.OS === "android" ? [] : overflowNavigationTabs(order, hidden);
   const selectTab = useSelectWorkspaceTab();
   return tabs.map((tab) => ({
     id: tab,

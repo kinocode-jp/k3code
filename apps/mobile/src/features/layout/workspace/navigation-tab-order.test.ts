@@ -1,28 +1,43 @@
 import { describe, expect, it } from "vite-plus/test";
-import { effectiveHiddenNavigationTabs, visibleNavigationTabs } from "./navigation-tab-order";
+import {
+  DEFAULT_HIDDEN_NAVIGATION_TABS,
+  moveBottomBarTab,
+  resolveHiddenNavigationTabs,
+  toggleNavigationTabVisibility,
+  visibleBottomBarTabs,
+} from "./navigation-tab-order";
 
 describe("navigation tab order", () => {
-  it("keeps the other shared entry available when its remembered holder is hidden", () => {
-    const hidden = effectiveHiddenNavigationTabs(
-      ["usage", "pullRequests"],
+  it("shows four default tabs in the bottom bar and hides extra candidates by default", () => {
+    expect(visibleBottomBarTabs(undefined, undefined)).toEqual([
       "threads",
       "pullRequests",
-    );
-    expect(visibleNavigationTabs(undefined, hidden)).toEqual(["threads", "issues"]);
-    const activeHidden = effectiveHiddenNavigationTabs(["issues"], "issues", "issues");
-    expect(visibleNavigationTabs(undefined, activeHidden)).toEqual([
+      "usage",
+      "settings",
+    ]);
+    expect(resolveHiddenNavigationTabs(undefined)).toEqual(DEFAULT_HIDDEN_NAVIGATION_TABS);
+  });
+
+  it("allows enabling more than four tabs including bots and issues independently", () => {
+    const withBots = toggleNavigationTabVisibility(undefined, "bots");
+    const withBotsAndIssues = toggleNavigationTabVisibility(withBots, "issues");
+    expect(visibleBottomBarTabs(undefined, withBotsAndIssues)).toEqual([
+      "threads",
+      "pullRequests",
+      "usage",
+      "settings",
+      "issues",
+      "bots",
+    ]);
+  });
+
+  it("allows reordering settings anywhere while never hiding settings", () => {
+    const moved = moveBottomBarTab(undefined, "settings", 0);
+    expect(visibleBottomBarTabs(moved, ["settings", ...DEFAULT_HIDDEN_NAVIGATION_TABS])).toEqual([
+      "settings",
       "threads",
       "pullRequests",
       "usage",
     ]);
-    expect(
-      visibleNavigationTabs(
-        undefined,
-        effectiveHiddenNavigationTabs(["issues", "pullRequests"], "threads", "issues"),
-      ),
-    ).toEqual(["threads", "usage"]);
-    expect(
-      visibleNavigationTabs(undefined, effectiveHiddenNavigationTabs([], "threads", "issues")),
-    ).toEqual(["threads", "issues", "usage"]);
   });
 });

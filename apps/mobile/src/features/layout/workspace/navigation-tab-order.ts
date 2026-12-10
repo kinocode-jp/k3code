@@ -1,9 +1,43 @@
 import { msg, type Msg } from "gt-react-native";
 
-export const NAVIGATION_TAB_ORDER = ["threads", "pullRequests", "issues", "usage"] as const;
-/** Built, but left out of the tab bar while workflows are a soft launch on web. */
-type UnlistedTab = "workflows";
-export type NavigationTab = (typeof NAVIGATION_TAB_ORDER)[number] | UnlistedTab;
+export const NAVIGATION_TAB_ORDER = [
+  "threads",
+  "pullRequests",
+  "usage",
+  "issues",
+  "bots",
+  "scheduledTasks",
+  "workflows",
+  "projects",
+  "environments",
+  "archive",
+] as const;
+export type NavigationTab = (typeof NAVIGATION_TAB_ORDER)[number];
+export type BottomBarTab = NavigationTab | "settings";
+
+export const DEFAULT_BOTTOM_BAR_TAB_ORDER: readonly BottomBarTab[] = [
+  "threads",
+  "pullRequests",
+  "usage",
+  "settings",
+  "issues",
+  "bots",
+  "scheduledTasks",
+  "workflows",
+  "projects",
+  "environments",
+  "archive",
+] as const;
+
+export const DEFAULT_HIDDEN_NAVIGATION_TABS: readonly NavigationTab[] = [
+  "issues",
+  "bots",
+  "scheduledTasks",
+  "workflows",
+  "projects",
+  "environments",
+  "archive",
+] as const;
 
 const SHARED_SLOT_TABS = ["pullRequests", "issues"] as const;
 export type SharedSlotTab = (typeof SHARED_SLOT_TABS)[number];
@@ -28,15 +62,14 @@ export function sharedSlotAbsentee(
 
 export function effectiveHiddenNavigationTabs(
   saved: readonly unknown[] | undefined,
-  selected: NavigationTab,
-  last: unknown,
+  _selected?: NavigationTab,
+  _last?: unknown,
 ) {
-  const hidden = resolveHiddenNavigationTabs(saved);
-  return [...hidden, sharedSlotAbsentee(selected, last, hidden)];
+  return resolveHiddenNavigationTabs(saved);
 }
 
 export function navigationCustomizationAvailable(
-  registeredSections: number = NAVIGATION_TAB_ORDER.length - 1,
+  registeredSections: number = NAVIGATION_TAB_ORDER.length,
 ) {
   return registeredSections > 4;
 }
@@ -47,16 +80,35 @@ export const NAVIGATION_TAB_LABELS: Readonly<Record<NavigationTab, string | Msg>
   issues: msg({ context: "navigation tab, issues from an issue tracker" })`Issues`,
   workflows: msg({ context: "navigation tab, durable workflow runs" })`Workflows`,
   usage: msg({ context: "navigation tab, provider usage limits" })`Usage`,
+  bots: msg({ context: "navigation tab, messaging bots" })`Bots`,
+  scheduledTasks: msg({ context: "navigation tab, scheduled tasks" })`Schedules`,
+  projects: msg({ context: "navigation tab, projects" })`Projects`,
+  environments: msg({ context: "navigation tab, environments" })`Envs`,
+  archive: msg({ context: "navigation tab, archived threads" })`Archive`,
+};
+
+export const BOTTOM_BAR_TAB_LABELS: Readonly<Record<BottomBarTab, string | Msg>> = {
+  ...NAVIGATION_TAB_LABELS,
+  settings: msg("Settings"),
 };
 
 function isNavigationTab(value: unknown): value is NavigationTab {
   return NAVIGATION_TAB_ORDER.some((tab) => tab === value);
 }
 
+function isBottomBarTab(value: unknown): value is BottomBarTab {
+  return value === "settings" || isNavigationTab(value);
+}
+
 /** Complete older preferences without losing their order or retaining removed sections. */
 export function resolveNavigationTabOrder(saved?: readonly unknown[]): readonly NavigationTab[] {
   if (!saved?.length) return NAVIGATION_TAB_ORDER;
   return [...new Set([...saved.filter(isNavigationTab), ...NAVIGATION_TAB_ORDER])];
+}
+
+export function resolveBottomBarTabOrder(saved?: readonly unknown[]): readonly BottomBarTab[] {
+  if (!saved?.length) return DEFAULT_BOTTOM_BAR_TAB_ORDER;
+  return [...new Set([...saved.filter(isBottomBarTab), ...DEFAULT_BOTTOM_BAR_TAB_ORDER])];
 }
 
 export function moveNavigationTab(
@@ -72,8 +124,22 @@ export function moveNavigationTab(
   return order;
 }
 
+export function moveBottomBarTab(
+  saved: readonly unknown[] | undefined,
+  tab: BottomBarTab,
+  position: number,
+): readonly BottomBarTab[] {
+  const order = [...resolveBottomBarTabOrder(saved)];
+  const from = order.indexOf(tab);
+  const to = Math.max(0, Math.min(order.length - 1, position));
+  order.splice(from, 1);
+  order.splice(to, 0, tab);
+  return order;
+}
+
 export function resolveHiddenNavigationTabs(saved?: readonly unknown[]): readonly NavigationTab[] {
-  return [...new Set(saved?.filter(isNavigationTab) ?? [])];
+  if (saved === undefined) return DEFAULT_HIDDEN_NAVIGATION_TABS;
+  return [...new Set(saved.filter(isNavigationTab))];
 }
 
 export function toggleNavigationTabVisibility(
@@ -87,6 +153,13 @@ export function toggleNavigationTabVisibility(
 export function enabledNavigationTabs(saved?: readonly unknown[], hidden?: readonly unknown[]) {
   const excluded = resolveHiddenNavigationTabs(hidden);
   return resolveNavigationTabOrder(saved).filter((tab) => !excluded.includes(tab));
+}
+
+export function visibleBottomBarTabs(saved?: readonly unknown[], hidden?: readonly unknown[]) {
+  const excluded = resolveHiddenNavigationTabs(hidden);
+  return resolveBottomBarTabOrder(saved).filter(
+    (tab) => tab === "settings" || !excluded.includes(tab),
+  );
 }
 
 export function visibleNavigationTabs(
