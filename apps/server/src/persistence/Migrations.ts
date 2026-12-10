@@ -144,9 +144,9 @@ import Migration0130 from "./Migrations/130_CleanMessageSearchIndex.ts";
 import Migration0131 from "./Migrations/131_WorkflowRunResultPreviews.ts";
 import Migration0132 from "./Migrations/132_DropCommandReceiptSequenceIndex.ts";
 import Migration0133 from "./Migrations/133_StripStoredToolOutputImageBytes.ts";
-import Migration0134 from "./Migrations/134_Bots.ts";
-import Migration0135 from "./Migrations/135_BotBrowserProfile.ts";
-import Migration0136 from "./Migrations/136_ScratchpadAndSpendExtensions.ts";
+import K3Migration0001 from "./K3Migrations/001_Bots.ts";
+import K3Migration0002 from "./K3Migrations/002_BotBrowserProfile.ts";
+import K3Migration0003 from "./K3Migrations/003_ScratchpadAndSpendExtensions.ts";
 
 const migrationEntries = [
   [1, "OrchestrationEvents", Migration0001],
@@ -283,9 +283,6 @@ const migrationEntries = [
   [131, "WorkflowRunResultPreviews", Migration0131],
   [132, "DropCommandReceiptSequenceIndex", Migration0132],
   [133, "StripStoredToolOutputImageBytes", Migration0133],
-  [134, "Bots", Migration0134],
-  [135, "BotBrowserProfile", Migration0135],
-  [136, "ScratchpadAndSpendExtensions", Migration0136],
 ] as const;
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);
@@ -300,6 +297,78 @@ const makeMigrationLoader = (throughId?: number) =>
   );
 
 const FIRST_V2_MIGRATION_ID = 55;
+
+// K3 Code だけの移行は本家と別の記録表で数える。同じ表に置くと本家の同期で番号がぶつかり、
+// Migrator は記録済みの最大番号以下を名前に関係なく飛ばすので、本家の新しい移行が流れなくなる。
+const K3_MIGRATIONS_TABLE = "k3_migrations";
+
+const k3MigrationEntries = [
+  [1, "Bots", K3Migration0001],
+  [2, "BotBrowserProfile", K3Migration0002],
+  [3, "ScratchpadAndSpendExtensions", K3Migration0003],
+] as const;
+
+export const k3MigrationManifest = k3MigrationEntries.map(([id, name]) => [id, name] as const);
+
+const latestK3MigrationId = Math.max(...k3MigrationEntries.map(([id]) => id));
+
+const k3MigrationLoader = Migrator.fromRecord(
+  Object.fromEntries(
+    k3MigrationEntries.map(([id, name, migration]) => [`${id}_${name}`, migration]),
+  ),
+);
+
+// v0.2.0–v0.2.1 は 111/112、v0.2.2–v0.2.4 は 134–136 で本家の記録表に書いていた。
+// どれも冪等なので、記録を外して k3_migrations で流し直せば済む。
+const LEGACY_K3_MIGRATION_ROWS = [
+  [111, "Bots"],
+  [112, "BotBrowserProfile"],
+  [134, "Bots"],
+  [135, "BotBrowserProfile"],
+  [136, "ScratchpadAndSpendExtensions"],
+] as const;
+
+const isLegacyK3MigrationRow = (row: { readonly id: number; readonly name: string }) =>
+  LEGACY_K3_MIGRATION_ROWS.some(([id, name]) => row.id === id && row.name === name);
+
+export function withoutLegacyK3Migrations<
+  Row extends { readonly id: number; readonly name: string },
+>(recorded: ReadonlyArray<Row>): ReadonlyArray<Row> {
+  return recorded.filter((row) => !isLegacyK3MigrationRow(row));
+}
+
+const legacyK3MigrationCondition = (sql: SqlClient.SqlClient) =>
+  sql.or(
+    LEGACY_K3_MIGRATION_ROWS.map(([id, name]) =>
+      sql.and([sql`migration_id = ${id}`, sql`name = ${name}`]),
+    ),
+  );
+
+const tableExists = (sql: SqlClient.SqlClient, name: string) =>
+  sql`SELECT name FROM sqlite_master WHERE type = 'table' AND name = ${name}`.pipe(
+    Effect.map((rows) => rows.length > 0),
+  );
+
+const forgetLegacyK3Migrations = Effect.fn("forgetLegacyK3Migrations")(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  if (!(yield* tableExists(sql, "effect_sql_migrations"))) return;
+  yield* sql`DELETE FROM effect_sql_migrations WHERE ${legacyK3MigrationCondition(sql)}`;
+});
+
+const hasPendingK3Migrations = Effect.fn("hasPendingK3Migrations")(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  if (yield* tableExists(sql, "effect_sql_migrations")) {
+    const legacy = yield* sql`
+      SELECT 1 FROM effect_sql_migrations WHERE ${legacyK3MigrationCondition(sql)} LIMIT 1
+    `;
+    if (legacy.length > 0) return true;
+  }
+  if (!(yield* tableExists(sql, K3_MIGRATIONS_TABLE))) return true;
+  const [row] = yield* sql<{ readonly latestId: number | null }>`
+    SELECT MAX(migration_id) AS latestId FROM ${sql(K3_MIGRATIONS_TABLE)}
+  `;
+  return (row?.latestId ?? 0) < latestK3MigrationId;
+});
 
 export function skippedV2Migrations(
   recorded: ReadonlyArray<{ readonly id: number; readonly name: string }>,
@@ -360,7 +429,11 @@ export const hasPendingMigrations = Effect.fn("hasPendingMigrations")(function* 
     FROM effect_sql_migrations
   `;
   const row = rows[0];
-  return (row?.latestId ?? 0) < latestMigrationId || (row?.previewRows ?? 0) > 0;
+  return (
+    (row?.latestId ?? 0) < latestMigrationId ||
+    (row?.previewRows ?? 0) > 0 ||
+    (yield* hasPendingK3Migrations())
+  );
 });
 
 const run = Migrator.make({});
@@ -380,6 +453,7 @@ export const runMigrations = Effect.fn("runMigrations")(function* ({
     toMigrationInclusive === undefined || toMigrationInclusive >= FIRST_V2_MIGRATION_ID;
   // The reconcile takes the write lock; CLI startup must not contend with the server for a no-op.
   const previewMigrations = includesV2 && hasPending ? yield* reconcileV2PreviewMigration() : [];
+  if (includesV2 && hasPending) yield* forgetLegacyK3Migrations();
   if (includesV2) {
     yield* assertV2MigrationsCanRun(toMigrationInclusive);
   }
@@ -421,7 +495,14 @@ export const runMigrations = Effect.fn("runMigrations")(function* ({
   }).pipe(
     Effect.ensuring(Option.isSome(progress) ? Ref.set(progress.value.current, null) : Effect.void),
   );
-  const migrations = executedMigrations.map(([id, name]) => `${id}_${name}`);
+  const k3Migrations =
+    toMigrationInclusive === undefined && hasPending
+      ? yield* run({ loader: k3MigrationLoader, table: K3_MIGRATIONS_TABLE })
+      : [];
+  const migrations = [
+    ...executedMigrations.map(([id, name]) => `${id}_${name}`),
+    ...k3Migrations.map(([id, name]) => `${K3_MIGRATIONS_TABLE}/${id}_${name}`),
+  ];
   yield* migrations.length === 0
     ? Effect.logDebug("Database schema is current")
     : Effect.log(DATABASE_MIGRATIONS_FINISHED_MESSAGE).pipe(Effect.annotateLogs({ migrations }));

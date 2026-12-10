@@ -17,7 +17,7 @@ import {
 } from "@t3tools/shared/databaseMigrationLog";
 import * as DatabaseMigrationProgress from "./DatabaseMigrationProgress.ts";
 
-import { migrationManifest, runMigrations } from "./Migrations.ts";
+import { k3MigrationManifest, migrationManifest, runMigrations } from "./Migrations.ts";
 
 const v2Migrations = migrationManifest.filter(([id]) => id >= 55);
 const newerMigrationId = Math.max(...migrationManifest.map(([id]) => id)) + 1;
@@ -143,6 +143,42 @@ describe("runMigrations", () => {
 
       assert.deepStrictEqual(yield* runMigrations(), []);
     }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+  );
+
+  it.effect.each([
+    ["v0.2.1", 110, "(111, 'Bots'), (112, 'BotBrowserProfile')"],
+    [
+      "v0.2.4",
+      133,
+      "(134, 'Bots'), (135, 'BotBrowserProfile'), (136, 'ScratchpadAndSpendExtensions')",
+    ],
+  ] as const)(
+    "moves K3 Code %s's own migrations out of the shared history",
+    ([, throughId, legacyRows]) =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* runMigrations({ toMigrationInclusive: throughId });
+        yield* sql`
+          CREATE TABLE bots (
+            bot_id TEXT PRIMARY KEY, home_thread_id TEXT, project_id TEXT, created_at TEXT,
+            browser_profile_id TEXT
+          )
+        `;
+        yield* sql.unsafe(
+          `INSERT INTO effect_sql_migrations (migration_id, name) VALUES ${legacyRows}`,
+        );
+
+        yield* runMigrations();
+
+        assert.deepStrictEqual(yield* history, migrationManifest);
+        const k3 = yield* sql<{ readonly migration_id: number; readonly name: string }>`
+          SELECT migration_id, name FROM k3_migrations ORDER BY migration_id
+        `;
+        assert.deepStrictEqual(
+          k3.map((row) => [row.migration_id, row.name] as const),
+          k3MigrationManifest,
+        );
+      }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
   );
 
   it.effect("strips image bytes stored before #49136 from tool rows with a viewedImagePath", () =>
