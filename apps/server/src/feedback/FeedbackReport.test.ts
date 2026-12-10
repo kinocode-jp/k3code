@@ -17,10 +17,11 @@ const listedPaths = (command: Command.Command.Any, prefix: string): ReadonlyArra
 };
 
 describe("resolveFeedbackSubject", () => {
-  it("keeps every listed t3 command as the subject", () => {
+  it("keeps every listed k3 command as the subject", () => {
     const paths = listedPaths(makeCli({ cloudEnabled: true }), "");
-    expect(paths).toContain("t3 thread send");
+    expect(paths).toContain("k3 thread send");
     expect(paths.filter((path) => resolveFeedbackSubject(path, []) !== path)).toEqual([]);
+    expect(resolveFeedbackSubject("t3 thread send", [])).toBe("k3 thread send");
   });
 
   it("resolves an unlisted T3 tool under single- or double-underscore prefixes", () => {
