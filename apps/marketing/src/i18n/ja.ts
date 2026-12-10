@@ -82,7 +82,7 @@ export const ja: Messages = {
       "自宅 PC や VPS の K3 Code にスマホ・外出先のブラウザから安全にアクセス。Kinocode クラウド（簡単ログイン）とセルフホスト（k3-relay / アカウント不要）の 2 択を選べ、普段の操作・会話・通知・ゲスト共有はすべて完全 E2E 暗号化されます。",
     connectPoints: [
       "Kinocode クラウド（ログインで自動接続）と自前 k3-relay（アカウント不要）が同等に使える 2 択 UX",
-      "VPS 向け無人ホスト登録（t3 connect --for <accountId>）：サーバー側に資格情報を保存せず 8 文字コードで安全承認",
+      "VPS 向け無人ホスト登録（k3 connect --for <accountId>）：サーバー側に資格情報を保存せず 8 文字コードで安全承認",
       "E2E モバイル作業状況通知・ブラウザ E2E ゲスト共有・公開 Webhook ＆ OAuth 2.1 外部 /mcp 受け口（既定オフ・ログ非保存）",
     ],
     connectVisualTitle: "K3 Connect",
@@ -91,7 +91,7 @@ export const ja: Messages = {
     connectVisualCloudDesc: "ログインだけで PC・スマホ・VPS を自動接続",
     connectVisualSelfHostTitle: "セルフホスト（k3-relay）",
     connectVisualSelfHostDesc: "自前リレー URL を指定 · アカウント不要",
-    connectVisualTags: ["t3 connect --for", "作業状況通知", "ゲスト共有", "公開 /mcp (OAuth 2.1)"],
+    connectVisualTags: ["k3 connect --for", "作業状況通知", "ゲスト共有", "公開 /mcp (OAuth 2.1)"],
 
     mcpBadge: "外部 AI 連携 & コスト・品質ガード",
     mcpTitle: "External Code MCP・Spend Limits・2 段階レビュー",

@@ -81,7 +81,7 @@ export const ptBR: Messages = {
       "Acesse seu PC ou VPS pelo celular ou navegador com segurança. Escolha Kinocode Cloud (login rápido) ou auto-hospede o k3-relay sem conta: conversas, código, notificações e links de convidado continuam criptografados de ponta a ponta.",
     connectPoints: [
       "Dois modos equivalentes: Kinocode Cloud (login em 1 clique) ou k3-relay próprio (sem conta)",
-      "Cadastro headless de VPS (t3 connect --for <accountId>) com código de 8 dígitos e zero credenciais no servidor",
+      "Cadastro headless de VPS (k3 connect --for <accountId>) com código de 8 dígitos e zero credenciais no servidor",
       "Notificações E2E ao vivo no celular, compartilhamento E2E com convidados, Webhook opcional e /mcp OAuth 2.1 (desligado por padrão, zero logs)",
     ],
     connectVisualTitle: "K3 Connect",
@@ -91,7 +91,7 @@ export const ptBR: Messages = {
     connectVisualSelfHostTitle: "Auto-hospedado (k3-relay)",
     connectVisualSelfHostDesc: "Sua própria URL de relay · Sem conta",
     connectVisualTags: [
-      "t3 connect --for",
+      "k3 connect --for",
       "Atividade ao vivo",
       "Convidados E2E",
       "/mcp (OAuth 2.1)",

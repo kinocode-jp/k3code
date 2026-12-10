@@ -83,7 +83,7 @@ export const pl: Messages = {
       "Łącz się bezpiecznie z domowym PC lub VPS z telefonu i przeglądarki. Wybierz Kinocode Cloud (szybkie logowanie) lub własny k3-relay bez konta, a czaty, kod, powiadomienia i linki gości pozostaną szyfrowane end-to-end.",
     connectPoints: [
       "Dwa równorzędne tryby: Kinocode Cloud (1 kliknięcie) lub własny k3-relay (bez zakładania konta)",
-      "Nienadzorowana rejestracja VPS (t3 connect --for <accountId>) z 8-znakowym kodem i bez danych logowania na serwerze",
+      "Nienadzorowana rejestracja VPS (k3 connect --for <accountId>) z 8-znakowym kodem i bez danych logowania na serwerze",
       "Powiadomienia E2E o aktywności na mobile, linki E2E dla gości, opcjonalny Webhook i OAuth 2.1 /mcp (domyślnie wyłączony, zero logów)",
     ],
     connectVisualTitle: "K3 Connect",
@@ -92,7 +92,7 @@ export const pl: Messages = {
     connectVisualCloudDesc: "Zaloguj się, aby automatycznie połączyć PC, telefon i VPS",
     connectVisualSelfHostTitle: "Self-host (k3-relay)",
     connectVisualSelfHostDesc: "Własny adres URL · Konto nie jest wymagane",
-    connectVisualTags: ["t3 connect --for", "Aktywność na żywo", "Goście E2E", "/mcp (OAuth 2.1)"],
+    connectVisualTags: ["k3 connect --for", "Aktywność na żywo", "Goście E2E", "/mcp (OAuth 2.1)"],
 
     mcpBadge: "Zewnętrzni agenci i kontrola kosztów",
     mcpTitle: "External Code MCP, limity wydatków i 2-etapowy przegląd",
