@@ -11,3 +11,7 @@ services:
   relay:
     image: ghcr.io/kinocode-jp/k3-relay@${IMAGE_DIGEST:?set IMAGE_DIGEST to sha256:<64 hex>}
     pull_policy: always
+    environment:
+      # 公式リレー（デプロイのワークフロー）では外部 MCP の受け口（/m/*）を既定で開く（docs/MCP.md）。
+      # 閉じたいときは、置き場所の `.env` に `MCP_INGRESS=0` と書く。docker-compose.example.yml 単体の既定は閉じている。
+      MCP_INGRESS: ${MCP_INGRESS:-1}
