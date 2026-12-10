@@ -559,7 +559,7 @@ const make = Effect.gen(function* () {
   });
 
   /**
-   * Finishes an unattended `t3 connect --for <ownerId>` request once approved from a signed-in
+   * Finishes an unattended `k3 connect --for <ownerId>` request once approved from a signed-in
    * device, persisting `account.json` without storing any user OAuth credentials on disk.
    */
   const reconcilePendingHostRequest = Effect.gen(function* () {

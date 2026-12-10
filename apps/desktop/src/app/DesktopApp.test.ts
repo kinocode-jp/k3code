@@ -341,7 +341,7 @@ it.effect.each([false])(
 );
 
 it.effect(
-  "points a stale t3 launcher at the updated AppImage and accepts t3 <dir> with Local environment off",
+  "points a stale legacy t3 launcher and the k3 launcher at the updated AppImage and accepts k3 <dir> with Local environment off",
   () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -352,14 +352,15 @@ it.effect(
         baseDir,
         platform: "linux",
       } as DesktopEnvironment.DesktopEnvironment["Service"]);
+      const legacyLauncher = path.join(path.dirname(launcher), "t3");
       const removedAppImage = path.join(baseDir, "K3-Code-0.1.6-x86_64.AppImage");
       const updatedAppImage = path.join(baseDir, "K3-Code-0.1.7-x86_64.AppImage");
       yield* fs.makeDirectory(path.dirname(launcher), { recursive: true });
       yield* fs.writeFileString(
-        launcher,
+        legacyLauncher,
         DesktopCliShim.renderCliShim({
           target: { kind: "appimage", appImage: removedAppImage, executableName: "t3code" },
-          shimPath: launcher,
+          shimPath: legacyLauncher,
           t3Home: baseDir,
         }),
       );
@@ -385,15 +386,16 @@ it.effect(
       yield* (yield* DesktopShutdown.DesktopShutdown).request;
       yield* Fiber.join(app);
 
-      const content = yield* fs.readFileString(launcher);
-      assert.include(
-        content,
-        `app='${updatedAppImage}'`,
-        "startup left the t3 launcher pointing at the removed AppImage",
-      );
+      for (const written of [launcher, legacyLauncher]) {
+        assert.include(
+          yield* fs.readFileString(written),
+          `app='${updatedAppImage}'`,
+          `startup left ${written} pointing at the removed AppImage`,
+        );
+      }
       assert.isTrue(
         yield* Deferred.isDone(activationStarted),
-        "startup left the t3 <dir> control socket closed",
+        "startup left the k3 <dir> control socket closed",
       );
     }).pipe(Effect.provide(Layer.mergeAll(DesktopShutdown.layer, NodeServices.layer))),
 );

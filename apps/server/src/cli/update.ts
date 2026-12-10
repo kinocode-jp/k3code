@@ -211,6 +211,8 @@ export const resolveMirrorVersion = Effect.fn("cli.update.resolve_mirror")(funct
   return version;
 });
 
+const isK3Launcher = (launcher: string) => /(?:^|[\\/])k3(?:\.cmd)?$/i.test(launcher);
+
 /**
  * Only a launcher that already points into this home's `runtime/versions` tree is touched; a
  * plain copy of the executable, or a launcher for some other install, is left alone. It is
@@ -230,7 +232,7 @@ export const repointLauncher = Effect.fn("cli.update.repoint_launcher")(function
   const remember = (launcher: string) =>
     recordPinnedRuntimeLauncher({ baseDir: input.baseDir, launcher }).pipe(
       Effect.mapError(
-        () => new CliUpdateError({ reason: `Could not record the t3 launcher at ${launcher}.` }),
+        () => new CliUpdateError({ reason: `Could not record the launcher at ${launcher}.` }),
       ),
     );
 
@@ -246,13 +248,12 @@ export const repointLauncher = Effect.fn("cli.update.repoint_launcher")(function
         .writeFileString(shimPath, `@echo off\r\n"${input.targetEntryPath}" %*`)
         .pipe(
           Effect.mapError(
-            () =>
-              new CliUpdateError({ reason: `Could not rewrite the t3 launcher at ${shimPath}.` }),
+            () => new CliUpdateError({ reason: `Could not rewrite the launcher at ${shimPath}.` }),
           ),
         );
       repointed.push(shimPath);
     }
-    return Option.fromNullishOr(repointed[0]);
+    return Option.fromNullishOr(repointed.find(isK3Launcher) ?? repointed[0]);
   }
 
   // argv0 names the runtime, not the script that ran it, so repoint every one that runs it.
@@ -267,13 +268,13 @@ export const repointLauncher = Effect.fn("cli.update.repoint_launcher")(function
       Effect.mapError(
         (cause) =>
           new CliUpdateError({
-            reason: `Could not repoint the t3 launcher at ${launcher}.`,
+            reason: `Could not repoint the launcher at ${launcher}.`,
             cause,
           }),
       ),
     );
   }
-  return Option.fromNullishOr(launchers[0]);
+  return Option.fromNullishOr(launchers.find(isK3Launcher) ?? launchers[0]);
 });
 
 /** Windows executables see their own path, so locate the installer shims by matching their target. */
@@ -289,16 +290,21 @@ const findWindowsShims = Effect.fn("cli.update.find_windows_shims")(function* (
     ...(environment["PATH"] ?? environment["Path"] ?? "").split(";"),
   ]
     .filter((entry) => entry.trim().length > 0)
-    .map((directory) => ({
-      shimPath: path.join(directory, "t3.cmd"),
-      parseTarget: windowsShimTarget,
-    }));
+    .flatMap((directory) =>
+      ["t3.cmd", "k3.cmd"].map((name) => ({
+        shimPath: path.join(directory, name),
+        parseTarget: windowsShimTarget,
+      })),
+    );
   if (versionsDir !== undefined) {
     const recorded = yield* fs
       .readFileString(path.join(path.dirname(versionsDir), "launchers"))
       .pipe(Effect.orElseSucceed(() => ""));
     for (const shimPath of recorded.split(/\r?\n/)) {
-      if (path.isAbsolute(shimPath) && path.basename(shimPath).toLowerCase() === "t3.cmd") {
+      if (
+        path.isAbsolute(shimPath) &&
+        ["t3.cmd", "k3.cmd"].includes(path.basename(shimPath).toLowerCase())
+      ) {
         candidates.push({ shimPath, parseTarget: generatedWindowsShimTarget });
       }
     }
@@ -727,7 +733,7 @@ export const runUpdate = Effect.fn("cli.update.run")(function* (input: {
 
   progress.success(`Installed K3 Code ${targetVersion}`);
   if (Option.isSome(repointed)) {
-    yield* Console.log("  Run t3 to get started.\n");
+    yield* Console.log(`  Run ${isK3Launcher(repointed.value) ? "k3" : "t3"} to get started.\n`);
   } else {
     // Command Prompt and PowerShell share no quoted form, so Windows keeps the bare path.
     const entry =

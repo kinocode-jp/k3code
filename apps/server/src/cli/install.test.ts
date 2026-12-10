@@ -59,6 +59,11 @@ it.layer(NodeServices.layer)("t3 install", (it) => {
       yield* fs.symlink(older, link);
       const installed = yield* provide(installCli());
       assert.equal(yield* fs.readFileString(link), posixLauncherScript(executable));
+      assert.equal(installed.command, "k3");
+      assert.equal(
+        yield* fs.readFileString(path.join(path.dirname(link), "k3")),
+        posixLauncherScript(executable),
+      );
       assert.isFalse(installed.onPath);
       assert.include(installed.pathCommand, "$HOME/bin");
 
@@ -69,18 +74,18 @@ it.layer(NodeServices.layer)("t3 install", (it) => {
       yield* fs.symlink(path.join(alias, "runtime/versions", VERSION, "t3"), link);
       const onPath = yield* provide(installCli(), { PATH: `/usr/bin:${path.join(root, "bin")}/` });
       assert.isTrue(onPath.onPath);
-      // Another t3 earlier on PATH still runs first, so `t3` would not run this one.
+      // Another k3 earlier on PATH still runs first, so `k3` would not run this one.
       const binDir = path.join(root, "bin");
       const otherBin = path.join(root, "other-bin");
       yield* fs.makeDirectory(otherBin);
-      yield* fs.writeFileString(path.join(otherBin, "t3"), "", { mode: 0o755 });
+      yield* fs.writeFileString(path.join(otherBin, "k3"), "", { mode: 0o755 });
       const installIn = (cwd: string, PATH: string) =>
         provide(installCli().pipe(Effect.provideService(HostProcess.WorkingDirectory, cwd)), {
           PATH,
         });
       const assertShadowed = (result: Effect.Success<ReturnType<typeof installCli>>) => {
         assert.isFalse(result.onPath);
-        assert.equal(result.shadowedBy, path.join(otherBin, "t3"));
+        assert.equal(result.shadowedBy, path.join(otherBin, "k3"));
         assert.isUndefined(result.pathCommand);
       };
       assertShadowed(yield* provide(installCli(), { PATH: `${otherBin}:${binDir}` }));
@@ -100,15 +105,25 @@ it.layer(NodeServices.layer)("t3 install", (it) => {
         assert.isUndefined(installedOnPath.shadowedBy);
       }
       yield* fs.remove(alias);
-      yield* fs.remove(path.join(otherBin, "t3"));
-      yield* fs.makeDirectory(path.join(otherBin, "t3"));
+      yield* fs.remove(path.join(otherBin, "k3"));
+      yield* fs.makeDirectory(path.join(otherBin, "k3"));
       const directory = yield* provide(installCli(), {
         PATH: `${otherBin}:${path.join(root, "bin")}`,
       });
       assert.isTrue(directory.onPath);
       assert.isUndefined(directory.shadowedBy);
       const recorded = yield* fs.readFileString(path.join(runtimeDir, "launchers"));
-      assert.equal(recorded, `\n${yield* fs.realPath(path.join(root, "bin"))}/t3\n`);
+      const realBin = yield* fs.realPath(binDir);
+      assert.equal(recorded, `\n${realBin}/t3\n\n${realBin}/k3\n`);
+
+      // Someone else's k3 is kept; the legacy t3 is still installed.
+      const k3 = path.join(binDir, "k3");
+      yield* fs.writeFileString(k3, "#!/bin/sh\necho theirs\n");
+      const legacyOnly = yield* provide(installCli());
+      assert.equal(legacyOnly.command, "t3");
+      assert.equal(legacyOnly.skippedK3, k3);
+      assert.equal(yield* fs.readFileString(k3), "#!/bin/sh\necho theirs\n");
+      yield* fs.remove(k3);
 
       yield* fs.remove(link);
       yield* fs.writeFileString(link, "#!/bin/sh\n");

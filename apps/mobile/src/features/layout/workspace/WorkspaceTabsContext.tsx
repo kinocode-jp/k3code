@@ -86,6 +86,11 @@ function createWorkspaceTabsModel(selectedTab?: WorkspaceTab) {
     issues: 0,
     workflows: 0,
     usage: 0,
+    bots: 0,
+    scheduledTasks: 0,
+    projects: 0,
+    environments: 0,
+    archive: 0,
     settings: 0,
   };
   return {

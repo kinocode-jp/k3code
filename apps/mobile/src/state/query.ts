@@ -1,4 +1,5 @@
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
+import { errorDisplayMessage, errorI18nMessage } from "@t3tools/client-runtime/errors";
 import * as Cause from "effect/Cause";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { msg, useMessages } from "gt-react-native";
@@ -21,6 +22,40 @@ export interface EnvironmentQueryView<A> {
 
 /** What a request cut off by a dropped connection says; it carries no error of its own. */
 export const ENVIRONMENT_REQUEST_INTERRUPTED = msg("The connection dropped before this finished.");
+const ENVIRONMENT_UNSUPPORTED_FEATURE = msg(
+  "This environment does not support this feature yet. Update the server to use it.",
+);
+const ENVIRONMENT_NOT_CONNECTED = msg("This environment is not connected.");
+const ENVIRONMENT_TIMED_OUT = msg("The request to this environment timed out.");
+const ENVIRONMENT_PERMISSION_DENIED = msg("You do not have permission to access this.");
+
+function localizeRawEnvironmentError(message: string, resolve: MessageResolver): string {
+  const normalized = message.trim().toLowerCase();
+  if (
+    normalized.includes("unknown rpc method") ||
+    normalized.includes("unknown method") ||
+    normalized.includes("method not found") ||
+    normalized.includes("not supported") ||
+    normalized.includes("not implemented") ||
+    normalized.includes("unsupported method")
+  ) {
+    return resolve(ENVIRONMENT_UNSUPPORTED_FEATURE);
+  }
+  if (normalized.includes("not connected") || normalized.includes("disconnected")) {
+    return resolve(ENVIRONMENT_NOT_CONNECTED);
+  }
+  if (normalized.includes("timed out") || normalized.includes("timeout")) {
+    return resolve(ENVIRONMENT_TIMED_OUT);
+  }
+  if (
+    normalized.includes("permission denied") ||
+    normalized.includes("unauthorized") ||
+    normalized.includes("forbidden")
+  ) {
+    return resolve(ENVIRONMENT_PERMISSION_DENIED);
+  }
+  return message;
+}
 
 export function formatEnvironmentQueryError(
   cause: Cause.Cause<unknown>,
@@ -28,9 +63,15 @@ export function formatEnvironmentQueryError(
 ): string {
   if (Cause.hasInterruptsOnly(cause)) return resolve(ENVIRONMENT_REQUEST_INTERRUPTED);
   const error = Cause.squash(cause);
-  return error instanceof Error && error.message.trim().length > 0
-    ? error.message
-    : resolve(msg("The environment request failed."));
+  if (errorI18nMessage(error) !== undefined) {
+    const localized = errorDisplayMessage(error, resolve);
+    if (localized !== null && localized.trim().length > 0) return localized;
+  }
+  const message = errorDisplayMessage(error, resolve);
+  if (message !== null && message.trim().length > 0) {
+    return localizeRawEnvironmentError(message, resolve);
+  }
+  return resolve(msg("The environment request failed."));
 }
 
 export function useEnvironmentQuery<A, E>(

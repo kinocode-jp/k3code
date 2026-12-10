@@ -8,7 +8,7 @@ You need at least one installed, authenticated coding agent (provider) before st
 
 ## Command line
 
-Install the `t3` command to `~/.local/bin`:
+Install the `k3` command to `~/.local/bin`:
 
 ```bash
 # macOS / Linux
@@ -20,19 +20,19 @@ curl -fsSL https://t3.codes/install.sh | sh
 irm https://t3.codes/install.ps1 | iex
 ```
 
-Set `K3CODE_CHANNEL=nightly` for nightly builds or `K3CODE_VERSION=<ver>` to pin a version. To try once without installing, run `npx t3@latest` (requires Node.js; always runs the latest stable release).
+Set `K3CODE_CHANNEL=nightly` for nightly builds or `K3CODE_VERSION=<ver>` to pin a version. To try once without installing, run `npx @kinocode/k3code@latest` (requires Node.js; always runs the latest stable release).
 
 | Task                          | Command                                                                 |
 | ----------------------------- | ----------------------------------------------------------------------- |
-| Start server and open web app | `t3` (or `t3 ./my-project`)                                             |
-| Start server without browser  | `t3 serve`                                                              |
-| Set up remote access          | `t3 up` ([Remote access](./remote-access.md))                           |
-| Run in the background         | `t3 service install` ([Background service](./background-service.md))    |
-| Update                        | `t3 update`                                                             |
-| Reclaim database space        | `t3 doctor` ([Details](./background-service.md#reclaim-database-space)) |
-| Uninstall                     | `t3 uninstall`                                                          |
+| Start server and open web app | `k3` (or `k3 ./my-project`)                                             |
+| Start server without browser  | `k3 serve`                                                              |
+| Set up remote access          | `k3 up` ([Remote access](./remote-access.md))                           |
+| Run in the background         | `k3 service install` ([Background service](./background-service.md))    |
+| Update                        | `k3 update`                                                             |
+| Reclaim database space        | `k3 doctor` ([Details](./background-service.md#reclaim-database-space)) |
+| Uninstall                     | `k3 uninstall`                                                          |
 
-If `t3` reports a server is already running, connect with `t3 pair` or pass a separate `--base-dir`. Run `t3 --help` for all commands.
+If `k3` reports a server is already running, connect with `k3 pair` or pass a separate `--base-dir`. Run `k3 --help` for all commands.
 
 ### Intel Macs
 
@@ -61,11 +61,11 @@ Note: K3 Code desktop binaries use `k3code-desktop`.
 - **Linux AppImage**: `chmod +x ./T3-Code-*.AppImage && ./T3-Code-*.AppImage` (x86_64 and ARM64). `.deb` self-updates with a password prompt; update AUR packages via your AUR helper (`yay -Syu`).
 - **NixOS / Home Manager**: Add `pkgs.t3code` to `environment.systemPackages` or `home.packages` (`t3code-desktop` launches the app; `t3` is included). Update via Nix rather than the in-app updater.
 
-### The `t3` command
+### The `k3` command
 
-The desktop app bundles `t3` and sets it up on first launch (manage anytime under **Settings → About → t3 command**). Use **Add to PATH** if needed, then open a new terminal.
+The desktop app bundles `k3` and sets it up on first launch (manage anytime under **Settings → About → k3 command**). Use **Add to PATH** if needed, then open a new terminal.
 
-- **Open a folder in the running desktop app**: Run `t3 app` (or `t3 app ../my-project`) from a terminal, or drag folders from your file manager onto the desktop sidebar.
+- **Open a folder in the running desktop app**: Run `k3 app` (or `k3 app ../my-project`) from a terminal, or drag folders from your file manager onto the desktop sidebar.
 
 ### Windows Subsystem for Linux
 
@@ -104,7 +104,7 @@ Open **Settings → Providers** (web or desktop), select the environment, and en
 If a working CLI times out during K3 Code's readiness check, increase its probe deadline (in milliseconds) in the server's environment (or systemd override / `service.env`) and restart:
 
 ```bash
-K3CODE_CODEX_PROBE_TIMEOUT_MS=60000 K3CODE_CLAUDE_PROBE_TIMEOUT_MS=60000 t3 serve
+K3CODE_CODEX_PROBE_TIMEOUT_MS=60000 K3CODE_CLAUDE_PROBE_TIMEOUT_MS=60000 k3 serve
 ```
 
 | Provider     | Environment variable                   |

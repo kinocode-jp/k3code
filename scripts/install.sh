@@ -9,7 +9,7 @@
 #                            (default: stable; preview is a maintainers' test train)
 #   K3CODE_VERSION           exact version to install (overrides K3CODE_CHANNEL)
 #   K3CODE_HOME              K3 home directory (default: ~/.t3)
-#   K3CODE_INSTALL_BIN_DIR   where the `t3` command goes (default: ~/.local/bin)
+#   K3CODE_INSTALL_BIN_DIR   where the `k3` command goes (default: ~/.local/bin)
 #   K3CODE_RELEASE_BASE_URL  mirror for releases/download (default: GitHub)
 #
 # The archive is unpacked into $K3CODE_HOME/runtime/versions/<version>, the
@@ -29,7 +29,7 @@ case "$t3_home" in
     ;;
 esac
 bin_dir="${K3CODE_INSTALL_BIN_DIR:-$HOME/.local/bin}"
-# Trailing slashes would put `//` in the paths the t3 command guard compares.
+# Trailing slashes would put `//` in the paths the k3 command guard compares.
 while [ "${t3_home%/}" != "$t3_home" ] && [ "$t3_home" != / ]; do t3_home="${t3_home%/}"; done
 while [ "${bin_dir%/}" != "$bin_dir" ] && [ "$bin_dir" != / ]; do bin_dir="${bin_dir%/}"; done
 # Absolute, so the PATH hint never adds a folder that changes with the working directory.
@@ -267,7 +267,7 @@ else
   trap - EXIT
 fi
 
-step "Setting up the t3 command..."
+step "Setting up the k3 command..."
 mkdir -p "$bin_dir"
 # Exec by absolute path: through a symlink, argv0 is the link, and the Cursor SDK looks for its
 # helpers beside it. t3 update and t3 install write the same script.
@@ -299,56 +299,70 @@ version_t3() {
   case "$1" in "$2"/*) ;; *) return 1 ;; esac
   case "${1#"$2"/}" in */*/*) return 1 ;; */t3) return 0 ;; *) return 1 ;; esac
 }
-slot_empty=true
-if [ -e "${bin_dir}/t3" ] || [ -L "${bin_dir}/t3" ]; then
-  slot_empty=false
-  owned=false
-  real_versions_dir="$(CDPATH='' cd -P -- "$versions_dir" && pwd)"
-  if [ -L "${bin_dir}/t3" ]; then
-    existing="$(readlink "${bin_dir}/t3" 2>/dev/null || true)"
-    case "$existing" in /*) ;; *) existing="${bin_dir}/${existing}" ;; esac
-  else
-    existing="$(script_t3 "${bin_dir}/t3")"
-  fi
-  if [ -n "$existing" ]; then
-    # Through a symlinked K3 home the path names the alias; resolve its folder to compare.
-    existing_dir="$(CDPATH='' cd -P -- "$(dirname -- "$existing")" 2>/dev/null && pwd || true)"
-    # The text alone counts only without . or .. segments (a pruned version leaves a dangling path).
-    case "$existing" in
-      */./* | */../* | */. | */..) ;;
-      *)
-        if version_t3 "$existing" "$versions_dir" || version_t3 "$existing" "$real_versions_dir" ||
-          [ "$existing" = "${t3_home}/bin/t3" ]; then owned=true; fi
-        ;;
-    esac
-    if [ -n "$existing_dir" ] && version_t3 "${existing_dir}/${existing##*/}" "$real_versions_dir"; then
-      owned=true
+# Writes the launcher $1 in bin_dir and records it. Another program there fails for t3, the
+# legacy alias, and is kept for k3.
+install_launcher() {
+  name="$1"
+  slot_empty=true
+  if [ -e "${bin_dir}/${name}" ] || [ -L "${bin_dir}/${name}" ]; then
+    slot_empty=false
+    owned=false
+    real_versions_dir="$(CDPATH='' cd -P -- "$versions_dir" && pwd)"
+    if [ -L "${bin_dir}/${name}" ]; then
+      existing="$(readlink "${bin_dir}/${name}" 2>/dev/null || true)"
+      case "$existing" in /*) ;; *) existing="${bin_dir}/${existing}" ;; esac
+    else
+      existing="$(script_t3 "${bin_dir}/${name}")"
+    fi
+    if [ -n "$existing" ]; then
+      # Through a symlinked K3 home the path names the alias; resolve its folder to compare.
+      existing_dir="$(CDPATH='' cd -P -- "$(dirname -- "$existing")" 2>/dev/null && pwd || true)"
+      # The text alone counts only without . or .. segments (a pruned version leaves a dangling path).
+      case "$existing" in
+        */./* | */../* | */. | */..) ;;
+        *)
+          if version_t3 "$existing" "$versions_dir" || version_t3 "$existing" "$real_versions_dir" ||
+            [ "$existing" = "${t3_home}/bin/${name}" ]; then owned=true; fi
+          ;;
+      esac
+      if [ -n "$existing_dir" ] && version_t3 "${existing_dir}/${existing##*/}" "$real_versions_dir"; then
+        owned=true
+      fi
+    fi
+    if ! "$owned"; then
+      if [ "$name" = k3 ]; then cmd=t3; return 0; fi
+      fail "another t3 is already at ${bin_dir}/t3. Remove it and run this again, or run ${target_dir}/t3 directly."
     fi
   fi
-  "$owned" || fail "another t3 is already at ${bin_dir}/t3. Remove it and run this again, or run ${target_dir}/t3 directly."
-fi
-launcher_tmp="$(mktemp "${bin_dir}/.t3.XXXXXX")"
-trap 'rm -f "$launcher_tmp"' EXIT
-trap 'exit 130' INT
-trap 'exit 143' TERM
-launcher_script "${target_dir}/t3" > "$launcher_tmp"
-chmod 755 "$launcher_tmp"
-# An empty spot is hard-linked without -f, so a file that appears after the check above is kept.
-if "$slot_empty"; then
-  ln "$launcher_tmp" "${bin_dir}/t3" || fail "could not write ${bin_dir}/t3; something else was created there."
-else
-  # Known race, accepted: a file written here after the ownership check above is overwritten.
-  # mv replaces a legacy symlink rather than writing through it.
-  mv -f "$launcher_tmp" "${bin_dir}/t3"
-fi
-rm -f "$launcher_tmp"
-trap - EXIT
-# Pruning keeps what this launcher points at; a background service cannot see bin_dir otherwise.
-launcher="$(CDPATH='' cd -P -- "$bin_dir" && pwd)/t3"
-launchers="${t3_home}/runtime/launchers"
-grep -qxF "$launcher" "$launchers" 2>/dev/null || printf '%s\n' "$launcher" >> "$launchers"
+  launcher_tmp="$(mktemp "${bin_dir}/.${name}.XXXXXX")"
+  trap 'rm -f "$launcher_tmp"' EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  launcher_script "${target_dir}/t3" > "$launcher_tmp"
+  chmod 755 "$launcher_tmp"
+  # An empty spot is hard-linked without -f, so a file that appears after the check above is kept.
+  if "$slot_empty"; then
+    ln "$launcher_tmp" "${bin_dir}/${name}" || fail "could not write ${bin_dir}/${name}; something else was created there."
+  else
+    # Known race, accepted: a file written here after the ownership check above is overwritten.
+    # mv replaces a legacy symlink rather than writing through it.
+    mv -f "$launcher_tmp" "${bin_dir}/${name}"
+  fi
+  rm -f "$launcher_tmp"
+  trap - EXIT
+  # Pruning keeps what this launcher points at; a background service cannot see bin_dir otherwise.
+  launcher="$(CDPATH='' cd -P -- "$bin_dir" && pwd)/${name}"
+  launchers="${t3_home}/runtime/launchers"
+  grep -qxF "$launcher" "$launchers" 2>/dev/null || printf '%s\n' "$launcher" >> "$launchers"
+}
+cmd=k3
+install_launcher t3
+install_launcher k3
 if "$interactive"; then printf '\r\033[2K' >&2; fi
 printf '  %sInstalled K3 Code %s%s\n\n' "$green" "$version" "$reset" >&2
+if [ "$cmd" = t3 ]; then
+  printf '  Another k3 is already at %s, so it was kept.\n\n' "${bin_dir}/k3" >&2
+fi
 # The folder a shell reads its startup file from: $1 when set and safe to paste, else $2 when
 # unset. A set but unsafe folder prints nothing, since the default would never be read.
 read_from() {
@@ -365,7 +379,7 @@ path_prefix=
 case "$bin_dir" in "$HOME"/*) path_rest="${bin_dir#"$HOME"}" path_prefix='$HOME' ;; esac
 case "$path_rest" in *[!A-Za-z0-9_./-]*) path_rest= ;; esac
 if [ -n "$path_rest" ]; then
-  # Last on PATH, so it never shadows another t3.
+  # Last on PATH, so it never shadows another k3.
   path_line="export PATH=\"\$PATH:${path_prefix}${path_rest}\""
   shell_name="${SHELL:-}"
   case "${shell_name##*/}" in
@@ -381,21 +395,21 @@ if [ -n "$path_rest" ]; then
       [ -z "$config_dir" ] || path_command="mkdir -p ${fish_dir} && printf '\\n%s\\n' 'fish_add_path --append --path ${path_prefix}${path_rest}' >> ${fish_dir}/config.fish" ;;
   esac
 fi
-# A t3 earlier on PATH runs instead; the PATH command adds this folder last.
-# A PATH entry with a trailing slash gives `dir//t3`.
-first_t3="$(command -v t3 2>/dev/null | tr -s / || true)"
-case "$first_t3" in "" | "${bin_dir}/t3") first_t3= ;; esac
-if [ -n "$first_t3" ]; then
-  shown="$(printf '%sx' "${bin_dir}/t3" | sed "s/'/'\\\\''/g")"
-  printf "  Another t3 at %s runs first, so run %s'%s'%s to use this one.\\n\\n" "$first_t3" "$bold" "${shown%x}" "$reset"
+# A k3 earlier on PATH runs instead; the PATH command adds this folder last.
+# A PATH entry with a trailing slash gives `dir//k3`.
+first_cmd="$(command -v "$cmd" 2>/dev/null | tr -s / || true)"
+case "$first_cmd" in "" | "${bin_dir}/${cmd}") first_cmd= ;; esac
+if [ -n "$first_cmd" ]; then
+  shown="$(printf '%sx' "${bin_dir}/${cmd}" | sed "s/'/'\\\\''/g")"
+  printf "  Another %s at %s runs first, so run %s'%s'%s to use this one.\\n\\n" "$cmd" "$first_cmd" "$bold" "${shown%x}" "$reset"
 else
   case ":${PATH}:" in
-    *":${bin_dir}:"* | *":${bin_dir}/:"*) printf '  Run %st3%s to use K3 Code here, or %st3 up%s to use it from your other devices.\n\n' "$bold" "$reset" "$bold" "$reset" ;;
+    *":${bin_dir}:"* | *":${bin_dir}/:"*) printf '  Run %s%s%s to use K3 Code here, or %s%s up%s to use it from your other devices.\n\n' "$bold" "$cmd" "$reset" "$bold" "$cmd" "$reset" ;;
     *)
       if [ -n "$path_command" ]; then
-        printf '  %s is not on your PATH yet. Add it with:\n\n    %s\n\n  Then open a new terminal and run %st3%s.\n\n' "$bin_dir" "$path_command" "$bold" "$reset"
+        printf '  %s is not on your PATH yet. Add it with:\n\n    %s\n\n  Then open a new terminal and run %s%s%s.\n\n' "$bin_dir" "$path_command" "$bold" "$cmd" "$reset"
       else
-        printf '  Add %s to your PATH, then run %st3%s.\n\n' "$bin_dir" "$bold" "$reset"
+        printf '  Add %s to your PATH, then run %s%s%s.\n\n' "$bin_dir" "$bold" "$cmd" "$reset"
       fi
       ;;
   esac

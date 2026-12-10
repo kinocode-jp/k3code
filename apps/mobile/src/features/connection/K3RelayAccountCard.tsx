@@ -538,7 +538,7 @@ export function K3RelayAccountCard({
               </Text>
               <Text selectable className="font-mono text-xs text-foreground">
                 {/* oxlint-disable-next-line t3code/no-untranslated-copy -- CLI command */}
-                {`t3 connect --for ${state.session.accountId}`}
+                {`k3 connect --for ${state.session.accountId}`}
               </Text>
             </View>
 

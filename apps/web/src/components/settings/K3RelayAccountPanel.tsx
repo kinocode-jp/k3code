@@ -270,14 +270,14 @@ export function K3RelayAccountView({
               </p>
               <p className="truncate font-mono text-2xs text-foreground">
                 {/* oxlint-disable-next-line t3code/no-untranslated-copy -- CLI command */}
-                {`t3 connect --for ${state.session.accountId}`}
+                {`k3 connect --for ${state.session.accountId}`}
               </p>
             </div>
             <Button
               size="xs"
               variant="outline"
               onClick={() =>
-                copyToClipboard(`t3 connect --for ${state.session.accountId}`, undefined)
+                copyToClipboard(`k3 connect --for ${state.session.accountId}`, undefined)
               }
             >
               {isCopied ? <T>Copied</T> : <T>Copy</T>}

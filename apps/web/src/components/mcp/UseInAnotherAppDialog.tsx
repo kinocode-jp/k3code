@@ -556,7 +556,7 @@ function GateScreen({
             <p className="text-sm text-muted-foreground">{turnOnHere.reason}</p>
           ) : (
             <div className="space-y-2 text-sm">
-              <CommandBlock command="t3 connect link" />
+              <CommandBlock command="k3 connect link" />
               <p>
                 <T>
                   Restart K3 Code on <Var>{name}</Var>.

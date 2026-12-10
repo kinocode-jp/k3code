@@ -97,7 +97,7 @@ export interface McpToolSession {
 
 /**
  * One initialized MCP session over K3 Code's HTTP endpoint, terminated when
- * the scope closes. Used by the ACP terminal fallback and `t3 thread`.
+ * the scope closes. Used by the ACP terminal fallback and `k3 thread`.
  */
 export const mcpToolSession = (
   options: McpToolSessionOptions,
