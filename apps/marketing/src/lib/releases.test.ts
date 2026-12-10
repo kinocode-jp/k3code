@@ -15,6 +15,50 @@ describe("fetchLatestRelease", () => {
 
     await expect(fetchLatestRelease("stable")).rejects.toThrow("403");
   });
+
+  it("refetches once the cached release TTL expires or has no timestamp", async () => {
+    const store = new Map<string, string>();
+    vi.stubGlobal("sessionStorage", {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => store.set(key, value),
+    });
+
+    const v2 = {
+      tag_name: "v0.2.2",
+      html_url: "https://github.com/kinocode-jp/k3code/releases/tag/v0.2.2",
+      published_at: "2026-12-09T08:00:00Z",
+      assets: [],
+    };
+    const v3 = {
+      tag_name: "v0.2.3",
+      html_url: "https://github.com/kinocode-jp/k3code/releases/tag/v0.2.3",
+      published_at: "2026-12-09T23:13:16Z",
+      assets: [],
+    };
+
+    // Legacy entry without fetchedAt should be invalidated immediately.
+    store.set("k3code-stable-release", JSON.stringify(v2));
+    const fetchMock = vi.fn(async () => Response.json(v3));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const nowSpy = vi.spyOn(Date, "now").mockReturnValue(1_000_000);
+    try {
+      await expect(fetchLatestRelease("stable")).resolves.toEqual(v3);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+
+      // Within 5-minute TTL -> served from cache.
+      nowSpy.mockReturnValue(1_000_000 + 4 * 60 * 1000);
+      await expect(fetchLatestRelease("stable")).resolves.toEqual(v3);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+
+      // Past 5-minute TTL -> refetched.
+      nowSpy.mockReturnValue(1_000_000 + 5 * 60 * 1000);
+      await expect(fetchLatestRelease("stable")).resolves.toEqual(v3);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    } finally {
+      nowSpy.mockRestore();
+    }
+  });
 });
 
 describe("withChannel", () => {
