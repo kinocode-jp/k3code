@@ -9,7 +9,7 @@ Bring your own: Claude Code, Codex, Grok Build, OpenCode, Google Antigravity, Ki
 ## Why use K3 Code instead of Claude Code or the Codex app?
 
 - **Bring your own subscription**: Use Claude, Codex, and every other agent you already have installed in one place.
-- **Remote-first**: Run `t3 up` on any box and drive it from anywhere.
+- **Remote-first**: Run `k3 up` on any box and drive it from anywhere.
 - **Native mobile app**: Approve steps, review PRs, and steer threads from iOS and Android.
 - **Open source (MIT)**: Fork the source code under your own branding if you ever want something different.
 
@@ -35,7 +35,7 @@ Since v0.1.7, Claude in K3 Code drains your 5-hour limit at the same rate as Cla
 
 ## How do I use K3 Code remotely?
 
-Your agents run wherever the K3 Code server runs (desktop, server, or VPS). Run `t3 up` on that machine and connect via T3 Connect, LAN, Tailscale, or [app.t3.codes](https://app.t3.codes). See [Remote access](./remote-access.md).
+Your agents run wherever the K3 Code server runs (desktop, server, or VPS). Run `k3 up` on that machine and connect via T3 Connect, LAN, Tailscale, or [app.t3.codes](https://app.t3.codes). See [Remote access](./remote-access.md).
 
 ## How do I use K3 Code on my phone?
 

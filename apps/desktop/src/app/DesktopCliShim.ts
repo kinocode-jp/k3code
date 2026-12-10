@@ -160,12 +160,18 @@ export const renderCliShim = (input: {
   ].join("\n");
 };
 
-export const launcherPath = (environment: DesktopEnvironment.DesktopEnvironment["Service"]) =>
+const launcherNamed = (
+  environment: DesktopEnvironment.DesktopEnvironment["Service"],
+  name: "k3" | "t3",
+) =>
   environment.path.join(
     environment.baseDir,
     "bin",
-    environment.platform === "win32" ? "t3.cmd" : "t3",
+    environment.platform === "win32" ? `${name}.cmd` : name,
   );
+
+export const launcherPath = (environment: DesktopEnvironment.DesktopEnvironment["Service"]) =>
+  launcherNamed(environment, "k3");
 
 export const install = Effect.gen(function* () {
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
@@ -187,27 +193,37 @@ export const install = Effect.gen(function* () {
       });
   const content = renderCliShim({ target, shimPath, t3Home: environment.baseDir });
 
-  return yield* Effect.gen(function* () {
-    const existing = yield* fs.readFileString(shimPath).pipe(Effect.option);
-    if (Option.isSome(existing) && !existing.value.includes(MARKER)) {
-      yield* logWarning("leaving a t3 launcher the app did not write", { shimPath });
-      return Option.none<string>();
-    }
-    if (Option.getOrUndefined(existing) !== content) {
-      yield* fs.makeDirectory(path.dirname(shimPath), { recursive: true });
-      // Unique per call: backend startup and the first-launch command install can race here.
-      const staging = `${shimPath}.${process.pid}.${yield* Random.nextIntBetween(0, 0xffffff)}.tmp`;
-      yield* fs.writeFileString(staging, content, { mode: 0o755 });
-      yield* fs.rename(staging, shimPath);
-      yield* logInfo("installed t3 launcher", { shimPath });
-    }
-    return Option.some(shimPath);
-  }).pipe(
-    Effect.catchCause((cause) =>
-      logWarning("could not install t3 launcher", { shimPath, cause: Cause.pretty(cause) }).pipe(
-        Effect.as(Option.none<string>()),
+  // Existing installs put bin/t3 on PATH or link to it, so the legacy name keeps working.
+  const writeLauncher = Effect.fn("DesktopCliShim.writeLauncher")(
+    function* (launcher: string) {
+      const existing = yield* fs.readFileString(launcher).pipe(Effect.option);
+      if (Option.isSome(existing) && !existing.value.includes(MARKER)) {
+        yield* logWarning("leaving a launcher the app did not write", { launcher });
+        return false;
+      }
+      if (Option.getOrUndefined(existing) !== content) {
+        yield* fs.makeDirectory(path.dirname(launcher), { recursive: true });
+        // Unique per call: backend startup and the first-launch command install can race here.
+        const staging = `${launcher}.${process.pid}.${yield* Random.nextIntBetween(0, 0xffffff)}.tmp`;
+        yield* fs.writeFileString(staging, content, { mode: 0o755 });
+        yield* fs.rename(staging, launcher);
+        yield* logInfo("installed launcher", { launcher });
+      }
+      return true;
+    },
+    (effect, launcher) =>
+      effect.pipe(
+        Effect.catchCause((cause) =>
+          logWarning("could not install launcher", { launcher, cause: Cause.pretty(cause) }).pipe(
+            Effect.as(false),
+          ),
+        ),
       ),
-    ),
-    Effect.withSpan("desktop.cliShim.install"),
   );
+
+  return yield* Effect.gen(function* () {
+    const installed = yield* writeLauncher(shimPath);
+    yield* writeLauncher(launcherNamed(environment, "t3"));
+    return installed ? Option.some(shimPath) : Option.none<string>();
+  }).pipe(Effect.withSpan("desktop.cliShim.install"));
 });

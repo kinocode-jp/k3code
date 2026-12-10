@@ -250,6 +250,9 @@ it.layer(NodeServices.layer)("t3 update launcher", (it) => {
       const onPath = path.join(root, "path bin", "t3.cmd");
       yield* fs.makeDirectory(path.dirname(onPath), { recursive: true });
       yield* fs.writeFileString(onPath, `@echo off\r\n"${launchedAs}" %*`);
+      // The k3 shim beside it moves too, and is the one to suggest.
+      const k3 = path.join(path.dirname(onPath), "k3.cmd");
+      yield* fs.writeFileString(k3, `@echo off\r\n"${launchedAs}" %*`);
       // An edited shim is the user's own wrapper.
       const wrapper = path.join(root, "wrapper bin", "t3.cmd");
       const wrapped = `@echo off\r\nset T3_FLAG=1\r\n"${launchedAs}" %*`;
@@ -262,8 +265,8 @@ it.layer(NodeServices.layer)("t3 update launcher", (it) => {
         }),
       );
 
-      assert.equal(Option.getOrUndefined(repointed), onPath);
-      for (const shim of [launcher, onPath]) {
+      assert.equal(Option.getOrUndefined(repointed), k3);
+      for (const shim of [launcher, onPath, k3]) {
         assert.equal(yield* fs.readFileString(shim), `@echo off\r\n"${targetEntryPath}" %*`);
       }
       assert.equal(yield* fs.readFileString(wrapper), wrapped);

@@ -159,7 +159,7 @@ function K3RelayAccountSettingsView({
             <Button
               size="xs"
               variant="outline"
-              onClick={() => copyAccountCommand(`t3 connect --for ${state.accountId}`, undefined)}
+              onClick={() => copyAccountCommand(`k3 connect --for ${state.accountId}`, undefined)}
             >
               {accountCommandCopied ? <T>Copied</T> : <T>Copy CLI command</T>}
             </Button>

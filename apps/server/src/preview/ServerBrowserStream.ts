@@ -326,7 +326,7 @@ const closeReason = (setup: PreviewStreamHostSetup) => {
   const reason = encodeHostSetup(setup);
   return Buffer.byteLength(reason) <= 123
     ? reason
-    : encodeHostSetup({ need: setup.need, command: "sudo npx t3 browser setup" });
+    : encodeHostSetup({ need: setup.need, command: "sudo npx k3 browser setup" });
 };
 const isInstallingError = Schema.is(PreviewBrowser.PreviewBrowserInstallingError);
 const encodeInstalling = Schema.encodeSync(Schema.fromJsonString(PreviewStreamInstalling));

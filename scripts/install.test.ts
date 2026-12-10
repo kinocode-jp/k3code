@@ -177,6 +177,9 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")("install.sh t3 
       expect(upgrade.output).toContain(
         `printf '\\n%s\\n' 'export PATH="$PATH:$HOME/bin"' >> ~/.zshrc`,
       );
+      expect(await NodeFSP.readFile(NodePath.join(binDir, "k3"), "utf8")).toBe(
+        launcherScript(NodePath.join(root, "alias/runtime/versions/1.2.3/t3")),
+      );
 
       // Containers and CI often have no SHELL; `set -u` must not stop the installer there.
       const noShell = await installOver({
@@ -196,7 +199,7 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")("install.sh t3 
         env: { HOME: root, PATH: `${binDir}/:/usr/bin:/bin` },
       });
       expect(slashed.code, slashed.output).toBe(0);
-      expect(slashed.output).toContain("Run t3 to use K3 Code here");
+      expect(slashed.output).toContain("Run k3 to use K3 Code here");
 
       // A relative folder is made absolute, so the PATH command never follows the working directory.
       const relative = await installOver({
@@ -227,6 +230,14 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")("install.sh t3 
       expect(await NodeFSP.readFile(link, "utf8")).toBe(
         launcherScript(NodePath.join(home, "runtime/versions/1.2.3/t3")),
       );
+
+      // Someone else's k3 is kept, and the legacy t3 still installs.
+      const k3 = NodePath.join(binDir, "k3");
+      await NodeFSP.writeFile(k3, "#!/bin/sh\necho mine\n");
+      const legacyOnly = await installOver({ script: "install.sh", home, binDir });
+      expect(legacyOnly.code, legacyOnly.output).toBe(0);
+      expect(legacyOnly.output).toContain(`Another k3 is already at ${k3}`);
+      expect(await NodeFSP.readFile(k3, "utf8")).toBe("#!/bin/sh\necho mine\n");
     } finally {
       await NodeFSP.rm(root, { recursive: true, force: true });
     }
@@ -267,17 +278,19 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "win32")("install.ps1 t3
       await NodeFSP.writeFile(shim, `@echo off\r\n"${older}" %*`, "utf8");
       const upgrade = await installOver({ script: "install.ps1", home, binDir });
       expect(upgrade.code, upgrade.output).toBe(0);
-      expect(await NodeFSP.readFile(shim, "utf8")).toContain(
-        NodePath.join(upgrade.target, "t3.exe"),
-      );
+      for (const written of [shim, NodePath.join(binDir, "k3.cmd")]) {
+        expect(await NodeFSP.readFile(written, "utf8")).toContain(
+          NodePath.join(upgrade.target, "t3.exe"),
+        );
+      }
 
       const again = await installOver({ script: "install.ps1", home, binDir });
       expect(again.code, again.output).toBe(0);
 
-      // Another t3 first on PATH still runs, so the installer names this one in full.
+      // Another k3 first on PATH still runs, so the installer names this one in full.
       const otherBin = NodePath.join(root, "other");
       await NodeFSP.mkdir(otherBin);
-      await NodeFSP.writeFile(NodePath.join(otherBin, "t3.cmd"), "@echo off\r\n");
+      await NodeFSP.writeFile(NodePath.join(otherBin, "k3.cmd"), "@echo off\r\n");
       // Windows spells it Path; a second PATH key would be ambiguous.
       const pathKey =
         Object.keys(process.env).find((key) => key.toUpperCase() === "PATH") ?? "PATH";
@@ -289,7 +302,7 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "win32")("install.ps1 t3
       });
       expect(shadowed.code, shadowed.output).toBe(0);
       expect(shadowed.output).toContain(
-        `Another t3 at ${NodePath.join(otherBin, "t3.cmd")} runs first`,
+        `Another k3 at ${NodePath.join(otherBin, "k3.cmd")} runs first`,
       );
 
       // Its own folder on PATH with a trailing separator is already on PATH.
@@ -310,6 +323,14 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "win32")("install.ps1 t3
       });
       expect(bothSlashed.code, bothSlashed.output).toBe(0);
       expect(bothSlashed.output).toContain("to use K3 Code here");
+
+      // Someone else's k3.cmd is kept, and the legacy t3.cmd still installs.
+      const k3Shim = NodePath.join(binDir, "k3.cmd");
+      await NodeFSP.writeFile(k3Shim, desktopShim);
+      const legacyOnly = await installOver({ script: "install.ps1", home, binDir });
+      expect(legacyOnly.code, legacyOnly.output).toBe(0);
+      expect(legacyOnly.output).toContain("Another k3 is already at");
+      expect(await NodeFSP.readFile(k3Shim, "utf8")).toBe(desktopShim);
     } finally {
       await NodeFSP.rm(root, { recursive: true, force: true });
     }

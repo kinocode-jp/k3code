@@ -4,25 +4,25 @@ Run K3 Code as a background user service on Linux, macOS, or Windows so your hos
 
 ## Manage the service
 
-Install the `t3` CLI first ([Command line](./install.md#command-line)), then run these commands on the host machine:
+Install the `k3` CLI first ([Command line](./install.md#command-line)), then run these commands on the host machine:
 
 | Task                                    | Command                                                   |
 | --------------------------------------- | --------------------------------------------------------- |
-| Set up access from other devices        | `t3 up`                                                   |
-| Check how other devices reach it        | `t3 status`                                               |
-| Install and start (or repair)           | `t3 service install`                                      |
-| Check status and log path               | `t3 service status`                                       |
-| Update to a newer release               | `t3 update`                                               |
-| Restart                                 | `t3 service restart`                                      |
-| Stop and remove from startup            | `t3 service uninstall`                                    |
-| Remove service, launcher, and downloads | `t3 uninstall` (keeps `~/.t3/userdata` and `service.env`) |
+| Set up access from other devices        | `k3 up`                                                   |
+| Check how other devices reach it        | `k3 status`                                               |
+| Install and start (or repair)           | `k3 service install`                                      |
+| Check status and log path               | `k3 service status`                                       |
+| Update to a newer release               | `k3 update`                                               |
+| Restart                                 | `k3 service restart`                                      |
+| Stop and remove from startup            | `k3 service uninstall`                                    |
+| Remove service, launcher, and downloads | `k3 uninstall` (keeps `~/.t3/userdata` and `service.env`) |
 
-- Pairing codes are never written to logs; run `t3 pair` or `t3 up` on the host to connect a device.
-- `t3 update` asks before restarting (pass `--yes` in scripts). Pin a version with `t3 update 0.0.42`, switch tracks with `--channel nightly`, or downgrade with `--allow-downgrade`.
+- Pairing codes are never written to logs; run `k3 pair` or `k3 up` on the host to connect a device.
+- `k3 update` asks before restarting (pass `--yes` in scripts). Pin a version with `k3 update 0.0.42`, switch tracks with `--channel nightly`, or downgrade with `--allow-downgrade`.
 
 ## Local network access
 
-New services bind to localhost only. Run `t3 up --lan` (sets `K3CODE_LAN=true` in `service.env`) to listen on LAN and Tailscale addresses for direct desktop/mobile connections, or `t3 up --no-lan` to disable it. Anyone on that network can reach the port (gated by pairing). `K3CODE_HOST` overrides `K3CODE_LAN`. Hosted `app.t3.codes` always uses T3 Connect.
+New services bind to localhost only. Run `k3 up --lan` (sets `K3CODE_LAN=true` in `service.env`) to listen on LAN and Tailscale addresses for direct desktop/mobile connections, or `k3 up --no-lan` to disable it. Anyone on that network can reach the port (gated by pairing). `K3CODE_HOST` overrides `K3CODE_LAN`. Hosted `app.t3.codes` always uses T3 Connect.
 
 ## Configure the service environment
 
@@ -34,7 +34,7 @@ K3CODE_HOST=127.0.0.1
 ```
 
 - `PATH`, `K3CODE_HOME`, `T3_BOOT_SERVICE_UNIT`, and `T3_SERVICE_LAUNCHER_CONTEXT` cannot be overridden here.
-- Run `t3 service restart` after editing (and `chmod 600 ~/.k3code/service.env` if it holds secrets).
+- Run `k3 service restart` after editing (and `chmod 600 ~/.k3code/service.env` if it holds secrets).
 
 ## Platform support
 
@@ -49,10 +49,10 @@ K3CODE_HOST=127.0.0.1
 On Linux, agents run at lower priority than the server, but heavy memory use can still trigger the OOM killer. Run as your normal user:
 
 ```sh
-t3 service protect
+k3 service protect
 ```
 
-It previews system changes, asks for confirmation and `sudo`, and optionally protects Tailscale and SSH too. Run `t3 service restart` for OOM-killer protection to take effect, or `t3 service protect --undo` to remove it.
+It previews system changes, asks for confirmation and `sudo`, and optionally protects Tailscale and SSH too. Run `k3 service restart` for OOM-killer protection to take effect, or `k3 service protect --undo` to remove it.
 
 When the host is in trouble, the sidebar (or a pill at the bottom of the thread
 list on mobile) says so: **Low on memory** (this can happen before
@@ -74,15 +74,15 @@ offered and a swipe hides the pill for an hour.
 
 ## Troubleshooting
 
-Run `t3 service status` on the host to see the log path and health checks:
+Run `k3 service status` on the host to see the log path and health checks:
 
 | Status                                 | Fix                                                                                                                                             |
 | -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
 | `linger-disabled`                      | Run `sudo loginctl enable-linger "$(id -un)"` (or `ssh -t your-server '...'`), then retry setup as your normal user. Never run T3 Code as root. |
 | `linger-unavailable`                   | Check `loginctl show-user "$(id -un)" --property=Linger` and verify `systemd-logind`.                                                           |
 | `user-manager-unavailable`             | Run `systemctl --user status` in a login session to verify systemd user support.                                                                |
-| `service-disabled` / `service-stopped` | Check the log and `systemctl --user status t3code.service`, then run `t3 service install`.                                                      |
-| `restart-pending`                      | Run `t3 service restart` to switch to the newly installed version.                                                                              |
+| `service-disabled` / `service-stopped` | Check the log and `systemctl --user status t3code.service`, then run `k3 service install`.                                                      |
+| `restart-pending`                      | Run `k3 service restart` to switch to the newly installed version.                                                                              |
 
 For T3 Connect issues, see [T3 Connect troubleshooting](./t3-connect-troubleshooting.md).
 
@@ -93,9 +93,9 @@ T3 Code automatically prunes old internal history while keeping conversations. O
 For manually started servers (or CLI use), stop any hand-started server or desktop app and run:
 
 ```sh
-t3 doctor          # Interactive repair (auto-stops/restarts a background service)
-t3 doctor --dry-run
-t3 doctor --fix    # Non-interactive recommended repairs
+k3 doctor          # Interactive repair (auto-stops/restarts a background service)
+k3 doctor --dry-run
+k3 doctor --fix    # Non-interactive recommended repairs
 ```
 
 ## Trim old threads
@@ -120,4 +120,4 @@ size until you [reclaim database space](#reclaim-database-space).
 ## Reclaim database space
 
 - Needs free disk space of ~2× active data size (in `TMPDIR`/`/var/tmp` and beside the database). Large databases can take over an hour.
-- `t3 doctor` optionally offers to remove the legacy pre-0.1.0 `state.sqlite` backup only when all active projects and threads exist in the current database (`--fix` never deletes it automatically).
+- `k3 doctor` optionally offers to remove the legacy pre-0.1.0 `state.sqlite` backup only when all active projects and threads exist in the current database (`--fix` never deletes it automatically).

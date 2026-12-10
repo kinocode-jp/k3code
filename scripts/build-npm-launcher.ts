@@ -43,7 +43,8 @@ export function npmLauncherPackageManifest(version: string, databaseMigration: n
       "K3 Code CLI. Downloads the self-contained executable for this platform from the GitHub Release.",
     license: serverPackageJson.license,
     repository: serverPackageJson.repository,
-    bin: { t3: "./bin/t3.mjs" },
+    // npx runs the bin named like the unscoped package, so `npx @kinocode/k3code` needs `k3code`.
+    bin: { k3code: "./bin/t3.mjs", k3: "./bin/t3.mjs", t3: "./bin/t3.mjs" },
     files: ["bin", "dist"],
     engines: { node: ">=20.11" },
     t3code: { databaseMigration },

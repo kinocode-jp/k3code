@@ -418,7 +418,7 @@ const requestCancelCommand = Command.make("cancel", {
 );
 
 const requestCommand = Command.make("request").pipe(
-  Command.withDescription("Check or cancel a request made with `t3 connect --for`."),
+  Command.withDescription("Check or cancel a request made with `k3 connect --for`."),
   Command.withSubcommands([requestStatusCommand, requestCancelCommand]),
 );
 
@@ -476,13 +476,13 @@ export const k3ConnectCommand = Command.make("connect", {
   ),
   Command.withExamples([
     {
-      command: "t3 connect --for abcdef... --json",
+      command: "k3 connect --for abcdef... --json",
       description:
         "Enroll a headless server into your K3 Connect account without storing credentials on the server.",
     },
-    { command: "t3 connect request status", description: "Check pending enrollment status." },
+    { command: "k3 connect request status", description: "Check pending enrollment status." },
     {
-      command: "t3 connect status",
+      command: "k3 connect status",
       description: "Show K3 Connect settings and account link state.",
     },
   ]),
@@ -505,7 +505,7 @@ export const k3ConnectCommand = Command.make("connect", {
         yield* Console.log(
           [
             "Open K3 Code desktop or web Settings → K3 Connect to sign in with Kinocode Cloud or configure a self-hosted k3-relay server.",
-            `On a headless server, run \`t3 connect --for <accountId>\`, or \`${pairCommand}\` for direct pairing.`,
+            `On a headless server, run \`k3 connect --for <accountId>\`, or \`${pairCommand}\` for direct pairing.`,
             `Check status: \`${statusCommand}\``,
           ].join("\n"),
         );
