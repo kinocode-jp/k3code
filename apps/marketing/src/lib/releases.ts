@@ -28,8 +28,33 @@ export interface Release {
   assets: ReleaseAsset[];
 }
 
+const RELEASE_CACHE_TTL_MS = 5 * 60 * 1000;
+
+interface CachedRelease {
+  fetchedAt: number;
+  release: Release;
+}
+
 function cacheKey(channel: ReleaseChannel) {
   return `k3code-${channel}-release`;
+}
+
+function readCachedRelease(channel: ReleaseChannel, now = Date.now()): Release | null {
+  try {
+    const raw = sessionStorage.getItem(cacheKey(channel));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<CachedRelease>;
+    if (
+      typeof parsed?.fetchedAt !== "number" ||
+      now - parsed.fetchedAt >= RELEASE_CACHE_TTL_MS ||
+      !parsed.release?.assets
+    ) {
+      return null;
+    }
+    return parsed.release;
+  } catch {
+    return null;
+  }
 }
 
 async function fetchJson<T>(url: string): Promise<T> {
@@ -52,18 +77,15 @@ async function fetchNightly(): Promise<Release> {
 }
 
 export async function fetchLatestRelease(channel: ReleaseChannel = "stable"): Promise<Release> {
-  const key = cacheKey(channel);
-  let cached: string | null = null;
-  try {
-    cached = sessionStorage.getItem(key);
-  } catch {}
-  if (cached) return JSON.parse(cached);
+  const cached = readCachedRelease(channel);
+  if (cached) return cached;
 
   const data = channel === "nightly" ? await fetchNightly() : await fetchStable();
 
   if (data?.assets) {
     try {
-      sessionStorage.setItem(key, JSON.stringify(data));
+      const entry: CachedRelease = { fetchedAt: Date.now(), release: data };
+      sessionStorage.setItem(cacheKey(channel), JSON.stringify(entry));
     } catch {}
   }
 
