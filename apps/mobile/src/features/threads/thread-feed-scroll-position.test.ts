@@ -2,7 +2,36 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   resolveThreadFeedReflowAnchor,
   resolveThreadFeedSubmissionAnchor,
+  resolveThreadFeedUnreadRowId,
 } from "./thread-feed-scroll-position";
+
+describe("resolveThreadFeedUnreadRowId", () => {
+  const rows = [
+    { id: "old", type: "message", createdAt: "2026-12-11T01:00:00.000Z" },
+    { id: "fold", type: "run-fold", createdAt: "2026-12-11T01:30:00.000Z" },
+    { id: "reply", type: "message", createdAt: "2026-12-11T02:30:00.000Z" },
+    { id: "thinking", type: "thinking", createdAt: "2026-12-11T02:40:00.000Z" },
+  ];
+
+  it("finds the first row created after the last visit", () => {
+    expect(resolveThreadFeedUnreadRowId(rows, "2026-12-11T02:00:00.000Z")).toBe("reply");
+  });
+
+  it("marks nothing for a thread never visited or already read", () => {
+    expect(resolveThreadFeedUnreadRowId(rows, null)).toBeNull();
+    expect(resolveThreadFeedUnreadRowId(rows, "2026-12-11T03:00:00.000Z")).toBeNull();
+  });
+
+  it("does not count this device's unsent message or the live thinking row", () => {
+    const pending = [
+      rows[0]!,
+      { ...rows[2]!, pendingMessage: {} },
+      { id: "guest", type: "guest-pending", createdAt: "2026-12-11T02:35:00.000Z" },
+      rows[3]!,
+    ];
+    expect(resolveThreadFeedUnreadRowId(pending, "2026-12-11T02:00:00.000Z")).toBeNull();
+  });
+});
 
 describe("resolveThreadFeedSubmissionAnchor", () => {
   it("anchors the first user message in a thread", () => {

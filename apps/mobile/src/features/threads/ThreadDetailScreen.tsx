@@ -587,6 +587,10 @@ function ThreadDetailBody(
   const [resumePosition] = useState(() =>
     workspaceThreadReturnPosition(props.environmentId, props.selectedThread.id),
   );
+  // Read before this open's visit advances it; a draft has nothing to catch up on.
+  const [unreadSince] = useState(() =>
+    props.draftMode ? null : (props.selectedThread.lastVisitedAt ?? null),
+  );
   const leaveReadingPosition = useEffectEvent(() => {
     const { environmentId, selectedThread } = props;
     if (!workspaceThreadKeepsPosition(environmentId, selectedThread.id)) return;
@@ -1731,6 +1735,7 @@ function ThreadDetailBody(
                     freeze={freeze}
                     anchorMessageId={anchorMessageId}
                     resumePosition={resumePosition}
+                    unreadSince={unreadSince}
                     jumpToMessageId={jumpMessageLoaded ? jumpMessageId : null}
                     onJumpedToMessage={() => finishThreadMessageJump(selectedThreadKey)}
                     contentInsetEndAdjustment={combinedContentInsetEndAdjustment}

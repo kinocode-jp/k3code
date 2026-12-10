@@ -42,6 +42,7 @@ import { formatProviderSkillDisplayName } from "@t3tools/shared/inlineSkills";
 import {
   ThreadContextDivider,
   ThreadStatusLine,
+  ThreadUnreadDivider,
   type ThreadStatusLineModel,
 } from "./thread-context-divider";
 import {
@@ -300,6 +301,7 @@ import {
 import type { ThreadContentPresentation } from "./threadContentPresentation";
 import {
   resolveThreadFeedReflowAnchor,
+  resolveThreadFeedUnreadRowId,
   resolveThreadWorkGroupInitialScroll,
   type ThreadFeedReflowAnchor,
   type ThreadWorkGroupScrollPosition,
@@ -476,6 +478,8 @@ export interface ThreadFeedProps {
   readonly onJumpedToMessage?: () => void;
   /** Opens the feed at this row instead of its end, when the first render holds the row. */
   readonly resumePosition?: ThreadWorkGroupScrollPosition;
+  /** The visit watermark the thread opened with: newer rows get a divider, and the feed opens there. */
+  readonly unreadSince?: string | null;
   readonly contentInsetEndAdjustment: SharedValue<number>;
   readonly keyboardOffset: number;
   readonly sendingWithKeyboard?: boolean;
@@ -4184,10 +4188,45 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     workflowOpeningMessageId: workflowOpening?.messageId,
     setupAnchorIndex: props.worktreeSetup || props.preparingWorktree ? setupAnchorIndex : undefined,
   });
-  // The list reads its initial scroll once, so later rows cannot move a feed that opened at its end.
-  const [resumeScroll] = useState(() =>
-    resolveThreadWorkGroupInitialScroll(groupedFeed, props.resumePosition),
+  // Fixed once the first rows arrive, so rows arriving while the user reads stay below the divider.
+  const [unread, setUnread] = useState(() =>
+    groupedFeed.length === 0
+      ? null
+      : { rowId: resolveThreadFeedUnreadRowId(groupedFeed, props.unreadSince) },
   );
+  if (unread === null && groupedFeed.length > 0) {
+    setUnread({ rowId: resolveThreadFeedUnreadRowId(groupedFeed, props.unreadSince) });
+  }
+  const unreadRowId = unread?.rowId ?? null;
+  // The list reads its initial scroll once, so later rows cannot move a feed that opened at its end.
+  const [resumeScroll] = useState(() => {
+    const resume = resolveThreadWorkGroupInitialScroll(groupedFeed, props.resumePosition);
+    if (resume || unreadRowId === null) return resume;
+    const index = groupedFeed.findIndex((row) => row.id === unreadRowId);
+    return index === -1 ? undefined : { index, viewOffset: 0 };
+  });
+  // Rows that arrive after the list opened at its end are scrolled to once, like a jump.
+  const [unreadLanded, setUnreadLanded] = useState(
+    () => resumeScroll !== undefined || props.resumePosition !== undefined,
+  );
+  const unreadLandingIndex =
+    !unreadLanded && unreadRowId !== null && !jumpReady && loadedListKey === feedThreadKey
+      ? groupedFeed.findIndex((row) => row.id === unreadRowId)
+      : -1;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- scrolls the native list to the first unread row after the commit that rendered it
+  useEffect(() => {
+    const list = listRef.current;
+    if (unreadLandingIndex < 0 || !list) return;
+    let cancelled = false;
+    void Promise.resolve(
+      list.scrollToIndex({ index: unreadLandingIndex, viewPosition: 0, animated: false }),
+    ).then(() => {
+      if (!cancelled) setUnreadLanded(true);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [unreadLandingIndex, listRef]);
   const gapSeamsByRow = historyGapSeamsByRow(props.historyControls?.gaps, groupedFeed, (row) =>
     row.type === "guest-pending" || row.type === "pending-fold"
       ? undefined
@@ -4869,6 +4908,9 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
       >
         <ThreadMediaVisibility rowId={info.item.id} setRetainedRowId={setRetainedMediaRowId}>
           {gapControls(info.item.id)}
+          {info.item.id === unreadRowId ? (
+            <ThreadUnreadDivider label={gt`New since last visit`} />
+          ) : null}
           {info.item.type === "message" &&
           info.item.message.projectedItem?.item.type === "user_message" &&
           info.item.message.projectedItem.item.freshContext ? (
@@ -5000,7 +5042,9 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
             keyboardOffset={props.keyboardOffset}
             {...(usesNativeAutomaticInsets ? { contentInset: { top: anchorTopInset } } : {})}
             freeze={props.freeze}
-            maintainScrollAtEnd={jumpReady ? false : THREAD_FEED_MAINTAIN_SCROLL_AT_END}
+            maintainScrollAtEnd={
+              jumpReady || unreadLandingIndex >= 0 ? false : THREAD_FEED_MAINTAIN_SCROLL_AT_END
+            }
             maintainScrollAtEndThreshold={THREAD_FEED_MAINTAIN_SCROLL_AT_END_THRESHOLD}
             maintainVisibleContentPosition
             data={groupedFeed}

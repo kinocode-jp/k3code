@@ -50,6 +50,21 @@ export function ThreadContextDivider(props: {
   );
 }
 
+/** Where the rows the user has not seen yet begin; tinted so it reads apart from context dividers. */
+export function ThreadUnreadDivider(props: { readonly label: string }) {
+  return (
+    <View
+      accessible
+      accessibilityLabel={props.label}
+      className="mb-3 flex-row items-center gap-3 py-1"
+    >
+      <View className="h-px min-w-4 flex-1 bg-primary" />
+      <Text className="shrink font-t3-medium text-xs text-primary-text">{props.label}</Text>
+      <View className="h-px min-w-4 flex-1 bg-primary" />
+    </View>
+  );
+}
+
 export interface ThreadStatusLineModel {
   readonly key: string;
   readonly icon: AppSymbolName;
