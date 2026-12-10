@@ -81,7 +81,7 @@ export const ko: Messages = {
       "집 PC나 VPS의 K3 Code에 모바일·웹으로 안전하게 연결하세요. Kinocode Cloud(간편 로그인) 또는 자체 호스팅 k3-relay(계정 불필요)를 선택할 수 있으며 모든 대화·조작·알림·게스트 링크는 E2E 암호화됩니다.",
     connectPoints: [
       "동등한 두 가지 선택: Kinocode Cloud(원클릭 로그인) 또는 셀프 호스팅 k3-relay(계정 불필요)",
-      "무인 VPS 호스트 등록(t3 connect --for <accountId>): 서버에 인증 정보를 남기지 않고 8자리 확인 코드로 승인",
+      "무인 VPS 호스트 등록(k3 connect --for <accountId>): 서버에 인증 정보를 남기지 않고 8자리 확인 코드로 승인",
       "모바일 E2E 실시간 작업 상태 알림, 브라우저 E2E 게스트 공유, 기본 비활성 공개 Webhook & OAuth 2.1 외부 /mcp(로그 미저장)",
     ],
     connectVisualTitle: "K3 Connect",
@@ -91,7 +91,7 @@ export const ko: Messages = {
     connectVisualSelfHostTitle: "셀프 호스팅 (k3-relay)",
     connectVisualSelfHostDesc: "자체 릴레이 URL 지정 · 계정 불필요",
     connectVisualTags: [
-      "t3 connect --for",
+      "k3 connect --for",
       "작업 상태 알림",
       "게스트 공유",
       "공개 /mcp (OAuth 2.1)",

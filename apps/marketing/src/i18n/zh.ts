@@ -80,7 +80,7 @@ export const zh: Messages = {
       "随时从手机或浏览器安全连接家中电脑与 VPS。支持 Kinocode Cloud 一键登录或自托管 k3-relay（无需账号），常规操作、对话、通知与访客分享全程端到端加密。",
     connectPoints: [
       "双模式同等体验：Kinocode Cloud（登录即用）或自托管 k3-relay（免账号）",
-      "无头 VPS 无人值守注册（t3 connect --for <accountId>）：8 位确认码安全批准，服务器不存凭据",
+      "无头 VPS 无人值守注册（k3 connect --for <accountId>）：8 位确认码安全批准，服务器不存凭据",
       "移动端 E2E 实时活动通知、浏览器 E2E 访客链接，以及默认关闭且零日志的 Webhook 与 OAuth 2.1 /mcp 入口",
     ],
     connectVisualTitle: "K3 Connect",
@@ -89,7 +89,7 @@ export const zh: Messages = {
     connectVisualCloudDesc: "登录后自动关联 PC、手机与 VPS",
     connectVisualSelfHostTitle: "自托管（k3-relay）",
     connectVisualSelfHostDesc: "填入自建中继 URL · 无需账号",
-    connectVisualTags: ["t3 connect --for", "实时状态通知", "访客分享", "公开 /mcp (OAuth 2.1)"],
+    connectVisualTags: ["k3 connect --for", "实时状态通知", "访客分享", "公开 /mcp (OAuth 2.1)"],
 
     mcpBadge: "外部代理与费用/质量防护",
     mcpTitle: "External Code MCP、消费上限与两阶段审查",

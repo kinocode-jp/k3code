@@ -81,7 +81,7 @@ export const en = {
       "Reach your home PC or VPS safely from mobile and browser. Pick Kinocode Cloud for instant sign-in or self-host k3-relay with zero accounts, and regular chats, code, notifications, and guest links stay end-to-end encrypted.",
     connectPoints: [
       "Two equivalent modes: Kinocode Cloud (1-click sign-in) or self-hosted k3-relay (no account needed)",
-      "Unattended VPS host enrollment (t3 connect --for <accountId>) with 8-char confirmation code & zero server-side credentials",
+      "Unattended VPS host enrollment (k3 connect --for <accountId>) with 8-char confirmation code & zero server-side credentials",
       "E2E mobile live activity notifications, browser-based guest sharing, optional Webhook & OAuth 2.1 external /mcp ingress (off by default, zero logging)",
     ],
     connectVisualTitle: "K3 Connect",
@@ -91,7 +91,7 @@ export const en = {
     connectVisualSelfHostTitle: "Self-host (k3-relay)",
     connectVisualSelfHostDesc: "Your own relay URL · No account required",
     connectVisualTags: [
-      "t3 connect --for",
+      "k3 connect --for",
       "Live Activity",
       "Guest Links",
       "Public /mcp (OAuth 2.1)",
