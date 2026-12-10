@@ -118,7 +118,7 @@ rebase 時の見通しと競合回避のため、`develop` の独自差分は以
 
 1. **OpenDesign Cloud 統合 & Antigravity OAuth 使用量修正**
 2. **プロバイダエラー時セカンダリ自動フォールバック**（Contracts / Server / Web / Mobile）
-3. **OpenAI 互換直接 API プロバイダ**（`packages/provider-openai-compatible` + 登録 + 設定 UI）
+3. ~~**OpenAI 互換直接 API プロバイダ**（`packages/provider-openai-compatible`）~~ — 2026-12 に削除。API キーで使うサービスは「API サービスを追加」（裏で OpenCode 2 が動く）に一本化した。
 4. **J3 Code ブランディング & 本家共存分離**（Web PWA / Desktop / Mobile + EAS APK 設定）
 5. **ハイブリッド Rust アクセラレータ & 性能最適化**（`native/j3-*` / SQLite / Electron バイナリ同梱）
 6. **モバイル J3 独自拡張**（`apps/mobile/src/features/j3/`: クイック指示・接続テスト・稼働サマリ）

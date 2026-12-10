@@ -312,7 +312,10 @@ const buildEntry = Effect.fn("ProviderInstanceRegistry.buildEntry")(function* <R
         reason:
           entry.driver === "grok"
             ? "The legacy Grok Build ACP integration was retired. You can read existing threads and start new work with Grok Build."
-            : `Driver '${entry.driver}' is not registered in this build.`,
+            : entry.driver === "openai-compatible"
+              ? // 2026-12 に削除したドライバ。API キーで使うサービスは「API サービスを追加」（OpenCode 2）へ移す。
+                "The OpenAI-compatible API provider was removed. Add the service again with Add API service, then remove this instance."
+              : `Driver '${entry.driver}' is not registered in this build.`,
       }),
     };
   }
