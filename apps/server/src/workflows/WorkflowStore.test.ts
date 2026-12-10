@@ -21,7 +21,7 @@ import WorkflowRunSubjectMigration from "../persistence/Migrations/119_WorkflowR
 import WorkflowOpenedRunReceiptsMigration from "../persistence/Migrations/122_WorkflowOpenedRunReceipts.ts";
 import WorkflowRunTagIndexMigration from "../persistence/Migrations/123_WorkflowRunTagIndex.ts";
 import WorkflowRunResultPreviewsMigration from "../persistence/Migrations/131_WorkflowRunResultPreviews.ts";
-import ScratchpadAndSpendExtensionsMigration from "../persistence/Migrations/136_ScratchpadAndSpendExtensions.ts";
+import ScratchpadAndSpendExtensionsMigration from "../persistence/K3Migrations/003_ScratchpadAndSpendExtensions.ts";
 import * as MilestoneHub from "../milestones/MilestoneHub.ts";
 import * as WorkflowStore from "./WorkflowStore.ts";
 
