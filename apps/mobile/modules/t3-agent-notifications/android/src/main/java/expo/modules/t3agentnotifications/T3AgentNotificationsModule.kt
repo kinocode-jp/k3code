@@ -62,7 +62,8 @@ class T3AgentNotificationsModule : Module() {
     }
 
     Function("consumePendingNotificationReplies") {
-      appContext.reactContext?.let { AgentNotifications.consumePendingReplies(it) } ?: emptyList()
+      appContext.reactContext?.let { AgentNotifications.consumePendingReplies(it) }
+        ?: emptyList<Map<String, String>>()
     }
 
     Function("openLiveUpdateSettings") {
