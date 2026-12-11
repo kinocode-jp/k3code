@@ -15,6 +15,7 @@ const readyQueue = vi.hoisted(() => [] as Array<() => void>);
 
 vi.mock("expo-notifications", () => ({
   setNotificationHandler: vi.fn(),
+  setNotificationCategoryAsync: vi.fn(() => Promise.resolve()),
   addNotificationResponseReceivedListener: vi.fn(() => ({ remove: vi.fn() })),
   getLastNotificationResponseAsync: vi.fn(),
   clearLastNotificationResponseAsync: vi.fn(),
@@ -27,7 +28,19 @@ vi.mock("../../lib/rootNavigation", () => ({
 vi.mock("../../native/androidLaunchIntent", () => ({
   consumeAndroidLaunchIntent: vi.fn(),
 }));
-vi.mock("./androidNotifications", () => ({ setAndroidThreadOnScreen: vi.fn() }));
+vi.mock("./androidNotifications", () => ({
+  setAndroidThreadOnScreen: vi.fn(),
+  consumePendingAndroidNotificationReplies: vi.fn(() => []),
+  subscribeAndroidNotificationReplies: vi.fn(() => () => {}),
+}));
+vi.mock("./k3relayNotifications", () => ({
+  openK3RelayNotificationData: vi.fn(() => Promise.resolve(null)),
+}));
+vi.mock("./notificationReply", () => ({
+  AGENT_REPLY_ACTION_ID: "reply",
+  registerAgentNotificationCategories: vi.fn(() => Promise.resolve()),
+  submitAgentNotificationReply: vi.fn(() => Promise.resolve(true)),
+}));
 
 function responseWithData(data: Record<string, unknown>, identifier = "notification-1") {
   return {

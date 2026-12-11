@@ -127,19 +127,35 @@ describe("notification envelopes", () => {
     expect(Buffer.from(largest).toString("base64url").length).toBeLessThan(2048);
   });
 
-  it("refuses to seal a payload that is too large or not minimal", () => {
+  it("refuses to seal a payload that is too large or has unknown fields", () => {
     const tooLong = payload({ text: "x".repeat(NOTIFY_TEXT_MAX_CHARS + 1) });
     expect(() =>
       sealNotification({ recipientPublicKey: device.publicKey, payload: tooLong }),
     ).toThrow(NotifyPayloadError);
-    const withTitle = { ...payload(), title: "Secret project" } as unknown as NotifyPayload;
+    const withUnknown = { ...payload(), secretField: "nope" } as unknown as NotifyPayload;
     expect(() =>
-      sealNotification({ recipientPublicKey: device.publicKey, payload: withTitle }),
+      sealNotification({ recipientPublicKey: device.publicKey, payload: withUnknown }),
     ).toThrow(NotifyPayloadError);
     const badKind = { ...payload(), kind: "anything" } as unknown as NotifyPayload;
     expect(() =>
       sealNotification({ recipientPublicKey: device.publicKey, payload: badKind }),
     ).toThrow(NotifyPayloadError);
+  });
+
+  it("round-trips optional title, summary text, and question reply metadata", () => {
+    const sent = payload({
+      kind: "input",
+      title: "Fix upload bug",
+      text: "Which branch should I deploy?",
+      requestId: "req_12345",
+      questionId: "q1",
+    });
+    const envelope = sealNotification({ recipientPublicKey: device.publicKey, payload: sent });
+    expect(openNotification({ envelope, secretKeyFor: keys, now: NOW })).toEqual({
+      ok: true,
+      payload: sent,
+      keyId,
+    });
   });
 
   it("作業状況を往復させ、行が多すぎるときは後ろから落として最大の段に収める", () => {

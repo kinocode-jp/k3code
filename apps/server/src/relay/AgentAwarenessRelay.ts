@@ -57,6 +57,10 @@ import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.t
 import { isSnoozed } from "../orchestration-v2/ThreadSettlementService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import { forkParked } from "../serverActivation.ts";
+import {
+  extractNotificationContent,
+  isThreadStillWorkingForNotification,
+} from "./notificationContent.ts";
 
 export class AgentAwarenessRelay extends Context.Service<
   AgentAwarenessRelay,
@@ -498,6 +502,9 @@ export const make = Effect.gen(function* () {
 
   // Confirm through the same worker so tombstones cannot race live updates; recovery clears the deadline.
   const publishConfirmDeadlines = new Map<ThreadId, number>();
+  // Bounded rechecks when a run reaches completed while streaming/background work is still settling.
+  const workingRecheckCounts = new Map<ThreadId, number>();
+  const MAX_WORKING_RECHECKS = 12;
   // Threads whose confirmation holds a completion, so a thread that settles during the hold still alerts.
   const heldCompletions = new Set<ThreadId>();
   let schedulePublishConfirm: (threadId: ThreadId) => Effect.Effect<void> = () => Effect.void;
@@ -548,6 +555,7 @@ export const make = Effect.gen(function* () {
     publishedRelayConfig = undefined;
     cachedRelayClient = undefined;
     publishConfirmDeadlines.clear();
+    workingRecheckCounts.clear();
     heldCompletions.clear();
     heartbeatDueByWorkingThread.clear();
     yield* Ref.set(publishedStateByThreadRef, new Map());
@@ -768,12 +776,52 @@ export const make = Effect.gen(function* () {
 
     const childRequestId = snapshot.subagentWait?.requestId;
     const childAlert = childAlertByThread.get(threadId);
-    const projectedState =
+    const baseState =
       snapshot.state !== null &&
       childRequestId !== undefined &&
       childAlert?.requestId === childRequestId
         ? { ...snapshot.state, updatedAt: childAlert.updatedAt }
         : snapshot.state;
+    const alertKindForPhase =
+      baseState?.phase === "completed"
+        ? ("completed" as const)
+        : baseState?.phase === "waiting_for_input"
+          ? ("input" as const)
+          : baseState?.phase === "waiting_for_approval"
+            ? ("approval" as const)
+            : baseState?.phase === "failed"
+              ? ("failed" as const)
+              : null;
+    let projectedState = baseState;
+    if (alertKindForPhase !== null && Option.isSome(thread) && projectedState !== null) {
+      const projection =
+        typeof threads.getThreadProjection === "function"
+          ? yield* threads
+              .getThreadProjection(threadId)
+              .pipe(Effect.catchCause(() => Effect.succeed(null)))
+          : null;
+      if (
+        alertKindForPhase === "completed" &&
+        isThreadStillWorkingForNotification(thread.value, projection)
+      ) {
+        const nextRechecks = (workingRecheckCounts.get(threadId) ?? 0) + 1;
+        if (nextRechecks <= MAX_WORKING_RECHECKS) {
+          workingRecheckCounts.set(threadId, nextRechecks);
+          publishConfirmDeadlines.set(threadId, (yield* DateTime.now).epochMilliseconds + 5_000);
+          yield* schedulePublishConfirm(threadId);
+        } else {
+          workingRecheckCounts.delete(threadId);
+          publishConfirmDeadlines.delete(threadId);
+          heldCompletions.delete(threadId);
+        }
+        return;
+      }
+      workingRecheckCounts.delete(threadId);
+      const extracted = extractNotificationContent(alertKindForPhase, thread.value, projection);
+      if (extracted.text !== undefined) {
+        projectedState = { ...projectedState, detail: extracted.text };
+      }
+    }
     // A fresh time makes the relay push again, which renews the activity's stale date.
     const state =
       heartbeatDue && projectedState !== null

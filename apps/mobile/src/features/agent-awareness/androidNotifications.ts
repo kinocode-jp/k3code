@@ -1,6 +1,14 @@
 import Constants from "expo-constants";
 import { requireOptionalNativeModule } from "expo";
-import { Linking, Platform } from "react-native";
+import { AppState, Linking, Platform } from "react-native";
+
+export interface AndroidInlineNotificationReply {
+  readonly environmentId: string;
+  readonly threadId: string;
+  readonly text: string;
+  readonly requestId?: string;
+  readonly questionId?: string;
+}
 
 interface AndroidAgentNotifications {
   configure(deviceId: string, userId: string, scheme: string, ongoingEnabled: boolean): void;
@@ -8,6 +16,11 @@ interface AndroidAgentNotifications {
   setThreadOnScreen?(path: string | null): void;
   openLiveUpdateSettings?(): boolean;
   showShowcaseActivity?(scheme: string, data: Record<string, string>): void;
+  consumePendingNotificationReplies?(): ReadonlyArray<AndroidInlineNotificationReply>;
+  addListener?(
+    eventName: "onNotificationReply",
+    listener: (payload: AndroidInlineNotificationReply) => void,
+  ): { remove(): void };
 }
 
 const native =
@@ -44,6 +57,39 @@ export function clearAndroidAgentNotifications(): void {
 
 export function setAndroidThreadOnScreen(path: string | null): void {
   native?.setThreadOnScreen?.(path);
+}
+
+export function consumePendingAndroidNotificationReplies(): ReadonlyArray<AndroidInlineNotificationReply> {
+  if (
+    Platform.OS !== "android" ||
+    typeof native?.consumePendingNotificationReplies !== "function"
+  ) {
+    return [];
+  }
+  try {
+    return native.consumePendingNotificationReplies();
+  } catch {
+    return [];
+  }
+}
+
+export function subscribeAndroidNotificationReplies(
+  listener: (reply: AndroidInlineNotificationReply) => void,
+): () => void {
+  if (Platform.OS !== "android" || typeof native?.addListener !== "function") {
+    return () => {};
+  }
+  const sub = native.addListener("onNotificationReply", listener);
+  const appStateSub = AppState.addEventListener("change", (state) => {
+    if (state !== "active") return;
+    for (const pending of consumePendingAndroidNotificationReplies()) {
+      listener(pending);
+    }
+  });
+  return () => {
+    sub.remove();
+    appStateSub.remove();
+  };
 }
 
 export function supportsAndroidLiveUpdateSettings(): boolean {

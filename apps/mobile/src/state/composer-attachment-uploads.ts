@@ -47,6 +47,7 @@ const isComposerDraftPersistenceError = Schema.is(ComposerDraftPersistenceError)
 
 export {
   composerAttachmentUploadBlockReason,
+  composerAttachmentUploadFailureReason,
   composerAttachmentsStillUploading,
 } from "../lib/composerAttachmentUploadQueue";
 

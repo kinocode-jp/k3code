@@ -27,7 +27,9 @@ export const NOTIFY_MAX_ENVELOPE_BYTES =
   NOTIFY_HEADER_BYTES + HPKE_ENC_BYTES + MAX_PADDED + HPKE_TAG_BYTES;
 const NOTIFY_MIN_ENVELOPE_BYTES =
   NOTIFY_HEADER_BYTES + HPKE_ENC_BYTES + NOTIFY_PAD_BUCKETS[0] + HPKE_TAG_BYTES;
-export const NOTIFY_TEXT_MAX_CHARS = 120;
+export const NOTIFY_TITLE_MAX_CHARS = 80;
+export const NOTIFY_TEXT_MAX_CHARS = 200;
+const NOTIFY_QUESTION_ID_MAX_CHARS = 128;
 /** An alert older than this is dropped: it is stale, or the relay is replaying it. */
 export const NOTIFY_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const NOTIFY_FUTURE_SKEW_MS = 5 * 60 * 1000;
@@ -80,8 +82,9 @@ export interface NotifyActivity {
 }
 
 /**
- * Deliberately small: no thread title, project name or host name. `text` is an optional short
- * fragment, and the device names the host from its own records.
+ * End-to-end encrypted notification payload sealed to the device's `Nk`.
+ * Optional `title`, `text`, `requestId`, and `questionId` let the device render meaningful
+ * summaries / agent questions and offer inline direct replies without exposing plaintext to the relay.
  */
 export interface NotifyPayload {
   readonly v: 1;
@@ -91,7 +94,10 @@ export interface NotifyPayload {
   readonly kind: NotifyKind;
   readonly env: string;
   readonly thread?: string;
+  readonly title?: string;
   readonly text?: string;
+  readonly requestId?: string;
+  readonly questionId?: string;
   /** `kind` が `activity` のときだけある。 */
   readonly activity?: NotifyActivity;
 }
@@ -172,7 +178,19 @@ const validateActivity = (value: unknown): NotifyActivity | null => {
 const validatePayload = (value: unknown): NotifyPayload | string => {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return "not an object";
   const record = value as Record<string, unknown>;
-  const allowed = new Set(["v", "id", "ts", "kind", "env", "thread", "text", "activity"]);
+  const allowed = new Set([
+    "v",
+    "id",
+    "ts",
+    "kind",
+    "env",
+    "thread",
+    "title",
+    "text",
+    "requestId",
+    "questionId",
+    "activity",
+  ]);
   for (const key of Object.keys(record)) if (!allowed.has(key)) return `unknown field ${key}`;
   if (record.v !== 1) return "version";
   if (typeof record.id !== "string" || !ID_PATTERN.test(record.id)) return "id";
@@ -183,12 +201,29 @@ const validatePayload = (value: unknown): NotifyPayload | string => {
   if (!isRef(record.env)) return "env";
   if (record.thread !== undefined && !isRef(record.thread)) return "thread";
   if (
+    record.title !== undefined &&
+    (typeof record.title !== "string" ||
+      record.title.length === 0 ||
+      [...record.title].length > NOTIFY_TITLE_MAX_CHARS)
+  ) {
+    return "title";
+  }
+  if (
     record.text !== undefined &&
     (typeof record.text !== "string" ||
       record.text.length === 0 ||
       [...record.text].length > NOTIFY_TEXT_MAX_CHARS)
   ) {
     return "text";
+  }
+  if (record.requestId !== undefined && !isRef(record.requestId)) return "requestId";
+  if (
+    record.questionId !== undefined &&
+    (typeof record.questionId !== "string" ||
+      record.questionId.length === 0 ||
+      [...record.questionId].length > NOTIFY_QUESTION_ID_MAX_CHARS)
+  ) {
+    return "questionId";
   }
   const activity = record.activity === undefined ? undefined : validateActivity(record.activity);
   if (activity === null || (record.kind === "activity") !== (activity !== undefined)) {
@@ -201,7 +236,10 @@ const validatePayload = (value: unknown): NotifyPayload | string => {
     kind: record.kind as NotifyKind,
     env: record.env,
     ...(record.thread === undefined ? {} : { thread: record.thread as string }),
+    ...(record.title === undefined ? {} : { title: record.title as string }),
     ...(record.text === undefined ? {} : { text: record.text as string }),
+    ...(record.requestId === undefined ? {} : { requestId: record.requestId as string }),
+    ...(record.questionId === undefined ? {} : { questionId: record.questionId as string }),
     ...(activity === undefined ? {} : { activity }),
   };
 };
@@ -215,7 +253,10 @@ const encodePayload = (payload: NotifyPayload): Uint8Array =>
       kind: payload.kind,
       env: payload.env,
       ...(payload.thread === undefined ? {} : { thread: payload.thread }),
+      ...(payload.title === undefined ? {} : { title: payload.title }),
       ...(payload.text === undefined ? {} : { text: payload.text }),
+      ...(payload.requestId === undefined ? {} : { requestId: payload.requestId }),
+      ...(payload.questionId === undefined ? {} : { questionId: payload.questionId }),
       ...(payload.activity === undefined
         ? {}
         : {
@@ -229,8 +270,7 @@ const encodePayload = (payload: NotifyPayload): Uint8Array =>
   );
 
 /**
- * 収まらないときは、作業状況の行を後ろから落とす（件数は残る）。行は大事な順に並べて渡すこと。
- * ほかの種類は、そのまま返す。
+ * 収まらないときは、作業状況の行または本文（`text`）を後ろから落として最大の段に収める。
  */
 const fitPayload = (payload: NotifyPayload): Uint8Array => {
   let json = encodePayload(payload);
@@ -241,6 +281,23 @@ const fitPayload = (payload: NotifyPayload): Uint8Array => {
       ...payload,
       activity: { ...payload.activity, rows: payload.activity.rows.slice(0, rows) },
     });
+  }
+  const activePayload =
+    payload.activity !== undefined && rows !== payload.activity.rows.length
+      ? {
+          ...payload,
+          activity: { ...payload.activity, rows: payload.activity.rows.slice(0, rows) },
+        }
+      : payload;
+  if (json.length + 2 > MAX_PADDED && activePayload.text !== undefined) {
+    const chars = [...activePayload.text];
+    while (json.length + 2 > MAX_PADDED && chars.length > 4) {
+      chars.length = Math.max(4, chars.length - 8);
+      json = encodePayload({
+        ...activePayload,
+        text: `${chars.join("").trimEnd()}…`,
+      });
+    }
   }
   return json;
 };

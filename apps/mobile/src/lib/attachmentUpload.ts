@@ -269,6 +269,8 @@ async function uploadFileBytes(
       result = await file.upload(url, {
         httpMethod: "POST",
         uploadType: UploadType.BINARY_CONTENT,
+        // Foreground sessions work reliably over LAN, Tailscale, and private-CA HTTPS where iOS background nsurlsessiond stalls or fails.
+        sessionType: "foreground",
         headers: { "Content-Type": composerAttachmentWireMimeType(attachment) },
         signal,
         // Native events carry Int64 counts, which expo-modules-jsi delivers as BigInt despite the `number` type.

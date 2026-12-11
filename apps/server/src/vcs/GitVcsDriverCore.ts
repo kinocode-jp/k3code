@@ -31,7 +31,7 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import {
   GitCommandError,
   type GitCommandFailureReason,
-  T3_PROJECT_FILE_NAME,
+  PROJECT_FILE_NAMES,
   type ReviewBranchCommitsInput,
   type ReviewDiffChangeType,
   type ReviewDiffFileContentsInput,
@@ -8374,16 +8374,28 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
   ) {
     // `git show` does not read a lone - as the previous checkout either.
     const ref = refName === "-" ? "@{-1}" : refName;
-    const projectFile = yield* executeGit(
-      "GitVcsDriver.createWorktree.readProjectFile",
-      cwd,
-      ["show", `${ref}:${T3_PROJECT_FILE_NAME}`],
-      { allowNonZeroExit: true },
-    );
-    if (projectFile.exitCode !== 0) return null;
-    const file = parseT3ProjectFile(projectFile.stdout);
+    let projectFileName: (typeof PROJECT_FILE_NAMES)[number] | null = null;
+    let projectFileStdout: string | null = null;
+    for (const fileName of PROJECT_FILE_NAMES) {
+      const candidate = yield* executeGit(
+        "GitVcsDriver.createWorktree.readProjectFile",
+        cwd,
+        ["show", `${ref}:${fileName}`],
+        { allowNonZeroExit: true },
+      );
+      if (candidate.exitCode === 0) {
+        projectFileName = fileName;
+        projectFileStdout = candidate.stdout;
+        break;
+      }
+    }
+    if (projectFileName === null || projectFileStdout === null) return null;
+    const file = parseT3ProjectFile(projectFileStdout);
     if (file === null) {
-      yield* Effect.logWarning("t3.json is invalid; checking out the full worktree", { cwd, ref });
+      yield* Effect.logWarning(`${projectFileName} is invalid; checking out the full worktree`, {
+        cwd,
+        ref,
+      });
       return null;
     }
     if (file.worktreeSparsePatternsPath === undefined) return null;
@@ -8402,7 +8414,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         operation: "GitVcsDriver.createWorktree",
         command: "git worktree add",
         cwd,
-        detail: `t3.json names the sparse-checkout pattern file "${file.worktreeSparsePatternsPath}", which is not a file in ${refName}.`,
+        detail: `${projectFileName} names the sparse-checkout pattern file "${file.worktreeSparsePatternsPath}", which is not a file in ${refName}.`,
       });
     }
     return patterns.stdout;
@@ -8565,24 +8577,28 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
           options?.submodules ?? null,
           options?.submodules != null
             ? null
-            : // Read HEAD for the same reason: sparse patterns can leave t3.json out too.
-              yield* executeGit(
-                "GitVcsDriver.createWorktree.readProjectFile",
-                worktreePath,
-                ["show", `HEAD:${T3_PROJECT_FILE_NAME}`],
-                { allowNonZeroExit: true },
-              ).pipe(
-                Effect.flatMap((result) => {
-                  if (result.exitCode !== 0) return Effect.succeed(null);
+            : // Read HEAD for the same reason: sparse patterns can leave k3.json/t3.json out too.
+              yield* Effect.gen(function* () {
+                for (const fileName of PROJECT_FILE_NAMES) {
+                  const result = yield* executeGit(
+                    "GitVcsDriver.createWorktree.readProjectFile",
+                    worktreePath,
+                    ["show", `HEAD:${fileName}`],
+                    { allowNonZeroExit: true },
+                  ).pipe(Effect.orElseSucceed(() => null));
+                  if (result === null || result.exitCode !== 0) continue;
                   const file = parseT3ProjectFile(result.stdout);
-                  return file === null
-                    ? Effect.logWarning("t3.json is invalid; initializing submodules recursively", {
-                        worktreePath,
-                      }).pipe(Effect.as(null))
-                    : Effect.succeed(file);
-                }),
-                Effect.orElseSucceed(() => null),
-              ),
+                  if (file === null) {
+                    yield* Effect.logWarning(
+                      `${fileName} is invalid; initializing submodules recursively`,
+                      { worktreePath },
+                    );
+                    return null;
+                  }
+                  return file;
+                }
+                return null;
+              }),
         );
     if (hasSubmodules && submoduleMode.value === "none" && progress?.onSubmodulesDisabled) {
       yield* progress.onSubmodulesDisabled({

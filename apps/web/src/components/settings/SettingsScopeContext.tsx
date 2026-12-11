@@ -1,4 +1,9 @@
-import { type EnvironmentId, T3_PROJECT_FILE_NAME, type T3ProjectFile } from "@t3tools/contracts";
+import {
+  type EnvironmentId,
+  K3_PROJECT_FILE_NAME,
+  T3_PROJECT_FILE_NAME,
+  type T3ProjectFile,
+} from "@t3tools/contracts";
 import { parseT3ProjectFile } from "@t3tools/shared/t3ProjectFile";
 import { useAtomValue } from "@effect/atom-react";
 import { AsyncResult, Atom } from "effect/reactivity";
@@ -33,6 +38,20 @@ const memberProjectFilesAtom = Atom.family((membersKey: string) => {
   return Atom.make((get) => {
     const files = new Map<string, T3ProjectFile | null>();
     for (const [environmentId, workspaceRoot, physicalProjectKey] of members) {
+      const k3Result = get(
+        getProjectFileQueryAtom(environmentId, workspaceRoot, K3_PROJECT_FILE_NAME),
+      );
+      if (k3Result.waiting) continue;
+      const k3Data =
+        get(optimisticFileAtom(environmentId, workspaceRoot, K3_PROJECT_FILE_NAME))?.data ??
+        AsyncResult.getOrElse(k3Result, () => null);
+      if (k3Data !== null && k3Data.exists !== false) {
+        files.set(
+          physicalProjectKey,
+          k3Data.truncated ? null : parseT3ProjectFile(k3Data.contents),
+        );
+        continue;
+      }
       const result = get(
         getProjectFileQueryAtom(environmentId, workspaceRoot, T3_PROJECT_FILE_NAME),
       );

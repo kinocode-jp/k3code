@@ -112,6 +112,14 @@ export class RelayNotifier extends Context.Service<
       readonly threadId: string;
       /** The thread's project, so a device that keeps it quiet is not told a run finished. */
       readonly projectId?: string;
+      /** Optional E2E-encrypted thread title shown in the notification header. */
+      readonly title?: string;
+      /** Optional E2E-encrypted summary or question excerpt shown in the notification body. */
+      readonly text?: string;
+      /** Optional runtime request id for inline reply from notifications. */
+      readonly requestId?: string;
+      /** Optional primary question id when replying to a structured user_input prompt. */
+      readonly questionId?: string;
     }) => Effect.Effect<ReadonlyArray<RelayNotifyDelivery>>;
     /** Tells every active, registered device that a device joined by introduction. */
     readonly notifyIntroduction: Effect.Effect<ReadonlyArray<RelayNotifyDelivery>>;
@@ -230,6 +238,12 @@ const make = Effect.gen(function* () {
     threadId: string | undefined,
     projectId: string | undefined,
     activity?: NotifyActivity,
+    content?: {
+      readonly title?: string | undefined;
+      readonly text?: string | undefined;
+      readonly requestId?: string | undefined;
+      readonly questionId?: string | undefined;
+    },
   ) {
     const settings = yield* settingsService.getSettings.pipe(Effect.orElseSucceed(() => null));
     if (settings === null || !policyAllowed || !settings.relay.enabled) {
@@ -261,6 +275,10 @@ const make = Effect.gen(function* () {
             kind,
             env: environmentId,
             ...(threadId === undefined ? {} : { thread: threadId }),
+            ...(content?.title === undefined ? {} : { title: content.title }),
+            ...(content?.text === undefined ? {} : { text: content.text }),
+            ...(content?.requestId === undefined ? {} : { requestId: content.requestId }),
+            ...(content?.questionId === undefined ? {} : { questionId: content.questionId }),
             ...(activity === undefined ? {} : { activity }),
           },
         }),
@@ -305,12 +323,18 @@ const make = Effect.gen(function* () {
     kind: Exclude<NotifyKind, "test" | "activity">,
     threadId: string | undefined,
     projectId: string | undefined,
+    content?: {
+      readonly title?: string | undefined;
+      readonly text?: string | undefined;
+      readonly requestId?: string | undefined;
+      readonly questionId?: string | undefined;
+    },
   ) {
     if (!(yield* hostEnabled)) return [];
     const targets = [...devices.values()];
     const results = yield* Effect.forEach(
       targets,
-      (device) => deliver(device, kind, threadId, projectId),
+      (device) => deliver(device, kind, threadId, projectId, undefined, content),
       { concurrency: 4 },
     );
     yield* Effect.logDebug("K3 relay notifications", { kind, results });
@@ -318,7 +342,12 @@ const make = Effect.gen(function* () {
   });
 
   const notify: RelayNotifier["Service"]["notify"] = (input) =>
-    broadcast(input.kind, input.threadId, input.projectId);
+    broadcast(input.kind, input.threadId, input.projectId, {
+      title: input.title,
+      text: input.text,
+      requestId: input.requestId,
+      questionId: input.questionId,
+    });
 
   const sendTest = Effect.fn("RelayNotifier.sendTest")(function* (deviceId: string) {
     const now = yield* Clock.currentTimeMillis;

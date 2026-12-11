@@ -12,6 +12,7 @@ import Svg, { Path, Rect } from "react-native-svg";
 import { AppText as Text, AppTextInput } from "../../components/ui/AppText";
 import * as Dialog from "../../components/ui/Dialog";
 import { ListActionRow } from "../../components/ui/ListActionRow";
+import { tryCopyTextWithHaptic } from "../../lib/copyTextWithHaptic";
 import { SettingsSection } from "../settings/components/SettingsSection";
 import { SettingsSwitchRow } from "../settings/components/SettingsSwitchRow";
 import { type K3RelayHostCall, useK3RelayHostActions, useK3RelayHostState } from "./hostApi";
@@ -54,6 +55,7 @@ export function K3RelaySettingsSection(props: {
   const [busy, setBusy] = useState(false);
   const [offer, setOffer] = useState<K3RelayPairingOffer | null>(null);
   const [relayUrlDraft, setRelayUrlDraft] = useState<string | null>(null);
+  const [copiedMcpUrl, setCopiedMcpUrl] = useState<string | null>(null);
   if (state === null) {
     return error === null ? null : (
       <Text selectable className="px-2 text-sm text-danger-foreground">
@@ -157,13 +159,30 @@ export function K3RelaySettingsSection(props: {
         />
       ) : null}
       {state.enabled && state.policyAllowed ? (
-        <View className="px-4 pb-3">
-          <Text className="text-sm leading-normal text-foreground-muted">
+        <View className="gap-2 px-4 pb-3">
+          <Text selectable className="text-sm leading-normal text-foreground-muted">
             {mcpProblem ??
               (state.mcp && state.mcpIngress.mcpUrl !== null
                 ? gt`Public MCP URL: ${{ url: state.mcpIngress.mcpUrl }}`
                 : gt`Exposes a public HTTPS URL for external AI apps (such as Gemini Web or Claude Web). Off by default; forwards OAuth and MCP traffic over TLS without storing or logging requests or tokens.`)}
           </Text>
+          {state.mcp && state.mcpIngress.mcpUrl !== null ? (
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => {
+                const url = state.mcpIngress.mcpUrl;
+                if (url === null) return;
+                void tryCopyTextWithHaptic(url, { target: "MCP URL" }).then((copied) => {
+                  if (copied) setCopiedMcpUrl(url);
+                });
+              }}
+              className="min-h-9 self-start justify-center rounded-lg border border-border px-3"
+            >
+              <Text className="text-xs font-t3-medium text-foreground">
+                {copiedMcpUrl === state.mcpIngress.mcpUrl ? gt`Copied MCP URL` : gt`Copy MCP URL`}
+              </Text>
+            </Pressable>
+          ) : null}
         </View>
       ) : null}
       {state.reachableWhenNetworkAccessOff && !props.networkAccessEnabled ? (

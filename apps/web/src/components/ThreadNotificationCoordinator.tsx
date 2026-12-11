@@ -184,14 +184,20 @@ export function startThreadNotifications(
               : status === "request"
                 ? m(msg("Guest request"))
                 : m(msg("Input needed"));
+    const threadRef = { environmentId, threadId: thread.id };
+    const viewingActiveThread =
+      document.visibilityState === "visible" &&
+      document.hasFocus() &&
+      active.environmentId === environmentId &&
+      active.threadId === thread.id &&
+      !isThreadPoppedOut(threadRef);
+    // A thread watched in its own focused window or actively open in the main window needs no alert.
+    if (isThreadPopoutFocused(threadRef) || viewingActiveThread) return;
     if (hasNotificationSound(mode)) {
       void playNotificationSound(kind, () =>
         hasNotificationSound(getClientSettings().notificationMode),
       );
     }
-    const threadRef = { environmentId, threadId: thread.id };
-    // A thread watched in its own focused window needs no toast or OS notification.
-    if (isThreadPopoutFocused(threadRef)) return;
     if (
       inAppNotificationsEnabled &&
       document.visibilityState === "visible" &&

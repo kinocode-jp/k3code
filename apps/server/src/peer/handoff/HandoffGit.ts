@@ -1,6 +1,6 @@
 import {
   MAX_HANDOFF_SUBAGENT_BRANCHES,
-  T3_PROJECT_FILE_NAME,
+  PROJECT_FILE_NAMES,
   VcsProcessTimeoutError,
   type WorktreeSubmodules,
 } from "@t3tools/contracts";
@@ -1558,16 +1558,17 @@ const make = Effect.gen(function* () {
         savedSetting != null
           ? null
           : // Read repoRoot's own HEAD so incoming bundle content cannot override destination policy.
-            yield* git(repoRoot, ["show", `HEAD:${T3_PROJECT_FILE_NAME}`], {
-              allowNonZeroExit: true,
-            }).pipe(
-              Effect.map((result) =>
-                result.exitCode === 0 && !result.stdoutTruncated
-                  ? parseT3ProjectFile(result.stdout)
-                  : null,
-              ),
-              Effect.orElseSucceed(() => null),
-            );
+            yield* Effect.gen(function* () {
+              for (const fileName of PROJECT_FILE_NAMES) {
+                const result = yield* git(repoRoot, ["show", `HEAD:${fileName}`], {
+                  allowNonZeroExit: true,
+                }).pipe(Effect.orElseSucceed(() => null));
+                if (result !== null && result.exitCode === 0) {
+                  return result.stdoutTruncated ? null : parseT3ProjectFile(result.stdout);
+                }
+              }
+              return null;
+            });
       return resolveProjectFileBackedSetting(
         "worktreeSubmodules",
         savedSetting ?? null,

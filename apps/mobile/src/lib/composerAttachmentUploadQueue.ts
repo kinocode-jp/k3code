@@ -96,6 +96,24 @@ export function composerAttachmentUploadBlockReason(
   return null;
 }
 
+export function composerAttachmentUploadFailureReason(input: {
+  readonly environmentId: EnvironmentId;
+  readonly attachments: ReadonlyArray<DraftComposerAttachment>;
+  readonly connected: boolean;
+  readonly serverConfig: UploadServerConfig | null;
+  readonly states: Readonly<Record<string, ComposerAttachmentUploadState>>;
+}): string | null {
+  if (!input.connected) return null;
+  for (const attachment of input.attachments) {
+    if (!canUploadComposerAttachment(attachment, input.serverConfig)) continue;
+    const state = input.states[composerAttachmentUploadKey(input.environmentId, attachment.id)];
+    if (state?.status === "failed" && state.reason.trim().length > 0) {
+      return state.reason.trim();
+    }
+  }
+  return null;
+}
+
 export function composerAttachmentsStillUploading(input: {
   readonly environmentId: EnvironmentId;
   readonly attachments: ReadonlyArray<DraftComposerAttachment>;

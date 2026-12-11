@@ -143,6 +143,22 @@ export function composerAttachmentInlineUri(
 const OWNED_PASTED_IMAGE_DIRECTORY = "t3-composer-paste";
 const ATTACHMENT_COPY_CHUNK_BYTES = 64 * 1024;
 
+const MAX_COMPOSER_ATTACHMENT_NAME_LENGTH = 255;
+
+/** Keeps attachment names within the server's 255-character limit while preserving the extension. */
+export function clampComposerAttachmentName(name: string, fallback = "file"): string {
+  const trimmed = name.trim();
+  if (trimmed.length === 0) return fallback;
+  if (trimmed.length <= MAX_COMPOSER_ATTACHMENT_NAME_LENGTH) return trimmed;
+  const lastDot = trimmed.lastIndexOf(".");
+  if (lastDot > 0 && trimmed.length - lastDot <= 16) {
+    const ext = trimmed.slice(lastDot);
+    const stemBudget = MAX_COMPOSER_ATTACHMENT_NAME_LENGTH - ext.length;
+    return `${trimmed.slice(0, stemBudget)}${ext}`;
+  }
+  return trimmed.slice(0, MAX_COMPOSER_ATTACHMENT_NAME_LENGTH);
+}
+
 // Android's java.net.URI rejects characters expo-file-system leaves unencoded, such as `[` and `]`.
 function safeComposerAttachmentName(name: string): string {
   return name.replace(/[^\w. -]/g, "-") || "file";
@@ -304,7 +320,7 @@ export async function createComposerFileAttachment(input: {
     return {
       id: uuidv4(),
       type: "file",
-      name: input.name,
+      name: clampComposerAttachmentName(input.name),
       mimeType: input.mimeType,
       sizeBytes,
       fileUri,
@@ -569,7 +585,10 @@ export async function pickComposerMedia(input: {
         attachments.push(
           await createComposerFileAttachment({
             uri: asset.uri,
-            name: asset.fileName?.trim() || file.name || "video",
+            name: clampComposerAttachmentName(
+              asset.fileName?.trim() || file.name || "video",
+              "video",
+            ),
             mimeType: mimeType || file.type || "application/octet-stream",
             sizeBytes: asset.fileSize ?? null,
             maxBytes: clampFileAttachmentUploadBytes(input.maxVideoBytes),
@@ -587,7 +606,7 @@ export async function pickComposerMedia(input: {
       continue;
     }
 
-    const name = asset.fileName?.trim() || "image";
+    const name = clampComposerAttachmentName(asset.fileName?.trim() || "image", "image");
     // Android content streams can exceed their reported size; measure the file before loading bytes into JS.
     let sourceBytes: number | null = null;
     try {
@@ -755,11 +774,14 @@ export async function convertPastedImagesToAttachments(input: {
         continue;
       }
       const extension = mimeType.split("/")[1] ?? "png";
-      const name = originalName
-        ? mimeType === sourceMimeType
-          ? originalName
-          : `${originalName.replace(/\.[^.]+$/, "")}.${extension}`
-        : `pasted-image.${extension}`;
+      const name = clampComposerAttachmentName(
+        originalName
+          ? mimeType === sourceMimeType
+            ? originalName
+            : `${originalName.replace(/\.[^.]+$/, "")}.${extension}`
+          : `pasted-image.${extension}`,
+        `pasted-image.${extension}`,
+      );
       const { CryptoDigestAlgorithm, digestStringAsync } = await import("expo-crypto");
       const contentDigest = await digestStringAsync(CryptoDigestAlgorithm.SHA256, base64);
       const fileUri = await persistComposerAttachmentFile(
