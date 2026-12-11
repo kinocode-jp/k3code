@@ -320,14 +320,62 @@ object RelayNotify {
     }
   }
 
+  private fun resolveTitleAndSubText(opened: Opened?): Pair<String, String?> {
+    val hasTitle = !opened?.title.isNullOrBlank()
+    val hasHost = !opened?.hostLabel.isNullOrBlank()
+    val title = opened?.title?.takeIf { it.isNotBlank() } ?: opened?.hostLabel ?: "K3 Code"
+    val subText = if (hasTitle && hasHost) opened?.hostLabel else null
+    return title to subText
+  }
+
+  private fun buildContentIntent(
+    context: Context,
+    scheme: String,
+    path: String,
+    id: Int
+  ): PendingIntent? {
+    val intent = context.packageManager.getLaunchIntentForPackage(context.packageName)
+      ?.setAction(Intent.ACTION_VIEW)?.setData(Uri.parse("$scheme:/$path"))
+      ?.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+      ?: return null
+    return PendingIntent.getActivity(
+      context,
+      id,
+      intent,
+      PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+    )
+  }
+
+  private fun maybeAddInlineReply(
+    builder: NotificationCompat.Builder,
+    context: Context,
+    opened: Opened?,
+    id: Int
+  ) {
+    val threadId = opened?.threadId ?: return
+    if (opened.kind != "input" && opened.kind != "completed") return
+    builder.addAction(
+      AgentNotifications.buildInlineReplyAction(
+        context = context,
+        environmentId = opened.environmentId,
+        threadId = threadId,
+        requestId = opened.requestId,
+        questionId = opened.questionId,
+        notificationTag = TAG,
+        notificationId = id
+      )
+    )
+  }
+
   private fun post(context: Context, scheme: String, opened: Opened?) {
-    val path = if (opened?.threadId != null) {
-      "/threads/${Uri.encode(opened.environmentId)}/${Uri.encode(opened.threadId)}"
+    val threadId = opened?.threadId
+    val path = if (threadId != null) {
+      "/threads/${Uri.encode(opened.environmentId)}/${Uri.encode(threadId)}"
     } else {
       "/"
     }
     // Suppress notifications for the thread currently open on screen in foreground.
-    if (opened?.threadId != null && AgentNotifications.isThreadOnScreen(path)) {
+    if (threadId != null && AgentNotifications.isThreadOnScreen(path)) {
       return
     }
     val manager = context.getSystemService(NotificationManager::class.java)
@@ -337,20 +385,12 @@ object RelayNotify {
       )
     }
     val statusText = RelayNotifyText.body(opened?.kind ?: "")
-    val title = opened?.title?.takeIf { it.isNotBlank() } ?: opened?.hostLabel ?: "K3 Code"
-    val subText = if (!opened?.title.isNullOrBlank() && !opened?.hostLabel.isNullOrBlank()) {
-      opened?.hostLabel
-    } else {
-      null
-    }
+    val (title, subText) = resolveTitleAndSubText(opened)
     val detailText = opened?.text?.takeIf { it.isNotBlank() }
     val body = if (detailText != null) "$statusText\n$detailText" else statusText
     // 開けない封筒には作業状況も混ざるので、汎用の通知は 1 枚だけにして、出ている間は鳴らさない
     // （最初の 1 枚と、閉じたあとの次の 1 枚は鳴る）。
     val id = opened?.id?.hashCode() ?: GENERIC_ID
-    val intent = context.packageManager.getLaunchIntentForPackage(context.packageName)
-      ?.setAction(Intent.ACTION_VIEW)?.setData(Uri.parse("$scheme:/$path"))
-      ?.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
     val builder = NotificationCompat.Builder(context, CHANNEL)
       .setSmallIcon(R.drawable.agent_activity_mark)
       .setContentTitle(title)
@@ -363,33 +403,8 @@ object RelayNotify {
     if (subText != null) {
       builder.setSubText(subText)
     }
-    if (intent != null) {
-      builder.setContentIntent(
-        PendingIntent.getActivity(
-          context,
-          id,
-          intent,
-          PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-      )
-    }
-    if (
-      opened != null &&
-      opened.threadId != null &&
-      (opened.kind == "input" || opened.kind == "completed")
-    ) {
-      builder.addAction(
-        AgentNotifications.buildInlineReplyAction(
-          context = context,
-          environmentId = opened.environmentId,
-          threadId = opened.threadId,
-          requestId = opened.requestId,
-          questionId = opened.questionId,
-          notificationTag = TAG,
-          notificationId = id
-        )
-      )
-    }
+    buildContentIntent(context, scheme, path, id)?.let(builder::setContentIntent)
+    maybeAddInlineReply(builder, context, opened, id)
     manager.notify(TAG, id, builder.build())
   }
 

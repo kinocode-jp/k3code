@@ -261,30 +261,41 @@ object AgentNotifications {
     // While the JS runtime is stopped in the background, replace the notification silently
     // so the user knows the reply is queued and can tap once to open and flush it.
     if (notificationTag != null) {
-      val scheme = context.getSharedPreferences(STORE, Context.MODE_PRIVATE)
-        .getString("scheme", null)
-        ?: context.getSharedPreferences("k3relay-notify", Context.MODE_PRIVATE)
-          .getString("scheme", "k3code")
-        ?: "k3code"
-      val path = "/threads/${Uri.encode(environmentId)}/${Uri.encode(threadId)}"
-      val isJa = java.util.Locale.getDefault().language == "ja"
-      val pendingTitle = if (isJa) "返信を送信待ち" else "Reply queued"
-      val pendingBody = if (isJa) {
-        "タップしてアプリを開くと送信されます: $text"
-      } else {
-        "Tap to open and send: $text"
-      }
-      val pendingNotification = base(context, ALERT_CHANNEL)
-        .setContentTitle(pendingTitle)
-        .setContentText(pendingBody)
-        .setSilent(true)
-        .setAutoCancel(true)
-        .setContentIntent(
-          contentIntent(context, scheme, path, "$notificationTag:$notificationId".hashCode()),
-        )
-        .build()
-      manager(context).notify(notificationTag, notificationId, pendingNotification)
+      showQueuedReplyNotification(context, environmentId, threadId, text, notificationTag, notificationId)
     }
+  }
+
+  private fun showQueuedReplyNotification(
+    context: Context,
+    environmentId: String,
+    threadId: String,
+    text: String,
+    notificationTag: String,
+    notificationId: Int
+  ) {
+    val scheme = context.getSharedPreferences(STORE, Context.MODE_PRIVATE)
+      .getString("scheme", null)
+      ?: context.getSharedPreferences("k3relay-notify", Context.MODE_PRIVATE)
+        .getString("scheme", "k3code")
+      ?: "k3code"
+    val path = "/threads/${Uri.encode(environmentId)}/${Uri.encode(threadId)}"
+    val isJa = java.util.Locale.getDefault().language == "ja"
+    val pendingTitle = if (isJa) "返信を送信待ち" else "Reply queued"
+    val pendingBody = if (isJa) {
+      "タップしてアプリを開くと送信されます: $text"
+    } else {
+      "Tap to open and send: $text"
+    }
+    val pendingNotification = base(context, ALERT_CHANNEL)
+      .setContentTitle(pendingTitle)
+      .setContentText(pendingBody)
+      .setSilent(true)
+      .setAutoCancel(true)
+      .setContentIntent(
+        contentIntent(context, scheme, path, "$notificationTag:$notificationId".hashCode()),
+      )
+      .build()
+    manager(context).notify(notificationTag, notificationId, pendingNotification)
   }
 
   @Synchronized
