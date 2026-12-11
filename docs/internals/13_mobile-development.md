@@ -19,6 +19,25 @@
   reaches a server on the host at `http://10.0.2.2:<port>`. `vp run scenarios:android` runs
   scenarios on that emulator; see [Scenarios](./15_testing.md#scenarios).
 
+## K3: スマホでの確認は Metro だけで行う
+
+スマホのアプリの確認は、すでに入っている開発版（K3 Code Dev、`jp.kinocode.k3code.dev`）に、開発機の
+Metro から画面のコードを配って行う。確認のために APK は作らない（release ビルドは 50 分近くかかり、
+開発機のメモリも圧迫する）。ネイティブの変更（`apps/mobile/modules/`、`app.config.ts` のプラグインなど）が
+あって作り直しが必要なときは、先に相談する。
+
+- **つながり方。** スマホ → Tailscale serve の `https://<tailnet-host>:8081` → 中継 `127.0.0.1:18081` →
+  Metro `127.0.0.1:8082`。中継は、bundle の要求の `Accept` から `multipart/mixed` を外し、gzip した 1 本の JS
+  （約 10 MB）で返させる。そのままだと 50 MB の multipart になり、5G や Tailscale 越しでは止まる。中継の
+  スクリプトはリポジトリに入れていない（開発機の手元にある）。
+- **Metro の起動。** `apps/mobile` で
+  `APP_VARIANT=development EXPO_PACKAGER_PROXY_URL=https://<tailnet-host>:8081 vp exec expo start --dev-client --scheme k3code-dev --lan --port 8082`。
+  `curl http://127.0.0.1:8082/status` が `packager-status:running` を返せば動いている。
+- **更新。** スマホで 3 本指で長押しして、開発用メニューの「Reload」を押す。
+- **落ちる罠。** Metro は `apps/mobile/android` も見張っている。Metro を動かしたまま `android/app/build` を
+  移したり消したりすると、`TreeFS: Failed to make parent directory entry` で落ちる。落ちていると Reload
+  しても古いままなので、ビルドの成果物を動かしたあとは Metro が生きているかを確かめる。
+
 ## Measuring renders
 
 [`render-counter.ts`](../../apps/mobile/src/features/development/render-counter.ts) loads only when
