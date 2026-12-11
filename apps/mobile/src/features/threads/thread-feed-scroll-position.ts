@@ -14,6 +14,32 @@ export function resolveThreadWorkGroupInitialScroll(
   return index >= 0 && position ? { index, viewOffset: -position.offsetWithinRow } : undefined;
 }
 
+/**
+ * The first row the user has not seen: created after the visit watermark the thread opened with.
+ * This device's own unsent rows and the live thinking row are not news.
+ */
+export function resolveThreadFeedUnreadRowId(
+  rows: ReadonlyArray<{
+    readonly id: string;
+    readonly type: string;
+    readonly createdAt: string;
+    readonly pendingMessage?: unknown;
+  }>,
+  lastVisitedAt: string | null | undefined,
+): string | null {
+  const visitedAtMs = lastVisitedAt ? Date.parse(lastVisitedAt) : NaN;
+  if (Number.isNaN(visitedAtMs)) return null;
+  const row = rows.find(
+    (candidate) =>
+      candidate.type !== "guest-pending" &&
+      candidate.type !== "pending-fold" &&
+      candidate.type !== "thinking" &&
+      candidate.pendingMessage === undefined &&
+      Date.parse(candidate.createdAt) > visitedAtMs,
+  );
+  return row?.id ?? null;
+}
+
 export function resolveThreadFeedSubmissionAnchor<AnchorId>(input: {
   readonly currentAnchorMessageId: AnchorId | null;
   readonly submittedMessageId: AnchorId;

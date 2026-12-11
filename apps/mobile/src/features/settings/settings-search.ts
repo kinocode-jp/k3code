@@ -209,6 +209,15 @@ const SETTINGS_SEARCH_TERMS = {
     msg({ context: "settings search keyword" })`submodules`,
     msg({ context: "settings search keyword" })`start from remote`,
   ],
+  SettingsExternalMcp: [
+    "mcp",
+    "gemini",
+    "claude",
+    "chatgpt",
+    msg({ context: "settings search keyword" })`external app`,
+    msg({ context: "settings search keyword" })`connect`,
+    msg({ context: "settings search keyword" })`public mcp url`,
+  ],
   SettingsLabs: [
     msg({ context: "settings search keyword" })`beta`,
     msg({ context: "settings search keyword" })`boring sidebar`,

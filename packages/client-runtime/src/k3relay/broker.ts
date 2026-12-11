@@ -9,9 +9,11 @@ import {
   parseGrant,
 } from "@t3tools/shared/relay";
 import type { E2eeDeviceSigner } from "@t3tools/shared/socketE2ee";
+import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 
@@ -40,7 +42,7 @@ import {
 } from "./notify.ts";
 import { k3relayConnectionError } from "./failure.ts";
 import { authorizeWithReissue, reissueK3RelaySession } from "./reissue.ts";
-import { K3RelayTunnels } from "./tunnels.ts";
+import { K3RelayPreferFreshTunnel, K3RelayTunnels } from "./tunnels.ts";
 import { fetchK3RelayHostPresence } from "./status.ts";
 import type { K3RelayTunnelInput } from "./tunnel.ts";
 
@@ -109,7 +111,12 @@ export const renewK3RelayGrant = Effect.fn("K3Relay.renewGrant")(function* (inpu
         signal,
       }),
     catch: () => "unreachable" as const,
-  });
+  }).pipe(
+    Effect.timeoutOrElse({
+      duration: "8 seconds",
+      orElse: () => Effect.fail("unreachable" as const),
+    }),
+  );
   if (response.status !== 200) return Option.none<DevicePairingRecord>();
   const body: unknown = yield* Effect.tryPromise({
     try: () => response.json(),
@@ -200,8 +207,9 @@ export const makeK3RelayBroker = Effect.fn("clientRuntime.connection.broker.make
       const input = yield* k3relayTunnelInput(profile).pipe(
         Option.isSome(keys) ? Effect.provideService(DeviceKeyStore, keys.value) : (e) => e,
       );
+      const preferFresh = yield* K3RelayPreferFreshTunnel;
       const tunnel = yield* tunnels.value
-        .acquire(target.connectionId, input)
+        .acquire(target.connectionId, input, preferFresh ? { fresh: true } : undefined)
         .pipe(
           Effect.catch((error) =>
             refineWithPresence(error.reason, input).pipe(
@@ -209,84 +217,117 @@ export const makeK3RelayBroker = Effect.fn("clientRuntime.connection.broker.make
             ),
           ),
         );
-      const credentialId = credentialConnectionId(target.connectionId);
-      const authorized = yield* authorizeWithReissue({
-        authorize: remote
-          .authorizeDirectDpop({
-            expectedEnvironmentId: target.environmentId,
-            connectionId: credentialId,
-            httpBaseUrl: K3_RELAY_PROVISIONAL_ORIGIN,
-            wsBaseUrl: K3RELAY_VIRTUAL_WS_ORIGIN,
-          })
-          .pipe(overTransport(tunnel.transport)),
-        // A lapsed session renews through the device's own credential, not a new pairing.
-        reissue: reissueK3RelaySession(tunnel.transport).pipe(
-          Effect.flatMap((credential) => credentials.put(credentialId, credential)),
-          Effect.tapError((error) =>
-            Effect.logWarning("Could not renew the relay session.", { error }),
-          ),
-        ),
-      });
-      if (Option.isSome(notificationSource) && Option.isSome(notificationKeys)) {
-        const sync = syncK3RelayNotifications({
-          tunnel: input,
-          transport: tunnel.transport,
-          environmentId: profile.environmentId,
-          hostLabel: profile.label,
-          source: notificationSource.value,
-          keys: notificationKeys.value,
-          currentGrant: profiles.get(target.connectionId).pipe(
-            Effect.map((stored) =>
-              Option.isSome(stored) &&
-              isK3RelayProfile(stored.value) &&
-              stored.value.hostId === input.hostId
-                ? (parseGrant(stored.value.grant) ?? input.grant)
-                : input.grant,
+      const closeTunnel = tunnel.transport.close ?? Effect.void;
+      const isStandby = preferFresh || tunnel.transport.adopt !== undefined;
+      return yield* Effect.gen(function* () {
+        const credentialId = credentialConnectionId(target.connectionId);
+        const authorized = yield* authorizeWithReissue({
+          authorize: remote
+            .authorizeDirectDpop({
+              expectedEnvironmentId: target.environmentId,
+              connectionId: credentialId,
+              httpBaseUrl: K3_RELAY_PROVISIONAL_ORIGIN,
+              wsBaseUrl: K3RELAY_VIRTUAL_WS_ORIGIN,
+            })
+            .pipe(overTransport(tunnel.transport)),
+          // A lapsed session renews through the device's own credential, not a new pairing.
+          reissue: reissueK3RelaySession(tunnel.transport).pipe(
+            Effect.flatMap((credential) => credentials.put(credentialId, credential)),
+            Effect.tapError((error) =>
+              Effect.logWarning("Could not renew the relay session.", { error }),
             ),
-            Effect.orElseSucceed(() => input.grant),
           ),
-        }).pipe(
-          Effect.catch((error) =>
-            Effect.logDebug("Relay notifications not synced.", {
-              reason: error._tag === "K3RelayNotifyError" ? error.reason : "timeout",
-            }),
-          ),
-          Effect.provide(SecureRandom.layerWebCrypto),
-        );
-        const withdraw = withdrawK3RelayNotifications({
-          tunnel: input,
-          transport: tunnel.transport,
-        }).pipe(Effect.provide(SecureRandom.layerWebCrypto));
-        const serial = yield* rememberK3RelayNotificationSync(target.connectionId, sync, withdraw);
-        // In the background: a slow or older host must not hold up the connection.
-        yield* Effect.forkDetach(serial);
-      }
-      const renewed = yield* renewK3RelayGrant({
-        record: pairingRecordOf(profile, input.grant),
-        signer: input.signer,
-        transport: tunnel.transport,
-      }).pipe(Effect.orElseSucceed(Option.none));
-      if (Option.isNone(renewed)) {
-        return { ...authorized, target, transport: tunnel.transport } satisfies PreparedConnection;
-      }
-      const renewedProfile = new K3RelayConnectionProfile({
-        ...profile,
-        grant: renewed.value.grant,
-      });
-      yield* profiles
-        .put(renewedProfile)
-        .pipe(
-          Effect.catch((error) =>
-            Effect.logWarning("Could not save the renewed relay pass.", { error }),
-          ),
-        );
-      // The registry adopts it too, so the next attempt presents the renewed grant.
-      return {
-        ...authorized,
-        target,
-        transport: tunnel.transport,
-        renewedK3RelayProfile: renewedProfile,
-      } satisfies PreparedConnection;
+        });
+        const startNotificationSync =
+          Option.isSome(notificationSource) && Option.isSome(notificationKeys)
+            ? Effect.gen(function* () {
+                const sync = syncK3RelayNotifications({
+                  tunnel: input,
+                  transport: tunnel.transport,
+                  environmentId: profile.environmentId,
+                  hostLabel: profile.label,
+                  source: notificationSource.value,
+                  keys: notificationKeys.value,
+                  currentGrant: profiles.get(target.connectionId).pipe(
+                    Effect.map((stored) =>
+                      Option.isSome(stored) &&
+                      isK3RelayProfile(stored.value) &&
+                      stored.value.hostId === input.hostId
+                        ? (parseGrant(stored.value.grant) ?? input.grant)
+                        : input.grant,
+                    ),
+                    Effect.orElseSucceed(() => input.grant),
+                  ),
+                }).pipe(
+                  Effect.catch((error) =>
+                    Effect.logDebug("Relay notifications not synced.", {
+                      reason: error._tag === "K3RelayNotifyError" ? error.reason : "timeout",
+                    }),
+                  ),
+                  Effect.provide(SecureRandom.layerWebCrypto),
+                );
+                const withdraw = withdrawK3RelayNotifications({
+                  tunnel: input,
+                  transport: tunnel.transport,
+                }).pipe(Effect.provide(SecureRandom.layerWebCrypto));
+                const serial = yield* rememberK3RelayNotificationSync(
+                  target.connectionId,
+                  sync,
+                  withdraw,
+                );
+                // In the background: a slow or older host must not hold up the connection.
+                yield* Effect.forkDetach(serial);
+              })
+            : undefined;
+        // A standby tunnel must not overwrite `liveSyncs` until it replaces the active tunnel.
+        if (!isStandby && startNotificationSync !== undefined) {
+          yield* startNotificationSync;
+        }
+        const transport: ConnectionTransport =
+          isStandby && startNotificationSync !== undefined && tunnel.transport.adopt !== undefined
+            ? {
+                ...tunnel.transport,
+                adopt: tunnel.transport.adopt.pipe(
+                  Effect.tap((adopted) => (adopted ? startNotificationSync : Effect.void)),
+                ),
+              }
+            : tunnel.transport;
+        const renewed = yield* renewK3RelayGrant({
+          record: pairingRecordOf(profile, input.grant),
+          signer: input.signer,
+          transport,
+        }).pipe(Effect.orElseSucceed(Option.none));
+        if (Option.isNone(renewed)) {
+          return { ...authorized, target, transport } satisfies PreparedConnection;
+        }
+        const renewedProfile = new K3RelayConnectionProfile({
+          ...profile,
+          grant: renewed.value.grant,
+        });
+        yield* profiles
+          .put(renewedProfile)
+          .pipe(
+            Effect.catch((error) =>
+              Effect.logWarning("Could not save the renewed relay pass.", { error }),
+            ),
+          );
+        // The registry adopts it too, so the next attempt presents the renewed grant.
+        return {
+          ...authorized,
+          target,
+          transport,
+          renewedK3RelayProfile: renewedProfile,
+        } satisfies PreparedConnection;
+      }).pipe(
+        Effect.onExit((exit) => {
+          if (Exit.isSuccess(exit)) return Effect.void;
+          if (isStandby) return closeTunnel;
+          const error = Cause.findErrorOption(exit.cause);
+          return Option.exists(error, (failure) => failure._tag === "ConnectionTransientError")
+            ? closeTunnel
+            : Effect.void;
+        }),
+      );
     });
   },
 );

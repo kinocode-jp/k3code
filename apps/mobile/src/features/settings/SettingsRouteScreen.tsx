@@ -266,6 +266,7 @@ function useSettingsIndexSections(): {
           serverPage("SettingsProviderAccounts", "person.crop.circle", gt`Providers`),
           serverPage("SettingsThreads", "text.bubble", gt`Threads`),
           serverPage("SettingsBots", "robot", gt`Bots`),
+          serverPage("SettingsExternalMcp", "server.rack", gt`Use in another app (MCP)`),
           page("SettingsScheduledTasks", "clock", gt`Scheduled tasks`),
         ],
       },

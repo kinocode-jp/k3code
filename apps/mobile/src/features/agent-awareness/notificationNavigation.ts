@@ -2,10 +2,23 @@ import * as Notifications from "expo-notifications";
 
 import { whenRootNavigationReady } from "../../lib/rootNavigation";
 import { consumeAndroidLaunchIntent } from "../../native/androidLaunchIntent";
-import { setAndroidThreadOnScreen } from "./androidNotifications";
+import {
+  consumePendingAndroidNotificationReplies,
+  setAndroidThreadOnScreen,
+  subscribeAndroidNotificationReplies,
+} from "./androidNotifications";
 import { openK3RelayNotificationData } from "./k3relayNotifications";
 import { foregroundNotificationBehavior } from "./foregroundNotificationBehavior";
-import { routeAgentNotificationResponseOnce, threadDeepLinkOnScreen } from "./notificationPayload";
+import {
+  extractAgentNotificationDeepLink,
+  routeAgentNotificationResponseOnce,
+  threadDeepLinkOnScreen,
+} from "./notificationPayload";
+import {
+  AGENT_REPLY_ACTION_ID,
+  registerAgentNotificationCategories,
+  submitAgentNotificationReply,
+} from "./notificationReply";
 import { consumeLastAgentNotificationResponse } from "./notificationResponseConsumer";
 
 let deepLinkOnScreen: string | null = null;
@@ -18,19 +31,91 @@ export function setAgentNotificationPathname(pathname: string): void {
 
 /**
  * App-lifetime notification routing: foreground presentation suppresses the
- * thread already on screen, and taps (including the cold-start tap) open the
- * notification's deep link through `navigate`.
+ * thread already on screen, inline replies answer pending questions or send
+ * follow-ups directly, and taps open the notification's deep link through `navigate`.
  */
 export function installAgentNotificationNavigation(navigate: (href: string) => void): () => void {
   let disposed = false;
   const handledResponseIds = new Set<string>();
+  void registerAgentNotificationCategories();
+
   Notifications.setNotificationHandler({
-    handleNotification: (notification) =>
-      Promise.resolve(foregroundNotificationBehavior(notification, deepLinkOnScreen)),
+    handleNotification: async (notification) => {
+      const data = notification.request.content.data as Record<string, unknown> | null;
+      if (data && typeof data.k3 === "string" && typeof data.environmentId !== "string") {
+        // If the iOS extension could not open the envelope, decrypt in-app so foreground suppression still works.
+        const opened = await openK3RelayNotificationData(data).catch(() => null);
+        if (opened?.ok && opened.payload.thread !== undefined) {
+          const target = `/threads/${encodeURIComponent(opened.payload.env)}/${encodeURIComponent(opened.payload.thread)}`;
+          if (target === deepLinkOnScreen) {
+            return {
+              shouldShowBanner: false,
+              shouldShowList: false,
+              shouldPlaySound: false,
+              shouldSetBadge: false,
+            };
+          }
+        }
+      }
+      return foregroundNotificationBehavior(notification, deepLinkOnScreen);
+    },
   });
 
   const handleResponse = (response: Notifications.NotificationResponse): void => {
     const data = response.notification.request.content.data as Record<string, unknown> | null;
+    const inlineText =
+      response.actionIdentifier === AGENT_REPLY_ACTION_ID &&
+      typeof response.userText === "string" &&
+      response.userText.trim().length > 0
+        ? response.userText.trim()
+        : null;
+
+    if (inlineText !== null) {
+      const identifier = response.notification.request.identifier;
+      if (identifier && handledResponseIds.has(`reply:${identifier}`)) return;
+      if (identifier) handledResponseIds.add(`reply:${identifier}`);
+
+      if (data && typeof data.k3 === "string" && typeof data.environmentId !== "string") {
+        void openK3RelayNotificationData(data).then((opened) => {
+          if (opened?.ok && opened.payload.thread !== undefined) {
+            void submitAgentNotificationReply({
+              environmentId: opened.payload.env,
+              threadId: opened.payload.thread,
+              requestId: opened.payload.requestId,
+              questionId: opened.payload.questionId,
+              text: inlineText,
+            });
+          }
+        });
+        return;
+      }
+
+      const environmentId = typeof data?.environmentId === "string" ? data.environmentId : null;
+      const threadId = typeof data?.threadId === "string" ? data.threadId : null;
+      if (environmentId && threadId) {
+        void submitAgentNotificationReply({
+          environmentId,
+          threadId,
+          requestId: typeof data?.requestId === "string" ? data.requestId : undefined,
+          questionId: typeof data?.questionId === "string" ? data.questionId : undefined,
+          text: inlineText,
+        });
+        return;
+      }
+      const deepLink = extractAgentNotificationDeepLink(response);
+      if (deepLink) {
+        const parts = deepLink.split("/");
+        if (parts.length === 4 && parts[1] === "threads" && parts[2] && parts[3]) {
+          void submitAgentNotificationReply({
+            environmentId: decodeURIComponent(parts[2]),
+            threadId: decodeURIComponent(parts[3]),
+            text: inlineText,
+          });
+          return;
+        }
+      }
+    }
+
     if (data && typeof data.k3 === "string" && typeof data.environmentId !== "string") {
       // The extension could not open this K3 relay notification; the app opens it instead.
       void openK3RelayNotificationData(data).then((opened) => {
@@ -45,6 +130,17 @@ export function installAgentNotificationNavigation(navigate: (href: string) => v
     routeAgentNotificationResponseOnce({ handledResponseIds, response, navigate });
   };
   const subscription = Notifications.addNotificationResponseReceivedListener(handleResponse);
+
+  const flushAndroidReplies = () => {
+    for (const pending of consumePendingAndroidNotificationReplies()) {
+      void submitAgentNotificationReply(pending);
+    }
+  };
+  flushAndroidReplies();
+  const unsubscribeAndroidReplies = subscribeAndroidNotificationReplies((reply) => {
+    void submitAgentNotificationReply(reply);
+  });
+
   void consumeLastAgentNotificationResponse({
     getLastResponse: () => Notifications.getLastNotificationResponseAsync(),
     clearLastResponse: async () => {
@@ -64,6 +160,7 @@ export function installAgentNotificationNavigation(navigate: (href: string) => v
   return () => {
     disposed = true;
     subscription.remove();
+    unsubscribeAndroidReplies();
     Notifications.setNotificationHandler(null);
   };
 }

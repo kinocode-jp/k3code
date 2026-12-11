@@ -109,13 +109,23 @@ export function sanitizeApnsNotificationPayload(
   };
 }
 
+const GENERIC_ACTIVITY_DETAILS = new Set(["Review the completed task.", "The agent run failed."]);
+
 export function notificationForActivity(
-  row: RelayAgentActivityAggregateRow,
+  row: RelayAgentActivityAggregateRow & { readonly detail?: string | undefined },
 ): ApnsNotificationPayload {
   const activity = sanitizeAgentActivityAggregateRow(row);
+  const customDetail =
+    typeof row.detail === "string" &&
+    row.detail.trim().length > 0 &&
+    !GENERIC_ACTIVITY_DETAILS.has(row.detail.trim())
+      ? row.detail.trim()
+      : null;
   return sanitizeApnsNotificationPayload({
     title: activity.threadTitle,
-    body: `${activity.status}: ${activity.projectTitle}`,
+    body: customDetail
+      ? `${activity.status}: ${customDetail}`
+      : `${activity.status}: ${activity.projectTitle}`,
     environmentId: activity.environmentId,
     threadId: activity.threadId,
     deepLink: activity.deepLink,

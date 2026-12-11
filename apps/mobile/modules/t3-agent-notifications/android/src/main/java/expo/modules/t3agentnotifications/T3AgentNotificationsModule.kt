@@ -11,6 +11,18 @@ class T3AgentNotificationsModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("T3AgentNotifications")
 
+    Events("onNotificationReply")
+
+    OnStartObserving("onNotificationReply") {
+      AgentNotifications.setReplyListener { payload ->
+        sendEvent("onNotificationReply", payload)
+      }
+    }
+
+    OnStopObserving("onNotificationReply") {
+      AgentNotifications.setReplyListener(null)
+    }
+
     Function("configure") {
         deviceId: String,
         userId: String,
@@ -47,6 +59,10 @@ class T3AgentNotificationsModule : Module() {
 
     Function("setThreadOnScreen") { path: String? ->
       AgentNotifications.setThreadOnScreen(path)
+    }
+
+    Function("consumePendingNotificationReplies") {
+      appContext.reactContext?.let { AgentNotifications.consumePendingReplies(it) } ?: emptyList()
     }
 
     Function("openLiveUpdateSettings") {

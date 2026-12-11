@@ -1,6 +1,8 @@
 import { WS_METHODS } from "@t3tools/contracts";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Semaphore from "effect/Semaphore";
 import * as Socket from "effect/socket/Socket";
 
 // Old clients omit these; old servers ignore them.
@@ -64,14 +66,74 @@ export function splitSocketFrame(
 
 /** Server side: sends string frames longer than one part as consecutive parts. */
 export function splitLargeSocketFrames(socket: Socket.Socket): Socket.Socket {
+  // Multi-part frames must stay contiguous across async writers (mux backpressure, E2EE).
+  const writeLock = Semaphore.makeUnsafe(1);
+  let corrupted = false;
+  const corruptedError = () =>
+    new Socket.SocketError({
+      reason: new Socket.SocketWriteError({
+        cause: new Error("A multi-part socket frame stopped before its final part."),
+      }),
+    });
   const split = (chunk: string | Uint8Array): Arr.NonEmptyReadonlyArray<string | Uint8Array> =>
     typeof chunk === "string" ? splitSocketFrame(chunk) : [chunk];
+  const writeParts = (
+    writer: Socket.Writer,
+    parts: ReadonlyArray<string | Uint8Array>,
+  ): Effect.Effect<void, Socket.SocketError> =>
+    Effect.suspend(() => {
+      let partial = false;
+      return Effect.forEach(
+        parts,
+        (part) =>
+          Effect.suspend(() => {
+            const isPrefix = typeof part === "string" && part.startsWith(PART_PREFIX);
+            if (isPrefix) partial = true;
+            return writer.write(part).pipe(
+              Effect.tap(() =>
+                Effect.sync(() => {
+                  if (!isPrefix) partial = false;
+                }),
+              ),
+            );
+          }),
+        { discard: true },
+      ).pipe(
+        Effect.onExit((exit) => {
+          if (Exit.isSuccess(exit) || !partial) return Effect.void;
+          corrupted = true;
+          // Close instead of leaving a poisoned socket with dangling `pending` on the peer.
+          return writer
+            .write(new Socket.CloseEvent(1011, "Multi-part frame interrupted"))
+            .pipe(Effect.ignore);
+        }),
+      );
+    });
+  const runWrite = (
+    effect: Effect.Effect<void, Socket.SocketError>,
+  ): Effect.Effect<void, Socket.SocketError> =>
+    writeLock.withPermit(
+      Effect.suspend(() => (corrupted ? Effect.fail(corruptedError()) : effect)),
+    );
   return Socket.make({
     reader: socket.reader,
     writer: Effect.map(socket.writer, (writer) => ({
-      write: (chunk) =>
-        typeof chunk === "string" ? writer.writeAll(splitSocketFrame(chunk)) : writer.write(chunk),
-      writeAll: (chunks) => writer.writeAll(Arr.flatMap(chunks, split)),
+      write: (chunk) => {
+        if (Socket.isCloseEvent(chunk)) {
+          return writer.write(chunk);
+        }
+        if (typeof chunk === "string") {
+          const parts = splitSocketFrame(chunk);
+          return runWrite(parts.length === 1 ? writer.write(parts[0]) : writeParts(writer, parts));
+        }
+        return runWrite(writer.write(chunk));
+      },
+      writeAll: (chunks) => {
+        const parts = Arr.flatMap(chunks, split);
+        return runWrite(
+          parts.length > chunks.length ? writeParts(writer, parts) : writer.writeAll(parts),
+        );
+      },
     })),
   });
 }

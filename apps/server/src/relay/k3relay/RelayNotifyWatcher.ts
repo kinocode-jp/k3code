@@ -20,10 +20,16 @@ import {
   shouldPublishAgentAwarenessEvent,
   snoozedCompletion,
 } from "../AgentAwarenessRelay.ts";
+import {
+  extractNotificationContent,
+  isThreadStillWorkingForNotification,
+} from "../notificationContent.ts";
 import * as RelayNotifier from "./RelayNotifier.ts";
 
-/** A run can end moments before its continuation starts; a completion must hold this long. */
-const COMPLETION_CONFIRM_MS = 5_000;
+/** A run can end moments before its continuation or subagent wake starts; a completion must hold this long. */
+const COMPLETION_CONFIRM_MS = 10_000;
+/** Caps completion rechecks while streaming or non-evented background work settles. */
+const MAX_WORKING_RECHECKS = 12;
 
 type AlertKind = Exclude<NotifyKind, "test" | "device" | "activity">;
 
@@ -69,7 +75,10 @@ const make = Effect.gen(function* () {
     .getEnvironmentId;
   const startedAt = yield* Clock.currentTimeMillis;
   const alerted = new Map<ThreadId, string>();
-  const pendingCompletion = new Map<ThreadId, { readonly key: string; readonly due: number }>();
+  const pendingCompletion = new Map<
+    ThreadId,
+    { readonly key: string; readonly due: number; readonly rechecks: number }
+  >();
   let enqueue: (threadId: ThreadId) => Effect.Effect<void> = () => Effect.void;
 
   const evaluateUnsafe = Effect.fn("RelayNotifyWatcher.evaluate")(function* (threadId: ThreadId) {
@@ -104,7 +113,11 @@ const make = Effect.gen(function* () {
       const now = yield* Clock.currentTimeMillis;
       const pending = pendingCompletion.get(threadId);
       if (pending === undefined || pending.key !== key) {
-        pendingCompletion.set(threadId, { key, due: now + COMPLETION_CONFIRM_MS });
+        pendingCompletion.set(threadId, {
+          key,
+          due: now + COMPLETION_CONFIRM_MS,
+          rechecks: 0,
+        });
         yield* Effect.sleep(COMPLETION_CONFIRM_MS).pipe(
           Effect.andThen(Effect.suspend(() => enqueue(threadId))),
           Effect.forkDetach,
@@ -113,9 +126,46 @@ const make = Effect.gen(function* () {
       }
       if (now < pending.due) return;
     }
+    const projection =
+      typeof threads.getThreadProjection === "function"
+        ? yield* threads
+            .getThreadProjection(threadId)
+            .pipe(Effect.catchCause(() => Effect.succeed(null)))
+        : null;
+    if (kind === "completed" && isThreadStillWorkingForNotification(thread, projection)) {
+      // Queued follow-up, streaming output, monitor, or subagent work is still active.
+      // Schedule a bounded recheck so completion is never permanently dropped if only
+      // non-awareness events (e.g. message.updated streaming=false) finish the work.
+      const current = pendingCompletion.get(threadId);
+      const nextRechecks = (current?.rechecks ?? 0) + 1;
+      if (nextRechecks <= MAX_WORKING_RECHECKS) {
+        const now = yield* Clock.currentTimeMillis;
+        pendingCompletion.set(threadId, {
+          key,
+          due: now + COMPLETION_CONFIRM_MS,
+          rechecks: nextRechecks,
+        });
+        yield* Effect.sleep(COMPLETION_CONFIRM_MS).pipe(
+          Effect.andThen(Effect.suspend(() => enqueue(threadId))),
+          Effect.forkDetach,
+        );
+      } else {
+        pendingCompletion.delete(threadId);
+      }
+      return;
+    }
     pendingCompletion.delete(threadId);
     alerted.set(threadId, key);
-    yield* notifier.notify({ kind, threadId, projectId: thread.projectId });
+    const content = extractNotificationContent(kind, thread, projection);
+    yield* notifier.notify({
+      kind,
+      threadId,
+      projectId: thread.projectId,
+      ...(content.title === undefined ? {} : { title: content.title }),
+      ...(content.text === undefined ? {} : { text: content.text }),
+      ...(content.requestId === undefined ? {} : { requestId: content.requestId }),
+      ...(content.questionId === undefined ? {} : { questionId: content.questionId }),
+    });
   });
 
   const evaluate = (threadId: ThreadId) =>

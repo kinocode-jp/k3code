@@ -16,6 +16,7 @@ import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
+import * as Scope from "effect/Scope";
 import * as Socket from "effect/socket/Socket";
 import * as Stream from "effect/Stream";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
@@ -302,6 +303,73 @@ describe("K3 Relay tunnel", () => {
         }),
       );
       assert.strictEqual(response.status, 200);
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
+  it.live("closes an invalidated tunnel instance and adopts a fresh standby tunnel on demand", () =>
+    Effect.gen(function* () {
+      const relay = yield* startTestRelay;
+      const host = yield* startTestHost(relay, { handler: hostHandler });
+      const input = yield* tunnelInputFor(relay.relayUrl, host);
+      const tunnels = yield* K3RelayTunnels.make;
+
+      const first = yield* tunnels.acquire("k3relay:standby", input);
+      assert.isDefined(first.transport.close);
+      assert.isUndefined(first.transport.adopt);
+
+      // A fresh standby tunnel does not disturb the cached tunnel while racing a probe.
+      const standby = yield* tunnels.acquire("k3relay:standby", input, { fresh: true });
+      assert.notStrictEqual(standby, first);
+      assert.isDefined(standby.transport.close);
+      assert.isDefined(standby.transport.adopt);
+      assert.strictEqual(yield* tunnels.acquire("k3relay:standby", input), first);
+
+      // Closing a losing standby tunnel leaves the cached tunnel intact and makes adopt return false.
+      const discarded = yield* tunnels.acquire("k3relay:standby", input, { fresh: true });
+      yield* discarded.transport.close!;
+      yield* discarded.closed;
+      assert.isFalse(yield* discarded.transport.adopt!);
+      assert.strictEqual(yield* tunnels.acquire("k3relay:standby", input), first);
+
+      // Adopting the winning standby tunnel promotes it, strips `adopt`, and closes the old cached tunnel.
+      assert.isTrue(yield* standby.transport.adopt!);
+      yield* first.closed;
+      const promoted = yield* tunnels.acquire("k3relay:standby", input);
+      assert.strictEqual(promoted.mux, standby.mux);
+      assert.isUndefined(promoted.transport.adopt);
+
+      // Closing the stale `first` reference again never closes the newer adopted tunnel.
+      yield* first.transport.close!;
+      assert.strictEqual((yield* tunnels.acquire("k3relay:standby", input)).mux, standby.mux);
+
+      // `tunnels.close(connectionId)` closes both the cached tunnel and any standby tunnels.
+      const extraStandby = yield* tunnels.acquire("k3relay:standby", input, { fresh: true });
+      yield* tunnels.close("k3relay:standby");
+      yield* standby.closed;
+      yield* extraStandby.closed;
+
+      const replacement = yield* tunnels.acquire("k3relay:standby", input);
+      assert.notStrictEqual(replacement.mux, standby.mux);
+
+      // An unadopted standby tunnel tied to a caller scope closes automatically when that scope ends,
+      // while an adopted standby tunnel outlives its attempt scope.
+      const abortedScope = yield* Scope.make();
+      const abortedStandby = yield* tunnels
+        .acquire("k3relay:standby", input, { fresh: true })
+        .pipe(Scope.provide(abortedScope));
+      yield* Scope.close(abortedScope, Exit.void);
+      yield* abortedStandby.closed;
+
+      const adoptedScope = yield* Scope.make();
+      const adoptedStandby = yield* tunnels
+        .acquire("k3relay:standby", input, { fresh: true })
+        .pipe(Scope.provide(adoptedScope));
+      assert.isTrue(yield* adoptedStandby.transport.adopt!);
+      yield* Scope.close(adoptedScope, Exit.void);
+      assert.strictEqual(
+        (yield* tunnels.acquire("k3relay:standby", input)).mux,
+        adoptedStandby.mux,
+      );
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 });

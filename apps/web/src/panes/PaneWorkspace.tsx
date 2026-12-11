@@ -85,6 +85,18 @@ function startPaneHeaderDrag(
   const startY = event.clientY;
   let dragging = false;
   let cleanedUp = false;
+  // ドラッグ中はペインの文字が選択されないようにする（pointermove の preventDefault では止まらない）。
+  let previousUserSelect: string | null = null;
+  const lockTextSelection = () => {
+    previousUserSelect = document.body.style.userSelect;
+    document.body.style.userSelect = "none";
+    window.getSelection()?.removeAllRanges();
+  };
+  const unlockTextSelection = () => {
+    if (previousUserSelect === null) return;
+    document.body.style.userSelect = previousUserSelect;
+    previousUserSelect = null;
+  };
 
   const suppressNextClick = () => {
     const onClick = (clickEvent: MouseEvent) => {
@@ -100,6 +112,7 @@ function startPaneHeaderDrag(
   const cleanup = () => {
     if (cleanedUp) return;
     cleanedUp = true;
+    unlockTextSelection();
     window.removeEventListener("pointermove", onPointerMove, true);
     window.removeEventListener("pointerup", onPointerUp, true);
     window.removeEventListener("pointercancel", onPointerCancel, true);
@@ -122,6 +135,7 @@ function startPaneHeaderDrag(
     if (!dragging) {
       if (Math.hypot(dx, dy) < DRAG_ACTIVATION_DISTANCE_PX) return;
       dragging = true;
+      lockTextSelection();
     }
     moveEvent.preventDefault();
     updatePaneDrag({

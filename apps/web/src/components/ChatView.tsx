@@ -4923,6 +4923,19 @@ export default function ChatView(props: ChatViewProps) {
           {rightPanelContent}
         </ChatRightPanel>
       ) : null}
+      {isElectron && isMultiPane && isPaneTop && rightPanelControlsAtRoot && !embedded ? (
+        // 上段のペインで右パネルを開くと、右上のボタン群はタブバーやヘッダーの上に重なる。
+        // それらはウィンドウ移動領域で、DOM の後ろにあるほど優先されるため、ボタンが押せなくなる。
+        // 単一ペインでは画面右上に固定した span で穴を開けているので、ペインではペインの右上に開ける。
+        <span
+          aria-hidden
+          data-pane-titlebar-no-drag
+          className={cn(
+            "pointer-events-none absolute top-0 z-50 h-[var(--workspace-topbar-height)] w-48 [-webkit-app-region:no-drag]",
+            isPaneTopRight ? "right-[var(--workspace-controls-right)]" : "right-3",
+          )}
+        />
+      ) : null}
 
       <RevertConfirmHost
         threadKey={routeThreadKey}

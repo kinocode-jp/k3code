@@ -5,7 +5,12 @@ import { ThreadEnvMode, WorktreeSubmodules } from "./environment.ts";
 import { ProjectScriptIcon } from "./project.ts";
 import type { ProjectScopedServerSettingKey, ServerSettings } from "./settings.ts";
 
+export const K3_PROJECT_FILE_NAME = "k3.json";
+
 export const T3_PROJECT_FILE_NAME = "t3.json";
+
+/** Project config filenames in precedence order: `k3.json` first, then legacy `t3.json`. */
+export const PROJECT_FILE_NAMES = [K3_PROJECT_FILE_NAME, T3_PROJECT_FILE_NAME] as const;
 
 export const T3_PROJECT_FILE_SCHEMA_URL = "https://t3.codes/schema/t3.json";
 

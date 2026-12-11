@@ -43,9 +43,24 @@ final class NotificationService: UNNotificationServiceExtension {
       return
     }
     if let opened {
-      content.title = opened.hostLabel ?? "K3 Code"
-      content.body = K3RelayText.body(for: opened.kind)
+      let statusLine = K3RelayText.body(for: opened.kind)
+      if let title = opened.title, !title.isEmpty {
+        content.title = title
+        if let host = opened.hostLabel, !host.isEmpty {
+          content.subtitle = host
+        }
+      } else {
+        content.title = opened.hostLabel ?? "K3 Code"
+      }
+      if let text = opened.text, !text.isEmpty {
+        content.body = "\(statusLine)\n\(text)"
+      } else {
+        content.body = statusLine
+      }
       content.threadIdentifier = opened.threadId ?? opened.environmentId
+      if opened.threadId != nil && (opened.kind == "input" || opened.kind == "completed") {
+        content.categoryIdentifier = "agent_input_reply"
+      }
       var userInfo = request.content.userInfo
       userInfo.removeValue(forKey: "k3")
       userInfo["environmentId"] = opened.environmentId
@@ -53,6 +68,8 @@ final class NotificationService: UNNotificationServiceExtension {
       // expo-notifications reads a remote notification's data from "body".
       var data: [String: Any] = ["environmentId": opened.environmentId, "k3Kind": opened.kind]
       if let threadId = opened.threadId { data["threadId"] = threadId }
+      if let requestId = opened.requestId { data["requestId"] = requestId }
+      if let questionId = opened.questionId { data["questionId"] = questionId }
       userInfo["body"] = data
       content.userInfo = userInfo
     } else if request.content.userInfo["k3"] != nil {
@@ -107,6 +124,10 @@ struct K3RelayOpened: Equatable {
   let environmentId: String
   let threadId: String?
   let hostLabel: String?
+  let title: String?
+  let text: String?
+  let requestId: String?
+  let questionId: String?
   let sentAt: Double
   /** 種類 `activity` のときだけある。 */
   let activity: K3RelayActivity?
@@ -192,6 +213,10 @@ enum K3RelayEnvelope {
       environmentId: environmentId,
       threadId: payload["thread"] as? String,
       hostLabel: record.hostLabel,
+      title: payload["title"] as? String,
+      text: payload["text"] as? String,
+      requestId: payload["requestId"] as? String,
+      questionId: payload["questionId"] as? String,
       sentAt: ts,
       activity: activity
     ))

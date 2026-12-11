@@ -40,6 +40,8 @@
 
 ### 4. 未対応プロバイダ・直接 API 対応（`packages/provider-openai-compatible`）
 
+> 2026-12 に削除済み。API キーで使うサービスは「API サービスを追加」（裏で OpenCode 2 が動く）に一本化した。以下は当時の記録。
+
 - 新規組み込みドライバ `openai-compatible`（複数インスタンス対応）を実装し、`builtInDrivers.ts` / `managedProviders.ts` / `providerClients.ts` へ登録。
 - **内蔵プリセット**:
   - **Mistral AI** (`https://api.mistral.ai/v1`, `MISTRAL_API_KEY`, Devstral / Codestral / Mistral Large)

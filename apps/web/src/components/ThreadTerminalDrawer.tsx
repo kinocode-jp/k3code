@@ -762,16 +762,28 @@ function TerminalSessionViewport({
 
     const setup = async (): Promise<(() => void) | null> => {
       const setupFont = terminalFontRef.current;
+      // 画面部品は作られている途中（WASM の読み込み中）から、フォーカスの返答などを送ってくる。
+      // 受け取る関数（sendTerminalInput など）はこの後で定義されるので、準備が終わるまでは捨てる。
+      // 捨てないと「Cannot access 'sendTerminalInput' before initialization」で落ちる。
+      let inputReady = false;
       const terminalOptions = withLiveVisibility(visibleRef, {
         theme: terminalThemeFromApp(mount),
         font: terminalFontOptions(setupFont.family, setupFont.size),
-        onData: (data) => handleData(data),
-        onBinary: (data) => void sendTerminalInput(data, m(msg("Terminal write failed")), "binary"),
-        onReply: (data) => void sendTerminalInput(data, m(msg("Terminal write failed")), "reply"),
+        onData: (data) => {
+          if (inputReady) handleData(data);
+        },
+        onBinary: (data) => {
+          if (inputReady) void sendTerminalInput(data, m(msg("Terminal write failed")), "binary");
+        },
+        onReply: (data) => {
+          if (inputReady) void sendTerminalInput(data, m(msg("Terminal write failed")), "reply");
+        },
         onResize: (cols, rows) => void resizeTerminal(cols, rows),
         onSelectionChange: () => {},
-        beforeKey: (event) => handleBeforeKey(event),
-        onLinkActivate: (text, event) => handleLinkActivate(text, event),
+        beforeKey: (event) => inputReady && handleBeforeKey(event),
+        onLinkActivate: (text, event) => {
+          if (inputReady) handleLinkActivate(text, event);
+        },
         canActivateLink: (text) => canActivateTerminalLink(text),
         validateLink: (text) => validateTerminalLink(text),
         linkFolder: cwd,
@@ -1261,6 +1273,7 @@ function TerminalSessionViewport({
       }, 30);
       setupCleanups.push(() => window.clearTimeout(fitTimer));
 
+      inputReady = true;
       const cleanups = setupCleanups;
       setupCleanups = [];
       setupTerminal = null;

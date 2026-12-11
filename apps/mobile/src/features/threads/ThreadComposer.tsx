@@ -37,6 +37,7 @@ import { filePreviewGallery } from "../../lib/filePreviewGallery";
 import { FilePreviewModal, type FilePreviewSource } from "../../components/ui/FilePreviewModal";
 import {
   composerAttachmentUploadBlockReason,
+  composerAttachmentUploadFailureReason,
   composerAttachmentsStillUploading,
   composerAttachmentUploadsAtom,
 } from "../../state/composer-attachment-uploads";
@@ -553,6 +554,17 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     },
     messages,
   );
+  const attachmentFailureReason = composerAttachmentUploadFailureReason({
+    environmentId: props.environmentId,
+    attachments: draftAttachments,
+    connected: props.connectionState === "connected",
+    serverConfig: props.serverConfig,
+    states: uploadStates,
+  });
+  const attachmentBlockDisplay =
+    attachmentBlockReason !== null && attachmentFailureReason !== null
+      ? `${attachmentBlockReason} (${attachmentFailureReason})`
+      : attachmentBlockReason;
   const contextImports = useAtomValue(composerContextImportsAtom);
   const sendBlockedReason =
     (queuedEdit?.saving === true ? gt`Saving…` : null) ??
@@ -926,7 +938,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
             onDismiss={voiceInput.cancel}
           />
           {isExpanded ? editingAttachments : null}
-          {attachmentBlockReason !== null ? (
+          {attachmentBlockDisplay !== null ? (
             <View className="flex-row items-center gap-1.5 px-4 py-1.5">
               <SymbolView
                 name="exclamationmark.triangle"
@@ -938,7 +950,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                 accessibilityRole="alert"
                 className="min-w-0 flex-1 text-xs text-warning-foreground"
               >
-                {attachmentBlockReason}
+                {attachmentBlockDisplay}
               </Text>
             </View>
           ) : null}

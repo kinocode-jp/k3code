@@ -512,14 +512,6 @@ export function AddProviderInstanceDialog({
                   aria-labelledby="add-instance-driver-label"
                 />
                 <MultipleAccountsNote environmentId={environmentId} driver={driver} />
-                {driver === "openai-compatible" ? (
-                  <p className="text-xs text-muted-foreground">
-                    <T>
-                      Connects directly with an API key (configure the API preset and API key in the
-                      Config step).
-                    </T>
-                  </p>
-                ) : null}
                 {offerChatGptAccount &&
                 driver === "codex" &&
                 !driverLocks?.configKeys.has("setupMode") ? (

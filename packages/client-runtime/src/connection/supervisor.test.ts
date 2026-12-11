@@ -51,6 +51,7 @@ import {
   type SupervisorConnectionState,
 } from "./model.ts";
 import * as RpcSession from "../rpc/session.ts";
+import { K3RelayOnTunnelAcquired, K3RelayPreferFreshTunnel } from "../k3relay/tunnels.ts";
 import { presentConnectionState } from "./presentation.ts";
 import * as EnvironmentSupervisor from "./supervisor.ts";
 import * as ConnectionWakeups from "./wakeups.ts";
@@ -344,6 +345,16 @@ const makeHarness = Effect.fn("TestConnectionHarness.make")(function* (options?:
         sequence: event.sequence + 1,
         reason,
       })),
+    closeSession: Effect.fn("TestConnectionHarness.closeSession")(function* (
+      attempt: number,
+      exit: Exit.Exit<never, ConnectionTransientError> = Exit.fail(transient("Session closed.")),
+    ) {
+      const sessions = yield* Ref.get(closedSessions);
+      const target = sessions[attempt - 1];
+      if (target) {
+        yield* Deferred.done(target, exit);
+      }
+    }),
     closeLatestSession: Effect.fn("TestConnectionHarness.closeLatestSession")(function* (
       exit: Exit.Exit<never, ConnectionTransientError> = Exit.fail(transient("Session closed.")),
     ) {
@@ -1011,6 +1022,194 @@ describe("EnvironmentSupervisor", () => {
       expect(yield* Ref.get(harness.sessionCount)).toBe(2);
       expect(yield* Ref.get(harness.releaseCount)).toBe(1);
     }).pipe(Effect.provide(TestClock.layer())),
+  );
+
+  it.effect(
+    "opens a fresh standby transport on mobile resume without probing the suspect tunnel, and closes stale transports on loss",
+    () =>
+      Effect.gen(function* () {
+        const events = yield* Ref.make<Array<string>>([]);
+        const hostChecks = yield* Ref.make(0);
+        const transportClosed = yield* Ref.make<ReadonlyMap<number, Effect.Effect<void>>>(
+          new Map(),
+        );
+        const makeTransport = (attempt: number, preferFresh: boolean) => ({
+          fetch: () => Promise.reject(new Error("unused")),
+          webSocketConstructor: () => {
+            throw new Error("unused");
+          },
+          close: Ref.update(events, (list) => [...list, `close:t${attempt}`]).pipe(
+            Effect.andThen(
+              Ref.get(transportClosed).pipe(
+                Effect.flatMap((hooks) => hooks.get(attempt) ?? Effect.void),
+              ),
+            ),
+          ),
+          ...(preferFresh
+            ? {
+                adopt: Ref.update(events, (list) => [...list, `adopt:t${attempt}`]).pipe(
+                  Effect.as(true),
+                ),
+              }
+            : {}),
+        });
+        const harness = yield* makeHarness({
+          prepare: (attempt) =>
+            Effect.gen(function* () {
+              const preferFresh = yield* K3RelayPreferFreshTunnel;
+              yield* Ref.update(events, (list) => [
+                ...list,
+                `prepare:${attempt}:fresh=${preferFresh}`,
+              ]);
+              return {
+                ...PREPARED_CONNECTION,
+                transport: makeTransport(attempt, preferFresh),
+              };
+            }),
+          checkHost: () =>
+            Ref.update(hostChecks, (count) => count + 1).pipe(Effect.as("silent" as const)),
+          // Attempt 1's probe hangs (simulating a half-open mobile tunnel); attempt 2 connects immediately.
+          probe: (attempt) => (attempt === 1 ? Effect.never : Effect.void),
+          initialConfig: () => Effect.succeed({} as ServerConfig),
+        });
+        // Real mux tunnels fail `session.closed` as soon as `transport.close` tears down the tunnel.
+        yield* Ref.set(transportClosed, new Map([[1, harness.closeSession(1)]]));
+        const supervisor = yield* EnvironmentSupervisor.make(TARGET_ENTRY, {
+          initiallyDesired: true,
+        }).pipe(Effect.provide(harness.dependencies));
+
+        yield* awaitState(supervisor.state, (state) => state.phase === "connected");
+        yield* harness.wake("application-active-probe");
+        yield* TestClock.adjust("150 millis");
+        yield* awaitState(
+          supervisor.state,
+          (state) => state.phase === "connected" && state.generation === 2,
+        );
+
+        // Replacement skipped probing the suspect transport, opened a fresh standby transport,
+        // closed the old transport, and adopted the replacement transport.
+        expect(yield* Ref.get(hostChecks)).toBe(0);
+        expect(yield* Ref.get(events)).toEqual([
+          "prepare:1:fresh=false",
+          "prepare:2:fresh=true",
+          "close:t1",
+          "adopt:t2",
+        ]);
+
+        // Losing session 2 closes t2 so attempt 3 opens a new tunnel instead of reusing t2.
+        yield* harness.closeLatestSession();
+        yield* TestClock.adjust("5 seconds");
+        yield* awaitState(
+          supervisor.state,
+          (state) => state.phase === "connected" && state.generation === 3,
+        );
+        expect(yield* Ref.get(events)).toEqual([
+          "prepare:1:fresh=false",
+          "prepare:2:fresh=true",
+          "close:t1",
+          "adopt:t2",
+          "close:t2",
+          "prepare:3:fresh=false",
+        ]);
+      }).pipe(Effect.provide(TestClock.layer())),
+  );
+
+  it.effect(
+    "retries a transiently failed standby replacement on a channel transport and closes losing standbys when the live probe wins",
+    () =>
+      Effect.gen(function* () {
+        const events = yield* Ref.make<Array<string>>([]);
+        const makeTransport = (attempt: number, preferFresh: boolean) => ({
+          fetch: () => Promise.reject(new Error("unused")),
+          webSocketConstructor: () => {
+            throw new Error("unused");
+          },
+          close: Ref.update(events, (list) => [...list, `close:t${attempt}`]),
+          ...(preferFresh
+            ? {
+                adopt: Ref.update(events, (list) => [...list, `adopt:t${attempt}`]).pipe(
+                  Effect.as(true),
+                ),
+              }
+            : {}),
+        });
+        const harness = yield* makeHarness({
+          prepare: (attempt) =>
+            Effect.gen(function* () {
+              const preferFresh = yield* K3RelayPreferFreshTunnel;
+              yield* Ref.update(events, (list) => [
+                ...list,
+                `prepare:${attempt}:fresh=${preferFresh}`,
+              ]);
+              if (attempt === 2) {
+                return yield* transient("Radio still waking.");
+              }
+              return {
+                ...PREPARED_CONNECTION,
+                transport: makeTransport(attempt, preferFresh),
+              };
+            }),
+          probe: (attempt) => (attempt === 1 ? Effect.never : Effect.sleep("300 millis")),
+          ready: (attempt) => (attempt === 3 ? Effect.sleep("1 second") : Effect.void),
+          initialConfig: () => Effect.succeed({} as ServerConfig),
+        });
+        const supervisor = yield* EnvironmentSupervisor.make(TARGET_ENTRY, {
+          initiallyDesired: true,
+        }).pipe(Effect.provide(harness.dependencies));
+
+        yield* awaitState(supervisor.state, (state) => state.phase === "connected");
+        // First resume: attempt 2 fails at 150ms (radio waking); retry at +1s succeeds well before 15s probe timeout.
+        yield* harness.wake("application-active-probe");
+        yield* TestClock.adjust("150 millis");
+        yield* TestClock.adjust("1 second");
+        yield* awaitState(
+          supervisor.state,
+          (state) => state.phase === "connected" && state.generation === 2,
+        );
+        expect(yield* Ref.get(events)).toEqual([
+          "prepare:1:fresh=false",
+          "prepare:2:fresh=true",
+          "prepare:3:fresh=true",
+          "close:t1",
+          "adopt:t3",
+        ]);
+
+        // Second resume: live probe answers at 300ms while standby attempt 4 is still synchronizing -> live t3 stays intact.
+        yield* harness.wake("application-active-probe");
+        yield* TestClock.adjust("500 millis");
+        expect((yield* SubscriptionRef.get(supervisor.state)).generation).toBe(2);
+        expect(yield* Ref.get(events)).not.toContain("close:t3");
+      }).pipe(Effect.provide(TestClock.layer())),
+  );
+
+  it.effect(
+    "closes a cached K3 Relay tunnel acquired during preparing when establishment times out",
+    () =>
+      Effect.gen(function* () {
+        const closed = yield* Ref.make(0);
+        const harness = yield* makeHarness({
+          prepare: (attempt) =>
+            Effect.gen(function* () {
+              const onAcquired = yield* K3RelayOnTunnelAcquired;
+              onAcquired?.(Ref.update(closed, (count) => count + 1));
+              if (attempt === 1) {
+                return yield* Effect.never;
+              }
+              return PREPARED_CONNECTION;
+            }),
+        });
+        const supervisor = yield* EnvironmentSupervisor.make(TARGET_ENTRY, {
+          initiallyDesired: true,
+        }).pipe(Effect.provide(harness.dependencies));
+
+        yield* awaitState(
+          supervisor.state,
+          (state) => state.phase === "connecting" && state.stage === "preparing",
+        );
+        yield* TestClock.adjust("15 seconds");
+        yield* awaitState(supervisor.state, (state) => state.phase === "backoff");
+        expect(yield* Ref.get(closed)).toBe(1);
+      }).pipe(Effect.provide(TestClock.layer())),
   );
 
   it.effect("replaces a remote socket only after 2.5 seconds of silence", () =>

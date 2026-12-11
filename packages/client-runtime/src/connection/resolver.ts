@@ -2,8 +2,10 @@ import { msg } from "gt-i18n";
 import { translatableDetail } from "../errors/translatable.ts";
 import type { ExecutionEnvironmentDescriptor } from "@t3tools/contracts";
 import { withRelayClientTracing } from "@t3tools/shared/relayTracing";
+import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -299,22 +301,33 @@ export const make = Effect.gen(function* () {
       }
     })();
     const { descriptor: authorizedDescriptor, ...prepared } = authorized;
-    const descriptor =
-      authorizedDescriptor ??
-      (yield* fetchRemoteEnvironmentDescriptor({
-        httpBaseUrl: prepared.httpBaseUrl,
-      }).pipe(
-        Effect.mapError(mapRemoteEnvironmentError),
-        Effect.provideService(HttpClient.HttpClient, httpClient),
-        overTransport(prepared.transport),
-      ));
-    if (descriptor.environmentId !== target.environmentId) {
-      return yield* environmentMismatchError({
-        expected: target.environmentId,
-        actual: descriptor.environmentId,
-      });
-    }
-    return { prepared, descriptor };
+    return yield* Effect.gen(function* () {
+      const descriptor =
+        authorizedDescriptor ??
+        (yield* fetchRemoteEnvironmentDescriptor({
+          httpBaseUrl: prepared.httpBaseUrl,
+        }).pipe(
+          Effect.mapError(mapRemoteEnvironmentError),
+          Effect.provideService(HttpClient.HttpClient, httpClient),
+          overTransport(prepared.transport),
+        ));
+      if (descriptor.environmentId !== target.environmentId) {
+        return yield* environmentMismatchError({
+          expected: target.environmentId,
+          actual: descriptor.environmentId,
+        });
+      }
+      return { prepared, descriptor };
+    }).pipe(
+      Effect.onExit((exit) => {
+        if (Exit.isSuccess(exit) || prepared.transport?.close === undefined) return Effect.void;
+        if (prepared.transport.adopt !== undefined) return prepared.transport.close;
+        const error = Cause.findErrorOption(exit.cause);
+        return Option.exists(error, (failure) => failure._tag === "ConnectionTransientError")
+          ? prepared.transport.close
+          : Effect.void;
+      }),
+    );
   });
 
   const prepare = Effect.fn("clientRuntime.connection.broker.prepare")(function* (
@@ -323,6 +336,9 @@ export const make = Effect.gen(function* () {
     const { prepared, descriptor } = yield* authorize(entry);
     const compatibilityError = orchestrationProtocolCompatibilityError(descriptor);
     if (compatibilityError !== null) {
+      if (prepared.transport?.adopt !== undefined && prepared.transport.close !== undefined) {
+        yield* prepared.transport.close;
+      }
       return yield* compatibilityError;
     }
     return {

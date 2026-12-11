@@ -38,6 +38,7 @@ import {
   type SupervisorConnectionState,
 } from "./model.ts";
 import * as RpcSession from "../rpc/session.ts";
+import { K3RelayOnTunnelAcquired, K3RelayPreferFreshTunnel } from "../k3relay/tunnels.ts";
 import type { ConnectionPersistenceError } from "../platform/persistence.ts";
 import { safeErrorLogAttributes } from "../errors/safeLog.ts";
 import { NETWORK_BLOCKING_HINT } from "../errors/network.ts";
@@ -80,6 +81,7 @@ const SILENT_SOCKET_CHECK_AFTER = "500 millis";
 // is still unanswered this long connects a replacement beside the socket, and
 // whichever answers first wins. A healthy LAN or tailnet socket answers sooner.
 const RESUME_REPLACEMENT_AFTER = "150 millis";
+const RESUME_REPLACEMENT_RETRY_AFTER = "1 second";
 // Pooled HTTP connections usually died with the socket, and a request on one
 // stalls until it times out. Before a replacement connects, host checks start
 // this far apart, each taking one such connection. The first answer drops the
@@ -973,21 +975,26 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
   // still gives a route that reached synchronizing its snapshot budget.
   const replacementSynchronizedRoutes = yield* Ref.make(0);
   const connectReplacement = Effect.fnUntraced(function* (lease: ConnectedLease) {
-    yield* Effect.raceAll(
-      Array.from({ length: RESUME_HOST_CHECKS }, (_, turn) =>
-        Effect.sleep(Duration.times(RESUME_HOST_CHECK_EVERY, turn)).pipe(
-          Effect.andThen(driver.checkHost(lease.prepared)),
-          Effect.filterOrFail((check) => check !== "silent"),
+    // A channel transport probes through the suspect tunnel itself, which cannot wake a dead one.
+    if (lease.prepared.transport === undefined) {
+      yield* Effect.raceAll(
+        Array.from({ length: RESUME_HOST_CHECKS }, (_, turn) =>
+          Effect.sleep(Duration.times(RESUME_HOST_CHECK_EVERY, turn)).pipe(
+            Effect.andThen(driver.checkHost(lease.prepared)),
+            Effect.filterOrFail((check) => check !== "silent"),
+          ),
         ),
-      ),
-    ).pipe(Effect.ignore, Effect.timeoutOption(RESUME_HOST_CHECK_LIMIT));
+      ).pipe(Effect.ignore, Effect.timeoutOption(RESUME_HOST_CHECK_LIMIT));
+    }
     const scope = yield* Scope.make();
     // Progress is not published, so the live session stays the one on screen.
-    const dial = driver.connect(yield* Ref.get(currentEntry), (progress) =>
-      progress.stage === "synchronizing"
-        ? Ref.update(replacementSynchronizedRoutes, (count) => count + 1)
-        : Effect.void,
-    );
+    const dial = driver
+      .connect(yield* Ref.get(currentEntry), (progress) =>
+        progress.stage === "synchronizing"
+          ? Ref.update(replacementSynchronizedRoutes, (count) => count + 1)
+          : Effect.void,
+      )
+      .pipe(Effect.provideService(K3RelayPreferFreshTunnel, true));
     return yield* traceEstablishment(dial, 1, lease.generation + 1, Option.none()).pipe(
       Scope.provide(scope),
       Effect.map((established) => ({ ...established, scope })),
@@ -996,11 +1003,19 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
   });
   // Uninterruptible: an interrupt between taking the fiber and closing its
   // scope would leave a connected session that nothing owns.
-  const closeReplacement = (running: Replacement) =>
+  const closeReplacement = (running: Replacement, closeTransport = true) =>
     Fiber.interrupt(running).pipe(
       Effect.andThen(Fiber.await(running)),
       Effect.flatMap((exit) =>
-        Exit.isSuccess(exit) ? Scope.close(exit.value.scope, Exit.void) : Effect.void,
+        Exit.isSuccess(exit)
+          ? Scope.close(exit.value.scope, Exit.void).pipe(
+              Effect.andThen(
+                closeTransport
+                  ? (exit.value.lease.prepared.transport?.close ?? Effect.void)
+                  : Effect.void,
+              ),
+            )
+          : Effect.void,
       ),
       Effect.uninterruptible,
     );
@@ -1228,7 +1243,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
       const next: ConnectedLeaseSignal = yield* Effect.raceFirst(takeSignal, requestUnanswered);
       const end = yield* connectedLeaseEnd(next, lease);
       if (end !== undefined) {
-        return end === "reset";
+        return end;
       }
       if (
         (next._tag === "NetworkChanged" && next.network !== "offline") ||
@@ -1279,6 +1294,11 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
       const stopSilentSocketCheck = Effect.suspend(() =>
         silentSocket ? Fiber.interrupt(silentSocket) : Effect.void,
       );
+      const stopReplacementDue = Effect.suspend(() => {
+        const due = replacementDue;
+        replacementDue = undefined;
+        return due ? Fiber.interrupt(due) : Effect.void;
+      });
       let longResumeStartedAt = yield* Clock.monotonicTimeNanos;
       let deadline = longResumeStartedAt + Duration.toNanosUnsafe(probeTimeout);
       for (;;) {
@@ -1301,12 +1321,29 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
           (replacementDue ? Fiber.join(replacementDue) : Effect.never).pipe(
             Effect.as({ _tag: "ReplacementDue" as const }),
           ),
-          // A replacement that fails decides nothing: the probe still does.
+          // A replacement that fails decides nothing: the probe still does. For a
+          // channel transport whose radio may still be waking at 150ms, retry it.
           (replacement ? Fiber.await(replacement) : Effect.never).pipe(
-            Effect.flatMap((exit) =>
-              Exit.isSuccess(exit)
-                ? Effect.succeed({ _tag: "ReplacementReady" as const })
-                : Effect.never,
+            Effect.flatMap(
+              (
+                exit,
+              ): Effect.Effect<
+                { readonly _tag: "ReplacementReady" } | { readonly _tag: "ReplacementFailed" }
+              > => {
+                if (Exit.isSuccess(exit)) {
+                  return Effect.succeed({ _tag: "ReplacementReady" });
+                }
+                if (
+                  lease.prepared.transport !== undefined &&
+                  Option.exists(
+                    Cause.findErrorOption(exit.cause),
+                    (failure) => failure.error._tag === "ConnectionTransientError",
+                  )
+                ) {
+                  return Effect.succeed({ _tag: "ReplacementFailed" });
+                }
+                return Effect.never;
+              },
             ),
           ),
         ]);
@@ -1316,17 +1353,20 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
           replacement = yield* connectReplacement(lease).pipe(Effect.forkIn(supervisorScope));
           continue;
         }
+        if (probeEvent._tag === "ReplacementFailed") {
+          replacement = undefined;
+          replacementDue = yield* Effect.forkChild(Effect.sleep(RESUME_REPLACEMENT_RETRY_AFTER));
+          continue;
+        }
         if (probeEvent._tag === "ReplacementReady") {
           yield* stopSilentSocketCheck;
+          yield* stopReplacementDue;
           replacementReady = true;
-          return true;
+          return "replace" as const;
         }
         if (probeEvent._tag === "SocketAlive") {
           silentSocket = undefined;
-          if (replacementDue !== undefined) {
-            yield* Fiber.interrupt(replacementDue);
-            replacementDue = undefined;
-          }
+          yield* stopReplacementDue;
           yield* dropReplacement;
           // A frame shows the socket still works, so its probe gets the usual resume time.
           if (longResume) {
@@ -1341,7 +1381,8 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
           // The host is reachable, so replace the socket at once, even while
           // the network reports offline.
           yield* stopSilentSocketCheck;
-          return true;
+          yield* stopReplacementDue;
+          return "replace" as const;
         }
         if (probeEvent._tag === "TimedOut") {
           if (toleratesMiss) {
@@ -1352,9 +1393,10 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
             continue;
           }
           yield* stopSilentSocketCheck;
+          yield* stopReplacementDue;
           // A long suspension leaves the socket suspect even when the network
           // reports offline, so it is replaced like a silent one.
-          if (longResume) return true;
+          if (longResume) return "replace" as const;
           return yield* new ConnectionTransientError({
             reason: "timeout",
             ...translatableDetail(
@@ -1364,6 +1406,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
         }
         if (probeEvent._tag === "ProbeCompleted") {
           if (silentSocket) yield* Fiber.interrupt(silentSocket);
+          yield* stopReplacementDue;
           if (Exit.isSuccess(probeEvent.exit)) {
             yield* Ref.set(probeUnanswered, false);
             yield* dropReplacement;
@@ -1375,9 +1418,21 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
         const endDuringProbe = yield* connectedLeaseEnd(probeEvent.signal, lease);
         if (endDuringProbe !== undefined) {
           // The lease ends on request, and a replacement would carry its route and credential.
+          yield* stopReplacementDue;
           yield* dropReplacement;
           yield* stopSilentSocketCheck;
-          return endDuringProbe === "reset";
+          return endDuringProbe;
+        }
+        if (
+          lease.prepared.transport !== undefined &&
+          replacementDue !== undefined &&
+          ((probeEvent.signal._tag === "NetworkChanged" &&
+            probeEvent.signal.network === "online") ||
+            (probeEvent.signal._tag === "Wakeup" && probeEvent.signal.reason === "network-changed"))
+        ) {
+          yield* stopReplacementDue;
+          yield* Ref.set(replacementSynchronizedRoutes, 0);
+          replacement = yield* connectReplacement(lease).pipe(Effect.forkIn(supervisorScope));
         }
         mobileResume ||= isMobileResume(probeEvent.signal);
         const signalTimeout = probeTimeoutFor(probeEvent.signal, routeKind);
@@ -1411,8 +1466,9 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
     const switchingTo = yield* Ref.get(preferredRouteId);
     const pending = replacement;
     const seamless = replacementReady;
+    let adoptedReplacement = false;
     if (pending !== undefined) {
-      yield* Effect.addFinalizer(() => closeReplacement(pending));
+      yield* Effect.addFinalizer(() => closeReplacement(pending, !adoptedReplacement));
       replacement = undefined;
       replacementReady = false;
     }
@@ -1429,6 +1485,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
     }
     const synchronizedRoutes =
       adopting !== undefined ? replacementSynchronizedRoutes : yield* Ref.make(0);
+    const acquiredTunnelClosers: Array<Effect.Effect<void>> = [];
     const establishment = yield* Effect.raceAllFirst([
       Effect.exit(
         adopting !== undefined
@@ -1439,6 +1496,10 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
               lastFailure,
               pendingRetry,
               synchronizedRoutes,
+            ).pipe(
+              Effect.provideService(K3RelayOnTunnelAcquired, (close) => {
+                acquiredTunnelClosers.push(close);
+              }),
             ),
       ).pipe(
         Effect.map((exit): EstablishmentEvent => ({
@@ -1492,6 +1553,13 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
       } satisfies AttemptOutcome;
     }
     if (establishment._tag === "TimedOut") {
+      const timedOutPrepared = yield* SubscriptionRef.get(prepared);
+      if (Option.isSome(timedOutPrepared)) {
+        yield* timedOutPrepared.value.transport?.close ?? Effect.void;
+      }
+      for (const closeTunnel of acquiredTunnelClosers) {
+        yield* closeTunnel;
+      }
       return {
         _tag: "Failure",
         established: false,
@@ -1557,6 +1625,15 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
     );
     const connectedAt = yield* Clock.currentTimeMillis;
     generation = nextGeneration;
+    yield* Effect.uninterruptible(
+      (connectedLease.prepared.transport?.adopt ?? Effect.void).pipe(
+        Effect.andThen(
+          Effect.sync(() => {
+            if (adopting !== undefined) adoptedReplacement = true;
+          }),
+        ),
+      ),
+    );
     yield* Ref.set(activeLease, Option.some(connectedLease));
     yield* setLease(prepared, Option.some(connectedLease.prepared));
     yield* setLease(session, Option.some(connectedLease.session));
@@ -1604,11 +1681,14 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
     ).pipe(Effect.exit);
     const connectedForMs = (yield* Clock.currentTimeMillis) - connectedAt;
     if (Exit.isSuccess(connectedExit)) {
+      if (connectedExit.value === "replace") {
+        yield* connectedLease.prepared.transport?.close ?? Effect.void;
+      }
       return {
         _tag: "Interrupted",
         established: true,
         stable: connectedForMs >= BACKOFF_RESET_AFTER_MS,
-        resetRetry: connectedExit.value,
+        resetRetry: connectedExit.value !== "end",
       } satisfies AttemptOutcome;
     }
     yield* logUnexpectedFailure("attempt", connectedExit.cause);
@@ -1618,6 +1698,9 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
       true,
       connectedForMs >= BACKOFF_RESET_AFTER_MS,
     );
+    if (outcome.failure.error._tag === "ConnectionTransientError") {
+      yield* connectedLease.prepared.transport?.close ?? Effect.void;
+    }
     yield* Effect.void.pipe(
       Effect.withSpan("EnvironmentSupervisor.connectionLost", {
         root: true,

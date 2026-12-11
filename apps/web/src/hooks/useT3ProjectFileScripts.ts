@@ -1,4 +1,5 @@
 import {
+  K3_PROJECT_FILE_NAME,
   T3_PROJECT_FILE_NAME,
   type EnvironmentId,
   type T3ProjectFile,
@@ -21,10 +22,25 @@ export function useT3ProjectFileState(
   environmentId: EnvironmentId,
   cwd: string | null,
 ): T3ProjectFileState {
-  const query = useProjectFileQuery(environmentId, cwd ?? "", T3_PROJECT_FILE_NAME, cwd !== null);
-  const contents = query.data && !query.data.truncated ? query.data.contents : null;
-  const isPending = query.isPending;
-  const refresh = query.refresh;
+  const k3Query = useProjectFileQuery(environmentId, cwd ?? "", K3_PROJECT_FILE_NAME, cwd !== null);
+  const k3HasFile =
+    k3Query.data !== null && k3Query.data !== undefined && k3Query.data.exists !== false;
+  const t3Query = useProjectFileQuery(
+    environmentId,
+    cwd ?? "",
+    T3_PROJECT_FILE_NAME,
+    cwd !== null && !k3Query.isPending && !k3HasFile,
+  );
+  const activeQuery = k3HasFile ? k3Query : t3Query;
+  const contents =
+    activeQuery.data && activeQuery.data.exists !== false && !activeQuery.data.truncated
+      ? activeQuery.data.contents
+      : null;
+  const isPending = k3Query.isPending || (!k3HasFile && t3Query.isPending);
+  const refresh = () => {
+    k3Query.refresh();
+    t3Query.refresh();
+  };
   if (contents === null) {
     return {
       status: isPending ? "loading" : "missing",

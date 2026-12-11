@@ -119,6 +119,10 @@ object RelayNotify {
     val environmentId: String,
     val threadId: String?,
     val hostLabel: String?,
+    val title: String? = null,
+    val text: String? = null,
+    val requestId: String? = null,
+    val questionId: String? = null,
     val sentAt: Long = 0,
     /** 種類 `activity` のときだけある。 */
     val activity: RelayActivity? = null
@@ -289,6 +293,10 @@ object RelayNotify {
         environmentId = environmentId,
         threadId = payload.optString("thread").takeIf { it.isNotEmpty() },
         hostLabel = record.label,
+        title = payload.optString("title").takeIf { it.isNotEmpty() },
+        text = payload.optString("text").takeIf { it.isNotEmpty() },
+        requestId = payload.optString("requestId").takeIf { it.isNotEmpty() },
+        questionId = payload.optString("questionId").takeIf { it.isNotEmpty() },
         sentAt = ts,
         activity = activity
       )
@@ -313,47 +321,76 @@ object RelayNotify {
   }
 
   private fun post(context: Context, scheme: String, opened: Opened?) {
+    val path = if (opened?.threadId != null) {
+      "/threads/${Uri.encode(opened.environmentId)}/${Uri.encode(opened.threadId)}"
+    } else {
+      "/"
+    }
+    // Suppress notifications for the thread currently open on screen in foreground.
+    if (opened?.threadId != null && AgentNotifications.isThreadOnScreen(path)) {
+      return
+    }
     val manager = context.getSystemService(NotificationManager::class.java)
     if (Build.VERSION.SDK_INT >= 26) {
       manager.createNotificationChannel(
         NotificationChannel(CHANNEL, "Agent alerts", NotificationManager.IMPORTANCE_HIGH)
       )
     }
-    val title = opened?.hostLabel ?: "K3 Code"
-    val body = RelayNotifyText.body(opened?.kind ?: "")
-    val path = if (opened?.threadId != null) {
-      "/threads/${Uri.encode(opened.environmentId)}/${Uri.encode(opened.threadId)}"
+    val statusText = RelayNotifyText.body(opened?.kind ?: "")
+    val title = opened?.title?.takeIf { it.isNotBlank() } ?: opened?.hostLabel ?: "K3 Code"
+    val subText = if (!opened?.title.isNullOrBlank() && !opened?.hostLabel.isNullOrBlank()) {
+      opened?.hostLabel
     } else {
-      "/"
+      null
     }
+    val detailText = opened?.text?.takeIf { it.isNotBlank() }
+    val body = if (detailText != null) "$statusText\n$detailText" else statusText
     // 開けない封筒には作業状況も混ざるので、汎用の通知は 1 枚だけにして、出ている間は鳴らさない
     // （最初の 1 枚と、閉じたあとの次の 1 枚は鳴る）。
     val id = opened?.id?.hashCode() ?: GENERIC_ID
     val intent = context.packageManager.getLaunchIntentForPackage(context.packageName)
       ?.setAction(Intent.ACTION_VIEW)?.setData(Uri.parse("$scheme:/$path"))
       ?.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-    val notification = NotificationCompat.Builder(context, CHANNEL)
+    val builder = NotificationCompat.Builder(context, CHANNEL)
       .setSmallIcon(R.drawable.agent_activity_mark)
       .setContentTitle(title)
       .setContentText(body)
+      .setStyle(NotificationCompat.BigTextStyle().bigText(body))
       .setPriority(NotificationCompat.PRIORITY_HIGH)
       .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
       .setAutoCancel(true)
       .setOnlyAlertOnce(opened == null)
-      .apply {
-        if (intent != null) {
-          setContentIntent(
-            PendingIntent.getActivity(
-              context,
-              id,
-              intent,
-              PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
-          )
-        }
-      }
-      .build()
-    manager.notify(TAG, id, notification)
+    if (subText != null) {
+      builder.setSubText(subText)
+    }
+    if (intent != null) {
+      builder.setContentIntent(
+        PendingIntent.getActivity(
+          context,
+          id,
+          intent,
+          PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+      )
+    }
+    if (
+      opened != null &&
+      opened.threadId != null &&
+      (opened.kind == "input" || opened.kind == "completed")
+    ) {
+      builder.addAction(
+        AgentNotifications.buildInlineReplyAction(
+          context = context,
+          environmentId = opened.environmentId,
+          threadId = opened.threadId,
+          requestId = opened.requestId,
+          questionId = opened.questionId,
+          notificationTag = TAG,
+          notificationId = id
+        )
+      )
+    }
+    manager.notify(TAG, id, builder.build())
   }
 
   private fun base64url(text: String): ByteArray? {

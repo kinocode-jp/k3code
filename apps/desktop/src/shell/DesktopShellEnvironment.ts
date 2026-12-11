@@ -242,6 +242,25 @@ const logShellEnvironmentCommandError = (
     }),
   );
 
+// pwsh.exe（PowerShell 7）は入っていない PC が多く、その場合は次の候補（powershell.exe）で正しく動く。
+// 入っていないだけのときは警告にせず、記録だけ残す。
+const isMissingWindowsShell = (error: DesktopShellEnvironmentCommandError): boolean => {
+  if (error.probe !== "powershell-profile" && error.probe !== "powershell-no-profile") return false;
+  const cause = error.cause as { readonly reason?: { readonly _tag?: unknown } } | undefined;
+  return cause?.reason?._tag === "NotFound";
+};
+
+const logShellStartError = (error: DesktopShellEnvironmentCommandError) =>
+  isMissingWindowsShell(error)
+    ? Effect.logDebug("Windows shell candidate is not installed").pipe(
+        Effect.annotateLogs({
+          component: "desktop-shell-environment",
+          executable: error.executable,
+          probe: error.probe,
+        }),
+      )
+    : logShellEnvironmentCommandError(error);
+
 const captureWindowsEnvironmentCommand = (names: ReadonlyArray<string>) =>
   [
     "$ErrorActionPreference = 'Stop'",
@@ -324,7 +343,7 @@ const runCommandOutput = Effect.fn("desktop.shellEnvironment.runCommandOutput")(
     // A shell that cannot start yields nothing; one that ran and failed is reported to the caller.
     Effect.catchTags({
       DesktopShellEnvironmentCommandError: (error) =>
-        logShellEnvironmentCommandError(error).pipe(Effect.as(["", 0] as const)),
+        logShellStartError(error).pipe(Effect.as(["", 0] as const)),
     }),
     Effect.filterOrFail(
       ([, exitCode]) => exitCode === 0,
