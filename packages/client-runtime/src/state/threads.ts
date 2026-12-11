@@ -873,6 +873,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
     yield* applyEventsLocked([item], false);
   });
 
+  let defectRetries = 0;
   // Items held until the completion marker apply together, so a replay-only resume renders once.
   // A new attempt drops the previous attempt's held and late items (unapplied, so its cursor
   // replays them). Both run under applyLock: each batch lands wholly before or after an attempt.
@@ -937,6 +938,8 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
         if (resyncing) {
           attempt = undefined;
           yield* Ref.set(awaitingCompletion, true);
+        } else if (completes || live) {
+          defectRetries = 0;
         }
         yield* remember;
       }),
@@ -1467,7 +1470,6 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
   });
 
   yield* markSynchronizing;
-  let defectRetries = 0;
   const backOffAfterDefect = Effect.suspend(() => {
     const retryDelay = subscriptionRetryDelay(THREAD_SUBSCRIPTION_RETRY_DELAY, defectRetries);
     defectRetries += 1;
@@ -1624,19 +1626,64 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
           const retryOverHttp = !isAuthorizationFailure(cause) && (yield* failedSocketOnlyOpen);
           if (!retryOverHttp) yield* setStreamError(formatThreadError(cause));
         }),
+        // Thread streams stay open while mounted; any clean EOF on a live session must resubscribe.
+        onComplete: Effect.fn("EnvironmentThreadState.onComplete")(function* (completedSession) {
+          const retryOverHttp = yield* applyLock.withPermits(1)(
+            Effect.gen(function* () {
+              const [waiting, readySession, socketOnly] = yield* Effect.all([
+                Ref.get(awaitingCompletion),
+                SubscriptionRef.get(supervisor.session),
+                failedSocketOnlyOpen,
+              ]);
+              if (
+                !waiting ||
+                !socketOnly ||
+                attempt === undefined ||
+                Option.getOrNull(readySession) !== completedSession
+              ) {
+                return false;
+              }
+              yield* Ref.set(socketOnlyOpen, false);
+              attempt = undefined;
+              catchUp = [];
+              return true;
+            }),
+          );
+          if (retryOverHttp) {
+            return yield* Queue.offer(resubscribes, undefined);
+          }
+          yield* Effect.sleep(
+            subscriptionRetryDelay(THREAD_SUBSCRIPTION_RETRY_DELAY, defectRetries),
+          );
+          const shouldResubscribe = yield* applyLock.withPermits(1)(
+            Effect.gen(function* () {
+              const [current, readySession] = yield* Effect.all([
+                SubscriptionRef.get(state),
+                SubscriptionRef.get(supervisor.session),
+              ]);
+              if (
+                current.status === "deleted" ||
+                attempt === undefined ||
+                Option.getOrNull(readySession) !== completedSession
+              ) {
+                return false;
+              }
+              defectRetries += 1;
+              attempt = undefined;
+              catchUp = [];
+              return true;
+            }),
+          );
+          if (shouldResubscribe) {
+            yield* setStreamError(THREAD_SYNC_ERROR);
+            yield* Queue.offer(resubscribes, undefined);
+          }
+        }),
         retryExpectedFailureAfter: THREAD_SUBSCRIPTION_RETRY_DELAY,
         resubscribe: Stream.merge(foregroundResubscriptions, Stream.fromQueue(resubscribes)),
       },
     ).pipe(
-      Stream.runForEachArray((items) =>
-        receiveItems(items).pipe(
-          Effect.andThen(
-            Effect.sync(() => {
-              defectRetries = 0;
-            }),
-          ),
-        ),
-      ),
+      Stream.runForEachArray(receiveItems),
       // A defect while applying items ends the stream; resubscribe for a fresh snapshot.
       Effect.catchCause((cause) =>
         Cause.hasInterrupts(cause)

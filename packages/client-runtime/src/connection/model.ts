@@ -1,6 +1,7 @@
 import type { FetchEventSourceConstructor } from "@t3tools/shared/mux";
 import { EnvironmentId, type ExecutionEnvironmentDescriptor } from "@t3tools/contracts";
 import { RelayEnvironmentEndpointFailure } from "@t3tools/contracts/relay";
+import type * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import type * as Socket from "effect/socket/Socket";
 
@@ -211,6 +212,10 @@ export interface ConnectionTransport {
   ) => Socket.WebSocketLike;
   /** `EventSource` over this channel's `fetch`, with `Last-Event-ID` reconnects. */
   readonly eventSourceConstructor?: FetchEventSourceConstructor;
+  /** Closes this transport instance so the next attempt opens a fresh one instead of reusing a silent channel. */
+  readonly close?: Effect.Effect<void>;
+  /** Promotes a standby transport opened for a replacement attempt to become the shared one; returns false if already closed. */
+  readonly adopt?: Effect.Effect<boolean>;
 }
 
 export interface PreparedConnection {

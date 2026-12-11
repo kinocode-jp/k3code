@@ -1,6 +1,9 @@
 import { describe, expect, it } from "@effect/vitest";
 import type * as Arr from "effect/Array";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
 import * as Socket from "effect/socket/Socket";
 
 import {
@@ -107,6 +110,133 @@ describe("socketFrameParts", () => {
         expect(secondBatch.at(-1)).toBe(large);
         expect(thirdBatch.at(-1)).toBe(large);
         expect(fourthBatch).toEqual([binary]);
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "serializes concurrent writes across an async writer so multi-part frames never interleave",
+    () =>
+      Effect.gen(function* () {
+        const written: Array<string | Uint8Array | Socket.CloseEvent> = [];
+        const firstPartSent = yield* Deferred.make<void>();
+        const releaseSecondPart = yield* Deferred.make<void>();
+        const asyncWrite = (chunk: string | Uint8Array | Socket.CloseEvent) =>
+          Effect.gen(function* () {
+            written.push(chunk);
+            if (written.length === 1) {
+              yield* Deferred.succeed(firstPartSent, undefined);
+              yield* Deferred.await(releaseSecondPart);
+            } else {
+              yield* Effect.yieldNow;
+            }
+          });
+        const asyncSocket = Socket.make({
+          reader: Effect.succeed({
+            upgrade: () => Effect.void,
+            pull: Effect.suspend(() => {
+              const frames = written.filter(
+                (item): item is string | Uint8Array => !Socket.isCloseEvent(item),
+              );
+              return frames.length > 0
+                ? Effect.succeed(
+                    frames as unknown as Arr.NonEmptyReadonlyArray<string | Uint8Array>,
+                  )
+                : Effect.fail(
+                    new Socket.SocketError({
+                      reason: new Socket.SocketCloseError({ code: 1000 }),
+                    }),
+                  );
+            }),
+          }),
+          writer: Effect.succeed({
+            write: asyncWrite,
+            writeAll: (batch) => Effect.forEach(batch, asyncWrite, { discard: true }),
+          }),
+        });
+
+        const largePayload = JSON.stringify({
+          _tag: "Chunk",
+          snapshot: "x".repeat(SOCKET_FRAME_PART_BYTES * 3),
+        });
+        const concurrentRpc = JSON.stringify({ _tag: "Exit", id: 2, result: "ok" });
+        const heartbeat = '{"_tag":"Pong"}';
+
+        const wrapped = splitLargeSocketFrames(asyncSocket);
+        const writerA = yield* wrapped.writer;
+        const writerB = yield* wrapped.writer;
+
+        const largeFiber = yield* Effect.forkChild(writerA.write(largePayload));
+        yield* Deferred.await(firstPartSent);
+
+        const concurrentRpcFiber = yield* Effect.forkChild(writerB.write(concurrentRpc));
+        const heartbeatFiber = yield* Effect.forkChild(writerA.write(heartbeat));
+        yield* Effect.yieldNow;
+        yield* Deferred.succeed(releaseSecondPart, undefined);
+
+        yield* Fiber.join(largeFiber);
+        yield* Fiber.join(concurrentRpcFiber);
+        yield* Fiber.join(heartbeatFiber);
+
+        const joinedSocket = joinSocketFrameParts(asyncSocket);
+        const reader = yield* joinedSocket.reader;
+        const received = yield* reader.pull;
+        const nonPong = received.filter((frame) => frame !== '{"_tag":"Pong"}');
+        expect(nonPong).toEqual([largePayload, concurrentRpc]);
+        expect(received.at(-1)).toBe(heartbeat);
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "closes the socket and rejects further data frames after a multi-part write is interrupted mid-frame, while CloseEvent never deadlocks on writeLock",
+    () =>
+      Effect.gen(function* () {
+        const written: Array<string | Uint8Array | Socket.CloseEvent> = [];
+        let dataPartsSent = 0;
+        const firstPartSent = yield* Deferred.make<void>();
+        const blockSecondPart = yield* Deferred.make<void>();
+        const writePart = (chunk: string | Uint8Array | Socket.CloseEvent) =>
+          Effect.gen(function* () {
+            if (!Socket.isCloseEvent(chunk) && dataPartsSent === 1) {
+              yield* Deferred.await(blockSecondPart);
+            }
+            written.push(chunk);
+            if (!Socket.isCloseEvent(chunk)) {
+              dataPartsSent += 1;
+              if (dataPartsSent === 1) {
+                yield* Deferred.succeed(firstPartSent, undefined);
+              }
+            }
+          });
+        const baseSocket = Socket.make({
+          reader: Effect.succeed({
+            upgrade: () => Effect.void,
+            pull: Effect.never,
+          }),
+          writer: Effect.succeed({
+            write: writePart,
+            writeAll: (batch) => Effect.forEach(batch, writePart, { discard: true }),
+          }),
+        });
+
+        const wrapped = splitLargeSocketFrames(baseSocket);
+        const writer = yield* wrapped.writer;
+        const largePayload = "a".repeat(SOCKET_FRAME_PART_BYTES * 2);
+        const fiber = yield* Effect.forkChild(writer.write(largePayload));
+        yield* Deferred.await(firstPartSent);
+
+        // CloseEvent bypasses writeLock even while the multi-part writer is blocked.
+        const earlyClose = new Socket.CloseEvent(1000, "early");
+        yield* writer.write(earlyClose);
+        expect(written.at(-1)).toBe(earlyClose);
+
+        // Interrupting after part 0 was sent proactively closes with 1011 and poisons further writes.
+        yield* Fiber.interrupt(fiber);
+        const abortClose = written.at(-1);
+        expect(Socket.isCloseEvent(abortClose)).toBe(true);
+        expect(Socket.isCloseEvent(abortClose) ? abortClose.code : undefined).toBe(1011);
+
+        const nextWrite = yield* writer.write('{"_tag":"Exit"}').pipe(Effect.exit);
+        expect(Exit.isFailure(nextWrite)).toBe(true);
       }).pipe(Effect.scoped),
   );
 

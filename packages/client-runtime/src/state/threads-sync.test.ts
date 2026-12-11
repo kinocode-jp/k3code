@@ -2432,4 +2432,77 @@ describe("EnvironmentThreads", () => {
       expect(yield* Ref.get(harness.lastSubscribeAfterSequence)).toBe(CACHED_SNAPSHOT_SEQUENCE + 4);
     }),
   );
+
+  it.effect(
+    "recovers from clean EOF both before and after synchronized, while preserving backoff across partial catch-up EOFs",
+    () =>
+      Effect.gen(function* () {
+        const observedSubscriptions: Array<number> = [];
+        const closeLiveStream = yield* Deferred.make<void>();
+        const harness = yield* makeHarness({
+          cached: BASE_PROJECTION,
+          completionMarker: true,
+          streamFor: (subscription) => {
+            observedSubscriptions.push(subscription);
+            // Attempt 1: emits a partial catch-up event then ends cleanly before synchronized (250ms backoff).
+            if (subscription === 1) {
+              return Stream.make(titleUpdated("Buffered Only", CACHED_SNAPSHOT_SEQUENCE + 1));
+            }
+            // Attempt 2: empty clean EOF before synchronized -> backs off 500ms (proving defectRetries did not reset).
+            if (subscription === 2) {
+              return Stream.empty;
+            }
+            // Attempt 3: reaches synchronized (live), then ends cleanly later -> recovers after 250ms.
+            if (subscription === 3) {
+              return Stream.concat(
+                Stream.make(
+                  titleUpdated("Live Before EOF", CACHED_SNAPSHOT_SEQUENCE + 1),
+                  synchronized(),
+                ),
+                Stream.fromEffect(Deferred.await(closeLiveStream)).pipe(Stream.drain),
+              );
+            }
+            return Stream.concat(
+              Stream.make(
+                titleUpdated("Recovered After Live EOF", CACHED_SNAPSHOT_SEQUENCE + 2),
+                synchronized(),
+              ),
+              Stream.never,
+            );
+          },
+        });
+
+        yield* awaitSubscriptionCount(harness, 1);
+        yield* TestClock.adjust("250 millis");
+        yield* awaitSubscriptionCount(harness, 2);
+
+        // Attempt 2 must wait 500ms (2nd backoff step), not 250ms.
+        yield* TestClock.adjust("250 millis");
+        expect(yield* SubscriptionRef.get(harness.subscriptionCount)).toBe(2);
+        yield* TestClock.adjust("250 millis");
+        yield* awaitSubscriptionCount(harness, 3);
+
+        // Wait for Attempt 3 to reach live (resetting defectRetries to 0), then close it cleanly.
+        yield* awaitThreadState(
+          harness.observed,
+          (value) =>
+            value.status === "live" &&
+            Option.isSome(value.data) &&
+            value.data.value.thread.title === "Live Before EOF",
+        );
+        yield* Deferred.succeed(closeLiveStream, undefined);
+        yield* TestClock.adjust("250 millis");
+        yield* awaitSubscriptionCount(harness, 4);
+
+        const live = yield* awaitThreadState(
+          harness.observed,
+          (value) =>
+            value.status === "live" &&
+            Option.isSome(value.data) &&
+            value.data.value.thread.title === "Recovered After Live EOF",
+        );
+        expect(Option.isNone(live.error)).toBe(true);
+        expect(observedSubscriptions).toEqual([1, 2, 3, 4]);
+      }),
+  );
 });

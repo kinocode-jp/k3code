@@ -47,7 +47,12 @@ export const reissueK3RelaySession = Effect.fn("K3Relay.reissueSession")(functio
         signal,
       }),
     catch: () => new K3RelayReissueError({ reason: "unreachable" }),
-  });
+  }).pipe(
+    Effect.timeoutOrElse({
+      duration: "8 seconds",
+      orElse: () => Effect.fail(new K3RelayReissueError({ reason: "unreachable" })),
+    }),
+  );
   if (response.status !== 200) {
     yield* Effect.promise(
       () => response.body?.cancel().catch(() => undefined) ?? Promise.resolve(),

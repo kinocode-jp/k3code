@@ -1,5 +1,6 @@
 import { msg } from "gt-i18n";
 import { translatableDetail } from "../errors/translatable.ts";
+import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -337,45 +338,58 @@ export const make = Effect.gen(function* () {
       Effect.fnUntraced(function* (route) {
         yield* reportProgress({ stage: "preparing" });
         const prepared = yield* resolver.prepare(routeEntry(entry, route));
-        const directBearerToken =
-          prepared.socketHeaders !== undefined && prepared.httpAuthorization?._tag === "Bearer"
-            ? prepared.httpAuthorization.token
-            : undefined;
-        const session = yield* Effect.gen(function* () {
-          yield* reportProgress({ stage: "opening", prepared });
-          const opened = yield* sessions.connect(prepared);
-          yield* reportProgress({ stage: "synchronizing", prepared, session: opened });
-          yield* opened.ready;
-          return opened;
+        const closeTransport = prepared.transport?.close ?? Effect.void;
+        const isStandby = prepared.transport?.adopt !== undefined;
+        return yield* Effect.gen(function* () {
+          const directBearerToken =
+            prepared.socketHeaders !== undefined && prepared.httpAuthorization?._tag === "Bearer"
+              ? prepared.httpAuthorization.token
+              : undefined;
+          const session = yield* Effect.gen(function* () {
+            yield* reportProgress({ stage: "opening", prepared });
+            const opened = yield* sessions.connect(prepared);
+            yield* reportProgress({ stage: "synchronizing", prepared, session: opened });
+            yield* opened.ready;
+            return opened;
+          }).pipe(
+            Effect.catchIf(
+              (error) =>
+                directBearerToken !== undefined &&
+                error._tag === "ConnectionTransientError" &&
+                error.reason === "transport",
+              (transportError) =>
+                probeDirectBearerHandshakeFailure(prepared, directBearerToken!, transportError),
+            ),
+          );
+          // The server closes a socket when its session expires, unless the same key renewed it.
+          if (prepared.httpAuthorization?._tag === "Dpop") {
+            yield* remote
+              .renewDpopBeforeExpiry({
+                expectedEnvironmentId: prepared.environmentId,
+                expiresAtEpochMs: prepared.httpAuthorization.expiresAtEpochMs,
+                ...(prepared.httpAuthorization.directConnection
+                  ? { directConnection: prepared.httpAuthorization.directConnection }
+                  : {}),
+              })
+              .pipe(
+                overTransport(prepared.transport),
+                Effect.catch((error) =>
+                  Effect.logWarning("Could not renew the connection's credential.", { error }),
+                ),
+                Effect.forkScoped,
+              );
+          }
+          return { prepared, session } satisfies RouteConnection;
         }).pipe(
-          Effect.catchIf(
-            (error) =>
-              directBearerToken !== undefined &&
-              error._tag === "ConnectionTransientError" &&
-              error.reason === "transport",
-            (transportError) =>
-              probeDirectBearerHandshakeFailure(prepared, directBearerToken!, transportError),
-          ),
+          Effect.onExit((exit) => {
+            if (Exit.isSuccess(exit)) return Effect.void;
+            if (isStandby) return closeTransport;
+            const error = Cause.findErrorOption(exit.cause);
+            return Option.exists(error, (failure) => failure._tag === "ConnectionTransientError")
+              ? closeTransport
+              : Effect.void;
+          }),
         );
-        // The server closes a socket when its session expires, unless the same key renewed it.
-        if (prepared.httpAuthorization?._tag === "Dpop") {
-          yield* remote
-            .renewDpopBeforeExpiry({
-              expectedEnvironmentId: prepared.environmentId,
-              expiresAtEpochMs: prepared.httpAuthorization.expiresAtEpochMs,
-              ...(prepared.httpAuthorization.directConnection
-                ? { directConnection: prepared.httpAuthorization.directConnection }
-                : {}),
-            })
-            .pipe(
-              overTransport(prepared.transport),
-              Effect.catch((error) =>
-                Effect.logWarning("Could not renew the connection's credential.", { error }),
-              ),
-              Effect.forkScoped,
-            );
-        }
-        return { prepared, session } satisfies RouteConnection;
       }),
       routeOrder,
     );
