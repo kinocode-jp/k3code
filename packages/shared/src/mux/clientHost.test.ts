@@ -61,6 +61,18 @@ const hostHandler = (probe: Probe) =>
       const interruptedBy = (name: string) =>
         Effect.onInterrupt(() => Deferred.succeed(probe.interrupted, name));
       switch (url.pathname) {
+        case "/text":
+          return Effect.succeed({
+            status: 200,
+            headers: [["content-type", "text/plain"]],
+            body: "通知🍄",
+          });
+        case "/json":
+          return Effect.succeed({
+            status: 200,
+            headers: [["content-type", "application/json"]],
+            body: '{"ok":true}',
+          });
         case "/echo":
           return Effect.succeed({
             status: 200,
@@ -82,10 +94,14 @@ const hostHandler = (probe: Probe) =>
           });
         case "/204":
           return Effect.succeed({ status: 204, headers: [] });
+        case "/events":
         case "/hang":
           return Effect.succeed({
             status: 200,
-            headers: [],
+            headers:
+              url.pathname === "/events"
+                ? [["content-type", "text/event-stream; charset=utf-8"]]
+                : [],
             body: Stream.fromIterable([pattern(10)]).pipe(
               Stream.concat(Stream.fromEffect(Effect.never)),
               Stream.onExit((exit) =>
@@ -226,6 +242,40 @@ const post = (body: BodyInit): RequestInit =>
   ({ method: "POST", body, duplex: "half" }) as RequestInit;
 
 describe("mux fetch", () => {
+  it.effect(
+    "reads finite bodies and keeps live events cancellable without native stream responses",
+    () =>
+      Effect.gen(function* () {
+        const probe = yield* makeProbe;
+        const { fetch } = yield* start(probe);
+        const NativeResponse = globalThis.Response;
+        try {
+          globalThis.Response = class extends NativeResponse {
+            constructor(body?: BodyInit | null, init?: ResponseInit) {
+              super(body instanceof ReadableStream ? String(body) : body, init);
+            }
+          };
+          yield* Effect.promise(async () => {
+            assert.equal(await (await fetch("/text")).text(), "通知🍄");
+            assert.deepEqual(await (await fetch("/json")).json(), { ok: true });
+            const bytes = new Uint8Array([0, 255, 128, 1]);
+            assert.deepEqual(
+              new Uint8Array(await (await fetch("/echo", post(bytes))).arrayBuffer()),
+              bytes,
+            );
+            const events = await fetch("/events");
+            assert(events.body !== null);
+            const reader = events.body.getReader();
+            assert.deepEqual((await reader.read()).value, pattern(10));
+            await reader.cancel();
+          });
+          assert.equal(yield* Deferred.await(probe.interrupted), "body");
+        } finally {
+          globalThis.Response = NativeResponse;
+        }
+      }),
+  );
+
   it.effect("returns status, headers and body, and hides forwarding headers from the host", () =>
     Effect.gen(function* () {
       const { fetch } = yield* start(yield* makeProbe);

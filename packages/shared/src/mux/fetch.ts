@@ -97,7 +97,7 @@ const requestBodyStream = async (request: Request): Promise<ReadableStream<Uint8
 
 const REQUEST_BODY_CHUNK_BYTES = 64 * 1024;
 
-let responseTakesStreamBody: boolean | undefined;
+const streamSupport = new WeakMap<typeof Response, boolean>();
 
 /**
  * Whether `new Response(stream)` keeps the stream as the body. React Native's `Response` does not:
@@ -105,15 +105,17 @@ let responseTakesStreamBody: boolean | undefined;
  * would fail to parse there.
  */
 const responseTakesStream = (): boolean => {
-  if (responseTakesStreamBody === undefined) {
-    try {
-      const probe = new Response(new ReadableStream<Uint8Array>({ start: (c) => c.close() }));
-      responseTakesStreamBody = isReadableStream(probe.body);
-    } catch {
-      responseTakesStreamBody = false;
-    }
+  const cached = streamSupport.get(Response);
+  if (cached !== undefined) return cached;
+  let supported = false;
+  try {
+    const stream = new ReadableStream<Uint8Array>({ start: (c) => c.close() });
+    supported = new Response(stream).body === stream;
+  } catch {
+    // Some implementations reject stream bodies outright.
   }
-  return responseTakesStreamBody;
+  streamSupport.set(Response, supported);
+  return supported;
 };
 
 const isTextContentType = (contentType: string | null): boolean =>
@@ -251,25 +253,35 @@ export const makeMuxFetch = (client: MuxClient, options: MuxFetchOptions = {}): 
     const responseHeaders = new Headers(head.headers as Array<[string, string]>);
     // A server-sent event stream never ends, so it cannot be read whole; it stays a stream.
     const contentType = responseHeaders.get("content-type");
-    const isEventStream = contentType !== null && /^text\/event-stream/iu.test(contentType);
+    const isEventStream =
+      contentType?.split(";", 1)[0]?.trim().toLowerCase() === "text/event-stream";
+    const fallbackBody = body !== null && !responseTakesStream() ? body : null;
     let responseBody: ReadableStream<Uint8Array> | string | ArrayBuffer | null = body;
-    if (body !== null && !isEventStream && !responseTakesStream()) {
+    if (fallbackBody !== null && isEventStream) {
+      // EventSource reads and cancels .body directly. Never stringify or buffer an open feed.
+      responseBody = null;
+    } else if (fallbackBody !== null) {
       try {
-        responseBody = await readWholeBody(body, isTextContentType(contentType));
+        responseBody = await readWholeBody(fallbackBody, isTextContentType(contentType));
         detach();
       } catch (error) {
         detach();
         throw signal.aborted ? abortReason(signal) : networkError(error);
       }
     }
+    let response: Response;
     try {
-      return new Response(responseBody, {
+      response = new Response(responseBody, {
         status: head.status,
         ...(head.statusText === undefined ? {} : { statusText: head.statusText }),
         headers: responseHeaders,
       });
     } catch {
-      return new Response(responseBody, { status: head.status, headers: responseHeaders });
+      response = new Response(responseBody, { status: head.status, headers: responseHeaders });
     }
+    if (fallbackBody !== null && isEventStream) {
+      Object.defineProperty(response, "body", { value: fallbackBody, configurable: true });
+    }
+    return response;
   };
 };
