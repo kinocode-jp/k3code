@@ -72,7 +72,13 @@ describe("which sign-ins the device screen offers", () => {
     });
   });
 
-  it("offers no other sign-in on iOS when the relay has not turned Apple on", () => {
+  it("iOS で Apple が未設定でも Kinocode アカウントを選べる", () => {
+    for (const offered of [["kinocode"], ["github", "kinocode", "google"]] as const) {
+      expect(k3relayAccountSignInChoices(offered, "ios")).toEqual({
+        providers: ["kinocode"],
+        appleRequired: false,
+      });
+    }
     expect(k3relayAccountSignInChoices(["github", "google"], "ios")).toEqual({
       providers: [],
       appleRequired: true,

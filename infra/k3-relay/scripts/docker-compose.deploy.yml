@@ -11,3 +11,15 @@ services:
   relay:
     image: ghcr.io/kinocode-jp/k3-relay@${IMAGE_DIGEST:?set IMAGE_DIGEST to sha256:<64 hex>}
     pull_policy: always
+    # 配布先の .env からログインに必要な項目だけをリレーに渡す。未設定なら QR 接続のみ。
+    environment:
+      RELAY_PUBLIC_URL: ${RELAY_PUBLIC_URL:-}
+      ACCOUNT_TOKEN_SEED: ${ACCOUNT_TOKEN_SEED:-}
+      ACCOUNT_ID_HMAC_KEY: ${ACCOUNT_ID_HMAC_KEY:-}
+      ACCOUNT_WEB_REDIRECTS: ${ACCOUNT_WEB_REDIRECTS:-}
+      KINOCODE_CLIENT_ID: ${KINOCODE_CLIENT_ID:-}
+      KINOCODE_CLIENT_SECRET: ${KINOCODE_CLIENT_SECRET:-}
+      KINOCODE_ISSUER: ${KINOCODE_ISSUER:-}
+      KINOCODE_AUTHORIZE_URL: ${KINOCODE_AUTHORIZE_URL:-}
+      KINOCODE_TOKEN_URL: ${KINOCODE_TOKEN_URL:-}
+      KINOCODE_JWKS_URL: ${KINOCODE_JWKS_URL:-}

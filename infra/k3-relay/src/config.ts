@@ -488,10 +488,10 @@ export function loadConfig(env: RelayEnv): RelayConfig {
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
 const KINOCODE_DEFAULTS = {
-  authorizeUrl: "https://kinocode.jp/oauth/authorize",
-  tokenUrl: "https://kinocode.jp/oauth/token",
+  authorizeUrl: "https://kinocode.jp/api/oauth/authorize/k3",
+  tokenUrl: "https://api.kinocode.jp/api/oauth/token/k3",
   issuers: ["https://kinocode.jp"],
-  jwksUrl: "https://kinocode.jp/.well-known/jwks.json",
+  jwksUrl: "https://api.kinocode.jp/api/oauth/jwks/k3",
 };
 const GITHUB_DEFAULTS = {
   authorizeUrl: "https://github.com/login/oauth/authorize",

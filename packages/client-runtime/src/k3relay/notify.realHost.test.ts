@@ -17,10 +17,12 @@ import { layerTestCrypto, layerWebSocketGlobal } from "./k3relay.testkit.ts";
 import { NotificationKeyStore, layerMemoryNotificationKeyStore } from "./notificationKeyStore.ts";
 import {
   DEFAULT_NOTIFY_KINDS,
+  forgetK3RelayNotificationSync,
   openK3RelayPush,
   readK3RelayNotificationStatus,
   registerK3RelayNotificationKey,
   registerK3RelayPushToken,
+  rememberK3RelayNotificationSync,
   type K3RelayNotificationChoice,
   sendK3RelayTestNotification,
   resyncK3RelayNotifications,
@@ -333,7 +335,14 @@ describe("K3 relay notifications, end to end", () => {
         source: { current: Effect.sync(() => choice) },
         keys: yield* NotificationKeyStore,
       });
-      yield* sync;
+      const serial = yield* rememberK3RelayNotificationSync(
+        record.hostId,
+        sync.pipe(Effect.provide(SecureRandom.layerWebCrypto), Effect.orDie),
+      );
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() => forgetK3RelayNotificationSync(record.hostId)),
+      );
+      yield* serial;
       expect(
         (yield* readK3RelayNotificationStatus(tunnel.transport)).quietCompletionProjects,
       ).toEqual([quiet]);

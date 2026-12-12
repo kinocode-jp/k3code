@@ -109,7 +109,7 @@ vi.mock("expo-file-system", () => ({
     create(): void {}
   },
   FileMode: { ReadOnly: "r", WriteOnly: "w" },
-  Paths: { document: "file:///documents" },
+  Paths: { document: "file:///documents", cache: { uri: "file:///cache/" } },
 }));
 
 vi.mock("expo-crypto", () => ({
@@ -121,9 +121,40 @@ vi.mock("./uuid", () => ({
   uuidv4: () => "attachment-id",
 }));
 
-import { convertPastedImagesToAttachments } from "./composerImages";
+vi.mock("expo-document-picker", () => ({ getDocumentAsync: vi.fn() }));
+vi.mock("expo-image-picker", () => ({ launchImageLibraryAsync: vi.fn() }));
+
+import {
+  convertPastedImagesToAttachments,
+  pickComposerFiles,
+  pickComposerMedia,
+} from "./composerImages";
 
 const STORED = "file:///documents/t3-composer-attachments/attachment-id";
+
+it("ファイル選択と写真変換の後も画像名をサーバーの上限に収める", async () => {
+  const uri = "file:///cache/photo";
+  const stem = "a".repeat(254);
+  files.set(uri, { base64: "aGVsbG8=", deleted: false });
+  const documents = await import("expo-document-picker");
+  vi.mocked(documents.getDocumentAsync).mockResolvedValueOnce({
+    canceled: false,
+    assets: [{ uri, name: stem + ".png", mimeType: "image/png", lastModified: 0 }],
+  });
+  const document = await pickComposerFiles({ existingCount: 0 });
+  expect(document.files[0]?.name).toBe(stem.slice(0, 251) + ".png");
+
+  const photos = await import("expo-image-picker");
+  vi.mocked(photos.launchImageLibraryAsync).mockResolvedValueOnce({
+    canceled: false,
+    assets: [{ uri, fileName: stem, type: "image", mimeType: "image/heic", width: 10, height: 10 }],
+  });
+  const photo = await pickComposerMedia({ existingCount: 0 });
+  expect(photo.attachments[0]?.name).toBe(stem.slice(0, 251) + ".jpg");
+  expect(files.get("file:///cache/rendered.jpeg")?.deleted).toBe(true);
+  expect(files.get(uri)?.deleted).toBe(false);
+  expect(files.get(photo.attachments[0]!.fileUri!)?.deleted).toBe(false);
+});
 
 describe("native pasted image cleanup", () => {
   beforeEach(() => {
@@ -152,6 +183,13 @@ describe("native pasted image cleanup", () => {
     expect(attachments[0]).not.toHaveProperty("dataUrl");
     expect(files.get(`${STORED}-pasted-image.jpeg`)?.base64).toBe("aGVsbG8=");
     expect(files.get(uri)?.deleted).toBe(false);
+  });
+
+  it("拡張子や形式が不明な Android の貼り付け画像を実データから判定する", async () => {
+    const uri = "content://media/external/images/media/44";
+    files.set(uri, { base64: "/9j/4AAQSkZJRg==", deleted: false });
+    const { attachments } = await convertPastedImagesToAttachments({ uris: [uri] });
+    expect(attachments[0]).toMatchObject({ name: "pasted-image.jpeg", mimeType: "image/jpeg" });
   });
 
   it("renders unsupported images to JPEG and removes the cache file after attaching", async () => {

@@ -18097,7 +18097,6 @@
   "ed309f6aa1fd3069": "Devices paired through the relay can still reach this machine. Revoke them below to stop that.",
   "8e80b4ee2697e42e": "The relay reported a problem",
   "0563afb7c2110a95": "연결 서버",
-  "7f11dc628e912d20": "Kinocode 클라우드 (간편 · 추천): Kinocode 계정으로 로그인하면 스마트폰, PC, 무인 서버가 자동으로 연결됩니다.",
   "6bb55b77db8b0a54": "셀프 호스트 (계정 불필요 · 동일 기능): Kinocode 계정이나 공식 서버를 거치지 않고 자체 k3-relay 서버에 연결됩니다.",
   "8d3f62ba2e1e237d": "셀프 호스트 k3-relay 주소",
   "388375c8b0d02ed6": "자체 호스팅 중인 k3-relay 인스턴스의 WebSocket URL(예: wss://relay.example)을 입력하세요. 기존에 페어링된 기기는 당시 서버를 계속 사용합니다.",

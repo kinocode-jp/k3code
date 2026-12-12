@@ -1,10 +1,40 @@
-import type { K3RelayHostState } from "@t3tools/contracts";
+import { EnvironmentId, type K3RelayHostState } from "@t3tools/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 
 import { render } from "../../../test/render";
 import "~/index.css";
-import { type K3RelaySettingsActions, K3RelaySettingsView } from "./K3RelaySettings";
+import {
+  K3RelaySettings,
+  type K3RelaySettingsActions,
+  K3RelaySettingsView,
+} from "./K3RelaySettings";
+
+const login = vi.hoisted(() => ({
+  host: null as K3RelayHostState | null,
+  providers: [] as string[],
+  signIn: vi.fn(async () => ({ ok: true, value: { authorizeUrl: "https://example.test/login" } })),
+  openExternal: vi.fn(async () => {}),
+}));
+vi.mock("~/k3relay/hostApi", () => ({
+  useK3RelayHostState: () => ({ state: login.host, error: null }),
+  useK3RelayHostActions: () => ({ setEnabled: async () => ({ ok: true }) }),
+  useK3RelayAccountState: () => ({
+    state: {
+      availableProviders: login.providers,
+      signedIn: false,
+      signInPending: false,
+      requireApproval: true,
+      pendingDevice: null,
+      lastError: null,
+    },
+    error: null,
+  }),
+  useK3RelayAccountActions: () => ({ signIn: login.signIn }),
+}));
+vi.mock("~/localApi", () => ({
+  readLocalApi: () => ({ shell: { openExternal: login.openExternal } }),
+}));
 
 const NOW = 1_800_000_000_000;
 
@@ -49,6 +79,48 @@ const makeActions = () =>
   }) satisfies K3RelaySettingsActions;
 
 describe("K3RelaySettingsView", () => {
+  it("オンにした端末で登録完了後に一度だけ Kinocode の認証を開く", async () => {
+    login.host = { ...baseState, enabled: false, registered: false, status: "disabled" };
+    const panel = () => (
+      <K3RelaySettings
+        environmentId={EnvironmentId.make("local")}
+        localHost
+        canWrite
+        networkAccessEnabled
+      />
+    );
+    await using screen = await render(panel());
+    await screen.getByRole("switch", { name: "Turn K3 Connect on or off" }).click();
+    expect(login.signIn).not.toHaveBeenCalled();
+    login.providers = ["kinocode"];
+    login.host = baseState;
+    await screen.rerender(panel());
+    await expect
+      .element(screen.getByRole("button", { name: "Sign in with Kinocode" }))
+      .toBeEnabled();
+    expect(login.signIn).toHaveBeenCalledWith("kinocode");
+    expect(login.openExternal).toHaveBeenCalledWith("https://example.test/login");
+    await screen.rerender(panel());
+    expect(login.openExternal).toHaveBeenCalledTimes(1);
+  });
+  it("アカウント機能のないリレーでは QR コードへの案内を表示する", async () => {
+    login.host = baseState;
+    login.providers = [];
+    await using screen = await render(
+      <K3RelaySettings
+        environmentId={EnvironmentId.make("local")}
+        localHost
+        canWrite
+        networkAccessEnabled
+      />,
+    );
+    await expect.element(screen.getByText(/This relay does not offer sign-in/)).toBeVisible();
+    login.signIn.mockClear();
+    login.openExternal.mockClear();
+    await screen.getByRole("button", { name: "Try again" }).click();
+    expect(login.signIn).toHaveBeenCalledWith("kinocode");
+    expect(login.openExternal).toHaveBeenCalledWith("https://example.test/login");
+  });
   it("asks to compare the code before approving a pending device", async () => {
     const actions = makeActions();
     await using screen = await render(

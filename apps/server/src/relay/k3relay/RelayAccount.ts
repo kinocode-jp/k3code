@@ -104,8 +104,23 @@ const random64 = (bytes: number) =>
     Effect.map((value) => encodeBase64url(Uint8Array.from(value))),
   );
 
-const HTML_DONE = `<!doctype html><meta charset="utf-8"><title>K3 Code</title><p>Signed in. You can close this tab and return to K3 Code.</p>`;
-const HTML_FAILED = `<!doctype html><meta charset="utf-8"><title>K3 Code</title><p>Sign-in did not finish. Return to K3 Code and try again.</p>`;
+// この時点ではまだホスト登録が完了していないため、結果はアプリ側で確認する。
+function signInPage(language: string | undefined, received: boolean) {
+  const locale = language?.toLowerCase().match(/^(ja|zh|en)\b/u)?.[1] ?? "ja";
+  const message =
+    locale === "zh"
+      ? received
+        ? "已收到认证响应。请关闭此标签页，返回 K3 Code 查看登录结果。"
+        : "登录未完成。请返回 K3 Code 重试。"
+      : locale === "en"
+        ? received
+          ? "Response received. Close this tab and check your sign-in status in K3 Code."
+          : "Sign-in did not finish. Return to K3 Code and try again."
+        : received
+          ? "認証の応答を受け取りました。このタブを閉じ、K3 Code でログイン結果を確認してください。"
+          : "ログインが完了しませんでした。K3 Code に戻ってもう一度お試しください。";
+  return `<!doctype html><html lang="${locale}"><meta charset="utf-8"><title>K3 Connect</title><h1>K3 Connect</h1><p>${message}</p></html>`;
+}
 
 const isAllowedAuthorizeUrl = (raw: string): boolean => {
   try {
@@ -141,7 +156,7 @@ const loopbackListener = Effect.fn("RelayAccount.loopbackListener")(function* (a
             "cache-control": "no-store",
             "referrer-policy": "no-referrer",
           });
-          res.end(HTML_FAILED);
+          res.end(signInPage(req.headers["accept-language"], false));
           return;
         }
         const done = url.pathname === ACCOUNT_LOOPBACK_PATH && req.method === "GET";
@@ -153,7 +168,12 @@ const loopbackListener = Effect.fn("RelayAccount.loopbackListener")(function* (a
           "cache-control": "no-store",
           "referrer-policy": "no-referrer",
         });
-        res.end(matches && url.searchParams.get("code") ? HTML_DONE : HTML_FAILED);
+        res.end(
+          signInPage(
+            req.headers["accept-language"],
+            matches && !url.searchParams.has("error") && !!url.searchParams.get("code"),
+          ),
+        );
         if (matches) Deferred.doneUnsafe(received, Exit.succeed(url.searchParams));
       });
       instance.on("error", () => resume(Effect.fail(relayFailure("internal"))));
@@ -291,8 +311,14 @@ const make = Effect.gen(function* () {
       providers = [];
       return;
     }
-    const info = yield* Effect.orElseSucceed(fetchRelayInfo(endpoints.value.http), () => null);
-    providers = info?.providers ?? [];
+    const result = yield* Effect.result(fetchRelayInfo(endpoints.value.http));
+    if (result._tag === "Failure") {
+      providers = [];
+      lastError = result.failure.failure;
+      return;
+    }
+    providers = result.success?.providers ?? [];
+    if (lastError === "relay-unreachable") lastError = null;
   });
 
   /** A call to the relay's account API, signed by `Hk` over the path, token, time and nonce. */

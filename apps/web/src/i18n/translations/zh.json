@@ -18101,7 +18101,6 @@
   "ed309f6aa1fd3069": "Devices paired through the relay can still reach this machine. Revoke them below to stop that.",
   "8e80b4ee2697e42e": "The relay reported a problem",
   "0563afb7c2110a95": "连接服务器",
-  "7f11dc628e912d20": "Kinocode 云服务（简单 · 推荐）：使用 Kinocode 账户登录即可自动连接手机、电脑与无人值守服务器。",
   "6bb55b77db8b0a54": "自托管（无需账户 · 功能完全一致）：连接到自建 k3-relay 服务器，不经过 Kinocode 账户或官方服务器。",
   "8d3f62ba2e1e237d": "自托管 k3-relay 地址",
   "388375c8b0d02ed6": "指定自托管 k3-relay 实例的 WebSocket URL（例如 wss://relay.example）。之前已配对的设备仍会继续使用原服务器。",

@@ -4,6 +4,7 @@ import * as NodeURL from "node:url";
 
 import { assert, describe, expect, it } from "@effect/vitest";
 import {
+  type K3RelayAccountProvider,
   type K3RelayAccountState,
   type K3RelayHostState,
   K3RelayHostState as K3RelayHostStateSchema,
@@ -87,7 +88,7 @@ interface RealHost {
   readonly approvePairing: (deviceId: string, confirmationCode?: string) => Promise<unknown>;
   readonly rejectPairing: () => Promise<void>;
   readonly account: {
-    readonly signIn: (provider: "github" | "google" | "apple") => Promise<{ authorizeUrl: string }>;
+    readonly signIn: (provider: K3RelayAccountProvider) => Promise<{ authorizeUrl: string }>;
     readonly signOut: () => Promise<void>;
     readonly state: () => Promise<K3RelayAccountState>;
     readonly awaitState: (
@@ -162,7 +163,7 @@ const startWorld = Effect.gen(function* () {
 type World = Effect.Success<typeof startWorld>;
 
 /** The host's user signs it in, in a browser on the host's machine. */
-const signInHost = (world: World, host: RealHost, provider: "github" | "google" = "github") =>
+const signInHost = (world: World, host: RealHost, provider: K3RelayAccountProvider = "github") =>
   Effect.gen(function* () {
     const { authorizeUrl } = yield* Effect.promise(() => host.account.signIn(provider));
     const back = new URL(yield* world.browse(authorizeUrl));
@@ -179,7 +180,7 @@ const signInHost = (world: World, host: RealHost, provider: "github" | "google" 
     return state;
   });
 
-const signInDevice = (world: World, provider: "github" | "google" = "github") =>
+const signInDevice = (world: World, provider: K3RelayAccountProvider = "github") =>
   Effect.gen(function* () {
     const started = yield* startK3RelayAccountSignIn({ relayUrl: world.relay.url, provider });
     const callback = yield* world.browse(started.authorizeUrl);
@@ -293,66 +294,62 @@ const knock = (session: K3RelayAccountSession, host: RealHost, approvalTimeoutMs
   });
 
 describe("K3 Relay accounts, end to end", () => {
-  it.live(
-    "signs in on the host and the device, lists the host, waits for approval, then connects",
-    () =>
-      Effect.gen(function* () {
-        const world = yield* startWorld;
-        const host = yield* world.startHost;
-        const signedIn = yield* signInHost(world, host);
-        expect(signedIn).toMatchObject({
-          signedIn: true,
-          provider: "github",
-          requireApproval: true,
-        });
+  it.live("Kinocode でホストと端末にログインし、一覧からホストを選んで承認後に接続する", () =>
+    Effect.gen(function* () {
+      const world = yield* startWorld;
+      const host = yield* world.startHost;
+      const signedIn = yield* signInHost(world, host, "kinocode");
+      expect(signedIn).toMatchObject({
+        signedIn: true,
+        provider: "kinocode",
+        requireApproval: true,
+      });
 
-        const session = yield* signInDevice(world);
-        const listed = yield* listK3RelayAccountHosts(session);
-        expect(listed.map((entry) => entry.hostId)).toEqual([host.hostId]);
+      const session = yield* signInDevice(world, "kinocode");
+      const listed = yield* listK3RelayAccountHosts(session);
+      expect(listed.map((entry) => entry.hostId)).toEqual([host.hostId]);
 
-        const { fiber, deviceCode } = yield* knock(session, host);
-        const code = yield* deviceCode;
-        const waiting = (yield* Effect.promise(() =>
-          host.awaitState((state) => state.pairing.phase === "awaiting-approval"),
-        )).pairing;
-        assert(waiting.phase === "awaiting-approval");
-        // The same code on both screens; the name came over E2EE, not through the relay.
-        expect(waiting.confirmationCode).toBe(code);
-        expect(waiting.deviceName).toBe("Kino's phone");
-        const accountState = yield* Effect.promise(() =>
-          host.account.awaitState((state) => state.pendingDevice !== null),
-        );
-        expect(accountState.pendingDevice).toEqual({ deviceId: waiting.deviceId, oneTap: false });
-        // Nothing is in the ledger until the user approves.
-        expect((yield* Effect.promise(() => host.state())).devices).toEqual([]);
+      const { fiber, deviceCode } = yield* knock(session, host);
+      const code = yield* deviceCode;
+      const waiting = (yield* Effect.promise(() =>
+        host.awaitState((state) => state.pairing.phase === "awaiting-approval"),
+      )).pairing;
+      assert(waiting.phase === "awaiting-approval");
+      // The same code on both screens; the name came over E2EE, not through the relay.
+      expect(waiting.confirmationCode).toBe(code);
+      expect(waiting.deviceName).toBe("Kino's phone");
+      const accountState = yield* Effect.promise(() =>
+        host.account.awaitState((state) => state.pendingDevice !== null),
+      );
+      expect(accountState.pendingDevice).toEqual({ deviceId: waiting.deviceId, oneTap: false });
+      // Nothing is in the ledger until the user approves.
+      expect((yield* Effect.promise(() => host.state())).devices).toEqual([]);
 
-        // No "Add device" window was open, so the user compares codes: approving needs the code.
-        expect(waiting.approval).toBe("compare-code");
-        const withoutCode = yield* Effect.promise(() =>
-          host.approvePairing(waiting.deviceId).then(
-            () => null,
-            (error: unknown) => error,
-          ),
-        );
-        expect(withoutCode).toMatchObject({ failure: "confirmation-required" });
-        yield* Effect.promise(() =>
-          host.approvePairing(waiting.deviceId, waiting.confirmationCode),
-        );
-        const paired = yield* Fiber.join(fiber);
-        expect(deviceIdFromPublicKey(paired.signer.alg, paired.signer.publicKey)).toBe(
-          waiting.deviceId,
-        );
+      // No "Add device" window was open, so the user compares codes: approving needs the code.
+      expect(waiting.approval).toBe("compare-code");
+      const withoutCode = yield* Effect.promise(() =>
+        host.approvePairing(waiting.deviceId).then(
+          () => null,
+          (error: unknown) => error,
+        ),
+      );
+      expect(withoutCode).toMatchObject({ failure: "confirmation-required" });
+      yield* Effect.promise(() => host.approvePairing(waiting.deviceId, waiting.confirmationCode));
+      const paired = yield* Fiber.join(fiber);
+      expect(deviceIdFromPublicKey(paired.signer.alg, paired.signer.publicKey)).toBe(
+        waiting.deviceId,
+      );
 
-        const registration = yield* redeemK3RelayPairing(paired);
-        expect(registration.target.environmentId).toBe(host.environmentId);
-        const tunnel = yield* openK3RelayTunnel(yield* k3relayTunnelInput(registration.profile));
-        const rpc = yield* openRpc(tunnel.transport, registration.credential.accessToken);
-        expect(yield* rpc["relayProbe.whoami"]()).toEqual({
-          subject: `relay-paired-device:${waiting.deviceId}`,
-          transport: "k3relay",
-        });
-        expect((yield* Effect.promise(() => host.account.state())).pendingDevice).toBeNull();
-      }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerDevice, layerWebSocketGlobal))),
+      const registration = yield* redeemK3RelayPairing(paired);
+      expect(registration.target.environmentId).toBe(host.environmentId);
+      const tunnel = yield* openK3RelayTunnel(yield* k3relayTunnelInput(registration.profile));
+      const rpc = yield* openRpc(tunnel.transport, registration.credential.accessToken);
+      expect(yield* rpc["relayProbe.whoami"]()).toEqual({
+        subject: `relay-paired-device:${waiting.deviceId}`,
+        transport: "k3relay",
+      });
+      expect((yield* Effect.promise(() => host.account.state())).pendingDevice).toBeNull();
+    }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerDevice, layerWebSocketGlobal))),
   );
 
   it.live(

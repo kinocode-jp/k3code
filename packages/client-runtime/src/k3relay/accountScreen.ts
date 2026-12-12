@@ -27,14 +27,10 @@ const IOS_PROVIDER_ORDER: ReadonlyArray<AccountProvider> = [
 
 export interface K3RelayAccountSignInChoices {
   readonly providers: ReadonlyArray<AccountProvider>;
-  /** iOS only: the relay offers other sign-ins but not Sign in with Apple, so none are shown. */
+  /** iOS で外部ログインしかなく Apple が未設定の場合。 */
   readonly appleRequired: boolean;
 }
 
-/**
- * Only what the relay turned on. On iOS, App Store rule 4.8 wants Sign in with Apple beside any
- * other sign-in, so without it the account entry is left out and QR pairing remains.
- */
 export function k3relayAccountSignInChoices(
   offered: ReadonlyArray<AccountProvider>,
   platform: K3RelayAccountPlatform,
@@ -42,7 +38,8 @@ export function k3relayAccountSignInChoices(
   const order = platform === "ios" ? IOS_PROVIDER_ORDER : PROVIDER_ORDER;
   const providers = order.filter((provider) => offered.includes(provider));
   if (platform === "ios" && providers.length > 0 && !providers.includes("apple")) {
-    return { providers: [], appleRequired: true };
+    const firstParty = providers.filter((provider) => provider === "kinocode");
+    return { providers: firstParty, appleRequired: firstParty.length === 0 };
   }
   return { providers, appleRequired: false };
 }

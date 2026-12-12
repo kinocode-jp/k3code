@@ -18102,7 +18102,6 @@
   "ed309f6aa1fd3069": "Devices paired through the relay can still reach this machine. Revoke them below to stop that.",
   "8e80b4ee2697e42e": "The relay reported a problem",
   "0563afb7c2110a95": "Connection server",
-  "7f11dc628e912d20": "Kinocode Cloud (Simple · Recommended): Sign in with your Kinocode account to connect phones, PCs, and unattended servers automatically.",
   "6bb55b77db8b0a54": "Self-host (No account needed · Full parity): Connected to your own k3-relay server without using a Kinocode account or official servers.",
   "8d3f62ba2e1e237d": "Self-host k3-relay address",
   "388375c8b0d02ed6": "Specify the WebSocket URL of your self-hosted k3-relay instance (e.g. wss://relay.example). Devices paired before keep using the server they were paired with.",

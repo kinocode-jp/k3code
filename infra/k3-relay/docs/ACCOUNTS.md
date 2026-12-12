@@ -1,4 +1,4 @@
-# K3 Relay のアカウント（GitHub / Google / Apple でのサインイン）
+# K3 Relay のアカウント（Kinocode / GitHub / Google / Apple でのサインイン）
 
 仕様 `spec-v3.5.md` の §20 の実装についての、運営者向けの手順書です。アカウントは**任意の入口**で、QR のペアリングは、これまでどおりアカウントなしで使えます。
 
@@ -45,6 +45,21 @@
 
 **このリポジトリは、登録をしていません（秘密を持ちません）。** 次の手順で、運営者（Kinocode）の名前で登録し、得た値をリレーの環境（`/etc/k3-relay/relay.env` など。リポジトリには入れない）に置いてください。
 
+### Kinocode
+
+1. Kinocode サイトの API にマイグレーション `476_k3_connect_codes.sql` を適用します。GitHub Actions の Secrets に以下の3項目を登録し、サイトを先に配布します。すべての API サーバーで同じ値を使います。
+   - `K3_CONNECT_CLIENT_SECRET` はリレーと共有する乱数です。32バイトをパディングなしの base64url にします。
+   - `K3_CONNECT_SUBJECT_KEY` はサイト専用の別の乱数です。同じ形式で作り、再配布時も保持します。変えると既存の利用者が別アカウントとして扱われます。
+   - `K3_CONNECT_SIGNING_KEY` は P-256 秘密鍵を PKCS#8 DER にしてパディングなしの base64url にしたものです。サイトだけに保管します。
+2. `https://api.kinocode.jp/api/oauth/jwks/k3` が ES256 の公開鍵を返すことを確認します。ブラウザーはサイトのログイン状態を使うため `https://kinocode.jp/api/oauth/authorize/k3` を開き、リレーは `https://api.kinocode.jp/api/oauth/token/k3` で認可コードを交換します。
+3. リレーに `RELAY_PUBLIC_URL=https://relay.k3.kinocode.jp`、`KINOCODE_CLIENT_ID=k3-connect`、サイトの `K3_CONNECT_CLIENT_SECRET` と同じ値の `KINOCODE_CLIENT_SECRET` を設定します。表の `ACCOUNT_TOKEN_SEED`、`ACCOUNT_ID_HMAC_KEY` は既存の値を維持し、未設定の場合だけ別々に生成します。サイトが許可する戻り先は `https://relay.k3.kinocode.jp/v1/account/oauth/kinocode/callback` だけです。
+
+GitHub Actions から配布する構成では配布先の `.env`、OCI の `deploy/compose.sh` を使う構成では `/etc/k3-relay/relay.env` を使います。
+認証先が [既定値](../src/config.ts) と異なる場合は `KINOCODE_ISSUER`、`KINOCODE_AUTHORIZE_URL`、`KINOCODE_TOKEN_URL`、`KINOCODE_JWKS_URL` を実際の提供元に合わせます。
+
+反映後は `/.well-known/k3-relay` の `accounts.providers` に `kinocode` があることを確認します。
+PC の K3 Connect をオンにしてブラウザーでログインし、スマホの「ホストを追加」で同じアカウントにログインします。PC に表示された確認コードを照合して承認します。
+
 ### GitHub
 
 1. Kinocode の組織の Settings → Developer settings → OAuth Apps → New OAuth App。
@@ -61,7 +76,9 @@
 4. クライアント ID とシークレットを、`GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` に。
 5. 未確認アプリの画面が出る間は、新規の利用者は合計 100 人まで（https://support.google.com/cloud/answer/7454865）。基本のスコープだけなら審査は軽い想定ですが、公開の前に、同意画面の公開ステータスを「本番」にして確かめてください。
 
-### Apple（iOS のアプリでアカウントを出すときは必須。App Store の規則 4.8）
+### Apple（iOS で GitHub / Google ログインも表示する場合）
+
+Apple が未設定のときも、リレーで有効にした Kinocode アカウントは iOS で選択できます。
 
 1. Apple Developer の Certificates, Identifiers & Profiles で、App ID に Sign in with Apple を有効にする。
 2. Services ID を作り（これが `APPLE_CLIENT_ID`）、Sign in with Apple を設定する。Domains: `relay.k3.kinocode.jp`、Return URLs: `https://relay.k3.kinocode.jp/v1/account/oauth/apple/callback`。
@@ -71,7 +88,7 @@
 ## 公開の前に確かめること
 
 - [ ] プライバシーポリシーを、リレーのドメインで公開した。**アカウントを削除しても、バックアップに最大 30 日残る**ことを書いた（§20.5）。
-- [ ] 3 つの提供元の戻り先が、`RELAY_PUBLIC_URL` と完全に一致している（末尾の `/` も）。
+- [ ] 有効な各提供元に登録した戻り先が、`RELAY_PUBLIC_URL` から作ったコールバック URL と完全に一致している（末尾の `/` も）。
 - [ ] `ACCOUNT_TOKEN_SEED` と `ACCOUNT_ID_HMAC_KEY` が、DB のバックアップと別の場所にあり、バックアップの対象に入っていない。
 - [ ] `/.well-known/k3-relay` の `accounts.providers` に、有効にした提供元だけが出る。`accounts.key` は、ホストが覚える鍵なので、むやみに入れ替えない。
 - [ ] iOS のアプリで、GitHub / Google と同時に、Sign in with Apple を出している。

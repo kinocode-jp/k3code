@@ -11,6 +11,7 @@ import {
   AuthAccessReadScope,
   AuthAccessWriteScope,
   AuthEnvironmentMaintainScope,
+  AuthRelayConfigureScope,
   AuthRelayReadScope,
   AuthRelayWriteScope,
   allowsPreviewTunnel,
@@ -52,7 +53,6 @@ import { ConnectDeviceApprovalSettings } from "./ConnectDeviceApprovalSettings";
 import { EnvironmentIconMenu } from "./EnvironmentIconPicker";
 import { RenameEnvironmentDialog } from "./RenameEnvironmentDialog";
 import { FoldedSettingsSection } from "./FoldedSettingsSection";
-import { K3RelayAccountSettings } from "./K3RelayAccountSettings";
 import { K3RelayIntroducePanel } from "./K3RelayIntroducePanel";
 import { K3RelaySettings } from "./K3RelaySettings";
 import { EnvironmentsMap } from "./EnvironmentsMap";
@@ -95,7 +95,7 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Button } from "../ui/button";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
-import { type ServerClientSessionRecord } from "~/environments/primary";
+import { isLoopbackHostname, type ServerClientSessionRecord } from "~/environments/primary";
 import { isDesktopLocalConnectionTarget } from "~/connection/desktopLocal";
 import { useUiStateStore } from "~/uiStateStore";
 import {
@@ -461,6 +461,7 @@ function ConnectionsSettingsContent({
   const canReadAccess = useEnvironmentScope(accessEnvironmentId, AuthAccessReadScope);
   const canWriteAccess = useEnvironmentScope(accessEnvironmentId, AuthAccessWriteScope);
   const canReadRelay = useEnvironmentScope(accessEnvironmentId, AuthRelayReadScope);
+  const canConfigureRelay = useEnvironmentScope(accessEnvironmentId, AuthRelayConfigureScope);
   const canMaintain = useEnvironmentScope(accessEnvironmentId, AuthEnvironmentMaintainScope);
   const canManageRelay = useEnvironmentScope(accessEnvironmentId, AuthRelayWriteScope);
   const canManageLocalBackend = isPrimaryAccess && !isLocalEnvironmentDisabled() && canMaintain;
@@ -1586,11 +1587,14 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
             />
           ) : null}
           <K3RelaySettings
+            key={accessEnvironmentId}
             environmentId={accessEnvironmentId}
-            canWrite={canWriteAccess}
+            canWrite={canConfigureRelay}
+            localHost={
+              isPrimaryAccess && (!!desktopBridge || isLoopbackHostname(window.location.hostname))
+            }
             networkAccessEnabled={isLocalBackendNetworkAccessible}
           />
-          <K3RelayAccountSettings environmentId={accessEnvironmentId} canWrite={canWriteAccess} />
           {savedEnvironments.some(
             (environment) =>
               environment.entry.profile._tag === "Some" &&

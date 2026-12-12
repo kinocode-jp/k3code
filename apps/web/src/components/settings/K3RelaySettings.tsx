@@ -10,7 +10,8 @@ import {
 } from "@t3tools/contracts";
 import { AlertTriangleIcon, CheckIcon, CopyIcon, RadioTowerIcon } from "lucide-react";
 import { T, useGT, Var } from "gt-react";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
+import { K3RelayAccountSettings } from "./K3RelayAccountSettings";
 
 import { namedClipboardTarget, useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import {
@@ -121,6 +122,7 @@ export interface K3RelaySettingsActions {
 
 /** Stateless, so each state (pending approval, revoked, off) renders directly in tests. */
 export function K3RelaySettingsView({
+  account,
   state,
   offer,
   networkAccessEnabled,
@@ -128,6 +130,7 @@ export function K3RelaySettingsView({
   busy,
   actions,
 }: {
+  readonly account?: ReactNode;
   readonly state: K3RelayHostState;
   /** The link from this client's own `createPairingOffer`; the host never broadcasts the secret. */
   readonly offer: K3RelayPairingOffer | null;
@@ -277,6 +280,7 @@ export function K3RelaySettingsView({
           />
         }
       />
+      {account}
       {!state.policyAllowed ? (
         <SettingsRow
           title={gt`Turned off by your organization`}
@@ -395,7 +399,7 @@ export function K3RelaySettingsView({
         title={gt`Connection server`}
         description={
           state.relayUrl === DEFAULT_K3_RELAY_URL
-            ? gt`Kinocode Cloud (Simple · Recommended): Sign in with your Kinocode account to connect phones, PCs, and unattended servers automatically.`
+            ? gt`Optional. Devices signed in to the same account see this machine and can ask to connect. They still need your approval. Pairing with a QR code works without an account.`
             : gt`Self-host (No account needed · Full parity): Connected to your own k3-relay server without using a Kinocode account or official servers.`
         }
         control={
@@ -637,10 +641,12 @@ export function K3RelaySettingsView({
 
 /** The host's relay settings, shown once the host streams its relay state. */
 export function K3RelaySettings({
+  localHost,
   environmentId,
   canWrite,
   networkAccessEnabled,
 }: {
+  readonly localHost: boolean;
   readonly environmentId: EnvironmentId;
   readonly canWrite: boolean;
   readonly networkAccessEnabled: boolean;
@@ -648,6 +654,7 @@ export function K3RelaySettings({
   const gt = useGT();
   const { state, error } = useK3RelayHostState(environmentId);
   const host = useK3RelayHostActions(environmentId);
+  const [requestSignIn, setRequestSignIn] = useState(false);
   const [busy, setBusy] = useState(false);
   const [offer, setOffer] = useState<K3RelayPairingOffer | null>(null);
   if (state === null) {
@@ -677,11 +684,19 @@ export function K3RelaySettings({
         .finally(() => setBusy(false));
     };
   const actions = {
-    setEnabled: run(gt`Could not change the relay`, host.setEnabled),
+    setEnabled: (enabled) => {
+      setRequestSignIn(false);
+      run(gt`Could not change the relay`, host.setEnabled, () =>
+        setRequestSignIn(enabled && localHost && state.relayUrl === DEFAULT_K3_RELAY_URL),
+      )(enabled);
+    },
     setNotifications: run(gt`Could not change relay notifications`, host.setNotifications),
     setWebhooks: run(gt`Could not change relay webhooks`, host.setWebhooks),
     setMcp: run(gt`Could not change external MCP endpoint`, host.setMcp),
-    setRelayUrl: run(gt`Could not save the relay address`, host.setRelayUrl),
+    setRelayUrl: (url) => {
+      setRequestSignIn(false);
+      run(gt`Could not save the relay address`, host.setRelayUrl)(url);
+    },
     createOffer: run(gt`Could not create a pairing code`, host.createOffer, setOffer),
     cancelOffer: run(gt`Could not cancel pairing`, host.cancelOffer, () => setOffer(null)),
     approve: run(gt`Could not approve the device`, host.approve),
@@ -692,6 +707,17 @@ export function K3RelaySettings({
   } satisfies K3RelaySettingsActions;
   return (
     <K3RelaySettingsView
+      account={
+        <K3RelayAccountSettings
+          environmentId={environmentId}
+          canWrite={canWrite && state.policyAllowed}
+          localHost={localHost}
+          online={state.enabled && state.status === "connected" && state.registered}
+          official={state.relayUrl === DEFAULT_K3_RELAY_URL}
+          requestSignIn={requestSignIn}
+          onConsumed={() => setRequestSignIn(false)}
+        />
+      }
       state={state}
       offer={offer}
       networkAccessEnabled={networkAccessEnabled}

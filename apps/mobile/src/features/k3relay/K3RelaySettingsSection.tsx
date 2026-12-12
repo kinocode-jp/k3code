@@ -13,9 +13,15 @@ import { AppText as Text, AppTextInput } from "../../components/ui/AppText";
 import * as Dialog from "../../components/ui/Dialog";
 import { ListActionRow } from "../../components/ui/ListActionRow";
 import { tryCopyTextWithHaptic } from "../../lib/copyTextWithHaptic";
+import { useEnvironmentQuery } from "../../state/query";
 import { SettingsSection } from "../settings/components/SettingsSection";
 import { SettingsSwitchRow } from "../settings/components/SettingsSwitchRow";
-import { type K3RelayHostCall, useK3RelayHostActions, useK3RelayHostState } from "./hostApi";
+import {
+  k3RelayEnvironment,
+  type K3RelayHostCall,
+  useK3RelayHostActions,
+  useK3RelayHostState,
+} from "./hostApi";
 import { relayMcpProblem, relayWebhookProblem } from "./relayWebhookProblem";
 
 const QR_MARGIN = 2;
@@ -52,6 +58,11 @@ export function K3RelaySettingsSection(props: {
   const gt = useGT();
   const { state, error } = useK3RelayHostState(props.environmentId);
   const host = useK3RelayHostActions(props.environmentId);
+  const account = useEnvironmentQuery(
+    state?.enabled && state.relayUrl === DEFAULT_K3_RELAY_URL && state.status === "connected"
+      ? k3RelayEnvironment.accountState({ environmentId: props.environmentId, input: {} })
+      : null,
+  );
   const [busy, setBusy] = useState(false);
   const [offer, setOffer] = useState<K3RelayPairingOffer | null>(null);
   const [relayUrlDraft, setRelayUrlDraft] = useState<string | null>(null);
@@ -130,6 +141,13 @@ export function K3RelaySettingsSection(props: {
           </T>
         </Text>
       </View>
+      {account.data && !account.data.signedIn ? (
+        <Text className="px-4 pb-3 text-sm leading-normal text-foreground-muted">
+          {account.data.availableProviders.length === 0
+            ? gt`This relay does not offer sign-in. Pair with a QR code instead.`
+            : gt`The browser comes back to this machine only, so sign in on the computer that runs K3 Code.`}
+        </Text>
+      ) : null}
       {state.enabled && state.policyAllowed ? (
         <SettingsSwitchRow
           label={gt`Webhooks through the relay`}
@@ -250,7 +268,7 @@ export function K3RelaySettingsSection(props: {
         </View>
         <Text className="text-xs leading-normal text-foreground-muted">
           {state.relayUrl === DEFAULT_K3_RELAY_URL
-            ? gt`Kinocode Cloud (Simple · Recommended): Sign in with your Kinocode account to connect automatically.`
+            ? gt`Optional. Devices signed in to the same account see this machine and can ask to connect. They still need your approval. Pairing with a QR code works without an account.`
             : gt`Self-host (No account needed · Full parity): Specify your own k3-relay server URL.`}
         </Text>
       </View>

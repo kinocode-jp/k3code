@@ -270,6 +270,7 @@ async function ownedComposerImageAttachment(input: {
     }
     return {
       ...input,
+      name: clampComposerAttachmentName(input.name, "image"),
       id: uuidv4(),
       type: "image",
       sizeBytes,
@@ -352,6 +353,16 @@ export async function removeDocumentPickerCacheFiles(uris: ReadonlyArray<string>
   }
 }
 
+async function removeTemporaryImage(uri: string) {
+  try {
+    const { File } = await import("expo-file-system");
+    const file = new File(uri);
+    if (file.exists) file.delete();
+  } catch (error) {
+    console.warn("一時画像を削除できませんでした", error);
+  }
+}
+
 export async function pickComposerFiles(input: {
   readonly existingCount: number;
   readonly maxBytes?: number;
@@ -422,8 +433,10 @@ export async function pickComposerFiles(input: {
           continue;
         }
         let fileUri = attachment.fileUri;
+        let renderedUri: string | undefined;
         try {
           const candidate = await fitComposerImageFile({ uri: fileUri, mimeType });
+          renderedUri = candidate?.uri;
           const fitted =
             candidate !== null && candidate.sizeBytes <= PROVIDER_SEND_TURN_MAX_IMAGE_BYTES
               ? candidate
@@ -439,6 +452,9 @@ export async function pickComposerFiles(input: {
         } catch (cause) {
           await removePersistedComposerAttachmentFile(attachment.fileUri);
           throw cause;
+        } finally {
+          if (renderedUri && renderedUri !== attachment.fileUri)
+            await removeTemporaryImage(renderedUri);
         }
         attachments.push(await ownedComposerImageAttachment({ fileUri, name, mimeType }));
       } catch (cause) {
@@ -606,7 +622,7 @@ export async function pickComposerMedia(input: {
       continue;
     }
 
-    const name = clampComposerAttachmentName(asset.fileName?.trim() || "image", "image");
+    const name = asset.fileName?.trim() || "image";
     // Android content streams can exceed their reported size; measure the file before loading bytes into JS.
     let sourceBytes: number | null = null;
     try {
@@ -652,12 +668,11 @@ export async function pickComposerMedia(input: {
       continue;
     }
 
-    if (image.sizeBytes <= 0 || image.sizeBytes > PROVIDER_SEND_TURN_MAX_IMAGE_BYTES) {
-      error = m(msg`'${{ name }}' exceeds the 10 MB attachment limit.`);
-      continue;
-    }
-
     try {
+      if (image.sizeBytes <= 0 || image.sizeBytes > PROVIDER_SEND_TURN_MAX_IMAGE_BYTES) {
+        error = m(msg`'${{ name }}' exceeds the 10 MB attachment limit.`);
+        continue;
+      }
       const fileUri = await persistComposerAttachmentFile(
         image.uri,
         image.name,
@@ -668,6 +683,8 @@ export async function pickComposerMedia(input: {
       );
     } catch (cause) {
       error = errorDisplayMessage(cause, m) ?? m(msg`Failed to read '${{ name }}'.`);
+    } finally {
+      if (image.uri !== asset.uri) await removeTemporaryImage(image.uri);
     }
   }
 
@@ -692,7 +709,7 @@ function mimeTypeFromUri(uri: string): string {
     case "heic":
       return "image/heic";
     default:
-      return "image/png";
+      return "image/*";
   }
 }
 
@@ -735,15 +752,20 @@ export async function convertPastedImagesToAttachments(input: {
       const file = new File(uri);
       const reportedMimeType = file.type;
       const originalName = input.previewNames?.[index];
-      const previewBase64 = originalName === undefined ? undefined : await file.base64();
-      const sourceMimeType =
-        previewBase64 !== undefined
-          ? (imageMimeTypeFromBytes(
+      const hint = reportedMimeType?.startsWith("image/") ? reportedMimeType : mimeTypeFromUri(uri);
+      const previewBase64 =
+        originalName !== undefined ||
+        hint === "image/*" ||
+        isProviderSendTurnSupportedImageMimeType(hint)
+          ? await file.base64()
+          : undefined;
+      const detected =
+        previewBase64 === undefined
+          ? null
+          : imageMimeTypeFromBytes(
               Uint8Array.from(atob(previewBase64.slice(0, 16)), (byte) => byte.charCodeAt(0)),
-            ) ?? "image/*")
-          : reportedMimeType?.startsWith("image/")
-            ? reportedMimeType
-            : mimeTypeFromUri(uri);
+            );
+      const sourceMimeType = detected ?? (originalName === undefined ? hint : "image/*");
       let mimeType = isProviderSendTurnSupportedImageMimeType(sourceMimeType)
         ? sourceMimeType
         : "image/jpeg";
@@ -797,14 +819,7 @@ export async function convertPastedImagesToAttachments(input: {
       error = m(msg("Could not read a pasted image."));
     } finally {
       for (const temporaryUri of temporaryUris) {
-        try {
-          const file = new File(temporaryUri);
-          if (file.exists) {
-            file.delete();
-          }
-        } catch (error) {
-          console.warn("Failed to remove temporary pasted image", temporaryUri, error);
-        }
+        await removeTemporaryImage(temporaryUri);
       }
     }
   }
