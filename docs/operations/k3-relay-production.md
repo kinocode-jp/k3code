@@ -14,8 +14,8 @@ curl -fsS https://api.kinocode.jp/api/oauth/jwks/k3 | jq -e 'any(.keys[]; .alg =
 
 2026-12-13 の確認時点では `/health` は HTTP 200、`providers` は `kinocode`、通知は `android`、MCP は有効、Webhook は無効。公開鍵は ES256。以下は比較用の記録で、次回の配布先バージョンを指定するものではない。
 
-- リリース：`v0.2.7`、コミット `0eca27c4aa7b9da3c2fa6a997948c1cfa0cdf1d9`
-- [検証済みビルド](https://github.com/kinocode-jp/k3code/actions/runs/48912870931)：`ghcr.io/kinocode-jp/k3-relay@sha256:d685fa3f547eebeb370e2d84975872d92ce135af0baaa2ab4cab5955ff5a8527`
+- リリース：`v0.2.8`、コミット `3574a8dc316e9b6ad2bdb377110af1ec34da73e2`
+- [検証済みビルド](https://github.com/kinocode-jp/k3code/actions/runs/48993542595)：`ghcr.io/kinocode-jp/k3-relay@sha256:7d6af57c5ac5370d8a7de3cd4a7dad080445a3d49f9e073ec195c0a64d19c615`
 
 ## 接続先とファイルの場所
 
