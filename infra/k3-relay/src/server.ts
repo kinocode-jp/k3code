@@ -63,7 +63,7 @@ import {
 } from "./mcp.ts";
 import { SelfPing } from "./keepalive.ts";
 import { ExpiringSet, PreAuthLimiter, SlidingWindow, ipKey } from "./limits.ts";
-import { Metrics, type DisconnectReason } from "./metrics.ts";
+import { Metrics, type AccountEndSource, type DisconnectReason } from "./metrics.ts";
 import {
   checkSolution,
   issueChallenge,
@@ -160,6 +160,7 @@ interface Control {
 }
 
 interface Session {
+  readonly openedAt: number;
   readonly id: string;
   readonly hostId: string;
   readonly kind: "client" | "pairing" | "account";
@@ -2688,6 +2689,7 @@ class RelayServer implements Relay {
 
     const token = NodeCrypto.randomBytes(16);
     const session: Session = {
+      openedAt: this.#now(),
       id: NodeCrypto.randomBytes(16).toString("hex"),
       hostId,
       kind,
@@ -2726,10 +2728,12 @@ class RelayServer implements Relay {
       }
       session.early.push({ data: data as Buffer, isBinary });
     });
-    ws.once("close", () => {
-      if (!session.splice) this.#endSession(session, "normal", 1000, "");
+    ws.once("close", (code) => {
+      if (!session.splice) this.#finishSession(session, "normal", "client", code);
     });
-    this.#track(ws, () => this.#endSession(session, "ping-timeout", 1001, "ping-timeout"));
+    this.#track(ws, () =>
+      this.#endSession(session, "ping-timeout", 1001, "ping-timeout", "client-ping-timeout"),
+    );
 
     session.setupTimer = setTimeout(
       () => this.#endSession(session, "setup-timeout", CLOSE.timeout, "timeout"),
@@ -2770,7 +2774,9 @@ class RelayServer implements Relay {
     session.hostWs = ws;
     if (session.setupTimer) clearTimeout(session.setupTimer);
     session.setupTimer = null;
-    this.#track(ws, () => this.#endSession(session, "ping-timeout", 1001, "ping-timeout"));
+    this.#track(ws, () =>
+      this.#endSession(session, "ping-timeout", 1001, "ping-timeout", "host-ping-timeout"),
+    );
 
     const splice = new Splice(
       {
@@ -2787,7 +2793,7 @@ class RelayServer implements Relay {
       session.hostId,
       session.client,
       ws,
-      (reason) => this.#finishSession(session, reason),
+      (reason, source, code) => this.#finishSession(session, reason, source, code),
     );
     session.splice = splice;
     session.client.removeAllListeners("message");
@@ -2796,22 +2802,35 @@ class RelayServer implements Relay {
   }
 
   /** Ends a session from the relay's side. Safe to call more than once. */
-  #endSession(session: Session, reason: DisconnectReason, code: number, text: string): void {
+  #endSession(
+    session: Session,
+    reason: DisconnectReason,
+    code: number,
+    text: string,
+    source: AccountEndSource = "relay",
+  ): void {
     if (session.ended) return;
     if (session.splice) {
-      session.splice.end(reason, code, text);
+      session.splice.end(reason, code, text, undefined, source);
       return;
     }
-    this.#finishSession(session, reason);
+    this.#finishSession(session, reason, source, code);
     if (session.client.readyState === WebSocket.OPEN) session.client.close(code, text);
     if (session.hostWs && session.hostWs.readyState === WebSocket.OPEN) {
       session.hostWs.close(code, text);
     }
   }
 
-  #finishSession(session: Session, reason: DisconnectReason): void {
+  #finishSession(
+    session: Session,
+    reason: DisconnectReason,
+    source: AccountEndSource = "relay",
+    code?: number,
+  ): void {
     if (session.ended) return;
     session.ended = true;
+    if (session.kind === "account")
+      this.metrics.recordAccountDisconnect(source, reason, this.#now() - session.openedAt, code);
     this.metrics.recordDisconnect(reason);
     if (session.setupTimer) clearTimeout(session.setupTimer);
     if (session.lifetimeTimer) clearTimeout(session.lifetimeTimer);

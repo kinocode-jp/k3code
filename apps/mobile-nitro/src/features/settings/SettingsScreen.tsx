@@ -85,13 +85,16 @@ function selectedSettingsRowId(detail: SelectedSplitDetail | null): string | nul
       return "environments";
     case "Notifications":
       return "notifications";
-    case "General":
     case "Language":
+      return "language";
+    case "General":
       return "general";
     case "Appearance":
       return "appearance";
     case "ThreadRows":
       return "thread-rows";
+    case "QuickPrompts":
+      return "quick-prompts";
     case "NavigationTabs":
       return "navigation-tabs";
     case "Chat":
@@ -173,51 +176,47 @@ function settingsSections(input: {
           },
         ];
   return [
-    ...overflowSection,
     {
+      title: m(msg("Quick menu")),
       rows: [
         {
-          id: "general",
-          icon: "gearshape",
-          title: m(msg("General")),
-          terms: [
-            msg({ context: "settings search keyword" })`language`,
-            msg({ context: "settings search keyword" })`locale`,
-            msg({ context: "settings search keyword" })`project grouping`,
-            msg({ context: "settings search keyword" })`group projects`,
-            msg({ context: "settings search keyword" })`organization`,
-            msg({ context: "settings search keyword" })`working section`,
-            msg({ context: "settings search keyword" })`use last project`,
-            msg({ context: "settings search keyword" })`new threads`,
-          ],
-          open: openPage("General"),
+          id: "fallback-model",
+          icon: "text.bubble",
+          title: m(msg("Fallback model")),
+          disabled: noServer,
+          open: serverPage("fallback-model"),
         },
         {
-          id: "account",
-          icon: "person.crop.circle",
-          title: m(msg("T3 Account")),
-          detail: input.accountLabel,
-          disabled: !input.accountLoaded,
+          id: "navigation-tabs",
+          icon: "line.3.horizontal",
+          title: m(msg("Navigation tabs")),
           terms: [
-            msg({ context: "settings search keyword" })`sign in`,
-            msg({ context: "settings search keyword" })`sign out`,
-            msg({ context: "settings search keyword" })`login`,
-            "clerk",
-            msg({ context: "settings search keyword" })`connect`,
+            msg({ context: "settings search keyword" })`tab bar`,
+            msg({ context: "settings search keyword" })`tab order`,
+            msg({ context: "settings search keyword" })`bottom tabs`,
+            msg({ context: "settings search keyword" })`hide tab`,
+            msg({ context: "settings search keyword" })`issues tab`,
           ],
-          open: () => openAccount(),
+          open: openPage("NavigationTabs"),
         },
         {
-          id: "notifications",
-          icon: "bell.badge",
-          title: m(msg("Notifications")),
+          id: "quick-prompts",
+          icon: "bubble.left.and.bubble.right",
+          title: m(msg("Quick prompts")),
+          open: openPage("QuickPrompts"),
+        },
+        {
+          id: "scheduled-tasks",
+          icon: "clock",
+          title: m(msg("Scheduled tasks")),
           terms: [
-            msg({ context: "settings search keyword" })`push`,
-            msg({ context: "settings search keyword" })`alerts`,
-            msg({ context: "settings search keyword" })`live activity`,
-            msg({ context: "settings search keyword" })`agent activity`,
+            msg({ context: "settings search keyword" })`automations`,
+            msg({ context: "settings search keyword" })`schedule`,
+            "cron",
+            msg({ context: "settings search keyword" })`recurring`,
+            msg({ context: "settings search keyword" })`webhook`,
           ],
-          open: openPage("Notifications"),
+          open: openPage("ScheduledTasks"),
         },
         {
           id: "environments",
@@ -237,8 +236,43 @@ function settingsSections(input: {
       ],
     },
     {
-      title: m(msg("Agents")),
       rows: [
+        {
+          id: "language",
+          icon: "globe",
+          title: m(msg("Language")),
+          terms: [
+            msg({ context: "settings search keyword" })`language`,
+            msg({ context: "settings search keyword" })`locale`,
+          ],
+          open: openPage("Language"),
+        },
+        {
+          id: "general",
+          icon: "sidebar.left",
+          title: m(msg("Sidebar")),
+          terms: [
+            msg({ context: "settings search keyword" })`project grouping`,
+            msg({ context: "settings search keyword" })`group projects`,
+            msg({ context: "settings search keyword" })`organization`,
+            msg({ context: "settings search keyword" })`working section`,
+            msg({ context: "settings search keyword" })`use last project`,
+            msg({ context: "settings search keyword" })`new threads`,
+          ],
+          open: openPage("General"),
+        },
+        {
+          id: "notifications",
+          icon: "bell.badge",
+          title: m(msg("Notifications")),
+          terms: [
+            msg({ context: "settings search keyword" })`push`,
+            msg({ context: "settings search keyword" })`alerts`,
+            msg({ context: "settings search keyword" })`live activity`,
+            msg({ context: "settings search keyword" })`agent activity`,
+          ],
+          open: openPage("Notifications"),
+        },
         {
           id: "providers",
           icon: "person.crop.circle",
@@ -256,6 +290,27 @@ function settingsSections(input: {
           open: openPage("Providers"),
         },
         {
+          id: "account",
+          icon: "person.crop.circle",
+          title: m(msg("T3 Account")),
+          detail: input.accountLabel,
+          disabled: !input.accountLoaded,
+          terms: [
+            msg({ context: "settings search keyword" })`sign in`,
+            msg({ context: "settings search keyword" })`sign out`,
+            msg({ context: "settings search keyword" })`login`,
+            "clerk",
+            msg({ context: "settings search keyword" })`connect`,
+          ],
+          open: () => openAccount(),
+        },
+      ],
+    },
+    ...overflowSection,
+    {
+      title: m(msg("Agents")),
+      rows: [
+        {
           id: "threads",
           icon: "text.bubble",
           title: m(msg("Threads")),
@@ -269,19 +324,6 @@ function settingsSections(input: {
             msg({ context: "settings search keyword" })`auto-settle`,
           ],
           open: serverPage("threads"),
-        },
-        {
-          id: "scheduled-tasks",
-          icon: "clock",
-          title: m(msg("Scheduled tasks")),
-          terms: [
-            msg({ context: "settings search keyword" })`automations`,
-            msg({ context: "settings search keyword" })`schedule`,
-            "cron",
-            msg({ context: "settings search keyword" })`recurring`,
-            msg({ context: "settings search keyword" })`webhook`,
-          ],
-          open: openPage("ScheduledTasks"),
         },
       ],
     },
@@ -431,19 +473,6 @@ function settingsSections(input: {
             msg({ context: "settings search keyword" })`density`,
           ],
           open: openPage("ThreadRows"),
-        },
-        {
-          id: "navigation-tabs",
-          icon: "line.3.horizontal",
-          title: m(msg("Navigation tabs")),
-          terms: [
-            msg({ context: "settings search keyword" })`tab bar`,
-            msg({ context: "settings search keyword" })`tab order`,
-            msg({ context: "settings search keyword" })`bottom tabs`,
-            msg({ context: "settings search keyword" })`hide tab`,
-            msg({ context: "settings search keyword" })`issues tab`,
-          ],
-          open: openPage("NavigationTabs"),
         },
       ],
     },

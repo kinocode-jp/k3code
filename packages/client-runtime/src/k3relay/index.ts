@@ -42,6 +42,7 @@ export {
   type K3RelayAccountSignInStep,
   initialK3RelayAccountScreen,
   isK3RelayAccountCallback,
+  automaticKinocodeHost,
   k3relayAccountCallbackMatches,
   k3relayAccountScreenError,
   k3relayAccountScreenErrorText,

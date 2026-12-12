@@ -12,3 +12,17 @@ export function useHiddenNavigationEntries() {
     HiddenNavigationEntries,
   );
 }
+
+export function useNavigationEntryOrder() {
+  const [stored, setOrder] = useLocalStorage(
+    "k3code.navigationEntryOrder",
+    DEFAULT_HIDDEN_ENTRIES,
+    HiddenNavigationEntries,
+  );
+  const order = [...new Set([...stored, ...OPTIONAL_NAVIGATION_ENTRIES])];
+  return {
+    order,
+    setOrder,
+    custom: order.some((entry, index) => entry !== OPTIONAL_NAVIGATION_ENTRIES[index]),
+  };
+}

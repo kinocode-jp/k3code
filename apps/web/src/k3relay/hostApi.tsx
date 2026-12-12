@@ -133,6 +133,8 @@ export function useK3RelayAccountState(
 export interface K3RelayAccountActions {
   readonly signIn: (
     provider: K3RelayAccountProvider,
+    setupApi?: boolean,
+    allowAccountDevices?: boolean,
   ) => K3RelayHostCall<{ readonly authorizeUrl: string }>;
   readonly signOut: () => K3RelayHostCall;
   readonly setApproval: (requireApproval: boolean, acknowledgedRisk: boolean) => K3RelayHostCall;
@@ -144,7 +146,17 @@ export function useK3RelayAccountActions(environmentId: EnvironmentId): K3RelayA
   const signOut = useAtomCommand(k3RelayEnvironment.accountSignOut, options);
   const setApproval = useAtomCommand(k3RelayEnvironment.accountSetApproval, options);
   return {
-    signIn: (provider) => settle(signIn({ environmentId, input: { provider } })),
+    signIn: (provider, setupApi, allowAccountDevices) =>
+      settle(
+        signIn({
+          environmentId,
+          input: {
+            provider,
+            ...(setupApi ? { setupApi: true } : {}),
+            ...(allowAccountDevices ? { allowAccountDevices: true } : {}),
+          },
+        }),
+      ),
     signOut: () => settle(signOut({ environmentId, input: {} })),
     setApproval: (requireApproval, acknowledgedRisk) =>
       settle(setApproval({ environmentId, input: { requireApproval, acknowledgedRisk } })),

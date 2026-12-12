@@ -15,6 +15,7 @@ import {
   resolveTextGenerationSelectionEnabled,
   type ResolvedServerSettings,
   type ServerSettings,
+  type ServerProvider,
   type T3ProjectFile,
   type ThreadEnvMode,
   type WorktreeCleanupRules,
@@ -334,12 +335,43 @@ export function resolveWorktreeCleanup(
   };
 }
 
+export function fallbackModelChoices(sources: ReadonlyArray<ReadonlyArray<ServerProvider>>) {
+  const choices = sources.map(
+    (providers) =>
+      new Map(
+        providers.flatMap((provider) =>
+          provider.enabled
+            ? provider.models.map((model) => {
+                const selection = { instanceId: provider.instanceId, model: model.slug };
+                const key = JSON.stringify([selection.instanceId, selection.model]);
+                return [
+                  key,
+                  {
+                    key,
+                    selection,
+                    label:
+                      (provider.displayName?.trim() || provider.instanceId) +
+                      " · " +
+                      (model.name || model.slug),
+                  },
+                ] as const;
+              })
+            : [],
+        ),
+      ),
+  );
+  return [...(choices[0]?.values() ?? [])].filter(({ key }) =>
+    choices.every((models) => models.has(key)),
+  );
+}
+
 export const MOBILE_SETTINGS_PAGE_PROJECT_KEYS: Readonly<
   Record<
-    "threads" | "source-control" | "worktrees" | "maintenance",
+    "fallback-model" | "threads" | "source-control" | "worktrees" | "maintenance",
     readonly ProjectScopedServerSettingKey[]
   >
 > = {
+  "fallback-model": [],
   threads: [
     "defaultThreadEnvMode",
     "defaultRuntimeMode",

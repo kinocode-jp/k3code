@@ -27,6 +27,7 @@ function toNativeHeaderMenuItems(items: ReadonlyArray<AppBarMenuItem>): NativeHe
           type: "action" as const,
           label: item.title,
           description: item.subtitle,
+          disabled: item.disabled,
           onPress: item.onPress,
           state: item.selected ? ("on" as const) : undefined,
         },
@@ -41,6 +42,7 @@ export function createWorkspaceListHeaderItems(input: {
     readonly title: string;
     readonly items: ReadonlyArray<AppBarMenuItem>;
   };
+  readonly fallbackMenu?: { readonly title: string; readonly items: ReadonlyArray<AppBarMenuItem> };
   readonly onOpenSettings?: () => void;
   readonly resolve?: MessageResolver;
 }): NativeStackHeaderItem[] {
@@ -57,6 +59,21 @@ export function createWorkspaceListHeaderItems(input: {
         items: toNativeHeaderMenuItems(input.filter.items),
       },
     }),
+    ...(input.fallbackMenu
+      ? [
+          withNativeGlassHeaderItem({
+            type: "menu",
+            axisBehavior: "horizontalOnly",
+            label: "",
+            accessibilityLabel: input.fallbackMenu.title,
+            icon: sfSymbolIcon("arrow.triangle.branch"),
+            menu: {
+              title: input.fallbackMenu.title,
+              items: toNativeHeaderMenuItems(input.fallbackMenu.items),
+            },
+          }),
+        ]
+      : []),
     ...(input.onOpenSettings
       ? [
           withNativeGlassHeaderItem({

@@ -86,16 +86,22 @@ export const K3RelayAccountState = Schema.Struct({
   signedInAt: Schema.NullOr(NonNegativeInt),
   /** A sign-in waits for the browser to come back to this machine. */
   signInPending: Schema.Boolean,
+  apiSetup: Schema.optionalKey(Schema.Literals(["ready", "failed"])),
   lastError: Schema.NullOr(K3RelayAccountFailure),
   /** Devices that come through an account need the host's approval (spec §20.3). */
   requireApproval: Schema.Boolean,
   /** When the user turned approval off after being shown the risk. */
   approvalOptOutAt: Schema.NullOr(NonNegativeInt),
+  lastPairingInterruptedAt: Schema.optionalKey(Schema.Number),
   pendingDevice: Schema.NullOr(K3RelayAccountPendingDevice),
 });
 export type K3RelayAccountState = typeof K3RelayAccountState.Type;
 
-export const K3RelayAccountSignInInput = Schema.Struct({ provider: K3RelayAccountProvider });
+export const K3RelayAccountSignInInput = Schema.Struct({
+  provider: K3RelayAccountProvider,
+  setupApi: Schema.optionalKey(Schema.Boolean),
+  allowAccountDevices: Schema.optionalKey(Schema.Boolean),
+});
 export type K3RelayAccountSignInInput = typeof K3RelayAccountSignInInput.Type;
 
 export const K3RelayAccountSignInResult = Schema.Struct({

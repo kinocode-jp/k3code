@@ -119,6 +119,18 @@ function AppBarView(props: AppBarProps & { readonly searchState?: SearchState })
       />
     ) : null;
 
+  const menuView = props.menus?.map((menu) => (
+    <AndroidAnchoredMenu
+      key={menu.title}
+      actions={menuActionsFromAppBarItems(menu.items)}
+      title={menu.status ?? menu.title}
+      onPressAction={({ nativeEvent }) => selectMenuItem(menu.items, nativeEvent.event)}
+    >
+      {(open) => (
+        <ScreenHeaderButton accessibilityLabel={menu.title} icon={menu.icon} onPress={open} />
+      )}
+    </AndroidAnchoredMenu>
+  ));
   if (inWorkspace) {
     const menu = props.menus?.[0];
     const icon = typeof menu?.icon === "string" ? menu.icon : menu?.icon.android;
@@ -126,6 +138,7 @@ function AppBarView(props: AppBarProps & { readonly searchState?: SearchState })
       <WorkspaceAppBar
         title={props.title}
         titleContent={props.titleContent}
+        secondaryMenu={menuView?.[1]}
         search={
           search
             ? {
@@ -151,18 +164,6 @@ function AppBarView(props: AppBarProps & { readonly searchState?: SearchState })
     );
   }
 
-  const menuView = props.menus?.map((menu) => (
-    <AndroidAnchoredMenu
-      key={menu.title}
-      actions={menuActionsFromAppBarItems(menu.items)}
-      title={menu.status ?? menu.title}
-      onPressAction={({ nativeEvent }) => selectMenuItem(menu.items, nativeEvent.event)}
-    >
-      {(open) => (
-        <ScreenHeaderButton accessibilityLabel={menu.title} icon={menu.icon} onPress={open} />
-      )}
-    </AndroidAnchoredMenu>
-  ));
   const confirmButton = props.confirm ? (
     <View className="self-center">
       <Button

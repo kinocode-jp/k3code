@@ -114,7 +114,6 @@ function ConfiguredSettingsRouteScreen() {
   const navigation = useNavigation();
   const { isLoaded, isSignedIn } = useAuth({ treatPendingAsSignedOut: false });
   const { user } = useUser();
-  const { savedConnectionsById } = useSavedRemoteConnections();
   const accountLabel = !isLoaded
     ? gt`Checking`
     : !isSignedIn
@@ -132,26 +131,13 @@ function ConfiguredSettingsRouteScreen() {
           disabled: !isLoaded,
           onPress: () => navigation.navigate("SettingsAuth"),
         },
-        {
-          id: "SettingsNotifications",
-          icon: "bell.badge",
-          label: gt`Notifications`,
-          target: "SettingsNotifications",
-        },
-        environmentsRow(gt`Environments`, Object.keys(savedConnectionsById).length),
       ]}
     />
   );
 }
 
 function LocalSettingsRouteScreen() {
-  const gt = useGT();
-  const { savedConnectionsById } = useSavedRemoteConnections();
-  return (
-    <SettingsList
-      connections={[environmentsRow(gt`Environments`, Object.keys(savedConnectionsById).length)]}
-    />
-  );
+  return <SettingsList connections={[]} />;
 }
 
 function environmentsRow(label: string, count: number): SettingsListRow {
@@ -178,11 +164,12 @@ function SettingsList(props: { readonly connections: readonly SettingsListRow[] 
   const workspace = useWorkspaceTabControls();
   const query = useWorkspaceTabsSelector((state) => state.tabs.settings.query) ?? "";
   const overflowRows = useOverflowRows();
-  const { coreRows, sections: indexSections } = useSettingsIndexSections();
+  const { shortcuts, coreRows, sections: indexSections } = useSettingsIndexSections();
   const sections = filterSettingsSections(
     [
-      ...(overflowRows.length > 0 ? [{ rows: overflowRows }] : []),
+      { title: gt`Quick menu`, rows: shortcuts },
       { rows: [...coreRows, ...props.connections] },
+      ...(overflowRows.length > 0 ? [{ rows: overflowRows }] : []),
       ...indexSections,
     ],
     query,
@@ -227,11 +214,13 @@ function SettingsList(props: { readonly connections: readonly SettingsListRow[] 
 }
 
 function useSettingsIndexSections(): {
+  readonly shortcuts: SettingsListRow[];
   readonly coreRows: SettingsListRow[];
   readonly sections: SettingsListSection[];
 } {
   const gt = useGT();
   const { selectedTargets, projectGroups, selectedProjectKey } = useSettingsEnvironmentFilter();
+  const { savedConnectionsById } = useSavedRemoteConnections();
   const noServerTargets = selectedTargets.length === 0;
   const selectedProject = projectGroups.find((group) => group.key === selectedProjectKey);
   const scopedProjectMembers =
@@ -258,16 +247,28 @@ function useSettingsIndexSections(): {
     page(target, icon, label, { disabled: noServerTargets });
   // The same pages and groups as Settings on web, minus what mobile has no setting for.
   return {
-    coreRows: [page("SettingsOrganization", "gearshape", gt`General`)],
+    shortcuts: [
+      serverPage("SettingsFallbackModel", "text.bubble", gt`Fallback model`),
+      page("SettingsNavigation", "line.3.horizontal", gt`Navigation tabs`),
+      page("SettingsQuickPrompts", "bubble.left.and.bubble.right", gt`Quick prompts`),
+      page("SettingsScheduledTasks", "clock", gt`Scheduled tasks`),
+      environmentsRow(gt`Environments`, Object.keys(savedConnectionsById).length),
+    ],
+    coreRows: [
+      page("SettingsLanguage", "globe", gt`Language`),
+      page("SettingsOrganization", "sidebar.left", gt`Sidebar`),
+      ...(hasCloudPublicConfig()
+        ? [page("SettingsNotifications", "bell.badge", gt`Notifications`)]
+        : []),
+      serverPage("SettingsProviderAccounts", "person.crop.circle", gt`Providers`),
+    ],
     sections: [
       {
         title: gt`Agents`,
         rows: [
-          serverPage("SettingsProviderAccounts", "person.crop.circle", gt`Providers`),
           serverPage("SettingsThreads", "text.bubble", gt`Threads`),
           serverPage("SettingsBots", "robot", gt`Bots`),
           serverPage("SettingsExternalMcp", "server.rack", gt`Use in another app (MCP)`),
-          page("SettingsScheduledTasks", "clock", gt`Scheduled tasks`),
         ],
       },
       {
@@ -295,7 +296,6 @@ function useSettingsIndexSections(): {
           page("SettingsKeyboard", "keyboard", gt`Keyboard`),
           page("SettingsVoice", "mic", gt`Voice`),
           page("SettingsThreadRows", "text.alignleft", gt`Thread rows`),
-          page("SettingsNavigation", "line.3.horizontal", gt`Navigation tabs`),
         ],
       },
       {

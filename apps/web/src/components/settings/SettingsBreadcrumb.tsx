@@ -1,3 +1,4 @@
+import { useLocation } from "@tanstack/react-router";
 import { msg, useGT, useMessages } from "gt-react";
 
 import {
@@ -5,7 +6,7 @@ import {
   WorkspaceBreadcrumbItem,
   WorkspaceBreadcrumbSeparator,
 } from "../WorkspaceBreadcrumb";
-import { SETTINGS_SECTION_LABELS } from "./settingsSearch";
+import { SETTINGS_SECTION_LABELS, DEVICE_SECTIONS, deviceSection } from "./settingsSearch";
 
 const SETTINGS_LABEL = msg("Settings");
 
@@ -23,7 +24,11 @@ function settingsBreadcrumbLabel(pathname: string): string | null {
 export function SettingsBreadcrumb({ pathname }: { pathname: string }) {
   const gt = useGT();
   const m = useMessages();
-  const sectionLabel = settingsBreadcrumbLabel(pathname);
+  const hash = useLocation({ select: (location) => location.hash });
+  const sectionLabel =
+    pathname === "/settings/general"
+      ? DEVICE_SECTIONS[deviceSection(hash)]
+      : settingsBreadcrumbLabel(pathname);
 
   return (
     <WorkspaceBreadcrumb ariaLabel={gt`Settings breadcrumb`}>

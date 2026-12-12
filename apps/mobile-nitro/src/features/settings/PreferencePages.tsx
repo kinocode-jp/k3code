@@ -3,10 +3,8 @@ import { nativeLanguageName, SYSTEM_LANGUAGE } from "@t3tools/client-runtime/loc
 import type { SidebarProjectGroupingMode } from "@t3tools/contracts";
 import { msg, type Msg } from "gt-i18n";
 import { Platform } from "nitro-ui-core";
-import { type StackNavigationProp, useNavigation } from "nitro-ui-navigation";
 
 import { SUPPORTED_LOCALES, useMessages } from "../../i18n/messages.ts";
-import type { SettingsRoutes } from "../../routes.ts";
 import {
   preferencesAtom,
   preferencesLoadedAtom,
@@ -15,7 +13,7 @@ import {
 import type { ComposerEnterBehavior, FollowUpBehavior } from "../../state/preferences.logic.ts";
 import { GroupedRow, GroupedSection } from "../../ui/Grouped.tsx";
 import { openCommandPalette } from "../keyboard/CommandPalette.tsx";
-import { ActionRow, ChoiceRow, Note, SettingsPage, ToggleRow } from "./controls.tsx";
+import { FieldRow, ActionRow, ChoiceRow, Note, SettingsPage, ToggleRow } from "./controls.tsx";
 
 const ENTER_BEHAVIOR_OPTIONS: ReadonlyArray<{
   readonly behavior: ComposerEnterBehavior;
@@ -102,23 +100,9 @@ const GROUPING_OPTIONS: ReadonlyArray<{
 
 export function GeneralScreen() {
   const m = useMessages();
-  const navigation = useNavigation<StackNavigationProp<SettingsRoutes>>();
   const preferences = useAtomValue(preferencesAtom);
   return (
     <SettingsPage>
-      <GroupedSection>
-        <GroupedRow
-          icon="globe"
-          title={m(msg("Language"))}
-          detail={
-            SUPPORTED_LOCALES.includes(preferences.language)
-              ? nativeLanguageName(preferences.language)
-              : m(msg("System default"))
-          }
-          chevron
-          onPress={() => navigation.navigate("Language")}
-        />
-      </GroupedSection>
       <GroupedSection
         title={m(msg("Project grouping"))}
         footer={m(msg("Used by Settings → Projects."))}
@@ -201,6 +185,35 @@ const FOLLOW_UP_OPTIONS: ReadonlyArray<{
     description: msg("Your message reaches the agent right away, changing what it is working on."),
   },
 ];
+
+export function QuickPromptsScreen() {
+  const m = useMessages();
+  const preferences = useAtomValue(preferencesAtom);
+  return (
+    <SettingsPage>
+      <GroupedSection title={m(msg("Quick prompts"))}>
+        <ToggleRow
+          title={m(msg("Show quick prompts"))}
+          value={preferences.quickPromptsEnabled}
+          onChange={(quickPromptsEnabled) => void savePreferences({ quickPromptsEnabled })}
+        />
+        <FieldRow
+          multiline
+          defaultValue={preferences.quickPromptText}
+          placeholder={m(msg("Quick prompts"))}
+          onChange={(quickPromptText) => void savePreferences({ quickPromptText })}
+        />
+      </GroupedSection>
+      <Note>
+        {m(
+          msg(
+            "Enter one prompt per line. Select a prompt in a new chat to edit it before sending.",
+          ),
+        )}
+      </Note>
+    </SettingsPage>
+  );
+}
 
 export function ChatScreen() {
   const m = useMessages();

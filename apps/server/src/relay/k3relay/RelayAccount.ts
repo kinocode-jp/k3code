@@ -3,6 +3,10 @@ import * as NodeHttp from "node:http";
 
 import {
   K3RelayAccountError,
+  DEFAULT_K3_RELAY_URL,
+  ProviderInstanceId,
+  ProviderDriverKind,
+  isManagedDriverAllowed,
   type K3RelayAccountFailure,
   type K3RelayAccountPendingDevice,
   type K3RelayAccountProvider,
@@ -78,15 +82,26 @@ const MAX_RESPONSE_BYTES = 64 * 1024;
 const relayFailure = (failure: K3RelayAccountFailure) => new K3RelayAccountError({ failure });
 
 const ApprovalFile = Schema.Struct({
-  version: Schema.Literal(1),
+  version: Schema.Literals([1, 2]),
   requireApproval: Schema.Boolean,
   optOutAt: Schema.NullOr(Schema.Number),
+  kinocodeAccountId: Schema.optionalKey(Schema.String),
 });
 const decodeApprovalFile = Schema.decodeUnknownOption(Schema.fromJsonString(ApprovalFile));
 const encodeApprovalFile = Schema.encodeSync(Schema.fromJsonString(ApprovalFile));
 
-const toPolicy = (file: typeof ApprovalFile.Type | null): ApprovalPolicy =>
-  file === null || file.requireApproval || file.optOutAt === null
+const toPolicy = (
+  file: typeof ApprovalFile.Type | null,
+  account: RelayAccountFile | null,
+): ApprovalPolicy =>
+  file === null ||
+  file.requireApproval ||
+  file.optOutAt === null ||
+  (file.version === 2 &&
+    (account?.provider !== "kinocode" ||
+      account.relayUrl !== DEFAULT_K3_RELAY_URL.replace(/^wss:/u, "https:") ||
+      account.accountId !== file.kinocodeAccountId ||
+      account.signedInAt !== file.optOutAt))
     ? defaultApprovalPolicy
     : disableApproval(file.optOutAt);
 
@@ -198,6 +213,8 @@ export class RelayAccount extends Context.Service<
     /** Starts a sign-in and returns the provider's URL, to open on this machine. */
     readonly signIn: (
       provider: K3RelayAccountProvider,
+      setupApi?: boolean,
+      allowAccountDevices?: boolean,
     ) => Effect.Effect<{ readonly authorizeUrl: string }, K3RelayAccountError>;
     /** Leaves the account here; devices coming through it are refused from now on. */
     readonly signOut: Effect.Effect<void, K3RelayAccountError>;
@@ -209,7 +226,10 @@ export class RelayAccount extends Context.Service<
     readonly binding: (relayUrl: string) => Effect.Effect<HostAccountBinding | null>;
     readonly approvalPolicy: Effect.Effect<ApprovalPolicy>;
     /** Set by the connector while an account device waits for approval. */
-    readonly setPendingDevice: (device: K3RelayAccountPendingDevice | null) => Effect.Effect<void>;
+    readonly setPendingDevice: (
+      device: K3RelayAccountPendingDevice | null,
+      interrupted?: boolean,
+    ) => Effect.Effect<void>;
   }
 >()("t3/relay/k3relay/RelayAccount") {}
 
@@ -246,18 +266,21 @@ const make = Effect.gen(function* () {
     Effect.orElseSucceed(() => null),
   );
 
+  let apiSetup: K3RelayAccountState["apiSetup"];
   let providers: ReadonlyArray<K3RelayAccountProvider> = [];
   let pendingSignIn: Fiber.Fiber<void> | undefined;
   let lastError: K3RelayAccountFailure | null = null;
+  let lastPairingInterruptedAt: number | undefined;
   let pendingDevice: K3RelayAccountPendingDevice | null = null;
   let hostSession: HostSession | undefined;
 
   const buildState = Effect.gen(function* () {
     const account = yield* readAccount;
     const approval = yield* readApproval;
-    const policy = toPolicy(approval);
+    const policy = toPolicy(approval, account);
     return {
       availableProviders: providers,
+      ...(account && apiSetup ? { apiSetup } : {}),
       signedIn: account !== null,
       provider: account?.provider ?? null,
       accountId: account?.accountId ?? null,
@@ -266,6 +289,9 @@ const make = Effect.gen(function* () {
       lastError,
       requireApproval: approvalRequired(policy),
       approvalOptOutAt: policy.optOut?.chosenAt ?? null,
+      ...(account && lastPairingInterruptedAt && lastPairingInterruptedAt >= account.signedInAt
+        ? { lastPairingInterruptedAt }
+        : {}),
       pendingDevice,
     } satisfies K3RelayAccountState;
   });
@@ -353,6 +379,46 @@ const make = Effect.gen(function* () {
     });
   });
 
+  const driver = ProviderDriverKind.make("opencode");
+  const baseUrl = "https://ai-runner.kinocode.jp/v1";
+  const findApi = Effect.map(settingsService.getSettings, (settings) =>
+    Object.values(settings.providerInstances).some((instance) => {
+      const api = (
+        instance.config as { apiService?: { id?: unknown; baseUrl?: unknown } } | undefined
+      )?.apiService;
+      return instance.driver === driver && api?.id === "kinocode" && api.baseUrl === baseUrl;
+    }),
+  );
+  const registerApi = Effect.fn("RelayAccount.registerApi")(function* (
+    grant: unknown,
+    verifier: string,
+  ) {
+    if (yield* findApi) return true;
+    if (typeof grant !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(grant)) return false;
+    const settings = yield* settingsService.getSettings;
+    if (!settings.relay.enabled || settings.relay.url !== DEFAULT_K3_RELAY_URL) return false;
+    const instanceId = ProviderInstanceId.make("api_kinocode");
+    if (Object.hasOwn(settings.providerInstances, instanceId)) return false;
+    const response = yield* postJson("https://api.kinocode.jp/api/oauth/token/k3/ai-runner", {
+      grant,
+      code_verifier: verifier,
+    }).pipe(Effect.timeout("30 seconds"));
+    const key = response.json?.api_key;
+    if (response.status !== 200 || typeof key !== "string" || !key.trim()) return false;
+    yield* settingsService.updateProviderInstance({
+      operation: "create",
+      instanceId,
+      instance: {
+        driver,
+        enabled: true,
+        displayName: "キノコード",
+        config: { apiService: { id: "kinocode", name: "キノコード", baseUrl } },
+        environment: [{ name: "K3_API_SERVICE_KEY", value: key, sensitive: true }],
+      },
+    });
+    return true;
+  });
+
   /** After the browser came back: code for a session, then put this host on the account. */
   const finishSignIn = Effect.fn("RelayAccount.finishSignIn")(function* (input: {
     readonly relayUrl: string;
@@ -361,6 +427,8 @@ const make = Effect.gen(function* () {
     readonly seed: Uint8Array;
     readonly hostKey: Uint8Array;
     readonly verifier: string;
+    readonly apiVerifier: string | undefined;
+    readonly allowAccountDevices: boolean;
     readonly redirect: string;
     readonly query: URLSearchParams;
   }) {
@@ -399,6 +467,18 @@ const make = Effect.gen(function* () {
     );
     if (added.status !== 200) return yield* relayFailure("sign-in-failed");
     const signedInAt = yield* Clock.currentTimeMillis;
+    if (input.allowAccountDevices) {
+      yield* writeFileStringAtomically({
+        filePath: approvalPath,
+        contents:
+          encodeApprovalFile({
+            version: 2,
+            requireApproval: false,
+            optOutAt: signedInAt,
+            kinocodeAccountId: claims.sub,
+          }) + "\n",
+      }).pipe(Effect.mapError(() => relayFailure("internal")));
+    }
     hostSession = { relayUrl: input.relayUrl, token, expiresAt: claims.exp };
     yield* writeFileStringAtomically({
       filePath: accountPath,
@@ -412,6 +492,12 @@ const make = Effect.gen(function* () {
         signedInAt,
       } satisfies RelayAccountFile)}\n`,
     }).pipe(Effect.mapError(() => relayFailure("internal")));
+    if (input.apiVerifier) {
+      const ready = yield* registerApi(redeemed.json?.apiGrant, input.apiVerifier).pipe(
+        Effect.orElseSucceed(() => false),
+      );
+      apiSetup = ready ? "ready" : "failed";
+    }
   });
 
   const stopPendingSignIn = Effect.suspend(() => {
@@ -420,7 +506,11 @@ const make = Effect.gen(function* () {
     return fiber === undefined ? Effect.void : Fiber.interrupt(fiber);
   });
 
-  const signIn = Effect.fn("RelayAccount.signIn")(function* (provider: K3RelayAccountProvider) {
+  const signIn = Effect.fn("RelayAccount.signIn")(function* (
+    provider: K3RelayAccountProvider,
+    setupApi = false,
+    allowAccountDevices = false,
+  ) {
     return yield* lock.withPermit(
       Effect.gen(function* () {
         const endpoints = yield* currentEndpoints;
@@ -440,6 +530,16 @@ const make = Effect.gen(function* () {
         }
         yield* stopPendingSignIn;
         const verifier = yield* random64(32).pipe(Effect.provide(services));
+        apiSetup = undefined;
+        const needsApi =
+          setupApi &&
+          provider === "kinocode" &&
+          endpoints.ws === DEFAULT_K3_RELAY_URL &&
+          isManagedDriverAllowed(settingsService.managedPolicy, driver) &&
+          !(yield* findApi.pipe(Effect.orElseSucceed(() => true)));
+        const apiVerifier = needsApi
+          ? yield* random64(32).pipe(Effect.provide(services))
+          : undefined;
         const appState = yield* random64(24).pipe(Effect.provide(services));
         // The listener lives exactly as long as the wait for the browser, not this call.
         const scope = yield* Scope.make();
@@ -460,6 +560,17 @@ const make = Effect.gen(function* () {
               reply.status === 404 ? "provider-unavailable" : "sign-in-failed",
             );
           }
+          if (apiVerifier) {
+            const login = new URL(url);
+            if (
+              login.origin !== "https://kinocode.jp" ||
+              login.pathname !== "/api/oauth/authorize/k3"
+            ) {
+              return yield* relayFailure("sign-in-failed");
+            }
+            login.searchParams.set("api_challenge", pkceChallenge(apiVerifier));
+            return { listener, authorizeUrl: login.toString() };
+          }
           return { listener, authorizeUrl: url };
         }).pipe(Effect.onError(() => closeListener));
         const { listener, authorizeUrl } = started;
@@ -477,6 +588,11 @@ const make = Effect.gen(function* () {
               seed: keys.seed,
               hostKey: keys.publicKey,
               verifier,
+              apiVerifier,
+              allowAccountDevices:
+                allowAccountDevices &&
+                provider === "kinocode" &&
+                endpoints.ws === DEFAULT_K3_RELAY_URL,
               redirect: listener.redirect,
               query,
             }),
@@ -641,8 +757,12 @@ const make = Effect.gen(function* () {
     state: SubscriptionRef.get(output),
     changes: SubscriptionRef.changes(output),
     signIn: Effect.fn("RelayAccount.signInFromClient")(
-      function* (provider: K3RelayAccountProvider) {
-        return yield* signIn(provider);
+      function* (
+        provider: K3RelayAccountProvider,
+        setupApi?: boolean,
+        allowAccountDevices?: boolean,
+      ) {
+        return yield* signIn(provider, setupApi, allowAccountDevices);
       },
       Effect.provide(services),
       Effect.tapError((error) =>
@@ -655,10 +775,12 @@ const make = Effect.gen(function* () {
     signOut: signOut.pipe(Effect.provide(services)),
     setApproval,
     binding,
-    approvalPolicy: Effect.map(readApproval, toPolicy),
+    approvalPolicy: Effect.zipWith(readApproval, readAccount, toPolicy),
     setPendingDevice: Effect.fn("RelayAccount.setPendingDevice")(function* (
       device: K3RelayAccountPendingDevice | null,
+      interrupted = false,
     ) {
+      lastPairingInterruptedAt = interrupted ? yield* Clock.currentTimeMillis : undefined;
       pendingDevice = device;
       yield* publish;
     }),

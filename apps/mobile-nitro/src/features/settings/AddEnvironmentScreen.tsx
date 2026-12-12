@@ -49,8 +49,8 @@ export function AddEnvironmentScreen() {
     };
   }, []);
   // A pairing link (`t3nitro://connections/new?pairingUrl=…`) fills the form; it never connects.
-  const linkedPairingUrl =
-    (useRoute().params as SettingsRoutes["AddEnvironment"])?.pairingUrl ?? "";
+  const params = useRoute().params as SettingsRoutes["AddEnvironment"];
+  const linkedPairingUrl = params?.pairingUrl ?? "";
   const [prefilledFrom, setPrefilledFrom] = useState(linkedPairingUrl);
   const [host, setHost] = useState(() => parsePairingUrl(linkedPairingUrl).host);
   const [code, setCode] = useState(() => parsePairingUrl(linkedPairingUrl).code);
@@ -165,54 +165,58 @@ export function AddEnvironmentScreen() {
         paddingHorizontal={16}
         background={theme.screen}
       >
-        <Pressable
-          key="scan"
-          onPress={cameraActive ? () => undefined : () => void scanPress()}
-          layout={{ height: SCAN_CARD_HEIGHT, overflow: "hidden" }}
-          style={{ background: light ? "#e4e4e7" : "#1a1a1a", cornerRadius: 26 }}
-        >
-          {cameraActive ? (
-            <QrScanner
-              active
-              onScan={onScan}
-              layout={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }}
-            />
-          ) : null}
-          <View
-            layout={{
-              position: "absolute",
-              top: SCAN_RETICLE_TOP,
-              left: 0,
-              right: 0,
-              alignItems: "center",
-              gap: 14,
-            }}
+        {params?.manual ? null : (
+          <Pressable
+            key="scan"
+            onPress={cameraActive ? () => undefined : () => void scanPress()}
+            layout={{ height: SCAN_CARD_HEIGHT, overflow: "hidden" }}
+            style={{ background: light ? "#e4e4e7" : "#1a1a1a", cornerRadius: 26 }}
           >
+            {cameraActive ? (
+              <QrScanner
+                active
+                onScan={onScan}
+                layout={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }}
+              />
+            ) : null}
             <View
               layout={{
-                width: SCAN_RETICLE_SIZE,
-                height: SCAN_RETICLE_SIZE,
+                position: "absolute",
+                top: SCAN_RETICLE_TOP,
+                left: 0,
+                right: 0,
                 alignItems: "center",
-                justifyContent: "center",
-                gap: 8,
-                borderWidth: 3,
+                gap: 14,
               }}
-              style={{ borderColor: overlay, cornerRadius: SCAN_RETICLE_RADIUS }}
             >
-              {cameraActive ? null : (
-                <>
-                  <Icon name="qrcode.viewfinder" size={44} color={overlay} />
-                  <Text fontSize={14} fontWeight="medium" color={overlay}>
-                    {m(msg("Tap to scan"))}
-                  </Text>
-                </>
-              )}
+              <View
+                layout={{
+                  width: SCAN_RETICLE_SIZE,
+                  height: SCAN_RETICLE_SIZE,
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: 8,
+                  borderWidth: 3,
+                }}
+                style={{ borderColor: overlay, cornerRadius: SCAN_RETICLE_RADIUS }}
+              >
+                {cameraActive ? null : (
+                  <>
+                    <Icon name="qrcode.viewfinder" size={44} color={overlay} />
+                    <Text fontSize={14} fontWeight="medium" color={overlay}>
+                      {m(msg("Tap to scan"))}
+                    </Text>
+                  </>
+                )}
+              </View>
+              <Text fontSize={14} color={overlay} numberOfLines={0}>
+                {m(
+                  msg`Scan the code from ${{ command: "k3 pair" }} or desktop Connections settings`,
+                )}
+              </Text>
             </View>
-            <Text fontSize={14} color={overlay} numberOfLines={0}>
-              {m(msg`Scan the code from ${{ command: "k3 pair" }} or desktop Connections settings`)}
-            </Text>
-          </View>
-        </Pressable>
+          </Pressable>
+        )}
 
         <View key="enter" layout={{ gap: 8 }}>
           <Text
@@ -221,7 +225,7 @@ export function AddEnvironmentScreen() {
             color={theme.secondary}
             layout={{ paddingLeft: 16 }}
           >
-            {m(msg("Or enter it"))}
+            {params?.manual ? m(msg("Enter address and pairing code")) : m(msg("Or enter it"))}
           </Text>
           <View
             layout={{ overflow: "hidden", borderWidth: 1 }}
@@ -266,7 +270,7 @@ export function AddEnvironmentScreen() {
           </Text>
         </View>
 
-        <T3ConnectSection key="connect" />
+        {params?.manual ? null : <T3ConnectSection key="connect" />}
       </ScrollPage>
     </View>
   );
@@ -304,7 +308,7 @@ function PairingInputRow(props: {
 }
 
 /** "Or use the managed relay": the account's linked machines, or sign-in. */
-function T3ConnectSection() {
+export function T3ConnectSection() {
   const theme = useTheme();
   const m = useMessages();
   const signedIn = useAtomValue(cloudAccountAtom) !== null;

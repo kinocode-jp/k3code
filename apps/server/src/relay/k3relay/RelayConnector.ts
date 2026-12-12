@@ -1025,6 +1025,10 @@ const make = Effect.gen(function* () {
     pairingLock.withPermit(
       Effect.gen(function* () {
         if (pendingDecision !== decision) return;
+        if (accountPending !== undefined) {
+          accountPending = undefined;
+          yield* account.setPendingDevice(null, true);
+        }
         pendingDecision = undefined;
         pairing = cancelPairing(pairing);
         yield* stopPairingTimer;
@@ -1434,6 +1438,8 @@ const make = Effect.gen(function* () {
     const first = frames[0];
     const message = typeof first === "string" ? parseJson(first) : undefined;
     if (route === "account") {
+      const receivedAt = yield* Clock.currentTimeMillis;
+      yield* Effect.annotateCurrentSpan("relay.approval.receivedAt", receivedAt);
       const received = yield* receiveAccountClaim(info.transcriptHash, message);
       let reply: PairingReplyMessage;
       if ("reply" in received) {
@@ -1441,11 +1447,30 @@ const make = Effect.gen(function* () {
       } else {
         const answered = yield* Effect.raceFirst(
           Deferred.await(received.decision).pipe(Effect.asSome),
-          reader.pull.pipe(Effect.ignore, Effect.as(Option.none<PairingReplyMessage>())),
+          reader.pull.pipe(
+            Effect.result,
+            Effect.tap((result) =>
+              Effect.annotateCurrentSpan({
+                "relay.approval.end": result._tag === "Success" ? "unexpected-frame" : "read-ended",
+                "relay.approval.transport":
+                  result._tag === "Failure" && Socket.isSocketError(result.failure)
+                    ? result.failure.reason._tag
+                    : "other",
+                "relay.approval.closeCode":
+                  result._tag === "Failure" ? (closeCodeOf(result.failure) ?? 0) : 0,
+              }),
+            ),
+            Effect.as(Option.none<PairingReplyMessage>()),
+          ),
+        );
+        yield* Effect.annotateCurrentSpan(
+          "relay.approval.waitMs",
+          (yield* Clock.currentTimeMillis) - receivedAt,
         );
         if (Option.isNone(answered)) return yield* abandonClaim(received.decision);
         reply = answered.value;
       }
+      yield* Effect.annotateCurrentSpan("relay.approval.end", reply.type);
       yield* writer.write(encodeFrame(reply));
       return yield* writer.write(new Socket.CloseEvent(1000));
     }

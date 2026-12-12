@@ -5,19 +5,24 @@ import { useAtomValue } from "@effect/atom-react";
 import { managedRelaySessionAtom } from "@t3tools/client-runtime/relay";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { useRef, useState } from "react";
-import { View } from "react-native";
+import { Pressable, View } from "react-native";
+import { SymbolView } from "../../components/ui/AppSymbol";
+import { ListRow } from "../../components/ui/ListRow";
+import { SettingsSection } from "./components/SettingsSection";
+import { hasCloudPublicConfig } from "../cloud/publicConfig";
 import { RefreshControl } from "../../components/ui/RefreshControl";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppText as Text } from "../../components/ui/AppText";
 
 import { SettingsScreen } from "./components/SettingsScreen";
+import { k3relayAccountScreenAtom } from "../connection/k3relayAccount";
 import { CloudEnvironmentRows } from "../connection/CloudEnvironmentRows";
 import { LocalEnvironmentList } from "../connection/LocalEnvironmentList";
 import { PullRequestRoutingSettings } from "../connection/PullRequestRoutingSettings";
 import { K3RelayIntroduceSection } from "../k3relay/K3RelayIntroduceSection";
 import { splitEnvironmentSections } from "../connection/environmentSections";
-import { useUniwindTheme } from "../../lib/useUniwindTheme";
+
 import { useRemoteConnections } from "../../state/use-remote-environment-registry";
 import { relayEnvironmentDiscovery } from "../../state/relay";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -62,7 +67,7 @@ export function SettingsEnvironmentsRouteScreen() {
   const unpinnedCloudEnvironments = connectedCloudEnvironments.filter(
     (environment) => !environment.isPinned,
   );
-  const headerIconColor = useUniwindTheme()["--color-icon"];
+
   const relaySession = useAtomValue(managedRelaySessionAtom);
   const refreshRelayEnvironments = useAtomCommand(
     relayEnvironmentDiscovery.refresh,
@@ -118,14 +123,6 @@ export function SettingsEnvironmentsRouteScreen() {
             }
           : undefined
       }
-      actions={[
-        {
-          accessibilityLabel: gt`Add environment`,
-          icon: "plus",
-          tintColor: headerIconColor,
-          onPress: () => navigation.navigate("SettingsEnvironmentNew"),
-        },
-      ]}
     >
       <ScrollView
         alwaysBounceVertical
@@ -145,6 +142,7 @@ export function SettingsEnvironmentsRouteScreen() {
           ) : undefined
         }
       >
+        <HostConnectionMethods />
         {pinnedEnvironments.length > 0 ? (
           <View collapsable={false} className="mb-5 gap-3">
             <View className="px-1">
@@ -166,9 +164,7 @@ export function SettingsEnvironmentsRouteScreen() {
           </View>
         ) : null}
 
-        {/* Its empty state would claim nothing is connected while saved T3 Connect rows are listed below. */}
-        {unpinnedLocalEnvironments.length > 0 ||
-        (pinnedEnvironments.length === 0 && connectedCloudEnvironments.length === 0) ? (
+        {unpinnedLocalEnvironments.length > 0 ? (
           <View collapsable={false} className={pinnedEnvironments.length > 0 ? "gap-3" : undefined}>
             {pinnedEnvironments.length > 0 ? (
               <View className="px-1">
@@ -205,9 +201,74 @@ export function SettingsEnvironmentsRouteScreen() {
               }
             : {})}
         />
-        <K3RelayIntroduceSection />
         <PullRequestRoutingSettings />
       </ScrollView>
     </SettingsScreen>
+  );
+}
+
+function HostConnectionMethods() {
+  const gt = useGT();
+  const navigation = useNavigation();
+  const [expanded, setExpanded] = useState(false);
+  const account = useAtomValue(k3relayAccountScreenAtom);
+  return (
+    <View className="mb-5 gap-3">
+      <SettingsSection title={gt`Add environment`}>
+        <ListRow
+          icon="cloud"
+          label={gt`Kinocode Connect`}
+          description={
+            account.kind === "signed-in" && account.provider === "kinocode"
+              ? gt`Signed in. Choose a computer to connect.`
+              : gt`Sign in and choose a computer on your account.`
+          }
+          onPress={() => navigation.navigate("SettingsEnvironmentNew", { mode: "kinocode" })}
+        />
+        <ListRow
+          icon="qrcode.viewfinder"
+          label={gt`K3 Relay`}
+          description={gt`Scan a QR code or paste a relay link from your computer.`}
+          onPress={() => navigation.navigate("SettingsEnvironmentNew", { mode: "relay" })}
+        />
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ expanded }}
+          onPress={() => setExpanded(!expanded)}
+          className="min-h-12 flex-row items-center justify-between gap-3 bg-grouped-card px-4 py-3 active:opacity-70"
+        >
+          <Text className="flex-1 text-base text-foreground">{gt`Other methods`}</Text>
+          <SymbolView
+            name={expanded ? "chevron.up" : "chevron.down"}
+            size={14}
+            tintColorClassName="accent-foreground-muted"
+            type="monochrome"
+          />
+        </Pressable>
+        {expanded ? (
+          <ListRow
+            icon="desktopcomputer"
+            label={gt`Enter address and pairing code`}
+            description={gt`Connect on your local network or through Tailscale.`}
+            onPress={() => navigation.navigate("SettingsEnvironmentNew", { mode: "manual" })}
+          />
+        ) : null}
+        {expanded ? (
+          <ListRow
+            icon="server.rack"
+            label={gt`Self-host (k3-relay)`}
+            onPress={() => navigation.navigate("SettingsEnvironmentNew", { mode: "self-host" })}
+          />
+        ) : null}
+        {expanded && hasCloudPublicConfig() ? (
+          <ListRow
+            icon="person.crop.circle"
+            label="T3 Connect"
+            onPress={() => navigation.navigate("SettingsEnvironmentNew", { mode: "managed" })}
+          />
+        ) : null}
+      </SettingsSection>
+      {expanded ? <K3RelayIntroduceSection /> : null}
+    </View>
   );
 }

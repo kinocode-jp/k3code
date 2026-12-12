@@ -1,3 +1,6 @@
+import { useAtomValue } from "@effect/atom-react";
+import { environmentPresentations } from "../../state/environments.ts";
+import { fallbackModelChoices } from "@t3tools/shared/projectSettings";
 import { supportsSharedSettingsSync } from "@t3tools/client-runtime/state/shared-settings";
 import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
@@ -55,6 +58,7 @@ import { SourceControlSections } from "./SourceControlScreens.tsx";
 import { ExternalCodeMcpSection } from "./ExternalCodeMcpSection.tsx";
 
 export const SERVER_SETTINGS_TITLES: Record<ServerSettingsPage, string | Msg> = {
+  "fallback-model": msg("Fallback model"),
   threads: msg({ context: "settings page title" })`Threads`,
   "source-control": msg("Source control & issues"),
   worktrees: msg("Worktrees"),
@@ -587,6 +591,7 @@ export function ServerSettingsScreen() {
     ? (selectedProject?.members.map((member) => member.project) ?? [])
     : null;
   const targets = resolveMobileSettingsTargets(selectedTargets, projectMembers);
+  const providersByEnvironment = useAtomValue(environmentPresentations.providersByEnvironmentAtom);
   const targetsKey = targets
     .map((target) => `${target.environment.environmentId}:${target.projectId ?? ""}`)
     .join(",");
@@ -835,7 +840,7 @@ export function ServerSettingsScreen() {
             )}
           </Note>
         ) : null}
-        {projectSelected ? (
+        {projectSelected && page !== "fallback-model" ? (
           <GroupedSection title={m(msg("Project"))}>
             <View
               layout={{
@@ -864,6 +869,42 @@ export function ServerSettingsScreen() {
           </GroupedSection>
         ) : null}
 
+        {page === "fallback-model" ? (
+          <GroupedSection
+            title={m(msg("Fallback model"))}
+            {...footerOf(
+              projectSelected
+                ? m(msg("Environment-wide setting. Select All projects to change it."))
+                : managed("fallbackModelSelection"),
+            )}
+          >
+            <ChoiceRow
+              title={m(msg("Automatic"))}
+              selected={displayTargets.every(
+                (target) => target.settings.fallbackModelSelection === null,
+              )}
+              disabled={disabledFor("fallbackModelSelection")}
+              onPress={() => write({ fallbackModelSelection: null })}
+            />
+            {fallbackModelChoices(
+              displayTargets.map(
+                (target) => providersByEnvironment.get(target.environment.environmentId) ?? [],
+              ),
+            ).map(({ key, label, selection }) => (
+              <ChoiceRow
+                key={key}
+                title={label}
+                disabled={disabledFor("fallbackModelSelection")}
+                selected={displayTargets.every(
+                  (target) =>
+                    target.settings.fallbackModelSelection?.instanceId === selection.instanceId &&
+                    target.settings.fallbackModelSelection.model === selection.model,
+                )}
+                onPress={() => write({ fallbackModelSelection: selection })}
+              />
+            ))}
+          </GroupedSection>
+        ) : null}
         {page === "threads" ? (
           <>
             {choices("defaultThreadEnvMode", m(msg("Default workspace")), WORKSPACE_CHOICES, true)}

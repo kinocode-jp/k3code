@@ -4719,7 +4719,8 @@ export const layerWsRpc = (
         [WS_METHODS.k3RelaySetDevicePermissions]: (input) =>
           relayConnector.setDevicePermissions(input.deviceId, input.invite),
         [WS_METHODS.k3RelayAccountSubscribe]: (_input) => relayAccount.changes,
-        [WS_METHODS.k3RelayAccountSignIn]: (input) => relayAccount.signIn(input.provider),
+        [WS_METHODS.k3RelayAccountSignIn]: (input) =>
+          relayAccount.signIn(input.provider, input.setupApi, input.allowAccountDevices),
         [WS_METHODS.k3RelayAccountSignOut]: (_input) => relayAccount.signOut,
         [WS_METHODS.k3RelayAccountSetApproval]: (input) => relayAccount.setApproval(input),
         // The device is the session's, never the payload's: a device removes itself and no other.

@@ -1,10 +1,13 @@
+import { Link } from "@tanstack/react-router";
+import { AuthProvidersManageScope } from "@t3tools/contracts";
+import { useEnvironmentScope } from "~/state/session";
 import type {
   EnvironmentId,
   K3RelayAccountFailure,
   K3RelayAccountProvider,
   K3RelayAccountState,
 } from "@t3tools/contracts";
-import { AlertTriangleIcon } from "lucide-react";
+import { MonitorIcon, ShieldCheckIcon, AlertTriangleIcon } from "lucide-react";
 import { T, useGT } from "gt-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
@@ -14,7 +17,7 @@ import {
   useK3RelayAccountActions,
   useK3RelayAccountState,
 } from "~/k3relay/hostApi";
-import { readLocalApi } from "~/localApi";
+import { reserveSignInTab, openSignInPage } from "~/k3relay/signInBrowser";
 import { Alert, AlertDescription } from "../ui/alert";
 import {
   AlertDialog,
@@ -29,6 +32,7 @@ import { Button } from "../ui/button";
 import { Switch } from "../ui/switch";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { ITEM_ROW_CLASSNAME } from "./itemRows";
+import { KinocodeSetup } from "./KinocodeSetup";
 import { SettingsRow } from "./settingsLayout";
 
 type GT = ReturnType<typeof useGT>;
@@ -64,79 +68,198 @@ function failureText(failure: K3RelayAccountFailure, gt: GT): string {
 }
 
 export interface K3RelayAccountSettingsActions {
-  readonly signIn: (provider: K3RelayAccountProvider) => void;
+  readonly signIn: (provider: K3RelayAccountProvider, allowDevices?: boolean) => void;
   readonly signOut: () => void;
   readonly setApproval: (requireApproval: boolean) => void;
 }
 
+function InterruptedPairing({ at }: { readonly at: number }) {
+  const [hidden, setHidden] = useState(false);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- 切断した要求を承認可能に見せず、直近の失敗だけを通知する。
+  useEffect(() => {
+    const timer = setTimeout(() => setHidden(true), Math.max(0, at + 120000 - Date.now()));
+    return () => clearTimeout(timer);
+  }, [at]);
+  return hidden ? null : (
+    <Alert variant="warning">
+      <AlertTriangleIcon aria-hidden />
+      <AlertDescription>
+        <T>
+          A device requested access but disconnected before approval. Select Connect again on that
+          device.
+        </T>
+      </AlertDescription>
+    </Alert>
+  );
+}
+
 function K3RelayAccountSettingsView({
+  online,
+  hostId,
+  connectedDevices,
+  setupPanel,
+  official,
+  welcome,
   localHost,
-  retryBrowser,
+  browserUrl,
+  offered,
   state,
   canWrite,
   busy,
   actions,
 }: {
+  readonly online: boolean;
+  readonly hostId: string | null;
+  readonly connectedDevices: number;
+  readonly setupPanel: React.ReactNode;
+  readonly official: boolean;
   readonly localHost: boolean;
-  readonly retryBrowser: (() => void) | null;
+  readonly welcome: boolean;
+  readonly browserUrl: string | null;
+  readonly offered: ReadonlyArray<K3RelayAccountProvider>;
   readonly state: K3RelayAccountState;
   readonly canWrite: boolean;
   readonly busy: boolean;
   readonly actions: K3RelayAccountSettingsActions;
 }) {
   const gt = useGT();
+  const { copyToClipboard: copyLogin, isCopied: loginCopied } = useCopyToClipboard();
   const [confirmingOptOut, setConfirmingOptOut] = useState(false);
   const { copyToClipboard: copyAccountCommand, isCopied: accountCommandCopied } =
     useCopyToClipboard();
   const disabled = !canWrite || busy;
-  const offered = state.availableProviders;
   if (!state.signedIn && offered.length === 0) return null;
 
-  return (
+  const account = (
     <>
-      <SettingsRow
-        title={
-          state.signedIn && state.provider !== null
-            ? gt`Signed in with ${{ provider: PROVIDER_NAMES[state.provider] }}`
-            : state.signedIn
-              ? gt`Linked to K3 Connect account`
-              : gt`Find this machine by signing in`
-        }
-        description={
-          !localHost && !state.signedIn
-            ? gt`The browser comes back to this machine only, so sign in on the computer that runs K3 Code.`
-            : gt`Optional. Devices signed in to the same account see this machine and can ask to connect. They still need your approval. Pairing with a QR code works without an account.`
-        }
-        control={
-          state.signedIn ? (
-            <Button size="xs" variant="outline" disabled={disabled} onClick={actions.signOut}>
+      {state.signedIn ? (
+        <section
+          className="my-3 space-y-3 rounded-xl border border-border bg-muted/20 p-4"
+          data-testid="connect-signed-in"
+        >
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
+              <MonitorIcon className="size-5" aria-hidden />
+            </div>
+            <div className="min-w-0 flex-1">
+              <h3 className="text-sm font-semibold">
+                {state.provider
+                  ? gt`Signed in with ${{ provider: PROVIDER_NAMES[state.provider] }}`
+                  : gt`Linked to K3 Connect account`}
+              </h3>
+              {hostId ? (
+                <p className="font-mono text-xs text-muted-foreground">{gt`Host ${{ hostId: hostId.slice(0, 10) }}`}</p>
+              ) : null}
+            </div>
+            <Button size="xs" variant="ghost" disabled={disabled} onClick={actions.signOut}>
               <T>Sign out</T>
             </Button>
-          ) : (
+          </div>
+          <div role="status" className="flex items-start gap-2 border-t border-border/60 pt-3">
+            <span
+              aria-hidden
+              className={
+                online
+                  ? "mt-1.5 size-2 shrink-0 rounded-full bg-success"
+                  : "mt-1.5 size-2 shrink-0 rounded-full bg-warning"
+              }
+            />
+            <div className="space-y-1 text-sm">
+              <p className="font-medium">
+                {!online
+                  ? gt`Offline`
+                  : state.pendingDevice
+                    ? gt`Review device request`
+                    : connectedDevices
+                      ? gt`Connected devices: ${{ count: connectedDevices }}`
+                      : gt`Ready to connect`}
+              </p>
+              <p className="text-xs leading-relaxed text-muted-foreground">
+                {!online
+                  ? gt`Check the relay connection on this computer.`
+                  : state.pendingDevice
+                    ? gt`Compare the code on both devices and approve the request here.`
+                    : official && state.provider === "kinocode"
+                      ? gt`On your phone, open Hosts › Add host › Kinocode Connect and sign in with the same account.`
+                      : gt`Sign in with the same account on your other device.`}
+              </p>
+              {online ? (
+                <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                  <ShieldCheckIcon className="size-3.5 shrink-0" aria-hidden />
+                  {state.requireApproval
+                    ? gt`New devices need approval`
+                    : gt`Devices signed in to the same account connect automatically.`}
+                </p>
+              ) : null}
+            </div>
+          </div>
+          {state.lastPairingInterruptedAt && online && !state.pendingDevice ? (
+            <InterruptedPairing
+              key={state.lastPairingInterruptedAt}
+              at={state.lastPairingInterruptedAt}
+            />
+          ) : null}
+          {setupPanel}
+        </section>
+      ) : (
+        <SettingsRow
+          title={gt`Find this machine by signing in`}
+          description={
+            !localHost && !state.signedIn
+              ? gt`The browser comes back to this machine only, so sign in on the computer that runs K3 Code.`
+              : official && !state.signedIn && offered.includes("kinocode")
+                ? gt`Devices signed in to the same account can control this computer without a code. A compromised account or relay could give someone access.`
+                : state.requireApproval
+                  ? gt`Compare the code on both devices and approve the request here.`
+                  : gt`Devices signed in to the same account connect automatically.`
+          }
+          control={
             <div className="flex flex-wrap gap-2">
+              {official && offered.includes("kinocode") ? (
+                <Button
+                  size="xs"
+                  disabled={disabled || !localHost || state.signInPending}
+                  onClick={() => actions.signIn("kinocode", true)}
+                >
+                  <T>Sign in and allow my Kinocode devices</T>
+                </Button>
+              ) : null}
               {offered.map((provider) => (
                 <Button
                   key={provider}
                   size="xs"
                   variant="outline"
-                  disabled={disabled || !localHost || state.signInPending}
+                  disabled={disabled || !localHost || (state.signInPending && !!browserUrl)}
                   onClick={() => actions.signIn(provider)}
                 >
                   {gt`Sign in with ${{ provider: PROVIDER_NAMES[provider] }}`}
                 </Button>
               ))}
             </div>
-          )
-        }
-      />
+          }
+        />
+      )}
       {state.signInPending ? (
         <SettingsRow
           title={gt`Finish signing in in your browser`}
           control={
-            retryBrowser && (
-              <Button size="xs" variant="outline" onClick={retryBrowser}>
-                <T>Open browser again</T>
-              </Button>
+            browserUrl && (
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  size="xs"
+                  variant="outline"
+                  render={<a href={browserUrl} target="_blank" rel="noreferrer" />}
+                >
+                  <T>Open browser again</T>
+                </Button>
+                <Button
+                  size="xs"
+                  variant="outline"
+                  onClick={() => void copyLogin(browserUrl, undefined)}
+                >
+                  {loginCopied ? <T>Copied</T> : <T>Copy link</T>}
+                </Button>
+              </div>
             )
           }
           description={gt`The browser comes back to this machine only, so sign in on the computer that runs K3 Code.`}
@@ -145,7 +268,17 @@ function K3RelayAccountSettingsView({
       {state.lastError !== null ? (
         <SettingsRow title={gt`Sign-in problem`} description={failureText(state.lastError, gt)} />
       ) : null}
-      {state.pendingDevice !== null ? (
+    </>
+  );
+  if (welcome && !state.signedIn) return account;
+  return (
+    <>
+      {account}
+      {state.pendingDevice !== null && welcome ? (
+        <Button size="xs" render={<Link to="/settings/access" />}>
+          <T>Review device request</T>
+        </Button>
+      ) : state.pendingDevice !== null ? (
         <div className={ITEM_ROW_CLASSNAME} data-testid="k3relay-account-pending">
           <p className="text-xs leading-relaxed text-muted-foreground">
             {state.pendingDevice.oneTap ? (
@@ -161,21 +294,6 @@ function K3RelayAccountSettingsView({
             )}
           </p>
         </div>
-      ) : null}
-      {state.signedIn && state.accountId !== null ? (
-        <SettingsRow
-          title={gt`Unattended server enrollment`}
-          description={gt`Run this command on a headless server to request linking without saving credentials there, then approve the request from K3 Connect on a signed-in device.`}
-          control={
-            <Button
-              size="xs"
-              variant="outline"
-              onClick={() => copyAccountCommand(`k3 connect --for ${state.accountId}`, undefined)}
-            >
-              {accountCommandCopied ? <T>Copied</T> : <T>Copy CLI command</T>}
-            </Button>
-          }
-        />
       ) : null}
       <SettingsRow
         title={gt`Approve new devices`}
@@ -196,6 +314,26 @@ function K3RelayAccountSettingsView({
           />
         }
       />
+      {!welcome && state.signedIn && state.accountId !== null ? (
+        <details className="py-2">
+          <summary className="cursor-pointer text-xs text-muted-foreground">
+            <T>Unattended server enrollment</T>
+          </summary>
+          <SettingsRow
+            title={gt`Copy CLI command`}
+            description={gt`Run this command on a headless server to request linking without saving credentials there, then approve the request from K3 Connect on a signed-in device.`}
+            control={
+              <Button
+                size="xs"
+                variant="outline"
+                onClick={() => copyAccountCommand(`k3 connect --for ${state.accountId}`, undefined)}
+              >
+                {accountCommandCopied ? <T>Copied</T> : <T>Copy CLI command</T>}
+              </Button>
+            }
+          />
+        </details>
+      ) : null}
       <AlertDialog open={confirmingOptOut} onOpenChange={setConfirmingOptOut}>
         <AlertDialogPopup>
           <AlertDialogHeader>
@@ -231,19 +369,25 @@ function K3RelayAccountSettingsView({
 }
 
 export function K3RelayAccountSettings({
+  hostId,
+  connectedDevices,
   environmentId,
   canWrite,
   localHost,
   online,
   official,
+  welcome = false,
   requestSignIn,
   onConsumed,
 }: {
+  readonly hostId: string | null;
+  readonly connectedDevices: number;
   readonly environmentId: EnvironmentId;
   readonly canWrite: boolean;
   readonly localHost: boolean;
   readonly online: boolean;
   readonly official: boolean;
+  readonly welcome?: boolean;
   readonly requestSignIn: boolean;
   readonly onConsumed: () => void;
 }) {
@@ -251,6 +395,7 @@ export function K3RelayAccountSettings({
   const { state, error } = useK3RelayAccountState(environmentId);
   const account = useK3RelayAccountActions(environmentId);
   const [busy, setBusy] = useState(false);
+  const [loginError, setLoginError] = useState<string | null>(null);
   const [browserUrl, setBrowserUrl] = useState<string | null>(null);
   const run =
     <A extends ReadonlyArray<unknown>, B>(
@@ -271,21 +416,48 @@ export function K3RelayAccountSettings({
         })
         .finally(() => setBusy(false));
     };
-  const openInBrowser = ({ authorizeUrl }: { readonly authorizeUrl: string }) => {
-    setBrowserUrl(authorizeUrl);
-    void readLocalApi()
-      ?.shell.openExternal(authorizeUrl)
-      .catch(() => {
-        toastManager.add(stackedThreadToast({ type: "error", title: gt`Unable to open link.` }));
-      });
+  const canSetUpApi = useEnvironmentScope(environmentId, AuthProvidersManageScope);
+  const [setup, setSetup] = useState(false);
+  const signIn = async (
+    provider: K3RelayAccountProvider,
+    directClick = true,
+    allowDevices = false,
+  ) => {
+    const tab = directClick ? reserveSignInTab() : null;
+    setBusy(true);
+    setLoginError(null);
+    setBrowserUrl(null);
+    try {
+      const result =
+        provider === "kinocode" && official && localHost && allowDevices
+          ? await account.signIn(provider, canSetUpApi, true)
+          : provider === "kinocode" && official && localHost && canSetUpApi
+            ? await account.signIn(provider, true)
+            : await account.signIn(provider);
+      if (!result.ok) {
+        tab?.close();
+        setLoginError(result.error || gt`Could not start signing in`);
+        return;
+      }
+      setSetup(provider === "kinocode");
+      setBrowserUrl(result.value.authorizeUrl);
+      if (!(await openSignInPage(result.value.authorizeUrl, tab)))
+        setLoginError(gt`Unable to open link.`);
+    } catch {
+      tab?.close();
+      setLoginError(gt`Could not start signing in`);
+    } finally {
+      setBusy(false);
+    }
   };
-  const signIn = run(gt`Could not start signing in`, account.signIn, openInBrowser);
   const consume = useEffectEvent((start: boolean) => {
     onConsumed();
-    if (start) signIn("kinocode");
+    if (start) void signIn("kinocode", false, welcome);
   });
   const consumed = useRef(false);
-  const ready = online && state?.availableProviders.includes("kinocode");
+  // 接続直後や取得失敗時も一覧は空になる。公式リレーへのサインイン開始時にはサーバーが最新の対応状況を再確認する。
+  const offerKinocode = official && localHost && state?.availableProviders.length === 0;
+  const ready = online && (offerKinocode || state?.availableProviders.includes("kinocode"));
   const cancel =
     !canWrite ||
     !localHost ||
@@ -294,7 +466,7 @@ export function K3RelayAccountSettings({
     state?.signedIn ||
     state?.signInPending ||
     error !== null;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- この端末でオンにした後、リレーの登録完了と認証方法の受信を待って外部ブラウザーを開く。
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- この端末でオンにした後、リレーの登録完了を待って外部ブラウザーを開く。
   useEffect(() => {
     if (!requestSignIn) {
       consumed.current = false;
@@ -307,53 +479,52 @@ export function K3RelayAccountSettings({
   if (state === null)
     return online && error ? <SettingsRow title={gt`Sign-in problem`} description={error} /> : null;
   if (!state.signedIn && !online) return null;
-  if (!state.signedIn && official && state.availableProviders.length === 0) {
-    return (
-      <SettingsRow
-        title={gt`K3 Connect account`}
-        description={
-          state.lastError === "relay-unreachable"
-            ? failureText(state.lastError, gt)
-            : gt`This relay does not offer sign-in. Pair with a QR code instead.`
-        }
-        control={
-          localHost && canWrite ? (
-            <Button
-              size="xs"
-              variant="outline"
-              disabled={busy || state.signInPending}
-              onClick={() => {
-                onConsumed();
-                signIn("kinocode");
-              }}
-            >
-              <T>Try again</T>
-            </Button>
+  return (
+    <>
+      {loginError && !state.signedIn ? (
+        <p role="alert" className="text-sm text-destructive">
+          {loginError}
+        </p>
+      ) : null}
+      <K3RelayAccountSettingsView
+        online={online}
+        hostId={hostId}
+        connectedDevices={connectedDevices}
+        setupPanel={
+          official &&
+          localHost &&
+          canWrite &&
+          !state.signInPending &&
+          state.signedIn &&
+          state.provider === "kinocode" ? (
+            <KinocodeSetup
+              key={state.signedInAt}
+              environmentId={environmentId}
+              welcome={welcome}
+              automatic={setup}
+              apiReady={state.apiSetup === "ready"}
+              onDismiss={() => setSetup(false)}
+            />
           ) : null
         }
+        official={official}
+        welcome={welcome}
+        localHost={localHost}
+        browserUrl={localHost && canWrite ? browserUrl : null}
+        state={state}
+        offered={offerKinocode ? ["kinocode"] : state.availableProviders}
+        canWrite={canWrite}
+        busy={busy}
+        actions={{
+          signIn: (provider, allowDevices) => void signIn(provider, true, allowDevices),
+          signOut: run(gt`Could not sign out`, account.signOut, () => setSetup(false)),
+          setApproval: (requireApproval) =>
+            run(gt`Could not change approval`, account.setApproval)(
+              requireApproval,
+              !requireApproval,
+            ),
+        }}
       />
-    );
-  }
-  return (
-    <K3RelayAccountSettingsView
-      localHost={localHost}
-      retryBrowser={
-        localHost && canWrite && browserUrl
-          ? () => openInBrowser({ authorizeUrl: browserUrl })
-          : null
-      }
-      state={state}
-      canWrite={canWrite}
-      busy={busy}
-      actions={{
-        signIn,
-        signOut: run(gt`Could not sign out`, account.signOut),
-        setApproval: (requireApproval) =>
-          run(gt`Could not change approval`, account.setApproval)(
-            requireApproval,
-            !requireApproval,
-          ),
-      }}
-    />
+    </>
   );
 }

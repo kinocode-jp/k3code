@@ -352,6 +352,52 @@ describe("K3 Relay accounts, end to end", () => {
     }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerDevice, layerWebSocketGlobal))),
   );
 
+  it.live("承認待ちで端末が切断したらPC側で要求を取り下げ、再接続時は古い警告を消す", () =>
+    Effect.gen(function* () {
+      const world = yield* startWorld;
+      const host = yield* world.startHost;
+      yield* signInHost(world, host, "kinocode");
+      const session = yield* signInDevice(world, "kinocode");
+      const first = yield* knock(session, host);
+      yield* Effect.promise(() => host.account.awaitState((s) => s.pendingDevice !== null));
+      yield* Fiber.interrupt(first.fiber);
+      const lost = yield* Effect.promise(() =>
+        host.account.awaitState((s) => s.lastPairingInterruptedAt !== undefined),
+      );
+      expect(lost.pendingDevice).toBeNull();
+      const next = yield* knock(session, host);
+      const retry = yield* Effect.promise(() =>
+        host.account.awaitState((s) => s.pendingDevice !== null),
+      );
+      expect(retry.lastPairingInterruptedAt).toBeUndefined();
+      yield* Fiber.interrupt(next.fiber);
+    }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerDevice, layerWebSocketGlobal))),
+  );
+
+  it.live("PC側の切断を初期接続失敗と区別して承認中の診断情報を残す", () =>
+    Effect.gen(function* () {
+      const world = yield* startWorld;
+      const host = yield* world.startHost;
+      yield* signInHost(world, host, "kinocode");
+      const session = yield* signInDevice(world, "kinocode");
+      const { fiber } = yield* knock(session, host);
+      yield* Effect.promise(() => host.account.awaitState((s) => s.pendingDevice !== null));
+      yield* Effect.promise(() => host.dispose());
+      const exit = yield* Fiber.await(fiber);
+      assert(Exit.isFailure(exit));
+      const error = Exit.findErrorOption(exit);
+      assert(error._tag === "Some");
+      expect(error.value).toMatchObject({
+        reason: "approval-interrupted",
+        diagnostic: {
+          stage: "approval",
+          elapsedMs: expect.any(Number),
+          transport: expect.stringMatching(/^(read|close)$/u),
+        },
+      });
+    }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerDevice, layerWebSocketGlobal))),
+  );
+
   it.live(
     "gets a signed-in device no further than the host's approval: rejected means no grant",
     () =>
@@ -369,6 +415,7 @@ describe("K3 Relay accounts, end to end", () => {
         const exit = yield* Fiber.await(fiber);
         assert(Exit.isFailure(exit));
         expect(JSON.stringify(exit.cause)).toContain('"reason":"rejected"');
+        expect(JSON.stringify(exit.cause)).toContain('"stage":"reply"');
         expect((yield* Effect.promise(() => host.state())).devices).toEqual([]);
       }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerDevice, layerWebSocketGlobal))),
   );

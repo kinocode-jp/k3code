@@ -1,3 +1,4 @@
+import { useProviderFallbackMenu } from "../../j3/useProviderFallbackMenu";
 import { useGT, useMessages } from "gt-react-native";
 import { useRef } from "react";
 import type { SearchBarCommands } from "react-native-screens";
@@ -22,6 +23,7 @@ function SidebarColumnHeader(
   },
 ) {
   const gt = useGT();
+  const fallbackMenu = useProviderFallbackMenu();
   const m = useMessages();
   const { search, sidebar } = props;
   const searchBarRef = useRef<SearchBarCommands>(null);
@@ -48,6 +50,7 @@ function SidebarColumnHeader(
     return true;
   });
   const items = createWorkspaceListHeaderItems({
+    ...(fallbackMenu ? { fallbackMenu } : {}),
     filter: {
       accessibilityLabel: gt`Filter threads`,
       icon: workspaceListFilterIcon(props.filter.customized),

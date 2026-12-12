@@ -10,27 +10,8 @@ import { SUPPORTED_LOCALES } from "../../i18n/locales";
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { ListChoiceRow as SettingsChoiceRow } from "../../components/ui/ListChoiceRow";
-import { SettingsRow } from "./components/SettingsRow";
 import { SettingsSection } from "./components/SettingsSection";
 import { SettingsScreen } from "./components/SettingsScreen";
-
-/** General's row that opens the language picker, showing the current choice. */
-export function LanguageSettingsSection() {
-  const gt = useGT();
-  const language = useLanguagePreference();
-  return (
-    <SettingsSection>
-      <SettingsRow
-        icon="globe"
-        label={gt`Language`}
-        value={
-          SUPPORTED_LOCALES.includes(language) ? nativeLanguageName(language) : gt`System default`
-        }
-        target="SettingsLanguage"
-      />
-    </SettingsSection>
-  );
-}
 
 export function SettingsLanguageRouteScreen() {
   const gt = useGT();

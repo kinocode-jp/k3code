@@ -1,3 +1,4 @@
+import { useProviderFallbackMenu } from "../../j3/useProviderFallbackMenu";
 import { msg, useGT, useMessages } from "gt-react-native";
 import { useActiveNewTask } from "../../../state/active-new-task";
 import { Toolbar } from "../../../components/ui/Toolbar";
@@ -36,6 +37,7 @@ export function WorkspaceToolbar(props: {
   readonly sidebar?: boolean;
 }) {
   const gt = useGT();
+  const fallbackMenu = useProviderFallbackMenu();
   const m = useMessages();
   const workspace = useWorkspaceTabs()!;
   const activeNewTask = useActiveNewTask();
@@ -245,6 +247,7 @@ export function WorkspaceToolbar(props: {
         <Toolbar placement="right">
           {searchButton}
           {nativeToolbarCompose && foldedSearch ? <Toolbar.Spacer width={8} /> : null}
+          {selectedTab === "threads" && fallbackMenu ? createNativeHeaderMenu(fallbackMenu) : null}
           {selectedTab === "threads" && searchHistory.menu
             ? createNativeHeaderMenu(searchHistory.menu)
             : null}

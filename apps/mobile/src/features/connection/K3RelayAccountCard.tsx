@@ -1,8 +1,11 @@
+import { useIsFocused } from "@react-navigation/native";
+import { useAppActive } from "../../lib/appState";
 import { RegistryContext, useAtom, useAtomValue } from "@effect/atom-react";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import {
   type K3RelayAccountHost,
   type K3RelayAccountScreenError,
+  automaticKinocodeHost,
   k3relayAccountCallbackMatches,
   k3relayAccountScreenError,
   k3relayAccountScreenErrorText,
@@ -68,9 +71,11 @@ const isSessionExpired = (error: K3RelayAccountScreenError) =>
  * sits beside the other sign-ins, and without it the relay's other sign-ins are not offered.
  */
 export function K3RelayAccountCard({
+  method,
   defaultDeviceName,
   onConnected,
 }: {
+  readonly method?: "kinocode" | "self-host" | undefined;
   readonly defaultDeviceName: string;
   readonly onConnected: (environmentId: EnvironmentId) => void;
 }) {
@@ -87,8 +92,11 @@ export function K3RelayAccountCard({
     }
   }
   const [linkedCallback, setLinkedCallback] = useAtom(pendingK3RelayAccountCallbackAtom);
+  const [detailsOpen, setDetailsOpen] = useState(false);
   const [deviceName, setDeviceName] = useState(defaultDeviceName);
-  const [relayDraft, setRelayDraft] = useState<string | null>(null);
+  const [relayDraft, setRelayDraft] = useState<string | null>(() =>
+    method === "self-host" && state.kind === "signed-out" ? state.relayUrl : null,
+  );
   const [hostRequests, setHostRequests] = useAtom(k3relayHostRequestsAtom);
   const [decidingRequestId, setDecidingRequestId] = useState<string | null>(null);
   const redeemingRef = useRef(false);
@@ -133,17 +141,26 @@ export function K3RelayAccountCard({
     loadOfferIfUnasked();
   };
 
-  const loadHosts = async () => {
+  const refreshInFlight = useRef(new Set<string>());
+  const loadHosts = async (background = false) => {
     const current = registry.get(k3relayAccountScreenAtom);
-    if (current.kind !== "signed-in") return;
+    if (
+      current.kind !== "signed-in" ||
+      current.connecting ||
+      refreshInFlight.current.has(current.session.keyId)
+    )
+      return;
     const session = current.session;
-    dispatch({ type: "hosts-requested" });
+    refreshInFlight.current.add(session.keyId);
+    if (!background) dispatch({ type: "hosts-requested" });
     const [result, reqResult] = await Promise.all([
       listHosts({ session }),
       listHostRequests({ session }),
-    ]);
+    ]).finally(() => {
+      refreshInFlight.current.delete(session.keyId);
+    });
     const latest = registry.get(k3relayAccountScreenAtom);
-    if (latest.kind !== "signed-in" || latest.session !== session) return;
+    if (latest.kind !== "signed-in" || latest.session !== session || latest.connecting) return;
     if (result._tag === "Success") {
       if (reqResult._tag === "Success") {
         setHostRequests(reqResult.value);
@@ -248,6 +265,8 @@ export function K3RelayAccountCard({
   };
 
   const signOut = () => {
+    setDetailsOpen(false);
+    setDeviceName(defaultDeviceName);
     if (state.kind !== "signed-in") return;
     void forget({ keyId: state.session.keyId });
     dispatch({ type: "signed-out" });
@@ -277,7 +296,19 @@ export function K3RelayAccountCard({
     dispatch({ type: "connect-ended", error });
   };
 
+  const isOfficialCloud =
+    state.relayUrl === DEFAULT_K3_RELAY_URL ||
+    state.relayUrl === DEFAULT_K3_RELAY_URL.replace(/^wss:/u, "https:");
   const onOpen = useEffectEvent(() => {
+    if (
+      method === "kinocode" &&
+      state.kind === "signed-out" &&
+      state.signIn === null &&
+      !isOfficialCloud
+    ) {
+      dispatch({ type: "relay-url-changed", relayUrl: DEFAULT_K3_RELAY_URL });
+      return;
+    }
     loadOfferIfUnasked();
     if (registry.get(k3relayAccountScreenAtom).kind === "signed-in") {
       void loadHosts();
@@ -285,10 +316,44 @@ export function K3RelayAccountCard({
   });
   const onLinkedCallback = useEffectEvent((url: string) => void receiveCallback(url));
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- asks the relay which sign-ins it offers or refreshes hosts when the screen opens
+  const active = useAppActive();
+  const focused = useIsFocused();
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- ホストの追加画面へ戻った時点の登録状況をリレーから取得する。
   useEffect(() => {
-    onOpen();
-  }, []);
+    if (active && focused) onOpen();
+  }, [active, focused]);
+
+  const attempted = useRef<string | null>(null);
+  const automaticKey =
+    active && focused && method !== "self-host" && deviceName.trim()
+      ? automaticKinocodeHost(state, savedHostIds)?.key
+      : undefined;
+  const connectAutomatically = useEffectEvent(() => {
+    if (!automaticKey || attempted.current === automaticKey) return;
+    const candidate = automaticKinocodeHost(registry.get(k3relayAccountScreenAtom), savedHostIds);
+    if (candidate?.key !== automaticKey) return;
+    attempted.current = automaticKey;
+    void connect(candidate.host);
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- 同じアカウントで接続先が一意に決まったときだけ、初回の接続を開始する。
+  useEffect(() => {
+    if (automaticKey) connectAutomatically();
+  }, [automaticKey]);
+
+  const waitingForHost =
+    state.kind === "signed-in" &&
+    state.connecting === null &&
+    state.hosts.status === "ready" &&
+    state.hosts.hosts.length === 0;
+  const checkForHost = useEffectEvent(() => {
+    if (waitingForHost) void loadHosts(true);
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- スマホが先にログインした場合、一覧を開いている間だけPCの登録を検出する。
+  useEffect(() => {
+    if (!active || !focused || !waitingForHost) return;
+    const timer = setInterval(() => checkForHost(), 8000);
+    return () => clearInterval(timer);
+  }, [active, focused, waitingForHost]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- takes a callback that reached the app as a link; one with no sign-in waiting is dropped
   useEffect(() => {
@@ -297,10 +362,9 @@ export function K3RelayAccountCard({
     onLinkedCallback(linkedCallback);
   }, [linkedCallback, setLinkedCallback]);
 
+  const interrupted =
+    state.error?.kind === "account" && state.error.reason === "approval-interrupted";
   const pendingHostRequests = hostRequests.filter((req) => req.status === "pending");
-  const isOfficialCloud =
-    state.relayUrl === DEFAULT_K3_RELAY_URL ||
-    state.relayUrl === DEFAULT_K3_RELAY_URL.replace(/^wss:/u, "https:");
   const choices =
     state.kind === "signed-out" && state.offer.status === "ready"
       ? k3relayAccountSignInChoices(
@@ -317,16 +381,16 @@ export function K3RelayAccountCard({
         collapsable={false}
         className="gap-3 rounded-[26px] border-continuous bg-grouped-card p-4"
       >
-        <Text className="text-sm leading-normal text-foreground-muted">
-          <T>
-            Connect safely to K3 Code on your home PC or server. Regular actions, chats, and
-            notifications are end-to-end encrypted; the relay server cannot read them and does not
-            store your email address or name.
-          </T>
-        </Text>
-
         {state.kind === "signed-out" ? (
           <>
+            <Text className="text-sm leading-normal text-foreground-muted">
+              <T>
+                Connect safely to K3 Code on your home PC or server. Regular actions, chats, and
+                notifications are end-to-end encrypted; the relay server cannot read them and does
+                not store your email address or name.
+              </T>
+            </Text>
+
             <View collapsable={false} className="flex-row flex-wrap gap-2">
               <Pressable
                 accessibilityRole="button"
@@ -505,43 +569,48 @@ export function K3RelayAccountCard({
           </>
         ) : (
           <>
-            <View collapsable={false} className="flex-row items-center justify-between gap-3">
-              <View collapsable={false} className="flex-1 gap-0.5">
-                <Text className="text-base font-t3-medium text-foreground">
-                  {gt`Signed in with ${{ provider: PROVIDER_NAMES[state.provider] }}`}
-                </Text>
-                <Text numberOfLines={1} className="text-xs text-foreground-muted">
-                  {state.relayUrl}
+            <View collapsable={false} className="flex-row items-center gap-3">
+              <View className="size-11 items-center justify-center rounded-full bg-primary/10">
+                <SymbolView
+                  name="checkmark.circle.fill"
+                  size={26}
+                  tintColorClassName="accent-primary"
+                />
+              </View>
+              <View className="flex-1 gap-1">
+                <Text className="text-base font-t3-semibold text-foreground">{gt`Signed in with ${{ provider: PROVIDER_NAMES[state.provider] }}`}</Text>
+                <Text className="text-sm text-foreground-muted" numberOfLines={1}>
+                  {deviceName.trim() || defaultDeviceName}
                 </Text>
               </View>
-              <Pressable
-                accessibilityRole="button"
-                disabled={state.connecting !== null}
-                onPress={signOut}
-                className={cn(
-                  "min-h-[44px] justify-center px-2",
-                  state.connecting !== null && "opacity-50",
-                )}
+            </View>
+            {state.connecting ? (
+              <View className="flex-row items-center gap-3 rounded-2xl bg-primary/10 p-3">
+                <ActivityIndicator size="small" />
+                <View className="flex-1 gap-1">
+                  <Text
+                    accessibilityLiveRegion="polite"
+                    className="text-base font-t3-semibold text-foreground"
+                  >
+                    {state.connecting.step === "awaiting-approval"
+                      ? gt`Waiting for the host to approve…`
+                      : state.connecting.step === "redeeming"
+                        ? gt`Signing in…`
+                        : gt`Connecting…`}
+                  </Text>
+                  <Text className="font-mono text-xs text-foreground-muted">{gt`Host ${{ hostId: shortHostId(state.connecting.hostId) }}`}</Text>
+                </View>
+              </View>
+            ) : null}
+            {state.error ? (
+              <Text
+                selectable
+                accessibilityLiveRegion="polite"
+                className="rounded-xl bg-danger/10 p-3 text-sm leading-normal text-danger-foreground"
               >
-                <Text className="text-base text-primary-text">
-                  <T>Sign out</T>
-                </Text>
-              </Pressable>
-            </View>
-
-            <View
-              collapsable={false}
-              className="gap-1 rounded-2xl border border-border px-3 py-2.5"
-            >
-              <Text className="text-xs font-t3-medium text-foreground-muted">
-                <T>Headless server enrollment</T>
+                {errorText(state.error)}
               </Text>
-              <Text selectable className="font-mono text-xs text-foreground">
-                {/* oxlint-disable-next-line t3code/no-untranslated-copy -- CLI command */}
-                {`k3 connect --for ${state.session.accountId}`}
-              </Text>
-            </View>
-
+            ) : null}
             {pendingHostRequests.length > 0 ? (
               <View collapsable={false} className="gap-2">
                 <Text className="text-sm font-t3-medium text-foreground">
@@ -595,7 +664,10 @@ export function K3RelayAccountCard({
             ) : null}
 
             {state.connecting?.step === "awaiting-approval" ? (
-              <View collapsable={false} className="items-center gap-2 py-2">
+              <View
+                collapsable={false}
+                className="items-center gap-3 rounded-2xl border border-border px-3 py-4"
+              >
                 <Text className="text-sm text-foreground-muted">
                   <T>Confirmation code</T>
                 </Text>
@@ -612,32 +684,15 @@ export function K3RelayAccountCard({
                     differ, reject on the host: someone else may be pairing.
                   </T>
                 </Text>
-                <View collapsable={false} className="flex-row items-center gap-2">
-                  <ActivityIndicator size="small" />
-                  <Text accessibilityLiveRegion="polite" className="text-sm text-foreground-muted">
-                    <T>Waiting for the host to approve…</T>
-                  </Text>
-                </View>
+                <Text className="text-center text-sm text-primary-text">
+                  <T>
+                    Keep this screen open. On your computer, go to Settings › Mobile &amp; access ›
+                    K3 Connect.
+                  </T>
+                </Text>
               </View>
             ) : (
               <>
-                <View collapsable={false} className="gap-1">
-                  <Text className="text-sm text-foreground-muted">
-                    <T>Name for this device</T>
-                  </Text>
-                  <AppTextInput
-                    value={deviceName}
-                    onChangeText={setDeviceName}
-                    maxLength={64}
-                    editable={state.connecting === null}
-                    accessibilityLabel={gt`Name for this device`}
-                    className="min-h-[44px] text-base"
-                  />
-                  <Text className="text-xs text-foreground-muted">
-                    <T>Shown on the host's approval screen. The relay never sees it.</T>
-                  </Text>
-                </View>
-
                 <View collapsable={false} className="gap-1">
                   <View collapsable={false} className="flex-row items-center justify-between">
                     <Text className="text-sm font-t3-medium text-foreground">
@@ -668,8 +723,8 @@ export function K3RelayAccountCard({
                   ) : state.hosts.hosts.length === 0 ? (
                     <Text className="text-sm leading-normal text-foreground-muted">
                       <T>
-                        No hosts on this account yet. On the host, open Settings › Relay and sign in
-                        with the same account.
+                        Waiting for a computer. Sign in with the same account under Settings ›
+                        Mobile &amp; access on your computer. This list refreshes automatically.
                       </T>
                     </Text>
                   ) : (
@@ -684,7 +739,12 @@ export function K3RelayAccountCard({
                           collapsable={false}
                           className="min-h-[48px] flex-row items-center justify-between gap-3"
                         >
-                          <Text className="flex-1 font-mono text-base text-foreground">
+                          <SymbolView
+                            name="desktopcomputer"
+                            size={22}
+                            tintColorClassName="accent-primary"
+                          />
+                          <Text className="flex-1 font-mono text-sm text-foreground">
                             {gt`Host ${{ hostId: shortHostId(host.hostId) }}`}
                           </Text>
                           <Pressable
@@ -703,23 +763,94 @@ export function K3RelayAccountCard({
                                   ? state.connecting?.step === "redeeming"
                                     ? gt`Signing in…`
                                     : gt`Connecting…`
-                                  : gt({ context: "verb, connects to a host" })`Connect`}
+                                  : interrupted
+                                    ? gt`Reconnect`
+                                    : gt({ context: "verb, connects to a host" })`Connect`}
                             </Text>
                           </Pressable>
                         </View>
                       );
                     })
                   )}
-                  <Text className="text-xs leading-normal text-foreground-muted">
-                    <T>The host shows its name once you connect. The relay does not know it.</T>
-                  </Text>
+                  {state.hosts.status === "ready" && state.hosts.hosts.length > 1 ? (
+                    <Text className="text-xs leading-normal text-foreground-muted">
+                      <T>The host shows its name once you connect. The relay does not know it.</T>
+                    </Text>
+                  ) : null}
                 </View>
               </>
             )}
+            {!state.connecting ? (
+              <>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ expanded: detailsOpen }}
+                  onPress={() => setDetailsOpen(!detailsOpen)}
+                  className="min-h-[48px] flex-row items-center justify-between border-t border-border"
+                >
+                  <Text className="text-sm font-t3-medium text-foreground">
+                    <T>Device and account settings</T>
+                  </Text>
+                  <SymbolView
+                    name={detailsOpen ? "chevron.up" : "chevron.down"}
+                    size={16}
+                    tintColorClassName="accent-foreground-muted"
+                  />
+                </Pressable>
+                {detailsOpen || !deviceName.trim() ? (
+                  <>
+                    <View collapsable={false} className="gap-1">
+                      <Text className="text-sm text-foreground-muted">
+                        <T>Name for this device</T>
+                      </Text>
+                      <AppTextInput
+                        value={deviceName}
+                        onChangeText={setDeviceName}
+                        maxLength={64}
+                        editable={state.connecting === null}
+                        accessibilityLabel={gt`Name for this device`}
+                        className="min-h-[44px] text-base"
+                      />
+                      <Text className="text-xs text-foreground-muted">
+                        <T>Shown on the host's approval screen. The relay never sees it.</T>
+                      </Text>
+                    </View>
+                    <Text selectable className="text-xs text-foreground-muted">
+                      {state.relayUrl}
+                    </Text>
+                    <View
+                      collapsable={false}
+                      className="gap-1 rounded-2xl border border-border px-3 py-2.5"
+                    >
+                      <Text className="text-xs font-t3-medium text-foreground-muted">
+                        <T>Headless server enrollment</T>
+                      </Text>
+                      <Text selectable className="font-mono text-xs text-foreground">
+                        {/* oxlint-disable-next-line t3code/no-untranslated-copy -- CLI command */}
+                        {`k3 connect --for ${state.session.accountId}`}
+                      </Text>
+                    </View>
+                    <Pressable
+                      accessibilityRole="button"
+                      disabled={state.connecting !== null}
+                      onPress={signOut}
+                      className={cn(
+                        "min-h-[44px] justify-center px-2",
+                        state.connecting !== null && "opacity-50",
+                      )}
+                    >
+                      <Text className="text-base text-primary-text">
+                        <T>Sign out</T>
+                      </Text>
+                    </Pressable>
+                  </>
+                ) : null}
+              </>
+            ) : null}
           </>
         )}
 
-        {state.error !== null ? (
+        {state.kind === "signed-out" && state.error !== null ? (
           <Text accessibilityLiveRegion="polite" className="text-sm text-danger-foreground">
             {errorText(state.error)}
           </Text>

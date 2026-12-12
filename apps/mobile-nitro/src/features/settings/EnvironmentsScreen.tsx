@@ -13,7 +13,9 @@ import type { SettingsRoutes } from "../../routes.ts";
 import { cloudAccountAtom, relayEnvironmentDiscovery } from "../../state/cloud.ts";
 import { environmentPresentations } from "../../state/environments.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
-import { Icon } from "../../ui/Icon.tsx";
+import { GroupedSection, GroupedRow } from "../../ui/Grouped.tsx";
+import { T3ConnectSection } from "./AddEnvironmentScreen.tsx";
+
 import { NavigationBar } from "../../ui/NavigationBar.tsx";
 import { ScrollPage } from "../../ui/ScrollPage.tsx";
 import { useTheme } from "../../ui/theme.ts";
@@ -26,6 +28,7 @@ export function EnvironmentsScreen() {
   const navigation = useNavigation<StackNavigationProp<SettingsRoutes>>();
   const presentations = [...useAtomValue(environmentPresentations.presentationsAtom).values()];
   const signedIn = useAtomValue(cloudAccountAtom) !== null;
+  const [expanded, setExpanded] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const pinned = presentations.filter((presentation) => presentation.entry.pinned === true);
   const local = presentations.filter(
@@ -71,22 +74,16 @@ export function EnvironmentsScreen() {
       <NavigationBar
         itemStyle="standard"
         actions={{
-          items: [
-            ...(signedIn
-              ? [
-                  {
-                    id: "refresh",
-                    title: m(msg("Refresh cloud environments")),
-                    systemImage: "arrow.clockwise",
-                  },
-                ]
-              : []),
-            { id: "add", title: m(msg("Add environment")), systemImage: "plus" },
-          ],
-          onSelect: (id) => {
-            if (id === "add") navigation.push("AddEnvironment", undefined);
-            else refresh();
-          },
+          items: signedIn
+            ? [
+                {
+                  id: "refresh",
+                  title: m(msg("Refresh cloud environments")),
+                  systemImage: "arrow.clockwise",
+                },
+              ]
+            : [],
+          onSelect: refresh,
         }}
       />
       <ScrollPage
@@ -96,6 +93,30 @@ export function EnvironmentsScreen() {
         background={theme.screen}
         {...(signedIn ? { refreshControl: { refreshing, onRefresh: refresh } } : {})}
       >
+        <View key="methods" layout={{ gap: 12, paddingBottom: 20 }}>
+          <GroupedSection title={m(msg("Add environment"))}>
+            <GroupedRow
+              icon="qrcode.viewfinder"
+              title={m(msg("Scan QR code"))}
+              chevron
+              onPress={() => navigation.push("AddEnvironment", undefined)}
+            />
+            <GroupedRow
+              title={m(msg("Other methods"))}
+              icon={expanded ? "chevron.up" : "chevron.down"}
+              onPress={() => setExpanded(!expanded)}
+            />
+            {expanded ? (
+              <GroupedRow
+                title={m(msg("Enter address and pairing code"))}
+                icon="desktopcomputer"
+                chevron
+                onPress={() => navigation.push("AddEnvironment", { manual: true })}
+              />
+            ) : null}
+          </GroupedSection>
+          {expanded ? <T3ConnectSection /> : null}
+        </View>
         {pinned.length > 0 ? (
           <View key="pinned" layout={{ gap: 12, paddingBottom: local.length > 0 ? 20 : 0 }}>
             <Text
@@ -111,37 +132,7 @@ export function EnvironmentsScreen() {
             {renderCard("pinned-card", pinned)}
           </View>
         ) : null}
-        {local.length === 0 && pinned.length === 0 && cloud.length === 0 ? (
-          <View
-            key="empty"
-            layout={{
-              alignItems: "center",
-              gap: 12,
-              paddingLeft: 24,
-              paddingRight: 24,
-              paddingTop: 32,
-              paddingBottom: 32,
-            }}
-            style={{ background: theme.groupedCard, cornerRadius: 24 }}
-          >
-            <View
-              layout={{ width: 48, height: 48, alignItems: "center", justifyContent: "center" }}
-              style={{ background: theme.subtle, cornerRadius: 16 }}
-            >
-              <Icon
-                name="point.3.connected.trianglepath.dotted"
-                size={20}
-                color={theme.iconMuted}
-              />
-            </View>
-            <Text fontSize={14} color={theme.secondary} numberOfLines={0}>
-              {m(msg("No environments connected yet."))}
-            </Text>
-            <Text fontSize={14} color={theme.secondary} numberOfLines={0}>
-              {m(msg("Tap + to add one."))}
-            </Text>
-          </View>
-        ) : local.length > 0 ? (
+        {local.length > 0 ? (
           pinned.length > 0 ? (
             <View key="local" layout={{ gap: 12 }}>
               <Text

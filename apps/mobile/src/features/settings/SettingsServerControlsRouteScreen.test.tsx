@@ -41,6 +41,9 @@ vi.mock("@effect/atom-react", () => ({
   useAtomValue: () => AsyncResult.success({}),
   useAtomSet: () => () => {},
 }));
+vi.mock("../../state/presentation", () => ({
+  environmentPresentations: { providersByEnvironmentAtom: {} },
+}));
 vi.mock("../../state/preferences", () => ({
   mobilePreferencesAtom: {},
   saveMobilePreferences: {},

@@ -3,8 +3,11 @@ import {
   OPTIONAL_NAVIGATION_ENTRIES,
 } from "@t3tools/client-runtime/navigation-entries";
 import { T, useGT, useMessages, Var } from "gt-react";
-import { ChartNoAxesColumnIcon, ChevronDownIcon } from "lucide-react";
-import { useHiddenNavigationEntries } from "../../hooks/useHiddenNavigationEntries";
+import { ArrowUpIcon, ArrowDownIcon, ChartNoAxesColumnIcon, ChevronDownIcon } from "lucide-react";
+import {
+  useHiddenNavigationEntries,
+  useNavigationEntryOrder,
+} from "../../hooks/useHiddenNavigationEntries";
 import { IssueGlyph } from "../issue/issuePresentation";
 import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";
 import { Button } from "../ui/button";
@@ -23,6 +26,15 @@ export function SidebarNavigationSettings() {
   const m = useMessages();
   const setting = useSearchableSetting();
   const [hidden, setHidden] = useHiddenNavigationEntries();
+  const { order, setOrder, custom } = useNavigationEntryOrder();
+  const move = (index: number, delta: number) => {
+    const next = order.slice();
+    const [entry] = next.splice(index, 1);
+    if (entry) {
+      next.splice(index + delta, 0, entry);
+      setOrder(next);
+    }
+  };
   const visibleCount = OPTIONAL_NAVIGATION_ENTRIES.filter(
     (entry) => !hidden.includes(entry),
   ).length;
@@ -37,10 +49,13 @@ export function SidebarNavigationSettings() {
         </T>
       }
       resetAction={
-        hidden.length > 0 ? (
+        hidden.length > 0 || custom ? (
           <SettingResetButton
             ariaLabel={gt`Show all navigation entries`}
-            onClick={() => setHidden([])}
+            onClick={() => {
+              setHidden([]);
+              setOrder([]);
+            }}
           />
         ) : null
       }
@@ -62,7 +77,7 @@ export function SidebarNavigationSettings() {
             <ChevronDownIcon aria-hidden />
           </MenuTrigger>
           <MenuPopup align="end">
-            {OPTIONAL_NAVIGATION_ENTRIES.map((entry) => {
+            {order.map((entry) => {
               const Icon = NAVIGATION_ENTRY_ICONS[entry];
               const label = m(NAVIGATION_ENTRY_LABELS[entry]);
               return (
@@ -86,6 +101,43 @@ export function SidebarNavigationSettings() {
           </MenuPopup>
         </Menu>
       }
-    />
+    >
+      <div className="flex flex-col gap-1">
+        {order.map((entry, index) => {
+          const label = m(NAVIGATION_ENTRY_LABELS[entry]);
+          const Icon = NAVIGATION_ENTRY_ICONS[entry];
+          return (
+            <div key={entry} className="flex items-center gap-2 text-sm">
+              <Icon className="size-4 text-muted-foreground" />
+              <span
+                className={
+                  hidden.includes(entry) ? "flex-1 text-muted-foreground line-through" : "flex-1"
+                }
+              >
+                {label}
+              </span>
+              <Button
+                size="xs"
+                variant="ghost"
+                disabled={index === 0}
+                aria-label={gt`Move ${{ label }} up`}
+                onClick={() => move(index, -1)}
+              >
+                <ArrowUpIcon />
+              </Button>
+              <Button
+                size="xs"
+                variant="ghost"
+                disabled={index === order.length - 1}
+                aria-label={gt`Move ${{ label }} down`}
+                onClick={() => move(index, 1)}
+              >
+                <ArrowDownIcon />
+              </Button>
+            </div>
+          );
+        })}
+      </div>
+    </SettingsRow>
   );
 }

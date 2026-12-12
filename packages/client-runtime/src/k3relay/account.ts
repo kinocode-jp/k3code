@@ -24,13 +24,16 @@ import {
 import * as Clock from "effect/Clock";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import * as Socket from "effect/socket/Socket";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import { mFallback, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 
+import { K3RelayFailureReason } from "../connection/model.ts";
 import { DeviceKeyStore } from "./deviceKeyStore.ts";
 import {
   type K3RelayPairedDevice,
@@ -56,6 +59,7 @@ export const K3RelayAccountFailureReason = Schema.Literals([
   "session-expired",
   "device-key-unavailable",
   "host-offline",
+  "approval-interrupted",
   "key-mismatch",
   "rejected",
   "timeout",
@@ -63,9 +67,22 @@ export const K3RelayAccountFailureReason = Schema.Literals([
 ]);
 export type K3RelayAccountFailureReason = typeof K3RelayAccountFailureReason.Type;
 
+const ConnectDiagnostic = Schema.Struct({
+  stage: Schema.Literals(["ticket", "handshake", "claim", "approval", "reply"]),
+  at: Schema.Number,
+  elapsedMs: Schema.Number,
+  transport: Schema.Literals(["read", "write", "open", "close", "other"]),
+  closeCode: Schema.optionalKey(Schema.Number),
+  relayReason: Schema.optionalKey(K3RelayFailureReason),
+});
+
 export class K3RelayAccountClientError extends Schema.TaggedError<K3RelayAccountClientError>()(
   "K3RelayAccountClientError",
-  { reason: K3RelayAccountFailureReason, detail: Schema.String },
+  {
+    reason: K3RelayAccountFailureReason,
+    detail: Schema.String,
+    diagnostic: Schema.optionalKey(ConnectDiagnostic),
+  },
 ) {
   override get message(): string {
     return this.detail;
@@ -463,6 +480,30 @@ export const connectK3RelayAccountHost = Effect.fn("K3RelayAccount.connectHost")
     .create(keyId)
     .pipe(Effect.mapError(() => failure("device-key-unavailable", "Could not create a key.")));
 
+  const startedAt = yield* Clock.currentTimeMillis;
+  let stage: (typeof ConnectDiagnostic.Type)["stage"] = "ticket";
+  let transport: (typeof ConnectDiagnostic.Type)["transport"] = "other";
+  let closeCode: number | undefined;
+  let relayReason: K3RelayFailureReason | null = null;
+  const noteSocketFailure = (error: unknown) => {
+    relayReason = findK3RelayFailureReason(error);
+    if (!Socket.isSocketError(error)) return;
+    switch (error.reason._tag) {
+      case "SocketCloseError":
+        transport = "close";
+        closeCode = error.reason.code;
+        break;
+      case "SocketReadError":
+        transport = "read";
+        break;
+      case "SocketWriteError":
+        transport = "write";
+        break;
+      case "SocketOpenError":
+        transport = "open";
+        break;
+    }
+  };
   const connected = Effect.gen(function* () {
     const sessionKeyId = deviceIdFromPublicKey(session.signer.alg, session.signer.publicKey);
     const dsig = yield* signer
@@ -479,19 +520,23 @@ export const connectK3RelayAccountHost = Effect.fn("K3RelayAccount.connectHost")
       return yield* failure("rejected", "The relay did not hand out a ticket for this host.");
     }
     yield* onProgress({ phase: "connecting", relayUrl: session.offer.relayUrl });
+    stage = "handshake";
     const socket = yield* makeK3RelayE2eeSocket({
       relayUrl: session.offer.relayUrl,
       hostId: host.hostId,
       hostIdentityKey: host.hostIdentityKey,
       admission: { kind: "account", hostId: host.hostId, signer, ticket },
     });
-    const connectionFailure = (error: unknown) =>
-      findK3RelayFailureReason(error) === "key-mismatch"
+    const connectionFailure = (error: unknown) => {
+      noteSocketFailure(error);
+      return relayReason === "key-mismatch"
         ? failure("key-mismatch", "The host answered with a different key than the account lists.")
         : failure("host-offline", "The host is offline or not connected to the relay.");
+    };
     const reader = yield* socket.reader.pipe(Effect.mapError(connectionFailure));
     const writer = yield* socket.writer;
     const info = yield* socket.sessionInfo.pipe(Effect.mapError(connectionFailure));
+    stage = "claim";
     const created = yield* createAccountClaim({
       transcriptHash: info.transcriptHash,
       signer,
@@ -501,14 +546,26 @@ export const connectK3RelayAccountHost = Effect.fn("K3RelayAccount.connectHost")
       hostIdentityKey: host.hostIdentityKey,
     }).pipe(Effect.mapError((error) => failure("invalid-reply", error.detail)));
     yield* writer.write(encodePairingFrame(created.claim)).pipe(Effect.mapError(connectionFailure));
-    yield* onProgress({ phase: "awaiting-approval", confirmationCode: created.confirmationCode });
+    // 自動承認の応答がすぐに届く場合は、照合が不要なコードを表示しない。
+    stage = "approval";
+    const prompt = yield* Effect.sleep("750 millis").pipe(
+      Effect.andThen(() =>
+        onProgress({ phase: "awaiting-approval", confirmationCode: created.confirmationCode }),
+      ),
+      Effect.forkChild,
+    );
     const [frame] = yield* reader.pull.pipe(
-      Effect.mapError(() => failure("host-offline", "The connection closed before an answer.")),
+      Effect.mapError((error) => {
+        noteSocketFailure(error);
+        return failure("approval-interrupted", "The connection closed before an answer.");
+      }),
       Effect.timeoutOrElse({
         duration: input.approvalTimeoutMs ?? PAIRING_APPROVAL_TIMEOUT_MS,
         orElse: () => Effect.fail(failure("timeout", "The host did not answer in time.")),
       }),
+      Effect.ensuring(Fiber.interrupt(prompt)),
     );
+    stage = "reply";
     const reply = receivePairingReply(
       created.state,
       decodePairingFrame(frame),
@@ -534,6 +591,32 @@ export const connectK3RelayAccountHost = Effect.fn("K3RelayAccount.connectHost")
   return yield* connected.pipe(
     Effect.scoped,
     Effect.provide(layerE2eeCrypto),
+    Effect.catch((error) =>
+      Effect.gen(function* () {
+        const at = yield* Clock.currentTimeMillis;
+        const diagnostic = {
+          stage,
+          at,
+          elapsedMs: Math.max(0, at - startedAt),
+          transport,
+          ...(closeCode === undefined ? {} : { closeCode }),
+          ...(relayReason ? { relayReason } : {}),
+        };
+        yield* Effect.annotateCurrentSpan({
+          "relay.connect.stage": stage,
+          "relay.connect.failure": error.reason,
+          "relay.connect.elapsedMs": diagnostic.elapsedMs,
+          "relay.connect.transport": transport,
+          "relay.connect.closeCode": closeCode ?? 0,
+          "relay.connect.relayReason": relayReason ?? "unknown",
+        });
+        return yield* new K3RelayAccountClientError({
+          reason: error.reason,
+          detail: error.detail,
+          diagnostic,
+        });
+      }),
+    ),
     Effect.onError(() => Effect.ignore(keys.value.remove(keyId))),
   );
 });
@@ -558,6 +641,10 @@ export function k3relayAccountFailureText(
       return resolve(msg("The sign-in expired. Sign in again."));
     case "device-key-unavailable":
       return resolve(msg("This device cannot store a key for the relay."));
+    case "approval-interrupted":
+      return resolve(
+        msg("The connection closed while waiting for approval. Connect again to get a new code."),
+      );
     case "host-offline":
       return resolve(msg("The host is offline or not connected to the relay."));
     case "key-mismatch":

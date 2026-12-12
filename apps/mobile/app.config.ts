@@ -243,7 +243,7 @@ const sharingPlugin: NonNullable<ExpoConfig["plugins"]>[number] = [
 
 // Match iOS PostScript names on Android so RN and the native composer share fonts before runtime loading.
 
-const appVersion = repoEnv.K3CODE_MOBILE_VERSION ?? "0.2.7";
+const appVersion = repoEnv.K3CODE_MOBILE_VERSION ?? "0.2.8";
 
 function resolveAndroidVersionCode(version: string, rawOverride: string | undefined): number {
   const override = rawOverride?.trim();

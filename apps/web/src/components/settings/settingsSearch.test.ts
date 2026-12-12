@@ -110,7 +110,7 @@ describe("searchSettings", () => {
       searchSettings("remote pairing")
         .slice(0, 2)
         .map((item) => item.id),
-    ).toEqual(["network-access", "connections-environment"]);
+    ).toEqual(["network-access", "k3-connect"]);
   });
 
   it("hides settings whose controls are unavailable", () => {

@@ -101,10 +101,31 @@ export interface SettingsSearchAvailability {
   readonly hasMcpGatewayEnvironment?: boolean;
 }
 
+export const DEVICE_SECTIONS = {
+  language: msg("Language"),
+  sidebar: msg("Sidebar"),
+  notifications: msg("Notifications"),
+  display: msg("Display"),
+  confirmations: msg("Confirmations"),
+  "legacy-import": msg("Import"),
+  "navigation-entries": msg("Navigation tabs"),
+};
+
+export function deviceSection(hash: string): keyof typeof DEVICE_SECTIONS {
+  const id = hash.replace(/^#/, "");
+  if (Object.hasOwn(DEVICE_SECTIONS, id)) return id as keyof typeof DEVICE_SECTIONS;
+  if (["project-grouping", "project-order", "working-shelf", "section-colors"].includes(id))
+    return "sidebar";
+  if (id.endsWith("-notifications")) return "notifications";
+  if (id.endsWith("-confirmation")) return "confirmations";
+  if (id === "time-format" || id === "usage-limits-show-used") return "display";
+  return "language";
+}
+
 export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
   "/settings/diagnostics": msg("Diagnostics"),
   "/settings/projects": msg("Projects"),
-  "/settings/general": msg("General"),
+  "/settings/general": msg("Language"),
   "/settings/appearance": msg("Appearance"),
   "/settings/chat": msg("Chat"),
   "/settings/diffs": msg("Diffs & pull requests"),
@@ -135,40 +156,37 @@ export const SETTINGS_NAV_LABELS: Readonly<Record<SettingsPath, string | Msg>> =
   "/settings/source-control": msg({ context: "settings navigation item" })`Source control & issues`,
 };
 
-export type SettingsNavGroupId = "core" | "agents" | "code" | "interface" | "more";
+export type SettingsNavGroupId = "quick" | "core" | "agents" | "code" | "interface" | "more";
 
 type SettingsNavGroup = {
   readonly id: SettingsNavGroupId;
   readonly heading: string;
-  readonly headingHidden?: true;
+  readonly alwaysOpen?: true;
   readonly paths: ReadonlyArray<SettingsPath>;
 };
 
-/** Sidebar order. A group with a hidden heading is set apart on screen by space alone. */
 const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
+  {
+    id: "quick",
+    heading: msg("Quick menu"),
+    alwaysOpen: true,
+    paths: ["/settings/scheduled-tasks", "/settings/connections"],
+  },
   {
     id: "core",
     heading: msg("Core"),
-    headingHidden: true,
-    paths: [
-      "/settings/general",
-      "/settings/providers",
-      "/settings/access",
-      "/settings/connections",
-      "/settings/secrets",
-    ],
+    alwaysOpen: true,
+    paths: ["/settings/general", "/settings/providers", "/settings/access", "/settings/secrets"],
   },
   {
     id: "agents",
     heading: msg("Agents"),
     paths: [
-      "/settings/providers",
       "/settings/tools",
       "/settings/threads",
       "/settings/browser",
       "/settings/devices",
       "/settings/bots",
-      "/settings/scheduled-tasks",
     ],
   },
   {
@@ -546,7 +564,7 @@ const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "navigation-entries",
-    title: msg("Navigation entries"),
+    title: msg("Navigation tabs"),
     to: "/settings/general",
     searchTerms: [msg("hide show sidebar tabs pull requests issues usage")],
   },
@@ -982,6 +1000,12 @@ const SETTINGS_SEARCH_ITEMS = [
     title: msg("Show skills in slash menu"),
     to: "/settings/chat",
     searchTerms: [msg("command menu dollar $ slash /")],
+  },
+  {
+    id: "quick-prompts",
+    title: msg("Quick prompts"),
+    to: "/settings/chat",
+    searchTerms: [msg("short prompts")],
   },
   {
     id: "composer-rich-text",

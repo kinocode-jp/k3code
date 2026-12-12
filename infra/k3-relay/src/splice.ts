@@ -3,7 +3,7 @@ import type { WebSocket } from "ws";
 
 import type { RelayConfig } from "./config.ts";
 import type { FairScheduler } from "./fair.ts";
-import type { DisconnectReason, Metrics } from "./metrics.ts";
+import type { AccountEndSource, DisconnectReason, Metrics } from "./metrics.ts";
 import type { HostThrottle } from "./throttle.ts";
 import type { UsageMeter } from "./usage.ts";
 
@@ -203,7 +203,11 @@ export class Splice {
   readonly hostId: string;
   private readonly client: WebSocket;
   private readonly host: WebSocket;
-  private readonly onEnded: (reason: DisconnectReason) => void;
+  private readonly onEnded: (
+    reason: DisconnectReason,
+    source: AccountEndSource,
+    code: number,
+  ) => void;
 
   constructor(
     deps: SpliceDeps,
@@ -211,7 +215,7 @@ export class Splice {
     hostId: string,
     client: WebSocket,
     host: WebSocket,
-    onEnded: (reason: DisconnectReason) => void,
+    onEnded: (reason: DisconnectReason, source: AccountEndSource, code: number) => void,
   ) {
     this.deps = deps;
     this.id = id;
@@ -226,10 +230,10 @@ export class Splice {
   start(early: ReadonlyArray<EarlyMessage>): void {
     this.client.on("message", (data, isBinary) => this.#forward(this.#toHost, data, isBinary));
     this.host.on("message", (data, isBinary) => this.#forward(this.#toClient, data, isBinary));
-    this.client.on("close", (code, reason) => this.#peerClosed(code, reason));
-    this.host.on("close", (code, reason) => this.#peerClosed(code, reason));
-    this.client.on("error", () => this.end("error", 1011, "error"));
-    this.host.on("error", () => this.end("error", 1011, "error"));
+    this.client.on("close", (code, reason) => this.#peerClosed("client", code, reason));
+    this.host.on("close", (code, reason) => this.#peerClosed("host", code, reason));
+    this.client.on("error", () => this.end("error", 1011, "error", undefined, "client"));
+    this.host.on("error", () => this.end("error", 1011, "error", undefined, "host"));
     this.client.resume();
     for (const message of early) this.#toHost.push(message.data, message.isBinary);
   }
@@ -246,12 +250,26 @@ export class Splice {
     return this.#ended;
   }
 
-  #peerClosed(code: number, reason: Buffer): void {
-    this.end("peer-closed", forwardableCode(code), reason.toString("utf8"));
+  #peerClosed(source: "client" | "host", code: number, reason: Buffer): void {
+    this.end(
+      "peer-closed",
+      forwardableCode(code),
+      reason.toString("utf8"),
+      undefined,
+      source,
+      code,
+    );
   }
 
   /** Closes both sides once. `drop` is terminated outright (a peer that stopped reading). */
-  end(reason: DisconnectReason, code: number, text: string, drop?: WebSocket): void {
+  end(
+    reason: DisconnectReason,
+    code: number,
+    text: string,
+    drop?: WebSocket,
+    source: AccountEndSource = "relay",
+    observedCode = code,
+  ): void {
     if (this.#ended) return;
     this.#ended = true;
     this.#toHost.dispose();
@@ -271,6 +289,6 @@ export class Splice {
         socket.once("close", () => clearTimeout(timer));
       }
     }
-    this.onEnded(reason);
+    this.onEnded(reason, source, observedCode);
   }
 }

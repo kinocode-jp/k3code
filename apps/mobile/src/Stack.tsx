@@ -130,6 +130,7 @@ import { SettingsQuickPromptsRouteScreen } from "./features/settings/SettingsQui
 import { SettingsLanguageRouteScreen } from "./features/settings/SettingsLanguageRouteScreen";
 import {
   SettingsEnvironmentMaintenanceRouteScreen,
+  SettingsFallbackModelRouteScreen,
   SettingsThreadsRouteScreen,
   SettingsWorktreesRouteScreen,
   SettingsEnvironmentSourceControlRouteScreen,
@@ -199,6 +200,7 @@ const ROUTE_TITLES: Readonly<Record<string, string | Msg>> = {
   SettingsProviderAccounts: msg("Providers"),
   SettingsEnvironmentMaintenance: msg("Maintenance"),
   SettingsNotifications: msg("Notifications"),
+  SettingsFallbackModel: msg("Fallback model"),
   SettingsThreads: msg("Threads"),
   SettingsAbout: msg("About"),
   SettingsEnvironmentNew: msg("Add Environment"),
@@ -206,8 +208,8 @@ const ROUTE_TITLES: Readonly<Record<string, string | Msg>> = {
   SettingsNavigation: msg("Navigation tabs"),
   SettingsThreadRows: msg("Thread rows"),
   SettingsAppearance: msg("Appearance"),
-  SettingsProjectGrouping: msg("General"),
-  SettingsOrganization: msg("General"),
+  SettingsProjectGrouping: msg("Sidebar"),
+  SettingsOrganization: msg("Sidebar"),
   SettingsLanguage: msg("Language"),
   SettingsProjectOverview: msg("Projects"),
   SettingsKeyboard: msg("Keyboard"),
@@ -328,6 +330,11 @@ const SETTINGS_SCREENS = {
   SettingsNotifications: createNativeStackScreen({
     screen: SettingsNotificationsRouteScreen,
     linking: "settings/notifications",
+    options: settingsPage(),
+  }),
+  SettingsFallbackModel: createNativeStackScreen({
+    screen: SettingsFallbackModelRouteScreen,
+    linking: "settings/fallback-model",
     options: settingsPage(),
   }),
   SettingsThreads: createNativeStackScreen({

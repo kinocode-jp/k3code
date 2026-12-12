@@ -443,6 +443,7 @@ interface Flow {
 }
 
 interface IssuedCode {
+  readonly apiGrant?: string;
   readonly accountId: string;
   readonly appChallenge: string;
   readonly appRedirect: string;
@@ -661,20 +662,20 @@ export class AccountService {
     const code = query.get("code");
     if (!code || code.length > 2048) return { kind: "failed" };
 
-    let subject: string | null;
+    let exchange;
     try {
-      subject = await this.#exchange(provider, flow, code);
+      exchange = await this.#exchange(provider, flow, code);
     } catch {
       this.#onProviderError(provider.kind, "exchange");
       return { kind: "failed" };
     }
-    if (subject === null) {
+    if (exchange === null) {
       this.#onProviderError(provider.kind, "verify");
       return { kind: "failed" };
     }
 
     const subjectMac = NodeCrypto.createHmac("sha256", this.#hmacKey)
-      .update(lengthPrefixed(ACCOUNT_LABELS.subject, provider.kind, subject))
+      .update(lengthPrefixed(ACCOUNT_LABELS.subject, provider.kind, exchange.subject))
       .digest();
     let accountId = this.#store.findAccount(provider.kind, subjectMac);
     if (accountId === undefined) {
@@ -690,6 +691,7 @@ export class AccountService {
     const oneTime = base64url(NodeCrypto.randomBytes(32));
     this.#codes.set(sha256(oneTime).toString("hex"), {
       accountId,
+      ...(exchange.apiGrant ? { apiGrant: exchange.apiGrant } : {}),
       appChallenge: flow.appChallenge,
       appRedirect: flow.appRedirect,
       bound: flow.bound,
@@ -705,7 +707,7 @@ export class AccountService {
     provider: AccountProviderConfig,
     flow: Flow,
     code: string,
-  ): Promise<string | null> {
+  ): Promise<{ subject: string; apiGrant?: string } | null> {
     const form = new URLSearchParams({
       grant_type: "authorization_code",
       code,
@@ -724,17 +726,26 @@ export class AccountService {
     if (provider.kind === "github") {
       const accessToken = answer.access_token;
       if (typeof accessToken !== "string" || accessToken.length === 0) return null;
-      return this.#githubSubject(provider, accessToken);
+      const subject = await this.#githubSubject(provider, accessToken);
+      return subject === null ? null : { subject };
     }
     const jwks = this.#jwks.get(provider.kind);
     if (!jwks) return null;
-    return verifyIdToken(answer.id_token, jwks, {
+    const subject = await verifyIdToken(answer.id_token, jwks, {
       issuers: provider.issuers,
       clientId: provider.clientId,
       nonce: flow.nonce,
       algs: OIDC_ALGS[provider.kind],
       now: this.#now(),
     });
+    if (subject === null) return null;
+    const grant = answer.api_grant;
+    return provider.kind === "kinocode" &&
+      flow.bound.use === "host" &&
+      typeof grant === "string" &&
+      CHALLENGE_PATTERN.test(grant)
+      ? { subject, apiGrant: grant }
+      : { subject };
   }
 
   /**
@@ -806,7 +817,12 @@ export class AccountService {
    * first presentation, right or wrong. `verifier` must hash to the app's challenge, `redirect`
    * must be the one the flow started with, and `sig` must come from the bound key.
    */
-  redeem(body: Record<string, unknown>): { token: string; expiresAt: number; use: AccountUse } {
+  redeem(body: Record<string, unknown>): {
+    token: string;
+    expiresAt: number;
+    use: AccountUse;
+    apiGrant?: string;
+  } {
     if (!hasExactKeys(body, ["code", "verifier", "redirect", "ts", "sig"])) throw invalidGrant();
     const { code, verifier, redirect, ts } = body;
     if (typeof code !== "string" || code.length > 128) throw invalidGrant();
@@ -837,7 +853,12 @@ export class AccountService {
       iat: now,
       exp: expiresAt,
     });
-    return { token, expiresAt, use: issued.bound.use };
+    return {
+      token,
+      expiresAt,
+      use: issued.bound.use,
+      ...(issued.apiGrant ? { apiGrant: issued.apiGrant } : {}),
+    };
   }
 
   // ── Signed account requests ─────────────────────────────────────────────────

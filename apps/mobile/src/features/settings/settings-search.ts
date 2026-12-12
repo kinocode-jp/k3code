@@ -123,11 +123,13 @@ const SETTINGS_SEARCH_TERMS = {
     msg({ context: "settings search keyword" })`pin`,
     msg({ context: "settings search keyword" })`pinned projects`,
   ],
-  SettingsOrganization: [
+  SettingsLanguage: [
     msg({ context: "settings search keyword" })`language`,
     msg({ context: "settings search keyword" })`locale`,
     msg({ context: "settings search keyword" })`translation`,
     msg({ context: "settings search keyword" })`english`,
+  ],
+  SettingsOrganization: [
     msg({ context: "settings search keyword" })`project grouping`,
     msg({ context: "settings search keyword" })`group projects`,
     msg({ context: "settings search keyword" })`organization`,
@@ -136,6 +138,10 @@ const SETTINGS_SEARCH_TERMS = {
     msg({ context: "settings search keyword" })`section colors`,
     msg({ context: "settings search keyword" })`new threads`,
     msg({ context: "settings search keyword" })`last project`,
+  ],
+  SettingsFallbackModel: [
+    msg("Fallback model"),
+    msg({ context: "settings search keyword" })`provider fallback`,
   ],
   SettingsThreads: [
     msg({ context: "settings search keyword" })`new threads`,

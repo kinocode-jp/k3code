@@ -30,6 +30,7 @@ const ACTION_END_INSET = 4;
 export interface WorkspaceAppBarProps {
   readonly title: string;
   readonly titleContent?: ReactNode;
+  readonly secondaryMenu?: ReactNode;
   readonly search?: {
     readonly accessibilityLabel: string;
     readonly active: boolean;
@@ -180,6 +181,7 @@ function WorkspaceAppBarView(props: WorkspaceAppBarProps) {
             onPress={search.onClose}
           />
           {search.field}
+          {props.secondaryMenu}
           {filterMenu}
         </View>
       ) : (
@@ -204,6 +206,7 @@ function WorkspaceAppBarView(props: WorkspaceAppBarProps) {
             // other children's new props, so changing the slot count drew the wrong glyph mid-switch.
             nativeActions={
               <>
+                {props.secondaryMenu ? <Box modifiers={[size(ACTION_SIZE, ACTION_SIZE)]} /> : null}
                 <IconButton
                   enabled={search !== undefined}
                   onClick={search?.onOpen}
@@ -226,6 +229,19 @@ function WorkspaceAppBarView(props: WorkspaceAppBarProps) {
               </>
             }
           />
+          {props.secondaryMenu ? (
+            <View
+              className="absolute items-center justify-center"
+              style={{
+                width: ACTION_SIZE,
+                height: ACTION_SIZE,
+                right: ACTION_END_INSET + 2 * ACTION_SIZE,
+                top: (height - ACTION_SIZE) / 2,
+              }}
+            >
+              {props.secondaryMenu}
+            </View>
+          ) : null}
           {filter ? (
             <View
               className="absolute"

@@ -11,7 +11,13 @@ export function LegacyImportSettingsRow() {
   const gt = useGT();
   const environmentId = usePrimaryEnvironmentId();
   const [open, setOpen] = useState(false);
-  if (environmentId === null) return null;
+  if (environmentId === null)
+    return (
+      <SettingsRow
+        title={gt`Import from T3 Code`}
+        description={<T>Connect an environment first.</T>}
+      />
+    );
   return (
     <>
       <SettingsRow

@@ -1,8 +1,15 @@
+import { DEFAULT_K3_RELAY_URL } from "@t3tools/contracts";
 import { ACCOUNT_LOOPBACK_PATH, type AccountProvider } from "@t3tools/shared/relay";
+import * as Schema from "effect/Schema";
+import * as DateTime from "effect/DateTime";
 import { mFallback } from "gt-i18n";
 import type { M } from "gt-i18n";
 
-import { type K3RelayAccountFailureReason, k3relayAccountFailureText } from "./account.ts";
+import {
+  K3RelayAccountClientError,
+  type K3RelayAccountFailureReason,
+  k3relayAccountFailureText,
+} from "./account.ts";
 import {
   type K3RelayPairingFailureReason,
   type K3RelayPairingProgress,
@@ -94,9 +101,15 @@ export function k3relayAccountWebRedirect(origin: string): string | null {
 // ── Errors ───────────────────────────────────────────────────────────────────
 
 export type K3RelayAccountScreenError =
-  | { readonly kind: "account"; readonly reason: K3RelayAccountFailureReason }
+  | {
+      readonly kind: "account";
+      readonly reason: K3RelayAccountFailureReason;
+      readonly diagnostic?: K3RelayAccountClientError["diagnostic"];
+    }
   | { readonly kind: "pairing"; readonly reason: K3RelayPairingFailureReason }
   | { readonly kind: "message"; readonly message: string };
+
+const isAccountClientError = Schema.is(K3RelayAccountClientError);
 
 const taggedReason = (error: unknown, tag: string): string | null =>
   typeof error === "object" &&
@@ -110,7 +123,11 @@ const taggedReason = (error: unknown, tag: string): string | null =>
 export function k3relayAccountScreenError(error: unknown): K3RelayAccountScreenError | null {
   const account = taggedReason(error, "K3RelayAccountClientError");
   if (account !== null) {
-    return { kind: "account", reason: account as K3RelayAccountFailureReason };
+    return {
+      kind: "account",
+      reason: account as K3RelayAccountFailureReason,
+      ...(isAccountClientError(error) && error.diagnostic ? { diagnostic: error.diagnostic } : {}),
+    };
   }
   const pairing = taggedReason(error, "K3RelayPairingError");
   if (pairing !== null) {
@@ -124,8 +141,24 @@ export function k3relayAccountScreenErrorText(
   resolve: M = mFallback,
 ): string {
   switch (error.kind) {
-    case "account":
-      return k3relayAccountFailureText(error.reason, resolve);
+    case "account": {
+      const message = k3relayAccountFailureText(error.reason, resolve);
+      const d = error.diagnostic;
+      if (!d) return message;
+      const code = d.closeCode === undefined ? d.transport : "WS-" + d.closeCode;
+      return [
+        message,
+        [
+          "K3",
+          DateTime.formatIso(DateTime.makeUnsafe(d.at)),
+          d.stage,
+          error.reason,
+          ...(d.relayReason ? [d.relayReason] : []),
+          code,
+          d.elapsedMs + "ms",
+        ].join(" · "),
+      ].join("\n");
+    }
     case "pairing":
       return k3relayPairingFailureText(error.reason, resolve);
     case "message":
@@ -180,6 +213,27 @@ export type K3RelayAccountScreenState<P, S, H> =
       readonly connecting: K3RelayAccountConnecting | null;
       readonly error: K3RelayAccountScreenError | null;
     };
+
+export function automaticKinocodeHost<
+  P,
+  S extends { readonly keyId: string },
+  H extends { readonly hostId: string },
+>(state: K3RelayAccountScreenState<P, S, H>, saved: ReadonlySet<string>) {
+  if (
+    state.kind !== "signed-in" ||
+    state.provider !== "kinocode" ||
+    (state.relayUrl !== DEFAULT_K3_RELAY_URL &&
+      state.relayUrl !== DEFAULT_K3_RELAY_URL.replace(/^wss:/u, "https:")) ||
+    state.connecting !== null ||
+    state.error !== null ||
+    state.hosts.status !== "ready" ||
+    state.hosts.hosts.length !== 1
+  )
+    return null;
+  const host = state.hosts.hosts[0];
+  if (!host || saved.has(host.hostId)) return null;
+  return { host, key: JSON.stringify([state.session.keyId, host.hostId]) };
+}
 
 export type K3RelayAccountScreenEvent<P, S, H> =
   | { readonly type: "relay-url-changed"; readonly relayUrl: string }

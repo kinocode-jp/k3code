@@ -1,9 +1,11 @@
+import { reserveSignInTab, openSignInPage } from "~/k3relay/signInBrowser";
 import { RegistryContext, useAtom, useAtomValue } from "@effect/atom-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import {
   type K3RelayAccountHost,
   type K3RelayAccountHostRequest,
   type K3RelayAccountScreenError,
+  automaticKinocodeHost,
   k3relayAccountCallbackMatches,
   k3relayAccountScreenError,
   k3relayAccountScreenErrorText,
@@ -66,6 +68,7 @@ export function K3RelayAccountView({
   canReturn,
   deviceName,
   savedHostIds,
+  browserFailed = false,
   hostRequests = [],
   decidingRequestId = null,
   onDeviceNameChange,
@@ -74,6 +77,7 @@ export function K3RelayAccountView({
   readonly state: WebK3RelayAccountScreen;
   /** Whether the browser can come back here; false on a plain-HTTP address the relay can't allow. */
   readonly canReturn: boolean;
+  readonly browserFailed?: boolean;
   readonly deviceName: string;
   readonly savedHostIds: ReadonlySet<string>;
   readonly hostRequests?: ReadonlyArray<K3RelayAccountHostRequest>;
@@ -94,23 +98,27 @@ export function K3RelayAccountView({
 
   return (
     <div className="space-y-4">
-      <div className="flex gap-3 rounded-md border border-border/60 bg-muted/30 px-3 py-2.5">
-        <ShieldCheckIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-        <div className="space-y-1 text-xs leading-relaxed text-muted-foreground">
-          <p>
-            <T>
-              An account only lets this device into the relay and lists your hosts. To use a host,
-              you still approve this device on that host.
-            </T>
-          </p>
-          <p>
-            <T>The relay does not store your email address or name.</T>
-          </p>
-          <p>
-            <T>Turn on two-step verification with your sign-in provider to protect the account.</T>
-          </p>
+      {state.kind === "signed-out" ? (
+        <div className="flex gap-3 rounded-md border border-border/60 bg-muted/30 px-3 py-2.5">
+          <ShieldCheckIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+          <div className="space-y-1 text-xs leading-relaxed text-muted-foreground">
+            <p>
+              <T>
+                An account only lets this device into the relay and lists your hosts. To use a host,
+                you still approve this device on that host.
+              </T>
+            </p>
+            <p>
+              <T>The relay does not store your email address or name.</T>
+            </p>
+            <p>
+              <T>
+                Turn on two-step verification with your sign-in provider to protect the account.
+              </T>
+            </p>
+          </div>
         </div>
-      </div>
+      ) : null}
 
       {state.kind === "signed-out" ? (
         <>
@@ -197,6 +205,11 @@ export function K3RelayAccountView({
                 <Spinner className="size-3" />
                 {gt`Finish signing in with ${{ provider: PROVIDER_NAMES[state.signIn.provider] }} in your browser.`}
               </p>
+              {browserFailed ? (
+                <p role="alert">
+                  <T>Unable to open link.</T>
+                </p>
+              ) : null}
               <div className="flex flex-wrap gap-2">
                 <Button
                   size="xs"
@@ -206,6 +219,16 @@ export function K3RelayAccountView({
                   }
                 >
                   <T>Open the sign-in page again</T>
+                </Button>
+                <Button
+                  size="xs"
+                  variant="outline"
+                  onClick={() => {
+                    if (state.signIn?.step === "waiting")
+                      void copyToClipboard(state.signIn.pending.authorizeUrl, undefined);
+                  }}
+                >
+                  {isCopied ? <T>Copied</T> : <T>Copy link</T>}
                 </Button>
                 <Button size="xs" variant="ghost" onClick={actions.cancelSignIn}>
                   <T>Cancel</T>
@@ -246,8 +269,9 @@ export function K3RelayAccountView({
         </>
       ) : (
         <>
-          <div className="flex items-center justify-between gap-3">
-            <div className="min-w-0">
+          <div className="flex items-center gap-3 rounded-xl border border-border bg-muted/20 p-3">
+            <ShieldCheckIcon className="size-5 shrink-0 text-primary" aria-hidden />
+            <div className="min-w-0 flex-1">
               <p className="text-sm font-medium text-foreground">
                 {gt`Signed in with ${{ provider: PROVIDER_NAMES[state.provider] }}`}
               </p>
@@ -260,27 +284,6 @@ export function K3RelayAccountView({
               onClick={actions.signOut}
             >
               <T>Sign out</T>
-            </Button>
-          </div>
-
-          <div className="flex items-center justify-between gap-2 rounded-md border border-border/60 bg-muted/20 px-3 py-2">
-            <div className="min-w-0">
-              <p className="text-2xs font-medium text-muted-foreground">
-                <T>Headless server enrollment</T>
-              </p>
-              <p className="truncate font-mono text-2xs text-foreground">
-                {/* oxlint-disable-next-line t3code/no-untranslated-copy -- CLI command */}
-                {`k3 connect --for ${state.session.accountId}`}
-              </p>
-            </div>
-            <Button
-              size="xs"
-              variant="outline"
-              onClick={() =>
-                copyToClipboard(`k3 connect --for ${state.session.accountId}`, undefined)
-              }
-            >
-              {isCopied ? <T>Copied</T> : <T>Copy</T>}
             </Button>
           </div>
 
@@ -448,6 +451,33 @@ export function K3RelayAccountView({
               </div>
             </>
           )}
+          {!state.connecting ? (
+            <details>
+              <summary className="cursor-pointer text-xs text-muted-foreground">
+                <T>Headless server enrollment</T>
+              </summary>{" "}
+              <div className="flex items-center justify-between gap-2 rounded-md border border-border/60 bg-muted/20 px-3 py-2">
+                <div className="min-w-0">
+                  <p className="text-2xs font-medium text-muted-foreground">
+                    <T>Headless server enrollment</T>
+                  </p>
+                  <p className="truncate font-mono text-2xs text-foreground">
+                    {/* oxlint-disable-next-line t3code/no-untranslated-copy -- CLI command */}
+                    {`k3 connect --for ${state.session.accountId}`}
+                  </p>
+                </div>
+                <Button
+                  size="xs"
+                  variant="outline"
+                  onClick={() =>
+                    copyToClipboard(`k3 connect --for ${state.session.accountId}`, undefined)
+                  }
+                >
+                  {isCopied ? <T>Copied</T> : <T>Copy</T>}
+                </Button>
+              </div>
+            </details>
+          ) : null}
         </>
       )}
 
@@ -511,6 +541,7 @@ export function K3RelayAccountPanel({
     reportFailure: false,
   });
   const connectHost = useAtomCommand(k3relayAccount.connectHost, { reportFailure: false });
+  const [browserFailed, setBrowserFailed] = useState(false);
   const desktop = window.desktopBridge;
   // Desktop opens the system browser, which returns through the app's own scheme.
   const redirect =
@@ -543,17 +574,26 @@ export function K3RelayAccountPanel({
     );
   };
 
-  const loadHosts = async () => {
+  const refreshInFlight = useRef(new Set<string>());
+  const loadHosts = async (background = false) => {
     const current = registry.get(k3relayAccountScreenAtom);
-    if (current.kind !== "signed-in") return;
+    if (
+      current.kind !== "signed-in" ||
+      current.connecting ||
+      refreshInFlight.current.has(current.session.keyId)
+    )
+      return;
     const session = current.session;
-    dispatch({ type: "hosts-requested" });
+    refreshInFlight.current.add(session.keyId);
+    if (!background) dispatch({ type: "hosts-requested" });
     const [result, reqResult] = await Promise.all([
       listHosts({ session }),
       listHostRequests({ session }),
-    ]);
+    ]).finally(() => {
+      refreshInFlight.current.delete(session.keyId);
+    });
     const latest = registry.get(k3relayAccountScreenAtom);
-    if (latest.kind !== "signed-in" || latest.session !== session) return;
+    if (latest.kind !== "signed-in" || latest.session !== session || latest.connecting) return;
     if (result._tag === "Success") {
       if (reqResult._tag === "Success") {
         registry.set(k3relayHostRequestsAtom, reqResult.value);
@@ -612,9 +652,8 @@ export function K3RelayAccountPanel({
 
   const signIn = async (provider: AccountProvider) => {
     if (state.kind !== "signed-out" || redirect === null) return;
-    // Opened now, inside the click, so the browser does not block it; it navigates once ready.
-    const popup = desktop === undefined ? window.open("", "_blank") : null;
-    if (popup !== null) popup.opener = null;
+    setBrowserFailed(false);
+    const popup = reserveSignInTab();
     dispatch({ type: "sign-in-requested", provider });
     const result = await startSignIn({ relayUrl: state.relayUrl, provider, redirect });
     if (result._tag === "Failure") {
@@ -628,13 +667,7 @@ export function K3RelayAccountPanel({
     }
     const { authorizeUrl, pending } = result.value;
     dispatch({ type: "sign-in-opened", pending: { pending, authorizeUrl } });
-    if (desktop !== undefined) {
-      void desktop.openExternal(authorizeUrl);
-    } else if (popup !== null) {
-      popup.location.href = authorizeUrl;
-    } else {
-      window.open(authorizeUrl, "_blank", "noopener");
-    }
+    setBrowserFailed(!(await openSignInPage(authorizeUrl, popup)));
   };
 
   const cancelSignIn = () => {
@@ -675,6 +708,38 @@ export function K3RelayAccountPanel({
     dispatch({ type: "connect-ended", error });
   };
 
+  const attempted = useRef<string | null>(null);
+  const automaticKey = deviceName.trim()
+    ? automaticKinocodeHost(state, savedHostIds)?.key
+    : undefined;
+  const connectAutomatically = useEffectEvent(() => {
+    if (!automaticKey || attempted.current === automaticKey) return;
+    const candidate = automaticKinocodeHost(registry.get(k3relayAccountScreenAtom), savedHostIds);
+    if (candidate?.key !== automaticKey) return;
+    attempted.current = automaticKey;
+    void connect(candidate.host);
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- 同じアカウントで接続先が一意に決まったときだけ、初回の接続を開始する。
+  useEffect(() => {
+    if (automaticKey) connectAutomatically();
+  }, [automaticKey]);
+
+  const waitingForHost =
+    state.kind === "signed-in" &&
+    state.provider === "kinocode" &&
+    state.connecting === null &&
+    state.hosts.status === "ready" &&
+    state.hosts.hosts.length === 0;
+  const checkForHost = useEffectEvent(() => {
+    if (waitingForHost && !document.hidden) void loadHosts(true);
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- リモート端末が先にログインした場合にもPCの登録を検出する。
+  useEffect(() => {
+    if (!waitingForHost) return;
+    const timer = setInterval(() => checkForHost(), 8000);
+    return () => clearInterval(timer);
+  }, [waitingForHost]);
+
   const onCallback = useEffectEvent((url: string) => void receiveCallback(url));
   const loadAccountOnOpen = useEffectEvent(() => {
     const current = registry.get(k3relayAccountScreenAtom);
@@ -707,6 +772,7 @@ export function K3RelayAccountPanel({
     <K3RelayAccountView
       state={state}
       canReturn={redirect !== null}
+      browserFailed={browserFailed}
       deviceName={deviceName}
       savedHostIds={savedHostIds}
       hostRequests={hostRequests}

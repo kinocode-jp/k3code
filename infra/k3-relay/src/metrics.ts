@@ -20,6 +20,13 @@ export type DisconnectReason =
   | "shutdown"
   | "error";
 
+export type AccountEndSource =
+  | "client"
+  | "host"
+  | "relay"
+  | "client-ping-timeout"
+  | "host-ping-timeout";
+
 const SAMPLE_CAPACITY = 300;
 
 export interface MetricsGauges {
@@ -44,6 +51,7 @@ function percentile(values: ReadonlyArray<number>, fraction: number): number {
  * socket count, the largest `bufferedAmount` seen, and why connections ended.
  */
 export class Metrics {
+  readonly accountDisconnects = new Map<string, number>();
   readonly disconnects = new Map<DisconnectReason, number>();
   readonly startedAt: number;
   relayedBytes = 0;
@@ -83,6 +91,31 @@ export class Metrics {
 
   recordDisconnect(reason: DisconnectReason): void {
     this.disconnects.set(reason, (this.disconnects.get(reason) ?? 0) + 1);
+  }
+
+  recordAccountDisconnect(
+    source: AccountEndSource,
+    reason: DisconnectReason,
+    durationMs: number,
+    code?: number,
+  ): void {
+    // 個別の通信履歴は持たず、終了を最初に検知した側と時間帯だけを集計する。
+    const age =
+      durationMs < 10000
+        ? "lt10s"
+        : durationMs < 30000
+          ? "lt30s"
+          : durationMs < 60000
+            ? "lt60s"
+            : "gte60s";
+    const close =
+      code === undefined
+        ? "none"
+        : code === 1000 || code === 1001 || code === 1006
+          ? String(code)
+          : "other";
+    const key = [source, reason, age, close].join(".");
+    this.accountDisconnects.set(key, (this.accountDisconnects.get(key) ?? 0) + 1);
   }
 
   recordHook(result: HookResult, hostOutcome?: string): void {
@@ -169,6 +202,7 @@ export class Metrics {
       rejections: this.rejections,
       traffic: this.#traffic(),
       disconnects: Object.fromEntries(this.disconnects),
+      accountDisconnects: Object.fromEntries(this.accountDisconnects),
       hooks: {
         results: Object.fromEntries(this.hookResults),
         hostOutcomes: Object.fromEntries(this.hookHostOutcomes),

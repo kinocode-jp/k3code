@@ -167,7 +167,7 @@ async function runBrowserAuthFlow(
       if (controller.signal.aborted) throw error;
       transientFailures += 1;
       if (transientFailures >= MAX_TRANSIENT_POLL_FAILURES) {
-        throw new Error(gt`Could not complete browser sign-in.`);
+        throw new Error(gt`Could not complete browser sign-in.`, { cause: error });
       }
       continue;
     }

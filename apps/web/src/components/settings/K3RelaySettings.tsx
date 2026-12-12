@@ -10,7 +10,7 @@ import {
 } from "@t3tools/contracts";
 import { AlertTriangleIcon, CheckIcon, CopyIcon, RadioTowerIcon } from "lucide-react";
 import { T, useGT, Var } from "gt-react";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { K3RelayAccountSettings } from "./K3RelayAccountSettings";
 
 import { namedClipboardTarget, useCopyToClipboard } from "~/hooks/useCopyToClipboard";
@@ -153,6 +153,11 @@ export function K3RelaySettingsView({
   const activeDevices = state.devices.filter((device) => device.status === "active");
   const revokedDevices = state.devices.filter((device) => device.status === "revoked");
   const pending = state.pairing.phase === "awaiting-approval" ? state.pairing : null;
+  const pendingPanel = useRef<HTMLDivElement>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- 設定の下部を見ているときも新しい承認要求を画面内に表示する。
+  useEffect(() => {
+    if (pending?.deviceId) pendingPanel.current?.scrollIntoView({ block: "nearest" });
+  }, [pending?.deviceId]);
   const nameOf = (deviceId: string | null) =>
     state.devices.find((device) => device.deviceId === deviceId)?.name ?? null;
   const introduction = state.introduction.phase === "idle" ? null : state.introduction;
@@ -280,6 +285,62 @@ export function K3RelaySettingsView({
           />
         }
       />
+      {pending !== null ? (
+        <div
+          role="status"
+          className="space-y-3 rounded-lg border border-primary/40 bg-primary/5 p-3"
+          ref={pendingPanel}
+          data-testid="k3relay-pending"
+        >
+          <p className="text-sm font-medium text-foreground">
+            <T>
+              <Var>{pending.deviceName}</Var> wants to connect
+            </T>
+          </p>
+          {pending.approval === "one-tap" ? (
+            <p className="text-xs leading-relaxed text-muted-foreground">
+              <T>
+                It arrived while Add device was open, so one tap approves it. Approve only if the
+                new device is in your hands.
+              </T>
+            </p>
+          ) : (
+            <>
+              <p className="font-mono text-2xl font-semibold tracking-widest text-foreground tabular-nums">
+                {pending.confirmationCode}
+              </p>
+              <p className="text-xs leading-relaxed text-muted-foreground">
+                <T>
+                  Approve only if the new device is in your hands and shows this exact code. A
+                  different code means someone else is pairing: reject it.
+                </T>
+              </p>
+            </>
+          )}
+          <div className="flex gap-2">
+            <Button
+              size="xs"
+              variant="destructive-outline"
+              disabled={disabled}
+              onClick={actions.reject}
+            >
+              <T>Reject</T>
+            </Button>
+            <Button
+              size="xs"
+              disabled={disabled}
+              onClick={() =>
+                actions.approve(
+                  pending.deviceId,
+                  pending.approval === "one-tap" ? undefined : pending.confirmationCode,
+                )
+              }
+            >
+              <T>Approve</T>
+            </Button>
+          </div>
+        </div>
+      ) : null}
       {account}
       {!state.policyAllowed ? (
         <SettingsRow
@@ -399,7 +460,7 @@ export function K3RelaySettingsView({
         title={gt`Connection server`}
         description={
           state.relayUrl === DEFAULT_K3_RELAY_URL
-            ? gt`Optional. Devices signed in to the same account see this machine and can ask to connect. They still need your approval. Pairing with a QR code works without an account.`
+            ? gt`Sign in on both devices with the same Kinocode account, or pair using a QR code.`
             : gt`Self-host (No account needed · Full parity): Connected to your own k3-relay server without using a Kinocode account or official servers.`
         }
         control={
@@ -481,59 +542,9 @@ export function K3RelaySettingsView({
         />
       ) : null}
 
-      {state.enabled ? (
+      {state.enabled && !pending ? (
         <div className={ITEM_ROW_CLASSNAME}>
-          {pending !== null ? (
-            <div className="space-y-3" data-testid="k3relay-pending">
-              <p className="text-sm font-medium text-foreground">
-                <T>
-                  <Var>{pending.deviceName}</Var> wants to connect
-                </T>
-              </p>
-              {pending.approval === "one-tap" ? (
-                <p className="text-xs leading-relaxed text-muted-foreground">
-                  <T>
-                    It arrived while Add device was open, so one tap approves it. Approve only if
-                    the new device is in your hands.
-                  </T>
-                </p>
-              ) : (
-                <>
-                  <p className="font-mono text-2xl font-semibold tracking-widest text-foreground tabular-nums">
-                    {pending.confirmationCode}
-                  </p>
-                  <p className="text-xs leading-relaxed text-muted-foreground">
-                    <T>
-                      Approve only if the new device is in your hands and shows this exact code. A
-                      different code means someone else is pairing: reject it.
-                    </T>
-                  </p>
-                </>
-              )}
-              <div className="flex gap-2">
-                <Button
-                  size="xs"
-                  variant="destructive-outline"
-                  disabled={disabled}
-                  onClick={actions.reject}
-                >
-                  <T>Reject</T>
-                </Button>
-                <Button
-                  size="xs"
-                  disabled={disabled}
-                  onClick={() =>
-                    actions.approve(
-                      pending.deviceId,
-                      pending.approval === "one-tap" ? undefined : pending.confirmationCode,
-                    )
-                  }
-                >
-                  <T>Approve</T>
-                </Button>
-              </div>
-            </div>
-          ) : openOffer !== null ? (
+          {openOffer !== null ? (
             <div className="space-y-3" data-testid="k3relay-offer">
               <p className="text-sm font-medium text-foreground">
                 <T>Scan with the new device</T>
@@ -709,6 +720,8 @@ export function K3RelaySettings({
     <K3RelaySettingsView
       account={
         <K3RelayAccountSettings
+          hostId={state.hostId}
+          connectedDevices={state.connectedDevices}
           environmentId={environmentId}
           canWrite={canWrite && state.policyAllowed}
           localHost={localHost}

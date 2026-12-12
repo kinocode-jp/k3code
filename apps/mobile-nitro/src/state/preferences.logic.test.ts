@@ -61,6 +61,8 @@ describe("decodePreferences", () => {
       androidNavigationStyle: "one-ui",
       followUpBehavior: "queue",
       composerEnterBehavior: "newline",
+      quickPromptsEnabled: false,
+      quickPromptText: "確認する\n説明する",
       projectGroupingMode: "repository_path",
       threadListFilters: { environmentId: null, projectKey: "repo:github.com/t3/code" },
       threadSearchHistory: ["flaky deploy", "sidebar"],

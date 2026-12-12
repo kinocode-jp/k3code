@@ -163,6 +163,15 @@ export function clientRpcRequiredScopes(
   method: string,
   input: unknown,
 ): readonly AuthEnvironmentScope[] {
+  if (
+    method === WS_METHODS.k3RelayAccountSignIn &&
+    typeof input === "object" &&
+    input !== null &&
+    "setupApi" in input &&
+    input.setupApi === true
+  ) {
+    return [AuthRelayConfigureScope, AuthProvidersManageScope];
+  }
   if (method === WS_METHODS.gitPreparePullRequestThread && input !== undefined) {
     const payload = decodePrepareThread(input);
     if (payload.mode === "worktree" && payload.threadId !== undefined)

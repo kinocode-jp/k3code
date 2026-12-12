@@ -523,24 +523,38 @@ export function LegacyImportPrompt({ environmentId }: { readonly environmentId: 
     false,
     Schema.Boolean,
   );
+  const [reopen, setReopen] = useState(false);
   const hasData =
     scan !== null && scan.sourceDir !== null && scan.items.some((item) => item.available);
   return (
-    <LegacyImportDialog
-      environmentId={environmentId}
-      open={hasData && !prompted}
-      onOpenChange={(open) => {
-        if (!open) setPrompted(true);
-      }}
-      onRestarted={() => {
-        setPrompted(true);
-        if (isElectron) {
-          window.location.hash = "#/";
-          window.location.reload();
-        } else {
-          window.location.replace("/");
-        }
-      }}
-    />
+    <>
+      {hasData ? (
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3 text-sm">
+          <T>T3 Code data found on this computer.</T>
+          <Button size="sm" variant="outline" onClick={() => setReopen(true)}>
+            <T>Review import</T>
+          </Button>
+        </div>
+      ) : null}
+      <LegacyImportDialog
+        environmentId={environmentId}
+        open={hasData && (!prompted || reopen)}
+        onOpenChange={(open) => {
+          if (!open) {
+            setPrompted(true);
+            setReopen(false);
+          }
+        }}
+        onRestarted={() => {
+          setPrompted(true);
+          if (isElectron) {
+            window.location.hash = "#/";
+            window.location.reload();
+          } else {
+            window.location.replace("/");
+          }
+        }}
+      />
+    </>
   );
 }

@@ -88,13 +88,32 @@ it("opens search from the physical Slash and F keys on non-US layouts", async ()
 it("collapses headed groups by default and expands them on click", async () => {
   await page.viewport(1280, 800);
   window.localStorage.removeItem("k3code:settings-nav-open-groups");
+  setup([
+    { id: "fallback-model", title: "Fallback model", to: "/settings/threads" },
+    { id: "navigation-entries", title: "Navigation tabs", to: "/settings/general" },
+    { id: "quick-prompts", title: "Quick prompts", to: "/settings/chat" },
+  ]);
   await using _screen = await renderNav();
-
-  const [coreGroup, ...collapsibleGroups] = settingsNavGroups(false, false);
+  const menu = page.getByRole("group", { name: "Quick menu" }).element();
+  expect(
+    [...menu.querySelectorAll("[data-settings-section]")].map((item) =>
+      item.getAttribute("data-settings-section"),
+    ),
+  ).toEqual([
+    "fallback-model",
+    "navigation-entries",
+    "quick-prompts",
+    "/settings/scheduled-tasks",
+    "/settings/connections",
+  ]);
+  expect(page.getByRole("button", { name: "Environments", exact: true }).elements()).toHaveLength(
+    1,
+  );
+  const [quickGroup, coreGroup, ...collapsibleGroups] = settingsNavGroups(false, false);
   expect(coreGroup).toBeDefined();
 
   // Core items are visible immediately; headed accordion groups start collapsed.
-  for (const to of coreGroup!.paths) {
+  for (const to of [...quickGroup!.paths, ...coreGroup!.paths]) {
     await expect
       .element(page.getByRole("button", { name: SETTINGS_SECTION_LABELS[to] }))
       .toBeVisible();

@@ -32,7 +32,13 @@ import { EnvironmentsScreen } from "./EnvironmentsScreen.tsx";
 import { LabsScreen } from "./LabsScreen.tsx";
 import { NavigationTabsScreen } from "./NavigationTabsScreen.tsx";
 import { NotificationsScreen } from "./NotificationsScreen.tsx";
-import { ChatScreen, GeneralScreen, KeyboardScreen, LanguageScreen } from "./PreferencePages.tsx";
+import {
+  QuickPromptsScreen,
+  ChatScreen,
+  GeneralScreen,
+  KeyboardScreen,
+  LanguageScreen,
+} from "./PreferencePages.tsx";
 import { ProjectScreen, ProjectsScreen } from "./ProjectsScreen.tsx";
 import { ProvidersScreen } from "./ProvidersScreen.tsx";
 import { ScheduledTaskBranchScreen, ScheduledTaskThreadScreen } from "./ScheduledTaskPickers.tsx";
@@ -66,6 +72,7 @@ const StandardLanguageScreen = standardSettings(LanguageScreen);
 const StandardAppearanceScreen = standardSettings(AppearanceScreen);
 const StandardThreadRowsScreen = standardSettings(ThreadRowsScreen);
 const StandardNavigationTabsScreen = standardSettings(NavigationTabsScreen);
+const StandardQuickPromptsScreen = standardSettings(QuickPromptsScreen);
 const StandardChatScreen = standardSettings(ChatScreen);
 const StandardKeyboardScreen = standardSettings(KeyboardScreen);
 const StandardVoiceScreen = standardSettings(VoiceScreen);
@@ -126,7 +133,7 @@ export function SettingsTab() {
         name="General"
         component={StandardGeneralScreen}
         getId={() => "General"}
-        options={{ title: m(msg("General")) }}
+        options={{ title: m(msg("Sidebar")) }}
       />
       <SettingsStack.Screen
         name="Language"
@@ -144,6 +151,12 @@ export function SettingsTab() {
         component={StandardThreadRowsScreen}
         getId={() => "ThreadRows"}
         options={{ title: m(msg("Thread rows")) }}
+      />
+      <SettingsStack.Screen
+        name="QuickPrompts"
+        component={StandardQuickPromptsScreen}
+        getId={() => "QuickPrompts"}
+        options={{ title: m(msg("Quick prompts")) }}
       />
       <SettingsStack.Screen
         name="NavigationTabs"

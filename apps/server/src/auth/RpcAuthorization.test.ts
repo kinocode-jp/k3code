@@ -3,6 +3,7 @@ import {
   AuthDiagnosticsReadScope,
   AuthFilesystemReadScope,
   AuthProvidersManageScope,
+  clientRpcRequiredScopes,
   AuthSettingsWriteScope,
   AuthAccessWriteScope,
   AuthRelayConfigureScope,
@@ -52,6 +53,15 @@ describe("RPC authorization scopes", () => {
     );
     // Relay devices, introduced or not, hold the standard scopes, which never include it.
     expect(AuthStandardClientScopes).not.toContain(AuthRelayConfigureScope);
+    expect(
+      clientRpcRequiredScopes(WS_METHODS.k3RelayAccountSignIn, { provider: "kinocode" }),
+    ).toEqual([AuthRelayConfigureScope]);
+    expect(
+      clientRpcRequiredScopes(WS_METHODS.k3RelayAccountSignIn, {
+        provider: "kinocode",
+        setupApi: true,
+      }),
+    ).toEqual([AuthRelayConfigureScope, AuthProvidersManageScope]);
   });
 
   it("keeps webhook delivery logs, which hold request bodies, behind operate scope", () => {

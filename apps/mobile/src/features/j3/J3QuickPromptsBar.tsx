@@ -8,7 +8,9 @@ import { Pressable, ScrollView, View } from "react-native";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { cn } from "../../lib/cn";
-import { mobilePreferencesAtom } from "../../state/preferences";
+import { ThemedSwitch } from "../../components/ui/ThemedSwitch";
+import { useAtomCommand } from "../../state/use-atom-command";
+import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
 import {
   resolveVisibleQuickPrompts,
   type QuickPromptItem,
@@ -25,7 +27,9 @@ export function J3QuickPromptsBar(props: {
 }) {
   const gt = useGT();
   const m = useMessages();
-  const [collapsed, setCollapsed] = useState(false);
+  const [collapsed, setCollapsed] = useState(true);
+  const [options, setOptions] = useState(false);
+  const save = useAtomCommand(saveMobilePreferences);
   const preferencesResult = useAtomValue(mobilePreferencesAtom);
   const preferences = AsyncResult.isSuccess(preferencesResult)
     ? preferencesResult.value
@@ -97,87 +101,88 @@ export function J3QuickPromptsBar(props: {
     return <View className="mb-1.5 flex-row items-center justify-end px-1">{usagePill}</View>;
   }
 
-  if (collapsed) {
-    return (
-      <View className="mb-1.5 flex-row items-center justify-between gap-2 px-1">
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={gt`Show quick prompts`}
-          onPress={() => setCollapsed(false)}
-          className="flex-row items-center gap-1 rounded-full border border-border-subtle bg-card/90 px-2.5 py-1"
-        >
-          <SymbolView
-            name="bolt.circle"
-            size={12}
-            tintColorClassName="accent-foreground-muted"
-            type="monochrome"
-          />
-          <Text className="text-xs font-t3-medium text-foreground-muted">{gt`Quick prompts`}</Text>
-        </Pressable>
-        {usagePill}
-      </View>
-    );
-  }
-
   return (
     <View className="mb-1.5 flex-row items-center gap-1.5">
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={gt`Hide quick prompts`}
-        onPress={() => setCollapsed(true)}
+        accessibilityState={{ expanded: !collapsed }}
+        accessibilityLabel={collapsed ? gt`Show quick prompts` : gt`Hide quick prompts`}
+        onPress={() => (options ? setOptions(false) : setCollapsed(!collapsed))}
+        onLongPress={() => {
+          void Haptics.selectionAsync();
+          setOptions(!options);
+        }}
+        hitSlop={6}
         className="size-7 shrink-0 items-center justify-center rounded-full border border-border-subtle bg-card/90"
       >
         <SymbolView
           name="bolt.circle"
-          size={13}
+          size={16}
           tintColorClassName="accent-foreground-muted"
           type="monochrome"
         />
       </Pressable>
-      <ScrollView
-        horizontal
-        keyboardShouldPersistTaps="handled"
-        showsHorizontalScrollIndicator={false}
-        className="min-w-0 flex-1"
-        contentContainerStyle={{ gap: 6, paddingRight: 8 }}
-      >
-        {presets.map((preset) => (
-          <Pressable
-            key={preset.id}
-            accessibilityRole="button"
-            accessibilityLabel={preset.label}
-            disabled={props.disabled}
-            onPress={() => handlePress(preset)}
-            className="flex-row items-center gap-1.5 rounded-full border border-border-subtle bg-card/95 px-2.5 py-1 active:opacity-75"
-          >
-            <SymbolView
-              name={preset.icon}
-              size={12}
-              tintColorClassName="accent-foreground-muted"
-              type="monochrome"
-            />
-            <Text className="text-xs font-t3-medium text-foreground" numberOfLines={1}>
-              {preset.label}
-            </Text>
-          </Pressable>
-        ))}
-        {props.onOpenSettings ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={gt`Customize quick prompts`}
-            disabled={props.disabled}
-            onPress={props.onOpenSettings}
-            className="size-7 items-center justify-center rounded-full border border-border-subtle bg-card/90 active:opacity-75"
-          >
-            <SymbolView
-              name="slider.horizontal.3"
-              size={12}
-              tintColorClassName="accent-foreground-muted"
-              type="monochrome"
-            />
-          </Pressable>
-        ) : null}
-      </ScrollView>
+      {options ? (
+        <View className="min-w-0 flex-1 flex-row items-center gap-2">
+          <Text className="shrink text-xs font-t3-medium text-foreground">{gt`Show quick prompts`}</Text>
+          <ThemedSwitch
+            accessibilityLabel={gt`Show quick prompts`}
+            value={quickPromptsEnabled}
+            onValueChange={(value) => {
+              setOptions(false);
+              setCollapsed(true);
+              void save({ quickPromptsEnabled: value });
+            }}
+          />
+        </View>
+      ) : collapsed ? (
+        <View className="flex-1" />
+      ) : (
+        <ScrollView
+          horizontal
+          keyboardShouldPersistTaps="handled"
+          showsHorizontalScrollIndicator={false}
+          className="min-w-0 flex-1"
+          contentContainerStyle={{ gap: 6, paddingRight: 8 }}
+        >
+          {presets.map((preset) => (
+            <Pressable
+              key={preset.id}
+              accessibilityRole="button"
+              accessibilityLabel={preset.label}
+              disabled={props.disabled}
+              onPress={() => handlePress(preset)}
+              className="flex-row items-center gap-1.5 rounded-full border border-border-subtle bg-card/95 px-2.5 py-1 active:opacity-75"
+            >
+              <SymbolView
+                name={preset.icon}
+                size={12}
+                tintColorClassName="accent-foreground-muted"
+                type="monochrome"
+              />
+              <Text className="text-xs font-t3-medium text-foreground" numberOfLines={1}>
+                {preset.label}
+              </Text>
+            </Pressable>
+          ))}
+          {props.onOpenSettings ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={gt`Customize quick prompts`}
+              disabled={props.disabled}
+              onPress={props.onOpenSettings}
+              className="size-7 items-center justify-center rounded-full border border-border-subtle bg-card/90 active:opacity-75"
+            >
+              <SymbolView
+                name="slider.horizontal.3"
+                size={12}
+                tintColorClassName="accent-foreground-muted"
+                type="monochrome"
+              />
+            </Pressable>
+          ) : null}
+        </ScrollView>
+      )}
       {usagePill}
     </View>
   );

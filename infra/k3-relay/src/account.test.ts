@@ -663,6 +663,11 @@ describe("the account knock", () => {
         }),
       );
       expect((await normal.closed).code).toBe(4401);
+      peer.close();
+      await data.closed;
+      const ends = relay.relay.metrics.snapshot().accountDisconnects;
+      expect(Object.keys(ends)).toEqual([expect.stringMatching(/^client\.peer-closed\./u)]);
+      expect(Object.values(ends)).toEqual([1]);
     }));
 
   it("refuses a ticket for another host, another key, a wrong signature, or a removed host", () =>
@@ -727,6 +732,26 @@ describe("the account key", () => {
       });
     }));
 
+  it("キノコードの API 交換コードはログインを完了したホストだけに返す", () =>
+    withAccounts(async (relay) => {
+      for (const use of ["host", "device"] as const) {
+        const flow = await startAppFlow(
+          relay,
+          "kinocode",
+          newEd25519(),
+          use === "host"
+            ? { use, redirect: "http://127.0.0.1:3773/k3relay/account/callback" }
+            : { use },
+        );
+        const visit = await visitProvider(flow.authorizeUrl);
+        const callback = await relayCallback(relay, visit.relayCallback);
+        if (callback.kind !== "app") throw new Error("ログイン失敗");
+        expect(callback.url.searchParams.has("apiGrant")).toBe(false);
+        const result = await redeemCode(relay, flow, callback.url.searchParams.get("code")!);
+        expect(result.status).toBe(200);
+        expect(result.json?.apiGrant).toBe(use === "host" ? "g".repeat(43) : undefined);
+      }
+    }));
   it("supports Kinocode OIDC sign-in", () =>
     withAccounts(async (relay) => {
       const device = newEd25519();

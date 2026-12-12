@@ -31,7 +31,12 @@ import {
   PaletteIcon,
   SearchIcon,
   ServerIcon,
-  Settings2Icon,
+  LanguagesIcon,
+  BellIcon,
+  PanelLeftIcon,
+  ListChecksIcon,
+  ImportIcon,
+  MonitorIcon,
   SmartphoneIcon,
   WrenchIcon,
   XIcon,
@@ -64,6 +69,8 @@ import {
   revealSettingsSearchTarget,
   settingsNavGroups,
   SETTINGS_NAV_LABELS,
+  DEVICE_SECTIONS,
+  deviceSection,
   SETTINGS_SECTION_LABELS,
   type SettingsNavGroupId,
   type SettingsPath,
@@ -103,7 +110,7 @@ const T3ConnectSidebarAvatar = lazy(() =>
 const SETTINGS_SECTION_ICONS: Readonly<
   Record<SettingsPath, ComponentType<{ className?: string }>>
 > = {
-  "/settings/general": Settings2Icon,
+  "/settings/general": LanguagesIcon,
   "/settings/diagnostics": WrenchIcon,
   "/settings/voice": MicIcon,
   "/settings/appearance": PaletteIcon,
@@ -167,6 +174,25 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
   const [activeResultIndex, setActiveResultIndex] = useState(0);
   const [scrollActiveResult, setScrollActiveResult] = useState(true);
   const searchableItems = useAvailableSettingsSearchItems();
+  const deviceLinks = [
+    ["language", LanguagesIcon],
+    ["sidebar", PanelLeftIcon],
+    ["notifications", BellIcon],
+    ["display", MonitorIcon],
+    ["confirmations", ListChecksIcon],
+    ["legacy-import", ImportIcon],
+  ] as const;
+  const shortcuts = [
+    { id: "fallback-model", Icon: CpuIcon, label: gt`Fallback model` },
+    { id: "navigation-entries", Icon: PanelsTopLeftIcon, label: gt`Navigation tabs` },
+    { id: "quick-prompts", Icon: MessageSquareTextIcon, label: gt`Quick prompts` },
+  ].flatMap(({ id, Icon, label }) => {
+    const item = searchableItems.find((candidate) => candidate.id === id);
+    return item ? [{ item, Icon, label }] : [];
+  });
+  const activeShortcut = shortcuts.find(
+    ({ item }) => item.to === activePath && item.id === currentHash.replace(/^#/, ""),
+  );
   const navGroups = settingsNavGroups(
     useHasSecretProvidersEnvironment(),
     useHasMcpGatewayEnvironment(),
@@ -186,7 +212,7 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
   const activeGroupId =
     navGroups.find(
       (group) =>
-        !group.headingHidden &&
+        !group.alwaysOpen &&
         group.paths.some((to) => activePath === to || activePath.startsWith(`${to}/`)),
     )?.id ?? null;
 
@@ -261,10 +287,10 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
     if (compactSearchOpen) searchInputRef.current?.focus();
   }, [compactSearchOpen]);
 
-  const handleSectionClick = (to: SettingsPath) => {
+  const handleSectionClick = (to: SettingsPath, hash = "") => {
     void navigate({
       to,
-      hash: "",
+      hash,
       replace: true,
       hashScrollIntoView: false,
     });
@@ -468,36 +494,86 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                   {navGroups.map((group, index) => {
                     const renderGroupMenu = () => (
                       <SidebarMenu>
-                        {group.paths.map((to) => {
-                          const Icon = SETTINGS_SECTION_ICONS[to];
-                          const isActive = activePath === to || activePath.startsWith(`${to}/`);
-                          return (
-                            <SidebarMenuItem key={to}>
-                              <SidebarMenuButton
-                                data-settings-section={to}
-                                aria-current={isActive ? "page" : undefined}
-                                isActive={isActive}
-                                onPointerEnter={() => preloadSection(to)}
-                                onFocus={() => preloadSection(to)}
-                                onClick={() => handleSectionClick(to)}
-                              >
-                                <Icon />
-                                <span
-                                  className={cn("truncate", !compactSearchOpen && "max-md:sr-only")}
+                        {group.id === "quick"
+                          ? shortcuts.map(({ item, Icon, label }) => (
+                              <SidebarMenuItem key={item.id}>
+                                <SidebarMenuButton
+                                  data-settings-section={item.id}
+                                  isActive={activeShortcut?.item === item}
+                                  aria-current={activeShortcut?.item === item ? "page" : undefined}
+                                  onPointerEnter={() => preloadSection(item.to)}
+                                  onFocus={() => preloadSection(item.to)}
+                                  onClick={() => handleSearchResultClick(item)}
                                 >
-                                  {m(SETTINGS_NAV_LABELS[to])}
-                                </span>
-                              </SidebarMenuButton>
-                            </SidebarMenuItem>
-                          );
+                                  <Icon />
+                                  <span
+                                    className={cn(
+                                      "truncate",
+                                      !compactSearchOpen && "max-md:sr-only",
+                                    )}
+                                  >
+                                    {label}
+                                  </span>
+                                </SidebarMenuButton>
+                              </SidebarMenuItem>
+                            ))
+                          : null}
+                        {group.paths.map((to) => {
+                          const links =
+                            to === "/settings/general"
+                              ? deviceLinks
+                              : ([["", SETTINGS_SECTION_ICONS[to]]] as const);
+                          return links.map(([hash, Icon]) => {
+                            const isActive =
+                              !activeShortcut &&
+                              (!hash || deviceSection(currentHash) === hash) &&
+                              (activePath === to || activePath.startsWith(`${to}/`));
+                            return (
+                              <SidebarMenuItem key={hash || to}>
+                                <SidebarMenuButton
+                                  data-settings-section={
+                                    hash && hash !== "language" ? to + "#" + hash : to
+                                  }
+                                  aria-current={isActive ? "page" : undefined}
+                                  isActive={isActive}
+                                  onPointerEnter={() => preloadSection(to)}
+                                  onFocus={() => preloadSection(to)}
+                                  onClick={() => handleSectionClick(to, hash)}
+                                >
+                                  <Icon />
+                                  <span
+                                    className={cn(
+                                      "truncate",
+                                      !compactSearchOpen && "max-md:sr-only",
+                                    )}
+                                  >
+                                    {m(hash ? DEVICE_SECTIONS[hash] : SETTINGS_NAV_LABELS[to])}
+                                  </span>
+                                </SidebarMenuButton>
+                              </SidebarMenuItem>
+                            );
+                          });
                         })}
                       </SidebarMenu>
                     );
 
-                    if (group.headingHidden) {
+                    if (group.alwaysOpen) {
                       return (
-                        <div key={group.id} className="mb-1 flex flex-col gap-1">
-                          <h3 id={`settings-nav-group-${index}`} className="sr-only">
+                        <div
+                          key={group.id}
+                          className={cn(
+                            "mb-1 flex flex-col gap-1",
+                            group.id === "quick" && "border-b border-sidebar-border pb-2",
+                          )}
+                        >
+                          <h3
+                            id={`settings-nav-group-${index}`}
+                            className={
+                              group.id === "quick" && !isCompactIconRail
+                                ? "px-2 pt-1 text-xs font-medium text-muted-foreground"
+                                : "sr-only"
+                            }
+                          >
                             {m(group.heading)}
                           </h3>
                           {/* The heading stays outside the group it names so NVDA does not read the name twice. */}

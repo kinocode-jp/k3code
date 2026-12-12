@@ -303,19 +303,25 @@ export type DetailRoutes = AddProjectRoutes & {
   };
 };
 
-export type ServerSettingsPage = "threads" | "source-control" | "worktrees" | "maintenance";
+export type ServerSettingsPage =
+  | "fallback-model"
+  | "threads"
+  | "source-control"
+  | "worktrees"
+  | "maintenance";
 
 export type SettingsRoutes = {
   Settings: undefined;
   Environments: undefined;
   Environment: { readonly environmentId: EnvironmentId };
   /** `pairingUrl` (from a pairing link) fills in the address and code. */
-  AddEnvironment: { readonly pairingUrl?: string } | undefined;
+  AddEnvironment: { readonly pairingUrl?: string; readonly manual?: boolean } | undefined;
   Notifications: undefined;
   General: undefined;
   Language: undefined;
   Appearance: undefined;
   ThreadRows: undefined;
+  QuickPrompts: undefined;
   NavigationTabs: undefined;
   Chat: undefined;
   Keyboard: undefined;

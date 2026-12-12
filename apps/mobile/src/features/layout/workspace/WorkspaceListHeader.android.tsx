@@ -1,3 +1,4 @@
+import { useProviderFallbackMenu } from "../../j3/useProviderFallbackMenu";
 import { useGT } from "gt-react-native";
 import { useEffect, useRef, useState } from "react";
 import { useNavigation, useNavigationState } from "@react-navigation/native";
@@ -16,6 +17,7 @@ import {
 
 export function WorkspaceListHeader(props: WorkspaceListHeaderProps) {
   const gt = useGT();
+  const fallbackMenu = useProviderFallbackMenu();
   const navigation = useNavigation();
   const workspace = useWorkspaceTabControls();
   const threadsSelected = useWorkspaceTabsSelector((state) => state.selectedTab === "threads");
@@ -108,6 +110,7 @@ export function WorkspaceListHeader(props: WorkspaceListHeaderProps) {
                     : []),
                 ],
               },
+              ...(fallbackMenu ? [fallbackMenu] : []),
             ]
           : undefined
       }

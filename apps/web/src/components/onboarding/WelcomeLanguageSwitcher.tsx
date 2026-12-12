@@ -13,7 +13,7 @@ export function WelcomeLanguageSwitcher() {
   const value = SUPPORTED_LOCALES.includes(language) ? language : "ja";
 
   return (
-    <div className="flex flex-col items-center gap-2">
+    <div className="flex flex-wrap items-center gap-2">
       <span id={labelId} className="flex items-center gap-1.5 text-sm font-medium text-foreground">
         <GlobeIcon className="size-4 text-icon-muted" aria-hidden />
         {/* oxlint-disable-next-line t3code/no-untranslated-copy -- the language picker stays English so it is findable from any UI language */}
@@ -25,7 +25,7 @@ export function WelcomeLanguageSwitcher() {
           if (next) void updateClientSettings({ language: next }).catch(() => undefined);
         }}
       >
-        <SelectTrigger size="lg" className="w-56" aria-labelledby={labelId}>
+        <SelectTrigger size="sm" className="w-36" aria-labelledby={labelId}>
           <SelectValue>{nativeLanguageName(value)}</SelectValue>
         </SelectTrigger>
         <SelectPopup alignItemWithTrigger={false}>

@@ -1,3 +1,5 @@
+import { environmentPresentations } from "../../state/presentation";
+import { fallbackModelChoices } from "@t3tools/shared/projectSettings";
 import { useAtomValue } from "@effect/atom-react";
 import { AsyncResult } from "effect/reactivity";
 import { msg, T, useGT, useMessages, Var, type Msg } from "gt-react-native";
@@ -65,9 +67,10 @@ import { AutoSettleSettingsRows } from "./ThreadSettingsSections";
 import { supportsSharedSettingsSync } from "@t3tools/client-runtime/state/shared-settings";
 import { computerUseEnvironment, useComputerUseState } from "../../state/computerUse";
 
-type SettingsPage = "threads" | "source-control" | "worktrees" | "maintenance";
+type SettingsPage = "fallback-model" | "threads" | "source-control" | "worktrees" | "maintenance";
 
 const PAGE_TITLES: Record<SettingsPage, string | Msg> = {
+  "fallback-model": msg("Fallback model"),
   threads: msg({ context: "settings page title" })`Threads`,
   "source-control": msg("Source control & issues"),
   worktrees: msg("Worktrees"),
@@ -270,6 +273,10 @@ function MobileDesktopAutomationSection(props: {
   );
 }
 
+export function SettingsFallbackModelRouteScreen() {
+  return <ServerSettingsDetail page="fallback-model" />;
+}
+
 export function SettingsThreadsRouteScreen() {
   return <ServerSettingsDetail page="threads" />;
 }
@@ -323,6 +330,7 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
   const writeInFlight = useRef(false);
   // Closing views can save after controls disable; queue those patches behind the pending write.
   const queuedPatch = useRef<{ key: string; patch: ServerSettingsPatch } | null>(null);
+  const providersByEnvironment = useAtomValue(environmentPresentations.providersByEnvironmentAtom);
   const targetsKey = targets
     .map((target) => `${target.environment.environmentId}:${target.projectId}`)
     .join(",");
@@ -447,7 +455,7 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
         ) : (
           <>
             <ManagedPolicyNotice targets={targets} />
-            {projectSelected ? (
+            {projectSelected && props.page !== "fallback-model" ? (
               <SettingsProjectOverridesSection
                 projectLabel={selectedProject?.label ?? gt`Unavailable project`}
                 hasOverrides={targets.some((target) =>
@@ -457,6 +465,45 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                 disabled={!canWriteSettings}
                 onClear={clearProjectOverrides}
               />
+            ) : null}
+            {props.page === "fallback-model" ? (
+              <SettingsSection
+                title={gt`Fallback model`}
+                footer={
+                  projectSelected
+                    ? gt`Environment-wide setting. Select All projects to change it.`
+                    : managed("fallbackModelSelection")
+                }
+              >
+                <SettingsChoiceRow
+                  label={gt`Automatic`}
+                  separated={false}
+                  selected={displayTargets.every(
+                    (target) => target.settings.fallbackModelSelection === null,
+                  )}
+                  disabled={disabledFor("fallbackModelSelection")}
+                  onPress={() => write({ fallbackModelSelection: null })}
+                />
+                {fallbackModelChoices(
+                  displayTargets.map(
+                    (target) => providersByEnvironment.get(target.environment.environmentId) ?? [],
+                  ),
+                ).map(({ key, label, selection }) => (
+                  <SettingsChoiceRow
+                    key={key}
+                    label={label}
+                    separated
+                    disabled={disabledFor("fallbackModelSelection")}
+                    selected={displayTargets.every(
+                      (target) =>
+                        target.settings.fallbackModelSelection?.instanceId ===
+                          selection.instanceId &&
+                        target.settings.fallbackModelSelection.model === selection.model,
+                    )}
+                    onPress={() => write({ fallbackModelSelection: selection })}
+                  />
+                ))}
+              </SettingsSection>
             ) : null}
             {props.page === "threads" ? (
               <>

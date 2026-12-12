@@ -256,6 +256,8 @@ const Preferences = Schema.Struct({
   androidNavigationStyle: Schema.NullOr(AndroidNavigationStyle),
   followUpBehavior: FollowUpBehavior,
   composerEnterBehavior: ComposerEnterBehavior,
+  quickPromptsEnabled: Schema.Boolean,
+  quickPromptText: Schema.String,
   projectGroupingMode: SidebarProjectGroupingMode,
   threadListFilters: ThreadListFilters,
   /** Recent Chats searches, newest first, as apps/mobile saves them. */
@@ -311,6 +313,8 @@ export const DEFAULT_PREFERENCES: Preferences = {
   androidNavigationStyle: null,
   followUpBehavior: "steer",
   composerEnterBehavior: "send",
+  quickPromptsEnabled: true,
+  quickPromptText: "",
   projectGroupingMode: "repository",
   threadListFilters: { environmentId: null, projectKey: null },
   threadSearchHistory: [],
@@ -405,6 +409,8 @@ export function decodePreferences(raw: string | undefined): Preferences {
       record.followUpBehavior,
       DEFAULT_PREFERENCES.followUpBehavior,
     ),
+    quickPromptsEnabled: fieldOr(Schema.Boolean, record.quickPromptsEnabled, true),
+    quickPromptText: fieldOr(Schema.String, record.quickPromptText, ""),
     composerEnterBehavior: fieldOr(
       ComposerEnterBehavior,
       record.composerEnterBehavior,

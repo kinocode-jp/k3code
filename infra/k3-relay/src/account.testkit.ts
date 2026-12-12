@@ -241,7 +241,11 @@ export async function startFakeProvider(): Promise<FakeProvider> {
           json(res, 200, { access_token: token, token_type: "bearer", scope: "" });
           return;
         }
-        json(res, 200, { access_token: "ya29.x", id_token: signIdToken(kind, auth) });
+        json(res, 200, {
+          access_token: "ya29.x",
+          id_token: signIdToken(kind, auth),
+          ...(kind === "kinocode" ? { api_grant: "g".repeat(43) } : {}),
+        });
         return;
       }
       if (req.method === "GET" && route === "jwks") {

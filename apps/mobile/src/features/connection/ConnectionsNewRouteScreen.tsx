@@ -61,10 +61,19 @@ export function ConnectionsNewRouteScreen({
   const routePairingUrl = pairingLinksAllowed() ? (params.pairingUrl?.trim() ?? "") : "";
   const known = useAtomValue(linkedEnvironmentPrefillAtom);
   const linked = known !== null && known.environmentId === params.linked ? known : null;
+  const mode =
+    params.mode === "kinocode" ||
+    params.mode === "self-host" ||
+    params.mode === "manual" ||
+    params.mode === "relay" ||
+    params.mode === "managed"
+      ? params.mode
+      : undefined;
   // A new prefill link replaces whatever the form held.
   return (
     <PairingForm
-      key={`${routePairingUrl}:${linked?.environmentId ?? ""}`}
+      key={`${params.mode ?? ""}:${routePairingUrl}:${linked?.environmentId ?? ""}`}
+      mode={routePairingUrl || linked || params.routeFor ? undefined : mode}
       routePairingUrl={routePairingUrl}
       routeFor={params.routeFor ?? linked?.environmentId}
       linked={linked}
@@ -73,10 +82,12 @@ export function ConnectionsNewRouteScreen({
 }
 
 function PairingForm({
+  mode,
   routePairingUrl,
   routeFor,
   linked,
 }: {
+  readonly mode: string | undefined;
   readonly routePairingUrl: string;
   readonly routeFor: EnvironmentId | undefined;
   readonly linked: { readonly label: string; readonly host: string | null } | null;
@@ -120,6 +131,11 @@ function PairingForm({
 
   const headerIconColor = useUniwindTheme()["--color-icon"];
 
+  const accountOnly = mode === "kinocode" || mode === "self-host";
+  const managedOnly = mode === "managed" && hasCloudPublicConfig();
+  const pairing = relayLink === null && !accountOnly && !managedOnly;
+  const relayOnly = mode === "relay" && !scanComplete;
+  const [relayInput, setRelayInput] = useState("");
   const connectDisabled = connecting || hostInput.trim().length === 0;
 
   const clearError = () => {
@@ -230,21 +246,33 @@ function PairingForm({
 
   return (
     <SettingsScreen
-      title={linked ? gt`Connect to ${{ environment: linked.label }}` : gt`Add environment`}
-      actions={[
-        {
-          accessibilityLabel: connecting
-            ? gt({ context: "connection status" })`Connecting`
-            : gt`Add environment`,
-          loading: connecting,
-          icon: "checkmark",
-          tintColor: headerIconColor,
-          disabled: connectDisabled,
-          onPress: () => {
-            void handleSubmit();
-          },
-        },
-      ]}
+      title={
+        linked
+          ? gt`Connect to ${{ environment: linked.label }}`
+          : mode === "kinocode"
+            ? gt`Kinocode Connect`
+            : mode === "relay"
+              ? gt`K3 Relay`
+              : gt`Add environment`
+      }
+      actions={
+        pairing && !relayOnly
+          ? [
+              {
+                accessibilityLabel: connecting
+                  ? gt({ context: "connection status" })`Connecting`
+                  : gt`Add environment`,
+                loading: connecting,
+                icon: "checkmark",
+                tintColor: headerIconColor,
+                disabled: connectDisabled,
+                onPress: () => {
+                  void handleSubmit();
+                },
+              },
+            ]
+          : []
+      }
     >
       <ScrollView
         nestedScrollEnabled
@@ -281,65 +309,98 @@ function PairingForm({
               }}
             />
           ) : null}
-          <PairingScanCard
-            cameraActive={
-              cameraPermission?.granted === true &&
-              screenFocused &&
-              !scanComplete &&
-              relayLink === null
-            }
-            onScan={handleQrScan}
-            onScanPress={() => {
-              void handleScanPress();
-            }}
-          />
+          {pairing && mode !== "manual" ? (
+            <PairingScanCard
+              relay={mode === "relay"}
+              cameraActive={
+                cameraPermission?.granted === true &&
+                screenFocused &&
+                !scanComplete &&
+                relayLink === null
+              }
+              onScan={handleQrScan}
+              onScanPress={() => {
+                void handleScanPress();
+              }}
+            />
+          ) : null}
 
-          <View collapsable={false} className="gap-2">
-            <Text className="px-4 text-sm font-t3-medium text-foreground-muted">
-              <T>Or enter it</T>
-            </Text>
-            <View
-              collapsable={false}
-              className={cn(
-                "overflow-hidden rounded-[26px] border-continuous border bg-grouped-card",
-                pairingConnectionError ? "border-danger-foreground" : "border-transparent",
-              )}
-            >
-              <PairingInputRow
-                label={gt`Address`}
-                keyboardType="url"
-                placeholder="192.168.1.100:3773"
-                value={hostInput}
-                onChangeText={handleHostChange}
-              />
-              <View className="ml-4 border-t border-border-subtle" />
-              <PairingInputRow
-                label={gt({ context: "pairing code field" })`Code`}
-                placeholder={gt`Pairing code`}
-                returnKeyType="go"
-                value={codeInput}
-                onChangeText={handleCodeChange}
-                onSubmitEditing={() => {
-                  if (!connectDisabled) void handleSubmit();
-                }}
-              />
+          {pairing && relayOnly ? (
+            <View className="gap-2">
+              <View className="rounded-[26px] bg-grouped-card">
+                <PairingInputRow
+                  label={gt`Relay link`}
+                  placeholder="k3relay://…"
+                  keyboardType="url"
+                  value={relayInput}
+                  onChangeText={(value) => {
+                    setRelayInput(value);
+                    if (isK3RelayLink(value)) {
+                      setRelayLink(value.trim());
+                      setRelayInput("");
+                    }
+                    clearError();
+                  }}
+                />
+              </View>
+              {relayInput.trim() || pairingConnectionError ? (
+                <Text
+                  accessibilityLiveRegion="polite"
+                  className="px-4 text-sm text-danger-foreground"
+                >
+                  {pairingConnectionError ?? gt`This is not a K3 Connect pairing link.`}
+                </Text>
+              ) : null}
             </View>
-            <Text
-              accessibilityLiveRegion="polite"
-              className={cn(
-                "px-4 text-sm leading-normal",
-                pairingConnectionError ? "text-danger-foreground" : "text-foreground-muted",
-              )}
-            >
-              {pairingConnectionError ??
-                (linked
-                  ? gt`Create a pairing code on ${{ environment: linked.label }}, in its Settings → Sharing & access or with \`k3 auth pairing create\`, and enter it here.`
-                  : gt`For machines on your local network or tailnet. The machine keeps its own provider credentials.`)}
-            </Text>
-          </View>
+          ) : pairing ? (
+            <View collapsable={false} className="gap-2">
+              <Text className="px-4 text-sm font-t3-medium text-foreground-muted">
+                {mode === "manual" ? gt`Enter address and pairing code` : <T>Or enter it</T>}
+              </Text>
+              <View
+                collapsable={false}
+                className={cn(
+                  "overflow-hidden rounded-[26px] border-continuous border bg-grouped-card",
+                  pairingConnectionError ? "border-danger-foreground" : "border-transparent",
+                )}
+              >
+                <PairingInputRow
+                  label={gt`Address`}
+                  keyboardType="url"
+                  placeholder="192.168.1.100:3773"
+                  value={hostInput}
+                  onChangeText={handleHostChange}
+                />
+                <View className="ml-4 border-t border-border-subtle" />
+                <PairingInputRow
+                  label={gt({ context: "pairing code field" })`Code`}
+                  placeholder={gt`Pairing code`}
+                  returnKeyType="go"
+                  value={codeInput}
+                  onChangeText={handleCodeChange}
+                  onSubmitEditing={() => {
+                    if (!connectDisabled) void handleSubmit();
+                  }}
+                />
+              </View>
+              <Text
+                accessibilityLiveRegion="polite"
+                className={cn(
+                  "px-4 text-sm leading-normal",
+                  pairingConnectionError ? "text-danger-foreground" : "text-foreground-muted",
+                )}
+              >
+                {pairingConnectionError ??
+                  (linked
+                    ? gt`Create a pairing code on ${{ environment: linked.label }}, in its Settings → Sharing & access or with \`k3 auth pairing create\`, and enter it here.`
+                    : gt`For machines on your local network or tailnet. The machine keeps its own provider credentials.`)}
+              </Text>
+            </View>
+          ) : null}
 
-          {relayLink === null && !linked && routeFor === undefined ? (
+          {relayLink === null && !linked && routeFor === undefined && (accountOnly || !mode) ? (
             <K3RelayAccountCard
+              method={mode === "kinocode" || mode === "self-host" ? mode : undefined}
               defaultDeviceName={relayDeviceName}
               onConnected={() => {
                 void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
@@ -352,7 +413,9 @@ function PairingForm({
             />
           ) : null}
 
-          {hasCloudPublicConfig() ? <T3ConnectSection /> : null}
+          {relayLink === null && (managedOnly || (!mode && hasCloudPublicConfig())) ? (
+            <T3ConnectSection />
+          ) : null}
         </View>
       </ScrollView>
     </SettingsScreen>
@@ -365,6 +428,7 @@ const SCAN_RETICLE_TOP = 36;
 const SCAN_RETICLE_RADIUS = 28;
 
 function PairingScanCard(props: {
+  readonly relay: boolean;
   readonly cameraActive: boolean;
   readonly onScan: (result: { readonly data: string }) => void;
   readonly onScanPress: () => void;
@@ -445,7 +509,9 @@ function PairingScanCard(props: {
           )}
         </View>
         <Text className={cn("text-center text-sm", light ? "text-black/70" : "text-white/80")}>
-          {gt`Scan the code from ${{ command: "k3 pair" }} or desktop Connections settings`}
+          {props.relay
+            ? gt`Scan the relay QR code shown on your computer.`
+            : gt`Scan the code from ${{ command: "k3 pair" }} or desktop Connections settings`}
         </Text>
       </View>
     </Pressable>

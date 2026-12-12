@@ -19,6 +19,7 @@ import {
 import {
   AgentSessionSource,
   AuthProvidersManageScope,
+  AuthRelayConfigureScope,
   AuthRelayReadScope,
   AuthRelayWriteScope,
   AuthTerminalOperateScope,
@@ -122,6 +123,8 @@ import { SidebarInset } from "../ui/sidebar";
 import { toastManager } from "../ui/toast";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { cn } from "../../lib/utils";
+import { WelcomeConnect } from "./WelcomeConnect";
+import { isLoopbackHostname } from "~/environments/primary";
 import { LegacyImportPrompt } from "./LegacyImportDialog";
 import { WelcomeLanguageSwitcher } from "./WelcomeLanguageSwitcher";
 import { formatRelativeTime } from "../../timestampFormat";
@@ -155,19 +158,24 @@ export function WelcomePage({
     gt`this computer`;
   const { readyCount } = useWelcomeAgents(environmentId);
   const agentReady = readyCount > 0;
-  // Projects and the phone wait for an agent, unless Settings opened the page to import projects.
+  // Projects wait for an agent, unless Settings opened the page to import projects.
   const projectsOpen = agentReady || reviewProjects;
   // The phone and `t3` on PATH belong to the primary computer, so only it offers them.
   const isPrimary = usePrimaryEnvironmentId() === environmentId;
   // The same access Settings → Sharing & access checks.
   const canReadRelay = useEnvironmentScope(environmentId, AuthRelayReadScope);
   const canWriteRelay = useEnvironmentScope(environmentId, AuthRelayWriteScope);
+  const canConfigureRelay = useEnvironmentScope(environmentId, AuthRelayConfigureScope);
+  const localHost = isElectron || isLoopbackHostname(window.location.hostname);
+  const cloud = hasCloudPublicConfig() && canWriteRelay;
+  const canConnectLocally = localHost && canConfigureRelay;
   const showPhone = welcomeOffersPhone({
     isPrimary,
-    cloud: hasCloudPublicConfig(),
-    canShare: canReadRelay && canWriteRelay,
+    cloud: cloud || canConnectLocally,
+    canShare: canReadRelay,
     policy: useManagedPolicy(environmentId),
   });
+  const localConnect = showPhone && canConnectLocally;
   const [storedSelection, storeSelection] = useLocalStorage(
     welcomeImportSelectionKey(environmentId),
     null,
@@ -306,11 +314,10 @@ export function WelcomePage({
         {/* The desktop window only moves where CSS opts in, so keep a titlebar strip. */}
         {isElectron ? <WorkspacePageHeader electron /> : null}
         <div className="min-h-0 flex-1 overflow-y-auto scrollbar-gutter-both">
-          <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col px-6 pt-12 pb-8 sm:pt-20">
-            <div className="mb-10 flex justify-center">
+          <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col px-6 pt-6 pb-8">
+            <div className="mb-5 flex justify-end">
               <WelcomeLanguageSwitcher />
             </div>
-            {isPrimary ? <LegacyImportPrompt environmentId={environmentId} /> : null}
             <h1 className="text-2xl font-semibold tracking-tight text-foreground">
               <T>Welcome to K3 Code</T>
             </h1>
@@ -323,7 +330,11 @@ export function WelcomePage({
                 .
               </T>
             </p>
-            <div className="mt-10 border-t border-border/60">
+            {isPrimary ? <LegacyImportPrompt environmentId={environmentId} /> : null}
+            {localConnect && !reviewProjects && !setupInstanceId ? (
+              <WelcomeConnect environmentId={environmentId} />
+            ) : null}
+            <div className="mt-7">
               <AgentsSection
                 environmentId={environmentId}
                 label={label}
@@ -331,6 +342,7 @@ export function WelcomePage({
                 setupInstanceId={setupInstanceId}
                 onImportSourceEnabled={() => scans[0]?.refresh()}
               />
+              {showPhone ? <PhoneSection environmentId={environmentId} cloud={cloud} /> : null}
               {projectsOpen ? (
                 <div id={`projects:${environmentId}`}>
                   {scanRequested ? (
@@ -350,7 +362,6 @@ export function WelcomePage({
                   )}
                 </div>
               ) : null}
-              {projectsOpen && showPhone ? <PhoneSection environmentId={environmentId} /> : null}
             </div>
             <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
               {projectsOpen ? (
@@ -425,9 +436,9 @@ function WelcomeHeadline({
         ];
   return (
     <div className="flex flex-wrap items-center justify-between gap-3">
-      <h1 className="text-2xl font-semibold tracking-tight text-foreground">
+      <h2 className="text-base font-semibold tracking-tight text-foreground">
         {bright} <span className="text-muted-foreground">{muted}</span>
-      </h1>
+      </h2>
       {action}
     </div>
   );
@@ -735,7 +746,7 @@ function AgentsSection({
           ) : null
         }
       />
-      <div className="mt-10 border-t border-border/60">
+      <div className="mt-4 border-t border-border/60">
         <WelcomeSection title={gt`Agents`}>
           {firstClass.map((provider) => (
             <SetupAgentRow
@@ -1162,7 +1173,13 @@ function ProjectsSection({
   );
 }
 
-function PhoneSection({ environmentId }: { readonly environmentId: EnvironmentId }) {
+function PhoneSection({
+  environmentId,
+  cloud,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly cloud: boolean;
+}) {
   const gt = useGT();
   const [open, setOpen] = useState(false);
   return (
@@ -1181,7 +1198,7 @@ function PhoneSection({ environmentId }: { readonly environmentId: EnvironmentId
           </CollapsibleTrigger>
         </div>
         <CollapsiblePanel>
-          <div className="flex items-center gap-8 pt-2 pb-3 pl-8">
+          <div className="flex flex-wrap items-center gap-5 pt-2 pb-3 sm:pl-8">
             <ol className="min-w-0 flex-1 space-y-5">
               <PhoneStep step={1}>
                 <p className="text-sm text-foreground">
@@ -1189,10 +1206,21 @@ function PhoneSection({ environmentId }: { readonly environmentId: EnvironmentId
                 </p>
               </PhoneStep>
               <PhoneStep step={2}>
-                <PhoneConnectLink environmentId={environmentId} />
+                {cloud ? (
+                  <PhoneConnectLink environmentId={environmentId} />
+                ) : (
+                  <>
+                    <T>
+                      Sign in with the same Kinocode account on your phone, then approve the
+                      connection here.
+                    </T>
+                    <Button size="xs" variant="outline" render={<Link to="/settings/access" />}>
+                      <T>Pair with a QR code</T>
+                    </Button>
+                  </>
+                )}
               </PhoneStep>
             </ol>
-            {/* One code for both stores: the link opens the store that matches the phone. */}
             <div className="shrink-0 rounded-lg bg-white p-1.5">
               <QRCodeSvg
                 value={MOBILE_APP_URL}

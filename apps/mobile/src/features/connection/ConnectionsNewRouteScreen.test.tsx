@@ -111,10 +111,12 @@ vi.mock("../layout/workspace/workspace-selection-store", () => ({
 }));
 vi.mock("../cloud/publicConfig", () => ({ hasCloudPublicConfig: () => false }));
 vi.mock("./CloudEnvironmentRows", () => ({ CloudEnvironmentRows: () => null }));
-vi.mock("./K3RelayAccountCard", () => ({ K3RelayAccountCard: () => null }));
+vi.mock("./K3RelayAccountCard", () => ({
+  K3RelayAccountCard: ({ method }: { method?: string }) => <div data-account={method} />,
+}));
 vi.mock("./K3RelayPairingCard", () => ({
   isK3RelayLink: (value: string) => value.trim().toLowerCase().startsWith("k3relay:"),
-  K3RelayPairingCard: () => null,
+  K3RelayPairingCard: () => <div data-relay="pair" />,
 }));
 vi.mock("./environmentSections", () => ({
   splitEnvironmentSections: () => ({ connectedCloudEnvironments: [] }),
@@ -141,6 +143,13 @@ vi.mock("../../state/use-remote-environment-registry", () => ({
 
 import { ConnectionsNewRouteScreen } from "./ConnectionsNewRouteScreen";
 
+const enter = (input: HTMLInputElement, value: string) => {
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+};
+
 it("splits a pasted pairing link and preserves the code during address edits", () => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   vi.stubGlobal("__DEV__", false);
@@ -152,15 +161,6 @@ it("splits a pasted pairing link and preserves the code during address edits", (
     act(() => root.render(<ConnectionsNewRouteScreen route={{ params: undefined }} />));
     const address = container.querySelector<HTMLInputElement>('input[aria-label="Address"]')!;
     const code = container.querySelector<HTMLInputElement>('input[aria-label="Code"]')!;
-    const enter = (input: HTMLInputElement, value: string) => {
-      act(() => {
-        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
-          input,
-          value,
-        );
-        input.dispatchEvent(new Event("input", { bubbles: true }));
-      });
-    };
 
     enter(code, "manual-code");
     enter(address, "  http://100.82.53.91:3773/pair#token=test-pairing-code\n");
@@ -175,5 +175,33 @@ it("splits a pasted pairing link and preserves the code during address edits", (
     }
   } finally {
     act(() => root.unmount());
+  }
+});
+
+it("選んだ接続方法のフォームだけを表示する", () => {
+  vi.stubGlobal("__DEV__", false);
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  const show = (mode: string) =>
+    act(() => root.render(<ConnectionsNewRouteScreen route={{ params: { mode } }} />));
+  try {
+    show("kinocode");
+    expect(container.querySelector('[data-account="kinocode"]')).not.toBeNull();
+    expect(container.querySelector("input")).toBeNull();
+    show("relay");
+    expect(container.querySelector("[data-account]")).toBeNull();
+    enter(
+      container.querySelector<HTMLInputElement>('input[aria-label="Relay link"]')!,
+      "k3relay://example",
+    );
+    expect(container.querySelector("[data-relay]")).not.toBeNull();
+    show("manual");
+    expect(container.querySelector('input[aria-label="Address"]')).not.toBeNull();
+    expect(container.querySelector("[data-account]")).toBeNull();
+    show("self-host");
+    expect(container.querySelector('[data-account="self-host"]')).not.toBeNull();
+  } finally {
+    act(() => root.unmount());
+    vi.unstubAllGlobals();
   }
 });

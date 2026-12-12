@@ -6,6 +6,7 @@ import {
   type K3RelayAccountScreenState,
   initialK3RelayAccountScreen,
   isK3RelayAccountCallback,
+  automaticKinocodeHost,
   k3relayAccountCallbackMatches,
   k3relayAccountScreenError,
   k3relayAccountScreenErrorText,
@@ -269,6 +270,25 @@ describe("what the screen says when something did not finish", () => {
     expect(k3relayAccountScreenError(new Error("boom"))).toBeNull();
   });
 
+  it("診断表示には通信段階と終了コードを残し、エラーの生データは含めない", () => {
+    const error = k3relayAccountScreenError(
+      new K3RelayAccountClientError({
+        reason: "approval-interrupted",
+        detail: "not-for-display",
+        diagnostic: {
+          stage: "approval",
+          at: 1_800_000_000_000,
+          elapsedMs: 9014,
+          transport: "close",
+          closeCode: 1006,
+        },
+      }),
+    );
+    if (!error) throw new Error("診断情報がありません");
+    const text = k3relayAccountScreenErrorText(error);
+    expect(text).toContain("approval · approval-interrupted · WS-1006 · 9014ms");
+    expect(text).not.toContain("not-for-display");
+  });
   it("uses the sentences the account and pairing flows already have", () => {
     expect(k3relayAccountScreenErrorText({ kind: "account", reason: "rejected" })).toBe(
       "The host did not let this device in.",
@@ -280,4 +300,28 @@ describe("what the screen says when something did not finish", () => {
       "Disk full.",
     );
   });
+});
+
+it("公式Kinocodeの未登録ホストが1台のときだけ自動接続する", () => {
+  const host = { hostId: "pc" };
+  const ready = {
+    kind: "signed-in",
+    provider: "kinocode",
+    relayUrl: "wss://relay.k3.kinocode.jp",
+    session: { keyId: "phone" },
+    connecting: null,
+    error: null,
+    hosts: { status: "ready", hosts: [host] },
+  } as const;
+  const saved = new Set<string>();
+  expect(automaticKinocodeHost(ready, saved)?.host).toBe(host);
+  expect(automaticKinocodeHost(ready, new Set(["pc"]))).toBeNull();
+  expect(automaticKinocodeHost({ ...ready, provider: "github" }, saved)).toBeNull();
+  expect(automaticKinocodeHost({ ...ready, relayUrl: RELAY }, saved)).toBeNull();
+  expect(
+    automaticKinocodeHost(
+      { ...ready, hosts: { status: "ready", hosts: [host, { hostId: "pc2" }] } },
+      saved,
+    ),
+  ).toBeNull();
 });

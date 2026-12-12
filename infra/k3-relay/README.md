@@ -108,6 +108,10 @@ SQLite（`node:sqlite`）に、次の 10 だけを置きます（スキーマは
 
 **保存しない**: 通信内容、通知の中身、Webhook の中身（本文、ヘッダー、URL のトークン）、端末名、ホスト名、プロジェクト名、IP アドレス、メールアドレス、氏名、アバター、ログイン名、提供元のトークン。grant に未知の項目があれば拒否し、保存する grant は読み取った項目だけから作り直します。
 
+**承認待ちの切断を調べる**。端末のエラーに表示される UTC 時刻・接続段階・経過ミリ秒を、PC の `server.trace.ndjson` の `RelayConnector.servePairing` と照合します。`relay.approval.waitMs` は PC で要求を受けてからの待ち時間です。端末の経過時間には接続準備も含まれます。`relay.approval.closeCode` の 0 は終了コードを取得できなかったことを示します。
+
+リレーの `/metrics` にある `accountDisconnects` は、アカウント経由の接続終了をメモリ上で集計します。再現前後の差を見てください。たとえば `client.peer-closed.lt10s.1006` は、開始から10秒未満でリレーが端末側の異常切断を先に観測したことを表します。`host` はPC側、`relay` はリレー側、`client-ping-timeout` と `host-ping-timeout` は各側の応答切れです。正常終了も集計します。複数の接続が重なる場合に特定の端末を識別したり、切断を観測した側だけで原因を断定したりはできません。
+
 **ログ**: アクセスログは出しません。リレーが書く行は `listening`、`purged`、`closed`、全体の転送量の警報（`alert`。しきい値と数字だけ）、自己通信の失敗と回復（`self-ping-failed`、`self-ping-recovered`）、警報 webhook の失敗（`alert-webhook-failed`）と、例外の種類（`error.code`）だけで、パス、メソッド、hostId、IP、URL は含みません。Caddy も、`log` を書かないので、アクセスログは出ません（`src/ops.test.ts` が CI で検査します）。ただし Caddy のエラーログ（ERROR）には、TLS の失敗などで接続元が出ることがあります。compose の例は、そのログを 1 MiB の 1 ファイルで回します。残したくなければ `logging: driver: none` にしてください。
 
 ## 指標

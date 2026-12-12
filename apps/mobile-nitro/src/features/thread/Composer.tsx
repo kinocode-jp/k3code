@@ -54,7 +54,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Platform } from "nitro-ui-core";
 import { LiquidGlassView } from "nitro-ui-glass";
 import { type StackNavigationProp, useNavigation } from "nitro-ui-navigation";
-import { Text, View } from "nitro-ui-renderer";
+import { Text, View, ScrollView, ScrollViewContent } from "nitro-ui-renderer";
+import { ToggleRow } from "../settings/controls.tsx";
 
 import { useIsSplitExpanded } from "../../navigation/splitView.ts";
 import { useIOSChromePosture, usesLargeIOSComposerControls } from "../../ui/chromePosture.ts";
@@ -92,7 +93,7 @@ import {
   useComposerDraftsReady,
 } from "../../state/composerDrafts.ts";
 import { environmentPresentations } from "../../state/environments.ts";
-import { preferencesAtom } from "../../state/preferences.ts";
+import { preferencesAtom, savePreferences } from "../../state/preferences.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { serverEnvironment, useEnvironmentScope } from "../../state/server.ts";
 import { declineForSend } from "../../state/threadRequests.ts";
@@ -485,7 +486,9 @@ export function Composer(props: {
   const [usageOpenedAt, setUsageOpenedAt] = useState<number | null>(null);
   const [resuming, setResuming] = useState(false);
   const [uploading, setUploading] = useState(false);
-  const { followUpBehavior, composerEnterBehavior } = useAtomValue(preferencesAtom);
+  const [promptMode, setPromptMode] = useState<"closed" | "open" | "options">("closed");
+  const { followUpBehavior, composerEnterBehavior, quickPromptText, quickPromptsEnabled } =
+    useAtomValue(preferencesAtom);
   // The draft's fitted text height, whether it has its own row above the controls (apps/mobile's
   // expanded editor), and the width it had inline, so a draft that fits there collapses again.
   const [textSize, setTextSize] = useState({
@@ -1135,6 +1138,61 @@ export function Composer(props: {
         onEdit={menuEdit}
       />
       {props.accessory}
+      {editable &&
+      !capturing &&
+      !transcribing &&
+      !draft &&
+      quickPromptsEnabled &&
+      quickPromptText.trim() ? (
+        <View
+          layout={{ flexDirection: "row", alignItems: "center", paddingLeft: 6, paddingRight: 12 }}
+        >
+          <Pressable
+            layout={{ width: 40, height: 40, alignItems: "center", justifyContent: "center" }}
+            onLongPress={() => setPromptMode("options")}
+            onPress={() => setPromptMode(promptMode === "closed" ? "open" : "closed")}
+          >
+            <Icon name="bolt.circle" size={18} color={theme.muted} />
+          </Pressable>
+          {promptMode === "options" ? (
+            <View layout={{ flex: 1 }}>
+              <ToggleRow
+                title={m(msg("Show quick prompts"))}
+                value={quickPromptsEnabled}
+                onChange={(value) => {
+                  setPromptMode("closed");
+                  void savePreferences({ quickPromptsEnabled: value });
+                }}
+              />
+            </View>
+          ) : promptMode === "open" ? (
+            <ScrollView layout={{ flex: 1, flexDirection: "row", height: 40 }}>
+              <ScrollViewContent layout={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+                {[
+                  ...new Set(
+                    quickPromptText
+                      .split("\n")
+                      .map((line) => line.trim())
+                      .filter(Boolean),
+                  ),
+                ].map((text) => (
+                  <Pressable
+                    key={text}
+                    layout={{ maxWidth: 220, paddingTop: 8, paddingBottom: 8 }}
+                    onPress={() => {
+                      if (!draftRef.current) replaceDraft(text);
+                    }}
+                  >
+                    <Text fontSize={14} color={theme.foreground} numberOfLines={1}>
+                      {text}
+                    </Text>
+                  </Pressable>
+                ))}
+              </ScrollViewContent>
+            </ScrollView>
+          ) : null}
+        </View>
+      ) : null}
       {queuedEdit === null ? null : (
         <View
           layout={{

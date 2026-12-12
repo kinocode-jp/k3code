@@ -135,7 +135,7 @@ export function useBotActions(environmentId: EnvironmentId | null) {
     });
   };
 
-  const create = async (input: CreateBotInput): Promise<Bot | null> => {
+  const createWithoutOpening = async (input: CreateBotInput): Promise<Bot | null> => {
     const environmentId = writableEnvironment();
     if (environmentId === null) return null;
     // The server makes the home folder, its project and the home thread in one step, so a bot
@@ -158,8 +158,13 @@ export function useBotActions(environmentId: EnvironmentId | null) {
       if (!isAtomCommandInterrupted(saved)) fail(gt`Could not create the bot`, saved);
       return null;
     }
-    openThread(saved.value.bot.homeThreadId);
     return saved.value.bot;
+  };
+
+  const create = async (input: CreateBotInput) => {
+    const bot = await createWithoutOpening(input);
+    if (bot) openThread(bot.homeThreadId);
+    return bot;
   };
 
   const update = async (bot: Bot, patch: UpdateBotInput): Promise<boolean> => {
@@ -236,5 +241,13 @@ export function useBotActions(environmentId: EnvironmentId | null) {
     return threadId;
   };
 
-  return { canOperate, create, update, remove, startConversation, openThread };
+  return {
+    canOperate,
+    create,
+    createWithoutOpening,
+    update,
+    remove,
+    startConversation,
+    openThread,
+  };
 }
