@@ -7,7 +7,7 @@ Gemini Web や Claude Web などのクラウド AI クライアントからロ�
 ## 使い方
 
 - **ホスト**: 既定はオフです。**設定 → K3 Connect → 外部 MCP エンドポイント（`/mcp`）**（またはアプリ連携ウィザード内の有効化ボタン）でオンにします。`remoteTransportPolicy` が `private-e2ee-only` のときは開きません。
-- **リレーの運営者**: 既定は閉じています。`MCP_INGRESS=1` で開きます。閉じているときは `/.well-known/k3-relay` の `limits.mcp` が `null` になり、ホストは `mcp-open` を送りません。
+- **リレーの運営者**: 既定は閉じています。`MCP_INGRESS=1` で開きます。`docker-compose.example.yml` を使う運営者は、置き場所の `.env` に `MCP_INGRESS=1` と書いて `docker compose up -d` をやり直します（compose がこの変数をコンテナへ渡します）。公式リレーのデプロイ（`scripts/docker-compose.deploy.yml` を重ねる構成）は既定で開きます。閉じたいときは `.env` に `MCP_INGRESS=0` と書きます。閉じているときは `/.well-known/k3-relay` の `limits.mcp` が `null` になり、ホストは `mcp-open` を送りません。
 - **セルフホスト同等性**: 自前 `k3-relay`（`MCP_INGRESS=1`）でも公式サーバーでも、Tailscale Funnel や独自リバースプロキシ経由でも、まったく同じ OAuth 2.1 + `/mcp` プロトコルが動作します。
 
 ## URL と許可パス
