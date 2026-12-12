@@ -1,5 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off -- loads the real host and relay test kits at run time.
 // @effect-diagnostics globalFetchInEffect:off -- plays the browser, which follows plain redirects.
+import * as NodeDiagnosticsChannel from "node:diagnostics_channel";
+import * as NodeHttp from "node:http";
 import * as NodeURL from "node:url";
 
 import { assert, describe, expect, it } from "@effect/vitest";
@@ -349,6 +351,58 @@ describe("K3 Relay accounts, end to end", () => {
         transport: "k3relay",
       });
       expect((yield* Effect.promise(() => host.account.state())).pendingDevice).toBeNull();
+    }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerDevice, layerWebSocketGlobal))),
+  );
+
+  it.live("制御接続だけが再接続しても同じ確認コードで承認できる", () =>
+    Effect.gen(function* () {
+      const world = yield* startWorld;
+      // Observe only this test relay's host control upgrade, never the pairing data socket.
+      const authority = new URL(world.relay.url).host;
+      let control: NodeHttp.ClientRequest["socket"] | undefined;
+      const observe = (message: unknown) => {
+        const { request } = message as { request: NodeHttp.ClientRequest };
+        if (request.path === "/v1/host/control" && request.getHeader("host") === authority) {
+          control = request.socket;
+        }
+      };
+      const channel = NodeDiagnosticsChannel.channel("http.client.request.start");
+      yield* Effect.acquireRelease(
+        Effect.sync(() => {
+          channel.subscribe(observe);
+        }),
+        () =>
+          Effect.sync(() => {
+            channel.unsubscribe(observe);
+          }),
+      );
+      const host = yield* world.startHost;
+      yield* signInHost(world, host, "kinocode");
+      const session = yield* signInDevice(world, "kinocode");
+      const { fiber, deviceCode } = yield* knock(session, host);
+      const code = yield* deviceCode;
+      const waiting = (yield* Effect.promise(() =>
+        host.awaitState((s) => s.pairing.phase === "awaiting-approval"),
+      )).pairing;
+      assert(waiting.phase === "awaiting-approval");
+      assert(control);
+      control.destroy();
+      yield* Effect.promise(() => host.awaitState((s) => s.status === "disconnected"));
+      const online = yield* Effect.promise(() => host.awaitState((s) => s.status === "connected"));
+      expect(online.pairing).toEqual(waiting);
+      yield* Effect.promise(() => host.approvePairing(waiting.deviceId, code));
+      const paired = yield* Fiber.join(fiber);
+      expect(deviceIdFromPublicKey(paired.signer.alg, paired.signer.publicKey)).toBe(
+        waiting.deviceId,
+      );
+      const registration = yield* redeemK3RelayPairing(paired);
+      expect(registration.target.environmentId).toBe(host.environmentId);
+      const tunnel = yield* openK3RelayTunnel(yield* k3relayTunnelInput(registration.profile));
+      const rpc = yield* openRpc(tunnel.transport, registration.credential.accessToken);
+      expect(yield* rpc["relayProbe.whoami"]()).toEqual({
+        subject: `relay-paired-device:${waiting.deviceId}`,
+        transport: "k3relay",
+      });
     }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerDevice, layerWebSocketGlobal))),
   );
 

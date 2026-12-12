@@ -1021,13 +1021,13 @@ const make = Effect.gen(function* () {
     );
 
   /** The pairing session dropped while waiting; its device can no longer receive a grant. */
-  const abandonClaim = (decision: Deferred.Deferred<PairingReplyMessage>) =>
+  const abandonClaim = (decision: Deferred.Deferred<PairingReplyMessage>, interrupted = true) =>
     pairingLock.withPermit(
       Effect.gen(function* () {
         if (pendingDecision !== decision) return;
         if (accountPending !== undefined) {
           accountPending = undefined;
-          yield* account.setPendingDevice(null, true);
+          yield* account.setPendingDevice(null, interrupted);
         }
         pendingDecision = undefined;
         pairing = cancelPairing(pairing);
@@ -1407,7 +1407,7 @@ const make = Effect.gen(function* () {
       Deferred.await(received.decision).pipe(Effect.asSome),
       // Anything more from the device, or its close, ends the claim.
       nextFrame.pipe(Effect.ignore, Effect.as(Option.none<PairingReplyMessage>())),
-    );
+    ).pipe(Effect.onInterrupt(() => abandon(received.decision)));
     if (Option.isNone(answered)) yield* abandon(received.decision);
     return answered;
   });
@@ -1462,7 +1462,7 @@ const make = Effect.gen(function* () {
             ),
             Effect.as(Option.none<PairingReplyMessage>()),
           ),
-        );
+        ).pipe(Effect.onInterrupt(() => abandonClaim(received.decision, false)));
         yield* Effect.annotateCurrentSpan(
           "relay.approval.waitMs",
           (yield* Clock.currentTimeMillis) - receivedAt,
@@ -1859,6 +1859,8 @@ const make = Effect.gen(function* () {
     seed: Uint8Array,
     hostId: string,
     relaySettings: K3RelaySettings,
+    pairingScope: Scope.Scope,
+    pairingSessions: { active: number },
     onReady: Effect.Effect<void>,
   ) =>
     Effect.scoped(
@@ -1915,7 +1917,7 @@ const make = Effect.gen(function* () {
         yield* grantOutbox.flush(controlWriter);
         yield* setConnection({ status: "connected", error: null });
         let activeClientSessions = 0;
-        let activePairingSessions = 0;
+        const controlScope = yield* Effect.scope;
         let activeHookSessions = 0;
         let activeMcpSessions = 0;
         const MAX_CONCURRENT_CLIENT_SESSIONS = 64;
@@ -1989,7 +1991,7 @@ const make = Effect.gen(function* () {
           }
           const isPairingKind = kind === "pairing" || kind === "account";
           if (
-            (isPairingKind && activePairingSessions >= MAX_CONCURRENT_PAIRING_SESSIONS) ||
+            (isPairingKind && pairingSessions.active >= MAX_CONCURRENT_PAIRING_SESSIONS) ||
             (!isPairingKind && activeClientSessions >= MAX_CONCURRENT_CLIENT_SESSIONS)
           ) {
             yield* Effect.logWarning("Skipping relay session-open over concurrency limit", {
@@ -1998,17 +2000,28 @@ const make = Effect.gen(function* () {
             });
             continue;
           }
-          if (isPairingKind) activePairingSessions += 1;
-          else activeClientSessions += 1;
-          yield* Effect.forkScoped(
-            serveSession(endpoint, { sessionId, token, kind }, seed, hostId, relaySettings).pipe(
-              Effect.ensuring(
+          // A spliced pairing/account socket no longer needs control. Keep it only for these settings.
+          const targetScope = isPairingKind ? pairingScope : controlScope;
+          const sessionScope = yield* Effect.uninterruptible(
+            Effect.gen(function* () {
+              const scope = yield* Scope.fork(targetScope);
+              if (isPairingKind) pairingSessions.active += 1;
+              else activeClientSessions += 1;
+              yield* Scope.addFinalizer(
+                scope,
                 Effect.sync(() => {
-                  if (isPairingKind) activePairingSessions -= 1;
+                  if (isPairingKind) pairingSessions.active -= 1;
                   else activeClientSessions -= 1;
                 }),
-              ),
+              );
+              return scope;
+            }),
+          );
+          yield* Effect.forkIn(
+            serveSession(endpoint, { sessionId, token, kind }, seed, hostId, relaySettings).pipe(
+              Effect.ensuring(Scope.close(sessionScope, Exit.void)),
             ),
+            targetScope,
           );
         }
       }),
@@ -2042,6 +2055,9 @@ const make = Effect.gen(function* () {
       return yield* setConnection({ status: "error", error: "identity-unavailable" });
     }
     const { seed, hostId } = keys.success;
+    const pairingScope = yield* Effect.scope;
+    // Spliced pairing/account data sockets survive control reconnects, so their limit lives here too.
+    const pairingSessions = { active: 0 };
     let attempt = 0;
     while (true) {
       yield* setConnection({ status: "connecting", hostId });
@@ -2051,6 +2067,8 @@ const make = Effect.gen(function* () {
           seed,
           hostId,
           relaySettings,
+          pairingScope,
+          pairingSessions,
           Effect.sync(() => {
             attempt = 0;
           }),
@@ -2071,7 +2089,7 @@ const make = Effect.gen(function* () {
       attempt = Math.min(attempt + 1, 16);
       yield* Effect.sleep(yield* Random.nextIntBetween(ceiling / 2, ceiling));
     }
-  }, withServices);
+  }, Effect.scoped);
 
   let running: Fiber.Fiber<void> | undefined;
   let appliedKey: string | undefined;
@@ -2109,7 +2127,7 @@ const make = Effect.gen(function* () {
       });
     }
     yield* publish;
-    running = yield* Effect.forkIn(superviseConnection(settings.relay), layerScope);
+    running = yield* Effect.forkIn(withServices(superviseConnection(settings.relay)), layerScope);
   });
 
   // The approval policy lives with the account; the relay state shows it too.
