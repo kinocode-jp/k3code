@@ -150,6 +150,17 @@ export const QuickPromptPreference = Schema.Struct({
 export type QuickPromptPreference = typeof QuickPromptPreference.Type;
 const isQuickPromptPreference = Schema.is(QuickPromptPreference);
 
+export const CustomBotTemplatePreference = Schema.Struct({
+  id: Schema.NonEmptyString,
+  name: Schema.NonEmptyString,
+  purpose: Schema.NonEmptyString,
+  watches: Schema.String,
+  does: Schema.String,
+  reports: Schema.String,
+});
+export type CustomBotTemplatePreference = typeof CustomBotTemplatePreference.Type;
+const isCustomBotTemplatePreference = Schema.is(CustomBotTemplatePreference);
+
 export interface Preferences {
   readonly readAloud?: ReadAloudSettings;
   readonly navigationTabOrder?: readonly string[];
@@ -222,6 +233,7 @@ export interface Preferences {
   readonly issueSavedViews?: ReadonlyArray<IssueSavedView>;
   readonly quickPromptsEnabled?: boolean;
   readonly quickPrompts?: ReadonlyArray<QuickPromptPreference>;
+  readonly customBotTemplates?: ReadonlyArray<CustomBotTemplatePreference>;
 }
 
 export class MobilePreferencesLoadError extends Schema.TaggedError<MobilePreferencesLoadError>()(
@@ -328,6 +340,7 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     issueSavedViews?: ReadonlyArray<IssueSavedView>;
     quickPromptsEnabled?: boolean;
     quickPrompts?: ReadonlyArray<QuickPromptPreference>;
+    customBotTemplates?: ReadonlyArray<CustomBotTemplatePreference>;
   } = {};
 
   if (isReadAloudSettings(parsed.readAloud)) preferences.readAloud = parsed.readAloud;
@@ -588,6 +601,27 @@ function sanitizePreferences(parsed: Preferences): Preferences {
       });
     }
     preferences.quickPrompts = sanitized;
+  }
+  if (Array.isArray(parsed.customBotTemplates)) {
+    const seen = new Set<string>();
+    const sanitized: CustomBotTemplatePreference[] = [];
+    for (const entry of parsed.customBotTemplates) {
+      if (!isCustomBotTemplatePreference(entry)) continue;
+      const id = entry.id.trim();
+      const name = entry.name.trim();
+      const purpose = entry.purpose.trim();
+      if (!id || !name || !purpose || seen.has(id)) continue;
+      seen.add(id);
+      sanitized.push({
+        id,
+        name,
+        purpose,
+        watches: entry.watches.trim(),
+        does: entry.does.trim(),
+        reports: entry.reports.trim(),
+      });
+    }
+    preferences.customBotTemplates = sanitized;
   }
   return preferences;
 }

@@ -45,7 +45,6 @@ import { AboutVersionTitle } from "./AboutVersionTitle";
 import { CliCommandSettingsRow } from "./CliCommandSettingsRow";
 import { MobileAppSettingsRow } from "./MobileAppSettingsRow";
 import { ProviderFallbackSettings } from "./ProviderFallbackSettings";
-import { QuickPromptSettings } from "./QuickPrompts";
 import { SpendLimitsSettingsSection } from "./SpendLimitsSettings";
 import {
   canCheckForUpdate,
@@ -1415,7 +1414,6 @@ export function ChatSettingsPanel() {
 
   return (
     <SettingsPageContainer>
-      <QuickPromptSettings />
       <SettingsSection id="composer" title={gt`Composer`}>
         <SettingsRow
           {...setting("composer-rich-text")}

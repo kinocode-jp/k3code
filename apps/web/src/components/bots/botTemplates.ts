@@ -1,5 +1,8 @@
+import { K3_GUIDE_BOT_TEMPLATE_ID, k3GuideBotSoul } from "@t3tools/shared/k3GuideBot";
+import * as Schema from "effect/Schema";
 import { msg } from "gt-react";
 
+import { useLocalStorage } from "../../hooks/useLocalStorage";
 import type { MessageResolver } from "../../i18n/messages";
 
 /** A starting point for a bot: what the form is filled with, and the soul it is given. */
@@ -10,9 +13,52 @@ export interface BotTemplate {
   readonly watches: string;
   readonly does: string;
   readonly reports: string;
+  readonly isCustom?: boolean;
+}
+
+const CustomBotTemplateSchema = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  purpose: Schema.String,
+  watches: Schema.String,
+  does: Schema.String,
+  reports: Schema.String,
+});
+
+const CustomBotTemplatesSchema = Schema.Array(CustomBotTemplateSchema);
+const EMPTY_CUSTOM_TEMPLATES: ReadonlyArray<typeof CustomBotTemplateSchema.Type> = [];
+const CUSTOM_BOT_TEMPLATES_STORAGE_KEY = "k3code:custom-bot-templates:v1";
+
+export function useCustomBotTemplates() {
+  return useLocalStorage(
+    CUSTOM_BOT_TEMPLATES_STORAGE_KEY,
+    EMPTY_CUSTOM_TEMPLATES,
+    CustomBotTemplatesSchema,
+  );
+}
+
+export function createCustomBotTemplateId(now = Date.now(), suffix = Math.random()): string {
+  const token = Math.floor(suffix * 1_000_000)
+    .toString(36)
+    .padStart(4, "0");
+  return `custom-template-${now.toString(36)}-${token}`;
 }
 
 export const BOT_TEMPLATES: ReadonlyArray<BotTemplate> = [
+  {
+    id: K3_GUIDE_BOT_TEMPLATE_ID,
+    name: msg("K3 Code settings guide"),
+    purpose: msg(
+      "Ask me about K3 Code settings, importing from T3 Code, choosing a provider, or connecting your phone.",
+    ),
+    watches: msg("K3 Code settings, configuration files, providers, and connected devices."),
+    does: msg(
+      "Explains every K3 Code setting and UI path, inspects current configuration safely, and helps apply requested changes.",
+    ),
+    reports: msg(
+      "Clear step-by-step guidance with exact settings paths, plus confirmation before changing any setting.",
+    ),
+  },
   {
     id: "pr-review",
     name: msg("PR reviewer"),
@@ -149,23 +195,30 @@ export function templateSoul(
   template: BotTemplate,
   input: { readonly name: string; readonly purpose: string | null },
   resolve: MessageResolver,
+  locale?: string,
 ): string {
-  return [
-    `# ${input.name}`,
-    "",
-    input.purpose ?? resolve(template.purpose),
-    "",
-    `## ${resolve(HEADING_WATCHES)}`,
-    "",
-    `- ${resolve(template.watches)}`,
-    "",
-    `## ${resolve(HEADING_DOES)}`,
-    "",
-    `- ${resolve(template.does)}`,
-    "",
-    `## ${resolve(HEADING_REPORTS)}`,
-    "",
-    `- ${resolve(template.reports)}`,
+  if (template.id === K3_GUIDE_BOT_TEMPLATE_ID) {
+    return k3GuideBotSoul({
+      name: input.name,
+      purpose: input.purpose ?? resolve(template.purpose),
+      locale,
+    });
+  }
+  const text = (value: string) => (template.isCustom ? value : resolve(value));
+  const sections: string[] = [`# ${input.name}`, "", input.purpose ?? text(template.purpose)];
+  const watches = text(template.watches).trim();
+  if (watches.length > 0) {
+    sections.push("", `## ${resolve(HEADING_WATCHES)}`, "", `- ${watches}`);
+  }
+  const does = text(template.does).trim();
+  if (does.length > 0) {
+    sections.push("", `## ${resolve(HEADING_DOES)}`, "", `- ${does}`);
+  }
+  const reports = text(template.reports).trim();
+  if (reports.length > 0) {
+    sections.push("", `## ${resolve(HEADING_REPORTS)}`, "", `- ${reports}`);
+  }
+  sections.push(
     "",
     `## ${resolve(HEADING_WORK)}`,
     "",
@@ -173,5 +226,6 @@ export function templateSoul(
     `- ${resolve(RULE_SAY_CHECKED)}`,
     `- ${resolve(RULE_ASK_FIRST)}`,
     "",
-  ].join("\n");
+  );
+  return sections.join("\n");
 }

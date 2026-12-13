@@ -31,7 +31,7 @@ import { StackActions, useFocusEffect, useNavigation } from "@react-navigation/n
 import { msg, T, useGT, useMessages } from "gt-react-native";
 import type { ReactNode } from "react";
 import { useEffect, useEffectEvent, useRef, useState, type RefObject } from "react";
-import { Keyboard, Platform, View } from "react-native";
+import { Keyboard, Platform, Pressable, View } from "react-native";
 import { composerImageGallery } from "../../lib/composerImageGallery";
 import { filePreviewGallery } from "../../lib/filePreviewGallery";
 import { FilePreviewModal, type FilePreviewSource } from "../../components/ui/FilePreviewModal";
@@ -143,6 +143,7 @@ import {
 } from "./use-thread-settings-sheet-presentation";
 import { J3QuickPromptsBar } from "../j3/J3QuickPromptsBar";
 import { resolveSelectedModelUsageSummary } from "../j3/quickPrompts";
+import { useBotOfProject } from "../bots/useBots";
 
 export const COMPOSER_COLLAPSED_CHROME = 60;
 export const THREAD_COMPOSER_BOTTOM_GUTTER = COMPOSER_BOTTOM_GUTTER;
@@ -279,6 +280,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
   const gt = useGT();
   const messages = useMessages();
   const project = useProject(scopeProjectRef(props.environmentId, props.selectedThread.projectId));
+  const activeBot = useBotOfProject(props.environmentId, props.selectedThread.projectId);
   const projects = useProjects();
   const { themeVariables: materialTheme } = useAppearancePreferences();
   const composerPanel = materialTheme["--color-composer-panel"];
@@ -900,6 +902,37 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
             tone="text"
             onPress={openSettings}
           />
+        ) : null}
+
+        {!props.hidden && activeBot !== null ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={gt`Bot settings`}
+            onPress={() =>
+              navigation.navigate("SettingsBot", {
+                environmentId: props.environmentId,
+                botId: activeBot.id,
+              })
+            }
+            className="mb-1.5 flex-row items-center gap-2 px-1 active:opacity-75"
+          >
+            <View className="shrink-0 flex-row items-center gap-1.5 rounded-full border border-border-subtle bg-card/95 px-2.5 py-1">
+              <SymbolView
+                name="robot"
+                size={13}
+                tintColorClassName="accent-primary"
+                type="monochrome"
+              />
+              <Text className="text-xs font-t3-medium text-foreground" numberOfLines={1}>
+                {activeBot.name}
+              </Text>
+            </View>
+            {activeBot.purpose ? (
+              <Text className="min-w-0 flex-1 text-xs text-foreground-muted" numberOfLines={1}>
+                {activeBot.purpose}
+              </Text>
+            ) : null}
+          </Pressable>
         ) : null}
 
         <J3QuickPromptsBar

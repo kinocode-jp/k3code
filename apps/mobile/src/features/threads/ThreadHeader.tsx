@@ -64,7 +64,7 @@ export function ThreadHeader(props: {
     const botEnvironmentId = props.environmentId;
     actions.push({
       accessibilityLabel: gt`Bot settings`,
-      icon: "person.crop.circle",
+      icon: "robot",
       separateBackground: false,
       onPress: () =>
         navigation.navigate("SettingsBot", {
@@ -114,10 +114,17 @@ export function ThreadHeader(props: {
   }
   const menus = [gitMenu, terminalMenu].filter((menu): menu is AppBarMenu => menu !== null);
 
+  const resolvedSubtitle =
+    bot !== null
+      ? props.subtitle && props.subtitle !== bot.name
+        ? gt`Bot · ${{ subtitle: props.subtitle }}`
+        : gt`Bot`
+      : props.subtitle;
+
   return (
     <AppBar
       title={props.title}
-      subtitle={props.subtitle}
+      subtitle={resolvedSubtitle}
       subtitleAccent={props.subtitleAccent}
       onBackToList={goBack}
       backInSplitView={

@@ -14,7 +14,7 @@ import {
 } from "@t3tools/contracts";
 import { pickModelSelection } from "@t3tools/shared/model";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
-import { msg, T, useGT, useMessages, Var } from "gt-react";
+import { msg, T, useGT, useLocale, useMessages, Var } from "gt-react";
 import { useState } from "react";
 import { create } from "zustand";
 
@@ -56,7 +56,12 @@ import { Label } from "../ui/label";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Textarea } from "../ui/textarea";
 import { stackedThreadToast, toastManager } from "../ui/toast";
-import { BOT_TEMPLATES, templateSoul } from "./botTemplates";
+import {
+  BOT_TEMPLATES,
+  templateSoul,
+  useCustomBotTemplates,
+  type BotTemplate,
+} from "./botTemplates";
 import { useBotActions } from "./useBotActions";
 
 type BotDialogRequest =
@@ -163,6 +168,7 @@ const NO_BROWSER_PROFILE = "";
 function BotFormDialog(props: { readonly environmentId: EnvironmentId; readonly bot: Bot | null }) {
   const { environmentId, bot } = props;
   const gt = useGT();
+  const locale = useLocale();
   const resolve = useMessages();
   const actions = useBotActions(environmentId);
   const settings = useEnvironmentSettings(environmentId);
@@ -226,7 +232,17 @@ function BotFormDialog(props: { readonly environmentId: EnvironmentId; readonly 
     model?.model,
   );
 
-  const template = BOT_TEMPLATES.find((candidate) => candidate.id === templateId) ?? null;
+  const [customTemplates] = useCustomBotTemplates();
+  const allTemplates: ReadonlyArray<BotTemplate> = [
+    ...customTemplates.map((entry) => ({ ...entry, isCustom: true as const })),
+    ...BOT_TEMPLATES,
+  ];
+  const templateLabel = (candidate: BotTemplate) =>
+    candidate.isCustom ? candidate.name : resolve(candidate.name);
+  const templatePurpose = (candidate: BotTemplate) =>
+    candidate.isCustom ? candidate.purpose : resolve(candidate.purpose);
+
+  const template = allTemplates.find((candidate) => candidate.id === templateId) ?? null;
   const trimmedName = name.trim();
   const trimmedPurpose = purpose.trim();
   const ready = trimmedName.length > 0 && model !== null;
@@ -263,6 +279,7 @@ function BotFormDialog(props: { readonly environmentId: EnvironmentId; readonly 
                       purpose: trimmedPurpose.length === 0 ? null : trimmedPurpose,
                     },
                     resolve,
+                    locale,
                   ),
                 }),
             folders:
@@ -311,15 +328,15 @@ function BotFormDialog(props: { readonly environmentId: EnvironmentId; readonly 
                       if (!value) return;
                       setTemplateId(value);
                       // Picking a template fills the form; the owner edits from there.
-                      const picked = BOT_TEMPLATES.find((candidate) => candidate.id === value);
+                      const picked = allTemplates.find((candidate) => candidate.id === value);
                       if (picked !== undefined) {
-                        setName(resolve(picked.name));
-                        setPurpose(resolve(picked.purpose));
+                        setName(templateLabel(picked));
+                        setPurpose(templatePurpose(picked));
                       }
                     }}
                     items={[
-                      { value: NO_TEMPLATE, label: gt`A blank bot` },
-                      ...BOT_TEMPLATES.map((t) => ({ value: t.id, label: resolve(t.name) })),
+                      { value: NO_TEMPLATE, label: gt`Create new` },
+                      ...allTemplates.map((t) => ({ value: t.id, label: templateLabel(t) })),
                     ]}
                   >
                     <SelectTrigger size="sm" aria-label={gt`Start from`}>
@@ -327,11 +344,11 @@ function BotFormDialog(props: { readonly environmentId: EnvironmentId; readonly 
                     </SelectTrigger>
                     <SelectPopup>
                       <SelectItem value={NO_TEMPLATE}>
-                        <T>A blank bot</T>
+                        <T>Create new</T>
                       </SelectItem>
-                      {BOT_TEMPLATES.map((t) => (
+                      {allTemplates.map((t) => (
                         <SelectItem key={t.id} value={t.id}>
-                          {resolve(t.name)}
+                          {templateLabel(t)}
                         </SelectItem>
                       ))}
                     </SelectPopup>

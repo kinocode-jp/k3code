@@ -57,6 +57,8 @@ import { useQueuedRunEdit } from "./chat/useQueuedRunEdit";
 import { recallCheckoutIsRepo, rememberCheckoutIsRepo } from "./ChatView.logic";
 import { useLogicalProjectEnvironments } from "../hooks/useLogicalProjectEnvironments";
 import { QuickPromptChips } from "./settings/QuickPrompts";
+import { BotAvatar } from "./bots/BotAvatar";
+import { botOfThread, useEnvironmentBots } from "../state/bots";
 import { useStableCallback } from "../hooks/useStableCallback";
 import { useProjectScriptEditing } from "./chat/useProjectScriptEditing";
 import { RightPanelSurfaceContent } from "./chat/RightPanelSurfaceContent";
@@ -1403,6 +1405,14 @@ export default function ChatView(props: ChatViewProps) {
       ? scopeProjectRef(activeThreadEnvironmentId, activeThreadProjectId)
       : null;
   const activeProject = useProject(activeProjectRef);
+  const { bots: environmentBots } = useEnvironmentBots(activeThreadEnvironmentId ?? null);
+  const activeBot =
+    activeThread && activeThreadProjectId !== undefined
+      ? botOfThread(environmentBots, {
+          projectId: activeThreadProjectId,
+          ...(activeThreadShell?.source ? { source: activeThreadShell.source } : {}),
+        })
+      : null;
   const canMoveWorkspace = useAtomValue(canMoveThreadWorkspaceAtom(environmentId));
   const workspacePath = activeThread?.worktreePath ?? activeProject?.workspaceRoot;
   const missingPath = missingWorkspacePath(serverRuntime?.lastError);
@@ -4127,6 +4137,7 @@ export default function ChatView(props: ChatViewProps) {
               activeThreadEnvironmentId={activeThread.environmentId}
               activeThreadId={activeThread.id}
               isServerThread={isServerThread}
+              activeBot={activeBot}
               activeThreadTitle={activeThread.title}
               activeThreadLinkOrigin={
                 activeThreadShell?.linkOrigin == null
@@ -4460,6 +4471,24 @@ export default function ChatView(props: ChatViewProps) {
                                   ) : null
                                 }
                               />
+                            ) : null}
+                            {composerMounted && activeBot !== null ? (
+                              <div
+                                data-testid="bot-chat-indicator"
+                                className="mb-1.5 flex items-center gap-2 px-1 text-xs text-muted-foreground"
+                              >
+                                <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-border/70 bg-muted/50 px-2 py-0.5 font-medium text-foreground">
+                                  <BotAvatar
+                                    environmentId={activeThread.environmentId}
+                                    bot={activeBot}
+                                    className="size-3.5 shrink-0"
+                                  />
+                                  <span>{activeBot.name}</span>
+                                </span>
+                                {activeBot.purpose ? (
+                                  <span className="min-w-0 truncate">{activeBot.purpose}</span>
+                                ) : null}
+                              </div>
                             ) : null}
                             {composerMounted && isDraftHeroState && canOperateThread ? (
                               <QuickPromptChips

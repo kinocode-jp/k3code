@@ -1,22 +1,73 @@
 import { useAtomValue } from "@effect/atom-react";
-import { T, useGT } from "gt-react";
-import { PencilIcon, PlusIcon, Trash2Icon } from "lucide-react";
+import { T, useGT, useMessages } from "gt-react";
+import { CopyIcon, PencilIcon, PlusIcon, Trash2Icon } from "lucide-react";
+import { useState } from "react";
 
 import { Button } from "../ui/button";
+import { Input } from "../ui/input";
+import { Label } from "../ui/label";
+import { Textarea } from "../ui/textarea";
 import { primaryEnvironmentIdAtom } from "../../state/primaryEnvironment";
 import { useEnvironmentBots } from "../../state/bots";
 import { useProjects } from "../../state/entities";
 import { openDeleteBotDialog, openEditBotDialog, openNewBotDialog } from "../bots/BotDialogs";
 import { BotAvatar } from "../bots/BotAvatar";
+import {
+  BOT_TEMPLATES,
+  createCustomBotTemplateId,
+  useCustomBotTemplates,
+} from "../bots/botTemplates";
 import { useBotActions } from "../bots/useBotActions";
 import { SettingsPageContainer, SettingsSection } from "./settingsLayout";
 
+interface TemplateDraft {
+  readonly id: string | null;
+  readonly name: string;
+  readonly purpose: string;
+  readonly watches: string;
+  readonly does: string;
+  readonly reports: string;
+}
+
+const EMPTY_TEMPLATE_DRAFT: TemplateDraft = {
+  id: null,
+  name: "",
+  purpose: "",
+  watches: "",
+  does: "",
+  reports: "",
+};
+
 export function BotsSettings() {
   const gt = useGT();
+  const resolve = useMessages();
   const primaryEnvironmentId = useAtomValue(primaryEnvironmentIdAtom);
   const { bots, error } = useEnvironmentBots(primaryEnvironmentId);
   const actions = useBotActions(primaryEnvironmentId);
   const projects = useProjects();
+  const [customTemplates, setCustomTemplates] = useCustomBotTemplates();
+  const [draft, setDraft] = useState<TemplateDraft | null>(null);
+
+  const saveDraft = () => {
+    if (draft === null) return;
+    const name = draft.name.trim();
+    const purpose = draft.purpose.trim();
+    if (!name || !purpose) return;
+    const nextEntry = {
+      id: draft.id ?? createCustomBotTemplateId(),
+      name,
+      purpose,
+      watches: draft.watches.trim(),
+      does: draft.does.trim(),
+      reports: draft.reports.trim(),
+    };
+    setCustomTemplates((current) =>
+      draft.id !== null && current.some((item) => item.id === draft.id)
+        ? current.map((item) => (item.id === draft.id ? nextEntry : item))
+        : [...current, nextEntry],
+    );
+    setDraft(null);
+  };
 
   return (
     <SettingsPageContainer>
@@ -104,6 +155,195 @@ export function BotsSettings() {
             <PlusIcon className="size-3.5" />
             <T>New bot</T>
           </Button>
+        </div>
+      </SettingsSection>
+
+      <SettingsSection id="bot-templates" title={gt`Bot templates`}>
+        <p className="text-xs text-muted-foreground">
+          <T>
+            Create, edit, or delete your own bot templates. Saved templates appear when creating a
+            new bot.
+          </T>
+        </p>
+
+        {customTemplates.length > 0 ? (
+          <ul className="m-0 flex list-none flex-col gap-1 p-0">
+            {customTemplates.map((template) => (
+              <li
+                key={template.id}
+                className="flex items-center gap-3 rounded-lg border border-border px-3 py-2"
+              >
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-medium">{template.name}</p>
+                  <p className="truncate text-2xs text-muted-foreground">{template.purpose}</p>
+                </div>
+                <Button
+                  size="icon-xs"
+                  variant="ghost"
+                  aria-label={gt`Edit ${{ name: template.name }}`}
+                  onClick={() => setDraft({ ...template })}
+                >
+                  <PencilIcon className="size-3.5" />
+                </Button>
+                <Button
+                  size="icon-xs"
+                  variant="ghost"
+                  aria-label={gt`Delete ${{ name: template.name }}`}
+                  onClick={() => {
+                    setCustomTemplates((current) =>
+                      current.filter((item) => item.id !== template.id),
+                    );
+                    if (draft?.id === template.id) setDraft(null);
+                  }}
+                >
+                  <Trash2Icon className="size-3.5" />
+                </Button>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-xs text-muted-foreground">
+            <T>No custom templates yet.</T>
+          </p>
+        )}
+
+        {draft !== null ? (
+          <div className="space-y-3 rounded-lg border border-border bg-muted/20 p-3">
+            <div className="space-y-1">
+              <Label htmlFor="bot-template-name">
+                <T>Template name</T>
+              </Label>
+              <Input
+                id="bot-template-name"
+                value={draft.name}
+                placeholder={gt`e.g. Support helper`}
+                onChange={(event) =>
+                  setDraft((current) =>
+                    current ? { ...current, name: event.currentTarget.value } : null,
+                  )
+                }
+              />
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="bot-template-purpose">
+                <T>What it is for</T>
+              </Label>
+              <Input
+                id="bot-template-purpose"
+                value={draft.purpose}
+                placeholder={gt`One sentence describing this bot's role`}
+                onChange={(event) =>
+                  setDraft((current) =>
+                    current ? { ...current, purpose: event.currentTarget.value } : null,
+                  )
+                }
+              />
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="bot-template-watches">
+                <T>What I watch</T>
+              </Label>
+              <Textarea
+                id="bot-template-watches"
+                rows={2}
+                value={draft.watches}
+                onChange={(event) =>
+                  setDraft((current) =>
+                    current ? { ...current, watches: event.currentTarget.value } : null,
+                  )
+                }
+              />
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="bot-template-does">
+                <T>What I do</T>
+              </Label>
+              <Textarea
+                id="bot-template-does"
+                rows={2}
+                value={draft.does}
+                onChange={(event) =>
+                  setDraft((current) =>
+                    current ? { ...current, does: event.currentTarget.value } : null,
+                  )
+                }
+              />
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="bot-template-reports">
+                <T>How I report</T>
+              </Label>
+              <Textarea
+                id="bot-template-reports"
+                rows={2}
+                value={draft.reports}
+                onChange={(event) =>
+                  setDraft((current) =>
+                    current ? { ...current, reports: event.currentTarget.value } : null,
+                  )
+                }
+              />
+            </div>
+            <div className="flex items-center gap-2">
+              <Button
+                size="xs"
+                disabled={!draft.name.trim() || !draft.purpose.trim()}
+                onClick={saveDraft}
+              >
+                <T>Save template</T>
+              </Button>
+              <Button size="xs" variant="ghost" onClick={() => setDraft(null)}>
+                <T>Cancel</T>
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <div>
+            <Button size="xs" variant="outline" onClick={() => setDraft(EMPTY_TEMPLATE_DRAFT)}>
+              <PlusIcon className="size-3.5" />
+              <T>New template</T>
+            </Button>
+          </div>
+        )}
+
+        <div className="space-y-1 pt-2">
+          <p className="text-xs font-medium text-muted-foreground">
+            <T>Built-in templates</T>
+          </p>
+          <ul className="m-0 flex list-none flex-col gap-1 p-0">
+            {BOT_TEMPLATES.map((template) => {
+              const label = resolve(template.name);
+              const purpose = resolve(template.purpose);
+              return (
+                <li
+                  key={template.id}
+                  className="flex items-center gap-3 rounded-lg border border-border/60 px-3 py-2"
+                >
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-medium">{label}</p>
+                    <p className="truncate text-2xs text-muted-foreground">{purpose}</p>
+                  </div>
+                  <Button
+                    size="xs"
+                    variant="ghost"
+                    onClick={() =>
+                      setDraft({
+                        id: null,
+                        name: label,
+                        purpose,
+                        watches: resolve(template.watches),
+                        does: resolve(template.does),
+                        reports: resolve(template.reports),
+                      })
+                    }
+                  >
+                    <CopyIcon className="size-3.5" />
+                    <T>Customize</T>
+                  </Button>
+                </li>
+              );
+            })}
+          </ul>
         </div>
       </SettingsSection>
     </SettingsPageContainer>

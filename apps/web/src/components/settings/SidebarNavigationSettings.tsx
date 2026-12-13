@@ -12,6 +12,7 @@ import { IssueGlyph } from "../issue/issuePresentation";
 import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";
 import { Button } from "../ui/button";
 import { Menu, MenuCheckboxItem, MenuPopup, MenuTrigger } from "../ui/menu";
+import { Switch } from "../ui/switch";
 import { SettingResetButton, SettingsRow } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
 
@@ -34,6 +35,14 @@ export function SidebarNavigationSettings() {
       next.splice(index + delta, 0, entry);
       setOrder(next);
     }
+  };
+  const setEntryVisible = (
+    entry: (typeof OPTIONAL_NAVIGATION_ENTRIES)[number],
+    visible: boolean,
+  ) => {
+    setHidden((current) =>
+      visible ? current.filter((value) => value !== entry) : [...new Set([...current, entry])],
+    );
   };
   const visibleCount = OPTIONAL_NAVIGATION_ENTRIES.filter(
     (entry) => !hidden.includes(entry),
@@ -85,11 +94,7 @@ export function SidebarNavigationSettings() {
                   key={entry}
                   indicatorPlacement="end"
                   checked={!hidden.includes(entry)}
-                  onCheckedChange={(checked) =>
-                    setHidden((current) =>
-                      checked ? current.filter((value) => value !== entry) : [...current, entry],
-                    )
-                  }
+                  onCheckedChange={(checked) => setEntryVisible(entry, checked)}
                 >
                   <span className="flex items-center gap-2">
                     <Icon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
@@ -106,16 +111,30 @@ export function SidebarNavigationSettings() {
         {order.map((entry, index) => {
           const label = m(NAVIGATION_ENTRY_LABELS[entry]);
           const Icon = NAVIGATION_ENTRY_ICONS[entry];
+          const visible = !hidden.includes(entry);
           return (
-            <div key={entry} className="flex items-center gap-2 text-sm">
-              <Icon className="size-4 text-muted-foreground" />
-              <span
-                className={
-                  hidden.includes(entry) ? "flex-1 text-muted-foreground line-through" : "flex-1"
-                }
+            <div
+              key={entry}
+              className="flex items-center gap-2 rounded-md px-2 py-1 text-sm hover:bg-muted/40"
+            >
+              <button
+                type="button"
+                aria-pressed={visible}
+                className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-left"
+                onClick={() => setEntryVisible(entry, !visible)}
               >
-                {label}
-              </span>
+                <Icon className="size-4 shrink-0 text-muted-foreground" />
+                <span
+                  className={visible ? "truncate" : "truncate text-muted-foreground line-through"}
+                >
+                  {label}
+                </span>
+              </button>
+              <Switch
+                aria-label={gt`Toggle ${{ label }}`}
+                checked={visible}
+                onCheckedChange={(checked) => setEntryVisible(entry, checked)}
+              />
               <Button
                 size="xs"
                 variant="ghost"

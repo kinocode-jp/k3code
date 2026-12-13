@@ -91,7 +91,7 @@ it("collapses headed groups by default and expands them on click", async () => {
   setup([
     { id: "fallback-model", title: "Fallback model", to: "/settings/threads" },
     { id: "navigation-entries", title: "Navigation tabs", to: "/settings/general" },
-    { id: "quick-prompts", title: "Quick prompts", to: "/settings/chat" },
+    { id: "quick-prompts", title: "Quick prompts", to: "/settings/quick-prompts" },
   ]);
   await using _screen = await renderNav();
   const menu = page.getByRole("group", { name: "Quick menu" }).element();
@@ -102,7 +102,7 @@ it("collapses headed groups by default and expands them on click", async () => {
   ).toEqual([
     "fallback-model",
     "navigation-entries",
-    "quick-prompts",
+    "/settings/quick-prompts",
     "/settings/scheduled-tasks",
     "/settings/connections",
   ]);

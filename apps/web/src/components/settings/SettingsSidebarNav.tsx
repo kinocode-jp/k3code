@@ -115,6 +115,7 @@ const SETTINGS_SECTION_ICONS: Readonly<
   "/settings/voice": MicIcon,
   "/settings/appearance": PaletteIcon,
   "/settings/chat": MessageSquareTextIcon,
+  "/settings/quick-prompts": MessageSquareTextIcon,
   "/settings/diffs": FileDiffIcon,
   "/settings/projects": PanelsTopLeftIcon,
   "/settings/keybindings": KeyboardIcon,
@@ -185,7 +186,6 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
   const shortcuts = [
     { id: "fallback-model", Icon: CpuIcon, label: gt`Fallback model` },
     { id: "navigation-entries", Icon: PanelsTopLeftIcon, label: gt`Navigation tabs` },
-    { id: "quick-prompts", Icon: MessageSquareTextIcon, label: gt`Quick prompts` },
   ].flatMap(({ id, Icon, label }) => {
     const item = searchableItems.find((candidate) => candidate.id === id);
     return item ? [{ item, Icon, label }] : [];

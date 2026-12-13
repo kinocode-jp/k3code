@@ -1,5 +1,6 @@
 import {
   AuthOrchestrationOperateScope,
+  type Bot,
   type EnvironmentId,
   type ScopedThreadRef,
   type ThreadId,
@@ -16,7 +17,7 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { T, useGT, Var } from "gt-react";
-import { ChevronDownIcon, GripVerticalIcon } from "lucide-react";
+import { BotIcon, ChevronDownIcon, GripVerticalIcon } from "lucide-react";
 import {
   memo,
   useEffect,
@@ -39,6 +40,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import { readEnvironmentScope, useEnvironmentScope } from "../../state/session";
 import { ProjectFavicon } from "../ProjectFavicon";
+import { BotAvatar } from "../bots/BotAvatar";
 import {
   WorkspaceBreadcrumb,
   WorkspaceBreadcrumbItem,
@@ -60,6 +62,7 @@ interface ChatHeaderProps {
   activeThreadTitle: string;
   activeThreadLinkOrigin?: string | null | undefined;
   isServerThread: boolean;
+  activeBot?: Bot | null | undefined;
   activeProject: EnvironmentProject | null;
   parentThreadLink: { threadId: ThreadId; title: string } | null;
   onOpenThread: (threadId: ThreadId) => void;
@@ -85,6 +88,7 @@ export const ChatHeader = memo(function ChatHeader({
   activeThreadTitle,
   activeThreadLinkOrigin,
   isServerThread,
+  activeBot,
   activeProject,
   parentThreadLink,
   onOpenThread,
@@ -329,7 +333,15 @@ export const ChatHeader = memo(function ChatHeader({
                   </>
                 }
               >
-                <ProjectFavicon project={activeProject} className="size-3.5" />
+                {activeBot ? (
+                  <BotAvatar
+                    environmentId={activeThreadEnvironmentId}
+                    bot={activeBot}
+                    className="size-3.5 shrink-0"
+                  />
+                ) : (
+                  <ProjectFavicon project={activeProject} className="size-3.5" />
+                )}
                 <MiddleTruncate
                   data-slot="workspace-breadcrumb-text"
                   value={activeProjectName ?? ""}
@@ -435,6 +447,12 @@ export const ChatHeader = memo(function ChatHeader({
               <WorkspaceBreadcrumbText>{activeThreadTitle}</WorkspaceBreadcrumbText>
             </SharedTooltipTrigger>
           )}
+          {renamingTitle === null && activeBot ? (
+            <Badge variant="secondary" size="sm" className="shrink-0">
+              <BotIcon className="size-3" aria-hidden />
+              <T>Bot</T>
+            </Badge>
+          ) : null}
           {renamingTitle === null && activeThreadLinkOrigin ? (
             <SharedTooltipTrigger
               render={<Badge variant="info" size="sm" />}

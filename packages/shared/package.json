@@ -775,6 +775,10 @@
     "./turnFoldReplies": {
       "types": "./src/turnFoldReplies.ts",
       "import": "./src/turnFoldReplies.ts"
+    },
+    "./k3GuideBot": {
+      "types": "./src/k3GuideBot.ts",
+      "import": "./src/k3GuideBot.ts"
     }
   },
   "scripts": {

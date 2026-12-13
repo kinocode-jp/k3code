@@ -2,7 +2,7 @@ import { useGT, useMessages } from "gt-react-native";
 import { useAtomValue } from "@effect/atom-react";
 import { AsyncResult } from "effect/reactivity";
 import { useState } from "react";
-import { View } from "react-native";
+import { Pressable, View } from "react-native";
 import Reanimated, { ReduceMotion, useAnimatedStyle, withTiming } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
@@ -195,17 +195,35 @@ function NavigationTabRow(props: {
         lifted && "shadow-md",
       )}
     >
-      <View className="flex-1 flex-row items-center gap-3 py-3">
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{
+          disabled: !props.ready || props.isSettings,
+          selected: !props.isHidden,
+        }}
+        accessibilityLabel={
+          props.isSettings
+            ? gt`Settings is always shown`
+            : props.isHidden
+              ? gt`Show ${{ tab: props.label }}`
+              : gt`Hide ${{ tab: props.label }}`
+        }
+        disabled={!props.ready || props.isSettings}
+        onPress={props.onToggleVisibility}
+        className="flex-1 flex-row items-center gap-3 py-3 active:opacity-70"
+      >
         <SymbolView
           name={BOTTOM_BAR_TAB_ICONS[props.tab]}
           size={22}
-          tintColorClassName="accent-icon"
+          tintColorClassName={props.isHidden ? "accent-foreground-muted" : "accent-icon"}
         />
         <View className="flex-1">
-          <Text>{props.label}</Text>
+          <Text className={props.isHidden ? "text-foreground-muted" : undefined}>
+            {props.label}
+          </Text>
           <Text className="text-xs text-foreground-muted">{props.statusText}</Text>
         </View>
-      </View>
+      </Pressable>
       <IconButton
         icon={props.isHidden ? "eye.slash" : "eye"}
         accessibilityLabel={

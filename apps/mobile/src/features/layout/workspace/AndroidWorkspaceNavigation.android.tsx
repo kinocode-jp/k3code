@@ -231,6 +231,7 @@ export function AndroidWorkspaceNavigation(props: {
             scrollEnabled={scrollable}
             bounces={false}
             overScrollMode="never"
+            keyboardShouldPersistTaps="handled"
             contentContainerStyle={{
               paddingHorizontal: pillPadding,
               alignItems: "center",
@@ -251,11 +252,25 @@ export function AndroidWorkspaceNavigation(props: {
                     width: itemWidth,
                     height: itemHeight,
                     borderRadius: itemHeight / 2,
+                    overflow: "hidden",
                     alignItems: "center",
                     justifyContent: "center",
-                    backgroundColor: isSelected ? indicatorColor : "transparent",
                   }}
                 >
+                  {isSelected ? (
+                    <View
+                      pointerEvents="none"
+                      style={{
+                        position: "absolute",
+                        top: 0,
+                        right: 0,
+                        bottom: 0,
+                        left: 0,
+                        borderRadius: itemHeight / 2,
+                        backgroundColor: indicatorColor,
+                      }}
+                    />
+                  ) : null}
                   <SymbolView
                     name={BOTTOM_BAR_TAB_ICONS[tab]}
                     size={22}
@@ -282,6 +297,7 @@ export function AndroidWorkspaceNavigation(props: {
         scrollEnabled={scrollable}
         bounces={false}
         overScrollMode="never"
+        keyboardShouldPersistTaps="handled"
         style={{ height: dockHeight }}
         contentContainerStyle={{ alignItems: "center" }}
       >
@@ -309,11 +325,25 @@ export function AndroidWorkspaceNavigation(props: {
                   width: 64,
                   height: 32,
                   borderRadius: 16,
+                  overflow: "hidden",
                   alignItems: "center",
                   justifyContent: "center",
-                  backgroundColor: isSelected ? indicatorColor : "transparent",
                 }}
               >
+                {isSelected ? (
+                  <View
+                    pointerEvents="none"
+                    style={{
+                      position: "absolute",
+                      top: 0,
+                      right: 0,
+                      bottom: 0,
+                      left: 0,
+                      borderRadius: 16,
+                      backgroundColor: indicatorColor,
+                    }}
+                  />
+                ) : null}
                 <SymbolView
                   name={BOTTOM_BAR_TAB_ICONS[tab]}
                   size={22}

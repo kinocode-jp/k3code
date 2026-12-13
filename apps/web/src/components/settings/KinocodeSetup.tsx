@@ -1,16 +1,20 @@
 import { useAtomValue } from "@effect/atom-react";
+import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import {
   AuthProvidersManageScope,
   AuthOrchestrationOperateScope,
+  BOT_SOUL_PATH,
   type EnvironmentId,
   ProviderDriverKind,
   ProviderInstanceId,
   isManagedDriverAllowed,
 } from "@t3tools/contracts";
+import { K3_GUIDE_BOT_NAME, isUneditedSeedSoul, k3GuideBotSoul } from "@t3tools/shared/k3GuideBot";
 import { Link } from "@tanstack/react-router";
-import { T, useGT } from "gt-react";
+import { T, useGT, useLocale } from "gt-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { completeOnboarding } from "~/onboarding/firstRun";
+import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { useEnvironmentQuery } from "~/state/query";
 import { serverEnvironment } from "~/state/server";
 import { useEnvironmentScope } from "~/state/session";
@@ -20,7 +24,7 @@ import { toastManager } from "../ui/toast";
 import { API_SERVICES, readApiService } from "./apiServices";
 
 const service = API_SERVICES.find((entry) => entry.id === "kinocode")!;
-const guideName = "K3";
+const guideName = K3_GUIDE_BOT_NAME;
 
 interface Props {
   readonly environmentId: EnvironmentId;
@@ -87,6 +91,7 @@ function SetupRun({
   readonly instanceId: ProviderInstanceId;
 }) {
   const gt = useGT();
+  const locale = useLocale();
   const providers = useAtomValue(serverEnvironment.providersValueAtom(environmentId));
   const provider = providers?.find((p) => p.instanceId === instanceId);
   const model =
@@ -107,32 +112,56 @@ function SetupRun({
     started.current = true;
     setSaving(true);
     const purpose = gt`Ask me about K3 Code settings, importing from T3 Code, choosing a provider, or connecting your phone.`;
+    const guideSoul = k3GuideBotSoul({ name: guideName, purpose, locale });
     try {
+      const existingBot = guide ?? previousGuide;
       const bot =
-        guide ??
-        previousGuide ??
+        existingBot ??
         (await actions.createWithoutOpening({
           name: guideName,
           purpose,
+          soul: guideSoul,
           modelSelection: { instanceId, model },
           runtimeMode: "approval-required",
           folders: [],
         }));
       if (!bot) {
         setError(gt`Could not create the bot`);
+        setSaving(false);
         return;
       }
       if (bot === previousGuide && !(await actions.update(bot, { name: guideName }))) {
         setError(gt`Could not finish setup`);
+        setSaving(false);
         return;
+      }
+      // Upgrade an unedited default SOUL.md on an existing K3 bot without touching user edits.
+      if (existingBot !== undefined) {
+        const readResult = await runAtomCommand(
+          appAtomRegistry,
+          serverEnvironment.readBotFile,
+          { environmentId, input: { id: bot.id, path: BOT_SOUL_PATH } },
+          { label: "Read K3 guide soul", reportFailure: false },
+        );
+        if (
+          readResult._tag === "Success" &&
+          (!readResult.value.exists || isUneditedSeedSoul(readResult.value.contents))
+        ) {
+          await runAtomCommand(
+            appAtomRegistry,
+            serverEnvironment.writeBotFile,
+            { environmentId, input: { id: bot.id, path: BOT_SOUL_PATH, contents: guideSoul } },
+            { label: "Upgrade K3 guide soul", reportFailure: false },
+          );
+        }
       }
       if (welcome) await completeOnboarding();
       actions.openThread(bot.homeThreadId);
       toastManager.add({ type: "success", title: guideName, description: purpose, timeout: 0 });
+      setSaving(false);
       onDismiss();
     } catch {
       setError(gt`Could not finish setup`);
-    } finally {
       setSaving(false);
     }
   });

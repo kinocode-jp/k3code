@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { AsyncResult } from "effect/reactivity";
 import { type StaticScreenProps, useNavigation, usePreventRemove } from "@react-navigation/native";
 import {
   type BotId,
@@ -9,7 +10,7 @@ import {
   type RuntimeMode,
 } from "@t3tools/contracts";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
-import { useGT, useMessages } from "gt-react-native";
+import { useGT, useLocale, useMessages } from "gt-react-native";
 import { useMemo, useRef, useState } from "react";
 import { View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -21,6 +22,7 @@ import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScroll
 import { buildModelOptions, groupByProvider } from "../../lib/modelOptions";
 import { resolveProviderOptionDescriptors } from "../../lib/providerOptions";
 import { useEnvironmentServerConfig, useProjects } from "../../state/entities";
+import { mobilePreferencesAtom } from "../../state/preferences";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { FormField, PickerRow, SelectRow } from "../settings/components/SettingsFormRows";
@@ -36,7 +38,7 @@ import {
   updateBotDraft,
   type BotDraft,
 } from "./bot-draft-state";
-import { BOT_TEMPLATES, templateSoul } from "./botTemplates";
+import { BOT_TEMPLATES, templateSoul, type BotTemplate } from "./botTemplates";
 import { useBot, useEnvironmentBots } from "./useBots";
 import { useBotActions } from "./useBotActions";
 
@@ -118,12 +120,25 @@ function BotForm(props: {
   const { title, draft, hasChanges } = props;
   const { environmentId } = draft;
   const gt = useGT();
+  const locale = useLocale();
   const resolve = useMessages();
   const insets = useSafeAreaInsets();
   const navigation = useNavigation();
   const actions = useBotActions(environmentId);
   const { bots } = useEnvironmentBots(environmentId);
   const projects = useProjects();
+  const preferencesResult = useAtomValue(mobilePreferencesAtom);
+  const customTemplates = AsyncResult.isSuccess(preferencesResult)
+    ? (preferencesResult.value.customBotTemplates ?? [])
+    : [];
+  const allTemplates: ReadonlyArray<BotTemplate> = [
+    ...customTemplates.map((entry) => ({ ...entry, isCustom: true as const })),
+    ...BOT_TEMPLATES,
+  ];
+  const templateLabel = (candidate: BotTemplate) =>
+    candidate.isCustom ? candidate.name : resolve(candidate.name);
+  const templatePurpose = (candidate: BotTemplate) =>
+    candidate.isCustom ? candidate.purpose : resolve(candidate.purpose);
   const { config, bot, settingsProject, model, runtimeMode } = useBotDraftDefaults(
     environmentId,
     draft,
@@ -190,7 +205,7 @@ function BotForm(props: {
   const submit = async () => {
     if (!ready || saving || model === null) return;
     setSaving(true);
-    const template = BOT_TEMPLATES.find((candidate) => candidate.id === draft.templateId);
+    const template = allTemplates.find((candidate) => candidate.id === draft.templateId);
     const purpose = trimmedPurpose.length === 0 ? null : trimmedPurpose;
     const result =
       bot !== null
@@ -214,7 +229,9 @@ function BotForm(props: {
               runtimeMode,
               ...(template === undefined
                 ? {}
-                : { soul: templateSoul(template, { name: trimmedName, purpose }, resolve) }),
+                : {
+                    soul: templateSoul(template, { name: trimmedName, purpose }, resolve, locale),
+                  }),
               folders:
                 workProject === null
                   ? []
@@ -248,31 +265,27 @@ function BotForm(props: {
           >
             <SelectRow
               label={gt`Start from`}
-              value={
-                BOT_TEMPLATES.find((template) => template.id === draft.templateId) === undefined
-                  ? gt`A blank bot`
-                  : resolve(
-                      BOT_TEMPLATES.find((template) => template.id === draft.templateId)?.name ??
-                        "",
-                    )
-              }
+              value={(() => {
+                const selected = allTemplates.find((template) => template.id === draft.templateId);
+                return selected === undefined ? gt`Create new` : templateLabel(selected);
+              })()}
               actions={[
-                { id: BLANK, title: gt`A blank bot` },
-                ...BOT_TEMPLATES.map((template) => ({
+                { id: BLANK, title: gt`Create new` },
+                ...allTemplates.map((template) => ({
                   id: template.id,
-                  title: resolve(template.name),
+                  title: templateLabel(template),
                 })),
               ]}
               onSelect={(id) => {
-                const template = BOT_TEMPLATES.find((candidate) => candidate.id === id);
+                const template = allTemplates.find((candidate) => candidate.id === id);
                 updateBotDraft((current) =>
                   template === undefined
                     ? { ...current, templateId: null }
                     : {
                         ...current,
                         templateId: template.id,
-                        name: resolve(template.name),
-                        purpose: resolve(template.purpose),
+                        name: templateLabel(template),
+                        purpose: templatePurpose(template),
                       },
                 );
               }}
