@@ -227,6 +227,7 @@ jobs:
           name: desktop-launch-check
           path: ${{ runner.temp }}/desktop-launch-check
           if-no-files-found: ignore
+          retention-days: 3
 
       # Browser tests run source modules; this boots the production chunk graph. The
       # desktop build above already produced apps/web/dist, and the client waits about

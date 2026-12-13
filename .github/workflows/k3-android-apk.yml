@@ -136,7 +136,7 @@ jobs:
           name: android-apk-${{ steps.meta.outputs.version }}
           path: K3-Code-${{ steps.meta.outputs.version }}-android.apk
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 3
 
       - name: Attach APK to GitHub Release
         env:

@@ -44,7 +44,7 @@ MSIX 形式で提出すると Microsoft 側で自動再署名されるため、*
 1. GitHub の **Actions → K3 Code Windows Store (MSIX) → Run workflow** を実行します。
    - `version`: 例 `0.2.10`（空欄なら最新安定タグを自動採用）
    - `require_store_identity`: 本番提出時は `true`（テストビルドだけ先に試したい場合は `false`）
-2. 完了後、Artifacts から `k3code-windows-store-<version>-x64`（`K3-Code-<version>-x64.appx`）をダウンロードします。
+2. 完了後、Artifacts（保管期限 3 日間）から `k3code-windows-store-<version>-x64`（`K3-Code-<version>-x64.appx`）をダウンロードします。期限を過ぎた場合は本ワークフローを再実行して再生成できます。
 
 > **技術仕様**:
 >
