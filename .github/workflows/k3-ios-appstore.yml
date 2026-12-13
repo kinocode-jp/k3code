@@ -119,6 +119,7 @@ jobs:
           DIST_CERT_PASSWORD: ${{ secrets.K3CODE_IOS_DIST_CERT_PASSWORD }}
           APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
           APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
         run: |
           set -euo pipefail
           keychain_path="$RUNNER_TEMP/app-signing.keychain-db"
@@ -132,6 +133,7 @@ jobs:
           security import "$cert_path" -P "$DIST_CERT_PASSWORD" -A -t cert -f pkcs12 -k "$keychain_path"
           security set-key-partition-list -S apple-tool:,apple: -k "$keychain_pass" "$keychain_path"
           security list-keychain -d user -s "$keychain_path" $(security list-keychains -d user | tr -d '"')
+          security find-identity -v -p codesigning "$keychain_path" | grep -q "Apple Distribution"
 
           api_key_dir="$HOME/.appstoreconnect/private_keys"
           api_key_path="$api_key_dir/AuthKey_${APPLE_API_KEY_ID}.p8"
@@ -143,6 +145,102 @@ jobs:
           fi
           chmod 600 "$api_key_path"
           echo "ASC_API_KEY_PATH=${api_key_path}" >> "$GITHUB_ENV"
+
+          ASC_API_KEY_PATH="$api_key_path" node -e '
+            const fs = require("fs");
+            const path = require("path");
+            const crypto = require("crypto");
+            const { execFileSync } = require("child_process");
+
+            const apiKey = fs.readFileSync(process.env.ASC_API_KEY_PATH, "utf8");
+            const keyId = process.env.APPLE_API_KEY_ID;
+            const issuerId = process.env.APPLE_API_ISSUER;
+            const teamId = process.env.APPLE_TEAM_ID;
+            const header = Buffer.from(JSON.stringify({ alg: "ES256", kid: keyId, typ: "JWT" })).toString("base64url");
+            const now = Math.floor(Date.now() / 1000);
+            const payload = Buffer.from(JSON.stringify({
+              iss: issuerId,
+              iat: now - 30,
+              exp: now + 600,
+              aud: "appstoreconnect-v1"
+            })).toString("base64url");
+            const signingInput = `${header}.${payload}`;
+            const sig = crypto.sign("sha256", Buffer.from(signingInput), { key: apiKey, dsaEncoding: "ieee-p1363" }).toString("base64url");
+            const jwt = `${signingInput}.${sig}`;
+
+            const requiredBundleIds = [
+              "jp.kinocode.k3code",
+              "jp.kinocode.k3code.sharing",
+              "jp.kinocode.k3code.widgets",
+              "jp.kinocode.k3code.k3relay-notifications",
+            ];
+            const profileDirs = [
+              path.join(process.env.HOME, "Library/MobileDevice/Provisioning Profiles"),
+              path.join(process.env.HOME, "Library/Developer/Xcode/UserData/Provisioning Profiles"),
+            ];
+            for (const dir of profileDirs) fs.mkdirSync(dir, { recursive: true });
+
+            (async () => {
+              const res = await fetch("https://api.appstoreconnect.apple.com/v1/profiles?filter[profileType]=IOS_APP_STORE&filter[profileState]=ACTIVE&limit=100", {
+                headers: { Authorization: `Bearer ${jwt}` }
+              });
+              const data = await res.json();
+              if (!res.ok) {
+                console.error("Failed to fetch App Store provisioning profiles:", res.status, JSON.stringify(data));
+                process.exit(1);
+              }
+              const matched = {};
+              for (const item of data.data || []) {
+                const raw = Buffer.from(item.attributes.profileContent, "base64");
+                const xml = execFileSync("security", ["cms", "-D"], { input: raw });
+                const jsonStr = execFileSync("plutil", ["-convert", "json", "-o", "-", "-"], { input: xml, encoding: "utf8" });
+                const plist = JSON.parse(jsonStr);
+                const appId = plist.Entitlements?.["application-identifier"] || "";
+                const bundleId = appId.startsWith(`${teamId}.`) ? appId.slice(teamId.length + 1) : "";
+                if (!requiredBundleIds.includes(bundleId)) continue;
+                const uuid = item.attributes.uuid;
+                for (const dir of profileDirs) {
+                  fs.writeFileSync(path.join(dir, `${uuid}.mobileprovision`), raw);
+                }
+                if (!matched[bundleId]) {
+                  matched[bundleId] = { uuid, name: item.attributes.name };
+                }
+                console.log(`Installed App Store profile: ${bundleId} -> ${item.attributes.name} (${uuid})`);
+              }
+              const missing = requiredBundleIds.filter((id) => !matched[id]);
+              if (missing.length > 0) {
+                console.error("Missing active IOS_APP_STORE provisioning profiles for:", missing.join(", "));
+                process.exit(1);
+              }
+              const entries = requiredBundleIds
+                .map((id) => `    <key>${id}</key>\n    <string>${matched[id].uuid}</string>`)
+                .join("\n");
+              const exportPlist = [
+                "<?xml version=\"1.0\" encoding=\"UTF-8\"?>",
+                "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">",
+                "<plist version=\"1.0\">",
+                "<dict>",
+                "  <key>method</key>",
+                "  <string>app-store-connect</string>",
+                "  <key>teamID</key>",
+                `  <string>${teamId}</string>`,
+                "  <key>signingStyle</key>",
+                "  <string>manual</string>",
+                "  <key>signingCertificate</key>",
+                "  <string>Apple Distribution</string>",
+                "  <key>uploadSymbols</key>",
+                "  <true/>",
+                "  <key>provisioningProfiles</key>",
+                "  <dict>",
+                entries,
+                "  </dict>",
+                "</dict>",
+                "</plist>",
+                "",
+              ].join("\n");
+              fs.writeFileSync(path.join(process.env.RUNNER_TEMP, "ExportOptions.plist"), exportPlist);
+            })();
+          '
 
       - name: Prebuild iOS project
         if: steps.signing_check.outputs.ready == 'true'
@@ -170,23 +268,7 @@ jobs:
           archive_path="$RUNNER_TEMP/K3Code.xcarchive"
           export_dir="$RUNNER_TEMP/export"
           export_plist="$RUNNER_TEMP/ExportOptions.plist"
-
-          cat > "$export_plist" <<EOF
-          <?xml version="1.0" encoding="UTF-8"?>
-          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-          <plist version="1.0">
-          <dict>
-            <key>method</key>
-            <string>app-store-connect</string>
-            <key>teamID</key>
-            <string>${APPLE_TEAM_ID}</string>
-            <key>signingStyle</key>
-            <string>automatic</string>
-            <key>uploadSymbols</key>
-            <true/>
-          </dict>
-          </plist>
-          EOF
+          test -s "$export_plist"
 
           xcodebuild archive \
             -workspace "$workspace" \
@@ -204,11 +286,7 @@ jobs:
           xcodebuild -exportArchive \
             -archivePath "$archive_path" \
             -exportPath "$export_dir" \
-            -exportOptionsPlist "$export_plist" \
-            -allowProvisioningUpdates \
-            -authenticationKeyPath "$ASC_API_KEY_PATH" \
-            -authenticationKeyID "$APPLE_API_KEY_ID" \
-            -authenticationKeyIssuerID "$APPLE_API_ISSUER"
+            -exportOptionsPlist "$export_plist"
 
           ipa="$(ls "$export_dir"/*.ipa | head -n 1)"
           out="$GITHUB_WORKSPACE/K3-Code-${K3CODE_MOBILE_VERSION}-ios.ipa"
@@ -240,4 +318,5 @@ jobs:
       - name: Cleanup signing credentials
         if: always()
         run: |
-          rm -f "$RUNNER_TEMP/ios-dist.p12" "$RUNNER_TEMP/app-signing.keychain-db" "$HOME/.appstoreconnect/private_keys"/AuthKey_*.p8 || true
+          rm -f "$RUNNER_TEMP/ios-dist.p12" "$RUNNER_TEMP/app-signing.keychain-db" "$RUNNER_TEMP/ExportOptions.plist" "$HOME/.appstoreconnect/private_keys"/AuthKey_*.p8 || true
+          rm -f "$HOME/Library/MobileDevice/Provisioning Profiles"/*.mobileprovision "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"/*.mobileprovision || true
