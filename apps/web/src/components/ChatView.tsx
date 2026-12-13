@@ -3453,12 +3453,6 @@ export default function ChatView(props: ChatViewProps) {
       lastIdleEscapeRef.current = null;
       return true;
     }
-    if (canInterruptRunningThread) {
-      lastIdleEscapeRef.current = null;
-      void onInterruptStable();
-      focusComposerStable();
-      return true;
-    }
     if (
       !supportsConversationRollback ||
       phase === "running" ||

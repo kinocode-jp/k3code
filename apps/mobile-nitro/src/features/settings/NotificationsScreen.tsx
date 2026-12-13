@@ -4,6 +4,7 @@ import { msg } from "gt-i18n";
 import { useEffect, useRef, useState } from "react";
 import { Platform } from "nitro-ui-core";
 
+import { CLOUD_AUTH_ENABLED } from "../../cloud/config.ts";
 import { m as mNow, useMessages } from "../../i18n/messages.ts";
 import { onAppStateChange } from "../../platform/deviceSignals.ts";
 import { t3Platform } from "../../platform/native.ts";
@@ -82,6 +83,7 @@ export function NotificationsScreen() {
   }, []);
 
   const promptSignInForLiveActivities = async () => {
+    if (!CLOUD_AUTH_ENABLED) return;
     const choice = await showAlert(
       mNow(msg`Sign in to ${{ product: "T3 Connect" }}`),
       mNow(
@@ -94,6 +96,7 @@ export function NotificationsScreen() {
 
   const enableNotifications = async () => {
     if (!isSignedIn) {
+      if (!CLOUD_AUTH_ENABLED) return;
       const choice = await showAlert(
         mNow(msg`Sign in to ${{ product: "T3 Connect" }}`),
         mNow(

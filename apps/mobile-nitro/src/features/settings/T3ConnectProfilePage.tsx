@@ -19,6 +19,7 @@ import { msg } from "gt-i18n";
 import { type ReactNode, useRef, useState } from "react";
 import { renderRoot, Text, View, ViewController } from "nitro-ui-renderer";
 
+import { CLOUD_AUTH_ENABLED } from "../../cloud/config.ts";
 import { m as mNow, type MessageResolver, useMessages } from "../../i18n/messages.ts";
 import { copyText } from "../../platform/native.ts";
 import { relativeTime } from "../home/threadRowStatus.ts";
@@ -468,6 +469,7 @@ let connectPage: ViewController | undefined;
 
 /** Opens apps/mobile's T3 Account sheet. The T3 Connect page's React root is made once and reused. */
 export function openAccount(): void {
+  if (!CLOUD_AUTH_ENABLED) return;
   if (connectPage === undefined) {
     connectPage = new ViewController();
     renderRoot(

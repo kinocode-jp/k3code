@@ -23,6 +23,7 @@ import {
   useSplitRole,
 } from "../../navigation/splitView.ts";
 import type { SettingsRoutes } from "../../routes.ts";
+import { CLOUD_AUTH_ENABLED } from "../../cloud/config.ts";
 import { cloudAccountAtom, cloudAccountLoadedAtom } from "../../state/cloud.ts";
 import { environmentCatalog } from "../../state/environments.ts";
 import { preferencesAtom } from "../../state/preferences.ts";
@@ -289,21 +290,25 @@ function settingsSections(input: {
           ],
           open: openPage("Providers"),
         },
-        {
-          id: "account",
-          icon: "person.crop.circle",
-          title: m(msg("T3 Account")),
-          detail: input.accountLabel,
-          disabled: !input.accountLoaded,
-          terms: [
-            msg({ context: "settings search keyword" })`sign in`,
-            msg({ context: "settings search keyword" })`sign out`,
-            msg({ context: "settings search keyword" })`login`,
-            "clerk",
-            msg({ context: "settings search keyword" })`connect`,
-          ],
-          open: () => openAccount(),
-        },
+        ...(CLOUD_AUTH_ENABLED
+          ? [
+              {
+                id: "account" as const,
+                icon: "person.crop.circle" as const,
+                title: m(msg("T3 Account")),
+                detail: input.accountLabel,
+                disabled: !input.accountLoaded,
+                terms: [
+                  msg({ context: "settings search keyword" })`sign in`,
+                  msg({ context: "settings search keyword" })`sign out`,
+                  msg({ context: "settings search keyword" })`login`,
+                  "clerk",
+                  msg({ context: "settings search keyword" })`connect`,
+                ],
+                open: () => openAccount(),
+              },
+            ]
+          : []),
       ],
     },
     ...overflowSection,
