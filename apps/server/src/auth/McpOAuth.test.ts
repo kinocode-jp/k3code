@@ -31,6 +31,7 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
 import * as EnvironmentAuth from "./EnvironmentAuth.ts";
 import * as McpOAuth from "./McpOAuth.ts";
+import { negotiateMcpHtmlLocale, renderErrorPage } from "./mcpOAuthHtml.ts";
 import * as McpOAuthHttp from "./mcpOAuthHttp.ts";
 import { markRelayMcpIngressRequest } from "./transportSecurity.ts";
 import * as ServerSecretStore from "./ServerSecretStore.ts";
@@ -236,6 +237,7 @@ it.effect("derives discovery metadata from the origin the client reached", () =>
       expect(yield* json<unknown>(resource)).toMatchObject({
         resource: `${ORIGIN}/mcp`,
         authorization_servers: [ORIGIN],
+        resource_name: "k3",
       });
       const server = yield* json<unknown>(
         yield* handler(at("/.well-known/oauth-authorization-server")),
@@ -247,6 +249,11 @@ it.effect("derives discovery metadata from the origin the client reached", () =>
         registration_endpoint: `${ORIGIN}/oauth/mcp/register`,
         revocation_endpoint: `${ORIGIN}/oauth/mcp/revoke`,
         code_challenge_methods_supported: ["S256"],
+        token_endpoint_auth_methods_supported: [
+          "none",
+          "client_secret_post",
+          "client_secret_basic",
+        ],
       });
     }),
   ),
@@ -473,7 +480,7 @@ it.live("signs in with a pairing code and issues a token only /mcp accepts", () 
   ),
 );
 
-it.live("signs in a hosted agent with an https callback that asked for a client secret", () =>
+it.live("signs in a hosted agent with an https callback that asked for client_secret_post", () =>
   withRoutes((handler, auth) =>
     Effect.gen(function* () {
       const callbackUrl = "https://bot.example/oauth/callback";
@@ -491,9 +498,13 @@ it.live("signs in a hosted agent with an https callback that asked for a client 
       expect(registered.status).toBe(201);
       const client = (yield* json<unknown>(registered)) as {
         client_id: string;
+        client_secret?: string;
+        client_secret_expires_at?: number;
         token_endpoint_auth_method: string;
       };
-      expect(client.token_endpoint_auth_method).toBe("none");
+      expect(client.token_endpoint_auth_method).toBe("client_secret_post");
+      expect(client.client_secret).toEqual(expect.any(String));
+      expect(client.client_secret_expires_at).toBe(0);
 
       const params = authorizeParams(client.client_id, callbackUrl);
       const details = yield* handler(postJson("/oauth/mcp/approval", params)).pipe(
@@ -509,16 +520,33 @@ it.live("signs in a hosted agent with an https callback that asked for a client 
       });
       const callback = new URL(approved.redirectTo!);
       expect(`${callback.origin}${callback.pathname}`).toBe(callbackUrl);
+      const code = callback.searchParams.get("code")!;
+
+      const badSecret = yield* handler(
+        at(
+          "/oauth/mcp/token",
+          form({
+            grant_type: "authorization_code",
+            code,
+            redirect_uri: callbackUrl,
+            client_id: client.client_id,
+            client_secret: "wrong",
+            code_verifier: verifier,
+          }),
+        ),
+      );
+      expect(badSecret.status).toBe(400);
+      expect(yield* json<unknown>(badSecret)).toMatchObject({ error: "invalid_client" });
 
       const tokenResponse = yield* handler(
         at(
           "/oauth/mcp/token",
           form({
             grant_type: "authorization_code",
-            code: callback.searchParams.get("code")!,
+            code,
             redirect_uri: callbackUrl,
             client_id: client.client_id,
-            client_secret: "unused",
+            client_secret: client.client_secret!,
             code_verifier: verifier,
           }),
         ),
@@ -531,6 +559,87 @@ it.live("signs in a hosted agent with an https callback that asked for a client 
         ),
       );
       expect(signedIn).toMatchObject({ label: "Hosted bot", access: "approval-required" });
+    }),
+  ),
+);
+
+it.live("authenticates confidential DCR clients registered with client_secret_basic", () =>
+  withRoutes((handler, auth) =>
+    Effect.gen(function* () {
+      const callbackUrl = "https://oauth-redirect.googleusercontent.com/r/project";
+      const registered = yield* handler(
+        at("/oauth/mcp/register", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: encodeJson({
+            client_name: "Gemini",
+            redirect_uris: [callbackUrl],
+            token_endpoint_auth_method: "client_secret_basic",
+          }),
+        }),
+      );
+      expect(registered.status).toBe(201);
+      const client = (yield* json<unknown>(registered)) as {
+        client_id: string;
+        client_secret?: string;
+        token_endpoint_auth_method: string;
+      };
+      expect(client.token_endpoint_auth_method).toBe("client_secret_basic");
+      expect(client.client_secret).toEqual(expect.any(String));
+
+      const params = authorizeParams(client.client_id, callbackUrl);
+      const pairing = yield* auth.issuePairingCredential();
+      const approved = yield* decide(handler, params, {
+        _tag: "pairing-code",
+        access: "auto",
+        code: pairing.credential,
+      });
+      const code = new URL(approved.redirectTo!).searchParams.get("code")!;
+
+      const wrongAuth = yield* handler(
+        at("/oauth/mcp/token", {
+          method: "POST",
+          headers: {
+            "content-type": "application/x-www-form-urlencoded",
+            authorization: `Basic ${Buffer.from(`${client.client_id}:wrong`).toString("base64")}`,
+          },
+          body: new URLSearchParams({
+            grant_type: "authorization_code",
+            code,
+            redirect_uri: callbackUrl,
+            code_verifier: verifier,
+          }).toString(),
+        }),
+      );
+      expect(wrongAuth.status).toBe(400);
+      expect(yield* json<unknown>(wrongAuth)).toMatchObject({ error: "invalid_client" });
+
+      const basicAuth = yield* handler(
+        at("/oauth/mcp/token", {
+          method: "POST",
+          headers: {
+            "content-type": "application/x-www-form-urlencoded",
+            authorization: `Basic ${Buffer.from(
+              `${encodeURIComponent(client.client_id)}:${encodeURIComponent(client.client_secret!)}`,
+            ).toString("base64")}`,
+          },
+          body: new URLSearchParams({
+            grant_type: "authorization_code",
+            code,
+            redirect_uri: callbackUrl,
+            code_verifier: verifier,
+            resource: `${ORIGIN}/mcp`,
+          }).toString(),
+        }),
+      );
+      expect(basicAuth.status).toBe(200);
+      const token = (yield* json<unknown>(basicAuth)) as { access_token: string };
+      const signedIn = yield* auth.authenticateMcpClient(
+        HttpServerRequest.fromWeb(
+          at("/mcp", { headers: { authorization: `Bearer ${token.access_token}` } }),
+        ),
+      );
+      expect(signedIn).toMatchObject({ label: "Gemini", access: "auto" });
     }),
   ),
 );
@@ -997,7 +1106,7 @@ it.effect("filters consent page levels and refuses decisions above managed maxRu
         expect(consentPage.status).toBe(200);
         const html = yield* Effect.promise(() => consentPage.text());
         expect(html).toContain('value="read-only"');
-        expect(html).toContain('value="approval-required"');
+        expect(html).toContain('<option value="approval-required" selected>');
         expect(html).not.toContain('value="full-access"');
 
         const pairing = yield* auth.issuePairingCredential({
@@ -1038,7 +1147,7 @@ it.live("renders accurate ACCESS_LABELS and resolves level-bound codes on /oauth
         expect(page.status).toBe(200);
         const html = yield* Effect.promise(() => page.text());
         expect(html).toContain('<option value="auto">Auto</option>');
-        expect(html).toContain('<option value="full-access">Full access</option>');
+        expect(html).toContain('<option value="full-access" selected>Full access</option>');
         expect(html).not.toContain("Full access (Auto)");
 
         const autoCode = yield* auth.issuePairingCredential({
@@ -1064,3 +1173,287 @@ it.live("renders accurate ACCESS_LABELS and resolves level-bound codes on /oauth
     notLinked,
   ),
 );
+
+it.live("localizes /oauth/mcp/consent and errors from Accept-Language", () =>
+  withRoutes(
+    (handler) =>
+      Effect.gen(function* () {
+        const clientId = yield* registeredClientId(handler);
+        const ingressParams = {
+          ...authorizeParams(clientId),
+          resource: "https://relay.example/m/abc/mcp",
+        };
+        const jaPage = yield* handler(
+          mcpAt(`/oauth/mcp/consent?${new URLSearchParams(ingressParams).toString()}`, {
+            headers: { "accept-language": "ja,en-US;q=0.9,en;q=0.8" },
+          }),
+        );
+        expect(jaPage.status).toBe(200);
+        const jaHtml = yield* Effect.promise(() => jaPage.text());
+        expect(jaHtml).toContain('<html lang="ja">');
+        expect(jaHtml).toContain('<option value="full-access" selected>フルアクセス</option>');
+        expect(jaHtml).toContain('<option value="read-only">読み取り専用</option>');
+        expect(jaHtml).toContain('<option value="auto">自動</option>');
+        expect(jaHtml).toContain(">拒否</button>");
+        expect(jaHtml).toContain(">許可</button>");
+
+        const missingCode = yield* handler(
+          mcpAt("/oauth/mcp/consent", {
+            method: "POST",
+            headers: {
+              "content-type": "application/x-www-form-urlencoded",
+              "accept-language": "ja",
+            },
+            body: new URLSearchParams({
+              ...ingressParams,
+              access: "read-only",
+              code: "",
+              decision: "approve",
+            }).toString(),
+          }),
+        );
+        expect(missingCode.status).toBe(400);
+        const errHtml = yield* Effect.promise(() => missingCode.text());
+        expect(errHtml).toContain("K3 Code の承認コードを入力してください。");
+        expect(missingCode.headers.get("vary")).toContain("accept-language");
+      }),
+    notLinked,
+  ),
+);
+
+it.live(
+  "rotates confidential client_id/client_secret per registration, enforces auth methods cleanly, and fails closed on invalid consent access",
+  () =>
+    withRoutes(
+      (handler, auth) =>
+        Effect.gen(function* () {
+          const callbackUrl = "https://bot.example/oauth/callback";
+          const registerConfidential = (authMethod: "client_secret_post" | "client_secret_basic") =>
+            handler(
+              at("/oauth/mcp/register", {
+                method: "POST",
+                headers: { "content-type": "application/json" },
+                body: encodeJson({
+                  client_name: "Hosted bot",
+                  redirect_uris: [callbackUrl],
+                  token_endpoint_auth_method: authMethod,
+                }),
+              }),
+            ).pipe(
+              Effect.flatMap(
+                json<{
+                  client_id: string;
+                  client_secret: string;
+                  token_endpoint_auth_method: string;
+                }>,
+              ),
+            );
+
+          // Two registrations with identical metadata must produce distinct credentials (no secret oracle).
+          const postA = yield* registerConfidential("client_secret_post");
+          const postB = yield* registerConfidential("client_secret_post");
+          expect(postA.client_id).not.toBe(postB.client_id);
+          expect(postA.client_secret).not.toBe(postB.client_secret);
+
+          const basicClient = yield* registerConfidential("client_secret_basic");
+          const publicClientId = yield* registeredClientId(handler);
+
+          const issueCodeFor = (clientId: string, redirect = callbackUrl) =>
+            Effect.gen(function* () {
+              const approved = yield* decide(handler, authorizeParams(clientId, redirect), {
+                _tag: "pairing-code",
+                access: "auto",
+                code: (yield* auth.issuePairingCredential()).credential,
+              });
+              return new URL(approved.redirectTo!).searchParams.get("code")!;
+            });
+
+          const basicAuthHeader = (id: string, secret: string) =>
+            `Basic ${Buffer.from(`${encodeURIComponent(id)}:${encodeURIComponent(secret)}`).toString("base64")}`;
+
+          // Cross-method: client_secret_post cannot use Basic auth.
+          const postCode = yield* issueCodeFor(postA.client_id);
+          const crossPost = yield* handler(
+            at("/oauth/mcp/token", {
+              method: "POST",
+              headers: {
+                "content-type": "application/x-www-form-urlencoded",
+                authorization: basicAuthHeader(postA.client_id, postA.client_secret),
+              },
+              body: new URLSearchParams({
+                grant_type: "authorization_code",
+                code: postCode,
+                redirect_uri: callbackUrl,
+                code_verifier: verifier,
+              }).toString(),
+            }),
+          );
+          expect(crossPost.status).toBe(400);
+          expect(yield* json<unknown>(crossPost)).toMatchObject({ error: "invalid_client" });
+
+          // Cross-method: client_secret_basic cannot use POST client_secret.
+          const basicCode = yield* issueCodeFor(basicClient.client_id);
+          const crossBasic = yield* handler(
+            at(
+              "/oauth/mcp/token",
+              form({
+                grant_type: "authorization_code",
+                code: basicCode,
+                redirect_uri: callbackUrl,
+                client_id: basicClient.client_id,
+                client_secret: basicClient.client_secret,
+                code_verifier: verifier,
+              }),
+            ),
+          );
+          expect(crossBasic.status).toBe(400);
+          expect(yield* json<unknown>(crossBasic)).toMatchObject({ error: "invalid_client" });
+
+          // Dual auth rejected.
+          const dualAuth = yield* handler(
+            at("/oauth/mcp/token", {
+              method: "POST",
+              headers: {
+                "content-type": "application/x-www-form-urlencoded",
+                authorization: basicAuthHeader(basicClient.client_id, basicClient.client_secret),
+              },
+              body: new URLSearchParams({
+                grant_type: "authorization_code",
+                code: basicCode,
+                redirect_uri: callbackUrl,
+                client_id: basicClient.client_id,
+                client_secret: basicClient.client_secret,
+                code_verifier: verifier,
+              }).toString(),
+            }),
+          );
+          expect(dualAuth.status).toBe(400);
+          expect(yield* json<unknown>(dualAuth)).toMatchObject({ error: "invalid_client" });
+
+          // Mismatched client_id between Basic header and body rejected.
+          const mismatchedId = yield* handler(
+            at("/oauth/mcp/token", {
+              method: "POST",
+              headers: {
+                "content-type": "application/x-www-form-urlencoded",
+                authorization: basicAuthHeader(basicClient.client_id, basicClient.client_secret),
+              },
+              body: new URLSearchParams({
+                grant_type: "authorization_code",
+                code: basicCode,
+                redirect_uri: callbackUrl,
+                client_id: postA.client_id,
+                code_verifier: verifier,
+              }).toString(),
+            }),
+          );
+          expect(mismatchedId.status).toBe(400);
+          expect(yield* json<unknown>(mismatchedId)).toMatchObject({ error: "invalid_client" });
+
+          // Public ("none") client cannot send Authorization: Basic.
+          const publicCode = yield* issueCodeFor(publicClientId, "http://localhost:51234/callback");
+          const publicWithBasic = yield* handler(
+            at("/oauth/mcp/token", {
+              method: "POST",
+              headers: {
+                "content-type": "application/x-www-form-urlencoded",
+                authorization: basicAuthHeader(publicClientId, "anything"),
+              },
+              body: new URLSearchParams({
+                grant_type: "authorization_code",
+                code: publicCode,
+                redirect_uri: "http://localhost:51234/callback",
+                code_verifier: verifier,
+              }).toString(),
+            }),
+          );
+          expect(publicWithBasic.status).toBe(400);
+          expect(yield* json<unknown>(publicWithBasic)).toMatchObject({ error: "invalid_client" });
+
+          // Malformed Authorization headers fail cleanly.
+          for (const header of [
+            "Bearer xyz",
+            "Basic !!!",
+            "Basic " + Buffer.from("nocolon").toString("base64"),
+          ]) {
+            const badHeader = yield* handler(
+              at("/oauth/mcp/token", {
+                method: "POST",
+                headers: {
+                  "content-type": "application/x-www-form-urlencoded",
+                  authorization: header,
+                },
+                body: new URLSearchParams({
+                  grant_type: "authorization_code",
+                  code: basicCode,
+                  redirect_uri: callbackUrl,
+                  code_verifier: verifier,
+                }).toString(),
+              }),
+            );
+            expect(badHeader.status).toBe(400);
+            expect(yield* json<unknown>(badHeader)).toMatchObject({ error: "invalid_client" });
+          }
+
+          // POST /oauth/mcp/consent with missing/invalid access fails closed to read-only.
+          const unbound = yield* auth.issuePairingCredential({
+            scopes: [...AuthStandardClientScopes],
+          });
+          const consentSubmit = yield* handler(
+            mcpAt("/oauth/mcp/consent", {
+              method: "POST",
+              headers: { "content-type": "application/x-www-form-urlencoded" },
+              body: new URLSearchParams({
+                ...authorizeParams(publicClientId),
+                resource: "https://relay.example/m/abc/mcp",
+                access: "invalid-level",
+                code: unbound.credential,
+                decision: "approve",
+              }).toString(),
+            }),
+          );
+          expect(consentSubmit.status).toBe(303);
+          const grantedCode = new URL(consentSubmit.headers.get("location")!).searchParams.get(
+            "code",
+          )!;
+          const exchanged = yield* handler(
+            mcpAt(
+              "/oauth/mcp/token",
+              form({
+                grant_type: "authorization_code",
+                code: grantedCode,
+                redirect_uri: "http://localhost:51234/callback",
+                client_id: publicClientId,
+                code_verifier: verifier,
+              }),
+            ),
+          );
+          expect(exchanged.status).toBe(200);
+          const tokenBody = yield* json<{ access_token: string }>(exchanged);
+          const session = yield* auth.authenticateMcpClient(
+            HttpServerRequest.fromWeb(
+              at("/mcp", { headers: { authorization: `Bearer ${tokenBody.access_token}` } }),
+            ),
+          );
+          expect(session.access).toBe("read-only");
+        }),
+      notLinked,
+    ),
+);
+
+it("negotiates MCP HTML locale from Accept-Language weights and localizes error pages", () => {
+  expect(negotiateMcpHtmlLocale(undefined)).toBe("en");
+  expect(negotiateMcpHtmlLocale("*")).toBe("en");
+  expect(negotiateMcpHtmlLocale("fr;q=0.5, ja-JP;q=0.9, en;q=0.8")).toBe("ja");
+  expect(negotiateMcpHtmlLocale("ja;q=0, zh-CN;q=0.7")).toBe("zh");
+  // Out-of-range q (> 1) is invalid per RFC 9110 and must not outrank valid weights.
+  expect(negotiateMcpHtmlLocale("de;q=1.5, ko;q=0.6")).toBe("ko");
+  expect(negotiateMcpHtmlLocale("pt-PT")).toBe("pt-BR");
+
+  const jaErr = renderErrorPage(
+    "This sign-in link names an unknown app. Start the sign-in again from it.",
+    "ja",
+  );
+  expect(jaErr).toContain('<html lang="ja">');
+  expect(jaErr).toContain("不明なアプリが指定されています");
+});

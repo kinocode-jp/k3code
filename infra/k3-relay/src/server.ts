@@ -28,6 +28,7 @@ import {
 } from "./crypto.ts";
 import { createAlertNotifier } from "./alerts.ts";
 import { FairScheduler } from "./fair.ts";
+import { K3_FAVICON_ICO, K3_FAVICON_PNG, K3_FAVICON_SVG } from "./favicon.ts";
 import {
   ByteWindow,
   HOOK_FRAME_HEADER_MAX_BYTES,
@@ -283,6 +284,27 @@ function sendJson(res: NodeHttp.ServerResponse, status: number, body: string): v
     "Cache-Control": "no-store",
     "X-Content-Type-Options": "nosniff",
   });
+  res.end(body);
+}
+
+function sendIcon(
+  res: NodeHttp.ServerResponse,
+  contentType: string,
+  body: Buffer,
+  isHead: boolean,
+  extraHeaders?: Record<string, string>,
+): void {
+  res.writeHead(200, {
+    "Content-Type": contentType,
+    "Content-Length": body.byteLength,
+    "Cache-Control": "public, max-age=86400",
+    "X-Content-Type-Options": "nosniff",
+    ...extraHeaders,
+  });
+  if (isHead) {
+    res.end();
+    return;
+  }
   res.end(body);
 }
 
@@ -790,6 +812,23 @@ class RelayServer implements Relay {
       if (!this.store.ping()) throw new HttpError(503, JSON.stringify({ ok: false }));
       sendJson(res, 200, JSON.stringify({ ok: true }));
       return;
+    }
+    if (method === "GET" || method === "HEAD") {
+      const isHead = method === "HEAD";
+      if (path === "/favicon.ico") {
+        sendIcon(res, "image/x-icon", K3_FAVICON_ICO, isHead);
+        return;
+      }
+      if (path === "/favicon-32x32.png" || path === "/apple-touch-icon.png") {
+        sendIcon(res, "image/png", K3_FAVICON_PNG, isHead);
+        return;
+      }
+      if (path === "/favicon.svg") {
+        sendIcon(res, "image/svg+xml; charset=utf-8", K3_FAVICON_SVG, isHead, {
+          "Content-Security-Policy": "default-src 'none'; sandbox",
+        });
+        return;
+      }
     }
     if (method === "GET" && path === "/.well-known/k3-relay") {
       sendJson(

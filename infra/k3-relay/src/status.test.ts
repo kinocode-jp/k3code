@@ -1,6 +1,10 @@
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- k3-relay tests run on plain Node without @effect/platform
+import * as NodeHttp from "node:http";
+
 import { describe, expect, it } from "vite-plus/test";
 
 import { deviceIdOf } from "./crypto.ts";
+import { K3_FAVICON_ICO, K3_FAVICON_PNG, K3_FAVICON_SVG } from "./favicon.ts";
 import {
   connectControl,
   grantFor,
@@ -133,5 +137,81 @@ describe("status", () => {
       expect(
         (await status(relay, host.hostId, statusBody(host, device, relay.clock.now))).status,
       ).toBe(200);
+    }));
+
+  it("serves production K3 Code favicons instead of 404", () =>
+    withRelay({}, async (relay) => {
+      const cases = [
+        ["/favicon.ico", "image/x-icon", K3_FAVICON_ICO],
+        ["/favicon-32x32.png", "image/png", K3_FAVICON_PNG],
+        ["/apple-touch-icon.png", "image/png", K3_FAVICON_PNG],
+        ["/favicon.svg", "image/svg+xml; charset=utf-8", K3_FAVICON_SVG],
+      ] as const;
+
+      for (const [path, contentType, expectedBody] of cases) {
+        const response = await new Promise<{
+          status: number;
+          contentType: string | undefined;
+          body: Buffer;
+        }>((resolve, reject) => {
+          NodeHttp.get(`http://127.0.0.1:${relay.port}${path}`, (res) => {
+            const chunks: Array<Buffer> = [];
+            res.on("data", (chunk: Buffer) => chunks.push(chunk));
+            res.on("end", () =>
+              resolve({
+                status: res.statusCode ?? 0,
+                contentType: res.headers["content-type"],
+                body: Buffer.concat(chunks),
+              }),
+            );
+            res.on("error", reject);
+          }).on("error", reject);
+        });
+        expect(response.status).toBe(200);
+        expect(response.contentType).toBe(contentType);
+        expect(response.body).toEqual(expectedBody);
+      }
+
+      const headIco = await new Promise<{
+        status: number;
+        contentType: string | undefined;
+        contentLength: string | undefined;
+        body: Buffer;
+      }>((resolve, reject) => {
+        const req = NodeHttp.request(
+          `http://127.0.0.1:${relay.port}/favicon.ico`,
+          { method: "HEAD" },
+          (res) => {
+            const chunks: Array<Buffer> = [];
+            res.on("data", (chunk: Buffer) => chunks.push(chunk));
+            res.on("end", () =>
+              resolve({
+                status: res.statusCode ?? 0,
+                contentType: res.headers["content-type"],
+                contentLength: res.headers["content-length"],
+                body: Buffer.concat(chunks),
+              }),
+            );
+            res.on("error", reject);
+          },
+        );
+        req.on("error", reject);
+        req.end();
+      });
+      expect(headIco.status).toBe(200);
+      expect(headIco.contentType).toBe("image/x-icon");
+      expect(Number(headIco.contentLength)).toBe(K3_FAVICON_ICO.byteLength);
+      expect(headIco.body.byteLength).toBe(0);
+
+      const svgRes = await new Promise<{ csp: string | undefined }>((resolve, reject) => {
+        NodeHttp.get(`http://127.0.0.1:${relay.port}/favicon.svg`, (res) => {
+          res.resume();
+          res.on("end", () =>
+            resolve({ csp: res.headers["content-security-policy"] as string | undefined }),
+          );
+          res.on("error", reject);
+        }).on("error", reject);
+      });
+      expect(svgRes.csp).toBe("default-src 'none'; sandbox");
     }));
 });

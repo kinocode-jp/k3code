@@ -135,6 +135,7 @@ import * as ReviewHandlers from "./toolkits/review/handlers.ts";
 import { MCP_HTTP_PATH } from "../httpCors.ts";
 import { requestUrl } from "../requestUrl.ts";
 import { relayMcpIngressBaseUrl } from "../auth/transportSecurity.ts";
+import { K3_PROD_ICON_PNG_DATA_URL, K3_PROD_ICON_SVG_DATA_URL } from "./k3ProdIcon.ts";
 import { routineSpan } from "@t3tools/shared/observability";
 
 const mcpResourceMetadataUrl = (request: HttpServerRequest.HttpServerRequest) => {
@@ -216,7 +217,11 @@ const normalizeMcpHttpResponse = (
 };
 
 // The first protocol is the fallback for clients that offer an unknown version.
-const mcpProtocols = [McpProtocol.v2025_06_18, McpProtocol.v2026_07_28] as const;
+const mcpProtocols = [
+  McpProtocol.v2025_06_18,
+  McpProtocol.v2025_11_25,
+  McpProtocol.v2026_07_28,
+] as const;
 
 /**
  * Effect answers 400 to a notification a sessionless protocol does not define, because it requires
@@ -1599,10 +1604,39 @@ export const layerInProcessMcpServer = McpServer.middleware<{
   { global: true },
 ).pipe(Layer.provideMerge(McpServer.McpServer.layer));
 
+const MCP_SERVER_DESCRIPTION =
+  "K3 Code environment server for inspecting registered projects, threads, and running coding agent tasks.";
+
+const MCP_SERVER_INSTRUCTIONS = [
+  "You are connected to k3 (K3 Code). Tools prefixed with t3_ belong to k3.",
+  "If you are already running inside a K3 thread, follow your thread runtime instructions rather than the external-client notes below.",
+  "For external MCP clients (outside a K3 thread):",
+  "- Discover real state first; never guess paths or IDs: use t3_project_list for registered folders, t3_environment_read for host/defaults, t3_thread_list or t3_thread_search for threads, and orchestrator_capabilities for available providers/models (usable with t3_thread_launch and schedule_task).",
+  "- Always pass explicit projectId or threadId (do not omit them expecting 'this thread'). Leave environmentId omitted unless targeting a linked peer from t3_environment_links.",
+  "- When direct ext_* file tools are absent, inspect code, run commands, edit files, or run repo tasks by launching a thread: get projectId from t3_project_list (or pass scratch: true), call t3_thread_launch with title and message, then poll t3_thread_wait (timeoutMs <= 20000; retry while timedOut is true) and read the reply with t3_thread_read.",
+  "- To continue an existing thread, call t3_thread_send followed by t3_thread_wait and t3_thread_read.",
+  "- For reminders or recurring tasks, use schedule_task, list_scheduled_tasks, delete_scheduled_task, and run_scheduled_task_now.",
+  "- If a write or launch call returns capability_denied for read-only access, ask the user to reconnect with Full access.",
+].join("\n");
+
 export const layerMcpTransport = <RA, RE, RR>(registrations: Layer.Layer<RA, RE, RR>) =>
   McpServer.layerHttp({
-    name: "K3 Code",
+    name: "k3",
     version: packageJson.version,
+    description: MCP_SERVER_DESCRIPTION,
+    instructions: MCP_SERVER_INSTRUCTIONS,
+    icons: [
+      new McpSchema.Icon({
+        src: K3_PROD_ICON_PNG_DATA_URL,
+        mimeType: "image/png",
+        sizes: ["32x32"],
+      }),
+      new McpSchema.Icon({
+        src: K3_PROD_ICON_SVG_DATA_URL,
+        mimeType: "image/svg+xml",
+        sizes: ["any"],
+      }),
+    ],
     path: MCP_HTTP_PATH,
     protocols: mcpProtocols,
     allowSessionTermination: true,

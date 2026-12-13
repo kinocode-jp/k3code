@@ -56,6 +56,7 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as WorkspaceFolders from "../workspace/WorkspaceFolders.ts";
 import { advertisedJsonSchema } from "./advertisedJsonSchema.ts";
 import * as McpHttpServer from "./McpHttpServer.ts";
+import { K3_PROD_ICON_PNG_DATA_URL, K3_PROD_ICON_SVG_DATA_URL } from "./k3ProdIcon.ts";
 import * as McpToolAccess from "./McpToolAccess.ts";
 import * as McpToolAccessTestkit from "./McpToolAccess.testkit.ts";
 import * as McpClientInput from "./McpClientInput.ts";
@@ -924,6 +925,43 @@ it.effect("answers 2026-07-28 discovery and keeps 2025-06-18 as the initialize f
         result: { protocolVersion: string };
       };
       expect(initialized.result.protocolVersion).toBe("2025-06-18");
+
+      const initialize2025Response = yield* httpClient.post("/mcp", {
+        headers: { accept: "application/json, text/event-stream" },
+        body: HttpBody.text(
+          `{"jsonrpc":"2.0","id":4,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"mcp-test","version":"1.0.0"}}}`,
+          "application/json",
+        ),
+      });
+      expect(initialize2025Response.status).toBe(200);
+      const initialized2025 = (yield* initialize2025Response.json) as {
+        result: {
+          protocolVersion: string;
+          instructions?: string;
+          serverInfo: {
+            name: string;
+            description?: string;
+            icons?: ReadonlyArray<{ src: string; mimeType?: string }>;
+          };
+        };
+      };
+      expect(initialized2025.result.protocolVersion).toBe("2025-11-25");
+      expect(initialized2025.result.serverInfo.name).toBe("k3");
+      expect(initialized2025.result.serverInfo.description).toContain("K3 Code");
+      expect(initialized2025.result.instructions).toContain("t3_project_list");
+      expect(initialized2025.result.instructions).toContain("t3_thread_launch");
+      expect(initialized2025.result.serverInfo.icons).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            src: K3_PROD_ICON_PNG_DATA_URL,
+            mimeType: "image/png",
+          }),
+          expect.objectContaining({
+            src: K3_PROD_ICON_SVG_DATA_URL,
+            mimeType: "image/svg+xml",
+          }),
+        ]),
+      );
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );

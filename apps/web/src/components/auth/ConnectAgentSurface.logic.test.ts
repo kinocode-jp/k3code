@@ -25,14 +25,14 @@ it("checks a typed code even in a signed-in browser, and approves without one at
   const details = { ...signedOut, csrfToken: "csrf", oneClickAccess: AuthMcpClientAccess.literals };
   const access = resolveMcpAccess(null, undefined, false);
 
-  // A typed code starts at Auto, and an expired one must fail rather than fall back to this session.
+  // A typed code starts at Full access, and an expired one must fail rather than fall back to this session.
   expect(
     resolveApprovalDecision({
       code: " 7K2P9QXR4MZT ",
       access: resolveMcpAccess(null, undefined, true),
       details,
     }),
-  ).toEqual({ _tag: "pairing-code", access: "auto", code: "7K2P9QXR4MZT" });
+  ).toEqual({ _tag: "pairing-code", access: "full-access", code: "7K2P9QXR4MZT" });
   expect(resolveApprovalDecision({ code: "auto-q8rz3nwd5ktc", access, details })).toEqual({
     _tag: "pairing-code",
     access: "auto",

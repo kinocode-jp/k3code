@@ -137,7 +137,8 @@ const compact = (
       branches.length === 1
         ? branches[0]
         : (mergeTaggedObjects(branches) ?? preferObjectMapOverItemArray(branches));
-    result = Predicate.isObject(only) ? { ...only, ...rest } : { ...rest, anyOf: branches };
+    // Gemini rejects `anyOf` when sibling keys like `description` sit alongside it.
+    result = Predicate.isObject(only) ? { ...only, ...rest } : { anyOf: branches };
   }
   return result;
 };

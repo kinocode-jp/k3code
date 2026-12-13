@@ -3,13 +3,14 @@ import {
   type AuthMcpApprovalDecision,
   type AuthMcpAuthorizationRequest,
   type AuthMcpAuthorizationServerMetadata,
+  type AuthMcpClientAccess,
+  type AuthMcpClientAuthMethod,
   type AuthMcpClientRegistration,
   type AuthMcpProtectedResourceMetadata,
   AuthMcpRegistrationError,
   AuthMcpTokenError,
   type AuthMcpTokenRequest,
   type AuthMcpTokenResult,
-  type AuthMcpClientAccess,
   type AuthEnvironmentScope,
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
@@ -94,7 +95,7 @@ export const protectedResourceMetadata = (
   authorization_servers: [urls.issuer],
   scopes_supported: MCP_OAUTH_SCOPES,
   bearer_methods_supported: ["header"],
-  resource_name: "K3 Code",
+  resource_name: "k3",
 });
 
 export const authorizationServerMetadata = (
@@ -108,7 +109,7 @@ export const authorizationServerMetadata = (
   response_types_supported: ["code"],
   grant_types_supported: ["authorization_code"],
   code_challenge_methods_supported: ["S256"],
-  token_endpoint_auth_methods_supported: ["none"],
+  token_endpoint_auth_methods_supported: ["none", "client_secret_post", "client_secret_basic"],
   scopes_supported: MCP_OAUTH_SCOPES,
   authorization_response_iss_parameter_supported: true,
 });
@@ -159,14 +160,55 @@ const ClientIdPayload = Schema.Struct({
   r: Schema.Array(Schema.String),
   /** Registered as another K3 Code environment's peer link. */
   p: Schema.optionalKey(Schema.Literal(1)),
+  /** Registered token endpoint auth method; omitted means public PKCE (`"none"`). */
+  a: Schema.optionalKey(Schema.Literals(["client_secret_post", "client_secret_basic"])),
+  /** Per-registration random nonce so re-registering identical metadata cannot recover an existing secret. */
+  i: Schema.optionalKey(Schema.String),
 });
-const decodeClientIdPayload = Schema.decodeUnknownOption(Schema.fromJsonString(ClientIdPayload));
+const ClientIdPayloadJson = Schema.fromJsonString(ClientIdPayload);
+const decodeClientIdPayload = Schema.decodeUnknownOption(ClientIdPayloadJson);
+const encodeClientIdPayload = Schema.encodeSync(ClientIdPayloadJson);
+
+const decodeFormComponent = (value: string): string | undefined => {
+  try {
+    return decodeURIComponent(value.replace(/\+/g, " "));
+  } catch {
+    return undefined;
+  }
+};
+
+const parseBasicClientCredentials = (
+  header: string | undefined,
+):
+  | { readonly ok: true; readonly clientId: string; readonly clientSecret: string }
+  | { readonly ok: false }
+  | undefined => {
+  if (header === undefined) return undefined;
+  const match = /^Basic\s+(\S+)$/iu.exec(header.trim());
+  if (match === null) return { ok: false };
+  const token = match[1]!;
+  if (token.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(token)) {
+    return { ok: false };
+  }
+  const decoded = Buffer.from(token, "base64").toString("utf8");
+  const colon = decoded.indexOf(":");
+  if (colon <= 0) return { ok: false };
+  const clientId = decodeFormComponent(decoded.slice(0, colon));
+  const clientSecret = decodeFormComponent(decoded.slice(colon + 1));
+  if (!clientId || clientSecret === undefined) return { ok: false };
+  return { ok: true, clientId, clientSecret };
+};
 
 export interface McpOAuthClient {
   readonly clientId: string;
   readonly name: string;
   readonly redirectUris: ReadonlyArray<string>;
   readonly peerLink: boolean;
+  readonly authMethod: AuthMcpClientAuthMethod;
+}
+
+export interface McpOAuthRegisteredClient extends McpOAuthClient {
+  readonly clientSecret?: string | undefined;
 }
 
 export class McpOAuthPageError extends Schema.TaggedError<McpOAuthPageError>()(
@@ -216,7 +258,7 @@ export class McpOAuth extends Context.Service<
   {
     readonly register: (
       input: AuthMcpClientRegistration,
-    ) => Effect.Effect<McpOAuthClient, AuthMcpRegistrationError>;
+    ) => Effect.Effect<McpOAuthRegisteredClient, AuthMcpRegistrationError>;
     /** Page errors must never redirect. */
     readonly validateAuthorization: (input: {
       readonly urls: McpOAuthUrls;
@@ -283,12 +325,33 @@ const make = Effect.gen(function* () {
 
   const sign = (domain: string, payload: string) => signer.sign(`${domain}.${payload}`);
 
-  const signClientId = (name: string, redirectUris: ReadonlyArray<string>, peerLink: boolean) => {
+  const signClientId = Effect.fnUntraced(function* (
+    name: string,
+    redirectUris: ReadonlyArray<string>,
+    peerLink: boolean,
+    authMethod: AuthMcpClientAuthMethod,
+  ) {
+    const nonce =
+      authMethod === "none" ? undefined : base64UrlEncode(yield* random.randomBytes(16));
     const body = base64UrlEncode(
-      JSON.stringify({ v: 1, n: name, r: redirectUris, ...(peerLink ? { p: 1 } : {}) }),
+      encodeClientIdPayload({
+        v: 1,
+        n: name,
+        r: redirectUris,
+        ...(peerLink ? { p: 1 } : {}),
+        ...(authMethod === "none" ? {} : { a: authMethod }),
+        ...(nonce === undefined ? {} : { i: nonce }),
+      }),
     );
-    return sign("mcp-client-id", body).pipe(Effect.map((signature) => `${body}.${signature}`));
-  };
+    const signature = yield* sign("mcp-client-id", body);
+    return `${body}.${signature}`;
+  });
+
+  // Derive confidential client secrets statelessly from the signed client_id so registration stays stateless.
+  const deriveClientSecret = (clientId: string) => sign("mcp-client-secret", clientId);
+
+  const verifyClientSecret = (clientId: string, presentedSecret: string) =>
+    signer.verify(`mcp-client-secret.${clientId}`, presentedSecret);
 
   // Untraced: only called inside the traced McpOAuth methods below.
   const parseClientId = Effect.fnUntraced(function* (
@@ -307,6 +370,7 @@ const make = Effect.gen(function* () {
           name: payload.n,
           redirectUris: payload.r,
           peerLink: payload.p === 1,
+          authMethod: payload.a ?? "none",
         })),
       ),
     );
@@ -352,7 +416,12 @@ const make = Effect.gen(function* () {
             "Redirect URIs must be https, or http on localhost, 127.0.0.1 or [::1].",
         });
       }
-      // RFC 7591 allows ignoring unsupported registration options; all clients use public PKCE.
+      // Support confidential DCR clients (client_secret_post / client_secret_basic) alongside public PKCE.
+      const authMethod: AuthMcpClientAuthMethod =
+        metadata.token_endpoint_auth_method === "client_secret_post" ||
+        metadata.token_endpoint_auth_method === "client_secret_basic"
+          ? metadata.token_endpoint_auth_method
+          : "none";
       const peerLink = metadata.software_id === MCP_PEER_LINK_SOFTWARE_ID;
       if (peerLink && linksDisabled !== undefined) {
         return yield* new AuthMcpRegistrationError({
@@ -360,7 +429,7 @@ const make = Effect.gen(function* () {
           error_description: linksDisabled,
         });
       }
-      const clientId = yield* signClientId(name, redirectUris, peerLink);
+      const clientId = yield* signClientId(name, redirectUris, peerLink, authMethod);
       if (
         redirectUris.length > MAX_UNBOUNDED_CLIENT_ID_REDIRECT_URIS &&
         clientId.length > MAX_CLIENT_ID_LENGTH
@@ -370,11 +439,14 @@ const make = Effect.gen(function* () {
           error_description: "Redirect URIs are too long to fit in an authorization request.",
         });
       }
+      const clientSecret = authMethod === "none" ? undefined : yield* deriveClientSecret(clientId);
       return {
         clientId,
         name,
         redirectUris,
         peerLink,
+        authMethod,
+        ...(clientSecret === undefined ? {} : { clientSecret }),
       };
     },
   );
@@ -566,7 +638,23 @@ const make = Effect.gen(function* () {
       if (token.grant_type !== "authorization_code") {
         return yield* fail("unsupported_grant_type", "Only authorization_code is supported.");
       }
-      const { redirect_uri: redirectUri, client_id: clientId } = token;
+      const basic = parseBasicClientCredentials(request.headers.authorization);
+      if (basic !== undefined && !basic.ok) {
+        return yield* fail("invalid_client", "The client credentials are invalid.");
+      }
+      const bodySecret = token.client_secret && Redacted.value(token.client_secret);
+      if (basic !== undefined && bodySecret !== undefined) {
+        return yield* fail("invalid_client", "Use a single client authentication method.");
+      }
+      if (
+        basic !== undefined &&
+        token.client_id !== undefined &&
+        basic.clientId !== token.client_id
+      ) {
+        return yield* fail("invalid_client", "Client credentials do not match client_id.");
+      }
+      const { redirect_uri: redirectUri } = token;
+      const clientId = basic?.clientId ?? token.client_id;
       const code = token.code && Redacted.value(token.code);
       const verifier = token.code_verifier && Redacted.value(token.code_verifier);
       if (!code || !redirectUri || !clientId || !verifier) {
@@ -575,8 +663,27 @@ const make = Effect.gen(function* () {
           "code, redirect_uri, client_id and code_verifier are required.",
         );
       }
-      if ((yield* parseClientId(clientId)) === undefined) {
+      const client = yield* parseClientId(clientId);
+      if (client === undefined) {
         return yield* fail("invalid_client", "The client is unknown.");
+      }
+      if (client.authMethod === "client_secret_basic") {
+        if (
+          basic === undefined ||
+          !(yield* verifyClientSecret(client.clientId, basic.clientSecret))
+        ) {
+          return yield* fail("invalid_client", "Client authentication failed.");
+        }
+      } else if (client.authMethod === "client_secret_post") {
+        if (
+          basic !== undefined ||
+          !bodySecret ||
+          !(yield* verifyClientSecret(client.clientId, bodySecret))
+        ) {
+          return yield* fail("invalid_client", "Client authentication failed.");
+        }
+      } else if (basic !== undefined) {
+        return yield* fail("invalid_client", "Client authentication failed.");
       }
       // A presented code is spent even when a later check fails (RFC 6749 §4.1.2).
       const pending = yield* Ref.modify(codes, (current) => {

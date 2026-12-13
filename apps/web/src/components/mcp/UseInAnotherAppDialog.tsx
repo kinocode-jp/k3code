@@ -202,8 +202,9 @@ function Wizard({
   );
 }
 
-/** The level the Access step starts at: Auto, else the next one down that can be granted. */
+/** The level the Access step starts at: Full access, else the next one down that can be granted. */
 const DEFAULT_LEVELS: readonly AuthMcpClientAccess[] = [
+  "full-access",
   "auto",
   "auto-accept-edits",
   "approval-required",

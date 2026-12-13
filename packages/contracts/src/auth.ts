@@ -568,6 +568,13 @@ export const AuthMcpProtectedResourceMetadata = Schema.Struct({
 });
 export type AuthMcpProtectedResourceMetadata = typeof AuthMcpProtectedResourceMetadata.Type;
 
+export const AuthMcpClientAuthMethod = Schema.Literals([
+  "none",
+  "client_secret_post",
+  "client_secret_basic",
+]);
+export type AuthMcpClientAuthMethod = typeof AuthMcpClientAuthMethod.Type;
+
 export const AuthMcpAuthorizationServerMetadata = Schema.Struct({
   issuer: Schema.String,
   authorization_endpoint: Schema.String,
@@ -578,7 +585,7 @@ export const AuthMcpAuthorizationServerMetadata = Schema.Struct({
   response_types_supported: Schema.Array(Schema.Literal("code")),
   grant_types_supported: Schema.Array(Schema.Literal("authorization_code")),
   code_challenge_methods_supported: Schema.Array(Schema.Literal("S256")),
-  token_endpoint_auth_methods_supported: Schema.Array(Schema.Literal("none")),
+  token_endpoint_auth_methods_supported: Schema.Array(AuthMcpClientAuthMethod),
   scopes_supported: Schema.Array(AuthEnvironmentScope),
   authorization_response_iss_parameter_supported: Schema.Boolean,
 });
@@ -601,11 +608,13 @@ export type AuthMcpClientRegistration = typeof AuthMcpClientRegistration.Type;
 
 export const AuthMcpRegisteredClient = Schema.Struct({
   client_id: Schema.String,
+  client_secret: Schema.optionalKey(Schema.String),
+  client_secret_expires_at: Schema.optionalKey(Schema.Number),
   client_name: Schema.String,
   redirect_uris: Schema.Array(Schema.String),
   grant_types: Schema.Array(Schema.Literal("authorization_code")),
   response_types: Schema.Array(Schema.Literal("code")),
-  token_endpoint_auth_method: Schema.Literal("none"),
+  token_endpoint_auth_method: AuthMcpClientAuthMethod,
 }).pipe(HttpApiSchema.status(201));
 export type AuthMcpRegisteredClient = typeof AuthMcpRegisteredClient.Type;
 
@@ -686,6 +695,7 @@ export const AuthMcpTokenRequest = Schema.Struct({
   code: Schema.optionalKey(Schema.RedactedFromValue(Schema.String)),
   redirect_uri: Schema.optionalKey(Schema.String),
   client_id: Schema.optionalKey(Schema.String),
+  client_secret: Schema.optionalKey(Schema.RedactedFromValue(Schema.String)),
   code_verifier: Schema.optionalKey(Schema.RedactedFromValue(Schema.String)),
   resource: Schema.optionalKey(Schema.String),
 }).pipe(HttpApiSchema.asFormUrlEncoded());

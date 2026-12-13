@@ -26,7 +26,11 @@ import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as EnvironmentAuth from "./EnvironmentAuth.ts";
 import * as McpOAuth from "./McpOAuth.ts";
-import { renderErrorPage, renderMcpIngressConsentPage } from "./mcpOAuthHtml.ts";
+import {
+  negotiateMcpHtmlLocale,
+  renderErrorPage,
+  renderMcpIngressConsentPage,
+} from "./mcpOAuthHtml.ts";
 import {
   classifyRequestTransport,
   relayMcpIngressBaseUrl,
@@ -45,6 +49,7 @@ const PAGE_HEADERS = {
   "cache-control": "no-store",
   "referrer-policy": "no-referrer",
   "x-content-type-options": "nosniff",
+  vary: "accept-language",
 };
 
 // OAuth responses contain credentials and must not be cached.
@@ -118,6 +123,9 @@ export const layer = HttpApiBuilder.group(
   Effect.fnUntraced(function* (handlers) {
     const oauth = yield* McpOAuth.McpOAuth;
     const allowedLevels = allowedMcpClientAccess(oauth.runtimeModeCeiling?.maxRuntimeMode);
+    const defaultAccess = allowedLevels.includes("full-access")
+      ? ("full-access" as const)
+      : (allowedLevels.at(-1) ?? ("read-only" as const));
     const environmentAuth = yield* EnvironmentAuth.EnvironmentAuth;
     const cloudLink = yield* CloudLink.CloudLink;
     const serverEnvironment = yield* ServerEnvironment.ServerEnvironmentIdentity;
@@ -171,11 +179,14 @@ export const layer = HttpApiBuilder.group(
           Effect.flatMap(oauth.register),
           Effect.map((client) => ({
             client_id: client.clientId,
+            ...(client.clientSecret === undefined
+              ? {}
+              : { client_secret: client.clientSecret, client_secret_expires_at: 0 }),
             client_name: client.name,
             redirect_uris: client.redirectUris,
             grant_types: ["authorization_code" as const],
             response_types: ["code" as const],
-            token_endpoint_auth_method: "none" as const,
+            token_endpoint_auth_method: client.authMethod,
           })),
           Effect.tap(() => noStore),
         ),
@@ -208,9 +219,10 @@ export const layer = HttpApiBuilder.group(
               { headers },
             );
           }
+          const locale = negotiateMcpHtmlLocale(request.headers["accept-language"]);
           const error = authorization.failure;
           return error._tag === "McpOAuthPageError"
-            ? HttpServerResponse.text(renderErrorPage(error.description), {
+            ? HttpServerResponse.text(renderErrorPage(error.description, locale), {
                 status: 400,
                 contentType: "text/html; charset=utf-8",
                 headers: PAGE_HEADERS,
@@ -229,6 +241,7 @@ export const layer = HttpApiBuilder.group(
               headers: { "cache-control": "no-store" },
             });
           }
+          const locale = negotiateMcpHtmlLocale(request.headers["accept-language"]);
           const urls = yield* requestUrls;
           const url = new URL(request.url, urls.issuer);
           const authorizationRequest = yield* decodeAuthorizationRequest(
@@ -240,7 +253,7 @@ export const layer = HttpApiBuilder.group(
           if (Result.isFailure(authorization)) {
             const error = authorization.failure;
             return error._tag === "McpOAuthPageError"
-              ? HttpServerResponse.text(renderErrorPage(error.description), {
+              ? HttpServerResponse.text(renderErrorPage(error.description, locale), {
                   status: 400,
                   contentType: "text/html; charset=utf-8",
                   headers: PAGE_HEADERS,
@@ -259,7 +272,8 @@ export const layer = HttpApiBuilder.group(
             redirectHost: new URL(authorization.success.redirectUri).host,
             hiddenFields,
             levels: allowedLevels,
-            selectedAccess: "read-only",
+            selectedAccess: defaultAccess,
+            locale,
           });
           return HttpServerResponse.text(html, {
             status: 200,
@@ -277,6 +291,7 @@ export const layer = HttpApiBuilder.group(
               headers: { "cache-control": "no-store" },
             });
           }
+          const locale = negotiateMcpHtmlLocale(request.headers["accept-language"]);
           const urls = yield* requestUrls;
           const bodyText = yield* request.text.pipe(Effect.orElseSucceed(() => ""));
           const form = new URLSearchParams(bodyText);
@@ -303,7 +318,7 @@ export const layer = HttpApiBuilder.group(
           if (Result.isFailure(authorization)) {
             const error = authorization.failure;
             return error._tag === "McpOAuthPageError"
-              ? HttpServerResponse.text(renderErrorPage(error.description), {
+              ? HttpServerResponse.text(renderErrorPage(error.description, locale), {
                   status: 400,
                   contentType: "text/html; charset=utf-8",
                   headers: PAGE_HEADERS,
@@ -332,6 +347,7 @@ export const layer = HttpApiBuilder.group(
               levels: allowedLevels,
               selectedAccess,
               errorMessage: "Enter an approval code from K3 Code.",
+              locale,
             });
             return HttpServerResponse.text(html, {
               status: 400,
@@ -358,6 +374,7 @@ export const layer = HttpApiBuilder.group(
                 ? effectiveAccess
                 : selectedAccess,
               errorMessage: approved.failure.message,
+              locale,
             });
             return HttpServerResponse.text(html, {
               status: 400,

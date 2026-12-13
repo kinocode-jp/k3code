@@ -3,10 +3,31 @@ import * as Schema from "effect/Schema";
 import { Tool } from "effect/ai";
 
 import { advertisedJsonSchema } from "./advertisedJsonSchema.ts";
+import { AttachmentToolkit } from "./toolkits/attachment/tools.ts";
+import { CodeStructureToolkit } from "./toolkits/codeStructure/tools.ts";
+import {
+  ComputerUseCallToolkit,
+  ComputerUseStandardToolkit,
+} from "./toolkits/computerUse/tools.ts";
+import { DeviceScreenshotToolkit, DeviceStandardToolkit } from "./toolkits/device/tools.ts";
+import { EnvironmentToolkit } from "./toolkits/environment/tools.ts";
+import { ExternalCodeToolkit } from "./toolkits/externalCode/tools.ts";
+import { FeedbackToolkit } from "./toolkits/feedback/tools.ts";
+import { HtmlPreviewToolkit, HtmlRenderToolkit } from "./toolkits/html/tools.ts";
+import { IssuesToolkit } from "./toolkits/issues/tools.ts";
+import { MessageToolkit } from "./toolkits/message/tools.ts";
 import { OrchestratorToolkit } from "./toolkits/orchestrator/tools.ts";
+import { PreviewSnapshotToolkit, PreviewStandardToolkit } from "./toolkits/preview/tools.ts";
+import { PreviewControlsToolkit } from "./toolkits/previewControls/tools.ts";
 import { ProjectToolkit } from "./toolkits/project/tools.ts";
-import { ThreadToolkit } from "./toolkits/thread/tools.ts";
+import { PullRequestsToolkit } from "./toolkits/pullRequests/tools.ts";
+import { ReviewToolkit } from "./toolkits/review/tools.ts";
+import { ScratchpadToolkit } from "./toolkits/scratchpad/tools.ts";
 import { ThemeToolkit } from "./toolkits/theme/tools.ts";
+import { ThreadToolkit } from "./toolkits/thread/tools.ts";
+import { ToolSearchToolkit } from "./toolkits/toolSearch/tools.ts";
+import { WorkflowToolkit } from "./toolkits/workflow/tools.ts";
+import { WorktreeToolkit } from "./toolkits/worktree/tools.ts";
 
 it("drops JSON noise, merges tagged unions, and keeps null where it is required", () => {
   const Every = Schema.Struct({ ms: Schema.Int });
@@ -135,4 +156,51 @@ it("advertises null for t3_queue beforeRunId, which moves a queued message to th
   expect(schema.properties.beforeRunId).toEqual({
     anyOf: [{ type: "string" }, { type: "null" }],
   });
+});
+
+it("never emits sibling keys alongside anyOf, which Gemini rejects", () => {
+  const siblings: Array<string> = [];
+  const walk = (node: unknown, path: string): void => {
+    if (!node || typeof node !== "object") return;
+    if (Array.isArray(node)) return node.forEach((item, index) => walk(item, `${path}[${index}]`));
+    const record = node as Record<string, unknown>;
+    const keys = Object.keys(record);
+    if ("anyOf" in record && keys.length > 1) {
+      siblings.push(`${path}: ${keys.join(",")}`);
+    }
+    for (const [key, value] of Object.entries(record)) walk(value, `${path}.${key}`);
+  };
+  for (const toolkit of [
+    OrchestratorToolkit,
+    ProjectToolkit,
+    ThreadToolkit,
+    ThemeToolkit,
+    EnvironmentToolkit,
+    WorktreeToolkit,
+    PullRequestsToolkit,
+    IssuesToolkit,
+    AttachmentToolkit,
+    WorkflowToolkit,
+    ExternalCodeToolkit,
+    FeedbackToolkit,
+    PreviewControlsToolkit,
+    PreviewStandardToolkit,
+    PreviewSnapshotToolkit,
+    DeviceStandardToolkit,
+    DeviceScreenshotToolkit,
+    ComputerUseStandardToolkit,
+    ComputerUseCallToolkit,
+    HtmlPreviewToolkit,
+    HtmlRenderToolkit,
+    MessageToolkit,
+    ScratchpadToolkit,
+    CodeStructureToolkit,
+    ReviewToolkit,
+    ToolSearchToolkit,
+  ]) {
+    for (const tool of Object.values(toolkit.tools)) {
+      walk(advertisedJsonSchema(tool), tool.name);
+    }
+  }
+  expect(siblings).toEqual([]);
 });

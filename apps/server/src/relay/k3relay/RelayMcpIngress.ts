@@ -232,6 +232,8 @@ function createBridgedMcpWebRequest(
   const controller = new AbortController();
   const headers = new Headers();
   for (const [name, value] of Object.entries(decoded.headers)) {
+    // ALLOWED_RESPONSE_HEADERS strips content-encoding, so compressed upstream bodies would arrive corrupt.
+    if (name.toLowerCase() === "accept-encoding") continue;
     headers.set(name, value);
   }
   const init: RequestInit = {

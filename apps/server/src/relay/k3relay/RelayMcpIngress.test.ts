@@ -62,12 +62,32 @@ describe("RelayMcpIngress", () => {
     Effect.scoped(
       Effect.gen(function* () {
         const relay = yield* startRelayWith({ mcpIngress: true });
+        const paddedAuthMetadata = {
+          issuer: "https://relay.example/m/abc",
+          authorization_endpoint: "https://relay.example/m/abc/oauth/mcp/authorize",
+          padding: "x".repeat(1024),
+        };
         const extraRoutes = Layer.mergeAll(
           HttpRouter.add(
             "GET",
             "/.well-known/oauth-protected-resource/mcp",
             Effect.map(HttpServerRequest.HttpServerRequest, (request) =>
               HttpServerResponse.jsonUnsafe(requestUrls(request)),
+            ),
+          ),
+          HttpRouter.add(
+            "GET",
+            "/.well-known/oauth-authorization-server",
+            Effect.map(HttpServerRequest.HttpServerRequest, (request) =>
+              request.headers["accept-encoding"]?.includes("gzip")
+                ? HttpServerResponse.uint8Array(new Uint8Array([0x1f, 0x8b, 0x08]), {
+                    status: 200,
+                    headers: { "content-type": "application/json", "content-encoding": "gzip" },
+                  })
+                : HttpServerResponse.jsonUnsafe({
+                    ...paddedAuthMetadata,
+                    forwardedAcceptEncoding: request.headers["accept-encoding"] ?? null,
+                  }),
             ),
           ),
           HttpRouter.add(
@@ -111,6 +131,32 @@ describe("RelayMcpIngress", () => {
             );
           expect(discovery.status).toBe(200);
           expect(JSON.parse(discovery.body)).toEqual({ issuer: base, resource: mcpUrl });
+
+          // Regression: RelayMcpIngress strips content-encoding, so it must strip accept-encoding
+          // before the router runs HttpMiddleware.compression on >1 KB responses.
+          const authServer = yield* http
+            .execute(
+              HttpClientRequest.get(`${base}/.well-known/oauth-authorization-server`).pipe(
+                HttpClientRequest.setHeader("accept-encoding", "gzip, br, zstd"),
+              ),
+            )
+            .pipe(
+              Effect.flatMap((res) =>
+                res.text.pipe(
+                  Effect.map((body) => ({
+                    status: res.status,
+                    contentEncoding: res.headers["content-encoding"],
+                    body,
+                  })),
+                ),
+              ),
+            );
+          expect(authServer.status).toBe(200);
+          expect(authServer.contentEncoding).toBeUndefined();
+          expect(JSON.parse(authServer.body)).toMatchObject({
+            issuer: paddedAuthMetadata.issuer,
+            forwardedAcceptEncoding: null,
+          });
 
           const consent = yield* http
             .execute(HttpClientRequest.get(`${base}/oauth/mcp/consent`))
