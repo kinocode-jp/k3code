@@ -150,7 +150,6 @@ jobs:
             const fs = require("fs");
             const path = require("path");
             const crypto = require("crypto");
-            const { execFileSync } = require("child_process");
 
             const apiKey = fs.readFileSync(process.env.ASC_API_KEY_PATH, "utf8");
             const keyId = process.env.APPLE_API_KEY_ID;
@@ -181,7 +180,7 @@ jobs:
             for (const dir of profileDirs) fs.mkdirSync(dir, { recursive: true });
 
             (async () => {
-              const res = await fetch("https://api.appstoreconnect.apple.com/v1/profiles?filter[profileType]=IOS_APP_STORE&filter[profileState]=ACTIVE&limit=100", {
+              const res = await fetch("https://api.appstoreconnect.apple.com/v1/profiles?filter[profileType]=IOS_APP_STORE&filter[profileState]=ACTIVE&include=bundleId&limit=100", {
                 headers: { Authorization: `Bearer ${jwt}` }
               });
               const data = await res.json();
@@ -189,15 +188,16 @@ jobs:
                 console.error("Failed to fetch App Store provisioning profiles:", res.status, JSON.stringify(data));
                 process.exit(1);
               }
+              const bundleIdsById = new Map(
+                (data.included || [])
+                  .filter((x) => x.type === "bundleIds")
+                  .map((x) => [x.id, x.attributes?.identifier || ""])
+              );
               const matched = {};
               for (const item of data.data || []) {
-                const raw = Buffer.from(item.attributes.profileContent, "base64");
-                const xml = execFileSync("security", ["cms", "-D"], { input: raw });
-                const jsonStr = execFileSync("plutil", ["-convert", "json", "-o", "-", "-"], { input: xml, encoding: "utf8" });
-                const plist = JSON.parse(jsonStr);
-                const appId = plist.Entitlements?.["application-identifier"] || "";
-                const bundleId = appId.startsWith(`${teamId}.`) ? appId.slice(teamId.length + 1) : "";
+                const bundleId = bundleIdsById.get(item.relationships?.bundleId?.data?.id) || "";
                 if (!requiredBundleIds.includes(bundleId)) continue;
+                const raw = Buffer.from(item.attributes.profileContent, "base64");
                 const uuid = item.attributes.uuid;
                 for (const dir of profileDirs) {
                   fs.writeFileSync(path.join(dir, `${uuid}.mobileprovision`), raw);
