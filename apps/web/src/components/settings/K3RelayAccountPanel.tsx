@@ -40,12 +40,15 @@ import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Spinner } from "../ui/spinner";
 
-const PROVIDER_NAMES: Record<AccountProvider, string> = {
-  kinocode: "Kinocode",
+const EXTERNAL_PROVIDER_NAMES: Record<Exclude<AccountProvider, "kinocode">, string> = {
   github: "GitHub",
   google: "Google",
   apple: "Apple",
 };
+
+function providerName(provider: AccountProvider, gt: ReturnType<typeof useGT>): string {
+  return provider === "kinocode" ? gt`Kinocode` : EXTERNAL_PROVIDER_NAMES[provider];
+}
 
 /** Host ids are long; the start is enough to tell a few machines apart until the host names itself. */
 const shortHostId = (hostId: string) => hostId.slice(0, 10);
@@ -203,7 +206,7 @@ export function K3RelayAccountView({
             <div className="space-y-3 rounded-lg border border-border/60 px-4 py-4" role="status">
               <p className="flex items-center gap-2 text-sm text-foreground">
                 <Spinner className="size-3" />
-                {gt`Finish signing in with ${{ provider: PROVIDER_NAMES[state.signIn.provider] }} in your browser.`}
+                {gt`Finish signing in with ${{ provider: providerName(state.signIn.provider, gt) }} in your browser.`}
               </p>
               {browserFailed ? (
                 <p role="alert">
@@ -259,8 +262,8 @@ export function K3RelayAccountView({
                     onClick={() => actions.signIn(provider)}
                   >
                     {state.signIn?.provider === provider
-                      ? gt`Opening ${{ provider: PROVIDER_NAMES[provider] }}…`
-                      : gt`Sign in with ${{ provider: PROVIDER_NAMES[provider] }}`}
+                      ? gt`Opening ${{ provider: providerName(provider, gt) }}…`
+                      : gt`Sign in with ${{ provider: providerName(provider, gt) }}`}
                   </Button>
                 ),
               )}
@@ -273,7 +276,7 @@ export function K3RelayAccountView({
             <ShieldCheckIcon className="size-5 shrink-0 text-primary" aria-hidden />
             <div className="min-w-0 flex-1">
               <p className="text-sm font-medium text-foreground">
-                {gt`Signed in with ${{ provider: PROVIDER_NAMES[state.provider] }}`}
+                {gt`Signed in with ${{ provider: providerName(state.provider, gt) }}`}
               </p>
               <p className="truncate font-mono text-2xs text-muted-foreground">{state.relayUrl}</p>
             </div>

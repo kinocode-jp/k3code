@@ -37,12 +37,15 @@ import { SettingsRow } from "./settingsLayout";
 
 type GT = ReturnType<typeof useGT>;
 
-const PROVIDER_NAMES: Record<K3RelayAccountProvider, string> = {
-  kinocode: "Kinocode",
+const EXTERNAL_PROVIDER_NAMES: Record<Exclude<K3RelayAccountProvider, "kinocode">, string> = {
   github: "GitHub",
   google: "Google",
   apple: "Apple",
 };
+
+function providerName(provider: K3RelayAccountProvider, gt: GT): string {
+  return provider === "kinocode" ? gt`Kinocode` : EXTERNAL_PROVIDER_NAMES[provider];
+}
 
 function failureText(failure: K3RelayAccountFailure, gt: GT): string {
   switch (failure) {
@@ -144,7 +147,7 @@ function K3RelayAccountSettingsView({
             <div className="min-w-0 flex-1">
               <h3 className="text-sm font-semibold">
                 {state.provider
-                  ? gt`Signed in with ${{ provider: PROVIDER_NAMES[state.provider] }}`
+                  ? gt`Signed in with ${{ provider: providerName(state.provider, gt) }}`
                   : gt`Linked to K3 Connect account`}
               </h3>
               {hostId ? (
@@ -180,7 +183,7 @@ function K3RelayAccountSettingsView({
                   : state.pendingDevice
                     ? gt`Compare the code on both devices and approve the request here.`
                     : official && state.provider === "kinocode"
-                      ? gt`On your phone, open Hosts › Add host › Kinocode Connect and sign in with the same account.`
+                      ? gt`On your phone, open Hosts › Add host › K3 Connect and sign in with the same account.`
                       : gt`Sign in with the same account on your other device.`}
               </p>
               {online ? (
@@ -232,7 +235,7 @@ function K3RelayAccountSettingsView({
                   disabled={disabled || !localHost || (state.signInPending && !!browserUrl)}
                   onClick={() => actions.signIn(provider)}
                 >
-                  {gt`Sign in with ${{ provider: PROVIDER_NAMES[provider] }}`}
+                  {gt`Sign in with ${{ provider: providerName(provider, gt) }}`}
                 </Button>
               ))}
             </div>

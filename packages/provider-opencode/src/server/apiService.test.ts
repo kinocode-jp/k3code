@@ -13,6 +13,7 @@ import {
   takeApiServiceKey,
   withinEnvironmentLimit,
 } from "./apiService.ts";
+import { resolveOpenCode2NpmPackage, withManagedOpenCode2Path } from "./managedOpenCode2.ts";
 
 describe("parseApiServiceModels", () => {
   it("サービスごとに違う上限と対応機能の項目を読む", () => {
@@ -216,5 +217,32 @@ describe("withinEnvironmentLimit", () => {
         models: kept,
       }).length,
     ).toBeLessThan(128 * 1024);
+  });
+});
+
+describe("managedOpenCode2", () => {
+  it("resolves platform-specific @opencode/cli packages", () => {
+    expect(resolveOpenCode2NpmPackage("darwin", "arm64")).toBe("@opencode/cli-darwin-arm64");
+    expect(resolveOpenCode2NpmPackage("win32", "x64")).toBe("@opencode/cli-windows-x64");
+    expect(resolveOpenCode2NpmPackage("linux", "x64", false)).toBe("@opencode/cli-linux-x64");
+    expect(resolveOpenCode2NpmPackage("linux", "x64", true)).toBe("@opencode/cli-linux-x64-musl");
+    expect(resolveOpenCode2NpmPackage("freebsd", "x64")).toBeNull();
+  });
+
+  it("prepends managed bin directory to PATH without duplicating", () => {
+    expect(
+      withManagedOpenCode2Path({ PATH: "/usr/bin:/bin" }, "/tools/opencode2/bin", "darwin"),
+    ).toEqual({
+      PATH: "/tools/opencode2/bin:/usr/bin:/bin",
+    });
+    expect(
+      withManagedOpenCode2Path(
+        { Path: "C:\\Windows\\System32" },
+        "C:\\k3\\opencode2\\bin",
+        "win32",
+      ),
+    ).toEqual({
+      Path: "C:\\k3\\opencode2\\bin;C:\\Windows\\System32",
+    });
   });
 });

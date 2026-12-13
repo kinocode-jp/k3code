@@ -39,12 +39,15 @@ import {
   pendingK3RelayAccountCallbackAtom,
 } from "./k3relayAccount";
 
-const PROVIDER_NAMES: Record<AccountProvider, string> = {
-  kinocode: "Kinocode",
+const EXTERNAL_PROVIDER_NAMES: Record<Exclude<AccountProvider, "kinocode">, string> = {
   github: "GitHub",
   google: "Google",
   apple: "Apple",
 };
+
+function providerName(provider: AccountProvider, gt: ReturnType<typeof useGT>): string {
+  return provider === "kinocode" ? gt`Kinocode` : EXTERNAL_PROVIDER_NAMES[provider];
+}
 
 /** Host ids are long; the start tells a few machines apart until the host names itself. */
 const shortHostId = (hostId: string) => hostId.slice(0, 10);
@@ -498,7 +501,7 @@ export function K3RelayAccountCard({
               <View collapsable={false} className="flex-row items-center gap-2 py-1">
                 <ActivityIndicator size="small" />
                 <Text accessibilityLiveRegion="polite" className="text-sm text-foreground-muted">
-                  {gt`Finish signing in with ${{ provider: PROVIDER_NAMES[state.signIn.provider] }} in your browser.`}
+                  {gt`Finish signing in with ${{ provider: providerName(state.signIn.provider, gt) }} in your browser.`}
                 </Text>
               </View>
             ) : state.offer.status === "loading" || state.offer.status === "idle" ? (
@@ -555,7 +558,7 @@ export function K3RelayAccountCard({
                         provider === "apple" ? "text-white" : "text-foreground",
                       )}
                     >
-                      {gt`Sign in with ${{ provider: PROVIDER_NAMES[provider] }}`}
+                      {gt`Sign in with ${{ provider: providerName(provider, gt) }}`}
                     </Text>
                   </Pressable>
                 ))}
@@ -578,7 +581,7 @@ export function K3RelayAccountCard({
                 />
               </View>
               <View className="flex-1 gap-1">
-                <Text className="text-base font-t3-semibold text-foreground">{gt`Signed in with ${{ provider: PROVIDER_NAMES[state.provider] }}`}</Text>
+                <Text className="text-base font-t3-semibold text-foreground">{gt`Signed in with ${{ provider: providerName(state.provider, gt) }}`}</Text>
                 <Text className="text-sm text-foreground-muted" numberOfLines={1}>
                   {deviceName.trim() || defaultDeviceName}
                 </Text>

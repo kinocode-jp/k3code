@@ -290,7 +290,7 @@ function PairingForm({
         linked
           ? gt`Connect to ${{ environment: linked.label }}`
           : mode === "kinocode"
-            ? gt`Kinocode Connect`
+            ? gt`K3 Connect`
             : mode === "relay"
               ? gt`K3 Relay`
               : gt`Add environment`

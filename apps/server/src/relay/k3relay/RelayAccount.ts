@@ -157,12 +157,13 @@ function signInPage(language: string | undefined, received: boolean) {
     : `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v4"/><path d="M12 16h.01"/></svg>`;
   const accent = received ? "var(--ok)" : "var(--warn)";
   const accentBg = received ? "var(--ok-bg)" : "var(--warn-bg)";
+  const brand = locale === "ja" ? "K3コネクト" : "K3 Connect";
   return `<!doctype html>
 <html lang="${locale}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>K3 Connect</title>
+<title>${brand}</title>
 <style>
   :root{color-scheme:light dark;--bg:#f6f7f9;--card:#ffffff;--border:rgba(15,23,42,.1);--fg:#0f172a;--muted:#475569;--subtle:#64748b;--pill-bg:rgba(15,23,42,.05);--ok:#059669;--ok-bg:rgba(5,150,105,.12);--warn:#d97706;--warn-bg:rgba(217,119,6,.12);--shadow:0 20px 45px -24px rgba(15,23,42,.22)}
   @media (prefers-color-scheme:dark){:root{--bg:#0b0d12;--card:#131720;--border:rgba(255,255,255,.1);--fg:#f8fafc;--muted:#cbd5e1;--subtle:#94a3b8;--pill-bg:rgba(255,255,255,.07);--ok:#34d399;--ok-bg:rgba(52,211,153,.14);--warn:#fbbf24;--warn-bg:rgba(251,191,36,.14);--shadow:0 24px 56px -24px rgba(0,0,0,.7)}}
@@ -178,7 +179,7 @@ function signInPage(language: string | undefined, received: boolean) {
 </head>
 <body>
   <main>
-    <div class="brand">K3 Connect</div>
+    <div class="brand">${brand}</div>
     <div class="badge">${icon}</div>
     <h1>${heading}</h1>
     <p>${message}</p>

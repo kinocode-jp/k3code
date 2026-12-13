@@ -217,7 +217,7 @@ function HostConnectionMethods() {
       <SettingsSection title={gt`Add environment`}>
         <ListRow
           icon="cloud"
-          label={gt`Kinocode Connect`}
+          label={gt`K3 Connect`}
           description={
             account.kind === "signed-in" && account.provider === "kinocode"
               ? gt`Signed in. Choose a computer to connect.`

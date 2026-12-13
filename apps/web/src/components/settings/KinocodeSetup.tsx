@@ -183,6 +183,13 @@ export function KinocodeApiMissingBanner(props: {
     ? ProviderInstanceId.make(kinocodeInstanceIds[0])
     : undefined;
 
+  const brokenKinocodeProvider = providers.find(
+    (entry) =>
+      kinocodeInstanceIds.includes(entry.instanceId) &&
+      (!entry.enabled || entry.status !== "ready" || entry.models.length === 0),
+  );
+  const brokenKinocodeMessage = brokenKinocodeProvider?.message?.trim() || null;
+
   return (
     <>
       <div
@@ -190,16 +197,22 @@ export function KinocodeApiMissingBanner(props: {
         data-testid="kinocode-api-missing-banner"
         className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warning/30 bg-warning/10 px-3 py-2 text-xs text-foreground"
       >
-        <span>{gt`The Kinocode API could not be loaded properly.`}</span>
-        {canAddApiService ? (
-          <Button size="xs" variant="outline" onClick={() => setDialogOpen(true)}>
-            <T context="button, refetch Kinocode API key">Refetch</T>
-          </Button>
-        ) : (
+        <div className="min-w-0 flex-1 space-y-0.5">
+          <p>{gt`The Kinocode API could not be loaded properly.`}</p>
+          {brokenKinocodeMessage ? (
+            <p className="text-muted-foreground">{brokenKinocodeMessage}</p>
+          ) : null}
+        </div>
+        <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+          {canAddApiService ? (
+            <Button size="xs" variant="outline" onClick={() => setDialogOpen(true)}>
+              <T context="button, refetch Kinocode API key">Refetch</T>
+            </Button>
+          ) : null}
           <Button size="xs" variant="outline" render={<Link to="/settings/providers" />}>
             <T>Provider settings</T>
           </Button>
-        )}
+        </div>
       </div>
       {dialogOpen && canAddApiService ? (
         <ApiServiceDialog
@@ -229,8 +242,14 @@ function SetupRun({
   const provider = providers?.find((p) => p.instanceId === instanceId);
   const readyKinocodeModel =
     provider?.status === "ready" && provider.enabled ? provider.models[0]?.slug : undefined;
+  const kinocodeSettledUnavailable =
+    !apiReady ||
+    (provider !== undefined &&
+      (!provider.enabled ||
+        provider.status === "error" ||
+        (provider.status === "ready" && provider.models.length === 0)));
   const fallbackProvider =
-    readyKinocodeModel === undefined && !apiReady
+    readyKinocodeModel === undefined && kinocodeSettledUnavailable
       ? providers?.find((p) => p.status === "ready" && p.enabled && p.models.length > 0)
       : undefined;
   const targetInstanceId =
@@ -238,7 +257,7 @@ function SetupRun({
   const model =
     readyKinocodeModel ??
     fallbackProvider?.models[0]?.slug ??
-    (providers != null && !apiReady ? "default" : undefined);
+    (providers != null && kinocodeSettledUnavailable ? "default" : undefined);
   const bots = useEnvironmentQuery(serverEnvironment.botsLive({ environmentId, input: {} }));
   const guide = bots.data?.bots.find((bot) => bot.name === guideName);
   const previousGuide = bots.data?.bots.find((bot) => bot.name === "K3 Guide");

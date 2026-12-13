@@ -15,6 +15,11 @@ import {
   takeApiServiceKey,
 } from "./apiService.ts";
 import { makeApiServiceRelay } from "./apiServiceRelay.ts";
+import {
+  ensureManagedOpenCode2,
+  managedOpenCode2Paths,
+  withManagedOpenCode2Path,
+} from "./managedOpenCode2.ts";
 import { readCustomModelEntries, toCustomModelSetting } from "@t3tools/shared/model";
 import * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -329,9 +334,19 @@ export const OpenCodeDriver: ProviderDriver<
     // API サービスは自前の OpenCode 2 だけで動かし、利用者の OpenCode の設定やサーバーは使わない。
     const apiService = config.apiService;
     const mergedEnv = yield* mergeProviderInstanceEnvironment(environment);
+    const hostPlatform = yield* HostProcess.Platform;
+    const hostArch = yield* HostProcess.Architecture;
     // キーはここで抜き取り、以降の子プロセスには渡さない。足すのは手元の中継だけ。
-    const { key: apiServiceKey, environment: processEnv } =
+    const { key: apiServiceKey, environment: rawProcessEnv } =
       apiService === undefined ? { key: "", environment: mergedEnv } : takeApiServiceKey(mergedEnv);
+    const usesManagedOpenCode2 = apiService !== undefined && config.binaryPath.trim() === "";
+    const processEnv = usesManagedOpenCode2
+      ? withManagedOpenCode2Path(
+          rawProcessEnv,
+          managedOpenCode2Paths(pathService, host.paths.baseDir, hostPlatform).binDir,
+          hostPlatform,
+        )
+      : rawProcessEnv;
     const apiServiceRelay =
       apiService === undefined
         ? undefined
@@ -398,6 +413,30 @@ export const OpenCodeDriver: ProviderDriver<
               }),
             ),
           );
+    const ensureApiServiceOpenCode2 = Effect.fn("OpencodeDriver.ensureApiServiceOpenCode2")(
+      function* () {
+        if (!usesManagedOpenCode2) return;
+        const probed = yield* probeOpenCodeBinary(
+          effectiveConfig.binaryPath,
+          providerProbeEnvironment(processEnv),
+        ).pipe(
+          Effect.provideService(OpenCodeRuntime.OpenCodeRuntime, openCodeRuntime),
+          Effect.option,
+        );
+        if (Option.isSome(probed) && probed.value.generation === "v2") return;
+        yield* ensureManagedOpenCode2({
+          baseDir: host.paths.baseDir,
+          environment: processEnv,
+          platform: hostPlatform,
+          arch: hostArch,
+        }).pipe(
+          Effect.provideService(FileSystem.FileSystem, fileSystem),
+          Effect.provideService(Path.Path, pathService),
+          Effect.provideService(HttpClient.HttpClient, httpClient),
+          Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+        );
+      },
+    );
     const requiresOpenCode2 = Effect.fail(
       new OpenCodeRuntime.OpenCodeRuntimeError({
         operation: "apiService.version",
@@ -407,19 +446,33 @@ export const OpenCodeDriver: ProviderDriver<
     const apiServiceStart =
       apiService === undefined || apiServiceRelay === undefined
         ? undefined
-        : resolveRuntime.pipe(
-            Effect.flatMap((runtime) =>
-              runtime.generation === "v1"
-                ? requiresOpenCode2
-                : apiServiceStartEnvironment({
-                    service: apiService,
-                    customModels: customModels.map((entry) => entry.slug),
-                    key: apiServiceKey,
-                    relay: apiServiceRelay,
-                    environment: processEnv,
-                  }).pipe(Effect.provideService(HttpClient.HttpClient, httpClient)),
-            ),
-          );
+        : Effect.gen(function* () {
+            const initial = yield* resolveRuntime.pipe(Effect.option);
+            let runtime = Option.getOrUndefined(initial);
+            if ((runtime === undefined || runtime.generation === "v1") && usesManagedOpenCode2) {
+              yield* ensureApiServiceOpenCode2();
+              runtime = yield* runtimeProbe.refresh.pipe(
+                Effect.mapError(
+                  (cause) =>
+                    new OpenCodeRuntime.OpenCodeRuntimeError({
+                      operation: "apiService.version",
+                      detail: "OpenCode 2 の確認に失敗しました。",
+                      cause,
+                    }),
+                ),
+              );
+            }
+            if (runtime === undefined || runtime.generation === "v1") {
+              return yield* requiresOpenCode2;
+            }
+            return yield* apiServiceStartEnvironment({
+              service: apiService,
+              customModels: customModels.map((entry) => entry.slug),
+              key: apiServiceKey,
+              relay: apiServiceRelay,
+              environment: processEnv,
+            }).pipe(Effect.provideService(HttpClient.HttpClient, httpClient));
+          });
     const noUpdate = makeManualOnlyProviderMaintenanceCapabilities({
       provider: DRIVER_KIND,
       packageName: null,
@@ -763,14 +816,20 @@ export const OpenCodeDriver: ProviderDriver<
                   Effect.orElseSucceed(() => undefined),
                 )
               : Effect.void,
-          provider: checkOpenCodeProviderStatus(
-            effectiveConfig,
-            host.paths.cwd,
-            runtimeProbe.refresh,
-            loadOpenCode2Models,
-            processEnv,
-            host.compatibility,
+          provider: (effectiveConfig.enabled && usesManagedOpenCode2
+            ? ensureApiServiceOpenCode2().pipe(Effect.ignoreCause)
+            : Effect.void
           ).pipe(
+            Effect.andThen(
+              checkOpenCodeProviderStatus(
+                effectiveConfig,
+                host.paths.cwd,
+                runtimeProbe.refresh,
+                loadOpenCode2Models,
+                processEnv,
+                host.compatibility,
+              ),
+            ),
             Effect.annotateLogs({ providerInstanceId: instanceId }),
             Effect.annotateSpans({ providerInstanceId: instanceId }),
           ),

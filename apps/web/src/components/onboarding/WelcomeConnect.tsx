@@ -26,7 +26,7 @@ export function WelcomeConnect({ environmentId }: { readonly environmentId: Envi
   return (
     <section className="mt-6 space-y-3 rounded-2xl border border-primary/20 bg-primary/5 p-5">
       <h2 className="text-base font-semibold">
-        <T>Get started with Kinocode Connect</T>
+        <T>Get started with K3 Connect</T>
       </h2>
       <p className="text-sm leading-relaxed text-muted-foreground">
         <T>
