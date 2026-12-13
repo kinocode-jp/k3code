@@ -3,7 +3,7 @@ import { managedUpdatesDenial } from "@t3tools/client-runtime/contract-labels";
 import { type DesktopBridge, type DesktopUpdateState } from "@t3tools/contracts";
 import { TriangleAlertIcon } from "lucide-react";
 import { msg, T, useGT, useMessages } from "gt-react";
-import { type ComponentProps, type ReactNode, useId, useRef, useState } from "react";
+import { type ComponentProps, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { isElectron } from "../../env";
@@ -28,7 +28,10 @@ import {
   shouldShowArm64IntelBuildWarning,
   shouldToastDesktopUpdateActionResult,
 } from "../desktopUpdate.logic";
-import { showDesktopUpdateDownloadedToast } from "../desktopUpdate.toast";
+import {
+  showDesktopUpdateAvailableToast,
+  showDesktopUpdateDownloadedToast,
+} from "../desktopUpdate.toast";
 import { useCheckProviderUpdates } from "../ProviderUpdatesAction";
 import { Alert, AlertDescription, AlertTitle } from "../ui/alert";
 import { Popover, PopoverCreateHandle, PopoverPopup, PopoverTrigger } from "../ui/popover";
@@ -197,6 +200,8 @@ export async function installLocalUpdate(
   }
 }
 
+const notifiedAvailableVersions = new Set<string>();
+
 export function SidebarUpdatePill() {
   return <SidebarUpdateControl />;
 }
@@ -239,6 +244,24 @@ function SidebarUpdateControl() {
   const isDownloading = state?.status === "downloading";
   const localUpdateVersion =
     state && action !== "none" ? getDesktopUpdateDownloadedVersion(state) : null;
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- fires an imperative one-time toast when a new desktop release becomes available
+  useEffect(() => {
+    const bridge = window.desktopBridge;
+    if (
+      !bridge ||
+      typeof bridge.downloadUpdate !== "function" ||
+      state?.status !== "available" ||
+      !state.availableVersion
+    ) {
+      return;
+    }
+    if (notifiedAvailableVersions.has(state.availableVersion)) return;
+    notifiedAvailableVersions.add(state.availableVersion);
+    showDesktopUpdateAvailableToast(bridge, state, () => {
+      void downloadLocalUpdate(bridge, { notifyDownloaded: true });
+    });
+  }, [state]);
   const everything = useUpdateEverything(localUpdateVersion, undefined, isConfirmingEverything);
   const checkProviderUpdates = useCheckProviderUpdates();
   const runsEverything = everything.hasUpdates && !isDownloading;
@@ -484,26 +507,51 @@ function SidebarUpdateControl() {
         </SidebarMenuItem>
       );
     } else {
+      const isUpdateReadyToInstall = showUpdateIconState && action === "install";
+      const isUpdateAvailableNotice =
+        showUpdateIconState && (action === "download" || runsEverything);
+      const compactVersionBadge =
+        !isDownloading && localUpdateVersion && (action === "download" || action === "install")
+          ? `v${localUpdateVersion}`
+          : null;
       const updateButton = (
         <button
           type="button"
+          data-update-notice={
+            isUpdateReadyToInstall
+              ? "downloaded"
+              : isUpdateAvailableNotice
+                ? "available"
+                : undefined
+          }
           aria-label={
             idleTooltip?.detail ? gt`${{ tooltip }}: ${{ detail: idleTooltip.detail }}` : tooltip
           }
           aria-disabled={isInteractionDisabled || undefined}
           className={cn(
-            "inline-flex size-8 items-center justify-center rounded-full outline-hidden ring-ring transition-colors focus-visible:ring-2 focus-visible:ring-inset",
+            "inline-flex h-8 items-center justify-center rounded-full outline-hidden ring-ring transition-colors focus-visible:ring-2 focus-visible:ring-inset",
+            compactVersionBadge ? "gap-1.5 px-2.5" : "w-8",
             isInteractionDisabled ? "cursor-not-allowed" : "cursor-pointer",
-            showUpdateIconState
+            isUpdateReadyToInstall
               ? cn(
-                  "bg-sidebar-control-surface text-sidebar-foreground",
-                  !isInteractionDisabled && "hover:bg-sidebar-row-hover",
+                  "bg-success/14 text-success ring-1 ring-success/45 ring-inset",
+                  !isInteractionDisabled && "hover:bg-success/22",
                 )
-              : cn(
-                  "text-(--sidebar-icon-color)",
-                  !isInteractionDisabled &&
-                    "hover:bg-sidebar-row-hover hover:text-sidebar-foreground",
-                ),
+              : isUpdateAvailableNotice
+                ? cn(
+                    "bg-brand/14 text-brand ring-1 ring-brand/45 ring-inset",
+                    !isInteractionDisabled && "hover:bg-brand/22",
+                  )
+                : showUpdateIconState
+                  ? cn(
+                      "bg-sidebar-control-surface text-sidebar-foreground",
+                      !isInteractionDisabled && "hover:bg-sidebar-row-hover",
+                    )
+                  : cn(
+                      "text-(--sidebar-icon-color)",
+                      !isInteractionDisabled &&
+                        "hover:bg-sidebar-row-hover hover:text-sidebar-foreground",
+                    ),
             disabled && !showUpdateIconState && "opacity-60",
           )}
           onClick={handleAction}
@@ -531,6 +579,11 @@ function SidebarUpdateControl() {
           }}
         >
           {statusIcon}
+          {compactVersionBadge ? (
+            <span className="text-2xs font-semibold tracking-tight tabular-nums">
+              {compactVersionBadge}
+            </span>
+          ) : null}
         </button>
       );
 

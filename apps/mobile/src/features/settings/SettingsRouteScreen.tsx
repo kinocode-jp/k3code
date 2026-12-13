@@ -16,8 +16,13 @@ import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScroll
 import { EmptyState } from "../../components/ui/EmptyState";
 import { useCloudAuth as useAuth, useCloudUser as useUser } from "../cloud/CloudAuthProvider";
 import { useNavigation, useNavigationState } from "@react-navigation/native";
+import * as Application from "expo-application";
+import Constants from "expo-constants";
 import { use, type ComponentProps } from "react";
-import { Platform, View } from "react-native";
+import { Platform, Pressable, View } from "react-native";
+import { AppText as Text } from "../../components/ui/AppText";
+import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
+import { useK3ReleaseUpdate } from "../updates/k3ReleaseUpdate";
 import { useNativeColumnLayoutMetrics } from "../../native/native-layout-metrics";
 import { deriveProjectGroupLabel } from "@t3tools/client-runtime/state/project-grouping";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -164,7 +169,16 @@ function SettingsList(props: { readonly connections: readonly SettingsListRow[] 
   const workspace = useWorkspaceTabControls();
   const query = useWorkspaceTabsSelector((state) => state.tabs.settings.query) ?? "";
   const overflowRows = useOverflowRows();
-  const { shortcuts, coreRows, sections: indexSections } = useSettingsIndexSections();
+  const appVersion =
+    Application.nativeApplicationVersion ?? Constants.expoConfig?.version ?? "0.0.0";
+  const { state: releaseUpdate } = useK3ReleaseUpdate(appVersion, Platform.OS);
+  const {
+    shortcuts,
+    coreRows,
+    sections: indexSections,
+  } = useSettingsIndexSections(
+    releaseUpdate.status === "available" ? releaseUpdate.latestVersion : null,
+  );
   const sections = filterSettingsSections(
     [
       { title: gt`Quick menu`, rows: shortcuts },
@@ -193,6 +207,26 @@ function SettingsList(props: { readonly connections: readonly SettingsListRow[] 
               : Math.max(Math.max(insets.bottom, 18) + 18, workspace?.bottomClearance ?? 0),
         }}
       >
+        {releaseUpdate.status === "available" && query.trim().length === 0 ? (
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => {
+              void tryOpenExternalUrl(releaseUpdate.downloadUrl);
+            }}
+            className="flex-row items-center gap-3 rounded-2xl border border-primary/35 bg-primary/12 px-4 py-3 active:opacity-80"
+          >
+            <View className="size-2.5 rounded-full bg-info" />
+            <View className="flex-1">
+              <Text className="text-sm font-semibold text-foreground">
+                {gt`K3 Code v${{ version: releaseUpdate.latestVersion }} is available`}
+              </Text>
+              <Text className="text-xs text-foreground-muted">
+                {gt`Tap to download the latest update`}
+              </Text>
+            </View>
+            <Text className="text-xs font-semibold text-primary">{gt`Download`}</Text>
+          </Pressable>
+        ) : null}
         {sections.length ? (
           sections.map((section, index) => (
             <SettingsSection key={section.title ?? `untitled-${index}`} title={section.title}>
@@ -213,7 +247,7 @@ function SettingsList(props: { readonly connections: readonly SettingsListRow[] 
   );
 }
 
-function useSettingsIndexSections(): {
+function useSettingsIndexSections(availableAppVersion: string | null): {
   readonly shortcuts: SettingsListRow[];
   readonly coreRows: SettingsListRow[];
   readonly sections: SettingsListSection[];
@@ -241,7 +275,7 @@ function useSettingsIndexSections(): {
     target: SettingsPageTarget,
     icon: SettingsListRow["icon"],
     label: string,
-    extra?: Pick<SettingsListRow, "disabled" | "value">,
+    extra?: Pick<SettingsListRow, "disabled" | "value" | "valuePosition">,
   ): SettingsListRow => ({ id: target, icon, label, target, ...extra });
   const serverPage = (target: SettingsPageTarget, icon: SettingsListRow["icon"], label: string) =>
     page(target, icon, label, { disabled: noServerTargets });
@@ -304,7 +338,14 @@ function useSettingsIndexSections(): {
           page("SettingsArchive", "archivebox", gt`Archive`),
           serverPage("SettingsEnvironmentMaintenance", "arrow.clockwise", gt`Maintenance`),
           page("SettingsLabs", "flask", gt`Labs`),
-          page("SettingsAbout", "info.circle", gt`About`),
+          page(
+            "SettingsAbout",
+            "info.circle",
+            gt`About`,
+            availableAppVersion
+              ? { value: `● v${availableAppVersion}`, valuePosition: "trailing" }
+              : undefined,
+          ),
         ],
       },
     ],

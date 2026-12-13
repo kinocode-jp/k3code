@@ -5,18 +5,20 @@ import * as Application from "expo-application";
 import Constants from "expo-constants";
 import { settlePromise } from "@t3tools/client-runtime/state/runtime";
 import { useRef, useState } from "react";
-import { Pressable, View } from "react-native";
+import { Platform, Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppText as Text } from "../../components/ui/AppText";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { useDeadlinePassed } from "../../lib/clock";
+import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
 import {
   type AppUpdateCheckState,
   isAppUpdateCheckAvailable,
   registerHiddenUpdateTap,
   runAppUpdateCheck,
 } from "../updates/app-updates";
+import { useK3ReleaseUpdate } from "../updates/k3ReleaseUpdate";
 import { SettingsRow } from "./components/SettingsRow";
 import { SettingsSection } from "./components/SettingsSection";
 import { SettingsScreen } from "./components/SettingsScreen";
@@ -62,8 +64,13 @@ function AppSettingsSection() {
   const versionWithBuild = build ? `${version} (${build})` : version;
   const versionLabel = variantLabel ? `${versionWithBuild} · ${variantLabel}` : versionWithBuild;
   const updateCheckAvailable = isAppUpdateCheckAvailable();
+  const { state: releaseUpdate, checkNow: checkReleaseUpdate } = useK3ReleaseUpdate(
+    version,
+    Platform.OS,
+  );
   const busy =
     updateState === "checking" || updateState === "downloading" || updateState === "restarting";
+  const releaseChecking = releaseUpdate.status === "checking";
 
   async function checkForUpdate() {
     // disabled updates next render; the ref blocks same-frame double taps.
@@ -127,8 +134,66 @@ function AppSettingsSection() {
     </View>
   );
 
+  const releaseStatusLabel =
+    releaseUpdate.status === "checking"
+      ? gt`Checking…`
+      : releaseUpdate.status === "available"
+        ? gt`v${{ version: releaseUpdate.latestVersion }} available`
+        : releaseUpdate.status === "up-to-date"
+          ? gt`Up to date`
+          : releaseUpdate.status === "error"
+            ? gt`Could not check`
+            : gt`Check now`;
+
   return (
     <SettingsSection title={gt({ context: "settings section about this mobile app" })`App`}>
+      {releaseUpdate.status === "available" ? (
+        <View className="gap-3 p-4">
+          <View className="flex-row items-center gap-3">
+            <View className="size-2.5 rounded-full bg-info" />
+            <Text className="flex-1 text-base font-semibold text-foreground">
+              {gt`K3 Code v${{ version: releaseUpdate.latestVersion }} is available`}
+            </Text>
+          </View>
+          <Text className="text-sm text-foreground-muted">
+            {gt`You are currently on v${{ version }}. Download the latest release to update.`}
+          </Text>
+          <View className="flex-row flex-wrap gap-2">
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => {
+                void tryOpenExternalUrl(releaseUpdate.downloadUrl);
+              }}
+              className="rounded-xl bg-primary px-4 py-2.5 active:opacity-80"
+            >
+              <Text className="text-sm font-semibold text-primary-foreground">
+                {gt`Download v${{ version: releaseUpdate.latestVersion }}`}
+              </Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => {
+                void tryOpenExternalUrl(releaseUpdate.releaseUrl);
+              }}
+              className="rounded-xl border border-border px-3.5 py-2.5 active:opacity-80"
+            >
+              <Text className="text-sm font-medium text-foreground">
+                <T>Release notes</T>
+              </Text>
+            </Pressable>
+          </View>
+        </View>
+      ) : null}
+      <SettingsRow
+        icon="arrow.down.circle"
+        label={gt`Check for updates`}
+        value={releaseStatusLabel}
+        valuePosition="trailing"
+        disabled={releaseChecking}
+        onPress={() => {
+          void checkReleaseUpdate();
+        }}
+      />
       <SettingsRow icon="internaldrive" label={gt`Client Storage`} target="SettingsClientStorage" />
       <SettingsRow icon="stethoscope" label={gt`Diagnostics`} target="SettingsDiagnostics" />
       <SettingsRow

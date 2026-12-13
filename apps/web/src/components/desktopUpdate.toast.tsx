@@ -46,6 +46,33 @@ function ReleaseNotesLink({
   );
 }
 
+export function showDesktopUpdateAvailableToast(
+  shell: DesktopUpdateShell,
+  state: DesktopUpdateState,
+  onDownload: () => void,
+): void {
+  const version = state.availableVersion;
+  if (!version) return;
+  const releaseUrl = getDesktopUpdateReleaseUrl(version);
+  toastManager.add({
+    type: "info",
+    title: m(msg`Update v${{ version }} available`),
+    description: (
+      <>
+        <T>A newer version of K3 Code is ready to download.</T>
+        <button
+          className="ml-2 inline cursor-pointer font-medium text-brand underline decoration-solid underline-offset-4 transition-colors hover:text-brand/80"
+          onClick={onDownload}
+          type="button"
+        >
+          <T>Download</T>
+        </button>
+        {releaseUrl ? <ReleaseNotesLink releaseUrl={releaseUrl} shell={shell} /> : null}
+      </>
+    ),
+  });
+}
+
 export function showDesktopUpdateDownloadedToast(
   shell: DesktopUpdateShell,
   state: DesktopUpdateState,

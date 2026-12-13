@@ -46,8 +46,12 @@ function DesktopUpdateAvailableIcon() {
       <DownloadIcon className="size-4" />
       <span
         aria-hidden="true"
-        className="absolute -top-0.5 -right-0.5 size-1.5 rounded-full bg-current ring-2 ring-sidebar-control-surface"
-      />
+        data-update-notification-dot="available"
+        className="absolute -top-1 -right-1 flex size-2"
+      >
+        <span className="absolute inline-flex size-full rounded-full bg-brand opacity-75 motion-safe:animate-ping" />
+        <span className="relative inline-flex size-2 rounded-full bg-brand ring-2 ring-sidebar-control-surface" />
+      </span>
     </span>
   );
 }
@@ -96,8 +100,27 @@ function DesktopUpdateDownloadedIcon() {
           badge, so it ends in its own round cap about 2px from the badge. Covering it with a
           ring instead left its tip peeking out and painted the ring over the button surface. */}
       <RotateCwIcon className="size-4 [&>path:first-child]:[stroke-dasharray:100] [&>path:first-child]:[stroke-dashoffset:-15]" />
-      <span className="absolute -right-1 -bottom-1 grid size-2.5 place-items-center rounded-full bg-foreground text-background">
+      <span
+        data-update-notification-dot="downloaded"
+        className="absolute -right-1 -bottom-1 grid size-2.5 place-items-center rounded-full bg-success text-success-foreground ring-2 ring-sidebar-control-surface"
+      >
         <CheckIcon className="size-2" strokeWidth={3} />
+      </span>
+    </span>
+  );
+}
+
+function DesktopUpdateEverythingIcon() {
+  return (
+    <span className="relative grid size-4 place-items-center">
+      <CircleArrowUpIcon className="size-4" />
+      <span
+        aria-hidden="true"
+        data-update-notification-dot="everything"
+        className="absolute -top-1 -right-1 flex size-2"
+      >
+        <span className="absolute inline-flex size-full rounded-full bg-brand opacity-75 motion-safe:animate-ping" />
+        <span className="relative inline-flex size-2 rounded-full bg-brand ring-2 ring-sidebar-control-surface" />
       </span>
     </span>
   );
@@ -119,7 +142,7 @@ export function DesktopUpdateStatusIcon({
     return <DesktopUpdateDownloadingIcon percent={downloadPercent ?? null} />;
   }
   if (status === "downloaded") return <DesktopUpdateDownloadedIcon />;
-  if (status === "everything") return <CircleArrowUpIcon className="size-4" />;
+  if (status === "everything") return <DesktopUpdateEverythingIcon />;
 
   return (
     <RefreshIcon
