@@ -1599,6 +1599,18 @@ const AzureTrustedSigningOptionsConfig = Config.all({
   ),
 });
 
+const WindowsStoreAppxConfig = Config.all({
+  applicationId: Config.String("K3CODE_MSIX_APPLICATION_ID").pipe(Config.withDefault("K3Code")),
+  displayName: Config.String("K3CODE_MSIX_DISPLAY_NAME").pipe(Config.withDefault("K3 Code")),
+  identityName: Config.String("K3CODE_MSIX_IDENTITY_NAME").pipe(
+    Config.withDefault("Kinocode.K3Code"),
+  ),
+  publisher: Config.String("K3CODE_MSIX_PUBLISHER").pipe(Config.option),
+  publisherDisplayName: Config.String("K3CODE_MSIX_PUBLISHER_DISPLAY_NAME").pipe(
+    Config.withDefault("Kinocode"),
+  ),
+});
+
 const BuildEnvConfig = Config.all({
   platform: Config.schema(BuildPlatform, "K3CODE_DESKTOP_PLATFORM").pipe(Config.option),
   target: Config.String("K3CODE_DESKTOP_TARGET").pipe(Config.option),
@@ -2820,9 +2832,11 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
     ],
   };
   const updateChannel = resolveDesktopUpdateChannel(version);
+  const isWindowsStoreBuild = platform === "win" && target === "appx";
   // Missing publish config infers a GitHub feed from tokens; staging has no repository, so manifest generation would crash.
+  // Microsoft Store packages are updated by Microsoft Store itself, so never bundle app-update.yml.
   buildConfig.publish = null;
-  if (!isDesktopPreviewVersion(version)) {
+  if (!isWindowsStoreBuild && !isDesktopPreviewVersion(version)) {
     const publishConfig = yield* resolveGitHubPublishConfig(updateChannel);
     if (publishConfig) {
       buildConfig.publish = [publishConfig];
@@ -2983,10 +2997,27 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
 
   if (platform === "win") {
     buildConfig.npmRebuild = false;
-    buildConfig.nsis = {
-      differentialPackage: true,
-      include: "apps/desktop/resources/installer.nsh",
-    };
+    if (target === "appx") {
+      const appxConfig = yield* WindowsStoreAppxConfig;
+      const publisher = Option.getOrUndefined(appxConfig.publisher)?.trim();
+      buildConfig.appx = {
+        applicationId: appxConfig.applicationId,
+        displayName: appxConfig.displayName,
+        identityName: appxConfig.identityName,
+        ...(publisher ? { publisher } : {}),
+        publisherDisplayName: appxConfig.publisherDisplayName,
+        backgroundColor: "transparent",
+        languages: ["ja-JP", "en-US"],
+        capabilities: ["runFullTrust"],
+        showNameOnTiles: false,
+        setBuildNumber: false,
+      };
+    } else {
+      buildConfig.nsis = {
+        differentialPackage: true,
+        include: "apps/desktop/resources/installer.nsh",
+      };
+    }
     const winConfig: Record<string, unknown> = {
       target: [target],
       icon: "icon.ico",
@@ -2994,6 +3025,16 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
       signExts: [".node", ".dll"],
       // Resource editing sets product icons even when code signing is disabled.
       signAndEditExecutable: true,
+      ...(target === "appx"
+        ? {
+            protocols: [
+              {
+                name: "K3 Code",
+                schemes: ["k3code", "k3relay"],
+              },
+            ],
+          }
+        : {}),
     };
     if (signed && (yield* HostProcess.Platform) === "win32") {
       winConfig.azureSignOptions = yield* AzureTrustedSigningOptionsConfig;

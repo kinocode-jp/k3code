@@ -359,6 +359,7 @@ function getAutoUpdateDisabledReason(args: {
   policy: DesktopUpdatePolicy.UpdatePolicy;
   isDevelopment: boolean;
   isPackaged: boolean;
+  isWindowsStore: boolean;
   platform: NodeJS.Platform;
   appImage?: string | undefined;
   isDebPackage: boolean;
@@ -367,6 +368,9 @@ function getAutoUpdateDisabledReason(args: {
 }): string | null {
   if (args.policy.mode === "off") {
     return args.policy.message ?? "Updates are turned off on this machine.";
+  }
+  if (args.isWindowsStore) {
+    return "Updates are managed by Microsoft Store.";
   }
   if (!args.hasUpdateFeedConfig) {
     return "Automatic updates are not available because no update feed is configured.";
@@ -503,6 +507,7 @@ export const make = Effect.gen(function* () {
         policy,
         isDevelopment: environment.isDevelopment,
         isPackaged: environment.isPackaged,
+        isWindowsStore: environment.isWindowsStore,
         platform: environment.platform,
         appImage: Option.getOrUndefined(config.appImagePath),
         isDebPackage,

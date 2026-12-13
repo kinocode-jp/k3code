@@ -60,6 +60,30 @@ describe("DesktopUpdates", () => {
     }),
   );
 
+  it.effect("disables self-updates when running as a Microsoft Store package", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const updates = yield* DesktopUpdates.DesktopUpdates;
+        const desktopState = yield* DesktopState.DesktopState;
+        yield* updates.configure;
+
+        const state = yield* updates.getState;
+        assert.equal(state.status, "disabled");
+        assert.isFalse(state.enabled);
+        assert.include(state.message ?? "", "Microsoft Store");
+        assert.isFalse(yield* Ref.get(desktopState.canInstallUpdates));
+      }),
+    ).pipe(
+      Effect.provide(
+        makeHarness({
+          platform: "win32",
+          isWindowsStore: true,
+          env: { K3CODE_DESKTOP_MOCK_UPDATES: "false" },
+        }).layer,
+      ),
+    ),
+  );
+
   it.effect("re-checks an offered update without announcing it again", () => {
     const harness = makeHarness();
 

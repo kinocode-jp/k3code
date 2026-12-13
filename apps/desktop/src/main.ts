@@ -104,6 +104,7 @@ const layerDesktopEnvironment = Layer.unwrap(
       homeDirectory: NodeOS.homedir(),
       platform,
       processArch,
+      isWindowsStore: Boolean(process.windowsStore),
       ...metadata,
     });
   }),

@@ -20,6 +20,11 @@ const s = sectionsFor(locale);
 const downloadHref = localizedHref(locale, "/download");
 const compareHref = locale === "ja" ? "/compare" : "/en/compare";
 const templatesHref = locale === "ja" ? "/templates" : "/en/templates";
+const microsoftStoreUrl = (
+  import.meta.env.PUBLIC_MICROSOFT_STORE_URL ||
+  process.env.PUBLIC_MICROSOFT_STORE_URL ||
+  ""
+).trim();
 
 const findSsrAsset = (predicate: (name: string) => boolean): string =>
   MARKETING_STATS.latestAssets.find((asset) => predicate(asset.name))?.browser_download_url ?? "";
@@ -123,6 +128,7 @@ const demoMobilePoster = locale === "ja" ? "/videos/poster-mobile.webp" : "/vide
             data-track-event="download_click"
             data-track-location="hero"
             data-fallback={downloadHref}
+            data-ms-store-url={microsoftStoreUrl}
             data-ssr-version={MARKETING_STATS.latestVersion}
             data-ssr-win={ssrDownloadUrls.win}
             data-ssr-mac={ssrDownloadUrls.mac}
@@ -821,6 +827,21 @@ const demoMobilePoster = locale === "ja" ? "/videos/poster-mobile.webp" : "/vide
     if (kbd && platform.os !== "mac" && platform.os !== "ios") kbd.textContent = "Ctrl ⏎";
 
     if (platform.os === "ios") return;
+
+    const msStoreUrl = btn?.dataset.msStoreUrl?.trim();
+    if (platform.os === "win" && msStoreUrl) {
+      if (btn) {
+        btn.href = msStoreUrl;
+        btn.target = "_blank";
+        btn.rel = "noopener noreferrer";
+      }
+      if (ctaBtn) {
+        ctaBtn.href = msStoreUrl;
+        ctaBtn.target = "_blank";
+        ctaBtn.rel = "noopener noreferrer";
+      }
+      return;
+    }
 
     const ssrVersion = btn?.dataset.ssrVersion || undefined;
     const ssrUrl =

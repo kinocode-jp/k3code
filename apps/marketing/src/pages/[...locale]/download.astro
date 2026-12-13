@@ -15,6 +15,11 @@ export const getStaticPaths = localeStaticPaths;
 
 const { locale } = Astro.props;
 const t = messagesFor(locale).download;
+const microsoftStoreUrl = (
+  import.meta.env.PUBLIC_MICROSOFT_STORE_URL ||
+  process.env.PUBLIC_MICROSOFT_STORE_URL ||
+  ""
+).trim();
 
 const ssrAssetHref = (suffix: string): string =>
   MARKETING_STATS.latestAssets.find((asset) => asset.name.endsWith(`-${suffix}`))
@@ -112,6 +117,25 @@ const imageProps = {
           <h2 class="platform-name">Windows</h2>
         </div>
         <div class="download-cards">
+          {microsoftStoreUrl && (
+            <a
+              class="download-card"
+              data-track-event="download_click"
+              data-track-location="download_page_microsoft_store"
+              href={microsoftStoreUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              <span class="card-icon">
+                <Image class="card-icon--stable" src={iconStable} width={28} height={28} loading="lazy" {...imageProps} />
+                <Image class="card-icon--nightly" src={iconNightly} width={28} height={28} loading="lazy" {...imageProps} />
+              </span>
+              <span class="card-text">
+                <span class="card-arch">Microsoft Store</span>
+                <span class="card-format">{locale === "ja" ? "推奨 · 自動更新" : "Recommended · Auto-update"}</span>
+              </span>
+            </a>
+          )}
           <a class="download-card" data-asset="x64.exe" data-ssr-href={ssrAssetHref("x64.exe")} data-track-event="download_click" data-track-location="download_page" href={ssrAssetHref("x64.exe")}>
             <span class="card-icon">
               <Image class="card-icon--stable" src={iconStable} width={28} height={28} loading="lazy" {...imageProps} />

@@ -1103,6 +1103,51 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     ),
   );
 
+  it.effect("configures unsigned Microsoft Store appx builds without self-updater feed", () =>
+    Effect.gen(function* () {
+      const config = yield* createBuildConfig(
+        "win",
+        "appx",
+        "0.2.10",
+        false,
+        true,
+        4141,
+        undefined,
+      ).pipe(Effect.provideService(HostProcess.Platform, "win32"));
+
+      assert.isNull(config.publish);
+      assert.notProperty(config, "nsis");
+      assert.deepStrictEqual(config.appx, {
+        applicationId: "K3Code",
+        displayName: "K3 Code",
+        identityName: "12345Kinocode.K3Code",
+        publisher: "CN=11111111-2222-3333-4444-555555555555",
+        publisherDisplayName: "Kinocode",
+        backgroundColor: "transparent",
+        languages: ["ja-JP", "en-US"],
+        capabilities: ["runFullTrust"],
+        showNameOnTiles: false,
+        setBuildNumber: false,
+      });
+      const win = config.win as Record<string, unknown>;
+      assert.deepStrictEqual(win.target, ["appx"]);
+      assert.deepStrictEqual(win.protocols, [{ name: "K3 Code", schemes: ["k3code", "k3relay"] }]);
+    }).pipe(
+      Effect.provide(
+        ConfigProvider.layer(
+          ConfigProvider.fromEnv({
+            env: {
+              K3CODE_MSIX_IDENTITY_NAME: "12345Kinocode.K3Code",
+              K3CODE_MSIX_PUBLISHER: "CN=11111111-2222-3333-4444-555555555555",
+              K3CODE_MSIX_PUBLISHER_DISPLAY_NAME: "Kinocode",
+              K3CODE_MSIX_DISPLAY_NAME: "K3 Code",
+            },
+          }),
+        ),
+      ),
+    ),
+  );
+
   it.effect("stages the Linux CLI archive verbatim with its SHA-256 sidecar", () =>
     Effect.scoped(
       Effect.gen(function* () {

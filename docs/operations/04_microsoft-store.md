@@ -1,0 +1,57 @@
+# Microsoft Store (Windows MSIX) 配信手順
+
+Windows 版 K3 Code を Microsoft Store（MSIX / `.appx` 形式）で配布するための手順です。
+MSIX 形式で提出すると Microsoft 側で自動再署名されるため、**個人開発者でもコード署名証明書なし（完全無料）で初回から Windows SmartScreen 警告をゼロ**にできます。
+
+---
+
+## 1. 事前準備（一度だけ・無料）
+
+1. **個人開発者アカウント作成**
+   - [Microsoft Store Developer Portal](https://storedeveloper.microsoft.com) で **Individual developer（無料）** を選択し、本人確認書類＋セルフィーで登録します（クレジットカード不要）。
+2. **アプリ名の予約**
+   - Partner Center → **Apps and games** → **New product** → **MSIX or PWA app** を選択し、アプリ名（例: `K3 Code`）を予約します。
+3. **Package Identity の確認**
+   - 作成したアプリの **Product management → Product Identity** 画面を開き、次の 3 つの値を控えます：
+     - `Package/Identity/Name`（例: `12345Kinocode.K3Code`）
+     - `Package/Identity/Publisher`（例: `CN=11111111-2222-3333-4444-555555555555`）
+     - `Package/Properties/PublisherDisplayName`（Partner Center 上の表示名）
+
+---
+
+## 2. GitHub Repository Variables の設定
+
+GitHub リポジトリ（`kinocode-jp/k3code`）の **Settings → Secrets and variables → Actions → Variables** に次を登録します：
+
+| Variable 名                          | 必須   | 設定する値                                                                     |
+| ------------------------------------ | ------ | ------------------------------------------------------------------------------ |
+| `K3CODE_MSIX_IDENTITY_NAME`          | 必須   | Partner Center の `Package/Identity/Name`                                      |
+| `K3CODE_MSIX_PUBLISHER`              | 必須   | Partner Center の `Package/Identity/Publisher`（`CN=...`）                     |
+| `K3CODE_MSIX_PUBLISHER_DISPLAY_NAME` | 必須   | Partner Center の `PublisherDisplayName`                                       |
+| `K3CODE_MSIX_DISPLAY_NAME`           | 任意   | 予約したアプリ名（既定値: `K3 Code`）                                          |
+| `PUBLIC_MICROSOFT_STORE_URL`         | 公開後 | 審査通過後のストア URL（例: `https://apps.microsoft.com/detail/9XXXXXXXXXXX`） |
+
+> `PUBLIC_MICROSOFT_STORE_URL` を設定して `Deploy Marketing Site` を再実行すると、`https://k3code.kinocode.jp/` と `/download` の Windows メインボタンが自動的に Microsoft Store へ切り替わります（`.exe` 直リンクも補助リンクとして残ります）。
+
+---
+
+## 3. パッケージのビルド（GitHub Actions）
+
+1. GitHub の **Actions → K3 Code Windows Store (MSIX) → Run workflow** を実行します。
+   - `version`: 例 `0.2.10`（空欄なら最新安定タグを自動採用）
+   - `require_store_identity`: 本番提出時は `true`（テストビルドだけ先に試したい場合は `false`）
+2. 完了後、Artifacts から `k3code-windows-store-<version>-x64`（`K3-Code-<version>-x64.appx`）をダウンロードします。
+
+> **技術仕様**:
+>
+> - Store 用ビルドでは `app-update.yml` を同梱せず、アプリ起動時も `process.windowsStore === true` を検知して自前アップデーターを無効化します（更新は Microsoft Store に委譲）。
+> - Store タイル用アイコンは `apps/desktop/resources/appx/` から自動同梱されます。
+
+---
+
+## 4. Partner Center への提出
+
+1. Partner Center のアプリ提出画面（**Submission → Packages**）に `K3-Code-<version>-x64.appx` をアップロードします。
+2. **Properties / Submission options** の審査担当者向けメモ（Notes for certification）に次を記載しておくとスムーズです：
+   - K3 Code is an open-source desktop GUI for local coding agents (`claude`, `codex`, `git`, `wsl`, local terminal). It requires `runFullTrust` to spawn user-installed developer CLI tools and access local project folders chosen by the user.
+3. 審査通過後、発行された Store URL を `PUBLIC_MICROSOFT_STORE_URL` に登録し、**Deploy Marketing Site** を実行します。

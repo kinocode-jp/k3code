@@ -57,6 +57,7 @@ jobs:
           PUBLIC_GA4_MEASUREMENT_ID: ${{ vars.PUBLIC_GA4_MEASUREMENT_ID }}
           PUBLIC_CF_ANALYTICS_TOKEN: ${{ vars.PUBLIC_CF_ANALYTICS_TOKEN }}
           PUBLIC_GOOGLE_SITE_VERIFICATION: ${{ vars.PUBLIC_GOOGLE_SITE_VERIFICATION }}
+          PUBLIC_MICROSOFT_STORE_URL: ${{ vars.PUBLIC_MICROSOFT_STORE_URL }}
         run: pnpm exec astro build
 
       - name: Install Wrangler
