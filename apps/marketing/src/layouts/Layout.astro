@@ -51,6 +51,7 @@ const s = sectionsFor(locale);
 const guidesHref = locale === "ja" ? "/guides" : "/en/guides";
 const compareHref = locale === "ja" ? "/compare" : "/en/compare";
 const templatesHref = locale === "ja" ? "/templates" : "/en/templates";
+const changelogHref = locale === "ja" ? "/changelog" : "/en/changelog";
 const privacyHref = locale === "ja" ? "/ja/privacy-policy" : "/privacy-policy";
 const {
   title = t.defaultTitle,
@@ -269,7 +270,7 @@ const googleSiteVerification = import.meta.env.PUBLIC_GOOGLE_SITE_VERIFICATION?.
             <a href={guidesHref} data-track-event="guides_nav_click" data-track-location="footer">{s.navGuides}</a>
             <a href={compareHref} data-track-event="compare_nav_click" data-track-location="footer">{s.navCompare}</a>
             <a href={templatesHref} data-track-event="templates_nav_click" data-track-location="footer">{s.navTemplates}</a>
-            <a href="/changelog" data-track-event="changelog_nav_click" data-track-location="footer">Changelog</a>
+            <a href={changelogHref} data-track-event="changelog_nav_click" data-track-location="footer">Changelog</a>
             <a href={privacyHref}>{s.navPrivacy}</a>
             <a href={`${GITHUB_REPOSITORY_URL}/discussions`} target="_blank" rel="noopener noreferrer" data-track-event="discussions_click" data-track-location="footer">Discussions</a>
             <a href={GITHUB_REPOSITORY_URL} target="_blank" rel="noopener noreferrer" data-track-event="github_click" data-track-location="footer">GitHub</a>

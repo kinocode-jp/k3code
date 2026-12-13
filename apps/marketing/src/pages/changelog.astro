@@ -3,6 +3,7 @@ import Layout from "../layouts/Layout.astro";
 import { breadcrumbJsonLd } from "../lib/seo";
 import { RELEASES_URL } from "../lib/releases";
 import { GITHUB_REPOSITORY_URL, UPSTREAM_REPOSITORY_URL } from "../lib/site";
+import { MARKETING_STATS } from "../lib/stats";
 
 const title = "リリース履歴 & アップストリーム追従状況 | K3 Code";
 const description =
@@ -53,15 +54,23 @@ const milestones = [
   },
 ];
 
+const alternateLocales = [
+  { hreflang: "ja", path: "/changelog" },
+  { hreflang: "en", path: "/en/changelog" },
+];
+
 const jsonLd = [
   breadcrumbJsonLd([
     { name: "ホーム", path: "/" },
     { name: "リリース履歴", path: "/changelog" },
   ]),
 ];
+
+const ssrReleases = MARKETING_STATS.recentReleases;
+const formatJaDate = (iso: string) => (iso ? new Date(iso).toLocaleDateString("ja-JP") : "");
 ---
 
-<Layout title={title} description={description} jsonLd={jsonLd}>
+<Layout title={title} description={description} alternateLocales={alternateLocales} jsonLd={jsonLd}>
   <article class="cl-page">
     <header class="cl-hero">
       <div class="cl-eyebrow">CHANGELOG &amp; UPSTREAM SYNC</div>
@@ -94,12 +103,33 @@ const jsonLd = [
 
     <section class="cl-section">
       <h2>最新の GitHub リリース</h2>
-      <div id="live-releases" class="cl-releases-list" data-repo="kinocode-jp/k3code">
-        <div class="cl-release-empty">
-          GitHub Releases を読み込み中...（表示されない場合は
-          <a href={RELEASES_URL} target="_blank" rel="noopener noreferrer">GitHub Releases</a>
-          をご確認ください）
-        </div>
+      <div
+        id="live-releases"
+        class="cl-releases-list"
+        data-repo="kinocode-jp/k3code"
+        data-ssr={ssrReleases.length > 0 ? "true" : "false"}
+      >
+        {ssrReleases.length > 0 ? (
+          ssrReleases.map((rel) => (
+            <a class="cl-release-row" href={rel.url} target="_blank" rel="noopener noreferrer">
+              <div class="cl-release-head">
+                <span class="cl-release-tag">{rel.tag}</span>
+                <span class:list={["cl-release-pill", !rel.isPre && "cl-release-pill--stable"]}>
+                  {rel.isPre ? "Nightly" : "Stable"}
+                </span>
+                <span class="cl-release-date">{formatJaDate(rel.publishedAt)}</span>
+              </div>
+              <div class="cl-release-name">{rel.name}</div>
+              {rel.summary && <p class="cl-release-summary">{rel.summary}</p>}
+            </a>
+          ))
+        ) : (
+          <div class="cl-release-empty">
+            GitHub Releases を読み込み中...（表示されない場合は
+            <a href={RELEASES_URL} target="_blank" rel="noopener noreferrer">GitHub Releases</a>
+            をご確認ください）
+          </div>
+        )}
       </div>
     </section>
 
@@ -119,7 +149,8 @@ const jsonLd = [
     <section class="cl-footer-cta">
       <p>
         T3 Code との違いや 1 クリック移行の詳細は
-        <a href="/compare">K3 Code vs T3 Code 比較ガイド</a>
+        <a href="/compare">K3 Code vs T3 Code 比較ガイド</a>、実践的な使い方は
+        <a href="/guides">使い方ガイド一覧</a>
         をご覧ください。コントリビューションは
         <a href={GITHUB_REPOSITORY_URL} target="_blank" rel="noopener noreferrer">kinocode-jp/k3code</a>
         で歓迎しています。
@@ -137,50 +168,72 @@ const jsonLd = [
         })
         .then((releases) => {
           if (!Array.isArray(releases) || releases.length === 0) {
-            container.innerHTML = `
-              <div class="cl-release-empty">
-                現在公開中のパッケージリリースを準備中です。最新コードは
-                <a href="https://github.com/kinocode-jp/k3code" target="_blank" rel="noopener noreferrer">GitHub リポジトリ</a>
-                からビルドできます。
-              </div>`;
+            if (container.dataset.ssr === "true") return;
+            container.textContent = "";
+            const empty = document.createElement("div");
+            empty.className = "cl-release-empty";
+            empty.textContent = "現在公開中のパッケージリリースを準備中です。";
+            container.append(empty);
             return;
           }
-          container.innerHTML = releases
-            .map((rel) => {
-              const date = rel.published_at
-                ? new Date(rel.published_at).toLocaleDateString("ja-JP")
-                : "";
-              const tag = String(rel.tag_name ?? "");
-              const name = String(rel.name || tag);
-              const url = String(rel.html_url || "https://github.com/kinocode-jp/k3code/releases");
-              const isPre = Boolean(rel.prerelease || tag.includes("nightly"));
-              const summary = String(rel.body ?? "")
-                .replace(/\r/g, "")
-                .split("\n")
-                .filter((line) => line.trim().length > 0)
-                .slice(0, 3)
-                .join(" / ")
-                .slice(0, 220);
-              return `
-                <a class="cl-release-row" href="${url}" target="_blank" rel="noopener noreferrer">
-                  <div class="cl-release-head">
-                    <span class="cl-release-tag">${tag}</span>
-                    ${isPre ? '<span class="cl-release-pill">Nightly</span>' : '<span class="cl-release-pill cl-release-pill--stable">Stable</span>'}
-                    <span class="cl-release-date">${date}</span>
-                  </div>
-                  <div class="cl-release-name">${name}</div>
-                  ${summary ? `<p class="cl-release-summary">${summary}</p>` : ""}
-                </a>`;
-            })
-            .join("");
+          const frag = document.createDocumentFragment();
+          for (const rel of releases) {
+            const tag = String(rel.tag_name ?? "");
+            if (!tag || rel.draft) continue;
+            const date = rel.published_at
+              ? new Date(rel.published_at).toLocaleDateString("ja-JP")
+              : "";
+            const name = String(rel.name || tag);
+            const rawUrl = String(rel.html_url || "https://github.com/kinocode-jp/k3code/releases");
+            const safeUrl = rawUrl.startsWith("https://github.com/")
+              ? rawUrl
+              : "https://github.com/kinocode-jp/k3code/releases";
+            const isPre = Boolean(rel.prerelease || tag.includes("nightly"));
+            const summary = String(rel.body ?? "")
+              .replace(/\r/g, "")
+              .split("\n")
+              .map((line: string) => line.trim())
+              .filter((line: string) => line.length > 0)
+              .slice(0, 3)
+              .join(" / ")
+              .slice(0, 220);
+
+            const row = document.createElement("a");
+            row.className = "cl-release-row";
+            row.href = safeUrl;
+            row.target = "_blank";
+            row.rel = "noopener noreferrer";
+
+            const head = document.createElement("div");
+            head.className = "cl-release-head";
+            const tagEl = document.createElement("span");
+            tagEl.className = "cl-release-tag";
+            tagEl.textContent = tag;
+            const pill = document.createElement("span");
+            pill.className = isPre ? "cl-release-pill" : "cl-release-pill cl-release-pill--stable";
+            pill.textContent = isPre ? "Nightly" : "Stable";
+            const dateEl = document.createElement("span");
+            dateEl.className = "cl-release-date";
+            dateEl.textContent = date;
+            head.append(tagEl, pill, dateEl);
+
+            const nameEl = document.createElement("div");
+            nameEl.className = "cl-release-name";
+            nameEl.textContent = name;
+            row.append(head, nameEl);
+
+            if (summary) {
+              const summaryEl = document.createElement("p");
+              summaryEl.className = "cl-release-summary";
+              summaryEl.textContent = summary;
+              row.append(summaryEl);
+            }
+            frag.append(row);
+          }
+          container.replaceChildren(frag);
         })
         .catch(() => {
-          container.innerHTML = `
-            <div class="cl-release-empty">
-              リリース一覧は
-              <a href="https://github.com/kinocode-jp/k3code/releases" target="_blank" rel="noopener noreferrer">GitHub Releases</a>
-              からご確認いただけます。
-            </div>`;
+          // Keep pre-rendered SSR releases if GitHub API is rate-limited in the browser.
         });
     }
   </script>

@@ -28,6 +28,7 @@ const BILINGUAL_JA_EN_PATHS: Readonly<Record<string, string>> = {
   "/guides/external-mcp-spend-limits": "/en/guides/external-mcp-spend-limits",
   "/compare": "/en/compare",
   "/templates": "/en/templates",
+  "/changelog": "/en/changelog",
 };
 
 const jaEnAlternateLinks = (jaPath: string, enPath: string) =>

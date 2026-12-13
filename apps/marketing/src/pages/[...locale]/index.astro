@@ -219,21 +219,21 @@ const demoMobilePoster = locale === "ja" ? "/videos/poster-mobile.webp" : "/vide
         <span class="eyebrow">USE CASES</span>
         <h2>{s.useCasesTitle}</h2>
         <p>{s.useCasesDesc}</p>
-        <div class="usecase-tabs" role="tablist" aria-label="Use cases">
-          <button type="button" class="usecase-tab is-active" role="tab" aria-selected="true" data-usecase="dev">
+        <div class="usecase-tabs" role="tablist" aria-label={s.useCasesTitle}>
+          <button type="button" id="usecase-tab-dev" class="usecase-tab is-active" role="tab" aria-selected="true" aria-controls="usecase-panel-dev" tabindex="0" data-usecase="dev">
             {s.tabDev}
           </button>
-          <button type="button" class="usecase-tab" role="tab" aria-selected="false" data-usecase="work">
+          <button type="button" id="usecase-tab-work" class="usecase-tab" role="tab" aria-selected="false" aria-controls="usecase-panel-work" tabindex="-1" data-usecase="work">
             {s.tabWork}
           </button>
-          <button type="button" class="usecase-tab" role="tab" aria-selected="false" data-usecase="daily">
+          <button type="button" id="usecase-tab-daily" class="usecase-tab" role="tab" aria-selected="false" aria-controls="usecase-panel-daily" tabindex="-1" data-usecase="daily">
             {s.tabDaily}
           </button>
         </div>
       </div>
 
       <div class="usecase-panels">
-        <div class="usecase-panel is-active" data-usecase-panel="dev">
+        <div id="usecase-panel-dev" class="usecase-panel is-active" role="tabpanel" aria-labelledby="usecase-tab-dev" data-usecase-panel="dev">
           <div class="usecase-card">
             <h3>{s.devTitle}</h3>
             <p>{s.devDesc}</p>
@@ -248,7 +248,7 @@ const demoMobilePoster = locale === "ja" ? "/videos/poster-mobile.webp" : "/vide
           </div>
         </div>
 
-        <div class="usecase-panel" data-usecase-panel="work">
+        <div id="usecase-panel-work" class="usecase-panel" role="tabpanel" aria-labelledby="usecase-tab-work" hidden data-usecase-panel="work">
           <div class="usecase-card">
             <h3>{s.workTitle}</h3>
             <p>{s.workDesc}</p>
@@ -263,7 +263,7 @@ const demoMobilePoster = locale === "ja" ? "/videos/poster-mobile.webp" : "/vide
           </div>
         </div>
 
-        <div class="usecase-panel" data-usecase-panel="daily">
+        <div id="usecase-panel-daily" class="usecase-panel" role="tabpanel" aria-labelledby="usecase-tab-daily" hidden data-usecase-panel="daily">
           <div class="usecase-card">
             <h3>{s.dailyTitle}</h3>
             <p>{s.dailyDesc}</p>
@@ -905,19 +905,43 @@ const demoMobilePoster = locale === "ja" ? "/videos/poster-mobile.webp" : "/vide
   initDemoVideo();
 
   function initUseCases() {
-    const tabs = document.querySelectorAll<HTMLButtonElement>("[data-usecase]");
-    const panels = document.querySelectorAll<HTMLElement>("[data-usecase-panel]");
-    tabs.forEach((tab) => {
-      tab.addEventListener("click", () => {
-        const key = tab.dataset.usecase;
-        tabs.forEach((t) => {
-          const active = t === tab;
-          t.classList.toggle("is-active", active);
-          t.setAttribute("aria-selected", String(active));
-        });
-        panels.forEach((p) => {
-          p.classList.toggle("is-active", p.dataset.usecasePanel === key);
-        });
+    const tabs = Array.from(document.querySelectorAll<HTMLButtonElement>("[data-usecase]"));
+    const panels = Array.from(document.querySelectorAll<HTMLElement>("[data-usecase-panel]"));
+    const activate = (tab: HTMLButtonElement, moveFocus = false) => {
+      const key = tab.dataset.usecase;
+      tabs.forEach((t) => {
+        const active = t === tab;
+        t.classList.toggle("is-active", active);
+        t.setAttribute("aria-selected", String(active));
+        t.tabIndex = active ? 0 : -1;
+      });
+      panels.forEach((p) => {
+        const active = p.dataset.usecasePanel === key;
+        p.classList.toggle("is-active", active);
+        p.hidden = !active;
+      });
+      if (moveFocus) tab.focus();
+    };
+    tabs.forEach((tab, index) => {
+      tab.addEventListener("click", () => activate(tab));
+      tab.addEventListener("keydown", (event) => {
+        if (event.key === "ArrowRight") {
+          event.preventDefault();
+          const next = tabs[(index + 1) % tabs.length];
+          if (next) activate(next, true);
+        } else if (event.key === "ArrowLeft") {
+          event.preventDefault();
+          const prev = tabs[(index - 1 + tabs.length) % tabs.length];
+          if (prev) activate(prev, true);
+        } else if (event.key === "Home") {
+          event.preventDefault();
+          const first = tabs[0];
+          if (first) activate(first, true);
+        } else if (event.key === "End") {
+          event.preventDefault();
+          const last = tabs[tabs.length - 1];
+          if (last) activate(last, true);
+        }
       });
     });
   }

@@ -7,6 +7,7 @@ import heroScreenshot from "../../assets/k3-hero.webp";
 import Layout from "../../layouts/Layout.astro";
 import { RELEASES_URL } from "../../lib/releases";
 import { breadcrumbJsonLd, softwareJsonLd } from "../../lib/seo";
+import { MARKETING_STATS } from "../../lib/stats";
 import { messagesFor } from "../../i18n";
 import { localeStaticPaths, localizedHref, templateParts } from "../../i18n/locales";
 
@@ -63,7 +64,7 @@ const imageProps = {
       </div>
       <p class="head-meta" data-rise style="--d:180ms">
         <a id="changelog-link" class="changelog-link" href={RELEASES_URL} target="_blank" rel="noopener noreferrer">
-          <span id="version-label">&nbsp;</span><span aria-hidden="true"> &#8599;</span>
+          <span id="version-label">v{MARKETING_STATS.latestVersion}</span><span aria-hidden="true"> &#8599;</span>
         </a>
       </p>
     </header>

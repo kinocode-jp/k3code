@@ -1,0 +1,431 @@
+---
+import Layout from "../../layouts/Layout.astro";
+import { breadcrumbJsonLd } from "../../lib/seo";
+import { RELEASES_URL } from "../../lib/releases";
+import { GITHUB_REPOSITORY_URL, UPSTREAM_REPOSITORY_URL } from "../../lib/site";
+import { MARKETING_STATS } from "../../lib/stats";
+
+const title = "Changelog & Upstream Sync | K3 Code";
+const description =
+  "Track K3 Code releases, upstream T3 Code sync status, and feature milestones including 8-pane splits, persistent Bots, K3 Connect E2E remote access, External Code MCP, and Spend Limits.";
+
+const milestones = [
+  {
+    badge: "Feature · Remote",
+    title: "K3 Connect (E2E Remote Access, Unattended Hosts & Live Alerts)",
+    detail:
+      "Streamlined two-option setup with Kinocode Cloud login or self-hosted k3-relay (Docker, no account required). Added headless VPS enrollment (t3 connect --for), E2E guest links, live mobile activity notifications, and opt-in OAuth 2.1 public /mcp and webhook ingress.",
+  },
+  {
+    badge: "Feature · MCP",
+    title: "External Code MCP & Local stdio MCP Hub",
+    detail:
+      "Added parallel masked file reads, symbol/reference search, auto-rollback patch edits, and a centralized local stdio MCP Hub (ext_mcp_*) with 4 permission profiles and an instant Writes paused toggle.",
+  },
+  {
+    badge: "Feature · Guardrails",
+    title: "Spend Limits, Auxiliary Model Routing & Two-Stage Review",
+    detail:
+      "Added session/daily/monthly spend limits (+25% explicit extend), lightweight auxiliary model routing, manual/automatic provider fallback, verified two-stage code review (t3_code_review), hunk revert, and shared scratchpad.",
+  },
+  {
+    badge: "Sync · Core",
+    title: "T3 Code v0.1.15 Upstream Sync & 10+ Language Localization",
+    detail:
+      "Continuously merges upstream T3 Code v0.1.15 improvements and security fixes while supporting Japanese, English, Chinese, Korean, Spanish, Portuguese, French, German, Polish, and Russian.",
+  },
+  {
+    badge: "Extension",
+    title: "Up to 8-Pane Nested Split Workspaces",
+    detail:
+      "Nested horizontal and vertical splits, drag-and-drop pane reordering, and independent terminals and previews on desktop and web.",
+  },
+  {
+    badge: "Extension",
+    title: "Persistent Bots (SOUL.md / MEMORY.md) & Scheduled Runs",
+    detail:
+      "Create dedicated Bots with role files and 20-version memory history, triggered by schedules or webhooks and manageable from Android.",
+  },
+  {
+    badge: "Migration",
+    title: "1-Click Non-Destructive Import from T3 Code",
+    detail:
+      "Stores K3 Code state in ~/.k3code without writing to ~/.t3, importing projects, thread history, settings, and sessions read-only.",
+  },
+];
+
+const alternateLocales = [
+  { hreflang: "ja", path: "/changelog" },
+  { hreflang: "en", path: "/en/changelog" },
+];
+
+const jsonLd = [
+  breadcrumbJsonLd([
+    { name: "Home", path: "/en" },
+    { name: "Changelog", path: "/en/changelog" },
+  ]),
+];
+
+const ssrReleases = MARKETING_STATS.recentReleases;
+const formatEnDate = (iso: string) =>
+  iso ? new Date(iso).toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" }) : "";
+---
+
+<Layout
+  title={title}
+  description={description}
+  locale="en"
+  alternateLocales={alternateLocales}
+  jsonLd={jsonLd}
+>
+  <article class="cl-page">
+    <header class="cl-hero">
+      <div class="cl-eyebrow">CHANGELOG &amp; UPSTREAM SYNC</div>
+      <h1 class="cl-title">Release History &amp;<br />Upstream T3 Code Sync</h1>
+      <p class="cl-lead">
+        K3 Code tracks upstream{" "}
+        <a href={UPSTREAM_REPOSITORY_URL} target="_blank" rel="noopener noreferrer">T3 Code</a>{" "}
+        releases while adding multi-pane workspaces, persistent Bots, E2E K3 Connect remote access,
+        External Code MCP, and cost/review guardrails.
+      </p>
+      <div class="cl-actions">
+        <a
+          class="cl-btn cl-btn--primary"
+          href="/en/download"
+          data-track-event="changelog_download_click"
+          data-track-location="en_changelog_hero"
+        >
+          Download Latest
+        </a>
+        <a
+          class="cl-btn cl-btn--ghost"
+          href={RELEASES_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          data-track-event="github_releases_click"
+          data-track-location="en_changelog_hero"
+        >
+          Open GitHub Releases
+        </a>
+      </div>
+    </header>
+
+    <section class="cl-section">
+      <h2>Latest GitHub Releases</h2>
+      <div
+        id="live-releases"
+        class="cl-releases-list"
+        data-repo="kinocode-jp/k3code"
+        data-ssr={ssrReleases.length > 0 ? "true" : "false"}
+      >
+        {ssrReleases.length > 0 ? (
+          ssrReleases.map((rel) => (
+            <a class="cl-release-row" href={rel.url} target="_blank" rel="noopener noreferrer">
+              <div class="cl-release-head">
+                <span class="cl-release-tag">{rel.tag}</span>
+                <span class:list={["cl-release-pill", !rel.isPre && "cl-release-pill--stable"]}>
+                  {rel.isPre ? "Nightly" : "Stable"}
+                </span>
+                <span class="cl-release-date">{formatEnDate(rel.publishedAt)}</span>
+              </div>
+              <div class="cl-release-name">{rel.name}</div>
+              {rel.summary && <p class="cl-release-summary">{rel.summary}</p>}
+            </a>
+          ))
+        ) : (
+          <div class="cl-release-empty">
+            Loading GitHub Releases... See{" "}
+            <a href={RELEASES_URL} target="_blank" rel="noopener noreferrer">GitHub Releases</a>
+            directly if needed.
+          </div>
+        )}
+      </div>
+    </section>
+
+    <section class="cl-section">
+      <h2>Key K3 Code Milestones</h2>
+      <div class="cl-milestones">
+        {milestones.map((item) => (
+          <div class="cl-card">
+            <span class="cl-badge">{item.badge}</span>
+            <h3>{item.title}</h3>
+            <p>{item.detail}</p>
+          </div>
+        ))}
+      </div>
+    </section>
+
+    <section class="cl-footer-cta">
+      <p>
+        Explore <a href="/en/compare">K3 Code vs T3 Code</a> or read our{" "}
+        <a href="/en/guides">Practical Guides</a>. Contributions are welcome at{" "}
+        <a href={GITHUB_REPOSITORY_URL} target="_blank" rel="noopener noreferrer">kinocode-jp/k3code</a>.
+      </p>
+    </section>
+  </article>
+
+  <script>
+    const container = document.getElementById("live-releases");
+    if (container) {
+      fetch("https://api.github.com/repos/kinocode-jp/k3code/releases?per_page=8")
+        .then((res) => {
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          return res.json();
+        })
+        .then((releases) => {
+          if (!Array.isArray(releases) || releases.length === 0) return;
+          const frag = document.createDocumentFragment();
+          for (const rel of releases) {
+            const tag = String(rel.tag_name ?? "");
+            if (!tag || rel.draft) continue;
+            const date = rel.published_at
+              ? new Date(rel.published_at).toLocaleDateString("en-US", {
+                  year: "numeric",
+                  month: "short",
+                  day: "numeric",
+                })
+              : "";
+            const name = String(rel.name || tag);
+            const rawUrl = String(rel.html_url || "https://github.com/kinocode-jp/k3code/releases");
+            const safeUrl = rawUrl.startsWith("https://github.com/")
+              ? rawUrl
+              : "https://github.com/kinocode-jp/k3code/releases";
+            const isPre = Boolean(rel.prerelease || tag.includes("nightly"));
+            const summary = String(rel.body ?? "")
+              .replace(/\r/g, "")
+              .split("\n")
+              .map((line: string) => line.trim())
+              .filter((line: string) => line.length > 0)
+              .slice(0, 3)
+              .join(" / ")
+              .slice(0, 220);
+
+            const row = document.createElement("a");
+            row.className = "cl-release-row";
+            row.href = safeUrl;
+            row.target = "_blank";
+            row.rel = "noopener noreferrer";
+
+            const head = document.createElement("div");
+            head.className = "cl-release-head";
+            const tagEl = document.createElement("span");
+            tagEl.className = "cl-release-tag";
+            tagEl.textContent = tag;
+            const pill = document.createElement("span");
+            pill.className = isPre ? "cl-release-pill" : "cl-release-pill cl-release-pill--stable";
+            pill.textContent = isPre ? "Nightly" : "Stable";
+            const dateEl = document.createElement("span");
+            dateEl.className = "cl-release-date";
+            dateEl.textContent = date;
+            head.append(tagEl, pill, dateEl);
+
+            const nameEl = document.createElement("div");
+            nameEl.className = "cl-release-name";
+            nameEl.textContent = name;
+            row.append(head, nameEl);
+
+            if (summary) {
+              const summaryEl = document.createElement("p");
+              summaryEl.className = "cl-release-summary";
+              summaryEl.textContent = summary;
+              row.append(summaryEl);
+            }
+            frag.append(row);
+          }
+          container.replaceChildren(frag);
+        })
+        .catch(() => {
+          // Keep pre-rendered SSR releases if GitHub API is unavailable.
+        });
+    }
+  </script>
+</Layout>
+
+<style>
+  .cl-page {
+    max-width: 960px;
+    margin: 0 auto;
+    padding: 96px 24px 120px;
+  }
+  .cl-hero {
+    text-align: center;
+    max-width: 720px;
+    margin: 0 auto 64px;
+  }
+  .cl-eyebrow {
+    display: inline-block;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    color: var(--accent);
+    background: var(--accent-soft);
+    border: 1px solid rgba(22, 94, 240, 0.2);
+    border-radius: 999px;
+    padding: 4px 12px;
+    margin-bottom: 16px;
+  }
+  .cl-title {
+    font-size: clamp(30px, 4.5vw, 46px);
+    line-height: 1.2;
+    letter-spacing: -0.025em;
+    margin: 0 0 16px;
+    color: var(--ink);
+  }
+  .cl-lead {
+    font-size: 17px;
+    line-height: 1.75;
+    color: var(--ink-soft);
+    margin: 0 0 28px;
+  }
+  .cl-lead a,
+  .cl-footer-cta a,
+  :global(.cl-release-empty a) {
+    color: var(--accent);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  .cl-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 12px;
+  }
+  .cl-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 12px 22px;
+    border-radius: 12px;
+    font-weight: 600;
+    font-size: 15px;
+    text-decoration: none;
+  }
+  .cl-btn--primary {
+    background: var(--accent);
+    color: #fff;
+    box-shadow: 0 8px 24px rgba(22, 94, 240, 0.22);
+  }
+  .cl-btn--ghost {
+    background: var(--surface);
+    color: var(--ink);
+    border: 1px solid var(--border);
+  }
+  .cl-section {
+    margin-bottom: 56px;
+  }
+  .cl-section h2 {
+    font-size: 24px;
+    margin: 0 0 20px;
+    color: var(--ink);
+  }
+  .cl-releases-list {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  :global(.cl-release-empty) {
+    background: var(--surface);
+    border: 1px dashed var(--border);
+    border-radius: 16px;
+    padding: 24px;
+    color: var(--ink-soft);
+    font-size: 15px;
+  }
+  :global(.cl-release-row) {
+    display: block;
+    text-decoration: none;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 20px 22px;
+    transition: border-color 0.15s ease, transform 0.15s ease;
+  }
+  :global(.cl-release-row:hover) {
+    border-color: var(--accent);
+    transform: translateY(-1px);
+  }
+  :global(.cl-release-head) {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 8px;
+  }
+  :global(.cl-release-tag) {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-weight: 700;
+    font-size: 14px;
+    color: var(--accent);
+  }
+  :global(.cl-release-pill) {
+    font-size: 11px;
+    font-weight: 700;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: var(--surface-subtle);
+    color: var(--ink-soft);
+  }
+  :global(.cl-release-pill--stable) {
+    background: rgba(22, 94, 240, 0.1);
+    color: var(--accent);
+  }
+  :global(.cl-release-date) {
+    margin-left: auto;
+    font-size: 13px;
+    color: var(--ink-muted);
+  }
+  :global(.cl-release-name) {
+    font-size: 17px;
+    font-weight: 700;
+    color: var(--ink);
+  }
+  :global(.cl-release-summary) {
+    margin: 6px 0 0;
+    font-size: 14px;
+    color: var(--ink-soft);
+    line-height: 1.6;
+  }
+  .cl-milestones {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 18px;
+  }
+  .cl-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 18px;
+    padding: 24px;
+    box-shadow: 0 10px 26px rgba(15, 23, 42, 0.04);
+  }
+  .cl-badge {
+    display: inline-block;
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--accent);
+    background: var(--accent-soft);
+    padding: 3px 10px;
+    border-radius: 999px;
+    margin-bottom: 10px;
+  }
+  .cl-card h3 {
+    font-size: 18px;
+    margin: 0 0 8px;
+    color: var(--ink);
+  }
+  .cl-card p {
+    margin: 0;
+    font-size: 14.5px;
+    line-height: 1.7;
+    color: var(--ink-soft);
+  }
+  .cl-footer-cta {
+    text-align: center;
+    padding-top: 16px;
+    color: var(--ink-soft);
+    font-size: 15px;
+  }
+  @media (max-width: 720px) {
+    .cl-milestones {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>
