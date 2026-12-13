@@ -283,8 +283,11 @@ const config: ExpoConfig = {
     supportsTablet: true,
     requireFullScreen: process.env.T3_SHOWCASE_CAPTURE_BUILD === "1",
     bundleIdentifier: iosBundleIdentifier,
+    buildNumber:
+      repoEnv.K3CODE_IOS_BUILD_NUMBER?.trim() ||
+      String(resolveAndroidVersionCode(appVersion, repoEnv.K3CODE_ANDROID_VERSION_CODE)),
     // Avoid Personal Team fallback: it cannot sign App Groups, Apple sign-in or push entitlements.
-    appleTeamId: "ARK85ZXQ4Z",
+    appleTeamId: repoEnv.APPLE_TEAM_ID?.trim() || "D4JL5RA752",
     associatedDomains: [
       ...(clerkFrontendHost
         ? [`applinks:${clerkFrontendHost}`, `webcredentials:${clerkFrontendHost}`]

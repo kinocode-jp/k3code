@@ -1,10 +1,15 @@
 name: K3 Code Windows Store (MSIX)
 
 on:
+  push:
+    tags:
+      - "v*.*.*"
+      - "!v*-nightly.*"
+      - "!v*-preview.*"
   workflow_dispatch:
     inputs:
       version:
-        description: "Release version (e.g. 0.2.10). Leave empty to use latest git tag or 0.2.10."
+        description: "Release version (e.g. 0.2.12). Leave empty to use latest git tag or 0.2.12."
         required: false
         default: ""
         type: string
@@ -15,6 +20,11 @@ on:
         type: string
       require_store_identity:
         description: "Fail if K3CODE_MSIX_PUBLISHER repo variable is not configured"
+        required: false
+        default: true
+        type: boolean
+      submit_to_store:
+        description: "Submit the built package to Microsoft Partner Center (requires MS_STORE_* secrets)"
         required: false
         default: true
         type: boolean
@@ -48,6 +58,9 @@ jobs:
           set -euo pipefail
           ref="${{ inputs.ref || github.sha }}"
           version="${{ inputs.version }}"
+          if [[ -z "$version" && "${{ github.event_name }}" == "push" ]]; then
+            version="${GITHUB_REF_NAME}"
+          fi
           version="${version#v}"
           if [[ -z "$version" ]]; then
             latest_tag="$(git tag --list 'v*.*.*' --sort=-v:refname | grep -Ev '-(nightly|preview)\.' | head -n 1 || true)"
@@ -266,3 +279,30 @@ jobs:
           path: release/*.appx
           if-no-files-found: error
           retention-days: 30
+
+      - name: Submit to Microsoft Partner Center
+        if: github.event_name == 'push' || inputs.submit_to_store
+        shell: pwsh
+        env:
+          MS_STORE_TENANT_ID: ${{ secrets.MS_STORE_TENANT_ID }}
+          MS_STORE_CLIENT_ID: ${{ secrets.MS_STORE_CLIENT_ID }}
+          MS_STORE_CLIENT_SECRET: ${{ secrets.MS_STORE_CLIENT_SECRET }}
+          MS_STORE_SELLER_ID: ${{ secrets.MS_STORE_SELLER_ID }}
+          MS_STORE_APP_ID: ${{ secrets.MS_STORE_APP_ID }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          if (-not $env:MS_STORE_TENANT_ID -or -not $env:MS_STORE_CLIENT_ID -or -not $env:MS_STORE_CLIENT_SECRET -or -not $env:MS_STORE_SELLER_ID -or -not $env:MS_STORE_APP_ID) {
+            Write-Host "::notice::MS_STORE_* secrets are not fully configured; skipping automatic Partner Center submission. Download the .appx artifact and upload it manually, or add MS_STORE_TENANT_ID, MS_STORE_CLIENT_ID, MS_STORE_CLIENT_SECRET, MS_STORE_SELLER_ID, and MS_STORE_APP_ID secrets."
+            exit 0
+          }
+          winget install --id Microsoft.StoreDeveloperCLI --exact --accept-source-agreements --accept-package-agreements --silent
+          $msstore = (Get-Command msstore -ErrorAction SilentlyContinue)?.Source
+          if (-not $msstore) {
+            $msstore = "$env:LOCALAPPDATA\Microsoft\WinGet\Links\msstore.exe"
+          }
+          & $msstore reconfigure `
+            -t $env:MS_STORE_TENANT_ID `
+            -s $env:MS_STORE_SELLER_ID `
+            -c $env:MS_STORE_CLIENT_ID `
+            -cs $env:MS_STORE_CLIENT_SECRET
+          & $msstore publish -id $env:MS_STORE_APP_ID -i release\
