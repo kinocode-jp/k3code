@@ -153,6 +153,7 @@ const demoMobilePoster = locale === "ja" ? "/videos/poster-mobile.webp" : "/vide
                 width={heroScreenshot.width}
                 height={heroScreenshot.height}
                 loading="eager"
+                fetchpriority="high"
                 decoding="async"
               />
             </picture>
@@ -201,12 +202,11 @@ const demoMobilePoster = locale === "ja" ? "/videos/poster-mobile.webp" : "/vide
           data-desktop-poster={demoDesktopPoster}
           data-mobile-poster={demoMobilePoster}
           poster={demoDesktopPoster}
-          autoplay
           muted
           loop
           playsinline
           controls
-          preload="metadata"
+          preload="none"
         ></video>
       </div>
     </div>
@@ -830,7 +830,7 @@ const demoMobilePoster = locale === "ja" ? "/videos/poster-mobile.webp" : "/vide
       return mobileQuery.matches ? "mobile" : "desktop";
     };
 
-    const applyMode = (mode: "desktop" | "mobile") => {
+    const applyMode = (mode: "desktop" | "mobile", shouldLoad = false) => {
       if (currentMode === mode) return;
       currentMode = mode;
       const src = mode === "mobile" ? video.dataset.mobileSrc : video.dataset.desktopSrc;
@@ -842,19 +842,22 @@ const demoMobilePoster = locale === "ja" ? "/videos/poster-mobile.webp" : "/vide
       if (poster) video.poster = poster;
       if (src && video.getAttribute("src") !== src) {
         video.setAttribute("src", src);
-        video.load();
-        video.addEventListener(
-          "loadedmetadata",
-          () => {
-            if (prevTime > 0 && prevTime < video.duration) {
-              video.currentTime = prevTime;
-            }
-            if (!wasPaused) {
-              void video.play().catch(() => {});
-            }
-          },
-          { once: true },
-        );
+        if (shouldLoad) {
+          video.preload = "metadata";
+          video.load();
+          video.addEventListener(
+            "loadedmetadata",
+            () => {
+              if (prevTime > 0 && prevTime < video.duration) {
+                video.currentTime = prevTime;
+              }
+              if (!wasPaused) {
+                void video.play().catch(() => {});
+              }
+            },
+            { once: true },
+          );
+        }
       }
 
       buttons.forEach((b) => {
@@ -864,28 +867,30 @@ const demoMobilePoster = locale === "ja" ? "/videos/poster-mobile.webp" : "/vide
       });
     };
 
-    applyMode(detectMode());
+    applyMode(detectMode(), false);
 
     mobileQuery.addEventListener("change", () => {
-      if (!manualOverride) applyMode(detectMode());
+      if (!manualOverride) applyMode(detectMode(), !video.paused);
     });
 
     buttons.forEach((b) => {
       b.addEventListener("click", () => {
         const mode = b.dataset.videoMode === "mobile" ? "mobile" : "desktop";
         manualOverride = mode;
-        applyMode(mode);
+        applyMode(mode, true);
+        video.preload = "metadata";
         void video.play().catch(() => {});
       });
     });
 
-    // Pause automatically when scrolled out of view to save GPU and battery.
+    // Defer video network load and play until the demo enters the viewport, and pause when scrolled away.
     if ("IntersectionObserver" in window) {
       const observer = new IntersectionObserver(
         (entries) => {
           const entry = entries[0];
           if (!entry) return;
           if (entry.isIntersecting) {
+            if (video.preload === "none") video.preload = "metadata";
             void video.play().catch(() => {});
           } else {
             video.pause();

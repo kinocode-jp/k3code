@@ -33,6 +33,11 @@ const guides = [
   },
 ];
 
+const alternateLocales = [
+  { hreflang: "ja", path: "/guides" },
+  { hreflang: "en", path: "/en/guides" },
+];
+
 const jsonLd = [
   breadcrumbJsonLd([
     { name: "ホーム", path: "/" },
@@ -41,7 +46,7 @@ const jsonLd = [
 ];
 ---
 
-<Layout title={title} description={description} jsonLd={jsonLd}>
+<Layout title={title} description={description} alternateLocales={alternateLocales} jsonLd={jsonLd}>
   <article class="guide-hub">
     <header class="guide-hero">
       <div class="guide-eyebrow">GUIDES &amp; WORKFLOWS</div>

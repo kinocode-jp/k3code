@@ -48,6 +48,7 @@ interface Props {
 const { locale = DEFAULT_LOCALE, localizedPath, alternateLocales, ogImage } = Astro.props;
 const t = messagesFor(locale).layout;
 const s = sectionsFor(locale);
+const guidesHref = locale === "ja" ? "/guides" : "/en/guides";
 const compareHref = locale === "ja" ? "/compare" : "/en/compare";
 const templatesHref = locale === "ja" ? "/templates" : "/en/templates";
 const privacyHref = locale === "ja" ? "/ja/privacy-policy" : "/privacy-policy";
@@ -186,7 +187,7 @@ const googleSiteVerification = import.meta.env.PUBLIC_GOOGLE_SITE_VERIFICATION?.
             <a class="nav-link nav-link--desktop" href={`${anchorPrefix}#features`}>{t.navFeatures}</a>
             <a class="nav-link nav-link--desktop" href={`${anchorPrefix}#migration`}>{t.navMigration}</a>
             <a class="nav-link nav-link--desktop" href={`${anchorPrefix}#security`}>{t.navSecurity}</a>
-            <a class="nav-link nav-link--desktop" href="/guides" data-track-event="guides_nav_click" data-track-location="nav">{s.navGuides}</a>
+            <a class="nav-link nav-link--desktop" href={guidesHref} data-track-event="guides_nav_click" data-track-location="nav">{s.navGuides}</a>
             <a class="nav-link nav-link--desktop" href={compareHref} data-track-event="compare_nav_click" data-track-location="nav">{s.navCompare}</a>
             <a class="nav-link" href={downloadHref}>{t.download}</a>
             {languageLinks.length > 1 && (
@@ -265,7 +266,7 @@ const googleSiteVerification = import.meta.env.PUBLIC_GOOGLE_SITE_VERIFICATION?.
           </div>
           <div class="footer-links">
             <a href={downloadHref} data-track-event="download_nav_click" data-track-location="footer">{t.download}</a>
-            <a href="/guides" data-track-event="guides_nav_click" data-track-location="footer">{s.navGuides}</a>
+            <a href={guidesHref} data-track-event="guides_nav_click" data-track-location="footer">{s.navGuides}</a>
             <a href={compareHref} data-track-event="compare_nav_click" data-track-location="footer">{s.navCompare}</a>
             <a href={templatesHref} data-track-event="templates_nav_click" data-track-location="footer">{s.navTemplates}</a>
             <a href="/changelog" data-track-event="changelog_nav_click" data-track-location="footer">Changelog</a>

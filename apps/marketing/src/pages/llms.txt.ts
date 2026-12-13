@@ -14,10 +14,10 @@ K3 Code (latest release v${MARKETING_STATS.latestVersion}) is a free, MIT-licens
 ## Official links
 
 - [Download K3 Code](${absoluteUrl("/download")}): macOS, Windows, Linux, and Android APK installers
-- [Guides](${absoluteUrl("/guides")}): practical Japanese guides for multi-pane parallel AI coding, K3 Connect mobile remote access, and External Code MCP / spend limits
-  - [Multi-pane Claude Code & Codex Guide](${absoluteUrl("/guides/multi-pane-claude-codex")})
-  - [K3 Connect Mobile Remote Access Guide](${absoluteUrl("/guides/k3-connect-mobile")})
-  - [External Code MCP & Spend Limits Guide](${absoluteUrl("/guides/external-mcp-spend-limits")})
+- [Guides (JA)](${absoluteUrl("/guides")}) / [(EN)](${absoluteUrl("/en/guides")}): practical workflows for multi-pane parallel AI coding, K3 Connect mobile remote access, and External Code MCP / spend limits
+  - [Multi-pane Claude Code & Codex Guide (JA)](${absoluteUrl("/guides/multi-pane-claude-codex")}) / [(EN)](${absoluteUrl("/en/guides/multi-pane-claude-codex")})
+  - [K3 Connect Mobile Remote Access Guide (JA)](${absoluteUrl("/guides/k3-connect-mobile")}) / [(EN)](${absoluteUrl("/en/guides/k3-connect-mobile")})
+  - [External Code MCP & Spend Limits Guide (JA)](${absoluteUrl("/guides/external-mcp-spend-limits")}) / [(EN)](${absoluteUrl("/en/guides/external-mcp-spend-limits")})
 - [K3 Code vs T3 Code & Migration Guide (JA)](${absoluteUrl("/compare")}) / [(EN)](${absoluteUrl("/en/compare")}): feature comparison and 1-click non-destructive migration
 - [Persistent Bot Templates (JA)](${absoluteUrl("/templates")}) / [(EN)](${absoluteUrl("/en/templates")}): copy-ready SOUL.md templates for PR review, test watching, daily digests, and security audits
 - [Changelog & Upstream Sync](${absoluteUrl("/changelog")}): release history and feature milestones

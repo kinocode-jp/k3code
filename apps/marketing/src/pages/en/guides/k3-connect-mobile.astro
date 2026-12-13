@@ -1,0 +1,301 @@
+---
+import Layout from "../../../layouts/Layout.astro";
+import { articleJsonLd, breadcrumbJsonLd, faqJsonLd } from "../../../lib/seo";
+
+const path = "/en/guides/k3-connect-mobile";
+const title = "Control Local AI Agents from Android (K3 Connect) | K3 Code";
+const description =
+  "Connect your Android phone to Claude Code and Codex running on your home PC with end-to-end encryption using K3 Connect. Supports Kinocode Cloud login, self-hosted k3-relay Docker, and push notifications.";
+
+const faqs = [
+  {
+    q: "Can the relay server read my source code or chat messages?",
+    a: "No. K3 Connect encrypts traffic end-to-end between your mobile device and host machine, so neither the relay nor push transport (such as Firebase Cloud Messaging) can read thread contents or code.",
+  },
+  {
+    q: "Can I use K3 Connect without creating an account?",
+    a: "Yes. You can pair directly by QR code on the official relay or self-host the open-source k3-relay Docker stack on your own server with zero cloud accounts.",
+  },
+  {
+    q: "What push notifications are supported on mobile?",
+    a: "You can toggle alerts individually for approval requests, input requests, task completions, errors, and live activity updates, plus suppress quiet completion alerts per project.",
+  },
+];
+
+const alternateLocales = [
+  { hreflang: "ja", path: "/guides/k3-connect-mobile" },
+  { hreflang: "en", path },
+];
+
+const jsonLd = [
+  articleJsonLd({
+    headline: "Control Local AI Coding Agents from Android with K3 Connect",
+    description,
+    path,
+    datePublished: "2026-12-13",
+    dateModified: "2026-12-13",
+    inLanguage: "en",
+  }),
+  breadcrumbJsonLd([
+    { name: "Home", path: "/en" },
+    { name: "Guides", path: "/en/guides" },
+    { name: "K3 Connect Mobile Access", path },
+  ]),
+  faqJsonLd(faqs),
+];
+---
+
+<Layout
+  title={title}
+  description={description}
+  locale="en"
+  alternateLocales={alternateLocales}
+  jsonLd={jsonLd}
+>
+  <article class="article-page">
+    <nav class="article-crumb" aria-label="Breadcrumb">
+      <a href="/en">Home</a>
+      <span>/</span>
+      <a href="/en/guides">Guides</a>
+      <span>/</span>
+      <span aria-current="page">K3 Connect Mobile Access</span>
+    </nav>
+
+    <header class="article-header">
+      <div class="article-eyebrow">E2E REMOTE ACCESS</div>
+      <h1>Control Local AI Coding Agents from Android with K3 Connect</h1>
+      <p class="article-lead">
+        Step away from your desk while long-running builds or refactors continue on your home PC.
+        With <strong>K3 Connect</strong> and the K3 Code Android app, you can monitor progress,
+        approve tool calls, and send follow-up prompts anywhere with no router port forwarding and
+        full end-to-end encryption.
+      </p>
+    </header>
+
+    <section class="article-body">
+      <h2>1. Two Flexible Relay Modes</h2>
+      <div class="article-cards">
+        <div class="article-card">
+          <h3>Kinocode Cloud (Fastest Setup)</h3>
+          <p>
+            Sign in with the same Kinocode account on desktop and Android to see your host list
+            automatically. Confirm the verification code once and reconnect seamlessly afterward.
+          </p>
+        </div>
+        <div class="article-card">
+          <h3>Self-Hosted (k3-relay / Docker)</h3>
+          <p>
+            Keep all traffic inside your own infrastructure by deploying the open-source{" "}
+            <code>infra/k3-relay</code> Docker stack on your VPS with no third-party cloud account.
+          </p>
+        </div>
+      </div>
+
+      <h2>2. Setup in 3 Steps</h2>
+      <ol>
+        <li>
+          <strong>Install desktop &amp; Android apps:</strong> Download the matching desktop build
+          and Android APK from the <a href="/en/download">download page</a>.
+        </li>
+        <li>
+          <strong>Enable K3 Connect on your host PC:</strong> Open Settings → Sharing &amp; Access
+          → K3 Connect, then sign in with Kinocode Cloud (or display a QR pairing code).
+        </li>
+        <li>
+          <strong>Connect and approve from Android:</strong> Sign in on the Android app, pick your
+          PC from the host list, and approve the verification code on your desktop screen.
+        </li>
+      </ol>
+
+      <h2>3. Push Notifications, Guest Links &amp; Headless VPS</h2>
+      <ul>
+        <li><strong>End-to-end encrypted push alerts:</strong> Get notified when an agent needs approval, requests input, finishes, or hits an error.</li>
+        <li><strong>Per-project alert controls:</strong> Silence routine completion alerts for background Bot projects while keeping error and approval alerts active.</li>
+        <li><strong>Unattended VPS enrollment:</strong> Run <code>t3 connect --for</code> on headless servers to manage remote Linux hosts from desktop or mobile.</li>
+      </ul>
+
+      <h2>Frequently Asked Questions</h2>
+      <div class="article-faq">
+        {faqs.map((item) => (
+          <details>
+            <summary>{item.q}</summary>
+            <p>{item.a}</p>
+          </details>
+        ))}
+      </div>
+    </section>
+
+    <aside class="article-cta">
+      <h2>Download Desktop &amp; Android APK</h2>
+      <p>Keep desktop and mobile on the same release version for the latest K3 Connect improvements.</p>
+      <div class="article-cta-actions">
+        <a
+          class="btn-primary"
+          href="/en/download"
+          data-track-event="guides_download_click"
+          data-track-location="en_guide_k3_connect"
+        >
+          Go to Download Page
+        </a>
+        <a class="btn-ghost" href="/en/guides/external-mcp-spend-limits">Next Guide: MCP &amp; Spend Limits →</a>
+      </div>
+    </aside>
+  </article>
+</Layout>
+
+<style>
+  .article-page {
+    max-width: 820px;
+    margin: 0 auto;
+    padding: 88px 24px 120px;
+  }
+  .article-crumb {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    font-size: 13px;
+    color: var(--ink-soft);
+    margin-bottom: 24px;
+  }
+  .article-crumb a {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .article-eyebrow {
+    display: inline-block;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    color: var(--accent);
+    background: var(--accent-soft);
+    border: 1px solid rgba(22, 94, 240, 0.2);
+    border-radius: 999px;
+    padding: 4px 12px;
+    margin-bottom: 14px;
+  }
+  .article-header h1 {
+    font-size: clamp(28px, 4vw, 40px);
+    line-height: 1.25;
+    letter-spacing: -0.02em;
+    color: var(--ink);
+    margin: 0 0 18px;
+  }
+  .article-lead {
+    font-size: 16.5px;
+    line-height: 1.8;
+    color: var(--ink-soft);
+    margin: 0 0 32px;
+  }
+  .article-body h2 {
+    font-size: 24px;
+    color: var(--ink);
+    margin: 44px 0 14px;
+    letter-spacing: -0.015em;
+  }
+  .article-body p,
+  .article-body li {
+    font-size: 15.5px;
+    line-height: 1.85;
+    color: var(--ink-soft);
+  }
+  .article-body ul,
+  .article-body ol {
+    padding-left: 22px;
+    margin: 12px 0 20px;
+  }
+  .article-body li {
+    margin-bottom: 8px;
+  }
+  .article-body a {
+    color: var(--accent);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  .article-body code {
+    font-size: 0.9em;
+    padding: 2px 6px;
+    border-radius: 6px;
+    background: rgba(15, 23, 42, 0.06);
+    color: var(--ink);
+  }
+  .article-cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    gap: 16px;
+    margin: 18px 0 24px;
+  }
+  .article-card {
+    padding: 20px;
+    border-radius: 14px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+  }
+  .article-card h3 {
+    font-size: 16px;
+    color: var(--ink);
+    margin: 0 0 8px;
+  }
+  .article-card p {
+    font-size: 14px;
+    margin: 0;
+  }
+  .article-faq details {
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 14px 18px;
+    margin-bottom: 10px;
+    background: var(--surface);
+  }
+  .article-faq summary {
+    font-weight: 600;
+    color: var(--ink);
+    cursor: pointer;
+  }
+  .article-faq details p {
+    margin: 10px 0 0;
+    font-size: 14.5px;
+  }
+  .article-cta {
+    margin-top: 56px;
+    padding: 32px;
+    border-radius: 20px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    text-align: center;
+  }
+  .article-cta h2 {
+    font-size: 22px;
+    margin: 0 0 10px;
+    color: var(--ink);
+  }
+  .article-cta p {
+    font-size: 15px;
+    color: var(--ink-soft);
+    margin: 0 0 22px;
+  }
+  .article-cta-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 12px;
+  }
+  .btn-primary,
+  .btn-ghost {
+    display: inline-flex;
+    align-items: center;
+    padding: 12px 22px;
+    border-radius: 12px;
+    font-weight: 600;
+    font-size: 15px;
+    text-decoration: none;
+  }
+  .btn-primary {
+    background: var(--accent);
+    color: #ffffff;
+  }
+  .btn-ghost {
+    border: 1px solid var(--border);
+    color: var(--ink);
+    background: transparent;
+  }
+</style>

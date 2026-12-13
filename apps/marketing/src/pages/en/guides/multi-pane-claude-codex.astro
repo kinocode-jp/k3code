@@ -1,0 +1,332 @@
+---
+import { Image } from "astro:assets";
+import splitPanesShot from "../../../assets/k3-split-panes.webp";
+import Layout from "../../../layouts/Layout.astro";
+import { articleJsonLd, breadcrumbJsonLd, faqJsonLd } from "../../../lib/seo";
+
+const path = "/en/guides/multi-pane-claude-codex";
+const title = "Run Claude Code & Codex in Parallel (8-Pane GUI) | K3 Code";
+const description =
+  "Orchestrate Claude Code, Codex, OpenCode, and Antigravity side-by-side in up to 8 nested split panes with isolated Git worktrees, inline diff review, and persistent Bots.";
+
+const faqs = [
+  {
+    q: "Can I use my existing Claude Code and Codex subscriptions or API keys?",
+    a: "Yes. K3 Code invokes your locally installed CLI agents and logins directly. There is zero token reselling, no proxy markup, and no extra subscription fee.",
+  },
+  {
+    q: "How do multiple panes avoid editing conflicts in the same repository?",
+    a: "Each thread can launch in its own isolated Git worktree, giving every agent a separate branch and working directory. You can inspect diffs, revert individual hunks, and merge directly in the GUI.",
+  },
+  {
+    q: "Can I migrate my existing T3 Code settings safely?",
+    a: "Yes. K3 Code stores its state in ~/.k3code and never writes to ~/.t3. You can import T3 Code settings read-only in one click on first launch or from Settings.",
+  },
+];
+
+const alternateLocales = [
+  { hreflang: "ja", path: "/guides/multi-pane-claude-codex" },
+  { hreflang: "en", path },
+];
+
+const jsonLd = [
+  articleJsonLd({
+    headline: "How to Run Claude Code & Codex in Parallel with an 8-Pane GUI",
+    description,
+    path,
+    datePublished: "2026-12-13",
+    dateModified: "2026-12-13",
+    inLanguage: "en",
+  }),
+  breadcrumbJsonLd([
+    { name: "Home", path: "/en" },
+    { name: "Guides", path: "/en/guides" },
+    { name: "Multi-Pane Parallel Coding", path },
+  ]),
+  faqJsonLd(faqs),
+];
+---
+
+<Layout
+  title={title}
+  description={description}
+  locale="en"
+  alternateLocales={alternateLocales}
+  jsonLd={jsonLd}
+>
+  <article class="article-page">
+    <nav class="article-crumb" aria-label="Breadcrumb">
+      <a href="/en">Home</a>
+      <span>/</span>
+      <a href="/en/guides">Guides</a>
+      <span>/</span>
+      <span aria-current="page">Multi-Pane Parallel Coding</span>
+    </nav>
+
+    <header class="article-header">
+      <div class="article-eyebrow">PARALLEL AI CODING</div>
+      <h1>Run Claude Code &amp; Codex in Parallel with an 8-Pane GUI</h1>
+      <p class="article-lead">
+        The fastest way to cut AI coding wait time is to stop waiting on one chat turn at a time
+        and instead <strong>run design, implementation, testing, and code review in parallel</strong>.
+        K3 Code puts Claude Code, Codex, OpenCode, Antigravity, and Cursor into one workspace with
+        up to 8 nested split panes.
+      </p>
+    </header>
+
+    <figure class="article-figure">
+      <Image
+        src={splitPanesShot}
+        alt="K3 Code multi-pane split workspace running multiple coding agents"
+        width={1200}
+        format="webp"
+        quality={90}
+        loading="eager"
+      />
+      <figcaption>Up to 8 nested horizontal and vertical panes with per-pane terminals and diff inspection.</figcaption>
+    </figure>
+
+    <section class="article-body">
+      <h2>1. Why a Multi-Pane GUI Beats Juggling Terminal Tabs</h2>
+      <p>
+        Running several CLI agents across separate terminal tabs makes it easy to miss blocked
+        permission prompts, scroll back through logs, or lose track of which branch changed what.
+      </p>
+      <ul>
+        <li><strong>Instant status visibility:</strong> See running, approval-needed, completed, and errored threads across the sidebar and every split pane at once.</li>
+        <li><strong>Cross-provider workflows:</strong> Implement a feature with Claude Code on the left while Codex runs an independent review or test audit on the right.</li>
+        <li><strong>Per-pane terminals and previews:</strong> Keep test runners and dev servers attached right next to the relevant agent thread.</li>
+      </ul>
+
+      <h2>2. Recommended 3-Pane Workspace Layout</h2>
+      <div class="article-cards">
+        <div class="article-card">
+          <h3>Left: Primary Feature (worktree A)</h3>
+          <p>Dedicated to architecture and main feature implementation on an isolated Git branch.</p>
+        </div>
+        <div class="article-card">
+          <h3>Top-Right: Bugfix or Research (worktree B)</h3>
+          <p>Handle small fixes, docs, or codebase investigation while long tests run in the main pane.</p>
+        </div>
+        <div class="article-card">
+          <h3>Bottom-Right: Independent Review &amp; Tests</h3>
+          <p>Run a second provider (such as Codex reviewing Claude Code's diff) to catch edge cases before opening a PR.</p>
+        </div>
+      </div>
+
+      <h2>3. Quick Setup with Git Worktree Isolation</h2>
+      <ol>
+        <li><a href="/en/download">Install K3 Code</a> and open your project folder (existing T3 Code users can import settings read-only in 1 click).</li>
+        <li>Select <strong>worktree mode</strong> when creating a new thread to spin up an isolated branch and directory automatically.</li>
+        <li>Use the split controls or drag-and-drop panes to divide the screen horizontally or vertically (up to 8 panes).</li>
+        <li>Inspect inline diffs, revert individual hunks if needed, and push or create a PR directly from the workspace.</li>
+      </ol>
+
+      <h2>4. Offload Recurring Checks to Persistent Bots (SOUL.md)</h2>
+      <p>
+        For routine tasks such as morning PR checks or test monitoring, create a persistent{" "}
+        <strong>Bot</strong> backed by <code>SOUL.md</code> and <code>MEMORY.md</code> (with up
+        to 20 versioned memory snapshots). Grab copy-ready presets from{" "}
+        <a href="/en/templates">Bot Templates</a>.
+      </p>
+
+      <h2>Frequently Asked Questions</h2>
+      <div class="article-faq">
+        {faqs.map((item) => (
+          <details>
+            <summary>{item.q}</summary>
+            <p>{item.a}</p>
+          </details>
+        ))}
+      </div>
+    </section>
+
+    <aside class="article-cta">
+      <h2>Start Parallel AI Coding Today</h2>
+      <p>MIT-licensed and free for macOS, Windows, Linux, and Android.</p>
+      <div class="article-cta-actions">
+        <a
+          class="btn-primary"
+          href="/en/download"
+          data-track-event="guides_download_click"
+          data-track-location="en_guide_multi_pane"
+        >
+          Download Free
+        </a>
+        <a class="btn-ghost" href="/en/guides/k3-connect-mobile">Next Guide: K3 Connect Mobile →</a>
+      </div>
+    </aside>
+  </article>
+</Layout>
+
+<style>
+  .article-page {
+    max-width: 820px;
+    margin: 0 auto;
+    padding: 88px 24px 120px;
+  }
+  .article-crumb {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    font-size: 13px;
+    color: var(--ink-soft);
+    margin-bottom: 24px;
+  }
+  .article-crumb a {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .article-eyebrow {
+    display: inline-block;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    color: var(--accent);
+    background: var(--accent-soft);
+    border: 1px solid rgba(22, 94, 240, 0.2);
+    border-radius: 999px;
+    padding: 4px 12px;
+    margin-bottom: 14px;
+  }
+  .article-header h1 {
+    font-size: clamp(28px, 4vw, 40px);
+    line-height: 1.25;
+    letter-spacing: -0.02em;
+    color: var(--ink);
+    margin: 0 0 18px;
+  }
+  .article-lead {
+    font-size: 16.5px;
+    line-height: 1.8;
+    color: var(--ink-soft);
+    margin: 0 0 28px;
+  }
+  .article-figure {
+    margin: 0 0 36px;
+  }
+  .article-figure img {
+    width: 100%;
+    height: auto;
+    border-radius: 16px;
+    border: 1px solid var(--border);
+  }
+  .article-figure figcaption {
+    font-size: 13px;
+    color: var(--ink-soft);
+    margin-top: 8px;
+    text-align: center;
+  }
+  .article-body h2 {
+    font-size: 24px;
+    color: var(--ink);
+    margin: 44px 0 14px;
+    letter-spacing: -0.015em;
+  }
+  .article-body p,
+  .article-body li {
+    font-size: 15.5px;
+    line-height: 1.85;
+    color: var(--ink-soft);
+  }
+  .article-body ul,
+  .article-body ol {
+    padding-left: 22px;
+    margin: 12px 0 20px;
+  }
+  .article-body li {
+    margin-bottom: 8px;
+  }
+  .article-body a {
+    color: var(--accent);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  .article-body code {
+    font-size: 0.9em;
+    padding: 2px 6px;
+    border-radius: 6px;
+    background: rgba(15, 23, 42, 0.06);
+    color: var(--ink);
+  }
+  .article-cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 16px;
+    margin: 18px 0 24px;
+  }
+  .article-card {
+    padding: 20px;
+    border-radius: 14px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+  }
+  .article-card h3 {
+    font-size: 16px;
+    color: var(--ink);
+    margin: 0 0 8px;
+  }
+  .article-card p {
+    font-size: 14px;
+    margin: 0;
+  }
+  .article-faq details {
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 14px 18px;
+    margin-bottom: 10px;
+    background: var(--surface);
+  }
+  .article-faq summary {
+    font-weight: 600;
+    color: var(--ink);
+    cursor: pointer;
+  }
+  .article-faq details p {
+    margin: 10px 0 0;
+    font-size: 14.5px;
+  }
+  .article-cta {
+    margin-top: 56px;
+    padding: 32px;
+    border-radius: 20px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    text-align: center;
+  }
+  .article-cta h2 {
+    font-size: 22px;
+    margin: 0 0 10px;
+    color: var(--ink);
+  }
+  .article-cta p {
+    font-size: 15px;
+    color: var(--ink-soft);
+    margin: 0 0 22px;
+  }
+  .article-cta-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 12px;
+  }
+  .btn-primary,
+  .btn-ghost {
+    display: inline-flex;
+    align-items: center;
+    padding: 12px 22px;
+    border-radius: 12px;
+    font-weight: 600;
+    font-size: 15px;
+    text-decoration: none;
+  }
+  .btn-primary {
+    background: var(--accent);
+    color: #ffffff;
+  }
+  .btn-ghost {
+    border: 1px solid var(--border);
+    color: var(--ink);
+    background: transparent;
+  }
+</style>

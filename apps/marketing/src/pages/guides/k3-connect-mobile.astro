@@ -22,6 +22,11 @@ const faqs = [
   },
 ];
 
+const alternateLocales = [
+  { hreflang: "ja", path },
+  { hreflang: "en", path: `/en${path}` },
+];
+
 const jsonLd = [
   articleJsonLd({
     headline: "スマホ（Android）から自宅 PC の AI エージェントを安全に操作する（K3 Connect）",
@@ -39,7 +44,7 @@ const jsonLd = [
 ];
 ---
 
-<Layout title={title} description={description} jsonLd={jsonLd}>
+<Layout title={title} description={description} alternateLocales={alternateLocales} jsonLd={jsonLd}>
   <article class="article-page">
     <nav class="article-crumb" aria-label="パンくずリスト">
       <a href="/">ホーム</a>

@@ -22,6 +22,10 @@ const alternateLinks = (path: LocalizedPath) =>
     .join("\n");
 
 const BILINGUAL_JA_EN_PATHS: Readonly<Record<string, string>> = {
+  "/guides": "/en/guides",
+  "/guides/multi-pane-claude-codex": "/en/guides/multi-pane-claude-codex",
+  "/guides/k3-connect-mobile": "/en/guides/k3-connect-mobile",
+  "/guides/external-mcp-spend-limits": "/en/guides/external-mcp-spend-limits",
   "/compare": "/en/compare",
   "/templates": "/en/templates",
 };

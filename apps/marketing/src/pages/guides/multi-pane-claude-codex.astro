@@ -24,6 +24,11 @@ const faqs = [
   },
 ];
 
+const alternateLocales = [
+  { hreflang: "ja", path },
+  { hreflang: "en", path: `/en${path}` },
+];
+
 const jsonLd = [
   articleJsonLd({
     headline: "Claude Code・Codex を GUI マルチペインで並列実行する方法",
@@ -41,7 +46,7 @@ const jsonLd = [
 ];
 ---
 
-<Layout title={title} description={description} jsonLd={jsonLd}>
+<Layout title={title} description={description} alternateLocales={alternateLocales} jsonLd={jsonLd}>
   <article class="article-page">
     <nav class="article-crumb" aria-label="パンくずリスト">
       <a href="/">ホーム</a>

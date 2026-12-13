@@ -22,6 +22,11 @@ const faqs = [
   },
 ];
 
+const alternateLocales = [
+  { hreflang: "ja", path },
+  { hreflang: "en", path: `/en${path}` },
+];
+
 const jsonLd = [
   articleJsonLd({
     headline: "External Code MCP 連携とコスト上限（Spend Limits）・2 段階コードレビュー運用",
@@ -39,7 +44,7 @@ const jsonLd = [
 ];
 ---
 
-<Layout title={title} description={description} jsonLd={jsonLd}>
+<Layout title={title} description={description} alternateLocales={alternateLocales} jsonLd={jsonLd}>
   <article class="article-page">
     <nav class="article-crumb" aria-label="パンくずリスト">
       <a href="/">ホーム</a>
