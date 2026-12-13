@@ -18,8 +18,8 @@ K3 Code (latest release v${MARKETING_STATS.latestVersion}) is a free, MIT-licens
   - [Multi-pane Claude Code & Codex Guide](${absoluteUrl("/guides/multi-pane-claude-codex")})
   - [K3 Connect Mobile Remote Access Guide](${absoluteUrl("/guides/k3-connect-mobile")})
   - [External Code MCP & Spend Limits Guide](${absoluteUrl("/guides/external-mcp-spend-limits")})
-- [K3 Code vs T3 Code & Migration Guide](${absoluteUrl("/compare")}): feature comparison and 1-click non-destructive migration
-- [Persistent Bot Templates (SOUL.md)](${absoluteUrl("/templates")}): copy-ready SOUL.md templates for PR review, test watching, daily digests, and security audits
+- [K3 Code vs T3 Code & Migration Guide (JA)](${absoluteUrl("/compare")}) / [(EN)](${absoluteUrl("/en/compare")}): feature comparison and 1-click non-destructive migration
+- [Persistent Bot Templates (JA)](${absoluteUrl("/templates")}) / [(EN)](${absoluteUrl("/en/templates")}): copy-ready SOUL.md templates for PR review, test watching, daily digests, and security audits
 - [Changelog & Upstream Sync](${absoluteUrl("/changelog")}): release history and feature milestones
 - [Community & Discussions](${GITHUB_REPOSITORY_URL}/discussions): feature requests and Bot template sharing
 - [Source code](${GITHUB_REPOSITORY_URL}): the MIT-licensed repository

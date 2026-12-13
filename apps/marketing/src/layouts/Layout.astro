@@ -38,11 +38,13 @@ interface Props {
   locale?: Locale;
   /** Set when the page exists in every locale; enables the language picker and hreflang links. */
   localizedPath?: LocalizedPath;
+  /** Optional explicit hreflang alternates for pages translated into a subset of locales (e.g. ja/en). */
+  alternateLocales?: ReadonlyArray<{ readonly hreflang: string; readonly path: string }>;
   /** Optional page-specific OGP image override (defaults to socialCard). */
   ogImage?: ImageMetadata;
 }
 
-const { locale = DEFAULT_LOCALE, localizedPath, ogImage } = Astro.props;
+const { locale = DEFAULT_LOCALE, localizedPath, alternateLocales, ogImage } = Astro.props;
 const t = messagesFor(locale).layout;
 const {
   title = t.defaultTitle,
@@ -60,8 +62,14 @@ const alternates = localizedPath
       hreflang: entry.code,
       href: new URL(localizedHref(entry.code, localizedPath), Astro.site).href,
     }))
-  : [{ hreflang: DEFAULT_LOCALE, href: new URL(Astro.url.pathname, Astro.site).href }];
-const defaultAlternate = alternates.find((entry) => entry.hreflang === DEFAULT_LOCALE)!;
+  : alternateLocales && alternateLocales.length > 0
+    ? alternateLocales.map((entry) => ({
+        hreflang: entry.hreflang,
+        href: new URL(entry.path, Astro.site).href,
+      }))
+    : [{ hreflang: DEFAULT_LOCALE, href: new URL(Astro.url.pathname, Astro.site).href }];
+const defaultAlternate =
+  alternates.find((entry) => entry.hreflang === DEFAULT_LOCALE) ?? alternates[0]!;
 const structuredData = jsonLdGraph([organizationJsonLd(), websiteJsonLd(), ...jsonLd]);
 
 // Link unfurlers require a 1200x630 JPG/PNG at an absolute URL.
@@ -236,9 +244,9 @@ const googleSiteVerification = import.meta.env.PUBLIC_GOOGLE_SITE_VERIFICATION?.
           </div>
           <div class="footer-links">
             <a href={downloadHref} data-track-event="download_nav_click" data-track-location="footer">{t.download}</a>
-            <a href="/guides" data-track-event="guides_nav_click" data-track-location="footer">使い方ガイド</a>
-            <a href="/compare" data-track-event="compare_nav_click" data-track-location="footer">T3 Code 比較</a>
-            <a href="/templates" data-track-event="templates_nav_click" data-track-location="footer">Bot テンプレート</a>
+            <a href="/guides" data-track-event="guides_nav_click" data-track-location="footer">{locale === "ja" ? "使い方ガイド" : "Guides"}</a>
+            <a href={locale === "ja" ? "/compare" : "/en/compare"} data-track-event="compare_nav_click" data-track-location="footer">{locale === "ja" ? "T3 Code 比較" : "vs T3 Code"}</a>
+            <a href={locale === "ja" ? "/templates" : "/en/templates"} data-track-event="templates_nav_click" data-track-location="footer">{locale === "ja" ? "Bot テンプレート" : "Bot Templates"}</a>
             <a href="/changelog" data-track-event="changelog_nav_click" data-track-location="footer">Changelog</a>
             <a href={`${GITHUB_REPOSITORY_URL}/discussions`} target="_blank" rel="noopener noreferrer" data-track-event="discussions_click" data-track-location="footer">Discussions</a>
             <a href={GITHUB_REPOSITORY_URL} target="_blank" rel="noopener noreferrer" data-track-event="github_click" data-track-location="footer">GitHub</a>

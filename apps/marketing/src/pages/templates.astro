@@ -245,7 +245,16 @@ const jsonLd = [
 ];
 ---
 
-<Layout title={title} description={description} jsonLd={jsonLd} ogImage={templatesOg}>
+<Layout
+  title={title}
+  description={description}
+  alternateLocales={[
+    { hreflang: "ja", path: "/templates" },
+    { hreflang: "en", path: "/en/templates" },
+  ]}
+  jsonLd={jsonLd}
+  ogImage={templatesOg}
+>
   <article class="tpl-page">
     <header class="tpl-hero">
       <div class="tpl-eyebrow">BOT TEMPLATES · SOUL.MD</div>

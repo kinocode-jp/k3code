@@ -106,7 +106,16 @@ const jsonLd = [
 ];
 ---
 
-<Layout title={title} description={description} jsonLd={jsonLd} ogImage={compareOg}>
+<Layout
+  title={title}
+  description={description}
+  alternateLocales={[
+    { hreflang: "ja", path: "/compare" },
+    { hreflang: "en", path: "/en/compare" },
+  ]}
+  jsonLd={jsonLd}
+  ogImage={compareOg}
+>
   <article class="doc-page">
     <header class="doc-hero">
       <div class="doc-eyebrow">COMPARISON &amp; MIGRATION</div>

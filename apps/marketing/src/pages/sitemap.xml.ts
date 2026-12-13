@@ -21,11 +21,36 @@ const alternateLinks = (path: LocalizedPath) =>
     )
     .join("\n");
 
+const BILINGUAL_JA_EN_PATHS: Readonly<Record<string, string>> = {
+  "/compare": "/en/compare",
+  "/templates": "/en/templates",
+};
+
+const jaEnAlternateLinks = (jaPath: string, enPath: string) =>
+  [
+    { hreflang: "ja", href: jaPath },
+    { hreflang: "en", href: enPath },
+    { hreflang: "x-default", href: jaPath },
+  ]
+    .map(
+      (entry) =>
+        `    <xhtml:link rel="alternate" hreflang="${entry.hreflang}" href="${absoluteUrl(entry.href)}"/>`,
+    )
+    .join("\n");
+
 const BUILD_DATE = new Date().toISOString().slice(0, 10);
 
 export const GET: APIRoute = () => {
   const urls = STATIC_PAGES.flatMap((page) => {
     const path = page.path;
+    const enPair = BILINGUAL_JA_EN_PATHS[path];
+    if (enPair) {
+      const alternates = jaEnAlternateLinks(path, enPair);
+      return [path, enPair].map(
+        (loc) =>
+          `  <url>\n    <loc>${absoluteUrl(loc)}</loc>\n    <lastmod>${BUILD_DATE}</lastmod>\n    <priority>${page.priority}</priority>\n${alternates}\n  </url>`,
+      );
+    }
     if (!isLocalizedPath(path)) {
       return [
         `  <url><loc>${absoluteUrl(path)}</loc><lastmod>${BUILD_DATE}</lastmod><priority>${page.priority}</priority></url>`,

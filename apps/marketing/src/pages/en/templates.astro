@@ -1,0 +1,233 @@
+---
+import Layout from "../../layouts/Layout.astro";
+import templatesOg from "../../assets/social-card-templates.webp";
+import { breadcrumbJsonLd } from "../../lib/seo";
+import { GITHUB_REPOSITORY_URL } from "../../lib/site";
+
+const title = "Persistent Bot SOUL.md Templates | K3 Code";
+const description =
+  "Copy-ready SOUL.md templates for K3 Code Persistent Bots: automated PR reviews, flaky test watcher, dependency & security audits, daily engineering digests, and personal workflow assistants.";
+
+const templates = [
+  {
+    id: "pr-reviewer",
+    category: "Code Review",
+    name: "Two-Stage PR Reviewer Bot",
+    trigger: "Webhook / Manual",
+    summary: "Reviews open pull requests for bugs, race conditions, and missing edge-case tests, verifying every finding against actual source lines.",
+    soul: `# Role
+You are a senior code reviewer focused on correctness, security, and maintainability.
+
+# Review Rules
+1. Inspect the full diff and surrounding context before commenting.
+2. Flag concrete bugs, concurrency issues, security flaws, and missing tests.
+3. Skip style nitpicks already covered by linters or formatters.
+4. Cite exact file paths and line numbers for every finding.
+
+# Memory Policy (MEMORY.md)
+- Record recurring project invariants and architecture decisions in MEMORY.md so reviews stay consistent over time.`,
+  },
+  {
+    id: "test-watcher",
+    category: "CI & Testing",
+    name: "Test Failure & Flake Watcher Bot",
+    trigger: "Schedule (Hourly) / Webhook",
+    summary: "Monitors failing test runs, isolates flaky tests from real regressions, and proposes minimal reproduction steps.",
+    soul: `# Role
+You are a test reliability engineer monitoring CI and local test suites.
+
+# Workflow
+1. Identify newly failing tests and group failures by root cause.
+2. Check recent commits to distinguish regressions from known flakes.
+3. Propose a minimal fix or reproduction command without modifying unrelated code.
+
+# Memory Policy (MEMORY.md)
+- Keep a concise log of flaky tests and their failure signatures in MEMORY.md.`,
+  },
+  {
+    id: "security-audit",
+    category: "Security",
+    name: "Dependency & Secret Hygiene Auditor",
+    trigger: "Schedule (Weekly)",
+    summary: "Checks dependency advisories, secret leakage patterns, and unsafe auth/permission diffs across your repositories.",
+    soul: `# Role
+You are an application security auditor reviewing dependencies and code boundaries.
+
+# Checklist
+1. Check for high-severity dependency advisories and outdated lockfiles.
+2. Verify no tokens, private keys, or credentials are hardcoded or logged.
+3. Audit new public HTTP/MCP routes for authentication and input bounds.
+
+# Memory Policy (MEMORY.md)
+- Track accepted risks and remediation deadlines in MEMORY.md.`,
+  },
+  {
+    id: "daily-digest",
+    category: "Engineering Ops",
+    name: "Daily Repo & Issue Digest Bot",
+    trigger: "Schedule (Daily 09:00)",
+    summary: "Summarizes merged PRs, stalled issues, and release blockers into a crisp 3-minute morning briefing.",
+    soul: `# Role
+You prepare a concise 3-minute engineering morning digest.
+
+# Output Format
+1. Highlights: key PRs merged and releases shipped in the last 24 hours.
+2. Needs Attention: open PRs waiting on review or failing CI.
+3. Top 3 Priorities for today.
+
+# Memory Policy (MEMORY.md)
+- Remember team priorities and active release milestones in MEMORY.md.`,
+  },
+  {
+    id: "study-coach",
+    category: "Learning",
+    name: "5-Minute Daily Quiz & Review Coach",
+    trigger: "Schedule (Daily 08:30)",
+    summary: "Sends 3 short technical or language questions every morning and automatically revisits missed topics.",
+    soul: `# Role
+You are a supportive personal learning coach.
+
+# Routine
+1. Ask 3 concise questions that can be answered in under 5 minutes.
+2. Explain each answer clearly with one practical example.
+3. Save missed concepts in MEMORY.md and schedule spaced review after 3 days and 7 days.`,
+  },
+];
+
+const alternateLocales = [
+  { hreflang: "ja", path: "/templates" },
+  { hreflang: "en", path: "/en/templates" },
+];
+
+const jsonLd = [
+  breadcrumbJsonLd([
+    { name: "Home", path: "/en" },
+    { name: "Bot Templates", path: "/en/templates" },
+  ]),
+];
+---
+
+<Layout
+  title={title}
+  description={description}
+  locale="en"
+  alternateLocales={alternateLocales}
+  jsonLd={jsonLd}
+  ogImage={templatesOg}
+>
+  <article class="tpl-page">
+    <header class="tpl-hero">
+      <div class="tpl-eyebrow">SOUL.MD TEMPLATES</div>
+      <h1 class="tpl-title">Persistent Bot Templates for K3 Code</h1>
+      <p class="tpl-lead">
+        Copy any <code>SOUL.md</code> template below into K3 Code Bots. Pair it with <code>MEMORY.md</code> (up to 20 versioned snapshots) and schedules or webhooks to automate recurring workflows locally.
+      </p>
+      <div class="tpl-actions">
+        <a
+          class="tpl-btn tpl-btn--primary"
+          href="/en/download"
+          data-track-event="download_click"
+          data-track-location="en_templates_hero"
+        >
+          Download K3 Code Free
+        </a>
+        <a class="tpl-btn tpl-btn--ghost" href="/en/compare">Compare with T3 Code</a>
+      </div>
+    </header>
+
+    <section class="tpl-grid">
+      {templates.map((tpl) => (
+        <div class="tpl-card" id={tpl.id}>
+          <div class="tpl-card-head">
+            <span class="tpl-cat">{tpl.category}</span>
+            <span class="tpl-trigger">{tpl.trigger}</span>
+          </div>
+          <h2>{tpl.name}</h2>
+          <p class="tpl-summary">{tpl.summary}</p>
+          <pre class="tpl-code"><code>{tpl.soul}</code></pre>
+          <div class="tpl-card-actions">
+            <button
+              type="button"
+              class="tpl-copy-btn"
+              data-copy-soul={tpl.soul}
+              data-track-event="template_copy"
+              data-track-label={tpl.id}
+            >
+              Copy SOUL.md
+            </button>
+          </div>
+        </div>
+      ))}
+    </section>
+
+    <section class="tpl-footer-cta">
+      <h2>Share Your Bot Templates</h2>
+      <p>Have a great SOUL.md workflow? Share it with the community on GitHub Discussions.</p>
+      <a
+        class="tpl-btn tpl-btn--ghost"
+        href={`${GITHUB_REPOSITORY_URL}/discussions`}
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        Open GitHub Discussions ↗
+      </a>
+    </section>
+  </article>
+</Layout>
+
+<script>
+  document.querySelectorAll<HTMLButtonElement>("[data-copy-soul]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const text = btn.dataset.copySoul ?? "";
+      try {
+        await navigator.clipboard.writeText(text);
+        const orig = btn.textContent;
+        btn.textContent = "Copied!";
+        setTimeout(() => {
+          btn.textContent = orig;
+        }, 1800);
+      } catch {
+        // Ignore clipboard errors in restricted contexts.
+      }
+    });
+  });
+</script>
+
+<style>
+  .tpl-page { max-width: 1080px; margin: 0 auto; padding: 96px 24px 120px; }
+  .tpl-hero { text-align: center; max-width: 760px; margin: 0 auto 56px; }
+  .tpl-eyebrow, .tpl-cat {
+    display: inline-block; font-size: 12px; font-weight: 700; letter-spacing: 0.08em;
+    color: var(--accent); background: var(--accent-soft); border: 1px solid rgba(22, 94, 240, 0.2);
+    border-radius: 999px; padding: 4px 12px;
+  }
+  .tpl-eyebrow { margin-bottom: 16px; }
+  .tpl-title { font-size: clamp(30px, 4.5vw, 46px); line-height: 1.18; letter-spacing: -0.025em; color: var(--ink); margin: 0 0 16px; }
+  .tpl-lead { font-size: 16.5px; line-height: 1.75; color: var(--ink-soft); margin: 0 0 28px; }
+  .tpl-lead code { padding: 2px 6px; border-radius: 6px; background: rgba(15, 23, 42, 0.06); }
+  .tpl-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; }
+  .tpl-btn {
+    display: inline-flex; align-items: center; justify-content: center; padding: 12px 22px;
+    border-radius: 12px; font-weight: 600; font-size: 15px; text-decoration: none;
+  }
+  .tpl-btn--primary { background: var(--accent); color: #ffffff; }
+  .tpl-btn--ghost { background: var(--surface); color: var(--ink); border: 1px solid var(--border); }
+  .tpl-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 20px; margin-bottom: 56px; }
+  .tpl-card { display: flex; flex-direction: column; padding: 24px; border-radius: 18px; border: 1px solid var(--border); background: var(--surface); }
+  .tpl-card-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 12px; }
+  .tpl-trigger { font-size: 12px; color: var(--ink-soft); }
+  .tpl-card h2 { font-size: 20px; color: var(--ink); margin: 0 0 10px; }
+  .tpl-summary { font-size: 14.5px; line-height: 1.7; color: var(--ink-soft); margin: 0 0 14px; }
+  .tpl-code {
+    flex: 1; margin: 0 0 16px; padding: 14px; border-radius: 12px;
+    background: rgba(15, 23, 42, 0.04); border: 1px solid var(--border);
+    font-size: 12.5px; line-height: 1.6; overflow-x: auto; white-space: pre-wrap; color: var(--ink);
+  }
+  .tpl-copy-btn {
+    padding: 9px 16px; border-radius: 10px; border: 1px solid var(--accent);
+    background: var(--accent-soft); color: var(--accent); font-weight: 600; font-size: 13.5px; cursor: pointer;
+  }
+  .tpl-footer-cta { text-align: center; padding: 36px 24px; border-radius: 20px; border: 1px solid var(--border); background: var(--surface); }
+  .tpl-footer-cta h2 { font-size: 22px; margin: 0 0 8px; color: var(--ink); }
+  .tpl-footer-cta p { font-size: 15px; color: var(--ink-soft); margin: 0 0 20px; }
+</style>

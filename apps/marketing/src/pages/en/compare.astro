@@ -1,0 +1,262 @@
+---
+import { Image } from "astro:assets";
+import Layout from "../../layouts/Layout.astro";
+import compareOg from "../../assets/social-card-compare.webp";
+import t3ImportShot from "../../assets/k3-t3-import.webp";
+import splitPanesShot from "../../assets/k3-split-panes.webp";
+import { breadcrumbJsonLd, faqJsonLd } from "../../lib/seo";
+import { GITHUB_REPOSITORY_URL, UPSTREAM_REPOSITORY_URL } from "../../lib/site";
+
+const title = "K3 Code vs T3 Code: Feature Comparison & 1-Click Migration | K3 Code";
+const description =
+  "Compare K3 Code and upstream T3 Code (v0.1.15 synced): up to 8 nested split panes, persistent Bots (SOUL.md / MEMORY.md), K3 Connect E2E remote access & Android app, External Code MCP, Spend Limits, two-stage code review, and 1-click read-only migration.";
+
+const rows = [
+  {
+    category: "License & Open Source",
+    t3: "MIT License (pingdotgg/t3code)",
+    k3: "MIT License (kinocode-jp/k3code, preserving upstream copyright)",
+  },
+  {
+    category: "Upstream Sync",
+    t3: "Upstream repository",
+    k3: "Continuously tracks T3 Code v0.1.15+ improvements and fixes",
+  },
+  {
+    category: "Multi-Pane Split Workspace",
+    t3: "Single-pane focus",
+    k3: "Up to 8 nested horizontal/vertical panes, drag-and-drop reordering, per-pane terminals",
+  },
+  {
+    category: "Persistent Bots",
+    t3: "Not included",
+    k3: "SOUL.md / MEMORY.md (up to 20 history versions), templates, scheduled & webhook automation",
+  },
+  {
+    category: "Remote & Mobile Access",
+    t3: "T3 Connect (cloud-centric)",
+    k3: "K3 Connect (Kinocode Cloud or self-hosted Docker k3-relay) with E2E encryption, Android APK, push notifications & guest links",
+  },
+  {
+    category: "External MCP & Local Hub",
+    t3: "Thread MCP tools",
+    k3: "External Code MCP (parallel masked reads, auto-rollback patches), local stdio MCP Hub & OAuth 2.1 public /mcp ingress",
+  },
+  {
+    category: "Cost Guardrails & Review",
+    t3: "Usage visibility",
+    k3: "Session/daily/monthly Spend Limits (+25% extend), auxiliary small-model routing, two-stage adversarial review & hunk revert",
+  },
+  {
+    category: "Storage & Coexistence",
+    t3: "~/.t3",
+    k3: "~/.k3code (read-only access to ~/.t3 for safe side-by-side coexistence)",
+  },
+  {
+    category: "Migration from T3 Code",
+    t3: "Not applicable",
+    k3: "1-click non-destructive import on first launch or in Settings",
+  },
+  {
+    category: "Telemetry & Token Markup",
+    t3: "Use your own providers",
+    k3: "Zero telemetry, zero token reselling: bring your existing Claude Code, Codex, OpenCode & Antigravity logins",
+  },
+];
+
+const faqs = [
+  {
+    q: "Will installing K3 Code overwrite or break my existing T3 Code setup?",
+    a: "No. K3 Code stores all data in ~/.k3code and never writes to ~/.t3. Even when you run the 1-click import, it copies data read-only so you can keep using both apps safely.",
+  },
+  {
+    q: "Is K3 Code affiliated with T3 Tools Inc.?",
+    a: "No. K3 Code is an independent MIT-licensed open-source fork maintained by Kinocode, keeping full upstream copyright attribution.",
+  },
+  {
+    q: "Can I use K3 Connect without creating any cloud account?",
+    a: "Yes. You can pair via QR code on the official relay or self-host the open-source k3-relay Docker stack on your own VPS with zero cloud accounts.",
+  },
+  {
+    q: "Which AI coding agents work with K3 Code?",
+    a: "Claude Code, Codex, Antigravity, OpenCode, Cursor, Grok, Kiro, Pi, Muse Code, fx, and ACP-compatible agents are supported using your own local CLI logins and API keys.",
+  },
+];
+
+const alternateLocales = [
+  { hreflang: "ja", path: "/compare" },
+  { hreflang: "en", path: "/en/compare" },
+];
+
+const jsonLd = [
+  breadcrumbJsonLd([
+    { name: "Home", path: "/en" },
+    { name: "K3 Code vs T3 Code", path: "/en/compare" },
+  ]),
+  faqJsonLd(faqs),
+];
+---
+
+<Layout
+  title={title}
+  description={description}
+  locale="en"
+  alternateLocales={alternateLocales}
+  jsonLd={jsonLd}
+  ogImage={compareOg}
+>
+  <article class="doc-page">
+    <header class="doc-hero">
+      <div class="doc-eyebrow">COMPARISON &amp; MIGRATION</div>
+      <h1 class="doc-title">K3 Code vs T3 Code<br />Differences &amp; 1-Click Migration</h1>
+      <p class="doc-lead">
+        K3 Code is an open-source fork of <a href={UPSTREAM_REPOSITORY_URL} target="_blank" rel="noopener noreferrer">T3 Code</a>
+        that continuously tracks upstream releases while adding multi-pane workspaces, persistent Bots, E2E K3 Connect remote access, External Code MCP, and spend/review guardrails.
+      </p>
+      <div class="doc-actions">
+        <a
+          class="doc-btn doc-btn--primary"
+          href="/en/download"
+          data-track-event="download_click"
+          data-track-location="en_compare_hero"
+        >
+          Download K3 Code Free
+        </a>
+        <a
+          class="doc-btn doc-btn--ghost"
+          href={GITHUB_REPOSITORY_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          data-track-event="github_click"
+          data-track-location="en_compare_hero"
+        >
+          View Source on GitHub ↗
+        </a>
+      </div>
+    </header>
+
+    <section class="doc-section">
+      <h2>Feature Comparison Table</h2>
+      <div class="compare-table-wrap">
+        <table class="compare-table">
+          <thead>
+            <tr>
+              <th>Area</th>
+              <th>Upstream T3 Code</th>
+              <th class="col-k3">K3 Code</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row) => (
+              <tr>
+                <th scope="row">{row.category}</th>
+                <td>{row.t3}</td>
+                <td class="col-k3">{row.k3}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="doc-section">
+      <h2>1-Click Non-Destructive Migration from T3 Code</h2>
+      <div class="migration-grid">
+        <div class="migration-steps">
+          <div class="step-card">
+            <span class="doc-step">STEP 1</span>
+            <h3>Install K3 Code alongside T3 Code</h3>
+            <p>K3 Code writes only to <code>~/.k3code</code>, leaving <code>~/.t3</code> completely untouched.</p>
+          </div>
+          <div class="step-card">
+            <span class="doc-step">STEP 2</span>
+            <h3>Run 1-Click Import</h3>
+            <p>On first launch or in Settings, copy projects, thread history, and preferences in read-only mode.</p>
+          </div>
+          <div class="step-card">
+            <span class="doc-step">STEP 3</span>
+            <h3>Split Panes &amp; Add Bots</h3>
+            <p>Open up to 8 panes side-by-side and copy ready-to-use <a href="/en/templates">SOUL.md Bot templates</a>.</p>
+          </div>
+        </div>
+        <div class="migration-shots">
+          <Image src={t3ImportShot} alt="K3 Code 1-click import from T3 Code" width={960} format="webp" quality={90} loading="lazy" />
+          <Image src={splitPanesShot} alt="K3 Code multi-pane split workspace" width={960} format="webp" quality={90} loading="lazy" />
+        </div>
+      </div>
+    </section>
+
+    <section class="doc-section">
+      <h2>Frequently Asked Questions</h2>
+      <div class="faq-list">
+        {faqs.map((item) => (
+          <details class="faq-item">
+            <summary>{item.q}</summary>
+            <p>{item.a}</p>
+          </details>
+        ))}
+      </div>
+    </section>
+
+    <section class="doc-cta">
+      <h2>Try K3 Code in 1 Minute</h2>
+      <p>MIT-licensed, free, and available for macOS, Windows, Linux, and Android.</p>
+      <div class="doc-actions">
+        <a
+          class="doc-btn doc-btn--primary"
+          href="/en/download"
+          data-track-event="download_click"
+          data-track-location="en_compare_footer"
+        >
+          Go to Download Page
+        </a>
+        <a class="doc-btn doc-btn--ghost" href="/en/templates">Browse Bot Templates</a>
+      </div>
+    </section>
+  </article>
+</Layout>
+
+<style>
+  .doc-page { max-width: 1080px; margin: 0 auto; padding: 96px 24px 120px; }
+  .doc-hero { text-align: center; max-width: 780px; margin: 0 auto 64px; }
+  .doc-eyebrow, .doc-step {
+    display: inline-block; font-size: 12px; font-weight: 700; letter-spacing: 0.08em;
+    color: var(--accent); background: var(--accent-soft); border: 1px solid rgba(22, 94, 240, 0.2);
+    border-radius: 999px; padding: 4px 12px; margin-bottom: 16px;
+  }
+  .doc-title { font-size: clamp(30px, 4.5vw, 48px); line-height: 1.18; letter-spacing: -0.025em; color: var(--ink); margin: 0 0 18px; }
+  .doc-lead { font-size: 17px; line-height: 1.75; color: var(--ink-soft); margin: 0 0 28px; }
+  .doc-lead a { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
+  .doc-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; }
+  .doc-btn {
+    display: inline-flex; align-items: center; justify-content: center; padding: 12px 22px;
+    border-radius: 12px; font-weight: 600; font-size: 15px; text-decoration: none;
+  }
+  .doc-btn--primary { background: var(--accent); color: #ffffff; box-shadow: 0 8px 24px rgba(22, 94, 240, 0.22); }
+  .doc-btn--ghost { background: var(--surface); color: var(--ink); border: 1px solid var(--border); }
+  .doc-section { margin-bottom: 64px; }
+  .doc-section h2 { font-size: 26px; letter-spacing: -0.02em; margin: 0 0 20px; color: var(--ink); }
+  .compare-table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 18px; background: var(--surface); }
+  .compare-table { width: 100%; border-collapse: collapse; font-size: 14.5px; }
+  .compare-table th, .compare-table td { padding: 16px 18px; text-align: left; border-bottom: 1px solid var(--border); vertical-align: top; line-height: 1.6; }
+  .compare-table thead th { background: rgba(15, 23, 42, 0.03); color: var(--ink); font-weight: 700; }
+  .compare-table tbody th { color: var(--ink); font-weight: 600; width: 22%; }
+  .compare-table td { color: var(--ink-soft); }
+  .compare-table .col-k3 { background: rgba(22, 94, 240, 0.04); color: var(--ink); font-weight: 500; }
+  .migration-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 24px; align-items: start; }
+  .migration-steps { display: flex; flex-direction: column; gap: 16px; }
+  .step-card { padding: 20px; border-radius: 14px; border: 1px solid var(--border); background: var(--surface); }
+  .step-card h3 { font-size: 17px; margin: 0 0 8px; color: var(--ink); }
+  .step-card p { font-size: 14.5px; line-height: 1.7; color: var(--ink-soft); margin: 0; }
+  .step-card a { color: var(--accent); text-decoration: underline; }
+  .step-card code { padding: 2px 6px; border-radius: 6px; background: rgba(15, 23, 42, 0.06); }
+  .migration-shots { display: flex; flex-direction: column; gap: 16px; }
+  .migration-shots img { width: 100%; height: auto; border-radius: 14px; border: 1px solid var(--border); }
+  .faq-list { display: flex; flex-direction: column; gap: 10px; }
+  .faq-item { border: 1px solid var(--border); border-radius: 12px; padding: 14px 18px; background: var(--surface); }
+  .faq-item summary { font-weight: 600; color: var(--ink); cursor: pointer; }
+  .faq-item p { margin: 10px 0 0; font-size: 14.5px; line-height: 1.7; color: var(--ink-soft); }
+  .doc-cta { text-align: center; padding: 40px 24px; border-radius: 20px; border: 1px solid var(--border); background: var(--surface); }
+  .doc-cta h2 { font-size: 24px; margin: 0 0 10px; color: var(--ink); }
+  .doc-cta p { font-size: 15px; color: var(--ink-soft); margin: 0 0 22px; }
+</style>
