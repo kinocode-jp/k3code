@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- a short-lived loopback listener for the OAuth return, like the relay's own server.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- a short-lived loopback listener for the OAuth return, like the relay's own server.
 import * as NodeHttp from "node:http";
 
 import {
@@ -122,19 +122,70 @@ const random64 = (bytes: number) =>
 // この時点ではまだホスト登録が完了していないため、結果はアプリ側で確認する。
 function signInPage(language: string | undefined, received: boolean) {
   const locale = language?.toLowerCase().match(/^(ja|zh|en)\b/u)?.[1] ?? "ja";
+  const heading =
+    locale === "zh"
+      ? received
+        ? "已收到认证响应"
+        : "登录未完成"
+      : locale === "en"
+        ? received
+          ? "Response received"
+          : "Sign-in did not finish"
+        : received
+          ? "認証の応答を受け取りました"
+          : "ログインが完了しませんでした";
   const message =
     locale === "zh"
       ? received
-        ? "已收到认证响应。请关闭此标签页，返回 K3 Code 查看登录结果。"
-        : "登录未完成。请返回 K3 Code 重试。"
+        ? "请关闭此标签页，返回 K3 Code 查看登录结果。"
+        : "请返回 K3 Code 重试。"
       : locale === "en"
         ? received
-          ? "Response received. Close this tab and check your sign-in status in K3 Code."
-          : "Sign-in did not finish. Return to K3 Code and try again."
+          ? "Close this tab and check your sign-in status in K3 Code."
+          : "Return to K3 Code and try again."
         : received
-          ? "認証の応答を受け取りました。このタブを閉じ、K3 Code でログイン結果を確認してください。"
-          : "ログインが完了しませんでした。K3 Code に戻ってもう一度お試しください。";
-  return `<!doctype html><html lang="${locale}"><meta charset="utf-8"><title>K3 Connect</title><h1>K3 Connect</h1><p>${message}</p></html>`;
+          ? "このタブを閉じ、K3 Code でログイン結果を確認してください。"
+          : "K3 Code に戻ってもう一度お試しください。";
+  const hint =
+    locale === "zh"
+      ? "您可以安全关闭此窗口"
+      : locale === "en"
+        ? "You can safely close this tab"
+        : "このタブは閉じて問題ありません";
+  const icon = received
+    ? `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>`
+    : `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v4"/><path d="M12 16h.01"/></svg>`;
+  const accent = received ? "var(--ok)" : "var(--warn)";
+  const accentBg = received ? "var(--ok-bg)" : "var(--warn-bg)";
+  return `<!doctype html>
+<html lang="${locale}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>K3 Connect</title>
+<style>
+  :root{color-scheme:light dark;--bg:#f6f7f9;--card:#ffffff;--border:rgba(15,23,42,.1);--fg:#0f172a;--muted:#475569;--subtle:#64748b;--pill-bg:rgba(15,23,42,.05);--ok:#059669;--ok-bg:rgba(5,150,105,.12);--warn:#d97706;--warn-bg:rgba(217,119,6,.12);--shadow:0 20px 45px -24px rgba(15,23,42,.22)}
+  @media (prefers-color-scheme:dark){:root{--bg:#0b0d12;--card:#131720;--border:rgba(255,255,255,.1);--fg:#f8fafc;--muted:#cbd5e1;--subtle:#94a3b8;--pill-bg:rgba(255,255,255,.07);--ok:#34d399;--ok-bg:rgba(52,211,153,.14);--warn:#fbbf24;--warn-bg:rgba(251,191,36,.14);--shadow:0 24px 56px -24px rgba(0,0,0,.7)}}
+  *{box-sizing:border-box}
+  body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;background:radial-gradient(circle at top,rgba(59,130,246,.08),transparent 48%),var(--bg);color:var(--fg);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Hiragino Sans","Noto Sans JP",sans-serif;-webkit-font-smoothing:antialiased}
+  main{width:100%;max-width:420px;background:var(--card);border:1px solid var(--border);border-radius:20px;padding:32px 28px;box-shadow:var(--shadow);text-align:center}
+  .brand{display:inline-flex;align-items:center;gap:6px;padding:5px 12px;border-radius:999px;background:var(--pill-bg);color:var(--muted);font-size:12px;font-weight:600;letter-spacing:.02em}
+  .badge{width:52px;height:52px;margin:20px auto 18px;border-radius:16px;display:grid;place-items:center;background:${accentBg};color:${accent}}
+  h1{margin:0;font-size:20px;line-height:1.4;font-weight:700;letter-spacing:-.01em}
+  p{margin:10px 0 0;color:var(--muted);font-size:14px;line-height:1.7}
+  .hint{margin-top:22px;padding-top:16px;border-top:1px solid var(--border);color:var(--subtle);font-size:12px}
+</style>
+</head>
+<body>
+  <main>
+    <div class="brand">K3 Connect</div>
+    <div class="badge">${icon}</div>
+    <h1>${heading}</h1>
+    <p>${message}</p>
+    <div class="hint">${hint}</div>
+  </main>
+</body>
+</html>`;
 }
 
 const isAllowedAuthorizeUrl = (raw: string): boolean => {
@@ -394,7 +445,13 @@ const make = Effect.gen(function* () {
     verifier: string,
   ) {
     if (yield* findApi) return true;
-    if (typeof grant !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(grant)) return false;
+    if (typeof grant !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(grant)) {
+      yield* Effect.logWarning("k3relay.account.registerApi missing or invalid apiGrant", {
+        hasGrant: typeof grant === "string",
+        grantLength: typeof grant === "string" ? grant.length : 0,
+      });
+      return false;
+    }
     const settings = yield* settingsService.getSettings;
     if (!settings.relay.enabled || settings.relay.url !== DEFAULT_K3_RELAY_URL) return false;
     const instanceId = ProviderInstanceId.make("api_kinocode");

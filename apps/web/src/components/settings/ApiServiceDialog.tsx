@@ -29,6 +29,7 @@ import { Input } from "../ui/input";
 import { Label } from "../ui/label";
 import { toastManager } from "../ui/toast";
 import {
+  API_SERVICES,
   type ApiService,
   type ApiServiceBrowserAuth,
   apiServiceInstance,
@@ -206,13 +207,19 @@ async function runBrowserAuthFlow(
 export function ApiServiceDialog(props: {
   environmentId: EnvironmentId;
   environmentLabel: string;
+  initialServiceId?: string;
+  replaceInstanceId?: ProviderInstanceId;
   onClose: () => void;
 }) {
   const gt = useGT();
   const settings = useEnvironmentSettings(props.environmentId);
   const persist = usePersistEnvironmentProviderInstanceMutation(props.environmentId);
   const [query, setQuery] = useState("");
-  const [selected, setSelected] = useState<ApiService | null>(null);
+  const [selected, setSelected] = useState<ApiService | null>(() =>
+    props.initialServiceId
+      ? (API_SERVICES.find((entry) => entry.id === props.initialServiceId) ?? null)
+      : null,
+  );
   const [key, setKey] = useState("");
   const [saving, setSaving] = useState(false);
   const [browserAuth, setBrowserAuth] = useState<BrowserAuthState>({ phase: "idle" });
@@ -247,11 +254,20 @@ export function ApiServiceDialog(props: {
     savingRef.current = true;
     setSaving(true);
     try {
+      const updatingExisting =
+        props.replaceInstanceId !== undefined &&
+        props.initialServiceId === service.id &&
+        Object.hasOwn(settings.providerInstances ?? {}, props.replaceInstanceId);
       const result = await persist({
-        operation: "create",
-        instanceId: ProviderInstanceId.make(
-          apiServiceInstanceId(service.id, new Set(Object.keys(settings.providerInstances ?? {}))),
-        ),
+        operation: updatingExisting ? "upsert" : "create",
+        instanceId: updatingExisting
+          ? props.replaceInstanceId!
+          : ProviderInstanceId.make(
+              apiServiceInstanceId(
+                service.id,
+                new Set(Object.keys(settings.providerInstances ?? {})),
+              ),
+            ),
         instance: apiServiceInstance({
           service: { ...service, baseUrl: service.baseUrl.trim() },
           key: rawKey.trim(),

@@ -3,16 +3,19 @@ import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import {
   AuthProvidersManageScope,
   AuthOrchestrationOperateScope,
+  type Bot,
   BOT_SOUL_PATH,
   type EnvironmentId,
   ProviderDriverKind,
   ProviderInstanceId,
+  type ThreadId,
   isManagedDriverAllowed,
 } from "@t3tools/contracts";
 import { K3_GUIDE_BOT_NAME, isUneditedSeedSoul, k3GuideBotSoul } from "@t3tools/shared/k3GuideBot";
 import { Link } from "@tanstack/react-router";
 import { T, useGT, useLocale } from "gt-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useComposerDraftStore } from "~/composerDraftStore";
 import { completeOnboarding } from "~/onboarding/firstRun";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { useEnvironmentQuery } from "~/state/query";
@@ -21,6 +24,7 @@ import { useEnvironmentScope } from "~/state/session";
 import { useBotActions } from "../bots/useBotActions";
 import { Button } from "../ui/button";
 import { toastManager } from "../ui/toast";
+import { ApiServiceDialog } from "./ApiServiceDialog";
 import { API_SERVICES, readApiService } from "./apiServices";
 
 const service = API_SERVICES.find((entry) => entry.id === "kinocode")!;
@@ -37,9 +41,9 @@ interface Props {
 export function KinocodeSetup(props: Props) {
   const { environmentId } = props;
   const config = useAtomValue(serverEnvironment.configValueAtom(environmentId));
+  const providers = useAtomValue(serverEnvironment.providersValueAtom(environmentId));
   const manage = useEnvironmentScope(environmentId, AuthProvidersManageScope);
   const operate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
-  const gt = useGT();
   const [manual, setManual] = useState(false);
   if (
     !manage ||
@@ -49,21 +53,21 @@ export function KinocodeSetup(props: Props) {
   )
     return null;
   const instances = config.settings.providerInstances;
-  const existing = Object.entries(instances).find(([, instance]) => {
-    const api = readApiService(instance.config);
-    return (
-      instance.driver === "opencode" && api?.id === service.id && api.baseUrl === service.baseUrl
-    );
+  const matchingKinocodeIds = Object.entries(instances)
+    .filter(([, instance]) => {
+      const api = readApiService(instance.config);
+      return (
+        instance.driver === "opencode" && api?.id === service.id && api.baseUrl === service.baseUrl
+      );
+    })
+    .map(([id]) => id);
+  const readyKinocodeId = matchingKinocodeIds.find((id) => {
+    const p = providers?.find((entry) => entry.instanceId === id);
+    return p !== undefined && p.enabled && p.status === "ready" && p.models.length > 0;
   });
-  if (!existing && (!props.apiReady || !props.automatic))
-    return (
-      <div className="flex flex-wrap items-center gap-2 py-2 text-sm">
-        {props.automatic ? <p role="alert">{gt`Could not save the API service.`}</p> : null}
-        <Button size="xs" variant="outline" render={<Link to="/settings/providers" />}>
-          <T>Provider settings</T>
-        </Button>
-      </div>
-    );
+  const preferredInstanceId = ProviderInstanceId.make(
+    readyKinocodeId ?? matchingKinocodeIds[0] ?? "api_kinocode",
+  );
   if (!manual && !props.automatic)
     return (
       <Button variant="outline" size="sm" onClick={() => setManual(true)}>
@@ -77,14 +81,143 @@ export function KinocodeSetup(props: Props) {
         setManual(false);
         props.onDismiss();
       }}
-      instanceId={ProviderInstanceId.make(existing?.[0] ?? "api_kinocode")}
+      instanceId={preferredInstanceId}
     />
+  );
+}
+
+export function KinocodeApiMissingBanner(props: {
+  readonly environmentId: EnvironmentId;
+  readonly threadId: ThreadId;
+  readonly bot: Bot;
+}) {
+  const { environmentId, threadId, bot } = props;
+  const gt = useGT();
+  const config = useAtomValue(serverEnvironment.configValueAtom(environmentId));
+  const providers = useAtomValue(serverEnvironment.providersValueAtom(environmentId));
+  const manage = useEnvironmentScope(environmentId, AuthProvidersManageScope);
+  const operate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
+  const actions = useBotActions(environmentId);
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const repairedKeyRef = useRef<string | null>(null);
+
+  const isK3GuideBot =
+    bot.name === guideName ||
+    bot.name === "K3 Guide" ||
+    bot.modelSelection.instanceId === ProviderInstanceId.make("api_kinocode");
+
+  const kinocodeInstanceIds = config
+    ? Object.entries(config.settings.providerInstances)
+        .filter(([, instance]) => {
+          const api = readApiService(instance.config);
+          return (
+            instance.driver === "opencode" &&
+            api?.id === service.id &&
+            api.baseUrl === service.baseUrl
+          );
+        })
+        .map(([id]) => id)
+    : [];
+  const readyKinocodeProvider = providers?.find(
+    (entry) =>
+      kinocodeInstanceIds.includes(entry.instanceId) &&
+      entry.enabled &&
+      entry.status === "ready" &&
+      entry.models.length > 0,
+  );
+  const readyKinocodeModel = readyKinocodeProvider?.models[0]?.slug;
+  const botPointsToBrokenKinocode =
+    (bot.modelSelection.instanceId === ProviderInstanceId.make("api_kinocode") ||
+      kinocodeInstanceIds.includes(bot.modelSelection.instanceId)) &&
+    (bot.modelSelection.model === "default" ||
+      bot.modelSelection.instanceId !== readyKinocodeProvider?.instanceId);
+  const repairKey =
+    isK3GuideBot &&
+    operate &&
+    readyKinocodeProvider !== undefined &&
+    readyKinocodeModel !== undefined &&
+    botPointsToBrokenKinocode
+      ? `${bot.id}:${readyKinocodeProvider.instanceId}:${readyKinocodeModel}`
+      : null;
+
+  const repairBotModel = useEffectEvent(async () => {
+    if (!readyKinocodeProvider || !readyKinocodeModel || !repairKey) return;
+    if (repairedKeyRef.current === repairKey) return;
+    repairedKeyRef.current = repairKey;
+    const nextSelection = {
+      instanceId: readyKinocodeProvider.instanceId,
+      model: readyKinocodeModel,
+    };
+    await actions.update(bot, { modelSelection: nextSelection });
+    const draftStore = useComposerDraftStore.getState();
+    draftStore.setModelSelection({ environmentId, threadId }, nextSelection);
+    if (bot.homeThreadId !== threadId) {
+      draftStore.setModelSelection({ environmentId, threadId: bot.homeThreadId }, nextSelection);
+    }
+  });
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Kinocode API が復旧した直後にダミーの default モデル選択を実モデルへ一度だけ同期する。
+  useEffect(() => {
+    if (repairKey === null) return;
+    void repairBotModel();
+  }, [repairKey]);
+
+  if (!isK3GuideBot || !config || !providers) return null;
+  if (readyKinocodeProvider !== undefined) return null;
+
+  const botProvider = providers.find((entry) => entry.instanceId === bot.modelSelection.instanceId);
+  const botHasOtherReadyProvider =
+    !kinocodeInstanceIds.includes(bot.modelSelection.instanceId) &&
+    bot.modelSelection.instanceId !== ProviderInstanceId.make("api_kinocode") &&
+    botProvider !== undefined &&
+    botProvider.enabled &&
+    botProvider.status === "ready" &&
+    bot.modelSelection.model !== "default";
+  if (botHasOtherReadyProvider) return null;
+
+  const canAddApiService =
+    manage &&
+    config.environment.capabilities.apiServices &&
+    isManagedDriverAllowed(config.managedPolicy, ProviderDriverKind.make("opencode"));
+  const replaceInstanceId = kinocodeInstanceIds[0]
+    ? ProviderInstanceId.make(kinocodeInstanceIds[0])
+    : undefined;
+
+  return (
+    <>
+      <div
+        role="alert"
+        data-testid="kinocode-api-missing-banner"
+        className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warning/30 bg-warning/10 px-3 py-2 text-xs text-foreground"
+      >
+        <span>{gt`The Kinocode API could not be loaded properly.`}</span>
+        {canAddApiService ? (
+          <Button size="xs" variant="outline" onClick={() => setDialogOpen(true)}>
+            <T context="button, refetch Kinocode API key">Refetch</T>
+          </Button>
+        ) : (
+          <Button size="xs" variant="outline" render={<Link to="/settings/providers" />}>
+            <T>Provider settings</T>
+          </Button>
+        )}
+      </div>
+      {dialogOpen && canAddApiService ? (
+        <ApiServiceDialog
+          environmentId={environmentId}
+          environmentLabel={config.environment.label}
+          initialServiceId={service.id}
+          {...(replaceInstanceId !== undefined ? { replaceInstanceId } : {})}
+          onClose={() => setDialogOpen(false)}
+        />
+      ) : null}
+    </>
   );
 }
 
 function SetupRun({
   environmentId,
   instanceId,
+  apiReady,
   welcome,
   onDismiss,
 }: Props & {
@@ -94,21 +227,27 @@ function SetupRun({
   const locale = useLocale();
   const providers = useAtomValue(serverEnvironment.providersValueAtom(environmentId));
   const provider = providers?.find((p) => p.instanceId === instanceId);
-  const model =
+  const readyKinocodeModel =
     provider?.status === "ready" && provider.enabled ? provider.models[0]?.slug : undefined;
+  const fallbackProvider =
+    readyKinocodeModel === undefined && !apiReady
+      ? providers?.find((p) => p.status === "ready" && p.enabled && p.models.length > 0)
+      : undefined;
+  const targetInstanceId =
+    readyKinocodeModel !== undefined ? instanceId : (fallbackProvider?.instanceId ?? instanceId);
+  const model =
+    readyKinocodeModel ??
+    fallbackProvider?.models[0]?.slug ??
+    (providers != null && !apiReady ? "default" : undefined);
   const bots = useEnvironmentQuery(serverEnvironment.botsLive({ environmentId, input: {} }));
-  const guide = bots.data?.bots.find(
-    (bot) => bot.name === guideName && bot.modelSelection.instanceId === instanceId,
-  );
-  const previousGuide = bots.data?.bots.find(
-    (bot) => bot.name === "K3 Guide" && bot.modelSelection.instanceId === instanceId,
-  );
+  const guide = bots.data?.bots.find((bot) => bot.name === guideName);
+  const previousGuide = bots.data?.bots.find((bot) => bot.name === "K3 Guide");
   const actions = useBotActions(environmentId);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const started = useRef(false);
   const openGuide = useEffectEvent(async () => {
-    if (!instanceId || !model || started.current) return;
+    if (!targetInstanceId || !model || started.current) return;
     started.current = true;
     setSaving(true);
     const purpose = gt`Ask me about K3 Code settings, importing from T3 Code, choosing a provider, or connecting your phone.`;
@@ -121,7 +260,7 @@ function SetupRun({
           name: guideName,
           purpose,
           soul: guideSoul,
-          modelSelection: { instanceId, model },
+          modelSelection: { instanceId: targetInstanceId, model },
           runtimeMode: "approval-required",
           folders: [],
         }));
@@ -130,10 +269,31 @@ function SetupRun({
         setSaving(false);
         return;
       }
-      if (bot === previousGuide && !(await actions.update(bot, { name: guideName }))) {
+      const needsRename = bot === previousGuide;
+      const needsModelUpgrade =
+        existingBot !== undefined &&
+        readyKinocodeModel !== undefined &&
+        bot.modelSelection.model === "default";
+      if (
+        (needsRename || needsModelUpgrade) &&
+        !(await actions.update(bot, {
+          ...(needsRename ? { name: guideName } : {}),
+          ...(needsModelUpgrade
+            ? { modelSelection: { instanceId, model: readyKinocodeModel } }
+            : {}),
+        }))
+      ) {
         setError(gt`Could not finish setup`);
         setSaving(false);
         return;
+      }
+      if (needsModelUpgrade) {
+        useComposerDraftStore
+          .getState()
+          .setModelSelection(
+            { environmentId, threadId: bot.homeThreadId },
+            { instanceId, model: readyKinocodeModel },
+          );
       }
       // Upgrade an unedited default SOUL.md on an existing K3 bot without touching user edits.
       if (existingBot !== undefined) {
@@ -165,7 +325,8 @@ function SetupRun({
       setSaving(false);
     }
   });
-  const ready = !!model && bots.data !== null && !bots.error && !error && !saving;
+  const ready =
+    providers != null && !!model && bots.data !== null && !bots.error && !error && !saving;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- サーバーからモデルと既存の Bot 一覧が届いたら一度だけ開く。
   useEffect(() => {
     if (!ready) return;

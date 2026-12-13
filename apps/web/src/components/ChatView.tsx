@@ -59,6 +59,7 @@ import { recallCheckoutIsRepo, rememberCheckoutIsRepo } from "./ChatView.logic";
 import { useLogicalProjectEnvironments } from "../hooks/useLogicalProjectEnvironments";
 import { QuickPromptChips } from "./settings/QuickPrompts";
 import { BotAvatar } from "./bots/BotAvatar";
+import { KinocodeApiMissingBanner } from "./settings/KinocodeSetup";
 import { botOfThread, useEnvironmentBots } from "../state/bots";
 import { useStableCallback } from "../hooks/useStableCallback";
 import { useProjectScriptEditing } from "./chat/useProjectScriptEditing";
@@ -4524,22 +4525,29 @@ export default function ChatView(props: ChatViewProps) {
                               />
                             ) : null}
                             {composerMounted && activeBot !== null ? (
-                              <div
-                                data-testid="bot-chat-indicator"
-                                className="mb-1.5 flex items-center gap-2 px-1 text-xs text-muted-foreground"
-                              >
-                                <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-border/70 bg-muted/50 px-2 py-0.5 font-medium text-foreground">
-                                  <BotAvatar
-                                    environmentId={activeThread.environmentId}
-                                    bot={activeBot}
-                                    className="size-3.5 shrink-0"
-                                  />
-                                  <span>{activeBot.name}</span>
-                                </span>
-                                {activeBot.purpose ? (
-                                  <span className="min-w-0 truncate">{activeBot.purpose}</span>
-                                ) : null}
-                              </div>
+                              <>
+                                <div
+                                  data-testid="bot-chat-indicator"
+                                  className="mb-1.5 flex items-center gap-2 px-1 text-xs text-muted-foreground"
+                                >
+                                  <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-border/70 bg-muted/50 px-2 py-0.5 font-medium text-foreground">
+                                    <BotAvatar
+                                      environmentId={activeThread.environmentId}
+                                      bot={activeBot}
+                                      className="size-3.5 shrink-0"
+                                    />
+                                    <span>{activeBot.name}</span>
+                                  </span>
+                                  {activeBot.purpose ? (
+                                    <span className="min-w-0 truncate">{activeBot.purpose}</span>
+                                  ) : null}
+                                </div>
+                                <KinocodeApiMissingBanner
+                                  environmentId={activeThread.environmentId}
+                                  threadId={activeThread.id}
+                                  bot={activeBot}
+                                />
+                              </>
                             ) : null}
                             {composerMounted && isDraftHeroState && canOperateThread ? (
                               <QuickPromptChips
