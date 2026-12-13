@@ -29,7 +29,7 @@ concurrency:
 jobs:
   ios_appstore:
     name: Build & Upload iOS IPA
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 90
     env:
       APP_VARIANT: production
@@ -94,6 +94,18 @@ jobs:
           } >> "$GITHUB_ENV"
           echo "Building K3 Code iOS ${version} (build ${build_number})"
 
+      - name: Select Xcode
+        if: steps.signing_check.outputs.ready == 'true'
+        run: |
+          set -euo pipefail
+          ls -d /Applications/Xcode*.app || true
+          latest_xcode="$(ls -d /Applications/Xcode_26*.app /Applications/Xcode_27*.app /Applications/Xcode.app 2>/dev/null | sort -V | tail -n 1 || true)"
+          if [[ -n "$latest_xcode" ]]; then
+            sudo xcode-select -s "$latest_xcode/Contents/Developer"
+          fi
+          xcodebuild -version
+          swift --version
+
       - name: Setup dependencies
         if: steps.signing_check.outputs.ready == 'true'
         uses: ./.github/actions/setup-ci-deps
@@ -140,7 +152,10 @@ jobs:
       - name: Install CocoaPods
         if: steps.signing_check.outputs.ready == 'true'
         working-directory: apps/mobile/ios
-        run: pod install
+        run: |
+          set -euo pipefail
+          command -v pod >/dev/null 2>&1 || brew install cocoapods
+          pod install
 
       - name: Archive & Export IPA
         if: steps.signing_check.outputs.ready == 'true'
