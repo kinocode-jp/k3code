@@ -89,7 +89,7 @@ const imageProps = {
         </div>
         <p class="intel-note">
           {templateParts(t.intelNote).map((part) =>
-            typeof part === "string" ? part : <a data-asset="x64.dmg" href={RELEASES_URL}>{t.intelLink}</a>,
+            typeof part === "string" ? part : <a data-asset="x64.dmg" data-track-event="download_click" data-track-location="download_page" href={RELEASES_URL}>{t.intelLink}</a>,
           )}
         </p>
       </section>
@@ -143,8 +143,8 @@ const imageProps = {
         <p class="intel-note">
           {templateParts(t.armNote).map((part) =>
             typeof part === "string" ? part
-            : part.key === "deb" ? <a data-asset="arm64.deb" href={RELEASES_URL}>.deb</a>
-            : <a data-asset="arm64.AppImage" href={RELEASES_URL}>AppImage</a>,
+            : part.key === "deb" ? <a data-asset="arm64.deb" data-track-event="download_click" data-track-location="download_page" href={RELEASES_URL}>.deb</a>
+            : <a data-asset="arm64.AppImage" data-track-event="download_click" data-track-location="download_page" href={RELEASES_URL}>AppImage</a>,
           )}
         </p>
       </section>
