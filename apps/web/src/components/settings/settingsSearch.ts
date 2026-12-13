@@ -39,6 +39,7 @@ export type SettingsPath =
   | "/settings/worktrees"
   | "/settings/connections"
   | "/settings/access"
+  | "/settings/kinocode"
   | "/settings/secrets"
   | "/settings/maintenance"
   | "/settings/labs"
@@ -144,6 +145,7 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
   "/settings/worktrees": msg("Worktrees"),
   "/settings/connections": msg("Environments"),
   "/settings/access": msg("Mobile & access"),
+  "/settings/kinocode": msg("Kinocode"),
   "/settings/secrets": msg("Secrets"),
   "/settings/maintenance": msg("Maintenance"),
   "/settings/labs": msg("Labs"),
@@ -178,7 +180,13 @@ const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
     id: "core",
     heading: msg("Core"),
     alwaysOpen: true,
-    paths: ["/settings/general", "/settings/providers", "/settings/access", "/settings/secrets"],
+    paths: [
+      "/settings/general",
+      "/settings/providers",
+      "/settings/access",
+      "/settings/kinocode",
+      "/settings/secrets",
+    ],
   },
   {
     id: "agents",
@@ -226,9 +234,10 @@ const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
 export function settingsNavGroups(
   hasSecretProvidersEnvironment: boolean,
   hasMcpGatewayEnvironment: boolean,
+  hasKinocodeAccount = false,
 ) {
   return NAV_GROUPS_BY_AVAILABILITY[
-    `${hasSecretProvidersEnvironment ? 1 : 0}${hasMcpGatewayEnvironment ? 1 : 0}`
+    `${hasSecretProvidersEnvironment ? 1 : 0}${hasMcpGatewayEnvironment ? 1 : 0}${hasKinocodeAccount ? 1 : 0}`
   ]!;
 }
 
@@ -240,10 +249,14 @@ const navGroupsWithout = (hidden: ReadonlySet<string>) =>
 
 /** Built once per combination, so the sidebar gets a stable list. */
 const NAV_GROUPS_BY_AVAILABILITY: Readonly<Record<string, ReturnType<typeof navGroupsWithout>>> = {
-  "11": navGroupsWithout(new Set()),
-  "10": navGroupsWithout(new Set(["/settings/tools"])),
-  "01": navGroupsWithout(new Set(["/settings/secrets"])),
-  "00": navGroupsWithout(new Set(["/settings/secrets", "/settings/tools"])),
+  "111": navGroupsWithout(new Set()),
+  "110": navGroupsWithout(new Set(["/settings/kinocode"])),
+  "101": navGroupsWithout(new Set(["/settings/tools"])),
+  "100": navGroupsWithout(new Set(["/settings/tools", "/settings/kinocode"])),
+  "011": navGroupsWithout(new Set(["/settings/secrets"])),
+  "010": navGroupsWithout(new Set(["/settings/secrets", "/settings/kinocode"])),
+  "001": navGroupsWithout(new Set(["/settings/secrets", "/settings/tools"])),
+  "000": navGroupsWithout(new Set(["/settings/secrets", "/settings/tools", "/settings/kinocode"])),
 };
 
 export function keybindingSearchAnchorId<Command extends KeybindingCommand>(command: Command) {
@@ -1876,6 +1889,7 @@ const SETTINGS_CATEGORY_SCOPES: Readonly<Record<SettingsPath, SettingsSearchScop
   "/settings/worktrees": "project-defaults",
   "/settings/connections": "connections",
   "/settings/access": "connections",
+  "/settings/kinocode": "connections",
   "/settings/secrets": null,
   "/settings/bots": null,
   "/settings/scheduled-tasks": null,

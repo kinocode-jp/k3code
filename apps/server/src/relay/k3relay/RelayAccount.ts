@@ -11,6 +11,7 @@ import {
   type K3RelayAccountPendingDevice,
   type K3RelayAccountProvider,
   type K3RelayAccountState,
+  type K3RelayKinocodeUsageResult,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
@@ -274,6 +275,7 @@ export class RelayAccount extends Context.Service<
       readonly requireApproval: boolean;
       readonly acknowledgedRisk: boolean;
     }) => Effect.Effect<K3RelayAccountState, K3RelayAccountError>;
+    readonly getKinocodeUsage: Effect.Effect<K3RelayKinocodeUsageResult, K3RelayAccountError>;
     /** The account this host is on at that relay, or null. */
     readonly binding: (relayUrl: string) => Effect.Effect<HostAccountBinding | null>;
     readonly approvalPolicy: Effect.Effect<ApprovalPolicy>;
@@ -441,6 +443,115 @@ const make = Effect.gen(function* () {
       return instance.driver === driver && api?.id === "kinocode" && api.baseUrl === baseUrl;
     }),
   );
+  const findKinocodeApiKey = Effect.map(settingsService.getSettings, (settings) => {
+    for (const instance of Object.values(settings.providerInstances)) {
+      if (instance.driver !== driver) continue;
+      const api = (
+        instance.config as { apiService?: { id?: unknown; baseUrl?: unknown } } | undefined
+      )?.apiService;
+      const matchesHost = (() => {
+        if (typeof api?.baseUrl !== "string") return false;
+        try {
+          return new URL(api.baseUrl).hostname === "ai-runner.kinocode.jp";
+        } catch {
+          return false;
+        }
+      })();
+      if (api?.id === "kinocode" || matchesHost) {
+        const entry = instance.environment?.find((v) => v.name === "K3_API_SERVICE_KEY");
+        const val = typeof entry?.value === "string" ? entry.value.trim() : "";
+        if (val) return val;
+      }
+    }
+    return null;
+  });
+
+  const KinocodeUsageWire = Schema.Struct({
+    plan: Schema.String,
+    unlimited: Schema.Boolean,
+    monthly: Schema.Struct({
+      used_tokens: Schema.Number,
+      reserved_tokens: Schema.Number,
+      limit_tokens: Schema.NullOr(Schema.Number),
+      remaining_tokens: Schema.NullOr(Schema.Number),
+      window_start: Schema.String,
+      window_end: Schema.String,
+    }),
+    default_weight: Schema.Number,
+    model_weights: Schema.Array(
+      Schema.Struct({
+        model_key: Schema.String,
+        weight: Schema.Number,
+        note: Schema.String,
+        source: Schema.String,
+        updated_at: Schema.String,
+      }),
+    ),
+  });
+  const decodeKinocodeUsageWire = Schema.decodeUnknownEffect(KinocodeUsageWire);
+
+  const getKinocodeUsage = Effect.fn("RelayAccount.getKinocodeUsage")(function* () {
+    const apiKey = yield* findKinocodeApiKey.pipe(Effect.mapError(() => relayFailure("internal")));
+    if (!apiKey) {
+      return yield* relayFailure("not-registered");
+    }
+    const { status, raw } = yield* Effect.gen(function* () {
+      const response = yield* http
+        .execute(
+          HttpClientRequest.get("https://api.kinocode.jp/api/oauth/k3/ai-runner/usage").pipe(
+            HttpClientRequest.setHeader("authorization", `Bearer ${apiKey}`),
+            HttpClientRequest.setHeader("accept", "application/json"),
+          ),
+        )
+        .pipe(Effect.mapError(() => relayFailure("relay-unreachable")));
+      if (response.status === 401 || response.status === 403) {
+        return yield* relayFailure("not-registered");
+      }
+      if (response.status < 200 || response.status >= 300) {
+        return yield* relayFailure("relay-unreachable");
+      }
+      const json = yield* response.json.pipe(Effect.mapError(() => relayFailure("internal")));
+      return { status: response.status, raw: json };
+    }).pipe(
+      Effect.timeoutOption("10 seconds"),
+      Effect.flatMap((option) =>
+        option._tag === "Some"
+          ? Effect.succeed(option.value)
+          : Effect.fail(relayFailure("relay-unreachable")),
+      ),
+    );
+    void status;
+    const decoded = yield* decodeKinocodeUsageWire(raw).pipe(
+      Effect.mapError(() => relayFailure("internal")),
+    );
+    const toNonNegInt = (n: number) => Math.max(0, Math.round(n));
+    return {
+      plan: decoded.plan,
+      unlimited: decoded.unlimited,
+      monthly: {
+        usedTokens: toNonNegInt(decoded.monthly.used_tokens),
+        reservedTokens: toNonNegInt(decoded.monthly.reserved_tokens),
+        limitTokens:
+          decoded.monthly.limit_tokens === null ? null : toNonNegInt(decoded.monthly.limit_tokens),
+        remainingTokens:
+          decoded.monthly.remaining_tokens === null
+            ? null
+            : toNonNegInt(decoded.monthly.remaining_tokens),
+        windowStart: decoded.monthly.window_start,
+        windowEnd: decoded.monthly.window_end,
+      },
+      defaultWeight: toNonNegInt(decoded.default_weight),
+      modelWeights: decoded.model_weights
+        .filter((item) => item.model_key.trim().length > 0)
+        .map((item) => ({
+          modelKey: item.model_key.trim(),
+          weight: toNonNegInt(item.weight),
+          note: item.note,
+          source: item.source === "auto" ? ("auto" as const) : ("manual" as const),
+          updatedAt: item.updated_at,
+        })),
+    };
+  });
   const registerApi = Effect.fn("RelayAccount.registerApi")(function* (
     grant: unknown,
     verifier: string,
@@ -840,6 +951,7 @@ const make = Effect.gen(function* () {
     ),
     signOut: signOut.pipe(Effect.provide(services)),
     setApproval,
+    getKinocodeUsage: getKinocodeUsage().pipe(Effect.provide(services)),
     binding,
     approvalPolicy: Effect.zipWith(readApproval, readAccount, toPolicy),
     setPendingDevice: Effect.fn("RelayAccount.setPendingDevice")(function* (

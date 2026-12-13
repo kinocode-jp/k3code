@@ -59,6 +59,7 @@ import * as Schema from "effect/Schema";
 import * as Rpc from "effect/rpc/Rpc";
 import {
   K3_RELAY_ACCOUNT_METHODS,
+  WsK3RelayAccountGetKinocodeUsageRpc,
   WsK3RelayAccountSetApprovalRpc,
   WsK3RelayAccountSignInRpc,
   WsK3RelayAccountSignOutRpc,
@@ -905,6 +906,7 @@ export const WS_METHODS = {
   k3RelayAccountSignIn: K3_RELAY_ACCOUNT_METHODS.signIn,
   k3RelayAccountSignOut: K3_RELAY_ACCOUNT_METHODS.signOut,
   k3RelayAccountSetApproval: K3_RELAY_ACCOUNT_METHODS.setApproval,
+  k3RelayAccountGetKinocodeUsage: K3_RELAY_ACCOUNT_METHODS.getKinocodeUsage,
   k3RelayForgetThisDevice: "k3relay.forgetThisDevice",
 } as const;
 
@@ -3324,6 +3326,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsK3RelayAccountSignInRpc,
   WsK3RelayAccountSignOutRpc,
   WsK3RelayAccountSetApprovalRpc,
+  WsK3RelayAccountGetKinocodeUsageRpc,
   WsK3RelayForgetThisDeviceRpc,
   WsOrchestrationV2DispatchCommandRpc,
   WsOrchestrationV2GetWorkflowScriptRpc,

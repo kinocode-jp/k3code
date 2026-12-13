@@ -4731,6 +4731,7 @@ export const layerWsRpc = (
           relayAccount.signIn(input.provider, input.setupApi, input.allowAccountDevices),
         [WS_METHODS.k3RelayAccountSignOut]: (_input) => relayAccount.signOut,
         [WS_METHODS.k3RelayAccountSetApproval]: (input) => relayAccount.setApproval(input),
+        [WS_METHODS.k3RelayAccountGetKinocodeUsage]: (_input) => relayAccount.getKinocodeUsage,
         // The device is the session's, never the payload's: a device removes itself and no other.
         [WS_METHODS.k3RelayForgetThisDevice]: (_input) =>
           relayConnector.forgetSessionDevice({ subject: currentSession.subject, relayDeviceId }),

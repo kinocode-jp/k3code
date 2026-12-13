@@ -16,6 +16,7 @@ export const K3_RELAY_ACCOUNT_METHODS = {
   signIn: "k3relay.account.signIn",
   signOut: "k3relay.account.signOut",
   setApproval: "k3relay.account.setApproval",
+  getKinocodeUsage: "k3relay.account.getKinocodeUsage",
 } as const;
 
 export const K3RelayAccountProvider = Schema.Literals(["kinocode", "github", "google", "apple"]);
@@ -137,8 +138,45 @@ export const WsK3RelayAccountSignOutRpc = Rpc.make(K3_RELAY_ACCOUNT_METHODS.sign
   error: K3RelayAccountRpcError,
 });
 
+export const K3RelayKinocodeModelWeight = Schema.Struct({
+  modelKey: TrimmedNonEmptyString,
+  weight: NonNegativeInt,
+  note: Schema.String,
+  source: Schema.Literals(["manual", "auto"]),
+  updatedAt: Schema.String,
+});
+export type K3RelayKinocodeModelWeight = typeof K3RelayKinocodeModelWeight.Type;
+
+export const K3RelayKinocodeMonthlyUsage = Schema.Struct({
+  usedTokens: NonNegativeInt,
+  reservedTokens: NonNegativeInt,
+  limitTokens: Schema.NullOr(NonNegativeInt),
+  remainingTokens: Schema.NullOr(NonNegativeInt),
+  windowStart: Schema.String,
+  windowEnd: Schema.String,
+});
+export type K3RelayKinocodeMonthlyUsage = typeof K3RelayKinocodeMonthlyUsage.Type;
+
+export const K3RelayKinocodeUsageResult = Schema.Struct({
+  plan: Schema.String,
+  unlimited: Schema.Boolean,
+  monthly: K3RelayKinocodeMonthlyUsage,
+  defaultWeight: NonNegativeInt,
+  modelWeights: Schema.Array(K3RelayKinocodeModelWeight),
+});
+export type K3RelayKinocodeUsageResult = typeof K3RelayKinocodeUsageResult.Type;
+
 export const WsK3RelayAccountSetApprovalRpc = Rpc.make(K3_RELAY_ACCOUNT_METHODS.setApproval, {
   payload: K3RelayAccountApprovalInput,
   success: K3RelayAccountState,
   error: K3RelayAccountRpcError,
 });
+
+export const WsK3RelayAccountGetKinocodeUsageRpc = Rpc.make(
+  K3_RELAY_ACCOUNT_METHODS.getKinocodeUsage,
+  {
+    payload: Schema.Struct({}),
+    success: K3RelayKinocodeUsageResult,
+    error: K3RelayAccountRpcError,
+  },
+);

@@ -19,6 +19,7 @@ import {
   CalendarClockIcon,
   FileDiffIcon,
   FolderTreeIcon,
+  GaugeIcon,
   GitBranchIcon,
   GlobeIcon,
   InfoIcon,
@@ -84,6 +85,8 @@ import {
 } from "./useAvailableSettingsSearchItems";
 import { handleSettingsSectionKeyDown } from "./settingsSectionNavigation";
 import { workspaceAreaProps } from "../../lib/workspaceFocus";
+import { usePrimaryEnvironmentId } from "../../state/environments";
+import { useK3RelayAccountState } from "../../k3relay/hostApi";
 
 const SnapShotIcon = createLucideIcon("snap-shot", [
   [
@@ -132,6 +135,7 @@ const SETTINGS_SECTION_ICONS: Readonly<
   "/settings/worktrees": FolderTreeIcon,
   "/settings/connections": ServerIcon,
   "/settings/access": SmartphoneIcon,
+  "/settings/kinocode": GaugeIcon,
   "/settings/secrets": KeyRoundIcon,
   "/settings/maintenance": WrenchIcon,
   "/settings/labs": FlaskConicalIcon,
@@ -195,9 +199,14 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
   const activeShortcut = shortcuts.find(
     ({ item }) => item.to === activePath && item.id === currentHash.replace(/^#/, ""),
   );
+  const primaryEnvironmentId = usePrimaryEnvironmentId();
+  const { state: k3RelayAccount } = useK3RelayAccountState(primaryEnvironmentId);
+  const hasKinocodeAccount =
+    k3RelayAccount?.signedIn === true && k3RelayAccount.provider === "kinocode";
   const navGroups = settingsNavGroups(
     useHasSecretProvidersEnvironment(),
     useHasMcpGatewayEnvironment(),
+    hasKinocodeAccount,
   );
   const [persistedOpenGroups, setPersistedOpenGroups] = useLocalStorage(
     SETTINGS_NAV_OPEN_GROUPS_STORAGE_KEY,

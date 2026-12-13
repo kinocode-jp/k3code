@@ -130,6 +130,12 @@ export function createK3RelayEnvironmentAtoms<R, E>(
       scheduler,
       concurrency,
     }),
+    getKinocodeUsage: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:k3relay:kinocode-usage",
+      tag: WS_METHODS.k3RelayAccountGetKinocodeUsage,
+      scheduler,
+      concurrency,
+    }),
     /** A relayed device takes itself off the host; the host reads which device from the session. */
     forgetThisDevice: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:k3relay:forget-this-device",

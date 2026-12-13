@@ -318,6 +318,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.k3RelayAccountSignIn]: "k3relay",
   [WS_METHODS.k3RelayAccountSignOut]: "k3relay",
   [WS_METHODS.k3RelayAccountSetApproval]: "k3relay",
+  [WS_METHODS.k3RelayAccountGetKinocodeUsage]: "k3relay",
   [WS_METHODS.k3RelayCancelPairing]: "k3relay",
   [WS_METHODS.k3RelayApprovePairing]: "k3relay",
   [WS_METHODS.k3RelayRejectPairing]: "k3relay",

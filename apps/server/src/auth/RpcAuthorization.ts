@@ -112,6 +112,7 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.k3RelaySubscribe]: AuthAccessReadScope,
   // Whether this host is on an account, and the approval policy, read like the relay state.
   [WS_METHODS.k3RelayAccountSubscribe]: AuthAccessReadScope,
+  [WS_METHODS.k3RelayAccountGetKinocodeUsage]: AuthAccessReadScope,
   // A relayed device removes only itself (the host reads it from the session), as signing out does.
   [WS_METHODS.k3RelayForgetThisDevice]: AuthOrchestrationReadScope,
   // Names only, so a client that reads threads can open a linked environment's.

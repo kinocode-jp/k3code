@@ -58,6 +58,7 @@ import { ProviderDriverError } from "@t3tools/provider-core/server/errors";
 import { openCodeUsageReader, type OpenCodeUsageReaderEnv } from "./usage.ts";
 import { withUsageAccess } from "@t3tools/provider-core/server/usageLimits";
 import { readOpenCodeGoUsageLimits } from "./usageLimits.ts";
+import { isKinocodeApiService, readKinocodeUsageLimits } from "./kinocodeUsage.ts";
 import {
   makeOpenDesignAuth,
   makeOpenDesignCredentialStore,
@@ -762,8 +763,15 @@ export const OpenCodeDriver: ProviderDriver<
       Effect.provideService(HttpClient.HttpClient, httpClient),
       Effect.provideService(Digest.Digest, digest),
     );
+    const kinocodeUsageLimits = isKinocodeApiService(apiService)
+      ? readKinocodeUsageLimits({
+          enabled: effectiveConfig.enabled,
+          apiKey: processEnv.K3_API_SERVICE_KEY,
+        }).pipe(Effect.provideService(HttpClient.HttpClient, httpClient))
+      : undefined;
     let unsupportedUsageVersion: string | undefined;
     const checkOpenCodeBaseUsageLimits = Effect.gen(function* () {
+      if (kinocodeUsageLimits !== undefined) return yield* kinocodeUsageLimits;
       if (!effectiveConfig.enabled || apiService !== undefined) return yield* legacyUsageLimits;
       const runtime = yield* runtimeProbe.get;
       if (runtime.generation === "v1" || runtime.version === unsupportedUsageVersion)
@@ -800,6 +808,7 @@ export const OpenCodeDriver: ProviderDriver<
         Effect.provideService(Digest.Digest, digest),
       );
     const checkUsageLimits = Effect.gen(function* () {
+      if (kinocodeUsageLimits !== undefined) return yield* kinocodeUsageLimits;
       if (!effectiveConfig.enabled || !openDesignAuth) return yield* legacyUsageLimits;
       const openDesign = yield* openDesignAuth.resolveControlKey;
       if (openDesign.controlKey) {

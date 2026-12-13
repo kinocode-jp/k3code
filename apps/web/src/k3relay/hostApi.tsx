@@ -12,6 +12,7 @@ import type {
   K3RelayAccountProvider,
   K3RelayAccountState,
   K3RelayHostState,
+  K3RelayKinocodeUsageResult,
   K3RelayPairingOffer,
 } from "@t3tools/contracts";
 import { useMessages } from "gt-react";
@@ -138,6 +139,7 @@ export interface K3RelayAccountActions {
   ) => K3RelayHostCall<{ readonly authorizeUrl: string }>;
   readonly signOut: () => K3RelayHostCall;
   readonly setApproval: (requireApproval: boolean, acknowledgedRisk: boolean) => K3RelayHostCall;
+  readonly getKinocodeUsage: () => K3RelayHostCall<K3RelayKinocodeUsageResult>;
 }
 
 export function useK3RelayAccountActions(environmentId: EnvironmentId): K3RelayAccountActions {
@@ -145,6 +147,7 @@ export function useK3RelayAccountActions(environmentId: EnvironmentId): K3RelayA
   const signIn = useAtomCommand(k3RelayEnvironment.accountSignIn, options);
   const signOut = useAtomCommand(k3RelayEnvironment.accountSignOut, options);
   const setApproval = useAtomCommand(k3RelayEnvironment.accountSetApproval, options);
+  const getKinocodeUsage = useAtomCommand(k3RelayEnvironment.getKinocodeUsage, options);
   return {
     signIn: (provider, setupApi, allowAccountDevices) =>
       settle(
@@ -160,5 +163,6 @@ export function useK3RelayAccountActions(environmentId: EnvironmentId): K3RelayA
     signOut: () => settle(signOut({ environmentId, input: {} })),
     setApproval: (requireApproval, acknowledgedRisk) =>
       settle(setApproval({ environmentId, input: { requireApproval, acknowledgedRisk } })),
+    getKinocodeUsage: () => settle(getKinocodeUsage({ environmentId, input: {} })),
   };
 }
