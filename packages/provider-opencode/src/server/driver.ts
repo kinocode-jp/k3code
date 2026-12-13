@@ -343,9 +343,9 @@ export const OpenCodeDriver: ProviderDriver<
     // キーはここで抜き取り、以降の子プロセスには渡さない。足すのは手元の中継だけ。
     const { key: apiServiceKey, environment: rawProcessEnv } =
       apiService === undefined ? { key: "", environment: mergedEnv } : takeApiServiceKey(mergedEnv);
-    const usesManagedOpenCode2 = apiService !== undefined && config.binaryPath.trim() === "";
-    const usesManagedOpenCode2Fallback =
-      apiService === undefined && config.binaryPath.trim() === "";
+    const isDefaultBinaryPath = ["", "opencode"].includes(config.binaryPath.trim());
+    const usesManagedOpenCode2 = apiService !== undefined && isDefaultBinaryPath;
+    const usesManagedOpenCode2Fallback = apiService === undefined && isDefaultBinaryPath;
     const managedOpenCode2BinDir = managedOpenCode2Paths(
       pathService,
       host.paths.baseDir,

@@ -1,16 +1,16 @@
 import { useNavigation } from "@react-navigation/native";
-import IconBolt from "@tabler/icons-react-native/IconBolt";
-import IconBrain from "@tabler/icons-react-native/IconBrain";
-import IconCode from "@tabler/icons-react-native/IconCode";
-import IconCompass from "@tabler/icons-react-native/IconCompass";
-import IconCpu from "@tabler/icons-react-native/IconCpu";
-import IconFlame from "@tabler/icons-react-native/IconFlame";
-import IconPlanet from "@tabler/icons-react-native/IconPlanet";
-import IconRadar from "@tabler/icons-react-native/IconRadar";
+import IconAlien from "@tabler/icons-react-native/IconAlien";
+import IconBat from "@tabler/icons-react-native/IconBat";
+import IconBug from "@tabler/icons-react-native/IconBug";
+import IconButterfly from "@tabler/icons-react-native/IconButterfly";
+import IconCat from "@tabler/icons-react-native/IconCat";
+import IconDeer from "@tabler/icons-react-native/IconDeer";
+import IconDog from "@tabler/icons-react-native/IconDog";
+import IconFish from "@tabler/icons-react-native/IconFish";
+import IconGhost from "@tabler/icons-react-native/IconGhost";
+import IconHorse from "@tabler/icons-react-native/IconHorse";
+import IconPig from "@tabler/icons-react-native/IconPig";
 import IconRobot from "@tabler/icons-react-native/IconRobot";
-import IconRocket from "@tabler/icons-react-native/IconRocket";
-import IconShieldCheck from "@tabler/icons-react-native/IconShieldCheck";
-import IconTerminal2 from "@tabler/icons-react-native/IconTerminal2";
 import { threadRuntimeIsActive } from "@t3tools/client-runtime/state/models";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { sortActiveThreadsByOrderKey } from "@t3tools/client-runtime/state/thread-sort";
@@ -35,17 +35,17 @@ import { botOfThread, useEnvironmentBots } from "./useBots";
 
 const MOBILE_BOT_AVATAR_VARIANTS = [
   { icon: IconRobot, color: "#0284c7" },
-  { icon: IconTerminal2, color: "#7c3aed" },
-  { icon: IconCompass, color: "#059669" },
-  { icon: IconRocket, color: "#ea580c" },
-  { icon: IconRadar, color: "#0891b2" },
-  { icon: IconFlame, color: "#e11d48" },
-  { icon: IconCpu, color: "#4f46e5" },
-  { icon: IconBolt, color: "#d97706" },
-  { icon: IconBrain, color: "#0d9488" },
-  { icon: IconCode, color: "#db2777" },
-  { icon: IconShieldCheck, color: "#16a34a" },
-  { icon: IconPlanet, color: "#2563eb" },
+  { icon: IconCat, color: "#7c3aed" },
+  { icon: IconDog, color: "#059669" },
+  { icon: IconButterfly, color: "#ea580c" },
+  { icon: IconDeer, color: "#0891b2" },
+  { icon: IconPig, color: "#e11d48" },
+  { icon: IconHorse, color: "#4f46e5" },
+  { icon: IconFish, color: "#d97706" },
+  { icon: IconGhost, color: "#0d9488" },
+  { icon: IconBug, color: "#db2777" },
+  { icon: IconBat, color: "#16a34a" },
+  { icon: IconAlien, color: "#2563eb" },
 ] as const;
 
 function MobileBotIcon(props: { readonly botId: BotId; readonly size: number }) {
