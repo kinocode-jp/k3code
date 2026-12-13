@@ -16,8 +16,11 @@ import {
 } from "./apiService.ts";
 import { makeApiServiceRelay } from "./apiServiceRelay.ts";
 import {
+  awaitInFlightManagedOpenCode2,
   ensureManagedOpenCode2,
   managedOpenCode2Paths,
+  subscribeManagedOpenCode2Installed,
+  withManagedOpenCode2FallbackPath,
   withManagedOpenCode2Path,
 } from "./managedOpenCode2.ts";
 import { readCustomModelEntries, toCustomModelSetting } from "@t3tools/shared/model";
@@ -336,17 +339,23 @@ export const OpenCodeDriver: ProviderDriver<
     const mergedEnv = yield* mergeProviderInstanceEnvironment(environment);
     const hostPlatform = yield* HostProcess.Platform;
     const hostArch = yield* HostProcess.Architecture;
+    const hostLinuxLibc = yield* HostProcess.LinuxLibc;
     // キーはここで抜き取り、以降の子プロセスには渡さない。足すのは手元の中継だけ。
     const { key: apiServiceKey, environment: rawProcessEnv } =
       apiService === undefined ? { key: "", environment: mergedEnv } : takeApiServiceKey(mergedEnv);
     const usesManagedOpenCode2 = apiService !== undefined && config.binaryPath.trim() === "";
+    const usesManagedOpenCode2Fallback =
+      apiService === undefined && config.binaryPath.trim() === "";
+    const managedOpenCode2BinDir = managedOpenCode2Paths(
+      pathService,
+      host.paths.baseDir,
+      hostPlatform,
+    ).binDir;
     const processEnv = usesManagedOpenCode2
-      ? withManagedOpenCode2Path(
-          rawProcessEnv,
-          managedOpenCode2Paths(pathService, host.paths.baseDir, hostPlatform).binDir,
-          hostPlatform,
-        )
-      : rawProcessEnv;
+      ? withManagedOpenCode2Path(rawProcessEnv, managedOpenCode2BinDir, hostPlatform)
+      : usesManagedOpenCode2Fallback
+        ? withManagedOpenCode2FallbackPath(rawProcessEnv, managedOpenCode2BinDir, hostPlatform)
+        : rawProcessEnv;
     const apiServiceRelay =
       apiService === undefined
         ? undefined
@@ -429,6 +438,7 @@ export const OpenCodeDriver: ProviderDriver<
           environment: processEnv,
           platform: hostPlatform,
           arch: hostArch,
+          musl: hostLinuxLibc === "musl",
         }).pipe(
           Effect.provideService(FileSystem.FileSystem, fileSystem),
           Effect.provideService(Path.Path, pathService),
@@ -817,8 +827,18 @@ export const OpenCodeDriver: ProviderDriver<
                 )
               : Effect.void,
           provider: (effectiveConfig.enabled && usesManagedOpenCode2
-            ? ensureApiServiceOpenCode2().pipe(Effect.ignoreCause)
-            : Effect.void
+            ? ensureApiServiceOpenCode2().pipe(
+                Effect.tapCause((cause) =>
+                  Effect.logWarning("Managed OpenCode 2 auto-install failed", {
+                    providerInstanceId: instanceId,
+                    cause,
+                  }),
+                ),
+                Effect.ignoreCause,
+              )
+            : effectiveConfig.enabled && usesManagedOpenCode2Fallback
+              ? awaitInFlightManagedOpenCode2(pathService, host.paths.baseDir, hostPlatform)
+              : Effect.void
           ).pipe(
             Effect.andThen(
               checkOpenCodeProviderStatus(
@@ -1072,6 +1092,34 @@ export const OpenCodeDriver: ProviderDriver<
           }),
       ),
     );
+    if (effectiveConfig.enabled && usesManagedOpenCode2Fallback) {
+      const installedEvents = yield* Queue.unbounded<void>();
+      const unsubscribe = subscribeManagedOpenCode2Installed(
+        pathService,
+        host.paths.baseDir,
+        hostPlatform,
+        () => {
+          Queue.offerUnsafe(installedEvents, undefined);
+        },
+      );
+      yield* Effect.addFinalizer(() => Effect.sync(unsubscribe));
+      yield* Queue.take(installedEvents).pipe(
+        Effect.andThen(
+          Effect.suspend(() =>
+            snapshot
+              ? snapshot.getSnapshot.pipe(
+                  Effect.flatMap((current) =>
+                    current.installed ? Effect.void : snapshot!.refresh.pipe(Effect.asVoid),
+                  ),
+                  Effect.ignoreCause,
+                )
+              : Effect.void,
+          ),
+        ),
+        Effect.forever,
+        Effect.forkScoped,
+      );
+    }
 
     return {
       instanceId,

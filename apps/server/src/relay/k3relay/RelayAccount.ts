@@ -474,6 +474,14 @@ const make = Effect.gen(function* () {
         environment: [{ name: "K3_API_SERVICE_KEY", value: key, sensitive: true }],
       },
     });
+    const opencodeId = ProviderInstanceId.make("opencode");
+    yield* settingsService
+      .updateProviderInstance({
+        operation: "create",
+        instanceId: opencodeId,
+        instance: { driver, enabled: true },
+      })
+      .pipe(Effect.ignore);
     return true;
   });
 

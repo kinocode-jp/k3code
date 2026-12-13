@@ -247,7 +247,8 @@ function SetupRun({
     (provider !== undefined &&
       (!provider.enabled ||
         provider.status === "error" ||
-        (provider.status === "ready" && provider.models.length === 0)));
+        ((provider.status === "ready" || (provider.status === "warning" && provider.installed)) &&
+          provider.models.length === 0)));
   const fallbackProvider =
     readyKinocodeModel === undefined && kinocodeSettledUnavailable
       ? providers?.find((p) => p.status === "ready" && p.enabled && p.models.length > 0)

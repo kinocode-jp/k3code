@@ -13,7 +13,11 @@ import {
   takeApiServiceKey,
   withinEnvironmentLimit,
 } from "./apiService.ts";
-import { resolveOpenCode2NpmPackage, withManagedOpenCode2Path } from "./managedOpenCode2.ts";
+import {
+  resolveOpenCode2NpmPackage,
+  withManagedOpenCode2FallbackPath,
+  withManagedOpenCode2Path,
+} from "./managedOpenCode2.ts";
 
 describe("parseApiServiceModels", () => {
   it("サービスごとに違う上限と対応機能の項目を読む", () => {
@@ -243,6 +247,14 @@ describe("managedOpenCode2", () => {
       ),
     ).toEqual({
       Path: "C:\\k3\\opencode2\\bin;C:\\Windows\\System32",
+    });
+  });
+
+  it("appends managed bin directory as fallback PATH without overriding user installs", () => {
+    expect(
+      withManagedOpenCode2FallbackPath({ PATH: "/usr/bin:/bin" }, "/tools/opencode2/bin", "darwin"),
+    ).toEqual({
+      PATH: "/usr/bin:/bin:/tools/opencode2/bin",
     });
   });
 });
