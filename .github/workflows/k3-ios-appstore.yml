@@ -323,7 +323,7 @@ jobs:
           name: ios-ipa-${{ steps.meta.outputs.version }}
           path: K3-Code-${{ steps.meta.outputs.version }}-ios.ipa
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 3
 
       - name: Upload to App Store Connect (TestFlight)
         if: steps.signing_check.outputs.ready == 'true' && (github.event_name == 'push' || inputs.upload_to_testflight)
