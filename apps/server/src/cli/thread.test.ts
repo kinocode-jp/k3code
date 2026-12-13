@@ -234,7 +234,7 @@ it.effect("list shows that a thread is waiting for an answer, not only that it i
         NodeServices.layer,
         NodeCrypto.layer,
         NetService.layer,
-        ConfigProvider.layer(ConfigProvider.fromEnv({ env: { T3CODE_PORT: "3773" } })),
+        ConfigProvider.layer(ConfigProvider.fromEnv({ env: { K3CODE_PORT: "3773" } })),
       ),
     ),
   ),
@@ -296,7 +296,7 @@ it.effect("send answers the question a thread waits on instead of queuing behind
     );
     assert.strictEqual(
       error.message,
-      `Thread ${threadId} is waiting on 2 questions. Answer them in T3 Code.`,
+      `Thread ${threadId} is waiting on 2 questions. Answer them in K3 Code.`,
     );
     assert.deepStrictEqual(calls.at(-1)?.args, {
       action: "read",
@@ -310,7 +310,7 @@ it.effect("send answers the question a thread waits on instead of queuing behind
         NodeServices.layer,
         NodeCrypto.layer,
         NetService.layer,
-        ConfigProvider.layer(ConfigProvider.fromEnv({ env: { T3CODE_PORT: "3773" } })),
+        ConfigProvider.layer(ConfigProvider.fromEnv({ env: { K3CODE_PORT: "3773" } })),
       ),
     ),
   ),
@@ -697,7 +697,7 @@ it.effect("configure sets the model, then prints what the thread now uses", () =
         NodeServices.layer,
         NodeCrypto.layer,
         NetService.layer,
-        ConfigProvider.layer(ConfigProvider.fromEnv({ env: { T3CODE_PORT: "3773" } })),
+        ConfigProvider.layer(ConfigProvider.fromEnv({ env: { K3CODE_PORT: "3773" } })),
       ),
     ),
   ),

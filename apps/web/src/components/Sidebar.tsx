@@ -168,6 +168,7 @@ import {
   useProjects,
   useServerConfigs,
   useQuietThreadShells,
+  readEnvironmentSupportsCompactHandoff,
   readEnvironmentThreadGroupsEnabled,
 } from "../state/entities";
 import { environmentPresentations } from "../state/presentation";
@@ -3550,6 +3551,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   threadCanStartHandoff(thread.handoff) &&
                   readCanMoveThreads(threadRef.environmentId),
                 canTurnIntoProject: canTurnThreadIntoProject(threadRef),
+                canHandOff: readEnvironmentSupportsCompactHandoff(threadRef.environmentId),
                 canRename: !fromSearch,
                 // With Labs off, an open window still offers its way back.
                 canPopout: threadPopoutsSupported && (threadPopoutWindowsEnabled || wasPoppedOut),

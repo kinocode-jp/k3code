@@ -459,11 +459,7 @@ export const layerProduction = Layer.mergeAll(
     Layer.provide(Layer.merge(layerThreadManagementProvided, layerOrchestratorProvided)),
   ),
   ProviderFallbackWorker.layer.pipe(
-    Layer.provide(
-      Layer.merge(layerThreadManagementProvided, layerOrchestratorProvided).pipe(
-        Layer.provideMerge(ProjectionStore.layer),
-      ),
-    ),
+    Layer.provide(Layer.merge(layerThreadManagementProvided, layerOrchestratorProvided)),
   ),
   layerAgentSessionScannerProvided,
   layerAgentSessionImporterProvided,

@@ -115,7 +115,7 @@ export function EnvironmentsScreen() {
               />
             ) : null}
           </GroupedSection>
-          {expanded ? <T3ConnectSection /> : null}
+          {expanded && signedIn ? <T3ConnectSection /> : null}
         </View>
         {pinned.length > 0 ? (
           <View key="pinned" layout={{ gap: 12, paddingBottom: local.length > 0 ? 20 : 0 }}>

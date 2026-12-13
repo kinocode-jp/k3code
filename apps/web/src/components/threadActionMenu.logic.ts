@@ -29,6 +29,7 @@ export type ThreadActionMenuId =
   | "mark-unread"
   | "organize"
   | "hand-off"
+  | "hand-off-menu"
   | "share-guest"
   | "move-workspace"
   | "continue-elsewhere"
@@ -173,7 +174,7 @@ export function threadActionRequiresOperate(action: ThreadActionMenuId): boolean
     "open-in-split-right",
     "open-in-split-down",
     "organize",
-    "hand-off",
+    "hand-off-menu",
     "popout",
     "new-thread-on-branch",
     "project-settings",
@@ -455,6 +456,15 @@ export function buildSidebarThreadMenuItems(
       : []),
   ];
   const handOff: ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> = [
+    ...(state.canHandOff && state.hasCompletedRun
+      ? [
+          {
+            id: "hand-off" as const,
+            label: resolve(msg("Continue in new thread")),
+            disabled: state.isRunning,
+          },
+        ]
+      : []),
     ...(state.canContinueElsewhere
       ? [
           {
@@ -497,6 +507,18 @@ export function buildSidebarThreadMenuItems(
       ),
     ],
     [
+      ...(state.canOpenInSplit
+        ? [
+            {
+              id: "open-in-split-right" as const,
+              label: resolve(msg("Open in split right")),
+            },
+            {
+              id: "open-in-split-down" as const,
+              label: resolve(msg("Open in split down")),
+            },
+          ]
+        : []),
       ...(state.canPopout
         ? [
             {
@@ -509,7 +531,7 @@ export function buildSidebarThreadMenuItems(
         : []),
       ...submenuOrSingle(
         {
-          id: "hand-off",
+          id: "hand-off-menu",
           label: resolve(msg({ context: "submenu, move or share the thread" })`Hand off`),
         },
         handOff,

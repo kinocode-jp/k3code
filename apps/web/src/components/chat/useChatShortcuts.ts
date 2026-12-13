@@ -125,7 +125,7 @@ interface ChatShortcutsInput {
   readonly fallback: (command: KeybindingCommand) => ChatShortcutHandler | undefined;
 }
 
-function isEscapeBlockedByOverlay(target: EventTarget | null): boolean {
+function isEscapeBlockedByOverlay(target: EventTarget | null, owner: Document): boolean {
   if (
     target instanceof Element &&
     target.closest('[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]') !==
@@ -133,7 +133,7 @@ function isEscapeBlockedByOverlay(target: EventTarget | null): boolean {
   ) {
     return true;
   }
-  return document.querySelector('[role="dialog"], [role="alertdialog"]') !== null;
+  return owner.querySelector('[role="dialog"], [role="alertdialog"]') !== null;
 }
 
 /**
@@ -284,7 +284,7 @@ export function useChatShortcuts(input: ChatShortcutsInput) {
       return;
     const context = input.getShortcutContext(event.target);
     if (context.terminalFocus || context.previewFocus || context.modelPickerOpen) return;
-    if (isEscapeBlockedByOverlay(event.target) || owner.querySelector(ESCAPE_LAYER)) return;
+    if (isEscapeBlockedByOverlay(event.target, owner) || owner.querySelector(ESCAPE_LAYER)) return;
     if (input.onEscape(event) === true) {
       event.preventDefault();
     }
