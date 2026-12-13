@@ -38,7 +38,7 @@ async function fetchLatestVersion(): Promise<string> {
   } catch (error) {
     console.warn("Could not fetch latest K3 Code release version", error);
   }
-  return "0.2.9";
+  return "0.2.10";
 }
 
 export interface RecentRelease {
