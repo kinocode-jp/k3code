@@ -110,7 +110,7 @@ export class HandoffMissingBaseError extends Schema.TaggedError<HandoffMissingBa
   }
 }
 
-/** The branch is checked out in another worktree here, at another commit. */
+/** A carried subagent branch is checked out in another worktree here, at another commit. */
 export class HandoffBranchCheckedOutError extends Schema.TaggedError<HandoffBranchCheckedOutError>()(
   "HandoffBranchCheckedOutError",
   { branch: Schema.String },
@@ -1554,21 +1554,19 @@ const make = Effect.gen(function* () {
 
   const resolveDestinationSubmoduleMode = Effect.fn("HandoffGit.resolveDestinationSubmoduleMode")(
     function* (repoRoot: string, savedSetting: WorktreeSubmodules | null | undefined) {
-      const projectFile =
-        savedSetting != null
-          ? null
-          : // Read repoRoot's own HEAD so incoming bundle content cannot override destination policy.
-            yield* Effect.gen(function* () {
-              for (const fileName of PROJECT_FILE_NAMES) {
-                const result = yield* git(repoRoot, ["show", `HEAD:${fileName}`], {
-                  allowNonZeroExit: true,
-                }).pipe(Effect.orElseSucceed(() => null));
-                if (result !== null && result.exitCode === 0) {
-                  return result.stdoutTruncated ? null : parseT3ProjectFile(result.stdout);
-                }
-              }
-              return null;
-            });
+      let projectFile: ReturnType<typeof parseT3ProjectFile> = null;
+      if (savedSetting == null) {
+        // Read repoRoot's own HEAD so incoming bundle content cannot override destination policy.
+        for (const fileName of PROJECT_FILE_NAMES) {
+          const result = yield* git(repoRoot, ["show", `HEAD:${fileName}`], {
+            allowNonZeroExit: true,
+          }).pipe(Effect.orElseSucceed(() => null));
+          if (result !== null && result.exitCode === 0) {
+            projectFile = result.stdoutTruncated ? null : parseT3ProjectFile(result.stdout);
+            break;
+          }
+        }
+      }
       return resolveProjectFileBackedSetting(
         "worktreeSubmodules",
         savedSetting ?? null,
@@ -2153,7 +2151,8 @@ const make = Effect.gen(function* () {
         resolvedCommonDir,
         Effect.gen(function* () {
           // A returning subagent branch follows the same fast-forward and rollback rules
-          // as the thread's own branch. A matching branch already checked out stays there.
+          // as the thread's own branch. The thread's branch stays with a checkout that already
+          // has it, whatever its commit there, and the moved work arrives detached.
           let targetBranch = input.branch;
           const branches = [
             ...extras,
@@ -2177,16 +2176,18 @@ const make = Effect.gen(function* () {
               allowNonZeroExit: true,
             });
             const previous = existing.exitCode === 0 ? existing.stdout.trim() : null;
-            if (previous === commit) {
-              if (name === targetBranch && !(yield* branchAvailable)) targetBranch = null;
-              continue;
+            if (!(yield* branchAvailable)) {
+              if (name === targetBranch) {
+                targetBranch = null;
+                continue;
+              }
+              if (previous === commit) continue;
+              return yield* new HandoffBranchCheckedOutError({ branch: name });
             }
+            if (previous === commit) continue;
             const canAdvance =
               previous === null ||
               (yield* ok(repoRoot, ["merge-base", "--is-ancestor", previous, commit]));
-            if (!(yield* branchAvailable)) {
-              return yield* new HandoffBranchCheckedOutError({ branch: name });
-            }
             if (!canAdvance) {
               return yield* new HandoffBranchDivergedError({ branch: name });
             }

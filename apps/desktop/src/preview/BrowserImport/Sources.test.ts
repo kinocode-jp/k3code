@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off - Builds a Chromium-shaped cookie
 // table with the same native bindings the source reads.
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
@@ -8,7 +7,6 @@ import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Scope from "effect/Scope";
 import { ChildProcessSpawner } from "effect/process";
-import * as NodePath from "node:path";
 import * as NodeSqlite from "node:sqlite";
 
 import type { BrowserImportPathContext } from "./Sources.ts";
@@ -314,14 +312,15 @@ describe("T3 Code", () => {
     run(
       Effect.gen(function* () {
         const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
         const { appData, makeContext } = yield* t3CodeContext();
-        const release = NodePath.join(appData, "t3code-v2");
+        const release = path.join(appData, "t3code-v2");
 
         assert.deepEqual([...t3code.platforms], ["win32"]);
         assert.equal(t3code.engine, "chromium");
         assert.equal(t3code.userDataDirectory(yield* makeContext), release);
 
-        yield* fileSystem.makeDirectory(NodePath.join(appData, "t3code-dev"), { recursive: true });
+        yield* fileSystem.makeDirectory(path.join(appData, "t3code-dev"), { recursive: true });
         assert.equal(t3code.userDataDirectory(yield* makeContext), release);
       }),
     ),
@@ -342,68 +341,66 @@ describe("T3 Code", () => {
     run(
       Effect.gen(function* () {
         const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
         const { home, appData, makeContext } = yield* t3CodeContext();
         const environmentId = "environment-fixture";
-        const userdata = NodePath.join(home, ".t3", "userdata");
+        const userdata = path.join(home, ".t3", "userdata");
         yield* fileSystem.makeDirectory(userdata, { recursive: true });
         yield* fileSystem.writeFileString(
-          NodePath.join(userdata, "environment-id"),
+          path.join(userdata, "environment-id"),
           `${environmentId}
 `,
         );
         yield* fileSystem.writeFileString(
-          NodePath.join(userdata, "client-settings.json"),
+          path.join(userdata, "client-settings.json"),
           JSON.stringify({ browserProfiles: [{ id: "profile-work", name: "Work" }] }),
         );
 
-        const partitions = NodePath.join(appData, "t3code-v2", "Partitions");
-        const partition = (name: string) => NodePath.join(partitions, name);
+        const partitions = path.join(appData, "t3code-v2", "Partitions");
+        const partition = (name: string) => path.join(partitions, name);
         const defaultPartition = `t3code-preview-${t3CodePartitionHash(environmentId)}`;
         const sharedPartition = "t3code-preview-a4d26868017c0ccffe2e";
         const workPartition = `t3code-preview-profile-${t3CodePartitionHash(
           JSON.stringify([environmentId, "profile-work"]),
         )}`;
         const unknownPartition = "t3code-preview-profile-0123456789abcdef0123";
-        yield* fileSystem.makeDirectory(NodePath.join(partition(defaultPartition), "Network"), {
+        yield* fileSystem.makeDirectory(path.join(partition(defaultPartition), "Network"), {
           recursive: true,
         });
-        yield* writeCookieDatabase(
-          NodePath.join(partition(defaultPartition), "Network", "Cookies"),
-          2,
-        );
+        yield* writeCookieDatabase(path.join(partition(defaultPartition), "Network", "Cookies"), 2);
         // 古い形のパーティションは Network/ を持たない。
         yield* fileSystem.makeDirectory(partition(sharedPartition), { recursive: true });
-        yield* writeCookieDatabase(NodePath.join(partition(sharedPartition), "Cookies"), 1);
+        yield* writeCookieDatabase(path.join(partition(sharedPartition), "Cookies"), 1);
         for (const name of [workPartition, unknownPartition]) {
-          yield* fileSystem.makeDirectory(NodePath.join(partition(name), "Network"), {
+          yield* fileSystem.makeDirectory(path.join(partition(name), "Network"), {
             recursive: true,
           });
-          yield* writeCookieDatabase(NodePath.join(partition(name), "Network", "Cookies"), 1);
+          yield* writeCookieDatabase(path.join(partition(name), "Network", "Cookies"), 1);
         }
         yield* fileSystem.makeDirectory(partition("t3code-preview-nocookies"), { recursive: true });
-        yield* fileSystem.makeDirectory(NodePath.join(partition("other-app"), "Network"), {
+        yield* fileSystem.makeDirectory(path.join(partition("other-app"), "Network"), {
           recursive: true,
         });
-        yield* writeCookieDatabase(NodePath.join(partition("other-app"), "Network", "Cookies"), 1);
+        yield* writeCookieDatabase(path.join(partition("other-app"), "Network", "Cookies"), 1);
 
         const context = yield* makeContext;
         const profiles = yield* listSourceProfiles(t3code, context);
         const expectedOthers = [
           {
-            directory: NodePath.join("Partitions", sharedPartition),
+            directory: path.join("Partitions", sharedPartition),
             name: "Shared",
             cookieCount: 1,
           },
           {
-            directory: NodePath.join("Partitions", unknownPartition),
+            directory: path.join("Partitions", unknownPartition),
             name: "Profile 01234567",
             cookieCount: 1,
           },
-          { directory: NodePath.join("Partitions", workPartition), name: "Work", cookieCount: 1 },
+          { directory: path.join("Partitions", workPartition), name: "Work", cookieCount: 1 },
         ].sort((left, right) => (left.directory < right.directory ? -1 : 1));
         assert.deepEqual(profiles, [
           {
-            directory: NodePath.join("Partitions", defaultPartition),
+            directory: path.join("Partitions", defaultPartition),
             name: "Default profile",
             cookieCount: 2,
           },
@@ -411,7 +408,7 @@ describe("T3 Code", () => {
         ]);
         assert.equal(
           yield* resolveCookieDatabase(t3code, context, profiles[0]!.directory),
-          NodePath.join(partition(defaultPartition), "Network", "Cookies"),
+          path.join(partition(defaultPartition), "Network", "Cookies"),
         );
         assert.isTrue(yield* isSourceInstalled(t3code, context));
       }),
@@ -422,14 +419,15 @@ describe("T3 Code", () => {
     run(
       Effect.gen(function* () {
         const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
         const { appData, makeContext } = yield* t3CodeContext();
         const name = `t3code-preview-${t3CodePartitionHash("environment-fixture")}`;
-        const directory = NodePath.join(appData, "t3code-v2", "Partitions", name);
-        yield* fileSystem.makeDirectory(NodePath.join(directory, "Network"), { recursive: true });
-        yield* writeCookieDatabase(NodePath.join(directory, "Network", "Cookies"), 1);
+        const directory = path.join(appData, "t3code-v2", "Partitions", name);
+        yield* fileSystem.makeDirectory(path.join(directory, "Network"), { recursive: true });
+        yield* writeCookieDatabase(path.join(directory, "Network", "Cookies"), 1);
 
         const [profile] = yield* listSourceProfiles(t3code, yield* makeContext);
-        assert.equal(profile?.directory, NodePath.join("Partitions", name));
+        assert.equal(profile?.directory, path.join("Partitions", name));
         assert.notEqual(profile?.name, "Default profile");
       }),
     ),

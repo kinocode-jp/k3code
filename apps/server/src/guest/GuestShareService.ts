@@ -123,6 +123,7 @@ export class GuestShareAccessError extends Schema.TaggedError<GuestShareAccessEr
       "unsupported_file",
       "files_busy",
     ]),
+    cause: Schema.optional(Schema.Defect()),
   },
 ) {
   override get message(): string {
@@ -588,24 +589,28 @@ const make = Effect.gen(function* () {
     const now = yield* DateTime.now;
     const expiresAt = DateTime.formatIso(DateTime.add(now, { milliseconds: GUEST_SHARE_TTL_MS }));
     // K3 Relay では、鍵と grant を先に用意する。出せなければ何も変えずに断り、今のリンクも残す。
-    const relayIssued =
-      relay === null
-        ? null
-        : yield* Effect.gen(function* () {
-            const key = yield* guestDeviceKey(shareId);
-            const grant = yield* Effect.suspend(() =>
-              relayLink === undefined
-                ? Effect.succeed(null)
-                : relayLink.registerGuest({
-                    publicKey: key.publicKey,
-                    expiresAt: Date.parse(expiresAt),
-                  }),
-            );
-            if (grant === null || grant.alg !== "ed25519") {
-              return yield* new GuestShareCreateError({ reason: "connect_unavailable" });
-            }
-            return { key, grant: { ...grant, alg: "ed25519" as const } };
-          });
+    let relayIssued: {
+      key: Effect.Success<ReturnType<typeof guestDeviceKey>>;
+      grant: Omit<
+        NonNullable<Effect.Success<ReturnType<NonNullable<typeof relayLink>["registerGuest"]>>>,
+        "alg"
+      > & { alg: "ed25519" };
+    } | null = null;
+    if (relay !== null) {
+      const key = yield* guestDeviceKey(shareId);
+      const grant = yield* Effect.suspend(() =>
+        relayLink === undefined
+          ? Effect.succeed(null)
+          : relayLink.registerGuest({
+              publicKey: key.publicKey,
+              expiresAt: Date.parse(expiresAt),
+            }),
+      );
+      if (grant === null || grant.alg !== "ed25519") {
+        return yield* new GuestShareCreateError({ reason: "connect_unavailable" });
+      }
+      relayIssued = { key, grant: { ...grant, alg: "ed25519" as const } };
+    }
     // 共有を開けなかったら、先に出した grant も取り消す。
     const abandon = <E>(error: E) =>
       (relayIssued === null ? Effect.void : revokeRelayGuest(shareId)).pipe(
@@ -627,15 +632,16 @@ const make = Effect.gen(function* () {
     if (previous && isGuestRelayRoute(previous.host)) yield* revokeRelayGuest(previous.id);
     // 開いた後に読めなくても、共有は開いたまま。新しい grant は取り消さず、見張りに任せる。
     const watch = relayIssued === null ? Effect.void : watchRelayShare(input.threadId, shareId);
-    const { thread } = yield* orchestrator
-      .getThreadRecords(input.threadId, [])
-      .pipe(
-        Effect.catch(() =>
-          watch.pipe(
-            Effect.andThen(Effect.fail(new GuestShareCreateError({ reason: "read_failed" }))),
-          ),
+    const { thread } = yield* orchestrator.getThreadRecords(input.threadId, []).pipe(
+      Effect.tapError((cause) =>
+        Effect.logWarning("guest share read failed after open", { shareId, cause }),
+      ),
+      Effect.catch(() =>
+        watch.pipe(
+          Effect.andThen(Effect.fail(new GuestShareCreateError({ reason: "read_failed" }))),
         ),
-      );
+      ),
+    );
     if (!thread.guestShare || thread.guestShare.id !== shareId) {
       return yield* abandon(new GuestShareCreateError({ reason: "changed" }));
     }

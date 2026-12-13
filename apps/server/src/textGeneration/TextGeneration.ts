@@ -69,9 +69,6 @@ const resolveInstance = (
     ),
   );
 
-// Review guides investigate the checkout read-only; the other drivers reject that request.
-const INVESTIGATING_DRIVERS = new Set(["codex", "claudeAgent"]);
-
 /** @public */
 export const make = Effect.gen(function* () {
   const registry = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
@@ -89,11 +86,13 @@ export const make = Effect.gen(function* () {
     ) => Effect.Effect<A, TextGenerationError>,
   ) {
     let selection = initialSelection;
-    const snapshots = yield* registry.listInstances.pipe(
-      Effect.flatMap((instances) =>
-        Effect.forEach(instances, (instance) => instance.snapshot.getSnapshot),
-      ),
-    );
+    const rejectedId = selection.instanceId;
+    const instances = yield* registry.listInstances;
+    const snapshots = yield* Effect.forEach(instances, (instance) => instance.snapshot.getSnapshot);
+    const investigates = (instanceId: string) =>
+      instances.some(
+        (instance) => instance.instanceId === instanceId && instance.investigatesCheckout === true,
+      );
     const now = DateTime.toEpochMillis(yield* DateTime.now);
     const settings = yield* serverSettings.getSettings.pipe(
       Effect.mapError(
@@ -144,7 +143,7 @@ export const make = Effect.gen(function* () {
         isProviderTextGenerationCapable(provider) &&
         provider.models.find((entry) => entry.slug === candidate.model)?.supportsTextGeneration !==
           false &&
-        (operation !== "generateReviewGuide" || INVESTIGATING_DRIVERS.has(provider.driver)) &&
+        (operation !== "generateReviewGuide" || investigates(provider.instanceId)) &&
         !exhaustedUsageWindow(provider, now, candidate.model)
       );
     });
@@ -191,7 +190,7 @@ export const make = Effect.gen(function* () {
           isProviderAvailable(provider) &&
           isProviderTextGenerationCapable(provider) &&
           provider.models.find((entry) => entry.slug === model)?.supportsTextGeneration !== false &&
-          (operation !== "generateReviewGuide" || INVESTIGATING_DRIVERS.has(driver)) &&
+          (operation !== "generateReviewGuide" || investigates(instanceId)) &&
           !exhaustedUsageWindow(provider, now, model)
         );
       };
@@ -210,15 +209,16 @@ export const make = Effect.gen(function* () {
     });
 
     const textGenerator = yield* textGenerators.runner(selection.instanceId);
-    // A review guide reaches a text generator only through a fallback; it needs an agent instead.
-    const textGeneratorId = selection.instanceId;
-    const textGeneratorCannotRun =
-      textGenerator !== undefined && operation === "generateReviewGuide";
     const selected = snapshots.find((provider) => provider.instanceId === selection.instanceId);
     const selectedDisabled = selected?.enabled === false;
+    // A review guide reaches a text generator or non-investigating agent only through a fallback.
+    const cannotInvestigate =
+      operation === "generateReviewGuide" &&
+      (textGenerator !== undefined ||
+        (selected !== undefined && !investigates(selected.instanceId)));
     // Only a failed probe counts: a pending one is also not installed yet.
     const unusable =
-      textGeneratorCannotRun ||
+      cannotInvestigate ||
       selectedDisabled ||
       !resolveProjectProviderInstanceEnabled(settings, projectId ?? null, selection.instanceId) ||
       (textGenerator === undefined && selected === undefined) ||
@@ -232,7 +232,7 @@ export const make = Effect.gen(function* () {
       // Configured fallback chain or auxiliary->main fallback first; then driver defaults.
       selection = (yield* pickFallback([selection])) ?? selection;
     }
-    if (textGeneratorCannotRun && selection.instanceId === textGeneratorId) {
+    if (cannotInvestigate && selection.instanceId === rejectedId) {
       return yield* new TextGenerationError({
         operation,
         detail:

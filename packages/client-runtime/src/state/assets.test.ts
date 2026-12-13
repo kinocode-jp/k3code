@@ -1,5 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
 import {
+  type AssetCreateUrlResult,
   type AssetResource,
   AssetWorkspaceAssetNotFoundError,
   EnvironmentId,
@@ -469,5 +470,20 @@ describe("makeRevisionedAssetUrlFamily", () => {
     settle("file-b");
     expect(url("mutation-4")).toBe("/a/5");
     edited();
+  });
+
+  it("hands a path the contract would reject to the server instead of throwing", () => {
+    const resource: AssetResource = { ...revisionedResource, path: `/${"d/".repeat(2100)}x.png` };
+    const requested: Array<AssetResource> = [];
+    const revisioned = makeRevisionedAssetUrlFamily(({ input }) => {
+      requested.push(input.resource);
+      return Atom.make(AsyncResult.failure<AssetCreateUrlResult, string>(Cause.fail("too long")));
+    });
+    const result = AtomRegistry.make().get(
+      revisioned({ environmentId: revisionedEnvironmentId, input: { resource }, revision: null }),
+    );
+
+    expect(requested).toEqual([resource]);
+    expect(result._tag).toBe("Failure");
   });
 });

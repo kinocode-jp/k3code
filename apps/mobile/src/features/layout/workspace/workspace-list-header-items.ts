@@ -26,6 +26,7 @@ function toNativeHeaderMenuItems(items: ReadonlyArray<AppBarMenuItem>): NativeHe
       : {
           type: "action" as const,
           label: item.title,
+          icon: item.icon ? sfSymbolIcon(item.icon) : undefined,
           description: item.subtitle,
           disabled: item.disabled,
           onPress: item.onPress,

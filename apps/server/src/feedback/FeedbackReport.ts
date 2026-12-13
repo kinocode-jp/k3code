@@ -163,6 +163,7 @@ const K3_CLI_COMMANDS: ReadonlyArray<string> = [
   "k3 thread start",
   "k3 thread send",
   "k3 thread show",
+  "k3 thread configure",
   "k3 feedback",
   "k3 feedback list",
   "k3 workflow",

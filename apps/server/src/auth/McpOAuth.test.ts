@@ -66,7 +66,6 @@ const makeLayerRoutes = (
   );
   const settingsLayer = ServerSettings.layerTest(
     {
-      linkedEnvironmentsEnabled: true,
       ...settingsOverrides,
     },
     managedPolicy === undefined

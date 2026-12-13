@@ -471,7 +471,7 @@ export function resolveDefaultProjectRef(
   fallbackReady = true,
   groupingSettings?: ProjectGroupingSettings,
   savedDefaultThreadEnvironmentId: EnvironmentId | null | undefined = null,
-  connectedEnvironmentIds: ReadonlyArray<EnvironmentId> | undefined = undefined,
+  connectedEnvironmentIds?: ReadonlyArray<EnvironmentId>,
 ): ScopedProjectRef | null {
   const defaultThreadEnvironmentId =
     connectedEnvironmentIds === undefined

@@ -7,6 +7,7 @@ import {
 import { useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { useComposerDraftStore } from "../../composerDraftStore";
+import { useOwnerWindow } from "../../lib/ownerWindow";
 import type { TerminalContextSelection } from "../../lib/terminalContext";
 import { usePanelAnimationSettings, usePanelPresence } from "../../panelAnimations";
 import { usePaneViewContext } from "../../panes/paneContext";
@@ -17,6 +18,7 @@ import {
 } from "../../panes/paneStore";
 import { useThreadRefs } from "../../state/entities";
 import { useTerminalUiStateStore } from "../../terminalUiStateStore";
+import { useThreadPopoutStore } from "../../threadPopoutStore";
 import {
   MAX_HIDDEN_MOUNTED_TERMINAL_THREADS,
   reconcileMountedTerminalThreadIds,
@@ -40,9 +42,9 @@ interface ChatTerminalDrawersProps {
 }
 
 /**
- * Keeps terminal drawers mounted for recently open threads, so switching back
- * to one finds its sessions as they were. Every thread's terminal and draft
- * state feeds the reconcile, so it subscribes here instead of in ChatView.
+ * Keeps terminal drawers mounted for recently open threads, so switching back to one finds its
+ * sessions as they were. A terminal has one view: a thread in its own window is mounted there
+ * only, so the main window drops its drawer and a pop-out keeps no drawer but its own.
  */
 export function ChatTerminalDrawers(props: ChatTerminalDrawersProps) {
   const { activeThreadKey } = props;
@@ -75,7 +77,12 @@ export function ChatTerminalDrawers(props: ChatTerminalDrawersProps) {
     panelAnimationDurationMs,
   );
   const [mountedTerminalThreadKeys, setMountedTerminalThreadKeys] = useState<string[]>([]);
+  const inMainWindow = useOwnerWindow() === window;
+  const poppedOutThreadKeys = useThreadPopoutStore(
+    useShallow((state) => state.popouts.map((popout) => popout.key)),
+  );
   const existingOpenTerminalThreadKeys = (() => {
+    if (!inMainWindow) return [];
     const existingThreadKeys = new Set<string>([...serverThreadKeys, ...draftThreadKeys]);
     const openPaneDraftThreadKeys = new Set<string>();
     if (isMultiPane && openPaneDraftIds.size > 0) {
@@ -89,7 +96,9 @@ export function ChatTerminalDrawers(props: ChatTerminalDrawersProps) {
       }
     }
     return openTerminalThreadKeys.filter((nextThreadKey) => {
-      if (!existingThreadKeys.has(nextThreadKey)) return false;
+      if (!existingThreadKeys.has(nextThreadKey) || poppedOutThreadKeys.includes(nextThreadKey)) {
+        return false;
+      }
       // In multi-pane mode each pane owns only its own live thread, preventing duplicate WASM instances.
       if (isInactivePane) return nextThreadKey === activeThreadKey;
       if (

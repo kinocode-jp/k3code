@@ -73,6 +73,23 @@ describe("parseElicitationForm", () => {
       { q0: "Yes", q0_other: "with read replica" },
     );
 
+    // With allowOther, typed text still goes to the folded companion, not the choice.
+    const allowOther = parseElicitationForm(
+      {
+        type: "object",
+        properties: {
+          framework: { type: "string", enum: ["react", "vue"] },
+          framework_other: { type: "string" },
+        },
+      },
+      "Pick a framework",
+      { allowOther: true },
+    );
+    assert(allowOther !== undefined);
+    assert.deepStrictEqual(allowOther.content({ framework: "svelte" }), {
+      framework_other: "svelte",
+    });
+
     // A multi-select answer can carry options and free text together, so both fields stay.
     const multi = parseElicitationForm(
       {

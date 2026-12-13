@@ -437,18 +437,17 @@ export function K3RelayAccountSettings({
       if (!result.ok) {
         tab?.close();
         setLoginError(result.error || gt`Could not start signing in`);
-        return;
+      } else {
+        setSetup(provider === "kinocode");
+        setBrowserUrl(result.value.authorizeUrl);
+        if (!(await openSignInPage(result.value.authorizeUrl, tab)))
+          setLoginError(gt`Unable to open link.`);
       }
-      setSetup(provider === "kinocode");
-      setBrowserUrl(result.value.authorizeUrl);
-      if (!(await openSignInPage(result.value.authorizeUrl, tab)))
-        setLoginError(gt`Unable to open link.`);
     } catch {
       tab?.close();
       setLoginError(gt`Could not start signing in`);
-    } finally {
-      setBusy(false);
     }
+    setBusy(false);
   };
   const consume = useEffectEvent((start: boolean) => {
     onConsumed();

@@ -95,32 +95,44 @@ export function V2LifecycleRow(props: {
   const gt = useGT();
   const m = useMessages();
   if (item.type === "run_interrupt_result") {
+    const reason = runStopReasonLabel(item.message, m);
     return (
-      <>
-        <TimelineSystemDivider
-          label={gt`Run interrupted`}
-          detail={runStopReasonLabel(item.message, m)}
-          icon={CircleStopIcon}
-          wrapDetail
-          {...(props.onRevertInterruptedRun
-            ? {
-                trailingAction: {
-                  label: gt`Edit & resend`,
-                  icon: PencilIcon,
-                  disabled: props.revertDisabled === true,
-                  onClick: props.onRevertInterruptedRun,
-                },
-              }
-            : {})}
-        />
-        {props.onRetryWorkspacePreparation ? (
-          <div className="flex justify-center pb-2">
-            <Button size="xs" variant="outline" onClick={props.onRetryWorkspacePreparation}>
-              <T>Retry</T>
-            </Button>
-          </div>
-        ) : null}
-      </>
+      <WorkLogRow
+        wrapLabel
+        icon={
+          <span className="flex size-4 items-center justify-center text-icon-muted">
+            <CircleStopIcon aria-hidden className="block size-4 shrink-0 stroke-2" />
+          </span>
+        }
+        label={
+          <span className="wrap-anywhere">
+            {gt`Run interrupted`}
+            {reason ? <span className="whitespace-pre-wrap opacity-70"> {reason}</span> : null}
+          </span>
+        }
+        trailing={
+          props.onRevertInterruptedRun || props.onRetryWorkspacePreparation ? (
+            <span className="inline-flex items-center gap-1.5">
+              {props.onRevertInterruptedRun ? (
+                <Button
+                  size="xs"
+                  variant="outline"
+                  disabled={props.revertDisabled === true}
+                  onClick={props.onRevertInterruptedRun}
+                >
+                  <PencilIcon className="size-3" />
+                  {gt`Edit & resend`}
+                </Button>
+              ) : null}
+              {props.onRetryWorkspacePreparation ? (
+                <Button size="xs" variant="outline" onClick={props.onRetryWorkspacePreparation}>
+                  <T>Retry</T>
+                </Button>
+              ) : null}
+            </span>
+          ) : null
+        }
+      />
     );
   }
   if (item.type === "handoff") {
