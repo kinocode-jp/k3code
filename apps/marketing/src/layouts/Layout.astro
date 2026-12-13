@@ -143,6 +143,7 @@ const googleSiteVerification = import.meta.env.PUBLIC_GOOGLE_SITE_VERIFICATION?.
     <link rel="icon" type="image/png" href="/favicon-16x16.png" sizes="16x16" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="sitemap" type="application/xml" href="/sitemap.xml" />
+    <link rel="alternate" type="application/rss+xml" title="K3 Code Releases & Guides" href="/rss.xml" />
     {!noindex && (
       <>
         {alternates.map((entry) => <link rel="alternate" hreflang={entry.hreflang} href={entry.href} />)}

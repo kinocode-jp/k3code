@@ -21,6 +21,7 @@ K3 Code (latest release v${MARKETING_STATS.latestVersion}) is a free, MIT-licens
 - [K3 Code vs T3 Code & Migration Guide (JA)](${absoluteUrl("/compare")}) / [(EN)](${absoluteUrl("/en/compare")}): feature comparison and 1-click non-destructive migration
 - [Persistent Bot Templates (JA)](${absoluteUrl("/templates")}) / [(EN)](${absoluteUrl("/en/templates")}): copy-ready SOUL.md templates for PR review, test watching, daily digests, and security audits
 - [Changelog & Upstream Sync (JA)](${absoluteUrl("/changelog")}) / [(EN)](${absoluteUrl("/en/changelog")}): release history and feature milestones
+- [RSS Feed](${absoluteUrl("/rss.xml")}): releases and practical guides feed
 - [Community & Discussions](${GITHUB_REPOSITORY_URL}/discussions): feature requests and Bot template sharing
 - [Source code](${GITHUB_REPOSITORY_URL}): the MIT-licensed repository
 - [Releases](${GITHUB_REPOSITORY_URL}/releases): release builds and changelogs
