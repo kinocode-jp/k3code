@@ -21,9 +21,50 @@ async function fetchGithubStars(): Promise<string | null> {
   }
 }
 
-async function fetchLatestVersion(): Promise<string> {
+const DEFAULT_LATEST_VERSION = "0.2.10";
+const REPO_BASE_URL = "https://github.com/kinocode-jp/k3code";
+
+export interface BuildReleaseAsset {
+  readonly name: string;
+  readonly browser_download_url: string;
+}
+
+export interface LatestStableReleaseInfo {
+  readonly version: string;
+  readonly tag: string;
+  readonly url: string;
+  readonly assets: ReadonlyArray<BuildReleaseAsset>;
+}
+
+function buildFallbackAssets(version: string): ReadonlyArray<BuildReleaseAsset> {
+  const base = `${REPO_BASE_URL}/releases/download/v${version}`;
+  const names = [
+    `K3-Code-${version}-arm64.dmg`,
+    `K3-Code-${version}-x64.dmg`,
+    `K3-Code-${version}-x64.exe`,
+    `K3-Code-${version}-amd64.deb`,
+    "K3-Code-x86_64.AppImage",
+    `K3-Code-${version}-android.apk`,
+  ];
+  return names.map((name) => ({
+    name,
+    browser_download_url: `${base}/${name}`,
+  }));
+}
+
+async function fetchLatestStableRelease(): Promise<LatestStableReleaseInfo> {
   const override = process.env.K3CODE_RELEASE_VERSION?.trim();
-  if (override) return override.replace(/^v/u, "");
+  if (override) {
+    const version = override.replace(/^v/u, "");
+    const tag = `v${version}`;
+    return {
+      version,
+      tag,
+      url: `${REPO_BASE_URL}/releases/tag/${tag}`,
+      assets: buildFallbackAssets(version),
+    };
+  }
+
   const token = process.env.GITHUB_TOKEN;
   try {
     const response = await fetch(
@@ -33,12 +74,48 @@ async function fetchLatestVersion(): Promise<string> {
       },
     );
     if (!response.ok) throw new Error(`GitHub API responded ${response.status}`);
-    const { tag_name: tag } = (await response.json()) as { tag_name?: string };
-    if (typeof tag === "string" && tag.trim().length > 0) return tag.trim().replace(/^v/u, "");
+    const payload = (await response.json()) as {
+      tag_name?: string;
+      html_url?: string;
+      assets?: Array<{ name?: string; browser_download_url?: string }>;
+    };
+    const rawTag = payload.tag_name?.trim();
+    if (rawTag && rawTag.length > 0) {
+      const version = rawTag.replace(/^v/u, "");
+      const assets = Array.isArray(payload.assets)
+        ? payload.assets
+            .filter(
+              (asset): asset is { name: string; browser_download_url: string } =>
+                typeof asset?.name === "string" &&
+                typeof asset?.browser_download_url === "string" &&
+                asset.browser_download_url.startsWith(`${REPO_BASE_URL}/releases/download/`),
+            )
+            .map((asset) => ({
+              name: asset.name,
+              browser_download_url: asset.browser_download_url,
+            }))
+        : [];
+      return {
+        version,
+        tag: rawTag,
+        url:
+          typeof payload.html_url === "string" && payload.html_url.startsWith(`${REPO_BASE_URL}/`)
+            ? payload.html_url
+            : `${REPO_BASE_URL}/releases/tag/${rawTag}`,
+        assets: assets.length > 0 ? assets : buildFallbackAssets(version),
+      };
+    }
   } catch (error) {
     console.warn("Could not fetch latest K3 Code release version", error);
   }
-  return "0.2.10";
+
+  const tag = `v${DEFAULT_LATEST_VERSION}`;
+  return {
+    version: DEFAULT_LATEST_VERSION,
+    tag,
+    url: `${REPO_BASE_URL}/releases/tag/${tag}`,
+    assets: buildFallbackAssets(DEFAULT_LATEST_VERSION),
+  };
 }
 
 export interface RecentRelease {
@@ -97,9 +174,14 @@ async function fetchRecentReleases(): Promise<ReadonlyArray<RecentRelease>> {
   }
 }
 
+const latestRelease = await fetchLatestStableRelease();
+
 export const MARKETING_STATS = {
   githubStars: await fetchGithubStars(),
-  latestVersion: await fetchLatestVersion(),
+  latestVersion: latestRelease.version,
+  latestTag: latestRelease.tag,
+  latestReleaseUrl: latestRelease.url,
+  latestAssets: latestRelease.assets,
   recentReleases: await fetchRecentReleases(),
   users: "500,000",
 } as const;

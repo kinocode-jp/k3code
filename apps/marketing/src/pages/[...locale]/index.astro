@@ -21,6 +21,23 @@ const downloadHref = localizedHref(locale, "/download");
 const compareHref = locale === "ja" ? "/compare" : "/en/compare";
 const templatesHref = locale === "ja" ? "/templates" : "/en/templates";
 
+const findSsrAsset = (predicate: (name: string) => boolean): string =>
+  MARKETING_STATS.latestAssets.find((asset) => predicate(asset.name))?.browser_download_url ?? "";
+
+const ssrDownloadUrls = {
+  win: findSsrAsset((name) => name.endsWith("-x64.exe") || name.endsWith(".exe")),
+  mac:
+    findSsrAsset((name) => name.endsWith("-arm64.dmg")) ||
+    findSsrAsset((name) => name.endsWith(".dmg")),
+  linux:
+    findSsrAsset((name) => name.endsWith("-x86_64.AppImage")) ||
+    findSsrAsset((name) => name.endsWith(".AppImage")),
+  linuxArm64: findSsrAsset((name) => name.endsWith("-arm64.AppImage")),
+  android:
+    findSsrAsset((name) => name.endsWith("-android.apk")) ||
+    findSsrAsset((name) => name.endsWith(".apk")),
+};
+
 const screenshot = await getImage({
   src: heroScreenshot,
   widths: [864, 1180, 1440],
@@ -106,6 +123,12 @@ const demoMobilePoster = locale === "ja" ? "/videos/poster-mobile.webp" : "/vide
             data-track-event="download_click"
             data-track-location="hero"
             data-fallback={downloadHref}
+            data-ssr-version={MARKETING_STATS.latestVersion}
+            data-ssr-win={ssrDownloadUrls.win}
+            data-ssr-mac={ssrDownloadUrls.mac}
+            data-ssr-linux={ssrDownloadUrls.linux}
+            data-ssr-linux-arm64={ssrDownloadUrls.linuxArm64}
+            data-ssr-android={ssrDownloadUrls.android}
             data-label-mac={t.downloadForMac}
             data-label-win={t.downloadForWindows}
             data-label-linux={t.downloadForLinux}
@@ -747,7 +770,7 @@ const demoMobilePoster = locale === "ja" ? "/videos/poster-mobile.webp" : "/vide
 </Layout>
 
 <script>
-  import { fetchLatestRelease, type ReleaseAsset } from "../../lib/releases";
+  import { fetchLatestRelease, isReleaseOlderThanVersion, type ReleaseAsset } from "../../lib/releases";
   import { startHomeMotion } from "../../lib/homeMotion";
   import { detectPlatform, type Platform } from "../../lib/platform";
 
@@ -799,15 +822,32 @@ const demoMobilePoster = locale === "ja" ? "/videos/poster-mobile.webp" : "/vide
 
     if (platform.os === "ios") return;
 
+    const ssrVersion = btn?.dataset.ssrVersion || undefined;
+    const ssrUrl =
+      platform.os === "win"
+        ? btn?.dataset.ssrWin
+        : platform.os === "mac"
+          ? btn?.dataset.ssrMac
+          : platform.os === "linux"
+            ? (platform.arch === "arm64" ? btn?.dataset.ssrLinuxArm64 : undefined) || btn?.dataset.ssrLinux
+            : platform.os === "android"
+              ? btn?.dataset.ssrAndroid
+              : undefined;
+    if (ssrUrl) {
+      if (btn) btn.href = ssrUrl;
+      if (ctaBtn) ctaBtn.href = ssrUrl;
+    }
+
     try {
-      const release = await fetchLatestRelease();
+      const release = await fetchLatestRelease("stable", { minVersion: ssrVersion });
+      if (isReleaseOlderThanVersion(release, ssrVersion)) return;
       const url = pickAsset(release.assets ?? [], platform);
       if (url) {
         if (btn) btn.href = url;
         if (ctaBtn) ctaBtn.href = url;
       }
     } catch {
-      // Keep the localized /download fallback when no release asset is published yet.
+      // Keep the SSR direct download link (or /download fallback) when GitHub API is unavailable.
     }
   }
 

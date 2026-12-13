@@ -16,6 +16,10 @@ export const getStaticPaths = localeStaticPaths;
 const { locale } = Astro.props;
 const t = messagesFor(locale).download;
 
+const ssrAssetHref = (suffix: string): string =>
+  MARKETING_STATS.latestAssets.find((asset) => asset.name.endsWith(`-${suffix}`))
+    ?.browser_download_url ?? RELEASES_URL;
+
 const imageProps = {
   alt: "",
   densities: [1, 2, 3],
@@ -47,6 +51,9 @@ const imageProps = {
     data-channel="stable"
     data-built-ago={t.builtAgo}
     data-releases-fallback={t.releasesFallback}
+    data-ssr-version={MARKETING_STATS.latestVersion}
+    data-ssr-tag={MARKETING_STATS.latestTag}
+    data-ssr-release-url={MARKETING_STATS.latestReleaseUrl}
   >
     <header class="download-head">
       <div class="sky" aria-hidden="true"></div>
@@ -63,8 +70,8 @@ const imageProps = {
         <button type="button" role="tab" data-channel="nightly" aria-selected="false">{t.nightly}</button>
       </div>
       <p class="head-meta" data-rise style="--d:180ms">
-        <a id="changelog-link" class="changelog-link" href={RELEASES_URL} target="_blank" rel="noopener noreferrer">
-          <span id="version-label">v{MARKETING_STATS.latestVersion}</span><span aria-hidden="true"> &#8599;</span>
+        <a id="changelog-link" class="changelog-link" href={MARKETING_STATS.latestReleaseUrl} target="_blank" rel="noopener noreferrer">
+          <span id="version-label">{MARKETING_STATS.latestTag}</span><span aria-hidden="true"> &#8599;</span>
         </a>
       </p>
     </header>
@@ -81,7 +88,7 @@ const imageProps = {
           <h2 class="platform-name">macOS</h2>
         </div>
         <div class="download-cards">
-          <a class="download-card" data-asset="arm64.dmg" data-track-event="download_click" data-track-location="download_page" href={RELEASES_URL}>
+          <a class="download-card" data-asset="arm64.dmg" data-ssr-href={ssrAssetHref("arm64.dmg")} data-track-event="download_click" data-track-location="download_page" href={ssrAssetHref("arm64.dmg")}>
             <span class="card-icon">
               <Image class="card-icon--stable" src={iconStable} width={28} height={28} loading="lazy" {...imageProps} />
               <Image class="card-icon--nightly" src={iconNightly} width={28} height={28} loading="lazy" {...imageProps} />
@@ -94,7 +101,7 @@ const imageProps = {
         </div>
         <p class="intel-note">
           {templateParts(t.intelNote).map((part) =>
-            typeof part === "string" ? part : <a data-asset="x64.dmg" data-track-event="download_click" data-track-location="download_page" href={RELEASES_URL}>{t.intelLink}</a>,
+            typeof part === "string" ? part : <a data-asset="x64.dmg" data-ssr-href={ssrAssetHref("x64.dmg")} data-track-event="download_click" data-track-location="download_page" href={ssrAssetHref("x64.dmg")}>{t.intelLink}</a>,
           )}
         </p>
       </section>
@@ -105,7 +112,7 @@ const imageProps = {
           <h2 class="platform-name">Windows</h2>
         </div>
         <div class="download-cards">
-          <a class="download-card" data-asset="x64.exe" data-track-event="download_click" data-track-location="download_page" href={RELEASES_URL}>
+          <a class="download-card" data-asset="x64.exe" data-ssr-href={ssrAssetHref("x64.exe")} data-track-event="download_click" data-track-location="download_page" href={ssrAssetHref("x64.exe")}>
             <span class="card-icon">
               <Image class="card-icon--stable" src={iconStable} width={28} height={28} loading="lazy" {...imageProps} />
               <Image class="card-icon--nightly" src={iconNightly} width={28} height={28} loading="lazy" {...imageProps} />
@@ -124,7 +131,7 @@ const imageProps = {
           <h2 class="platform-name">Linux</h2>
         </div>
         <div class="download-cards">
-          <a class="download-card" data-asset="amd64.deb" data-track-event="download_click" data-track-location="download_page" href={RELEASES_URL}>
+          <a class="download-card" data-asset="amd64.deb" data-ssr-href={ssrAssetHref("amd64.deb")} data-track-event="download_click" data-track-location="download_page" href={ssrAssetHref("amd64.deb")}>
             <span class="card-icon">
               <Image class="card-icon--stable" src={iconStable} width={28} height={28} loading="lazy" {...imageProps} />
               <Image class="card-icon--nightly" src={iconNightly} width={28} height={28} loading="lazy" {...imageProps} />
@@ -134,7 +141,7 @@ const imageProps = {
               <span class="card-format">.deb</span>
             </span>
           </a>
-          <a class="download-card" data-asset="x86_64.AppImage" data-track-event="download_click" data-track-location="download_page" href={RELEASES_URL}>
+          <a class="download-card" data-asset="x86_64.AppImage" data-ssr-href={ssrAssetHref("x86_64.AppImage")} data-track-event="download_click" data-track-location="download_page" href={ssrAssetHref("x86_64.AppImage")}>
             <span class="card-icon">
               <Image class="card-icon--stable" src={iconStable} width={28} height={28} loading="lazy" {...imageProps} />
               <Image class="card-icon--nightly" src={iconNightly} width={28} height={28} loading="lazy" {...imageProps} />
@@ -148,8 +155,8 @@ const imageProps = {
         <p class="intel-note">
           {templateParts(t.armNote).map((part) =>
             typeof part === "string" ? part
-            : part.key === "deb" ? <a data-asset="arm64.deb" data-track-event="download_click" data-track-location="download_page" href={RELEASES_URL}>.deb</a>
-            : <a data-asset="arm64.AppImage" data-track-event="download_click" data-track-location="download_page" href={RELEASES_URL}>AppImage</a>,
+            : part.key === "deb" ? <a data-asset="arm64.deb" data-ssr-href={ssrAssetHref("arm64.deb")} data-track-event="download_click" data-track-location="download_page" href={ssrAssetHref("arm64.deb")}>.deb</a>
+            : <a data-asset="arm64.AppImage" data-ssr-href={ssrAssetHref("arm64.AppImage")} data-track-event="download_click" data-track-location="download_page" href={ssrAssetHref("arm64.AppImage")}>AppImage</a>,
           )}
         </p>
       </section>
@@ -160,7 +167,7 @@ const imageProps = {
           <h2 class="platform-name">Android</h2>
         </div>
         <div class="download-cards">
-          <a class="download-card" data-asset="android.apk" data-track-event="download_click" data-track-location="download_page" href={RELEASES_URL}>
+          <a class="download-card" data-asset="android.apk" data-ssr-href={ssrAssetHref("android.apk")} data-track-event="download_click" data-track-location="download_page" href={ssrAssetHref("android.apk")}>
             <span class="card-icon">
               <Image class="card-icon--stable" src={iconStable} width={28} height={28} loading="lazy" {...imageProps} />
               <Image class="card-icon--nightly" src={iconNightly} width={28} height={28} loading="lazy" {...imageProps} />
@@ -209,6 +216,7 @@ const imageProps = {
 <script>
   import {
     createLatestReleaseLoader,
+    isReleaseOlderThanVersion,
     RELEASES_URL,
     NIGHTLY_RELEASES_URL,
     withChannel,
@@ -256,6 +264,10 @@ const imageProps = {
     return relativeTime.format(-Math.round(hours / 24), "day");
   }
 
+  const ssrVersion = page.dataset.ssrVersion || undefined;
+  const ssrTag = page.dataset.ssrTag || undefined;
+  const ssrReleaseUrl = page.dataset.ssrReleaseUrl || RELEASES_URL;
+
   async function load(channel: ReleaseChannel) {
     const fallback = channel === "nightly" ? NIGHTLY_RELEASES_URL : RELEASES_URL;
     page.dataset.channel = channel;
@@ -268,15 +280,28 @@ const imageProps = {
     languageLinks.forEach((link) => {
       link.href = withChannel(link.href, channel);
     });
-    changelogLink.href = fallback;
-    versionLabel.textContent = "\u00a0";
-    cards.forEach((card) => {
-      card.href = fallback;
-    });
+
+    if (channel === "stable" && ssrTag) {
+      changelogLink.href = ssrReleaseUrl;
+      versionLabel.textContent = ssrTag;
+      cards.forEach((card) => {
+        card.href = card.dataset.ssrHref || fallback;
+      });
+    } else {
+      changelogLink.href = fallback;
+      versionLabel.textContent = "\u00a0";
+      cards.forEach((card) => {
+        card.href = fallback;
+      });
+    }
 
     try {
-      const release = await loadLatestRelease(channel);
+      const release = await loadLatestRelease(
+        channel,
+        channel === "stable" ? { minVersion: ssrVersion } : undefined,
+      );
       if (page.dataset.channel !== channel || !release) return;
+      if (channel === "stable" && isReleaseOlderThanVersion(release, ssrVersion)) return;
 
       versionLabel.textContent =
         channel === "nightly"
@@ -285,9 +310,12 @@ const imageProps = {
       if (release.html_url) changelogLink.href = release.html_url;
       cards.forEach((card) => {
         const match = (release.assets ?? []).find((a) => a.name.endsWith(`-${card.dataset.asset}`));
-        card.href = match?.browser_download_url ?? fallback;
+        const ssrFallback =
+          channel === "stable" && release.tag_name === ssrTag ? card.dataset.ssrHref : undefined;
+        card.href = match?.browser_download_url ?? ssrFallback ?? fallback;
       });
     } catch {
+      if (channel === "stable" && ssrTag) return;
       versionLabel.textContent = page.dataset.releasesFallback!;
     }
   }

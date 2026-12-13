@@ -1,6 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { createLatestReleaseLoader, fetchLatestRelease, withChannel } from "./releases";
+import {
+  compareSemver,
+  createLatestReleaseLoader,
+  fetchLatestRelease,
+  isReleaseOlderThanVersion,
+  withChannel,
+} from "./releases";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -55,6 +61,52 @@ describe("fetchLatestRelease", () => {
       nowSpy.mockReturnValue(1_000_000 + 5 * 60 * 1000);
       await expect(fetchLatestRelease("stable")).resolves.toEqual(v3);
       expect(fetchMock).toHaveBeenCalledTimes(2);
+    } finally {
+      nowSpy.mockRestore();
+    }
+  });
+
+  it("ignores a cached stable release older than the SSR minVersion even within TTL", async () => {
+    const store = new Map<string, string>();
+    vi.stubGlobal("sessionStorage", {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => store.set(key, value),
+    });
+
+    const v027 = {
+      tag_name: "v0.2.7",
+      html_url: "https://github.com/kinocode-jp/k3code/releases/tag/v0.2.7",
+      published_at: "2026-12-12T01:42:38Z",
+      assets: [],
+    };
+    const v0210 = {
+      tag_name: "v0.2.10",
+      html_url: "https://github.com/kinocode-jp/k3code/releases/tag/v0.2.10",
+      published_at: "2026-12-13T02:25:27Z",
+      assets: [],
+    };
+
+    const nowSpy = vi.spyOn(Date, "now").mockReturnValue(2_000_000);
+    store.set(
+      "k3code-stable-release",
+      JSON.stringify({ fetchedAt: 2_000_000 - 10_000, release: v027 }),
+    );
+
+    const fetchMock = vi.fn(async () => Response.json(v0210));
+    vi.stubGlobal("fetch", fetchMock);
+
+    try {
+      await expect(fetchLatestRelease("stable", { minVersion: "0.2.10" })).resolves.toEqual(v0210);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(fetchMock).toHaveBeenCalledWith(
+        "https://api.github.com/repos/kinocode-jp/k3code/releases/latest",
+        { cache: "no-store" },
+      );
+      expect(compareSemver("v0.2.7", "0.2.10")).toBeLessThan(0);
+      expect(compareSemver("v0.2.10", "0.2.10")).toBe(0);
+      expect(compareSemver("v0.2.11", "0.2.10")).toBeGreaterThan(0);
+      expect(isReleaseOlderThanVersion(v027, "0.2.10")).toBe(true);
+      expect(isReleaseOlderThanVersion(v0210, "0.2.10")).toBe(false);
     } finally {
       nowSpy.mockRestore();
     }

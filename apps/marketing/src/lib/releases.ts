@@ -30,16 +30,45 @@ export interface Release {
 
 const RELEASE_CACHE_TTL_MS = 5 * 60 * 1000;
 
+export interface FetchReleaseOptions {
+  minVersion?: string;
+}
+
 interface CachedRelease {
   fetchedAt: number;
   release: Release;
+}
+
+function parseSemver(raw: string): [number, number, number] | null {
+  const match = /^v?(\d+)\.(\d+)\.(\d+)/u.exec(raw.trim());
+  if (!match) return null;
+  return [Number(match[1]), Number(match[2]), Number(match[3])];
+}
+
+export function compareSemver(a: string, b: string): number {
+  const pa = parseSemver(a);
+  const pb = parseSemver(b);
+  if (!pa || !pb) return 0;
+  for (let i = 0; i < 3; i += 1) {
+    if (pa[i]! !== pb[i]!) return pa[i]! - pb[i]!;
+  }
+  return 0;
+}
+
+export function isReleaseOlderThanVersion(release: Release, minVersion?: string): boolean {
+  if (!minVersion) return false;
+  return compareSemver(release.tag_name, minVersion) < 0;
 }
 
 function cacheKey(channel: ReleaseChannel) {
   return `k3code-${channel}-release`;
 }
 
-function readCachedRelease(channel: ReleaseChannel, now = Date.now()): Release | null {
+function readCachedRelease(
+  channel: ReleaseChannel,
+  now = Date.now(),
+  minVersion?: string,
+): Release | null {
   try {
     const raw = sessionStorage.getItem(cacheKey(channel));
     if (!raw) return null;
@@ -51,6 +80,9 @@ function readCachedRelease(channel: ReleaseChannel, now = Date.now()): Release |
     ) {
       return null;
     }
+    if (channel === "stable" && isReleaseOlderThanVersion(parsed.release, minVersion)) {
+      return null;
+    }
     return parsed.release;
   } catch {
     return null;
@@ -58,7 +90,7 @@ function readCachedRelease(channel: ReleaseChannel, now = Date.now()): Release |
 }
 
 async function fetchJson<T>(url: string): Promise<T> {
-  const response = await fetch(url);
+  const response = await fetch(url, { cache: "no-store" });
   if (!response.ok) throw new Error(`GitHub API responded ${response.status}`);
   return response.json();
 }
@@ -76,8 +108,12 @@ async function fetchNightly(): Promise<Release> {
   return nightly;
 }
 
-export async function fetchLatestRelease(channel: ReleaseChannel = "stable"): Promise<Release> {
-  const cached = readCachedRelease(channel);
+export async function fetchLatestRelease(
+  channel: ReleaseChannel = "stable",
+  options?: FetchReleaseOptions,
+): Promise<Release> {
+  const minVersion = channel === "stable" ? options?.minVersion : undefined;
+  const cached = readCachedRelease(channel, Date.now(), minVersion);
   if (cached) return cached;
 
   const data = channel === "nightly" ? await fetchNightly() : await fetchStable();
@@ -95,10 +131,13 @@ export async function fetchLatestRelease(channel: ReleaseChannel = "stable"): Pr
 // A load superseded by a newer one resolves undefined, even for the same channel.
 export function createLatestReleaseLoader() {
   let latest = 0;
-  return async (channel: ReleaseChannel): Promise<Release | undefined> => {
+  return async (
+    channel: ReleaseChannel,
+    options?: FetchReleaseOptions,
+  ): Promise<Release | undefined> => {
     const load = ++latest;
     try {
-      const release = await fetchLatestRelease(channel);
+      const release = await fetchLatestRelease(channel, options);
       return load === latest ? release : undefined;
     } catch (error) {
       if (load === latest) throw error;
