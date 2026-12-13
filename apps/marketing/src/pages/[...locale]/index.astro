@@ -9,13 +9,17 @@ import { GITHUB_REPOSITORY_URL, UPSTREAM_REPOSITORY_URL } from "../../lib/site";
 import { MARKETING_STATS } from "../../lib/stats";
 import { faqJsonLd, softwareJsonLd, videoJsonLd } from "../../lib/seo";
 import { messagesFor } from "../../i18n";
+import { sectionsFor } from "../../i18n/sections";
 import { fillTemplate, localeStaticPaths, localizedHref, templateParts } from "../../i18n/locales";
 
 export const getStaticPaths = localeStaticPaths;
 
 const { locale } = Astro.props;
 const t = messagesFor(locale).home;
+const s = sectionsFor(locale);
 const downloadHref = localizedHref(locale, "/download");
+const compareHref = locale === "ja" ? "/compare" : "/en/compare";
+const templatesHref = locale === "ja" ? "/templates" : "/en/templates";
 
 const screenshot = await getImage({
   src: heroScreenshot,
@@ -38,7 +42,7 @@ const demoMobilePoster = locale === "ja" ? "/videos/poster-mobile.webp" : "/vide
       new URL(heroScreenshot.src, Astro.site).href,
     ),
     videoJsonLd({
-      name: locale === "ja" ? "24 秒でわかる K3 Code デモ動画" : "See K3 Code in 24 seconds",
+      name: s.demoVideoName,
       description: messagesFor(locale).layout.defaultDescription,
       thumbnailPath: demoDesktopPoster,
       contentPath: demoDesktopSrc,
@@ -163,12 +167,8 @@ const demoMobilePoster = locale === "ja" ? "/videos/poster-mobile.webp" : "/vide
     <div class="container">
       <div class="demo-head">
         <span class="eyebrow">24-SECOND DEMO</span>
-        <h2>{locale === "ja" ? "24 秒でわかる K3 Code" : "See K3 Code in 24 seconds"}</h2>
-        <p>
-          {locale === "ja"
-            ? "お使いの端末に合わせて、PC では横型（16:9）、スマホでは縦型（9:16）のデモ動画を自動で再生します。"
-            : "Automatically serves widescreen (16:9) on desktop and vertical (9:16) on mobile devices."}
-        </p>
+        <h2>{s.demoTitle}</h2>
+        <p>{s.demoDesc}</p>
         <div class="demo-mode-switch" role="group" aria-label="Video format">
           <button
             type="button"
@@ -177,7 +177,7 @@ const demoMobilePoster = locale === "ja" ? "/videos/poster-mobile.webp" : "/vide
             data-track-event="demo_video_mode"
             data-track-location="desktop"
           >
-            {locale === "ja" ? "PC版 (16:9)" : "Desktop (16:9)"}
+            {s.demoDesktop}
           </button>
           <button
             type="button"
@@ -186,7 +186,7 @@ const demoMobilePoster = locale === "ja" ? "/videos/poster-mobile.webp" : "/vide
             data-track-event="demo_video_mode"
             data-track-location="mobile"
           >
-            {locale === "ja" ? "スマホ版 (9:16)" : "Mobile (9:16)"}
+            {s.demoMobile}
           </button>
         </div>
       </div>
@@ -217,21 +217,17 @@ const demoMobilePoster = locale === "ja" ? "/videos/poster-mobile.webp" : "/vide
     <div class="container">
       <div class="usecase-head">
         <span class="eyebrow">USE CASES</span>
-        <h2>{locale === "ja" ? "あなたの使い方に合わせて選べます" : "Built for developers and everyday workflows"}</h2>
-        <p>
-          {locale === "ja"
-            ? "ゴリゴリの並列開発から、毎朝のニュース整理やメモ・学習サポートまで。目的に合わせて30秒で始められます。"
-            : "From multi-agent engineering to daily notes, writing, and study coaching — pick your workflow."}
-        </p>
+        <h2>{s.useCasesTitle}</h2>
+        <p>{s.useCasesDesc}</p>
         <div class="usecase-tabs" role="tablist" aria-label="Use cases">
           <button type="button" class="usecase-tab is-active" role="tab" aria-selected="true" data-usecase="dev">
-            {locale === "ja" ? "開発に使う" : "Engineering"}
+            {s.tabDev}
           </button>
           <button type="button" class="usecase-tab" role="tab" aria-selected="false" data-usecase="work">
-            {locale === "ja" ? "仕事・発信に使う" : "Work & Writing"}
+            {s.tabWork}
           </button>
           <button type="button" class="usecase-tab" role="tab" aria-selected="false" data-usecase="daily">
-            {locale === "ja" ? "日常・学習に使う" : "Daily & Study"}
+            {s.tabDaily}
           </button>
         </div>
       </div>
@@ -239,57 +235,45 @@ const demoMobilePoster = locale === "ja" ? "/videos/poster-mobile.webp" : "/vide
       <div class="usecase-panels">
         <div class="usecase-panel is-active" data-usecase-panel="dev">
           <div class="usecase-card">
-            <h3>{locale === "ja" ? "複数エージェントを最大 8 ペインで並列駆動 & K3 Connect でどこからでも操作" : "Drive multiple coding agents in 8 split panes & access anywhere via K3 Connect"}</h3>
-            <p>
-              {locale === "ja"
-                ? "Claude Code・Codex・Cursor を 1 画面に並べて実装・テスト・2 段階レビュー（t3_code_review）を同時進行。K3 Connect（Kinocode Cloud / 自前 k3-relay）で外出先から操作でき、External Code MCP で Gemini Web 等の外部 AI とも安全に連携できます。"
-                : "Run Claude Code, Codex, and Cursor side-by-side with isolated Git worktrees, two-stage verified code reviews, spend caps, E2E K3 Connect remote access, and External Code MCP integration."}
-            </p>
+            <h3>{s.devTitle}</h3>
+            <p>{s.devDesc}</p>
             <ul class="usecase-points">
-              <li>{locale === "ja" ? "おすすめ Bot: PR シニアレビュアー / テスト監視 / 開発日報" : "Recommended Bots: PR Reviewer, Test Watcher, Daily Dev Digest"}</li>
-              <li>{locale === "ja" ? "推し機能: 最大 8 ペイン分割 + K3 Connect（E2E） + External Code MCP + コスト上限管理" : "Key Features: 8-pane splits, E2E K3 Connect, External Code MCP & spend limits"}</li>
+              <li>{s.devPointBots}</li>
+              <li>{s.devPointFeatures}</li>
             </ul>
             <div class="usecase-links">
-              <a class="btn btn-primary" href={downloadHref}>{locale === "ja" ? "無料で始める" : "Download Free"}</a>
-              <a class="btn btn-ghost" href="/compare">{locale === "ja" ? "T3 Code との違いを見る" : "Compare with T3 Code"}</a>
+              <a class="btn btn-primary" href={downloadHref}>{s.devCtaDownload}</a>
+              <a class="btn btn-ghost" href={compareHref}>{s.devCtaCompare}</a>
             </div>
           </div>
         </div>
 
         <div class="usecase-panel" data-usecase-panel="work">
           <div class="usecase-card">
-            <h3>{locale === "ja" ? "議事録・メール・SNS 発信を常駐 Bot に任せる" : "Automate meeting notes, follow-ups, and writing drafts"}</h3>
-            <p>
-              {locale === "ja"
-                ? "打ち合わせのメモを貼るだけで決定事項・アクション一覧・お礼メールを一括作成。あなたの文体を MEMORY.md で覚えるので、使うほど自分らしい文章になります。"
-                : "Drop rough meeting notes or bullet points and get structured decisions, action tables, and drafts tailored to your voice via MEMORY.md."}
-            </p>
+            <h3>{s.workTitle}</h3>
+            <p>{s.workDesc}</p>
             <ul class="usecase-points">
-              <li>{locale === "ja" ? "おすすめ Bot: 議事録＆お礼メール / X・Note 投稿ドラフト" : "Recommended Bots: Meeting Notes & Follow-up, Writing & SNS Partner"}</li>
-              <li>{locale === "ja" ? "推し機能: 記憶を持つ常駐 Bot + スマホからの確認・指示" : "Key Features: Persistent Bots with memory + mobile companion"}</li>
+              <li>{s.workPointBots}</li>
+              <li>{s.workPointFeatures}</li>
             </ul>
             <div class="usecase-links">
-              <a class="btn btn-primary" href="/templates">{locale === "ja" ? "Bot テンプレートを見る" : "Browse Bot Templates"}</a>
-              <a class="btn btn-ghost" href={downloadHref}>{locale === "ja" ? "ダウンロード" : "Download"}</a>
+              <a class="btn btn-primary" href={templatesHref}>{s.workCtaTemplates}</a>
+              <a class="btn btn-ghost" href={downloadHref}>{s.downloadLabel}</a>
             </div>
           </div>
         </div>
 
         <div class="usecase-panel" data-usecase-panel="daily">
           <div class="usecase-card">
-            <h3>{locale === "ja" ? "毎朝のニュース要約・メモ整理・5 分学習クイズ" : "Morning news digests, memo sorting, and 5-minute daily study"}</h3>
-            <p>
-              {locale === "ja"
-                ? "コードを書かない日でも大活躍。毎朝 8 時に気になるニュースを 3 分要約したり、雑なメモから TODO を抜き出したり、語学・資格の復習クイズを自動で出してくれます。"
-                : "Great even on non-coding days: scheduled morning briefings, effortless TODO extraction from messy notes, and spaced-repetition study quizzes."}
-            </p>
+            <h3>{s.dailyTitle}</h3>
+            <p>{s.dailyDesc}</p>
             <ul class="usecase-points">
-              <li>{locale === "ja" ? "おすすめ Bot: 毎朝ニュースまとめ / メモ整理 / 毎日 5 分学習コーチ" : "Recommended Bots: Morning Briefing, Memo Organizer, Study Coach"}</li>
-              <li>{locale === "ja" ? "推し機能: 定期スケジュール自動実行 + 1 クリックのプリセット作成" : "Key Features: Scheduled auto-runs + 1-click built-in presets"}</li>
+              <li>{s.dailyPointBots}</li>
+              <li>{s.dailyPointFeatures}</li>
             </ul>
             <div class="usecase-links">
-              <a class="btn btn-primary" href="/templates">{locale === "ja" ? "日常向けテンプレートを見る" : "Explore Everyday Templates"}</a>
-              <a class="btn btn-ghost" href={downloadHref}>{locale === "ja" ? "ダウンロード" : "Download"}</a>
+              <a class="btn btn-primary" href={templatesHref}>{s.dailyCtaTemplates}</a>
+              <a class="btn btn-ghost" href={downloadHref}>{s.downloadLabel}</a>
             </div>
           </div>
         </div>

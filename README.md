@@ -5,7 +5,7 @@
     <img src="https://img.shields.io/badge/Official_Site-k3code.kinocode.jp-165EF0?style=for-the-badge" alt="Official Site" />
   </a>
   <a href="https://k3code.kinocode.jp/download">
-    <img src="https://img.shields.io/badge/Download-macOS_%7C_Windows_%7C_Linux-0f172a?style=for-the-badge" alt="Download" />
+    <img src="https://img.shields.io/badge/Download-macOS_%7C_Windows_%7C_Linux_%7C_Android-0f172a?style=for-the-badge" alt="Download" />
   </a>
   <a href="./LICENSE">
     <img src="https://img.shields.io/badge/License-MIT-22c55e?style=for-the-badge" alt="MIT License" />
@@ -20,6 +20,7 @@
 K3 Code は、手元のマシンで動く複数のコーディングエージェントを 1 つの高速な UI でまとめて操作できるオープンソースアプリです。T3 Code の最新機能（v0.1.15 相当）に継続追従しつつ、**日本語デフォルト UI・最大 8 ペインの画面分割・常駐ボット（`SOUL.md` / `MEMORY.md`）・`~/.t3` 非破壊の 1 クリック移行・完全 E2E 暗号化の「K3 Connect」リモート接続・外部エージェント向けコード操作 MCP & stdio MCP Hub・利用上限（Spend Limits）と 2 段階コードレビュー**を備えています。
 
 - **公式サイト / ダウンロード**: https://k3code.kinocode.jp
+- **実践ガイド（マルチペイン・スマホ連携・MCP）**: https://k3code.kinocode.jp/guides
 - **T3 Code との比較 & 1クリック移行ガイド**: https://k3code.kinocode.jp/compare
 - **常駐 Bot（`SOUL.md`）テンプレート集**: https://k3code.kinocode.jp/templates
 - **リリース履歴**: https://k3code.kinocode.jp/changelog
