@@ -3,6 +3,7 @@ import type { ComponentProps } from "astro/types";
 import { Image } from "astro:assets";
 import iconStable from "../../assets/icon.webp";
 import iconNightly from "../../assets/icon-nightly.webp";
+import heroScreenshot from "../../assets/k3-hero.webp";
 import Layout from "../../layouts/Layout.astro";
 import { RELEASES_URL } from "../../lib/releases";
 import { breadcrumbJsonLd, softwareJsonLd } from "../../lib/seo";
@@ -27,7 +28,10 @@ const imageProps = {
   title={t.title}
   description={t.description}
   jsonLd={[
-    softwareJsonLd(messagesFor(locale).layout.defaultDescription),
+    softwareJsonLd(
+      messagesFor(locale).layout.defaultDescription,
+      new URL(heroScreenshot.src, Astro.site).href,
+    ),
     breadcrumbJsonLd([
       { name: "K3 Code", path: localizedHref(locale, "/") },
       { name: t.breadcrumb, path: localizedHref(locale, "/download") },
@@ -185,38 +189,6 @@ const imageProps = {
           >
             Copy
           </button>
-        </div>
-        <div class="cli-pm-grid">
-          <div class="cli-pm-item">
-            <span class="cli-pm-label">Homebrew (macOS)</span>
-            <div class="cli-copy-row">
-              <code class="cli-line">brew install --cask kinocode-jp/tap/k3code</code>
-              <button
-                type="button"
-                class="cli-copy-btn"
-                data-copy-cmd="brew install --cask kinocode-jp/tap/k3code"
-                data-track-event="cli_copy"
-                data-track-location="homebrew"
-              >
-                Copy
-              </button>
-            </div>
-          </div>
-          <div class="cli-pm-item">
-            <span class="cli-pm-label">winget (Windows)</span>
-            <div class="cli-copy-row">
-              <code class="cli-line">winget install Kinocode.K3Code</code>
-              <button
-                type="button"
-                class="cli-copy-btn"
-                data-copy-cmd="winget install Kinocode.K3Code"
-                data-track-event="cli_copy"
-                data-track-location="winget"
-              >
-                Copy
-              </button>
-            </div>
-          </div>
         </div>
       </section>
     </div>

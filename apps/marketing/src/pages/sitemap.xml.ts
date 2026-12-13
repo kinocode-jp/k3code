@@ -21,16 +21,20 @@ const alternateLinks = (path: LocalizedPath) =>
     )
     .join("\n");
 
+const BUILD_DATE = new Date().toISOString().slice(0, 10);
+
 export const GET: APIRoute = () => {
   const urls = STATIC_PAGES.flatMap((page) => {
     const path = page.path;
     if (!isLocalizedPath(path)) {
-      return [`  <url><loc>${absoluteUrl(path)}</loc><priority>${page.priority}</priority></url>`];
+      return [
+        `  <url><loc>${absoluteUrl(path)}</loc><lastmod>${BUILD_DATE}</lastmod><priority>${page.priority}</priority></url>`,
+      ];
     }
     const alternates = alternateLinks(path);
     return LOCALES.map(
       (entry) =>
-        `  <url>\n    <loc>${absoluteUrl(localizedHref(entry.code, path))}</loc>\n    <priority>${page.priority}</priority>\n${alternates}\n  </url>`,
+        `  <url>\n    <loc>${absoluteUrl(localizedHref(entry.code, path))}</loc>\n    <lastmod>${BUILD_DATE}</lastmod>\n    <priority>${page.priority}</priority>\n${alternates}\n  </url>`,
     );
   });
   const body = `<?xml version="1.0" encoding="UTF-8"?>

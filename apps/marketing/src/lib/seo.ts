@@ -1,5 +1,6 @@
 import { LOCALES, type Locale } from "../i18n/locales";
 import { GITHUB_REPOSITORY_URL, KINOCODE_URL, UPSTREAM_REPOSITORY_URL } from "./site";
+import { MARKETING_STATS } from "./stats";
 
 export const SITE_ORIGIN = process.env.SITE_URL ?? "https://k3code.kinocode.jp";
 export const SITE_NAME = "K3 Code";
@@ -49,7 +50,11 @@ export const websiteJsonLd = (): JsonLd => ({
   publisher: { "@id": ORGANIZATION_ID },
 });
 
-export const softwareJsonLd = (description: string, screenshotUrl?: string): JsonLd => ({
+export const softwareJsonLd = (
+  description: string,
+  screenshotUrl?: string,
+  softwareVersion: string = MARKETING_STATS.latestVersion,
+): JsonLd => ({
   "@type": "SoftwareApplication",
   "@id": SOFTWARE_ID,
   name: SITE_NAME,
@@ -57,6 +62,7 @@ export const softwareJsonLd = (description: string, screenshotUrl?: string): Jso
   description,
   url: SITE_ORIGIN,
   downloadUrl: absoluteUrl("/download"),
+  softwareVersion,
   applicationCategory: "DeveloperApplication",
   operatingSystem: "macOS, Windows, Linux, Android",
   inLanguage: LOCALES.map((l) => l.code),
@@ -77,6 +83,49 @@ export const softwareJsonLd = (description: string, screenshotUrl?: string): Jso
   offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
   publisher: { "@id": ORGANIZATION_ID },
   sameAs: [...OFFICIAL_PROFILES],
+});
+
+export const videoJsonLd = (input: {
+  readonly name: string;
+  readonly description: string;
+  readonly thumbnailPath: string;
+  readonly contentPath: string;
+  readonly embedPath: string;
+  readonly uploadDate: string;
+  readonly duration: string;
+  readonly inLanguage: string;
+}): JsonLd => ({
+  "@type": "VideoObject",
+  name: input.name,
+  description: input.description,
+  thumbnailUrl: [absoluteUrl(input.thumbnailPath)],
+  contentUrl: absoluteUrl(input.contentPath),
+  embedUrl: absoluteUrl(input.embedPath),
+  uploadDate: input.uploadDate,
+  duration: input.duration,
+  inLanguage: input.inLanguage,
+  publisher: { "@id": ORGANIZATION_ID },
+});
+
+export const articleJsonLd = (input: {
+  readonly headline: string;
+  readonly description: string;
+  readonly path: string;
+  readonly datePublished: string;
+  readonly dateModified: string;
+  readonly inLanguage?: string;
+}): JsonLd => ({
+  "@type": "TechArticle",
+  headline: input.headline,
+  description: input.description,
+  url: absoluteUrl(input.path),
+  mainEntityOfPage: absoluteUrl(input.path),
+  datePublished: input.datePublished,
+  dateModified: input.dateModified,
+  inLanguage: input.inLanguage ?? "ja",
+  author: { "@id": ORGANIZATION_ID },
+  publisher: { "@id": ORGANIZATION_ID },
+  about: { "@id": SOFTWARE_ID },
 });
 
 export const faqJsonLd = (items: ReadonlyArray<{ q: string; a: string }>): JsonLd => ({
@@ -108,6 +157,10 @@ export const jsonLdGraph = (nodes: ReadonlyArray<JsonLd>): string =>
 export const STATIC_PAGES = [
   { path: "/", priority: "1.0" },
   { path: "/download", priority: "0.9" },
+  { path: "/guides", priority: "0.85" },
+  { path: "/guides/multi-pane-claude-codex", priority: "0.85" },
+  { path: "/guides/k3-connect-mobile", priority: "0.85" },
+  { path: "/guides/external-mcp-spend-limits", priority: "0.85" },
   { path: "/compare", priority: "0.85" },
   { path: "/templates", priority: "0.85" },
   { path: "/changelog", priority: "0.8" },

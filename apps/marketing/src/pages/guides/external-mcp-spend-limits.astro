@@ -1,0 +1,253 @@
+---
+import Layout from "../../layouts/Layout.astro";
+import { articleJsonLd, breadcrumbJsonLd, faqJsonLd } from "../../lib/seo";
+
+const path = "/guides/external-mcp-spend-limits";
+const title = "External Code MCP 連携とコスト上限・2 段階コードレビュー運用 | K3 Code";
+const description =
+  "Gemini Web や ChatGPT など外部クライアントからローカルコードベースへ安全に繋ぐ External Code MCP（OAuth 2.1・機密自動マスク）と、Spend Limits（利用上限管理）・補助モデル・2 段階対立レビューの運用ガイド。";
+
+const faqs = [
+  {
+    q: "外部 MCP（/mcp）はデフォルトで公開されていますか？",
+    a: "いいえ、既定ではオフです。設定画面で明示的に有効化したときだけ OAuth 2.1 認証付きで公開され、権限プロファイルや「Writes paused（即時書き込み停止）」でいつでも制御できます。",
+  },
+  {
+    q: "Spend Limits の上限に達したあと、作業の途中だけ少し延長できますか？",
+    a: "はい。上限に到達すると自動で停止し、必要なときだけ UI から +25% 単位で明示的に延長できます。",
+  },
+  {
+    q: "2 段階コードレビューは普通のレビューと何が違いますか？",
+    a: "1 段目でバグ・セキュリティ・境界条件の候補を抽出し、2 段目で実際のファイルと根拠を検証して誤検知を除外した指摘だけを返すため、ノイズの少ない実用的なレビュー結果になります。",
+  },
+];
+
+const jsonLd = [
+  articleJsonLd({
+    headline: "External Code MCP 連携とコスト上限（Spend Limits）・2 段階コードレビュー運用",
+    description,
+    path,
+    datePublished: "2026-12-13",
+    dateModified: "2026-12-13",
+  }),
+  breadcrumbJsonLd([
+    { name: "ホーム", path: "/" },
+    { name: "使い方ガイド", path: "/guides" },
+    { name: "MCP・コスト管理・レビュー", path },
+  ]),
+  faqJsonLd(faqs),
+];
+---
+
+<Layout title={title} description={description} jsonLd={jsonLd}>
+  <article class="article-page">
+    <nav class="article-crumb" aria-label="パンくずリスト">
+      <a href="/">ホーム</a>
+      <span>/</span>
+      <a href="/guides">使い方ガイド</a>
+      <span>/</span>
+      <span aria-current="page">MCP・コスト管理・レビュー</span>
+    </nav>
+
+    <header class="article-header">
+      <div class="article-eyebrow">MCP &amp; GUARDRAILS</div>
+      <h1>External Code MCP 連携とコスト上限（Spend Limits）・2 段階コードレビュー運用</h1>
+      <p class="article-lead">
+        AI コーディングを日常的に使い始めると、「ブラウザの AI にもローカルの最新コードを見せたい」「気づいたら API 料金が膨らんでいた」「AI のコードレビューに誤指摘が多い」といった課題が出てきます。
+        K3 Code にはこれらをまとめて解決するガードレール機能が標準搭載されています。
+      </p>
+    </header>
+
+    <section class="article-body">
+      <h2>1. External Code MCP &amp; ローカル stdio MCP Hub</h2>
+      <p>
+        K3 Code の <strong>External Code MCP</strong> を有効にすると、Gemini Web・ChatGPT・Claude Code などの外部クライアントから、
+        OAuth 2.1 認証付きの公開エンドポイント（<code>/mcp</code>）経由でローカルリポジトリを安全に参照・編集できます。
+      </p>
+      <ul>
+        <li><strong>機密情報の自動マスク</strong>：並列ファイル読み取り時に秘密鍵や認証情報の露出を防止</li>
+        <li><strong>4 段階プロファイル &amp; 即時停止</strong>：読み取り専用から編集許可まで切り替えでき、<code>Writes paused</code> で即座に書き込みを止められる</li>
+        <li><strong>検証失敗時の自動ロールバック</strong>：パッチ適用後に検証が落ちたら自動で元の状態へ戻す設計</li>
+        <li><strong>ローカル stdio MCP Hub（<code>ext_mcp_*</code>）</strong>：複数のローカル MCP サーバーを 1 箇所で束ねて各エージェントへ共有</li>
+      </ul>
+
+      <h2>2. Spend Limits（利用上限管理）と補助モデルの使い分け</h2>
+      <p>
+        常駐 Bot や並列スレッドを動かしていても予算を超えないよう、<strong>セッション・日別・月別</strong>の 3 段階でコスト上限を設定できます。
+      </p>
+      <ul>
+        <li><strong>到達時は自動停止・必要時のみ +25% 延長</strong>：暴走を防ぎつつ、締め切り前の仕上げだけ手元で許可可能</li>
+        <li><strong>補助モデル（軽量モデル）の分離</strong>：タイトル生成や要約などの軽量タスクを安価・高速なモデルに逃がしてメイン枠を節約</li>
+        <li><strong>プロバイダ・フォールバック</strong>：レート制限やエラー時に別プロバイダへ切り替える運用にも対応</li>
+      </ul>
+
+      <h2>3. 検証済みの指摘だけ返す 2 段階コードレビュー</h2>
+      <p>
+        <code>t3_code_review</code> を組み合わせると、実装を担当したモデルとは別視点でコードを検証できます。
+        差分と周辺コードを読み込んだ上で根拠のない指摘をふるい落とすため、修正判断に迷う時間が減ります。
+      </p>
+
+      <h2>よくある質問</h2>
+      <div class="article-faq">
+        {faqs.map((item) => (
+          <details>
+            <summary>{item.q}</summary>
+            <p>{item.a}</p>
+          </details>
+        ))}
+      </div>
+    </section>
+
+    <aside class="article-cta">
+      <h2>安全なガードレール付きで AI 開発を始める</h2>
+      <p>設定はすべてローカル（~/.k3code）に保存され、テレメトリ収集は一切ありません。</p>
+      <div class="article-cta-actions">
+        <a
+          class="btn-primary"
+          href="/download"
+          data-track-event="download_click"
+          data-track-location="guide_mcp_spend"
+        >
+          無料でダウンロード
+        </a>
+        <a class="btn-ghost" href="/guides">ガイド一覧へ戻る</a>
+      </div>
+    </aside>
+  </article>
+</Layout>
+
+<style>
+  .article-page {
+    max-width: 820px;
+    margin: 0 auto;
+    padding: 88px 24px 120px;
+  }
+  .article-crumb {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    font-size: 13px;
+    color: var(--ink-soft);
+    margin-bottom: 24px;
+  }
+  .article-crumb a {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .article-eyebrow {
+    display: inline-block;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    color: var(--accent);
+    background: var(--accent-soft);
+    border: 1px solid rgba(22, 94, 240, 0.2);
+    border-radius: 999px;
+    padding: 4px 12px;
+    margin-bottom: 14px;
+  }
+  .article-header h1 {
+    font-size: clamp(28px, 4vw, 40px);
+    line-height: 1.25;
+    letter-spacing: -0.02em;
+    color: var(--ink);
+    margin: 0 0 18px;
+  }
+  .article-lead {
+    font-size: 16.5px;
+    line-height: 1.8;
+    color: var(--ink-soft);
+    margin: 0 0 32px;
+  }
+  .article-body h2 {
+    font-size: 24px;
+    color: var(--ink);
+    margin: 44px 0 14px;
+    letter-spacing: -0.015em;
+  }
+  .article-body p,
+  .article-body li {
+    font-size: 15.5px;
+    line-height: 1.85;
+    color: var(--ink-soft);
+  }
+  .article-body ul,
+  .article-body ol {
+    padding-left: 22px;
+    margin: 12px 0 20px;
+  }
+  .article-body li {
+    margin-bottom: 8px;
+  }
+  .article-body a {
+    color: var(--accent);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  .article-body code {
+    font-size: 0.9em;
+    padding: 2px 6px;
+    border-radius: 6px;
+    background: rgba(15, 23, 42, 0.06);
+    color: var(--ink);
+  }
+  .article-faq details {
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 14px 18px;
+    margin-bottom: 10px;
+    background: var(--surface);
+  }
+  .article-faq summary {
+    font-weight: 600;
+    color: var(--ink);
+    cursor: pointer;
+  }
+  .article-faq details p {
+    margin: 10px 0 0;
+    font-size: 14.5px;
+  }
+  .article-cta {
+    margin-top: 56px;
+    padding: 32px;
+    border-radius: 20px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    text-align: center;
+  }
+  .article-cta h2 {
+    font-size: 22px;
+    margin: 0 0 10px;
+    color: var(--ink);
+  }
+  .article-cta p {
+    font-size: 15px;
+    color: var(--ink-soft);
+    margin: 0 0 22px;
+  }
+  .article-cta-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 12px;
+  }
+  .btn-primary,
+  .btn-ghost {
+    display: inline-flex;
+    align-items: center;
+    padding: 12px 22px;
+    border-radius: 12px;
+    font-weight: 600;
+    font-size: 15px;
+    text-decoration: none;
+  }
+  .btn-primary {
+    background: var(--accent);
+    color: #ffffff;
+  }
+  .btn-ghost {
+    border: 1px solid var(--border);
+    color: var(--ink);
+    background: transparent;
+  }
+</style>

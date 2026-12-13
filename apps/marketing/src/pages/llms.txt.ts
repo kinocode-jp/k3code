@@ -2,17 +2,22 @@ import type { APIRoute } from "astro";
 
 import { GITHUB_REPOSITORY_URL, KINOCODE_URL, UPSTREAM_REPOSITORY_URL } from "../lib/site";
 import { absoluteUrl, SITE_TAGLINE } from "../lib/seo";
+import { MARKETING_STATS } from "../lib/stats";
 
 export const GET: APIRoute = () => {
   const body = `# K3 Code
 
 > ${SITE_TAGLINE}.
 
-K3 Code is a free, MIT-licensed open-source fork of T3 Code (${UPSTREAM_REPOSITORY_URL}) maintained by Kinocode (${KINOCODE_URL}). It is not affiliated with T3 Tools Inc. K3 Code tracks upstream T3 Code releases (synced with v0.1.15) while adding Japanese-first localization, multi-pane split workspaces (up to 8 panes), persistent Bots (SOUL.md / MEMORY.md with history), K3 Connect E2E remote access (Kinocode Cloud or self-hosted k3-relay with unattended host enrollment, guest links, webhooks, and public /mcp ingress), External Code MCP & local stdio MCP Hub, session/daily/monthly spend limits, two-stage adversarial code review, and 1-click non-destructive T3 Code migration (~/.k3code isolated from ~/.t3).
+K3 Code (latest release v${MARKETING_STATS.latestVersion}) is a free, MIT-licensed open-source fork of T3 Code (${UPSTREAM_REPOSITORY_URL}) maintained by Kinocode (${KINOCODE_URL}). It is not affiliated with T3 Tools Inc. K3 Code tracks upstream T3 Code releases (synced with v0.1.15) while adding Japanese-first localization, multi-pane split workspaces (up to 8 panes), persistent Bots (SOUL.md / MEMORY.md with history), K3 Connect E2E remote access (Kinocode Cloud or self-hosted k3-relay with Android mobile app, unattended host enrollment, guest links, webhooks, and public /mcp ingress), External Code MCP & local stdio MCP Hub, session/daily/monthly spend limits, two-stage adversarial code review, and 1-click non-destructive T3 Code migration (~/.k3code isolated from ~/.t3).
 
 ## Official links
 
-- [Download K3 Code](${absoluteUrl("/download")}): macOS, Windows, and Linux installers
+- [Download K3 Code](${absoluteUrl("/download")}): macOS, Windows, Linux, and Android APK installers
+- [Guides](${absoluteUrl("/guides")}): practical Japanese guides for multi-pane parallel AI coding, K3 Connect mobile remote access, and External Code MCP / spend limits
+  - [Multi-pane Claude Code & Codex Guide](${absoluteUrl("/guides/multi-pane-claude-codex")})
+  - [K3 Connect Mobile Remote Access Guide](${absoluteUrl("/guides/k3-connect-mobile")})
+  - [External Code MCP & Spend Limits Guide](${absoluteUrl("/guides/external-mcp-spend-limits")})
 - [K3 Code vs T3 Code & Migration Guide](${absoluteUrl("/compare")}): feature comparison and 1-click non-destructive migration
 - [Persistent Bot Templates (SOUL.md)](${absoluteUrl("/templates")}): copy-ready SOUL.md templates for PR review, test watching, daily digests, and security audits
 - [Changelog & Upstream Sync](${absoluteUrl("/changelog")}): release history and feature milestones

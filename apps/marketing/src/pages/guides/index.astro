@@ -1,0 +1,240 @@
+---
+import Layout from "../../layouts/Layout.astro";
+import { breadcrumbJsonLd } from "../../lib/seo";
+
+const title = "K3 Code 使い方ガイド一覧 | マルチペイン・スマホ接続・MCP・コスト管理";
+const description =
+  "Claude Code や Codex を最大 8 分割 GUI で並列実行する方法、スマホ（Android）から自宅 PC を E2E 暗号化で遠隔操作する K3 Connect、External Code MCP とコスト上限管理の実践ガイドをまとめています。";
+
+const guides = [
+  {
+    href: "/guides/multi-pane-claude-codex",
+    badge: "並列開発 · GUI",
+    title: "Claude Code・Codex を GUI マルチペイン（最大 8 分割）で並列実行する方法",
+    summary:
+      "ターミナルのタブ切り替えをやめ、設計・実装・テスト・レビューを 1 画面のネスト分割ペインで同時に進めるワークフローと、Git worktree 分離・常駐 Bot の使い分けを解説します。",
+    tags: ["Claude Code GUI", "Codex GUI", "マルチペイン", "worktree"],
+  },
+  {
+    href: "/guides/k3-connect-mobile",
+    badge: "リモート操作 · モバイル",
+    title: "スマホ（Android）から自宅 PC の AI エージェントを安全に操作する（K3 Connect）",
+    summary:
+      "Kinocode アカウントでの簡単接続と、自前 Docker（k3-relay）セルフホストの選び方。E2E 暗号化の仕組み、初回承認フロー、完了・承認待ちプッシュ通知の設定手順をまとめました。",
+    tags: ["K3 Connect", "Android APK", "E2E 暗号化", "プッシュ通知"],
+  },
+  {
+    href: "/guides/external-mcp-spend-limits",
+    badge: "MCP · コスト管理",
+    title: "External Code MCP 連携とコスト上限（Spend Limits）・2 段階コードレビュー運用",
+    summary:
+      "Gemini Web や ChatGPT など外部 AI から公開 /mcp（OAuth 2.1）で安全にコードベースへ繋ぐ設定と、使いすぎを防ぐセッション/日別/月別上限・補助モデル分離・検証付きレビューの使い方を解説します。",
+    tags: ["External Code MCP", "Spend Limits", "2段階レビュー", "OAuth 2.1"],
+  },
+];
+
+const jsonLd = [
+  breadcrumbJsonLd([
+    { name: "ホーム", path: "/" },
+    { name: "使い方ガイド", path: "/guides" },
+  ]),
+];
+---
+
+<Layout title={title} description={description} jsonLd={jsonLd}>
+  <article class="guide-hub">
+    <header class="guide-hero">
+      <div class="guide-eyebrow">GUIDES &amp; WORKFLOWS</div>
+      <h1 class="guide-title">K3 Code 実践ガイド</h1>
+      <p class="guide-lead">
+        複数の AI コーディングエージェントを 1 つの日本語 GUI にまとめ、外出先からの操作やコスト管理まで安全に運用するための実践手順をまとめています。
+      </p>
+      <div class="guide-actions">
+        <a
+          class="guide-btn guide-btn--primary"
+          href="/download"
+          data-track-event="guides_download_click"
+          data-track-location="guides_hub"
+        >
+          K3 Code を無料ダウンロード
+        </a>
+        <a class="guide-btn guide-btn--ghost" href="/compare">T3 Code との違いを見る</a>
+      </div>
+    </header>
+
+    <section class="guide-grid" aria-label="ガイド一覧">
+      {guides.map((guide) => (
+        <a class="guide-card" href={guide.href}>
+          <span class="guide-badge">{guide.badge}</span>
+          <h2>{guide.title}</h2>
+          <p>{guide.summary}</p>
+          <ul class="guide-tags">
+            {guide.tags.map((tag) => <li>{tag}</li>)}
+          </ul>
+          <span class="guide-more">ガイドを読む →</span>
+        </a>
+      ))}
+    </section>
+
+    <section class="guide-related">
+      <h2>あわせて確認できる公式ページ</h2>
+      <div class="guide-related-links">
+        <a href="/compare">K3 Code vs T3 Code 比較 &amp; 1 クリック移行</a>
+        <a href="/templates">常駐 Bot テンプレート（SOUL.md コピー用）</a>
+        <a href="/changelog">リリース履歴 &amp; アップストリーム追従</a>
+      </div>
+    </section>
+  </article>
+</Layout>
+
+<style>
+  .guide-hub {
+    max-width: 1040px;
+    margin: 0 auto;
+    padding: 96px 24px 120px;
+  }
+  .guide-hero {
+    text-align: center;
+    max-width: 760px;
+    margin: 0 auto 56px;
+  }
+  .guide-eyebrow,
+  .guide-badge {
+    display: inline-block;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    color: var(--accent);
+    background: var(--accent-soft);
+    border: 1px solid rgba(22, 94, 240, 0.2);
+    border-radius: 999px;
+    padding: 4px 12px;
+    margin-bottom: 14px;
+  }
+  .guide-title {
+    font-size: clamp(30px, 4.5vw, 46px);
+    line-height: 1.18;
+    letter-spacing: -0.025em;
+    color: var(--ink);
+    margin: 0 0 16px;
+  }
+  .guide-lead {
+    font-size: 17px;
+    line-height: 1.75;
+    color: var(--ink-soft);
+    margin: 0 0 28px;
+  }
+  .guide-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 12px;
+  }
+  .guide-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 12px 22px;
+    border-radius: 12px;
+    font-weight: 600;
+    font-size: 15px;
+    text-decoration: none;
+    transition: transform 0.15s ease, background-color 0.15s ease, border-color 0.15s ease;
+  }
+  .guide-btn--primary {
+    background: var(--accent);
+    color: #ffffff;
+    box-shadow: 0 8px 24px rgba(22, 94, 240, 0.22);
+  }
+  .guide-btn--primary:hover {
+    background: var(--accent-hover);
+    transform: translateY(-1px);
+  }
+  .guide-btn--ghost {
+    background: var(--surface);
+    color: var(--ink);
+    border: 1px solid var(--border);
+  }
+  .guide-btn--ghost:hover {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+  .guide-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+    gap: 20px;
+    margin-bottom: 56px;
+  }
+  .guide-card {
+    display: flex;
+    flex-direction: column;
+    padding: 26px;
+    border-radius: 18px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    text-decoration: none;
+    color: inherit;
+    transition: transform 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+  }
+  .guide-card:hover {
+    transform: translateY(-2px);
+    border-color: var(--accent);
+    box-shadow: 0 12px 28px rgba(15, 23, 42, 0.08);
+  }
+  .guide-card h2 {
+    font-size: 20px;
+    line-height: 1.4;
+    color: var(--ink);
+    margin: 0 0 12px;
+  }
+  .guide-card p {
+    font-size: 14.5px;
+    line-height: 1.75;
+    color: var(--ink-soft);
+    margin: 0 0 18px;
+    flex: 1;
+  }
+  .guide-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    list-style: none;
+    padding: 0;
+    margin: 0 0 16px;
+  }
+  .guide-tags li {
+    font-size: 12px;
+    color: var(--ink-soft);
+    background: rgba(15, 23, 42, 0.04);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 3px 9px;
+  }
+  .guide-more {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--accent);
+  }
+  .guide-related {
+    padding: 28px;
+    border-radius: 18px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+  }
+  .guide-related h2 {
+    font-size: 18px;
+    margin: 0 0 14px;
+    color: var(--ink);
+  }
+  .guide-related-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px 24px;
+  }
+  .guide-related-links a {
+    color: var(--accent);
+    font-weight: 500;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+</style>

@@ -7,7 +7,7 @@ import t3ImportScreenshot from "../../assets/k3-t3-import.webp";
 import Layout from "../../layouts/Layout.astro";
 import { GITHUB_REPOSITORY_URL, UPSTREAM_REPOSITORY_URL } from "../../lib/site";
 import { MARKETING_STATS } from "../../lib/stats";
-import { faqJsonLd, softwareJsonLd } from "../../lib/seo";
+import { faqJsonLd, softwareJsonLd, videoJsonLd } from "../../lib/seo";
 import { messagesFor } from "../../i18n";
 import { fillTemplate, localeStaticPaths, localizedHref, templateParts } from "../../i18n/locales";
 
@@ -23,6 +23,10 @@ const screenshot = await getImage({
   format: "webp",
   quality: 90,
 });
+const demoDesktopSrc = locale === "ja" ? "/videos/k3code-launch-desktop.mp4" : "/videos/k3code-launch-desktop-en.mp4";
+const demoMobileSrc = locale === "ja" ? "/videos/k3code-launch-mobile.mp4" : "/videos/k3code-launch-mobile-en.mp4";
+const demoDesktopPoster = locale === "ja" ? "/videos/poster-desktop.webp" : "/videos/poster-desktop-en.webp";
+const demoMobilePoster = locale === "ja" ? "/videos/poster-mobile.webp" : "/videos/poster-mobile-en.webp";
 ---
 
 <Layout
@@ -33,6 +37,16 @@ const screenshot = await getImage({
       messagesFor(locale).layout.defaultDescription,
       new URL(heroScreenshot.src, Astro.site).href,
     ),
+    videoJsonLd({
+      name: locale === "ja" ? "24 秒でわかる K3 Code デモ動画" : "See K3 Code in 24 seconds",
+      description: messagesFor(locale).layout.defaultDescription,
+      thumbnailPath: demoDesktopPoster,
+      contentPath: demoDesktopSrc,
+      embedPath: localizedHref(locale, "/"),
+      uploadDate: "2026-12-08T00:00:00+09:00",
+      duration: "PT24S",
+      inLanguage: locale,
+    }),
     faqJsonLd(t.faqItems),
   ]}
   locale={locale}
@@ -181,11 +195,12 @@ const screenshot = await getImage({
         <video
           id="demo-video"
           class="demo-video"
-          data-desktop-src={locale === "ja" ? "/videos/k3code-launch-desktop.mp4" : "/videos/k3code-launch-desktop-en.mp4"}
-          data-mobile-src={locale === "ja" ? "/videos/k3code-launch-mobile.mp4" : "/videos/k3code-launch-mobile-en.mp4"}
-          data-desktop-poster={locale === "ja" ? "/videos/poster-desktop.webp" : "/videos/poster-desktop-en.webp"}
-          data-mobile-poster={locale === "ja" ? "/videos/poster-mobile.webp" : "/videos/poster-mobile-en.webp"}
-          poster={locale === "ja" ? "/videos/poster-desktop.webp" : "/videos/poster-desktop-en.webp"}
+          src={demoDesktopSrc}
+          data-desktop-src={demoDesktopSrc}
+          data-mobile-src={demoMobileSrc}
+          data-desktop-poster={demoDesktopPoster}
+          data-mobile-poster={demoMobilePoster}
+          poster={demoDesktopPoster}
           autoplay
           muted
           loop
