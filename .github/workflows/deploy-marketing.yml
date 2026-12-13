@@ -69,6 +69,10 @@ jobs:
             const fs = require("node:fs");
             const xml = fs.readFileSync("dist/sitemap.xml", "utf8");
             const urlList = [...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1].trim());
+            if (urlList.length === 0) {
+              console.error("IndexNow aborted: no <loc> URLs found in dist/sitemap.xml");
+              process.exit(1);
+            }
             const key = "f8042f6e594d29ae0a97d87de2def10a";
             const payload = {
               host: "k3code.kinocode.jp",

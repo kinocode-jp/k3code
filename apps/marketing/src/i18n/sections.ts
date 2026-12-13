@@ -3,6 +3,8 @@ import type { Locale } from "./locales";
 export interface HomeSectionsCopy {
   readonly navGuides: string;
   readonly navCompare: string;
+  readonly navTemplates: string;
+  readonly navPrivacy: string;
   readonly demoTitle: string;
   readonly demoVideoName: string;
   readonly demoDesc: string;
@@ -36,6 +38,8 @@ const SECTIONS: Record<Locale, HomeSectionsCopy> = {
   ja: {
     navGuides: "ガイド",
     navCompare: "T3 Code 比較",
+    navTemplates: "Bot テンプレート",
+    navPrivacy: "プライバシー",
     demoTitle: "24 秒でわかる K3 Code",
     demoVideoName: "24 秒でわかる K3 Code デモ動画",
     demoDesc:
@@ -73,6 +77,8 @@ const SECTIONS: Record<Locale, HomeSectionsCopy> = {
   en: {
     navGuides: "Guides",
     navCompare: "vs T3 Code",
+    navTemplates: "Bot Templates",
+    navPrivacy: "Privacy",
     demoTitle: "See K3 Code in 24 seconds",
     demoVideoName: "See K3 Code in 24 seconds",
     demoDesc:
@@ -110,6 +116,8 @@ const SECTIONS: Record<Locale, HomeSectionsCopy> = {
   "zh-Hans": {
     navGuides: "使用指南",
     navCompare: "对比 T3 Code",
+    navTemplates: "Bot 模板",
+    navPrivacy: "隐私政策",
     demoTitle: "24 秒了解 K3 Code",
     demoVideoName: "24 秒了解 K3 Code 演示视频",
     demoDesc: "根据您的设备自动播放桌面横屏（16:9）或手机竖屏（9:16）演示视频。",
@@ -144,6 +152,8 @@ const SECTIONS: Record<Locale, HomeSectionsCopy> = {
   ko: {
     navGuides: "가이드",
     navCompare: "T3 Code 비교",
+    navTemplates: "Bot 템플릿",
+    navPrivacy: "개인정보",
     demoTitle: "24초 만에 보는 K3 Code",
     demoVideoName: "24초 K3 Code 데모 영상",
     demoDesc:
@@ -180,6 +190,8 @@ const SECTIONS: Record<Locale, HomeSectionsCopy> = {
   es: {
     navGuides: "Guías",
     navCompare: "vs T3 Code",
+    navTemplates: "Plantillas Bot",
+    navPrivacy: "Privacidad",
     demoTitle: "Conoce K3 Code en 24 segundos",
     demoVideoName: "Demo de K3 Code en 24 segundos",
     demoDesc:
@@ -218,6 +230,8 @@ const SECTIONS: Record<Locale, HomeSectionsCopy> = {
   "pt-BR": {
     navGuides: "Guias",
     navCompare: "vs T3 Code",
+    navTemplates: "Modelos de Bot",
+    navPrivacy: "Privacidade",
     demoTitle: "Veja o K3 Code em 24 segundos",
     demoVideoName: "Demonstração do K3 Code em 24 segundos",
     demoDesc:
@@ -255,6 +269,8 @@ const SECTIONS: Record<Locale, HomeSectionsCopy> = {
   fr: {
     navGuides: "Guides",
     navCompare: "vs T3 Code",
+    navTemplates: "Modèles Bot",
+    navPrivacy: "Confidentialité",
     demoTitle: "Découvrez K3 Code en 24 secondes",
     demoVideoName: "Démo K3 Code en 24 secondes",
     demoDesc:
@@ -292,6 +308,8 @@ const SECTIONS: Record<Locale, HomeSectionsCopy> = {
   de: {
     navGuides: "Guides",
     navCompare: "vs T3 Code",
+    navTemplates: "Bot-Vorlagen",
+    navPrivacy: "Datenschutz",
     demoTitle: "K3 Code in 24 Sekunden",
     demoVideoName: "K3 Code Demo in 24 Sekunden",
     demoDesc:
@@ -330,6 +348,8 @@ const SECTIONS: Record<Locale, HomeSectionsCopy> = {
   pl: {
     navGuides: "Poradniki",
     navCompare: "vs T3 Code",
+    navTemplates: "Szablony Botów",
+    navPrivacy: "Prywatność",
     demoTitle: "Poznaj K3 Code w 24 sekundy",
     demoVideoName: "Demo K3 Code w 24 sekundy",
     demoDesc:
@@ -366,6 +386,8 @@ const SECTIONS: Record<Locale, HomeSectionsCopy> = {
   ru: {
     navGuides: "Руководства",
     navCompare: "vs T3 Code",
+    navTemplates: "Шаблоны ботов",
+    navPrivacy: "Конфиденциальность",
     demoTitle: "K3 Code за 24 секунды",
     demoVideoName: "Демо K3 Code за 24 секунды",
     demoDesc:

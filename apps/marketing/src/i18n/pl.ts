@@ -26,7 +26,7 @@ export const pl: Messages = {
       "K3 Code, fork T3 Code, UI agentów kodujących, Claude Code GUI, Codex GUI, podział paneli, AI boty, open source MIT, Kinocode",
   },
   home: {
-    title: "K3 Code | Interfejs dla agentów kodujących zgodny z T3 Code z botami i panelami",
+    title: "K3 Code | Fork T3 Code z wieloma panelami i trwałymi botami",
     description:
       "Open-source'owy fork T3 Code (v0.1.15) z podziałem paneli, trwałymi botami, zdalnym dostępem E2E K3 Connect, External Code MCP i stdio Hub, limitami wydatków oraz 2-etapowym przeglądem kodu.",
     forkBadge: "Fork zgodny z T3 Code · MIT Open Source",

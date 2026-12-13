@@ -50,6 +50,7 @@ const t = messagesFor(locale).layout;
 const s = sectionsFor(locale);
 const compareHref = locale === "ja" ? "/compare" : "/en/compare";
 const templatesHref = locale === "ja" ? "/templates" : "/en/templates";
+const privacyHref = locale === "ja" ? "/ja/privacy-policy" : "/privacy-policy";
 const {
   title = t.defaultTitle,
   description = t.defaultDescription,
@@ -74,6 +75,19 @@ const alternates = localizedPath
     : [{ hreflang: DEFAULT_LOCALE, href: new URL(Astro.url.pathname, Astro.site).href }];
 const defaultAlternate =
   alternates.find((entry) => entry.hreflang === DEFAULT_LOCALE) ?? alternates[0]!;
+const languageLinks: ReadonlyArray<{ readonly code: Locale; readonly name: string; readonly href: string }> =
+  localizedPath
+    ? LOCALES.map((entry) => ({
+        code: entry.code,
+        name: entry.name,
+        href: localizedHref(entry.code, localizedPath),
+      }))
+    : alternateLocales && alternateLocales.length > 1
+      ? alternateLocales.flatMap((entry) => {
+          const info = LOCALES.find((item) => item.code === entry.hreflang);
+          return info ? [{ code: info.code, name: info.name, href: entry.path }] : [];
+        })
+      : [];
 const structuredData = jsonLdGraph([organizationJsonLd(), websiteJsonLd(), ...jsonLd]);
 
 // Link unfurlers require a 1200x630 JPG/PNG at an absolute URL.
@@ -105,8 +119,9 @@ const googleSiteVerification = import.meta.env.PUBLIC_GOOGLE_SITE_VERIFICATION?.
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="K3 Code" />
     <meta property="og:locale" content={ogLocaleFor(locale)} />
-    {localizedPath &&
-      LOCALES.filter((entry) => entry.code !== locale).map((entry) => (
+    {languageLinks
+      .filter((entry) => entry.code !== locale)
+      .map((entry) => (
         <meta property="og:locale:alternate" content={ogLocaleFor(entry.code)} />
       ))}
     <meta property="og:url" content={canonicalUrl} />
@@ -174,7 +189,7 @@ const googleSiteVerification = import.meta.env.PUBLIC_GOOGLE_SITE_VERIFICATION?.
             <a class="nav-link nav-link--desktop" href="/guides" data-track-event="guides_nav_click" data-track-location="nav">{s.navGuides}</a>
             <a class="nav-link nav-link--desktop" href={compareHref} data-track-event="compare_nav_click" data-track-location="nav">{s.navCompare}</a>
             <a class="nav-link" href={downloadHref}>{t.download}</a>
-            {localizedPath && (
+            {languageLinks.length > 1 && (
               <details class="nav-lang">
                 <summary class="nav-lang-trigger" aria-label={t.language}>
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 010 18M12 3a14 14 0 000 18"/></svg>
@@ -182,10 +197,10 @@ const googleSiteVerification = import.meta.env.PUBLIC_GOOGLE_SITE_VERIFICATION?.
                   <svg class="nav-lang-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
                 </summary>
                 <ul class="nav-lang-menu">
-                  {LOCALES.map((entry) => (
+                  {languageLinks.map((entry) => (
                     <li>
                       <a
-                        href={localizedHref(entry.code, localizedPath)}
+                        href={entry.href}
                         hreflang={entry.code}
                         lang={entry.code}
                         aria-current={entry.code === locale ? "true" : undefined}
@@ -252,8 +267,9 @@ const googleSiteVerification = import.meta.env.PUBLIC_GOOGLE_SITE_VERIFICATION?.
             <a href={downloadHref} data-track-event="download_nav_click" data-track-location="footer">{t.download}</a>
             <a href="/guides" data-track-event="guides_nav_click" data-track-location="footer">{s.navGuides}</a>
             <a href={compareHref} data-track-event="compare_nav_click" data-track-location="footer">{s.navCompare}</a>
-            <a href={templatesHref} data-track-event="templates_nav_click" data-track-location="footer">{locale === "ja" ? "Bot テンプレート" : "Bot Templates"}</a>
+            <a href={templatesHref} data-track-event="templates_nav_click" data-track-location="footer">{s.navTemplates}</a>
             <a href="/changelog" data-track-event="changelog_nav_click" data-track-location="footer">Changelog</a>
+            <a href={privacyHref}>{s.navPrivacy}</a>
             <a href={`${GITHUB_REPOSITORY_URL}/discussions`} target="_blank" rel="noopener noreferrer" data-track-event="discussions_click" data-track-location="footer">Discussions</a>
             <a href={GITHUB_REPOSITORY_URL} target="_blank" rel="noopener noreferrer" data-track-event="github_click" data-track-location="footer">GitHub</a>
             <a href={UPSTREAM_REPOSITORY_URL} target="_blank" rel="noopener noreferrer" data-track-event="upstream_click" data-track-location="footer">{t.upstreamLink}</a>

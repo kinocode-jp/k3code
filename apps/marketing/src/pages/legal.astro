@@ -4,35 +4,44 @@ import Layout from "../layouts/Layout.astro";
 const documents = [
   {
     number: "01",
-    title: "Privacy Policy",
-    description: "How T3 Code handles information, connected services, and your privacy choices.",
+    title: "Privacy Policy (English)",
+    description: "How Kinocode handles information for K3 Code apps, K3 Connect, and k3code.kinocode.jp.",
     href: "/privacy-policy",
   },
   {
     number: "02",
-    title: "Terms of Service",
-    description: "The terms that govern your use of T3 Code and T3 Tools-operated services.",
-    href: "/terms-of-service",
+    title: "プライバシーポリシー（日本語）",
+    description: "K3 Code アプリ・K3 Connect・公式サイトにおける情報の取り扱いについて。",
+    href: "/ja/privacy-policy",
   },
   {
     number: "03",
+    title: "Terms of Service",
+    description: "License terms and acceptable use for K3 Code and optional Kinocode-operated relay services.",
+    href: "/terms-of-service",
+  },
+  {
+    number: "04",
     title: "Security Policy",
-    description: "Our security practices, responsible disclosure process, and shared responsibilities.",
+    description: "Vulnerability reporting, E2E encryption architecture, and shared security responsibilities.",
     href: "/security-policy",
   },
 ] as const;
 ---
 
 <Layout
-  title="Legal | T3 Code"
-  description="Privacy, terms, and security documents for T3 Code."
+  title="Legal | K3 Code"
+  description="Privacy, terms, and security documents for K3 Code maintained by Kinocode."
   pageClass="legal-document-page"
+  locale="en"
 >
   <div class="legal-index">
     <header class="legal-index-hero">
-      <p class="eyebrow">T3 Tools, Inc. / Legal</p>
+      <p class="eyebrow">K3 Code / Kinocode</p>
       <h1>Legal</h1>
-      <p>Policies and terms for T3 Code, collected in one place.</p>
+      <p>
+        Policies and terms for K3 Code, maintained by Kinocode as an independent MIT-licensed open-source fork of T3 Code (not affiliated with T3 Tools, Inc.).
+      </p>
     </header>
 
     <nav class="document-list" aria-label="Legal documents">

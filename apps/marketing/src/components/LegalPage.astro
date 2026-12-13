@@ -11,6 +11,7 @@ interface Props {
   readonly lastUpdated: string;
   readonly sections: ReadonlyArray<readonly [id: string, label: string]>;
   readonly locale?: Locale;
+  readonly alternateLocales?: ReadonlyArray<{ readonly hreflang: string; readonly path: string }>;
   readonly eyebrow?: string;
   readonly labels?: {
     readonly backToIndex: string;
@@ -28,8 +29,9 @@ const {
   effectiveDate,
   lastUpdated,
   sections,
-  locale,
-  eyebrow = "T3 Tools, Inc. / Legal",
+  locale = "en",
+  alternateLocales,
+  eyebrow = "K3 Code / Kinocode",
   labels = {
     backToIndex: "All legal documents",
     effectiveDate: "Effective Date",
@@ -39,7 +41,13 @@ const {
 } = Astro.props;
 ---
 
-<Layout title={title} description={description} pageClass="legal-document-page" locale={locale}>
+<Layout
+  title={title}
+  description={description}
+  pageClass="legal-document-page"
+  locale={locale}
+  alternateLocales={alternateLocales}
+>
   <div class="legal-page">
     <a class="legal-index-link" href="/legal"><span aria-hidden="true">&#8592;</span> {labels.backToIndex}</a>
     <header class="legal-hero">
