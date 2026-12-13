@@ -3443,6 +3443,11 @@ export default function ChatView(props: ChatViewProps) {
       setThreadError,
     });
   const handleEscapeShortcutStable = useStableCallback(() => {
+    // Leave Escape to dictation while it runs.
+    if (composerRef.current?.isVoiceInputActive() || hasPresentedActiveVoiceInput()) {
+      lastIdleEscapeRef.current = null;
+      return false;
+    }
     if (queuedRunEdit.isEditing) {
       queuedRunEdit.cancelEdit();
       lastIdleEscapeRef.current = null;

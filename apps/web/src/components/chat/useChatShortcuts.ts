@@ -267,11 +267,12 @@ export function useChatShortcuts(input: ChatShortcutsInput) {
       if (owner.querySelector(ESCAPE_LAYER)) return;
       const run = input.commands["thread.stop"];
       const terminalFocusOwner = getTerminalFocusOwner(owner);
-      if (!run || run({ event, terminalFocusOwner }) === false) return;
-      popupOwners.delete(owner);
-      event.preventDefault();
-      event.stopPropagation();
-      return;
+      if (run && run({ event, terminalFocusOwner }) !== false) {
+        popupOwners.delete(owner);
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+      }
     }
     if (
       !input.onEscape ||
