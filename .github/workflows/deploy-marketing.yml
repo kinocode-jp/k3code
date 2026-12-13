@@ -9,6 +9,11 @@ on:
       - ".github/workflows/deploy-marketing.yml"
   release:
     types: [published]
+  workflow_run:
+    workflows:
+      - "K3 Code Release"
+    types:
+      - completed
   workflow_dispatch:
 
 permissions:
@@ -20,6 +25,7 @@ concurrency:
 
 jobs:
   deploy:
+    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -28,7 +34,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event_name == 'release' && 'main' || '' }}
+          ref: ${{ (github.event_name == 'release' || github.event_name == 'workflow_run') && 'main' || '' }}
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
