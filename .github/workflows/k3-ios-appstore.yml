@@ -83,16 +83,24 @@ jobs:
             fi
             [[ "$tag" == v* ]] || tag="v${tag}"
           fi
-          version="${tag#v}"
+          release_version="${tag#v}"
+          major="${release_version%%.*}"
+          if [[ "$major" =~ ^[0-9]+$ ]] && (( major >= 3 )); then
+            ios_version="${release_version}"
+          else
+            ios_version="$(node -p 'try { require("./apps/mobile/eas.json").build.testflight.env.K3CODE_MOBILE_VERSION || "3.0.0" } catch { "3.0.0" }')"
+          fi
           build_number="${GITHUB_RUN_NUMBER}"
           echo "tag=${tag}" >> "$GITHUB_OUTPUT"
-          echo "version=${version}" >> "$GITHUB_OUTPUT"
+          echo "version=${release_version}" >> "$GITHUB_OUTPUT"
+          echo "ios_version=${ios_version}" >> "$GITHUB_OUTPUT"
           echo "build_number=${build_number}" >> "$GITHUB_OUTPUT"
           {
-            echo "K3CODE_MOBILE_VERSION=${version}"
+            echo "K3CODE_RELEASE_VERSION=${release_version}"
+            echo "K3CODE_MOBILE_VERSION=${ios_version}"
             echo "K3CODE_IOS_BUILD_NUMBER=${build_number}"
           } >> "$GITHUB_ENV"
-          echo "Building K3 Code iOS ${version} (build ${build_number})"
+          echo "Building K3 Code iOS release ${release_version} (CFBundleShortVersionString=${ios_version}, build=${build_number})"
 
       - name: Select Xcode
         if: steps.signing_check.outputs.ready == 'true'
@@ -245,7 +253,20 @@ jobs:
       - name: Prebuild iOS project
         if: steps.signing_check.outputs.ready == 'true'
         working-directory: apps/mobile
-        run: pnpm exec expo prebuild --clean --platform ios --no-install
+        run: |
+          set -euo pipefail
+          pnpm exec expo prebuild --clean --platform ios --no-install
+          for plist in ios/*/Info.plist; do
+            [[ -f "$plist" ]] || continue
+            short_ver="$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$plist" 2>/dev/null || true)"
+            if [[ -n "$short_ver" && "$short_ver" != \$* ]]; then
+              /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${K3CODE_MOBILE_VERSION}" "$plist"
+            fi
+            bundle_ver="$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$plist" 2>/dev/null || true)"
+            if [[ -n "$bundle_ver" && "$bundle_ver" != \$* ]]; then
+              /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${K3CODE_IOS_BUILD_NUMBER}" "$plist"
+            fi
+          done
 
       - name: Install CocoaPods
         if: steps.signing_check.outputs.ready == 'true'
@@ -277,6 +298,8 @@ jobs:
             -destination "generic/platform=iOS" \
             -archivePath "$archive_path" \
             DEVELOPMENT_TEAM="$APPLE_TEAM_ID" \
+            MARKETING_VERSION="$K3CODE_MOBILE_VERSION" \
+            CURRENT_PROJECT_VERSION="$K3CODE_IOS_BUILD_NUMBER" \
             CODE_SIGN_STYLE=Automatic \
             -allowProvisioningUpdates \
             -authenticationKeyPath "$ASC_API_KEY_PATH" \
@@ -289,7 +312,7 @@ jobs:
             -exportOptionsPlist "$export_plist"
 
           ipa="$(ls "$export_dir"/*.ipa | head -n 1)"
-          out="$GITHUB_WORKSPACE/K3-Code-${K3CODE_MOBILE_VERSION}-ios.ipa"
+          out="$GITHUB_WORKSPACE/K3-Code-${K3CODE_RELEASE_VERSION}-ios.ipa"
           cp "$ipa" "$out"
           ls -lh "$out"
 
@@ -310,7 +333,7 @@ jobs:
         run: |
           set -euo pipefail
           xcrun altool --upload-app \
-            -f "K3-Code-${K3CODE_MOBILE_VERSION}-ios.ipa" \
+            -f "K3-Code-${K3CODE_RELEASE_VERSION}-ios.ipa" \
             -t ios \
             --apiKey "$APPLE_API_KEY_ID" \
             --apiIssuer "$APPLE_API_ISSUER"
