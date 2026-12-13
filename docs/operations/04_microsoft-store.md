@@ -19,17 +19,21 @@ MSIX 形式で提出すると Microsoft 側で自動再署名されるため、*
 
 ---
 
-## 2. GitHub Repository Variables の設定
+## 2. 登録済みの Store Identity（既定値としてコード・CI に反映済み）
 
-GitHub リポジトリ（`kinocode-jp/k3code`）の **Settings → Secrets and variables → Actions → Variables** に次を登録します：
+| 項目                                      | 値                                               |
+| ----------------------------------------- | ------------------------------------------------ |
+| `Package/Identity/Name`                   | `kinocode.jp.K3Code`                             |
+| `Package/Identity/Publisher`              | `CN=81C4E95C-3001-44B8-A896-3BCE988FEC96`        |
+| `Package/Properties/PublisherDisplayName` | `kinocode.jp`                                    |
+| `Store ID`                                | `9MTZPJCPG7HJ`                                   |
+| `Store URL`                               | `https://apps.microsoft.com/detail/9MTZPJCPG7HJ` |
 
-| Variable 名                          | 必須   | 設定する値                                                                     |
-| ------------------------------------ | ------ | ------------------------------------------------------------------------------ |
-| `K3CODE_MSIX_IDENTITY_NAME`          | 必須   | Partner Center の `Package/Identity/Name`                                      |
-| `K3CODE_MSIX_PUBLISHER`              | 必須   | Partner Center の `Package/Identity/Publisher`（`CN=...`）                     |
-| `K3CODE_MSIX_PUBLISHER_DISPLAY_NAME` | 必須   | Partner Center の `PublisherDisplayName`                                       |
-| `K3CODE_MSIX_DISPLAY_NAME`           | 任意   | 予約したアプリ名（既定値: `K3 Code`）                                          |
-| `PUBLIC_MICROSOFT_STORE_URL`         | 公開後 | 審査通過後のストア URL（例: `https://apps.microsoft.com/detail/9XXXXXXXXXXX`） |
+審査通過後に GitHub リポジトリ（`kinocode-jp/k3code` → **Settings → Secrets and variables → Actions → Variables**）へ次を設定します：
+
+| Variable 名                  | タイミング | 設定する値                                       |
+| ---------------------------- | ---------- | ------------------------------------------------ |
+| `PUBLIC_MICROSOFT_STORE_URL` | 公開後     | `https://apps.microsoft.com/detail/9MTZPJCPG7HJ` |
 
 > `PUBLIC_MICROSOFT_STORE_URL` を設定して `Deploy Marketing Site` を再実行すると、`https://k3code.kinocode.jp/` と `/download` の Windows メインボタンが自動的に Microsoft Store へ切り替わります（`.exe` 直リンクも補助リンクとして残ります）。
 

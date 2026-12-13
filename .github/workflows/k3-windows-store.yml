@@ -174,19 +174,12 @@ jobs:
         if: inputs.require_store_identity
         shell: bash
         env:
-          K3CODE_MSIX_IDENTITY_NAME: ${{ vars.K3CODE_MSIX_IDENTITY_NAME }}
-          K3CODE_MSIX_PUBLISHER: ${{ vars.K3CODE_MSIX_PUBLISHER }}
-          K3CODE_MSIX_PUBLISHER_DISPLAY_NAME: ${{ vars.K3CODE_MSIX_PUBLISHER_DISPLAY_NAME }}
+          K3CODE_MSIX_IDENTITY_NAME: ${{ vars.K3CODE_MSIX_IDENTITY_NAME || 'kinocode.jp.K3Code' }}
+          K3CODE_MSIX_PUBLISHER: ${{ vars.K3CODE_MSIX_PUBLISHER || 'CN=81C4E95C-3001-44B8-A896-3BCE988FEC96' }}
+          K3CODE_MSIX_PUBLISHER_DISPLAY_NAME: ${{ vars.K3CODE_MSIX_PUBLISHER_DISPLAY_NAME || 'kinocode.jp' }}
         run: |
           set -euo pipefail
-          missing=()
-          [[ -z "${K3CODE_MSIX_IDENTITY_NAME:-}" ]] && missing+=("K3CODE_MSIX_IDENTITY_NAME")
-          [[ -z "${K3CODE_MSIX_PUBLISHER:-}" ]] && missing+=("K3CODE_MSIX_PUBLISHER")
-          [[ -z "${K3CODE_MSIX_PUBLISHER_DISPLAY_NAME:-}" ]] && missing+=("K3CODE_MSIX_PUBLISHER_DISPLAY_NAME")
-          if (( ${#missing[@]} > 0 )); then
-            echo "::error::Missing Microsoft Store Partner Center repo variables: ${missing[*]}. See docs/operations/04_microsoft-store.md."
-            exit 1
-          fi
+          echo "Using Store Identity: $K3CODE_MSIX_IDENTITY_NAME ($K3CODE_MSIX_PUBLISHER_DISPLAY_NAME)"
 
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
@@ -248,11 +241,11 @@ jobs:
         shell: bash
         env:
           K3CODE_DESKTOP_REUSE_RESOURCE_MONITOR: true
-          K3CODE_MSIX_IDENTITY_NAME: ${{ vars.K3CODE_MSIX_IDENTITY_NAME }}
-          K3CODE_MSIX_PUBLISHER: ${{ vars.K3CODE_MSIX_PUBLISHER }}
-          K3CODE_MSIX_PUBLISHER_DISPLAY_NAME: ${{ vars.K3CODE_MSIX_PUBLISHER_DISPLAY_NAME }}
-          K3CODE_MSIX_DISPLAY_NAME: ${{ vars.K3CODE_MSIX_DISPLAY_NAME }}
-          K3CODE_MSIX_APPLICATION_ID: ${{ vars.K3CODE_MSIX_APPLICATION_ID }}
+          K3CODE_MSIX_IDENTITY_NAME: ${{ vars.K3CODE_MSIX_IDENTITY_NAME || 'kinocode.jp.K3Code' }}
+          K3CODE_MSIX_PUBLISHER: ${{ vars.K3CODE_MSIX_PUBLISHER || 'CN=81C4E95C-3001-44B8-A896-3BCE988FEC96' }}
+          K3CODE_MSIX_PUBLISHER_DISPLAY_NAME: ${{ vars.K3CODE_MSIX_PUBLISHER_DISPLAY_NAME || 'kinocode.jp' }}
+          K3CODE_MSIX_DISPLAY_NAME: ${{ vars.K3CODE_MSIX_DISPLAY_NAME || 'K3 Code' }}
+          K3CODE_MSIX_APPLICATION_ID: ${{ vars.K3CODE_MSIX_APPLICATION_ID || 'K3Code' }}
         run: |
           set -euo pipefail
           wsl_archive="$(ls "$GITHUB_WORKSPACE"/wsl-runtime/t3-*-linux-x64.tar.gz)"

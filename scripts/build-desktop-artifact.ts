@@ -1603,11 +1603,13 @@ const WindowsStoreAppxConfig = Config.all({
   applicationId: Config.String("K3CODE_MSIX_APPLICATION_ID").pipe(Config.withDefault("K3Code")),
   displayName: Config.String("K3CODE_MSIX_DISPLAY_NAME").pipe(Config.withDefault("K3 Code")),
   identityName: Config.String("K3CODE_MSIX_IDENTITY_NAME").pipe(
-    Config.withDefault("Kinocode.K3Code"),
+    Config.withDefault("kinocode.jp.K3Code"),
   ),
-  publisher: Config.String("K3CODE_MSIX_PUBLISHER").pipe(Config.option),
+  publisher: Config.String("K3CODE_MSIX_PUBLISHER").pipe(
+    Config.withDefault("CN=81C4E95C-3001-44B8-A896-3BCE988FEC96"),
+  ),
   publisherDisplayName: Config.String("K3CODE_MSIX_PUBLISHER_DISPLAY_NAME").pipe(
-    Config.withDefault("Kinocode"),
+    Config.withDefault("kinocode.jp"),
   ),
 });
 
@@ -2999,7 +3001,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
     buildConfig.npmRebuild = false;
     if (target === "appx") {
       const appxConfig = yield* WindowsStoreAppxConfig;
-      const publisher = Option.getOrUndefined(appxConfig.publisher)?.trim();
+      const publisher = appxConfig.publisher.trim();
       buildConfig.appx = {
         applicationId: appxConfig.applicationId,
         displayName: appxConfig.displayName,
