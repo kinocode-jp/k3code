@@ -180,3 +180,58 @@ export const WsK3RelayAccountGetKinocodeUsageRpc = Rpc.make(
     error: K3RelayAccountRpcError,
   },
 );
+
+const AUTO_KINOCODE_SUFFIX_RE = /^(latest|\d{4}(-\d{2}(-\d{2})?|\d{4}))$/;
+
+export function normalizeKinocodeModelKey(model: string): string {
+  const tail = model
+    .slice(model.lastIndexOf("/") + 1)
+    .trim()
+    .toLowerCase()
+    .replaceAll(".", "-");
+  return tail.startsWith("zai-") ? tail.slice("zai-".length) : tail;
+}
+
+export function resolveKinocodeModelWeight(
+  modelId: string,
+  weights: ReadonlyArray<K3RelayKinocodeModelWeight>,
+  defaultWeight: number,
+): {
+  readonly weight: number;
+  readonly matched: K3RelayKinocodeModelWeight | null;
+} {
+  const norm = normalizeKinocodeModelKey(modelId);
+  if (!norm) return { weight: defaultWeight, matched: null };
+  let best: K3RelayKinocodeModelWeight | null = null;
+  let bestExact = false;
+  let bestManual = false;
+  let bestLen = -1;
+  for (const item of weights) {
+    const key = item.modelKey;
+    const isExact = norm === key;
+    let matches = isExact;
+    if (!matches && norm.startsWith(`${key}-`)) {
+      if (item.source === "manual") {
+        matches = true;
+      } else {
+        const suffix = norm.slice(key.length + 1);
+        matches = AUTO_KINOCODE_SUFFIX_RE.test(suffix);
+      }
+    }
+    if (!matches) continue;
+    const isManual = item.source === "manual";
+    const len = key.length;
+    if (
+      best === null ||
+      (isExact && !bestExact) ||
+      (isExact === bestExact && len > bestLen) ||
+      (isExact === bestExact && len === bestLen && isManual && !bestManual)
+    ) {
+      best = item;
+      bestExact = isExact;
+      bestManual = isManual;
+      bestLen = len;
+    }
+  }
+  return { weight: best?.weight ?? defaultWeight, matched: best };
+}

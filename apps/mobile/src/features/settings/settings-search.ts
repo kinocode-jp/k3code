@@ -110,6 +110,12 @@ const SETTINGS_SEARCH_TERMS = {
     msg({ context: "settings search keyword" })`bot`,
     msg({ context: "settings search keyword" })`memory`,
   ],
+  SettingsKinocode: [
+    msg({ context: "settings search keyword" })`kinocode`,
+    msg({ context: "settings search keyword" })`token`,
+    msg({ context: "settings search keyword" })`multiplier`,
+    msg({ context: "settings search keyword" })`quota`,
+  ],
   SettingsScheduledTasks: [
     msg({ context: "settings search keyword" })`automations`,
     msg({ context: "settings search keyword" })`schedule`,

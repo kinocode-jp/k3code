@@ -68,6 +68,8 @@ export interface SettingsSearchItem {
   readonly secretProvidersOnly?: boolean;
   /** Shown only where the Labs MCP gateway is on. */
   readonly mcpGatewayOnly?: boolean;
+  /** Shown only when signed in to K3 Connect with a Kinocode account. */
+  readonly kinocodeAccountOnly?: boolean;
   readonly cloudOnly?: boolean;
   readonly environmentOnly?: boolean;
   readonly providerSettingsOnly?: boolean;
@@ -101,6 +103,7 @@ export interface SettingsSearchAvailability {
   readonly hasPrimaryEnvironment?: boolean;
   readonly hasSecretProvidersEnvironment?: boolean;
   readonly hasMcpGatewayEnvironment?: boolean;
+  readonly hasKinocodeAccount?: boolean;
 }
 
 export const DEVICE_SECTIONS = {
@@ -1844,6 +1847,15 @@ const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "kinocode-usage",
+    title: msg("Kinocode token balance & multipliers"),
+    to: "/settings/kinocode",
+    searchTerms: [
+      msg("kinocode k3 connect token limit quota remaining balance model multiplier weight"),
+    ],
+    kinocodeAccountOnly: true,
+  },
+  {
     id: "secret-providers",
     title: msg("Secret providers"),
     to: "/settings/secrets",
@@ -2037,7 +2049,8 @@ export function filterAvailableSettingsSearchItems(
       (!item.agentFeedbackOnly || availability.hasAgentFeedbackEnvironment === true) &&
       (!item.textGeneratorsOnly || availability.hasTextGeneratorsEnvironment === true) &&
       (!item.secretProvidersOnly || availability.hasSecretProvidersEnvironment === true) &&
-      (!item.mcpGatewayOnly || availability.hasMcpGatewayEnvironment === true),
+      (!item.mcpGatewayOnly || availability.hasMcpGatewayEnvironment === true) &&
+      (!item.kinocodeAccountOnly || availability.hasKinocodeAccount === true),
   );
 }
 

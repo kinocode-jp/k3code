@@ -35,6 +35,7 @@ import { SettingsScreen } from "./components/SettingsScreen";
 import type { SettingsPageTarget } from "./components/settings-page-targets";
 import { useSettingsEnvironmentMenu } from "./components/SettingsEnvironmentFilterHeader";
 import { useSettingsEnvironmentFilter } from "./settings-environment-filter";
+import { useK3RelayAccountState } from "../k3relay/hostApi";
 import { filterSettingsSections } from "./settings-search";
 import { usePaneRole } from "../../components/ui/Pane";
 import { useGT, useMessages } from "gt-react-native";
@@ -254,6 +255,10 @@ function useSettingsIndexSections(availableAppVersion: string | null): {
 } {
   const gt = useGT();
   const { selectedTargets, projectGroups, selectedProjectKey } = useSettingsEnvironmentFilter();
+  const primaryEnvironmentId = selectedTargets[0]?.environmentId ?? null;
+  const { state: k3RelayAccount } = useK3RelayAccountState(primaryEnvironmentId);
+  const hasKinocodeAccount =
+    k3RelayAccount?.signedIn === true && k3RelayAccount.provider === "kinocode";
   const { savedConnectionsById } = useSavedRemoteConnections();
   const noServerTargets = selectedTargets.length === 0;
   const selectedProject = projectGroups.find((group) => group.key === selectedProjectKey);
@@ -295,6 +300,9 @@ function useSettingsIndexSections(availableAppVersion: string | null): {
         ? [page("SettingsNotifications", "bell.badge", gt`Notifications`)]
         : []),
       serverPage("SettingsProviderAccounts", "person.crop.circle", gt`Providers`),
+      ...(hasKinocodeAccount
+        ? [serverPage("SettingsKinocode", "chart.bar.xaxis", gt`Kinocode`)]
+        : []),
     ],
     sections: [
       {

@@ -445,7 +445,7 @@ const make = Effect.gen(function* () {
   );
   const findKinocodeApiKey = Effect.map(settingsService.getSettings, (settings) => {
     for (const instance of Object.values(settings.providerInstances)) {
-      if (instance.driver !== driver) continue;
+      if (instance.driver !== driver || instance.enabled === false) continue;
       const api = (
         instance.config as { apiService?: { id?: unknown; baseUrl?: unknown } } | undefined
       )?.apiService;
@@ -495,10 +495,11 @@ const make = Effect.gen(function* () {
     if (!apiKey) {
       return yield* relayFailure("not-registered");
     }
+    const usageUrl = "https://api.kinocode.jp/api/oauth/k3/ai-runner/usage";
     const { status, raw } = yield* Effect.gen(function* () {
       const response = yield* http
         .execute(
-          HttpClientRequest.get("https://api.kinocode.jp/api/oauth/k3/ai-runner/usage").pipe(
+          HttpClientRequest.get(usageUrl).pipe(
             HttpClientRequest.setHeader("authorization", `Bearer ${apiKey}`),
             HttpClientRequest.setHeader("accept", "application/json"),
           ),

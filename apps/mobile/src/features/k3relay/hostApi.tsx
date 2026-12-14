@@ -8,7 +8,16 @@ import {
   squashAtomCommandFailure,
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId, K3RelayHostState, K3RelayPairingOffer } from "@t3tools/contracts";
+import * as Schema from "effect/Schema";
+import {
+  K3RelayAccountError,
+  type EnvironmentId,
+  type K3RelayAccountFailure,
+  type K3RelayAccountState,
+  type K3RelayHostState,
+  type K3RelayKinocodeUsageResult,
+  type K3RelayPairingOffer,
+} from "@t3tools/contracts";
 
 import { connectionAtomRuntime } from "../../connection/runtime";
 import { useEnvironmentQuery } from "../../state/query";
@@ -32,16 +41,46 @@ export function useK3RelayHostState(environmentId: EnvironmentId): {
 
 /** A failed call's message, or null when it succeeded or was cut off. */
 export type K3RelayHostCall<A = unknown> = Promise<
-  { readonly ok: true; readonly value: A } | { readonly ok: false; readonly error: string | null }
+  | { readonly ok: true; readonly value: A }
+  | {
+      readonly ok: false;
+      readonly error: string | null;
+      readonly failure?: K3RelayAccountFailure | undefined;
+    }
 >;
+
+const isK3RelayAccountError = Schema.is(K3RelayAccountError);
 
 const settle = async <A, E>(pending: Promise<AtomCommandResult<A, E>>): K3RelayHostCall<A> => {
   const result = await pending;
   if (result._tag === "Success") return { ok: true, value: result.value };
   if (isAtomCommandInterrupted(result)) return { ok: false, error: null };
   const error = squashAtomCommandFailure(result);
-  return { ok: false, error: error instanceof Error ? error.message : String(error) };
+  const failure = isK3RelayAccountError(error) ? error.failure : undefined;
+  return {
+    ok: false,
+    error: error instanceof Error ? error.message : String(error),
+    ...(failure !== undefined ? { failure } : {}),
+  };
 };
+
+/** The host's live relay account state. Nothing until the first state, or null when no environment is selected. */
+export function useK3RelayAccountState(environmentId: EnvironmentId | null): {
+  readonly state: K3RelayAccountState | null;
+  readonly error: string | null;
+} {
+  const atom =
+    environmentId === null ? null : k3RelayEnvironment.accountState({ environmentId, input: {} });
+  const query = useEnvironmentQuery(atom);
+  return { state: query.data, error: query.data === null ? query.error : null };
+}
+
+export function useK3RelayKinocodeUsageAction(environmentId: EnvironmentId) {
+  const options = { reportFailure: false } as const;
+  const getKinocodeUsage = useAtomCommand(k3RelayEnvironment.getKinocodeUsage, options);
+  return () =>
+    settle<K3RelayKinocodeUsageResult, unknown>(getKinocodeUsage({ environmentId, input: {} }));
+}
 
 export function useK3RelayHostActions(environmentId: EnvironmentId) {
   const options = { reportFailure: false } as const;

@@ -766,7 +766,7 @@ export const OpenCodeDriver: ProviderDriver<
     const kinocodeUsageLimits = isKinocodeApiService(apiService)
       ? readKinocodeUsageLimits({
           enabled: effectiveConfig.enabled,
-          apiKey: processEnv.K3_API_SERVICE_KEY,
+          apiKey: apiServiceKey,
         }).pipe(Effect.provideService(HttpClient.HttpClient, httpClient))
       : undefined;
     let unsupportedUsageVersion: string | undefined;

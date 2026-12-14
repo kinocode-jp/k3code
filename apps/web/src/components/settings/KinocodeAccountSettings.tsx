@@ -1,13 +1,22 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
-import type { EnvironmentId, K3RelayKinocodeUsageResult } from "@t3tools/contracts";
+import { useAtomValue } from "@effect/atom-react";
+import {
+  resolveKinocodeModelWeight,
+  type EnvironmentId,
+  type K3RelayAccountFailure,
+  type K3RelayKinocodeUsageResult,
+} from "@t3tools/contracts";
 import { RefreshCwIcon, SearchIcon } from "lucide-react";
 import { T, useGT } from "gt-react";
 
 import { useK3RelayAccountActions, useK3RelayAccountState } from "~/k3relay/hostApi";
 import { usePrimaryEnvironmentId } from "~/state/environments";
+import { providersIgnoringCheckedAtAtom } from "~/state/server";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
+
+const PAGE_SIZE = 50;
 
 function formatNumber(value: number): string {
   return value.toLocaleString();
@@ -25,19 +34,26 @@ function formatResetDate(iso: string): string {
   });
 }
 
-function KinocodeAccountSettingsBody({ environmentId }: { readonly environmentId: EnvironmentId }) {
+type UsageErrorKind = "not-registered" | "relay-unreachable" | "generic";
+
+function classifyUsageError(failure: K3RelayAccountFailure | undefined): UsageErrorKind {
+  if (failure === "not-registered") return "not-registered";
+  if (failure === "relay-unreachable") return "relay-unreachable";
+  return "generic";
+}
+
+function KinocodeSignedInView({ environmentId }: { readonly environmentId: EnvironmentId }) {
   const gt = useGT();
-  const { state: accountState } = useK3RelayAccountState(environmentId);
   const actions = useK3RelayAccountActions(environmentId);
+  const providers = useAtomValue(providersIgnoringCheckedAtAtom(environmentId));
   const [data, setData] = useState<K3RelayKinocodeUsageResult | null>(null);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [errorKind, setErrorKind] = useState<UsageErrorKind | null>(null);
   const [query, setQuery] = useState("");
+  const [tab, setTab] = useState<"available" | "all">("available");
+  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const requestIdRef = useRef(0);
   const mountedRef = useRef(true);
-
-  const isSignedInKinocode =
-    accountState?.signedIn === true && accountState.provider === "kinocode";
 
   const runFetch = useEffectEvent(() => {
     const requestId = ++requestIdRef.current;
@@ -45,9 +61,9 @@ function KinocodeAccountSettingsBody({ environmentId }: { readonly environmentId
       if (!mountedRef.current || requestIdRef.current !== requestId) return;
       if (result.ok) {
         setData(result.value);
-        setError(null);
+        setErrorKind(null);
       } else {
-        setError(result.error ?? gt`Could not load Kinocode usage.`);
+        setErrorKind(classifyUsageError(result.failure));
       }
       setLoading(false);
     });
@@ -56,31 +72,83 @@ function KinocodeAccountSettingsBody({ environmentId }: { readonly environmentId
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tracks mount lifecycle and fetches live Kinocode usage when signed in to K3 Connect
   useEffect(() => {
     mountedRef.current = true;
-    if (isSignedInKinocode) {
-      runFetch();
-    }
+    runFetch();
     return () => {
       mountedRef.current = false;
       requestIdRef.current += 1;
     };
-  }, [isSignedInKinocode]);
+  }, []);
 
-  const isLoading = loading || (isSignedInKinocode && data === null && error === null);
+  const error =
+    errorKind === null
+      ? null
+      : errorKind === "not-registered"
+        ? gt`Your Kinocode API key is missing or expired. Reconnect Kinocode API in Providers or K3 Connect settings.`
+        : errorKind === "relay-unreachable"
+          ? gt`Could not reach the Kinocode API server. Check your network connection and try again.`
+          : gt`Could not load Kinocode usage.`;
+
+  const isLoading = loading || (data === null && errorKind === null);
 
   const handleRefresh = () => {
     setLoading(true);
-    setError(null);
+    setErrorKind(null);
     runFetch();
   };
 
+  const kinocodeProviderModels = providers
+    .filter(
+      (provider) =>
+        provider.enabled &&
+        (provider.instanceId === "api_kinocode" ||
+          (provider.displayName ?? "").toLowerCase().includes("kinocode") ||
+          (provider.displayName ?? "").includes("キノコード")),
+    )
+    .flatMap((provider) => provider.models);
+  const uniqueAvailableModels = Array.from(
+    new Map(kinocodeProviderModels.map((model) => [model.slug, model])).values(),
+  );
+  const effectiveTab = uniqueAvailableModels.length > 0 ? tab : "all";
+
   const trimmedQuery = query.trim().toLowerCase();
-  const filteredWeights = (data?.modelWeights ?? []).filter((item) => {
+
+  const availableRows =
+    data === null
+      ? []
+      : uniqueAvailableModels
+          .map((model) => {
+            const resolved = resolveKinocodeModelWeight(
+              model.slug,
+              data.modelWeights,
+              data.defaultWeight,
+            );
+            return {
+              id: model.slug,
+              name: model.name || model.slug,
+              weight: resolved.weight,
+              source: resolved.matched?.source ?? null,
+              note: resolved.matched?.note ?? "",
+            };
+          })
+          .filter((row) => {
+            if (!trimmedQuery) return true;
+            return (
+              row.id.toLowerCase().includes(trimmedQuery) ||
+              row.name.toLowerCase().includes(trimmedQuery) ||
+              row.note.toLowerCase().includes(trimmedQuery)
+            );
+          });
+
+  const allWeightRows = (data?.modelWeights ?? []).filter((item) => {
     if (!trimmedQuery) return true;
     return (
       item.modelKey.toLowerCase().includes(trimmedQuery) ||
       item.note.toLowerCase().includes(trimmedQuery)
     );
   });
+
+  const displayedAllRows = allWeightRows.slice(0, visibleCount);
+  const hasMoreAllRows = allWeightRows.length > displayedAllRows.length;
 
   const usedTotal = data ? data.monthly.usedTokens + data.monthly.reservedTokens : 0;
   const limit = data?.monthly.limitTokens ?? null;
@@ -105,27 +173,19 @@ function KinocodeAccountSettingsBody({ environmentId }: { readonly environmentId
             </T>
           </p>
         </div>
-        {isSignedInKinocode ? (
-          <Button size="sm" variant="outline" disabled={isLoading} onClick={handleRefresh}>
-            <RefreshCwIcon className={isLoading ? "size-3.5 animate-spin" : "size-3.5"} />
-            <T>Refresh</T>
-          </Button>
-        ) : null}
+        <Button size="sm" variant="outline" disabled={isLoading} onClick={handleRefresh}>
+          <RefreshCwIcon className={isLoading ? "size-3.5 animate-spin" : "size-3.5"} />
+          <T>Refresh</T>
+        </Button>
       </div>
 
-      {accountState && !isSignedInKinocode ? (
-        <div className="rounded-xl border border-border/70 bg-card/60 p-4 text-sm text-muted-foreground">
-          <T>Sign in to K3 Connect to view your Kinocode token balance and model multipliers.</T>
-        </div>
-      ) : null}
-
-      {isSignedInKinocode && error ? (
+      {error ? (
         <div className="rounded-xl border border-destructive/40 bg-destructive/10 p-4 text-sm text-destructive">
           {error}
         </div>
       ) : null}
 
-      {isSignedInKinocode && data ? (
+      {data ? (
         <>
           <section className="space-y-4 rounded-xl border border-border/70 bg-card/60 p-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -187,13 +247,39 @@ function KinocodeAccountSettingsBody({ environmentId }: { readonly environmentId
                   {gt`Tokens consumed are multiplied by each model's cost weight relative to DeepSeek V4.1 Flash (1x). Unlisted models default to ${data.defaultWeight}x and are hidden from the member list.`}
                 </p>
               </div>
-              <div className="flex w-full items-center gap-2 sm:w-64">
-                <SearchIcon className="size-3.5 shrink-0 text-muted-foreground" />
-                <Input
-                  value={query}
-                  onChange={(event) => setQuery(event.target.value)}
-                  placeholder={gt`Filter models…`}
-                />
+              <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+                {uniqueAvailableModels.length > 0 ? (
+                  <div className="flex items-center gap-1 rounded-lg border border-border/60 p-0.5">
+                    <Button
+                      size="xs"
+                      variant={effectiveTab === "available" ? "secondary" : "ghost"}
+                      onClick={() => setTab("available")}
+                    >
+                      {gt`Available (${uniqueAvailableModels.length})`}
+                    </Button>
+                    <Button
+                      size="xs"
+                      variant={effectiveTab === "all" ? "secondary" : "ghost"}
+                      onClick={() => {
+                        setTab("all");
+                        setVisibleCount(PAGE_SIZE);
+                      }}
+                    >
+                      {gt`All catalog (${data.modelWeights.length})`}
+                    </Button>
+                  </div>
+                ) : null}
+                <div className="flex w-full items-center gap-2 sm:w-56">
+                  <SearchIcon className="size-3.5 shrink-0 text-muted-foreground" />
+                  <Input
+                    value={query}
+                    onChange={(event) => {
+                      setQuery(event.target.value);
+                      setVisibleCount(PAGE_SIZE);
+                    }}
+                    placeholder={gt`Filter models…`}
+                  />
+                </div>
               </div>
             </div>
 
@@ -216,21 +302,42 @@ function KinocodeAccountSettingsBody({ environmentId }: { readonly environmentId
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border/50">
-                  {filteredWeights.map((item) => (
-                    <tr key={item.modelKey} className="hover:bg-muted/20">
-                      <td className="px-3 py-2 font-mono text-foreground">{item.modelKey}</td>
-                      <td className="px-3 py-2 tabular-nums">
-                        <Badge variant={item.weight <= 3 ? "secondary" : "outline"}>
-                          {item.weight}x
-                        </Badge>
-                      </td>
-                      <td className="px-3 py-2 text-muted-foreground">
-                        {item.source === "auto" ? gt`Auto` : gt`Manual`}
-                      </td>
-                      <td className="px-3 py-2 text-muted-foreground">{item.note || "-"}</td>
-                    </tr>
-                  ))}
-                  {filteredWeights.length === 0 ? (
+                  {effectiveTab === "available"
+                    ? availableRows.map((row) => (
+                        <tr key={row.id} className="hover:bg-muted/20">
+                          <td className="px-3 py-2 font-mono text-foreground">{row.id}</td>
+                          <td className="px-3 py-2 tabular-nums">
+                            <Badge variant={row.weight <= 3 ? "secondary" : "outline"}>
+                              {row.weight}x
+                            </Badge>
+                          </td>
+                          <td className="px-3 py-2 text-muted-foreground">
+                            {row.source === "auto"
+                              ? gt`Auto`
+                              : row.source === "manual"
+                                ? gt`Manual`
+                                : gt`Default`}
+                          </td>
+                          <td className="px-3 py-2 text-muted-foreground">{row.note || "-"}</td>
+                        </tr>
+                      ))
+                    : displayedAllRows.map((item) => (
+                        <tr key={item.modelKey} className="hover:bg-muted/20">
+                          <td className="px-3 py-2 font-mono text-foreground">{item.modelKey}</td>
+                          <td className="px-3 py-2 tabular-nums">
+                            <Badge variant={item.weight <= 3 ? "secondary" : "outline"}>
+                              {item.weight}x
+                            </Badge>
+                          </td>
+                          <td className="px-3 py-2 text-muted-foreground">
+                            {item.source === "auto" ? gt`Auto` : gt`Manual`}
+                          </td>
+                          <td className="px-3 py-2 text-muted-foreground">{item.note || "-"}</td>
+                        </tr>
+                      ))}
+                  {(effectiveTab === "available"
+                    ? availableRows.length
+                    : displayedAllRows.length) === 0 ? (
                     <tr>
                       <td colSpan={4} className="px-3 py-6 text-center text-muted-foreground">
                         <T>No matching models found.</T>
@@ -240,11 +347,54 @@ function KinocodeAccountSettingsBody({ environmentId }: { readonly environmentId
                 </tbody>
               </table>
             </div>
+
+            {effectiveTab === "all" && hasMoreAllRows ? (
+              <div className="flex justify-center">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setVisibleCount((prev) => prev + PAGE_SIZE)}
+                >
+                  {gt`Show more (${allWeightRows.length - displayedAllRows.length} remaining)`}
+                </Button>
+              </div>
+            ) : null}
           </section>
         </>
-      ) : isSignedInKinocode && isLoading ? (
+      ) : isLoading ? (
         <div className="rounded-xl border border-border/70 bg-card/60 p-6 text-sm text-muted-foreground">
           <T>Loading Kinocode usage and model multipliers…</T>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function KinocodeAccountSettingsBody({ environmentId }: { readonly environmentId: EnvironmentId }) {
+  const { state: accountState } = useK3RelayAccountState(environmentId);
+  const isSignedInKinocode =
+    accountState?.signedIn === true && accountState.provider === "kinocode";
+
+  if (isSignedInKinocode) {
+    return <KinocodeSignedInView key={environmentId} environmentId={environmentId} />;
+  }
+
+  return (
+    <div className="space-y-8">
+      <div className="space-y-1">
+        <h2 className="text-lg font-semibold tracking-tight text-foreground">
+          <T>Kinocode</T>
+        </h2>
+        <p className="text-sm text-muted-foreground">
+          <T>
+            Live monthly token balance and dynamic model cost multipliers for your K3 Connect
+            account.
+          </T>
+        </p>
+      </div>
+      {accountState ? (
+        <div className="rounded-xl border border-border/70 bg-card/60 p-4 text-sm text-muted-foreground">
+          <T>Sign in to K3 Connect to view your Kinocode token balance and model multipliers.</T>
         </div>
       ) : null}
     </div>

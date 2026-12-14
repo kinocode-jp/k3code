@@ -128,6 +128,7 @@ import {
 import { SettingsEnvironmentsRouteScreen } from "./features/settings/SettingsEnvironmentsRouteScreen";
 import { SettingsFollowUpRouteScreen } from "./features/settings/SettingsFollowUpRouteScreen";
 import { SettingsQuickPromptsRouteScreen } from "./features/settings/SettingsQuickPromptsRouteScreen";
+import { SettingsKinocodeRouteScreen } from "./features/settings/SettingsKinocodeRouteScreen";
 import { SettingsLanguageRouteScreen } from "./features/settings/SettingsLanguageRouteScreen";
 import {
   SettingsEnvironmentMaintenanceRouteScreen,
@@ -221,6 +222,7 @@ const ROUTE_TITLES: Readonly<Record<string, string | Msg>> = {
   SettingsVoiceAdvanced: msg("Advanced"),
   SettingsFollowUp: msg({ context: "noun, settings page title" })`Chat`,
   SettingsQuickPrompts: msg("Quick prompts"),
+  SettingsKinocode: msg("Kinocode"),
   SettingsScheduledTasks: msg("Scheduled tasks"),
   SettingsBots: msg("Bots"),
   SettingsBot: msg("Bot"),
@@ -424,6 +426,11 @@ const SETTINGS_SCREENS = {
   SettingsQuickPrompts: createNativeStackScreen({
     screen: SettingsQuickPromptsRouteScreen,
     linking: "settings/quick-prompts",
+    options: settingsPage(),
+  }),
+  SettingsKinocode: createNativeStackScreen({
+    screen: SettingsKinocodeRouteScreen,
+    linking: "settings/kinocode",
     options: settingsPage(),
   }),
   SettingsBots: createNativeStackScreen({
