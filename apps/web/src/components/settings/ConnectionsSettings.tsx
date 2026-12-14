@@ -54,6 +54,7 @@ import { EnvironmentIconMenu } from "./EnvironmentIconPicker";
 import { RenameEnvironmentDialog } from "./RenameEnvironmentDialog";
 import { FoldedSettingsSection } from "./FoldedSettingsSection";
 import { K3RelayIntroducePanel } from "./K3RelayIntroducePanel";
+import { ExternalMcpSpotlightSection } from "./ExternalMcpSpotlightSection";
 import { K3RelaySettings } from "./K3RelaySettings";
 import { EnvironmentsMap } from "./EnvironmentsMap";
 import { LinkedEnvironmentsSettings } from "./LinkedEnvironmentsSettings";
@@ -1339,6 +1340,12 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
       {renameDialog}
       {accessEnvironmentId !== null ? (
         <>
+          <ExternalMcpSpotlightSection
+            key={`external-mcp:${accessEnvironmentId}`}
+            environmentId={accessEnvironmentId}
+            environmentLabel={accessEnvironment?.label}
+            canWrite={canConfigureRelay}
+          />
           <SettingsSection
             {...searchableSetting("connections-environment")}
             title={
@@ -1587,13 +1594,14 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
             />
           ) : null}
           <K3RelaySettings
-            key={accessEnvironmentId}
+            key={`k3-relay:${accessEnvironmentId}`}
             environmentId={accessEnvironmentId}
             canWrite={canConfigureRelay}
             localHost={
               isPrimaryAccess && (!!desktopBridge || isLoopbackHostname(window.location.hostname))
             }
             networkAccessEnabled={isLocalBackendNetworkAccessible}
+            showExternalMcp={false}
           />
           {savedEnvironments.some(
             (environment) =>

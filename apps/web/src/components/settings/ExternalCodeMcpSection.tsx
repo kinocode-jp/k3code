@@ -173,11 +173,11 @@ export function ExternalCodeMcpSection({
         }
       >
         {projects.length === 0 ? (
-          <p className="text-xs text-muted-foreground">
+          <p className="mt-3 pb-2.5 text-xs text-muted-foreground">
             {gt`No projects registered in this environment yet.`}
           </p>
         ) : (
-          <div className="flex flex-col gap-2">
+          <div className="mt-3 flex flex-col gap-2 pb-2.5">
             {projects.map((project) => {
               const checked = allowedSet.has(project.id);
               return (
@@ -221,11 +221,11 @@ export function ExternalCodeMcpSection({
           }
         >
           {stdioMcpServers.length === 0 ? (
-            <p className="text-xs text-muted-foreground">
+            <p className="mt-3 pb-2.5 text-xs text-muted-foreground">
               {gt`No enabled local stdio MCP servers configured above.`}
             </p>
           ) : (
-            <div className="flex flex-col gap-2">
+            <div className="mt-3 flex flex-col gap-2 pb-2.5">
               {stdioMcpServers.map((server) => {
                 const checked = allowedMcpSet.has(server.name);
                 return (

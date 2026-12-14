@@ -513,6 +513,7 @@ export const make = Effect.gen(function* () {
       minWidth: DesktopAppSettings.MIN_MAIN_WINDOW_SIZE.width,
       minHeight: DesktopAppSettings.MIN_MAIN_WINDOW_SIZE.height,
       show: false,
+      skipTaskbar: false,
       autoHideMenuBar: true,
       ...(environment.platform === "darwin" ? { disableAutoHideCursor: true } : {}),
       backgroundColor: getInitialWindowBackgroundColor(shouldUseDarkColors),
@@ -1184,8 +1185,18 @@ export const make = Effect.gen(function* () {
       firstRevealComplete = true;
       pendingMainReveals.delete(window);
       window.webContents.setBackgroundThrottling(true);
-      if (persistedSettings.mainWindowMaximized) window.maximize();
-      yield* electronWindow.reveal(window);
+      // On Windows 11, maximizing a hidden window marks it visible before reveal() runs show(),
+      // which can leave the XAML taskbar button stuck unrendered. Reveal first and register the tab.
+      if (environment.platform === "win32") {
+        yield* electronWindow.reveal(window);
+        if (!window.isDestroyed()) {
+          if (persistedSettings.mainWindowMaximized) window.maximize();
+          window.setSkipTaskbar(false);
+        }
+      } else {
+        if (persistedSettings.mainWindowMaximized) window.maximize();
+        yield* electronWindow.reveal(window);
+      }
       yield* dismissConnectingSplash;
     });
     pendingMainReveals.set(window, revealWhenReady);

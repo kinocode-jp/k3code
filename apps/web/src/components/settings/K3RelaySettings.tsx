@@ -91,7 +91,7 @@ export function relayWebhookProblem(status: K3RelayHookIngressStatus, gt: GT): s
   }
 }
 
-function relayMcpProblem(status: K3RelayHookIngressStatus, gt: GT): string | null {
+export function relayMcpProblem(status: K3RelayHookIngressStatus, gt: GT): string | null {
   switch (status) {
     case "unsupported":
       return gt`This relay does not accept external MCP connections. Its operator can turn them on with ${{ setting: "MCP_INGRESS=1" }}.`;
@@ -128,6 +128,7 @@ export function K3RelaySettingsView({
   networkAccessEnabled,
   canWrite,
   busy,
+  showExternalMcp = true,
   actions,
 }: {
   readonly account?: ReactNode;
@@ -137,6 +138,7 @@ export function K3RelaySettingsView({
   readonly networkAccessEnabled: boolean;
   readonly canWrite: boolean;
   readonly busy: boolean;
+  readonly showExternalMcp?: boolean;
   readonly actions: K3RelaySettingsActions;
 }) {
   const gt = useGT();
@@ -389,7 +391,7 @@ export function K3RelaySettingsView({
           description={relayWebhookProblem(state.hookIngress.status, gt)}
         />
       ) : null}
-      {state.enabled && state.policyAllowed ? (
+      {showExternalMcp && state.enabled && state.policyAllowed ? (
         <SettingsRow
           title={gt`External MCP endpoint (/mcp)`}
           description={gt`Exposes a public HTTPS URL for external AI apps (such as Gemini Web or Claude Web). Off by default; when enabled, the relay forwards OAuth and MCP traffic over TLS without storing or logging requests or tokens.`}
@@ -410,13 +412,16 @@ export function K3RelaySettingsView({
           }
         />
       ) : null}
-      {state.enabled && state.policyAllowed && relayMcpProblem(state.mcpIngress.status, gt) ? (
+      {showExternalMcp &&
+      state.enabled &&
+      state.policyAllowed &&
+      relayMcpProblem(state.mcpIngress.status, gt) ? (
         <SettingsRow
           title={gt`External MCP through the relay is closed`}
           description={relayMcpProblem(state.mcpIngress.status, gt)}
         />
       ) : null}
-      {state.enabled && state.policyAllowed && mcpUrl !== null ? (
+      {showExternalMcp && state.enabled && state.policyAllowed && mcpUrl !== null ? (
         <div className={ITEM_ROW_CLASSNAME}>
           <div className={ITEM_ROW_INNER_CLASSNAME}>
             <div className="flex min-w-0 flex-1 items-center gap-2">
@@ -656,11 +661,13 @@ export function K3RelaySettings({
   environmentId,
   canWrite,
   networkAccessEnabled,
+  showExternalMcp = true,
 }: {
   readonly localHost: boolean;
   readonly environmentId: EnvironmentId;
   readonly canWrite: boolean;
   readonly networkAccessEnabled: boolean;
+  readonly showExternalMcp?: boolean;
 }) {
   const gt = useGT();
   const { state, error } = useK3RelayHostState(environmentId);
@@ -736,6 +743,7 @@ export function K3RelaySettings({
       networkAccessEnabled={networkAccessEnabled}
       canWrite={canWrite}
       busy={busy}
+      showExternalMcp={showExternalMcp}
       actions={actions}
     />
   );

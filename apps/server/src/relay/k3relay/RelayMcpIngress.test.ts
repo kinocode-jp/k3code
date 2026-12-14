@@ -67,13 +67,15 @@ describe("RelayMcpIngress", () => {
           authorization_endpoint: "https://relay.example/m/abc/oauth/mcp/authorize",
           padding: "x".repeat(1024),
         };
+        let seenAcceptEncoding: string | undefined = "not-called";
         const extraRoutes = Layer.mergeAll(
           HttpRouter.add(
             "GET",
             "/.well-known/oauth-protected-resource/mcp",
-            Effect.map(HttpServerRequest.HttpServerRequest, (request) =>
-              HttpServerResponse.jsonUnsafe(requestUrls(request)),
-            ),
+            Effect.map(HttpServerRequest.HttpServerRequest, (request) => {
+              seenAcceptEncoding = request.headers["accept-encoding"];
+              return HttpServerResponse.jsonUnsafe(requestUrls(request));
+            }),
           ),
           HttpRouter.add(
             "GET",
@@ -123,13 +125,18 @@ describe("RelayMcpIngress", () => {
 
           const http = yield* HttpClient.HttpClient;
           const discovery = yield* http
-            .get(`${base}/.well-known/oauth-protected-resource/mcp`)
+            .execute(
+              HttpClientRequest.get(`${base}/.well-known/oauth-protected-resource/mcp`).pipe(
+                HttpClientRequest.setHeader("accept-encoding", "gzip, deflate, br"),
+              ),
+            )
             .pipe(
               Effect.flatMap((res) =>
                 res.text.pipe(Effect.map((body) => ({ status: res.status, body }))),
               ),
             );
           expect(discovery.status).toBe(200);
+          expect(seenAcceptEncoding).toBeUndefined();
           expect(JSON.parse(discovery.body)).toEqual({ issuer: base, resource: mcpUrl });
 
           // Regression: RelayMcpIngress strips content-encoding, so it must strip accept-encoding

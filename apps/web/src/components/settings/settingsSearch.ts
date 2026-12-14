@@ -177,7 +177,12 @@ const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
     id: "quick",
     heading: msg("Quick menu"),
     alwaysOpen: true,
-    paths: ["/settings/quick-prompts", "/settings/scheduled-tasks", "/settings/connections"],
+    paths: [
+      "/settings/quick-prompts",
+      "/settings/scheduled-tasks",
+      "/settings/connections",
+      "/settings/bots",
+    ],
   },
   {
     id: "core",
@@ -194,13 +199,7 @@ const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
   {
     id: "agents",
     heading: msg("Agents"),
-    paths: [
-      "/settings/tools",
-      "/settings/threads",
-      "/settings/browser",
-      "/settings/devices",
-      "/settings/bots",
-    ],
+    paths: ["/settings/tools", "/settings/threads", "/settings/browser", "/settings/devices"],
   },
   {
     id: "code",
@@ -1735,6 +1734,17 @@ const SETTINGS_SEARCH_ITEMS = [
     windowsOnly: true,
     localBackendManagementOnly: true,
     wslAvailableOnly: true,
+  },
+  {
+    id: "external-mcp",
+    title: msg("External MCP (Gemini Web)"),
+    to: "/settings/access",
+    targetId: "external-mcp",
+    searchTerms: [
+      msg(
+        "gemini web antigravity external mcp endpoint remote connector claude chatgpt token connect",
+      ),
+    ],
   },
   {
     id: "k3-connect",

@@ -1,9 +1,11 @@
 import { EnvironmentId, type K3RelayHostState } from "@t3tools/contracts";
+import * as Result from "effect/Result";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 
 import { render } from "../../../test/render";
 import "~/index.css";
+import { ExternalMcpSpotlightSection } from "./ExternalMcpSpotlightSection";
 import {
   K3RelaySettings,
   type K3RelaySettingsActions,
@@ -14,12 +16,25 @@ const login = vi.hoisted(() => ({
   interruptedAt: undefined as number | undefined,
   host: null as K3RelayHostState | null,
   providers: [] as string[],
+  setEnabled: vi.fn(async () => ({ ok: true as const })),
+  setMcp: vi.fn(async () => ({ ok: true as const })),
   signIn: vi.fn(async () => ({ ok: true, value: { authorizeUrl: "https://example.test/login" } })),
   openExternal: vi.fn(async () => {}),
+  mintCode: vi.fn(async () =>
+    Result.succeed({
+      id: "code-1",
+      credential: "ABCD1234EFGH",
+      label: "Gemini Web",
+      expiresAt: { epochMilliseconds: NOW + 300_000 },
+    }),
+  ),
 }));
 vi.mock("~/k3relay/hostApi", () => ({
   useK3RelayHostState: () => ({ state: login.host, error: null }),
-  useK3RelayHostActions: () => ({ setEnabled: async () => ({ ok: true }) }),
+  useK3RelayHostActions: () => ({
+    setEnabled: login.setEnabled,
+    setMcp: login.setMcp,
+  }),
   useK3RelayAccountState: () => ({
     state: {
       availableProviders: login.providers,
@@ -37,6 +52,35 @@ vi.mock("~/k3relay/hostApi", () => ({
 }));
 vi.mock("~/localApi", () => ({
   readLocalApi: () => ({ shell: { openExternal: login.openExternal } }),
+}));
+vi.mock("~/state/peerPairingCode", () => ({
+  mintMcpApprovalCodeOn: login.mintCode,
+}));
+vi.mock("~/state/session", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("~/state/session")>();
+  return {
+    ...actual,
+    useEnvironmentScope: (
+      environmentId: Parameters<typeof actual.useEnvironmentScope>[0],
+      scope: Parameters<typeof actual.useEnvironmentScope>[1],
+    ) => (scope === "access:write" ? true : actual.useEnvironmentScope(environmentId, scope)),
+    useEnvironmentSessionState: () => ({
+      data: {
+        authenticated: true,
+        scopes: [
+          "orchestration:read",
+          "orchestration:operate",
+          "terminal:operate",
+          "access:write",
+          "relay:read",
+          "relay:write",
+        ],
+      },
+    }),
+  };
+});
+vi.mock("~/state/managedPolicy", () => ({
+  useManagedPolicy: () => undefined,
 }));
 
 const NOW = 1_800_000_000_000;
@@ -517,5 +561,168 @@ describe("K3RelaySettingsView", () => {
     await expect
       .element(screen.getByRole("textbox", { name: "Relay server address" }))
       .toBeVisible();
+  });
+});
+
+describe("ExternalMcpSpotlightSection", () => {
+  it("enables K3 Connect and external MCP in one click, issues & copies a code inline, resets on environment switch, and opens Gemini Web without overwriting clipboard", async () => {
+    login.setEnabled.mockClear();
+    login.setMcp.mockClear();
+    login.openExternal.mockClear();
+    login.mintCode.mockClear();
+    login.host = { ...baseState, enabled: false, registered: false, status: "disabled" };
+    vi.setSystemTime(NOW);
+
+    try {
+      await using screen = await render(
+        <ExternalMcpSpotlightSection
+          key="local"
+          environmentId={EnvironmentId.make("local")}
+          environmentLabel="My PC"
+          canWrite
+        />,
+      );
+
+      await screen.getByRole("button", { name: "Enable K3 Connect & MCP" }).click();
+      expect(login.setEnabled).toHaveBeenCalledWith(true);
+      expect(login.setMcp).toHaveBeenCalledWith(true);
+
+      const mcpUrl = "https://relay.k3.kinocode.jp/m/testendpoint/mcp";
+      login.host = {
+        ...baseState,
+        enabled: true,
+        mcp: true,
+        mcpIngress: { status: "open", mcpUrl },
+      };
+      await screen.rerender(
+        <ExternalMcpSpotlightSection
+          key="local"
+          environmentId={EnvironmentId.make("local")}
+          environmentLabel="My PC"
+          canWrite
+        />,
+      );
+
+      using writeText = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+      await screen.getByRole("button", { name: "Issue & copy code" }).click();
+
+      expect(login.mintCode).toHaveBeenCalledWith(EnvironmentId.make("local"), "auto");
+      await expect
+        .element(screen.getByRole("textbox", { name: "One-time approval code" }))
+        .toHaveValue("ABCD1234EFGH");
+      expect(writeText).toHaveBeenCalledTimes(1);
+      expect(writeText).toHaveBeenCalledWith("ABCD1234EFGH");
+
+      await screen.getByRole("button", { name: "Open Gemini Web" }).click();
+      expect(login.openExternal).toHaveBeenCalledWith(
+        `https://gemini.google.com/customize/connectors?mcp_url=${encodeURIComponent(mcpUrl)}`,
+      );
+      expect(writeText).toHaveBeenCalledTimes(1);
+
+      // Switching environments remounts the spotlight section and clears the previous code.
+      await screen.rerender(
+        <ExternalMcpSpotlightSection
+          key="remote"
+          environmentId={EnvironmentId.make("remote")}
+          environmentLabel="Remote PC"
+          canWrite
+        />,
+      );
+      expect(screen.getByRole("textbox", { name: "One-time approval code" }).query()).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("shows the reason instead of Waiting when external MCP is unsupported or blocked by transport policy", async () => {
+    login.host = {
+      ...baseState,
+      enabled: true,
+      mcp: true,
+      mcpIngress: { status: "unsupported", mcpUrl: null },
+    };
+
+    await using screen = await render(
+      <ExternalMcpSpotlightSection
+        key="local"
+        environmentId={EnvironmentId.make("local")}
+        environmentLabel="My PC"
+        canWrite
+      />,
+    );
+
+    await expect
+      .element(screen.getByText("External MCP through the relay is closed"))
+      .toBeVisible();
+    expect(screen.getByText("Waiting").query()).toBeNull();
+  });
+
+  it("resets minting state and ignores stale results when MCP is turned off mid-request", async () => {
+    const deferred = Promise.withResolvers<
+      Result.Result<
+        {
+          readonly id: string;
+          readonly credential: string;
+          readonly label: string;
+          readonly expiresAt: { readonly epochMilliseconds: number };
+        },
+        unknown
+      >
+    >();
+    login.mintCode.mockImplementationOnce(() => deferred.promise as never);
+    login.host = {
+      ...baseState,
+      enabled: true,
+      mcp: true,
+      mcpIngress: { status: "open", mcpUrl: "https://relay.k3.kinocode.jp/m/testendpoint/mcp" },
+    };
+
+    const section = () => (
+      <ExternalMcpSpotlightSection
+        key="local"
+        environmentId={EnvironmentId.make("local")}
+        environmentLabel="My PC"
+        canWrite
+      />
+    );
+    await using screen = await render(section());
+    using writeText = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+
+    await screen.getByRole("button", { name: "Issue & copy code" }).click();
+    await expect.element(screen.getByRole("button", { name: "Getting code…" })).toBeDisabled();
+
+    // Toggling MCP off while minting cancels the in-flight code and clears mintingCode.
+    await screen.getByRole("switch", { name: "Turn external MCP endpoint on or off" }).click();
+    expect(login.setMcp).toHaveBeenCalledWith(false);
+
+    login.host = {
+      ...baseState,
+      enabled: true,
+      mcp: false,
+      mcpIngress: { status: "off", mcpUrl: null },
+    };
+    await screen.rerender(section());
+
+    deferred.resolve(
+      Result.succeed({
+        id: "stale",
+        credential: "STALE1234567",
+        label: "Gemini Web",
+        expiresAt: { epochMilliseconds: NOW + 300_000 },
+      }),
+    );
+    await deferred.promise;
+
+    login.host = {
+      ...baseState,
+      enabled: true,
+      mcp: true,
+      mcpIngress: { status: "open", mcpUrl: "https://relay.k3.kinocode.jp/m/testendpoint/mcp" },
+    };
+    await screen.rerender(section());
+
+    await expect.element(screen.getByRole("button", { name: "Issue & copy code" })).toBeEnabled();
+    expect(screen.getByRole("textbox", { name: "One-time approval code" }).query()).toBeNull();
+    expect(writeText).not.toHaveBeenCalled();
   });
 });

@@ -4549,7 +4549,7 @@ export default function ChatView(props: ChatViewProps) {
                                 />
                               </>
                             ) : null}
-                            {composerMounted && isDraftHeroState && canOperateThread ? (
+                            {composerMounted && canOperateThread ? (
                               <QuickPromptChips
                                 onInsert={(text) => {
                                   if (

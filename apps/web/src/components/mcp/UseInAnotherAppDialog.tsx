@@ -1,20 +1,13 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { useCloudAuth as useAuth } from "../../cloud/managedAuth";
 import { useAtomValue } from "@effect/atom-react";
-import {
-  managedCapabilityDenial,
-  managedRuntimeModeDenial,
-} from "@t3tools/client-runtime/contract-labels";
 import { offersLinkedEnvironments } from "@t3tools/client-runtime/link-request";
 import {
-  AuthAccessWriteScope,
   AuthMcpClientAccess,
   AuthRelayConfigureScope,
   AuthRelayReadScope,
   type EnvironmentConnectReachability,
   type EnvironmentId,
-  mcpClientScopes,
-  sessionGrantsScope,
 } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import { CheckIcon, CopyIcon } from "lucide-react";
@@ -45,14 +38,13 @@ import {
   useEnvironmentIdentities,
   usePrimaryEnvironmentId,
 } from "~/state/environments";
-import { useManagedPolicy } from "~/state/managedPolicy";
 import { mintMcpApprovalCodeOn } from "~/state/peerPairingCode";
 import { peerLinkEnvironment } from "~/state/peerLinks";
 import { useEnvironmentQuery } from "~/state/query";
 import { relayEnvironmentDiscovery } from "~/state/relay";
 import { serverEnvironment } from "~/state/server";
 import { useK3RelayHostState } from "~/k3relay/hostApi";
-import { useEnvironmentScope, useEnvironmentSessionState } from "~/state/session";
+import { useEnvironmentScope } from "~/state/session";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { useT3ConnectAuthPrompt } from "../clerk/useT3ConnectAuthPrompt";
 import { CommandBlock } from "../CommandBlock";
@@ -64,6 +56,7 @@ import { RadioGroup } from "../ui/radio-group";
 import { Spinner } from "../ui/spinner";
 import { toastManager } from "../ui/toast";
 import { WizardFooter, WizardHeader, WizardPanel, WizardPopup, WizardSteps } from "../ui/wizard";
+import { DEFAULT_MCP_ACCESS_LEVELS, useGrantableMcpLevels } from "./mcpAccessLevels";
 import { afterFailedCheck, resolveMcpGate } from "./mcpGate";
 import { MCP_APPS, type McpApp, mcpHandoffAction, OTHER_MCP_APP_STEPS } from "./mcpApps";
 import { closeUseInAnotherApp } from "./useInAnotherAppDialogStore";
@@ -109,11 +102,14 @@ function Wizard({
   const gt = useGT();
   const m = useMessages();
   const gate = useGate(environment);
-  const levels = useGrantableLevels(environment);
+  const levels = useGrantableMcpLevels(environment.environmentId, environment.label);
   const [step, setStep] = useState<Step>(0);
-  const [choice, setChoice] = useState<Choice | null>(null);
+  const [choice, setChoice] = useState<Choice | null>(
+    () => MCP_APPS.find((app) => app.id === "gemini") ?? null,
+  );
   const [picked, setPicked] = useState<AuthMcpClientAccess | null>(null);
-  const access = picked ?? DEFAULT_LEVELS.find((level) => levels.get(level) === undefined) ?? null;
+  const access =
+    picked ?? DEFAULT_MCP_ACCESS_LEVELS.find((level) => levels.get(level) === undefined) ?? null;
   const open = gate.gate.kind === "open";
   const k3Relay = useK3RelayHostState(environment.environmentId).state;
   const k3RelayMcpOpen =
@@ -199,42 +195,6 @@ function Wizard({
         </WizardFooter>
       ) : null}
     </>
-  );
-}
-
-/** The level the Access step starts at: Full access, else the next one down that can be granted. */
-const DEFAULT_LEVELS: readonly AuthMcpClientAccess[] = [
-  "full-access",
-  "auto",
-  "auto-accept-edits",
-  "approval-required",
-  "read-only",
-];
-
-/** Why each level cannot be granted on this environment; absent when it can. */
-function useGrantableLevels(environment: EnvironmentPresentation) {
-  const environmentId = environment.environmentId;
-  const session = useEnvironmentSessionState(environmentId).data;
-  const canMint = useEnvironmentScope(environmentId, AuthAccessWriteScope);
-  const policy = useManagedPolicy(environmentId);
-  const gt = useGT();
-  const messages = useMessages();
-  // The server refuses codes for any level when its policy keeps remote clients out.
-  const remoteDenial = managedCapabilityDenial(policy, "remoteClients", messages);
-  return new Map(
-    AuthMcpClientAccess.literals.flatMap((level) => {
-      const reason =
-        remoteDenial ??
-        (!canMint
-          ? gt`This device needs the Manage access permission on ${{ environment: environment.label }}.`
-          : session === null ||
-              !mcpClientScopes(level).every((scope) => sessionGrantsScope(session, scope))
-            ? gt`This device cannot grant this on ${{ environment: environment.label }}.`
-            : level === "read-only"
-              ? undefined
-              : managedRuntimeModeDenial(policy, level, messages));
-      return reason === undefined ? [] : [[level, reason] as const];
-    }),
   );
 }
 

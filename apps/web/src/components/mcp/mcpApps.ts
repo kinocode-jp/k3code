@@ -47,7 +47,25 @@ export interface McpApp {
 
 const encoded = encodeURIComponent;
 
+export const GEMINI_CONNECTORS_URL = "https://gemini.google.com/customize/connectors";
+export const geminiConnectorUrl = (mcpUrl: string) =>
+  `${GEMINI_CONNECTORS_URL}?mcp_url=${encoded(mcpUrl)}`;
+
 export const MCP_APPS: readonly McpApp[] = [
+  {
+    id: "gemini",
+    name: "Gemini",
+    logo: geminiLogo,
+    handoff: {
+      kind: "open",
+      link: geminiConnectorUrl,
+    },
+    steps: [
+      msg("In Gemini, open Customize, then Connected apps."),
+      msg("Choose + Custom, paste the URL, and click Next."),
+    ],
+    docs: "https://support.google.com/gemini/answer/17209137",
+  },
   {
     id: "poke",
     name: "Poke",
@@ -101,17 +119,6 @@ export const MCP_APPS: readonly McpApp[] = [
     steps: [msg("Send this message to any of your Grok Bots.")],
     note: msg("Shared with all your Grok Bots."),
     docs: "https://docs.x.ai/grok-bot/computer-and-apps",
-  },
-  {
-    id: "gemini",
-    name: "Gemini",
-    logo: geminiLogo,
-    handoff: { kind: "copy-url", link: "https://gemini.google.com/apps" },
-    steps: [
-      msg("In Gemini, open Settings, then Connected apps."),
-      msg("Choose Custom apps, then Add, and paste the URL."),
-    ],
-    docs: "https://support.google.com/gemini/answer/17209137",
   },
   {
     id: "muse",

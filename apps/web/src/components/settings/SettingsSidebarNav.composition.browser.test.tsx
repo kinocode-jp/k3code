@@ -203,6 +203,7 @@ it("collapses headed groups by default and expands them on click", async () => {
   await page.viewport(1280, 800);
   window.localStorage.removeItem("k3code:settings-nav-open-groups");
   setup([
+    { id: "external-mcp", title: "External MCP (Gemini Web)", to: "/settings/access" },
     { id: "fallback-model", title: "Fallback model", to: "/settings/threads" },
     { id: "navigation-entries", title: "Navigation tabs", to: "/settings/general" },
     { id: "quick-prompts", title: "Quick prompts", to: "/settings/quick-prompts" },
@@ -214,11 +215,13 @@ it("collapses headed groups by default and expands them on click", async () => {
       item.getAttribute("data-settings-section"),
     ),
   ).toEqual([
+    "external-mcp",
     "fallback-model",
     "navigation-entries",
     "/settings/quick-prompts",
     "/settings/scheduled-tasks",
     "/settings/connections",
+    "/settings/bots",
   ]);
   expect(page.getByRole("button", { name: "Environments", exact: true }).elements()).toHaveLength(
     1,

@@ -135,6 +135,7 @@ function makeFakeBrowserWindow() {
     setBackgroundColor: vi.fn(),
     setAutoHideCursor: vi.fn(),
     setFullScreen: vi.fn(),
+    setSkipTaskbar: vi.fn(),
     setOpacity: vi.fn(),
     setTitle: vi.fn(),
     setTitleBarOverlay: vi.fn(),
@@ -165,6 +166,7 @@ function makeFakeBrowserWindow() {
     setBackgroundThrottling: webContents.setBackgroundThrottling,
     setAutoHideCursor: window.setAutoHideCursor,
     setFullScreen: window.setFullScreen,
+    setSkipTaskbar: window.setSkipTaskbar,
     setOpacity: window.setOpacity,
     webContentsListeners,
     webContentsOnce: webContents.once,
@@ -1045,6 +1047,50 @@ describe("DesktopWindow", () => {
         if (typeof overlay === "object") {
           assert.equal(overlay.height, expectedHeight);
         }
+      }),
+  );
+
+  it.effect.each([false, true])(
+    "reveals before maximize and setSkipTaskbar on win32 (destroyedDuringReveal=%s)",
+    (destroyedDuringReveal) =>
+      Effect.gen(function* () {
+        const fakeWindow = makeFakeBrowserWindow();
+        let destroyed = false;
+        fakeWindow.isDestroyed.mockImplementation(() => destroyed);
+        const order: Array<string> = [];
+        fakeWindow.maximize.mockImplementation(() => {
+          order.push("maximize");
+        });
+        fakeWindow.setSkipTaskbar.mockImplementation((skip) => {
+          order.push(`setSkipTaskbar:${String(skip)}`);
+        });
+        const layer = layerTest({
+          window: fakeWindow.window,
+          createCount: yield* Ref.make(0),
+          mainWindow: yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none()),
+          platform: "win32",
+          desktopSettings: {
+            ...DesktopAppSettings.DEFAULT_DESKTOP_SETTINGS,
+            mainWindowMaximized: true,
+          },
+          onReveal: () => {
+            order.push("reveal");
+            if (destroyedDuringReveal) {
+              destroyed = true;
+            }
+          },
+        });
+
+        yield* Effect.gen(function* () {
+          const desktopWindow = yield* DesktopWindow.DesktopWindow;
+          yield* desktopWindow.handleBackendReady(new URL("http://127.0.0.1:3773"));
+          fakeWindow.windowListeners.get("ready-to-show")?.();
+        }).pipe(Effect.provide(layer));
+
+        assert.deepEqual(
+          order,
+          destroyedDuringReveal ? ["reveal"] : ["reveal", "maximize", "setSkipTaskbar:false"],
+        );
       }),
   );
 });

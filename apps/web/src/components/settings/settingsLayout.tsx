@@ -3,7 +3,7 @@ import { AuthSettingsWriteScope } from "@t3tools/contracts";
 import { usePrimaryEnvironmentId, usePrimaryEnvironment } from "../../state/environments";
 import { useEnvironmentScope, useEnvironmentsWithScope } from "../../state/session";
 import { useServerConfigs } from "../../state/entities";
-import { InfoIcon, Undo2Icon } from "lucide-react";
+import { CircleHelpIcon, InfoIcon, Undo2Icon } from "lucide-react";
 import { isManagedSettingPath, type ServerSettings } from "@t3tools/contracts";
 import { useGT } from "gt-react";
 import { useLocation, useNavigate } from "@tanstack/react-router";
@@ -320,6 +320,7 @@ function projectOverrides(
 export function SettingsRow({
   title,
   description,
+  tooltip,
   status,
   resetAction,
   onResetOverride,
@@ -337,6 +338,8 @@ export function SettingsRow({
 }: Omit<ComponentPropsWithoutRef<"div">, "title"> & {
   title: ReactNode;
   description?: ReactNode;
+  /** Optional plain-text tooltip shown on the `?` icon when `description` contains interactive markup. */
+  tooltip?: string;
   status?: ReactNode;
   resetAction?: ReactNode;
   onResetOverride?: () => void;
@@ -505,6 +508,30 @@ export function SettingsRow({
         <div className="min-w-0 flex-1 space-y-1">
           <div className="flex min-h-5 items-center gap-1.5">
             <h3 className="min-w-0 text-sm font-medium text-foreground">{title}</h3>
+            {(() => {
+              const tooltipText =
+                tooltip ?? (typeof description === "string" ? description : undefined);
+              if (!tooltipText) return null;
+              return (
+                <Tooltip>
+                  <TooltipTrigger
+                    delay={150}
+                    render={
+                      <Button
+                        size="icon-micro"
+                        variant="ghost-muted"
+                        aria-label={
+                          typeof title === "string" ? gt`About ${{ title }}` : gt`Setting details`
+                        }
+                      >
+                        <CircleHelpIcon className="size-3.5" aria-hidden />
+                      </Button>
+                    }
+                  />
+                  <TooltipPopup side="top">{tooltipText}</TooltipPopup>
+                </Tooltip>
+              );
+            })()}
             {renderedReset ? (
               <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center">
                 {renderedReset}

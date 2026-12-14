@@ -190,6 +190,7 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
     ["legacy-import", ImportIcon],
   ] as const;
   const shortcuts = [
+    { id: "external-mcp", Icon: PlugIcon, label: gt`External MCP (Gemini Web)` },
     { id: "fallback-model", Icon: CpuIcon, label: gt`Fallback model` },
     { id: "navigation-entries", Icon: PanelsTopLeftIcon, label: gt`Navigation tabs` },
   ].flatMap(({ id, Icon, label }) => {

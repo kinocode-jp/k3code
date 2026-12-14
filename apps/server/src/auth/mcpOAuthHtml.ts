@@ -53,7 +53,7 @@ const EN_COPY: McpHtmlCopy = {
   approvalCodeLabel: "One-time approval code",
   approvalCodePlaceholder: "Paste code from K3 Code",
   approvalCodeHint:
-    "Generate a code in K3 Code (Use in another app → Get code, or Settings → Sharing & access).",
+    "Generate a code in K3 Code (Settings → Access → External MCP, or Use in another app → Get code). An app approval code applies its own access level.",
   deny: "Deny",
   approve: "Approve",
   accessLabels: {
@@ -83,7 +83,7 @@ const COPY: Readonly<Record<McpHtmlLocale, McpHtmlCopy>> = {
     approvalCodeLabel: "ワンタイム承認コード",
     approvalCodePlaceholder: "K3 Code のコードを貼り付け",
     approvalCodeHint:
-      "K3 Code でコードを発行してください（別のアプリで使う → コードを取得、または 設定 → 共有とアクセス）。",
+      "K3 Code でコードを発行してください（設定 → アクセス → 外部 MCP、または 別のアプリで使う → コードを取得）。アプリ承認コードには発行時のアクセスレベルが適用されます。",
     deny: "拒否",
     approve: "許可",
     accessLabels: {

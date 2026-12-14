@@ -170,115 +170,112 @@ export function QuickPromptsSettingsPage() {
               onCheckedChange={setEnabled}
             />
           }
-          description={gt`Show quick prompt chips above the composer in a new chat. Toggle individual prompts on or off, or create your own.`}
+          description={gt`Show quick prompt chips above the composer in a chat. Toggle individual prompts on or off, or create your own.`}
         />
 
         {items.length === 0 ? (
-          <p className="text-xs text-muted-foreground">
+          <p className="px-3 py-3 text-sm text-muted-foreground sm:px-4">
             <T>No quick prompts yet.</T>
           </p>
         ) : (
-          <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
-            {items.map((item) => (
-              <li
-                key={item.id}
-                className="flex items-center gap-3 rounded-lg border border-border px-3 py-2"
-              >
-                <div className="min-w-0 flex-1">
-                  <p
-                    className={
-                      item.enabled
-                        ? "truncate text-sm font-medium"
-                        : "truncate text-sm font-medium text-muted-foreground line-through"
-                    }
-                  >
-                    {item.label}
-                  </p>
-                  <p className="truncate text-2xs text-muted-foreground">{item.prompt}</p>
-                </div>
-                <Switch
-                  aria-label={gt`Toggle ${{ label: item.label }}`}
-                  checked={item.enabled}
-                  onCheckedChange={(checked) =>
-                    updateItems((current) =>
-                      current.map((entry) =>
-                        entry.id === item.id ? { ...entry, enabled: checked } : entry,
-                      ),
-                    )
+          items.map((item) => (
+            <div key={item.id} className="flex items-center gap-3 px-3 py-3 sm:px-4">
+              <div className="min-w-0 flex-1 space-y-0.5">
+                <p
+                  className={
+                    item.enabled
+                      ? "truncate text-sm font-medium text-foreground"
+                      : "truncate text-sm font-medium text-muted-foreground line-through"
                   }
-                />
-                <Button
-                  size="icon-xs"
-                  variant="ghost"
-                  aria-label={gt`Edit ${{ label: item.label }}`}
-                  onClick={() => setDraft({ id: item.id, label: item.label, prompt: item.prompt })}
                 >
-                  <PencilIcon className="size-3.5" />
-                </Button>
-                <Button
-                  size="icon-xs"
-                  variant="ghost"
-                  aria-label={gt`Delete ${{ label: item.label }}`}
-                  onClick={() => {
-                    updateItems((current) => current.filter((entry) => entry.id !== item.id));
-                    if (draft?.id === item.id) setDraft(null);
-                  }}
-                >
-                  <Trash2Icon className="size-3.5" />
-                </Button>
-              </li>
-            ))}
-          </ul>
+                  {item.label}
+                </p>
+                <p className="truncate text-xs text-muted-foreground">{item.prompt}</p>
+              </div>
+              <Switch
+                aria-label={gt`Toggle ${{ label: item.label }}`}
+                checked={item.enabled}
+                onCheckedChange={(checked) =>
+                  updateItems((current) =>
+                    current.map((entry) =>
+                      entry.id === item.id ? { ...entry, enabled: checked } : entry,
+                    ),
+                  )
+                }
+              />
+              <Button
+                size="icon-xs"
+                variant="ghost"
+                aria-label={gt`Edit ${{ label: item.label }}`}
+                onClick={() => setDraft({ id: item.id, label: item.label, prompt: item.prompt })}
+              >
+                <PencilIcon className="size-3.5" />
+              </Button>
+              <Button
+                size="icon-xs"
+                variant="ghost"
+                aria-label={gt`Delete ${{ label: item.label }}`}
+                onClick={() => {
+                  updateItems((current) => current.filter((entry) => entry.id !== item.id));
+                  if (draft?.id === item.id) setDraft(null);
+                }}
+              >
+                <Trash2Icon className="size-3.5" />
+              </Button>
+            </div>
+          ))
         )}
 
         {draft !== null ? (
-          <div className="space-y-3 rounded-lg border border-border bg-muted/20 p-3">
-            <div className="space-y-1">
-              <Label htmlFor="quick-prompt-label">
-                <T>Label</T>
-              </Label>
-              <Input
-                id="quick-prompt-label"
-                value={draft.label}
-                placeholder={gt`e.g. Run tests`}
-                onChange={(event) =>
-                  setDraft((current) =>
-                    current ? { ...current, label: event.currentTarget.value } : null,
-                  )
-                }
-              />
-            </div>
-            <div className="space-y-1">
-              <Label htmlFor="quick-prompt-body">
-                <T>Prompt text</T>
-              </Label>
-              <Textarea
-                id="quick-prompt-body"
-                rows={3}
-                value={draft.prompt}
-                placeholder={gt`Enter the prompt inserted into the composer`}
-                onChange={(event) =>
-                  setDraft((current) =>
-                    current ? { ...current, prompt: event.currentTarget.value } : null,
-                  )
-                }
-              />
-            </div>
-            <div className="flex items-center gap-2">
-              <Button
-                size="xs"
-                disabled={!draft.label.trim() || !draft.prompt.trim()}
-                onClick={saveDraft}
-              >
-                <T>Save</T>
-              </Button>
-              <Button size="xs" variant="ghost" onClick={() => setDraft(null)}>
-                <T>Cancel</T>
-              </Button>
+          <div className="px-3 py-3 sm:px-4">
+            <div className="space-y-3 rounded-lg border border-border bg-muted/20 p-3">
+              <div className="space-y-1">
+                <Label htmlFor="quick-prompt-label">
+                  <T>Label</T>
+                </Label>
+                <Input
+                  id="quick-prompt-label"
+                  value={draft.label}
+                  placeholder={gt`e.g. Run tests`}
+                  onChange={(event) =>
+                    setDraft((current) =>
+                      current ? { ...current, label: event.currentTarget.value } : null,
+                    )
+                  }
+                />
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="quick-prompt-body">
+                  <T>Prompt text</T>
+                </Label>
+                <Textarea
+                  id="quick-prompt-body"
+                  rows={3}
+                  value={draft.prompt}
+                  placeholder={gt`Enter the prompt inserted into the composer`}
+                  onChange={(event) =>
+                    setDraft((current) =>
+                      current ? { ...current, prompt: event.currentTarget.value } : null,
+                    )
+                  }
+                />
+              </div>
+              <div className="flex items-center gap-2">
+                <Button
+                  size="xs"
+                  disabled={!draft.label.trim() || !draft.prompt.trim()}
+                  onClick={saveDraft}
+                >
+                  <T>Save</T>
+                </Button>
+                <Button size="xs" variant="ghost" onClick={() => setDraft(null)}>
+                  <T>Cancel</T>
+                </Button>
+              </div>
             </div>
           </div>
         ) : (
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 px-3 py-3 sm:px-4">
             <Button size="xs" variant="outline" onClick={() => setDraft(EMPTY_DRAFT)}>
               <PlusIcon className="size-3.5" />
               <T>New prompt</T>
