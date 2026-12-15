@@ -1,4 +1,5 @@
 import {
+  ANTIGRAVITY_DEFAULT_MODEL,
   DEFAULT_SERVER_SETTINGS,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -7,6 +8,7 @@ import {
 } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
+import { fallbackModelChoices } from "./projectSettings.ts";
 import {
   collectPrioritizedFallbackCandidates,
   findMatchingModelSlug,
@@ -290,5 +292,181 @@ describe("providerFallback prioritization", () => {
       now,
     });
     expect(manual?.selection).toEqual({ instanceId: codexId, model: "gpt-5.4" });
+  });
+
+  it("resolves model aliases, preserves configured options, supports same-instance model fallback, and picks non-exhausted non-default models", () => {
+    const ag1Id = ProviderInstanceId.make("antigravity");
+    const ag2Id = ProviderInstanceId.make("antigravity-2");
+    const cursorId = ProviderInstanceId.make("cursor");
+    const codexId = ProviderInstanceId.make("codex");
+    const claudeId = ProviderInstanceId.make("claudeAgent");
+
+    // 1. Alias resolution (antigravity-default -> real model slug on alternate account & other driver)
+    const ag1 = makeProvider({
+      instanceId: ag1Id,
+      driver: ProviderDriverKind.make("antigravity"),
+      models: [
+        {
+          slug: "gemini-4-neon",
+          name: "Gemini 4 Neon",
+          isCustom: false,
+          isDefault: true,
+          aliases: [ANTIGRAVITY_DEFAULT_MODEL],
+          capabilities: null,
+        },
+      ],
+    });
+    const ag2 = makeProvider({
+      instanceId: ag2Id,
+      driver: ProviderDriverKind.make("antigravity"),
+      models: [
+        {
+          slug: "gemini-4-neon",
+          name: "Gemini 4 Neon",
+          isCustom: false,
+          capabilities: null,
+        },
+      ],
+    });
+    const cursor = makeProvider({
+      instanceId: cursorId,
+      driver: ProviderDriverKind.make("cursor"),
+      models: [
+        {
+          slug: "google/gemini-4-neon",
+          name: "Gemini 4 Neon",
+          isCustom: false,
+          capabilities: null,
+        },
+      ],
+    });
+    const configuredCursorOptions = [{ id: "reasoningEffort", value: "high" }] as const;
+    const aliasCandidates = collectPrioritizedFallbackCandidates({
+      current: {
+        instanceId: ag1Id,
+        model: ANTIGRAVITY_DEFAULT_MODEL,
+        options: [{ id: "reasoningEffort", value: "medium" }],
+      },
+      providers: [ag1, ag2, cursor],
+      providerFallbackChain: [
+        {
+          instanceId: cursorId,
+          model: "google/gemini-4-neon",
+          options: configuredCursorOptions,
+        },
+      ],
+      fallbackModelSelection: null,
+    });
+    expect(aliasCandidates).toEqual([
+      {
+        instanceId: ag2Id,
+        model: "gemini-4-neon",
+        options: [{ id: "reasoningEffort", value: "medium" }],
+      },
+      {
+        instanceId: cursorId,
+        model: "google/gemini-4-neon",
+        options: configuredCursorOptions,
+      },
+    ]);
+
+    // 2. Manual fallback allows same-instance different-model when configured and forwards options
+    const claude = makeProvider({
+      instanceId: claudeId,
+      driver: ProviderDriverKind.make("claudeAgent"),
+      models: [
+        { slug: "claude-opus-4-6", name: "Opus", isCustom: false, capabilities: null },
+        { slug: "claude-sonnet-4-6", name: "Sonnet", isCustom: false, capabilities: null },
+      ],
+    });
+    const sameInstanceManual = selectManualFallbackTarget({
+      settings: {
+        ...DEFAULT_SERVER_SETTINGS,
+        providerFallbackChain: [],
+        fallbackModelSelection: {
+          instanceId: claudeId,
+          model: "claude-sonnet-4-6",
+          options: [{ id: "reasoningEffort", value: "low" }],
+        },
+      },
+      providers: [claude],
+      currentInstanceId: claudeId,
+      currentModel: "claude-opus-4-6",
+      projectId: null,
+    });
+    expect(sameInstanceManual?.selection).toEqual({
+      instanceId: claudeId,
+      model: "claude-sonnet-4-6",
+      options: [{ id: "reasoningEffort", value: "low" }],
+    });
+
+    // 3. Manual fallback picks a non-exhausted non-default model when only the default is exhausted
+    const now = Date.parse("2026-12-15T12:00:00.000Z");
+    const codexWithDefaultExhausted = makeProvider({
+      instanceId: codexId,
+      driver: ProviderDriverKind.make("codex"),
+      models: [
+        {
+          slug: "gpt-6.3-astra",
+          name: "GPT 6.3",
+          isCustom: false,
+          isDefault: true,
+          capabilities: null,
+        },
+        { slug: "gpt-6-luna", name: "GPT 6 Luna", isCustom: false, capabilities: null },
+      ],
+      usageLimits: {
+        checkedAt: "2026-12-15T11:55:00.000Z",
+        windows: [
+          {
+            id: "primary",
+            kind: "session",
+            label: "5h",
+            usedPercent: 100,
+            resetsAt: "2026-12-15T15:00:00.000Z",
+            modelIds: ["gpt-6.3-astra"],
+          },
+        ],
+      },
+    });
+    const nonDefaultManual = selectManualFallbackTarget({
+      settings: {
+        ...DEFAULT_SERVER_SETTINGS,
+        providerFallbackChain: [],
+        fallbackModelSelection: null,
+      },
+      providers: [claude, codexWithDefaultExhausted],
+      currentInstanceId: claudeId,
+      currentModel: "claude-opus-4-6",
+      projectId: null,
+      now,
+    });
+    expect(nonDefaultManual?.selection).toEqual({
+      instanceId: codexId,
+      model: "gpt-6-luna",
+    });
+
+    // 4. fallbackModelChoices excludes unhealthy/placeholder models and intersects across environments
+    const unauthProvider = makeProvider({
+      instanceId: codexId,
+      driver: ProviderDriverKind.make("codex"),
+      auth: { status: "unauthenticated" },
+      models: [{ slug: "gpt-6.3-astra", name: "GPT 6.3", isCustom: false, capabilities: null }],
+    });
+    const agWithPlaceholder = makeProvider({
+      instanceId: ag1Id,
+      driver: ProviderDriverKind.make("antigravity"),
+      models: [
+        { slug: ANTIGRAVITY_DEFAULT_MODEL, name: "Default", isCustom: false, capabilities: null },
+        { slug: "gemini-4-neon", name: "Gemini 4 Neon", isCustom: false, capabilities: null },
+      ],
+    });
+    const choices = fallbackModelChoices([
+      [unauthProvider, agWithPlaceholder, claude],
+      [agWithPlaceholder],
+    ]);
+    expect(choices.map((entry) => entry.selection)).toEqual([
+      { instanceId: ag1Id, model: "gemini-4-neon" },
+    ]);
   });
 });

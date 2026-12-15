@@ -4241,6 +4241,7 @@ export default function ChatView(props: ChatViewProps) {
                       providers: providerStatuses,
                       currentInstanceId: pendingHandoffSelection.instanceId,
                       currentModel: pendingHandoffSelection.model,
+                      currentOptions: pendingHandoffSelection.options,
                       projectId: activeThread.projectId,
                       now: Date.parse(`${nowMinute}:00Z`),
                     })

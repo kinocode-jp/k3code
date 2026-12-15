@@ -1,9 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
-  ANTIGRAVITY_DEFAULT_MODEL,
   DEFAULT_PROVIDER_FALLBACK_ATTEMPTS,
   DEFAULT_PROVIDER_FALLBACK_ERROR_CLASSES,
-  isProviderAvailable,
   MAX_PROVIDER_FALLBACK_ATTEMPTS,
   MAX_PROVIDER_FALLBACK_CHAIN,
   MIN_PROVIDER_FALLBACK_ATTEMPTS,
@@ -12,7 +10,7 @@ import {
   type ServerProvider,
   type ServerSettingsPatch,
 } from "@t3tools/contracts";
-import { isModelSubProviderAvailable } from "@t3tools/shared/providerFallback";
+import { fallbackModelChoices } from "@t3tools/shared/projectSettings";
 import { useGT } from "gt-react-native";
 import { useState } from "react";
 import { ScrollView, TextInput, View } from "react-native";
@@ -45,45 +43,48 @@ function selectionKey(selection: Pick<ModelSelection, "instanceId" | "model">): 
   return `${selection.instanceId}\0${selection.model}`;
 }
 
-function collectAvailableModels(
-  providers: ReadonlyArray<ServerProvider>,
-): ReadonlyArray<{ readonly label: string; readonly selection: ModelSelection }> {
-  const results: Array<{ readonly label: string; readonly selection: ModelSelection }> = [];
-  for (const provider of providers) {
-    if (
-      !provider.enabled ||
-      !provider.installed ||
-      provider.status === "error" ||
-      provider.status === "disabled" ||
-      provider.auth.status === "unauthenticated" ||
-      !isProviderAvailable(provider)
-    ) {
-      continue;
-    }
-    const providerLabel = provider.displayName?.trim() || provider.instanceId;
-    for (const model of provider.models) {
-      if (provider.driver === "antigravity" && model.slug === ANTIGRAVITY_DEFAULT_MODEL) continue;
-      if (!isModelSubProviderAvailable(provider, model.slug)) continue;
-      results.push({
-        label: `${providerLabel} · ${model.name}`,
-        selection: { instanceId: provider.instanceId, model: model.slug },
-      });
-    }
-  }
-  return results;
+function areChainsUniform(targets: ReadonlyArray<ScopedMobileSettingsTarget>): boolean {
+  const first = targets[0]?.settings.providerFallbackChain;
+  if (!first) return true;
+  return targets.every((target) => {
+    const chain = target.settings.providerFallbackChain;
+    return (
+      chain.length === first.length &&
+      chain.every(
+        (item, index) =>
+          item.instanceId === first[index]?.instanceId && item.model === first[index]?.model,
+      )
+    );
+  });
+}
+
+function areErrorClassesUniform(targets: ReadonlyArray<ScopedMobileSettingsTarget>): boolean {
+  const first = targets[0]?.settings.providerFallbackErrorClasses;
+  if (!first) return true;
+  const firstSet = new Set(first);
+  return targets.every((target) => {
+    const classes = target.settings.providerFallbackErrorClasses;
+    return classes.length === firstSet.size && classes.every((item) => firstSet.has(item));
+  });
+}
+
+function areMaxAttemptsUniform(targets: ReadonlyArray<ScopedMobileSettingsTarget>): boolean {
+  const first = targets[0]?.settings.providerFallbackMaxAttempts;
+  return targets.every((target) => target.settings.providerFallbackMaxAttempts === first);
 }
 
 function resolveModelLabel(
-  providers: ReadonlyArray<ServerProvider>,
+  providerLists: ReadonlyArray<ReadonlyArray<ServerProvider>>,
   selection: ModelSelection,
 ): string {
-  const provider = providers.find((item) => item.instanceId === selection.instanceId);
-  if (!provider) {
-    return `${selection.instanceId} / ${selection.model}`;
+  for (const providers of providerLists) {
+    const provider = providers.find((item) => item.instanceId === selection.instanceId);
+    if (!provider) continue;
+    const providerLabel = provider.displayName?.trim() || provider.instanceId;
+    const model = provider.models.find((item) => item.slug === selection.model);
+    return `${providerLabel} · ${model?.name ?? selection.model}`;
   }
-  const providerLabel = provider.displayName?.trim() || provider.instanceId;
-  const model = provider.models.find((item) => item.slug === selection.model);
-  return `${providerLabel} · ${model?.name ?? selection.model}`;
+  return `${selection.instanceId} / ${selection.model}`;
 }
 
 export function MobileProviderFallbackSection(props: {
@@ -103,8 +104,14 @@ export function MobileProviderFallbackSection(props: {
   const settings = props.reference.settings;
   const chain = settings.providerFallbackChain;
   const errorClasses = settings.providerFallbackErrorClasses;
-  const providers = providersByEnvironment.get(props.reference.environment.environmentId) ?? [];
-  const availableModels = collectAvailableModels(providers);
+  const multiTarget = props.displayTargets.length > 1;
+  const chainMixed = multiTarget && !areChainsUniform(props.displayTargets);
+  const errorClassesMixed = multiTarget && !areErrorClassesUniform(props.displayTargets);
+  const maxAttemptsMixed = multiTarget && !areMaxAttemptsUniform(props.displayTargets);
+  const providerLists = props.displayTargets.map(
+    (target) => providersByEnvironment.get(target.environment.environmentId) ?? [],
+  );
+  const availableModels = fallbackModelChoices(providerLists);
   const usedKeys = new Set(chain.map(selectionKey));
   const addableModels = availableModels.filter(
     (entry) => !usedKeys.has(selectionKey(entry.selection)),
@@ -119,7 +126,8 @@ export function MobileProviderFallbackSection(props: {
       )
     : addableModels;
 
-  const modelLabel = (selection: ModelSelection): string => resolveModelLabel(providers, selection);
+  const modelLabel = (selection: ModelSelection): string =>
+    resolveModelLabel(providerLists, selection);
 
   const errorClassLabel = (errorClass: ProviderFallbackErrorClass): string => {
     switch (errorClass) {
@@ -135,6 +143,7 @@ export function MobileProviderFallbackSection(props: {
   };
 
   const moveEntry = (index: number, delta: -1 | 1) => {
+    if (chainMixed) return;
     const targetIndex = index + delta;
     if (targetIndex < 0 || targetIndex >= chain.length) return;
     const next = [...chain];
@@ -145,17 +154,23 @@ export function MobileProviderFallbackSection(props: {
   };
 
   const removeEntry = (index: number) => {
+    if (chainMixed) return;
     props.write({ providerFallbackChain: chain.filter((_, idx) => idx !== index) });
   };
 
   const addEntry = (selection: ModelSelection) => {
-    if (chain.length >= MAX_PROVIDER_FALLBACK_CHAIN || usedKeys.has(selectionKey(selection)))
+    if (
+      chainMixed ||
+      chain.length >= MAX_PROVIDER_FALLBACK_CHAIN ||
+      usedKeys.has(selectionKey(selection))
+    )
       return;
     props.write({ providerFallbackChain: [...chain, selection] });
     setPickerOpen(false);
   };
 
   const toggleErrorClass = (errorClass: ProviderFallbackErrorClass) => {
+    if (errorClassesMixed) return;
     const active = errorClasses.includes(errorClass);
     const next = active
       ? errorClasses.filter((item) => item !== errorClass)
@@ -164,6 +179,7 @@ export function MobileProviderFallbackSection(props: {
   };
 
   const cycleMaxAttempts = () => {
+    if (maxAttemptsMixed) return;
     const currentIndex = ATTEMPT_OPTIONS.indexOf(settings.providerFallbackMaxAttempts);
     const next =
       ATTEMPT_OPTIONS[(currentIndex + 1) % ATTEMPT_OPTIONS.length] ??
@@ -190,13 +206,19 @@ export function MobileProviderFallbackSection(props: {
           <Button
             size="compact"
             tone="secondary"
-            label={gt`Max: ${{ count: settings.providerFallbackMaxAttempts }}`}
-            disabled={disabledFor("providerFallbackMaxAttempts")}
+            label={
+              maxAttemptsMixed
+                ? gt`Mixed`
+                : gt`Max: ${{ count: settings.providerFallbackMaxAttempts }}`
+            }
+            disabled={maxAttemptsMixed || disabledFor("providerFallbackMaxAttempts")}
             onPress={cycleMaxAttempts}
           />
         </View>
 
-        {chain.length === 0 ? (
+        {chainMixed ? (
+          <Text className="text-xs text-foreground-muted">{gt`Mixed`}</Text>
+        ) : chain.length === 0 ? (
           <Text className="text-xs text-foreground-muted">
             {gt`No secondary providers configured yet. Falls back to the default fallback model if set.`}
           </Text>
@@ -216,7 +238,7 @@ export function MobileProviderFallbackSection(props: {
                     tone="text"
                     label="↑"
                     accessibilityLabel={gt`Move fallback up`}
-                    disabled={index === 0 || disabledFor("providerFallbackChain")}
+                    disabled={index === 0 || chainMixed || disabledFor("providerFallbackChain")}
                     onPress={() => moveEntry(index, -1)}
                   />
                   <Button
@@ -224,14 +246,18 @@ export function MobileProviderFallbackSection(props: {
                     tone="text"
                     label="↓"
                     accessibilityLabel={gt`Move fallback down`}
-                    disabled={index === chain.length - 1 || disabledFor("providerFallbackChain")}
+                    disabled={
+                      index === chain.length - 1 ||
+                      chainMixed ||
+                      disabledFor("providerFallbackChain")
+                    }
                     onPress={() => moveEntry(index, 1)}
                   />
                   <Button
                     size="compact"
                     tone="danger"
                     label={gt`Remove`}
-                    disabled={disabledFor("providerFallbackChain")}
+                    disabled={chainMixed || disabledFor("providerFallbackChain")}
                     onPress={() => removeEntry(index)}
                   />
                 </View>
@@ -244,15 +270,17 @@ export function MobileProviderFallbackSection(props: {
           <Button
             size="compact"
             tone="secondary"
-            label={pickerOpen ? gt`Close picker` : gt`Add secondary provider`}
+            label={pickerOpen && !chainMixed ? gt`Close picker` : gt`Add secondary provider`}
             disabled={
+              chainMixed ||
               disabledFor("providerFallbackChain") ||
               chain.length >= MAX_PROVIDER_FALLBACK_CHAIN ||
               addableModels.length === 0
             }
             onPress={() => setPickerOpen((open) => !open)}
           />
-          {errorClasses.join(",") !== DEFAULT_PROVIDER_FALLBACK_ERROR_CLASSES.join(",") ? (
+          {!errorClassesMixed &&
+          errorClasses.join(",") !== DEFAULT_PROVIDER_FALLBACK_ERROR_CLASSES.join(",") ? (
             <Button
               size="compact"
               tone="text"
@@ -267,7 +295,7 @@ export function MobileProviderFallbackSection(props: {
           ) : null}
         </View>
 
-        {pickerOpen ? (
+        {pickerOpen && !chainMixed ? (
           <View className="gap-2">
             <TextInput
               value={pickerQuery}
@@ -312,8 +340,8 @@ export function MobileProviderFallbackSection(props: {
         <SettingsSwitchRow
           key={errorClass}
           label={errorClassLabel(errorClass)}
-          value={errorClasses.includes(errorClass)}
-          disabled={disabledFor("providerFallbackErrorClasses")}
+          value={errorClassesMixed ? null : errorClasses.includes(errorClass)}
+          disabled={errorClassesMixed || disabledFor("providerFallbackErrorClasses")}
           onValueChange={() => toggleErrorClass(errorClass)}
         />
       ))}

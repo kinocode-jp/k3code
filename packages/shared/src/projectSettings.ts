@@ -22,6 +22,7 @@ import {
 } from "@t3tools/contracts";
 import { readCustomModelEntries } from "./model.ts";
 import { isWindowsAbsolutePath, normalizeProjectPathForComparison } from "./path.ts";
+import { collectEligibleFallbackModels } from "./providerFallback.ts";
 import { fallbackTextGenerationModelSelection } from "./serverSettings.ts";
 
 export type ProjectSettingSource = "environment" | "project" | "t3.json";
@@ -340,23 +341,21 @@ export function fallbackModelChoices(sources: ReadonlyArray<ReadonlyArray<Server
     (providers) =>
       new Map(
         providers.flatMap((provider) =>
-          provider.enabled
-            ? provider.models.map((model) => {
-                const selection = { instanceId: provider.instanceId, model: model.slug };
-                const key = JSON.stringify([selection.instanceId, selection.model]);
-                return [
-                  key,
-                  {
-                    key,
-                    selection,
-                    label:
-                      (provider.displayName?.trim() || provider.instanceId) +
-                      " · " +
-                      (model.name || model.slug),
-                  },
-                ] as const;
-              })
-            : [],
+          collectEligibleFallbackModels(provider).map((model) => {
+            const selection = { instanceId: provider.instanceId, model: model.slug };
+            const key = JSON.stringify([selection.instanceId, selection.model]);
+            return [
+              key,
+              {
+                key,
+                selection,
+                label:
+                  (provider.displayName?.trim() || provider.instanceId) +
+                  " · " +
+                  (model.name || model.slug),
+              },
+            ] as const;
+          }),
         ),
       ),
   );
