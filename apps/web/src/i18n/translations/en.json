@@ -24277,5 +24277,12 @@
   "8a7fde7c3ead39fc": "Review guide ready",
   "6d7f7e9d1c304fbf": "Review guide failed",
   "3c0251c48f1b09b1": "Open guide",
-  "f105ebba00bd4f07": "Could not start a review guide"
+  "f105ebba00bd4f07": "Could not start a review guide",
+  "dd8ad7131ca34290": "Run history",
+  "c5e6226412162d60": "All bots",
+  "a400c4040bb2a105": "Approval",
+  "cd510d9826cff631": "Question",
+  "c1fe374c641d6b6d": "No runs yet",
+  "5fd3e9d8430ef53c": "Queued",
+  "eae67ee55f02ba4a": "Rolled back"
 }

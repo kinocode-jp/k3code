@@ -193,6 +193,7 @@ export interface Preferences {
   readonly usageLimitsShowUsed?: boolean;
   readonly mathRenderingEnabled?: boolean;
   readonly connectOnboardingOptOutAccounts?: ReadonlyArray<string>;
+  readonly pinnedBotKeys?: readonly string[];
   readonly collapsedProjectGroups?: readonly string[];
   /** Bots, by their project, whose finished runs this phone is not told about. */
   readonly quietBotProjects?: ReadonlyArray<typeof ThreadProject.Type>;
@@ -311,6 +312,7 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     usageLimitsShowUsed?: boolean;
     mathRenderingEnabled?: boolean;
     connectOnboardingOptOutAccounts?: ReadonlyArray<string>;
+    pinnedBotKeys?: readonly string[];
     collapsedProjectGroups?: readonly string[];
     quietBotProjects?: ReadonlyArray<typeof ThreadProject.Type>;
     dismissedDatabaseStorageNotices?: readonly string[];
@@ -446,6 +448,10 @@ function sanitizePreferences(parsed: Preferences): Preferences {
       .filter(isThreadProject)
       .slice(0, K3_RELAY_QUIET_PROJECTS_MAX);
   }
+  if (Array.isArray(parsed.pinnedBotKeys))
+    preferences.pinnedBotKeys = parsed.pinnedBotKeys.filter(
+      (key): key is string => typeof key === "string",
+    );
   if (Array.isArray(parsed.collapsedProjectGroups)) {
     preferences.collapsedProjectGroups = parsed.collapsedProjectGroups.filter(
       (key): key is string => typeof key === "string",

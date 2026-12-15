@@ -4000,7 +4000,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         {/* Above the threads, so a long list never pushes a bot out of sight. */}
         {!isSearchingThreads ? (
           <SidebarGroup>
-            <SidebarBotsSection />
+            <SidebarBotsSection now={snoozeNow} scopedProjectKeys={scopedProjectKeys} />
           </SidebarGroup>
         ) : null}
         <SidebarGroup className="flex-1" role="presentation">

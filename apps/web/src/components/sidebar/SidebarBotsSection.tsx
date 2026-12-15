@@ -6,8 +6,23 @@ import {
 } from "@t3tools/client-runtime/state/models";
 import { isAtomCommandInterrupted, settlePromise } from "@t3tools/client-runtime/state/runtime";
 import { isShownUnderParent } from "@t3tools/client-runtime/state/threads";
+import * as Schema from "effect/Schema";
+import { useLocalStorage } from "~/hooks/useLocalStorage";
+import {
+  threadAttention,
+  sidebarBots,
+  toggleBotPin,
+} from "@t3tools/client-runtime/state/thread-list";
+
 import { T, useGT, useMessages } from "gt-react";
-import { BotIcon, ChevronDownIcon, Columns2Icon, EllipsisIcon, PlusIcon } from "lucide-react";
+import {
+  BotIcon,
+  ChevronDownIcon,
+  Columns2Icon,
+  EllipsisIcon,
+  PinIcon,
+  PlusIcon,
+} from "lucide-react";
 import {
   useEffect,
   useRef,
@@ -52,6 +67,7 @@ import { toastManager } from "../ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { isAppModalPage } from "./mainAppLocation";
 
+const botPinSchema = Schema.Array(Schema.String);
 const BOTS_EXPANDED_KEY = "t3-sidebar-bots-expanded";
 const BOT_DRAG_ACTIVATION_DISTANCE_PX = 6;
 
@@ -239,7 +255,14 @@ function botActivity(threads: ReadonlyArray<EnvironmentThreadShell>): "waiting" 
  * A bot is a thread tagged `bot:<id>`. Its home thread opens its chat; its other conversations
  * list beneath it, so one bot's work stays together without a second conversation model.
  */
-export function SidebarBotsSection() {
+export function SidebarBotsSection({
+  now,
+  scopedProjectKeys,
+}: {
+  readonly now: string;
+  readonly scopedProjectKeys: ReadonlySet<string> | null;
+}) {
+  const [pins, setPins] = useLocalStorage("k3code:sidebar:bot-pins", [], botPinSchema);
   const gt = useGT();
   const resolve = useMessages();
   const router = useRouter();
@@ -256,6 +279,10 @@ export function SidebarBotsSection() {
   const isActivePaneEmptyInStore = usePaneStore(
     (state) => state.root.kind === "split" && selectActivePaneLeaf(state)?.target === null,
   );
+
+  const [inbox, setInbox] = useState(false);
+  const [showAll, setShowAll] = useState(false);
+  const [history, setHistory] = useState<BotId | null>(null);
   const [expanded, setExpanded] = useState(readExpanded);
   const [expandedSettledBotIds, setExpandedSettledBotIds] = useState<ReadonlySet<BotId>>(
     () => new Set(),
@@ -299,9 +326,13 @@ export function SidebarBotsSection() {
     }
   };
 
-  const handleBotThreadClick = (event: ReactMouseEvent<HTMLAnchorElement>, threadId: ThreadId) => {
+  const handleBotThreadClick = (
+    event: ReactMouseEvent<HTMLAnchorElement>,
+    threadId: ThreadId,
+    host = environmentId,
+  ) => {
     if (event.defaultPrevented || event.button !== 0) return;
-    const threadRef = scopeThreadRef(environmentId, threadId);
+    const threadRef = scopeThreadRef(host, threadId);
     if (!isMobile && event.altKey) {
       event.preventDefault();
       openBotThreadInSplit(threadRef, event.shiftKey ? "vertical" : "horizontal");
@@ -355,9 +386,9 @@ export function SidebarBotsSection() {
     });
   };
 
+  const attention: EnvironmentThreadShell[] = [];
   const threadsByBotId = new Map<string, Array<EnvironmentThreadShell>>();
   for (const thread of shells) {
-    if (thread.environmentId !== environmentId) continue;
     if (thread.archivedAt !== null) continue;
     if (
       isShownUnderParent(
@@ -368,6 +399,13 @@ export function SidebarBotsSection() {
     ) {
       continue;
     }
+    if (
+      (!scopedProjectKeys ||
+        scopedProjectKeys.has(thread.environmentId + ":" + thread.projectId)) &&
+      threadAttention(thread, now)
+    )
+      attention.push(thread);
+    if (thread.environmentId !== environmentId) continue;
     const bot = botOfThread(bots, thread);
     if (bot === null) continue;
     const threads = threadsByBotId.get(bot.id);
@@ -375,6 +413,8 @@ export function SidebarBotsSection() {
     else threads.push(thread);
   }
 
+  const needsAttention = new Set(attention);
+  const visibleBots = sidebarBots(bots, threadsByBotId, pins, environmentId, showAll);
   const toggle = () => {
     const next = !expanded;
     setExpanded(next);
@@ -396,8 +436,12 @@ export function SidebarBotsSection() {
 
   const botRow = (bot: Bot) => {
     const threads = threadsByBotId.get(bot.id) ?? [];
+    const pinKey = environmentId + ":" + bot.id;
+    const pinned = pins.includes(pinKey);
+    const hasHistory = threads.some((t) => t.id !== bot.homeThreadId);
+    const count = threads.filter((t) => needsAttention.has(t)).length;
     const others = sortActiveThreadsByOrderKey(
-      threads.filter((thread) => thread.id !== bot.homeThreadId),
+      history === bot.id ? threads.filter((thread) => thread.id !== bot.homeThreadId) : [],
     );
     const activeOthers = others.filter((thread) => thread.settledOverride !== "settled");
     const settledOthers = others.filter((thread) => thread.settledOverride === "settled");
@@ -408,7 +452,9 @@ export function SidebarBotsSection() {
           (thread) =>
             scopedThreadKey(scopeThreadRef(environmentId, thread.id)) === activeRouteThreadKey,
         );
-    const activity = botActivity(threads);
+    const activity = threads.some(
+      (t) => threadRuntimeIsActive(t.runtime) && !t.hasPendingUserInput && !t.hasPendingApprovals,
+    );
     const menuOpen = menuTarget?.kind === "bot" && menuTarget.botId === bot.id;
     const homeThreadRef = scopeThreadRef(environmentId, bot.homeThreadId);
     const homeThreadKey = scopedThreadKey(homeThreadRef);
@@ -437,10 +483,12 @@ export function SidebarBotsSection() {
                 separatorBefore: !isMobile,
               },
               {
-                id: "edit" as const,
-                label: gt`Edit bot`,
-                disabled: !actions.canOperate,
+                id: "pin" as const,
+                label: pinned
+                  ? gt({ context: "verb, thread action" })`Unpin`
+                  : gt({ context: "verb, thread action" })`Pin`,
               },
+              { id: "edit" as const, label: gt`Edit bot`, disabled: !actions.canOperate },
               {
                 id: "delete" as const,
                 label: gt`Delete bot`,
@@ -465,6 +513,9 @@ export function SidebarBotsSection() {
           case "new-conversation":
             if (isMobile) setOpenMobile(false);
             void actions.startConversation(bot);
+            break;
+          case "pin":
+            setPins((keys) => toggleBotPin(keys, pinKey));
             break;
           case "edit":
             openEditBotDialog(environmentId, bot.id);
@@ -645,7 +696,13 @@ export function SidebarBotsSection() {
         <div
           className={cn(
             "group/bot relative flex items-center rounded-md hover:bg-sidebar-row-hover",
-            isHomeActive && "bg-sidebar-row-active",
+            (isHomeActive ||
+              (history !== bot.id &&
+                threads.some(
+                  (t) =>
+                    scopedThreadKey(scopeThreadRef(environmentId, t.id)) === activeRouteThreadKey,
+                ))) &&
+              "bg-sidebar-row-active",
           )}
           onContextMenu={(event) => {
             event.preventDefault();
@@ -669,9 +726,6 @@ export function SidebarBotsSection() {
                 render={<span className="flex min-w-0 flex-1 flex-col" />}
               >
                 <span className="truncate font-medium">{bot.name}</span>
-                <span className="truncate text-2xs text-sidebar-muted-foreground">
-                  {bot.modelSelection.model} · {resolve(runtimeModeConfig[bot.runtimeMode].label)}
-                </span>
               </TooltipTrigger>
               <TooltipPopup side="right" align="start" className="max-w-72 whitespace-normal">
                 <span className="block font-medium">{bot.name}</span>
@@ -680,23 +734,37 @@ export function SidebarBotsSection() {
                 </span>
               </TooltipPopup>
             </Tooltip>
+            {pinned ? (
+              <PinIcon
+                className="size-3 shrink-0 text-sidebar-muted-foreground"
+                aria-label={gt`Pinned`}
+              />
+            ) : null}
             {isHomeOpenInOtherPane ? (
               <Columns2Icon
                 className="size-3 shrink-0 text-primary/70"
                 aria-label={gt`Open in another pane`}
               />
             ) : null}
-            {activity !== null ? (
-              <span
-                role="img"
-                aria-label={activity === "waiting" ? gt`Waiting for you` : gt`Working`}
-                className={cn(
-                  "size-1.5 shrink-0 rounded-full",
-                  activity === "waiting" ? "bg-warning" : "bg-info",
-                )}
-              />
+            {count ? (
+              <span className="text-2xs text-warning">
+                {gt`Needs attention`} {count}
+              </span>
+            ) : activity ? (
+              <span className="text-2xs text-info">{gt`Working`}</span>
             ) : null}
           </Link>
+          {hasHistory ? (
+            <button
+              type="button"
+              className="p-1 text-sidebar-muted-foreground hover:text-sidebar-foreground"
+              aria-expanded={history === bot.id}
+              aria-label={gt`Run history`}
+              onClick={() => setHistory(history === bot.id ? null : bot.id)}
+            >
+              <ChevronDownIcon className={cn("size-3", history !== bot.id && "-rotate-90")} />
+            </button>
+          ) : null}
           <button
             type="button"
             aria-label={gt`Actions for ${{ name: bot.name }}`}
@@ -739,72 +807,130 @@ export function SidebarBotsSection() {
   };
 
   return (
-    <section
-      aria-labelledby="sidebar-bots-heading"
-      className="border-b border-sidebar-border/60 pb-2"
-    >
-      <div className="group/bots-header relative">
-        <CollapsibleSectionHeader
-          id="sidebar-bots-heading"
-          expanded={expanded}
-          onClick={toggle}
-          accessory={
-            bots.length > 0 ? (
-              <span className="text-2xs tabular-nums text-sidebar-muted-foreground group-hover/bots-header:invisible group-focus-within/bots-header:invisible pointer-coarse:invisible">
-                {bots.length}
-              </span>
-            ) : undefined
-          }
-        >
-          <span className="flex min-w-0 items-center gap-1.5">
-            <BotIcon className="size-3.5 shrink-0" aria-hidden />
-            <T>Bots</T>
-          </span>
-        </CollapsibleSectionHeader>
-        <span className="absolute inset-y-0 right-6 flex items-center opacity-0 focus-within:opacity-100 group-hover/bots-header:opacity-100 pointer-coarse:opacity-100">
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <Button
-                  size="icon-xs"
-                  variant="ghost-muted"
-                  onClick={() => {
-                    if (isMobile) setOpenMobile(false);
-                    openNewBotDialog();
-                  }}
-                >
-                  <PlusIcon className="size-3.5" aria-hidden />
-                  <span className="sr-only">
-                    <T>New bot</T>
-                  </span>
-                </Button>
-              }
-            />
-            <TooltipPopup side="top">
-              <T>New bot</T>
-            </TooltipPopup>
-          </Tooltip>
-        </span>
-      </div>
-      {expanded ? (
-        bots.length > 0 ? (
-          <ul role="list" className="m-0 flex list-none flex-col gap-px p-0">
-            {bots.map(botRow)}
-          </ul>
-        ) : (
-          <button
-            type="button"
-            onClick={() => {
-              if (isMobile) setOpenMobile(false);
-              openNewBotDialog();
-            }}
-            className="flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-2xs text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground"
-          >
-            <PlusIcon className="size-3.5" aria-hidden />
-            <T>New bot</T>
-          </button>
-        )
+    <>
+      {attention.length > 0 ? (
+        <section className="mb-1 border-b border-sidebar-border/60 pb-1">
+          <CollapsibleSectionHeader
+            id="sidebar-attention"
+            expanded={inbox}
+            onClick={() => setInbox(!inbox)}
+            accessory={<span className="text-warning">{attention.length}</span>}
+          >{gt`Needs attention`}</CollapsibleSectionHeader>
+          {inbox
+            ? attention.map((thread) => {
+                const bot =
+                  thread.environmentId === environmentId ? botOfThread(bots, thread) : null;
+                const reason = threadAttention(thread, now);
+                return (
+                  <Link
+                    key={scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id))}
+                    to="/$environmentId/$threadId"
+                    params={buildThreadRouteParams(scopeThreadRef(thread.environmentId, thread.id))}
+                    onClick={(e) => handleBotThreadClick(e, thread.id, thread.environmentId)}
+                    className="flex items-center gap-2 rounded-md px-2 py-1 text-xs hover:bg-sidebar-row-hover"
+                  >
+                    {bot ? (
+                      <BotAvatar
+                        bot={bot}
+                        environmentId={environmentId}
+                        className="size-3.5 shrink-0"
+                      />
+                    ) : null}
+                    <span className="min-w-0 flex-1 truncate">
+                      {bot ? bot.name + " / " : null}
+                      {thread.title}
+                    </span>
+                    <span className="text-2xs text-warning">
+                      {reason === "approval"
+                        ? gt`Approval`
+                        : reason === "question"
+                          ? gt`Question`
+                          : gt`Failed`}
+                    </span>
+                  </Link>
+                );
+              })
+            : null}
+        </section>
       ) : null}
-    </section>
+      <section
+        aria-labelledby="sidebar-bots-heading"
+        className="border-b border-sidebar-border/60 pb-2"
+      >
+        <div className="group/bots-header relative">
+          <CollapsibleSectionHeader
+            id="sidebar-bots-heading"
+            expanded={expanded}
+            onClick={toggle}
+            accessory={
+              bots.length > 0 ? (
+                <span className="text-2xs tabular-nums text-sidebar-muted-foreground group-hover/bots-header:invisible group-focus-within/bots-header:invisible pointer-coarse:invisible">
+                  {bots.length}
+                </span>
+              ) : undefined
+            }
+          >
+            <span className="flex min-w-0 items-center gap-1.5">
+              <BotIcon className="size-3.5 shrink-0" aria-hidden />
+              <T>Bots</T>
+            </span>
+          </CollapsibleSectionHeader>
+          <span className="absolute inset-y-0 right-6 flex items-center opacity-0 focus-within:opacity-100 group-hover/bots-header:opacity-100 pointer-coarse:opacity-100">
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    size="icon-xs"
+                    variant="ghost-muted"
+                    onClick={() => {
+                      if (isMobile) setOpenMobile(false);
+                      openNewBotDialog();
+                    }}
+                  >
+                    <PlusIcon className="size-3.5" aria-hidden />
+                    <span className="sr-only">
+                      <T>New bot</T>
+                    </span>
+                  </Button>
+                }
+              />
+              <TooltipPopup side="top">
+                <T>New bot</T>
+              </TooltipPopup>
+            </Tooltip>
+          </span>
+        </div>
+        {expanded ? (
+          bots.length > 0 ? (
+            <ul role="list" className="m-0 flex list-none flex-col gap-px p-0">
+              {visibleBots.map(botRow)}
+              {showAll || visibleBots.length < bots.length ? (
+                <li>
+                  <button
+                    type="button"
+                    className="w-full px-2 py-1 text-start text-2xs text-sidebar-muted-foreground hover:text-sidebar-foreground"
+                    onClick={() => setShowAll(!showAll)}
+                  >
+                    {showAll ? gt`Show less` : gt`All bots`}
+                  </button>
+                </li>
+              ) : null}
+            </ul>
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                if (isMobile) setOpenMobile(false);
+                openNewBotDialog();
+              }}
+              className="flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-2xs text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground"
+            >
+              <PlusIcon className="size-3.5" aria-hidden />
+              <T>New bot</T>
+            </button>
+          )
+        ) : null}
+      </section>
+    </>
   );
 }

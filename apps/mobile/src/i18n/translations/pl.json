@@ -16008,5 +16008,15 @@
   "1ab119761e56e578": "Ustawia zarówno jasny, jak i ciemny wygląd",
   "24acaf6376f08666": ["Motyw ", ["theme"]],
   "fc81bc22e1922b68": ["Wygląd ", ["mode"]],
-  "8d545d54c0a9e950": "Ukrywa polecenia, edycje i wyszukiwania uruchamiane przez agentów. Ukryj udane zachowuje niepowodzenia. Zen pokazuje tylko końcowe odpowiedzi. Zatwierdzenia, pytania i błędy są zawsze widoczne."
+  "8d545d54c0a9e950": "Ukrywa polecenia, edycje i wyszukiwania uruchamiane przez agentów. Ukryj udane zachowuje niepowodzenia. Zen pokazuje tylko końcowe odpowiedzi. Zatwierdzenia, pytania i błędy są zawsze widoczne.",
+  "dd8ad7131ca34290": "Historia uruchomień",
+  "c5e6226412162d60": "Wszystkie boty",
+  "bbf9419b8e6f5802": "Strona główna",
+  "78807d2cfb173b59": "Automatyzacje",
+  "9a7160012020a576": "Pamięć",
+  "969c6dfdfacd5f51": "Wymaga uwagi",
+  "c1fe374c641d6b6d": "Brak uruchomień",
+  "5fd3e9d8430ef53c": "W kolejce",
+  "eae67ee55f02ba4a": "Wycofano",
+  "b7458291647ec7b7": "Nie udało się zmienić automatyzacji"
 }

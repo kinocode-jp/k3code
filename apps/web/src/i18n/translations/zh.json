@@ -24272,5 +24272,12 @@
   "8a7fde7c3ead39fc": "Review guide ready",
   "6d7f7e9d1c304fbf": "Review guide failed",
   "3c0251c48f1b09b1": "Open guide",
-  "f105ebba00bd4f07": "Could not start a review guide"
+  "f105ebba00bd4f07": "Could not start a review guide",
+  "dd8ad7131ca34290": "运行历史",
+  "c5e6226412162d60": "所有机器人",
+  "a400c4040bb2a105": "审批",
+  "cd510d9826cff631": "提问",
+  "c1fe374c641d6b6d": "暂无运行记录",
+  "5fd3e9d8430ef53c": "排队中",
+  "eae67ee55f02ba4a": "已回滚"
 }

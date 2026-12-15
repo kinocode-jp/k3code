@@ -1,3 +1,4 @@
+import { threadAttention, sidebarBots } from "@t3tools/client-runtime/state/thread-list";
 import { presentThreadShell } from "@t3tools/client-runtime/state/models";
 import { threadKey } from "@t3tools/client-runtime/state/entities";
 import {
@@ -221,6 +222,13 @@ describe("resolveThreadStatusPill", () => {
         lastError: "Provider turn failed.",
       },
     };
+    const now = "2026-03-09T10:06:00.000Z";
+    const shell = makeThreadFixture(failed);
+    expect(threadAttention(shell, now)).toBe("failed");
+    expect(threadAttention({ ...shell, lastVisitedAt: now }, now)).toBeNull();
+    expect(threadAttention({ ...shell, lastVisitedAt: now, hasPendingApprovals: true }, now)).toBe(
+      "approval",
+    );
     expect(resolveThreadStatusPill({ thread: failed })).toMatchObject({
       label: "Failed",
       pulse: false,
@@ -1149,6 +1157,27 @@ describe("filterSidebarV2VisibleThreads", () => {
     expect(visible.map((thread) => thread.id)).toEqual(["regular"]);
   });
 
+  it("keeps pinned bots visible without losing access to the rest", () => {
+    const bots = ["1", "2", "3", "4", "5"].map((id) => ({ id }));
+    const threads = new Map([
+      [
+        "4",
+        [
+          makeThreadFixture({
+            pinnedAt: "2026-03-09T10:00:00.000Z",
+            lastVisitedAt: "2026-03-09T10:00:00.000Z",
+          }),
+        ],
+      ],
+      ["2", [makeThreadFixture({ lastVisitedAt: "2026-03-10T10:00:00.000Z" })]],
+    ]);
+    const list = (pins: string[], all = false) =>
+      sidebarBots(bots, threads, pins, localEnvironmentId, all).map((b) => b.id);
+    const pins = [localEnvironmentId + ":5"];
+    expect(list(["another:5"])).toEqual(["2", "4", "1"]);
+    expect(list(pins)).toEqual(["5", "2", "4", "1"]);
+    expect(list(pins, true)).toEqual(["5", "2", "4", "1", "3"]);
+  });
   it("does not widen project scope when revealing a bot thread", () => {
     const botThread = makeThreadFixture({
       projectId: ProjectId.make("project-bot-home"),

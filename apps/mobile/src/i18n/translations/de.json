@@ -14721,5 +14721,15 @@
   "1ab119761e56e578": "Sets both light and dark appearances",
   "24acaf6376f08666": [["theme"], " theme"],
   "fc81bc22e1922b68": [["mode"], " appearance"],
-  "8d545d54c0a9e950": "Die Befehle, Bearbeitungen und Suchen ausblenden, die Agenten ausführen. „Erfolgreiche ausblenden“ behält Fehler. „Zen“ zeigt nur endgültige Antworten. Genehmigungen, Fragen und Fehler werden immer angezeigt."
+  "8d545d54c0a9e950": "Die Befehle, Bearbeitungen und Suchen ausblenden, die Agenten ausführen. „Erfolgreiche ausblenden“ behält Fehler. „Zen“ zeigt nur endgültige Antworten. Genehmigungen, Fragen und Fehler werden immer angezeigt.",
+  "dd8ad7131ca34290": "Ausführungsverlauf",
+  "c5e6226412162d60": "Alle Bots",
+  "bbf9419b8e6f5802": "Home",
+  "78807d2cfb173b59": "Automations",
+  "9a7160012020a576": "Memory",
+  "969c6dfdfacd5f51": "Needs attention",
+  "c1fe374c641d6b6d": "Noch keine Ausführungen",
+  "5fd3e9d8430ef53c": "In der Warteschlange",
+  "eae67ee55f02ba4a": "Zurückgesetzt",
+  "b7458291647ec7b7": "Automatisierung konnte nicht geändert werden"
 }

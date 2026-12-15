@@ -4,21 +4,30 @@ import {
   BOT_MEMORY_PATH,
   BOT_SOUL_PATH,
   type BotId,
+  type ThreadId,
   type EnvironmentId,
   type ProjectId,
   ScheduledTaskId,
   botLookAroundTaskId,
 } from "@t3tools/contracts";
-import { msg, useGT, useMessages } from "gt-react-native";
+import {
+  botRunInput,
+  botRunLabels,
+  isBotAutomation,
+} from "@t3tools/client-runtime/state/thread-list";
+import { scopedThreadKey } from "../../lib/scopedEntities";
+import { requestThreadMessageJump } from "../threads/threadMessageJump";
+import { orchestrationEnvironment } from "../../state/orchestration";
+import { msg, useGT, useMessages, useLocale } from "gt-react-native";
 import { useState } from "react";
-import { View } from "react-native";
+import { Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { ListRow } from "../../components/ui/ListRow";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
-import { useProjects, useThreadShells } from "../../state/entities";
+import { useProjects, useVisibleThreadShells } from "../../state/entities";
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -26,7 +35,7 @@ import { SettingsScreen } from "../settings/components/SettingsScreen";
 import { SettingsSection } from "../settings/components/SettingsSection";
 import { SettingsSwitchRow } from "../settings/components/SettingsSwitchRow";
 import { startBotDraft } from "./bot-draft-state";
-import { useBot } from "./useBots";
+import { useBot, botOfThread } from "./useBots";
 import { useBotQuiet } from "./useBotQuiet";
 import { useBotActions } from "./useBotActions";
 
@@ -66,7 +75,21 @@ function BotPage(props: { readonly environmentId: EnvironmentId; readonly botId:
   const navigation = useNavigation();
   const actions = useBotActions(environmentId);
   const bot = useBot(environmentId, botId);
-  const shells = useThreadShells();
+  const shells = useVisibleThreadShells();
+  const locale = useLocale();
+  const [selected, setSelected] = useState<ThreadId | null | undefined>(undefined);
+  const history =
+    bot === null
+      ? []
+      : shells
+          .filter(
+            (t) =>
+              t.environmentId === environmentId && !t.archivedAt && botOfThread([bot], t) !== null,
+          )
+          .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  const selectedThread = history.find(
+    (t) => t.id === (selected === undefined ? bot?.homeThreadId : selected),
+  );
   const projects = useProjects();
   const tasks = useEnvironmentQuery(
     serverEnvironment.scheduledTasksLive({ environmentId, input: {} }),
@@ -79,6 +102,21 @@ function BotPage(props: { readonly environmentId: EnvironmentId; readonly botId:
     label: "bot look around toggle",
     reportFailure: false,
   });
+  const [page, setPage] = useState<"home" | "history" | "automations" | "memory" | "settings">(
+    "home",
+  );
+  const runs = useEnvironmentQuery(
+    page === "history" && selectedThread
+      ? orchestrationEnvironment.botRuns({ environmentId, input: botRunInput(selectedThread) })
+      : null,
+  );
+  const tabs = [
+    ["home", gt`Home`],
+    ["history", gt`Run history`],
+    ["automations", gt`Automations`],
+    ["memory", gt`Memory`],
+    ["settings", gt`Settings`],
+  ] as const;
   const [busy, setBusy] = useState(false);
   const quiet = useBotQuiet(environmentId, bot?.projectId ?? ("" as ProjectId));
 
@@ -89,15 +127,19 @@ function BotPage(props: { readonly environmentId: EnvironmentId; readonly botId:
     null;
   // Folders someone gave the bot, not the ones found inside its own home.
   const folders = (project?.trackedFolders ?? []).filter((folder) => folder.discovered !== true);
-  const waiting = shells.filter(
+  const waiting = history.filter(
     (thread) =>
       thread.environmentId === environmentId &&
-      thread.projectId === bot.projectId &&
       (thread.hasPendingApprovals || thread.hasPendingUserInput),
   );
   const taskId = ScheduledTaskId.make(botLookAroundTaskId(bot.id));
   const task = (tasks.data?.tasks ?? []).find((candidate) => candidate.id === taskId) ?? null;
 
+  const threadIds = new Set(history.map((t) => t.id));
+  const automations = (tasks.data?.tasks ?? []).filter(
+    (t) => t.id !== taskId && isBotAutomation(t, bot, threadIds),
+  );
+  const time = new Intl.DateTimeFormat(locale, { dateStyle: "short", timeStyle: "medium" });
   const toggleLookAround = async (enabled: boolean) => {
     if (busy || !actions.canOperate) return;
     setBusy(true);
@@ -132,130 +174,240 @@ function BotPage(props: { readonly environmentId: EnvironmentId; readonly botId:
       contentContainerClassName="gap-5 px-5 pt-4"
       contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 18) + 18 }}
     >
-      {waiting.length === 0 ? null : (
-        <SettingsSection title={gt`Needs you`}>
-          {waiting.map((thread) => (
-            <ListRow
-              key={thread.id}
-              icon="exclamationmark.circle"
-              label={thread.title}
-              detail={thread.hasPendingApprovals ? gt`Approval` : gt`Question`}
-              onPress={() => actions.openThread(thread.id)}
-            />
+      <View className="flex-row flex-wrap gap-1">
+        {tabs.map(([id, label]) => (
+          <Pressable
+            key={id}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: page === id }}
+            onPress={() => setPage(id)}
+            className={
+              page === id
+                ? "min-h-[48px] justify-center rounded-xl bg-foreground px-2"
+                : "min-h-[48px] justify-center px-2"
+            }
+          >
+            <Text
+              className={
+                page === id
+                  ? "text-xs font-semibold text-screen"
+                  : "text-xs font-medium text-foreground"
+              }
+            >
+              {label}
+            </Text>
+          </Pressable>
+        ))}
+      </View>
+      {page === "history" ? (
+        <SettingsSection title={gt`Run history`}>
+          {history.map((t) => (
+            <View key={t.id}>
+              <ListRow
+                icon="bubble.left"
+                label={t.title}
+                detail={selectedThread?.id === t.id ? "−" : "+"}
+                onPress={() => setSelected(selectedThread?.id === t.id ? null : t.id)}
+              />
+              {selectedThread?.id === t.id ? (
+                <View className="ps-4">
+                  <ListRow
+                    icon="bubble.left"
+                    label={gt`Open thread`}
+                    onPress={() => actions.openThread(t.id)}
+                  />
+                  {runs.error ? (
+                    <ListRow label={gt`Retry`} description={runs.error} onPress={runs.refresh} />
+                  ) : runs.data === null ? (
+                    <Text className="px-4 py-3 text-sm text-foreground-muted">{gt`Loading…`}</Text>
+                  ) : runs.data.length === 0 ? (
+                    <Text className="px-4 py-3 text-sm text-foreground-muted">{gt`No runs yet`}</Text>
+                  ) : (
+                    runs.data.map((run) => (
+                      <ListRow
+                        key={run.id}
+                        label={"#" + run.ordinal + " · " + time.format(run.at)}
+                        detail={resolve(botRunLabels[run.status])}
+                        onPress={() => {
+                          requestThreadMessageJump(
+                            scopedThreadKey(environmentId, t.id),
+                            run.userMessageId,
+                          );
+                          actions.openThread(t.id);
+                        }}
+                      />
+                    ))
+                  )}
+                </View>
+              ) : null}
+            </View>
           ))}
         </SettingsSection>
-      )}
+      ) : null}
+      {page === "home" ? (
+        <>
+          {waiting.length === 0 ? null : (
+            <SettingsSection title={gt`Needs you`}>
+              {waiting.map((thread) => (
+                <ListRow
+                  key={thread.id}
+                  icon="exclamationmark.circle"
+                  label={thread.title}
+                  detail={thread.hasPendingApprovals ? gt`Approval` : gt`Question`}
+                  onPress={() => actions.openThread(thread.id)}
+                />
+              ))}
+            </SettingsSection>
+          )}
 
-      <SettingsSection title={gt`Bot`}>
-        <ListRow
-          icon="square.and.pencil"
-          label={bot.name}
-          description={bot.purpose ?? gt`No purpose written yet.`}
-          detail={gt`Edit bot`}
-          onPress={() => {
-            startBotDraft({
-              environmentId,
-              botId: bot.id,
-              templateId: null,
-              name: bot.name,
-              purpose: bot.purpose ?? "",
-              folderProjectId: null,
-              modelSelection: null,
-              runtimeMode: null,
-            });
-            navigation.navigate("SettingsBotEdit", { environmentId, botId: bot.id });
-          }}
-        />
-        <ListRow
-          icon="bubble.left"
-          label={gt`Open its home thread`}
-          onPress={() => actions.openThread(bot.homeThreadId)}
-        />
-        <ListRow
-          icon="plus.bubble"
-          label={gt`New conversation`}
-          disabled={!actions.canOperate}
-          onPress={() => void actions.startConversation(bot)}
-        />
-      </SettingsSection>
-
-      <SettingsSection title={gt`On its own`}>
-        <SettingsSwitchRow
-          icon="calendar.badge.clock"
-          label={gt`Look around`}
-          subtitle={gt`Checks every few hours for anything waiting on you.`}
-          value={task?.enabled === true}
-          disabled={busy || !actions.canOperate}
-          onValueChange={(enabled) => void toggleLookAround(enabled)}
-        />
-        <ListRow
-          icon="calendar.badge.clock"
-          label={gt`Schedule work or react to a webhook`}
-          onPress={() => navigation.navigate("SettingsScheduledTasks")}
-        />
-      </SettingsSection>
-
-      <SettingsSection title={gt`What it remembers`}>
-        <ListRow
-          icon="doc.text"
-          label={gt`Who it is`}
-          detail={BOT_SOUL_PATH}
-          onPress={() =>
-            navigation.navigate("SettingsBotFile", { environmentId, botId, path: BOT_SOUL_PATH })
-          }
-        />
-        <ListRow
-          icon="list.number"
-          label={gt`Facts it keeps`}
-          detail={BOT_MEMORY_PATH}
-          onPress={() =>
-            navigation.navigate("SettingsBotFile", { environmentId, botId, path: BOT_MEMORY_PATH })
-          }
-        />
-      </SettingsSection>
-
-      <SettingsSection
-        title={gt`Folders`}
-        footer={gt`Folders are set under Settings, Projects, as for any project.`}
-      >
-        <ListRow
-          icon="folder.fill"
-          label={folders.length === 0 ? gt`Give it a folder to work in` : gt`Change its folders`}
-          detail={
-            folders.length === 0 ? undefined : folders.map((folder) => folder.name).join(", ")
-          }
-          onPress={() => navigation.navigate("SettingsProjectOverview")}
-        />
-      </SettingsSection>
-
-      <SettingsSection
-        title={gt`Notifications`}
-        footer={gt`Kept on this phone and sent to the hosts it is connected to through the K3 relay, only while relay notifications are on.`}
-      >
-        <SettingsSwitchRow
-          icon="bell.badge"
-          label={gt`Tell me when it finishes`}
-          subtitle={gt`It still tells you when it needs an approval or an answer.`}
-          value={!quiet.quiet}
-          disabled={!quiet.loaded}
-          onValueChange={(notify) => void quiet.setQuiet(!notify)}
-        />
-        <ListRow
-          icon="bell.badge"
-          label={gt`Notifications`}
-          onPress={() => navigation.navigate("SettingsNotifications")}
-        />
-      </SettingsSection>
-
-      <View>
-        <Button
-          tone="danger"
-          fullWidth
-          disabled={!actions.canOperate}
-          label={gt`Delete bot`}
-          onPress={() => actions.remove(bot, () => navigation.goBack())}
-        />
-      </View>
+          <SettingsSection title={gt`Bot`}>
+            <ListRow
+              icon="square.and.pencil"
+              label={bot.name}
+              description={bot.purpose ?? gt`No purpose written yet.`}
+              detail={gt`Edit bot`}
+              onPress={() => {
+                startBotDraft({
+                  environmentId,
+                  botId: bot.id,
+                  templateId: null,
+                  name: bot.name,
+                  purpose: bot.purpose ?? "",
+                  folderProjectId: null,
+                  modelSelection: null,
+                  runtimeMode: null,
+                });
+                navigation.navigate("SettingsBotEdit", { environmentId, botId: bot.id });
+              }}
+            />
+            <ListRow
+              icon="bubble.left"
+              label={gt`Open its home thread`}
+              onPress={() => actions.openThread(bot.homeThreadId)}
+            />
+            <ListRow
+              icon="plus.bubble"
+              label={gt`New conversation`}
+              disabled={!actions.canOperate}
+              onPress={() => void actions.startConversation(bot)}
+            />
+          </SettingsSection>
+        </>
+      ) : null}
+      {page === "automations" ? (
+        <>
+          <SettingsSection title={gt`On its own`}>
+            <SettingsSwitchRow
+              icon="calendar.badge.clock"
+              label={gt`Look around`}
+              subtitle={gt`Checks every few hours for anything waiting on you.`}
+              value={task?.enabled === true}
+              disabled={busy || !actions.canOperate}
+              onValueChange={(enabled) => void toggleLookAround(enabled)}
+            />
+            {automations.map((item) => (
+              <SettingsSwitchRow
+                key={item.id}
+                icon="calendar.badge.clock"
+                label={item.title}
+                subtitle={history.find((t) => t.id === item.threadId)?.title ?? bot.name}
+                value={item.enabled}
+                disabled={busy || !actions.canOperate}
+                onValueChange={async (enabled) => {
+                  setBusy(true);
+                  const result = await setTaskEnabled({
+                    environmentId,
+                    input: { id: item.id, enabled },
+                  });
+                  setBusy(false);
+                  actions.failure(gt`Could not change automation`, result);
+                }}
+              />
+            ))}
+            <ListRow
+              icon="calendar.badge.clock"
+              label={gt`Schedule work or react to a webhook`}
+              onPress={() => navigation.navigate("SettingsScheduledTasks")}
+            />
+          </SettingsSection>
+        </>
+      ) : null}
+      {page === "memory" ? (
+        <>
+          <SettingsSection title={gt`What it remembers`}>
+            <ListRow
+              icon="doc.text"
+              label={gt`Who it is`}
+              detail={BOT_SOUL_PATH}
+              onPress={() =>
+                navigation.navigate("SettingsBotFile", {
+                  environmentId,
+                  botId,
+                  path: BOT_SOUL_PATH,
+                })
+              }
+            />
+            <ListRow
+              icon="list.number"
+              label={gt`Facts it keeps`}
+              detail={BOT_MEMORY_PATH}
+              onPress={() =>
+                navigation.navigate("SettingsBotFile", {
+                  environmentId,
+                  botId,
+                  path: BOT_MEMORY_PATH,
+                })
+              }
+            />
+          </SettingsSection>
+        </>
+      ) : null}
+      {page === "settings" ? (
+        <>
+          <SettingsSection
+            title={gt`Folders`}
+            footer={gt`Folders are set under Settings, Projects, as for any project.`}
+          >
+            <ListRow
+              icon="folder.fill"
+              label={
+                folders.length === 0 ? gt`Give it a folder to work in` : gt`Change its folders`
+              }
+              detail={
+                folders.length === 0 ? undefined : folders.map((folder) => folder.name).join(", ")
+              }
+              onPress={() => navigation.navigate("SettingsProjectOverview")}
+            />
+          </SettingsSection>
+          <SettingsSection
+            title={gt`Notifications`}
+            footer={gt`Kept on this phone and sent to the hosts it is connected to through the K3 relay, only while relay notifications are on.`}
+          >
+            <SettingsSwitchRow
+              icon="bell.badge"
+              label={gt`Tell me when it finishes`}
+              subtitle={gt`It still tells you when it needs an approval or an answer.`}
+              value={!quiet.quiet}
+              disabled={!quiet.loaded}
+              onValueChange={(notify) => void quiet.setQuiet(!notify)}
+            />
+            <ListRow
+              icon="bell.badge"
+              label={gt`Notifications`}
+              onPress={() => navigation.navigate("SettingsNotifications")}
+            />
+          </SettingsSection>
+          <View>
+            <Button
+              tone="danger"
+              fullWidth
+              disabled={!actions.canOperate}
+              label={gt`Delete bot`}
+              onPress={() => actions.remove(bot, () => navigation.goBack())}
+            />
+          </View>
+        </>
+      ) : null}
     </ScrollView>
   );
 }

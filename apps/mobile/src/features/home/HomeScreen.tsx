@@ -997,6 +997,9 @@ export function HomeScreen(props: HomeScreenProps) {
       />
       {!hasSearchQuery ? (
         <MobileBotsSection
+          attentionEnvironmentId={selectedEnvironmentId}
+          now={now}
+          attentionProjects={v2ScopedProjectGroup?.projectRefs ?? null}
           environmentId={botsEnvironmentId}
           threads={props.threads}
           selectedThreadKey={selectedThreadKey}

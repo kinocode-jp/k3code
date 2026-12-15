@@ -883,6 +883,9 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
                     />
                     {!isSearching ? (
                       <MobileBotsSection
+                        attentionEnvironmentId={options.selectedEnvironmentId}
+                        now={now}
+                        attentionProjects={selectedProjectScope?.projectRefs ?? null}
                         environmentId={botsEnvironmentId}
                         threads={launchingThreads}
                         selectedThreadKey={selectedThreadKey}
@@ -963,6 +966,9 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
                     />
                     {!isSearching ? (
                       <MobileBotsSection
+                        attentionEnvironmentId={options.selectedEnvironmentId}
+                        now={now}
+                        attentionProjects={selectedProjectScope?.projectRefs ?? null}
                         environmentId={botsEnvironmentId}
                         threads={launchingThreads}
                         selectedThreadKey={selectedThreadKey}

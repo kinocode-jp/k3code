@@ -1,4 +1,12 @@
-import { ProjectId, type EnvironmentId, type ThreadId } from "@t3tools/contracts";
+import { msg } from "gt-i18n";
+import {
+  ProjectId,
+  type OrchestrationV2RunStatus,
+  type ScheduledTask,
+  type Bot,
+  type EnvironmentId,
+  type ThreadId,
+} from "@t3tools/contracts";
 import { foldSearchQuery, rankSearchItems, scoreThreadSearch } from "@t3tools/shared/paletteSearch";
 
 import { scopeThreadRef, scopedThreadKey } from "../environment/scoped.ts";
@@ -520,3 +528,74 @@ export function resolveOlderSettledScopes(input: {
 }
 
 export * from "./threadListV2.ts";
+
+export function threadAttention(thread: EnvironmentThreadShell, now: string) {
+  if (thread.archivedAt !== null || effectiveSnoozed(thread, { now })) return null;
+  if (thread.hasPendingApprovals || thread.pendingSubagentRequest === "approval") return "approval";
+  if (thread.hasPendingUserInput || thread.pendingSubagentRequest === "user_input")
+    return "question";
+  if (
+    thread.runtime?.status === "failed" &&
+    thread.settledOverride !== "settled" &&
+    (!thread.lastVisitedAt ||
+      thread.lastVisitedAt < (thread.latestRun?.completedAt ?? thread.runtime.updatedAt))
+  )
+    return "failed";
+  return null;
+}
+
+export function toggleBotPin(keys: readonly string[], key: string) {
+  return keys.includes(key) ? keys.filter((k) => k !== key) : [key, ...keys];
+}
+export function sidebarBots<B extends { readonly id: string }>(
+  bots: readonly B[],
+  threads: ReadonlyMap<string, readonly EnvironmentThreadShell[]>,
+  pinned: readonly string[],
+  environmentId: EnvironmentId,
+  showAll: boolean,
+) {
+  const ranks = new Map(pinned.map((key, index) => [key, index]));
+  const ranked = bots.map((bot) => {
+    const rank = ranks.get(environmentId + ":" + bot.id);
+    const recent = (threads.get(bot.id) ?? []).reduce((latest, t) => {
+      const at = t.lastVisitedAt ?? t.latestRun?.requestedAt ?? t.createdAt;
+      return at > latest ? at : latest;
+    }, "");
+    return { bot, rank, recent };
+  });
+  const fixed = ranked
+    .filter((entry) => entry.rank !== undefined)
+    .sort((a, b) => (a.rank ?? 0) - (b.rank ?? 0));
+  const others = ranked
+    .filter((entry) => entry.rank === undefined)
+    .sort((a, b) => b.recent.localeCompare(a.recent));
+  return [...fixed, ...(showAll ? others : others.slice(0, 3))].map((entry) => entry.bot);
+}
+
+export const botRunLabels = {
+  preparing: msg("Starting"),
+  starting: msg("Starting"),
+  queued: msg("Queued"),
+  running: msg("Working"),
+  waiting: msg("Waiting"),
+  completed: msg("Completed"),
+  interrupted: msg("Interrupted"),
+  failed: msg("Failed"),
+  cancelled: msg("Cancelled"),
+  rolled_back: msg("Rolled back"),
+} satisfies Record<OrchestrationV2RunStatus, string>;
+
+export function botRunInput(thread: EnvironmentThreadShell) {
+  return {
+    threadId: thread.id,
+    revision: [thread.latestRun?.runId, thread.latestRun?.status, thread.runtime?.status].join(":"),
+  };
+}
+
+export function isBotAutomation(task: ScheduledTask, bot: Bot, threadIds: ReadonlySet<ThreadId>) {
+  return (
+    task.projectId === bot.projectId ||
+    task.threadId === bot.homeThreadId ||
+    (task.threadId !== null && threadIds.has(task.threadId))
+  );
+}

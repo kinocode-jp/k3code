@@ -370,6 +370,7 @@ import { NativeChildWorkDialog } from "./chat/NativeChildWorkDialog";
 import { ProviderSubagentBar } from "./chat/ProviderSubagentBar";
 import { getTriggerDisplayModelName } from "./chat/providerIconUtils";
 import { resolveScrollToEndClearance } from "./composerFooterLayout";
+import { BotWorkspace } from "./bots/BotScreen";
 import { ChatHeader } from "./chat/ChatHeader";
 import { useSideChat } from "./chat/useSideChat";
 import { sideThreadComposer, sideThreadKindOf } from "@t3tools/client-runtime/side-thread";
@@ -4207,6 +4208,14 @@ export default function ChatView(props: ChatViewProps) {
           </header>
         )}
 
+        {activeBot && isServerThread ? (
+          <BotWorkspace
+            key={activeThreadKey}
+            environmentId={activeThread.environmentId}
+            threadId={activeThread.id}
+            bot={activeBot}
+          />
+        ) : null}
         <div className="relative flex min-h-0 min-w-0 flex-1">
           <ThreadFindCanvas
             findOptions={{

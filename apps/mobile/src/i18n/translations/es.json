@@ -14725,5 +14725,15 @@
   "1ab119761e56e578": "Sets both light and dark appearances",
   "24acaf6376f08666": [["theme"], " theme"],
   "fc81bc22e1922b68": [["mode"], " appearance"],
-  "8d545d54c0a9e950": "Oculta los comandos, ediciones y búsquedas que ejecutan los agentes. Ocultar las correctas mantiene los fallos. Zen solo muestra las respuestas finales. Las aprobaciones, preguntas y errores siempre se muestran."
+  "8d545d54c0a9e950": "Oculta los comandos, ediciones y búsquedas que ejecutan los agentes. Ocultar las correctas mantiene los fallos. Zen solo muestra las respuestas finales. Las aprobaciones, preguntas y errores siempre se muestran.",
+  "dd8ad7131ca34290": "Historial de ejecuciones",
+  "c5e6226412162d60": "Todos los bots",
+  "bbf9419b8e6f5802": "Home",
+  "78807d2cfb173b59": "Automations",
+  "9a7160012020a576": "Memory",
+  "969c6dfdfacd5f51": "Needs attention",
+  "c1fe374c641d6b6d": "Aún no hay ejecuciones",
+  "5fd3e9d8430ef53c": "En cola",
+  "eae67ee55f02ba4a": "Revertido",
+  "b7458291647ec7b7": "No se pudo modificar la automatización"
 }

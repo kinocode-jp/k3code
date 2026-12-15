@@ -1,8 +1,14 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { useNavigate } from "@tanstack/react-router";
-import { msg, T, useGT, useMessages } from "gt-react";
 import {
-  BellRingIcon,
+  botRunInput,
+  botRunLabels,
+  isBotAutomation,
+} from "@t3tools/client-runtime/state/thread-list";
+import { orchestrationEnvironment } from "~/state/orchestration";
+import { msg, T, useGT, useMessages, useLocale } from "gt-react";
+import {
+  ChevronDownIcon,
   CalendarPlusIcon,
   EllipsisIcon,
   FileTextIcon,
@@ -32,13 +38,12 @@ import {
 import { useBrowserDefaults } from "~/browser/browserDefaults";
 import { applyPreviewServerSnapshot } from "~/previewStateStore";
 import { rightPanelHostRef, useRightPanelStore } from "~/rightPanelStore";
-import { botOfThread, useEnvironmentBots } from "~/state/bots";
+import { botOfThread } from "~/state/bots";
 import { useBotCompletionsQuiet, useBotNotificationStore } from "~/state/botNotifications";
 import {
   useEnvironmentSupportsServerBrowser,
   useProjects,
-  useQuietThreadShell,
-  useThreadShells,
+  useQuietThreadShells,
 } from "~/state/entities";
 import { useEnvironmentQuery } from "~/state/query";
 import { previewEnvironment } from "~/state/preview";
@@ -47,6 +52,7 @@ import { useEnvironmentScope } from "~/state/session";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { cn } from "~/lib/utils";
 import { openGuestShareDialog } from "../chat/guestShareDialogState";
+import { ThreadAutomationsPanel } from "../chat/ThreadAutomationsPanel";
 import { ThreadDetailsSection } from "../chat/ThreadDetailsSection";
 import { ThreadDetailsControl } from "../chat/ThreadDetailsControl";
 import {
@@ -97,134 +103,66 @@ function lookAroundTaskId(bot: Bot): ScheduledTaskId {
   return ScheduledTaskId.make(botLookAroundTaskId(bot.id));
 }
 
-/**
- * A bot's card beside its conversation: what needs its owner, who it is, what it does on its own
- * and what it remembers. It draws with the thread details panel's own rows so it reads as part of
- * that panel.
- */
-export function BotScreen(props: {
+function BotScreen(props: {
+  readonly bot: Bot;
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
-  /** The card is short of room: keep who the bot is and its menu, and leave the rest out. */
-  readonly compact?: boolean;
+  readonly section: "memory" | "settings";
 }) {
+  const { bot } = props;
   const gt = useGT();
-  const headingIdPrefix = useId();
-  const { bots } = useEnvironmentBots(props.environmentId);
   const actions = useBotActions(props.environmentId);
-  const shell = useQuietThreadShell({
-    environmentId: props.environmentId,
-    threadId: props.threadId,
-  });
-  const shells = useThreadShells();
-
-  const bot = shell === null ? null : botOfThread(bots, shell);
-  if (bot === null) return null;
-
+  const headingIdPrefix = useId();
   const isHome = bot.homeThreadId === props.threadId;
-  // The conversation on screen shows its own request; the card points at the bot's others.
-  const waiting = shells.filter(
-    (thread) =>
-      thread.environmentId === props.environmentId &&
-      thread.id !== props.threadId &&
-      botOfThread(bots, thread)?.id === bot.id &&
-      (thread.hasPendingApprovals || thread.hasPendingUserInput),
-  );
-
   return (
     <>
-      {waiting.length > 0 && props.compact !== true ? (
-        <ThreadDetailsSection
-          data-bot-needs-you-section
-          headingId={`${headingIdPrefix}-needs-you`}
-          title={gt`Needs you`}
-        >
-          <ul className="m-0 flex list-none flex-col p-0">
-            {waiting.map((thread) => (
-              <li key={thread.id}>
-                <FullTextTooltip
-                  label={thread.title}
-                  render={
-                    <ThreadDetailsControl
-                      variant="ghost"
-                      onClick={() => actions.openThread(thread.id)}
-                    />
-                  }
-                >
-                  <BellRingIcon className={THREAD_DETAILS_PANEL_ICON_CLASS} aria-hidden />
-                  <span className="min-w-0 flex-1 truncate">{thread.title}</span>
-                  <span className="ms-2 shrink-0 text-2xs text-muted-foreground">
-                    {thread.hasPendingApprovals ? <T>Approval</T> : <T>Question</T>}
-                  </span>
-                </FullTextTooltip>
-              </li>
-            ))}
-          </ul>
+      {props.section !== "memory" ? (
+        <ThreadDetailsSection headingId={`${headingIdPrefix}-bot`} title={gt`Bot`}>
+          <div
+            className={cn(
+              "flex items-start gap-2.5 py-1.5",
+              THREAD_DETAILS_PANEL_ROW_CONTENT_CLASS,
+            )}
+          >
+            <BotAvatar
+              environmentId={props.environmentId}
+              bot={bot}
+              className={cn(THREAD_DETAILS_PANEL_ICON_CLASS, "mt-0.5")}
+            />
+            <div className="min-w-0 flex-1">
+              <FullTextTooltip
+                label={bot.name}
+                render={<p className="truncate text-sm font-medium text-foreground/80" />}
+              >
+                {bot.name}
+              </FullTextTooltip>
+              <p className="mt-0.5 line-clamp-3 text-2xs leading-snug text-muted-foreground">
+                {bot.purpose ?? <T>No purpose written yet.</T>}
+              </p>
+            </div>
+            <ThreadDetailsControl
+              size="icon-xs"
+              variant="ghost"
+              part="icon"
+              aria-label={gt`Edit bot`}
+              disabled={!actions.canOperate}
+              onClick={() => openEditBotDialog(props.environmentId, bot.id)}
+            >
+              <PencilIcon className="size-3.5" />
+            </ThreadDetailsControl>
+            <BotMoreMenu environmentId={props.environmentId} bot={bot} isHome={isHome} />
+          </div>
+          {bot.browserProfileId !== undefined ? (
+            <BotBrowserProfileRow
+              environmentId={props.environmentId}
+              threadId={props.threadId}
+              bot={bot}
+            />
+          ) : null}
         </ThreadDetailsSection>
       ) : null}
 
-      <ThreadDetailsSection headingId={`${headingIdPrefix}-bot`} title={gt`Bot`}>
-        <div
-          className={cn("flex items-start gap-2.5 py-1.5", THREAD_DETAILS_PANEL_ROW_CONTENT_CLASS)}
-        >
-          <BotAvatar
-            environmentId={props.environmentId}
-            bot={bot}
-            className={cn(THREAD_DETAILS_PANEL_ICON_CLASS, "mt-0.5")}
-          />
-          <div className="min-w-0 flex-1">
-            <FullTextTooltip
-              label={bot.name}
-              render={<p className="truncate text-sm font-medium text-foreground/80" />}
-            >
-              {bot.name}
-            </FullTextTooltip>
-            <p className="mt-0.5 line-clamp-3 text-2xs leading-snug text-muted-foreground">
-              {bot.purpose ?? <T>No purpose written yet.</T>}
-            </p>
-          </div>
-          <ThreadDetailsControl
-            size="icon-xs"
-            variant="ghost"
-            part="icon"
-            aria-label={gt`Edit bot`}
-            disabled={!actions.canOperate}
-            onClick={() => openEditBotDialog(props.environmentId, bot.id)}
-          >
-            <PencilIcon className="size-3.5" />
-          </ThreadDetailsControl>
-          <BotMoreMenu environmentId={props.environmentId} bot={bot} isHome={isHome} />
-        </div>
-        {props.compact === true ? null : (
-          <>
-            <FullTextTooltip
-              label={<T>New conversation</T>}
-              render={
-                <ThreadDetailsControl
-                  variant="ghost"
-                  disabled={!actions.canOperate}
-                  onClick={() => void actions.startConversation(bot)}
-                />
-              }
-            >
-              <MessageSquarePlusIcon className={THREAD_DETAILS_PANEL_ICON_CLASS} aria-hidden />
-              <span className="min-w-0 flex-1 truncate">
-                <T>New conversation</T>
-              </span>
-            </FullTextTooltip>
-            <BotLookAroundRow environmentId={props.environmentId} bot={bot} />
-            {bot.browserProfileId !== undefined ? (
-              <BotBrowserProfileRow
-                environmentId={props.environmentId}
-                threadId={props.threadId}
-                bot={bot}
-              />
-            ) : null}
-          </>
-        )}
-      </ThreadDetailsSection>
-
-      {props.compact === true ? null : (
+      {props.section === "settings" ? null : (
         <ThreadDetailsSection headingId={`${headingIdPrefix}-memory`} title={gt`What it remembers`}>
           <ul className="m-0 flex list-none flex-col p-0">
             <li>
@@ -280,11 +218,6 @@ export function BotScreen(props: {
   );
 }
 
-/**
- * Everything about a bot that is not wanted every day. The details card falls back to a shorter
- * layout when it cannot fit, which would hide the whole bot, so the card keeps only what is used
- * most and the rest opens from here.
- */
 function BotMoreMenu(props: {
   readonly environmentId: EnvironmentId;
   readonly bot: Bot;
@@ -368,11 +301,6 @@ function BotMoreMenu(props: {
   );
 }
 
-/**
- * Look around is an ordinary scheduled task on the bot's home thread, made the first time the
- * switch goes on. Once it exists it lists with the thread's other automations, where its schedule
- * and prompt can be changed.
- */
 function BotLookAroundRow(props: { readonly environmentId: EnvironmentId; readonly bot: Bot }) {
   const { environmentId, bot } = props;
   const gt = useGT();
@@ -520,5 +448,179 @@ function BotBrowserProfileRow(props: {
         {profileName}
       </span>
     </FullTextTooltip>
+  );
+}
+
+export function BotWorkspace({
+  bot,
+  environmentId,
+  threadId,
+}: {
+  readonly bot: Bot;
+  readonly environmentId: EnvironmentId;
+  readonly threadId: ThreadId;
+}) {
+  const gt = useGT();
+  const actions = useBotActions(environmentId);
+  const [page, setPage] = useState<"home" | "history" | "automations" | "memory" | "settings">(
+    "home",
+  );
+  const tabs = [
+    ["home", gt`Home`],
+    ["history", gt`Run history`],
+    ["automations", gt`Automations`],
+    ["memory", gt`Memory`],
+    ["settings", gt`Settings`],
+  ] as const;
+  return (
+    <div className="shrink-0 border-b border-border/60">
+      <div className="flex gap-3 overflow-x-auto px-4">
+        {tabs.map(([id, title]) => (
+          <button
+            key={id}
+            type="button"
+            aria-pressed={id === page && (id !== "home" || bot.homeThreadId === threadId)}
+            className="shrink-0 border-b-2 border-transparent py-2 text-xs text-muted-foreground hover:text-foreground aria-pressed:border-primary aria-pressed:text-foreground"
+            onClick={() => {
+              if (id === "home" && threadId !== bot.homeThreadId)
+                actions.openThread(bot.homeThreadId);
+              setPage(page === id ? "home" : id);
+            }}
+          >
+            {title}
+          </button>
+        ))}
+      </div>
+      {page !== "home" ? (
+        <div className="max-h-[32dvh] overflow-y-auto px-3 py-1">
+          {page === "history" ? (
+            <BotHistory
+              environmentId={environmentId}
+              bot={bot}
+              current={threadId}
+              close={() => setPage("home")}
+            />
+          ) : page === "automations" ? (
+            <BotAutomations environmentId={environmentId} bot={bot} />
+          ) : (
+            <BotScreen bot={bot} environmentId={environmentId} threadId={threadId} section={page} />
+          )}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function useBotConversations(environmentId: EnvironmentId, bot: Bot) {
+  return useQuietThreadShells()
+    .filter(
+      (t) => t.environmentId === environmentId && !t.archivedAt && botOfThread([bot], t) !== null,
+    )
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+}
+
+function BotAutomations({
+  environmentId,
+  bot,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly bot: Bot;
+}) {
+  const ids = new Set(useBotConversations(environmentId, bot).map((t) => t.id));
+  return (
+    <>
+      <BotLookAroundRow environmentId={environmentId} bot={bot} />
+      <ThreadAutomationsPanel
+        environmentId={environmentId}
+        threadId={bot.homeThreadId}
+        matchesTask={(task) => task.id !== lookAroundTaskId(bot) && isBotAutomation(task, bot, ids)}
+      />
+    </>
+  );
+}
+
+function BotHistory({
+  environmentId,
+  bot,
+  current,
+  close,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly bot: Bot;
+  readonly current: ThreadId;
+  readonly close: () => void;
+}) {
+  const gt = useGT();
+  const resolve = useMessages();
+  const locale = useLocale();
+  const actions = useBotActions(environmentId);
+  const threads = useBotConversations(environmentId, bot);
+  const [selected, setSelected] = useState<ThreadId | null>(current);
+  const thread = threads.find((t) => t.id === selected);
+  const runs = useEnvironmentQuery(
+    thread ? orchestrationEnvironment.botRuns({ environmentId, input: botRunInput(thread) }) : null,
+  );
+  const time = new Intl.DateTimeFormat(locale, { dateStyle: "short", timeStyle: "medium" });
+  return (
+    <>
+      <ThreadDetailsControl
+        variant="ghost"
+        disabled={!actions.canOperate}
+        onClick={() => void actions.startConversation(bot)}
+      >
+        <MessageSquarePlusIcon className={THREAD_DETAILS_PANEL_ICON_CLASS} />
+        {gt`New conversation`}
+      </ThreadDetailsControl>
+      {threads.map((t) => (
+        <div key={t.id}>
+          <div className="flex items-center">
+            <ThreadDetailsControl
+              variant="ghost"
+              aria-expanded={t.id === selected}
+              onClick={() => setSelected(selected === t.id ? null : t.id)}
+            >
+              <ChevronDownIcon className={cn("size-3", selected !== t.id && "-rotate-90")} />
+              <span className="min-w-0 flex-1 truncate">{t.title}</span>
+            </ThreadDetailsControl>
+            <ThreadDetailsControl
+              variant="ghost"
+              size="xs"
+              part="meta"
+              onClick={() => {
+                close();
+                actions.openThread(t.id);
+              }}
+            >{gt`Open thread`}</ThreadDetailsControl>
+          </div>
+          {selected === t.id ? (
+            <div className="ps-6 text-xs text-muted-foreground">
+              {runs.error ? (
+                <ThreadDetailsControl variant="ghost" onClick={runs.refresh}>
+                  {gt`Retry`} · {runs.error}
+                </ThreadDetailsControl>
+              ) : runs.data === null ? (
+                gt`Loading…`
+              ) : runs.data.length === 0 ? (
+                gt`No runs yet`
+              ) : (
+                runs.data.map((run) => (
+                  <div
+                    key={run.id}
+                    className="flex items-center justify-between gap-2 py-1 pe-2 tabular-nums"
+                  >
+                    <span>
+                      #{run.ordinal} · {time.format(run.at)}
+                    </span>
+                    <span className={cn(run.status === "failed" && "text-destructive")}>
+                      {resolve(botRunLabels[run.status])}
+                    </span>
+                  </div>
+                ))
+              )}
+            </div>
+          ) : null}
+        </div>
+      ))}
+    </>
   );
 }

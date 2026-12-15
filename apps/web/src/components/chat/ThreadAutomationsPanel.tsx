@@ -77,6 +77,7 @@ function taskScheduleLine(
 export function ThreadAutomationsPanel(props: {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
+  readonly matchesTask?: (task: ScheduledTask) => boolean;
 }) {
   const canOperate = useAtomValue(
     serverEnvironment.runScheduledTaskNow.permissionAtom(props.environmentId),
@@ -98,10 +99,10 @@ export function ThreadAutomationsPanel(props: {
   const [busyTaskId, setBusyTaskId] = useState<string | null>(null);
 
   const boundTasks = (tasksQuery.data?.tasks ?? []).filter(
-    (task) => task.threadId === props.threadId,
+    props.matchesTask ?? ((task) => task.threadId === props.threadId),
   );
 
-  if (tasksQuery.error === null && boundTasks.length === 0) return null;
+  if (!props.matchesTask && tasksQuery.error === null && boundTasks.length === 0) return null;
 
   const reportFailure = (title: string, error: unknown) => {
     toastManager.add(

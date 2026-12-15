@@ -84,6 +84,29 @@ export function createOrchestrationEnvironmentAtoms<R, E>(
     });
   };
   return {
+    botRuns: createEnvironmentQueryAtomFamily(runtime, {
+      label: "environment-data:orchestration:bot-runs",
+      staleTimeMs: 0,
+      idleTtlMs: 0,
+      execute: Effect.fn("orchestration.botRuns")(function* (input: {
+        readonly threadId: ThreadId;
+        readonly revision: string;
+      }) {
+        const projection = yield* request(ORCHESTRATION_V2_WS_METHODS.getThreadProjection, {
+          threadId: input.threadId,
+          fields: ["runs"],
+        });
+        return [...projection.runs]
+          .sort((a, b) => b.ordinal - a.ordinal)
+          .map(({ id, ordinal, status, requestedAt, startedAt, userMessageId }) => ({
+            id,
+            ordinal,
+            status,
+            userMessageId,
+            at: (startedAt ?? requestedAt).epochMilliseconds,
+          }));
+      }),
+    }),
     threadTitles: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:orchestration:thread-titles",
       tag: ORCHESTRATION_V2_WS_METHODS.getThreadTitles,

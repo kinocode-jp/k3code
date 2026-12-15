@@ -14717,5 +14717,15 @@
   "1ab119761e56e578": "Sets both light and dark appearances",
   "24acaf6376f08666": [["theme"], " theme"],
   "fc81bc22e1922b68": [["mode"], " appearance"],
-  "8d545d54c0a9e950": "Hide the commands, edits, and searches agents run. Hide successful keeps failures. Zen shows only final answers. Approvals, questions, and errors always show."
+  "8d545d54c0a9e950": "Hide the commands, edits, and searches agents run. Hide successful keeps failures. Zen shows only final answers. Approvals, questions, and errors always show.",
+  "dd8ad7131ca34290": "Run history",
+  "c5e6226412162d60": "All bots",
+  "bbf9419b8e6f5802": "Home",
+  "78807d2cfb173b59": "Automations",
+  "9a7160012020a576": "Memory",
+  "969c6dfdfacd5f51": "Needs attention",
+  "c1fe374c641d6b6d": "No runs yet",
+  "5fd3e9d8430ef53c": "Queued",
+  "eae67ee55f02ba4a": "Rolled back",
+  "b7458291647ec7b7": "Could not change automation"
 }
