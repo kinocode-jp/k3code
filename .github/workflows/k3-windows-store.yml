@@ -289,20 +289,52 @@ jobs:
           MS_STORE_CLIENT_SECRET: ${{ secrets.MS_STORE_CLIENT_SECRET }}
           MS_STORE_SELLER_ID: ${{ secrets.MS_STORE_SELLER_ID }}
           MS_STORE_APP_ID: ${{ secrets.MS_STORE_APP_ID }}
+          STORE_VERSION: ${{ needs.meta.outputs.version }}
         run: |
           $ErrorActionPreference = "Stop"
           if (-not $env:MS_STORE_TENANT_ID -or -not $env:MS_STORE_CLIENT_ID -or -not $env:MS_STORE_CLIENT_SECRET -or -not $env:MS_STORE_SELLER_ID -or -not $env:MS_STORE_APP_ID) {
             Write-Host "::notice::MS_STORE_* secrets are not fully configured; skipping automatic Partner Center submission. Download the .appx artifact within 3 days (retention-days: 3) and upload it manually, or add MS_STORE_TENANT_ID, MS_STORE_CLIENT_ID, MS_STORE_CLIENT_SECRET, MS_STORE_SELLER_ID, and MS_STORE_APP_ID secrets."
             exit 0
           }
-          winget install --id Microsoft.StoreDeveloperCLI --exact --accept-source-agreements --accept-package-agreements --silent
-          $msstore = (Get-Command msstore -ErrorAction SilentlyContinue)?.Source
-          if (-not $msstore) {
-            $msstore = "$env:LOCALAPPDATA\Microsoft\WinGet\Links\msstore.exe"
+          $archive = Join-Path $env:RUNNER_TEMP 'MSStoreCLI-win-x64.zip'
+          $cliDir = Join-Path $env:RUNNER_TEMP 'MSStoreCLI'
+          Invoke-WebRequest -Uri 'https://github.com/microsoft/msstore-cli/releases/download/v0.4.5/MSStoreCLI-win-x64.zip' -OutFile $archive -MaximumRetryCount 3
+          if ((Get-FileHash $archive -Algorithm SHA256).Hash -ne 'a47aac4fc8e48ea7a46d9ac6e99988a881000eb9750ecdc9632b90cd05389060') {
+            throw 'Microsoft Store CLI のハッシュが一致しません'
+          }
+          Expand-Archive -LiteralPath $archive -DestinationPath $cliDir
+          $msstore = Join-Path $cliDir 'msstore.exe'
+
+          # 既存の下書きを上書きしないよう、提出先と保留中の申請を確認する。
+          $token = Invoke-RestMethod -Method Post -Uri "https://login.microsoftonline.com/$env:MS_STORE_TENANT_ID/oauth2/token" -Body @{
+            grant_type = 'client_credentials'
+            client_id = $env:MS_STORE_CLIENT_ID
+            client_secret = $env:MS_STORE_CLIENT_SECRET
+            resource = 'https://manage.devcenter.microsoft.com'
+          }
+          $app = Invoke-RestMethod -Uri "https://manage.devcenter.microsoft.com/v1.0/my/applications/$env:MS_STORE_APP_ID" -Headers @{
+            Authorization = "Bearer $($token.access_token)"
+          }
+          if ($app.id -ne '9MTZPJCPG7HJ' -or -not $app.lastPublishedApplicationSubmission.id) {
+            throw 'K3 Code の公開済み申請を確認できません'
+          }
+          if ($app.pendingApplicationSubmission.id) {
+            throw 'Partner Center に既存の申請があるため、自動提出を停止しました'
           }
           & $msstore reconfigure `
             -t $env:MS_STORE_TENANT_ID `
             -s $env:MS_STORE_SELLER_ID `
             -c $env:MS_STORE_CLIENT_ID `
             -cs $env:MS_STORE_CLIENT_SECRET
-          & $msstore publish -id $env:MS_STORE_APP_ID -i release\
+          if ($LASTEXITCODE -ne 0) { throw 'Microsoft Store CLI の認証設定に失敗しました' }
+          # CLI の Electron 判定は npm install を実行するため、pnpm ワークスペースから分離する。
+          $project = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'store-electron')
+          $desktop = Get-Content -Raw apps/desktop/package.json | ConvertFrom-Json
+          @{
+            name = $desktop.name
+            version = $env:STORE_VERSION
+            dependencies = @{ electron = $desktop.dependencies.electron }
+          } | ConvertTo-Json | Set-Content (Join-Path $project.FullName 'package.json') -Encoding utf8NoBOM
+          $env:npm_config_ignore_scripts = 'true'
+          & $msstore publish $project.FullName -id $env:MS_STORE_APP_ID -i (Resolve-Path release).Path
+          if ($LASTEXITCODE -ne 0) { throw 'Partner Center への提出に失敗しました' }
