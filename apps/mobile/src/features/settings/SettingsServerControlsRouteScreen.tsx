@@ -472,7 +472,8 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                 footer={
                   projectSelected
                     ? gt`Environment-wide setting. Select All projects to change it.`
-                    : managed("fallbackModelSelection")
+                    : (managed("fallbackModelSelection") ??
+                      gt`Prefers another account on the same provider with the same model, then another provider with the same model, and falls back to this shared model if none is available.`)
                 }
               >
                 <SettingsChoiceRow

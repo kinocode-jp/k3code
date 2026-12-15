@@ -4240,6 +4240,7 @@ export default function ChatView(props: ChatViewProps) {
                       settings,
                       providers: providerStatuses,
                       currentInstanceId: pendingHandoffSelection.instanceId,
+                      currentModel: pendingHandoffSelection.model,
                       projectId: activeThread.projectId,
                     })
                   : null;

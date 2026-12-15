@@ -11,6 +11,7 @@ import {
   type ServerSettings,
   resolveProjectProviderInstanceEnabled,
 } from "@t3tools/contracts";
+import { collectPrioritizedFallbackCandidates } from "@t3tools/shared/serverSettings";
 import { exhaustedUsageWindow } from "@t3tools/shared/usageLimits";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -108,10 +109,12 @@ export function selectProviderFallbackTarget(
     readonly nowMs: number;
   },
 ): ModelSelection | null {
-  const ordered: ReadonlyArray<ModelSelection> = [
-    ...preferences.providerFallbackChain,
-    ...(preferences.fallbackModelSelection !== null ? [preferences.fallbackModelSelection] : []),
-  ];
+  const ordered = collectPrioritizedFallbackCandidates({
+    current: candidate.modelSelection,
+    providers: health?.snapshots ?? null,
+    settings: preferences,
+    projectId: candidate.projectId,
+  });
   if (ordered.length === 0) return null;
 
   const failedKeys = new Set<string>([

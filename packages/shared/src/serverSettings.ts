@@ -31,6 +31,11 @@ import { deepMerge } from "./Struct.ts";
 import { fromLenientJson } from "./schemaJson.ts";
 import { createModelSelection, readCustomModelEntries } from "./model.ts";
 import {
+  collectPrioritizedFallbackCandidates,
+  findMatchingModelSlug,
+  normalizeFallbackModelKey,
+} from "./providerFallback.ts";
+import {
   getBackgroundActivityBaseProfile,
   normalizeBackgroundActivitySettings,
   normalizeServerBackgroundActivitySettings,
@@ -857,17 +862,21 @@ export function modelPreferencesMigrationPatch(
       };
 }
 
+export { collectPrioritizedFallbackCandidates, findMatchingModelSlug, normalizeFallbackModelKey };
+
 /**
  * Picks the next healthy enabled provider target for manual 1-click error fallback.
- * Prefers configured `providerFallbackChain`, falling back to any healthy alternate provider.
+ * Prioritizes: same provider (alternate account) with the same model -> another provider
+ * with the same model -> configured fallback chain / shared fallback model -> any healthy provider.
  */
 export function selectManualFallbackTarget(input: {
   readonly settings: Pick<
     ServerSettings,
     "providerFallbackChain" | "projectSettingsOverrides" | "providerInstances"
-  >;
+  > & { readonly fallbackModelSelection?: ModelSelection | null | undefined };
   readonly providers: ReadonlyArray<ServerProvider>;
   readonly currentInstanceId: ProviderInstanceId;
+  readonly currentModel?: string | undefined;
   readonly projectId: ProjectId | null;
 }): {
   readonly selection: ModelSelection;
@@ -886,13 +895,32 @@ export function selectManualFallbackTarget(input: {
     return provider;
   };
 
-  for (const candidate of input.settings.providerFallbackChain) {
+  const chainKeys = new Set(
+    input.settings.providerFallbackChain.map((item) => `${item.instanceId}\0${item.model}`),
+  );
+  const prioritized =
+    input.currentModel !== undefined
+      ? collectPrioritizedFallbackCandidates({
+          current: { instanceId: input.currentInstanceId, model: input.currentModel },
+          providers: input.providers,
+          settings: {
+            ...input.settings,
+            fallbackModelSelection: input.settings.fallbackModelSelection ?? null,
+          },
+          projectId: input.projectId,
+        })
+      : [
+          ...input.settings.providerFallbackChain,
+          ...(input.settings.fallbackModelSelection ? [input.settings.fallbackModelSelection] : []),
+        ];
+
+  for (const candidate of prioritized) {
     const provider = isProviderHealthy(candidate.instanceId);
     if (provider !== null) {
       return {
         selection: candidate,
         label: provider.displayName ?? provider.driver,
-        fromChain: true,
+        fromChain: chainKeys.has(`${candidate.instanceId}\0${candidate.model}`),
       };
     }
   }

@@ -9,10 +9,12 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import {
   AuthProvidersManageScope,
+  AuthSettingsWriteScope,
   isManagedDriverAllowed,
   PROVIDER_DISPLAY_NAMES,
   type ProviderAuthResponse,
   type ServerProvider,
+  type ServerSettingsPatch,
 } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import { useRef, useState } from "react";
@@ -37,18 +39,73 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { ListActionRow as SettingsActionRow } from "../../components/ui/ListActionRow";
 import { useSettingsEnvironmentMenu } from "./components/SettingsEnvironmentFilterHeader";
 import { SettingsScreen } from "./components/SettingsScreen";
+import { SettingsRow } from "./components/SettingsRow";
 import { SettingsSection } from "./components/SettingsSection";
 import { AddClaudeAccount, ClaudeAccount } from "./ClaudeAccounts";
 import { CLAUDE_DRIVER } from "./claude-accounts";
+import { MobileProviderFallbackSection } from "./MobileProviderFallbackSection";
 import { useSettingsEnvironmentFilter, type SettingsTarget } from "./settings-environment-filter";
+import {
+  planMobileScopedSettingsPatch,
+  resolveMobileSettingsTargets,
+} from "./settings-scoped-server";
+import { useSettingsWriter } from "./useSettingsWriter";
+
+function resolveFallbackValueLabel(
+  scopedTargets: ReadonlyArray<ReturnType<typeof resolveMobileSettingsTargets>[number]>,
+  providersByEnvironment: ReadonlyMap<string, ReadonlyArray<ServerProvider>>,
+  labels: { readonly automatic: string; readonly mixed: string },
+): string {
+  const firstTarget = scopedTargets[0];
+  if (!firstTarget) return labels.automatic;
+  const first = firstTarget.settings.fallbackModelSelection;
+  for (const target of scopedTargets) {
+    const current = target.settings.fallbackModelSelection;
+    if (
+      (current?.instanceId ?? null) !== (first?.instanceId ?? null) ||
+      (current?.model ?? null) !== (first?.model ?? null)
+    ) {
+      return labels.mixed;
+    }
+  }
+  if (!first) return labels.automatic;
+  const providerList = providersByEnvironment.get(firstTarget.environment.environmentId);
+  const provider = providerList?.find((entry) => entry.instanceId === first.instanceId);
+  const model = provider?.models.find((entry) => entry.slug === first.model);
+  return model?.name ?? first.model;
+}
 
 export function SettingsProviderAccountsRouteScreen() {
   const gt = useGT();
   const environmentMenu = useSettingsEnvironmentMenu();
   const { selectedTargets } = useSettingsEnvironmentFilter();
   const permittedEnvironments = useEnvironmentsWithScope(selectedTargets, AuthProvidersManageScope);
+  const writableSettingsEnvironments = useEnvironmentsWithScope(
+    selectedTargets,
+    AuthSettingsWriteScope,
+  );
   const providersByEnvironment = useAtomValue(environmentPresentations.providersByEnvironmentAtom);
+  const writeSettings = useSettingsWriter();
+  const [pendingFallbackWrite, setPendingFallbackWrite] = useState(false);
   const insets = useSafeAreaInsets();
+  const scopedTargets = resolveMobileSettingsTargets(selectedTargets, null);
+  const referenceTarget = scopedTargets[0] ?? null;
+  const canWriteFallback =
+    scopedTargets.length > 0 &&
+    scopedTargets.every((target) =>
+      writableSettingsEnvironments.has(target.environment.environmentId),
+    );
+  const fallbackValue = resolveFallbackValueLabel(scopedTargets, providersByEnvironment, {
+    automatic: gt`Automatic`,
+    mixed: gt`Mixed`,
+  });
+  const writeFallback = (patch: ServerSettingsPatch) => {
+    if (!canWriteFallback || pendingFallbackWrite) return;
+    const writes = planMobileScopedSettingsPatch(scopedTargets, false, patch);
+    if (writes.length === 0) return;
+    setPendingFallbackWrite(true);
+    void writeSettings(scopedTargets, writes).finally(() => setPendingFallbackWrite(false));
+  };
   return (
     <SettingsScreen title={gt`Providers`} menus={[environmentMenu]}>
       <ScreenScrollView
@@ -62,25 +119,49 @@ export function SettingsProviderAccountsRouteScreen() {
             <T>Select a connected environment.</T>
           </Text>
         ) : (
-          selectedTargets.map((environment) => (
-            <SettingsSection key={environment.environmentId} title={environment.label}>
-              {!permittedEnvironments.has(environment.environmentId) ? (
-                <View className="gap-1 p-4">
-                  <Text className="text-base text-foreground">
-                    <T>Limited permissions</T>
-                  </Text>
-                  <Text className="text-sm text-foreground-muted">
-                    {gt`This session can view ${{ environment: environment.label }}'s providers but can't change their settings.`}
-                  </Text>
-                </View>
-              ) : (
-                <EnvironmentProviders
-                  environment={environment}
-                  providers={managedProviders(environment, providersByEnvironment)}
+          <>
+            {selectedTargets.map((environment) => (
+              <SettingsSection key={environment.environmentId} title={environment.label}>
+                {!permittedEnvironments.has(environment.environmentId) ? (
+                  <View className="gap-1 p-4">
+                    <Text className="text-base text-foreground">
+                      <T>Limited permissions</T>
+                    </Text>
+                    <Text className="text-sm text-foreground-muted">
+                      {gt`This session can view ${{ environment: environment.label }}'s providers but can't change their settings.`}
+                    </Text>
+                  </View>
+                ) : (
+                  <EnvironmentProviders
+                    environment={environment}
+                    providers={managedProviders(environment, providersByEnvironment)}
+                  />
+                )}
+              </SettingsSection>
+            ))}
+            {referenceTarget ? (
+              <>
+                <SettingsSection
+                  title={gt`Fallback model`}
+                  footer={gt`Prefers another account on the same provider with the same model, then another provider with the same model, and falls back to this shared model if none is available.`}
+                >
+                  <SettingsRow
+                    icon="text.bubble"
+                    label={gt`Fallback model`}
+                    value={fallbackValue}
+                    valuePosition="trailing"
+                    target="SettingsFallbackModel"
+                  />
+                </SettingsSection>
+                <MobileProviderFallbackSection
+                  displayTargets={scopedTargets}
+                  reference={referenceTarget}
+                  disabled={!canWriteFallback || pendingFallbackWrite}
+                  write={writeFallback}
                 />
-              )}
-            </SettingsSection>
-          ))
+              </>
+            ) : null}
+          </>
         )}
       </ScreenScrollView>
     </SettingsScreen>

@@ -27,7 +27,6 @@ import { ListChoiceRow as SettingsChoiceRow } from "../../components/ui/ListChoi
 import { SettingsSection } from "./components/SettingsSection";
 import { SettingsSwitchRow } from "./components/SettingsSwitchRow";
 import { SettingsScreen } from "./components/SettingsScreen";
-import { MobileProviderFallbackSection } from "./MobileProviderFallbackSection";
 import { planAutoSettleSettingsSync, type AutoSettleSettings } from "./autoSettleSettingsSync";
 import { useSettingsEnvironmentFilter } from "./settings-environment-filter";
 import {
@@ -230,14 +229,6 @@ export function AutoSettleSettingsRows(props: {
           );
         })}
       </SettingsSection>
-      {!projectSelected ? (
-        <MobileProviderFallbackSection
-          displayTargets={displayTargets}
-          reference={reference}
-          disabled={disabled}
-          write={props.write}
-        />
-      ) : null}
       <SettingsSection title={gt`Auto-settle`}>
         <SettingsSwitchRow
           icon="arrow.triangle.branch"

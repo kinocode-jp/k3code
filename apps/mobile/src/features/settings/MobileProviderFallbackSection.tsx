@@ -154,7 +154,7 @@ export function MobileProviderFallbackSection(props: {
       <SettingsSwitchRow
         icon="arrow.triangle.branch"
         label={gt`Auto-fallback on provider error`}
-        subtitle={gt`Automatically hand off a failed turn to the next available secondary provider and continue the task.`}
+        subtitle={gt`Automatically hand off a failed turn to the next available provider (same provider account with the same model first, then another provider with the same model, then the fallback settings below).`}
         value={uniformMobileSetting(props.displayTargets, "providerFallbackOnError")}
         disabled={disabledFor("providerFallbackOnError")}
         onValueChange={(value) => props.write({ providerFallbackOnError: value })}

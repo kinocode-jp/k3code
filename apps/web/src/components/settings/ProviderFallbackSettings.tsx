@@ -4,21 +4,28 @@ import {
   MAX_PROVIDER_FALLBACK_ATTEMPTS,
   MAX_PROVIDER_FALLBACK_CHAIN,
   MIN_PROVIDER_FALLBACK_ATTEMPTS,
+  type EnvironmentId,
   type ModelSelection,
   type ProviderFallbackErrorClass,
+  type ServerProvider,
 } from "@t3tools/contracts";
-import { pickModelSelection } from "@t3tools/shared/model";
-import { useGT } from "gt-react";
+import { createModelSelection, pickModelSelection } from "@t3tools/shared/model";
+import { T, useGT } from "gt-react";
 import { ArrowDownIcon, ArrowUpIcon, PlusIcon, Trash2Icon } from "lucide-react";
 
-import { getCustomModelOptionsByInstance } from "../../modelSelection";
+import { useEnvironmentSettings, useUpdateEnvironmentSettings } from "../../hooks/useSettings";
+import { cn } from "../../lib/utils";
+import {
+  getCustomModelOptionsByInstance,
+  resolveAppModelSelectionState,
+} from "../../modelSelection";
 import { providerInstanceEntriesFor } from "../../providerInstances";
-import { useEnvironmentProviders, useEnvironments } from "../../state/environments";
-import { EMPTY_SERVER_PROVIDERS } from "../../state/server";
 import { ProviderModelPicker } from "../chat/ProviderModelPicker";
+import { TraitsPicker } from "../chat/TraitsPicker";
 import { Button } from "../ui/button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Switch } from "../ui/switch";
+import { toastManager } from "../ui/toast";
 import {
   SETTINGS_PICKER_TRIGGER_CLASSNAME,
   SettingResetButton,
@@ -26,9 +33,7 @@ import {
   SettingsSection,
 } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
-import { useSettingsScope } from "./SettingsScopeContext";
 import { useScopedModelDisabledReason } from "./useScopedModelAvailability";
-import { useScopedSettings, useUpdateScopedSettings } from "./useScopedSettings";
 
 const FALLBACK_ATTEMPT_OPTIONS = Array.from(
   { length: MAX_PROVIDER_FALLBACK_ATTEMPTS - MIN_PROVIDER_FALLBACK_ATTEMPTS + 1 },
@@ -46,29 +51,30 @@ function selectionKey(selection: Pick<ModelSelection, "instanceId" | "model">): 
   return `${selection.instanceId}\0${selection.model}`;
 }
 
-export function ProviderFallbackSettings() {
+export function ProviderFallbackSettings({
+  environmentId,
+  providers,
+  readOnly = false,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly providers: ReadonlyArray<ServerProvider>;
+  readonly readOnly?: boolean;
+}) {
   const gt = useGT();
   const searchableSetting = useSearchableSetting();
-  const { scope, target } = useSettingsScope();
-  const settings = useScopedSettings();
-  const updateSettings = useUpdateScopedSettings();
-  const { environments } = useEnvironments();
-  const providersByEnvironment = useEnvironmentProviders();
-  const isProjectScope = scope.kind === "project" || scope.kind === "checkout";
-
-  const representative = target
-    ? environments.find((environment) => environment.environmentId === target.environmentId)
-    : undefined;
-  const providers =
-    (representative?.serverConfig
-      ? providersByEnvironment.get(representative.environmentId)
-      : undefined) ?? EMPTY_SERVER_PROVIDERS;
-  const entries = providerInstanceEntriesFor(providers, settings, target?.projectId ?? null);
+  const settings = useEnvironmentSettings(environmentId);
+  const updateSettings = useUpdateEnvironmentSettings(environmentId);
+  const entries = providerInstanceEntriesFor(providers, settings, null);
   const modelDisabledReason = useScopedModelDisabledReason(settings, entries);
-
-  if (isProjectScope) {
-    return null;
-  }
+  const defaultSelection = resolveAppModelSelectionState(settings, providers, entries);
+  const fallbackSelection = settings.fallbackModelSelection ?? defaultSelection;
+  const fallbackEntry = entries.find((entry) => entry.instanceId === fallbackSelection?.instanceId);
+  const fallbackModelOptions = getCustomModelOptionsByInstance(
+    settings,
+    providers,
+    fallbackSelection?.instanceId,
+    fallbackSelection?.model,
+  );
 
   const chain = settings.providerFallbackChain;
   const errorClasses = settings.providerFallbackErrorClasses;
@@ -91,7 +97,7 @@ export function ProviderFallbackSettings() {
     if (chain.length >= MAX_PROVIDER_FALLBACK_CHAIN) return;
     const next = firstAvailableSelection();
     if (!next) return;
-    updateSettings({ providerFallbackChain: [...chain, next] });
+    void updateSettings({ providerFallbackChain: [...chain, next] });
   };
 
   const updateFallbackEntry = (index: number, nextSelection: ModelSelection) => {
@@ -100,11 +106,11 @@ export function ProviderFallbackSettings() {
       return;
     }
     const next = chain.map((item, idx) => (idx === index ? nextSelection : item));
-    updateSettings({ providerFallbackChain: next });
+    void updateSettings({ providerFallbackChain: next });
   };
 
   const removeFallbackEntry = (index: number) => {
-    updateSettings({ providerFallbackChain: chain.filter((_, idx) => idx !== index) });
+    void updateSettings({ providerFallbackChain: chain.filter((_, idx) => idx !== index) });
   };
 
   const moveFallbackEntry = (index: number, delta: -1 | 1) => {
@@ -114,7 +120,7 @@ export function ProviderFallbackSettings() {
     const [moved] = next.splice(index, 1);
     if (!moved) return;
     next.splice(targetIndex, 0, moved);
-    updateSettings({ providerFallbackChain: next });
+    void updateSettings({ providerFallbackChain: next });
   };
 
   const toggleErrorClass = (errorClass: ProviderFallbackErrorClass) => {
@@ -122,7 +128,7 @@ export function ProviderFallbackSettings() {
     const next = has
       ? errorClasses.filter((item) => item !== errorClass)
       : [...errorClasses, errorClass];
-    updateSettings({ providerFallbackErrorClasses: next });
+    void updateSettings({ providerFallbackErrorClasses: next });
   };
 
   const errorClassLabel = (errorClass: ProviderFallbackErrorClass): string => {
@@ -139,193 +145,278 @@ export function ProviderFallbackSettings() {
   };
 
   return (
-    <SettingsSection id="provider-fallback" title={gt`Provider fallback`}>
-      <SettingsRow
-        serverScoped
-        {...searchableSetting("provider-fallback-on-error")}
-        description={gt`Automatically hand off a failed turn to the next available secondary provider and continue the task.`}
-        settingKeys={["providerFallbackOnError"]}
-        control={
-          <Switch
-            checked={settings.providerFallbackOnError}
-            onCheckedChange={(checked) =>
-              updateSettings({ providerFallbackOnError: Boolean(checked) })
-            }
-            aria-label={gt`Auto-fallback on provider error`}
-          />
-        }
-      />
-
-      <SettingsRow
-        serverScoped
-        {...searchableSetting("provider-fallback-chain")}
-        description={gt`Ordered secondary providers tried when the active provider fails. Falls back to the default fallback model if left empty.`}
-        settingKeys={["providerFallbackChain"]}
-        resetAction={
-          chain.length > 0 ? (
-            <SettingResetButton
-              ariaLabel={gt`Clear provider fallback chain`}
-              onClick={() => updateSettings({ providerFallbackChain: [] })}
-            />
-          ) : null
-        }
-        control={
-          <div className="flex w-full max-w-md flex-col items-end gap-2">
-            {chain.map((selection, index) => {
-              const modelOptions = getCustomModelOptionsByInstance(
-                settings,
-                providers,
-                selection.instanceId,
-                selection.model,
-              );
-              return (
-                <div
-                  key={`${selection.instanceId}:${selection.model}`}
-                  className="flex w-full items-center justify-end gap-1.5"
-                >
-                  <span className="text-xs font-medium text-muted-foreground tabular-nums">
-                    #{index + 1}
-                  </span>
-                  <ProviderModelPicker
-                    environmentId={representative?.environmentId ?? null}
-                    activeInstanceId={selection.instanceId}
-                    model={selection.model}
-                    lockedProvider={null}
-                    instanceEntries={entries}
-                    modelOptionsByInstance={modelOptions}
+    <SettingsSection id="provider-fallback" title={gt`Fallback model`}>
+      <div
+        inert={readOnly}
+        aria-disabled={readOnly || undefined}
+        className={cn(readOnly && "opacity-50 select-none")}
+      >
+        <SettingsRow
+          serverScoped
+          settingKeys={["fallbackModelSelection"]}
+          {...searchableSetting("fallback-model")}
+          description={gt`Prefers another account on the same provider with the same model, then another provider with the same model, and falls back to this shared model if none is available.`}
+          resetAction={
+            settings.fallbackModelSelection !== null ? (
+              <SettingResetButton
+                ariaLabel={gt`Reset fallback model to default`}
+                onClick={() => void updateSettings({ fallbackModelSelection: null })}
+              />
+            ) : null
+          }
+          control={
+            fallbackSelection ? (
+              <div className="flex min-w-0 flex-wrap items-center justify-end gap-1.5">
+                <ProviderModelPicker
+                  environmentId={environmentId}
+                  activeInstanceId={fallbackSelection.instanceId}
+                  model={fallbackSelection.model}
+                  lockedProvider={null}
+                  instanceEntries={entries}
+                  modelOptionsByInstance={fallbackModelOptions}
+                  triggerClassName={SETTINGS_PICKER_TRIGGER_CLASSNAME}
+                  triggerAriaLabel={gt`Fallback model`}
+                  {...(settings.fallbackModelSelection === null
+                    ? { triggerLabel: gt({ context: "no fallback model" })`None` }
+                    : {})}
+                  getModelDisabledReason={modelDisabledReason}
+                  onInstanceModelChange={(instanceId, model) => {
+                    const reason = modelDisabledReason(instanceId, model);
+                    if (reason) {
+                      toastManager.add({
+                        type: "error",
+                        title: gt`Fallback model not saved`,
+                        description: reason,
+                      });
+                      return;
+                    }
+                    void updateSettings({
+                      fallbackModelSelection: pickModelSelection(
+                        settings.fallbackModelSelection,
+                        instanceId,
+                        model,
+                      ),
+                    });
+                  }}
+                />
+                {settings.fallbackModelSelection !== null && fallbackEntry ? (
+                  <TraitsPicker
+                    provider={fallbackEntry.driverKind}
+                    models={fallbackEntry.models}
+                    model={fallbackSelection.model}
+                    modelOptions={fallbackSelection.options ?? []}
+                    allowPromptInjectedEffort={false}
                     triggerClassName={SETTINGS_PICKER_TRIGGER_CLASSNAME}
-                    triggerAriaLabel={gt`Secondary fallback provider`}
-                    getModelDisabledReason={modelDisabledReason}
-                    onInstanceModelChange={(instanceId, model) => {
-                      updateFallbackEntry(index, pickModelSelection(selection, instanceId, model));
-                    }}
+                    onModelOptionsChange={(options) =>
+                      void updateSettings({
+                        fallbackModelSelection: createModelSelection(
+                          fallbackSelection.instanceId,
+                          fallbackSelection.model,
+                          options,
+                        ),
+                      })
+                    }
                   />
-                  <Button
-                    type="button"
-                    size="icon-xs"
-                    variant="ghost"
-                    disabled={index === 0}
-                    aria-label={gt`Move fallback up`}
-                    onClick={() => moveFallbackEntry(index, -1)}
-                  >
-                    <ArrowUpIcon className="size-3.5" />
-                  </Button>
-                  <Button
-                    type="button"
-                    size="icon-xs"
-                    variant="ghost"
-                    disabled={index === chain.length - 1}
-                    aria-label={gt`Move fallback down`}
-                    onClick={() => moveFallbackEntry(index, 1)}
-                  >
-                    <ArrowDownIcon className="size-3.5" />
-                  </Button>
-                  <Button
-                    type="button"
-                    size="icon-xs"
-                    variant="ghost"
-                    aria-label={gt`Remove fallback provider`}
-                    onClick={() => removeFallbackEntry(index)}
-                  >
-                    <Trash2Icon className="size-3.5" />
-                  </Button>
-                </div>
-              );
-            })}
-            <Button
-              type="button"
-              size="xs"
-              variant="outline"
-              disabled={
-                chain.length >= MAX_PROVIDER_FALLBACK_CHAIN || firstAvailableSelection() === null
+                ) : null}
+              </div>
+            ) : (
+              <span className="text-sm text-muted-foreground">
+                <T>No providers available</T>
+              </span>
+            )
+          }
+        />
+
+        <SettingsRow
+          serverScoped
+          {...searchableSetting("provider-fallback-on-error")}
+          description={gt`Automatically hand off a failed turn to the next available provider (same provider account with the same model first, then another provider with the same model, then the fallback settings below).`}
+          settingKeys={["providerFallbackOnError"]}
+          control={
+            <Switch
+              checked={settings.providerFallbackOnError}
+              onCheckedChange={(checked) =>
+                void updateSettings({ providerFallbackOnError: Boolean(checked) })
               }
-              onClick={addFallbackEntry}
+              aria-label={gt`Auto-fallback on provider error`}
+            />
+          }
+        />
+
+        <SettingsRow
+          serverScoped
+          {...searchableSetting("provider-fallback-chain")}
+          description={gt`Ordered secondary providers tried after same-model matches fail. Falls back to the shared fallback model if left empty.`}
+          settingKeys={["providerFallbackChain"]}
+          resetAction={
+            chain.length > 0 ? (
+              <SettingResetButton
+                ariaLabel={gt`Clear provider fallback chain`}
+                onClick={() => void updateSettings({ providerFallbackChain: [] })}
+              />
+            ) : null
+          }
+          control={
+            <div className="flex w-full max-w-md flex-col items-end gap-2">
+              {chain.map((selection, index) => {
+                const modelOptions = getCustomModelOptionsByInstance(
+                  settings,
+                  providers,
+                  selection.instanceId,
+                  selection.model,
+                );
+                return (
+                  <div
+                    key={`${selection.instanceId}:${selection.model}`}
+                    className="flex w-full items-center justify-end gap-1.5"
+                  >
+                    <span className="text-xs font-medium text-muted-foreground tabular-nums">
+                      #{index + 1}
+                    </span>
+                    <ProviderModelPicker
+                      environmentId={environmentId}
+                      activeInstanceId={selection.instanceId}
+                      model={selection.model}
+                      lockedProvider={null}
+                      instanceEntries={entries}
+                      modelOptionsByInstance={modelOptions}
+                      triggerClassName={SETTINGS_PICKER_TRIGGER_CLASSNAME}
+                      triggerAriaLabel={gt`Secondary fallback provider`}
+                      getModelDisabledReason={modelDisabledReason}
+                      onInstanceModelChange={(instanceId, model) => {
+                        updateFallbackEntry(
+                          index,
+                          pickModelSelection(selection, instanceId, model),
+                        );
+                      }}
+                    />
+                    <Button
+                      type="button"
+                      size="icon-xs"
+                      variant="ghost"
+                      disabled={index === 0}
+                      aria-label={gt`Move fallback up`}
+                      onClick={() => moveFallbackEntry(index, -1)}
+                    >
+                      <ArrowUpIcon className="size-3.5" />
+                    </Button>
+                    <Button
+                      type="button"
+                      size="icon-xs"
+                      variant="ghost"
+                      disabled={index === chain.length - 1}
+                      aria-label={gt`Move fallback down`}
+                      onClick={() => moveFallbackEntry(index, 1)}
+                    >
+                      <ArrowDownIcon className="size-3.5" />
+                    </Button>
+                    <Button
+                      type="button"
+                      size="icon-xs"
+                      variant="ghost"
+                      aria-label={gt`Remove fallback provider`}
+                      onClick={() => removeFallbackEntry(index)}
+                    >
+                      <Trash2Icon className="size-3.5" />
+                    </Button>
+                  </div>
+                );
+              })}
+              <Button
+                type="button"
+                size="xs"
+                variant="outline"
+                disabled={
+                  chain.length >= MAX_PROVIDER_FALLBACK_CHAIN || firstAvailableSelection() === null
+                }
+                onClick={addFallbackEntry}
+              >
+                <PlusIcon className="size-3.5" />
+                {gt`Add secondary provider`}
+              </Button>
+            </div>
+          }
+        />
+
+        <SettingsRow
+          serverScoped
+          {...searchableSetting("provider-fallback-error-classes")}
+          description={gt`Failure types that trigger automatic fallback. Validation and permission errors never trigger fallback.`}
+          settingKeys={["providerFallbackErrorClasses"]}
+          resetAction={
+            errorClasses.join(",") !== DEFAULT_PROVIDER_FALLBACK_ERROR_CLASSES.join(",") ? (
+              <SettingResetButton
+                ariaLabel={gt`Reset fallback error triggers to default`}
+                onClick={() =>
+                  void updateSettings({
+                    providerFallbackErrorClasses: [...DEFAULT_PROVIDER_FALLBACK_ERROR_CLASSES],
+                  })
+                }
+              />
+            ) : null
+          }
+          control={
+            <div className="flex flex-wrap justify-end gap-1.5">
+              {ERROR_CLASS_ORDER.map((errorClass) => {
+                const active = errorClasses.includes(errorClass);
+                return (
+                  <Button
+                    key={errorClass}
+                    type="button"
+                    size="xs"
+                    variant={active ? "secondary" : "outline"}
+                    aria-pressed={active}
+                    onClick={() => toggleErrorClass(errorClass)}
+                  >
+                    {errorClassLabel(errorClass)}
+                  </Button>
+                );
+              })}
+            </div>
+          }
+        />
+
+        <SettingsRow
+          serverScoped
+          {...searchableSetting("provider-fallback-max-attempts")}
+          description={gt`Maximum consecutive automatic fallbacks before pausing for manual intervention.`}
+          settingKeys={["providerFallbackMaxAttempts"]}
+          resetAction={
+            settings.providerFallbackMaxAttempts !== DEFAULT_PROVIDER_FALLBACK_ATTEMPTS ? (
+              <SettingResetButton
+                ariaLabel={gt`Reset max fallback attempts to default`}
+                onClick={() =>
+                  void updateSettings({
+                    providerFallbackMaxAttempts: DEFAULT_PROVIDER_FALLBACK_ATTEMPTS,
+                  })
+                }
+              />
+            ) : null
+          }
+          control={
+            <Select
+              value={String(settings.providerFallbackMaxAttempts)}
+              onValueChange={(value) => {
+                const parsed = Number(value);
+                if (Number.isInteger(parsed)) {
+                  void updateSettings({ providerFallbackMaxAttempts: parsed });
+                }
+              }}
             >
-              <PlusIcon className="size-3.5" />
-              {gt`Add secondary provider`}
-            </Button>
-          </div>
-        }
-      />
-
-      <SettingsRow
-        serverScoped
-        {...searchableSetting("provider-fallback-error-classes")}
-        description={gt`Failure types that trigger automatic fallback. Validation and permission errors never trigger fallback.`}
-        settingKeys={["providerFallbackErrorClasses"]}
-        resetAction={
-          errorClasses.join(",") !== DEFAULT_PROVIDER_FALLBACK_ERROR_CLASSES.join(",") ? (
-            <SettingResetButton
-              ariaLabel={gt`Reset fallback error triggers to default`}
-              onClick={() =>
-                updateSettings({
-                  providerFallbackErrorClasses: [...DEFAULT_PROVIDER_FALLBACK_ERROR_CLASSES],
-                })
-              }
-            />
-          ) : null
-        }
-        control={
-          <div className="flex flex-wrap justify-end gap-1.5">
-            {ERROR_CLASS_ORDER.map((errorClass) => {
-              const active = errorClasses.includes(errorClass);
-              return (
-                <Button
-                  key={errorClass}
-                  type="button"
-                  size="xs"
-                  variant={active ? "secondary" : "outline"}
-                  aria-pressed={active}
-                  onClick={() => toggleErrorClass(errorClass)}
-                >
-                  {errorClassLabel(errorClass)}
-                </Button>
-              );
-            })}
-          </div>
-        }
-      />
-
-      <SettingsRow
-        serverScoped
-        {...searchableSetting("provider-fallback-max-attempts")}
-        description={gt`Maximum consecutive automatic fallbacks before pausing for manual intervention.`}
-        settingKeys={["providerFallbackMaxAttempts"]}
-        resetAction={
-          settings.providerFallbackMaxAttempts !== DEFAULT_PROVIDER_FALLBACK_ATTEMPTS ? (
-            <SettingResetButton
-              ariaLabel={gt`Reset max fallback attempts to default`}
-              onClick={() =>
-                updateSettings({
-                  providerFallbackMaxAttempts: DEFAULT_PROVIDER_FALLBACK_ATTEMPTS,
-                })
-              }
-            />
-          ) : null
-        }
-        control={
-          <Select
-            value={String(settings.providerFallbackMaxAttempts)}
-            onValueChange={(value) => {
-              const parsed = Number(value);
-              if (Number.isInteger(parsed)) {
-                updateSettings({ providerFallbackMaxAttempts: parsed });
-              }
-            }}
-          >
-            <SelectTrigger className="w-24" aria-label={gt`Max consecutive fallbacks`}>
-              <SelectValue />
-            </SelectTrigger>
-            <SelectPopup align="end">
-              {FALLBACK_ATTEMPT_OPTIONS.map((count) => (
-                <SelectItem key={count} value={String(count)}>
-                  {String(count)}
-                </SelectItem>
-              ))}
-            </SelectPopup>
-          </Select>
-        }
-      />
+              <SelectTrigger className="w-24" aria-label={gt`Max consecutive fallbacks`}>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectPopup align="end">
+                {FALLBACK_ATTEMPT_OPTIONS.map((count) => (
+                  <SelectItem key={count} value={String(count)}>
+                    {String(count)}
+                  </SelectItem>
+                ))}
+              </SelectPopup>
+            </Select>
+          }
+        />
+      </div>
     </SettingsSection>
   );
 }

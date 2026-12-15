@@ -18,6 +18,7 @@ export function SettingsRow(props: {
   readonly valuePosition?: "below" | "trailing";
   readonly target?: SettingsPageTarget;
   readonly fullScreenTarget?: SettingsLegalDocumentTarget;
+  readonly showSelection?: boolean;
   readonly onPress?: () => void;
 }) {
   const navigation = useNavigation();
@@ -45,7 +46,10 @@ export function SettingsRow(props: {
     }
   };
   if (sidebar) {
-    const selected = props.target !== undefined && props.target === sidebar.selected;
+    const selected =
+      props.showSelection !== false &&
+      props.target !== undefined &&
+      props.target === sidebar.selected;
     return (
       <RowPressable
         accessibilityRole="button"

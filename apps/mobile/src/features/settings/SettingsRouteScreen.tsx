@@ -18,8 +18,9 @@ import { useCloudAuth as useAuth, useCloudUser as useUser } from "../cloud/Cloud
 import { useNavigation, useNavigationState } from "@react-navigation/native";
 import * as Application from "expo-application";
 import Constants from "expo-constants";
-import { use, type ComponentProps } from "react";
+import { use, useState, type ComponentProps } from "react";
 import { Platform, Pressable, View } from "react-native";
+import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
 import { useK3ReleaseUpdate } from "../updates/k3ReleaseUpdate";
@@ -120,6 +121,7 @@ function ConfiguredSettingsRouteScreen() {
   const navigation = useNavigation();
   const { isLoaded, isSignedIn } = useAuth({ treatPendingAsSignedOut: false });
   const { user } = useUser();
+  const { savedConnectionsById } = useSavedRemoteConnections();
   const accountLabel = !isLoaded
     ? gt`Checking`
     : !isSignedIn
@@ -137,23 +139,41 @@ function ConfiguredSettingsRouteScreen() {
           disabled: !isLoaded,
           onPress: () => navigation.navigate("SettingsAuth"),
         },
+        environmentsRow(gt`Environments`, Object.keys(savedConnectionsById).length),
+        {
+          id: "SettingsNotifications",
+          icon: "bell.badge",
+          label: gt`Notifications`,
+          target: "SettingsNotifications",
+        },
       ]}
     />
   );
 }
 
 function LocalSettingsRouteScreen() {
-  return <SettingsList connections={[]} />;
+  const gt = useGT();
+  const { savedConnectionsById } = useSavedRemoteConnections();
+  return (
+    <SettingsList
+      connections={[environmentsRow(gt`Environments`, Object.keys(savedConnectionsById).length)]}
+    />
+  );
 }
 
-function environmentsRow(label: string, count: number): SettingsListRow {
+function environmentsRow(
+  label: string,
+  count: number,
+  extra?: Partial<Pick<SettingsListRow, "id" | "showSelection">>,
+): SettingsListRow {
   return {
-    id: "SettingsEnvironments",
+    id: extra?.id ?? "SettingsEnvironments",
     icon: "desktopcomputer",
     label,
     value: `${count}`,
     valuePosition: "trailing",
     target: "SettingsEnvironments",
+    showSelection: extra?.showSelection,
   };
 }
 
@@ -169,22 +189,33 @@ function SettingsList(props: { readonly connections: readonly SettingsListRow[] 
   const bottomSafeArea = useNativeColumnLayoutMetrics()?.safeArea.bottom ?? insets.bottom;
   const workspace = useWorkspaceTabControls();
   const query = useWorkspaceTabsSelector((state) => state.tabs.settings.query) ?? "";
+  const isSearching = query.trim().length > 0;
+  const [quickMenuOpen, setQuickMenuOpen] = useState(true);
   const overflowRows = useOverflowRows();
   const appVersion =
     Application.nativeApplicationVersion ?? Constants.expoConfig?.version ?? "0.0.0";
   const { state: releaseUpdate } = useK3ReleaseUpdate(appVersion, Platform.OS);
   const {
     shortcuts,
-    coreRows,
+    extraConnections,
     sections: indexSections,
   } = useSettingsIndexSections(
     releaseUpdate.status === "available" ? releaseUpdate.latestVersion : null,
   );
+  const connectionRows = [...props.connections, ...extraConnections];
+  const primaryTargets = new Set(
+    [...connectionRows, ...indexSections.flatMap((section) => section.rows)]
+      .map((row) => row.target)
+      .filter((target): target is SettingsPageTarget => target !== undefined),
+  );
+  const quickRows = !isSearching
+    ? shortcuts
+    : shortcuts.filter((row) => !row.target || !primaryTargets.has(row.target));
   const sections = filterSettingsSections(
     [
-      { title: gt`Quick menu`, rows: shortcuts },
-      { rows: [...coreRows, ...props.connections] },
+      ...(isSearching && quickRows.length > 0 ? [{ title: gt`Quick menu`, rows: quickRows }] : []),
       ...(overflowRows.length > 0 ? [{ rows: overflowRows }] : []),
+      { title: gt`Connections`, rows: connectionRows },
       ...indexSections,
     ],
     query,
@@ -228,6 +259,32 @@ function SettingsList(props: { readonly connections: readonly SettingsListRow[] 
             <Text className="text-xs font-semibold text-primary">{gt`Download`}</Text>
           </Pressable>
         ) : null}
+        {!isSearching && quickRows.length > 0 ? (
+          <View className="gap-2">
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ expanded: quickMenuOpen }}
+              onPress={() => setQuickMenuOpen((open) => !open)}
+              className="flex-row items-center justify-between gap-2 px-2 py-0.5 active:opacity-70"
+            >
+              <Text textRole="footnote" className="font-t3-medium text-foreground-muted">
+                {gt`Quick menu`}
+              </Text>
+              <SymbolView
+                name={quickMenuOpen ? "chevron.down" : "chevron.right"}
+                size={13}
+                tintColorClassName="accent-foreground-muted"
+              />
+            </Pressable>
+            {quickMenuOpen ? (
+              <SettingsSection>
+                {quickRows.map(({ id, ...row }) => (
+                  <SettingsRow key={id} {...row} />
+                ))}
+              </SettingsSection>
+            ) : null}
+          </View>
+        ) : null}
         {sections.length ? (
           sections.map((section, index) => (
             <SettingsSection key={section.title ?? `untitled-${index}`} title={section.title}>
@@ -250,7 +307,7 @@ function SettingsList(props: { readonly connections: readonly SettingsListRow[] 
 
 function useSettingsIndexSections(availableAppVersion: string | null): {
   readonly shortcuts: SettingsListRow[];
-  readonly coreRows: SettingsListRow[];
+  readonly extraConnections: SettingsListRow[];
   readonly sections: SettingsListSection[];
 } {
   const gt = useGT();
@@ -280,35 +337,57 @@ function useSettingsIndexSections(availableAppVersion: string | null): {
     target: SettingsPageTarget,
     icon: SettingsListRow["icon"],
     label: string,
-    extra?: Pick<SettingsListRow, "disabled" | "value" | "valuePosition">,
-  ): SettingsListRow => ({ id: target, icon, label, target, ...extra });
-  const serverPage = (target: SettingsPageTarget, icon: SettingsListRow["icon"], label: string) =>
-    page(target, icon, label, { disabled: noServerTargets });
+    extra?: Partial<
+      Pick<SettingsListRow, "id" | "disabled" | "value" | "valuePosition" | "showSelection">
+    >,
+  ): SettingsListRow => ({ id: extra?.id ?? target, icon, label, target, ...extra });
+  const serverPage = (
+    target: SettingsPageTarget,
+    icon: SettingsListRow["icon"],
+    label: string,
+    extra?: Partial<Pick<SettingsListRow, "id" | "showSelection">>,
+  ) => page(target, icon, label, { disabled: noServerTargets, ...extra });
+  const quickPage = (
+    target: SettingsPageTarget,
+    icon: SettingsListRow["icon"],
+    label: string,
+    disabled = false,
+  ) => page(target, icon, label, { id: `quick:${target}`, disabled, showSelection: false });
   // The same pages and groups as Settings on web, minus what mobile has no setting for.
   return {
     shortcuts: [
-      serverPage("SettingsFallbackModel", "text.bubble", gt`Fallback model`),
-      page("SettingsNavigation", "line.3.horizontal", gt`Navigation tabs`),
-      page("SettingsQuickPrompts", "bubble.left.and.bubble.right", gt`Quick prompts`),
-      page("SettingsScheduledTasks", "clock", gt`Scheduled tasks`),
-      environmentsRow(gt`Environments`, Object.keys(savedConnectionsById).length),
+      environmentsRow(gt`Environments`, Object.keys(savedConnectionsById).length, {
+        id: "quick:SettingsEnvironments",
+        showSelection: false,
+      }),
+      quickPage("SettingsProviderAccounts", "person.crop.circle", gt`Providers`, noServerTargets),
+      quickPage("SettingsBots", "robot", gt`Bots`, noServerTargets),
+      quickPage("SettingsScheduledTasks", "clock", gt`Scheduled tasks`),
+      quickPage("SettingsQuickPrompts", "bubble.left.and.bubble.right", gt`Quick prompts`),
+      quickPage("SettingsNavigation", "line.3.horizontal", gt`Navigation tabs`),
     ],
-    coreRows: [
-      page("SettingsLanguage", "globe", gt`Language`),
-      page("SettingsOrganization", "sidebar.left", gt`Sidebar`),
-      ...(hasCloudPublicConfig()
-        ? [page("SettingsNotifications", "bell.badge", gt`Notifications`)]
-        : []),
-      serverPage("SettingsProviderAccounts", "person.crop.circle", gt`Providers`),
-      ...(hasKinocodeAccount
-        ? [serverPage("SettingsKinocode", "chart.bar.xaxis", gt`Kinocode`)]
-        : []),
-    ],
+    extraConnections: hasKinocodeAccount
+      ? [serverPage("SettingsKinocode", "chart.bar.xaxis", gt`Kinocode`)]
+      : [],
     sections: [
+      {
+        rows: [
+          page("SettingsOrganization", "gearshape", gt`General`),
+          page("SettingsAppearance", "paintbrush", gt`Appearance`),
+          page("SettingsThreadRows", "text.alignleft", gt`Thread rows`),
+          page("SettingsFollowUp", "bubble.left.and.bubble.right", gt`Chat`),
+          page("SettingsQuickPrompts", "bubble.left.and.bubble.right", gt`Quick prompts`),
+          page("SettingsNavigation", "line.3.horizontal", gt`Navigation tabs`),
+          page("SettingsKeyboard", "keyboard", gt`Keyboard`),
+          page("SettingsVoice", "mic", gt`Voice`),
+        ],
+      },
       {
         title: gt`Agents`,
         rows: [
+          serverPage("SettingsProviderAccounts", "person.crop.circle", gt`Providers`),
           serverPage("SettingsThreads", "text.bubble", gt`Threads`),
+          page("SettingsScheduledTasks", "clock", gt`Scheduled tasks`),
           serverPage("SettingsBots", "robot", gt`Bots`),
           serverPage("SettingsExternalMcp", "server.rack", gt`Use in another app (MCP)`),
         ],
@@ -331,19 +410,7 @@ function useSettingsIndexSections(availableAppVersion: string | null): {
         ],
       },
       {
-        title: gt`Interface`,
         rows: [
-          page("SettingsAppearance", "paintbrush", gt`Appearance`),
-          page("SettingsFollowUp", "bubble.left.and.bubble.right", gt`Chat`),
-          page("SettingsKeyboard", "keyboard", gt`Keyboard`),
-          page("SettingsVoice", "mic", gt`Voice`),
-          page("SettingsThreadRows", "text.alignleft", gt`Thread rows`),
-        ],
-      },
-      {
-        title: gt`More`,
-        rows: [
-          page("SettingsArchive", "archivebox", gt`Archive`),
           serverPage("SettingsEnvironmentMaintenance", "arrow.clockwise", gt`Maintenance`),
           page("SettingsLabs", "flask", gt`Labs`),
           page(
@@ -354,6 +421,7 @@ function useSettingsIndexSections(availableAppVersion: string | null): {
               ? { value: `● v${availableAppVersion}`, valuePosition: "trailing" }
               : undefined,
           ),
+          page("SettingsArchive", "archivebox", gt`Archive`),
         ],
       },
     ],

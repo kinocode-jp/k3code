@@ -106,6 +106,7 @@ import { useManagedPolicy } from "~/state/managedPolicy";
 import { ExpandableText } from "./ExpandableText";
 import { IntervalSecondsField } from "./IntervalSecondsField";
 import { ProviderInstanceCard } from "./ProviderInstanceCard";
+import { ProviderFallbackSettings } from "./ProviderFallbackSettings";
 import { useSecretSources } from "./SecretSourceInput";
 import { TextGeneratorsSettings } from "./TextGeneratorsSettings";
 import { UsageProviderSettings } from "./UsageProviderSettings";
@@ -1195,6 +1196,13 @@ export function EnvironmentProviderSettings({
           </div>
         </SettingsGroup>
       </SettingsSection>
+
+      <ProviderFallbackSettings
+        key={`provider-fallback:${environmentId}`}
+        environmentId={environmentId}
+        providers={serverProviders}
+        readOnly={readOnly}
+      />
 
       <UsageProviderSettings
         key={environmentId}

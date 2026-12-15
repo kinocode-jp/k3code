@@ -33,12 +33,7 @@ import {
   PaletteIcon,
   SearchIcon,
   ServerIcon,
-  LanguagesIcon,
-  BellIcon,
-  PanelLeftIcon,
-  ListChecksIcon,
-  ImportIcon,
-  MonitorIcon,
+  Settings2Icon,
   SmartphoneIcon,
   WrenchIcon,
   XIcon,
@@ -46,7 +41,7 @@ import {
 import * as Schema from "effect/Schema";
 import { resolveEventKeys } from "@t3tools/shared/keybindings";
 import { useLocation, useNavigate } from "@tanstack/react-router";
-import { T, useGT, useMessages } from "gt-react";
+import { msg, T, useGT, useMessages } from "gt-react";
 
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
@@ -71,8 +66,6 @@ import {
   revealSettingsSearchTarget,
   settingsNavGroups,
   SETTINGS_NAV_LABELS,
-  DEVICE_SECTIONS,
-  deviceSection,
   SETTINGS_SECTION_LABELS,
   type SettingsNavGroupId,
   type SettingsPath,
@@ -114,7 +107,7 @@ const T3ConnectSidebarAvatar = lazy(() =>
 const SETTINGS_SECTION_ICONS: Readonly<
   Record<SettingsPath, ComponentType<{ className?: string }>>
 > = {
-  "/settings/general": LanguagesIcon,
+  "/settings/general": Settings2Icon,
   "/settings/diagnostics": WrenchIcon,
   "/settings/voice": MicIcon,
   "/settings/appearance": PaletteIcon,
@@ -152,6 +145,17 @@ const SETTINGS_DETAIL_PAGE_PARENTS: Readonly<Record<string, SettingsPath>> = {
 const SETTINGS_NAV_OPEN_GROUPS_STORAGE_KEY = "k3code:settings-nav-open-groups";
 const SETTINGS_NAV_OPEN_GROUPS_SCHEMA = Schema.Array(Schema.String);
 const EMPTY_OPEN_GROUPS: ReadonlyArray<string> = [];
+const SETTINGS_NAV_QUICK_OPEN_STORAGE_KEY = "k3code:settings-nav-quick-open";
+
+const QUICK_MENU_HEADING = msg("Quick menu");
+
+const QUICK_MENU_PAGE_PATHS: ReadonlyArray<SettingsPath> = [
+  "/settings/connections",
+  "/settings/providers",
+  "/settings/bots",
+  "/settings/scheduled-tasks",
+  "/settings/quick-prompts",
+];
 
 // Attached only to the highlighted result, so it runs whenever the highlight lands on a row.
 function scrollResultIntoView(row: HTMLElement | null) {
@@ -180,26 +184,16 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
   const isCompactIconRail = isNarrow && !compactSearchOpen;
   const [activeResultIndex, setActiveResultIndex] = useState(0);
   const [scrollActiveResult, setScrollActiveResult] = useState(true);
-  const searchableItems = useAvailableSettingsSearchItems();
-  const deviceLinks = [
-    ["language", LanguagesIcon],
-    ["sidebar", PanelLeftIcon],
-    ["notifications", BellIcon],
-    ["display", MonitorIcon],
-    ["confirmations", ListChecksIcon],
-    ["legacy-import", ImportIcon],
-  ] as const;
-  const shortcuts = [
-    { id: "external-mcp", Icon: PlugIcon, label: gt`External MCP (Gemini Web)` },
-    { id: "fallback-model", Icon: CpuIcon, label: gt`Fallback model` },
-    { id: "navigation-entries", Icon: PanelsTopLeftIcon, label: gt`Navigation tabs` },
-  ].flatMap(({ id, Icon, label }) => {
-    const item = searchableItems.find((candidate) => candidate.id === id);
-    return item ? [{ item, Icon, label }] : [];
-  });
-  const activeShortcut = shortcuts.find(
-    ({ item }) => item.to === activePath && item.id === currentHash.replace(/^#/, ""),
+  const [activeQuickPath, setActiveQuickPath] = useState<SettingsPath | null>(null);
+  const [quickMenuOpen, setQuickMenuOpen] = useLocalStorage(
+    SETTINGS_NAV_QUICK_OPEN_STORAGE_KEY,
+    true,
+    Schema.Boolean,
   );
+  const searchableItems = useAvailableSettingsSearchItems();
+  const effectiveActiveQuickPath = activeQuickPath === activePath ? activeQuickPath : null;
+  const hasActiveQuickEntry = effectiveActiveQuickPath !== null;
+  const isQuickMenuOpen = isCompactIconRail || quickMenuOpen;
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const { state: k3RelayAccount } = useK3RelayAccountState(primaryEnvironmentId);
   const hasKinocodeAccount =
@@ -222,10 +216,8 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
     setManuallyClosedActiveGroup(null);
   }
   const activeGroupId =
-    navGroups.find(
-      (group) =>
-        !group.alwaysOpen &&
-        group.paths.some((to) => activePath === to || activePath.startsWith(`${to}/`)),
+    navGroups.find((group) =>
+      group.paths.some((to) => activePath === to || activePath.startsWith(`${to}/`)),
     )?.id ?? null;
 
   const handleGroupOpenChange = (groupId: SettingsNavGroupId, nextOpen: boolean) => {
@@ -299,11 +291,12 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
     if (compactSearchOpen) searchInputRef.current?.focus();
   }, [compactSearchOpen]);
 
-  const handleSectionClick = (to: SettingsPath, hash = "") => {
+  const handleSectionClick = (to: SettingsPath, source: "quick" | "nav" = "nav") => {
+    setActiveQuickPath(source === "quick" ? to : null);
     setCompactSearchOpen(false);
     void navigate({
       to,
-      hash,
+      hash: "",
       replace: true,
       hashScrollIntoView: false,
     });
@@ -317,6 +310,7 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
   // The narrow nav collapses to an icon strip with no room for results.
   if (isNarrow && isSearching && !compactSearchOpen) clearSearch();
   const handleSearchResultClick = (item: SettingsSearchItem) => {
+    setActiveQuickPath(null);
     setCompactSearchOpen(false);
     const targetId = item.targetId ?? item.id;
     revealSettingsSearchTarget(targetId);
@@ -539,105 +533,80 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                   </SidebarMenu>
                 )}
                 <div onKeyDown={handleSettingsSectionKeyDown} className="flex flex-col gap-2">
-                  {navGroups.map((group, index) => {
-                    const renderGroupMenu = () => (
-                      <SidebarMenu>
-                        {group.id === "quick"
-                          ? shortcuts.map(({ item, Icon, label }) => (
-                              <SidebarMenuItem key={item.id}>
-                                <SidebarMenuButton
-                                  data-settings-section={item.id}
-                                  isActive={activeShortcut?.item === item}
-                                  aria-current={activeShortcut?.item === item ? "page" : undefined}
-                                  onPointerEnter={() => preloadSection(item.to)}
-                                  onFocus={() => preloadSection(item.to)}
-                                  onClick={() => handleSearchResultClick(item)}
-                                >
-                                  <Icon />
-                                  <span
-                                    className={cn(
-                                      "truncate",
-                                      !compactSearchOpen && "max-md:sr-only",
-                                    )}
-                                  >
-                                    {label}
-                                  </span>
-                                </SidebarMenuButton>
-                              </SidebarMenuItem>
-                            ))
-                          : null}
-                        {group.paths.map((to) => {
-                          const links =
-                            to === "/settings/general"
-                              ? deviceLinks
-                              : ([["", SETTINGS_SECTION_ICONS[to]]] as const);
-                          return links.map(([hash, Icon]) => {
-                            const isActive =
-                              !activeShortcut &&
-                              (!hash || deviceSection(currentHash) === hash) &&
-                              (activePath === to || activePath.startsWith(`${to}/`));
-                            return (
-                              <SidebarMenuItem key={hash || to}>
-                                <SidebarMenuButton
-                                  data-settings-section={
-                                    hash && hash !== "language" ? to + "#" + hash : to
-                                  }
-                                  aria-current={isActive ? "page" : undefined}
-                                  isActive={isActive}
-                                  onPointerEnter={() => preloadSection(to)}
-                                  onFocus={() => preloadSection(to)}
-                                  onClick={() => handleSectionClick(to, hash)}
-                                >
-                                  <Icon />
-                                  <span
-                                    className={cn(
-                                      "truncate",
-                                      !compactSearchOpen && "max-md:sr-only",
-                                    )}
-                                  >
-                                    {m(hash ? DEVICE_SECTIONS[hash] : SETTINGS_NAV_LABELS[to])}
-                                  </span>
-                                </SidebarMenuButton>
-                              </SidebarMenuItem>
-                            );
-                          });
-                        })}
-                      </SidebarMenu>
-                    );
-
-                    if (group.alwaysOpen) {
-                      return (
-                        <div
-                          key={group.id}
+                  <div className="mb-1 border-b border-sidebar-border pb-2">
+                    <Collapsible
+                      open={isQuickMenuOpen}
+                      onOpenChange={(nextOpen) => setQuickMenuOpen(nextOpen)}
+                      className="flex flex-col"
+                    >
+                      <h3
+                        id="settings-nav-group-quick"
+                        className={cn(!compactSearchOpen && "max-md:sr-only")}
+                      >
+                        <CollapsibleTrigger
                           className={cn(
-                            "mb-1 flex flex-col gap-1",
-                            group.id === "quick" && "border-b border-sidebar-border pb-2",
+                            "flex h-7 w-full items-center gap-2 rounded-md px-2 text-left text-xs font-medium transition-colors hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70",
+                            hasActiveQuickEntry && !isQuickMenuOpen
+                              ? "text-sidebar-foreground"
+                              : "text-sidebar-muted-foreground/80",
                           )}
                         >
-                          <h3
-                            id={`settings-nav-group-${index}`}
-                            className={
-                              group.id === "quick" && !isCompactIconRail
-                                ? "px-2 pt-1 text-xs font-medium text-muted-foreground"
-                                : "sr-only"
-                            }
-                          >
-                            {m(group.heading)}
-                          </h3>
-                          {/* The heading stays outside the group it names so NVDA does not read the name twice. */}
-                          <div role="group" aria-labelledby={`settings-nav-group-${index}`}>
-                            {renderGroupMenu()}
-                          </div>
+                          <span className="min-w-0 truncate">{m(QUICK_MENU_HEADING)}</span>
+                          <span aria-hidden className="h-px min-w-2 flex-1 bg-sidebar-border/50" />
+                          <ChevronDownIcon
+                            aria-hidden
+                            className={cn(
+                              "size-3 shrink-0 transition-transform duration-200",
+                              !isQuickMenuOpen && "-rotate-90",
+                            )}
+                          />
+                        </CollapsibleTrigger>
+                      </h3>
+                      <CollapsiblePanel>
+                        {/* The heading stays outside the group it names so NVDA does not read the name twice. */}
+                        <div
+                          role="group"
+                          aria-labelledby="settings-nav-group-quick"
+                          className="pt-1 max-md:pt-0"
+                        >
+                          <SidebarMenu>
+                            {QUICK_MENU_PAGE_PATHS.map((to) => {
+                              const Icon = SETTINGS_SECTION_ICONS[to];
+                              const isActive = effectiveActiveQuickPath === to;
+                              return (
+                                <SidebarMenuItem key={`quick:${to}`}>
+                                  <SidebarMenuButton
+                                    data-settings-section={`quick:${to}`}
+                                    isActive={isActive}
+                                    aria-current={isActive ? "page" : undefined}
+                                    onPointerEnter={() => preloadSection(to)}
+                                    onFocus={() => preloadSection(to)}
+                                    onClick={() => handleSectionClick(to, "quick")}
+                                  >
+                                    <Icon />
+                                    <span
+                                      className={cn(
+                                        "truncate",
+                                        !compactSearchOpen && "max-md:sr-only",
+                                      )}
+                                    >
+                                      {m(SETTINGS_NAV_LABELS[to])}
+                                    </span>
+                                  </SidebarMenuButton>
+                                </SidebarMenuItem>
+                              );
+                            })}
+                          </SidebarMenu>
                         </div>
-                      );
-                    }
-
+                      </CollapsiblePanel>
+                    </Collapsible>
+                  </div>
+                  {navGroups.map((group, index) => {
                     const hasActiveChild = activeGroupId === group.id;
                     const isOpen =
                       isCompactIconRail ||
                       persistedOpenGroups.includes(group.id) ||
                       (hasActiveChild && manuallyClosedActiveGroup !== group.id);
-
                     return (
                       <div
                         key={group.id}
@@ -681,7 +650,36 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                               aria-labelledby={`settings-nav-group-${index}`}
                               className="pt-1 max-md:pt-0"
                             >
-                              {renderGroupMenu()}
+                              <SidebarMenu>
+                                {group.paths.map((to) => {
+                                  const Icon = SETTINGS_SECTION_ICONS[to];
+                                  const isActive =
+                                    !hasActiveQuickEntry &&
+                                    (activePath === to || activePath.startsWith(`${to}/`));
+                                  return (
+                                    <SidebarMenuItem key={to}>
+                                      <SidebarMenuButton
+                                        data-settings-section={to}
+                                        aria-current={isActive ? "page" : undefined}
+                                        isActive={isActive}
+                                        onPointerEnter={() => preloadSection(to)}
+                                        onFocus={() => preloadSection(to)}
+                                        onClick={() => handleSectionClick(to)}
+                                      >
+                                        <Icon />
+                                        <span
+                                          className={cn(
+                                            "truncate",
+                                            !compactSearchOpen && "max-md:sr-only",
+                                          )}
+                                        >
+                                          {m(SETTINGS_NAV_LABELS[to])}
+                                        </span>
+                                      </SidebarMenuButton>
+                                    </SidebarMenuItem>
+                                  );
+                                })}
+                              </SidebarMenu>
                             </div>
                           </CollapsiblePanel>
                         </Collapsible>

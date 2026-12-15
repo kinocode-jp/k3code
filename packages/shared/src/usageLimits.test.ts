@@ -106,6 +106,58 @@ describe("new thread model fallback", () => {
       }).selection,
     ).toEqual(selection);
   });
+  it("prioritizes same-provider alternate account, then another provider with the same model, then shared fallback", () => {
+    const codexAccount2 = provider({
+      instanceId: ProviderInstanceId.make("codex-work"),
+      driver: ProviderDriverKind.make("codex"),
+      models: [
+        {
+          slug: selection.model,
+          name: "GPT 6.1 Sol",
+          isCustom: false,
+          capabilities: null,
+        },
+      ],
+    });
+    const opencodeSameModel = provider({
+      instanceId: ProviderInstanceId.make("opencode"),
+      driver: ProviderDriverKind.make("opencode"),
+      models: [
+        {
+          slug: "openai/gpt-6.1-sol",
+          name: "GPT 6.1 Sol",
+          isCustom: false,
+          capabilities: null,
+        },
+      ],
+    });
+
+    // 1. Alternate account on the same provider wins even when shared fallback is set.
+    expect(
+      resolveNewThreadModelSelection({
+        ...defaults,
+        providers: [limited, codexAccount2, opencodeSameModel, available],
+      }).selection,
+    ).toEqual({ instanceId: codexAccount2.instanceId, model: selection.model });
+
+    // 2. Another provider with the same model wins when no healthy alternate account exists.
+    expect(
+      resolveNewThreadModelSelection({
+        ...defaults,
+        providers: [limited, opencodeSameModel, available],
+      }).selection,
+    ).toEqual({ instanceId: opencodeSameModel.instanceId, model: "openai/gpt-6.1-sol" });
+
+    // 3. Works even without a shared fallbackSelection configured.
+    expect(
+      resolveNewThreadModelSelection({
+        ...defaults,
+        fallbackSelection: null,
+        providers: [limited, opencodeSameModel, available],
+      }).selection,
+    ).toEqual({ instanceId: opencodeSameModel.instanceId, model: "openai/gpt-6.1-sol" });
+  });
+
   it.each([undefined])("treats an unknown reset as exhausted: %s", (resetsAt) => {
     expect(
       exhaustedUsageWindow(

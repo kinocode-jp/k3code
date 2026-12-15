@@ -106,31 +106,10 @@ export interface SettingsSearchAvailability {
   readonly hasKinocodeAccount?: boolean;
 }
 
-export const DEVICE_SECTIONS = {
-  language: msg("Language"),
-  sidebar: msg("Sidebar"),
-  notifications: msg("Notifications"),
-  display: msg("Display"),
-  confirmations: msg("Confirmations"),
-  "legacy-import": msg("Import"),
-  "navigation-entries": msg("Navigation tabs"),
-};
-
-export function deviceSection(hash: string): keyof typeof DEVICE_SECTIONS {
-  const id = hash.replace(/^#/, "");
-  if (Object.hasOwn(DEVICE_SECTIONS, id)) return id as keyof typeof DEVICE_SECTIONS;
-  if (["project-grouping", "project-order", "working-shelf", "section-colors"].includes(id))
-    return "sidebar";
-  if (id.endsWith("-notifications")) return "notifications";
-  if (id.endsWith("-confirmation")) return "confirmations";
-  if (id === "time-format" || id === "usage-limits-show-used") return "display";
-  return "language";
-}
-
 export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
   "/settings/diagnostics": msg("Diagnostics"),
   "/settings/projects": msg("Projects"),
-  "/settings/general": msg("Language"),
+  "/settings/general": msg("General"),
   "/settings/appearance": msg("Appearance"),
   "/settings/chat": msg("Chat"),
   "/settings/quick-prompts": msg("Quick prompts"),
@@ -163,69 +142,57 @@ export const SETTINGS_NAV_LABELS: Readonly<Record<SettingsPath, string | Msg>> =
   "/settings/source-control": msg({ context: "settings navigation item" })`Source control & issues`,
 };
 
-export type SettingsNavGroupId = "quick" | "core" | "agents" | "code" | "interface" | "more";
+export type SettingsNavGroupId = "preferences" | "agents" | "code" | "connections" | "more";
 
 type SettingsNavGroup = {
   readonly id: SettingsNavGroupId;
   readonly heading: string;
-  readonly alwaysOpen?: true;
   readonly paths: ReadonlyArray<SettingsPath>;
 };
 
+/** Sidebar order matching T3 Code, with K3-specific pages placed in their matching groups. */
 const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
   {
-    id: "quick",
-    heading: msg("Quick menu"),
-    alwaysOpen: true,
-    paths: [
-      "/settings/quick-prompts",
-      "/settings/scheduled-tasks",
-      "/settings/connections",
-      "/settings/bots",
-    ],
-  },
-  {
-    id: "core",
-    heading: msg("Core"),
-    alwaysOpen: true,
+    id: "preferences",
+    heading: msg("Preferences"),
     paths: [
       "/settings/general",
-      "/settings/providers",
-      "/settings/access",
-      "/settings/kinocode",
-      "/settings/secrets",
-    ],
-  },
-  {
-    id: "agents",
-    heading: msg("Agents"),
-    paths: ["/settings/tools", "/settings/threads", "/settings/browser", "/settings/devices"],
-  },
-  {
-    id: "code",
-    heading: msg("Code"),
-    paths: [
-      "/settings/projects",
-      "/settings/source-control",
-      "/settings/diffs",
-      "/settings/worktrees",
-    ],
-  },
-  {
-    id: "interface",
-    heading: msg("Interface"),
-    paths: [
       "/settings/appearance",
       "/settings/chat",
+      "/settings/quick-prompts",
+      "/settings/diffs",
       "/settings/keybindings",
       "/settings/voice",
       "/settings/snap-shot",
     ],
   },
   {
+    id: "agents",
+    heading: msg("Agents"),
+    paths: [
+      "/settings/providers",
+      "/settings/tools",
+      "/settings/threads",
+      "/settings/browser",
+      "/settings/devices",
+      "/settings/scheduled-tasks",
+      "/settings/bots",
+    ],
+  },
+  {
+    id: "code",
+    heading: msg("Code"),
+    paths: ["/settings/projects", "/settings/source-control", "/settings/worktrees"],
+  },
+  {
+    id: "connections",
+    heading: msg("Connections"),
+    paths: ["/settings/connections", "/settings/access", "/settings/kinocode", "/settings/secrets"],
+  },
+  {
     id: "more",
     heading: msg("More"),
-    paths: ["/settings/archived", "/settings/maintenance", "/settings/labs", "/settings/about"],
+    paths: ["/settings/maintenance", "/settings/labs", "/settings/about", "/settings/archived"],
   },
 ];
 
@@ -420,7 +387,7 @@ const SETTINGS_SEARCH_ITEMS = [
   {
     id: "fallback-model",
     title: msg("Fallback model"),
-    to: "/settings/threads",
+    to: "/settings/providers",
     scope: "environment-defaults",
     searchTerms: [msg("fallback agent provider out of usage new threads")],
     environmentOnly: true,
@@ -621,25 +588,25 @@ const SETTINGS_SEARCH_ITEMS = [
   {
     id: "provider-fallback-on-error",
     title: msg("Auto-fallback on provider error"),
-    to: "/settings/threads",
+    to: "/settings/providers",
     searchTerms: [msg("fallback secondary provider error retry failover switch")],
   },
   {
     id: "provider-fallback-chain",
     title: msg("Secondary provider chain"),
-    to: "/settings/threads",
+    to: "/settings/providers",
     searchTerms: [msg("fallback secondary backup model provider priority order")],
   },
   {
     id: "provider-fallback-error-classes",
     title: msg("Fallback error triggers"),
-    to: "/settings/threads",
+    to: "/settings/providers",
     searchTerms: [msg("fallback usage limit provider transport error class")],
   },
   {
     id: "provider-fallback-max-attempts",
     title: msg("Max consecutive fallbacks"),
-    to: "/settings/threads",
+    to: "/settings/providers",
     searchTerms: [msg("fallback limit attempts retries loop guard")],
   },
   {

@@ -21,6 +21,7 @@ import {
 import * as DateTime from "effect/DateTime";
 
 import { isLocalLoopbackHost, isWildcardHost } from "./hostClassification.ts";
+import { collectPrioritizedFallbackCandidates } from "./providerFallback.ts";
 
 const MINUTE = 60_000;
 
@@ -91,32 +92,42 @@ export function resolveNewThreadModelSelection(input: {
 }) {
   const selection = input.explicitSelection ?? input.defaultSelection;
   const unchanged = { selection, fallback: null };
-  if (input.explicitSelection || !selection || !input.fallbackSelection) return unchanged;
+  if (input.explicitSelection || !selection) return unchanged;
   const provider = input.providers.find((entry) => entry.instanceId === selection.instanceId);
   const window = exhaustedUsageWindow(provider, input.now, selection.model);
-  const fallback = input.providers.find(
-    (entry) => entry.instanceId === input.fallbackSelection?.instanceId,
-  );
-  if (
-    !provider ||
-    !window ||
-    !fallback?.enabled ||
-    !fallback.installed ||
-    fallback.auth.status === "unauthenticated" ||
-    !isProviderAvailable(fallback) ||
-    exhaustedUsageWindow(fallback, input.now, input.fallbackSelection.model) ||
-    (input.settings &&
-      !resolveProjectProviderInstanceEnabled(
-        input.settings,
-        input.projectId ?? null,
-        fallback.instanceId,
-      ))
-  )
-    return unchanged;
-  return {
-    selection: input.fallbackSelection,
-    fallback: { provider, resetsAt: window.resetsAt ?? null },
-  };
+  if (!provider || !window) return unchanged;
+
+  const candidates = collectPrioritizedFallbackCandidates({
+    current: selection,
+    providers: input.providers,
+    ...(input.settings ? { settings: input.settings } : {}),
+    fallbackModelSelection: input.fallbackSelection,
+    projectId: input.projectId ?? null,
+  });
+
+  for (const candidate of candidates) {
+    const fallback = input.providers.find((entry) => entry.instanceId === candidate.instanceId);
+    if (
+      !fallback?.enabled ||
+      !fallback.installed ||
+      fallback.auth.status === "unauthenticated" ||
+      !isProviderAvailable(fallback) ||
+      exhaustedUsageWindow(fallback, input.now, candidate.model) ||
+      (input.settings &&
+        !resolveProjectProviderInstanceEnabled(
+          input.settings,
+          input.projectId ?? null,
+          fallback.instanceId,
+        ))
+    ) {
+      continue;
+    }
+    return {
+      selection: candidate,
+      fallback: { provider, resetsAt: window.resetsAt ?? null },
+    };
+  }
+  return unchanged;
 }
 
 export const CHATGPT_USAGE_URL = "https://chatgpt.com/#settings/Usage";

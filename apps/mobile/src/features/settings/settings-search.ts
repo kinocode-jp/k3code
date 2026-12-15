@@ -138,6 +138,10 @@ const SETTINGS_SEARCH_TERMS = {
     msg({ context: "settings search keyword" })`english`,
   ],
   SettingsOrganization: [
+    msg({ context: "settings search keyword" })`language`,
+    msg({ context: "settings search keyword" })`locale`,
+    msg({ context: "settings search keyword" })`translation`,
+    msg({ context: "settings search keyword" })`english`,
     msg({ context: "settings search keyword" })`project grouping`,
     msg({ context: "settings search keyword" })`group projects`,
     msg({ context: "settings search keyword" })`organization`,
@@ -196,6 +200,9 @@ const SETTINGS_SEARCH_TERMS = {
   ],
   SettingsProviderAccounts: [
     msg({ context: "settings search keyword" })`provider accounts`,
+    msg("Fallback model"),
+    msg({ context: "settings search keyword" })`provider fallback`,
+    msg({ context: "settings search keyword" })`secondary provider`,
     "codex",
     "claude",
     "cursor",
