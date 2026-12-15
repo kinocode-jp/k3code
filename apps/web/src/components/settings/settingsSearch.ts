@@ -725,7 +725,10 @@ const SETTINGS_SEARCH_ITEMS = [
     title: msg("MCP gateway"),
     to: "/settings/labs",
     scope: "environment-defaults",
-    searchTerms: [msg("beta mcp server gateway sign in oauth token claude codex connector proxy")],
+    searchTerms: [
+      msg("beta mcp server gateway sign in oauth token claude codex connector proxy"),
+      msg("Gemini App2API"),
+    ],
   },
   {
     id: "simlock-hosts",
@@ -1356,6 +1359,7 @@ const SETTINGS_SEARCH_ITEMS = [
     mcpGatewayOnly: true,
     // One entry: Found in your agents is hidden from connections that can't add servers.
     searchTerms: [
+      msg("Gemini App2API"),
       msg("tools mcp server add edit remove sign in sign out oauth gateway connector token revoke"),
       msg("import mcp servers claude codex grok cursor kiro antigravity config"),
     ],

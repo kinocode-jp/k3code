@@ -244,7 +244,18 @@ export const materializePiT3McpExtension = Effect.fn("materializePiT3McpExtensio
         const stagingDir = yield* fs.makeTempDirectoryScoped({ directory: cacheDir });
         const staging = `${stagingDir.replace(/\\/g, "/")}/${PI_T3_MCP_EXTENSION_FILENAME}`;
         yield* fs.writeFileString(staging, PI_T3_MCP_EXTENSION_SOURCE);
-        yield* fs.rename(staging, dest).pipe(Effect.retry({ times: 3 }));
+        yield* fs.rename(staging, dest).pipe(
+          // Windows can refuse replacement while another Pi launch reads the winning copy.
+          Effect.catch((error) =>
+            fs.readFileString(dest).pipe(
+              Effect.orElseSucceed(() => ""),
+              Effect.flatMap((text) =>
+                text === PI_T3_MCP_EXTENSION_SOURCE ? Effect.void : Effect.fail(error),
+              ),
+            ),
+          ),
+          Effect.retry({ times: 3 }),
+        );
       }),
     );
   }

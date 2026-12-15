@@ -135,6 +135,38 @@ function setup() {
 }
 
 describe("AddProviderInstanceDialog environment routing", () => {
+  it("creates a separate Gemini App instance without changing the default Pi instance", async () => {
+    setup();
+    settingsHooks.read.mockReturnValue({
+      providerInstances: { pi: { driver: "pi", enabled: true } },
+    });
+    await using _screen = await render(dialog());
+    const pi = [...document.querySelectorAll<HTMLElement>('[role="radio"]')].find(
+      (option) => option.textContent?.trim() === "Pi",
+    );
+    expect(pi).toBeDefined();
+    await act(async () => pi!.click());
+    await click("Next");
+    const toggle = input('[aria-label="Gemini App2API"]');
+    await act(async () => toggle.click());
+    expect(document.body.textContent).toContain("/login gemini-app");
+    await act(async () => toggle.click());
+    expect(input("#add-provider-label").value).toBe("Pi");
+    await act(async () => toggle.click());
+    await click("Next");
+    await click("Add instance");
+    expect(settingsHooks.mutate).toHaveBeenCalledWith({
+      operation: "create",
+      instanceId: expect.not.stringMatching(/^pi$/),
+      instance: {
+        driver: "pi",
+        enabled: true,
+        displayName: "Gemini App2API",
+        config: { launchArgs: "--provider gemini-app --model gemini-auto --models gemini-app/*" },
+      },
+    });
+  });
+
   it("chooses an unused identity for another account without replacing configured instances", async () => {
     setup();
     settingsHooks.read.mockReturnValue({

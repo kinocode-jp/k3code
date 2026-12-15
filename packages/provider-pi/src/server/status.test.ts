@@ -173,7 +173,8 @@ const piDiscoverySpawner = (
 
 const settings = {
   enabled: true,
-  binaryPath: "pi",
+  // A Windows npm shim wraps the arguments in cmd.exe before they reach the mock spawner.
+  binaryPath: "pi.exe",
   launchArgs: "",
   customModels: [],
 } as const;
@@ -321,6 +322,31 @@ describe("PiProvider", () => {
       assert.equal(snapshot.auth.status, "authenticated");
       if (row.message === undefined) assert.isUndefined(snapshot.message);
       else assert.include(snapshot.message ?? "", row.message);
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("keeps unrelated Pi credentials out of a scoped Gemini instance", () =>
+    Effect.gen(function* () {
+      const unrelated = { provider: "openai", id: "gpt-5" };
+      const gemini = { provider: "gemini-app", id: "gemini-auto" };
+      for (const signedIn of [false, true]) {
+        const spawner = yield* piDiscoverySpawner(
+          { models: signedIn ? [unrelated, gemini] : [unrelated] },
+          { models: [unrelated] },
+          Effect.void,
+          { state: { model: gemini } },
+        );
+        const snapshot = yield* checkPiProviderStatus({
+          ...settings,
+          launchArgs: "--provider gemini-app --model gemini-auto --models gemini-app/*",
+        }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner));
+        assert.equal(snapshot.auth.status, signedIn ? "authenticated" : "unauthenticated");
+        assert.deepEqual(
+          snapshot.models.map((model) => model.slug),
+          signedIn ? ["default", "gemini-app/gemini-auto"] : ["default"],
+        );
+        assert.equal(snapshot.supportsTextGeneration, false);
+      }
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 

@@ -1,4 +1,9 @@
-import type { AgentMcpServer, EnvironmentId, McpServerConfig } from "@t3tools/contracts";
+import type {
+  AgentMcpServer,
+  EnvironmentId,
+  McpServerConfig,
+  McpServerTransport,
+} from "@t3tools/contracts";
 import { T, useGT, useMessages } from "gt-react";
 import { PlusIcon, XIcon } from "lucide-react";
 import { useId, useRef, useState } from "react";
@@ -34,7 +39,7 @@ import {
 } from "./mcpServerForm.logic";
 
 type Mode =
-  | { readonly kind: "add" }
+  | { readonly kind: "add"; readonly preset?: { name: string; transport: McpServerTransport } }
   | { readonly kind: "edit"; readonly name: string; readonly config: McpServerConfig }
   | { readonly kind: "import"; readonly name: string; readonly server: AgentMcpServer };
 
@@ -74,6 +79,8 @@ export function useMcpServerDialog(options: {
   );
   return {
     add: () => open({ kind: "add" }),
+    addPreset: (name: string, transport: McpServerTransport) =>
+      open({ kind: "add", preset: { name, transport } }),
     edit: (name: string, config: McpServerConfig) => open({ kind: "edit", name, config }),
     importServer: (server: AgentMcpServer, name: string) => open({ kind: "import", name, server }),
     dialog,
@@ -83,7 +90,7 @@ export function useMcpServerDialog(options: {
 function initialDraft(mode: Mode): McpServerDraft {
   switch (mode.kind) {
     case "add":
-      return draftOf("");
+      return draftOf(mode.preset?.name ?? "", mode.preset?.transport);
     case "edit":
       return draftOf(mode.name, mode.config.transport);
     case "import":

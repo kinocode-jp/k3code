@@ -16299,6 +16299,7 @@
   "27fc1a3908e0c7bd": ["Open documentation for ", ["name"], " (", ["id"], ")"],
   "9d8cb9dccddedf93": ["Open source for ", ["name"], " (", ["id"], ")"],
   "bc0c8d53701032db": "Source",
+  "838543ebc44043da": "Gemini App2API",
   "b4f559305d53abfa": "Label",
   "f127c8501fcc93c3": "e.g. Work",
   "92dc35c84197a455": "Accent color",
@@ -16319,6 +16320,8 @@
   "87885e38700e366f": "Or choose from ACP Registry",
   "2b69552f9e747c4e": "Search registry",
   "9588289bb956e0d6": "Docs",
+  "e0ab8ab54a2e08b3": "Use Gemini directly in chats and subagents. This unofficial extension risks account suspension. Signing in accepts the Gemini terms.",
+  "29a4c27c3b4dc888": "On the host, install the extension once, start Pi, then sign in inside Pi.",
   "100e99f08fd3ab4b": "Shown in the provider list.",
   "e628a0c1626b11b1": "Instance ID",
   "dc87902396b8ade4": "Letters, digits, '-', or '_'.",
@@ -18673,6 +18676,7 @@
     },
     ". Turning it off stops every guest link."
   ],
+  "495e7611214eb487": "Gemini App2API",
   "f2badbd87c3027e1": [
     "Let the Device panel lease simulators and emulators from your own",
     " ",
@@ -22485,6 +22489,7 @@
   "df44fd2648fe2216": "Runs on this machine; agents start it themselves.",
   "90662499ac321e34": "Plain HTTP to another machine; K3 Code won't send it a sign-in.",
   "87f474254f5564fe": "Turned off in settings.",
+  "a7b60ece4949059a": "Ask Gemini and check quota via unofficial MCP. Google may suspend your account. Sign in on the host first (Node.js 22+).",
   "d7bf7c4fdd617190": "Checking your MCP servers…",
   "0b5843cf39b250c2": "Couldn't check your MCP servers",
   "91024f68f8908901": "No MCP servers",

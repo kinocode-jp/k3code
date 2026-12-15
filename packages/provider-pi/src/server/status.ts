@@ -270,7 +270,16 @@ const discoverPiViaRpc = Effect.fn("PiProviderStatus.discoverPiViaRpc")(function
         readPiInventory(piSettings, environment, [...launchArgs, "--no-approve"], timeoutMs, cwd),
     ),
   );
-  const discoveredModels = yield* Effect.fromResult(parseDiscoveredModels(modelsData, stateData));
+  const inventory = yield* Effect.fromResult(parseDiscoveredModels(modelsData, stateData));
+  // Pi's RPC lists every account even when the instance selects one provider and its entire catalog.
+  const providerIndex = launchArgs.lastIndexOf("--provider");
+  const modelsIndex = launchArgs.lastIndexOf("--models");
+  const provider = providerIndex < 0 ? undefined : launchArgs[providerIndex + 1];
+  const scoped =
+    provider !== undefined && modelsIndex >= 0 && launchArgs[modelsIndex + 1] === `${provider}/*`;
+  const discoveredModels = scoped
+    ? inventory.filter((model) => model.subProvider === provider)
+    : inventory;
   const { slashCommands, skills } = parsePiDiscoveredCommands(commandsData);
   const textGenerationModelSlugs = yield* Fiber.join(textGenerationModelSlugsFiber);
   // Pi lists only models of providers it holds credentials for, including extension, virtual and
@@ -296,7 +305,9 @@ const discoverPiViaRpc = Effect.fn("PiProviderStatus.discoverPiViaRpc")(function
       !discoveredModels.some((model) => model.subProvider === activeProvider)
         ? { provider: activeProvider, id: activeModelId }
         : undefined,
-    textGenerationUnavailable: textGenerationModelSlugs?.size === 0,
+    textGenerationUnavailable: scoped
+      ? !discoveredModels.some((model) => textGenerationModelSlugs?.has(model.slug))
+      : textGenerationModelSlugs?.size === 0,
   } satisfies PiDiscovery;
 }, Effect.scoped);
 

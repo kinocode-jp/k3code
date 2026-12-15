@@ -16303,6 +16303,7 @@
   "27fc1a3908e0c7bd": ["Open documentation for ", ["name"], " (", ["id"], ")"],
   "9d8cb9dccddedf93": ["Open source for ", ["name"], " (", ["id"], ")"],
   "bc0c8d53701032db": "Source",
+  "838543ebc44043da": "Gemini App2API",
   "b4f559305d53abfa": "Label",
   "f127c8501fcc93c3": "e.g. Work",
   "92dc35c84197a455": "Accent color",
@@ -16323,6 +16324,8 @@
   "87885e38700e366f": "Ou choisissez dans l’ACP Registry",
   "2b69552f9e747c4e": "Rechercher dans le registre",
   "9588289bb956e0d6": "Documentation",
+  "e0ab8ab54a2e08b3": "Utilisez Gemini dans les discussions et les sous-agents. Cette extension non officielle expose votre compte à une suspension. La connexion vaut acceptation des conditions de Gemini.",
+  "29a4c27c3b4dc888": "Installez une fois l’extension sur l’hôte, lancez Pi et connectez-vous dans Pi.",
   "100e99f08fd3ab4b": "Affiché dans la liste des fournisseurs.",
   "e628a0c1626b11b1": "ID d’instance",
   "dc87902396b8ade4": "Lettres, chiffres, '-' ou '_'.",
@@ -18677,6 +18680,7 @@
     },
     ". Le désactiver met fin à tous les liens d'invité."
   ],
+  "495e7611214eb487": "Gemini App2API",
   "f2badbd87c3027e1": [
     "Permet au panneau Appareils de louer des simulateurs et des émulateurs depuis votre propre pool",
     " ",
@@ -22490,6 +22494,7 @@
   "df44fd2648fe2216": "Runs on this machine; agents start it themselves.",
   "90662499ac321e34": "Plain HTTP to another machine; K3 Code won't send it a sign-in.",
   "87f474254f5564fe": "Turned off in settings.",
+  "a7b60ece4949059a": "Interrogez Gemini et vérifiez votre quota via un MCP non officiel. Google peut suspendre votre compte. Connectez-vous d’abord sur l’hôte (Node.js 22+).",
   "d7bf7c4fdd617190": "Checking your MCP servers…",
   "0b5843cf39b250c2": "Couldn't check your MCP servers",
   "91024f68f8908901": "No MCP servers",

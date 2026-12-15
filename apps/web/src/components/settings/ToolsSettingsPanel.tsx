@@ -64,6 +64,7 @@ import {
   type McpServerNoteTone,
 } from "./toolsSettings.logic";
 
+const GEMINI_APP_PACKAGE = "mcp-gemini-app@0.1.17";
 const TOOLS_GRID_ACTIONS =
   "@min-[42rem]/tools-table:grid @min-[42rem]/tools-table:grid-cols-[13rem_minmax(0,1fr)_max-content_max-content]";
 const TOOLS_GRID_READONLY =
@@ -166,6 +167,47 @@ function ToolsSections({ environmentId }: { readonly environmentId: EnvironmentI
           signInNext={signInNext}
           onSignInNextHandled={() => setSignInNext(null)}
         />
+        {canManage &&
+        !Object.values(configs).some(
+          ({ transport }) =>
+            transport.type === "stdio" &&
+            transport.args.some((arg) => /^mcp-gemini-app(?:@|$)/.test(arg)),
+        ) ? (
+          <SettingsRow
+            title={gt`Gemini App2API`}
+            description={
+              <>
+                <T>
+                  Ask Gemini and check quota via unofficial MCP. Google may suspend your account.
+                  Sign in on the host first (Node.js 22+).
+                </T>
+                <code className="block select-all break-all">
+                  {`npx -y ${GEMINI_APP_PACKAGE} login`}
+                </code>
+              </>
+            }
+            control={
+              <EditControl lockedReason={addLockedReason} disabledReason={editDisabledReason}>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={!canEdit}
+                  onClick={() =>
+                    servers.addPreset(suggestMcpServerName("gemini-app", names), {
+                      type: "stdio",
+                      command: "npx",
+                      args: ["-y", GEMINI_APP_PACKAGE],
+                      env: [],
+                    })
+                  }
+                >
+                  <PlusIcon aria-hidden />
+                  <T>Gemini App2API</T>
+                </Button>
+              </EditControl>
+            }
+          />
+        ) : null}
       </SettingsSection>
       {canManage ? (
         <AgentMcpServerRows

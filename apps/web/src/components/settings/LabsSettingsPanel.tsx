@@ -347,7 +347,13 @@ function McpGatewayRow() {
           aria-label={gt`MCP gateway`}
         />
       }
-    />
+    >
+      {settings.mcpGatewayEnabled ? (
+        <Link to="/settings/tools" className="text-sm underline underline-offset-2">
+          <T>Gemini App2API</T> · {gt`MCP servers`}
+        </Link>
+      ) : null}
+    </SettingsRow>
   );
 }
 

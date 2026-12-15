@@ -16296,6 +16296,7 @@
   "27fc1a3908e0c7bd": ["Open documentation for ", ["name"], " (", ["id"], ")"],
   "9d8cb9dccddedf93": ["Open source for ", ["name"], " (", ["id"], ")"],
   "bc0c8d53701032db": "Source",
+  "838543ebc44043da": "Gemini App2API",
   "b4f559305d53abfa": "Label",
   "f127c8501fcc93c3": "e.g. Work",
   "92dc35c84197a455": "Accent color",
@@ -16316,6 +16317,8 @@
   "87885e38700e366f": "또는 ACP Registry에서 선택",
   "2b69552f9e747c4e": "레지스트리 검색",
   "9588289bb956e0d6": "문서",
+  "e0ab8ab54a2e08b3": "채팅과 하위 에이전트에서 Gemini를 직접 사용합니다. 비공식 확장으로 계정이 정지될 수 있습니다. 로그인하면 Gemini 약관에 동의하게 됩니다.",
+  "29a4c27c3b4dc888": "호스트에서 확장 프로그램을 한 번 설치한 후 Pi를 실행하고 Pi에서 로그인하세요.",
   "100e99f08fd3ab4b": "제공자 목록에 표시됩니다.",
   "e628a0c1626b11b1": "인스턴스 ID",
   "dc87902396b8ade4": "문자, 숫자, '-', '_'.",
@@ -18668,6 +18671,7 @@
     },
     "에서 설정하세요. 끄면 모든 게스트 링크가 중지됩니다."
   ],
+  "495e7611214eb487": "Gemini App2API",
   "f2badbd87c3027e1": [
     "기기 패널이",
     " ",
@@ -22480,6 +22484,7 @@
   "df44fd2648fe2216": "Runs on this machine; agents start it themselves.",
   "90662499ac321e34": "Plain HTTP to another machine; K3 Code won't send it a sign-in.",
   "87f474254f5564fe": "Turned off in settings.",
+  "a7b60ece4949059a": "비공식 MCP로 Gemini에 질문하고 남은 할당량을 확인합니다. Google 계정이 정지될 수 있습니다. 먼저 호스트에서 로그인하세요(Node.js 22 이상).",
   "d7bf7c4fdd617190": "Checking your MCP servers…",
   "0b5843cf39b250c2": "Couldn't check your MCP servers",
   "91024f68f8908901": "No MCP servers",

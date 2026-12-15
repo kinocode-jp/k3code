@@ -16306,6 +16306,7 @@
   "27fc1a3908e0c7bd": ["Open documentation for ", ["name"], " (", ["id"], ")"],
   "9d8cb9dccddedf93": ["Open source for ", ["name"], " (", ["id"], ")"],
   "bc0c8d53701032db": "Source",
+  "838543ebc44043da": "Gemini App2API",
   "b4f559305d53abfa": "Label",
   "f127c8501fcc93c3": "e.g. Work",
   "92dc35c84197a455": "Accent color",
@@ -16326,6 +16327,8 @@
   "87885e38700e366f": "Или выберите из ACP Registry",
   "2b69552f9e747c4e": "Поиск в реестре",
   "9588289bb956e0d6": "Документация",
+  "e0ab8ab54a2e08b3": "Используйте Gemini напрямую в чатах и субагентах. За неофициальное расширение аккаунт могут заблокировать. При входе вы принимаете условия Gemini.",
+  "29a4c27c3b4dc888": "Один раз установите расширение на хосте, запустите Pi и войдите в аккаунт через Pi.",
   "100e99f08fd3ab4b": "Показывается в списке провайдеров.",
   "e628a0c1626b11b1": "ID экземпляра",
   "dc87902396b8ade4": "Буквы, цифры, '-' или '_'.",
@@ -18680,6 +18683,7 @@
     },
     ". Отключение закрывает все гостевые ссылки."
   ],
+  "495e7611214eb487": "Gemini App2API",
   "f2badbd87c3027e1": [
     "Позволяет панели Device арендовать симуляторы и эмуляторы из вашего собственного пула",
     " ",
@@ -22492,6 +22496,7 @@
   "df44fd2648fe2216": "Runs on this machine; agents start it themselves.",
   "90662499ac321e34": "Plain HTTP to another machine; K3 Code won't send it a sign-in.",
   "87f474254f5564fe": "Turned off in settings.",
+  "a7b60ece4949059a": "Задавайте вопросы Gemini и проверяйте квоту через неофициальный MCP. Google может заблокировать ваш аккаунт. Сначала войдите на хосте (Node.js 22 или новее).",
   "d7bf7c4fdd617190": "Checking your MCP servers…",
   "0b5843cf39b250c2": "Couldn't check your MCP servers",
   "91024f68f8908901": "No MCP servers",
