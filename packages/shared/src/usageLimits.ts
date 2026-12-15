@@ -21,7 +21,10 @@ import {
 import * as DateTime from "effect/DateTime";
 
 import { isLocalLoopbackHost, isWildcardHost } from "./hostClassification.ts";
-import { collectPrioritizedFallbackCandidates } from "./providerFallback.ts";
+import {
+  collectPrioritizedFallbackCandidates,
+  isModelSubProviderAvailable,
+} from "./providerFallback.ts";
 
 const MINUTE = 60_000;
 
@@ -110,8 +113,11 @@ export function resolveNewThreadModelSelection(input: {
     if (
       !fallback?.enabled ||
       !fallback.installed ||
+      fallback.status === "error" ||
+      fallback.status === "disabled" ||
       fallback.auth.status === "unauthenticated" ||
       !isProviderAvailable(fallback) ||
+      !isModelSubProviderAvailable(fallback, candidate.model) ||
       exhaustedUsageWindow(fallback, input.now, candidate.model) ||
       (input.settings &&
         !resolveProjectProviderInstanceEnabled(

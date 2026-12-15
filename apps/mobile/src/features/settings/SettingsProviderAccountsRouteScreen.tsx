@@ -78,7 +78,8 @@ function resolveFallbackValueLabel(
 export function SettingsProviderAccountsRouteScreen() {
   const gt = useGT();
   const environmentMenu = useSettingsEnvironmentMenu();
-  const { selectedTargets } = useSettingsEnvironmentFilter();
+  const { selectedTargets, selectedProjectKey } = useSettingsEnvironmentFilter();
+  const projectSelected = selectedProjectKey !== null;
   const permittedEnvironments = useEnvironmentsWithScope(selectedTargets, AuthProvidersManageScope);
   const writableSettingsEnvironments = useEnvironmentsWithScope(
     selectedTargets,
@@ -86,11 +87,18 @@ export function SettingsProviderAccountsRouteScreen() {
   );
   const providersByEnvironment = useAtomValue(environmentPresentations.providersByEnvironmentAtom);
   const writeSettings = useSettingsWriter();
-  const [pendingFallbackWrite, setPendingFallbackWrite] = useState(false);
+  const writeInFlight = useRef(false);
+  const queuedPatch = useRef<{
+    readonly key: string;
+    readonly patch: ServerSettingsPatch;
+  } | null>(null);
+  const [pendingFallbackWrites, setPendingFallbackWrites] = useState(0);
   const insets = useSafeAreaInsets();
   const scopedTargets = resolveMobileSettingsTargets(selectedTargets, null);
+  const targetsKey = scopedTargets.map((target) => target.environment.environmentId).join("\0");
   const referenceTarget = scopedTargets[0] ?? null;
   const canWriteFallback =
+    !projectSelected &&
     scopedTargets.length > 0 &&
     scopedTargets.every((target) =>
       writableSettingsEnvironments.has(target.environment.environmentId),
@@ -100,11 +108,26 @@ export function SettingsProviderAccountsRouteScreen() {
     mixed: gt`Mixed`,
   });
   const writeFallback = (patch: ServerSettingsPatch) => {
-    if (!canWriteFallback || pendingFallbackWrite) return;
+    if (!canWriteFallback) return;
+    if (writeInFlight.current) {
+      const queued = queuedPatch.current;
+      queuedPatch.current = {
+        key: targetsKey,
+        patch: queued?.key === targetsKey ? { ...queued.patch, ...patch } : patch,
+      };
+      return;
+    }
     const writes = planMobileScopedSettingsPatch(scopedTargets, false, patch);
     if (writes.length === 0) return;
-    setPendingFallbackWrite(true);
-    void writeSettings(scopedTargets, writes).finally(() => setPendingFallbackWrite(false));
+    writeInFlight.current = true;
+    setPendingFallbackWrites((count) => count + 1);
+    void writeSettings(scopedTargets, writes).finally(() => {
+      writeInFlight.current = false;
+      setPendingFallbackWrites((count) => count - 1);
+      const queued = queuedPatch.current;
+      queuedPatch.current = null;
+      if (queued?.key === targetsKey) writeFallback(queued.patch);
+    });
   };
   return (
     <SettingsScreen title={gt`Providers`} menus={[environmentMenu]}>
@@ -143,7 +166,11 @@ export function SettingsProviderAccountsRouteScreen() {
               <>
                 <SettingsSection
                   title={gt`Fallback model`}
-                  footer={gt`Prefers another account on the same provider with the same model, then another provider with the same model, and falls back to this shared model if none is available.`}
+                  footer={
+                    projectSelected
+                      ? gt`Environment-wide setting. Select All projects to change it.`
+                      : gt`Prefers another account on the same provider with the same model, then another provider with the same model, and falls back to this shared model if none is available.`
+                  }
                 >
                   <SettingsRow
                     icon="text.bubble"
@@ -156,7 +183,7 @@ export function SettingsProviderAccountsRouteScreen() {
                 <MobileProviderFallbackSection
                   displayTargets={scopedTargets}
                   reference={referenceTarget}
-                  disabled={!canWriteFallback || pendingFallbackWrite}
+                  disabled={!canWriteFallback || pendingFallbackWrites > 0}
                   write={writeFallback}
                 />
               </>

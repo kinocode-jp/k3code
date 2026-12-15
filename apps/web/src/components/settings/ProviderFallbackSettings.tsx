@@ -33,7 +33,6 @@ import {
   SettingsSection,
 } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
-import { useScopedModelDisabledReason } from "./useScopedModelAvailability";
 
 const FALLBACK_ATTEMPT_OPTIONS = Array.from(
   { length: MAX_PROVIDER_FALLBACK_ATTEMPTS - MIN_PROVIDER_FALLBACK_ATTEMPTS + 1 },
@@ -65,7 +64,6 @@ export function ProviderFallbackSettings({
   const settings = useEnvironmentSettings(environmentId);
   const updateSettings = useUpdateEnvironmentSettings(environmentId);
   const entries = providerInstanceEntriesFor(providers, settings, null);
-  const modelDisabledReason = useScopedModelDisabledReason(settings, entries);
   const defaultSelection = resolveAppModelSelectionState(settings, providers, entries);
   const fallbackSelection = settings.fallbackModelSelection ?? defaultSelection;
   const fallbackEntry = entries.find((entry) => entry.instanceId === fallbackSelection?.instanceId);
@@ -75,6 +73,23 @@ export function ProviderFallbackSettings({
     fallbackSelection?.instanceId,
     fallbackSelection?.model,
   );
+  const unavailableModelMessage = gt`This model is unavailable on this environment.`;
+  const allModelOptions = getCustomModelOptionsByInstance(settings, providers);
+  const modelDisabledReason = (
+    instanceId: ModelSelection["instanceId"],
+    model: string,
+  ): string | null => {
+    const entry = entries.find((option) => option.instanceId === instanceId);
+    const options = allModelOptions.get(instanceId);
+    if (
+      !entry?.enabled ||
+      !entry.isAvailable ||
+      !options?.some((option) => option.slug === model && !option.isUnavailable)
+    ) {
+      return unavailableModelMessage;
+    }
+    return null;
+  };
 
   const chain = settings.providerFallbackChain;
   const errorClasses = settings.providerFallbackErrorClasses;

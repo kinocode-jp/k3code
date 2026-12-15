@@ -1,14 +1,19 @@
 import {
+  ProviderDriverKind,
   resolveProjectProviderInstanceEnabled,
   type ModelSelection,
   type ProjectId,
-  type ProviderDriverKind,
   type ProviderInstanceId,
   type ServerProvider,
   type ServerSettings,
 } from "@t3tools/contracts";
 
 const DATE_OR_LATEST_SUFFIX_RE = /-(latest|\d{8}|\d{4}-\d{2}-\d{2})$/;
+const GENERIC_PLACEHOLDER_MODEL_KEYS: ReadonlySet<string> = new Set([
+  "default",
+  "auto",
+  "antigravity-default",
+]);
 
 function selectionKey(selection: Pick<ModelSelection, "instanceId" | "model">): string {
   return `${selection.instanceId}\0${selection.model}`;
@@ -27,20 +32,45 @@ function baseFallbackModelKey(normalizedKey: string): string {
 }
 
 /**
- * Finds the best matching model slug on `provider` for `targetModel`:
+ * Returns false when `modelSlug` belongs to a sub-provider (e.g. an unauthenticated backend on
+ * fx/opencode/pi) that currently reports an `unavailableReason`.
+ */
+export function isModelSubProviderAvailable(
+  provider: Pick<ServerProvider, "models" | "subProviders">,
+  modelSlug: string,
+): boolean {
+  const subProviders = provider.subProviders;
+  if (!subProviders || subProviders.length === 0) return true;
+  const models = provider.models ?? [];
+  const model = models.find((entry) => entry.slug === modelSlug);
+  const subProviderName = model?.subProvider;
+  if (!subProviderName) return true;
+  const sub = subProviders.find((entry) => entry.name === subProviderName);
+  return !sub?.unavailableReason;
+}
+
+/**
+ * Finds the best matching runnable model slug on `provider` for `targetModel`:
  * exact slug > normalized exact (prefix/dot difference) > base key without date/latest suffix.
+ * Generic placeholders ("default", "auto") never match across different drivers.
  * For another account of the same driver whose models are not loaded yet, reuses `targetModel`.
  */
 export function findMatchingModelSlug(
-  provider: Pick<ServerProvider, "models">,
+  provider: Pick<ServerProvider, "models" | "subProviders">,
   targetModel: string,
   sameDriver: boolean,
 ): string | null {
-  const models = provider.models ?? [];
+  const targetNormalized = normalizeFallbackModelKey(targetModel);
+  if (!sameDriver && GENERIC_PLACEHOLDER_MODEL_KEYS.has(targetNormalized)) {
+    return null;
+  }
+
+  const models = (provider.models ?? []).filter((entry) =>
+    isModelSubProviderAvailable(provider, entry.slug),
+  );
   const exact = models.find((entry) => entry.slug === targetModel);
   if (exact) return exact.slug;
 
-  const targetNormalized = normalizeFallbackModelKey(targetModel);
   if (targetNormalized.length > 0) {
     const normalizedMatch = models.find(
       (entry) => normalizeFallbackModelKey(entry.slug) === targetNormalized,
@@ -48,7 +78,7 @@ export function findMatchingModelSlug(
     if (normalizedMatch) return normalizedMatch.slug;
 
     const targetBase = baseFallbackModelKey(targetNormalized);
-    if (targetBase.length > 0) {
+    if (targetBase.length > 0 && (sameDriver || !GENERIC_PLACEHOLDER_MODEL_KEYS.has(targetBase))) {
       const baseMatch = models.find(
         (entry) => baseFallbackModelKey(normalizeFallbackModelKey(entry.slug)) === targetBase,
       );
@@ -56,7 +86,7 @@ export function findMatchingModelSlug(
     }
   }
 
-  if (sameDriver && models.length === 0) {
+  if (sameDriver && (provider.models ?? []).length === 0) {
     return targetModel;
   }
   return null;
@@ -120,10 +150,10 @@ export function collectPrioritizedFallbackCandidates(input: {
     input.fallbackModelSelection !== undefined
       ? input.fallbackModelSelection
       : (input.settings?.fallbackModelSelection ?? null);
-  const currentDriver: ProviderDriverKind | null =
+  const currentDriver: ProviderDriverKind =
     input.providers?.find((entry) => entry.instanceId === input.current.instanceId)?.driver ??
     input.settings?.providerInstances[input.current.instanceId]?.driver ??
-    null;
+    ProviderDriverKind.make(input.current.instanceId);
 
   const preferredOrder = buildPreferredInstanceOrder({
     providerFallbackChain: chain,
@@ -145,21 +175,19 @@ export function collectPrioritizedFallbackCandidates(input: {
       preferredOrder,
     );
 
-    if (currentDriver !== null) {
-      for (const provider of otherProviders) {
-        if (provider.driver !== currentDriver) continue;
-        const matched = findMatchingModelSlug(provider, input.current.model, true);
-        if (!matched) continue;
-        push({
-          instanceId: provider.instanceId,
-          model: matched,
-          ...(input.current.options ? { options: input.current.options } : {}),
-        });
-      }
+    for (const provider of otherProviders) {
+      if (provider.driver !== currentDriver) continue;
+      const matched = findMatchingModelSlug(provider, input.current.model, true);
+      if (!matched) continue;
+      push({
+        instanceId: provider.instanceId,
+        model: matched,
+        ...(input.current.options ? { options: input.current.options } : {}),
+      });
     }
 
     for (const provider of otherProviders) {
-      if (currentDriver !== null && provider.driver === currentDriver) continue;
+      if (provider.driver === currentDriver) continue;
       const matched = findMatchingModelSlug(provider, input.current.model, false);
       if (!matched) continue;
       push({
@@ -167,7 +195,7 @@ export function collectPrioritizedFallbackCandidates(input: {
         model: matched,
       });
     }
-  } else if (currentDriver !== null && input.settings !== undefined) {
+  } else if (input.settings !== undefined) {
     const sameDriverInstances = sortByPreferredInstance(
       Object.entries(input.settings.providerInstances)
         .filter(

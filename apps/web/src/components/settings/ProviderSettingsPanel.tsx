@@ -389,7 +389,12 @@ function ProviderSettingsPanelContent(target: ProviderSettingsTarget) {
     if (
       !target.scoped &&
       (searchTargetId === searchableSetting("provider-health-check-interval").id ||
-        searchTargetId === searchableSetting("usage-providers").id) &&
+        searchTargetId === searchableSetting("usage-providers").id ||
+        searchTargetId === searchableSetting("fallback-model").id ||
+        searchTargetId === searchableSetting("provider-fallback-on-error").id ||
+        searchTargetId === searchableSetting("provider-fallback-chain").id ||
+        searchTargetId === searchableSetting("provider-fallback-error-classes").id ||
+        searchTargetId === searchableSetting("provider-fallback-max-attempts").id) &&
       !selectedEnvironmentCanRenderSettings &&
       searchableEnvironmentId !== undefined
     ) {
@@ -1201,7 +1206,7 @@ export function EnvironmentProviderSettings({
         key={`provider-fallback:${environmentId}`}
         environmentId={environmentId}
         providers={serverProviders}
-        readOnly={readOnly}
+        readOnly={!canWriteSettings}
       />
 
       <UsageProviderSettings

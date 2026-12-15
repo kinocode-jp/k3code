@@ -4242,6 +4242,7 @@ export default function ChatView(props: ChatViewProps) {
                       currentInstanceId: pendingHandoffSelection.instanceId,
                       currentModel: pendingHandoffSelection.model,
                       projectId: activeThread.projectId,
+                      now: Date.parse(`${nowMinute}:00Z`),
                     })
                   : null;
               const canSwitchToFallback =

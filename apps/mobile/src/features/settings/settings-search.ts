@@ -172,8 +172,6 @@ const SETTINGS_SEARCH_TERMS = {
     msg({ context: "settings search keyword" })`snooze`,
     msg({ context: "settings search keyword" })`usage limits`,
     msg({ context: "settings search keyword" })`auto-resume`,
-    msg({ context: "settings search keyword" })`provider fallback`,
-    msg({ context: "settings search keyword" })`secondary provider`,
     msg({ context: "settings search keyword" })`thread behavior`,
   ],
   SettingsFollowUp: [

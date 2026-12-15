@@ -1,6 +1,7 @@
 import {
   CommandId,
   MessageId,
+  isProviderAvailable,
   type ModelSelection,
   type OrchestrationV2Command,
   type OrchestrationV2DomainEvent,
@@ -11,7 +12,10 @@ import {
   type ServerSettings,
   resolveProjectProviderInstanceEnabled,
 } from "@t3tools/contracts";
-import { collectPrioritizedFallbackCandidates } from "@t3tools/shared/serverSettings";
+import {
+  collectPrioritizedFallbackCandidates,
+  isModelSubProviderAvailable,
+} from "@t3tools/shared/serverSettings";
 import { exhaustedUsageWindow } from "@t3tools/shared/usageLimits";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -87,7 +91,10 @@ export function isProviderTargetHealthy(input: {
     snapshot.enabled &&
     snapshot.installed &&
     snapshot.status !== "error" &&
+    snapshot.status !== "disabled" &&
     snapshot.auth.status !== "unauthenticated" &&
+    isProviderAvailable(snapshot) &&
+    isModelSubProviderAvailable(snapshot, input.candidate.model) &&
     !exhaustedUsageWindow(snapshot, input.nowMs, input.candidate.model)
   );
 }

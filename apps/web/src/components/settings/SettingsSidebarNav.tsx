@@ -215,10 +215,11 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
     setLastActivePath(activePath);
     setManuallyClosedActiveGroup(null);
   }
-  const activeGroupId =
-    navGroups.find((group) =>
-      group.paths.some((to) => activePath === to || activePath.startsWith(`${to}/`)),
-    )?.id ?? null;
+  const activeGroupId = hasActiveQuickEntry
+    ? null
+    : (navGroups.find((group) =>
+        group.paths.some((to) => activePath === to || activePath.startsWith(`${to}/`)),
+      )?.id ?? null);
 
   const handleGroupOpenChange = (groupId: SettingsNavGroupId, nextOpen: boolean) => {
     if (nextOpen) {
@@ -533,74 +534,79 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                   </SidebarMenu>
                 )}
                 <div onKeyDown={handleSettingsSectionKeyDown} className="flex flex-col gap-2">
-                  <div className="mb-1 border-b border-sidebar-border pb-2">
-                    <Collapsible
-                      open={isQuickMenuOpen}
-                      onOpenChange={(nextOpen) => setQuickMenuOpen(nextOpen)}
-                      className="flex flex-col"
-                    >
-                      <h3
-                        id="settings-nav-group-quick"
-                        className={cn(!compactSearchOpen && "max-md:sr-only")}
+                  {isCompactIconRail ? null : (
+                    <div className="mb-1 border-b border-sidebar-border pb-2">
+                      <Collapsible
+                        open={isQuickMenuOpen}
+                        onOpenChange={(nextOpen) => setQuickMenuOpen(nextOpen)}
+                        className="flex flex-col"
                       >
-                        <CollapsibleTrigger
-                          className={cn(
-                            "flex h-7 w-full items-center gap-2 rounded-md px-2 text-left text-xs font-medium transition-colors hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70",
-                            hasActiveQuickEntry && !isQuickMenuOpen
-                              ? "text-sidebar-foreground"
-                              : "text-sidebar-muted-foreground/80",
-                          )}
+                        <h3
+                          id="settings-nav-group-quick"
+                          className={cn(!compactSearchOpen && "max-md:sr-only")}
                         >
-                          <span className="min-w-0 truncate">{m(QUICK_MENU_HEADING)}</span>
-                          <span aria-hidden className="h-px min-w-2 flex-1 bg-sidebar-border/50" />
-                          <ChevronDownIcon
-                            aria-hidden
+                          <CollapsibleTrigger
                             className={cn(
-                              "size-3 shrink-0 transition-transform duration-200",
-                              !isQuickMenuOpen && "-rotate-90",
+                              "flex h-7 w-full items-center gap-2 rounded-md px-2 text-left text-xs font-medium transition-colors hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70",
+                              hasActiveQuickEntry && !isQuickMenuOpen
+                                ? "text-sidebar-foreground"
+                                : "text-sidebar-muted-foreground/80",
                             )}
-                          />
-                        </CollapsibleTrigger>
-                      </h3>
-                      <CollapsiblePanel>
-                        {/* The heading stays outside the group it names so NVDA does not read the name twice. */}
-                        <div
-                          role="group"
-                          aria-labelledby="settings-nav-group-quick"
-                          className="pt-1 max-md:pt-0"
-                        >
-                          <SidebarMenu>
-                            {QUICK_MENU_PAGE_PATHS.map((to) => {
-                              const Icon = SETTINGS_SECTION_ICONS[to];
-                              const isActive = effectiveActiveQuickPath === to;
-                              return (
-                                <SidebarMenuItem key={`quick:${to}`}>
-                                  <SidebarMenuButton
-                                    data-settings-section={`quick:${to}`}
-                                    isActive={isActive}
-                                    aria-current={isActive ? "page" : undefined}
-                                    onPointerEnter={() => preloadSection(to)}
-                                    onFocus={() => preloadSection(to)}
-                                    onClick={() => handleSectionClick(to, "quick")}
-                                  >
-                                    <Icon />
-                                    <span
-                                      className={cn(
-                                        "truncate",
-                                        !compactSearchOpen && "max-md:sr-only",
-                                      )}
+                          >
+                            <span className="min-w-0 truncate">{m(QUICK_MENU_HEADING)}</span>
+                            <span
+                              aria-hidden
+                              className="h-px min-w-2 flex-1 bg-sidebar-border/50"
+                            />
+                            <ChevronDownIcon
+                              aria-hidden
+                              className={cn(
+                                "size-3 shrink-0 transition-transform duration-200",
+                                !isQuickMenuOpen && "-rotate-90",
+                              )}
+                            />
+                          </CollapsibleTrigger>
+                        </h3>
+                        <CollapsiblePanel>
+                          {/* The heading stays outside the group it names so NVDA does not read the name twice. */}
+                          <div
+                            role="group"
+                            aria-labelledby="settings-nav-group-quick"
+                            className="pt-1 max-md:pt-0"
+                          >
+                            <SidebarMenu>
+                              {QUICK_MENU_PAGE_PATHS.map((to) => {
+                                const Icon = SETTINGS_SECTION_ICONS[to];
+                                const isActive = effectiveActiveQuickPath === to;
+                                return (
+                                  <SidebarMenuItem key={`quick:${to}`}>
+                                    <SidebarMenuButton
+                                      data-settings-section={`quick:${to}`}
+                                      isActive={isActive}
+                                      aria-current={isActive ? "page" : undefined}
+                                      onPointerEnter={() => preloadSection(to)}
+                                      onFocus={() => preloadSection(to)}
+                                      onClick={() => handleSectionClick(to, "quick")}
                                     >
-                                      {m(SETTINGS_NAV_LABELS[to])}
-                                    </span>
-                                  </SidebarMenuButton>
-                                </SidebarMenuItem>
-                              );
-                            })}
-                          </SidebarMenu>
-                        </div>
-                      </CollapsiblePanel>
-                    </Collapsible>
-                  </div>
+                                      <Icon />
+                                      <span
+                                        className={cn(
+                                          "truncate",
+                                          !compactSearchOpen && "max-md:sr-only",
+                                        )}
+                                      >
+                                        {m(SETTINGS_NAV_LABELS[to])}
+                                      </span>
+                                    </SidebarMenuButton>
+                                  </SidebarMenuItem>
+                                );
+                              })}
+                            </SidebarMenu>
+                          </div>
+                        </CollapsiblePanel>
+                      </Collapsible>
+                    </div>
+                  )}
                   {navGroups.map((group, index) => {
                     const hasActiveChild = activeGroupId === group.id;
                     const isOpen =

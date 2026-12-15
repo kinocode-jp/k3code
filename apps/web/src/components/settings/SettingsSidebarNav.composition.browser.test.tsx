@@ -241,6 +241,19 @@ it("shows collapsible Quick menu shortcuts above collapsible T3 Code settings gr
     await expect.element(trigger).toHaveAttribute("aria-expanded", "true");
   }
 
+  // Selecting an entry from Quick menu must not auto-expand its collapsed lower group.
+  await userEvent.click(page.getByRole("button", { name: "Connections" }));
+  await expect
+    .element(page.getByRole("button", { name: "Connections" }))
+    .toHaveAttribute("aria-expanded", "false");
+  await userEvent.click(
+    page.getByRole("group", { name: "Quick menu" }).getByRole("button", { name: "Environments" }),
+  );
+  await expect
+    .element(page.getByRole("button", { name: "Connections" }))
+    .toHaveAttribute("aria-expanded", "false");
+  await userEvent.click(page.getByRole("button", { name: "Connections" }));
+
   for (const group of settingsNavGroups(false, false)) {
     const groupEl = page.getByRole("group", { name: group.heading }).element();
     expect(
@@ -269,7 +282,11 @@ it.each([1280, 390])("names each group by a heading outside it at %ipx wide", as
   );
   await using _screen = await renderNav();
 
-  for (const name of ["Quick menu", "Preferences", "Agents", "Code", "Connections", "More"]) {
+  const expectedHeadings =
+    width >= 768
+      ? ["Quick menu", "Preferences", "Agents", "Code", "Connections", "More"]
+      : ["Preferences", "Agents", "Code", "Connections", "More"];
+  for (const name of expectedHeadings) {
     const heading = page.getByRole("heading", { name, level: 3 });
     await expect.element(heading).toBeInTheDocument();
     const group = page.getByRole("group", { name }).element();
@@ -279,7 +296,7 @@ it.each([1280, 390])("names each group by a heading outside it at %ipx wide", as
     );
   }
   const groups = page.getByRole("group").elements();
-  expect(groups).toHaveLength(settingsNavGroups(false, false).length + 1);
+  expect(groups).toHaveLength(settingsNavGroups(false, false).length + (width >= 768 ? 1 : 0));
   for (const group of groups) {
     const first = group.querySelector("[data-settings-section]")?.textContent;
     const heading = document.getElementById(group.getAttribute("aria-labelledby") ?? "");

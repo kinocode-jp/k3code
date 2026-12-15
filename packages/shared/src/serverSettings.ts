@@ -33,8 +33,10 @@ import { createModelSelection, readCustomModelEntries } from "./model.ts";
 import {
   collectPrioritizedFallbackCandidates,
   findMatchingModelSlug,
+  isModelSubProviderAvailable,
   normalizeFallbackModelKey,
 } from "./providerFallback.ts";
+import { exhaustedUsageWindow } from "./usageLimits.ts";
 import {
   getBackgroundActivityBaseProfile,
   normalizeBackgroundActivitySettings,
@@ -862,7 +864,12 @@ export function modelPreferencesMigrationPatch(
       };
 }
 
-export { collectPrioritizedFallbackCandidates, findMatchingModelSlug, normalizeFallbackModelKey };
+export {
+  collectPrioritizedFallbackCandidates,
+  findMatchingModelSlug,
+  isModelSubProviderAvailable,
+  normalizeFallbackModelKey,
+};
 
 /**
  * Picks the next healthy enabled provider target for manual 1-click error fallback.
@@ -878,19 +885,35 @@ export function selectManualFallbackTarget(input: {
   readonly currentInstanceId: ProviderInstanceId;
   readonly currentModel?: string | undefined;
   readonly projectId: ProjectId | null;
+  readonly now?: number | undefined;
 }): {
   readonly selection: ModelSelection;
   readonly label: string;
   readonly fromChain: boolean;
 } | null {
-  const isProviderHealthy = (instanceId: ProviderInstanceId): ServerProvider | null => {
+  const isProviderHealthy = (
+    instanceId: ProviderInstanceId,
+    model?: string,
+  ): ServerProvider | null => {
     if (instanceId === input.currentInstanceId) return null;
     if (!resolveProjectProviderInstanceEnabled(input.settings, input.projectId, instanceId)) {
       return null;
     }
     const provider = input.providers.find((entry) => entry.instanceId === instanceId);
-    if (!provider || !provider.enabled || !provider.installed || !isProviderAvailable(provider)) {
+    if (
+      !provider ||
+      !provider.enabled ||
+      !provider.installed ||
+      provider.status === "error" ||
+      provider.status === "disabled" ||
+      provider.auth.status === "unauthenticated" ||
+      !isProviderAvailable(provider)
+    ) {
       return null;
+    }
+    if (model !== undefined) {
+      if (!isModelSubProviderAvailable(provider, model)) return null;
+      if (input.now !== undefined && exhaustedUsageWindow(provider, input.now, model)) return null;
     }
     return provider;
   };
@@ -915,7 +938,7 @@ export function selectManualFallbackTarget(input: {
         ];
 
   for (const candidate of prioritized) {
-    const provider = isProviderHealthy(candidate.instanceId);
+    const provider = isProviderHealthy(candidate.instanceId, candidate.model);
     if (provider !== null) {
       return {
         selection: candidate,
@@ -928,11 +951,14 @@ export function selectManualFallbackTarget(input: {
   for (const provider of input.providers) {
     const healthy = isProviderHealthy(provider.instanceId);
     if (healthy === null) continue;
+    const runnableModels = (healthy.models ?? []).filter((entry) =>
+      isModelSubProviderAvailable(healthy, entry.slug),
+    );
     const model =
-      healthy.models.find((entry) => entry.isDefault)?.slug ??
-      healthy.models[0]?.slug ??
+      runnableModels.find((entry) => entry.isDefault)?.slug ??
+      runnableModels[0]?.slug ??
       DEFAULT_MODEL_BY_PROVIDER[healthy.driver];
-    if (!model) continue;
+    if (!model || !isProviderHealthy(healthy.instanceId, model)) continue;
     return {
       selection: { instanceId: healthy.instanceId, model },
       label: healthy.displayName ?? healthy.driver,
