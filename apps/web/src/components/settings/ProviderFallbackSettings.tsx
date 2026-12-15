@@ -1,4 +1,5 @@
 import {
+  ANTIGRAVITY_DEFAULT_MODEL,
   DEFAULT_PROVIDER_FALLBACK_ATTEMPTS,
   DEFAULT_PROVIDER_FALLBACK_ERROR_CLASSES,
   isManagedSettingPath,
@@ -12,15 +13,17 @@ import {
   type ServerSettings,
 } from "@t3tools/contracts";
 import { createModelSelection, pickModelSelection } from "@t3tools/shared/model";
+import { isModelSubProviderAvailable } from "@t3tools/shared/providerFallback";
 import { T, useGT } from "gt-react";
 import { ArrowDownIcon, ArrowUpIcon, PlusIcon, Trash2Icon } from "lucide-react";
 
 import { useEnvironmentSettings, useUpdateEnvironmentSettings } from "../../hooks/useSettings";
+import { getCustomModelOptionsByInstance } from "../../modelSelection";
 import {
-  getCustomModelOptionsByInstance,
-  resolveAppModelSelectionState,
-} from "../../modelSelection";
-import { providerInstanceEntriesFor } from "../../providerInstances";
+  isProviderInstancePickerReady,
+  providerInstanceEntriesFor,
+  resolveProjectDefaultProviderModelSelection,
+} from "../../providerInstances";
 import { useManagedPolicy } from "../../state/managedPolicy";
 import { ProviderModelPicker } from "../chat/ProviderModelPicker";
 import { TraitsPicker } from "../chat/TraitsPicker";
@@ -88,7 +91,7 @@ export function ProviderFallbackSettings({
     return undefined;
   };
   const entries = providerInstanceEntriesFor(providers, settings, null);
-  const defaultSelection = resolveAppModelSelectionState(settings, providers, entries);
+  const defaultSelection = resolveProjectDefaultProviderModelSelection(providers, settings, null);
   const fallbackSelection = settings.fallbackModelSelection ?? defaultSelection;
   const fallbackEntry = entries.find((entry) => entry.instanceId === fallbackSelection?.instanceId);
   const fallbackModelOptions = getCustomModelOptionsByInstance(
@@ -108,6 +111,13 @@ export function ProviderFallbackSettings({
     if (
       !entry?.enabled ||
       !entry.isAvailable ||
+      !entry.installed ||
+      entry.status === "error" ||
+      entry.status === "disabled" ||
+      entry.snapshot.auth.status === "unauthenticated" ||
+      !isProviderInstancePickerReady(entry) ||
+      !isModelSubProviderAvailable(entry.snapshot, model) ||
+      (entry.driverKind === "antigravity" && model === ANTIGRAVITY_DEFAULT_MODEL) ||
       !options?.some((option) => option.slug === model && !option.isUnavailable)
     ) {
       return unavailableModelMessage;

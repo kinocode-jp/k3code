@@ -100,8 +100,11 @@ function formatFiles(filePaths) {
   }
 }
 
-function captureOverrides(baseRef) {
+function captureOverrides(baseRef, sourceRef) {
   assertGitRefExists(baseRef);
+  if (sourceRef) {
+    assertGitRefExists(sourceRef);
+  }
   const overrides = {};
   let totalKeys = 0;
 
@@ -110,7 +113,11 @@ function captureOverrides(baseRef) {
     const appOverrides = {};
     const sourcePath = NodePath.join(info.catalogDir, `${info.defaultLocale}.json`);
     const sourceRelPath = NodePath.relative(ROOT, sourcePath);
-    const currentSource = readJson(sourcePath);
+    const currentSource = sourceRef ? readGitJson(sourceRef, sourceRelPath) : readJson(sourcePath);
+    if (currentSource === null) {
+      console.error(`Source git ref "${sourceRef}" is missing "${sourceRelPath}".`);
+      process.exit(1);
+    }
     const upstreamSource = readGitJson(baseRef, sourceRelPath);
     if (upstreamSource === null) {
       console.error(
@@ -122,7 +129,13 @@ function captureOverrides(baseRef) {
     for (const locale of info.locales) {
       const currentPath = NodePath.join(info.catalogDir, `${locale}.json`);
       const repoRelPath = NodePath.relative(ROOT, currentPath);
-      const currentCatalog = readJson(currentPath);
+      const currentCatalog = sourceRef
+        ? readGitJson(sourceRef, repoRelPath)
+        : readJson(currentPath);
+      if (currentCatalog === null) {
+        console.error(`Source git ref "${sourceRef}" is missing "${repoRelPath}".`);
+        process.exit(1);
+      }
       const upstreamCatalog = readGitJson(baseRef, repoRelPath);
       if (upstreamCatalog === null) {
         console.error(
@@ -243,7 +256,9 @@ const cliArgs = process.argv.slice(2);
 if (cliArgs.includes("--capture")) {
   const baseIdx = cliArgs.indexOf("--base");
   const baseRef = baseIdx >= 0 && cliArgs[baseIdx + 1] ? cliArgs[baseIdx + 1] : "upstream/main";
-  captureOverrides(baseRef);
+  const refIdx = cliArgs.indexOf("--ref");
+  const sourceRef = refIdx >= 0 && cliArgs[refIdx + 1] ? cliArgs[refIdx + 1] : null;
+  captureOverrides(baseRef, sourceRef);
 } else {
   const skipGenerate = cliArgs.includes("--no-generate");
   const skipFmt = cliArgs.includes("--no-fmt");

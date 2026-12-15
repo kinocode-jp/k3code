@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
+  ANTIGRAVITY_DEFAULT_MODEL,
   DEFAULT_PROVIDER_FALLBACK_ATTEMPTS,
   DEFAULT_PROVIDER_FALLBACK_ERROR_CLASSES,
   isProviderAvailable,
@@ -61,6 +62,7 @@ function collectAvailableModels(
     }
     const providerLabel = provider.displayName?.trim() || provider.instanceId;
     for (const model of provider.models) {
+      if (provider.driver === "antigravity" && model.slug === ANTIGRAVITY_DEFAULT_MODEL) continue;
       if (!isModelSubProviderAvailable(provider, model.slug)) continue;
       results.push({
         label: `${providerLabel} · ${model.name}`,
