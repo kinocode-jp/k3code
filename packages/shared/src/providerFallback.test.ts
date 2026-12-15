@@ -221,6 +221,25 @@ describe("providerFallback prioritization", () => {
       model: "claude-sonnet-4-6",
     });
 
+    // Reverse direction: claudeAgent-2 -> unregistered default claudeAgent when providers is null.
+    const reverseNoSnapshotCandidates = collectPrioritizedFallbackCandidates({
+      current: { instanceId: claude2Id, model: "claude-sonnet-4-6" },
+      providers: null,
+      settings: {
+        ...DEFAULT_SERVER_SETTINGS,
+        providerInstances: {
+          [claude2Id]: { driver: ProviderDriverKind.make("claudeAgent"), enabled: true },
+        },
+        providerFallbackChain: [],
+        fallbackModelSelection: null,
+      },
+      projectId: null,
+    });
+    expect(reverseNoSnapshotCandidates[0]).toEqual({
+      instanceId: claude1Id,
+      model: "claude-sonnet-4-6",
+    });
+
     // 4. selectManualFallbackTarget skips unauthenticated, errored, or quota-exhausted providers.
     const now = Date.parse("2026-12-15T12:00:00.000Z");
     const unauthClaude2 = makeProvider({

@@ -1205,6 +1205,7 @@ export function EnvironmentProviderSettings({
       <ProviderFallbackSettings
         key={`provider-fallback:${environmentId}`}
         environmentId={environmentId}
+        environmentLabel={environmentLabel}
         providers={serverProviders}
         readOnly={!canWriteSettings}
       />

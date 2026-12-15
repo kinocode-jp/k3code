@@ -108,19 +108,48 @@ function captureOverrides(baseRef) {
   for (const app of Object.keys(APPS)) {
     const info = getAppCatalogInfo(app);
     const appOverrides = {};
+    const sourcePath = NodePath.join(info.catalogDir, `${info.defaultLocale}.json`);
+    const sourceRelPath = NodePath.relative(ROOT, sourcePath);
+    const currentSource = readJson(sourcePath);
+    const upstreamSource = readGitJson(baseRef, sourceRelPath);
+    if (upstreamSource === null) {
+      console.error(
+        `Base git ref "${baseRef}" is missing "${sourceRelPath}". Run \`git fetch upstream\` or pass \`--base <ref>\` with a recent upstream commit.`,
+      );
+      process.exit(1);
+    }
 
     for (const locale of info.locales) {
       const currentPath = NodePath.join(info.catalogDir, `${locale}.json`);
       const repoRelPath = NodePath.relative(ROOT, currentPath);
       const currentCatalog = readJson(currentPath);
-      const upstreamCatalog = readGitJson(baseRef, repoRelPath) ?? {};
+      const upstreamCatalog = readGitJson(baseRef, repoRelPath);
+      if (upstreamCatalog === null) {
+        console.error(
+          `Base git ref "${baseRef}" is missing "${repoRelPath}". Run \`git fetch upstream\` or pass \`--base <ref>\` with a recent upstream commit.`,
+        );
+        process.exit(1);
+      }
       const localeOverrides = {};
 
       for (const [key, value] of Object.entries(currentCatalog)) {
-        if (
-          !Object.hasOwn(upstreamCatalog, key) ||
-          JSON.stringify(upstreamCatalog[key]) !== JSON.stringify(value)
-        ) {
+        const upstreamHasKey = Object.hasOwn(upstreamCatalog, key);
+        if (!upstreamHasKey || JSON.stringify(upstreamCatalog[key]) !== JSON.stringify(value)) {
+          // Do not capture untranslated English fallbacks over existing upstream translations.
+          const isUnchangedSource =
+            Object.hasOwn(upstreamSource, key) &&
+            Object.hasOwn(currentSource, key) &&
+            JSON.stringify(upstreamSource[key]) === JSON.stringify(currentSource[key]);
+          const isEnglishFallback =
+            Object.hasOwn(currentSource, key) &&
+            JSON.stringify(value) === JSON.stringify(currentSource[key]);
+          const upstreamWasTranslated =
+            upstreamHasKey &&
+            Object.hasOwn(upstreamSource, key) &&
+            JSON.stringify(upstreamCatalog[key]) !== JSON.stringify(upstreamSource[key]);
+          if (isUnchangedSource && isEnglishFallback && upstreamWasTranslated) {
+            continue;
+          }
           localeOverrides[key] = value;
           totalKeys += 1;
         }

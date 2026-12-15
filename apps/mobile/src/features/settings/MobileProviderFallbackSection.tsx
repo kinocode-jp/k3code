@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import {
   DEFAULT_PROVIDER_FALLBACK_ATTEMPTS,
   DEFAULT_PROVIDER_FALLBACK_ERROR_CLASSES,
+  isProviderAvailable,
   MAX_PROVIDER_FALLBACK_ATTEMPTS,
   MAX_PROVIDER_FALLBACK_CHAIN,
   MIN_PROVIDER_FALLBACK_ATTEMPTS,
@@ -10,6 +11,7 @@ import {
   type ServerProvider,
   type ServerSettingsPatch,
 } from "@t3tools/contracts";
+import { isModelSubProviderAvailable } from "@t3tools/shared/providerFallback";
 import { useGT } from "gt-react-native";
 import { useState } from "react";
 import { ScrollView, TextInput, View } from "react-native";
@@ -47,9 +49,19 @@ function collectAvailableModels(
 ): ReadonlyArray<{ readonly label: string; readonly selection: ModelSelection }> {
   const results: Array<{ readonly label: string; readonly selection: ModelSelection }> = [];
   for (const provider of providers) {
-    if (!provider.enabled) continue;
+    if (
+      !provider.enabled ||
+      !provider.installed ||
+      provider.status === "error" ||
+      provider.status === "disabled" ||
+      provider.auth.status === "unauthenticated" ||
+      !isProviderAvailable(provider)
+    ) {
+      continue;
+    }
     const providerLabel = provider.displayName?.trim() || provider.instanceId;
     for (const model of provider.models) {
+      if (!isModelSubProviderAvailable(provider, model.slug)) continue;
       results.push({
         label: `${providerLabel} · ${model.name}`,
         selection: { instanceId: provider.instanceId, model: model.slug },
@@ -57,6 +69,19 @@ function collectAvailableModels(
     }
   }
   return results;
+}
+
+function resolveModelLabel(
+  providers: ReadonlyArray<ServerProvider>,
+  selection: ModelSelection,
+): string {
+  const provider = providers.find((item) => item.instanceId === selection.instanceId);
+  if (!provider) {
+    return `${selection.instanceId} / ${selection.model}`;
+  }
+  const providerLabel = provider.displayName?.trim() || provider.instanceId;
+  const model = provider.models.find((item) => item.slug === selection.model);
+  return `${providerLabel} · ${model?.name ?? selection.model}`;
 }
 
 export function MobileProviderFallbackSection(props: {
@@ -92,12 +117,7 @@ export function MobileProviderFallbackSection(props: {
       )
     : addableModels;
 
-  const modelLabel = (selection: ModelSelection): string => {
-    const match = availableModels.find(
-      (entry) => selectionKey(entry.selection) === selectionKey(selection),
-    );
-    return match?.label ?? `${selection.instanceId} / ${selection.model}`;
-  };
+  const modelLabel = (selection: ModelSelection): string => resolveModelLabel(providers, selection);
 
   const errorClassLabel = (errorClass: ProviderFallbackErrorClass): string => {
     switch (errorClass) {

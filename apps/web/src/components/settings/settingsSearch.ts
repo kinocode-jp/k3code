@@ -390,7 +390,7 @@ const SETTINGS_SEARCH_ITEMS = [
     to: "/settings/providers",
     scope: "environment-defaults",
     searchTerms: [msg("fallback agent provider out of usage new threads")],
-    environmentOnly: true,
+    providerSettingsOnly: true,
   },
   {
     id: "default-thread-environment",
@@ -590,7 +590,7 @@ const SETTINGS_SEARCH_ITEMS = [
     title: msg("Auto-fallback on provider error"),
     to: "/settings/providers",
     scope: "environment-defaults",
-    environmentOnly: true,
+    providerSettingsOnly: true,
     searchTerms: [msg("fallback secondary provider error retry failover switch")],
   },
   {
@@ -598,7 +598,7 @@ const SETTINGS_SEARCH_ITEMS = [
     title: msg("Secondary provider chain"),
     to: "/settings/providers",
     scope: "environment-defaults",
-    environmentOnly: true,
+    providerSettingsOnly: true,
     searchTerms: [msg("fallback secondary backup model provider priority order")],
   },
   {
@@ -606,7 +606,7 @@ const SETTINGS_SEARCH_ITEMS = [
     title: msg("Fallback error triggers"),
     to: "/settings/providers",
     scope: "environment-defaults",
-    environmentOnly: true,
+    providerSettingsOnly: true,
     searchTerms: [msg("fallback usage limit provider transport error class")],
   },
   {
@@ -614,7 +614,7 @@ const SETTINGS_SEARCH_ITEMS = [
     title: msg("Max consecutive fallbacks"),
     to: "/settings/providers",
     scope: "environment-defaults",
-    environmentOnly: true,
+    providerSettingsOnly: true,
     searchTerms: [msg("fallback limit attempts retries loop guard")],
   },
   {

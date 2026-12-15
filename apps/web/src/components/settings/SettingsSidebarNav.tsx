@@ -191,9 +191,10 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
     Schema.Boolean,
   );
   const searchableItems = useAvailableSettingsSearchItems();
-  const effectiveActiveQuickPath = activeQuickPath === activePath ? activeQuickPath : null;
+  const effectiveActiveQuickPath =
+    !isCompactIconRail && activeQuickPath === activePath ? activeQuickPath : null;
   const hasActiveQuickEntry = effectiveActiveQuickPath !== null;
-  const isQuickMenuOpen = isCompactIconRail || quickMenuOpen;
+  const isQuickMenuOpen = quickMenuOpen;
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const { state: k3RelayAccount } = useK3RelayAccountState(primaryEnvironmentId);
   const hasKinocodeAccount =

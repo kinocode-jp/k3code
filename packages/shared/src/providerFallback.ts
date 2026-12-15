@@ -1,4 +1,5 @@
 import {
+  defaultInstanceIdForDriver,
   ProviderDriverKind,
   resolveProjectProviderInstanceEnabled,
   type ModelSelection,
@@ -196,19 +197,26 @@ export function collectPrioritizedFallbackCandidates(input: {
       });
     }
   } else if (input.settings !== undefined) {
+    const configuredInstances = Object.entries(input.settings.providerInstances).map(
+      ([instanceId, config]) => [instanceId as ProviderInstanceId, config.driver] as const,
+    );
+    const defaultId = defaultInstanceIdForDriver(currentDriver);
+    if (!Object.hasOwn(input.settings.providerInstances, defaultId)) {
+      configuredInstances.push([defaultId, currentDriver] as const);
+    }
     const sameDriverInstances = sortByPreferredInstance(
-      Object.entries(input.settings.providerInstances)
+      configuredInstances
         .filter(
-          ([instanceId, config]) =>
+          ([instanceId, driver]) =>
             instanceId !== input.current.instanceId &&
-            config.driver === currentDriver &&
+            driver === currentDriver &&
             resolveProjectProviderInstanceEnabled(
               input.settings!,
               input.projectId ?? null,
-              instanceId as ProviderInstanceId,
+              instanceId,
             ),
         )
-        .map(([instanceId]) => ({ instanceId: instanceId as ProviderInstanceId })),
+        .map(([instanceId]) => ({ instanceId })),
       preferredOrder,
     );
     for (const { instanceId } of sameDriverInstances) {

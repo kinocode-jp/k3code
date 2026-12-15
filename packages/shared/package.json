@@ -787,6 +787,10 @@
     "./k3GuideBot": {
       "types": "./src/k3GuideBot.ts",
       "import": "./src/k3GuideBot.ts"
+    },
+    "./providerFallback": {
+      "types": "./src/providerFallback.ts",
+      "import": "./src/providerFallback.ts"
     }
   },
   "scripts": {
