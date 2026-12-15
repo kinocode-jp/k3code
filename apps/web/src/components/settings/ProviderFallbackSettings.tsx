@@ -13,7 +13,10 @@ import {
   type ServerSettings,
 } from "@t3tools/contracts";
 import { createModelSelection, pickModelSelection } from "@t3tools/shared/model";
-import { isModelSubProviderAvailable } from "@t3tools/shared/providerFallback";
+import {
+  isProviderModelSubProviderAvailable,
+  unavailableSubProviderNames,
+} from "@t3tools/shared/providerFallback";
 import { T, useGT } from "gt-react";
 import { ArrowDownIcon, ArrowUpIcon, PlusIcon, Trash2Icon } from "lucide-react";
 
@@ -102,28 +105,45 @@ export function ProviderFallbackSettings({
   );
   const unavailableModelMessage = gt`This model is unavailable on this environment.`;
   const allModelOptions = getCustomModelOptionsByInstance(settings, providers);
-  const modelDisabledReason = (
-    instanceId: ModelSelection["instanceId"],
-    model: string,
-  ): string | null => {
-    const entry = entries.find((option) => option.instanceId === instanceId);
-    const options = allModelOptions.get(instanceId);
+  const availableSlugsByInstance = new Map<ModelSelection["instanceId"], ReadonlySet<string>>();
+  for (const entry of entries) {
     if (
-      !entry?.enabled ||
+      !entry.enabled ||
       !entry.isAvailable ||
       !entry.installed ||
       entry.status === "error" ||
       entry.status === "disabled" ||
       entry.snapshot.auth.status === "unauthenticated" ||
-      !isProviderInstancePickerReady(entry) ||
-      !isModelSubProviderAvailable(entry.snapshot, model) ||
-      (entry.driverKind === "antigravity" && model === ANTIGRAVITY_DEFAULT_MODEL) ||
-      !options?.some((option) => option.slug === model && !option.isUnavailable)
+      !isProviderInstancePickerReady(entry)
     ) {
-      return unavailableModelMessage;
+      continue;
     }
-    return null;
-  };
+    const unavailableSubs = unavailableSubProviderNames(entry.snapshot);
+    const snapshotSubProviders =
+      unavailableSubs !== null
+        ? new Map(entry.snapshot.models.map((item) => [item.slug, item.subProvider]))
+        : null;
+    const availableSlugs = new Set<string>();
+    for (const option of allModelOptions.get(entry.instanceId) ?? []) {
+      if (option.isUnavailable) continue;
+      if (entry.driverKind === "antigravity" && option.slug === ANTIGRAVITY_DEFAULT_MODEL) continue;
+      if (
+        snapshotSubProviders !== null &&
+        !isProviderModelSubProviderAvailable(unavailableSubs, {
+          subProvider: snapshotSubProviders.get(option.slug),
+        })
+      ) {
+        continue;
+      }
+      availableSlugs.add(option.slug);
+    }
+    availableSlugsByInstance.set(entry.instanceId, availableSlugs);
+  }
+  const modelDisabledReason = (
+    instanceId: ModelSelection["instanceId"],
+    model: string,
+  ): string | null =>
+    availableSlugsByInstance.get(instanceId)?.has(model) ? null : unavailableModelMessage;
 
   const chain = settings.providerFallbackChain;
   const errorClasses = settings.providerFallbackErrorClasses;

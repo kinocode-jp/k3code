@@ -907,25 +907,33 @@ export function selectManualFallbackTarget(input: {
     instanceId: ProviderInstanceId,
     model?: string,
   ): ServerProvider | null => {
+    const provider = input.providers.find((entry) => entry.instanceId === instanceId);
+    const resolvedCandidateModel =
+      provider && model !== undefined ? resolveCanonicalFallbackModelSlug(provider, model) : model;
     if (
       instanceId === input.currentInstanceId &&
       (model === undefined ||
         input.currentModel === undefined ||
         model === input.currentModel ||
-        model === resolvedCurrentModel)
+        model === resolvedCurrentModel ||
+        resolvedCandidateModel === resolvedCurrentModel)
     ) {
       return null;
     }
     if (!resolveProjectProviderInstanceEnabled(input.settings, input.projectId, instanceId)) {
       return null;
     }
-    const provider = input.providers.find((entry) => entry.instanceId === instanceId);
     if (!provider || !isFallbackProviderEligible(provider)) {
       return null;
     }
     if (model !== undefined) {
-      if (!isModelSubProviderAvailable(provider, model)) return null;
-      if (input.now !== undefined && exhaustedUsageWindow(provider, input.now, model)) return null;
+      if (!isModelSubProviderAvailable(provider, resolvedCandidateModel ?? model)) return null;
+      if (
+        input.now !== undefined &&
+        exhaustedUsageWindow(provider, input.now, resolvedCandidateModel ?? model)
+      ) {
+        return null;
+      }
     }
     return provider;
   };

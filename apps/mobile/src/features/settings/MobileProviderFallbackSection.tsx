@@ -43,6 +43,18 @@ function selectionKey(selection: Pick<ModelSelection, "instanceId" | "model">): 
   return `${selection.instanceId}\0${selection.model}`;
 }
 
+function areModelOptionsEqual(
+  left: ModelSelection["options"],
+  right: ModelSelection["options"],
+): boolean {
+  const a = left ?? [];
+  const b = right ?? [];
+  return (
+    a.length === b.length &&
+    a.every((entry, index) => entry.id === b[index]?.id && entry.value === b[index]?.value)
+  );
+}
+
 function areChainsUniform(targets: ReadonlyArray<ScopedMobileSettingsTarget>): boolean {
   const first = targets[0]?.settings.providerFallbackChain;
   if (!first) return true;
@@ -52,7 +64,9 @@ function areChainsUniform(targets: ReadonlyArray<ScopedMobileSettingsTarget>): b
       chain.length === first.length &&
       chain.every(
         (item, index) =>
-          item.instanceId === first[index]?.instanceId && item.model === first[index]?.model,
+          item.instanceId === first[index]?.instanceId &&
+          item.model === first[index]?.model &&
+          areModelOptionsEqual(item.options, first[index]?.options),
       )
     );
   });

@@ -370,6 +370,45 @@ describe("providerFallback prioritization", () => {
       },
     ]);
 
+    // 1b. Canonical alias deduplication excludes same-instance alias and preserves alias-keyed options
+    const ag2WithAlias = makeProvider({
+      instanceId: ag2Id,
+      driver: ProviderDriverKind.make("antigravity"),
+      models: [
+        {
+          slug: "gemini-4-neon",
+          name: "Gemini 4 Neon",
+          isCustom: false,
+          aliases: [ANTIGRAVITY_DEFAULT_MODEL],
+          capabilities: null,
+        },
+      ],
+    });
+    const canonicalAliasCandidates = collectPrioritizedFallbackCandidates({
+      current: {
+        instanceId: ag1Id,
+        model: "gemini-4-neon",
+        options: [{ id: "reasoningEffort", value: "low" }],
+      },
+      providers: [ag1, ag2WithAlias],
+      providerFallbackChain: [
+        { instanceId: ag1Id, model: ANTIGRAVITY_DEFAULT_MODEL },
+        {
+          instanceId: ag2Id,
+          model: ANTIGRAVITY_DEFAULT_MODEL,
+          options: [{ id: "reasoningEffort", value: "high" }],
+        },
+      ],
+      fallbackModelSelection: null,
+    });
+    expect(canonicalAliasCandidates).toEqual([
+      {
+        instanceId: ag2Id,
+        model: "gemini-4-neon",
+        options: [{ id: "reasoningEffort", value: "high" }],
+      },
+    ]);
+
     // 2. Manual fallback allows same-instance different-model when configured and forwards options
     const claude = makeProvider({
       instanceId: claudeId,

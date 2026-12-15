@@ -15,7 +15,8 @@ import {
 import {
   collectPrioritizedFallbackCandidates,
   isModelSubProviderAvailable,
-} from "@t3tools/shared/serverSettings";
+  resolveCanonicalFallbackModelSlug,
+} from "@t3tools/shared/providerFallback";
 import { exhaustedUsageWindow } from "@t3tools/shared/usageLimits";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -124,14 +125,28 @@ export function selectProviderFallbackTarget(
   });
   if (ordered.length === 0) return null;
 
+  const snapshotsById = new Map<ServerProvider["instanceId"], ServerProvider>();
+  for (const snapshot of health?.snapshots ?? []) {
+    snapshotsById.set(snapshot.instanceId, snapshot);
+  }
+  const canonicalSelectionKey = (
+    selection: Pick<ModelSelection, "instanceId" | "model">,
+  ): string => {
+    const snapshot = snapshotsById.get(selection.instanceId);
+    const model = snapshot
+      ? resolveCanonicalFallbackModelSlug(snapshot, selection.model)
+      : selection.model;
+    return selectionKey({ instanceId: selection.instanceId, model });
+  };
+
   const failedKeys = new Set<string>([
-    selectionKey(candidate.modelSelection),
-    ...candidate.recentFailedSelections.map(selectionKey),
+    canonicalSelectionKey(candidate.modelSelection),
+    ...candidate.recentFailedSelections.map(canonicalSelectionKey),
   ]);
   const seenCandidates = new Set<string>();
 
   for (const target of ordered) {
-    const key = selectionKey(target);
+    const key = canonicalSelectionKey(target);
     if (seenCandidates.has(key) || failedKeys.has(key)) continue;
     seenCandidates.add(key);
     if (

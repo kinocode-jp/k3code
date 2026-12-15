@@ -234,9 +234,19 @@ export function collectPrioritizedFallbackCandidates(input: {
     input.fallbackModelSelection !== undefined
       ? input.fallbackModelSelection
       : (input.settings?.fallbackModelSelection ?? null);
-  const currentProvider = input.providers?.find(
-    (entry) => entry.instanceId === input.current.instanceId,
-  );
+  const providersById = new Map<ProviderInstanceId, ServerProvider>();
+  for (const provider of input.providers ?? []) {
+    providersById.set(provider.instanceId, provider);
+  }
+  const canonicalKey = (selection: Pick<ModelSelection, "instanceId" | "model">): string => {
+    const provider = providersById.get(selection.instanceId);
+    const canonicalModel = provider
+      ? resolveCanonicalFallbackModelSlug(provider, selection.model)
+      : selection.model;
+    return selectionKey({ instanceId: selection.instanceId, model: canonicalModel });
+  };
+
+  const currentProvider = providersById.get(input.current.instanceId);
   const currentDriver: ProviderDriverKind =
     currentProvider?.driver ??
     input.settings?.providerInstances[input.current.instanceId]?.driver ??
@@ -252,21 +262,18 @@ export function collectPrioritizedFallbackCandidates(input: {
 
   const configuredByKey = new Map<string, ModelSelection>();
   for (const item of chain) {
-    const key = selectionKey(item);
+    const key = canonicalKey(item);
     if (!configuredByKey.has(key)) configuredByKey.set(key, item);
   }
   if (fallbackModel !== null) {
-    const key = selectionKey(fallbackModel);
+    const key = canonicalKey(fallbackModel);
     if (!configuredByKey.has(key)) configuredByKey.set(key, fallbackModel);
   }
 
   const candidates: Array<ModelSelection> = [];
-  const seen = new Set<string>([selectionKey(input.current)]);
-  if (resolvedCurrentModel !== input.current.model) {
-    seen.add(selectionKey({ instanceId: input.current.instanceId, model: resolvedCurrentModel }));
-  }
+  const seen = new Set<string>([canonicalKey(input.current)]);
   const push = (selection: ModelSelection) => {
-    const key = selectionKey(selection);
+    const key = canonicalKey(selection);
     if (seen.has(key)) return;
     seen.add(key);
     candidates.push(selection);
@@ -276,7 +283,7 @@ export function collectPrioritizedFallbackCandidates(input: {
     model: string,
     inheritCurrentOptions: boolean,
   ) => {
-    const configured = configuredByKey.get(selectionKey({ instanceId, model }));
+    const configured = configuredByKey.get(canonicalKey({ instanceId, model }));
     const options =
       configured?.options ?? (inheritCurrentOptions ? input.current.options : undefined);
     push({
