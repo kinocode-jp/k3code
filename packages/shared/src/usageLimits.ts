@@ -24,6 +24,7 @@ import { isLocalLoopbackHost, isWildcardHost } from "./hostClassification.ts";
 import {
   collectPrioritizedFallbackCandidates,
   isModelSubProviderAvailable,
+  resolveCanonicalFallbackModelSlug,
 } from "./providerFallback.ts";
 
 const MINUTE = 60_000;
@@ -110,15 +111,17 @@ export function resolveNewThreadModelSelection(input: {
 
   for (const candidate of candidates) {
     const fallback = input.providers.find((entry) => entry.instanceId === candidate.instanceId);
+    if (!fallback) continue;
+    const canonicalModel = resolveCanonicalFallbackModelSlug(fallback, candidate.model);
     if (
-      !fallback?.enabled ||
+      !fallback.enabled ||
       !fallback.installed ||
       fallback.status === "error" ||
       fallback.status === "disabled" ||
       fallback.auth.status === "unauthenticated" ||
       !isProviderAvailable(fallback) ||
-      !isModelSubProviderAvailable(fallback, candidate.model) ||
-      exhaustedUsageWindow(fallback, input.now, candidate.model) ||
+      !isModelSubProviderAvailable(fallback, canonicalModel) ||
+      exhaustedUsageWindow(fallback, input.now, canonicalModel) ||
       (input.settings &&
         !resolveProjectProviderInstanceEnabled(
           input.settings,

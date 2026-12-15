@@ -71,7 +71,8 @@ export function isModelSubProviderAvailable(
 ): boolean {
   const unavailableSubProviders = unavailableSubProviderNames(provider);
   if (unavailableSubProviders === null) return true;
-  const model = (provider.models ?? []).find((entry) => entry.slug === modelSlug);
+  const canonicalSlug = resolveCanonicalFallbackModelSlug(provider, modelSlug);
+  const model = (provider.models ?? []).find((entry) => entry.slug === canonicalSlug);
   if (!model) return true;
   return isProviderModelSubProviderAvailable(unavailableSubProviders, model);
 }

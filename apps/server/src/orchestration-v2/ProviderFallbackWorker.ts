@@ -88,6 +88,7 @@ export function isProviderTargetHealthy(input: {
   if (input.snapshots === null) return true;
   const snapshot = input.snapshots.find((entry) => entry.instanceId === input.candidate.instanceId);
   if (snapshot === undefined) return false;
+  const canonicalModel = resolveCanonicalFallbackModelSlug(snapshot, input.candidate.model);
   return (
     snapshot.enabled &&
     snapshot.installed &&
@@ -95,8 +96,8 @@ export function isProviderTargetHealthy(input: {
     snapshot.status !== "disabled" &&
     snapshot.auth.status !== "unauthenticated" &&
     isProviderAvailable(snapshot) &&
-    isModelSubProviderAvailable(snapshot, input.candidate.model) &&
-    !exhaustedUsageWindow(snapshot, input.nowMs, input.candidate.model)
+    isModelSubProviderAvailable(snapshot, canonicalModel) &&
+    !exhaustedUsageWindow(snapshot, input.nowMs, canonicalModel)
   );
 }
 
