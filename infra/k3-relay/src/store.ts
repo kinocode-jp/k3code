@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off -- the relay persists to node:sqlite and hashes the schema.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeSqlite from "node:sqlite";
@@ -549,6 +548,13 @@ export class RelayStore {
       hostId,
     );
     return Number(result.changes) > 0;
+  }
+
+  hostHasAccount(hostId: string): boolean {
+    return (
+      this.#stmt("SELECT 1 AS ok FROM account_hosts WHERE host_id = ? LIMIT 1").get(hostId) !==
+      undefined
+    );
   }
 
   // ── Push targets (spec section 13): which push token reaches a host's device. No content,

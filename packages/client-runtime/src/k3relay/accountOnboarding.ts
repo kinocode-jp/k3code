@@ -27,6 +27,7 @@ import {
   listK3RelayAccountHostRequests,
   listK3RelayAccountHosts,
   rejectK3RelayAccountHostRequest,
+  removeK3RelayAccountHost,
   startK3RelayAccountSignIn,
 } from "./account.ts";
 import { DeviceKeyStore } from "./deviceKeyStore.ts";
@@ -67,6 +68,10 @@ export class K3RelayAccountOnboarding extends Context.Service<
     readonly listHosts: (
       session: K3RelayAccountSession,
     ) => Effect.Effect<ReadonlyArray<K3RelayAccountHost>, K3RelayAccountClientError>;
+    readonly removeHost: (
+      session: K3RelayAccountSession,
+      hostId: string,
+    ) => Effect.Effect<void, K3RelayAccountClientError>;
     readonly listHostRequests: (
       session: K3RelayAccountSession,
     ) => Effect.Effect<ReadonlyArray<K3RelayAccountHostRequest>, K3RelayAccountClientError>;
@@ -140,6 +145,9 @@ export const make = Effect.gen(function* () {
     forget,
     listHosts: Effect.fn("K3RelayAccountOnboarding.listHosts")(function* (session) {
       return yield* listK3RelayAccountHosts(session);
+    }, provided),
+    removeHost: Effect.fn("K3RelayAccountOnboarding.removeHost")(function* (session, hostId) {
+      return yield* removeK3RelayAccountHost(session, hostId);
     }, provided),
     listHostRequests: Effect.fn("K3RelayAccountOnboarding.listHostRequests")(function* (session) {
       return yield* listK3RelayAccountHostRequests(session);

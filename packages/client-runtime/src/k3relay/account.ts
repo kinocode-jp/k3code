@@ -6,6 +6,8 @@ import {
   accountCodeSigningInput,
   accountRequestSigningInput,
   createAccountClaim,
+  createAccountClaimCancel,
+  createAccountClaimResume,
   decodeBase64url,
   encodeBase64url,
   hostRequestConfirmationCode,
@@ -142,6 +144,8 @@ export interface K3RelayAccountSession {
 export interface K3RelayAccountHost {
   readonly hostId: string;
   readonly hostIdentityKey: Uint8Array;
+  readonly hostName?: string | null;
+  readonly online?: boolean;
 }
 
 export interface K3RelayAccountHostRequest {
@@ -352,7 +356,7 @@ const accountCall = Effect.fn("K3RelayAccount.call")(function* (
   return reply;
 });
 
-/** The account's hosts: ids and public keys only. Host names come from each host, over E2EE. */
+/** The account's hosts, with optional ephemeral online state and host label from the relay. */
 export const listK3RelayAccountHosts = Effect.fn("K3RelayAccount.listHosts")(function* (
   session: K3RelayAccountSession,
 ) {
@@ -367,9 +371,33 @@ export const listK3RelayAccountHosts = Effect.fn("K3RelayAccount.listHosts")(fun
     const key = decodeBase64url(entry.hk, 32);
     // A listed key must hash to its id; anything else is dropped, never shown.
     if (key === null || relayHostId(key) !== entry.hostId) continue;
-    result.push({ hostId: entry.hostId, hostIdentityKey: key });
+    const rawHostName =
+      typeof entry.hostName === "string"
+        ? entry.hostName.replace(/[\u0000-\u001f\u007f]/gu, "").trim()
+        : "";
+    const hostName = rawHostName.length > 0 ? rawHostName.slice(0, 64) : null;
+    result.push({
+      hostId: entry.hostId,
+      hostIdentityKey: key,
+      ...(typeof entry.online === "boolean" ? { online: entry.online } : {}),
+      ...(entry.hostName !== undefined ? { hostName } : {}),
+    });
   }
   return result;
+});
+
+/** Removes a host from this account's list on the relay. */
+export const removeK3RelayAccountHost = Effect.fn("K3RelayAccount.removeHost")(function* (
+  session: K3RelayAccountSession,
+  hostId: string,
+) {
+  if (!isRelayId(hostId)) {
+    return yield* failure("invalid-reply", "The host id is invalid.");
+  }
+  const reply = yield* accountCall(session, "/v1/account/hosts/remove", [["hostId", hostId]]);
+  if (reply.status !== 200) {
+    return yield* failure("invalid-reply", "Could not remove the host from this account.");
+  }
 });
 
 /** Lists unattended host enrollment requests addressed to this account. */
@@ -465,7 +493,11 @@ export const rejectK3RelayAccountHostRequest = Effect.fn("K3RelayAccount.rejectH
 export const connectK3RelayAccountHost = Effect.fn("K3RelayAccount.connectHost")(function* (
   session: K3RelayAccountSession,
   host: K3RelayAccountHost,
-  input: { readonly deviceName: string; readonly approvalTimeoutMs?: number },
+  input: {
+    readonly deviceName: string;
+    readonly approvalTimeoutMs?: number;
+    readonly reconnectDelayMs?: number;
+  },
   onProgress: (progress: K3RelayPairingProgress) => Effect.Effect<void>,
 ) {
   const keys = yield* Effect.serviceOption(DeviceKeyStore);
@@ -481,11 +513,16 @@ export const connectK3RelayAccountHost = Effect.fn("K3RelayAccount.connectHost")
     .pipe(Effect.mapError(() => failure("device-key-unavailable", "Could not create a key.")));
 
   const startedAt = yield* Clock.currentTimeMillis;
+  const deadline = startedAt + (input.approvalTimeoutMs ?? PAIRING_APPROVAL_TIMEOUT_MS);
+  const reconnectBaseMs = Math.max(50, input.reconnectDelayMs ?? 1_500);
+  const reconnectMaxMs = Math.max(reconnectBaseMs, 30_000);
   let stage: (typeof ConnectDiagnostic.Type)["stage"] = "ticket";
   let transport: (typeof ConnectDiagnostic.Type)["transport"] = "other";
   let closeCode: number | undefined;
   let relayReason: K3RelayFailureReason | null = null;
   const noteSocketFailure = (error: unknown) => {
+    transport = "other";
+    closeCode = undefined;
     relayReason = findK3RelayFailureReason(error);
     if (!Socket.isSocketError(error)) return;
     switch (error.reason._tag) {
@@ -504,8 +541,37 @@ export const connectK3RelayAccountHost = Effect.fn("K3RelayAccount.connectHost")
         break;
     }
   };
-  const connected = Effect.gen(function* () {
-    const sessionKeyId = deviceIdFromPublicKey(session.signer.alg, session.signer.publicKey);
+  const sendBestEffortCancelOnSocket = (writer: Socket.Writer) =>
+    writer.write(encodePairingFrame({ type: "account-claim-cancel" })).pipe(
+      Effect.andThen(() => writer.write(new Socket.CloseEvent(1000))),
+      Effect.timeout("2 seconds"),
+      Effect.as(true),
+      Effect.orElseSucceed(() => false),
+    );
+  const sendDisconnectedCancel = Effect.scoped(
+    Effect.gen(function* () {
+      const ticket = yield* issueHostTicket;
+      const socket = yield* makeK3RelayE2eeSocket({
+        relayUrl: session.offer.relayUrl,
+        hostId: host.hostId,
+        hostIdentityKey: host.hostIdentityKey,
+        admission: { kind: "account", hostId: host.hostId, signer, ticket },
+      });
+      yield* socket.reader;
+      const writer = yield* socket.writer;
+      const info = yield* socket.sessionInfo;
+      const cancelMessage = yield* createAccountClaimCancel({
+        transcriptHash: info.transcriptHash,
+        signer,
+        name: input.deviceName,
+        ticket,
+      });
+      yield* writer.write(encodePairingFrame(cancelMessage));
+      yield* writer.write(new Socket.CloseEvent(1000));
+    }),
+  ).pipe(Effect.timeout("2 seconds"), Effect.ignore);
+  const sessionKeyId = deviceIdFromPublicKey(session.signer.alg, session.signer.publicKey);
+  const issueHostTicket = Effect.gen(function* () {
     const dsig = yield* signer
       .sign(accountBindSigningInput(host.hostId, sessionKeyId))
       .pipe(Effect.mapError(() => failure("device-key-unavailable", "The key could not sign.")));
@@ -516,65 +582,263 @@ export const connectK3RelayAccountHost = Effect.fn("K3RelayAccount.connectHost")
       ["dsig", encodeBase64url(dsig)],
     ]);
     const ticket = issued.json?.token;
+    if (issued.status === 429 || issued.status >= 500) {
+      return yield* failure("relay-unreachable", "The relay is temporarily unavailable.");
+    }
     if (issued.status !== 200 || typeof ticket !== "string") {
       return yield* failure("rejected", "The relay did not hand out a ticket for this host.");
     }
-    yield* onProgress({ phase: "connecting", relayUrl: session.offer.relayUrl });
-    stage = "handshake";
-    const socket = yield* makeK3RelayE2eeSocket({
-      relayUrl: session.offer.relayUrl,
-      hostId: host.hostId,
-      hostIdentityKey: host.hostIdentityKey,
-      admission: { kind: "account", hostId: host.hostId, signer, ticket },
-    });
-    const connectionFailure = (error: unknown) => {
-      noteSocketFailure(error);
-      return relayReason === "key-mismatch"
-        ? failure("key-mismatch", "The host answered with a different key than the account lists.")
-        : failure("host-offline", "The host is offline or not connected to the relay.");
-    };
-    const reader = yield* socket.reader.pipe(Effect.mapError(connectionFailure));
-    const writer = yield* socket.writer;
-    const info = yield* socket.sessionInfo.pipe(Effect.mapError(connectionFailure));
-    stage = "claim";
-    const created = yield* createAccountClaim({
-      transcriptHash: info.transcriptHash,
-      signer,
-      name: input.deviceName,
-      ticket,
-      relayUrl: session.offer.relayUrl,
-      hostIdentityKey: host.hostIdentityKey,
-    }).pipe(Effect.mapError((error) => failure("invalid-reply", error.detail)));
-    yield* writer.write(encodePairingFrame(created.claim)).pipe(Effect.mapError(connectionFailure));
-    // 自動承認の応答がすぐに届く場合は、照合が不要なコードを表示しない。
-    stage = "approval";
-    const prompt = yield* Effect.sleep("750 millis").pipe(
-      Effect.andThen(() =>
-        onProgress({ phase: "awaiting-approval", confirmationCode: created.confirmationCode }),
-      ),
-      Effect.forkChild,
-    );
-    const [frame] = yield* reader.pull.pipe(
-      Effect.mapError((error) => {
-        noteSocketFailure(error);
-        return failure("approval-interrupted", "The connection closed before an answer.");
+    return ticket;
+  });
+
+  const connectionFailure = (error: unknown) => {
+    noteSocketFailure(error);
+    return relayReason === "key-mismatch"
+      ? failure("key-mismatch", "The host answered with a different key than the account lists.")
+      : failure("host-offline", "The host is offline or not connected to the relay.");
+  };
+
+  const remainingMs = Effect.map(Clock.currentTimeMillis, (now) => deadline - now);
+
+  const connected = Effect.gen(function* () {
+    let promptShown = false;
+    const showPrompt = (confirmationCode: string) =>
+      Effect.suspend(() => {
+        if (promptShown) return Effect.void;
+        promptShown = true;
+        return onProgress({ phase: "awaiting-approval", confirmationCode });
+      });
+
+    const initial = yield* Effect.scoped(
+      Effect.gen(function* () {
+        const ticket = yield* issueHostTicket;
+        yield* onProgress({ phase: "connecting", relayUrl: session.offer.relayUrl });
+        stage = "handshake";
+        const socket = yield* makeK3RelayE2eeSocket({
+          relayUrl: session.offer.relayUrl,
+          hostId: host.hostId,
+          hostIdentityKey: host.hostIdentityKey,
+          admission: { kind: "account", hostId: host.hostId, signer, ticket },
+        });
+        const reader = yield* socket.reader.pipe(Effect.mapError(connectionFailure));
+        const writer = yield* socket.writer;
+        const info = yield* socket.sessionInfo.pipe(Effect.mapError(connectionFailure));
+        stage = "claim";
+        const created = yield* createAccountClaim({
+          transcriptHash: info.transcriptHash,
+          signer,
+          name: input.deviceName,
+          ticket,
+          relayUrl: session.offer.relayUrl,
+          hostIdentityKey: host.hostIdentityKey,
+        }).pipe(Effect.mapError((error) => failure("invalid-reply", error.detail)));
+        yield* writer
+          .write(encodePairingFrame(created.claim))
+          .pipe(Effect.mapError(connectionFailure));
+        // 自動承認の応答がすぐに届く場合は、照合が不要なコードを表示しない。
+        stage = "approval";
+        const prompt = yield* Effect.sleep("750 millis").pipe(
+          Effect.andThen(() => showPrompt(created.confirmationCode)),
+          Effect.forkChild,
+        );
+        const waitMs = yield* remainingMs;
+        if (waitMs <= 0) {
+          yield* Fiber.interrupt(prompt);
+          return yield* failure("timeout", "The host did not answer in time.");
+        }
+        const pulled = yield* reader.pull.pipe(
+          Effect.map(([frame]) => ({ kind: "frame" as const, frame })),
+          Effect.catch((error) => {
+            noteSocketFailure(error);
+            return Effect.succeed({ kind: "disconnected" as const });
+          }),
+          Effect.timeoutOrElse({
+            duration: waitMs,
+            orElse: () => Effect.fail(failure("timeout", "The host did not answer in time.")),
+          }),
+          Effect.onInterrupt(() =>
+            sendBestEffortCancelOnSocket(writer).pipe(
+              Effect.flatMap((sent) => (sent ? Effect.void : sendDisconnectedCancel)),
+            ),
+          ),
+          Effect.ensuring(Fiber.interrupt(prompt)),
+        );
+        return { created, pulled };
       }),
-      Effect.timeoutOrElse({
-        duration: input.approvalTimeoutMs ?? PAIRING_APPROVAL_TIMEOUT_MS,
-        orElse: () => Effect.fail(failure("timeout", "The host did not answer in time.")),
-      }),
-      Effect.ensuring(Fiber.interrupt(prompt)),
     );
+
+    const { created } = initial;
+    let rawFrame: string | Uint8Array;
+    if (initial.pulled.kind === "frame") {
+      rawFrame = initial.pulled.frame;
+    } else {
+      // 確認コード待機中にバックグラウンド等で切断されても、同じ端末鍵で再接続して承認結果を待つ。
+      yield* showPrompt(created.confirmationCode);
+      let attempt = 0;
+      let consecutiveLimitHits = 0;
+      let socketCancelSent = false;
+      const resumeLoop = Effect.gen(function* () {
+        while (true) {
+          const leftBeforeSleep = yield* remainingMs;
+          if (leftBeforeSleep <= 0) {
+            return yield* failure("timeout", "The host did not answer in time.");
+          }
+          // リレーの accountAdmissionsPerHostPerHour (20/時) を枯渇させないよう指数バックオフする。
+          const baseDelay = Math.min(reconnectMaxMs, reconnectBaseMs * 2 ** Math.min(attempt, 5));
+          const delayMs = Math.min(
+            consecutiveLimitHits > 0 ? Math.max(baseDelay, reconnectBaseMs * 8) : baseDelay,
+            leftBeforeSleep,
+          );
+          attempt += 1;
+          yield* Effect.sleep(delayMs);
+          if ((yield* remainingMs) <= 0) {
+            return yield* failure("timeout", "The host did not answer in time.");
+          }
+
+          const resumed = yield* Effect.scoped(
+            Effect.gen(function* () {
+              const ticketResult = yield* Effect.result(issueHostTicket);
+              if (ticketResult._tag === "Failure") {
+                if (
+                  ticketResult.failure.reason === "session-expired" ||
+                  ticketResult.failure.reason === "device-key-unavailable" ||
+                  ticketResult.failure.reason === "rejected"
+                ) {
+                  return yield* ticketResult.failure;
+                }
+                return { kind: "retry" as const };
+              }
+              const ticket = ticketResult.success;
+              const socket = yield* makeK3RelayE2eeSocket({
+                relayUrl: session.offer.relayUrl,
+                hostId: host.hostId,
+                hostIdentityKey: host.hostIdentityKey,
+                admission: { kind: "account", hostId: host.hostId, signer, ticket },
+              });
+              const readerResult = yield* Effect.result(
+                socket.reader.pipe(Effect.mapError(connectionFailure)),
+              );
+              if (readerResult._tag === "Failure") {
+                if (readerResult.failure.reason === "key-mismatch") {
+                  return yield* readerResult.failure;
+                }
+                // リレーが明示的に host-offline (4404) を返した場合は PC 側が落ちているため即終了する。
+                if (relayReason === "host-offline" || closeCode === 4404) {
+                  return yield* failure(
+                    "approval-interrupted",
+                    "The connection closed before an answer.",
+                  );
+                }
+                if (relayReason === "limit" || closeCode === 4429) {
+                  consecutiveLimitHits += 1;
+                  if (consecutiveLimitHits >= 3) {
+                    return yield* failure(
+                      "approval-interrupted",
+                      "The connection closed before an answer.",
+                    );
+                  }
+                }
+                return { kind: "retry" as const };
+              }
+              consecutiveLimitHits = 0;
+              const reader = readerResult.success;
+              const writer = yield* socket.writer;
+              const infoResult = yield* Effect.result(
+                socket.sessionInfo.pipe(Effect.mapError(connectionFailure)),
+              );
+              if (infoResult._tag === "Failure") {
+                if (infoResult.failure.reason === "key-mismatch") {
+                  return yield* infoResult.failure;
+                }
+                if (relayReason === "host-offline" || closeCode === 4404) {
+                  return yield* failure(
+                    "approval-interrupted",
+                    "The connection closed before an answer.",
+                  );
+                }
+                return { kind: "retry" as const };
+              }
+              const resumeMessage = yield* createAccountClaimResume({
+                transcriptHash: infoResult.success.transcriptHash,
+                signer,
+                name: input.deviceName,
+                ticket,
+              }).pipe(Effect.mapError((error) => failure("invalid-reply", error.detail)));
+              const writeResult = yield* Effect.result(
+                writer
+                  .write(encodePairingFrame(resumeMessage))
+                  .pipe(Effect.mapError(connectionFailure)),
+              );
+              if (writeResult._tag === "Failure") {
+                return { kind: "retry" as const };
+              }
+              attempt = 0;
+              const waitMs = yield* remainingMs;
+              if (waitMs <= 0) {
+                return yield* failure("timeout", "The host did not answer in time.");
+              }
+              return yield* reader.pull.pipe(
+                Effect.map(([frame]) => ({ kind: "frame" as const, frame })),
+                Effect.catch((error) => {
+                  noteSocketFailure(error);
+                  return Effect.succeed({ kind: "retry" as const });
+                }),
+                Effect.timeoutOrElse({
+                  duration: waitMs,
+                  orElse: () => Effect.fail(failure("timeout", "The host did not answer in time.")),
+                }),
+                Effect.onInterrupt(() =>
+                  sendBestEffortCancelOnSocket(writer).pipe(
+                    Effect.tap((sent) =>
+                      Effect.sync(() => {
+                        socketCancelSent = sent;
+                      }),
+                    ),
+                    Effect.asVoid,
+                  ),
+                ),
+              );
+            }),
+          );
+          if (resumed.kind === "frame") {
+            const decoded = decodePairingFrame(resumed.frame);
+            if (
+              isRecord(decoded) &&
+              decoded.type === "pairing-rejected" &&
+              decoded.reason === "invalid-claim"
+            ) {
+              return yield* failure(
+                "approval-interrupted",
+                "The connection closed before an answer.",
+              );
+            }
+            if (
+              isRecord(decoded) &&
+              decoded.type === "pairing-rejected" &&
+              decoded.reason === "expired"
+            ) {
+              return yield* failure("timeout", "The host did not answer in time.");
+            }
+            return resumed.frame;
+          }
+        }
+      }).pipe(Effect.onInterrupt(() => (socketCancelSent ? Effect.void : sendDisconnectedCancel)));
+      rawFrame = yield* resumeLoop;
+    }
+
     stage = "reply";
-    const reply = receivePairingReply(
-      created.state,
-      decodePairingFrame(frame),
-      yield* Clock.currentTimeMillis,
-    );
+    const decoded = decodePairingFrame(rawFrame);
+    const reply = receivePairingReply(created.state, decoded, yield* Clock.currentTimeMillis);
     if (reply.phase === "failed") {
       return yield* failure(
-        reply.reason === "invalid-reply" ? "invalid-reply" : "rejected",
-        "The host did not let this device in.",
+        reply.reason === "invalid-reply"
+          ? "invalid-reply"
+          : reply.reason === "expired"
+            ? "timeout"
+            : "rejected",
+        reply.reason === "expired"
+          ? "The host did not answer in time."
+          : "The host did not let this device in.",
       );
     }
     if (reply.phase !== "paired") {
@@ -589,7 +853,6 @@ export const connectK3RelayAccountHost = Effect.fn("K3RelayAccount.connectHost")
   });
 
   return yield* connected.pipe(
-    Effect.scoped,
     Effect.provide(layerE2eeCrypto),
     Effect.catch((error) =>
       Effect.gen(function* () {

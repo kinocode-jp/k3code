@@ -1,5 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off -- a standalone Node script: it reads the relay schema and writes Markdown.
-// @effect-diagnostics globalConsole:off
 /**
  * Writes `docs/DATA.md` from the schema in `src/store.ts` (spec section 15, item 4).
  * Run with `--check` to fail when the file is stale. Needs Node 22.18+ and `node:sqlite`.
@@ -177,7 +175,10 @@ const NEVER_STORED: readonly (readonly [string, string])[] = [
     "通知（P4）は、ホストが端末の通知用の鍵 `Nk` に暗号化したもので、リレーは開けません。リレーは暗号文を APNs / FCM に渡すだけで、DB にもログにも書きません（docs/NOTIFICATIONS.md）。",
   ],
   ["端末名", "grant には名前の欄がなく、名前の付いた grant は受け取りません。"],
-  ["ホスト名", "ホストは、公開鍵のハッシュ（hostId）としてだけ見えます。"],
+  [
+    "ホスト名",
+    "DB やログには保存しません。アカウント連携中のホストがオンラインの間だけ、一覧表示用のホスト名をリレーのメモリに一時保持し、切断やサインアウトで破棄します。",
+  ],
   ["プロジェクト名、スレッド名", "これらは E2E の中にだけ存在し、リレーには届きません。"],
   [
     "メールアドレス、氏名、アバター、ログイン名",
@@ -197,6 +198,7 @@ const IN_MEMORY_ONLY: readonly string[] = [
   "サインインの途中の状態（`state`、PKCE、nonce。10 分）と、一回限りの K3 のコード（1 分）",
   "アカウントのトークン（署名つきで、リレーは保存しない。1 時間）",
   "IP ごとの接続や登録の回数（上限の判断のため。再起動で消えます）",
+  "アカウント連携中のオンラインホストの表示名（control 接続の間だけメモリに保持し、切断で破棄）",
   "無人ホスト参加申請の表示用ヒント（任意のホスト名・OS・arch・版。SQLite やログには書かず、期限後に破棄）",
   "指標（接続数、帯域、切断の理由の内訳など）",
 ];

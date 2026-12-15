@@ -12,10 +12,14 @@ import { identityPublicKeyFromSeed } from "../socketE2eeV1.ts";
 import {
   accountKeyProofMessage,
   createAccountClaim,
+  createAccountClaimCancel,
+  createAccountClaimResume,
   decideAccountApproval,
   pkceChallenge,
   readAccountSessionToken,
   submitAccountClaim,
+  verifyAccountClaimCancel,
+  verifyAccountClaimResume,
   verifyAccountHostTicket,
 } from "./account.ts";
 import { defaultApprovalPolicy, disableApproval, openAddDeviceWindow } from "./approval.ts";
@@ -280,6 +284,77 @@ describe("account claims", () => {
         NOW,
       );
       assert.deepStrictEqual(reply, { phase: "failed", reason: "rejected" });
+    }),
+  );
+
+  it.effect("domain-separates account claim, resume, and cancel signatures", () =>
+    Effect.gen(function* () {
+      const device = signer("ed25519", 6);
+      const deviceId = relayDeviceId(device.alg, device.publicKey);
+      const ticket = ticketFor(device);
+      const resume = yield* createAccountClaimResume({
+        transcriptHash: th,
+        signer: device,
+        name: "Kino's Pixel",
+        ticket,
+      });
+      const cancel = yield* createAccountClaimCancel({
+        transcriptHash: th,
+        signer: device,
+        name: "Kino's Pixel",
+        ticket,
+      });
+
+      const resumeVerified = verifyAccountClaimResume({
+        transcriptHash: th,
+        message: resume,
+        now: NOW,
+        hostIdentityKey: hk,
+        binding,
+      });
+      assert.isTrue(resumeVerified.ok);
+      if (resumeVerified.ok) {
+        assert.strictEqual(resumeVerified.deviceId, deviceId);
+      }
+
+      const cancelVerified = verifyAccountClaimCancel({
+        transcriptHash: th,
+        message: cancel,
+        now: NOW,
+        hostIdentityKey: hk,
+        binding,
+      });
+      assert.isTrue(cancelVerified.ok);
+
+      // A resume proof must not verify as cancel or claim (and vice versa).
+      assert.isFalse(
+        verifyAccountClaimCancel({
+          transcriptHash: th,
+          message: { ...resume, type: "account-claim-cancel" },
+          now: NOW,
+          hostIdentityKey: hk,
+          binding,
+        }).ok,
+      );
+      assert.isFalse(
+        verifyAccountClaimResume({
+          transcriptHash: th,
+          message: { ...cancel, type: "account-claim-resume" },
+          now: NOW,
+          hostIdentityKey: hk,
+          binding,
+        }).ok,
+      );
+      assert.strictEqual(submit({ ...resume, type: "account-claim" }).outcome.kind, "rejected");
+      assert.isFalse(
+        verifyAccountClaimResume({
+          transcriptHash: thOther,
+          message: resume,
+          now: NOW,
+          hostIdentityKey: hk,
+          binding,
+        }).ok,
+      );
     }),
   );
 });

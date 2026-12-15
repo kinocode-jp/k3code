@@ -28,11 +28,16 @@ import { m } from "~/i18n/messages";
 import {
   type WebK3RelayAccountEvent,
   type WebK3RelayAccountScreen,
+  abortK3RelayConnect,
+  clearK3RelayConnectAbort,
   dispatchK3RelayAccount,
+  isCurrentK3RelayConnectAbort,
   k3relayAccountScreenAtom,
   k3relayHostRequestsAtom,
+  k3relayRemovingHostIdAtom,
   listenForK3RelayAccountCallbacks,
   pendingK3RelayAccountCallbackAtom,
+  registerK3RelayConnectAbort,
 } from "~/k3relay/accountSignIn";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { Alert, AlertDescription } from "../ui/alert";
@@ -53,6 +58,12 @@ function providerName(provider: AccountProvider, gt: ReturnType<typeof useGT>): 
 /** Host ids are long; the start is enough to tell a few machines apart until the host names itself. */
 const shortHostId = (hostId: string) => hostId.slice(0, 10);
 
+const hostSortRank = (host: K3RelayAccountHost) =>
+  host.online === true ? 0 : host.online === false ? 2 : 1;
+
+const sortAccountHosts = (hosts: ReadonlyArray<K3RelayAccountHost>) =>
+  hosts.toSorted((left, right) => hostSortRank(left) - hostSortRank(right));
+
 export interface K3RelayAccountPanelActions {
   readonly changeRelayUrl: (relayUrl: string) => void;
   readonly retryOffer: () => void;
@@ -61,6 +72,8 @@ export interface K3RelayAccountPanelActions {
   readonly signOut: () => void;
   readonly refreshHosts: () => void;
   readonly connect: (host: K3RelayAccountHost) => void;
+  readonly cancelConnect?: () => void;
+  readonly removeHost?: (hostId: string) => void;
   readonly approveHostRequest?: (requestId: string, hk: string) => void;
   readonly rejectHostRequest?: (requestId: string) => void;
 }
@@ -71,9 +84,11 @@ export function K3RelayAccountView({
   canReturn,
   deviceName,
   savedHostIds,
+  savedHostLabels,
   browserFailed = false,
   hostRequests = [],
   decidingRequestId = null,
+  removingHostId = null,
   onDeviceNameChange,
   actions,
 }: {
@@ -83,14 +98,17 @@ export function K3RelayAccountView({
   readonly browserFailed?: boolean;
   readonly deviceName: string;
   readonly savedHostIds: ReadonlySet<string>;
+  readonly savedHostLabels?: ReadonlyMap<string, string> | undefined;
   readonly hostRequests?: ReadonlyArray<K3RelayAccountHostRequest>;
   readonly decidingRequestId?: string | null;
+  readonly removingHostId?: string | null;
   readonly onDeviceNameChange: (name: string) => void;
   readonly actions: K3RelayAccountPanelActions;
 }) {
   const gt = useGT();
   const resolve = useMessages();
   const [relayDraft, setRelayDraft] = useState<string | null>(null);
+  const [confirmRemoveHostId, setConfirmRemoveHostId] = useState<string | null>(null);
   const { copyToClipboard, isCopied } = useCopyToClipboard();
   const errorText = (error: K3RelayAccountScreenError) =>
     k3relayAccountScreenErrorText(error, resolve);
@@ -283,8 +301,11 @@ export function K3RelayAccountView({
             <Button
               size="xs"
               variant="outline"
-              disabled={state.connecting !== null}
-              onClick={actions.signOut}
+              disabled={state.connecting !== null || removingHostId !== null}
+              onClick={() => {
+                setConfirmRemoveHostId(null);
+                actions.signOut();
+              }}
             >
               <T>Sign out</T>
             </Button>
@@ -360,6 +381,19 @@ export function K3RelayAccountView({
                 <Spinner className="size-3" />
                 <T>Waiting for the host to approve…</T>
               </p>
+              <p className="text-2xs leading-relaxed text-muted-foreground">
+                <T>
+                  You can switch windows or apps to approve on the host; this connection will resume
+                  automatically.
+                </T>
+              </p>
+              {actions.cancelConnect ? (
+                <div className="pt-1">
+                  <Button size="xs" variant="ghost" onClick={actions.cancelConnect}>
+                    <T>Cancel</T>
+                  </Button>
+                </div>
+              ) : null}
             </div>
           ) : (
             <>
@@ -386,8 +420,15 @@ export function K3RelayAccountView({
                   <Button
                     size="micro"
                     variant="ghost"
-                    disabled={state.hosts.status === "loading" || state.connecting !== null}
-                    onClick={actions.refreshHosts}
+                    disabled={
+                      state.hosts.status === "loading" ||
+                      state.connecting !== null ||
+                      removingHostId !== null
+                    }
+                    onClick={() => {
+                      setConfirmRemoveHostId(null);
+                      actions.refreshHosts();
+                    }}
                   >
                     <T>Refresh</T>
                   </Button>
@@ -411,45 +452,123 @@ export function K3RelayAccountView({
                   </p>
                 ) : (
                   <ul className="divide-y divide-border/60 rounded-md border border-border/60">
-                    {state.hosts.hosts.map((host) => {
+                    {sortAccountHosts(state.hosts.hosts).map((host) => {
                       const saved = savedHostIds.has(host.hostId);
                       const connecting = state.connecting?.hostId === host.hostId;
+                      const removing = removingHostId === host.hostId;
+                      const removingAny = removingHostId !== null;
+                      const confirmingRemove =
+                        state.connecting === null &&
+                        !removingAny &&
+                        confirmRemoveHostId === host.hostId;
+                      const label = savedHostLabels?.get(host.hostId) ?? host.hostName ?? null;
                       return (
                         <li
                           key={host.hostId}
                           className="flex items-center justify-between gap-3 px-3 py-2"
                         >
-                          <span className="min-w-0 truncate text-sm text-foreground">
-                            <T>
-                              Host{" "}
-                              <span className="font-mono">
-                                <Var>{shortHostId(host.hostId)}</Var>
-                              </span>
-                            </T>
-                          </span>
-                          <Button
-                            size="xs"
-                            variant="outline"
-                            disabled={
-                              saved || state.connecting !== null || deviceName.trim() === ""
-                            }
-                            onClick={() => actions.connect(host)}
-                          >
-                            {saved
-                              ? gt({ context: "an environment already on this device" })`Added`
-                              : connecting
-                                ? state.connecting?.step === "redeeming"
-                                  ? gt`Signing in…`
-                                  : gt`Connecting…`
-                                : gt({ context: "verb, connects to a host" })`Connect`}
-                          </Button>
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate text-sm font-medium text-foreground">
+                              {label ?? (
+                                <T>
+                                  Host{" "}
+                                  <span className="font-mono">
+                                    <Var>{shortHostId(host.hostId)}</Var>
+                                  </span>
+                                </T>
+                              )}
+                            </p>
+                            <p className="flex flex-wrap items-center gap-2 text-2xs text-muted-foreground">
+                              {label !== null ? (
+                                <span className="font-mono">{shortHostId(host.hostId)}</span>
+                              ) : null}
+                              {host.online === true ? (
+                                <span className="text-success-foreground">
+                                  {gt({ context: "host connection status" })`Online`}
+                                </span>
+                              ) : host.online === false ? (
+                                <span>{gt({ context: "host connection status" })`Offline`}</span>
+                              ) : null}
+                            </p>
+                          </div>
+                          <div className="flex shrink-0 items-center gap-1.5">
+                            {confirmingRemove ? (
+                              <>
+                                <Button
+                                  size="xs"
+                                  variant="ghost"
+                                  disabled={removingAny || state.connecting !== null}
+                                  onClick={() => setConfirmRemoveHostId(null)}
+                                >
+                                  <T>Cancel</T>
+                                </Button>
+                                <Button
+                                  size="xs"
+                                  variant="destructive"
+                                  disabled={removingAny || state.connecting !== null}
+                                  onClick={() => {
+                                    setConfirmRemoveHostId(null);
+                                    actions.removeHost?.(host.hostId);
+                                  }}
+                                >
+                                  {gt({
+                                    context: "verb, confirms removing a host from the account",
+                                  })`Remove`}
+                                </Button>
+                              </>
+                            ) : (
+                              <>
+                                <Button
+                                  size="xs"
+                                  variant="outline"
+                                  disabled={
+                                    saved ||
+                                    removingAny ||
+                                    state.connecting !== null ||
+                                    deviceName.trim() === ""
+                                  }
+                                  onClick={() => {
+                                    setConfirmRemoveHostId(null);
+                                    actions.connect(host);
+                                  }}
+                                >
+                                  {saved
+                                    ? gt({
+                                        context: "an environment already on this device",
+                                      })`Added`
+                                    : connecting
+                                      ? state.connecting?.step === "redeeming"
+                                        ? gt`Signing in…`
+                                        : gt`Connecting…`
+                                      : gt({ context: "verb, connects to a host" })`Connect`}
+                                </Button>
+                                {actions.removeHost ? (
+                                  <Button
+                                    size="xs"
+                                    variant="ghost"
+                                    disabled={removingAny || state.connecting !== null}
+                                    onClick={() => setConfirmRemoveHostId(host.hostId)}
+                                  >
+                                    {removing
+                                      ? gt`Removing…`
+                                      : gt({
+                                          context: "verb, removes a host from the account",
+                                        })`Remove`}
+                                  </Button>
+                                ) : null}
+                              </>
+                            )}
+                          </div>
                         </li>
                       );
                     })}
                   </ul>
                 )}
                 <p className="text-2xs text-muted-foreground">
-                  <T>The host shows its name once you connect. The relay does not know it.</T>
+                  <T>
+                    Offline or older hosts are shown by their ID. Remove stale hosts you no longer
+                    use.
+                  </T>
                 </p>
               </div>
             </>
@@ -516,10 +635,12 @@ const isSessionExpired = (error: K3RelayAccountScreenError) =>
 export function K3RelayAccountPanel({
   defaultDeviceName,
   savedHostIds,
+  savedHostLabels,
   onConnected,
 }: {
   readonly defaultDeviceName: string;
   readonly savedHostIds: ReadonlySet<string>;
+  readonly savedHostLabels?: ReadonlyMap<string, string> | undefined;
   readonly onConnected: (environmentId: EnvironmentId) => void;
 }) {
   const registry = useContext(RegistryContext);
@@ -528,12 +649,14 @@ export function K3RelayAccountPanel({
   const [deviceName, setDeviceName] = useState(defaultDeviceName);
   const hostRequests = useAtomValue(k3relayHostRequestsAtom);
   const [decidingRequestId, setDecidingRequestId] = useState<string | null>(null);
+  const removingHostId = useAtomValue(k3relayRemovingHostIdAtom);
   const redeemingRef = useRef(false);
   const offer = useAtomCommand(k3relayAccount.offer, { reportFailure: false });
   const startSignIn = useAtomCommand(k3relayAccount.startSignIn, { reportFailure: false });
   const completeSignIn = useAtomCommand(k3relayAccount.completeSignIn, { reportFailure: false });
   const forget = useAtomCommand(k3relayAccount.forget, { reportFailure: false });
   const listHosts = useAtomCommand(k3relayAccount.listHosts, { reportFailure: false });
+  const removeHostCmd = useAtomCommand(k3relayAccount.removeHost, { reportFailure: false });
   const listHostRequests = useAtomCommand(k3relayAccount.listHostRequests, {
     reportFailure: false,
   });
@@ -583,6 +706,7 @@ export function K3RelayAccountPanel({
     if (
       current.kind !== "signed-in" ||
       current.connecting ||
+      registry.get(k3relayRemovingHostIdAtom) !== null ||
       refreshInFlight.current.has(current.session.keyId)
     )
       return;
@@ -596,7 +720,13 @@ export function K3RelayAccountPanel({
       refreshInFlight.current.delete(session.keyId);
     });
     const latest = registry.get(k3relayAccountScreenAtom);
-    if (latest.kind !== "signed-in" || latest.session !== session || latest.connecting) return;
+    if (
+      latest.kind !== "signed-in" ||
+      latest.session !== session ||
+      latest.connecting ||
+      registry.get(k3relayRemovingHostIdAtom) !== null
+    )
+      return;
     if (result._tag === "Success") {
       if (reqResult._tag === "Success") {
         registry.set(k3relayHostRequestsAtom, reqResult.value);
@@ -687,16 +817,74 @@ export function K3RelayAccountPanel({
     dispatch({ type: "signed-out" });
   };
 
-  const connect = async (host: K3RelayAccountHost) => {
-    if (state.kind !== "signed-in") return;
-    const session = state.session;
-    dispatch({ type: "connect-requested", hostId: host.hostId });
-    const result = await connectHost({
-      session,
-      host,
-      deviceName: deviceName.trim(),
-      onProgress: (progress) => dispatch({ type: "connect-progress", progress }),
+  const removeHost = async (hostId: string) => {
+    const current = registry.get(k3relayAccountScreenAtom);
+    if (
+      current.kind !== "signed-in" ||
+      current.connecting !== null ||
+      registry.get(k3relayRemovingHostIdAtom) !== null
+    ) {
+      return;
+    }
+    const session = current.session;
+    registry.set(k3relayRemovingHostIdAtom, hostId);
+    const result = await removeHostCmd({ session, hostId }).finally(() => {
+      if (registry.get(k3relayRemovingHostIdAtom) === hostId) {
+        registry.set(k3relayRemovingHostIdAtom, null);
+      }
     });
+    const latest = registry.get(k3relayAccountScreenAtom);
+    if (latest.kind !== "signed-in" || latest.session !== session || latest.connecting !== null) {
+      return;
+    }
+    if (result._tag === "Success") {
+      dispatch({ type: "host-removed", hostId });
+      return;
+    }
+    const error = screenError(result);
+    if (isSessionExpired(error)) void forget({ keyId: session.keyId });
+    dispatch({ type: "host-remove-failed", error });
+  };
+
+  const cancelConnect = () => {
+    abortK3RelayConnect(registry);
+  };
+
+  const connect = async (host: K3RelayAccountHost) => {
+    const current = registry.get(k3relayAccountScreenAtom);
+    if (
+      current.kind !== "signed-in" ||
+      current.connecting !== null ||
+      registry.get(k3relayRemovingHostIdAtom) !== null
+    ) {
+      return;
+    }
+    const session = current.session;
+    const controller = new AbortController();
+    const isStillCurrent = () => {
+      const latest = registry.get(k3relayAccountScreenAtom);
+      return (
+        latest.kind === "signed-in" &&
+        latest.session === session &&
+        isCurrentK3RelayConnectAbort(registry, controller)
+      );
+    };
+    registerK3RelayConnectAbort(registry, controller);
+    dispatch({ type: "connect-requested", hostId: host.hostId });
+    const result = await connectHost(
+      {
+        session,
+        host,
+        deviceName: deviceName.trim(),
+        onProgress: (progress) => {
+          if (isStillCurrent()) dispatch({ type: "connect-progress", progress });
+        },
+      },
+      { signal: controller.signal },
+    );
+    const stillCurrent = isStillCurrent();
+    clearK3RelayConnectAbort(registry, controller);
+    if (!stillCurrent) return;
     if (result._tag === "Success") {
       dispatch({ type: "connect-ended", error: null });
       onConnected(result.value);
@@ -778,8 +966,10 @@ export function K3RelayAccountPanel({
       browserFailed={browserFailed}
       deviceName={deviceName}
       savedHostIds={savedHostIds}
+      savedHostLabels={savedHostLabels}
       hostRequests={hostRequests}
       decidingRequestId={decidingRequestId}
+      removingHostId={removingHostId}
       onDeviceNameChange={setDeviceName}
       actions={{
         changeRelayUrl: (relayUrl) => dispatch({ type: "relay-url-changed", relayUrl }),
@@ -791,6 +981,8 @@ export function K3RelayAccountPanel({
         signOut,
         refreshHosts: () => void loadHosts(),
         connect: (host) => void connect(host),
+        cancelConnect,
+        removeHost: (hostId) => void removeHost(hostId),
         approveHostRequest: (requestId, hk) => void approveHostRequest(requestId, hk),
         rejectHostRequest: (requestId) => void rejectHostRequest(requestId),
       }}

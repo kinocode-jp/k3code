@@ -49,6 +49,8 @@ const LABEL_REQUEST = "k3relay-v1/account-request";
 const LABEL_BIND = "k3relay-v1/account-bind";
 const LABEL_CLIENT = "k3relay-v1/account-client";
 const LABEL_CLAIM_KEY_PROOF = "k3code-e2ee-v2/account-claim";
+const LABEL_CLAIM_RESUME_KEY_PROOF = "k3code-e2ee-v2/account-claim-resume";
+const LABEL_CLAIM_CANCEL_KEY_PROOF = "k3code-e2ee-v2/account-claim-cancel";
 const LABEL_HOST_REQUEST_CODE = "k3relay-v1/host-request-code";
 const LABEL_HOST_REQUEST = "k3relay-v1/host-request";
 const TICKET_FUTURE_SKEW_MS = 5 * 60_000;
@@ -287,12 +289,52 @@ export interface AccountClaimMessage {
   readonly ticket: string;
 }
 
+export interface AccountClaimResumeMessage {
+  readonly type: "account-claim-resume";
+  readonly alg: E2eeDeviceAlgorithm;
+  readonly dk: string;
+  readonly name: string;
+  readonly keyProof: string;
+  readonly ticket: string;
+}
+
+export interface AccountClaimCancelMessage {
+  readonly type: "account-claim-cancel";
+  readonly alg: E2eeDeviceAlgorithm;
+  readonly dk: string;
+  readonly name: string;
+  readonly keyProof: string;
+  readonly ticket: string;
+}
+
+export const isAccountClaimResumeMessage = (value: unknown): boolean =>
+  typeof value === "object" &&
+  value !== null &&
+  !Array.isArray(value) &&
+  (value as { readonly type?: unknown }).type === "account-claim-resume";
+
+export const isAccountClaimCancelMessage = (value: unknown): boolean =>
+  typeof value === "object" &&
+  value !== null &&
+  !Array.isArray(value) &&
+  (value as { readonly type?: unknown }).type === "account-claim-cancel";
+
+const keyProofLabelFor = (
+  type: "account-claim" | "account-claim-resume" | "account-claim-cancel",
+): string =>
+  type === "account-claim-resume"
+    ? LABEL_CLAIM_RESUME_KEY_PROOF
+    : type === "account-claim-cancel"
+      ? LABEL_CLAIM_CANCEL_KEY_PROOF
+      : LABEL_CLAIM_KEY_PROOF;
+
 /** `sign_Dk(lp(label) ‖ lp(th) ‖ lp(alg) ‖ lp(Dk))`: proves `Dk` in this very handshake. */
 export const accountKeyProofMessage = (
   transcriptHash: Uint8Array,
   alg: E2eeDeviceAlgorithm,
   devicePublicKey: Uint8Array,
-): Uint8Array => labeledMessage(LABEL_CLAIM_KEY_PROOF, transcriptHash, utf8(alg), devicePublicKey);
+  type: "account-claim" | "account-claim-resume" | "account-claim-cancel" = "account-claim",
+): Uint8Array => labeledMessage(keyProofLabelFor(type), transcriptHash, utf8(alg), devicePublicKey);
 
 export interface HostAccountBinding {
   readonly issuer: string;
@@ -342,8 +384,11 @@ export type AccountClaimOutcome =
     }
   | { readonly kind: "rejected"; readonly reason: AccountClaimRejectReason };
 
-const parseClaim = (value: unknown) => {
-  if (!hasExactKeys(value, CLAIM_KEYS) || value.type !== "account-claim") return null;
+const parseClaim = (
+  value: unknown,
+  expectedType: "account-claim" | "account-claim-resume" | "account-claim-cancel" = "account-claim",
+) => {
+  if (!hasExactKeys(value, CLAIM_KEYS) || value.type !== expectedType) return null;
   const { alg, dk, name, keyProof, ticket } = value;
   if (typeof alg !== "string" || !isDeviceAlgorithm(alg) || !isValidDeviceName(name)) return null;
   if (typeof ticket !== "string" || ticket.length > MAX_TICKET_CHARS) return null;
@@ -354,6 +399,82 @@ const parseClaim = (value: unknown) => {
   }
   return { alg, publicKey, name, proof, ticket };
 };
+
+export type AccountClaimResumeOutcome =
+  | {
+      readonly ok: true;
+      readonly deviceId: string;
+      readonly alg: E2eeDeviceAlgorithm;
+      readonly publicKey: Uint8Array;
+      readonly name: string;
+    }
+  | { readonly ok: false; readonly reason: AccountClaimRejectReason };
+
+const verifySignedAccountMessage = (
+  expectedType: "account-claim-resume" | "account-claim-cancel",
+  input: {
+    readonly transcriptHash: Uint8Array;
+    readonly message: unknown;
+    readonly now: number;
+    readonly hostIdentityKey: Uint8Array;
+    readonly binding: HostAccountBinding | null;
+  },
+): AccountClaimResumeOutcome => {
+  if (input.binding === null) return { ok: false, reason: "not-on-account" };
+  if (input.transcriptHash.length !== 32) return { ok: false, reason: "invalid-claim" };
+  const claim = parseClaim(input.message, expectedType);
+  if (claim === null) return { ok: false, reason: "invalid-claim" };
+  if (
+    !verifyDeviceSignature(
+      claim.alg,
+      claim.publicKey,
+      accountKeyProofMessage(input.transcriptHash, claim.alg, claim.publicKey, expectedType),
+      claim.proof,
+    )
+  ) {
+    return { ok: false, reason: "invalid-claim" };
+  }
+  const deviceId = relayDeviceId(claim.alg, claim.publicKey);
+  const verdict = verifyAccountHostTicket(claim.ticket, {
+    accountKey: input.binding.accountKey,
+    issuer: input.binding.issuer,
+    hostId: relayHostId(input.hostIdentityKey),
+    accountId: input.binding.accountId,
+    deviceId,
+    now: input.now,
+  });
+  if (!verdict.ok) {
+    return { ok: false, reason: verdict.reason === "account" ? "not-on-account" : "invalid-claim" };
+  }
+  return {
+    ok: true,
+    deviceId,
+    alg: claim.alg,
+    publicKey: claim.publicKey,
+    name: claim.name,
+  };
+};
+
+/**
+ * Verifies a reconnecting device's `account-claim-resume` message inside a fresh E2EE handshake.
+ * The caller matches `deviceId` against an already-pending approval or a recently completed reply.
+ */
+export const verifyAccountClaimResume = (input: {
+  readonly transcriptHash: Uint8Array;
+  readonly message: unknown;
+  readonly now: number;
+  readonly hostIdentityKey: Uint8Array;
+  readonly binding: HostAccountBinding | null;
+}): AccountClaimResumeOutcome => verifySignedAccountMessage("account-claim-resume", input);
+
+/** Verifies a signed `account-claim-cancel` sent over a fresh E2EE handshake while disconnected. */
+export const verifyAccountClaimCancel = (input: {
+  readonly transcriptHash: Uint8Array;
+  readonly message: unknown;
+  readonly now: number;
+  readonly hostIdentityKey: Uint8Array;
+  readonly binding: HostAccountBinding | null;
+}): AccountClaimResumeOutcome => verifySignedAccountMessage("account-claim-cancel", input);
 
 /**
  * Checks a claim that arrived in an anonymous E2EE session opened through `?account=1`. The
@@ -386,7 +507,7 @@ export const submitAccountClaim = (
     !verifyDeviceSignature(
       claim.alg,
       claim.publicKey,
-      accountKeyProofMessage(input.transcriptHash, claim.alg, claim.publicKey),
+      accountKeyProofMessage(input.transcriptHash, claim.alg, claim.publicKey, "account-claim"),
       claim.proof,
     )
   ) {
@@ -437,7 +558,10 @@ export const createAccountClaim = Effect.fn("relay.createAccountClaim")(function
   const { alg, publicKey } = input.signer;
   const keyProof = yield* input.signer
     .sign(accountKeyProofMessage(input.transcriptHash, alg, publicKey))
-    .pipe(Effect.mapError(() => new PairingError({ detail: "The device key could not sign." })));
+    .pipe(
+      Effect.tapError((cause) => Effect.logDebug("Account claim key proof failed", { cause })),
+      Effect.mapError(() => new PairingError({ detail: "The device key could not sign." })),
+    );
   const claim: AccountClaimMessage = {
     type: "account-claim",
     alg,
@@ -458,3 +582,65 @@ export const createAccountClaim = Effect.fn("relay.createAccountClaim")(function
   };
   return { state, claim, confirmationCode: code };
 });
+
+/** Signs a resume message for an in-flight account approval after the socket dropped (e.g. backgrounding). */
+export const createAccountClaimResume = Effect.fn("relay.createAccountClaimResume")(
+  function* (input: {
+    readonly transcriptHash: Uint8Array;
+    readonly signer: E2eeDeviceSigner;
+    readonly name: string;
+    readonly ticket: string;
+  }) {
+    if (input.transcriptHash.length !== 32 || !isValidDeviceName(input.name)) {
+      return yield* new PairingError({ detail: "The account claim is malformed." });
+    }
+    const { alg, publicKey } = input.signer;
+    const keyProof = yield* input.signer
+      .sign(accountKeyProofMessage(input.transcriptHash, alg, publicKey, "account-claim-resume"))
+      .pipe(
+        Effect.tapError((cause) =>
+          Effect.logDebug("Account claim resume key proof failed", { cause }),
+        ),
+        Effect.mapError(() => new PairingError({ detail: "The device key could not sign." })),
+      );
+    return {
+      type: "account-claim-resume",
+      alg,
+      dk: encodeBase64url(publicKey),
+      name: input.name,
+      keyProof: encodeBase64url(keyProof),
+      ticket: input.ticket,
+    } satisfies AccountClaimResumeMessage;
+  },
+);
+
+/** Signs a cancel message for an in-flight account approval when cancelling while disconnected. */
+export const createAccountClaimCancel = Effect.fn("relay.createAccountClaimCancel")(
+  function* (input: {
+    readonly transcriptHash: Uint8Array;
+    readonly signer: E2eeDeviceSigner;
+    readonly name: string;
+    readonly ticket: string;
+  }) {
+    if (input.transcriptHash.length !== 32 || !isValidDeviceName(input.name)) {
+      return yield* new PairingError({ detail: "The account claim is malformed." });
+    }
+    const { alg, publicKey } = input.signer;
+    const keyProof = yield* input.signer
+      .sign(accountKeyProofMessage(input.transcriptHash, alg, publicKey, "account-claim-cancel"))
+      .pipe(
+        Effect.tapError((cause) =>
+          Effect.logDebug("Account claim cancel key proof failed", { cause }),
+        ),
+        Effect.mapError(() => new PairingError({ detail: "The device key could not sign." })),
+      );
+    return {
+      type: "account-claim-cancel",
+      alg,
+      dk: encodeBase64url(publicKey),
+      name: input.name,
+      keyProof: encodeBase64url(keyProof),
+      ticket: input.ticket,
+    } satisfies AccountClaimCancelMessage;
+  },
+);

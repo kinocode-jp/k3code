@@ -381,6 +381,13 @@ describe("accounts", () => {
         fake.nowMs = () => relay.clock.now;
         const host = newHost();
         await registerHost(relay, host);
+        const control = await connectControl(relay, host);
+        await control.peer.send(
+          JSON.stringify({ type: "host-label", hostName: "SECRET-HOST-LABEL-99" }),
+        );
+        // Round-trip an invalid control message so host-label is processed before querying.
+        await control.peer.send(JSON.stringify({ type: "host-label", hostName: 123 }));
+        expect(await control.peer.json()).toEqual({ type: "error", code: "invalid-host-label" });
         fake.user = people[0]!;
         const hostSession = await signIn(relay, "github", host.signer, {
           use: "host",
@@ -388,6 +395,15 @@ describe("accounts", () => {
         });
         expect((await accountCall(relay, hostSession, "/v1/account/hosts/add")).status).toBe(200);
         const device = await signIn(relay, "github", newEd25519());
+        const listed = await accountCall(relay, device, "/v1/account/hosts");
+        expect(listed.status).toBe(200);
+        expect(listed.json?.hosts).toEqual([
+          expect.objectContaining({
+            hostId: host.hostId,
+            online: true,
+            hostName: "SECRET-HOST-LABEL-99",
+          }),
+        ]);
         expect((await hostTicket(relay, device, host.hostId, newEd25519())).status).toBe(200);
         fake.user = people[1]!;
         await signIn(relay, "google", newEd25519());
@@ -402,6 +418,7 @@ describe("accounts", () => {
           person.login,
           person.avatar,
         ]),
+        "SECRET-HOST-LABEL-99",
         "gh-secret-DO-NOT-LOG",
         "google-secret-DO-NOT-LOG",
         "BEGIN PRIVATE KEY",

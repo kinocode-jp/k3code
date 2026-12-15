@@ -196,6 +196,14 @@ export function createK3RelayAccountCommands<R, E>(
           Effect.flatMap((accounts) => accounts.listHosts(input.session)),
         ),
     }),
+    removeHost: createRuntimeCommand(runtime, {
+      label: `${label}:remove-host`,
+      scheduler,
+      execute: (input: { readonly session: K3RelayAccountSession; readonly hostId: string }) =>
+        K3RelayAccountOnboarding.pipe(
+          Effect.flatMap((accounts) => accounts.removeHost(input.session, input.hostId)),
+        ),
+    }),
     listHostRequests: createRuntimeCommand(runtime, {
       label: `${label}:list-host-requests`,
       execute: (input: { readonly session: K3RelayAccountSession }) =>

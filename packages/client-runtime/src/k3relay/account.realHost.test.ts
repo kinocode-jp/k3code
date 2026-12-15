@@ -1,5 +1,5 @@
-// @effect-diagnostics nodeBuiltinImport:off -- loads the real host and relay test kits at run time.
-// @effect-diagnostics globalFetchInEffect:off -- plays the browser, which follows plain redirects.
+// oxlint-disable effecttsgo/node-builtin-import -- loads the real host and relay test kits at run time.
+// oxlint-disable effecttsgo/global-fetch-in-effect -- plays the browser, which follows plain redirects.
 import * as NodeDiagnosticsChannel from "node:diagnostics_channel";
 import * as NodeHttp from "node:http";
 import * as NodeURL from "node:url";
@@ -40,6 +40,7 @@ import {
   completeK3RelayAccountSignIn,
   connectK3RelayAccountHost,
   listK3RelayAccountHosts,
+  removeK3RelayAccountHost,
   startK3RelayAccountSignIn,
 } from "./account.ts";
 import { K3RELAY_VIRTUAL_WS_ORIGIN, k3relayTunnelInput, overTransport } from "./broker.ts";
@@ -564,5 +565,162 @@ describe("K3 Relay accounts, end to end", () => {
         expect.objectContaining({ deviceId, status: "active" }),
       ]);
     }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerDevice, layerWebSocketGlobal))),
+  );
+
+  it.live(
+    "バックグラウンド切断後にPC側で承認しても再接続で結果を回収し、ホスト一覧から削除もできる",
+    () =>
+      Effect.gen(function* () {
+        const world = yield* startWorld;
+        const host = yield* world.startHost;
+        yield* signInHost(world, host, "kinocode");
+        const session = yield* signInDevice(world, "kinocode");
+
+        const listed = yield* listK3RelayAccountHosts(session);
+        expect(listed).toEqual([
+          expect.objectContaining({
+            hostId: host.hostId,
+            online: true,
+          }),
+        ]);
+
+        const openedSockets: Array<globalThis.WebSocket> = [];
+        const trackingWsLayer = Layer.succeed(Socket.WebSocketConstructor, (url, options) => {
+          const ws = new globalThis.WebSocket(
+            url,
+            typeof options === "string" || Array.isArray(options) ? options : undefined,
+          );
+          openedSockets.push(ws);
+          return ws as unknown as Socket.WebSocketLike;
+        });
+
+        const entry = listed[0]!;
+        const codes = yield* Queue.unbounded<string>();
+        const fiber = yield* Effect.forkChild(
+          connectK3RelayAccountHost(
+            session,
+            entry,
+            { deviceName: "Background phone", reconnectDelayMs: 400 },
+            (progress) =>
+              progress.phase === "awaiting-approval"
+                ? Queue.offer(codes, progress.confirmationCode).pipe(Effect.asVoid)
+                : Effect.void,
+          ).pipe(Effect.provide(trackingWsLayer)),
+        );
+        const code = yield* Queue.take(codes);
+        const waiting = (yield* Effect.promise(() =>
+          host.awaitState((s) => s.pairing.phase === "awaiting-approval"),
+        )).pairing;
+        assert(waiting.phase === "awaiting-approval");
+        expect(waiting.confirmationCode).toBe(code);
+
+        // バックグラウンド移行による OS 側の WebSocket 強制切断を再現（明示的キャンセルなし）。
+        const firstSocket = openedSockets[0];
+        assert(firstSocket !== undefined);
+        const closed = new Promise<void>((resolve) => {
+          firstSocket.addEventListener("close", () => resolve(), { once: true });
+        });
+        firstSocket.close();
+        yield* Effect.promise(() => closed);
+
+        // 切断直後でも PC 側の承認待ちは消えずに残り、そのまま元の確認コードで承認できる。
+        expect((yield* Effect.promise(() => host.state())).pairing).toEqual(waiting);
+        yield* Effect.promise(() => host.approvePairing(waiting.deviceId, code));
+
+        // モバイルが再接続した際に、承認済み結果をそのまま回収してペアリングを完了する。
+        const paired = yield* Fiber.join(fiber);
+        expect(openedSockets.length).toBeGreaterThanOrEqual(2);
+        expect(deviceIdFromPublicKey(paired.signer.alg, paired.signer.publicKey)).toBe(
+          waiting.deviceId,
+        );
+
+        // 不要になったホストをアカウント一覧から削除できる。
+        yield* removeK3RelayAccountHost(session, host.hostId);
+        expect(yield* listK3RelayAccountHosts(session)).toEqual([]);
+      }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerDevice, layerWebSocketGlobal))),
+  );
+
+  it.live(
+    "ハーフオープン切断（ホスト送信成功後に端末が応答を取りこぼす状態）でも再接続で承認結果を回収して接続できる",
+    () =>
+      Effect.gen(function* () {
+        const world = yield* startWorld;
+        const host = yield* world.startHost;
+        yield* signInHost(world, host, "kinocode");
+        const session = yield* signInDevice(world, "kinocode");
+        const listed = yield* listK3RelayAccountHosts(session);
+        const entry = listed[0]!;
+
+        let socketCount = 0;
+        let dropFirstSocketMessages = false;
+        const halfOpenWsLayer = Layer.succeed(Socket.WebSocketConstructor, (url, options) => {
+          const index = socketCount++;
+          const ws = new globalThis.WebSocket(
+            url,
+            typeof options === "string" || Array.isArray(options) ? options : undefined,
+          );
+          if (index !== 0) return ws as unknown as Socket.WebSocketLike;
+          const originalAdd = ws.addEventListener.bind(ws);
+          ws.addEventListener = ((
+            type: string,
+            listener: EventListenerOrEventListenerObject | null,
+            opts?: boolean | AddEventListenerOptions,
+          ) => {
+            if (type === "message" && typeof listener === "function") {
+              originalAdd(
+                type,
+                (event) => {
+                  if (dropFirstSocketMessages) {
+                    ws.close();
+                    return;
+                  }
+                  listener(event);
+                },
+                opts,
+              );
+              return;
+            }
+            originalAdd(type, listener as EventListenerOrEventListenerObject, opts);
+          }) as typeof ws.addEventListener;
+          return ws as unknown as Socket.WebSocketLike;
+        });
+
+        const codes = yield* Queue.unbounded<string>();
+        const fiber = yield* Effect.forkChild(
+          connectK3RelayAccountHost(
+            session,
+            entry,
+            { deviceName: "Half-open phone", reconnectDelayMs: 250 },
+            (progress) =>
+              progress.phase === "awaiting-approval"
+                ? Queue.offer(codes, progress.confirmationCode).pipe(Effect.asVoid)
+                : Effect.void,
+          ).pipe(Effect.provide(halfOpenWsLayer)),
+        );
+        const code = yield* Queue.take(codes);
+        const waiting = (yield* Effect.promise(() =>
+          host.awaitState((s) => s.pairing.phase === "awaiting-approval"),
+        )).pairing;
+        assert(waiting.phase === "awaiting-approval");
+        expect(waiting.confirmationCode).toBe(code);
+
+        // ソケットを開いたまま受信だけ止めて PC 側で承認する（ホストの writer.write は成功するが端末には届かない）。
+        dropFirstSocketMessages = true;
+        yield* Effect.promise(() => host.approvePairing(waiting.deviceId, code));
+
+        // 2 本目のソケット（account-claim-resume）で承認済み結果を回収し、実トンネル接続まで完了できる。
+        const paired = yield* Fiber.join(fiber);
+        expect(socketCount).toBeGreaterThanOrEqual(2);
+        expect(deviceIdFromPublicKey(paired.signer.alg, paired.signer.publicKey)).toBe(
+          waiting.deviceId,
+        );
+        const registration = yield* redeemK3RelayPairing(paired);
+        const tunnel = yield* openK3RelayTunnel(yield* k3relayTunnelInput(registration.profile));
+        const rpc = yield* openRpc(tunnel.transport, registration.credential.accessToken);
+        expect(yield* rpc["relayProbe.whoami"]()).toEqual({
+          subject: `relay-paired-device:${waiting.deviceId}`,
+          transport: "k3relay",
+        });
+      }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerDevice, layerWebSocketGlobal))),
   );
 });

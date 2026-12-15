@@ -217,7 +217,7 @@ export type K3RelayAccountScreenState<P, S, H> =
 export function automaticKinocodeHost<
   P,
   S extends { readonly keyId: string },
-  H extends { readonly hostId: string },
+  H extends { readonly hostId: string; readonly online?: boolean },
 >(state: K3RelayAccountScreenState<P, S, H>, saved: ReadonlySet<string>) {
   if (
     state.kind !== "signed-in" ||
@@ -231,7 +231,7 @@ export function automaticKinocodeHost<
   )
     return null;
   const host = state.hosts.hosts[0];
-  if (!host || saved.has(host.hostId)) return null;
+  if (!host || host.online === false || saved.has(host.hostId)) return null;
   return { host, key: JSON.stringify([state.session.keyId, host.hostId]) };
 }
 
@@ -248,6 +248,8 @@ export type K3RelayAccountScreenEvent<P, S, H> =
   | { readonly type: "hosts-requested" }
   | { readonly type: "hosts-loaded"; readonly hosts: ReadonlyArray<H> }
   | { readonly type: "hosts-failed"; readonly error: K3RelayAccountScreenError }
+  | { readonly type: "host-removed"; readonly hostId: string }
+  | { readonly type: "host-remove-failed"; readonly error: K3RelayAccountScreenError }
   | { readonly type: "connect-requested"; readonly hostId: string }
   | { readonly type: "connect-progress"; readonly progress: K3RelayPairingProgress }
   | { readonly type: "connect-ended"; readonly error: K3RelayAccountScreenError | null }
@@ -332,6 +334,25 @@ export function reduceK3RelayAccountScreen<P, S, H>(
       return { ...state, hosts: { status: "loading" }, error: null };
     case "hosts-loaded":
       return { ...state, hosts: { status: "ready", hosts: event.hosts } };
+    case "host-removed":
+      if (state.hosts.status !== "ready") return state;
+      return {
+        ...state,
+        hosts: {
+          status: "ready",
+          hosts: state.hosts.hosts.filter(
+            (host) =>
+              typeof host !== "object" ||
+              host === null ||
+              (host as { readonly hostId?: unknown }).hostId !== event.hostId,
+          ),
+        },
+        error: null,
+      };
+    case "host-remove-failed":
+      return isSessionExpired(event.error)
+        ? { ...initialK3RelayAccountScreen(state.relayUrl), error: event.error }
+        : { ...state, error: event.error };
     case "hosts-failed":
       return isSessionExpired(event.error)
         ? { ...initialK3RelayAccountScreen(state.relayUrl), error: event.error }

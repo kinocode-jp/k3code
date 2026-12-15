@@ -145,10 +145,13 @@ export function AddEnvironmentDialog({
   );
   // Hosts this device already reaches through a relay, so the account list marks them added.
   const savedK3RelayHostIds = new Set<string>();
+  const savedK3RelayHostLabels = new Map<string, string>();
   for (const environment of savedEnvironments) {
     const profile = environment.entry.profile;
     if (Option.isSome(profile) && profile.value._tag === "K3RelayConnectionProfile") {
       savedK3RelayHostIds.add(profile.value.hostId);
+      const label = profile.value.label.trim();
+      if (label.length > 0) savedK3RelayHostLabels.set(profile.value.hostId, label);
     }
   }
   const [relayLink, setRelayLink] = useState(initialRelayLink);
@@ -780,6 +783,7 @@ export function AddEnvironmentDialog({
                 <K3RelayAccountPanel
                   defaultDeviceName={relayDeviceName || gt`My device`}
                   savedHostIds={savedK3RelayHostIds}
+                  savedHostLabels={savedK3RelayHostLabels}
                   onConnected={() => {
                     handleOpenChange(false);
                     toastManager.add({

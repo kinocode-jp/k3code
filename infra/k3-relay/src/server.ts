@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off -- the relay is a plain Node server.
 import * as NodeCrypto from "node:crypto";
 import * as NodeEvents from "node:events";
 import * as NodeHttp from "node:http";
@@ -158,6 +157,8 @@ interface Control {
   readonly ws: WebSocket;
   accounted: boolean;
   messages: SlidingWindow;
+  /** メモリ内のみ保持する表示名。DB・ログ・メトリクスには一切出さない。 */
+  hostName: string | null;
 }
 
 interface Session {
@@ -306,6 +307,12 @@ function sendIcon(
     return;
   }
   res.end(body);
+}
+
+function sanitizeHostLabel(value: string | null): string | null {
+  if (value === null) return null;
+  const trimmed = value.replace(/[\u0000-\u001f\u007f]/gu, "").trim();
+  return trimmed.length === 0 ? null : trimmed.slice(0, 64);
 }
 
 function parseJsonObject(data: Buffer | string): Record<string, unknown> | null {
@@ -840,6 +847,7 @@ class RelayServer implements Relay {
           gitCommit: this.#config.gitCommit,
           imageDigest: this.#config.imageDigest,
           schemaHash: SCHEMA_HASH,
+          hostLabel: true,
           limits: publicLimits(this.#config),
           ...(this.#accounts
             ? {
@@ -1666,7 +1674,16 @@ class RelayServer implements Relay {
           .accountHostIds(caller.accountId)
           .map((hostId) => this.store.getHost(hostId))
           .filter((host) => host !== undefined)
-          .map((host) => ({ hostId: host.hostId, hk: base64url(host.hk) }));
+          .map((host) => {
+            const control = this.#controls.get(host.hostId);
+            const online = control !== undefined && control.ws.readyState === WebSocket.OPEN;
+            return {
+              hostId: host.hostId,
+              hk: base64url(host.hk),
+              online,
+              hostName: online ? control.hostName : null,
+            };
+          });
         return { hosts };
       }
       case "/v1/account/hosts/add": {
@@ -1688,6 +1705,10 @@ class RelayServer implements Relay {
         // A host can take itself off the list; a device can take any host off its own list.
         if (caller.use === "host" && hostId !== caller.boundId) throw forbidden();
         this.store.removeAccountHost(caller.accountId, hostId);
+        if (!this.store.hostHasAccount(hostId)) {
+          const control = this.#controls.get(hostId);
+          if (control) control.hostName = null;
+        }
         return { ok: true };
       }
       case "/v1/account/hosts/token": {
@@ -1727,7 +1748,14 @@ class RelayServer implements Relay {
       }
       case "/v1/account/delete": {
         if (caller.use !== "device") throw forbidden();
+        const hostIds = this.store.accountHostIds(caller.accountId);
         this.store.deleteAccount(caller.accountId);
+        for (const hostId of hostIds) {
+          if (!this.store.hostHasAccount(hostId)) {
+            const control = this.#controls.get(hostId);
+            if (control) control.hostName = null;
+          }
+        }
         return { ok: true };
       }
     }
@@ -2354,7 +2382,13 @@ class RelayServer implements Relay {
 
   #adoptControl(ws: WebSocket, hostId: string): Control {
     if (!setMaxPayload(ws, this.#config.controlMaxPayload)) {
-      return { hostId, ws, accounted: true, messages: new SlidingWindow(MINUTE_MS, 0, this.#now) };
+      return {
+        hostId,
+        ws,
+        accounted: true,
+        messages: new SlidingWindow(MINUTE_MS, 0, this.#now),
+        hostName: null,
+      };
     }
     const previous = this.#controls.get(hostId);
     const control: Control = {
@@ -2362,6 +2396,7 @@ class RelayServer implements Relay {
       ws,
       accounted: false,
       messages: new SlidingWindow(MINUTE_MS, this.#config.controlMessagesPerMinute, this.#now),
+      hostName: null,
     };
     this.#controls.set(hostId, control);
     if (previous) {
@@ -2466,6 +2501,17 @@ class RelayServer implements Relay {
         return this.#openMcp(control, body);
       case "mcp-close":
         return this.#closeMcp(control.hostId, true);
+      case "host-label": {
+        if (
+          !hasExactKeys(body, ["type", "hostName"]) ||
+          (body.hostName !== null && typeof body.hostName !== "string")
+        ) {
+          control.ws.send(JSON.stringify({ type: "error", code: "invalid-host-label" }));
+          return;
+        }
+        control.hostName = sanitizeHostLabel(body.hostName);
+        return;
+      }
       case "revoke": {
         const ok = this.#applyRevocation(control.hostId, body.deviceId, body.issuedAt, body.sig);
         if (!ok) control.ws.send(JSON.stringify({ type: "error", code: "invalid-revocation" }));

@@ -185,4 +185,58 @@ describe("K3RelayAccountView", () => {
     );
     await expect.element(screen.getByText(/No hosts on this account yet/)).toBeVisible();
   });
+
+  it("shows host names, online status, and remove confirmation", async () => {
+    const removeHost = vi.fn();
+    const cancelConnect = vi.fn();
+    const actions: K3RelayAccountPanelActions = {
+      ...noActions(),
+      removeHost,
+      cancelConnect,
+    };
+    const namedHosts: ReadonlyArray<K3RelayAccountHost> = [
+      {
+        hostId: "aaaaaaaaaaaaaaaa",
+        hostIdentityKey: new Uint8Array(32),
+        online: false,
+        hostName: null,
+      },
+      {
+        hostId: "bbbbbbbbbbbbbbbb",
+        hostIdentityKey: new Uint8Array(32),
+        online: true,
+        hostName: "Studio PC",
+      },
+    ];
+    await using screen = await render(
+      <View
+        state={signedIn({ hosts: { status: "ready", hosts: namedHosts } })}
+        actions={actions}
+      />,
+    );
+    await expect.element(screen.getByText("Studio PC")).toBeVisible();
+    await expect.element(screen.getByText("Online")).toBeVisible();
+    await expect.element(screen.getByText("Offline")).toBeVisible();
+    await screen.getByRole("button", { name: "Remove" }).nth(1).click();
+    await screen.getByRole("button", { name: "Remove" }).nth(1).click();
+    expect(removeHost).toHaveBeenCalledWith("aaaaaaaaaaaaaaaa");
+  });
+
+  it("lets the user cancel while waiting for approval", async () => {
+    const cancelConnect = vi.fn();
+    await using screen = await render(
+      <View
+        state={signedIn({
+          connecting: {
+            hostId: "bbbbbbbbbbbbbbbb",
+            step: "awaiting-approval",
+            confirmationCode: "K7QM-2XFD",
+          },
+        })}
+        actions={{ ...noActions(), cancelConnect }}
+      />,
+    );
+    await screen.getByRole("button", { name: "Cancel" }).click();
+    expect(cancelConnect).toHaveBeenCalledOnce();
+  });
 });

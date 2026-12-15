@@ -47,6 +47,7 @@ import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import { HttpClient, HttpClientRequest, HttpRouter } from "effect/http";
 
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import {
   MUX_DEFAULT_LIMITS,
   type MuxHttpRequest,
@@ -86,10 +87,13 @@ import {
   grantNeedsRenewal,
   grantRegisterFrame,
   initialHostPairingState,
+  isAccountClaimCancelMessage,
+  isAccountClaimResumeMessage,
   isAddDeviceWindowOpen,
   issueGrant,
   ledgerVerifyDevice,
   openAddDeviceWindow,
+  PAIRING_APPROVAL_TIMEOUT_MS,
   type PairingRoute,
   openPairingWindow,
   pairingCloseFrame,
@@ -100,6 +104,8 @@ import {
   submitAccountClaim,
   submitPairingClaim,
   tickPairing,
+  verifyAccountClaimCancel,
+  verifyAccountClaimResume,
 } from "@t3tools/shared/relay";
 import {
   type E2eeSessionInfo,
@@ -114,6 +120,7 @@ import * as EnvironmentAuth from "../../auth/EnvironmentAuth.ts";
 import * as GuestShareService from "../../guest/GuestShareService.ts";
 import * as ServerE2eeIdentity from "../../auth/ServerE2eeIdentity.ts";
 import * as ServerConfig from "../../config.ts";
+import * as ServerEnvironment from "../../environment/ServerEnvironment.ts";
 import * as ManagedLimits from "../../policy/managedLimits.ts";
 import * as ManagedPolicy from "../../policy/ManagedPolicy.ts";
 import * as ServerActivation from "../../serverActivation.ts";
@@ -170,11 +177,23 @@ const CONTROL_READY_TIMEOUT = "15 seconds";
 const HOOK_SESSION_TIMEOUT = "15 seconds";
 /** リレーの受け口の対応を確かめられなかったとき、もう一度確かめるまでの間。 */
 const HOOK_SUPPORT_RETRY = "30 seconds";
+const HOST_LABEL_SUPPORT_CHECK_TIMEOUT = "10 seconds";
+const HostLabelWellKnown = Schema.Struct({
+  hostLabel: Schema.optionalKey(Schema.Boolean),
+});
+const decodeHostLabelWellKnown = Schema.decodeUnknownOption(HostLabelWellKnown);
+const sanitizeHostLabel = (value: string | null | undefined): string | null => {
+  if (typeof value !== "string") return null;
+  const trimmed = value.replace(/[\u0000-\u001f\u007f]/gu, "").trim();
+  return trimmed.length === 0 ? null : trimmed.slice(0, 64);
+};
 /** 外部 MCP セッションの上限（リレーの 15 分より少し長く待つ）。 */
 const MCP_SESSION_TIMEOUT = "16 minutes";
 const BACKOFF_BASE_MS = 1_000;
 const BACKOFF_MAX_MS = 60_000;
 const BOOTSTRAP_MIN_INTERVAL_MS = 5_000;
+const COMPLETED_ACCOUNT_CLAIM_TTL_MS = PAIRING_APPROVAL_TIMEOUT_MS;
+const MAX_COMPLETED_ACCOUNT_CLAIMS = 16;
 const SESSION_ID_PATTERN = /^[0-9a-f]{32}$/u;
 const DATA_TOKEN_PATTERN = /^[A-Za-z0-9_-]{22}$/u;
 const LABEL_HOST_CONTROL = "k3relay-v1/host-control";
@@ -419,6 +438,8 @@ const make = Effect.gen(function* () {
   const webhookDelivery = yield* WebhookDelivery.WebhookDelivery;
   const guestShares = yield* GuestShareService.GuestShareService;
   const http = yield* HttpClient.HttpClient;
+  const serverEnvironment = yield* Effect.serviceOption(ServerEnvironment.ServerEnvironment);
+  const hostHostname = yield* Effect.serviceOption(HostProcess.Hostname);
   const services = yield* Effect.context<
     Aead.Aead | SecureRandom.SecureRandom | FileSystem.FileSystem | Path.Path
   >();
@@ -461,9 +482,53 @@ const make = Effect.gen(function* () {
   /** Completed and replaced on every introduction change, for the introducer's long poll. */
   let introductionSignal = yield* Deferred.make<void>();
   const grantOutbox = makeGrantOutbox<Socket.SocketError>();
-  let pendingDecision: Deferred.Deferred<PairingReplyMessage> | undefined;
+  let pendingDecision: Deferred.Deferred<Option.Option<PairingReplyMessage>> | undefined;
+  let pendingAccountId: string | undefined;
+  /** モバイルがバックグラウンド中に承認/拒否された結果を、同一端末の再接続で回収できるように短時間保持する。 */
+  const completedAccountClaims = new Map<
+    string,
+    {
+      readonly accountId: string;
+      readonly reply: PairingReplyMessage;
+      readonly expiresAt: number;
+    }
+  >();
   let pairingTimer: Fiber.Fiber<void> | undefined;
   const bootstrapIssuedAt = new Map<string, number>();
+
+  const pruneCompletedAccountClaims = (now: number) => {
+    for (const [deviceId, entry] of completedAccountClaims) {
+      if (entry.expiresAt <= now) completedAccountClaims.delete(deviceId);
+    }
+    while (completedAccountClaims.size > MAX_COMPLETED_ACCOUNT_CLAIMS) {
+      const oldest = completedAccountClaims.keys().next().value;
+      if (oldest === undefined) break;
+      completedAccountClaims.delete(oldest);
+    }
+  };
+
+  const recordCompletedAccountClaim = (
+    deviceId: string,
+    accountId: string | undefined,
+    reply: PairingReplyMessage,
+    now: number,
+  ) => {
+    if (accountId === undefined) return;
+    completedAccountClaims.delete(deviceId);
+    completedAccountClaims.set(deviceId, {
+      accountId,
+      reply,
+      expiresAt: now + COMPLETED_ACCOUNT_CLAIM_TTL_MS,
+    });
+    pruneCompletedAccountClaims(now);
+  };
+
+  const peekCompletedAccountClaim = (deviceId: string, accountId: string, now: number) => {
+    pruneCompletedAccountClaims(now);
+    const entry = completedAccountClaims.get(deviceId);
+    if (entry === undefined || entry.accountId !== accountId) return undefined;
+    return entry.reply;
+  };
 
   const currentSettings = settingsService.getSettings.pipe(Effect.orDie);
 
@@ -732,6 +797,55 @@ const make = Effect.gen(function* () {
     }
   });
 
+  const hostLabelLock = yield* Semaphore.make(1);
+  let controlGeneration = 0;
+  let hostLabelSupported: boolean | undefined;
+  let lastSentHostLabel: string | null | undefined;
+
+  /** 旧リレーは未知の control type で接続を閉じるため、`.well-known` で対応を確認してからアカウント連携中のみ送る。 */
+  const syncHostLabel = hostLabelLock.withPermit(
+    Effect.gen(function* () {
+      const generation = controlGeneration;
+      const writer = controlWriter;
+      const endpoint = endpoints;
+      if (writer === undefined || endpoint === undefined) return;
+      const isCurrentControl = () =>
+        controlGeneration === generation && controlWriter === writer && endpoints === endpoint;
+      const binding = yield* account.binding(endpoint.http);
+      if (!isCurrentControl()) return;
+      let desired: string | null = null;
+      if (binding !== null) {
+        const envLabel = Option.isSome(serverEnvironment)
+          ? yield* serverEnvironment.value.getDescriptor.pipe(
+              Effect.map((descriptor) => sanitizeHostLabel(descriptor.label)),
+              Effect.orElseSucceed(() => null),
+            )
+          : null;
+        if (!isCurrentControl()) return;
+        desired =
+          envLabel ?? (Option.isSome(hostHostname) ? sanitizeHostLabel(hostHostname.value) : null);
+      }
+      if (desired === null && lastSentHostLabel === undefined) return;
+      if (desired === lastSentHostLabel) return;
+      if (hostLabelSupported === undefined) {
+        const json = yield* http.get(`${endpoint.http}/.well-known/k3-relay`).pipe(
+          Effect.flatMap((response) =>
+            response.status === 200 ? response.json : Effect.fail(null),
+          ),
+          Effect.timeout(HOST_LABEL_SUPPORT_CHECK_TIMEOUT),
+          Effect.option,
+        );
+        if (!isCurrentControl() || json._tag === "None") return;
+        const parsed = decodeHostLabelWellKnown(json.value);
+        if (parsed._tag === "None") return;
+        hostLabelSupported = parsed.value.hostLabel === true;
+      }
+      if (hostLabelSupported !== true || !isCurrentControl()) return;
+      const sent = yield* Effect.result(writer({ type: "host-label", hostName: desired }));
+      if (sent._tag === "Success" && isCurrentControl()) lastSentHostLabel = desired;
+    }).pipe(Effect.ignore),
+  );
+
   const stopMcpProbe = Effect.suspend(() => {
     const probe = mcpProbe;
     mcpProbe = undefined;
@@ -745,14 +859,93 @@ const make = Effect.gen(function* () {
     Effect.suspend(() => {
       const pending = pendingDecision;
       pendingDecision = undefined;
-      return pending === undefined ? Effect.void : Deferred.succeed(pending, reply);
+      return pending === undefined ? Effect.void : Deferred.succeed(pending, Option.some(reply));
     });
 
-  const stopPairingTimer = Effect.suspend(() => {
+  /** Detaches a superseded or dropped account socket without cancelling the pending approval. */
+  const detachPendingDecision = (decision: Deferred.Deferred<Option.Option<PairingReplyMessage>>) =>
+    pairingLock.withPermit(
+      Effect.sync(() => {
+        if (pendingDecision === decision) pendingDecision = undefined;
+      }),
+    );
+
+  const stopPairingTimer = Effect.withFiber((self) => {
     const timer = pairingTimer;
     pairingTimer = undefined;
-    return timer === undefined ? Effect.void : Fiber.interrupt(timer);
+    return timer === undefined || timer === self ? Effect.void : Fiber.interrupt(timer);
   });
+
+  /** Applies `tickPairing` under `pairingLock` and cleans up timers/pending state when expired. */
+  const expirePairingLocked = Effect.fn("RelayConnector.expirePairingLocked")(function* (
+    now: number,
+  ) {
+    const wasOpen = pairing.phase === "open";
+    const expiringAccountDeviceId =
+      pairing.phase === "awaiting-approval" && pendingRoute === "account"
+        ? pairing.device.deviceId
+        : undefined;
+    const next = tickPairing(pairing, now);
+    if (next === pairing) return false;
+    pairing = next;
+    const expiredReply = { type: "pairing-rejected", reason: "expired" } as const;
+    if (expiringAccountDeviceId !== undefined) {
+      recordCompletedAccountClaim(expiringAccountDeviceId, pendingAccountId, expiredReply, now);
+      pendingAccountId = undefined;
+    }
+    if (wasOpen) yield* syncRelayWindow;
+    yield* settlePending(expiredReply);
+    yield* stopPairingTimer;
+    yield* publish;
+    return true;
+  });
+
+  /** Clears stale account pairing and cached replies when the host signs out or switches accounts. */
+  const syncAccountPairingOnAccountChange = pairingLock.withPermit(
+    Effect.gen(function* () {
+      const relayUrl = endpoints?.http;
+      const currentAccountId =
+        relayUrl === undefined ? null : ((yield* account.binding(relayUrl))?.accountId ?? null);
+      for (const [deviceId, entry] of completedAccountClaims) {
+        if (currentAccountId === null || entry.accountId !== currentAccountId) {
+          completedAccountClaims.delete(deviceId);
+        }
+      }
+      const mismatchedPending =
+        pairing.phase === "awaiting-approval" &&
+        pendingRoute === "account" &&
+        (currentAccountId === null || pendingAccountId !== currentAccountId);
+      if (!mismatchedPending) return;
+      if (accountPending !== undefined) {
+        accountPending = undefined;
+        yield* account.setPendingDevice(null, false);
+      }
+      pendingAccountId = undefined;
+      pairing = cancelPairing(pairing);
+      yield* settlePending({ type: "pairing-rejected", reason: "rejected" });
+      yield* stopPairingTimer;
+    }),
+  );
+
+  /** Clears in-flight account pairing state when the relay is turned off or its settings change. */
+  const resetAccountPairingOnStop = pairingLock.withPermit(
+    Effect.gen(function* () {
+      completedAccountClaims.clear();
+      const wasAccountPending = pairing.phase === "awaiting-approval" && pendingRoute === "account";
+      if (!wasAccountPending && accountPending === undefined) return;
+      if (accountPending !== undefined) {
+        accountPending = undefined;
+        yield* account.setPendingDevice(null, false);
+      }
+      pendingAccountId = undefined;
+      if (wasAccountPending) {
+        pairing = cancelPairing(pairing);
+        yield* settlePending({ type: "pairing-rejected", reason: "rejected" });
+        yield* stopPairingTimer;
+      }
+      yield* publish;
+    }),
+  );
 
   /** Applies the pairing clock once the window or the approval deadline passes. */
   const schedulePairingTimer = Effect.fn("RelayConnector.schedulePairingTimer")(function* (
@@ -764,13 +957,7 @@ const make = Effect.gen(function* () {
       Effect.andThen(
         pairingLock.withPermit(
           Effect.gen(function* () {
-            const wasOpen = pairing.phase === "open";
-            const next = tickPairing(pairing, yield* Clock.currentTimeMillis);
-            if (next === pairing) return;
-            pairing = next;
-            if (wasOpen) yield* syncRelayWindow;
-            yield* settlePending({ type: "pairing-rejected", reason: "expired" });
-            yield* publish;
+            yield* expirePairingLocked(yield* Clock.currentTimeMillis);
           }),
         ),
       ),
@@ -793,7 +980,17 @@ const make = Effect.gen(function* () {
         const resolved = yield* requireUsable;
         const keys = yield* hostKeys.pipe(Effect.mapError(() => relayError("internal")));
         const now = yield* Clock.currentTimeMillis;
-        yield* settlePending({ type: "pairing-rejected", reason: "rejected" });
+        const replacedReply = { type: "pairing-rejected", reason: "rejected" } as const;
+        if (pairing.phase === "awaiting-approval" && pendingRoute === "account") {
+          recordCompletedAccountClaim(
+            pairing.device.deviceId,
+            pendingAccountId,
+            replacedReply,
+            now,
+          );
+          pendingAccountId = undefined;
+        }
+        yield* settlePending(replacedReply);
         const opened = yield* withServices(
           openPairingWindow({
             hostIdentitySeed: keys.seed,
@@ -825,7 +1022,12 @@ const make = Effect.gen(function* () {
     if (pairing.phase !== "open" && pairing.phase !== "awaiting-approval") {
       return yield* relayError("no-pending-pairing");
     }
+    const now = yield* Clock.currentTimeMillis;
     const wasOpen = pairing.phase === "open";
+    if (pairing.phase === "awaiting-approval" && pendingRoute === "account") {
+      recordCompletedAccountClaim(pairing.device.deviceId, pendingAccountId, reply, now);
+      pendingAccountId = undefined;
+    }
     pairing = next(pairing);
     if (wasOpen) yield* syncRelayWindow;
     yield* settlePending(reply);
@@ -854,7 +1056,7 @@ const make = Effect.gen(function* () {
   const approveLocked = Effect.fn("RelayConnector.approveLocked")(function* (deviceId: string) {
     if (!policyAllowed) return yield* relayError("policy-disallowed");
     const now = yield* Clock.currentTimeMillis;
-    pairing = tickPairing(pairing, now);
+    yield* expirePairingLocked(now);
     if (pairing.phase !== "awaiting-approval" || pairing.device.deviceId !== deviceId) {
       yield* publish;
       return yield* relayError("no-pending-pairing");
@@ -878,6 +1080,10 @@ const make = Effect.gen(function* () {
     );
     pairing = approved.state;
     pendingApproval = "compare-code";
+    if (pendingRoute === "account") {
+      recordCompletedAccountClaim(deviceId, pendingAccountId, approved.reply, now);
+      pendingAccountId = undefined;
+    }
     if (addDeviceWindow !== null) addDeviceWindow = consumeAddDeviceWindow(addDeviceWindow);
     // A grant the relay never learns would leave the device paired but locked out.
     yield* sendGrantRegistration(deviceId, approved.relayFrame);
@@ -895,7 +1101,7 @@ const make = Effect.gen(function* () {
     return yield* pairingLock.withPermit(
       Effect.gen(function* () {
         const now = yield* Clock.currentTimeMillis;
-        pairing = tickPairing(pairing, now);
+        yield* expirePairingLocked(now);
         if (
           policyAllowed &&
           pairing.phase === "awaiting-approval" &&
@@ -928,6 +1134,85 @@ const make = Effect.gen(function* () {
             reply: PairingReplyMessage;
           };
         }
+        if (isAccountClaimCancelMessage(message)) {
+          const verified = verifyAccountClaimCancel({
+            transcriptHash,
+            message,
+            now,
+            hostIdentityKey: keys.value.publicKey,
+            binding,
+          });
+          if (!verified.ok) {
+            const reason = verified.reason === "not-on-account" ? "invalid-claim" : verified.reason;
+            return { reply: { type: "pairing-rejected", reason } } as const satisfies {
+              reply: PairingReplyMessage;
+            };
+          }
+          yield* expirePairingLocked(now);
+          completedAccountClaims.delete(verified.deviceId);
+          if (
+            binding !== null &&
+            pairing.phase === "awaiting-approval" &&
+            pendingRoute === "account" &&
+            pendingAccountId === binding.accountId &&
+            pairing.device.deviceId === verified.deviceId
+          ) {
+            if (accountPending !== undefined) {
+              accountPending = undefined;
+              yield* account.setPendingDevice(null, true);
+            }
+            pendingAccountId = undefined;
+            pairing = cancelPairing(pairing);
+            yield* settlePending({ type: "pairing-rejected", reason: "rejected" });
+            yield* stopPairingTimer;
+            yield* publish;
+          }
+          return { reply: { type: "pairing-rejected", reason: "rejected" } } as const satisfies {
+            reply: PairingReplyMessage;
+          };
+        }
+        if (isAccountClaimResumeMessage(message)) {
+          const verified = verifyAccountClaimResume({
+            transcriptHash,
+            message,
+            now,
+            hostIdentityKey: keys.value.publicKey,
+            binding,
+          });
+          if (!verified.ok) {
+            const reason = verified.reason === "not-on-account" ? "invalid-claim" : verified.reason;
+            return { reply: { type: "pairing-rejected", reason } } as const satisfies {
+              reply: PairingReplyMessage;
+            };
+          }
+          yield* expirePairingLocked(now);
+          const completed =
+            binding === null
+              ? undefined
+              : peekCompletedAccountClaim(verified.deviceId, binding.accountId, now);
+          if (completed !== undefined) {
+            return { reply: completed } as const satisfies { reply: PairingReplyMessage };
+          }
+          if (
+            binding !== null &&
+            pairing.phase === "awaiting-approval" &&
+            pendingRoute === "account" &&
+            pendingAccountId === binding.accountId &&
+            pairing.device.deviceId === verified.deviceId
+          ) {
+            const previous = pendingDecision;
+            const pending = yield* Deferred.make<Option.Option<PairingReplyMessage>>();
+            pendingDecision = pending;
+            if (previous !== undefined) {
+              yield* Deferred.succeed(previous, Option.none());
+            }
+            return { decision: pending } as const;
+          }
+          return { reply: { type: "pairing-rejected", reason: "expired" } } as const satisfies {
+            reply: PairingReplyMessage;
+          };
+        }
+        yield* expirePairingLocked(now);
         const wasOpen = pairing.phase === "open";
         const result = submitAccountClaim(pairing, {
           transcriptHash,
@@ -947,19 +1232,22 @@ const make = Effect.gen(function* () {
         pairing = result.state;
         if (wasOpen) yield* syncRelayWindow;
         const deviceId = result.outcome.state.device.deviceId;
+        completedAccountClaims.delete(deviceId);
         pendingRoute = "account";
+        pendingAccountId = binding?.accountId;
         const decision = decideAccountApproval({
           policy: yield* account.approvalPolicy,
           window: addDeviceWindow,
           now,
         });
-        const pending = yield* Deferred.make<PairingReplyMessage>();
+        const pending = yield* Deferred.make<Option.Option<PairingReplyMessage>>();
         pendingDecision = pending;
         if (decision.kind === "auto-approve") {
           // `approveLocked` answers through `pendingDecision`, as a user's approval does.
           const approved = yield* Effect.result(approveLocked(deviceId));
           if (approved._tag === "Failure") {
             if (pendingDecision === pending) pendingDecision = undefined;
+            pendingAccountId = undefined;
             pairing = cancelPairing(pairing);
             yield* publish;
             return { reply: { type: "pairing-rejected", reason: "rejected" } } as const satisfies {
@@ -1001,8 +1289,9 @@ const make = Effect.gen(function* () {
           yield* publish;
           return { reply: result.outcome.reply } as const;
         }
-        const decision = yield* Deferred.make<PairingReplyMessage>();
+        const decision = yield* Deferred.make<Option.Option<PairingReplyMessage>>();
         pendingDecision = decision;
+        pendingAccountId = undefined;
         pendingRoute = route;
         pendingApproval = pairingApprovalMode({
           policy: yield* account.approvalPolicy,
@@ -1021,7 +1310,10 @@ const make = Effect.gen(function* () {
     );
 
   /** The pairing session dropped while waiting; its device can no longer receive a grant. */
-  const abandonClaim = (decision: Deferred.Deferred<PairingReplyMessage>, interrupted = true) =>
+  const abandonClaim = (
+    decision: Deferred.Deferred<Option.Option<PairingReplyMessage>>,
+    interrupted = true,
+  ) =>
     pairingLock.withPermit(
       Effect.gen(function* () {
         if (pendingDecision !== decision) return;
@@ -1030,6 +1322,7 @@ const make = Effect.gen(function* () {
           yield* account.setPendingDevice(null, interrupted);
         }
         pendingDecision = undefined;
+        pendingAccountId = undefined;
         pairing = cancelPairing(pairing);
         yield* stopPairingTimer;
         yield* publish;
@@ -1394,17 +1687,21 @@ const make = Effect.gen(function* () {
     return jsonResponse(200, { deviceId: target.deviceId });
   });
 
+  const toPairingReplyOption = (
+    value: PairingReplyMessage | Option.Option<PairingReplyMessage>,
+  ): Option.Option<PairingReplyMessage> => (Option.isOption(value) ? value : Option.some(value));
+
   /** Answers one pairing session's claim with the host's decision, or abandons it. */
-  const answerClaim = Effect.fn("RelayConnector.answerClaim")(function* (
-    received:
-      | { readonly reply: PairingReplyMessage }
-      | { readonly decision: Deferred.Deferred<PairingReplyMessage> },
+  const answerClaim = Effect.fn("RelayConnector.answerClaim")(function* <
+    D extends PairingReplyMessage | Option.Option<PairingReplyMessage>,
+  >(
+    received: { readonly reply: PairingReplyMessage } | { readonly decision: Deferred.Deferred<D> },
     nextFrame: Effect.Effect<unknown, Socket.SocketError>,
-    abandon: (decision: Deferred.Deferred<PairingReplyMessage>) => Effect.Effect<void>,
+    abandon: (decision: Deferred.Deferred<D>) => Effect.Effect<void>,
   ) {
     if ("reply" in received) return Option.some(received.reply);
-    const answered = yield* Effect.raceFirst(
-      Deferred.await(received.decision).pipe(Effect.asSome),
+    const answered: Option.Option<PairingReplyMessage> = yield* Effect.raceFirst(
+      Deferred.await(received.decision).pipe(Effect.map(toPairingReplyOption)),
       // Anything more from the device, or its close, ends the claim.
       nextFrame.pipe(Effect.ignore, Effect.as(Option.none<PairingReplyMessage>())),
     ).pipe(Effect.onInterrupt(() => abandon(received.decision)));
@@ -1437,6 +1734,16 @@ const make = Effect.gen(function* () {
     const frames = yield* reader.pull.pipe(Effect.timeout(PAIRING_CLAIM_TIMEOUT));
     const first = frames[0];
     const message = typeof first === "string" ? parseJson(first) : undefined;
+    const extraFrames = frames.slice(1);
+    const hasCancelFrame = (batch: ReadonlyArray<string | Uint8Array>) =>
+      batch.some((frame) => {
+        const parsed = typeof frame === "string" ? parseJson(frame) : undefined;
+        return (
+          typeof parsed === "object" &&
+          parsed !== null &&
+          (parsed as { readonly type?: unknown }).type === "account-claim-cancel"
+        );
+      });
     if (route === "account") {
       const receivedAt = yield* Clock.currentTimeMillis;
       yield* Effect.annotateCurrentSpan("relay.approval.receivedAt", receivedAt);
@@ -1445,8 +1752,18 @@ const make = Effect.gen(function* () {
       if ("reply" in received) {
         reply = received.reply;
       } else {
-        const answered = yield* Effect.raceFirst(
-          Deferred.await(received.decision).pipe(Effect.asSome),
+        if (hasCancelFrame(extraFrames)) {
+          return yield* abandonClaim(received.decision, true);
+        }
+        // 明示的なキャンセル通知のときだけ承認待ちを取り下げる。ソケット切断（バックグラウンド移行等）は維持する。
+        const waitOutcome = yield* Effect.raceFirst(
+          Deferred.await(received.decision).pipe(
+            Effect.map((reply) =>
+              Option.isSome(reply)
+                ? ({ kind: "reply", reply: reply.value } as const)
+                : ({ kind: "detached" } as const),
+            ),
+          ),
           reader.pull.pipe(
             Effect.result,
             Effect.tap((result) =>
@@ -1460,17 +1777,25 @@ const make = Effect.gen(function* () {
                   result._tag === "Failure" ? (closeCodeOf(result.failure) ?? 0) : 0,
               }),
             ),
-            Effect.as(Option.none<PairingReplyMessage>()),
+            Effect.map((result) =>
+              result._tag === "Success" && hasCancelFrame(result.success)
+                ? ({ kind: "cancelled" } as const)
+                : ({ kind: "disconnected" } as const),
+            ),
           ),
-        ).pipe(Effect.onInterrupt(() => abandonClaim(received.decision, false)));
+        ).pipe(Effect.onInterrupt(() => detachPendingDecision(received.decision)));
         yield* Effect.annotateCurrentSpan(
           "relay.approval.waitMs",
           (yield* Clock.currentTimeMillis) - receivedAt,
         );
-        if (Option.isNone(answered)) return yield* abandonClaim(received.decision);
-        reply = answered.value;
+        if (waitOutcome.kind === "cancelled") return yield* abandonClaim(received.decision, true);
+        if (waitOutcome.kind !== "reply") return yield* detachPendingDecision(received.decision);
+        reply = waitOutcome.reply;
       }
       yield* Effect.annotateCurrentSpan("relay.approval.end", reply.type);
+      // ハーフオープン切断（バックグラウンド移行直後など）ではホスト→リレーへの書き込みが成功しても
+      // 端末に届かないことがあるため、completedAccountClaims はここでは消さず TTL または
+      // 認証済みデバイス接続（serveDevice）確立時に破棄する。
       yield* writer.write(encodeFrame(reply));
       return yield* writer.write(new Socket.CloseEvent(1000));
     }
@@ -1793,6 +2118,11 @@ const make = Effect.gen(function* () {
         e2ee.closeWithReason(isE2eeRejectedError(failure) ? failure.reason : "host-policy"),
       );
     }
+    yield* pairingLock.withPermit(
+      Effect.sync(() => {
+        completedAccountClaims.delete(deviceId);
+      }),
+    );
     yield* ledger.markSeen(deviceId, yield* Clock.currentTimeMillis).pipe(Effect.ignore);
     yield* publish;
     yield* mux.closed;
@@ -1868,6 +2198,9 @@ const make = Effect.gen(function* () {
         if (!(yield* isRegistered(directory, endpoint, hostId))) {
           yield* registerHost(endpoint, seed).pipe(
             Effect.provideService(HttpClient.HttpClient, http),
+            Effect.tapError((cause) =>
+              Effect.logDebug("Relay host registration failed", { cause }),
+            ),
             Effect.mapError(() => new RelayControlError({ error: "registration-failed" })),
           );
           yield* recordRegistration(
@@ -1875,7 +2208,12 @@ const make = Effect.gen(function* () {
             endpoint,
             hostId,
             yield* Clock.currentTimeMillis,
-          ).pipe(Effect.mapError(() => new RelayControlError({ error: "registration-failed" })));
+          ).pipe(
+            Effect.tapError((cause) =>
+              Effect.logDebug("Relay registration persistence failed", { cause }),
+            ),
+            Effect.mapError(() => new RelayControlError({ error: "registration-failed" })),
+          );
         }
         yield* setConnection({ registered: true });
         const socket = yield* openRelayWebSocket(`${endpoint.ws}/v1/host/control`, {
@@ -1901,16 +2239,22 @@ const make = Effect.gen(function* () {
         yield* writer.write(encodeFrame({ type: "auth", hostId, sig: encodeBase64url(sig) }));
         const ready = yield* nextMessage.pipe(Effect.timeout(CONTROL_READY_TIMEOUT));
         if (ready.type !== "ready") return yield* new RelayControlError({ error: "unauthorized" });
+        controlGeneration += 1;
         controlWriter = (frame) => writer.write(encodeFrame(frame));
         hooksSupported = undefined;
         hooksOpen = false;
         mcpSupported = undefined;
         mcpOpen = false;
+        hostLabelSupported = undefined;
+        lastSentHostLabel = undefined;
         yield* Effect.addFinalizer(() =>
           Effect.sync(() => {
+            controlGeneration += 1;
             controlWriter = undefined;
             hooksOpen = false;
             mcpOpen = false;
+            hostLabelSupported = undefined;
+            lastSentHostLabel = undefined;
           }).pipe(Effect.andThen(stopHookProbe), Effect.andThen(stopMcpProbe)),
         );
         yield* onReady;
@@ -1927,6 +2271,7 @@ const make = Effect.gen(function* () {
         yield* syncRelayWindow;
         yield* syncHooks;
         yield* syncMcp;
+        yield* Effect.forkScoped(syncHostLabel);
         while (true) {
           const message = yield* nextMessage;
           if (message.type !== "session-open") continue;
@@ -2107,6 +2452,7 @@ const make = Effect.gen(function* () {
     if (key === appliedKey) {
       yield* syncHooks;
       yield* syncMcp;
+      yield* Effect.forkIn(syncHostLabel, layerScope);
       return;
     }
     appliedKey = key;
@@ -2120,6 +2466,7 @@ const make = Effect.gen(function* () {
     for (const session of live) yield* session.close("host-policy");
     if (running !== undefined) yield* Fiber.interrupt(running);
     running = undefined;
+    yield* resetAccountPairingOnStop;
     if (!policyAllowed || !settings.relay.enabled) {
       return yield* setConnection({
         status: "disabled",
@@ -2130,10 +2477,16 @@ const make = Effect.gen(function* () {
     running = yield* Effect.forkIn(withServices(superviseConnection(settings.relay)), layerScope);
   });
 
-  // The approval policy lives with the account; the relay state shows it too.
+  // The approval policy and host label live with the account; keep both synced with relay state.
   yield* account.changes.pipe(
     Stream.drop(1),
-    Stream.runForEach(() => publish),
+    Stream.runForEach(() =>
+      syncAccountPairingOnAccountChange.pipe(
+        Effect.andThen(publish),
+        Effect.andThen(Effect.forkIn(syncHostLabel, layerScope)),
+        Effect.asVoid,
+      ),
+    ),
     Effect.forkIn(layerScope),
   );
   const settingsChanges = yield* settingsService.subscribeChanges;
@@ -2169,8 +2522,13 @@ const make = Effect.gen(function* () {
       Effect.mapError(() => relayError("internal")),
     );
     yield* pairingLock.withPermit(
-      cancelIntroductionIf(
-        (state) => isIntroductionLive(state) && state.introducerDeviceId === deviceId,
+      Effect.andThen(
+        Effect.sync(() => {
+          completedAccountClaims.delete(deviceId);
+        }),
+        cancelIntroductionIf(
+          (state) => isIntroductionLive(state) && state.introducerDeviceId === deviceId,
+        ),
       ),
     );
     yield* grantOutbox.drop(deviceId);

@@ -209,6 +209,38 @@ describe("the device sign-in screen", () => {
     expect(run(signedIn(), { type: "signed-out" })).toEqual(start());
     expect(run(start(), { type: "signed-out" })).toEqual(start());
   });
+
+  it("drops a removed host from the loaded list", () => {
+    const loaded = run(signedIn(), {
+      type: "hosts-loaded",
+      hosts: [{ hostId: "h1" }, { hostId: "h2" }],
+    });
+    expect(run(loaded, { type: "host-removed", hostId: "h1" })).toMatchObject({
+      kind: "signed-in",
+      hosts: { status: "ready", hosts: [{ hostId: "h2" }] },
+    });
+  });
+
+  it("keeps the loaded host list when removing a host fails, and signs out if session expired", () => {
+    const loaded = run(signedIn(), {
+      type: "hosts-loaded",
+      hosts: [{ hostId: "h1" }, { hostId: "h2" }],
+    });
+    const transient = { kind: "account", reason: "relay-unreachable" } as const;
+    expect(run(loaded, { type: "host-remove-failed", error: transient })).toMatchObject({
+      kind: "signed-in",
+      hosts: { status: "ready", hosts: [{ hostId: "h1" }, { hostId: "h2" }] },
+      error: transient,
+    });
+    const expired = { kind: "account", reason: "session-expired" } as const;
+    expect(run(loaded, { type: "host-remove-failed", error: expired })).toEqual({
+      kind: "signed-out",
+      relayUrl: RELAY,
+      offer: { status: "idle" },
+      signIn: null,
+      error: expired,
+    });
+  });
 });
 
 describe("the sign-in's way back", () => {
@@ -321,6 +353,12 @@ it("公式Kinocodeの未登録ホストが1台のときだけ自動接続する"
   expect(
     automaticKinocodeHost(
       { ...ready, hosts: { status: "ready", hosts: [host, { hostId: "pc2" }] } },
+      saved,
+    ),
+  ).toBeNull();
+  expect(
+    automaticKinocodeHost(
+      { ...ready, hosts: { status: "ready", hosts: [{ hostId: "pc", online: false }] } },
       saved,
     ),
   ).toBeNull();

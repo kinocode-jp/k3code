@@ -40,12 +40,46 @@ export const k3relayHostRequestsAtom = Atom.make<ReadonlyArray<K3RelayAccountHos
   Atom.keepAlive,
 );
 
+export const k3relayRemovingHostIdAtom = Atom.make<string | null>(null).pipe(
+  Atom.withLabel("k3relay-removing-host-id"),
+  Atom.keepAlive,
+);
+
+const connectAbortByRegistry = new WeakMap<AtomRegistry.AtomRegistry, AbortController>();
+
+export const registerK3RelayConnectAbort = (
+  registry: AtomRegistry.AtomRegistry,
+  controller: AbortController,
+) => {
+  connectAbortByRegistry.set(registry, controller);
+};
+
+export const isCurrentK3RelayConnectAbort = (
+  registry: AtomRegistry.AtomRegistry,
+  controller: AbortController,
+) => connectAbortByRegistry.get(registry) === controller;
+
+export const clearK3RelayConnectAbort = (
+  registry: AtomRegistry.AtomRegistry,
+  controller: AbortController,
+) => {
+  if (connectAbortByRegistry.get(registry) === controller) {
+    connectAbortByRegistry.delete(registry);
+  }
+};
+
+export const abortK3RelayConnect = (registry: AtomRegistry.AtomRegistry) => {
+  connectAbortByRegistry.get(registry)?.abort();
+};
+
 export const dispatchK3RelayAccount = (
   registry: AtomRegistry.AtomRegistry,
   event: MobileK3RelayAccountEvent,
 ) => {
   registry.update(k3relayAccountScreenAtom, (state) => reduceK3RelayAccountScreen(state, event));
   if (registry.get(k3relayAccountScreenAtom).kind !== "signed-in") {
+    abortK3RelayConnect(registry);
+    registry.set(k3relayRemovingHostIdAtom, null);
     registry.set(k3relayHostRequestsAtom, []);
   }
 };

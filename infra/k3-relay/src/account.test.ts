@@ -419,7 +419,14 @@ describe("who an account is", () => {
       // The host is on the second person's account (the host signed in last as sub-222).
       expect((await listHosts(relay, first)).json).toEqual({ hosts: [] });
       expect((await listHosts(relay, second)).json).toEqual({
-        hosts: [{ hostId: host.hostId, hk: base64url(host.signer.pub) }],
+        hosts: [
+          {
+            hostId: host.hostId,
+            hk: base64url(host.signer.pub),
+            online: false,
+            hostName: null,
+          },
+        ],
       });
     }));
 
@@ -530,7 +537,14 @@ describe("account calls", () => {
       fake.user = { ...fake.user, id: "100" };
       const me = await signIn(relay, "github", newEd25519());
       expect((await listHosts(relay, me)).json).toEqual({
-        hosts: [{ hostId: mine.hostId, hk: base64url(mine.signer.pub) }],
+        hosts: [
+          {
+            hostId: mine.hostId,
+            hk: base64url(mine.signer.pub),
+            online: false,
+            hostName: null,
+          },
+        ],
       });
       expect((await hostTicket(relay, me, theirs.hostId, newEd25519())).status).toBe(404);
       expect((await hostTicket(relay, me, mine.hostId, newEd25519())).status).toBe(200);
@@ -918,9 +932,74 @@ describe("unattended host enrollment requests", () => {
 
       // The host is now listed on the account.
       const hosts = await listHosts(relay, deviceSession);
-      expect(hosts.json?.hosts).toEqual([{ hostId: host.hostId, hk }]);
+      expect(hosts.json?.hosts).toEqual([
+        { hostId: host.hostId, hk, online: false, hostName: null },
+      ]);
     });
   });
+
+  it("reports ephemeral online state and host label from live control connections only", () =>
+    withAccounts(async (relay) => {
+      const { host, hostSession } = await hostOnAccount(relay);
+      const device = await signIn(relay, "github", newEd25519());
+      expect((await listHosts(relay, device)).json).toEqual({
+        hosts: [
+          {
+            hostId: host.hostId,
+            hk: base64url(host.signer.pub),
+            online: false,
+            hostName: null,
+          },
+        ],
+      });
+
+      const control = await connectControl(relay, host);
+      await control.peer.send(JSON.stringify({ type: "host-label", hostName: "  Studio Mac\n" }));
+      // Wait for the control message to be processed by round-tripping an invalid control error.
+      await control.peer.send(JSON.stringify({ type: "host-label", hostName: 123 }));
+      expect(await control.peer.json()).toEqual({ type: "error", code: "invalid-host-label" });
+
+      expect((await listHosts(relay, device)).json).toEqual({
+        hosts: [
+          {
+            hostId: host.hostId,
+            hk: base64url(host.signer.pub),
+            online: true,
+            hostName: "Studio Mac",
+          },
+        ],
+      });
+
+      // Removing the last account association clears the in-memory host label on the live control.
+      expect(
+        (await accountCall(relay, device, "/v1/account/hosts/remove", { hostId: host.hostId }))
+          .status,
+      ).toBe(200);
+      expect((await accountCall(relay, hostSession, "/v1/account/hosts/add")).status).toBe(200);
+      expect((await listHosts(relay, device)).json).toEqual({
+        hosts: [
+          {
+            hostId: host.hostId,
+            hk: base64url(host.signer.pub),
+            online: true,
+            hostName: null,
+          },
+        ],
+      });
+
+      control.peer.close();
+      await control.peer.closed;
+      expect((await listHosts(relay, device)).json).toEqual({
+        hosts: [
+          {
+            hostId: host.hostId,
+            hk: base64url(host.signer.pub),
+            online: false,
+            hostName: null,
+          },
+        ],
+      });
+    }));
 
   it("supports reject, cancel, and expiry enforcement", async () => {
     await withAccounts(async (relay) => {
