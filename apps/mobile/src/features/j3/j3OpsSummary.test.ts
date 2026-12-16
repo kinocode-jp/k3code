@@ -29,6 +29,7 @@ describe("summarizeJ3Operations", () => {
       threads: [
         {
           environmentId: ENV_A,
+          latestRun: null,
           archivedAt: null,
           hasPendingApprovals: false,
           hasPendingUserInput: false,
@@ -39,6 +40,7 @@ describe("summarizeJ3Operations", () => {
         },
         {
           environmentId: ENV_A,
+          latestRun: null,
           archivedAt: null,
           hasPendingApprovals: false,
           hasPendingUserInput: false,
@@ -50,6 +52,7 @@ describe("summarizeJ3Operations", () => {
         {
           // Idle threads must not be counted as working.
           environmentId: ENV_A,
+          latestRun: null,
           archivedAt: null,
           hasPendingApprovals: false,
           hasPendingUserInput: false,
@@ -60,6 +63,7 @@ describe("summarizeJ3Operations", () => {
         },
         {
           environmentId: ENV_A,
+          latestRun: null,
           archivedAt: null,
           hasPendingApprovals: true,
           hasPendingUserInput: false,
@@ -70,6 +74,7 @@ describe("summarizeJ3Operations", () => {
         },
         {
           environmentId: ENV_B,
+          latestRun: null,
           archivedAt: null,
           hasPendingApprovals: false,
           hasPendingUserInput: false,
@@ -80,6 +85,7 @@ describe("summarizeJ3Operations", () => {
         },
         {
           environmentId: ENV_A,
+          latestRun: null,
           archivedAt: "2026-11-24T00:00:00.000Z",
           hasPendingApprovals: true,
           hasPendingUserInput: false,
@@ -104,7 +110,29 @@ describe("summarizeJ3Operations", () => {
     });
   });
 
-  it("scopes counts to the selected environment", () => {
+  it("counts only the unseen failure after two failed chats were opened", () => {
+    const failed = {
+      environmentId: ENV_A,
+      archivedAt: null,
+      hasPendingApprovals: false,
+      hasPendingUserInput: false,
+      pendingSubagentRequest: null,
+      pendingGuestMessageCount: 0,
+      runtime: { status: "failed", lastErrorClass: "provider_error" } as never,
+      latestRun: { status: "failed", completedAt: "2026-12-16T10:00:00Z" } as never,
+      blockedOnThreadWait: false,
+    };
+    const read = [
+      { ...failed, lastVisitedAt: "2026-12-16T10:00:00Z" },
+      { ...failed, lastVisitedAt: "2026-12-16T11:00:00Z" },
+    ];
+    const scope = { serverConfigsByEnvironment: new Map(), selectedEnvironmentId: ENV_A };
+    expect(summarizeJ3Operations({ ...scope, threads: read }).failedCount).toBe(0);
+    const unseen = { ...failed, lastVisitedAt: "2026-12-16T09:00:00Z" };
+    expect(summarizeJ3Operations({ ...scope, threads: [...read, unseen] }).failedCount).toBe(1);
+  });
+
+  it("scopes counts to the selected environment and excludes usage limits", () => {
     const configs = new Map<EnvironmentId, ServerConfig | null>([
       [ENV_A, makeConfig(true, 1)],
       [ENV_B, makeConfig(false, 3)],
@@ -114,6 +142,7 @@ describe("summarizeJ3Operations", () => {
       threads: [
         {
           environmentId: ENV_A,
+          latestRun: null,
           archivedAt: null,
           hasPendingApprovals: false,
           hasPendingUserInput: false,
@@ -124,6 +153,7 @@ describe("summarizeJ3Operations", () => {
         },
         {
           environmentId: ENV_B,
+          latestRun: null,
           archivedAt: null,
           hasPendingApprovals: false,
           hasPendingUserInput: false,
@@ -140,7 +170,7 @@ describe("summarizeJ3Operations", () => {
     expect(summary).toEqual({
       workingCount: 0,
       attentionCount: 0,
-      failedCount: 1,
+      failedCount: 0,
       environmentCount: 1,
       fallbackEnabledCount: 0,
       fallbackChainMaxCount: 0,

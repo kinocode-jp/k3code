@@ -7,6 +7,8 @@ import {
 import type { ModelOption } from "../lib/modelOptions";
 import { resolveProviderOptionDescriptors } from "../lib/providerOptions";
 import { AppText as Text } from "./ui/AppText";
+import { getProviderOptionCurrentValue } from "@t3tools/shared/model";
+import { composerOptionInitial } from "./composerOptionInitial";
 import { ComposerInlineControl } from "./ComposerToolbar";
 import { ProviderIcon, ProviderInstanceIcon, providerInstanceNameLabel } from "./ProviderIcon";
 
@@ -37,7 +39,7 @@ export function ComposerModelControl(props: {
           (descriptor) => descriptor.id !== promptTraits.primarySelectDescriptor?.id,
         )
       : descriptors;
-  const summary = props.provider
+  const traits = props.provider
     ? buildTraitsTriggerDisplay(
         {
           descriptors: summaryDescriptors,
@@ -51,8 +53,21 @@ export function ComposerModelControl(props: {
           reportedModelSelection: props.reportedSelection,
         },
         m,
-      ).label
-    : "";
+      )
+    : null;
+  const summary = traits?.label ?? "";
+  const speed = summaryDescriptors.find(
+    (descriptor) => descriptor.id === "serviceTier" || descriptor.id === "fastMode",
+  );
+  const tier = getProviderOptionCurrentValue(speed, props.selection, props.reportedSelection);
+  const speedInitial =
+    speed?.id === "fastMode"
+      ? tier === true
+        ? "F"
+        : "S"
+      : tier === "default" || tier === "standard"
+        ? "S"
+        : undefined;
   const badge = props.modelOption?.providerBadge;
   const label = props.modelOption?.label ?? props.selection?.model ?? gt`Choose model`;
   const providerNameLabel = badge
@@ -111,20 +126,11 @@ export function ComposerModelControl(props: {
             numberOfLines={1}
           >
             {shortLabel}
-            {summary ? ` · ${summary}` : ""}
-          </Text>
-        ) : summary ? (
-          <Text
-            className={
-              props.size === "large"
-                ? "text-sm text-foreground-muted"
-                : "text-xs text-foreground-muted"
-            }
-            numberOfLines={1}
-          >
-            {summary}
           </Text>
         ) : undefined
+      }
+      trailingInitial={
+        summary ? (speedInitial ?? composerOptionInitial(traits?.speedLabel ?? summary)) : undefined
       }
       maxWidth="100%"
       onLongPress={props.onLongPress}

@@ -24,6 +24,43 @@ const COMPOSER_TOOLBAR_GAP = 8;
 const COMPOSER_TOOLBAR_FADE_WIDTH = 18;
 const COMPOSER_TOOLBAR_SCROLL_EPSILON = 4;
 const INLINE_CONTROL_LABEL_ENTERING = FadeIn.duration(160);
+
+export function ComposerOptionBadge(props: {
+  readonly initial: string;
+  readonly size: number;
+  readonly round?: boolean;
+}) {
+  const abbreviated = props.initial.length > 1;
+  const size = Math.max(abbreviated ? 28 : 20, props.size);
+  return (
+    <View
+      accessible={false}
+      className="shrink-0 items-center justify-center border-foreground-muted"
+      style={{
+        width: size,
+        height: size,
+        borderRadius: props.round ? size / 2 : 5,
+        borderWidth: 1.5,
+      }}
+    >
+      <Text
+        accessible={false}
+        allowFontScaling={false}
+        numberOfLines={1}
+        adjustsFontSizeToFit
+        className="font-bold text-foreground"
+        style={{
+          fontSize: Math.round(size * (abbreviated ? 0.36 : 0.6)),
+          lineHeight: size - 3,
+          includeFontPadding: false,
+        }}
+      >
+        {props.initial}
+      </Text>
+    </View>
+  );
+}
+
 export function ComposerInlineControl(props: {
   readonly size?: "regular" | "large";
   readonly accessibilityHint?: string;
@@ -33,6 +70,7 @@ export function ComposerInlineControl(props: {
   /** The control asks for a decision; it stays usable. */
   readonly tone?: "warning";
   readonly icon?: ComponentProps<typeof SymbolView>["name"];
+  readonly trailingInitial?: string | undefined;
   readonly renderIcon?: (size: number) => ReactNode;
   readonly label: string;
   readonly labelEllipsizeMode?: ComponentProps<typeof Text>["ellipsizeMode"];
@@ -67,7 +105,7 @@ export function ComposerInlineControl(props: {
         accessibilityState={
           props.static ? undefined : { disabled: props.disabled, selected: props.selected }
         }
-        className="h-[44px] flex-row items-center gap-2 rounded-xl px-2 active:bg-subtle"
+        className="h-[44px] min-w-[44px] flex-row items-center justify-center gap-2 rounded-xl px-2 active:bg-subtle"
         disabled={props.disabled || props.static}
         onLongPress={props.onLongPress}
         onPress={props.onPress}
@@ -123,7 +161,9 @@ export function ComposerInlineControl(props: {
             {props.suffix}
           </View>
         ) : null}
-        {props.showChevron === false ? null : (
+        {props.trailingInitial ? (
+          <ComposerOptionBadge initial={props.trailingInitial} size={iconSize} />
+        ) : props.showChevron === false ? null : (
           <SymbolView
             name={props.chevronDirection === "right" ? "chevron.right" : "chevron.down"}
             size={Math.round((props.size === "large" ? 12 : 10) * scale)}

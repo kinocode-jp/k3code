@@ -1,8 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
-import { resyncK3RelayNotifications } from "@t3tools/client-runtime/k3relay";
+import { checkK3RelayNotificationSync } from "@t3tools/client-runtime/k3relay";
 import * as Effect from "effect/Effect";
 import { AsyncResult } from "effect/reactivity";
 import { useGT } from "gt-react-native";
+import { useState } from "react";
 import { Platform } from "react-native";
 
 import * as Dialog from "../../components/ui/Dialog";
@@ -16,6 +17,7 @@ import {
   DEFAULT_K3_RELAY_NOTIFICATIONS,
   supportsK3RelayActivity,
 } from "../agent-awareness/k3relayNotifications";
+import { devicePushToken } from "../agent-awareness/relayPushRegistration";
 import { requestAgentNotificationPermission } from "../agent-awareness/notificationPermissions";
 import { SettingsSection } from "./components/SettingsSection";
 import { SettingsSwitchRow } from "./components/SettingsSwitchRow";
@@ -32,7 +34,8 @@ export function SettingsK3RelayNotificationsSection() {
     : undefined;
   const current = stored ?? DEFAULT_K3_RELAY_NOTIFICATIONS;
   const supported = supportsAgentAwarenessPush();
-  const loading = !AsyncResult.isSuccess(preferencesResult);
+  const [checking, setChecking] = useState(false);
+  const loading = checking || !AsyncResult.isSuccess(preferencesResult);
 
   const activitySupported = supportsK3RelayActivity();
 
@@ -42,22 +45,42 @@ export function SettingsK3RelayNotificationsSection() {
       saveMobilePreferences.run(appAtomRegistry, { k3relayNotifications: next }),
     );
     // 次の接続を待たずに、つながっているホストへ今の設定を伝える。
-    if (saved._tag === "Success") void Effect.runPromise(resyncK3RelayNotifications);
+    if (saved._tag === "Success") {
+      const status = await Effect.runPromise(checkK3RelayNotificationSync);
+      if (status === "failed" || (next.enabled && status === "offline")) {
+        Dialog.alert(
+          gt`Notifications unavailable`,
+          gt`Settings saved. Hosts that did not sync will retry on reconnect.`,
+        );
+      }
+    }
     return saved;
   };
 
   const handleEnabledChange = async (enabled: boolean) => {
-    if (enabled) {
-      const permission = await runtime.runPromiseExit(requestAgentNotificationPermission);
-      if (permission._tag === "Failure" || permission.value.type !== "granted") {
-        Dialog.alert(
-          gt`Notifications are off`,
-          gt`Allow notifications for ${{ product: "K3 Code" }} in Settings to get relay notifications.`,
-        );
-        return;
+    if (checking) return;
+    setChecking(true);
+    try {
+      if (enabled) {
+        const permission = await runtime.runPromiseExit(requestAgentNotificationPermission);
+        if (permission._tag === "Failure" || permission.value.type !== "granted") {
+          Dialog.alert(
+            gt`Notifications are off`,
+            gt`Allow notifications for ${{ product: "K3 Code" }} in Settings to get relay notifications.`,
+          );
+          return;
+        }
+        if ((await Effect.runPromise(devicePushToken)) === null) {
+          Dialog.alert(gt`Notifications unavailable`, gt`Could not enable agent notifications.`);
+          return;
+        }
       }
+      const saved = await save({ ...current, enabled });
+      if (saved._tag === "Failure")
+        Dialog.alert(gt`Notifications unavailable`, gt`The request failed. Try again.`);
+    } finally {
+      setChecking(false);
     }
-    await save({ ...current, enabled });
   };
 
   const kindRow = (

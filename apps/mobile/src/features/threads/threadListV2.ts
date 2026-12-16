@@ -367,6 +367,8 @@ export interface ThreadListV2Item {
 }
 
 export interface ThreadListV2Layout {
+  /** 折りたたみに左右されない、現在の一覧の集計対象。 */
+  readonly summaryThreads: ReadonlyArray<EnvironmentThreadShell>;
   readonly items: ThreadListV2Item[];
   readonly projectFolders?: ReadonlyArray<ThreadListV2ProjectFolder> | null;
   readonly hiddenSettledCount: number;
@@ -782,6 +784,7 @@ export function buildThreadListV2Items(input: {
     const pinnedThreads = new Set(partition.pinnedThreads);
     const results = [...titleMatches, ...contentMatches];
     return {
+      summaryThreads: results,
       items: results.map((thread, index) => ({
         thread,
         variant: slim.has(thread) ? "slim" : "card",
@@ -912,6 +915,7 @@ export function buildThreadListV2Items(input: {
   }
   return {
     items,
+    summaryThreads: [...orderedPinned, ...orderedActive, ...partition.workingThreads],
     projectFolders: builtFolders?.folders ?? null,
     hiddenSettledCount: shelves.hiddenSettledCount,
     settledThreads: partition.settledThreads,

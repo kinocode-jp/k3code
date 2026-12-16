@@ -363,6 +363,19 @@ export function WorkingSectionSettings() {
     <View className="gap-3">
       <SettingsSection title={gt`Sidebar`}>
         <SettingsSwitchRow
+          icon="bolt.circle"
+          label={gt`Chat status summary`}
+          subtitle={gt`Show counts for working, needs attention, and failed chats above the chat list.`}
+          disabled={!AsyncResult.isSuccess(preferences)}
+          value={
+            AsyncResult.isSuccess(preferences) &&
+            preferences.value.chatStatusSummaryEnabled === true
+          }
+          onValueChange={(value) => {
+            void savePreferences({ chatStatusSummaryEnabled: value });
+          }}
+        />
+        <SettingsSwitchRow
           icon="paintbrush"
           label={gt`Section colors`}
           value={sectionColorsEnabled}

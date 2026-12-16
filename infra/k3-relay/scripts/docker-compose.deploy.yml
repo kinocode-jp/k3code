@@ -23,6 +23,9 @@ services:
       KINOCODE_AUTHORIZE_URL: ${KINOCODE_AUTHORIZE_URL:-}
       KINOCODE_TOKEN_URL: ${KINOCODE_TOKEN_URL:-}
       KINOCODE_JWKS_URL: ${KINOCODE_JWKS_URL:-}
+      FCM_PROJECT_ID: ${FCM_PROJECT_ID:-}
+      FCM_CLIENT_EMAIL: ${FCM_CLIENT_EMAIL:-}
+      FCM_PRIVATE_KEY: ${FCM_PRIVATE_KEY:-}
       # 公式リレー（デプロイのワークフロー）では外部 MCP の受け口（/m/*）を既定で開く（docs/MCP.md）。
       # 閉じたいときは、置き場所の `.env` に `MCP_INGRESS=0` と書く。docker-compose.example.yml 単体の既定は閉じている。
       MCP_INGRESS: ${MCP_INGRESS:-1}

@@ -1,6 +1,7 @@
 import { useIsFocused } from "@react-navigation/native";
 import { useAppActive } from "../../lib/appState";
 import { RegistryContext, useAtom, useAtomValue } from "@effect/atom-react";
+import { connectionRoutes } from "@t3tools/client-runtime/connection";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import {
   type K3RelayAccountHost,
@@ -26,6 +27,7 @@ import { ActivityIndicator, Platform, Pressable, View } from "react-native";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text, AppTextInput } from "../../components/ui/AppText";
 import * as Dialog from "../../components/ui/Dialog";
+import { useRemoteConnectionStatus } from "../../state/use-remote-environment-registry";
 import { environmentCatalog } from "../../connection/catalog";
 import { k3relayAccount } from "../../connection/onboarding";
 import { m } from "../../i18n/messages";
@@ -100,13 +102,22 @@ export function K3RelayAccountCard({
   const state = useAtomValue(k3relayAccountScreenAtom);
   // Hosts this device already reaches through a relay are marked added.
   const catalog = useAtomValue(environmentCatalog.catalogValueAtom);
+  const { connectedEnvironments } = useRemoteConnectionStatus();
+  const online = new Set(
+    connectedEnvironments
+      .filter((host) => host.connectionState === "connected")
+      .map((host) => host.environmentId),
+  );
+  const connectedHostIds = new Set<string>();
   const savedHostIds = new Set<string>();
   const savedHostLabels = new Map<string, string>();
   for (const entry of catalog.entries.values()) {
-    if (Option.isSome(entry.profile) && entry.profile.value._tag === "K3RelayConnectionProfile") {
-      savedHostIds.add(entry.profile.value.hostId);
-      const label = entry.profile.value.label.trim();
-      if (label.length > 0) savedHostLabels.set(entry.profile.value.hostId, label);
+    for (const { profile } of connectionRoutes(entry)) {
+      if (Option.isNone(profile) || profile.value._tag !== "K3RelayConnectionProfile") continue;
+      const { hostId, environmentId, label } = profile.value;
+      savedHostIds.add(hostId);
+      if (online.has(environmentId)) connectedHostIds.add(hostId);
+      if (label.trim()) savedHostLabels.set(hostId, label.trim());
     }
   }
   const [linkedCallback, setLinkedCallback] = useAtom(pendingK3RelayAccountCallbackAtom);
@@ -858,7 +869,7 @@ export function K3RelayAccountCard({
                     </Text>
                   ) : (
                     sortAccountHosts(state.hosts.hosts).map((host) => {
-                      const saved = savedHostIds.has(host.hostId);
+                      const saved = connectedHostIds.has(host.hostId);
                       const connecting = state.connecting?.hostId === host.hostId;
                       const removing = removingHostId === host.hostId;
                       const removingAny = removingHostId !== null;
@@ -944,7 +955,7 @@ export function K3RelayAccountCard({
                                   ? state.connecting?.step === "redeeming"
                                     ? gt`Signing in…`
                                     : gt`Connecting…`
-                                  : interrupted
+                                  : interrupted || savedHostIds.has(host.hostId)
                                     ? gt`Reconnect`
                                     : gt({ context: "verb, connects to a host" })`Connect`}
                             </Text>

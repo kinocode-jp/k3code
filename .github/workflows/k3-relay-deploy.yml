@@ -138,25 +138,43 @@ jobs:
             ConnectTimeout 15
           EOF
 
-      - name: Copy the compose files
+      - name: 通知設定を検証してリレーを更新
+        env:
+          FCM_ACCOUNT: ${{ secrets.K3_RELAY_FCM_SERVICE_ACCOUNT_BASE64 }}
         run: |
-          set -eu
+          set -euo pipefail
+          : "${FCM_ACCOUNT:?K3_RELAY_FCM_SERVICE_ACCOUNT_BASE64 が未設定です}"
+          # 通知設定を渡せない古い配布定義も転送前に止める。
+          for key in FCM_PROJECT_ID FCM_CLIENT_EMAIL FCM_PRIVATE_KEY; do
+            grep -Fq " $key: \${$key:-}" infra/k3-relay/scripts/docker-compose.deploy.yml \
+              || { echo "::error::リレーの配布設定に $key がありません"; exit 1; }
+          done
+          account="$(printf '%s' "$FCM_ACCOUNT" | base64 --decode)"
+          printf '%s' "$account" | jq -es '
+            length == 1 and (.[0] | .project_id == "k3-code" and .type == "service_account" and
+              .client_email == "k3-relay-fcm@k3-code.iam.gserviceaccount.com" and
+              (.private_key | type == "string" and length > 0))' >/dev/null
+          printf '%s' "$account" | jq -er '.private_key' | openssl rsa -check -noout -passin pass: >/dev/null
+          printf '%s' "$account" | python3 infra/k3-relay/deploy/check-fcm.py
+          exports="$(printf '%s' "$account" | jq -er '
+            @sh "export FCM_PROJECT_ID=\(.project_id) FCM_CLIENT_EMAIL=\(.client_email) FCM_PRIVATE_KEY=\(.private_key)"')"
           scp -F "$RUNNER_TEMP/ssh/config" \
             infra/k3-relay/docker-compose.example.yml \
             infra/k3-relay/Caddyfile \
             infra/k3-relay/scripts/docker-compose.deploy.yml \
             "k3-relay-vm:$DEPLOY_DIR/"
 
-      - name: Pull and start
-        run: |
-          set -eu
-          ssh -F "$RUNNER_TEMP/ssh/config" k3-relay-vm sh -s -- "$DEPLOY_DIR" "$IMAGE_DIGEST" \
-            < infra/k3-relay/scripts/deploy-remote.sh
+          # 鍵は SSH の標準入力だけで渡し、VM 側の .env は変更しない。
+          {
+            printf '%s\n' "$exports"
+            cat infra/k3-relay/scripts/deploy-remote.sh
+          } | ssh -F "$RUNNER_TEMP/ssh/config" k3-relay-vm sh -s -- "$DEPLOY_DIR" "$IMAGE_DIGEST"
 
       # The check that matters: the relay that answers on the internet must name the digest and the
       # commit that were just deployed. A mismatch fails the run.
       - name: Check what the live relay reports
         env:
+          REQUIRE_ANDROID_PUSH: "1"
           COMMIT: ${{ steps.provenance.outputs.commit }}
         run: sh infra/k3-relay/scripts/verify-live.sh "$RELAY_URL" "$IMAGE_DIGEST" "$COMMIT"
 

@@ -18,10 +18,10 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import * as Haptics from "expo-haptics";
-import { useNavigation } from "@react-navigation/native";
+import { useFocusEffect, useNavigation } from "@react-navigation/native";
 import { T, useGT, useMessages, Var } from "gt-react-native";
 import { m } from "../../i18n/messages";
-import { useRef, useState, type ReactNode } from "react";
+import { useCallback, useRef, useState, type ReactNode } from "react";
 import { sanitizeNewRefName } from "@t3tools/shared/git";
 import { Platform, Pressable, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -65,6 +65,7 @@ function EnvironmentPickerRow(props: {
   isLast: boolean;
   onPress: () => void;
   onTogglePinned: () => void;
+  children?: ReactNode;
 }) {
   const gt = useGT();
   const messages = useMessages();
@@ -84,7 +85,7 @@ function EnvironmentPickerRow(props: {
           accessibilityLabel={`${props.title}, ${status}`}
           accessibilityState={{ checked: props.selected }}
           disabled={props.disabled}
-          onPress={props.onPress}
+          onPress={connection?.phase === "connected" ? props.onPress : () => setExpanded(true)}
           className="min-h-16 flex-1 flex-row items-center gap-3 px-4 py-3 active:bg-subtle"
         >
           <EnvironmentMachineSymbol
@@ -141,6 +142,7 @@ function EnvironmentPickerRow(props: {
           />
         </Pressable>
       </View>
+      {props.children}
       {expanded ? (
         <View className="gap-3 px-4 pb-4">
           {diagnosis ? (
@@ -212,6 +214,8 @@ export function NewTaskEnvironmentPickerRouteScreen() {
   const { onSetEnvironmentPinned } = useRemoteConnections();
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
+  useFocusEffect(useCallback(() => flow.cancelHostSwitch, [flow.cancelHostSwitch]));
+  const [choosing, setChoosing] = useState<EnvironmentId | null>(null);
   const pinnedEnvironments = flow.environments.filter((environment) => environment.isPinned);
   const otherEnvironments = flow.environments.filter((environment) => !environment.isPinned);
   const renderRows = (environments: typeof flow.environments) => (
@@ -225,9 +229,7 @@ export function NewTaskEnvironmentPickerRouteScreen() {
           disabled={flow.switchingToEnvironmentId !== null}
           onPress={() => {
             void Haptics.selectionAsync();
-            void flow.switchEnvironment(environment.environmentId).then((switched) => {
-              if (switched) navigation.goBack();
-            });
+            setChoosing(choosing === environment.environmentId ? null : environment.environmentId);
           }}
           onTogglePinned={() => {
             void Haptics.selectionAsync();
@@ -235,7 +237,51 @@ export function NewTaskEnvironmentPickerRouteScreen() {
           }}
           selected={flow.selectedEnvironmentId === environment.environmentId}
           title={environment.environmentLabel}
-        />
+        >
+          {choosing === environment.environmentId && environment.connected ? (
+            <View className="px-3 pb-3">
+              {environment.canScratch ? (
+                <SelectionRow
+                  title={gt`No project`}
+                  icon="bubble.left"
+                  isFirst
+                  isLast={environment.projects.length === 0}
+                  disabled={flow.switchingToEnvironmentId !== null}
+                  selected={flow.isScratchDraft && flow.selectedEnvironmentId === choosing}
+                  onPress={() => {
+                    void flow
+                      .switchEnvironment(environment.environmentId, true)
+                      .then((switched) => {
+                        if (switched && navigation.isFocused()) navigation.goBack();
+                      });
+                  }}
+                />
+              ) : null}
+              {environment.projects.map((project, i) => (
+                <SelectionRow
+                  key={project.id}
+                  title={project.title}
+                  subtitle={project.workspaceRoot}
+                  icon="folder"
+                  isFirst={!environment.canScratch && i === 0}
+                  isLast={i === environment.projects.length - 1}
+                  disabled={flow.switchingToEnvironmentId !== null}
+                  selected={
+                    flow.selectedProject?.environmentId === choosing &&
+                    flow.selectedProject.id === project.id
+                  }
+                  onPress={() => {
+                    if (flow.selectedProject !== project) flow.chooseHostProject(project);
+                    navigation.goBack();
+                  }}
+                />
+              ))}
+              {!environment.canScratch && environment.projects.length === 0 ? (
+                <Text className="px-4 py-2 text-sm text-foreground-muted">{gt`No projects found`}</Text>
+              ) : null}
+            </View>
+          ) : null}
+        </EnvironmentPickerRow>
       ))}
     </PickerSurface>
   );

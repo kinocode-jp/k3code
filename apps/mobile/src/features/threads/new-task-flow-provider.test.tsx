@@ -78,8 +78,21 @@ vi.mock("../../components/ui/Dialog", () => ({ alert: vi.fn() }));
 vi.mock("../../state/use-atom-command", () => ({ useAtomCommand: () => mocks.openScratch }));
 vi.mock("../triage/usePrepareTriage", () => ({ usePrepareTriage: () => mocks.prepareTriage }));
 vi.mock("../../state/use-remote-environment-registry", () => ({
-  useSavedRemoteConnections: () => ({ savedConnectionsById: {} }),
-  useRemoteConnectionStatus: () => ({ connectedEnvironments: [] }),
+  useSavedRemoteConnections: () => ({
+    savedConnectionsById: Object.fromEntries(
+      ["one", "two", "offline"].map((environmentId) => [
+        environmentId,
+        { environmentId, environmentLabel: environmentId },
+      ]),
+    ),
+  }),
+  useRemoteConnectionStatus: () => ({
+    connectedEnvironments: ["one", "two"].map((environmentId) => ({
+      environmentId,
+      connectionState: "connected",
+      isPinned: environmentId === "two",
+    })),
+  }),
   setPendingConnectionError: vi.fn(),
 }));
 vi.mock("../../state/use-model-option-memory", () => ({
@@ -484,4 +497,80 @@ it("saves the effort chosen in the picker over the previously remembered effort"
     ...selection,
     options,
   });
+});
+
+it("lists every saved host and retargets only after a project is chosen", async () => {
+  using screen = setup();
+  await screen.render(true, screen.projects[0]);
+  const hosts = screen.current.environments;
+  expect(hosts.map((host) => host.environmentId)).toEqual(["two", "one", "offline"]);
+  expect(hosts[2]).toMatchObject({ connected: false, projects: [], canScratch: false });
+  expect(hosts[0]).toMatchObject({ connected: true, canScratch: false, canCycle: false });
+  expect(hosts[0]!.projects).toEqual([screen.projects[2]]);
+  const draft = screen.current.draftKey;
+  expect(screen.current.selectedProject).toEqual(screen.projects[0]);
+  await act(async () => screen.current.chooseHostProject(hosts[0]!.projects[0]!));
+  expect(screen.current.draftKey).toBe(draft);
+  expect(screen.snapshot(draft).project).toEqual({ environmentId: "two", projectId: "b" });
+});
+
+it("プロジェクトなしの下書きでも作業フォルダ未取得のホストを選べる", async () => {
+  using screen = setup();
+  const scratch = { ...project("one", "scratch"), isScratch: true as const };
+  mocks.projects.mockReturnValue([...screen.projects, scratch]);
+  await screen.render(true, scratch);
+  expect(screen.current.isScratchDraft).toBe(true);
+  const [target, source] = screen.current.environments;
+  expect(target).toMatchObject({ environmentId: "two", canScratch: false });
+  expect(source!.projects).not.toContain(scratch);
+  expect(screen.current.environments).toHaveLength(3);
+  await act(async () => screen.current.chooseHostProject(target!.projects[0]!));
+  expect(screen.current.selectedEnvironmentId).toBe("two");
+  expect(screen.current.isScratchDraft).toBe(false);
+});
+
+it("discards a late scratch result when the picker loses focus", async () => {
+  using screen = setup();
+  await screen.render(true, screen.projects[0]);
+  const original = screen.current.draftKey;
+  const pending = Promise.withResolvers<unknown>();
+  mocks.openScratch.mockReturnValueOnce(pending.promise);
+  let result!: Promise<boolean>;
+  act(() => {
+    result = screen.current.switchEnvironment(EnvironmentId.make("two"), true);
+  });
+  act(() => screen.current.cancelHostSwitch());
+  pending.resolve({ _tag: "Success", value: screen.projects[2] });
+  expect(await result).toBe(false);
+  expect(screen.current.switchingToEnvironmentId).toBeNull();
+  expect(screen.snapshot(original).project).toEqual({ environmentId: "one", projectId: "a" });
+});
+
+it("keeps PR and base only for a matching repository on the other host", async () => {
+  using screen = setup();
+  const repositoryIdentity = {
+    canonicalKey: "example.com/a",
+    locator: {
+      source: "git-remote" as const,
+      remoteName: "origin",
+      remoteUrl: "https://example.com/a.git",
+    },
+  };
+  const from = { ...screen.projects[0]!, repositoryIdentity };
+  const to = { ...screen.projects[2]!, repositoryIdentity };
+  mocks.projects.mockReturnValue([from, to, screen.projects[1]!]);
+  await screen.render(true, from);
+  const key = screen.current.draftKey;
+  await act(async () => screen.current.chooseHostProject(to));
+  expect(mocks.retargetDraft).toHaveBeenLastCalledWith(
+    key,
+    { environmentId: "two", projectId: "b" },
+    { keepPullRequestWorkspace: true, keepWorktreeBase: true },
+  );
+  await act(async () => screen.current.chooseHostProject(screen.projects[1]!));
+  expect(mocks.retargetDraft).toHaveBeenLastCalledWith(
+    key,
+    { environmentId: "one", projectId: "b" },
+    undefined,
+  );
 });

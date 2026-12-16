@@ -877,7 +877,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
                 ListHeaderComponent={
                   <>
                     <J3OpsSummaryBanner
-                      threads={launchingThreads}
+                      threads={threadListV2Layout.summaryThreads}
                       selectedEnvironmentId={options.selectedEnvironmentId}
                       compact
                     />
@@ -960,7 +960,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
                 ListHeaderComponent={
                   <>
                     <J3OpsSummaryBanner
-                      threads={launchingThreads}
+                      threads={threadListV2Layout.summaryThreads}
                       selectedEnvironmentId={options.selectedEnvironmentId}
                       compact
                     />

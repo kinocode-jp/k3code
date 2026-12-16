@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- loads the real host, relay and fake APNs / FCM at run time.
+// oxlint-disable effecttsgo/node-builtin-import -- loads the real host, relay and fake APNs / FCM at run time.
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -386,7 +386,9 @@ describe("K3 relay notifications, end to end", () => {
           kinds: DEFAULT_NOTIFY_KINDS,
           push: { platform: "ios", token },
         };
+        let now = 0;
         const sync = syncK3RelayNotifications({
+          now: () => now,
           tunnel: tunnelInput,
           transport: tunnel.transport,
           environmentId: host.environmentId,
@@ -400,11 +402,17 @@ describe("K3 relay notifications, end to end", () => {
         assert(opened.ok);
         expect(opened.payload.kind).toBe("input");
 
+        // リレー側だけで登録が消えた場合も、同じ端末トークンで再登録する。
+        yield* registerK3RelayPushToken({ ...tunnelInput, push: null });
+        now += 60_000;
+        yield* sync;
+        expect(yield* Effect.promise(() => host.notify("input", THREAD_ID))).toEqual(["sent"]);
+
         choice = null;
         yield* sync;
         expect((yield* readK3RelayNotificationStatus(tunnel.transport)).registered).toBe(false);
         expect(yield* Effect.promise(() => host.notify("input", THREAD_ID))).toEqual([]);
-        expect(apns.requests).toHaveLength(1);
+        expect(apns.requests).toHaveLength(2);
       }).pipe(Effect.scoped, Effect.provide(layerDevice)),
   );
 });

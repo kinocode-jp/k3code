@@ -13,7 +13,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import { requireOptionalNativeModule } from "expo";
 import Constants from "expo-constants";
-import * as Notifications from "expo-notifications";
+import { devicePushToken } from "./relayPushRegistration";
 import * as SecureStore from "expo-secure-store";
 import { Platform } from "react-native";
 
@@ -121,18 +121,6 @@ const pushPlatform = () =>
     : resolveApsEnvironment(Constants.expoConfig?.extra?.appVariant) === "sandbox"
       ? ("ios-sandbox" as const)
       : ("ios" as const);
-
-const devicePushToken = Effect.tryPromise({
-  try: async () => {
-    const permissions = await Notifications.getPermissionsAsync();
-    if (!permissions.granted) return null;
-    const token = await Notifications.getDevicePushTokenAsync();
-    return token.type === Platform.OS && typeof token.data === "string" && token.data.length > 0
-      ? token.data
-      : null;
-  },
-  catch: () => null,
-}).pipe(Effect.orElseSucceed(() => null));
 
 const layerSource = Layer.effect(
   K3RelayNotificationSource,

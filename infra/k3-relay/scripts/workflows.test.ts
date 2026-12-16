@@ -1,9 +1,9 @@
-// @effect-diagnostics nodeBuiltinImport:off -- reads the workflow files.
 import * as NodeFS from "node:fs";
 
 import { describe, expect, it } from "vite-plus/test";
 
-const read = (path: string) => NodeFS.readFileSync(new URL(path, import.meta.url), "utf8");
+const read = (path: string) =>
+  NodeFS.readFileSync(new URL(path, import.meta.url), "utf8").replaceAll("\r\n", "\n");
 const build = read("../../../.github/workflows/k3-relay-build.yml");
 const deploy = read("../../../.github/workflows/k3-relay-deploy.yml");
 
@@ -32,6 +32,19 @@ describe("k3-relay workflows", () => {
   it("checks the live relay against the deployed digest and commit", () => {
     expect(deploy).toContain("verify-live.sh");
     expect(deploy).toContain("gh attestation verify");
+  });
+
+  it("通知設定がないリレーや APK の配布を公開前に止める", () => {
+    const apk = read("../../../.github/workflows/k3-android-apk.yml");
+    const check = deploy.indexOf("${FCM_ACCOUNT:?");
+    expect(check).toBeGreaterThan(-1);
+    expect(check).toBeLessThan(deploy.indexOf("scp -F"));
+    const resources = apk.indexOf("dump resources");
+    expect(resources).toBeGreaterThan(-1);
+    expect(resources).toBeLessThan(apk.indexOf("actions/upload-artifact"));
+    expect(apk.slice(resources)).toContain("scripts/check-android-firebase.py");
+    expect(deploy).toContain("python3 infra/k3-relay/deploy/check-fcm.py");
+    expect(deploy).toContain('REQUIRE_ANDROID_PUSH: "1"');
   });
 
   it("never writes a secret value into the deploy workflow", () => {

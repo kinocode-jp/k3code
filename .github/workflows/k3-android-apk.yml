@@ -32,14 +32,18 @@ jobs:
     steps:
       - id: meta
         name: Resolve version
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
         run: |
           if [[ "${{ github.event_name }}" == "push" ]]; then
             tag="${GITHUB_REF_NAME}"
           else
-            tag="${{ inputs.tag }}"
-            [[ "$tag" == v* ]] || tag="v${tag}"
+            tag="$INPUT_TAG"
+            [[ "$tag" == v* || "$tag" == android-v* ]] || tag="v${tag}"
           fi
-          version="${tag#v}"
+          version="${tag#android-}"
+          version="${version#v}"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-][a-zA-Z0-9.-]+)?$ ]] || exit 1
           echo "tag=${tag}" >> "$GITHUB_OUTPUT"
           echo "version=${version}" >> "$GITHUB_OUTPUT"
           echo "K3CODE_MOBILE_VERSION=${version}" >> "$GITHUB_ENV"
@@ -85,13 +89,31 @@ jobs:
             } >> "$GITHUB_ENV"
             echo "Using release keystore from repository secrets."
           else
-            echo "K3CODE_ALLOW_DEBUG_SIGNED_RELEASE=1" >> "$GITHUB_ENV"
-            echo "::warning::K3CODE_ANDROID_KEYSTORE_* secrets are not set; building a debug-signed release APK."
+            echo "::error::Android 配布用の署名設定が不足しています"
+            exit 1
           fi
+
+      - name: Android 通知の Firebase 設定を検証
+        env:
+          GOOGLE_SERVICES: ${{ secrets.K3CODE_ANDROID_GOOGLE_SERVICES_BASE64 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          config="$RUNNER_TEMP/google-services.json"
+          if [[ -z "$GOOGLE_SERVICES" ]]; then
+            echo "::error::通知に必要な K3CODE_ANDROID_GOOGLE_SERVICES_BASE64 が未設定です"
+            exit 1
+          fi
+          printf '%s' "$GOOGLE_SERVICES" | base64 --decode > "$config"
+          jq -e '.project_info.project_id == "k3-code" and any(.client[]; .client_info.android_client_info.package_name == "jp.kinocode.k3code")' "$config" >/dev/null
+          echo "K3CODE_ANDROID_GOOGLE_SERVICES_FILE=$config" >> "$GITHUB_ENV"
 
       - name: Prebuild Android project
         working-directory: apps/mobile
-        run: pnpm exec expo prebuild --clean --platform android --no-install
+        run: |
+          pnpm exec expo prebuild --clean --platform android --no-install
+          test -s android/app/google-services.json
+          grep -q 'com.google.gms.google-services' android/app/build.gradle
 
       - name: Build release APK
         working-directory: apps/mobile/android
@@ -126,6 +148,9 @@ jobs:
             echo "::error::バージョン不一致 タグ=$VERSION Android=$native_version Expo=$expo_version"
             exit 1
           fi
+          # 配布する APK 内にも Firebase のリソースがあることを確認する。
+          aapt2="$(find "$ANDROID_HOME/build-tools" -name aapt2 -type f | sort -V | tail -1)"
+          "$aapt2" dump resources "$apk" | python3 scripts/check-android-firebase.py "$K3CODE_ANDROID_GOOGLE_SERVICES_FILE"
           out="K3-Code-${VERSION}-android.apk"
           cp "$apk" "$out"
           ls -lh "$out"
@@ -147,7 +172,11 @@ jobs:
         run: |
           set -euo pipefail
           asset="K3-Code-${VERSION}-android.apk"
-          if gh release view "$TAG" -R "$REPO" >/dev/null 2>&1; then
+          if [[ "$TAG" == android-v* ]]; then
+            gh release create "$TAG" "$asset" -R "$REPO" --target "$GITHUB_SHA" --latest=false \
+              --title "K3 Code Android v${VERSION}" \
+              --notes "Android 版の更新です。通知の登録と復旧、画像添付、ホスト切り替え、チャット画面を改善しました。"
+          elif gh release view "$TAG" -R "$REPO" >/dev/null 2>&1; then
             gh release upload "$TAG" "$asset" -R "$REPO" --clobber
           else
             gh release create "$TAG" "$asset" \

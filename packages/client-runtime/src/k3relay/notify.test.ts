@@ -4,6 +4,7 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 
 import {
+  checkK3RelayNotificationSync,
   forgetK3RelayNotificationSync,
   rememberK3RelayNotificationSync,
   resyncK3RelayNotifications,
@@ -16,16 +17,16 @@ describe("接続ごとの通知の同期", () => {
       const release = yield* Deferred.make<void>();
       const first = yield* rememberK3RelayNotificationSync(
         "connection-a",
-        Effect.sync(() => log.push("first:start")).pipe(
+        Effect.sync(() => void log.push("first:start")).pipe(
           Effect.andThen(Deferred.await(release)),
-          Effect.andThen(Effect.sync(() => log.push("first:end"))),
+          Effect.andThen(Effect.sync(() => void log.push("first:end"))),
         ),
       );
       const running = yield* Effect.forkChild(first);
       yield* Effect.yieldNow;
       yield* rememberK3RelayNotificationSync(
         "connection-a",
-        Effect.sync(() => log.push("second")),
+        Effect.sync(() => void log.push("second")),
       ).pipe(Effect.asVoid);
       const resync = yield* Effect.forkChild(resyncK3RelayNotifications);
       yield* Effect.yieldNow;
@@ -42,3 +43,15 @@ describe("接続ごとの通知の同期", () => {
     }),
   );
 });
+
+it.effect("通知同期で未接続、一部失敗、成功を区別する", () =>
+  Effect.gen(function* () {
+    assert.strictEqual(yield* checkK3RelayNotificationSync, "offline");
+    yield* rememberK3RelayNotificationSync("ok", Effect.void).pipe(Effect.asVoid);
+    yield* rememberK3RelayNotificationSync("bad", Effect.succeed(false)).pipe(Effect.asVoid);
+    assert.strictEqual(yield* checkK3RelayNotificationSync, "failed");
+    forgetK3RelayNotificationSync("bad");
+    assert.strictEqual(yield* checkK3RelayNotificationSync, "ok");
+    forgetK3RelayNotificationSync("ok");
+  }),
+);

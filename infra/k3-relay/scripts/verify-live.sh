@@ -21,6 +21,10 @@ while :; do
     got_digest=$(printf '%s' "$body" | jq -r '.imageDigest // empty' 2>/dev/null || true)
     got_commit=$(printf '%s' "$body" | jq -r '.gitCommit // empty' 2>/dev/null || true)
     if [ "$got_digest" = "$want_digest" ] && [ "$got_commit" = "$want_commit" ]; then
+      if [ "${base%/}" = "https://relay.k3.kinocode.jp" ] || [ "${REQUIRE_ANDROID_PUSH:-}" = 1 ]; then
+        printf '%s' "$body" | jq -e '.push.platforms | index("android") != null' >/dev/null \
+          || { echo "Android 通知が無効です" >&2; exit 1; }
+      fi
       echo "ok: $url reports imageDigest=$got_digest gitCommit=$got_commit"
       printf '%s\n' "$body" | jq .
       exit 0

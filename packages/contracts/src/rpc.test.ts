@@ -7,6 +7,31 @@ import { ORCHESTRATION_V2_WS_METHODS } from "./orchestrationV2.ts";
 import { WS_METHODS, WsRpcGroup } from "./rpc.ts";
 
 describe("WebSocket RPC contracts", () => {
+  it("中継用の添付先は正しい形式のハンドルだけを受け付ける", () => {
+    const decode = Schema.decodeUnknownExit(AttachmentCreateUploadUrlResult);
+    const handle = "aB0_".repeat(8);
+    const accepts = (suffix: string) =>
+      Exit.isSuccess(
+        decode({
+          attachmentId: "attachment",
+          relativeUrl: `/api/attachments/upload/${suffix}`,
+          expiresAt: 10_000,
+        }),
+      );
+    expect(accepts(`relay/${handle}`)).toBe(true);
+    expect(accepts(`relay-${handle}`)).toBe(true);
+    for (const suffix of [
+      "relay/",
+      "relay/..",
+      "relay/abc",
+      `relay/${handle}/extra`,
+      `other/${handle}`,
+      `relay/${handle}?x`,
+    ]) {
+      expect(accepts(suffix)).toBe(false);
+    }
+  });
+
   it("only accepts asset and upload URLs on their own server routes", () => {
     const decodeAsset = Schema.decodeUnknownExit(AssetCreateUrlResult);
     const decodeUpload = Schema.decodeUnknownExit(AttachmentCreateUploadUrlResult);

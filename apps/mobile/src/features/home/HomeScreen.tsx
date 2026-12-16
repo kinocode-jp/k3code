@@ -992,7 +992,7 @@ export function HomeScreen(props: HomeScreenProps) {
         />
       ) : null}
       <J3OpsSummaryBanner
-        threads={props.threads}
+        threads={threadListV2Layout.summaryThreads}
         selectedEnvironmentId={props.selectedEnvironmentId}
       />
       {!hasSearchQuery ? (

@@ -1,7 +1,7 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import type { EnvironmentId, ServerConfig } from "@t3tools/contracts";
 
-import { resolveThreadListV2Status } from "../threads/threadListV2";
+import { resolveThreadListV2RowStatus } from "../threads/threadListV2";
 
 export interface J3OpsSummary {
   readonly workingCount: number;
@@ -23,6 +23,8 @@ export function summarizeJ3Operations(input: {
       | "pendingSubagentRequest"
       | "pendingGuestMessageCount"
       | "runtime"
+      | "latestRun"
+      | "lastVisitedAt"
       | "blockedOnThreadWait"
     >
   >;
@@ -42,13 +44,13 @@ export function summarizeJ3Operations(input: {
       continue;
     }
 
-    const status = resolveThreadListV2Status(thread);
+    const status = resolveThreadListV2RowStatus(thread);
     switch (status) {
       case "working":
         workingCount += 1;
         break;
       case "waiting":
-        // resolveThreadListV2Status maps both `runtime.status === "idle"` and
+        // resolveThreadListV2RowStatus maps both `runtime.status === "idle"` and
         // `runtime.status === "running" && blockedOnThreadWait === true` to "waiting".
         // Only count genuinely running threads waiting on child work as working.
         if (thread.runtime?.status === "running" && thread.blockedOnThreadWait === true) {
@@ -61,9 +63,9 @@ export function summarizeJ3Operations(input: {
         attentionCount += 1;
         break;
       case "failed":
-      case "limited":
         failedCount += 1;
         break;
+      case "limited":
       case "ready":
         break;
     }

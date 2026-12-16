@@ -21,7 +21,6 @@ import {
   CommandId,
   DEFAULT_PROVIDER_INTERACTION_MODE,
   MessageId,
-  repositoryGroupingKeyOf,
   ThreadId,
 } from "@t3tools/contracts";
 import { threadContextsOutsideEnvironment } from "@t3tools/shared/composerContextReferences";
@@ -78,6 +77,7 @@ import {
   useRemoteConnectionStatus,
   useSavedRemoteConnections,
 } from "../../state/use-remote-environment-registry";
+import { isScratchProject } from "@t3tools/client-runtime/state/projects";
 import { availableScratchWorkspaceRoot } from "@t3tools/client-runtime/operations/projects";
 import {
   isAtomCommandInterrupted,
@@ -96,11 +96,7 @@ import {
   resolveNewTaskBranchWorktreePath,
   resolveNewTaskLocalWorkspaceSelection,
 } from "./new-task-context-presentation";
-import {
-  isSameRepository,
-  resolveEnvironmentProjectMatch,
-  workspaceFolderName,
-} from "./new-task-project-selection";
+import { isSameRepository, resolveEnvironmentProjectMatch } from "./new-task-project-selection";
 import { useNewTaskProjectDefaults } from "./use-new-task-project-defaults";
 import { resolveNewThreadRuntimeMode } from "./thread-settings-options";
 import { resolveProjectThreadCreationBranch } from "./projectThreadCreationValidation";
@@ -187,6 +183,10 @@ type NewTaskFlowContextValue = {
     readonly environmentId: EnvironmentId;
     readonly environmentLabel: string;
     readonly isPinned: boolean;
+    readonly connected: boolean;
+    readonly canScratch: boolean;
+    readonly projects: ReadonlyArray<EnvironmentProject>;
+    readonly canCycle: boolean;
   }>;
   readonly selectedProject: EnvironmentProject | null;
   /** The machines the selected project's environment links to, whose threads it can read. */
@@ -210,7 +210,9 @@ type NewTaskFlowContextValue = {
     readonly kind: "missing" | "pickProject";
   } | null;
   readonly selectEnvironment: (environmentId: EnvironmentId) => void;
-  readonly switchEnvironment: (environmentId: EnvironmentId) => Promise<boolean>;
+  readonly chooseHostProject: (project: EnvironmentProject) => void;
+  readonly cancelHostSwitch: () => void;
+  readonly switchEnvironment: (environmentId: EnvironmentId, scratch?: boolean) => Promise<boolean>;
   readonly switchingToEnvironmentId: EnvironmentId | null;
   readonly setSelectedModelKey: (
     key: string | null,
@@ -624,26 +626,34 @@ export function NewTaskFlowProvider(
 
   const selectEnvironment = (environmentId: EnvironmentId) => {
     const match = resolveEnvironmentProjectMatch(
-      projects.filter((project) => project.environmentId === environmentId),
+      projects.filter(
+        (project) =>
+          project.environmentId === environmentId &&
+          project.archivedAt == null &&
+          !isScratchProject(project, serverConfigs.get(environmentId)?.scratchWorkspaceRoot),
+      ),
       selectedProject,
     );
-    const draftKey = match
-      ? carryDraftContentTo(match, {
-          // A name or title match may be another repository, which must not receive the PR checkout.
-          keepPullRequestWorkspace: isSameRepository(match, selectedProject),
-          keepWorktreeBase: true,
-        })
-      : readFlow().draftKey;
-    updateFlow({
-      draftKey,
-      environmentId,
-      projectKey: match ? scopedProjectKey(match.environmentId, match.id) : null,
+    if (match) chooseHostProject(match);
+  };
+
+  const chooseHostProject = (match: EnvironmentProject) => {
+    cancelHostSwitch();
+    const environmentId = match.environmentId;
+    if (
+      environmentId === selectedProject?.environmentId ||
+      !isSameRepository(match, selectedProject)
+    ) {
+      setProject(match);
+      return;
+    }
+    const draftKey = carryDraftContentTo(match, {
+      keepPullRequestWorkspace: true,
+      keepWorktreeBase: true,
     });
-    const base =
-      match && draftKey !== null
-        ? newWorktreeBase(getComposerDraftSnapshot(draftKey).workspaceSelection)
-        : null;
-    if (!match || draftKey === null || base === null || match.workspaceRoot === "") return;
+    updateFlow({ draftKey, environmentId, projectKey: scopedProjectKey(environmentId, match.id) });
+    const base = newWorktreeBase(getComposerDraftSnapshot(draftKey).workspaceSelection);
+    if (base === null || match.workspaceRoot === "") return;
     // A base the destination lacks falls back to its default branch.
     void readRefExists(appAtomRegistry, vcsEnvironment.readRefs, {
       environmentId: match.environmentId,
@@ -671,13 +681,20 @@ export function NewTaskFlowProvider(
     null,
   );
   const latestSwitchRef = useRef<object | null>(null);
-  const switchEnvironment = async (environmentId: EnvironmentId): Promise<boolean> => {
-    if (environmentId === selectedEnvironmentId) {
+  const cancelHostSwitch = React.useCallback(() => {
+    latestSwitchRef.current = null;
+    setSwitchingToEnvironmentId(null);
+  }, []);
+  const switchEnvironment = async (
+    environmentId: EnvironmentId,
+    scratch = isScratchDraft,
+  ): Promise<boolean> => {
+    if (environmentId === selectedEnvironmentId && scratch === isScratchDraft) {
       latestSwitchRef.current = null;
       setSwitchingToEnvironmentId(null);
       return true;
     }
-    if (!isScratchDraft) {
+    if (!scratch) {
       selectEnvironment(environmentId);
       return true;
     }
@@ -691,13 +708,16 @@ export function NewTaskFlowProvider(
       draftKey !== null && isTriagePrompt(getComposerDraftSnapshot(draftKey).text)
         ? await prepareTriage(environmentId)
         : null;
+    if (latestSwitchRef.current !== request) return false;
     const result =
       triage?._tag === "Failure" ? triage : await openScratch({ environmentId, input: {} });
     if (latestSwitchRef.current !== request) return false;
     latestSwitchRef.current = null;
     setSwitchingToEnvironmentId(null);
     // A project picked while this waited stands.
-    if (readFlow().projectKey !== projectKey) return false;
+    const active = readFlow();
+    if (active.projectKey !== projectKey || active.draftKey !== draftKey || active.submitting)
+      return false;
     if (result._tag === "Success") {
       if (triage?._tag === "Success" && draftKey !== null && readFlow().draftKey === draftKey) {
         // Read now, so text typed while the machine prepared the session is kept.
@@ -895,74 +915,37 @@ export function NewTaskFlowProvider(
     };
   };
 
-  const scratchEnvironments = connectedEnvironments.filter(
-    (environment) =>
-      availableScratchWorkspaceRoot(
-        environment.connectionState,
-        serverConfigs.get(environment.environmentId),
-      ) !== null,
-  );
-
-  const selectedRepositoryKey = selectedProject?.repositoryIdentity
-    ? repositoryGroupingKeyOf(selectedProject.repositoryIdentity)
-    : null;
-  const selectedWorkspaceBasename = selectedProject
-    ? workspaceFolderName(selectedProject.workspaceRoot)
-    : null;
-  const selectedProjectTitle = selectedProject?.title ?? null;
-  const environments = (() => {
-    if (isScratchDraft) {
-      return scratchEnvironments.map((environment) => ({
-        environmentId: environment.environmentId,
-        environmentLabel: environment.environmentLabel,
-        isPinned: environment.isPinned,
-      }));
-    }
-    const pinnedById = new Map(
-      connectedEnvironments.map((environment) => [environment.environmentId, environment.isPinned]),
-    );
-    const seen = new Set<EnvironmentId>();
-    const result: Array<{
-      readonly environmentId: EnvironmentId;
-      readonly environmentLabel: string;
-      readonly isPinned: boolean;
-    }> = [];
-    const hostsSelectedRepository = (project: EnvironmentProject) => {
-      if (selectedRepositoryKey === null && selectedWorkspaceBasename === null) {
-        return true;
-      }
-      const projectKey = project.repositoryIdentity
-        ? repositoryGroupingKeyOf(project.repositoryIdentity)
-        : null;
-      if (selectedRepositoryKey !== null && projectKey !== null) {
-        return projectKey === selectedRepositoryKey;
-      }
-      return (
-        (selectedWorkspaceBasename !== null &&
-          workspaceFolderName(project.workspaceRoot) === selectedWorkspaceBasename) ||
-        (selectedProjectTitle !== null && project.title === selectedProjectTitle)
+  const statusById = new Map(connectedEnvironments.map((host) => [host.environmentId, host]));
+  const environments = orderPinnedEnvironmentsFirst(
+    Object.values(savedConnectionsById).map(({ environmentId, environmentLabel }) => {
+      const host = statusById.get(environmentId);
+      const config = serverConfigs.get(environmentId);
+      const connected = host?.connectionState === "connected";
+      const canScratch = availableScratchWorkspaceRoot(host?.connectionState, config) !== null;
+      const choices = projects.filter(
+        (project) =>
+          project.environmentId === environmentId &&
+          project.archivedAt == null &&
+          !isScratchProject(project, config?.scratchWorkspaceRoot),
       );
-    };
-    for (const project of projects) {
-      if (!hostsSelectedRepository(project)) {
-        continue;
-      }
-      if (seen.has(project.environmentId)) {
-        continue;
-      }
-      const environment = savedConnectionsById[project.environmentId];
-      if (!environment) {
-        continue;
-      }
-      seen.add(project.environmentId);
-      result.push({
-        environmentId: project.environmentId,
-        environmentLabel: environment.environmentLabel,
-        isPinned: pinnedById.get(project.environmentId) === true,
-      });
-    }
-    return orderPinnedEnvironmentsFirst(result, (environment) => environment.isPinned);
-  })();
+      return {
+        environmentId,
+        environmentLabel,
+        isPinned: host?.isPinned === true,
+        connected,
+        canScratch,
+        projects: isScratchDraft && isTriagePrompt(prompt) ? [] : choices,
+        canCycle: isScratchDraft
+          ? canScratch
+          : connected &&
+            choices.some(
+              (project) =>
+                project === selectedProject || isSameRepository(project, selectedProject),
+            ),
+      };
+    }),
+    (host) => host.isPinned,
+  );
 
   // Also while the first read is in flight: its answer may predate the repository.
   const awaitsRepositoryChoice =
@@ -1029,6 +1012,8 @@ export function NewTaskFlowProvider(
         ? { draftId: props.routeDraftId, kind: routeDraftResolution.kind }
         : null,
     selectEnvironment,
+    chooseHostProject,
+    cancelHostSwitch,
     switchEnvironment,
     switchingToEnvironmentId,
     setSelectedModelKey,

@@ -1322,6 +1322,7 @@ describe("Working section beta", () => {
     ]);
     expect(layout.workingCount).toBe(1);
     expect(layout.workingShelfHeaderIndex).toBe(4);
+    expect(layout.summaryThreads.map((thread) => thread.id)).toEqual([...ids(layout), "working"]);
 
     const off = build({ workingShelfEnabled: false });
     expect(ids(off)).toContain("working");

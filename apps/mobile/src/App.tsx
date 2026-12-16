@@ -52,6 +52,7 @@ import {
 import { RootStack, rootPathnameFromState, workspaceLocationFromState } from "./Stack";
 import { I18nProvider } from "./i18n/I18nProvider";
 import { DEFAULT_LOCALE } from "./i18n/locales";
+import { installK3RelayNotificationRefresh } from "./features/agent-awareness/relayPushRegistration";
 import { appAtomRegistry } from "./state/atom-registry";
 import { installK3RelayLinks } from "./features/connection/k3relayLinks";
 import { subscribeComposerDraftModelReconciliation } from "./state/use-composer-drafts";
@@ -230,6 +231,7 @@ function installForegroundReturns(): () => void {
 }
 
 const appServiceDisposers = [
+  installK3RelayNotificationRefresh(),
   installUiRuntimeMemoryWarningGc(),
   installForegroundReturns(),
   subscribeComposerDraftModelReconciliation({

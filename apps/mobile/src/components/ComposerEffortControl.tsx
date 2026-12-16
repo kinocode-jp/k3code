@@ -6,7 +6,8 @@ import { useGT } from "gt-react-native";
 
 import type { ModelOption } from "../lib/modelOptions";
 import { resolveComposerEffortState } from "./composerEffortState";
-import { ComposerInlineControl } from "./ComposerToolbar";
+import { composerOptionInitial } from "./composerOptionInitial";
+import { ComposerInlineControl, ComposerOptionBadge } from "./ComposerToolbar";
 import * as Dialog from "./ui/Dialog";
 import { Menu } from "./ui/Menu";
 
@@ -19,7 +20,6 @@ export function ComposerEffortControl(props: {
   readonly prompt: string;
   readonly disabled?: boolean;
   readonly size?: "regular" | "large";
-  readonly compact?: boolean;
   readonly onPromptChange: (prompt: string) => void;
   readonly onUpdateOptionSelections: (
     options: ReadonlyArray<ProviderOptionSelection> | undefined,
@@ -45,7 +45,15 @@ export function ComposerEffortControl(props: {
       disabled={props.disabled}
       static
       label={state.currentLabel}
-      maxWidth={props.compact ? 96 : 132}
+      renderIcon={(size) => (
+        <ComposerOptionBadge
+          round
+          size={size}
+          initial={composerOptionInitial(state.currentLabel, state.currentValue)}
+        />
+      )}
+      iconOnly
+      showChevron={false}
     />
   );
 

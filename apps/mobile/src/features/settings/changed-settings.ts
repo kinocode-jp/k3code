@@ -101,6 +101,7 @@ export function changedMobileSettings(
     "SettingsOrganization",
     (p.language ?? DEFAULT_LANGUAGE) !== DEFAULT_LANGUAGE ||
       p.workingShelfEnabled === false ||
+      p.chatStatusSummaryEnabled === true ||
       p.sectionColorsEnabled === false ||
       p.useLastProjectForNewThreads === false ||
       !Equal.equals(

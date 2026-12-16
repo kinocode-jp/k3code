@@ -148,7 +148,7 @@ export const AttachmentCreateUploadUrlResult = Schema.Struct({
   attachmentId: TrimmedNonEmptyString.check(Schema.isMaxLength(256)),
   relativeUrl: TrimmedNonEmptyString.check(
     Schema.isMaxLength(4096),
-    Schema.isPattern(/^\/api\/attachments\/upload\/(?!\.{1,2}$)[\w.-]+$/u),
+    Schema.isPattern(/^\/api\/attachments\/upload\/(?:relay\/[\w-]{32}|(?!\.{1,2}$)[\w.-]+)$/u),
   ),
   expiresAt: Schema.Number,
 });
