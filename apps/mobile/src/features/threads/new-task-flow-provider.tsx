@@ -624,6 +624,15 @@ export function NewTaskFlowProvider(
     });
   };
 
+  const [switchingToEnvironmentId, setSwitchingToEnvironmentId] = useState<EnvironmentId | null>(
+    null,
+  );
+  const latestSwitchRef = useRef<object | null>(null);
+  const cancelHostSwitch = React.useCallback(() => {
+    latestSwitchRef.current = null;
+    setSwitchingToEnvironmentId(null);
+  }, []);
+
   const selectEnvironment = (environmentId: EnvironmentId) => {
     const match = resolveEnvironmentProjectMatch(
       projects.filter(
@@ -677,14 +686,6 @@ export function NewTaskFlowProvider(
 
   const openScratch = useAtomCommand(projectEnvironment.openScratch, { reportFailure: false });
   const prepareTriage = usePrepareTriage();
-  const [switchingToEnvironmentId, setSwitchingToEnvironmentId] = useState<EnvironmentId | null>(
-    null,
-  );
-  const latestSwitchRef = useRef<object | null>(null);
-  const cancelHostSwitch = React.useCallback(() => {
-    latestSwitchRef.current = null;
-    setSwitchingToEnvironmentId(null);
-  }, []);
   const switchEnvironment = async (
     environmentId: EnvironmentId,
     scratch = isScratchDraft,

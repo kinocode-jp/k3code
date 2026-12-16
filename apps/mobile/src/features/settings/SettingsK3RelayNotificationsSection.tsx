@@ -60,7 +60,7 @@ export function SettingsK3RelayNotificationsSection() {
   const handleEnabledChange = async (enabled: boolean) => {
     if (checking) return;
     setChecking(true);
-    try {
+    const apply = async () => {
       if (enabled) {
         const permission = await runtime.runPromiseExit(requestAgentNotificationPermission);
         if (permission._tag === "Failure" || permission.value.type !== "granted") {
@@ -78,9 +78,11 @@ export function SettingsK3RelayNotificationsSection() {
       const saved = await save({ ...current, enabled });
       if (saved._tag === "Failure")
         Dialog.alert(gt`Notifications unavailable`, gt`The request failed. Try again.`);
-    } finally {
-      setChecking(false);
-    }
+    };
+    await apply().catch(() => {
+      Dialog.alert(gt`Notifications unavailable`, gt`The request failed. Try again.`);
+    });
+    setChecking(false);
   };
 
   const kindRow = (
