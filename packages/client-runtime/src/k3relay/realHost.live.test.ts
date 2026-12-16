@@ -1,10 +1,12 @@
-// @effect-diagnostics nodeBuiltinImport:off globalDate:off globalFetch:off globalConsole:off - drives a deployed relay over the network.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-console -- drives a deployed relay over the network.
 import * as NodeDns from "node:dns";
 import * as NodeFS from "node:fs";
 import * as NodeURL from "node:url";
 
 import { assert, describe, expect, it } from "@effect/vitest";
 import {
+  AttachmentCreateUploadUrlInput,
+  AttachmentCreateUploadUrlResult,
   type K3RelayDevice,
   type K3RelayHostState,
   type K3RelayPairingOffer,
@@ -160,15 +162,8 @@ const HostRpcs = RpcGroup.make(
     error: Schema.String,
   }),
   Rpc.make("relayProbe.uploadUrl", {
-    payload: Schema.Struct({
-      name: Schema.String,
-      mimeType: Schema.String,
-      sizeBytes: Schema.Number,
-    }),
-    success: Schema.Struct({
-      relativeUrl: Schema.String,
-      attachmentId: Schema.optionalKey(Schema.String),
-    }),
+    payload: AttachmentCreateUploadUrlInput,
+    success: AttachmentCreateUploadUrlResult,
     error: Schema.String,
   }),
 );
@@ -328,13 +323,13 @@ describe.skipIf(!LIVE)("K3 Relay against a deployed relay", () => {
               uploadThroughRelay({
                 transport: tunnel.transport,
                 url: `${K3_RELAY_PROVISIONAL_ORIGIN}${slot.relativeUrl}`,
-                body: new Blob([bytes]),
+                body: bytes,
                 mimeType: "image/png",
                 onProgress: () => undefined,
               }),
             );
             const uploadMs = elapsed(uploadAt);
-            const minted = yield* rpc["relayProbe.assetUrl"]({ attachmentId: slot.attachmentId! });
+            const minted = yield* rpc["relayProbe.assetUrl"]({ attachmentId: slot.attachmentId });
             const kept = new Map<string, Uint8Array>();
             const cache = makeRelayAssetCache({
               put: async ({ bytes: b }: { readonly bytes: Uint8Array }) => {

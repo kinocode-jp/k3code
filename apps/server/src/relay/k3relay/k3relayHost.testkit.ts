@@ -2,6 +2,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   AttachmentCreateUploadUrlInput,
+  AttachmentCreateUploadUrlResult,
   EnvironmentHttpApi,
   type K3RelayAccountProvider,
   type K3RelayAccountState,
@@ -116,7 +117,7 @@ export const RelayProbeRpcs = RpcGroup.make(
   /** `attachments.createUploadUrl`, as `ws.ts` issues it to this socket's caller. */
   Rpc.make("relayProbe.uploadUrl", {
     payload: AttachmentCreateUploadUrlInput,
-    success: RelayProbeIssued,
+    success: AttachmentCreateUploadUrlResult,
     error: Schema.String,
   }),
   Rpc.make(WS_METHODS.k3RelaySubscribe, {
@@ -228,7 +229,6 @@ const layerRpcRoute = HttpRouter.add(
             ),
           "relayProbe.uploadUrl": (input) =>
             issueAttachmentUploadUrl(input, relayDeviceId).pipe(
-              Effect.map(({ relativeUrl, attachmentId }) => ({ relativeUrl, attachmentId })),
               Effect.catch(issueFailed),
               Effect.provideContext(assetContext),
             ),

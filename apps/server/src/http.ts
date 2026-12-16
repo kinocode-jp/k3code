@@ -816,16 +816,21 @@ export const layerAttachmentUploadRoute = HttpRouter.add(
     }
 
     const relayed = isRelayRequest(request);
-    const relayHandlePrefix = `${K3_RELAY_UPLOAD_ROUTE_PREFIX.slice(ATTACHMENT_UPLOAD_ROUTE_PREFIX.length + 1)}/`;
+    const relayPrefix = K3_RELAY_UPLOAD_ROUTE_PREFIX.slice(
+      ATTACHMENT_UPLOAD_ROUTE_PREFIX.length + 1,
+    );
     let token = url.value.pathname.slice(`${ATTACHMENT_UPLOAD_ROUTE_PREFIX}/`.length);
-    const viaHandle = token.startsWith(relayHandlePrefix);
+    // 旧形式の relay/ と、配布済みアプリでも使える relay- の両方を受け付ける。
+    const viaHandle =
+      token.startsWith(`${relayPrefix}/`) ||
+      (token.startsWith(`${relayPrefix}-`) && !token.includes("."));
     if (viaHandle !== relayed) {
       // As with assets: a relay handle only through the relay, a signed URL never through it.
       return relayed
         ? HttpServerResponse.jsonUnsafe(k3RelayUnsupportedResponse("signed-url"), { status: 403 })
         : HttpServerResponse.text("Not Found", { status: 404 });
     }
-    if (viaHandle) token = token.slice(relayHandlePrefix.length);
+    if (viaHandle) token = token.slice(relayPrefix.length + 1);
     if (!token) {
       return HttpServerResponse.text("Not Found", { status: 404 });
     }

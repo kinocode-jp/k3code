@@ -1,9 +1,10 @@
-// @effect-diagnostics nodeBuiltinImport:off -- loads the real host from apps/server at run time.
 import * as NodeURL from "node:url";
 
 import { assert, describe, expect, it } from "@effect/vitest";
 import {
   type K3RelayDevice,
+  AttachmentCreateUploadUrlInput,
+  AttachmentCreateUploadUrlResult,
   type K3RelayHostState,
   K3RelayHostState as K3RelayHostStateSchema,
   type K3RelayPairingOffer,
@@ -209,12 +210,8 @@ const HostRpcs = RpcGroup.make(
     error: Schema.String,
   }),
   Rpc.make("relayProbe.uploadUrl", {
-    payload: Schema.Struct({
-      name: Schema.String,
-      mimeType: Schema.String,
-      sizeBytes: Schema.Number,
-    }),
-    success: Issued,
+    payload: AttachmentCreateUploadUrlInput,
+    success: AttachmentCreateUploadUrlResult,
     error: Schema.String,
   }),
   Rpc.make(WS_METHODS.k3RelaySubscribe, {
@@ -463,7 +460,7 @@ describe("K3 Relay client against the real host", () => {
           mimeType: "image/png",
           sizeBytes: bytes.byteLength,
         });
-        expect(slot.relativeUrl.startsWith("/api/attachments/upload/relay/")).toBe(true);
+        expect(slot.relativeUrl).toMatch(/^\/api\/attachments\/upload\/relay-[\w-]{32}$/u);
         const progress: Array<number> = [];
         yield* Effect.promise(() =>
           uploadThroughRelay({
@@ -477,19 +474,44 @@ describe("K3 Relay client against the real host", () => {
         expect(progress.at(-1)).toBe(1);
 
         // `<img>` gets a local URL holding exactly the uploaded bytes.
-        const minted = yield* rpc["relayProbe.assetUrl"]({ attachmentId: slot.attachmentId! });
+        const minted = yield* rpc["relayProbe.assetUrl"]({ attachmentId: slot.attachmentId });
         expect(minted.relativeUrl.startsWith("/api/assets/file/")).toBe(true);
         const memory = memoryAssetStore();
         const cache = makeRelayAssetCache(memory.store);
         const local = yield* resolveRelayAssetUrl(cache, prepared, minted.relativeUrl, "photo");
         expect(memory.kept.get(local)).toEqual(bytes);
         // A re-mint names a new handle; the same asset key keeps the copy and its URL.
-        const reminted = yield* rpc["relayProbe.assetUrl"]({ attachmentId: slot.attachmentId! });
+        const reminted = yield* rpc["relayProbe.assetUrl"]({ attachmentId: slot.attachmentId });
         expect(reminted.relativeUrl).not.toBe(minted.relativeUrl);
         expect(yield* resolveRelayAssetUrl(cache, prepared, reminted.relativeUrl, "photo")).toBe(
           local,
         );
         expect(cache.stats().entries).toBe(1);
+
+        // Android は Blob ではなく端末で読み込んだバイト列を直接送る。
+        const mobile = yield* rpc["relayProbe.uploadUrl"]({
+          name: "Screenshot_20261216.png",
+          mimeType: "image/png",
+          sizeBytes: bytes.byteLength,
+        });
+        // 既存の Android 版が持つ検証規則でも受信できること。
+        expect(mobile.relativeUrl).toMatch(/^\/api\/attachments\/upload\/(?!\.{1,2}$)[\w.-]+$/u);
+        yield* Effect.promise(() =>
+          uploadThroughRelay({
+            transport: tunnel.transport,
+            url: `${K3_RELAY_PROVISIONAL_ORIGIN}${mobile.relativeUrl}`,
+            body: bytes,
+            mimeType: "image/png",
+          }),
+        );
+        const asset = yield* rpc["relayProbe.assetUrl"]({ attachmentId: mobile.attachmentId });
+        const fetched = yield* Effect.promise(async () => {
+          const response = await tunnel.transport.fetch(
+            `${K3_RELAY_PROVISIONAL_ORIGIN}${asset.relativeUrl}`,
+          );
+          return new Uint8Array(await response.arrayBuffer());
+        });
+        expect(fetched).toEqual(bytes);
 
         // Over the cap, the fetch stops and nothing is kept.
         const small = makeRelayAssetCache(memoryAssetStore().store, {
@@ -626,15 +648,13 @@ describe("K3 Relay client against the real host", () => {
   it.live("an offline host shows as offline, not as an unreachable relay", () =>
     Effect.gen(function* () {
       const relay = yield* startRelay;
-      const { input, stop } = yield* Effect.gen(function* () {
-        const testkit = yield* loadHostTestkit;
-        const host = yield* Effect.promise(() =>
-          testkit.startK3RelayTestHost({ relayUrl: relay.url }),
-        );
-        const { registration } = yield* pairThroughOnboarding(host);
-        return { input: yield* k3relayTunnelInput(registration.profile), stop: host.dispose };
-      });
-      yield* Effect.promise(stop);
+      const testkit = yield* loadHostTestkit;
+      const host = yield* Effect.promise(() =>
+        testkit.startK3RelayTestHost({ relayUrl: relay.url }),
+      );
+      const { registration } = yield* pairThroughOnboarding(host);
+      const input = yield* k3relayTunnelInput(registration.profile);
+      yield* Effect.promise(host.dispose);
       expect(yield* refineWithPresence("relay-unreachable", input)).toBe("host-offline");
     }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(layerDevice, layerWebSocketGlobal))),
   );

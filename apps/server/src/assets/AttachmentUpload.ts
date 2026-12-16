@@ -115,7 +115,8 @@ export const issueAttachmentUploadUrl = Effect.fn("AttachmentUpload.issueUrl")(f
       claims,
       expiresAt,
     });
-    return { attachmentId, relativeUrl: `${K3_RELAY_UPLOAD_ROUTE_PREFIX}/${handle}`, expiresAt };
+    // 配布済みのクライアントは upload/ の後にパス要素を1つだけ受け付ける。
+    return { attachmentId, relativeUrl: `${K3_RELAY_UPLOAD_ROUTE_PREFIX}-${handle}`, expiresAt };
   }
   const encodedPayload = base64UrlEncode(encodeAttachmentUploadClaims(claims));
 
