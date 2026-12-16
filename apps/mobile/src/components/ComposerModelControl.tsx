@@ -21,6 +21,7 @@ export function ComposerModelControl(props: {
   readonly size?: "regular" | "large";
   readonly iconOnly?: boolean;
   readonly hidePrimaryEffort?: boolean;
+  readonly onLongPress?: (() => void) | undefined;
   readonly onPress: () => void;
 }) {
   const gt = useGT();
@@ -126,6 +127,7 @@ export function ComposerModelControl(props: {
         ) : undefined
       }
       maxWidth="100%"
+      onLongPress={props.onLongPress}
       onPress={props.onPress}
     />
   );

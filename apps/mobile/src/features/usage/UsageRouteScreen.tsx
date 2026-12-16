@@ -49,6 +49,8 @@ import { useWorkspaceSettledContentWidth } from "../layout/workspace-content-wid
 import { cn } from "../../lib/cn";
 import { useFormattingLocale } from "../../i18n/formattingLocale";
 import type { MessageResolver } from "../../i18n/messages";
+import { useNavigation } from "@react-navigation/native";
+import { openSettingsTopic } from "../settings/settings-navigation";
 import { SettingsScreen } from "../settings/components/SettingsScreen";
 import { NativeWorkspaceTabActivityContext } from "../../native/v5-workspace-context";
 import { useUsage, type EnvironmentUsageStatus } from "../../state/usage";
@@ -120,6 +122,7 @@ function UsageScreen(props: {
 }) {
   const gt = useGT();
   const m = useMessages();
+  const navigation = useNavigation();
   const viewOptions = VIEW_OPTIONS.map((option) => ({ ...option, label: m(option.label) }));
   const windowOptions = WINDOW_OPTIONS.map((option) => ({
     ...option,
@@ -270,6 +273,17 @@ function UsageScreen(props: {
   return (
     <SettingsScreen
       title={gt({ context: "screen title" })`Usage`}
+      actions={
+        view === "limits"
+          ? [
+              {
+                accessibilityLabel: gt`Show usage consumed`,
+                icon: "gearshape",
+                onPress: () => openSettingsTopic(navigation, "bars"),
+              },
+            ]
+          : undefined
+      }
       menus={showEnvironmentFilter ? [environmentMenu] : undefined}
       trailing={props.headerTrailing}
       workspaceRoot={props.workspace}

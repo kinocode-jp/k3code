@@ -1,3 +1,4 @@
+import { useSettingsTopic } from "./useSettingsPage";
 import { msg } from "gt-react";
 import {
   backgroundCompactionDescription,
@@ -34,26 +35,31 @@ import {
 } from "./useScopedSettings";
 import { useOptionalSettingsScope, useSettingsScope } from "./SettingsScopeContext";
 import { firstManagedDenial, usePrimaryManagedPolicy } from "~/state/managedPolicy";
-import { threadPopoutsSupported } from "~/threadPopoutStore";
 
 /** Features still settling in. */
 export function LabsSettingsPanel() {
+  const show = useSettingsTopic("/settings/labs");
   const gt = useGT();
   return (
     <SettingsPageContainer>
       <SettingsSection id="beta" title={gt`Beta`}>
-        <BoringSidebarRow />
-        <ThreadGroupsRow />
-        {threadPopoutsSupported ? <ThreadPopoutWindowsRow /> : null}
+        {show("boring-sidebar") ? <BoringSidebarRow /> : null}
+        {show("thread-groups") ? <ThreadGroupsRow /> : null}
         {/* Clerk is only mounted when this build has T3 Connect. */}
-        {hasCloudPublicConfig() ? <GuestLinksRowWithSignIn /> : <GuestLinksRow />}
-        <WorkflowsRow />
-        <WorkflowSkippedRunsRow />
-        <BackgroundCompactionRow />
-        <McpGatewayRow />
-        <SimlockHostsRow />
-        <FastWorktreeCheckoutRow />
-        <AgentFeedbackRow />
+        {show("guest-links") ? (
+          hasCloudPublicConfig() ? (
+            <GuestLinksRowWithSignIn />
+          ) : (
+            <GuestLinksRow />
+          )
+        ) : null}
+        {show("workflows-beta") ? <WorkflowsRow /> : null}
+        {show("workflow-skipped-runs") ? <WorkflowSkippedRunsRow /> : null}
+        {show("background-compaction-beta") ? <BackgroundCompactionRow /> : null}
+        {show("mcp-gateway-beta") ? <McpGatewayRow /> : null}
+        {show("simlock-hosts") ? <SimlockHostsRow /> : null}
+        {show("worktree-fast-checkout") ? <FastWorktreeCheckoutRow /> : null}
+        {show("agent-feedback") ? <AgentFeedbackRow /> : null}
       </SettingsSection>
     </SettingsPageContainer>
   );
@@ -127,29 +133,6 @@ function BoringSidebarMultilineRow() {
             updateSettings({ boringSidebarMultilineRows: Boolean(checked) })
           }
           aria-label={gt`Two-line folder rows`}
-        />
-      }
-    />
-  );
-}
-
-function ThreadPopoutWindowsRow() {
-  const searchableSetting = useSearchableSetting();
-  const settings = useScopedSettings();
-  const updateSettings = useUpdateScopedSettings();
-  const gt = useGT();
-  return (
-    <SettingsRow
-      {...searchableSetting("thread-popout-windows")}
-      devicePreference
-      description={gt`Open a thread in its own window, from its title or right-click menu.`}
-      control={
-        <Switch
-          checked={settings.threadPopoutWindowsEnabled}
-          onCheckedChange={(checked) =>
-            updateSettings({ threadPopoutWindowsEnabled: Boolean(checked) })
-          }
-          aria-label={gt`Thread pop-out windows`}
         />
       }
     />

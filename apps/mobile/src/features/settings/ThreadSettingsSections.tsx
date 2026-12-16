@@ -1,3 +1,4 @@
+import { topics, readTopic, type TopicScreenProps } from "./settings-topics";
 import { backgroundCompactionDescription } from "@t3tools/client-runtime/contract-labels";
 import { T, useGT, msg, useMessages } from "gt-react-native";
 import { Button } from "../../components/ui/Button";
@@ -12,14 +13,14 @@ import { AutoSettleDaysField } from "./components/AutoSettleDaysField";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import { useAtomValue } from "@effect/atom-react";
 import { AsyncResult } from "effect/reactivity";
-import type { ComponentProps } from "react";
+import { useState, type ComponentProps } from "react";
 import { TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts";
 import { supportsSharedSettingsSync } from "@t3tools/client-runtime/state/shared-settings";
 import { AppText as Text } from "../../components/ui/AppText";
-import { useEnvironments } from "../../state/environments";
+import { useSettingsEnvironmentMenu } from "./components/SettingsEnvironmentFilterHeader";
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -35,7 +36,10 @@ import {
   uniformMobileSetting,
 } from "./settings-scoped-server";
 
-export function SettingsLabsRouteScreen() {
+export function SettingsLabsRouteScreen(props: TopicScreenProps) {
+  const topic = readTopic(props.route?.params, "SettingsLabs");
+  const environmentMenu = useSettingsEnvironmentMenu();
+  const { selectedProjectKey } = useSettingsEnvironmentFilter();
   const m = useMessages();
   const gt = useGT();
   const insets = useSafeAreaInsets();
@@ -45,7 +49,10 @@ export function SettingsLabsRouteScreen() {
     AsyncResult.isSuccess(preferences) && preferences.value.boringSidebarEnabled === true;
 
   return (
-    <SettingsScreen title={gt`Labs`}>
+    <SettingsScreen
+      title={topic ? m(topics[topic].title) : gt`Labs`}
+      menus={topic === "folders" ? undefined : [environmentMenu]}
+    >
       <ScrollView
         contentInsetAdjustmentBehavior="automatic"
         showsVerticalScrollIndicator={false}
@@ -53,44 +60,97 @@ export function SettingsLabsRouteScreen() {
         contentContainerClassName="gap-6 px-5 pt-4"
         contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 18) + 18 }}
       >
-        <View className="gap-3">
-          <SettingsSection title={gt`Sidebar`}>
-            <SettingsSwitchRow
-              icon="folder"
-              label={gt`Boring sidebar (group by project)`}
-              value={boringSidebarEnabled}
-              onValueChange={(value) => {
-                void savePreferences({ boringSidebarEnabled: value });
-              }}
-            />
-          </SettingsSection>
-          <Text className="px-2 text-sm text-foreground-muted">
-            {gt`Group sidebar threads into project folders. Pinned threads stay on top, and Snoozed and Settled stay below the folders.`}
-          </Text>
-        </View>
-        <MachineBetaSection
-          title={gt`Thread groups`}
-          icon="square.grid.2x2"
-          capability="threadGroups"
-          setting="threadGroupsEnabled"
-          description={gt`Keep a machine's related threads together in the thread list, with threads from other projects and machines. Its agents can read and change groups. Turn it on for each machine. Create and edit groups on web or desktop.`}
-        />
-        <MachineBetaSection
-          title={gt`Fast worktree checkout`}
-          icon="bolt.circle"
-          capability="fastWorktreeCheckout"
-          setting="fastWorktreeCheckout"
-          description={gt`On a Mac, clone new worktrees from a checkout cached in the K3 home folder instead of writing every file. Uses Git’s normal checkout when it can’t. Turning it off deletes the cache.`}
-        />
-        <MachineBetaSection
-          title={gt`Background compaction`}
-          icon="arrow.down.right.and.arrow.up.left"
-          setting="backgroundCompactionEnabled"
-          description={m(backgroundCompactionDescription)}
-        />
-        <AgentFeedbackSection />
+        {!topic || topic === "folders" ? (
+          <View className="gap-3">
+            <SettingsSection title={gt`Sidebar`}>
+              <SettingsSwitchRow
+                icon="folder"
+                label={gt`Boring sidebar (group by project)`}
+                value={boringSidebarEnabled}
+                onValueChange={(value) => {
+                  void savePreferences({ boringSidebarEnabled: value });
+                }}
+              />
+            </SettingsSection>
+            <Text className="px-2 text-sm text-foreground-muted">
+              {gt`Group sidebar threads into project folders. Pinned threads stay on top, and Snoozed and Settled stay below the folders.`}
+            </Text>
+          </View>
+        ) : null}
+        {selectedProjectKey !== null ? (
+          topic !== "folders" ? (
+            <Text className="px-2 text-foreground-muted">{gt`Environment-wide setting. Select All projects to change it.`}</Text>
+          ) : null
+        ) : (
+          <>
+            {!topic || topic === "groups" ? (
+              <MachineBetaSection
+                title={gt`Thread groups`}
+                icon="square.grid.2x2"
+                capability="threadGroups"
+                setting="threadGroupsEnabled"
+                description={gt`Keep a machine's related threads together in the thread list, with threads from other projects and machines. Its agents can read and change groups. Turn it on for each machine. Create and edit groups on web or desktop.`}
+              />
+            ) : null}
+            {!topic || topic === "checkout" ? (
+              <MachineBetaSection
+                title={gt`Fast worktree checkout`}
+                icon="bolt.circle"
+                capability="fastWorktreeCheckout"
+                setting="fastWorktreeCheckout"
+                description={gt`On a Mac, clone new worktrees from a checkout cached in the K3 home folder instead of writing every file. Uses Git’s normal checkout when it can’t. Turning it off deletes the cache.`}
+              />
+            ) : null}
+            {!topic || topic === "compaction" ? (
+              <MachineBetaSection
+                title={gt`Background compaction`}
+                icon="arrow.down.right.and.arrow.up.left"
+                setting="backgroundCompactionEnabled"
+                description={m(backgroundCompactionDescription)}
+              />
+            ) : null}
+            {!topic || topic === "feedback" ? <AgentFeedbackSection /> : null}
+          </>
+        )}
       </ScrollView>
     </SettingsScreen>
+  );
+}
+
+function SpendLimitInput({
+  label,
+  value,
+  disabled,
+  save,
+}: {
+  readonly label: string;
+  readonly value: number | null | "mixed";
+  readonly disabled: boolean;
+  readonly save: (amount: number | null) => void;
+}) {
+  const gt = useGT();
+  const [draft, setDraft] = useState<string>();
+  return (
+    <TextInput
+      accessibilityLabel={label}
+      keyboardType="decimal-pad"
+      value={draft ?? (typeof value === "number" ? String(value) : "")}
+      placeholder={value === "mixed" ? gt`Mixed` : gt`Off`}
+      editable={!disabled}
+      onChangeText={setDraft}
+      onEndEditing={(event) => {
+        setDraft(undefined);
+        const text = event.nativeEvent.text.trim();
+        if (!text) {
+          if (typeof value === "number") save(null);
+          return;
+        }
+        const parsed = Number(text);
+        const rounded = Math.round(parsed * 100) / 100;
+        if (rounded > 0 && parsed <= 1_000_000 && rounded !== value) save(rounded);
+      }}
+      className="min-w-24 rounded-lg border border-border-subtle bg-surface px-2.5 py-1.5 text-right text-sm text-foreground"
+    />
   );
 }
 
@@ -101,6 +161,7 @@ const AUTO_SETTLE_DEFAULT_DAYS = DEFAULT_SERVER_SETTINGS.sidebarAutoSettleAfterD
  * with the page's other project overrides, and their project override reset.
  */
 export function AutoSettleSettingsRows(props: {
+  readonly topic?: "settlement" | "limits" | undefined;
   readonly write: (patch: ServerSettingsPatch) => void;
   readonly pending: boolean;
 }) {
@@ -127,7 +188,9 @@ export function AutoSettleSettingsRows(props: {
   const referenceSettings = reference?.settings ?? null;
 
   if (reference === null || referenceSettings === null) {
-    return null;
+    return props.topic ? (
+      <Text className="text-foreground-muted">{gt`Not available on this environment`}</Text>
+    ) : null;
   }
 
   const writeToAll = (
@@ -158,136 +221,130 @@ export function AutoSettleSettingsRows(props: {
 
   return (
     <View className="gap-6">
-      {!projectSelected ? (
-        <SettingsSection title={gt`Usage limits`}>
-          <SettingsSwitchRow
-            icon="clock"
-            label={gt`Resume after usage limits`}
-            subtitle={gt`Automatically resume threads when their usage limits reset. You can cancel auto-resume in each thread.`}
-            value={uniformMobileSetting(displayTargets, "autoResumeLimitedThreads")}
-            disabled={disabledFor("autoResumeLimitedThreads")}
-            onValueChange={(value) => writeToAll({ autoResumeLimitedThreads: value })}
-          />
-          <SettingsSwitchRow
-            icon="clock"
-            label={gt`Snooze until limits reset`}
-            subtitle={gt`Snooze threads until their usage limits reset. Enable auto-resume to continue the agent after the reset.`}
-            value={uniformMobileSetting(displayTargets, "snoozeLimitedThreads")}
-            disabled={disabledFor("snoozeLimitedThreads")}
-            onValueChange={(value) => writeToAll({ snoozeLimitedThreads: value })}
-          />
-        </SettingsSection>
-      ) : null}
-      <SettingsSection title={gt`Spend limits`}>
-        {(
-          [
-            ["perSessionUsd", gt`Per-session limit ($ USD)`],
-            ["perDayUsd", gt`Per-day limit ($ USD)`],
-            ["perMonthUsd", gt`Per-month limit ($ USD)`],
-          ] as const
-        ).map(([field, label], idx) => {
-          const firstVal = displayTargets[0]?.settings.spendLimits?.[field] ?? null;
-          const isUniform = displayTargets.every(
-            (target) => (target.settings.spendLimits?.[field] ?? null) === firstVal,
-          );
-          const val = isUniform ? firstVal : "mixed";
-          const scopeKey = displayTargets
-            .map((target) => `${target.environment.environmentId}:${target.projectId ?? ""}`)
-            .join("|");
-          return (
-            <View
-              key={field}
-              className={
-                idx > 0
-                  ? "flex-row items-center justify-between gap-3 border-t border-border-subtle px-4 py-3"
-                  : "flex-row items-center justify-between gap-3 px-4 py-3"
-              }
-            >
-              <Text className="flex-1 text-base text-foreground">{label}</Text>
-              <TextInput
-                key={`${field}:${scopeKey}:${String(val)}`}
-                keyboardType="decimal-pad"
-                defaultValue={val === null || val === "mixed" ? "" : String(val)}
-                placeholder={val === "mixed" ? gt`Mixed` : gt`Off`}
-                editable={!disabledFor("spendLimits")}
-                onEndEditing={(event) => {
-                  const trimmed = event.nativeEvent.text.trim();
-                  if (trimmed === "") {
-                    props.write({ spendLimits: { [field]: null } });
-                    return;
-                  }
-                  const parsed = Number(trimmed);
-                  if (Number.isFinite(parsed) && parsed > 0) {
-                    props.write({
-                      spendLimits: { [field]: Math.round(parsed * 100) / 100 },
-                    });
-                  }
-                }}
-                className="min-w-24 rounded-lg border border-border-subtle bg-surface px-2.5 py-1.5 text-right text-sm text-foreground"
+      {props.topic !== "settlement" ? (
+        <>
+          {!projectSelected ? (
+            <SettingsSection title={gt`Usage limits`}>
+              <SettingsSwitchRow
+                icon="clock"
+                label={gt`Resume after usage limits`}
+                subtitle={gt`Automatically resume threads when their usage limits reset. You can cancel auto-resume in each thread.`}
+                value={uniformMobileSetting(displayTargets, "autoResumeLimitedThreads")}
+                disabled={disabledFor("autoResumeLimitedThreads")}
+                onValueChange={(value) => writeToAll({ autoResumeLimitedThreads: value })}
               />
-            </View>
-          );
-        })}
-      </SettingsSection>
-      <SettingsSection title={gt`Auto-settle`}>
-        <SettingsSwitchRow
-          icon="arrow.triangle.branch"
-          label={gt`Auto-settle merged threads`}
-          value={referenceSettings.sidebarAutoSettleOnMerge}
-          disabled={disabledFor("sidebarAutoSettleOnMerge")}
-          onValueChange={(value) => writeToAll({ sidebarAutoSettleOnMerge: value })}
-        />
-        <SettingsSwitchRow
-          icon="xmark.circle.fill"
-          label={gt`Auto-settle closed threads`}
-          value={referenceSettings.sidebarAutoSettleOnClose}
-          disabled={disabledFor("sidebarAutoSettleOnClose")}
-          onValueChange={(value) => writeToAll({ sidebarAutoSettleOnClose: value })}
-        />
-        <SettingsSwitchRow
-          icon="clock"
-          label={gt`Auto-settle inactive threads`}
-          value={afterDays !== null}
-          disabled={disabledFor("sidebarAutoSettleAfterDays")}
-          onValueChange={(value) =>
-            writeToAll({ sidebarAutoSettleAfterDays: value ? AUTO_SETTLE_DEFAULT_DAYS : null })
-          }
-        />
-        {afterDays !== null ? (
-          <View className="flex-row items-center gap-4 px-4 py-4 android:min-h-14 android:py-3">
-            <View className="w-[22px] android:w-6" />
-            <Text className="flex-1 text-foreground text-lg android:text-base">
-              <T>Inactive days</T>
-            </Text>
-            <AutoSettleDaysField
-              value={afterDays}
+              <SettingsSwitchRow
+                icon="clock"
+                label={gt`Snooze until limits reset`}
+                subtitle={gt`Snooze threads until their usage limits reset. Enable auto-resume to continue the agent after the reset.`}
+                value={uniformMobileSetting(displayTargets, "snoozeLimitedThreads")}
+                disabled={disabledFor("snoozeLimitedThreads")}
+                onValueChange={(value) => writeToAll({ snoozeLimitedThreads: value })}
+              />
+            </SettingsSection>
+          ) : null}
+          <SettingsSection title={gt`Spend limits`}>
+            {(
+              [
+                ["perSessionUsd", gt`Per-session limit ($ USD)`],
+                ["perDayUsd", gt`Per-day limit ($ USD)`],
+                ["perMonthUsd", gt`Per-month limit ($ USD)`],
+              ] as const
+            ).map(([field, label], idx) => {
+              const firstVal = displayTargets[0]?.settings.spendLimits?.[field] ?? null;
+              const isUniform = displayTargets.every(
+                (target) => (target.settings.spendLimits?.[field] ?? null) === firstVal,
+              );
+              const val = isUniform ? firstVal : "mixed";
+              const scopeKey = displayTargets
+                .map((target) => `${target.environment.environmentId}:${target.projectId ?? ""}`)
+                .join("|");
+              return (
+                <View
+                  key={field}
+                  className={
+                    idx > 0
+                      ? "flex-row items-center justify-between gap-3 border-t border-border-subtle px-4 py-3"
+                      : "flex-row items-center justify-between gap-3 px-4 py-3"
+                  }
+                >
+                  <Text className="flex-1 text-base text-foreground">{label}</Text>
+                  <SpendLimitInput
+                    key={scopeKey}
+                    label={label}
+                    value={val}
+                    disabled={disabledFor("spendLimits")}
+                    save={(amount) => props.write({ spendLimits: { [field]: amount } })}
+                  />
+                </View>
+              );
+            })}
+          </SettingsSection>
+        </>
+      ) : null}
+      {props.topic !== "limits" ? (
+        <>
+          <SettingsSection title={gt`Auto-settle`}>
+            <SettingsSwitchRow
+              icon="arrow.triangle.branch"
+              label={gt`Auto-settle merged threads`}
+              value={referenceSettings.sidebarAutoSettleOnMerge}
+              disabled={disabledFor("sidebarAutoSettleOnMerge")}
+              onValueChange={(value) => writeToAll({ sidebarAutoSettleOnMerge: value })}
+            />
+            <SettingsSwitchRow
+              icon="xmark.circle.fill"
+              label={gt`Auto-settle closed threads`}
+              value={referenceSettings.sidebarAutoSettleOnClose}
+              disabled={disabledFor("sidebarAutoSettleOnClose")}
+              onValueChange={(value) => writeToAll({ sidebarAutoSettleOnClose: value })}
+            />
+            <SettingsSwitchRow
+              icon="clock"
+              label={gt`Auto-settle inactive threads`}
+              value={afterDays !== null}
               disabled={disabledFor("sidebarAutoSettleAfterDays")}
-              onValueChange={(value) => writeToAll({ sidebarAutoSettleAfterDays: value })}
+              onValueChange={(value) =>
+                writeToAll({ sidebarAutoSettleAfterDays: value ? AUTO_SETTLE_DEFAULT_DAYS : null })
+              }
             />
-          </View>
-        ) : null}
-      </SettingsSection>
-      {!props.pending && mismatches.length > 0 ? (
-        <SettingsSection title={gt`Across environments`}>
-          <View className="gap-3 p-4">
-            <Text className="text-base text-foreground">
-              <T>Auto-settle defaults differ</T>
-            </Text>
-            <Text className="text-sm text-foreground-muted">
-              {mismatches.map((mismatch) => mismatch.label).join(", ")}
-            </Text>
-            <Button
-              label={gt`Apply auto-settle defaults`}
-              tone="secondary"
-              disabled={disabledFor(
-                "sidebarAutoSettleOnMerge",
-                "sidebarAutoSettleOnClose",
-                "sidebarAutoSettleAfterDays",
-              )}
-              onPress={() => writeToAll(autoSettlePatch)}
-            />
-          </View>
-        </SettingsSection>
+            {afterDays !== null ? (
+              <View className="flex-row items-center gap-4 px-4 py-4 android:min-h-14 android:py-3">
+                <View className="w-[22px] android:w-6" />
+                <Text className="flex-1 text-foreground text-lg android:text-base">
+                  <T>Inactive days</T>
+                </Text>
+                <AutoSettleDaysField
+                  value={afterDays}
+                  disabled={disabledFor("sidebarAutoSettleAfterDays")}
+                  onValueChange={(value) => writeToAll({ sidebarAutoSettleAfterDays: value })}
+                />
+              </View>
+            ) : null}
+          </SettingsSection>
+          {!props.pending && mismatches.length > 0 ? (
+            <SettingsSection title={gt`Across environments`}>
+              <View className="gap-3 p-4">
+                <Text className="text-base text-foreground">
+                  <T>Auto-settle defaults differ</T>
+                </Text>
+                <Text className="text-sm text-foreground-muted">
+                  {mismatches.map((mismatch) => mismatch.label).join(", ")}
+                </Text>
+                <Button
+                  label={gt`Apply auto-settle defaults`}
+                  tone="secondary"
+                  disabled={disabledFor(
+                    "sidebarAutoSettleOnMerge",
+                    "sidebarAutoSettleOnClose",
+                    "sidebarAutoSettleAfterDays",
+                  )}
+                  onPress={() => writeToAll(autoSettlePatch)}
+                />
+              </View>
+            </SettingsSection>
+          ) : null}
+        </>
       ) : null}
     </View>
   );
@@ -382,18 +439,17 @@ const AGENT_FEEDBACK_CHOICES: ReadonlyArray<{
 function AgentFeedbackSection() {
   const gt = useGT();
   const m = useMessages();
-  const { environments } = useEnvironments();
-  const supported = environments.filter(
-    (environment) =>
-      environment.connection.phase === "connected" &&
-      environment.serverConfig?.environment.capabilities.agentFeedback === true,
+  const { selectedTargets } = useSettingsEnvironmentFilter();
+  const supported = selectedTargets.filter(
+    (environment) => environment.serverConfig.environment.capabilities.agentFeedback === true,
   );
   const writable = useEnvironmentsWithScope(supported, AuthSettingsWriteScope);
   const updateSettings = useAtomCommand(serverEnvironment.updateSettings, {
     label: "agentFeedback beta update",
     reportFailure: true,
   });
-  if (supported.length === 0) return null;
+  if (supported.length === 0)
+    return <Text className="text-foreground-muted">{gt`Not available on this environment`}</Text>;
   return (
     <View className="gap-3">
       {supported.map((environment) => {
@@ -457,20 +513,19 @@ function MachineBetaSection({
   readonly description: string;
 }) {
   const gt = useGT();
-  const { environments } = useEnvironments();
-  const supported = environments.filter(
+  const { selectedTargets } = useSettingsEnvironmentFilter();
+  const supported = selectedTargets.filter(
     (environment) =>
-      environment.connection.phase === "connected" &&
-      environment.serverConfig != null &&
-      (capability === undefined ||
-        environment.serverConfig.environment.capabilities[capability] === true),
+      capability === undefined ||
+      environment.serverConfig.environment.capabilities[capability] === true,
   );
   const writable = useEnvironmentsWithScope(supported, AuthSettingsWriteScope);
   const updateSettings = useAtomCommand(serverEnvironment.updateSettings, {
     label: `${setting} beta update`,
     reportFailure: true,
   });
-  if (supported.length === 0) return null;
+  if (supported.length === 0)
+    return <Text className="text-foreground-muted">{gt`Not available on this environment`}</Text>;
   return (
     <View className="gap-3">
       <SettingsSection title={gt`Beta: ${{ feature: title }}`}>

@@ -1,3 +1,4 @@
+import { openSetting } from "~/settingTargets";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { threadGroups } from "@t3tools/client-runtime/state/thread-groups";
@@ -263,6 +264,7 @@ export function SidebarThreadGroup(props: {
       onPointerDown={(event) => {
         if (event.currentTarget.contains(event.target as Node)) listeners?.onPointerDown?.(event);
       }}
+      data-setting-menu=""
       onContextMenu={(event) => {
         event.preventDefault();
         if (!event.currentTarget.contains(event.target as Node)) return;
@@ -474,6 +476,9 @@ export function SidebarThreadGroup(props: {
             </MenuSub>
           )}
           <MenuSeparator />
+          <MenuItem
+            onClick={() => openSetting("thread-groups", environmentId)}
+          >{gt`Settings`}</MenuItem>
           <MenuItem disabled={!props.canEdit} onClick={() => props.onEdit("rename")}>
             <PencilIcon />
             <T>Rename group</T>

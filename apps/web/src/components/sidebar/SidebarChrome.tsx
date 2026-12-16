@@ -1,3 +1,4 @@
+import { settingTarget } from "~/settingTargets";
 import { ArrowLeftIcon, ArrowRightIcon, ChartNoAxesColumnIcon, SettingsIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { T, useGT } from "gt-react";
@@ -77,6 +78,12 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
         <SidebarTrigger
           variant={backdropVariant ? "media-navigation" : "ghost"}
           className="relative top-auto translate-y-0"
+          {...settingTarget(
+            "navigation-entries",
+            "sidebar-row-layout",
+            "section-colors",
+            "project-grouping",
+          )}
           aria-label={gt`Toggle main sidebar`}
         />
       </div>
@@ -210,10 +217,12 @@ function SidebarBrandMark({ onBackdrop }: { onBackdrop: boolean }) {
 }
 
 function SidebarUtilityItem({
+  settings,
   icon,
   label,
   onClick,
 }: {
+  settings: ReturnType<typeof settingTarget>;
   icon: ReactNode;
   label: string;
   onClick: () => void;
@@ -222,7 +231,7 @@ function SidebarUtilityItem({
     <SidebarMenuItem className="shrink-0">
       <SharedTooltipTrigger
         render={
-          <SidebarMenuButton aria-label={label} onClick={onClick} size="icon">
+          <SidebarMenuButton {...settings} aria-label={label} onClick={onClick} size="icon">
             {icon}
           </SidebarMenuButton>
         }
@@ -293,6 +302,7 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
           <SidebarUtilityItem
             icon={<SettingsIcon />}
             label={gt`Settings`}
+            settings={settingTarget("language", "theme", "navigation-entries", "keybindings")}
             onClick={handleSettingsClick}
           />
           {order.map((entry) => {
@@ -304,6 +314,12 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
                     key={entry}
                     icon={<PullRequestGlyph.pullRequest />}
                     label={gt`Pull requests`}
+                    settings={settingTarget(
+                      "pull-request-links-open-in-app",
+                      "pull-request-merge-method",
+                      "review-guides",
+                      "navigation-entries",
+                    )}
                     onClick={handlePullRequestsClick}
                   />
                 ) : null;
@@ -313,6 +329,11 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
                     key={entry}
                     icon={<IssueGlyph.issue />}
                     label={gt({ context: "sidebar link to the list of issues" })`Issues`}
+                    settings={settingTarget(
+                      "issue-trackers",
+                      "source-control",
+                      "navigation-entries",
+                    )}
                     onClick={handleIssuesClick}
                   />
                 ) : null;
@@ -322,6 +343,12 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
                     key={entry}
                     icon={<ChartNoAxesColumnIcon />}
                     label={gt`Usage`}
+                    settings={settingTarget(
+                      "usage-limits-show-used",
+                      "usage-providers",
+                      "spend-limits",
+                      "navigation-entries",
+                    )}
                     onClick={handleUsageClick}
                   />
                 );

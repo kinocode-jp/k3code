@@ -2,7 +2,8 @@ import { useAtomValue } from "@effect/atom-react";
 import { saveMobilePreferences, usageLimitsShowUsedAtom } from "../../state/preferences";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { SettingsSwitchRow } from "./components/SettingsSwitchRow";
-import { useGT } from "gt-react-native";
+import { topics, readTopic, type TopicScreenProps } from "./settings-topics";
+import { useGT, useMessages } from "gt-react-native";
 import { Platform } from "react-native";
 import { AndroidNavigationAppearanceSection } from "./appearance/sections/AndroidNavigationAppearanceSection";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
@@ -17,14 +18,16 @@ import { TextAppearanceSection } from "./appearance/sections/TextAppearanceSecti
 import { ThemeAppearanceSection } from "./appearance/sections/ThemeAppearanceSection";
 import { ToolCallsAppearanceSection } from "./appearance/sections/ToolCallsAppearanceSection";
 
-export function SettingsAppearanceRouteScreen() {
+export function SettingsAppearanceRouteScreen(props: TopicScreenProps) {
+  const topic = readTopic(props.route?.params, "SettingsAppearance");
+  const m = useMessages();
   const gt = useGT();
   const insets = useSafeAreaInsets();
   const showUsed = useAtomValue(usageLimitsShowUsedAtom);
   const savePreferences = useAtomCommand(saveMobilePreferences);
 
   return (
-    <SettingsScreen title={gt`Appearance`}>
+    <SettingsScreen title={topic ? m(topics[topic].title) : gt`Appearance`}>
       <ScrollView
         contentInsetAdjustmentBehavior="automatic"
         showsVerticalScrollIndicator={false}
@@ -34,22 +37,34 @@ export function SettingsAppearanceRouteScreen() {
           paddingBottom: Math.max(insets.bottom, 18) + 18,
         }}
       >
-        <ThemeAppearanceSection />
-        {Platform.OS === "android" ? <AndroidNavigationAppearanceSection /> : null}
-        <TextAppearanceSection />
-        <TerminalAppearanceSection />
-        <CodeAppearanceSection />
-        <ToolCallsAppearanceSection />
-        <SettingsSection>
-          <SettingsSwitchRow
-            label={gt`Show usage consumed`}
-            subtitle={gt`Fill usage limit bars from 0% to 100% used instead of draining the remaining allowance.`}
-            disabled={showUsed === null}
-            value={showUsed === true}
-            onValueChange={(value) => void savePreferences({ usageLimitsShowUsed: value })}
-          />
-          <SettingsRow icon="text.alignleft" label={gt`Thread rows`} target="SettingsThreadRows" />
-        </SettingsSection>
+        {!topic || topic === "themes" ? (
+          <>
+            <ThemeAppearanceSection />
+            {Platform.OS === "android" ? <AndroidNavigationAppearanceSection /> : null}
+          </>
+        ) : null}
+        {!topic || topic === "text" ? <TextAppearanceSection /> : null}
+        {!topic || topic === "terminal" ? <TerminalAppearanceSection /> : null}
+        {!topic || topic === "code" ? <CodeAppearanceSection /> : null}
+        {!topic || topic === "tools" ? <ToolCallsAppearanceSection /> : null}
+        {!topic || topic === "bars" ? (
+          <SettingsSection>
+            <SettingsSwitchRow
+              label={gt`Show usage consumed`}
+              subtitle={gt`Fill usage limit bars from 0% to 100% used instead of draining the remaining allowance.`}
+              disabled={showUsed === null}
+              value={showUsed === true}
+              onValueChange={(value) => void savePreferences({ usageLimitsShowUsed: value })}
+            />
+            {!topic ? (
+              <SettingsRow
+                icon="text.alignleft"
+                label={gt`Thread rows`}
+                target="SettingsThreadRows"
+              />
+            ) : null}
+          </SettingsSection>
+        ) : null}
       </ScrollView>
     </SettingsScreen>
   );

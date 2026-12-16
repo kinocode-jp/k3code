@@ -1,3 +1,4 @@
+import { openSettings, openSettingsForHost } from "../settings/settings-navigation";
 import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
 import type { ComposerTextPaste } from "../../native/T3ComposerEditor.types";
@@ -232,6 +233,7 @@ function SendActionButton(props: {
   readonly disabled: boolean;
   readonly onSend: (followUp?: ActiveTurnComposerAction) => void;
 }) {
+  const navigation = useNavigation();
   const { presentation } = props;
   const gt = useGT();
   const m = useMessages();
@@ -245,25 +247,34 @@ function SendActionButton(props: {
       onPress={() => props.onSend()}
     />
   );
-  if (!presentation.offersFollowUpChoice || presentation.action === null || props.disabled) {
-    return button;
-  }
-  const actions = [presentation.action, presentation.alternate].filter(
-    (action): action is ActiveTurnComposerAction => action !== null,
-  );
+  if (props.disabled) return button;
+  const actions = presentation.offersFollowUpChoice
+    ? [presentation.action, presentation.alternate].filter(
+        (action): action is ActiveTurnComposerAction => action !== null,
+      )
+    : [];
   return (
     <Menu
       accessibilityLabel={gt`Choose how to send this message`}
       shouldOpenOnLongPress
-      actions={actions.map((action) => ({
-        id: action,
-        title: m(FOLLOW_UP_ACTION_LABEL[action]),
-        subtitle: m(FOLLOW_UP_ACTION_SUBTITLE[action]),
-        state: action === presentation.action ? ("on" as const) : ("off" as const),
-      }))}
-      onPressAction={({ nativeEvent }) =>
-        props.onSend(nativeEvent.event as ActiveTurnComposerAction)
-      }
+      actions={[
+        ...actions.map((action) => ({
+          id: action,
+          title: m(FOLLOW_UP_ACTION_LABEL[action]),
+          subtitle: m(FOLLOW_UP_ACTION_SUBTITLE[action]),
+          state: action === presentation.action ? ("on" as const) : ("off" as const),
+        })),
+        { id: "follow-up-settings", title: gt`Chat`, image: "gearshape" },
+        { id: "keyboard-settings", title: gt`Keyboard`, image: "keyboard" },
+      ]}
+      onPressAction={({ nativeEvent }) => {
+        if (nativeEvent.event === "follow-up-settings")
+          return openSettings(navigation, "SettingsFollowUp");
+        if (nativeEvent.event === "keyboard-settings")
+          return openSettings(navigation, "SettingsKeyboard");
+        const action = actions.find((a) => a === nativeEvent.event);
+        if (action) props.onSend(action);
+      }}
     >
       {button}
     </Menu>
@@ -825,6 +836,9 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     // Only the expanded label can truncate; shrinking the icon-only control clips the icon.
     <View className={compactEditor.isExpanded ? "min-w-0 shrink" : "shrink-0"}>
       <ComposerModelControl
+        onLongPress={() =>
+          openSettingsForHost(navigation, props.environmentId, "SettingsProviderAccounts")
+        }
         size={usesLargeControls ? "large" : "regular"}
         modelOption={currentModelOption}
         selection={currentModelSelection}

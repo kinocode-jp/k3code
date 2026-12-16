@@ -272,6 +272,14 @@ describe("PreviewView", () => {
       </ComposerHandleContext>,
     );
 
+  it("プレビューの設定はスレッドのホストを引き継ぐ", async () => {
+    setup();
+    await using _screen = await renderWithComposer({});
+    const trigger = page.getByRole("button", { name: "Preview menu" }).element();
+    expect(
+      trigger.closest("[data-settings-environment]")?.getAttribute("data-settings-environment"),
+    ).toBe(TEST_THREAD_REF.environmentId);
+  });
   it.each([
     { kind: "screenshot", capture: "Capture screenshot", saved: "Screenshot saved" },
   ] as const)("stages a saved $kind in its chat from Attach to chat", async (capture) => {

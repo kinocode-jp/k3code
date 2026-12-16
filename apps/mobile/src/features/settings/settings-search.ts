@@ -1,7 +1,8 @@
+import { topics, type SettingsTopic } from "./settings-topics";
 import { foldSearchQuery, rankSearchItems, scoreSearchTerms } from "@t3tools/shared/paletteSearch";
-import { msg, type Msg } from "gt-react-native";
+import { msg, mFallback, type Msg } from "gt-react-native";
 
-import { m, type MessageResolver } from "../../i18n/messages";
+import { m } from "../../i18n/messages";
 
 import type { SettingsPageTarget } from "./components/settings-page-targets";
 
@@ -30,7 +31,8 @@ const SETTINGS_SEARCH_TERMS = {
     msg({ context: "settings search keyword" })`live activity`,
     msg({ context: "settings search keyword" })`agent activity`,
   ],
-  SettingsAppearance: [
+  bars: [
+    msg("Appearance"),
     msg({ context: "settings search keyword" })`show usage consumed`,
     msg({ context: "settings search keyword" })`usage limits`,
     msg({ context: "settings search keyword" })`usage bars`,
@@ -39,17 +41,42 @@ const SETTINGS_SEARCH_TERMS = {
     msg({ context: "settings search keyword" })`remaining`,
     msg({ context: "settings search keyword" })`quota`,
     msg({ context: "settings search keyword" })`percent`,
+  ],
+  themes: [
+    "One UI",
+    "Material",
+    msg({ context: "navigation bar style" })`Navigation`,
+    msg("Appearance"),
     msg({ context: "settings search keyword" })`theme`,
     msg({ context: "settings search keyword" })`dark mode`,
     msg({ context: "settings search keyword" })`light mode`,
     msg({ context: "settings search keyword" })`colors`,
+  ],
+  text: [
+    msg({ context: "settings row for the app typeface" })`Font`,
+    msg({
+      context: "settings row for the typeface of code, diffs, and the terminal",
+    })`Monospace font`,
+    msg("Render math"),
+    msg("Appearance"),
     msg({ context: "settings search keyword" })`font size`,
     msg({ context: "settings search keyword" })`text size`,
+    msg({ context: "settings search keyword" })`math`,
+  ],
+  code: [
+    msg("Appearance"),
     msg({ context: "settings search keyword" })`code`,
     msg({ context: "settings search keyword" })`diffs`,
-    msg({ context: "settings search keyword" })`terminal`,
     msg({ context: "settings search keyword" })`word break`,
-    msg({ context: "settings search keyword" })`math`,
+    msg({ context: "settings search keyword" })`font size`,
+  ],
+  terminal: [
+    msg("Appearance"),
+    msg({ context: "settings search keyword" })`terminal`,
+    msg({ context: "settings search keyword" })`font size`,
+  ],
+  tools: [
+    msg("Appearance"),
     msg({ context: "settings search keyword" })`tool calls in chat`,
     msg({ context: "settings search keyword" })`hide tool calls`,
     msg({ context: "settings search keyword" })`commands edits searches`,
@@ -138,6 +165,7 @@ const SETTINGS_SEARCH_TERMS = {
     msg({ context: "settings search keyword" })`english`,
   ],
   SettingsOrganization: [
+    msg("General"),
     msg({ context: "settings search keyword" })`language`,
     msg({ context: "settings search keyword" })`locale`,
     msg({ context: "settings search keyword" })`translation`,
@@ -155,24 +183,47 @@ const SETTINGS_SEARCH_TERMS = {
     msg("Fallback model"),
     msg({ context: "settings search keyword" })`provider fallback`,
   ],
-  SettingsThreads: [
+  defaults: [
+    msg("Default environment"),
+    msg("Threads"),
     msg({ context: "settings search keyword" })`new threads`,
     msg({ context: "settings search keyword" })`default workspace`,
     msg({ context: "settings search keyword" })`default permissions`,
+    msg({ context: "settings search keyword" })`thread behavior`,
+  ],
+  streaming: [msg("Threads"), msg({ context: "settings search keyword" })`response streaming`],
+  access: [
+    msg("Desktop automation"),
+    msg("Agent browser access"),
+    msg("Threads"),
     msg({ context: "settings search keyword" })`access`,
-    msg({ context: "settings search keyword" })`response streaming`,
     msg({ context: "settings search keyword" })`preview browser`,
     msg({ context: "settings search keyword" })`browser access`,
     msg({ context: "settings search keyword" })`external code mcp`,
     msg({ context: "settings search keyword" })`pause writes`,
     msg({ context: "settings search keyword" })`mcp hub`,
     "stdio",
+  ],
+  settlement: [
+    msg("Auto-settle merged threads"),
+    msg("Auto-settle closed threads"),
+    msg("Auto-settle inactive threads"),
+    msg("Inactive days"),
+    msg("Threads"),
     msg({ context: "settings search keyword" })`auto-settle`,
     msg({ context: "settings search keyword" })`settle`,
+  ],
+  limits: [
+    msg("Spend limits"),
+    msg("Resume after usage limits"),
+    msg("Snooze until limits reset"),
+    msg("Per-session limit ($ USD)"),
+    msg("Per-day limit ($ USD)"),
+    msg("Per-month limit ($ USD)"),
+    msg("Threads"),
     msg({ context: "settings search keyword" })`snooze`,
     msg({ context: "settings search keyword" })`usage limits`,
     msg({ context: "settings search keyword" })`auto-resume`,
-    msg({ context: "settings search keyword" })`thread behavior`,
   ],
   SettingsFollowUp: [
     msg({ context: "settings search keyword" })`follow-ups`,
@@ -237,17 +288,35 @@ const SETTINGS_SEARCH_TERMS = {
     msg({ context: "settings search keyword" })`connect`,
     msg({ context: "settings search keyword" })`public mcp url`,
   ],
-  SettingsLabs: [
+  folders: [
+    msg("Labs"),
     msg({ context: "settings search keyword" })`beta`,
     msg({ context: "settings search keyword" })`boring sidebar`,
     msg({ context: "settings search keyword" })`group by project`,
     msg({ context: "settings search keyword" })`project folders`,
+  ],
+  groups: [msg("Labs"), msg({ context: "settings search keyword" })`beta`],
+  checkout: [
+    msg("Labs"),
+    msg({ context: "settings search keyword" })`beta`,
     msg({ context: "settings search keyword" })`fast worktree checkout`,
     msg({ context: "settings search keyword" })`clone cache`,
+  ],
+  compaction: [
+    msg("Labs"),
+    msg({ context: "settings search keyword" })`beta`,
     msg({ context: "settings search keyword" })`background compaction`,
+  ],
+  feedback: [
+    msg("Labs"),
+    msg({ context: "settings search keyword" })`beta`,
     msg({ context: "settings search keyword" })`agent feedback`,
   ],
   SettingsEnvironmentMaintenance: [
+    msg("Keep awake while agents work"),
+    msg("Check provider updates"),
+    msg("Continue after restart"),
+    msg("Stop the computer from sleeping while agents work. Closing a laptop lid still sleeps it."),
     msg({ context: "settings search keyword" })`updates`,
     msg({ context: "settings search keyword" })`provider updates`,
     msg({ context: "settings search keyword" })`restart`,
@@ -263,11 +332,16 @@ const SETTINGS_SEARCH_TERMS = {
     msg({ context: "settings search keyword" })`terms`,
     msg({ context: "settings search keyword" })`open source licenses`,
   ],
-} satisfies Partial<Record<SettingsPageTarget | "account", readonly (string | Msg)[]>>;
-const termsById: ReadonlyMap<string, readonly (string | Msg)[]> = new Map(
-  Object.entries(SETTINGS_SEARCH_TERMS),
-);
+} satisfies Partial<
+  Record<SettingsPageTarget | SettingsTopic | "account", readonly (string | Msg)[]>
+>;
+const termsById = new Map<string, readonly (string | Msg)[]>(Object.entries(SETTINGS_SEARCH_TERMS));
 
+for (const [id, { page, title }] of Object.entries(topics)) {
+  const terms = [title, ...(termsById.get(id) ?? [])];
+  termsById.set(id, terms);
+  termsById.set(page, [...(termsById.get(page) ?? []), ...terms]);
+}
 export interface SettingsSearchRow {
   readonly id: string;
   readonly label: string;
@@ -285,8 +359,12 @@ export interface SettingsSearchSection<Row extends SettingsSearchRow> {
 export function filterSettingsSections<
   Row extends SettingsSearchRow,
   Section extends SettingsSearchSection<Row>,
->(sections: readonly Section[], query: string, resolve: MessageResolver = m): Section[] {
-  const normalizedQuery = foldSearchQuery(query);
+>(
+  sections: readonly Section[],
+  query: string,
+  resolve: (term: string | Msg) => string = m,
+): Section[] {
+  const normalizedQuery = foldSearchQuery(query.normalize("NFKC"));
   const rows = sections.flatMap((section) =>
     section.rows.map((row) => ({ row, section: section.title })),
   );
@@ -298,7 +376,7 @@ export function filterSettingsSections<
             [
               row.label,
               ...(section ? [section] : []),
-              ...(termsById.get(row.id) ?? []).map((term) => resolve(term)),
+              ...(termsById.get(row.id) ?? []).flatMap((term) => [resolve(term), mFallback(term)]),
             ],
             options,
           ),

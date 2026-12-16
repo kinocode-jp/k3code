@@ -1,3 +1,4 @@
+import { settingTarget } from "~/settingTargets";
 import {
   AuthProvidersManageScope,
   type EnvironmentId,
@@ -167,6 +168,12 @@ function WindowBar({
         <div
           ref={barRef}
           role="img"
+          {...settingTarget(
+            "usage-limits-show-used",
+            "usage-providers",
+            "spend-limits",
+            "provider-fallback-on-error",
+          )}
           aria-label={summary}
           tabIndex={0}
           className="relative h-6 cursor-default rounded-full outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"

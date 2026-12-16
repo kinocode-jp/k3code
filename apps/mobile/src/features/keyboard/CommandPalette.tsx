@@ -79,7 +79,7 @@ import {
 import { parseActiveThreadPath, type HardwareKeyboardCommand } from "./hardwareKeyboardCommands";
 import { threadJumpIndex } from "./threadKeyboardShortcuts";
 import { PullRequestGlyph } from "../pull-requests/pullRequestGlyphs";
-import { openSettings } from "../settings/settings-navigation";
+import { openSettings, openSettingsTopic } from "../settings/settings-navigation";
 import { useSelectWorkspaceTab } from "../layout/workspace/useSelectWorkspaceTab";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
 import { useProjectsInSidebarOrder } from "../home/projects-in-sidebar-order";
@@ -347,7 +347,7 @@ export function CommandPalette(props: {
         kind: "action",
         title: gt`Appearance`,
         searchTerms: ["theme", "colors", "dark", "light"],
-        run: () => openSettings(navigation, "SettingsAppearance"),
+        run: () => openSettingsTopic(navigation, "themes"),
       },
       {
         key: "threadRows",

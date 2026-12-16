@@ -41,6 +41,7 @@ export function ComposerInlineControl(props: {
   /** Show only the icon and chevron; the label still names the control for accessibility. */
   readonly iconOnly?: boolean;
   readonly maxWidth?: ViewStyle["maxWidth"];
+  readonly onLongPress?: (() => void) | undefined;
   readonly onPress?: () => void;
   readonly selected?: boolean;
   readonly static?: boolean;
@@ -68,6 +69,7 @@ export function ComposerInlineControl(props: {
         }
         className="h-[44px] flex-row items-center gap-2 rounded-xl px-2 active:bg-subtle"
         disabled={props.disabled || props.static}
+        onLongPress={props.onLongPress}
         onPress={props.onPress}
         style={{ opacity: props.disabled ? 0.45 : 1 }}
       >

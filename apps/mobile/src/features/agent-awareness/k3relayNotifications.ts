@@ -1,3 +1,4 @@
+import { DEFAULT_K3_RELAY_NOTIFICATIONS } from "./notification-defaults";
 import {
   K3RelayNotificationSource,
   NotificationKeyStore,
@@ -112,14 +113,7 @@ export function applyK3RelayActivityPreference(
 /** One store for the app: the relay broker registers with it, and taps open envelopes with it. */
 export const mobileNotificationKeyStore = makeNotificationKeyStore(vault);
 
-export const DEFAULT_K3_RELAY_NOTIFICATIONS: MobilePreferences.K3RelayNotificationPreferences = {
-  enabled: false,
-  approval: true,
-  input: true,
-  completed: true,
-  failed: true,
-  activity: true,
-};
+export { DEFAULT_K3_RELAY_NOTIFICATIONS } from "./notification-defaults";
 
 const pushPlatform = () =>
   Platform.OS === "android"

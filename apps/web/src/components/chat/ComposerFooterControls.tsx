@@ -1,3 +1,4 @@
+import { settingTarget } from "~/settingTargets";
 import type { ModelSelection, ProviderInstanceId, RuntimeMode } from "@t3tools/contracts";
 import { createModelSelection } from "@t3tools/shared/model";
 import { T, useGT, useMessages } from "gt-react";
@@ -62,6 +63,7 @@ export const ComposerFooterModeControls = memo(function ComposerFooterModeContro
                   size={size}
                   // Mirrors the model trigger's trailing pe-1 so the gaps on both sides of the chip match.
                   className="ps-1.5"
+                  {...settingTarget("default-permissions")}
                   aria-label={gt`Permissions: ${{ mode: runtimeModeOption.label }}`}
                 />
               }
@@ -124,6 +126,7 @@ export function ComposerPermissionsSection(props: {
         <T>Permissions</T>
       </div>
       <MenuPrimitive.RadioGroup
+        {...settingTarget("default-permissions")}
         aria-label={gt`Permissions`}
         value={props.runtimeMode}
         onValueChange={(value: RuntimeMode) => {

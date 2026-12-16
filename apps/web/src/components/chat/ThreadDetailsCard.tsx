@@ -128,6 +128,7 @@ export function ThreadDetailsCard({
       )}
       style={placement ? { maxHeight: height } : undefined}
       onContextMenu={onContextMenu}
+      data-settings-environment={environmentId}
       data-thread-details-card
     >
       <ScrollArea scrollFade className="min-h-0">

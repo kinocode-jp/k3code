@@ -169,7 +169,11 @@ import { SettingsNotificationsRouteScreen } from "./features/settings/SettingsNo
 import { SettingsRouteScreen } from "./features/settings/SettingsRouteScreen";
 import { SettingsLabsRouteScreen } from "./features/settings/ThreadSettingsSections";
 import { SettingsEnvironmentFilterProvider } from "./features/settings/settings-environment-filter";
-import { openSettings, settingsOpenIn } from "./features/settings/settings-navigation";
+import {
+  openSettings,
+  settingsHostIn,
+  settingsOpenIn,
+} from "./features/settings/settings-navigation";
 import { DEFAULT_SETTINGS_PAGE } from "./features/layout/workspace/workspace-tab-navigation";
 import {
   isWorkspaceOverlayRoute,
@@ -213,8 +217,8 @@ const ROUTE_TITLES: Readonly<Record<string, string | Msg>> = {
   SettingsNavigation: msg("Navigation tabs"),
   SettingsThreadRows: msg("Thread rows"),
   SettingsAppearance: msg("Appearance"),
-  SettingsProjectGrouping: msg("General"),
-  SettingsOrganization: msg("General"),
+  SettingsProjectGrouping: msg("Language & sidebar"),
+  SettingsOrganization: msg("Language & sidebar"),
   SettingsLanguage: msg("Language"),
   SettingsProjectOverview: msg("Projects"),
   SettingsKeyboard: msg("Keyboard"),
@@ -586,7 +590,10 @@ function RootStackLayout(props: {
     >
       <HardwareKeyboardCommandProvider pathname={pathname}>
         <ShowcaseReadyMarker />
-        <SettingsEnvironmentFilterProvider open={settingsOpen}>
+        <SettingsEnvironmentFilterProvider
+          open={settingsOpen}
+          host={settingsHostIn(props.state.routes)}
+        >
           <WorkspaceConnectionStatusProvider>
             <AndroidWorkspaceTabsProvider state={props.state}>
               <AdaptiveWorkspaceLayout

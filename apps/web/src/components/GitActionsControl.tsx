@@ -1,3 +1,4 @@
+import { settingTarget } from "~/settingTargets";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { sourceControlInstallHintText } from "@t3tools/client-runtime/contract-labels";
 import { msg, T, useGT, useMessages, Var, select } from "gt-react";
@@ -1630,6 +1631,14 @@ function CheckoutGitActionsControl({
       ) : quietEmptyDraft || (compact && !gitActionProgress && !visibleInlineSuccess) ? null : (
         <div
           role="group"
+          {...settingTarget(
+            "source-control",
+            "automatic-pull",
+            "source-control-writing-style",
+            "pull-request-merge-method",
+            "review-guides",
+          )}
+          data-settings-environment={activeEnvironmentId ?? undefined}
           aria-label={target ? gt`Git actions for ${{ name: target.name }}` : gt`Git actions`}
           ref={panelAnchorRef}
           onPointerEnter={hasGitMenuContent ? undefined : refreshStatusForEmptyMenu}
@@ -1733,6 +1742,11 @@ function CheckoutGitActionsControl({
                     <MenuTrigger
                       render={
                         <ThreadDetailsControl
+                          {...settingTarget(
+                            "source-control",
+                            "source-control-writer-model",
+                            "follow-change-request-templates",
+                          )}
                           aria-label={gt`Git action options`}
                           data-toolbar-control=""
                           size="sm"

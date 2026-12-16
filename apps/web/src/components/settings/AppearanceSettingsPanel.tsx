@@ -1,3 +1,4 @@
+import { useSeparateFonts } from "./useSeparateFonts";
 import type { CSSProperties } from "react";
 import { useState } from "react";
 import { msg, useGT, useMessages, type Msg } from "gt-react";
@@ -94,6 +95,7 @@ const EFFORT_DISPLAY_LABELS: Record<EffortDisplay, string | Msg> = {
 };
 
 export function AppearanceSettingsPanel() {
+  const [separateFonts] = useSeparateFonts();
   const searchableSetting = useSearchableSetting();
   const {
     appearanceMode,
@@ -156,7 +158,16 @@ export function AppearanceSettingsPanel() {
   } as CSSProperties;
 
   return (
-    <SettingsPageContainer>
+    <SettingsPageContainer
+      {...(!separateFonts
+        ? {
+            searchTargetFallbacks: {
+              "prompt-font": "separate-fonts",
+              "terminal-font": "separate-fonts",
+            },
+          }
+        : {})}
+    >
       <SettingsSection id="appearance" title={gt`Colors & themes`} variant="plain" hideTitle>
         <div id={searchableSetting("theme").id}>
           <ThemeLibrary

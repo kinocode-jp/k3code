@@ -761,13 +761,17 @@ export function SettingsPageContainer({
     select: (location) => location.state.settingsTargetHighlight !== false,
   });
   const targetId = hash.replace(/^#/, "") || null;
+  const path = useLocation({ select: (location) => location.pathname });
   const clearTargetHash = () => {
     void navigate({
       hash: "",
       replace: true,
       resetScroll: false,
       hashScrollIntoView: false,
-      state: { settingsTargetHighlight: true },
+      state: {
+        settingsTargetHighlight: true,
+        ...(targetId ? { settingsAnchor: { path, id: targetId } } : {}),
+      },
     });
   };
 

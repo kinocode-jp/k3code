@@ -21,6 +21,28 @@ const firstProject = "first-project" as ProjectId;
 const secondProject = "second-project" as ProjectId;
 
 describe("mobile usage-limit settings across environments", () => {
+  it("最後の支出上限を消すと他の設定を保ったままホストの上限に戻る", () => {
+    const targets = resolveMobileSettingsTargets(
+      [
+        environment(firstId, {
+          ...DEFAULT_SERVER_SETTINGS,
+          projectSettingsOverrides: {
+            [firstProject]: {
+              defaultAutoPull: true,
+              spendLimits: { perDayUsd: 50, perSessionUsd: null, perMonthUsd: null },
+            },
+          },
+        }),
+      ],
+      [{ environmentId: firstId, id: firstProject }],
+    );
+    const writes = planMobileScopedSettingsPatch(targets, true, {
+      spendLimits: { perDayUsd: null },
+    });
+    expect(writes[0]?.patch.projectSettingsOverrides?.[firstProject]).toEqual({
+      defaultAutoPull: true,
+    });
+  });
   it.each(["autoResumeLimitedThreads", "providerFallbackOnError"] as const)(
     "shows %s as mixed and can enable it everywhere without changing other settings",
     (key) => {

@@ -112,7 +112,7 @@ import {
   type ThreadListV2Status,
 } from "./threadListV2";
 import { saveMobilePreferences } from "../../state/preferences";
-import { openSettings } from "../settings/settings-navigation";
+import { openSettings, openSettingsTopic } from "../settings/settings-navigation";
 import { useThreadListV2ShelfPreferences } from "./use-thread-list-v2-shelf-preferences";
 import { QueuedMessageIcon } from "./queued-message-icon";
 import { shouldFadeThreadRow } from "./thread-row-emphasis";
@@ -545,7 +545,7 @@ function ThreadListV2ShelfHeader(
     if (nativeEvent.event === "archive-all") props.onArchiveAll?.();
     if (nativeEvent.event === "delete-all") props.onDeleteAll?.();
     // 環境とプロジェクトごとに値が違うので、設定画面を開く。
-    if (nativeEvent.event === "auto-settle-settings") openSettings(navigation, "SettingsThreads");
+    if (nativeEvent.event === "auto-settle-settings") openSettingsTopic(navigation, "settlement");
     if (nativeEvent.event === "section-colors") {
       void savePreferences({ sectionColorsEnabled: !sectionColorsEnabled });
     }
@@ -1596,6 +1596,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
       title: m(action.title),
     });
     const quickTail: MenuAction[] = [
+      { id: "row-settings", title: gt`Thread rows`, image: "gearshape" },
       ...(onStartMultiSelect
         ? [
             {
@@ -1766,6 +1767,8 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
   ]);
   const handleMenuAction = useCallback(
     ({ nativeEvent }: { readonly nativeEvent: { readonly event: string } }) => {
+      if (nativeEvent.event === "row-settings")
+        return openSettings(navigation, "SettingsThreadRows");
       if (nativeEvent.event === "select") {
         onStartMultiSelect?.(thread);
         return;

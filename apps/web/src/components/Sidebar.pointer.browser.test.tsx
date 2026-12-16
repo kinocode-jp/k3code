@@ -61,11 +61,18 @@ describe("sidebar pointer lifecycle", () => {
     document.dispatchEvent(pointer("pointermove", { clientX: 90, clientY: 30 }));
 
     // Native desktop releases can report the released button on the final move.
-    document.dispatchEvent(pointer("pointermove", { buttons: 0, clientX: 94, clientY: 32 }));
+    const release = pointer("pointermove", {
+      buttons: 0,
+      clientX: 94,
+      clientY: 32,
+      screenX: -800,
+      screenY: 120,
+    });
+    document.dispatchEvent(release);
     document.dispatchEvent(pointer("pointerup", { buttons: 0, clientX: 94, clientY: 32 }));
     document.dispatchEvent(pointer("pointermove", { buttons: 0, clientX: 100, clientY: 40 }));
 
-    expect(onDrop).toHaveBeenCalledExactlyOnceWith({ x: 94, y: 32 });
+    expect(onDrop).toHaveBeenCalledExactlyOnceWith({ x: 94, y: 32 }, release);
     expect(drag.onCancel).toHaveBeenCalledOnce();
     expect(drag.onEnd).not.toHaveBeenCalled();
     expect(drag.onFinish).toHaveBeenCalledExactlyOnceWith(true);

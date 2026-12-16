@@ -287,7 +287,10 @@ vi.mock("../state/use-atom-command", () => ({
 vi.mock("../state/server", async () => {
   const Atom = await import("effect/reactivity/Atom");
   const config = Atom.make(null);
-  return { serverEnvironment: { configValueAtom: () => config } };
+  const groups = Atom.make(false);
+  return {
+    serverEnvironment: { configValueAtom: () => config, threadGroupsEnabledAtom: () => groups },
+  };
 });
 vi.mock("../state/terminal", () => ({
   terminalEnvironment: {

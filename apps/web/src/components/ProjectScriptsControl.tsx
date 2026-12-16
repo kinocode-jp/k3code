@@ -1,9 +1,11 @@
+import { settingTarget } from "~/settingTargets";
 import { m } from "../i18n/messages";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { ThreadDetailsControl } from "./chat/ThreadDetailsControl";
 import {
   AuthSettingsWriteScope,
   type EnvironmentId,
+  type ProjectId,
   type ProjectScript,
   type T3ProjectFileScript,
 } from "@t3tools/contracts";
@@ -70,6 +72,7 @@ interface ProjectScriptsControlProps {
   presentation?: "toolbar" | "menu";
   onRequestMenuClose?: () => void;
   environmentId: EnvironmentId;
+  projectId: ProjectId;
   scripts: ReadonlyArray<ProjectScript>;
   fileScripts?: ReadonlyArray<T3ProjectFileScript>;
   onActionsMenuOpen?: () => void;
@@ -92,6 +95,7 @@ export default function ProjectScriptsControl({
   presentation = "toolbar",
   onRequestMenuClose,
   environmentId,
+  projectId,
   scripts,
   fileScripts = NO_FILE_SCRIPTS,
   onActionsMenuOpen,
@@ -101,6 +105,11 @@ export default function ProjectScriptsControl({
   onUpdateScript,
   onDeleteScript,
 }: ProjectScriptsControlProps) {
+  const actionSettings = {
+    ...settingTarget("project-actions", "keybindings", "terminal-close-confirmation"),
+    "data-settings-environment": environmentId,
+    "data-settings-project-id": projectId,
+  };
   const gt = useGT();
   const messages = useMessages();
   const isPanel = displayMode === "panel";
@@ -334,6 +343,7 @@ export default function ProjectScriptsControl({
       ) : primaryScript ? (
         <ActionGroup
           role="group"
+          {...actionSettings}
           aria-label={gt`Project scripts`}
           {...(isPanel
             ? { className: THREAD_DETAILS_PANEL_SPLIT_GROUP_CLASS, ref: panelAnchorRef }
@@ -421,6 +431,7 @@ export default function ProjectScriptsControl({
         isPanel ? (
           <div
             role="group"
+            {...actionSettings}
             aria-label={gt`Project actions`}
             className={THREAD_DETAILS_PANEL_SPLIT_GROUP_CLASS}
             ref={panelAnchorRef}
@@ -429,6 +440,7 @@ export default function ProjectScriptsControl({
               size="sm"
               variant="ghost"
               part="primary"
+              {...actionSettings}
               aria-label={gt`Project actions`}
               onClick={() => openActionsMenu({ scripts: false, imports: true })}
             >
@@ -467,7 +479,14 @@ export default function ProjectScriptsControl({
             onOpenChange={(open) => openActionsMenu({ scripts: false, imports: open })}
           >
             <MenuTrigger
-              render={<Button size="xs" variant="outline" aria-label={gt`Project actions`} />}
+              render={
+                <Button
+                  size="xs"
+                  variant="outline"
+                  {...actionSettings}
+                  aria-label={gt`Project actions`}
+                />
+              }
             >
               <WrenchIcon className="size-3.5" />
               <span className="sr-only @3xl/header-actions:not-sr-only @3xl/header-actions:ml-0.5">
@@ -487,6 +506,7 @@ export default function ProjectScriptsControl({
               part="row"
               panel={isPanel}
               className={isPanel ? undefined : "w-7 sm:w-6 @3xl/header-actions:w-auto!"}
+              {...actionSettings}
               aria-label={isPanel ? gt`Add project script` : gt`Add action`}
               data-toolbar-control=""
               onClick={openAddDialog}

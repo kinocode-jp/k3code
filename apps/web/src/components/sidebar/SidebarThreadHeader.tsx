@@ -1,5 +1,23 @@
+import { settingTarget } from "~/settingTargets";
 import { useGT } from "gt-react";
-import { HistoryIcon, SearchIcon, SquarePenIcon, XIcon } from "lucide-react";
+import { useClientSettings } from "~/hooks/useSettings";
+import {
+  closeAllThreadPopouts,
+  threadPopoutsSupported,
+  useThreadPopoutStore,
+} from "~/threadPopoutStore";
+import { showPopout } from "~/threadPopoutActions";
+import {
+  PanelsTopLeftIcon,
+  ActivityIcon,
+  BellIcon,
+  GaugeIcon,
+  FoldHorizontalIcon,
+  HistoryIcon,
+  SearchIcon,
+  SquarePenIcon,
+  XIcon,
+} from "lucide-react";
 import {
   type ComponentProps,
   type KeyboardEvent as ReactKeyboardEvent,
@@ -127,6 +145,7 @@ export function SidebarThreadHeader({
         ) : null}
       </div>
       <div className="flex shrink-0 items-center">
+        {threadPopoutsSupported ? <WindowMenu /> : null}
         {hasProjects ? projectScope : null}
         <SidebarHeaderIconButton
           label={gt`New thread`}
@@ -145,12 +164,64 @@ export function SidebarThreadHeader({
             )
           }
           disabled={newThreadDisabled}
+          {...settingTarget("default-model", "new-threads", "default-permissions")}
           onClick={onNewThread}
         >
           <SquarePenIcon />
         </SidebarHeaderIconButton>
       </div>
     </div>
+  );
+}
+
+function WindowMenu() {
+  const gt = useGT();
+  const enabled = useClientSettings((s) => s.threadPopoutWindowsEnabled);
+  const hasWindows = useThreadPopoutStore((s) => s.popouts.length + s.tools.length > 0);
+  if (!enabled && !hasWindows) return null;
+  return (
+    <Menu>
+      <MenuTrigger
+        render={
+          <Button
+            size="icon-xs"
+            variant="ghost-muted"
+            title={gt`Windows`}
+            {...settingTarget(
+              "thread-popout-windows",
+              "thread-notifications",
+              "usage-limits-show-used",
+            )}
+            aria-label={gt`Windows`}
+          />
+        }
+      >
+        <PanelsTopLeftIcon />
+      </MenuTrigger>
+      <MenuPopup align="end">
+        {enabled ? (
+          <>
+            <MenuItem onClick={() => showPopout({ kind: "activity" })}>
+              <ActivityIcon />
+              {gt`Agent activity`}
+            </MenuItem>
+            <MenuItem onClick={() => showPopout({ kind: "attention" })}>
+              <BellIcon />
+              {gt`Needs attention`}
+            </MenuItem>
+            <MenuItem onClick={() => showPopout({ kind: "resources" })}>
+              <GaugeIcon />
+              {gt`Resource management`}
+            </MenuItem>
+            <MenuSeparator />
+          </>
+        ) : null}
+        <MenuItem disabled={!hasWindows} onClick={closeAllThreadPopouts}>
+          <FoldHorizontalIcon />
+          {gt`Return all windows`}
+        </MenuItem>
+      </MenuPopup>
+    </Menu>
   );
 }
 

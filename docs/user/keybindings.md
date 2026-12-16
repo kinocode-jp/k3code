@@ -91,7 +91,7 @@ The last matching rule in `keybindings.json` wins, even across different command
 ## Commands with special behavior
 
 - `thread.stop` (`Escape`): Interrupts the running turn when no dialog, menu, Find bar, or text input (except an empty composer) has focus.
-- `thread.popout` (desktop only) opens the thread in its own window or returns it to the main window. Enable **Settings → Labs → Thread pop-out windows** and assign a shortcut to use it.
+- `thread.popout` はデスクトップでスレッドを別窓に移すか、メインウィンドウに戻します。ショートカットを割り当てて使えます。
 - `thread.regenerateTitle`: Regenerates the focused thread's title (unbound by default).
 - `chat.citeSelection`: Cites the text selected in an assistant message, like clicking **Cite** (unbound by default).
 - `thread.undo` (`mod+z`): Undoes recent sidebar actions (unpin, settle, snooze, archive, discard draft) within 5 seconds, including consecutive actions of the same kind.
@@ -106,4 +106,4 @@ The last matching rule in `keybindings.json` wins, even across different command
 
 ## Desktop quit shortcut
 
-`Cmd+Q` (macOS) or `Ctrl+Q` (Windows/Linux) defaults to **Hold** mode: hold for 1.2 seconds or press twice within 500 ms. Change this in **Settings → General → Confirmations → Quit shortcut** to **Direct** or **Double press**. Quitting from the application menu always exits immediately.
+`Cmd+Q` (macOS) or `Ctrl+Q` (Windows/Linux) defaults to **Hold** mode: hold for 1.2 seconds or press twice within 500 ms. Change this in **設定 → 通知と確認 → 閉じる・終了時の確認 → 終了ショートカット** to **Direct** or **Double press**. Quitting from the application menu always exits immediately.

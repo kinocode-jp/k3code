@@ -1046,6 +1046,37 @@ it.layer(
     }),
   );
 
+  it.effect("cleanup cannot close a restarted terminal or clear another session", () =>
+    Effect.gen(function* () {
+      const { manager, ptyAdapter } = yield* createManager();
+      const exited = yield* Deferred.make<void>();
+      const stop = yield* manager.subscribe((event) =>
+        event.type === "exited"
+          ? Deferred.succeed(exited, undefined).pipe(Effect.asVoid)
+          : Effect.void,
+      );
+      yield* Effect.addFinalizer(() => Effect.sync(stop));
+      yield* manager.open(openInput());
+      ptyAdapter.processes[0]?.emitExit({ exitCode: 0, signal: 0 });
+      yield* Deferred.await(exited);
+      const [terminal] = yield* manager.listMetadata;
+      const input = {
+        threadId: "thread-1",
+        terminalId: DEFAULT_TERMINAL_ID,
+        deleteHistory: true,
+        expectedExitedAt: terminal!.updatedAt,
+      };
+      expect(yield* Effect.isFailure(manager.close({ ...input, expectedExitedAt: "stale" }))).toBe(
+        true,
+      );
+      yield* manager.close(input);
+      expect(yield* manager.listMetadata).toHaveLength(0);
+      yield* manager.open(openInput());
+      expect(yield* Effect.isFailure(manager.close(input))).toBe(true);
+      expect((yield* manager.listMetadata)[0]?.status).toBe("running");
+    }),
+  );
+
   it.effect("resumed attaches leave exited and evicted terminals stopped", () =>
     Effect.gen(function* () {
       const { manager, ptyAdapter } = yield* createManager(5, {
@@ -2001,7 +2032,7 @@ it.layer(
   ] as const)("prefers the configured terminal shell on $platform: $shell", ({ platform, shell }) =>
     Effect.gen(function* () {
       const { manager, ptyAdapter } = yield* createManager(5, {
-        env: { T3CODE_TERMINAL_SHELL: ` ${shell} `, SHELL: "/bin/zsh" },
+        env: { K3CODE_TERMINAL_SHELL: ` ${shell} `, SHELL: "/bin/zsh" },
       }).pipe(Effect.provide(layerWithHostPlatform(platform)));
 
       yield* manager.open(openInput());

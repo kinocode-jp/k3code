@@ -1,3 +1,5 @@
+import { EnvironmentId } from "@t3tools/contracts";
+import { topics, type SettingsTopic } from "./settings-topics";
 import type { NavigationState, PartialState } from "@react-navigation/native";
 
 import {
@@ -75,6 +77,7 @@ export function settingsNavigationState<State extends { readonly routes: readonl
   page: SettingsPageName | undefined,
   params?: object,
   key?: string,
+  host?: EnvironmentId,
 ) {
   const home = state.routes.find((route) => route.name === "Home") ?? { name: "Home" };
   const list = state.routes.find((route) => route.name === "Settings") ?? { name: "Settings" };
@@ -85,7 +88,7 @@ export function settingsNavigationState<State extends { readonly routes: readonl
     : undefined;
   const routes = [
     home,
-    list,
+    host ? { ...list, params: { host } } : list,
     ...(page ? [current ?? (key ? { key, name: page, params } : { name: page, params })] : []),
   ];
   return { ...state, index: routes.length - 1, routes };
@@ -107,6 +110,29 @@ export function settingsLinkAction(
     payload: settingsNavigationState(current, page, top.params),
     target: current.key,
   };
+}
+
+export function settingsHostIn(routes: readonly RouteLike[]) {
+  const params = routes.find((route) => route.name === "Settings")?.params;
+  return params && "host" in params && typeof params.host === "string" && params.host
+    ? EnvironmentId.make(params.host)
+    : null;
+}
+
+export function openSettingsForHost(
+  navigation: RootStackNavigation,
+  host: EnvironmentId,
+  page: "SettingsProviderAccounts" | "SettingsEnvironmentSourceControl" | "SettingsWorktrees",
+) {
+  resetRootStack(navigation, (state) =>
+    settingsNavigationState(state, page, undefined, undefined, host),
+  );
+}
+
+export function openSettingsTopic(navigation: RootStackNavigation, topic: SettingsTopic) {
+  resetRootStack(navigation, (state) =>
+    settingsNavigationState(state, topics[topic].page, { topic }),
+  );
 }
 
 /** Opens one Settings page in the Settings tab, from anywhere outside it. */

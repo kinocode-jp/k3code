@@ -4858,6 +4858,17 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     withThreadLock(
       input.threadId,
       Effect.gen(function* () {
+        if (input.expectedExitedAt !== undefined) {
+          if (!input.terminalId) return yield* new TerminalProcessChangedError();
+          const session = yield* getSession(input.threadId, input.terminalId);
+          if (
+            Option.isNone(session) ||
+            session.value.status !== "exited" ||
+            session.value.updatedAt !== input.expectedExitedAt
+          ) {
+            return yield* new TerminalProcessChangedError();
+          }
+        }
         if (input.terminalId) {
           yield* closeSession(input.threadId, input.terminalId, input.deleteHistory === true);
           return;

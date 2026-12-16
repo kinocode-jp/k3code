@@ -1,3 +1,4 @@
+import { openSettingsForHost } from "../settings/settings-navigation";
 import { useGT, useMessages, select } from "gt-react-native";
 
 import * as Dialog from "../../components/ui/Dialog";
@@ -304,6 +305,8 @@ export function threadTerminalMenu(
 
 /** The thread's git menu, shared by the thread bar and Review. */
 export function useThreadGitMenuDefinition(props: ThreadGitMenuProps): AppBarMenu | null {
+  const navigation = useNavigation();
+  const host = EnvironmentId.make(String(props.environmentId));
   const model = useThreadGitControlModel(props);
   const gt = useGT();
   const messages = useMessages();
@@ -441,6 +444,18 @@ export function useThreadGitMenuDefinition(props: ThreadGitMenuProps): AppBarMen
                 ? gt`Commit, branches, repositories`
                 : gt`Commit, files, branches`,
         onPress: model.openGitInspector,
+      },
+      {
+        id: "git-settings",
+        title: gt`Source control & issues`,
+        icon: "gearshape",
+        onPress: () => openSettingsForHost(navigation, host, "SettingsEnvironmentSourceControl"),
+      },
+      {
+        id: "worktree-settings",
+        title: gt`Worktrees`,
+        icon: "gearshape",
+        onPress: () => openSettingsForHost(navigation, host, "SettingsWorktrees"),
       },
     ],
   };

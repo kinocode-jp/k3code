@@ -1,3 +1,4 @@
+import { menuWithSettings, threadSettings } from "~/settingTargets";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { msg, T, useGT, useMessages, plural, part } from "gt-react";
 import { m } from "../i18n/messages";
@@ -215,7 +216,9 @@ import {
   threadActionRequiresOperate,
 } from "./threadActionMenu.logic";
 import { closeThreadPopout, isThreadPoppedOut, threadPopoutsSupported } from "../threadPopoutStore";
-import { popOutThread } from "../threadPopoutActions";
+import { contextMenuSourceOf } from "../contextMenuSource";
+import { outsideWindow } from "../popoutLayout";
+import { popOutThread, showPopout } from "../threadPopoutActions";
 import {
   applySidebarThreadDrop,
   groupSidebarThreadsByProject,
@@ -1361,11 +1364,31 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     ) => {
       const api = readLocalApi();
       if (!api) return;
+      const first = threads.find(
+        (t) =>
+          t.environmentId === group.environmentId &&
+          t.projectId === group.id &&
+          !t.archivedAt &&
+          !t.deletedAt,
+      );
       void (async () => {
         const clicked = await settlePromise(() =>
-          api.contextMenu.show(
+          menuWithSettings(
+            api.contextMenu,
+            ["project-grouping", "project-order", "worktree-branch-naming", "start-from-origin"],
+            group.environmentId,
+          )(
             [
               { id: "new-thread", label: gt`New thread` },
+              ...(threadPopoutsSupported && threadPopoutWindowsEnabled
+                ? [
+                    {
+                      id: "popout-project",
+                      label: gt`Open project in new window`,
+                      disabled: !first,
+                    },
+                  ]
+                : []),
               { id: "copy-path", label: gt`Copy path` },
               ...(canPinProject(group)
                 ? [
@@ -1382,6 +1405,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         );
         if (clicked._tag === "Failure") return;
         switch (clicked.value) {
+          case "popout-project":
+            if (first) popOutThread(scopeThreadRef(first.environmentId, first.id), true);
+            return;
           case "new-thread":
             startThreadInProjectFolder(group);
             return;
@@ -1612,53 +1638,55 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     return mapping;
   })();
 
-  const navigateToThread = (
-    threadRef: ScopedThreadRef,
-    state?: HistoryState,
-    options?: { readonly focusContent?: boolean },
-  ) => {
-    if (useThreadSelectionStore.getState().selectedThreadKeys.size > 0) {
-      clearSelection();
-    }
-    const threadKey = scopedThreadKey(threadRef);
-    if (isMobile) {
-      setOpenMobile(false);
-    }
-    const focusPaneIfAllowed = () => {
-      if (options?.focusContent === false) return;
-      const activeEl = document.activeElement;
-      if (activeEl instanceof HTMLElement && activeEl.matches("[data-sidebar-row] input")) {
-        return;
+  const navigateToThread = useStableCallback(
+    (
+      threadRef: ScopedThreadRef,
+      state?: HistoryState,
+      options?: { readonly focusContent?: boolean },
+    ) => {
+      if (useThreadSelectionStore.getState().selectedThreadKeys.size > 0) {
+        clearSelection();
       }
-      requestWorkspaceContentFocus();
-    };
-    const modalOpen = isAppModalPage(router.state.location.pathname);
-    if (!modalOpen && routeThreadKey === threadKey) {
-      const targetPathname = router.buildLocation({
-        to: "/$environmentId/$threadId",
-        params: buildThreadRouteParams(threadRef),
-      }).pathname;
-      if (router.state.location.pathname === targetPathname) {
-        if (
-          !isMobile &&
-          usePaneStore.getState().focusOrFillEmptyPane({ kind: "server", threadRef })
-        ) {
+      const threadKey = scopedThreadKey(threadRef);
+      if (isMobile) {
+        setOpenMobile(false);
+      }
+      const focusPaneIfAllowed = () => {
+        if (options?.focusContent === false) return;
+        const activeEl = document.activeElement;
+        if (activeEl instanceof HTMLElement && activeEl.matches("[data-sidebar-row] input")) {
+          return;
+        }
+        requestWorkspaceContentFocus();
+      };
+      const modalOpen = isAppModalPage(router.state.location.pathname);
+      if (!modalOpen && routeThreadKey === threadKey) {
+        const targetPathname = router.buildLocation({
+          to: "/$environmentId/$threadId",
+          params: buildThreadRouteParams(threadRef),
+        }).pathname;
+        if (router.state.location.pathname === targetPathname) {
+          if (
+            !isMobile &&
+            usePaneStore.getState().focusOrFillEmptyPane({ kind: "server", threadRef })
+          ) {
+            focusPaneIfAllowed();
+          }
+          return Promise.resolve();
+        }
+      }
+      if (modalOpen && !isMobile) {
+        if (usePaneStore.getState().focusOrFillEmptyPane({ kind: "server", threadRef })) {
           focusPaneIfAllowed();
         }
-        return Promise.resolve();
       }
-    }
-    if (modalOpen && !isMobile) {
-      if (usePaneStore.getState().focusOrFillEmptyPane({ kind: "server", threadRef })) {
-        focusPaneIfAllowed();
-      }
-    }
-    return router.navigate({
-      to: "/$environmentId/$threadId",
-      params: buildThreadRouteParams(threadRef),
-      ...(state ? { state } : {}),
-    });
-  };
+      return router.navigate({
+        to: "/$environmentId/$threadId",
+        params: buildThreadRouteParams(threadRef),
+        ...(state ? { state } : {}),
+      });
+    },
+  );
 
   const openThreadInSplit = (threadRef: ScopedThreadRef, direction: SplitDirection) => {
     if (useThreadSelectionStore.getState().selectedThreadKeys.size > 0) {
@@ -1677,39 +1705,41 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     }
   };
 
-  const handleThreadFileDrop = async (threadRef: ScopedThreadRef, files: File[]) => {
-    const landedBefore =
-      router.buildLocation({
-        to: "/$environmentId/$threadId",
-        params: buildThreadRouteParams(threadRef),
-      }).pathname === router.state.location.pathname;
-    if (landedBefore) {
-      queuePendingFileDrop({ threadRef, files });
-      return;
-    }
+  const handleThreadFileDrop = useStableCallback(
+    async (threadRef: ScopedThreadRef, files: File[]) => {
+      const landedBefore =
+        router.buildLocation({
+          to: "/$environmentId/$threadId",
+          params: buildThreadRouteParams(threadRef),
+        }).pathname === router.state.location.pathname;
+      if (landedBefore) {
+        queuePendingFileDrop({ threadRef, files });
+        return;
+      }
 
-    // Hand files to the composer only once this drop's own history entry commits. Wait on that
-    // entry, not navigate: TanStack leaves navigate pending when a blocker declines the push,
-    // and settles it early when a later navigation starts.
-    const navigationId = `sidebar-file-drop-${(nextFileDropNavigationId += 1)}`;
-    const settled = Promise.withResolvers<void>();
-    let queuedId: string | null = null;
-    const unsubscribeCommit = router.history.subscribe(({ location }) => {
-      if (location.state.sidebarFileDropId !== navigationId) return;
-      if (queuedId === null) queuedId = queuePendingFileDrop({ threadRef, files });
-      settled.resolve();
-    });
-    const unsubscribeBlocked = onNavigationBlocked(router.history, (state) => {
-      if (state.sidebarFileDropId === navigationId) settled.resolve();
-    });
-    navigateToThread(threadRef, { sidebarFileDropId: navigationId }).catch(() => {
-      if (queuedId !== null) clearPendingFileDrop(queuedId);
-      settled.resolve();
-    });
-    await settled.promise;
-    unsubscribeCommit();
-    unsubscribeBlocked();
-  };
+      // Hand files to the composer only once this drop's own history entry commits. Wait on that
+      // entry, not navigate: TanStack leaves navigate pending when a blocker declines the push,
+      // and settles it early when a later navigation starts.
+      const navigationId = `sidebar-file-drop-${(nextFileDropNavigationId += 1)}`;
+      const settled = Promise.withResolvers<void>();
+      let queuedId: string | null = null;
+      const unsubscribeCommit = router.history.subscribe(({ location }) => {
+        if (location.state.sidebarFileDropId !== navigationId) return;
+        if (queuedId === null) queuedId = queuePendingFileDrop({ threadRef, files });
+        settled.resolve();
+      });
+      const unsubscribeBlocked = onNavigationBlocked(router.history, (state) => {
+        if (state.sidebarFileDropId === navigationId) settled.resolve();
+      });
+      navigateToThread(threadRef, { sidebarFileDropId: navigationId }).catch(() => {
+        if (queuedId !== null) clearPendingFileDrop(queuedId);
+        settled.resolve();
+      });
+      await settled.promise;
+      unsubscribeCommit();
+      unsubscribeBlocked();
+    },
+  );
 
   const navigateToDraft = (draftId: DraftId) => {
     clearSelection();
@@ -1852,11 +1882,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   };
   const handleThreadClickStable = useStableCallback(handleThreadClick);
 
-  const handleThreadMiddleClick = (event: ReactMouseEvent, threadRef: ScopedThreadRef) => {
-    if (isMobile || isSidebarNestedLinkClick(event.target)) return;
-    event.preventDefault();
-    openThreadInSplit(threadRef, event.shiftKey ? "vertical" : "horizontal");
-  };
+  const handleThreadMiddleClick = useStableCallback(
+    (event: ReactMouseEvent, threadRef: ScopedThreadRef) => {
+      if (isMobile || isSidebarNestedLinkClick(event.target)) return;
+      event.preventDefault();
+      openThreadInSplit(threadRef, event.shiftKey ? "vertical" : "horizontal");
+    },
+  );
 
   // Snapshot navigation before partition mutation; background parks use a null plan.
   const planForwardNavigation = (
@@ -2180,7 +2212,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     }
     return true;
   };
-  const dropThreadContextDrag = (point: { x: number; y: number }) => {
+  const dropThreadContextDrag = (point: { x: number; y: number }, release: PointerEvent) => {
+    if (threadPopoutsSupported && threadPopoutWindowsEnabled && outsideWindow(point)) {
+      const ref = parseScopedThreadKey(contextDragKeyRef.current ?? "");
+      if (ref && contextDragThreads().length === 1)
+        showPopout({ kind: "thread", threadRef: ref }, release);
+      clearPaneDrag();
+      return true;
+    }
     const folderMove = resolveFolderMove(point);
     if (folderMove) {
       const { thread, projectId } = folderMove;
@@ -3010,7 +3049,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       );
       const groups = joinableGroups(selectedThreads);
       const clicked = await settlePromise(() =>
-        api.contextMenu.show(
+        menuWithSettings(
+          api.contextMenu,
+          threadSettings,
+          selectedThreads.every((t) => t.environmentId === selectedThreads[0]?.environmentId)
+            ? selectedThreads[0]?.environmentId
+            : null,
+        )(
           // Same groups as the single-thread menu: status, edit and organize, remove.
           joinMenuGroups([
             [
@@ -3364,7 +3409,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         if (!api) return;
         const disabled = settledCount === 0 || settledBulkRunningRef.current;
         const clicked = await settlePromise(() =>
-          api.contextMenu.show(
+          menuWithSettings(
+            api.contextMenu,
+            shelf === "working"
+              ? ["working-shelf", "section-colors", "sidebar-row-layout"]
+              : shelf === "snoozed"
+                ? ["snooze-options", "section-colors"]
+                : ["archive-confirmation", "delete-confirmation", "section-colors"],
+          )(
             [
               ...(shelf === "settled"
                 ? [
@@ -3438,7 +3490,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           session.worktreePath ??
           projectByKey.get(`${session.environmentId}:${session.projectId}`)?.workspaceRoot;
         const clicked = await settlePromise(() =>
-          api.contextMenu.show(
+          menuWithSettings(
+            api.contextMenu,
+            ["new-threads", "default-model", "default-permissions"],
+            session.environmentId,
+          )(
             buildDraftActionMenuItems({
               hasPath: Boolean(workspacePath),
               hasBranch: Boolean(session.branch),
@@ -3523,7 +3579,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         // The menu item the user reads decides the action, also when the pop-out closes meanwhile.
         const wasPoppedOut = isThreadPoppedOut(threadRef);
         const clicked = await settlePromise(() =>
-          api.contextMenu.show(
+          menuWithSettings(api.contextMenu, threadSettings, thread.environmentId)(
             [
               ...buildSidebarThreadMenuItems({
                 canOperate: readEnvironmentScope(
@@ -3966,6 +4022,16 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   keybindings={keybindings}
                   onSetProjectScopeKeys={setProjectScopeKeys}
                   onToggleProjectScopeKey={toggleProjectScopeKey}
+                  onProjectMenu={
+                    threadPopoutsSupported && threadPopoutWindowsEnabled
+                      ? (group, event) =>
+                          handleProjectFolderContextMenu(
+                            group,
+                            { x: event.clientX, y: event.clientY },
+                            contextMenuSourceOf(event),
+                          )
+                      : undefined
+                  }
                   onOpenProjectSettings={openProjectSettings}
                   onOpenAddProject={openAddProjectCommandPalette}
                 />

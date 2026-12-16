@@ -310,6 +310,7 @@ export const ChatHeader = memo(function ChatHeader({
           !pane.isActivePane &&
           "opacity-75 transition-opacity hover:opacity-100",
       )}
+      data-setting-menu=""
       onContextMenu={handleHeaderContextMenu}
     >
       {pane?.isMultiPane ? (

@@ -19,6 +19,7 @@ import type { EnvironmentConnectionPhase } from "@t3tools/client-runtime/connect
 import { resolveServerBackgroundActivitySettings } from "@t3tools/shared/backgroundActivitySettings";
 import {
   clearProjectSettingsOverrides,
+  patchProjectSpendLimits,
   resolveProjectSettings,
   resolveWorktreeCleanup,
   type ProjectSettingSource,
@@ -345,6 +346,15 @@ export function planScopedSettingsPatch(
               const effective = resolveProjectSettings(settings, projectId).settings;
               const next: Record<string, unknown> = { ...current };
               for (const [key, value] of Object.entries<unknown>(serverPatch)) {
+                if (key === "spendLimits" && serverPatch.spendLimits) {
+                  const limits = patchProjectSpendLimits(
+                    current.spendLimits,
+                    serverPatch.spendLimits,
+                  );
+                  if (limits) next.spendLimits = limits;
+                  else delete next.spendLimits;
+                  continue;
+                }
                 if (key === "worktreeCleanup" && serverPatch.worktreeCleanup != null) {
                   next[key] =
                     serverPatch.worktreeCleanup.mode === "custom"

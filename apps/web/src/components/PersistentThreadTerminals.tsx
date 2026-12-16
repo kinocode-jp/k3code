@@ -52,6 +52,7 @@ interface PersistentThreadTerminalDrawerProps {
   threadRef: { environmentId: EnvironmentId; threadId: ThreadId };
   threadId: ThreadId;
   active: boolean;
+  detached?: boolean;
   composerHeight: number;
   launchContext: PersistentTerminalLaunchContext | null;
   splitShortcutLabel: string | undefined;
@@ -66,6 +67,7 @@ export const PersistentThreadTerminalDrawer = memo(function PersistentThreadTerm
   threadRef,
   threadId,
   active,
+  detached = false,
   composerHeight,
   launchContext,
   splitShortcutLabel,
@@ -211,6 +213,7 @@ export const PersistentThreadTerminalDrawer = memo(function PersistentThreadTerm
       <div
         className={cn(
           "grid shrink-0 overflow-clip",
+          detached && "min-h-0 flex-1",
           active ? (visible ? "grid-rows-[1fr]" : "grid-rows-[0fr]") : "hidden",
           active &&
             "[[data-panel-animations=true]_&]:transition-[grid-template-rows] [[data-panel-animations=true]_&]:duration-(--panel-animation-duration) [[data-panel-animations=true]_&]:ease-out",
@@ -219,6 +222,7 @@ export const PersistentThreadTerminalDrawer = memo(function PersistentThreadTerm
       >
         <div className="min-h-0 overflow-clip">
           <ThreadTerminalDrawer
+            mode={detached ? "panel" : "drawer"}
             threadRef={threadRef}
             threadId={threadId}
             cwd={cwd}

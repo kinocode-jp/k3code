@@ -148,7 +148,11 @@ function UsageLimitsBannerBody({
           const notice = limitsNotice(account.limits, messages);
           const externalUsage = account.limits.externalUsage;
           return (
-            <div key={account.id} className="flex min-w-0 flex-col gap-1">
+            <div
+              key={account.id}
+              data-settings-environment={environmentId}
+              className="flex min-w-0 flex-col gap-1"
+            >
               {report.accounts.length > 1 ? (
                 <span className="truncate text-xs text-muted-foreground">
                   <AccountSummary account={account} />

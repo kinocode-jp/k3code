@@ -3,11 +3,8 @@ import { page, userEvent } from "vite-plus/test/browser";
 import { act, render } from "../../../test/render";
 import { SidebarProvider } from "../ui/sidebar";
 import { SettingsSidebarNav } from "./SettingsSidebarNav";
-import {
-  SETTINGS_SECTION_LABELS,
-  type SettingsSearchItem,
-  settingsNavGroups,
-} from "./settingsSearch";
+import type { SettingsSearchItem } from "./settingsSearch";
+import { settingsCategories } from "./settingsCatalog";
 
 const THEME_ITEM: SettingsSearchItem = { id: "theme", title: "Theme", to: "/settings/appearance" };
 const settingsSearch = vi.hoisted((): { items: ReadonlyArray<SettingsSearchItem> } => ({
@@ -80,7 +77,7 @@ it("keeps the query after opening a result on a wide layout and clears it when n
   const search = page.getByRole("combobox", { name: "Search settings" });
   await search.fill("theme");
 
-  await page.getByRole("option", { name: /^Theme\s*Appearance/ }).click();
+  await page.getByRole("option", { name: /^Theme\s*Colors/ }).click();
   await vi.waitFor(() => expect(screen.router?.state.location.hash).toBe("theme"));
   expect(screen.router?.state.location.pathname).toBe("/settings/appearance");
   await expect.element(search).toHaveValue("theme");
@@ -116,7 +113,9 @@ it("keeps the query after opening a result on a wide layout and clears it when n
   await page.viewport(640, 800);
   await expect.element(search).toHaveValue("");
   await expect.element(page.getByRole("option", { name: /Theme accent/ })).not.toBeInTheDocument();
-  await expect.element(page.getByRole("button", { name: "Appearance" })).toBeInTheDocument();
+  await expect
+    .element(page.getByRole("button", { name: "Display & controls" }))
+    .toBeInTheDocument();
   await page.getByRole("button", { name: "Search settings" }).click();
   await search.fill("theme");
   await expect.element(page.getByRole("option", { name: /Theme accent/ })).toBeVisible();
@@ -138,14 +137,12 @@ it("navigates from a section label in the compact search overlay and closes on b
   await page.getByRole("button", { name: "Search settings" }).click();
   await expect.element(page.getByRole("combobox", { name: "Search settings" })).toHaveFocus();
 
-  await page.getByText("Appearance").click();
-  await vi.waitFor(() =>
-    expect(screen.router?.state.location.pathname).toBe("/settings/appearance"),
-  );
+  await page.getByText("AI & usage limits").click();
+  await vi.waitFor(() => expect(screen.router?.state.location.hash).toBe("browse-ai"));
   await expect.element(page.getByRole("button", { name: "Search settings" })).toBeVisible();
 
   await page.getByRole("button", { name: "Search settings" }).click();
-  await page.getByRole("heading", { name: "Agents" }).click();
+  await page.getByRole("button", { name: "Chat & voice" }).click();
   await expect.element(page.getByRole("button", { name: "Search settings" })).toBeVisible();
 
   let documentEscapes = 0;
@@ -199,108 +196,18 @@ it("opens search from the physical Slash and F keys on non-US layouts", async ()
   }
 });
 
-it("shows collapsible Quick menu shortcuts above collapsible T3 Code settings groups", async () => {
-  await page.viewport(1280, 800);
-  window.localStorage.removeItem("k3code:settings-nav-open-groups");
-  window.localStorage.removeItem("k3code:settings-nav-quick-open");
-  setup();
-  await using _screen = await renderNav();
-
-  // Quick menu starts open and can be collapsed and re-expanded.
-  const quickTrigger = page.getByRole("button", { name: "Quick menu" });
-  await expect.element(quickTrigger).toHaveAttribute("aria-expanded", "true");
-  const quickMenu = page.getByRole("group", { name: "Quick menu" }).element();
-  expect(
-    [...quickMenu.querySelectorAll("[data-settings-section]")].map((item) =>
-      item.getAttribute("data-settings-section"),
-    ),
-  ).toEqual([
-    "quick:/settings/connections",
-    "quick:/settings/providers",
-    "quick:/settings/bots",
-    "quick:/settings/scheduled-tasks",
-    "quick:/settings/quick-prompts",
-  ]);
-  await userEvent.click(quickTrigger);
-  await expect.element(quickTrigger).toHaveAttribute("aria-expanded", "false");
-  await userEvent.click(quickTrigger);
-  await expect.element(quickTrigger).toHaveAttribute("aria-expanded", "true");
-
-  // Preferences owns the active /settings/general route, so it starts open and can be collapsed.
-  const preferencesTrigger = page.getByRole("button", { name: "Preferences" });
-  await expect.element(preferencesTrigger).toHaveAttribute("aria-expanded", "true");
-  await userEvent.click(preferencesTrigger);
-  await expect.element(preferencesTrigger).toHaveAttribute("aria-expanded", "false");
-  await userEvent.click(preferencesTrigger);
-  await expect.element(preferencesTrigger).toHaveAttribute("aria-expanded", "true");
-
-  for (const name of ["Agents", "Code", "Connections", "More"]) {
-    const trigger = page.getByRole("button", { name });
-    await expect.element(trigger).toHaveAttribute("aria-expanded", "false");
-    await userEvent.click(trigger);
-    await expect.element(trigger).toHaveAttribute("aria-expanded", "true");
-  }
-
-  // Selecting an entry from Quick menu must not auto-expand its collapsed lower group.
-  await userEvent.click(page.getByRole("button", { name: "Connections" }));
-  await expect
-    .element(page.getByRole("button", { name: "Connections" }))
-    .toHaveAttribute("aria-expanded", "false");
-  await userEvent.click(
-    page.getByRole("group", { name: "Quick menu" }).getByRole("button", { name: "Environments" }),
-  );
-  await expect
-    .element(page.getByRole("button", { name: "Connections" }))
-    .toHaveAttribute("aria-expanded", "false");
-  await userEvent.click(page.getByRole("button", { name: "Connections" }));
-
-  for (const group of settingsNavGroups(false, false)) {
-    const groupEl = page.getByRole("group", { name: group.heading }).element();
-    expect(
-      [...groupEl.querySelectorAll("[data-settings-section]")].map((item) =>
-        item.getAttribute("data-settings-section"),
-      ),
-    ).toEqual(group.paths);
-    for (const to of group.paths) {
-      await expect
-        .element(
-          page
-            .getByRole("group", { name: group.heading })
-            .getByRole("button", { name: SETTINGS_SECTION_LABELS[to], exact: true }),
-        )
-        .toBeVisible();
-    }
-  }
-});
-
-it.each([1280, 390])("names each group by a heading outside it at %ipx wide", async (width) => {
+it.each([1280, 390])("設定分類は幅 %i でも重複せずキーボードで移動できる", async (width) => {
   await page.viewport(width, 800);
-  window.localStorage.setItem("k3code:settings-nav-quick-open", "true");
-  window.localStorage.setItem(
-    "k3code:settings-nav-open-groups",
-    JSON.stringify(["preferences", "agents", "code", "connections", "more"]),
-  );
-  await using _screen = await renderNav();
-
-  const expectedHeadings =
-    width >= 768
-      ? ["Quick menu", "Preferences", "Agents", "Code", "Connections", "More"]
-      : ["Preferences", "Agents", "Code", "Connections", "More"];
-  for (const name of expectedHeadings) {
-    const heading = page.getByRole("heading", { name, level: 3 });
-    await expect.element(heading).toBeInTheDocument();
-    const group = page.getByRole("group", { name }).element();
-    expect(group.getAttribute("aria-labelledby")).toBe(heading.element().id);
-    expect(group.contains(heading.element()), `the ${name} heading is inside its group`).toBe(
-      false,
-    );
-  }
-  const groups = page.getByRole("group").elements();
-  expect(groups).toHaveLength(settingsNavGroups(false, false).length + (width >= 768 ? 1 : 0));
-  for (const group of groups) {
-    const first = group.querySelector("[data-settings-section]")?.textContent;
-    const heading = document.getElementById(group.getAttribute("aria-labelledby") ?? "");
-    expect(heading?.tagName, `the group starting at ${first} has no heading`).toBe("H3");
-  }
-  expect(page.getByRole("tree").query()).toBeNull();
+  setup();
+  await using screen = await renderNav();
+  const buttons = screen.container.querySelectorAll<HTMLButtonElement>("[data-settings-section]");
+  expect(Array.from(buttons, (b) => b.dataset.settingsSection)).toEqual([
+    ...settingsCategories.map((c) => c.id),
+    "changed",
+  ]);
+  buttons[0]!.focus();
+  await userEvent.keyboard("{ArrowDown}{Enter}");
+  await vi.waitFor(() => expect(screen.router?.state.location.hash).toBe("browse-notifications"));
+  await page.getByRole("button", { name: "Changed settings" }).click();
+  await vi.waitFor(() => expect(screen.router?.state.location.hash).toBe("browse-changed"));
 });

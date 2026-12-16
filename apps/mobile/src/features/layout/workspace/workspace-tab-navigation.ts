@@ -3,6 +3,7 @@ import {
   SETTINGS_PAGE_TARGETS,
   type SettingsPageTarget,
 } from "../../settings/components/settings-page-targets";
+import { readTopic } from "../../settings/settings-topics";
 import { settingsNavigationState } from "../../settings/settings-navigation";
 import type { WorkspaceTab } from "./workspace-tabs-state";
 
@@ -198,12 +199,13 @@ export function workspaceSelectionsIn(
   }
   const list = routes.findIndex((route) => route.name === "Settings");
   const page = list < 0 ? undefined : routes[list + 1];
+  const topic = readTopic(page?.params, page?.name ?? "");
   if (
     page &&
     REMEMBERED_SETTINGS_PAGES.has(page.name) &&
-    (page.name !== next.settings || page.key !== next.settingsKey)
+    (page.name !== next.settings || page.key !== next.settingsKey || topic !== next.settingsTopic)
   ) {
-    next = { ...next, settings: page.name, settingsKey: page.key };
+    next = { ...next, settings: page.name, settingsKey: page.key, settingsTopic: topic };
   }
   return next;
 }
@@ -307,10 +309,12 @@ export function workspaceTabNavigationState<
   const overlays = options.overlays ?? [];
   if (tab === "settings") {
     const page = options.columns ? rememberedSettingsPage(selections) : undefined;
+    const topic = readTopic({ topic: selections.settingsTopic }, page ?? "");
     const settings = settingsNavigationState(
       state,
       page,
-      page && state.routes.find((route) => route.name === page)?.params,
+      (page && state.routes.find((route) => route.name === page)?.params) ??
+        (topic ? { topic } : undefined),
       page === selections.settings ? selections.settingsKey : undefined,
     );
     const [home, list, current] = settings.routes;

@@ -197,17 +197,20 @@ function SettingsRouteLayout() {
       }
       deviceOnly={SETTINGS_DEVICE_ONLY_PATHS.has(pathname)}
       onChange={(next) => {
+        const { pathname: path, hash, state } = router.state.location;
+        const anchor = hash || (state.settingsAnchor?.path === path ? state.settingsAnchor.id : "");
         // Send every axis so retain middleware recognizes "all" as an explicit target.
         void navigate({
           // Read at call time: subscribing would hand every scope consumer a new context value on
           // each click. A pending navigation's target wins over the page still on screen.
-          to: router.state.location.pathname,
+          to: path,
           search: () => ({
             project: next.project,
             machine: next.machine,
             checkout: next.checkout,
           }),
-          hash: "",
+          hash: anchor,
+          hashScrollIntoView: false,
           resetScroll: false,
         });
       }}

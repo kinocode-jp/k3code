@@ -5,7 +5,7 @@ Use a separate thread for each task. Choose **New worktree** when a task needs i
 ## Start a thread
 
 - **Web and desktop**: **New thread** opens the project picker when you have multiple open projects (unless the sidebar is filtered to one project). `Shift`-click to start in the current project. To reuse an existing worktree, choose **New thread in this worktree** from the branch toolbar.
-- **Mobile**: **New thread** uses the current, filtered, or last-opened project. Disable **Settings → General → Use last project** to pick every time.
+- **Mobile**: **New thread** uses the current, filtered, or last-opened project. Disable **設定 → 画面と操作 → 言語とサイドバー → 前回のプロジェクトを使う** to pick every time.
 - **Defaults**: New threads inherit your last model and mode unless the project sets its own model default.
 
 ### Start without a project
@@ -41,7 +41,7 @@ If a turn fails because its workspace folder is missing, T3 pauses sending and s
 
 ### Working section (beta)
 
-Enabled by default (**Settings → General → Working section**, per device). Unpinned threads that are actively running—or waiting on subagents, watched PRs, or monitors—collapse into a **Working** section below Active, and return to the top of Active when they finish, fail, or need input. Threads in a group (beta) stay with their group in Active or Pinned.
+Enabled by default (**設定 → 画面と操作 → サイドバー → 作業中セクション**, per device). Unpinned threads that are actively running—or waiting on subagents, watched PRs, or monitors—collapse into a **Working** section below Active, and return to the top of Active when they finish, fail, or need input. Threads in a group (beta) stay with their group in Active or Pinned.
 
 On web and desktop, drag a thread in **Active** to change its position. When a thread returns from **Working**, it goes to the top of **Active**. The other threads keep their order.
 
@@ -122,13 +122,19 @@ On web and desktop, subagents, side chats, and [threads on linked machines](./re
 - From a right-panel tab, choose **Open in main view** to promote it.
 - On mobile, they open in the inspector where available, or full screen otherwise.
 
-## Pop a thread out into its own window (beta)
+## デスクトップで別ウィンドウを使う
 
-In the desktop app, enable **Settings → Labs → Thread pop-out windows**, then right-click a thread in the sidebar and choose **Pop out into window**. The chat opens in its own window, so you can keep it on another screen while you work in the main window.
+[設定の探し方](settings.md)も参照してください。
 
-- The main window shows **Bring back here** for that thread. Closing the pop-out, or **Return to main window** in the right-click menu, also brings it back.
-- A pop-out has the chat and composer only. A diff, file, pull request, or preview opened from it returns the thread to the main window with that panel open. **Run in terminal** returns the thread to the main window but does not run the command: run it again there.
-- Pop-outs close with the main window.
+サイドバーのスレッドをウィンドウの外へドラッグするか、右クリックして「別ウィンドウで開く」を選びます。スレッドのあるプロジェクトや Bot を右クリックして開くと、左側の一覧からそのプロジェクト内の会話を切り替えられます。初期設定はオンです。「設定」→「画面と操作」→「ウィンドウとパネル」→「別ウィンドウを使う」で変更できます。
+
+- 右パネルでターミナル、ファイル、差分を表示し、別窓ボタンを押すと、そのタブだけを切り離せます。下部のターミナルも同じ操作で切り離せます。
+- サイドバーの検索欄横にある「ウィンドウ」、コマンドパレットから、エージェントの実行状況、要対応、リソース管理を開けます。要対応の窓は最初から最前面に固定されます。ピンで解除できます。
+- 左上の点の並んだつまみをメインウィンドウへドラッグすると元に戻ります。「ウィンドウ」→「すべてのウィンドウを戻す」でまとめて戻せます。
+- アプリの終了時に開いていた作業窓は、次の起動時に最大24個まで復元されます。使わなくなった窓は終了前に閉じてください。
+- ブラウザーはプレビューのツールバーからピクチャーインピクチャーで開けます。この窓は一括で戻す操作と起動時の復元の対象外です。
+
+「リソース管理」では、アカウントごとの使用状況を確認したり、終了済みのターミナルの履歴をまとめて削除したりできます。「自動切り替え」から切り替え先を設定し、「利用上限に達したときだけ切り替える」を選ぶと、上限に達したときに別のプロバイダーで処理を続けます。
 
 ## Side chats
 

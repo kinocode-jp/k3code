@@ -5,11 +5,21 @@ import { msg } from "gt-react";
 import { toastManager } from "./components/ui/toast";
 import { m } from "./i18n/messages";
 import { useOwnerWindow } from "./lib/ownerWindow";
-import { closeThreadPopout, openThreadPopout, useThreadPopoutStore } from "./threadPopoutStore";
+import type { Destination } from "./popoutLayout";
+import { closeThreadPopout, openPopout, useThreadPopoutStore } from "./threadPopoutStore";
 import { buildThreadRouteParams } from "./threadRoutes";
 
 /** Opens the thread in its own window. A failure leaves the thread where it is and says so. */
-export function popOutThread(threadRef: ScopedThreadRef): void {
+export function popOutThread(threadRef: ScopedThreadRef, project = false): void {
+  showPopout({ kind: project ? "project" : "thread", threadRef });
+}
+export function showPopout(
+  destination: Destination,
+  release?: Pick<PointerEvent, "screenX" | "screenY">,
+) {
+  const options = release
+    ? { dropPoint: { x: Math.round(release.screenX), y: Math.round(release.screenY) } }
+    : {};
   const reportFailure = (error?: unknown) => {
     toastManager.add({
       type: "error",
@@ -17,7 +27,7 @@ export function popOutThread(threadRef: ScopedThreadRef): void {
       ...(error instanceof Error ? { description: error.message } : {}),
     });
   };
-  void openThreadPopout(threadRef).then((opened) => {
+  void openPopout(destination, options).then((opened) => {
     if (!opened) reportFailure();
   }, reportFailure);
 }

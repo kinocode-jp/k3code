@@ -6,11 +6,20 @@ import { create } from "zustand";
 import { isElectron } from "./env";
 import { readAppliedThemeCss, subscribeThemeCss } from "./themeCss";
 
-export interface ThreadPopout {
+import {
+  destinationKey,
+  readLayout,
+  saveLayout,
+  type Destination,
+  type Placement,
+  type ToolDestination,
+} from "./popoutLayout";
+
+interface WindowHost {
   readonly key: string;
   /** The window's name, which is how the desktop app finds it. */
   readonly name: string;
-  readonly threadRef: ScopedThreadRef;
+  readonly placement: Placement;
   readonly window: Window;
   /** Where React draws the chat. */
   readonly chat: HTMLElement;
@@ -19,6 +28,17 @@ export interface ThreadPopout {
   /** The chat, which `openThreadPopout` loads before it lists the window. */
   readonly ChatView: typeof import("./components/ChatView").default;
   readonly stopMirroringStyles: () => void;
+}
+
+export interface ThreadPopout extends WindowHost {
+  readonly threadRef: ScopedThreadRef;
+}
+export interface ToolPopout extends WindowHost {
+  readonly destination: ToolDestination;
+}
+export type Popout = ThreadPopout | ToolPopout;
+export function allPopouts(state = useThreadPopoutStore.getState()) {
+  return [...state.popouts, ...state.tools];
 }
 
 /**
@@ -30,6 +50,7 @@ export interface ThreadPopout {
  */
 export const useThreadPopoutStore = create<{
   readonly popouts: ReadonlyArray<ThreadPopout>;
+  readonly tools: ReadonlyArray<ToolPopout>;
   /**
    * The quote each pop-out last went to, by thread key. The main window keeps a quote in its URL;
    * a pop-out must leave that URL alone.
@@ -37,7 +58,7 @@ export const useThreadPopoutStore = create<{
   readonly citations: Readonly<Record<string, ThreadPopoutCitation>>;
   /** The pop-out the user last worked in, by thread key; null when that is the main window. */
   readonly workingKey: string | null;
-}>(() => ({ popouts: [], citations: {}, workingKey: null }));
+}>(() => ({ popouts: [], tools: [], citations: {}, workingKey: null }));
 
 export interface ThreadPopoutCitation {
   readonly citation: AssistantCitation;
@@ -65,9 +86,9 @@ export function useThreadPopout(threadRef: ScopedThreadRef | null): ThreadPopout
  * The pop-out the user is working in, if it is not the main window. The app's dialogs and toasts
  * are hosted once, in the main window's tree; they draw in this window so the user sees them.
  */
-export function useWorkingThreadPopout(): ThreadPopout | undefined {
+export function useWorkingThreadPopout(): Popout | undefined {
   return useThreadPopoutStore((state) =>
-    state.popouts.find((popout) => popout.key === state.workingKey),
+    allPopouts(state).find((popout) => popout.key === state.workingKey),
   );
 }
 
@@ -103,10 +124,8 @@ export function showThreadPopoutCitation(
 }
 
 /** The pop-out that has the keyboard, if one does. */
-export function focusedThreadPopout(): ThreadPopout | undefined {
-  return useThreadPopoutStore
-    .getState()
-    .popouts.find((popout) => popout.window.document.hasFocus());
+export function focusedThreadPopout(): Popout | undefined {
+  return allPopouts().find((popout) => popout.window.document.hasFocus());
 }
 
 /**
@@ -259,9 +278,102 @@ const cancelPendingOpens = new Set<() => void>();
  * could not be made; a request that another one overtakes is not a failure. `popOutThread`
  * reports a failure to the user.
  */
-export async function openThreadPopout(threadRef: ScopedThreadRef): Promise<boolean> {
-  if (revealThreadPopout(threadRef)) return true;
+export function openThreadPopout(threadRef: ScopedThreadRef, project = false): Promise<boolean> {
+  return openPopout({ kind: project ? "project" : "thread", threadRef });
+}
+
+function persistWindows() {
+  if (threadPopoutsSupported && !leaving && !restoring)
+    saveLayout(allPopouts().map((p) => p.placement));
+}
+let leaving = false;
+let restoring = false;
+
+function updatePlacement(name: string, update: Partial<Placement>) {
+  const replace = <T extends Popout>(p: T) =>
+    p.name !== name ? p : { ...p, placement: { ...p.placement, ...update } };
+  useThreadPopoutStore.setState((state) => ({
+    popouts: state.popouts.map(replace),
+    tools: state.tools.map(replace),
+  }));
+  persistWindows();
+}
+
+export async function pinPopout(name: string, pinned: boolean) {
+  const configure = window.desktopBridge?.configurePopout;
+  if (!configure) return;
+  await configure({ name, pinned });
+  updatePlacement(name, { pinned });
+}
+
+export function switchPopoutThread(name: string, threadRef: ScopedThreadRef) {
+  if (revealThreadPopout(threadRef)) return;
+  const current = useThreadPopoutStore.getState().popouts.find((p) => p.name === name);
+  if (!current || current.threadRef.environmentId !== threadRef.environmentId) return;
   const key = scopedThreadKey(threadRef);
+  if (opening.has(key)) return;
+  const destination: Destination = { kind: "project", threadRef };
+  useThreadPopoutStore.setState((state) => {
+    const { [current.key]: _removed, ...citations } = state.citations;
+    return {
+      citations,
+      workingKey: state.workingKey === current.key ? key : state.workingKey,
+      popouts: state.popouts.map((p) =>
+        p.name === name ? { ...p, key, threadRef, placement: { ...p.placement, destination } } : p,
+      ),
+    };
+  });
+  persistWindows();
+}
+
+export function observePopouts() {
+  const onLeave = () => {
+    leaving = true;
+  };
+  window.addEventListener("pagehide", onLeave);
+  const stop = window.desktopBridge?.onPopoutBounds?.((name, bounds) =>
+    updatePlacement(name, { bounds }),
+  );
+  return () => {
+    window.removeEventListener("pagehide", onLeave);
+    stop?.();
+  };
+}
+
+export async function restorePopouts() {
+  if (restoring || allPopouts().length) return;
+  restoring = true;
+  try {
+    await Promise.allSettled(
+      readLayout()
+        .slice(0, 24)
+        .map((p) => openPopout(p.destination, { saved: p })),
+    );
+  } finally {
+    restoring = false;
+    persistWindows();
+  }
+}
+
+export async function openPopout(
+  destination: Destination,
+  { saved, dropPoint }: { saved?: Placement; dropPoint?: { x: number; y: number } } = {},
+): Promise<boolean> {
+  const key = destinationKey(destination);
+  const existing = allPopouts().find((p) => p.key === key);
+  if (existing) {
+    if (destination.kind === "project" && existing.placement.destination.kind === "thread")
+      updatePlacement(existing.name, { destination });
+    void window.desktopBridge?.revealThreadPopout(existing.name);
+    return true;
+  }
+  const placement = saved ?? {
+    destination,
+    pinned: destination.kind === "attention",
+    ...(destination.kind === "attention" || destination.kind === "activity"
+      ? { bounds: { x: window.screenX + 24, y: window.screenY + 48, width: 420, height: 540 } }
+      : {}),
+  };
   // A second request for the same thread can arrive while the first one waits.
   if (opening.has(key)) return true;
   opening.add(key);
@@ -308,10 +420,17 @@ export async function openThreadPopout(threadRef: ScopedThreadRef): Promise<bool
     if (ready === "closed" || cancelled || child.closed) return true;
     // The chat's file icons point at a sprite, which they find only in their own document.
     ready[1].ensurePierreIconSprite(child.document);
-    const popout: ThreadPopout = {
+    await window.desktopBridge?.configurePopout?.({
+      name,
+      pinned: placement.pinned,
+      ...(dropPoint ? { dropPoint } : {}),
+      ...(placement.bounds ? { bounds: placement.bounds } : {}),
+    });
+    if (cancelled || child.closed) return true;
+    const host: WindowHost = {
       key,
       name,
-      threadRef,
+      placement,
       window: child,
       chat: createPopoutContainer(child.document),
       popups: createPopoutContainer(child.document),
@@ -319,15 +438,22 @@ export async function openThreadPopout(threadRef: ScopedThreadRef): Promise<bool
       stopMirroringStyles,
     };
     // The user closing the window returns the thread to the main window.
-    child.addEventListener("pagehide", () => closeThreadPopout(threadRef));
+    child.addEventListener("pagehide", () => closePopout(name));
     watchMainWindowFocus();
-    child.addEventListener("focus", () => useThreadPopoutStore.setState({ workingKey: key }));
+    child.addEventListener("focus", () =>
+      useThreadPopoutStore.setState({
+        workingKey: allPopouts().find((p) => p.name === name)?.key ?? null,
+      }),
+    );
     // A new window opens in front, but the user can leave it while the chat loads.
     useThreadPopoutStore.setState((state) => ({
-      popouts: [...state.popouts, popout],
+      ...("threadRef" in destination && destination.kind !== "panel"
+        ? { popouts: [...state.popouts, { ...host, threadRef: destination.threadRef }] }
+        : { tools: [...state.tools, { ...host, destination }] }),
       workingKey: child.document.hasFocus() ? key : state.workingKey,
     }));
     pending = null;
+    persistWindows();
     return true;
   } finally {
     // Also when the chat fails to load, which `popOutThread` reports.
@@ -341,21 +467,27 @@ export async function openThreadPopout(threadRef: ScopedThreadRef): Promise<bool
 /** Closes every pop-out. Nothing draws into them once the part of the app that does is gone. */
 export function closeAllThreadPopouts(): void {
   for (const cancel of cancelPendingOpens) cancel();
-  for (const popout of useThreadPopoutStore.getState().popouts) closeThreadPopout(popout.threadRef);
+  for (const popout of allPopouts()) closePopout(popout.name);
 }
 
 /** Closes the thread's window, which returns the thread to the main window. */
 export function closeThreadPopout(threadRef: ScopedThreadRef): void {
   const popout = findThreadPopout(threadRef);
+  if (popout) closePopout(popout.name);
+}
+export function closePopout(name: string) {
+  const popout = allPopouts().find((p) => p.name === name);
   if (!popout) return;
   useThreadPopoutStore.setState((state) => {
     const { [popout.key]: _citation, ...citations } = state.citations;
     return {
       popouts: state.popouts.filter((entry) => entry !== popout),
+      tools: state.tools.filter((entry) => entry !== popout),
       citations,
       workingKey: state.workingKey === popout.key ? null : state.workingKey,
     };
   });
+  persistWindows();
   popout.stopMirroringStyles();
   popout.window.close();
 }

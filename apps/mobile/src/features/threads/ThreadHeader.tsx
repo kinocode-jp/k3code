@@ -1,3 +1,4 @@
+import { openSettingsTopic } from "../settings/settings-navigation";
 import { useNavigation } from "@react-navigation/native";
 import type { ProjectId } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react-native";
@@ -50,7 +51,7 @@ export function ThreadHeader(props: {
   const { toggleAuxiliaryPane } = useAdaptiveWorkspaceLayout();
   const { panes } = useWorkspacePaneState();
   const gitMenu = useThreadGitMenuDefinition(props.gitControls);
-  const terminalMenu = threadTerminalMenu(props.gitControls, m);
+  const terminalActions = threadTerminalMenu(props.gitControls, m);
   const environmentId = EnvironmentId.make(String(props.gitControls.environmentId));
   const serverConfig = useAtomValue(serverEnvironment.configValueAtom(environmentId));
   const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
@@ -112,6 +113,20 @@ export function ThreadHeader(props: {
       },
     });
   }
+  const terminalMenu: AppBarMenu | null = terminalActions
+    ? {
+        ...terminalActions,
+        items: [
+          ...terminalActions.items,
+          {
+            id: "terminal-settings",
+            title: gt`Terminal font size`,
+            icon: "gearshape",
+            onPress: () => openSettingsTopic(navigation, "terminal"),
+          },
+        ],
+      }
+    : null;
   const menus = [gitMenu, terminalMenu].filter((menu): menu is AppBarMenu => menu !== null);
 
   const resolvedSubtitle =

@@ -81,6 +81,15 @@ export function ChatTerminalDrawers(props: ChatTerminalDrawersProps) {
   const poppedOutThreadKeys = useThreadPopoutStore(
     useShallow((state) => state.popouts.map((popout) => popout.key)),
   );
+  const detachedDrawers = useThreadPopoutStore(
+    useShallow((state) =>
+      state.tools.flatMap(({ destination }) =>
+        destination.kind === "panel" && destination.surfaceId === "drawer"
+          ? [scopedThreadKey(destination.threadRef)]
+          : [],
+      ),
+    ),
+  );
   const existingOpenTerminalThreadKeys = (() => {
     if (!inMainWindow) return [];
     const existingThreadKeys = new Set<string>([...serverThreadKeys, ...draftThreadKeys]);
@@ -127,6 +136,7 @@ export function ChatTerminalDrawers(props: ChatTerminalDrawersProps) {
     setMountedTerminalThreadKeys(reconciledMountedTerminalThreadKeys);
   }
   const mountedTerminalThreadRefs = mountedTerminalThreadKeys.flatMap((mountedThreadKey) => {
+    if (detachedDrawers.includes(mountedThreadKey)) return [];
     const mountedThreadRef = parseScopedThreadKey(mountedThreadKey);
     return mountedThreadRef ? [{ key: mountedThreadKey, threadRef: mountedThreadRef }] : [];
   });

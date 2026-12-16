@@ -1,3 +1,4 @@
+import { menuWithSettings, terminalSettings, threadSettings } from "~/settingTargets";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { contextMenuSourceOf } from "../contextMenuSource";
 import {
@@ -1275,6 +1276,7 @@ function RightPanelTab(
       onMouseDown={preventTabMiddleButtonDefault}
       onMouseUp={preventTabMiddleButtonDefault}
       onAuxClick={(event) => onAuxClick(event, surface)}
+      data-setting-menu=""
       onContextMenu={(event) => onContextMenu(event, surface)}
       {...listeners}
       ref={setNodeRef}
@@ -1587,11 +1589,28 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
       },
     );
 
-    const action = await api.contextMenu.show(
-      items,
-      { x: event.clientX, y: event.clientY },
-      contextMenuSourceOf(event),
-    );
+    const action = await menuWithSettings(
+      api.contextMenu,
+      surface.kind === "terminal"
+        ? terminalSettings
+        : surface.kind === "diff"
+          ? ["diff-layout", "hide-whitespace-changes", "diff-color-scheme", "thread-popout-windows"]
+          : surface.kind === "preview"
+            ? [
+                "browser-profiles",
+                "browser-default-zoom",
+                "browser-link-target",
+                "agent-browser-access",
+              ]
+            : surface.kind === "file" || surface.kind === "files"
+              ? ["code-font", "word-wrap", "html-preview-width", "thread-popout-windows"]
+              : surface.kind === "device"
+                ? ["device-hub", "agent-device-access"]
+                : surface.kind === "pull-request" || surface.kind === "pull-requests"
+                  ? ["pull-request-merge-method", "pull-request-links-open-in-app", "review-guides"]
+                  : threadSettings,
+      props.environmentId,
+    )(items, { x: event.clientX, y: event.clientY }, contextMenuSourceOf(event));
     switch (action) {
       case "open-in-main-view":
         if (surface.kind === "thread" || surface.kind === "linked-thread") {

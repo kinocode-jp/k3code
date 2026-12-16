@@ -1,3 +1,4 @@
+import { menuWithSettings, threadSettings } from "~/settingTargets";
 import {
   joinableGroups,
   openThreadGroupDialog,
@@ -454,7 +455,13 @@ export function useThreadActionMenu(input: {
         );
         return;
       }
-      const clicked = await settlePromise(() => api.contextMenu.show(menu.items, position, source));
+      const clicked = await settlePromise(() =>
+        menuWithSettings(api.contextMenu, threadSettings, threadRef?.environmentId)(
+          menu.items,
+          position,
+          source,
+        ),
+      );
       if (clicked._tag === "Failure" || clicked.value === null) return;
       await menu.run(clicked.value);
     })();

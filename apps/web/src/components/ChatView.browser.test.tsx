@@ -1,6 +1,12 @@
 import { createMemoryHistory } from "@tanstack/react-router";
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { ORCHESTRATION_V2_WS_METHODS, ThreadId, WS_METHODS } from "@t3tools/contracts";
+import { usageSettingsForHosts } from "~/settingTargets";
+import {
+  EnvironmentId,
+  ORCHESTRATION_V2_WS_METHODS,
+  ThreadId,
+  WS_METHODS,
+} from "@t3tools/contracts";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import type * as Context from "effect/Context";
 import * as Schema from "effect/Schema";
@@ -9,6 +15,7 @@ import * as Stream from "effect/Stream";
 import { expect, it, vi } from "vite-plus/test";
 import { cdp, page, userEvent } from "vite-plus/test/browser";
 
+import { projectActionScope } from "./settings/projectActionScope";
 import { AppRoot } from "~/AppRoot";
 // The route loads ChatView lazily, and its first transform (React Compiler over ~4k lines)
 // takes 6-11s; importing it here keeps that out of the test's timeout.
@@ -19,7 +26,14 @@ import { useRightPanelStore } from "~/rightPanelStore";
 import { getRouter } from "~/router";
 import { buildAskAboutPullRequestHandoff } from "~/components/pullRequest/pullRequestDetail.logic";
 import { writeHandoffToComposer } from "~/components/pullRequest/usePullRequestActions";
-import { openThreadPopout, threadPopoutWindow } from "~/threadPopoutStore";
+import {
+  restorePopouts,
+  allPopouts,
+  closeAllThreadPopouts,
+  openThreadPopout,
+  threadPopoutWindow,
+} from "~/threadPopoutStore";
+import { saveLayout } from "~/popoutLayout";
 import {
   ENVIRONMENT_ID,
   PROJECT_ID,
@@ -599,6 +613,56 @@ it("/side sends the draft's attachments and context, and keeps them when it does
   );
 });
 
+it("a project pop-out moves its only composer between threads without losing either draft", async () => {
+  const a = threadWithHistory("window-a", 1);
+  const b = threadWithHistory("window-b", 1);
+  const ref = scopeThreadRef(ENVIRONMENT_ID, a.id);
+  const next = scopeThreadRef(ENVIRONMENT_ID, b.id);
+  using _environment = installFakeEnvironment([a, b]);
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const router = getRouter(createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${a.id}`] }));
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, { router: false });
+  await expect.element(page.getByTestId("composer-editor")).toBeVisible();
+  useComposerDraftStore.getState().setPrompt(ref, "first draft");
+  useComposerDraftStore.getState().setPrompt(next, "second draft");
+  saveLayout([
+    {
+      destination: { kind: "project", threadRef: ref },
+      pinned: false,
+      bounds: { x: -1200, y: 0, width: 850, height: 690 },
+    },
+    { destination: { kind: "attention" }, pinned: true },
+  ]);
+  try {
+    await restorePopouts();
+  } finally {
+    saveLayout([]);
+  }
+  expect(allPopouts()).toHaveLength(2);
+  const child = threadPopoutWindow(ref)!;
+  const editor = () => child.document.querySelector("[data-testid='composer-editor']");
+  await vi.waitFor(() => expect(editor()?.textContent).toContain("first draft"));
+  child.document
+    .querySelector<HTMLButtonElement>("aside button[aria-label='Thread window-b']")!
+    .click();
+  await vi.waitFor(() => expect(editor()?.textContent).toContain("second draft"));
+  expect(threadPopoutWindow(ref)).toBeUndefined();
+  expect(threadPopoutWindow(next)).toBe(child);
+  await expect.element(page.getByTestId("composer-editor")).toHaveTextContent("first draft");
+  const attention = allPopouts().find((p) => p.placement.destination.kind === "attention")!;
+  expect(attention.placement.pinned).toBe(true);
+  await vi.waitFor(() =>
+    expect(attention.window.document.body.textContent).toContain("Nothing needs your attention"),
+  );
+  closeAllThreadPopouts();
+  expect(allPopouts()).toHaveLength(0);
+  expect(readComposerDraftPrompt(next)).toBe("second draft");
+});
+
 it("/side in a thread pop-out starts nothing and keeps the draft", async () => {
   const thread = threadWithHistory("side-popout", 1);
   const threadRef = scopeThreadRef(ENVIRONMENT_ID, thread.id);
@@ -933,4 +997,100 @@ it("a delegated thread names its source by the environment's current name in bot
   await expect
     .element(page.getByText(/^From /), { timeout: 5_000 })
     .toHaveTextContent("From Render scenarios");
+});
+
+it("モデルの右クリックと検索から、別の分類にある設定まで移動できる", async () => {
+  const thread = threadWithHistory("thread-settings", 1);
+  using _environment = installFakeEnvironment([thread]);
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  await page.viewport(1400, 900);
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
+  );
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, {
+    // AppRoot brings its own router.
+    router: false,
+  });
+  await expect.element(page.getByTestId("composer-editor")).toBeVisible();
+
+  expect(projectActionScope(ENVIRONMENT_ID, PROJECT_ID)).toMatchObject({
+    machine: ENVIRONMENT_ID,
+    project: expect.any(String),
+    checkout: ENVIRONMENT_ID + ":/workspace/render",
+  });
+  expect(projectActionScope(ENVIRONMENT_ID, "missing")).toBeUndefined();
+  await page.getByRole("button", { name: "GPT-5.4", exact: true }).click({ button: "right" });
+  await page.getByText("Default model", { exact: true }).click();
+  await expect.element(page.getByText("Models & permissions", { exact: true })).toBeVisible();
+  expect(router.state.location.search.machine).toBe(ENVIRONMENT_ID);
+  await page.getByRole("combobox", { name: "Search settings" }).fill("send shortcut");
+  await userEvent.keyboard("{Enter}");
+  await expect.element(page.getByLabelText("Send shortcut", { exact: true })).toBeVisible();
+  await expect.element(page.getByText("Screen reader", { exact: true })).not.toBeInTheDocument();
+  await page.getByRole("combobox", { name: "Search settings" }).fill("Terminal font");
+  await userEvent.keyboard("{Enter}");
+  await expect.element(page.getByText("Separate fonts", { exact: true })).toBeVisible();
+  await expect
+    .element(page.getByRole("switch", { name: "Separate fonts" }))
+    .toHaveAttribute("aria-checked", "false");
+  expect(router.state.location.state.settingsAnchor?.id).toBe("terminal-font");
+});
+
+it("複数ホストの使用量から支出上限を開くと、指定したホストだけが対象になる", async () => {
+  const thread = threadWithHistory("budget", 1);
+  using _environment = installFakeEnvironment([thread]);
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: ["/" + ENVIRONMENT_ID + "/" + thread.id] }),
+  );
+  await router.load();
+  const hosts = [
+    { environmentId: EnvironmentId.make("unavailable-host"), label: "First host" },
+    { environmentId: ENVIRONMENT_ID, label: "Second host" },
+  ];
+  await using _app = await render(
+    <>
+      <button type="button" {...usageSettingsForHosts(hosts)}>
+        使用量の設定
+      </button>
+      <AppRoot router={router} />
+    </>,
+    { router: false },
+  );
+  await page.getByRole("button", { name: "使用量の設定" }).click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Second host" }).hover();
+  await page.getByRole("menuitem", { name: "Spend limits" }).click();
+  await expect.poll(() => router.state.location.search.machine).toBe(ENVIRONMENT_ID);
+  await expect.element(page.getByText("Spend limits", { exact: true })).toBeVisible();
+});
+
+it("使用量画面で更新ボタンから支出上限を開くと表示中のホストを引き継ぐ", async () => {
+  using _environment = installFakeEnvironment([threadWithHistory("usage", 1)]);
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const router = getRouter(createMemoryHistory({ initialEntries: ["/usage"] }));
+  await router.load();
+  const { default: appCss } = await import("~/index.css?inline");
+  await using _app = await render(
+    <>
+      <style>{appCss}</style>
+      <AppRoot router={router} />
+    </>,
+    { router: false },
+  );
+  const refresh = page.getByRole("button", { name: /Refresh (limits|usage)/ }).first();
+  await expect.element(refresh).toHaveAttribute("data-settings-environment", ENVIRONMENT_ID);
+  await refresh.click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Spend limits" }).click();
+  await expect.poll(() => router.state.location.search.machine).toBe(ENVIRONMENT_ID);
+  await expect.element(page.getByText("Spend limits", { exact: true })).toBeVisible();
 });

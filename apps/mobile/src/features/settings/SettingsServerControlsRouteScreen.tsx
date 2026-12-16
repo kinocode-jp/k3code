@@ -1,3 +1,4 @@
+import { topics, readTopic, type SettingsTopic, type TopicScreenProps } from "./settings-topics";
 import { environmentPresentations } from "../../state/presentation";
 import { fallbackModelChoices } from "@t3tools/shared/projectSettings";
 import { useAtomValue } from "@effect/atom-react";
@@ -148,6 +149,19 @@ const STREAMING_CHOICES: ReadonlyArray<{
 // Only servers with thread auto-settlement store these, so other targets get the rest of a patch.
 const AUTO_SETTLE_SETTING_KEYS = MOBILE_LEGACY_AUTO_SETTLE_SETTING_KEYS;
 
+function mergeQueuedSettings(
+  previous: ServerSettingsPatch,
+  next: ServerSettingsPatch,
+): ServerSettingsPatch {
+  return {
+    ...previous,
+    ...next,
+    ...(previous.spendLimits && next.spendLimits
+      ? { spendLimits: { ...previous.spendLimits, ...next.spendLimits } }
+      : {}),
+  };
+}
+
 function planServerSettingsWrites(
   targets: readonly ScopedMobileSettingsTarget[],
   projectSelected: boolean,
@@ -277,8 +291,13 @@ export function SettingsFallbackModelRouteScreen() {
   return <ServerSettingsDetail page="fallback-model" />;
 }
 
-export function SettingsThreadsRouteScreen() {
-  return <ServerSettingsDetail page="threads" />;
+export function SettingsThreadsRouteScreen(props: TopicScreenProps) {
+  return (
+    <ServerSettingsDetail
+      page="threads"
+      topic={readTopic(props.route?.params, "SettingsThreads")}
+    />
+  );
 }
 
 export function SettingsEnvironmentSourceControlRouteScreen() {
@@ -293,7 +312,27 @@ export function SettingsEnvironmentMaintenanceRouteScreen() {
   return <ServerSettingsDetail page="maintenance" />;
 }
 
-function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
+function ServerSettingsDetail(props: {
+  readonly page: SettingsPage;
+  readonly topic?: SettingsTopic | undefined;
+}) {
+  const topic = props.topic;
+  const projectKeys = PAGE_PROJECT_KEYS[props.page].filter((key) => {
+    switch (topic) {
+      case "defaults":
+        return key === "defaultThreadEnvMode" || key === "defaultRuntimeMode";
+      case "streaming":
+        return key === "responseStreamingMode";
+      case "access":
+        return key === "enableAgentBrowserAccess";
+      case "limits":
+        return key === "spendLimits";
+      case "settlement":
+        return key.startsWith("sidebarAutoSettle");
+      default:
+        return true;
+    }
+  });
   const gt = useGT();
   const m = useMessages();
   const environmentMenu = useSettingsEnvironmentMenu();
@@ -366,7 +405,7 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
       const queued = queuedPatch.current;
       queuedPatch.current = {
         key: targetsKey,
-        patch: queued?.key === targetsKey ? { ...queued.patch, ...patch } : patch,
+        patch: queued?.key === targetsKey ? mergeQueuedSettings(queued.patch, patch) : patch,
       };
       return;
     }
@@ -393,7 +432,7 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
       queuedPatch.current = null;
       // These targets may not show this write yet, so send it again with the
       // queued patch; project overrides are replaced whole.
-      if (queued?.key === targetsKey) write({ ...patch, ...queued.patch });
+      if (queued?.key === targetsKey) write(mergeQueuedSettings(patch, queued.patch));
     });
   };
   const clearProjectOverrides = () => {
@@ -404,7 +443,7 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
       )
     )
       return;
-    const writes = planMobileScopedSettingsClear(targets, PAGE_PROJECT_KEYS[props.page]);
+    const writes = planMobileScopedSettingsClear(targets, projectKeys);
     if (writes.length === 0) return;
     writeInFlight.current = true;
     setPendingTargets(targets);
@@ -438,7 +477,10 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
       ));
 
   return (
-    <SettingsScreen title={m(PAGE_TITLES[props.page])} menus={[environmentMenu]}>
+    <SettingsScreen
+      title={topic ? m(topics[topic].title) : m(PAGE_TITLES[props.page])}
+      menus={[environmentMenu]}
+    >
       <ScrollView
         contentInsetAdjustmentBehavior="automatic"
         showsVerticalScrollIndicator={false}
@@ -459,7 +501,7 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
               <SettingsProjectOverridesSection
                 projectLabel={selectedProject?.label ?? gt`Unavailable project`}
                 hasOverrides={targets.some((target) =>
-                  PAGE_PROJECT_KEYS[props.page].some((key) => target.sources[key] === "project"),
+                  projectKeys.some((key) => target.sources[key] === "project"),
                 )}
                 pending={pendingWrites > 0}
                 disabled={!canWriteSettings}
@@ -508,141 +550,153 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
             ) : null}
             {props.page === "threads" ? (
               <>
-                {!projectSelected && environments.length > 0 ? (
-                  <SettingsSection title={gt`Default environment`}>
-                    <SettingsChoiceRow
-                      label={gt`Automatic`}
-                      description={gt`Use your last used or primary environment.`}
-                      selected={defaultThreadEnvironmentId === null}
-                      separated={false}
-                      onPress={() => setDefaultThreadEnvironmentId(null)}
-                    />
-                    {environments.map((environment) => (
+                {!topic || topic === "defaults" ? (
+                  <>
+                    {!projectSelected && environments.length > 0 ? (
+                      <SettingsSection title={gt`Default environment`}>
+                        <SettingsChoiceRow
+                          label={gt`Automatic`}
+                          description={gt`Use your last used or primary environment.`}
+                          selected={defaultThreadEnvironmentId === null}
+                          separated={false}
+                          onPress={() => setDefaultThreadEnvironmentId(null)}
+                        />
+                        {environments.map((environment) => (
+                          <SettingsChoiceRow
+                            key={environment.environmentId}
+                            label={environment.label}
+                            selected={defaultThreadEnvironmentId === environment.environmentId}
+                            separated
+                            onPress={() => setDefaultThreadEnvironmentId(environment.environmentId)}
+                          />
+                        ))}
+                      </SettingsSection>
+                    ) : null}
+                    <SettingsSection
+                      title={gt`Default workspace`}
+                      footer={managed("defaultThreadEnvMode")}
+                      trailing={
+                        pendingWrites === 0 && isMixed("defaultThreadEnvMode") ? (
+                          <MixedValuesLabel projectSelected={projectSelected} />
+                        ) : null
+                      }
+                    >
+                      {WORKSPACE_CHOICES.filter(
+                        (choice) => choice.mode !== null || !projectSelected,
+                      ).map((choice, index) => (
+                        <SettingsChoiceRow
+                          key={choice.mode ?? "inherit"}
+                          label={m(choice.label)}
+                          description={m(choice.description)}
+                          selected={
+                            !isMixed("defaultThreadEnvMode") &&
+                            uniform("defaultThreadEnvMode") === choice.mode
+                          }
+                          separated={index > 0}
+                          disabled={disabledFor("defaultThreadEnvMode")}
+                          onPress={() => write({ defaultThreadEnvMode: choice.mode })}
+                        />
+                      ))}
+                    </SettingsSection>
+                    <SettingsSection
+                      title={gt`Default permissions`}
+                      footer={managed("defaultRuntimeMode")}
+                      trailing={
+                        pendingWrites === 0 && uniform("defaultRuntimeMode") === null ? (
+                          <MixedValuesLabel projectSelected={projectSelected} />
+                        ) : null
+                      }
+                    >
+                      {runtimeModeChoices.map((choice, index) => (
+                        <SettingsChoiceRow
+                          key={choice.mode}
+                          label={m(choice.label)}
+                          description={choice.disabledReason ?? m(choice.description)}
+                          selected={uniform("defaultRuntimeMode") === choice.mode}
+                          separated={index > 0}
+                          disabled={
+                            disabledFor("defaultRuntimeMode") || choice.disabledReason !== undefined
+                          }
+                          onPress={() => write({ defaultRuntimeMode: choice.mode })}
+                        />
+                      ))}
+                    </SettingsSection>
+                  </>
+                ) : null}
+                {!topic || topic === "streaming" ? (
+                  <SettingsSection
+                    title={gt`Response streaming`}
+                    footer={managed("responseStreamingMode")}
+                    trailing={
+                      pendingWrites === 0 && uniform("responseStreamingMode") === null ? (
+                        <MixedValuesLabel projectSelected={projectSelected} />
+                      ) : null
+                    }
+                  >
+                    {STREAMING_CHOICES.map((choice, index) => (
                       <SettingsChoiceRow
-                        key={environment.environmentId}
-                        label={environment.label}
-                        selected={defaultThreadEnvironmentId === environment.environmentId}
-                        separated
-                        onPress={() => setDefaultThreadEnvironmentId(environment.environmentId)}
+                        key={choice.mode}
+                        label={m(choice.label)}
+                        description={m(choice.description)}
+                        selected={uniform("responseStreamingMode") === choice.mode}
+                        separated={index > 0}
+                        disabled={disabledFor("responseStreamingMode")}
+                        onPress={() => write({ responseStreamingMode: choice.mode })}
                       />
                     ))}
                   </SettingsSection>
                 ) : null}
-                <SettingsSection
-                  title={gt`Default workspace`}
-                  footer={managed("defaultThreadEnvMode")}
-                  trailing={
-                    pendingWrites === 0 && isMixed("defaultThreadEnvMode") ? (
-                      <MixedValuesLabel projectSelected={projectSelected} />
-                    ) : null
-                  }
-                >
-                  {WORKSPACE_CHOICES.filter(
-                    (choice) => choice.mode !== null || !projectSelected,
-                  ).map((choice, index) => (
-                    <SettingsChoiceRow
-                      key={choice.mode ?? "inherit"}
-                      label={m(choice.label)}
-                      description={m(choice.description)}
-                      selected={
-                        !isMixed("defaultThreadEnvMode") &&
-                        uniform("defaultThreadEnvMode") === choice.mode
-                      }
-                      separated={index > 0}
-                      disabled={disabledFor("defaultThreadEnvMode")}
-                      onPress={() => write({ defaultThreadEnvMode: choice.mode })}
-                    />
-                  ))}
-                </SettingsSection>
-                <SettingsSection
-                  title={gt`Default permissions`}
-                  footer={managed("defaultRuntimeMode")}
-                  trailing={
-                    pendingWrites === 0 && uniform("defaultRuntimeMode") === null ? (
-                      <MixedValuesLabel projectSelected={projectSelected} />
-                    ) : null
-                  }
-                >
-                  {runtimeModeChoices.map((choice, index) => (
-                    <SettingsChoiceRow
-                      key={choice.mode}
-                      label={m(choice.label)}
-                      description={choice.disabledReason ?? m(choice.description)}
-                      selected={uniform("defaultRuntimeMode") === choice.mode}
-                      separated={index > 0}
-                      disabled={
-                        disabledFor("defaultRuntimeMode") || choice.disabledReason !== undefined
-                      }
-                      onPress={() => write({ defaultRuntimeMode: choice.mode })}
-                    />
-                  ))}
-                </SettingsSection>
-                <SettingsSection
-                  title={gt`Response streaming`}
-                  footer={managed("responseStreamingMode")}
-                  trailing={
-                    pendingWrites === 0 && uniform("responseStreamingMode") === null ? (
-                      <MixedValuesLabel projectSelected={projectSelected} />
-                    ) : null
-                  }
-                >
-                  {STREAMING_CHOICES.map((choice, index) => (
-                    <SettingsChoiceRow
-                      key={choice.mode}
-                      label={m(choice.label)}
-                      description={m(choice.description)}
-                      selected={uniform("responseStreamingMode") === choice.mode}
-                      separated={index > 0}
-                      disabled={disabledFor("responseStreamingMode")}
-                      onPress={() => write({ responseStreamingMode: choice.mode })}
-                    />
-                  ))}
-                </SettingsSection>
-                <SettingsSection title={gt`Preview browser`}>
-                  <SettingsSwitchRow
-                    icon="globe"
-                    label={gt`Agent browser access`}
-                    subtitle={managedSubtitle(
-                      "enableAgentBrowserAccess",
-                      gt`Allow agents to use the in-app preview browser.`,
+                {!topic || topic === "access" ? (
+                  <>
+                    <SettingsSection title={gt`Preview browser`}>
+                      <SettingsSwitchRow
+                        icon="globe"
+                        label={gt`Agent browser access`}
+                        subtitle={managedSubtitle(
+                          "enableAgentBrowserAccess",
+                          gt`Allow agents to use the in-app preview browser.`,
+                        )}
+                        value={uniform("enableAgentBrowserAccess")}
+                        disabled={disabledFor("enableAgentBrowserAccess")}
+                        onValueChange={(value) => write({ enableAgentBrowserAccess: value })}
+                      />
+                    </SettingsSection>
+                    {projectSelected ? null : (
+                      <MobileDesktopAutomationSection
+                        environmentId={
+                          selectedTargets.length === 1
+                            ? (selectedTargets[0]?.environmentId ?? null)
+                            : null
+                        }
+                        disabled={disabledFor("enableComputerUse")}
+                        managedSubtitle={managedSubtitle(
+                          "enableComputerUse",
+                          gt`Allow agents to inspect and operate desktop apps in the background using cua-driver.`,
+                        )}
+                      />
                     )}
-                    value={uniform("enableAgentBrowserAccess")}
-                    disabled={disabledFor("enableAgentBrowserAccess")}
-                    onValueChange={(value) => write({ enableAgentBrowserAccess: value })}
-                  />
-                </SettingsSection>
-                {projectSelected ? null : (
-                  <MobileDesktopAutomationSection
-                    environmentId={
-                      selectedTargets.length === 1
-                        ? (selectedTargets[0]?.environmentId ?? null)
-                        : null
-                    }
-                    disabled={disabledFor("enableComputerUse")}
-                    managedSubtitle={managedSubtitle(
-                      "enableComputerUse",
-                      gt`Allow agents to inspect and operate desktop apps in the background using cua-driver.`,
+                    {projectSelected ? null : (
+                      <ExternalCodeMcpMobileSection
+                        environmentId={
+                          selectedTargets.length === 1
+                            ? (selectedTargets[0]?.environmentId ?? null)
+                            : null
+                        }
+                        settings={
+                          selectedTargets.length === 1
+                            ? (selectedTargets[0]?.serverConfig.settings ?? null)
+                            : null
+                        }
+                        disabled={disabledFor("externalCodeMcp") || !canWriteExternalCode}
+                        footer={managed("externalCodeMcp")}
+                        onChange={write}
+                      />
                     )}
-                  />
-                )}
-                {projectSelected ? null : (
-                  <ExternalCodeMcpMobileSection
-                    environmentId={
-                      selectedTargets.length === 1
-                        ? (selectedTargets[0]?.environmentId ?? null)
-                        : null
-                    }
-                    settings={
-                      selectedTargets.length === 1
-                        ? (selectedTargets[0]?.serverConfig.settings ?? null)
-                        : null
-                    }
-                    disabled={disabledFor("externalCodeMcp") || !canWriteExternalCode}
-                    footer={managed("externalCodeMcp")}
-                    onChange={write}
-                  />
-                )}
-                <AutoSettleSettingsRows write={write} pending={pendingWrites > 0} />
+                  </>
+                ) : null}
+                {!topic || topic === "limits" || topic === "settlement" ? (
+                  <AutoSettleSettingsRows topic={topic} write={write} pending={pendingWrites > 0} />
+                ) : null}
               </>
             ) : null}
 

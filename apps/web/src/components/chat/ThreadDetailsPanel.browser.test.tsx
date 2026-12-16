@@ -175,6 +175,7 @@ vi.mock(import("~/state/vcs"), async (importOriginal) => {
   };
 });
 
+import { listenForSettingTargets } from "../../settingTargets";
 import { render } from "../../../test/render";
 import { DraftId, useComposerDraftStore } from "../../composerDraftStore";
 import { useRightPanelStore } from "../../rightPanelStore";
@@ -396,6 +397,23 @@ it("updates the draft base branch instead of checking out a previous worktree wh
     worktreePath: null,
     envMode: "worktree",
   });
+});
+
+it("スレッド詳細のアクションを右クリックすると、表示項目の代わりに設定メニューが開く", async () => {
+  using fixture = setup({ workspaceRoot: "/work/repo", folder: "/work/repo" });
+  await using _screen = await render(<Panel fixture={fixture} withScripts />);
+  const stop = listenForSettingTargets(window);
+  try {
+    const button = page.getByRole("button", { name: "Add project script" });
+    await button.click({ button: "right" });
+    await expect
+      .element(page.getByRole("menuitem", { name: "Actions", exact: true }))
+      .toBeVisible();
+    await expect.element(page.getByText("Show in thread details")).not.toBeInTheDocument();
+    await page.getByRole("menuitem", { name: "Actions", exact: true }).click();
+  } finally {
+    stop();
+  }
 });
 
 it("names the Changes row's line counts in words for screen readers", async () => {

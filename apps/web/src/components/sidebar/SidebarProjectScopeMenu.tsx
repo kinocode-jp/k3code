@@ -74,6 +74,9 @@ export interface SidebarProjectScopeMenuProps {
   readonly keybindings: ResolvedKeybindingsConfig;
   readonly onSetProjectScopeKeys: (keys: readonly string[]) => void;
   readonly onToggleProjectScopeKey: (key: string) => void;
+  readonly onProjectMenu?:
+    | ((project: SidebarProjectSnapshot, event: ReactMouseEvent<HTMLElement>) => void)
+    | undefined;
   readonly onOpenProjectSettings: (projectGroup: SidebarProjectSnapshot) => void;
   readonly onOpenAddProject: () => void;
 }
@@ -92,6 +95,7 @@ export function SidebarProjectScopeMenu({
   keybindings,
   onSetProjectScopeKeys,
   onToggleProjectScopeKey,
+  onProjectMenu,
   onOpenProjectSettings,
   onOpenAddProject,
 }: SidebarProjectScopeMenuProps) {
@@ -375,8 +379,14 @@ export function SidebarProjectScopeMenu({
                 aria-selected={isSelected}
                 // The icon badge marks selection; Base UI's single value would shade one row.
                 data-selected={undefined}
+                data-setting-menu={project ? "" : undefined}
                 onContextMenu={(event) => {
-                  if (project) handleProjectSettings(event, project);
+                  if (project && onProjectMenu) {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    dispatchMenu({ type: "open-changed", open: false });
+                    onProjectMenu(project, event);
+                  } else if (project) handleProjectSettings(event, project);
                 }}
               >
                 <ProjectScopeRowIcon isSelected={isSelected}>

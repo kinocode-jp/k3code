@@ -13,14 +13,26 @@ import {
   useWorkspaceTabsSelector,
 } from "../layout/workspace/WorkspaceTabsContext";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
+import { SymbolView } from "../../components/ui/AppSymbol";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { useCloudAuth as useAuth, useCloudUser as useUser } from "../cloud/CloudAuthProvider";
 import { useNavigation, useNavigationState } from "@react-navigation/native";
+import { DEFAULT_MOBILE_FONT_ID, DEFAULT_MOBILE_MONO_FONT_ID } from "../../lib/fontFamilies";
+import { manufacturer } from "expo-device";
+import { resolveAndroidNavigationStyle } from "../../lib/androidNavigationStyle";
 import * as Application from "expo-application";
 import Constants from "expo-constants";
-import { use, useState, type ComponentProps } from "react";
+import { useAtomValue } from "@effect/atom-react";
+import { AsyncResult } from "effect/reactivity";
+import { mobilePreferencesAtom } from "../../state/preferences";
+import { voiceGrantAtom } from "../voice-input/voiceDestination";
+import { changedMobileSettings } from "./changed-settings";
+import { resolveMobileSettingsTargets } from "./settings-scoped-server";
+import { topics, settingsRowId, type SettingsTopic } from "./settings-topics";
+import { SettingsSwitchRow } from "./components/SettingsSwitchRow";
+import { createContext, use, useState, type ComponentProps } from "react";
 import { Platform, Pressable, View } from "react-native";
-import { SymbolView } from "../../components/ui/AppSymbol";
+
 import { AppText as Text } from "../../components/ui/AppText";
 import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
 import { useK3ReleaseUpdate } from "../updates/k3ReleaseUpdate";
@@ -65,13 +77,16 @@ function useSettingsListPlacement() {
   // reopens on; otherwise returning shows it unselected for a frame before the page arrives.
   const selected = useNavigationState((state) => {
     const list = state.routes.findIndex((route) => route.name === "Settings");
+    const detail = state.routes[list + 1];
     return list < 0
-      ? rememberedSettingsPage(currentWorkspaceSelections())
-      : (state.routes[list + 1]?.name ?? null);
+      ? (currentWorkspaceSelections().settingsTopic ??
+          rememberedSettingsPage(currentWorkspaceSelections()))
+      : settingsRowId(detail);
   });
   return { sidebar, selected };
 }
 
+const LocalQuery = createContext("");
 function SettingsListContent() {
   return hasCloudPublicConfig() ? <ConfiguredSettingsRouteScreen /> : <LocalSettingsRouteScreen />;
 }
@@ -82,6 +97,7 @@ export function SettingsListScreen(props: {
 }) {
   const gt = useGT();
   const workspace = useWorkspaceTabControls();
+  const [localQuery, setLocalQuery] = useState("");
   const settingsQuery = useWorkspaceTabsSelector((state) => state.tabs.settings.query);
   const environmentMenu = useSettingsEnvironmentMenu();
   return (
@@ -91,18 +107,18 @@ export function SettingsListScreen(props: {
           title={gt`Settings`}
           workspaceRoot={props.sidebar}
           menus={[environmentMenu]}
-          search={
-            workspace
-              ? {
-                  value: settingsQuery ?? "",
-                  onChangeText: (query) =>
-                    workspace.dispatch({ type: "query", tab: "settings", query }),
-                  placeholder: gt`Search settings`,
-                }
-              : undefined
-          }
+          search={{
+            value: workspace ? (settingsQuery ?? "") : localQuery,
+            onChangeText: (query) =>
+              workspace
+                ? workspace.dispatch({ type: "query", tab: "settings", query })
+                : setLocalQuery(query),
+            placeholder: gt`Search settings`,
+          }}
         >
-          <SettingsListContent />
+          <LocalQuery value={localQuery}>
+            <SettingsListContent />
+          </LocalQuery>
         </SettingsScreen>
       </View>
     </SettingsSidebarContext>
@@ -140,12 +156,6 @@ function ConfiguredSettingsRouteScreen() {
           onPress: () => navigation.navigate("SettingsAuth"),
         },
         environmentsRow(gt`Environments`, Object.keys(savedConnectionsById).length),
-        {
-          id: "SettingsNotifications",
-          icon: "bell.badge",
-          label: gt`Notifications`,
-          target: "SettingsNotifications",
-        },
       ]}
     />
   );
@@ -183,39 +193,33 @@ function SettingsList(props: { readonly connections: readonly SettingsListRow[] 
   // UIKit's scroll-edge material takes the scroll view's own color; like the chat list, match
   // the sidebar's surface so the bar doesn't darken over content at rest.
   // Grouped cards only lift off the screen surface; the drawer is as dark as they are.
-  const listSurface = use(SettingsSidebarContext) ? "bg-drawer" : "bg-screen";
+  const sidebar = use(SettingsSidebarContext);
+  const [expanded, setExpanded] = useState<string | null | undefined>();
+  const [lastSelected, setLastSelected] = useState(sidebar?.selected);
+  if (lastSelected !== sidebar?.selected) {
+    setLastSelected(sidebar?.selected);
+    setExpanded(undefined);
+  }
+  const [onlyChanged, setOnlyChanged] = useState(false);
+  const listSurface = sidebar ? "bg-drawer" : "bg-screen";
   const insets = useSafeAreaInsets();
   // UIKit insets the scroll view by its column's safe area, which this context can report as 0.
   const bottomSafeArea = useNativeColumnLayoutMetrics()?.safeArea.bottom ?? insets.bottom;
   const workspace = useWorkspaceTabControls();
-  const query = useWorkspaceTabsSelector((state) => state.tabs.settings.query) ?? "";
-  const isSearching = query.trim().length > 0;
-  const [quickMenuOpen, setQuickMenuOpen] = useState(true);
+  const query = useWorkspaceTabsSelector((state) => state.tabs.settings.query) ?? use(LocalQuery);
   const overflowRows = useOverflowRows();
   const appVersion =
     Application.nativeApplicationVersion ?? Constants.expoConfig?.version ?? "0.0.0";
   const { state: releaseUpdate } = useK3ReleaseUpdate(appVersion, Platform.OS);
-  const {
-    shortcuts,
-    extraConnections,
-    sections: indexSections,
-  } = useSettingsIndexSections(
+  const indexSections = useSettingsIndexSections(
     releaseUpdate.status === "available" ? releaseUpdate.latestVersion : null,
+    props.connections,
+    onlyChanged,
   );
-  const connectionRows = [...props.connections, ...extraConnections];
-  const primaryTargets = new Set(
-    [...connectionRows, ...indexSections.flatMap((section) => section.rows)]
-      .map((row) => row.target)
-      .filter((target): target is SettingsPageTarget => target !== undefined),
-  );
-  const quickRows = !isSearching
-    ? shortcuts
-    : shortcuts.filter((row) => !row.target || !primaryTargets.has(row.target));
   const sections = filterSettingsSections(
     [
-      ...(isSearching && quickRows.length > 0 ? [{ title: gt`Quick menu`, rows: quickRows }] : []),
-      ...(overflowRows.length > 0 ? [{ rows: overflowRows }] : []),
-      { title: gt`Connections`, rows: connectionRows },
+      ...(!onlyChanged && overflowRows.length > 0 ? [{ rows: overflowRows }] : []),
+
       ...indexSections,
     ],
     query,
@@ -239,7 +243,14 @@ function SettingsList(props: { readonly connections: readonly SettingsListRow[] 
               : Math.max(Math.max(insets.bottom, 18) + 18, workspace?.bottomClearance ?? 0),
         }}
       >
-        {releaseUpdate.status === "available" && query.trim().length === 0 ? (
+        <SettingsSection>
+          <SettingsSwitchRow
+            label={gt`Changed settings`}
+            value={onlyChanged}
+            onValueChange={setOnlyChanged}
+          />
+        </SettingsSection>
+        {!onlyChanged && releaseUpdate.status === "available" && query.trim().length === 0 ? (
           <Pressable
             accessibilityRole="button"
             onPress={() => {
@@ -259,40 +270,59 @@ function SettingsList(props: { readonly connections: readonly SettingsListRow[] 
             <Text className="text-xs font-semibold text-primary">{gt`Download`}</Text>
           </Pressable>
         ) : null}
-        {!isSearching && quickRows.length > 0 ? (
-          <View className="gap-2">
-            <Pressable
-              accessibilityRole="button"
-              accessibilityState={{ expanded: quickMenuOpen }}
-              onPress={() => setQuickMenuOpen((open) => !open)}
-              className="flex-row items-center justify-between gap-2 px-2 py-0.5 active:opacity-70"
-            >
-              <Text textRole="footnote" className="font-t3-medium text-foreground-muted">
-                {gt`Quick menu`}
-              </Text>
-              <SymbolView
-                name={quickMenuOpen ? "chevron.down" : "chevron.right"}
-                size={13}
-                tintColorClassName="accent-foreground-muted"
-              />
-            </Pressable>
-            {quickMenuOpen ? (
-              <SettingsSection>
-                {quickRows.map(({ id, ...row }) => (
-                  <SettingsRow key={id} {...row} />
-                ))}
-              </SettingsSection>
-            ) : null}
-          </View>
-        ) : null}
         {sections.length ? (
-          sections.map((section, index) => (
-            <SettingsSection key={section.title ?? `untitled-${index}`} title={section.title}>
-              {section.rows.map(({ id, ...row }) => (
-                <SettingsRow key={id} {...row} />
-              ))}
-            </SettingsSection>
-          ))
+          sections.map((section) => {
+            const id = section.rows[0]!.id;
+            const alwaysOpen = !section.title || query.trim().length > 0 || onlyChanged;
+            const open =
+              alwaysOpen ||
+              (expanded === undefined
+                ? section.rows.some((row) => row.id === sidebar?.selected)
+                : expanded === id);
+            return (
+              <View key={id} className="gap-2">
+                {section.title && !alwaysOpen ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityState={{ expanded: open }}
+                    onPress={() => setExpanded(open ? null : id)}
+                    className="flex-row items-center gap-3 rounded-2xl bg-card px-4 py-3 active:opacity-70"
+                  >
+                    <View className="flex-1 gap-1">
+                      <Text className="font-t3-medium text-foreground">{section.title}</Text>
+                      {!open ? (
+                        <Text
+                          numberOfLines={1}
+                          textRole="footnote"
+                          className="text-foreground-muted"
+                        >
+                          {section.rows
+                            .slice(0, 3)
+                            .map((row) => row.label)
+                            .join(" · ")}
+                        </Text>
+                      ) : null}
+                    </View>
+                    <Text className="text-foreground-muted">{section.rows.length}</Text>
+                    <SymbolView
+                      name={open ? "chevron.down" : "chevron.right"}
+                      size={14}
+                      tintColorClassName="accent-foreground-muted"
+                    />
+                  </Pressable>
+                ) : null}
+                {open ? (
+                  <SettingsSection title={alwaysOpen ? section.title : undefined}>
+                    {section.rows.map(({ id: rowId, ...row }) => (
+                      <SettingsRow key={rowId} {...row} />
+                    ))}
+                  </SettingsSection>
+                ) : null}
+              </View>
+            );
+          })
+        ) : onlyChanged && !query.trim() ? (
+          <Text className="py-8 text-center text-foreground-muted">{gt`No changes to show`}</Text>
         ) : (
           <EmptyState
             variant="plain"
@@ -305,18 +335,20 @@ function SettingsList(props: { readonly connections: readonly SettingsListRow[] 
   );
 }
 
-function useSettingsIndexSections(availableAppVersion: string | null): {
-  readonly shortcuts: SettingsListRow[];
-  readonly extraConnections: SettingsListRow[];
-  readonly sections: SettingsListSection[];
-} {
+function useSettingsIndexSections(
+  availableAppVersion: string | null,
+  connections: readonly SettingsListRow[],
+  onlyChanged: boolean,
+): SettingsListSection[] {
+  const m = useMessages();
+  const preferences = useAtomValue(mobilePreferencesAtom);
+  const grant = useAtomValue(voiceGrantAtom);
   const gt = useGT();
   const { selectedTargets, projectGroups, selectedProjectKey } = useSettingsEnvironmentFilter();
   const primaryEnvironmentId = selectedTargets[0]?.environmentId ?? null;
   const { state: k3RelayAccount } = useK3RelayAccountState(primaryEnvironmentId);
   const hasKinocodeAccount =
     k3RelayAccount?.signedIn === true && k3RelayAccount.provider === "kinocode";
-  const { savedConnectionsById } = useSavedRemoteConnections();
   const noServerTargets = selectedTargets.length === 0;
   const selectedProject = projectGroups.find((group) => group.key === selectedProjectKey);
   const scopedProjectMembers =
@@ -347,85 +379,139 @@ function useSettingsIndexSections(availableAppVersion: string | null): {
     label: string,
     extra?: Partial<Pick<SettingsListRow, "id" | "showSelection">>,
   ) => page(target, icon, label, { disabled: noServerTargets, ...extra });
-  const quickPage = (
-    target: SettingsPageTarget,
-    icon: SettingsListRow["icon"],
-    label: string,
-    disabled = false,
-  ) => page(target, icon, label, { id: `quick:${target}`, disabled, showSelection: false });
-  // The same pages and groups as Settings on web, minus what mobile has no setting for.
-  return {
-    shortcuts: [
-      environmentsRow(gt`Environments`, Object.keys(savedConnectionsById).length, {
-        id: "quick:SettingsEnvironments",
-        showSelection: false,
-      }),
-      quickPage("SettingsProviderAccounts", "person.crop.circle", gt`Providers`, noServerTargets),
-      quickPage("SettingsBots", "robot", gt`Bots`, noServerTargets),
-      quickPage("SettingsScheduledTasks", "clock", gt`Scheduled tasks`),
-      quickPage("SettingsQuickPrompts", "bubble.left.and.bubble.right", gt`Quick prompts`),
-      quickPage("SettingsNavigation", "line.3.horizontal", gt`Navigation tabs`),
-    ],
-    extraConnections: hasKinocodeAccount
-      ? [serverPage("SettingsKinocode", "chart.bar.xaxis", gt`Kinocode`)]
-      : [],
-    sections: [
-      {
-        rows: [
-          page("SettingsOrganization", "gearshape", gt`General`),
-          page("SettingsAppearance", "paintbrush", gt`Appearance`),
-          page("SettingsThreadRows", "text.alignleft", gt`Thread rows`),
-          page("SettingsFollowUp", "bubble.left.and.bubble.right", gt`Chat`),
-          page("SettingsQuickPrompts", "bubble.left.and.bubble.right", gt`Quick prompts`),
-          page("SettingsNavigation", "line.3.horizontal", gt`Navigation tabs`),
-          page("SettingsKeyboard", "keyboard", gt`Keyboard`),
-          page("SettingsVoice", "mic", gt`Voice`),
-        ],
-      },
-      {
-        title: gt`Agents`,
-        rows: [
-          serverPage("SettingsProviderAccounts", "person.crop.circle", gt`Providers`),
-          serverPage("SettingsThreads", "text.bubble", gt`Threads`),
-          page("SettingsScheduledTasks", "clock", gt`Scheduled tasks`),
-          serverPage("SettingsBots", "robot", gt`Bots`),
-          serverPage("SettingsExternalMcp", "server.rack", gt`Use in another app (MCP)`),
-        ],
-      },
-      {
-        title: gt`Code`,
-        rows: [
-          page(
-            "SettingsProjectOverview",
-            "folder",
-            gt`Projects`,
-            selectedProjectKey !== null ? { value: projectLabel } : undefined,
-          ),
-          serverPage(
-            "SettingsEnvironmentSourceControl",
-            "arrow.triangle.branch",
-            gt`Source control & issues`,
-          ),
-          serverPage("SettingsWorktrees", "square.on.square", gt`Worktrees`),
-        ],
-      },
-      {
-        rows: [
-          serverPage("SettingsEnvironmentMaintenance", "arrow.clockwise", gt`Maintenance`),
-          page("SettingsLabs", "flask", gt`Labs`),
-          page(
-            "SettingsAbout",
-            "info.circle",
-            gt`About`,
-            availableAppVersion
-              ? { value: `● v${availableAppVersion}`, valuePosition: "trailing" }
-              : undefined,
-          ),
-          page("SettingsArchive", "archivebox", gt`Archive`),
-        ],
-      },
-    ],
+  const topicPage = (topic: SettingsTopic, icon: SettingsListRow["icon"]): SettingsListRow => {
+    const { page: target, title } = topics[topic];
+    return {
+      id: topic,
+      topic,
+      icon,
+      label: m(title),
+      target,
+      disabled:
+        noServerTargets &&
+        (target === "SettingsThreads" || (target === "SettingsLabs" && topic !== "folders")),
+      ...(target === "SettingsLabs" ? { value: gt`Beta`, valuePosition: "trailing" as const } : {}),
+    };
   };
+  const sections: SettingsListSection[] = [
+    {
+      title: gt`Display & controls`,
+      rows: [
+        page("SettingsOrganization", "gearshape", gt`Language & sidebar`),
+        topicPage("themes", "paintbrush"),
+        topicPage("text", "text.alignleft"),
+        topicPage("terminal", "keyboard"),
+        topicPage("folders", "folder"),
+        page("SettingsThreadRows", "text.alignleft", gt`Thread rows`),
+        page("SettingsNavigation", "line.3.horizontal", gt`Navigation tabs`),
+        page("SettingsKeyboard", "keyboard", gt`Keyboard`),
+      ],
+    },
+    {
+      title: gt`Notifications & confirmations`,
+      rows: [page("SettingsNotifications", "bell.badge", gt`Notifications`)],
+    },
+    {
+      title: gt`Chat & voice`,
+      rows: [
+        page("SettingsFollowUp", "bubble.left.and.bubble.right", gt`Chat`),
+        page("SettingsQuickPrompts", "bubble.left.and.bubble.right", gt`Quick prompts`),
+        topicPage("streaming", "text.bubble"),
+        topicPage("tools", "robot"),
+        topicPage("groups", "folder"),
+        topicPage("settlement", "clock"),
+        page("SettingsVoice", "mic", gt`Voice`),
+      ],
+    },
+    {
+      title: gt`AI & usage limits`,
+      rows: [
+        serverPage("SettingsProviderAccounts", "person.crop.circle", gt`Providers`),
+        topicPage("defaults", "text.bubble"),
+        serverPage("SettingsFallbackModel", "person.crop.circle", gt`Fallback model`),
+        topicPage("limits", "chart.bar.xaxis"),
+        topicPage("bars", "chart.bar.xaxis"),
+        topicPage("compaction", "flask"),
+      ],
+    },
+    {
+      title: gt`Projects & Git`,
+      rows: [
+        page(
+          "SettingsProjectOverview",
+          "folder",
+          gt`Projects`,
+          selectedProjectKey !== null ? { value: projectLabel } : undefined,
+        ),
+        serverPage(
+          "SettingsEnvironmentSourceControl",
+          "arrow.triangle.branch",
+          gt`Source control & issues`,
+        ),
+        serverPage("SettingsWorktrees", "square.on.square", gt`Worktrees`),
+        topicPage("checkout", "square.on.square"),
+        topicPage("code", "text.alignleft"),
+      ],
+    },
+
+    {
+      title: gt`Tools & automation`,
+      rows: [
+        serverPage("SettingsBots", "robot", gt`Bots`),
+        page("SettingsScheduledTasks", "clock", gt`Scheduled tasks`),
+        serverPage("SettingsExternalMcp", "server.rack", gt`Use in another app (MCP)`),
+      ],
+    },
+    {
+      title: gt`Connections & access`,
+      rows: [
+        topicPage("access", "gearshape"),
+        ...connections,
+        ...(hasKinocodeAccount
+          ? [serverPage("SettingsKinocode", "chart.bar.xaxis", gt`Kinocode`)]
+          : []),
+      ],
+    },
+    {
+      title: gt`App & data`,
+      rows: [
+        serverPage("SettingsEnvironmentMaintenance", "arrow.clockwise", gt`Maintenance`),
+        topicPage("feedback", "flask"),
+        page(
+          "SettingsAbout",
+          "info.circle",
+          gt`About`,
+          availableAppVersion
+            ? { value: `● v${availableAppVersion}`, valuePosition: "trailing" }
+            : undefined,
+        ),
+        page("SettingsArchive", "archivebox", gt`Archive`),
+      ],
+    },
+  ];
+  if (!onlyChanged) return sections;
+  const targets = resolveMobileSettingsTargets(
+    selectedTargets,
+    selectedProjectKey !== null ? scopedProjectMembers : null,
+  );
+  const changed = changedMobileSettings(
+    AsyncResult.isSuccess(preferences) ? preferences.value : {},
+    targets.map((target) => target.settings),
+    {
+      fontId: DEFAULT_MOBILE_FONT_ID,
+      monoFontId: DEFAULT_MOBILE_MONO_FONT_ID,
+      androidNavigationStyle: resolveAndroidNavigationStyle(
+        undefined,
+        manufacturer,
+        process.env.EXPO_PUBLIC_T3_FLOATING_TABS === "1",
+      ),
+    },
+    { projectSelected: selectedProjectKey !== null, hasVoiceDestination: grant !== null },
+  );
+  return sections.map((section) => ({
+    ...section,
+    rows: section.rows.filter((row) => changed.has(row.id)),
+  }));
 }
 
 function useOverflowRows(): SettingsListRow[] {

@@ -9,10 +9,8 @@ import {
   type SourceControlDefinition,
 } from "@t3tools/client-runtime/source-control-clients";
 import { DEFAULT_KEYBINDINGS } from "@t3tools/shared/keybindings";
-import * as Schema from "effect/Schema";
+import { settingLocation } from "./settingsCatalog";
 import { mFallback, msg, useMessages, type Msg } from "gt-react";
-import { TYPOGRAPHY_ADVANCED_STORAGE_KEY } from "../../appearanceFonts";
-import { writeLocalStorageValue } from "../../hooks/useLocalStorage";
 import type { MessageResolver } from "../../i18n/messages";
 import { commandLabel } from "./KeybindingsSettings.logic";
 import type { ResolvedSettingsScope } from "./settingsScope";
@@ -142,92 +140,6 @@ export const SETTINGS_NAV_LABELS: Readonly<Record<SettingsPath, string | Msg>> =
   "/settings/source-control": msg({ context: "settings navigation item" })`Source control & issues`,
 };
 
-export type SettingsNavGroupId = "preferences" | "agents" | "code" | "connections" | "more";
-
-type SettingsNavGroup = {
-  readonly id: SettingsNavGroupId;
-  readonly heading: string;
-  readonly paths: ReadonlyArray<SettingsPath>;
-};
-
-/** Sidebar order matching T3 Code, with K3-specific pages placed in their matching groups. */
-const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
-  {
-    id: "preferences",
-    heading: msg("Preferences"),
-    paths: [
-      "/settings/general",
-      "/settings/appearance",
-      "/settings/chat",
-      "/settings/quick-prompts",
-      "/settings/diffs",
-      "/settings/keybindings",
-      "/settings/voice",
-      "/settings/snap-shot",
-    ],
-  },
-  {
-    id: "agents",
-    heading: msg("Agents"),
-    paths: [
-      "/settings/providers",
-      "/settings/tools",
-      "/settings/threads",
-      "/settings/browser",
-      "/settings/devices",
-      "/settings/scheduled-tasks",
-      "/settings/bots",
-    ],
-  },
-  {
-    id: "code",
-    heading: msg("Code"),
-    paths: ["/settings/projects", "/settings/source-control", "/settings/worktrees"],
-  },
-  {
-    id: "connections",
-    heading: msg("Connections"),
-    paths: ["/settings/connections", "/settings/access", "/settings/kinocode", "/settings/secrets"],
-  },
-  {
-    id: "more",
-    heading: msg("More"),
-    paths: ["/settings/maintenance", "/settings/labs", "/settings/about", "/settings/archived"],
-  },
-];
-
-/**
- * Sidebar groups. Secrets shows only when some environment's server enables secret providers, and
- * Tools only when some environment has the Labs MCP gateway on.
- */
-export function settingsNavGroups(
-  hasSecretProvidersEnvironment: boolean,
-  hasMcpGatewayEnvironment: boolean,
-  hasKinocodeAccount = false,
-) {
-  return NAV_GROUPS_BY_AVAILABILITY[
-    `${hasSecretProvidersEnvironment ? 1 : 0}${hasMcpGatewayEnvironment ? 1 : 0}${hasKinocodeAccount ? 1 : 0}`
-  ]!;
-}
-
-const navGroupsWithout = (hidden: ReadonlySet<string>) =>
-  ALL_SETTINGS_NAV_GROUPS.map((group) => ({
-    ...group,
-    paths: group.paths.filter((path) => !hidden.has(path)),
-  }));
-
-/** Built once per combination, so the sidebar gets a stable list. */
-const NAV_GROUPS_BY_AVAILABILITY: Readonly<Record<string, ReturnType<typeof navGroupsWithout>>> = {
-  "111": navGroupsWithout(new Set()),
-  "110": navGroupsWithout(new Set(["/settings/kinocode"])),
-  "101": navGroupsWithout(new Set(["/settings/tools"])),
-  "100": navGroupsWithout(new Set(["/settings/tools", "/settings/kinocode"])),
-  "011": navGroupsWithout(new Set(["/settings/secrets"])),
-  "010": navGroupsWithout(new Set(["/settings/secrets", "/settings/kinocode"])),
-  "001": navGroupsWithout(new Set(["/settings/secrets", "/settings/tools"])),
-  "000": navGroupsWithout(new Set(["/settings/secrets", "/settings/tools", "/settings/kinocode"])),
-};
-
 export function keybindingSearchAnchorId<Command extends KeybindingCommand>(command: Command) {
   return `keybinding-${command}` as const;
 }
@@ -292,6 +204,7 @@ const SOURCE_CONTROL_HOST_TERMS = sourceControlClients.definitions
   .join(" ");
 
 const SETTINGS_SEARCH_ITEMS = [
+  { id: "legacy-import", title: msg("Import from T3 Code"), to: "/settings/general" },
   {
     id: "storage-worktree-keep-when",
     targetId: "storage-worktrees",
@@ -591,7 +504,11 @@ const SETTINGS_SEARCH_ITEMS = [
     to: "/settings/providers",
     scope: "environment-defaults",
     providerSettingsOnly: true,
-    searchTerms: [msg("fallback secondary provider error retry failover switch")],
+    searchTerms: [
+      msg("fallback secondary provider error retry failover switch"),
+      msg("Switch only at usage limits"),
+      msg("Automatic fallback"),
+    ],
   },
   {
     id: "provider-fallback-chain",
@@ -652,9 +569,15 @@ const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "thread-popout-windows",
-    title: msg("Thread pop-out windows"),
-    to: "/settings/labs",
-    searchTerms: [msg("beta popout pop out detach floating standalone thread window")],
+    title: msg("Use separate windows"),
+    to: "/settings/general",
+    searchTerms: [
+      msg("Thread pop-out windows"),
+      msg("popout detach floating pin always on top terminal file diff project"),
+      msg("Agent activity"),
+      msg("Needs attention"),
+      msg("Resource management"),
+    ],
     desktopOnly: true,
   },
 
@@ -1869,7 +1792,18 @@ const SETTINGS_SEARCH_ITEMS = [
 
 export type SettingsSearchItemId = (typeof SETTINGS_SEARCH_ITEMS)[number]["id"];
 
-const SEARCH_ITEMS_BY_ID = new Map(SETTINGS_SEARCH_ITEMS.map((item) => [item.id, item] as const));
+const SEARCH_ITEMS_BY_ID = new Map<string, SettingsSearchItem>(
+  SETTINGS_SEARCH_ITEMS.map((item) => [item.id, item]),
+);
+export function settingsItem(id: SettingsSearchItemId): SettingsSearchItem {
+  return SEARCH_ITEMS_BY_ID.get(id)!;
+}
+export function settingsItemAt(anchor: string) {
+  return (
+    SEARCH_ITEMS_BY_ID.get(anchor) ??
+    SETTINGS_SEARCH_ITEMS.find((item: SettingsSearchItem) => item.targetId === anchor)
+  );
+}
 
 const SETTINGS_CATEGORY_SCOPES: Readonly<Record<SettingsPath, SettingsSearchScope | null>> = {
   "/settings/diagnostics": "environment",
@@ -2069,7 +2003,7 @@ export function searchSettings(
   items: ReadonlyArray<SettingsSearchItem> = SETTINGS_SEARCH_ITEMS,
   translate: (message: string | Msg) => string = mFallback,
 ): ReadonlyArray<SettingsSearchItem> {
-  const normalizedQuery = normalizeSearchText(query);
+  const normalizedQuery = normalizeSearchText(query.normalize("NFKC"));
   if (normalizedQuery.length === 0) return [];
   const queryTokens = normalizedQuery.split(" ");
 
@@ -2080,12 +2014,19 @@ export function searchSettings(
       const displayedTitle = normalizeSearchText(translate(item.title));
       const navLabel = SETTINGS_NAV_LABELS[item.to];
       const displayedNavLabel = translate(navLabel);
+      const group = settingLocation(item);
       const fields = [
         title,
         normalizeSearchText(SETTINGS_SECTION_LABELS[item.to]),
         displayedTitle,
         normalizeSearchText(translate(SETTINGS_SECTION_LABELS[item.to])),
         normalizeSearchText(displayedNavLabel),
+        ...(group
+          ? [group.category.title, group.topic.title].flatMap((t) => [
+              normalizeSearchText(mFallback(t)),
+              normalizeSearchText(translate(t)),
+            ])
+          : []),
         ...(item.searchTerms ?? []).map((term) => normalizeSearchText(mFallback(term))),
         ...(item.searchTerms ?? []).map((term) => normalizeSearchText(translate(term))),
       ];
@@ -2105,25 +2046,4 @@ export function searchSettings(
         left.index - right.index,
     )
     .map(({ item }) => item);
-}
-
-// These rows only exist with separate fonts on, so a search jump to one turns them on.
-const ADVANCED_TYPOGRAPHY_TARGET_IDS: ReadonlySet<string> = new Set([
-  "prompt-font",
-  "terminal-font",
-]);
-
-export function isAdvancedTypographyTarget(targetId: string): boolean {
-  return ADVANCED_TYPOGRAPHY_TARGET_IDS.has(targetId);
-}
-
-/**
- * Opens the persisted section a search result lives in before jumping to it, so
- * its row is mounted to scroll to. The terminal reads the same flag, so it must
- * stay on after the jump.
- */
-export function revealSettingsSearchTarget(targetId: string): void {
-  if (isAdvancedTypographyTarget(targetId)) {
-    writeLocalStorageValue(TYPOGRAPHY_ADVANCED_STORAGE_KEY, true, false, Schema.Boolean);
-  }
 }

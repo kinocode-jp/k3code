@@ -128,6 +128,12 @@ import {
   promptLinkRepositoryOf,
 } from "./promptLinks/copyPromptLink";
 import { useClientSettings } from "../hooks/useSettings";
+import {
+  closeAllThreadPopouts,
+  threadPopoutsSupported,
+  useThreadPopoutStore,
+} from "../threadPopoutStore";
+import { showPopout } from "../threadPopoutActions";
 import { useMediaQuery } from "../hooks/useMediaQuery";
 import { isAppModalPage } from "./sidebar/mainAppLocation";
 import { selectActivePaneLeaf, selectIsMultiPane, usePaneStore } from "../panes/paneStore";
@@ -536,6 +542,8 @@ function OpenCommandPaletteDialog(props: {
     setHighlightedItemValue(null);
   }
   const clientSettings = useClientSettings(selectCommandPaletteClientSettings);
+  const popoutsEnabled = useClientSettings((s) => s.threadPopoutWindowsEnabled);
+  const hasPopouts = useThreadPopoutStore((s) => s.popouts.length + s.tools.length > 0);
   const moveWorkspace = useAtomCommand(projectEnvironment.moveThreadWorkspace, {
     reportFailure: false,
   });
@@ -2073,6 +2081,33 @@ function OpenCommandPaletteDialog(props: {
       await navigate({ to: "/usage" });
     },
   });
+
+  if (threadPopoutsSupported && popoutsEnabled) {
+    for (const [kind, title] of [
+      ["activity", gt`Agent activity`],
+      ["attention", gt`Needs attention`],
+      ["resources", gt`Resource management`],
+    ] as const) {
+      actionItems.push({
+        kind: "action",
+        value: "action:window:" + kind,
+        searchTerms: [title, gt`Windows`, "popout", kind],
+        title,
+        icon: <MonitorIcon className={ITEM_ICON_CLASS} />,
+        run: async () => showPopout({ kind }),
+      });
+    }
+  }
+  if (threadPopoutsSupported && hasPopouts) {
+    actionItems.push({
+      kind: "action",
+      value: "action:window:return-all",
+      searchTerms: [gt`Windows`, "popout", "return"],
+      title: gt`Return all windows`,
+      icon: <MonitorIcon className={ITEM_ICON_CLASS} />,
+      run: async () => closeAllThreadPopouts(),
+    });
+  }
 
   for (const direction of [1, -1] as const) {
     const title =

@@ -1,3 +1,4 @@
+import { settingTarget } from "~/settingTargets";
 import { m } from "../i18n/messages";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { deriveRevertTurnCountByUserMessageId } from "../session-logic";
@@ -268,6 +269,8 @@ import {
   type SideChatParentPanel,
 } from "~/lib/sideChatPane";
 import { useOwnerWindow } from "~/lib/ownerWindow";
+import { PanelPopoutControl, usePanelWindow } from "./PanelPopoutControl";
+import { Button as PanelWindowButton } from "./ui/button";
 import { useThreadPopoutStore } from "~/threadPopoutStore";
 import {
   NO_PROVIDER_MODEL_SELECTION,
@@ -1417,6 +1420,7 @@ export default function ChatView(props: ChatViewProps) {
     renderedRightPanelSurfaces.find(
       (surface) => surface.id === renderedRightPanelState?.activeSurfaceId,
     ) ?? null;
+  const panelWindow = usePanelWindow(activeThreadRef, renderedRightPanelSurface);
   const previewMiniPlayerVisible = shouldRenderPreviewMiniPlayer(
     activePreviewMiniPlayer?.source ?? null,
     renderedRightPanelSurface,
@@ -4018,7 +4022,19 @@ export default function ChatView(props: ChatViewProps) {
     return embedded ? null : <NoActiveThreadState />;
   }
 
-  const rightPanelContent = activeThreadRef ? (
+  const popoutControl =
+    isServerThread && activeThreadRef && activeRightPanelSurface ? (
+      <PanelPopoutControl threadRef={activeThreadRef} surface={activeRightPanelSurface} />
+    ) : null;
+  const rightPanelContent = panelWindow ? (
+    <div className="grid h-full place-items-center">
+      <PanelWindowButton
+        variant="outline"
+        size="sm"
+        onClick={() => void window.desktopBridge?.revealThreadPopout(panelWindow.name)}
+      >{gt`Show window`}</PanelWindowButton>
+    </div>
+  ) : activeThreadRef ? (
     <RightPanelSurfaceContent
       surface={renderedRightPanelSurface}
       activeSurfaceId={activeRightPanelSurface?.id ?? null}
@@ -4113,6 +4129,7 @@ export default function ChatView(props: ChatViewProps) {
       onToggleMaximized={toggleRightPanelMaximizedStable}
       maximizeShortcutLabel={rightPanelMaximizeShortcutLabel}
     >
+      {!shouldUsePlanSidebarSheet ? popoutControl : null}
       {panelToggleControls}
     </WorkspaceTitlebarControls>
   );
@@ -4147,6 +4164,7 @@ export default function ChatView(props: ChatViewProps) {
         )}
         data-chat-column-maximized-away={rightPanelMaximized ? "true" : "false"}
         data-chat-column
+        data-settings-environment={activeThread?.environmentId}
         style={
           {
             "--chat-header-height": embedded ? "0px" : "var(--workspace-topbar-height)",
@@ -4464,6 +4482,13 @@ export default function ChatView(props: ChatViewProps) {
                 attachFollowComposerOverlay(overlay);
               }}
               inert={isRevertingCheckpoint}
+              {...settingTarget(
+                "composer-rich-text",
+                "skills-in-slash-menu",
+                "quick-prompts",
+                "send-shortcut",
+                "prompt-font",
+              )}
               data-chat-composer-overlay="true"
               className={
                 isDraftHeroState
@@ -4979,6 +5004,7 @@ export default function ChatView(props: ChatViewProps) {
           layoutControls={
             rightPanelOpen ? (
               <div className="mr-px flex items-center gap-1">
+                {popoutControl}
                 <RightPanelMaximizeControl
                   maximized={rightPanelMaximized}
                   onToggle={toggleRightPanelMaximizedStable}

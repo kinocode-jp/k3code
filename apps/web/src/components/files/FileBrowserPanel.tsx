@@ -1,3 +1,4 @@
+import { menuWithSettings } from "~/settingTargets";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { contextMenuSourceOf } from "../../contextMenuSource";
 import { m } from "~/i18n/messages";
@@ -261,7 +262,11 @@ export default function FileBrowserPanel({
       // The app menu owns focus; the tree's outside-click handler would dismiss it before click.
       context.close({ restoreFocus: !pointerIsFresh });
       void settlePromise(async () => {
-        const clicked = await api.contextMenu.show(
+        const clicked = await menuWithSettings(
+          api.contextMenu,
+          ["code-font", "word-wrap", "html-preview-width", "thread-popout-windows"],
+          environmentId,
+        )(
           [
             ...(canOpenPreview ? [{ id: "open-preview", label: gt`Open preview` }] : []),
             ...fileMenuItems,

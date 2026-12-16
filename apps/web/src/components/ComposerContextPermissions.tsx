@@ -1,3 +1,4 @@
+import { settingTarget } from "~/settingTargets";
 import type { EnvironmentId, ProviderInstanceId, RuntimeMode } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import { use } from "react";
@@ -64,6 +65,7 @@ export function ComposerContextPermissions(props: {
               <ComposerControl
                 size="xs"
                 className="ms-auto min-w-0 shrink-0"
+                {...settingTarget("default-permissions")}
                 aria-label={gt`Permissions: ${{ label }}`}
                 data-composer-context-control
               />

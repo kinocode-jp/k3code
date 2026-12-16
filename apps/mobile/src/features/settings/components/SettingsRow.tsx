@@ -8,7 +8,8 @@ import { RowPressable } from "../../../components/ui/RowPressable";
 import { cn } from "../../../lib/cn";
 import type { SettingsLegalDocumentTarget, SettingsPageTarget } from "./settings-page-targets";
 import { SettingsSidebarContext } from "./SettingsSection";
-import { openSettings } from "../settings-navigation";
+import type { SettingsTopic } from "../settings-topics";
+import { openSettings, openSettingsTopic } from "../settings-navigation";
 
 export function SettingsRow(props: {
   readonly disabled?: boolean;
@@ -17,6 +18,7 @@ export function SettingsRow(props: {
   readonly value?: string;
   readonly valuePosition?: "below" | "trailing";
   readonly target?: SettingsPageTarget;
+  readonly topic?: SettingsTopic;
   readonly fullScreenTarget?: SettingsLegalDocumentTarget;
   readonly showSelection?: boolean;
   readonly onPress?: () => void;
@@ -36,7 +38,8 @@ export function SettingsRow(props: {
     disabled: props.disabled,
   };
   const onPress = () => {
-    if (props.target) {
+    if (props.topic) openSettingsTopic(navigation, props.topic);
+    else if (props.target) {
       if (inList) openSettings(navigation, props.target);
       else navigation.dispatch(CommonActions.navigate(props.target));
     } else if (props.fullScreenTarget) {
@@ -49,7 +52,7 @@ export function SettingsRow(props: {
     const selected =
       props.showSelection !== false &&
       props.target !== undefined &&
-      props.target === sidebar.selected;
+      (props.topic ?? props.target) === sidebar.selected;
     return (
       <RowPressable
         accessibilityRole="button"

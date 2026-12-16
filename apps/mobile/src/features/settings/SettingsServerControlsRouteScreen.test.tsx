@@ -19,7 +19,24 @@ const { Children, mocks } = vi.hoisted(() => ({
 
 vi.mock("react-native", () => ({
   View: Children,
-  TextInput: () => null,
+  TextInput: ({
+    value,
+    onChangeText,
+    placeholder,
+    onEndEditing,
+  }: {
+    value?: string;
+    onChangeText?: (text: string) => void;
+    placeholder?: string;
+    onEndEditing?: (event: { nativeEvent: { text: string } }) => void;
+  }) => (
+    <input
+      value={value}
+      onChange={(event) => onChangeText?.(event.currentTarget.value)}
+      placeholder={placeholder}
+      onBlur={(event) => onEndEditing?.({ nativeEvent: { text: event.currentTarget.value } })}
+    />
+  ),
   Alert: { alert: mocks.alert },
   Pressable: ({
     children,
@@ -165,6 +182,7 @@ vi.mock("./settings-environment-filter", () => ({
   }),
 }));
 
+import { AutoSettleSettingsRows, SettingsLabsRouteScreen } from "./ThreadSettingsSections";
 import {
   SettingsThreadsRouteScreen,
   SettingsWorktreesRouteScreen,
@@ -208,6 +226,73 @@ afterEach(() => {
 });
 
 describe("SettingsServerControlsRouteScreen", () => {
+  it("権限と自動整理を別々に開いても他の設定は表示せず、値も変更しない", () => {
+    act(() => root.render(<SettingsThreadsRouteScreen route={{ params: { topic: "access" } }} />));
+    expect(container.textContent).toContain("Agent browser access");
+    expect(container.textContent).not.toContain("Auto-settle merged threads");
+    act(() =>
+      root.render(<SettingsThreadsRouteScreen route={{ params: { topic: "settlement" } }} />),
+    );
+    expect(container.textContent).not.toContain("Agent browser access");
+    expect(container.textContent).toContain("Auto-settle merged threads");
+    expect(mocks.updateSettings).not.toHaveBeenCalled();
+  });
+  it("異なる支出上限は空欄のまま離れても解除せず、入力した項目だけ保存する", () => {
+    const remote = environment("remote", "Remote");
+    remote.serverConfig.settings.spendLimits = {
+      ...DEFAULT_SERVER_SETTINGS.spendLimits,
+      perDayUsd: 30,
+    };
+    mocks.targets.push(remote);
+    const write = vi.fn();
+    act(() => root.render(<AutoSettleSettingsRows topic="limits" pending={false} write={write} />));
+    const input = container.querySelector<HTMLInputElement>('input[placeholder="Mixed"]')!;
+    act(() => {
+      input.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+    });
+    expect(write).not.toHaveBeenCalled();
+    input.value = "25";
+    act(() => {
+      input.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+    });
+    expect(write).toHaveBeenCalledExactlyOnceWith({ spendLimits: { perDayUsd: 25 } });
+  });
+  it("プロジェクトの支出上限を続けて入力しても保存中の他の項目を失わない", async () => {
+    mocks.projectSelected = true;
+    const pending = Promise.withResolvers<AsyncResult.Success<void>>();
+    mocks.updateSettings.mockReturnValueOnce(pending.promise);
+    act(() => root.render(<SettingsThreadsRouteScreen route={{ params: { topic: "limits" } }} />));
+    const inputs = container.querySelectorAll("input");
+    for (const [index, input] of inputs.entries()) {
+      input.value = String((index + 1) * 10);
+      act(() => {
+        input.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+      });
+    }
+    expect(mocks.updateSettings).toHaveBeenCalledOnce();
+    await act(async () => pending.resolve(AsyncResult.success(undefined)));
+    expect(mocks.updateSettings).toHaveBeenLastCalledWith({
+      environmentId: "local",
+      input: {
+        patch: {
+          projectSettingsOverrides: {
+            project: { spendLimits: { perSessionUsd: 10, perDayUsd: 20, perMonthUsd: 30 } },
+          },
+        },
+      },
+    });
+  });
+  it("プロジェクト選択中はホスト全体のベータ設定を書き換えられない", () => {
+    mocks.targets = [environment("local", "Local"), environment("remote", "Remote")];
+    mocks.projectSelected = true;
+    act(() => root.render(<SettingsLabsRouteScreen route={{ params: { topic: "compaction" } }} />));
+    expect(container.textContent).toContain("Select All projects");
+    expect(container.querySelectorAll('[role="switch"]')).toHaveLength(0);
+    mocks.projectSelected = false;
+    act(() => root.render(<SettingsLabsRouteScreen route={{ params: { topic: "compaction" } }} />));
+    expect(container.querySelectorAll('[role="switch"]')).toHaveLength(2);
+    expect(mocks.updateSettings).not.toHaveBeenCalled();
+  });
   it("sends a draft saved during a pending write once that write settles", async () => {
     const pending = Promise.withResolvers<AsyncResult.Success<void>>();
     mocks.updateSettings.mockReturnValueOnce(pending.promise);

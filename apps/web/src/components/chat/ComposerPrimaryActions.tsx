@@ -1,3 +1,4 @@
+import { settingTarget } from "~/settingTargets";
 import {
   memo,
   useEffect,
@@ -475,6 +476,7 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
         isEnvironmentUnavailable ||
         (!hasSendableContent && !showResume)
       }
+      {...settingTarget("send-shortcut", "follow-up-behavior", "composer-rich-text")}
       aria-label={submitStatus ?? submitLabel}
       aria-busy={isBusyOrHeld || undefined}
     >

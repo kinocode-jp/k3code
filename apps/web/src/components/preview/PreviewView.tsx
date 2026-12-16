@@ -1,3 +1,6 @@
+import { settingTarget } from "~/settingTargets";
+import { AppWindowIcon, PanelsTopLeftIcon } from "lucide-react";
+import { Button } from "../ui/button";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { m } from "~/i18n/messages";
 import { useAtomValue } from "@effect/atom-react";
@@ -997,6 +1000,7 @@ export function PreviewView({
     <div
       className="flex min-h-0 flex-1 flex-col bg-background"
       data-thread-key={scopedThreadKey(threadRef)}
+      data-settings-environment={threadRef.environmentId}
       data-preview-view
     >
       {pickActive && runtimeTabId && annotationVoice ? (
@@ -1051,31 +1055,61 @@ export function PreviewView({
         }
         trailingActions={
           moreMenuActions ? (
-            <PreviewMoreMenu
-              enabled={
-                runtimeTabId !== null &&
-                (serverOwnsRendering || (desktopOverlay?.hasWebContents ?? false))
-              }
-              actions={moreMenuActions}
-              {...(moveTarget
-                ? { move: { label: moveLabel, onMove: () => void handleMoveTab() } }
-                : {})}
-              profileName={activeProfileName}
-              findShortcutLabel={shortcutLabelForCommand(keybindings, "preview.find", {
-                context: { previewFocus: true },
-              })}
-              zoomFactor={
-                serverOwnsRendering ? serverZoomFactor : (desktopOverlay?.zoomFactor ?? 1)
-              }
-              colorScheme={
-                serverOwnsRendering
-                  ? (snapshot?.colorScheme ?? "system")
-                  : (desktopOverlay?.colorScheme ?? "system")
-              }
-              deviceToolbarVisible={viewport._tag !== "fill"}
-              onToggleDeviceToolbar={handleToggleDeviceToolbar}
-              nativePictureInPicture={desktopOverlay?.pictureInPicture ?? false}
-            />
+            <>
+              {moreMenuActions.toggleNativePictureInPicture && runtimeTabId ? (
+                <Button
+                  size="icon-xs"
+                  variant="ghost-muted"
+                  title={
+                    desktopOverlay?.pictureInPicture
+                      ? gt`Close separate preview window`
+                      : gt`Open separate preview window`
+                  }
+                  aria-label={
+                    desktopOverlay?.pictureInPicture
+                      ? gt`Close separate preview window`
+                      : gt`Open separate preview window`
+                  }
+                  disabled={
+                    isUnreachable || (!serverOwnsRendering && !desktopOverlay?.hasWebContents)
+                  }
+                  {...settingTarget(
+                    "browser-auto-show-floating-preview",
+                    "browser-default-viewport",
+                    "browser-default-zoom",
+                    "browser-default-profile",
+                  )}
+                  onClick={handleNativePictureInPicture}
+                >
+                  {desktopOverlay?.pictureInPicture ? <PanelsTopLeftIcon /> : <AppWindowIcon />}
+                </Button>
+              ) : null}
+              <PreviewMoreMenu
+                enabled={
+                  runtimeTabId !== null &&
+                  (serverOwnsRendering || (desktopOverlay?.hasWebContents ?? false))
+                }
+                actions={moreMenuActions}
+                {...(moveTarget
+                  ? { move: { label: moveLabel, onMove: () => void handleMoveTab() } }
+                  : {})}
+                profileName={activeProfileName}
+                findShortcutLabel={shortcutLabelForCommand(keybindings, "preview.find", {
+                  context: { previewFocus: true },
+                })}
+                zoomFactor={
+                  serverOwnsRendering ? serverZoomFactor : (desktopOverlay?.zoomFactor ?? 1)
+                }
+                colorScheme={
+                  serverOwnsRendering
+                    ? (snapshot?.colorScheme ?? "system")
+                    : (desktopOverlay?.colorScheme ?? "system")
+                }
+                deviceToolbarVisible={viewport._tag !== "fill"}
+                onToggleDeviceToolbar={handleToggleDeviceToolbar}
+                nativePictureInPicture={desktopOverlay?.pictureInPicture ?? false}
+              />
+            </>
           ) : null
         }
       />

@@ -1123,6 +1123,19 @@ export const DesktopAppleSpeechTranscribeInputSchema = Schema.Struct({
 export const SystemSettingsPaneSchema = Schema.Literals(["full-disk-access"]);
 export type SystemSettingsPane = typeof SystemSettingsPaneSchema.Type;
 
+export const PopoutBounds = Schema.Struct({
+  x: Schema.Int,
+  y: Schema.Int,
+  width: Schema.Int,
+  height: Schema.Int,
+});
+export type PopoutBounds = typeof PopoutBounds.Type;
+export const PopoutConfiguration = Schema.Struct({
+  name: Schema.String,
+  pinned: Schema.Boolean,
+  bounds: Schema.optionalKey(PopoutBounds),
+  dropPoint: Schema.optionalKey(Schema.Struct({ x: Schema.Int, y: Schema.Int })),
+});
 export interface DesktopBridge {
   isCustomFrontend?: () => boolean;
   restoreBundledFrontend?: () => Promise<void>;
@@ -1154,6 +1167,8 @@ export interface DesktopBridge {
    */
   allowThreadPopout: (name: string) => Promise<void>;
   revealThreadPopout: (name: string) => Promise<void>;
+  configurePopout?: (options: typeof PopoutConfiguration.Type) => Promise<void>;
+  onPopoutBounds?: (listener: (name: string, bounds: PopoutBounds) => void) => () => void;
   /**
    * The OS locale as a BCP-47 tag, which the renderer cannot read for itself:
    * the packaged app ships only the `en-US` Chromium locale pak, so

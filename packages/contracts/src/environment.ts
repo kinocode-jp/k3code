@@ -122,6 +122,7 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   threadAutoSettlement: Schema.optionalKey(Schema.Boolean),
   storageCleanup: Schema.optionalKey(Schema.Boolean),
   storageCleanupRun: Schema.optionalKey(Schema.Boolean),
+  exitedTerminalCleanup: Schema.optionalKey(Schema.Boolean),
   databaseStorage: Schema.optionalKey(Schema.Boolean),
   /** Server trims threads idle for `storageCleanup.threadHistoryAfterDays`. */
   threadHistoryTrim: Schema.optionalKey(Schema.Boolean),

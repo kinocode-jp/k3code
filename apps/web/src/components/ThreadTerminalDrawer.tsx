@@ -1,3 +1,4 @@
+import { menuWithSettings, terminalSettings, settingTarget } from "~/settingTargets";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { contextMenuSourceOf } from "../contextMenuSource";
 import { workspaceAreaProps } from "../lib/workspaceFocus";
@@ -88,6 +89,10 @@ import {
 import { readLocalApi } from "~/localApi";
 import { useOwnerWindow } from "~/lib/ownerWindow";
 import { confirmTerminalClose } from "~/lib/terminalCloseConfirm";
+import { AppWindowIcon } from "lucide-react";
+import { showPopout } from "~/threadPopoutActions";
+import { threadPopoutsSupported } from "~/threadPopoutStore";
+import { useQuietThreadShell } from "~/state/entities";
 import { useClientSettings } from "../hooks/useSettings";
 import { getFileMetadataQueryAtom } from "../hooks/useFileMetadata";
 import { FileMetadataThreadContext } from "../hooks/FileMetadataThreadProvider";
@@ -993,7 +998,7 @@ function TerminalSessionViewport({
         const requestId = selectionActionRequestIdRef.current;
         let clicked: TerminalContextMenuAction | null;
         try {
-          clicked = await localApi.contextMenu.show(
+          clicked = await menuWithSettings(localApi.contextMenu, terminalSettings, environmentId)(
             terminalContextMenuItems({
               hasSelection: selectionAction !== null,
               canAddToChat: canAddSelectionToChat(),
@@ -1727,6 +1732,21 @@ export default function ThreadTerminalDrawer({
   const canOperateTerminal = useEnvironmentScope(threadRef.environmentId, AuthTerminalOperateScope);
   const terminalArea = workspaceAreaProps("terminal", 5, gt`Terminal`);
   const isPanel = mode === "panel";
+  const canDetach = useClientSettings((s) => s.threadPopoutWindowsEnabled);
+  const savedThread = useQuietThreadShell(isPanel ? null : threadRef);
+  const detachControl =
+    threadPopoutsSupported && canDetach && savedThread ? (
+      <Button
+        size="icon-xs"
+        variant="ghost-muted"
+        title={gt`Pop out into window`}
+        {...settingTarget("thread-popout-windows", "terminal-close-confirmation")}
+        aria-label={gt`Pop out into window`}
+        onClick={() => showPopout({ kind: "panel", threadRef, surfaceId: "drawer" })}
+      >
+        <AppWindowIcon />
+      </Button>
+    ) : null;
   const [advancedTypography] = useLocalStorage(
     TYPOGRAPHY_ADVANCED_STORAGE_KEY,
     false,
@@ -2025,6 +2045,7 @@ export default function ThreadTerminalDrawer({
       <aside
         ref={drawerRef}
         {...(!isPanel && visible ? terminalArea : {})}
+        {...settingTarget(...terminalSettings)}
         data-thread-terminal-drawer
         data-terminal-owner={isPanel ? "right-panel" : "drawer"}
         className={cn(
@@ -2055,6 +2076,7 @@ export default function ThreadTerminalDrawer({
     <aside
       ref={drawerRef}
       {...(!isPanel && visible ? terminalArea : {})}
+      {...settingTarget(...terminalSettings)}
       data-thread-terminal-drawer
       data-terminal-owner={isPanel ? "right-panel" : "drawer"}
       className={cn(
@@ -2068,6 +2090,7 @@ export default function ThreadTerminalDrawer({
       {!hasTerminalSidebar && (
         <div className="pointer-events-none absolute right-2 top-2 z-20">
           <div className="pointer-events-auto inline-flex items-center overflow-hidden rounded-md border border-border/80 bg-background shadow-xs">
+            {detachControl}
             <TerminalActionButton
               disabled={!canOperateTerminal}
               className={`p-1 text-foreground/90 transition-colors ${
@@ -2145,6 +2168,7 @@ export default function ThreadTerminalDrawer({
               <div className="flex h-[22px] items-stretch justify-end border-b border-border/70">
                 {/* Sits above the taller touch resize handle so its buttons keep their taps. */}
                 <div className="inline-flex h-full items-stretch any-pointer-coarse:relative any-pointer-coarse:z-30">
+                  {detachControl}
                   <TerminalActionButton
                     disabled={!canOperateTerminal}
                     className={`inline-flex h-full items-center px-1 text-foreground/90 transition-colors ${

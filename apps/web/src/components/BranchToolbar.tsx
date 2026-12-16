@@ -1,3 +1,4 @@
+import { menuWithSettings } from "~/settingTargets";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { contextMenuSourceOf } from "../contextMenuSource";
 import {
@@ -132,39 +133,51 @@ interface BranchToolbarProps {
   onEnvironmentChange?: (environmentId: EnvironmentId) => void;
 }
 
-function showWorkspaceContextMenu(event: ReactMouseEvent, workspacePath: string) {
+function showWorkspaceContextMenu(
+  event: ReactMouseEvent,
+  workspacePath: string,
+  environmentId: EnvironmentId,
+) {
   const api = readLocalApi();
   if (!api) return;
   event.preventDefault();
   event.stopPropagation();
-  void api.contextMenu
-    .show(
-      [{ id: "copy-path", label: resolveMessage(msg("Copy full path")), icon: "copy" }],
-      { x: event.clientX, y: event.clientY },
-      contextMenuSourceOf(event),
-    )
-    .then((action) => {
-      if (action !== "copy-path") return;
-      const clipboardPath = formatFilePathForClipboard(workspacePath);
-      void writeTextToClipboard(clipboardPath, {
-        target: "workspace path",
-        unavailableMessage: msg("Clipboard API is unavailable while copying workspace path."),
-        failureMessage: msg("Failed to copy workspace path to the clipboard."),
-      }).then(undefined, (error: unknown) => {
-        toastManager.add(
-          stackedThreadToast({
-            type: "error",
-            title: resolveMessage(msg("Failed to copy path")),
-            description: isClipboardApiUnavailableError(error)
-              ? resolveMessage(msg("Clipboard API is unavailable while copying workspace path."))
-              : isClipboardWriteError(error)
-                ? resolveMessage(msg("Failed to copy workspace path to the clipboard."))
-                : (thrownErrorMessage(error, resolveMessage) ??
-                  resolveMessage(msg("An error occurred."))),
-          }),
-        );
-      });
+  void menuWithSettings(
+    api.contextMenu,
+    [
+      "storage-worktrees-location",
+      "worktree-branch-naming",
+      "start-from-origin",
+      "automatic-pull",
+      "git-fetch-interval",
+    ],
+    environmentId,
+  )(
+    [{ id: "copy-path", label: resolveMessage(msg("Copy full path")), icon: "copy" }],
+    { x: event.clientX, y: event.clientY },
+    contextMenuSourceOf(event),
+  ).then((action) => {
+    if (action !== "copy-path") return;
+    const clipboardPath = formatFilePathForClipboard(workspacePath);
+    void writeTextToClipboard(clipboardPath, {
+      target: "workspace path",
+      unavailableMessage: msg("Clipboard API is unavailable while copying workspace path."),
+      failureMessage: msg("Failed to copy workspace path to the clipboard."),
+    }).then(undefined, (error: unknown) => {
+      toastManager.add(
+        stackedThreadToast({
+          type: "error",
+          title: resolveMessage(msg("Failed to copy path")),
+          description: isClipboardApiUnavailableError(error)
+            ? resolveMessage(msg("Clipboard API is unavailable while copying workspace path."))
+            : isClipboardWriteError(error)
+              ? resolveMessage(msg("Failed to copy workspace path to the clipboard."))
+              : (thrownErrorMessage(error, resolveMessage) ??
+                resolveMessage(msg("An error occurred."))),
+        }),
+      );
     });
+  });
 }
 
 interface RunContextSelectorProps {
@@ -254,7 +267,7 @@ const RunContextSelector = memo(function RunContextSelector({
       : (activeWorktreePath ?? workspaceRoot);
   const handleContextMenu = (event: ReactMouseEvent) => {
     if (isPanel && workspacePath) {
-      showWorkspaceContextMenu(event, workspacePath);
+      showWorkspaceContextMenu(event, workspacePath, environmentId);
     }
   };
   const workspaceIcon = (
@@ -313,6 +326,7 @@ const RunContextSelector = memo(function RunContextSelector({
           isPanel && "max-w-full",
           isPanel && THREAD_DETAILS_PANEL_LOCKED_ROW_CLASS,
         )}
+        data-setting-menu=""
         onContextMenu={handleContextMenu}
         aria-label={
           isPanel
@@ -335,6 +349,7 @@ const RunContextSelector = memo(function RunContextSelector({
       <MenuTrigger
         render={isPanel ? <ThreadDetailsControl part="select" /> : <ComposerControl size="xs" />}
         className={isPanel ? undefined : "min-w-0 max-w-[48%] flex-initial justify-start"}
+        data-setting-menu=""
         onContextMenu={handleContextMenu}
         onMouseDownCapture={
           isPanel

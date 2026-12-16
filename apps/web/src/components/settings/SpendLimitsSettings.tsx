@@ -6,11 +6,7 @@ import { toastManager } from "../ui/toast";
 import { useSearchableSetting } from "./settingsSearch";
 import { SettingResetButton, SettingsRow, SettingsSection } from "./settingsLayout";
 import { useSettingsScope } from "./SettingsScopeContext";
-import {
-  useScopedSettings,
-  useScopedSettingsMixed,
-  useUpdateScopedSettings,
-} from "./useScopedSettings";
+import { useScopedSettings, useUpdateScopedSettings } from "./useScopedSettings";
 
 type SpendLimitField = keyof SpendLimitsSettings;
 
@@ -53,22 +49,26 @@ export function SpendLimitsSettingsSection() {
   const { targets } = useSettingsScope();
   const settings = useScopedSettings();
   const updateSettings = useUpdateScopedSettings();
-  const mixedSpendLimits = useScopedSettingsMixed(["spendLimits"]);
   const scopeKey = targets.map((target) => `${target.environmentId}:${target.projectId}`).join(",");
   const limits = settings.spendLimits;
-  const hasAnyLimit =
-    limits.perSessionUsd !== null || limits.perDayUsd !== null || limits.perMonthUsd !== null;
+  const isMixed = (field: SpendLimitField) =>
+    targets.some((target) => (target.settings.spendLimits?.[field] ?? null) !== limits[field]);
+  const hasAnyLimit = SPEND_FIELDS.some(({ field }) => limits[field] != null || isMixed(field));
 
-  const commitField = (field: SpendLimitField, raw: string) => {
-    const trimmed = raw.trim();
-    if (trimmed === "") {
-      if (limits[field] !== null || mixedSpendLimits) {
+  const commitField = (field: SpendLimitField, input: HTMLInputElement) => {
+    const mixed = isMixed(field);
+    const trimmed = input.value.trim();
+    if (!input.validity.badInput && trimmed === "") {
+      if (targets.some((target) => target.projectId !== null)) input.value = input.defaultValue;
+      if (!mixed && limits[field] != null) {
         updateSettings({ spendLimits: { [field]: null } });
       }
       return;
     }
     const parsed = Number(trimmed);
-    if (!Number.isFinite(parsed) || parsed <= 0 || parsed > 1_000_000) {
+    const rounded = Math.round(parsed * 100) / 100;
+    if (input.validity.badInput || !Number.isFinite(parsed) || rounded <= 0 || parsed > 1_000_000) {
+      input.value = input.defaultValue;
       toastManager.add({
         type: "error",
         title: gt`Invalid spend limit`,
@@ -76,8 +76,7 @@ export function SpendLimitsSettingsSection() {
       });
       return;
     }
-    const rounded = Math.round(parsed * 100) / 100;
-    if (rounded !== limits[field] || mixedSpendLimits) {
+    if (rounded !== limits[field] || mixed) {
       updateSettings({ spendLimits: { [field]: rounded } });
     }
   };
@@ -87,7 +86,7 @@ export function SpendLimitsSettingsSection() {
       {...searchableSetting("spend-limits")}
       title={gt`Spend limits`}
       headerAction={
-        hasAnyLimit || mixedSpendLimits ? (
+        hasAnyLimit ? (
           <SettingResetButton
             ariaLabel={gt`Clear spend limits`}
             onClick={() =>
@@ -101,6 +100,7 @@ export function SpendLimitsSettingsSection() {
     >
       {SPEND_FIELDS.map(({ field, label, description }) => {
         const value = limits[field];
+        const mixedSpendLimits = isMixed(field);
         return (
           <SettingsRow
             key={field}
@@ -118,13 +118,13 @@ export function SpendLimitsSettingsSection() {
                   key={`${scopeKey}:${field}:${formatLimitInput(value)}:${mixedSpendLimits}`}
                   type="number"
                   min={0.01}
-                  step="0.5"
+                  step="0.01"
                   inputMode="decimal"
                   className="w-28 text-right"
                   aria-label={messages(label)}
                   defaultValue={mixedSpendLimits ? "" : formatLimitInput(value)}
                   placeholder={mixedSpendLimits ? gt`Mixed` : gt`Off`}
-                  onBlur={(event) => commitField(field, event.target.value)}
+                  onBlur={(event) => commitField(field, event.currentTarget)}
                 />
               </div>
             }

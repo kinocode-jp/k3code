@@ -1,3 +1,4 @@
+import { settingTarget } from "~/settingTargets";
 import { useAtomValue } from "@effect/atom-react";
 import { useGT } from "gt-react";
 import * as Schema from "effect/Schema";
@@ -403,6 +404,12 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
               className={cn(
                 "pointer-events-auto",
                 isSidebarVisible && stageBackdropVariant && "relative top-auto translate-y-0",
+              )}
+              {...settingTarget(
+                "navigation-entries",
+                "sidebar-row-layout",
+                "section-colors",
+                "project-grouping",
               )}
               aria-label={gt`Toggle main sidebar`}
             />

@@ -1,3 +1,4 @@
+import { settingTarget } from "~/settingTargets";
 import { T, useGT, useMessages, Var, plural, part } from "gt-react";
 import { RefreshIcon } from "~/components/ui/refresh-icon";
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
@@ -1338,6 +1339,12 @@ export default function DiffPanel({
               "max-w-full",
               headerCommitSha !== null && "min-w-0 shrink",
               repositorySections.length > 0 && "min-w-14 shrink",
+            )}
+            {...settingTarget(
+              "diff-layout",
+              "hide-whitespace-changes",
+              "default-diff-file-state",
+              "diff-color-scheme",
             )}
             aria-label={gt`Diff scope: ${{ scope: selectedScopeLabel }}`}
             data-workspace-focus-default

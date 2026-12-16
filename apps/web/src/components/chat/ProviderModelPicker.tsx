@@ -1,3 +1,4 @@
+import { settingTarget } from "~/settingTargets";
 import {
   ANTIGRAVITY_DEFAULT_MODEL,
   type ProviderInstanceId,
@@ -371,6 +372,13 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
         render={
           <ComposerControl
             ref={triggerRef}
+            {...settingTarget(
+              "default-model",
+              "providers",
+              "provider-fallback-on-error",
+              "fallback-model",
+              "effort-display",
+            )}
             aria-label={[
               props.triggerAriaLabel ?? props.triggerLabel ?? allModelNames ?? triggerLabel,
               props.triggerDetail,

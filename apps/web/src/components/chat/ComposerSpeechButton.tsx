@@ -1,3 +1,4 @@
+import { settingTarget } from "~/settingTargets";
 import type { VoiceInputState } from "@t3tools/client-runtime/voice-input";
 import { speechModelDownloadPercent } from "@t3tools/shared/speech";
 import { msg, useGT, useMessages } from "gt-react";
@@ -134,6 +135,13 @@ function ComposerSpeechButton(props: SpeechControlsProps) {
           type="button"
           size={props.size === "compact" ? "icon-xs" : "icon-sm"}
           variant="ghost"
+          {...settingTarget(
+            "voice-microphone",
+            "speech-language",
+            "speech-dictionary",
+            "speech-models",
+            "dictation-shortcut-mode",
+          )}
           aria-label={label}
           aria-busy={!idle && !recording ? true : undefined}
           aria-disabled={!idle && !recording ? true : undefined}

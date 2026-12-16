@@ -9,6 +9,10 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from "react";
 
+import { getClientSettings } from "../hooks/useSettings";
+import { outsideWindow } from "../popoutLayout";
+import { showPopout } from "../threadPopoutActions";
+import { threadPopoutsSupported } from "../threadPopoutStore";
 import { isCommandPaletteOpen } from "../commandPaletteBus";
 import { cn } from "../lib/utils";
 import { requestWorkspaceContentFocus } from "../lib/workspaceFocus";
@@ -71,7 +75,7 @@ function resolvePaneLabel(leaf: PaneLeafNode, fallback: string): string {
 
 function startPaneHeaderDrag(
   event: ReactPointerEvent<HTMLElement>,
-  paneId: PaneId,
+  leaf: PaneLeafNode,
   label: string,
   registerCleanup: (cleanup: (() => void) | null) => void,
 ): void {
@@ -80,6 +84,7 @@ function startPaneHeaderDrag(
     return;
   }
 
+  const paneId = leaf.id;
   const pointerId = event.pointerId;
   const startX = event.clientX;
   const startY = event.clientY;
@@ -154,6 +159,15 @@ function startPaneHeaderDrag(
     suppressNextClick();
     const current = getPaneDragState();
     clearPaneDrag();
+    if (
+      leaf.target?.kind === "server" &&
+      threadPopoutsSupported &&
+      getClientSettings().threadPopoutWindowsEnabled &&
+      outsideWindow({ x: upEvent.clientX, y: upEvent.clientY })
+    ) {
+      showPopout({ kind: "thread", threadRef: leaf.target.threadRef }, upEvent);
+      return;
+    }
     if (current?.preview) {
       usePaneStore.getState().dropOnPane({
         source: { kind: "pane", paneId },
@@ -409,7 +423,7 @@ function PaneLeafView({
       ? {
           onHeaderPointerDown: (event: ReactPointerEvent<HTMLElement>) => {
             headerDragCleanupRef.current?.();
-            startPaneHeaderDrag(event, leaf.id, label, (cleanup) => {
+            startPaneHeaderDrag(event, leaf, label, (cleanup) => {
               headerDragCleanupRef.current = cleanup;
             });
           },

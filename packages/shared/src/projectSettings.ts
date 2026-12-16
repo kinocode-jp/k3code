@@ -15,6 +15,8 @@ import {
   resolveTextGenerationSelectionEnabled,
   type ResolvedServerSettings,
   type ServerSettings,
+  type SpendLimitsPatch,
+  type SpendLimitsSettings,
   type ServerProvider,
   type T3ProjectFile,
   type ThreadEnvMode,
@@ -42,6 +44,15 @@ const EMPTY_OVERRIDES: ProjectSettingsOverrides = {};
 const ENVIRONMENT_SOURCES: ProjectSettingSources = Object.fromEntries(
   PROJECT_SCOPED_SERVER_SETTING_KEYS.map((key) => [key, "environment"]),
 ) as Record<ProjectScopedServerSettingKey, ProjectSettingSource>;
+
+// 各上限の null はホストからの継承を表す。現在の実効値をコピーすると、後でホストを変更しても反映されない。
+export function patchProjectSpendLimits(
+  current: SpendLimitsSettings | undefined,
+  patch: SpendLimitsPatch,
+) {
+  const next = { perSessionUsd: null, perDayUsd: null, perMonthUsd: null, ...current, ...patch };
+  return Object.values(next).some((value) => value !== null) ? next : undefined;
+}
 
 export function hasProjectSettingsOverrides(
   settings: Pick<ServerSettings, "projectSettingsOverrides">,

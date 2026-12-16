@@ -1110,7 +1110,7 @@ describe("sidebar thread card layout", () => {
         </div>
       </SidebarProvider>,
     );
-    const working = screen.getByRole("button", { name: "Working 1" });
+    const working = screen.getByRole("button", { name: /^Working\s*1(?: hidden)?$/ });
     if (working.element().getAttribute("aria-expanded") !== "true") await userEvent.click(working);
     for (const state of states) {
       await expect.element(screen.getByText(thread(state).title).first()).toBeVisible();
@@ -1277,7 +1277,7 @@ describe("sidebar thread card layout", () => {
       </SidebarProvider>,
     );
 
-    const workingToggle = screen.getByRole("button", { name: /^Working\s*2$/ });
+    const workingToggle = screen.getByRole("button", { name: /^Working\s*2(?: hidden)?$/ });
     if (workingToggle.element().getAttribute("aria-expanded") !== "true") {
       await userEvent.click(workingToggle);
     }
@@ -1359,6 +1359,12 @@ describe("対応済みの見出しメニュー", () => {
       { id: "auto-settle-settings" },
       { id: "section-colors" },
       { id: "working-section" },
+      {
+        id: "settings-menu",
+        children: expect.arrayContaining([
+          { id: "setting:archive-confirmation", label: expect.any(String), icon: "settings" },
+        ]),
+      },
     ]);
 
     show.mockResolvedValue("archive");

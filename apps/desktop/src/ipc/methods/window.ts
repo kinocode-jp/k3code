@@ -10,6 +10,7 @@ import {
   EditorId,
   PickedThemeFileSchema,
   PickFolderOptionsSchema,
+  PopoutConfiguration,
   PRIMARY_LOCAL_ENVIRONMENT_ID,
   REMOTE_CAPABLE_EDITOR_IDS,
   SystemSettingsPaneSchema,
@@ -626,6 +627,47 @@ export const revealWindow = DesktopIpc.makeIpcMethod({
       return;
     }
     yield* electronWindow.reveal(window.value);
+  }),
+});
+
+export const configurePopout = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.CONFIGURE_POPOUT_CHANNEL,
+  payload: PopoutConfiguration,
+  result: Schema.Void,
+  handler: Effect.fn("desktop.ipc.window.configurePopout")(function* ({
+    name,
+    pinned,
+    bounds,
+    dropPoint,
+  }) {
+    const target = yield* (yield* DesktopWindow.DesktopWindow).threadPopout(name);
+    if (Option.isNone(target)) return;
+    const child = target.value;
+    if (dropPoint) {
+      const area = Electron.screen.getDisplayNearestPoint(dropPoint).workArea;
+      const current = child.getBounds();
+      const width = Math.min(current.width, area.width);
+      const height = Math.min(current.height, area.height);
+      child.setBounds({
+        x: Math.max(
+          area.x,
+          Math.min(dropPoint.x - Math.floor(width / 2), area.x + area.width - width),
+        ),
+        y: Math.max(area.y, Math.min(dropPoint.y - 18, area.y + area.height - height)),
+        width,
+        height,
+      });
+    } else if (bounds) {
+      const displays = Electron.screen.getAllDisplays().map((display) => display.workArea);
+      const restored = DesktopWindow.resolveInitialMainWindowBounds(bounds, displays);
+      if (
+        "x" in restored &&
+        bounds.width >= DesktopAppSettings.MIN_MAIN_WINDOW_SIZE.width &&
+        bounds.height >= DesktopAppSettings.MIN_MAIN_WINDOW_SIZE.height
+      )
+        child.setBounds(restored);
+    }
+    child.setAlwaysOnTop(pinned);
   }),
 });
 

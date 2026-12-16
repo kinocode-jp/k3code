@@ -337,6 +337,23 @@ describe("scoped settings writes", () => {
     });
   });
 
+  it("日額だけを変更しても他の支出上限は引き続きホストから継承する", () => {
+    const host = environment("Server", {
+      settings: {
+        spendLimits: { perSessionUsd: 5, perDayUsd: 20, perMonthUsd: 200 },
+        projectSettingsOverrides: {
+          [projectId]: { spendLimits: { perSessionUsd: 7, perDayUsd: null, perMonthUsd: null } },
+        },
+      },
+    });
+    const plan = planScopedSettingsPatch(checkout, [host], { spendLimits: { perDayUsd: 30 } });
+    expect(plan.serverWrites[0]?.patch.projectSettingsOverrides?.[projectId]?.spendLimits).toEqual({
+      perSessionUsd: 7,
+      perDayUsd: 30,
+      perMonthUsd: null,
+    });
+  });
+
   it("keeps each project's other cleanup rules when changing one rule across machines", () => {
     const machine = environment("Laptop", {
       settings: {

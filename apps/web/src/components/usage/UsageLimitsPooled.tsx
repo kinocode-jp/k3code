@@ -28,6 +28,7 @@ import {
   useState,
 } from "react";
 
+import { usageSettingsForHosts } from "~/settingTargets";
 import { ensureLocalApi } from "../../localApi";
 import { useClientSettings, usePrimarySettings } from "../../hooks/useSettings";
 import { cn } from "../../lib/utils";
@@ -430,6 +431,7 @@ function SegmentTriggers({
         render={
           <button
             ref={segmentRef}
+            {...usageSettingsForHosts(account.environments)}
             type="button"
             style={{ gridColumn: index, gridRow: 1, ...paceMark?.gappedTrack }}
             aria-label={segmentLabel}
@@ -544,7 +546,9 @@ function LegendRow({
       handle={popover}
       payload={payload}
       style={{ gridColumn: "1 / -1", gridRow: index + 1 }}
-      render={<Button variant="ghost" size="compact" />}
+      render={
+        <Button variant="ghost" size="compact" {...usageSettingsForHosts(account.environments)} />
+      }
       className="min-w-0 @2xl/pool:hidden"
     >
       <span className="relative inline-flex size-4 shrink-0 items-center justify-center rounded-sm text-3xs leading-none font-semibold text-foreground/80 tabular-nums">

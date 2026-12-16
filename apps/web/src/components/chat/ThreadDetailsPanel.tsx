@@ -183,7 +183,9 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
         if (
           !(target instanceof Element) ||
           !event.currentTarget.contains(target) ||
-          target.closest("input, textarea, [contenteditable], a[href]") ||
+          target.closest(
+            "input, textarea, [contenteditable], a[href], [data-setting-links], [data-setting-menu]",
+          ) ||
           (selection &&
             !selection.isCollapsed &&
             (event.currentTarget.contains(selection.anchorNode) ||
@@ -241,6 +243,7 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
           scripts:
             show.scripts && props.activeProjectScripts ? (
               <ProjectScriptsControl
+                projectId={props.projectId}
                 environmentId={props.environmentId}
                 displayMode="panel"
                 scripts={props.activeProjectScripts}

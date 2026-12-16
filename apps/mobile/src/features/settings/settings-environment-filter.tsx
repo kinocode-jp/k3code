@@ -92,16 +92,25 @@ const SettingsEnvironmentSelectionContext = createContext<SettingsEnvironmentSel
  */
 export function SettingsEnvironmentFilterProvider(props: {
   readonly open: boolean;
+  readonly host?: EnvironmentId | null;
   readonly children: ReactNode;
 }) {
-  const [selectedIds, setSelectedIds] = useState<ReadonlySet<EnvironmentId> | null>(null);
+  const host = props.open ? (props.host ?? null) : null;
+  const [initialHost, setInitialHost] = useState(host);
+  const [selectedIds, setSelectedIds] = useState<ReadonlySet<EnvironmentId> | null>(() =>
+    host ? new Set([host]) : null,
+  );
   const [selectedProjectKey, setSelectedProjectKey] = useState<string | null>(null);
   // Written only by selectProject, so it can keep a key that the close reset below cleared.
   // Its one reader, a project removal that finishes after Settings closed, then clears an
   // already empty selection, which is harmless.
   const currentProjectKey = useRef<string | null>(null);
-  if (!props.open && (selectedIds !== null || selectedProjectKey !== null)) {
-    setSelectedIds(null);
+  if (
+    initialHost !== host ||
+    (!props.open && (selectedIds !== null || selectedProjectKey !== null))
+  ) {
+    setInitialHost(host);
+    setSelectedIds(host ? new Set([host]) : null);
     setSelectedProjectKey(null);
   }
   const selectProject = (projectKey: string | null) => {

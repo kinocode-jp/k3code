@@ -1,3 +1,5 @@
+import { useNavigation } from "@react-navigation/native";
+import { openSettings } from "../settings/settings-navigation";
 import type { VoiceInputErrorCode, VoiceInputState } from "@t3tools/client-runtime/voice-input";
 import { useAtomValue } from "@effect/atom-react";
 import { useGT } from "gt-react-native";
@@ -169,6 +171,8 @@ function VoiceActionButton(props: {
 }) {
   const { scale } = useAndroidControlSizing();
   const gt = useGT();
+  const navigation = useNavigation();
+  const settings = () => openSettings(navigation, "SettingsVoice");
   const loading = props.loading === true;
   const touchIcon = useRef<AppSymbolName | null>(null);
   const iconSize = Math.round((props.size === "large" ? 24 : 20) * scale);
@@ -183,12 +187,15 @@ function VoiceActionButton(props: {
         !props.disabled && "active:opacity-70",
       )}
       accessibilityActions={
-        props.onCancel ? [{ name: "cancel", label: gt`Cancel dictation` }] : undefined
+        props.onCancel
+          ? [{ name: "cancel", label: gt`Cancel dictation` }]
+          : [{ name: "settings", label: gt`Voice` }]
       }
       onAccessibilityAction={(event) => {
+        if (event.nativeEvent.actionName === "settings" && !props.onCancel) settings();
         if (event.nativeEvent.actionName === "cancel") props.onCancel?.();
       }}
-      onLongPress={props.onCancel}
+      onLongPress={props.onCancel ?? settings}
       disabled={props.disabled && !loading}
       onTouchStart={() => {
         touchIcon.current = props.disabled ? null : props.icon;

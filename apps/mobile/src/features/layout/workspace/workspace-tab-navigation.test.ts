@@ -1,3 +1,6 @@
+import { EnvironmentId } from "@t3tools/contracts";
+import { settingsRowId } from "../../settings/settings-topics";
+import { settingsHostIn, settingsNavigationState } from "../../settings/settings-navigation";
 import { describe, expect, it } from "vite-plus/test";
 import {
   workspaceSelectionsIn,
@@ -22,6 +25,32 @@ const names = (state: { routes: readonly { name: string }[] }) =>
   state.routes.map((route) => route.name);
 
 describe("workspace tab selections", () => {
+  it("対象のホストは設定を閉じるまで、表示項目はタブを切り替えても保持する", () => {
+    const entry = settingsNavigationState(
+      { routes: [home, thread] },
+      "SettingsWorktrees",
+      undefined,
+      undefined,
+      EnvironmentId.make("remote"),
+    );
+    expect(settingsHostIn(entry.routes)).toBe("remote");
+    const next = settingsNavigationState(entry, "SettingsAppearance", { topic: "terminal" });
+    expect(settingsHostIn(next.routes)).toBe("remote");
+    expect(settingsRowId(next.routes.at(-1))).toBe("terminal");
+    const selections = workspaceSelectionsIn(next.routes, {});
+    const reopened = workspaceTabNavigationState(
+      { routes: [home, thread] },
+      "settings",
+      selections,
+      { columns: true, check: available },
+    );
+    expect(reopened.routes.at(-1)).toMatchObject({
+      name: "SettingsAppearance",
+      params: { topic: "terminal" },
+    });
+    expect(settingsHostIn(reopened.routes)).toBeNull();
+    expect(settingsRowId(reopened.routes.at(-1))).toBe("terminal");
+  });
   it("remembers the chat, pull request and Settings page each tab showed", () => {
     const afterThread = workspaceSelectionsIn([home, thread], {});
     const afterPullRequest = workspaceSelectionsIn([home, pullRequest], afterThread);

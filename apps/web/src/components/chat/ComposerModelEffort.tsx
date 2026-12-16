@@ -1,3 +1,4 @@
+import { settingTarget } from "~/settingTargets";
 import {
   buildTraitsTriggerDisplay,
   getDescriptorStringValue,
@@ -334,7 +335,12 @@ function EffortRows(props: { control: ColumnControl; traits: TraitsSelection; lo
   const { descriptor } = control;
   if (control.kind === "boolean") {
     return (
-      <div role="radiogroup" aria-label={descriptor.label} className="flex flex-col gap-0.5">
+      <div
+        role="radiogroup"
+        {...settingTarget("effort-display", "default-model")}
+        aria-label={descriptor.label}
+        className="flex flex-col gap-0.5"
+      >
         {([true, false] as const).map((value) => (
           <ColumnRow
             key={String(value)}
@@ -355,7 +361,12 @@ function EffortRows(props: { control: ColumnControl; traits: TraitsSelection; lo
   // An "Ultrathink:" prefix selects a level the column does not offer.
   const shown = choices.some((option) => option.id === value);
   return (
-    <div role="radiogroup" aria-label={descriptor.label} className="flex flex-col gap-0.5">
+    <div
+      role="radiogroup"
+      {...settingTarget("effort-display", "default-model")}
+      aria-label={descriptor.label}
+      className="flex flex-col gap-0.5"
+    >
       {locked ? (
         <div className="px-2 pb-1.5 text-muted-foreground/80 text-xs">
           {messages(ULTRATHINK_IN_BODY_NOTE)}
@@ -477,6 +488,7 @@ function OptionMenuRow(props: {
         }}
       >
         <MenuRadioGroup
+          {...settingTarget("effort-display", "default-model")}
           aria-label={descriptor.label}
           value={value}
           onValueChange={(next: string) => {
@@ -528,6 +540,7 @@ function OptionSwitchRow(props: {
         size="sm"
         checked={checked}
         onCheckedChange={(next) => traits.changeBoolean(descriptor.id, next)}
+        {...settingTarget("effort-display", "default-model")}
         aria-label={descriptor.label}
         data-effort-row
         tabIndex={props.tabStop ? 0 : -1}
@@ -710,6 +723,7 @@ function PermissionsMenu(props: {
             ref={triggerRef}
             type="button"
             data-composer-permissions-trigger
+            {...settingTarget("default-permissions")}
             aria-label={gt`Permissions: ${{ mode: current.label }}`}
             className="ms-auto flex h-7 cursor-pointer items-center gap-1.5 rounded-md px-2 text-muted-foreground text-xs outline-none hover:bg-foreground/[0.09] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset data-popup-open:bg-foreground/[0.09] data-popup-open:text-foreground"
           />

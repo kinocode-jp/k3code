@@ -1,9 +1,10 @@
+import { listenForSettingTargets } from "~/settingTargets";
 import { useAtomValue } from "@effect/atom-react";
 import { threadKey } from "@t3tools/client-runtime/state/entities";
 import type { KeybindingCommand, ScopedThreadRef } from "@t3tools/contracts";
 import { type NavigateOptions, RouterContextProvider, useRouter } from "@tanstack/react-router";
-import { T } from "gt-react";
-import { type CSSProperties, useEffect, useState } from "react";
+import { T, useGT } from "gt-react";
+import { type CSSProperties, lazy, Suspense, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { ComposerHandleContext } from "../composerHandleContext";
@@ -26,11 +27,17 @@ import {
 } from "../threadRoutes";
 import {
   closeAllThreadPopouts,
+  observePopouts,
+  restorePopouts,
+  threadPopoutsSupported,
+  type ToolPopout,
   closeThreadPopout,
   revealThreadPopout,
   useThreadPopoutStore,
   type ThreadPopout,
 } from "../threadPopoutStore";
+import { useClientSettings, useClientSettingsHydrated } from "../hooks/useSettings";
+import { listenForReturn, PopoutChrome } from "./PopoutChrome";
 import { ConfirmDialogHost } from "./ConfirmDialogHost";
 import { Button } from "./ui/button";
 import { Empty, EmptyContent, EmptyHeader, EmptyTitle } from "./ui/empty";
@@ -97,6 +104,7 @@ function startPopoutWindow(view: Window): () => void {
     moveWorkspaceFocus(direction, undefined, view.document);
   };
   const stops = [
+    listenForSettingTargets(view),
     startWorkspaceFocusIn(view.document),
     registerCommands(commands, { view }),
     // Capture phase, so the key also leaves widgets that swallow keys, such as the terminal.
@@ -157,11 +165,15 @@ function ThreadPopoutWindow({ popout }: { readonly popout: ThreadPopout }) {
             <ConfirmDialogHost />
             <SharedTooltipProvider>
               <ComposerHandleContext value={null}>
-                <ChatView
-                  environmentId={threadRef.environmentId}
-                  threadId={threadRef.threadId}
-                  routeKind="server"
-                />
+                <PopoutChrome popout={popout} title={shell?.title ?? ""}>
+                  <ChatView
+                    key={popout.key}
+                    reserveTitleBarControlInset={false}
+                    environmentId={threadRef.environmentId}
+                    threadId={threadRef.threadId}
+                    routeKind="server"
+                  />
+                </PopoutChrome>
               </ComposerHandleContext>
             </SharedTooltipProvider>
           </PortalContainerContext>
@@ -172,12 +184,87 @@ function ThreadPopoutWindow({ popout }: { readonly popout: ThreadPopout }) {
   );
 }
 
-/** Draws each popped-out thread into its window. */
+const PopoutTools = lazy(() => import("./PopoutTools"));
+function ToolWindow({ popout }: { popout: ToolPopout }) {
+  const gt = useGT();
+  const { destination } = popout;
+  const shell = useQuietThreadShell(destination.kind === "panel" ? destination.threadRef : null);
+  const title =
+    destination.kind === "activity"
+      ? gt`Agent activity`
+      : destination.kind === "attention"
+        ? gt`Needs attention`
+        : destination.kind === "resources"
+          ? gt`Resource management`
+          : (shell?.title ?? gt`Panel`);
+  const router = useRouter();
+  const [popoutRouter] = useState(() => createPopoutRouter(router));
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- 別窓のキー操作とフォーカスを登録する
+  useEffect(() => startPopoutWindow(popout.window), [popout.window]);
+  return createPortal(
+    <div className="flex h-dvh min-h-0 flex-col bg-background text-foreground">
+      <title>{title}</title>
+      <RouterContextProvider router={popoutRouter}>
+        <OwnerWindowContext value={popout.window}>
+          <PortalContainerContext value={popout.popups}>
+            <ConfirmDialogHost />
+            <SharedTooltipProvider>
+              <PopoutChrome popout={popout} title={title}>
+                <Suspense fallback={null}>
+                  <PopoutTools popout={popout} />
+                </Suspense>
+              </PopoutChrome>
+            </SharedTooltipProvider>
+          </PortalContainerContext>
+        </OwnerWindowContext>
+      </RouterContextProvider>
+    </div>,
+    popout.chat,
+  );
+}
+
+function DesktopPopoutLifecycle() {
+  const hydrated = useClientSettingsHydrated();
+  const enabled = useClientSettings((s) => s.threadPopoutWindowsEnabled);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- OS のウィンドウ移動とドラッグによる復帰を監視
+  useEffect(() => {
+    const stop = observePopouts();
+    const stopDrag = listenForReturn();
+    return () => {
+      stop();
+      stopDrag();
+    };
+  }, []);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- 端末設定が読み込まれてから前回の窓を一度だけ開く
+  useEffect(() => {
+    if (!hydrated || !enabled) return;
+    let stopped = false;
+    queueMicrotask(() => {
+      if (!stopped) void restorePopouts();
+    });
+    return () => {
+      stopped = true;
+    };
+  }, [hydrated, enabled]);
+  return null;
+}
+
 export function ThreadPopoutHost() {
   const popouts = useThreadPopoutStore((state) => state.popouts);
+  const tools = useThreadPopoutStore((state) => state.tools);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- closes the native windows when a route without the app shell, such as /connect, unmounts this host
   useEffect(() => closeAllThreadPopouts, []);
-  return popouts.map((popout) => <ThreadPopoutWindow key={popout.key} popout={popout} />);
+  return (
+    <>
+      {threadPopoutsSupported ? <DesktopPopoutLifecycle /> : null}
+      {popouts.map((popout) => (
+        <ThreadPopoutWindow key={popout.name} popout={popout} />
+      ))}
+      {tools.map((p) => (
+        <ToolWindow key={p.name} popout={p} />
+      ))}
+    </>
+  );
 }
 
 /** What the main window shows for a thread that is open in its own window. */

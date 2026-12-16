@@ -56,6 +56,7 @@ Of note: Most K3 Code contributions will come from K3 Code itself, often control
 The most common defect in this repo is a change that works on the path you tested and is missing everywhere else. Before calling frontend work done, walk this list and say which entries applied:
 
 - **Entry points.** Chat view, Settings, command palette, and keybindings. Fixing one is not fixing the feature.
+- **設定への入口。** 設定を追加・変更するときは、可能な限り対象のボタン・行・パネルから右クリックや長押しで該当項目を直接開けるようにする。対象がない場合や既存操作と競合する場合も、分類と検索からは到達できるようにする。[設定の導線](docs/internals/10_web-ui.md#設定の導線)を参照。
 - **Clients.** Web, desktop (Electron shell/IPC), and mobile (`apps/mobile` React Native). K3 Code does not use or ship `apps/mobile-nitro` (kept only for upstream sync compatibility). Shared logic lives in `packages/client-runtime`.
 - **Providers.** Every provider adapter needs a decision, even if the decision is "not supported here".
 - **Agents.** Capabilities a user triggers should be service methods reachable by MCP tools and scheduled tasks, not inline handler code.

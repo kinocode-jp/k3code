@@ -1,3 +1,4 @@
+import { menuWithSettings } from "~/settingTargets";
 import { ThreadDetailsControl } from "./chat/ThreadDetailsControl";
 import { contextMenuSourceOf } from "../contextMenuSource";
 import { ComposerContextLabel } from "./ComposerContextLabel";
@@ -451,11 +452,13 @@ export function BranchToolbarBranchSelector({
     const items: ContextMenuItem<"copy-branch-name">[] = [
       { id: "copy-branch-name", label: gt`Copy branch name`, icon: "copy" },
     ];
-    void api.contextMenu
-      .show(items, { x: event.clientX, y: event.clientY }, contextMenuSourceOf(event))
-      .then((action) => {
-        if (action === "copy-branch-name") copyBranchName(branchName);
-      });
+    void menuWithSettings(
+      api.contextMenu,
+      ["worktree-branch-naming", "start-from-origin", "git-fetch-interval", "automatic-pull"],
+      environmentId,
+    )(items, { x: event.clientX, y: event.clientY }, contextMenuSourceOf(event)).then((action) => {
+      if (action === "copy-branch-name") copyBranchName(branchName);
+    });
   };
 
   const runBranchAction = (action: () => Promise<void>) => {
@@ -975,6 +978,7 @@ export function BranchToolbarBranchSelector({
               event.stopPropagation();
             }
           }}
+          data-setting-menu=""
           onContextMenu={(event) => handleBranchContextMenu(event, resolvedActiveBranch)}
         >
           <ComboboxTrigger

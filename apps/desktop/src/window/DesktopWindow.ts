@@ -34,6 +34,7 @@ import {
   SNAP_SHOT_EVENT_CHANNEL,
   TRACKPAD_SCROLL_BEGIN_CHANNEL,
   TRACKPAD_SCROLL_END_CHANNEL,
+  POPOUT_BOUNDS_CHANNEL,
   WINDOW_FULLSCREEN_STATE_CHANNEL,
 } from "../ipc/channels.ts";
 import {
@@ -894,11 +895,49 @@ export const make = Effect.gen(function* () {
         void runPromise(electronApp.quit);
       },
     });
+    const syncPopoutThrottling = () => {
+      if (window.isDestroyed()) return;
+      const visible = Array.from(threadPopouts.values()).some(
+        (child) => !child.isDestroyed() && !child.isMinimized() && child.isVisible(),
+      );
+      holdBackgroundThrottlingOff(window.webContents, "thread-popouts", visible);
+    };
     window.webContents.on("did-create-window", (popout, { frameName }) => {
       threadPopouts.set(frameName, popout);
+      let pendingBounds: Fiber.Fiber<void, never> | undefined;
+      const cancelBounds = () => {
+        if (pendingBounds) runFork(Fiber.interrupt(pendingBounds));
+      };
+      const recordBounds = () => {
+        cancelBounds();
+        pendingBounds = runFork(
+          Effect.sleep(MAIN_WINDOW_BOUNDS_PERSIST_DEBOUNCE_MS).pipe(
+            Effect.andThen(
+              Effect.sync(() => {
+                if (
+                  window.isDestroyed() ||
+                  popout.isDestroyed() ||
+                  popout.isMinimized() ||
+                  popout.isFullScreen()
+                )
+                  return;
+                window.webContents.send(POPOUT_BOUNDS_CHANNEL, frameName, popout.getNormalBounds());
+              }),
+            ),
+          ),
+        );
+      };
+      popout.on("resize", recordBounds);
+      popout.on("move", recordBounds);
+      popout.once("closed", cancelBounds);
+      recordBounds();
       // The app runs in this window's page. A covered or minimized page stops its frames,
       // timers and resize observers, which would freeze every pop-out it draws.
-      holdBackgroundThrottlingOff(window.webContents, "thread-popouts", true);
+      popout.on("show", syncPopoutThrottling);
+      popout.on("hide", syncPopoutThrottling);
+      popout.on("minimize", syncPopoutThrottling);
+      popout.on("restore", syncPopoutThrottling);
+      syncPopoutThrottling();
       popout.webContents.setZoomLevel(window.webContents.getZoomLevel());
       if (environment.platform === "darwin") {
         syncMacosWindowButtons(popout);
@@ -932,9 +971,7 @@ export const make = Effect.gen(function* () {
       });
       popout.once("closed", () => {
         threadPopouts.delete(frameName);
-        if (threadPopouts.size === 0 && !window.isDestroyed()) {
-          holdBackgroundThrottlingOff(window.webContents, "thread-popouts", false);
-        }
+        syncPopoutThrottling();
       });
     });
     // A pop-out is empty once the page that draws it reloads, crashes or closes.

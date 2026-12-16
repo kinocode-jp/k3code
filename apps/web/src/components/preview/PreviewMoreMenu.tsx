@@ -1,3 +1,4 @@
+import { settingTarget } from "~/settingTargets";
 import type { DesktopPreviewColorScheme } from "@t3tools/contracts";
 import { msg, T, useGT, useMessages, Var, type Msg } from "gt-react";
 import { Minus, MoreVertical, Plus as PlusIcon, RotateCcw } from "lucide-react";
@@ -62,7 +63,19 @@ const MenuTriggerButton = () => {
       render={
         <MenuTrigger
           render={
-            <Button variant="ghost" size="icon-xs" type="button" aria-label={gt`Preview menu`} />
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              type="button"
+              {...settingTarget(
+                "browser-profiles",
+                "browser-default-appearance",
+                "browser-default-zoom",
+                "browser-auto-show-floating-preview",
+                "agent-browser-access",
+              )}
+              aria-label={gt`Preview menu`}
+            />
           }
         />
       }

@@ -1,3 +1,6 @@
+import { DEFAULT_UNIFIED_SETTINGS, DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
+import { changedSettings } from "./changedSettings";
+import { settingsCategories, settingLocation } from "./settingsCatalog";
 import { describe, expect, it } from "vite-plus/test";
 import { mFallback, type Msg } from "gt-react";
 
@@ -6,12 +9,26 @@ import {
   getSettingsSearchTargetScope,
   isSettingsSearchScopeAvailable,
   searchSettings,
-  settingsNavGroups,
+  settingsForThisPlatform,
   SETTINGS_NAV_LABELS,
   SETTINGS_SECTION_LABELS,
   type SettingsSearchItem,
 } from "./settingsSearch";
 
+it("文章の指示とテンプレート利用をホストごとに独立して判定する", () => {
+  const base = DEFAULT_SERVER_SETTINGS.sourceControlWritingStyle;
+  const changed = (patch: Partial<typeof base>) =>
+    changedSettings(DEFAULT_UNIFIED_SETTINGS, [
+      DEFAULT_SERVER_SETTINGS,
+      { ...DEFAULT_SERVER_SETTINGS, sourceControlWritingStyle: { ...base, ...patch } },
+    ]);
+  expect(changed({ customInstructions: "短めに" })).toEqual(
+    new Set(["source-control-writing-style"]),
+  );
+  expect(changed({ followChangeRequestTemplates: !base.followChangeRequestTemplates })).toEqual(
+    new Set(["follow-change-request-templates"]),
+  );
+});
 const ITEMS: ReadonlyArray<SettingsSearchItem> = [
   {
     id: "word-wrap",
@@ -44,6 +61,24 @@ const ITEMS: ReadonlyArray<SettingsSearchItem> = [
 ];
 
 describe("searchSettings", () => {
+  it("表示できるすべての項目には重複のない分類がある", () => {
+    const ids = settingsCategories.flatMap((c) => c.topics.flatMap((t) => [...t.items]));
+    expect(new Set(ids).size).toBe(ids.length);
+    const items = settingsForThisPlatform(
+      filterAvailableSettingsSearchItems({
+        hasCloudPublicConfig: true,
+        hasEnvironment: true,
+        hasProviderSettingsEnvironment: true,
+        canManageLocalBackend: true,
+        isWslSettingsRowVisible: true,
+        hasThreadAutoSettlement: true,
+        hasMcpGatewayEnvironment: true,
+        hasSecretProvidersEnvironment: true,
+        hasKinocodeAccount: true,
+      }),
+    );
+    expect(items.filter((item) => !settingLocation(item)).map((item) => item.id)).toEqual([]);
+  });
   it("matches titles, sections, and remembered setting details", () => {
     expect(searchSettings("word", ITEMS).map((item) => item.id)).toEqual(["word-wrap"]);
     expect(searchSettings("network", ITEMS).map((item) => item.id)).toEqual(["network-access"]);
@@ -84,7 +119,6 @@ describe("searchSettings", () => {
 
   it("shows the Tools page in nav and search only when an environment has the Labs MCP gateway on", () => {
     for (const enabled of [false, true]) {
-      const navPaths = settingsNavGroups(false, enabled).flatMap((group) => group.paths);
       const searchPaths = searchSettings(
         "mcp",
         filterAvailableSettingsSearchItems({
@@ -97,7 +131,7 @@ describe("searchSettings", () => {
           hasMcpGatewayEnvironment: enabled,
         }),
       ).map((item) => item.to);
-      expect(navPaths.includes("/settings/tools")).toBe(enabled);
+
       expect(searchPaths.includes("/settings/tools")).toBe(enabled);
     }
   });

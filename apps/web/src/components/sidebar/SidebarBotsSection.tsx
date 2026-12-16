@@ -1,3 +1,4 @@
+import { menuWithSettings, threadSettings } from "~/settingTargets";
 import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
@@ -39,7 +40,10 @@ import {
   type ThreadId,
 } from "@t3tools/contracts";
 
-import { useClientSettings } from "~/hooks/useSettings";
+import { outsideWindow } from "~/popoutLayout";
+import { popOutThread, showPopout } from "~/threadPopoutActions";
+import { threadPopoutsSupported } from "~/threadPopoutStore";
+import { getClientSettings, useClientSettings } from "~/hooks/useSettings";
 import { useShownThreadRouteTarget } from "~/hooks/useShownThreadRouteTarget";
 import { useThreadActions } from "~/hooks/useThreadActions";
 import { contextMenuSourceOf } from "~/contextMenuSource";
@@ -200,6 +204,14 @@ function startBotThreadPaneDrag(
     suppressPendingClick(true);
     const current = getPaneDragState();
     clearPaneDrag();
+    if (
+      threadPopoutsSupported &&
+      getClientSettings().threadPopoutWindowsEnabled &&
+      outsideWindow({ x: upEvent.clientX, y: upEvent.clientY })
+    ) {
+      showPopout({ kind: "project", threadRef }, upEvent);
+      return;
+    }
     if (current?.preview) {
       usePaneStore.getState().dropOnPane({
         source: { kind: "target", target: { kind: "server", threadRef } },
@@ -468,8 +480,15 @@ export function SidebarBotsSection({
         if (!api) return;
         setMenuTarget({ kind: "bot", botId: bot.id });
         const clicked = await settlePromise(() =>
-          api.contextMenu.show(
+          menuWithSettings(
+            api.contextMenu,
+            ["bots", "scheduled-tasks", "thread-popout-windows"],
+            environmentId,
+          )(
             [
+              ...(threadPopoutsSupported && getClientSettings().threadPopoutWindowsEnabled
+                ? [{ id: "popout-bot" as const, label: gt`Open bot in new window` }]
+                : []),
               ...(!isMobile
                 ? [
                     { id: "split-right" as const, label: gt`Open in split right` },
@@ -504,6 +523,9 @@ export function SidebarBotsSection({
         setMenuTarget(null);
         if (clicked._tag === "Failure") return;
         switch (clicked.value) {
+          case "popout-bot":
+            popOutThread(homeThreadRef, true);
+            break;
           case "split-right":
             openBotThreadInSplit(homeThreadRef, "horizontal");
             break;
@@ -577,7 +599,7 @@ export function SidebarBotsSection({
           if (!api) return;
           setMenuTarget({ kind: "thread", threadId: thread.id });
           const clicked = await settlePromise(() =>
-            api.contextMenu.show(
+            menuWithSettings(api.contextMenu, threadSettings, environmentId)(
               [
                 ...(!isMobile
                   ? [
@@ -633,6 +655,7 @@ export function SidebarBotsSection({
             "group/bot-thread relative flex items-center rounded-md hover:bg-sidebar-row-hover",
             isThreadActive && "bg-sidebar-row-active",
           )}
+          data-setting-menu=""
           onContextMenu={(event) => {
             event.preventDefault();
             openThreadMenu({ x: event.clientX, y: event.clientY }, contextMenuSourceOf(event));
@@ -704,6 +727,7 @@ export function SidebarBotsSection({
                 ))) &&
               "bg-sidebar-row-active",
           )}
+          data-setting-menu=""
           onContextMenu={(event) => {
             event.preventDefault();
             openBotMenu({ x: event.clientX, y: event.clientY }, contextMenuSourceOf(event));
