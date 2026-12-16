@@ -603,12 +603,21 @@ function ToastWindowPortal({
   );
 }
 
-function Toasts({ position }: { position: ToastPosition }) {
-  const { toasts } = Toast.useToastManager<ThreadToastData>();
-  // Toasts show in the window the user is working in, for the thread that window shows.
+function useToastWindow() {
   const workingPopout = useWorkingThreadPopout();
   const routeThreadRef = useActiveThreadRefFromRoute();
-  const activeThreadRef = workingPopout?.threadRef ?? routeThreadRef;
+  const destination = workingPopout?.placement.destination;
+  const activeThreadRef = destination
+    ? "threadRef" in destination
+      ? destination.threadRef
+      : null
+    : routeThreadRef;
+  return { container: workingPopout?.popups, activeThreadRef };
+}
+
+function Toasts({ position }: { position: ToastPosition }) {
+  const { toasts } = Toast.useToastManager<ThreadToastData>();
+  const { container, activeThreadRef } = useToastWindow();
   const gt = useGT();
   const isTop = position.startsWith("top");
   const visibleToasts = toasts.filter((toast) =>
@@ -627,7 +636,7 @@ function Toasts({ position }: { position: ToastPosition }) {
   }, [toasts]);
 
   return (
-    <ToastWindowPortal data-slot="toast-portal" container={workingPopout?.popups}>
+    <ToastWindowPortal data-slot="toast-portal" container={container}>
       <Toast.Viewport
         aria-label={gt({ context: "screen reader name of the toast area" })`Notifications`}
         className={cn(
@@ -769,13 +778,11 @@ function AnchoredToastProvider({ children, ...props }: Toast.Provider.Props) {
 
 function AnchoredToasts() {
   const { toasts } = Toast.useToastManager<ThreadToastData>();
-  const workingPopout = useWorkingThreadPopout();
-  const routeThreadRef = useActiveThreadRefFromRoute();
-  const activeThreadRef = workingPopout?.threadRef ?? routeThreadRef;
+  const { container, activeThreadRef } = useToastWindow();
   const gt = useGT();
 
   return (
-    <ToastWindowPortal data-slot="toast-portal-anchored" container={workingPopout?.popups}>
+    <ToastWindowPortal data-slot="toast-portal-anchored" container={container}>
       <Toast.Viewport
         aria-label={undefined}
         className="outline-none"
@@ -790,10 +797,7 @@ function AnchoredToasts() {
             const bodyDescriptor = deriveToastBodyDescriptor(toast);
             const { stackedActionLayout, inlineContentEndPad } = bodyDescriptor;
 
-            if (
-              positionerProps?.anchor?.ownerDocument !==
-              (workingPopout?.window.document ?? document)
-            ) {
+            if (positionerProps?.anchor?.ownerDocument !== (container?.ownerDocument ?? document)) {
               return null;
             }
 
