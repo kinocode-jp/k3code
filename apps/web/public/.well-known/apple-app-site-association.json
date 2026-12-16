@@ -3,9 +3,9 @@
     "details": [
       {
         "appIDs": [
-          "ARK85ZXQ4Z.jp.kinocode.k3code",
-          "ARK85ZXQ4Z.jp.kinocode.k3code.preview",
-          "ARK85ZXQ4Z.jp.kinocode.k3code.dev"
+          "D4JL5RA752.jp.kinocode.k3code",
+          "D4JL5RA752.jp.kinocode.k3code.preview",
+          "D4JL5RA752.jp.kinocode.k3code.dev"
         ],
         "components": [{ "/": "/threads/*" }]
       }

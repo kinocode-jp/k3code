@@ -20,7 +20,10 @@ import {
 import { render } from "../../test/render";
 
 vi.mock("~/environments/primary/auth", { spy: true });
-vi.mock("~/components/ThreadRouteView", () => ({ ThreadRouteView: () => null }));
+vi.mock("~/components/ThreadRouteView", () => ({
+  ThreadRouteView: () => null,
+  ThreadPaneContent: () => null,
+}));
 
 vi.mock("../../../../packages/client-runtime/src/connection/driver.ts", async (importOriginal) => {
   const [actual, { fakeDriver }, Layer] = await Promise.all([

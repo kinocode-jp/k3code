@@ -40,6 +40,8 @@ const CLERK_PUBLISHABLE_KEY = "pk_test_Y2xlcmsuZXhhbXBsZS50ZXN0JA==";
 it.each([
   [undefined, "jp.kinocode.k3code"],
   ["production", "jp.kinocode.k3code"],
+  ["preview", "jp.kinocode.k3code.preview"],
+  ["development", "jp.kinocode.k3code.dev"],
 ])("keeps the iOS and Android identifiers for APP_VARIANT=%j", async (value, identifier) => {
   const config = await loadConfig(value);
   expect(config.ios?.bundleIdentifier).toBe(identifier);
