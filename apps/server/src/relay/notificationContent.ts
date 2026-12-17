@@ -17,6 +17,11 @@ export interface ExtractedNotificationContent {
   readonly questionId?: string | undefined;
 }
 
+export function replyableInputId(thread: Pick<AgentAwarenessThread, "pendingRuntimeRequest">) {
+  const request = thread.pendingRuntimeRequest;
+  return request?.kind === "user_input" && !request.userOnly ? request.id : undefined;
+}
+
 const ACTIVE_RUN_STATUSES = new Set(["queued", "preparing", "starting", "running", "waiting"]);
 
 function truncateChars(value: string, maxChars: number): string | undefined {
@@ -126,10 +131,11 @@ export function extractNotificationContent(
   const pendingId = thread.pendingRuntimeRequest?.id;
 
   if (kind === "input") {
+    const inputId = replyableInputId(thread);
+    if (!inputId) return { title };
     const requestItem = projection?.turnItems.findLast(
       (item): item is Extract<OrchestrationV2TurnItem, { readonly type: "user_input_request" }> =>
-        item.type === "user_input_request" &&
-        (pendingId === undefined || item.requestId === pendingId),
+        item.type === "user_input_request" && item.requestId === inputId,
     );
     if (requestItem !== undefined) {
       const formatted = formatQuestionSummary(requestItem);
@@ -140,10 +146,7 @@ export function extractNotificationContent(
         questionId: formatted.questionId,
       };
     }
-    return {
-      title,
-      ...(pendingId === undefined ? {} : { requestId: pendingId }),
-    };
+    return { title, requestId: inputId };
   }
 
   if (kind === "approval") {

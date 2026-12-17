@@ -86,6 +86,24 @@ export class IncomingShareInbox {
     }
   }
 
+  recoverReply(replyId: string, text: string, warning: string) {
+    return this.runExclusive(async () => {
+      const id = `notification-${replyId}`;
+      const drafts = this.drafts ?? (await this.dependencies.loadDrafts());
+      if (drafts.some((draft) => draft.id === id)) return drafts;
+      const draft: IncomingShareDraft = {
+        schemaVersion: 1,
+        id,
+        createdAt: this.dependencies.now(),
+        text,
+        attachments: [],
+        warnings: [warning],
+      };
+      await this.dependencies.writeDraft(draft);
+      return sortAndDedupeIncomingShares([...drafts, draft]);
+    });
+  }
+
   refresh(options: { readonly ingestNative: boolean }): Promise<ReadonlyArray<IncomingShareDraft>> {
     return this.runExclusive(async () => {
       const payloads = options.ingestNative ? this.dependencies.getPayloads() : [];

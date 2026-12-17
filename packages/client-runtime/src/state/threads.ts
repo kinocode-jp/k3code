@@ -227,6 +227,7 @@ function cachedThreadState(value: EnvironmentThreadState): EnvironmentThreadStat
   return {
     ...value,
     data: Option.map(value.data, restoreCachedProjectionVisibility),
+    awaitingResume: value.status === "live",
     status:
       value.status === "deleted" || (value.status === "live" && Option.isSome(value.data))
         ? value.status
@@ -348,7 +349,12 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
     // drafts for, and a superseded scope can lag its successor.
     const owns = resumeCache === undefined || resumeCache.owner === owner;
     if (owns && current.status === "deleted") announceRequests([]);
-    else if (owns && current.status === "live" && Option.isSome(current.data))
+    else if (
+      owns &&
+      current.status === "live" &&
+      !current.awaitingResume &&
+      Option.isSome(current.data)
+    )
       announceRequests(current.data.value.runtimeRequests);
     committed = {
       state: current,
@@ -477,7 +483,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
       status: current.status === "deleted" ? current.status : statusWithoutLiveData(current.data),
     }));
   });
-  const setStreamError = (message: string) =>
+  const setStreamError = (message: string, authorizationDenied = false) =>
     Ref.set(awaitingCompletion, false).pipe(
       Effect.andThen(
         SubscriptionRef.update(state, (current) => ({
@@ -485,6 +491,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
           status:
             current.status === "deleted" ? current.status : statusWithoutLiveData(current.data),
           error: Option.some(message),
+          authorizationDenied,
         })),
       ),
     );
@@ -864,9 +871,9 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
       yield* SubscriptionRef.updateSome(state, (current) =>
         Option.isSome(current.data) &&
         current.status !== "deleted" &&
-        current.status !== "live" &&
+        (current.status !== "live" || current.awaitingResume) &&
         Option.isNone(current.error)
-          ? Option.some({ ...current, status: "live" as const })
+          ? Option.some({ ...current, status: "live" as const, awaitingResume: false })
           : Option.none(),
       );
       return;
@@ -1642,8 +1649,9 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
           yield* Queue.offer(resubscribes, undefined);
         }),
         onExpectedFailure: Effect.fn("EnvironmentThreadState.onExpectedFailure")(function* (cause) {
-          const retryOverHttp = !isAuthorizationFailure(cause) && (yield* failedSocketOnlyOpen);
-          if (!retryOverHttp) yield* setStreamError(formatThreadError(cause));
+          const authorizationDenied = isAuthorizationFailure(cause);
+          const retryOverHttp = !authorizationDenied && (yield* failedSocketOnlyOpen);
+          if (!retryOverHttp) yield* setStreamError(formatThreadError(cause), authorizationDenied);
         }),
         // Thread streams stay open while mounted; any clean EOF on a live session must resubscribe.
         onComplete: Effect.fn("EnvironmentThreadState.onComplete")(function* (completedSession) {

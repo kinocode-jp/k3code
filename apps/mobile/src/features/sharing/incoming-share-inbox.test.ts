@@ -56,6 +56,20 @@ function createHarness(overrides: Partial<IncomingShareInboxDependencies> = {}) 
 }
 
 describe("IncomingShareInbox", () => {
+  it("宛先不明の通知返信をプロジェクト未指定で再起動後も一度だけ開ける", async () => {
+    const { inbox, persisted } = createHarness();
+    const [saved] = await inbox.recoverReply("one", "続けて", "未送信");
+    expect(saved).toMatchObject({ id: "notification-one", text: "続けて", warnings: ["未送信"] });
+    expect(saved?.destination).toBeUndefined();
+    const restarted = createHarness({
+      loadDrafts: async () => [...persisted.values()],
+      writeDraft: async () => {
+        throw new Error("重複保存");
+      },
+    }).inbox;
+    expect(await restarted.refresh({ ingestNative: false })).toEqual([saved]);
+    expect(await restarted.recoverReply("one", "続けて", "未送信")).toEqual([saved]);
+  });
   it("coalesces a replay of an already-persisted native handoff", async () => {
     const buildDraft = vi.fn(async ({ id, createdAt }) => ({
       draft: draft(id, createdAt),

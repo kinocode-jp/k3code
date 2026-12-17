@@ -3,10 +3,11 @@ import * as Notifications from "expo-notifications";
 import { whenRootNavigationReady } from "../../lib/rootNavigation";
 import { consumeAndroidLaunchIntent } from "../../native/androidLaunchIntent";
 import {
-  consumePendingAndroidNotificationReplies,
   setAndroidThreadOnScreen,
-  subscribeAndroidNotificationReplies,
+  subscribeNotificationReplies,
+  usesIosReplyInbox,
 } from "./androidNotifications";
+import { openReplyEnvelope } from "./replyEnvelope";
 import { openK3RelayNotificationData } from "./k3relayNotifications";
 import { foregroundNotificationBehavior } from "./foregroundNotificationBehavior";
 import {
@@ -16,6 +17,8 @@ import {
 } from "./notificationPayload";
 import {
   AGENT_REPLY_ACTION_ID,
+  flushNotificationReplies,
+  observeReplyConnectivity,
   registerAgentNotificationCategories,
   submitAgentNotificationReply,
 } from "./notificationReply";
@@ -44,7 +47,7 @@ export function installAgentNotificationNavigation(navigate: (href: string) => v
       const data = notification.request.content.data as Record<string, unknown> | null;
       if (data && typeof data.k3 === "string" && typeof data.environmentId !== "string") {
         // If the iOS extension could not open the envelope, decrypt in-app so foreground suppression still works.
-        const opened = await openK3RelayNotificationData(data).catch(() => null);
+        const opened = await openReplyEnvelope(data.k3).catch(() => null);
         if (opened?.ok && opened.payload.thread !== undefined) {
           const target = `/threads/${encodeURIComponent(opened.payload.env)}/${encodeURIComponent(opened.payload.thread)}`;
           if (target === deepLinkOnScreen) {
@@ -71,22 +74,36 @@ export function installAgentNotificationNavigation(navigate: (href: string) => v
         : null;
 
     if (inlineText !== null) {
-      const identifier = response.notification.request.identifier;
+      const { request, date } = response.notification;
+      // iOS の永続キューがある場合、Expo の直近の応答から処理済みの返信を再作成しない。
+      if (usesIosReplyInbox) {
+        void flushNotificationReplies();
+        return;
+      }
+      // 同じスレッドへの後続の通知では OS が識別子を再利用することがある。
+      const identifier =
+        request.identifier && Number.isFinite(date)
+          ? `${request.identifier}:${Math.trunc(date * 1000)}`
+          : request.identifier;
       if (identifier && handledResponseIds.has(`reply:${identifier}`)) return;
       if (identifier) handledResponseIds.add(`reply:${identifier}`);
 
       if (data && typeof data.k3 === "string" && typeof data.environmentId !== "string") {
-        void openK3RelayNotificationData(data).then((opened) => {
-          if (opened?.ok && opened.payload.thread !== undefined) {
-            void submitAgentNotificationReply({
-              environmentId: opened.payload.env,
-              threadId: opened.payload.thread,
-              requestId: opened.payload.requestId,
-              questionId: opened.payload.questionId,
-              text: inlineText,
-            });
-          }
-        });
+        void openReplyEnvelope(data.k3)
+          .catch(() => null)
+          .then((opened) => {
+            if (opened?.ok && opened.payload.thread !== undefined) {
+              void submitAgentNotificationReply({
+                ...(identifier ? { replyId: identifier } : {}),
+                environmentId: opened.payload.env,
+                threadId: opened.payload.thread,
+                kind: opened.payload.kind,
+                requestId: opened.payload.requestId,
+                questionId: opened.payload.questionId,
+                text: inlineText,
+              });
+            }
+          });
         return;
       }
 
@@ -94,8 +111,10 @@ export function installAgentNotificationNavigation(navigate: (href: string) => v
       const threadId = typeof data?.threadId === "string" ? data.threadId : null;
       if (environmentId && threadId) {
         void submitAgentNotificationReply({
+          ...(identifier ? { replyId: identifier } : {}),
           environmentId,
           threadId,
+          kind: typeof data?.k3Kind === "string" ? data.k3Kind : undefined,
           requestId: typeof data?.requestId === "string" ? data.requestId : undefined,
           questionId: typeof data?.questionId === "string" ? data.questionId : undefined,
           text: inlineText,
@@ -107,6 +126,7 @@ export function installAgentNotificationNavigation(navigate: (href: string) => v
         const parts = deepLink.split("/");
         if (parts.length === 4 && parts[1] === "threads" && parts[2] && parts[3]) {
           void submitAgentNotificationReply({
+            ...(identifier ? { replyId: identifier } : {}),
             environmentId: decodeURIComponent(parts[2]),
             threadId: decodeURIComponent(parts[3]),
             text: inlineText,
@@ -118,28 +138,26 @@ export function installAgentNotificationNavigation(navigate: (href: string) => v
 
     if (data && typeof data.k3 === "string" && typeof data.environmentId !== "string") {
       // The extension could not open this K3 relay notification; the app opens it instead.
-      void openK3RelayNotificationData(data).then((opened) => {
-        if (opened?.ok && opened.payload.thread !== undefined) {
-          navigate(
-            `/threads/${encodeURIComponent(opened.payload.env)}/${encodeURIComponent(opened.payload.thread)}`,
-          );
-        }
-      });
+      void openK3RelayNotificationData(data)
+        .catch(() => null)
+        .then((opened) => {
+          if (opened?.ok && opened.payload.thread !== undefined) {
+            navigate(
+              `/threads/${encodeURIComponent(opened.payload.env)}/${encodeURIComponent(opened.payload.thread)}`,
+            );
+          }
+        });
       return;
     }
     routeAgentNotificationResponseOnce({ handledResponseIds, response, navigate });
   };
   const subscription = Notifications.addNotificationResponseReceivedListener(handleResponse);
 
-  const flushAndroidReplies = () => {
-    for (const pending of consumePendingAndroidNotificationReplies()) {
-      void submitAgentNotificationReply(pending);
-    }
-  };
-  flushAndroidReplies();
-  const unsubscribeAndroidReplies = subscribeAndroidNotificationReplies((reply) => {
+  const unsubscribeConnectivity = observeReplyConnectivity();
+  const unsubscribeReplies = subscribeNotificationReplies((reply) => {
     void submitAgentNotificationReply(reply);
-  });
+  }, flushNotificationReplies);
+  void flushNotificationReplies();
 
   void consumeLastAgentNotificationResponse({
     getLastResponse: () => Notifications.getLastNotificationResponseAsync(),
@@ -160,7 +178,8 @@ export function installAgentNotificationNavigation(navigate: (href: string) => v
   return () => {
     disposed = true;
     subscription.remove();
-    unsubscribeAndroidReplies();
+    unsubscribeConnectivity();
+    unsubscribeReplies();
     Notifications.setNotificationHandler(null);
   };
 }

@@ -58,7 +58,8 @@ final class NotificationService: UNNotificationServiceExtension {
         content.body = statusLine
       }
       content.threadIdentifier = opened.threadId ?? opened.environmentId
-      if opened.threadId != nil && (opened.kind == "input" || opened.kind == "completed") {
+      if opened.threadId != nil && (opened.kind == "completed" ||
+          (opened.kind == "input" && opened.requestId?.isEmpty == false)) {
         content.categoryIdentifier = "agent_input_reply"
       }
       var userInfo = request.content.userInfo

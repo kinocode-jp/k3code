@@ -78,6 +78,21 @@ afterEach(async () => {
 });
 
 describe("protected storage startup", () => {
+  it("ロック中に起動した送信処理はアプリを開かず、解除後の通知再送で再開する", async () => {
+    mocks.isProtectedDataAvailable.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    ({ runtime } = await import("./runtime"));
+    const { recheckProtectedDataAvailability } = await import("./protectedData");
+    const startup = runtime.runPromise(Effect.succeed("ready"));
+    await mocks.subscribed.promise;
+    expect(mocks.readStorage).not.toHaveBeenCalled();
+    recheckProtectedDataAvailability();
+    expect(await startup).toBe("ready");
+    expect(mocks.appState).toBe("background");
+    expect(mocks.readStorage).toHaveBeenCalledOnce();
+    expect(mocks.listeners.size).toBe(0);
+    recheckProtectedDataAvailability();
+    expect(mocks.isProtectedDataAvailable).toHaveBeenCalledTimes(2);
+  });
   it.each([
     { launch: "background", state: "background", checkRejects: false },
     { launch: "background with a failed native check", state: "background", checkRejects: true },

@@ -17,7 +17,24 @@ public final class T3NativeControlsModule: Module {
   private var finishedFilePreview: String?
 
   public func definition() -> ModuleDefinition {
-    Events("videoPlaybackChange")
+    Function("getPendingNotificationReplies") {
+      T3ReplyInbox.pending() ?? []
+    }
+    AsyncFunction("resolveNotificationReply") { (replyId: String, route: [String: String]) in
+      try T3ReplyInbox.resolve(replyId, route: route)
+    }.runOnQueue(.main)
+    Function("acknowledgeNotificationReply") { (replyId: String) in
+      DispatchQueue.main.async { T3ReplyInbox.acknowledge(replyId) }
+    }
+
+    Events("videoPlaybackChange", "notificationReplyRetry")
+    OnCreate {
+      DispatchQueue.main.async { [weak self] in
+        T3ReplyInbox.retry = { [weak self] in
+          self?.sendEvent("notificationReplyRetry", ["pending": true])
+        }
+      }
+    }
     Constants {
       if #available(iOS 26.0, *) {
         return [

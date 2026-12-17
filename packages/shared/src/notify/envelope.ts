@@ -130,6 +130,10 @@ export class NotifyPayloadError extends Schema.TaggedError<NotifyPayloadError>()
 const hex = (bytes: Uint8Array): string =>
   Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
 
+// 通常のプッシュ通知ではプロバイダーの要求 ID を開示せず、端末上の質問と照合する。
+export const notificationRequestKey = (requestId: string): string =>
+  hex(sha256(new TextEncoder().encode(`notification-request:${requestId}`)));
+
 /** `sha256("k3relay-v1/notify-key-id" ‖ Nk)`, first 8 bytes, in hex: which key a device needs. */
 export const notifyKeyId = (publicKey: Uint8Array): string => {
   if (publicKey.length !== HPKE_KEY_BYTES) throw new HpkeError({ reason: "invalid-key" });

@@ -58,6 +58,30 @@ export class FcmDeliveryError extends Schema.TaggedError<FcmDeliveryError>()("Fc
   }
 }
 
+function replyMetadata(row: Pick<RelayAgentActivityState, "phase" | "replyRequestKey">) {
+  if (row.phase === "waiting_for_approval") return { alert_kind: "approval" };
+  if (row.phase !== "waiting_for_input") return { alert_kind: "message" };
+  return {
+    alert_kind: "input",
+    ...(row.replyRequestKey ? { alert_request_key: row.replyRequestKey } : {}),
+  };
+}
+
+function alertIdentity(
+  row: Pick<
+    RelayAgentActivityState,
+    "environmentId" | "threadId" | "phase" | "updatedAt" | "replyRequestKey"
+  >,
+) {
+  return [
+    row.environmentId,
+    row.threadId,
+    row.phase,
+    row.updatedAt,
+    ...(row.replyRequestKey ? [row.replyRequestKey] : []),
+  ];
+}
+
 export function androidAlertForState(
   state: RelayAgentActivityState,
   preferences: RelayAgentAwarenessPreferences,
@@ -66,7 +90,8 @@ export function androidAlertForState(
   if (!shouldAlertForActivity({ ...state, preferences, nowMs })) return null;
   const notification = notificationForActivity({ ...state, status: statusForPhase(state.phase) });
   return {
-    alert_id: JSON.stringify([state.environmentId, state.threadId, state.phase, state.updatedAt]),
+    alert_id: JSON.stringify(alertIdentity(state)),
+    ...replyMetadata(state),
     alert_group: JSON.stringify([state.environmentId, state.threadId]),
     alert_title: notification.title,
     alert_body: notification.body,
@@ -75,6 +100,7 @@ export function androidAlertForState(
 }
 
 export function androidAlertForAggregate(input: {
+  readonly states?: ReadonlyArray<RelayAgentActivityState>;
   readonly previousAggregate: Pick<RelayAgentActivityAggregateState, "activities">;
   readonly nextAggregate: RelayAgentActivityAggregateState;
   readonly preferences: RelayAgentAwarenessPreferences;
@@ -90,9 +116,20 @@ export function androidAlertForAggregate(input: {
   const alert = alertForActivityRows(activities);
   if (!first || !alert) return null;
   if (activities.length === 1) {
-    const notification = notificationForActivity(first);
+    const detail =
+      first.phase === "waiting_for_input" && first.replyRequestKey
+        ? input.states?.find(
+            (row) =>
+              row.environmentId === first.environmentId &&
+              row.threadId === first.threadId &&
+              row.phase === first.phase &&
+              row.replyRequestKey === first.replyRequestKey,
+          )?.detail
+        : undefined;
+    const notification = notificationForActivity({ ...first, detail });
     return {
-      alert_id: JSON.stringify([first.environmentId, first.threadId, first.phase, first.updatedAt]),
+      alert_id: JSON.stringify(alertIdentity(first)),
+      ...replyMetadata(first),
       alert_group: JSON.stringify([first.environmentId, first.threadId]),
       alert_title: notification.title,
       alert_body: notification.body,
@@ -103,7 +140,7 @@ export function androidAlertForAggregate(input: {
     // Stable group IDs let the native handler deduplicate across jobs, retries, and row orders.
     alert_id: JSON.stringify(
       activities
-        .map((row) => [row.environmentId, row.threadId, row.phase, row.updatedAt])
+        .map(alertIdentity)
         .sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))),
     ),
     alert_title: alert.title,
@@ -266,6 +303,7 @@ const make = Effect.gen(function* () {
             }
           }
           alert = androidAlertForAggregate({
+            states,
             previousAggregate,
             nextAggregate: {
               ...aggregate,

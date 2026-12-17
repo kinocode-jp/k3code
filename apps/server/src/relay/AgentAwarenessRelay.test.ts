@@ -469,6 +469,33 @@ describe("AgentAwarenessRelay", () => {
     }),
   );
 
+  it.effect("入力待ちのまま次の質問に切り替わると再通知し、秘密情報には返信キーを付けない", () =>
+    Effect.gen(function* () {
+      const { relay, currentShell, publications } = yield* makeTestRelay();
+      yield* relay.start();
+      for (const name of ["first", "first", "second", "secret"]) {
+        yield* Ref.set(
+          currentShell,
+          shell({
+            pendingRuntimeRequest: {
+              id: RuntimeRequestId.make(name),
+              kind: "user_input",
+              createdAt: DateTime.makeUnsafe(NOW),
+              ...(name === "secret" ? { userOnly: true } : {}),
+            },
+          }),
+        );
+        yield* relay.publishThread(THREAD_ID);
+      }
+      assert.equal(publications.length, 3);
+      const [a, b, secret] = publications.map((item) => item.state?.replyRequestKey);
+      assert.isString(a);
+      assert.isString(b);
+      assert.notEqual(a, b);
+      assert.isUndefined(secret);
+    }),
+  );
+
   it.effect("publishes the parent as needing input when its subagent raises a secret card", () =>
     Effect.gen(function* () {
       const now = DateTime.makeUnsafe(NOW);

@@ -6,6 +6,12 @@ const NativeControls = requireOptionalNativeModule<{
 }>("T3NativeControls");
 
 let protectedDataAvailable: Promise<void> | undefined;
+let checkPendingStartup: (() => void) | undefined;
+
+// iOS は前面復帰を挟まず、ロック中に開始したプロセスを通知返信で再利用する。
+export function recheckProtectedDataAvailability(): void {
+  checkPendingStartup?.();
+}
 
 export function isProtectedDataAvailableSync(): boolean {
   return Platform.OS !== "ios" || AppState.currentState === "active";
@@ -24,17 +30,21 @@ export function whenProtectedDataAvailable(): Promise<void> {
       if (state === "active") done();
     });
     function done() {
+      checkPendingStartup = undefined;
       subscription.remove();
       resolve();
     }
-    isAvailable?.().then(
-      (available) => {
-        if (available) done();
-      },
-      () => {
-        // A failed check does not establish readiness; activation still can.
-      },
-    );
+    checkPendingStartup = () => {
+      isAvailable?.().then(
+        (available) => {
+          if (available) done();
+        },
+        () => {
+          // A failed check does not establish readiness; activation still can.
+        },
+      );
+    };
+    checkPendingStartup();
   });
   return protectedDataAvailable;
 }

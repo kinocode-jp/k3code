@@ -71,6 +71,97 @@ abstract class AgentNotificationsFixture {
 @Config(sdk = [24, 26, 33, 36], manifest = Config.NONE)
 class AgentNotificationsTest : AgentNotificationsFixture() {
   @Test
+  @Config(sdk = [35])
+  fun inlineReplyStartsServiceAndSurvivesUntilAcknowledged() {
+    val opened = RelayNotify.Opened(
+      id = "alert", kind = "input", environmentId = "env", threadId = "thread",
+      hostLabel = null, requestId = "request", questionId = "question"
+    )
+    RelayNotify.post(context, "k3code-dev", opened)
+    val action = manager.activeNotifications.single().notification.actions.single()
+    assertTrue(action.isAuthenticationRequired)
+    val intent = shadowOf(action.actionIntent).savedIntent
+    val input = checkNotNull(action.remoteInputs)
+    android.app.RemoteInput.addResultsToIntent(input, intent, android.os.Bundle().apply {
+      putCharSequence(AgentNotifications.KEY_NOTIFICATION_REPLY, "  ok  ")
+    })
+    AgentNotificationReplyReceiver().onReceive(context, intent)
+
+    assertEquals(AgentReplyService::class.java.name, shadowOf(context).nextStartedService.component?.className)
+    assertEquals(null, shadowOf(context).nextStartedActivity)
+    val scheduler = context.getSystemService(android.app.job.JobScheduler::class.java)
+    val job = scheduler.allPendingJobs.single { it.service.className == AgentReplyJob::class.java.name }
+    assertTrue(job.isPersisted)
+    assertEquals(android.app.job.JobInfo.NETWORK_TYPE_ANY, job.networkType)
+    val reply = AgentNotifications.pendingReplies(context).single()
+    assertEquals("ok", reply["text"])
+    assertEquals("input", reply["kind"])
+    assertEquals("request", reply["requestId"])
+    assertEquals("question", reply["questionId"])
+    assertEquals(reply, AgentNotifications.pendingReplies(context).single())
+    val id = checkNotNull(reply["replyId"])
+    AgentNotifications.resolveReply(context, id, mapOf("questionId" to "persisted"))
+    assertEquals("persisted", AgentNotifications.pendingReplies(context).single()["questionId"])
+    RelayNotify.post(context, "k3code-dev", opened.copy(kind = "completed"))
+    AgentNotifications.acknowledgeReply(context, id)
+    AgentNotifications.acknowledgeReply(context, id)
+    assertTrue(AgentNotifications.pendingReplies(context).isEmpty())
+    assertEquals(null, scheduler.getPendingJob(job.id))
+    assertEquals("alert".hashCode(), manager.activeNotifications.single().id)
+  }
+
+  @Test
+  @Config(sdk = [35])
+  fun inlineReplyPreservesFcmQuestionAcrossHashedAlerts() {
+    lifecycle.currentState = Lifecycle.State.CREATED
+    val data = update("a".repeat(64), false) + mapOf(
+      "alert_kind" to "input", "alert_request_key" to "fingerprint"
+    )
+    AgentNotifications.receive(context, data)
+    val action = manager.activeNotifications.first { it.notification.actions?.isNotEmpty() == true }
+      .notification.actions.single()
+    val intent = shadowOf(action.actionIntent).savedIntent
+    assertEquals("input", intent.getStringExtra(AgentNotifications.EXTRA_REPLY_KIND))
+    assertEquals("fingerprint", intent.getStringExtra(AgentNotifications.EXTRA_REPLY_KEY))
+    AgentNotifications.receive(context, data + mapOf(
+      "alert_id" to "b".repeat(64), "updated_at" to (System.currentTimeMillis() + 100).toString()
+    ))
+    val inputs = checkNotNull(action.remoteInputs)
+    android.app.RemoteInput.addResultsToIntent(inputs, intent, android.os.Bundle().apply {
+      putCharSequence(AgentNotifications.KEY_NOTIFICATION_REPLY, "ok")
+    })
+    AgentNotificationReplyReceiver().onReceive(context, intent)
+    assertTrue(manager.activeNotifications.any {
+      it.notification.extras.getString(AgentNotifications.EXTRA_ALERT_ID) == "b".repeat(64)
+    })
+  }
+
+  @Test
+  @Config(sdk = [35], qualifiers = "zh-rCN")
+  fun inlineReplyUsesDeviceLanguage() {
+    lifecycle.currentState = Lifecycle.State.CREATED
+    AgentNotifications.receive(context, update("completed", false) + ("alert_kind" to "message"))
+    val action = manager.activeNotifications.single().notification.actions.single()
+    assertEquals("回复", action.title.toString())
+    val intent = shadowOf(action.actionIntent).savedIntent
+    android.app.RemoteInput.addResultsToIntent(checkNotNull(action.remoteInputs), intent, android.os.Bundle().apply {
+      putCharSequence(AgentNotifications.KEY_NOTIFICATION_REPLY, "ok")
+    })
+    AgentNotificationReplyReceiver().onReceive(context, intent)
+    assertEquals("回复等待发送", manager.activeNotifications.single().notification.extras.getString(Notification.EXTRA_TITLE))
+  }
+
+  @Test
+  @Config(sdk = [35])
+  fun approvalAlertOpensThreadWithoutInlineReply() {
+    lifecycle.currentState = Lifecycle.State.CREATED
+    AgentNotifications.receive(context, update("approval", false) + ("alert_kind" to "approval"))
+    val alert = manager.activeNotifications.single().notification
+    assertTrue(alert.actions.isNullOrEmpty())
+    assertTrue(alert.contentIntent != null)
+  }
+
+  @Test
   fun alertHistoryEvictsOnlyTheOldestEntryAfterCapacity() {
     lifecycle.currentState = Lifecycle.State.RESUMED
     for (id in 0..64) AgentNotifications.receive(context, update("alert-$id", false))

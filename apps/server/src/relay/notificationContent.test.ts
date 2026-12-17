@@ -92,6 +92,24 @@ describe("isThreadStillWorkingForNotification", () => {
 });
 
 describe("extractNotificationContent", () => {
+  it("秘密情報のカードと回答先不明の入力待ちに過去の質問を転用しない", () => {
+    const id = RuntimeRequestId.make("secret-card");
+    const projection = baseProjection({
+      turnItems: [{ type: "user_input_request", requestId: id, questions: [] }] as never,
+    });
+    for (const pendingRuntimeRequest of [
+      null,
+      { id, kind: "user_input" as const, createdAt: NOW, userOnly: true },
+    ]) {
+      expect(
+        extractNotificationContent(
+          "input",
+          { title: "ログイン", pendingRuntimeRequest },
+          projection,
+        ),
+      ).toEqual({ title: "ログイン" });
+    }
+  });
   it("extracts thread title and markdown-stripped assistant summary on completion", () => {
     const content = extractNotificationContent(
       "completed",

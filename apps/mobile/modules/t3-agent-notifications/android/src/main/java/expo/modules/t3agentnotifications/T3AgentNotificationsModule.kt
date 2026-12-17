@@ -61,8 +61,16 @@ class T3AgentNotificationsModule : Module() {
       AgentNotifications.setThreadOnScreen(path)
     }
 
-    Function("consumePendingNotificationReplies") {
-      appContext.reactContext?.let { AgentNotifications.consumePendingReplies(it) }
+    AsyncFunction("resolveNotificationReply") { replyId: String, route: Map<String, String> ->
+      AgentNotifications.resolveReply(checkNotNull(appContext.reactContext), replyId, route)
+    }
+
+    Function("acknowledgeNotificationReply") { replyId: String ->
+      appContext.reactContext?.let { AgentNotifications.acknowledgeReply(it, replyId) }
+    }
+
+    Function("getPendingNotificationReplies") {
+      appContext.reactContext?.let { AgentNotifications.pendingReplies(it) }
         ?: emptyList<Map<String, String>>()
     }
 

@@ -20,6 +20,7 @@ import {
   subagentUserWait,
   turnItemCanChangeUserWait,
 } from "@t3tools/shared/agentAwareness";
+import { notificationRequestKey } from "@t3tools/shared/notify";
 import { turnItemUpdateCanEndBackgroundWork } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { makeDrainableWorker } from "@t3tools/shared/DrainableWorker";
 import { withRelayClientTracing } from "@t3tools/shared/relayTracing";
@@ -58,6 +59,7 @@ import * as ProjectService from "../project/ProjectService.ts";
 import { forkParked } from "../serverActivation.ts";
 import {
   extractNotificationContent,
+  replyableInputId,
   isThreadStillWorkingForNotification,
 } from "./notificationContent.ts";
 
@@ -392,11 +394,19 @@ function resolveAgentAwarenessRelayPublishSnapshot(input: {
   const childDrivesWait =
     input.pendingSubagentRequest !== null &&
     state?.phase !== projectThreadAwarenessV2(awarenessInput)?.phase;
+  const requestId =
+    !childDrivesWait && state?.phase === "waiting_for_input"
+      ? replyableInputId(input.thread.value)
+      : undefined;
   return {
     projectId: input.thread.value.projectId,
     state: snoozedCompletion(input.thread.value, state)
       ? null
-      : sanitizeRelayAgentActivityState(state),
+      : sanitizeRelayAgentActivityState(
+          state && requestId
+            ? { ...state, replyRequestKey: notificationRequestKey(requestId) }
+            : state,
+        ),
     subagentWait: childDrivesWait ? input.pendingSubagentRequest : null,
     reason: "snapshot",
   };
@@ -868,7 +878,7 @@ export const make = Effect.gen(function* () {
     }
     if (state !== null && isWaitingPhase(state.phase)) {
       publishedWaitByThread.set(threadId, {
-        identity: waitIdentity(state, snapshot.subagentWait),
+        identity: waitIdentity(baseState ?? state, snapshot.subagentWait),
         updatedAt: state.updatedAt,
       });
     } else {

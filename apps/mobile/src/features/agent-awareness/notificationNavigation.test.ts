@@ -3,6 +3,8 @@ import * as Notifications from "expo-notifications";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { consumeAndroidLaunchIntent } from "../../native/androidLaunchIntent";
+import { flushNotificationReplies, submitAgentNotificationReply } from "./notificationReply";
+import { openK3RelayNotificationData } from "./k3relayNotifications";
 import { installAgentNotificationNavigation } from "./notificationNavigation";
 import { consumeLastAgentNotificationResponse } from "./notificationResponseConsumer";
 
@@ -11,6 +13,7 @@ import {
   routeAgentNotificationResponseOnce,
 } from "./notificationPayload";
 
+const ios = vi.hoisted(() => ({ inbox: false }));
 const readyQueue = vi.hoisted(() => [] as Array<() => void>);
 
 vi.mock("expo-notifications", () => ({
@@ -29,15 +32,19 @@ vi.mock("../../native/androidLaunchIntent", () => ({
   consumeAndroidLaunchIntent: vi.fn(),
 }));
 vi.mock("./androidNotifications", () => ({
+  get usesIosReplyInbox() {
+    return ios.inbox;
+  },
   setAndroidThreadOnScreen: vi.fn(),
-  consumePendingAndroidNotificationReplies: vi.fn(() => []),
-  subscribeAndroidNotificationReplies: vi.fn(() => () => {}),
+  subscribeNotificationReplies: vi.fn(() => () => {}),
 }));
 vi.mock("./k3relayNotifications", () => ({
   openK3RelayNotificationData: vi.fn(() => Promise.resolve(null)),
 }));
 vi.mock("./notificationReply", () => ({
   AGENT_REPLY_ACTION_ID: "reply",
+  flushNotificationReplies: vi.fn(() => Promise.resolve()),
+  observeReplyConnectivity: vi.fn(() => () => {}),
   registerAgentNotificationCategories: vi.fn(() => Promise.resolve()),
   submitAgentNotificationReply: vi.fn(() => Promise.resolve(true)),
 }));
@@ -45,6 +52,7 @@ vi.mock("./notificationReply", () => ({
 function responseWithData(data: Record<string, unknown>, identifier = "notification-1") {
   return {
     notification: {
+      date: 1234.5,
       request: {
         identifier,
         content: {
@@ -133,6 +141,82 @@ describe("routeAgentNotificationResponseOnce", () => {
 });
 
 describe("installAgentNotificationNavigation", () => {
+  it("iOSで保存済みの返信をExpoの応答から再作成しない", () => {
+    ios.inbox = true;
+    const dispose = installAgentNotificationNavigation(vi.fn());
+    try {
+      vi.mocked(submitAgentNotificationReply).mockClear();
+      vi.mocked(flushNotificationReplies).mockClear();
+      vi.mocked(Notifications.addNotificationResponseReceivedListener).mock.calls.at(-1)![0]({
+        ...responseWithData({ environmentId: "host", threadId: "thread", k3Kind: "completed" }),
+        actionIdentifier: "reply",
+        userText: "続けて",
+      } as NotificationResponse);
+      expect(flushNotificationReplies).toHaveBeenCalledOnce();
+      expect(submitAgentNotificationReply).not.toHaveBeenCalled();
+    } finally {
+      ios.inbox = false;
+      dispose();
+    }
+  });
+  it.each([false, true])(
+    "iOS通知の返信を画面遷移せず一度だけ送る（暗号化 %s）",
+    async (encrypted) => {
+      const payload = {
+        env: "host",
+        thread: "thread",
+        requestId: "request",
+        questionId: "question",
+      };
+      const response = {
+        ...responseWithData(
+          encrypted
+            ? { k3: "envelope" }
+            : {
+                k3Kind: "input",
+                environmentId: payload.env,
+                threadId: payload.thread,
+                requestId: payload.requestId,
+                questionId: payload.questionId,
+              },
+        ),
+        actionIdentifier: "reply",
+        userText: " 続けて ",
+      } as NotificationResponse;
+      vi.mocked(Notifications.getLastNotificationResponseAsync).mockResolvedValueOnce(response);
+      vi.mocked(Notifications.clearLastNotificationResponseAsync).mockResolvedValueOnce();
+      if (encrypted) {
+        vi.mocked(openK3RelayNotificationData).mockResolvedValueOnce({
+          ok: true,
+          payload: { ...payload, kind: "input", v: 1 },
+        } as Awaited<ReturnType<typeof openK3RelayNotificationData>>);
+      }
+      const submit = vi.mocked(submitAgentNotificationReply);
+      submit.mockClear();
+      const navigate = vi.fn();
+      const dispose = installAgentNotificationNavigation(navigate);
+      try {
+        vi.mocked(Notifications.addNotificationResponseReceivedListener).mock.calls.at(-1)![0](
+          response,
+        );
+        await Promise.resolve();
+        await Promise.resolve();
+        expect(submit).toHaveBeenCalledExactlyOnceWith({
+          environmentId: "host",
+          threadId: "thread",
+          requestId: "request",
+          questionId: "question",
+          kind: "input",
+          replyId: "notification-1:1234500",
+          text: "続けて",
+        });
+        expect(navigate).not.toHaveBeenCalled();
+      } finally {
+        dispose();
+      }
+    },
+  );
+
   const flushReady = () => {
     for (const callback of readyQueue.splice(0)) callback();
   };

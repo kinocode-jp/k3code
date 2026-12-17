@@ -6,6 +6,7 @@
 export { HpkeError, hpkeGenerateKeyPair, hpkePublicKey } from "./hpke.ts";
 export {
   NOTIFY_ACTIVITY_MAX_ROWS,
+  NOTIFY_MAX_AGE_MS,
   NOTIFY_TEXT_MAX_CHARS,
   NOTIFY_TITLE_MAX_CHARS,
   type NotifyActivity,
@@ -19,6 +20,7 @@ export {
   type NotifyReplayGuard,
   makeNotifyReplayGuard,
   newNotifyId,
+  notificationRequestKey,
   notifyEnvelopeKeyId,
   notifyKeyId,
   openNotification,

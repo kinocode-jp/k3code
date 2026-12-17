@@ -41,6 +41,7 @@ function aggregateRowForState(state: RelayAgentActivityState) {
     modelTitle: state.modelTitle,
     phase: state.phase,
     status: statusForPhase(state.phase),
+    ...(state.replyRequestKey ? { replyRequestKey: state.replyRequestKey } : {}),
     updatedAt: state.updatedAt,
     deepLink: state.deepLink,
   };

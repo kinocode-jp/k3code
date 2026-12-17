@@ -349,6 +349,65 @@ describe("Android delivery routing", () => {
     },
   );
 
+  it("通常通知と単一スレッドの集約通知で承認待ちに通常返信を許可しない", () => {
+    const approval = { ...state, phase: "waiting_for_approval" as const };
+    const single = FcmDeliveries.androidAlertForState(approval, preferences, 0);
+    const aggregate = FcmDeliveries.androidAlertForAggregate({
+      previousAggregate: { activities: [] },
+      nextAggregate: aggregateFor([approval]),
+      preferences,
+      nowMs: 0,
+    });
+    for (const alert of [single, aggregate]) {
+      expect(alert).toMatchObject({ alert_kind: "approval", alert_path: state.deepLink });
+      expect(alert).not.toHaveProperty("alert_request_key");
+    }
+  });
+
+  it("状態や時刻が同じでも新しい質問を一度通知し、一致した質問の本文だけを表示する", () => {
+    const first = {
+      ...state,
+      phase: "waiting_for_input" as const,
+      replyRequestKey: "a".repeat(64),
+      detail: "前の質問",
+    };
+    const second = { ...first, replyRequestKey: "b".repeat(64), detail: "次の質問" };
+    const alert = (
+      previous: typeof first,
+      next: typeof first,
+      states: ReadonlyArray<typeof first>,
+    ) =>
+      FcmDeliveries.androidAlertForAggregate({
+        previousAggregate: aggregateFor([previous]),
+        nextAggregate: aggregateFor([next]),
+        states,
+        preferences,
+        nowMs: 0,
+      });
+    expect(alert(first, first, [first])).toBeNull();
+    const next = alert(first, second, [first, second]);
+    expect(next).toMatchObject({
+      alert_request_key: second.replyRequestKey,
+      alert_body: "Input: 次の質問",
+    });
+    expect(next?.alert_id).not.toEqual(alert(second, first, [first])?.alert_id);
+    expect(alert(first, second, [first])?.alert_body).toBe("Input: Project");
+  });
+
+  it.effect("ハッシュ化された通知IDとは別に質問の照合キーを配送する", () => {
+    const h = harness();
+    h.current.state = { ...state, phase: "waiting_for_input", replyRequestKey: "a".repeat(64) };
+    return Effect.gen(function* () {
+      const delivery = yield* FcmDeliveries.FcmDeliveries;
+      yield* delivery.process({ ...h.job, state: h.current.state });
+      expect(h.sent[0]?.data).toMatchObject({
+        alert_kind: "input",
+        alert_request_key: "a".repeat(64),
+        alert_id: expect.stringMatching(/^[a-f0-9]{64}$/),
+      });
+    }).pipe(Effect.provide(h.layer));
+  });
+
   it.effect("keeps completion alerts working with ongoing activity disabled", () => {
     const h = harness();
     h.current.state = { ...state, phase: "completed" };

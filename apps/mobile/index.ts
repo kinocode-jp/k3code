@@ -9,7 +9,15 @@ import "./src/features/files/text-decoder-polyfill";
 import { waitForEarlyStartup } from "./src/startup";
 import { registerRootComponent } from "expo";
 import { createElement, useEffect, useState, type ComponentType } from "react";
-import { LogBox } from "react-native";
+import { AppRegistry, AppState, LogBox, Platform } from "react-native";
+
+if (Platform.OS === "android") {
+  AppRegistry.registerHeadlessTask("K3NotificationReply", () => async () => {
+    const { flushNotificationReplies } =
+      require("./src/features/agent-awareness/notificationReply") as typeof import("./src/features/agent-awareness/notificationReply");
+    await flushNotificationReplies();
+  });
+}
 
 if (process.env.EXPO_PUBLIC_SHOWCASE === "1") {
   LogBox.ignoreAllLogs();
@@ -33,7 +41,10 @@ function startAppLoad(): Promise<ComponentType> {
   return loadAppPromise;
 }
 
-void startAppLoad();
+// Android の通知返信だけで起動した場合、画面の初期化は LaunchRoot が開くまで待つ。
+if (Platform.OS !== "android" || AppState.currentState === "active") {
+  void startAppLoad();
+}
 
 function LaunchRoot() {
   const [App, setApp] = useState<ComponentType | null>(() => loadedApp);

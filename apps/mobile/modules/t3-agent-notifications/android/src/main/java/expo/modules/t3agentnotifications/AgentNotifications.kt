@@ -19,6 +19,7 @@ import androidx.lifecycle.ProcessLifecycleOwner
 import com.google.firebase.messaging.RemoteMessage
 import expo.modules.notifications.service.ExpoFirebaseMessagingService
 import java.security.MessageDigest
+import java.util.UUID
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -64,6 +65,8 @@ class AgentNotificationReplyReceiver : BroadcastReceiver() {
     val threadId = intent.getStringExtra(AgentNotifications.EXTRA_REPLY_THREAD) ?: return
     val requestId = intent.getStringExtra(AgentNotifications.EXTRA_REPLY_REQUEST_ID)
     val questionId = intent.getStringExtra(AgentNotifications.EXTRA_REPLY_QUESTION_ID)
+    val kind = intent.getStringExtra(AgentNotifications.EXTRA_REPLY_KIND)
+    val requestKey = intent.getStringExtra(AgentNotifications.EXTRA_REPLY_KEY)
     val tag = intent.getStringExtra(AgentNotifications.EXTRA_REPLY_NOTIFICATION_TAG)
     val id = intent.getIntExtra(AgentNotifications.EXTRA_REPLY_NOTIFICATION_ID, 0)
     AgentNotifications.recordInlineReply(
@@ -72,6 +75,9 @@ class AgentNotificationReplyReceiver : BroadcastReceiver() {
       threadId = threadId,
       requestId = requestId,
       questionId = questionId,
+      kind = kind,
+      requestKey = requestKey,
+      alertId = intent.getStringExtra(AgentNotifications.EXTRA_ALERT_ID),
       text = replyText,
       notificationTag = tag,
       notificationId = id
@@ -100,6 +106,9 @@ object AgentNotifications {
   internal const val RELAY_LIFETIME_MS = 15 * 60 * 1000L
   internal const val RELAY_ACTIVITY_TAG = "k3relay-activity"
   internal const val EXTRA_RELAY_ENVIRONMENT = "k3relayEnvironment"
+  internal const val EXTRA_ALERT_ID = "k3_reply_alert_id"
+  internal const val EXTRA_REPLY_KEY = "k3_reply_request_key"
+  internal const val EXTRA_REPLY_KIND = "k3_reply_kind"
   internal const val KEY_NOTIFICATION_REPLY = "k3_reply_text"
   internal const val EXTRA_REPLY_ENV = "k3_reply_env"
   internal const val EXTRA_REPLY_THREAD = "k3_reply_thread"
@@ -178,15 +187,26 @@ object AgentNotifications {
     requestId: String?,
     questionId: String?,
     notificationTag: String,
-    notificationId: Int
+    notificationId: Int,
+    kind: String? = null,
+    requestKey: String? = null,
+    alertId: String? = null
   ): NotificationCompat.Action {
-    val replyLabel = if (java.util.Locale.getDefault().language == "ja") "返信" else "Reply"
+    val replyLabel = RelayActivityText.current().reply
     val remoteInput = RemoteInput.Builder(KEY_NOTIFICATION_REPLY)
       .setLabel(replyLabel)
       .build()
     val intent = Intent(context, AgentNotificationReplyReceiver::class.java).apply {
+      // 同じスレッドの通知を差し替えても、入力中の返信先を後続の質問に変更しない。
+      data = Uri.Builder().scheme("k3-reply").authority("local")
+        .appendPath(environmentId).appendPath(threadId)
+        .appendPath(requestId.orEmpty()).appendPath(questionId.orEmpty())
+        .appendPath(kind.orEmpty()).appendPath(requestKey.orEmpty()).appendPath(alertId.orEmpty()).build()
+      if (alertId != null) putExtra(EXTRA_ALERT_ID, alertId)
+      if (requestKey != null) putExtra(EXTRA_REPLY_KEY, requestKey)
       putExtra(EXTRA_REPLY_ENV, environmentId)
       putExtra(EXTRA_REPLY_THREAD, threadId)
+      if (kind != null) putExtra(EXTRA_REPLY_KIND, kind)
       if (requestId != null) putExtra(EXTRA_REPLY_REQUEST_ID, requestId)
       if (questionId != null) putExtra(EXTRA_REPLY_QUESTION_ID, questionId)
       putExtra(EXTRA_REPLY_NOTIFICATION_TAG, notificationTag)
@@ -205,6 +225,7 @@ object AgentNotifications {
     )
     return NotificationCompat.Action.Builder(0, replyLabel, pendingIntent)
       .addRemoteInput(remoteInput)
+      .setAuthenticationRequired(true)
       .setAllowGeneratedReplies(true)
       .build()
   }
@@ -218,60 +239,57 @@ object AgentNotifications {
     questionId: String?,
     text: String,
     notificationTag: String?,
-    notificationId: Int
+    notificationId: Int,
+    kind: String? = null,
+    requestKey: String? = null,
+    alertId: String? = null
   ) {
-    val payload = buildMap {
-      put("environmentId", environmentId)
-      put("threadId", threadId)
-      put("text", text)
-      if (!requestId.isNullOrBlank()) put("requestId", requestId)
-      if (!questionId.isNullOrBlank()) put("questionId", questionId)
-    }
-    val listener = replyListener
-    if (listener != null) {
-      if (notificationTag != null) {
-        manager(context).cancel(notificationTag, notificationId)
-      }
-      listener(payload)
-      return
-    }
-    val prefs = context.getSharedPreferences(REPLY_STORE, Context.MODE_PRIVATE)
-    val existing = try {
-      JSONArray(prefs.getString("queue", "[]") ?: "[]")
-    } catch (_: Exception) {
-      JSONArray()
-    }
+    val replyId = UUID.randomUUID().toString()
     val item = JSONObject().apply {
+      put("replyId", replyId)
+      if (kind != null) put("kind", kind)
+      if (requestKey != null) put("requestKey", requestKey)
       put("environmentId", environmentId)
       put("threadId", threadId)
       put("text", text)
       if (!requestId.isNullOrBlank()) put("requestId", requestId)
       if (!questionId.isNullOrBlank()) put("questionId", questionId)
-      if (!notificationTag.isNullOrBlank()) {
-        put("notificationTag", notificationTag)
-        put("notificationId", notificationId)
+    }
+    val queue = readReplies(context)
+    queue.put(item)
+    saveReplies(context, queue)
+    AgentReplyJob.schedule(context)
+
+    // 元の通知と別のタグにし、送信完了時に次のターンの新着通知を消さない。
+    if (notificationTag != null) {
+      try {
+        val current = manager(context).activeNotifications.firstOrNull {
+          it.tag == notificationTag && it.id == notificationId
+        }
+        if (current != null && current.notification.extras.getString(EXTRA_ALERT_ID) == alertId) {
+          manager(context).cancel(notificationTag, notificationId)
+        }
+        showQueuedReplyNotification(context, environmentId, threadId, replyId)
+      } catch (_: SecurityException) {
+        // 通知権限が外れても送信は続ける。
       }
     }
-    existing.put(item)
-    val trimmed = JSONArray()
-    val start = (existing.length() - 20).coerceAtLeast(0)
-    for (i in start until existing.length()) trimmed.put(existing.get(i))
-    prefs.edit().putString("queue", trimmed.toString()).apply()
-
-    // While the JS runtime is stopped in the background, replace the notification silently
-    // so the user knows the reply is queued and can tap once to open and flush it.
-    if (notificationTag != null) {
-      showQueuedReplyNotification(context, environmentId, threadId, text, notificationTag, notificationId)
+    try {
+      if (context.startService(Intent(context, AgentReplyService::class.java)) != null) {
+        com.facebook.react.HeadlessJsTaskService.acquireWakeLockNow(context)
+        return
+      }
+    } catch (_: IllegalStateException) {
+      // OS がサービスを許可しなかった場合も、起動中の JS または次の復帰で再試行する。
     }
+    replyListener?.invoke(replyMap(item))
   }
 
   private fun showQueuedReplyNotification(
     context: Context,
     environmentId: String,
     threadId: String,
-    text: String,
-    notificationTag: String,
-    notificationId: Int
+    replyId: String
   ) {
     val scheme = context.getSharedPreferences(STORE, Context.MODE_PRIVATE)
       .getString("scheme", null)
@@ -279,58 +297,83 @@ object AgentNotifications {
         .getString("scheme", "k3code")
       ?: "k3code"
     val path = "/threads/${Uri.encode(environmentId)}/${Uri.encode(threadId)}"
-    val isJa = java.util.Locale.getDefault().language == "ja"
-    val pendingTitle = if (isJa) "返信を送信待ち" else "Reply queued"
-    val pendingBody = if (isJa) {
-      "タップしてアプリを開くと送信されます: $text"
-    } else {
-      "Tap to open and send: $text"
-    }
     val pendingNotification = base(context, ALERT_CHANNEL)
-      .setContentTitle(pendingTitle)
-      .setContentText(pendingBody)
+      .setContentTitle(RelayActivityText.current().replyQueued)
       .setSilent(true)
       .setAutoCancel(true)
-      .setContentIntent(
-        contentIntent(context, scheme, path, "$notificationTag:$notificationId".hashCode()),
-      )
+      .setContentIntent(contentIntent(context, scheme, path, replyId.hashCode()))
       .build()
-    manager(context).notify(notificationTag, notificationId, pendingNotification)
+    manager(context).notify(replyId, 0, pendingNotification)
+  }
+
+  private fun saveReplies(context: Context, queue: JSONArray) {
+    context.getSharedPreferences(REPLY_STORE, Context.MODE_PRIVATE)
+      .edit().putString("queue", queue.toString()).apply()
+  }
+
+  private fun readReplies(context: Context): JSONArray {
+    val raw = context.getSharedPreferences(REPLY_STORE, Context.MODE_PRIVATE).getString("queue", null)
+    val queue = try {
+      JSONArray(raw ?: "[]")
+    } catch (_: org.json.JSONException) {
+      return JSONArray()
+    }
+    var migrated = false
+    for (i in 0 until queue.length()) {
+      val item = queue.optJSONObject(i) ?: continue
+      if (item.optString("replyId").isEmpty()) {
+        item.put("replyId", UUID.randomUUID().toString())
+        migrated = true
+      }
+    }
+    if (migrated) saveReplies(context, queue)
+    return queue
+  }
+
+  private fun replyMap(item: JSONObject): Map<String, String> = buildMap {
+    for (key in listOf("replyId", "environmentId", "threadId", "text", "requestId", "questionId", "kind", "requestKey")) {
+      item.optString(key).takeIf { it.isNotEmpty() }?.let { put(key, it) }
+    }
   }
 
   @Synchronized
-  fun consumePendingReplies(context: Context): List<Map<String, String>> {
-    val prefs = context.getSharedPreferences(REPLY_STORE, Context.MODE_PRIVATE)
-    val raw = prefs.getString("queue", null) ?: return emptyList()
-    prefs.edit().remove("queue").apply()
-    val array = try {
-      JSONArray(raw)
-    } catch (_: Exception) {
-      return emptyList()
+  fun pendingReplies(context: Context): List<Map<String, String>> {
+    val queue = readReplies(context)
+    return (0 until queue.length()).mapNotNull { queue.optJSONObject(it)?.let(::replyMap) }
+  }
+
+  @Synchronized
+  fun resolveReply(context: Context, replyId: String, route: Map<String, String>) {
+    val queue = readReplies(context)
+    for (i in 0 until queue.length()) {
+      val item = queue.optJSONObject(i) ?: continue
+      if (item.optString("replyId") != replyId) continue
+      for (key in listOf("requestId", "questionId")) route[key]?.let { item.put(key, it) }
+      check(context.getSharedPreferences(REPLY_STORE, Context.MODE_PRIVATE)
+        .edit().putString("queue", queue.toString()).commit())
+      return
     }
-    val out = mutableListOf<Map<String, String>>()
-    val notificationManager = manager(context)
-    for (i in 0 until array.length()) {
-      val obj = array.optJSONObject(i) ?: continue
-      val env = obj.optString("environmentId")
-      val thread = obj.optString("threadId")
-      val text = obj.optString("text")
-      val tag = obj.optString("notificationTag")
+  }
+
+  @Synchronized
+  fun acknowledgeReply(context: Context, replyId: String) {
+    val queue = readReplies(context)
+    for (i in 0 until queue.length()) {
+      val item = queue.optJSONObject(i) ?: continue
+      if (item.optString("replyId") != replyId) continue
+      queue.remove(i)
+      saveReplies(context, queue)
+      if (queue.length() == 0) AgentReplyJob.cancel(context)
+      manager(context).cancel(replyId, 0)
+      // 旧版で送信待ちになった通知だけ、元のタグで消す。
+      val tag = item.optString("notificationTag")
       if (tag.isNotEmpty()) {
-        notificationManager.cancel(tag, obj.optInt("notificationId", 0))
+        val oldId = item.optInt("notificationId")
+        val pending = manager(context).activeNotifications.firstOrNull { it.tag == tag && it.id == oldId }
+        if (pending?.notification?.actions.isNullOrEmpty()) manager(context).cancel(tag, oldId)
       }
-      if (env.isEmpty() || thread.isEmpty() || text.isEmpty()) continue
-      out.add(
-        buildMap {
-          put("environmentId", env)
-          put("threadId", thread)
-          put("text", text)
-          obj.optString("requestId").takeIf { it.isNotEmpty() }?.let { put("requestId", it) }
-          obj.optString("questionId").takeIf { it.isNotEmpty() }?.let { put("questionId", it) }
-        }
-      )
+      return
     }
-    return out
   }
 
   @Synchronized
@@ -428,6 +471,7 @@ object AgentNotifications {
     val id = if (threadGroup != null) 0 else alertId.hashCode()
     val group = threadGroup ?: ALERT_TAG
     val builder = base(context, ALERT_CHANNEL)
+      .addExtras(android.os.Bundle().apply { putString(EXTRA_ALERT_ID, alertId) })
       .setContentTitle(title).setContentText(body)
       .setStyle(NotificationCompat.BigTextStyle().bigText(body))
       .setAutoCancel(true)
@@ -436,7 +480,9 @@ object AgentNotifications {
         contentIntent(context, scheme, data["alert_path"], (threadGroup ?: alertId).hashCode()),
       )
     val alertPath = data["alert_path"]
-    if (alertPath != null && alertPath.startsWith("/threads/")) {
+    val kind = data["alert_kind"]
+    val canReply = kind == "message" || (kind == "input" && !data["alert_request_key"].isNullOrBlank())
+    if (canReply && alertPath != null && alertPath.startsWith("/threads/")) {
       val segments = alertPath.removePrefix("/threads/").split("/")
       if (segments.size >= 2 && segments[0].isNotEmpty() && segments[1].isNotEmpty()) {
         builder.addAction(
@@ -446,6 +492,9 @@ object AgentNotifications {
             threadId = Uri.decode(segments[1]),
             requestId = null,
             questionId = null,
+            kind = kind,
+            requestKey = data["alert_request_key"],
+            alertId = alertId,
             notificationTag = tag,
             notificationId = id
           )

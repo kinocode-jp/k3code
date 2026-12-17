@@ -9,6 +9,9 @@ export interface EnvironmentThreadState {
   readonly data: Option.Option<OrchestrationV2ThreadProjection>;
   readonly status: EnvironmentThreadStatus;
   readonly error: Option.Option<string>;
+  readonly authorizationDenied?: boolean;
+  /** A retained thread stays visible as live while its new subscription catches up. */
+  readonly awaitingResume?: boolean;
   /**
    * Errors here are thread/history-local and must not be promoted into the environment
    * disconnect path.

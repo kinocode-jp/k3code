@@ -2,13 +2,25 @@ import Constants from "expo-constants";
 import { requireOptionalNativeModule } from "expo";
 import { AppState, Linking, Platform } from "react-native";
 
-export interface AndroidInlineNotificationReply {
+export interface InlineNotificationReply {
+  readonly replyId?: string;
+  readonly kind?: string;
   readonly environmentId: string;
   readonly threadId: string;
   readonly text: string;
   readonly requestId?: string;
+  readonly requestKey?: string;
   readonly questionId?: string;
 }
+
+export type StoredNotificationReply =
+  | InlineNotificationReply
+  | {
+      readonly replyId: string;
+      readonly k3?: string;
+      readonly receivedAt?: string;
+      readonly text: string;
+    };
 
 interface AndroidAgentNotifications {
   configure(deviceId: string, userId: string, scheme: string, ongoingEnabled: boolean): void;
@@ -16,10 +28,13 @@ interface AndroidAgentNotifications {
   setThreadOnScreen?(path: string | null): void;
   openLiveUpdateSettings?(): boolean;
   showShowcaseActivity?(scheme: string, data: Record<string, string>): void;
-  consumePendingNotificationReplies?(): ReadonlyArray<AndroidInlineNotificationReply>;
+  getPendingNotificationReplies?(): ReadonlyArray<StoredNotificationReply>;
+  resolveNotificationReply?(id: string, route: Record<string, string>): Promise<void>;
+  acknowledgeNotificationReply?(replyId: string): void;
+  consumePendingNotificationReplies?(): ReadonlyArray<InlineNotificationReply>;
   addListener?(
     eventName: "onNotificationReply",
-    listener: (payload: AndroidInlineNotificationReply) => void,
+    listener: (payload: InlineNotificationReply) => void,
   ): { remove(): void };
 }
 
@@ -59,35 +74,50 @@ export function setAndroidThreadOnScreen(path: string | null): void {
   native?.setThreadOnScreen?.(path);
 }
 
-export function consumePendingAndroidNotificationReplies(): ReadonlyArray<AndroidInlineNotificationReply> {
-  if (
-    Platform.OS !== "android" ||
-    typeof native?.consumePendingNotificationReplies !== "function"
-  ) {
-    return [];
-  }
-  try {
-    return native.consumePendingNotificationReplies();
-  } catch {
-    return [];
-  }
+const iosReplyStore =
+  Platform.OS === "ios"
+    ? requireOptionalNativeModule<
+        {
+          addListener?: (name: "notificationReplyRetry", retry: () => void) => { remove(): void };
+        } & Pick<
+          AndroidAgentNotifications,
+          | "getPendingNotificationReplies"
+          | "acknowledgeNotificationReply"
+          | "resolveNotificationReply"
+        >
+      >("T3NativeControls")
+    : null;
+const replyStore = iosReplyStore ?? native;
+export const usesIosReplyInbox = typeof iosReplyStore?.getPendingNotificationReplies === "function";
+
+export async function saveNotificationReplyRoute(id: string, route: Record<string, string>) {
+  await replyStore?.resolveNotificationReply?.(id, route);
 }
 
-export function subscribeAndroidNotificationReplies(
-  listener: (reply: AndroidInlineNotificationReply) => void,
+export function pendingNotificationReplies(): ReadonlyArray<StoredNotificationReply> {
+  return (
+    replyStore?.getPendingNotificationReplies?.() ??
+    native?.consumePendingNotificationReplies?.() ??
+    []
+  );
+}
+
+export function acknowledgeNotificationReply(replyId: string): void {
+  replyStore?.acknowledgeNotificationReply?.(replyId);
+}
+
+export function subscribeNotificationReplies(
+  listener: (reply: InlineNotificationReply) => void,
+  flush: () => void,
 ): () => void {
-  if (Platform.OS !== "android" || typeof native?.addListener !== "function") {
-    return () => {};
-  }
-  const sub = native.addListener("onNotificationReply", listener);
+  const sub = native?.addListener?.("onNotificationReply", listener);
+  const job = iosReplyStore?.addListener?.("notificationReplyRetry", flush);
   const appStateSub = AppState.addEventListener("change", (state) => {
-    if (state !== "active") return;
-    for (const pending of consumePendingAndroidNotificationReplies()) {
-      listener(pending);
-    }
+    if (state === "active") flush();
   });
   return () => {
-    sub.remove();
+    sub?.remove();
+    job?.remove();
     appStateSub.remove();
   };
 }

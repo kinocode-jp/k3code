@@ -247,6 +247,8 @@ function isPendingShare(shareId: string | undefined): boolean {
 /** Hands the oldest pending share to the draft on screen once that draft's own imports finished. */
 function handPendingShareToOpenDraft(route: { readonly key: string; readonly params?: object }) {
   const pendingShareId = snapshot.drafts[0]?.id;
+  // 送信先を失った返信は、別のプロジェクトで入力中の本文に混ぜず、独立して開く。
+  if (pendingShareId?.startsWith("notification-")) return;
   const flowKey = newTaskFlowKey(route);
   if (pendingShareId === undefined || flowKey === undefined) return;
   const draft = (route.params as { draft?: { incomingShareId?: string | string[] } }).draft;
@@ -257,6 +259,10 @@ function handPendingShareToOpenDraft(route: { readonly key: string; readonly par
   if (isPendingShare(routeShareId) || isPendingShare(handed[flowKey])) return;
   if (Object.values(handed).includes(pendingShareId)) return;
   appAtomRegistry.set(handedSharesAtom, { ...handed, [flowKey]: pendingShareId });
+}
+
+export async function recoverUnroutableReply(replyId: string, text: string, warning: string) {
+  publish(await incomingShareInbox.recoverReply(replyId, text, warning));
 }
 
 function publish(drafts: ReadonlyArray<IncomingShareDraft>) {
