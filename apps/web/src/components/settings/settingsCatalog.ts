@@ -341,7 +341,12 @@ export const settingsCategories = [
       },
       {
         title: msg("Agent permissions"),
-        items: ["agent-browser-access", "agent-device-access", "desktop-automation"],
+        items: [
+          "agent-browser-access",
+          "agent-device-access",
+          "desktop-automation",
+          "openai-skydive",
+        ],
       },
       { title: msg("Secrets"), items: ["secret-providers", "secret-providers-add"] },
     ],

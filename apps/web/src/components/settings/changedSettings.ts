@@ -126,6 +126,7 @@ const fields: Partial<Record<SettingsSearchItemId, readonly (keyof UnifiedSettin
   "agent-device-access": ["enableAgentDeviceAccess"],
   "device-hub": ["enableDeviceSupport"],
   "desktop-automation": ["enableComputerUse"],
+  "openai-skydive": ["skydiveShortcut"],
   "browser-profiles": ["browserProfiles"],
   "browser-default-profile": ["browserDefaultProfileId"],
   "browser-default-viewport": ["browserDefaultViewport"],
