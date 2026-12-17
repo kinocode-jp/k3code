@@ -1,3 +1,8 @@
+import {
+  DEFAULT_SKYDIVE_SHORTCUT,
+  SkydiveShortcutPatchValue,
+  SkydiveShortcutValue,
+} from "./computerUse.ts";
 import { ReadAloudPreference, ReadAloudSettings } from "./readAloud.ts";
 import { EasDeviceHostConfigs, SimlockDeviceHostConfigs, SshDeviceHostConfigs } from "./device.ts";
 import {
@@ -1674,6 +1679,9 @@ export const ServerSettings = Schema.Struct({
   /** Enabling the Device panel must not grant providers device control. */
   enableDeviceSupport: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   enableComputerUse: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  skydiveShortcut: SkydiveShortcutValue.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_SKYDIVE_SHORTCUT)),
+  ),
   deviceOnboardingCompleted: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   githubStarPromptDismissed: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   deviceHosts: SshDeviceHostConfigs.pipe(Schema.withDecodingDefault(Effect.succeed([]))),
@@ -2457,6 +2465,7 @@ export const ServerSettingsPatch = Schema.Struct({
   enableAgentDeviceAccess: Schema.optionalKey(Schema.Boolean),
   enableDeviceSupport: Schema.optionalKey(Schema.Boolean),
   enableComputerUse: Schema.optionalKey(Schema.Boolean),
+  skydiveShortcut: Schema.optionalKey(SkydiveShortcutPatchValue),
   deviceOnboardingCompleted: Schema.optionalKey(Schema.Boolean),
   githubStarPromptDismissed: Schema.optionalKey(Schema.Boolean),
   deviceHosts: Schema.optionalKey(SshDeviceHostConfigs),

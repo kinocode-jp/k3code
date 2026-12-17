@@ -128,6 +128,7 @@ import * as DeviceService from "./device/DeviceService.ts";
 import * as ComputerUseRequests from "./computerUse/ComputerUseRequests.ts";
 import * as ComputerUseService from "./computerUse/ComputerUseService.ts";
 import * as ComputerUseToolchain from "./computerUse/ComputerUseToolchain.ts";
+import * as SkydiveService from "./computerUse/SkydiveService.ts";
 import * as DeviceHubProxy from "./device/DeviceHubProxy.ts";
 import * as PreviewManager from "./preview/Manager.ts";
 import * as PortScanner from "./preview/PortScanner.ts";
@@ -1043,7 +1044,7 @@ const layerMakeRoutes = Layer.mergeAll(
     Layer.provide(RemoteDelegation.layer.pipe(Layer.provide(ProjectionStoreV2.layer))),
     // Links agents ask for: shown in a thread from /mcp, answered over WebSocket.
     Layer.provide(
-      Layer.mergeAll(PeerLinkRequests.layer, ComputerUseRequests.layer).pipe(
+      Layer.mergeAll(PeerLinkRequests.layer, ComputerUseRequests.layer, SkydiveService.layer).pipe(
         Layer.provideMerge(
           ComputerUseService.layer.pipe(Layer.provide(ComputerUseToolchain.layer)),
         ),

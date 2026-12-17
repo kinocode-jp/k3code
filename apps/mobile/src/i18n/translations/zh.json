@@ -14734,5 +14734,12 @@
   "1ab119761e56e578": "Sets both light and dark appearances",
   "24acaf6376f08666": [["theme"], " theme"],
   "fc81bc22e1922b68": [["mode"], " appearance"],
-  "8d545d54c0a9e950": "隐藏智能体执行的命令、编辑和搜索。“隐藏成功的调用”仍保留失败项；“专注模式”仅显示最终回答。审批、提问和错误始终显示。"
+  "8d545d54c0a9e950": "隐藏智能体执行的命令、编辑和搜索。“隐藏成功的调用”仍保留失败项；“专注模式”仅显示最终回答。审批、提问和错误始终显示。",
+  "85026a8c55a2e29f": "Check OpenAI Skydive status",
+  "cdff8cf0d6dcea6e": "Launch OpenAI Skydive",
+  "9a9c7d62c6a753c5": "Opened OpenAI Skydive on this host.",
+  "d865b2c4f0430fb9": ["Tap to open OpenAI Skydive on this Mac (", ["shortcut"], ")."],
+  "a25d6826bdfe7db1": "Install or update the ChatGPT desktop app on this Mac to enable Skydive.",
+  "809c2ba191682e32": "OpenAI Skydive",
+  "d6c19eb1773cd166": "Launching OpenAI Skydive…"
 }

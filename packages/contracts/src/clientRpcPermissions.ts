@@ -152,6 +152,8 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.computerUseUninstall]: AuthSettingsWriteScope,
   [WS_METHODS.computerUseDiagnose]: AuthSettingsWriteScope,
   [WS_METHODS.computerUseAnswerRequest]: AuthSettingsWriteScope,
+  // Launching Skydive triggers a host desktop app on the server machine.
+  [WS_METHODS.skydiveLaunch]: AuthOrchestrationOperateScope,
 } as const;
 export type ClientGuardedRpcTag = keyof typeof CLIENT_GUARDED_RPC_SCOPES;
 

@@ -7,16 +7,22 @@ import {
   ComputerUseMcpStatusInput,
   ComputerUseMcpStatusResult,
   OrchestratorMcpFailure,
+  SkydiveError,
+  SkydiveLaunchInput,
+  SkydiveLaunchResult,
+  SkydiveState,
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { McpSchema, Tool, Toolkit } from "effect/ai";
 
 import * as ComputerUseRequests from "../../../computerUse/ComputerUseRequests.ts";
 import * as ComputerUseService from "../../../computerUse/ComputerUseService.ts";
+import * as SkydiveService from "../../../computerUse/SkydiveService.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 
 const ComputerUseToolFailure = Schema.Union([ComputerUseError, OrchestratorMcpFailure]);
+const SkydiveToolFailure = Schema.Union([SkydiveError, OrchestratorMcpFailure]);
 
 const ComputerUseStatusTool = Tool.make("computer_use_status", {
   description:
@@ -75,9 +81,48 @@ export const ComputerUseCallTool = Tool.make("computer_use_call", {
   .annotate(Tool.OpenWorld, true)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
+const SkydiveStatusTool = Tool.make("skydive_status", {
+  description:
+    "Check if OpenAI Skydive (macOS ChatGPT app) is installed and get its launch shortcut.",
+  success: SkydiveState,
+  failure: SkydiveToolFailure,
+  dependencies: [
+    McpInvocationContext.McpInvocationContext,
+    ThreadManagementService.ThreadManagementService,
+    SkydiveService.SkydiveService,
+  ],
+})
+  .annotate(Tool.Title, "OpenAI Skydive status")
+  .annotate(Tool.Readonly, true)
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, true)
+  .annotate(Tool.OpenWorld, false)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+
+const SkydiveLaunchTool = Tool.make("skydive_launch", {
+  description:
+    "Open OpenAI Skydive on macOS. Optional `prompt` is copied to the host clipboard first.",
+  parameters: SkydiveLaunchInput,
+  success: SkydiveLaunchResult,
+  failure: SkydiveToolFailure,
+  dependencies: [
+    McpInvocationContext.McpInvocationContext,
+    ThreadManagementService.ThreadManagementService,
+    SkydiveService.SkydiveService,
+  ],
+})
+  .annotate(Tool.Title, "Launch OpenAI Skydive")
+  .annotate(Tool.Readonly, false)
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, false)
+  .annotate(Tool.OpenWorld, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+
 export const ComputerUseStandardToolkit = Toolkit.make(
   ComputerUseStatusTool,
   ComputerUseRequestEnableTool,
+  SkydiveStatusTool,
+  SkydiveLaunchTool,
 );
 
 export const ComputerUseCallToolkit = Toolkit.make(ComputerUseCallTool);

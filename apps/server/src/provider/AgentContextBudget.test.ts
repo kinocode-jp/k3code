@@ -12,8 +12,10 @@ import * as HandoffTestkit from "../peer/handoff/ThreadHandoff.testkit.ts";
 import { McpSchema, McpServer } from "effect/ai";
 
 import { AssetSigner } from "../assets/AssetSigner.ts";
+import { DEFAULT_SKYDIVE_STATE } from "@t3tools/contracts";
 import { ComputerUseRequests } from "../computerUse/ComputerUseRequests.ts";
 import { ComputerUseService } from "../computerUse/ComputerUseService.ts";
+import { SkydiveService } from "../computerUse/SkydiveService.ts";
 import { ServerSecretStore } from "../auth/ServerSecretStore.ts";
 import { ServerConfig } from "../config.ts";
 import { DeviceService } from "../device/DeviceService.ts";
@@ -73,6 +75,19 @@ const toolHandlerServices = Layer.mergeAll(
   Layer.mock(AssetSigner)({}),
   Layer.mock(ComputerUseRequests)({}),
   Layer.mock(ComputerUseService)({}),
+  Layer.succeed(
+    SkydiveService,
+    SkydiveService.of({
+      getState: Effect.succeed(DEFAULT_SKYDIVE_STATE),
+      launch: () =>
+        Effect.succeed({
+          launched: true,
+          promptCopied: false,
+          shortcut: "Control+Space",
+          message: "Opened OpenAI Skydive.",
+        }),
+    }),
+  ),
   Layer.mock(DeviceService)({}),
   Layer.mock(DocumentText)({}),
   Layer.mock(EnvironmentThemeService)({}),

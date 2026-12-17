@@ -1,22 +1,27 @@
-import type {
-  EditorId,
-  EnvironmentId,
-  ProjectId,
-  ProjectScript,
-  ResolvedKeybindingsConfig,
-  ThreadId,
+import {
+  AuthOrchestrationOperateScope,
+  type EditorId,
+  type EnvironmentId,
+  type ProjectId,
+  type ProjectScript,
+  type ResolvedKeybindingsConfig,
+  type ThreadId,
 } from "@t3tools/contracts";
 
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { isScratchProject } from "@t3tools/client-runtime/state/projects";
 
-import type { ComposerThreadTarget, DraftId } from "../../composerDraftStore";
+import {
+  useComposerDraftStore,
+  type ComposerThreadTarget,
+  type DraftId,
+} from "../../composerDraftStore";
 import { useT3ProjectFileState } from "../../hooks/useT3ProjectFileScripts";
 import { type EnvMode, type EnvironmentOption } from "../BranchToolbar.logic";
 import { BranchToolbar } from "../BranchToolbar";
 import GitActionsControl from "../GitActionsControl";
 import ProjectScriptsControl, { type ProjectScriptActionResult } from "../ProjectScriptsControl";
-import { T } from "gt-react";
+import { T, useGT } from "gt-react";
 import { useState, type ComponentProps, type ReactNode } from "react";
 import { ThreadDetailsCard } from "./ThreadDetailsCard";
 import { OpenInPicker } from "./OpenInPicker";
@@ -43,12 +48,15 @@ import { ThreadDetailsBlocks } from "./ThreadDetailsBlocks";
 import { useClientSettings } from "../../hooks/useSettings";
 import { botOfThread, useEnvironmentBots } from "../../state/bots";
 import { useProject, useQuietThreadShell, useServerConfigs } from "../../state/entities";
+import { useSkydiveState } from "../../state/computerUse";
 import { filesystemEnvironment } from "../../state/filesystem";
 import { useEnvironmentQuery } from "../../state/query";
+import { useEnvironmentScope } from "../../state/session";
+import { launchSkydiveForEnvironment } from "../../lib/launchSkydive";
 import { ThreadDetailsThreadIssueRows } from "./ThreadDetailsIssueRows";
 import { ThreadDetailsThreadPrRows } from "./ThreadDetailsPrRows";
 import { cn } from "../../lib/utils";
-import { SlidersHorizontalIcon } from "lucide-react";
+import { MonitorIcon, SlidersHorizontalIcon } from "lucide-react";
 import { ThreadDetailsControl } from "./ThreadDetailsControl";
 import {
   THREAD_DETAILS_PANEL_ICON_CLASS,
@@ -105,7 +113,24 @@ interface ThreadDetailsPanelProps extends Pick<
 export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
   const visible = useClientSettings(resolveThreadDetailsVisibility);
   const order = useClientSettings(resolveThreadDetailsOrder);
+  const gt = useGT();
   const [menuPosition, setMenuPosition] = useState<{ x: number; y: number } | null>(null);
+  const [launchingSkydive, setLaunchingSkydive] = useState(false);
+  const { state: skydiveState } = useSkydiveState(props.environmentId);
+  const canOperateSkydive = useEnvironmentScope(props.environmentId, AuthOrchestrationOperateScope);
+  const showSkydiveAction = skydiveState.installed && canOperateSkydive;
+  const handleLaunchSkydive = async () => {
+    setLaunchingSkydive(true);
+    const prompt = useComposerDraftStore
+      .getState()
+      .getComposerDraft(props.composerDraftTarget)?.prompt;
+    await launchSkydiveForEnvironment({
+      environmentId: props.environmentId,
+      prompt,
+    }).finally(() => {
+      setLaunchingSkydive(false);
+    });
+  };
   const t3File = useT3ProjectFileState(
     props.environmentId,
     props.activeProjectScripts && visible.scripts ? props.gitCwd : null,
@@ -200,7 +225,10 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
         // Section flags follow the rows that will render, so no empty section steals the divider rule.
         const show = {
           environment: density === "full" && visible.environment,
-          openIn: density !== "essential" && visible.openIn && props.showOpenInPicker,
+          openIn:
+            density !== "essential" &&
+            visible.openIn &&
+            (props.showOpenInPicker || showSkydiveAction),
           scripts: visible.scripts && props.activeProjectScripts !== undefined,
           branch: offersGit && folderIsRepo && visible.branch,
           // Without a branch selector, linked pull requests and issues still need somewhere to show.
@@ -231,14 +259,30 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
             />
           ) : null,
           openIn: show.openIn ? (
-            <OpenInPicker
-              keybindings={props.keybindings}
-              environmentId={props.environmentId}
-              availableEditors={props.availableEditors}
-              openInCwd={props.gitCwd}
-              enableShortcut={props.openInShortcutEnabled}
-              displayMode="panel"
-            />
+            <div className="flex flex-col gap-0.5">
+              {props.showOpenInPicker ? (
+                <OpenInPicker
+                  keybindings={props.keybindings}
+                  environmentId={props.environmentId}
+                  availableEditors={props.availableEditors}
+                  openInCwd={props.gitCwd}
+                  enableShortcut={props.openInShortcutEnabled}
+                  displayMode="panel"
+                />
+              ) : null}
+              {showSkydiveAction ? (
+                <ThreadDetailsControl
+                  disabled={launchingSkydive}
+                  title={gt`Open OpenAI Skydive on this host (copies draft prompt to clipboard if present)`}
+                  onClick={() => void handleLaunchSkydive()}
+                >
+                  <MonitorIcon className={THREAD_DETAILS_PANEL_ICON_CLASS} />
+                  <span className={THREAD_DETAILS_PANEL_LABEL_CLASS}>
+                    {launchingSkydive ? <T>Launching Skydive…</T> : <T>OpenAI Skydive</T>}
+                  </span>
+                </ThreadDetailsControl>
+              ) : null}
+            </div>
           ) : null,
           scripts:
             show.scripts && props.activeProjectScripts ? (

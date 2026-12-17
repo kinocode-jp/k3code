@@ -28,6 +28,10 @@ import {
   ComputerUseRequestError,
   ComputerUseSetEnabledInput,
   ComputerUseState,
+  SkydiveError,
+  SkydiveLaunchInput,
+  SkydiveLaunchResult,
+  SkydiveState,
 } from "./computerUse.ts";
 import {
   PeerLink,
@@ -712,6 +716,8 @@ export const WS_METHODS = {
   computerUseUninstall: "computerUse.uninstall",
   computerUseDiagnose: "computerUse.diagnose",
   computerUseAnswerRequest: "computerUse.answerRequest",
+  skydiveGetState: "skydive.getState",
+  skydiveLaunch: "skydive.launch",
 
   serverProbe: "server.probe",
   serverGetConfig: "server.getConfig",
@@ -2550,6 +2556,18 @@ const WsSubscribeComputerUseStateRpc = Rpc.make(WS_METHODS.subscribeComputerUseS
   stream: true,
 });
 
+const WsSkydiveGetStateRpc = Rpc.make(WS_METHODS.skydiveGetState, {
+  payload: Schema.Struct({}),
+  success: SkydiveState,
+  error: EnvironmentAuthorizationError,
+});
+
+const WsSkydiveLaunchRpc = Rpc.make(WS_METHODS.skydiveLaunch, {
+  payload: SkydiveLaunchInput,
+  success: SkydiveLaunchResult,
+  error: Schema.Union([SkydiveError, EnvironmentAuthorizationError]),
+});
+
 const WsOrchestrationV2DispatchCommandRpc = Rpc.make(ORCHESTRATION_V2_WS_METHODS.dispatchCommand, {
   payload: OrchestrationV2RpcSchemas.dispatchCommand.input,
   success: OrchestrationV2RpcSchemas.dispatchCommand.output,
@@ -3310,6 +3328,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsComputerUseDiagnoseRpc,
   WsComputerUseAnswerRequestRpc,
   WsSubscribeComputerUseStateRpc,
+  WsSkydiveGetStateRpc,
+  WsSkydiveLaunchRpc,
   WsSubscribeServerConfigRpc,
   WsSubscribeServerLifecycleRpc,
   WsSubscribeAuthAccessRpc,

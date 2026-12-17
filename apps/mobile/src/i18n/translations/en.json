@@ -14749,5 +14749,12 @@
   "1ab119761e56e578": "Sets both light and dark appearances",
   "24acaf6376f08666": [["theme"], " theme"],
   "fc81bc22e1922b68": [["mode"], " appearance"],
-  "8d545d54c0a9e950": "Hide the commands, edits, and searches agents run. Hide successful keeps failures. Zen shows only final answers. Approvals, questions, and errors always show."
+  "8d545d54c0a9e950": "Hide the commands, edits, and searches agents run. Hide successful keeps failures. Zen shows only final answers. Approvals, questions, and errors always show.",
+  "85026a8c55a2e29f": "Check OpenAI Skydive status",
+  "cdff8cf0d6dcea6e": "Launch OpenAI Skydive",
+  "9a9c7d62c6a753c5": "Opened OpenAI Skydive on this host.",
+  "d865b2c4f0430fb9": ["Tap to open OpenAI Skydive on this Mac (", ["shortcut"], ")."],
+  "a25d6826bdfe7db1": "Install or update the ChatGPT desktop app on this Mac to enable Skydive.",
+  "809c2ba191682e32": "OpenAI Skydive",
+  "d6c19eb1773cd166": "Launching OpenAI Skydive…"
 }

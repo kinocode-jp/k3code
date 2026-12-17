@@ -118,6 +118,7 @@ export const STATIC_KEYBINDING_COMMANDS = [
   "chat.find",
   "chat.citeSelection",
   "editor.openFavorite",
+  "skydive.launch",
   "usage.cost",
   "usage.tokens",
   "usage.limits",
