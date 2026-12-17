@@ -58,6 +58,27 @@ export function invalidateRelayVideo(key: string) {
   entries.delete(key);
 }
 
+export async function copyRelayVideo(
+  uri: string,
+  signal: AbortSignal,
+  write: (bytes: Uint8Array) => Promise<void>,
+) {
+  const token = new URL(uri).pathname.split("/")[1];
+  const source = token ? tokens.get(token) : undefined;
+  if (!source) throw new Error("Relay video expired");
+  let offset = 0;
+  let expectedTotal: number | undefined;
+  while (!signal.aborted) {
+    const { bytes, total } = await readRelayAssetRange(source, offset, 524288, signal);
+    if (signal.aborted) return;
+    expectedTotal ??= total;
+    if (total !== expectedTotal) throw new Error("Relay video size changed");
+    await write(bytes);
+    offset += bytes.length;
+    if (offset === total) return;
+  }
+}
+
 export async function relayVideoSize(uri: string) {
   const token = new URL(uri).pathname.split("/")[1];
   const source = token ? tokens.get(token) : undefined;

@@ -73,12 +73,18 @@ export const make = Effect.fn("GoogleUsage.make")(function* () {
     command: string,
     args: readonly string[],
   ) {
+    const cloudConfig = path.join(config.stateDir, "google-cloud-sdk");
+    const isolated =
+      command === "gcloud" &&
+      (args[0] === "auth" ||
+        (yield* fs.exists(cloudConfig).pipe(Effect.orElseSucceed(() => false))));
     const result = yield* runner
       .run({
         command,
         args,
         cwd: config.stateDir,
         env: {
+          ...(isolated ? { CLOUDSDK_CONFIG: cloudConfig } : {}),
           CLOUDSDK_CORE_DISABLE_PROMPTS: "1",
           CLOUDSDK_COMPONENT_MANAGER_DISABLE_UPDATE_CHECK: "1",
           PYTHONIOENCODING: "utf-8",

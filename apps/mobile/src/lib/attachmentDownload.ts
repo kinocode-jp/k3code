@@ -193,7 +193,20 @@ export const isLocalAttachmentUri = (uri: string) => /^(file|content):/i.test(ur
 async function copyOrDownloadAttachment(uri: string, destination: ExpoFile, signal: AbortSignal) {
   const { File } = await import("expo-file-system");
   if (signal.aborted) return;
-  if (isLocalAttachmentUri(uri)) {
+  if (/^content:\/\/[^/]+\.relayvideo\//iu.test(uri)) {
+    const { copyRelayVideo } = await import("./relayVideo");
+    const { FileMode } = await import("expo-file-system");
+    if (signal.aborted) return;
+    destination.create();
+    const writer = destination.open(FileMode.WriteOnly);
+    try {
+      await copyRelayVideo(uri, signal, async (bytes) => {
+        await writer.writeBytes(bytes);
+      });
+    } finally {
+      writer.close();
+    }
+  } else if (isLocalAttachmentUri(uri)) {
     await new File(uri).copy(destination);
   } else {
     await File.downloadFileAsync(uri, destination, { signal });
@@ -303,12 +316,11 @@ export async function shareLocalAttachment(input: {
   readonly sourceIdentifier?: string;
 }): Promise<void> {
   if ((await availableSharing(input.signal)) === null) return;
-  const { File } = await import("expo-file-system");
   const cached = await createCachedAttachmentFile(input.attachment);
   try {
     if (input.signal.aborted) return;
     try {
-      await new File(input.uri).copy(cached.file);
+      await copyOrDownloadAttachment(input.uri, cached.file, input.signal);
     } catch (cause) {
       if (input.signal.aborted) return;
       throw new Error(m(msg("Could not prepare the attachment for sharing.")), { cause });

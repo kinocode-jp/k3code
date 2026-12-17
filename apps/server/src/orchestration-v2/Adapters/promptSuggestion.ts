@@ -31,15 +31,15 @@ export function splitInlineSuggestions(
   count: 1 | 2 | 3,
   excluded?: string,
 ) {
-  const start = text.lastIndexOf("\n" + marker);
-  if (start < 0) {
+  const start = text.lastIndexOf("\n" + marker) + 1;
+  if (start === 0 && !text.startsWith(marker)) {
     const tail = text.slice(-marker.length).split("\n").at(-1);
     return {
       text: streaming && tail && marker.startsWith(tail) ? text.slice(0, -tail.length) : text,
       suggestions: [],
     };
   }
-  const suffix = text.slice(start + 1 + marker.length).trimEnd();
+  const suffix = text.slice(start + marker.length).trimEnd();
   if (
     (!streaming && !suffix.endsWith(closing)) ||
     (suffix.trimStart() && !suffix.trimStart().startsWith("["))

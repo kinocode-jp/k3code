@@ -137,7 +137,17 @@ function CreditUsage({ project, run }: { project: string; run: Run }) {
   );
 }
 
-function ProjectUsage({ project, run }: { project: string; run: Run }) {
+function ProjectUsage({
+  project,
+  run,
+  setChanging,
+  refreshing,
+}: {
+  refreshing: boolean;
+  project: string;
+  run: Run;
+  setChanging: (changing: boolean) => void;
+}) {
   const gt = useGT();
 
   const enabled = useGoogleRequest(run, { action: "services", project });
@@ -154,14 +164,18 @@ function ProjectUsage({ project, run }: { project: string; run: Run }) {
   const filtered = [...(active ?? []), ...all.filter((item) => !names.has(item.name))].filter(
     (item) => (item.name + " " + item.title).toLowerCase().includes(query),
   );
-  const locked = enabled.pending || mutation.pending;
+  const locked = refreshing || enabled.pending || mutation.pending;
   async function apply() {
-    if (!confirm) return;
+    if (locked || !confirm) return;
     const { action, service } = confirm;
     setConfirm(null);
-    const reply = await mutation.request({ action, project, service: service.name });
-    if (!reply) return;
-    await enabled.request({ action: "services", project });
+    setChanging(true);
+    try {
+      const reply = await mutation.request({ action, project, service: service.name });
+      if (reply) await enabled.request({ action: "services", project });
+    } finally {
+      setChanging(false);
+    }
   }
   return (
     <>
@@ -274,18 +288,18 @@ export function GoogleBalances({
     return reply._tag === "Success" ? reply.value : { kind: "error", reason: "failed" };
   };
   const autoColab = useEffectEvent(() => {
-    if (colabEnabled) refresh?.();
+    refresh?.();
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- ホストごとの設定画面を開いた時に Colab の残量を再取得する。
   useEffect(() => {
     let mounted = true;
     queueMicrotask(() => {
-      if (mounted) autoColab();
+      if (mounted && colabEnabled) autoColab();
     });
     return () => {
       mounted = false;
     };
-  }, []);
+  }, [colabEnabled]);
   return (
     <div className="grid gap-3 px-4 py-3 text-sm">
       <div className="flex flex-wrap items-center gap-2">
@@ -315,11 +329,13 @@ export function GoogleBalances({
 
 function GoogleConnections({ environmentId, run }: { environmentId: EnvironmentId; run: Run }) {
   const gt = useGT();
-  const [selected, setSelected] = useLocalStorage(
+  const [savedProject, saveProject] = useLocalStorage(
     "k3code.googleProject." + environmentId,
     "",
     Schema.String,
   );
+  // A selection in another tab must not unmount an in-flight API change.
+  const [selected, setSelected] = useState(savedProject);
   const [linked, setLinked] = useLocalStorage(
     "k3code.geminiUsage." + environmentId,
     false,
@@ -328,6 +344,7 @@ function GoogleConnections({ environmentId, run }: { environmentId: EnvironmentI
   const gemini = useGoogleRequest(run, linked ? { action: "gemini" } : undefined);
   const disconnect = useGoogleRequest(run);
   const [billingRevision, setBillingRevision] = useState(0);
+  const [changing, setChanging] = useState(false);
   const projects = useGoogleRequest(run, { action: "projects" });
   const list = projects.result?.kind === "projects" ? projects.result : null;
   const project = list?.projects.includes(selected)
@@ -372,7 +389,7 @@ function GoogleConnections({ environmentId, run }: { environmentId: EnvironmentI
         <Button
           size="sm"
           variant="outline"
-          disabled={projects.pending}
+          disabled={projects.pending || changing}
           onClick={() => projects.request({ action: "projects" })}
         >{gt`Refresh`}</Button>
         {projects.result?.kind === "error" && (
@@ -400,9 +417,13 @@ function GoogleConnections({ environmentId, run }: { environmentId: EnvironmentI
       {list &&
         (project ? (
           <Select
+            disabled={changing || projects.pending}
             value={project}
             onValueChange={(value) => {
-              if (value) setSelected(value);
+              if (value) {
+                setSelected(value);
+                saveProject(value);
+              }
             }}
           >
             <SelectTrigger aria-label={gt`Cloud project`}>
@@ -422,7 +443,13 @@ function GoogleConnections({ environmentId, run }: { environmentId: EnvironmentI
       {project && (
         <>
           <CreditUsage key={project + ":" + billingRevision} project={project} run={run} />
-          <ProjectUsage key={project} project={project} run={run} />
+          <ProjectUsage
+            refreshing={projects.pending}
+            setChanging={setChanging}
+            key={project}
+            project={project}
+            run={run}
+          />
         </>
       )}
     </>

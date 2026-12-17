@@ -831,6 +831,11 @@ describe("sparse ServerSettings wire encoding", () => {
     const { promptSuggestionsEnabled: _, ...oldServerWire } = encodeServerSettingsJson(
       DEFAULT_SERVER_SETTINGS,
     ) as Record<string, unknown>;
+    const { promptSuggestionMode: _mode, promptSuggestionCount: _count, ...legacy } = oldServerWire;
+    expect(
+      decodeServerSettingsUpdateResult({ ...legacy, promptSuggestionsEnabled: true })
+        .promptSuggestionMode,
+    ).toBe("separate");
     expect(decodeServerSettingsUpdateResult(oldServerWire).promptSuggestionsEnabled).toBe(false);
     expect(
       decodeServerSettingsUpdateResult({ _tag: "SparseServerSettings", settings: {} })

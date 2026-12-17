@@ -90,7 +90,7 @@ import {
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import { relayAssets } from "./relayAssetFiles";
-import { relayVideoSize } from "./relayVideo";
+import { copyRelayVideo, relayVideoSize } from "./relayVideo";
 import { readRelayAssetRange } from "@t3tools/client-runtime/k3relay";
 import { isForegroundHandoffActive } from "./foreground-handoff";
 
@@ -175,6 +175,32 @@ it.effect("Androidのリレー動画は再生要求まで取得せず、URL再�
         "https://host/new/movie",
         expect.objectContaining({ headers: { Range: "bytes=0-0" } }),
       );
+      fetch.mockClear().mockResolvedValueOnce(
+        new Response(new Uint8Array(524288), {
+          status: 206,
+          headers: { "Content-Range": "bytes 0-524287/79757651" },
+        }),
+      );
+      yield* Effect.promise(() => {
+        const controller = new AbortController();
+        return copyRelayVideo(uri, controller.signal, async () => {
+          controller.abort();
+        });
+      });
+      expect(fetch).toHaveBeenCalledTimes(1);
+      const write = vi.fn(async () => {});
+      for (const range of ["0-524287/2097152", "524288-1048575/1048576"]) {
+        fetch.mockResolvedValueOnce(
+          new Response(new Uint8Array(524288), {
+            status: 206,
+            headers: { "Content-Range": "bytes " + range },
+          }),
+        );
+      }
+      yield* Effect.promise(async (signal) => {
+        await expect(copyRelayVideo(uri, signal, write)).rejects.toThrow("size changed");
+      });
+      expect(write).toHaveBeenCalledTimes(1);
     } finally {
       videoAuthority.mockReset();
       relayAssets.invalidate(source.key);

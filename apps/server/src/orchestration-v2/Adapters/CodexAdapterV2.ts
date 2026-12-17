@@ -2987,9 +2987,9 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
           ) {
             if (
               isDelegatedAppThread(context.input.appThread) ||
-              !(context.input.promptSuggestionMode === undefined
-                ? yield* promptSuggestionsEnabled
-                : context.input.promptSuggestionMode === "separate")
+              (context.input.promptSuggestionMode !== undefined &&
+                context.input.promptSuggestionMode !== "separate") ||
+              !(yield* promptSuggestionsEnabled)
             ) {
               return;
             }

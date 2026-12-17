@@ -986,6 +986,11 @@ it("候補のタグはストリーミング中も隠し、選択した件数ま�
     );
   }
   for (const count of [1, 2, 3] as const) {
+    assert.deepEqual(
+      splitInlineSuggestions(trailer, false, count),
+      splitInlineSuggestions("\n" + trailer, false, count),
+    );
+    assert.equal(splitInlineSuggestions(trailer.slice(0, -1), true, count).text, "");
     assert.include(inlineSuggestionInstruction(count), "up to " + count);
     assert.deepEqual(splitInlineSuggestions("本文\n" + trailer, false, count), {
       text: "本文",
