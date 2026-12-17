@@ -65,6 +65,37 @@ export const McpStdioTransport = Schema.Struct({
 });
 export type McpStdioTransport = typeof McpStdioTransport.Type;
 
+const ColabJobId = Schema.String.check(Schema.isPattern(/^k3-[0-9a-f]{16}$/));
+export const ColabRequest = Schema.Union([
+  Schema.Struct({ action: Schema.Literals(["check", "login"]) }),
+  Schema.Struct({ action: Schema.Literal("stop"), jobId: ColabJobId }),
+]);
+export type ColabRequest = typeof ColabRequest.Type;
+export const ColabReport = Schema.Struct({
+  status: Schema.Literals(["ready", "signIn", "error"]),
+  account: Schema.NullOr(
+    Schema.Struct({
+      balance: Schema.Number,
+      rate: Schema.Number,
+      active: Schema.Number,
+    }),
+  ),
+  jobs: Schema.Array(
+    Schema.Struct({
+      id: ColabJobId,
+      gpu: Schema.String,
+      phase: Schema.Literals(["done", "failed", "cancelled", "running", "stopping", "unknown"]),
+    }),
+  ),
+});
+export const ColabDashboard = Schema.Struct({
+  ...ColabReport.fields,
+  transport: McpStdioTransport,
+  windows: Schema.Boolean,
+  directory: Schema.String,
+});
+export type ColabDashboard = typeof ColabDashboard.Type;
+
 /**
  * A client the user registered with the server's OAuth provider, for servers such as Google's
  * that don't let a client register itself. Its secret is kept like a variable's value.

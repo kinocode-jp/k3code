@@ -165,6 +165,9 @@ const fields: Partial<Record<SettingsSearchItemId, readonly (keyof UnifiedSettin
 export function changedSettings(settings: UnifiedSettings, targets: readonly ServerSettings[]) {
   const changed = new Set<string>();
   const defaults = DEFAULT_UNIFIED_SETTINGS;
+  if ([settings, ...targets].some((target) => target.mcpServers["colab-gpu"] !== undefined)) {
+    changed.add("colab-gpu");
+  }
   for (const [id, keys] of Object.entries(fields)) {
     if (
       keys?.some(

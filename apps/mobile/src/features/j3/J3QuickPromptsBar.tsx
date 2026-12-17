@@ -19,9 +19,11 @@ import {
 
 export function J3QuickPromptsBar(props: {
   readonly visible: boolean;
+  readonly showPrompts: boolean;
   readonly disabled: boolean;
   readonly onSelectPrompt: (prompt: string) => void;
   readonly usageSummary?: SelectedModelUsageSummary | null;
+  readonly usageLimitsOpen: boolean;
   readonly onPressUsageLimits?: () => void;
   readonly onOpenSettings?: () => void;
 }) {
@@ -37,7 +39,7 @@ export function J3QuickPromptsBar(props: {
 
   if (!props.visible) return null;
 
-  const quickPromptsEnabled = preferences?.quickPromptsEnabled !== false;
+  const quickPromptsEnabled = props.showPrompts && preferences?.quickPromptsEnabled !== false;
   const presets = resolveVisibleQuickPrompts(quickPromptsEnabled, preferences?.quickPrompts, m);
   const hasPrompts = quickPromptsEnabled && presets.length > 0;
   const usageSummary = props.usageSummary ?? null;
@@ -53,6 +55,7 @@ export function J3QuickPromptsBar(props: {
   const usagePill = usageSummary ? (
     <Pressable
       accessibilityRole="button"
+      accessibilityState={{ expanded: props.usageLimitsOpen }}
       accessibilityLabel={gt`${{ label: usageSummary.windowLabel }}: ${{ percent: usageSummary.remainingPercent }}% left`}
       disabled={props.disabled || !props.onPressUsageLimits}
       onPress={() => {
@@ -60,45 +63,50 @@ export function J3QuickPromptsBar(props: {
         void Haptics.selectionAsync();
         props.onPressUsageLimits();
       }}
-      className={cn(
-        "shrink-0 flex-row items-center gap-1 rounded-full border px-2.5 py-1 active:opacity-75",
-        usageSummary.tone === "critical"
-          ? "border-danger-border bg-danger"
-          : usageSummary.tone === "low"
-            ? "border-warning-border bg-warning"
-            : "border-border-subtle bg-card/95",
-      )}
+      className="shrink-0 justify-center active:opacity-75"
+      style={{ minHeight: 48, marginBottom: -5 }}
     >
-      <SymbolView
-        name="chart.bar.xaxis"
-        size={12}
-        tintColorClassName={
-          usageSummary.tone === "critical"
-            ? "accent-danger-foreground"
-            : usageSummary.tone === "low"
-              ? "accent-warning-foreground"
-              : "accent-foreground-muted"
-        }
-        type="monochrome"
-      />
-      <Text
+      <View
         className={cn(
-          "text-xs font-t3-medium tabular-nums",
+          "flex-row items-center gap-1 rounded-full border px-2.5 py-1",
           usageSummary.tone === "critical"
-            ? "text-danger-foreground"
+            ? "border-danger-border bg-danger"
             : usageSummary.tone === "low"
-              ? "text-warning-foreground"
-              : "text-foreground",
+              ? "border-warning-border bg-warning"
+              : "border-border-subtle bg-card/95",
         )}
-        numberOfLines={1}
       >
-        {gt`${{ percent: usageSummary.remainingPercent }}% left`}
-      </Text>
+        <SymbolView
+          name="chart.bar.xaxis"
+          size={12}
+          tintColorClassName={
+            usageSummary.tone === "critical"
+              ? "accent-danger-foreground"
+              : usageSummary.tone === "low"
+                ? "accent-warning-foreground"
+                : "accent-foreground-muted"
+          }
+          type="monochrome"
+        />
+        <Text
+          className={cn(
+            "text-xs font-t3-medium tabular-nums",
+            usageSummary.tone === "critical"
+              ? "text-danger-foreground"
+              : usageSummary.tone === "low"
+                ? "text-warning-foreground"
+                : "text-foreground",
+          )}
+          numberOfLines={1}
+        >
+          {gt`${{ percent: usageSummary.remainingPercent }}% left`}
+        </Text>
+      </View>
     </Pressable>
   ) : null;
 
   if (!hasPrompts) {
-    return <View className="mb-1.5 flex-row items-center justify-end px-1">{usagePill}</View>;
+    return <View className="mb-1.5 flex-row items-center justify-end">{usagePill}</View>;
   }
 
   return (

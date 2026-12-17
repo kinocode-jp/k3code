@@ -8,6 +8,8 @@ import {
 import { OrchestrationDispatchCommandError } from "./orchestrationDispatch.ts";
 import {
   AgentMcpServers,
+  ColabRequest,
+  ColabDashboard,
   AgentToolsList,
   AgentToolsListError,
   AgentToolsListInput,
@@ -636,6 +638,7 @@ export const WS_METHODS = {
   providerMcpSignInStart: "provider.mcpSignIn.start",
   mcpGatewayServers: "mcpGateway.servers",
   mcpServerIcons: "mcpGateway.serverIcons",
+  colabDashboard: "colab.dashboard",
   mcpGatewaySignInStart: "mcpGateway.signIn.start",
   mcpGatewaySignInComplete: "mcpGateway.signIn.complete",
   mcpGatewaySignOut: "mcpGateway.signOut",
@@ -2167,6 +2170,12 @@ const WsMcpServerIconsRpc = Rpc.make(WS_METHODS.mcpServerIcons, {
   error: Schema.Union([ServerSettingsError, EnvironmentAuthorizationError]),
 });
 
+const WsColabDashboardRpc = Rpc.make(WS_METHODS.colabDashboard, {
+  payload: ColabRequest,
+  success: ColabDashboard,
+  error: Schema.Union([ProviderMcpSignInError, EnvironmentAuthorizationError]),
+});
+
 const WsMcpGatewaySignInStartRpc = Rpc.make(WS_METHODS.mcpGatewaySignInStart, {
   payload: McpGatewayServerInput,
   success: McpGatewaySignInStartResult,
@@ -3246,6 +3255,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsProviderMcpSignInCompleteRpc,
   WsMcpGatewayServersRpc,
   WsMcpServerIconsRpc,
+  WsColabDashboardRpc,
   WsMcpGatewaySignInStartRpc,
   WsMcpGatewaySignInCompleteRpc,
   WsMcpGatewaySignOutRpc,

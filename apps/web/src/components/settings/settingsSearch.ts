@@ -1275,6 +1275,14 @@ const SETTINGS_SEARCH_ITEMS = [
     to: "/settings/scheduled-tasks",
   },
   {
+    id: "colab-gpu",
+    title: msg("Google Colab GPU"),
+    to: "/settings/tools",
+    scope: "environment",
+    environmentOnly: true,
+    searchTerms: [msg("Colab GPU Google AI Ultra CUDA L4 A100 H100 compute units jobs")],
+  },
+  {
     id: "mcp-servers",
     title: msg("MCP servers"),
     to: "/settings/tools",

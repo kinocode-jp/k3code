@@ -45,10 +45,12 @@ import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Spinner } from "../ui/spinner";
 import { toastManager } from "../ui/toast";
+import { ColabSection } from "./ColabSection";
 import { useMcpServerDialog } from "./McpServerDialog";
 import { ExternalCodeMcpSection } from "./ExternalCodeMcpSection";
 import { SettingsPageContainer, SettingsRow, SettingsSection } from "./settingsLayout";
 import { useSettingsScope } from "./SettingsScopeContext";
+import { useSettingsTopic } from "./useSettingsPage";
 import {
   classifyMcpServerGroup,
   configOf,
@@ -98,6 +100,7 @@ export function ToolsSettingsPanel() {
 function ToolsSections({ environmentId }: { readonly environmentId: EnvironmentId }) {
   const gt = useGT();
   const { scope } = useSettingsScope();
+  const show = useSettingsTopic("/settings/tools");
   const settings = useAtomValue(serverEnvironment.settingsValueAtom(environmentId));
   // Changing servers and reading other agents' configs both need the providers permission.
   const canManage = useAtomValue(
@@ -140,8 +143,20 @@ function ToolsSections({ environmentId }: { readonly environmentId: EnvironmentI
     isManagedSettingPath(policy, `mcpServers.${name}`) ? managed : undefined;
   const addLockedReason = policy?.lockedSettings.includes("mcpServers") ? managed : undefined;
 
+  const colab = (
+    <ColabSection
+      key={environmentId}
+      environmentId={environmentId}
+      config={configs["colab-gpu"]}
+      disabledReason={lockedReason("colab-gpu") ?? editDisabledReason}
+      canEdit={canEdit}
+    />
+  );
+  if (!show("mcp-servers")) return <SettingsPageContainer>{colab}</SettingsPageContainer>;
+
   return (
     <SettingsPageContainer>
+      {show("colab-gpu") && colab}
       <SettingsSection
         id="mcp-servers"
         title={gt`MCP servers`}
@@ -595,6 +610,15 @@ function McpGatewayServerRow({
             </MenuTrigger>
           </EditControl>
           <MenuPopup align="end">
+            {server.name === "colab-gpu" && (
+              <MenuItem
+                render={
+                  <Link to="/settings/tools" hash="colab-gpu" search={{ machine: environmentId }} />
+                }
+              >
+                {gt`Google Colab GPU`}
+              </MenuItem>
+            )}
             <MenuItem onClick={() => onEdit(server.name, config)}>
               <T>Edit</T>
             </MenuItem>

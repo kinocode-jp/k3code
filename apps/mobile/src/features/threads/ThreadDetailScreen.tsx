@@ -224,7 +224,6 @@ import { ThreadGoalSheet } from "./ThreadGoalSheet";
 import type { ThreadStatusLineModel } from "./thread-context-divider";
 import {
   derivePendingUserInputMaxHeight,
-  ESTIMATED_KEYBOARD_HEIGHT,
   USER_INPUT_TOGGLE_DURATION_MS,
 } from "./pendingUserInputLayout";
 import { useComposerBottomInset } from "../../components/ComposerSurface";
@@ -1166,14 +1165,6 @@ function ThreadDetailBody(
   const userInputToggled =
     userInputToggle !== null && userInputToggle.requestId === activeUserInputRequestId;
   const userInputCollapsed = userInputToggled && userInputToggle.collapsed;
-  // A height React sets from keyboard state lags the sticky translation by a Yoga pass and
-  // flashes over the nav header on the way up, so the usage panel reserves the keyboard instead.
-  const [lastKnownKeyboardHeight, setLastKnownKeyboardHeight] = useState(0);
-  if (liveKeyboardHeight > 0 && liveKeyboardHeight !== lastKnownKeyboardHeight) {
-    setLastKnownKeyboardHeight(liveKeyboardHeight);
-  }
-  const reservedKeyboardHeight =
-    lastKnownKeyboardHeight > 0 ? lastKnownKeyboardHeight : ESTIMATED_KEYBOARD_HEIGHT;
   // Waiting for a visibility render misses the first keyboard frames.
   const keyboardStickyEnabled =
     Platform.OS === "ios"
@@ -1232,37 +1223,21 @@ function ThreadDetailBody(
     }),
     flexGrow: 0,
   }));
-  // The usage panel stacks with the composer and any approval card, so it gets
-  // whatever room they leave below the header. Measured only while it is open
-  // so typing in the composer does not re-render the screen.
-  const usageLimitsOpen = usageLimitsReport !== null && activeUserInputRequestId === null;
-  const [usageLimitsLayout, setUsageLimitsLayout] = useState({ overlay: 0, panel: 0 });
-  const handleComposerOverlayLayout = (event: LayoutChangeEvent) => {
-    if (!questionInFlow) onComposerLayout(event);
-    if (!usageLimitsOpen) return;
-    const overlay = event.nativeEvent.layout.height;
-    setUsageLimitsLayout((current) =>
-      current.overlay === overlay ? current : { ...current, overlay },
-    );
-  };
-  const handleUsageLimitsLayout = (event: LayoutChangeEvent) => {
-    const panel = event.nativeEvent.layout.height;
-    setUsageLimitsLayout((current) => (current.panel === panel ? current : { ...current, panel }));
-  };
-  const overlayBesideUsageLimits =
-    usageLimitsLayout.overlay > 0
-      ? usageLimitsLayout.overlay - usageLimitsLayout.panel
-      : composerOverlapHeight;
-  // The floor keeps the close row on screen when the stack below leaves no room at all.
-  const usageLimitsMaxHeight = Math.max(
-    USAGE_LIMITS_PANEL_MIN_HEIGHT,
-    Math.min(
-      Math.round(screenAreaHeight * 0.4),
-      screenAreaHeight -
-        navigationHeaderHeight -
-        reservedKeyboardHeight -
-        overlayBesideUsageLimits -
-        USAGE_LIMITS_PANEL_GAP * 2,
+  const usageLimitsOpen = usageLimitsReport !== null && !composerSlotHidden;
+  const usageLimitsGap =
+    USAGE_LIMITS_PANEL_GAP + (showFloatingStatus ? FLOATING_WORKING_CONTROL_COVERAGE : 0);
+  const usageLimitsMaxHeight = useDerivedValue(() =>
+    Math.max(
+      USAGE_LIMITS_PANEL_MIN_HEIGHT,
+      Math.min(
+        Math.round(screenAreaHeight * 0.4),
+        screenAreaHeight -
+          navigationHeaderHeight +
+          (keyboardStickyEnabled ? keyboardTranslation.value : 0) -
+          contentInsetEndAdjustment.value -
+          usageLimitsGap -
+          USAGE_LIMITS_PANEL_GAP,
+      ),
     ),
   );
   // A toggle animates the card; a new request starts expanded at once.
@@ -1845,10 +1820,30 @@ function ThreadDetailBody(
               {questionInFlow ? (
                 <Animated.View pointerEvents="none" style={questionStatusSpace} />
               ) : null}
+              {usageLimitsOpen ? (
+                <View
+                  pointerEvents="box-none"
+                  className="w-full self-center items-end"
+                  style={{ maxWidth: contentMaxWidth, paddingBottom: usageLimitsGap }}
+                >
+                  <Animated.View
+                    style={{ width: "80%", marginRight: 16 }}
+                    entering={FadeInDown.duration(180)}
+                    exiting={FadeOut.duration(120)}
+                  >
+                    <ComposerUsageLimits
+                      report={usageLimitsReport}
+                      environmentId={props.environmentId}
+                      maxHeight={usageLimitsMaxHeight}
+                      onClose={dismissUsageLimits}
+                    />
+                  </Animated.View>
+                </View>
+              ) : null}
               {/* No paddingTop here: the overlay's measured height becomes the
                 list's bottom inset, so any padding above the pill/composer
                 pushes the resting content floor up by the same amount. */}
-              <View onLayout={handleComposerOverlayLayout} className="w-full">
+              <View onLayout={questionInFlow ? undefined : onComposerLayout} className="w-full">
                 <View className="w-full self-center" style={{ maxWidth: contentMaxWidth }}>
                   <FloatingWorkingControl
                     colorScheme={isDarkMode ? "dark" : "light"}
@@ -1979,22 +1974,6 @@ function ThreadDetailBody(
                         <ComposerErrorNotice
                           message={composerError}
                           onDismiss={() => clearThreadComposerError(selectedThreadKey)}
-                        />
-                      </Animated.View>
-                    ) : null}
-                    {usageLimitsReport && activeUserInputRequestId === null ? (
-                      <Animated.View
-                        className="shrink-0 px-4"
-                        style={{ paddingBottom: USAGE_LIMITS_PANEL_GAP }}
-                        onLayout={handleUsageLimitsLayout}
-                        entering={FadeInDown.duration(220)}
-                        exiting={FadeOut.duration(140)}
-                      >
-                        <ComposerUsageLimits
-                          report={usageLimitsReport}
-                          environmentId={props.environmentId}
-                          maxHeight={usageLimitsMaxHeight}
-                          onClose={dismissUsageLimits}
                         />
                       </Animated.View>
                     ) : null}
@@ -2214,6 +2193,7 @@ function ThreadDetailBody(
                         onStopThread={props.onStopThread}
                         onResumeQueue={props.onResumeQueue}
                         onSendMessage={handleSendMessage}
+                        usageLimitsOpen={usageLimitsOpen}
                         onShowUsageLimits={showUsageLimits}
                         onUpdateModelOptions={props.draftMode?.onUpdateModelOptions}
                         canSwitchProvider={props.canSwitchThreadProvider}

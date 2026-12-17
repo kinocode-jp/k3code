@@ -200,6 +200,7 @@ export interface ThreadComposerProps {
     followUp?: ActiveTurnComposerAction,
     stillSendable?: () => boolean,
   ) => Promise<MessageId | null>;
+  readonly usageLimitsOpen: boolean;
   readonly onShowUsageLimits: (report: UsageLimitsReport | null) => void;
   readonly onUpdateModelOptions?: (
     options: ReadonlyArray<ProviderOptionSelection> | undefined,
@@ -529,6 +530,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
   const { usesLargeControls, paddingVertical: surfacePaddingVertical } = useComposerChrome();
   const showsCommandMenu =
     !isSubmissionLocked &&
+    !props.usageLimitsOpen &&
     composerMenu.trigger !== null &&
     composerMenu.trigger !== undefined &&
     (composerMenu.items.length > 0 || composerMenu.trigger.kind === "pull-request");
@@ -1013,13 +1015,19 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
             !isRecordingDictation &&
             voiceInput.state.phase !== "transcribing" &&
             voiceInput.state.phase !== "post-processing" &&
-            !composerMenu.trigger &&
-            props.canOperateThread &&
-            draftMessage.trim().length === 0
+            props.canOperateThread
           }
+          showPrompts={!composerMenu.trigger && draftMessage.trim().length === 0}
           disabled={isSubmissionLocked}
           usageSummary={selectedModelUsageSummary}
-          onPressUsageLimits={usageLimitsOffered ? openUsageLimits : undefined}
+          usageLimitsOpen={props.usageLimitsOpen}
+          onPressUsageLimits={
+            props.usageLimitsOpen
+              ? () => onShowUsageLimits(null)
+              : usageLimitsOffered
+                ? openUsageLimits
+                : undefined
+          }
           onOpenSettings={() => {
             Keyboard.dismiss();
             navigation.navigate("SettingsQuickPrompts");

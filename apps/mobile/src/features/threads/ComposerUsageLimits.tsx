@@ -1,7 +1,8 @@
 import { providerClients } from "@t3tools/client-runtime/provider-clients";
 import type { EnvironmentId, UsageLimitsReport } from "@t3tools/contracts";
 import { T, useGT } from "gt-react-native";
-import { Pressable, ScrollView, View } from "react-native";
+import { Pressable, View } from "react-native";
+import Animated, { type DerivedValue, useAnimatedStyle } from "react-native-reanimated";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
@@ -15,25 +16,26 @@ export function ComposerUsageLimits({
 }: {
   readonly report: UsageLimitsReport;
   readonly environmentId: EnvironmentId;
-  readonly maxHeight: number;
+  readonly maxHeight: DerivedValue<number>;
   readonly onClose: () => void;
 }) {
   const gt = useGT();
+  const scrollStyle = useAnimatedStyle(() => ({ maxHeight: maxHeight.value }));
   const now = Date.parse(report.createdAt);
   const close = (
     <Pressable
       accessibilityLabel={gt`Dismiss usage limits`}
       accessibilityRole="button"
-      hitSlop={12}
       onPress={onClose}
-      className="-me-1 p-1 active:opacity-60"
+      className="items-center justify-center active:opacity-60"
+      style={{ width: 48, height: 48, marginVertical: -10, marginEnd: -14 }}
     >
       <SymbolView name="xmark" size={14} tintColorClassName="accent-icon-muted" type="monochrome" />
     </Pressable>
   );
   return (
-    <View className="overflow-hidden rounded-[20px] border-continuous bg-card">
-      <ScrollView bounces={false} showsVerticalScrollIndicator={false} style={{ maxHeight }}>
+    <View className="overflow-hidden rounded-[20px] border border-border-subtle border-continuous bg-card">
+      <Animated.ScrollView bounces={false} keyboardShouldPersistTaps="handled" style={scrollStyle}>
         {report.accounts.map((account, index) => {
           const resetCreditInput =
             account.resetCreditInput ??
@@ -93,7 +95,7 @@ export function ComposerUsageLimits({
             {notice}
           </Text>
         ))}
-      </ScrollView>
+      </Animated.ScrollView>
     </View>
   );
 }

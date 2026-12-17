@@ -1,6 +1,8 @@
 import "vite-plus/test/config";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- tsdown needs the asset path when it reads this config.
 import * as NodePath from "node:path";
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- パッケージ版にも同じ Python ソースを埋め込む。
+import * as NodeFS from "node:fs";
 import { defineConfig, mergeConfig } from "vite-plus";
 
 import baseConfig from "../../vite.config.ts";
@@ -149,6 +151,12 @@ export default mergeConfig(
         js: "#!/usr/bin/env node\n",
       },
       define: {
+        __K3CODE_COLAB_SCRIPT__: JSON.stringify(
+          NodeFS.readFileSync(
+            NodePath.join(import.meta.dirname, "../../integrations/colab/server.py"),
+            "utf8",
+          ),
+        ),
         __K3CODE_BUILD_CHANNEL__: JSON.stringify(cliBuildChannel),
         __K3CODE_TELEMETRY_CHANNEL__: JSON.stringify(telemetryChannel),
         __K3CODE_BUILD_RELAY_URL__: JSON.stringify(repoEnv.K3CODE_RELAY_URL?.trim() ?? ""),

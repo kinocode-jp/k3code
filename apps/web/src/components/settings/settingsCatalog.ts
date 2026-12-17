@@ -262,6 +262,10 @@ export const settingsCategories = [
         items: ["bots", "scheduled-tasks", "workflows-beta", "workflow-skipped-runs"],
       },
       {
+        title: msg("Cloud computing"),
+        items: ["colab-gpu"],
+      },
+      {
         title: msg("MCP"),
         items: ["mcp-servers", "external-code-mcp", "mcp-gateway-beta", "external-mcp", "mcp-url"],
       },
