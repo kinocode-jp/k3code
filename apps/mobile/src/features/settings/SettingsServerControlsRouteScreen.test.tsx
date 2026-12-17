@@ -14,6 +14,15 @@ const { Children, mocks } = vi.hoisted(() => ({
     targets: [] as ReturnType<typeof environment>[],
     readOnly: new Set<string>(),
     projectSelected: false,
+    canOperateSkydive: true,
+    skydiveState: {
+      supported: false,
+      installed: false,
+      chatGptAppPath: null as string | null,
+      skydiveVersion: null as string | null,
+      shortcut: "Control+Space",
+      platform: "linux",
+    },
   },
 }));
 
@@ -60,7 +69,8 @@ vi.mock("./components/SourceControlProvidersSection", () => ({
 vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ bottom: 0 }) }));
 vi.mock("@react-navigation/native", () => ({ useNavigation: () => ({}) }));
 vi.mock("../../state/session", () => ({
-  readEnvironmentScope: () => true,
+  readEnvironmentScope: () => mocks.canOperateSkydive,
+  useEnvironmentScope: () => mocks.canOperateSkydive,
   useEnvironmentsWithScope: () =>
     new Set(
       mocks.targets
@@ -70,7 +80,7 @@ vi.mock("../../state/session", () => ({
 }));
 vi.mock("../../state/server", () => ({ serverEnvironment: { updateSettings: {} } }));
 vi.mock("../../state/computerUse", () => ({
-  computerUseEnvironment: { setEnabled: {}, uninstall: {} },
+  computerUseEnvironment: { setEnabled: {}, uninstall: {}, launchSkydive: {} },
   useComputerUseState: () => ({
     state: {
       supported: false,
@@ -81,6 +91,12 @@ vi.mock("../../state/computerUse", () => ({
     },
     loaded: true,
     error: null,
+  }),
+  useSkydiveState: () => ({
+    state: mocks.skydiveState,
+    loaded: true,
+    error: null,
+    refresh: () => {},
   }),
 }));
 vi.mock("../../state/environments", () => ({ useEnvironments: () => ({ environments: [] }) }));
@@ -142,7 +158,24 @@ vi.mock("./components/SettingsSwitchRow", () => ({
     </button>
   ),
 }));
-vi.mock("./components/SettingsRow", () => ({ SettingsRow: () => null }));
+vi.mock("./components/SettingsRow", () => ({
+  SettingsRow: ({
+    label,
+    value,
+    disabled,
+    onPress,
+  }: {
+    label: string;
+    value?: string;
+    disabled?: boolean;
+    onPress?: () => void;
+  }) => (
+    <button type="button" data-settings-row={label} disabled={disabled} onClick={onPress}>
+      {label}
+      {value ? `: ${value}` : ""}
+    </button>
+  ),
+}));
 vi.mock("./components/BranchNamingSettings", () => ({
   BranchNamingSettings: (props: { onChange: (patch: ServerSettingsPatch) => void }) => {
     mocks.branchNaming.onChange = props.onChange;
@@ -198,6 +231,15 @@ beforeEach(() => {
   mocks.targets = [environment("local", "Local")];
   mocks.projectSelected = false;
   mocks.readOnly = new Set();
+  mocks.canOperateSkydive = true;
+  mocks.skydiveState = {
+    supported: false,
+    installed: false,
+    chatGptAppPath: null,
+    skydiveVersion: null,
+    shortcut: "Control+Space",
+    platform: "linux",
+  };
   mocks.alert.mockReset();
   mocks.updateSettings.mockReset();
   mocks.updateSettings.mockResolvedValue(AsyncResult.success(undefined));
@@ -240,5 +282,50 @@ describe("SettingsServerControlsRouteScreen", () => {
       (button) => button.textContent === "Auto-settle merged threads",
     )!;
     expect(autoSettle.disabled).toBe(true);
+  });
+
+  it("renders OpenAI Skydive row on macOS hosts and launches on press", async () => {
+    mocks.skydiveState = {
+      supported: true,
+      installed: true,
+      chatGptAppPath: "/Applications/ChatGPT.app",
+      skydiveVersion: "26.1213.1002518",
+      shortcut: "Option+Space",
+      platform: "darwin",
+    };
+    act(() => root.render(<SettingsThreadsRouteScreen />));
+
+    const skydiveButton = container.querySelector<HTMLButtonElement>(
+      '[data-settings-row="OpenAI Skydive"]',
+    );
+    expect(skydiveButton).not.toBeNull();
+    expect(skydiveButton?.disabled).toBe(false);
+
+    await act(async () => {
+      skydiveButton?.click();
+    });
+    expect(mocks.updateSettings).toHaveBeenCalledWith({
+      environmentId: "local",
+      input: {},
+    });
+  });
+
+  it("disables OpenAI Skydive row when operate permission is missing", () => {
+    mocks.canOperateSkydive = false;
+    mocks.skydiveState = {
+      supported: true,
+      installed: true,
+      chatGptAppPath: "/Applications/ChatGPT.app",
+      skydiveVersion: "26.1213.1002518",
+      shortcut: "Option+Space",
+      platform: "darwin",
+    };
+    act(() => root.render(<SettingsThreadsRouteScreen />));
+
+    const disabledButton = container.querySelector<HTMLButtonElement>(
+      '[data-settings-row="OpenAI Skydive"]',
+    );
+    expect(disabledButton).not.toBeNull();
+    expect(disabledButton?.disabled).toBe(true);
   });
 });

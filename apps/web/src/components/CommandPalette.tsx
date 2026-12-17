@@ -116,7 +116,9 @@ import { useDesktopLocalBootstraps } from "../connection/useDesktopLocalBootstra
 import { useHandleNewThread } from "../hooks/useHandleNewThread";
 import { useActiveCopyReferenceTarget } from "../hooks/useActiveCopyReferenceTarget";
 import { copyActiveReference } from "../lib/copyThreadReference";
+import { launchSkydiveFromRouteTarget } from "../lib/launchSkydive";
 import { moveDraftToProject } from "../lib/moveDraftToProject";
+import { useSkydiveState } from "../state/computerUse";
 import {
   queueWorkspaceFocusFromPalette,
   requestWorkspaceContentFocus,
@@ -2058,6 +2060,32 @@ function OpenCommandPaletteDialog(props: {
       icon: <WorkflowIcon className={ITEM_ICON_CLASS} />,
       run: async () => {
         await navigate({ to: "/workflows" });
+      },
+    });
+  }
+
+  const skydiveEnvironmentId =
+    paletteRouteTarget?.kind === "server"
+      ? paletteRouteTarget.threadRef.environmentId
+      : paletteRouteTarget?.kind === "draft"
+        ? (activeDraftThread?.environmentId ?? currentProjectEnvironmentId ?? primaryEnvironmentId)
+        : (currentProjectEnvironmentId ?? primaryEnvironmentId);
+  const { state: skydiveState } = useSkydiveState(skydiveEnvironmentId);
+  const canOperateSkydive = useEnvironmentScope(
+    skydiveEnvironmentId,
+    AuthOrchestrationOperateScope,
+  );
+
+  if (skydiveState.installed && canOperateSkydive) {
+    actionItems.push({
+      kind: "action",
+      value: "action:launch-skydive",
+      searchTerms: ["skydive", "openai", "chatgpt", "computer use", "desktop", "voice", "mac"],
+      title: gt`Launch OpenAI Skydive`,
+      icon: <MonitorIcon className={ITEM_ICON_CLASS} />,
+      shortcutCommand: "skydive.launch",
+      run: async () => {
+        await launchSkydiveFromRouteTarget(paletteRouteTarget, skydiveEnvironmentId);
       },
     });
   }

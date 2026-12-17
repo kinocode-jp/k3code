@@ -1448,6 +1448,13 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("computer use cua driver desktop apps background gui automation")],
   },
   {
+    id: "openai-skydive",
+    title: msg("OpenAI Skydive"),
+    to: "/settings/devices",
+    targetId: "openai-skydive",
+    searchTerms: [msg("skydive openai chatgpt computer use shortcut macos desktop voice")],
+  },
+  {
     id: "browser-profiles",
     title: msg("Browser profiles"),
     to: "/settings/browser",

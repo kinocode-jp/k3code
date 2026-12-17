@@ -1,11 +1,18 @@
 import { describe, expect, it } from "@effect/vitest";
-import { EnvironmentId, ProviderInstanceId, ThreadId, TurnItemId } from "@t3tools/contracts";
+import {
+  DEFAULT_SKYDIVE_STATE,
+  EnvironmentId,
+  ProviderInstanceId,
+  ThreadId,
+  TurnItemId,
+} from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import { McpSchema, McpServer } from "effect/ai";
 
 import * as ComputerUseRequests from "../computerUse/ComputerUseRequests.ts";
 import * as ComputerUseService from "../computerUse/ComputerUseService.ts";
+import * as SkydiveService from "../computerUse/SkydiveService.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as McpHttpServer from "./McpHttpServer.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
@@ -41,6 +48,20 @@ const CLIENT = McpSchema.McpServerClient.of({
   getClient: Effect.die("unused"),
 });
 
+const NOOP_SKYDIVE_LAYER = Layer.succeed(
+  SkydiveService.SkydiveService,
+  SkydiveService.SkydiveService.of({
+    getState: Effect.succeed(DEFAULT_SKYDIVE_STATE),
+    launch: () =>
+      Effect.succeed({
+        launched: true,
+        promptCopied: false,
+        shortcut: "Control+Space",
+        message: "Opened OpenAI Skydive.",
+      }),
+  }),
+);
+
 describe("McpComputerUseToolkit", () => {
   it.effect("returns text and native MCP image blocks from computer_use_call", () =>
     Effect.scoped(
@@ -51,6 +72,8 @@ describe("McpComputerUseToolkit", () => {
           "computer_use_call",
           "computer_use_request_enable",
           "computer_use_status",
+          "skydive_launch",
+          "skydive_status",
         ]);
 
         const pngBase64 = Buffer.from("fake-png-bytes").toString("base64");
@@ -94,6 +117,7 @@ describe("McpComputerUseToolkit", () => {
               }),
             ),
             Layer.provide(Layer.mock(ComputerUseRequests.ComputerUseRequests)({})),
+            Layer.provide(NOOP_SKYDIVE_LAYER),
           ),
         ),
       ),
@@ -138,6 +162,7 @@ describe("McpComputerUseToolkit", () => {
                   }),
               }),
             ),
+            Layer.provide(NOOP_SKYDIVE_LAYER),
           ),
         ),
       ),
@@ -175,6 +200,7 @@ describe("McpComputerUseToolkit", () => {
             ),
             Layer.provide(Layer.mock(ComputerUseService.ComputerUseService)({})),
             Layer.provide(Layer.mock(ComputerUseRequests.ComputerUseRequests)({})),
+            Layer.provide(NOOP_SKYDIVE_LAYER),
           ),
         ),
       ),
@@ -231,6 +257,56 @@ describe("McpComputerUseToolkit", () => {
               }),
             ),
             Layer.provide(Layer.mock(ComputerUseRequests.ComputerUseRequests)({})),
+            Layer.provide(NOOP_SKYDIVE_LAYER),
+          ),
+        ),
+      ),
+    ),
+  );
+
+  it.effect("exposes skydive_status and skydive_launch through the computer-use toolkit", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const server = yield* McpServer.McpServer;
+        const result = yield* server
+          .callTool({
+            name: "skydive_launch",
+            arguments: { prompt: "Summarize the open chart" },
+          })
+          .pipe(
+            Effect.provideService(McpInvocationContext.McpInvocationContext, SCOPE),
+            Effect.provideService(McpSchema.McpServerClient, CLIENT),
+          );
+        expect(result.isError, JSON.stringify(result.content)).toBe(false);
+        const first = result.content[0];
+        expect(first?.type).toBe("text");
+        if (first?.type === "text") {
+          const parsed = JSON.parse(first.text) as { launched: boolean; promptCopied: boolean };
+          expect(parsed.launched).toBe(true);
+          expect(parsed.promptCopied).toBe(true);
+        }
+      }).pipe(
+        Effect.provide(
+          McpHttpServer.layerComputerUseToolkit.pipe(
+            Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+            Layer.provide(McpToolAccessTestkit.liveThreadsLayer),
+            Layer.provide(Layer.mock(ComputerUseService.ComputerUseService)({})),
+            Layer.provide(Layer.mock(ComputerUseRequests.ComputerUseRequests)({})),
+            Layer.provide(
+              Layer.succeed(
+                SkydiveService.SkydiveService,
+                SkydiveService.SkydiveService.of({
+                  getState: Effect.succeed(DEFAULT_SKYDIVE_STATE),
+                  launch: (input) =>
+                    Effect.succeed({
+                      launched: true,
+                      promptCopied: Boolean(input.prompt?.trim()),
+                      shortcut: "Control+Space",
+                      message: "Opened OpenAI Skydive.",
+                    }),
+                }),
+              ),
+            ),
           ),
         ),
       ),

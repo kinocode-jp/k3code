@@ -13,7 +13,11 @@ import {
   requiredScopesForServerSettingsPatch,
   type EnvironmentId,
 } from "@t3tools/contracts";
-import { readEnvironmentScope, useEnvironmentsWithScope } from "../../state/session";
+import {
+  readEnvironmentScope,
+  useEnvironmentScope,
+  useEnvironmentsWithScope,
+} from "../../state/session";
 import { useEnvironments } from "../../state/environments";
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -65,7 +69,12 @@ import { PullRequestGlyph } from "../pull-requests/pullRequestGlyphs";
 import { resolveDefaultThreadEnvironmentId } from "@t3tools/client-runtime/state/project-grouping";
 import { AutoSettleSettingsRows } from "./ThreadSettingsSections";
 import { supportsSharedSettingsSync } from "@t3tools/client-runtime/state/shared-settings";
-import { computerUseEnvironment, useComputerUseState } from "../../state/computerUse";
+import {
+  computerUseEnvironment,
+  useComputerUseState,
+  useSkydiveState,
+} from "../../state/computerUse";
+import { formatEnvironmentQueryError } from "../../state/query";
 
 type SettingsPage = "fallback-model" | "threads" | "source-control" | "worktrees" | "maintenance";
 
@@ -168,11 +177,15 @@ function planServerSettingsWrites(
 
 function MobileDesktopAutomationSection(props: {
   readonly environmentId: EnvironmentId | null;
+  readonly skydiveShortcut?: string | undefined;
   readonly disabled: boolean;
   readonly managedSubtitle: string;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const { state, loaded, error } = useComputerUseState(props.environmentId);
+  const { state: skydiveState, refresh: refreshSkydive } = useSkydiveState(props.environmentId);
+  const canOperateSkydive = useEnvironmentScope(props.environmentId, AuthOrchestrationOperateScope);
   const setEnabledCmd = useAtomCommand(computerUseEnvironment.setEnabled, {
     label: "toggle desktop automation",
     reportFailure: false,
@@ -181,8 +194,18 @@ function MobileDesktopAutomationSection(props: {
     label: "remove cua-driver",
     reportFailure: false,
   });
-  const [busyAction, setBusyAction] = useState<"enable" | "disable" | "uninstall" | null>(null);
+  const launchSkydiveCmd = useAtomCommand(computerUseEnvironment.launchSkydive, {
+    label: "launch skydive",
+    reportFailure: false,
+  });
+  const [busyAction, setBusyAction] = useState<
+    "enable" | "disable" | "uninstall" | "skydive" | null
+  >(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [skydiveNotice, setSkydiveNotice] = useState<{
+    readonly environmentId: EnvironmentId;
+    readonly text: string;
+  } | null>(null);
 
   if (props.environmentId === null) {
     return (
@@ -249,6 +272,41 @@ function MobileDesktopAutomationSection(props: {
     }
   };
 
+  const launchSkydive = async () => {
+    const envId = props.environmentId;
+    if (envId === null || !readEnvironmentScope(envId, AuthOrchestrationOperateScope)) return;
+    setBusyAction("skydive");
+    setSkydiveNotice(null);
+    const result = await launchSkydiveCmd({
+      environmentId: envId,
+      input: {},
+    }).finally(() => {
+      setBusyAction(null);
+    });
+    if (result._tag === "Failure") {
+      setSkydiveNotice({
+        environmentId: envId,
+        text: formatEnvironmentQueryError(result.cause, m),
+      });
+    } else if (result._tag === "Success") {
+      setSkydiveNotice({
+        environmentId: envId,
+        text: gt`Opened OpenAI Skydive on this host.`,
+      });
+      refreshSkydive();
+    }
+  };
+
+  const activeSkydiveNotice =
+    skydiveNotice?.environmentId === props.environmentId ? skydiveNotice.text : null;
+  const activeSkydiveShortcut = props.skydiveShortcut ?? skydiveState.shortcut;
+  const skydiveValue =
+    activeSkydiveNotice ??
+    (skydiveState.installed
+      ? gt`Tap to open OpenAI Skydive on this Mac (${{ shortcut: activeSkydiveShortcut }}).`
+      : gt`Install or update the ChatGPT desktop app on this Mac to enable Skydive.`);
+  const showSkydiveRow = skydiveState.supported;
+
   return (
     <SettingsSection title={gt`Desktop automation`}>
       <SettingsSwitchRow
@@ -267,6 +325,18 @@ function MobileDesktopAutomationSection(props: {
           valuePosition="below"
           disabled={props.disabled || isBusy}
           onPress={() => void remove()}
+        />
+      ) : null}
+      {showSkydiveRow ? (
+        <SettingsRow
+          icon="desktopcomputer"
+          label={gt`OpenAI Skydive`}
+          value={busyAction === "skydive" ? gt`Launching OpenAI Skydive…` : skydiveValue}
+          valuePosition="below"
+          disabled={!skydiveState.installed || !canOperateSkydive || isBusy}
+          {...(skydiveState.installed && canOperateSkydive
+            ? { onPress: () => void launchSkydive() }
+            : {})}
         />
       ) : null}
     </SettingsSection>
@@ -616,6 +686,11 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                       selectedTargets.length === 1
                         ? (selectedTargets[0]?.environmentId ?? null)
                         : null
+                    }
+                    skydiveShortcut={
+                      selectedTargets.length === 1
+                        ? selectedTargets[0]?.serverConfig.settings.skydiveShortcut
+                        : undefined
                     }
                     disabled={disabledFor("enableComputerUse")}
                     managedSubtitle={managedSubtitle(

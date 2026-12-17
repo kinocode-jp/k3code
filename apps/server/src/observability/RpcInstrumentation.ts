@@ -309,6 +309,8 @@ const RPC_AGGREGATES = {
   [WS_METHODS.computerUseDiagnose]: "computerUse",
   [WS_METHODS.computerUseAnswerRequest]: "computerUse",
   [WS_METHODS.subscribeComputerUseState]: "computerUse",
+  [WS_METHODS.skydiveGetState]: "computerUse",
+  [WS_METHODS.skydiveLaunch]: "computerUse",
   [WS_METHODS.subscribeServerConfig]: "server",
   [WS_METHODS.subscribeServerLifecycle]: "server",
   [WS_METHODS.subscribeAuthAccess]: "auth",
