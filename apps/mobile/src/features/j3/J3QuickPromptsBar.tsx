@@ -11,11 +11,9 @@ import { cn } from "../../lib/cn";
 import { ThemedSwitch } from "../../components/ui/ThemedSwitch";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
-import {
-  resolveVisibleQuickPrompts,
-  type QuickPromptItem,
-  type SelectedModelUsageSummary,
-} from "./quickPrompts";
+import type { SelectedModelUsageSummary } from "@t3tools/shared/usageLimits";
+
+import { resolveVisibleQuickPrompts, type QuickPromptItem } from "./quickPrompts";
 
 export function J3QuickPromptsBar(props: {
   readonly visible: boolean;

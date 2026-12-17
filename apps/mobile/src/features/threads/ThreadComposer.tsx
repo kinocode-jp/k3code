@@ -27,6 +27,7 @@ import {
   collectProviderUsageLimits,
   hasProviderUsageLimits,
   isUsageLimitsCommand,
+  resolveSelectedModelUsageSummary,
 } from "@t3tools/shared/usageLimits";
 import { StackActions, useFocusEffect, useNavigation } from "@react-navigation/native";
 import { msg, T, useGT, useMessages } from "gt-react-native";
@@ -135,7 +136,6 @@ import {
   type NavigationWithFinishTransitioning,
 } from "./use-thread-settings-sheet-presentation";
 import { J3QuickPromptsBar } from "../j3/J3QuickPromptsBar";
-import { resolveSelectedModelUsageSummary } from "../j3/quickPrompts";
 import { useBotOfProject } from "../bots/useBots";
 
 export const COMPOSER_COLLAPSED_CHROME = 60;

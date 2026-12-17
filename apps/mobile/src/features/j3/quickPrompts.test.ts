@@ -1,11 +1,11 @@
 import { ProviderDriverKind, ProviderInstanceId, type ServerProvider } from "@t3tools/contracts";
+import { resolveSelectedModelUsageSummary } from "@t3tools/shared/usageLimits";
 import { describe, expect, it } from "vite-plus/test";
 
 import { m } from "../../i18n/messages";
 import {
   deleteQuickPrompt,
   resolveQuickPrompts,
-  resolveSelectedModelUsageSummary,
   resolveVisibleQuickPrompts,
   setQuickPromptEnabled,
   toStoredQuickPrompts,

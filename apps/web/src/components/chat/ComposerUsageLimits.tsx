@@ -1,9 +1,17 @@
-import type { EnvironmentId, UsageLimitsReport } from "@t3tools/contracts";
+import type {
+  EnvironmentId,
+  ProviderInstanceId,
+  ServerProvider,
+  UsageLimitSourceSnapshots,
+  UsageLimitsReport,
+} from "@t3tools/contracts";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
+import { resolveSelectedModelUsageSummary } from "@t3tools/shared/usageLimits";
 import { limitsNotice } from "@t3tools/shared/usageLimitsCopy";
 import { msg, T, useGT, useMessages, plural, part } from "gt-react";
 import { GaugeIcon } from "lucide-react";
 
+import { useNowMinute } from "../../hooks/useNowMinute";
 import { m, type MessageResolver } from "../../i18n/messages";
 import { ensureLocalApi } from "../../localApi";
 import { formatUpcomingTimestamp } from "../../timestampFormat";
@@ -44,6 +52,57 @@ function AccountSummary({ account }: { readonly account: UsageLimitsReport["acco
       )}
       {account.plan ? ` · ${account.plan}` : null}
     </>
+  );
+}
+
+/** The selected model's tightest limit, matching the mobile composer pill. */
+export function ComposerUsagePill({
+  instanceId,
+  model,
+  providers,
+  sources,
+  onOpen,
+}: {
+  readonly instanceId: ProviderInstanceId;
+  readonly model: string | null;
+  readonly providers: readonly ServerProvider[];
+  readonly sources: UsageLimitSourceSnapshots;
+  readonly onOpen: (() => void) | undefined;
+}) {
+  const gt = useGT();
+  // Ticking here, not in ChatView, so only the pill re-renders when a window resets.
+  const now = Date.parse(useNowMinute());
+  const summary = resolveSelectedModelUsageSummary({
+    selection: { instanceId, model },
+    providers,
+    sources,
+    now,
+  });
+  if (summary === null) return null;
+  const left = summary.remainingPercent;
+  return (
+    <Button
+      variant="outline"
+      size="xs"
+      className="ms-auto"
+      title={gt`${{ label: summary.windowLabel }}: ${{ left }}% left`}
+      aria-label={gt`${{ label: summary.windowLabel }}: ${{ left }}% left`}
+      disabled={onOpen === undefined}
+      onClick={onOpen}
+    >
+      <span
+        className={
+          summary.tone === "critical"
+            ? "inline-flex items-center gap-1 text-destructive"
+            : summary.tone === "low"
+              ? "inline-flex items-center gap-1 text-warning"
+              : "inline-flex items-center gap-1 text-muted-foreground"
+        }
+      >
+        <GaugeIcon className="size-3.5" />
+        <span className="tabular-nums">{gt`${{ left }}% left`}</span>
+      </span>
+    </Button>
   );
 }
 

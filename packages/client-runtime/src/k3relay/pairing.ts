@@ -1,4 +1,4 @@
-import { type EnvironmentId, K3_RELAY_PROVISIONAL_ORIGIN } from "@t3tools/contracts";
+import { type EnvironmentId, K3_RELAY_PROVISIONAL_ORIGIN, WS_METHODS } from "@t3tools/contracts";
 import {
   type DevicePairingRecord,
   type DevicePairingState,
@@ -23,6 +23,7 @@ import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as Socket from "effect/socket/Socket";
 import * as HttpClient from "effect/http/HttpClient";
 import { mFallback, msg } from "gt-i18n";
@@ -36,6 +37,7 @@ import {
 } from "../connection/catalog.ts";
 import { type ConnectionAttemptError, K3RelayConnectionTarget } from "../connection/model.ts";
 import * as EnvironmentRegistry from "../connection/registry.ts";
+import { EnvironmentSupervisor } from "../connection/supervisor.ts";
 import { fetchRemoteEnvironmentDescriptor } from "../environment/descriptor.ts";
 import { environmentEndpointUrl } from "../environment/endpoint.ts";
 import * as ClientCapabilities from "../platform/capabilities.ts";
@@ -245,6 +247,8 @@ const k3relayConnectionIdFor = (hostId: string, signer: E2eeDeviceSigner) =>
 /** Redeems the bootstrap credential over the new grant's tunnel and builds what gets saved. */
 export const redeemK3RelayPairing = Effect.fn("K3Relay.redeemPairing")(function* (
   paired: K3RelayPairedDevice,
+  pairedOver?: "k3-account",
+  ownEnvironmentId: EnvironmentId | null = null,
 ) {
   const presentation = yield* ClientCapabilities.ClientPresentation;
   const dpop = yield* Effect.serviceOption(ManagedRelay.ManagedRelayDpopSigner);
@@ -267,6 +271,9 @@ export const redeemK3RelayPairing = Effect.fn("K3Relay.redeemPairing")(function*
     const descriptor = yield* fetchRemoteEnvironmentDescriptor({
       httpBaseUrl: K3_RELAY_PROVISIONAL_ORIGIN,
     }).pipe(overTransport(tunnel.transport), Effect.mapError(redeemFailed));
+    if (descriptor.environmentId === ownEnvironmentId) {
+      return yield* failure("host-mismatch", "That host is this computer.");
+    }
     const proof = yield* dpop.value
       .createProof({
         method: "POST",
@@ -298,6 +305,7 @@ export const redeemK3RelayPairing = Effect.fn("K3Relay.redeemPairing")(function*
         deviceAlg: paired.signer.alg,
         devicePublicKey: encodeBase64url(paired.signer.publicKey),
         grant: paired.record.grant,
+        ...(pairedOver === undefined ? {} : { pairedOver }),
       }),
       credential: new DpopConnectionCredential({
         accessToken: access.access_token,
@@ -461,10 +469,30 @@ export const make = Effect.gen(function* () {
  */
 export const saveK3RelayPairedDevice = Effect.fn("K3Relay.savePairedDevice")(function* (
   paired: K3RelayPairedDevice,
+  /** This computer's own environment, which must not be saved again as a remote one. */
+  ownEnvironmentId: EnvironmentId | null = null,
+  pairedOver?: "k3-account",
 ) {
   const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
   const keys = yield* Effect.serviceOption(DeviceKeyStore);
-  const registration = yield* redeemK3RelayPairing(paired).pipe(
+  const registration = yield* redeemK3RelayPairing(paired, pairedOver, ownEnvironmentId).pipe(
+    Effect.tapError((error) => {
+      if (ownEnvironmentId === null || error.reason !== "host-mismatch") return Effect.void;
+      // Approval already created a grant. Revoke this new key through the local session.
+      return registry
+        .run(
+          ownEnvironmentId,
+          Effect.gen(function* () {
+            const supervisor = yield* EnvironmentSupervisor;
+            const session = yield* SubscriptionRef.get(supervisor.session);
+            if (Option.isNone(session)) return;
+            yield* session.value.client[WS_METHODS.k3RelayRevokeDevice]({
+              deviceId: deviceIdFromPublicKey(paired.signer.alg, paired.signer.publicKey),
+            });
+          }),
+        )
+        .pipe(Effect.timeout("3 seconds"), Effect.ignore);
+    }),
     Effect.onError(() =>
       Option.isSome(keys) ? Effect.ignore(keys.value.remove(paired.keyId)) : Effect.void,
     ),

@@ -3,7 +3,10 @@ import * as Notifications from "expo-notifications";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { consumeAndroidLaunchIntent } from "../../native/androidLaunchIntent";
-import { installAgentNotificationNavigation } from "./notificationNavigation";
+import {
+  installAgentNotificationNavigation,
+  setAgentNotificationPathname,
+} from "./notificationNavigation";
 import { consumeLastAgentNotificationResponse } from "./notificationResponseConsumer";
 
 import {
@@ -19,6 +22,11 @@ vi.mock("expo-notifications", () => ({
   addNotificationResponseReceivedListener: vi.fn(() => ({ remove: vi.fn() })),
   getLastNotificationResponseAsync: vi.fn(),
   clearLastNotificationResponseAsync: vi.fn(),
+  getPresentedNotificationsAsync: vi.fn(() => Promise.resolve([])),
+  dismissNotificationAsync: vi.fn(() => Promise.resolve()),
+}));
+vi.mock("react-native", () => ({
+  AppState: { addEventListener: vi.fn(() => ({ remove: vi.fn() })) },
 }));
 vi.mock("../../lib/rootNavigation", () => ({
   whenRootNavigationReady: (callback: () => void) => {
@@ -30,6 +38,7 @@ vi.mock("../../native/androidLaunchIntent", () => ({
 }));
 vi.mock("./androidNotifications", () => ({
   setAndroidThreadOnScreen: vi.fn(),
+  clearAndroidThreadNotifications: vi.fn(),
   consumePendingAndroidNotificationReplies: vi.fn(() => []),
   subscribeAndroidNotificationReplies: vi.fn(() => () => {}),
 }));
@@ -58,6 +67,27 @@ function responseWithData(data: Record<string, unknown>, identifier = "notificat
 afterEach(() => {
   readyQueue.length = 0;
   vi.restoreAllMocks();
+});
+
+it("clears only alerts for the opened thread, once per visit", async () => {
+  const presented = [
+    responseWithData({ deepLink: "/threads/env/thread" }, "first"),
+    responseWithData({ environmentId: "env", threadId: "thread" }, "second"),
+    responseWithData({ deepLink: "/threads/other/thread" }, "other"),
+  ].map((response) => (response as NotificationResponse).notification);
+  vi.mocked(Notifications.getPresentedNotificationsAsync).mockResolvedValueOnce(presented);
+  try {
+    setAgentNotificationPathname("/threads/env/thread");
+    setAgentNotificationPathname("/threads/env/thread/details");
+    await Promise.resolve();
+    expect(Notifications.getPresentedNotificationsAsync).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(Notifications.dismissNotificationAsync).mock.calls).toEqual([
+      ["first"],
+      ["second"],
+    ]);
+  } finally {
+    setAgentNotificationPathname("/");
+  }
 });
 
 describe("extractAgentNotificationDeepLink", () => {

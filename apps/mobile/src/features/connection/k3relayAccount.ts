@@ -25,7 +25,7 @@ export type MobileK3RelayAccountEvent = K3RelayAccountScreenEvent<
 
 /**
  * The device's account screen, kept while the app runs so leaving Add environment does not sign
- * out. Memory only, like the session itself (§20.5).
+ * out. The session is also kept across launches (`K3RelayAccountHostSync`).
  */
 export const k3relayAccountScreenAtom: Atom.Writable<MobileK3RelayAccountScreen> = Atom.make(
   initialK3RelayAccountScreen<

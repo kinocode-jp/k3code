@@ -34,7 +34,8 @@ export type WebK3RelayAccountEvent = K3RelayAccountScreenEvent<
 
 /**
  * The device's account screen, kept for the app's lifetime so closing the dialog does not sign
- * out or lose a sign-in the browser has not returned from. Memory only, like the session (§20.5).
+ * out or lose a sign-in the browser has not returned from. The session is also kept across
+ * launches (`K3RelayAccountHostSync`).
  */
 export const k3relayAccountScreenAtom: Atom.Writable<WebK3RelayAccountScreen> = Atom.make(
   initialK3RelayAccountScreen<WebK3RelayAccountSignIn, K3RelayAccountSession, K3RelayAccountHost>(

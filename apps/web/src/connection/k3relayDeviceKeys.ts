@@ -2,6 +2,7 @@ import {
   type DeviceSecretVault,
   DeviceKeyStore,
   DeviceKeyStoreError,
+  K3RelayAccountSessionStore,
   type WebDeviceKeyRecord,
   type WebDeviceKeyRecordStore,
   makeSoftwareDeviceKeyStore,
@@ -90,3 +91,83 @@ export const layer = Layer.effect(
       : makeSoftwareDeviceKeyStore(desktopDeviceSecretVault(desktop));
   }),
 ).pipe(Layer.provide(SecureRandom.layerWebCrypto));
+
+const ACCOUNT_SESSION_ID = "k3relay-account-session";
+
+interface SealedAccountSession {
+  readonly key: CryptoKey;
+  readonly iv: Uint8Array<ArrayBuffer>;
+  readonly data: ArrayBuffer;
+}
+
+/**
+ * The browser seals the kept session with a non-extractable AES-GCM key kept beside it, like the
+ * device keys: page code can use it, but the stored bytes alone do not reveal the session.
+ */
+const browserAccountSession = {
+  read: async () => {
+    const records = await store("readonly");
+    const sealed = (await request(() => records.get(ACCOUNT_SESSION_ID))) as
+      | SealedAccountSession
+      | undefined;
+    if (sealed === undefined) return null;
+    const plain = await crypto.subtle.decrypt(
+      { name: "AES-GCM", iv: sealed.iv },
+      sealed.key,
+      sealed.data,
+    );
+    return new TextDecoder().decode(plain);
+  },
+  write: async (text: string) => {
+    const key = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, [
+      "encrypt",
+      "decrypt",
+    ]);
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const data = await crypto.subtle.encrypt(
+      { name: "AES-GCM", iv },
+      key,
+      new TextEncoder().encode(text),
+    );
+    const records = await store("readwrite");
+    await request(() =>
+      records.put({ key, iv, data } satisfies SealedAccountSession, ACCOUNT_SESSION_ID),
+    );
+    return true;
+  },
+  remove: async () => {
+    const records = await store("readwrite");
+    await request(() => records.delete(ACCOUNT_SESSION_ID));
+    return true;
+  },
+};
+
+/** On desktop the OS keychain encrypts it (Electron `safeStorage`), as it does device keys. */
+const desktopAccountSession = (bridge: DesktopK3RelayDeviceKeys) => ({
+  read: () => bridge.read(ACCOUNT_SESSION_ID),
+  write: (text: string) => bridge.write(ACCOUNT_SESSION_ID, text),
+  remove: () => bridge.remove(ACCOUNT_SESSION_ID),
+});
+
+/**
+ * The kept account session, always encrypted at rest. Where that is impossible (no keychain), it
+ * is not kept and the device signs in again after a restart.
+ */
+export const accountSessionLayer = Layer.sync(K3RelayAccountSessionStore, () => {
+  const bridge = window.k3relayDeviceKeys;
+  const sealed = bridge === undefined ? browserAccountSession : desktopAccountSession(bridge);
+  return K3RelayAccountSessionStore.of({
+    read: Effect.tryPromise({ try: () => sealed.read(), catch: () => "unavailable" as const }).pipe(
+      Effect.map(Option.fromNullishOr),
+      Effect.orElseSucceed(() => Option.none()),
+    ),
+    write: Effect.fn("K3RelayAccountSessionStore.write")((text) =>
+      Effect.ignore(
+        Effect.tryPromise({ try: () => sealed.write(text), catch: () => "unavailable" }),
+      ),
+    ),
+    clear: Effect.ignore(
+      Effect.tryPromise({ try: () => sealed.remove(), catch: () => "unavailable" }),
+    ),
+  });
+});

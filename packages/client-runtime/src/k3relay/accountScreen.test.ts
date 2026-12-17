@@ -6,7 +6,7 @@ import {
   type K3RelayAccountScreenState,
   initialK3RelayAccountScreen,
   isK3RelayAccountCallback,
-  automaticKinocodeHost,
+  automaticAccountHost,
   k3relayAccountCallbackMatches,
   k3relayAccountScreenError,
   k3relayAccountScreenErrorText,
@@ -334,7 +334,7 @@ describe("what the screen says when something did not finish", () => {
   });
 });
 
-it("公式Kinocodeの未登録ホストが1台のときだけ自動接続する", () => {
+it("アカウントの未登録ホストを1台ずつ自動接続する", () => {
   const host = { hostId: "pc" };
   const ready = {
     kind: "signed-in",
@@ -346,20 +346,49 @@ it("公式Kinocodeの未登録ホストが1台のときだけ自動接続する"
     hosts: { status: "ready", hosts: [host] },
   } as const;
   const saved = new Set<string>();
-  expect(automaticKinocodeHost(ready, saved)?.host).toBe(host);
-  expect(automaticKinocodeHost(ready, new Set(["pc"]))).toBeNull();
-  expect(automaticKinocodeHost({ ...ready, provider: "github" }, saved)).toBeNull();
-  expect(automaticKinocodeHost({ ...ready, relayUrl: RELAY }, saved)).toBeNull();
+  expect(automaticAccountHost(ready, saved)?.host).toBe(host);
+  expect(automaticAccountHost(ready, new Set(["pc"]))).toBeNull();
+  // Every provider and relay, like T3 Connect.
+  expect(automaticAccountHost({ ...ready, provider: "github" }, saved)?.host).toBe(host);
+  expect(automaticAccountHost({ ...ready, relayUrl: RELAY }, saved)?.host).toBe(host);
   expect(
-    automaticKinocodeHost(
+    automaticAccountHost(
       { ...ready, hosts: { status: "ready", hosts: [host, { hostId: "pc2" }] } },
-      saved,
-    ),
+      new Set(["pc"]),
+    )?.host.hostId,
+  ).toBe("pc2");
+  expect(
+    automaticAccountHost(ready, saved, new Set([automaticAccountHost(ready, saved)!.key])),
   ).toBeNull();
   expect(
-    automaticKinocodeHost(
+    automaticAccountHost(
       { ...ready, hosts: { status: "ready", hosts: [{ hostId: "pc", online: false }] } },
       saved,
     ),
   ).toBeNull();
+  // Removed or declined on this device earlier: signing in again does not bring it back.
+  expect(
+    automaticAccountHost(
+      { ...ready, hosts: { status: "ready", hosts: [{ hostId: "pc", handled: true }] } },
+      saved,
+    ),
+  ).toBeNull();
+});
+
+it("a kept session shows as signed in but never connects from the screen", () => {
+  const restored = reduceK3RelayAccountScreen<Pending, Session, Host>(
+    initialK3RelayAccountScreen("wss://relay.k3.kinocode.jp"),
+    {
+      type: "session-restored",
+      relayUrl: "wss://relay.k3.kinocode.jp",
+      session: { keyId: "k" },
+      provider: "kinocode",
+    },
+  );
+  expect(restored.kind).toBe("signed-in");
+  const ready = reduceK3RelayAccountScreen(restored, {
+    type: "hosts-loaded",
+    hosts: [{ hostId: "pc" }],
+  });
+  expect(automaticAccountHost(ready, new Set())).toBeNull();
 });

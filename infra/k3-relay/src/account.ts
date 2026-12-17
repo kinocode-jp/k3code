@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off -- the relay signs and verifies with node:crypto.
 import * as NodeCrypto from "node:crypto";
 
 import { base32, base64url, decodeBase64url, lengthPrefixed } from "./bytes.ts";
@@ -21,6 +20,8 @@ import type { RelayStore } from "./store.ts";
  * entrance and a host list, never a permission: the host decides, by asking its user (20.3).
  * Identity is GitHub's numeric `id` or the OIDC `sub`, stored only as an HMAC.
  */
+
+export const ACCOUNT_RENEW_PATH = "/v1/account/token/renew";
 
 export const ACCOUNT_LABELS = {
   token: "k3relay-v1/account-token",
@@ -163,6 +164,8 @@ export class AccountHttpError extends Error {
 }
 
 const unauthorized = () => new AccountHttpError(401, "unauthorized");
+/** The session token itself is no longer accepted: the device should sign in again. */
+const sessionExpired = () => new AccountHttpError(401, "session-expired");
 const invalidGrant = () => new AccountHttpError(400, "invalid-grant");
 
 const sha256 = (data: Uint8Array | string): Buffer =>
@@ -216,8 +219,11 @@ export class AccountTokens {
     return `${ACCOUNT_TOKEN_PREFIX}.${base64url(payload)}.${base64url(sig)}`;
   }
 
-  /** Signature, shape and expiry. Returns null for anything else. */
-  verify(token: unknown, now: number): AccountClaims | null {
+  /**
+   * Signature, shape and expiry. Returns null for anything else. `expiredSince` lets a session
+   * that expired after that time through, for renewal only.
+   */
+  verify(token: unknown, now: number, expiredSince = now): AccountClaims | null {
     if (typeof token !== "string" || token.length > 2048) return null;
     const parts = token.split(".");
     if (parts.length !== 3 || parts[0] !== ACCOUNT_TOKEN_PREFIX) return null;
@@ -234,7 +240,9 @@ export class AccountTokens {
     )
       return null;
     const claims = parseAccountClaims(payload);
-    if (!claims || claims.exp <= now || claims.iat > now + ID_TOKEN_FUTURE_IAT_MS) return null;
+    if (!claims || claims.exp <= expiredSince || claims.iat > now + ID_TOKEN_FUTURE_IAT_MS) {
+      return null;
+    }
     return claims;
   }
 }
@@ -877,7 +885,9 @@ export class AccountService {
       throw unauthorized();
     }
     const now = this.#now();
-    const claims = this.tokens.verify(body.token, now);
+    // Expiry is judged last: a device whose request fails the checks below (a skewed clock, say)
+    // must not hear `session-expired`, which makes it drop its sign-in.
+    const claims = this.tokens.verify(body.token, now, Number.NEGATIVE_INFINITY);
     if (!claims || claims.typ !== "session" || claims.iss !== this.issuer) throw unauthorized();
     const { alg, ts, nonce } = body;
     if (!isDeviceAlg(alg) || (claims.use === "host" && alg !== "ed25519")) throw unauthorized();
@@ -908,8 +918,36 @@ export class AccountService {
     ) {
       throw unauthorized();
     }
-    if (!this.#store.accountExists(claims.sub)) throw unauthorized();
+    // A device renews even after a long time offline, its bound key's signature checked above.
+    const expiredSince =
+      path === ACCOUNT_RENEW_PATH ? now - this.#config.accountRenewMaxAgeMs : now;
+    if (claims.exp <= expiredSince) throw sessionExpired();
+    if (!this.#store.accountExists(claims.sub)) throw sessionExpired();
     return { accountId: claims.sub, use: claims.use, boundId, values };
+  }
+
+  /**
+   * A fresh session while the device returns within `accountRenewMaxAgeMs`, like T3 Connect's.
+   * By design there is no lifetime cap and no per-device revocation: sign-out only drops the
+   * bound key, so a copied token and key renew until the account is deleted (docs/ACCOUNTS.md).
+   */
+  renew(caller: { readonly accountId: string; readonly boundId: string }): {
+    token: string;
+    expiresAt: number;
+  } {
+    const now = this.#now();
+    const expiresAt = now + this.#config.accountTokenTtlMs;
+    const token = this.tokens.sign({
+      v: 1,
+      typ: "session",
+      iss: this.issuer,
+      sub: caller.accountId,
+      kid: caller.boundId,
+      use: "device",
+      iat: now,
+      exp: expiresAt,
+    });
+    return { token, expiresAt };
   }
 
   /** A ticket for one host, bound to the key the device will knock with. Device sessions only. */

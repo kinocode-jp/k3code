@@ -61,6 +61,10 @@ class T3AgentNotificationsModule : Module() {
       AgentNotifications.setThreadOnScreen(path)
     }
 
+    Function("clearThreadNotifications") { path: String ->
+      appContext.reactContext?.let { AgentNotifications.clearThread(it, path) }
+    }
+
     Function("consumePendingNotificationReplies") {
       appContext.reactContext?.let { AgentNotifications.consumePendingReplies(it) }
         ?: emptyList<Map<String, String>>()

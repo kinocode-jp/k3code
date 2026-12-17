@@ -1,4 +1,4 @@
-import { WS_METHODS } from "@t3tools/contracts";
+import { type EnvironmentId, WS_METHODS } from "@t3tools/contracts";
 import type { AccountProvider } from "@t3tools/shared/relay";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
@@ -184,6 +184,23 @@ export function createK3RelayAccountCommands<R, E>(
           Effect.flatMap((accounts) => accounts.completeSignIn(input.pending, input.callbackUrl)),
         ),
     }),
+    restore: createRuntimeCommand(runtime, {
+      label: `${label}:restore`,
+      execute: () => K3RelayAccountOnboarding.pipe(Effect.flatMap((accounts) => accounts.restore)),
+    }),
+    syncHosts: createRuntimeCommand(runtime, {
+      label: `${label}:sync-hosts`,
+      execute: (input: {
+        readonly ownHostId: string | null;
+        readonly ownEnvironmentId: EnvironmentId | null;
+        readonly deviceName: string;
+      }) => K3RelayAccountOnboarding.pipe(Effect.flatMap((accounts) => accounts.syncHosts(input))),
+    }),
+    signOut: createRuntimeCommand(runtime, {
+      label: `${label}:sign-out`,
+      execute: (input: { readonly keyId: string }) =>
+        K3RelayAccountOnboarding.pipe(Effect.flatMap((accounts) => accounts.signOut(input.keyId))),
+    }),
     forget: createRuntimeCommand(runtime, {
       label: `${label}:forget`,
       execute: (input: { readonly keyId: string }) =>
@@ -244,6 +261,7 @@ export function createK3RelayAccountCommands<R, E>(
         readonly session: K3RelayAccountSession;
         readonly host: K3RelayAccountHost;
         readonly deviceName: string;
+        readonly ownEnvironmentId?: EnvironmentId | null;
         readonly onProgress: (progress: K3RelayPairingProgress) => void;
       }) =>
         K3RelayAccountOnboarding.pipe(

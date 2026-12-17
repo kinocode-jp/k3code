@@ -1,4 +1,3 @@
-import { DEFAULT_K3_RELAY_URL } from "@t3tools/contracts";
 import { ACCOUNT_LOOPBACK_PATH, type AccountProvider } from "@t3tools/shared/relay";
 import * as Schema from "effect/Schema";
 import * as DateTime from "effect/DateTime";
@@ -212,27 +211,37 @@ export type K3RelayAccountScreenState<P, S, H> =
       readonly hosts: K3RelayAccountHostsState<H>;
       readonly connecting: K3RelayAccountConnecting | null;
       readonly error: K3RelayAccountScreenError | null;
+      /** Kept from an earlier launch: hosts removed since then must not come back from here. */
+      readonly restored?: true;
     };
 
-export function automaticKinocodeHost<
+/**
+ * The next host of the account to connect without asking, one at a time, like T3 Connect. A failed
+ * connect stops the run so its error stays on screen; `attempted` keeps a host from being retried.
+ */
+export function automaticAccountHost<
   P,
   S extends { readonly keyId: string },
-  H extends { readonly hostId: string; readonly online?: boolean },
->(state: K3RelayAccountScreenState<P, S, H>, saved: ReadonlySet<string>) {
+  H extends { readonly hostId: string; readonly online?: boolean; readonly handled?: boolean },
+>(
+  state: K3RelayAccountScreenState<P, S, H>,
+  saved: ReadonlySet<string>,
+  attempted: ReadonlySet<string> = new Set(),
+) {
   if (
     state.kind !== "signed-in" ||
-    state.provider !== "kinocode" ||
-    (state.relayUrl !== DEFAULT_K3_RELAY_URL &&
-      state.relayUrl !== DEFAULT_K3_RELAY_URL.replace(/^wss:/u, "https:")) ||
+    state.restored === true ||
     state.connecting !== null ||
     state.error !== null ||
-    state.hosts.status !== "ready" ||
-    state.hosts.hosts.length !== 1
+    state.hosts.status !== "ready"
   )
     return null;
-  const host = state.hosts.hosts[0];
-  if (!host || host.online === false || saved.has(host.hostId)) return null;
-  return { host, key: JSON.stringify([state.session.keyId, host.hostId]) };
+  for (const host of state.hosts.hosts) {
+    if (host.online === false || host.handled === true || saved.has(host.hostId)) continue;
+    const key = JSON.stringify([state.session.keyId, host.hostId]);
+    if (!attempted.has(key)) return { host, key };
+  }
+  return null;
 }
 
 export type K3RelayAccountScreenEvent<P, S, H> =
@@ -245,6 +254,12 @@ export type K3RelayAccountScreenEvent<P, S, H> =
   | { readonly type: "sign-in-failed"; readonly error: K3RelayAccountScreenError }
   | { readonly type: "sign-in-cancelled" }
   | { readonly type: "signed-in"; readonly session: S }
+  | {
+      readonly type: "session-restored";
+      readonly relayUrl: string;
+      readonly session: S;
+      readonly provider: AccountProvider;
+    }
   | { readonly type: "hosts-requested" }
   | { readonly type: "hosts-loaded"; readonly hosts: ReadonlyArray<H> }
   | { readonly type: "hosts-failed"; readonly error: K3RelayAccountScreenError }
@@ -312,6 +327,19 @@ export function reduceK3RelayAccountScreen<P, S, H>(
         return state.signIn === null ? state : { ...state, signIn: null, error: event.error };
       case "sign-in-cancelled":
         return state.signIn === null ? state : { ...state, signIn: null, error: null };
+      case "session-restored":
+        return state.signIn === null
+          ? {
+              kind: "signed-in",
+              relayUrl: event.relayUrl,
+              provider: event.provider,
+              session: event.session,
+              hosts: { status: "loading" },
+              connecting: null,
+              error: null,
+              restored: true,
+            }
+          : state;
       case "signed-in":
         return state.signIn?.step === "waiting"
           ? {

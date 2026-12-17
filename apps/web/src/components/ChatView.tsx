@@ -415,7 +415,7 @@ import { useProactivePanels } from "../hooks/useProactivePanels";
 import { useIncrementalTimelineEntries } from "../hooks/useIncrementalTimelineEntries";
 import { useRightPanelSurfaceClose } from "../hooks/useRightPanelSurfaceClose";
 import { ComposerBannerStack, type ComposerBannerStackItem } from "./chat/ComposerBannerStack";
-import { modelFallbackBannerItem } from "./chat/ComposerUsageLimits";
+import { ComposerUsagePill, modelFallbackBannerItem } from "./chat/ComposerUsageLimits";
 import { ComposerSurface } from "./chat/ComposerSurface";
 import { resolveThreadSyncPhase } from "../threadSync";
 import { hasAvailableCompactionProvider } from "./chat/compaction.logic";
@@ -4530,6 +4530,36 @@ export default function ChatView(props: ChatViewProps) {
                     }
                   >
                     <ChildThreadApprovals threadRef={activeThreadRef} />
+                    {composerMounted && canOperateThread ? (
+                      <div
+                        className="flex min-w-0 items-center gap-2 pb-1 empty:hidden"
+                        inert={queuedRunEdit.isSaving}
+                      >
+                        <QuickPromptChips
+                          onInsert={(text) => {
+                            if (
+                              composerRef.current?.insertTextAtEnd(text, {
+                                ensureLeadingBoundary: true,
+                              })
+                            )
+                              scheduleComposerFocusStable();
+                          }}
+                        />
+                        {activeProviderInstanceId !== null ? (
+                          <ComposerUsagePill
+                            instanceId={activeProviderInstanceId}
+                            model={activeUsageModel}
+                            providers={providerStatuses}
+                            sources={serverConfig?.usageLimitSources ?? EMPTY_USAGE_LIMIT_SOURCES}
+                            onOpen={
+                              usageLimitsOffered && usageLimitsKey !== null
+                                ? openUsageLimits
+                                : undefined
+                            }
+                          />
+                        ) : null}
+                      </div>
+                    ) : null}
                     <div className="relative">
                       <ComposerSurface.Shell contextRow={showComposerContextStrip}>
                         <ComposerSurface.Host
@@ -4585,18 +4615,6 @@ export default function ChatView(props: ChatViewProps) {
                                   bot={activeBot}
                                 />
                               </>
-                            ) : null}
-                            {composerMounted && canOperateThread ? (
-                              <QuickPromptChips
-                                onInsert={(text) => {
-                                  if (
-                                    composerRef.current?.insertTextAtEnd(text, {
-                                      ensureLeadingBoundary: true,
-                                    })
-                                  )
-                                    scheduleComposerFocusStable();
-                                }}
-                              />
                             ) : null}
                             {!composerMounted ? null : (
                               <ChatComposer

@@ -893,6 +893,7 @@ const layerRpcRequestObserver = Layer.succeed(
 type ConnectionPlatformLayerSource =
   | typeof ConnectionStorage.layer
   | typeof K3RelayDeviceKeys.layer
+  | typeof K3RelayDeviceKeys.accountSessionLayer
   | typeof layerConnectivity
   | typeof layerWakeups
   | typeof layerCapabilities
@@ -907,6 +908,7 @@ export const layer: Layer.Layer<
 > = Layer.mergeAll(
   ConnectionStorage.layer,
   K3RelayDeviceKeys.layer,
+  K3RelayDeviceKeys.accountSessionLayer,
   layerConnectivity,
   layerWakeups,
   layerCapabilities,

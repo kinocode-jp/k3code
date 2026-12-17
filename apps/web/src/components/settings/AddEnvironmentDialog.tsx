@@ -16,6 +16,7 @@ import {
   type DesktopSshEnvironmentTarget,
 } from "@t3tools/contracts";
 import {
+  connectionRoutes,
   RelayConnectionRegistration,
   RelayConnectionTarget,
 } from "@t3tools/client-runtime/connection";
@@ -60,7 +61,14 @@ import {
 } from "~/connection/onboarding";
 import { useEnvironmentQuery } from "~/state/query";
 import { desktopSshHostsStateAtom, filterDiscoveredSshHosts } from "~/state/desktopSshHosts";
-import { type EnvironmentPresentation, useRelayEnvironmentDiscovery } from "~/state/environments";
+import {
+  type EnvironmentPresentation,
+  usePrimaryEnvironmentId,
+  useRelayEnvironmentDiscovery,
+} from "~/state/environments";
+import { useK3RelayHostState } from "~/k3relay/hostApi";
+import { isHostedStaticApp } from "~/hostedPairing";
+import { isLocalEnvironmentDisabled } from "~/localEnvironment";
 import type { AddEnvironmentPrefill } from "~/state/linkedThreadView";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { primaryServerKeybindingsAtom } from "~/state/server";
@@ -143,12 +151,21 @@ export function AddEnvironmentDialog({
   const [savedBackendMode, setSavedBackendMode] = useState<"remote" | "ssh" | "relay" | "account">(
     initialAccount ? "account" : initialRelayLink === "" ? "remote" : "relay",
   );
+  const primaryEnvironmentId = usePrimaryEnvironmentId();
+  const primaryRelay = useK3RelayHostState(primaryEnvironmentId);
+  // Undefined until known, so the account screen never asks this computer for approval. A computer
+  // with its own server waits for it first; with no server there is no host to wait for.
+  const ownK3RelayHostKnown =
+    primaryRelay.loaded &&
+    (primaryEnvironmentId !== null || isHostedStaticApp() || isLocalEnvironmentDisabled());
+  const ownK3RelayHostId = ownK3RelayHostKnown ? (primaryRelay.state?.hostId ?? null) : undefined;
   // Hosts this device already reaches through a relay, so the account list marks them added.
   const savedK3RelayHostIds = new Set<string>();
+  if (ownK3RelayHostId) savedK3RelayHostIds.add(ownK3RelayHostId);
   const savedK3RelayHostLabels = new Map<string, string>();
   for (const environment of savedEnvironments) {
-    const profile = environment.entry.profile;
-    if (Option.isSome(profile) && profile.value._tag === "K3RelayConnectionProfile") {
+    for (const { profile } of connectionRoutes(environment.entry)) {
+      if (Option.isNone(profile) || profile.value._tag !== "K3RelayConnectionProfile") continue;
       savedK3RelayHostIds.add(profile.value.hostId);
       const label = profile.value.label.trim();
       if (label.length > 0) savedK3RelayHostLabels.set(profile.value.hostId, label);
@@ -784,8 +801,17 @@ export function AddEnvironmentDialog({
                   defaultDeviceName={relayDeviceName || gt`My device`}
                   savedHostIds={savedK3RelayHostIds}
                   savedHostLabels={savedK3RelayHostLabels}
+                  ownHostId={ownK3RelayHostId}
+                  ownEnvironmentId={primaryEnvironmentId}
                   onConnected={() => {
                     handleOpenChange(false);
+                    toastManager.add({
+                      type: "success",
+                      title: gt`Environment connected`,
+                      description: gt`Connected through your relay account. It reconnects on its own when this app starts.`,
+                    });
+                  }}
+                  onAdded={() => {
                     toastManager.add({
                       type: "success",
                       title: gt`Environment connected`,

@@ -6,7 +6,13 @@ import type * as NodeStream from "node:stream";
 
 import { WebSocket, WebSocketServer, type RawData } from "ws";
 
-import { AccountHttpError, AccountService, ACCOUNT_LABELS, bindSigningInput } from "./account.ts";
+import {
+  ACCOUNT_LABELS,
+  ACCOUNT_RENEW_PATH,
+  AccountHttpError,
+  AccountService,
+  bindSigningInput,
+} from "./account.ts";
 import { base64url, decodeBase64url } from "./bytes.ts";
 import { publicLimits, type RelayConfig } from "./config.ts";
 import {
@@ -99,6 +105,7 @@ const ACCOUNT_API_PATHS: Readonly<Record<string, ReadonlyArray<string>>> = {
   "/v1/account/host-requests/approve": ["requestId", "hk"],
   "/v1/account/host-requests/reject": ["requestId"],
   "/v1/account/delete": [],
+  [ACCOUNT_RENEW_PATH]: [],
 };
 const CLIENT_NONCE = /^[A-Za-z0-9_-]{16,64}$/u;
 
@@ -1715,9 +1722,12 @@ class RelayServer implements Relay {
         if (caller.use !== "device") throw forbidden();
         const [hostId = "", dalg = "", dk = "", dsig = ""] = caller.values;
         const host = isId(hostId) ? this.store.getHost(hostId) : undefined;
-        if (!host || !this.store.accountHasHost(caller.accountId, hostId)) {
-          throw new AccountHttpError(404, "not-found");
+        // Its own word, so a device tells this from a relay that answers 404 for a while.
+        if (!this.store.accountHasHost(caller.accountId, hostId)) {
+          throw new AccountHttpError(404, "host-not-on-account");
         }
+        // Listed hosts all have a record, so this is only a host dropped since the device listed.
+        if (!host) throw new AccountHttpError(404, "not-found");
         if (!isDeviceAlg(dalg)) throw new AccountHttpError(400, "bad-request");
         const deviceKey = decodeBase64url(dk, keyLength(dalg));
         const deviceSig = decodeBase64url(dsig, signatureLength);
@@ -1745,6 +1755,10 @@ class RelayServer implements Relay {
         if (caller.use !== "device") throw forbidden();
         const [requestId = ""] = caller.values;
         return accounts.rejectHostRequest(caller.accountId, requestId);
+      }
+      case ACCOUNT_RENEW_PATH: {
+        if (caller.use !== "device") throw forbidden();
+        return accounts.renew(caller);
       }
       case "/v1/account/delete": {
         if (caller.use !== "device") throw forbidden();
