@@ -11,6 +11,7 @@ import android.content.Intent
 import android.content.SharedPreferences
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.RemoteInput
@@ -93,6 +94,7 @@ object AgentNotifications {
   private const val ACTIVITY_TAG = "t3-agent-activity"
   private const val ALERT_TAG = "t3-agent-alert"
   private const val ALERT_THREAD_TAG = "$ALERT_TAG-thread:"
+  internal const val EXTRA_THREAD_PATH = "t3_thread_path"
   private const val ACTIVITY_ID = 73001
   private const val MAX_MESSAGE_AGE_MS = 10 * 60 * 1000L
   private const val RUNNING_LIFETIME_MS = 2 * 60 * 60 * 1000L
@@ -167,6 +169,23 @@ object AgentNotifications {
   }
 
   @Volatile private var threadOnScreen: String? = null
+
+  /** Removes the alerts that point at `path`, and any group summary left without children. */
+  @Synchronized
+  fun clearThread(context: Context, path: String) {
+    val manager = manager(context)
+    manager.activeNotifications
+      .filter { it.notification.extras.getString(EXTRA_THREAD_PATH) == path }
+      .forEach { manager.cancel(it.tag, it.id) }
+    val remaining = manager.activeNotifications
+    remaining.filter { it.tag?.startsWith("$ALERT_TAG-summary:") == true }
+      .filter { summary ->
+        remaining.none {
+          it.tag == ALERT_TAG && it.notification.group == summary.notification.group
+        }
+      }
+      .forEach { manager.cancel(it.tag, it.id) }
+  }
 
   fun setThreadOnScreen(path: String?) {
     threadOnScreen = path
@@ -480,6 +499,9 @@ object AgentNotifications {
         contentIntent(context, scheme, data["alert_path"], (threadGroup ?: alertId).hashCode()),
       )
     val alertPath = data["alert_path"]
+    if (alertPath != null && alertPath.startsWith("/threads/")) {
+      builder.addExtras(Bundle().apply { putString(EXTRA_THREAD_PATH, alertPath) })
+    }
     val kind = data["alert_kind"]
     val canReply = kind == "message" || (kind == "input" && !data["alert_request_key"].isNullOrBlank())
     if (canReply && alertPath != null && alertPath.startsWith("/threads/")) {

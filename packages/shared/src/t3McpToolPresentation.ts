@@ -376,6 +376,8 @@ const T3_MCP_TOOLS: Readonly<Record<string, T3McpToolDefinition>> = {
     "computer-use",
   ),
   computer_use_call: tool(["Automate", "Automating", "Automated", "the desktop"], "computer-use"),
+  skydive_status: tool(["Check", "Checking", "Checked", "OpenAI Skydive status"], "computer-use"),
+  skydive_launch: tool(["Launch", "Launching", "Launched", "OpenAI Skydive"], "computer-use"),
   run_scheduled_task_now: tool(
     ["Run", "Running", "Requested a run of", "a scheduled task"],
     "schedule-run",

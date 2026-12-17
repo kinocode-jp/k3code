@@ -78,6 +78,8 @@ export class K3RelayConnectionProfile extends Schema.TaggedClass<K3RelayConnecti
     /** base64url. */
     devicePublicKey: Schema.String,
     grant: K3RelayStoredGrant,
+    /** Added through a K3 Connect account, so signing out of it removes this route, like T3's. */
+    pairedOver: Schema.optionalKey(Schema.Literal("k3-account")),
   },
 ) {}
 

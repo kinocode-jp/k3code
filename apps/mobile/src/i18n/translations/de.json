@@ -7739,6 +7739,7 @@
   "29fe38d1de171d46": "This relay does not offer that sign-in.",
   "16f44721e95bfd3d": "This device can't reach the relay.",
   "d8e27fcd5e4d1b1b": "Signing in was cancelled.",
+  "329bfe8b3372b67a": "Einige Kontoverbindungen konnten nicht entfernt werden. Versuche es erneut.",
   "ab512384fb1a4c83": "Signing in did not finish. Try again.",
   "965224580526ddc2": "The sign-in expired. Sign in again.",
   "d4613d1565aeb2c1": "This device cannot store a key for the relay.",
@@ -14760,5 +14761,12 @@
   "1ab119761e56e578": "Sets both light and dark appearances",
   "24acaf6376f08666": [["theme"], " theme"],
   "fc81bc22e1922b68": [["mode"], " appearance"],
-  "8d545d54c0a9e950": "Die Befehle, Bearbeitungen und Suchen ausblenden, die Agenten ausführen. „Erfolgreiche ausblenden“ behält Fehler. „Zen“ zeigt nur endgültige Antworten. Genehmigungen, Fragen und Fehler werden immer angezeigt."
+  "8d545d54c0a9e950": "Die Befehle, Bearbeitungen und Suchen ausblenden, die Agenten ausführen. „Erfolgreiche ausblenden“ behält Fehler. „Zen“ zeigt nur endgültige Antworten. Genehmigungen, Fragen und Fehler werden immer angezeigt.",
+  "85026a8c55a2e29f": "Check OpenAI Skydive status",
+  "cdff8cf0d6dcea6e": "Launch OpenAI Skydive",
+  "9a9c7d62c6a753c5": "Opened OpenAI Skydive on this host.",
+  "d865b2c4f0430fb9": ["Tap to open OpenAI Skydive on this Mac (", ["shortcut"], ")."],
+  "a25d6826bdfe7db1": "Install or update the ChatGPT desktop app on this Mac to enable Skydive.",
+  "809c2ba191682e32": "OpenAI Skydive",
+  "d6c19eb1773cd166": "Launching OpenAI Skydive…"
 }

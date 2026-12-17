@@ -1,5 +1,13 @@
+import { useNavigate } from "@tanstack/react-router";
 import { useRef, useState } from "react";
-import { PencilIcon, PlusIcon, RotateCcwIcon, Trash2Icon, ZapIcon } from "lucide-react";
+import {
+  PencilIcon,
+  PlusIcon,
+  RotateCcwIcon,
+  SettingsIcon,
+  Trash2Icon,
+  ZapIcon,
+} from "lucide-react";
 import * as Schema from "effect/Schema";
 import { msg, T, useGT, useMessages, type Msg } from "gt-react";
 
@@ -304,6 +312,7 @@ export function QuickPromptChips({ onInsert }: { readonly onInsert: (text: strin
     timer.current = undefined;
   };
   const gt = useGT();
+  const navigate = useNavigate();
   const [collapsed, setCollapsed] = useLocalStorage(
     "k3code:quick-prompts-collapsed:v1",
     true,
@@ -312,7 +321,7 @@ export function QuickPromptChips({ onInsert }: { readonly onInsert: (text: strin
   const visiblePrompts = items.filter((item) => item.enabled && item.prompt.trim().length > 0);
   if (!enabled || visiblePrompts.length === 0) return null;
   return (
-    <div className="flex w-fit max-w-full items-center gap-2 pb-1">
+    <div className="flex w-fit min-w-0 max-w-full items-center gap-2">
       <Button
         variant="outline"
         size="icon-sm-pill"
@@ -345,16 +354,29 @@ export function QuickPromptChips({ onInsert }: { readonly onInsert: (text: strin
         <ZapIcon />
       </Button>
       {options ? (
-        <label className="flex items-center gap-2 text-sm">
-          {gt`Show quick prompts`}
-          <Switch
-            checked={enabled}
-            onCheckedChange={(next) => {
+        <div className="flex items-center gap-3">
+          <label className="flex items-center gap-2 text-sm">
+            {gt`Show quick prompts`}
+            <Switch
+              checked={enabled}
+              onCheckedChange={(next) => {
+                setOptions(false);
+                setEnabled(next);
+              }}
+            />
+          </label>
+          <Button
+            variant="ghost"
+            size="xs"
+            onClick={() => {
               setOptions(false);
-              setEnabled(next);
+              void navigate({ to: "/settings/quick-prompts" });
             }}
-          />
-        </label>
+          >
+            <SettingsIcon />
+            {gt`Open settings`}
+          </Button>
+        </div>
       ) : (
         !collapsed && (
           <div className="flex min-w-0 gap-2 overflow-x-auto">

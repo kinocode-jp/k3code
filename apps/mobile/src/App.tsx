@@ -85,6 +85,7 @@ import { installUiRuntimeMemoryWarningGc } from "./lib/useUiRuntimeMemoryWarning
 import { AgentActivityCoordinator } from "./widgets/AgentActivityCoordinator";
 import { SubscriptionUsageCoordinator } from "./widgets/SubscriptionUsageCoordinator";
 import { ConnectDeviceApprovalCoordinator } from "./features/connection/ConnectDeviceApprovalCoordinator";
+import { K3RelayAccountHostSync } from "./features/connection/K3RelayAccountHostSync";
 import { installSubscriptionUsageRefresh } from "./widgets/useSubscriptionUsage";
 import { GlobalVoiceInputControl } from "./features/voice-input/GlobalVoiceInputControl";
 import {
@@ -369,6 +370,7 @@ function AppContent() {
       <SubscriptionUsageCoordinator />
       <AgentActivityCoordinator />
       <ConnectDeviceApprovalCoordinator />
+      <K3RelayAccountHostSync />
       <GestureHandlerRootView
         className="flex-1"
         onTouchStartCapture={perfProbe?.touchStart}

@@ -534,6 +534,23 @@ export function isPairedOverConnect(route: ConnectionRoute): boolean {
   return profile?._tag === "BearerConnectionProfile" && profile.pairedOver === "t3-connect";
 }
 
+function isPairedOverK3Account(route: ConnectionRoute): boolean {
+  const profile = Option.getOrNull(route.profile);
+  return profile?._tag === "K3RelayConnectionProfile" && profile.pairedOver === "k3-account";
+}
+
+/** What a K3 Connect account sign-out leaves: no route added through that account. */
+export function routesAfterK3AccountSignOut(
+  routes: ReadonlyArray<ConnectionRoute>,
+): ReadonlyArray<ConnectionRoute> {
+  return routes
+    .filter(isPairedOverK3Account)
+    .reduce(
+      (remaining, route) => routesAfterRemoving(remaining, connectionRouteId(route.target)),
+      routes,
+    );
+}
+
 /**
  * What a T3 Connect sign-out leaves: no Connect route, nothing learned through it, and no
  * address paired with a code minted over it, so the next account inherits none of them.

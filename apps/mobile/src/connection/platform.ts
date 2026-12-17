@@ -183,6 +183,7 @@ const layerProvidedK3RelayNotifications = K3RelayNotifications.layer.pipe(
 type ConnectionPlatformLayerSource =
   | typeof layerProvidedConnectionStorage
   | typeof K3RelayDeviceKeys.layer
+  | typeof K3RelayDeviceKeys.accountSessionLayer
   | typeof layerProvidedK3RelayNotifications
   | typeof Runtime.layer
   | typeof layerConnectivity
@@ -198,6 +199,7 @@ export const layer: Layer.Layer<
 > = Layer.mergeAll(
   layerProvidedConnectionStorage,
   K3RelayDeviceKeys.layer,
+  K3RelayDeviceKeys.accountSessionLayer,
   layerProvidedK3RelayNotifications,
   Runtime.layer,
   layerConnectivity,

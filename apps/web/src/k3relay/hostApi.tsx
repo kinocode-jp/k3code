@@ -32,6 +32,12 @@ export interface K3RelayHostStateView {
   readonly state: K3RelayHostState | null;
   /** Null too for a host without the relay (an older K3 Code): its settings leave it out. */
   readonly error: string | null;
+  /**
+   * The host's relay is known: none, off, blocked by policy, registered, or failed to register
+   * (an unregistered host is on no account list). A failed query or a relay still registering is not an answer, so
+   * nothing waiting on this mistakes the host for another one before asking it for approval.
+   */
+  readonly loaded: boolean;
 }
 
 /** The host's live relay state. Nothing until the first state, so hosts without it show nothing. */
@@ -44,6 +50,16 @@ export function useK3RelayHostState(environmentId: EnvironmentId | null): K3Rela
   return {
     state: query.data,
     error: query.data === null && !lacksRelay ? query.error : null,
+    loaded:
+      atom === null ||
+      lacksRelay ||
+      (query.isSuccess &&
+        (query.data === null ||
+          !query.data.enabled ||
+          !query.data.policyAllowed ||
+          !query.data.transportPolicyAllowed ||
+          query.data.hostId !== null ||
+          query.data.error !== null)),
   };
 }
 

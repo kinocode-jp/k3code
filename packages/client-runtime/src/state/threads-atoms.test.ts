@@ -141,6 +141,7 @@ const makeHarness = Effect.fn("TestThreadAtoms.makeHarness")(function* (options?
     reorderRoutes: () => Effect.die("Unexpected route reorder"),
     followServerLabel: () => Effect.succeedNone,
     removeRelayEnvironments: () => Effect.die("Unexpected environment removal"),
+    removeK3RelayAccountEnvironments: () => Effect.die("Unexpected environment removal"),
     retryNow: () => Effect.void,
     setEnabled: () => Effect.die("Unexpected environment toggle"),
     setPinned: () => Effect.die("Unexpected environment pin"),

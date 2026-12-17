@@ -449,6 +449,9 @@ function PairingForm({
                   leaveSettingsPage(navigation, workspaceHasColumns(), "SettingsEnvironments");
                 }
               }}
+              onAdded={() => {
+                void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+              }}
             />
           ) : null}
 

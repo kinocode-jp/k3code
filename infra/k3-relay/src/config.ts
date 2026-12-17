@@ -128,6 +128,8 @@ export interface RelayConfig {
   readonly accountFlowTtlMs: number;
   readonly accountCodeTtlMs: number;
   readonly accountTokenTtlMs: number;
+  /** How long after its session ran out a device can still renew it and stay signed in. */
+  readonly accountRenewMaxAgeMs: number;
   readonly accountHostTokenTtlMs: number;
   readonly accountAdmissionsPerHostPerHour: number;
   readonly accountMaxConcurrentPerHost: number;
@@ -275,6 +277,7 @@ export const DEFAULT_CONFIG: RelayConfig = {
   accountFlowTtlMs: 10 * 60_000,
   accountCodeTtlMs: 60_000,
   accountTokenTtlMs: 60 * 60_000,
+  accountRenewMaxAgeMs: 90 * 24 * 60 * 60_000,
   accountHostTokenTtlMs: 5 * 60_000,
   accountAdmissionsPerHostPerHour: 20,
   accountMaxConcurrentPerHost: 2,
@@ -374,6 +377,7 @@ const NUMERIC_ENV: ReadonlyArray<readonly [NumericKey, string]> = [
   ["accountStartsPerMinutePerIp", "ACCOUNT_STARTS_PER_MINUTE_PER_IP"],
   ["accountsPerIpPerDay", "ACCOUNTS_PER_IP_PER_DAY"],
   ["accountAdmissionsPerHostPerHour", "ACCOUNT_ADMISSIONS_PER_HOST_PER_HOUR"],
+  ["accountRenewMaxAgeMs", "ACCOUNT_RENEW_MAX_AGE_MS"],
   ["pushPerMinutePerHost", "PUSH_PER_MINUTE_PER_HOST"],
   ["pushPerMinutePerDevice", "PUSH_PER_MINUTE_PER_DEVICE"],
   ["pushRegistrationsPerMinutePerDevice", "PUSH_REGISTRATIONS_PER_MINUTE_PER_DEVICE"],

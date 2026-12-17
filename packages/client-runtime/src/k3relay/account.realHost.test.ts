@@ -32,6 +32,7 @@ import * as RpcGroup from "effect/rpc/RpcGroup";
 import * as RpcSerialization from "effect/rpc/RpcSerialization";
 
 import { resolveRemoteDpopWebSocketConnectionUrl } from "../authorization/remote.ts";
+import { EnvironmentRegistry } from "../connection/registry.ts";
 import * as ClientCapabilities from "../platform/capabilities.ts";
 import * as DpopProof from "../relay/dpopProof.ts";
 import * as ManagedRelay from "../relay/managedRelay.ts";
@@ -46,7 +47,11 @@ import {
 import { K3RELAY_VIRTUAL_WS_ORIGIN, k3relayTunnelInput, overTransport } from "./broker.ts";
 import * as DeviceKeyStore from "./deviceKeyStore.ts";
 import { layerTestCrypto, layerWebSocketGlobal } from "./k3relay.testkit.ts";
-import { type K3RelayPairingProgress, redeemK3RelayPairing } from "./pairing.ts";
+import {
+  type K3RelayPairingProgress,
+  redeemK3RelayPairing,
+  saveK3RelayPairedDevice,
+} from "./pairing.ts";
 import { openK3RelayTunnel } from "./tunnel.ts";
 
 /**
@@ -564,6 +569,49 @@ describe("K3 Relay accounts, end to end", () => {
       expect((yield* Effect.promise(() => host.state())).devices).toEqual([
         expect.objectContaining({ deviceId, status: "active" }),
       ]);
+    }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerDevice, layerWebSocketGlobal))),
+  );
+
+  it.live("rolls back only the fresh route if another tab signs out during registration", () =>
+    Effect.gen(function* () {
+      const world = yield* startWorld;
+      const host = yield* world.startHost;
+      yield* signInHost(world, host);
+      yield* Effect.promise(() =>
+        host.account.setApproval({ requireApproval: false, acknowledgedRisk: true }),
+      );
+      const session = yield* signInDevice(world);
+      const { fiber } = yield* knock(session, host);
+      const paired = yield* Fiber.join(fiber);
+      const removed: string[] = [];
+      let active = true;
+      const registry: Pick<EnvironmentRegistry["Service"], "register" | "removeRoute"> = {
+        register: () =>
+          Effect.sync(() => {
+            active = false;
+            return true;
+          }),
+        removeRoute: (_id: string, routeId: string) =>
+          Effect.sync(() => {
+            removed.push(routeId);
+          }),
+      };
+      const exit = yield* Effect.exit(
+        saveK3RelayPairedDevice(
+          paired,
+          null,
+          "k3-account",
+          Effect.suspend(() => (active ? Effect.void : Effect.interrupt)),
+        ).pipe(
+          Effect.provideService(EnvironmentRegistry, registry as EnvironmentRegistry["Service"]),
+        ),
+      );
+      assert(Exit.isFailure(exit));
+      expect(removed).toEqual([
+        `k3relay:${host.hostId}:${deviceIdFromPublicKey(paired.signer.alg, paired.signer.publicKey)}`,
+      ]);
+      const keys = yield* DeviceKeyStore.DeviceKeyStore;
+      expect((yield* keys.load(paired.keyId))._tag).toBe("None");
     }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerDevice, layerWebSocketGlobal))),
   );
 

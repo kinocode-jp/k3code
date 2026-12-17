@@ -60,6 +60,7 @@ import {
   hasSavedBearerRoute,
   isRelayLearnedRoute,
   mergeLearnedRoutes,
+  routesAfterK3AccountSignOut,
   routesAfterRemoving,
   routesAfterSignOut,
   routesWithLabel,
@@ -183,6 +184,13 @@ export class EnvironmentRegistry extends Context.Service<
       Persistence.ConnectionPersistenceError
     >;
     readonly removeRelayEnvironments: () => Effect.Effect<
+      void,
+      | Persistence.ConnectionPersistenceError
+      | ConnectionAttemptError
+      | PlatformEnvironmentRemovalError
+    >;
+    /** A K3 Connect account sign-out: drops every route added through the account. */
+    readonly removeK3RelayAccountEnvironments: () => Effect.Effect<
       void,
       | Persistence.ConnectionPersistenceError
       | ConnectionAttemptError
@@ -1292,6 +1300,76 @@ export const make = Effect.gen(function* () {
     (cleanup) => relayAdoptionLock.withPermits(1)(cleanup),
   );
 
+  const removeK3RelayAccountEnvironments = Effect.fn(
+    "EnvironmentRegistry.removeK3RelayAccountEnvironments",
+  )(function* () {
+    const accountEnvironmentIds = [...(yield* SubscriptionRef.get(entries)).values()]
+      .filter((entry) => {
+        const routes = connectionRoutes(entry);
+        return routesAfterK3AccountSignOut(routes).length !== routes.length;
+      })
+      .map((entry) => entry.target.environmentId);
+    // Each environment is cleaned up on its own: one failing must not stop the others midway.
+    const results = yield* Effect.forEach(
+      accountEnvironmentIds,
+      (environmentId) =>
+        withLeaseLock(
+          environmentId,
+          Effect.gen(function* () {
+            const entry = yield* userEntry(environmentId);
+            // One array for both: `connectionRoutes` builds the primary route anew on each call.
+            const routes = connectionRoutes(entry);
+            const remaining = routesAfterK3AccountSignOut(routes);
+            if (remaining.length === 0) return yield* removeLocked(environmentId);
+            const dropped = routes.flatMap((route) => {
+              const profile = Option.getOrNull(route.profile);
+              return profile?._tag === "K3RelayConnectionProfile" && !remaining.includes(route)
+                ? [profile]
+                : [];
+            });
+            for (const profile of dropped) {
+              yield* withdrawK3RelayNotificationsFor(profile.connectionId).pipe(
+                Effect.timeout(K3RELAY_FORGET_TIMEOUT),
+                Effect.catchCause((cause) =>
+                  Effect.logInfo("Relay notifications were not withdrawn.", {
+                    environmentId,
+                    cause,
+                  }),
+                ),
+              );
+            }
+            yield* replaceRoutesLocked(entry, remaining);
+            // The rest of what `removeLocked` releases for a relay route. The host is not told:
+            // the live session may run over another route, and the grant is useless without the
+            // key removed here.
+            for (const profile of dropped) {
+              if (Option.isSome(k3relayTunnels)) {
+                yield* k3relayTunnels.value.close(profile.connectionId);
+              }
+              // Keyed by host: another relay route to the same host still needs it.
+              const hostStillReached = remaining.some((route) => {
+                const kept = Option.getOrNull(route.profile);
+                return kept?._tag === "K3RelayConnectionProfile" && kept.hostId === profile.hostId;
+              });
+              if (Option.isSome(notificationKeys) && !hostStillReached) {
+                yield* notificationKeys.value.remove(profile.hostId).pipe(Effect.ignore);
+              }
+              if (Option.isSome(deviceKeys)) {
+                yield* deviceKeys.value.remove(profile.deviceKeyId).pipe(Effect.ignore);
+              }
+            }
+          }),
+        ).pipe(
+          Effect.catchTags({ EnvironmentNotRegisteredError: () => Effect.void }),
+          Effect.result,
+        ),
+      { concurrency: "unbounded" },
+    );
+    for (const result of results) {
+      if (result._tag === "Failure") return yield* result.failure;
+    }
+  });
+
   const retryNow = (environmentId: EnvironmentId) =>
     acquireSupervisor(environmentId).pipe(
       Effect.flatMap((supervisor) => supervisor.retryNow),
@@ -1483,6 +1561,7 @@ export const make = Effect.gen(function* () {
     reorderRoutes,
     followServerLabel,
     removeRelayEnvironments,
+    removeK3RelayAccountEnvironments,
     retryNow,
     setEnabled,
     setPinned,

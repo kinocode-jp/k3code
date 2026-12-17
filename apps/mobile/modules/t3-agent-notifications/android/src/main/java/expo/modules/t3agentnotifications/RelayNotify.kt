@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
@@ -403,6 +404,9 @@ object RelayNotify {
       .setOnlyAlertOnce(opened == null)
     if (subText != null) {
       builder.setSubText(subText)
+    }
+    if (threadId != null) {
+      builder.addExtras(Bundle().apply { putString(AgentNotifications.EXTRA_THREAD_PATH, path) })
     }
     buildContentIntent(context, scheme, path, id)?.let(builder::setContentIntent)
     maybeAddInlineReply(builder, context, opened, id)

@@ -5,7 +5,7 @@ import {
   type K3RelayAccountHost,
   type K3RelayAccountHostRequest,
   type K3RelayAccountScreenError,
-  automaticKinocodeHost,
+  automaticAccountHost,
   k3relayAccountCallbackMatches,
   k3relayAccountScreenError,
   k3relayAccountScreenErrorText,
@@ -636,12 +636,23 @@ export function K3RelayAccountPanel({
   defaultDeviceName,
   savedHostIds,
   savedHostLabels,
+  ownHostId,
+  ownEnvironmentId = null,
   onConnected,
+  onAdded,
 }: {
+  /**
+   * This computer's own host and environment, never connected to itself. While the host id is
+   * undefined (not known yet) nothing connects automatically.
+   */
+  readonly ownHostId?: string | null | undefined;
+  readonly ownEnvironmentId?: EnvironmentId | null;
   readonly defaultDeviceName: string;
   readonly savedHostIds: ReadonlySet<string>;
   readonly savedHostLabels?: ReadonlyMap<string, string> | undefined;
   readonly onConnected: (environmentId: EnvironmentId) => void;
+  /** A host added in a run that then stopped on an error: confirmed while the screen stays. */
+  readonly onAdded?: (environmentId: EnvironmentId) => void;
 }) {
   const registry = useContext(RegistryContext);
   const state = useAtomValue(k3relayAccountScreenAtom);
@@ -667,6 +678,7 @@ export function K3RelayAccountPanel({
     reportFailure: false,
   });
   const connectHost = useAtomCommand(k3relayAccount.connectHost, { reportFailure: false });
+  const signOutCommand = useAtomCommand(k3relayAccount.signOut, { reportFailure: false });
   const [browserFailed, setBrowserFailed] = useState(false);
   const desktop = window.desktopBridge;
   // Desktop opens the system browser, which returns through the app's own scheme.
@@ -727,6 +739,15 @@ export function K3RelayAccountPanel({
       registry.get(k3relayRemovingHostIdAtom) !== null
     )
       return;
+    // Either response can be the first to observe a sign-out in another window.
+    if (reqResult._tag !== "Success") {
+      const error = screenError(reqResult);
+      if (isSessionExpired(error)) {
+        void forget({ keyId: session.keyId });
+        dispatch({ type: "hosts-failed", error });
+        return;
+      }
+    }
     if (result._tag === "Success") {
       if (reqResult._tag === "Success") {
         registry.set(k3relayHostRequestsAtom, reqResult.value);
@@ -766,7 +787,7 @@ export function K3RelayAccountPanel({
     if (current.kind !== "signed-out" || current.signIn?.step !== "waiting") return;
     const { pending } = current.signIn.pending;
     // Another sign-in's callback (an old tab, a second click) is not ours to redeem.
-    if (!k3relayAccountCallbackMatches(pending, url)) return;
+    if (redeemingRef.current || !k3relayAccountCallbackMatches(pending, url)) return;
     redeemingRef.current = true;
     const result = await completeSignIn({ pending, callbackUrl: url }).finally(() => {
       redeemingRef.current = false;
@@ -811,9 +832,17 @@ export function K3RelayAccountPanel({
     dispatch({ type: "sign-in-cancelled" });
   };
 
-  const signOut = () => {
+  const connectedInRun = useRef<EnvironmentId | null>(null);
+  const signOut = async () => {
     if (state.kind !== "signed-in") return;
-    void forget({ keyId: state.session.keyId });
+    // Signing out removes them again, so they get no confirmation.
+    connectedInRun.current = null;
+    // Dropped first, so a background check running meanwhile cannot bring the session back.
+    const result = await signOutCommand({ keyId: state.session.keyId });
+    if (result._tag !== "Success") {
+      dispatch({ type: "sign-out-failed", error: screenError(result) });
+      return;
+    }
     dispatch({ type: "signed-out" });
   };
 
@@ -876,6 +905,7 @@ export function K3RelayAccountPanel({
         session,
         host,
         deviceName: deviceName.trim(),
+        ownEnvironmentId,
         onProgress: (progress) => {
           if (isStillCurrent()) dispatch({ type: "connect-progress", progress });
         },
@@ -887,33 +917,78 @@ export function K3RelayAccountPanel({
     if (!stillCurrent) return;
     if (result._tag === "Success") {
       dispatch({ type: "connect-ended", error: null });
-      onConnected(result.value);
+      // Leaving now would strand the account's other hosts, so wait for the last one.
+      const next = nextAutomaticHost(
+        registry.get(k3relayAccountScreenAtom),
+        attempted.current,
+        host.hostId,
+      );
+      if (next) {
+        connectedInRun.current = result.value;
+      } else {
+        connectedInRun.current = null;
+        onConnected(result.value);
+      }
       return;
     }
     if (isAtomCommandInterrupted(result)) {
       dispatch({ type: "connect-ended", error: null });
+      // Cancelled: hosts added before this one still get their confirmation.
+      const added = connectedInRun.current;
+      connectedInRun.current = null;
+      if (added !== null) onConnected(added);
       return;
     }
     const error = screenError(result);
     if (isSessionExpired(error)) void forget({ keyId: session.keyId });
     dispatch({ type: "connect-ended", error });
+    // Hosts added before this one are confirmed without leaving, so the error stays on screen.
+    const added = connectedInRun.current;
+    connectedInRun.current = null;
+    if (added !== null) onAdded?.(added);
   };
 
-  const attempted = useRef<string | null>(null);
-  const automaticKey = deviceName.trim()
-    ? automaticKinocodeHost(state, savedHostIds)?.key
-    : undefined;
+  // The ref serves handlers at once; the state lets render pick the same next host.
+  const attempted = useRef(new Set<string>());
+  const [attemptedKeys, setAttemptedKeys] = useState<ReadonlySet<string>>(() => new Set());
+  const nextAutomaticHost = (
+    screen: WebK3RelayAccountScreen,
+    skipKeys?: ReadonlySet<string>,
+    connectedHostId?: string,
+  ) => {
+    if (!deviceName.trim() || ownHostId === undefined) return null;
+    const skip = new Set(savedHostIds);
+    if (ownHostId !== null) skip.add(ownHostId);
+    if (connectedHostId !== undefined) skip.add(connectedHostId);
+    return automaticAccountHost(screen, skip, skipKeys);
+  };
+  // Undefined while a host is being removed, so the run picks up again once that ends.
+  const automaticKey =
+    removingHostId === null ? nextAutomaticHost(state, attemptedKeys)?.key : undefined;
   const connectAutomatically = useEffectEvent(() => {
-    if (!automaticKey || attempted.current === automaticKey) return;
-    const candidate = automaticKinocodeHost(registry.get(k3relayAccountScreenAtom), savedHostIds);
-    if (candidate?.key !== automaticKey) return;
-    attempted.current = automaticKey;
+    const candidate = nextAutomaticHost(registry.get(k3relayAccountScreenAtom), attempted.current);
+    const current = registry.get(k3relayAccountScreenAtom);
+    if (!candidate || candidate.key !== automaticKey) return;
+    // Busy now: the key stays open so the next change tries again.
+    if (current.kind !== "signed-in" || current.connecting !== null) return;
+    if (registry.get(k3relayRemovingHostIdAtom) !== null) return;
+    attempted.current.add(candidate.key);
+    setAttemptedKeys(new Set(attempted.current));
     void connect(candidate.host);
   });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- 同じアカウントで接続先が一意に決まったときだけ、初回の接続を開始する。
+  // The host that was next went away (offline, added elsewhere): confirm the ones added so far.
+  const finishAutomaticRun = useEffectEvent(() => {
+    const current = registry.get(k3relayAccountScreenAtom);
+    if (current.kind === "signed-in" && current.connecting !== null) return;
+    const added = connectedInRun.current;
+    connectedInRun.current = null;
+    if (added !== null) onConnected(added);
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- 同じアカウントの未追加のホストを、1台ずつ順に接続する。
   useEffect(() => {
     if (automaticKey) connectAutomatically();
-  }, [automaticKey]);
+    else if (removingHostId === null) finishAutomaticRun();
+  }, [automaticKey, removingHostId]);
 
   const waitingForHost =
     state.kind === "signed-in" &&
@@ -945,6 +1020,15 @@ export function K3RelayAccountPanel({
   useEffect(() => {
     loadAccountOnOpen();
   }, []);
+
+  // A session restored in the background while this is open still needs its host list.
+  const restoredKeyId =
+    state.kind === "signed-in" && state.hosts.status === "loading" ? state.session.keyId : null;
+  const loadRestoredHosts = useEffectEvent(() => void loadHosts());
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- バックグラウンドで復元されたサインインのホスト一覧を読み込む。
+  useEffect(() => {
+    if (restoredKeyId !== null) loadRestoredHosts();
+  }, [restoredKeyId]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to the callback pages of this origin's other tabs, where a browser sign-in returns
   useEffect(() => {
@@ -978,7 +1062,7 @@ export function K3RelayAccountPanel({
         },
         signIn: (provider) => void signIn(provider),
         cancelSignIn,
-        signOut,
+        signOut: () => void signOut(),
         refreshHosts: () => void loadHosts(),
         connect: (host) => void connect(host),
         cancelConnect,

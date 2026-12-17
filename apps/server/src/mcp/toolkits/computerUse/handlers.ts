@@ -2,6 +2,7 @@ import * as Effect from "effect/Effect";
 
 import * as ComputerUseRequests from "../../../computerUse/ComputerUseRequests.ts";
 import * as ComputerUseService from "../../../computerUse/ComputerUseService.ts";
+import * as SkydiveService from "../../../computerUse/SkydiveService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import { ComputerUseCallToolkit, ComputerUseStandardToolkit } from "./tools.ts";
@@ -18,6 +19,18 @@ export const layerStandard = McpToolAccess.toLayer(ComputerUseStandardToolkit, {
       const scope = yield* McpInvocationContext.McpInvocationContext;
       const requests = yield* ComputerUseRequests.ComputerUseRequests;
       return yield* requests.requestEnable(scope, input);
+    }),
+  ),
+  skydive_status: McpToolAccess.readsAsCaller(() =>
+    Effect.gen(function* () {
+      const skydive = yield* SkydiveService.SkydiveService;
+      return yield* skydive.getState;
+    }),
+  ),
+  skydive_launch: McpToolAccess.actsAsFullAccessCaller((input) =>
+    Effect.gen(function* () {
+      const skydive = yield* SkydiveService.SkydiveService;
+      return yield* skydive.launch(input);
     }),
   ),
 });

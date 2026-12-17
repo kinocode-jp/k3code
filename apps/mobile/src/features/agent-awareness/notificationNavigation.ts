@@ -1,8 +1,10 @@
 import * as Notifications from "expo-notifications";
+import { AppState } from "react-native";
 
 import { whenRootNavigationReady } from "../../lib/rootNavigation";
 import { consumeAndroidLaunchIntent } from "../../native/androidLaunchIntent";
 import {
+  clearAndroidThreadNotifications,
   setAndroidThreadOnScreen,
   subscribeNotificationReplies,
   usesIosReplyInbox,
@@ -26,10 +28,35 @@ import { consumeLastAgentNotificationResponse } from "./notificationResponseCons
 
 let deepLinkOnScreen: string | null = null;
 
+/**
+ * Opening a thread answers its alerts, so they leave the notification shade. A relay envelope
+ * the iOS extension could not open stays: opening it here would spend its one-time replay check.
+ */
+function clearThreadNotifications(deepLink: string): void {
+  clearAndroidThreadNotifications(deepLink);
+  void Notifications.getPresentedNotificationsAsync()
+    .then((presented) =>
+      Promise.all(
+        presented
+          .filter((notification) => extractAgentNotificationDeepLink({ notification }) === deepLink)
+          .map((notification) =>
+            Notifications.dismissNotificationAsync(notification.request.identifier),
+          ),
+      ),
+    )
+    .catch((error: unknown) => {
+      console.warn("[notifications] failed to clear thread notifications", error);
+    });
+}
+
 /** Called with the workspace pathname on every root navigation state change. */
 export function setAgentNotificationPathname(pathname: string): void {
+  const previous = deepLinkOnScreen;
   deepLinkOnScreen = threadDeepLinkOnScreen(pathname);
   setAndroidThreadOnScreen(deepLinkOnScreen);
+  if (deepLinkOnScreen !== null && deepLinkOnScreen !== previous) {
+    clearThreadNotifications(deepLinkOnScreen);
+  }
 }
 
 /**
@@ -152,6 +179,12 @@ export function installAgentNotificationNavigation(navigate: (href: string) => v
     routeAgentNotificationResponseOnce({ handledResponseIds, response, navigate });
   };
   const subscription = Notifications.addNotificationResponseReceivedListener(handleResponse);
+  // Alerts that arrived in the background are cleared when the app returns to their thread.
+  const appStateSubscription = AppState.addEventListener("change", (state) => {
+    if (state === "active" && deepLinkOnScreen !== null) {
+      clearThreadNotifications(deepLinkOnScreen);
+    }
+  });
 
   const unsubscribeConnectivity = observeReplyConnectivity();
   const unsubscribeReplies = subscribeNotificationReplies((reply) => {
@@ -180,6 +213,7 @@ export function installAgentNotificationNavigation(navigate: (href: string) => v
     subscription.remove();
     unsubscribeConnectivity();
     unsubscribeReplies();
+    appStateSubscription.remove();
     Notifications.setNotificationHandler(null);
   };
 }

@@ -5,6 +5,7 @@ import { useScopedSettings, useUpdateScopedSettings } from "./useScopedSettings"
 import { ScopedSwitch } from "./ScopedSwitch";
 import { DeviceSourcesSettings } from "./DeviceSourcesSettings";
 import {
+  AuthOrchestrationOperateScope,
   AuthSettingsWriteScope,
   BrowserImportFailureReason,
   BROWSER_PROFILE_MAX_COUNT,
@@ -12,6 +13,7 @@ import {
   type BrowserProfile,
   BrowserSearchEngine,
   BROWSER_CUSTOM_SEARCH_URL_MAX_LENGTH,
+  DEFAULT_SKYDIVE_SHORTCUT,
   type EnvironmentId,
   BROWSER_PROFILE_NAME_MAX_LENGTH,
   BROWSER_RECORDING_FRAME_RATES,
@@ -25,6 +27,8 @@ import {
   DEFAULT_PREVIEW_ZOOM_FACTOR,
   DEFAULT_SERVER_SETTINGS,
   FILL_PREVIEW_VIEWPORT,
+  MAX_SKYDIVE_SHORTCUT_LENGTH,
+  parseSkydiveShortcut,
   PREVIEW_VIEWPORT_MAX_AREA,
   PREVIEW_VIEWPORT_MAX_DIMENSION,
   PREVIEW_VIEWPORT_MIN_DIMENSION,
@@ -52,7 +56,9 @@ import { previewBridge } from "~/components/preview/previewBridge";
 import { cn, randomUUID } from "~/lib/utils";
 import { useEnvironments, usePrimaryEnvironment } from "~/state/environments";
 import { deviceEnvironment, useDeviceState } from "~/state/device";
-import { computerUseEnvironment, useComputerUseState } from "~/state/computerUse";
+import { computerUseEnvironment, useComputerUseState, useSkydiveState } from "~/state/computerUse";
+import { serverEnvironment } from "~/state/server";
+import { launchSkydiveForEnvironment } from "~/lib/launchSkydive";
 import { readEnvironmentScope, useEnvironmentScope } from "~/state/session";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { formatEnvironmentQueryError } from "~/state/query";
@@ -1792,14 +1798,30 @@ function DesktopAutomationSettings() {
   const connected = selected?.connection.phase === "connected" && selected.serverConfig !== null;
   const environmentId = connected ? selected.environmentId : null;
   const canConfigure = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
+  const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const projectScope = scope.kind === "project" || scope.kind === "checkout";
   const managedPolicy = usePrimaryManagedPolicy();
   const lockedByPolicy = managedPolicy?.lockedSettings.includes("enableComputerUse") === true;
+  const skydiveShortcutLocked =
+    selected?.serverConfig?.managedPolicy?.lockedSettings.includes("skydiveShortcut") === true;
   const { state, loaded, error, refresh } = useComputerUseState(environmentId);
+  const {
+    state: skydiveState,
+    loaded: skydiveLoaded,
+    error: skydiveError,
+    refresh: refreshSkydive,
+  } = useSkydiveState(environmentId);
+  const skydiveShortcut =
+    selected?.serverConfig?.settings.skydiveShortcut ?? DEFAULT_SKYDIVE_SHORTCUT;
+  const updateServerSettingsCmd = useAtomCommand(serverEnvironment.updateSettings, {
+    reportFailure: false,
+  });
   const setEnabledCmd = useAtomCommand(computerUseEnvironment.setEnabled, { reportFailure: false });
   const uninstallCmd = useAtomCommand(computerUseEnvironment.uninstall, { reportFailure: false });
   const diagnoseCmd = useAtomCommand(computerUseEnvironment.diagnose, { reportFailure: false });
   const [pending, setPending] = useState<"enable" | "disable" | "check" | "uninstall" | null>(null);
+  const [launchingSkydive, setLaunchingSkydive] = useState(false);
+  const [savingSkydiveShortcut, setSavingSkydiveShortcut] = useState(false);
 
   const busy = pending !== null || state.installState === "installing";
 
@@ -1897,6 +1919,90 @@ function DesktopAutomationSettings() {
       </Badge>
     );
 
+  const handleLaunchSkydive = async () => {
+    if (!environmentId) return;
+    setLaunchingSkydive(true);
+    await launchSkydiveForEnvironment({ environmentId }).finally(() => {
+      setLaunchingSkydive(false);
+    });
+    refreshSkydive();
+  };
+
+  const saveSkydiveShortcut = async (nextShortcut: string) => {
+    if (
+      !environmentId ||
+      projectScope ||
+      skydiveShortcutLocked ||
+      !readEnvironmentScope(environmentId, AuthSettingsWriteScope)
+    ) {
+      return;
+    }
+    setSavingSkydiveShortcut(true);
+    const result = await updateServerSettingsCmd({
+      environmentId,
+      input: { patch: { skydiveShortcut: nextShortcut } },
+    }).finally(() => {
+      setSavingSkydiveShortcut(false);
+    });
+    if (result._tag === "Failure") {
+      toastManager.add({
+        type: "error",
+        title: gt`Could not save OpenAI Skydive shortcut`,
+        description: formatEnvironmentQueryError(result.cause, m),
+      });
+      return;
+    }
+    refreshSkydive();
+  };
+
+  const commitSkydiveShortcut = (raw: string) => {
+    const trimmed = raw.trim();
+    if (!trimmed) return;
+    const parsed = parseSkydiveShortcut(trimmed);
+    if (!parsed) {
+      toastManager.add({
+        type: "error",
+        title: gt`Invalid OpenAI Skydive shortcut`,
+        description: gt`Use a modifier plus a key, such as Control+Space or Option+Space.`,
+      });
+      return;
+    }
+    if (parsed.normalized === skydiveShortcut) return;
+    void saveSkydiveShortcut(parsed.normalized);
+  };
+
+  const canEditSkydiveShortcut =
+    canConfigure &&
+    !projectScope &&
+    !skydiveShortcutLocked &&
+    environmentId !== null &&
+    !savingSkydiveShortcut;
+
+  const skydiveStatusBadge =
+    skydiveError !== null && !skydiveLoaded ? (
+      <Badge variant="outline">
+        <T>Unavailable</T>
+      </Badge>
+    ) : !skydiveState.supported && skydiveLoaded ? (
+      <Badge variant="outline">
+        <T>macOS only</T>
+      </Badge>
+    ) : skydiveState.installed ? (
+      <Badge variant="secondary">
+        {skydiveState.skydiveVersion ? (
+          <T>
+            v<Var>{skydiveState.skydiveVersion}</Var>
+          </T>
+        ) : (
+          <T>Installed</T>
+        )}
+      </Badge>
+    ) : (
+      <Badge variant="outline">
+        <T>Not installed</T>
+      </Badge>
+    );
+
   return (
     <SettingsSection id="desktop-automation" title={gt`Desktop automation`}>
       <SettingsRow
@@ -1968,6 +2074,75 @@ function DesktopAutomationSettings() {
               aria-label={gt`Desktop automation`}
               onCheckedChange={(checked) => void handleToggle(Boolean(checked))}
             />
+          </div>
+        }
+      />
+      <SettingsRow
+        {...searchableSetting("openai-skydive")}
+        description={
+          <span className="flex flex-col gap-1">
+            <span>
+              <T>
+                Launch OpenAI Skydive in the macOS ChatGPT app. Match the shortcut in ChatGPT
+                Settings → Keyboard shortcuts.
+              </T>
+            </span>
+            {skydiveError !== null && !skydiveLoaded ? (
+              <span className="text-destructive">{skydiveError}</span>
+            ) : !skydiveState.supported && skydiveLoaded ? (
+              <span>
+                <T>macOS hosts only.</T>
+              </span>
+            ) : skydiveLoaded && !skydiveState.installed ? (
+              <span>
+                <T>Install or update the ChatGPT app on this Mac.</T>
+              </span>
+            ) : null}
+          </span>
+        }
+        resetAction={
+          canEditSkydiveShortcut && skydiveShortcut !== DEFAULT_SKYDIVE_SHORTCUT ? (
+            <SettingResetButton
+              ariaLabel={gt`Reset OpenAI Skydive shortcut to default`}
+              onClick={() => void saveSkydiveShortcut(DEFAULT_SKYDIVE_SHORTCUT)}
+            />
+          ) : undefined
+        }
+        control={
+          <div className="flex flex-wrap items-center gap-2">
+            {skydiveStatusBadge}
+            {skydiveError !== null && !skydiveLoaded ? (
+              <Button type="button" size="xs" variant="outline" onClick={refreshSkydive}>
+                <T>Retry</T>
+              </Button>
+            ) : null}
+            {skydiveState.supported ? (
+              <div className="w-36">
+                <DraftInput
+                  nativeInput
+                  size="sm"
+                  aria-label={gt`OpenAI Skydive shortcut`}
+                  placeholder={DEFAULT_SKYDIVE_SHORTCUT}
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  maxLength={MAX_SKYDIVE_SHORTCUT_LENGTH}
+                  disabled={!canEditSkydiveShortcut}
+                  value={skydiveShortcut}
+                  onCommit={commitSkydiveShortcut}
+                />
+              </div>
+            ) : null}
+            {skydiveState.installed ? (
+              <Button
+                type="button"
+                size="xs"
+                variant="outline"
+                disabled={!canOperate || !environmentId || launchingSkydive}
+                onClick={() => void handleLaunchSkydive()}
+              >
+                {launchingSkydive ? <T>Launching…</T> : <T>Launch</T>}
+              </Button>
+            ) : null}
           </div>
         }
       />

@@ -20,6 +20,16 @@ k3 connect --for <accountId>
 
 Check that the printed 8-character confirmation code matches on a signed-in device and tap **Approve**. The host links automatically once approved without storing account credentials on the server. Use `k3 connect request status` or `k3 connect request cancel` to inspect or withdraw a pending request.
 
+### Add your other computers
+
+Sign in to K3 Connect on each computer with the same account. Then, on each computer or phone you work from, open **Add environment → Sign in with an account** once and sign in. From then on, every computer on the account is added by itself, including ones you set up later, and its projects and threads appear beside your own. The app checks for new computers when it starts and every few minutes while it is open.
+
+- A computer you remove stays removed on that device. Add it again from the same screen.
+- A computer that asks to approve new devices is not added by itself, since you need to compare its code. Open the same screen to connect it and compare the code shown there. If you reject or cancel the request, that computer is not connected automatically again; add it from the same screen.
+- You stay signed in while you open the app at least once every 90 days. The saved sign-in is encrypted with the system keychain (or, in a browser, a key the browser will not export).
+- There is no limit on how long a sign-in lasts while it is used. Signing out affects only that device, and a sign-in cannot be ended from another device.
+- **Sign out** on the same screen removes the computers that were added through the account from that device. Signing in with a different account does the same. The next sign-in adds them all again, including ones you removed. Computers added through an account before this version stay until you remove them.
+
 ## T3 Connect (upstream compatibility)
 
 T3 Connect links your host to your other devices without router port-forwarding.

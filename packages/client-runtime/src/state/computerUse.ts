@@ -5,6 +5,7 @@ import type { EnvironmentRegistry } from "../connection/registry.ts";
 import {
   createAtomCommandScheduler,
   createEnvironmentRpcCommand,
+  createEnvironmentRpcQueryAtomFamily,
   createEnvironmentRpcSubscriptionAtomFamily,
 } from "./runtime.ts";
 
@@ -42,6 +43,17 @@ export function createComputerUseEnvironmentAtoms<R, E>(
     answerRequest: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:computer-use:answer-request",
       tag: WS_METHODS.computerUseAnswerRequest,
+    }),
+    skydiveState: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:skydive:state",
+      tag: WS_METHODS.skydiveGetState,
+      staleTimeMs: 5 * 60_000,
+    }),
+    launchSkydive: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:skydive:launch",
+      tag: WS_METHODS.skydiveLaunch,
+      scheduler,
+      concurrency,
     }),
   };
 }

@@ -1,5 +1,11 @@
 import { describe, expect, it } from "@effect/vitest";
-import { EnvironmentId, ProviderInstanceId, ThreadId, TurnItemId } from "@t3tools/contracts";
+import {
+  DEFAULT_SKYDIVE_STATE,
+  EnvironmentId,
+  ProviderInstanceId,
+  ThreadId,
+  TurnItemId,
+} from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
@@ -7,6 +13,7 @@ import { McpSchema, McpServer } from "effect/ai";
 
 import * as ComputerUseRequests from "../computerUse/ComputerUseRequests.ts";
 import * as ComputerUseService from "../computerUse/ComputerUseService.ts";
+import * as SkydiveService from "../computerUse/SkydiveService.ts";
 import * as McpHttpServer from "./McpHttpServer.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
 import * as McpToolAccessTestkit from "./McpToolAccess.testkit.ts";
@@ -41,25 +48,42 @@ const CLIENT = McpSchema.McpServerClient.of({
   getClient: Effect.die("unused"),
 });
 
-const unexpected = () => Effect.die("テスト対象外のデスクトップ操作が呼び出されました");
-
-const driverLayer = ({
-  callTool = unexpected,
-}: Pick<Partial<ComputerUseService.ComputerUseService["Service"]>, "callTool"> = {}) =>
+const unexpected = () => Effect.die("Unexpected desktop automation call");
+const computerLayer = (
+  overrides: Pick<Partial<ComputerUseService.ComputerUseService["Service"]>, "callTool">,
+) =>
   Layer.succeed(ComputerUseService.ComputerUseService, {
-    getState: Effect.die("状態取得はテスト対象外です"),
+    getState: unexpected(),
     streamState: Stream.empty,
     setEnabled: unexpected,
     uninstall: unexpected,
     diagnose: unexpected,
     getMcpStatus: unexpected,
-    callTool,
+    callTool: unexpected,
+    ...overrides,
+  });
+const requestsLayer = (
+  overrides: Pick<Partial<ComputerUseRequests.ComputerUseRequests["Service"]>, "requestEnable">,
+) =>
+  Layer.succeed(ComputerUseRequests.ComputerUseRequests, {
+    requestEnable: unexpected,
+    answer: unexpected,
+    ...overrides,
   });
 
-const requestLayer = ({
-  requestEnable = unexpected,
-}: Pick<Partial<ComputerUseRequests.ComputerUseRequests["Service"]>, "requestEnable"> = {}) =>
-  Layer.succeed(ComputerUseRequests.ComputerUseRequests, { requestEnable, answer: unexpected });
+const NOOP_SKYDIVE_LAYER = Layer.succeed(
+  SkydiveService.SkydiveService,
+  SkydiveService.SkydiveService.of({
+    getState: Effect.succeed(DEFAULT_SKYDIVE_STATE),
+    launch: () =>
+      Effect.succeed({
+        launched: true,
+        promptCopied: false,
+        shortcut: "Control+Space",
+        message: "Opened OpenAI Skydive.",
+      }),
+  }),
+);
 
 describe("McpComputerUseToolkit", () => {
   it.effect("returns text and native MCP image blocks from computer_use_call", () =>
@@ -71,6 +95,8 @@ describe("McpComputerUseToolkit", () => {
           "computer_use_call",
           "computer_use_request_enable",
           "computer_use_status",
+          "skydive_launch",
+          "skydive_status",
         ]);
 
         const pngBase64 = Buffer.from("fake-png-bytes").toString("base64");
@@ -99,7 +125,7 @@ describe("McpComputerUseToolkit", () => {
             Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
             Layer.provide(McpToolAccessTestkit.liveThreadsLayer),
             Layer.provide(
-              driverLayer({
+              computerLayer({
                 callTool: () =>
                   Effect.succeed({
                     text: "[1] Button Save",
@@ -113,7 +139,8 @@ describe("McpComputerUseToolkit", () => {
                   }),
               }),
             ),
-            Layer.provide(requestLayer()),
+            Layer.provide(requestsLayer({})),
+            Layer.provide(NOOP_SKYDIVE_LAYER),
           ),
         ),
       ),
@@ -146,9 +173,9 @@ describe("McpComputerUseToolkit", () => {
           McpHttpServer.layerComputerUseToolkit.pipe(
             Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
             Layer.provide(McpToolAccessTestkit.liveThreadsLayer),
-            Layer.provide(driverLayer()),
+            Layer.provide(computerLayer({})),
             Layer.provide(
-              requestLayer({
+              requestsLayer({
                 requestEnable: () =>
                   Effect.succeed({
                     status: "pending" as const,
@@ -158,6 +185,7 @@ describe("McpComputerUseToolkit", () => {
                   }),
               }),
             ),
+            Layer.provide(NOOP_SKYDIVE_LAYER),
           ),
         ),
       ),
@@ -188,8 +216,9 @@ describe("McpComputerUseToolkit", () => {
                 interactionMode: "plan",
               }),
             ),
-            Layer.provide(driverLayer()),
-            Layer.provide(requestLayer()),
+            Layer.provide(computerLayer({})),
+            Layer.provide(requestsLayer({})),
+            Layer.provide(NOOP_SKYDIVE_LAYER),
           ),
         ),
       ),
@@ -223,7 +252,7 @@ describe("McpComputerUseToolkit", () => {
             Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
             Layer.provide(McpToolAccessTestkit.liveThreadsLayer),
             Layer.provide(
-              driverLayer({
+              computerLayer({
                 callTool: () =>
                   Effect.succeed({
                     text: "x".repeat(30_000),
@@ -245,7 +274,57 @@ describe("McpComputerUseToolkit", () => {
                   }),
               }),
             ),
-            Layer.provide(requestLayer()),
+            Layer.provide(requestsLayer({})),
+            Layer.provide(NOOP_SKYDIVE_LAYER),
+          ),
+        ),
+      ),
+    ),
+  );
+
+  it.effect("exposes skydive_status and skydive_launch through the computer-use toolkit", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const server = yield* McpServer.McpServer;
+        const result = yield* server
+          .callTool({
+            name: "skydive_launch",
+            arguments: { prompt: "Summarize the open chart" },
+          })
+          .pipe(
+            Effect.provideService(McpInvocationContext.McpInvocationContext, SCOPE),
+            Effect.provideService(McpSchema.McpServerClient, CLIENT),
+          );
+        expect(result.isError, JSON.stringify(result.content)).toBe(false);
+        const first = result.content[0];
+        expect(first?.type).toBe("text");
+        if (first?.type === "text") {
+          const parsed = JSON.parse(first.text) as { launched: boolean; promptCopied: boolean };
+          expect(parsed.launched).toBe(true);
+          expect(parsed.promptCopied).toBe(true);
+        }
+      }).pipe(
+        Effect.provide(
+          McpHttpServer.layerComputerUseToolkit.pipe(
+            Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+            Layer.provide(McpToolAccessTestkit.liveThreadsLayer),
+            Layer.provide(computerLayer({})),
+            Layer.provide(requestsLayer({})),
+            Layer.provide(
+              Layer.succeed(
+                SkydiveService.SkydiveService,
+                SkydiveService.SkydiveService.of({
+                  getState: Effect.succeed(DEFAULT_SKYDIVE_STATE),
+                  launch: (input) =>
+                    Effect.succeed({
+                      launched: true,
+                      promptCopied: Boolean(input.prompt?.trim()),
+                      shortcut: "Control+Space",
+                      message: "Opened OpenAI Skydive.",
+                    }),
+                }),
+              ),
+            ),
           ),
         ),
       ),

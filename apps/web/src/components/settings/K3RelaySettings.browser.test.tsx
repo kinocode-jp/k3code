@@ -87,7 +87,7 @@ function setup() {
     return (
       <K3RelaySettingsPanel
         {...props}
-        relay={{ state, error: null }}
+        relay={{ state, error: null, loaded: true }}
         host={{ ...makeActions(), setEnabled: login.setEnabled, setMcp: login.setMcp }}
         Account={Account}
       />
@@ -101,7 +101,7 @@ function setup() {
     return (
       <ExternalMcpSpotlightView
         {...props}
-        relay={{ state, error: null }}
+        relay={{ state, error: null, loaded: true }}
         host={login}
         levels={new Map()}
         mintCode={login.mintCode}

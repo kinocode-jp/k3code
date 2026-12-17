@@ -61,6 +61,10 @@ class T3AgentNotificationsModule : Module() {
       AgentNotifications.setThreadOnScreen(path)
     }
 
+    Function("clearThreadNotifications") { path: String ->
+      appContext.reactContext?.let { AgentNotifications.clearThread(it, path) }
+    }
+
     AsyncFunction("resolveNotificationReply") { replyId: String, route: Map<String, String> ->
       AgentNotifications.resolveReply(checkNotNull(appContext.reactContext), replyId, route)
     }

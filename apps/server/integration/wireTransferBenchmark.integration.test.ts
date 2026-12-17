@@ -102,6 +102,7 @@ import * as BotMemory from "../src/bots/BotMemory.ts";
 import * as BotService from "../src/bots/BotService.ts";
 import * as ComputerUseRequests from "../src/computerUse/ComputerUseRequests.ts";
 import * as ComputerUseService from "../src/computerUse/ComputerUseService.ts";
+import * as SkydiveService from "../src/computerUse/SkydiveService.ts";
 import * as BackgroundPolicy from "../src/background/BackgroundPolicy.ts";
 import * as HostPowerMonitor from "../src/background/HostPowerMonitor.ts";
 import * as CheckpointDiffQuery from "../src/checkpointing/CheckpointDiffQuery.ts";
@@ -1438,6 +1439,26 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
         Layer.mock(BotService.BotService)({}),
         Layer.mock(ComputerUseRequests.ComputerUseRequests)({}),
         Layer.mock(ComputerUseService.ComputerUseService)({}),
+        Layer.succeed(
+          SkydiveService.SkydiveService,
+          SkydiveService.SkydiveService.of({
+            getState: Effect.succeed({
+              supported: false,
+              installed: false,
+              chatGptAppPath: null,
+              skydiveVersion: null,
+              shortcut: "Control+Space",
+              platform: "linux",
+            }),
+            launch: () =>
+              Effect.succeed({
+                launched: true,
+                promptCopied: false,
+                shortcut: "Control+Space",
+                message: "Opened OpenAI Skydive.",
+              }),
+          }),
+        ),
         Layer.mock(LegacyImport.LegacyImport)({}),
         Layer.mock(ThreadHistoryTrim.ThreadHistoryTrim)({}),
         Layer.mock(RelayAccount.RelayAccount)({}),
@@ -1509,6 +1530,7 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
           getEnvironmentId: Effect.succeed(BENCH_ENV_ID),
         }),
         Layer.mock(ServerEnvironment.ServerEnvironment)({
+          getEnvironmentId: Effect.succeed(BENCH_ENV_ID),
           getDescriptor: Effect.succeed({
             environmentId: BENCH_ENV_ID,
             label: "Wire Benchmark Host",

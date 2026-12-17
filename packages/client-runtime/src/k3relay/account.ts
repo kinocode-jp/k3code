@@ -24,6 +24,7 @@ import {
   layerE2eeCrypto,
 } from "@t3tools/shared/socketE2ee";
 import * as Clock from "effect/Clock";
+import * as Deferred from "effect/Deferred";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -58,6 +59,7 @@ export const K3RelayAccountFailureReason = Schema.Literals([
   "relay-unreachable",
   "sign-in-cancelled",
   "sign-in-failed",
+  "cleanup-failed",
   "session-expired",
   "device-key-unavailable",
   "host-offline",
@@ -66,6 +68,7 @@ export const K3RelayAccountFailureReason = Schema.Literals([
   "rejected",
   "timeout",
   "invalid-reply",
+  "approval-required",
 ]);
 export type K3RelayAccountFailureReason = typeof K3RelayAccountFailureReason.Type;
 
@@ -131,7 +134,7 @@ export interface K3RelayAccountPendingSignIn {
   readonly signer: E2eeDeviceSigner;
 }
 
-/** An hour's account session, bound to `signer`. Memory only; signing in again is cheap. */
+/** An hour's account session, bound to `signer`. Kept across launches and renewed while in use. */
 export interface K3RelayAccountSession {
   readonly offer: K3RelayAccountOffer;
   readonly accountId: string;
@@ -146,6 +149,8 @@ export interface K3RelayAccountHost {
   readonly hostIdentityKey: Uint8Array;
   readonly hostName?: string | null;
   readonly online?: boolean;
+  /** Added or declined on this device before, so it is never connected automatically again. */
+  readonly handled?: boolean;
 }
 
 export interface K3RelayAccountHostRequest {
@@ -190,6 +195,8 @@ const requestJson = (request: HttpClientRequest.HttpClientRequest) =>
         }),
       ),
     ),
+    // A stalled request (including its response body) must not block the next host sync.
+    Effect.timeout("30 seconds"),
     Effect.mapError(() => failure("relay-unreachable", "The relay could not be reached.")),
   );
 
@@ -324,9 +331,10 @@ const accountCall = Effect.fn("K3RelayAccount.call")(function* (
   session: K3RelayAccountSession,
   path: string,
   params: ReadonlyArray<readonly [string, string]> = [],
+  renewing = false,
 ) {
   const ts = yield* Clock.currentTimeMillis;
-  if (session.expiresAt <= ts) {
+  if (!renewing && session.expiresAt <= ts) {
     return yield* failure("session-expired", "The sign-in expired. Sign in again.");
   }
   const nonce = yield* randomText(18);
@@ -351,9 +359,46 @@ const accountCall = Effect.fn("K3RelayAccount.call")(function* (
     ...Object.fromEntries(params),
   });
   if (reply.status === 401) {
-    return yield* failure("session-expired", "The sign-in expired. Sign in again.");
+    // Only the relay's own word ends the sign-in; a skewed clock or a captive portal must not.
+    return reply.json?.error === "session-expired"
+      ? yield* failure("session-expired", "The sign-in expired. Sign in again.")
+      : yield* failure("invalid-reply", "The relay did not accept this request.");
   }
   return reply;
+});
+
+const ACCOUNT_RENEW_PATH = "/v1/account/token/renew";
+
+/**
+ * A new hour for a device that stays signed in, even after its session expired. Only
+ * `session-expired` means the relay refused it; anything else may pass on a later try.
+ */
+export const renewK3RelayAccountSession = Effect.fn("K3RelayAccount.renew")(function* (
+  session: K3RelayAccountSession,
+) {
+  const reply = yield* accountCall(session, ACCOUNT_RENEW_PATH, [], true);
+  // A relay without accounts for a while, or a proxy mid-deploy; its `session-expired` on the
+  // next call is what ends the sign-in.
+  if (reply.status === 404) {
+    return yield* failure("accounts-unavailable", "The relay does not renew sign-ins.");
+  }
+  if (reply.status === 429 || reply.status >= 500) {
+    return yield* failure("relay-unreachable", "The relay is temporarily unavailable.");
+  }
+  const token = reply.json?.token;
+  const claims = readAccountSessionToken(token, session.offer.accountKey);
+  if (
+    reply.status !== 200 ||
+    typeof token !== "string" ||
+    claims === null ||
+    claims.use !== "device" ||
+    claims.iss !== session.offer.issuer ||
+    claims.sub !== session.accountId ||
+    claims.kid !== deviceIdFromPublicKey(session.signer.alg, session.signer.publicKey)
+  ) {
+    return yield* failure("invalid-reply", "The relay's renewal is not usable.");
+  }
+  return { ...session, token, expiresAt: claims.exp } satisfies K3RelayAccountSession;
 });
 
 /** The account's hosts, with optional ephemeral online state and host label from the relay. */
@@ -497,6 +542,16 @@ export const connectK3RelayAccountHost = Effect.fn("K3RelayAccount.connectHost")
     readonly deviceName: string;
     readonly approvalTimeoutMs?: number;
     readonly reconnectDelayMs?: number;
+    /**
+     * The session as it is now, renewed if needed. Approval can outlast the token `session`
+     * started with, and the tickets asked for meanwhile need a live one.
+     */
+    readonly currentSession?: Effect.Effect<K3RelayAccountSession, K3RelayAccountClientError>;
+    /**
+     * Whether someone can see the code now. Without it the claim waits a few seconds for the
+     * host to approve on its own, then is withdrawn as `approval-required`.
+     */
+    readonly codeShown?: Effect.Effect<boolean>;
   },
   onProgress: (progress: K3RelayPairingProgress) => Effect.Effect<void>,
 ) {
@@ -575,7 +630,8 @@ export const connectK3RelayAccountHost = Effect.fn("K3RelayAccount.connectHost")
     const dsig = yield* signer
       .sign(accountBindSigningInput(host.hostId, sessionKeyId))
       .pipe(Effect.mapError(() => failure("device-key-unavailable", "The key could not sign.")));
-    const issued = yield* accountCall(session, "/v1/account/hosts/token", [
+    const current = input.currentSession === undefined ? session : yield* input.currentSession;
+    const issued = yield* accountCall(current, "/v1/account/hosts/token", [
       ["hostId", host.hostId],
       ["dalg", signer.alg],
       ["dk", encodeBase64url(signer.publicKey)],
@@ -585,8 +641,16 @@ export const connectK3RelayAccountHost = Effect.fn("K3RelayAccount.connectHost")
     if (issued.status === 429 || issued.status >= 500) {
       return yield* failure("relay-unreachable", "The relay is temporarily unavailable.");
     }
+    // The account no longer has this host: as final as the host saying no. Any other 404 is a
+    // relay out of step for a while.
+    if (issued.status === 404) {
+      return issued.json?.error === "host-not-on-account"
+        ? yield* failure("rejected", "This host is no longer on the account.")
+        : yield* failure("relay-unreachable", "The relay is temporarily unavailable.");
+    }
+    // Not the host's answer: the relay may only be out of step for a moment.
     if (issued.status !== 200 || typeof ticket !== "string") {
-      return yield* failure("rejected", "The relay did not hand out a ticket for this host.");
+      return yield* failure("invalid-reply", "The relay did not hand out a ticket for this host.");
     }
     return ticket;
   });
@@ -602,6 +666,9 @@ export const connectK3RelayAccountHost = Effect.fn("K3RelayAccount.connectHost")
 
   const connected = Effect.gen(function* () {
     let promptShown = false;
+    const codeShown = input.codeShown ?? Effect.succeed(true);
+    const needsScreen = () =>
+      failure("approval-required", "The host asks for approval and no screen shows the code.");
     const showPrompt = (confirmationCode: string) =>
       Effect.suspend(() => {
         if (promptShown) return Effect.void;
@@ -637,8 +704,19 @@ export const connectK3RelayAccountHost = Effect.fn("K3RelayAccount.connectHost")
           .pipe(Effect.mapError(connectionFailure));
         // 自動承認の応答がすぐに届く場合は、照合が不要なコードを表示しない。
         stage = "approval";
+        // With nobody to see the code, a host that has not approved on its own by now waits
+        // for a comparison nobody can make, so the claim is withdrawn.
+        const withdraw = yield* Deferred.make<void>();
         const prompt = yield* Effect.sleep("750 millis").pipe(
-          Effect.andThen(() => showPrompt(created.confirmationCode)),
+          Effect.andThen(() => codeShown),
+          Effect.flatMap((shown) =>
+            shown ? Effect.succeed(true) : Effect.andThen(Effect.sleep("5 seconds"), codeShown),
+          ),
+          Effect.flatMap((shown) =>
+            shown
+              ? showPrompt(created.confirmationCode)
+              : Deferred.succeed(withdraw, undefined).pipe(Effect.asVoid),
+          ),
           Effect.forkChild,
         );
         const waitMs = yield* remainingMs;
@@ -646,7 +724,7 @@ export const connectK3RelayAccountHost = Effect.fn("K3RelayAccount.connectHost")
           yield* Fiber.interrupt(prompt);
           return yield* failure("timeout", "The host did not answer in time.");
         }
-        const pulled = yield* reader.pull.pipe(
+        const answer = reader.pull.pipe(
           Effect.map(([frame]) => ({ kind: "frame" as const, frame })),
           Effect.catch((error) => {
             noteSocketFailure(error);
@@ -661,8 +739,11 @@ export const connectK3RelayAccountHost = Effect.fn("K3RelayAccount.connectHost")
               Effect.flatMap((sent) => (sent ? Effect.void : sendDisconnectedCancel)),
             ),
           ),
-          Effect.ensuring(Fiber.interrupt(prompt)),
         );
+        const pulled = yield* Effect.raceFirst(
+          answer,
+          Effect.andThen(Deferred.await(withdraw), Effect.fail(needsScreen())),
+        ).pipe(Effect.ensuring(Fiber.interrupt(prompt)));
         return { created, pulled };
       }),
     );
@@ -673,15 +754,27 @@ export const connectK3RelayAccountHost = Effect.fn("K3RelayAccount.connectHost")
       rawFrame = initial.pulled.frame;
     } else {
       // 確認コード待機中にバックグラウンド等で切断されても、同じ端末鍵で再接続して承認結果を待つ。
+      if (!promptShown && !(yield* codeShown)) {
+        yield* sendDisconnectedCancel;
+        return yield* failure("relay-unreachable", "The relay disconnected before approval.");
+      }
       yield* showPrompt(created.confirmationCode);
       let attempt = 0;
       let consecutiveLimitHits = 0;
       let socketCancelSent = false;
+      // A wait the relay cut short is not the host leaving the code unanswered, which would
+      // count as declining it.
+      let lastTicketFailed = false;
+      let refusedTickets = 0;
+      const outOfTime = () =>
+        lastTicketFailed
+          ? failure("relay-unreachable", "The relay did not hand out a ticket for this host.")
+          : failure("timeout", "The host did not answer in time.");
       const resumeLoop = Effect.gen(function* () {
         while (true) {
           const leftBeforeSleep = yield* remainingMs;
           if (leftBeforeSleep <= 0) {
-            return yield* failure("timeout", "The host did not answer in time.");
+            return yield* outOfTime();
           }
           // リレーの accountAdmissionsPerHostPerHour (20/時) を枯渇させないよう指数バックオフする。
           const baseDelay = Math.min(reconnectMaxMs, reconnectBaseMs * 2 ** Math.min(attempt, 5));
@@ -692,13 +785,15 @@ export const connectK3RelayAccountHost = Effect.fn("K3RelayAccount.connectHost")
           attempt += 1;
           yield* Effect.sleep(delayMs);
           if ((yield* remainingMs) <= 0) {
-            return yield* failure("timeout", "The host did not answer in time.");
+            return yield* outOfTime();
           }
 
           const resumed = yield* Effect.scoped(
             Effect.gen(function* () {
               const ticketResult = yield* Effect.result(issueHostTicket);
               if (ticketResult._tag === "Failure") {
+                // An unusable reply may be the relay out of step for a moment (a skewed clock,
+                // a reused nonce), so only these end the wait.
                 if (
                   ticketResult.failure.reason === "session-expired" ||
                   ticketResult.failure.reason === "device-key-unavailable" ||
@@ -706,8 +801,21 @@ export const connectK3RelayAccountHost = Effect.fn("K3RelayAccount.connectHost")
                 ) {
                   return yield* ticketResult.failure;
                 }
+                lastTicketFailed = true;
+                // A reply that stays unusable will not change before the deadline.
+                if (ticketResult.failure.reason === "invalid-reply") {
+                  refusedTickets += 1;
+                  if (refusedTickets >= 3) {
+                    return yield* failure(
+                      "relay-unreachable",
+                      "The relay kept refusing a ticket for this host.",
+                    );
+                  }
+                }
                 return { kind: "retry" as const };
               }
+              lastTicketFailed = false;
+              refusedTickets = 0;
               const ticket = ticketResult.success;
               const socket = yield* makeK3RelayE2eeSocket({
                 relayUrl: session.offer.relayUrl,
@@ -898,6 +1006,8 @@ export function k3relayAccountFailureText(
       return resolve(msg("This device can't reach the relay."));
     case "sign-in-cancelled":
       return resolve(msg("Signing in was cancelled."));
+    case "cleanup-failed":
+      return resolve(msg("Some account connections could not be removed. Try again."));
     case "sign-in-failed":
       return resolve(msg("Signing in did not finish. Try again."));
     case "session-expired":
@@ -905,6 +1015,8 @@ export function k3relayAccountFailureText(
     case "device-key-unavailable":
       return resolve(msg("This device cannot store a key for the relay."));
     case "approval-interrupted":
+    // Withdrawn because no screen showed the code; connecting here shows a new one.
+    case "approval-required":
       return resolve(
         msg("The connection closed while waiting for approval. Connect again to get a new code."),
       );

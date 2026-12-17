@@ -20,6 +20,7 @@ import { listAgentTools } from "./mcp/resolveAgentTools.ts";
 import * as Orchestrator from "./orchestration-v2/Orchestrator.ts";
 import * as ComputerUseRequests from "./computerUse/ComputerUseRequests.ts";
 import * as ComputerUseService from "./computerUse/ComputerUseService.ts";
+import * as SkydiveService from "./computerUse/SkydiveService.ts";
 import * as PeerClientPairing from "./peer/PeerClientPairing.ts";
 import * as PeerLinkRequests from "./peer/PeerLinkRequests.ts";
 import * as PeerLinks from "./peer/PeerLinks.ts";
@@ -2129,6 +2130,7 @@ export const layerWsRpc = (
       const peerLinkRequests = yield* PeerLinkRequests.PeerLinkRequests;
       const computerUseService = yield* ComputerUseService.ComputerUseService;
       const computerUseRequests = yield* ComputerUseRequests.ComputerUseRequests;
+      const skydiveService = yield* SkydiveService.SkydiveService;
       const peerThreadRelay = yield* PeerThreadRelay.PeerThreadRelay;
       const peerClientPairing = yield* PeerClientPairing.PeerClientPairing;
       const threadHandoff = yield* ThreadHandoff.ThreadHandoff;
@@ -4401,6 +4403,8 @@ export const layerWsRpc = (
         [WS_METHODS.computerUseDiagnose]: (_input) => computerUseService.diagnose(),
         [WS_METHODS.computerUseAnswerRequest]: (input) => computerUseRequests.answer(input),
         [WS_METHODS.subscribeComputerUseState]: (_input) => computerUseService.streamState,
+        [WS_METHODS.skydiveGetState]: (_input) => skydiveService.getState,
+        [WS_METHODS.skydiveLaunch]: (input) => skydiveService.launch(input),
         [WS_METHODS.previewStopLocalServer]: (input) => portDiscovery.stopServer(input),
         [WS_METHODS.subscribeDiscoveredLocalServers]: (input) =>
           Stream.callback<DiscoveredLocalServerList>((queue) =>
@@ -4775,6 +4779,7 @@ export const layer = Layer.unwrap(
     const peerLinkRequests = yield* PeerLinkRequests.PeerLinkRequests;
     const computerUseService = yield* ComputerUseService.ComputerUseService;
     const computerUseRequests = yield* ComputerUseRequests.ComputerUseRequests;
+    const skydiveService = yield* SkydiveService.SkydiveService;
     const peerThreadRelay = yield* PeerThreadRelay.PeerThreadRelay;
     const peerClientPairing = yield* PeerClientPairing.PeerClientPairing;
     const threadHandoff = yield* ThreadHandoff.ThreadHandoff;
@@ -4935,6 +4940,7 @@ export const layer = Layer.unwrap(
                   Layer.succeed(PeerLinkRequests.PeerLinkRequests, peerLinkRequests),
                   Layer.succeed(ComputerUseService.ComputerUseService, computerUseService),
                   Layer.succeed(ComputerUseRequests.ComputerUseRequests, computerUseRequests),
+                  Layer.succeed(SkydiveService.SkydiveService, skydiveService),
                   Layer.succeed(PeerThreadRelay.PeerThreadRelay, peerThreadRelay),
                   Layer.succeed(PeerClientPairing.PeerClientPairing, peerClientPairing),
                   Layer.succeed(ThreadHandoff.ThreadHandoff, threadHandoff),

@@ -152,6 +152,7 @@ import * as RpcAuthorization from "./auth/RpcAuthorization.ts";
 import * as PeerLinkRequests from "./peer/PeerLinkRequests.ts";
 import * as ComputerUseRequests from "./computerUse/ComputerUseRequests.ts";
 import * as ComputerUseService from "./computerUse/ComputerUseService.ts";
+import * as SkydiveService from "./computerUse/SkydiveService.ts";
 import * as PeerThreadRelay from "./peer/PeerThreadRelay.ts";
 import * as PeerClientPairing from "./peer/PeerClientPairing.ts";
 import * as ThreadHandoff from "./peer/handoff/ThreadHandoff.ts";
@@ -1731,6 +1732,26 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
   Layer.mock(PeerLinkRequests.PeerLinkRequests)({}),
   Layer.mock(ComputerUseRequests.ComputerUseRequests)({}),
   Layer.mock(ComputerUseService.ComputerUseService)({}),
+  Layer.succeed(
+    SkydiveService.SkydiveService,
+    SkydiveService.SkydiveService.of({
+      getState: Effect.succeed({
+        supported: false,
+        installed: false,
+        chatGptAppPath: null,
+        skydiveVersion: null,
+        shortcut: "Control+Space",
+        platform: "linux",
+      }),
+      launch: () =>
+        Effect.succeed({
+          launched: true,
+          promptCopied: false,
+          shortcut: "Control+Space",
+          message: "Opened OpenAI Skydive.",
+        }),
+    }),
+  ),
   Layer.mock(PeerThreadRelay.PeerThreadRelay)({}),
   Layer.mock(PeerClientPairing.PeerClientPairing)({}),
   Layer.mock(ThreadHandoff.ThreadHandoff)({}),

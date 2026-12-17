@@ -1,4 +1,5 @@
 export * from "./admission.ts";
+export * from "./accountSessionStore.ts";
 export * from "./deviceKeyStore.ts";
 export * from "./failure.ts";
 export * from "./guestTunnel.ts";
@@ -42,7 +43,7 @@ export {
   type K3RelayAccountSignInStep,
   initialK3RelayAccountScreen,
   isK3RelayAccountCallback,
-  automaticKinocodeHost,
+  automaticAccountHost,
   k3relayAccountCallbackMatches,
   k3relayAccountScreenError,
   k3relayAccountScreenErrorText,

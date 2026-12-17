@@ -490,6 +490,50 @@ describe("account calls", () => {
       expect((await listHosts(relay, session)).status).toBe(401);
     }));
 
+  it("keeps a device signed in by renewal while it comes back, never for a host", () =>
+    withAccounts(
+      async (relay) => {
+        const session = await signIn(relay, "github", newEd25519());
+        // A relay clock behind the issuer must not make the client discard a valid session.
+        relay.clock.now -= 10 * 60_000;
+        expect((await accountCall(relay, session, "/v1/account/token/renew")).json).toEqual({
+          error: "unauthorized",
+        });
+        relay.clock.now += 10 * 60_000;
+        // Expired overnight: the bound key still renews it.
+        relay.clock.now += 10 * 60 * 60_000;
+        expect((await listHosts(relay, session)).status).toBe(401);
+        const renewed = await accountCall(relay, session, "/v1/account/token/renew");
+        expect(renewed.status).toBe(200);
+        const fresh: AccountSession = { ...session, token: String(renewed.json?.token) };
+        expect((await listHosts(relay, fresh)).status).toBe(200);
+        // A stolen token alone does not renew.
+        const thief: AccountSession = { ...session, signer: newEd25519() };
+        expect((await accountCall(relay, thief, "/v1/account/token/renew")).status).toBe(401);
+        // Coming back within the window keeps it going, past a day since the sign-in.
+        relay.clock.now += 20 * 60 * 60_000;
+        const again = await accountCall(relay, fresh, "/v1/account/token/renew");
+        expect(again.status).toBe(200);
+        const latest: AccountSession = { ...session, token: String(again.json?.token) };
+        // Away longer than the window: sign in again, and the relay says that is why.
+        relay.clock.now += 26 * 60 * 60_000;
+        const gone = await accountCall(relay, latest, "/v1/account/token/renew");
+        expect(gone.status).toBe(401);
+        expect(gone.json).toEqual({ error: "session-expired" });
+        // A request the relay cannot check (here, a stale time) is not a reason to sign out.
+        const current = await signIn(relay, "github", newEd25519());
+        const stale = accountRequestBody(relay, current, "/v1/account/hosts", {}, [], {
+          ts: relay.clock.now - 10 * 60_000,
+        });
+        expect((await relay.http("POST", "/v1/account/hosts", stale)).json).toEqual({
+          error: "unauthorized",
+        });
+        const { hostSession } = await hostOnAccount(relay);
+        expect((await accountCall(relay, hostSession, "/v1/account/token/renew")).status).toBe(403);
+      },
+      { extra: { accountRenewMaxAgeMs: 24 * 60 * 60_000 } },
+    ));
+
   it("lets a host add itself, only once registered, and never list hosts", () =>
     withAccounts(async (relay) => {
       const host = newHost();
