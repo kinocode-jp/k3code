@@ -761,9 +761,9 @@ describe("RelayConnector routes through the mux (spec §12)", () => {
               const asset = yield* rpc["relayProbe.assetUrl"]({
                 attachmentId: upload.attachmentId,
               });
-              expect(asset.relativeUrl).toMatch(/^\/api\/assets\/file\/[A-Za-z0-9_-]{32}\/[^/]+$/u);
+              expect(asset.relativeUrl).toMatch(/^\/api\/assets\/file-[A-Za-z0-9_-]{32}\/[^/]+$/u);
               // No `payload.signature` token anywhere before the file name.
-              expect(asset.relativeUrl.split("/")[4]).not.toContain(".");
+              expect(asset.relativeUrl.split("/")[3]).not.toContain(".");
               const fetched = yield* Effect.promise(async () => {
                 const response = await fetch(asset.relativeUrl);
                 return {

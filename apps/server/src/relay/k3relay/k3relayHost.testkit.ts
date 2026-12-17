@@ -1,6 +1,7 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
+  AssetCreateUrlResult,
   AttachmentCreateUploadUrlInput,
   AttachmentCreateUploadUrlResult,
   EnvironmentHttpApi,
@@ -105,17 +106,12 @@ class HostTestApi extends HttpApi.make("environment")
 export const RelayProbeWhoAmI = Schema.Struct({ subject: Schema.String, transport: Schema.String });
 
 /** What the server's real asset and upload issuers return to the caller. */
-export const RelayProbeIssued = Schema.Struct({
-  relativeUrl: Schema.String,
-  attachmentId: Schema.optionalKey(Schema.String),
-});
-
 export const RelayProbeRpcs = RpcGroup.make(
   Rpc.make("relayProbe.whoami", { success: RelayProbeWhoAmI }),
   /** `assets.createUrl` for an attachment, as `ws.ts` issues it to this socket's caller. */
   Rpc.make("relayProbe.assetUrl", {
     payload: Schema.Struct({ attachmentId: Schema.String }),
-    success: RelayProbeIssued,
+    success: AssetCreateUrlResult,
     error: Schema.String,
   }),
   /** `attachments.createUploadUrl`, as `ws.ts` issues it to this socket's caller. */
@@ -226,11 +222,7 @@ const layerRpcRoute = HttpRouter.add(
             issueAssetUrl({
               resource: { _tag: "attachment", attachmentId },
               relayDeviceId,
-            }).pipe(
-              Effect.map(({ relativeUrl }) => ({ relativeUrl })),
-              Effect.catch(issueFailed),
-              Effect.provideContext(assetContext),
-            ),
+            }).pipe(Effect.catch(issueFailed), Effect.provideContext(assetContext)),
           "relayProbe.uploadUrl": (input) =>
             issueAttachmentUploadUrl(input, relayDeviceId).pipe(
               Effect.catch(issueFailed),

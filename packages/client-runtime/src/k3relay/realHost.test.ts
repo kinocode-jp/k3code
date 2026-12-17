@@ -3,6 +3,7 @@ import * as NodeURL from "node:url";
 import { assert, describe, expect, it } from "@effect/vitest";
 import {
   type K3RelayDevice,
+  AssetCreateUrlResult,
   AttachmentCreateUploadUrlInput,
   AttachmentCreateUploadUrlResult,
   type K3RelayHostState,
@@ -205,12 +206,7 @@ const recordingRegistry = (saved: Ref.Ref<Option.Option<ConnectionRegistration>>
     setEnabled: () => Effect.void,
   } as unknown as EnvironmentRegistry.EnvironmentRegistry["Service"]);
 
-/** The two RPCs the host's test socket serves, as the client declares them. */
-const Issued = Schema.Struct({
-  relativeUrl: Schema.String,
-  attachmentId: Schema.optionalKey(Schema.String),
-});
-
+/** 本番と同じ応答スキーマでリレー経由のURLを検証する。 */
 const HostRpcs = RpcGroup.make(
   Rpc.make("relayProbe.whoami", {
     success: Schema.Struct({ subject: Schema.String, transport: Schema.String }),
@@ -219,7 +215,7 @@ const HostRpcs = RpcGroup.make(
   Rpc.make("relayProbe.missing", { success: Schema.String }),
   Rpc.make("relayProbe.assetUrl", {
     payload: Schema.Struct({ attachmentId: Schema.String }),
-    success: Issued,
+    success: AssetCreateUrlResult,
     error: Schema.String,
   }),
   Rpc.make("relayProbe.uploadUrl", {
@@ -593,7 +589,13 @@ describe("K3 Relay client against the real host", () => {
 
         // `<img>` gets a local URL holding exactly the uploaded bytes.
         const minted = yield* rpc["relayProbe.assetUrl"]({ attachmentId: slot.attachmentId });
-        expect(minted.relativeUrl.startsWith("/api/assets/file/")).toBe(true);
+        expect(minted.relativeUrl).toMatch(/^\/api\/assets\/file-[\w-]{32}\//u);
+        const legacy = minted.relativeUrl.replace("/assets/file-", "/assets/file/");
+        const legacyResponse = yield* Effect.promise(() =>
+          tunnel.transport.fetch(K3_RELAY_PROVISIONAL_ORIGIN + legacy),
+        );
+        expect(legacyResponse.status).toBe(200);
+        yield* Effect.promise(() => legacyResponse.arrayBuffer());
         const memory = memoryAssetStore();
         const cache = makeRelayAssetCache(memory.store);
         const local = yield* resolveRelayAssetUrl(cache, prepared, minted.relativeUrl, "photo");

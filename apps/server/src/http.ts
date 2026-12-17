@@ -721,16 +721,17 @@ export const layerAssetRoute = HttpRouter.add(
     }
 
     const relayed = isRelayRequest(request);
-    const relayHandlePrefix = `${K3_RELAY_ASSET_ROUTE_PREFIX.slice(ASSET_ROUTE_PREFIX.length + 1)}/`;
+    const relayHandlePrefix = K3_RELAY_ASSET_ROUTE_PREFIX.slice(ASSET_ROUTE_PREFIX.length + 1);
     let suffix = url.value.pathname.slice(`${ASSET_ROUTE_PREFIX}/`.length);
-    const viaHandle = suffix.startsWith(relayHandlePrefix);
+    const viaHandle =
+      suffix.startsWith(`${relayHandlePrefix}-`) || suffix.startsWith(`${relayHandlePrefix}/`);
     if (viaHandle !== relayed) {
       // A handle is redeemed only through the relay; a signed URL never is (spec §12).
       return relayed
         ? HttpServerResponse.jsonUnsafe(k3RelayUnsupportedResponse("signed-url"), { status: 403 })
         : HttpServerResponse.text("Not Found", { status: 404 });
     }
-    if (viaHandle) suffix = suffix.slice(relayHandlePrefix.length);
+    if (viaHandle) suffix = suffix.slice(relayHandlePrefix.length + 1);
     const separatorIndex = suffix.indexOf("/");
     if (separatorIndex <= 0) {
       return HttpServerResponse.text("Not Found", { status: 404 });

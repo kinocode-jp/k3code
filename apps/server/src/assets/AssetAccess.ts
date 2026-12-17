@@ -638,7 +638,8 @@ const finalizeWorkspaceFileAsset = Effect.fn("AssetAccess.finalizeWorkspaceFileA
       imageDimensions,
       fileRevision: yield* revisions.revision({
         workspaceRoot: canonicalWorkspaceRoot,
-        entryRelativePath: resolved.relativePath,
+        // Windows でも依存ファイルの読み込み時と同じ区切りでページを識別する。
+        entryRelativePath: path.normalize(resolved.relativePath),
       }),
     };
   },
@@ -1018,7 +1019,8 @@ export const issueAssetUrl = Effect.fn("AssetAccess.issueAssetUrl")(function* (i
       expiresAt,
     });
     return {
-      relativeUrl: `${K3_RELAY_ASSET_ROUTE_PREFIX}/${handle}/${encodeURIComponent(fileName)}`,
+      // 配布済みの AssetCreateUrlResult はファイル名の前に1区切りだけ受け付ける。
+      relativeUrl: `${K3_RELAY_ASSET_ROUTE_PREFIX}-${handle}/${encodeURIComponent(fileName)}`,
       expiresAt,
       ...extras,
     };
