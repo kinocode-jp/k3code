@@ -73,7 +73,7 @@ export class K3RelayAccountOnboarding extends Context.Service<
       { readonly authorizeUrl: string; readonly pending: K3RelayAccountPendingSignIn },
       K3RelayAccountClientError
     >;
-    /** Redeems the browser's callback. A sign-in that fails here is over: its key is dropped. */
+    /** Redeems a callback once. Failed redemption drops only the pending sign-in's key. */
     readonly completeSignIn: (
       pending: K3RelayAccountPendingSignIn,
       callbackUrl: string,
@@ -87,7 +87,7 @@ export class K3RelayAccountOnboarding extends Context.Service<
      * Signing out on purpose, like T3 Connect's: removes the computers added through the account
      * and forgets which hosts were added or declined here.
      */
-    readonly signOut: (keyId: string) => Effect.Effect<void>;
+    readonly signOut: (keyId: string) => Effect.Effect<void, K3RelayAccountClientError>;
     /** The session this device kept from an earlier launch, if it still has its key. */
     readonly restore: Effect.Effect<
       Option.Option<{ readonly session: K3RelayAccountSession; readonly provider: AccountProvider }>
@@ -183,19 +183,44 @@ export const make = Effect.gen(function* () {
         : (self) => self,
     );
   const store = yield* Effect.serviceOption(K3RelayAccountSessionStore);
-  const readSaved = Option.isSome(store)
+  const storageError = () =>
+    new K3RelayAccountClientError({
+      reason: "device-key-unavailable",
+      detail: "Could not verify the saved account.",
+    });
+  // Never treat an unreadable record as an empty one when changing accounts.
+  const readChecked = Option.isSome(store)
     ? store.value.read.pipe(
-        Effect.map((text) =>
-          Option.flatMap(text, (value) => Option.fromNullishOr(decodeSavedK3RelayAccount(value))),
-        ),
+        Effect.mapError(storageError),
+        Effect.flatMap((text) => {
+          if (Option.isNone(text)) return Effect.succeedNone;
+          const decoded = decodeSavedK3RelayAccount(text.value);
+          return decoded === null ? Effect.fail(storageError()) : Effect.succeedSome(decoded);
+        }),
       )
     : Effect.succeed(Option.none<SavedK3RelayAccount>());
+  const readSaved = readChecked.pipe(Effect.orElseSucceed(() => Option.none()));
   const writeSaved = (saved: SavedK3RelayAccount) =>
-    Option.isSome(store) ? store.value.write(encodeSavedK3RelayAccount(saved)) : Effect.void;
-  const clearSaved = Option.isSome(store) ? store.value.clear : Effect.void;
+    Option.isSome(store)
+      ? Effect.uninterruptible(store.value.write(encodeSavedK3RelayAccount(saved)))
+      : Effect.void;
+  const clearSaved = Option.isSome(store) ? Effect.uninterruptible(store.value.clear) : Effect.void;
   // Every read and read-change-write of the kept record goes through this, so none is lost.
   const savedLock = yield* Semaphore.make(1);
-  const locked = savedLock.withPermits(1);
+  const acquireLock = Option.isSome(store) ? store.value.acquireLock : undefined;
+  const exclusive =
+    (name: "record" | "change", semaphore: Semaphore.Semaphore) =>
+    <A, E, R>(work: Effect.Effect<A, E, R>) =>
+      semaphore.withPermits(1)(
+        acquireLock === undefined
+          ? work
+          : Effect.acquireUseRelease(
+              acquireLock(name),
+              () => work,
+              (release) => Effect.sync(release),
+            ),
+      );
+  const locked = exclusive("record", savedLock);
   const keptKeyId = (saved: Option.Option<SavedK3RelayAccount>) =>
     Option.isSome(saved) ? (saved.value.signedIn?.session.keyId ?? null) : null;
   // Sessions seen in the kept record. A save can fail without saying so; such a session lives in
@@ -219,12 +244,6 @@ export const make = Effect.gen(function* () {
         ? null
         : { ...saved, handledHostIds: [...saved.handledHostIds, ...hostIds] },
     );
-  const markScreenOnly = (keyId: string, hostId: string) =>
-    updateSaved(keyId, (saved) =>
-      saved.screenOnlyHostIds?.includes(hostId)
-        ? null
-        : { ...saved, screenOnlyHostIds: [...(saved.screenOnlyHostIds ?? []), hostId] },
-    );
   const dropKey = (keyId: string) =>
     Option.isSome(keys) ? Effect.ignore(keys.value.remove(keyId)) : Effect.void;
 
@@ -233,6 +252,32 @@ export const make = Effect.gen(function* () {
       updateSaved(keyId, (saved) => ({ ...saved, signedIn: null })),
       dropKey(keyId),
     );
+  // A tab can change accounts while another tab waits for a relay response.
+  const currentRecord = Effect.fn("K3RelayAccountOnboarding.currentRecord")(function* (
+    session: K3RelayAccountSession,
+  ) {
+    const saved = yield* locked(readChecked);
+    if (Option.isNone(saved) || keptKeyId(saved) !== session.keyId) {
+      if (Option.isSome(saved) || keptKeyIds.has(session.keyId)) {
+        // Missing data can mean either a transient vault failure or a completed sign-out.
+        if (Option.isNone(saved) && Option.isSome(keys)) {
+          const loaded = yield* Effect.result(keys.value.load(session.keyId));
+          if (loaded._tag === "Failure" || Option.isSome(loaded.success)) {
+            return yield* new K3RelayAccountClientError({
+              reason: "device-key-unavailable",
+              detail: "Could not verify the saved sign-in.",
+            });
+          }
+        }
+        return yield* new K3RelayAccountClientError({
+          reason: "session-expired",
+          detail: "The account changed in another window.",
+        });
+      }
+      return null;
+    }
+    return saved.value;
+  });
   /**
    * The kept session's newest token, renewed well before it runs out, since a connect asks for
    * tickets through a ten-minute approval. An expired token on a relay without renewal also requires sign-in.
@@ -240,9 +285,9 @@ export const make = Effect.gen(function* () {
   const fresh = Effect.fn("K3RelayAccountOnboarding.fresh")(function* (
     session: K3RelayAccountSession,
   ) {
-    const saved = yield* locked(readSaved);
-    if (Option.isNone(saved) || keptKeyId(saved) !== session.keyId) return session;
-    const keptToken = saved.value.signedIn?.session;
+    const saved = yield* currentRecord(session);
+    if (saved === null) return session;
+    const keptToken = saved.signedIn?.session;
     const latest =
       keptToken !== undefined && keptToken.expiresAt > session.expiresAt
         ? { ...session, token: keptToken.token, expiresAt: keptToken.expiresAt }
@@ -265,6 +310,8 @@ export const make = Effect.gen(function* () {
         return Effect.andThen(forget(session.keyId), Effect.fail(expired));
       }),
     );
+    // A renewal response may arrive after a different tab has already signed out.
+    yield* currentRecord(session);
     if (renewed !== latest) {
       yield* updateSaved(session.keyId, (current) =>
         current.signedIn === null
@@ -287,6 +334,8 @@ export const make = Effect.gen(function* () {
 
   /** Moves on each time this device leaves an account; a knock from before it never saves. */
   let accountGeneration = 0;
+  // Keep retrying in this process even when the keychain could not persist the marker.
+  let cleanupRequired = false;
   interface ConnectInput {
     readonly session: K3RelayAccountSession;
     readonly host: K3RelayAccountHost;
@@ -302,12 +351,9 @@ export const make = Effect.gen(function* () {
     codeShown: Effect.Effect<boolean>,
   ) {
     const stillInAccount = Effect.gen(function* () {
-      if (startedIn !== accountGeneration) return yield* Effect.interrupt;
+      if (cleanupRequired || startedIn !== accountGeneration) return yield* Effect.interrupt;
       // Another tab or window may have signed out: the kept record is what they share.
-      if (Option.isNone(store) || !keptKeyIds.has(input.session.keyId)) return;
-      if (keptKeyId(yield* locked(readSaved)) !== input.session.keyId) {
-        return yield* Effect.interrupt;
-      }
+      yield* currentRecord(input.session).pipe(Effect.catch(() => Effect.interrupt));
     });
     const session = yield* fresh(input.session);
     yield* stillInAccount;
@@ -323,7 +369,7 @@ export const make = Effect.gen(function* () {
     yield* stillInAccount.pipe(Effect.onInterrupt(() => dropKey(paired.keyId)));
     yield* onProgress({ phase: "redeeming" });
     const environmentId = yield* optional(
-      saveK3RelayPairedDevice(paired, input.ownEnvironmentId ?? null, "k3-account"),
+      saveK3RelayPairedDevice(paired, input.ownEnvironmentId ?? null, "k3-account", stillInAccount),
     ).pipe(provided);
     yield* markHandled(session.keyId, [input.host.hostId]);
     return environmentId;
@@ -331,6 +377,7 @@ export const make = Effect.gen(function* () {
   type ConnectError = Effect.Error<ReturnType<typeof connectOnce>>;
   type Watcher = (progress: K3RelayPairingProgress) => Effect.Effect<void>;
   interface Running {
+    readonly keyId: string;
     readonly done: Deferred.Deferred<EnvironmentId, ConnectError>;
     readonly watchers: Set<Watcher>;
     last: K3RelayPairingProgress | undefined;
@@ -343,6 +390,8 @@ export const make = Effect.gen(function* () {
     /** Screens watching now; the background alone cannot show the code. */
     screens: number;
   }
+  // A different window can replace the sign-in without restarting this runtime.
+  const knockKey = (keyId: string, hostId: string) => JSON.stringify([keyId, hostId]);
   const running = new Map<string, Running>();
   /** When a host last failed without answering, so the background does not knock it again soon. */
   const failedAt = new Map<string, number>();
@@ -357,7 +406,7 @@ export const make = Effect.gen(function* () {
     exit: Exit.Exit<EnvironmentId, ConnectError>,
   ) {
     if (Exit.isSuccess(exit)) {
-      failedAt.delete(hostId);
+      failedAt.delete(knockKey(keyId, hostId));
       return;
     }
     if (!exit.cause.reasons.some(Cause.isFailReason)) {
@@ -366,10 +415,7 @@ export const make = Effect.gen(function* () {
     }
     const reason = failureReason(exit);
     if (reason === "session-expired") return;
-    if (reason === "approval-required") {
-      yield* markScreenOnly(keyId, hostId);
-      return;
-    }
+    // Silence can also mean a slow auto-approval. Retry it after the normal backoff.
     // A wait that ran out is an answer only while someone still had the code in front of them.
     const answered = reason === "rejected" ? entry.asked : entry.asked && entry.screens > 0;
     if (
@@ -379,10 +425,10 @@ export const make = Effect.gen(function* () {
       yield* markHandled(keyId, [hostId]);
       return;
     }
-    failedAt.set(hostId, yield* Clock.currentTimeMillis);
+    failedAt.set(knockKey(keyId, hostId), yield* Clock.currentTimeMillis);
   });
   /**
-   * One knock per host. A later caller watches the running knock, its code included, instead of
+   * One knock per sign-in and host. A later caller watches the running knock, its code included, instead of
    * knocking again; the screen cancelling its call cancels the knock on the host.
    */
   const connect = Effect.fn("K3RelayAccountOnboarding.connect")(function* (
@@ -391,18 +437,20 @@ export const make = Effect.gen(function* () {
     background = false,
   ) {
     const hostId = input.host.hostId;
+    const key = knockKey(input.session.keyId, hostId);
     const startedIn = input.generation ?? accountGeneration;
     // Claiming the host and starting its knock are one step: an interrupt between them would
     // leave the host claimed by a knock that never runs.
     const claim = yield* Effect.uninterruptible(
       Effect.gen(function* () {
-        const current = running.get(hostId);
+        const current = running.get(key);
         if (current !== undefined) {
           current.watchers.add(onProgress);
           if (!background) current.screens += 1;
           return { entry: current, joined: true } as const;
         }
         const entry: Running = {
+          keyId: input.session.keyId,
           done: Deferred.makeUnsafe<EnvironmentId, ConnectError>(),
           watchers: new Set([onProgress]),
           last: undefined,
@@ -412,7 +460,7 @@ export const make = Effect.gen(function* () {
           asked: false,
           screens: background ? 0 : 1,
         };
-        running.set(hostId, entry);
+        running.set(key, entry);
         const broadcast: Watcher = (progress) =>
           Effect.suspend(() => {
             entry.last = progress;
@@ -425,12 +473,13 @@ export const make = Effect.gen(function* () {
         const fiber = yield* connectOnce(input, broadcast, startedIn, codeShown).pipe(
           Effect.interruptible,
           Effect.onExit((exit) =>
-            Effect.andThen(
-              settleKnock(input.session.keyId, hostId, entry, exit),
-              Effect.sync(() => {
-                if (running.get(hostId) === entry) running.delete(hostId);
-                Deferred.doneUnsafe(entry.done, exit);
-              }),
+            settleKnock(input.session.keyId, hostId, entry, exit).pipe(
+              Effect.ensuring(
+                Effect.sync(() => {
+                  if (running.get(key) === entry) running.delete(key);
+                  Deferred.doneUnsafe(entry.done, exit);
+                }),
+              ),
             ),
           ),
           Effect.forkDetach,
@@ -450,8 +499,8 @@ export const make = Effect.gen(function* () {
       if (!background) entry.screens -= 1;
     });
     if (claim.joined) {
-      if (entry.last !== undefined) yield* onProgress(entry.last);
-      return yield* Deferred.await(entry.done).pipe(
+      const replay = entry.last === undefined ? Effect.void : onProgress(entry.last);
+      return yield* Effect.andThen(replay, Deferred.await(entry.done)).pipe(
         Effect.onInterrupt(() => (background ? Effect.void : cancel)),
         Effect.ensuring(leave),
       );
@@ -471,10 +520,14 @@ export const make = Effect.gen(function* () {
    * Leaving an account, like T3 Connect's sign-out or account switch: every knock still waiting
    * for an approval stops, and the computers added through the account go with it.
    */
-  const stopKnocks = Effect.gen(function* () {
+  const stopKnocks = Effect.fn("K3RelayAccountOnboarding.stopKnocks")(function* (
+    onlyKeyId?: string,
+  ) {
     const knocks = yield* Effect.sync(() => {
-      accountGeneration += 1;
-      const entries = [...running.values()];
+      if (onlyKeyId === undefined) accountGeneration += 1;
+      const entries = [...running.values()].filter(
+        (entry) => onlyKeyId === undefined || entry.keyId === onlyKeyId,
+      );
       for (const entry of entries) entry.cancelled = true;
       return entries;
     });
@@ -485,27 +538,85 @@ export const make = Effect.gen(function* () {
     );
   });
   const leaveAccount = Effect.gen(function* () {
-    yield* stopKnocks;
-    const removed = yield* Effect.result(registry.removeK3RelayAccountEnvironments());
-    if (removed._tag === "Failure") {
-      yield* Effect.logWarning("Could not remove the computers added through the account.", {
-        error: removed.failure,
-      });
+    cleanupRequired = true;
+    yield* stopKnocks();
+    yield* registry.removeK3RelayAccountEnvironments().pipe(
+      Effect.tapError((error) =>
+        Effect.logWarning("Could not remove account connections.", { error }),
+      ),
+      Effect.mapError(
+        () =>
+          new K3RelayAccountClientError({
+            reason: "cleanup-failed",
+            detail: "Some account connections could not be removed. Try again.",
+          }),
+      ),
+    );
+    cleanupRequired = false;
+    failedAt.clear();
+  });
+
+  const withChange = exclusive("change", yield* Semaphore.make(1));
+  const finishSignOut = Effect.gen(function* () {
+    yield* leaveAccount;
+    yield* locked(
+      Effect.flatMap(readSaved, (saved) =>
+        Option.isSome(saved) && saved.value.cleanupPending ? clearSaved : Effect.void,
+      ),
+    );
+  });
+
+  const invalidate = Effect.fn("K3RelayAccountOnboarding.invalidate")(function* (
+    saved: SavedK3RelayAccount,
+  ) {
+    yield* writeSaved({ ...saved, signedIn: null, cleanupPending: true, handledHostIds: [] });
+    const written = yield* readChecked;
+    if (
+      Option.isNone(written) ||
+      !written.value.cleanupPending ||
+      written.value.signedIn !== null
+    ) {
+      return yield* storageError();
     }
   });
 
-  /** Ends the kept sign-in too, whichever session the screen showed. */
   const signOut = Effect.fn("K3RelayAccountOnboarding.signOut")(function* (keyId: string) {
-    const kept = yield* locked(
-      Effect.flatMap(readSaved, (saved) => Effect.as(clearSaved, keptKeyId(saved))),
+    // A stale tab can discard its own key, never the newer account's key or routes.
+    const replaced = yield* locked(
+      Effect.gen(function* () {
+        const saved = yield* readChecked;
+        if (Option.isNone(saved)) return false;
+        const current = keptKeyId(saved);
+        if (current !== null && current !== keyId) return true;
+        yield* invalidate(saved.value);
+        return false;
+      }),
     );
-    yield* leaveAccount;
     yield* dropKey(keyId);
-    if (kept !== null && kept !== keyId) yield* dropKey(kept);
-  });
+    if (replaced) {
+      yield* stopKnocks(keyId);
+      return;
+    }
+    yield* finishSignOut;
+  }, withChange);
 
   const restore = Effect.gen(function* () {
     const saved = yield* locked(readSaved);
+    if (cleanupRequired || (Option.isSome(saved) && saved.value.cleanupPending)) {
+      yield* withChange(
+        Effect.flatMap(locked(readChecked), (latest) => {
+          // A different tab already finished the cleanup and saved its new sign-in.
+          if (keptKeyId(latest) !== null) {
+            cleanupRequired = false;
+            return Effect.void;
+          }
+          return cleanupRequired || (Option.isSome(latest) && latest.value.cleanupPending)
+            ? finishSignOut
+            : Effect.void;
+        }).pipe(Effect.ignore),
+      );
+      return Option.none();
+    }
     const unreadable = Option.isSome(saved) ? saved.value.unreadableKeyId : undefined;
     if (unreadable !== undefined) {
       yield* locked(
@@ -528,6 +639,8 @@ export const make = Effect.gen(function* () {
       yield* forget(kept.session.keyId);
       return Option.none();
     }
+    // Loading a key is asynchronous. Another tab may have replaced the record meanwhile.
+    if (keptKeyId(yield* locked(readSaved)) !== kept.session.keyId) return Option.none();
     return Option.some({
       session: { ...kept.session, signer: loaded.success.value } satisfies K3RelayAccountSession,
       provider: kept.provider,
@@ -577,29 +690,30 @@ export const make = Effect.gen(function* () {
           ...hosts.filter((host) => saved.has(host.hostId)).map((host) => host.hostId),
         ]),
       ];
-      const screenOnlyHostIds = (kept.screenOnlyHostIds ?? []).filter(
-        (hostId) => onAccount.has(hostId) && !saved.has(hostId),
-      );
       return handledHostIds.length === kept.handledHostIds.length &&
-        handledHostIds.every((hostId, index) => hostId === kept.handledHostIds[index]) &&
-        screenOnlyHostIds.length === (kept.screenOnlyHostIds ?? []).length
+        handledHostIds.every((hostId, index) => hostId === kept.handledHostIds[index])
         ? null
-        : { ...kept, handledHostIds, screenOnlyHostIds };
+        : { ...kept, handledHostIds };
     });
+    if (startedIn !== accountGeneration || keptKeyId(yield* locked(readSaved)) !== session.keyId)
+      return [];
+    const activeKeys = new Set(hosts.map((host) => knockKey(session.keyId, host.hostId)));
+    for (const key of failedAt.keys()) {
+      if (!activeKeys.has(key)) failedAt.delete(key);
+    }
     const connected: EnvironmentId[] = [];
     for (const host of hosts) {
+      const key = knockKey(session.keyId, host.hostId);
       const kept = yield* locked(readSaved);
       if (startedIn !== accountGeneration) break;
       if (Option.isNone(kept) || keptKeyId(kept) !== session.keyId) break;
       if (
         host.online === false ||
         host.hostId === input.ownHostId ||
-        running.has(host.hostId) ||
+        running.has(key) ||
         (yield* savedHostIds).has(host.hostId) ||
         kept.value.handledHostIds.includes(host.hostId) ||
-        (kept.value.screenOnlyHostIds ?? []).includes(host.hostId) ||
-        (yield* Clock.currentTimeMillis) - (failedAt.get(host.hostId) ?? -Infinity) <
-          RETRY_AFTER_FAILURE_MS
+        (yield* Clock.currentTimeMillis) - (failedAt.get(key) ?? -Infinity) < RETRY_AFTER_FAILURE_MS
       ) {
         continue;
       }
@@ -630,6 +744,8 @@ export const make = Effect.gen(function* () {
     readonly deviceName: string;
   }) => syncLock.withPermits(1)(syncOnce(input));
 
+  // A browser return and an OS deep link can deliver the same one-time code.
+  const consumed = new WeakSet<K3RelayAccountPendingSignIn>();
   return K3RelayAccountOnboarding.of({
     offer: Effect.fn("K3RelayAccountOnboarding.offer")(function* (relayUrl) {
       return yield* fetchK3RelayAccountOffer(relayUrl);
@@ -637,73 +753,92 @@ export const make = Effect.gen(function* () {
     startSignIn: Effect.fn("K3RelayAccountOnboarding.startSignIn")(function* (input) {
       return yield* optional(startK3RelayAccountSignIn(input));
     }, provided),
-    completeSignIn: Effect.fn("K3RelayAccountOnboarding.completeSignIn")(function* (
-      pending,
-      callbackUrl,
-    ) {
-      const session = yield* completeK3RelayAccountSignIn(pending, callbackUrl).pipe(
-        Effect.onError(() => forget(pending.keyId)),
-      );
-      const previous = yield* locked(readSaved);
-      const previousKeyId = keptKeyId(previous);
-      const replaced = previousKeyId !== null && previousKeyId !== session.keyId;
-      if (Option.isSome(previous) && previous.value.accountId !== session.accountId) {
-        yield* leaveAccount;
-      } else if (replaced) {
-        // Knocks still running under the old session would lose its key midway.
-        yield* stopKnocks;
-      }
-      yield* locked(
-        Effect.flatMap(readSaved, (latest) =>
-          writeSaved({
-            accountId: session.accountId,
-            // Hosts removed here stay removed after signing in again to the same account.
-            handledHostIds:
-              Option.isSome(latest) && latest.value.accountId === session.accountId
-                ? latest.value.handledHostIds
-                : [],
-            screenOnlyHostIds:
-              Option.isSome(latest) && latest.value.accountId === session.accountId
-                ? (latest.value.screenOnlyHostIds ?? [])
-                : [],
-            signedIn: {
-              session: {
-                offer: session.offer,
-                accountId: session.accountId,
-                token: session.token,
-                expiresAt: session.expiresAt,
-                keyId: session.keyId,
+    completeSignIn: Effect.fn("K3RelayAccountOnboarding.completeSignIn")(
+      function* (pending, callbackUrl) {
+        const previous = yield* locked(readChecked);
+        const previousKeyId = keptKeyId(previous);
+        if (consumed.has(pending) || previousKeyId === pending.keyId) {
+          return yield* new K3RelayAccountClientError({
+            reason: "sign-in-failed",
+            detail: "This sign-in callback has already been handled.",
+          });
+        }
+        consumed.add(pending);
+        const session = yield* completeK3RelayAccountSignIn(pending, callbackUrl).pipe(
+          Effect.onError(() => dropKey(pending.keyId)),
+        );
+        const replaced = previousKeyId !== null;
+        const switching =
+          cleanupRequired ||
+          (Option.isSome(previous) &&
+            (previous.value.cleanupPending || previous.value.accountId !== session.accountId));
+        if (switching) {
+          // Keep the previous account from adding hosts while its routes are being removed.
+          if (Option.isSome(previous)) {
+            yield* locked(invalidate(previous.value)).pipe(
+              Effect.onError(() => dropKey(session.keyId)),
+            );
+          }
+          if (replaced) yield* dropKey(previousKeyId);
+          yield* leaveAccount.pipe(Effect.onError(() => dropKey(session.keyId)));
+        } else if (replaced) {
+          // Knocks still running under the old session would lose its key midway.
+          yield* stopKnocks();
+        }
+        yield* locked(
+          Effect.flatMap(readChecked, (latest) =>
+            writeSaved({
+              accountId: session.accountId,
+              // Hosts removed here stay removed after signing in again to the same account.
+              handledHostIds:
+                Option.isSome(latest) && latest.value.accountId === session.accountId
+                  ? latest.value.handledHostIds
+                  : [],
+              signedIn: {
+                session: {
+                  offer: session.offer,
+                  accountId: session.accountId,
+                  token: session.token,
+                  expiresAt: session.expiresAt,
+                  keyId: session.keyId,
+                },
+                provider: pending.provider,
               },
-              provider: pending.provider,
-            },
-          }).pipe(
-            Effect.andThen(readSaved),
-            Effect.map((written) => {
-              if (keptKeyId(written) === session.keyId) keptKeyIds.add(session.keyId);
-            }),
+            }).pipe(
+              Effect.andThen(readChecked),
+              Effect.flatMap((written) => {
+                if (keptKeyId(written) === session.keyId) keptKeyIds.add(session.keyId);
+                else if (Option.isSome(written)) return Effect.fail(storageError());
+                return Effect.void;
+              }),
+            ),
           ),
-        ),
-      );
-      // One sign-in at a time: a new one ends the kept one, once the new one is written.
-      if (replaced && previousKeyId !== null) yield* dropKey(previousKeyId);
-      return session;
-    }, provided),
+        ).pipe(Effect.onError(() => dropKey(session.keyId)));
+        // One sign-in at a time: a new one ends the kept one, once the new one is written.
+        if (replaced && !switching) yield* dropKey(previousKeyId);
+        return session;
+      },
+      withChange,
+      provided,
+    ),
     forget,
     signOut,
     restore,
     syncHosts,
     listHosts: Effect.fn("K3RelayAccountOnboarding.listHosts")(function* (session) {
       const hosts = yield* listK3RelayAccountHosts(yield* fresh(session));
-      const saved = yield* locked(readSaved);
-      if (Option.isNone(saved) || keptKeyId(saved) !== session.keyId) return hosts;
-      const handled = new Set(saved.value.handledHostIds);
+      const saved = yield* currentRecord(session);
+      if (saved === null) return hosts;
+      const handled = new Set(saved.handledHostIds);
       return hosts.map((host) => (handled.has(host.hostId) ? { ...host, handled: true } : host));
     }, provided),
     removeHost: Effect.fn("K3RelayAccountOnboarding.removeHost")(function* (session, hostId) {
       return yield* removeK3RelayAccountHost(yield* fresh(session), hostId);
     }, provided),
     listHostRequests: Effect.fn("K3RelayAccountOnboarding.listHostRequests")(function* (session) {
-      return yield* listK3RelayAccountHostRequests(yield* fresh(session));
+      const requests = yield* listK3RelayAccountHostRequests(yield* fresh(session));
+      yield* currentRecord(session);
+      return requests;
     }, provided),
     approveHostRequest: Effect.fn("K3RelayAccountOnboarding.approveHostRequest")(function* (
       session,

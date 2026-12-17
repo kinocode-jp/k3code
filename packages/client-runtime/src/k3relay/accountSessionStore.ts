@@ -19,7 +19,9 @@ import type { K3RelayAccountSession } from "./account.ts";
 export class K3RelayAccountSessionStore extends Context.Service<
   K3RelayAccountSessionStore,
   {
-    readonly read: Effect.Effect<Option.Option<string>>;
+    /** Browsers share the record across tabs. Account changes can contain record updates. */
+    readonly acquireLock?: (name: "record" | "change") => Effect.Effect<() => void>;
+    readonly read: Effect.Effect<Option.Option<string>, "unavailable">;
     readonly write: (text: string) => Effect.Effect<void>;
     readonly clear: Effect.Effect<void>;
   }
@@ -41,8 +43,7 @@ const SavedAccount = Schema.fromJsonString(
     accountId: Schema.String,
     /** Hosts this device already added or declined; a host removed here is not added again. */
     handledHostIds: Schema.Array(Schema.String),
-    /** Hosts that ask for approval: only a screen that shows the code connects them. */
-    screenOnlyHostIds: Schema.optionalKey(Schema.Array(Schema.String)),
+    cleanupPending: Schema.optionalKey(Schema.Boolean),
     /** Null after the session ended on its own: the hosts above stay handled for the next sign-in. */
     session: Schema.NullOr(KeptSession),
   }),
@@ -53,7 +54,7 @@ const encodeSaved = Schema.encodeSync(SavedAccount);
 export interface SavedK3RelayAccount {
   readonly accountId: string;
   readonly handledHostIds: ReadonlyArray<string>;
-  readonly screenOnlyHostIds?: ReadonlyArray<string>;
+  readonly cleanupPending?: boolean;
   readonly signedIn: {
     readonly session: Omit<K3RelayAccountSession, "signer">;
     readonly provider: AccountProvider;
@@ -66,14 +67,14 @@ export function decodeSavedK3RelayAccount(text: string): SavedK3RelayAccount | n
   const saved = decodeSaved(text);
   if (Option.isNone(saved)) return null;
   const { accountId, handledHostIds, session } = saved.value;
-  const screenOnlyHostIds = saved.value.screenOnlyHostIds ?? [];
-  if (session === null) return { accountId, handledHostIds, screenOnlyHostIds, signedIn: null };
+  const cleanupPending = saved.value.cleanupPending === true;
+  if (session === null) return { accountId, handledHostIds, cleanupPending, signedIn: null };
   const accountKey = decodeBase64url(session.accountKey, 32);
   if (accountKey === null || !isAccountProvider(session.provider)) {
     return {
       accountId,
       handledHostIds,
-      screenOnlyHostIds,
+      cleanupPending,
       signedIn: null,
       unreadableKeyId: session.keyId,
     };
@@ -81,7 +82,7 @@ export function decodeSavedK3RelayAccount(text: string): SavedK3RelayAccount | n
   return {
     accountId,
     handledHostIds,
-    screenOnlyHostIds,
+    cleanupPending,
     signedIn: {
       session: {
         offer: {
@@ -107,9 +108,7 @@ export function encodeSavedK3RelayAccount(saved: SavedK3RelayAccount): string {
     accountId: saved.accountId,
     // Pruned to the account's hosts on each sync, so this stays as small as the account.
     handledHostIds: [...new Set(saved.handledHostIds)],
-    ...(saved.screenOnlyHostIds !== undefined && saved.screenOnlyHostIds.length > 0
-      ? { screenOnlyHostIds: [...new Set(saved.screenOnlyHostIds)] }
-      : {}),
+    ...(saved.cleanupPending ? { cleanupPending: true } : {}),
     session:
       kept === null
         ? null

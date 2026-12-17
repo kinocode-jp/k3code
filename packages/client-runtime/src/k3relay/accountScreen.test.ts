@@ -210,6 +210,16 @@ describe("the device sign-in screen", () => {
     expect(run(start(), { type: "signed-out" })).toEqual(start());
   });
 
+  it("keeps sign-out available when storage fails before invalidation", () => {
+    const error = { kind: "account", reason: "device-key-unavailable" } as const;
+    expect(run(signedIn(), { type: "sign-out-failed", error })).toEqual({ ...signedIn(), error });
+  });
+
+  it("shows cleanup failure without keeping the invalidated session on screen", () => {
+    const error = { kind: "account", reason: "cleanup-failed" } as const;
+    expect(run(signedIn(), { type: "sign-out-failed", error })).toEqual({ ...start(), error });
+  });
+
   it("drops a removed host from the loaded list", () => {
     const loaded = run(signedIn(), {
       type: "hosts-loaded",

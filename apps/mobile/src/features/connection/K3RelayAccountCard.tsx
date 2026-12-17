@@ -204,6 +204,15 @@ export function K3RelayAccountCard({
       registry.get(k3relayRemovingHostIdAtom) !== null
     )
       return;
+    // Either response can be the first to observe a sign-out in another window.
+    if (reqResult._tag !== "Success") {
+      const error = screenError(reqResult);
+      if (isSessionExpired(error)) {
+        void forget({ keyId: session.keyId });
+        dispatch({ type: "hosts-failed", error });
+        return;
+      }
+    }
     if (result._tag === "Success") {
       if (reqResult._tag === "Success") {
         setHostRequests(reqResult.value);
@@ -243,7 +252,7 @@ export function K3RelayAccountCard({
     if (current.kind !== "signed-out" || current.signIn?.step !== "waiting") return;
     const pending = current.signIn.pending;
     // Another sign-in's callback is not ours to redeem.
-    if (!k3relayAccountCallbackMatches(pending, url)) return;
+    if (redeemingRef.current || !k3relayAccountCallbackMatches(pending, url)) return;
     redeemingRef.current = true;
     const result = await completeSignIn({ pending, callbackUrl: url }).finally(() => {
       redeemingRef.current = false;
@@ -315,7 +324,11 @@ export function K3RelayAccountCard({
     // Signing out removes them again, so they get no confirmation.
     connectedInRun.current = null;
     // Dropped first, so a background check running meanwhile cannot bring the session back.
-    await signOutCommand({ keyId: state.session.keyId });
+    const result = await signOutCommand({ keyId: state.session.keyId });
+    if (result._tag !== "Success") {
+      dispatch({ type: "sign-out-failed", error: screenError(result) });
+      return;
+    }
     dispatch({ type: "signed-out" });
   };
 

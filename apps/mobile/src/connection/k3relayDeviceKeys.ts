@@ -59,11 +59,20 @@ const accountSessionPartKey = (slot: number, index: number) =>
 
 const readAccountSessionHead = async () => {
   const head = await SecureStore.getItemAsync(ACCOUNT_SESSION_KEY, deviceOnly);
-  const match = head === null ? null : /^([01]):([1-9]\d*)$/u.exec(head);
-  return match === null ? null : { slot: Number(match[1]), count: Number(match[2]) };
+  if (head === null) return null;
+  const match = /^([01]):([1-9]\d*)$/u.exec(head);
+  if (!match || !Number.isSafeInteger(Number(match[2])))
+    throw new Error("Invalid account session header.");
+  return { slot: Number(match[1]), count: Number(match[2]) };
+};
+// A rejected operation must not release the session lock while native writes are still pending.
+const finishAccountSessionParts = async (work: Promise<void>[]) => {
+  const results = await Promise.allSettled(work);
+  const failed = results.find((result) => result.status === "rejected");
+  if (failed) throw failed.reason;
 };
 const deleteAccountSessionParts = (slot: number, count: number) =>
-  Promise.all(
+  finishAccountSessionParts(
     Array.from({ length: count }, (_, index) =>
       SecureStore.deleteItemAsync(accountSessionPartKey(slot, index), deviceOnly),
     ),
@@ -76,13 +85,14 @@ const readAccountSession = async () => {
       SecureStore.getItemAsync(accountSessionPartKey(head.slot, index), deviceOnly),
     ),
   );
-  return parts.every((part) => part !== null) ? parts.join("") : null;
+  if (parts.some((part) => part === null)) throw new Error("Incomplete account session.");
+  return parts.join("");
 };
 const clearAccountSession = async () => {
   const head = await readAccountSessionHead();
-  // Parts first: a clear cut short leaves the head, which still finds them next time.
-  if (head !== null) await deleteAccountSessionParts(head.slot, head.count);
+  // Only the signed-out cleanup marker remains. Never leave a header pointing to deleted parts.
   await SecureStore.deleteItemAsync(ACCOUNT_SESSION_KEY, deviceOnly);
+  if (head !== null) await deleteAccountSessionParts(head.slot, head.count);
 };
 const writeAccountSession = async (text: string) => {
   const previous = await readAccountSessionHead();
@@ -91,7 +101,7 @@ const writeAccountSession = async (text: string) => {
   for (let start = 0; start < text.length; start += ACCOUNT_SESSION_PART_LENGTH) {
     parts.push(text.slice(start, start + ACCOUNT_SESSION_PART_LENGTH));
   }
-  await Promise.all(
+  await finishAccountSessionParts(
     parts.map((part, index) =>
       SecureStore.setItemAsync(accountSessionPartKey(slot, index), part, deviceOnly),
     ),
@@ -114,7 +124,6 @@ export const accountSessionLayer = Layer.succeed(
   K3RelayAccountSessionStore.of({
     read: Effect.tryPromise({ try: readAccountSession, catch: () => "unavailable" as const }).pipe(
       Effect.map(Option.fromNullishOr),
-      Effect.orElseSucceed(() => Option.none()),
     ),
     write: Effect.fn("K3RelayAccountSessionStore.write")((text) =>
       accountSessionWork("save", () => writeAccountSession(text)),

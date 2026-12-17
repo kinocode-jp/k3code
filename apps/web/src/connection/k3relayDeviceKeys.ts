@@ -157,9 +157,24 @@ export const accountSessionLayer = Layer.sync(K3RelayAccountSessionStore, () => 
   const bridge = window.k3relayDeviceKeys;
   const sealed = bridge === undefined ? browserAccountSession : desktopAccountSession(bridge);
   return K3RelayAccountSessionStore.of({
+    acquireLock: Effect.fn("K3RelayAccountSessionStore.acquireLock")((name) =>
+      Effect.callback<() => void>((resume) => {
+        const localOnly = () => resume(Effect.succeed(() => undefined));
+        if (typeof navigator.locks?.request !== "function") {
+          localOnly();
+          return;
+        }
+        // The lock remains held until the Effect finalizer resolves the browser callback.
+        void navigator.locks
+          .request(
+            `k3relay-account-${name}`,
+            () => new Promise<void>((release) => resume(Effect.succeed(release))),
+          )
+          .catch(localOnly);
+      }),
+    ),
     read: Effect.tryPromise({ try: () => sealed.read(), catch: () => "unavailable" as const }).pipe(
       Effect.map(Option.fromNullishOr),
-      Effect.orElseSucceed(() => Option.none()),
     ),
     write: Effect.fn("K3RelayAccountSessionStore.write")((text) =>
       Effect.ignore(

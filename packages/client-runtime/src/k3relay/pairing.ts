@@ -472,6 +472,7 @@ export const saveK3RelayPairedDevice = Effect.fn("K3Relay.savePairedDevice")(fun
   /** This computer's own environment, which must not be saved again as a remote one. */
   ownEnvironmentId: EnvironmentId | null = null,
   pairedOver?: "k3-account",
+  stillCurrent: Effect.Effect<void> = Effect.void,
 ) {
   const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
   const keys = yield* Effect.serviceOption(DeviceKeyStore);
@@ -497,11 +498,34 @@ export const saveK3RelayPairedDevice = Effect.fn("K3Relay.savePairedDevice")(fun
       Option.isSome(keys) ? Effect.ignore(keys.value.remove(paired.keyId)) : Effect.void,
     ),
   );
-  yield* registry.register(registration);
+  const discardKey = Option.isSome(keys)
+    ? Effect.ignore(keys.value.remove(paired.keyId))
+    : Effect.void;
+  yield* stillCurrent.pipe(Effect.onInterrupt(() => discardKey));
+  const registered = yield* registry.register(registration).pipe(Effect.onError(() => discardKey));
+  if (!registered) {
+    yield* discardKey;
+    return yield* failure("host-mismatch", "This environment is managed locally.");
+  }
+  // A different window may have signed out during the write. Undo only this device's route.
+  const verifyRegistration = stillCurrent.pipe(
+    Effect.onInterrupt(() =>
+      registry
+        .removeRoute(registration.target.environmentId, registration.target.connectionId)
+        .pipe(
+          Effect.catchCause((cause) =>
+            Effect.logWarning("Could not roll back a stale account route.", { cause }),
+          ),
+          Effect.ensuring(discardKey),
+        ),
+    ),
+  );
+  yield* verifyRegistration;
   yield* registry.setCompatibility(registration.target.environmentId, null);
   yield* registry
     .setEnabled(registration.target.environmentId, true)
     .pipe(Effect.catchTags({ EnvironmentNotRegisteredError: () => Effect.void }));
+  yield* verifyRegistration;
   return registration.target.environmentId;
 });
 

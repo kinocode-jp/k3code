@@ -59,6 +59,7 @@ export const K3RelayAccountFailureReason = Schema.Literals([
   "relay-unreachable",
   "sign-in-cancelled",
   "sign-in-failed",
+  "cleanup-failed",
   "session-expired",
   "device-key-unavailable",
   "host-offline",
@@ -194,6 +195,8 @@ const requestJson = (request: HttpClientRequest.HttpClientRequest) =>
         }),
       ),
     ),
+    // A stalled request (including its response body) must not block the next host sync.
+    Effect.timeout("30 seconds"),
     Effect.mapError(() => failure("relay-unreachable", "The relay could not be reached.")),
   );
 
@@ -1003,6 +1006,8 @@ export function k3relayAccountFailureText(
       return resolve(msg("This device can't reach the relay."));
     case "sign-in-cancelled":
       return resolve(msg("Signing in was cancelled."));
+    case "cleanup-failed":
+      return resolve(msg("Some account connections could not be removed. Try again."));
     case "sign-in-failed":
       return resolve(msg("Signing in did not finish. Try again."));
     case "session-expired":

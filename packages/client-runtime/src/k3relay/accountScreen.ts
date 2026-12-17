@@ -268,6 +268,7 @@ export type K3RelayAccountScreenEvent<P, S, H> =
   | { readonly type: "connect-requested"; readonly hostId: string }
   | { readonly type: "connect-progress"; readonly progress: K3RelayPairingProgress }
   | { readonly type: "connect-ended"; readonly error: K3RelayAccountScreenError | null }
+  | { readonly type: "sign-out-failed"; readonly error: K3RelayAccountScreenError }
   | { readonly type: "signed-out" };
 
 export const initialK3RelayAccountScreen = <P, S, H>(
@@ -377,6 +378,11 @@ export function reduceK3RelayAccountScreen<P, S, H>(
         },
         error: null,
       };
+    case "sign-out-failed":
+      // A vault failure happens before invalidation. Keep Sign out available for a retry.
+      return event.error.kind === "account" && event.error.reason === "cleanup-failed"
+        ? { ...initialK3RelayAccountScreen(state.relayUrl), error: event.error }
+        : { ...state, error: event.error };
     case "host-remove-failed":
       return isSessionExpired(event.error)
         ? { ...initialK3RelayAccountScreen(state.relayUrl), error: event.error }
