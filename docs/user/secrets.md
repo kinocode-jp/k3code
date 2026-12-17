@@ -24,4 +24,6 @@ Credential fields in Settings (provider env vars, source control tokens, usage k
 When an agent calls `request_secret`, K3 Code displays a private card in the thread (web, desktop, and mobile) instead of asking you to paste into chat.
 
 - Enter a value (or pick a 1Password reference if configured and permitted) and click **Save securely**, or **Decline**.
-- Values never appear in conversation history. For T3 tools, the secret is passed directly without exposing it to the agent; for shell commands, the card tells you that the value is written to a private temporary file readable by the agent's commands for ~24 hours.
+- 入力した値は会話履歴に表示されません。ツールに直接渡す場合、エージェントは値を受け取りません。
+- コマンドで使う場合は、接続先に非公開ファイルとして保存されます。通常は約24時間で削除されます。**削除するまで保存** を選ぶと、ファイルは再起動後も残り、エージェントのコマンドから引き続き読み取れます。
+- 不要になったら、元のカードの **保存ファイルを削除** を選び、削除を確定してください。複数の入力欄がある場合、そのカードのファイルをまとめて削除します。スレッドを削除する前にこの操作を済ませてください。

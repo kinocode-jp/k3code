@@ -14,6 +14,8 @@ const { Children, mocks } = vi.hoisted(() => ({
     targets: [] as ReturnType<typeof environment>[],
     readOnly: new Set<string>(),
     projectSelected: false,
+    summaryEnabled: undefined as boolean | undefined,
+    openSettings: vi.fn(),
   },
 }));
 
@@ -42,20 +44,27 @@ vi.mock("react-native", () => ({
     children,
     disabled,
     onPress,
+    onLongPress,
     accessibilityLabel,
   }: {
     children?: ReactNode;
     disabled?: boolean;
     onPress: () => void;
+    onLongPress?: () => void;
     accessibilityLabel?: string;
   }) => (
-    <button disabled={disabled} onClick={onPress} aria-label={accessibilityLabel}>
+    <button
+      disabled={disabled}
+      onClick={onPress}
+      onContextMenu={onLongPress}
+      aria-label={accessibilityLabel}
+    >
       {children}
     </button>
   ),
 }));
 vi.mock("@effect/atom-react", () => ({
-  useAtomValue: () => AsyncResult.success({}),
+  useAtomValue: () => AsyncResult.success({ chatStatusSummaryEnabled: mocks.summaryEnabled }),
   useAtomSet: () => () => {},
 }));
 vi.mock("../../state/presentation", () => ({
@@ -85,7 +94,20 @@ vi.mock("../../state/session", () => ({
         .filter((environmentId) => !mocks.readOnly.has(environmentId)),
     ),
 }));
-vi.mock("../../state/server", () => ({ serverEnvironment: { updateSettings: {} } }));
+vi.mock("../../state/server", () => ({
+  serverEnvironment: { updateSettings: {} },
+  environmentServerConfigsAtom: {},
+}));
+vi.mock("../../components/ui/AppSymbol", () => ({ SymbolView: () => null }));
+vi.mock("./settings-navigation", () => ({ openSettings: mocks.openSettings }));
+vi.mock("../j3/j3OpsSummary", () => ({
+  summarizeJ3Operations: () => ({
+    environmentCount: 1,
+    workingCount: 2,
+    attentionCount: 1,
+    failedCount: 3,
+  }),
+}));
 vi.mock("../../state/computerUse", () => ({
   computerUseEnvironment: { setEnabled: {}, uninstall: {} },
   useComputerUseState: () => ({
@@ -182,7 +204,12 @@ vi.mock("./settings-environment-filter", () => ({
   }),
 }));
 
-import { AutoSettleSettingsRows, SettingsLabsRouteScreen } from "./ThreadSettingsSections";
+import {
+  AutoSettleSettingsRows,
+  SettingsLabsRouteScreen,
+  WorkingSectionSettings,
+} from "./ThreadSettingsSections";
+import { J3OpsSummaryBanner } from "../j3/J3OpsSummaryBanner";
 import {
   SettingsThreadsRouteScreen,
   SettingsWorktreesRouteScreen,
@@ -215,6 +242,8 @@ beforeEach(() => {
   root = createRoot(container);
   mocks.targets = [environment("local", "Local")];
   mocks.projectSelected = false;
+  mocks.summaryEnabled = undefined;
+  mocks.openSettings.mockReset();
   mocks.readOnly = new Set();
   mocks.alert.mockReset();
   mocks.updateSettings.mockReset();
@@ -223,6 +252,43 @@ beforeEach(() => {
 
 afterEach(() => {
   act(() => root.unmount());
+});
+
+it("状態別件数は初期非表示で、設定で有効にすると長押しで設定へ戻れる", () => {
+  const render = () =>
+    act(() =>
+      root.render(
+        <>
+          <WorkingSectionSettings />
+          <J3OpsSummaryBanner threads={[]} selectedEnvironmentId={null} />
+        </>,
+      ),
+    );
+  render();
+  const toggle = Array.from(container.querySelectorAll("button")).find(
+    (button) => button.textContent === "Chat status summary",
+  )!;
+  expect(toggle.getAttribute("aria-checked")).toBe("false");
+  expect(container.textContent).not.toContain("Working 2");
+  act(() => toggle.click());
+  expect(mocks.updateSettings).toHaveBeenCalledWith({ chatStatusSummaryEnabled: true });
+  mocks.summaryEnabled = true;
+  render();
+  const banner = Array.from(container.querySelectorAll("button")).find((button) =>
+    button.textContent?.includes("Working 2"),
+  )!;
+  expect(banner.textContent).toContain("Failed 3");
+  act(() => banner.click());
+  expect(mocks.openSettings).not.toHaveBeenCalled();
+  act(() => {
+    banner.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true }));
+  });
+  expect(mocks.openSettings).toHaveBeenCalledWith(expect.anything(), "SettingsOrganization");
+  act(() => toggle.click());
+  expect(mocks.updateSettings).toHaveBeenLastCalledWith({ chatStatusSummaryEnabled: false });
+  mocks.summaryEnabled = false;
+  render();
+  expect(container.textContent).not.toContain("Working 2");
 });
 
 describe("SettingsServerControlsRouteScreen", () => {

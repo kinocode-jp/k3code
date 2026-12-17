@@ -1,6 +1,8 @@
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- 同期のファイル検査と非同期の退避・復元に同じネイティブパスを使う。
 import * as NodeFS from "node:fs";
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- 同期のファイル検査と非同期の退避・復元に同じネイティブパスを使う。
 import * as NodeFSP from "node:fs/promises";
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- 同期のファイル検査と非同期の退避・復元に同じネイティブパスを使う。
 import * as NodePath from "node:path";
 
 import {
@@ -530,9 +532,12 @@ const restoreSnapshots = async (snapshots: ReadonlyArray<FileSnapshot>): Promise
   }
 };
 
-export const make = Effect.gen(function* () {
+export const make = Effect.fnUntraced(function* ({
+  projectStore,
+}: {
+  readonly projectStore: Pick<ProjectStore.ProjectStoreV2["Service"], "listShells">;
+}) {
   const serverSettings = yield* ServerSettings.ServerSettingsService;
-  const projectStore = yield* ProjectStore.ProjectStoreV2;
   const knownWorkspaces = yield* KnownWorkspaces.KnownWorkspaces;
   const processRunner = yield* ProcessRunner.ProcessRunner;
   const isServerInternalPath = yield* makeIsServerInternalPath;
@@ -551,6 +556,9 @@ export const make = Effect.gen(function* () {
 
   const getExternalSettings = serverSettings.getSettings.pipe(
     Effect.map((s) => s.externalCodeMcp),
+    Effect.tapError((error) =>
+      Effect.logWarning("外部コード実行の設定を取得できませんでした", error._tag),
+    ),
     Effect.mapError(
       () =>
         new OrchestratorMcpFailure({
@@ -565,6 +573,9 @@ export const make = Effect.gen(function* () {
     allowedProjectIds: ReadonlyArray<ProjectId>,
   ) {
     const allProjects = yield* projectStore.listShells().pipe(
+      Effect.tapError((error) =>
+        Effect.logWarning("プロジェクト一覧を取得できませんでした", error._tag),
+      ),
       Effect.mapError(
         () =>
           new OrchestratorMcpFailure({
@@ -1574,4 +1585,9 @@ export const make = Effect.gen(function* () {
   });
 });
 
-export const layer = Layer.effect(ExternalCodeService, make);
+export const layer = Layer.effect(
+  ExternalCodeService,
+  Effect.gen(function* () {
+    return yield* make({ projectStore: yield* ProjectStore.ProjectStoreV2 });
+  }),
+);

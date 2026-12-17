@@ -1,129 +1,26 @@
 import {
-  AuthEnvironmentMaintainScope,
   DEFAULT_SERVER_SETTINGS,
   ThreadHistoryTrimDisabledError,
   type ThreadHistoryTrimReport,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
-import type { ReactNode } from "react";
-import { act } from "react";
+import { act, createRef, useImperativeHandle } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-const { Children, mocks } = vi.hoisted(() => ({
-  Children: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
-  mocks: {
-    preview: vi.fn(),
-    trim: vi.fn(),
-    writeSettings: vi.fn(),
-    alert: vi.fn(),
-    confirm: vi.fn(),
-    withoutMaintain: false,
-    maintainOnly: null as string | null,
-  },
-}));
+import { trimTargets, useThreadHistoryTrim } from "./useThreadHistoryTrim";
+import type { SettingsTarget } from "../settings-environment-filter";
 
-vi.mock("react-native", () => ({ View: Children }));
-vi.mock("@effect/atom-react", () => ({ useAtomValue: () => [] }));
-vi.mock("../../../lib/clock", () => ({ useNowMinuteMs: () => 0 }));
-vi.mock("../../../state/server", () => ({
-  serverEnvironment: {
-    previewThreadHistoryTrim: "preview",
-    trimThreadHistory: "trim",
-    threadHistoryTrim: () => ({}),
-  },
-}));
-vi.mock("../../../state/use-atom-command", () => ({
-  useAtomCommand: (command: "preview" | "trim") => mocks[command],
-}));
-vi.mock("../../../state/session", () => ({
-  useEnvironmentsWithScope: (
-    environments: ReadonlyArray<{ environmentId: string }>,
-    scope: string,
-  ) =>
-    new Set(
-      mocks.withoutMaintain && scope === AuthEnvironmentMaintainScope
-        ? []
-        : environments
-            .filter(
-              (environment) =>
-                mocks.maintainOnly === null ||
-                scope !== AuthEnvironmentMaintainScope ||
-                environment.environmentId === mocks.maintainOnly,
-            )
-            .map((environment) => environment.environmentId),
-    ),
-}));
-vi.mock("../useSettingsWriter", () => ({ useSettingsWriter: () => mocks.writeSettings }));
-vi.mock("../../../components/ui/Dialog", () => ({ alert: mocks.alert, confirm: mocks.confirm }));
-vi.mock("../../../components/ui/AppText", () => ({ AppText: Children }));
-vi.mock("./SettingsSection", () => ({
-  SettingsSection: ({ children, footer }: { children?: ReactNode; footer?: string }) => (
-    <div>
-      {children}
-      <p>{footer}</p>
-    </div>
-  ),
-}));
-vi.mock("./SettingsSwitchRow", () => ({
-  SettingsSwitchRow: ({
-    label,
-    value,
-    disabled,
-    onValueChange,
-  }: {
-    label: string;
-    value: boolean | null;
-    disabled?: boolean;
-    onValueChange: (value: boolean) => void;
-  }) => (
-    <button
-      role="switch"
-      aria-checked={value ?? "mixed"}
-      disabled={disabled}
-      onClick={() => onValueChange(!value)}
-    >
-      {label}
-    </button>
-  ),
-}));
-vi.mock("../../../components/ui/NumberField", () => ({
-  NumberField: ({
-    label,
-    value,
-    disabled,
-    onValueChange,
-  }: {
-    label: string;
-    value: number;
-    disabled?: boolean;
-    onValueChange: (value: number) => void;
-  }) => (
-    <button aria-label={label} disabled={disabled} onClick={() => onValueChange(value + 1)}>
-      {value}
-    </button>
-  ),
-}));
-vi.mock("../../../components/ui/ListActionRow", () => ({
-  ListActionRow: ({
-    label,
-    disabled,
-    onPress,
-  }: {
-    label: string;
-    disabled?: boolean;
-    onPress: () => void;
-  }) => (
-    <button disabled={disabled} onClick={onPress}>
-      {label}
-    </button>
-  ),
-}));
-
-import { ThreadHistoryTrimSection } from "./ThreadHistoryTrimSection";
-
-type Targets = Parameters<typeof ThreadHistoryTrimSection>[0]["targets"];
-
+const mocks = {
+  preview: vi.fn(),
+  trim: vi.fn(),
+  writeSettings: vi.fn(),
+  alert: vi.fn(),
+  confirm: vi.fn(),
+  withoutMaintain: false,
+  maintainOnly: null as string | null,
+};
+type Targets = readonly SettingsTarget[];
 function target(options: { days: number | null; capable?: boolean; id?: string }) {
   return {
     environmentId: options.id ?? "local",
@@ -159,20 +56,32 @@ const zeroReport: ThreadHistoryTrimReport = {
 };
 
 let root: Root;
-let container: HTMLDivElement;
-
-const render = (...targets: Targets) =>
-  act(() => root.render(<ThreadHistoryTrimSection targets={targets} />));
-const button = (label: string) =>
-  [...container.querySelectorAll<HTMLButtonElement>("button")].find(
-    (candidate) =>
-      candidate.textContent === label || candidate.getAttribute("aria-label") === label,
-  )!;
+type Controls = ReturnType<typeof useThreadHistoryTrim>;
+const controls = createRef<{ value: Controls }>();
+function Harness({ targets }: { targets: Targets }) {
+  const supported = trimTargets(targets);
+  const ids = supported.map((t) => t.environmentId);
+  const result = useThreadHistoryTrim({
+    supported,
+    writers: new Set(ids),
+    maintainers: new Set(
+      ids.filter(
+        (id) => !mocks.withoutMaintain && (!mocks.maintainOnly || mocks.maintainOnly === id),
+      ),
+    ),
+    writeSettings: mocks.writeSettings,
+    dialog: mocks,
+    preview: mocks.preview,
+    trim: mocks.trim,
+  });
+  useImperativeHandle(controls, () => ({ value: result }));
+  return null;
+}
+const render = (...targets: Targets) => act(() => root.render(<Harness targets={targets} />));
 
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-  container = document.createElement("div");
-  root = createRoot(container);
+  root = createRoot(document.createElement("div"));
   mocks.withoutMaintain = false;
   mocks.maintainOnly = null;
   for (const mock of [mocks.preview, mocks.trim, mocks.writeSettings, mocks.alert, mocks.confirm]) {
@@ -188,26 +97,26 @@ afterEach(() => {
 describe("ThreadHistoryTrimSection", () => {
   it("renders nothing for a server that cannot trim thread history", () => {
     render(target({ days: null, capable: false }));
-    expect(container.innerHTML).toBe("");
+    expect(controls.current!.value).toBeNull();
   });
 
   it("turns trimming on at 30 days, changes the days, and turns it off again", () => {
     render(target({ days: null }));
-    expect(button("Days without use")).toBeUndefined();
+    expect(controls.current!.value!.days).toBeNull();
 
-    act(() => button("Trim old threads").click());
+    act(() => controls.current!.value!.toggle(true));
     expect(mocks.writeSettings).toHaveBeenLastCalledWith(expect.anything(), [
       { environmentId: "local", patch: { storageCleanup: { threadHistoryAfterDays: 30 } } },
     ]);
 
     render(target({ days: 30 }));
-    expect(button("Days without use").textContent).toBe("30");
-    act(() => button("Days without use").click());
+    expect(controls.current!.value!.days).toBe(30);
+    act(() => controls.current!.value!.saveDays(31));
     expect(mocks.writeSettings).toHaveBeenLastCalledWith(expect.anything(), [
       { environmentId: "local", patch: { storageCleanup: { threadHistoryAfterDays: 31 } } },
     ]);
 
-    act(() => button("Trim old threads").click());
+    act(() => controls.current!.value!.toggle(false));
     expect(mocks.writeSettings).toHaveBeenLastCalledWith(expect.anything(), [
       { environmentId: "local", patch: { storageCleanup: { threadHistoryAfterDays: null } } },
     ]);
@@ -215,10 +124,10 @@ describe("ThreadHistoryTrimSection", () => {
 
   it("cannot trim now while the days are unset", () => {
     render(target({ days: null }));
-    expect(button("Trim now").disabled).toBe(true);
+    expect(controls.current!.value!.canRun).toBe(false);
 
     render(target({ days: 30 }));
-    expect(button("Trim now").disabled).toBe(false);
+    expect(controls.current!.value!.canRun).toBe(true);
   });
 
   it("shows what qualifies and trims only after confirmation", async () => {
@@ -226,7 +135,7 @@ describe("ThreadHistoryTrimSection", () => {
     mocks.trim.mockResolvedValue({ _tag: "Success", value: zeroReport });
     render(target({ days: 30 }));
 
-    await act(async () => button("Trim now").click());
+    await act(async () => controls.current!.value!.checkTrim());
     expect(mocks.preview).toHaveBeenCalledWith({ environmentId: "local", input: {} });
     expect(mocks.trim).not.toHaveBeenCalled();
     expect(mocks.confirm).toHaveBeenCalledOnce();
@@ -245,7 +154,7 @@ describe("ThreadHistoryTrimSection", () => {
     mocks.trim.mockResolvedValue({ _tag: "Success", value: zeroReport });
     render(target({ days: 30 }));
 
-    await act(async () => button("Trim now").click());
+    await act(async () => controls.current!.value!.checkTrim());
     await act(async () => mocks.confirm.mock.calls[0]![0].onConfirm());
     expect(mocks.alert).toHaveBeenCalledWith(
       "Trimming 3 threads",
@@ -261,7 +170,7 @@ describe("ThreadHistoryTrimSection", () => {
     });
     render(target({ days: 30 }));
 
-    await act(async () => button("Trim now").click());
+    await act(async () => controls.current!.value!.checkTrim());
     await act(async () => mocks.confirm.mock.calls[0]![0].onConfirm());
     expect(mocks.alert).toHaveBeenCalledOnce();
     expect(mocks.alert).toHaveBeenCalledWith(
@@ -276,20 +185,20 @@ describe("ThreadHistoryTrimSection", () => {
     mocks.trim.mockResolvedValue({ _tag: "Success", value: zeroReport });
     render(target({ days: 30, id: "a" }), target({ days: 30, id: "b" }));
 
-    expect(button("Trim now").disabled).toBe(false);
-    await act(async () => button("Trim now").click());
+    expect(controls.current!.value!.canRun).toBe(true);
+    await act(async () => controls.current!.value!.checkTrim());
     expect(mocks.preview).toHaveBeenCalledTimes(1);
     expect(mocks.preview).toHaveBeenCalledWith({ environmentId: "a", input: {} });
     await act(async () => mocks.confirm.mock.calls[0]![0].onConfirm());
     expect(mocks.trim).toHaveBeenCalledTimes(1);
-    expect(container.textContent).toContain("needs maintenance access");
+    expect(controls.current!.value!.footer).toContain("needs maintenance access");
   });
 
   it("says so, without asking to confirm, when nothing qualifies", async () => {
     mocks.preview.mockResolvedValue({ _tag: "Success", value: report(0) });
     render(target({ days: 30 }));
 
-    await act(async () => button("Trim now").click());
+    await act(async () => controls.current!.value!.checkTrim());
     expect(mocks.confirm).not.toHaveBeenCalled();
     expect(mocks.alert).toHaveBeenCalledWith(
       "Nothing to trim",
@@ -301,12 +210,12 @@ describe("ThreadHistoryTrimSection", () => {
     mocks.withoutMaintain = true;
     render(target({ days: 30 }));
 
-    expect(button("Trim old threads").disabled).toBe(false);
-    expect(button("Days without use").disabled).toBe(true);
-    expect(button("Trim now").disabled).toBe(true);
-    expect(container.textContent).toContain("needs maintenance access");
+    expect(controls.current!.value!.canToggle).toBe(true);
+    expect(controls.current!.value!.canChange).toBe(false);
+    expect(controls.current!.value!.canRun).toBe(false);
+    expect(controls.current!.value!.footer).toContain("needs maintenance access");
 
-    act(() => button("Trim old threads").click());
+    act(() => controls.current!.value!.toggle(false));
     expect(mocks.writeSettings).toHaveBeenLastCalledWith(expect.anything(), [
       { environmentId: "local", patch: { storageCleanup: { threadHistoryAfterDays: null } } },
     ]);
@@ -316,6 +225,6 @@ describe("ThreadHistoryTrimSection", () => {
     mocks.withoutMaintain = true;
     render(target({ days: null }));
 
-    expect(button("Trim old threads").disabled).toBe(true);
+    expect(controls.current!.value!.canToggle).toBe(false);
   });
 });

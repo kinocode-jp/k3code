@@ -4,14 +4,10 @@ import { EnvironmentId, ProjectId, ProviderInstanceId, ThreadId } from "@t3tools
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
-import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import { ChildProcessSpawner } from "effect/process";
 
 import type * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
-import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
-import * as ProjectService from "../project/ProjectService.ts";
-import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as CodeStructureService from "./CodeStructureService.ts";
 
 const threadId = ThreadId.make("thread-code-struct");
@@ -48,45 +44,34 @@ describe("CodeStructureService", () => {
         ].join("\n"),
       );
 
-      const serviceLayer = CodeStructureService.layer.pipe(
-        Layer.provide(
-          Layer.mock(ThreadManagementService.ThreadManagementService)({
-            getThreadShell: () =>
-              Effect.succeed({
-                id: threadId,
-                projectId,
-                deletedAt: null,
-                worktreePath: null,
-              } as never),
-          }),
-        ),
-        Layer.provide(
-          Layer.mock(ProjectService.ProjectService)({
-            getById: () =>
-              Effect.succeedSome({
-                id: projectId,
-                workspaceRoot: workspace,
-              } as never),
-          }),
-        ),
-        Layer.provide(
-          Layer.mock(GitVcsDriver.GitVcsDriver)({
-            execute: () =>
-              Effect.succeed({
-                stdout: "src/math.ts\0",
-                stderr: "",
-                exitCode: ChildProcessSpawner.ExitCode(0),
-                stdoutTruncated: false,
-                stderrTruncated: false,
-              }),
-          }),
-        ),
-        Layer.provideMerge(NodeServices.layer),
-      );
-
-      const service = yield* CodeStructureService.CodeStructureService.pipe(
-        Effect.provide(serviceLayer),
-      );
+      const service = yield* CodeStructureService.make({
+        threads: {
+          getThreadShell: () =>
+            Effect.succeed({
+              id: threadId,
+              projectId,
+              deletedAt: null,
+              worktreePath: null,
+            } as never),
+        },
+        projects: {
+          getById: () =>
+            Effect.succeedSome({
+              id: projectId,
+              workspaceRoot: workspace,
+            } as never),
+        },
+        git: {
+          execute: () =>
+            Effect.succeed({
+              stdout: "src/math.ts\0",
+              stderr: "",
+              exitCode: ChildProcessSpawner.ExitCode(0),
+              stdoutTruncated: false,
+              stderrTruncated: false,
+            }),
+        },
+      });
 
       const mapResult = yield* service.repoMap(scope, { threadId });
       expect(mapResult.files).toHaveLength(1);

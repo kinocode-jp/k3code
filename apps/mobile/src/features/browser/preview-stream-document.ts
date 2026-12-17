@@ -9,6 +9,7 @@ import type {
 
 export interface PreviewStreamConfiguration {
   readonly access: DeviceHubAccess;
+  readonly relay?: boolean;
   readonly threadId: string;
   readonly tabId: string;
   readonly interactive: boolean;
@@ -22,7 +23,15 @@ export interface PreviewStreamConfiguration {
   };
 }
 
+export type RelayPreviewEvent =
+  | { readonly type: "open" }
+  | { readonly type: "text" | "frame"; readonly data: string }
+  | { readonly type: "close"; readonly code: number; readonly reason: string };
+
 export type PreviewStreamMessage =
+  | { readonly type: "relayOpen"; readonly id: number; readonly query: string }
+  | { readonly type: "relaySend"; readonly id: number; readonly data: string }
+  | { readonly type: "relayClose"; readonly id: number }
   | ({ readonly type: "control" } & PreviewStreamControl)
   | {
       readonly type: "status";

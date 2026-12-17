@@ -1,6 +1,7 @@
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- テスト用の一時ファイルをOS固有のパスで作成・検証する。
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- テスト用の一時ファイルをOS固有のパスで作成・検証する。
 import * as NodePath from "node:path";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -14,7 +15,6 @@ import { afterEach, describe, expect } from "vite-plus/test";
 
 import * as ServerConfig from "../config.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
-import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as KnownWorkspaces from "../workspace/KnownWorkspaces.ts";
@@ -83,27 +83,29 @@ const buildTestLayer = (input: {
     NodePath.join(baseDir, ".k3-state-test"),
   );
 
-  const projectStoreLayer = Layer.mock(ProjectStore.ProjectStoreV2)({
-    listShells: () =>
-      Effect.succeed([
-        {
-          id: projectId,
-          title: "Alpha",
-          workspaceRoot: input.workspaceRoot,
-          defaultModelSelection: null,
-          scripts: [],
-          createdAt: "2026-01-01T00:00:00.000Z",
-          updatedAt: "2026-01-01T00:00:00.000Z",
-        },
-      ]),
+  const service = ExternalCodeService.make({
+    projectStore: {
+      listShells: () =>
+        Effect.succeed([
+          {
+            id: projectId,
+            title: "Alpha",
+            workspaceRoot: input.workspaceRoot,
+            defaultModelSelection: null,
+            scripts: [],
+            createdAt: "2026-01-01T00:00:00.000Z",
+            updatedAt: "2026-01-01T00:00:00.000Z",
+          },
+        ]),
+    },
   });
 
-  const knownWorkspacesLayer = Layer.mock(KnownWorkspaces.KnownWorkspaces)({
+  const knownWorkspacesLayer = Layer.succeed(KnownWorkspaces.KnownWorkspaces, {
     contains: () => Effect.succeed(true),
     assertContains: () => Effect.void,
   });
 
-  const processRunnerLayer = Layer.mock(ProcessRunner.ProcessRunner)({
+  const processRunnerLayer = Layer.succeed(ProcessRunner.ProcessRunner, {
     run:
       input.runProcess ??
       (() =>
@@ -119,9 +121,8 @@ const buildTestLayer = (input: {
         })),
   });
 
-  return ExternalCodeService.layer.pipe(
+  return Layer.effect(ExternalCodeService.ExternalCodeService, service).pipe(
     Layer.provide(ServerSettings.layerTest(input.settingsOverrides)),
-    Layer.provide(projectStoreLayer),
     Layer.provide(knownWorkspacesLayer),
     Layer.provide(processRunnerLayer),
     Layer.provide(serverConfigLayer),

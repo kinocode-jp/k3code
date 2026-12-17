@@ -8,12 +8,7 @@ import * as Path from "effect/Path";
 import { ChildProcessSpawner } from "effect/process";
 
 import * as ServerConfig from "../config.ts";
-import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
-import * as TextGeneration from "../textGeneration/TextGeneration.ts";
-import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
-import * as VcsDriverRegistry from "../vcs/VcsDriverRegistry.ts";
-import * as KnownWorkspaces from "../workspace/KnownWorkspaces.ts";
 import * as CodeReviewService from "./CodeReviewService.ts";
 
 describe("CodeReviewService", () => {
@@ -40,9 +35,10 @@ describe("CodeReviewService", () => {
           "+export function buggy(x: number) {",
         ].join("\n");
 
-        const testLayer = CodeReviewService.layer.pipe(
-          Layer.provide(
-            Layer.mock(TextGeneration.TextGeneration)({
+        const testLayer = Layer.effect(
+          CodeReviewService.CodeReviewService,
+          CodeReviewService.make({
+            textGeneration: {
               generateStructured: ((request: { prompt: string }) => {
                 structuredCall += 1;
                 if (request.prompt.includes("Stage 1")) {
@@ -117,10 +113,8 @@ describe("CodeReviewService", () => {
                     },
                   ],
                 }),
-            }),
-          ),
-          Layer.provide(
-            Layer.mock(GitVcsDriver.GitVcsDriver)({
+            },
+            git: {
               execute: (req) => {
                 if (req.args.includes("rev-parse")) {
                   return Effect.succeed({
@@ -148,20 +142,14 @@ describe("CodeReviewService", () => {
                   stderrTruncated: false,
                 });
               },
-            }),
-          ),
-          Layer.provide(
-            Layer.mock(VcsDriverRegistry.VcsDriverRegistry)({
+            },
+            vcsRegistry: {
               detect: () => Effect.succeed({ kind: "git" } as never),
-            }),
-          ),
-          Layer.provide(
-            Layer.mock(KnownWorkspaces.KnownWorkspaces)({
+            },
+            knownWorkspaces: {
               contains: () => Effect.succeed(true),
-            }),
-          ),
-          Layer.provide(
-            Layer.mock(ProviderRegistry.ProviderRegistry)({
+            },
+            providerRegistry: {
               getProviders: Effect.succeed([
                 {
                   instanceId: ProviderInstanceId.make("claudeAgent"),
@@ -173,8 +161,9 @@ describe("CodeReviewService", () => {
                   models: [{ slug: "claude-sonnet-4-6", isDefault: true }],
                 } as never,
               ]),
-            }),
-          ),
+            },
+          }),
+        ).pipe(
           Layer.provide(
             ServerSettings.ServerSettingsService.layerTest({
               reviewGuideVerify: true,

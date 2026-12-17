@@ -1,4 +1,4 @@
-import type { FetchEventSourceConstructor } from "@t3tools/shared/mux";
+import type { FetchEventSourceConstructor, MuxHeaders } from "@t3tools/shared/mux";
 import { EnvironmentId, type ExecutionEnvironmentDescriptor } from "@t3tools/contracts";
 import { RelayEnvironmentEndpointFailure } from "@t3tools/contracts/relay";
 import type * as Effect from "effect/Effect";
@@ -209,6 +209,7 @@ export interface ConnectionTransport {
   readonly webSocketConstructor: (
     url: string,
     protocols?: string | ReadonlyArray<string>,
+    headers?: Effect.Effect<MuxHeaders, Error>,
   ) => Socket.WebSocketLike;
   /** `EventSource` over this channel's `fetch`, with `Last-Event-ID` reconnects. */
   readonly eventSourceConstructor?: FetchEventSourceConstructor;

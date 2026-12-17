@@ -204,16 +204,35 @@ async function runBrowserAuthFlow(
   return { status: "aborted" };
 }
 
-export function ApiServiceDialog(props: {
+interface ApiServiceDialogProps {
   environmentId: EnvironmentId;
   environmentLabel: string;
   initialServiceId?: string;
   replaceInstanceId?: ProviderInstanceId;
   onClose: () => void;
-}) {
-  const gt = useGT();
+}
+
+export function ApiServiceDialog(props: ApiServiceDialogProps) {
   const settings = useEnvironmentSettings(props.environmentId);
   const persist = usePersistEnvironmentProviderInstanceMutation(props.environmentId);
+  return (
+    <ApiServiceDialogView
+      {...props}
+      persist={persist}
+      instances={settings.providerInstances ?? {}}
+      canManage={() => readEnvironmentScope(props.environmentId, AuthProvidersManageScope)}
+    />
+  );
+}
+
+export function ApiServiceDialogView(
+  props: Omit<ApiServiceDialogProps, "environmentId"> & {
+    readonly persist: ReturnType<typeof usePersistEnvironmentProviderInstanceMutation>;
+    readonly instances: Readonly<Record<string, unknown>>;
+    readonly canManage: () => boolean;
+  },
+) {
+  const gt = useGT();
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<ApiService | null>(() =>
     props.initialServiceId
@@ -250,23 +269,20 @@ export function ApiServiceDialog(props: {
 
   const saveKey = async (service: ApiService, rawKey: string): Promise<boolean> => {
     if (savingRef.current || saving) return false;
-    if (!readEnvironmentScope(props.environmentId, AuthProvidersManageScope)) return false;
+    if (!props.canManage()) return false;
     savingRef.current = true;
     setSaving(true);
     try {
       const updatingExisting =
         props.replaceInstanceId !== undefined &&
         props.initialServiceId === service.id &&
-        Object.hasOwn(settings.providerInstances ?? {}, props.replaceInstanceId);
-      const result = await persist({
+        Object.hasOwn(props.instances, props.replaceInstanceId);
+      const result = await props.persist({
         operation: updatingExisting ? "upsert" : "create",
         instanceId: updatingExisting
           ? props.replaceInstanceId!
           : ProviderInstanceId.make(
-              apiServiceInstanceId(
-                service.id,
-                new Set(Object.keys(settings.providerInstances ?? {})),
-              ),
+              apiServiceInstanceId(service.id, new Set(Object.keys(props.instances))),
             ),
         instance: apiServiceInstance({
           service: { ...service, baseUrl: service.baseUrl.trim() },
@@ -312,7 +328,7 @@ export function ApiServiceDialog(props: {
     const service = selected;
     const auth = service?.browserAuth;
     if (!service || !auth || savingRef.current || saving) return;
-    if (!readEnvironmentScope(props.environmentId, AuthProvidersManageScope)) return;
+    if (!props.canManage()) return;
 
     authAbortRef.current?.abort();
     const controller = new AbortController();

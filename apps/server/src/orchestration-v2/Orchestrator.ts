@@ -12309,48 +12309,53 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       }
       const nodeId = existing?.nodeId ?? command.nodeId;
       const now = yield* DateTime.now;
+      const deleting =
+        existing?.fileRetention === "persistent" && command.fileRetention === "deleted";
       const unchanged =
         existing !== undefined &&
         (existing.secretStatus !== "pending" || command.secretStatus === "pending");
       const pending = command.secretStatus === "pending";
-      const turnItem: OrchestrationV2TurnItem = unchanged
-        ? existing
-        : {
-            id: command.turnItemId,
-            threadId: command.threadId,
-            runId: command.runId,
-            nodeId,
-            // An update keeps where the card was asked, even after a restart.
-            ...(existing === undefined
-              ? {
-                  providerThreadId: run.providerThreadId,
-                  providerTurnId: providerTurnForRun(projection, run)?.id ?? null,
-                }
-              : {
-                  providerThreadId: existing.providerThreadId,
-                  providerTurnId: existing.providerTurnId,
-                }),
-            nativeItemRef: null,
-            parentItemId: null,
-            ordinal: existing?.ordinal ?? (yield* nextTurnItemOrdinal(projection)),
-            status: pending
-              ? "waiting"
-              : command.secretStatus === "saved"
-                ? "completed"
-                : "cancelled",
-            title: command.label,
-            startedAt: existing?.startedAt ?? now,
-            completedAt: pending ? null : now,
-            updatedAt: now,
-            type: "secret_request",
-            label: command.label,
-            reason: command.reason,
-            ...(command.url === undefined ? {} : { url: command.url }),
-            ...(command.placeholder === undefined ? {} : { placeholder: command.placeholder }),
-            ...(command.delivery === undefined ? {} : { delivery: command.delivery }),
-            ...(command.fields === undefined ? {} : { fields: command.fields }),
-            secretStatus: command.secretStatus,
-          };
+      const turnItem: OrchestrationV2TurnItem = deleting
+        ? { ...existing, fileRetention: "deleted", updatedAt: now }
+        : unchanged
+          ? existing
+          : {
+              id: command.turnItemId,
+              threadId: command.threadId,
+              runId: command.runId,
+              nodeId,
+              // An update keeps where the card was asked, even after a restart.
+              ...(existing === undefined
+                ? {
+                    providerThreadId: run.providerThreadId,
+                    providerTurnId: providerTurnForRun(projection, run)?.id ?? null,
+                  }
+                : {
+                    providerThreadId: existing.providerThreadId,
+                    providerTurnId: existing.providerTurnId,
+                  }),
+              nativeItemRef: null,
+              parentItemId: null,
+              ordinal: existing?.ordinal ?? (yield* nextTurnItemOrdinal(projection)),
+              status: pending
+                ? "waiting"
+                : command.secretStatus === "saved"
+                  ? "completed"
+                  : "cancelled",
+              title: command.label,
+              startedAt: existing?.startedAt ?? now,
+              completedAt: pending ? null : now,
+              updatedAt: now,
+              type: "secret_request",
+              label: command.label,
+              reason: command.reason,
+              ...(command.url === undefined ? {} : { url: command.url }),
+              ...(command.placeholder === undefined ? {} : { placeholder: command.placeholder }),
+              ...(command.delivery === undefined ? {} : { delivery: command.delivery }),
+              ...(command.fields === undefined ? {} : { fields: command.fields }),
+              secretStatus: command.secretStatus,
+              ...(command.fileRetention ? { fileRetention: command.fileRetention } : {}),
+            };
       if (
         !unchanged &&
         command.secretStatus === "saved" &&

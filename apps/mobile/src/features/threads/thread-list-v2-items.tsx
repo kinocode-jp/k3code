@@ -1680,70 +1680,56 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
     };
     const trailingWithArchive = [...copyActions, ...autoSettleMenuItems, archiveAction];
     if (snoozedRow) {
-      return layoutThreadListV2RowMenuActions(
-        {
-          ...shared,
-          direct: [localized(SNOOZED_MENU_ACTIONS[0]!), ...quickTail],
-          organize: organizeBase,
-          trailing: trailingWithArchive,
-          destructive: [localized(SNOOZED_MENU_ACTIONS[1]!)],
-        },
-        m,
-      );
+      return layoutThreadListV2RowMenuActions({
+        ...shared,
+        direct: [localized(SNOOZED_MENU_ACTIONS[0]!), ...quickTail],
+        organize: organizeBase,
+        trailing: trailingWithArchive,
+        destructive: [localized(SNOOZED_MENU_ACTIONS[1]!)],
+      });
     }
     if (!props.settlementSupported) {
-      return layoutThreadListV2RowMenuActions(
-        {
-          ...shared,
-          direct: [archiveAction, ...pinMenuItems, ...quickTail],
-          organize: [...organizeBase, ...reorderMenuItems],
-          trailing: copyActions,
-          destructive: [localized(LEGACY_MENU_ACTIONS[1]!)],
-        },
-        m,
-      );
+      return layoutThreadListV2RowMenuActions({
+        ...shared,
+        direct: [archiveAction, ...pinMenuItems, ...quickTail],
+        organize: [...organizeBase, ...reorderMenuItems],
+        trailing: copyActions,
+        destructive: [localized(LEGACY_MENU_ACTIONS[1]!)],
+      });
     }
     if (canUnsettle) {
-      return layoutThreadListV2RowMenuActions(
-        {
-          ...shared,
-          direct: [localized(SLIM_MENU_ACTIONS[0]!), ...pinMenuItems, ...quickTail],
-          organize: [
-            ...organizeBase,
-            ...reorderMenuItems.filter(
-              (action) => action.id !== "move-up" && action.id !== "move-down",
-            ),
-          ],
-          trailing: trailingWithArchive,
-          destructive: [localized(SLIM_MENU_ACTIONS[1]!)],
-        },
-        m,
-      );
-    }
-    return layoutThreadListV2RowMenuActions(
-      {
+      return layoutThreadListV2RowMenuActions({
         ...shared,
-        direct: [
-          localized(CARD_MENU_ACTIONS[0]!),
-          ...(swipeActions.secondary === "snooze"
-            ? [
-                {
-                  id: "snooze",
-                  title: gt({ context: "verb, thread action" })`Snooze`,
-                  image: "clock",
-                  subactions: snoozePresetActions,
-                },
-              ]
-            : []),
-          ...pinMenuItems,
-          ...quickTail,
+        direct: [localized(SLIM_MENU_ACTIONS[0]!), ...pinMenuItems, ...quickTail],
+        organize: [
+          ...organizeBase,
+          ...reorderMenuItems.filter(
+            (action) => action.id !== "move-up" && action.id !== "move-down",
+          ),
         ],
-        organize: [...organizeBase, ...reorderMenuItems],
         trailing: trailingWithArchive,
-        destructive: [localized(CARD_MENU_ACTIONS[1]!)],
-      },
-      m,
-    );
+        destructive: [localized(SLIM_MENU_ACTIONS[1]!)],
+      });
+    }
+    return layoutThreadListV2RowMenuActions({
+      ...shared,
+      direct: [localized(CARD_MENU_ACTIONS[0]!), ...pinMenuItems, ...quickTail],
+      organize: [...organizeBase, ...reorderMenuItems],
+      trailing: [
+        ...(swipeActions.secondary === "snooze"
+          ? [
+              {
+                id: "snooze",
+                title: gt({ context: "verb, thread action" })`Snooze`,
+                image: "clock",
+                subactions: snoozePresetActions,
+              },
+            ]
+          : []),
+        ...trailingWithArchive,
+      ],
+      destructive: [localized(CARD_MENU_ACTIONS[1]!)],
+    });
   }, [
     autoSettleMenuItems,
     canHandOff,
@@ -2469,9 +2455,17 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
               const allActions = props.onShowWorkingSection
                 ? [...menuActions, { id: "show-working-section", title: gt`Show Working section` }]
                 : menuActions;
-              return triageOnly
+              const allowed: MenuAction[] = triageOnly
                 ? allActions.filter((action) => TRIAGE_MENU_ACTION_IDS.has(action.id ?? ""))
                 : allActions;
+              return allowed.flatMap((action) =>
+                action.subactions?.length
+                  ? action.subactions.map((child) => ({
+                      ...child,
+                      title: `${action.title} · ${child.title}`,
+                    }))
+                  : [action],
+              );
             })()}
             onPressAction={handleMenuAction}
             shouldOpenOnLongPress

@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Endpoint validation inspects literal and resolved IPs against metadata ranges.
 import * as NodeDnsPromises from "node:dns/promises";
 import * as NodeNet from "node:net";
 

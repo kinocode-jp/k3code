@@ -186,11 +186,24 @@ export const authenticateMediaRequest =
     feature: K3RelayUnsupportedFeature = "media-ticket",
   ) {
     const request = yield* HttpServerRequest.HttpServerRequest;
-    // Media routes take credentials in the URL and reach for the Node socket under the request;
-    // the relay bridge refuses them first, and so does this, whatever path led here.
-    if (isRelayRequest(request)) return yield* K3RelayUnsupportedError.of(feature);
+    const relay = isRelayRequest(request);
+    const deviceId = relayDeviceIdOf(request);
+    if (
+      relay &&
+      (feature !== "preview-stream" ||
+        !deviceId ||
+        request.headers.upgrade !== "websocket" ||
+        !request.headers.dpop)
+    ) {
+      return yield* K3RelayUnsupportedError.of(feature);
+    }
     const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
-    const session = yield* serverAuth.authenticateWebSocketUpgrade(request, "media").pipe(
+    // リレーでは URL のチケットを受け付けず、端末の署名とセッションを照合する。
+    const session = yield* (
+      relay
+        ? serverAuth.authenticateHttpRequest(request)
+        : serverAuth.authenticateWebSocketUpgrade(request, "media")
+    ).pipe(
       Effect.catch((error) =>
         Effect.gen(function* () {
           if (EnvironmentAuth.isServerAuthCredentialError(error)) {
@@ -204,6 +217,13 @@ export const authenticateMediaRequest =
         }),
       ),
     );
+    if (
+      relay &&
+      (!session.proofKeyThumbprint ||
+        EnvironmentAuth.relayPairedDeviceIdOf(session.subject) !== deviceId)
+    ) {
+      return yield* failEnvironmentAuthInvalid("invalid_credential");
+    }
     if (!session.scopes.includes(requiredScope)) {
       return yield* failEnvironmentScopeRequired(requiredScope);
     }

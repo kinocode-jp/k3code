@@ -26,7 +26,7 @@ export function canHandOffThread(thread: EnvironmentThreadShell): boolean {
   );
 }
 
-/** 元と同じタイトルの新しいスレッドを作る。元の会話は、上限内で選んだ履歴だけを引き継ぐ。 */
+/** 元と同じタイトルの新しいスレッドを作る。元のIDと引き継ぎ指示だけを送る。 */
 export function useHandOffThread() {
   const gt = useGT();
   const handOff = useAtomCommand(threadEnvironment.handOff, { reportFailure: false });
@@ -36,6 +36,7 @@ export function useHandOffThread() {
       environmentId: thread.environmentId,
       input: {
         sourceThreadId: thread.id,
+        resolve: m,
         targetThreadId,
         title: thread.title,
         creationSource: "mobile",

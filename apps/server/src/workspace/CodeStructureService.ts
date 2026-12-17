@@ -122,12 +122,17 @@ export class CodeStructureService extends Context.Service<
   }
 >()("t3/workspace/CodeStructureService") {}
 
-const make = Effect.gen(function* () {
+export const make = Effect.fnUntraced(function* ({
+  threads,
+  projects,
+  git,
+}: {
+  readonly threads: Pick<ThreadManagement.ThreadManagementService["Service"], "getThreadShell">;
+  readonly projects: Pick<ProjectService.ProjectService["Service"], "getById">;
+  readonly git: Pick<GitVcsDriver.GitVcsDriver["Service"], "execute">;
+}) {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const git = yield* GitVcsDriver.GitVcsDriver;
-  const threads = yield* ThreadManagement.ThreadManagementService;
-  const projects = yield* ProjectService.ProjectService;
 
   const resolveWorkspace = Effect.fn("CodeStructureService.resolveWorkspace")(function* (
     scope: McpInvocationContext.McpInvocationScope,
@@ -398,4 +403,13 @@ const make = Effect.gen(function* () {
   return CodeStructureService.of({ repoMap, findSymbol, findReferences });
 });
 
-export const layer = Layer.effect(CodeStructureService, make);
+export const layer = Layer.effect(
+  CodeStructureService,
+  Effect.gen(function* () {
+    return yield* make({
+      threads: yield* ThreadManagement.ThreadManagementService,
+      projects: yield* ProjectService.ProjectService,
+      git: yield* GitVcsDriver.GitVcsDriver,
+    });
+  }),
+);

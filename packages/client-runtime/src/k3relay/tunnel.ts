@@ -161,8 +161,7 @@ export const openK3RelayTunnel: (
   const MuxWebSocket = makeMuxWebSocket(mux, { baseUrl: K3_RELAY_PROVISIONAL_ORIGIN });
   const transport: ConnectionTransport = {
     fetch,
-    webSocketConstructor: (url, protocols) =>
-      new MuxWebSocket(url, protocols === undefined ? [] : protocols),
+    webSocketConstructor: (url, protocols, headers) => new MuxWebSocket(url, protocols, headers),
     eventSourceConstructor: makeFetchEventSource(fetch),
   };
   return { mux, transport, session, closed: mux.closed } satisfies K3RelayTunnel;

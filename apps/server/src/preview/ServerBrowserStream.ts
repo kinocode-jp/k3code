@@ -26,6 +26,7 @@ import * as Socket from "effect/socket/Socket";
 
 import { authenticateMediaRequest, failEnvironmentInternal } from "../auth/http.ts";
 import * as SessionStore from "../auth/SessionStore.ts";
+import { isRelayRequest } from "../auth/transportSecurity.ts";
 import { assetResponseHeaders } from "../http.ts";
 import * as PreviewBrowser from "./PreviewBrowser.ts";
 import * as PreviewBrowserHost from "./PreviewBrowserHost.ts";
@@ -147,11 +148,13 @@ const makeHandler = Effect.fnUntraced(function* (browser: ServerBrowser.ServerBr
             },
           }),
         );
-      const incoming = NodeHttpServerRequest.toIncomingMessage(request);
+      const incoming = isRelayRequest(request)
+        ? null
+        : NodeHttpServerRequest.toIncomingMessage(request);
       // JPEGs are already compressed. Disabling deflate also keeps all
       // pending writes in the socket buffer we bound below, not a zlib queue.
-      delete incoming.headers["sec-websocket-extensions"];
-      const transport = incoming.socket;
+      if (incoming) delete incoming.headers["sec-websocket-extensions"];
+      const transport = incoming?.socket;
       const socket = yield* request.upgrade;
       const reader = yield* socket.reader;
       const writer = yield* socket.writer;
@@ -197,7 +200,7 @@ const makeHandler = Effect.fnUntraced(function* (browser: ServerBrowser.ServerBr
       let pending: Frame | null = null;
       // Chromium's ack for each unacked frame, or null once it has been released.
       const held: Array<Effect.Effect<void> | null> = [];
-      const disconnectSlowViewer = Effect.sync(() => transport.destroy()).pipe(
+      const disconnectSlowViewer = Effect.sync(() => transport?.destroy()).pipe(
         Effect.andThen(Effect.interrupt),
       );
       const writeAll = (messages: Parameters<typeof writer.writeAll>[0]) =>
@@ -206,7 +209,7 @@ const makeHandler = Effect.fnUntraced(function* (browser: ServerBrowser.ServerBr
           for (const data of messages) {
             bytes += (typeof data === "string" ? Buffer.byteLength(data) : data.byteLength) + 14;
           }
-          if (transport.writableLength + bytes > MAX_SOCKET_BUFFER_BYTES) {
+          if ((transport?.writableLength ?? 0) + bytes > MAX_SOCKET_BUFFER_BYTES) {
             return disconnectSlowViewer;
           }
           return writer.writeAll(messages);
@@ -309,7 +312,7 @@ const makeHandler = Effect.fnUntraced(function* (browser: ServerBrowser.ServerBr
         Effect.flatMap((chunks) => Effect.forEach(chunks, receive, { discard: true })),
       );
       return yield* Effect.raceFirst(Effect.forever(sendOutput), Effect.forever(receiveInput)).pipe(
-        Effect.onInterrupt(() => Effect.sync(() => transport.destroy())),
+        Effect.onInterrupt(() => Effect.sync(() => transport?.destroy())),
       );
     }),
   ).pipe(

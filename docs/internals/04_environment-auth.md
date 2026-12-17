@@ -29,6 +29,9 @@ model.
   over authenticated HTTP so long-lived tokens never appear in socket URLs. DPoP RPC tickets stay
   proof-key bound at upgrade. A successful handshake grants no extra authority: every RPC declares
   and checks its required scope in [`RpcAuthorization.ts`](../../apps/server/src/auth/RpcAuthorization.ts).
+- **K3 Relay のブラウザプレビュー。** WebView には端末の認証情報を渡さない。端末が暗号化された
+  通信経路の中で配信用 WebSocket に DPoP ヘッダーを付け、ホストはセッションの端末と接続元の
+  端末が一致することを確認する。URL に載せるメディアチケットやローカルポートの転送は許可しない。
 - **Secret references need `providers:manage`.** A request that names a secret for the server to
   read needs `providers:manage` on top of its method's scope, whether the reference is saved in
   settings or used once, as in a secret request answered with a reference. Typed values need only

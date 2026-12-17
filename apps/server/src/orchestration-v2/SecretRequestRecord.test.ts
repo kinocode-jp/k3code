@@ -500,3 +500,30 @@ it.effect(
       yield* orchestrator.awaitActiveSteerDelivery(interrupted.threadId);
     }).pipe(Effect.provide(layerTest)),
 );
+
+it.effect("保存期間と削除済みの状態を保持し、保存済みカードを再開しない", () =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const seeded = yield* seedRunningTurn("persistent-secret");
+    yield* seeded.record("open:persistent", seeded.rootNodeId, cardId);
+    for (const fileRetention of ["persistent", "deleted"] as const) {
+      yield* orchestrator.dispatch({
+        type: "secret_request.record",
+        commandId: CommandId.make("retention:" + fileRetention),
+        threadId: seeded.threadId,
+        runId: seeded.runId,
+        nodeId: seeded.rootNodeId,
+        turnItemId: cardId,
+        label: "Booking details",
+        reason: "To check the passenger in.",
+        delivery: "file",
+        secretStatus: "saved",
+        fileRetention,
+      });
+      const item = yield* seeded.readCard(cardId);
+      assert.equal(item?.fileRetention, fileRetention);
+      assert.equal(item?.secretStatus, "saved");
+      assert.isNull((yield* orchestrator.getThreadShell(seeded.threadId))?.pendingRuntimeRequest);
+    }
+  }).pipe(Effect.provide(layerTest)),
+);

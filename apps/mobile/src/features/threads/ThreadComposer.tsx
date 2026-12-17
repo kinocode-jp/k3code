@@ -1051,7 +1051,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
           {offeredPromptSuggestion !== null ? (
             <Pressable
               accessibilityRole="button"
-              className="mx-3 mt-1 min-h-[44px] justify-center gap-0.5 rounded-2xl bg-subtle px-3 py-2 active:opacity-70"
+              className="mx-3 mt-1 min-h-[44px] flex-row items-center gap-2 rounded-2xl bg-subtle px-3 py-2 active:opacity-70"
               onPress={() => {
                 if (getComposerDraftSnapshot(composerDraftKey).text.length > 0) return;
                 const end = offeredPromptSuggestion.length;
@@ -1060,11 +1060,11 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                 inputRef.current?.focus();
               }}
             >
-              <Text className="text-sm text-foreground" numberOfLines={2}>
+              <Text className="min-w-0 flex-1 text-sm text-foreground" numberOfLines={1}>
                 {offeredPromptSuggestion}
               </Text>
-              <Text className="text-xs font-t3-medium text-primary">
-                {gt`Tap to insert suggestion`}
+              <Text className="shrink-0 text-xs font-t3-medium text-primary">
+                {gt`Tap to save`}
               </Text>
             </Pressable>
           ) : null}

@@ -239,11 +239,15 @@ function collectConfiguredCaps(
   return entries;
 }
 
-const make = Effect.gen(function* () {
+export const make = Effect.fnUntraced(function* ({
+  projections,
+  usageService,
+}: {
+  readonly projections: Pick<ProjectionStore.ProjectionStoreV2["Service"], "getThreadRecords">;
+  readonly usageService: Pick<UsageService.UsageService["Service"], "getRateTable" | "readSummary">;
+}) {
   const sql = yield* SqlClient.SqlClient;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
-  const usageService = yield* UsageService.UsageService;
-  const projections = yield* ProjectionStore.ProjectionStoreV2;
 
   const readExtensionUsd = (threadId: ThreadId) =>
     sql<ExtensionRow>`
@@ -399,18 +403,13 @@ const make = Effect.gen(function* () {
     const needsSession = configured.some((entry) => entry.scope === "session");
 
     const sessionSpentUsd = needsSession
-      ? yield* Effect.gen(function* () {
-          const rates = yield* readRateTable();
-          const overrides = createOverrideRateTable(settings.usagePriceOverrides);
-          const aliases = resolveModelAliases(settings.usageModelAliases);
-          return priceThreadTurns(
-            projection.providerTurns,
-            projection.thread.modelSelection.model,
-            rates,
-            overrides,
-            aliases,
-          );
-        })
+      ? priceThreadTurns(
+          projection.providerTurns,
+          projection.thread.modelSelection.model,
+          yield* readRateTable(),
+          createOverrideRateTable(settings.usagePriceOverrides),
+          resolveModelAliases(settings.usageModelAliases),
+        )
       : 0;
 
     const needsGlobalWindow = configured.some(
@@ -610,4 +609,12 @@ const make = Effect.gen(function* () {
   });
 });
 
-export const layer = Layer.effect(SpendLimitService, make);
+export const layer = Layer.effect(
+  SpendLimitService,
+  Effect.gen(function* () {
+    return yield* make({
+      projections: yield* ProjectionStore.ProjectionStoreV2,
+      usageService: yield* UsageService.UsageService,
+    });
+  }),
+);

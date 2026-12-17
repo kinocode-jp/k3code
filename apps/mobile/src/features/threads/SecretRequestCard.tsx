@@ -17,6 +17,7 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import {
+  AuthOrchestrationOperateScope,
   AuthProvidersManageScope,
   type EnvironmentId,
   type OrchestrationV2ProjectedTurnItem,
@@ -31,6 +32,7 @@ import { SymbolView, type AppSymbolName } from "../../components/ui/AppSymbol";
 import { AppText as Text, AppTextInput as TextInput } from "../../components/ui/AppText";
 import { SecretTextInput } from "../../components/ui/SecretTextInput";
 import type { SecretTextInputHandle } from "../../components/ui/SecretTextInput.types";
+import { ThemedSwitch } from "../../components/ui/ThemedSwitch";
 import { serverEnvironment } from "../../state/server";
 import { useEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -72,6 +74,66 @@ export function SecretRequestCard(props: {
       <Text className="flex-1 font-sans text-sm text-foreground-muted" numberOfLines={2}>
         {item.label} · {display.label}
       </Text>
+      {visibility === "local" && item.fileRetention === "persistent" ? (
+        <DeleteSavedFiles environmentId={props.environmentId} item={item} />
+      ) : null}
+    </View>
+  );
+}
+
+function DeleteSavedFiles({
+  environmentId,
+  item,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly item: SecretRequestItem;
+}) {
+  const gt = useGT();
+  const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const answer = useAtomCommand(serverEnvironment.answerSecretRequest, {
+    label: "delete saved files",
+    reportFailure: false,
+    reportDefect: false,
+  });
+  if (!canOperate) return null;
+  const remove = async () => {
+    setBusy(true);
+    const result = await answer({
+      environmentId,
+      input: { threadId: item.threadId, turnItemId: item.id, answer: { type: "deleteFile" } },
+    });
+    setBusy(false);
+    setFailed(result._tag === "Failure");
+  };
+  return (
+    <View className="items-end">
+      {failed ? (
+        <Text
+          accessibilityRole="alert"
+          className="text-xs text-danger-foreground"
+        >{gt`Could not delete saved files`}</Text>
+      ) : null}
+      <View className="flex-row gap-1">
+        {confirming ? (
+          <Button
+            size="compact"
+            tone="text"
+            label={gt`Cancel`}
+            disabled={busy}
+            onPress={() => setConfirming(false)}
+          />
+        ) : null}
+        <Button
+          size="compact"
+          tone={confirming ? "danger" : "text"}
+          disabled={busy}
+          label={confirming ? gt`Delete` : gt`Delete saved files`}
+          onPress={() => (confirming ? void remove() : setConfirming(true))}
+        />
+      </View>
     </View>
   );
 }
@@ -100,6 +162,9 @@ function PendingSecretRequestForm(props: {
     multiple || !canUseReferences
       ? NO_SOURCES
       : secretRequestSources(config, config?.settings.secretProviders ?? {}, m);
+  const canKeep = item.delivery === "file" && config?.persistentSecretFiles === true;
+  const [keep, setKeep] = useState(false);
+  const keepFile = canKeep && keep;
   const [sourceId, setSourceId] = useState<SecretProviderId | null>(null);
   const source = sources.find((candidate) => candidate.id === sourceId) ?? null;
   const [values, setValues] = useState<Readonly<Record<string, string>>>({});
@@ -111,7 +176,7 @@ function PendingSecretRequestForm(props: {
   const inputRefs = useRef<Array<SecretTextInputHandle | null>>([]);
 
   const send = async (reply: SecretRequestReply) => {
-    const input = secretRequestAnswerInput(item, reply);
+    const input = secretRequestAnswerInput(item, reply, keepFile);
     if (input === null || inFlight.current) return;
     inFlight.current = true;
     setSubmitting(true);
@@ -264,6 +329,17 @@ function PendingSecretRequestForm(props: {
           {error}
         </Text>
       ) : null}
+      {canKeep ? (
+        <View className="flex-row items-center gap-3">
+          <Text className="flex-1 text-sm text-foreground">{gt`Keep until deleted`}</Text>
+          <ThemedSwitch
+            accessibilityLabel={gt`Keep until deleted`}
+            value={keepFile}
+            disabled={submitting}
+            onValueChange={setKeep}
+          />
+        </View>
+      ) : null}
       <Button
         label={gt`Save securely`}
         tone="primary"
@@ -280,7 +356,7 @@ function PendingSecretRequestForm(props: {
             type="monochrome"
           />
           <Text className="flex-1 font-sans text-xs text-foreground-muted">
-            {secretRequestPrivacyNote(item, m)}
+            {secretRequestPrivacyNote(item, m, keepFile)}
           </Text>
         </View>
         <Button

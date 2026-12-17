@@ -656,22 +656,40 @@ export function K3RelaySettingsView({
 }
 
 /** The host's relay settings, shown once the host streams its relay state. */
-export function K3RelaySettings({
-  localHost,
-  environmentId,
-  canWrite,
-  networkAccessEnabled,
-  showExternalMcp = true,
-}: {
+interface K3RelaySettingsProps {
   readonly localHost: boolean;
   readonly environmentId: EnvironmentId;
   readonly canWrite: boolean;
   readonly networkAccessEnabled: boolean;
   readonly showExternalMcp?: boolean;
+}
+
+export function K3RelaySettings(props: K3RelaySettingsProps) {
+  return (
+    <K3RelaySettingsPanel
+      {...props}
+      relay={useK3RelayHostState(props.environmentId)}
+      host={useK3RelayHostActions(props.environmentId)}
+      Account={K3RelayAccountSettings}
+    />
+  );
+}
+
+export function K3RelaySettingsPanel({
+  localHost,
+  environmentId,
+  canWrite,
+  networkAccessEnabled,
+  showExternalMcp = true,
+  relay: { state, error },
+  host,
+  Account,
+}: K3RelaySettingsProps & {
+  readonly relay: ReturnType<typeof useK3RelayHostState>;
+  readonly host: ReturnType<typeof useK3RelayHostActions>;
+  readonly Account: typeof K3RelayAccountSettings;
 }) {
   const gt = useGT();
-  const { state, error } = useK3RelayHostState(environmentId);
-  const host = useK3RelayHostActions(environmentId);
   const [requestSignIn, setRequestSignIn] = useState(false);
   const [busy, setBusy] = useState(false);
   const [offer, setOffer] = useState<K3RelayPairingOffer | null>(null);
@@ -726,7 +744,7 @@ export function K3RelaySettings({
   return (
     <K3RelaySettingsView
       account={
-        <K3RelayAccountSettings
+        <Account
           hostId={state.hostId}
           connectedDevices={state.connectedDevices}
           environmentId={environmentId}

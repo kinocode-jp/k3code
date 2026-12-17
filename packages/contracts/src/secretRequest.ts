@@ -18,7 +18,9 @@ export function secretRequestPageUrl(value: string): URL | null {
 export const SecretRequestAnswerInput = Schema.Struct({
   threadId: ThreadId,
   turnItemId: TurnItemId,
+  keepFile: Schema.optionalKey(Schema.Boolean),
   answer: Schema.Union([
+    Schema.Struct({ type: Schema.Literal("deleteFile") }),
     Schema.Struct({ type: Schema.Literal("save"), secret: TrimmedNonEmptyString }),
     /** A request with `fields`: one value per field name. */
     Schema.Struct({

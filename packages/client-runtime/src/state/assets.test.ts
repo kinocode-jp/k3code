@@ -230,7 +230,7 @@ describe("asset URL requests", () => {
 describe("assets through a K3 relay", () => {
   const relayed = EnvironmentId.make("asset-relayed");
 
-  it.effect("are fetched over the channel and shown from a local copy", () =>
+  it.effect.each(["stream", "mobile"])("リレーから画像の全バイトを取得する (%s)", (platform) =>
     Effect.gen(function* () {
       const fetched: Array<string> = [];
       const kept = new Map<string, Uint8Array>();
@@ -247,9 +247,13 @@ describe("assets through a K3 relay", () => {
         transport: {
           fetch: async (input) => {
             fetched.push(String(input));
-            return new Response(new Uint8Array([1, 2, 3]), {
+            const response = new Response(new Uint8Array([1, 2, 3]), {
               headers: { "content-type": "image/png" },
             });
+            if (platform === "mobile") {
+              Object.defineProperty(response, "body", { value: undefined });
+            }
+            return response;
           },
           webSocketConstructor: () => {
             throw new Error("unused");

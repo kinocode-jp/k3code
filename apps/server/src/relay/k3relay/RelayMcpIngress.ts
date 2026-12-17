@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Effect's Crypto has no sync SHA-256.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- 同期処理でSHA-256を計算する。
 import * as NodeCrypto from "node:crypto";
 
 import * as Effect from "effect/Effect";
@@ -212,11 +212,8 @@ type RouterEffect = Effect.Effect<
 >;
 
 const routerEffect = (router: HttpRouter.HttpRouter): RouterEffect =>
-  Effect.mapError(
-    // @effect-diagnostics-next-line anyUnknownInErrorContext:off -- the router's own signature.
-    router.asHttpEffect(),
-    (error) => error as HttpServerError.HttpServerError,
-  );
+  // oxlint-disable-next-line effecttsgo/any-unknown-in-error-context -- HTTPルーターが受け付けるエラー型をそのまま渡す。
+  Effect.mapError(router.asHttpEffect(), (error) => error as HttpServerError.HttpServerError);
 
 const INVALID_REQUEST_BODY = new TextEncoder().encode('{"error":"invalid_request"}');
 

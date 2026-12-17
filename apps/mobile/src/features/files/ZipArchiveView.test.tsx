@@ -10,7 +10,8 @@ const files = vi.hoisted(() => new Map<string, Uint8Array>());
 const navigation = vi.hoisted(() => ({ remove: null as (() => void) | null }));
 const server = vi.hoisted(() => ({
   capabilities: { repositoryIdentity: false } as ServerConfig["environment"]["capabilities"],
-  refresh: vi.fn(async () => "file:///first.zip"),
+  url: "file:///first.zip",
+  refresh: vi.fn(async (): Promise<string> => server.url),
 }));
 
 vi.mock("../../state/entities", () => ({
@@ -18,7 +19,7 @@ vi.mock("../../state/entities", () => ({
 }));
 vi.mock("../../state/assets", () => ({
   useRefreshAssetUrl: () => server.refresh,
-  useFreshAssetUrl: () => AsyncResult.success({ url: "file:///first.zip", authorizedAt: 0 }),
+  useFreshAssetUrl: () => AsyncResult.success({ url: server.url, authorizedAt: 0 }),
 }));
 
 vi.mock("react-native", () => {
@@ -164,6 +165,7 @@ function setup() {
   files.clear();
   navigation.remove = null;
   server.capabilities = { repositoryIdentity: false };
+  server.url = "file:///first.zip";
   server.refresh.mockClear();
   appAtomRegistry.set(composerDraftsAtom, {});
   files.set(
@@ -211,19 +213,22 @@ function setup() {
   };
 }
 
-it("opens an oversized ZIP chat attachment after the user confirms", async () => {
+it.each(["relay", "direct"])("大きなチャット添付ZIPを確認後に開く (%s)", async (route) => {
   const screen = setup();
+  if (route === "direct") server.url = "https://host.test/api/assets/token/first.zip";
   server.capabilities = {
     repositoryIdentity: false,
     attachmentUploads: true,
     fileAttachments: { maxUploadBytes: 1024 },
   };
   const { fetch } = await import("expo/fetch");
-  vi.mocked(fetch, { partial: true }).mockImplementation(async () => ({
-    ok: true,
-    headers: new Headers(),
-    body: new Response(Uint8Array.from(files.get("file:///first.zip")!)).body,
-  }));
+  vi.mocked(fetch, { partial: true })
+    .mockReset()
+    .mockImplementation(async () => ({
+      ok: true,
+      headers: new Headers(),
+      body: new Response(Uint8Array.from(files.get("file:///first.zip")!)).body,
+    }));
   await act(async () =>
     screen.root.render(
       <AttachmentFileScreen
@@ -259,6 +264,8 @@ it("opens an oversized ZIP chat attachment after the user confirms", async () =>
   await screen.settle(() =>
     expect(screen.container.querySelector("pre")?.textContent).toBe("First archive contents"),
   );
+  expect(fetch).toHaveBeenCalledTimes(route === "relay" ? 0 : 1);
+  expect(server.refresh).toHaveBeenCalledTimes(route === "relay" ? 0 : 1);
   const add = Array.from(screen.container.querySelectorAll("button")).find(
     (button) => button.textContent === "Add to chat",
   );

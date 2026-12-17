@@ -23,16 +23,23 @@ export type SecretRequestItem = Extract<
 export const secretRequestPrivacyNote = (
   item: Pick<SecretRequestItem, "delivery" | "fields">,
   resolve: M = mFallback,
+  keepFile = false,
 ) =>
   item.delivery !== "file"
     ? resolve(msg("Stored securely, never shown to the agent"))
-    : item.fields === undefined
+    : keepFile
       ? resolve(
-          msg("Kept out of chat, in a private file this agent's commands can read for 24 hours"),
+          msg(
+            "Kept out of chat. This agent’s commands can read the private files until you delete them.",
+          ),
         )
-      : resolve(
-          msg("Kept out of chat, in private files this agent's commands can read for 24 hours"),
-        );
+      : item.fields === undefined
+        ? resolve(
+            msg("Kept out of chat, in a private file this agent's commands can read for 24 hours"),
+          )
+        : resolve(
+            msg("Kept out of chat, in private files this agent's commands can read for 24 hours"),
+          );
 const SECRET_REQUEST_DEFAULT_PLACEHOLDER = msg("Paste the secret");
 
 export interface SecretRequestInput {
@@ -175,7 +182,7 @@ const PENDING_DISPLAY: SecretRequestDisplay = { kind: "pending" };
  * thread (a fork) can only be answered where it was asked.
  */
 export function secretRequestDisplay(
-  item: Pick<SecretRequestItem, "secretStatus">,
+  item: Pick<SecretRequestItem, "secretStatus" | "fileRetention">,
   visibility: "local" | "inherited" | "synthetic",
   resolve: M = mFallback,
 ): SecretRequestDisplay {
@@ -191,7 +198,12 @@ export function secretRequestDisplay(
       return {
         kind: "answered",
         outcome: "saved",
-        label: resolve(msg("Saved securely and kept private")),
+        label:
+          item.fileRetention === "persistent"
+            ? resolve(msg("Saved until deleted"))
+            : item.fileRetention === "deleted"
+              ? resolve(msg("Saved files deleted"))
+              : resolve(msg("Saved securely and kept private")),
       };
     case "declined":
       return { kind: "answered", outcome: "declined", label: resolve(msg("Declined")) };
@@ -299,8 +311,13 @@ export type SecretRequestReply =
 export function secretRequestAnswerInput(
   item: Pick<SecretRequestItem, "id" | "threadId" | "label" | "placeholder" | "fields">,
   answer: SecretRequestReply,
+  keepFile = false,
 ): SecretRequestAnswerInput | null {
-  const base = { threadId: item.threadId, turnItemId: item.id };
+  const base = {
+    threadId: item.threadId,
+    turnItemId: item.id,
+    ...(keepFile && answer.type !== "decline" ? { keepFile: true } : {}),
+  };
   if (answer.type === "decline") return { ...base, answer: { type: "decline" } };
   if (answer.type === "reference") {
     const reference =

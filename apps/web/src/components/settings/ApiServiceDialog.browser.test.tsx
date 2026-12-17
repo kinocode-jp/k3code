@@ -1,22 +1,10 @@
-import { EnvironmentId } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 
 import { fakeTimers, render } from "../../../test/render";
-import {
-  useEnvironmentSettings,
-  usePersistEnvironmentProviderInstanceMutation,
-} from "../../hooks/useSettings";
-import { readLocalApi } from "../../localApi";
-import { readEnvironmentScope } from "../../state/session";
-import { ApiServiceDialog } from "./ApiServiceDialog";
-
-vi.mock("../../hooks/useSettings", { spy: true });
-vi.mock("../../localApi", { spy: true });
-vi.mock("../../state/session", { spy: true });
-
-// Each test's stubbed globals and spy mocks outlive it otherwise; `using` scopes them to it.
+import { ensureLocalApi } from "../../localApi";
+import { ApiServiceDialogView } from "./ApiServiceDialog";
 function stubsAndMocks() {
   return {
     [Symbol.dispose]: () => {
@@ -37,13 +25,12 @@ describe("API サービスの追加画面", () => {
   it("送り先を見せたうえで、キーを秘密の値として登録する", async () => {
     using _cleanup = stubsAndMocks();
     const persist = vi.fn().mockResolvedValue({ _tag: "Success" });
-    vi.mocked(usePersistEnvironmentProviderInstanceMutation).mockReturnValue(persist);
-    vi.mocked(useEnvironmentSettings).mockReturnValue({ providerInstances: {} } as never);
-    vi.mocked(readEnvironmentScope).mockReturnValue(true);
     const onClose = vi.fn();
     await using screen = await render(
-      <ApiServiceDialog
-        environmentId={EnvironmentId.make("local")}
+      <ApiServiceDialogView
+        persist={persist}
+        canManage={() => true}
+        instances={{}}
         environmentLabel="このパソコン"
         onClose={onClose}
       />,
@@ -74,12 +61,7 @@ describe("API サービスの追加画面", () => {
     using _cleanup = stubsAndMocks();
     const persist = vi.fn().mockResolvedValue({ _tag: "Success" });
     const openExternal = vi.fn().mockResolvedValue(undefined);
-    vi.mocked(usePersistEnvironmentProviderInstanceMutation).mockReturnValue(persist);
-    vi.mocked(useEnvironmentSettings).mockReturnValue({ providerInstances: {} } as never);
-    vi.mocked(readEnvironmentScope).mockReturnValue(true);
-    vi.mocked(readLocalApi).mockReturnValue({
-      shell: { openExternal },
-    } as never);
+    vi.spyOn(ensureLocalApi().shell, "openExternal").mockImplementation(openExternal);
 
     let capturedChallenge = "";
     let capturedVerifier = "";
@@ -116,8 +98,10 @@ describe("API サービスの追加画面", () => {
 
     const onClose = vi.fn();
     await using screen = await render(
-      <ApiServiceDialog
-        environmentId={EnvironmentId.make("local")}
+      <ApiServiceDialogView
+        persist={persist}
+        canManage={() => true}
+        instances={{}}
         environmentLabel="このパソコン"
         onClose={onClose}
       />,
@@ -152,12 +136,7 @@ describe("API サービスの追加画面", () => {
       .fn()
       .mockResolvedValue({ _tag: "Failure", cause: Cause.fail(new Error("save failed")) });
     const openExternal = vi.fn().mockResolvedValue(undefined);
-    vi.mocked(usePersistEnvironmentProviderInstanceMutation).mockReturnValue(persist);
-    vi.mocked(useEnvironmentSettings).mockReturnValue({ providerInstances: {} } as never);
-    vi.mocked(readEnvironmentScope).mockReturnValue(true);
-    vi.mocked(readLocalApi).mockReturnValue({
-      shell: { openExternal },
-    } as never);
+    vi.spyOn(ensureLocalApi().shell, "openExternal").mockImplementation(openExternal);
 
     vi.stubGlobal(
       "fetch",
@@ -182,8 +161,10 @@ describe("API サービスの追加画面", () => {
 
     const onClose = vi.fn();
     await using screen = await render(
-      <ApiServiceDialog
-        environmentId={EnvironmentId.make("local")}
+      <ApiServiceDialogView
+        persist={persist}
+        canManage={() => true}
+        instances={{}}
         environmentLabel="このパソコン"
         onClose={onClose}
       />,
@@ -200,12 +181,7 @@ describe("API サービスの追加画面", () => {
     using _cleanup = stubsAndMocks();
     const persist = vi.fn().mockResolvedValue({ _tag: "Success" });
     const openExternal = vi.fn().mockResolvedValue(undefined);
-    vi.mocked(usePersistEnvironmentProviderInstanceMutation).mockReturnValue(persist);
-    vi.mocked(useEnvironmentSettings).mockReturnValue({ providerInstances: {} } as never);
-    vi.mocked(readEnvironmentScope).mockReturnValue(true);
-    vi.mocked(readLocalApi).mockReturnValue({
-      shell: { openExternal },
-    } as never);
+    vi.spyOn(ensureLocalApi().shell, "openExternal").mockImplementation(openExternal);
 
     vi.stubGlobal(
       "fetch",
@@ -223,8 +199,10 @@ describe("API サービスの追加画面", () => {
     );
 
     await using screen = await render(
-      <ApiServiceDialog
-        environmentId={EnvironmentId.make("local")}
+      <ApiServiceDialogView
+        persist={persist}
+        canManage={() => true}
+        instances={{}}
         environmentLabel="このパソコン"
         onClose={vi.fn()}
       />,
@@ -242,12 +220,8 @@ describe("API サービスの追加画面", () => {
   it("別オリジンの verification_url は開かずにエラーにする", async () => {
     using _cleanup = stubsAndMocks();
     const openExternal = vi.fn().mockResolvedValue(undefined);
-    vi.mocked(usePersistEnvironmentProviderInstanceMutation).mockReturnValue(vi.fn());
-    vi.mocked(useEnvironmentSettings).mockReturnValue({ providerInstances: {} } as never);
-    vi.mocked(readEnvironmentScope).mockReturnValue(true);
-    vi.mocked(readLocalApi).mockReturnValue({
-      shell: { openExternal },
-    } as never);
+    const persist = vi.fn();
+    vi.spyOn(ensureLocalApi().shell, "openExternal").mockImplementation(openExternal);
 
     vi.stubGlobal(
       "fetch",
@@ -265,8 +239,10 @@ describe("API サービスの追加画面", () => {
     );
 
     await using screen = await render(
-      <ApiServiceDialog
-        environmentId={EnvironmentId.make("local")}
+      <ApiServiceDialogView
+        persist={persist}
+        canManage={() => true}
+        instances={{}}
         environmentLabel="このパソコン"
         onClose={vi.fn()}
       />,
@@ -285,12 +261,7 @@ describe("API サービスの追加画面", () => {
     using _cleanup = stubsAndMocks();
     const persist = vi.fn().mockResolvedValue({ _tag: "Success" });
     const openExternal = vi.fn().mockResolvedValue(undefined);
-    vi.mocked(usePersistEnvironmentProviderInstanceMutation).mockReturnValue(persist);
-    vi.mocked(useEnvironmentSettings).mockReturnValue({ providerInstances: {} } as never);
-    vi.mocked(readEnvironmentScope).mockReturnValue(true);
-    vi.mocked(readLocalApi).mockReturnValue({
-      shell: { openExternal },
-    } as never);
+    vi.spyOn(ensureLocalApi().shell, "openExternal").mockImplementation(openExternal);
 
     let resolvePoll: ((res: Response) => void) | undefined;
     const pollStarted = new Promise<void>((resolve) => {
@@ -319,8 +290,10 @@ describe("API サービスの追加画面", () => {
 
     const onClose = vi.fn();
     await using screen = await render(
-      <ApiServiceDialog
-        environmentId={EnvironmentId.make("local")}
+      <ApiServiceDialogView
+        persist={persist}
+        canManage={() => true}
+        instances={{}}
         environmentLabel="このパソコン"
         onClose={onClose}
       />,
@@ -351,12 +324,8 @@ describe("API サービスの追加画面", () => {
   it("userinfo を含む verification_url は開かずにエラーにする", async () => {
     using _cleanup = stubsAndMocks();
     const openExternal = vi.fn().mockResolvedValue(undefined);
-    vi.mocked(usePersistEnvironmentProviderInstanceMutation).mockReturnValue(vi.fn());
-    vi.mocked(useEnvironmentSettings).mockReturnValue({ providerInstances: {} } as never);
-    vi.mocked(readEnvironmentScope).mockReturnValue(true);
-    vi.mocked(readLocalApi).mockReturnValue({
-      shell: { openExternal },
-    } as never);
+    const persist = vi.fn();
+    vi.spyOn(ensureLocalApi().shell, "openExternal").mockImplementation(openExternal);
 
     vi.stubGlobal(
       "fetch",
@@ -374,8 +343,10 @@ describe("API サービスの追加画面", () => {
     );
 
     await using screen = await render(
-      <ApiServiceDialog
-        environmentId={EnvironmentId.make("local")}
+      <ApiServiceDialogView
+        persist={persist}
+        canManage={() => true}
+        instances={{}}
         environmentLabel="このパソコン"
         onClose={vi.fn()}
       />,
@@ -392,12 +363,8 @@ describe("API サービスの追加画面", () => {
 
   it("セッション期限切れ(404)時はエラー表示へ遷移する", async () => {
     using _cleanup = stubsAndMocks();
-    vi.mocked(usePersistEnvironmentProviderInstanceMutation).mockReturnValue(vi.fn());
-    vi.mocked(useEnvironmentSettings).mockReturnValue({ providerInstances: {} } as never);
-    vi.mocked(readEnvironmentScope).mockReturnValue(true);
-    vi.mocked(readLocalApi).mockReturnValue({
-      shell: { openExternal: vi.fn().mockResolvedValue(undefined) },
-    } as never);
+    const persist = vi.fn();
+    vi.spyOn(ensureLocalApi().shell, "openExternal").mockResolvedValue(undefined);
 
     vi.stubGlobal(
       "fetch",
@@ -420,8 +387,10 @@ describe("API サービスの追加画面", () => {
     );
 
     await using screen = await render(
-      <ApiServiceDialog
-        environmentId={EnvironmentId.make("local")}
+      <ApiServiceDialogView
+        persist={persist}
+        canManage={() => true}
+        instances={{}}
         environmentLabel="このパソコン"
         onClose={vi.fn()}
       />,

@@ -371,18 +371,7 @@ function K3RelayAccountSettingsView({
   );
 }
 
-export function K3RelayAccountSettings({
-  hostId,
-  connectedDevices,
-  environmentId,
-  canWrite,
-  localHost,
-  online,
-  official,
-  welcome = false,
-  requestSignIn,
-  onConsumed,
-}: {
+interface K3RelayAccountSettingsProps {
   readonly hostId: string | null;
   readonly connectedDevices: number;
   readonly environmentId: EnvironmentId;
@@ -393,10 +382,39 @@ export function K3RelayAccountSettings({
   readonly welcome?: boolean;
   readonly requestSignIn: boolean;
   readonly onConsumed: () => void;
+}
+
+export function K3RelayAccountSettings(props: K3RelayAccountSettingsProps) {
+  return (
+    <K3RelayAccountPanel
+      {...props}
+      session={useK3RelayAccountState(props.environmentId)}
+      account={useK3RelayAccountActions(props.environmentId)}
+      canSetUpApi={useEnvironmentScope(props.environmentId, AuthProvidersManageScope)}
+    />
+  );
+}
+
+export function K3RelayAccountPanel({
+  hostId,
+  connectedDevices,
+  environmentId,
+  canWrite,
+  localHost,
+  online,
+  official,
+  welcome = false,
+  requestSignIn,
+  onConsumed,
+  session: { state, error },
+  account,
+  canSetUpApi,
+}: K3RelayAccountSettingsProps & {
+  readonly session: ReturnType<typeof useK3RelayAccountState>;
+  readonly account: ReturnType<typeof useK3RelayAccountActions>;
+  readonly canSetUpApi: boolean;
 }) {
   const gt = useGT();
-  const { state, error } = useK3RelayAccountState(environmentId);
-  const account = useK3RelayAccountActions(environmentId);
   const [busy, setBusy] = useState(false);
   const [loginError, setLoginError] = useState<string | null>(null);
   const [browserUrl, setBrowserUrl] = useState<string | null>(null);
@@ -419,7 +437,6 @@ export function K3RelayAccountSettings({
         })
         .finally(() => setBusy(false));
     };
-  const canSetUpApi = useEnvironmentScope(environmentId, AuthProvidersManageScope);
   const [setup, setSetup] = useState(false);
   const signIn = async (
     provider: K3RelayAccountProvider,

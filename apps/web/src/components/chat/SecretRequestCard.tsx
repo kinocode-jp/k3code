@@ -19,6 +19,7 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import {
+  AuthOrchestrationOperateScope,
   AuthProvidersManageScope,
   type EnvironmentId,
   type OrchestrationV2ProjectedTurnItem,
@@ -40,6 +41,7 @@ import {
 import { useId, useRef, useState, type FormEvent } from "react";
 import { flushSync } from "react-dom";
 
+import { Checkbox } from "../ui/checkbox";
 import { serverEnvironment } from "../../state/server";
 import { useEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -72,6 +74,9 @@ export function SecretRequestCard(props: {
         label={
           <>
             {item.label} · {display.label}
+            {props.visibility === "local" && item.fileRetention === "persistent" ? (
+              <DeleteSavedFiles environmentId={props.environmentId} item={item} />
+            ) : null}
           </>
         }
       />
@@ -119,6 +124,60 @@ function useSecretRequestSources(environmentId: EnvironmentId) {
     : NO_SOURCES;
 }
 
+function DeleteSavedFiles({
+  environmentId,
+  item,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly item: SecretRequestItem;
+}) {
+  const gt = useGT();
+  const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const answer = useAtomCommand(serverEnvironment.answerSecretRequest, {
+    label: "delete saved files",
+    reportFailure: false,
+    reportDefect: false,
+  });
+  if (!canOperate) return null;
+  const remove = async () => {
+    setBusy(true);
+    const result = await answer({
+      environmentId,
+      input: { threadId: item.threadId, turnItemId: item.id, answer: { type: "deleteFile" } },
+    });
+    setBusy(false);
+    setFailed(result._tag === "Failure");
+  };
+  return (
+    <span className="ms-2 inline-flex flex-wrap items-center gap-1">
+      {failed ? (
+        <span role="alert" className="text-destructive">{gt`Could not delete saved files`}</span>
+      ) : null}
+      {confirming ? (
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost-muted"
+          disabled={busy}
+          onClick={() => setConfirming(false)}
+        >{gt`Cancel`}</Button>
+      ) : null}
+      <Button
+        type="button"
+        size="sm"
+        variant={confirming ? "destructive" : "ghost-muted"}
+        disabled={busy}
+        onClick={() => (confirming ? void remove() : setConfirming(true))}
+      >
+        {confirming ? gt`Delete` : gt`Delete saved files`}
+      </Button>
+    </span>
+  );
+}
+
 function PendingSecretRequestForm(props: {
   readonly environmentId: EnvironmentId;
   readonly item: SecretRequestItem;
@@ -138,6 +197,10 @@ function PendingSecretRequestForm(props: {
   // A reference answers one value, so a card with fields is always typed.
   const configuredSources = useSecretRequestSources(props.environmentId);
   const sources = multiple ? NO_SOURCES : configuredSources;
+  const config = useAtomValue(serverEnvironment.configValueAtom(props.environmentId));
+  const canKeep = item.delivery === "file" && config?.persistentSecretFiles === true;
+  const [keep, setKeep] = useState(false);
+  const keepFile = canKeep && keep;
   const [sourceId, setSourceId] = useState<SecretProviderId | null>(null);
   const source = sources.find((candidate) => candidate.id === sourceId) ?? null;
   const [values, setValues] = useState<Readonly<Record<string, string>>>({});
@@ -155,7 +218,7 @@ function PendingSecretRequestForm(props: {
       : reference.trim().length > 0;
 
   const send = async (reply: SecretRequestReply) => {
-    const input = secretRequestAnswerInput(item, reply);
+    const input = secretRequestAnswerInput(item, reply, keepFile);
     if (input === null || inFlight.current) return;
     inFlight.current = true;
     setSubmitting(true);
@@ -222,7 +285,7 @@ function PendingSecretRequestForm(props: {
       // leaves it alone so the reason can still be copied.
       onClick={(event) => {
         if (!(event.target instanceof Element)) return;
-        if (event.target.closest("input, button, a")) return;
+        if (event.target.closest("input, button, a, label, [role=checkbox]")) return;
         if (window.getSelection()?.isCollapsed === false) return;
         const empty = inputs.findIndex((input) => !secretRequestValue(values, input.key).trim());
         document.getElementById(inputId(Math.max(empty, 0)))?.focus();
@@ -247,7 +310,7 @@ function PendingSecretRequestForm(props: {
           className="ms-auto flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground"
         >
           <ShieldCheckIcon className="size-3.5 shrink-0" aria-hidden />
-          {secretRequestPrivacyNote(item, messages)}
+          {secretRequestPrivacyNote(item, messages, keepFile)}
         </p>
       </div>
       <div className="flex min-w-0 flex-col gap-2.5 rounded-lg border border-border bg-background px-2.5 pt-2 pb-2.5">
@@ -302,6 +365,12 @@ function PendingSecretRequestForm(props: {
               )}
             </div>
           )}
+          {canKeep ? (
+            <label className="inline-flex cursor-pointer items-center gap-2 px-1 text-sm">
+              <Checkbox checked={keepFile} disabled={submitting} onCheckedChange={setKeep} />
+              <T>Keep until deleted</T>
+            </label>
+          ) : null}
           {/* One group, so a narrow pane wraps both buttons together. */}
           <div className="ms-auto flex max-w-full flex-wrap items-center justify-end gap-1">
             <Button type="submit" disabled={submitting || !canSave}>

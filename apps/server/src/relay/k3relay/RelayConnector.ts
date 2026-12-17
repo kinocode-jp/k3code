@@ -1883,10 +1883,12 @@ const make = Effect.gen(function* () {
     switch (method) {
       case "GET":
         return jsonResponse(200, yield* notifier.status(deviceId));
-      case "DELETE":
-        yield* notifier.unregister(deviceId);
-        yield* publish;
+      case "DELETE": {
+        const result = yield* Effect.result(notifier.unregister(deviceId));
+        if (result._tag === "Failure" || result.success) yield* publish;
+        if (result._tag === "Failure") return jsonResponse(500, { error: result.failure.reason });
         return jsonResponse(200, yield* notifier.status(deviceId));
+      }
       default:
         return jsonResponse(405, { error: "method-not-allowed" });
     }
@@ -2533,7 +2535,13 @@ const make = Effect.gen(function* () {
     );
     yield* grantOutbox.drop(deviceId);
     yield* forgetRelayHandlesOf(deviceId);
-    yield* notifier.unregister(deviceId);
+    yield* notifier
+      .unregister(deviceId)
+      .pipe(
+        Effect.catch((error) =>
+          Effect.logWarning("失効端末の通知設定を保存できませんでした", error),
+        ),
+      );
     yield* sendRevocation(keys.hostId, revocation);
     yield* auth.revokeRelayDevice(deviceId).pipe(Effect.mapError(() => relayError("internal")));
     // Closing a session removes it from the map, so take the list first.

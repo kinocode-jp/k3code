@@ -19,8 +19,7 @@ import * as TestClock from "effect/testing/TestClock";
 
 import * as Scheduler from "../scheduling/Scheduler.ts";
 import * as ServerSettings from "../serverSettings.ts";
-import * as Orchestrator from "./Orchestrator.ts";
-import * as ProjectionStore from "./ProjectionStore.ts";
+import type * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderFallbackWorker from "./ProviderFallbackWorker.ts";
 import {
   MAX_PROVIDER_FALLBACK_AGE_MS,
@@ -29,7 +28,6 @@ import {
   selectProviderFallbackTarget,
   type ProviderFallbackPreferences,
 } from "./ProviderFallbackWorker.ts";
-import * as ThreadManagement from "./ThreadManagementService.ts";
 
 const claudeSelection: ModelSelection = {
   instanceId: ProviderInstanceId.make("claudeAgent"),
@@ -230,30 +228,30 @@ it.effect("dispatches fallback on failed run events and skips idle sweeps", () =
     const dispatched = yield* Queue.unbounded<string>();
     const events = yield* Queue.unbounded<OrchestrationV2DomainEvent>();
     let candidateReady = false;
-    const layer = ProviderFallbackWorker.layer.pipe(
-      Layer.provide(
-        Layer.mergeAll(
-          Scheduler.layer,
-          Layer.mock(ProjectionStore.ProjectionStoreV2)({
+    const layer = Layer.effectDiscard(
+      Effect.gen(function* () {
+        const sweep = yield* ProviderFallbackWorker.makeSweep({
+          projections: {
             getProviderFallbackCandidates: () =>
               Clock.currentTimeMillis.pipe(
                 Effect.flatMap((t) => Queue.offer(queries, t - nowMs)),
                 Effect.map(() => (candidateReady ? [failedCandidate()] : [])),
               ),
-          }),
-          Layer.mock(ThreadManagement.ThreadManagementService)({
+          },
+          threads: {
             dispatch: (command) =>
               Queue.offer(dispatched, command.commandId).pipe(Effect.as({} as never)),
-          }),
-          Layer.mock(Orchestrator.OrchestratorV2)({
+          },
+          orchestrator: {
             streamDomainEvents: Stream.fromQueue(events),
-          }),
-          Layer.mock(ServerSettings.ServerSettingsService)({
-            getSettings: Effect.succeed(basePreferences() as never),
-            streamChanges: Stream.never,
-          }),
-        ),
-      ),
+          },
+        });
+        const scheduler = yield* Scheduler.Scheduler;
+        yield* scheduler.register("provider-fallback", sweep());
+      }),
+    ).pipe(
+      Layer.provide(Scheduler.layer),
+      Layer.provide(ServerSettings.layerTest(basePreferences())),
     );
     yield* Effect.gen(function* () {
       assert.equal(yield* Queue.take(queries), 0);
@@ -275,14 +273,13 @@ it.effect(
       const dispatched = yield* Queue.unbounded<string>();
       const events = yield* Queue.unbounded<OrchestrationV2DomainEvent>();
       let dispatchCount = 0;
-      const layer = ProviderFallbackWorker.layer.pipe(
-        Layer.provide(
-          Layer.mergeAll(
-            Scheduler.layer,
-            Layer.mock(ProjectionStore.ProjectionStoreV2)({
+      const layer = Layer.effectDiscard(
+        Effect.gen(function* () {
+          const sweep = yield* ProviderFallbackWorker.makeSweep({
+            projections: {
               getProviderFallbackCandidates: () => Effect.succeed([failedCandidate()]),
-            }),
-            Layer.mock(ThreadManagement.ThreadManagementService)({
+            },
+            threads: {
               dispatch: (command) => {
                 dispatchCount += 1;
                 if (dispatchCount === 1) {
@@ -290,16 +287,17 @@ it.effect(
                 }
                 return Queue.offer(dispatched, command.commandId).pipe(Effect.as({} as never));
               },
-            }),
-            Layer.mock(Orchestrator.OrchestratorV2)({
+            },
+            orchestrator: {
               streamDomainEvents: Stream.fromQueue(events),
-            }),
-            Layer.mock(ServerSettings.ServerSettingsService)({
-              getSettings: Effect.succeed(basePreferences() as never),
-              streamChanges: Stream.never,
-            }),
-          ),
-        ),
+            },
+          });
+          const scheduler = yield* Scheduler.Scheduler;
+          yield* scheduler.register("provider-fallback", sweep());
+        }),
+      ).pipe(
+        Layer.provide(Scheduler.layer),
+        Layer.provide(ServerSettings.layerTest(basePreferences())),
       );
       yield* Effect.gen(function* () {
         yield* TestClock.adjust("20 seconds");

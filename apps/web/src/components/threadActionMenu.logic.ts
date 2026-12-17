@@ -338,13 +338,19 @@ export function joinMenuGroups<T extends string>(
     );
 }
 
-/** A submenu, or its only entry shown directly so a single choice needs no extra step. */
-function submenuOrSingle(
-  item: ContextMenuItem<ThreadActionMenuId>,
-  children: ReadonlyArray<ContextMenuItem<ThreadActionMenuId>>,
+function flatThreadActions(
+  items: ReadonlyArray<ContextMenuItem<ThreadActionMenuId>>,
 ): ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> {
-  if (children.length <= 1) return children;
-  return [{ ...item, children }];
+  return items.flatMap((item) =>
+    item.children?.length
+      ? item.children.map((child, index) => ({
+          ...child,
+          label: `${item.label} · ${child.label}`,
+          ...(item.disabled ? { disabled: true } : {}),
+          ...(index === 0 && item.separatorBefore ? { separatorBefore: true } : {}),
+        }))
+      : [item],
+  );
 }
 
 /** Without the operate scope, disable what needs it. A submenu is disabled when all its entries are. */
@@ -498,13 +504,7 @@ export function buildSidebarThreadMenuItems(
             },
           ]
         : []),
-      ...submenuOrSingle(
-        {
-          id: "organize",
-          label: resolve(msg({ context: "submenu, organize the thread" })`Organize`),
-        },
-        organize,
-      ),
+      ...organize,
     ],
     [
       ...(state.canOpenInSplit
@@ -529,13 +529,7 @@ export function buildSidebarThreadMenuItems(
             },
           ]
         : []),
-      ...submenuOrSingle(
-        {
-          id: "hand-off-menu",
-          label: resolve(msg({ context: "submenu, move or share the thread" })`Hand off`),
-        },
-        handOff,
-      ),
+      ...handOff,
       {
         id: "copy",
         label: resolve(msg({ context: "submenu of things to copy" })`Copy`),
@@ -558,7 +552,9 @@ export function buildSidebarThreadMenuItems(
     ],
   ]);
   const items = withShortcutDetails(groupedItems, state.shortcutLabel);
-  return state.canOperate ? items : lockForReadOnly(items, state.canTriage === true);
+  return flatThreadActions(
+    state.canOperate ? items : lockForReadOnly(items, state.canTriage === true),
+  );
 }
 
 export function buildThreadActionMenuItems(
@@ -755,5 +751,7 @@ export function buildThreadActionMenuItems(
     },
   ];
   const items = withShortcutDetails(menuItems, state.shortcutLabel);
-  return state.canOperate ? items : lockForReadOnly(items, state.canTriage === true);
+  return flatThreadActions(
+    state.canOperate ? items : lockForReadOnly(items, state.canTriage === true),
+  );
 }

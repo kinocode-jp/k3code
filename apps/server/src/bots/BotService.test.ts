@@ -1,5 +1,4 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
-import * as Scheduler from "../scheduling/Scheduler.ts";
 import { assert, it } from "@effect/vitest";
 import { BotError, BotId, ProjectId, ThreadId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
@@ -9,10 +8,6 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import * as Migrations from "../persistence/Migrations.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
-import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
-import { ProjectService } from "../project/ProjectService.ts";
-import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
-import { BotMemory } from "./BotMemory.ts";
 import * as BotService from "./BotService.ts";
 
 const projectId = ProjectId.make("project:test");
@@ -27,69 +22,77 @@ interface TagChange {
 
 type Shells = ReadonlyMap<string, { readonly title: string; readonly deleted?: boolean }>;
 
-/** A thread-management stand-in: it answers shells and records the tag commands it is sent. */
+type Dependencies = Parameters<typeof BotService.make>[0];
 const threadManagement = (
   shells: Shells,
   changes: Ref.Ref<ReadonlyArray<TagChange>>,
   failTag: boolean,
-) =>
-  Layer.mock(ThreadManagementService.ThreadManagementService)({
-    getThreadShell: (threadId: ThreadId) => {
-      const shell = shells.get(String(threadId));
-      return Effect.succeed(
-        shell === undefined
-          ? null
-          : ({
-              id: threadId,
-              projectId,
-              title: shell.title,
-              modelSelection,
-              runtimeMode: "ask",
-              interactionMode: "default",
-              deletedAt: shell.deleted === true ? "2026-12-01T00:00:00.000Z" : null,
-            } as never),
-      );
-    },
-    dispatch: (command: { readonly type: string }) => {
-      if (command.type !== "thread.tag.set") {
-        return Effect.succeed({ sequence: 1 } as never);
-      }
-      if (failTag) return Effect.fail(new Error("tag failed") as never);
-      const { threadId, tag, tagged } = command as unknown as TagChange;
-      return Ref.update(changes, (rows) => [...rows, { threadId, tag, tagged }]).pipe(
-        Effect.as({ sequence: 1 } as never),
-      );
-    },
-  });
+): Dependencies["threads"] => ({
+  getThreadShell: (threadId: ThreadId) => {
+    const shell = shells.get(String(threadId));
+    return Effect.succeed(
+      shell === undefined
+        ? null
+        : ({
+            id: threadId,
+            projectId,
+            title: shell.title,
+            modelSelection,
+            runtimeMode: "ask",
+            interactionMode: "default",
+            deletedAt: shell.deleted === true ? "2026-12-01T00:00:00.000Z" : null,
+          } as never),
+    );
+  },
+  dispatch: (command: { readonly type: string }) => {
+    if (command.type !== "thread.tag.set") {
+      return Effect.succeed({ sequence: 1 } as never);
+    }
+    if (failTag) return Effect.fail(new Error("tag failed") as never);
+    const { threadId, tag, tagged } = command as unknown as TagChange;
+    return Ref.update(changes, (rows) => [...rows, { threadId, tag, tagged }]).pipe(
+      Effect.as({ sequence: 1 } as never),
+    );
+  },
+});
 
 /** Look around tasks the service was asked to delete. */
 const deletedTaskIds: string[] = [];
-const scheduledTasks = Layer.mock(ScheduledTaskService.ScheduledTaskService)({
+const scheduledTasks: Dependencies["scheduledTasks"] = {
   delete: (input: { readonly id: string }) =>
     Effect.sync(() => {
       deletedTaskIds.push(String(input.id));
       return { id: input.id } as never;
     }),
-});
+};
 
-const botLayer = (shells: Shells, changes: Ref.Ref<ReadonlyArray<TagChange>>, failTag = false) =>
-  BotService.layer.pipe(
-    Layer.provide(
-      Layer.mergeAll(
-        threadManagement(shells, changes, failTag),
-        scheduledTasks,
-        Scheduler.layer,
-        NodeCrypto.layer,
-        Layer.mock(BotMemory)({ homeDir: () => "/state/bots/x", writeHome: () => Effect.void }),
-        Layer.mock(ProjectService)({ getById: () => Effect.succeedNone }),
-      ),
-    ),
-  );
+const botLayer = (
+  threads: Dependencies["threads"],
+  memory: Partial<Dependencies["memory"]> = {},
+  projects: Partial<Dependencies["projects"]> = {},
+) =>
+  Layer.effect(
+    BotService.BotService,
+    BotService.make({
+      threads,
+      scheduledTasks,
+      memory: {
+        homeDir: (id) => `/state/bots/${id}`,
+        writeHome: () => Effect.void,
+        claimHome: () => Effect.void,
+        removeHome: () => Effect.void,
+        ...memory,
+      },
+      projects: {
+        getById: () => Effect.succeedNone,
+        create: () => Effect.die("想定外のプロジェクト作成"),
+        update: () => Effect.die("想定外のプロジェクト更新"),
+        delete: () => Effect.die("想定外のプロジェクト削除"),
+        ...projects,
+      },
+    }),
+  ).pipe(Layer.provide(NodeCrypto.layer));
 
-/**
- * Runs the body against a migrated in-memory database. The tag-change ref is made first so the
- * mock records into the same one the assertions read.
- */
 const withBots = <A, E, R = never>(
   input: { readonly shells: Shells; readonly failTag?: boolean },
   body: (
@@ -103,7 +106,9 @@ const withBots = <A, E, R = never>(
       yield* Migrations.runMigrations();
       const bot = yield* BotService.BotService;
       return yield* body(bot, changes);
-    }).pipe(Effect.provide(botLayer(input.shells, changes, input.failTag)));
+    }).pipe(
+      Effect.provide(botLayer(threadManagement(input.shells, changes, input.failTag ?? false))),
+    );
   }).pipe(Effect.provide(SqlitePersistence.layerMemory));
 
 it.effect("tags the home thread when it first saves a bot", () =>
@@ -211,7 +216,7 @@ it.effect("creating a bot gives it a project at its home folder and a home threa
     const created = yield* Ref.make<ReadonlyArray<Record<string, unknown>>>([]);
     const shells = yield* Ref.make<ReadonlyMap<string, string>>(new Map());
 
-    const threads = Layer.mock(ThreadManagementService.ThreadManagementService)({
+    const threads: Dependencies["threads"] = {
       getThreadShell: (threadId: ThreadId) =>
         Ref.get(shells).pipe(
           Effect.map((known) => {
@@ -242,25 +247,14 @@ it.effect("creating a bot gives it a project at its home folder and a home threa
           }
           return { sequence: 1 } as never;
         }),
-    });
-    const layer = BotService.layer.pipe(
-      Layer.provide(
-        Layer.mergeAll(
-          threads,
-          scheduledTasks,
-          Scheduler.layer,
-          NodeCrypto.layer,
-          Layer.mock(BotMemory)({
-            homeDir: (id) => `/state/bots/${id}`,
-            claimHome: () => Effect.void,
-            writeHome: () => Effect.void,
-          }),
-          Layer.mock(ProjectService)({
-            create: (input) =>
-              Ref.update(calls, (rows) => [...rows, input as never]).pipe(Effect.as({} as never)),
-          }),
-        ),
-      ),
+    };
+    const layer = botLayer(
+      threads,
+      {},
+      {
+        create: (input) =>
+          Ref.update(calls, (rows) => [...rows, input as never]).pipe(Effect.as({} as never)),
+      },
     );
 
     yield* Effect.gen(function* () {
@@ -297,24 +291,12 @@ it.effect("creating a bot gives it a project at its home folder and a home threa
 it.effect("a bot that fails to come to be leaves no home folder and no record", () =>
   Effect.gen(function* () {
     const removed = yield* Ref.make<ReadonlyArray<string>>([]);
-    const layer = BotService.layer.pipe(
-      Layer.provide(
-        Layer.mergeAll(
-          threadManagement(new Map(), yield* Ref.make<ReadonlyArray<TagChange>>([]), false),
-          scheduledTasks,
-          Scheduler.layer,
-          NodeCrypto.layer,
-          Layer.mock(BotMemory)({
-            homeDir: (id) => `/state/bots/${id}`,
-            claimHome: () => Effect.void,
-            writeHome: () => Effect.void,
-            removeHome: (id) => Ref.update(removed, (rows) => [...rows, String(id)]),
-          }),
-          Layer.mock(ProjectService)({
-            create: () => Effect.fail(new Error("the folder is not usable") as never),
-          }),
-        ),
-      ),
+    const layer = botLayer(
+      threadManagement(new Map(), yield* Ref.make<ReadonlyArray<TagChange>>([]), false),
+      { removeHome: (id) => Ref.update(removed, (rows) => [...rows, String(id)]) },
+      {
+        create: () => Effect.fail(new Error("the folder is not usable") as never),
+      },
     );
 
     yield* Effect.gen(function* () {
@@ -341,27 +323,17 @@ it.effect("a bot whose home folder is already taken leaves that folder alone", (
   Effect.gen(function* () {
     const touched = yield* Ref.make<ReadonlyArray<string>>([]);
     const record = (what: string) => Ref.update(touched, (rows) => [...rows, what]);
-    const layer = BotService.layer.pipe(
-      Layer.provide(
-        Layer.mergeAll(
-          threadManagement(new Map(), yield* Ref.make<ReadonlyArray<TagChange>>([]), false),
-          scheduledTasks,
-          Scheduler.layer,
-          NodeCrypto.layer,
-          Layer.mock(BotMemory)({
-            homeDir: (id) => `/state/bots/${id}`,
-            claimHome: (botId) =>
-              Effect.fail(
-                new BotError({ message: "Could not make the bot's home folder.", botId }),
-              ),
-            writeHome: () => record("writeHome"),
-            removeHome: () => record("removeHome"),
-          }),
-          Layer.mock(ProjectService)({
-            create: () => record("createProject").pipe(Effect.as({} as never)),
-          }),
-        ),
-      ),
+    const layer = botLayer(
+      threadManagement(new Map(), yield* Ref.make<ReadonlyArray<TagChange>>([]), false),
+      {
+        claimHome: (botId) =>
+          Effect.fail(new BotError({ message: "Could not make the bot's home folder.", botId })),
+        writeHome: () => record("writeHome"),
+        removeHome: () => record("removeHome"),
+      },
+      {
+        create: () => record("createProject").pipe(Effect.as({} as never)),
+      },
     );
 
     yield* Effect.gen(function* () {

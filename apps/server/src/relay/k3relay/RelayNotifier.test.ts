@@ -5,14 +5,17 @@ import { assert, describe, expect, it } from "@effect/vitest";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
 
 import { hpkeGenerateKeyPair } from "@t3tools/shared/notify";
 import { encodeBase64url, relayDeviceId } from "@t3tools/shared/relay";
 import { generateDeviceKeypair, layerE2eeCrypto } from "@t3tools/shared/socketE2ee";
 
+import { ServerConfig } from "../../config.ts";
 import type { AgentAwarenessThread } from "../../orchestration-v2/ProjectionStore.ts";
 import * as ServerSettings from "../../serverSettings.ts";
 import {
@@ -52,6 +55,47 @@ const approvedDevice = Effect.gen(function* () {
 });
 
 describe("RelayNotifier", () => {
+  it.live("保存に失敗した登録を残さず、解除失敗時は配信を止めて再試行できる", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const config = yield* ServerConfig;
+      const target = path.join(
+        RelayDeviceLedger.relayStateDirectory(config.stateDir, path),
+        "notify.json",
+      );
+      const notifier = yield* RelayNotifier.RelayNotifier;
+      const first = yield* approvedDevice;
+      const second = yield* approvedDevice;
+      const registration = {
+        publicKey: encodeBase64url(hpkeGenerateKeyPair().publicKey),
+        kinds: ALL,
+      };
+
+      yield* fs.makeDirectory(target);
+      expect((yield* Effect.flip(notifier.register(first, registration))).reason).toBe("storage");
+      expect((yield* notifier.status(first)).registered).toBe(false);
+      yield* fs.remove(target);
+      yield* notifier.register(second, registration);
+      expect(yield* fs.readFileString(target)).not.toContain(first);
+      expect(yield* notifier.registeredDeviceIds).toEqual(new Set([second]));
+
+      yield* fs.rename(target, target + ".saved");
+      yield* fs.makeDirectory(target);
+      expect((yield* Effect.flip(notifier.unregister(second))).reason).toBe("storage");
+      expect((yield* notifier.status(second)).registered).toBe(false);
+      yield* fs.remove(target);
+      yield* fs.rename(target + ".saved", target);
+      expect(yield* notifier.unregister(second)).toBe(true);
+      expect(yield* fs.readFileString(target)).not.toContain(second);
+      expect(yield* notifier.unregister(second)).toBe(false);
+    }).pipe(
+      Effect.provide(
+        layerHost({ relayUrl: "ws://127.0.0.1:1", enabled: false }).pipe(Layer.provide(layerTest)),
+      ),
+    ),
+  );
+
   it.live("registers only active devices and only valid keys", () =>
     Effect.gen(function* () {
       const { url } = yield* startRelay;

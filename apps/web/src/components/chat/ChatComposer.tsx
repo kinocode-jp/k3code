@@ -288,7 +288,7 @@ import { observeResize } from "~/lib/observeResize";
 const isEnvironmentRequestInvalidError = Schema.is(EnvironmentRequestInvalidError);
 import { toastManager } from "../ui/toast";
 import { m as resolveMessage } from "../../i18n/messages";
-import { ArrowRightIcon, BuildingIcon, PlayIcon, ReplyIcon } from "lucide-react";
+import { BuildingIcon, PlayIcon, ReplyIcon } from "lucide-react";
 import { useNavigate } from "@tanstack/react-router";
 import { assistantCitationLabel } from "@t3tools/shared/assistantCitations";
 import { openAssistantCitation } from "../../lib/assistantCitationNavigation";
@@ -4760,6 +4760,31 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                 {/* The draft keeps its place and height under the level row; only its text hides.
                     Opacity, not visibility: a hidden editor hands a thread switch's focus to Attach. */}
                 <div className={cn(dictationCoversDraft && "opacity-0")}>
+                  {offeredPromptSuggestion !== null && prompt.length === 0 ? (
+                    <button
+                      type="button"
+                      aria-label={gt`Use suggested prompt`}
+                      className="mb-1 flex min-h-8 w-full cursor-pointer items-center gap-2 rounded-lg bg-muted/60 px-2 py-1 text-sm hover:bg-muted"
+                      onPointerDown={(event) => event.preventDefault()}
+                      onClick={() => {
+                        const accepted = promptSuggestionToAccept(
+                          offeredPromptSuggestion,
+                          promptRef.current,
+                        );
+                        if (accepted !== null) applyPromptReplacementStable(0, 0, accepted);
+                      }}
+                    >
+                      <span dir="auto" className="min-w-0 flex-1 truncate text-start">
+                        {offeredPromptSuggestion}
+                      </span>
+                      <span className="shrink-0 text-xs font-medium text-primary">{gt`Click to accept`}</span>
+                      <span className="pointer-coarse:hidden">
+                        <Kbd dir="ltr" variant="outline">
+                          ⇥ Tab
+                        </Kbd>
+                      </span>
+                    </button>
+                  ) : null}
                   <ComposerContextActionsContext value={composerContextActions}>
                     <ComposerPromptEditor
                       draftKey={composerDraftTargetKey}
@@ -4814,38 +4839,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                               ? gt`Choose a project above to start a thread`
                               : showProviderUnavailable
                                 ? gt`Enable a provider in Settings to send a message`
-                                : (offeredPromptSuggestion ?? m(DEFAULT_COMPOSER_PLACEHOLDER))
-                      }
-                      placeholderSuffix={
-                        offeredPromptSuggestion !== null ? (
-                          // The placeholder ignores pointer events so clicks reach the editor; only this hint opts back in.
-                          <button
-                            type="button"
-                            tabIndex={-1}
-                            aria-label={gt`Use suggested prompt`}
-                            className="pointer-events-auto relative ms-2 inline-flex cursor-pointer rounded align-[1px] pointer-coarse:after:absolute pointer-coarse:after:left-1/2 pointer-coarse:after:top-1/2 pointer-coarse:after:size-full pointer-coarse:after:min-h-11 pointer-coarse:after:min-w-11 pointer-coarse:after:-translate-x-1/2 pointer-coarse:after:-translate-y-1/2 [&:hover_kbd]:text-foreground"
-                            onPointerDown={(event) => event.preventDefault()}
-                            onClick={() => {
-                              const accepted = promptSuggestionToAccept(
-                                offeredPromptSuggestion,
-                                promptRef.current,
-                              );
-                              if (accepted !== null) applyPromptReplacementStable(0, 0, accepted);
-                            }}
-                          >
-                            <span className="pointer-coarse:hidden">
-                              <Kbd dir="ltr" variant="outline">
-                                ⇥ Tab
-                              </Kbd>
-                            </span>
-                            <span
-                              aria-hidden="true"
-                              className="hidden h-5 items-center justify-center rounded-full border border-foreground/15 px-1.5 text-muted-foreground pointer-coarse:inline-flex"
-                            >
-                              <ArrowRightIcon className="size-3.5" />
-                            </span>
-                          </button>
-                        ) : undefined
+                                : m(DEFAULT_COMPOSER_PLACEHOLDER)
                       }
                       disabled={
                         projectSelectionRequired ||

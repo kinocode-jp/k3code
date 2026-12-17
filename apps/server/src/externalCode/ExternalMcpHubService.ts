@@ -1,4 +1,3 @@
-// @effect-diagnostics globalJsonInEffect:off
 import {
   type ExternalCodeMcpProfile,
   type McpStdioTransport,

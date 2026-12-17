@@ -86,11 +86,15 @@ const fileNameOf = (url: string) => {
 const readCapped = async (response: Response, maxBytes: number): Promise<Uint8Array | null> => {
   const declared = Number(response.headers.get("content-length") ?? Number.NaN);
   if (Number.isFinite(declared) && declared > maxBytes) {
-    await response.body?.cancel();
+    await response.body?.cancel?.();
     return null;
   }
-  const reader = response.body?.getReader();
-  if (reader === undefined) return new Uint8Array();
+  const reader = response.body?.getReader?.();
+  if (reader === undefined) {
+    // React Native の mux はストリームを扱えない Response に ArrayBuffer を渡す。
+    const buffer = await response.arrayBuffer();
+    return buffer.byteLength <= maxBytes ? new Uint8Array(buffer) : null;
+  }
   const chunks: Array<Uint8Array> = [];
   let total = 0;
   while (true) {
@@ -154,7 +158,7 @@ export const makeRelayAssetCache = (
         throw new RelayAssetFetchError({ reason: "unreachable" });
       }
       if (!response.ok) {
-        await response.body?.cancel();
+        await response.body?.cancel?.();
         throw new RelayAssetFetchError({ reason: "status", status: response.status });
       }
       let bytes: Uint8Array | null;

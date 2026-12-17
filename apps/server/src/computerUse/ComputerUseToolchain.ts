@@ -59,7 +59,7 @@ const encodeSentinel = Schema.encodeSync(SentinelSchema);
 const EXTRACT_TIMEOUT = Duration.minutes(3);
 const DOWNLOAD_TIMEOUT = Duration.minutes(2);
 
-export const CUA_NO_TELEMETRY_ENV: Record<string, string> = {
+const CUA_NO_TELEMETRY_ENV: Record<string, string> = {
   CUA_TELEMETRY: "0",
   DO_NOT_TRACK: "1",
 };

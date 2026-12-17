@@ -2049,6 +2049,7 @@ const OrchestrationV2SecretRequestFields = {
   delivery: Schema.optional(OrchestrationV2SecretRequestDelivery),
   fields: Schema.optional(Schema.Array(OrchestrationV2SecretRequestField)),
   secretStatus: OrchestrationV2SecretRequestStatus,
+  fileRetention: Schema.optionalKey(Schema.Literals(["persistent", "deleted"])),
 } as const;
 
 export const OrchestrationV2LinkRequestStatus = Schema.Literals([
@@ -4544,6 +4545,7 @@ const OrchestrationV2InternalCommand = Schema.Union([
     delivery: Schema.optional(OrchestrationV2SecretRequestDelivery),
     fields: Schema.optional(Schema.Array(OrchestrationV2SecretRequestField)),
     secretStatus: OrchestrationV2SecretRequestStatus,
+    fileRetention: Schema.optionalKey(Schema.Literals(["persistent", "deleted"])),
   }),
   /** Internal so no client can mark a report sent without it being stored and sent. */
   Schema.Struct({

@@ -6,6 +6,7 @@ import * as Queue from "effect/Queue";
 import type { MuxClient } from "./client.ts";
 import { MuxResetCode } from "./errors.ts";
 import { makeMuxMessageChannel } from "./messageChannel.ts";
+import type { MuxHeaders } from "./open.ts";
 import type { MuxStream } from "./session.ts";
 import { MUX_DEFAULT_BASE_URL } from "./fetch.ts";
 
@@ -53,7 +54,11 @@ export interface MuxWebSocketInstance {
 }
 
 export interface MuxWebSocketConstructor {
-  new (url: string | URL, protocols?: string | ReadonlyArray<string>): MuxWebSocketInstance;
+  new (
+    url: string | URL,
+    protocols?: string | ReadonlyArray<string>,
+    headers?: Effect.Effect<MuxHeaders, Error>,
+  ): MuxWebSocketInstance;
   readonly CONNECTING: 0;
   readonly OPEN: 1;
   readonly CLOSING: 2;
@@ -108,7 +113,11 @@ export const makeMuxWebSocket = (
     #driver: Fiber.Fiber<void, never> | undefined;
     #settled = false;
 
-    constructor(url: string | URL, protocols: string | ReadonlyArray<string> = []) {
+    constructor(
+      url: string | URL,
+      protocols: string | ReadonlyArray<string> = [],
+      headers?: Effect.Effect<MuxHeaders, Error>,
+    ) {
       const parsed = new URL(url, baseUrl);
       if (!/^(wss?|https?):$/.test(parsed.protocol)) {
         throw domError("The URL's scheme must be ws, wss, http or https.", "SyntaxError");
@@ -119,7 +128,7 @@ export const makeMuxWebSocket = (
         throw domError("Invalid subprotocol.", "SyntaxError");
       }
       this.url = parsed.href;
-      this.#driver = client.runFork(this.#drive(parsed.pathname + parsed.search, offered));
+      this.#driver = client.runFork(this.#drive(parsed.pathname + parsed.search, offered, headers));
     }
 
     get readyState() {
@@ -232,7 +241,11 @@ export const makeMuxWebSocket = (
       }
     }
 
-    #drive(path: string, offered: ReadonlyArray<string>) {
+    #drive(
+      path: string,
+      offered: ReadonlyArray<string>,
+      headers?: Effect.Effect<MuxHeaders, Error>,
+    ) {
       const socket = this;
       return Effect.gen(function* () {
         // Like a browser, never call handlers before the constructor's caller has attached them.
@@ -240,7 +253,7 @@ export const makeMuxWebSocket = (
         const stream = yield* client.open({
           kind: "ws",
           path,
-          headers: [],
+          headers: headers ? yield* headers : [],
           protocols: offered,
         });
         socket.#stream = stream;

@@ -22,6 +22,7 @@ import {
   type ProjectMutation,
 } from "@t3tools/contracts";
 import { assert, describe, expect, it } from "@effect/vitest";
+import { mFallback } from "gt-i18n";
 import * as Cause from "effect/Cause";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Deferred from "effect/Deferred";
@@ -48,6 +49,7 @@ import type { WsRpcProtocolClient } from "../rpc/protocol.ts";
 import { v2Now, v2Projection, v2ThreadId } from "../state/orchestrationV2TestFixtures.ts";
 import {
   forkSideChat,
+  handOffThread,
   interruptThreadTurn,
   promoteQueuedRun,
   revertThreadCheckpoint,
@@ -251,6 +253,40 @@ describe("V2 environment commands", () => {
           checkpointId,
         },
       ]);
+    }).pipe(Effect.provide(layerTestRandom)),
+  );
+
+  it.effect("履歴を複製せず、元スレッドのIDと末尾から確認する指示で開始する", () =>
+    Effect.gen(function* () {
+      const launches: OrchestrationV2ThreadLaunchInput[] = [];
+      const commands: OrchestrationV2Command[] = [];
+      const projectionInputs: OrchestrationV2GetThreadProjectionInput[] = [];
+      const supervisor = yield* makeSupervisor({
+        commands,
+        projects: [],
+        launches,
+        projectionInputs,
+      });
+      const targetThreadId = ThreadId.make("handoff-target");
+      yield* handOffThread({
+        sourceThreadId: v2ThreadId,
+        targetThreadId,
+        title: "継続",
+        resolve: mFallback,
+        creationSource: "mobile",
+      }).pipe(Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor));
+      assert.deepEqual(projectionInputs, [
+        { threadId: v2ThreadId, fields: [], acceptPrunedOffWindowMessages: true },
+      ]);
+      assert.deepEqual(commands, []);
+      assert.lengthOf(launches, 1);
+      const [launch] = launches;
+      assert.equal(launch?.threadId, targetThreadId);
+      assert.equal(launch?.projectId, v2Projection.thread.projectId);
+      assert.deepEqual(launch?.modelSelection, v2Projection.thread.modelSelection);
+      assert.include(launch?.initialMessage?.text ?? "", v2ThreadId);
+      assert.include(launch?.initialMessage?.text ?? "", "Do not load the entire conversation");
+      assert.include(launch?.initialMessage?.text ?? "", "Start at the end");
     }).pipe(Effect.provide(layerTestRandom)),
   );
 

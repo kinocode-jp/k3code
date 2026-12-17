@@ -38,7 +38,7 @@ import {
   type NativeSyntheticEvent,
 } from "react-native";
 import { NativeScrollViewMarker as ScrollViewMarker } from "../../native/NativeScrollViewMarker";
-import { GestureDetector, useNativeGesture } from "react-native-gesture-handler";
+import { GestureDetector, useNativeGesture, usePanGesture } from "react-native-gesture-handler";
 import type { SwipeableMethods } from "react-native-gesture-handler/ReanimatedSwipeable";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -607,6 +607,33 @@ export function HomeScreen(props: HomeScreenProps) {
     actions: props.bulkActions,
     onBeforeEnterSelection: () => openSwipeableRef.current?.close(),
   });
+  const closingRow = useRef(false);
+  const settingsSwipe = usePanGesture({
+    enabled: !sidebarSurface && !selectionMode && props.visible,
+    runOnJS: true,
+    maxPointers: 1,
+    activeOffsetX: 14,
+    failOffsetY: [-18, 18],
+    simultaneousWith: homeScrollGesture,
+    onBegin: () => {
+      closingRow.current = openSwipeableRef.current !== null;
+    },
+    onDeactivate: ({ canceled, translationX, translationY }) => {
+      if (
+        !canceled &&
+        !closingRow.current &&
+        translationX >= 72 &&
+        translationX > 2.5 * Math.abs(translationY)
+      ) {
+        props.onOpenSettings();
+      }
+    },
+  });
+  // Androidで縦スクロールとの同時認識を許すと、斜めのスワイプで行が閉じる。
+  const rowGestures = useMemo(
+    () => (Platform.OS === "ios" ? [homeScrollGesture, settingsSwipe] : [settingsSwipe]),
+    [homeScrollGesture, settingsSwipe],
+  );
   const homeListItems = insertThreadListShelfSpacer(threadListV2Items);
   const hasAnyThreads =
     props.threads.some((thread) => thread.archivedAt === null) ||
@@ -708,7 +735,7 @@ export function HomeScreen(props: HomeScreenProps) {
           fullSwipeWidth={fullSwipeWidth}
           onSwipeableClose={handleSwipeableClose}
           onSwipeableWillOpen={handleSwipeableWillOpen}
-          simultaneousSwipeGesture={homeScrollGesture}
+          simultaneousSwipeGesture={rowGestures}
           activationKey={item.key}
         />
       );
@@ -848,7 +875,7 @@ export function HomeScreen(props: HomeScreenProps) {
         onMoveThread={handleMoveThread}
         onSwipeableClose={handleSwipeableClose}
         onSwipeableWillOpen={handleSwipeableWillOpen}
-        simultaneousSwipeGesture={homeScrollGesture}
+        simultaneousSwipeGesture={rowGestures}
         activationKey={item.key}
       />
     );
@@ -912,50 +939,52 @@ export function HomeScreen(props: HomeScreenProps) {
 
   if (!hasAnyThreads) {
     return (
-      <View className={containerClassName}>
-        <ScreenContent surface={sidebarSurface ? "drawer" : "screen"}>
-          <View
-            className={cn(
-              "flex-1 items-center justify-center px-8",
-              Platform.OS !== "android" && contentBackground,
-            )}
-            style={{
-              paddingBottom:
-                Platform.OS === "ios" ? iosBottomClearance : Math.max(insets.bottom, 24),
-              paddingTop: emptyTopInset,
-              paddingLeft: 32 + (contentSideInsets?.left ?? 0),
-              paddingRight: 32 + (contentSideInsets?.right ?? 0),
-            }}
-          >
-            <View className="w-full max-w-[430px]">
-              <EmptyState
-                title={emptyState.title}
-                detail={emptyState.detail}
-                actionLabel={emptyState.showsAddEnvironment ? gt`Add environment` : undefined}
-                onAction={emptyState.showsAddEnvironment ? props.onAddConnection : undefined}
-                action={
-                  Platform.OS === "android" && emptyState.showsAddEnvironment ? (
-                    <FloatingActionButton
-                      label={gt`Add environment`}
-                      icon="plus"
-                      variant="extended"
-                      tone="primary"
-                      onPress={props.onAddConnection}
-                    />
-                  ) : undefined
-                }
-                variant="plain"
-              />
-              {emptyState.loading ? (
-                <View className="mt-4 items-center">
-                  <AppActivityIndicator colorClassName="accent-icon-muted" />
-                </View>
-              ) : null}
+      <GestureDetector gesture={settingsSwipe}>
+        <View className={containerClassName} collapsable={false}>
+          <ScreenContent surface={sidebarSurface ? "drawer" : "screen"}>
+            <View
+              className={cn(
+                "flex-1 items-center justify-center px-8",
+                Platform.OS !== "android" && contentBackground,
+              )}
+              style={{
+                paddingBottom:
+                  Platform.OS === "ios" ? iosBottomClearance : Math.max(insets.bottom, 24),
+                paddingTop: emptyTopInset,
+                paddingLeft: 32 + (contentSideInsets?.left ?? 0),
+                paddingRight: 32 + (contentSideInsets?.right ?? 0),
+              }}
+            >
+              <View className="w-full max-w-[430px]">
+                <EmptyState
+                  title={emptyState.title}
+                  detail={emptyState.detail}
+                  actionLabel={emptyState.showsAddEnvironment ? gt`Add environment` : undefined}
+                  onAction={emptyState.showsAddEnvironment ? props.onAddConnection : undefined}
+                  action={
+                    Platform.OS === "android" && emptyState.showsAddEnvironment ? (
+                      <FloatingActionButton
+                        label={gt`Add environment`}
+                        icon="plus"
+                        variant="extended"
+                        tone="primary"
+                        onPress={props.onAddConnection}
+                      />
+                    ) : undefined
+                  }
+                  variant="plain"
+                />
+                {emptyState.loading ? (
+                  <View className="mt-4 items-center">
+                    <AppActivityIndicator colorClassName="accent-icon-muted" />
+                  </View>
+                ) : null}
+              </View>
             </View>
-          </View>
-        </ScreenContent>
-        {bottomNotice}
-      </View>
+          </ScreenContent>
+          {bottomNotice}
+        </View>
+      </GestureDetector>
     );
   }
 
@@ -1054,100 +1083,106 @@ export function HomeScreen(props: HomeScreenProps) {
     (hasSearchQuery || bots.length === 0)
   ) {
     return (
-      <View className={containerClassName}>
-        <ScreenContent surface="screen">
-          <View
-            className="flex-1 items-center justify-center px-4"
-            style={{ paddingBottom: insets.bottom }}
-          >
-            {v2ListEmpty}
-          </View>
-        </ScreenContent>
-        {bottomNotice}
-      </View>
+      <GestureDetector gesture={settingsSwipe}>
+        <View className={containerClassName} collapsable={false}>
+          <ScreenContent surface="screen">
+            <View
+              className="flex-1 items-center justify-center px-4"
+              style={{ paddingBottom: insets.bottom }}
+            >
+              {v2ListEmpty}
+            </View>
+          </ScreenContent>
+          {bottomNotice}
+        </View>
+      </GestureDetector>
     );
   }
 
   return (
-    <View className={containerClassName}>
-      <ScreenContent surface="screen">
-        <View
-          ref={bindContainer}
-          className={cn("flex-1", Platform.OS !== "android" && contentBackground)}
-        >
-          <SwipeableScrollGateProvider enabled={swipeEnabled} activation={swipeRowActivation}>
-            <GestureDetector gesture={homeScrollGesture}>
-              <AnimatedLegendList
-                itemLayoutAnimation={THREAD_LIST_ROW_LAYOUT}
-                ref={listRef}
-                onLayout={shelfAnchor.sync}
-                onLoad={() => {
-                  settleLaunchSplashHomeRows();
-                  shelfAnchor.sync();
-                  activateVisibleRows(homeListItems);
-                }}
-                onTouchStart={(event) => trackListTouches(event, true)}
-                onTouchEnd={(event) => trackListTouches(event, false)}
-                onTouchCancel={(event) => trackListTouches(event, false)}
-                renderScrollComponent={Platform.OS === "ios" ? renderHomeScrollView : undefined}
-                data={homeListItems}
-                renderItem={renderV2Item}
-                keyExtractor={v2KeyExtractor}
-                getItemType={(item) =>
-                  item.type === "v2-thread" ? `v2-thread:${item.item.variant}` : item.type
-                }
-                itemsAreEqual={homeItemsAreEqual}
-                estimatedItemSize={ESTIMATED_THREAD_LIST_V2_ROW_HEIGHT}
-                drawDistance={THREAD_LIST_V2_DRAW_DISTANCE}
-                maintainVisibleContentPosition={maintainVisibleContentPosition}
-                recycleItems
-                extraData={v2ExtraData}
-                ListHeaderComponent={v2ListHeader}
-                // Lifted above the rows so an iOS filter menu's dismissal morph is not covered.
-                ListHeaderComponentStyle={{ zIndex: 1 }}
-                ListFooterComponent={
-                  settledShelfExpanded && threadListV2Layout.hiddenSettledCount > 0 ? (
-                    <ThreadListV2ShowMoreRow
-                      pane={sidebarSurface ? "sidebar" : "screen"}
-                      hiddenCount={threadListV2Layout.hiddenSettledCount}
-                      {...(olderSettledShelf.loading
-                        ? { state: "loading" as const }
-                        : olderSettledShelf.failed
-                          ? { state: "failed" as const }
-                          : {})}
-                      onPress={() => showMoreOlderSettled(olderSettledShelf, showMoreSettled)}
-                    />
-                  ) : null
-                }
-                ListEmptyComponent={v2ListEmpty}
-                style={{ flex: 1 }}
-                automaticallyAdjustsScrollIndicatorInsets={Platform.OS === "ios"}
-                contentInsetAdjustmentBehavior="never"
-                contentInset={Platform.OS === "ios" ? { top: contentTopInset } : undefined}
-                initialScrollIndex={remountScrollIndex}
-                initialScrollOffset={
-                  remountScrollIndex === undefined && initialScrollOffset > 0
-                    ? initialScrollOffset - contentTopInset
-                    : undefined
-                }
-                showsVerticalScrollIndicator={false}
-                keyboardDismissMode="on-drag"
-                keyboardShouldPersistTaps="handled"
-                {...scrollGateHandlers}
-                scrollEventThrottle={16}
-                contentContainerStyle={{
-                  paddingLeft:
-                    (contentSideInsets?.left ?? 0) + (sidebarSurface ? 8 : 0) + androidListGutter,
-                  paddingRight:
-                    (contentSideInsets?.right ?? 0) + (sidebarSurface ? 8 : 0) + androidListGutter,
-                  paddingBottom: listPaddingBottom,
-                }}
-              />
-            </GestureDetector>
-          </SwipeableScrollGateProvider>
-        </View>
-      </ScreenContent>
-      {bottomNotice}
-    </View>
+    <GestureDetector gesture={settingsSwipe}>
+      <View className={containerClassName} collapsable={false}>
+        <ScreenContent surface="screen">
+          <View
+            ref={bindContainer}
+            className={cn("flex-1", Platform.OS !== "android" && contentBackground)}
+          >
+            <SwipeableScrollGateProvider enabled={swipeEnabled} activation={swipeRowActivation}>
+              <GestureDetector gesture={homeScrollGesture}>
+                <AnimatedLegendList
+                  itemLayoutAnimation={THREAD_LIST_ROW_LAYOUT}
+                  ref={listRef}
+                  onLayout={shelfAnchor.sync}
+                  onLoad={() => {
+                    settleLaunchSplashHomeRows();
+                    shelfAnchor.sync();
+                    activateVisibleRows(homeListItems);
+                  }}
+                  onTouchStart={(event) => trackListTouches(event, true)}
+                  onTouchEnd={(event) => trackListTouches(event, false)}
+                  onTouchCancel={(event) => trackListTouches(event, false)}
+                  renderScrollComponent={Platform.OS === "ios" ? renderHomeScrollView : undefined}
+                  data={homeListItems}
+                  renderItem={renderV2Item}
+                  keyExtractor={v2KeyExtractor}
+                  getItemType={(item) =>
+                    item.type === "v2-thread" ? `v2-thread:${item.item.variant}` : item.type
+                  }
+                  itemsAreEqual={homeItemsAreEqual}
+                  estimatedItemSize={ESTIMATED_THREAD_LIST_V2_ROW_HEIGHT}
+                  drawDistance={THREAD_LIST_V2_DRAW_DISTANCE}
+                  maintainVisibleContentPosition={maintainVisibleContentPosition}
+                  recycleItems
+                  extraData={v2ExtraData}
+                  ListHeaderComponent={v2ListHeader}
+                  // Lifted above the rows so an iOS filter menu's dismissal morph is not covered.
+                  ListHeaderComponentStyle={{ zIndex: 1 }}
+                  ListFooterComponent={
+                    settledShelfExpanded && threadListV2Layout.hiddenSettledCount > 0 ? (
+                      <ThreadListV2ShowMoreRow
+                        pane={sidebarSurface ? "sidebar" : "screen"}
+                        hiddenCount={threadListV2Layout.hiddenSettledCount}
+                        {...(olderSettledShelf.loading
+                          ? { state: "loading" as const }
+                          : olderSettledShelf.failed
+                            ? { state: "failed" as const }
+                            : {})}
+                        onPress={() => showMoreOlderSettled(olderSettledShelf, showMoreSettled)}
+                      />
+                    ) : null
+                  }
+                  ListEmptyComponent={v2ListEmpty}
+                  style={{ flex: 1 }}
+                  automaticallyAdjustsScrollIndicatorInsets={Platform.OS === "ios"}
+                  contentInsetAdjustmentBehavior="never"
+                  contentInset={Platform.OS === "ios" ? { top: contentTopInset } : undefined}
+                  initialScrollIndex={remountScrollIndex}
+                  initialScrollOffset={
+                    remountScrollIndex === undefined && initialScrollOffset > 0
+                      ? initialScrollOffset - contentTopInset
+                      : undefined
+                  }
+                  showsVerticalScrollIndicator={false}
+                  keyboardDismissMode="on-drag"
+                  keyboardShouldPersistTaps="handled"
+                  {...scrollGateHandlers}
+                  scrollEventThrottle={16}
+                  contentContainerStyle={{
+                    paddingLeft:
+                      (contentSideInsets?.left ?? 0) + (sidebarSurface ? 8 : 0) + androidListGutter,
+                    paddingRight:
+                      (contentSideInsets?.right ?? 0) +
+                      (sidebarSurface ? 8 : 0) +
+                      androidListGutter,
+                    paddingBottom: listPaddingBottom,
+                  }}
+                />
+              </GestureDetector>
+            </SwipeableScrollGateProvider>
+          </View>
+        </ScreenContent>
+        {bottomNotice}
+      </View>
+    </GestureDetector>
   );
 }

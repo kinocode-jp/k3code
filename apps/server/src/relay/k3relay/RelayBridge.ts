@@ -57,11 +57,8 @@ type RouterEffect = Effect.Effect<
 // The router fails with whatever its routes fail with; `toHandled` turns any failure into a
 // response, so the bridge treats them as one error type.
 const routerEffect = (relay: RelayRouter): RouterEffect =>
-  Effect.mapError(
-    // @effect-diagnostics-next-line anyUnknownInErrorContext:off -- the router's own signature.
-    relay.router.asHttpEffect(),
-    (error) => error as HttpServerError.HttpServerError,
-  );
+  // oxlint-disable-next-line effecttsgo/any-unknown-in-error-context -- HTTPルーターが受け付けるエラー型をそのまま渡す。
+  Effect.mapError(relay.router.asHttpEffect(), (error) => error as HttpServerError.HttpServerError);
 
 // Hop-by-hop and connection-describing headers: the bridge is the connection.
 const DROPPED_HEADERS = new Set([
@@ -302,12 +299,16 @@ const forwardWebSocket = Effect.fn("RelayBridge.forwardWebSocket")(function* (
   request: Parameters<Parameters<typeof serveWebSocket>[0]>[0],
 ) {
   const refused = refusedRelayFeature(request.path);
-  if (refused !== undefined) {
+  // 画面配信だけは暗号化チャネルで認証ヘッダーを渡せる。ファイル転送とポート転送は対象外。
+  const preview = request.path.split("?", 1)[0] === "/api/preview-stream/ws";
+  if (refused !== undefined && !(preview && refused === "preview-stream")) {
     return yield* request.reject(403, { headers: refusalHeaders, body: refusalBody(refused) });
   }
+  const headers = requestHeaders(request.headers);
+  if (preview) headers.set("upgrade", "websocket");
   const webRequest = new Request(relayUrl(request.path), {
     method: "GET",
-    headers: requestHeaders(request.headers),
+    headers,
   });
   markRelayRequest({ source: webRequest }, { deviceId });
   let upgraded = false;

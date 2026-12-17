@@ -113,6 +113,27 @@ afterEach(() => {
 });
 
 describe("downloadAndShareAttachment", () => {
+  it("リレーのキャッシュから元の名前で複製し、長押しした位置から共有する", async () => {
+    const url = "file:///cache/k3relay-assets/id-archive.zip";
+    await downloadAndShareAttachment({
+      url,
+      attachment: { name: "資料.zip", mimeType: "application/zip" },
+      signal: new AbortController().signal,
+      sourceIdentifier: "attachment-1",
+    });
+    expect(mocks.download).not.toHaveBeenCalled();
+    expect(mocks.copy).toHaveBeenCalledWith(
+      url,
+      expect.stringContaining(encodeURIComponent("資料.zip")),
+    );
+    expect(mocks.shareFromSource).toHaveBeenCalledWith(
+      mocks.copy.mock.calls[0]![1],
+      { mimeType: "application/zip", dialogTitle: "資料.zip" },
+      "attachment-1",
+    );
+    expect(mocks.deleted).not.toHaveBeenCalled();
+  });
+
   it("downloads the chosen environment's signed URL and shares the local file", async () => {
     const controller = new AbortController();
     await downloadAndShareAttachment({ ...input, signal: controller.signal });

@@ -85,6 +85,7 @@ const withService = <A, E>(
     const stored = new Map<string, Uint8Array>();
     const dispatched: Array<OrchestrationV2ServerCommand> = [];
     let secretStatus = "pending";
+    let fileRetention: "persistent" | "deleted" | undefined;
     let failedRecords = options.failedRecords ?? 0;
     const requestThreadId = options.threadId ?? threadId;
     const layerDependencies = Layer.mergeAll(
@@ -153,6 +154,7 @@ const withService = <A, E>(
                   ...(options.delivery === undefined ? {} : { delivery: options.delivery }),
                   ...(options.fields === undefined ? {} : { fields: options.fields }),
                   secretStatus,
+                  fileRetention,
                 },
               ],
             } as never),
@@ -164,6 +166,7 @@ const withService = <A, E>(
           }
           return Effect.sync(() => {
             dispatched.push(command);
+            if (command.type === "secret_request.record") fileRetention = command.fileRetention;
             if (options.closedFirst && command.type === "secret_request.record") {
               secretStatus = "cancelled";
             } else if (command.type === "secret_request.record" && secretStatus === "pending") {
@@ -413,6 +416,37 @@ it.effect("a file request moves its value to an owner-only file, once", () =>
     yield* TestClock.setTime(Option.getOrThrow(mtime).getTime() + SECRET_FILE_TTL_MS + 1);
     yield* withService(() => Effect.void, { directory });
     assert.isFalse(yield* fs.exists(file));
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("無期限のファイルは24時間後の再起動を越えて残り、削除すると再取得できない", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const directory = yield* fs.makeTempDirectoryScoped({ prefix: "secret-retention-" });
+    yield* withService(
+      ({ service, dispatched }) =>
+        Effect.gen(function* () {
+          yield* service.answer({
+            threadId,
+            turnItemId,
+            keepFile: true,
+            answer: { type: "save", secret: "fixture-value" },
+          });
+          const file = singleFile(yield* service.saveToFile({ threadId, turnItemId }));
+          assert.notInclude(JSON.stringify(dispatched), "fixture-value");
+          const { mtime } = yield* fs.stat(file);
+          yield* TestClock.setTime(Option.getOrThrow(mtime).getTime() + SECRET_FILE_TTL_MS + 1);
+          yield* withService(() => Effect.void, { directory });
+          assert.equal(yield* fs.readFileString(file), "fixture-value");
+          yield* service.answer({ threadId, turnItemId, answer: { type: "deleteFile" } });
+          assert.isFalse(yield* fs.exists(file));
+          assert.equal(
+            (yield* service.saveToFile({ threadId, turnItemId }).pipe(Effect.flip)).reason,
+            "not_a_file_request",
+          );
+        }),
+      { delivery: "file", directory },
+    );
   }).pipe(Effect.provide(NodeServices.layer)),
 );
 

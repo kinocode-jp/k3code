@@ -63,7 +63,7 @@ export const verifyReviewGuideAttention = Effect.fn("review.verifyReviewGuideAtt
     readonly projectId: ProjectId | null | undefined;
     readonly stops: ReadonlyArray<PullRequestReviewGuideStop>;
     readonly change: ReviewGuideChange;
-    readonly textGeneration: TextGeneration.TextGeneration["Service"];
+    readonly textGeneration: Pick<TextGeneration.TextGeneration["Service"], "generateStructured">;
     readonly fileSystem: FileSystem.FileSystem;
     readonly pathService: Path.Path;
     readonly readExcerptSnippet?: (

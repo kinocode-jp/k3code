@@ -381,7 +381,7 @@ export function ArchivedThreadsScreen(props: {
         onSwipeableClose={handleSwipeableClose}
         onSwipeableWillOpen={handleSwipeableWillOpen}
         onUnarchive={() => onUnarchiveThread(item.thread)}
-        simultaneousSwipeGesture={archiveScrollGesture}
+        simultaneousSwipeGesture={Platform.OS === "ios" ? archiveScrollGesture : undefined}
         thread={item.thread}
       />
     );

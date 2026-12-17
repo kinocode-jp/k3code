@@ -36,7 +36,9 @@ const storeName = (ref: SecretRef) => `secret-request-${ref.slice(SECRET_REF_PRE
 const REF_PATTERN = /^secret-ref:[0-9a-f]{32}$/;
 const SECRET_REF_TTL_MS = 24 * 60 * 60 * 1000;
 const STORE_NAME_PATTERN = /^(secret-request-[0-9a-f]{32})\.bin$/;
-const FILE_NAME_PATTERN = /^[0-9a-f]{32}(\.partial)?$/;
+const FILE_NAME_PATTERN = /^[0-9a-f]{32}(?:\.partial|\.kept\.partial)?$/;
+const fileNameFor = (ref: SecretRef, persistent: boolean) =>
+  ref.slice(SECRET_REF_PREFIX.length) + (persistent ? ".kept" : "");
 
 const StoredSecret = Schema.fromJsonString(
   Schema.Struct({ projectId: Schema.String, value: Schema.String, savedAt: Schema.Number }),
@@ -171,6 +173,50 @@ const make = Effect.gen(function* () {
     if (item?.type !== "secret_request" || item.runId === null || item.nodeId === null) {
       return yield* new SecretRequestError({ reason: "not_found" });
     }
+    if (input.answer.type === "deleteFile") {
+      if (item.delivery !== "file" || item.secretStatus !== "saved" || filesDir === undefined) {
+        return yield* new SecretRequestError({ reason: "not_a_file_request" });
+      }
+      if (item.fileRetention === "deleted") return;
+      if (item.fileRetention !== "persistent") {
+        return yield* new SecretRequestError({ reason: "not_a_file_request" });
+      }
+      yield* Effect.forEach(fieldNames(item), (field) =>
+        Effect.gen(function* () {
+          const ref = yield* refFor(input.threadId, item.id, field);
+          if (!(yield* removeLogged(storeName(ref))))
+            return yield* new SecretRequestError({ reason: "consume_failed" });
+          yield* fileSystem
+            .remove(path.join(filesDir, fileNameFor(ref, true)), { force: true })
+            .pipe(
+              Effect.mapError(
+                (cause) => new SecretRequestError({ reason: "consume_failed", cause }),
+              ),
+            );
+        }),
+      ).pipe(consumeLock.withPermits(1));
+      return yield* threadManagement
+        .dispatch({
+          type: "secret_request.record",
+          commandId: CommandId.make(`secret-request:${item.id}:deleted`),
+          threadId: input.threadId,
+          runId: item.runId,
+          nodeId: item.nodeId,
+          turnItemId: item.id,
+          label: item.label,
+          reason: item.reason,
+          delivery: "file",
+          secretStatus: "saved",
+          fileRetention: "deleted",
+        })
+        .pipe(
+          Effect.asVoid,
+          Effect.mapError((cause) => new SecretRequestError({ reason: "record_failed", cause })),
+        );
+    }
+    if (input.keepFile && (item.delivery !== "file" || filesDir === undefined)) {
+      return yield* new SecretRequestError({ reason: "not_a_file_request" });
+    }
     if (item.secretStatus !== "pending") {
       return yield* new SecretRequestError({ reason: "already_answered" });
     }
@@ -227,6 +273,7 @@ const make = Effect.gen(function* () {
         ...(item.delivery === undefined ? {} : { delivery: item.delivery }),
         ...(item.fields === undefined ? {} : { fields: item.fields }),
         secretStatus,
+        ...(values !== undefined && input.keepFile ? { fileRetention: "persistent" as const } : {}),
       })
       .pipe(
         Effect.mapError((cause) => new SecretRequestError({ reason: "record_failed", cause })),
@@ -347,6 +394,7 @@ const make = Effect.gen(function* () {
     if (
       item?.type !== "secret_request" ||
       item.secretStatus !== "saved" ||
+      item.fileRetention === "deleted" ||
       item.delivery !== "file"
     ) {
       return yield* new SecretRequestError({ reason: "not_a_file_request" });
@@ -355,7 +403,7 @@ const make = Effect.gen(function* () {
     const projectId = records.thread.projectId;
     const deliver = Effect.fn("SecretRequests.deliverFile")(function* (field: FieldName) {
       const ref = yield* refFor(input.threadId, item.id, field);
-      const file = path.join(filesDir, ref.slice(SECRET_REF_PREFIX.length));
+      const file = path.join(filesDir, fileNameFor(ref, item.fileRetention === "persistent"));
       // One use: the file counts as delivered only once the stored copy is gone. A retry with the
       // same clientRequestId gets the file the first call wrote and finishes that removal.
       const removeStored = removeLogged(storeName(ref)).pipe(

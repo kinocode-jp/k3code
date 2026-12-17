@@ -1,6 +1,7 @@
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- テスト用の一時ファイルをOS固有のパスで作成・検証する。
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- テスト用の一時ファイルをOS固有のパスで作成・検証する。
 import * as NodePath from "node:path";
 
 import { describe, expect, it } from "vite-plus/test";

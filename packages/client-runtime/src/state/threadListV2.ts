@@ -199,15 +199,6 @@ export function resolveThreadListV2SwipeActions(input: {
   };
 }
 
-function submenuOrSingle<A extends ThreadListMenuAction>(
-  group: { readonly id: string; readonly title: string; readonly image: string },
-  children: readonly ThreadListMenuGroup<A>[],
-): ThreadListMenuGroup<A>[] {
-  return children.length <= 1 ? [...children] : [{ ...group, subactions: [...children] }];
-}
-
-// Keeps row menus short on both platforms; on iOS a taller menu scrolls and
-// cancels press-drag-release selection, and on Android it covers the screen.
 export function layoutThreadListV2RowMenuActions<A extends ThreadListMenuAction>(
   input: {
     readonly direct: readonly A[];
@@ -217,42 +208,14 @@ export function layoutThreadListV2RowMenuActions<A extends ThreadListMenuAction>
     readonly trailing?: readonly A[];
     readonly destructive?: readonly A[];
   },
-  resolve: M = mFallback,
-): ThreadListMenuGroup<A>[] {
-  const moreSubactions: ThreadListMenuGroup<A>[] = [
-    ...(input.secondary ?? []),
-    ...submenuOrSingle(
-      {
-        id: "organize-menu",
-        title: resolve(
-          msg({ context: "submenu of thread actions that move or arrange a thread" })`Organize`,
-        ),
-        image: "folder",
-      },
-      input.organize ?? [],
-    ),
-    ...submenuOrSingle(
-      {
-        id: "hand-off-menu",
-        title: resolve(
-          msg({ context: "submenu for moving a thread to another machine or person" })`Hand off`,
-        ),
-        image: "arrow.up.right",
-      },
-      input.handOff ?? [],
-    ),
-    ...(input.trailing ?? []),
-  ];
+  _resolve?: M,
+): A[] {
   return [
     ...input.direct,
-    ...submenuOrSingle(
-      {
-        id: "more",
-        title: resolve(msg({ context: "menu that holds more thread actions" })`More`),
-        image: "ellipsis.circle",
-      },
-      moreSubactions,
-    ),
+    ...(input.secondary ?? []),
+    ...(input.organize ?? []),
+    ...(input.handOff ?? []),
+    ...(input.trailing ?? []),
     ...(input.destructive ?? []),
   ];
 }

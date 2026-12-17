@@ -13,7 +13,7 @@ import {
   makeUsageLimits,
 } from "@t3tools/provider-core/server/usageLimits";
 
-export const DEFAULT_KINOCODE_USAGE_URL = "https://api.kinocode.jp/api/oauth/k3/ai-runner/usage";
+const DEFAULT_KINOCODE_USAGE_URL = "https://api.kinocode.jp/api/oauth/k3/ai-runner/usage";
 
 const KinocodeUsageApiResponse = Schema.Struct({
   plan: Schema.String,

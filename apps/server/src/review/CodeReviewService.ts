@@ -98,16 +98,26 @@ const toReviewError =
   };
 
 /** @public */
-export const make = Effect.gen(function* () {
+export const make = Effect.fnUntraced(function* ({
+  textGeneration,
+  git,
+  vcsRegistry,
+  knownWorkspaces,
+  providerRegistry,
+}: {
+  readonly textGeneration: Pick<
+    TextGeneration.TextGeneration["Service"],
+    "generateStructured" | "generateReviewGuide"
+  >;
+  readonly git: Pick<GitVcsDriver.GitVcsDriver["Service"], "execute">;
+  readonly vcsRegistry: Pick<VcsDriverRegistry.VcsDriverRegistry["Service"], "detect">;
+  readonly knownWorkspaces: Pick<KnownWorkspaces.KnownWorkspaces["Service"], "contains">;
+  readonly providerRegistry: Pick<ProviderRegistry.ProviderRegistry["Service"], "getProviders">;
+}) {
   const config = yield* ServerConfig.ServerConfig;
   const fileSystem = yield* FileSystem.FileSystem;
   const pathService = yield* Path.Path;
-  const vcsRegistry = yield* VcsDriverRegistry.VcsDriverRegistry;
-  const git = yield* GitVcsDriver.GitVcsDriver;
-  const knownWorkspaces = yield* KnownWorkspaces.KnownWorkspaces;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
-  const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
-  const textGeneration = yield* TextGeneration.TextGeneration;
 
   const canonicalizePath = (operation: string, value: string) => {
     const resolvedPath = pathService.resolve(value);
@@ -675,4 +685,15 @@ export const make = Effect.gen(function* () {
   });
 });
 
-export const layer = Layer.effect(CodeReviewService, make);
+export const layer = Layer.effect(
+  CodeReviewService,
+  Effect.gen(function* () {
+    return yield* make({
+      textGeneration: yield* TextGeneration.TextGeneration,
+      git: yield* GitVcsDriver.GitVcsDriver,
+      vcsRegistry: yield* VcsDriverRegistry.VcsDriverRegistry,
+      knownWorkspaces: yield* KnownWorkspaces.KnownWorkspaces,
+      providerRegistry: yield* ProviderRegistry.ProviderRegistry,
+    });
+  }),
+);

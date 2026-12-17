@@ -1,4 +1,4 @@
-import { msg } from "gt-i18n";
+import { msg, type M } from "gt-i18n";
 import { translatableMessage } from "../errors/translatable.ts";
 import { remapComposerContextAttachments } from "@t3tools/shared/composerContextReferences";
 import {
@@ -192,7 +192,7 @@ interface StartThreadBootstrap {
     readonly interactionMode: ProviderInteractionMode;
     readonly branch: string | null;
     readonly worktreePath: string | null;
-    readonly createdAt: string;
+    readonly createdAt?: string;
     /** The group the new thread starts in. */
     readonly group?: ThreadGroup;
   };
@@ -290,6 +290,7 @@ export interface ForkSideChatInput extends CommandMetadata {
 }
 
 export interface HandOffThreadInput extends CommandMetadata {
+  readonly resolve: M;
   readonly sourceThreadId: ThreadId;
   readonly targetThreadId: ThreadId;
   readonly title: string;
@@ -1274,20 +1275,37 @@ export const forkSideChat = Effect.fn("EnvironmentCommands.forkSideChat")(functi
   );
 });
 
-/** 新しいスレッドで続ける。元の会話をまるごと複製せず、上限内で選んだ履歴だけを渡す。 */
 export const handOffThread = Effect.fn("EnvironmentCommands.handOffThread")(function* (
   input: HandOffThreadInput,
 ) {
-  return yield* dispatch({
-    type: "thread.fork",
-    commandId: yield* allocateCommandId(input),
-    createdBy: "user",
+  const { thread } = yield* getProjection(input.sourceThreadId, { fields: [] });
+  const commandId = yield* allocateCommandId(input);
+  return yield* startThreadTurn({
+    commandId,
+    threadId: input.targetThreadId,
     creationSource: input.creationSource ?? "web",
-    sourceThreadId: input.sourceThreadId,
-    targetThreadId: input.targetThreadId,
-    sourcePoint: { type: "latest_stable" },
-    compactContext: true,
-    title: input.title,
+    runtimeMode: thread.runtimeMode,
+    interactionMode: thread.interactionMode,
+    message: {
+      messageId: MessageId.make(commandId),
+      role: "user",
+      text: input.resolve(
+        msg`Original thread ID: ${{ threadId: input.sourceThreadId }}\nContinue the work from this thread. Start at the end and retrieve only the information you need. Do not load the entire conversation.`,
+      ),
+      attachments: [],
+    },
+    bootstrap: {
+      createThread: {
+        projectId: thread.projectId,
+        title: input.title,
+        modelSelection: thread.modelSelection,
+        runtimeMode: thread.runtimeMode,
+        interactionMode: thread.interactionMode,
+        branch: thread.branch,
+        worktreePath: thread.worktreePath,
+        ...(thread.group ? { group: thread.group } : {}),
+      },
+    },
   });
 });
 

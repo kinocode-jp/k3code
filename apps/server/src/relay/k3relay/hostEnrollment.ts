@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off -- OS hostname lookup is local and synchronous for optional relay hint metadata.
 import * as NodeOS from "node:os";
 
 import {
@@ -278,7 +277,7 @@ export const createRelayHostRequest = Effect.fn("RelayHostEnrollment.create")(fu
   return record;
 });
 
-export const pollRelayHostRequest = Effect.fn("RelayHostEnrollment.poll")(function* (input: {
+const pollRelayHostRequest = Effect.fn("RelayHostEnrollment.poll")(function* (input: {
   readonly relayUrl: string;
   readonly requestId: string;
   readonly seed: Uint8Array;
@@ -293,7 +292,7 @@ export const pollRelayHostRequest = Effect.fn("RelayHostEnrollment.poll")(functi
   return yield* postHostJson(`${input.relayUrl}/v1/account/host-requests/poll`, body);
 });
 
-export const claimRelayHostRequest = Effect.fn("RelayHostEnrollment.claim")(function* (input: {
+const claimRelayHostRequest = Effect.fn("RelayHostEnrollment.claim")(function* (input: {
   readonly relayUrl: string;
   readonly requestId: string;
   readonly seed: Uint8Array;

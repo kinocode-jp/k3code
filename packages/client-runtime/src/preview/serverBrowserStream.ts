@@ -271,7 +271,7 @@ export function createPreviewStreamClient(
   let maxWidth = Math.max(1, Math.round(target.maxWidth));
   let maxHeight = Math.max(1, Math.round(target.maxHeight));
   let frameCapSupported = false;
-  const streamUrl = () => {
+  const openSocket = () => {
     const query = new URLSearchParams({
       threadId: target.threadId,
       tabId: target.tabId,
@@ -280,10 +280,13 @@ export function createPreviewStreamClient(
     });
     if (target.interactive === false) query.set("interactive", "false");
     if (paused) query.set("paused", "true");
-    return withDeviceHubQuery(`${target.access.wsBase}/ws?${query.toString()}`, target.access);
+    if (target.access.openPreviewSocket) return target.access.openPreviewSocket(query.toString());
+    return new WebSocket(
+      withDeviceHubQuery(`${target.access.wsBase}/ws?${query.toString()}`, target.access),
+    );
   };
   let stopped = false;
-  let socket: WebSocket | null = null;
+  let socket: ReturnType<typeof openSocket> | null = null;
   let retryTimer: ReturnType<typeof setTimeout> | null = null;
   let failures = 0;
   let control: PreviewStreamControl | null = null;
@@ -309,7 +312,7 @@ export function createPreviewStreamClient(
     if (stopped) return;
     const connectedPaused = paused;
     frameCapSupported = false;
-    const ws = new WebSocket(streamUrl());
+    const ws = openSocket();
     ws.binaryType = "arraybuffer";
     socket = ws;
     let opened = false;
@@ -372,6 +375,7 @@ export function createPreviewStreamClient(
         unavailable = reason;
       } else if (
         type === "fileChooser" &&
+        !target.access.openPreviewSocket &&
         typeof id === "string" &&
         typeof multiple === "boolean" &&
         typeof accept === "string"
@@ -415,6 +419,7 @@ export function createPreviewStreamClient(
         events.onClipboard?.(text);
       } else if (
         type === "download" &&
+        !target.access.openPreviewSocket &&
         typeof id === "string" &&
         typeof fileName === "string" &&
         typeof sizeBytes === "number"
@@ -469,18 +474,18 @@ export function createPreviewStreamClient(
         return;
       }
       if (event.code === PREVIEW_STREAM_INSTALLING_CLOSE_CODE) {
-        events.onInstalling?.(decodeInstalling(event.reason));
+        events.onInstalling?.(decodeInstalling(event.reason ?? ""));
         retryTimer = setTimeout(connect, INSTALLING_RETRY_MS);
         return;
       }
       if (event.code === PREVIEW_STREAM_HOST_SETUP_CLOSE_CODE) {
         stopped = true;
-        events.onHostSetup?.(hostSetup ?? decodeHostSetup(event.reason));
+        events.onHostSetup?.(hostSetup ?? decodeHostSetup(event.reason ?? ""));
         return;
       }
       if (event.code === PREVIEW_STREAM_UNAVAILABLE_CLOSE_CODE) {
         stopped = true;
-        events.onUnavailable?.(unavailable ?? event.reason);
+        events.onUnavailable?.(unavailable ?? event.reason ?? "");
         return;
       }
       // Rejected upgrades surface as 1006 before open for both cookies and tickets.

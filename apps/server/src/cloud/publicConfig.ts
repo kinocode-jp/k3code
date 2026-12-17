@@ -128,17 +128,16 @@ export const optionalHostedAppUrlConfig = Config.String(HOSTED_APP_URL_ENV).pipe
 /** For the flows that cannot work without a hosted app, such as T3 Connect sign-in. */
 export const hostedAppUrlConfig = optionalHostedAppUrlConfig.pipe(
   Config.mapEffect((hosted) =>
-    Effect.fromOption(hosted).pipe(
-      Effect.mapError(
-        () =>
-          new Config.ConfigError(
-            new Schema.SchemaError(
-              new SchemaIssue.InvalidValue({
-                message: `${HOSTED_APP_URL_ENV} is not set. There is no hosted app unless you configure one.`,
-              }),
-            ),
+    Effect.fromOption(
+      hosted,
+      () =>
+        new Config.ConfigError(
+          new Schema.SchemaError(
+            new SchemaIssue.InvalidValue({
+              message: `${HOSTED_APP_URL_ENV} is not set. There is no hosted app unless you configure one.`,
+            }),
           ),
-      ),
+        ),
     ),
   ),
 );

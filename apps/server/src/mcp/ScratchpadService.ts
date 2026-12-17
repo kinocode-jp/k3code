@@ -50,9 +50,12 @@ export class ScratchpadService extends Context.Service<
   }
 >()("t3/mcp/ScratchpadService") {}
 
-const make = Effect.gen(function* () {
+export const make = Effect.fnUntraced(function* ({
+  threads,
+}: {
+  readonly threads: Pick<ThreadManagement.ThreadManagementService["Service"], "getThreadShell">;
+}) {
   const sql = yield* SqlClient.SqlClient;
-  const threads = yield* ThreadManagement.ThreadManagementService;
 
   const resolveScope = Effect.fn("ScratchpadService.resolveScope")(function* (
     scope: McpInvocationScope,
@@ -205,4 +208,9 @@ const make = Effect.gen(function* () {
   return ScratchpadService.of({ write, read });
 });
 
-export const layer = Layer.effect(ScratchpadService, make);
+export const layer = Layer.effect(
+  ScratchpadService,
+  Effect.gen(function* () {
+    return yield* make({ threads: yield* ThreadManagement.ThreadManagementService });
+  }),
+);

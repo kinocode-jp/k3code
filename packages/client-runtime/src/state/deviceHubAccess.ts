@@ -6,6 +6,7 @@
  */
 import type { K3RelayUnsupportedFeature } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import type { HttpClient } from "effect/http";
 
@@ -18,6 +19,7 @@ import type { RemoteEnvironmentRequestError } from "../rpc/http.ts";
 import { executeAuthenticatedEnvironmentHttpRequest } from "./environmentHttpAuth.ts";
 import type { DeviceHubAccess } from "../device/hubAccess.ts";
 import { isK3RelayConnection, k3relayUnsupportedError } from "../k3relay/unsupported.ts";
+import { overTransport } from "../k3relay/broker.ts";
 
 export { type DeviceHubAccess, withDeviceHubQuery } from "../device/hubAccess.ts";
 
@@ -63,6 +65,39 @@ export const resolveDeviceHubAccess = Effect.fn("clientRuntime.state.resolveDevi
   }): Effect.fn.Return<DeviceHubAccess, RemoteEnvironmentRequestError, HttpClient.HttpClient> {
     const httpBase = environmentEndpointUrl(input.prepared.httpBaseUrl, input.hubBasePath);
     const wsBase = httpBase.replace(/^http/, "ws");
+    if (input.feature === "preview-stream" && isK3RelayConnection(input.prepared)) {
+      const { transport, httpAuthorization } = input.prepared;
+      const direct =
+        httpAuthorization?._tag === "Dpop" ? httpAuthorization.directConnection : undefined;
+      const remote = yield* Effect.serviceOption(
+        RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization,
+      );
+      const signer = yield* Effect.serviceOption(ManagedRelay.ManagedRelayDpopSigner);
+      if (!transport || !direct || Option.isNone(remote) || Option.isNone(signer)) {
+        return yield* k3relayUnsupportedError("preview-stream");
+      }
+      // 再接続ごとに新しい署名を作る。認証情報は暗号化された mux 内のヘッダーだけに載せる。
+      const headers = Effect.gen(function* () {
+        const { accessToken } = yield* remote.value.authorizeDirectDpopHttp(direct);
+        const proof = yield* signer.value.createProof({
+          method: "GET",
+          url: `${httpBase}/ws`,
+          accessToken,
+        });
+        return [
+          ["authorization", `DPoP ${accessToken}`],
+          ["dpop", proof],
+        ] as const;
+      }).pipe(overTransport(transport));
+      return {
+        httpBase,
+        wsBase,
+        credentials: false,
+        query: {},
+        openPreviewSocket: (query: string) =>
+          transport.webSocketConstructor(`${wsBase}/ws?${query}`, undefined, headers),
+      };
+    }
     if (input.prepared.httpAuthorization === null) {
       return { httpBase, wsBase, query: {}, credentials: true };
     }

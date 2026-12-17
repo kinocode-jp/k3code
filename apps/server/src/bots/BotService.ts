@@ -135,13 +135,22 @@ const decodeRow = (row: BotRow): Effect.Effect<Bot | null> =>
     }),
   );
 
-const make = Effect.gen(function* () {
+export const make = Effect.fnUntraced(function* ({
+  threads,
+  memory,
+  projects,
+  scheduledTasks,
+}: {
+  readonly threads: Pick<
+    ThreadManagementService.ThreadManagementService["Service"],
+    "getThreadShell" | "dispatch"
+  >;
+  readonly memory: Pick<BotMemory["Service"], "homeDir" | "claimHome" | "writeHome" | "removeHome">;
+  readonly projects: Pick<ProjectService["Service"], "getById" | "create" | "update" | "delete">;
+  readonly scheduledTasks: Pick<ScheduledTaskService.ScheduledTaskService["Service"], "delete">;
+}) {
   const sql = yield* SqlClient.SqlClient;
   const random = yield* SecureRandom.SecureRandom;
-  const threads = yield* ThreadManagementService.ThreadManagementService;
-  const memory = yield* BotMemory;
-  const projects = yield* ProjectService;
-  const scheduledTasks = yield* ScheduledTaskService.ScheduledTaskService;
   // Notifications re-emit the full list; a slow subscriber needs only the newest dirty signal.
   const changesPubSub = yield* PubSub.sliding<void>(1);
 
@@ -592,4 +601,14 @@ const make = Effect.gen(function* () {
   });
 });
 
-export const layer = Layer.effect(BotService, make);
+export const layer = Layer.effect(
+  BotService,
+  Effect.gen(function* () {
+    return yield* make({
+      threads: yield* ThreadManagementService.ThreadManagementService,
+      memory: yield* BotMemory,
+      projects: yield* ProjectService,
+      scheduledTasks: yield* ScheduledTaskService.ScheduledTaskService,
+    });
+  }),
+);

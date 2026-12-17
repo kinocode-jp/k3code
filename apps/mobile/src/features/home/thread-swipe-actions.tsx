@@ -590,9 +590,7 @@ export function ThreadSwipeable(props: ThreadSwipeableProps) {
             overshootRight
             renderRightActions={renderRightActions}
             rightThreshold={actionsWidth * 0.42}
-            // Only iPad trackpad pans need rows to swipe while the list scrolls; on Android touch it
-            // lets a diagonal swipe scroll the list, which the scroll gate turns into a closed row.
-            simultaneousWith={Platform.OS === "ios" ? props.simultaneousWith : undefined}
+            simultaneousWith={props.simultaneousWith}
           >
             {
               /* oxlint-disable react/refs -- The render callback receives a close/open handler; only invoking that handler accesses the ref. */

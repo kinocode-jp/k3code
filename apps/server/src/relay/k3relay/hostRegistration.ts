@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Effect's Crypto has no Ed25519 signing or sync SHA-256.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- ホストの署名にEd25519と同期のSHA-256を使う。
 import * as NodeCrypto from "node:crypto";
 
 import * as Effect from "effect/Effect";
@@ -155,7 +155,7 @@ export const registerHost = Effect.fn("RelayRegistration.registerHost")(function
   const challenge = reply.value.challenge;
   const nonce = yield* solveChallenge(hostIdentityKey, challenge.mac, challenge.difficulty).pipe(
     Effect.timeout("30 seconds"),
-    Effect.mapError(() => new RelayRegistrationError({ stage: "work" })),
+    Effect.mapError((cause) => new RelayRegistrationError({ stage: "work", cause })),
   );
   const sig = signWithHostSeed(
     hostIdentitySeed,

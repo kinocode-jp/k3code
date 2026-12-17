@@ -69,10 +69,7 @@ const NOW = "2026-06-02T00:00:00.000Z";
 
 describe("layoutThreadListV2RowMenuActions", () => {
   const actions = (...ids: string[]): MenuAction[] => ids.map((id) => ({ id, title: id }));
-  const leafIds = (items: readonly MenuAction[]): string[] =>
-    items.flatMap((item) => (item.subactions ? leafIds(item.subactions) : [item.id!]));
-
-  it("keeps primary actions and Delete at root while grouping secondary actions inside More", () => {
+  it("すべてのスレッド操作を順番どおり一列に表示する", () => {
     const full = {
       direct: actions("settle", "snooze", "unpin", "select", "rename"),
       secondary: actions("mark-unread", "regenerate-title"),
@@ -89,59 +86,15 @@ describe("layoutThreadListV2RowMenuActions", () => {
     };
     const laidOut = layoutThreadListV2RowMenuActions(full);
 
-    expect(laidOut.map((action) => action.id)).toEqual([
-      "settle",
-      "snooze",
-      "unpin",
-      "select",
-      "rename",
-      "more",
-      "delete",
-    ]);
-    const more = laidOut.find((action) => action.id === "more");
-    expect(more?.subactions?.map((action) => action.id)).toEqual([
-      "mark-unread",
-      "regenerate-title",
-      "organize-menu",
-      "hand-off-menu",
-      "copy-thread",
-      "copy-thread-id",
-      "auto-settle",
-      "archive",
-    ]);
-    expect(leafIds(laidOut).toSorted()).toEqual(
-      [
-        ...full.direct,
-        ...full.secondary,
-        ...full.organize,
-        ...full.handOff,
-        ...full.trailing,
-        ...full.destructive,
-      ]
-        .map((action) => action.id!)
-        .toSorted(),
-    );
-
-    // A group with one entry shows that entry directly instead of a one-item submenu.
-    const singleChild = layoutThreadListV2RowMenuActions({
-      ...full,
-      organize: actions("arrange"),
-      handOff: actions("continue-elsewhere"),
-    });
-    expect(
-      singleChild.find((action) => action.id === "more")?.subactions?.map((a) => a.id),
-    ).toEqual([
-      "mark-unread",
-      "regenerate-title",
-      "arrange",
-      "continue-elsewhere",
-      "copy-thread",
-      "copy-thread-id",
-      "auto-settle",
-      "archive",
+    expect(laidOut).toEqual([
+      ...full.direct,
+      ...full.secondary,
+      ...full.organize,
+      ...full.handOff,
+      ...full.trailing,
+      ...full.destructive,
     ]);
 
-    // More itself collapses when only one secondary entry exists, and omits when empty.
     const singleMore = layoutThreadListV2RowMenuActions({
       direct: actions("settle"),
       trailing: actions("copy-thread"),

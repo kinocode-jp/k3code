@@ -1,12 +1,7 @@
-// @effect-diagnostics nodeBuiltinImport:off globalJsonInEffect:off globalTimers:off
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- 標準入出力で待ち受ける子プロセスを要求間で共有する。
 import * as NodeChildProcess from "node:child_process";
 
-import {
-  McpServerName,
-  type McpServerVariable,
-  type McpStdioTransport,
-  type ResolvedMcpServer,
-} from "@t3tools/contracts";
+import { McpServerName, type McpStdioTransport, type ResolvedMcpServer } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
 import { windowsSystem32Path } from "@t3tools/shared/windowsSystem";
@@ -79,7 +74,7 @@ interface PendingRequest {
   readonly timer: ReturnType<typeof setTimeout>;
 }
 
-export function resolveStdioTransport(
+function resolveStdioTransport(
   serverName: string,
   transport: McpStdioTransport,
   baseEnv: NodeJS.ProcessEnv = process.env,
@@ -110,17 +105,6 @@ export function resolveStdioTransport(
     args: expanded.transport.args,
     env,
   };
-}
-
-export function resolveStdioEnv(
-  variables: ReadonlyArray<McpServerVariable>,
-  baseEnv: NodeJS.ProcessEnv = process.env,
-): NodeJS.ProcessEnv {
-  return resolveStdioTransport(
-    "stdio",
-    { type: "stdio", command: "", args: [], env: variables },
-    baseEnv,
-  ).env;
 }
 
 export function stdioTransportFingerprint(transport: McpStdioTransport): string {
@@ -376,6 +360,7 @@ export class ExternalMcpStdioClient {
         // Ignore kill errors on exited processes.
       }
       if (pid !== undefined) {
+        // oxlint-disable-next-line effecttsgo/global-timers -- 標準入出力の非同期コールバックでタイマーを解除するためハンドルを保持する。
         this.killTimer = setTimeout(() => {
           this.killTimer = undefined;
           if (this.child.exitCode !== null) return;
@@ -471,6 +456,7 @@ export class ExternalMcpStdioClient {
     this.nextId += 1;
 
     return new Promise((resolve, reject) => {
+      // oxlint-disable-next-line effecttsgo/global-timers -- 標準入出力の非同期コールバックでタイマーを解除するためハンドルを保持する。
       const timer = setTimeout(() => {
         this.pending.delete(id);
         this.close();

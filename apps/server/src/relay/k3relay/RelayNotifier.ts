@@ -67,6 +67,7 @@ const encodeNotifyFile = Schema.encodeEffect(Schema.fromJsonString(NotifyFile));
 
 export class RelayNotifyError extends Schema.TaggedError<RelayNotifyError>()("RelayNotifyError", {
   reason: Schema.Literals(["invalid-key", "inactive-device", "too-many-requests", "storage"]),
+  cause: Schema.optional(Schema.Defect()),
 }) {
   override get message(): string {
     return `K3 relay notification registration failed: ${this.reason}.`;
@@ -104,7 +105,7 @@ export class RelayNotifier extends Context.Service<
       registration: K3RelayNotifyRegistration,
     ) => Effect.Effect<K3RelayNotifyStatus, RelayNotifyError>;
     readonly status: (deviceId: string) => Effect.Effect<K3RelayNotifyStatus>;
-    readonly unregister: (deviceId: string) => Effect.Effect<void>;
+    readonly unregister: (deviceId: string) => Effect.Effect<boolean, RelayNotifyError>;
     readonly registeredDeviceIds: Effect.Effect<ReadonlySet<string>>;
     /** Seals one notification for every active device that wants this kind, and sends them. */
     readonly notify: (input: {
@@ -166,15 +167,21 @@ const make = Effect.gen(function* () {
       ),
     ),
   );
-  const devices = yield* load;
+  let devices = yield* load;
+  let pendingRemoval = false;
 
-  const save = Effect.gen(function* () {
-    const contents = yield* encodeNotifyFile({ version: 1, devices: [...devices.values()] });
-    if (platform !== "win32" && (yield* fs.exists(filePath))) yield* fs.chmod(filePath, OWNER_ONLY);
-    yield* writeFileStringAtomically({ filePath, contents: `${contents}\n` });
-  }).pipe(
+  const save = Effect.fn("RelayNotifier.save")(
+    function* (next: Map<string, RegisteredDevice>) {
+      const contents = yield* encodeNotifyFile({ version: 1, devices: [...next.values()] });
+      if (platform !== "win32" && (yield* fs.exists(filePath)))
+        yield* fs.chmod(filePath, OWNER_ONLY);
+      yield* writeFileStringAtomically({ filePath, contents: `${contents}\n` });
+      devices = next;
+      pendingRemoval = false;
+    },
     Effect.provide(fileContext),
-    Effect.mapError(() => new RelayNotifyError({ reason: "storage" })),
+    Effect.mapError((cause) => new RelayNotifyError({ reason: "storage", cause })),
+    Effect.uninterruptible,
   );
 
   const hostEnabled = settingsService.getSettings.pipe(
@@ -216,19 +223,18 @@ const make = Effect.gen(function* () {
       quietCompletionProjects: registration.quietCompletionProjects ?? [],
       updatedAt: yield* Clock.currentTimeMillis,
     };
-    yield* lock.withPermit(
-      Effect.suspend(() => {
-        devices.set(deviceId, next);
-        return save;
-      }),
-    );
+    yield* lock.withPermit(Effect.suspend(() => save(new Map(devices).set(deviceId, next))));
     if (next.kinds.activity) yield* PubSub.publish(activityRegistrations, deviceId);
     return yield* statusOf(next);
   });
 
   const unregister = (deviceId: string) =>
     lock.withPermit(
-      Effect.suspend(() => (devices.delete(deviceId) ? Effect.ignore(save) : Effect.void)),
+      Effect.suspend(() => {
+        // 解除時は保存に失敗しても配信を止め、次の解除要求で保存を再試行する。
+        if (devices.delete(deviceId)) pendingRemoval = true;
+        return pendingRemoval ? Effect.as(save(devices), true) : Effect.succeed(false);
+      }),
     );
 
   /** One envelope to one device, signed by `Hk`. */

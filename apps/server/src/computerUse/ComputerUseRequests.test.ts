@@ -16,7 +16,6 @@ import * as Layer from "effect/Layer";
 import * as Ref from "effect/Ref";
 
 import type { McpInvocationScope } from "../mcp/McpInvocationContext.ts";
-import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as ComputerUseRequests from "./ComputerUseRequests.ts";
 import * as ComputerUseService from "./ComputerUseService.ts";
 
@@ -90,62 +89,63 @@ function makeHarness(options?: { readonly initiallyEnabled?: boolean }) {
       }),
     );
 
-    const threadManagementLayer = Layer.mock(ThreadManagementService.ThreadManagementService)({
-      getThreadRecords: (_threadId, _tables) =>
-        Effect.gen(function* () {
-          const turnItems = yield* Ref.get(cardsRef);
-          return {
-            thread: { id: THREAD_ID, deletedAt: null },
-            runs: [
-              {
-                id: RUN_ID,
-                rootNodeId: NODE_ID,
-                providerInstanceId: PROVIDER_ID,
-                status: "running",
-                createdAt: now,
-              },
-            ],
-            turnItems,
-          } as never;
-        }),
-      dispatch: (command) =>
-        Effect.gen(function* () {
-          const cmd = command as OrchestrationV2InternalCommand;
-          yield* Ref.update(dispatchesRef, (list) => [...list, cmd]);
-          if (cmd.type === "computer_use_request.record") {
-            const card: OrchestrationV2TurnItem = {
-              id: cmd.turnItemId,
-              threadId: cmd.threadId,
-              runId: cmd.runId,
-              nodeId: cmd.nodeId,
-              providerThreadId: null,
-              providerTurnId: null,
-              nativeItemRef: null,
-              parentItemId: null,
-              ordinal: 1,
-              status: cmd.computerUseStatus === "pending" ? "waiting" : "completed",
-              title: "Enable Desktop Automation",
-              startedAt: now,
-              completedAt: cmd.computerUseStatus === "pending" ? null : now,
-              updatedAt: now,
-              type: "computer_use_request",
-              reason: cmd.reason,
-              needsDownload: cmd.needsDownload,
-              computerUseStatus: cmd.computerUseStatus,
-              ...(cmd.failure === undefined ? {} : { failure: cmd.failure }),
-            };
-            yield* Ref.update(cardsRef, (items) => [
-              ...items.filter((item) => item.id !== card.id),
-              card,
-            ]);
-          }
-          return undefined as never;
-        }),
+    const requests = ComputerUseRequests.make({
+      threadManagement: {
+        getThreadRecords: (_threadId, _tables) =>
+          Effect.gen(function* () {
+            const turnItems = yield* Ref.get(cardsRef);
+            return {
+              thread: { id: THREAD_ID, deletedAt: null },
+              runs: [
+                {
+                  id: RUN_ID,
+                  rootNodeId: NODE_ID,
+                  providerInstanceId: PROVIDER_ID,
+                  status: "running",
+                  createdAt: now,
+                },
+              ],
+              turnItems,
+            } as never;
+          }),
+        dispatch: (command) =>
+          Effect.gen(function* () {
+            const cmd = command as OrchestrationV2InternalCommand;
+            yield* Ref.update(dispatchesRef, (list) => [...list, cmd]);
+            if (cmd.type === "computer_use_request.record") {
+              const card: OrchestrationV2TurnItem = {
+                id: cmd.turnItemId,
+                threadId: cmd.threadId,
+                runId: cmd.runId,
+                nodeId: cmd.nodeId,
+                providerThreadId: null,
+                providerTurnId: null,
+                nativeItemRef: null,
+                parentItemId: null,
+                ordinal: 1,
+                status: cmd.computerUseStatus === "pending" ? "waiting" : "completed",
+                title: "Enable Desktop Automation",
+                startedAt: now,
+                completedAt: cmd.computerUseStatus === "pending" ? null : now,
+                updatedAt: now,
+                type: "computer_use_request",
+                reason: cmd.reason,
+                needsDownload: cmd.needsDownload,
+                computerUseStatus: cmd.computerUseStatus,
+                ...(cmd.failure === undefined ? {} : { failure: cmd.failure }),
+              };
+              yield* Ref.update(cardsRef, (items) => [
+                ...items.filter((item) => item.id !== card.id),
+                card,
+              ]);
+            }
+            return undefined as never;
+          }),
+      },
     });
 
-    const layer = ComputerUseRequests.layer.pipe(
+    const layer = Layer.effect(ComputerUseRequests.ComputerUseRequests, requests).pipe(
       Layer.provide(computerUseLayer),
-      Layer.provide(threadManagementLayer),
       Layer.provide(NodeCrypto.layer),
     );
 

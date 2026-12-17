@@ -139,8 +139,14 @@ export class ComputerUseRequests extends Context.Service<
   }
 >()("t3/computerUse/ComputerUseRequests") {}
 
-const make = Effect.gen(function* () {
-  const threadManagement = yield* ThreadManagementService.ThreadManagementService;
+export const make = Effect.fnUntraced(function* ({
+  threadManagement,
+}: {
+  readonly threadManagement: Pick<
+    ThreadManagementService.ThreadManagementService["Service"],
+    "getThreadRecords" | "dispatch"
+  >;
+}) {
   const computerUse = yield* ComputerUseService.ComputerUseService;
   const random = yield* SecureRandom.SecureRandom;
   const answerLocks = yield* KeyedLock.make<TurnItemId>();
@@ -283,6 +289,9 @@ const make = Effect.gen(function* () {
         `command:mcp:${encodeURIComponent(scope.requestNamespace)}:computer-use-pending:${encodeURIComponent(key)}`,
       ),
     ).pipe(
+      Effect.tapError((error) =>
+        Effect.logWarning("自動操作の確認カードを記録できませんでした", error._tag),
+      ),
       Effect.mapError(
         () =>
           new OrchestratorMcpFailure({
@@ -368,4 +377,11 @@ const make = Effect.gen(function* () {
   return ComputerUseRequests.of({ requestEnable, answer });
 });
 
-export const layer = Layer.effect(ComputerUseRequests, make);
+export const layer = Layer.effect(
+  ComputerUseRequests,
+  Effect.gen(function* () {
+    return yield* make({
+      threadManagement: yield* ThreadManagementService.ThreadManagementService,
+    });
+  }),
+);

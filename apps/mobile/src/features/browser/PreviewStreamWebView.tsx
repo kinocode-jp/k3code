@@ -1,4 +1,5 @@
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import { Base64 } from "effect/encoding";
 import { Button } from "../../components/ui/Button";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import * as Dialog from "../../components/ui/Dialog";
@@ -42,6 +43,7 @@ import {
   previewStreamDocument,
   previewStreamMessage,
   type PreviewStreamConfiguration,
+  type RelayPreviewEvent,
 } from "./preview-stream-document";
 
 export interface PreviewStreamRef {
@@ -128,7 +130,7 @@ function offerDownload(download: PreviewStreamDownload) {
 const MAX_REFUSALS = 3;
 
 export function PreviewStreamWebView(
-  props: Omit<PreviewStreamConfiguration, "access" | "labels"> &
+  props: Omit<PreviewStreamConfiguration, "access" | "labels" | "relay"> &
     Omit<NativeStreamBridge, "onUnauthorized" | "onRefused"> & {
       readonly environmentId: EnvironmentId;
       readonly paused?: boolean;
@@ -192,6 +194,7 @@ function AuthorizedPreviewStream({
   const unauthorized = useRef(0);
   const configuration = JSON.stringify({
     access: props.access,
+    relay: !!props.access.openPreviewSocket,
     threadId: props.threadId,
     tabId: props.tabId,
     interactive: props.interactive,
@@ -236,6 +239,7 @@ function AuthorizedPreviewStream({
 
 function PreviewStreamDocumentView({
   ref,
+  access,
   configuration,
   background,
   compact,
@@ -251,6 +255,7 @@ function PreviewStreamDocumentView({
   onStreaming,
   onRecoverProcess,
 }: Omit<NativeStreamBridge, "onUnauthorized" | "onRefused"> & {
+  readonly access: PreviewStreamConfiguration["access"];
   readonly configuration: string;
   readonly background: string;
   readonly onUnauthorized: () => boolean;
@@ -259,6 +264,38 @@ function PreviewStreamDocumentView({
   readonly onRecoverProcess: () => boolean;
 }) {
   const webView = useRef<WebView<object>>(null);
+  const relay = useRef<{
+    id: number;
+    socket: ReturnType<NonNullable<typeof access.openPreviewSocket>>;
+  } | null>(null);
+  const closeRelay = () => {
+    const previous = relay.current;
+    relay.current = null;
+    previous?.socket.close();
+  };
+  const openRelay = (id: number, query: string) => {
+    if (!access.openPreviewSocket) return;
+    closeRelay();
+    const socket = access.openPreviewSocket(query);
+    relay.current = { id, socket };
+    socket.binaryType = "arraybuffer";
+    const deliver = (event: RelayPreviewEvent) => {
+      if (relay.current?.socket !== socket) return;
+      webView.current?.injectJavaScript(
+        `window.T3PreviewStream?.relayEvent(${JSON.stringify(id)},${JSON.stringify(event)}); true;`,
+      );
+    };
+    socket.addEventListener("open", () => deliver({ type: "open" }));
+    socket.addEventListener("message", ({ data }) => {
+      if (typeof data === "string") deliver({ type: "text", data });
+      else if (data instanceof ArrayBuffer)
+        deliver({ type: "frame", data: Base64.encode(new Uint8Array(data)) });
+    });
+    socket.addEventListener("close", ({ code, reason }) => {
+      deliver({ type: "close", code: code ?? 1006, reason: reason ?? "" });
+      if (relay.current?.socket === socket) relay.current = null;
+    });
+  };
   const gt = useGT();
   const messages = useMessages();
   const active = useRef(false);
@@ -313,6 +350,7 @@ function PreviewStreamDocumentView({
   const fail = (message: string) => {
     if (!active.current || failed.current) return;
     failed.current = true;
+    closeRelay();
     clearBootstrapTimer();
     webView.current?.injectJavaScript("window.T3PreviewStream?.stop(); true;");
     onStreamingChange?.(false);
@@ -327,6 +365,7 @@ function PreviewStreamDocumentView({
     fail(m(msg("Browser viewer could not start. Reconnect to try again."))),
   );
   const streamEnded = useEffectEvent(() => {
+    closeRelay();
     onStreamingChange?.(false);
     onControl?.(null);
   });
@@ -407,6 +446,15 @@ function PreviewStreamDocumentView({
             const message = previewStreamMessage(event.nativeEvent.data);
             if (message === null) return;
             switch (message.type) {
+              case "relayOpen":
+                openRelay(message.id, message.query);
+                return;
+              case "relaySend":
+                if (relay.current?.id === message.id) relay.current.socket.send(message.data);
+                return;
+              case "relayClose":
+                if (relay.current?.id === message.id) closeRelay();
+                return;
               case "control": {
                 setControl(message);
                 if (message.controller !== "you") setSelectMenu(null);

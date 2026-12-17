@@ -1,87 +1,116 @@
-import { EnvironmentId, type K3RelayHostState } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  type K3RelayHostState,
+  type K3RelayAccountProvider,
+  type AuthPairingCredentialResult,
+} from "@t3tools/contracts";
 import * as Result from "effect/Result";
+import * as DateTime from "effect/DateTime";
+import type { ComponentProps } from "react";
+import { ensureLocalApi } from "~/localApi";
+import { K3RelayAccountPanel, type K3RelayAccountSettings } from "./K3RelayAccountSettings";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 
 import { render } from "../../../test/render";
 import "~/index.css";
-import { ExternalMcpSpotlightSection } from "./ExternalMcpSpotlightSection";
 import {
-  K3RelaySettings,
+  ExternalMcpSpotlightView,
+  type ExternalMcpSpotlightSection as Spotlight,
+} from "./ExternalMcpSpotlightSection";
+import {
+  K3RelaySettingsPanel,
+  type K3RelaySettings as Settings,
   type K3RelaySettingsActions,
   K3RelaySettingsView,
 } from "./K3RelaySettings";
 
-const login = vi.hoisted(() => ({
-  interruptedAt: undefined as number | undefined,
-  host: null as K3RelayHostState | null,
-  providers: [] as string[],
-  setEnabled: vi.fn(async () => ({ ok: true as const })),
-  setMcp: vi.fn(async () => ({ ok: true as const })),
-  signIn: vi.fn(async () => ({ ok: true, value: { authorizeUrl: "https://example.test/login" } })),
-  openExternal: vi.fn(async () => {}),
-  mintCode: vi.fn(async () =>
-    Result.succeed({
-      id: "code-1",
-      credential: "ABCD1234EFGH",
-      label: "Gemini Web",
-      expiresAt: { epochMilliseconds: NOW + 300_000 },
-    }),
-  ),
-}));
-vi.mock("~/k3relay/hostApi", () => ({
-  useK3RelayHostState: () => ({ state: login.host, error: null }),
-  useK3RelayHostActions: () => ({
-    setEnabled: login.setEnabled,
-    setMcp: login.setMcp,
-  }),
-  useK3RelayAccountState: () => ({
-    state: {
-      availableProviders: login.providers,
-      signedIn: !!login.interruptedAt,
-      provider: login.interruptedAt ? "kinocode" : null,
-      lastPairingInterruptedAt: login.interruptedAt,
-      signInPending: false,
-      requireApproval: true,
-      pendingDevice: null,
-      lastError: null,
-    },
-    error: null,
-  }),
-  useK3RelayAccountActions: () => ({ signIn: login.signIn }),
-}));
-vi.mock("~/localApi", () => ({
-  readLocalApi: () => ({ shell: { openExternal: login.openExternal } }),
-}));
-vi.mock("~/state/peerPairingCode", () => ({
-  mintMcpApprovalCodeOn: login.mintCode,
-}));
-vi.mock("~/state/session", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("~/state/session")>();
-  return {
-    ...actual,
-    useEnvironmentScope: (
-      environmentId: Parameters<typeof actual.useEnvironmentScope>[0],
-      scope: Parameters<typeof actual.useEnvironmentScope>[1],
-    ) => (scope === "access:write" ? true : actual.useEnvironmentScope(environmentId, scope)),
-    useEnvironmentSessionState: () => ({
-      data: {
-        authenticated: true,
-        scopes: [
-          "orchestration:read",
-          "orchestration:operate",
-          "terminal:operate",
-          "access:write",
-          "relay:read",
-          "relay:write",
-        ],
-      },
-    }),
+function setup() {
+  const login = {
+    interruptedAt: undefined as number | undefined,
+    host: null as K3RelayHostState | null,
+    providers: [] as K3RelayAccountProvider[],
+    setEnabled: vi.fn(async () => ({ ok: true as const, value: undefined })),
+    setMcp: vi.fn(async () => ({ ok: true as const, value: undefined })),
+    signIn: vi.fn(async () => ({
+      ok: true as const,
+      value: { authorizeUrl: "https://example.test/login" },
+    })),
+    openExternal: vi.fn(async () => {}),
+    mintCode: vi.fn(async (): Promise<Result.Result<AuthPairingCredentialResult, unknown>> =>
+      Result.succeed({
+        id: "code-1",
+        credential: "ABCD1234EFGH",
+        label: "Gemini Web",
+        expiresAt: DateTime.makeUnsafe(NOW + 300_000),
+      }),
+    ),
   };
-});
-vi.mock("~/state/managedPolicy", () => ({
-  useManagedPolicy: () => undefined,
-}));
+
+  function Account(props: ComponentProps<typeof K3RelayAccountSettings>) {
+    return (
+      <K3RelayAccountPanel
+        {...props}
+        session={{
+          state: {
+            availableProviders: login.providers,
+            signedIn: !!login.interruptedAt,
+            provider: login.interruptedAt ? "kinocode" : null,
+            signedInAt: login.interruptedAt ?? null,
+            accountId: null,
+            approvalOptOutAt: null,
+            ...(login.interruptedAt === undefined
+              ? {}
+              : { lastPairingInterruptedAt: login.interruptedAt }),
+            signInPending: false,
+            requireApproval: true,
+            pendingDevice: null,
+            lastError: null,
+          },
+          error: null,
+        }}
+        account={{
+          signIn: login.signIn,
+          signOut: vi.fn(),
+          setApproval: vi.fn(),
+          getKinocodeUsage: vi.fn(),
+        }}
+        canSetUpApi={false}
+      />
+    );
+  }
+
+  function K3RelaySettings({
+    state,
+    ...props
+  }: ComponentProps<typeof Settings> & { state: K3RelayHostState | null }) {
+    return (
+      <K3RelaySettingsPanel
+        {...props}
+        relay={{ state, error: null }}
+        host={{ ...makeActions(), setEnabled: login.setEnabled, setMcp: login.setMcp }}
+        Account={Account}
+      />
+    );
+  }
+
+  function ExternalMcpSpotlightSection({
+    state,
+    ...props
+  }: ComponentProps<typeof Spotlight> & { state: K3RelayHostState | null }) {
+    return (
+      <ExternalMcpSpotlightView
+        {...props}
+        relay={{ state, error: null }}
+        host={login}
+        levels={new Map()}
+        mintCode={login.mintCode}
+      />
+    );
+  }
+
+  return { login, K3RelaySettings, ExternalMcpSpotlightSection };
+}
 
 const NOW = 1_800_000_000_000;
 
@@ -127,9 +156,14 @@ const makeActions = () =>
 
 describe("K3RelaySettingsView", () => {
   it("オンにした端末で登録完了後に一度だけ Kinocode の認証を開く", async () => {
+    const { login, K3RelaySettings } = setup();
+    using _shell = vi
+      .spyOn(ensureLocalApi().shell, "openExternal")
+      .mockImplementation(login.openExternal);
     login.host = { ...baseState, enabled: false, registered: false, status: "disabled" };
     const panel = () => (
       <K3RelaySettings
+        state={login.host}
         environmentId={EnvironmentId.make("local")}
         localHost
         canWrite
@@ -151,12 +185,17 @@ describe("K3RelaySettingsView", () => {
     expect(login.openExternal).toHaveBeenCalledTimes(1);
   });
   it("承認前に切れた要求は理由を残し、承認操作を表示しない", async () => {
+    const { login, K3RelaySettings } = setup();
+    using _shell = vi
+      .spyOn(ensureLocalApi().shell, "openExternal")
+      .mockImplementation(login.openExternal);
     login.host = baseState;
     vi.setSystemTime(NOW);
     login.interruptedAt = NOW;
     try {
       await using screen = await render(
         <K3RelaySettings
+          state={login.host}
           environmentId={EnvironmentId.make("local")}
           localHost
           canWrite={false}
@@ -172,11 +211,16 @@ describe("K3RelaySettingsView", () => {
     }
   });
   it("同じアカウントの端末を許可するログインだけが自動接続を要求する", async () => {
+    const { login, K3RelaySettings } = setup();
+    using _shell = vi
+      .spyOn(ensureLocalApi().shell, "openExternal")
+      .mockImplementation(login.openExternal);
     login.host = baseState;
     login.providers = ["kinocode"];
-    login.signIn.mockClear();
+
     await using screen = await render(
       <K3RelaySettings
+        state={login.host}
         environmentId={EnvironmentId.make("local")}
         localHost
         canWrite
@@ -192,10 +236,15 @@ describe("K3RelaySettingsView", () => {
     }
   });
   it("公式リレーの認証方法が未取得でもログイン時に再確認できる", async () => {
+    const { login, K3RelaySettings } = setup();
+    using _shell = vi
+      .spyOn(ensureLocalApi().shell, "openExternal")
+      .mockImplementation(login.openExternal);
     login.host = baseState;
     login.providers = [];
     await using screen = await render(
       <K3RelaySettings
+        state={login.host}
         environmentId={EnvironmentId.make("local")}
         localHost
         canWrite
@@ -203,8 +252,7 @@ describe("K3RelaySettingsView", () => {
       />,
     );
     expect(screen.getByText(/This relay does not offer sign-in/).query()).toBeNull();
-    login.signIn.mockClear();
-    login.openExternal.mockClear();
+
     const open = vi.spyOn(window, "open").mockReturnValue(null);
     try {
       await screen.getByRole("button", { name: "Sign in with Kinocode" }).click();
@@ -216,9 +264,13 @@ describe("K3RelaySettingsView", () => {
     expect(login.openExternal).toHaveBeenCalledWith("https://example.test/login");
   });
   it("ブラウザのログインタブを通信前に開いてから認証ページへ進む", async () => {
+    const { login, K3RelaySettings } = setup();
+    using _shell = vi
+      .spyOn(ensureLocalApi().shell, "openExternal")
+      .mockImplementation(login.openExternal);
     login.host = baseState;
     login.providers = ["kinocode"];
-    login.signIn.mockClear();
+
     const doc = document.implementation.createHTMLDocument();
     const navigate = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
     const open = vi
@@ -227,6 +279,7 @@ describe("K3RelaySettingsView", () => {
     try {
       await using screen = await render(
         <K3RelaySettings
+          state={login.host}
           environmentId={EnvironmentId.make("local")}
           localHost
           canWrite
@@ -244,6 +297,10 @@ describe("K3RelaySettingsView", () => {
   });
 
   it("既定のブラウザを開けないときは画面にエラーを残す", async () => {
+    const { login, K3RelaySettings } = setup();
+    using _shell = vi
+      .spyOn(ensureLocalApi().shell, "openExternal")
+      .mockImplementation(login.openExternal);
     login.host = baseState;
     login.providers = ["kinocode"];
     login.openExternal.mockRejectedValueOnce(new Error("blocked"));
@@ -251,6 +308,7 @@ describe("K3RelaySettingsView", () => {
     try {
       await using screen = await render(
         <K3RelaySettings
+          state={login.host}
           environmentId={EnvironmentId.make("local")}
           localHost
           canWrite
@@ -566,16 +624,18 @@ describe("K3RelaySettingsView", () => {
 
 describe("ExternalMcpSpotlightSection", () => {
   it("enables K3 Connect and external MCP in one click, issues & copies a code inline, resets on environment switch, and opens Gemini Web without overwriting clipboard", async () => {
-    login.setEnabled.mockClear();
-    login.setMcp.mockClear();
-    login.openExternal.mockClear();
-    login.mintCode.mockClear();
+    const { login, ExternalMcpSpotlightSection } = setup();
+    using _shell = vi
+      .spyOn(ensureLocalApi().shell, "openExternal")
+      .mockImplementation(login.openExternal);
+
     login.host = { ...baseState, enabled: false, registered: false, status: "disabled" };
     vi.setSystemTime(NOW);
 
     try {
       await using screen = await render(
         <ExternalMcpSpotlightSection
+          state={login.host}
           key="local"
           environmentId={EnvironmentId.make("local")}
           environmentLabel="My PC"
@@ -596,6 +656,7 @@ describe("ExternalMcpSpotlightSection", () => {
       };
       await screen.rerender(
         <ExternalMcpSpotlightSection
+          state={login.host}
           key="local"
           environmentId={EnvironmentId.make("local")}
           environmentLabel="My PC"
@@ -622,6 +683,7 @@ describe("ExternalMcpSpotlightSection", () => {
       // Switching environments remounts the spotlight section and clears the previous code.
       await screen.rerender(
         <ExternalMcpSpotlightSection
+          state={login.host}
           key="remote"
           environmentId={EnvironmentId.make("remote")}
           environmentLabel="Remote PC"
@@ -635,6 +697,10 @@ describe("ExternalMcpSpotlightSection", () => {
   });
 
   it("shows the reason instead of Waiting when external MCP is unsupported or blocked by transport policy", async () => {
+    const { login, ExternalMcpSpotlightSection } = setup();
+    using _shell = vi
+      .spyOn(ensureLocalApi().shell, "openExternal")
+      .mockImplementation(login.openExternal);
     login.host = {
       ...baseState,
       enabled: true,
@@ -644,6 +710,7 @@ describe("ExternalMcpSpotlightSection", () => {
 
     await using screen = await render(
       <ExternalMcpSpotlightSection
+        state={login.host}
         key="local"
         environmentId={EnvironmentId.make("local")}
         environmentLabel="My PC"
@@ -658,18 +725,12 @@ describe("ExternalMcpSpotlightSection", () => {
   });
 
   it("resets minting state and ignores stale results when MCP is turned off mid-request", async () => {
-    const deferred = Promise.withResolvers<
-      Result.Result<
-        {
-          readonly id: string;
-          readonly credential: string;
-          readonly label: string;
-          readonly expiresAt: { readonly epochMilliseconds: number };
-        },
-        unknown
-      >
-    >();
-    login.mintCode.mockImplementationOnce(() => deferred.promise as never);
+    const { login, ExternalMcpSpotlightSection } = setup();
+    using _shell = vi
+      .spyOn(ensureLocalApi().shell, "openExternal")
+      .mockImplementation(login.openExternal);
+    const deferred = Promise.withResolvers<Result.Result<AuthPairingCredentialResult, unknown>>();
+    login.mintCode.mockImplementationOnce(() => deferred.promise);
     login.host = {
       ...baseState,
       enabled: true,
@@ -679,6 +740,7 @@ describe("ExternalMcpSpotlightSection", () => {
 
     const section = () => (
       <ExternalMcpSpotlightSection
+        state={login.host}
         key="local"
         environmentId={EnvironmentId.make("local")}
         environmentLabel="My PC"
@@ -708,7 +770,7 @@ describe("ExternalMcpSpotlightSection", () => {
         id: "stale",
         credential: "STALE1234567",
         label: "Gemini Web",
-        expiresAt: { epochMilliseconds: NOW + 300_000 },
+        expiresAt: DateTime.makeUnsafe(NOW + 300_000),
       }),
     );
     await deferred.promise;

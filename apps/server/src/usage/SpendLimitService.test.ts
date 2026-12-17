@@ -6,11 +6,9 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 
-import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as SpendLimitService from "./SpendLimitService.ts";
-import * as UsageService from "./UsageService.ts";
 import type { RateTable } from "./usagePricing.ts";
 
 const threadId = ThreadId.make("thread-spend-test");
@@ -66,14 +64,13 @@ function makeHarness(input: {
     ],
   };
 
-  return SpendLimitService.layer.pipe(
-    Layer.provide(
-      Layer.mock(ProjectionStore.ProjectionStoreV2)({
+  return Layer.effect(
+    SpendLimitService.SpendLimitService,
+    SpendLimitService.make({
+      projections: {
         getThreadRecords: () => Effect.succeed(projection as never),
-      }),
-    ),
-    Layer.provide(
-      Layer.mock(UsageService.UsageService)({
+      },
+      usageService: {
         getRateTable: Effect.succeed(rateTable as never),
         readSummary: ({ untilDay }) =>
           Effect.succeed({
@@ -82,8 +79,9 @@ function makeHarness(input: {
                 ? [{ day: untilDay as UsageDay, costUsd: input.dayCostUsd ?? 0 }]
                 : [],
           } as never),
-      }),
-    ),
+      },
+    }),
+  ).pipe(
     Layer.provide(
       ServerSettings.ServerSettingsService.layerTest({
         spendLimits: {

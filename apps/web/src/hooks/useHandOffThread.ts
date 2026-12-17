@@ -27,7 +27,7 @@ function failureToast(description: string) {
   );
 }
 
-/** 元と同じタイトルの新しいスレッドを開く。元の会話は、上限内で選んだ履歴だけを引き継ぐ。 */
+/** 元と同じタイトルの新しいスレッドを開く。元のIDと引き継ぎ指示だけを送る。 */
 export function useHandOffThread() {
   const navigate = useNavigate();
   const handOff = useAtomCommand(threadEnvironment.handOff, { reportFailure: false });
@@ -35,7 +35,7 @@ export function useHandOffThread() {
     const targetThreadId = newThreadId();
     const result = await handOff({
       environmentId: threadRef.environmentId,
-      input: { sourceThreadId: threadRef.threadId, targetThreadId, title },
+      input: { sourceThreadId: threadRef.threadId, targetThreadId, title, resolve: m },
     });
     if (result._tag === "Failure") {
       if (!isAtomCommandInterrupted(result)) {

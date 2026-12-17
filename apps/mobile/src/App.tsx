@@ -52,8 +52,8 @@ import {
 import { RootStack, rootPathnameFromState, workspaceLocationFromState } from "./Stack";
 import { I18nProvider } from "./i18n/I18nProvider";
 import { DEFAULT_LOCALE } from "./i18n/locales";
-import { installK3RelayNotificationRefresh } from "./features/agent-awareness/relayPushRegistration";
 import { appAtomRegistry } from "./state/atom-registry";
+import { installK3RelayNotificationRefresh } from "./features/agent-awareness/relayPushRegistration";
 import { installK3RelayLinks } from "./features/connection/k3relayLinks";
 import { subscribeComposerDraftModelReconciliation } from "./state/use-composer-drafts";
 import { environmentThreadShells, foregroundReturnsAtom, threadEnvironment } from "./state/threads";
@@ -117,7 +117,8 @@ import { pruneNewTaskFlowStates } from "./features/threads/new-task-flow-state";
 import { pruneNewTaskBranchCheckouts } from "./features/threads/NewTaskDraftRouteScreen";
 import { installAppUpdateChecks } from "./features/updates/app-updates";
 import { perfProbe } from "./features/development/perf-probe-hooks";
-import { configuredHostedAppUrl, hostedAppLinkPrefixes } from "./lib/hostedApp";
+import { configuredHostedAppUrl } from "./lib/hostedApp";
+import { hostedAppLinkPrefixes } from "./lib/hostedApp.logic";
 
 import "../global.css";
 
@@ -231,7 +232,6 @@ function installForegroundReturns(): () => void {
 }
 
 const appServiceDisposers = [
-  installK3RelayNotificationRefresh(),
   installUiRuntimeMemoryWarningGc(),
   installForegroundReturns(),
   subscribeComposerDraftModelReconciliation({
@@ -250,6 +250,7 @@ const appServiceDisposers = [
   installAgentNotificationNavigation(linkToAppPath),
   installAppShortcuts(linkToAppPath),
   installK3RelayLinks(appAtomRegistry, linkToAppPath),
+  installK3RelayNotificationRefresh(),
   installAppUpdateChecks(),
   installShowcaseCapture(rootPathnameFromState),
 ];

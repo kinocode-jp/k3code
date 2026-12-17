@@ -37,6 +37,14 @@ import * as RpcSerialization from "effect/rpc/RpcSerialization";
 import { AsyncResult } from "effect/reactivity";
 
 import { resolveRemoteDpopWebSocketConnectionUrl } from "../authorization/remote.ts";
+import * as RemoteEnvironmentAuthorization from "../authorization/service.ts";
+import { RemoteDpopAccessTokenStore } from "../authorization/tokenStore.ts";
+import * as ConnectionCredentialStore from "../connection/credentialStore.ts";
+import {
+  createPreviewStreamClient,
+  PREVIEW_STREAM_BASE_PATH,
+} from "../preview/serverBrowserStream.ts";
+import { resolveDeviceHubAccess } from "../state/deviceHubAccess.ts";
 import {
   type ConnectionRegistration,
   K3RelayConnectionRegistration,
@@ -310,6 +318,111 @@ const memoryAssetStore = () => {
 const isK3RelayRegistration = Schema.is(K3RelayConnectionRegistration);
 
 describe("K3 Relay client against the real host", () => {
+  it.live("リレーの端末署名でプレビューを開き、画面と操作を双方向に送る", () =>
+    Effect.gen(function* () {
+      const relay = yield* startRelay;
+      const host = yield* startHost(relay.url);
+      const { registration } = yield* pairThroughOnboarding(host);
+      const { target, credential } = registration;
+      const { transport, mux } = yield* openK3RelayTunnel(
+        yield* k3relayTunnelInput(registration.profile),
+      );
+      // 暗号化チャネルを開いただけでは画面を取得できない。
+      const unsigned = yield* mux.open({
+        kind: "ws",
+        path: `${PREVIEW_STREAM_BASE_PATH}/ws?threadId=thread&tabId=tab`,
+        headers: [],
+        protocols: [],
+      });
+      expect((yield* unsigned.awaitResponse).status).toBe(403);
+      yield* unsigned.close();
+      const httpBaseUrl = K3_RELAY_PROVISIONAL_ORIGIN;
+      const httpAuthorization = {
+        _tag: "Dpop",
+        accessToken: credential.accessToken,
+        expiresAtEpochMs: credential.expiresAtEpochMs,
+        directConnection: { connectionId: target.connectionId, httpBaseUrl },
+      } as const;
+      const access = yield* resolveDeviceHubAccess({
+        prepared: {
+          target,
+          transport,
+          httpBaseUrl,
+          httpAuthorization,
+          environmentId: target.environmentId,
+          label: target.label,
+          socketUrl: K3RELAY_VIRTUAL_WS_ORIGIN,
+        },
+        hubBasePath: PREVIEW_STREAM_BASE_PATH,
+        feature: "preview-stream",
+      }).pipe(
+        Effect.provide(
+          RemoteEnvironmentAuthorization.layer.pipe(
+            Layer.provide(
+              Layer.mergeAll(
+                ConnectionCredentialStore.layerMemory([[target.connectionId, credential]]),
+                ManagedRelay.layer({ relayUrl: "", clientId: "t3-mobile" }),
+                Layer.succeed(ClientCapabilities.CloudSession, {
+                  identity: Effect.succeedNone,
+                  clerkToken: Effect.die("unexpected"),
+                }),
+                Layer.succeed(ClientCapabilities.RelayDeviceIdentity, {
+                  deviceId: Effect.succeedNone,
+                }),
+                Layer.succeed(RemoteDpopAccessTokenStore, {
+                  get: () => Effect.succeedNone,
+                  put: () => Effect.void,
+                  remove: () => Effect.void,
+                }),
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(access.query).toEqual({});
+      const message = {
+        type: "mouse",
+        action: "down",
+        x: 20,
+        y: 40,
+        button: "left",
+        buttons: 1,
+        clickCount: 1,
+        modifiers: 0,
+      } as const;
+      const result = Promise.withResolvers<string>();
+      const frames: Uint8Array[] = [];
+      const viewer = createPreviewStreamClient(
+        {
+          access,
+          threadId: "thread",
+          tabId: "tab",
+          maxWidth: 640,
+          maxHeight: 480,
+        },
+        {
+          onFrame: (data) => {
+            frames.push(new Uint8Array(data));
+            if (!viewer.send(message)) result.reject(new Error("操作権がありません"));
+          },
+          onViewport: () => {},
+          onConnectedChange: () => {},
+          onUnauthorized: () => result.reject(new Error("配信接続を拒否されました")),
+          onClipboard: result.resolve,
+        },
+      );
+      yield* Effect.addFinalizer(() => Effect.sync(() => viewer.stop()));
+      const reply = yield* Effect.promise(() => result.promise);
+      expect(frames).toEqual([new Uint8Array([255, 216, 255, 217])]);
+      expect(JSON.parse(reply)).toEqual({
+        canOperate: true,
+        threadId: "thread",
+        tabId: "tab",
+        message,
+      });
+    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(layerDevice, layerWebSocketGlobal))),
+  );
+
   it.live(
     "pairs with matching codes, redeems the bootstrap credential, and calls RPCs through the mux",
     () =>

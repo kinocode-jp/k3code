@@ -601,7 +601,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
             fullSwipeWidth={props.width - 20}
             onSwipeableClose={handleSwipeableClose}
             onSwipeableWillOpen={handleSwipeableWillOpen}
-            simultaneousSwipeGesture={sidebarScrollGesture}
+            simultaneousSwipeGesture={Platform.OS === "ios" ? sidebarScrollGesture : undefined}
           />
         );
       }
@@ -695,7 +695,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
             onMoveThread={moveThread}
             onSwipeableClose={handleSwipeableClose}
             onSwipeableWillOpen={handleSwipeableWillOpen}
-            simultaneousSwipeGesture={sidebarScrollGesture}
+            simultaneousSwipeGesture={Platform.OS === "ios" ? sidebarScrollGesture : undefined}
           />
         );
       }

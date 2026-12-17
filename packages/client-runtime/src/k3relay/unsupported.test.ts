@@ -30,7 +30,7 @@ const layerNoNetwork = FetchHttpClient.layer.pipe(
   ),
 );
 
-describe("features the relay never carries", () => {
+describe("リレーで利用できない機能と署名用の接続がない場合", () => {
   it.effect("are refused on the device, with the reason, before any request", () =>
     Effect.gen(function* () {
       requests = 0;

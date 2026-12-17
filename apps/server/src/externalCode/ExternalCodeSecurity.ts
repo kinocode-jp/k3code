@@ -1,5 +1,6 @@
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- 実パスとパス区切りをOSの規則で検証する。
 import * as NodeFSP from "node:fs/promises";
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- 実パスとパス区切りをOSの規則で検証する。
 import * as NodePath from "node:path";
 
 import {
@@ -124,7 +125,7 @@ const clampProfile = (
 ): ExternalCodeMcpProfile =>
   PROFILE_RANK[configured] <= PROFILE_RANK[ceiling] ? configured : ceiling;
 
-export function resolveEffectiveProfile(
+function resolveEffectiveProfile(
   settings: ExternalCodeMcpSettings,
   scope: McpInvocationContext.McpInvocationScope,
 ): {

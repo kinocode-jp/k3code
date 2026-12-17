@@ -13,7 +13,7 @@ import * as References from "effect/References";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import { Command, Flag, GlobalFlag } from "effect/cli";
 import * as CliError from "effect/cli/CliError";
-import { FetchHttpClient, HttpClient } from "effect/http";
+import type { HttpClient } from "effect/http";
 
 import packageJson from "../../package.json" with { type: "json" };
 import * as ServerE2eeIdentity from "../auth/ServerE2eeIdentity.ts";
@@ -120,7 +120,6 @@ const runRelayCli = Effect.fn("cli.k3connect.run")(function* <A, E>(
     ServerSecretStore.layer,
     identityLayer,
     CliService.layer(config),
-    FetchHttpClient.layer,
   ).pipe(
     Layer.provideMerge(ServerConfig.layer(config)),
     Layer.provide(Layer.succeed(References.MinimumLogLevel, minimumLogLevel)),

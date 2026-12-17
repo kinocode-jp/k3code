@@ -119,20 +119,40 @@ function ApprovalCodeBox({
   );
 }
 
-export function ExternalMcpSpotlightSection({
-  environmentId,
-  environmentLabel = "K3 Code",
-  canWrite,
-}: {
+interface ExternalMcpSpotlightSectionProps {
   readonly environmentId: EnvironmentId;
   readonly environmentLabel?: string | undefined;
   readonly canWrite: boolean;
+}
+
+export function ExternalMcpSpotlightSection(props: ExternalMcpSpotlightSectionProps) {
+  return (
+    <ExternalMcpSpotlightView
+      {...props}
+      relay={useK3RelayHostState(props.environmentId)}
+      host={useK3RelayHostActions(props.environmentId)}
+      levels={useGrantableMcpLevels(props.environmentId, props.environmentLabel ?? "K3 Code")}
+      mintCode={mintMcpApprovalCodeOn}
+    />
+  );
+}
+
+export function ExternalMcpSpotlightView({
+  environmentId,
+  environmentLabel = "K3 Code",
+  canWrite,
+  relay: { state, error },
+  host,
+  levels,
+  mintCode,
+}: ExternalMcpSpotlightSectionProps & {
+  readonly relay: ReturnType<typeof useK3RelayHostState>;
+  readonly host: Pick<ReturnType<typeof useK3RelayHostActions>, "setEnabled" | "setMcp">;
+  readonly levels: ReturnType<typeof useGrantableMcpLevels>;
+  readonly mintCode: typeof mintMcpApprovalCodeOn;
 }) {
   const gt = useGT();
   const messages = useMessages();
-  const { state, error } = useK3RelayHostState(environmentId);
-  const host = useK3RelayHostActions(environmentId);
-  const levels = useGrantableMcpLevels(environmentId, environmentLabel);
   const defaultAccess =
     DEFAULT_MCP_ACCESS_LEVELS.find((level) => levels.get(level) === undefined) ?? null;
   const [pickedAccess, setPickedAccess] = useState<AuthMcpClientAccess | null>(null);
@@ -267,7 +287,7 @@ export function ExternalMcpSpotlightSection({
     const epoch = ++mintEpochRef.current;
     setMintingCode(true);
     setCodeError(null);
-    const result = await mintMcpApprovalCodeOn(environmentId, access);
+    const result = await mintCode(environmentId, access);
     if (!mountedRef.current || mintEpochRef.current !== epoch) return;
     setMintingCode(false);
     if (Result.isSuccess(result)) {

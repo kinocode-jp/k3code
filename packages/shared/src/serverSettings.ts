@@ -33,10 +33,8 @@ import { createModelSelection, readCustomModelEntries } from "./model.ts";
 import {
   collectEligibleFallbackModels,
   collectPrioritizedFallbackCandidates,
-  findMatchingModelSlug,
   isFallbackProviderEligible,
   isModelSubProviderAvailable,
-  normalizeFallbackModelKey,
   resolveCanonicalFallbackModelSlug,
 } from "./providerFallback.ts";
 import { exhaustedUsageWindow } from "./usageLimits.ts";
@@ -866,13 +864,6 @@ export function modelPreferencesMigrationPatch(
         },
       };
 }
-
-export {
-  collectPrioritizedFallbackCandidates,
-  findMatchingModelSlug,
-  isModelSubProviderAvailable,
-  normalizeFallbackModelKey,
-};
 
 /**
  * Picks the next healthy enabled provider target for manual 1-click error fallback.

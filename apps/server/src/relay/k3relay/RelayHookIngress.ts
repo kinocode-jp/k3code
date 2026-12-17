@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Effect's Crypto has no sync SHA-256.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- 同期処理でSHA-256を計算する。
 import * as NodeCrypto from "node:crypto";
 
 import * as Effect from "effect/Effect";

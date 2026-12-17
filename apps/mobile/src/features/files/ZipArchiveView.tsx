@@ -39,6 +39,7 @@ import * as Dialog from "../../components/ui/Dialog";
 import { FilePreviewModal } from "../../components/ui/FilePreviewModal";
 import { m } from "../../i18n/messages";
 import {
+  isLocalAttachmentUri,
   nativeViewerErrorMessage,
   shareGeneratedAttachment,
   writeGeneratedAttachmentFile,
@@ -223,12 +224,21 @@ function useZipArchive(input: {
     // oxlint-disable-next-line react/set-state-in-effect -- A new archive load resets its progress.
     setState({ status: "loading", receivedBytes: 0, timeLeft: null });
     void (async () => {
-      if (sizeBytes > limit) throw new ZipFailureError({ failure: { ...TOO_LARGE, sizeBytes } });
-      if (isLocal) {
-        const file = new File(uri);
-        return openArchive(await file.arrayBuffer(), abort.signal);
+      const checkSize = (size: number) => {
+        if (size > limit) throw new ZipFailureError({ failure: { ...TOO_LARGE, sizeBytes: size } });
+      };
+      checkSize(sizeBytes);
+      // リレーの添付は端末に保存済みでも、下書きとは異なり容量確認の対象になる。
+      if (!isLocal && !isLocalAttachmentUri(uri)) downloadUrl = (await refresh()) ?? uri;
+      abort.signal.throwIfAborted();
+      if (isLocal || isLocalAttachmentUri(downloadUrl)) {
+        const file = new File(downloadUrl);
+        checkSize(file.size ?? 0);
+        const bytes = await file.arrayBuffer();
+        abort.signal.throwIfAborted();
+        checkSize(bytes.byteLength);
+        return openArchive(bytes, abort.signal);
       }
-      downloadUrl = (await refresh()) ?? uri;
       const response = await fetch(downloadUrl, { signal: abort.signal });
       const headerSize = filePreviewResponseSize(response);
       if (response.status === 413 || (headerSize ?? 0) > limit) {

@@ -1,4 +1,4 @@
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- Long-lived interactive stdio MCP child process managed across requests.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- 複数の要求にまたがる対話型の標準入出力を管理する。
 import * as NodeChildProcess from "node:child_process";
 
 import type {
@@ -248,7 +248,7 @@ export class ManagedCuaDriverProcess {
   private rpc(method: string, params: unknown, timeoutMs: number): Promise<unknown> {
     const id = this.nextId++;
     return new Promise((resolve, reject) => {
-      // @effect-diagnostics-next-line globalTimers:off -- Per-request timeout on Promise-based stdio JSON-RPC bridge.
+      // oxlint-disable-next-line effecttsgo/global-timers -- 標準入出力の非同期コールバックでタイマーを解除するためハンドルを保持する。
       const timer = setTimeout(() => {
         this.pending.delete(id);
         reject(new Error(`TIMEOUT:${method}`));
@@ -413,7 +413,7 @@ export class ManagedCuaDriverProcess {
     if (child && child.exitCode === null && child.signalCode === null && !child.killed) {
       try {
         child.kill();
-        // @effect-diagnostics-next-line globalTimers:off -- Unreferenced teardown timer escalates stop() to SIGKILL if the child ignores graceful exit.
+        // oxlint-disable-next-line effecttsgo/global-timers -- 標準入出力の非同期コールバックでタイマーを解除するためハンドルを保持する。
         const killTimer = setTimeout(() => {
           try {
             if (child.exitCode === null && child.signalCode === null) {

@@ -1509,7 +1509,7 @@ const layerCodeStructureToolkit = toolkitRegistration(
   CodeStructureHandlers.layer,
 );
 
-export const layerExternalCodeToolkit = toolkitRegistration(
+const layerExternalCodeToolkit = toolkitRegistration(
   ExternalCodeToolkit,
   ExternalCodeHandlers.layer,
 );

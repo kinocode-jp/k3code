@@ -55,7 +55,7 @@ export const K3RelayUnsupportedFeature = Schema.Literals([
   "preview-tunnel",
   /** The device hub's proxy and `/api/devices/ws`. */
   "device-hub",
-  /** The server browser's streamed preview tabs. */
+  /** 署名付きの配信 WebSocket 以外のプレビュー要求。 */
   "preview-stream",
   "voice-input",
 ]);

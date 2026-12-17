@@ -2,11 +2,11 @@ import { describe, expect, it } from "@effect/vitest";
 import { EnvironmentId, ProviderInstanceId, ThreadId, TurnItemId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Stream from "effect/Stream";
 import { McpSchema, McpServer } from "effect/ai";
 
 import * as ComputerUseRequests from "../computerUse/ComputerUseRequests.ts";
 import * as ComputerUseService from "../computerUse/ComputerUseService.ts";
-import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as McpHttpServer from "./McpHttpServer.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
 import * as McpToolAccessTestkit from "./McpToolAccess.testkit.ts";
@@ -40,6 +40,26 @@ const CLIENT = McpSchema.McpServerClient.of({
   },
   getClient: Effect.die("unused"),
 });
+
+const unexpected = () => Effect.die("テスト対象外のデスクトップ操作が呼び出されました");
+
+const driverLayer = ({
+  callTool = unexpected,
+}: Pick<Partial<ComputerUseService.ComputerUseService["Service"]>, "callTool"> = {}) =>
+  Layer.succeed(ComputerUseService.ComputerUseService, {
+    getState: Effect.die("状態取得はテスト対象外です"),
+    streamState: Stream.empty,
+    setEnabled: unexpected,
+    uninstall: unexpected,
+    diagnose: unexpected,
+    getMcpStatus: unexpected,
+    callTool,
+  });
+
+const requestLayer = ({
+  requestEnable = unexpected,
+}: Pick<Partial<ComputerUseRequests.ComputerUseRequests["Service"]>, "requestEnable"> = {}) =>
+  Layer.succeed(ComputerUseRequests.ComputerUseRequests, { requestEnable, answer: unexpected });
 
 describe("McpComputerUseToolkit", () => {
   it.effect("returns text and native MCP image blocks from computer_use_call", () =>
@@ -79,7 +99,7 @@ describe("McpComputerUseToolkit", () => {
             Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
             Layer.provide(McpToolAccessTestkit.liveThreadsLayer),
             Layer.provide(
-              Layer.mock(ComputerUseService.ComputerUseService)({
+              driverLayer({
                 callTool: () =>
                   Effect.succeed({
                     text: "[1] Button Save",
@@ -93,7 +113,7 @@ describe("McpComputerUseToolkit", () => {
                   }),
               }),
             ),
-            Layer.provide(Layer.mock(ComputerUseRequests.ComputerUseRequests)({})),
+            Layer.provide(requestLayer()),
           ),
         ),
       ),
@@ -126,9 +146,9 @@ describe("McpComputerUseToolkit", () => {
           McpHttpServer.layerComputerUseToolkit.pipe(
             Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
             Layer.provide(McpToolAccessTestkit.liveThreadsLayer),
-            Layer.provide(Layer.mock(ComputerUseService.ComputerUseService)({})),
+            Layer.provide(driverLayer()),
             Layer.provide(
-              Layer.mock(ComputerUseRequests.ComputerUseRequests)({
+              requestLayer({
                 requestEnable: () =>
                   Effect.succeed({
                     status: "pending" as const,
@@ -163,18 +183,13 @@ describe("McpComputerUseToolkit", () => {
           McpHttpServer.layerComputerUseToolkit.pipe(
             Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
             Layer.provide(
-              Layer.mock(ThreadManagement.ThreadManagementService)({
-                getThreadShell: (id) =>
-                  Effect.succeed(
-                    McpToolAccessTestkit.liveThreadShell(id, {
-                      runtimeMode: "approval-required",
-                      interactionMode: "plan",
-                    }),
-                  ),
+              McpToolAccessTestkit.threadsLayer({
+                runtimeMode: "approval-required",
+                interactionMode: "plan",
               }),
             ),
-            Layer.provide(Layer.mock(ComputerUseService.ComputerUseService)({})),
-            Layer.provide(Layer.mock(ComputerUseRequests.ComputerUseRequests)({})),
+            Layer.provide(driverLayer()),
+            Layer.provide(requestLayer()),
           ),
         ),
       ),
@@ -208,7 +223,7 @@ describe("McpComputerUseToolkit", () => {
             Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
             Layer.provide(McpToolAccessTestkit.liveThreadsLayer),
             Layer.provide(
-              Layer.mock(ComputerUseService.ComputerUseService)({
+              driverLayer({
                 callTool: () =>
                   Effect.succeed({
                     text: "x".repeat(30_000),
@@ -230,7 +245,7 @@ describe("McpComputerUseToolkit", () => {
                   }),
               }),
             ),
-            Layer.provide(Layer.mock(ComputerUseRequests.ComputerUseRequests)({})),
+            Layer.provide(requestLayer()),
           ),
         ),
       ),

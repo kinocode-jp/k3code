@@ -226,10 +226,18 @@ const affectsProviderFallback = (event: OrchestrationV2DomainEvent) =>
 
 const DISPATCH_RETRY_BACKOFF_MS = 15_000;
 
-const makeSweep = Effect.gen(function* () {
-  const projections = yield* ProjectionStore.ProjectionStoreV2;
-  const threads = yield* ThreadManagement.ThreadManagementService;
-  const orchestrator = yield* Orchestrator.OrchestratorV2;
+export const makeSweep = Effect.fnUntraced(function* ({
+  projections,
+  threads,
+  orchestrator,
+}: {
+  readonly projections: Pick<
+    ProjectionStore.ProjectionStoreV2["Service"],
+    "getProviderFallbackCandidates"
+  >;
+  readonly threads: Pick<ThreadManagement.ThreadManagementService["Service"], "dispatch">;
+  readonly orchestrator: Pick<Orchestrator.OrchestratorV2["Service"], "streamDomainEvents">;
+}) {
   const settings = yield* ServerSettingsService.ServerSettingsService;
   const providerRegistryOption = yield* Effect.serviceOption(ProviderRegistry.ProviderRegistry);
   const due = DueHint.make();
@@ -309,7 +317,11 @@ const makeSweep = Effect.gen(function* () {
 
 export const layer = Layer.effectDiscard(
   Effect.gen(function* () {
-    const sweep = yield* makeSweep;
+    const sweep = yield* makeSweep({
+      projections: yield* ProjectionStore.ProjectionStoreV2,
+      threads: yield* ThreadManagement.ThreadManagementService,
+      orchestrator: yield* Orchestrator.OrchestratorV2,
+    });
     const scheduler = yield* Scheduler.Scheduler;
     yield* scheduler.register("provider-fallback", sweep());
   }),

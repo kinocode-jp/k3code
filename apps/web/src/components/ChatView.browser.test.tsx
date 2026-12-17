@@ -702,7 +702,7 @@ it("/side in a thread pop-out starts nothing and keeps the draft", async () => {
   expect(readComposerDraftPrompt(threadRef)).toBe(prompt);
 });
 
-it("shows and accepts a suggested prompt on touch-only iPad and collapsed phone composers", async () => {
+it("スマホとタブレットで入力候補をタップでき、PCではTabキーとクリックの両方で採用できる", async () => {
   const viewport = { width: window.innerWidth, height: window.innerHeight };
   await using _viewport = {
     [Symbol.asyncDispose]: () => page.viewport(viewport.width, viewport.height),
@@ -765,6 +765,20 @@ it("shows and accepts a suggested prompt on touch-only iPad and collapsed phone 
   await expect.element(page.getByText(/Check the touch composer tests/)).toBeVisible();
   await page.getByRole("button", { name: "Use suggested prompt" }).click();
   await expect.element(editor).toHaveTextContent("Check the touch composer tests");
+
+  _touchOnly.mockRestore();
+  await page.viewport(1440, 900);
+  for (const method of ["Tab", "click"]) {
+    await userEvent.click(editor);
+    await userEvent.keyboard("{ControlOrMeta>}a{/ControlOrMeta}{Backspace}");
+    await expect.element(page.getByText("Click to accept")).toBeVisible();
+    if (method === "Tab") {
+      await userEvent.keyboard("{Tab}");
+    } else {
+      await page.getByText("Click to accept").click();
+    }
+    await expect.element(editor).toHaveTextContent("Check the touch composer tests");
+  }
 });
 
 it("pastes oversized local files as path chips in full access and keeps the limit error otherwise", async () => {

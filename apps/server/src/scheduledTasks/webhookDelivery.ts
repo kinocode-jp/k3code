@@ -52,9 +52,16 @@ export class WebhookDelivery extends Context.Service<
   { readonly deliver: (request: WebhookDeliveryRequest) => Effect.Effect<WebhookDeliveryReply> }
 >()("t3/scheduledTasks/webhookDelivery") {}
 
-const make = Effect.gen(function* () {
-  const scheduledTasks = yield* ScheduledTaskService.ScheduledTaskService;
-  const workflows = yield* Workflows.Workflows;
+export const make = Effect.fnUntraced(function* ({
+  scheduledTasks,
+  workflows,
+}: {
+  readonly scheduledTasks: Pick<
+    ScheduledTaskService.ScheduledTaskService["Service"],
+    "triggerWebhook"
+  >;
+  readonly workflows: Pick<Workflows.Workflows["Service"], "deliver">;
+}) {
   const managedPolicy = yield* ManagedPolicy.ManagedPolicy;
 
   const deliver = Effect.fn("WebhookDelivery.deliver")(function* (request: WebhookDeliveryRequest) {
@@ -154,4 +161,12 @@ const make = Effect.gen(function* () {
   return WebhookDelivery.of({ deliver });
 });
 
-export const layer = Layer.effect(WebhookDelivery, make);
+export const layer = Layer.effect(
+  WebhookDelivery,
+  Effect.gen(function* () {
+    return yield* make({
+      scheduledTasks: yield* ScheduledTaskService.ScheduledTaskService,
+      workflows: yield* Workflows.Workflows,
+    });
+  }),
+);

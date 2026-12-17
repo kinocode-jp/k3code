@@ -49,25 +49,25 @@ describe("buildThreadActionMenuItems", () => {
             "unsnooze",
             "rename",
             "regenerate-title",
-            "auto-settle",
+            "auto-settle:enabled",
+            "auto-settle:disabled",
             "archive",
             "delete",
           ]
         : [
             "pin",
             "settle",
-            "snooze",
+            "snooze:hour",
+            "snooze:custom",
             "rename",
             "regenerate-title",
-            "auto-settle",
+            "auto-settle:enabled",
+            "auto-settle:disabled",
             "archive",
             "delete",
           ];
       expect(items.filter((item) => item.disabled).map((item) => item.id)).toEqual(expected);
-      expect(
-        items.find((item) => item.id === "snooze")?.children?.every((child) => child.disabled) ??
-          true,
-      ).toBe(true);
+      expect(items.every((item) => !item.children)).toBe(true);
     },
   );
 
@@ -137,7 +137,6 @@ describe("buildSidebarThreadMenuItems", () => {
       "pin",
       "rename",
       "regenerate-title",
-      "organize",
       "group",
       "move-workspace",
       "continue-elsewhere",

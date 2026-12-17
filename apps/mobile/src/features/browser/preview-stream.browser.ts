@@ -9,7 +9,12 @@ import {
   type PreviewStreamViewport,
 } from "@t3tools/client-runtime/preview/server-browser-stream";
 
-import type { PreviewStreamConfiguration, PreviewStreamMessage } from "./preview-stream-document";
+import type { WebSocketEvent, WebSocketLike } from "effect/socket/Socket";
+import type {
+  PreviewStreamConfiguration,
+  PreviewStreamMessage,
+  RelayPreviewEvent,
+} from "./preview-stream-document";
 
 declare global {
   interface Window {
@@ -50,6 +55,63 @@ interface Viewer {
 }
 
 let activeViewer: Viewer | null = null;
+let relayId = 0;
+let receiveRelay: ((event: RelayPreviewEvent) => void) | null = null;
+
+export function relayEvent(id: number, event: RelayPreviewEvent) {
+  if (id === relayId) receiveRelay?.(event);
+}
+
+function decodeFrame(data: string): ArrayBuffer {
+  if ("fromBase64" in Uint8Array && typeof Uint8Array.fromBase64 === "function") {
+    return Uint8Array.fromBase64(data).buffer;
+  }
+  const binary = atob(data);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes.buffer;
+}
+
+// WebView と端末の間だけ画像を文字列化する。受信確認は WebView に届いてから返す。
+function relaySocket(query: string, post: (message: PreviewStreamMessage) => void): WebSocketLike {
+  const id = ++relayId;
+  const listeners = new Map<string, (event: WebSocketEvent) => void>();
+  let state: number = WebSocket.CONNECTING;
+  receiveRelay = (event) => {
+    if (event.type === "open") {
+      state = WebSocket.OPEN;
+      listeners.get("open")?.(event);
+    } else if (event.type === "close") {
+      state = WebSocket.CLOSED;
+      receiveRelay = null;
+      listeners.get("close")?.(event);
+    } else {
+      const data = event.type === "text" ? event.data : decodeFrame(event.data);
+      listeners.get("message")?.({ data });
+    }
+  };
+  post({ type: "relayOpen", id, query });
+  return {
+    get readyState() {
+      return state;
+    },
+    addEventListener: (type, listener) => {
+      listeners.set(type, listener);
+    },
+    removeEventListener: (type) => {
+      listeners.delete(type);
+    },
+    send: (data) => {
+      if (typeof data === "string") post({ type: "relaySend", id, data });
+    },
+    close: () => {
+      if (id !== relayId || state === WebSocket.CLOSED) return;
+      state = WebSocket.CLOSED;
+      receiveRelay = null;
+      post({ type: "relayClose", id });
+    },
+  };
+}
 
 export function stop() {
   activeViewer?.stop();
@@ -164,7 +226,9 @@ export function start(configuration: PreviewStreamConfiguration) {
     if (!cap || stopped) return;
     const next = createPreviewStreamClient(
       {
-        access: configuration.access,
+        access: configuration.relay
+          ? { ...configuration.access, openPreviewSocket: (query) => relaySocket(query, post) }
+          : configuration.access,
         threadId: configuration.threadId,
         tabId: configuration.tabId,
         maxWidth: cap.width,

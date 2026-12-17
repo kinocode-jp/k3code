@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off -- a raw TCP listener proves no socket is opened.
 import * as NodeNet from "node:net";
 
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -747,7 +746,7 @@ describe("RelayConnector routes through the mux (spec §12)", () => {
                 sizeBytes: bytes.byteLength,
               });
               expect(upload.relativeUrl).toMatch(
-                /^\/api\/attachments\/upload\/relay\/[A-Za-z0-9_-]{32}$/u,
+                /^\/api\/attachments\/upload\/relay-[A-Za-z0-9_-]{32}$/u,
               );
               const stored = yield* Effect.promise(async () => {
                 const response = await fetch(upload.relativeUrl, {
@@ -760,7 +759,7 @@ describe("RelayConnector routes through the mux (spec §12)", () => {
               expect(stored).toBe(204);
 
               const asset = yield* rpc["relayProbe.assetUrl"]({
-                attachmentId: upload.attachmentId!,
+                attachmentId: upload.attachmentId,
               });
               expect(asset.relativeUrl).toMatch(/^\/api\/assets\/file\/[A-Za-z0-9_-]{32}\/[^/]+$/u);
               // No `payload.signature` token anywhere before the file name.

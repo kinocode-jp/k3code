@@ -27,6 +27,7 @@ import * as ManagedRuntime from "effect/ManagedRuntime";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as PubSub from "effect/PubSub";
+import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
@@ -35,6 +36,7 @@ import * as Etag from "effect/http/Etag";
 import * as HttpPlatform from "effect/http/HttpPlatform";
 import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
+import * as HttpServerRespondable from "effect/http/HttpServerRespondable";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as HttpApi from "effect/http-api/HttpApi";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
@@ -61,6 +63,8 @@ import { deriveAuthClientMetadata } from "../../auth/utils.ts";
 import * as ServerConfig from "../../config.ts";
 import * as ServerEnvironment from "../../environment/ServerEnvironment.ts";
 import { issueAssetUrl } from "../../assets/AssetAccess.ts";
+import * as ServerBrowser from "../../preview/ServerBrowser.ts";
+import * as ServerBrowserStream from "../../preview/ServerBrowserStream.ts";
 import * as AssetSigner from "../../assets/AssetSigner.ts";
 import { issueAttachmentUploadUrl } from "../../assets/AttachmentUpload.ts";
 import * as NativeAppIconResolver from "../../assets/NativeAppIconResolver.ts";
@@ -382,6 +386,57 @@ export const layerK3RelayTestHost = (options: K3RelayTestHostOptions) => {
     ),
     layerRpcRoute,
     layerProbeRoute,
+    ServerBrowserStream.routeLayer.pipe(
+      Layer.provide(
+        HttpRouter.middleware<{
+          handles: HttpRouter.Request.Only<
+            "Error",
+            Layer.Services<typeof ServerBrowserStream.routeLayer>
+          >;
+        }>()((handler) =>
+          handler.pipe(
+            Effect.catchIf(
+              (error) => error instanceof Error,
+              (error) =>
+                HttpServerRespondable.toResponseOrElse(
+                  error,
+                  HttpServerResponse.empty({ status: 500 }),
+                ),
+            ),
+          ),
+        ).layer,
+      ),
+      Layer.provide(
+        Layer.mock(ServerBrowser.ServerBrowser)({
+          attachViewer: ({ canOperate, tabId, threadId }) =>
+            Effect.gen(function* () {
+              const output = yield* Queue.make<ServerBrowser.ServerBrowserViewerOutput>();
+              yield* Queue.offer(output, {
+                _tag: "control",
+                controller: "you",
+                canOperate,
+                generation: 1,
+                dialog: null,
+              });
+              yield* Queue.offer(output, {
+                _tag: "frame",
+                data: new Uint8Array([255, 216, 255, 217]),
+                ack: Effect.void,
+              });
+              return {
+                output,
+                setPaused: () => Effect.void,
+                setFrameCap: () => Effect.void,
+                input: (message: unknown) =>
+                  Queue.offer(output, {
+                    _tag: "clipboard",
+                    text: JSON.stringify({ canOperate, threadId, tabId, message }),
+                  }).pipe(Effect.asVoid),
+              };
+            }),
+        }),
+      ),
+    ),
     layerEventsProbeRoute,
     layerAssetRoute,
     layerAttachmentUploadRoute,

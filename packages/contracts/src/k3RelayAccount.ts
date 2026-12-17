@@ -183,7 +183,7 @@ export const WsK3RelayAccountGetKinocodeUsageRpc = Rpc.make(
 
 const AUTO_KINOCODE_SUFFIX_RE = /^(latest|\d{4}(-\d{2}(-\d{2})?|\d{4}))$/;
 
-export function normalizeKinocodeModelKey(model: string): string {
+function normalizeKinocodeModelKey(model: string): string {
   const tail = model
     .slice(model.lastIndexOf("/") + 1)
     .trim()

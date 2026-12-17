@@ -5,7 +5,6 @@ import { EnvironmentId, ProviderInstanceId, ThreadId } from "@t3tools/contracts"
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
-import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import type * as McpInvocationContext from "./McpInvocationContext.ts";
 import * as ScratchpadService from "./ScratchpadService.ts";
@@ -39,12 +38,14 @@ function makeHarness() {
     [rootB, { id: rootB, deletedAt: null, lineage: { rootThreadId: rootB } }],
   ]);
 
-  return ScratchpadService.layer.pipe(
-    Layer.provide(
-      Layer.mock(ThreadManagementService.ThreadManagementService)({
+  return Layer.effect(
+    ScratchpadService.ScratchpadService,
+    ScratchpadService.make({
+      threads: {
         getThreadShell: (id: ThreadId) => Effect.succeed((shells.get(id) ?? null) as never),
-      }),
-    ),
+      },
+    }),
+  ).pipe(
     Layer.provideMerge(SqlitePersistence.layerMemory),
     Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
   );
