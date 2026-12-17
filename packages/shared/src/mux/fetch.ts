@@ -8,7 +8,10 @@ import type { MuxStream } from "./session.ts";
 /** Where relative URLs resolve. Only path and query reach the host; the host name never leaves the device. */
 export const MUX_DEFAULT_BASE_URL = "http://mux.invalid";
 
-export type MuxFetch = (input: Request | string | URL, init?: RequestInit) => Promise<Response>;
+export type MuxFetch = (
+  input: Request | string | URL,
+  init?: RequestInit & { readonly maxBufferedBytes?: number },
+) => Promise<Response>;
 
 export interface MuxFetchOptions {
   readonly baseUrl?: string | undefined;
@@ -128,6 +131,7 @@ const isTextContentType = (contentType: string | null): boolean =>
 const readWholeBody = async (
   body: ReadableStream<Uint8Array>,
   asText: boolean,
+  maxBytes = Infinity,
 ): Promise<string | ArrayBuffer> => {
   const reader = body.getReader();
   const chunks: Array<Uint8Array> = [];
@@ -135,8 +139,12 @@ const readWholeBody = async (
   while (true) {
     const { done, value } = await reader.read();
     if (done) break;
-    chunks.push(value);
     length += value.byteLength;
+    if (length > maxBytes) {
+      await reader.cancel();
+      throw new RangeError("受信サイズが上限を超えました");
+    }
+    chunks.push(value);
   }
   const bytes = new Uint8Array(length);
   let offset = 0;
@@ -262,7 +270,11 @@ export const makeMuxFetch = (client: MuxClient, options: MuxFetchOptions = {}): 
       responseBody = null;
     } else if (fallbackBody !== null) {
       try {
-        responseBody = await readWholeBody(fallbackBody, isTextContentType(contentType));
+        responseBody = await readWholeBody(
+          fallbackBody,
+          isTextContentType(contentType),
+          init?.maxBufferedBytes,
+        );
         detach();
       } catch (error) {
         detach();

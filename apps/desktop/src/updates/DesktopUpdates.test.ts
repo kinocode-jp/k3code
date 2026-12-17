@@ -1,3 +1,4 @@
+import { vi } from "vite-plus/test";
 import { assert, describe, it } from "@effect/vitest";
 import { DESKTOP_UPDATE_RESTART_MARKER_FILE, DesktopUpdateStateSchema } from "@t3tools/contracts";
 import * as Deferred from "effect/Deferred";
@@ -60,7 +61,7 @@ describe("DesktopUpdates", () => {
     }),
   );
 
-  it.effect("disables self-updates when running as a Microsoft Store package", () =>
+  it.effect("ストアの配信版のみを通知し、自前の更新は開始しない", () =>
     Effect.scoped(
       Effect.gen(function* () {
         const updates = yield* DesktopUpdates.DesktopUpdates;
@@ -71,6 +72,28 @@ describe("DesktopUpdates", () => {
         assert.equal(state.status, "disabled");
         assert.isFalse(state.enabled);
         assert.include(state.message ?? "", "Microsoft Store");
+        using fetchStore = vi
+          .spyOn(globalThis, "fetch")
+          .mockResolvedValueOnce(catalog("1.2.10.0"))
+          .mockRejectedValueOnce(new Error("offline"))
+          .mockResolvedValueOnce(catalog("1.2.3.0"));
+        const offer = yield* updates.check("manual");
+        assert.deepEqual(offer.state.storeUpdate, { status: "available", version: "1.2.10" });
+        assert.isNull(offer.state.availableVersion);
+        const switched = yield* updates.setChannel("nightly");
+        assert.equal(switched.channel, "nightly");
+        assert.isFalse(switched.enabled);
+        assert.deepEqual(switched.storeUpdate, offer.state.storeUpdate);
+        assert.isFalse((yield* updates.download).accepted);
+        assert.deepEqual((yield* updates.check("manual")).state.storeUpdate, {
+          status: "error",
+          version: "1.2.10",
+        });
+        assert.deepEqual((yield* updates.check("manual")).state.storeUpdate, {
+          status: "current",
+          version: null,
+        });
+        assert.equal(fetchStore.mock.calls.length, 3);
         assert.isFalse(yield* Ref.get(desktopState.canInstallUpdates));
       }),
     ).pipe(
@@ -170,6 +193,59 @@ describe("DesktopUpdates", () => {
     ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
   });
 
+  const catalog = (version: string) =>
+    Response.json({
+      Product: {
+        ProductId: "9MTZPJCPG7HJ",
+        DisplaySkuAvailabilities: [
+          {
+            Sku: {
+              Properties: {
+                Packages: [
+                  { PackageFullName: "kinocode.jp.K3Code_9.0.0.0_arm64__b1vat4ysc4k16" },
+                  {
+                    PackageFullName: "kinocode.jp.K3Code_" + version + "_x64__b1vat4ysc4k16",
+                  },
+                ],
+              },
+            },
+          },
+        ],
+      },
+    });
+  it.effect("ストア版は5分ごとと再フォーカス時に確認し、1分以内の自動確認をまとめる", () => {
+    const harness = makeHarness({
+      platform: "win32",
+      isWindowsStore: true,
+      env: { K3CODE_DESKTOP_MOCK_UPDATES: "false" },
+    });
+    return Effect.scoped(
+      Effect.gen(function* () {
+        using fetchStore = vi
+          .spyOn(globalThis, "fetch")
+          .mockImplementation(async () => catalog("1.2.3.0"));
+        const updates = yield* DesktopUpdates.DesktopUpdates;
+        yield* updates.configure;
+        yield* TestClock.adjust("15 seconds");
+        assert.equal(fetchStore.mock.calls.length, 1);
+        harness.emit("browser-window-focus");
+        harness.emit("resume");
+        yield* TestClock.adjust("15 seconds");
+        assert.equal(fetchStore.mock.calls.length, 1);
+        yield* TestClock.adjust("45 seconds");
+        harness.emit("browser-window-focus");
+        yield* TestClock.adjust("1 second");
+        assert.equal(fetchStore.mock.calls.length, 2);
+        yield* TestClock.adjust("223 seconds");
+        const count = fetchStore.mock.calls.length;
+        assert.equal(count, 2);
+        yield* TestClock.adjust("1 second");
+        assert.equal(fetchStore.mock.calls.length, count + 1);
+        yield* updates.check("manual");
+        assert.equal(fetchStore.mock.calls.length, count + 2);
+      }),
+    ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
+  });
   it.effect("checks shortly after startup, every hour, and after a wake", () => {
     const harness = makeHarness();
 

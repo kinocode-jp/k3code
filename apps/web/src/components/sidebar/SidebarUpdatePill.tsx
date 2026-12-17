@@ -1,7 +1,7 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { managedUpdatesDenial } from "@t3tools/client-runtime/contract-labels";
 import { type DesktopBridge, type DesktopUpdateState } from "@t3tools/contracts";
-import { TriangleAlertIcon } from "lucide-react";
+import { ArrowUpIcon, TriangleAlertIcon } from "lucide-react";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { type ComponentProps, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
@@ -30,12 +30,15 @@ import {
   shouldToastDesktopUpdateActionResult,
 } from "../desktopUpdate.logic";
 import {
+  openMicrosoftStore,
+  showMicrosoftStoreUpdate,
   showDesktopUpdateAvailableToast,
   showDesktopUpdateDownloadedToast,
 } from "../desktopUpdate.toast";
 import { useCheckProviderUpdates } from "../ProviderUpdatesAction";
 import { Alert, AlertDescription, AlertTitle } from "../ui/alert";
 import { Popover, PopoverCreateHandle, PopoverPopup, PopoverTrigger } from "../ui/popover";
+import { Button } from "../ui/button";
 import { SidebarMenuItem } from "../ui/sidebar";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import {
@@ -246,9 +249,17 @@ function SidebarUpdateControl() {
   const localUpdateVersion =
     state && action !== "none" ? getDesktopUpdateDownloadedVersion(state) : null;
 
+  const storeVersion = state?.storeUpdate?.version;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- fires an imperative one-time toast when a new desktop release becomes available
   useEffect(() => {
     const bridge = window.desktopBridge;
+    if (bridge && storeVersion) {
+      if (!notifiedAvailableVersions.has(storeVersion)) {
+        notifiedAvailableVersions.add(storeVersion);
+        showMicrosoftStoreUpdate(storeVersion);
+      }
+      return;
+    }
     if (
       !bridge ||
       typeof bridge.downloadUpdate !== "function" ||
@@ -262,7 +273,7 @@ function SidebarUpdateControl() {
     showDesktopUpdateAvailableToast(bridge, state, () => {
       void downloadLocalUpdate(bridge, { notifyDownloaded: true });
     });
-  }, [state]);
+  }, [state, storeVersion]);
   const everything = useUpdateEverything(localUpdateVersion, undefined, isConfirmingEverything);
   const checkProviderUpdates = useCheckProviderUpdates();
   const runsEverything = everything.hasUpdates && !isDownloading;
@@ -673,6 +684,18 @@ function SidebarUpdateControl() {
 
   return (
     <>
+      {storeVersion && (
+        <SidebarMenuItem>
+          <Button
+            size="sm"
+            onClick={openMicrosoftStore}
+            aria-label={gt`Update in Microsoft Store`}
+            title={gt`Update in Microsoft Store`}
+          >
+            <ArrowUpIcon aria-hidden />v{storeVersion}
+          </Button>
+        </SidebarMenuItem>
+      )}
       {control}
       {confirmDialog}
     </>

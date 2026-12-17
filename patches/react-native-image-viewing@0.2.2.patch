@@ -1,5 +1,5 @@
 diff --git a/dist/ImageViewing.js b/dist/ImageViewing.js
-index 3d7641a9a94864415d207c678b71f8c592c90aa1..160afbcbb74776e2a706817b5448a36e078ea0bc 100644
+index c3d681a..d6f01ae 100644
 --- a/dist/ImageViewing.js
 +++ b/dist/ImageViewing.js
 @@ -5,8 +5,8 @@
@@ -13,14 +13,16 @@ index 3d7641a9a94864415d207c678b71f8c592c90aa1..160afbcbb74776e2a706817b5448a36e
  import ImageItem from "./components/ImageItem/ImageItem";
  import ImageDefaultHeader from "./components/ImageDefaultHeader";
  import StatusBarManager from "./components/StatusBarManager";
-@@ -17,23 +17,34 @@ const DEFAULT_ANIMATION_TYPE = "fade";
+@@ -17,23 +17,35 @@ const DEFAULT_ANIMATION_TYPE = "fade";
  const DEFAULT_BG_COLOR = "#000";
  const DEFAULT_DELAY_LONG_PRESS = 800;
  const SCREEN = Dimensions.get("screen");
 -const SCREEN_WIDTH = SCREEN.width;
+-function ImageViewing({ images, keyExtractor, imageIndex, visible, onRequestClose, onLongPress = () => { }, onImageIndexChange, animationType = DEFAULT_ANIMATION_TYPE, backgroundColor = DEFAULT_BG_COLOR, presentationStyle, swipeToCloseEnabled, doubleTapToZoomEnabled, delayLongPress = DEFAULT_DELAY_LONG_PRESS, HeaderComponent, FooterComponent, }) {
 +const useViewingDimensions = Platform.OS === "android" ? useWindowDimensions : () => SCREEN;
- function ImageViewing({ images, keyExtractor, imageIndex, visible, onRequestClose, onLongPress = () => { }, onImageIndexChange, animationType = DEFAULT_ANIMATION_TYPE, backgroundColor = DEFAULT_BG_COLOR, presentationStyle, swipeToCloseEnabled, doubleTapToZoomEnabled, delayLongPress = DEFAULT_DELAY_LONG_PRESS, HeaderComponent, FooterComponent, }) {
-+    const viewport = useViewingDimensions();
++function ImageViewing({ images, keyExtractor, imageIndex, visible, onRequestClose, onLongPress = () => { }, onImageIndexChange, animationType = DEFAULT_ANIMATION_TYPE, backgroundColor = DEFAULT_BG_COLOR, presentationStyle, swipeToCloseEnabled, doubleTapToZoomEnabled, delayLongPress = DEFAULT_DELAY_LONG_PRESS, HeaderComponent, FooterComponent, imageInsets, }) {
++    const window = useViewingDimensions();
++    const viewport = imageInsets ? { ...window, height: Math.max(1, window.height - imageInsets.top - imageInsets.bottom), top: imageInsets.top } : window;
 +    const SCREEN_WIDTH = viewport.width;
 +    const viewportKey = Platform.OS === "android" ? `${viewport.width}:${viewport.height}` : undefined;
      const imageList = useRef(null);
@@ -43,9 +45,10 @@ index 3d7641a9a94864415d207c678b71f8c592c90aa1..160afbcbb74776e2a706817b5448a36e
          var _a, _b;
          // @ts-ignore
          (_b = (_a = imageList) === null || _a === void 0 ? void 0 : _a.current) === null || _b === void 0 ? void 0 : _b.setNativeProps({ scrollEnabled: !isScaled });
-         toggleBarsVisible(!isScaled);
+-        toggleBarsVisible(!isScaled);
 -    }, [imageList]);
-+    }, [imageList, toggleBarsVisible]);
++        toggleBarsVisible(imageInsets ? true : !isScaled);
++    }, [imageList, toggleBarsVisible, !!imageInsets]);
 +    useLayoutEffect(() => {
 +        activeZoom.current = onZoom;
 +        return () => { activeZoom.current = null; };
@@ -53,23 +56,23 @@ index 3d7641a9a94864415d207c678b71f8c592c90aa1..160afbcbb74776e2a706817b5448a36e
      if (!visible) {
          return null;
      }
-@@ -45,11 +56,12 @@ function ImageViewing({ images, keyExtractor, imageIndex, visible, onRequestClos
+@@ -45,11 +57,12 @@ function ImageViewing({ images, keyExtractor, imageIndex, visible, onRequestClos
          imageIndex: currentImageIndex,
      })) : (<ImageDefaultHeader onRequestClose={onRequestCloseEnhanced}/>)}
          </Animated.View>
 -        <VirtualizedList ref={imageList} data={images} horizontal pagingEnabled windowSize={2} initialNumToRender={1} maxToRenderPerBatch={1} showsHorizontalScrollIndicator={false} showsVerticalScrollIndicator={false} initialScrollIndex={imageIndex} getItem={(_, index) => images[index]} getItemCount={() => images.length} getItemLayout={(_, index) => ({
 +        {/* Reset Android image gestures on resize while preserving custom header state. */}
-+        <VirtualizedList key={viewportKey} ref={imageList} onScroll={Platform.OS === "android" ? onScroll : undefined} scrollEventThrottle={Platform.OS === "android" ? 16 : undefined} data={images} horizontal pagingEnabled windowSize={2} initialNumToRender={1} maxToRenderPerBatch={1} showsHorizontalScrollIndicator={false} showsVerticalScrollIndicator={false} initialScrollIndex={currentImageIndex} getItem={(_, index) => images[index]} getItemCount={() => images.length} getItemLayout={(_, index) => ({
++        <VirtualizedList style={imageInsets ? { marginTop: imageInsets.top, marginBottom: imageInsets.bottom } : undefined} key={viewportKey} ref={imageList} onScroll={Platform.OS === "android" ? onScroll : undefined} scrollEventThrottle={Platform.OS === "android" ? 16 : undefined} data={images} horizontal pagingEnabled windowSize={2} initialNumToRender={1} maxToRenderPerBatch={1} showsHorizontalScrollIndicator={false} showsVerticalScrollIndicator={false} initialScrollIndex={currentImageIndex} getItem={(_, index) => images[index]} getItemCount={() => images.length} getItemLayout={(_, index) => ({
          length: SCREEN_WIDTH,
          offset: SCREEN_WIDTH * index,
          index,
 -    })} renderItem={({ item: imageSrc }) => (<ImageItem onZoom={onZoom} imageSrc={imageSrc} onRequestClose={onRequestCloseEnhanced} onLongPress={onLongPress} delayLongPress={delayLongPress} swipeToCloseEnabled={swipeToCloseEnabled} doubleTapToZoomEnabled={doubleTapToZoomEnabled}/>)} onMomentumScrollEnd={onScroll} 
-+    })} renderItem={({ item: imageSrc }) => (<ImageItem onZoom={onZoom} imageSrc={imageSrc} onRequestClose={onRequestCloseEnhanced} onLongPress={onLongPress} delayLongPress={delayLongPress} swipeToCloseEnabled={swipeToCloseEnabled} doubleTapToZoomEnabled={doubleTapToZoomEnabled} onTap={toggleBars}/>)} onMomentumScrollEnd={onScroll} 
++    })} renderItem={({ item: imageSrc }) => (<ImageItem viewport={viewport} onZoom={onZoom} imageSrc={imageSrc} onRequestClose={onRequestCloseEnhanced} onLongPress={onLongPress} delayLongPress={delayLongPress} swipeToCloseEnabled={swipeToCloseEnabled} doubleTapToZoomEnabled={doubleTapToZoomEnabled} onTap={imageInsets ? undefined : toggleBars}/>)} onMomentumScrollEnd={onScroll}
      //@ts-ignore
      keyExtractor={(imageSrc, index) => keyExtractor
          ? keyExtractor(imageSrc, index)
 diff --git a/dist/components/ImageItem/ImageItem.android.d.ts b/dist/components/ImageItem/ImageItem.android.d.ts
-index 0b1aa96dce0f1f9336934be1f44c4e30687454e5..cba7d2d28e1435f37d4287e20c4d02f30ea4940a 100644
+index 743031b..feccc77 100644
 --- a/dist/components/ImageItem/ImageItem.android.d.ts
 +++ b/dist/components/ImageItem/ImageItem.android.d.ts
 @@ -15,6 +15,7 @@ declare type Props = {
@@ -82,7 +85,7 @@ index 0b1aa96dce0f1f9336934be1f44c4e30687454e5..cba7d2d28e1435f37d4287e20c4d02f3
 +declare const _default: React.MemoExoticComponent<({ imageSrc, onZoom, onRequestClose, onLongPress, delayLongPress, swipeToCloseEnabled, doubleTapToZoomEnabled, onTap, }: Props) => JSX.Element>;
  export default _default;
 diff --git a/dist/components/ImageItem/ImageItem.android.js b/dist/components/ImageItem/ImageItem.android.js
-index 5fcaa9f9a7d893817fee89b85186ee3936118e69..9e449400e042b4ece61f9a0262700e8c9b50df5e 100644
+index ae205b9..9b5b848 100644
 --- a/dist/components/ImageItem/ImageItem.android.js
 +++ b/dist/components/ImageItem/ImageItem.android.js
 @@ -5,20 +5,39 @@
@@ -105,8 +108,8 @@ index 5fcaa9f9a7d893817fee89b85186ee3936118e69..9e449400e042b4ece61f9a0262700e8c
 -const SCREEN_HEIGHT = SCREEN.height;
 -const ImageItem = ({ imageSrc, onZoom, onRequestClose, onLongPress, delayLongPress, swipeToCloseEnabled = true, doubleTapToZoomEnabled = true, }) => {
 +const AnimatedExpoImage = Animated.createAnimatedComponent(ExpoImage);
-+const ImageItem = ({ imageSrc, onZoom, onRequestClose, onLongPress, delayLongPress, swipeToCloseEnabled = true, doubleTapToZoomEnabled = true, onTap, }) => {
-+    const SCREEN = Dimensions.get("window");
++const ImageItem = ({ imageSrc, onZoom, onRequestClose, onLongPress, delayLongPress, swipeToCloseEnabled = true, doubleTapToZoomEnabled = true, onTap, viewport, }) => {
++    const SCREEN = viewport ?? Dimensions.get("window");
 +    const SCREEN_WIDTH = SCREEN.width;
 +    const SCREEN_HEIGHT = SCREEN.height;
      const imageContainer = useRef(null);
@@ -149,7 +152,7 @@ index 5fcaa9f9a7d893817fee89b85186ee3936118e69..9e449400e042b4ece61f9a0262700e8c
          doubleTapToZoomEnabled,
          onLongPress: onLongPressHandler,
          delayLongPress,
-+        onTap,
++        onTap, viewport,
      });
      const imagesStyles = getImageStyles(imageDimensions, translateValue, scaleValue);
      const imageOpacity = scrollValueY.interpolate({
@@ -182,7 +185,7 @@ index 5fcaa9f9a7d893817fee89b85186ee3936118e69..9e449400e042b4ece61f9a0262700e8c
 -});
  export default React.memo(ImageItem);
 diff --git a/dist/components/ImageItem/ImageLoading.js b/dist/components/ImageItem/ImageLoading.js
-index 9770f7db158a2fb2b1c69a49e5fcbc89d8624603..995fab7524bb8673258d44e5eda361c62dae0324 100644
+index 9307cd0..951e076 100644
 --- a/dist/components/ImageItem/ImageLoading.js
 +++ b/dist/components/ImageItem/ImageLoading.js
 @@ -6,25 +6,17 @@
@@ -217,7 +220,7 @@ index 9770f7db158a2fb2b1c69a49e5fcbc89d8624603..995fab7524bb8673258d44e5eda361c6
 -    },
  });
 diff --git a/dist/hooks/useAnimatedComponents.d.ts b/dist/hooks/useAnimatedComponents.d.ts
-index de5957458fea62f33743103acaa170a2c90d3638..16519797ee3da81cde2712d14aff117668d9675d 100644
+index c09fe4d..f3bbd8a 100644
 --- a/dist/hooks/useAnimatedComponents.d.ts
 +++ b/dist/hooks/useAnimatedComponents.d.ts
 @@ -6,9 +6,9 @@
@@ -233,7 +236,7 @@ index de5957458fea62f33743103acaa170a2c90d3638..16519797ee3da81cde2712d14aff1176
 +}[], (isVisible: boolean) => void, () => void];
  export default useAnimatedComponents;
 diff --git a/dist/hooks/useAnimatedComponents.js b/dist/hooks/useAnimatedComponents.js
-index 4730fe40735bd80afc97abdd14150a2fb4abf3e5..dacd69487ec88b152bede0fbcd1b6394a3a4ba56 100644
+index 1d0cf56..c6756bb 100644
 --- a/dist/hooks/useAnimatedComponents.js
 +++ b/dist/hooks/useAnimatedComponents.js
 @@ -5,16 +5,24 @@
@@ -279,7 +282,7 @@ index 4730fe40735bd80afc97abdd14150a2fb4abf3e5..dacd69487ec88b152bede0fbcd1b6394
  };
  export default useAnimatedComponents;
 diff --git a/dist/hooks/useImageIndexChange.js b/dist/hooks/useImageIndexChange.js
-index cb5f0f798e5cfeedf459b7d22e92871db3092020..97ca2c9c326b1c53e6a5d90c3bb95d53342088d1 100644
+index e2d4f23..f66e0b8 100644
 --- a/dist/hooks/useImageIndexChange.js
 +++ b/dist/hooks/useImageIndexChange.js
 @@ -5,16 +5,34 @@
@@ -322,7 +325,7 @@ index cb5f0f798e5cfeedf459b7d22e92871db3092020..97ca2c9c326b1c53e6a5d90c3bb95d53
  };
  export default useImageIndexChange;
 diff --git a/dist/hooks/usePanResponder.d.ts b/dist/hooks/usePanResponder.d.ts
-index a4e41f0aaab61e029088f4efbdf940b1d23357c1..20f4929b66dce1d7647eb0690b2c097b9ed1c490 100644
+index e66cdab..ddaa630 100644
 --- a/dist/hooks/usePanResponder.d.ts
 +++ b/dist/hooks/usePanResponder.d.ts
 @@ -14,6 +14,7 @@ declare type Props = {
@@ -335,7 +338,7 @@ index a4e41f0aaab61e029088f4efbdf940b1d23357c1..20f4929b66dce1d7647eb0690b2c097b
 +declare const usePanResponder: ({ initialScale, initialTranslate, onZoom, doubleTapToZoomEnabled, onLongPress, delayLongPress, onTap, }: Props) => readonly [GestureResponderHandlers, Animated.Value, Animated.ValueXY];
  export default usePanResponder;
 diff --git a/dist/hooks/usePanResponder.js b/dist/hooks/usePanResponder.js
-index 99dcbc7efea4eba86a8bc2bad71dde73c8ebf1b4..15bcfe657eb7f05ba0c8b298dbeba1f6e5b2680a 100644
+index 88b1638..9153191 100644
 --- a/dist/hooks/usePanResponder.js
 +++ b/dist/hooks/usePanResponder.js
 @@ -5,17 +5,17 @@
@@ -354,8 +357,8 @@ index 99dcbc7efea4eba86a8bc2bad71dde73c8ebf1b4..15bcfe657eb7f05ba0c8b298dbeba1f6
  const DOUBLE_TAP_DELAY = 300;
  const OUT_BOUND_MULTIPLIER = 0.75;
 -const usePanResponder = ({ initialScale, initialTranslate, onZoom, doubleTapToZoomEnabled, onLongPress, delayLongPress, }) => {
-+const usePanResponder = ({ initialScale, initialTranslate, onZoom, doubleTapToZoomEnabled, onLongPress, delayLongPress, onTap, }) => {
-+    const SCREEN = Dimensions.get("window");
++const usePanResponder = ({ initialScale, initialTranslate, onZoom, doubleTapToZoomEnabled, onLongPress, delayLongPress, onTap, viewport, }) => {
++    const SCREEN = viewport ?? Dimensions.get("window");
 +    const SCREEN_WIDTH = SCREEN.width;
 +    const SCREEN_HEIGHT = SCREEN.height;
 +    const MIN_DIMENSION = Math.min(SCREEN_WIDTH, SCREEN_HEIGHT);
@@ -412,9 +415,12 @@ index 99dcbc7efea4eba86a8bc2bad71dde73c8ebf1b4..15bcfe657eb7f05ba0c8b298dbeba1f6
              const tapTS = Date.now();
              // Handle double tap event by calculating diff between first and second taps timestamps
              isDoubleTapPerformed = Boolean(lastTapTS && tapTS - lastTapTS < DOUBLE_TAP_DELAY);
-@@ -99,6 +118,8 @@ const usePanResponder = ({ initialScale, initialTranslate, onZoom, doubleTapToZo
+@@ -97,8 +116,10 @@ const usePanResponder = ({ initialScale, initialTranslate, onZoom, doubleTapToZo
+                         x: initialTranslate.x +
+                             (SCREEN_WIDTH / 2 - touchX) * (targetScale / currentScale),
                          y: initialTranslate.y +
-                             (SCREEN_HEIGHT / 2 - touchY) * (targetScale / currentScale),
+-                            (SCREEN_HEIGHT / 2 - touchY) * (targetScale / currentScale),
++                            (SCREEN_HEIGHT / 2 + (SCREEN.top ?? 0) - touchY) * (targetScale / currentScale),
                      }, targetScale);
 +                tapCandidate = false;
 +                cancelTap(tapTimer.current);

@@ -1736,6 +1736,12 @@ export const ServerSettings = Schema.Struct({
   ),
   /** Claude and Codex predict the next prompt after completed turns. On unless stored false; see `ServerSettingsFullWire`. Codex follows a change at once; open Claude threads after they restart. */
   promptSuggestionsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  promptSuggestionCount: Schema.Literals([1, 2, 3]).pipe(
+    Schema.withDecodingDefault(Effect.succeed(1 as const)),
+  ),
+  promptSuggestionMode: Schema.Literals(["inline", "separate"]).pipe(
+    Schema.withDecodingDefault(Effect.succeed("inline" as const)),
+  ),
   /** Beta: harnesses compact a thread's context beside the turn. Codex threads follow a change at their next turn. */
   backgroundCompactionEnabled: Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(false)),
@@ -2492,6 +2498,8 @@ export const ServerSettingsPatch = Schema.Struct({
   workflowsEnabled: Schema.optionalKey(Schema.Boolean),
   workflowSkippedRunsKept: Schema.optionalKey(WorkflowSkippedRunsKept),
   promptSuggestionsEnabled: Schema.optionalKey(Schema.Boolean),
+  promptSuggestionCount: Schema.optionalKey(Schema.Literals([1, 2, 3])),
+  promptSuggestionMode: Schema.optionalKey(Schema.Literals(["inline", "separate"])),
   backgroundCompactionEnabled: Schema.optionalKey(Schema.Boolean),
   mcpGatewayEnabled: Schema.optionalKey(Schema.Boolean),
   externalCodeMcp: Schema.optionalKey(

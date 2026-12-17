@@ -1,6 +1,10 @@
 import * as NetAddress from "effect/net/NetAddress";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import {
+  inlineSuggestionInstruction,
+  splitInlineSuggestions,
+} from "./Adapters/promptSuggestion.ts";
 import { assert, it } from "@effect/vitest";
 import {
   EnvironmentId,
@@ -972,6 +976,31 @@ function runBrowserAccessScenario(input: {
     return (yield* Ref.get(mcpConfigs))[0];
   });
 }
+
+it("候補のタグはストリーミング中も隠し、選択した件数まで重複なく返す", () => {
+  const trailer = '<k3-suggestions>["次へ","次へ","確認","修正","追加"]</k3-suggestions>';
+  for (let i = 1; i <= trailer.length; i++) {
+    assert.equal(
+      splitInlineSuggestions("本文\n" + trailer.slice(0, i), true, 3).text.trimEnd(),
+      "本文",
+    );
+  }
+  for (const count of [1, 2, 3] as const) {
+    assert.include(inlineSuggestionInstruction(count), "up to " + count);
+    assert.deepEqual(splitInlineSuggestions("本文\n" + trailer, false, count), {
+      text: "本文",
+      suggestions: ["次へ", "確認", "修正"].slice(0, count),
+    });
+  }
+  assert.deepEqual(splitInlineSuggestions("本文\n" + trailer, false, 2, "次へ").suggestions, [
+    "確認",
+    "修正",
+  ]);
+  assert.deepEqual(splitInlineSuggestions("本文\n<k3-suggestions>記法の説明", false, 1), {
+    text: "本文\n<k3-suggestions>記法の説明",
+    suggestions: [],
+  });
+});
 
 it.effect("ProviderSessionManagerV2 opens independent sessions concurrently", () =>
   Effect.gen(function* () {

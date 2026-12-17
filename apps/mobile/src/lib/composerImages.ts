@@ -181,7 +181,9 @@ export async function persistComposerAttachmentFile(
     prefix + safeComposerAttachmentName(name).slice(-nameBudget),
   );
   const source = new File(uri);
-  const sourceSize = source.size;
+  const sourceSize = /^content:\/\/[^/]+\.relayvideo\//iu.test(uri)
+    ? await (await import("./relayVideo")).relayVideoSize(uri)
+    : source.size;
   if (
     maxBytes !== undefined &&
     (sourceSize === null || (sourceSize === 0 && uri.startsWith("content:")))

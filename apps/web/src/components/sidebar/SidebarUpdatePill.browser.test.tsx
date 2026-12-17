@@ -97,6 +97,26 @@ function setup(
 }
 
 describe("SidebarUpdatePill update everything", () => {
+  it("ストア版では更新ボタンが製品ページを開き、直接ダウンロードを開始しない", async () => {
+    const openExternal = vi.fn(async () => true);
+    const downloadUpdate = vi.fn();
+    using _bridge = stubGlobal("desktopBridge", { openExternal, downloadUpdate });
+    setup({
+      ...nightlyUpdate([]),
+      channel: "latest",
+      enabled: false,
+      status: "disabled",
+      availableVersion: null,
+      storeUpdate: { status: "available", version: "0.2.23" },
+    });
+    await using screen = await render(<SidebarUpdatePill />);
+    const update = screen.getByRole("button", { name: "Update in Microsoft Store" });
+    await expect.element(update).toHaveTextContent("v0.2.23");
+    await userEvent.click(update);
+    expect(openExternal).toHaveBeenCalledWith("ms-windows-store://pdp/?ProductId=9MTZPJCPG7HJ");
+    expect(downloadUpdate).not.toHaveBeenCalled();
+  });
+
   it("checks this app too when it has no update on offer", async () => {
     const upToDate: DesktopUpdateState = {
       ...nightlyUpdate([]),

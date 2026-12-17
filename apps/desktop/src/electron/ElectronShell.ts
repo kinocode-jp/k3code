@@ -1,5 +1,6 @@
 import { MAC_PERMISSION_SETTINGS_URLS } from "../permissions/MacPermission.ts";
 import {
+  K3_STORE_URI,
   isLocalEditorFileUrl,
   REMOTE_CAPABLE_EDITOR_IDS,
   remoteSchemeForEditor,
@@ -56,7 +57,8 @@ export function parseSafeExternalUrl(rawUrl: unknown): Option.Option<string> {
 
   try {
     const url = new URL(rawUrl);
-    return SAFE_WEB_PROTOCOLS.has(url.protocol) ||
+    return rawUrl === K3_STORE_URI ||
+      SAFE_WEB_PROTOCOLS.has(url.protocol) ||
       isAppLaunchUrl(url) ||
       isRemoteEditorUrl(url) ||
       isLocalEditorFileUrl(url)

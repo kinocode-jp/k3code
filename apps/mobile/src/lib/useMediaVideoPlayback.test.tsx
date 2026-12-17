@@ -257,6 +257,15 @@ it.each(["thread"] as const)(
   },
 );
 
+it("リレーの動画は再生時に更新した端末内のURLをプレイヤーへ渡す", async () => {
+  using screen = setup("thread");
+  const uri = "file:///cache/k3relay-assets/video.mp4";
+  mocks.refresh.mockResolvedValueOnce(uri);
+  screen.render();
+  const player = await screen.open();
+  expect(player.replaceAsync).toHaveBeenCalledWith({ uri, contentType: "progressive" });
+  expect(player.playing).toBe(true);
+});
 it("pauses on screen blur and app inactivity without resuming on return", async () => {
   using screen = setup("thread");
   screen.render();

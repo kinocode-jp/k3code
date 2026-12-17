@@ -1,4 +1,9 @@
-import type { DesktopBridge, DesktopUpdateState } from "@t3tools/contracts";
+import {
+  K3_STORE_PRODUCT_ID,
+  K3_STORE_URI,
+  type DesktopBridge,
+  type DesktopUpdateState,
+} from "@t3tools/contracts";
 import { msg, T } from "gt-react";
 import { ArrowRightIcon } from "lucide-react";
 
@@ -10,6 +15,32 @@ import { m } from "../i18n/messages";
 import { toastManager } from "./ui/toast";
 
 type DesktopUpdateShell = Pick<DesktopBridge, "openExternal">;
+
+export async function openMicrosoftStore() {
+  const shell = window.desktopBridge;
+  for (const url of [K3_STORE_URI, "https://apps.microsoft.com/detail/" + K3_STORE_PRODUCT_ID]) {
+    try {
+      if (await shell?.openExternal(url)) return;
+    } catch {}
+  }
+  toastManager.add({ type: "error", title: m(msg("Unable to open link")) });
+}
+
+export function showMicrosoftStoreUpdate(version: string) {
+  toastManager.add({
+    type: "info",
+    title: m(msg`Update v${{ version }} available`),
+    description: (
+      <button
+        type="button"
+        onClick={openMicrosoftStore}
+        className="cursor-pointer font-medium text-brand underline"
+      >
+        <T>Update in Microsoft Store</T>
+      </button>
+    ),
+  });
+}
 
 export async function openDesktopUpdateReleaseNotes(
   shell: DesktopUpdateShell | undefined,

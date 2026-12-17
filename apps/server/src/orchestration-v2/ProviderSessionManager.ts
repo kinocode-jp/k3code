@@ -1,8 +1,13 @@
+import {
+  inlineSuggestionInstruction,
+  splitInlineSuggestions,
+} from "./Adapters/promptSuggestion.ts";
 import { AgentScope } from "@t3tools/shared/AgentScope";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import {
   CommandId,
+  isDelegatedAppThread,
   isOrchestrationV2WorkActive,
   ModelSelection,
   type OrchestrationV2AppThread,
@@ -361,7 +366,9 @@ export class ProviderSessionManagerV2 extends Context.Service<
   ProviderSessionManagerV2Shape
 >()("t3/orchestration-v2/ProviderSessionManager/ProviderSessionManagerV2") {}
 
+type InlineRuns = Map<ThreadId, { runId: RunId; key: string; count: 1 | 2 | 3; excluded?: string }>;
 interface LiveSessionEntry {
+  readonly inlineRuns: InlineRuns;
   readonly attachedThreadIds: ReadonlySet<ThreadId>;
   readonly loadedProviderThreadKeyByThread: ReadonlyMap<ThreadId, string>;
   /** Scope revocation to recorded credential ids so superseded sessions cannot revoke replacements opened before detach. */
@@ -563,7 +570,10 @@ export const layerWithOptions = (
       const promptSuggestionsEnabled = Option.isNone(serverSettings)
         ? Effect.succeed(false)
         : serverSettings.value.getSettings.pipe(
-            Effect.map((settings) => settings.promptSuggestionsEnabled),
+            Effect.map(
+              (settings) =>
+                settings.promptSuggestionsEnabled && settings.promptSuggestionMode === "separate",
+            ),
             Effect.orElseSucceed(() => false),
           );
       // Labs flag, read live: Codex picks it up when a thread loads, the others at once.
@@ -574,12 +584,10 @@ export const layerWithOptions = (
             Effect.orElseSucceed(() => false),
           );
       // Read per turn, so the feedback instruction follows the setting without a restart.
-      const agentFeedbackMode = Option.isNone(serverSettings)
-        ? Effect.succeed("off" as const)
-        : serverSettings.value.getSettings.pipe(
-            Effect.map((settings) => settings.agentFeedback.mode),
-            Effect.orElseSucceed(() => "off" as const),
-          );
+      const turnSettings = Option.isNone(serverSettings)
+        ? Effect.succeed(null)
+        : serverSettings.value.getSettings.pipe(Effect.orElseSucceed(() => null));
+
       const agentAccessSettings = Effect.fn("ProviderSessionManagerV2.agentAccessSettings")(
         function* (threadId: ThreadId) {
           if (Option.isNone(serverSettings))
@@ -2737,6 +2745,7 @@ export const layerWithOptions = (
       );
 
       const decorateRuntime = (
+        inlineRuns: InlineRuns,
         runtime: ProviderAdapter.ProviderAdapterV2SessionRuntime,
         eventSubscribers: Ref.Ref<
           ReadonlyMap<number, Queue.Queue<ProviderSessionEventSignal, Cause.Done>>
@@ -2942,8 +2951,60 @@ export const layerWithOptions = (
             ),
           startTurn: (input) =>
             busyTurn(input, () =>
-              agentFeedbackMode.pipe(
-                Effect.flatMap((agentFeedback) => runtime.startTurn({ ...input, agentFeedback })),
+              turnSettings.pipe(
+                Effect.flatMap((settings) => {
+                  const agentFeedback = settings?.agentFeedback.mode ?? "off";
+                  if (
+                    !settings?.promptSuggestionsEnabled ||
+                    settings.promptSuggestionMode !== "inline" ||
+                    (runtime.driver !== "codex" && runtime.driver !== "claudeAgent") ||
+                    input.resume ||
+                    isDelegatedAppThread(input.appThread) ||
+                    input.message.text.trimStart().startsWith("/")
+                  ) {
+                    return runtime.startTurn({
+                      ...input,
+                      agentFeedback,
+                      promptSuggestionMode:
+                        settings?.promptSuggestionsEnabled &&
+                        settings.promptSuggestionMode === "separate"
+                          ? "separate"
+                          : "off",
+                    });
+                  }
+                  const count = settings.promptSuggestionCount;
+                  inlineRuns.set(input.threadId, {
+                    runId: input.runId,
+                    count,
+                    key: busyTurnKey(input.providerThread.id, input.runOrdinal),
+                    ...(input.message.attachments.length
+                      ? {
+                          excluded: input.message.text
+                            .slice(input.inlineContextLength)
+                            .trim()
+                            .toLowerCase(),
+                        }
+                      : {}),
+                  });
+                  return runtime
+                    .startTurn({
+                      ...input,
+                      agentFeedback,
+                      promptSuggestionMode: "inline",
+                      message: {
+                        ...input.message,
+                        text: input.message.text + inlineSuggestionInstruction(count),
+                      },
+                    })
+                    .pipe(
+                      Effect.onError(() =>
+                        Effect.sync(() => {
+                          if (inlineRuns.get(input.threadId)?.runId === input.runId)
+                            inlineRuns.delete(input.threadId);
+                        }),
+                      ),
+                    );
+                }),
                 turnMetrics("send", input.modelSelection.model),
               ),
             ),
@@ -3214,6 +3275,20 @@ export const layerWithOptions = (
         };
       };
 
+      const saveSuggestion = (
+        threadId: ThreadId,
+        suggestion: NonNullable<OrchestrationV2PromptSuggestion>,
+      ) =>
+        SubscriptionRef.update(promptSuggestionStore, (current) => {
+          const next = new Map(current);
+          next.delete(threadId);
+          next.set(threadId, suggestion);
+          for (const threadId of next.keys()) {
+            if (next.size <= MAX_PROMPT_SUGGESTIONS) break;
+            next.delete(threadId);
+          }
+          return next;
+        });
       const startEventPump = (entry: LiveSessionEntry, sessionClosed: Deferred.Deferred<void>) => {
         let stoppedByProvider = false;
         let lastSessionStatus = entry.runtime.providerSession.status;
@@ -3248,19 +3323,49 @@ export const layerWithOptions = (
               );
             }
             if (nativeEvent.type === "prompt_suggestion.updated") {
-              return SubscriptionRef.update(promptSuggestionStore, (current) => {
-                const next = new Map(current);
-                next.delete(nativeEvent.threadId);
-                next.set(nativeEvent.threadId, {
-                  runId: nativeEvent.runId,
-                  text: nativeEvent.text,
-                });
-                for (const threadId of next.keys()) {
-                  if (next.size <= MAX_PROMPT_SUGGESTIONS) break;
-                  next.delete(threadId);
-                }
-                return next;
+              return saveSuggestion(nativeEvent.threadId, {
+                runId: nativeEvent.runId,
+                text: nativeEvent.text,
               });
+            }
+            if (nativeEvent.type === "turn.terminal") {
+              const key = busyTurnKey(nativeEvent.providerThreadId, nativeEvent.runOrdinal);
+              for (const [thread, run] of entry.inlineRuns)
+                if (run.key === key) entry.inlineRuns.delete(thread);
+            }
+            let publish = Effect.void;
+            if (
+              (nativeEvent.type === "message.updated" &&
+                nativeEvent.message.role === "assistant") ||
+              (nativeEvent.type === "turn_item.updated" &&
+                nativeEvent.turnItem.type === "assistant_message")
+            ) {
+              const item =
+                nativeEvent.type === "message.updated" ? nativeEvent.message : nativeEvent.turnItem;
+              const run = entry.inlineRuns.get(item.threadId);
+              if (run && run.runId === item.runId && "text" in item && "streaming" in item) {
+                const { text, suggestions } = splitInlineSuggestions(
+                  item.text,
+                  item.streaming,
+                  run.count,
+                  run.excluded,
+                );
+                const [first, ...alternatives] = suggestions;
+                if (first && nativeEvent.type === "message.updated") {
+                  publish = saveSuggestion(item.threadId, {
+                    runId: run.runId,
+                    text: first,
+                    alternatives,
+                  });
+                }
+                if (text !== item.text) {
+                  if (nativeEvent.type === "message.updated") {
+                    nativeEvent = { ...nativeEvent, message: { ...nativeEvent.message, text } };
+                  } else if (nativeEvent.turnItem.type === "assistant_message") {
+                    nativeEvent = { ...nativeEvent, turnItem: { ...nativeEvent.turnItem, text } };
+                  }
+                }
+              }
             }
             const tracked = retryStalls.track(nativeEvent);
             const event = tracked.event;
@@ -3294,6 +3399,7 @@ export const layerWithOptions = (
                   ? Effect.void
                   : touchActivity(entry.runtime.providerSessionId, { providerActivity: true }),
             ).pipe(
+              Effect.andThen(publish),
               Effect.andThen(armRetryStall),
               Effect.andThen(
                 event.type === "provider_session.updated"
@@ -3630,8 +3736,10 @@ export const layerWithOptions = (
               const eventSubscribers = yield* Ref.make<
                 ReadonlyMap<number, Queue.Queue<ProviderSessionEventSignal, Cause.Done>>
               >(new Map());
-              const exposedRuntime = decorateRuntime(runtime, eventSubscribers);
+              const inlineRuns: InlineRuns = new Map();
+              const exposedRuntime = decorateRuntime(inlineRuns, runtime, eventSubscribers);
               const entry: LiveSessionEntry = {
+                inlineRuns,
                 attachedThreadIds: new Set([input.threadId]),
                 loadedProviderThreadKeyByThread: new Map(),
                 mcpCredentialIdByThread:

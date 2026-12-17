@@ -933,6 +933,7 @@ export default function ChatView(props: ChatViewProps) {
   const isPaneTopLeft = !pane || (pane.edges.atTop && pane.edges.atLeft);
   const isPaneTopRight = !pane || (pane.edges.atTop && pane.edges.atRight);
   const isMobileViewport = useMediaQuery("max-sm");
+  const floatingUsage = isElectron || !isMobileViewport;
   // Focusing the composer without a tap raises the on-screen keyboard on touch devices.
   const isCoarsePointer = useMediaQuery({ pointer: "coarse" });
   const [workspaceLayoutElement, setWorkspaceLayoutElement] = useState<HTMLDivElement | null>(null);
@@ -3224,7 +3225,7 @@ export default function ChatView(props: ChatViewProps) {
       deriveProviderExtensionStatuses(serverProjection),
     );
     const extensionStatusItems = extensionStatusBanner === null ? [] : [extensionStatusBanner];
-    const usageLimitsItems = usageLimitsBanner === null ? [] : [usageLimitsBanner];
+    const usageLimitsItems = !floatingUsage && usageLimitsBanner ? [usageLimitsBanner] : [];
     const projectCloneItems = projectCloneBannerItem === null ? [] : [projectCloneBannerItem];
     // An approval's feedback goes to that approval; the armed session waits for the next message.
     const freshSessionItems =
@@ -4092,6 +4093,17 @@ export default function ChatView(props: ChatViewProps) {
       }}
     />
   ) : null;
+  const usagePill =
+    composerMounted && canOperateThread && activeProviderInstanceId !== null ? (
+      <ComposerUsagePill
+        showResetTime={floatingUsage}
+        instanceId={activeProviderInstanceId}
+        model={activeUsageModel}
+        providers={providerStatuses}
+        sources={serverConfig?.usageLimitSources ?? EMPTY_USAGE_LIMIT_SOURCES}
+        onOpen={usageLimitsOffered && usageLimitsKey !== null ? openUsageLimits : undefined}
+      />
+    ) : null;
   const panelToggleControlProps = {
     terminalAvailable: activeProject !== null,
     terminalOpen: terminalUiState.terminalOpen,
@@ -4336,7 +4348,24 @@ export default function ChatView(props: ChatViewProps) {
                   }
                   setThreadError={setThreadError}
                   setThreadErrorBannerDismissTick={setThreadErrorBannerDismissTick}
-                />
+                >
+                  {floatingUsage && (
+                    <div
+                      className="flex min-h-0 flex-col items-center px-3 pt-1"
+                      inert={queuedRunEdit.isSaving}
+                    >
+                      {usageLimitsBanner && canOperateThread ? (
+                        <div className="pointer-events-auto w-full max-w-md overflow-y-auto overscroll-contain rounded-xl bg-background shadow-lg">
+                          <ComposerBannerStack items={[usageLimitsBanner]} detached />
+                        </div>
+                      ) : (
+                        <div className="pointer-events-auto rounded-lg bg-background shadow-sm empty:hidden">
+                          {usagePill}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </ChatBannerLane>
               );
             })()}
             <div
@@ -4545,19 +4574,7 @@ export default function ChatView(props: ChatViewProps) {
                               scheduleComposerFocusStable();
                           }}
                         />
-                        {activeProviderInstanceId !== null ? (
-                          <ComposerUsagePill
-                            instanceId={activeProviderInstanceId}
-                            model={activeUsageModel}
-                            providers={providerStatuses}
-                            sources={serverConfig?.usageLimitSources ?? EMPTY_USAGE_LIMIT_SOURCES}
-                            onOpen={
-                              usageLimitsOffered && usageLimitsKey !== null
-                                ? openUsageLimits
-                                : undefined
-                            }
-                          />
-                        ) : null}
+                        {floatingUsage ? null : usagePill}
                       </div>
                     ) : null}
                     <div className="relative">

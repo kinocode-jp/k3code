@@ -318,7 +318,7 @@ export interface ThreadDetailScreenProps {
   readonly threadCwd: string | null;
   readonly selectedThreadQueueCount: number;
   /** The provider's predicted next prompt, offered while the composer is empty. */
-  readonly promptSuggestion?: string | null;
+  readonly promptSuggestion?: readonly string[] | null;
   readonly queuedMessages: ReadonlyArray<QueuedThreadMessage>;
   readonly dispatchingMessageId: MessageId | null;
   readonly serverConfig: T3ServerConfig | null;
@@ -1035,12 +1035,6 @@ function ThreadDetailBody(
     return null;
   })();
   const showWorkingControl = floatingStatus !== null;
-  const showFloatingStatus =
-    showWorkingControl ||
-    queuedCount > 0 ||
-    agentsSegment !== null ||
-    devicePreviewCount > 0 ||
-    browserTabCount > 0;
   const selectedThreadFeed = props.selectedThreadFeed;
   // A palette message result opens the thread at that message: earlier
   // history loads until the message is in the feed, which then scrolls to it.
@@ -1115,6 +1109,15 @@ function ThreadDetailBody(
     activeUserInputRequestId !== null ||
     props.creationState?.kind === "failed" ||
     threadHandoffClosesComposer(props.selectedThread.handoff);
+  const browserPreview =
+    browserTabCount > 0 ? { count: browserTabCount, onPress: () => openBrowserPreview() } : null;
+  const browserInComposer = !composerSlotHidden && !isProviderSubagent && props.canOperateThread;
+  const showFloatingStatus =
+    showWorkingControl ||
+    queuedCount > 0 ||
+    agentsSegment !== null ||
+    devicePreviewCount > 0 ||
+    (!browserInComposer && browserPreview !== null);
   const pendingMessageEditBlocked =
     composerSlotHidden ||
     queuedRunEditBlockedReason(
@@ -1827,7 +1830,15 @@ function ThreadDetailBody(
                   style={{ maxWidth: contentMaxWidth, paddingBottom: usageLimitsGap }}
                 >
                   <Animated.View
-                    style={{ width: "80%", marginRight: 16 }}
+                    style={{
+                      width: "80%",
+                      marginRight: 16,
+                      borderRadius: 20,
+                      boxShadow: [
+                        { offsetX: 0, offsetY: 8, blurRadius: 20, color: "rgba(0,0,0,0.32)" },
+                        { offsetX: 0, offsetY: 2, blurRadius: 5, color: "rgba(0,0,0,0.22)" },
+                      ],
+                    }}
                     entering={FadeInDown.duration(180)}
                     exiting={FadeOut.duration(120)}
                   >
@@ -1859,11 +1870,7 @@ function ThreadDetailBody(
                         ? { count: devicePreviewCount, onPress: openDevicePreview }
                         : null
                     }
-                    browserPreview={
-                      browserTabCount > 0
-                        ? { count: browserTabCount, onPress: () => openBrowserPreview() }
-                        : null
-                    }
+                    browserPreview={browserInComposer ? null : browserPreview}
                     showScrollToEnd={showScrollToEndButton}
                     onScrollToEnd={handleScrollToEnd}
                     agents={agentsSegment}
@@ -2102,6 +2109,7 @@ function ThreadDetailBody(
                   ) : (
                     <>
                       <ThreadComposer
+                        browserPreview={browserInComposer ? browserPreview : null}
                         isDraft={Boolean(props.draftMode)}
                         canOperateThread={props.canOperateThread}
                         reportedModelSelection={reportedModelSelection}

@@ -105,7 +105,11 @@ const fields: Partial<Record<SettingsSearchItemId, readonly (keyof UnifiedSettin
   "terminal-close-confirmation": ["confirmTerminalClose"],
   "quit-confirmation": ["confirmQuit"],
   "text-generation-model": ["textGenerationModelSelection"],
-  "prompt-suggestions": ["promptSuggestionsEnabled"],
+  "prompt-suggestions": [
+    "promptSuggestionsEnabled",
+    "promptSuggestionMode",
+    "promptSuggestionCount",
+  ],
   "thread-title-instructions": ["threadTitleInstructions"],
   "telemetry-export": ["observability"],
   "agent-feedback": ["agentFeedback"],

@@ -15199,15 +15199,21 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               ? {}
               : { allowedTools: queryPolicy.allowedTools }),
           });
-          const openedQueryPolicyKey = claudeEffectiveQueryPolicyKey(
-            queryPolicy,
-            mcpOverrides,
-            turnInput.runtimePolicy.workspace,
-          );
-          const queryPolicyKeyWithoutWorkspace = claudeEffectiveQueryPolicyKey(
-            queryPolicy,
-            mcpOverrides,
-          );
+          const separateSuggestion =
+            !isDelegatedAppThread(turnInput.appThread) &&
+            (turnInput.promptSuggestionMode === undefined
+              ? yield* promptSuggestionsEnabled
+              : turnInput.promptSuggestionMode === "separate");
+          const suggestionPolicy = separateSuggestion ? "suggest:" : "";
+          const openedQueryPolicyKey =
+            suggestionPolicy +
+            claudeEffectiveQueryPolicyKey(
+              queryPolicy,
+              mcpOverrides,
+              turnInput.runtimePolicy.workspace,
+            );
+          const queryPolicyKeyWithoutWorkspace =
+            suggestionPolicy + claudeEffectiveQueryPolicyKey(queryPolicy, mcpOverrides);
           const resumeSessionAt = yield* getNativeConversationHeadId(turnInput.providerThread);
           const existing = yield* Ref.get(queryContext);
           // Continuations keep the live process regardless of selection; one the process can
@@ -15445,8 +15451,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             attachmentsDir,
             settings: adapterOptions.settings,
             // Delegated threads have no one typing, so they never ask for suggestions.
-            promptSuggestions:
-              !isDelegatedAppThread(turnInput.appThread) && (yield* promptSuggestionsEnabled),
+            promptSuggestions: separateSuggestion,
             ...(sdkSettings === undefined ? {} : { sdkSettings }),
             environment: claudeQueryEnvironment(
               adapterOptions.environment,

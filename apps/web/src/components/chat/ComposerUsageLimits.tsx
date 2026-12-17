@@ -7,7 +7,7 @@ import type {
 } from "@t3tools/contracts";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
 import { resolveSelectedModelUsageSummary } from "@t3tools/shared/usageLimits";
-import { limitsNotice } from "@t3tools/shared/usageLimitsCopy";
+import { formatDuration, limitsNotice } from "@t3tools/shared/usageLimitsCopy";
 import { msg, T, useGT, useMessages, plural, part } from "gt-react";
 import { GaugeIcon } from "lucide-react";
 
@@ -57,12 +57,14 @@ function AccountSummary({ account }: { readonly account: UsageLimitsReport["acco
 
 /** The selected model's tightest limit, matching the mobile composer pill. */
 export function ComposerUsagePill({
+  showResetTime,
   instanceId,
   model,
   providers,
   sources,
   onOpen,
 }: {
+  readonly showResetTime: boolean;
   readonly instanceId: ProviderInstanceId;
   readonly model: string | null;
   readonly providers: readonly ServerProvider[];
@@ -70,8 +72,9 @@ export function ComposerUsagePill({
   readonly onOpen: (() => void) | undefined;
 }) {
   const gt = useGT();
+  const resolve = useMessages();
   // Ticking here, not in ChatView, so only the pill re-renders when a window resets.
-  const now = Date.parse(useNowMinute());
+  const now = Date.parse(`${useNowMinute()}:00Z`);
   const summary = resolveSelectedModelUsageSummary({
     selection: { instanceId, model },
     providers,
@@ -80,13 +83,20 @@ export function ComposerUsagePill({
   });
   if (summary === null) return null;
   const left = summary.remainingPercent;
+  const resetsAt = summary.resetsAt ? Date.parse(summary.resetsAt) : 0;
+  const reset =
+    showResetTime && resetsAt > now
+      ? resolve(msg`resets in ${{ duration: formatDuration(resetsAt - now, resolve) }}`)
+      : null;
+  const label = gt`${{ label: summary.windowLabel }}: ${{ left }}% left`;
+  const description = reset ? [label, reset].join(" · ") : label;
   return (
     <Button
       variant="outline"
       size="xs"
       className="ms-auto"
-      title={gt`${{ label: summary.windowLabel }}: ${{ left }}% left`}
-      aria-label={gt`${{ label: summary.windowLabel }}: ${{ left }}% left`}
+      title={description}
+      aria-label={description}
       disabled={onOpen === undefined}
       onClick={onOpen}
     >
@@ -100,6 +110,7 @@ export function ComposerUsagePill({
         }
       >
         <GaugeIcon className="size-3.5" />
+        {reset && <span className="tabular-nums">{reset} ·</span>}
         <span className="tabular-nums">{gt`${{ left }}% left`}</span>
       </span>
     </Button>

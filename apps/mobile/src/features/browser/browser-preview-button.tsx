@@ -1,4 +1,4 @@
-import { Select, T, useGT, Var, plural, part } from "gt-react-native";
+import { useGT, plural, part } from "gt-react-native";
 import { Pressable, View } from "react-native";
 
 import { AppText } from "../../components/ui/AppText";
@@ -7,9 +7,8 @@ import { SymbolView } from "../../components/ui/AppSymbol";
 export function BrowserPreviewButton(props: {
   readonly count: number;
   readonly onPress: () => void;
-  readonly compact?: boolean;
+  readonly inComposer?: boolean;
 }) {
-  const compact = props.compact ?? true;
   const gt = useGT();
   return (
     <Pressable
@@ -23,26 +22,24 @@ export function BrowserPreviewButton(props: {
       )}`}
       accessibilityHint={gt`Watch and control browser tabs open in this thread`}
       onPress={props.onPress}
+      hitSlop={props.inComposer ? 6 : 0}
       className={
-        compact
-          ? "size-11 shrink-0 items-center justify-center rounded-full active:bg-subtle"
-          : "h-11 shrink-0 flex-row items-center justify-center gap-2 rounded-full px-4 active:bg-subtle"
+        props.inComposer
+          ? "size-8 shrink-0 items-center justify-center rounded-full border border-border-subtle bg-card/95 active:opacity-70"
+          : "size-11 shrink-0 items-center justify-center rounded-full active:bg-subtle"
       }
     >
-      <SymbolView name="globe" size={20} tintColorClassName="accent-icon" type="monochrome" />
-      {!compact ? (
-        <AppText className="font-t3-medium text-xs text-foreground">
-          <T>
-            <Select value={props.count === 1 ? "singular" : "other"} singular="One tab open">
-              <Var>{props.count}</Var> tabs open
-            </Select>
-          </T>
-        </AppText>
-      ) : props.count > 1 ? (
-        <View className="absolute right-1.5 top-1.5 min-w-4 items-center rounded-full bg-primary px-1">
-          <AppText className="text-2xs font-t3-bold text-primary-foreground">{props.count}</AppText>
-        </View>
-      ) : null}
+      <SymbolView name="globe" size={18} tintColorClassName="accent-icon" type="monochrome" />
+      <View
+        pointerEvents="none"
+        className={
+          props.inComposer
+            ? "absolute -right-1 -top-1 min-w-4 items-center rounded-full bg-primary px-1"
+            : "absolute right-1 top-1 min-w-4 items-center rounded-full bg-primary px-1"
+        }
+      >
+        <AppText className="text-2xs font-t3-bold text-primary-foreground">{props.count}</AppText>
+      </View>
     </Pressable>
   );
 }

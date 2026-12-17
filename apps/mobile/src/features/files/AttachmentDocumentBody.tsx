@@ -97,7 +97,13 @@ export function AttachmentDocumentBody(props: {
   }
   if (document.kind === "html") {
     return props.htmlRender ? (
-      <HtmlRenderWebView key={document.uri} uri={document.uri} title={props.name} nested={false} />
+      <HtmlRenderWebView
+        key={document.uri + document.revision}
+        onRetry={document.retry}
+        uri={document.uri}
+        title={props.name}
+        nested={false}
+      />
     ) : (
       <WorkspaceFileWebPreview uri={document.uri} />
     );

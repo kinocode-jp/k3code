@@ -48,7 +48,7 @@ MSIX 形式で提出すると Microsoft 側で自動再署名されるため、*
 
 > **技術仕様**:
 >
-> - Store 用ビルドでは `app-update.yml` を同梱せず、アプリ起動時も `process.windowsStore === true` を検知して自前アップデーターを無効化します（更新は Microsoft Store に委譲）。
+> - Store 用ビルドでは `app-update.yml` を同梱せず、アプリ起動時も `process.windowsStore === true` を検知して自前アップデーターを無効化します。アプリは Microsoft Store の公開カタログから端末に対応する新しいバージョンを検出して通知します。実際の配信対象の判定とインストールは Microsoft Store が行うため、段階配信中は通知後すぐに更新できない場合があります。
 > - Store タイル用アイコンは `apps/desktop/resources/appx/` から自動同梱されます。
 
 ---

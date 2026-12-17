@@ -1,10 +1,13 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { it } from "@effect/vitest";
+import { afterEach, beforeEach, describe, expect, vi } from "vite-plus/test";
 
 const mocks = vi.hoisted(() => ({
+  videoBridge: vi.fn(),
   directories: new Set<string>(),
   deleted: vi.fn(),
   download: vi.fn(),
   copy: vi.fn(),
+  write: vi.fn(),
   share: vi.fn(),
   shareFromSource: vi.fn(),
   available: vi.fn(),
@@ -53,6 +56,11 @@ vi.mock("expo-file-system", () => {
       this.uri = typeof source === "string" ? source : `${source.uri}/${encodeURIComponent(name!)}`;
     }
 
+    create(): void {}
+    write = mocks.write;
+    delete() {
+      mocks.deleted(this.uri);
+    }
     async copy(destination: File): Promise<void> {
       await mocks.copy(this.uri, destination.uri);
     }
@@ -61,7 +69,10 @@ vi.mock("expo-file-system", () => {
   return { Directory, File, Paths: { cache: "file:///cache" } };
 });
 
-vi.mock("expo", () => ({ requireNativeModule: () => ({ openFile: mocks.open }) }));
+vi.mock("expo", () => ({
+  requireOptionalNativeModule: () => mocks.videoBridge(),
+  requireNativeModule: () => ({ openFile: mocks.open }),
+}));
 
 vi.mock("expo-sharing", () => ({
   isAvailableAsync: mocks.available,
@@ -76,8 +87,151 @@ import {
   downloadAttachmentForPreview,
   shareLocalAttachment,
 } from "./attachmentDownload";
+import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
+import { relayAssets } from "./relayAssetFiles";
+import { relayVideoSize } from "./relayVideo";
+import { readRelayAssetRange } from "@t3tools/client-runtime/k3relay";
 import { isForegroundHandoffActive } from "./foreground-handoff";
 
+it("リレー動画の4 GiB先にシークして末尾だけを取得する", async () => {
+  const offset = 2 ** 32;
+  const bytes = new Uint8Array([7, 9]);
+  const fetch = vi.fn(
+    async () =>
+      new Response(bytes, {
+        status: 206,
+        headers: { "Content-Range": "bytes 4294967296-4294967297/4294967298" },
+      }),
+  );
+  const signal = new AbortController().signal;
+  const source = { key: "video", url: "https://host/clip.mp4", fetch };
+  expect(await readRelayAssetRange(source, offset, 524288, signal)).toEqual({
+    bytes,
+    total: offset + 2,
+  });
+  expect(fetch).toHaveBeenCalledExactlyOnceWith(source.url, {
+    headers: { Range: "bytes=4294967296-4295491583" },
+    signal,
+    maxBufferedBytes: 524288,
+  });
+});
+
+it.each([
+  [200, null],
+  [206, "bytes 1-2/100"],
+  [206, "bytes 0-1/100"],
+  [416, "bytes */100"],
+] as const)("リレー動画の不正な範囲や欠落を拒否する %i %s", async (status, range) => {
+  const source = {
+    key: "video",
+    url: "https://host/clip.mp4",
+    fetch: async () =>
+      new Response(new Uint8Array([1]), {
+        status,
+        headers: range ? { "Content-Range": range } : {},
+      }),
+  };
+  await expect(readRelayAssetRange(source, 0, 2, new AbortController().signal)).rejects.toThrow();
+});
+
+it.effect("Androidのリレー動画は再生要求まで取得せず、URL再発行後は新しい接続から読み込む", () =>
+  Effect.gen(function* () {
+    const complete = Promise.withResolvers<Uint8Array>();
+    const addListener = vi.fn();
+    const videoAuthority = vi.fn().mockReturnValue("app.relayvideo");
+    mocks.videoBridge.mockReturnValueOnce({
+      addListener,
+      videoAuthority,
+      completeVideoRead: (_id: string, bytes: Uint8Array) => complete.resolve(bytes),
+    });
+    const source = {
+      key: "stream",
+      url: "https://host/first/movie",
+      mimeType: "Video/MP4",
+      fetch: vi.fn(),
+    };
+    try {
+      const uri = yield* relayAssets.resolve(source);
+      expect(uri).toMatch(/^content:\/\/app\.relayvideo\//u);
+      const token = new URL(uri).pathname.split("/")[1];
+      const fetch = vi.fn(
+        async () =>
+          new Response(new Uint8Array([7]), {
+            status: 206,
+            headers: { "Content-Range": "bytes 0-0/1" },
+          }),
+      );
+      expect(yield* relayAssets.resolve({ ...source, url: "https://host/new/movie", fetch })).toBe(
+        uri,
+      );
+      expect(fetch).not.toHaveBeenCalled();
+      addListener.mock.calls[0]?.[1]({ id: "1", token, offset: 0, size: 524288 });
+      expect(yield* Effect.promise(() => complete.promise)).toEqual(new Uint8Array([7]));
+      expect(source.fetch).not.toHaveBeenCalled();
+      expect(fetch).toHaveBeenCalledTimes(1);
+      expect(yield* Effect.promise(() => relayVideoSize(uri))).toBe(1);
+      expect(fetch).toHaveBeenLastCalledWith(
+        "https://host/new/movie",
+        expect.objectContaining({ headers: { Range: "bytes=0-0" } }),
+      );
+    } finally {
+      videoAuthority.mockReset();
+      relayAssets.invalidate(source.key);
+    }
+  }),
+);
+
+it.effect("リレーの保存に失敗したファイルを再生用に返さず、再試行で保存し直す", () =>
+  Effect.gen(function* () {
+    const request = {
+      key: "retry-video",
+      url: "https://host/video.mp4",
+      fetch: async () => new Response(new Uint8Array([1, 2, 3])),
+    };
+    mocks.write.mockRejectedValueOnce(new Error("write failed")).mockResolvedValueOnce(undefined);
+    const failure = yield* Effect.flip(relayAssets.resolve(request));
+    expect(failure.reason).toBe("store");
+    expect(mocks.deleted).toHaveBeenCalledOnce();
+    const uri = yield* relayAssets.resolve(request);
+    expect(uri).toMatch(/^file:.*video\.mp4$/);
+    expect(mocks.write).toHaveBeenCalledTimes(2);
+    relayAssets.invalidate(request.key);
+  }),
+);
+
+it.effect.each(["preview.html", "clip.mp4", "photo.png"])(
+  "リレーの書き込みが完了するまで %s のURLを公開しない",
+  (name) =>
+    Effect.gen(function* () {
+      const started = Promise.withResolvers<void>();
+      const saved = Promise.withResolvers<void>();
+      const bytes = new Uint8Array([0, 127, 255]);
+      mocks.write.mockImplementationOnce(() => {
+        started.resolve();
+        return saved.promise;
+      });
+      const request = {
+        key: name,
+        url: "https://host/api/assets/file/token/" + name,
+        fetch: vi.fn(async () => new Response(bytes)),
+      };
+      const pending = yield* Effect.forkChild(relayAssets.resolve(request));
+      yield* Effect.promise(() => started.promise);
+      try {
+        expect(mocks.write).toHaveBeenCalledWith(bytes);
+        expect(relayAssets.stats().inFlight).toBe(1);
+      } finally {
+        saved.resolve();
+      }
+      const uri = yield* Fiber.join(pending);
+      expect(uri).toContain("file:///cache/k3relay-assets/");
+      expect(uri.endsWith(name)).toBe(true);
+      expect(yield* relayAssets.resolve(request)).toBe(uri);
+      expect(request.fetch).toHaveBeenCalledOnce();
+      relayAssets.invalidate(name);
+    }),
+);
 const NOW = 1_787_990_400_000;
 const input = {
   url: "https://chosen-environment.example/api/assets/signed-token/report.pdf",
@@ -91,6 +245,7 @@ beforeEach(() => {
   mocks.deleted.mockReset();
   mocks.download.mockReset();
   mocks.copy.mockReset();
+  mocks.write.mockReset();
   mocks.share.mockReset();
   mocks.shareFromSource.mockReset();
   mocks.available.mockReset();

@@ -2054,6 +2054,10 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:server:agent-mcp-servers",
       tag: WS_METHODS.toolsAgentMcpServers,
     }),
+    googleUsage: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:google-usage",
+      tag: WS_METHODS.googleUsage,
+    }),
     colabDashboard: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:colab-dashboard",
       tag: WS_METHODS.colabDashboard,

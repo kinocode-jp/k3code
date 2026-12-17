@@ -1276,11 +1276,15 @@ const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "colab-gpu",
-    title: msg("Google Colab GPU"),
+    title: msg("Google One usage and credits"),
     to: "/settings/tools",
     scope: "environment",
     environmentOnly: true,
-    searchTerms: [msg("Colab GPU Google AI Ultra CUDA L4 A100 H100 compute units jobs")],
+    searchTerms: [
+      msg(
+        "Google One Gemini Web GCP Cloud credits Colab GPU Google AI Ultra CUDA L4 A100 H100 compute units jobs",
+      ),
+    ],
   },
   {
     id: "mcp-servers",

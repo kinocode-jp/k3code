@@ -5,6 +5,7 @@ import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 
+import { BrowserPreviewButton } from "../browser/browser-preview-button";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { cn } from "../../lib/cn";
@@ -21,6 +22,10 @@ export function J3QuickPromptsBar(props: {
   readonly disabled: boolean;
   readonly onSelectPrompt: (prompt: string) => void;
   readonly usageSummary?: SelectedModelUsageSummary | null;
+  readonly browserPreview?:
+    | { readonly count: number; readonly onPress: () => void }
+    | null
+    | undefined;
   readonly usageLimitsOpen: boolean;
   readonly onPressUsageLimits?: () => void;
   readonly onOpenSettings?: () => void;
@@ -35,14 +40,18 @@ export function J3QuickPromptsBar(props: {
     ? preferencesResult.value
     : undefined;
 
-  if (!props.visible) return null;
+  if (!props.visible && !props.browserPreview) return null;
 
-  const quickPromptsEnabled = props.showPrompts && preferences?.quickPromptsEnabled !== false;
+  const quickPromptsEnabled =
+    props.visible && props.showPrompts && preferences?.quickPromptsEnabled !== false;
   const presets = resolveVisibleQuickPrompts(quickPromptsEnabled, preferences?.quickPrompts, m);
   const hasPrompts = quickPromptsEnabled && presets.length > 0;
-  const usageSummary = props.usageSummary ?? null;
+  const usageSummary = props.visible ? props.usageSummary : null;
+  const tabs = props.browserPreview ? (
+    <BrowserPreviewButton {...props.browserPreview} inComposer />
+  ) : null;
 
-  if (!hasPrompts && !usageSummary) return null;
+  if (!hasPrompts && !usageSummary && !tabs) return null;
 
   const handlePress = (preset: QuickPromptItem) => {
     if (props.disabled) return;
@@ -97,14 +106,19 @@ export function J3QuickPromptsBar(props: {
           )}
           numberOfLines={1}
         >
-          {gt`${{ percent: usageSummary.remainingPercent }}% left`}
+          {usageSummary.remainingPercent}%
         </Text>
       </View>
     </Pressable>
   ) : null;
 
   if (!hasPrompts) {
-    return <View className="mb-1.5 flex-row items-center justify-end">{usagePill}</View>;
+    return (
+      <View className="mb-1.5 flex-row items-center justify-end gap-2">
+        {tabs}
+        {usagePill}
+      </View>
+    );
   }
 
   return (
@@ -189,6 +203,7 @@ export function J3QuickPromptsBar(props: {
           ) : null}
         </ScrollView>
       )}
+      {tabs}
       {usagePill}
     </View>
   );

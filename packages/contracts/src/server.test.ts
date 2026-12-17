@@ -640,6 +640,7 @@ describe("SERVER_SETTINGS_DEFAULTS_DIGEST", () => {
         "cloudSpeechCredentials",
         "observability",
         "sourceControlWritingStyle",
+        "spendLimits",
         "storageCleanup",
       ],
       legacy: [
@@ -837,6 +838,21 @@ describe("sparse ServerSettings wire encoding", () => {
     ).toBe(true);
     expect(decodeSparseServerSettings({}).promptSuggestionsEnabled).toBe(true);
     expect(DEFAULT_SERVER_SETTINGS.promptSuggestionsEnabled).toBe(true);
+    expect(decodeSparseServerSettings({})).toMatchObject({
+      promptSuggestionMode: "inline",
+      promptSuggestionCount: 1,
+    });
+    expect(
+      decodeSparseServerSettings({
+        promptSuggestionsEnabled: false,
+        promptSuggestionCount: 3,
+        promptSuggestionMode: "separate",
+      }),
+    ).toMatchObject({
+      promptSuggestionsEnabled: false,
+      promptSuggestionCount: 3,
+      promptSuggestionMode: "separate",
+    });
   });
 
   it("expands CompactServerConfig with sparseSettings and modelCapabilityProfiles", () => {

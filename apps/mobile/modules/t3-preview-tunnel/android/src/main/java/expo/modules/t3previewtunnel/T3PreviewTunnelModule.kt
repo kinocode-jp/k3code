@@ -10,6 +10,23 @@ import java.util.concurrent.atomic.AtomicInteger
 class T3PreviewTunnelModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("T3PreviewTunnel")
+    Events("onVideoRead")
+
+    Function("videoAuthority") {
+      if (android.os.Build.VERSION.SDK_INT >= 26) {
+        appContext.reactContext?.packageName?.plus(".relayvideo")
+      } else null
+    }
+    OnCreate {
+      RelayVideoReads.send = { id, token, offset, size ->
+        sendEvent("onVideoRead", mapOf("id" to id, "token" to token,
+          "offset" to offset.toDouble(), "size" to size))
+      }
+    }
+    OnDestroy { RelayVideoReads.clear() }
+    Function("completeVideoRead") { id: String, bytes: ByteArray, total: Double ->
+      RelayVideoReads.complete(id, bytes, total.toLong())
+    }
 
     Function("resolveAccess") { requestId: String, url: String? ->
       TunnelAccess.resolve(requestId, url)

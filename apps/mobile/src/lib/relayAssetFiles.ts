@@ -1,6 +1,12 @@
-import { makeRelayAssetCache, type RelayAssetStore } from "@t3tools/client-runtime/k3relay";
+import {
+  makeRelayAssetCache,
+  type RelayAssetCache,
+  type RelayAssetStore,
+} from "@t3tools/client-runtime/k3relay";
+import * as Effect from "effect/Effect";
 import { Directory, File, Paths } from "expo-file-system";
 
+import { invalidateRelayVideo, relayVideoUri } from "./relayVideo";
 import { uuidv4 } from "./uuid";
 
 /**
@@ -27,8 +33,13 @@ const relayAssetFileStore: RelayAssetStore = {
   put: async ({ bytes, fileName }) => {
     const file = new File(assetDirectory(), `${uuidv4()}-${safeFileName(fileName)}`);
     file.create();
-    file.write(bytes);
-    return file.uri;
+    try {
+      await file.write(bytes);
+      return file.uri;
+    } catch (error) {
+      relayAssetFileStore.release(file.uri);
+      throw error;
+    }
   },
   release: (uri) => {
     try {
@@ -39,4 +50,17 @@ const relayAssetFileStore: RelayAssetStore = {
   },
 };
 
-export const relayAssets = makeRelayAssetCache(relayAssetFileStore);
+const files = makeRelayAssetCache(relayAssetFileStore);
+
+export const relayAssets: RelayAssetCache = {
+  ...files,
+  resolve: (source) =>
+    Effect.suspend(() => {
+      const video = relayVideoUri(source);
+      return video === null ? files.resolve(source) : Effect.succeed(video);
+    }),
+  invalidate: (key) => {
+    invalidateRelayVideo(key);
+    files.invalidate(key);
+  },
+};

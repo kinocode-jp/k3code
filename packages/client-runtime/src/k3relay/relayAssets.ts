@@ -116,6 +116,48 @@ const readCapped = async (response: Response, maxBytes: number): Promise<Uint8Ar
   return bytes;
 };
 
+export async function readRelayAssetRange(
+  source: { readonly url: string; readonly fetch: PreparedConnectionFetch },
+  offset: number,
+  size: number,
+  signal: AbortSignal,
+) {
+  const end = offset + size - 1;
+  if (
+    !Number.isSafeInteger(offset) ||
+    offset < 0 ||
+    !Number.isSafeInteger(size) ||
+    size <= 0 ||
+    !Number.isSafeInteger(end)
+  ) {
+    throw new RangeError("取得範囲が不正です");
+  }
+  const init = {
+    signal,
+    headers: { Range: `bytes=${offset}-${end}` },
+    // React Native の Response がストリームを扱えない場合も全体を読み込まない。
+    maxBufferedBytes: size,
+  };
+  const response = await source.fetch(source.url, init);
+  const match = /^bytes (\d+)-(\d+)\/(\d+)$/iu.exec(response.headers.get("content-range") ?? "");
+  const total = Number(match?.[3]);
+  const last = Math.min(end, total - 1);
+  if (
+    response.status !== 206 ||
+    !Number.isSafeInteger(total) ||
+    total <= offset ||
+    Number(match?.[1]) !== offset ||
+    Number(match?.[2]) !== last
+  ) {
+    await response.body?.cancel?.();
+    throw new Error("ファイルの取得範囲が一致しません");
+  }
+  const bytes = await readCapped(response, last - offset + 1);
+  if (bytes === null || bytes.length !== last - offset + 1)
+    throw new Error("ファイルデータが不足しています");
+  return { bytes, total };
+}
+
 export const makeRelayAssetCache = (
   store: RelayAssetStore,
   limits: RelayAssetLimits = RELAY_ASSET_LIMITS,
@@ -193,6 +235,7 @@ export const makeRelayAssetCache = (
       readonly key: string;
       readonly url: string;
       readonly fetch: PreparedConnectionFetch;
+      readonly mimeType?: string | undefined;
     }): Effect.Effect<string, RelayAssetFetchError> =>
       Effect.tryPromise({
         try: () => {
@@ -223,6 +266,15 @@ export const makeRelayAssetCache = (
       cachedBytes -= entry.bytes;
       store.release(entry.url);
     },
+    invalidateUrl: (url: string) => {
+      for (const [key, entry] of entries) {
+        if (entry.url !== url) continue;
+        entries.delete(key);
+        cachedBytes -= entry.bytes;
+        store.release(url);
+        break;
+      }
+    },
     stats: () => ({ entries: entries.size, bytes: cachedBytes, inFlight: running }),
   };
 };
@@ -240,9 +292,15 @@ export const resolveRelayAssetUrl = (
   prepared: Pick<PreparedConnection, "httpBaseUrl" | "transport">,
   relativeUrl: string,
   key?: string,
+  mimeType?: string,
 ): Effect.Effect<string, RelayAssetFetchError> => {
   const absolute = new URL(relativeUrl, prepared.httpBaseUrl).href;
   return prepared.transport === undefined
     ? Effect.succeed(absolute)
-    : cache.resolve({ key: key ?? absolute, url: absolute, fetch: prepared.transport.fetch });
+    : cache.resolve({
+        key: key ?? absolute,
+        url: absolute,
+        mimeType,
+        fetch: prepared.transport.fetch,
+      });
 };

@@ -69,10 +69,7 @@ import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { ComposerAttachmentButton } from "./ComposerAttachmentButton";
-import {
-  ComposerAttachmentStrip,
-  ComposerAttachmentThumbnail,
-} from "../../components/ComposerAttachmentStrip";
+import { ComposerAttachmentStrip } from "../../components/ComposerAttachmentStrip";
 import { VideoPreviewModal, type VideoPreviewSource } from "../../components/ui/VideoPreviewModal";
 import { ComposerEditor, type ComposerEditorHandle } from "../../components/ComposerEditor";
 import {
@@ -148,7 +145,7 @@ export interface ThreadComposerProps {
   readonly canOperateThread: boolean;
   readonly placeholder: string;
   /** 入力欄が空のときにタップで挿入できる次の質問候補。 */
-  readonly promptSuggestion?: string | null;
+  readonly promptSuggestion?: readonly string[] | null;
   readonly contentMaxWidth?: number;
   readonly draftControls?: ReactNode;
   readonly bottomInset?: number;
@@ -200,6 +197,10 @@ export interface ThreadComposerProps {
     followUp?: ActiveTurnComposerAction,
     stillSendable?: () => boolean,
   ) => Promise<MessageId | null>;
+  readonly browserPreview?:
+    | { readonly count: number; readonly onPress: () => void }
+    | null
+    | undefined;
   readonly usageLimitsOpen: boolean;
   readonly onShowUsageLimits: (report: UsageLimitsReport | null) => void;
   readonly onUpdateModelOptions?: (
@@ -523,7 +524,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     !isSubmissionLocked &&
     !dictationCoversDraft &&
     draftMessage.length === 0 &&
-    props.promptSuggestion?.trim()
+    props.promptSuggestion?.length
       ? props.promptSuggestion
       : null;
   const firstLineHeight = Math.ceil(bodyText.lineHeight);
@@ -545,7 +546,6 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
       />
     ) : null;
   const [compactRowWidth, setCompactRowWidth] = useState(0);
-  const compactAttachmentLimit = compactRowWidth >= 500 ? 3 : 1;
   const lockedProviderInstanceId = props.canSwitchProvider
     ? undefined
     : currentModelSelection.instanceId;
@@ -771,7 +771,6 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     [navigation, settingsSheetPresentation.onStackTransitionsFinished],
   );
 
-  // Removable attachments: inside the card, or above the focused one-row composer.
   const editingAttachments = hasEditingAttachments ? (
     <>
       {queuedEdit !== null && queuedEditAttachments.length > 0 ? (
@@ -1019,6 +1018,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
           }
           showPrompts={!composerMenu.trigger && draftMessage.trim().length === 0}
           disabled={isSubmissionLocked}
+          browserPreview={props.browserPreview}
           usageSummary={selectedModelUsageSummary}
           usageLimitsOpen={props.usageLimitsOpen}
           onPressUsageLimits={
@@ -1048,27 +1048,30 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
           }}
         >
           {showsCommandMenu ? dictationError : null}
-          {offeredPromptSuggestion !== null ? (
-            <Pressable
-              accessibilityRole="button"
-              className="mx-3 mt-1 min-h-[44px] flex-row items-center gap-2 rounded-2xl bg-subtle px-3 py-2 active:opacity-70"
-              onPress={() => {
-                if (getComposerDraftSnapshot(composerDraftKey).text.length > 0) return;
-                const end = offeredPromptSuggestion.length;
-                onChangeDraftMessage(offeredPromptSuggestion);
-                composerMenu.onSelectionChange({ start: end, end });
-                inputRef.current?.focus();
-              }}
-            >
-              <Text className="min-w-0 flex-1 text-sm text-foreground" numberOfLines={1}>
-                {offeredPromptSuggestion}
-              </Text>
-              <Text className="shrink-0 text-xs font-t3-medium text-primary">
-                {gt`Tap to save`}
-              </Text>
-            </Pressable>
-          ) : null}
-          {isExpanded ? editingAttachments : null}
+          {offeredPromptSuggestion !== null
+            ? offeredPromptSuggestion.map((candidate) => (
+                <Pressable
+                  key={candidate}
+                  accessibilityRole="button"
+                  className="mx-3 mt-1 min-h-[44px] flex-row items-center gap-2 rounded-2xl bg-subtle px-3 py-2 active:opacity-70"
+                  onPress={() => {
+                    if (getComposerDraftSnapshot(composerDraftKey).text.length > 0) return;
+                    const end = candidate.length;
+                    onChangeDraftMessage(candidate);
+                    composerMenu.onSelectionChange({ start: end, end });
+                    inputRef.current?.focus();
+                  }}
+                >
+                  <Text className="min-w-0 flex-1 text-sm text-foreground" numberOfLines={1}>
+                    {candidate}
+                  </Text>
+                  <Text className="shrink-0 text-xs font-t3-medium text-primary">
+                    {gt`Tap to save`}
+                  </Text>
+                </Pressable>
+              ))
+            : null}
+          {editingAttachments}
           {attachmentBlockDisplay !== null ? (
             <View className="flex-row items-center gap-1.5 px-4 py-1.5">
               <SymbolView
@@ -1105,10 +1108,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                 style={[
                   {
                     minWidth:
-                      compactEditor.isExpanded ||
-                      stripAttachments.length > 0 ||
-                      compactControl !== null ||
-                      effortControl !== null
+                      compactEditor.isExpanded || compactControl !== null || effortControl !== null
                         ? 0
                         : INLINE_EDITOR_MIN_WIDTH,
                   },
@@ -1291,29 +1291,6 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                   </View>
                 ) : null}
               </Animated.View>
-              {!isExpanded && stripAttachments.length > 0 ? (
-                <View className="h-[44px] shrink-0 flex-row items-center gap-1 pl-1">
-                  {stripAttachments.slice(0, compactAttachmentLimit).map((attachment) => (
-                    <ComposerAttachmentThumbnail
-                      environmentId={props.environmentId}
-                      key={attachment.id}
-                      attachment={attachment}
-                      size={30}
-                      borderRadius={8}
-                      compact
-                      onPressPreview={isSubmissionLocked ? undefined : onPressPreview}
-                      onPressVideo={isSubmissionLocked ? undefined : onPressVideo}
-                    />
-                  ))}
-                  {stripAttachments.length > compactAttachmentLimit ? (
-                    <View className="size-[30px] items-center justify-center rounded-lg bg-subtle-strong">
-                      <Text className="text-foreground-muted text-2xs font-t3-bold">
-                        +{stripAttachments.length - compactAttachmentLimit}
-                      </Text>
-                    </View>
-                  ) : null}
-                </View>
-              ) : null}
               <View
                 className="min-w-0 shrink flex-row items-center"
                 style={

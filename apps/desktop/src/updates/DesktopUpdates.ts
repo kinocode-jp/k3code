@@ -36,10 +36,12 @@ import * as DesktopObservability from "../app/DesktopObservability.ts";
 import * as DesktopState from "../app/DesktopState.ts";
 import * as ElectronPowerMonitor from "../electron/ElectronPowerMonitor.ts";
 import * as ElectronUpdater from "../electron/ElectronUpdater.ts";
+import * as ElectronApp from "../electron/ElectronApp.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import * as IpcChannels from "../ipc/channels.ts";
 import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
 import * as DesktopSshEnvironment from "../ssh/DesktopSshEnvironment.ts";
+import { checkStoreVersion } from "./MicrosoftStore.ts";
 import * as DesktopUpdatePolicy from "./DesktopUpdatePolicy.ts";
 import {
   normalizeDesktopUpdateReleaseNotes,
@@ -137,7 +139,7 @@ export class DesktopUpdateChannelPersistenceError extends Schema.TaggedError<Des
 export class DesktopUpdatePollerError extends Schema.TaggedError<DesktopUpdatePollerError>()(
   "DesktopUpdatePollerError",
   {
-    poller: Schema.Literals(["startup", "poll", "resume"]),
+    poller: Schema.Literals(["startup", "poll", "resume", "focus"]),
     cause: Schema.Defect(),
   },
 ) {
@@ -405,6 +407,7 @@ export const make = Effect.gen(function* () {
   const sshEnvironment = yield* DesktopSshEnvironment.DesktopSshEnvironment;
   const desktopState = yield* DesktopState.DesktopState;
   const electronUpdater = yield* ElectronUpdater.ElectronUpdater;
+  const app = yield* ElectronApp.ElectronApp;
   const powerMonitor = yield* ElectronPowerMonitor.ElectronPowerMonitor;
   const electronWindow = yield* ElectronWindow.ElectronWindow;
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
@@ -618,6 +621,36 @@ export const make = Effect.gen(function* () {
     );
   });
 
+  const checkStore = Effect.fn("desktop.updates.checkStore")(function* (
+    initial: DesktopUpdateState,
+  ) {
+    if (!(yield* tryStartUpdateAction("check"))) return false;
+    return yield* Effect.gen(function* () {
+      const previous = initial.storeUpdate?.version ?? null;
+      yield* updateState((state) => ({
+        ...state,
+        storeUpdate: { status: "checking", version: previous },
+      }));
+      const result = yield* checkStoreVersion(
+        environment.appVersion,
+        environment.runtimeInfo.appArch,
+      );
+      yield* Ref.set(lastCheckFailedRef, Option.isNone(result));
+      const checkedAt = yield* currentIsoTimestamp;
+      yield* updateState((state) => ({
+        ...state,
+        checkedAt,
+        storeUpdate: Option.isNone(result)
+          ? { status: "error", version: previous }
+          : { status: result.value ? "available" : "current", version: result.value },
+      }));
+      return true;
+    }).pipe(
+      Effect.onInterrupt(() => setState(initial)),
+      Effect.ensuring(finishUpdateAction("check")),
+    );
+  });
+
   const checkForUpdates = Effect.fn("desktop.updates.checkForUpdates")(function* (
     reason: string,
     actionReservation: "acquire" | "held" = "acquire",
@@ -625,9 +658,9 @@ export const make = Effect.gen(function* () {
   ) {
     yield* Effect.annotateCurrentSpan({ reason });
     if (yield* Ref.get(desktopState.quitting)) return false;
-    if (!(yield* Ref.get(updaterConfiguredRef))) return false;
-
     const state = yield* Ref.get(updateStateRef);
+    if (state.storeUpdate) return yield* checkStore(state);
+    if (!(yield* Ref.get(updaterConfiguredRef))) return false;
     // A configured updater is disabled only by a channel the managed policy blocks.
     if (state.status === "disabled") return false;
     if (state.status === "downloading") {
@@ -1163,10 +1196,20 @@ export const make = Effect.gen(function* () {
   const pollForUpdates = Effect.fn("desktop.updates.pollForUpdates")(function* (
     poller: DesktopUpdatePollerError["poller"],
   ) {
-    if (!(yield* checkForUpdates(poller))) return;
+    const check = Effect.gen(function* () {
+      if (environment.isWindowsStore) {
+        const { checkedAt } = yield* Ref.get(updateStateRef);
+        if (checkedAt) {
+          const elapsed = DateTime.toEpochMillis(yield* DateTime.now) - Date.parse(checkedAt);
+          if (elapsed >= 0 && elapsed < 60_000) return false;
+        }
+      }
+      return yield* checkForUpdates(poller);
+    });
+    if (!(yield* check)) return;
     if (!(yield* Ref.get(lastCheckFailedRef))) return;
     yield* Effect.sleep(AUTO_UPDATE_RETRY_DELAY);
-    if (yield* Ref.get(lastCheckFailedRef)) yield* checkForUpdates(`${poller}-retry`);
+    if (yield* Ref.get(lastCheckFailedRef)) yield* check;
   });
 
   const forkPoller = (
@@ -1193,8 +1236,20 @@ export const make = Effect.gen(function* () {
       Effect.sleep(AUTO_UPDATE_STARTUP_DELAY).pipe(Effect.andThen(poll)),
     );
     yield* forkPoller("poll", (poll) =>
-      Effect.sleep(AUTO_UPDATE_POLL_INTERVAL).pipe(Effect.andThen(poll), Effect.forever),
+      Effect.sleep(environment.isWindowsStore ? "5 minutes" : AUTO_UPDATE_POLL_INTERVAL).pipe(
+        Effect.andThen(poll),
+        Effect.forever,
+      ),
     );
+    if (environment.isWindowsStore) {
+      const focuses = yield* Queue.sliding<void>(1);
+      yield* app.on("browser-window-focus", () => {
+        Queue.offerUnsafe(focuses, undefined);
+      });
+      yield* forkPoller("focus", (poll) =>
+        Queue.take(focuses).pipe(Effect.andThen(poll), Effect.forever),
+      );
+    }
     // A machine that slept through releases checks when it wakes, not at the next interval.
     const resumes = yield* Queue.sliding<void>(1);
     yield* powerMonitor.onSimpleEvent("resume", () => {
@@ -1414,6 +1469,24 @@ export const make = Effect.gen(function* () {
         void Effect.runPromiseWith(context)(effect);
       };
 
+      if (environment.isWindowsStore) {
+        const base = yield* baseUpdateState(
+          (yield* desktopSettings.get).updateChannel,
+          yield* resolveDisabledReason,
+        );
+        const canCheck =
+          environment.isPackaged &&
+          !environment.isDevelopment &&
+          !config.disableAutoUpdate &&
+          policy.mode !== "off" &&
+          policy.feedUrl === undefined;
+        yield* setState(
+          canCheck ? { ...base, storeUpdate: { status: "idle", version: null } } : base,
+        );
+        if (canCheck) yield* startUpdatePollers;
+        return;
+      }
+
       const appUpdateYmlConfig = yield* readAppUpdateYml;
       yield* Ref.set(appUpdateYmlConfigRef, appUpdateYmlConfig);
 
@@ -1555,6 +1628,10 @@ export const make = Effect.gen(function* () {
           ),
         );
 
+        if (environment.isWindowsStore) {
+          yield* updateState((current) => ({ ...current, channel: nextChannel }));
+          return yield* Ref.get(updateStateRef);
+        }
         const disabledReason = yield* resolveDisabledReason;
         yield* setState(yield* baseUpdateState(nextChannel, disabledReason));
 
@@ -1577,12 +1654,6 @@ export const make = Effect.gen(function* () {
       options?: { readonly allowDowngrade?: boolean },
     ) {
       yield* Effect.annotateCurrentSpan({ reason });
-      if (!(yield* Ref.get(updaterConfiguredRef))) {
-        return {
-          checked: false,
-          state: yield* Ref.get(updateStateRef),
-        };
-      }
       const checked = yield* checkForUpdates(reason, "acquire", options?.allowDowngrade === true);
       return {
         checked,

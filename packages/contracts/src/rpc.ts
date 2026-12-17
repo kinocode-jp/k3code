@@ -8,6 +8,8 @@ import {
 import { OrchestrationDispatchCommandError } from "./orchestrationDispatch.ts";
 import {
   AgentMcpServers,
+  GoogleUsageRequest,
+  GoogleUsageResult,
   ColabRequest,
   ColabDashboard,
   AgentToolsList,
@@ -642,6 +644,7 @@ export const WS_METHODS = {
   providerMcpSignInStart: "provider.mcpSignIn.start",
   mcpGatewayServers: "mcpGateway.servers",
   mcpServerIcons: "mcpGateway.serverIcons",
+  googleUsage: "google.usage",
   colabDashboard: "colab.dashboard",
   mcpGatewaySignInStart: "mcpGateway.signIn.start",
   mcpGatewaySignInComplete: "mcpGateway.signIn.complete",
@@ -2176,6 +2179,12 @@ const WsMcpServerIconsRpc = Rpc.make(WS_METHODS.mcpServerIcons, {
   error: Schema.Union([ServerSettingsError, EnvironmentAuthorizationError]),
 });
 
+const WsGoogleUsageRpc = Rpc.make(WS_METHODS.googleUsage, {
+  payload: GoogleUsageRequest,
+  success: GoogleUsageResult,
+  error: EnvironmentAuthorizationError,
+});
+
 const WsColabDashboardRpc = Rpc.make(WS_METHODS.colabDashboard, {
   payload: ColabRequest,
   success: ColabDashboard,
@@ -3273,6 +3282,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsProviderMcpSignInCompleteRpc,
   WsMcpGatewayServersRpc,
   WsMcpServerIconsRpc,
+  WsGoogleUsageRpc,
   WsColabDashboardRpc,
   WsMcpGatewaySignInStartRpc,
   WsMcpGatewaySignInCompleteRpc,

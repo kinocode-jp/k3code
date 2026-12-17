@@ -282,6 +282,7 @@ export function createAssetEnvironmentAtoms<R, E>(
         prepared.value,
         result.success.relativeUrl,
         key,
+        input.resource._tag === "attachment" ? input.resource.mimeType : undefined,
       );
       return { ...result.success, relativeUrl: local };
     }

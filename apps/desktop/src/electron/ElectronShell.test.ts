@@ -24,6 +24,17 @@ describe("ElectronShell", () => {
     writeTextMock.mockReset();
   });
 
+  it("ストア URI は K3 Code の製品ページだけを許可する", () => {
+    const link = "ms-windows-store://pdp/?ProductId=9MTZPJCPG7HJ";
+    assert.equal(ElectronShell.parseSafeExternalUrl(link)._tag, "Some");
+    assert.equal(ElectronShell.parseSafeExternalUrl(link + "&extra=1")._tag, "None");
+    assert.equal(
+      ElectronShell.parseSafeExternalUrl("ms-windows-store://pdp/?ProductId=OTHER")._tag,
+      "None",
+    );
+    assert.equal(ElectronShell.parseWebExternalUrl(link)._tag, "None");
+  });
+
   it.effect("opens remote SSH editor URLs", () =>
     Effect.gen(function* () {
       openExternalMock.mockResolvedValue(undefined);

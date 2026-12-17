@@ -64,7 +64,12 @@ import {
 } from "./broker.ts";
 import * as DeviceKeyStore from "./deviceKeyStore.ts";
 import { k3relayFailureText } from "./failure.ts";
-import { RELAY_ASSET_LIMITS, makeRelayAssetCache, resolveRelayAssetUrl } from "./relayAssets.ts";
+import {
+  RELAY_ASSET_LIMITS,
+  makeRelayAssetCache,
+  readRelayAssetRange,
+  resolveRelayAssetUrl,
+} from "./relayAssets.ts";
 import { uploadThroughRelay } from "./relayUpload.ts";
 import { reissueK3RelaySession } from "./reissue.ts";
 import { hostLacksK3Relay } from "../state/k3relay.ts";
@@ -625,6 +630,20 @@ describe("K3 Relay client against the real host", () => {
           return new Uint8Array(await response.arrayBuffer());
         });
         expect(fetched).toEqual(bytes);
+
+        const partial = yield* Effect.promise((signal) =>
+          readRelayAssetRange(
+            {
+              fetch: tunnel.transport.fetch,
+              url: `${K3_RELAY_PROVISIONAL_ORIGIN}${asset.relativeUrl}`,
+            },
+            524288,
+            524288,
+            signal,
+          ),
+        );
+        expect(partial.total).toBe(bytes.length);
+        expect(partial.bytes).toEqual(bytes.slice(524288));
 
         // Over the cap, the fetch stops and nothing is kept.
         const small = makeRelayAssetCache(memoryAssetStore().store, {

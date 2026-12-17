@@ -17,6 +17,7 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Spinner } from "../ui/spinner";
+import { GoogleBalances } from "./GoogleBalances";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
 
@@ -66,6 +67,7 @@ export function ColabSection({
   const inspect = useAtomCommand(serverEnvironment.colabDashboard, { reportFailure: false });
   const save = useAtomCommand(serverEnvironment.updateSettings, { reportFailure: false });
   const [checked, setReport] = useState<ColabDashboard | null>(null);
+  const [checkedAt, setCheckedAt] = useState(0);
   const [pending, setPending] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const [confirmStop, setConfirmStop] = useState<string | null>(null);
@@ -109,6 +111,7 @@ export function ColabSection({
       );
     } else {
       setReport(result.value);
+      setCheckedAt(Date.now());
       if (
         setup &&
         result.value.status !== "error" &&
@@ -129,153 +132,171 @@ export function ColabSection({
   }
 
   return (
-    <SettingsSection
-      {...searchable("colab-gpu")}
-      icon={<CpuIcon className="size-4" aria-hidden />}
-      titleAction={
-        <Badge variant={enabled && report?.status === "ready" ? "success" : "secondary"}>
-          {enabled ? (report?.status === "ready" ? gt`Connected` : gt`Enabled`) : gt`Off`}
-        </Badge>
-      }
-      description={gt`Run Python on a Google GPU from chat. Jobs spend Colab compute units. Checking your balance is free.`}
-    >
-      <SettingsRow
-        title={enabled ? gt`Colab connection` : gt`Use Colab in all projects on this host`}
-        description={
-          conflict
-            ? gt`Another server uses the name colab-gpu. Rename it in MCP servers first.`
-            : (disabledReason ??
-              (!allowed
-                ? gt`This connection cannot manage Colab.`
-                : enabled
-                  ? gt`Check your Google sign-in, balance and recent jobs.`
-                  : gt`Setup uses uv to install the Google CLI and lets agents send code and selected files to Colab.`))
-        }
-        control={
-          <div className="flex flex-wrap items-center gap-2">
-            {enabled && (
-              <Button
-                size="sm"
-                variant="ghost"
-                disabled={disabled}
-                onClick={disable}
-              >{gt`Disable`}</Button>
-            )}
-            {config && !conflict && (
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={disabled}
-                onClick={() => run({ action: "check" })}
-              >
-                {pending ? <Spinner size="sm" /> : <RefreshCwIcon aria-hidden />}
-                {pending ? gt`Working…` : gt`Check connection`}
-              </Button>
-            )}
-            {!enabled && (
-              <Button size="sm" disabled={disabled} onClick={() => run({ action: "check" }, true)}>
-                {pending && !config ? gt`Working…` : gt`Set up Colab`}
-              </Button>
-            )}
-          </div>
-        }
-      />
-      {failure && <SettingsRow role="alert" title={failure} />}
-      {!conflict && checked?.status === "error" && (
-        <SettingsRow
-          role="alert"
-          title={gt`Could not read your Colab balance. Check the host connection and try again.`}
+    <>
+      <SettingsSection
+        {...searchable("colab-gpu")}
+        icon={<CpuIcon className="size-4" aria-hidden />}
+        description={gt`Connected balances refresh when you open this page. Each service uses its own sign-in on the host.`}
+      >
+        <GoogleBalances
+          environmentId={environmentId}
+          colab={account ? { balance: account.balance, checked: checkedAt } : null}
+          colabEnabled={enabled}
+          refresh={config && !unavailable ? () => run({ action: "check" }) : undefined}
+          pending={pending}
         />
-      )}
-      {report?.status === "signIn" && (
+      </SettingsSection>
+      <SettingsSection
+        title={gt`Google Colab GPU`}
+        titleAction={
+          <Badge variant={enabled && report?.status === "ready" ? "success" : "secondary"}>
+            {enabled ? (report?.status === "ready" ? gt`Connected` : gt`Enabled`) : gt`Off`}
+          </Badge>
+        }
+        description={gt`Run Python on a Google GPU from chat. Jobs spend Colab compute units. Checking your balance is free.`}
+      >
         <SettingsRow
-          title={gt`Sign in to Google on the host`}
-          description={gt`Open the Google link in the terminal. Enter the code only there, then check the connection again.`}
-          control={
-            report.windows && (
-              <Button
-                size="sm"
-                disabled={disabled}
-                onClick={() => run({ action: "login" })}
-              >{gt`Open sign-in terminal`}</Button>
-            )
+          title={enabled ? gt`Colab connection` : gt`Use Colab in all projects on this host`}
+          description={
+            conflict
+              ? gt`Another server uses the name colab-gpu. Rename it in MCP servers first.`
+              : (disabledReason ??
+                (!allowed
+                  ? gt`This connection cannot manage Colab.`
+                  : enabled
+                    ? gt`Check your Google sign-in, balance and recent jobs.`
+                    : gt`Setup uses uv to install the Google CLI and lets agents send code and selected files to Colab.`))
           }
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2 py-2">
-            <code className="select-all wrap-anywhere text-xs text-muted-foreground">
-              {loginCommand}
-            </code>
-            <CopyAction label={gt`Copy command`} text={loginCommand} />
-          </div>
-        </SettingsRow>
-      )}
-      {account && (
-        <div role="status" className="grid grid-cols-3 gap-3 px-4 py-3">
-          {[
-            [gt`Compute units left`, account.balance],
-            [gt`Units per hour`, account.rate],
-            [gt`Active sessions`, account.active],
-          ].map(([label, value]) => (
-            <div key={label} className="flex flex-col gap-1">
-              <span className="text-xs text-muted-foreground">{label}</span>
-              <span className="text-lg font-semibold tabular-nums">{value}</span>
+          control={
+            <div className="flex flex-wrap items-center gap-2">
+              {enabled && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  disabled={disabled}
+                  onClick={disable}
+                >{gt`Disable`}</Button>
+              )}
+              {config && !conflict && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={disabled}
+                  onClick={() => run({ action: "check" })}
+                >
+                  {pending ? <Spinner size="sm" /> : <RefreshCwIcon aria-hidden />}
+                  {pending ? gt`Working…` : gt`Check connection`}
+                </Button>
+              )}
+              {!enabled && (
+                <Button
+                  size="sm"
+                  disabled={disabled}
+                  onClick={() => run({ action: "check" }, true)}
+                >
+                  {pending && !config ? gt`Working…` : gt`Set up Colab`}
+                </Button>
+              )}
             </div>
-          ))}
-        </div>
-      )}
-      {report && report.jobs.length > 0 && (
-        <SettingsRow
-          title={gt`Recent jobs`}
-          description={<code className="select-all break-all">{report.directory}</code>}
-        >
-          <div className="divide-y divide-border/50 py-2">
-            {report.jobs.map((job) => (
-              <div key={job.id} className="flex flex-wrap items-center gap-2 py-2 text-xs">
-                <Badge variant="outline">{job.gpu}</Badge>
-                <code className="select-all">{job.id}</code>
-                <span className="ms-auto">{phases[job.phase]}</span>
-                {(job.phase === "running" || job.phase === "unknown") &&
-                  (confirmStop === job.id ? (
-                    <>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => setConfirmStop(null)}
-                      >{gt`Cancel`}</Button>
-                      <Button
-                        variant="destructive"
-                        size="sm"
-                        disabled={disabled}
-                        onClick={() => run({ action: "stop", jobId: job.id })}
-                      >{gt`Stop and release GPU`}</Button>
-                    </>
-                  ) : (
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      disabled={disabled}
-                      onClick={() => setConfirmStop(job.id)}
-                    >{gt`Stop`}</Button>
-                  ))}
+          }
+        />
+        {failure && <SettingsRow role="alert" title={failure} />}
+        {!conflict && checked?.status === "error" && (
+          <SettingsRow
+            role="alert"
+            title={gt`Could not read your Colab balance. Check the host connection and try again.`}
+          />
+        )}
+        {report?.status === "signIn" && (
+          <SettingsRow
+            title={gt`Sign in to Google on the host`}
+            description={gt`Open the Google link in the terminal. Enter the code only there, then check the connection again.`}
+            control={
+              report.windows && (
+                <Button
+                  size="sm"
+                  disabled={disabled}
+                  onClick={() => run({ action: "login" })}
+                >{gt`Open sign-in terminal`}</Button>
+              )
+            }
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2 py-2">
+              <code className="select-all wrap-anywhere text-xs text-muted-foreground">
+                {loginCommand}
+              </code>
+              <CopyAction label={gt`Copy command`} text={loginCommand} />
+            </div>
+          </SettingsRow>
+        )}
+        {account && (
+          <div role="status" className="grid grid-cols-3 gap-3 px-4 py-3">
+            {[
+              [gt`Compute units left`, account.balance],
+              [gt`Units per hour`, account.rate],
+              [gt`Active sessions`, account.active],
+            ].map(([label, value]) => (
+              <div key={label} className="flex flex-col gap-1">
+                <span className="text-xs text-muted-foreground">{label}</span>
+                <span className="text-lg font-semibold tabular-nums">{value}</span>
               </div>
             ))}
           </div>
-        </SettingsRow>
-      )}
-      {enabled && report?.status !== "signIn" && (
-        <SettingsRow
-          title={gt`Try in a new chat`}
-          description={example}
-          control={<CopyAction label={gt`Copy prompt`} text={example} />}
-        />
-      )}
-      {enabled && account && (
-        <SettingsRow
-          title={gt`Test the GPU · uses compute units`}
-          description={demo}
-          control={<CopyAction label={gt`Copy prompt`} text={demo} />}
-        />
-      )}
-    </SettingsSection>
+        )}
+        {report && report.jobs.length > 0 && (
+          <SettingsRow
+            title={gt`Recent jobs`}
+            description={<code className="select-all break-all">{report.directory}</code>}
+          >
+            <div className="divide-y divide-border/50 py-2">
+              {report.jobs.map((job) => (
+                <div key={job.id} className="flex flex-wrap items-center gap-2 py-2 text-xs">
+                  <Badge variant="outline">{job.gpu}</Badge>
+                  <code className="select-all">{job.id}</code>
+                  <span className="ms-auto">{phases[job.phase]}</span>
+                  {(job.phase === "running" || job.phase === "unknown") &&
+                    (confirmStop === job.id ? (
+                      <>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => setConfirmStop(null)}
+                        >{gt`Cancel`}</Button>
+                        <Button
+                          variant="destructive"
+                          size="sm"
+                          disabled={disabled}
+                          onClick={() => run({ action: "stop", jobId: job.id })}
+                        >{gt`Stop and release GPU`}</Button>
+                      </>
+                    ) : (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={disabled}
+                        onClick={() => setConfirmStop(job.id)}
+                      >{gt`Stop`}</Button>
+                    ))}
+                </div>
+              ))}
+            </div>
+          </SettingsRow>
+        )}
+        {enabled && report?.status !== "signIn" && (
+          <SettingsRow
+            title={gt`Try in a new chat`}
+            description={example}
+            control={<CopyAction label={gt`Copy prompt`} text={example} />}
+          />
+        )}
+        {enabled && account && (
+          <SettingsRow
+            title={gt`Test the GPU · uses compute units`}
+            description={demo}
+            control={<CopyAction label={gt`Copy prompt`} text={demo} />}
+          />
+        )}
+      </SettingsSection>
+    </>
   );
 }

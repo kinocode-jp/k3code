@@ -277,7 +277,16 @@ export interface DesktopRuntimeInfo {
   runningUnderArm64Translation: boolean;
 }
 
+export const K3_STORE_PRODUCT_ID = "9MTZPJCPG7HJ";
+export const K3_STORE_URI = "ms-windows-store://pdp/?ProductId=" + K3_STORE_PRODUCT_ID;
+const StoreUpdateSchema = Schema.Struct({
+  status: Schema.Literals(["idle", "checking", "current", "available", "error"]),
+  version: Schema.NullOr(Schema.String),
+});
+
 export interface DesktopUpdateState {
+  // ストア版では自前のインストーラーを無効のまま、配信状況だけを通知する。
+  storeUpdate?: typeof StoreUpdateSchema.Type;
   enabled: boolean;
   status: DesktopUpdateStatus;
   channel: DesktopUpdateChannel;
@@ -325,6 +334,7 @@ export const DesktopUpdateReleaseNoteSchema = Schema.Struct({
 });
 
 export const DesktopUpdateStateSchema = Schema.Struct({
+  storeUpdate: Schema.optionalKey(StoreUpdateSchema),
   enabled: Schema.Boolean,
   status: DesktopUpdateStatusSchema,
   channel: DesktopUpdateChannelSchema,

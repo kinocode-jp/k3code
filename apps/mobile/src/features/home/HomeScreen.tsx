@@ -1,3 +1,11 @@
+import Animated, {
+  Easing,
+  runOnJS,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from "react-native-reanimated";
+import { WorkspaceSettingsList } from "../settings/SettingsRouteScreen";
 import { useGT, useMessages } from "gt-react-native";
 
 import { useContentTopInset } from "../../components/ui/useBarInset";
@@ -275,6 +283,7 @@ export function HomeScreen(props: HomeScreenProps) {
   const fullSwipeWidth = primaryColumn && columnMetrics ? columnMetrics.width - 20 : undefined;
   const queuedThreadKeys = useQueuedThreadKeys();
   const openSwipeableRef = useRef<SwipeableMethods | null>(null);
+  const rowOpen = useSharedValue(false);
   const homeScrollGesture = useNativeGesture();
   const insets = useSafeAreaInsets();
   const contentTopInset = useContentTopInset();
@@ -316,12 +325,14 @@ export function HomeScreen(props: HomeScreenProps) {
     if (openSwipeableRef.current !== methods) {
       openSwipeableRef.current?.close();
       openSwipeableRef.current = methods;
+      rowOpen.set(true);
     }
   };
 
   const handleSwipeableClose = (methods: SwipeableMethods) => {
     if (openSwipeableRef.current === methods) {
       openSwipeableRef.current = null;
+      rowOpen.set(false);
     }
   };
 
@@ -607,28 +618,71 @@ export function HomeScreen(props: HomeScreenProps) {
     actions: props.bulkActions,
     onBeforeEnterSelection: () => openSwipeableRef.current?.close(),
   });
-  const closingRow = useRef(false);
+  const [previewSettings, setPreviewSettings] = useState(false);
+  const reveal = useSharedValue(0);
+  const opening = useSharedValue(false);
+  const closingRow = useSharedValue(false);
+  const canReveal = !sidebarSurface && !selectionMode && props.visible;
+  const openSettings = props.onOpenSettings;
+  if (!canReveal && previewSettings) setPreviewSettings(false);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- 画面を離れたら UI スレッドのアニメーションを停止する。
+  useLayoutEffect(() => {
+    if (!canReveal) {
+      reveal.set(0);
+      opening.set(false);
+    }
+  }, [canReveal, opening, reveal]);
+  const previewStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: (reveal.get() - 1) * windowWidth }],
+  }));
   const settingsSwipe = usePanGesture({
-    enabled: !sidebarSurface && !selectionMode && props.visible,
-    runOnJS: true,
+    enabled: canReveal,
     maxPointers: 1,
     activeOffsetX: 14,
     failOffsetY: [-18, 18],
     simultaneousWith: homeScrollGesture,
     onBegin: () => {
-      closingRow.current = openSwipeableRef.current !== null;
+      "worklet";
+      closingRow.set(rowOpen.get());
     },
-    onDeactivate: ({ canceled, translationX, translationY }) => {
-      if (
-        !canceled &&
-        !closingRow.current &&
-        translationX >= 72 &&
-        translationX > 2.5 * Math.abs(translationY)
-      ) {
-        props.onOpenSettings();
+    onActivate: () => {
+      "worklet";
+      if (!closingRow.get() && !opening.get()) runOnJS(setPreviewSettings)(true);
+    },
+    onUpdate: ({ translationX, translationY }) => {
+      "worklet";
+      if (closingRow.get() || opening.get()) return;
+      reveal.set(Math.max(0, Math.min(1, translationX / windowWidth)));
+      if (reveal.get() >= 0.33 && translationX > 2.5 * Math.abs(translationY)) {
+        opening.set(true);
+        reveal.set(
+          withTiming(1, { duration: 220, easing: Easing.out(Easing.cubic) }, (done) => {
+            if (done) runOnJS(openSettings)();
+          }),
+        );
       }
     },
+    onDeactivate: () => {
+      "worklet";
+      if (closingRow.get() || opening.get()) return;
+      reveal.set(
+        withTiming(0, { duration: 160 }, (done) => {
+          if (done) runOnJS(setPreviewSettings)(false);
+        }),
+      );
+    },
   });
+  const settingsPreview = previewSettings ? (
+    <Animated.View
+      pointerEvents="none"
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+      className="absolute inset-0 bg-screen"
+      style={previewStyle}
+    >
+      <WorkspaceSettingsList />
+    </Animated.View>
+  ) : null;
   // Androidで縦スクロールとの同時認識を許すと、斜めのスワイプで行が閉じる。
   const rowGestures = useMemo(
     () => (Platform.OS === "ios" ? [homeScrollGesture, settingsSwipe] : [settingsSwipe]),
@@ -983,6 +1037,7 @@ export function HomeScreen(props: HomeScreenProps) {
             </View>
           </ScreenContent>
           {bottomNotice}
+          {settingsPreview}
         </View>
       </GestureDetector>
     );
@@ -1094,6 +1149,7 @@ export function HomeScreen(props: HomeScreenProps) {
             </View>
           </ScreenContent>
           {bottomNotice}
+          {settingsPreview}
         </View>
       </GestureDetector>
     );
@@ -1182,6 +1238,7 @@ export function HomeScreen(props: HomeScreenProps) {
           </View>
         </ScreenContent>
         {bottomNotice}
+        {settingsPreview}
       </View>
     </GestureDetector>
   );

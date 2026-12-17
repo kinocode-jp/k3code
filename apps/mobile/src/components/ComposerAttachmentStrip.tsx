@@ -337,17 +337,17 @@ export function ComposerAttachmentStrip(props: ComposerAttachmentStripProps) {
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={gt`Remove ${{ name: attachment.name }}`}
-                className="absolute h-[22px] w-[22px] items-center justify-center rounded-[11px] bg-black/55"
+                className="absolute z-10 size-7 items-center justify-center rounded-full border border-white/60 bg-black/80"
                 style={{
                   top: removeButtonPlacement === "gutter" ? 0 : 4,
                   right: removeButtonPlacement === "gutter" ? 0 : 4,
                 }}
-                hitSlop={6}
+                hitSlop={8}
                 onPress={() => props.onRemove(attachment.id)}
               >
                 <SymbolView
                   name="xmark"
-                  size={9}
+                  size={12}
                   tintColor="#ffffff"
                   type="monochrome"
                   weight="bold"

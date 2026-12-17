@@ -1,4 +1,4 @@
-import { assert, describe, it } from "@effect/vitest";
+import { assert, describe, expect, it } from "@effect/vitest";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -263,6 +263,7 @@ describe("mux fetch", () => {
               new Uint8Array(await (await fetch("/echo", post(bytes))).arrayBuffer()),
               bytes,
             );
+            await expect(fetch("/echo", { ...post(bytes), maxBufferedBytes: 3 })).rejects.toThrow();
             const events = await fetch("/events");
             assert(events.body !== null);
             const reader = events.body.getReader();

@@ -8,7 +8,7 @@ import {
 } from "../../provider/CodexThreadRevert.ts";
 import { historyResponseItems } from "@t3tools/provider-core/server/handoffBudget";
 import { makeProviderTextDeltaCoalescer } from "./ProviderTextDeltaCoalescer.ts";
-import { repeatsAttachmentPrompt } from "./promptSuggestion.ts";
+import { repeatsAttachmentPrompt, splitInlineSuggestions } from "./promptSuggestion.ts";
 import {
   mcpToolPresentation,
   type McpToolPresentation,
@@ -2987,7 +2987,9 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
           ) {
             if (
               isDelegatedAppThread(context.input.appThread) ||
-              !(yield* promptSuggestionsEnabled)
+              !(context.input.promptSuggestionMode === undefined
+                ? yield* promptSuggestionsEnabled
+                : context.input.promptSuggestionMode === "separate")
             ) {
               return;
             }
@@ -4873,7 +4875,10 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                 turnItem: artifacts.turnItem,
               });
               if (finalAnswerItem && update.completed && !update.discarded) {
-                imageTurn(update.turnId).answer = message;
+                imageTurn(update.turnId).answer =
+                  context.input.promptSuggestionMode === "inline"
+                    ? { ...message, text: splitInlineSuggestions(message.text, false, 1).text }
+                    : message;
                 yield* Ref.update(completedFinalAnswerTextsByTurn, (current) => {
                   const updated = new Map(current);
                   const texts = new Set(updated.get(update.turnId) ?? []);

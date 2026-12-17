@@ -344,6 +344,15 @@ jobs:
           test -s "$RUNNER_TEMP/apt-status" || { echo "::error::apt did not finish in 280s"; exit 1; }
           exit "$(cat "$RUNNER_TEMP/apt-status")"
 
+      - name: Android のリレー経由のチャット表示を検証
+        if: needs.changes.outputs.test_packages == '' || contains(needs.changes.outputs.test_packages, '@t3tools/mobile')
+        env:
+          T3_MOBILE_TEST_PLATFORM: android
+        run: >-
+          vp test run apps/mobile/src/features/threads/HtmlRenderWebView.test.tsx
+          apps/mobile/src/lib/attachmentDownload.test.ts apps/mobile/src/features/threads/ThreadMarkdownImage.test.tsx
+          apps/mobile/src/lib/useMediaVideoPlayback.test.tsx
+
       # `changes` lists the affected packages, or nothing when all of them are.
       - name: Test
         env:

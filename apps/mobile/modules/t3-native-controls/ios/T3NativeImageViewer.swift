@@ -486,6 +486,7 @@ final class T3ImageViewerController: UIViewController, UIScrollViewDelegate, UIG
   private let titleLabel = UILabel()
   private let counterLabel = UILabel()
   private lazy var dismissPan = UIPanGestureRecognizer(target: self, action: #selector(handleDismissPan(_:)))
+  private var lastLayoutSize = CGSize.zero
   private var chromeHidden = false
   private var chromeHiddenBeforeDrag = false
   private var dragAnchor = CGPoint.zero
@@ -494,7 +495,7 @@ final class T3ImageViewerController: UIViewController, UIScrollViewDelegate, UIG
   private var closing = false
   private var revealed = false
   private var revealWaiters: [CheckedContinuation<Void, Never>] = []
-  private var laidOutSize = CGSize.zero
+
   private var isLayingOut = false
   private lazy var saveItem = UIBarButtonItem(
     title: "Save to Photos", image: UIImage(systemName: "square.and.arrow.down"),
@@ -597,20 +598,22 @@ final class T3ImageViewerController: UIViewController, UIScrollViewDelegate, UIG
   override func viewDidLayoutSubviews() {
     super.viewDidLayoutSubviews()
     backdrop.frame = view.bounds
-    guard view.bounds.size != laidOutSize else { return }
-    laidOutSize = view.bounds.size
-    // Resizing the pager scrolls it; that must not move the reader to another page.
+    guard !chromeHidden || pager.frame.isEmpty || lastLayoutSize != view.bounds.size else { return }
+    lastLayoutSize = view.bounds.size
+    let area = view.safeAreaLayoutGuide.layoutFrame.insetBy(dx: 0, dy: 8)
+    guard area.width > 0, area.height > 0 else { return }
+    let pageWidth = area.width + Self.pageGap
+    let frame = CGRect(x: area.minX - Self.pageGap / 2, y: area.minY, width: pageWidth, height: area.height)
+    guard pager.frame != frame else { return }
     isLayingOut = true
     defer { isLayingOut = false }
-    // Pages sit a gap apart, like Photos, so the pager is a gap wider than the screen.
-    let pageWidth = view.bounds.width + Self.pageGap
-    pager.frame = CGRect(x: -Self.pageGap / 2, y: 0, width: pageWidth, height: view.bounds.height)
+    pager.frame = frame
     for (index, page) in pages.enumerated() {
       page.transform = .identity
       page.frame = CGRect(x: CGFloat(index) * pageWidth + Self.pageGap / 2, y: 0,
-                          width: view.bounds.width, height: view.bounds.height)
+                          width: area.width, height: area.height)
     }
-    pager.contentSize = CGSize(width: pageWidth * CGFloat(pages.count), height: view.bounds.height)
+    pager.contentSize = CGSize(width: pageWidth * CGFloat(pages.count), height: area.height)
     pager.contentOffset = CGPoint(x: CGFloat(currentIndex) * pageWidth, y: 0)
   }
 

@@ -65,6 +65,65 @@ export const McpStdioTransport = Schema.Struct({
 });
 export type McpStdioTransport = typeof McpStdioTransport.Type;
 
+const GoogleProject = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/));
+const GoogleService = Schema.String.check(
+  Schema.isPattern(/^[a-z0-9][a-z0-9.-]{0,220}\.googleapis\.com$/),
+);
+export const GoogleUsageRequest = Schema.Union([
+  Schema.Struct({
+    action: Schema.Literals(["projects", "login", "gemini", "connectGemini", "disconnect"]),
+  }),
+  Schema.Struct({
+    action: Schema.Literals(["services", "catalog", "credits", "connectCredits"]),
+    project: GoogleProject,
+  }),
+  Schema.Struct({
+    action: Schema.Literals(["enable", "disable"]),
+    project: GoogleProject,
+    service: GoogleService,
+  }),
+]);
+export type GoogleUsageRequest = typeof GoogleUsageRequest.Type;
+export const GoogleUsageResult = Schema.Union([
+  Schema.Struct({
+    kind: Schema.Literal("projects"),
+    projects: Schema.Array(GoogleProject),
+    current: Schema.String,
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("services"),
+    services: Schema.Array(Schema.Struct({ name: Schema.String, title: Schema.String })),
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("balances"),
+    account: Schema.String,
+    rows: Schema.Array(
+      Schema.Struct({
+        label: Schema.String,
+        remaining: Schema.String,
+        until: Schema.String,
+        scope: Schema.String,
+        status: Schema.String,
+      }),
+    ),
+  }),
+  Schema.Struct({ kind: Schema.Literal("done") }),
+  Schema.Struct({
+    kind: Schema.Literal("error"),
+    reason: Schema.Literals([
+      "auth",
+      "permission",
+      "billing",
+      "browser",
+      "unavailable",
+      "failed",
+      "missing",
+      "busy",
+    ]),
+  }),
+]);
+export type GoogleUsageResult = typeof GoogleUsageResult.Type;
+
 const ColabJobId = Schema.String.check(Schema.isPattern(/^k3-[0-9a-f]{16}$/));
 export const ColabRequest = Schema.Union([
   Schema.Struct({ action: Schema.Literals(["check", "login"]) }),

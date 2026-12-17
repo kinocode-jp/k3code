@@ -258,7 +258,7 @@ export function FloatingWorkingControl(props: {
             <DevicePreviewButton {...props.devicePreview} compact={previewCompact} />
           ) : null}
           {props.browserPreview !== null ? (
-            <BrowserPreviewButton {...props.browserPreview} compact={previewCompact} />
+            <BrowserPreviewButton {...props.browserPreview} />
           ) : null}
         </View>
       ) : null}

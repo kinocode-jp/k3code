@@ -10678,6 +10678,8 @@
   "e302d19ce54a659b": "Open a device in the Device panel",
   "23556f5bd5185c9e": "Take a screenshot of the device",
   "0cc9f1ce3cd262ed": "Close a device",
+  "85026a8c55a2e29f": "Check OpenAI Skydive status",
+  "cdff8cf0d6dcea6e": "Launch OpenAI Skydive",
   "db33e42cde6e999b": "Run a scheduled task",
   "98523561eba124b7": "Manage queued messages",
   "d2979ed0d123c217": "Handle pending questions",
@@ -11617,23 +11619,6 @@
   "1d8a44a68eca4885": "Its conversations and its home folder stay, as an ordinary project.",
   "1304fb23edb34868": "Could not delete the bot",
   "50a3f1ad686cf15d": "Watch and control browser tabs open in this thread",
-  "d600a23042aca16a": {
-    "t": "Select",
-    "i": 1,
-    "d": {
-      "b": {
-        "singular": "One tab open",
-        "other": [
-          {
-            "i": 2,
-            "v": "v"
-          },
-          " tabs open"
-        ]
-      },
-      "t": "s"
-    }
-  },
   "b95d1b796e53bf8f": "Close browser",
   "08155183d8929aa3": "Back",
   "31e04598b19a2d2d": "Address",
@@ -12094,7 +12079,6 @@
   "6647a30961eaa918": ["Pendentes ", ["count"]],
   "031e6abc5e35ea94": ["Falhas ", ["count"]],
   "50f11ab6570cf200": [["label"], ": ", ["percent"], "% left"],
-  "dc2dba10a4ff852d": [["percent"], "% left"],
   "0a8df6f9c27b0b98": "Hide quick prompts",
   "52aaa197f448d181": "Customize quick prompts",
   "4496eef9950d1607": "Continue with the next step.",
@@ -13255,8 +13239,13 @@
   "21dbdcea4b65803e": "Could not enable Desktop Automation.",
   "8c049c4ee83723e3": "Could not disable Desktop Automation.",
   "31deea469706d40f": "Could not remove cua-driver.",
+  "9a9c7d62c6a753c5": "Opened OpenAI Skydive on this host.",
+  "d865b2c4f0430fb9": ["Tap to open OpenAI Skydive on this Mac (", ["shortcut"], ")."],
+  "a25d6826bdfe7db1": "Install or update the ChatGPT desktop app on this Mac to enable Skydive.",
   "ee2ea5d8c20af166": "Remove cua-driver",
   "f1cdf39995bc6f2b": "Uninstall the managed desktop automation binary from this host.",
+  "809c2ba191682e32": "OpenAI Skydive",
+  "d6c19eb1773cd166": "Launching OpenAI Skydive…",
   "9a37cdfacc43fef7": [["subtitle"], " ", ["reason"]],
   "3df28e6504fad0c4": "Use the filter above to select a connected environment.",
   "a6bd158f024bbcdf": "Use your last used or primary environment.",
@@ -14757,12 +14746,5 @@
   "1ab119761e56e578": "Sets both light and dark appearances",
   "24acaf6376f08666": [["theme"], " theme"],
   "fc81bc22e1922b68": [["mode"], " appearance"],
-  "8d545d54c0a9e950": "Oculta os comandos, edições e pesquisas que os agentes executam. \"Ocultar bem-sucedidas\" mantém as falhas. Zen mostra só as respostas finais. Aprovações, perguntas e erros sempre aparecem.",
-  "85026a8c55a2e29f": "Check OpenAI Skydive status",
-  "cdff8cf0d6dcea6e": "Launch OpenAI Skydive",
-  "9a9c7d62c6a753c5": "Opened OpenAI Skydive on this host.",
-  "d865b2c4f0430fb9": ["Tap to open OpenAI Skydive on this Mac (", ["shortcut"], ")."],
-  "a25d6826bdfe7db1": "Install or update the ChatGPT desktop app on this Mac to enable Skydive.",
-  "809c2ba191682e32": "OpenAI Skydive",
-  "d6c19eb1773cd166": "Launching OpenAI Skydive…"
+  "8d545d54c0a9e950": "Oculta os comandos, edições e pesquisas que os agentes executam. \"Ocultar bem-sucedidas\" mantém as falhas. Zen mostra só as respostas finais. Aprovações, perguntas e erros sempre aparecem."
 }

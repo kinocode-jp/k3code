@@ -2,7 +2,7 @@ import { T, useGT } from "gt-react-native";
 
 import { Button } from "./Button";
 import * as Dialog from "./Dialog";
-import { createContext, useContext, useEffect, useEffectEvent, useRef } from "react";
+import { createContext, useContext, useEffect, useEffectEvent, useRef, useState } from "react";
 import { Modal, View } from "react-native";
 import ImageViewing from "react-native-image-viewing";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -168,7 +168,11 @@ type ImagePreviewProps = Pick<FilePreviewViewerProps, "onAttachFile"> & {
 };
 
 const ImagePreviewContext = createContext<
-  (ImagePreviewProps & { readonly getSaveImageSignal: () => AbortSignal }) | null
+  | (ImagePreviewProps & {
+      readonly getSaveImageSignal: () => AbortSignal;
+      readonly setHeaderHeight: (height: number) => void;
+    })
+  | null
 >(null);
 
 // Keyed by page so swiping away clears the busy state and aborts pending share preparation.
@@ -186,7 +190,11 @@ function ImagePreviewPageHeader(header: { readonly imageIndex: number }) {
     onAttachFile: props.onAttachFile,
   });
   return (
-    <View className="bg-black/70" style={{ paddingTop: insets.top }}>
+    <View
+      className="bg-black"
+      onLayout={(event) => props.setHeaderHeight(event.nativeEvent.layout.height)}
+      style={{ paddingTop: insets.top + 8 }}
+    >
       <MediaPreviewHeader
         title={source?.name ?? gt`Image`}
         media={mediaActions}
@@ -208,6 +216,8 @@ function imageViewingProps(source: FilePreviewImages) {
 }
 
 function ImagePreview(props: ImagePreviewProps) {
+  const insets = useSafeAreaInsets();
+  const [headerHeight, setHeaderHeight] = useState(0);
   const saveController = useRef<AbortController | null>(null);
   const getSaveImageSignal = () => {
     if (saveController.current === null) {
@@ -224,9 +234,12 @@ function ImagePreview(props: ImagePreviewProps) {
     [],
   );
   return (
-    <ImagePreviewContext value={{ ...props, getSaveImageSignal }}>
+    <ImagePreviewContext value={{ ...props, getSaveImageSignal, setHeaderHeight }}>
       <ImageViewing
         {...imageViewingProps(props.source)}
+        {...{
+          imageInsets: { top: Math.max(headerHeight, insets.top + 64), bottom: insets.bottom + 16 },
+        }}
         visible
         presentationStyle="fullScreen"
         onRequestClose={props.onRequestClose}
@@ -245,21 +258,11 @@ function AndroidFilePreview(props: FilePreviewViewerProps) {
   const selected = source.images[source.selectedIndex]!;
   const images = source.images.filter((image) => !image.failed);
   const gallery = { ...source, images, selectedIndex: images.indexOf(selected) };
-  if (selected.actionsSource)
-    return (
-      <ImagePreview
-        source={gallery}
-        onRequestClose={props.onRequestClose}
-        onAttachFile={props.onAttachFile}
-      />
-    );
   return (
-    <ImageViewing
-      {...imageViewingProps(gallery)}
-      visible
+    <ImagePreview
+      source={gallery}
       onRequestClose={props.onRequestClose}
-      swipeToCloseEnabled={false}
-      doubleTapToZoomEnabled
+      onAttachFile={props.onAttachFile}
     />
   );
 }

@@ -509,7 +509,7 @@ export function useThreadComposerState(input: {
       : null,
   );
   // A fresh session cannot see what the suggestion refers to; a queued edit owns the composer.
-  const promptSuggestion =
+  const offered =
     activeThreadBusy ||
     isCompacting ||
     queuedRunEdit !== null ||
@@ -519,7 +519,8 @@ export function useThreadComposerState(input: {
           promptSuggestionQuery.data,
           latestRun,
           selectedThreadProjection?.projection.runs ?? [],
-        )?.text ?? null);
+        ) ?? null);
+  const promptSuggestion = offered ? [offered.text, ...(offered.alternatives ?? [])] : null;
   const nowMinuteMs = useNowMinuteMs();
   const compactTokens =
     selectedDraft.freshContext === true

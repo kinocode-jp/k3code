@@ -2978,11 +2978,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const expandMobileComposerStable = useStableCallback(expandMobileComposer);
 
   // Escape dismisses the suggestion so Tab moves focus again.
-  const { suggestion: promptSuggestion, dismiss: dismissPromptSuggestion } = usePromptSuggestion(
-    environmentId,
-    activeThread,
-    activeThreadRuns,
-  );
+  const {
+    suggestion: promptSuggestion,
+    alternatives: promptAlternatives,
+    dismiss: dismissPromptSuggestion,
+  } = usePromptSuggestion(environmentId, activeThread, activeThreadRuns);
   // After /clear the next message starts a fresh session that cannot see what the suggestion refers to.
   const freshSessionArmed = useFreshSessionArmed(scopedThreadKey(routeThreadRef));
   // Offered only where the default placeholder would show, so it never hides a pending question.
@@ -4760,31 +4760,35 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                 {/* The draft keeps its place and height under the level row; only its text hides.
                     Opacity, not visibility: a hidden editor hands a thread switch's focus to Attach. */}
                 <div className={cn(dictationCoversDraft && "opacity-0")}>
-                  {offeredPromptSuggestion !== null && prompt.length === 0 ? (
-                    <button
-                      type="button"
-                      aria-label={gt`Use suggested prompt`}
-                      className="mb-1 flex min-h-8 w-full cursor-pointer items-center gap-2 rounded-lg bg-muted/60 px-2 py-1 text-sm hover:bg-muted"
-                      onPointerDown={(event) => event.preventDefault()}
-                      onClick={() => {
-                        const accepted = promptSuggestionToAccept(
-                          offeredPromptSuggestion,
-                          promptRef.current,
-                        );
-                        if (accepted !== null) applyPromptReplacementStable(0, 0, accepted);
-                      }}
-                    >
-                      <span dir="auto" className="min-w-0 flex-1 truncate text-start">
-                        {offeredPromptSuggestion}
-                      </span>
-                      <span className="shrink-0 text-xs font-medium text-primary">{gt`Click to accept`}</span>
-                      <span className="pointer-coarse:hidden">
-                        <Kbd dir="ltr" variant="outline">
-                          ⇥ Tab
-                        </Kbd>
-                      </span>
-                    </button>
-                  ) : null}
+                  {offeredPromptSuggestion !== null && prompt.length === 0
+                    ? [offeredPromptSuggestion, ...promptAlternatives].map((candidate, index) => (
+                        <button
+                          key={candidate}
+                          type="button"
+                          aria-label={
+                            promptAlternatives.length ? candidate : gt`Use suggested prompt`
+                          }
+                          className="mb-1 flex min-h-8 w-full cursor-pointer items-center gap-2 rounded-lg bg-muted/60 px-2 py-1 text-sm hover:bg-muted"
+                          onPointerDown={(event) => event.preventDefault()}
+                          onClick={() => {
+                            const accepted = promptSuggestionToAccept(candidate, promptRef.current);
+                            if (accepted !== null) applyPromptReplacementStable(0, 0, accepted);
+                          }}
+                        >
+                          <span dir="auto" className="min-w-0 flex-1 truncate text-start">
+                            {candidate}
+                          </span>
+                          <span className="shrink-0 text-xs font-medium text-primary">{gt`Click to accept`}</span>
+                          {index === 0 ? (
+                            <span className="pointer-coarse:hidden">
+                              <Kbd dir="ltr" variant="outline">
+                                ⇥ Tab
+                              </Kbd>
+                            </span>
+                          ) : null}
+                        </button>
+                      ))
+                    : null}
                   <ComposerContextActionsContext value={composerContextActions}>
                     <ComposerPromptEditor
                       draftKey={composerDraftTargetKey}

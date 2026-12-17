@@ -147,6 +147,7 @@ import { environmentIdsKey } from "~/state/environmentAtomList";
 import { environmentSessionStatesAtom } from "~/state/session";
 import { useCheckProviderUpdates } from "../ProviderUpdatesAction";
 import { canUpdateServer } from "../ServerUpdateAction";
+import { openMicrosoftStore } from "../desktopUpdate.toast";
 import { downloadLocalUpdate } from "../sidebar/SidebarUpdatePill";
 import { useUpdateEverythingRun } from "../sidebar/updateEverythingRun";
 import { awaitsTrackSwitch, channelSwitchLabel } from "../sidebar/updateEverything.logic";
@@ -304,7 +305,7 @@ function AboutVersionSection() {
     }
 
     if (typeof bridge.checkForUpdate !== "function") return;
-    void checkProviderUpdates();
+    if (!updateState?.storeUpdate) void checkProviderUpdates();
     void bridge
       .checkForUpdate()
       .then((result) => {
@@ -336,6 +337,45 @@ function AboutVersionSection() {
   };
 
   const action = updateState ? resolveDesktopUpdateButtonAction(updateState) : "none";
+  const store = updateState?.storeUpdate;
+  const storeVersionRow = store
+    ? (() => {
+        const version = store.version;
+        const description =
+          store.status === "error"
+            ? gt`Could not check for updates`
+            : version
+              ? gt`Update v${{ version }} available`
+              : store.status === "current"
+                ? gt`Up to Date`
+                : gt`Updates are managed by Microsoft Store.`;
+        return (
+          <SettingsRow
+            id={setting("app-version").id}
+            title={<AboutVersionTitle />}
+            description={description}
+            control={
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={store.status === "checking"}
+                  onClick={handleButtonClick}
+                >
+                  {store.status === "checking" ? gt`Checking…` : gt`Check for Updates`}
+                </Button>
+                {(version || store.status === "error") && (
+                  <Button
+                    size="sm"
+                    onClick={openMicrosoftStore}
+                  >{gt`Update in Microsoft Store`}</Button>
+                )}
+              </div>
+            }
+          />
+        );
+      })()
+    : null;
   const disabledReason = getDesktopUpdateDisabledReason(updateState, updatesDenial, messages);
   const buttonTooltip =
     action === "none" && disabledReason !== null
@@ -364,29 +404,31 @@ function AboutVersionSection() {
 
   return (
     <>
-      <SettingsRow
-        id={setting("app-version").id}
-        title={<AboutVersionTitle />}
-        description={description}
-        managed={updatesDenial}
-        control={
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={buttonDisabled || isUpdateActionPending}
-                  onClick={handleButtonClick}
-                >
-                  {buttonLabel}
-                </Button>
-              }
-            />
-            {buttonTooltip ? <TooltipPopup>{buttonTooltip}</TooltipPopup> : null}
-          </Tooltip>
-        }
-      />
+      {storeVersionRow ?? (
+        <SettingsRow
+          id={setting("app-version").id}
+          title={<AboutVersionTitle />}
+          description={description}
+          managed={updatesDenial}
+          control={
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={buttonDisabled || isUpdateActionPending}
+                    onClick={handleButtonClick}
+                  >
+                    {buttonLabel}
+                  </Button>
+                }
+              />
+              {buttonTooltip ? <TooltipPopup>{buttonTooltip}</TooltipPopup> : null}
+            </Tooltip>
+          }
+        />
+      )}
       {hasDesktopBridge ? (
         <SettingsRow
           {...setting("update-track")}
@@ -2063,36 +2105,85 @@ function PromptSuggestionsRow() {
   const setting = useSearchableSetting();
   const settings = useScopedSettings();
   const updateSettings = useUpdateScopedSettings();
-  const mixed = useScopedSettingsMixed(["promptSuggestionsEnabled"]);
+  const mixed = useScopedSettingsMixed(["promptSuggestionsEnabled", "promptSuggestionMode"]);
+  const mixedCount = useScopedSettingsMixed(["promptSuggestionCount"]);
   const gt = useGT();
+  const mode = mixed
+    ? null
+    : settings.promptSuggestionsEnabled
+      ? settings.promptSuggestionMode
+      : "off";
+  const labels = { off: gt`Off`, inline: gt`With reply`, separate: gt`Separate request` };
+  const defaults = DEFAULT_UNIFIED_SETTINGS;
   return (
     <SettingsRow
       serverScoped
       {...setting("prompt-suggestions")}
-      settingKeys={["promptSuggestionsEnabled"]}
-      description={gt`Show a predicted next message in the empty composer after a Claude or Codex turn. Tab uses it. Each is an extra cached request on your plan. Needs Codex 0.165+. Claude threads update on restart.`}
+      settingKeys={["promptSuggestionsEnabled", "promptSuggestionMode", "promptSuggestionCount"]}
+      description={gt`Claude and Codex can suggest what to ask next. With reply uses one request. Separate request uses extra quota for one suggestion. Restart open Claude threads after changing modes.`}
       resetAction={
         mixed ||
-        settings.promptSuggestionsEnabled !== DEFAULT_UNIFIED_SETTINGS.promptSuggestionsEnabled ? (
+        mixedCount ||
+        mode !== defaults.promptSuggestionMode ||
+        settings.promptSuggestionCount !== defaults.promptSuggestionCount ? (
           <SettingResetButton
             ariaLabel={gt`Reset suggest next prompt to default`}
             onClick={() =>
               updateSettings({
-                promptSuggestionsEnabled: DEFAULT_UNIFIED_SETTINGS.promptSuggestionsEnabled,
+                promptSuggestionsEnabled: defaults.promptSuggestionsEnabled,
+                promptSuggestionMode: defaults.promptSuggestionMode,
+                promptSuggestionCount: defaults.promptSuggestionCount,
               })
             }
           />
         ) : null
       }
       control={
-        <ScopedSwitch
-          settingKeys={["promptSuggestionsEnabled"]}
-          checked={settings.promptSuggestionsEnabled}
-          onCheckedChange={(checked) =>
-            updateSettings({ promptSuggestionsEnabled: Boolean(checked) })
-          }
-          aria-label={gt`Suggest next prompt`}
-        />
+        <div className="flex flex-wrap items-center gap-2">
+          <Select
+            value={mode}
+            onValueChange={(value) => {
+              if (value === "off") updateSettings({ promptSuggestionsEnabled: false });
+              else if (value === "inline" || value === "separate")
+                updateSettings({ promptSuggestionsEnabled: true, promptSuggestionMode: value });
+            }}
+          >
+            <SelectTrigger size="sm" aria-label={gt`Suggest next prompt`}>
+              <SelectValue>{mode === null ? gt`Mixed` : labels[mode]}</SelectValue>
+            </SelectTrigger>
+            <SelectPopup align="end" alignItemWithTrigger={false}>
+              {(["off", "inline", "separate"] as const).map((key) => (
+                <SelectItem hideIndicator key={key} value={key}>
+                  {labels[key]}
+                </SelectItem>
+              ))}
+            </SelectPopup>
+          </Select>
+          {mode === "inline" ? (
+            <Select
+              value={mixedCount ? null : String(settings.promptSuggestionCount)}
+              onValueChange={(value) => {
+                const count = Number(value);
+                if (count === 1 || count === 2 || count === 3)
+                  updateSettings({ promptSuggestionCount: count });
+              }}
+            >
+              <SelectTrigger size="sm" aria-label={gt`Maximum suggestions`}>
+                <SelectValue>
+                  {gt`Maximum suggestions`} ·{" "}
+                  {mixedCount ? gt`Mixed` : settings.promptSuggestionCount}
+                </SelectValue>
+              </SelectTrigger>
+              <SelectPopup align="end" alignItemWithTrigger={false}>
+                {[1, 2, 3].map((n) => (
+                  <SelectItem hideIndicator key={n} value={String(n)}>
+                    {n}
+                  </SelectItem>
+                ))}
+              </SelectPopup>
+            </Select>
+          ) : null}
+        </div>
       }
     />
   );
