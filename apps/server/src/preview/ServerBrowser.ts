@@ -3519,8 +3519,8 @@ const make = Effect.gen(function* () {
     const press = viewer.selectPress;
     viewer.selectPress = null;
     if (press) releaseSelectHandle(viewer, session, press);
+    // 一時停止中も表示サイズは保持し、制御の解放・切断時に破棄する。
     withdrawSelectMenu(viewer);
-    viewer.requestedSize = null;
   };
 
   const releaseSelectHandle = (viewer: ViewerState, session: CDPSession, objectId: string) => {

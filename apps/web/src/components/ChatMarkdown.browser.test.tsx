@@ -1,3 +1,4 @@
+import { setHostedThreadLinkOrigin } from "@t3tools/shared/threadLinks";
 import { DEFAULT_READ_ALOUD_SETTINGS, EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { splitMarkdown } from "@t3tools/shared/markdownChunks";
 import { readAloudText } from "@t3tools/shared/read-aloud";
@@ -506,6 +507,8 @@ it("loads a host image through the page's own route when there is no environment
 
 it("treats a thread link on the app's own origin as a thread, not a web page", async () => {
   setup();
+  setHostedThreadLinkOrigin("https://app.t3.codes");
+  onTestFinished(() => setHostedThreadLinkOrigin(undefined));
   const origin = window.location.origin;
   const otherPort = new URL(origin);
   otherPort.port = String(Number(otherPort.port || 80) + 1);

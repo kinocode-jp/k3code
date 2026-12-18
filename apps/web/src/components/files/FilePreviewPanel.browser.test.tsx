@@ -733,7 +733,7 @@ describe("workspace document previews", () => {
 describe("workspace image previews", () => {
   it("keeps an unchanged image loaded across commands and reloads it on refresh", async () => {
     using _settings = setup();
-    localStorage.setItem("t3code.fileExplorerOpen", "true");
+    localStorage.setItem("k3code.fileExplorerOpen", "true");
     state.assetUrl = {
       _tag: "Success",
       url: "/favicon-16x16.png",

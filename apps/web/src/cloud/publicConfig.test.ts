@@ -16,15 +16,16 @@ describe("hasCloudPublicConfig", () => {
     };
     vi.stubEnv("VITE_CLERK_PUBLISHABLE_KEY", "");
     vi.stubEnv("VITE_CLERK_JWT_TEMPLATE", "");
-    vi.stubEnv("VITE_T3CODE_RELAY_URL", "");
+    vi.stubEnv("VITE_K3CODE_RELAY_URL", "");
     vi.stubGlobal("window", { desktopBridge: {} });
     expect(hasCloudPublicConfig()).toBe(false);
 
     vi.stubGlobal("window", { desktopBridge: { connectConfig } });
     expect(resolveCloudPublicConfig()).toMatchObject(connectConfig);
-    expect(hasCloudPublicConfig()).toBe(true);
+    // K3 Code では設定が揃っていても旧 Connect は有効にしない。
+    expect(hasCloudPublicConfig()).toBe(false);
 
-    vi.stubEnv("VITE_T3CODE_RELAY_URL", "https://self-hosted.example.test");
+    vi.stubEnv("VITE_K3CODE_RELAY_URL", "https://self-hosted.example.test");
     expect(hasCloudPublicConfig()).toBe(false);
     expect(resolveCloudPublicConfig().clerkPublishableKey).toBeNull();
 

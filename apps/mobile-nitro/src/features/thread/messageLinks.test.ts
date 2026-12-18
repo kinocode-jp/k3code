@@ -1,3 +1,5 @@
+import { setHostedThreadLinkOrigin } from "@t3tools/shared/threadLinks";
+import { onTestFinished } from "vite-plus/test";
 import { EnvironmentId, type ScopedThreadRef, ThreadId } from "@t3tools/contracts";
 import { describe, expect, it } from "@effect/vitest";
 
@@ -30,6 +32,8 @@ describe("messageLinkTarget", () => {
   });
 
   it("routes each kind of link a message can hold", () => {
+    setHostedThreadLinkOrigin("https://app.t3.codes");
+    onTestFinished(() => setHostedThreadLinkOrigin(undefined));
     expect(
       [
         "t3-thread://v2/env-there/thread-1",

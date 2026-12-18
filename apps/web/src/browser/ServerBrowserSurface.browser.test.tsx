@@ -504,6 +504,8 @@ describe("ServerBrowserSurface touch scrolling", () => {
       mocks.painted?.();
       handlers.onViewport({ width: 400, height: 300 });
     });
+    // 表示領域を配信映像と同じ寸法に固定し、画面の拡大率に依存させない。
+    vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue(new DOMRect(10, 20, 400, 300));
     const { left, top } = canvas.getBoundingClientRect();
     const touch = (type: "pointerdown" | "pointermove" | "pointerup", x: number, y: number) =>
       canvas.dispatchEvent(

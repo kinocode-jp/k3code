@@ -843,7 +843,7 @@ it.effect("a tab the desktop does not draw is marked headless, so the desktop st
       const desktopTab = yield* broker.invoke<PreviewAutomationStatus>({
         scope,
         operation: "open",
-        input: { reuseExistingTab: false, show: false },
+        input: { reuseExistingTab: false },
       });
       const { sessions } = yield* manager.list({ threadId: scope.thread.threadId });
       const headlessOf = (id: string | null) =>
@@ -865,7 +865,7 @@ it.effect(
         const desktopTab = yield* broker.invoke<PreviewAutomationStatus>({
           scope,
           operation: "open",
-          input: { reuseExistingTab: false, show: false },
+          input: { reuseExistingTab: false },
         });
         const headlessTab = yield* broker.invoke<PreviewAutomationStatus>({
           scope,
@@ -3205,7 +3205,7 @@ it.effect("a restarted server removes the previous run's downloads and keeps its
       yield* fs.writeFileString(path.join(previousTab, "report.csv"), "a,b");
       yield* fs.writeFileString(path.join(profile, "Preferences"), "{}");
 
-      yield* Layer.build(ServerBrowser.layer);
+      yield* Layer.build(Layer.fresh(ServerBrowser.layer));
 
       expect(yield* fs.exists(previousTab)).toBe(false);
       expect(yield* fs.readFileString(path.join(profile, "Preferences"))).toBe("{}");
@@ -3881,7 +3881,7 @@ it.effect("a desktop tab reports the size the desktop draws after a resize", () 
       const opened = yield* broker.invoke<PreviewAutomationStatus>({
         scope,
         operation: "open",
-        input: { reuseExistingTab: false, show: false },
+        input: { reuseExistingTab: false },
       });
       const tabId = PreviewTabId.make(opened.tabId!);
       const { context } = desktopConnections.at(-1)!;
@@ -4590,7 +4590,7 @@ it.effect("a full server takes back the slot of the longest idle agent tab nobod
         return broker.invoke<PreviewAutomationStatus>({
           scope: asSession(providerSessionId),
           operation: "open",
-          input: { reuseExistingTab: false, open: false },
+          input: { reuseExistingTab: false },
         });
       };
       const opened: Array<string> = [];
@@ -4799,7 +4799,7 @@ it.effect("preview_open rejects a desktop navigation that failed before automati
         .invoke<PreviewAutomationStatus>({
           scope,
           operation: "open",
-          input: { url: failure.url, reuseExistingTab: false, open: false },
+          input: { url: failure.url, reuseExistingTab: false },
         })
         .pipe(Effect.flip);
       expect(error).toMatchObject({

@@ -72,7 +72,11 @@ const create = (config: Partial<OpenCodeSettings>, http: HttpClient.HttpClient, 
   OpenCodeDriver.create({
     instanceId: ProviderInstanceId.make("opencode-test"),
     displayName: undefined,
-    environment: [],
+    // 開発端末の認証ファイルや環境変数による利用量の問い合わせを防ぐ。
+    environment: [
+      { name: "OPENCODE_AUTH_CONTENT", sensitive: true, value: "{}" },
+      { name: "OPENCODE_API_KEY", sensitive: true, value: "" },
+    ],
     enabled,
     usageAccess: Effect.succeed(true),
     config: { ...OpenCodeDriver.defaultConfig(), ...config },

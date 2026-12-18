@@ -866,10 +866,9 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("Antigravity inst
           source: "path",
           version: "1.5.18",
         });
-        // An explicit binaryPath may point at a wrapper script; PATH lookup still wants agy.
-        expect(yield* installation.resolve(other)).toMatchObject({
-          executablePath: other,
-          source: "override",
+        // 明示パスでも agy と antigravity 以外の実行ファイルは拒否する。
+        expect(yield* installation.resolve(other).pipe(Effect.flip)).toMatchObject({
+          operation: "resolve",
         });
 
         // Version-manager shims dispatch by their invoked name, so the shim path is what runs.
