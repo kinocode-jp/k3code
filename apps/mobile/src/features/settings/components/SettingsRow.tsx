@@ -53,6 +53,8 @@ export function SettingsRow(props: {
       props.onPress?.();
     }
   };
+  const selectionKey = props.topic ?? props.target;
+  const selected = props.target !== undefined && sidebar?.selected === selectionKey;
   if (props.tile)
     return (
       <RowPressable
@@ -64,9 +66,7 @@ export function SettingsRow(props: {
         className={cn(
           "min-h-20 items-center justify-center gap-1 rounded-2xl bg-card p-2",
           props.disabled && "opacity-50",
-          sidebar?.selected === (props.topic ?? props.target) &&
-            props.target &&
-            "bg-thread-selected",
+          selected && "bg-thread-selected",
         )}
       >
         {props.icon && (
@@ -81,19 +81,16 @@ export function SettingsRow(props: {
       </RowPressable>
     );
   if (sidebar) {
-    const selected =
-      props.showSelection !== false &&
-      props.target !== undefined &&
-      (props.topic ?? props.target) === sidebar.selected;
+    const showSelected = props.showSelection !== false && selected;
     return (
       <RowPressable
         accessibilityRole="button"
         accessibilityLabel={[props.label, props.value].filter(Boolean).join(", ")}
-        accessibilityState={{ disabled: Boolean(props.disabled), selected }}
+        accessibilityState={{ disabled: Boolean(props.disabled), selected: showSelected }}
         disabled={props.disabled}
         onPress={onPress}
         onLongPress={props.onLongPress}
-        className={cn("rounded-2xl", selected && "bg-thread-selected")}
+        className={cn("rounded-2xl", showSelected && "bg-thread-selected")}
       >
         <ListRowLayout {...content} />
       </RowPressable>

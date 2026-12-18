@@ -85,6 +85,8 @@ vi.mock("../../state/preferences", () => ({
 }));
 vi.mock("./components/AutoSettleDaysField", () => ({ AutoSettleDaysField: () => null }));
 vi.mock("./MobileProviderFallbackSection", () => ({ MobileProviderFallbackSection: () => null }));
+vi.mock("./CloudStorageSettings", () => ({ CloudStorageSettings: () => null }));
+vi.mock("./GoogleSettings", () => ({ GoogleSettings: () => null }));
 vi.mock("./components/IssueTrackerSection", () => ({ IssueTrackerSection: () => null }));
 vi.mock("./components/ExternalCodeMcpMobileSection", () => ({
   ExternalCodeMcpMobileSection: () => null,
@@ -222,7 +224,9 @@ vi.mock("./components/BranchNamingSettings", () => ({
   },
 }));
 vi.mock("./settings-environment-filter", () => ({
-  useSettingsEnvironmentFilter: () => ({
+  useSharedSettingsTargets: (hostOnly = false) => ({
+    availableTargets: mocks.targets,
+    scopedTargets: mocks.targets,
     selectedTargets: mocks.targets,
     projectGroups: [
       {
@@ -233,7 +237,7 @@ vi.mock("./settings-environment-filter", () => ({
         })),
       },
     ],
-    selectedProjectKey: mocks.projectSelected ? "project" : null,
+    selectedProjectKey: !hostOnly && mocks.projectSelected ? "project" : null,
   }),
 }));
 
@@ -398,7 +402,9 @@ describe("SettingsServerControlsRouteScreen", () => {
     expect(container.querySelectorAll('[role="switch"]')).toHaveLength(0);
     mocks.projectSelected = false;
     act(() => root.render(<SettingsLabsRouteScreen route={{ params: { topic: "compaction" } }} />));
-    expect(container.querySelectorAll('[role="switch"]')).toHaveLength(2);
+    const switches = container.querySelectorAll('[role="switch"]');
+    expect(switches).toHaveLength(1);
+    expect(switches[0]?.textContent).toBe("Background compaction");
     expect(mocks.updateSettings).not.toHaveBeenCalled();
   });
   it("sends a draft saved during a pending write once that write settles", async () => {
@@ -416,6 +422,7 @@ describe("SettingsServerControlsRouteScreen", () => {
     expect(mocks.updateSettings).toHaveBeenLastCalledWith({
       environmentId: "local",
       input: {
+        mobileShared: true,
         patch: { branchNamingMode: "custom", branchNameInstructions: "Use issue IDs." },
       },
     });

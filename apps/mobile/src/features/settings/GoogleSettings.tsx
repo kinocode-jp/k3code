@@ -222,6 +222,39 @@ const products = {
 } as const;
 const productIds = Object.keys(products) as GoogleWorkspaceService[];
 
+async function uploadDriveFile(
+  invokeWorkspace: (operation: GoogleWorkspaceOperation) => Promise<unknown>,
+  tooLarge: string,
+  failedTitle: string,
+  failedMessage: string,
+) {
+  const { getDocumentAsync } = await import("expo-document-picker");
+  const { File } = await import("expo-file-system");
+  const pick = await getDocumentAsync({
+    multiple: false,
+    copyToCacheDirectory: true,
+  });
+  const asset = pick.assets?.[0];
+  if (!asset) return;
+  const { removeDocumentPickerCacheFiles } = await import("../../lib/composerImages");
+  try {
+    const file = new File(asset.uri);
+    if (file.size > 1048576) {
+      Dialog.alert(tooLarge);
+      return;
+    }
+    await invokeWorkspace({
+      op: "upload",
+      name: asset.name,
+      data: await file.base64(),
+    });
+  } catch {
+    Dialog.alert(failedTitle, failedMessage);
+  } finally {
+    await removeDocumentPickerCacheFiles([asset.uri]);
+  }
+}
+
 function GoogleHost({ target }: { readonly target: SettingsTarget }) {
   const gt = useGT();
   const { environmentId, serverConfig } = target;
@@ -540,34 +573,14 @@ function GoogleHost({ target }: { readonly target: SettingsTarget }) {
                 />
               ))}
               {workspaceAccount.services.includes("drive")
-                ? row(gt`Upload to Drive (up to 1 MiB)`, async () => {
-                    const { getDocumentAsync } = await import("expo-document-picker");
-                    const { File } = await import("expo-file-system");
-                    const pick = await getDocumentAsync({
-                      multiple: false,
-                      copyToCacheDirectory: true,
-                    });
-                    const asset = pick.assets?.[0];
-                    if (!asset) return;
-                    const { removeDocumentPickerCacheFiles } =
-                      await import("../../lib/composerImages");
-                    try {
-                      const file = new File(asset.uri);
-                      if (file.size > 1048576) {
-                        Dialog.alert(gt`File too large`);
-                        return;
-                      }
-                      await invokeWorkspace({
-                        op: "upload",
-                        name: asset.name,
-                        data: await file.base64(),
-                      });
-                    } catch {
-                      Dialog.alert(gt`Google request failed`, messages.failed);
-                    } finally {
-                      await removeDocumentPickerCacheFiles([asset.uri]);
-                    }
-                  })
+                ? row(gt`Upload to Drive (up to 1 MiB)`, () =>
+                    uploadDriveFile(
+                      invokeWorkspace,
+                      gt`File too large`,
+                      gt`Google request failed`,
+                      messages.failed,
+                    ),
+                  )
                 : null}
               {workspaceAccount.services.includes("calendar") ? (
                 <SettingsRow
