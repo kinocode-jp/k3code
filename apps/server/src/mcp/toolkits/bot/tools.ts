@@ -137,7 +137,6 @@ const BotSkillTool = Tool.make("t3_bot_skill", {
 const BotListTool = Tool.make("t3_bot_list", {
   description:
     "List other bots on this host that accept collaboration requests from this conversation, including each bot's purpose and skill names.",
-  parameters: Schema.Struct({}),
   success: Schema.Struct({
     callerBotId: Schema.NullOr(BotId),
     bots: Schema.Array(

@@ -118,7 +118,7 @@ const DEFAULT_SIDEBAR_PROJECT_GROUPING_MODE: SidebarProjectGroupingMode = "repos
 
 export const SidebarBotsLayout = Schema.Literals(["inline", "switcher", "bar-top", "bar-bottom"]);
 export type SidebarBotsLayout = typeof SidebarBotsLayout.Type;
-export const DEFAULT_SIDEBAR_BOTS_LAYOUT: SidebarBotsLayout = "inline";
+const DEFAULT_SIDEBAR_BOTS_LAYOUT: SidebarBotsLayout = "inline";
 export const MIN_SIDEBAR_AUTO_SETTLE_AFTER_DAYS = 1;
 export const MAX_SIDEBAR_AUTO_SETTLE_AFTER_DAYS = 90;
 export const SidebarAutoSettleAfterDays = Schema.Number.check(

@@ -29,7 +29,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { ServerConfig } from "../config.ts";
 import { BotMemory } from "./BotMemory.ts";
 
-export const BOT_SKILL_MAX_BYTES = 64 * 1024;
+const BOT_SKILL_MAX_BYTES = 64 * 1024;
 const SKILL_FILENAME = "SKILL.md";
 const SKILLS_DIR = "skills";
 const SHARED_SKILLS_DIR = "bot-skills";

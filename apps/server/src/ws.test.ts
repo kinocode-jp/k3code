@@ -3,6 +3,8 @@ import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import { WebSocket } from "@effect/platform-node/NodeWS";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- Bind an isolated WebSocket negotiation fixture.
 import * as NodeHttp from "node:http";
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Windows で管理者権限を必要としないディレクトリリンクを作る。
+import * as NodeFS from "node:fs";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
@@ -188,6 +190,7 @@ import * as WorktreeMcpService from "./mcp/WorktreeMcpService.ts";
 import * as ScheduledTasks from "./scheduledTasks/ScheduledTaskService.ts";
 import * as BotMemory from "./bots/BotMemory.ts";
 import * as Bots from "./bots/BotService.ts";
+import * as BotSkills from "./bots/BotSkillService.ts";
 import * as Workflows from "./workflows/Workflows.ts";
 import * as WorkflowRuntime from "./workflows/WorkflowRuntime.ts";
 import * as SecretRequests from "./secrets/SecretRequests.ts";
@@ -1783,6 +1786,7 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
   Layer.mock(WorktreeMcpService.WorktreeMcpService)({}),
   Layer.mock(ScheduledTasks.ScheduledTaskService)({}),
   Layer.mock(Bots.BotService)({}),
+  Layer.mock(BotSkills.BotSkillService)({}),
   Layer.mock(BotMemory.BotMemory)({ homeDir: () => "" }),
   Workflows.layerDisabled,
   Layer.mock(WorkflowRuntime.WorkflowDefinitions)({}),
@@ -5487,7 +5491,7 @@ it.effect("getWorktreeThreadIds finds a thread that stores a symlink alias of th
     const worktree = `${tmp}/feature`;
     const alias = `${tmp}/feature-alias`;
     yield* fileSystem.makeDirectory(worktree);
-    yield* fileSystem.symlink(worktree, alias);
+    NodeFS.symlinkSync(worktree, alias, "junction");
     const aliasOwnerId = ThreadId.make("thread:worktree-alias-owner");
     yield* seedOmittableShellThread({
       id: aliasOwnerId,

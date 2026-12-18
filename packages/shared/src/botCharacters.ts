@@ -476,7 +476,3 @@ const BOT_CHARACTER_BY_ID = new Map(
 export function getBotCharacter(id: string): BotCharacterSpec | null {
   return BOT_CHARACTER_BY_ID.get(id) ?? null;
 }
-
-export function isBotCharacterId(id: string): boolean {
-  return BOT_CHARACTER_BY_ID.has(id);
-}

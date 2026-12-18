@@ -60,7 +60,7 @@ export function isBotThread(
 }
 
 /** Deterministic palette index for a bot id, shared across web and mobile so each bot keeps one icon. */
-export function botAvatarIndex(botId: string, count: number): number {
+function botAvatarIndex(botId: string, count: number): number {
   if (count <= 1) return 0;
   let hash = 2166136261;
   for (let index = 0; index < botId.length; index += 1) {

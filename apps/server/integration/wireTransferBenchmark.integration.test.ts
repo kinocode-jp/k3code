@@ -100,6 +100,7 @@ import * as ServerSecretStore from "../src/auth/ServerSecretStore.ts";
 import * as SessionStore from "../src/auth/SessionStore.ts";
 import * as BotMemory from "../src/bots/BotMemory.ts";
 import * as BotService from "../src/bots/BotService.ts";
+import * as BotSkills from "../src/bots/BotSkillService.ts";
 import * as ComputerUseRequests from "../src/computerUse/ComputerUseRequests.ts";
 import * as ComputerUseService from "../src/computerUse/ComputerUseService.ts";
 import * as SkydiveService from "../src/computerUse/SkydiveService.ts";
@@ -1437,6 +1438,7 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
         FeatureFlags.layerTest(),
         Layer.mock(BotMemory.BotMemory)({ homeDir: (botId) => `/unused/${botId}` }),
         Layer.mock(BotService.BotService)({}),
+        Layer.mock(BotSkills.BotSkillService)({}),
         Layer.mock(ComputerUseRequests.ComputerUseRequests)({}),
         Layer.mock(ComputerUseService.ComputerUseService)({}),
         Layer.succeed(

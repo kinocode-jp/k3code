@@ -12,6 +12,11 @@ import * as HandoffTestkit from "../peer/handoff/ThreadHandoff.testkit.ts";
 import { McpSchema, McpServer } from "effect/ai";
 
 import { AssetSigner } from "../assets/AssetSigner.ts";
+import { BotMemory } from "../bots/BotMemory.ts";
+import { BotMessagingService } from "../bots/BotMessagingService.ts";
+import { BotService } from "../bots/BotService.ts";
+import { BotSkillService } from "../bots/BotSkillService.ts";
+import { ExternalLauncher } from "../process/externalLauncher.ts";
 import { DEFAULT_SKYDIVE_STATE } from "@t3tools/contracts";
 import { ComputerUseRequests } from "../computerUse/ComputerUseRequests.ts";
 import { ComputerUseService } from "../computerUse/ComputerUseService.ts";
@@ -73,6 +78,11 @@ import budget from "./agentContextBudget.json" with { type: "json" };
 // Registration only stores tool definitions, so the handlers' services are never called.
 const toolHandlerServices = Layer.mergeAll(
   Layer.mock(AssetSigner)({}),
+  Layer.mock(BotMemory)({ homeDir: (botId) => `/unused/${botId}` }),
+  Layer.mock(BotMessagingService)({}),
+  Layer.mock(BotService)({}),
+  Layer.mock(BotSkillService)({}),
+  Layer.mock(ExternalLauncher)({}),
   Layer.mock(ComputerUseRequests)({}),
   Layer.mock(ComputerUseService)({}),
   Layer.succeed(
