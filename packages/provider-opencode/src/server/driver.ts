@@ -371,7 +371,10 @@ export const OpenCodeDriver: ProviderDriver<
                 }),
             ),
           );
-    const customModels = readCustomModelEntries(config.customModels);
+    // 状態の更新時にも手動追加分が候補に戻らないようにする。
+    const customModels = isKinocodeApiService(apiService)
+      ? []
+      : readCustomModelEntries(config.customModels);
     const continuationIdentity = defaultProviderContinuationIdentity({
       driverKind: DRIVER_KIND,
       instanceId,

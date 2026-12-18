@@ -115,6 +115,7 @@ describe("apiServiceStartEnvironment", () => {
     readonly customModels?: ReadonlyArray<string>;
     readonly baseUrl?: string;
     readonly requests?: string[];
+    readonly listed?: ReadonlyArray<string>;
   }) =>
     apiServiceStartEnvironment({
       service: { name: "Example", baseUrl: input.baseUrl ?? "https://api.example.com/v1" },
@@ -135,12 +136,66 @@ describe("apiServiceStartEnvironment", () => {
           return Effect.succeed(
             HttpClientResponse.fromWeb(
               request,
-              new Response(JSON.stringify({ data: [{ id: "listed" }] }), { status: input.status }),
+              new Response(
+                JSON.stringify({ data: (input.listed ?? ["listed"]).map((id) => ({ id })) }),
+                { status: input.status },
+              ),
             ),
           );
         }),
       ),
     );
+
+  effectIt.effect("キノコードでは固定候補のうち利用できるモデルだけを使う", () =>
+    Effect.gen(function* () {
+      const service = {
+        status: 200,
+        baseUrl: "https://ai-runner.kinocode.jp/v1",
+        customModels: ["mine", "k3-api/gpt-6.1-sol"],
+      };
+      const listed = [
+        "gpt-6.1-sol",
+        "gpt-6.2-sol",
+        "new-model",
+        "gpt-6.3-astra",
+        "gpt-6-luna",
+        "gpt-5.6-luna",
+        "claude-sonnet-5-5-low",
+        "claude-sonnet-5-5",
+        "claude-haiku-5-5",
+        "claude-opus-5.5",
+        "command-code/moonshotai/kimi-k3",
+        "gemini-4-carbon-low",
+        "gemini-4-neon-low",
+        "gemini-4-hydrogen-low",
+        "deepseek-v4-1-flash-1017",
+        "deepseek-v4.1-flash",
+        "z-ai/glm-5.3-flash",
+        "qwen/qwen3.8-max",
+        "xai/grok-4.6",
+      ];
+      expect(yield* start({ ...service, listed })).toMatchObject({
+        success: [
+          "gpt-6.3-astra",
+          "gpt-6.2-sol",
+          "gpt-6-luna",
+          "claude-sonnet-5-5",
+          "claude-haiku-5-5",
+          "claude-opus-5.5",
+          "gemini-4-carbon-low",
+          "gemini-4-neon-low",
+          "gemini-4-hydrogen-low",
+          "deepseek-v4.1-flash",
+        ],
+      });
+      expect(yield* start({ ...service, listed: ["gpt-6.2-sol"] })).toMatchObject({
+        success: ["gpt-6.2-sol"],
+      });
+      expect(yield* start({ ...service, listed: ["gpt-6.1-sol"] })).toHaveProperty("failure");
+      expect(yield* start({ ...service, listed: ["new-model"] })).toHaveProperty("failure");
+      expect(yield* start({ status: 200, listed })).toMatchObject({ success: listed });
+    }),
+  );
 
   effectIt.effect("起動する OpenCode の環境変数と設定には、キーが入らない", () =>
     apiServiceStartEnvironment({

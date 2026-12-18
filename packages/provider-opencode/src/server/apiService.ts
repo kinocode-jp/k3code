@@ -6,12 +6,48 @@ import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 
 import type { ApiServiceRelay } from "./apiServiceRelay.ts";
+import { isKinocodeApiService } from "./kinocodeUsage.ts";
 import { OpenCodeRuntimeError } from "./OpenCodeRuntime.ts";
 
 /** キーを持つ環境変数の名前。インスタンスの秘密の環境変数として保存する。 */
 const API_SERVICE_KEY_ENV = "K3_API_SERVICE_KEY";
 /** OpenCode 内でのサービス ID。モデルは `k3-api/<モデル>` になる。 */
 export const API_SERVICE_PROVIDER_ID = "k3-api";
+// 固定の 10 モデル。各行で AI Runner が公開している最初の ID を採用する。
+const KINOCODE_MODEL_PRIORITIES = [
+  ["gpt-6.3-astra"],
+  ["gpt-6.2-sol"],
+  ["gpt-6-luna"],
+  ["claude-sonnet-5-5", "claude-sonnet-5-5-low"],
+  ["claude-haiku-5-5"],
+  ["claude-opus-5-5", "claude-opus-5-5-low"],
+  ["gemini-4-carbon", "gemini-4-carbon-low"],
+  ["gemini-4-neon", "gemini-4-neon-low"],
+  ["gemini-4-hydrogen", "gemini-4-hydrogen-low"],
+  ["deepseek-v4.1-flash", "deepseek-v4-1-flash-1017"],
+];
+
+function kinocodeModels(listed: ReadonlyArray<ApiServiceModel>) {
+  // 経路の接頭辞や版番号の区切りが違っても、呼び出しには元の ID を使う。
+  const key = (id: string) =>
+    id
+      .slice(id.lastIndexOf("/") + 1)
+      .toLowerCase()
+      .replace(/[._]/g, "-");
+  const byKey = new Map<string, ApiServiceModel>();
+  for (const model of listed) {
+    const name = key(model.id);
+    const previous = byKey.get(name);
+    if (!previous || preferredId(model.id, previous.id) < 0) byKey.set(name, model);
+  }
+  return KINOCODE_MODEL_PRIORITIES.flatMap((ids) => {
+    for (const id of ids) {
+      const model = byKey.get(key(id));
+      if (model) return [model];
+    }
+    return [];
+  });
+}
 
 // サービスが上限を返さないときの控えめな値。
 const DEFAULT_CONTEXT = 128_000;
@@ -214,7 +250,7 @@ const bypassingProxy = (environment: NodeJS.ProcessEnv): NodeJS.ProcessEnv => {
  */
 export const apiServiceStartEnvironment = Effect.fn("OpenCodeApiService.startEnvironment")(
   function* (input: {
-    readonly service: { readonly name: string; readonly baseUrl: string };
+    readonly service: { readonly id?: string; readonly name: string; readonly baseUrl: string };
     readonly customModels: ReadonlyArray<string>;
     readonly key: string;
     readonly relay: ApiServiceRelay;
@@ -241,16 +277,19 @@ export const apiServiceStartEnvironment = Effect.fn("OpenCodeApiService.startEnv
     if (!noList && (status < 200 || status >= 300)) {
       return yield* fail(`モデル一覧を取得できませんでした（HTTP ${status}）。`);
     }
-    const known = new Set(listed.map((model) => model.id));
+    const kinocode = isKinocodeApiService(input.service);
+    const available = kinocode ? kinocodeModels(listed) : listed;
+    const known = new Set(available.map((model) => model.id));
     // 手で足したモデルを先にして、上限で切れないようにする。
     const models = withinEnvironmentLimit([
-      ...input.customModels
+      ...(kinocode ? [] : input.customModels)
         .map(apiServiceModelId)
         .filter((id) => !known.has(id))
         .map((id) => apiServiceModel(id)),
-      ...listed,
+      ...available,
     ]);
     if (models.length === 0) {
+      if (kinocode) return yield* fail("使えるモデルがありません。");
       return yield* fail("使えるモデルがありません。モデル名を手で追加してください。");
     }
     return {
