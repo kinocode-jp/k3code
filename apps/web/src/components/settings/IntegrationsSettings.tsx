@@ -50,6 +50,7 @@ import { useEffect, useRef, useState } from "react";
 import { msg, T, useGT, useMessages, Var, type Msg } from "gt-react";
 import { m as resolveNow, type MessageResolver } from "../../i18n/messages";
 
+import { useLocalizedBrowserProfiles } from "~/browser/browserDefaults";
 import { ScreenRotationIcon } from "~/browser/ScreenRotationIcon";
 import { resolveEnvironmentOptionLabel } from "~/components/BranchToolbar.logic";
 import { previewBridge } from "~/components/preview/previewBridge";
@@ -1251,7 +1252,7 @@ function BrowserProfilesSetting({
   const [importInFlight, setImportInFlight] = useState(false);
   const profileWritesDisabled = disabled || !settingsHydrated;
 
-  const profiles = resolveBrowserProfiles(userProfiles);
+  const profiles = useLocalizedBrowserProfiles(resolveBrowserProfiles(userProfiles));
   const listedProfiles = profiles.filter((profile) => profile.kind !== "incognito");
   const resolvedDefaultId =
     findBrowserProfile(listedProfiles, defaultProfileId)?.id ?? DEFAULT_BROWSER_PROFILE_ID;
