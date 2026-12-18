@@ -19,6 +19,7 @@ import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as PubSub from "effect/PubSub";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
@@ -41,7 +42,7 @@ import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import * as IpcChannels from "../ipc/channels.ts";
 import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
 import * as DesktopSshEnvironment from "../ssh/DesktopSshEnvironment.ts";
-import { checkStoreVersion } from "./MicrosoftStore.ts";
+import { checkStoreVersion, installStoreUpdates } from "./MicrosoftStore.ts";
 import * as DesktopUpdatePolicy from "./DesktopUpdatePolicy.ts";
 import {
   normalizeDesktopUpdateReleaseNotes,
@@ -418,6 +419,7 @@ export const make = Effect.gen(function* () {
   const mockUpdates = config.mockUpdates && policy.message === null;
 
   const appUpdateYmlConfigRef = yield* Ref.make<Option.Option<AppUpdateYmlConfig>>(Option.none());
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const activeUpdateActionRef = yield* Ref.make<Option.Option<UpdateAction>>(Option.none());
   const installRunningBackendsRef = yield* Ref.make<
     ReadonlyArray<DesktopBackendPool.DesktopBackendInstance>
@@ -648,6 +650,35 @@ export const make = Effect.gen(function* () {
     }).pipe(
       Effect.onInterrupt(() => setState(initial)),
       Effect.ensuring(finishUpdateAction("check")),
+    );
+  });
+
+  // ストア版の更新ボタン。ストアに取り込みを頼み、頼めなかったときは accepted: false を返して
+  // 画面側にストアのページを開かせる。
+  const installFromStore = Effect.fn("desktop.updates.installFromStore")(function* (
+    initial: DesktopUpdateState,
+  ) {
+    const store = initial.storeUpdate;
+    if (!store || store.status === "installing" || !(yield* tryStartUpdateAction("download"))) {
+      return { accepted: false, completed: false, state: initial };
+    }
+    return yield* Effect.gen(function* () {
+      yield* updateState((state) => ({
+        ...state,
+        storeUpdate: { status: "installing", version: store.version },
+      }));
+      const outcome = yield* installStoreUpdates.pipe(
+        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+      );
+      yield* logUpdaterInfo("microsoft store install finished", { outcome });
+      if (outcome === "started") {
+        return { accepted: true, completed: true, state: yield* Ref.get(updateStateRef) };
+      }
+      yield* updateState((state) => ({ ...state, storeUpdate: store }));
+      return { accepted: false, completed: false, state: yield* Ref.get(updateStateRef) };
+    }).pipe(
+      Effect.onInterrupt(() => updateState((state) => ({ ...state, storeUpdate: store }))),
+      Effect.ensuring(finishUpdateAction("download")),
     );
   });
 
@@ -1661,6 +1692,8 @@ export const make = Effect.gen(function* () {
       };
     }),
     download: Effect.gen(function* () {
+      const current = yield* Ref.get(updateStateRef);
+      if (current.storeUpdate) return yield* installFromStore(current);
       const result = yield* downloadAvailableUpdate(true);
       return {
         accepted: result.accepted,

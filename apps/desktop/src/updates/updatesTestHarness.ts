@@ -6,6 +6,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as PlatformError from "effect/PlatformError";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as DesktopBackendPool from "../backend/DesktopBackendPool.ts";
 import * as DesktopConfig from "../app/DesktopConfig.ts";
@@ -47,12 +48,15 @@ export interface UpdatesHarnessOptions {
   readonly savedChannel?: DesktopAppSettings.DesktopSettings["updateChannel"];
   /** Adds a WSL backend beside the primary, as on a Windows host with WSL enabled. */
   readonly wslBackend?: boolean;
+  /** ストアへの取り込み依頼で PowerShell が出力する内容。呼ぶたびに読む。 */
+  readonly storeInstallOutput?: () => string;
 }
 
 export function makeHarness(options: UpdatesHarnessOptions = {}) {
   let checkCount = 0;
   let quitAndInstallCount = 0;
   let downloadCount = 0;
+  let storeInstallCount = 0;
   let allowDowngrade = false;
   const checkAllowedDowngrade: boolean[] = [];
   let fullChangelog = false;
@@ -308,7 +312,16 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
       }),
   });
 
+  const layerSpawner = Layer.mock(ChildProcessSpawner.ChildProcessSpawner, {
+    string: () =>
+      Effect.sync(() => {
+        storeInstallCount += 1;
+        return options.storeInstallOutput?.() ?? "";
+      }),
+  });
+
   const layer = DesktopUpdates.layer.pipe(
+    Layer.provide(layerSpawner),
     Layer.provide(layerFileSystem),
     Layer.provide(DesktopUpdatePolicy.layerTest(options.policy)),
     Layer.provideMerge(layerUpdater),
@@ -344,6 +357,7 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
   return {
     layer,
     checkCount: () => checkCount,
+    storeInstalls: () => storeInstallCount,
     quitAndInstalls: () => quitAndInstallCount,
     installSteps,
     updateRestartMarkers,

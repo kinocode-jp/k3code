@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { type NavigationTab } from "./navigation-tab-order";
 import { NativeStackScreenOptions } from "../../../native/StackHeader";
 import { ArchivedThreadsRouteScreen } from "../../archive/ArchivedThreadsRouteScreen";
-import { SettingsBotsRouteScreen } from "../../settings/SettingsBotsRouteScreen";
+import { BotsHubScreen } from "../../bots/BotsHubScreen";
 import { SettingsEnvironmentsRouteScreen } from "../../settings/SettingsEnvironmentsRouteScreen";
 import { SettingsProjectOverviewRouteScreen } from "../../settings/SettingsProjectOverviewRouteScreen";
 import { SettingsScheduledTasksRouteScreen } from "../../settings/SettingsScheduledTasksRouteScreen";
@@ -21,7 +21,7 @@ export function WorkspaceExtraTab(props: {
       {props.tab === "workflows" ? (
         <WorkflowsScreen />
       ) : props.tab === "bots" ? (
-        <SettingsBotsRouteScreen />
+        <BotsHubScreen />
       ) : props.tab === "scheduledTasks" ? (
         <SettingsScheduledTasksRouteScreen />
       ) : props.tab === "projects" ? (

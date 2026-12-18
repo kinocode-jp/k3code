@@ -30,8 +30,8 @@ import {
   shouldToastDesktopUpdateActionResult,
 } from "../desktopUpdate.logic";
 import {
-  openMicrosoftStore,
   showMicrosoftStoreUpdate,
+  updateFromMicrosoftStore,
   showDesktopUpdateAvailableToast,
   showDesktopUpdateDownloadedToast,
 } from "../desktopUpdate.toast";
@@ -688,7 +688,8 @@ function SidebarUpdateControl() {
         <SidebarMenuItem>
           <Button
             size="sm"
-            onClick={openMicrosoftStore}
+            disabled={state?.storeUpdate?.status === "installing"}
+            onClick={updateFromMicrosoftStore}
             aria-label={gt`Update in Microsoft Store`}
             title={gt`Update in Microsoft Store`}
           >

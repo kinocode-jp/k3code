@@ -207,7 +207,9 @@ import { ComposerErrorNotice } from "./ComposerErrorNotice";
 import { ManagedRuntimeModeNotice } from "./ManagedRuntimeModeNotice";
 import { FreshSessionNotice } from "./FreshSessionNotice";
 import { ComposerFeedback } from "./ComposerFeedback";
+import { ComposerBotPanel } from "./ComposerBotPanel";
 import { ComposerUsageLimits } from "./ComposerUsageLimits";
+import { useBotOfProject } from "../bots/useBots";
 import { PendingUserInputCard } from "./PendingUserInputCard";
 import { ProviderSubagentBar } from "./ProviderSubagentBar";
 import { ThreadCreationFailedCard } from "./ThreadCreationFailedCard";
@@ -1149,7 +1151,8 @@ function ThreadDetailBody(
           props.selectedThread.modelSelection.model,
         )
       : null;
-  const showUsageLimits = (report: UsageLimitsReport | null) =>
+  const showUsageLimits = (report: UsageLimitsReport | null) => {
+    if (report !== null) setBotPanelThreadKey(null);
     setUsageLimitsPanel(
       report === null
         ? null
@@ -1159,7 +1162,18 @@ function ThreadDetailBody(
             now: Date.parse(report.createdAt),
           },
     );
+  };
   const dismissUsageLimits = () => setUsageLimitsPanel(null);
+  const activeBot = useBotOfProject(props.environmentId, props.selectedThread.projectId);
+  const [botPanelThreadKey, setBotPanelThreadKey] = useState<string | null>(null);
+  const toggleBotPanel = () => {
+    if (botPanelThreadKey === selectedThreadKey) {
+      setBotPanelThreadKey(null);
+      return;
+    }
+    setUsageLimitsPanel(null);
+    setBotPanelThreadKey(selectedThreadKey);
+  };
   // Late sends clear only their originating thread's limits panel.
   const clearUsageLimitsFor = (threadKey: string) =>
     setUsageLimitsPanel((current) =>
@@ -1227,6 +1241,8 @@ function ThreadDetailBody(
     flexGrow: 0,
   }));
   const usageLimitsOpen = usageLimitsReport !== null && !composerSlotHidden;
+  const botPanelBot =
+    botPanelThreadKey === selectedThreadKey && !composerSlotHidden ? activeBot : null;
   const usageLimitsGap =
     USAGE_LIMITS_PANEL_GAP + (showFloatingStatus ? FLOATING_WORKING_CONTROL_COVERAGE : 0);
   const usageLimitsMaxHeight = useDerivedValue(() =>
@@ -1823,6 +1839,35 @@ function ThreadDetailBody(
               {questionInFlow ? (
                 <Animated.View pointerEvents="none" style={questionStatusSpace} />
               ) : null}
+              {botPanelBot !== null ? (
+                <View
+                  pointerEvents="box-none"
+                  className="w-full self-center items-start"
+                  style={{ maxWidth: contentMaxWidth, paddingBottom: usageLimitsGap }}
+                >
+                  <Animated.View
+                    style={{
+                      width: "80%",
+                      marginLeft: 16,
+                      borderRadius: 20,
+                      boxShadow: [
+                        { offsetX: 0, offsetY: 8, blurRadius: 20, color: "rgba(0,0,0,0.32)" },
+                        { offsetX: 0, offsetY: 2, blurRadius: 5, color: "rgba(0,0,0,0.22)" },
+                      ],
+                    }}
+                    entering={FadeInDown.duration(180)}
+                    exiting={FadeOut.duration(120)}
+                  >
+                    <ComposerBotPanel
+                      key={botPanelBot.id}
+                      bot={botPanelBot}
+                      environmentId={props.environmentId}
+                      maxHeight={usageLimitsMaxHeight}
+                      onClose={() => setBotPanelThreadKey(null)}
+                    />
+                  </Animated.View>
+                </View>
+              ) : null}
               {usageLimitsOpen ? (
                 <View
                   pointerEvents="box-none"
@@ -2203,6 +2248,8 @@ function ThreadDetailBody(
                         onSendMessage={handleSendMessage}
                         usageLimitsOpen={usageLimitsOpen}
                         onShowUsageLimits={showUsageLimits}
+                        botPanelOpen={botPanelBot !== null}
+                        onToggleBotPanel={toggleBotPanel}
                         onUpdateModelOptions={props.draftMode?.onUpdateModelOptions}
                         canSwitchProvider={props.canSwitchThreadProvider}
                         onHeightChange={handleComposerHeightChange}

@@ -16,7 +16,7 @@ import { toastManager } from "./ui/toast";
 
 type DesktopUpdateShell = Pick<DesktopBridge, "openExternal">;
 
-export async function openMicrosoftStore() {
+async function openMicrosoftStore() {
   const shell = window.desktopBridge;
   for (const url of [K3_STORE_URI, "https://apps.microsoft.com/detail/" + K3_STORE_PRODUCT_ID]) {
     try {
@@ -26,6 +26,24 @@ export async function openMicrosoftStore() {
   toastManager.add({ type: "error", title: m(msg("Unable to open link")) });
 }
 
+// ストアに取り込みを頼む。ストアがまだこの端末に配っていないときや頼めなかったときは、
+// これまでどおりストアの製品ページを開く。
+export async function updateFromMicrosoftStore() {
+  const bridge = window.desktopBridge;
+  if (!bridge || typeof bridge.downloadUpdate !== "function") return openMicrosoftStore();
+  const progress = toastManager.add({
+    type: "loading",
+    title: m(msg("Updating through Microsoft Store…")),
+    description: m(msg("K3 Code closes when the update is installed. Open it again afterward.")),
+  });
+  let accepted = false;
+  try {
+    accepted = (await bridge.downloadUpdate()).accepted;
+  } catch {}
+  toastManager.close(progress);
+  if (!accepted) await openMicrosoftStore();
+}
+
 export function showMicrosoftStoreUpdate(version: string) {
   toastManager.add({
     type: "info",
@@ -33,7 +51,7 @@ export function showMicrosoftStoreUpdate(version: string) {
     description: (
       <button
         type="button"
-        onClick={openMicrosoftStore}
+        onClick={updateFromMicrosoftStore}
         className="cursor-pointer font-medium text-brand underline"
       >
         <T>Update in Microsoft Store</T>

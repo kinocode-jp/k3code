@@ -198,6 +198,21 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
     }).pipe(Effect.provide(layerServerSettings())),
   );
 
+  it.effect("rejects late mobile changes while a host has individual settings", () =>
+    Effect.gen(function* () {
+      const service = yield* ServerSettingsModule.ServerSettingsService;
+      assert.isFalse((yield* service.getSettings).mobileSettingsOverride);
+      yield* service.updateSettings({ promptSuggestionCount: 2 }, true);
+      yield* service.updateSettings({ mobileSettingsOverride: true });
+      yield* service.updateSettings({ promptSuggestionCount: 3 }, true);
+      assert.equal((yield* service.getSettings).promptSuggestionCount, 2);
+      yield* service.updateSettings({ promptSuggestionCount: 1 });
+      assert.equal((yield* service.getSettings).promptSuggestionCount, 1);
+      yield* service.updateSettings({ mobileSettingsOverride: false });
+      yield* service.updateSettings({ promptSuggestionCount: 3 }, true);
+      assert.equal((yield* service.getSettings).promptSuggestionCount, 3);
+    }).pipe(Effect.provide(layerServerSettings())),
+  );
   it.effect("keeps closed pull requests unsettled for a file that turned settlement off", () =>
     Effect.gen(function* () {
       const config = yield* ServerConfig.ServerConfig;

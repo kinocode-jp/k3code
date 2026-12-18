@@ -50,8 +50,12 @@ const LOOK_AROUND_PROMPT = msg(
  */
 export function BotRouteScreen({
   route,
-}: StaticScreenProps<{ readonly environmentId: EnvironmentId; readonly botId: BotId }>) {
-  const { environmentId, botId } = route.params;
+}: StaticScreenProps<{
+  readonly environmentId: EnvironmentId;
+  readonly botId: BotId;
+  readonly page?: BotPageId;
+}>) {
+  const { environmentId, botId, page } = route.params;
   const gt = useGT();
   const bot = useBot(environmentId, botId);
   return (
@@ -61,13 +65,19 @@ export function BotRouteScreen({
           {gt`This bot is no longer available.`}
         </Text>
       ) : (
-        <BotPage environmentId={environmentId} botId={botId} />
+        <BotPage key={page} environmentId={environmentId} botId={botId} page={page} />
       )}
     </SettingsScreen>
   );
 }
 
-function BotPage(props: { readonly environmentId: EnvironmentId; readonly botId: BotId }) {
+export type BotPageId = "home" | "history" | "automations" | "memory" | "settings";
+
+function BotPage(props: {
+  readonly environmentId: EnvironmentId;
+  readonly botId: BotId;
+  readonly page: BotPageId | undefined;
+}) {
   const { environmentId, botId } = props;
   const gt = useGT();
   const resolve = useMessages();
@@ -102,9 +112,7 @@ function BotPage(props: { readonly environmentId: EnvironmentId; readonly botId:
     label: "bot look around toggle",
     reportFailure: false,
   });
-  const [page, setPage] = useState<"home" | "history" | "automations" | "memory" | "settings">(
-    "home",
-  );
+  const [page, setPage] = useState<BotPageId>(props.page ?? "home");
   const runs = useEnvironmentQuery(
     page === "history" && selectedThread
       ? orchestrationEnvironment.botRuns({ environmentId, input: botRunInput(selectedThread) })

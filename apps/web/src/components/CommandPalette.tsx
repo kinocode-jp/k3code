@@ -2110,6 +2110,17 @@ function OpenCommandPaletteDialog(props: {
     },
   });
 
+  actionItems.push({
+    kind: "action",
+    value: "action:bots",
+    searchTerms: ["bots", "bot", "jobs", "automations", gt`Bots`, gt`Jobs`],
+    title: gt`Manage bots`,
+    icon: <BotIcon className={ITEM_ICON_CLASS} />,
+    run: async () => {
+      await navigate({ to: "/bots" });
+    },
+  });
+
   if (threadPopoutsSupported && popoutsEnabled) {
     for (const [kind, title] of [
       ["activity", gt`Agent activity`],

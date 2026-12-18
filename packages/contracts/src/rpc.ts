@@ -1312,6 +1312,7 @@ const WsServerGetSettingsRpc = Rpc.make(WS_METHODS.serverGetSettings, {
 const WsServerUpdateSettingsRpc = Rpc.make(WS_METHODS.serverUpdateSettings, {
   payload: Schema.Struct({
     patch: ClientServerSettingsPatch,
+    mobileShared: Schema.optionalKey(Schema.Boolean),
     providerInstanceMutation: Schema.optionalKey(ProviderInstanceMutation),
     /** Opt-in: encode the reply as default-stripped sparse settings when `settingsDefaultsDigest` matches. */
     sparseResult: Schema.optionalKey(Schema.Boolean),

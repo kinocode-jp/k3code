@@ -1,4 +1,8 @@
-import { openSettings, openSettingsForHost } from "../settings/settings-navigation";
+import {
+  openSettings,
+  openSettingsForHost,
+  openSettingsTopic,
+} from "../settings/settings-navigation";
 import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
 import type { ComposerTextPaste } from "../../native/T3ComposerEditor.types";
@@ -203,6 +207,8 @@ export interface ThreadComposerProps {
     | undefined;
   readonly usageLimitsOpen: boolean;
   readonly onShowUsageLimits: (report: UsageLimitsReport | null) => void;
+  readonly botPanelOpen?: boolean;
+  readonly onToggleBotPanel?: () => void;
   readonly onUpdateModelOptions?: (
     options: ReadonlyArray<ProviderOptionSelection> | undefined,
   ) => void;
@@ -976,37 +982,6 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
           />
         ) : null}
 
-        {!props.hidden && activeBot !== null ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={gt`Bot settings`}
-            onPress={() =>
-              navigation.navigate("SettingsBot", {
-                environmentId: props.environmentId,
-                botId: activeBot.id,
-              })
-            }
-            className="mb-1.5 flex-row items-center gap-2 px-1 active:opacity-75"
-          >
-            <View className="shrink-0 flex-row items-center gap-1.5 rounded-full border border-border-subtle bg-card/95 px-2.5 py-1">
-              <SymbolView
-                name="robot"
-                size={13}
-                tintColorClassName="accent-primary"
-                type="monochrome"
-              />
-              <Text className="text-xs font-t3-medium text-foreground" numberOfLines={1}>
-                {activeBot.name}
-              </Text>
-            </View>
-            {activeBot.purpose ? (
-              <Text className="min-w-0 flex-1 text-xs text-foreground-muted" numberOfLines={1}>
-                {activeBot.purpose}
-              </Text>
-            ) : null}
-          </Pressable>
-        ) : null}
-
         <J3QuickPromptsBar
           visible={
             !props.hidden &&
@@ -1019,6 +994,21 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
           showPrompts={!composerMenu.trigger && draftMessage.trim().length === 0}
           disabled={isSubmissionLocked}
           browserPreview={props.browserPreview}
+          bot={
+            !props.hidden && activeBot !== null
+              ? {
+                  name: activeBot.name,
+                  open: props.botPanelOpen === true,
+                  onPress: props.onToggleBotPanel,
+                  onLongPress: () =>
+                    navigation.navigate("SettingsBot", {
+                      environmentId: props.environmentId,
+                      botId: activeBot.id,
+                      page: "settings",
+                    }),
+                }
+              : null
+          }
           usageSummary={selectedModelUsageSummary}
           usageLimitsOpen={props.usageLimitsOpen}
           onPressUsageLimits={
@@ -1053,6 +1043,8 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                 <Pressable
                   key={candidate}
                   accessibilityRole="button"
+                  accessibilityHint={gt`Long press for suggestion settings`}
+                  onLongPress={() => openSettingsTopic(navigation, "suggestions")}
                   className="mx-3 mt-1 min-h-[44px] flex-row items-center gap-2 rounded-2xl bg-subtle px-3 py-2 active:opacity-70"
                   onPress={() => {
                     if (getComposerDraftSnapshot(composerDraftKey).text.length > 0) return;
@@ -1066,7 +1058,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                     {candidate}
                   </Text>
                   <Text className="shrink-0 text-xs font-t3-medium text-primary">
-                    {gt`Tap to save`}
+                    {gt`Tap to insert suggestion`}
                   </Text>
                 </Pressable>
               ))

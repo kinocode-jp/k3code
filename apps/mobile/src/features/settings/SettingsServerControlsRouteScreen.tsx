@@ -1,3 +1,5 @@
+import { SharedHostSections, isSharedTopic } from "./SharedHostSections";
+import { GoogleSettings } from "./GoogleSettings";
 import { topics, readTopic, type SettingsTopic, type TopicScreenProps } from "./settings-topics";
 import { environmentPresentations } from "../../state/presentation";
 import { fallbackModelChoices } from "@t3tools/shared/projectSettings";
@@ -56,7 +58,7 @@ import { ExternalCodeMcpMobileSection } from "./components/ExternalCodeMcpMobile
 import { IssueTrackerSection } from "./components/IssueTrackerSection";
 import { SourceControlProvidersSection } from "./components/SourceControlProvidersSection";
 import { SettingsProjectOverridesSection } from "./components/SettingsProjectOverridesSection";
-import { useSettingsEnvironmentFilter } from "./settings-environment-filter";
+import { useSharedSettingsTargets } from "./settings-environment-filter";
 import { useSettingsWriter } from "./useSettingsWriter";
 import {
   managedSettingReason,
@@ -408,7 +410,8 @@ function ServerSettingsDetail(props: {
   const environmentMenu = useSettingsEnvironmentMenu();
   const insets = useSafeAreaInsets();
   const navigation = useNavigation();
-  const { selectedTargets, projectGroups, selectedProjectKey } = useSettingsEnvironmentFilter();
+  const { selectedTargets, scopedTargets, availableTargets, projectGroups, selectedProjectKey } =
+    useSharedSettingsTargets(topic !== undefined && isSharedTopic(topic));
   const { environments } = useEnvironments();
   const preferencesResult = useAtomValue(mobilePreferencesAtom);
   const defaultThreadEnvironmentId = resolveDefaultThreadEnvironmentId(
@@ -449,9 +452,13 @@ function ServerSettingsDetail(props: {
   const canWriteSettings =
     targets.length > 0 &&
     targets.every((target) => writableEnvironments.has(target.environment.environmentId));
+  const localTargets =
+    scopedTargets.length === 1
+      ? targets.filter((t) => scopedTargets[0]?.environmentId === t.environment.environmentId)
+      : [];
   const canWriteExternalCode =
-    targets.length > 0 &&
-    targets.every((target) => {
+    localTargets.length === 1 &&
+    localTargets.every((target) => {
       const id = target.environment.environmentId;
       return (
         writableEnvironments.has(id) &&
@@ -494,7 +501,7 @@ function ServerSettingsDetail(props: {
     writeInFlight.current = true;
     setPendingTargets(targets);
     setPendingWrites((count) => count + 1);
-    void writeSettings(targets, writes).finally(() => {
+    void writeSettings(targets, writes, projectSelected ? undefined : patch).finally(() => {
       writeInFlight.current = false;
       setPendingTargets(null);
       setPendingWrites((count) => count - 1);
@@ -549,7 +556,7 @@ function ServerSettingsDetail(props: {
   return (
     <SettingsScreen
       title={topic ? m(topics[topic].title) : m(PAGE_TITLES[props.page])}
-      menus={[environmentMenu]}
+      menus={topic && (isSharedTopic(topic) || topic === "google") ? [] : [environmentMenu]}
     >
       <ScrollView
         contentInsetAdjustmentBehavior="automatic"
@@ -558,11 +565,30 @@ function ServerSettingsDetail(props: {
         contentContainerClassName="gap-6 px-5 pt-4"
         contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 18) + 18 }}
       >
-        {!hasConnectedSelection || reference === null ? (
+        {!projectSelected && topic !== "google" ? (
+          <Text className="px-2 text-sm text-foreground-muted">
+            {gt`Shared settings apply to all writable hosts. Changes to offline hosts are sent on reconnect.`}
+            {availableTargets.length > selectedTargets.length
+              ? gt` Excluded hosts: ${{
+                  hosts: availableTargets
+                    .filter((t) => !selectedTargets.includes(t))
+                    .map((t) =>
+                      availableTargets.some((other) => other !== t && other.label === t.label)
+                        ? [t.label, t.displayUrl ?? t.environmentId].join(" · ")
+                        : t.label,
+                    )
+                    .join(", "),
+                }}`
+              : null}
+          </Text>
+        ) : null}
+        {topic === "google" ? (
+          <GoogleSettings targets={availableTargets} />
+        ) : !hasConnectedSelection || reference === null ? (
           <Text className="px-2 text-base text-foreground-muted">
             {projectSelected
               ? gt`Select a project with a checkout on a connected environment.`
-              : gt`Use the filter above to select a connected environment.`}
+              : gt`Connect a writable host with individual settings turned off.`}
           </Text>
         ) : (
           <>
@@ -620,6 +646,18 @@ function ServerSettingsDetail(props: {
             ) : null}
             {props.page === "threads" ? (
               <>
+                {topic && isSharedTopic(topic) ? (
+                  <SharedHostSections
+                    topic={topic}
+                    targets={displayTargets}
+                    disabledFor={disabledFor}
+                    write={write}
+                    providers={displayTargets.map(
+                      (target) =>
+                        providersByEnvironment.get(target.environment.environmentId) ?? [],
+                    )}
+                  />
+                ) : null}
                 {!topic || topic === "defaults" ? (
                   <>
                     {!projectSelected && environments.length > 0 ? (
@@ -734,13 +772,13 @@ function ServerSettingsDetail(props: {
                     {projectSelected ? null : (
                       <MobileDesktopAutomationSection
                         environmentId={
-                          selectedTargets.length === 1
-                            ? (selectedTargets[0]?.environmentId ?? null)
+                          localTargets.length === 1
+                            ? (localTargets[0]?.environment.environmentId ?? null)
                             : null
                         }
                         skydiveShortcut={
-                          selectedTargets.length === 1
-                            ? selectedTargets[0]?.serverConfig.settings.skydiveShortcut
+                          localTargets.length === 1
+                            ? localTargets[0]?.environment.serverConfig.settings.skydiveShortcut
                             : undefined
                         }
                         disabled={disabledFor("enableComputerUse")}
@@ -753,18 +791,24 @@ function ServerSettingsDetail(props: {
                     {projectSelected ? null : (
                       <ExternalCodeMcpMobileSection
                         environmentId={
-                          selectedTargets.length === 1
-                            ? (selectedTargets[0]?.environmentId ?? null)
+                          localTargets.length === 1
+                            ? (localTargets[0]?.environment.environmentId ?? null)
                             : null
                         }
                         settings={
-                          selectedTargets.length === 1
-                            ? (selectedTargets[0]?.serverConfig.settings ?? null)
+                          localTargets.length === 1
+                            ? (localTargets[0]?.environment.serverConfig.settings ?? null)
                             : null
                         }
                         disabled={disabledFor("externalCodeMcp") || !canWriteExternalCode}
                         footer={managed("externalCodeMcp")}
-                        onChange={write}
+                        onChange={(patch) => {
+                          if (canWriteExternalCode)
+                            void writeSettings(
+                              localTargets,
+                              planServerSettingsWrites(localTargets, false, patch),
+                            );
+                        }}
                       />
                     )}
                   </>
@@ -783,7 +827,7 @@ function ServerSettingsDetail(props: {
                     canWrite={(environmentId) => writableEnvironments.has(environmentId)}
                   />
                 )}
-                {projectSelected ? null : <IssueTrackerSection environments={selectedTargets} />}
+                {projectSelected ? null : <IssueTrackerSection environments={scopedTargets} />}
                 <SettingsSection title={gt`Pull requests`}>
                   <SettingsSwitchRow
                     icon={PullRequestGlyph.merged}
@@ -896,16 +940,16 @@ function ServerSettingsDetail(props: {
               <>
                 {!projectSelected ? (
                   <DatabaseStorageNotice
-                    targets={selectedTargets.filter(
+                    targets={scopedTargets.filter(
                       (target) =>
                         target.serverConfig.environment.capabilities.databaseStorage === true,
                     )}
                   />
                 ) : null}
-                {!projectSelected ? <ThreadHistoryTrimSection targets={selectedTargets} /> : null}
+                {!projectSelected ? <ThreadHistoryTrimSection targets={scopedTargets} /> : null}
                 {!projectSelected ? (
                   <SettingsSection title={gt`Manage environments`}>
-                    {selectedTargets.map((target) => (
+                    {scopedTargets.map((target) => (
                       <SettingsRow
                         key={target.environmentId}
                         icon="server.rack"

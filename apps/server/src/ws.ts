@@ -3690,6 +3690,7 @@ export const layerWsRpc = (
           /* Request instrumentation already owns the span; keep this helper in that context. */
           Effect.fnUntraced(function* ({
             patch,
+            mobileShared,
             providerInstanceMutation,
             sparseResult,
             settingsDefaultsDigest,
@@ -3701,7 +3702,7 @@ export const layerWsRpc = (
               : undefined;
             const nextPatch = { ...patch, ...(deviceHosts ? { deviceHosts } : {}) };
             const settings = yield* providerInstanceMutation === undefined
-              ? serverSettings.updateSettings(nextPatch)
+              ? serverSettings.updateSettings(nextPatch, mobileShared)
               : serverSettings.updateProviderInstance(providerInstanceMutation, nextPatch);
             const redacted = ServerSettings.redactServerSettingsForClient(settings, settingsClient);
             return sparseResult === true &&

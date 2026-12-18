@@ -84,6 +84,7 @@ import { useMobileNavigationTheme } from "./lib/useMobileNavigationTheme";
 import { installUiRuntimeMemoryWarningGc } from "./lib/useUiRuntimeMemoryWarningGc";
 import { AgentActivityCoordinator } from "./widgets/AgentActivityCoordinator";
 import { SubscriptionUsageCoordinator } from "./widgets/SubscriptionUsageCoordinator";
+import { PendingHostSettings } from "./features/settings/PendingHostSettings";
 import { ConnectDeviceApprovalCoordinator } from "./features/connection/ConnectDeviceApprovalCoordinator";
 import { K3RelayAccountHostSync } from "./features/connection/K3RelayAccountHostSync";
 import { installSubscriptionUsageRefresh } from "./widgets/useSubscriptionUsage";
@@ -370,6 +371,7 @@ function AppContent() {
       <SubscriptionUsageCoordinator />
       <AgentActivityCoordinator />
       <ConnectDeviceApprovalCoordinator />
+      <PendingHostSettings />
       <K3RelayAccountHostSync />
       <GestureHandlerRootView
         className="flex-1"

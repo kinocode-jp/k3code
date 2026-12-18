@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { AsyncResult } from "effect/reactivity";
 import * as Haptics from "expo-haptics";
 import { useGT, useMessages } from "gt-react-native";
+import { useNavigation } from "@react-navigation/native";
 import { useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 
@@ -14,6 +15,7 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
 import type { SelectedModelUsageSummary } from "@t3tools/shared/usageLimits";
 
+import { openSettingsTopic } from "../settings/settings-navigation";
 import { resolveVisibleQuickPrompts, type QuickPromptItem } from "./quickPrompts";
 
 export function J3QuickPromptsBar(props: {
@@ -28,10 +30,17 @@ export function J3QuickPromptsBar(props: {
     | undefined;
   readonly usageLimitsOpen: boolean;
   readonly onPressUsageLimits?: () => void;
+  readonly bot?: {
+    readonly name: string;
+    readonly open: boolean;
+    readonly onPress: (() => void) | undefined;
+    readonly onLongPress: () => void;
+  } | null;
   readonly onOpenSettings?: () => void;
 }) {
   const gt = useGT();
   const m = useMessages();
+  const navigation = useNavigation();
   const [collapsed, setCollapsed] = useState(true);
   const [options, setOptions] = useState(false);
   const save = useAtomCommand(saveMobilePreferences);
@@ -40,7 +49,7 @@ export function J3QuickPromptsBar(props: {
     ? preferencesResult.value
     : undefined;
 
-  if (!props.visible && !props.browserPreview) return null;
+  if (!props.visible && !props.browserPreview && !props.bot) return null;
 
   const quickPromptsEnabled =
     props.visible && props.showPrompts && preferences?.quickPromptsEnabled !== false;
@@ -51,7 +60,7 @@ export function J3QuickPromptsBar(props: {
     <BrowserPreviewButton {...props.browserPreview} inComposer />
   ) : null;
 
-  if (!hasPrompts && !usageSummary && !tabs) return null;
+  if (!hasPrompts && !usageSummary && !tabs && !props.bot) return null;
 
   const handlePress = (preset: QuickPromptItem) => {
     if (props.disabled) return;
@@ -71,7 +80,7 @@ export function J3QuickPromptsBar(props: {
         props.onPressUsageLimits();
       }}
       className="shrink-0 justify-center active:opacity-75"
-      style={{ minHeight: 48, marginBottom: -5 }}
+      style={{ minHeight: 48 }}
     >
       <View
         className={cn(
@@ -112,9 +121,47 @@ export function J3QuickPromptsBar(props: {
     </Pressable>
   ) : null;
 
+  const bot = props.bot;
+  const botPill = bot ? (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ expanded: bot.open }}
+      accessibilityLabel={gt`Bot: ${{ name: bot.name }}`}
+      accessibilityHint={gt`Long press for bot settings`}
+      onPress={() => {
+        void Haptics.selectionAsync();
+        // 説明パネルを出せない画面では、タップでも設定を開く。
+        (bot.onPress ?? bot.onLongPress)();
+      }}
+      onLongPress={() => {
+        void Haptics.selectionAsync();
+        bot.onLongPress();
+      }}
+      className="shrink justify-center active:opacity-75"
+      style={{ minHeight: 48, maxWidth: 140 }}
+    >
+      <View
+        className={cn(
+          "flex-row items-center gap-1 rounded-full border px-2.5 py-1",
+          bot.open ? "border-primary bg-card" : "border-border-subtle bg-card/95",
+        )}
+      >
+        <SymbolView name="robot" size={12} tintColorClassName="accent-primary" type="monochrome" />
+        <Text className="shrink text-xs font-t3-medium text-foreground" numberOfLines={1}>
+          {bot.name}
+        </Text>
+      </View>
+    </Pressable>
+  ) : null;
+
+  // バッジの押せる高さ（48pt）を行の高さにして、チップとバッジを同じ中心線にそろえる。
+  const rowStyle = usagePill || botPill ? { minHeight: 48, marginBottom: 1 } : undefined;
+
   if (!hasPrompts) {
     return (
-      <View className="mb-1.5 flex-row items-center justify-end gap-2">
+      <View className="mb-1.5 flex-row items-center gap-2" style={rowStyle}>
+        {botPill}
+        <View className="flex-1" />
         {tabs}
         {usagePill}
       </View>
@@ -122,7 +169,8 @@ export function J3QuickPromptsBar(props: {
   }
 
   return (
-    <View className="mb-1.5 flex-row items-center gap-1.5">
+    <View className="mb-1.5 flex-row items-center gap-1.5" style={rowStyle}>
+      {botPill}
       <Pressable
         accessibilityRole="button"
         accessibilityState={{ expanded: !collapsed }}
@@ -154,6 +202,26 @@ export function J3QuickPromptsBar(props: {
               void save({ quickPromptsEnabled: value });
             }}
           />
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={gt`Suggest next prompt`}
+            onPress={() => {
+              setOptions(false);
+              openSettingsTopic(navigation, "suggestions");
+            }}
+            hitSlop={6}
+            className="ml-auto flex-row items-center gap-1 rounded-full border border-border-subtle bg-card/95 px-2.5 py-1 active:opacity-75"
+          >
+            <SymbolView
+              name="text.bubble"
+              size={12}
+              tintColorClassName="accent-foreground-muted"
+              type="monochrome"
+            />
+            <Text className="text-xs font-t3-medium text-foreground" numberOfLines={1}>
+              {gt`Suggest next prompt`}
+            </Text>
+          </Pressable>
         </View>
       ) : collapsed ? (
         <View className="flex-1" />

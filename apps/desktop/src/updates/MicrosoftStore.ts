@@ -3,6 +3,8 @@ import * as Effect from "effect/Effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Schema from "effect/Schema";
 
 const decodeCatalog = Schema.decodeUnknownSync(
@@ -77,3 +79,81 @@ export const checkStoreVersion = Effect.fn("MicrosoftStore.checkVersion")(functi
     Effect.option,
   );
 });
+
+// Windows.Services.Store の StoreContext で、ストアが配っている自分の更新を確認なしで取り込む。
+// 子プロセスはアプリのパッケージの身元を受け継ぐので、PowerShell からでもこのアプリの更新として扱われる。
+// 取り込みが終わるとストアがアプリを閉じるため、最後の行は届かないことがある。
+const STORE_INSTALL_SCRIPT = `
+$ErrorActionPreference = 'Stop'
+try {
+  Add-Type -AssemblyName System.Runtime.WindowsRuntime
+  $null = [Windows.Services.Store.StoreContext, Windows.Services.Store, ContentType = WindowsRuntime]
+  $methods = [System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object {
+    $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1
+  }
+  $op = $methods | Where-Object { $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation\`1' } | Select-Object -First 1
+  $progress = $methods | Where-Object { $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperationWithProgress\`2' } | Select-Object -First 1
+  $context = [Windows.Services.Store.StoreContext]::GetDefault()
+  $task = $op.MakeGenericMethod([System.Collections.Generic.IReadOnlyList[Windows.Services.Store.StorePackageUpdate]]).Invoke($null, @($context.GetAppAndOptionalStorePackageUpdatesAsync()))
+  $updates = $task.GetAwaiter().GetResult()
+  if ($updates.Count -eq 0) { [Console]::Out.WriteLine('none'); exit 0 }
+  if (-not $context.CanSilentlyDownloadStorePackageUpdates) { [Console]::Out.WriteLine('blocked'); exit 0 }
+  [Console]::Out.WriteLine('started')
+  $task = $progress.MakeGenericMethod([Windows.Services.Store.StorePackageUpdateResult], [Windows.Services.Store.StorePackageUpdateStatus]).Invoke($null, @($context.TrySilentDownloadAndInstallStorePackageUpdatesAsync($updates)))
+  $result = $task.GetAwaiter().GetResult()
+  [Console]::Out.WriteLine('result:' + $result.OverallState)
+} catch {
+  [Console]::Out.WriteLine('failed')
+  exit 1
+}
+`;
+
+/**
+ * none: ストアがまだこの端末に更新を配っていない。blocked: 確認なしの取り込みが許されていない。
+ * started: 取り込みを始めた（終わればアプリは閉じられる）。failed: 取り込めなかった。
+ */
+export type StoreInstallOutcome = "none" | "blocked" | "started" | "failed";
+
+export function parseStoreInstallOutput(stdout: string): StoreInstallOutcome {
+  const lines = stdout
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  const result = lines.find((line) => line.startsWith("result:"));
+  if (result) {
+    return /^result:(Completed|Downloading|Deploying|Pending)$/.test(result) ? "started" : "failed";
+  }
+  if (lines.includes("failed")) return "failed";
+  if (lines.includes("started")) return "started";
+  if (lines.includes("none")) return "none";
+  if (lines.includes("blocked")) return "blocked";
+  return "failed";
+}
+
+// 取り込みを待つあいだ止まるので、長めに待つ。終わらなければ失敗として扱い、ストアのページへ回す。
+export const installStoreUpdates: Effect.Effect<
+  StoreInstallOutcome,
+  never,
+  ChildProcessSpawner.ChildProcessSpawner
+> = Effect.gen(function* () {
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  const stdout = yield* spawner.string(
+    ChildProcess.make(
+      "powershell.exe",
+      [
+        "-NoProfile",
+        "-NonInteractive",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-EncodedCommand",
+        Buffer.from(STORE_INSTALL_SCRIPT, "utf16le").toString("base64"),
+      ],
+      { stdin: "ignore", stderr: "ignore" },
+    ),
+  );
+  return parseStoreInstallOutput(stdout);
+}).pipe(
+  Effect.timeout("30 minutes"),
+  Effect.orElseSucceed((): StoreInstallOutcome => "failed"),
+  Effect.withSpan("MicrosoftStore.installUpdates"),
+);

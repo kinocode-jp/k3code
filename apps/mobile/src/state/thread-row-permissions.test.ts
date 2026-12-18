@@ -82,6 +82,7 @@ describe("createThreadRowPermissionsAtom", () => {
       canOperateThread: true,
       triageOnly: false,
       canShareWithGuest: true,
+      guestShareNeedsSetting: false,
       canMoveThreads: true,
     });
     expect(granted.get(ENV_B)).toBe(previousB);
@@ -93,6 +94,7 @@ describe("createThreadRowPermissionsAtom", () => {
       canOperateThread: false,
       triageOnly: false,
       canShareWithGuest: false,
+      guestShareNeedsSetting: false,
       canMoveThreads: false,
     });
     expect(deniedB.get(ENV_A)).toBe(granted.get(ENV_A));

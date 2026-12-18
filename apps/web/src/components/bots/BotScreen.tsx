@@ -22,13 +22,14 @@ import {
   Trash2Icon,
   UsersIcon,
 } from "lucide-react";
-import { useId, useState, type ReactElement, type ReactNode } from "react";
+import { useEffect, useId, useState, type ReactElement, type ReactNode } from "react";
 import {
   AuthPreviewOperateScope,
   BOT_LOOK_AROUND_EVERY_MS,
   BOT_MEMORY_PATH,
   BOT_SOUL_PATH,
   type Bot,
+  type BotId,
   type EnvironmentId,
   ScheduledTaskId,
   type ThreadId,
@@ -451,6 +452,30 @@ function BotBrowserProfileRow(props: {
   );
 }
 
+export type BotWorkspacePage = "home" | "history" | "automations" | "memory" | "settings";
+
+const OPEN_BOT_PAGE = "k3:open-bot-page";
+// ホームを開けなかったときに残った指定が、あとで別の操作で開いたときに効かないよう期限を切る。
+const PENDING_BOT_PAGE_MS = 5_000;
+let pendingBotPage: {
+  readonly botId: BotId;
+  readonly page: BotWorkspacePage;
+  readonly at: number;
+} | null = null;
+
+/** ボットのホームを開いたあと、上部のタブを指定のページにする。まだ表示前なら表示時に使う。 */
+export function requestBotPage(botId: BotId, page: BotWorkspacePage) {
+  pendingBotPage = { botId, page, at: Date.now() };
+  window.dispatchEvent(new Event(OPEN_BOT_PAGE));
+}
+
+function takeBotPage(botId: BotId): BotWorkspacePage | null {
+  if (pendingBotPage?.botId !== botId) return null;
+  const { page, at } = pendingBotPage;
+  pendingBotPage = null;
+  return Date.now() - at <= PENDING_BOT_PAGE_MS ? page : null;
+}
+
 export function BotWorkspace({
   bot,
   environmentId,
@@ -462,9 +487,16 @@ export function BotWorkspace({
 }) {
   const gt = useGT();
   const actions = useBotActions(environmentId);
-  const [page, setPage] = useState<"home" | "history" | "automations" | "memory" | "settings">(
-    "home",
-  );
+  const [page, setPage] = useState<BotWorkspacePage>(() => takeBotPage(bot.id) ?? "home");
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- サイドバーのメニューは別のツリーから、表示中のボットのタブを切り替える。
+  useEffect(() => {
+    const open = () => {
+      const requested = takeBotPage(bot.id);
+      if (requested) setPage(requested);
+    };
+    window.addEventListener(OPEN_BOT_PAGE, open);
+    return () => window.removeEventListener(OPEN_BOT_PAGE, open);
+  }, [bot.id]);
   const tabs = [
     ["home", gt`Home`],
     ["history", gt`Run history`],
@@ -519,7 +551,7 @@ function useBotConversations(environmentId: EnvironmentId, bot: Bot) {
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 }
 
-function BotAutomations({
+export function BotAutomations({
   environmentId,
   bot,
 }: {

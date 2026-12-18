@@ -344,7 +344,8 @@ function useSettingsIndexSections(
   const preferences = useAtomValue(mobilePreferencesAtom);
   const grant = useAtomValue(voiceGrantAtom);
   const gt = useGT();
-  const { selectedTargets, projectGroups, selectedProjectKey } = useSettingsEnvironmentFilter();
+  const { availableTargets, selectedTargets, projectGroups, selectedProjectKey } =
+    useSettingsEnvironmentFilter();
   const primaryEnvironmentId = selectedTargets[0]?.environmentId ?? null;
   const { state: k3RelayAccount } = useK3RelayAccountState(primaryEnvironmentId);
   const hasKinocodeAccount =
@@ -388,12 +389,13 @@ function useSettingsIndexSections(
       label: m(title),
       target,
       disabled:
-        noServerTargets &&
+        (selectedProjectKey === null ? availableTargets.length === 0 : noServerTargets) &&
         (target === "SettingsThreads" || (target === "SettingsLabs" && topic !== "folders")),
       ...(target === "SettingsLabs" ? { value: gt`Beta`, valuePosition: "trailing" as const } : {}),
     };
   };
   const sections: SettingsListSection[] = [
+    { rows: [topicPage("google", "chart.bar.xaxis")] },
     {
       title: gt`Display & controls`,
       rows: [
@@ -421,6 +423,7 @@ function useSettingsIndexSections(
         topicPage("groups", "folder"),
         topicPage("settlement", "clock"),
         page("SettingsVoice", "mic", gt`Voice`),
+        topicPage("hostSpeech", "gearshape"),
       ],
     },
     {
@@ -430,6 +433,8 @@ function useSettingsIndexSections(
         topicPage("defaults", "text.bubble"),
         serverPage("SettingsFallbackModel", "person.crop.circle", gt`Fallback model`),
         topicPage("limits", "chart.bar.xaxis"),
+        topicPage("suggestions", "text.bubble"),
+        topicPage("models", "robot"),
         topicPage("bars", "chart.bar.xaxis"),
         topicPage("compaction", "flask"),
       ],
@@ -450,6 +455,7 @@ function useSettingsIndexSections(
         ),
         serverPage("SettingsWorktrees", "square.on.square", gt`Worktrees`),
         topicPage("checkout", "square.on.square"),
+        topicPage("gitAdvanced", "gearshape"),
         topicPage("code", "text.alignleft"),
       ],
     },
@@ -459,6 +465,7 @@ function useSettingsIndexSections(
       rows: [
         serverPage("SettingsBots", "robot", gt`Bots`),
         page("SettingsScheduledTasks", "clock", gt`Scheduled tasks`),
+        topicPage("automation", "clock"),
         serverPage("SettingsExternalMcp", "server.rack", gt`Use in another app (MCP)`),
       ],
     },
@@ -466,6 +473,7 @@ function useSettingsIndexSections(
       title: gt`Connections & access`,
       rows: [
         topicPage("access", "gearshape"),
+        topicPage("connections", "gearshape"),
         ...connections,
         ...(hasKinocodeAccount
           ? [serverPage("SettingsKinocode", "chart.bar.xaxis", gt`Kinocode`)]
@@ -491,7 +499,9 @@ function useSettingsIndexSections(
   ];
   if (!onlyChanged) return sections;
   const targets = resolveMobileSettingsTargets(
-    selectedTargets,
+    selectedProjectKey === null
+      ? availableTargets.filter((t) => !t.serverConfig.settings.mobileSettingsOverride)
+      : selectedTargets,
     selectedProjectKey !== null ? scopedProjectMembers : null,
   );
   const changed = changedMobileSettings(

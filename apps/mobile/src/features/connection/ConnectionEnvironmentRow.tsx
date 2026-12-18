@@ -2,6 +2,7 @@ import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { msg, T, useGT, useMessages } from "gt-react-native";
 import * as Dialog from "../../components/ui/Dialog";
 import { ConnectionTraceId } from "./ConnectionTraceId";
+import { Menu } from "../../components/ui/Menu";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { hasSavedBearerRoute, hostFreezeNotice } from "@t3tools/client-runtime/connection";
 import type { AtomCommandResult } from "@t3tools/client-runtime/state/runtime";
@@ -123,75 +124,135 @@ export function ConnectionEnvironmentRow(props: {
       ? gt`Collapse details for ${{ environment: props.environment.environmentLabel }}`
       : gt`Expand details for ${{ environment: props.environment.environmentLabel }}`;
 
+  const summary = (
+    <Pressable
+      className="min-w-0 flex-1 gap-0.5 active:opacity-70"
+      accessibilityRole="button"
+      accessibilityLabel={toggleLabel}
+      onPress={props.onToggle}
+    >
+      <View className="flex-row items-center gap-1.5">
+        <ConnectionStatusDot
+          state={enabled || unsupported ? props.environment.connectionState : "available"}
+          pulse={isRetrying}
+          size={8}
+        />
+        <EnvironmentMachineSymbol
+          kind={resolveEnvironmentMachineKind(serverConfig)}
+          size={14}
+          tintColorClassName="accent-foreground-muted"
+        />
+        <Text
+          className="min-w-0 flex-shrink text-base font-t3-bold leading-snug text-foreground"
+          numberOfLines={1}
+        >
+          {props.environment.environmentLabel}
+        </Text>
+      </View>
+      {!props.environment.isRelayManaged && props.environment.displayUrl.trim() ? (
+        <Text className="text-xs text-foreground-muted" numberOfLines={1}>
+          {props.environment.displayUrl}
+        </Text>
+      ) : null}
+      {diagnosis ? (
+        <>
+          <Text className="text-xs text-danger-foreground">{diagnosis.headline}</Text>
+          {connectionState.attempt > 0 ? (
+            <Text className="text-xs text-foreground-muted">
+              {gt`Retrying · attempt ${{ attempt: connectionState.attempt }}`}
+            </Text>
+          ) : null}
+        </>
+      ) : statusLabel ? (
+        <Text
+          className={cn(
+            "text-xs",
+            hasConnectionFailure ? "text-danger-foreground" : "text-foreground-muted",
+          )}
+          numberOfLines={props.expanded ? undefined : 1}
+          selectable={props.expanded}
+        >
+          {statusLabel}
+          {statusTraceId ? (
+            <ConnectionTraceId
+              traceId={statusTraceId}
+              tone={hasConnectionFailure ? "danger" : "muted"}
+              activation="longPress"
+            />
+          ) : null}
+        </Text>
+      ) : null}
+      {freeze ? (
+        <Text
+          className="text-xs text-warning-foreground"
+          numberOfLines={props.expanded ? undefined : 1}
+        >
+          {`${freeze.title}. ${freeze.description}`}
+        </Text>
+      ) : null}
+    </Pressable>
+  );
   return (
     <View className="bg-grouped-card">
       <View className="flex-row items-center gap-3 px-4 py-3.5">
-        <Pressable
-          className="min-w-0 flex-1 gap-0.5 active:opacity-70"
-          accessibilityRole="button"
-          accessibilityLabel={toggleLabel}
-          onPress={props.onToggle}
-        >
-          <View className="flex-row items-center gap-1.5">
-            <ConnectionStatusDot
-              state={enabled || unsupported ? props.environment.connectionState : "available"}
-              pulse={isRetrying}
-              size={8}
-            />
-            <EnvironmentMachineSymbol
-              kind={resolveEnvironmentMachineKind(serverConfig)}
-              size={14}
-              tintColorClassName="accent-foreground-muted"
-            />
-            <Text
-              className="min-w-0 flex-shrink text-base font-t3-bold leading-snug text-foreground"
-              numberOfLines={1}
-            >
-              {props.environment.environmentLabel}
-            </Text>
-          </View>
-          {!props.environment.isRelayManaged && props.environment.displayUrl.trim() ? (
-            <Text className="text-xs text-foreground-muted" numberOfLines={1}>
-              {props.environment.displayUrl}
-            </Text>
-          ) : null}
-          {diagnosis ? (
-            <>
-              <Text className="text-xs text-danger-foreground">{diagnosis.headline}</Text>
-              {connectionState.attempt > 0 ? (
-                <Text className="text-xs text-foreground-muted">
-                  {gt`Retrying · attempt ${{ attempt: connectionState.attempt }}`}
-                </Text>
-              ) : null}
-            </>
-          ) : statusLabel ? (
-            <Text
-              className={cn(
-                "text-xs",
-                hasConnectionFailure ? "text-danger-foreground" : "text-foreground-muted",
-              )}
-              numberOfLines={props.expanded ? undefined : 1}
-              selectable={props.expanded}
-            >
-              {statusLabel}
-              {statusTraceId ? (
-                <ConnectionTraceId
-                  traceId={statusTraceId}
-                  tone={hasConnectionFailure ? "danger" : "muted"}
-                  activation="longPress"
-                />
-              ) : null}
-            </Text>
-          ) : null}
-          {freeze ? (
-            <Text
-              className="text-xs text-warning-foreground"
-              numberOfLines={props.expanded ? undefined : 1}
-            >
-              {`${freeze.title}. ${freeze.description}`}
-            </Text>
-          ) : null}
-        </Pressable>
+        {/* 開いた詳細の文字選択と、トレース ID の長押しコピーを邪魔しないよう、そのときは包まない。 */}
+        {props.expanded || statusTraceId ? (
+          summary
+        ) : (
+          <Menu
+            actions={[
+              ...(props.opensDetails
+                ? [{ id: "details", title: gt`Environment settings`, image: "gearshape" }]
+                : []),
+              {
+                id: "reconnect",
+                title: gt`Reconnect`,
+                image: "arrow.clockwise",
+                attributes: { disabled: !enabled },
+              },
+              ...(props.onSetPinned
+                ? [
+                    props.environment.isPinned
+                      ? { id: "unpin", title: gt({ context: "verb" })`Unpin`, image: "pin.slash" }
+                      : { id: "pin", title: gt({ context: "verb" })`Pin`, image: "pin" },
+                  ]
+                : []),
+              {
+                ...(enabled
+                  ? { id: "disable", title: gt`Disable`, image: "pause.fill" }
+                  : { id: "enable", title: gt`Enable`, image: "play.fill" }),
+                attributes: { disabled: unsupported && !canRetry },
+              },
+              {
+                id: "remove",
+                title: gt`Remove`,
+                image: "trash",
+                attributes: { destructive: true },
+              },
+            ]}
+            onPressAction={({ nativeEvent }) => {
+              const id = props.environment.environmentId;
+              if (nativeEvent.event === "details") props.onToggle();
+              else if (nativeEvent.event === "reconnect") {
+                if (enabled) props.onReconnect(id);
+              } else if (
+                (nativeEvent.event === "enable" || nativeEvent.event === "disable") &&
+                unsupported &&
+                !canRetry
+              )
+                return;
+              else if (nativeEvent.event === "pin") props.onSetPinned?.(id, true);
+              else if (nativeEvent.event === "unpin") props.onSetPinned?.(id, false);
+              else if (nativeEvent.event === "enable") props.onSetEnabled(id, true);
+              else if (nativeEvent.event === "disable") props.onSetEnabled(id, false);
+              else if (nativeEvent.event === "remove") props.onRemove(id);
+            }}
+            shouldOpenOnLongPress
+            className="min-w-0 flex-1"
+          >
+            {summary}
+          </Menu>
+        )}
 
         {props.onSetPinned ? (
           <Pressable

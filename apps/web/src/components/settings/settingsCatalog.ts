@@ -88,6 +88,7 @@ export const settingsCategories = [
           "composer-context",
           "skills-in-slash-menu",
           "follow-up-behavior",
+          "mobile-settings-override",
           "prompt-suggestions",
           "quick-prompts",
         ],
@@ -192,6 +193,11 @@ export const settingsCategories = [
     ],
   },
   {
+    id: "google",
+    title: msg("Google One usage and credits"),
+    topics: [{ title: msg("Cloud computing"), items: ["colab-gpu"] }],
+  },
+  {
     id: "code",
     title: msg("Projects & Git"),
     topics: [
@@ -260,10 +266,6 @@ export const settingsCategories = [
       {
         title: msg("Bots & schedules"),
         items: ["bots", "scheduled-tasks", "workflows-beta", "workflow-skipped-runs"],
-      },
-      {
-        title: msg("Cloud computing"),
-        items: ["colab-gpu"],
       },
       {
         title: msg("MCP"),

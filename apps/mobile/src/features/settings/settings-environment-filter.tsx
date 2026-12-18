@@ -1,3 +1,5 @@
+import { AuthSettingsWriteScope } from "@t3tools/contracts";
+import { useEnvironmentsWithScope } from "../../state/session";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { buildProjectGroups } from "@t3tools/client-runtime/state/project-grouping";
 import { useLocale, useMessages } from "gt-react-native";
@@ -16,7 +18,7 @@ import type { MessageResolver } from "../../i18n/messages";
 import { useEnvironments, type EnvironmentPresentation } from "../../state/environments";
 import { useProjects } from "../../state/entities";
 import { useMobileProjectGroupingSettings } from "../../state/project-grouping";
-import { toggleSettingsEnvironment } from "./settings-environment-filter.logic";
+import { sharedHostTargets, toggleSettingsEnvironment } from "./settings-environment-filter.logic";
 
 export type SettingsTarget = EnvironmentPresentation & {
   readonly serverConfig: NonNullable<EnvironmentPresentation["serverConfig"]>;
@@ -30,7 +32,7 @@ const groupsCache = new WeakMap<
   Map<string, Map<string, ReturnType<typeof buildProjectGroups>>>
 >();
 
-function connectedSettingsTargets(environments: readonly EnvironmentPresentation[]) {
+export function connectedSettingsTargets(environments: readonly EnvironmentPresentation[]) {
   let targets = targetsCache.get(environments);
   if (!targets) {
     targets = environments.filter(
@@ -190,4 +192,19 @@ export function useSettingsEnvironmentFilter() {
       getSelectedProjectKey,
     ],
   );
+}
+
+export function useSharedSettingsTargets(hostOnly = false) {
+  const filter = useSettingsEnvironmentFilter();
+  const writable = useEnvironmentsWithScope(filter.availableTargets, AuthSettingsWriteScope);
+  const shared = sharedHostTargets(filter.availableTargets, writable);
+  return {
+    ...filter,
+    selectedProjectKey: hostOnly ? null : filter.selectedProjectKey,
+    selectedTargets:
+      hostOnly || filter.selectedProjectKey === null
+        ? shared
+        : filter.selectedTargets.filter((t) => !t.serverConfig.settings.mobileSettingsOverride),
+    scopedTargets: filter.selectedTargets,
+  };
 }

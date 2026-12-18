@@ -8,6 +8,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
+import { Menu } from "../../components/ui/Menu";
 import * as Dialog from "../../components/ui/Dialog";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import { Sheet } from "../../components/ui/Sheet";
@@ -93,12 +94,10 @@ export function SettingsQuickPromptsRouteScreen() {
     setDraft(null);
   };
 
-  const handleDeleteDraft = () => {
-    if (!draft?.id) return;
-    const targetId = draft.id;
+  const confirmDelete = (targetId: string, label: string) => {
     Dialog.confirm({
       title: gt`Delete quick prompt?`,
-      message: draft.label.trim() || undefined,
+      message: label.trim() || undefined,
       confirmText: gt`Delete`,
       destructive: true,
       onConfirm: () => {
@@ -106,6 +105,10 @@ export function SettingsQuickPromptsRouteScreen() {
         setDraft(null);
       },
     });
+  };
+
+  const handleDeleteDraft = () => {
+    if (draft?.id) confirmDelete(draft.id, draft.label);
   };
 
   const handleRestoreDefaults = () => {
@@ -164,45 +167,75 @@ export function SettingsQuickPromptsRouteScreen() {
                   index > 0 && "border-t border-border-subtle",
                 )}
               >
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={gt`Edit ${{ label: item.label }}`}
-                  disabled={!preferencesReady}
-                  onPress={() => openEditDraft(item)}
-                  className="min-w-0 flex-1 flex-row items-center gap-3 active:opacity-70"
+                <Menu
+                  actions={[
+                    { id: "edit", title: gt`Edit`, image: "pencil" },
+                    {
+                      id: item.enabled ? "hide" : "show",
+                      title: item.enabled
+                        ? gt`Hide from the composer`
+                        : gt`Show above the composer`,
+                      image: item.enabled ? "eye.slash" : "eye",
+                    },
+                    {
+                      id: "delete",
+                      title: gt`Delete`,
+                      image: "trash",
+                      attributes: { destructive: true },
+                    },
+                  ]}
+                  className="min-w-0 flex-1"
+                  onPressAction={({ nativeEvent }) => {
+                    if (!preferencesReady) return;
+                    if (nativeEvent.event === "edit") openEditDraft(item);
+                    else if (nativeEvent.event === "delete") confirmDelete(item.id, item.label);
+                    else
+                      savePromptItems(
+                        setQuickPromptEnabled(prompts, item.id, nativeEvent.event === "show"),
+                      );
+                  }}
+                  shouldOpenOnLongPress
                 >
-                  <View className="size-8 shrink-0 items-center justify-center rounded-full bg-subtle">
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={gt`Edit ${{ label: item.label }}`}
+                    disabled={!preferencesReady}
+                    onPress={() => openEditDraft(item)}
+                    className="flex-row items-center gap-3 active:opacity-70"
+                  >
+                    <View className="size-8 shrink-0 items-center justify-center rounded-full bg-subtle">
+                      <SymbolView
+                        name={item.icon}
+                        size={16}
+                        tintColorClassName={
+                          item.enabled ? "accent-foreground" : "accent-foreground-muted"
+                        }
+                        type="monochrome"
+                      />
+                    </View>
+                    <View className="min-w-0 flex-1 gap-0.5">
+                      <Text
+                        textRole="body"
+                        className={cn(
+                          "font-t3-medium",
+                          item.enabled ? "text-foreground" : "text-foreground-muted",
+                        )}
+                        numberOfLines={1}
+                      >
+                        {item.label}
+                      </Text>
+                      <Text textRole="footnote" className="text-foreground-muted" numberOfLines={2}>
+                        {item.prompt}
+                      </Text>
+                    </View>
                     <SymbolView
-                      name={item.icon}
-                      size={16}
-                      tintColorClassName={
-                        item.enabled ? "accent-foreground" : "accent-foreground-muted"
-                      }
+                      name="pencil"
+                      size={15}
+                      tintColorClassName="accent-foreground-muted"
                       type="monochrome"
                     />
-                  </View>
-                  <View className="min-w-0 flex-1 gap-0.5">
-                    <Text
-                      textRole="body"
-                      className={cn(
-                        "font-t3-medium",
-                        item.enabled ? "text-foreground" : "text-foreground-muted",
-                      )}
-                      numberOfLines={1}
-                    >
-                      {item.label}
-                    </Text>
-                    <Text textRole="footnote" className="text-foreground-muted" numberOfLines={2}>
-                      {item.prompt}
-                    </Text>
-                  </View>
-                  <SymbolView
-                    name="pencil"
-                    size={15}
-                    tintColorClassName="accent-foreground-muted"
-                    type="monochrome"
-                  />
-                </Pressable>
+                  </Pressable>
+                </Menu>
                 <ThemedSwitch
                   accessibilityLabel={gt`Show ${{ label: item.label }}`}
                   disabled={!preferencesReady}

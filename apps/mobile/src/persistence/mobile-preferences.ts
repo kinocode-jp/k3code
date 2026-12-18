@@ -223,6 +223,8 @@ export interface Preferences {
   readonly workflowQuestionKind?: string;
   readonly sectionColorsEnabled?: boolean;
   readonly useLastProjectForNewThreads?: boolean;
+  readonly autoGeminiUsage?: boolean;
+  readonly pendingHostSettings?: Readonly<Record<string, string>>;
   readonly defaultThreadEnvironmentId?: EnvironmentId | null;
   readonly lastThreadProject?: typeof ThreadProject.Type;
   readonly modelFavorites?: ReadonlyArray<{
@@ -336,6 +338,8 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     workflowQuestionKind?: string;
     sectionColorsEnabled?: boolean;
     useLastProjectForNewThreads?: boolean;
+    autoGeminiUsage?: boolean;
+    pendingHostSettings?: Readonly<Record<string, string>>;
     defaultThreadEnvironmentId?: EnvironmentId | null;
     lastThreadProject?: typeof ThreadProject.Type;
     modelFavorites?: Preferences["modelFavorites"];
@@ -543,6 +547,14 @@ function sanitizePreferences(parsed: Preferences): Preferences {
   if (typeof parsed.useLastProjectForNewThreads === "boolean") {
     preferences.useLastProjectForNewThreads = parsed.useLastProjectForNewThreads;
   }
+  if (typeof parsed.autoGeminiUsage === "boolean")
+    preferences.autoGeminiUsage = parsed.autoGeminiUsage;
+  if (
+    parsed.pendingHostSettings &&
+    typeof parsed.pendingHostSettings === "object" &&
+    Object.values(parsed.pendingHostSettings).every((value) => typeof value === "string")
+  )
+    preferences.pendingHostSettings = parsed.pendingHostSettings;
   if (parsed.defaultThreadEnvironmentId === null) {
     preferences.defaultThreadEnvironmentId = null;
   } else if (

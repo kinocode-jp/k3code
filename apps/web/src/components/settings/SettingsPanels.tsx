@@ -147,7 +147,7 @@ import { environmentIdsKey } from "~/state/environmentAtomList";
 import { environmentSessionStatesAtom } from "~/state/session";
 import { useCheckProviderUpdates } from "../ProviderUpdatesAction";
 import { canUpdateServer } from "../ServerUpdateAction";
-import { openMicrosoftStore } from "../desktopUpdate.toast";
+import { updateFromMicrosoftStore } from "../desktopUpdate.toast";
 import { downloadLocalUpdate } from "../sidebar/SidebarUpdatePill";
 import { useUpdateEverythingRun } from "../sidebar/updateEverythingRun";
 import { awaitsTrackSwitch, channelSwitchLabel } from "../sidebar/updateEverything.logic";
@@ -359,7 +359,7 @@ function AboutVersionSection() {
                 <Button
                   size="sm"
                   variant="outline"
-                  disabled={store.status === "checking"}
+                  disabled={store.status === "checking" || store.status === "installing"}
                   onClick={handleButtonClick}
                 >
                   {store.status === "checking" ? gt`Checking…` : gt`Check for Updates`}
@@ -367,8 +367,13 @@ function AboutVersionSection() {
                 {(version || store.status === "error") && (
                   <Button
                     size="sm"
-                    onClick={openMicrosoftStore}
-                  >{gt`Update in Microsoft Store`}</Button>
+                    disabled={store.status === "installing"}
+                    onClick={updateFromMicrosoftStore}
+                  >
+                    {store.status === "installing"
+                      ? gt`Updating through Microsoft Store…`
+                      : gt`Update in Microsoft Store`}
+                  </Button>
                 )}
               </div>
             }
@@ -2571,7 +2576,12 @@ export function ThreadsSettingsPanel() {
         </SettingsSection>
       ) : null}
 
-      {show("text-generation-model", "response-streaming", "prompt-suggestions") ? (
+      {show(
+        "text-generation-model",
+        "response-streaming",
+        "mobile-settings-override",
+        "prompt-suggestions",
+      ) ? (
         <SettingsSection id="text-generation" title={gt`Text generation`}>
           <SettingsRow
             serverScoped
@@ -2677,6 +2687,34 @@ export function ThreadsSettingsPanel() {
                   ) : null}
                 </div>
               )
+            }
+          />
+          <SettingsRow
+            serverScoped
+            {...setting("mobile-settings-override")}
+            settingKeys={["mobileSettingsOverride"]}
+            description={
+              connectedEnvironments.length === 1
+                ? gt`Ignore shared settings changes from mobile on this host. Existing values are kept.`
+                : gt`Select one host to change its mobile settings policy.`
+            }
+            control={
+              <ScopedSwitch
+                settingKeys={["mobileSettingsOverride"]}
+                checked={settings.mobileSettingsOverride}
+                disabled={connectedEnvironments.length !== 1 || isProjectScope}
+                onCheckedChange={(checked) =>
+                  updateSettings(
+                    { mobileSettingsOverride: Boolean(checked) },
+                    {
+                      onlyEnvironmentIds: new Set(
+                        connectedEnvironments.map((host) => host.environmentId),
+                      ),
+                    },
+                  )
+                }
+                aria-label={gt`Use individual settings on this host`}
+              />
             }
           />
           <PromptSuggestionsRow />

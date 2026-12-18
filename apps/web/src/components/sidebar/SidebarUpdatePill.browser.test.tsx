@@ -97,24 +97,56 @@ function setup(
 }
 
 describe("SidebarUpdatePill update everything", () => {
-  it("ストア版では更新ボタンが製品ページを開き、直接ダウンロードを開始しない", async () => {
+  const storeOffer: DesktopUpdateState = {
+    ...nightlyUpdate([]),
+    channel: "latest",
+    enabled: false,
+    status: "disabled",
+    availableVersion: null,
+    storeUpdate: { status: "available", version: "0.2.23" },
+  };
+
+  it("ストア版の更新ボタンはストアに取り込みを頼み、頼めたら製品ページを開かない", async () => {
     const openExternal = vi.fn(async () => true);
-    const downloadUpdate = vi.fn();
+    const downloadUpdate = vi.fn(async () => ({
+      accepted: true,
+      completed: true,
+      state: storeOffer,
+    }));
     using _bridge = stubGlobal("desktopBridge", { openExternal, downloadUpdate });
-    setup({
-      ...nightlyUpdate([]),
-      channel: "latest",
-      enabled: false,
-      status: "disabled",
-      availableVersion: null,
-      storeUpdate: { status: "available", version: "0.2.23" },
-    });
+    setup(storeOffer);
     await using screen = await render(<SidebarUpdatePill />);
     const update = screen.getByRole("button", { name: "Update in Microsoft Store" });
     await expect.element(update).toHaveTextContent("v0.2.23");
     await userEvent.click(update);
-    expect(openExternal).toHaveBeenCalledWith("ms-windows-store://pdp/?ProductId=9MTZPJCPG7HJ");
-    expect(downloadUpdate).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(downloadUpdate).toHaveBeenCalledTimes(1));
+    expect(openExternal).not.toHaveBeenCalled();
+  });
+
+  it("ストアがまだ配っていないときは製品ページを開く", async () => {
+    const openExternal = vi.fn(async () => true);
+    const downloadUpdate = vi.fn(async () => ({
+      accepted: false,
+      completed: false,
+      state: storeOffer,
+    }));
+    using _bridge = stubGlobal("desktopBridge", { openExternal, downloadUpdate });
+    setup(storeOffer);
+    await using screen = await render(<SidebarUpdatePill />);
+    await userEvent.click(screen.getByRole("button", { name: "Update in Microsoft Store" }));
+    await vi.waitFor(() =>
+      expect(openExternal).toHaveBeenCalledWith("ms-windows-store://pdp/?ProductId=9MTZPJCPG7HJ"),
+    );
+    expect(downloadUpdate).toHaveBeenCalledTimes(1);
+  });
+
+  it("ストアの取り込み中は更新ボタンを押せない", async () => {
+    using _bridge = stubGlobal("desktopBridge", { openExternal: vi.fn(), downloadUpdate: vi.fn() });
+    setup({ ...storeOffer, storeUpdate: { status: "installing", version: "0.2.23" } });
+    await using screen = await render(<SidebarUpdatePill />);
+    await expect
+      .element(screen.getByRole("button", { name: "Update in Microsoft Store" }))
+      .toBeDisabled();
   });
 
   it("checks this app too when it has no update on offer", async () => {

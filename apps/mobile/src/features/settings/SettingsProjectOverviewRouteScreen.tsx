@@ -16,8 +16,8 @@ import {
   type ProjectGroup,
 } from "@t3tools/client-runtime/state/project-grouping";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
-import { useNavigation } from "@react-navigation/native";
-import { useRef, useState } from "react";
+import { type StaticScreenProps, useNavigation } from "@react-navigation/native";
+import { useEffect, useRef, useState } from "react";
 import { Platform, Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -49,7 +49,19 @@ import { DEFAULT_SETTINGS_PAGE } from "../layout/workspace/workspace-tab-navigat
 import { readUnloadedThreadCount } from "../../state/olderSettledShelf";
 import { m } from "../../i18n/messages";
 
-export function SettingsProjectOverviewRouteScreen() {
+export function SettingsProjectOverviewRouteScreen({
+  route,
+}: Partial<
+  StaticScreenProps<
+    | {
+        readonly environmentId?: string;
+        readonly projectId?: string;
+        // 同じプロジェクトを開き直しても別の画面として積み、絞り込みを選び直させる。
+        readonly requestedAt?: number;
+      }
+    | undefined
+  >
+>) {
   const gt = useGT();
   const environmentMenu = useSettingsEnvironmentMenu();
   const insets = useSafeAreaInsets();
@@ -81,6 +93,22 @@ export function SettingsProjectOverviewRouteScreen() {
     // Otherwise the filter keeps pointing at the removed project as an unavailable one.
     selectProject(null);
   };
+  const target = route?.params;
+  const appliedTarget = useRef<typeof target>(undefined);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- 一覧の長押しで渡されたプロジェクトを、全設定ページで共有する絞り込みに一度だけ反映する。
+  useEffect(() => {
+    if (!target?.projectId || appliedTarget.current === target) return;
+    const match = projectGroups.find((entry) =>
+      entry.members.some(
+        (member) =>
+          member.project.environmentId === target.environmentId &&
+          member.project.id === target.projectId,
+      ),
+    );
+    if (!match) return;
+    appliedTarget.current = target;
+    selectProject(match.key);
+  }, [target, projectGroups, selectProject]);
   const group = projectGroups.find((entry) => entry.key === selectedProjectKey);
   const selectedEnvironmentIds = new Set(selectedTargets.map((entry) => entry.environmentId));
   const members =

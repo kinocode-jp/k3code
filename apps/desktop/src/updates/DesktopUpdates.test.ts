@@ -61,8 +61,15 @@ describe("DesktopUpdates", () => {
     }),
   );
 
-  it.effect("ストアの配信版のみを通知し、自前の更新は開始しない", () =>
-    Effect.scoped(
+  it.effect("ストアの配信版のみを通知し、更新はストアに取り込みを頼む", () => {
+    let storeOutput = "";
+    const storeHarness = makeHarness({
+      platform: "win32",
+      isWindowsStore: true,
+      env: { K3CODE_DESKTOP_MOCK_UPDATES: "false" },
+      storeInstallOutput: () => storeOutput,
+    });
+    return Effect.scoped(
       Effect.gen(function* () {
         const updates = yield* DesktopUpdates.DesktopUpdates;
         const desktopState = yield* DesktopState.DesktopState;
@@ -84,7 +91,18 @@ describe("DesktopUpdates", () => {
         assert.equal(switched.channel, "nightly");
         assert.isFalse(switched.enabled);
         assert.deepEqual(switched.storeUpdate, offer.state.storeUpdate);
+        storeOutput = "none\r\n";
+        const notOffered = yield* updates.download;
+        assert.isFalse(notOffered.accepted);
+        assert.deepEqual(notOffered.state.storeUpdate, offer.state.storeUpdate);
+        storeOutput = "started\r\nresult:Completed\r\n";
+        const started = yield* updates.download;
+        assert.isTrue(started.accepted);
+        assert.deepEqual(started.state.storeUpdate, { status: "installing", version: "1.2.10" });
+        assert.equal(storeHarness.storeInstalls(), 2);
+        // 取り込み中は二重に頼まない。
         assert.isFalse((yield* updates.download).accepted);
+        assert.equal(storeHarness.storeInstalls(), 2);
         assert.deepEqual((yield* updates.check("manual")).state.storeUpdate, {
           status: "error",
           version: "1.2.10",
@@ -96,16 +114,8 @@ describe("DesktopUpdates", () => {
         assert.equal(fetchStore.mock.calls.length, 3);
         assert.isFalse(yield* Ref.get(desktopState.canInstallUpdates));
       }),
-    ).pipe(
-      Effect.provide(
-        makeHarness({
-          platform: "win32",
-          isWindowsStore: true,
-          env: { K3CODE_DESKTOP_MOCK_UPDATES: "false" },
-        }).layer,
-      ),
-    ),
-  );
+    ).pipe(Effect.provide(storeHarness.layer));
+  });
 
   it.effect("re-checks an offered update without announcing it again", () => {
     const harness = makeHarness();

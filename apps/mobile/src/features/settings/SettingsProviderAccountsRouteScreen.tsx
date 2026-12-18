@@ -477,6 +477,21 @@ function ProviderAccount({
         ]
       : []),
   ];
+  const summary = (
+    <View className="min-w-0 shrink grow flex-row items-center gap-3">
+      <ProviderIcon provider={provider.driver} iconUrl={provider.iconUrl} size={22} />
+      <ProviderAccountSummary
+        key={email}
+        name={name}
+        status={
+          name === providerName || provider.driver === "acpRegistry"
+            ? status
+            : [providerName, status].filter(Boolean).join(" · ")
+        }
+        email={email}
+      />
+    </View>
+  );
   const trailing = pending ? (
     <View className="h-11 w-11 items-center justify-center">
       <AppActivityIndicator colorClassName="accent-icon" />
@@ -549,19 +564,19 @@ function ProviderAccount({
             : "min-h-16 flex-row items-center gap-3 px-4 py-3"
         }
       >
-        <View className="min-w-0 shrink grow flex-row items-center gap-3">
-          <ProviderIcon provider={provider.driver} iconUrl={provider.iconUrl} size={22} />
-          <ProviderAccountSummary
-            key={email}
-            name={name}
-            status={
-              name === providerName || provider.driver === "acpRegistry"
-                ? status
-                : [providerName, status].filter(Boolean).join(" · ")
-            }
-            email={email}
-          />
-        </View>
+        {signedIn && !active && accountActions.length > 0 ? (
+          <Menu
+            actions={accountActions}
+            className="min-w-0 shrink grow"
+            onPressAction={({ nativeEvent }) => onMenuAction(nativeEvent.event)}
+            shouldOpenOnLongPress
+            title={name}
+          >
+            {summary}
+          </Menu>
+        ) : (
+          summary
+        )}
         {trailing}
       </View>
       {interaction?.type === "deviceCode" ||

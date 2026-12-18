@@ -17,12 +17,11 @@ import { environmentThreadShells, threadEnvironment } from "../../state/threads"
 import { useAtomCommand } from "../../state/use-atom-command";
 import { waitForThreadShell } from "./threadForkNavigation";
 
-/** サーバーが対応していて、元のスレッドに終わった依頼があるときだけ引き継げる。 */
+/** サーバーが対応していて、元のスレッドに引き継ぐ会話があるとき。実行中でも引き継げる。 */
 export function canHandOffThread(thread: EnvironmentThreadShell): boolean {
   const config = appAtomRegistry.get(environmentServerConfigsAtom).get(thread.environmentId);
   return (
-    config?.environment.capabilities.compactHandoff === true &&
-    thread.latestRun?.completedAt != null
+    config?.environment.capabilities.compactHandoff === true && thread.latestUserMessageAt != null
   );
 }
 

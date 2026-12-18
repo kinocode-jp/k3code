@@ -22,14 +22,14 @@ import { supportsSharedSettingsSync } from "@t3tools/client-runtime/state/shared
 import { AppText as Text } from "../../components/ui/AppText";
 import { useSettingsEnvironmentMenu } from "./components/SettingsEnvironmentFilterHeader";
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
-import { serverEnvironment } from "../../state/server";
+import { useSettingsWriter } from "./useSettingsWriter";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { ListChoiceRow as SettingsChoiceRow } from "../../components/ui/ListChoiceRow";
 import { SettingsSection } from "./components/SettingsSection";
 import { SettingsSwitchRow } from "./components/SettingsSwitchRow";
 import { SettingsScreen } from "./components/SettingsScreen";
 import { planAutoSettleSettingsSync, type AutoSettleSettings } from "./autoSettleSettingsSync";
-import { useSettingsEnvironmentFilter } from "./settings-environment-filter";
+import { useSharedSettingsTargets } from "./settings-environment-filter";
 import {
   managedSettingReason,
   resolveMobileSettingsTargets,
@@ -39,7 +39,7 @@ import {
 export function SettingsLabsRouteScreen(props: TopicScreenProps) {
   const topic = readTopic(props.route?.params, "SettingsLabs");
   const environmentMenu = useSettingsEnvironmentMenu();
-  const { selectedProjectKey } = useSettingsEnvironmentFilter();
+  const { selectedProjectKey } = useSharedSettingsTargets();
   const m = useMessages();
   const gt = useGT();
   const insets = useSafeAreaInsets();
@@ -166,7 +166,7 @@ export function AutoSettleSettingsRows(props: {
   readonly pending: boolean;
 }) {
   const gt = useGT();
-  const { selectedTargets, projectGroups, selectedProjectKey } = useSettingsEnvironmentFilter();
+  const { selectedTargets, projectGroups, selectedProjectKey } = useSharedSettingsTargets();
   const selectedProject = projectGroups.find((group) => group.key === selectedProjectKey);
   const writableEnvironments = useEnvironmentsWithScope(selectedTargets, AuthSettingsWriteScope);
   const projectSelected = selectedProjectKey !== null;
@@ -452,54 +452,39 @@ const AGENT_FEEDBACK_CHOICES: ReadonlyArray<{
 function AgentFeedbackSection() {
   const gt = useGT();
   const m = useMessages();
-  const { selectedTargets } = useSettingsEnvironmentFilter();
+  const { selectedTargets } = useSharedSettingsTargets(true);
   const supported = selectedTargets.filter(
     (environment) => environment.serverConfig.environment.capabilities.agentFeedback === true,
   );
-  const writable = useEnvironmentsWithScope(supported, AuthSettingsWriteScope);
-  const updateSettings = useAtomCommand(serverEnvironment.updateSettings, {
-    label: "agentFeedback beta update",
-    reportFailure: true,
-  });
+  const write = useSettingsWriter();
+  const targets = resolveMobileSettingsTargets(supported, null);
+  const apply = (patch: ServerSettingsPatch) =>
+    write(
+      targets,
+      supported.map((t) => ({ environmentId: t.environmentId, patch })),
+      patch,
+    );
   if (supported.length === 0)
     return <Text className="text-foreground-muted">{gt`Not available on this environment`}</Text>;
   return (
     <View className="gap-3">
-      {supported.map((environment) => {
-        const policy = environment.serverConfig?.managedPolicy;
-        const managed = isManagedSettingPath(policy, "agentFeedback");
-        const mode = environment.serverConfig?.settings.agentFeedback.mode;
-        return (
-          <SettingsSection
-            key={environment.environmentId}
-            title={
-              supported.length === 1
-                ? gt`Beta: Agent feedback`
-                : gt`Beta: Agent feedback · ${{ label: environment.label }}`
-            }
-            {...(managed
-              ? { footer: gt`Managed by ${{ organization: policy?.organization }}.` }
-              : {})}
-          >
-            {AGENT_FEEDBACK_CHOICES.map((choice, index) => (
-              <SettingsChoiceRow
-                key={choice.mode}
-                label={m(choice.label)}
-                description={m(choice.description)}
-                selected={mode === choice.mode}
-                separated={index > 0}
-                disabled={managed || !writable.has(environment.environmentId)}
-                onPress={() =>
-                  void updateSettings({
-                    environmentId: environment.environmentId,
-                    input: { patch: { agentFeedback: { mode: choice.mode } } },
-                  })
-                }
-              />
-            ))}
-          </SettingsSection>
-        );
-      })}
+      <SettingsSection title={gt`Beta: Agent feedback`}>
+        {AGENT_FEEDBACK_CHOICES.map((choice, index) => (
+          <SettingsChoiceRow
+            key={choice.mode}
+            label={m(choice.label)}
+            description={m(choice.description)}
+            selected={supported.every(
+              (t) => t.serverConfig.settings.agentFeedback.mode === choice.mode,
+            )}
+            separated={index > 0}
+            disabled={supported.some((t) =>
+              isManagedSettingPath(t.serverConfig.managedPolicy, "agentFeedback"),
+            )}
+            onPress={() => void apply({ agentFeedback: { mode: choice.mode } })}
+          />
+        ))}
+      </SettingsSection>
       <Text className="px-2 text-sm text-foreground-muted">
         <T>
           Reports go to the K3 team. A report you ask for is shown to you first in a card, with an
@@ -511,7 +496,6 @@ function AgentFeedbackSection() {
   );
 }
 
-/** One switch per connected machine that offers the beta, since each machine's own setting decides. */
 function MachineBetaSection({
   title,
   icon,
@@ -526,48 +510,41 @@ function MachineBetaSection({
   readonly description: string;
 }) {
   const gt = useGT();
-  const { selectedTargets } = useSettingsEnvironmentFilter();
+  const { selectedTargets } = useSharedSettingsTargets(true);
   const supported = selectedTargets.filter(
     (environment) =>
       capability === undefined ||
       environment.serverConfig.environment.capabilities[capability] === true,
   );
-  const writable = useEnvironmentsWithScope(supported, AuthSettingsWriteScope);
-  const updateSettings = useAtomCommand(serverEnvironment.updateSettings, {
-    label: `${setting} beta update`,
-    reportFailure: true,
-  });
+  const write = useSettingsWriter();
+  const targets = resolveMobileSettingsTargets(supported, null);
+  const apply = (patch: ServerSettingsPatch) =>
+    write(
+      targets,
+      supported.map((t) => ({ environmentId: t.environmentId, patch })),
+      patch,
+    );
   if (supported.length === 0)
     return <Text className="text-foreground-muted">{gt`Not available on this environment`}</Text>;
   return (
     <View className="gap-3">
       <SettingsSection title={gt`Beta: ${{ feature: title }}`}>
-        {supported.map((environment) => {
-          const policy = environment.serverConfig?.managedPolicy;
-          const managed = isManagedSettingPath(policy, setting);
-          return (
-            <SettingsSwitchRow
-              key={environment.environmentId}
-              icon={icon}
-              label={environment.label}
-              {...(managed
-                ? {
-                    subtitle: gt`Managed by ${{ organization: policy?.organization }}.`,
-                  }
-                : {})}
-              value={environment.serverConfig?.settings[setting] === true}
-              disabled={managed || !writable.has(environment.environmentId)}
-              onValueChange={(value) =>
-                void updateSettings({
-                  environmentId: environment.environmentId,
-                  input: {
-                    patch: { [setting]: value },
-                  },
-                })
-              }
-            />
-          );
-        })}
+        <SettingsSwitchRow
+          icon={icon}
+          label={title}
+          subtitle={supported.map((t) => t.label).join(", ")}
+          disabled={supported.some((t) =>
+            isManagedSettingPath(t.serverConfig.managedPolicy, setting),
+          )}
+          value={
+            supported.every((t) => t.serverConfig.settings[setting] === true)
+              ? true
+              : supported.every((t) => !t.serverConfig.settings[setting])
+                ? false
+                : null
+          }
+          onValueChange={(value) => void apply({ [setting]: value })}
+        />
       </SettingsSection>
       <Text className="px-2 text-sm text-foreground-muted">{description}</Text>
     </View>

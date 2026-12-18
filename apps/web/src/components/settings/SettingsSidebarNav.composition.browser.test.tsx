@@ -197,7 +197,7 @@ it("opens search from the physical Slash and F keys on non-US layouts", async ()
 
 it.each([1280, 390])("設定分類は幅 %i でも重複せずキーボードで移動できる", async (width) => {
   await page.viewport(width, 800);
-  setup();
+  setup([{ id: "colab-gpu", title: "Google One usage and credits", to: "/settings/tools" }]);
   await using screen = await renderNav();
   const buttons = screen.container.querySelectorAll<HTMLButtonElement>("[data-settings-section]");
   expect(Array.from(buttons, (b) => b.dataset.settingsSection)).toEqual([
@@ -207,6 +207,8 @@ it.each([1280, 390])("設定分類は幅 %i でも重複せずキーボードで
   buttons[0]!.focus();
   await userEvent.keyboard("{ArrowDown}{Enter}");
   await vi.waitFor(() => expect(screen.router?.state.location.hash).toBe("browse-notifications"));
+  await page.getByRole("button", { name: "Google One usage and credits" }).click();
+  await vi.waitFor(() => expect(screen.router?.state.location.hash).toBe("colab-gpu"));
   await page.getByRole("button", { name: "Changed settings" }).click();
   await vi.waitFor(() => expect(screen.router?.state.location.hash).toBe("browse-changed"));
 });

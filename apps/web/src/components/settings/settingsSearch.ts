@@ -1082,6 +1082,13 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("generated thread titles source control content default provider")],
   },
   {
+    id: "mobile-settings-override",
+    title: msg("Use individual settings on this host"),
+    to: "/settings/threads",
+    scope: "environment-defaults",
+    searchTerms: [msg("Mobile settings")],
+  },
+  {
     id: "prompt-suggestions",
     title: msg("Suggest next prompt"),
     to: "/settings/threads",

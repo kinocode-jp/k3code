@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation } from "@react-navigation/native";
-import { type Bot, type EnvironmentId, resolveEnvironmentMachineKind } from "@t3tools/contracts";
+import { type EnvironmentId, resolveEnvironmentMachineKind } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
 import { T, useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
@@ -20,6 +20,7 @@ import { emptyBotDraft, startBotDraft } from "../bots/bot-draft-state";
 import { BOT_TEMPLATES, createCustomBotTemplateId } from "../bots/botTemplates";
 import { useEnvironmentBots } from "../bots/useBots";
 import { useBotActions } from "../bots/useBotActions";
+import { useBotMenu } from "../bots/useBotMenu";
 import { FormField } from "./components/SettingsFormRows";
 import { useSettingsEnvironmentMenu } from "./components/SettingsEnvironmentFilterHeader";
 import { SettingsScreen } from "./components/SettingsScreen";
@@ -302,9 +303,7 @@ function EnvironmentBots({ environment }: { readonly environment: SettingsTarget
   const environmentId: EnvironmentId = environment.environmentId;
   const { bots, loaded, error } = useEnvironmentBots(environmentId);
   const actions = useBotActions(environmentId);
-
-  const openSettings = (bot: Bot) =>
-    navigation.navigate("SettingsBot", { environmentId, botId: bot.id });
+  const botMenu = useBotMenu(environmentId);
   const startBot = () => {
     startBotDraft(emptyBotDraft(environmentId));
     navigation.navigate("SettingsBotNew", { environmentId });
@@ -348,7 +347,9 @@ function EnvironmentBots({ environment }: { readonly environment: SettingsTarget
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel={gt`Open ${{ name: bot.name }}`}
+                  accessibilityHint={gt`Long press for bot settings`}
                   onPress={() => actions.openThread(bot.homeThreadId)}
+                  onLongPress={() => botMenu.openSettings(bot)}
                   className="min-w-0 flex-1 gap-1 active:opacity-70"
                 >
                   <Text textRole="body" className="text-foreground" numberOfLines={1}>
@@ -359,27 +360,8 @@ function EnvironmentBots({ environment }: { readonly environment: SettingsTarget
                   </Text>
                 </Pressable>
                 <Menu
-                  actions={[
-                    { id: "open", title: gt`Open` },
-                    { id: "settings", title: gt`Bot settings` },
-                    {
-                      id: "conversation",
-                      title: gt`New conversation`,
-                      attributes: { disabled: !actions.canOperate },
-                    },
-                    {
-                      id: "delete",
-                      title: gt`Delete`,
-                      attributes: { destructive: true, disabled: !actions.canOperate },
-                    },
-                  ]}
-                  onPressAction={({ nativeEvent }) => {
-                    const action = nativeEvent.event;
-                    if (action === "open") actions.openThread(bot.homeThreadId);
-                    else if (action === "settings") openSettings(bot);
-                    else if (action === "conversation") void actions.startConversation(bot);
-                    else if (action === "delete") actions.remove(bot);
-                  }}
+                  actions={botMenu.menuActions}
+                  onPressAction={({ nativeEvent }) => botMenu.onPressAction(bot, nativeEvent.event)}
                 >
                   <Pressable
                     accessibilityRole="button"

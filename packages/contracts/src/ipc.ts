@@ -280,12 +280,13 @@ export interface DesktopRuntimeInfo {
 export const K3_STORE_PRODUCT_ID = "9MTZPJCPG7HJ";
 export const K3_STORE_URI = "ms-windows-store://pdp/?ProductId=" + K3_STORE_PRODUCT_ID;
 const StoreUpdateSchema = Schema.Struct({
-  status: Schema.Literals(["idle", "checking", "current", "available", "error"]),
+  // installing: アプリからストアの更新を始め、ストアが取り込み中（終わるとアプリは閉じられる）。
+  status: Schema.Literals(["idle", "checking", "current", "available", "installing", "error"]),
   version: Schema.NullOr(Schema.String),
 });
 
 export interface DesktopUpdateState {
-  // ストア版では自前のインストーラーを無効のまま、配信状況だけを通知する。
+  // ストア版では自前のインストーラーを無効のまま、配信状況を通知し、更新はストアに頼んで入れる。
   storeUpdate?: typeof StoreUpdateSchema.Type;
   enabled: boolean;
   status: DesktopUpdateStatus;

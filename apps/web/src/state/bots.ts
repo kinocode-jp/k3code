@@ -11,6 +11,7 @@ const EMPTY_BOT_ENVIRONMENT_IDS: ReadonlySet<string> = new Set();
 /** Bots this environment knows. A bot with no home thread is skipped by the list itself. */
 export function useEnvironmentBots(environmentId: EnvironmentId | null): {
   readonly bots: ReadonlyArray<Bot>;
+  readonly loaded: boolean;
   readonly error: string | null;
 } {
   // The hook must run even with no environment; a null atom reads as no data below.
@@ -19,6 +20,7 @@ export function useEnvironmentBots(environmentId: EnvironmentId | null): {
   );
   return {
     bots: query.data?.bots ?? [],
+    loaded: query.data !== undefined,
     error: query.error,
   };
 }

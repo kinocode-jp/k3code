@@ -105,6 +105,7 @@ const fields: Partial<Record<SettingsSearchItemId, readonly (keyof UnifiedSettin
   "terminal-close-confirmation": ["confirmTerminalClose"],
   "quit-confirmation": ["confirmQuit"],
   "text-generation-model": ["textGenerationModelSelection"],
+  "mobile-settings-override": ["mobileSettingsOverride"],
   "prompt-suggestions": [
     "promptSuggestionsEnabled",
     "promptSuggestionMode",

@@ -1,4 +1,5 @@
 import { menuWithSettings, threadSettings } from "~/settingTargets";
+import { requestBotPage } from "../bots/BotScreen";
 import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
@@ -21,6 +22,7 @@ import {
   ChevronDownIcon,
   Columns2Icon,
   EllipsisIcon,
+  LayoutGridIcon,
   PinIcon,
   PlusIcon,
 } from "lucide-react";
@@ -74,6 +76,13 @@ import { isAppModalPage } from "./mainAppLocation";
 const botPinSchema = Schema.Array(Schema.String);
 const BOTS_EXPANDED_KEY = "t3-sidebar-bots-expanded";
 const BOT_DRAG_ACTIVATION_DISTANCE_PX = 6;
+
+const BOT_MENU_PAGES = {
+  "page:settings": "settings",
+  "page:history": "history",
+  "page:automations": "automations",
+  "page:memory": "memory",
+} as const;
 
 function startBotThreadPaneDrag(
   event: ReactPointerEvent<HTMLElement>,
@@ -507,7 +516,18 @@ export function SidebarBotsSection({
                   ? gt({ context: "verb, thread action" })`Unpin`
                   : gt({ context: "verb, thread action" })`Pin`,
               },
-              { id: "edit" as const, label: gt`Edit bot`, disabled: !actions.canOperate },
+              {
+                id: "bot-settings" as const,
+                label: gt`Bot settings`,
+                children: [
+                  { id: "page:settings" as const, label: gt`Settings` },
+                  { id: "page:history" as const, label: gt`Run history` },
+                  { id: "page:automations" as const, label: gt`Automations` },
+                  { id: "page:memory" as const, label: gt`Memory` },
+                  { id: "edit" as const, label: gt`Edit bot`, disabled: !actions.canOperate },
+                ],
+              },
+              { id: "manage" as const, label: gt`Manage bots` },
               {
                 id: "delete" as const,
                 label: gt`Delete bot`,
@@ -541,6 +561,18 @@ export function SidebarBotsSection({
             break;
           case "edit":
             openEditBotDialog(environmentId, bot.id);
+            break;
+          case "manage":
+            if (isMobile) setOpenMobile(false);
+            void router.navigate({ to: "/bots" });
+            break;
+          case "page:settings":
+          case "page:history":
+          case "page:automations":
+          case "page:memory":
+            if (isMobile) setOpenMobile(false);
+            requestBotPage(bot.id, BOT_MENU_PAGES[clicked.value]);
+            actions.openThread(bot.homeThreadId);
             break;
           case "delete":
             openDeleteBotDialog(environmentId, bot.id);
@@ -900,6 +932,28 @@ export function SidebarBotsSection({
             </span>
           </CollapsibleSectionHeader>
           <span className="absolute inset-y-0 right-6 flex items-center opacity-0 focus-within:opacity-100 group-hover/bots-header:opacity-100 pointer-coarse:opacity-100">
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    size="icon-xs"
+                    variant="ghost-muted"
+                    onClick={() => {
+                      if (isMobile) setOpenMobile(false);
+                      void router.navigate({ to: "/bots" });
+                    }}
+                  >
+                    <LayoutGridIcon className="size-3.5" aria-hidden />
+                    <span className="sr-only">
+                      <T>Manage bots</T>
+                    </span>
+                  </Button>
+                }
+              />
+              <TooltipPopup side="top">
+                <T>Manage bots</T>
+              </TooltipPopup>
+            </Tooltip>
             <Tooltip>
               <TooltipTrigger
                 render={

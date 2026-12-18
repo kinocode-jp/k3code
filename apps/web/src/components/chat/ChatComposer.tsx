@@ -1,3 +1,4 @@
+import { settingTarget } from "~/settingTargets";
 import { copySnapshot } from "./copySnapshot";
 import { VoiceInputSetup } from "./VoiceInputSetup";
 import { useComposerTypingGuard } from "./useComposerTypingGuard";
@@ -4768,6 +4769,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                           aria-label={
                             promptAlternatives.length ? candidate : gt`Use suggested prompt`
                           }
+                          {...settingTarget("prompt-suggestions")}
                           className="mb-1 flex min-h-8 w-full cursor-pointer items-center gap-2 rounded-lg bg-muted/60 px-2 py-1 text-sm hover:bg-muted"
                           onPointerDown={(event) => event.preventDefault()}
                           onClick={() => {

@@ -1,3 +1,4 @@
+import { queueSettings, acknowledgeSettings, decodePending } from "./mobile-shared-settings";
 import {
   DEFAULT_SERVER_SETTINGS,
   type EnvironmentId,
@@ -20,6 +21,24 @@ const secondId = "second" as EnvironmentId;
 const firstProject = "first-project" as ProjectId;
 const secondProject = "second-project" as ProjectId;
 
+it("merges pending host settings and ignores a stale acknowledgement", () => {
+  const first = queueSettings({}, [firstId, secondId], {
+    promptSuggestionCount: 2,
+    sourceControlWritingStyle: { mode: "custom" },
+  });
+  const next = queueSettings(first, [firstId], {
+    promptSuggestionCount: 3,
+    sourceControlWritingStyle: { customInstructions: "brief" },
+  });
+  expect(decodePending(next[firstId])).toEqual({
+    promptSuggestionCount: 3,
+    sourceControlWritingStyle: { mode: "custom", customInstructions: "brief" },
+  });
+  expect(acknowledgeSettings(next, firstId, first[firstId] ?? "")).toEqual(next);
+  expect(acknowledgeSettings(next, secondId, first[secondId] ?? "")).toEqual({
+    [firstId]: next[firstId],
+  });
+});
 describe("mobile usage-limit settings across environments", () => {
   it("最後の支出上限を消すと他の設定を保ったままホストの上限に戻る", () => {
     const targets = resolveMobileSettingsTargets(

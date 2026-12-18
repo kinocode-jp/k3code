@@ -9,12 +9,16 @@ import {
 } from "@t3tools/contracts";
 import { AsyncResult, Atom } from "effect/reactivity";
 
-import { canShareWithGuest } from "@t3tools/client-runtime/state/guest-share";
+import {
+  canShareWithGuest,
+  guestShareNeedsSetting,
+} from "@t3tools/client-runtime/state/guest-share";
 
 export interface ThreadRowPermissions {
   readonly canOperateThread: boolean;
   readonly triageOnly: boolean;
   readonly canShareWithGuest: boolean;
+  readonly guestShareNeedsSetting: boolean;
   readonly canMoveThreads: boolean;
 }
 
@@ -22,6 +26,7 @@ export const DEFAULT_THREAD_ROW_PERMISSIONS: ThreadRowPermissions = {
   canOperateThread: false,
   triageOnly: true,
   canShareWithGuest: false,
+  guestShareNeedsSetting: false,
   canMoveThreads: false,
 };
 
@@ -30,6 +35,7 @@ function samePermissions(left: ThreadRowPermissions, right: ThreadRowPermissions
     left.canOperateThread === right.canOperateThread &&
     left.triageOnly === right.triageOnly &&
     left.canShareWithGuest === right.canShareWithGuest &&
+    left.guestShareNeedsSetting === right.guestShareNeedsSetting &&
     left.canMoveThreads === right.canMoveThreads
   );
 }
@@ -64,13 +70,12 @@ export function createThreadRowPermissionsAtom(input: {
       // Until the host answers, only settle, snooze and their undo are offered: they can queue.
       const triageOnly =
         !sessionDeniesScope(session, AuthOrchestrationOperateScope) && !canOperateThread;
+      const guestSharePermitted = get(input.guestSharePermissionAtom(environmentId));
       const computed: ThreadRowPermissions = {
         canOperateThread,
         triageOnly,
-        canShareWithGuest: canShareWithGuest(
-          get(input.guestSharePermissionAtom(environmentId)),
-          config,
-        ),
+        canShareWithGuest: canShareWithGuest(guestSharePermitted, config),
+        guestShareNeedsSetting: guestShareNeedsSetting(guestSharePermitted, config),
         canMoveThreads:
           get(input.moveThreadPermissionAtom(environmentId)) && offersLinkedEnvironments(config),
       };

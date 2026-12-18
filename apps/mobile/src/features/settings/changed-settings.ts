@@ -31,6 +31,47 @@ import type { SettingsTopic } from "./settings-topics";
 const projectKeys: ReadonlySet<string> = new Set(PROJECT_SCOPED_SERVER_SETTING_KEYS);
 type Page = SettingsPageTarget | SettingsTopic;
 const serverKeys = {
+  suggestions: ["promptSuggestionsEnabled", "promptSuggestionCount", "promptSuggestionMode"],
+  models: [
+    "auxiliaryModelSelection",
+    "textGenerationModelSelection",
+    "reviewGuideModelSelection",
+    "sourceControlWriterModelSelection",
+    "speechPostProcessingModelSelection",
+    "reviewGuideInstructions",
+    "reviewGuidesEnabled",
+    "threadTitleInstructions",
+  ],
+  automation: [
+    "backgroundActivity",
+    "automaticGitFetchInterval",
+    "providerHealthRefreshInterval",
+    "workflowsEnabled",
+    "workflowSkippedRunsKept",
+    "sidebarAutoSettleKeepPullRequests",
+    "idleCompaction",
+    "compactIdleThreads",
+  ],
+  gitAdvanced: [
+    "worktreeCleanup",
+    "worktreesDirectory",
+    "addProjectBaseDirectory",
+    "pullRequestMergeMethod",
+    "sourceControlWritingStyle",
+  ],
+  connections: [
+    "enableAgentDeviceAccess",
+    "enableComputerUse",
+    "enableDeviceSupport",
+    "enablePreviewTunnel",
+    "requireConnectDeviceApproval",
+    "guestSharingEnabled",
+    "remoteTransportPolicy",
+    "e2eeMode",
+    "mcpGatewayEnabled",
+    "disabledAgentMcpServers",
+  ],
+  hostSpeech: ["speechAcceleration", "speechModelUnloadTimeout", "speechProjectCustomWords"],
   defaults: ["defaultThreadEnvMode", "defaultRuntimeMode"],
   streaming: ["responseStreamingMode"],
   access: ["enableAgentBrowserAccess", "enableComputerUse", "externalCodeMcp"],
@@ -96,6 +137,7 @@ export function changedMobileSettings(
   mark("tools", (p.toolCallVisibility ?? "showAll") !== "showAll");
   mark("bars", p.usageLimitsShowUsed === true);
   mark("folders", p.boringSidebarEnabled === true);
+  mark("google", p.autoGeminiUsage === true);
   mark("defaults", !context.projectSelected && p.defaultThreadEnvironmentId != null);
   mark(
     "SettingsOrganization",

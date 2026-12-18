@@ -1,10 +1,23 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { EnvironmentId, GoogleUsageRequest, GoogleUsageResult } from "@t3tools/contracts";
+import { Link } from "@tanstack/react-router";
+import {
+  AuthProvidersManageScope,
+  ProviderDriverKind,
+  ProviderInstanceId,
+  isManagedDriverAllowed,
+  type EnvironmentId,
+  type GoogleUsageRequest,
+  type GoogleUsageResult,
+} from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { useGT } from "gt-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { useLocalStorage } from "../../hooks/useLocalStorage";
+import { useNowMinute } from "../../hooks/useNowMinute";
+import { useEnvironmentScope } from "../../state/session";
+import { LimitWindows } from "../usage/UsageLimits";
+import { RedactedSensitiveText } from "./RedactedSensitiveText";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { Button } from "../ui/button";
@@ -267,6 +280,87 @@ function ProjectUsage({
     </>
   );
 }
+function AntigravityAccounts({ environmentId }: { environmentId: EnvironmentId }) {
+  const gt = useGT();
+  const now = Date.parse(`${useNowMinute()}:00.000Z`);
+  const canManage = useEnvironmentScope(environmentId, AuthProvidersManageScope);
+  const config = serverEnvironment.configValueAtom(environmentId);
+  const policy = useAtomValue(config, (value) => value?.managedPolicy);
+  const providers = useAtomValue(serverEnvironment.providersValueAtom(environmentId));
+  const accounts = providers?.filter((provider) => provider.driver === "antigravity");
+  if (
+    !accounts ||
+    (!accounts.length && !canManage) ||
+    !isManagedDriverAllowed(policy, ProviderDriverKind.make("antigravity"))
+  )
+    return null;
+  return (
+    <div className="grid gap-2 border-b border-border pb-3">
+      <strong>Antigravity</strong>
+      {accounts.map(({ driver, instanceId, displayName, enabled, auth, usageLimits }) => {
+        const signedIn = enabled && auth.status === "authenticated";
+        return (
+          <div key={instanceId} className="grid min-w-0 gap-2 rounded-lg border border-border p-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-medium">
+                {displayName && !displayName.includes("@") ? displayName : instanceId}
+              </span>
+              {accounts.length > 1 &&
+                displayName &&
+                !displayName.includes("@") &&
+                displayName !== instanceId && (
+                  <span className="text-xs text-muted-foreground">{instanceId}</span>
+                )}
+              {signedIn && auth.email && (
+                <RedactedSensitiveText
+                  key={auth.email}
+                  value={auth.email}
+                  ariaLabel={gt`Toggle account email visibility`}
+                  revealTooltip={gt`Click to reveal email`}
+                  hideTooltip={gt`Click to hide email`}
+                  className="max-w-full truncate"
+                />
+              )}
+              {canManage && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  render={<Link to="/settings/providers" search={{ environmentId, instanceId }} />}
+                >
+                  {!enabled ? gt`Add provider` : signedIn ? gt`Manage providers` : gt`Sign in`}
+                </Button>
+              )}
+            </div>
+            {signedIn && usageLimits?.windows.length ? (
+              <LimitWindows compact driver={driver} windows={usageLimits.windows} now={now} />
+            ) : (
+              <span className="text-xs text-muted-foreground">
+                {!enabled ? gt`Off` : signedIn ? gt`Signed in` : gt`Not connected`}
+              </span>
+            )}
+          </div>
+        );
+      })}
+      {!accounts.length && (
+        <div>
+          <Button
+            size="sm"
+            variant="outline"
+            render={
+              <Link
+                to="/settings/providers"
+                search={{ environmentId, instanceId: ProviderInstanceId.make("antigravity") }}
+              />
+            }
+          >
+            {gt`Add provider`}
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function GoogleBalances({
   environmentId,
   colab,
@@ -302,6 +396,7 @@ export function GoogleBalances({
   }, [colabEnabled]);
   return (
     <div className="grid gap-3 px-4 py-3 text-sm">
+      <AntigravityAccounts environmentId={environmentId} />
       <div className="flex flex-wrap items-center gap-2">
         <strong>{gt`Google Colab`}</strong>
         {colab ? (

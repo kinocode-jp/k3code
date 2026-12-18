@@ -133,6 +133,7 @@ const categoryIcons = {
   notifications: BellIcon,
   chat: MessagesSquareIcon,
   ai: CpuIcon,
+  google: GaugeIcon,
   code: GitBranchIcon,
   tools: WrenchIcon,
   access: ShieldIcon,
@@ -167,6 +168,7 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
   const [activeResultIndex, setActiveResultIndex] = useState(0);
   const [scrollActiveResult, setScrollActiveResult] = useState(true);
   const searchableItems = useAvailableSettingsSearchItems();
+  const googleUsage = searchableItems.find((item) => item.id === "colab-gpu");
   const categories = [
     ...settingsCategories,
     { id: "changed" as const, title: gt`Changed settings` },
@@ -469,6 +471,7 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                 <div onKeyDown={handleSettingsSectionKeyDown} className="flex flex-col gap-2">
                   <SidebarMenu>
                     {categories.map(({ id, title }) => {
+                      if (id === "google" && !googleUsage) return null;
                       const Icon = categoryIcons[id];
                       const selected = (changed ? "changed" : category.id) === id;
                       return (
@@ -478,11 +481,19 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                             isActive={selected}
                             aria-current={selected ? "page" : undefined}
                             title={m(title)}
-                            onClick={() => browse(id)}
+                            size={id === "google" && !isNarrow ? "lg" : "default"}
+                            onClick={() =>
+                              id === "google" && googleUsage
+                                ? handleSearchResultClick(googleUsage)
+                                : browse(id)
+                            }
                           >
                             <Icon />
                             <span
-                              className={cn("truncate", !compactSearchOpen && "max-md:sr-only")}
+                              className={cn(
+                                id === "google" ? "whitespace-normal! leading-4" : "truncate",
+                                !compactSearchOpen && "max-md:sr-only",
+                              )}
                             >
                               {m(title)}
                             </span>

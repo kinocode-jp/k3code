@@ -1,6 +1,13 @@
 import { msg } from "gt-react-native";
 import type { SettingsPageTarget } from "./components/settings-page-targets";
 export const topics = {
+  suggestions: { page: "SettingsThreads", title: msg("Suggest next prompt") },
+  google: { page: "SettingsThreads", title: msg("Google One usage and credits") },
+  models: { page: "SettingsThreads", title: msg("AI models and instructions") },
+  automation: { page: "SettingsThreads", title: msg("Automation and background activity") },
+  gitAdvanced: { page: "SettingsThreads", title: msg("Git and pull request defaults") },
+  connections: { page: "SettingsThreads", title: msg("Device access and security") },
+  hostSpeech: { page: "SettingsThreads", title: msg("Speech processing on hosts") },
   themes: { page: "SettingsAppearance", title: msg("Themes") },
   text: { page: "SettingsAppearance", title: msg("Text size") },
   terminal: {

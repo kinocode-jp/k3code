@@ -455,6 +455,7 @@ type ThreadListV2ShelfHeaderProps = {
 };
 
 const TRIAGE_MENU_ACTION_IDS = new Set(["select", "settle", "snooze", "unsettle", "unsnooze"]);
+const COLLAPSED_MENU_ACTION_IDS = new Set(["snooze", "hand-off-menu"]);
 
 const SHELF_COPY = {
   working: {
@@ -629,6 +630,7 @@ const ThreadListV2ProjectFolderHeader = memo(function ThreadListV2ProjectFolderH
   readonly onNewThreadInProject?: ((project: EnvironmentProject) => void) | undefined;
 }) {
   const gt = useGT();
+  const navigation = useNavigation();
   const { scope, targetProject, onNewThreadInProject } = props;
   const project = scope.representative;
   const sidebarPane = props.pane === "sidebar";
@@ -653,6 +655,14 @@ const ThreadListV2ProjectFolderHeader = memo(function ThreadListV2ProjectFolderH
         className="min-h-10 flex-1 flex-row items-center gap-2 pr-2"
         disabled={props.disabled}
         onPress={() => props.onToggle(scope.key)}
+        onLongPress={() =>
+          openSettings(navigation, "SettingsProjectOverview", {
+            environmentId: project.environmentId,
+            projectId: project.id,
+            requestedAt: Date.now(),
+          })
+        }
+        accessibilityHint={gt`Long press for project settings`}
         style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
       >
         <ProjectFavicon
@@ -1218,6 +1228,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
   readonly canOperateThread: boolean;
   readonly triageOnly: boolean;
   readonly canShareWithGuest: boolean;
+  readonly guestShareNeedsSetting: boolean;
   readonly canMoveThreads: boolean;
   readonly reorderSupported?: boolean;
   readonly onMoveThread?: (
@@ -1410,7 +1421,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
 
   const handleDelete = useCallback(() => onDeleteThread(thread), [onDeleteThread, thread]);
   const handleRename = useCallback(() => onRenameThread(thread), [onRenameThread, thread]);
-  const { canOperateThread, triageOnly, canShareWithGuest } = props;
+  const { canOperateThread, triageOnly, canShareWithGuest, guestShareNeedsSetting } = props;
   const canContinueElsewhere = props.canMoveThreads && threadCanStartHandoff(thread.handoff);
   const canMoveWorkspace =
     useCanMoveThreadWorkspace(thread.environmentId) &&
@@ -1649,7 +1660,6 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
             {
               id: "hand-off",
               title: gt`Continue in new thread`,
-              subtitle: gt`Continues this thread with fewer tokens`,
               image: "arrow.triangle.branch",
             },
           ]
@@ -1665,7 +1675,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
             } satisfies MenuAction,
           ]
         : []),
-      ...(canShareWithGuest
+      ...(canShareWithGuest || guestShareNeedsSetting
         ? [{ id: "share-guest", title: gt`Share with guest`, image: "person.badge.plus" }]
         : []),
     ];
@@ -1676,7 +1686,26 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
     const archiveAction = localized(LEGACY_MENU_ACTIONS[0]!);
     const shared = {
       secondary: secondaryMetaItems,
-      handOff: handOffActions,
+      handOff:
+        handOffActions.length > 0
+          ? [
+              {
+                id: "hand-off-menu",
+                title: gt({
+                  context: "submenu for moving a thread to another machine or person",
+                })`Hand off`,
+                image: "arrow.up.right",
+                subactions: [
+                  ...handOffActions,
+                  {
+                    id: "hand-off-help",
+                    title: gt`About hand off`,
+                    image: "questionmark.circle",
+                  },
+                ],
+              },
+            ]
+          : [],
     };
     const trailingWithArchive = [...copyActions, ...autoSettleMenuItems, archiveAction];
     if (snoozedRow) {
@@ -1734,6 +1763,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
     autoSettleMenuItems,
     canHandOff,
     canShareWithGuest,
+    guestShareNeedsSetting,
     canContinueElsewhere,
     canMoveWorkspace,
     canTurnIntoProject,
@@ -1800,7 +1830,14 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
       if (nativeEvent.event === "copy-thread-id") {
         copyTextWithHaptic(thread.id, { target: "thread-id" });
       }
-      if (nativeEvent.event === "share-guest") {
+      if (nativeEvent.event === "share-guest" && !canShareWithGuest) {
+        Dialog.confirm({
+          title: gt`Guest sharing is off`,
+          message: gt`Turn on Guest sharing in Settings to share this thread with a guest.`,
+          confirmText: gt`Open settings`,
+          onConfirm: () => openSettingsTopic(navigation, "connections"),
+        });
+      } else if (nativeEvent.event === "share-guest") {
         navigation.navigate("ThreadGuestShare", {
           environmentId: thread.environmentId,
           threadId: thread.id,
@@ -1812,6 +1849,26 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
           threadId: thread.id,
           mode: "project",
         });
+      }
+      if (nativeEvent.event === "hand-off-help") {
+        Dialog.alert(
+          gt({ context: "submenu for moving a thread to another machine or person" })`Hand off`,
+          [
+            ...(canHandOff
+              ? [
+                  gt`Continue in new thread: Starts a new thread that gets only this thread's ID. The new agent reads just the parts it needs, so it uses fewer tokens.`,
+                ]
+              : []),
+            ...(canContinueElsewhere
+              ? [
+                  gt`Continue on another machine: Moves this thread to a linked machine. It can't move while the agent is running.`,
+                ]
+              : []),
+            ...(canShareWithGuest || guestShareNeedsSetting
+              ? [gt`Share with guest: Creates a guest link to share this thread.`]
+              : []),
+          ].join("\n\n"),
+        );
       }
       if (nativeEvent.event === "continue-elsewhere") {
         navigation.navigate("ThreadHandoff", {
@@ -1845,6 +1902,10 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
       onNewThreadOnBranch,
       onStartMultiSelect,
       handOffThread,
+      canHandOff,
+      canContinueElsewhere,
+      canShareWithGuest,
+      guestShareNeedsSetting,
       onSelectThread,
       thread,
       navigation,
@@ -2459,7 +2520,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
                 ? allActions.filter((action) => TRIAGE_MENU_ACTION_IDS.has(action.id ?? ""))
                 : allActions;
               return allowed.flatMap((action) =>
-                action.subactions?.length
+                action.subactions?.length && !COLLAPSED_MENU_ACTION_IDS.has(action.id ?? "")
                   ? action.subactions.map((child) => ({
                       ...child,
                       title: `${action.title} · ${child.title}`,

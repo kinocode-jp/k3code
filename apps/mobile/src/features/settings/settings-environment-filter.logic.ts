@@ -34,3 +34,15 @@ export function settingsTargetsForProject<T extends { readonly environmentId: En
     group?.members.some((member) => member.project.environmentId === target.environmentId),
   );
 }
+
+export function sharedHostTargets<
+  T extends {
+    readonly environmentId: EnvironmentId;
+    readonly serverConfig: { readonly settings: { readonly mobileSettingsOverride: boolean } };
+  },
+>(available: readonly T[], writable: ReadonlySet<EnvironmentId>) {
+  return available.filter(
+    (target) =>
+      writable.has(target.environmentId) && !target.serverConfig.settings.mobileSettingsOverride,
+  );
+}

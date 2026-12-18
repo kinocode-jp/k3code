@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { useNavigate } from "@tanstack/react-router";
 import { T, useGT, useMessages } from "gt-react";
 import { CopyIcon, PencilIcon, PlusIcon, Trash2Icon } from "lucide-react";
 import { useState } from "react";
@@ -41,6 +42,7 @@ const EMPTY_TEMPLATE_DRAFT: TemplateDraft = {
 export function BotsSettings() {
   const gt = useGT();
   const resolve = useMessages();
+  const navigate = useNavigate();
   const primaryEnvironmentId = useAtomValue(primaryEnvironmentIdAtom);
   const { bots, error } = useEnvironmentBots(primaryEnvironmentId);
   const actions = useBotActions(primaryEnvironmentId);
@@ -80,15 +82,20 @@ export function BotsSettings() {
           </T>
         }
         headerAction={
-          <Button
-            size="xs"
-            variant="outline"
-            disabled={!actions.canOperate}
-            onClick={openNewBotDialog}
-          >
-            <PlusIcon className="size-3.5" />
-            <T>New bot</T>
-          </Button>
+          <div className="flex items-center gap-1">
+            <Button size="xs" variant="ghost" onClick={() => void navigate({ to: "/bots" })}>
+              <T>Manage bots</T>
+            </Button>
+            <Button
+              size="xs"
+              variant="outline"
+              disabled={!actions.canOperate}
+              onClick={openNewBotDialog}
+            >
+              <PlusIcon className="size-3.5" />
+              <T>New bot</T>
+            </Button>
+          </div>
         }
       >
         {error !== null ? (
