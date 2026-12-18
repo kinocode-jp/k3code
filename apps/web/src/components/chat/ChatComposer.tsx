@@ -4780,7 +4780,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                           <span dir="auto" className="min-w-0 flex-1 truncate text-start">
                             {candidate}
                           </span>
-                          <span className="shrink-0 text-xs font-medium text-primary">{gt`Click to accept`}</span>
+                          <span className="shrink-0 text-xs font-medium text-primary">{gt`Click to insert suggestion`}</span>
                           {index === 0 ? (
                             <span className="pointer-coarse:hidden">
                               <Kbd dir="ltr" variant="outline">

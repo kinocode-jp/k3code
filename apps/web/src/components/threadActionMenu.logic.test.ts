@@ -140,6 +140,9 @@ describe("buildSidebarThreadMenuItems", () => {
       "group",
       "move-workspace",
       "continue-elsewhere",
+      "auto-settle",
+      "auto-settle:enabled",
+      "auto-settle:disabled",
       "archive",
       "delete",
     ]);

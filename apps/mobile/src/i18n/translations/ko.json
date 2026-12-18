@@ -3149,7 +3149,7 @@
   "7b6d6e95446d6425": "Per-session limit ($ USD)",
   "e5a21d3168d28c29": "Per-day limit ($ USD)",
   "2576d2f53aa6997e": "Per-month limit ($ USD)",
-  "2766377be360c044": "Could not save settings",
+  "2766377be360c044": "설정을 저장하지 못했습니다",
   "1a4a8e845b1c3a17": "Select a project with a checkout on a connected environment.",
   "fcfd9931dae568c4": "Connect an environment to change its settings.",
   "7baeba88b961ec4c": "Environment-wide setting. Select All projects to change it.",

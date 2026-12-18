@@ -15,6 +15,7 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
 import type { SelectedModelUsageSummary } from "@t3tools/shared/usageLimits";
 
+import { QuickPromptSheet } from "../settings/QuickPromptSheet";
 import { openSettingsTopic } from "../settings/settings-navigation";
 import { resolveVisibleQuickPrompts, type QuickPromptItem } from "./quickPrompts";
 
@@ -42,6 +43,7 @@ export function J3QuickPromptsBar(props: {
   const m = useMessages();
   const navigation = useNavigation();
   const [collapsed, setCollapsed] = useState(true);
+  const [editing, setEditing] = useState<QuickPromptItem | null>(null);
   const [options, setOptions] = useState(false);
   const save = useAtomCommand(saveMobilePreferences);
   const preferencesResult = useAtomValue(mobilePreferencesAtom);
@@ -240,6 +242,10 @@ export function J3QuickPromptsBar(props: {
               accessibilityLabel={preset.label}
               disabled={props.disabled}
               onPress={() => handlePress(preset)}
+              onLongPress={() => {
+                void Haptics.selectionAsync();
+                setEditing(preset);
+              }}
               className="flex-row items-center gap-1.5 rounded-full border border-border-subtle bg-card/95 px-2.5 py-1 active:opacity-75"
             >
               <SymbolView
@@ -273,6 +279,7 @@ export function J3QuickPromptsBar(props: {
       )}
       {tabs}
       {usagePill}
+      {editing && <QuickPromptSheet initial={editing} onClose={() => setEditing(null)} />}
     </View>
   );
 }

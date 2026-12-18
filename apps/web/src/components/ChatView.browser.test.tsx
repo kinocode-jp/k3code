@@ -125,6 +125,60 @@ vi.mock(import("~/rpc/requestLatencyState"), async (original) => ({
   trackRpcRequestSent: () => {},
 }));
 
+it("quick prompt context editing keeps the composer untouched until insertion", async () => {
+  using _environment = installFakeEnvironment([]);
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const draftId = DraftId.make("draft-quick-edit");
+  const threadId = ThreadId.make("thread-quick-edit");
+  useComposerDraftStore
+    .getState()
+    .setProjectDraftThreadId(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID), draftId, { threadId });
+
+  const router = getRouter(createMemoryHistory({ initialEntries: [`/draft/${draftId}`] }));
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, {
+    // AppRoot brings its own router.
+    router: false,
+  });
+  await expect.element(page.getByTestId("composer-editor")).toBeVisible();
+  await page.getByRole("button", { name: "Quick prompts", exact: true }).click();
+  const chip = page.getByRole("button", { name: "Run tests", exact: true });
+  const dialog = page.getByRole("dialog");
+  await expect.element(chip).toBeVisible();
+  const target = chip.element();
+  for (const interruption of ["wheel", "scroll", "pointercancel"]) {
+    const pointer = { bubbles: true, pointerId: 1, pointerType: "touch", isPrimary: true };
+    target.dispatchEvent(new PointerEvent("pointerdown", pointer));
+    target.dispatchEvent(new Event(interruption, { bubbles: true }));
+    target.dispatchEvent(new PointerEvent("pointerup", pointer));
+    target.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }));
+    expect(page.getByTestId("composer-editor").element().textContent).toBe("");
+    await expect.element(dialog).not.toBeInTheDocument();
+  }
+  page.getByRole("button", { name: "Summarize diff", exact: true }).element().focus();
+  await chip.click({ delay: 700 });
+  await expect.element(dialog).toBeVisible();
+  const body = dialog.getByRole("textbox").last();
+  await body.fill("Discard this");
+  await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect.element(dialog).not.toBeInTheDocument();
+  expect(page.getByTestId("composer-editor").element().textContent).toBe("");
+  await chip.click({ button: "right" });
+  await expect.element(body).not.toHaveValue("Discard this");
+  await expect.element(dialog).toBeVisible();
+  await dialog.getByRole("textbox").first().fill("Review changes");
+  await dialog.getByRole("textbox").last().fill("Check the diff");
+  await dialog.getByRole("button", { name: "Save", exact: true }).click();
+  const edited = page.getByRole("button", { name: "Review changes", exact: true });
+  await expect.element(edited).toBeVisible();
+  await expect.element(page.getByTestId("composer-editor")).not.toHaveTextContent("Check the diff");
+  await edited.click();
+  await expect.element(page.getByTestId("composer-editor")).toHaveTextContent("Check the diff");
+});
+
 it("a new draft does not load its reserved thread before the server lists it", async () => {
   using _environment = installFakeEnvironment([]);
   using fetchSpy = vi.spyOn(globalThis, "fetch");
@@ -702,7 +756,7 @@ it("/side in a thread pop-out starts nothing and keeps the draft", async () => {
   expect(readComposerDraftPrompt(threadRef)).toBe(prompt);
 });
 
-it("スマホとタブレットで入力候補をタップでき、PCではTabキーとクリックの両方で採用できる", async () => {
+it("スマホとタブレットではタップ、PCではTabキーとクリックで候補を入力できる", async () => {
   const viewport = { width: window.innerWidth, height: window.innerHeight };
   await using _viewport = {
     [Symbol.asyncDispose]: () => page.viewport(viewport.width, viewport.height),
@@ -771,11 +825,11 @@ it("スマホとタブレットで入力候補をタップでき、PCではTab�
   for (const method of ["Tab", "click"]) {
     await userEvent.click(editor);
     await userEvent.keyboard("{ControlOrMeta>}a{/ControlOrMeta}{Backspace}");
-    await expect.element(page.getByText("Click to accept")).toBeVisible();
+    await expect.element(page.getByText("Click to insert suggestion")).toBeVisible();
     if (method === "Tab") {
       await userEvent.keyboard("{Tab}");
     } else {
-      await page.getByText("Click to accept").click();
+      await page.getByText("Click to insert suggestion").click();
     }
     await expect.element(editor).toHaveTextContent("Check the touch composer tests");
   }

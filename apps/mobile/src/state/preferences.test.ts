@@ -4,6 +4,7 @@ import * as Layer from "effect/Layer";
 import { Atom, AtomRegistry } from "effect/reactivity";
 import { vi } from "vite-plus/test";
 import { ProviderInstanceId } from "@t3tools/contracts";
+import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import { RegistryContext } from "@effect/atom-react";
 import { createElement } from "react";
 import { renderToString } from "react-dom/server";
@@ -53,6 +54,49 @@ function makePreferencesState(
 }
 
 describe("mobile preferences state", () => {
+  it.effect("プロンプトの保存失敗時は仮の変更を戻し、同じ本文で再試行できる", () =>
+    Effect.gen(function* () {
+      const previous = { id: "tests", label: "テスト", prompt: "変更前", enabled: true };
+      const edited = { ...previous, prompt: "変更後" };
+      const initial = { quickPrompts: [previous] };
+      let fail = true;
+      const state = makePreferencesState({
+        load: Effect.succeed(initial),
+        savePatch: (patch) =>
+          fail
+            ? Effect.fail(
+                new MobilePreferences.MobilePreferencesSaveError({
+                  cause: new Error("書き込み失敗"),
+                }),
+              )
+            : Effect.succeed({ ...initial, ...patch }),
+      });
+      const registry = AtomRegistry.make();
+      const unmount = registry.mount(state.preferencesAtom);
+      const read = AtomRegistry.getResult(registry, state.preferencesAtom, {
+        suspendOnWaiting: true,
+      });
+      const save = Effect.promise(() =>
+        runAtomCommand(
+          registry,
+          state.savePreferences,
+          {
+            transform: () => ({ quickPrompts: [edited] }),
+          },
+          { reportFailure: false },
+        ),
+      );
+      yield* read;
+      expect((yield* save)._tag).toBe("Failure");
+      expect((yield* read).quickPrompts).toEqual([previous]);
+      fail = false;
+      expect((yield* save)._tag).toBe("Success");
+      expect((yield* read).quickPrompts).toEqual([edited]);
+      unmount();
+      registry.dispose();
+    }),
+  );
+
   it.effect("keeps both favorites when the React command sends updates before a render", () =>
     Effect.gen(function* () {
       let persisted: MobilePreferences.Preferences = { modelFavorites: [] };

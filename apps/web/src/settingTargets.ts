@@ -148,6 +148,7 @@ export function menuWithSettings(
     items: readonly ContextMenuItem<T>[],
     position?: { x: number; y: number },
     source?: ContextMenuSource,
+    threadRowsAfter?: T | null,
   ): Promise<T | null> => {
     const { settingsItem, settingsForThisPlatform } =
       await import("./components/settings/settingsSearch");
@@ -157,17 +158,22 @@ export function menuWithSettings(
       label: m(item.title),
       icon: "settings",
     }));
+    const insertAt =
+      threadRowsAfter === undefined
+        ? items.length
+        : items.findIndex((item) => item.id === threadRowsAfter) + 1;
     const entries: readonly ContextMenuItem[] =
       items.length && choices.length
         ? [
-            ...items,
+            ...items.slice(0, insertAt),
             {
               id: "settings-menu",
-              label: m(msg("Settings")),
-              separatorBefore: true,
+              label: threadRowsAfter === undefined ? m(msg("Settings")) : m(msg("Thread rows")),
+              separatorBefore: insertAt === items.length,
               icon: "settings",
               children: choices,
             },
+            ...items.slice(insertAt),
           ]
         : [...items, ...choices];
     if (!entries.length) return null;
@@ -207,14 +213,19 @@ export function listenForSettingTargets(view: Window) {
     if (press) view.clearTimeout(press.timer);
     press = undefined;
   };
+  const interrupt = () => {
+    if (press?.target.dataset.settingMenu === "hold") held = press.target;
+    cancel();
+  };
   doc.addEventListener(
     "pointerdown",
     (event) => {
       cancel();
       held = undefined;
-      if (event.pointerType === "mouse" || event.button !== 0 || !event.isPrimary) return;
+      if (event.button !== 0 || !event.isPrimary) return;
       const target = findTarget(event);
       if (!target) return;
+      if (event.pointerType === "mouse" && target.dataset.settingMenu !== "hold") return;
       const x = event.clientX,
         y = event.clientY;
       const timer = view.setTimeout(() => {
@@ -243,13 +254,29 @@ export function listenForSettingTargets(view: Window) {
         event.pointerId === press.pointer &&
         Math.hypot(event.clientX - press.x, event.clientY - press.y) > 9
       )
-        cancel();
+        interrupt();
     },
     options,
   );
-  for (const type of ["pointercancel", "pointerup", "scroll"] as const)
-    doc.addEventListener(type, cancel, options);
-  view.addEventListener("blur", cancel, options);
+  doc.addEventListener("pointerup", cancel, options);
+  for (const type of ["pointercancel", "scroll", "wheel"] as const)
+    doc.addEventListener(type, interrupt, options);
+  // フォーカスが別のボタンから移る際、前のボタンの blur で新しい長押しを止めない。
+  view.addEventListener("blur", interrupt, { signal: controller.signal });
+  doc.addEventListener(
+    "pointerout",
+    (event) => {
+      if (
+        press?.pointer === event.pointerId &&
+        press.target.dataset.settingMenu === "hold" &&
+        (!(event.relatedTarget instanceof realm.Node) ||
+          !press.target.contains(event.relatedTarget))
+      ) {
+        interrupt();
+      }
+    },
+    options,
+  );
   doc.addEventListener(
     "click",
     (event) => {

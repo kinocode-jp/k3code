@@ -6,6 +6,8 @@ export interface ThreadSelectionState {
 }
 
 interface ThreadSelectionStore extends ThreadSelectionState {
+  selectionMode: boolean;
+  startSelection: (threadKey: string) => void;
   /** The open thread looks selected, so a new selection starts from it. */
   toggleThread: (threadKey: string, openThreadKey?: string | null) => void;
   /** Requires ordered scoped thread keys from the same project. */
@@ -32,6 +34,13 @@ export function getThreadKeysToDeselectAfterDelete(
 export const useThreadSelectionStore = create<ThreadSelectionStore>((set, get) => ({
   selectedThreadKeys: EMPTY_SET,
   anchorThreadKey: null,
+  selectionMode: false,
+  startSelection: (threadKey) =>
+    set((state) => ({
+      selectionMode: true,
+      selectedThreadKeys: new Set(state.selectedThreadKeys).add(threadKey),
+      anchorThreadKey: threadKey,
+    })),
 
   toggleThread: (threadKey, openThreadKey = null) => {
     set((state) => {
@@ -47,6 +56,7 @@ export const useThreadSelectionStore = create<ThreadSelectionStore>((set, get) =
       const keptAnchor = state.anchorThreadKey === threadKey ? null : state.anchorThreadKey;
       return {
         selectedThreadKeys: next,
+        selectionMode: state.selectionMode && next.size > 0,
         anchorThreadKey: next.has(threadKey) ? threadKey : keptAnchor,
       };
     });
@@ -85,7 +95,7 @@ export const useThreadSelectionStore = create<ThreadSelectionStore>((set, get) =
   clearSelection: () => {
     const state = get();
     if (state.selectedThreadKeys.size === 0 && state.anchorThreadKey === null) return;
-    set({ selectedThreadKeys: EMPTY_SET, anchorThreadKey: null });
+    set({ selectedThreadKeys: EMPTY_SET, anchorThreadKey: null, selectionMode: false });
   },
 
   removeFromSelection: (threadKeys) => {
@@ -105,7 +115,11 @@ export const useThreadSelectionStore = create<ThreadSelectionStore>((set, get) =
         state.anchorThreadKey !== null && toRemove.has(state.anchorThreadKey)
           ? null
           : state.anchorThreadKey;
-      return { selectedThreadKeys: next, anchorThreadKey: newAnchor };
+      return {
+        selectedThreadKeys: next,
+        anchorThreadKey: newAnchor,
+        selectionMode: state.selectionMode && next.size > 0,
+      };
     });
   },
 

@@ -2,7 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { AsyncResult } from "effect/reactivity";
 import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
-import { Pressable, TextInput as RNTextInput, View } from "react-native";
+import { Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
@@ -11,34 +11,22 @@ import { Button } from "../../components/ui/Button";
 import { Menu } from "../../components/ui/Menu";
 import * as Dialog from "../../components/ui/Dialog";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
-import { Sheet } from "../../components/ui/Sheet";
-import { SheetScrollView } from "../../components/ui/SheetScrollView";
 import { ThemedSwitch } from "../../components/ui/ThemedSwitch";
 import { cn } from "../../lib/cn";
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
 import { useAtomCommand } from "../../state/use-atom-command";
 import {
   DEFAULT_QUICK_PROMPT_ICON,
-  QUICK_PROMPT_ICONS,
   deleteQuickPrompt,
   resolveQuickPrompts,
   setQuickPromptEnabled,
   toStoredQuickPrompts,
-  upsertQuickPrompt,
-  type QuickPromptIcon,
   type QuickPromptItem,
 } from "../j3/quickPrompts";
+import { QuickPromptSheet, type QuickPromptDraft } from "./QuickPromptSheet";
 import { SettingsScreen } from "./components/SettingsScreen";
 import { SettingsSection } from "./components/SettingsSection";
 import { SettingsSwitchRow } from "./components/SettingsSwitchRow";
-
-interface QuickPromptDraft {
-  readonly id?: string;
-  readonly isBuiltin: boolean;
-  readonly label: string;
-  readonly prompt: string;
-  readonly icon: QuickPromptIcon;
-}
 
 export function SettingsQuickPromptsRouteScreen() {
   const gt = useGT();
@@ -80,20 +68,6 @@ export function SettingsQuickPromptsRouteScreen() {
     });
   };
 
-  const handleSaveDraft = () => {
-    if (!draft) return;
-    if (!draft.label.trim() || !draft.prompt.trim()) return;
-    savePromptItems(
-      upsertQuickPrompt(prompts, {
-        ...(draft.id ? { id: draft.id } : {}),
-        label: draft.label,
-        prompt: draft.prompt,
-        icon: draft.icon,
-      }),
-    );
-    setDraft(null);
-  };
-
   const confirmDelete = (targetId: string, label: string) => {
     Dialog.confirm({
       title: gt`Delete quick prompt?`,
@@ -107,10 +81,6 @@ export function SettingsQuickPromptsRouteScreen() {
     });
   };
 
-  const handleDeleteDraft = () => {
-    if (draft?.id) confirmDelete(draft.id, draft.label);
-  };
-
   const handleRestoreDefaults = () => {
     Dialog.confirm({
       title: gt`Restore default quick prompts?`,
@@ -122,9 +92,6 @@ export function SettingsQuickPromptsRouteScreen() {
       },
     });
   };
-
-  const canSaveDraft =
-    draft !== null && draft.label.trim().length > 0 && draft.prompt.trim().length > 0;
 
   return (
     <SettingsScreen title={gt`Quick prompts`}>
@@ -271,91 +238,7 @@ export function SettingsQuickPromptsRouteScreen() {
       </ScrollView>
 
       {draft ? (
-        <Sheet
-          title={draft.id ? gt`Edit quick prompt` : gt`New quick prompt`}
-          onClose={() => setDraft(null)}
-        >
-          <SheetScrollView
-            keyboardShouldPersistTaps="handled"
-            contentContainerClassName="gap-4 px-5 pt-4"
-          >
-            <SettingsSection title={gt`Details`}>
-              <View className="gap-2 px-4 py-3">
-                <Text className="text-sm text-foreground-muted">{gt`Label`}</Text>
-                <RNTextInput
-                  accessibilityLabel={gt`Label`}
-                  value={draft.label}
-                  onChangeText={(label) => setDraft({ ...draft, label })}
-                  placeholder={gt`e.g. Run lint`}
-                  placeholderTextColorClassName="accent-foreground-muted"
-                  className="min-h-8 font-sans text-base text-foreground"
-                />
-              </View>
-              <View className="gap-2 border-t border-border-subtle px-4 py-3">
-                <Text className="text-sm text-foreground-muted">{gt`Prompt text`}</Text>
-                <RNTextInput
-                  accessibilityLabel={gt`Prompt text`}
-                  value={draft.prompt}
-                  onChangeText={(prompt) => setDraft({ ...draft, prompt })}
-                  placeholder={gt`Prompt text inserted into the composer`}
-                  placeholderTextColorClassName="accent-foreground-muted"
-                  multiline
-                  textAlignVertical="top"
-                  className="min-h-24 font-sans text-base text-foreground"
-                />
-              </View>
-            </SettingsSection>
-
-            <SettingsSection title={gt`Icon`}>
-              <View className="flex-row flex-wrap gap-2 px-4 py-3">
-                {QUICK_PROMPT_ICONS.map((icon) => {
-                  const selected = draft.icon === icon;
-                  return (
-                    <Pressable
-                      key={icon}
-                      accessibilityRole="button"
-                      accessibilityLabel={icon}
-                      accessibilityState={{ selected }}
-                      onPress={() => setDraft({ ...draft, icon })}
-                      className={cn(
-                        "size-10 items-center justify-center rounded-xl border",
-                        selected
-                          ? "border-primary bg-primary/15"
-                          : "border-border-subtle bg-subtle active:opacity-75",
-                      )}
-                    >
-                      <SymbolView
-                        name={icon}
-                        size={18}
-                        tintColorClassName={selected ? "accent-primary" : "accent-foreground-muted"}
-                        type="monochrome"
-                      />
-                    </Pressable>
-                  );
-                })}
-              </View>
-            </SettingsSection>
-
-            <View className="gap-2.5 pt-1">
-              <Button
-                label={gt`Save`}
-                tone="primary"
-                fullWidth
-                disabled={!canSaveDraft}
-                onPress={handleSaveDraft}
-              />
-              {draft.id ? (
-                <Button
-                  label={gt`Delete`}
-                  icon="trash"
-                  tone="danger"
-                  fullWidth
-                  onPress={handleDeleteDraft}
-                />
-              ) : null}
-            </View>
-          </SheetScrollView>
-        </Sheet>
+        <QuickPromptSheet initial={draft} onClose={() => setDraft(null)} onDelete={confirmDelete} />
       ) : null}
     </SettingsScreen>
   );

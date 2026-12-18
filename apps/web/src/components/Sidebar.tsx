@@ -169,6 +169,7 @@ import {
   useProjects,
   useServerConfigs,
   useQuietThreadShells,
+  readEnvironmentSupportsAutoSettleOptOut,
   readEnvironmentSupportsCompactHandoff,
   readEnvironmentThreadGroupsEnabled,
 } from "../state/entities";
@@ -1048,6 +1049,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     unsnoozeThread,
     pinThread,
     unpinThread,
+    setThreadAutoSettle,
     confirmAndUnpinThread,
     requestThreadGroupUnpinConfirmation,
     turnThreadIntoProject,
@@ -1871,6 +1873,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     if (event.shiftKey) {
       event.preventDefault();
       rangeSelectTo(threadKey, orderedThreadKeysRef.current, openThreadKey);
+      return;
+    }
+    if (useThreadSelectionStore.getState().selectionMode) {
+      event.preventDefault();
+      toggleThreadSelection(threadKey);
       return;
     }
     // macOS keeps counting quick clicks across rows, so only the open row's trailing click is a double-click.
@@ -3055,40 +3062,18 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             ? selectedThreads[0]?.environmentId
             : null,
         )(
-          // Same groups as the single-thread menu: status, edit and organize, remove.
           joinMenuGroups([
             [
-              ...(unpinMenuItem
-                ? [{ ...unpinMenuItem, disabled: !canOperateThreads(pinnedSelectedThreads) }]
-                : []),
-              ...(canSnoozeSelection
-                ? [
-                    {
-                      id: "snooze",
-                      label: gt`Snooze (${{ count }})`,
-                      disabled: !canOperateThreads(selectedThreads, true),
-                      children: [
-                        ...snoozePresets.map((preset) => ({
-                          id: `snooze:${preset.id}`,
-                          label: preset.label,
-                          detail: preset.whenLabel,
-                          disabled: !canOperateThreads(selectedThreads, true),
-                        })),
-                        {
-                          id: "snooze:custom",
-                          label: gt`Custom…`,
-                          separatorBefore: snoozePresets.length > 0,
-                          disabled: !canOperateThreads(selectedThreads, true),
-                        },
-                      ],
-                    },
-                  ]
-                : []),
               {
                 id: "settle",
                 label: gt`Settle (${{ count: settlingThreads.length }})`,
                 disabled: settlingThreads.length === 0 || !canOperateThreads(settlingThreads, true),
               },
+              ...(unpinMenuItem
+                ? [{ ...unpinMenuItem, disabled: !canOperateThreads(pinnedSelectedThreads) }]
+                : []),
+            ],
+            [
               ...(markUnreadThreads.length > 0
                 ? [
                     {
@@ -3097,8 +3082,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                     },
                   ]
                 : []),
-            ],
-            [
               ...(titleRegenerationMenuItem
                 ? [
                     {
@@ -3117,6 +3100,29 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   })
                 : []),
             ],
+            canSnoozeSelection
+              ? [
+                  {
+                    id: "snooze",
+                    label: gt`Snooze (${{ count }})`,
+                    disabled: !canOperateThreads(selectedThreads, true),
+                    children: [
+                      ...snoozePresets.map((preset) => ({
+                        id: `snooze:${preset.id}`,
+                        label: preset.label,
+                        detail: preset.whenLabel,
+                        disabled: !canOperateThreads(selectedThreads, true),
+                      })),
+                      {
+                        id: "snooze:custom",
+                        label: gt`Custom…`,
+                        separatorBefore: snoozePresets.length > 0,
+                        disabled: !canOperateThreads(selectedThreads, true),
+                      },
+                    ],
+                  },
+                ]
+              : [],
             [
               {
                 id: "delete",
@@ -3128,6 +3134,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           ]),
           position,
           source,
+          unpinMenuItem ? "unpin" : "settle",
         ),
       );
       if (clicked._tag === "Failure" || clicked.value === null) return;
@@ -3579,60 +3586,63 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         const wasPoppedOut = isThreadPoppedOut(threadRef);
         const clicked = await settlePromise(() =>
           menuWithSettings(api.contextMenu, threadSettings, thread.environmentId)(
-            [
-              ...buildSidebarThreadMenuItems({
-                canOperate: readEnvironmentScope(
-                  threadRef.environmentId,
-                  AuthOrchestrationOperateScope,
-                ),
-                canTriage: threadTriagePermitted(threadRef.environmentId),
-                canOpenInSplit: !isMobile,
-                ...(readEnvironmentThreadGroupsEnabled(thread.environmentId)
-                  ? { grouped: !!thread.group }
-                  : {}),
-                branch: thread.branch ?? null,
-                isPinned,
-                isSettled,
-                isSnoozed,
-                canSnoozeNow: canSnooze(thread, { now: new Date().toISOString() }),
-                isRegeneratingTitle,
-                isRunning: !threadRuntimeCanArchive(thread.runtime),
-                hasCompletedRun: canMarkLatestRunUnread(thread.latestRun),
-                canShareWithGuest: appAtomRegistry.get(
-                  canShareWithGuestAtom(threadRef.environmentId),
-                ),
-                canMoveWorkspace: canMoveThreadWorkspace(thread),
-                canContinueElsewhere:
-                  threadCanStartHandoff(thread.handoff) &&
-                  readCanMoveThreads(threadRef.environmentId),
-                canTurnIntoProject: canTurnThreadIntoProject(threadRef),
-                canHandOff: readEnvironmentSupportsCompactHandoff(threadRef.environmentId),
-                canRename: !fromSearch,
-                // With Labs off, an open window still offers its way back.
-                canPopout: threadPopoutsSupported && (threadPopoutWindowsEnabled || wasPoppedOut),
-                isPoppedOut: wasPoppedOut,
-                ...(threadKey === routeThreadKey
-                  ? { shortcutLabel: (command) => shortcutLabelForCommand(keybindings, command) }
-                  : {}),
-                supports: {
-                  settlement: configLoaded,
-                  snooze: configLoaded,
-                  pinning: configLoaded,
-                  titleRegeneration: configLoaded,
-                },
-                snoozePresets,
-                confirmsDelete: confirmThreadDelete,
-              }),
-              // 区分をオフにすると見出しが消えるので、いつもある行にも戻す入口を置く。
-              ...(!workingShelfSetting && projectFolders === null
-                ? [{ id: "show-working-section" as const, label: gt`Show Working section` }]
-                : []),
-            ],
+            buildSidebarThreadMenuItems({
+              canOperate: readEnvironmentScope(
+                threadRef.environmentId,
+                AuthOrchestrationOperateScope,
+              ),
+              canTriage: threadTriagePermitted(threadRef.environmentId),
+              canOpenInSplit: !isMobile,
+              ...(readEnvironmentThreadGroupsEnabled(thread.environmentId)
+                ? { grouped: !!thread.group }
+                : {}),
+              branch: thread.branch ?? null,
+              isPinned,
+              isSettled,
+              isSnoozed,
+              canSnoozeNow: canSnooze(thread, { now: new Date().toISOString() }),
+              isRegeneratingTitle,
+              isRunning: !threadRuntimeCanArchive(thread.runtime),
+              hasCompletedRun: canMarkLatestRunUnread(thread.latestRun),
+              canShareWithGuest: appAtomRegistry.get(
+                canShareWithGuestAtom(threadRef.environmentId),
+              ),
+              canMoveWorkspace: canMoveThreadWorkspace(thread),
+              canContinueElsewhere:
+                threadCanStartHandoff(thread.handoff) &&
+                readCanMoveThreads(threadRef.environmentId),
+              canTurnIntoProject: canTurnThreadIntoProject(threadRef),
+              canHandOff: readEnvironmentSupportsCompactHandoff(threadRef.environmentId),
+              canRename: !fromSearch,
+              autoSettleEnabled: thread.autoSettleDisabledAt == null,
+              canSelect: !fromSearch,
+              showWorkingSection: !workingShelfSetting && projectFolders === null,
+              // With Labs off, an open window still offers its way back.
+              canPopout: threadPopoutsSupported && (threadPopoutWindowsEnabled || wasPoppedOut),
+              isPoppedOut: wasPoppedOut,
+              ...(threadKey === routeThreadKey
+                ? { shortcutLabel: (command) => shortcutLabelForCommand(keybindings, command) }
+                : {}),
+              supports: {
+                autoSettleOptOut: readEnvironmentSupportsAutoSettleOptOut(threadRef.environmentId),
+                settlement: configLoaded,
+                snooze: configLoaded,
+                pinning: configLoaded,
+                titleRegeneration: configLoaded,
+              },
+              snoozePresets,
+              confirmsDelete: confirmThreadDelete,
+            }),
             position,
             source,
+            configLoaded ? (isPinned ? "unpin" : "pin") : null,
           ),
         );
         if (clicked._tag === "Failure" || clicked.value === null) return;
+        if (clicked.value === "select") {
+          useThreadSelectionStore.getState().startSelection(threadKey);
+          return;
+        }
         if (clicked.value === "show-working-section") {
           void updateClientSettings({ sidebarWorkingShelfEnabled: true });
           return;
@@ -3725,6 +3735,25 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           case "unsettle":
             attemptUnsettle(threadRef);
             return;
+          case "auto-settle:enabled":
+          case "auto-settle:disabled": {
+            const result = await setThreadAutoSettle(
+              threadRef,
+              clicked.value === "auto-settle:enabled",
+            );
+            if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+              toastManager.add(
+                stackedThreadToast({
+                  type: "error",
+                  title: gt`Failed to update auto-settle`,
+                  description:
+                    thrownErrorMessage(squashAtomCommandFailure(result), m) ??
+                    gt`An error occurred.`,
+                }),
+              );
+            }
+            return;
+          }
           case "unsnooze":
             attemptUnsnooze(threadRef);
             return;

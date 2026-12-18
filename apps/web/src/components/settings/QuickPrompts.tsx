@@ -1,5 +1,5 @@
 import { useNavigate } from "@tanstack/react-router";
-import { useRef, useState } from "react";
+import { useState } from "react";
 import {
   PencilIcon,
   PlusIcon,
@@ -13,6 +13,8 @@ import { msg, T, useGT, useMessages, type Msg } from "gt-react";
 
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 import type { MessageResolver } from "../../i18n/messages";
+import { openContextMenuFromKeyboard } from "../../contextMenuSource";
+import { Dialog, DialogPopup, DialogTitle, DialogHeader, DialogPanel } from "../ui/dialog";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Label } from "../ui/label";
@@ -136,11 +138,7 @@ interface QuickPromptDraft {
 
 const EMPTY_DRAFT: QuickPromptDraft = { id: null, label: "", prompt: "" };
 
-export function QuickPromptsSettingsPage() {
-  const gt = useGT();
-  const setting = useSearchableSetting();
-  const [enabled, setEnabled] = useQuickPromptsEnabled();
-  const { items, updateItems, resetToDefaults, isCustomized } = useQuickPromptEntries();
+function useQuickPromptDraft(updateItems: ReturnType<typeof useQuickPromptEntries>["updateItems"]) {
   const [draft, setDraft] = useState<QuickPromptDraft | null>(null);
 
   const saveDraft = () => {
@@ -164,6 +162,69 @@ export function QuickPromptsSettingsPage() {
     });
     setDraft(null);
   };
+
+  return { draft, setDraft, saveDraft };
+}
+
+function QuickPromptFields({
+  draft,
+  setDraft,
+  saveDraft,
+  rows,
+}: {
+  draft: QuickPromptDraft;
+  setDraft: (draft: QuickPromptDraft | null) => void;
+  saveDraft: () => void;
+  rows: number;
+}) {
+  const gt = useGT();
+  return (
+    <>
+      <div className="space-y-1">
+        <Label htmlFor="quick-prompt-label">
+          <T>Label</T>
+        </Label>
+        <Input
+          id="quick-prompt-label"
+          value={draft.label}
+          placeholder={gt`e.g. Run tests`}
+          onChange={(event) => setDraft({ ...draft, label: event.currentTarget.value })}
+        />
+      </div>
+      <div className="space-y-1">
+        <Label htmlFor="quick-prompt-body">
+          <T>Prompt text</T>
+        </Label>
+        <Textarea
+          id="quick-prompt-body"
+          rows={rows}
+          value={draft.prompt}
+          placeholder={gt`Enter the prompt inserted into the composer`}
+          onChange={(event) => setDraft({ ...draft, prompt: event.currentTarget.value })}
+        />
+      </div>
+      <div className="flex items-center gap-2">
+        <Button
+          size="xs"
+          disabled={!draft.label.trim() || !draft.prompt.trim()}
+          onClick={saveDraft}
+        >
+          <T>Save</T>
+        </Button>
+        <Button size="xs" variant="ghost" onClick={() => setDraft(null)}>
+          <T>Cancel</T>
+        </Button>
+      </div>
+    </>
+  );
+}
+
+export function QuickPromptsSettingsPage() {
+  const gt = useGT();
+  const setting = useSearchableSetting();
+  const [enabled, setEnabled] = useQuickPromptsEnabled();
+  const { items, updateItems, resetToDefaults, isCustomized } = useQuickPromptEntries();
+  const { draft, setDraft, saveDraft } = useQuickPromptDraft(updateItems);
 
   return (
     <SettingsPageContainer>
@@ -237,49 +298,7 @@ export function QuickPromptsSettingsPage() {
         {draft !== null ? (
           <div className="px-3 py-3 sm:px-4">
             <div className="space-y-3 rounded-lg border border-border bg-muted/20 p-3">
-              <div className="space-y-1">
-                <Label htmlFor="quick-prompt-label">
-                  <T>Label</T>
-                </Label>
-                <Input
-                  id="quick-prompt-label"
-                  value={draft.label}
-                  placeholder={gt`e.g. Run tests`}
-                  onChange={(event) =>
-                    setDraft((current) =>
-                      current ? { ...current, label: event.currentTarget.value } : null,
-                    )
-                  }
-                />
-              </div>
-              <div className="space-y-1">
-                <Label htmlFor="quick-prompt-body">
-                  <T>Prompt text</T>
-                </Label>
-                <Textarea
-                  id="quick-prompt-body"
-                  rows={3}
-                  value={draft.prompt}
-                  placeholder={gt`Enter the prompt inserted into the composer`}
-                  onChange={(event) =>
-                    setDraft((current) =>
-                      current ? { ...current, prompt: event.currentTarget.value } : null,
-                    )
-                  }
-                />
-              </div>
-              <div className="flex items-center gap-2">
-                <Button
-                  size="xs"
-                  disabled={!draft.label.trim() || !draft.prompt.trim()}
-                  onClick={saveDraft}
-                >
-                  <T>Save</T>
-                </Button>
-                <Button size="xs" variant="ghost" onClick={() => setDraft(null)}>
-                  <T>Cancel</T>
-                </Button>
-              </div>
+              <QuickPromptFields draft={draft} setDraft={setDraft} saveDraft={saveDraft} rows={3} />
             </div>
           </div>
         ) : (
@@ -302,15 +321,10 @@ export function QuickPromptsSettingsPage() {
 }
 
 export function QuickPromptChips({ onInsert }: { readonly onInsert: (text: string) => void }) {
-  const { items } = useQuickPromptEntries();
+  const { items, updateItems } = useQuickPromptEntries();
+  const { draft, setDraft, saveDraft } = useQuickPromptDraft(updateItems);
   const [enabled, setEnabled] = useQuickPromptsEnabled();
   const [options, setOptions] = useState(false);
-  const timer = useRef<number | undefined>(undefined);
-  const held = useRef(false);
-  const cancel = () => {
-    window.clearTimeout(timer.current);
-    timer.current = undefined;
-  };
   const gt = useGT();
   const navigate = useNavigate();
   const [collapsed, setCollapsed] = useLocalStorage(
@@ -328,25 +342,12 @@ export function QuickPromptChips({ onInsert }: { readonly onInsert: (text: strin
         title={gt`Quick prompts`}
         aria-label={gt`Quick prompts`}
         aria-expanded={!collapsed}
-        onPointerDown={(event) => {
-          if (event.button !== 0) return;
-          held.current = false;
-          cancel();
-          timer.current = window.setTimeout(() => {
-            held.current = true;
-            setOptions(true);
-          }, 500);
-        }}
-        onPointerUp={cancel}
-        onPointerCancel={cancel}
-        onPointerLeave={cancel}
+        data-setting-menu="hold"
         onContextMenu={(event) => {
           event.preventDefault();
-          cancel();
           setOptions(true);
         }}
-        onClick={(event) => {
-          if (held.current && event.detail !== 0) return;
+        onClick={() => {
           if (options) setOptions(false);
           else setCollapsed(!collapsed);
         }}
@@ -386,6 +387,14 @@ export function QuickPromptChips({ onInsert }: { readonly onInsert: (text: strin
                 variant="outline"
                 size="sm"
                 title={item.prompt}
+                data-setting-menu="hold"
+                aria-haspopup="dialog"
+                onKeyDown={openContextMenuFromKeyboard}
+                onContextMenu={(event) => {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  setDraft(item);
+                }}
                 onClick={() => onInsert(item.prompt)}
               >
                 <span className="max-w-52 truncate">{item.label}</span>
@@ -393,6 +402,25 @@ export function QuickPromptChips({ onInsert }: { readonly onInsert: (text: strin
             ))}
           </div>
         )
+      )}
+      {draft && (
+        <Dialog
+          open
+          onOpenChange={(open) => {
+            if (!open) setDraft(null);
+          }}
+        >
+          <DialogPopup className="sm:max-w-lg" onContextMenu={(event) => event.stopPropagation()}>
+            <DialogHeader>
+              <DialogTitle>
+                <span className="block truncate pe-8">{gt`Edit ${{ label: items.find((item) => item.id === draft.id)?.label ?? draft.label }}`}</span>
+              </DialogTitle>
+            </DialogHeader>
+            <DialogPanel>
+              <QuickPromptFields draft={draft} setDraft={setDraft} saveDraft={saveDraft} rows={6} />
+            </DialogPanel>
+          </DialogPopup>
+        </Dialog>
       )}
     </div>
   );
