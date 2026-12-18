@@ -213,4 +213,20 @@ describe("status", () => {
       });
       expect(svgRes.csp).toBe("default-src 'none'; sandbox");
     }));
+  it("lets browsers call the public and account endpoints (CORS)", () =>
+    withRelay({}, async (relay) => {
+      const known = await relay.http("GET", "/.well-known/k3-relay");
+      expect(known.headers.get("access-control-allow-origin")).toBe("*");
+
+      const preflight = await relay.http("OPTIONS", "/v1/account/token", undefined, {
+        "Access-Control-Request-Method": "POST",
+        "Access-Control-Request-Headers": "content-type",
+      });
+      expect(preflight.status).toBe(204);
+      expect(preflight.headers.get("access-control-allow-origin")).toBe("*");
+      expect(preflight.headers.get("access-control-allow-headers")).toBe("content-type");
+
+      const hook = await relay.http("OPTIONS", "/h/key/id/token");
+      expect(hook.headers.get("access-control-allow-origin")).toBeNull();
+    }));
 });

@@ -296,6 +296,29 @@ function sendJson(res: NodeHttp.ServerResponse, status: number, body: string): v
   res.end(body);
 }
 
+/**
+ * ブラウザ（K3 Code のデスクトップ画面、Web、モバイルの WebView）が relay のアカウント API を
+ * 直接呼ぶため、CORS を許可する。認証は Cookie ではなく署名付きの本文・ヘッダーで行うので、
+ * 資格情報つきの要求は許可せず、オリジンは固定しない（デスクトップは k3code://app から呼ぶ）。
+ */
+function applyCors(req: NodeHttp.IncomingMessage, res: NodeHttp.ServerResponse): void {
+  const requested = req.headers["access-control-request-headers"];
+  res.setHeader("Access-Control-Allow-Origin", "*");
+  res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+  res.setHeader(
+    "Access-Control-Allow-Headers",
+    typeof requested === "string" && requested.length > 0 && requested.length <= 512
+      ? requested
+      : "Content-Type, Authorization",
+  );
+  res.setHeader("Access-Control-Max-Age", "600");
+  res.setHeader("Vary", "Access-Control-Request-Headers");
+}
+
+function isCorsPath(path: string): boolean {
+  return path === "/health" || path === "/.well-known/k3-relay" || path.startsWith("/v1/");
+}
+
 function sendIcon(
   res: NodeHttp.ServerResponse,
   contentType: string,
@@ -822,6 +845,15 @@ class RelayServer implements Relay {
   async #route(req: NodeHttp.IncomingMessage, res: NodeHttp.ServerResponse): Promise<void> {
     const path = (req.url ?? "/").split("?")[0] ?? "/";
     const method = req.method ?? "GET";
+
+    if (isCorsPath(path)) {
+      applyCors(req, res);
+      if (method === "OPTIONS") {
+        res.writeHead(204, { "Cache-Control": "no-store", "Content-Length": "0" });
+        res.end();
+        return;
+      }
+    }
 
     if (method === "GET" && path === "/health") {
       if (!this.store.ping()) throw new HttpError(503, JSON.stringify({ ok: false }));
