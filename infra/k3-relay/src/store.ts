@@ -68,6 +68,48 @@ CREATE TABLE IF NOT EXISTS account_hosts (
   added_day INTEGER NOT NULL,
   PRIMARY KEY (owner_id, host_id)
 ) STRICT;
+CREATE TABLE IF NOT EXISTS account_devices (
+  owner_id TEXT NOT NULL,
+  alias TEXT NOT NULL,
+  desktop_host TEXT,
+  installation TEXT,
+  valid_until INTEGER NOT NULL,
+  retired INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (owner_id, alias)
+) STRICT;
+CREATE TABLE IF NOT EXISTS account_candidates (
+  owner_id TEXT NOT NULL,
+  alias TEXT NOT NULL,
+  host_id TEXT NOT NULL,
+  device_id TEXT NOT NULL,
+  expires_at INTEGER NOT NULL,
+  PRIMARY KEY (owner_id, alias, host_id)
+) STRICT;
+CREATE INDEX IF NOT EXISTS candidate_grant ON account_candidates(host_id,device_id);
+CREATE TRIGGER IF NOT EXISTS candidate_retired AFTER UPDATE OF retired ON account_devices WHEN NEW.retired=1 BEGIN
+  DELETE FROM account_candidates WHERE owner_id=NEW.owner_id AND alias=NEW.alias;
+END;
+CREATE TRIGGER IF NOT EXISTS candidate_removed AFTER DELETE ON account_devices BEGIN
+  DELETE FROM account_candidates WHERE owner_id=OLD.owner_id AND alias=OLD.alias;
+END;
+CREATE TRIGGER IF NOT EXISTS candidate_host_removed AFTER DELETE ON account_hosts BEGIN
+  DELETE FROM account_candidates WHERE owner_id=OLD.owner_id AND host_id=OLD.host_id;
+END;
+CREATE TABLE IF NOT EXISTS account_pairings (
+  owner_id TEXT NOT NULL,
+  alias TEXT NOT NULL,
+  host_id TEXT NOT NULL,
+  device_id TEXT NOT NULL,
+  PRIMARY KEY (owner_id, alias, host_id)
+) STRICT;
+CREATE TRIGGER IF NOT EXISTS account_device_removed AFTER DELETE ON account_devices BEGIN
+  DELETE FROM account_pairings WHERE owner_id=OLD.owner_id AND alias=OLD.alias;
+END;
+CREATE TRIGGER IF NOT EXISTS account_host_removed AFTER DELETE ON account_hosts BEGIN
+  DELETE FROM account_pairings WHERE owner_id=OLD.owner_id AND host_id=OLD.host_id;
+  DELETE FROM account_pairings WHERE owner_id=OLD.owner_id AND alias IN (SELECT alias FROM account_devices WHERE owner_id=OLD.owner_id AND desktop_host=OLD.host_id);
+  UPDATE account_devices SET retired=1,desktop_host=NULL WHERE owner_id=OLD.owner_id AND desktop_host=OLD.host_id;
+END;
 CREATE TABLE IF NOT EXISTS push_targets (
   host_id TEXT NOT NULL,
   device_id TEXT NOT NULL,
@@ -157,6 +199,13 @@ export class RelayStore {
     }
     this.#db.exec("PRAGMA busy_timeout = 2000");
     this.#db.exec(SCHEMA_SQL);
+    if (
+      !this.#db
+        .prepare("PRAGMA table_info(account_devices)")
+        .all()
+        .some((row) => row.name === "installation")
+    )
+      this.#db.exec("ALTER TABLE account_devices ADD COLUMN installation TEXT");
   }
 
   #stmt(sql: string): NodeSqlite.StatementSync {
@@ -363,6 +412,7 @@ export class RelayStore {
     let existed = false;
     this.transaction(() => {
       this.#stmt("DELETE FROM host_requests WHERE owner_id = ?").run(accountId);
+      this.#stmt("DELETE FROM account_devices WHERE owner_id = ?").run(accountId);
       this.#stmt("DELETE FROM account_hosts WHERE owner_id = ?").run(accountId);
       this.#stmt("DELETE FROM identities WHERE owner_id = ?").run(accountId);
       existed =
@@ -510,6 +560,99 @@ export class RelayStore {
        WHERE request_id = ? AND status IN ('pending', 'approved') AND expires_at > ?`,
     ).run(now, requestId, now);
     return this.getHostRequest(requestId);
+  }
+
+  rememberDevice(
+    owner: string,
+    alias: string,
+    validUntil: number,
+    desktopHost?: string,
+    installation?: string,
+  ) {
+    const row = this.#stmt(
+      "SELECT retired,valid_until FROM account_devices WHERE owner_id=? AND alias=?",
+    ).get(owner, alias);
+    if (row?.retired === 1) return false;
+    if (!row) {
+      this.transaction(() => {
+        this.#stmt(
+          "INSERT INTO account_devices(owner_id,alias,desktop_host,valid_until,installation) VALUES(?,?,?,?,?)",
+        ).run(owner, alias, desktopHost ?? null, validUntil, installation ?? null);
+        if (!desktopHost && !installation) return;
+        for (const previous of this.#stmt(
+          "SELECT alias FROM account_devices WHERE owner_id=? AND retired=0 AND (desktop_host=? OR installation=?) AND alias<>?",
+        ).all(owner, desktopHost ?? null, installation ?? null, alias)) {
+          this.#stmt(
+            "UPDATE OR REPLACE account_pairings SET alias=? WHERE owner_id=? AND alias=?",
+          ).run(alias, owner, String(previous.alias));
+          this.forgetDevice(owner, String(previous.alias));
+        }
+      });
+    } else if (Number(row.valid_until) < validUntil)
+      this.#stmt("UPDATE account_devices SET valid_until=? WHERE owner_id=? AND alias=?").run(
+        validUntil,
+        owner,
+        alias,
+      );
+    return true;
+  }
+  forgetDevice(owner: string, alias: string) {
+    this.#stmt(
+      "UPDATE account_devices SET retired=1,desktop_host=NULL WHERE owner_id=? AND alias=?",
+    ).run(owner, alias);
+    this.#stmt("DELETE FROM account_pairings WHERE owner_id=? AND alias=?").run(owner, alias);
+  }
+  pairedComputers(owner: string, hostId: string) {
+    return new Map(
+      this.#stmt(`SELECT d.desktop_host,p.device_id FROM account_devices d JOIN account_pairings p
+      ON p.owner_id=d.owner_id AND p.alias=d.alias WHERE p.host_id=? AND d.owner_id=? AND d.desktop_host IS NOT NULL AND d.retired=0`)
+        .all(hostId, owner)
+        .map((row) => [String(row.desktop_host), String(row.device_id)] as const),
+    );
+  }
+  proposePairing(
+    owner: string,
+    alias: string,
+    hostId: string,
+    deviceId: string,
+    expiresAt: number,
+  ) {
+    this.#stmt("INSERT OR REPLACE INTO account_candidates VALUES(?,?,?,?,?)").run(
+      owner,
+      alias,
+      hostId,
+      deviceId,
+      expiresAt,
+    );
+  }
+  confirmPairing(hostId: string, deviceId: string, now: number) {
+    const candidates = this.#stmt(
+      "SELECT owner_id,alias FROM account_candidates WHERE host_id=? AND device_id=? AND expires_at>?",
+    ).all(hostId, deviceId, now);
+    if (!candidates.length) return;
+    this.transaction(() => {
+      for (const row of candidates)
+        this.rememberPairing(String(row.owner_id), String(row.alias), hostId, deviceId);
+      this.#stmt("DELETE FROM account_candidates WHERE host_id=? AND device_id=?").run(
+        hostId,
+        deviceId,
+      );
+    });
+  }
+  rememberPairing(owner: string, alias: string, hostId: string, deviceId: string) {
+    this.#stmt(
+      "INSERT OR REPLACE INTO account_pairings(owner_id,alias,host_id,device_id) VALUES(?,?,?,?)",
+    ).run(owner, alias, hostId, deviceId);
+  }
+  directoryDevices(owner: string, hostId: string) {
+    return this.#stmt(`SELECT COALESCE(d.installation,d.alias) AS alias,p.device_id FROM account_devices d LEFT JOIN account_pairings p
+      ON p.owner_id=d.owner_id AND p.alias=d.alias AND p.host_id=?
+      WHERE d.owner_id=? AND d.retired=0 AND d.desktop_host IS NULL ORDER BY alias`)
+      .all(hostId, owner)
+      .map((row) => ({
+        alias: String(row.alias),
+        deviceId: row.device_id === null ? null : String(row.device_id),
+      }));
   }
 
   accountHostIds(accountId: string): string[] {
@@ -688,6 +831,8 @@ export class RelayStore {
       hostRequests: 0,
     };
     this.transaction(() => {
+      this.#stmt("DELETE FROM account_candidates WHERE expires_at<=?").run(now);
+      this.#stmt("DELETE FROM account_devices WHERE valid_until <= ?").run(now);
       const idleBefore = Math.floor(now / DAY_MS) - retention.hostIdleDays;
       const idleHosts = "SELECT host_id FROM hosts WHERE last_seen_day < ?";
       this.#stmt(`DELETE FROM grants WHERE host_id IN (${idleHosts})`).run(idleBefore);

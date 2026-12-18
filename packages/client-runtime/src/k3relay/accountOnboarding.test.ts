@@ -306,6 +306,71 @@ describe("the device's account service", () => {
       }).pipe(Effect.provide(dependencies)),
   );
 
+  it.effect("retries a signed device removal after restart without retaining the device key", () =>
+    Effect.gen(function* () {
+      const pending = yield* pendingSignIn;
+      const keys = yield* DeviceKeyStore;
+      let record: string | null = encodeSavedK3RelayAccount({
+        accountId: "a",
+        handledHostIds: [],
+        signedIn: {
+          provider: pending.provider,
+          session: {
+            offer: pending.offer,
+            keyId: pending.keyId,
+            accountId: "a",
+            token: "bound",
+            expiresAt: 3600000,
+          },
+        },
+      });
+      const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
+      const attempts: string[] = [];
+      const client = HttpClient.make((request, url) => {
+        if (url.pathname !== "/v1/account/device/leave" || request.body._tag !== "Uint8Array")
+          return Effect.die("unexpected request");
+        attempts.push(new TextDecoder().decode(request.body.body));
+        return Effect.succeed(
+          HttpClientResponse.fromWeb(
+            request,
+            Response.json({}, { status: attempts.length === 1 ? 503 : 200 }),
+          ),
+        );
+      });
+      const service = layer.pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            Layer.succeed(HttpClient.HttpClient, client),
+            Layer.succeed(EnvironmentRegistry.EnvironmentRegistry, {
+              ...registry,
+              removeK3RelayAccountEnvironments: () => Effect.void,
+            }),
+            Layer.succeed(K3RelayAccountSessionStore, {
+              read: Effect.sync(() => Option.fromNullishOr(record)),
+              write: (value) =>
+                Effect.sync(() => {
+                  record = value;
+                }),
+              clear: Effect.sync(() => {
+                record = null;
+              }),
+            }),
+          ),
+        ),
+      );
+      const accounts = yield* K3RelayAccountOnboarding.pipe(Effect.provide(service));
+      yield* accounts.signOut(pending.keyId);
+      expect(Option.isNone(yield* keys.load(pending.keyId))).toBe(true);
+      expect(decodeSavedK3RelayAccount(record)?.signedIn).toBeNull();
+      expect(attempts).toHaveLength(1);
+      const restarted = yield* K3RelayAccountOnboarding.pipe(Effect.provide(service));
+      expect(Option.isNone(yield* restarted.restore)).toBe(true);
+      expect(attempts).toHaveLength(2);
+      expect(attempts[1]).toEqual(attempts[0]);
+      expect(record).toBeNull();
+    }).pipe(Effect.provide(dependencies)),
+  );
+
   it.effect("retries failed sign-out cleanup on restore without restoring the old session", () =>
     Effect.gen(function* () {
       let attempts = 0;

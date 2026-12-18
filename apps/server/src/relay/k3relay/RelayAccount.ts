@@ -2,6 +2,7 @@
 import * as NodeHttp from "node:http";
 
 import {
+  K3RelayDirectory,
   K3RelayAccountError,
   DEFAULT_K3_RELAY_URL,
   ProviderInstanceId,
@@ -10,6 +11,7 @@ import {
   type K3RelayAccountFailure,
   type K3RelayAccountPendingDevice,
   type K3RelayAccountProvider,
+  type K3RelayAccountSignInInput,
   type K3RelayAccountState,
   type K3RelayKinocodeUsageResult,
 } from "@t3tools/contracts";
@@ -60,6 +62,7 @@ import {
   decodeRelayAccountFile,
   encodeRelayAccountFile,
   fetchWellKnownRelayAccountInfo,
+  signedHostBody,
   stepRelayHostEnrollment,
 } from "./hostEnrollment.ts";
 import {
@@ -258,6 +261,15 @@ const loopbackListener = Effect.fn("RelayAccount.loopbackListener")(function* (a
   return { received, redirect: `http://127.0.0.1:${port}${ACCOUNT_LOOPBACK_PATH}` };
 });
 
+export function accountForSession(
+  state: K3RelayAccountState,
+  localAdmin: boolean,
+): K3RelayAccountState {
+  if (localAdmin) return state;
+  const { desktopCode: _code, directory: _directory, ...visible } = state;
+  return visible;
+}
+
 export class RelayAccount extends Context.Service<
   RelayAccount,
   {
@@ -268,6 +280,7 @@ export class RelayAccount extends Context.Service<
       provider: K3RelayAccountProvider,
       setupApi?: boolean,
       allowAccountDevices?: boolean,
+      desktop?: K3RelayAccountSignInInput["desktop"],
     ) => Effect.Effect<{ readonly authorizeUrl: string }, K3RelayAccountError>;
     /** Leaves the account here; devices coming through it are refused from now on. */
     readonly signOut: Effect.Effect<void, K3RelayAccountError>;
@@ -326,13 +339,21 @@ const make = Effect.gen(function* () {
   let lastError: K3RelayAccountFailure | null = null;
   let lastPairingInterruptedAt: number | undefined;
   let pendingDevice: K3RelayAccountPendingDevice | null = null;
+  let desktopCode: K3RelayAccountState["desktopCode"];
   let hostSession: HostSession | undefined;
 
+  let snapshot: Pick<K3RelayAccountState, "accountId" | "signedInAt" | "directory"> | undefined;
   const buildState = Effect.gen(function* () {
     const account = yield* readAccount;
     const approval = yield* readApproval;
     const policy = toPolicy(approval, account);
     return {
+      ...(account &&
+      snapshot?.accountId === account.accountId &&
+      snapshot.signedInAt === account.signedInAt
+        ? { directory: snapshot.directory ?? null }
+        : {}),
+      ...(account && desktopCode ? { desktopCode } : {}),
       availableProviders: providers,
       ...(account && apiSetup ? { apiSetup } : {}),
       signedIn: account !== null,
@@ -381,6 +402,130 @@ const make = Effect.gen(function* () {
       ),
       Effect.mapError(() => relayFailure("relay-unreachable")),
     );
+
+  const leavePath = path.join(directory, "pending-leaves.json");
+  const namesPath = path.join(directory, "computer-names.json");
+  const Owner = Schema.Struct({ relayUrl: Schema.String, accountId: Schema.String });
+  type Owner = typeof Owner.Type;
+  const sameOwner = (a: Owner, b: Owner) =>
+    a.accountId === b.accountId && a.relayUrl === b.relayUrl;
+  const Leaves = Schema.fromJsonString(Schema.Array(Owner));
+  const encodeLeaves = Schema.encodeEffect(Leaves);
+  const decodeLeaves = Schema.decodeUnknownOption(Leaves);
+  const readLeaves = fs.readFileString(leavePath).pipe(
+    Effect.map((text) => decodeLeaves(text)),
+    Effect.orElseSucceed(() => undefined),
+    Effect.map((value) => (value?._tag === "Some" ? value.value : [])),
+  );
+  const saveLeaves = (jobs: readonly Owner[]) =>
+    encodeLeaves(jobs).pipe(
+      Effect.flatMap((contents) => writeFileStringAtomically({ filePath: leavePath, contents })),
+      Effect.mapError(() => relayFailure("internal")),
+    );
+  const Names = Schema.fromJsonString(
+    Schema.Struct({ owner: Owner, names: Schema.Record(Schema.String, Schema.String) }),
+  );
+  const encodeNames = Schema.encodeEffect(Names);
+  const decodeNames = Schema.decodeUnknownOption(Names);
+  const equalDirectory = Schema.toEquivalence(Schema.NullOr(K3RelayDirectory));
+  const decodeDirectory = Schema.decodeUnknownOption(K3RelayDirectory);
+  const directoryCall = Effect.fn("RelayAccount.directoryCall")(function* (
+    path: "/v1/account/directory" | "/v1/account/directory/leave",
+    account: Owner,
+  ) {
+    const endpoints = relayEndpoints(account.relayUrl);
+    if (!endpoints || endpoints.http !== account.relayUrl) return null;
+    const keys = yield* identity.getKeypair;
+    const body = yield* signedHostBody({
+      path,
+      seed: keys.seed,
+      hostKey: keys.publicKey,
+      params: [["ownerId", account.accountId]],
+    });
+    return yield* postJson(endpoints.http + path, body);
+  });
+  // Retry with a fresh nonce, never replay a leave against a subsequent sign-in.
+  const retryLeaves = lock
+    .withPermit(
+      Effect.gen(function* () {
+        if (pendingSignIn) return;
+        const jobs = yield* readLeaves;
+        if (!jobs.length) return;
+        const current = yield* readAccount;
+        const remaining: Owner[] = [];
+        for (const job of jobs) {
+          if (current && sameOwner(current, job)) continue;
+          const reply = yield* directoryCall("/v1/account/directory/leave", job).pipe(
+            Effect.timeout("5 seconds"),
+            Effect.orElseSucceed(() => null),
+          );
+          if (reply?.status !== 200 && reply?.status !== 403) remaining.push(job);
+        }
+        if (remaining.length !== jobs.length) yield* saveLeaves(remaining);
+      }),
+    )
+    .pipe(Effect.ignore);
+  const fetchDirectory = Effect.gen(function* () {
+    const account = yield* readAccount;
+    const endpoints = yield* currentEndpoints;
+    if (!account || account.relayUrl !== endpoints.http) return null;
+    const reply = yield* directoryCall("/v1/account/directory", account);
+    if (reply?.status !== 200) return null;
+    const decoded = decodeDirectory(reply.json);
+    if (decoded._tag !== "Some") return null;
+    const cached = decodeNames(
+      yield* fs.readFileString(namesPath).pipe(Effect.orElseSucceed(() => "")),
+    );
+    const names =
+      cached._tag === "Some" && sameOwner(cached.value.owner, account) ? cached.value.names : {};
+    const hosts = decoded.value.hosts.map((h) => ({
+      ...h,
+      hostName: h.hostName ?? names[h.hostId] ?? null,
+    }));
+    const contents = yield* encodeNames({
+      owner: { relayUrl: account.relayUrl, accountId: account.accountId },
+      names: Object.fromEntries(hosts.flatMap((h) => (h.hostName ? [[h.hostId, h.hostName]] : []))),
+    });
+    const current = yield* readAccount;
+    if (!current || !sameOwner(current, account) || current.signedInAt !== account.signedInAt)
+      return null;
+    if (cached._tag === "None" || (yield* encodeNames(cached.value)) !== contents)
+      yield* writeFileStringAtomically({ filePath: namesPath, contents }).pipe(Effect.ignore);
+    return { ...decoded.value, hosts };
+  }).pipe(
+    Effect.timeout("10 seconds"),
+    Effect.orElseSucceed(() => null),
+  );
+
+  if (policyAllowed) {
+    yield* SubscriptionRef.changes(output).pipe(
+      Stream.changesWith((a, b) => a.accountId === b.accountId && a.signedInAt === b.signedInAt),
+      Stream.switchMap(({ accountId, signedInAt }) => {
+        snapshot = undefined;
+        if (!accountId) return Stream.empty;
+        return Stream.fromEffect(
+          Effect.gen(function* () {
+            while (true) {
+              const directory = yield* fetchDirectory;
+              const current = yield* SubscriptionRef.get(output);
+              if (current.accountId !== accountId || current.signedInAt !== signedInAt) return;
+              if (
+                current.directory === undefined ||
+                !equalDirectory(current.directory, directory)
+              ) {
+                snapshot = { accountId, signedInAt, directory };
+                yield* publish;
+              }
+              yield* Effect.sleep("1 minute");
+            }
+          }),
+        );
+      }),
+      Stream.runDrain,
+      Effect.provide(services),
+      Effect.forkIn(layerScope),
+    );
+  }
 
   /** The relay's account offer: providers, issuer, and the key its tickets are signed with. */
   const fetchRelayInfo = fetchWellKnownRelayAccountInfo;
@@ -605,6 +750,7 @@ const make = Effect.gen(function* () {
     readonly seed: Uint8Array;
     readonly hostKey: Uint8Array;
     readonly verifier: string;
+    readonly desktop?: K3RelayAccountSignInInput["desktop"];
     readonly apiVerifier: string | undefined;
     readonly allowAccountDevices: boolean;
     readonly redirect: string;
@@ -628,6 +774,8 @@ const make = Effect.gen(function* () {
     const claims = readAccountSessionToken(token, input.info.key);
     if (
       redeemed.status !== 200 ||
+      (input.desktop &&
+        (typeof redeemed.json?.desktopCode !== "string" || !redeemed.json.desktopCode)) ||
       typeof token !== "string" ||
       claims === null ||
       claims.use !== "host" ||
@@ -657,6 +805,10 @@ const make = Effect.gen(function* () {
           }) + "\n",
       }).pipe(Effect.mapError(() => relayFailure("internal")));
     }
+    desktopCode =
+      input.desktop && typeof redeemed.json?.desktopCode === "string"
+        ? { code: redeemed.json.desktopCode, challenge: input.desktop.challenge }
+        : undefined;
     hostSession = { relayUrl: input.relayUrl, token, expiresAt: claims.exp };
     yield* writeFileStringAtomically({
       filePath: accountPath,
@@ -688,6 +840,7 @@ const make = Effect.gen(function* () {
     provider: K3RelayAccountProvider,
     setupApi = false,
     allowAccountDevices = false,
+    desktop?: K3RelayAccountSignInInput["desktop"],
   ) {
     return yield* lock.withPermit(
       Effect.gen(function* () {
@@ -706,6 +859,7 @@ const make = Effect.gen(function* () {
           yield* publish;
           return yield* relayFailure("provider-unavailable");
         }
+        if (desktop && !info.desktopSignIn) return yield* relayFailure("provider-unavailable");
         yield* stopPendingSignIn;
         const verifier = yield* random64(32).pipe(Effect.provide(services));
         apiSetup = undefined;
@@ -725,6 +879,7 @@ const make = Effect.gen(function* () {
         const started = yield* Effect.gen(function* () {
           const listener = yield* loopbackListener(appState).pipe(Scope.provide(scope));
           const reply = yield* postJson(`${endpoints.http}/v1/account/oauth/${provider}/start`, {
+            ...(desktop && info.desktopSignIn ? { desktop } : {}),
             use: "host",
             alg: "ed25519",
             key: encodeBase64url(keys.publicKey),
@@ -753,6 +908,7 @@ const make = Effect.gen(function* () {
         }).pipe(Effect.onError(() => closeListener));
         const { listener, authorizeUrl } = started;
         lastError = null;
+        desktopCode = undefined;
         pendingSignIn = yield* Deferred.await(listener.received).pipe(
           Effect.timeoutOrElse({
             duration: SIGN_IN_TIMEOUT,
@@ -766,6 +922,7 @@ const make = Effect.gen(function* () {
               seed: keys.seed,
               hostKey: keys.publicKey,
               verifier,
+              desktop,
               apiVerifier,
               allowAccountDevices:
                 allowAccountDevices &&
@@ -801,24 +958,39 @@ const make = Effect.gen(function* () {
         yield* stopPendingSignIn;
         const account = yield* readAccount;
         const session = hostSession;
+        desktopCode = undefined;
         hostSession = undefined;
         const now = yield* Clock.currentTimeMillis;
-        // Best effort: the relay's list loses this host while the session lasts. Either way, the
-        // host refuses account devices from now on, since it no longer knows an account.
-        if (account !== null && session !== undefined && session.expiresAt > now) {
-          const keys = yield* Effect.option(identity.getKeypair);
-          if (keys._tag === "Some") {
-            yield* accountCall(
-              session.relayUrl,
-              keys.value.seed,
-              keys.value.publicKey,
-              session.token,
-              "/v1/account/hosts/remove",
-              [["hostId", relayHostId(keys.value.publicKey)]],
-            ).pipe(Effect.ignore);
-          }
+        if (account) {
+          const jobs = yield* readLeaves;
+          const others = jobs.filter((job) => !sameOwner(job, account));
+          // Write ahead so a crash or an offline logout cannot strand a registration.
+          yield* saveLeaves([
+            ...others,
+            { relayUrl: account.relayUrl, accountId: account.accountId },
+          ]);
+          yield* fs.remove(accountPath).pipe(Effect.mapError(() => relayFailure("internal")));
+          yield* fs.remove(namesPath).pipe(Effect.ignore);
+          const remove = Effect.gen(function* () {
+            if (session && session.relayUrl === account.relayUrl && session.expiresAt > now) {
+              const keys = yield* identity.getKeypair;
+              return yield* accountCall(
+                session.relayUrl,
+                keys.seed,
+                keys.publicKey,
+                session.token,
+                "/v1/account/hosts/remove",
+                [["hostId", relayHostId(keys.publicKey)]],
+              );
+            }
+            return yield* directoryCall("/v1/account/directory/leave", account);
+          });
+          const reply = yield* remove.pipe(
+            Effect.timeout("5 seconds"),
+            Effect.orElseSucceed(() => null),
+          );
+          if (reply?.status === 200) yield* saveLeaves(others).pipe(Effect.ignore);
         }
-        yield* fs.remove(accountPath).pipe(Effect.ignore);
         lastError = null;
         yield* publish;
       }),
@@ -845,7 +1017,8 @@ const make = Effect.gen(function* () {
       Effect.mapError(() => relayFailure("internal")),
     );
     yield* publish;
-    return yield* SubscriptionRef.get(output);
+    const { desktopCode: _code, ...state } = yield* SubscriptionRef.get(output);
+    return state;
   });
 
   const binding = (relayUrl: string) =>
@@ -910,6 +1083,7 @@ const make = Effect.gen(function* () {
   if (policyAllowed) {
     yield* Effect.gen(function* () {
       while (true) {
+        yield* retryLeaves;
         const keepFast = yield* reconcilePendingHostRequest.pipe(
           Effect.catchCause((cause) =>
             Cause.hasInterrupts(cause)
@@ -939,8 +1113,9 @@ const make = Effect.gen(function* () {
         provider: K3RelayAccountProvider,
         setupApi?: boolean,
         allowAccountDevices?: boolean,
+        desktop?: K3RelayAccountSignInInput["desktop"],
       ) {
-        return yield* signIn(provider, setupApi, allowAccountDevices);
+        return yield* signIn(provider, setupApi, allowAccountDevices, desktop);
       },
       Effect.provide(services),
       Effect.tapError((error) =>

@@ -1595,6 +1595,20 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
           ) : null}
           <K3RelaySettings
             key={`k3-relay:${accessEnvironmentId}`}
+            accountConnections={
+              isPrimaryAccess && desktopBridge ? (
+                <AddEnvironmentDialog
+                  key={String(addBackendDialogOpen)}
+                  open={addBackendDialogOpen}
+                  routeTarget={null}
+                  initialAccount
+                  error={savedBackendError}
+                  savedEnvironments={savedEnvironments}
+                  onOpenChange={handleAddBackendDialogOpenChange}
+                  onErrorChange={setSavedBackendError}
+                />
+              ) : null
+            }
             environmentId={accessEnvironmentId}
             canWrite={canConfigureRelay}
             localHost={

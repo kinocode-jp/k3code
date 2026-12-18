@@ -121,6 +121,7 @@ export interface K3RelayAccountOffer {
   readonly providers: ReadonlyArray<AccountProvider>;
   readonly issuer: string;
   readonly accountKey: Uint8Array;
+  readonly deviceContinuity?: boolean;
 }
 
 /** A sign-in waiting for the browser to come back with `?code&state`. Memory only. */
@@ -131,6 +132,7 @@ export interface K3RelayAccountPendingSignIn {
   readonly appState: string;
   readonly redirect: string;
   readonly keyId: string;
+  readonly install?: E2eeDeviceSigner;
   readonly signer: E2eeDeviceSigner;
 }
 
@@ -221,7 +223,13 @@ export const fetchK3RelayAccountOffer = Effect.fn("K3RelayAccount.fetchOffer")(f
   if (key === null || typeof accounts.issuer !== "string" || providers.length === 0) {
     return yield* failure("accounts-unavailable", "This relay does not offer sign-in.");
   }
-  return { relayUrl: origin, providers, issuer: accounts.issuer, accountKey: key };
+  return {
+    relayUrl: origin,
+    providers,
+    issuer: accounts.issuer,
+    accountKey: key,
+    ...(known.json?.deviceContinuity === true ? { deviceContinuity: true } : {}),
+  };
 });
 
 /**
@@ -232,6 +240,7 @@ export const startK3RelayAccountSignIn = Effect.fn("K3RelayAccount.startSignIn")
   readonly relayUrl: string;
   readonly provider: AccountProvider;
   readonly redirect?: string;
+  readonly desktop?: boolean;
 }) {
   const keys = yield* Effect.serviceOption(DeviceKeyStore);
   if (Option.isNone(keys)) {
@@ -241,13 +250,37 @@ export const startK3RelayAccountSignIn = Effect.fn("K3RelayAccount.startSignIn")
   if (!offer.providers.includes(input.provider)) {
     return yield* failure("provider-unavailable", "This relay does not offer that sign-in.");
   }
+  let install: E2eeDeviceSigner | undefined;
+  if (!input.desktop && offer.deviceContinuity) {
+    const id = "k3relay-install:" + pkceChallenge(offer.relayUrl);
+    const unavailable = () =>
+      failure("device-key-unavailable", "Could not access the installation key.");
+    const existing = yield* keys.value.load(id).pipe(Effect.mapError(unavailable));
+    install = Option.isSome(existing)
+      ? existing.value
+      : yield* keys.value.create(id).pipe(Effect.mapError(unavailable));
+  }
   const verifier = yield* randomText(32);
   const appState = yield* randomText(24);
-  const keyId = `k3relay-account:${yield* randomText(9)}`;
+  const keyId = `k3relay-account:${input.desktop ? "desktop:" : ""}${yield* randomText(9)}`;
   const signer = yield* keys.value
     .create(keyId)
     .pipe(Effect.mapError(() => failure("device-key-unavailable", "Could not create a key.")));
   const redirect = input.redirect ?? ACCOUNT_APP_REDIRECT;
+  if (input.desktop) {
+    return {
+      authorizeUrl: "",
+      pending: {
+        offer,
+        provider: input.provider,
+        verifier,
+        appState,
+        redirect: ACCOUNT_APP_REDIRECT,
+        keyId,
+        signer,
+      },
+    };
+  }
   const started = yield* postJson(`${offer.relayUrl}/v1/account/oauth/${input.provider}/start`, {
     use: "device",
     alg: signer.alg,
@@ -265,6 +298,7 @@ export const startK3RelayAccountSignIn = Effect.fn("K3RelayAccount.startSignIn")
     );
   }
   const pending: K3RelayAccountPendingSignIn = {
+    ...(install ? { install } : {}),
     offer,
     provider: input.provider,
     verifier,
@@ -297,8 +331,25 @@ export const completeK3RelayAccountSignIn = Effect.fn("K3RelayAccount.completeSi
   const sig = yield* pending.signer
     .sign(accountCodeSigningInput(code, ts))
     .pipe(Effect.mapError(() => failure("device-key-unavailable", "The key could not sign.")));
+  const install = pending.install;
+  const proof = install
+    ? {
+        alg: install.alg,
+        key: encodeBase64url(install.publicKey),
+        sig: encodeBase64url(
+          yield* install
+            .sign(accountCodeSigningInput("installation:" + code, ts))
+            .pipe(
+              Effect.mapError(() =>
+                failure("device-key-unavailable", "Could not sign installation proof."),
+              ),
+            ),
+        ),
+      }
+    : undefined;
   const redeemed = yield* postJson(`${pending.offer.relayUrl}/v1/account/token`, {
     code,
+    ...(proof ? { install: proof } : {}),
     verifier: pending.verifier,
     redirect: pending.redirect,
     ts,
@@ -327,7 +378,7 @@ export const completeK3RelayAccountSignIn = Effect.fn("K3RelayAccount.completeSi
 });
 
 /** A signed call to the relay's account API. */
-const accountCall = Effect.fn("K3RelayAccount.call")(function* (
+const signedAccountBody = Effect.fn("K3RelayAccount.sign")(function* (
   session: K3RelayAccountSession,
   path: string,
   params: ReadonlyArray<readonly [string, string]> = [],
@@ -349,7 +400,7 @@ const accountCall = Effect.fn("K3RelayAccount.call")(function* (
       ),
     )
     .pipe(Effect.mapError(() => failure("device-key-unavailable", "The key could not sign.")));
-  const reply = yield* postJson(`${session.offer.relayUrl}${path}`, {
+  return {
     token: session.token,
     alg: session.signer.alg,
     key: encodeBase64url(session.signer.publicKey),
@@ -357,7 +408,16 @@ const accountCall = Effect.fn("K3RelayAccount.call")(function* (
     nonce,
     sig: encodeBase64url(sig),
     ...Object.fromEntries(params),
-  });
+  };
+});
+const accountCall = Effect.fn("K3RelayAccount.call")(function* (
+  session: K3RelayAccountSession,
+  path: string,
+  params: ReadonlyArray<readonly [string, string]> = [],
+  renewing = false,
+) {
+  const body = yield* signedAccountBody(session, path, params, renewing);
+  const reply = yield* postJson(session.offer.relayUrl + path, body);
   if (reply.status === 401) {
     // Only the relay's own word ends the sign-in; a skewed clock or a captive portal must not.
     return reply.json?.error === "session-expired"
@@ -367,6 +427,18 @@ const accountCall = Effect.fn("K3RelayAccount.call")(function* (
   return reply;
 });
 
+const LEAVE_PATH = "/v1/account/device/leave";
+export const prepareDeviceLeave = (session: K3RelayAccountSession) =>
+  signedAccountBody(session, LEAVE_PATH, [], true).pipe(
+    Effect.map((body) => ({ relayUrl: session.offer.relayUrl, body })),
+  );
+export const deliverDeviceLeave = Effect.fn("K3RelayAccount.leave")(function* (
+  job: import("./accountSessionStore.ts").DeviceLeave,
+) {
+  if (k3relayHttpOrigin(job.relayUrl) !== job.relayUrl) return false;
+  const reply = yield* postJson(job.relayUrl + LEAVE_PATH, job.body);
+  return reply.status === 200 || (reply.status === 401 && reply.json?.error === "session-expired");
+});
 const ACCOUNT_RENEW_PATH = "/v1/account/token/renew";
 
 /**

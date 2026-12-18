@@ -1,8 +1,11 @@
+import { useAtomValue } from "@effect/atom-react";
+import { failedDesktopChallengeAtom, k3relayAccountScreenAtom } from "~/k3relay/accountSignIn";
 import { Link } from "@tanstack/react-router";
 import { AuthProvidersManageScope } from "@t3tools/contracts";
 import { useEnvironmentScope } from "~/state/session";
 import type {
   EnvironmentId,
+  K3RelayDevice,
   K3RelayAccountFailure,
   K3RelayAccountProvider,
   K3RelayAccountState,
@@ -96,9 +99,95 @@ function InterruptedPairing({ at }: { readonly at: number }) {
   );
 }
 
+export function AccountDirectory({
+  directory,
+  devices,
+  hostId,
+  online,
+}: {
+  readonly directory: K3RelayAccountState["directory"];
+  readonly devices: ReadonlyArray<K3RelayDevice>;
+  readonly hostId: string | null;
+  readonly online: boolean;
+}) {
+  const gt = useGT();
+
+  const unpaired =
+    directory?.devices.filter((d) => !devices.some((local) => local.deviceId === d.deviceId)) ?? [];
+  const active = devices.filter(
+    (d) => d.status === "active" && !directory?.hosts.some((h) => h.pairedDeviceId === d.deviceId),
+  );
+  const row = (key: string, label: string, status: string, connected: boolean) => (
+    <li key={key} className="flex items-center gap-2 py-1.5 text-sm">
+      <span
+        aria-hidden
+        className={
+          connected
+            ? "size-2 shrink-0 rounded-full bg-success"
+            : "size-2 shrink-0 rounded-full bg-muted-foreground/50"
+        }
+      />
+      <bdi className="min-w-0 flex-1 truncate">{label}</bdi>
+      <span className="text-xs text-muted-foreground">{status}</span>
+    </li>
+  );
+  return (
+    <div className="border-t border-border/60 pt-3">
+      <h4 className="text-xs font-medium">{gt`Account computers`}</h4>
+      <ul>
+        {row("self", gt`This computer`, online ? gt`Online` : gt`Offline`, online)}
+        {directory?.hosts
+          .filter((h) => h.hostId !== hostId)
+          .map((h) =>
+            row(
+              h.hostId,
+              h.hostName ||
+                devices.find((d) => d.deviceId === h.pairedDeviceId)?.name ||
+                "PC · " + h.hostId.slice(0, 10),
+              h.online ? gt`Online` : gt`Offline`,
+              h.online,
+            ),
+          )}
+      </ul>
+      {directory === null ? (
+        <p role="status" className="text-xs text-muted-foreground">
+          {gt`Device list unavailable. Retrying automatically.`}
+        </p>
+      ) : null}
+      {active.length > 0 ? (
+        <>
+          <h4 className="mt-2 text-xs font-medium">{gt`Paired with this computer`}</h4>
+          <ul>
+            {active.map((d) =>
+              row(
+                d.deviceId,
+                d.name,
+                d.connectedSessions > 0 ? gt`Connected` : gt`Offline`,
+                d.connectedSessions > 0,
+              ),
+            )}
+          </ul>
+        </>
+      ) : null}
+      {unpaired.length > 0 ? (
+        <>
+          <h4 className="mt-2 text-xs font-medium">{gt`Other account devices`}</h4>
+          <ul>
+            {unpaired.map((d) =>
+              row(d.alias, gt`Device` + " · " + d.alias.slice(0, 8), gt`Registered`, false),
+            )}
+          </ul>
+        </>
+      ) : null}
+    </div>
+  );
+}
+
 function K3RelayAccountSettingsView({
+  accountConnections,
   online,
   hostId,
+  devices,
   connectedDevices,
   setupPanel,
   official,
@@ -113,6 +202,8 @@ function K3RelayAccountSettingsView({
 }: {
   readonly online: boolean;
   readonly hostId: string | null;
+  readonly devices: ReadonlyArray<K3RelayDevice>;
+  readonly accountConnections?: React.ReactNode;
   readonly connectedDevices: number;
   readonly setupPanel: React.ReactNode;
   readonly official: boolean;
@@ -196,6 +287,17 @@ function K3RelayAccountSettingsView({
               ) : null}
             </div>
           </div>
+          {localHost && canWrite ? (
+            <AccountDirectory
+              directory={state.directory}
+              devices={devices}
+              hostId={hostId}
+              online={online}
+            />
+          ) : null}
+          {localHost && canWrite && state.directory?.hosts.some((h) => h.hostId !== hostId)
+            ? accountConnections
+            : null}
           {state.lastPairingInterruptedAt && online && !state.pendingDevice ? (
             <InterruptedPairing
               key={state.lastPairingInterruptedAt}
@@ -373,6 +475,8 @@ function K3RelayAccountSettingsView({
 
 interface K3RelayAccountSettingsProps {
   readonly hostId: string | null;
+  readonly devices: ReadonlyArray<K3RelayDevice>;
+  readonly accountConnections?: React.ReactNode;
   readonly connectedDevices: number;
   readonly environmentId: EnvironmentId;
   readonly canWrite: boolean;
@@ -396,6 +500,8 @@ export function K3RelayAccountSettings(props: K3RelayAccountSettingsProps) {
 }
 
 export function K3RelayAccountPanel({
+  accountConnections,
+  devices,
   hostId,
   connectedDevices,
   environmentId,
@@ -416,6 +522,8 @@ export function K3RelayAccountPanel({
 }) {
   const gt = useGT();
   const [busy, setBusy] = useState(false);
+  const screen = useAtomValue(k3relayAccountScreenAtom);
+  const failedChallenge = useAtomValue(failedDesktopChallengeAtom);
   const [loginError, setLoginError] = useState<string | null>(null);
   const [browserUrl, setBrowserUrl] = useState<string | null>(null);
   const run =
@@ -500,14 +608,36 @@ export function K3RelayAccountPanel({
   if (!state.signedIn && !online) return null;
   return (
     <>
-      {loginError && !state.signedIn ? (
+      {window.k3relayDeviceKeys &&
+      localHost &&
+      canWrite &&
+      state.signedIn &&
+      state.provider &&
+      !state.signInPending &&
+      (failedChallenge === state.desktopCode?.challenge ||
+        screen.kind !== "signed-in" ||
+        screen.session.accountId !== state.accountId ||
+        !screen.session.keyId.startsWith("k3relay-account:desktop:")) ? (
+        <div role="alert" className="flex items-center gap-2 text-sm">
+          {gt`This computer is signed in, but syncing other computers is not ready. Sign in again if this continues.`}
+          <Button
+            disabled={busy}
+            onClick={() => {
+              if (state.provider) void signIn(state.provider);
+            }}
+          >{gt`Retry`}</Button>
+        </div>
+      ) : null}
+      {loginError ? (
         <p role="alert" className="text-sm text-destructive">
           {loginError}
         </p>
       ) : null}
       <K3RelayAccountSettingsView
+        accountConnections={accountConnections}
         online={online}
         hostId={hostId}
+        devices={devices}
         connectedDevices={connectedDevices}
         setupPanel={
           official &&

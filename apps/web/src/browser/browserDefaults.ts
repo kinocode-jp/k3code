@@ -1,5 +1,6 @@
 import {
   DEFAULT_BROWSER_PROFILE_ID,
+  INCOGNITO_BROWSER_PROFILE_ID,
   resolveBrowserProfiles,
   type BrowserProfile,
   type DesktopPreviewTabDefaults,
@@ -7,6 +8,7 @@ import {
   type PreviewViewportSetting,
   type PreviewZoomFactor,
 } from "@t3tools/contracts";
+import { useGT } from "gt-react";
 
 import {
   ensureClientSettingsHydrated,
@@ -58,8 +60,24 @@ export async function resolveBrowserDefaults(): Promise<BrowserDefaults> {
   return getBrowserDefaults();
 }
 
+export function useLocalizedBrowserProfiles(profiles: ReadonlyArray<BrowserProfile>) {
+  const gt = useGT();
+  return profiles.map((profile) => {
+    switch (profile.id) {
+      case DEFAULT_BROWSER_PROFILE_ID:
+        return { ...profile, name: gt({ context: "built-in browser profile" })`Default` };
+      case INCOGNITO_BROWSER_PROFILE_ID:
+        return { ...profile, name: gt({ context: "built-in browser profile" })`Incognito` };
+      default:
+        return profile;
+    }
+  });
+}
+
 export function useBrowserDefaults(): BrowserDefaults {
-  return useClientSettings(toBrowserDefaults);
+  const defaults = useClientSettings(toBrowserDefaults);
+  const profiles = useLocalizedBrowserProfiles(defaults.profiles);
+  return { ...defaults, profiles };
 }
 
 export function browserDefaultTabState(defaults: BrowserDefaults): DesktopPreviewTabDefaults {

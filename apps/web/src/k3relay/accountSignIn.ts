@@ -43,6 +43,9 @@ export const k3relayAccountScreenAtom: Atom.Writable<WebK3RelayAccountScreen> = 
   ),
 ).pipe(Atom.withLabel("k3relay-account-screen"), Atom.keepAlive);
 
+// A previous session for the same account can still be displayed during a failed exchange.
+export const failedDesktopChallengeAtom = Atom.make<string | null>(null).pipe(Atom.keepAlive);
+
 export const k3relayHostRequestsAtom = Atom.make<ReadonlyArray<K3RelayAccountHostRequest>>([]).pipe(
   Atom.withLabel("k3relay-host-requests"),
   Atom.keepAlive,

@@ -125,7 +125,10 @@ describe("what the relay keeps", () => {
         .all()
         .map((row) => String(row.name));
       expect(tables.toSorted()).toEqual([
+        "account_candidates",
+        "account_devices",
         "account_hosts",
+        "account_pairings",
         "accounts",
         "blocked_hosts",
         "grants",

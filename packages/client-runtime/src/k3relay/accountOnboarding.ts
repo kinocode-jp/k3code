@@ -34,6 +34,8 @@ import {
   fetchK3RelayAccountOffer,
   listK3RelayAccountHostRequests,
   listK3RelayAccountHosts,
+  prepareDeviceLeave,
+  deliverDeviceLeave,
   rejectK3RelayAccountHostRequest,
   removeK3RelayAccountHost,
   renewK3RelayAccountSession,
@@ -69,6 +71,7 @@ export class K3RelayAccountOnboarding extends Context.Service<
       readonly relayUrl: string;
       readonly provider: AccountProvider;
       readonly redirect?: string;
+      readonly desktop?: boolean;
     }) => Effect.Effect<
       { readonly authorizeUrl: string; readonly pending: K3RelayAccountPendingSignIn },
       K3RelayAccountClientError
@@ -561,7 +564,11 @@ export const make = Effect.gen(function* () {
     yield* leaveAccount;
     yield* locked(
       Effect.flatMap(readSaved, (saved) =>
-        Option.isSome(saved) && saved.value.cleanupPending ? clearSaved : Effect.void,
+        Option.isSome(saved) && saved.value.cleanupPending
+          ? saved.value.leaves?.length
+            ? writeSaved({ ...saved.value, cleanupPending: false })
+            : clearSaved
+          : Effect.void,
       ),
     );
   });
@@ -580,6 +587,36 @@ export const make = Effect.gen(function* () {
     }
   });
 
+  // Store only a signed logout request in the sealed account record. No private key is retained.
+  const flushLeaves = Effect.gen(function* () {
+    const saved = yield* locked(readSaved);
+    if (Option.isNone(saved) || !saved.value.leaves?.length) return;
+    const done = new Set<string>();
+    for (const job of saved.value.leaves) {
+      const sent = yield* deliverDeviceLeave(job).pipe(
+        provided,
+        Effect.timeout("4 seconds"),
+        Effect.orElseSucceed(() => false),
+      );
+      if (sent) done.add(job.body.nonce);
+    }
+    if (done.size)
+      yield* locked(
+        Effect.gen(function* () {
+          const latest = yield* readSaved;
+          if (Option.isNone(latest) || !latest.value.leaves) return;
+          const leaves = latest.value.leaves.filter((job) => !done.has(job.body.nonce));
+          if (
+            !leaves.length &&
+            !latest.value.signedIn &&
+            !latest.value.cleanupPending &&
+            !latest.value.handledHostIds.length
+          )
+            yield* clearSaved;
+          else yield* writeSaved({ ...latest.value, leaves });
+        }),
+      );
+  });
   const signOut = Effect.fn("K3RelayAccountOnboarding.signOut")(function* (keyId: string) {
     // A stale tab can discard its own key, never the newer account's key or routes.
     const replaced = yield* locked(
@@ -588,6 +625,25 @@ export const make = Effect.gen(function* () {
         if (Option.isNone(saved)) return false;
         const current = keptKeyId(saved);
         if (current !== null && current !== keyId) return true;
+        const session = saved.value.signedIn?.session;
+        if (session && Option.isSome(keys)) {
+          const signer = yield* keys.value
+            .load(keyId)
+            .pipe(Effect.orElseSucceed(() => Option.none()));
+          if (Option.isSome(signer)) {
+            const job = yield* prepareDeviceLeave({ ...session, signer: signer.value }).pipe(
+              provided,
+              Effect.option,
+            );
+            if (Option.isSome(job)) {
+              yield* invalidate({
+                ...saved.value,
+                leaves: [...(saved.value.leaves ?? []), job.value],
+              });
+              return false;
+            }
+          }
+        }
         yield* invalidate(saved.value);
         return false;
       }),
@@ -598,10 +654,12 @@ export const make = Effect.gen(function* () {
       return;
     }
     yield* finishSignOut;
+    yield* flushLeaves;
   }, withChange);
 
   const restore = Effect.gen(function* () {
     const saved = yield* locked(readSaved);
+    if (Option.isSome(saved) && saved.value.leaves?.length) yield* flushLeaves;
     if (cleanupRequired || (Option.isSome(saved) && saved.value.cleanupPending)) {
       yield* withChange(
         Effect.flatMap(locked(readChecked), (latest) => {
@@ -788,6 +846,9 @@ export const make = Effect.gen(function* () {
         yield* locked(
           Effect.flatMap(readChecked, (latest) =>
             writeSaved({
+              ...(Option.isSome(latest) && latest.value.leaves
+                ? { leaves: latest.value.leaves }
+                : {}),
               accountId: session.accountId,
               // Hosts removed here stay removed after signing in again to the same account.
               handledHostIds:

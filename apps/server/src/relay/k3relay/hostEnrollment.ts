@@ -48,6 +48,7 @@ export const encodeRelayAccountFile = Schema.encodeSync(
 );
 
 const WellKnownRelayAccountSchema = Schema.Struct({
+  desktopSignIn: Schema.optionalKey(Schema.Boolean),
   accounts: Schema.optionalKey(
     Schema.Struct({
       providers: Schema.Array(Schema.String),
@@ -59,6 +60,7 @@ const WellKnownRelayAccountSchema = Schema.Struct({
 const decodeWellKnownRelayAccount = Schema.decodeUnknownOption(WellKnownRelayAccountSchema);
 
 export interface WellKnownRelayAccountInfo {
+  readonly desktopSignIn?: boolean;
   readonly providers: ReadonlyArray<K3RelayAccountProvider>;
   readonly issuer: string;
   readonly key: Uint8Array;
@@ -77,6 +79,7 @@ export const fetchWellKnownRelayAccountInfo = Effect.fn("RelayHostEnrollment.fet
         const key = accounts ? decodeBase64url(accounts.key, 32) : null;
         if (accounts === undefined || key === null) return Effect.succeed(null);
         return Effect.succeed({
+          desktopSignIn: decoded._tag === "Some" && decoded.value.desktopSignIn === true,
           providers: accounts.providers.filter(isAccountProvider),
           issuer: accounts.issuer,
           key,
@@ -200,7 +203,7 @@ const postHostJson = Effect.fn("RelayHostEnrollment.postHostJson")(function* (
     );
 });
 
-const signedHostBody = Effect.fn("RelayHostEnrollment.signedHostBody")(function* (input: {
+export const signedHostBody = Effect.fn("RelayHostEnrollment.signedHostBody")(function* (input: {
   readonly path: string;
   readonly seed: Uint8Array;
   readonly hostKey: Uint8Array;

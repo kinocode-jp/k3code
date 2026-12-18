@@ -1,3 +1,6 @@
+import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
 import * as NodeCrypto from "node:crypto";
 
 import { describe, expect, it } from "vite-plus/test";
@@ -25,6 +28,51 @@ const grantRow = (deviceId: string, issuedAt: number, expiresAt: number) => ({
 });
 
 describe("RelayStore", () => {
+  it("rotates sessions without losing approved links or reviving old sessions", () => {
+    const store = new RelayStore(":memory:");
+    try {
+      store.rememberDevice("a", "one", NOW, undefined, "phone");
+      store.rememberPairing("a", "one", "mac", "approved");
+      store.rememberDevice("a", "two", NOW, undefined, "phone");
+      expect(store.rememberDevice("a", "one", NOW + 1)).toBe(false);
+      expect(store.directoryDevices("a", "mac")).toEqual([
+        { alias: "phone", deviceId: "approved" },
+      ]);
+      store.rememberDevice("a", "old", NOW, "pc");
+      store.rememberPairing("a", "old", "mac", "pc-link");
+      store.rememberDevice("a", "new", NOW, "pc");
+      expect(store.pairedComputers("a", "mac").get("pc")).toBe("pc-link");
+      store.proposePairing("a", "two", "mac", "expired", NOW);
+      store.confirmPairing("mac", "expired", NOW);
+      expect(store.directoryDevices("a", "mac")[0]?.deviceId).toBe("approved");
+    } finally {
+      store.close();
+    }
+  });
+  it("retains directory aliases across restarts and removes associations on logout", () => {
+    const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "k3-directory-"));
+    const path = NodePath.join(dir, "relay.db");
+    let store = new RelayStore(path);
+    try {
+      store.addAccountHost("owner", "mac", 1);
+      store.rememberDevice("owner", "phone", NOW);
+      store.rememberDevice("owner", "desktop", NOW, "mac");
+      store.rememberPairing("owner", "phone", "mac", "paired");
+      store.close();
+      store = new RelayStore(path);
+      expect(store.directoryDevices("owner", "mac")).toEqual([
+        { alias: "phone", deviceId: "paired" },
+      ]);
+      expect(store.directoryDevices("other", "mac")).toEqual([]);
+      store.removeAccountHost("owner", "mac");
+      expect(store.directoryDevices("owner", "mac")).toEqual([{ alias: "phone", deviceId: null }]);
+      store.forgetDevice("owner", "phone");
+      expect(store.directoryDevices("owner", "mac")).toEqual([]);
+    } finally {
+      store.close();
+      NodeFS.rmSync(dir, { recursive: true, force: true });
+    }
+  });
   it("registers a host once and tracks the last-seen day", () => {
     const store = new RelayStore(":memory:");
     expect(store.insertHost("a".repeat(32), Buffer.alloc(32, 5), 100)).toBe(true);

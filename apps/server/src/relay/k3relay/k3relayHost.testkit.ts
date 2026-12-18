@@ -5,6 +5,7 @@ import {
   AttachmentCreateUploadUrlInput,
   AttachmentCreateUploadUrlResult,
   EnvironmentHttpApi,
+  type K3RelayAccountSignInInput,
   type K3RelayAccountProvider,
   type K3RelayAccountState,
   type K3RelayDevice,
@@ -578,7 +579,10 @@ export interface K3RelayTestHost {
   ) => Promise<ReadonlyArray<string>>;
   /** This host's account at the relay (spec §20.4), as the settings screen drives it. */
   readonly account: {
-    readonly signIn: (provider: K3RelayAccountProvider) => Promise<{ authorizeUrl: string }>;
+    readonly signIn: (
+      provider: K3RelayAccountProvider,
+      desktop?: K3RelayAccountSignInInput["desktop"],
+    ) => Promise<{ authorizeUrl: string }>;
     readonly signOut: () => Promise<void>;
     readonly state: () => Promise<K3RelayAccountState>;
     readonly awaitState: (
@@ -688,8 +692,12 @@ export const startK3RelayTestHost = async (
           ),
         ),
       account: {
-        signIn: (provider) =>
-          run(Effect.flatMap(RelayAccount.RelayAccount, (a) => a.signIn(provider))),
+        signIn: (provider, desktop) =>
+          run(
+            Effect.flatMap(RelayAccount.RelayAccount, (a) =>
+              a.signIn(provider, false, false, desktop),
+            ),
+          ),
         signOut: () => run(Effect.flatMap(RelayAccount.RelayAccount, (a) => a.signOut)),
         state: () => run(Effect.flatMap(RelayAccount.RelayAccount, (a) => a.state)),
         awaitState: (predicate, timeoutMs = 20_000) =>

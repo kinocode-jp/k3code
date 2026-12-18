@@ -97,6 +97,7 @@ const PUSH_PATH = /^\/v1\/client\/([a-z2-7]{32})\/push(\/remove)?$/u;
 const DATA_PATH = /^\/v1\/host\/data\/([0-9a-f]{32})$/u;
 const ACCOUNT_OAUTH_PATH = /^\/v1\/account\/oauth\/([a-z]{1,16})\/(start|callback)$/u;
 const ACCOUNT_API_PATHS: Readonly<Record<string, ReadonlyArray<string>>> = {
+  "/v1/account/device/leave": [],
   "/v1/account/hosts": [],
   "/v1/account/hosts/add": [],
   "/v1/account/hosts/remove": ["hostId"],
@@ -855,6 +856,8 @@ class RelayServer implements Relay {
           imageDigest: this.#config.imageDigest,
           schemaHash: SCHEMA_HASH,
           hostLabel: true,
+          desktopSignIn: this.#accounts !== null,
+          deviceContinuity: this.#accounts !== null,
           limits: publicLimits(this.#config),
           ...(this.#accounts
             ? {
@@ -1630,6 +1633,40 @@ class RelayServer implements Relay {
       await wrap(async () => sendJson(res, 200, JSON.stringify(accounts.redeem(body))));
       return;
     }
+    if (
+      method === "POST" &&
+      (path === "/v1/account/directory" || path === "/v1/account/directory/leave")
+    ) {
+      this.#admitRequest(key);
+      const body = await this.#readJson(req);
+      await wrap(async () => {
+        const { owner, hostId } = accounts.verifyDirectoryHost(path, body);
+        if (path === "/v1/account/directory/leave") {
+          this.store.removeAccountHost(owner, hostId);
+          const control = this.#controls.get(hostId);
+          if (control && !this.store.hostHasAccount(hostId)) control.hostName = null;
+          sendJson(res, 200, JSON.stringify({ ok: true }));
+          return;
+        }
+        if (this.#blocked.has(hostId)) throw new AccountHttpError(403, "forbidden");
+        const { hostIds, devices } = accounts.hostDirectory(owner, hostId);
+        const paired = this.store.pairedComputers(owner, hostId);
+        const hosts = hostIds
+          .filter((id) => this.store.getHost(id) !== undefined)
+          .map((hostId) => {
+            const control = this.#controls.get(hostId);
+            const online = control !== undefined && control.ws.readyState === WebSocket.OPEN;
+            return {
+              hostId,
+              online,
+              hostName: online ? control.hostName : null,
+              pairedDeviceId: paired.get(hostId) ?? null,
+            };
+          });
+        sendJson(res, 200, JSON.stringify({ hosts, devices }));
+      });
+      return;
+    }
     if (method === "POST" && path === "/v1/account/host-requests/create") {
       this.#admitRequest(key);
       const body = await this.#readJson(req);
@@ -1674,6 +1711,11 @@ class RelayServer implements Relay {
     const forbidden = () => new AccountHttpError(403, "forbidden");
     const day = Math.floor(this.#now() / DAY_MS);
     switch (path) {
+      case "/v1/account/device/leave": {
+        if (caller.use !== "device") throw forbidden();
+        accounts.forgetDevice(caller.accountId, caller.boundId);
+        return { ok: true };
+      }
       case "/v1/account/hosts": {
         // A host's own session (from the host's sign-in) registers it; only devices list hosts.
         if (caller.use !== "device") throw forbidden();
@@ -1739,7 +1781,9 @@ class RelayServer implements Relay {
         ) {
           throw new AccountHttpError(401, "unauthorized");
         }
-        const ticket = accounts.hostToken(caller.accountId, hostId, deviceIdOf(dalg, deviceKey));
+        const deviceId = deviceIdOf(dalg, deviceKey);
+        const ticket = accounts.hostToken(caller.accountId, hostId, deviceId);
+        accounts.proposePairing(caller.accountId, caller.boundId, hostId, deviceId);
         return { ...ticket, hostId, hk: base64url(host.hk) };
       }
       case "/v1/account/host-requests": {
@@ -2589,6 +2633,11 @@ class RelayServer implements Relay {
       issuedAt: grant.issuedAt,
       expiresAt: grant.expiresAt,
     });
+    if (this.#accounts && grant.issuedAt <= now + GRANT_FUTURE_SKEW_MS) {
+      const revokedAt = this.store.getRevokedAt(grant.hostId, grant.deviceId);
+      if (revokedAt === undefined || grant.issuedAt > revokedAt)
+        this.store.confirmPairing(grant.hostId, grant.deviceId, now);
+    }
   }
 
   #closeControl(control: Control, code: number, text: string): void {

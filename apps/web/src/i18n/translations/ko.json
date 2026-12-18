@@ -6411,6 +6411,8 @@
   "7dbe0ec516217751": "가로세로 비율 고정 해제",
   "9bcd5d376f71671d": "This browser tab is in the main window",
   "8d5cae422ef84b98": "Return to main window to view browser",
+  "394a3491dd7a15b1": "Default",
+  "b128bf2bf1f59330": "Incognito",
   "42ca532c7d78db39": "Unable to resize browser viewport",
   "ccb938b1de43bad1": [["label"], ". Use arrow keys to resize."],
   "8fef72f17b8b2003": "Resize browser viewport from left edge",
@@ -24446,5 +24448,13 @@
   "8a7fde7c3ead39fc": "Review guide ready",
   "6d7f7e9d1c304fbf": "Review guide failed",
   "3c0251c48f1b09b1": "Open guide",
-  "f105ebba00bd4f07": "Could not start a review guide"
+  "f105ebba00bd4f07": "Could not start a review guide",
+  "7cd309579745d5c2": "이 PC에는 로그인했지만 다른 PC와의 동기화가 아직 준비되지 않았습니다. 문제가 계속되면 다시 로그인하세요.",
+  "e126aafd91bdf894": "계정의 컴퓨터",
+  "b33170f529f000d0": "이 컴퓨터",
+  "b700919b0b439148": "온라인",
+  "7cc462f9055689b6": "기기 목록을 가져올 수 없습니다. 자동으로 다시 시도합니다.",
+  "413550fe937d3d7c": "이 컴퓨터와 페어링됨",
+  "639d9e87dfd58b90": "계정의 다른 기기",
+  "d1314eb2102b93e8": "등록됨"
 }

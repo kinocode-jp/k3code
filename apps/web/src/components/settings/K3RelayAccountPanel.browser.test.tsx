@@ -4,6 +4,7 @@ import { page } from "vite-plus/test/browser";
 
 import type { WebK3RelayAccountScreen, WebK3RelayAccountSignIn } from "~/k3relay/accountSignIn";
 import { render } from "../../../test/render";
+import { AccountDirectory } from "./K3RelayAccountSettings";
 import { type K3RelayAccountPanelActions, K3RelayAccountView } from "./K3RelayAccountPanel";
 
 const RELAY = "wss://relay.example.com";
@@ -239,4 +240,40 @@ describe("K3RelayAccountView", () => {
     await screen.getByRole("button", { name: "Cancel" }).click();
     expect(cancelConnect).toHaveBeenCalledOnce();
   });
+});
+
+it("shows other computers and paired phones without repeating this host or the phone alias", async () => {
+  await using screen = await render(
+    <AccountDirectory
+      online
+      hostId={"h".repeat(32)}
+      directory={{
+        hosts: [
+          { hostId: "h".repeat(32), hostName: "My Mac", online: true },
+          { hostId: "p".repeat(32), hostName: "Work PC", online: true },
+        ],
+        devices: [{ alias: "a".repeat(16), deviceId: "b".repeat(32) }],
+      }}
+      devices={[
+        {
+          deviceId: "b".repeat(32),
+          name: "Pixel Fold",
+          alg: "ed25519",
+          createdAt: 100,
+          lastSeenAt: 100,
+          status: "active",
+          revokedAt: null,
+          connectedSessions: 1,
+          notifications: false,
+          permissions: [],
+          approvedVia: "account",
+          introducedBy: null,
+        },
+      ]}
+    />,
+  );
+  await expect.element(screen.getByText("Work PC")).toBeVisible();
+  await expect.element(screen.getByText("Pixel Fold")).toBeVisible();
+  expect(screen.getByText("My Mac").query()).toBeNull();
+  expect(screen.getByText(/aaaaaaaa/).query()).toBeNull();
 });
