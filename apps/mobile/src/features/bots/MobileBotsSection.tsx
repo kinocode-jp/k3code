@@ -1,16 +1,5 @@
+import type { MenuAction } from "@react-native-menu/menu";
 import { useNavigation } from "@react-navigation/native";
-import IconAlien from "@tabler/icons-react-native/IconAlien";
-import IconBat from "@tabler/icons-react-native/IconBat";
-import IconBug from "@tabler/icons-react-native/IconBug";
-import IconButterfly from "@tabler/icons-react-native/IconButterfly";
-import IconCat from "@tabler/icons-react-native/IconCat";
-import IconDeer from "@tabler/icons-react-native/IconDeer";
-import IconDog from "@tabler/icons-react-native/IconDog";
-import IconFish from "@tabler/icons-react-native/IconFish";
-import IconGhost from "@tabler/icons-react-native/IconGhost";
-import IconHorse from "@tabler/icons-react-native/IconHorse";
-import IconPig from "@tabler/icons-react-native/IconPig";
-import IconRobot from "@tabler/icons-react-native/IconRobot";
 import { useAtomValue } from "@effect/atom-react";
 import * as Effect from "effect/Effect";
 import { AsyncResult } from "effect/reactivity";
@@ -24,8 +13,8 @@ import {
 import { threadRuntimeIsActive } from "@t3tools/client-runtime/state/models";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { sortActiveThreadsByOrderKey } from "@t3tools/client-runtime/state/thread-sort";
+import { hasUnseenCompletion } from "@t3tools/client-runtime/state/thread-status";
 import {
-  botAvatarIndex,
   isListedThreadLineage,
   type Bot,
   type BotId,
@@ -33,9 +22,19 @@ import {
   type ScopedProjectRef,
   type ThreadId,
 } from "@t3tools/contracts";
+import {
+  DEFAULT_MOBILE_BOTS_LAYOUT,
+  type MobileBotsLayout,
+} from "../../persistence/mobile-preferences";
 import { useGT } from "gt-react-native";
-import { useMemo, useState } from "react";
-import { Pressable, View } from "react-native";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Pressable, ScrollView, View } from "react-native";
+import Animated, {
+  useAnimatedStyle,
+  useSharedValue,
+  withSequence,
+  withTiming,
+} from "react-native-reanimated";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
@@ -44,38 +43,221 @@ import { scopedThreadKey } from "../../lib/scopedEntities";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
 import { useSelectWorkspaceTab } from "../layout/workspace/useSelectWorkspaceTab";
 import { Menu } from "../../components/ui/Menu";
+import { MobileBotIcon } from "./MobileBotIcon";
 import { botOfThread, useEnvironmentBots } from "./useBots";
 import { useBotMenu } from "./useBotMenu";
 import { emptyBotDraft, startBotDraft } from "./bot-draft-state";
 
-const MOBILE_BOT_AVATAR_VARIANTS = [
-  { icon: IconRobot, color: "#0284c7" },
-  { icon: IconCat, color: "#7c3aed" },
-  { icon: IconDog, color: "#059669" },
-  { icon: IconButterfly, color: "#ea580c" },
-  { icon: IconDeer, color: "#0891b2" },
-  { icon: IconPig, color: "#e11d48" },
-  { icon: IconHorse, color: "#4f46e5" },
-  { icon: IconFish, color: "#d97706" },
-  { icon: IconGhost, color: "#0d9488" },
-  { icon: IconBug, color: "#db2777" },
-  { icon: IconBat, color: "#16a34a" },
-  { icon: IconAlien, color: "#2563eb" },
-] as const;
-
-function MobileBotIcon(props: { readonly botId: BotId; readonly size: number }) {
-  const variant =
-    MOBILE_BOT_AVATAR_VARIANTS[botAvatarIndex(props.botId, MOBILE_BOT_AVATAR_VARIANTS.length)] ??
-    MOBILE_BOT_AVATAR_VARIANTS[0];
-  const Icon = variant.icon;
-  return <Icon color={variant.color} size={props.size} strokeWidth={2} />;
-}
+export { MobileBotIcon };
 
 function botActivity(threads: ReadonlyArray<EnvironmentThreadShell>): "waiting" | "working" | null {
   if (threads.some((thread) => thread.hasPendingApprovals || thread.hasPendingUserInput)) {
     return "waiting";
   }
   return threads.some((thread) => threadRuntimeIsActive(thread.runtime)) ? "working" : null;
+}
+
+export type MobileSidebarPaneMode = "threads" | "bots";
+
+export function useMobileBotsLayout(): MobileBotsLayout {
+  const preferences = useAtomValue(mobilePreferencesAtom);
+  return AsyncResult.isSuccess(preferences)
+    ? (preferences.value.sidebarBotsLayout ?? DEFAULT_MOBILE_BOTS_LAYOUT)
+    : DEFAULT_MOBILE_BOTS_LAYOUT;
+}
+
+export function MobileBotBookmarkBar(props: {
+  readonly environmentId: EnvironmentId | null;
+  readonly threads: ReadonlyArray<EnvironmentThreadShell>;
+  readonly attentionEnvironmentId: EnvironmentId | null;
+  readonly now: string;
+  readonly attentionProjects: readonly ScopedProjectRef[] | null;
+  readonly selectedThreadKey?: string | null;
+  readonly onSelectThread: (thread: EnvironmentThreadShell) => void;
+  readonly position: "top" | "bottom";
+}) {
+  const gt = useGT();
+  const navigation = useNavigation();
+  const selectDetail = useSelectWorkspaceDetail();
+  const selectTab = useSelectWorkspaceTab();
+  const { bots } = useEnvironmentBots(props.environmentId);
+  const botMenu = useBotMenu(props.environmentId ?? ("" as EnvironmentId));
+  const preferences = useAtomValue(mobilePreferencesAtom);
+  const pins = AsyncResult.isSuccess(preferences) ? (preferences.value.pinnedBotKeys ?? []) : [];
+
+  const { threadsByBotId, threadById } = useMemo(() => {
+    const byBot = new Map<string, Array<EnvironmentThreadShell>>();
+    const byId = new Map<ThreadId, EnvironmentThreadShell>();
+    if (props.environmentId === null || bots.length === 0) {
+      return { threadsByBotId: byBot, threadById: byId };
+    }
+    for (const thread of props.threads) {
+      if (thread.environmentId !== props.environmentId) continue;
+      if (thread.archivedAt !== null || !isListedThreadLineage(thread.lineage)) continue;
+      const bot = botOfThread(bots, thread);
+      if (bot === null) continue;
+      byId.set(thread.id, thread);
+      const list = byBot.get(bot.id);
+      if (list === undefined) byBot.set(bot.id, [thread]);
+      else list.push(thread);
+    }
+    return { threadsByBotId: byBot, threadById: byId };
+  }, [bots, props.environmentId, props.threads]);
+
+  if (props.environmentId === null) return null;
+  const environmentId = props.environmentId;
+  const visibleBots = sidebarBots(bots, threadsByBotId, pins, environmentId, true);
+
+  const openThreadById = (threadId: ThreadId) => {
+    const thread = threadById.get(threadId);
+    if (thread !== undefined) {
+      props.onSelectThread(thread);
+      return;
+    }
+    selectDetail({
+      name: "Thread",
+      params: { environmentId: String(environmentId), threadId: String(threadId) },
+    });
+  };
+
+  const startBot = () => {
+    startBotDraft(emptyBotDraft(environmentId));
+    navigation.navigate("SettingsBotNew", { environmentId });
+  };
+
+  return (
+    <View
+      className={cn(
+        "flex-row items-center gap-1.5 bg-surface-primary px-3 py-1.5",
+        props.position === "top"
+          ? "border-b border-border-subtle"
+          : "border-t border-border-subtle",
+      )}
+    >
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        className="min-w-0 flex-1"
+        contentContainerClassName="flex-row items-center gap-1.5 pr-2"
+      >
+        {visibleBots.length > 0 ? (
+          visibleBots.map((bot) => {
+            const botThreads = sortActiveThreadsByOrderKey(threadsByBotId.get(bot.id) ?? []);
+            const attentionCount = botThreads.filter(
+              (thread) => threadAttention(thread, props.now) !== null,
+            ).length;
+            const unreadCount = botThreads.filter(
+              (thread) =>
+                threadAttention(thread, props.now) === null &&
+                !threadRuntimeIsActive(thread.runtime) &&
+                hasUnseenCompletion(thread),
+            ).length;
+            const activity = botActivity(botThreads);
+            const isBotSelected =
+              props.selectedThreadKey === scopedThreadKey(environmentId, bot.homeThreadId) ||
+              botThreads.some(
+                (t) => scopedThreadKey(environmentId, t.id) === props.selectedThreadKey,
+              );
+            const menuActions = [
+              ...(botThreads.length === 0
+                ? [
+                    {
+                      id: `thread:${bot.homeThreadId}`,
+                      title: bot.name,
+                    },
+                  ]
+                : botThreads.map((thread) => ({
+                    id: `thread:${thread.id}`,
+                    title: thread.title.trim() || bot.name,
+                    state:
+                      props.selectedThreadKey === scopedThreadKey(environmentId, thread.id)
+                        ? ("on" as const)
+                        : ("off" as const),
+                  }))),
+              {
+                id: "new-conversation",
+                title: gt`New conversation`,
+                attributes: { disabled: !botMenu.canOperate },
+              },
+              {
+                id: "bot-settings",
+                title: gt`Bot settings`,
+              },
+            ];
+            return (
+              <MobileBotBookmarkChip
+                key={bot.id}
+                bot={bot}
+                environmentId={environmentId}
+                position={props.position}
+                threadCount={botThreads.length}
+                attentionCount={attentionCount}
+                unreadCount={unreadCount}
+                activity={activity}
+                isBotSelected={isBotSelected}
+                menuActions={menuActions}
+                onSelectAction={(actionId) => {
+                  if (actionId.startsWith("thread:")) {
+                    openThreadById(actionId.slice("thread:".length) as ThreadId);
+                    return;
+                  }
+                  if (actionId === "new-conversation") {
+                    botMenu.onPressAction(bot, "conversation");
+                    return;
+                  }
+                  if (actionId === "bot-settings") {
+                    botMenu.openSettings(bot);
+                  }
+                }}
+              />
+            );
+          })
+        ) : (
+          <Pressable
+            accessibilityRole="button"
+            disabled={!botMenu.canOperate}
+            onPress={startBot}
+            className="min-h-[36px] flex-row items-center gap-1.5 rounded-full border border-border-subtle px-3 py-1.5 active:opacity-70"
+          >
+            <SymbolView
+              name="plus"
+              size={13}
+              tintColorClassName="accent-primary"
+              type="monochrome"
+            />
+            <Text className="text-xs text-primary">{gt`New bot`}</Text>
+          </Pressable>
+        )}
+      </ScrollView>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={gt`New bot`}
+        disabled={!botMenu.canOperate}
+        onPress={startBot}
+        className="size-[36px] items-center justify-center active:opacity-70"
+      >
+        <SymbolView
+          name="plus"
+          size={14}
+          tintColorClassName={botMenu.canOperate ? "accent-icon" : "accent-icon-subtle"}
+          type="monochrome"
+        />
+      </Pressable>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={gt`Manage bots`}
+        onPress={() => selectTab("bots")}
+        className="size-[36px] items-center justify-center active:opacity-70"
+      >
+        <SymbolView
+          name="square.grid.2x2"
+          size={14}
+          tintColorClassName="accent-icon"
+          type="monochrome"
+        />
+      </Pressable>
+    </View>
+  );
 }
 
 /**
@@ -90,6 +272,8 @@ export function MobileBotsSection(props: {
   readonly attentionProjects: readonly ScopedProjectRef[] | null;
   readonly selectedThreadKey?: string | null;
   readonly onSelectThread: (thread: EnvironmentThreadShell) => void;
+  readonly switcherMode?: MobileSidebarPaneMode;
+  readonly onSelectSwitcherMode?: (mode: MobileSidebarPaneMode) => void;
 }) {
   const gt = useGT();
   const navigation = useNavigation();
@@ -99,9 +283,12 @@ export function MobileBotsSection(props: {
   const botMenu = useBotMenu(props.environmentId ?? ("" as EnvironmentId));
   const preferences = useAtomValue(mobilePreferencesAtom);
   const pins = AsyncResult.isSuccess(preferences) ? (preferences.value.pinnedBotKeys ?? []) : [];
+  const botsLayout: MobileBotsLayout = AsyncResult.isSuccess(preferences)
+    ? (preferences.value.sidebarBotsLayout ?? DEFAULT_MOBILE_BOTS_LAYOUT)
+    : DEFAULT_MOBILE_BOTS_LAYOUT;
   const [inbox, setInbox] = useState(false);
   const [showAll, setShowAll] = useState(false);
-  const [history, setHistory] = useState<BotId | null>(null);
+  const [collapsedBotIds, setCollapsedBotIds] = useState<ReadonlySet<BotId>>(() => new Set());
   const [expanded, setExpanded] = useState(true);
   const [expandedSettledBotIds, setExpandedSettledBotIds] = useState<ReadonlySet<BotId>>(
     () => new Set(),
@@ -138,7 +325,26 @@ export function MobileBotsSection(props: {
   );
   if (props.environmentId === null) return null;
   const needsAttention = new Set(attention);
-  const visibleBots = sidebarBots(bots, threadsByBotId, pins, props.environmentId, showAll);
+  const isSwitcherMode = botsLayout === "switcher" && props.onSelectSwitcherMode !== undefined;
+  const switcherPane: MobileSidebarPaneMode = props.switcherMode ?? "threads";
+  const showBotsList = botsLayout === "inline" || (isSwitcherMode && switcherPane === "bots");
+  const isStandalone = isSwitcherMode && switcherPane === "bots";
+  const visibleBots = sidebarBots(
+    bots,
+    threadsByBotId,
+    pins,
+    props.environmentId,
+    isStandalone || showAll,
+  );
+  const botAttentionCount = bots.reduce(
+    (sum, bot) =>
+      sum +
+      (threadsByBotId.get(bot.id) ?? []).filter((thread) => needsAttention.has(thread)).length,
+    0,
+  );
+  const botWorking = bots.some(
+    (bot) => botActivity(threadsByBotId.get(bot.id) ?? []) === "working",
+  );
 
   const environmentId = props.environmentId;
   const startBot = () => {
@@ -155,6 +361,15 @@ export function MobileBotsSection(props: {
     selectDetail({
       name: "Thread",
       params: { environmentId: String(environmentId), threadId: String(threadId) },
+    });
+  };
+
+  const toggleBotCollapsed = (botId: BotId) => {
+    setCollapsedBotIds((current) => {
+      const next = new Set(current);
+      if (next.has(botId)) next.delete(botId);
+      else next.add(botId);
+      return next;
     });
   };
 
@@ -183,7 +398,13 @@ export function MobileBotsSection(props: {
           isSelected && "bg-surface-secondary",
         )}
       >
-        <MobileBotIcon botId={bot.id} size={13} />
+        <MobileBotIcon
+          botId={bot.id}
+          environmentId={environmentId}
+          projectId={bot.projectId}
+          botName={bot.name}
+          size={13}
+        />
         <Text
           className={cn(
             "min-w-0 flex-1 text-xs",
@@ -206,8 +427,79 @@ export function MobileBotsSection(props: {
     );
   };
 
+  if ((botsLayout === "tab" || botsLayout === "bar-bottom") && attention.length === 0) {
+    return null;
+  }
+
   return (
     <View className="mb-2 border-b border-border-subtle pb-2">
+      {isSwitcherMode ? (
+        <View className="mx-4 mb-2 flex-row rounded-xl bg-surface-secondary p-1">
+          <Pressable
+            accessibilityRole="tab"
+            accessibilityState={{ selected: switcherPane === "threads" }}
+            onPress={() => props.onSelectSwitcherMode?.("threads")}
+            className={cn(
+              "min-h-[40px] flex-1 flex-row items-center justify-center gap-1.5 rounded-lg px-3",
+              switcherPane === "threads" && "bg-surface-primary",
+            )}
+          >
+            <Text
+              className={cn(
+                "text-sm",
+                switcherPane === "threads"
+                  ? "font-semibold text-foreground"
+                  : "text-foreground-muted",
+              )}
+            >
+              {gt`Threads`}
+            </Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="tab"
+            accessibilityState={{ selected: switcherPane === "bots" }}
+            onPress={() => props.onSelectSwitcherMode?.("bots")}
+            className={cn(
+              "min-h-[40px] flex-1 flex-row items-center justify-center gap-1.5 rounded-lg px-3",
+              switcherPane === "bots" && "bg-surface-primary",
+            )}
+          >
+            <SymbolView
+              name="robot"
+              size={14}
+              tintColorClassName={switcherPane === "bots" ? "accent-icon" : "accent-icon-muted"}
+              type="monochrome"
+            />
+            <Text
+              className={cn(
+                "text-sm",
+                switcherPane === "bots" ? "font-semibold text-foreground" : "text-foreground-muted",
+              )}
+            >
+              {gt`Bots`}
+            </Text>
+            {botAttentionCount > 0 ? (
+              <View className="h-1.5 w-1.5 rounded-full bg-warning" />
+            ) : botWorking ? (
+              <View className="h-1.5 w-1.5 rounded-full bg-info" />
+            ) : bots.length > 0 ? (
+              <Text className="text-xs text-foreground-muted">{bots.length}</Text>
+            ) : null}
+          </Pressable>
+        </View>
+      ) : null}
+      {botsLayout === "bar-top" ? (
+        <MobileBotBookmarkBar
+          environmentId={props.environmentId}
+          threads={props.threads}
+          attentionEnvironmentId={props.attentionEnvironmentId}
+          now={props.now}
+          attentionProjects={props.attentionProjects}
+          selectedThreadKey={props.selectedThreadKey}
+          onSelectThread={props.onSelectThread}
+          position="top"
+        />
+      ) : null}
       {attention.length > 0 ? (
         <>
           <Pressable
@@ -236,7 +528,15 @@ export function MobileBotsSection(props: {
                     onPress={() => props.onSelectThread(t)}
                     className="min-h-[48px] flex-row items-center gap-2 px-5 py-2"
                   >
-                    {bot ? <MobileBotIcon botId={bot.id} size={14} /> : null}
+                    {bot ? (
+                      <MobileBotIcon
+                        botId={bot.id}
+                        environmentId={environmentId}
+                        projectId={bot.projectId}
+                        botName={bot.name}
+                        size={14}
+                      />
+                    ) : null}
                     <Text numberOfLines={1} className="flex-1 text-sm text-foreground">
                       {bot ? bot.name + " / " : null}
                       {t.title}
@@ -254,228 +554,378 @@ export function MobileBotsSection(props: {
             : null}
         </>
       ) : null}
-      <View className="flex-row items-center">
-        <Pressable
-          accessibilityRole="button"
-          accessibilityState={{ expanded }}
-          onPress={() => setExpanded((value) => !value)}
-          className="min-h-[48px] min-w-0 flex-1 flex-row items-center gap-2 py-2 pl-5 active:opacity-70"
-        >
-          <SymbolView
-            name={expanded ? "chevron.down" : "chevron.right"}
-            size={12}
-            tintColorClassName="accent-icon-muted"
-            type="monochrome"
-          />
-          <SymbolView
-            name="robot"
-            size={14}
-            tintColorClassName="accent-icon-muted"
-            type="monochrome"
-          />
-          <Text className="flex-1 text-xs font-semibold uppercase tracking-wide text-foreground-muted">
-            {gt`Bots`}
-          </Text>
-          {bots.length ? (
-            <Text className="text-xs text-foreground-muted">{bots.length}</Text>
-          ) : null}
-        </Pressable>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={gt`Manage bots`}
-          onPress={() => selectTab("bots")}
-          className="size-[48px] items-center justify-center active:opacity-70"
-        >
-          <SymbolView
-            name="square.grid.2x2"
-            size={14}
-            tintColorClassName="accent-icon"
-            type="monochrome"
-          />
-        </Pressable>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={gt`New bot`}
-          disabled={!botMenu.canOperate}
-          onPress={startBot}
-          className="size-[48px] items-center justify-center active:opacity-70"
-        >
-          <SymbolView
-            name="plus"
-            size={14}
-            tintColorClassName={botMenu.canOperate ? "accent-icon" : "accent-icon-subtle"}
-            type="monochrome"
-          />
-        </Pressable>
-      </View>
-      {expanded ? (
-        <View className="gap-0.5 px-3">
-          {visibleBots.map((bot: Bot) => {
-            const botThreads = threadsByBotId.get(bot.id) ?? [];
-            const pinKey = environmentId + ":" + bot.id;
-            const pinned = pins.includes(pinKey);
-            const count = botThreads.filter((t) => needsAttention.has(t)).length;
-            const others = sortActiveThreadsByOrderKey(
-              history === bot.id
-                ? botThreads.filter((thread) => thread.id !== bot.homeThreadId)
-                : [],
-            );
-            const activeOthers = others.filter((thread) => thread.settledOverride !== "settled");
-            const settledOthers = others.filter((thread) => thread.settledOverride === "settled");
-            const settledExpanded = expandedSettledBotIds.has(bot.id);
-            const visibleSettledOthers = settledExpanded
-              ? settledOthers
-              : settledOthers.filter(
-                  (thread) => scopedThreadKey(environmentId, thread.id) === props.selectedThreadKey,
-                );
-            const activity = botActivity(botThreads);
-            const homeKey = scopedThreadKey(environmentId, bot.homeThreadId);
-            const isHomeSelected = props.selectedThreadKey === homeKey;
-            return (
-              <View key={bot.id}>
-                <View
-                  className={cn(
-                    "flex-row items-center rounded-xl",
-                    isHomeSelected && "bg-surface-secondary",
-                  )}
-                >
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={gt`Open ${{ name: bot.name }}`}
-                    accessibilityHint={gt`Long press for bot settings`}
-                    onPress={() => openThreadById(bot.homeThreadId)}
-                    onLongPress={() => botMenu.openSettings(bot)}
-                    className="min-h-[48px] min-w-0 flex-1 flex-row items-center gap-2.5 px-2.5 py-2 active:opacity-70"
-                  >
-                    <MobileBotIcon botId={bot.id} size={16} />
-                    <View className="min-w-0 flex-1">
-                      <Text className="text-sm font-medium text-foreground" numberOfLines={1}>
-                        {bot.name}
-                      </Text>
-                    </View>
-                    {count ? (
-                      <Text className="text-xs text-warning">
-                        {gt`Needs attention`} {count}
-                      </Text>
-                    ) : activity === "working" ? (
-                      <Text className="text-xs text-foreground-muted">{gt`Working`}</Text>
-                    ) : null}
-                  </Pressable>
-                  {AsyncResult.isSuccess(preferences) ? (
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel={
-                        pinned
-                          ? gt({ context: "verb, thread action" })`Unpin`
-                          : gt({ context: "verb, thread action" })`Pin`
-                      }
-                      onPress={() =>
-                        void Effect.runPromiseExit(
-                          saveMobilePreferences.run(appAtomRegistry, {
-                            pinnedBotKeys: toggleBotPin(pins, pinKey),
-                          }),
-                        )
-                      }
-                      className="size-[48px] items-center justify-center"
-                    >
-                      <SymbolView
-                        name={pinned ? "pin.slash" : "pin"}
-                        size={14}
-                        tintColorClassName={pinned ? "accent-icon" : "accent-icon-muted"}
-                        type="monochrome"
-                      />
-                    </Pressable>
-                  ) : null}
-                  {botThreads.some((t) => t.id !== bot.homeThreadId) ? (
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel={gt`Run history`}
-                      accessibilityState={{ expanded: history === bot.id }}
-                      onPress={() => setHistory(history === bot.id ? null : bot.id)}
-                      className="size-[48px] items-center justify-center"
-                    >
-                      <SymbolView
-                        name={history === bot.id ? "chevron.down" : "chevron.right"}
-                        size={12}
-                        tintColorClassName="accent-icon-muted"
-                        type="monochrome"
-                      />
-                    </Pressable>
-                  ) : null}
-                  <Menu
-                    actions={botMenu.menuActions}
-                    onPressAction={({ nativeEvent }) =>
-                      botMenu.onPressAction(bot, nativeEvent.event)
-                    }
-                  >
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel={gt`Actions for ${{ name: bot.name }}`}
-                      className="size-[48px] items-center justify-center active:opacity-70"
-                    >
-                      <SymbolView
-                        name="ellipsis"
-                        size={16}
-                        tintColorClassName="accent-icon-muted"
-                        type="monochrome"
-                      />
-                    </Pressable>
-                  </Menu>
-                </View>
-                {activeOthers.map((thread) => renderChildThread(bot, thread))}
-                {settledOthers.length > 0 ? (
-                  <>
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityState={{ expanded: settledExpanded }}
-                      onPress={() => toggleBotSettled(bot.id)}
-                      className="min-h-[48px] flex-row items-center gap-1.5 rounded-lg py-1 pl-6 pr-3 active:opacity-70"
-                    >
-                      <SymbolView
-                        name={settledExpanded ? "chevron.down" : "chevron.right"}
-                        size={10}
-                        tintColorClassName="accent-icon-muted"
-                        type="monochrome"
-                      />
-                      <Text className="text-xs text-foreground-muted">
-                        {gt({ context: "thread list section" })`Settled`} {settledOthers.length}
-                      </Text>
-                    </Pressable>
-                    {visibleSettledOthers.map((thread) => renderChildThread(bot, thread))}
-                  </>
+      {showBotsList ? (
+        <>
+          <View className="flex-row items-center">
+            {isStandalone ? (
+              <View className="min-h-[48px] min-w-0 flex-1 flex-row items-center gap-2 py-2 pl-5">
+                <SymbolView
+                  name="robot"
+                  size={14}
+                  tintColorClassName="accent-icon-muted"
+                  type="monochrome"
+                />
+                <Text className="flex-1 text-xs font-semibold uppercase tracking-wide text-foreground-muted">
+                  {gt`Bots`}
+                </Text>
+                {bots.length ? (
+                  <Text className="text-xs text-foreground-muted">{bots.length}</Text>
                 ) : null}
               </View>
-            );
-          })}
-          {bots.length === 0 ? (
+            ) : (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityState={{ expanded }}
+                onPress={() => setExpanded((value) => !value)}
+                className="min-h-[48px] min-w-0 flex-1 flex-row items-center gap-2 py-2 pl-5 active:opacity-70"
+              >
+                <SymbolView
+                  name={expanded ? "chevron.down" : "chevron.right"}
+                  size={12}
+                  tintColorClassName="accent-icon-muted"
+                  type="monochrome"
+                />
+                <SymbolView
+                  name="robot"
+                  size={14}
+                  tintColorClassName="accent-icon-muted"
+                  type="monochrome"
+                />
+                <Text className="flex-1 text-xs font-semibold uppercase tracking-wide text-foreground-muted">
+                  {gt`Bots`}
+                </Text>
+                {bots.length ? (
+                  <Text className="text-xs text-foreground-muted">{bots.length}</Text>
+                ) : null}
+              </Pressable>
+            )}
             <Pressable
               accessibilityRole="button"
+              accessibilityLabel={gt`Manage bots`}
+              onPress={() => selectTab("bots")}
+              className="size-[48px] items-center justify-center active:opacity-70"
+            >
+              <SymbolView
+                name="square.grid.2x2"
+                size={14}
+                tintColorClassName="accent-icon"
+                type="monochrome"
+              />
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={gt`New bot`}
               disabled={!botMenu.canOperate}
               onPress={startBot}
-              className="min-h-[48px] flex-row items-center gap-2 px-2.5 py-2 active:opacity-70"
+              className="size-[48px] items-center justify-center active:opacity-70"
             >
               <SymbolView
                 name="plus"
                 size={14}
-                tintColorClassName="accent-primary"
+                tintColorClassName={botMenu.canOperate ? "accent-icon" : "accent-icon-subtle"}
                 type="monochrome"
               />
-              <Text className="text-sm text-primary">{gt`New bot`}</Text>
             </Pressable>
+          </View>
+          {isStandalone || expanded ? (
+            <View className="gap-0.5 px-3">
+              {visibleBots.map((bot: Bot) => {
+                const botThreads = threadsByBotId.get(bot.id) ?? [];
+                const pinKey = environmentId + ":" + bot.id;
+                const pinned = pins.includes(pinKey);
+                const isNested = botThreads.length >= 2;
+                const isCollapsed = isNested && collapsedBotIds.has(bot.id);
+                const isExpanded = isNested && !isCollapsed;
+                const count = botThreads.filter((t) => needsAttention.has(t)).length;
+                const sortedThreads = isExpanded ? sortActiveThreadsByOrderKey(botThreads) : [];
+                const activeThreads = sortedThreads.filter(
+                  (thread) => thread.settledOverride !== "settled",
+                );
+                const settledThreads = sortedThreads.filter(
+                  (thread) => thread.settledOverride === "settled",
+                );
+                const settledExpanded = expandedSettledBotIds.has(bot.id);
+                const visibleSettledThreads = settledExpanded
+                  ? settledThreads
+                  : settledThreads.filter(
+                      (thread) =>
+                        scopedThreadKey(environmentId, thread.id) === props.selectedThreadKey,
+                    );
+                const activity = botActivity(botThreads);
+                const directThreadId =
+                  botThreads.length === 1 ? botThreads[0]!.id : bot.homeThreadId;
+                const directKey = scopedThreadKey(environmentId, directThreadId);
+                const isDirectSelected = props.selectedThreadKey === directKey;
+                const hasSelectedChild = botThreads.some(
+                  (t) => scopedThreadKey(environmentId, t.id) === props.selectedThreadKey,
+                );
+                return (
+                  <View key={bot.id}>
+                    <View
+                      className={cn(
+                        "flex-row items-center rounded-xl",
+                        ((!isNested && isDirectSelected) || (isCollapsed && hasSelectedChild)) &&
+                          "bg-surface-secondary",
+                      )}
+                    >
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={isNested ? bot.name : gt`Open ${{ name: bot.name }}`}
+                        accessibilityState={isNested ? { expanded: isExpanded } : undefined}
+                        accessibilityHint={gt`Long press for bot settings`}
+                        onPress={() =>
+                          isNested ? toggleBotCollapsed(bot.id) : openThreadById(directThreadId)
+                        }
+                        onLongPress={() => botMenu.openSettings(bot)}
+                        className="min-h-[48px] min-w-0 flex-1 flex-row items-center gap-2 px-2.5 py-2 active:opacity-70"
+                      >
+                        {isNested ? (
+                          <SymbolView
+                            name={isExpanded ? "chevron.down" : "chevron.right"}
+                            size={12}
+                            tintColorClassName="accent-icon-muted"
+                            type="monochrome"
+                          />
+                        ) : null}
+                        <MobileBotIcon
+                          botId={bot.id}
+                          environmentId={environmentId}
+                          projectId={bot.projectId}
+                          botName={bot.name}
+                          size={16}
+                        />
+                        <View className="min-w-0 flex-1">
+                          <Text className="text-sm font-medium text-foreground" numberOfLines={1}>
+                            {bot.name}
+                          </Text>
+                        </View>
+                        {count ? (
+                          <Text className="text-xs text-warning">
+                            {gt`Needs attention`} {count}
+                          </Text>
+                        ) : activity === "working" ? (
+                          <Text className="text-xs text-foreground-muted">{gt`Working`}</Text>
+                        ) : isNested ? (
+                          <Text className="text-xs text-foreground-muted">{botThreads.length}</Text>
+                        ) : null}
+                      </Pressable>
+                      {AsyncResult.isSuccess(preferences) ? (
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={
+                            pinned
+                              ? gt({ context: "verb, thread action" })`Unpin`
+                              : gt({ context: "verb, thread action" })`Pin`
+                          }
+                          onPress={() =>
+                            void Effect.runPromiseExit(
+                              saveMobilePreferences.run(appAtomRegistry, {
+                                pinnedBotKeys: toggleBotPin(pins, pinKey),
+                              }),
+                            )
+                          }
+                          className="size-[48px] items-center justify-center"
+                        >
+                          <SymbolView
+                            name={pinned ? "pin.slash" : "pin"}
+                            size={14}
+                            tintColorClassName={pinned ? "accent-icon" : "accent-icon-muted"}
+                            type="monochrome"
+                          />
+                        </Pressable>
+                      ) : null}
+                      <Menu
+                        actions={botMenu.menuActions}
+                        onPressAction={({ nativeEvent }) =>
+                          botMenu.onPressAction(bot, nativeEvent.event)
+                        }
+                      >
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={gt`Actions for ${{ name: bot.name }}`}
+                          className="size-[48px] items-center justify-center active:opacity-70"
+                        >
+                          <SymbolView
+                            name="ellipsis"
+                            size={16}
+                            tintColorClassName="accent-icon-muted"
+                            type="monochrome"
+                          />
+                        </Pressable>
+                      </Menu>
+                    </View>
+                    {isExpanded ? (
+                      <>
+                        {activeThreads.map((thread) => renderChildThread(bot, thread))}
+                        {settledThreads.length > 0 ? (
+                          <>
+                            <Pressable
+                              accessibilityRole="button"
+                              accessibilityState={{ expanded: settledExpanded }}
+                              onPress={() => toggleBotSettled(bot.id)}
+                              className="min-h-[48px] flex-row items-center gap-1.5 rounded-lg py-1 pl-6 pr-3 active:opacity-70"
+                            >
+                              <SymbolView
+                                name={settledExpanded ? "chevron.down" : "chevron.right"}
+                                size={10}
+                                tintColorClassName="accent-icon-muted"
+                                type="monochrome"
+                              />
+                              <Text className="text-xs text-foreground-muted">
+                                {gt({ context: "thread list section" })`Settled`}{" "}
+                                {settledThreads.length}
+                              </Text>
+                            </Pressable>
+                            {visibleSettledThreads.map((thread) => renderChildThread(bot, thread))}
+                          </>
+                        ) : null}
+                      </>
+                    ) : null}
+                  </View>
+                );
+              })}
+              {bots.length === 0 ? (
+                <Pressable
+                  accessibilityRole="button"
+                  disabled={!botMenu.canOperate}
+                  onPress={startBot}
+                  className="min-h-[48px] flex-row items-center gap-2 px-2.5 py-2 active:opacity-70"
+                >
+                  <SymbolView
+                    name="plus"
+                    size={14}
+                    tintColorClassName="accent-primary"
+                    type="monochrome"
+                  />
+                  <Text className="text-sm text-primary">{gt`New bot`}</Text>
+                </Pressable>
+              ) : null}
+              {!isStandalone && (showAll || visibleBots.length < bots.length) ? (
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => setShowAll(!showAll)}
+                  className="min-h-[48px] justify-center px-3 py-2"
+                >
+                  <Text className="text-xs text-foreground-muted">
+                    {showAll ? gt`Show less` : gt`All bots`}
+                  </Text>
+                </Pressable>
+              ) : null}
+            </View>
           ) : null}
-          {showAll || visibleBots.length < bots.length ? (
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => setShowAll(!showAll)}
-              className="min-h-[48px] justify-center px-3 py-2"
-            >
-              <Text className="text-xs text-foreground-muted">
-                {showAll ? gt`Show less` : gt`All bots`}
-              </Text>
-            </Pressable>
-          ) : null}
-        </View>
+        </>
       ) : null}
     </View>
+  );
+}
+
+function MobileBotBookmarkChip(props: {
+  readonly bot: Bot;
+  readonly environmentId: EnvironmentId;
+  readonly position: "top" | "bottom";
+  readonly threadCount: number;
+  readonly attentionCount: number;
+  readonly unreadCount: number;
+  readonly activity: "waiting" | "working" | null;
+  readonly isBotSelected: boolean;
+  readonly menuActions: MenuAction[];
+  readonly onSelectAction: (actionId: string) => void;
+}) {
+  const {
+    bot,
+    environmentId,
+    position,
+    threadCount,
+    attentionCount,
+    unreadCount,
+    activity,
+    isBotSelected,
+    menuActions,
+    onSelectAction,
+  } = props;
+  const nudgeY = useSharedValue(0);
+  const prevCountsRef = useRef<{ attention: number; unread: number } | null>(null);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Trigger a finite directional nudge when a new bot notification arrives on the top or bottom bar.
+  useEffect(() => {
+    const prev = prevCountsRef.current;
+    prevCountsRef.current = { attention: attentionCount, unread: unreadCount };
+    if (prev === null) return;
+    if (attentionCount > prev.attention || unreadCount > prev.unread) {
+      const delta = position === "top" ? 4 : -4;
+      nudgeY.value = withSequence(
+        withTiming(delta, { duration: 150 }),
+        withTiming(0, { duration: 160 }),
+        withTiming(delta * 0.75, { duration: 140 }),
+        withTiming(0, { duration: 160 }),
+      );
+    }
+  }, [attentionCount, nudgeY, position, unreadCount]);
+
+  const animatedStyle = useAnimatedStyle(() => ({
+    transform: [{ translateY: nudgeY.value }],
+  }));
+
+  return (
+    <Animated.View style={animatedStyle}>
+      <Menu
+        title={bot.name}
+        actions={menuActions}
+        onPressAction={({ nativeEvent }) => onSelectAction(nativeEvent.event)}
+      >
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={bot.name}
+          className={cn(
+            "min-h-[36px] flex-row items-center gap-1.5 rounded-full border px-3 py-1.5 active:opacity-70",
+            attentionCount > 0
+              ? "border-warning bg-warning/15"
+              : unreadCount > 0
+                ? "border-primary bg-primary/10"
+                : isBotSelected
+                  ? "border-border-subtle bg-surface-secondary"
+                  : "border-border-subtle bg-surface-primary",
+          )}
+        >
+          <MobileBotIcon
+            botId={bot.id}
+            environmentId={environmentId}
+            projectId={bot.projectId}
+            botName={bot.name}
+            size={14}
+          />
+          <Text
+            className={cn(
+              "max-w-[120px] text-xs text-foreground",
+              (isBotSelected || attentionCount > 0 || unreadCount > 0) && "font-semibold",
+            )}
+            numberOfLines={1}
+          >
+            {bot.name}
+          </Text>
+          {attentionCount > 0 ? (
+            <View className="min-w-[18px] items-center justify-center rounded-full bg-warning px-1.5 py-0.5">
+              <Text className="text-[10px] font-bold text-warning-foreground">
+                {attentionCount}
+              </Text>
+            </View>
+          ) : unreadCount > 0 ? (
+            <View className="min-w-[18px] items-center justify-center rounded-full bg-primary px-1.5 py-0.5">
+              <Text className="text-[10px] font-bold text-primary-foreground">{unreadCount}</Text>
+            </View>
+          ) : activity === "working" ? (
+            <View className="h-1.5 w-1.5 rounded-full bg-info" />
+          ) : threadCount >= 2 ? (
+            <Text className="text-xs text-foreground-muted">{threadCount}</Text>
+          ) : null}
+          <SymbolView
+            name="chevron.down"
+            size={10}
+            tintColorClassName="accent-icon-muted"
+            type="monochrome"
+          />
+        </Pressable>
+      </Menu>
+    </Animated.View>
   );
 }

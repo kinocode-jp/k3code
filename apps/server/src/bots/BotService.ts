@@ -1,15 +1,19 @@
 import {
   Bot,
   BotBrowserProfileId,
+  BotCollaborationPolicy,
   BotError,
   type BotCreateInput,
   type BotDeleteInput,
   type BotDeleteResult,
+  type BotIconUploadInput,
+  type BotIconUploadResult,
   type BotId,
   type BotListResult,
   type BotUpsertInput,
   type BrowserProfileId,
   CommandId,
+  DEFAULT_BOT_COLLABORATION_POLICY,
   DEFAULT_PROVIDER_INTERACTION_MODE,
   INCOGNITO_BROWSER_PROFILE_ID,
   ProjectId,
@@ -17,8 +21,10 @@ import {
   ThreadId,
   botIdOfTags,
   botLookAroundTaskId,
+  botReflectTaskId,
   botTag,
 } from "@t3tools/contracts";
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -35,6 +41,7 @@ import * as ThreadManagementService from "../orchestration-v2/ThreadManagementSe
 import { ProjectService } from "../project/ProjectService.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import { BotMemory } from "./BotMemory.ts";
+import { BotSkillService } from "./BotSkillService.ts";
 
 const BotRow = Schema.Struct({
   bot_id: Schema.String,
@@ -47,6 +54,9 @@ const BotRow = Schema.Struct({
   runtime_mode: Schema.String,
   interaction_mode: Schema.String,
   browser_profile_id: Schema.NullOr(Schema.String),
+  collaboration_policy: Schema.optional(Schema.NullOr(Schema.String)),
+  allowed_caller_bot_ids_json: Schema.optional(Schema.NullOr(Schema.String)),
+  shared_skills_enabled: Schema.optional(Schema.NullOr(Schema.Number)),
   created_by: Schema.String,
   creation_source: Schema.String,
   created_at: Schema.String,
@@ -58,6 +68,8 @@ type BotRow = typeof BotRow.Type;
 const decodeStringArrayJson = Schema.decodeUnknownEffect(
   Schema.fromJsonString(Schema.Array(Schema.String)),
 );
+const encodeStringArrayJson = Schema.encodeSync(Schema.fromJsonString(Schema.Array(Schema.String)));
+const isCollaborationPolicy = Schema.is(BotCollaborationPolicy);
 
 const decodeModelSelectionJson = Schema.decodeUnknownEffect(
   Schema.fromJsonString(Bot.fields.modelSelection),
@@ -75,6 +87,7 @@ export class BotService extends Context.Service<
   BotService,
   {
     readonly list: () => Effect.Effect<BotListResult, BotError>;
+    readonly getById: (id: BotId) => Effect.Effect<Bot | null, BotError>;
     readonly subscribeList: () => Stream.Stream<BotListResult, BotError>;
     /**
      * Makes a bot from nothing: its home folder, the project that folder is, and the home thread
@@ -84,10 +97,16 @@ export class BotService extends Context.Service<
     readonly upsert: (input: BotUpsertInput) => Effect.Effect<{ bot: Bot }, BotError>;
     /** Removes the stored record and the tag on the bot's home thread. */
     readonly delete: (input: BotDeleteInput) => Effect.Effect<BotDeleteResult, BotError>;
+    /** Resolves which bot owns `threadId`, if any. */
+    readonly resolveBotForThread: (threadId: ThreadId) => Effect.Effect<Bot | null>;
     /** Returns the pinned persistent browser profile for a bot thread, or null when unpinned. */
     readonly resolveBrowserProfileForThread: (
       threadId: ThreadId,
     ) => Effect.Effect<BrowserProfileId | null>;
+    /** Saves a custom icon image in the bot's home folder and binds it to the bot's project. */
+    readonly uploadIcon: (
+      input: BotIconUploadInput,
+    ) => Effect.Effect<BotIconUploadResult, BotError>;
   }
 >()("t3/bots/BotService") {}
 
@@ -109,35 +128,52 @@ function botError(message: string, input?: { botId?: BotId; cause?: unknown }) {
 }
 
 /** Rows a hand edit left undecodable are skipped, so a later schema change never fails the list. */
-const decodeRow = (row: BotRow): Effect.Effect<Bot | null> =>
-  decodeModelSelectionJson(row.model_selection_json).pipe(
-    Effect.match({
-      onFailure: () => null,
-      onSuccess: (modelSelection) => {
-        const browserProfileId = normalizePinnedProfile(row.browser_profile_id);
-        return {
-          id: row.bot_id as BotId,
-          homeThreadId: row.home_thread_id as ThreadId,
-          projectId: row.project_id as Bot["projectId"],
-          name: row.name,
-          ...(row.purpose === null ? {} : { purpose: row.purpose }),
-          enabled: row.enabled !== 0,
-          modelSelection,
-          runtimeMode: row.runtime_mode as Bot["runtimeMode"],
-          interactionMode: row.interaction_mode as Bot["interactionMode"],
-          ...(browserProfileId === null ? {} : { browserProfileId }),
-          createdBy: row.created_by as Bot["createdBy"],
-          creationSource: row.creation_source as Bot["creationSource"],
-          createdAt: row.created_at,
-          updatedAt: row.updated_at,
-        };
-      },
-    }),
+// Per-row decoder covered by the enclosing BotService.list / getById / upsert span.
+const decodeRow = Effect.fnUntraced(function* (row: BotRow): Effect.fn.Return<Bot | null> {
+  const modelSelection = yield* decodeModelSelectionJson(row.model_selection_json).pipe(
+    Effect.orElseSucceed(() => null),
   );
+  if (modelSelection === null) return null;
+  const browserProfileId = normalizePinnedProfile(row.browser_profile_id);
+  const collaborationPolicy =
+    row.collaboration_policy && isCollaborationPolicy(row.collaboration_policy)
+      ? row.collaboration_policy
+      : DEFAULT_BOT_COLLABORATION_POLICY;
+  const allowedCallerBotIds =
+    row.allowed_caller_bot_ids_json != null
+      ? ((yield* decodeStringArrayJson(row.allowed_caller_bot_ids_json).pipe(
+          Effect.orElseSucceed(() => [] as ReadonlyArray<string>),
+        )) as ReadonlyArray<BotId>)
+      : ([] as ReadonlyArray<BotId>);
+  const sharedSkillsEnabled =
+    row.shared_skills_enabled === undefined || row.shared_skills_enabled === null
+      ? true
+      : row.shared_skills_enabled !== 0;
+  return {
+    id: row.bot_id as BotId,
+    homeThreadId: row.home_thread_id as ThreadId,
+    projectId: row.project_id as Bot["projectId"],
+    name: row.name,
+    ...(row.purpose === null ? {} : { purpose: row.purpose }),
+    enabled: row.enabled !== 0,
+    modelSelection,
+    runtimeMode: row.runtime_mode as Bot["runtimeMode"],
+    interactionMode: row.interaction_mode as Bot["interactionMode"],
+    ...(browserProfileId === null ? {} : { browserProfileId }),
+    collaborationPolicy,
+    allowedCallerBotIds,
+    sharedSkillsEnabled,
+    createdBy: row.created_by as Bot["createdBy"],
+    creationSource: row.creation_source as Bot["creationSource"],
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+});
 
 export const make = Effect.fnUntraced(function* ({
   threads,
   memory,
+  skills,
   projects,
   scheduledTasks,
 }: {
@@ -145,7 +181,18 @@ export const make = Effect.fnUntraced(function* ({
     ThreadManagementService.ThreadManagementService["Service"],
     "getThreadShell" | "dispatch"
   >;
-  readonly memory: Pick<BotMemory["Service"], "homeDir" | "claimHome" | "writeHome" | "removeHome">;
+  readonly memory: Pick<
+    BotMemory["Service"],
+    "homeDir" | "claimHome" | "writeHome" | "removeHome"
+  > & {
+    readonly writeIcon?: BotMemory["Service"]["writeIcon"] | undefined;
+    readonly copyFromBot?: BotMemory["Service"]["copyFromBot"] | undefined;
+  };
+  readonly skills?:
+    | (Pick<BotSkillService["Service"], "syncHomeSkills"> & {
+        readonly copyBotSkills?: BotSkillService["Service"]["copyBotSkills"] | undefined;
+      })
+    | undefined;
   readonly projects: Pick<ProjectService["Service"], "getById" | "create" | "update" | "delete">;
   readonly scheduledTasks: Pick<ScheduledTaskService.ScheduledTaskService["Service"], "delete">;
 }) {
@@ -169,6 +216,9 @@ export const make = Effect.fnUntraced(function* ({
         runtime_mode,
         interaction_mode,
         browser_profile_id,
+        collaboration_policy,
+        allowed_caller_bot_ids_json,
+        shared_skills_enabled,
         created_by,
         creation_source,
         created_at,
@@ -190,6 +240,9 @@ export const make = Effect.fnUntraced(function* ({
         runtime_mode,
         interaction_mode,
         browser_profile_id,
+        collaboration_policy,
+        allowed_caller_bot_ids_json,
+        shared_skills_enabled,
         created_by,
         creation_source,
         created_at,
@@ -219,6 +272,12 @@ export const make = Effect.fnUntraced(function* ({
       })),
       Effect.mapError((cause) => botError("Could not list bots.", { cause })),
     );
+
+  const getById: BotService["Service"]["getById"] = Effect.fn("BotService.getById")(function* (id) {
+    const [row] = yield* rowsFor(id);
+    if (row === undefined) return null;
+    return yield* decodeRow(row);
+  });
 
   const subscribeList: BotService["Service"]["subscribeList"] = () =>
     Stream.unwrap(
@@ -306,6 +365,20 @@ export const make = Effect.fnUntraced(function* ({
     // A save that names no model keeps the bot's own; only a new bot takes its thread's.
     const modelSelection = input.modelSelection ?? storedModelSelection ?? shell.modelSelection;
     const runtimeMode = input.runtimeMode ?? existing?.runtime_mode ?? shell.runtimeMode;
+    const collaborationPolicy =
+      input.collaborationPolicy ??
+      (existing?.collaboration_policy && isCollaborationPolicy(existing.collaboration_policy)
+        ? existing.collaboration_policy
+        : DEFAULT_BOT_COLLABORATION_POLICY);
+    const allowedCallerBotIdsJson =
+      input.allowedCallerBotIds !== undefined
+        ? encodeStringArrayJson([...new Set(input.allowedCallerBotIds)])
+        : (existing?.allowed_caller_bot_ids_json ?? "[]");
+    const sharedSkillsEnabled =
+      input.sharedSkillsEnabled ??
+      (existing?.shared_skills_enabled === undefined || existing?.shared_skills_enabled === null
+        ? true
+        : existing.shared_skills_enabled !== 0);
     const now = DateTime.formatIso(yield* DateTime.now);
 
     // One thread is at most one bot's home. A save that names a home another bot owns is a
@@ -324,11 +397,14 @@ export const make = Effect.fnUntraced(function* ({
           INSERT INTO bots (
             bot_id, home_thread_id, project_id, name, purpose, enabled,
             model_selection_json, runtime_mode, interaction_mode, browser_profile_id,
+            collaboration_policy, allowed_caller_bot_ids_json, shared_skills_enabled,
             created_by, creation_source, created_at, updated_at
           ) VALUES (
             ${input.id}, ${homeThreadId}, ${shell.projectId}, ${name}, ${purpose},
             ${input.enabled ? 1 : 0}, ${encodeModelSelectionJson(modelSelection)},
-            ${runtimeMode}, ${shell.interactionMode}, ${browserProfileId}, 'user', 'web', ${now}, ${now}
+            ${runtimeMode}, ${shell.interactionMode}, ${browserProfileId},
+            ${collaborationPolicy}, ${allowedCallerBotIdsJson}, ${sharedSkillsEnabled ? 1 : 0},
+            'user', 'web', ${now}, ${now}
           )
         `
         : sql`
@@ -341,6 +417,9 @@ export const make = Effect.fnUntraced(function* ({
             model_selection_json = ${encodeModelSelectionJson(modelSelection)},
             runtime_mode = ${runtimeMode},
             browser_profile_id = ${browserProfileId},
+            collaboration_policy = ${collaborationPolicy},
+            allowed_caller_bot_ids_json = ${allowedCallerBotIdsJson},
+            shared_skills_enabled = ${sharedSkillsEnabled ? 1 : 0},
             updated_at = ${now}
           WHERE bot_id = ${input.id}
         `;
@@ -384,6 +463,17 @@ export const make = Effect.fnUntraced(function* ({
           ),
         ),
       );
+    if (skills !== undefined) {
+      yield* skills
+        .syncHomeSkills(bot.id, bot.sharedSkillsEnabled)
+        .pipe(
+          Effect.catch((cause) =>
+            Effect.logWarning("Could not sync a bot's skills.").pipe(
+              Effect.annotateLogs({ botId: bot.id, cause }),
+            ),
+          ),
+        );
+    }
     if (existing !== undefined && existing.name !== bot.name) {
       yield* renameHomeProject(bot).pipe(
         Effect.catch((cause) =>
@@ -401,6 +491,14 @@ export const make = Effect.fnUntraced(function* ({
     function* (input) {
       if (input.browserProfileId === INCOGNITO_BROWSER_PROFILE_ID) {
         return yield* botError("Cannot pin the incognito browser profile to a bot.");
+      }
+      if (input.inheritFrom !== undefined) {
+        const sourceBot = yield* getById(input.inheritFrom.sourceBotId);
+        if (sourceBot === null) {
+          return yield* botError("Source bot to inherit from was not found.", {
+            botId: input.inheritFrom.sourceBotId,
+          });
+        }
       }
       const slug = input.name
         .toLowerCase()
@@ -424,6 +522,25 @@ export const make = Effect.fnUntraced(function* ({
           soul: input.soul,
           browserProfileId: input.browserProfileId ?? null,
         });
+        if (input.inheritFrom !== undefined) {
+          if (
+            (input.inheritFrom.soul || input.inheritFrom.memory) &&
+            memory.copyFromBot !== undefined
+          ) {
+            yield* memory.copyFromBot({
+              sourceBotId: input.inheritFrom.sourceBotId,
+              targetBotId: botId,
+              includeSoul: input.inheritFrom.soul,
+              includeMemory: input.inheritFrom.memory,
+            });
+          }
+          if (input.inheritFrom.skills && skills?.copyBotSkills !== undefined) {
+            yield* skills.copyBotSkills({
+              sourceBotId: input.inheritFrom.sourceBotId,
+              targetBotId: botId,
+            });
+          }
+        }
         yield* projects.create({
           commandId: yield* commandId,
           projectId,
@@ -458,6 +575,15 @@ export const make = Effect.fnUntraced(function* ({
             ...(input.browserProfileId === undefined
               ? {}
               : { browserProfileId: input.browserProfileId }),
+            ...(input.collaborationPolicy === undefined
+              ? {}
+              : { collaborationPolicy: input.collaborationPolicy }),
+            ...(input.allowedCallerBotIds === undefined
+              ? {}
+              : { allowedCallerBotIds: input.allowedCallerBotIds }),
+            ...(input.sharedSkillsEnabled === undefined
+              ? {}
+              : { sharedSkillsEnabled: input.sharedSkillsEnabled }),
           });
         }).pipe(
           // A bot that did not come to be leaves no project behind for its owner to wonder about.
@@ -495,6 +621,9 @@ export const make = Effect.fnUntraced(function* ({
       yield* scheduledTasks
         .delete({ id: ScheduledTaskId.make(botLookAroundTaskId(input.id)) })
         .pipe(Effect.ignore);
+      yield* scheduledTasks
+        .delete({ id: ScheduledTaskId.make(botReflectTaskId(input.id)) })
+        .pipe(Effect.ignore);
       // Its other conversations stop being a bot's too, so a later bot cannot inherit them.
       const others = yield* sql<{ thread_id: string }>`
         SELECT t.thread_id
@@ -523,90 +652,135 @@ export const make = Effect.fnUntraced(function* ({
   );
 
   /**
-   * Resolves the bot that owns `threadId` first (without filtering by `browser_profile_id IS NOT NULL`)
-   * so an unpinned bot in a shared project never falls back to another bot's pinned profile.
+   * Resolves the bot that owns `threadId`.
    * Priority: (1) bot home thread, (2) `bot:<id>` tag on the thread, (3) single-bot home project.
    */
+  const resolveBotForThread: BotService["Service"]["resolveBotForThread"] = Effect.fn(
+    "BotService.resolveBotForThread",
+  )(
+    function* (threadId) {
+      // 1. Direct match on the bot's home thread.
+      const homeRows = yield* sql<BotRow>`
+        SELECT
+          bot_id, home_thread_id, project_id, name, purpose, enabled,
+          model_selection_json, runtime_mode, interaction_mode, browser_profile_id,
+          collaboration_policy, allowed_caller_bot_ids_json, shared_skills_enabled,
+          created_by, creation_source, created_at, updated_at
+        FROM bots
+        WHERE home_thread_id = ${threadId}
+        LIMIT 1
+      `.pipe(NodeSqliteClient.readOnly);
+      if (homeRows.length > 0) {
+        return yield* decodeRow(homeRows[0]!);
+      }
+
+      // 2. Inspect thread projection safely (guarding against malformed JSON or non-array tags).
+      const threadRows = yield* sql<{
+        readonly project_id: string | null;
+        readonly tags_json: string | null;
+      }>`
+        SELECT
+          project_id,
+          CASE
+            WHEN json_valid(payload_json) AND json_type(payload_json, '$.tags') = 'array'
+            THEN json_extract(payload_json, '$.tags')
+            ELSE NULL
+          END AS tags_json
+        FROM orchestration_v2_projection_threads
+        WHERE thread_id = ${threadId}
+        LIMIT 1
+      `.pipe(NodeSqliteClient.readOnly);
+      const threadRow = threadRows[0];
+      if (!threadRow) return null;
+
+      if (threadRow.tags_json !== null) {
+        const tags = yield* decodeStringArrayJson(threadRow.tags_json).pipe(
+          Effect.orElseSucceed(() => [] as ReadonlyArray<string>),
+        );
+        const taggedBotId = botIdOfTags(tags);
+        if (taggedBotId !== null) {
+          return yield* getById(taggedBotId);
+        }
+      }
+
+      // 3. Fallback only when the thread lives inside a single bot's own project.
+      if (!threadRow.project_id) return null;
+      const projectBots = yield* sql<BotRow>`
+        SELECT
+          bot_id, home_thread_id, project_id, name, purpose, enabled,
+          model_selection_json, runtime_mode, interaction_mode, browser_profile_id,
+          collaboration_policy, allowed_caller_bot_ids_json, shared_skills_enabled,
+          created_by, creation_source, created_at, updated_at
+        FROM bots
+        WHERE project_id = ${threadRow.project_id}
+        ORDER BY bot_id ASC
+        LIMIT 2
+      `.pipe(NodeSqliteClient.readOnly);
+      if (projectBots.length !== 1) return null;
+      return yield* decodeRow(projectBots[0]!);
+    },
+    Effect.orElseSucceed(() => null),
+  );
+
   const resolveBrowserProfileForThread: BotService["Service"]["resolveBrowserProfileForThread"] =
-    Effect.fn("BotService.resolveBrowserProfileForThread")(
-      function* (threadId) {
-        // 1. Direct match on the bot's home thread.
-        const homeRows = yield* sql<{ readonly browser_profile_id: string | null }>`
-          SELECT browser_profile_id
-          FROM bots
-          WHERE home_thread_id = ${threadId}
-          LIMIT 1
-        `.pipe(NodeSqliteClient.readOnly);
-        if (homeRows.length > 0) {
-          return normalizePinnedProfile(homeRows[0]?.browser_profile_id);
-        }
+    Effect.fn("BotService.resolveBrowserProfileForThread")(function* (threadId) {
+      const bot = yield* resolveBotForThread(threadId);
+      return bot?.browserProfileId ?? null;
+    });
 
-        // 2. Inspect thread projection safely (guarding against malformed JSON or non-array tags).
-        const threadRows = yield* sql<{
-          readonly project_id: string | null;
-          readonly tags_json: string | null;
-        }>`
-          SELECT
-            project_id,
-            CASE
-              WHEN json_valid(payload_json) AND json_type(payload_json, '$.tags') = 'array'
-              THEN json_extract(payload_json, '$.tags')
-              ELSE NULL
-            END AS tags_json
-          FROM orchestration_v2_projection_threads
-          WHERE thread_id = ${threadId}
-          LIMIT 1
-        `.pipe(NodeSqliteClient.readOnly);
-        const threadRow = threadRows[0];
-        if (!threadRow) return null;
-
-        if (threadRow.tags_json !== null) {
-          const tags = yield* decodeStringArrayJson(threadRow.tags_json).pipe(
-            Effect.orElseSucceed(() => [] as ReadonlyArray<string>),
-          );
-          const taggedBotId = botIdOfTags(tags);
-          if (taggedBotId !== null) {
-            const taggedRows = yield* sql<{ readonly browser_profile_id: string | null }>`
-              SELECT browser_profile_id
-              FROM bots
-              WHERE bot_id = ${taggedBotId}
-              LIMIT 1
-            `.pipe(NodeSqliteClient.readOnly);
-            return normalizePinnedProfile(taggedRows[0]?.browser_profile_id);
-          }
-        }
-
-        // 3. Fallback only when the thread lives inside a single bot's own project.
-        if (!threadRow.project_id) return null;
-        const projectBots = yield* sql<{ readonly browser_profile_id: string | null }>`
-          SELECT browser_profile_id
-          FROM bots
-          WHERE project_id = ${threadRow.project_id}
-          ORDER BY bot_id ASC
-          LIMIT 2
-        `.pipe(NodeSqliteClient.readOnly);
-        if (projectBots.length !== 1) return null;
-        return normalizePinnedProfile(projectBots[0]?.browser_profile_id);
-      },
-      Effect.orElseSucceed(() => null),
-    );
+  const uploadIcon: BotService["Service"]["uploadIcon"] = Effect.fn("BotService.uploadIcon")(
+    function* (input) {
+      if (memory.writeIcon === undefined) {
+        return yield* botError("Icon upload is not available.", { botId: input.botId });
+      }
+      const bot = yield* getById(input.botId);
+      if (bot === null) {
+        return yield* botError("Bot not found.", { botId: input.botId });
+      }
+      const faviconPath = yield* memory.writeIcon({
+        botId: bot.id,
+        filename: input.filename,
+        contentBase64: input.contentBase64,
+      });
+      const now = yield* Clock.currentTimeMillis;
+      const commandId = CommandId.make(`bot-icon:${bot.id}:${now}`);
+      yield* projects
+        .update({
+          commandId,
+          projectId: bot.projectId,
+          faviconPath,
+          projectIcon: null,
+        })
+        .pipe(
+          Effect.mapError((cause) =>
+            botError("Could not update the bot's icon.", { botId: bot.id, cause }),
+          ),
+        );
+      return { faviconPath };
+    },
+  );
 
   return BotService.of({
     list,
+    getById,
     subscribeList,
     create,
     upsert,
     delete: deleteBot,
+    resolveBotForThread,
     resolveBrowserProfileForThread,
+    uploadIcon,
   });
 });
 
 export const layer = Layer.effect(
   BotService,
   Effect.gen(function* () {
+    const skills = yield* Effect.serviceOption(BotSkillService);
     return yield* make({
       threads: yield* ThreadManagementService.ThreadManagementService,
       memory: yield* BotMemory,
+      ...(skills._tag === "Some" ? { skills: skills.value } : {}),
       projects: yield* ProjectService,
       scheduledTasks: yield* ScheduledTaskService.ScheduledTaskService,
     });

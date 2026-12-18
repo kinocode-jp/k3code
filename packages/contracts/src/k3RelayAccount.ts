@@ -4,6 +4,7 @@ import * as Schema from "effect/Schema";
 
 import { EnvironmentAuthorizationError } from "./auth.ts";
 import { NonNegativeInt, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { DEFAULT_K3_RELAY_URL } from "./k3Relay.ts";
 
 /**
  * Accounts on the host side of the K3 relay (spec v3.5 §20): signing this host in to an account
@@ -21,6 +22,14 @@ export const K3_RELAY_ACCOUNT_METHODS = {
 
 export const K3RelayAccountProvider = Schema.Literals(["kinocode", "github", "google", "apple"]);
 export type K3RelayAccountProvider = typeof K3RelayAccountProvider.Type;
+
+export function k3RelaySessionProvider(
+  relayUrl: string,
+  provider: K3RelayAccountProvider,
+): K3RelayAccountProvider {
+  const relay = relayUrl.replace(/^https:/u, "wss:").replace(/\/$/u, "");
+  return provider === "google" && relay === DEFAULT_K3_RELAY_URL ? "kinocode" : provider;
+}
 
 export const K3RelayAccountFailure = Schema.Literals([
   "policy-disallowed",

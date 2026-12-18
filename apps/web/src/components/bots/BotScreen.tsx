@@ -18,22 +18,30 @@ import {
   ListIcon,
   MessageSquarePlusIcon,
   PencilIcon,
+  PlusIcon,
+  RefreshCwIcon,
   TelescopeIcon,
   Trash2Icon,
+  UserIcon,
   UsersIcon,
+  WrenchIcon,
 } from "lucide-react";
 import { useEffect, useId, useState, type ReactElement, type ReactNode } from "react";
 import {
   AuthPreviewOperateScope,
   BOT_LOOK_AROUND_EVERY_MS,
   BOT_MEMORY_PATH,
+  BOT_REFLECT_EVERY_MS,
   BOT_SOUL_PATH,
+  BOT_USER_PATH,
   type Bot,
   type BotId,
+  type BotSkillSummary,
   type EnvironmentId,
   ScheduledTaskId,
   type ThreadId,
   botLookAroundTaskId,
+  botReflectTaskId,
 } from "@t3tools/contracts";
 
 import { useBrowserDefaults } from "~/browser/browserDefaults";
@@ -71,7 +79,13 @@ import {
 import { Switch } from "../ui/switch";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { BotAvatar } from "./BotAvatar";
-import { openBotFileDialog, openDeleteBotDialog, openEditBotDialog } from "./BotDialogs";
+import {
+  openBotFileDialog,
+  openBotIconDialog,
+  openBotSkillDialog,
+  openDeleteBotDialog,
+  openEditBotDialog,
+} from "./BotDialogs";
 import { useBotActions } from "./useBotActions";
 
 /** Card rows truncate in a narrow panel, so hovering shows the whole text. */
@@ -99,9 +113,18 @@ const LOOK_AROUND_PROMPT = msg(
   "Look around. Check the folders you work in and what you were last asked to do. If something is waiting on your owner or looks stuck, say so in at most three short points, each with the next step you suggest. If nothing needs attention, answer only that nothing needs attention. Do not change anything.",
 );
 
+const REFLECT_TITLE = msg("Reflect & improve");
+const REFLECT_PROMPT = msg(
+  "Run a self-improvement reflection over your recent conversations. Use t3_thread_list and t3_thread_read to review recent wins, mistakes, and owner feedback across your threads. Then: (1) use t3_bot_memory to deduplicate and refine MEMORY.md, move long details to memory/<topic>.md, and update USER.md with owner preferences; (2) use t3_bot_skill to capture recurring multi-step workflows as SKILL.md playbooks or patch pitfalls in existing skills; (3) never overwrite SOUL.md; if you recommend changing SOUL.md, propose the exact diff and reason here for owner approval. End with a brief summary of what you learned.",
+);
+
 /** One per bot, so the switch finds its own task whatever the task is renamed to. */
 function lookAroundTaskId(bot: Bot): ScheduledTaskId {
   return ScheduledTaskId.make(botLookAroundTaskId(bot.id));
+}
+
+function reflectTaskId(bot: Bot): ScheduledTaskId {
+  return ScheduledTaskId.make(botReflectTaskId(bot.id));
 }
 
 function BotScreen(props: {
@@ -125,11 +148,19 @@ function BotScreen(props: {
               THREAD_DETAILS_PANEL_ROW_CONTENT_CLASS,
             )}
           >
-            <BotAvatar
-              environmentId={props.environmentId}
-              bot={bot}
-              className={cn(THREAD_DETAILS_PANEL_ICON_CLASS, "mt-0.5")}
-            />
+            <button
+              type="button"
+              aria-label={gt`Change bot icon`}
+              disabled={!actions.canOperate}
+              onClick={() => openBotIconDialog(props.environmentId, bot.id)}
+              className="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-md transition-colors hover:bg-muted disabled:pointer-events-none disabled:opacity-60"
+            >
+              <BotAvatar
+                environmentId={props.environmentId}
+                bot={bot}
+                className={THREAD_DETAILS_PANEL_ICON_CLASS}
+              />
+            </button>
             <div className="min-w-0 flex-1">
               <FullTextTooltip
                 label={bot.name}
@@ -193,6 +224,29 @@ function BotScreen(props: {
               <FullTextTooltip
                 label={
                   <>
+                    <T>About you</T> ({BOT_USER_PATH})
+                  </>
+                }
+                render={
+                  <ThreadDetailsControl
+                    variant="ghost"
+                    onClick={() => openBotFileDialog(props.environmentId, bot.id, BOT_USER_PATH)}
+                  />
+                }
+              >
+                <UserIcon className={THREAD_DETAILS_PANEL_ICON_CLASS} aria-hidden />
+                <span className="min-w-0 flex-1 truncate">
+                  <T>About you</T>
+                </span>
+                <span className="ms-2 shrink-0 font-mono text-2xs text-muted-foreground">
+                  {BOT_USER_PATH}
+                </span>
+              </FullTextTooltip>
+            </li>
+            <li>
+              <FullTextTooltip
+                label={
+                  <>
                     <T>Facts it keeps</T> ({BOT_MEMORY_PATH})
                   </>
                 }
@@ -215,7 +269,96 @@ function BotScreen(props: {
           </ul>
         </ThreadDetailsSection>
       )}
+      {props.section === "settings" ? null : (
+        <BotSkillsSection environmentId={props.environmentId} bot={bot} />
+      )}
     </>
+  );
+}
+
+function BotSkillsSection(props: { readonly environmentId: EnvironmentId; readonly bot: Bot }) {
+  const { environmentId, bot } = props;
+  const gt = useGT();
+  const actions = useBotActions(environmentId);
+  const headingId = useId();
+  const listSkills = useAtomCommand(serverEnvironment.listBotSkills, {
+    label: "bot list skills",
+    reportFailure: false,
+  });
+  const [skills, setSkills] = useState<ReadonlyArray<BotSkillSummary> | null>(null);
+
+  const refresh = () => {
+    void listSkills({ environmentId, input: { botId: bot.id } }).then((result) => {
+      setSkills(result._tag === "Success" ? result.value.skills : []);
+    });
+  };
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- loads bot skills from the server when opening memory
+  useEffect(() => {
+    let cancelled = false;
+    void listSkills({ environmentId, input: { botId: bot.id } }).then((result) => {
+      if (cancelled) return;
+      setSkills(result._tag === "Success" ? result.value.skills : []);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [bot.id, environmentId, listSkills]);
+
+  return (
+    <ThreadDetailsSection headingId={headingId} title={gt`Skills`}>
+      <ul className="m-0 flex list-none flex-col p-0">
+        {skills === null ? (
+          <li className="px-2 py-1 text-2xs text-muted-foreground">
+            <T>Loading…</T>
+          </li>
+        ) : skills.length === 0 ? (
+          <li className="px-2 py-1 text-2xs text-muted-foreground">
+            <T>No skills yet. Bots create and refine skills as they learn.</T>
+          </li>
+        ) : (
+          skills.map((skill) => (
+            <li key={`${skill.scope}:${skill.name}`}>
+              <FullTextTooltip
+                label={skill.description ? `${skill.name}: ${skill.description}` : skill.name}
+                render={
+                  <ThreadDetailsControl
+                    variant="ghost"
+                    onClick={() =>
+                      openBotSkillDialog(environmentId, bot.id, {
+                        name: skill.name,
+                        scope: skill.scope,
+                        onChanged: refresh,
+                      })
+                    }
+                  />
+                }
+              >
+                <WrenchIcon className={THREAD_DETAILS_PANEL_ICON_CLASS} aria-hidden />
+                <span className="min-w-0 flex-1 truncate">{skill.name}</span>
+                {skill.scope === "shared" ? (
+                  <span className="ms-2 shrink-0 text-2xs text-muted-foreground">
+                    <T>Shared</T>
+                  </span>
+                ) : null}
+              </FullTextTooltip>
+            </li>
+          ))
+        )}
+        <li>
+          <ThreadDetailsControl
+            variant="ghost"
+            disabled={!actions.canOperate}
+            onClick={() => openBotSkillDialog(environmentId, bot.id, { onChanged: refresh })}
+          >
+            <PlusIcon className={THREAD_DETAILS_PANEL_ICON_CLASS} aria-hidden />
+            <span className="min-w-0 flex-1 truncate">
+              <T>New skill</T>
+            </span>
+          </ThreadDetailsControl>
+        </li>
+      </ul>
+    </ThreadDetailsSection>
   );
 }
 
@@ -257,6 +400,13 @@ function BotMoreMenu(props: {
             <T>Go to its home thread</T>
           </MenuItem>
         )}
+        <MenuItem
+          disabled={!actions.canOperate}
+          onClick={() => openBotIconDialog(environmentId, bot.id)}
+        >
+          <PencilIcon aria-hidden />
+          <T>Change icon</T>
+        </MenuItem>
         <MenuItem
           onClick={() =>
             void navigate({ to: "/settings/scheduled-tasks", search: { environmentId } })
@@ -551,6 +701,80 @@ function useBotConversations(environmentId: EnvironmentId, bot: Bot) {
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 }
 
+function BotReflectRow(props: { readonly environmentId: EnvironmentId; readonly bot: Bot }) {
+  const { environmentId, bot } = props;
+  const gt = useGT();
+  const resolve = useMessages();
+  const actions = useBotActions(environmentId);
+  const tasks = useEnvironmentQuery(
+    serverEnvironment.scheduledTasksLive({ environmentId, input: {} }),
+    resolve,
+  );
+  const upsertTask = useAtomCommand(serverEnvironment.upsertScheduledTask, {
+    label: "bot reflect create",
+  });
+  const setTaskEnabled = useAtomCommand(serverEnvironment.setScheduledTaskEnabled, {
+    label: "bot reflect toggle",
+  });
+  const [busy, setBusy] = useState(false);
+
+  const taskId = reflectTaskId(bot);
+  const task = (tasks.data?.tasks ?? []).find((candidate) => candidate.id === taskId) ?? null;
+
+  const toggle = async (enabled: boolean) => {
+    if (busy || !actions.canOperate) return;
+    setBusy(true);
+    await (task !== null
+      ? setTaskEnabled({ environmentId, input: { id: taskId, enabled } })
+      : upsertTask({
+          environmentId,
+          input: {
+            id: taskId,
+            title: resolve(REFLECT_TITLE),
+            prompt: resolve(REFLECT_PROMPT),
+            enabled: true,
+            schedule: { type: "interval", everyMs: BOT_REFLECT_EVERY_MS },
+            projectId: bot.projectId,
+            threadId: bot.homeThreadId,
+            workspaceStrategy: { type: "root" },
+            modelSelection: bot.modelSelection,
+            runtimeMode: bot.runtimeMode,
+            interactionMode: bot.interactionMode,
+          },
+        }));
+    setBusy(false);
+  };
+
+  return (
+    <div className={cn("flex items-center py-1.5", THREAD_DETAILS_PANEL_ROW_CONTENT_CLASS)}>
+      <RefreshCwIcon className={THREAD_DETAILS_PANEL_ICON_CLASS} aria-hidden />
+      <FullTextTooltip
+        label={
+          <>
+            <T>Reflect &amp; improve</T>
+            {": "}
+            <T>Reviews recent conversations daily to distill memory and refine skills.</T>
+          </>
+        }
+        render={<div className="min-w-0 flex-1" />}
+      >
+        <span className="block truncate text-sm font-medium text-foreground/80">
+          <T>Reflect &amp; improve</T>
+        </span>
+        <p className="truncate text-2xs text-muted-foreground">
+          <T>Reviews recent conversations daily to distill memory and refine skills.</T>
+        </p>
+      </FullTextTooltip>
+      <Switch
+        checked={task?.enabled === true}
+        disabled={busy || !actions.canOperate}
+        aria-label={gt`Reflect & improve`}
+        onCheckedChange={(enabled) => void toggle(enabled)}
+      />
+    </div>
+  );
+}
+
 export function BotAutomations({
   environmentId,
   bot,
@@ -562,10 +786,15 @@ export function BotAutomations({
   return (
     <>
       <BotLookAroundRow environmentId={environmentId} bot={bot} />
+      <BotReflectRow environmentId={environmentId} bot={bot} />
       <ThreadAutomationsPanel
         environmentId={environmentId}
         threadId={bot.homeThreadId}
-        matchesTask={(task) => task.id !== lookAroundTaskId(bot) && isBotAutomation(task, bot, ids)}
+        matchesTask={(task) =>
+          task.id !== lookAroundTaskId(bot) &&
+          task.id !== reflectTaskId(bot) &&
+          isBotAutomation(task, bot, ids)
+        }
       />
     </>
   );

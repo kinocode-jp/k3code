@@ -2,10 +2,10 @@ import { msg, type Msg } from "gt-react-native";
 
 export const NAVIGATION_TAB_ORDER = [
   "threads",
-  "pullRequests",
-  "usage",
-  "issues",
   "bots",
+  "usage",
+  "pullRequests",
+  "issues",
   "scheduledTasks",
   "workflows",
   "projects",
@@ -17,11 +17,11 @@ export type BottomBarTab = NavigationTab | "settings";
 
 export const DEFAULT_BOTTOM_BAR_TAB_ORDER: readonly BottomBarTab[] = [
   "threads",
-  "pullRequests",
+  "bots",
   "usage",
   "settings",
+  "pullRequests",
   "issues",
-  "bots",
   "scheduledTasks",
   "workflows",
   "projects",
@@ -30,8 +30,8 @@ export const DEFAULT_BOTTOM_BAR_TAB_ORDER: readonly BottomBarTab[] = [
 ] as const;
 
 export const DEFAULT_HIDDEN_NAVIGATION_TABS: readonly NavigationTab[] = [
+  "pullRequests",
   "issues",
-  "bots",
   "scheduledTasks",
   "workflows",
   "projects",

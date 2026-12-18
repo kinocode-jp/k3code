@@ -1,3 +1,4 @@
+import "~/index.css";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import { DEFAULT_RESOLVED_KEYBINDINGS } from "@t3tools/shared/keybindings";
@@ -6,6 +7,7 @@ import { EnvironmentId, ProjectId } from "@t3tools/contracts";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { act, render } from "../../test/render";
+import { CloudStorageSection } from "./settings/CloudStorageSection";
 import { CommandPalette } from "./CommandPalette";
 import { openCommandPalette } from "../commandPaletteBus";
 import { DraftId } from "../composerDraftStore";
@@ -132,6 +134,7 @@ vi.mock("../state/environments", async (original) => ({
     ],
   }),
   usePrimaryEnvironmentId: () => "local",
+  usePrimaryEnvironment: () => null,
   useEnvironmentProviders: () => new Map(),
 }));
 vi.mock("../state/entities", async (original) => ({
@@ -159,6 +162,7 @@ vi.mock("../state/session", async (original) => ({
   ...(await original<typeof import("../state/session")>()),
   useEnvironmentScope: (_environmentId: unknown, scope: string) => scope !== scopes.denied,
   readEnvironmentScope: () => true,
+  useEnvironmentsWithScope: () => new Set(["local"]),
 }));
 vi.mock("../state/filesystem", async (original) => ({
   ...(await original<typeof import("../state/filesystem")>()),
@@ -167,6 +171,22 @@ vi.mock("../state/filesystem", async (original) => ({
 vi.mock("../state/query", async (original) => ({
   ...(await original<typeof import("../state/query")>()),
   useEnvironmentQuery: (atom: unknown) => {
+    if (
+      atom ===
+      filesystemEnvironment.browse({
+        environmentId: EnvironmentId.make("local"),
+        input: { partialPath: "~/", cloudFoldersOnly: true },
+      })
+    ) {
+      return {
+        data: {
+          parentPath: "/home",
+          entries: [],
+          cloudFolders: [{ provider: "Dropbox", path: "/home/Dropbox" }],
+        },
+        isPending: false,
+      };
+    }
     const remoteBrowse = (partialPath: string) =>
       filesystemEnvironment.browse({
         environmentId: EnvironmentId.make("remote"),
@@ -193,6 +213,31 @@ async function submitProjectAdd(source: string, input: string, draftId?: DraftId
 }
 
 const environmentId = EnvironmentId.make("local");
+
+it("クラウドの同期先を選んだ段階ではプロジェクトを追加しない", async () => {
+  setup();
+  await using _screen = await render(<CommandPalette>{null}</CommandPalette>);
+  await act(() => openCommandPalette({ open: "add-project" }));
+  await page.getByText("Cloud storage", { exact: true }).click();
+  await expect
+    .element(page.getByRole("link", { name: /OneDrive/ }))
+    .toHaveAttribute("href", "https://www.microsoft.com/microsoft-365/onedrive/download");
+  await page.getByRole("button", { name: /Dropbox/ }).click();
+  await expect.element(page.getByRole("combobox")).toHaveValue("/home/Dropbox/");
+  expect(scopes.addProject).not.toHaveBeenCalled();
+});
+
+it("設定で選んだ同期フォルダを追加前に確認できる", async () => {
+  setup();
+  await using _screen = await render(
+    <CommandPalette>
+      <CloudStorageSection environmentId={environmentId} />
+    </CommandPalette>,
+  );
+  await page.getByRole("button", { name: "Browse folders" }).click();
+  await expect.element(page.getByRole("combobox")).toHaveValue("/home/Dropbox/");
+  expect(scopes.addProject).not.toHaveBeenCalled();
+});
 
 it.each([
   {

@@ -1,3 +1,4 @@
+import { workspace } from "../../../mcpApps/GoogleWorkspace.ts";
 import {
   type McpServerConfig,
   type McpServerProjectOverride,
@@ -302,6 +303,15 @@ const access = Effect.gen(function* () {
   return { ...context, descriptor, settings: yield* Settings.ServerSettingsService };
 });
 export const layer = McpToolAccess.toLayer(EnvironmentToolkit, {
+  t3_google_workspace: McpToolAccess.writesEnvironment(({ request }) =>
+    Effect.gen(function* () {
+      yield* access;
+      return yield* workspace(
+        request ? { action: "workspace", ...request } : { action: "accounts" },
+        true,
+      );
+    }),
+  ),
   t3_environment_read: McpToolAccess.reads(() =>
     Effect.gen(function* () {
       const { descriptor, settings } = yield* access;

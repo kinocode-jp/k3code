@@ -30,6 +30,7 @@ function setup() {
     interruptedAt: undefined as number | undefined,
     host: null as K3RelayHostState | null,
     providers: [] as K3RelayAccountProvider[],
+    createOffer: vi.fn(async () => ({ ok: false as const, error: null })),
     setEnabled: vi.fn(async () => ({ ok: true as const, value: undefined })),
     setMcp: vi.fn(async () => ({ ok: true as const, value: undefined })),
     signIn: vi.fn(async () => ({
@@ -88,7 +89,12 @@ function setup() {
       <K3RelaySettingsPanel
         {...props}
         relay={{ state, error: null, loaded: true }}
-        host={{ ...makeActions(), setEnabled: login.setEnabled, setMcp: login.setMcp }}
+        host={{
+          ...makeActions(),
+          createOffer: login.createOffer,
+          setEnabled: login.setEnabled,
+          setMcp: login.setMcp,
+        }}
         Account={Account}
       />
     );
@@ -155,6 +161,30 @@ const makeActions = () =>
   }) satisfies K3RelaySettingsActions;
 
 describe("K3RelaySettingsView", () => {
+  it("オフからQR接続を選んでもアカウント認証を開始しない", async () => {
+    const { login, K3RelaySettings } = setup();
+    login.host = { ...baseState, enabled: false, registered: false, status: "disabled" };
+    const panel = () => (
+      <K3RelaySettings
+        state={login.host}
+        environmentId={EnvironmentId.make("local")}
+        localHost
+        canWrite
+        networkAccessEnabled
+      />
+    );
+    await using screen = await render(panel());
+    expect(screen.getByTestId("connected-phones").query()).toBeNull();
+    await screen.getByRole("button", { name: "Pair with a QR code" }).click();
+    await vi.waitFor(() => expect(login.createOffer).toHaveBeenCalledTimes(1));
+    expect(login.setEnabled).toHaveBeenCalledWith(true);
+    login.host = baseState;
+    await screen.rerender(panel());
+    expect(login.signIn).not.toHaveBeenCalled();
+    expect(screen.getByRole("switch", { name: "Approve new devices" }).query()).toBeNull();
+    await screen.getByRole("button", { name: "Advanced", exact: true }).click();
+    await expect.element(screen.getByRole("switch", { name: "Approve new devices" })).toBeVisible();
+  });
   it("オンにした端末で登録完了後に一度だけ Kinocode の認証を開く", async () => {
     const { login, K3RelaySettings } = setup();
     using _shell = vi
@@ -171,7 +201,7 @@ describe("K3RelaySettingsView", () => {
       />
     );
     await using screen = await render(panel());
-    await screen.getByRole("switch", { name: "Turn K3 Connect on or off" }).click();
+    await screen.getByRole("button", { name: "Sign in with Kinocode" }).click();
     expect(login.signIn).not.toHaveBeenCalled();
     login.providers = [];
     login.host = baseState;
@@ -229,6 +259,7 @@ describe("K3RelaySettingsView", () => {
     );
     const open = vi.spyOn(window, "open").mockReturnValue(null);
     try {
+      await screen.getByRole("button", { name: "Advanced", exact: true }).click();
       await screen.getByRole("button", { name: "Sign in and allow my Kinocode devices" }).click();
       expect(login.signIn).toHaveBeenCalledWith("kinocode", expect.any(Boolean), true);
     } finally {
@@ -421,7 +452,7 @@ describe("K3RelaySettingsView", () => {
         canWrite
         busy={false}
         offer={null}
-        networkAccessEnabled
+        networkAccessEnabled={false}
         actions={actions}
         state={{
           ...baseState,
@@ -448,7 +479,7 @@ describe("K3RelaySettingsView", () => {
               lastSeenAt: null,
               status: "active",
               revokedAt: null,
-              connectedSessions: 0,
+              connectedSessions: 1,
               notifications: false,
               permissions: [],
               approvedVia: "qr",
@@ -458,6 +489,12 @@ describe("K3RelaySettingsView", () => {
         }}
       />,
     );
+    const connected = screen.getByTestId("connected-phones");
+    await expect.element(connected.getByText("Phone")).toBeVisible();
+    await expect.element(connected.getByText("Connected devices: 1")).toBeVisible();
+    expect(screen.getByText("Old laptop").query()).toBeNull();
+    await expect.element(screen.getByText("Network access is off")).toBeVisible();
+    await screen.getByRole("button", { name: "Advanced", exact: true }).click();
     const rows = screen.getByTestId("k3relay-device");
     await expect.element(rows.nth(1).getByText("Old laptop")).toBeVisible();
     await expect.element(rows.nth(1).getByText(/^Revoked/)).toBeVisible();
@@ -466,7 +503,7 @@ describe("K3RelaySettingsView", () => {
     expect(actions.revoke).toHaveBeenCalledWith("b".repeat(32));
   });
 
-  it("when the relay is off: no pairing, an Off status, and network access still explained when on", async () => {
+  it("オフでもQR接続を選択でき、詳細に状態を表示する", async () => {
     await using screen = await render(
       <K3RelaySettingsView
         canWrite
@@ -482,12 +519,13 @@ describe("K3RelaySettingsView", () => {
         }}
       />,
     );
+    await screen.getByRole("button", { name: "Advanced", exact: true }).click();
     await expect.element(screen.getByTestId("k3relay-status")).toHaveTextContent("Off");
-    expect(screen.getByRole("button", { name: "Add device" }).query()).toBeNull();
+    await expect.element(screen.getByRole("button", { name: "Pair with a QR code" })).toBeEnabled();
     expect(screen.getByText("Network access is off").query()).toBeNull();
   });
 
-  it("says the relay still reaches the machine while network access is off", async () => {
+  it("ペアリングした端末がなければネットワークの警告を出さない", async () => {
     await using screen = await render(
       <K3RelaySettingsView
         canWrite
@@ -498,10 +536,7 @@ describe("K3RelaySettingsView", () => {
         state={baseState}
       />,
     );
-    await expect.element(screen.getByText("Network access is off")).toBeVisible();
-    await expect
-      .element(screen.getByText(/Devices paired through the relay can still reach this machine/))
-      .toBeVisible();
+    expect(screen.getByText("Network access is off").query()).toBeNull();
   });
 
   it("turns relay notifications off and shows which devices receive them", async () => {
@@ -535,6 +570,7 @@ describe("K3RelaySettingsView", () => {
         }}
       />,
     );
+    await screen.getByRole("button", { name: "Advanced", exact: true }).click();
     await expect.element(screen.getByTestId("k3relay-device-notifications")).toBeVisible();
     await expect.element(screen.getByText(/end-to-end encrypted to its device/)).toBeVisible();
     await screen.getByRole("switch", { name: "Turn relay notifications on or off" }).click();
@@ -593,6 +629,7 @@ describe("K3RelaySettingsView", () => {
         screen.getByTestId("k3relay-introduction").getByText(/Phone is introducing New tablet/),
       )
       .toBeVisible();
+    await screen.getByRole("button", { name: "Advanced", exact: true }).click();
     await expect
       .element(screen.getByTestId("k3relay-device-introduced"))
       .toHaveTextContent("Added by introduction from Phone");
@@ -615,6 +652,7 @@ describe("K3RelaySettingsView", () => {
       />,
     );
     await expect.element(screen.getByText("K3 Connect")).toBeVisible();
+    await screen.getByRole("button", { name: "Advanced", exact: true }).click();
     await screen.getByRole("button", { name: "Self-host (k3-relay)" }).click();
     await expect
       .element(screen.getByRole("textbox", { name: "Relay server address" }))

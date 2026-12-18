@@ -119,6 +119,7 @@ export interface RelayConfig {
   /** HMAC key for provider identifiers. Lives in the environment, never in the database. */
   readonly accountHmacKey: string | null;
   readonly accountProviders: ReadonlyArray<AccountProviderConfig>;
+  readonly googleViaKinocode: boolean;
   /** Exact return addresses for the browser client, besides `k3relay://` and loopback. */
   readonly accountWebRedirects: ReadonlyArray<string>;
   readonly maxHostsPerAccount: number;
@@ -269,6 +270,7 @@ export const DEFAULT_CONFIG: RelayConfig = {
   accountTokenSeed: null,
   accountHmacKey: null,
   accountProviders: [],
+  googleViaKinocode: false,
   accountWebRedirects: [],
   maxHostsPerAccount: 20,
   accountStartsPerMinutePerIp: 10,
@@ -611,8 +613,15 @@ function loadAccountConfig(env: RelayEnv): Partial<RelayConfig> {
     throw new Error("sign-in needs ACCOUNT_ID_HMAC_KEY: at least 32 random characters");
   }
   const publicUrl = checkedUrl("RELAY_PUBLIC_URL", env.RELAY_PUBLIC_URL.trim()).replace(/\/$/u, "");
+  const official = publicUrl === "https://relay.k3.kinocode.jp";
+  const googleViaKinocode =
+    official &&
+    providers.some(
+      (p) => p.kind === "kinocode" && p.authorizeUrl === KINOCODE_DEFAULTS.authorizeUrl,
+    );
   return {
-    accountProviders: providers,
+    accountProviders: official ? providers.filter((p) => p.kind !== "google") : providers,
+    googleViaKinocode,
     accountWebRedirects: webRedirects,
     publicUrl,
     accountTokenSeed: env.ACCOUNT_TOKEN_SEED.trim(),

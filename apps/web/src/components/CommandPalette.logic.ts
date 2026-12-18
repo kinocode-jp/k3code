@@ -89,11 +89,13 @@ export interface WorkspaceFolderPickerTarget {
   readonly mode: "directory" | "project-directory";
 }
 
+type InitialFolder = { readonly environmentId: EnvironmentId; readonly path: string };
 export type CommandPaletteOpenIntent =
   | { readonly kind: "new-thread-in" | "change-theme" }
   | { readonly kind: "change-workspace-folder"; readonly target: WorkspaceFolderPickerTarget }
   | {
       readonly kind: "add-project";
+      readonly folder?: InitialFolder;
       /** The draft a project is being picked for; one with user content moves to it. */
       readonly draftId?: DraftId;
     }
@@ -122,7 +124,7 @@ export type CommandPaletteUiAction =
       readonly query: string;
       readonly linkedThreads?: CommandPaletteLinkedThreads;
     }
-  | { readonly _tag: "OpenAddProject"; readonly draftId?: DraftId }
+  | { readonly _tag: "OpenAddProject"; readonly folder?: InitialFolder; readonly draftId?: DraftId }
   | { readonly _tag: "OpenNewThreadIn" }
   | { readonly _tag: "OpenWorkspaceFolder"; readonly target: WorkspaceFolderPickerTarget }
   | { readonly _tag: "OpenChangeTheme" }
@@ -185,6 +187,7 @@ export function reduceCommandPaletteUiState(
     case "OpenAddProject":
       return openWithIntent({
         kind: "add-project",
+        ...(action.folder ? { folder: action.folder } : {}),
         ...(action.draftId ? { draftId: action.draftId } : {}),
       });
     case "OpenWorkspaceFolder":

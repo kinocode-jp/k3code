@@ -5,6 +5,7 @@ import { T, useGT } from "gt-react";
 import {
   ChevronDownIcon,
   ChevronRightIcon,
+  CopyIcon,
   MessageSquarePlusIcon,
   PencilIcon,
   PlusIcon,
@@ -24,7 +25,13 @@ import { WorkspacePageContainer } from "../WorkspacePageContainer";
 import { Button } from "../ui/button";
 import { ScrollArea } from "../ui/scroll-area";
 import { BotAvatar } from "./BotAvatar";
-import { openDeleteBotDialog, openEditBotDialog, openNewBotDialog } from "./BotDialogs";
+import {
+  openBotIconDialog,
+  openDeleteBotDialog,
+  openEditBotDialog,
+  openNewBotDialog,
+  openNewBotFromBotDialog,
+} from "./BotDialogs";
 import { BotAutomations, requestBotPage } from "./BotScreen";
 import { useBotActions } from "./useBotActions";
 
@@ -130,8 +137,14 @@ function BotCard(props: { readonly environmentId: EnvironmentId; readonly bot: B
                 { id: "page:history" as const, label: gt`Run history` },
                 { id: "page:automations" as const, label: gt`Automations` },
                 { id: "page:memory" as const, label: gt`Memory` },
+                { id: "icon" as const, label: gt`Change icon`, disabled: !actions.canOperate },
                 { id: "edit" as const, label: gt`Edit bot`, disabled: !actions.canOperate },
               ],
+            },
+            {
+              id: "inherit" as const,
+              label: gt`Create bot from this one`,
+              disabled: !actions.canOperate,
             },
             {
               id: "delete" as const,
@@ -153,8 +166,14 @@ function BotCard(props: { readonly environmentId: EnvironmentId; readonly bot: B
         case "new-conversation":
           void actions.startConversation(bot);
           break;
+        case "icon":
+          openBotIconDialog(environmentId, bot.id);
+          break;
         case "edit":
           openEditBotDialog(environmentId, bot.id);
+          break;
+        case "inherit":
+          openNewBotFromBotDialog(environmentId, bot.id);
           break;
         case "delete":
           openDeleteBotDialog(environmentId, bot.id);
@@ -171,13 +190,21 @@ function BotCard(props: { readonly environmentId: EnvironmentId; readonly bot: B
   };
   return (
     <section className="rounded-lg border bg-card" onContextMenu={openMenu}>
-      <div className="flex items-start gap-3 p-3">
-        <BotAvatar
-          environmentId={environmentId}
-          bot={bot}
-          className="mt-0.5 size-5 shrink-0 text-muted-foreground"
-        />
-        <div className="min-w-0 flex-1 space-y-0.5">
+      <div className="flex flex-wrap items-start gap-3 p-3">
+        <button
+          type="button"
+          aria-label={gt`Change icon for ${{ name: bot.name }}`}
+          disabled={!actions.canOperate}
+          onClick={() => openBotIconDialog(environmentId, bot.id)}
+          className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-md transition-colors hover:bg-muted disabled:pointer-events-none"
+        >
+          <BotAvatar
+            environmentId={environmentId}
+            bot={bot}
+            className="size-5 text-muted-foreground"
+          />
+        </button>
+        <div className="min-w-[min(100%,11rem)] flex-1 space-y-0.5">
           <p className="truncate text-sm font-medium text-foreground">{bot.name}</p>
           <p className="line-clamp-2 text-xs text-muted-foreground">
             {[project?.title, bot.purpose ?? gt`No purpose written yet.`]
@@ -186,7 +213,12 @@ function BotCard(props: { readonly environmentId: EnvironmentId; readonly bot: B
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-1">
-          <Button size="xs" variant="ghost" onClick={() => actions.openThread(bot.homeThreadId)}>
+          <Button
+            size="xs"
+            variant="ghost"
+            className="whitespace-nowrap"
+            onClick={() => actions.openThread(bot.homeThreadId)}
+          >
             <T>Open</T>
           </Button>
           <Button
@@ -198,6 +230,15 @@ function BotCard(props: { readonly environmentId: EnvironmentId; readonly bot: B
             onClick={() => void actions.startConversation(bot)}
           >
             <MessageSquarePlusIcon className="size-3.5" />
+          </Button>
+          <Button
+            size="icon-xs"
+            variant="ghost"
+            aria-label={gt`Create bot from ${{ name: bot.name }}`}
+            disabled={!actions.canOperate}
+            onClick={() => openNewBotFromBotDialog(environmentId, bot.id)}
+          >
+            <CopyIcon className="size-3.5" />
           </Button>
           <Button
             size="icon-xs"

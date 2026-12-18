@@ -31,6 +31,7 @@ import {
   MIN_SIDEBAR_AUTO_SETTLE_AFTER_DAYS,
   type ResponseStreamingMode,
   type QuitConfirmationMode,
+  SidebarBotsLayout,
   SidebarProjectSortOrder,
   ScreenReaderAnnouncements,
   ToolCallVisibility,
@@ -161,6 +162,13 @@ const RESPONSE_STREAMING_MODE_LABELS: Record<ResponseStreamingMode, string> = {
 const RESPONSE_STREAMING_MODE_DESCRIPTIONS: Record<ResponseStreamingMode, string> = {
   turn: msg("Text appears once the agent finishes its turn."),
   paragraph: msg("Each paragraph or code block appears as soon as it is complete."),
+};
+
+const SIDEBAR_BOTS_LAYOUT_LABELS: Record<SidebarBotsLayout, string> = {
+  inline: msg("Sidebar section"),
+  switcher: msg("Sidebar switcher"),
+  "bar-top": msg("Top bookmark bar"),
+  "bar-bottom": msg("Bottom bookmark bar"),
 };
 
 const SIDEBAR_PROJECT_SORT_ORDER_LABELS: Record<SidebarProjectSortOrder, string> = {
@@ -623,6 +631,9 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(settings.sidebarProjectSortOrder !== DEFAULT_UNIFIED_SETTINGS.sidebarProjectSortOrder
       ? [gt`Project order`]
       : []),
+    ...(settings.sidebarBotsLayout !== DEFAULT_UNIFIED_SETTINGS.sidebarBotsLayout
+      ? [gt`Bot display`]
+      : []),
     ...(settings.sidebarWorkingShelfEnabled !== DEFAULT_UNIFIED_SETTINGS.sidebarWorkingShelfEnabled
       ? [gt`Working section`]
       : []),
@@ -855,6 +866,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       panelAnimationDurationMs: DEFAULT_UNIFIED_SETTINGS.panelAnimationDurationMs,
       sidebarProjectGroupingMode: DEFAULT_UNIFIED_SETTINGS.sidebarProjectGroupingMode,
       sidebarProjectSortOrder: DEFAULT_UNIFIED_SETTINGS.sidebarProjectSortOrder,
+      sidebarBotsLayout: DEFAULT_UNIFIED_SETTINGS.sidebarBotsLayout,
       sidebarWorkingShelfEnabled: DEFAULT_UNIFIED_SETTINGS.sidebarWorkingShelfEnabled,
       sidebarSectionColorsEnabled: DEFAULT_UNIFIED_SETTINGS.sidebarSectionColorsEnabled,
       sidebarAutoSettleAfterDays: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleAfterDays,
@@ -1063,7 +1075,59 @@ export function GeneralSettingsPanel({ anchor }: { anchor: string }) {
       {group === "windows" && threadPopoutsSupported ? <WindowSettings /> : null}
       {group === "sidebar" ? (
         <SettingsSection id="sidebar" title={gt`Sidebar`}>
-          <SidebarNavigationSettings />
+          <SettingsRow
+            {...setting("sidebar-bots-layout")}
+            description={
+              <T>
+                Show bots inline in the sidebar, toggle between Threads and Bots, or pin a
+                scrollable bookmark bar at the top or bottom of the window.
+              </T>
+            }
+            resetAction={
+              settings.sidebarBotsLayout !== DEFAULT_UNIFIED_SETTINGS.sidebarBotsLayout ? (
+                <SettingResetButton
+                  ariaLabel={gt`Reset bot display to default`}
+                  onClick={() =>
+                    updateSettings({
+                      sidebarBotsLayout: DEFAULT_UNIFIED_SETTINGS.sidebarBotsLayout,
+                    })
+                  }
+                />
+              ) : null
+            }
+            control={
+              <div className="w-full sm:w-56">
+                <Select
+                  value={settings.sidebarBotsLayout}
+                  onValueChange={(value) => {
+                    if (
+                      value === "inline" ||
+                      value === "switcher" ||
+                      value === "bar-top" ||
+                      value === "bar-bottom"
+                    ) {
+                      updateSettings({ sidebarBotsLayout: value });
+                    }
+                  }}
+                >
+                  <SelectTrigger size="sm" className="w-full min-w-0" aria-label={gt`Bot display`}>
+                    <SelectValue>
+                      {m(SIDEBAR_BOTS_LAYOUT_LABELS[settings.sidebarBotsLayout])}
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectPopup align="end" alignItemWithTrigger={false}>
+                    {SidebarBotsLayout.literals.map((layout) => (
+                      <SelectItem hideIndicator key={layout} value={layout}>
+                        {layout === DEFAULT_UNIFIED_SETTINGS.sidebarBotsLayout
+                          ? gt`Sidebar section (default)`
+                          : m(SIDEBAR_BOTS_LAYOUT_LABELS[layout])}
+                      </SelectItem>
+                    ))}
+                  </SelectPopup>
+                </Select>
+              </div>
+            }
+          />
           <SettingsRow
             {...setting("project-grouping")}
             description={<T>Combine matching repositories across environments.</T>}
@@ -1100,112 +1164,127 @@ export function GeneralSettingsPanel({ anchor }: { anchor: string }) {
               />
             }
           />
-          <SettingsRow
-            {...setting("project-order")}
-            description={
-              <T>Order of projects in the sidebar project picker and command palette.</T>
-            }
-            resetAction={
-              settings.sidebarProjectSortOrder !==
-              DEFAULT_UNIFIED_SETTINGS.sidebarProjectSortOrder ? (
-                <SettingResetButton
-                  ariaLabel={gt`Reset project order to default`}
-                  onClick={() =>
-                    updateSettings({
-                      sidebarProjectSortOrder: DEFAULT_UNIFIED_SETTINGS.sidebarProjectSortOrder,
-                    })
+          <AdvancedSettings
+            targetIds={[
+              setting("navigation-entries").id,
+              setting("project-order").id,
+              setting("working-shelf").id,
+              setting("section-colors").id,
+            ]}
+          >
+            <SidebarNavigationSettings />
+            <SettingsRow
+              {...setting("project-order")}
+              description={
+                <T>Order of projects in the sidebar project picker and command palette.</T>
+              }
+              resetAction={
+                settings.sidebarProjectSortOrder !==
+                DEFAULT_UNIFIED_SETTINGS.sidebarProjectSortOrder ? (
+                  <SettingResetButton
+                    ariaLabel={gt`Reset project order to default`}
+                    onClick={() =>
+                      updateSettings({
+                        sidebarProjectSortOrder: DEFAULT_UNIFIED_SETTINGS.sidebarProjectSortOrder,
+                      })
+                    }
+                  />
+                ) : null
+              }
+              control={
+                <Select
+                  value={settings.sidebarProjectSortOrder}
+                  onValueChange={(value) => {
+                    if (isSidebarProjectSortOrder(value)) {
+                      updateSettings({ sidebarProjectSortOrder: value });
+                    }
+                  }}
+                >
+                  <SelectTrigger
+                    size="sm"
+                    className="w-full sm:w-44"
+                    aria-label={gt`Project order`}
+                  >
+                    <SelectValue>
+                      {m(SIDEBAR_PROJECT_SORT_ORDER_LABELS[settings.sidebarProjectSortOrder])}
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectPopup align="end" alignItemWithTrigger={false}>
+                    {SidebarProjectSortOrder.literals.map((sortOrder) => (
+                      <SelectItem hideIndicator key={sortOrder} value={sortOrder}>
+                        {m(SIDEBAR_PROJECT_SORT_ORDER_LABELS[sortOrder])}
+                      </SelectItem>
+                    ))}
+                  </SelectPopup>
+                </Select>
+              }
+            />
+            <SettingsRow
+              {...setting("working-shelf")}
+              description={
+                <T>
+                  Fold working and monitoring threads into a Working section. They return to the top
+                  of the inbox when they need you. The boring sidebar in Labs has no Working
+                  section.
+                </T>
+              }
+              resetAction={
+                settings.sidebarWorkingShelfEnabled !==
+                DEFAULT_UNIFIED_SETTINGS.sidebarWorkingShelfEnabled ? (
+                  <SettingResetButton
+                    ariaLabel={gt`Reset working section to default`}
+                    onClick={() =>
+                      updateSettings({
+                        sidebarWorkingShelfEnabled:
+                          DEFAULT_UNIFIED_SETTINGS.sidebarWorkingShelfEnabled,
+                      })
+                    }
+                  />
+                ) : null
+              }
+              control={
+                <Switch
+                  checked={settings.sidebarWorkingShelfEnabled}
+                  onCheckedChange={(checked) =>
+                    updateSettings({ sidebarWorkingShelfEnabled: Boolean(checked) })
                   }
+                  aria-label={gt`Working section`}
                 />
-              ) : null
-            }
-            control={
-              <Select
-                value={settings.sidebarProjectSortOrder}
-                onValueChange={(value) => {
-                  if (isSidebarProjectSortOrder(value)) {
-                    updateSettings({ sidebarProjectSortOrder: value });
+              }
+            />
+            <SettingsRow
+              {...setting("section-colors")}
+              description={
+                <T>
+                  Mark Working, Snoozed, and Settled threads with a colored icon beside their title,
+                  and color the lines of those headings.
+                </T>
+              }
+              resetAction={
+                settings.sidebarSectionColorsEnabled !==
+                DEFAULT_UNIFIED_SETTINGS.sidebarSectionColorsEnabled ? (
+                  <SettingResetButton
+                    ariaLabel={gt`Reset section colors to default`}
+                    onClick={() =>
+                      updateSettings({
+                        sidebarSectionColorsEnabled:
+                          DEFAULT_UNIFIED_SETTINGS.sidebarSectionColorsEnabled,
+                      })
+                    }
+                  />
+                ) : null
+              }
+              control={
+                <Switch
+                  checked={settings.sidebarSectionColorsEnabled}
+                  onCheckedChange={(checked) =>
+                    updateSettings({ sidebarSectionColorsEnabled: Boolean(checked) })
                   }
-                }}
-              >
-                <SelectTrigger size="sm" className="w-full sm:w-44" aria-label={gt`Project order`}>
-                  <SelectValue>
-                    {m(SIDEBAR_PROJECT_SORT_ORDER_LABELS[settings.sidebarProjectSortOrder])}
-                  </SelectValue>
-                </SelectTrigger>
-                <SelectPopup align="end" alignItemWithTrigger={false}>
-                  {SidebarProjectSortOrder.literals.map((sortOrder) => (
-                    <SelectItem hideIndicator key={sortOrder} value={sortOrder}>
-                      {m(SIDEBAR_PROJECT_SORT_ORDER_LABELS[sortOrder])}
-                    </SelectItem>
-                  ))}
-                </SelectPopup>
-              </Select>
-            }
-          />
-          <SettingsRow
-            {...setting("working-shelf")}
-            description={
-              <T>
-                Fold working and monitoring threads into a Working section. They return to the top
-                of the inbox when they need you. The boring sidebar in Labs has no Working section.
-              </T>
-            }
-            resetAction={
-              settings.sidebarWorkingShelfEnabled !==
-              DEFAULT_UNIFIED_SETTINGS.sidebarWorkingShelfEnabled ? (
-                <SettingResetButton
-                  ariaLabel={gt`Reset working section to default`}
-                  onClick={() =>
-                    updateSettings({
-                      sidebarWorkingShelfEnabled:
-                        DEFAULT_UNIFIED_SETTINGS.sidebarWorkingShelfEnabled,
-                    })
-                  }
+                  aria-label={gt`Section colors`}
                 />
-              ) : null
-            }
-            control={
-              <Switch
-                checked={settings.sidebarWorkingShelfEnabled}
-                onCheckedChange={(checked) =>
-                  updateSettings({ sidebarWorkingShelfEnabled: Boolean(checked) })
-                }
-                aria-label={gt`Working section`}
-              />
-            }
-          />
-          <SettingsRow
-            {...setting("section-colors")}
-            description={
-              <T>
-                Mark Working, Snoozed, and Settled threads with a colored icon beside their title,
-                and color the lines of those headings.
-              </T>
-            }
-            resetAction={
-              settings.sidebarSectionColorsEnabled !==
-              DEFAULT_UNIFIED_SETTINGS.sidebarSectionColorsEnabled ? (
-                <SettingResetButton
-                  ariaLabel={gt`Reset section colors to default`}
-                  onClick={() =>
-                    updateSettings({
-                      sidebarSectionColorsEnabled:
-                        DEFAULT_UNIFIED_SETTINGS.sidebarSectionColorsEnabled,
-                    })
-                  }
-                />
-              ) : null
-            }
-            control={
-              <Switch
-                checked={settings.sidebarSectionColorsEnabled}
-                onCheckedChange={(checked) =>
-                  updateSettings({ sidebarSectionColorsEnabled: Boolean(checked) })
-                }
-                aria-label={gt`Section colors`}
-              />
-            }
-          />
+              }
+            />
+          </AdvancedSettings>
         </SettingsSection>
       ) : null}
       {group === "confirmations" ? (
@@ -2479,36 +2558,6 @@ export function ThreadsSettingsPanel() {
 
           <SettingsRow
             serverScoped
-            settingKeys={["sidebarAutoSettleOnClose"]}
-            {...setting("auto-settle-closed-threads")}
-            description={gt`Settle an idle thread when its pull request closes without merging.`}
-            resetAction={
-              settings.sidebarAutoSettleOnClose !==
-              DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleOnClose ? (
-                <SettingResetButton
-                  ariaLabel={gt`Reset auto-settle on close to default`}
-                  onClick={() =>
-                    updateSettings({
-                      sidebarAutoSettleOnClose: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleOnClose,
-                    })
-                  }
-                />
-              ) : null
-            }
-            control={
-              <ScopedSwitch
-                settingKeys={["sidebarAutoSettleOnClose"]}
-                checked={settings.sidebarAutoSettleOnClose}
-                onCheckedChange={(checked) =>
-                  updateSettings({ sidebarAutoSettleOnClose: Boolean(checked) })
-                }
-                aria-label={gt`Auto-settle closed threads`}
-              />
-            }
-          />
-
-          <SettingsRow
-            serverScoped
             settingKeys={["sidebarAutoSettleAfterDays"]}
             {...setting("auto-settle-inactive-threads")}
             description={gt`Sidebar threads with no activity for this long settle automatically.`}
@@ -2555,24 +2604,60 @@ export function ThreadsSettingsPanel() {
               }
             />
           ) : null}
-          {settings.sidebarAutoSettleAfterDays !== null && supportsAutoSettlementScope ? (
+          <AdvancedSettings
+            targetIds={[
+              setting("auto-settle-closed-threads").id,
+              setting("keep-threads-with-pull-requests").id,
+            ]}
+          >
             <SettingsRow
               serverScoped
-              settingKeys={["sidebarAutoSettleKeepPullRequests"]}
-              title={gt`Keep threads with a PR`}
-              description={gt`Inactivity does not settle threads with a pull request. Merge and close still do.`}
+              settingKeys={["sidebarAutoSettleOnClose"]}
+              {...setting("auto-settle-closed-threads")}
+              description={gt`Settle an idle thread when its pull request closes without merging.`}
+              resetAction={
+                settings.sidebarAutoSettleOnClose !==
+                DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleOnClose ? (
+                  <SettingResetButton
+                    ariaLabel={gt`Reset auto-settle on close to default`}
+                    onClick={() =>
+                      updateSettings({
+                        sidebarAutoSettleOnClose: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleOnClose,
+                      })
+                    }
+                  />
+                ) : null
+              }
               control={
                 <ScopedSwitch
-                  settingKeys={["sidebarAutoSettleKeepPullRequests"]}
-                  checked={settings.sidebarAutoSettleKeepPullRequests}
+                  settingKeys={["sidebarAutoSettleOnClose"]}
+                  checked={settings.sidebarAutoSettleOnClose}
                   onCheckedChange={(checked) =>
-                    updateSettings({ sidebarAutoSettleKeepPullRequests: checked })
+                    updateSettings({ sidebarAutoSettleOnClose: Boolean(checked) })
                   }
-                  aria-label={gt`Keep threads with a PR`}
+                  aria-label={gt`Auto-settle closed threads`}
                 />
               }
             />
-          ) : null}
+            {settings.sidebarAutoSettleAfterDays !== null && supportsAutoSettlementScope ? (
+              <SettingsRow
+                serverScoped
+                settingKeys={["sidebarAutoSettleKeepPullRequests"]}
+                title={gt`Keep threads with a PR`}
+                description={gt`Inactivity does not settle threads with a pull request. Merge and close still do.`}
+                control={
+                  <ScopedSwitch
+                    settingKeys={["sidebarAutoSettleKeepPullRequests"]}
+                    checked={settings.sidebarAutoSettleKeepPullRequests}
+                    onCheckedChange={(checked) =>
+                      updateSettings({ sidebarAutoSettleKeepPullRequests: checked })
+                    }
+                    aria-label={gt`Keep threads with a PR`}
+                  />
+                }
+              />
+            ) : null}
+          </AdvancedSettings>
         </SettingsSection>
       ) : null}
 
@@ -2689,38 +2774,42 @@ export function ThreadsSettingsPanel() {
               )
             }
           />
-          <SettingsRow
-            serverScoped
-            {...setting("mobile-settings-override")}
-            settingKeys={["mobileSettingsOverride"]}
-            description={
-              connectedEnvironments.length === 1
-                ? gt`Ignore shared settings changes from mobile on this host. Existing values are kept.`
-                : gt`Select one host to change its mobile settings policy.`
-            }
-            control={
-              <ScopedSwitch
-                settingKeys={["mobileSettingsOverride"]}
-                checked={settings.mobileSettingsOverride}
-                disabled={connectedEnvironments.length !== 1 || isProjectScope}
-                onCheckedChange={(checked) =>
-                  updateSettings(
-                    { mobileSettingsOverride: Boolean(checked) },
-                    {
-                      onlyEnvironmentIds: new Set(
-                        connectedEnvironments.map((host) => host.environmentId),
-                      ),
-                    },
-                  )
-                }
-                aria-label={gt`Use individual settings on this host`}
-              />
-            }
-          />
           <PromptSuggestionsRow />
           <AdvancedSettings
-            targetIds={[setting("thread-title-instructions").id, setting("response-streaming").id]}
+            targetIds={[
+              setting("mobile-settings-override").id,
+              setting("thread-title-instructions").id,
+              setting("response-streaming").id,
+            ]}
           >
+            <SettingsRow
+              serverScoped
+              {...setting("mobile-settings-override")}
+              settingKeys={["mobileSettingsOverride"]}
+              description={
+                connectedEnvironments.length === 1
+                  ? gt`Ignore shared settings changes from mobile on this host. Existing values are kept.`
+                  : gt`Select one host to change its mobile settings policy.`
+              }
+              control={
+                <ScopedSwitch
+                  settingKeys={["mobileSettingsOverride"]}
+                  checked={settings.mobileSettingsOverride}
+                  disabled={connectedEnvironments.length !== 1 || isProjectScope}
+                  onCheckedChange={(checked) =>
+                    updateSettings(
+                      { mobileSettingsOverride: Boolean(checked) },
+                      {
+                        onlyEnvironmentIds: new Set(
+                          connectedEnvironments.map((host) => host.environmentId),
+                        ),
+                      },
+                    )
+                  }
+                  aria-label={gt`Use individual settings on this host`}
+                />
+              }
+            />
             <ThreadTitleInstructionsSettings />
             <SettingsRow
               serverScoped

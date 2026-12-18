@@ -42,7 +42,11 @@ import {
 } from "../ui/alert-dialog";
 import { Button } from "../ui/button";
 import { UsageLimitsPooled } from "./UsageLimitsPooled";
-import { formatResetsIn, resetCreditChoices } from "@t3tools/shared/usageLimitsCopy";
+import {
+  formatResetsIn,
+  formatUsageWindowLabel,
+  resetCreditChoices,
+} from "@t3tools/shared/usageLimitsCopy";
 import { PROVIDER_PRESENTATION } from "./usageProviders";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
@@ -145,7 +149,7 @@ function WindowBar({
   const resetsAt = window.resetsAt
     ? formatUpcomingTimestamp(window.resetsAt, timestampFormat, now, undefined, m)
     : null;
-  const label = window.label;
+  const label = formatUsageWindowLabel(window, m);
   const summary = showUsed
     ? timeLeft === null
       ? resetsIn
@@ -259,7 +263,9 @@ export function LimitWindows({
         return (
           <Fragment key={window.id}>
             <span className="flex min-w-0 items-center gap-2 text-xs">
-              <span className="truncate text-muted-foreground">{window.label}</span>
+              <span className="truncate text-muted-foreground">
+                {formatUsageWindowLabel(window, m)}
+              </span>
               <span className="ms-auto shrink-0 font-medium text-foreground tabular-nums">
                 {showUsed
                   ? gt`${{ used: usageLimitDisplayPercent(remainingPercent(window), true) }}% used`

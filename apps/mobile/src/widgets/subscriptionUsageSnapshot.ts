@@ -7,6 +7,7 @@ import {
   type LimitPoolWindow,
   type LimitPresentations,
 } from "@t3tools/shared/usageLimits";
+import { formatUsageWindowLabel } from "@t3tools/shared/usageLimitsCopy";
 import { msg, plural, part } from "gt-react-native";
 
 import { m, type MessageResolver } from "../i18n/messages";
@@ -285,7 +286,7 @@ function subscriptionUsageProps(
           windows: fresh
             ? selectedWindows.map((window) => ({
                 kind: window.kind,
-                label: window.label,
+                label: formatUsageWindowLabel(window, resolve),
                 remaining: Math.round(window.remainingPercent),
                 reset: window.resets[0]
                   ? isUpcoming(window.resets[0])

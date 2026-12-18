@@ -1280,7 +1280,7 @@ export const handOffThread = Effect.fn("EnvironmentCommands.handOffThread")(func
 ) {
   const { thread } = yield* getProjection(input.sourceThreadId, { fields: [] });
   const commandId = yield* allocateCommandId(input);
-  return yield* startThreadTurn({
+  const result = yield* startThreadTurn({
     commandId,
     threadId: input.targetThreadId,
     creationSource: input.creationSource ?? "web",
@@ -1307,6 +1307,14 @@ export const handOffThread = Effect.fn("EnvironmentCommands.handOffThread")(func
       },
     },
   });
+  if (thread.archivedAt === null) {
+    // The new thread is already running; a settle refusal (e.g. active source run) must not fail handoff.
+    yield* settleThread({
+      commandId: CommandId.make(`${commandId}:settle`),
+      threadId: input.sourceThreadId,
+    }).pipe(Effect.ignore);
+  }
+  return result;
 });
 
 export const mergeThreadBack = Effect.fn("EnvironmentCommands.mergeThreadBack")(function* (

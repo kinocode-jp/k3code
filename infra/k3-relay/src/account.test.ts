@@ -150,6 +150,51 @@ describe("accounts are off unless configured", () => {
 });
 
 describe("OAuth through the relay", () => {
+  it.each(["google", "kinocode"])(
+    "公式リレーで %s から先に登録しても会員のホスト一覧を共有する",
+    (first) => {
+      const official = loadConfig({
+        RELAY_PUBLIC_URL: "https://relay.k3.kinocode.jp",
+        ACCOUNT_TOKEN_SEED: TEST_SEED,
+        ACCOUNT_ID_HMAC_KEY: "k".repeat(40),
+        KINOCODE_CLIENT_ID: "k3-connect",
+        KINOCODE_CLIENT_SECRET: "test-secret",
+        GOOGLE_CLIENT_ID: "unused",
+        GOOGLE_CLIENT_SECRET: "unused",
+      });
+      expect(official.accountProviders.map((p) => p.kind)).toEqual(["kinocode"]);
+      return withAccounts(
+        async (relay, fake) => {
+          expect((await relay.http("GET", "/v1/account/providers")).json).toEqual({
+            providers: ["kinocode", "google"],
+          });
+          const existing = first === "kinocode" ? await hostOnAccount(relay, "kinocode") : null;
+          const signer = newEd25519();
+          const flow = await startAppFlow(relay, "google", signer);
+          const login = new URL(flow.authorizeUrl);
+          expect(login.pathname).toBe("/sign_in");
+          expect(login.searchParams.get("login_hint")).toBe("google");
+          const next = new URL(login.searchParams.get("next")!, login);
+          expect(next.origin).toBe(fake.origin);
+          expect(next.pathname).toBe("/kinocode/authorize");
+          const visit = await visitProvider(next.href);
+          expect(visit.relayCallback).toMatch(/^\/v1\/account\/oauth\/kinocode\/callback\?/u);
+          const back = await relayCallback(relay, visit.relayCallback);
+          if (back.kind !== "app") throw new Error("認証に失敗しました");
+          expect(back.url.searchParams.get("state")).toBe(flow.appState);
+          const result = await redeemCode(relay, flow, back.url.searchParams.get("code")!);
+          expect(result.status).toBe(200);
+          const session = { token: String(result.json?.token), signer, use: flow.use };
+          const { host } = existing ?? (await hostOnAccount(relay, "kinocode"));
+          expect((await listHosts(relay, session)).json).toMatchObject({
+            hosts: [{ hostId: host.hostId }],
+          });
+        },
+        { kinds: ["kinocode"], extra: { googleViaKinocode: official.googleViaKinocode } },
+      );
+    },
+  );
+
   it("signs a device in with GitHub and keeps the provider's secret to itself", () =>
     withAccounts(async (relay, fake) => {
       const device = newEd25519();

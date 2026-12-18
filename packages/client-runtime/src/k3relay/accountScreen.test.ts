@@ -47,6 +47,24 @@ const signedIn = (): State =>
   );
 
 describe("which sign-ins the device screen offers", () => {
+  it("公式の Google ログインは再開後もキノコード会員として扱い、独自リレーは変更しない", () => {
+    for (const relayUrl of ["wss://relay.k3.kinocode.jp", "https://relay.k3.kinocode.jp/", RELAY]) {
+      const initial = run(start(), { type: "relay-url-changed", relayUrl });
+      const provider = relayUrl === RELAY ? "google" : "kinocode";
+      const connected = run(
+        initial,
+        { type: "offer-loaded", providers: ["kinocode", "google"] },
+        { type: "sign-in-requested", provider: "google" },
+        { type: "sign-in-opened", pending },
+        { type: "signed-in", session },
+      );
+      expect(connected).toMatchObject({ kind: "signed-in", provider });
+      expect(
+        run(initial, { type: "session-restored", relayUrl, provider: "google", session }),
+      ).toMatchObject({ kind: "signed-in", provider });
+    }
+  });
+
   it("shows only what the relay turned on, in a fixed order", () => {
     expect(k3relayAccountSignInChoices(["google", "github"], "web")).toEqual({
       providers: ["github", "google"],

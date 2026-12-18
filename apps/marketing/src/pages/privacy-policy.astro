@@ -28,7 +28,7 @@ const alternateLocales = [
   heading="K3 Code Privacy Policy"
   lede="This Privacy Policy explains how Kinocode handles information when you use the K3 Code desktop and mobile apps, the optional K3 Connect relay service (or self-hosted k3-relay), and the official website at k3code.kinocode.jp."
   effectiveDate="2026-12-08"
-  lastUpdated="2026-12-13"
+  lastUpdated="2026-12-18"
   sections={sections}
   locale="en"
   alternateLocales={alternateLocales}
@@ -39,8 +39,8 @@ const alternateLocales = [
     <h2>Core Principles</h2>
     <p>
       K3 Code is local-first open-source software that runs on your own machine or server. Your
-      conversations, source code, and files stay between your devices and your own host and are not
-      stored on Kinocode servers.
+      conversations, source code, and files are not stored on Kinocode servers. When you use an
+      external service, your host sends it the information needed to perform the task.
     </p>
     <p>
       The K3 Code desktop app, mobile app, and K3 Connect relay do not collect product telemetry,
@@ -105,6 +105,29 @@ const alternateLocales = [
       We do not sell personal information or share it with third parties except as required by law
       or to operate requested functionality (such as Apple Push Notification service and Firebase
       Cloud Messaging for push delivery, and Google Analytics 4 for marketing site statistics).
+    </p>
+    <h3 id="google-workspace">Optional Google account connections</h3>
+    <p>
+      K3 Code uses your Google user ID and email address to identify accounts and let you switch
+      between them. Depending on the services you connect, you can search and organize files across
+      Drive, upload files and check storage, search and read Gmail messages, view, create and delete
+      events on your primary calendar, and read and append content in Google Docs and Sheets.
+    </p>
+    <p>
+      Agent access is off by default. If you enable it, results such as message bodies and document
+      content may be sent to your selected AI provider and retained in conversation history. The
+      provider’s settings and policies govern retention and deletion there. Kinocode does not use
+      Google data for advertising or to train general-purpose AI models. Our use and transfer of
+      information received from Google APIs to any other app adheres to the
+      <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>,
+      including the Limited Use requirements.
+    </p>
+    <p>
+      K3 Code connects to Google over HTTPS. Your host keeps account details, service permissions,
+      agent settings and the refresh token in its secret store until you remove the account from
+      Google account settings in K3 Code. To revoke access at Google, use
+      <a href="https://myaccount.google.com/connections">Google Account connections</a>.
+      Remove any previous conversation history separately.
     </p>
   </section>
 

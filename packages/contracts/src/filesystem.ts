@@ -27,7 +27,15 @@ export const FilesystemGetMetadataResult = Schema.Struct({
 });
 export type FilesystemGetMetadataResult = typeof FilesystemGetMetadataResult.Type;
 
+const CloudProvider = Schema.Literals(["Google Drive", "OneDrive", "Dropbox", "iCloud Drive"]);
+export const CloudFolder = Schema.Struct({
+  provider: CloudProvider,
+  path: NonBlankString,
+});
+export type CloudFolder = typeof CloudFolder.Type;
+
 export const FilesystemBrowseInput = Schema.Struct({
+  cloudFoldersOnly: Schema.optionalKey(Schema.Boolean),
   partialPath: TrimmedNonEmptyString.check(Schema.isMaxLength(FILESYSTEM_BROWSE_PATH_MAX_LENGTH)),
   cwd: Schema.optional(NonBlankString.check(Schema.isMaxLength(FILESYSTEM_BROWSE_PATH_MAX_LENGTH))),
 });
@@ -40,6 +48,8 @@ export const FilesystemBrowseEntry = Schema.Struct({
 export type FilesystemBrowseEntry = typeof FilesystemBrowseEntry.Type;
 
 export const FilesystemBrowseResult = Schema.Struct({
+  installedCloudApps: Schema.optionalKey(Schema.Array(CloudProvider)),
+  cloudFolders: Schema.optionalKey(Schema.Array(CloudFolder)),
   parentPath: NonBlankString,
   entries: Schema.Array(FilesystemBrowseEntry),
 });

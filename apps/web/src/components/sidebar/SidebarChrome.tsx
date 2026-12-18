@@ -81,6 +81,7 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
           {...settingTarget(
             "navigation-entries",
             "sidebar-row-layout",
+            "sidebar-bots-layout",
             "section-colors",
             "project-grouping",
           )}

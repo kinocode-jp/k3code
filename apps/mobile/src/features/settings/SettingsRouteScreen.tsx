@@ -24,7 +24,9 @@ import * as Application from "expo-application";
 import Constants from "expo-constants";
 import { useAtomValue } from "@effect/atom-react";
 import { AsyncResult } from "effect/reactivity";
-import { mobilePreferencesAtom } from "../../state/preferences";
+import { moveShortcut, toggleShortcut } from "@t3tools/shared/quickMenu";
+import { useAtomCommand } from "../../state/use-atom-command";
+import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
 import { voiceGrantAtom } from "../voice-input/voiceDestination";
 import { changedMobileSettings } from "./changed-settings";
 import { resolveMobileSettingsTargets } from "./settings-scoped-server";
@@ -129,6 +131,7 @@ type SettingsListRow = ComponentProps<typeof SettingsRow> & { readonly id: strin
 
 interface SettingsListSection {
   readonly title?: string;
+
   readonly rows: readonly SettingsListRow[];
 }
 
@@ -187,6 +190,16 @@ function environmentsRow(
   };
 }
 
+const defaults = [
+  "SettingsProviderAccounts",
+  "SettingsEnvironments",
+  "SettingsBots",
+  "google",
+  "cloudStorage",
+  "SettingsExternalMcp",
+  "SettingsScheduledTasks",
+  "SettingsOrganization",
+];
 function SettingsList(props: { readonly connections: readonly SettingsListRow[] }) {
   const gt = useGT();
   const m = useMessages();
@@ -216,6 +229,24 @@ function SettingsList(props: { readonly connections: readonly SettingsListRow[] 
     props.connections,
     onlyChanged,
   );
+  const prefs = useAtomValue(mobilePreferencesAtom);
+  const save = useAtomCommand(saveMobilePreferences);
+  const [editing, setEditing] = useState(false);
+  const stored = AsyncResult.isSuccess(prefs) ? prefs.value : undefined;
+  const ids = stored?.quickMenu ?? defaults;
+  const toggle = (id: string) => void save({ quickMenu: toggleShortcut(ids, id) });
+  const labels: Record<string, string> = {
+    SettingsEnvironments: gt`Mobile`,
+    google: gt`Gemini management`,
+    SettingsExternalMcp: gt`MCP & integrations`,
+    SettingsScheduledTasks: gt`Automation`,
+    SettingsOrganization: gt`Appearance & language`,
+  };
+  const rows = indexSections.flatMap((section) => section.rows);
+  const quick = Array.from(new Set(ids)).flatMap((id) => {
+    const row = rows.find((candidate) => candidate.id === id);
+    return row ? [row] : [];
+  });
   const sections = filterSettingsSections(
     [
       ...(!onlyChanged && overflowRows.length > 0 ? [{ rows: overflowRows }] : []),
@@ -270,6 +301,85 @@ function SettingsList(props: { readonly connections: readonly SettingsListRow[] 
             <Text className="text-xs font-semibold text-primary">{gt`Download`}</Text>
           </Pressable>
         ) : null}
+        {!onlyChanged && !query.trim() && stored && (
+          <View className="gap-2">
+            <View className="flex-row items-center gap-4 px-2">
+              <Text className="flex-1 font-t3-medium text-foreground">{gt`Quick menu`}</Text>
+              {editing && (
+                <Pressable
+                  accessibilityRole="button"
+                  hitSlop={8}
+                  onPress={() => void save({ quickMenu: defaults })}
+                >
+                  <Text className="text-primary">{gt`Reset`}</Text>
+                </Pressable>
+              )}
+              <Pressable
+                accessibilityRole="button"
+                hitSlop={8}
+                onPress={() => setEditing(!editing)}
+              >
+                <Text className="text-primary">{editing ? gt`Done` : gt`Edit`}</Text>
+              </Pressable>
+            </View>
+            <View className="flex-row flex-wrap">
+              {quick.map(({ id, ...row }, index) => (
+                <View key={id} className="w-1/2 p-1">
+                  <SettingsRow
+                    {...row}
+                    tile
+                    label={labels[id] ?? row.label}
+                    value={
+                      !row.disabled &&
+                      ["SettingsBots", "google", "cloudStorage"].includes(id) &&
+                      !stored.seenHighlights?.includes(id)
+                        ? gt`NEW`
+                        : undefined
+                    }
+                    onLongPress={() => toggle(id)}
+                    {...(id === "SettingsOrganization"
+                      ? { target: undefined, onPress: () => setExpanded(id) }
+                      : {})}
+                  />
+                  {editing && (
+                    <View className="flex-row justify-around">
+                      {[-1, 1].map((offset) => {
+                        const neighbor = quick[index + offset];
+                        return (
+                          <Pressable
+                            key={offset}
+                            accessibilityRole="button"
+                            accessibilityLabel={offset < 0 ? gt`Move up` : gt`Move down`}
+                            className="p-3"
+                            disabled={!neighbor}
+                            onPress={() =>
+                              neighbor &&
+                              void save({ quickMenu: moveShortcut(ids, id, neighbor.id) })
+                            }
+                          >
+                            <Text
+                              className={neighbor ? "text-foreground" : "text-foreground-muted"}
+                            >
+                              {offset < 0 ? "↑" : "↓"}
+                            </Text>
+                          </Pressable>
+                        );
+                      })}
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={gt`Remove from quick menu`}
+                        className="p-3"
+                        onPress={() => toggle(id)}
+                      >
+                        <Text className="text-foreground">×</Text>
+                      </Pressable>
+                    </View>
+                  )}
+                </View>
+              ))}
+            </View>
+          </View>
+        )}
         {sections.length ? (
           sections.map((section) => {
             const id = section.rows[0]!.id;
@@ -314,7 +424,30 @@ function SettingsList(props: { readonly connections: readonly SettingsListRow[] 
                 {open ? (
                   <SettingsSection title={alwaysOpen ? section.title : undefined}>
                     {section.rows.map(({ id: rowId, ...row }) => (
-                      <SettingsRow key={rowId} {...row} />
+                      <SettingsRow
+                        key={rowId}
+                        {...row}
+                        {...(editing &&
+                        stored &&
+                        !onlyChanged &&
+                        rows.some((item) => item.id === rowId)
+                          ? {
+                              target: undefined,
+                              topic: undefined,
+                              disabled: false,
+                              onPress: () => toggle(rowId),
+                              value: ids.includes(rowId)
+                                ? gt`Remove from quick menu`
+                                : gt`Pin to quick menu`,
+                              valuePosition: "below" as const,
+                            }
+                          : {})}
+                        onLongPress={
+                          stored && rows.some((item) => item.id === rowId)
+                            ? () => toggle(rowId)
+                            : undefined
+                        }
+                      />
                     ))}
                   </SettingsSection>
                 ) : null}
@@ -395,7 +528,6 @@ function useSettingsIndexSections(
     };
   };
   const sections: SettingsListSection[] = [
-    { rows: [topicPage("google", "chart.bar.xaxis")] },
     {
       title: gt`Display & controls`,
       rows: [
@@ -464,6 +596,8 @@ function useSettingsIndexSections(
       title: gt`Tools & automation`,
       rows: [
         serverPage("SettingsBots", "robot", gt`Bots`),
+        topicPage("cloudStorage", "folder"),
+        topicPage("google", "chart.bar.xaxis"),
         page("SettingsScheduledTasks", "clock", gt`Scheduled tasks`),
         topicPage("automation", "clock"),
         serverPage("SettingsExternalMcp", "server.rack", gt`Use in another app (MCP)`),

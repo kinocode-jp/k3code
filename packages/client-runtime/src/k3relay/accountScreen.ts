@@ -1,3 +1,4 @@
+import { k3RelaySessionProvider } from "@t3tools/contracts";
 import { ACCOUNT_LOOPBACK_PATH, type AccountProvider } from "@t3tools/shared/relay";
 import * as Schema from "effect/Schema";
 import * as DateTime from "effect/DateTime";
@@ -333,7 +334,7 @@ export function reduceK3RelayAccountScreen<P, S, H>(
           ? {
               kind: "signed-in",
               relayUrl: event.relayUrl,
-              provider: event.provider,
+              provider: k3RelaySessionProvider(event.relayUrl, event.provider),
               session: event.session,
               hosts: { status: "loading" },
               connecting: null,
@@ -346,7 +347,7 @@ export function reduceK3RelayAccountScreen<P, S, H>(
           ? {
               kind: "signed-in",
               relayUrl: state.relayUrl,
-              provider: state.signIn.provider,
+              provider: k3RelaySessionProvider(state.relayUrl, state.signIn.provider),
               session: event.session,
               hosts: { status: "loading" },
               connecting: null,

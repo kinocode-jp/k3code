@@ -136,7 +136,7 @@ export function ColabSection({
       <SettingsSection
         {...searchable("colab-gpu")}
         icon={<CpuIcon className="size-4" aria-hidden />}
-        description={gt`Connected balances refresh when you open this page. Each service uses its own sign-in on the host.`}
+        description={gt`Connect Google Workspace services together. Antigravity, Gemini, Cloud and Colab keep their own sign-ins on the host.`}
       >
         <GoogleBalances
           environmentId={environmentId}

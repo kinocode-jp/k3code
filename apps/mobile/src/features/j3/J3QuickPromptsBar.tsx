@@ -14,6 +14,7 @@ import { ThemedSwitch } from "../../components/ui/ThemedSwitch";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
 import type { SelectedModelUsageSummary } from "@t3tools/shared/usageLimits";
+import { formatUsageWindowLabel } from "@t3tools/shared/usageLimitsCopy";
 
 import { QuickPromptSheet } from "../settings/QuickPromptSheet";
 import { openSettingsTopic } from "../settings/settings-navigation";
@@ -74,7 +75,18 @@ export function J3QuickPromptsBar(props: {
     <Pressable
       accessibilityRole="button"
       accessibilityState={{ expanded: props.usageLimitsOpen }}
-      accessibilityLabel={gt`${{ label: usageSummary.windowLabel }}: ${{ percent: usageSummary.remainingPercent }}% left`}
+      accessibilityLabel={gt`${{
+        label: formatUsageWindowLabel(
+          {
+            id: usageSummary.windowId,
+            label: usageSummary.windowLabel,
+            ...(usageSummary.windowDurationMins !== undefined
+              ? { windowDurationMins: usageSummary.windowDurationMins }
+              : {}),
+          },
+          m,
+        ),
+      }}: ${{ percent: usageSummary.remainingPercent }}% left`}
       disabled={props.disabled || !props.onPressUsageLimits}
       onPress={() => {
         if (!props.onPressUsageLimits) return;

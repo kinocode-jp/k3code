@@ -27,7 +27,7 @@ import {
   PullRequestMergeMethod,
   type SidebarProjectGroupingMode,
 } from "@t3tools/contracts";
-import { ToolCallVisibility } from "@t3tools/contracts/settings";
+import { SidebarBotsLayout, ToolCallVisibility } from "@t3tools/contracts/settings";
 import type { AndroidNavigationStyle } from "../lib/androidNavigationStyle";
 import type { MobileFontId, MobileMonoFontId } from "../lib/fontFamilies";
 import type { ComposerEnterBehavior } from "../lib/composerEnterBehavior";
@@ -38,6 +38,15 @@ import { MOBILE_THEME_IDS, type MobileThemeId, type MobileThemeMode } from "../l
 import * as MobileDatabase from "./mobile-database";
 import * as MobileSecureStorage from "./mobile-secure-storage";
 import { MobileStorageDecodeError, MobileStorageEncodeError } from "./mobile-storage";
+
+export type MobileBotsLayout = "tab" | SidebarBotsLayout;
+export const DEFAULT_MOBILE_BOTS_LAYOUT: MobileBotsLayout = "tab";
+
+export const MOBILE_BOTS_LAYOUTS = ["tab", "inline", "switcher", "bar-top", "bar-bottom"] as const;
+
+export type MobileBotsListStyle = "flat" | "grouped";
+export const DEFAULT_MOBILE_BOTS_LIST_STYLE: MobileBotsListStyle = "flat";
+export const MOBILE_BOTS_LIST_STYLES = ["flat", "grouped"] as const;
 
 const PREFERENCES_KEY = "k3code.preferences";
 const PREFERENCES_FALLBACK_KEY = "k3code.preferences.fallback";
@@ -217,12 +226,16 @@ export interface Preferences {
   /** Thread list card layout, stored like the web client's `sidebarRowLayout`. */
   readonly threadRowLayout?: Readonly<Record<string, ReadonlyArray<string>>>;
   readonly workingShelfEnabled?: boolean;
+  readonly sidebarBotsLayout?: MobileBotsLayout;
+  readonly botsListStyle?: MobileBotsListStyle;
   readonly chatStatusSummaryEnabled?: boolean;
   readonly boringSidebarEnabled?: boolean;
   /** The kind of question the Workflows tab's Needs you list was last narrowed to. */
   readonly workflowQuestionKind?: string;
   readonly sectionColorsEnabled?: boolean;
   readonly useLastProjectForNewThreads?: boolean;
+  readonly seenHighlights?: readonly string[];
+  readonly quickMenu?: readonly string[];
   readonly autoGeminiUsage?: boolean;
   readonly pendingHostSettings?: Readonly<Record<string, string>>;
   readonly defaultThreadEnvironmentId?: EnvironmentId | null;
@@ -333,11 +346,15 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     toolCallVisibility?: ToolCallVisibility;
     threadRowLayout?: Readonly<Record<string, ReadonlyArray<string>>>;
     workingShelfEnabled?: boolean;
+    sidebarBotsLayout?: MobileBotsLayout;
+    botsListStyle?: MobileBotsListStyle;
     chatStatusSummaryEnabled?: boolean;
     boringSidebarEnabled?: boolean;
     workflowQuestionKind?: string;
     sectionColorsEnabled?: boolean;
     useLastProjectForNewThreads?: boolean;
+    seenHighlights?: readonly string[];
+    quickMenu?: readonly string[];
     autoGeminiUsage?: boolean;
     pendingHostSettings?: Readonly<Record<string, string>>;
     defaultThreadEnvironmentId?: EnvironmentId | null;
@@ -532,6 +549,18 @@ function sanitizePreferences(parsed: Preferences): Preferences {
   if (typeof parsed.workingShelfEnabled === "boolean") {
     preferences.workingShelfEnabled = parsed.workingShelfEnabled;
   }
+  if (
+    parsed.sidebarBotsLayout === "tab" ||
+    parsed.sidebarBotsLayout === "inline" ||
+    parsed.sidebarBotsLayout === "switcher" ||
+    parsed.sidebarBotsLayout === "bar-top" ||
+    parsed.sidebarBotsLayout === "bar-bottom"
+  ) {
+    preferences.sidebarBotsLayout = parsed.sidebarBotsLayout;
+  }
+  if (parsed.botsListStyle === "flat" || parsed.botsListStyle === "grouped") {
+    preferences.botsListStyle = parsed.botsListStyle;
+  }
   if (typeof parsed.chatStatusSummaryEnabled === "boolean") {
     preferences.chatStatusSummaryEnabled = parsed.chatStatusSummaryEnabled;
   }
@@ -547,6 +576,12 @@ function sanitizePreferences(parsed: Preferences): Preferences {
   if (typeof parsed.useLastProjectForNewThreads === "boolean") {
     preferences.useLastProjectForNewThreads = parsed.useLastProjectForNewThreads;
   }
+  if (Array.isArray(parsed.quickMenu))
+    preferences.quickMenu = parsed.quickMenu.filter((id): id is string => typeof id === "string");
+  if (Array.isArray(parsed.seenHighlights))
+    preferences.seenHighlights = parsed.seenHighlights.filter(
+      (id): id is string => typeof id === "string",
+    );
   if (typeof parsed.autoGeminiUsage === "boolean")
     preferences.autoGeminiUsage = parsed.autoGeminiUsage;
   if (

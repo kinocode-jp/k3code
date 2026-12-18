@@ -71,6 +71,7 @@ jobs:
       - name: Build JS bundle
         env:
           K3CODE_TELEMETRY_CHANNEL: dev
+          K3CODE_GOOGLE_DESKTOP_OAUTH_JSON: ${{ secrets.K3CODE_GOOGLE_DESKTOP_OAUTH_JSON }}
         run: vp run build:desktop:bundle
 
       # Upload only the expected hidden file, without opting all build outputs into hidden uploads.

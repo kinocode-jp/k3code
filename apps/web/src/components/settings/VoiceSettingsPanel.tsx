@@ -1494,6 +1494,8 @@ export function VoiceSettingsPanel() {
     "voice-microphone",
     "microphone-test",
     "dictation-shortcut-mode",
+    "speech-dictionary",
+    "speech-post-processing",
     "speech-silence-filtering",
     "remove-filler-words",
     "speech-streaming",
@@ -1765,31 +1767,6 @@ export function VoiceSettingsPanel() {
             }
           />
         )}
-        <SettingsRow
-          {...setting("speech-dictionary")}
-          title={gt`Your dictionary`}
-          description={gt`Names and terms to spell your way, saved on this device.`}
-        >
-          <div className="mt-3 pb-2">
-            <DictionaryEditor
-              label="dictionary"
-              words={settings.speechCustomWords}
-              onChange={(words) => void updateClientSettings({ speechCustomWords: words })}
-            />
-          </div>
-        </SettingsRow>
-        <SettingsRow
-          {...setting("speech-post-processing")}
-          title={gt`Clean up transcripts`}
-          description={gt`Off by default. Sends the transcript and nearby draft text, never audio, to the cleanup model.`}
-          control={
-            <Switch
-              aria-label={gt`Clean up transcripts`}
-              checked={cleanupEnabled}
-              onCheckedChange={chooseTranscriptCleanup}
-            />
-          }
-        />
         <AdvancedSettings targetIds={advancedTargetIds} keepsState>
           <AdvancedGroup id="voice-input" title={gt`Microphone`}>
             <SettingsRow
@@ -1931,96 +1908,121 @@ export function VoiceSettingsPanel() {
               />
             </AdvancedGroup>
           ) : null}
-          {settingsScope !== null ? (
-            <AdvancedGroup id="voice-dictionary" title={gt`Dictionary`}>
-              <ProjectDictionaryRow />
-            </AdvancedGroup>
-          ) : null}
-          {cleanupEnabled ? (
-            <AdvancedGroup title={gt`Cleanup`}>
-              <SettingsRow
-                title={gt`Instructions`}
-                description={
-                  settings.speechPostProcessingPrompt.mode === "custom"
-                    ? gt`Your own instructions for cleanup.`
-                    : gt`Fix punctuation, numbers, lists, and spoken corrections.`
-                }
-                control={
-                  <Select
-                    value={settings.speechPostProcessingPrompt.mode}
-                    onValueChange={(value) => {
-                      if (value === "default" || value === "custom")
-                        void updateClientSettings({
-                          speechPostProcessingPrompt: {
-                            mode: value,
-                            customInstructions:
-                              value === "custom" &&
-                              !settings.speechPostProcessingPrompt.customInstructions.trim()
-                                ? DEFAULT_SPEECH_POST_PROCESSING_PROMPT
-                                : settings.speechPostProcessingPrompt.customInstructions,
-                          },
-                        });
-                    }}
-                  >
-                    <SelectTrigger size="sm" aria-label={gt`Cleanup instructions`}>
-                      <SelectValue>
-                        {settings.speechPostProcessingPrompt.mode === "custom"
-                          ? gt`Custom`
-                          : gt`Built-in`}
-                      </SelectValue>
-                    </SelectTrigger>
-                    <SelectPopup align="end" alignItemWithTrigger={false}>
-                      <SelectItem value="default">
-                        <T>Built-in</T>
-                      </SelectItem>
-                      <SelectItem value="custom">
-                        <T>Custom</T>
-                      </SelectItem>
-                    </SelectPopup>
-                  </Select>
-                }
-              >
-                {settings.speechPostProcessingPrompt.mode === "custom" ? (
-                  <div className="mt-3 pb-2">
-                    <Textarea
-                      aria-label={gt`Custom cleanup instructions`}
-                      maxLength={10_000}
-                      value={settings.speechPostProcessingPrompt.customInstructions}
-                      onChange={(event) =>
-                        void updateClientSettings({
-                          speechPostProcessingPrompt: {
-                            mode: "custom",
-                            customInstructions: event.target.value,
-                          },
-                        })
-                      }
+          <AdvancedGroup id="voice-dictionary" title={gt`Dictionary`}>
+            <SettingsRow
+              {...setting("speech-dictionary")}
+              title={gt`Your dictionary`}
+              description={gt`Names and terms to spell your way, saved on this device.`}
+            >
+              <div className="mt-3 pb-2">
+                <DictionaryEditor
+                  label="dictionary"
+                  words={settings.speechCustomWords}
+                  onChange={(words) => void updateClientSettings({ speechCustomWords: words })}
+                />
+              </div>
+            </SettingsRow>
+            {settingsScope !== null ? <ProjectDictionaryRow /> : null}
+          </AdvancedGroup>
+          <AdvancedGroup title={gt`Cleanup`}>
+            <SettingsRow
+              {...setting("speech-post-processing")}
+              title={gt`Clean up transcripts`}
+              description={gt`Off by default. Sends the transcript and nearby draft text, never audio, to the cleanup model.`}
+              control={
+                <Switch
+                  aria-label={gt`Clean up transcripts`}
+                  checked={cleanupEnabled}
+                  onCheckedChange={chooseTranscriptCleanup}
+                />
+              }
+            />
+            {cleanupEnabled ? (
+              <>
+                <SettingsRow
+                  title={gt`Instructions`}
+                  description={
+                    settings.speechPostProcessingPrompt.mode === "custom"
+                      ? gt`Your own instructions for cleanup.`
+                      : gt`Fix punctuation, numbers, lists, and spoken corrections.`
+                  }
+                  control={
+                    <Select
+                      value={settings.speechPostProcessingPrompt.mode}
+                      onValueChange={(value) => {
+                        if (value === "default" || value === "custom")
+                          void updateClientSettings({
+                            speechPostProcessingPrompt: {
+                              mode: value,
+                              customInstructions:
+                                value === "custom" &&
+                                !settings.speechPostProcessingPrompt.customInstructions.trim()
+                                  ? DEFAULT_SPEECH_POST_PROCESSING_PROMPT
+                                  : settings.speechPostProcessingPrompt.customInstructions,
+                            },
+                          });
+                      }}
+                    >
+                      <SelectTrigger size="sm" aria-label={gt`Cleanup instructions`}>
+                        <SelectValue>
+                          {settings.speechPostProcessingPrompt.mode === "custom"
+                            ? gt`Custom`
+                            : gt`Built-in`}
+                        </SelectValue>
+                      </SelectTrigger>
+                      <SelectPopup align="end" alignItemWithTrigger={false}>
+                        <SelectItem value="default">
+                          <T>Built-in</T>
+                        </SelectItem>
+                        <SelectItem value="custom">
+                          <T>Custom</T>
+                        </SelectItem>
+                      </SelectPopup>
+                    </Select>
+                  }
+                >
+                  {settings.speechPostProcessingPrompt.mode === "custom" ? (
+                    <div className="mt-3 pb-2">
+                      <Textarea
+                        aria-label={gt`Custom cleanup instructions`}
+                        maxLength={10_000}
+                        value={settings.speechPostProcessingPrompt.customInstructions}
+                        onChange={(event) =>
+                          void updateClientSettings({
+                            speechPostProcessingPrompt: {
+                              mode: "custom",
+                              customInstructions: event.target.value,
+                            },
+                          })
+                        }
+                      />
+                    </div>
+                  ) : null}
+                </SettingsRow>
+                {settingsScope !== null ? <CleanupModelRow /> : null}
+                <SettingsRow
+                  {...setting("speech-correction-word")}
+                  title={gt`Correction cue`}
+                  description={gt`The phrase you say to fix a mistake, like “scratch that”.`}
+                  control={
+                    <Input
+                      key={settings.speechCorrectionWord}
+                      defaultValue={settings.speechCorrectionWord}
+                      maxLength={50}
+                      placeholder="sorry"
+                      aria-label={gt`Correction cue`}
+                      className="@min-[32rem]/settings-row:w-40"
+                      onBlur={(event) => {
+                        const next = event.target.value.trim();
+                        if (next !== settings.speechCorrectionWord)
+                          void updateClientSettings({ speechCorrectionWord: next });
+                      }}
                     />
-                  </div>
-                ) : null}
-              </SettingsRow>
-              {settingsScope !== null ? <CleanupModelRow /> : null}
-              <SettingsRow
-                {...setting("speech-correction-word")}
-                title={gt`Correction cue`}
-                description={gt`The phrase you say to fix a mistake, like “scratch that”.`}
-                control={
-                  <Input
-                    key={settings.speechCorrectionWord}
-                    defaultValue={settings.speechCorrectionWord}
-                    maxLength={50}
-                    placeholder="sorry"
-                    aria-label={gt`Correction cue`}
-                    className="@min-[32rem]/settings-row:w-40"
-                    onBlur={(event) => {
-                      const next = event.target.value.trim();
-                      if (next !== settings.speechCorrectionWord)
-                        void updateClientSettings({ speechCorrectionWord: next });
-                    }}
-                  />
-                }
-              />
-            </AdvancedGroup>
-          ) : null}
+                  }
+                />
+              </>
+            ) : null}
+          </AdvancedGroup>
         </AdvancedSettings>
       </SettingsSection>
       <ReadAloudSettingsSection />

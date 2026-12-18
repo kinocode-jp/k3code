@@ -1,5 +1,7 @@
 import { CommonActions, useNavigation, useRoute } from "@react-navigation/native";
 import { use, type ComponentProps } from "react";
+import { AppText } from "../../../components/ui/AppText";
+import { SymbolView } from "../../../components/ui/AppSymbol";
 import { Platform } from "react-native";
 
 import { ListRow } from "../../../components/ui/ListRow";
@@ -22,6 +24,8 @@ export function SettingsRow(props: {
   readonly fullScreenTarget?: SettingsLegalDocumentTarget;
   readonly showSelection?: boolean;
   readonly onPress?: () => void;
+  readonly onLongPress?: () => void;
+  readonly tile?: boolean;
 }) {
   const navigation = useNavigation();
   const sidebar = use(SettingsSidebarContext);
@@ -31,6 +35,7 @@ export function SettingsRow(props: {
     props.valuePosition === "below" ||
     (props.valuePosition === undefined && Platform.OS === "android");
   const content = {
+    onLongPress: props.onLongPress,
     icon: props.icon,
     label: props.label,
     description: valueBelow ? props.value : undefined,
@@ -48,6 +53,33 @@ export function SettingsRow(props: {
       props.onPress?.();
     }
   };
+  if (props.tile)
+    return (
+      <RowPressable
+        accessibilityRole="button"
+        accessibilityLabel={props.label}
+        disabled={props.disabled}
+        onPress={onPress}
+        onLongPress={props.onLongPress}
+        className={cn(
+          "min-h-20 items-center justify-center gap-1 rounded-2xl bg-card p-2",
+          props.disabled && "opacity-50",
+          sidebar?.selected === (props.topic ?? props.target) &&
+            props.target &&
+            "bg-thread-selected",
+        )}
+      >
+        {props.icon && (
+          <SymbolView name={props.icon} size={19} tintColorClassName="accent-foreground" />
+        )}
+        <AppText className="text-center text-sm text-foreground">{props.label}</AppText>
+        {props.value && (
+          <AppText className="absolute right-2 top-1 text-xs font-semibold text-primary">
+            {props.value}
+          </AppText>
+        )}
+      </RowPressable>
+    );
   if (sidebar) {
     const selected =
       props.showSelection !== false &&
@@ -60,6 +92,7 @@ export function SettingsRow(props: {
         accessibilityState={{ disabled: Boolean(props.disabled), selected }}
         disabled={props.disabled}
         onPress={onPress}
+        onLongPress={props.onLongPress}
         className={cn("rounded-2xl", selected && "bg-thread-selected")}
       >
         <ListRowLayout {...content} />

@@ -1,11 +1,26 @@
+import {
+  antigravityDriver,
+  createAntigravityAccount,
+  nextAntigravityName,
+} from "@t3tools/client-runtime/antigravity-accounts";
+import { randomUUID } from "../../lib/utils";
+import { useEnvironment } from "../../state/environments";
+import {
+  ProviderSetupActions,
+  configuredBinaryPath,
+  readAntigravityAuthMethod,
+} from "./ProviderSetupSection";
+import { ProviderAuthenticationSection } from "./ProviderAuthenticationSection";
 import { useAtomValue } from "@effect/atom-react";
 import { Link } from "@tanstack/react-router";
 import {
   AuthProvidersManageScope,
-  ProviderDriverKind,
-  ProviderInstanceId,
+  type ProviderInstanceId,
+  isManagedSettingPath,
   isManagedDriverAllowed,
   type EnvironmentId,
+  type GoogleWorkspaceOperation,
+  type GoogleWorkspaceService,
   type GoogleUsageRequest,
   type GoogleUsageResult,
 } from "@t3tools/contracts";
@@ -20,6 +35,7 @@ import { LimitWindows } from "../usage/UsageLimits";
 import { RedactedSensitiveText } from "./RedactedSensitiveText";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { Checkbox } from "../ui/checkbox";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
@@ -284,18 +300,84 @@ function AntigravityAccounts({ environmentId }: { environmentId: EnvironmentId }
   const canManage = useEnvironmentScope(environmentId, AuthProvidersManageScope);
   const config = serverEnvironment.configValueAtom(environmentId);
   const policy = useAtomValue(config, (value) => value?.managedPolicy);
+  const instances = useAtomValue(config, (value) => value?.settings.providerInstances);
   const providers = useAtomValue(serverEnvironment.providersValueAtom(environmentId));
-  const accounts = providers?.filter((provider) => provider.driver === "antigravity");
+  const accounts = providers?.filter((provider) => provider.driver === antigravityDriver);
+  const environment = useEnvironment(environmentId);
+  const canWrite = useAtomValue(
+    serverEnvironment.mutateProviderInstance.permissionAtom(environmentId),
+  );
+  const mutate = useAtomCommand(serverEnvironment.mutateProviderInstance);
+  const [name, setName] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
+  const [selected, select] = useState<ProviderInstanceId | null>(null);
+  const canAdd = canManage && canWrite && !policy?.lockedSettings.includes("providerInstances");
+  async function add() {
+    if (!canAdd || pending || !name?.trim()) return;
+    const mutation = createAntigravityAccount(name, randomUUID());
+    if (isManagedSettingPath(policy, `providerInstances.${mutation.instanceId}`)) return;
+    setPending(true);
+    const result = await mutate({
+      environmentId,
+      input: { patch: {}, providerInstanceMutation: mutation },
+    }).finally(() => setPending(false));
+    if (result._tag === "Success") {
+      select(mutation.instanceId);
+      setName(null);
+    }
+  }
   if (
     !accounts ||
     (!accounts.length && !canManage) ||
-    !isManagedDriverAllowed(policy, ProviderDriverKind.make("antigravity"))
+    !isManagedDriverAllowed(policy, antigravityDriver)
   )
     return null;
   return (
     <div className="grid gap-2 border-b border-border pb-3">
-      <strong>Antigravity</strong>
-      {accounts.map(({ driver, instanceId, displayName, enabled, auth, usageLimits }) => {
+      <div className="flex items-center justify-between gap-2">
+        <strong>Antigravity</strong>
+        {canAdd && name === null && (
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => setName(nextAntigravityName(accounts))}
+          >{gt`Add account`}</Button>
+        )}
+      </div>
+      {canAdd && name !== null && (
+        <form
+          className="flex flex-wrap items-end gap-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void add();
+          }}
+        >
+          <label className="grid min-w-40 flex-1 gap-1">
+            {gt`Account name`}
+            <Input
+              value={name}
+              disabled={pending}
+              onChange={(event) => setName(event.target.value)}
+            />
+          </label>
+          <Button type="submit" size="sm" disabled={pending || !name.trim()}>
+            {pending && <Spinner />}
+            {gt`Add account`}
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            disabled={pending}
+            onClick={() => setName(null)}
+          >{gt`Cancel`}</Button>
+        </form>
+      )}
+      {accounts.map((provider) => {
+        const { driver, instanceId, displayName, enabled, auth, usageLimits } = provider;
+        const inline =
+          canManage && enabled && (provider.setup?.canAuthenticate || provider.setup?.canInstall);
+        const instanceConfig = instances?.[instanceId]?.config;
         const signedIn = enabled && auth.status === "authenticated";
         return (
           <div key={instanceId} className="grid min-w-0 gap-2 rounded-lg border border-border p-3">
@@ -303,7 +385,9 @@ function AntigravityAccounts({ environmentId }: { environmentId: EnvironmentId }
               <span className="font-medium">
                 {displayName && !displayName.includes("@") ? displayName : instanceId}
               </span>
-              {accounts.length > 1 &&
+              {accounts.some(
+                (other) => other.instanceId !== instanceId && other.displayName === displayName,
+              ) &&
                 displayName &&
                 !displayName.includes("@") &&
                 displayName !== instanceId && (
@@ -319,17 +403,45 @@ function AntigravityAccounts({ environmentId }: { environmentId: EnvironmentId }
                   className="max-w-full truncate"
                 />
               )}
+              {inline && !signedIn && selected !== instanceId && (
+                <Button size="sm" onClick={() => select(instanceId)}>{gt`Sign in`}</Button>
+              )}
               {canManage && (
                 <Button
                   size="sm"
                   variant="outline"
                   render={<Link to="/settings/providers" search={{ environmentId, instanceId }} />}
                 >
-                  {!enabled ? gt`Add provider` : signedIn ? gt`Manage providers` : gt`Sign in`}
+                  {gt`Manage providers`}
                 </Button>
               )}
             </div>
-            {signedIn && usageLimits?.windows.length ? (
+            {inline &&
+              selected === instanceId &&
+              !signedIn &&
+              (!provider.installed ? (
+                <ProviderSetupActions
+                  environmentId={environmentId}
+                  environmentLabel={environment?.label ?? environmentId}
+                  instanceId={instanceId}
+                  provider={provider}
+                  binaryPath={configuredBinaryPath(instanceConfig)}
+                  authMethod={readAntigravityAuthMethod(instanceConfig)}
+                  enabled={enabled}
+                  name="Antigravity"
+                  managedRuntime
+                />
+              ) : (
+                <ProviderAuthenticationSection
+                  environmentId={environmentId}
+                  environmentLabel={environment?.label ?? environmentId}
+                  instanceId={instanceId}
+                  provider={provider}
+                  readOnly={false}
+                />
+              ))}
+            {inline && selected === instanceId && !signedIn ? null : signedIn &&
+              usageLimits?.windows.length ? (
               <LimitWindows compact driver={driver} windows={usageLimits.windows} now={now} />
             ) : (
               <span className="text-xs text-muted-foreground">
@@ -339,22 +451,6 @@ function AntigravityAccounts({ environmentId }: { environmentId: EnvironmentId }
           </div>
         );
       })}
-      {!accounts.length && (
-        <div>
-          <Button
-            size="sm"
-            variant="outline"
-            render={
-              <Link
-                to="/settings/providers"
-                search={{ environmentId, instanceId: ProviderInstanceId.make("antigravity") }}
-              />
-            }
-          >
-            {gt`Add provider`}
-          </Button>
-        </div>
-      )}
     </div>
   );
 }
@@ -394,7 +490,22 @@ export function GoogleBalances({
   }, [colabEnabled]);
   return (
     <div className="grid gap-3 px-4 py-3 text-sm">
-      <AntigravityAccounts environmentId={environmentId} />
+      <AntigravityAccounts key={environmentId} environmentId={environmentId} />
+      <div className="flex flex-wrap gap-4 text-sm">
+        <a
+          className="underline"
+          href="https://kinocode.jp/api/auth/google/manage"
+          target="_blank"
+          rel="noopener noreferrer"
+        >{gt`Google accounts`}</a>
+        <a
+          className="underline"
+          href="https://console.cloud.google.com/billing"
+          target="_blank"
+          rel="noopener noreferrer"
+        >{gt`Cloud credits`}</a>
+      </div>
+      {allowed && <WorkspaceAccounts key={environmentId} environmentId={environmentId} run={run} />}
       <div className="flex flex-wrap items-center gap-2">
         <strong>{gt`Google Colab`}</strong>
         {colab ? (
@@ -546,5 +657,472 @@ function GoogleConnections({ environmentId, run }: { environmentId: EnvironmentI
         </>
       )}
     </>
+  );
+}
+type WorkspaceAccount = Extract<GoogleUsageResult, { kind: "accounts" }>["accounts"][number];
+const products = {
+  drive: "Google Drive",
+  gmail: "Gmail",
+  calendar: "Google Calendar",
+  docs: "Google Docs",
+  sheets: "Google Sheets",
+} as const;
+const services = Object.keys(products) as GoogleWorkspaceService[];
+
+function WorkspaceAccounts({ environmentId, run }: { environmentId: EnvironmentId; run: Run }) {
+  const gt = useGT();
+  const providers = useAtomValue(serverEnvironment.providersValueAtom(environmentId));
+  const hints = providers?.filter(
+    (p) =>
+      p.driver === "antigravity" && p.enabled && p.auth.status === "authenticated" && p.auth.email,
+  );
+  const state = useGoogleRequest(run, { action: "accounts" });
+  const change = useGoogleRequest(run);
+  const [saved, save] = useLocalStorage("k3code.workspace." + environmentId, "", Schema.String);
+  const [selected, select] = useState<GoogleWorkspaceService[]>(["drive"]);
+  const [email, setEmail] = useState("");
+  const [agent, setAgent] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const info = state.result?.kind === "accounts" ? state.result : null;
+  const account = info?.accounts.find((a) => a.id === saved) ?? info?.accounts[0];
+  const connect = async () => {
+    const reply = await change.request({
+      action: "connectWorkspace",
+      services: selected,
+      agent,
+      ...(email ? { email } : {}),
+    });
+    if (reply?.kind === "accounts") {
+      save(reply.accounts[0]?.id ?? "");
+      setAdding(false);
+      setAgent(false);
+      setEmail("");
+      await state.request({ action: "accounts" });
+    }
+  };
+  const forget = async () => {
+    if (
+      !account ||
+      !window.confirm(
+        gt`Remove this account from K3 Code on this host? This stops agent access too.`,
+      )
+    )
+      return;
+    const reply = await change.request({ action: "forgetWorkspace", account: account.id });
+    if (reply?.kind === "accounts") {
+      save("");
+      setAdding(false);
+      await state.request({ action: "accounts" });
+    }
+  };
+  return (
+    <div className="grid min-w-0 gap-3 border-b border-border pb-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <strong>{gt`Google accounts`}</strong>
+        <Status state={state} />
+        <Button
+          size="sm"
+          variant="ghost"
+          disabled={state.pending || change.pending}
+          onClick={() => void state.request({ action: "accounts" })}
+        >{gt`Refresh`}</Button>
+        {account && (
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={change.pending}
+            onClick={() => {
+              setAdding(!adding);
+              setEmail("");
+              setAgent(false);
+              select(["drive"]);
+            }}
+          >
+            {adding ? gt`Cancel` : gt`Add account`}
+          </Button>
+        )}
+      </div>
+      {info && !info.configured && (
+        <p className="text-xs text-muted-foreground">
+          {gt`Save your Google desktop OAuth client JSON as google-oauth.json in the host's secrets directory, then refresh.`}{" "}
+          <a
+            href="https://console.cloud.google.com/auth/clients"
+            target="_blank"
+            rel="noreferrer"
+            className="underline"
+          >
+            {gt`Google Cloud`}
+          </a>
+        </p>
+      )}
+      {account && info && (
+        <div className="flex flex-wrap items-center gap-2">
+          <Select
+            value={account.id}
+            disabled={change.pending}
+            onValueChange={(v) => {
+              if (v) {
+                save(v);
+                setAdding(false);
+              }
+            }}
+          >
+            <SelectTrigger aria-label={gt`Google accounts`}>
+              <SelectValue>{account.email}</SelectValue>
+            </SelectTrigger>
+            <SelectPopup>
+              {info.accounts.map((a) => (
+                <SelectItem key={a.id} value={a.id}>
+                  {a.email}
+                </SelectItem>
+              ))}
+            </SelectPopup>
+          </Select>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={change.pending}
+            onClick={() => {
+              setAdding(true);
+              setEmail(account.email);
+              setAgent(account.agent);
+              select([...account.services]);
+            }}
+          >{gt`Change permissions`}</Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={change.pending}
+            onClick={() => void forget()}
+          >{gt`Remove account`}</Button>
+          <a
+            className="text-xs underline"
+            href={"https://one.google.com/storage?authuser=" + encodeURIComponent(account.email)}
+            target="_blank"
+            rel="noreferrer"
+          >
+            {gt`Google One`}
+          </a>
+        </div>
+      )}
+      {info && (!account || adding) && (
+        <div className="grid gap-2">
+          <div className="flex flex-wrap gap-2">
+            {hints?.map((p) => (
+              <Button
+                key={p.instanceId}
+                size="sm"
+                disabled={change.pending}
+                variant={email === p.auth.email ? "default" : "outline"}
+                onClick={() => setEmail(email === p.auth.email ? "" : (p.auth.email ?? ""))}
+              >
+                {gt`Use Antigravity account`} ·{" "}
+                {p.displayName &&
+                !p.displayName.includes("@") &&
+                !hints.some(
+                  (other) =>
+                    other.instanceId !== p.instanceId && other.displayName === p.displayName,
+                )
+                  ? p.displayName
+                  : p.instanceId}
+              </Button>
+            ))}
+          </div>
+          {email && <span className="text-xs">{email}</span>}
+          <div className="flex flex-wrap gap-3">
+            {services.map((s) => (
+              <label key={s} className="flex items-center gap-1.5 text-xs">
+                <Checkbox
+                  disabled={change.pending}
+                  checked={selected.includes(s)}
+                  onCheckedChange={(on) =>
+                    select(on ? [...selected, s] : selected.filter((v) => v !== s))
+                  }
+                />
+                {products[s]}
+              </label>
+            ))}
+          </div>
+          <p className="text-xs text-muted-foreground">{gt`Drive access covers all files. Gmail is read-only. Calendar, Docs and Sheets allow edits. Sign in on the host.`}</p>
+          <label className="flex items-center gap-2 text-xs">
+            <Checkbox disabled={change.pending} checked={agent} onCheckedChange={setAgent} />
+            {gt`Allow agents on this host to read and change data in selected services`}
+          </label>
+          <div>
+            <Button
+              size="sm"
+              disabled={!info.configured || !selected.length || change.pending}
+              onClick={() => void connect()}
+            >
+              {change.pending ? gt`Working…` : gt`Connect selected services`}
+            </Button>
+          </div>
+        </div>
+      )}
+      {change.result?.kind === "error" && <Status state={change} />}
+      {account && !adding && (
+        <WorkspaceFiles key={JSON.stringify(account)} account={account} run={run} />
+      )}
+    </div>
+  );
+}
+
+function WorkspaceFiles({ account, run }: { account: WorkspaceAccount; run: Run }) {
+  const gt = useGT();
+  const state = useGoogleRequest(run);
+  const [service, setService] = useState<GoogleWorkspaceService>(account.services[0] ?? "drive");
+  const [query, setQuery] = useState("");
+  const [text, setText] = useState("");
+  const [start, setStart] = useState("");
+  const [end, setEnd] = useState("");
+  const [opened, setOpened] = useState("");
+  const data = state.result?.kind === "workspace" ? state.result : null;
+  const request = (operation: GoogleWorkspaceOperation) =>
+    state.request({ action: "workspace", account: account.id, operation });
+  const list = async (s: GoogleWorkspaceService, q: string, page?: string) => {
+    setOpened("");
+    if (s === "docs" || s === "sheets") {
+      if (!q) return;
+      const reply = await request({ op: s === "docs" ? "document" : "spreadsheet", id: q });
+      if (reply?.kind === "workspace") setOpened(q);
+    } else await request({ op: s, query: q, ...(page ? { page } : {}) });
+  };
+  const edit = async (operation: GoogleWorkspaceOperation) => {
+    if ((await request(operation))?.kind === "workspace") {
+      setText("");
+      await list(service, query);
+    }
+  };
+  const file = service === "docs" || service === "sheets";
+  const [oversize, setOversize] = useState(false);
+  const upload = (f: File) => {
+    setOversize(f.size > 1048576);
+    if (f.size > 1048576) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string")
+        void edit({ op: "upload", name: f.name, data: reader.result.split(",")[1] ?? "" });
+    };
+    reader.readAsDataURL(f);
+  };
+  return (
+    <div className="grid min-w-0 gap-2">
+      <div className="flex flex-wrap items-center gap-1">
+        {account.services.map((s) => (
+          <Button
+            size="sm"
+            variant={s === service ? "default" : "outline"}
+            key={s}
+            disabled={state.pending}
+            onClick={() => {
+              setService(s);
+              setQuery("");
+              setText("");
+              setOversize(false);
+              void list(s, "");
+            }}
+          >
+            {products[s]}
+          </Button>
+        ))}
+        {account.agent && <span className="text-xs">{gt`Agent access enabled`}</span>}
+      </div>
+      <form
+        className="flex gap-2"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void list(service, query.trim());
+        }}
+      >
+        <Input
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder={file ? gt`Document or spreadsheet ID` : gt`Search`}
+        />
+        <Button type="submit" variant="outline" disabled={state.pending || (file && !query.trim())}>
+          {file ? gt`Open` : gt`Search`}
+        </Button>
+      </form>
+      {service === "drive" && (
+        <label className="flex flex-wrap gap-2 text-xs">
+          {gt`Upload to Drive (up to 1 MiB)`}
+          <input
+            type="file"
+            disabled={state.pending}
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              if (f) upload(f);
+              e.target.value = "";
+            }}
+          />
+        </label>
+      )}
+      {oversize && <span role="alert">{gt`File too large`}</span>}
+      {service === "calendar" && (
+        <div className="flex flex-wrap items-center gap-2">
+          <Input
+            placeholder={gt`Event title`}
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+          />
+          <Input
+            type="datetime-local"
+            aria-label={gt`Start`}
+            value={start}
+            onChange={(e) => setStart(e.target.value)}
+          />
+          <Input
+            type="datetime-local"
+            aria-label={gt`End`}
+            value={end}
+            onChange={(e) => setEnd(e.target.value)}
+          />
+          <Button
+            size="sm"
+            disabled={state.pending || !text || !start || end <= start}
+            onClick={() =>
+              void edit({
+                op: "event",
+                text,
+                start: new Date(start).toISOString(),
+                end: new Date(end).toISOString(),
+              })
+            }
+          >{gt`Add event`}</Button>
+        </div>
+      )}
+      {state.pending || state.result?.kind === "error" ? <Status state={state} /> : null}
+      {data && !state.pending && (!file || opened) && (
+        <>
+          {data.used && (
+            <span className="text-xs">
+              {gt`Google One`} · {(Number(data.used) / 1e9).toFixed(2)}{" "}
+              {data.limit ? "/ " + (Number(data.limit) / 1e9).toFixed(2) : ""} {"GB"}
+            </span>
+          )}
+          <div className="grid max-h-80 min-w-0 gap-2 overflow-auto">
+            {!data.items.length && <span>{gt`No results`}</span>}
+            {data.items.map((item) => (
+              <div key={item.id} className="grid min-w-0 gap-1 border-t border-border py-2 text-xs">
+                <strong className="break-all">{item.title}</strong>
+                <span className="whitespace-pre-wrap break-all text-muted-foreground">
+                  {service === "drive"
+                    ? item.detail.replace("application/vnd.google-apps.", "Google ")
+                    : item.detail}
+                </span>
+                {service === "drive" && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <a
+                      className="underline"
+                      href={
+                        "https://drive.google.com/open?id=" +
+                        encodeURIComponent(item.id) +
+                        "&authuser=" +
+                        encodeURIComponent(account.email)
+                      }
+                      target="_blank"
+                      rel="noreferrer"
+                    >{gt`Open`}</a>
+                    {account.services.map((s) =>
+                      (s === "docs" && item.detail === "application/vnd.google-apps.document") ||
+                      (s === "sheets" &&
+                        item.detail === "application/vnd.google-apps.spreadsheet") ? (
+                        <Button
+                          key={s}
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => {
+                            setQuery(item.id);
+                            setService(s);
+                            void list(s, item.id);
+                          }}
+                        >
+                          {products[s]}
+                        </Button>
+                      ) : null,
+                    )}
+                    <RenameFile
+                      name={item.title}
+                      rename={(name) => void edit({ op: "rename", id: item.id, text: name })}
+                    />
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => {
+                        if (window.confirm(gt`Move this file to the trash?`))
+                          void edit({ op: "trash", id: item.id });
+                      }}
+                    >{gt`Move to trash`}</Button>
+                  </div>
+                )}
+                {service === "gmail" && !opened && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      setOpened(item.id);
+                      void request({ op: "message", id: item.id });
+                    }}
+                  >{gt`Read message`}</Button>
+                )}
+                {service === "calendar" && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      if (window.confirm(gt`Delete this event?`))
+                        void edit({ op: "deleteEvent", id: item.id });
+                    }}
+                  >{gt`Delete event`}</Button>
+                )}
+              </div>
+            ))}
+          </div>
+          {file && opened && (
+            <div className="flex gap-2">
+              <Input
+                value={text}
+                onChange={(e) => setText(e.target.value)}
+                placeholder={
+                  service === "docs" ? gt`Text to append` : gt`Row to append (tab-separated)`
+                }
+              />
+              <Button
+                size="sm"
+                disabled={!text || query.trim() !== opened}
+                onClick={() =>
+                  void edit({
+                    op: service === "docs" ? "appendDocument" : "appendSheet",
+                    id: opened,
+                    text,
+                  })
+                }
+              >{gt`Append`}</Button>
+            </div>
+          )}
+          {data.next && (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => void list(service, query, data.next)}
+            >{gt`Next page`}</Button>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+function RenameFile({ name, rename }: { name: string; rename: (value: string) => void }) {
+  const gt = useGT();
+  const [value, setValue] = useState(name);
+  const [editing, setEditing] = useState(false);
+  return editing ? (
+    <>
+      <Input value={value} onChange={(e) => setValue(e.target.value)} />
+      <Button size="sm" disabled={!value.trim()} onClick={() => rename(value)}>{gt`Save`}</Button>
+      <Button variant="ghost" size="sm" onClick={() => setEditing(false)}>{gt`Cancel`}</Button>
+    </>
+  ) : (
+    <Button size="sm" variant="ghost" onClick={() => setEditing(true)}>{gt`Rename`}</Button>
   );
 }

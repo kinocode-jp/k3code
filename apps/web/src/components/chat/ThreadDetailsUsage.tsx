@@ -15,7 +15,11 @@ import {
   remainingPercent,
   usageLimitDisplayPercent,
 } from "@t3tools/shared/usageLimits";
-import { formatDuration, limitsNotice } from "@t3tools/shared/usageLimitsCopy";
+import {
+  formatDuration,
+  formatUsageWindowLabel,
+  limitsNotice,
+} from "@t3tools/shared/usageLimitsCopy";
 import { Link } from "@tanstack/react-router";
 import { msg, useGT, useMessages } from "gt-react";
 import { useId, useState, type ReactNode } from "react";
@@ -86,7 +90,25 @@ export function ThreadDetailsUsage({
     >
       <div className="grid grid-cols-[auto_minmax(3rem,1fr)_auto] gap-x-3 text-xs">
         {resolved?.kind === "pool" ? (
-          resolved.windows.map((window) => <PoolRow key={window.id} window={window} now={now} />)
+          resolved.windows.flatMap((window) =>
+            window.members.length > 1
+              ? window.members.map((member) => {
+                  const accountLabel =
+                    member.account.displayName ??
+                    member.account.sourceLabel ??
+                    member.account.environments[0]?.label;
+                  return (
+                    <LimitRow
+                      key={`${window.kind}:${window.id}:${member.account.key}`}
+                      window={member.window}
+                      now={now}
+                      showAccountInLabel
+                      {...(accountLabel ? { accountLabel } : {})}
+                    />
+                  );
+                })
+              : [<PoolRow key={`${window.kind}:${window.id}`} window={window} now={now} />],
+          )
         ) : resolved?.limits.needsUsageAccess && providerInstanceId !== null ? (
           <UsageAccessRow
             environmentId={environmentId}
@@ -259,10 +281,12 @@ function LimitRow({
   window,
   now,
   accountLabel,
+  showAccountInLabel = false,
 }: {
   readonly window: ServerProviderUsageWindow;
   readonly now: number;
   readonly accountLabel?: string;
+  readonly showAccountInLabel?: boolean;
 }) {
   const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
   const gt = useGT();
@@ -282,9 +306,10 @@ function LimitRow({
       ? gt`Resets in ${{ duration: formatDuration(resetsAt - now, m) }} · ${{ time: formatUpcomingTimestamp(window.resetsAt, timestampFormat, now, undefined, m) }}`
       : null,
   ].filter((detail) => detail !== null);
+  const label = formatUsageWindowLabel(window, m);
   return (
     <UsageRow
-      label={window.label}
+      label={showAccountInLabel && accountLabel ? `${accountLabel} · ${label}` : label}
       fill={displayed}
       tone={limitTone(left)}
       tick={timeLeft === null ? null : usageLimitDisplayPercent(timeLeft, showUsed)}
@@ -296,8 +321,8 @@ function LimitRow({
         <>
           <span className="text-foreground">
             {showUsed
-              ? gt`${{ label: window.label }}: ${{ used: displayed }}% used`
-              : gt`${{ label: window.label }}: ${{ left }}% left`}
+              ? gt`${{ label }}: ${{ used: displayed }}% used`
+              : gt`${{ label }}: ${{ left }}% left`}
           </span>
           {details.map((detail) => (
             <span key={detail} className="text-muted-foreground">
@@ -338,9 +363,10 @@ function PoolRow({ window, now }: { readonly window: LimitPoolWindow; readonly n
       : null,
     sourceLabels.length > 0 ? gt`From ${{ sources: sourceLabels.join(", ") }}` : null,
   ].filter((detail) => detail !== null);
+  const label = formatUsageWindowLabel(window, m);
   return (
     <UsageRow
-      label={window.label}
+      label={label}
       fill={displayed}
       tone={limitTone(left)}
       tick={
@@ -357,11 +383,11 @@ function PoolRow({ window, now }: { readonly window: LimitPoolWindow; readonly n
           <span className="text-foreground">
             {showUsed
               ? accounts > 1
-                ? gt`${{ label: window.label }}: ${{ used: displayed }}% used across ${{ accounts }} accounts`
-                : gt`${{ label: window.label }}: ${{ used: displayed }}% used`
+                ? gt`${{ label }}: ${{ used: displayed }}% used across ${{ accounts }} accounts`
+                : gt`${{ label }}: ${{ used: displayed }}% used`
               : accounts > 1
-                ? gt`${{ label: window.label }}: ${{ left }}% left across ${{ accounts }} accounts`
-                : gt`${{ label: window.label }}: ${{ left }}% left`}
+                ? gt`${{ label }}: ${{ left }}% left across ${{ accounts }} accounts`
+                : gt`${{ label }}: ${{ left }}% left`}
           </span>
           {details.map((detail) => (
             <span key={detail} className="text-muted-foreground">

@@ -189,6 +189,7 @@ export function AppearanceSettingsPanel() {
       <SettingsSection id="appearance-interface" title={gt`Interface`}>
         <SettingsRow
           {...searchableSetting("setting-appearance-contrast")}
+          tooltip={gt`Raise above 100% if borders or muted labels feel too faint on bright monitors or in sunny rooms; lower slightly for a softer late-night look.`}
           description={gt`Adjust the contrast of colors and borders across the interface.`}
           resetAction={
             settings.appearanceContrast !== DEFAULT_UNIFIED_SETTINGS.appearanceContrast ? (
@@ -237,6 +238,7 @@ export function AppearanceSettingsPanel() {
 
         <SettingsRow
           {...searchableSetting("setting-glass-opacity")}
+          tooltip={gt`Increase toward 100% if translucent menus feel hard to read over dense code diffs or busy wallpaper; lower if you prefer a lighter glass feel.`}
           description={gt`Higher values make menus, dialogs, and the composer more solid.`}
           resetAction={
             settings.glassOpacity !== DEFAULT_UNIFIED_SETTINGS.glassOpacity ? (
@@ -283,6 +285,7 @@ export function AppearanceSettingsPanel() {
 
         <SettingsRow
           {...searchableSetting("chat-width")}
+          tooltip={gt`Use a narrower width for comfortable prose reading on ultrawide monitors; use a wider setting when reviewing wide tables, logs, or side-by-side diffs.`}
           description={gt`Set how wide messages and the composer can grow on large screens.`}
           resetAction={
             settings.chatWidth !== DEFAULT_UNIFIED_SETTINGS.chatWidth ? (
@@ -313,113 +316,122 @@ export function AppearanceSettingsPanel() {
             </div>
           }
         />
-        <SettingsRow
-          {...searchableSetting("html-preview-width")}
-          description={gt`Let HTML previews in a chat grow wider than its messages, which stay centered.`}
-          resetAction={
-            settings.htmlPreviewWidth !== DEFAULT_UNIFIED_SETTINGS.htmlPreviewWidth ? (
-              <SettingResetButton
-                ariaLabel={gt`Reset HTML preview width to default`}
-                onClick={() =>
-                  updateSettings({ htmlPreviewWidth: DEFAULT_UNIFIED_SETTINGS.htmlPreviewWidth })
-                }
-              />
-            ) : null
-          }
-          control={
-            <div className="w-full sm:w-40">
-              <Select
-                value={settings.htmlPreviewWidth}
-                onValueChange={(value) => {
-                  if (value === "chat" || value === "wide" || value === "full")
-                    updateSettings({ htmlPreviewWidth: value });
-                }}
-              >
-                <SelectTrigger
-                  size="sm"
-                  className="w-full min-w-0"
-                  aria-label={gt`HTML preview width`}
-                >
-                  <SelectValue>
-                    {m(HTML_PREVIEW_WIDTH_LABELS[settings.htmlPreviewWidth])}
-                  </SelectValue>
-                </SelectTrigger>
-                <SelectPopup align="end" alignItemWithTrigger={false}>
-                  <SelectItem value="chat">{gt`Match chat (default)`}</SelectItem>
-                  <SelectItem value="wide">{m(HTML_PREVIEW_WIDTH_LABELS.wide)}</SelectItem>
-                  <SelectItem value="full">{m(HTML_PREVIEW_WIDTH_LABELS.full)}</SelectItem>
-                </SelectPopup>
-              </Select>
-            </div>
-          }
-        />
-        <ThreadDetailsItemsRow />
-        <SidebarRowLayoutRow />
-        <SettingsRow
-          {...searchableSetting("effort-display")}
-          description={gt`Show reasoning effort in the composer as its name, such as High, or as bars.`}
-          resetAction={
-            settings.effortDisplay !== DEFAULT_UNIFIED_SETTINGS.effortDisplay ? (
-              <SettingResetButton
-                ariaLabel={gt`Reset effort display to default`}
-                onClick={() =>
-                  updateSettings({ effortDisplay: DEFAULT_UNIFIED_SETTINGS.effortDisplay })
-                }
-              />
-            ) : null
-          }
-          control={
-            <div className="w-full sm:w-40">
-              <Select
-                value={settings.effortDisplay}
-                onValueChange={(value) => {
-                  if (value === "bars" || value === "label")
-                    updateSettings({ effortDisplay: value });
-                }}
-              >
-                <SelectTrigger size="sm" className="w-full min-w-0" aria-label={gt`Effort display`}>
-                  <SelectValue>{m(EFFORT_DISPLAY_LABELS[settings.effortDisplay])}</SelectValue>
-                </SelectTrigger>
-                <SelectPopup align="end" alignItemWithTrigger={false}>
-                  <SelectItem value="label">{gt`Word (default)`}</SelectItem>
-                  <SelectItem value="bars">{m(EFFORT_DISPLAY_LABELS.bars)}</SelectItem>
-                </SelectPopup>
-              </Select>
-            </div>
-          }
-        />
-        <SettingsRow
-          {...searchableSetting("math-rendering")}
-          description={gt`Typeset LaTeX math, such as $x^2$ or \\[x^2\\], in messages and Markdown previews. The composer keeps TeX source editable.`}
-          resetAction={
-            settings.mathRenderingEnabled !== DEFAULT_UNIFIED_SETTINGS.mathRenderingEnabled ? (
-              <SettingResetButton
-                ariaLabel={gt`Reset math rendering to default`}
-                onClick={() =>
-                  updateSettings({
-                    mathRenderingEnabled: DEFAULT_UNIFIED_SETTINGS.mathRenderingEnabled,
-                  })
-                }
-              />
-            ) : null
-          }
-          control={
-            <Switch
-              checked={settings.mathRenderingEnabled}
-              onCheckedChange={(checked) =>
-                updateSettings({ mathRenderingEnabled: Boolean(checked) })
-              }
-              aria-label={gt`Render math`}
-            />
-          }
-        />
         <AdvancedSettings
           targetIds={[
+            searchableSetting("html-preview-width").id,
+            searchableSetting("thread-details-items").id,
+            searchableSetting("sidebar-row-layout").id,
+            searchableSetting("effort-display").id,
+            searchableSetting("math-rendering").id,
             searchableSetting("panel-animations").id,
             searchableSetting("environment-identification").id,
             searchableSetting("composer-context").id,
           ]}
         >
+          <SettingsRow
+            {...searchableSetting("html-preview-width")}
+            description={gt`Let HTML previews in a chat grow wider than its messages, which stay centered.`}
+            resetAction={
+              settings.htmlPreviewWidth !== DEFAULT_UNIFIED_SETTINGS.htmlPreviewWidth ? (
+                <SettingResetButton
+                  ariaLabel={gt`Reset HTML preview width to default`}
+                  onClick={() =>
+                    updateSettings({ htmlPreviewWidth: DEFAULT_UNIFIED_SETTINGS.htmlPreviewWidth })
+                  }
+                />
+              ) : null
+            }
+            control={
+              <div className="w-full sm:w-40">
+                <Select
+                  value={settings.htmlPreviewWidth}
+                  onValueChange={(value) => {
+                    if (value === "chat" || value === "wide" || value === "full")
+                      updateSettings({ htmlPreviewWidth: value });
+                  }}
+                >
+                  <SelectTrigger
+                    size="sm"
+                    className="w-full min-w-0"
+                    aria-label={gt`HTML preview width`}
+                  >
+                    <SelectValue>
+                      {m(HTML_PREVIEW_WIDTH_LABELS[settings.htmlPreviewWidth])}
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectPopup align="end" alignItemWithTrigger={false}>
+                    <SelectItem value="chat">{gt`Match chat (default)`}</SelectItem>
+                    <SelectItem value="wide">{m(HTML_PREVIEW_WIDTH_LABELS.wide)}</SelectItem>
+                    <SelectItem value="full">{m(HTML_PREVIEW_WIDTH_LABELS.full)}</SelectItem>
+                  </SelectPopup>
+                </Select>
+              </div>
+            }
+          />
+          <ThreadDetailsItemsRow />
+          <SidebarRowLayoutRow />
+          <SettingsRow
+            {...searchableSetting("effort-display")}
+            description={gt`Show reasoning effort in the composer as its name, such as High, or as bars.`}
+            resetAction={
+              settings.effortDisplay !== DEFAULT_UNIFIED_SETTINGS.effortDisplay ? (
+                <SettingResetButton
+                  ariaLabel={gt`Reset effort display to default`}
+                  onClick={() =>
+                    updateSettings({ effortDisplay: DEFAULT_UNIFIED_SETTINGS.effortDisplay })
+                  }
+                />
+              ) : null
+            }
+            control={
+              <div className="w-full sm:w-40">
+                <Select
+                  value={settings.effortDisplay}
+                  onValueChange={(value) => {
+                    if (value === "bars" || value === "label")
+                      updateSettings({ effortDisplay: value });
+                  }}
+                >
+                  <SelectTrigger
+                    size="sm"
+                    className="w-full min-w-0"
+                    aria-label={gt`Effort display`}
+                  >
+                    <SelectValue>{m(EFFORT_DISPLAY_LABELS[settings.effortDisplay])}</SelectValue>
+                  </SelectTrigger>
+                  <SelectPopup align="end" alignItemWithTrigger={false}>
+                    <SelectItem value="label">{gt`Word (default)`}</SelectItem>
+                    <SelectItem value="bars">{m(EFFORT_DISPLAY_LABELS.bars)}</SelectItem>
+                  </SelectPopup>
+                </Select>
+              </div>
+            }
+          />
+          <SettingsRow
+            {...searchableSetting("math-rendering")}
+            description={gt`Typeset LaTeX math, such as $x^2$ or \\[x^2\\], in messages and Markdown previews. The composer keeps TeX source editable.`}
+            resetAction={
+              settings.mathRenderingEnabled !== DEFAULT_UNIFIED_SETTINGS.mathRenderingEnabled ? (
+                <SettingResetButton
+                  ariaLabel={gt`Reset math rendering to default`}
+                  onClick={() =>
+                    updateSettings({
+                      mathRenderingEnabled: DEFAULT_UNIFIED_SETTINGS.mathRenderingEnabled,
+                    })
+                  }
+                />
+              ) : null
+            }
+            control={
+              <Switch
+                checked={settings.mathRenderingEnabled}
+                onCheckedChange={(checked) =>
+                  updateSettings({ mathRenderingEnabled: Boolean(checked) })
+                }
+                aria-label={gt`Render math`}
+              />
+            }
+          />
           <SettingsRow
             {...searchableSetting("panel-animations")}
             description={gt`Set how fast panels open and close.`}

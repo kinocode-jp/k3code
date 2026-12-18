@@ -1214,6 +1214,7 @@ export interface SelectedModelUsageSummary {
   readonly remainingPercent: number;
   readonly windowLabel: string;
   readonly windowId: string;
+  readonly windowDurationMins?: number;
   readonly resetsAt?: string;
   readonly tone: "normal" | "low" | "critical";
 }
@@ -1336,6 +1337,9 @@ export function resolveSelectedModelUsageSummary(input: {
       remainingPercent: tightestRemaining,
       windowLabel: tightestWindow.label,
       windowId: tightestWindow.id,
+      ...(tightestWindow.windowDurationMins !== undefined
+        ? { windowDurationMins: tightestWindow.windowDurationMins }
+        : {}),
       ...(tightestWindow.resetsAt !== undefined ? { resetsAt: tightestWindow.resetsAt } : {}),
       tone: tightestRemaining <= 10 ? "critical" : tightestRemaining <= 30 ? "low" : "normal",
     });

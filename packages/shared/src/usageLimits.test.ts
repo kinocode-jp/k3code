@@ -7,6 +7,7 @@ import {
   UsageLimitSourceId,
 } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
+import { mFallback, type M, type Msg } from "gt-i18n";
 
 import {
   type LimitAccount,
@@ -24,6 +25,7 @@ import {
   resolveNewThreadModelSelection,
   unshownFailedHubAccounts,
 } from "./usageLimits.ts";
+import { formatUsageWindowLabel } from "./usageLimitsCopy.ts";
 
 const now = Date.parse("2026-09-03T12:00:00.000Z");
 
@@ -1360,5 +1362,46 @@ describe("sameUsageLimitCommandCoverage", () => {
     ];
     expect(sameUsageLimitCommandCoverage(withCodex, withCodexLater)).toBe(true);
     expect(sameUsageLimitCommandCoverage(withCodex, [{ ...base, accounts: [] }])).toBe(false);
+  });
+});
+
+describe("formatUsageWindowLabel", () => {
+  it("translates standard and composite window labels while preserving model/product names", () => {
+    const ja = ((message: string | Msg) => {
+      const value = mFallback(message);
+      const context = typeof message === "string" ? undefined : message.context;
+      if (value === "Session" && context === "5-hour session usage limit window") return "5時間枠";
+      if (value === "Session") return "セッション枠";
+      if (value === "5-hour") return "5時間枠";
+      if (value === "Weekly" || value === "7-day") return "1週間枠";
+      if (value === "Monthly") return "月間枠";
+      if (value === "Gemini Models") return "Gemini モデル";
+      if (value === "Claude and GPT models") return "Claude / GPT モデル";
+      if (value === "Shared") return "共有";
+      if (value === "All spend") return "全利用額";
+      if (value === "Most used model") return "最多利用モデル";
+      return value;
+    }) as M;
+
+    expect(
+      formatUsageWindowLabel({ id: "five_hour", label: "Session", windowDurationMins: 300 }, ja),
+    ).toBe("5時間枠");
+    expect(formatUsageWindowLabel({ id: "window", label: "Session" }, ja)).toBe("セッション枠");
+    expect(formatUsageWindowLabel("Weekly · Sonnet", ja)).toBe("1週間枠 · Sonnet");
+    expect(formatUsageWindowLabel("Gemini Models · 5-hour", ja)).toBe("Gemini モデル · 5時間枠");
+    expect(formatUsageWindowLabel("Claude and GPT models · Weekly", ja)).toBe(
+      "Claude / GPT モデル · 1週間枠",
+    );
+    expect(formatUsageWindowLabel("OpenDesign · 5-hour", ja)).toBe("OpenDesign · 5時間枠");
+    expect(formatUsageWindowLabel("OpenDesign · 7-day", ja)).toBe("OpenDesign · 1週間枠");
+    expect(formatUsageWindowLabel({ id: "go_rolling", label: "Go · Session" }, ja)).toBe(
+      "Go · 5時間枠",
+    );
+    expect(formatUsageWindowLabel("Console · Shared · All spend · Most used model", ja)).toBe(
+      "Console · 共有 · 全利用額 · 最多利用モデル",
+    );
+    expect(formatUsageWindowLabel("Custom Quota", ja)).toBe("Custom Quota");
+    expect(formatUsageWindowLabel("24-hour")).toBe("24-hour");
+    expect(formatUsageWindowLabel("14-day")).toBe("14-day");
   });
 });

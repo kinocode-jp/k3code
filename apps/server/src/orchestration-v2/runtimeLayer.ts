@@ -71,7 +71,9 @@ import * as ThreadForkService from "./ThreadForkService.ts";
 import * as TurnItemPositionStore from "./TurnItemPositionStore.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import * as BotMemory from "../bots/BotMemory.ts";
+import * as BotMessagingService from "../bots/BotMessagingService.ts";
 import * as BotService from "../bots/BotService.ts";
+import * as BotSkillService from "../bots/BotSkillService.ts";
 import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as FeedbackStore from "../feedback/FeedbackStore.ts";
 import * as WorkspaceFolders from "../workspace/WorkspaceFolders.ts";
@@ -331,17 +333,24 @@ const layerScheduledTaskProvided = ScheduledTaskService.layer.pipe(
     ),
   ),
 );
+const layerBotSkillProvided = BotSkillService.layer.pipe(Layer.provide(BotMemory.layer));
 const layerBotsProvided = BotService.layer.pipe(
   Layer.provide(
     Layer.mergeAll(
       layerThreadManagementProvided,
       ProjectStore.layer,
       BotMemory.layer,
+      layerBotSkillProvided,
       layerScheduledTaskProvided,
     ),
   ),
   // After the others: thread management needs the project service too.
   Layer.provide(layerProjectService),
+);
+const layerBotMessagingProvided = BotMessagingService.layer.pipe(
+  Layer.provide(
+    Layer.mergeAll(layerBotsProvided, layerBotSkillProvided, layerThreadManagementProvided),
+  ),
 );
 const layerThreadWorkspaceServiceProvided = ThreadWorkspaceService.layer.pipe(
   Layer.provide(
@@ -450,6 +459,8 @@ export const layerProduction = Layer.mergeAll(
   layerScheduledTaskProvided,
   layerBotsProvided,
   BotMemory.layer,
+  layerBotSkillProvided,
+  layerBotMessagingProvided,
   layerWorkflowsProvided,
   layerThreadWorkspaceServiceProvided,
   layerSecretRequestsProvided,

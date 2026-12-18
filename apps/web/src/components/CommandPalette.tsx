@@ -35,6 +35,7 @@ import {
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import { connectionStatusText } from "@t3tools/client-runtime/connection";
 import {
+  cloudFolderOptions,
   canPreloadBrowsePath,
   createBrowseNavigationCoordinator,
   filterFilesystemBrowseEntries,
@@ -74,6 +75,7 @@ import {
   EqualIcon,
   FileSearchIcon,
   FolderGit2Icon,
+  CloudIcon,
   FolderIcon,
   FolderPlusIcon,
   MessageSquareDashedIcon,
@@ -339,6 +341,12 @@ function openIntentView(
 ): CommandPaletteView | null {
   switch (intent?.kind) {
     case "add-project":
+      if (intent.folder)
+        return {
+          addonIcon: <CloudIcon className={ADDON_ICON_CLASS} />,
+          groups: [],
+          initialQuery: intent.folder.path,
+        };
       return {
         addonIcon: <FolderPlusIcon className={ADDON_ICON_CLASS} />,
         groups: [{ value: ADD_PROJECT_ENTRY_GROUP, label: "", items: [] }],
@@ -524,7 +532,7 @@ function OpenCommandPaletteDialog(props: {
   const [searchState, dispatchSearch] = useReducer(reduceCommandPaletteSearchState, null, () => {
     const view = props.initialContext ? null : openIntentView(props.openIntent, messages);
     return view
-      ? { query: "", views: [{ view, parentQuery: "" }] }
+      ? { query: view.initialQuery ?? "", views: [{ view, parentQuery: "" }] }
       : createCommandPaletteSearchState(initialSearch.query);
   });
   const { query, views: viewStack } = searchState;
@@ -677,7 +685,9 @@ function OpenCommandPaletteDialog(props: {
   const [browseGeneration, setBrowseGeneration] = useState(0);
   const [browseNavigation] = useState(createBrowseNavigationCoordinator);
   const [addProjectEnvironmentId, setAddProjectEnvironmentId] = useState<EnvironmentId | null>(
-    null,
+    props.openIntent?.kind === "add-project"
+      ? (props.openIntent.folder?.environmentId ?? null)
+      : null,
   );
   const [isPickingProjectFolder, setIsPickingProjectFolder] = useState(false);
   const [addProjectCloneFlow, setAddProjectCloneFlow] = useState<AddProjectCloneFlow | null>(null);
@@ -993,6 +1003,17 @@ function OpenCommandPaletteDialog(props: {
     browsePath.directoryPath.length > 0 &&
     browseEnvironmentId !== null &&
     !relativePathNeedsActiveProject;
+  const [cloudOpen, setCloudOpen] = useState(false);
+  const showCloud =
+    isBrowsing && !addProjectCloneFlow && browseAccess.canReadFiles && browseEnvironmentId !== null;
+  const clouds = useEnvironmentQuery(
+    showCloud && cloudOpen
+      ? filesystemEnvironment.browse({
+          environmentId: browseEnvironmentId,
+          input: { partialPath: "~/", cloudFoldersOnly: true },
+        })
+      : null,
+  );
   const browseQuery = useEnvironmentQuery(
     browseAccess.canReadFiles && hasBrowseTarget
       ? filesystemEnvironment.browse({
@@ -1267,7 +1288,10 @@ function OpenCommandPaletteDialog(props: {
     }
   }
 
-  const startAddProjectBrowse = async (environmentId: EnvironmentId): Promise<void> => {
+  const startAddProjectBrowse = async (
+    environmentId: EnvironmentId,
+    cloud = false,
+  ): Promise<void> => {
     const initialQuery = getAddProjectInitialQueryForEnvironment(environmentId);
     const initialBrowsePath = getBrowseDirectoryPath(initialQuery);
     const browseCwd = getBrowseCwdForEnvironment(environmentId);
@@ -1284,6 +1308,7 @@ function OpenCommandPaletteDialog(props: {
           : Promise.resolve(),
       () => {
         setAddProjectEnvironmentId(environmentId);
+        setCloudOpen(cloud);
         setAddProjectCloneFlow(null);
         pushPaletteView(view);
       },
@@ -1347,6 +1372,16 @@ function OpenCommandPaletteDialog(props: {
         run: async () => {
           await startAddProjectBrowse(environmentId);
         },
+      },
+      {
+        kind: "action",
+        value: `action:add-project:${environmentId}:cloud`,
+        searchTerms: ["Google Drive", "OneDrive", "Dropbox", "iCloud Drive", "cloud"],
+        title: gt`Cloud storage`,
+        description: gt`Choose a synced folder on the host`,
+        icon: <CloudIcon className={ITEM_ICON_CLASS} />,
+        keepOpen: true,
+        run: () => startAddProjectBrowse(environmentId, true),
       },
     ];
 
@@ -3844,6 +3879,64 @@ function OpenCommandPaletteDialog(props: {
           }
           description={addProjectCloneFlow.repository?.url ?? addProjectCloneFlow.remoteUrl}
         />
+      ) : null}
+      {showCloud ? (
+        <div className="pointer-events-auto relative border-b border-border px-3 py-1">
+          <Button
+            size="sm"
+            variant="ghost"
+            aria-expanded={cloudOpen}
+            onClick={() => setCloudOpen(!cloudOpen)}
+          >
+            <CloudIcon aria-hidden />
+            {gt`Cloud storage`}
+          </Button>
+          {cloudOpen ? (
+            <div className="max-h-44 overflow-y-auto px-2 pb-2 text-sm">
+              <p className="mb-1 text-xs text-muted-foreground">{gt`Choose a synced folder on the host`}</p>
+              {clouds.error ? (
+                <p role="alert">{clouds.error}</p>
+              ) : clouds.isPending ? (
+                <p role="status">{gt`Loading folders...`}</p>
+              ) : (
+                cloudFolderOptions(clouds.data?.cloudFolders ?? []).map(({ provider, path, url }) =>
+                  path ? (
+                    <button
+                      type="button"
+                      key={path}
+                      className="flex w-full items-center gap-3 rounded px-2 py-1 text-left hover:bg-accent"
+                      onClick={() => {
+                        handleQueryChange(path, null);
+                        setHighlightedItemValue(null);
+                        setBrowseGeneration((g) => g + 1);
+                        setCloudOpen(false);
+                      }}
+                    >
+                      <span className="shrink-0">{provider}</span>
+                      <span className="truncate text-xs text-muted-foreground">{path}</span>
+                    </button>
+                  ) : (
+                    <a
+                      key={provider}
+                      className="flex justify-between gap-3 px-2 py-1 hover:underline"
+                      href={url}
+                      rel="noopener noreferrer"
+                      target="_blank"
+                    >
+                      <span>{provider}</span>
+                      <span className="text-muted-foreground">
+                        {clouds.data?.installedCloudApps?.includes(provider)
+                          ? gt`Installed` + " · "
+                          : ""}
+                        {gt`Set up on host`} ↗
+                      </span>
+                    </a>
+                  ),
+                )
+              )}
+            </div>
+          ) : null}
+        </div>
       ) : null}
       {workspaceFolderError ? (
         <div role="alert" className="px-4 py-3 text-sm text-destructive">

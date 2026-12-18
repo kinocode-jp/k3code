@@ -7,7 +7,11 @@ import type {
 } from "@t3tools/contracts";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
 import { resolveSelectedModelUsageSummary } from "@t3tools/shared/usageLimits";
-import { formatDuration, limitsNotice } from "@t3tools/shared/usageLimitsCopy";
+import {
+  formatDuration,
+  formatUsageWindowLabel,
+  limitsNotice,
+} from "@t3tools/shared/usageLimitsCopy";
 import { msg, T, useGT, useMessages, plural, part } from "gt-react";
 import { GaugeIcon } from "lucide-react";
 
@@ -88,7 +92,17 @@ export function ComposerUsagePill({
     showResetTime && resetsAt > now
       ? resolve(msg`resets in ${{ duration: formatDuration(resetsAt - now, resolve) }}`)
       : null;
-  const label = gt`${{ label: summary.windowLabel }}: ${{ left }}% left`;
+  const windowLabel = formatUsageWindowLabel(
+    {
+      id: summary.windowId,
+      label: summary.windowLabel,
+      ...(summary.windowDurationMins !== undefined
+        ? { windowDurationMins: summary.windowDurationMins }
+        : {}),
+    },
+    resolve,
+  );
+  const label = gt`${{ label: windowLabel }}: ${{ left }}% left`;
   const description = reset ? [label, reset].join(" · ") : label;
   return (
     <Button

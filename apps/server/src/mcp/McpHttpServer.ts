@@ -126,6 +126,8 @@ import * as MessageHandlers from "./toolkits/message/handlers.ts";
 import { HtmlPreviewTool, HtmlPreviewToolkit, HtmlRenderToolkit } from "./toolkits/html/tools.ts";
 import { ScratchpadToolkit } from "./toolkits/scratchpad/tools.ts";
 import * as ScratchpadHandlers from "./toolkits/scratchpad/handlers.ts";
+import { BotToolkit } from "./toolkits/bot/tools.ts";
+import * as BotHandlers from "./toolkits/bot/handlers.ts";
 import { CodeStructureToolkit } from "./toolkits/codeStructure/tools.ts";
 import * as CodeStructureHandlers from "./toolkits/codeStructure/handlers.ts";
 import { ExternalCodeToolkit } from "./toolkits/externalCode/tools.ts";
@@ -1504,6 +1506,8 @@ const layerWorktreeToolkitRegistration = toolkitRegistration(
 
 const layerScratchpadToolkit = toolkitRegistration(ScratchpadToolkit, ScratchpadHandlers.layer);
 
+const layerBotToolkit = toolkitRegistration(BotToolkit, BotHandlers.layer);
+
 const layerCodeStructureToolkit = toolkitRegistration(
   CodeStructureToolkit,
   CodeStructureHandlers.layer,
@@ -1663,6 +1667,7 @@ export const layerTools = Layer.mergeAll(
   layerHtmlToolkit,
   layerMessageToolkit,
   layerScratchpadToolkit,
+  layerBotToolkit,
   layerCodeStructureToolkit,
   layerReviewToolkit,
 );

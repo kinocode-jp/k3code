@@ -535,6 +535,14 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("fallback limit attempts retries loop guard")],
   },
   {
+    id: "sidebar-bots-layout",
+    title: msg("Bot display"),
+    to: "/settings/general",
+    searchTerms: [
+      msg("bots sidebar layout section switcher tabs bookmark bar top bottom horizontal"),
+    ],
+  },
+  {
     id: "working-shelf",
     title: msg("Working section"),
     to: "/settings/general",
@@ -648,10 +656,7 @@ const SETTINGS_SEARCH_ITEMS = [
     title: msg("MCP gateway"),
     to: "/settings/labs",
     scope: "environment-defaults",
-    searchTerms: [
-      msg("beta mcp server gateway sign in oauth token claude codex connector proxy"),
-      msg("Gemini App2API"),
-    ],
+    searchTerms: [msg("beta mcp server gateway sign in oauth token claude codex connector proxy")],
   },
   {
     id: "simlock-hosts",
@@ -1282,14 +1287,22 @@ const SETTINGS_SEARCH_ITEMS = [
     to: "/settings/scheduled-tasks",
   },
   {
+    id: "cloud-storage",
+    title: msg("Cloud storage"),
+    to: "/settings/tools",
+    scope: "environment",
+    environmentOnly: true,
+    searchTerms: [msg("Google Drive OneDrive Dropbox iCloud Drive")],
+  },
+  {
     id: "colab-gpu",
-    title: msg("Google One usage and credits"),
+    title: msg("Google accounts"),
     to: "/settings/tools",
     scope: "environment",
     environmentOnly: true,
     searchTerms: [
       msg(
-        "Google One Gemini Web GCP Cloud credits Colab GPU Google AI Ultra CUDA L4 A100 H100 compute units jobs",
+        "Google Drive Gmail Calendar Docs Sheets Workspace Google One Gemini Web GCP Cloud credits Colab GPU Google AI Ultra CUDA L4 A100 H100 compute units jobs",
       ),
     ],
   },
@@ -1301,7 +1314,6 @@ const SETTINGS_SEARCH_ITEMS = [
     mcpGatewayOnly: true,
     // One entry: Found in your agents is hidden from connections that can't add servers.
     searchTerms: [
-      msg("Gemini App2API"),
       msg("tools mcp server add edit remove sign in sign out oauth gateway connector token revoke"),
       msg("import mcp servers claude codex grok cursor kiro antigravity config"),
     ],

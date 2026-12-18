@@ -255,7 +255,7 @@ function canManageProvider(provider: ServerProvider) {
   );
 }
 
-function ProviderAccount({
+export function ProviderAccount({
   environment,
   provider,
   divider,

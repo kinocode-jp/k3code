@@ -33,6 +33,12 @@ git push origin v0.2.13
 
 ## 3. 初回セットアップ（Secrets・リポジトリ権限）
 
+### Google Workspace のデスクトップ認証
+
+Google Auth Platform のプロジェクト `k3-code` でデスクトップアプリ用クライアントを作成し、ダウンロードした JSON を GitHub Actions のリポジトリシークレット `K3CODE_GOOGLE_DESKTOP_OAUTH_JSON` に設定します。通常版および Microsoft Store 版のビルドで使用します。未設定のビルドではホスト側の手動設定が必要です。
+
+デスクトップアプリのクライアント情報は配布物から取り出せます。ウェブアプリ用の秘密鍵、サービスアカウントや利用者のトークンは登録しないでください。一般配布前に、対象ユーザーと要求するスコープの審査状況を Google Auth Platform で確認します。テスト中は登録されたテストユーザーで接続を確認します。
+
 ### iOS App Store / TestFlight 自動化
 
 `APPLE_API_KEY` / `APPLE_API_KEY_ID` / `APPLE_API_ISSUER` / `APPLE_TEAM_ID`（`D4JL5RA752`）は登録済みです。以下 2 つを **Settings → Secrets and variables → Actions** に登録すると有効になります（Mac での `.p12` 書き出し手順は Issue #47 参照）。

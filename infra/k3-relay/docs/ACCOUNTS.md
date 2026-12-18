@@ -76,9 +76,13 @@ PC の K3 Connect をオンにしてブラウザーでログインし、スマ�
 
 ### Google
 
+公式リレーではキノコード側の Google ログインを先に有効にします。キノコードの Web クライアントの承認済み JavaScript 生成元は `https://kinocode.jp` です。公式リレー側には Google のシークレットは不要です。「Google」から登録した場合もキノコードが認可コードを発行し、戻り先は `/v1/account/oauth/kinocode/callback` です。既存のキノコード会員は初回にパスワードで連携を確認します。
+
+以下は独自リレーで Google を直接使う場合の手順です。独自リレーの既存アカウントを公式リレーに自動移行することはありません。
+
 1. Google Cloud のコンソールで、K3 用のプロジェクトを作り、OAuth 同意画面（外部）を設定する。アプリ名、サポートのメール、**プライバシーポリシーの URL**、承認済みドメイン（`kinocode.jp`）。ドメインの所有確認（Search Console）が要る。
 2. スコープは `openid` だけ（メールとプロフィールは要求しない）。
-3. 認証情報 → OAuth クライアント ID → 種類「ウェブ アプリケーション」。承認済みのリダイレクト URI: `https://relay.k3.kinocode.jp/v1/account/oauth/google/callback`。
+3. 認証情報 → OAuth クライアント ID → 種類「ウェブ アプリケーション」。承認済みのリダイレクト URI は独自リレーの `RELAY_PUBLIC_URL` に `/v1/account/oauth/google/callback` をつなげたものです。
 4. クライアント ID とシークレットを、`GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` に。
 5. 未確認アプリの画面が出る間は、新規の利用者は合計 100 人まで（https://support.google.com/cloud/answer/7454865）。基本のスコープだけなら審査は軽い想定ですが、公開の前に、同意画面の公開ステータスを「本番」にして確かめてください。
 

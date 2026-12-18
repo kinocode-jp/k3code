@@ -27,6 +27,7 @@ import { TraitsPicker } from "../chat/TraitsPicker";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { toastManager } from "../ui/toast";
 import { Switch } from "../ui/switch";
+import { AdvancedSettings } from "./AdvancedSettings";
 import {
   resolveDefaultModelSettingsPresentation,
   resolveDefaultThreadEnvironmentSelection,
@@ -138,6 +139,8 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
       mixed={mixedModel}
       id="default-model"
       title={gt`Model`}
+      tooltip={gt`Pick the model you reach for most often so new threads start ready to go.
+Example: set a fast model globally for quick Q&A and small fixes, then override complex repositories to a stronger reasoning model.`}
       description={
         isProjectScope
           ? gt`Model for new threads in this project.`
@@ -221,6 +224,9 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
       mixed={mixedWorkspace}
       id={searchableSetting("new-threads").id}
       title={gt`Workspace`}
+      tooltip={gt`Choose how new threads touch your files:
+• Worktree: best if you run several agents in parallel on the same repository without colliding on branches or uncommitted edits.
+• Local: best for quick, single-task edits directly in your current checkout.`}
       description={
         isProjectScope
           ? gt`Where new threads in this project start.`
@@ -412,6 +418,8 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
             mixed={mixedAutoPull}
             id="automatic-pull"
             title={gt`Automatically pull`}
+            tooltip={gt`Ideal if you switch between desktop/laptop or work on a fast-moving team so every new thread starts on the latest default branch.
+Skip it if you prefer manual git pulls or work mostly offline.`}
             description={
               isProjectScope
                 ? gt`Keeps this project's default branch current when the checkout has no local changes or commits.`
@@ -435,86 +443,98 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
               />
             }
           />
-          <SettingsRow
-            serverScoped
-            settingKeys={["removeAgentCreditsOnMerge"]}
-            mixed={mixedAgentCredits}
-            {...searchableSetting("remove-agent-credits-on-merge")}
-            description={gt`Remove recognized agent credit lines from merge and squash messages on hosts that support it, keeping human co-authors. Includes auto-merge. Excludes merge queues, stack merges, and existing commits.`}
-            resetAction={
-              settings.removeAgentCreditsOnMerge ? (
-                <SettingResetButton
-                  ariaLabel={gt`Reset agent credit removal to default`}
-                  tooltip={gt`Keep agent credits`}
-                  onClick={() => updateSettings({ removeAgentCreditsOnMerge: false })}
+          <AdvancedSettings
+            targetIds={[
+              searchableSetting("remove-agent-credits-on-merge").id,
+              searchableSetting("pull-request-merge-method").id,
+            ]}
+          >
+            <SettingsRow
+              serverScoped
+              settingKeys={["removeAgentCreditsOnMerge"]}
+              mixed={mixedAgentCredits}
+              {...searchableSetting("remove-agent-credits-on-merge")}
+              tooltip={gt`Turn this on if your repository's commit policy or changelog tooling dislikes Co-Authored-By agent trailers in merge commits.
+Human co-authors are always preserved.`}
+              description={gt`Remove recognized agent credit lines from merge and squash messages on hosts that support it, keeping human co-authors. Includes auto-merge. Excludes merge queues, stack merges, and existing commits.`}
+              resetAction={
+                settings.removeAgentCreditsOnMerge ? (
+                  <SettingResetButton
+                    ariaLabel={gt`Reset agent credit removal to default`}
+                    tooltip={gt`Keep agent credits`}
+                    onClick={() => updateSettings({ removeAgentCreditsOnMerge: false })}
+                  />
+                ) : null
+              }
+              control={
+                <Switch
+                  aria-label={gt`Remove agent credits when merging`}
+                  mixed={mixedAgentCredits}
+                  checked={mixedAgentCredits ? false : settings.removeAgentCreditsOnMerge}
+                  onCheckedChange={(enabled) =>
+                    updateSettings({ removeAgentCreditsOnMerge: enabled })
+                  }
                 />
-              ) : null
-            }
-            control={
-              <Switch
-                aria-label={gt`Remove agent credits when merging`}
-                mixed={mixedAgentCredits}
-                checked={mixedAgentCredits ? false : settings.removeAgentCreditsOnMerge}
-                onCheckedChange={(enabled) =>
-                  updateSettings({ removeAgentCreditsOnMerge: enabled })
-                }
-              />
-            }
-          />
-          <SettingsRow
-            serverScoped
-            settingKeys={["pullRequestMergeMethod"]}
-            mixed={mixedMergeMethod}
-            {...searchableSetting("pull-request-merge-method")}
-            description={
-              isProjectScope
-                ? gt`Pull requests in this project start with this method.`
-                : gt`Pull requests start with this method. Last selected reuses whatever you chose most recently on this device.`
-            }
-            resetAction={
-              settings.pullRequestMergeMethod !== null ? (
-                <SettingResetButton
-                  ariaLabel={gt`Reset default merge method to default`}
-                  tooltip={gt`Reset to last selected`}
-                  onClick={() => updateSettings({ pullRequestMergeMethod: null })}
-                />
-              ) : null
-            }
-            control={
-              <Select
-                value={mixedMergeMethod ? null : (settings.pullRequestMergeMethod ?? "last")}
-                onValueChange={(value) => {
-                  if (value === "last") updateSettings({ pullRequestMergeMethod: null });
-                  else if (value === "merge" || value === "squash" || value === "rebase")
-                    updateSettings({ pullRequestMergeMethod: value });
-                }}
-              >
-                <SelectTrigger size="sm" aria-label={gt`Default pull request merge method`}>
-                  <SelectValue>
-                    {(value: string | null) =>
-                      value === "merge" || value === "squash" || value === "rebase"
-                        ? m(PULL_REQUEST_MERGE_METHOD_LABELS[value])
-                        : value === "last"
-                          ? gt`Last selected`
-                          : gt({ context: "values differ across targets" })`Mixed`
-                    }
-                  </SelectValue>
-                </SelectTrigger>
-                <SelectPopup align="end" alignItemWithTrigger={false}>
-                  <SelectItem value="last">
-                    <T>Last selected</T>
-                  </SelectItem>
-                  <SelectItem value="merge">{m(PULL_REQUEST_MERGE_METHOD_LABELS.merge)}</SelectItem>
-                  <SelectItem value="squash">
-                    {m(PULL_REQUEST_MERGE_METHOD_LABELS.squash)}
-                  </SelectItem>
-                  <SelectItem value="rebase">
-                    {m(PULL_REQUEST_MERGE_METHOD_LABELS.rebase)}
-                  </SelectItem>
-                </SelectPopup>
-              </Select>
-            }
-          />
+              }
+            />
+            <SettingsRow
+              serverScoped
+              settingKeys={["pullRequestMergeMethod"]}
+              mixed={mixedMergeMethod}
+              {...searchableSetting("pull-request-merge-method")}
+              tooltip={gt`Example: pin "Squash" for repositories that require a clean linear commit history, or keep "Last selected" when you jump between repos with different rules.`}
+              description={
+                isProjectScope
+                  ? gt`Pull requests in this project start with this method.`
+                  : gt`Pull requests start with this method. Last selected reuses whatever you chose most recently on this device.`
+              }
+              resetAction={
+                settings.pullRequestMergeMethod !== null ? (
+                  <SettingResetButton
+                    ariaLabel={gt`Reset default merge method to default`}
+                    tooltip={gt`Reset to last selected`}
+                    onClick={() => updateSettings({ pullRequestMergeMethod: null })}
+                  />
+                ) : null
+              }
+              control={
+                <Select
+                  value={mixedMergeMethod ? null : (settings.pullRequestMergeMethod ?? "last")}
+                  onValueChange={(value) => {
+                    if (value === "last") updateSettings({ pullRequestMergeMethod: null });
+                    else if (value === "merge" || value === "squash" || value === "rebase")
+                      updateSettings({ pullRequestMergeMethod: value });
+                  }}
+                >
+                  <SelectTrigger size="sm" aria-label={gt`Default pull request merge method`}>
+                    <SelectValue>
+                      {(value: string | null) =>
+                        value === "merge" || value === "squash" || value === "rebase"
+                          ? m(PULL_REQUEST_MERGE_METHOD_LABELS[value])
+                          : value === "last"
+                            ? gt`Last selected`
+                            : gt({ context: "values differ across targets" })`Mixed`
+                      }
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectPopup align="end" alignItemWithTrigger={false}>
+                    <SelectItem value="last">
+                      <T>Last selected</T>
+                    </SelectItem>
+                    <SelectItem value="merge">
+                      {m(PULL_REQUEST_MERGE_METHOD_LABELS.merge)}
+                    </SelectItem>
+                    <SelectItem value="squash">
+                      {m(PULL_REQUEST_MERGE_METHOD_LABELS.squash)}
+                    </SelectItem>
+                    <SelectItem value="rebase">
+                      {m(PULL_REQUEST_MERGE_METHOD_LABELS.rebase)}
+                    </SelectItem>
+                  </SelectPopup>
+                </Select>
+              }
+            />
+          </AdvancedSettings>
         </>
       )}
     </SettingsSection>

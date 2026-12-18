@@ -1,8 +1,9 @@
+import { useSeenHighlight } from "./useSeenHighlight";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation } from "@react-navigation/native";
 import { type EnvironmentId, resolveEnvironmentMachineKind } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
-import { T, useGT, useMessages } from "gt-react-native";
+import { msg, T, useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { Platform, Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -13,15 +14,24 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { Menu } from "../../components/ui/Menu";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
-import type { CustomBotTemplatePreference } from "../../persistence/mobile-preferences";
+import {
+  DEFAULT_MOBILE_BOTS_LAYOUT,
+  DEFAULT_MOBILE_BOTS_LIST_STYLE,
+  MOBILE_BOTS_LAYOUTS,
+  MOBILE_BOTS_LIST_STYLES,
+  type CustomBotTemplatePreference,
+  type MobileBotsLayout,
+  type MobileBotsListStyle,
+} from "../../persistence/mobile-preferences";
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { emptyBotDraft, startBotDraft } from "../bots/bot-draft-state";
 import { BOT_TEMPLATES, createCustomBotTemplateId } from "../bots/botTemplates";
+import { MobileBotIcon } from "../bots/MobileBotIcon";
 import { useEnvironmentBots } from "../bots/useBots";
 import { useBotActions } from "../bots/useBotActions";
 import { useBotMenu } from "../bots/useBotMenu";
-import { FormField } from "./components/SettingsFormRows";
+import { FormField, SelectRow } from "./components/SettingsFormRows";
 import { useSettingsEnvironmentMenu } from "./components/SettingsEnvironmentFilterHeader";
 import { SettingsScreen } from "./components/SettingsScreen";
 import { SettingsSection } from "./components/SettingsSection";
@@ -45,11 +55,25 @@ const EMPTY_TEMPLATE_DRAFT: TemplateDraft = {
   reports: "",
 };
 
+const MOBILE_BOT_LAYOUT_LABELS: Record<MobileBotsLayout, string> = {
+  tab: msg("Tab menu"),
+  inline: msg("Sidebar section"),
+  switcher: msg("Sidebar switcher"),
+  "bar-top": msg("Top bookmark bar"),
+  "bar-bottom": msg("Bottom bookmark bar"),
+};
+
+const MOBILE_BOT_LIST_STYLE_LABELS: Record<MobileBotsListStyle, string> = {
+  flat: msg("Thread list (default)"),
+  grouped: msg("Grouped by bot"),
+};
+
 /**
  * Bots on a phone: see them, talk to them, make one, and open a bot's own page for everything
  * that web and desktop set on its card: who it is, what it remembers, what it does on its own.
  */
 export function SettingsBotsRouteScreen() {
+  useSeenHighlight("SettingsBots");
   const gt = useGT();
   const insets = useSafeAreaInsets();
   const { availableTargets, selectedTargets } = useSettingsEnvironmentFilter();
@@ -65,6 +89,7 @@ export function SettingsBotsRouteScreen() {
         contentContainerClassName="gap-5 px-5 pt-4"
         contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 18) + 18 }}
       >
+        <BotDisplaySection />
         {selectedTargets.length > 0 ? (
           selectedTargets.map((environment) => (
             <EnvironmentBots key={environment.environmentId} environment={environment} />
@@ -82,6 +107,54 @@ export function SettingsBotsRouteScreen() {
   );
 }
 
+function BotDisplaySection() {
+  const gt = useGT();
+  const resolve = useMessages();
+  const preferencesResult = useAtomValue(mobilePreferencesAtom);
+  const savePreferences = useAtomCommand(saveMobilePreferences);
+  const currentLayout: MobileBotsLayout = AsyncResult.isSuccess(preferencesResult)
+    ? (preferencesResult.value.sidebarBotsLayout ?? DEFAULT_MOBILE_BOTS_LAYOUT)
+    : DEFAULT_MOBILE_BOTS_LAYOUT;
+  const currentStyle: MobileBotsListStyle = AsyncResult.isSuccess(preferencesResult)
+    ? (preferencesResult.value.botsListStyle ?? DEFAULT_MOBILE_BOTS_LIST_STYLE)
+    : DEFAULT_MOBILE_BOTS_LIST_STYLE;
+
+  const layoutLabel = (layout: MobileBotsLayout) =>
+    layout === DEFAULT_MOBILE_BOTS_LAYOUT
+      ? gt`Tab menu (default)`
+      : resolve(MOBILE_BOT_LAYOUT_LABELS[layout]);
+
+  return (
+    <SettingsSection title={gt`Bot display`}>
+      <SelectRow
+        label={gt`Layout`}
+        value={layoutLabel(currentLayout)}
+        actions={MOBILE_BOTS_LAYOUTS.map((layout) => ({
+          id: layout,
+          title: layoutLabel(layout),
+        }))}
+        onSelect={(id) => {
+          const picked = MOBILE_BOTS_LAYOUTS.find((candidate) => candidate === id);
+          if (picked !== undefined) void savePreferences({ sidebarBotsLayout: picked });
+        }}
+      />
+      <SelectRow
+        label={gt`Bot list view`}
+        value={resolve(MOBILE_BOT_LIST_STYLE_LABELS[currentStyle])}
+        borderTop
+        actions={MOBILE_BOTS_LIST_STYLES.map((style) => ({
+          id: style,
+          title: resolve(MOBILE_BOT_LIST_STYLE_LABELS[style]),
+        }))}
+        onSelect={(id) => {
+          const picked = MOBILE_BOTS_LIST_STYLES.find((candidate) => candidate === id);
+          if (picked !== undefined) void savePreferences({ botsListStyle: picked });
+        }}
+      />
+    </SettingsSection>
+  );
+}
+
 function BotTemplatesSection() {
   const gt = useGT();
   const resolve = useMessages();
@@ -93,6 +166,10 @@ function BotTemplatesSection() {
     ? (preferencesResult.value.customBotTemplates ?? [])
     : [];
   const [draft, setDraft] = useState<TemplateDraft | null>(null);
+  const [open, setOpen] = useState(false);
+  const [builtInOpen, setBuiltInOpen] = useState(false);
+  const totalCount = customTemplates.length + BOT_TEMPLATES.length;
+  const expanded = open || draft !== null;
 
   const persistTemplates = (next: ReadonlyArray<CustomBotTemplatePreference>) => {
     void savePreferences({ customBotTemplates: next });
@@ -120,24 +197,30 @@ function BotTemplatesSection() {
   };
 
   return (
-    <>
-      <SettingsSection
-        title={gt`Bot templates`}
-        footer={gt`Create, edit, or delete your own bot templates. Saved templates appear when creating a new bot.`}
+    <SettingsSection title={gt`Bot templates`}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ expanded }}
+        onPress={() => setOpen((current) => !current)}
+        className="min-h-[48px] flex-row items-center gap-3 px-4 py-3 active:opacity-70"
       >
-        {customTemplates.length === 0 ? (
-          <Text className="p-4 text-base text-foreground-muted">
-            <T>No custom templates yet.</T>
-          </Text>
-        ) : (
-          customTemplates.map((template, index) => (
+        <Text textRole="body" className="min-w-0 flex-1 text-foreground">
+          {gt`${{ count: totalCount }} templates`}
+        </Text>
+        <SymbolView
+          name={expanded ? "chevron.down" : "chevron.right"}
+          size={13}
+          tintColorClassName="accent-foreground-muted"
+          type="monochrome"
+        />
+      </Pressable>
+
+      {expanded ? (
+        <>
+          {customTemplates.map((template) => (
             <View
               key={template.id}
-              className={
-                index === 0
-                  ? "flex-row items-start gap-1 px-4 py-3"
-                  : "flex-row items-start gap-1 border-t border-border-subtle px-4 py-3"
-              }
+              className="flex-row items-start gap-1 border-t border-border-subtle px-4 py-3"
             >
               <Pressable
                 accessibilityRole="button"
@@ -180,120 +263,133 @@ function BotTemplatesSection() {
                 </Pressable>
               </Menu>
             </View>
-          ))
-        )}
+          ))}
 
-        {draft !== null ? (
-          <View className="border-t border-border-subtle">
-            <FormField
-              label={gt`Template name`}
-              value={draft.name}
-              placeholder={gt`e.g. Support helper`}
-              onChange={(value) =>
-                setDraft((current) => (current ? { ...current, name: value } : null))
-              }
-            />
-            <FormField
-              label={gt`What it is for`}
-              value={draft.purpose}
-              placeholder={gt`One sentence describing this bot's role`}
-              borderTop
-              onChange={(value) =>
-                setDraft((current) => (current ? { ...current, purpose: value } : null))
-              }
-            />
-            <FormField
-              label={gt`What I watch`}
-              value={draft.watches}
-              borderTop
-              onChange={(value) =>
-                setDraft((current) => (current ? { ...current, watches: value } : null))
-              }
-            />
-            <FormField
-              label={gt`What I do`}
-              value={draft.does}
-              borderTop
-              onChange={(value) =>
-                setDraft((current) => (current ? { ...current, does: value } : null))
-              }
-            />
-            <FormField
-              label={gt`How I report`}
-              value={draft.reports}
-              borderTop
-              onChange={(value) =>
-                setDraft((current) => (current ? { ...current, reports: value } : null))
-              }
-            />
-            <View className="flex-row items-center gap-2 border-t border-border-subtle px-4 py-3">
-              <Button
-                label={gt`Save template`}
-                disabled={!draft.name.trim() || !draft.purpose.trim()}
-                onPress={saveDraft}
-              />
-              <Button label={gt`Cancel`} tone="text" onPress={() => setDraft(null)} />
-            </View>
-          </View>
-        ) : (
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => setDraft(EMPTY_TEMPLATE_DRAFT)}
-            className="flex-row items-center gap-2 border-t border-border-subtle px-4 py-3 active:opacity-70"
-          >
-            <SymbolView
-              name="plus"
-              size={16}
-              tintColorClassName="accent-primary"
-              type="monochrome"
-            />
-            <Text textRole="body" className="text-primary">
-              <T>New template</T>
-            </Text>
-          </Pressable>
-        )}
-      </SettingsSection>
-
-      <SettingsSection title={gt`Built-in templates`}>
-        {BOT_TEMPLATES.map((template, index) => {
-          const label = resolve(template.name);
-          const purpose = resolve(template.purpose);
-          return (
-            <View
-              key={template.id}
-              className={
-                index === 0
-                  ? "flex-row items-center gap-2 px-4 py-3"
-                  : "flex-row items-center gap-2 border-t border-border-subtle px-4 py-3"
-              }
-            >
-              <View className="min-w-0 flex-1 gap-1">
-                <Text textRole="body" className="text-foreground" numberOfLines={1}>
-                  {label}
-                </Text>
-                <Text className="text-sm text-foreground-muted" numberOfLines={2}>
-                  {purpose}
-                </Text>
-              </View>
-              <Button
-                label={gt`Customize`}
-                tone="text"
-                onPress={() =>
-                  setDraft({
-                    id: null,
-                    name: label,
-                    purpose,
-                    watches: resolve(template.watches),
-                    does: resolve(template.does),
-                    reports: resolve(template.reports),
-                  })
+          {draft !== null ? (
+            <View className="border-t border-border-subtle">
+              <FormField
+                label={gt`Template name`}
+                value={draft.name}
+                placeholder={gt`e.g. Support helper`}
+                onChange={(value) =>
+                  setDraft((current) => (current ? { ...current, name: value } : null))
                 }
               />
+              <FormField
+                label={gt`What it is for`}
+                value={draft.purpose}
+                placeholder={gt`One sentence describing this bot's role`}
+                borderTop
+                onChange={(value) =>
+                  setDraft((current) => (current ? { ...current, purpose: value } : null))
+                }
+              />
+              <FormField
+                label={gt`What I watch`}
+                value={draft.watches}
+                borderTop
+                onChange={(value) =>
+                  setDraft((current) => (current ? { ...current, watches: value } : null))
+                }
+              />
+              <FormField
+                label={gt`What I do`}
+                value={draft.does}
+                borderTop
+                onChange={(value) =>
+                  setDraft((current) => (current ? { ...current, does: value } : null))
+                }
+              />
+              <FormField
+                label={gt`How I report`}
+                value={draft.reports}
+                borderTop
+                onChange={(value) =>
+                  setDraft((current) => (current ? { ...current, reports: value } : null))
+                }
+              />
+              <View className="flex-row items-center gap-2 border-t border-border-subtle px-4 py-3">
+                <Button
+                  label={gt`Save template`}
+                  disabled={!draft.name.trim() || !draft.purpose.trim()}
+                  onPress={saveDraft}
+                />
+                <Button label={gt`Cancel`} tone="text" onPress={() => setDraft(null)} />
+              </View>
             </View>
-          );
-        })}
-      </SettingsSection>
-    </>
+          ) : (
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => setDraft(EMPTY_TEMPLATE_DRAFT)}
+              className="flex-row items-center gap-2 border-t border-border-subtle px-4 py-3 active:opacity-70"
+            >
+              <SymbolView
+                name="plus"
+                size={16}
+                tintColorClassName="accent-primary"
+                type="monochrome"
+              />
+              <Text textRole="body" className="text-primary">
+                <T>New template</T>
+              </Text>
+            </Pressable>
+          )}
+
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ expanded: builtInOpen }}
+            onPress={() => setBuiltInOpen((current) => !current)}
+            className="min-h-[44px] flex-row items-center gap-3 border-t border-border-subtle px-4 py-2.5 active:opacity-70"
+          >
+            <Text className="min-w-0 flex-1 text-sm font-medium text-foreground-muted">
+              {gt`Built-in templates`} ({BOT_TEMPLATES.length})
+            </Text>
+            <SymbolView
+              name={builtInOpen ? "chevron.down" : "chevron.right"}
+              size={12}
+              tintColorClassName="accent-foreground-muted"
+              type="monochrome"
+            />
+          </Pressable>
+
+          {builtInOpen
+            ? BOT_TEMPLATES.map((template) => {
+                const label = resolve(template.name);
+                const purpose = resolve(template.purpose);
+                return (
+                  <View
+                    key={template.id}
+                    className="flex-row items-center gap-2 border-t border-border-subtle px-4 py-3"
+                  >
+                    <View className="min-w-0 flex-1 gap-1">
+                      <Text textRole="body" className="text-foreground" numberOfLines={1}>
+                        {label}
+                      </Text>
+                      <Text className="text-sm text-foreground-muted" numberOfLines={2}>
+                        {purpose}
+                      </Text>
+                    </View>
+                    <Button
+                      label={gt`Customize`}
+                      tone="text"
+                      onPress={() =>
+                        setDraft({
+                          id: null,
+                          name: label,
+                          purpose,
+                          watches: resolve(template.watches),
+                          does: resolve(template.does),
+                          reports: resolve(template.reports),
+                        })
+                      }
+                    />
+                  </View>
+                );
+              })
+            : null}
+        </>
+      ) : null}
+    </SettingsSection>
   );
 }
 
@@ -350,14 +446,25 @@ function EnvironmentBots({ environment }: { readonly environment: SettingsTarget
                   accessibilityHint={gt`Long press for bot settings`}
                   onPress={() => actions.openThread(bot.homeThreadId)}
                   onLongPress={() => botMenu.openSettings(bot)}
-                  className="min-w-0 flex-1 gap-1 active:opacity-70"
+                  className="min-w-0 flex-1 flex-row items-center gap-3 active:opacity-70"
                 >
-                  <Text textRole="body" className="text-foreground" numberOfLines={1}>
-                    {bot.name}
-                  </Text>
-                  <Text className="text-sm text-foreground-muted" numberOfLines={2}>
-                    {bot.purpose ?? bot.modelSelection.model}
-                  </Text>
+                  <View className="size-8 shrink-0 items-center justify-center rounded-lg border border-border-subtle bg-surface-secondary">
+                    <MobileBotIcon
+                      botId={bot.id}
+                      environmentId={environmentId}
+                      projectId={bot.projectId}
+                      botName={bot.name}
+                      size={18}
+                    />
+                  </View>
+                  <View className="min-w-0 flex-1 gap-0.5">
+                    <Text textRole="body" className="text-foreground" numberOfLines={1}>
+                      {bot.name}
+                    </Text>
+                    <Text className="text-sm text-foreground-muted" numberOfLines={2}>
+                      {bot.purpose ?? bot.modelSelection.model}
+                    </Text>
+                  </View>
                 </Pressable>
                 <Menu
                   actions={botMenu.menuActions}

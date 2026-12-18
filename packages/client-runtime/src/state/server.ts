@@ -2624,6 +2624,42 @@ export function createServerEnvironmentAtoms<R, E>(
       scheduler: configScheduler,
       concurrency: configConcurrency,
     }),
+    listBotSkills: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:bot:list-skills",
+      tag: WS_METHODS.botsListSkills,
+      scheduler: configScheduler,
+      concurrency: configConcurrency,
+    }),
+    readBotSkill: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:bot:read-skill",
+      tag: WS_METHODS.botsReadSkill,
+      scheduler: configScheduler,
+      concurrency: configConcurrency,
+    }),
+    saveBotSkill: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:bot:save-skill",
+      tag: WS_METHODS.botsSaveSkill,
+      scheduler: configScheduler,
+      concurrency: configConcurrency,
+    }),
+    deleteBotSkill: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:bot:delete-skill",
+      tag: WS_METHODS.botsDeleteSkill,
+      scheduler: configScheduler,
+      concurrency: configConcurrency,
+    }),
+    promoteBotSkill: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:bot:promote-skill",
+      tag: WS_METHODS.botsPromoteSkill,
+      scheduler: configScheduler,
+      concurrency: configConcurrency,
+    }),
+    uploadBotIcon: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:bot:upload-icon",
+      tag: WS_METHODS.botsUploadIcon,
+      scheduler: configScheduler,
+      concurrency: configConcurrency,
+    }),
     deleteBot: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:bot:delete",
       tag: WS_METHODS.botsDelete,

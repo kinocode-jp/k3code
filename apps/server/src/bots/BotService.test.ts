@@ -161,8 +161,8 @@ it.effect("deleting a bot removes the record and untags the thread", () =>
       const result = yield* bot.delete({ id: BotId.make("orca") });
       assert.equal(result.deleted, true);
       assert.deepEqual(yield* bot.list(), { bots: [] });
-      // Its look around task goes with it: nothing else would stop it.
-      assert.deepEqual(deletedTaskIds, ["bot-look-around-orca"]);
+      // Its look around and reflection tasks go with it: nothing else would stop them.
+      assert.deepEqual(deletedTaskIds, ["bot-look-around-orca", "bot-reflect-orca"]);
       assert.deepEqual(yield* Ref.get(changes), [
         { threadId: "thread:home", tag: "bot:orca", tagged: true },
         { threadId: "thread:home", tag: "bot:orca", tagged: false },

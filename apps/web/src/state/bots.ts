@@ -1,12 +1,11 @@
 import { useAtomValue } from "@effect/atom-react";
 import { type Bot, type EnvironmentId, type ProjectId, botIdOfTags } from "@t3tools/contracts";
 
+import { Atom, AsyncResult } from "effect/reactivity";
+import { environmentSummaries } from "./presentation";
 import { primaryEnvironmentIdAtom } from "./primaryEnvironment";
 import { serverEnvironment } from "./server";
 import { useEnvironmentQuery } from "./query";
-
-const EMPTY_BOT_PROJECT_KEYS: ReadonlySet<string> = new Set();
-const EMPTY_BOT_ENVIRONMENT_IDS: ReadonlySet<string> = new Set();
 
 /** Bots this environment knows. A bot with no home thread is skipped by the list itself. */
 export function useEnvironmentBots(environmentId: EnvironmentId | null): {
@@ -25,33 +24,30 @@ export function useEnvironmentBots(environmentId: EnvironmentId | null): {
   };
 }
 
-/**
- * Environments and home project keys whose bots are shown in the sidebar's Bots section.
- * Tag-only bot thread filtering is scoped to `botEnvironmentIds` so linked environments whose
- * bots are not listed separately keep their threads visible.
- */
-export function useBotSidebarScope(): {
-  readonly botProjectKeys: ReadonlySet<string>;
-  readonly botEnvironmentIds: ReadonlySet<string>;
-} {
-  const environmentId = useAtomValue(primaryEnvironmentIdAtom);
-  const { bots } = useEnvironmentBots(environmentId);
-  if (environmentId === null) {
-    return {
-      botProjectKeys: EMPTY_BOT_PROJECT_KEYS,
-      botEnvironmentIds: EMPTY_BOT_ENVIRONMENT_IDS,
-    };
+const botSidebarScopeAtom = Atom.make((get) => {
+  const primary = get(primaryEnvironmentIdAtom);
+  const ids = new Set<EnvironmentId>();
+  if (primary !== null) ids.add(primary);
+  for (const id of get(environmentSummaries.connectedEnvironmentIdsAtom)) ids.add(id);
+
+  const botsByEnvironment = new Map<EnvironmentId, ReadonlyArray<Bot>>();
+  const botProjectKeys = new Set<string>();
+  const botEnvironmentIds = new Set<string>();
+  for (const environmentId of ids) {
+    const result = get(serverEnvironment.botsLive({ environmentId, input: {} }));
+    const bots = AsyncResult.getOrElse(result, () => null)?.bots;
+    if (!bots?.length) continue;
+    botsByEnvironment.set(environmentId, bots);
+    botEnvironmentIds.add(environmentId);
+    for (const bot of bots) botProjectKeys.add(environmentId + ":" + bot.projectId);
   }
-  return {
-    botProjectKeys:
-      bots.length === 0
-        ? EMPTY_BOT_PROJECT_KEYS
-        : new Set(bots.map((bot) => `${environmentId}:${bot.projectId}`)),
-    botEnvironmentIds: new Set([environmentId]),
-  };
+  return { botsByEnvironment, botProjectKeys, botEnvironmentIds };
+});
+
+export function useBotSidebarScope() {
+  return useAtomValue(botSidebarScopeAtom);
 }
 
-/** Scoped keys (`${environmentId}:${projectId}`) for every bot's home project on the primary host. */
 export function useBotProjectKeys(): ReadonlySet<string> {
   return useBotSidebarScope().botProjectKeys;
 }

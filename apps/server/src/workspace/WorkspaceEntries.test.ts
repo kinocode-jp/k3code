@@ -602,6 +602,41 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceEntries", (it) => {
   });
 
   describe("browse", () => {
+    it.effect("同期フォルダの候補だけを重複なく返し、通常の一覧と分離する", () =>
+      Effect.gen(function* () {
+        const service = yield* WorkspaceEntries.WorkspaceEntries;
+        const path = yield* Path.Path;
+        const home = yield* makeTempDir();
+        yield* writeTextFile(home, "OneDrive - Team/a.txt", "a");
+        yield* writeTextFile(home, "Library/CloudStorage/GoogleDrive-example/My Drive/b.txt", "b");
+        yield* writeTextFile(home, "Dropbox", "file");
+        yield* writeTextFile(home, "Applications/Dropbox.app/Contents/Info.plist", "test");
+        yield* writeTextFile(home, "other/docs.txt", "c");
+        yield* writeTextFile(
+          home,
+          ".dropbox/info.json",
+          JSON.stringify({ personal: { path: path.join(home, "other") } }),
+        );
+        const result = yield* service.browse({ partialPath: "~/", cloudFoldersOnly: true }).pipe(
+          Effect.provideService(HostProcess.Platform, "darwin"),
+          Effect.provideService(HostProcess.HomeDirectory, home),
+          Effect.provideService(HostProcess.Environment, {
+            OneDrive: path.join(home, "OneDrive - Team"),
+            OneDriveConsumer: path.join(home, "missing"),
+          }),
+        );
+        expect(result.entries).toEqual([]);
+        expect(result.installedCloudApps).toContain("Dropbox");
+        expect(result.cloudFolders).toEqual([
+          { provider: "OneDrive", path: path.join(home, "OneDrive - Team") },
+          {
+            provider: "Google Drive",
+            path: path.join(home, "Library", "CloudStorage", "GoogleDrive-example"),
+          },
+          { provider: "Dropbox", path: path.join(home, "other") },
+        ]);
+      }),
+    );
     it.effect("shows dot directories in directory mode and hidden-prefix mode", () =>
       Effect.gen(function* () {
         const workspaceEntries = yield* WorkspaceEntries.WorkspaceEntries;

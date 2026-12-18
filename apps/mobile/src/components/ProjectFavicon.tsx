@@ -6,6 +6,7 @@ import { memo, useLayoutEffect, useMemo, useState } from "react";
 import { View } from "react-native";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/models";
 import type { EnvironmentId, ProjectIconOverride } from "@t3tools/contracts";
+import { getBotCharacter } from "@t3tools/shared/botCharacters";
 import {
   getProjectFaviconCacheKey,
   getProjectFaviconResourceKey,
@@ -23,6 +24,7 @@ import {
   resolveProjectIconSymbol,
   type ProjectIconGlyph,
 } from "../lib/projectIcon";
+import { MobileBotCharacterSvg } from "../features/bots/MobileBotIcon";
 import { resolveProjectFaviconColorScheme } from "@t3tools/shared/projectFaviconColorScheme";
 
 import {
@@ -47,10 +49,13 @@ export const ProjectFavicon = memo(function ProjectFavicon(props: {
   readonly fallbackProjects?: ReadonlyArray<ProjectFaviconSource>;
 }) {
   const size = props.size ?? 42;
-  const symbol = resolveProjectIconSymbol(props.projectIcon);
-  const glyph = resolveProjectIconGlyph(props.projectIcon, props.projectTitle);
+  const botCharacter =
+    props.projectIcon?.kind === "lucide" ? getBotCharacter(props.projectIcon.name) : null;
+  const symbol = botCharacter === null ? resolveProjectIconSymbol(props.projectIcon) : null;
+  const glyph =
+    botCharacter === null ? resolveProjectIconGlyph(props.projectIcon, props.projectTitle) : null;
   const faviconUrl = useAtomValue(
-    props.workspaceRoot == null || glyph !== null
+    props.workspaceRoot == null || botCharacter !== null || glyph !== null
       ? EMPTY_FAVICON_URL
       : projectFaviconUrlAtom({
           environmentId: props.environmentId,
@@ -66,6 +71,12 @@ export const ProjectFavicon = memo(function ProjectFavicon(props: {
         ? getProjectFaviconResourceKey(props.environmentId, props.workspaceRoot, props.faviconPath)
         : getProjectFaviconCacheKey(props.environmentId, props.workspaceRoot, renderableFaviconUrl)
       : null;
+
+  if (botCharacter !== null && props.projectIcon?.kind === "lucide") {
+    return (
+      <MobileBotCharacterSvg character={botCharacter} color={props.projectIcon.color} size={size} />
+    );
+  }
 
   if (symbol !== null) {
     return (

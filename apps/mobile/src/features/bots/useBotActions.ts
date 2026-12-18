@@ -9,6 +9,7 @@ import {
   type Bot,
   DEFAULT_PROVIDER_INTERACTION_MODE,
   type EnvironmentId,
+  type ProjectIconOverride,
   ThreadId,
 } from "@t3tools/contracts";
 import { useGT } from "gt-react-native";
@@ -16,6 +17,7 @@ import { useGT } from "gt-react-native";
 import * as Dialog from "../../components/ui/Dialog";
 import { m } from "../../i18n/messages";
 import { uuidv4 } from "../../lib/uuid";
+import { projectEnvironment } from "../../state/projects";
 import { serverEnvironment } from "../../state/server";
 import { threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -32,6 +34,14 @@ export function useBotActions(environmentId: EnvironmentId) {
   });
   const createThread = useAtomCommand(threadEnvironment.create, {
     label: "bot conversation",
+    reportFailure: false,
+  });
+  const uploadBotIcon = useAtomCommand(serverEnvironment.uploadBotIcon, {
+    label: "bot upload icon",
+    reportFailure: false,
+  });
+  const updateProject = useAtomCommand(projectEnvironment.update, {
+    label: "bot icon update",
     reportFailure: false,
   });
   const selectDetail = useSelectWorkspaceDetail();
@@ -94,5 +104,32 @@ export function useBotActions(environmentId: EnvironmentId) {
       ],
     );
 
-  return { canOperate, failure, openThread, startConversation, remove };
+  const setIcon = async (bot: Bot, icon: ProjectIconOverride | null) => {
+    const result = await updateProject({
+      environmentId,
+      input: {
+        projectId: bot.projectId,
+        projectIcon: icon,
+        faviconPath: null,
+      },
+    });
+    return !failure(gt`Could not update the bot icon`, result);
+  };
+
+  const uploadIcon = async (
+    bot: Bot,
+    input: { readonly filename: string; readonly contentBase64: string },
+  ) => {
+    const result = await uploadBotIcon({
+      environmentId,
+      input: {
+        botId: bot.id,
+        filename: input.filename,
+        contentBase64: input.contentBase64,
+      },
+    });
+    return !failure(gt`Could not upload the bot icon`, result);
+  };
+
+  return { canOperate, failure, openThread, startConversation, remove, setIcon, uploadIcon };
 }

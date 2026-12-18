@@ -139,7 +139,12 @@ import {
   useThreadListSelection,
   type BulkThreadListHandlers,
 } from "../threads/ThreadListSelectionBar";
-import { MobileBotsSection } from "../bots/MobileBotsSection";
+import {
+  MobileBotBookmarkBar,
+  MobileBotsSection,
+  useMobileBotsLayout,
+  type MobileSidebarPaneMode,
+} from "../bots/MobileBotsSection";
 import { useBotSidebarScope } from "../bots/useBots";
 import { J3OpsSummaryBanner } from "../j3/J3OpsSummaryBanner";
 
@@ -402,6 +407,8 @@ export function HomeScreen(props: HomeScreenProps) {
   const { projects, selectedEnvironmentId, projectGroupingMode } = props;
   const botsEnvironmentId = selectedEnvironmentId ?? props.environments[0]?.environmentId ?? null;
   const { bots, botProjectKeys, botEnvironmentIds } = useBotSidebarScope(botsEnvironmentId);
+  const botsLayout = useMobileBotsLayout();
+  const [botsSwitcherMode, setBotsSwitcherMode] = useState<MobileSidebarPaneMode>("threads");
   const projectScopes = useMemo(
     () =>
       buildHomeProjectScopes(
@@ -1089,10 +1096,15 @@ export function HomeScreen(props: HomeScreenProps) {
           threads={props.threads}
           selectedThreadKey={selectedThreadKey}
           onSelectThread={selectThread}
+          switcherMode={botsSwitcherMode}
+          onSelectSwitcherMode={setBotsSwitcherMode}
         />
       ) : null}
     </>
   );
+
+  const showingBotsOnly =
+    botsLayout === "switcher" && botsSwitcherMode === "bots" && !hasSearchQuery;
 
   const v2ListEmpty =
     hasSearchQuery && threadSearch.isPending ? (
@@ -1179,7 +1191,7 @@ export function HomeScreen(props: HomeScreenProps) {
                   onTouchEnd={(event) => trackListTouches(event, false)}
                   onTouchCancel={(event) => trackListTouches(event, false)}
                   renderScrollComponent={Platform.OS === "ios" ? renderHomeScrollView : undefined}
-                  data={homeListItems}
+                  data={showingBotsOnly ? [] : homeListItems}
                   renderItem={renderV2Item}
                   keyExtractor={v2KeyExtractor}
                   getItemType={(item) =>
@@ -1195,7 +1207,9 @@ export function HomeScreen(props: HomeScreenProps) {
                   // Lifted above the rows so an iOS filter menu's dismissal morph is not covered.
                   ListHeaderComponentStyle={{ zIndex: 1 }}
                   ListFooterComponent={
-                    settledShelfExpanded && threadListV2Layout.hiddenSettledCount > 0 ? (
+                    !showingBotsOnly &&
+                    settledShelfExpanded &&
+                    threadListV2Layout.hiddenSettledCount > 0 ? (
                       <ThreadListV2ShowMoreRow
                         pane={sidebarSurface ? "sidebar" : "screen"}
                         hiddenCount={threadListV2Layout.hiddenSettledCount}
@@ -1208,7 +1222,7 @@ export function HomeScreen(props: HomeScreenProps) {
                       />
                     ) : null
                   }
-                  ListEmptyComponent={v2ListEmpty}
+                  ListEmptyComponent={showingBotsOnly ? null : v2ListEmpty}
                   style={{ flex: 1 }}
                   automaticallyAdjustsScrollIndicatorInsets={Platform.OS === "ios"}
                   contentInsetAdjustmentBehavior="never"
@@ -1236,6 +1250,18 @@ export function HomeScreen(props: HomeScreenProps) {
                 />
               </GestureDetector>
             </SwipeableScrollGateProvider>
+            {!hasSearchQuery && botsLayout === "bar-bottom" ? (
+              <MobileBotBookmarkBar
+                attentionEnvironmentId={selectedEnvironmentId}
+                now={now}
+                attentionProjects={v2ScopedProjectGroup?.projectRefs ?? null}
+                environmentId={botsEnvironmentId}
+                threads={props.threads}
+                selectedThreadKey={selectedThreadKey}
+                onSelectThread={selectThread}
+                position="bottom"
+              />
+            ) : null}
           </View>
         </ScreenContent>
         {bottomNotice}

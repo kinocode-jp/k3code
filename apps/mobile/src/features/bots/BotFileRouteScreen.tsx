@@ -1,6 +1,7 @@
 import { type StaticScreenProps, useNavigation, usePreventRemove } from "@react-navigation/native";
 import {
   BOT_SOUL_PATH,
+  BOT_USER_PATH,
   type BotFilePath,
   type BotId,
   type BotMemoryVersion,
@@ -27,9 +28,9 @@ import { useBotActions } from "./useBotActions";
 
 const CURRENT = "current";
 
-/** `MEMORY-2026-12-03T11-05-26-812Z.md` as the moment it names, in the reader's own format. */
+/** `MEMORY-2026-12-03T11-05-26-812Z.md` or `USER-...` as the moment it names, in local format. */
 function versionLabel(name: string): string {
-  const stamp = /^MEMORY-(\d{4}-\d{2}-\d{2})T(\d{2})-(\d{2})-(\d{2})/.exec(name);
+  const stamp = /^(?:MEMORY|USER)-(\d{4}-\d{2}-\d{2})T(\d{2})-(\d{2})-(\d{2})/.exec(name);
   if (stamp === null) return name;
   const date = new Date(`${stamp[1]}T${stamp[2]}:${stamp[3]}:${stamp[4]}Z`);
   return Number.isNaN(date.getTime()) ? name : date.toLocaleString();
@@ -135,11 +136,18 @@ export function BotFileRouteScreen({
     navigation.goBack();
   };
 
-  const title = path === BOT_SOUL_PATH ? gt`Who it is` : gt`Facts it keeps`;
+  const title =
+    path === BOT_SOUL_PATH
+      ? gt`Who it is`
+      : path === BOT_USER_PATH
+        ? gt`About you`
+        : gt`Facts it keeps`;
   const description =
     path === BOT_SOUL_PATH
       ? gt`The bot reads this at the start of every conversation. Write who it is and how it should work.`
-      : gt`The bot reads this at the start of every conversation and adds to it as it learns. One line per fact, newest first.`;
+      : path === BOT_USER_PATH
+        ? gt`Your preferences, communication style, and recurring habits. The bot updates this as it works with you.`
+        : gt`The bot reads this at the start of every conversation and adds to it as it learns. One line per fact, newest first.`;
 
   return (
     <SettingsScreen title={title} guardBack={hasChanges}>

@@ -2,13 +2,17 @@ import { type StaticScreenProps, useNavigation } from "@react-navigation/native"
 import {
   BOT_LOOK_AROUND_EVERY_MS,
   BOT_MEMORY_PATH,
+  BOT_REFLECT_EVERY_MS,
   BOT_SOUL_PATH,
+  BOT_USER_PATH,
   type BotId,
+  type BotSkillSummary,
   type ThreadId,
   type EnvironmentId,
   type ProjectId,
   ScheduledTaskId,
   botLookAroundTaskId,
+  botReflectTaskId,
 } from "@t3tools/contracts";
 import {
   botRunInput,
@@ -19,12 +23,13 @@ import { scopedThreadKey } from "../../lib/scopedEntities";
 import { requestThreadMessageJump } from "../threads/threadMessageJump";
 import { orchestrationEnvironment } from "../../state/orchestration";
 import { msg, useGT, useMessages, useLocale } from "gt-react-native";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
+import * as Dialog from "../../components/ui/Dialog";
 import { ListRow } from "../../components/ui/ListRow";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import { useProjects, useVisibleThreadShells } from "../../state/entities";
@@ -34,7 +39,8 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { SettingsScreen } from "../settings/components/SettingsScreen";
 import { SettingsSection } from "../settings/components/SettingsSection";
 import { SettingsSwitchRow } from "../settings/components/SettingsSwitchRow";
-import { startBotDraft } from "./bot-draft-state";
+import { editBotDraft, startBotDraft } from "./bot-draft-state";
+import { BotIconPickerSection } from "./BotIconPickerSection";
 import { useBot, botOfThread } from "./useBots";
 import { useBotQuiet } from "./useBotQuiet";
 import { useBotActions } from "./useBotActions";
@@ -42,6 +48,10 @@ import { useBotActions } from "./useBotActions";
 const LOOK_AROUND_TITLE = msg("Look around");
 const LOOK_AROUND_PROMPT = msg(
   "Look around. Check the folders you work in and what you were last asked to do. If something is waiting on your owner or looks stuck, say so in at most three short points, each with the next step you suggest. If nothing needs attention, answer only that nothing needs attention. Do not change anything.",
+);
+const REFLECT_TITLE = msg("Reflect & improve");
+const REFLECT_PROMPT = msg(
+  "Run a self-improvement reflection over your recent conversations. Use t3_thread_list and t3_thread_read to review recent wins, mistakes, and owner feedback across your threads. Then: (1) use t3_bot_memory to deduplicate and refine MEMORY.md, move long details to memory/<topic>.md, and update USER.md with owner preferences; (2) use t3_bot_skill to capture recurring multi-step workflows as SKILL.md playbooks or patch pitfalls in existing skills; (3) never overwrite SOUL.md; if you recommend changing SOUL.md, propose the exact diff and reason here for owner approval. End with a brief summary of what you learned.",
 );
 
 /**
@@ -112,7 +122,33 @@ function BotPage(props: {
     label: "bot look around toggle",
     reportFailure: false,
   });
+  const upsertBot = useAtomCommand(serverEnvironment.upsertBot, {
+    label: "bot settings toggle",
+    reportFailure: false,
+  });
+  const listBotSkills = useAtomCommand(serverEnvironment.listBotSkills, {
+    label: "bot list skills",
+    reportFailure: false,
+  });
+  const promoteBotSkill = useAtomCommand(serverEnvironment.promoteBotSkill, {
+    label: "bot share skill",
+    reportFailure: false,
+  });
   const [page, setPage] = useState<BotPageId>(props.page ?? "home");
+  const [skills, setSkills] = useState<ReadonlyArray<BotSkillSummary> | null>(null);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- fetches bot skills when the memory tab opens
+  useEffect(() => {
+    if (page !== "memory") return;
+    let cancelled = false;
+    void listBotSkills({ environmentId, input: { botId } }).then((result) => {
+      if (cancelled) return;
+      setSkills(result._tag === "Success" ? result.value.skills : []);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [botId, environmentId, listBotSkills, page]);
   const runs = useEnvironmentQuery(
     page === "history" && selectedThread
       ? orchestrationEnvironment.botRuns({ environmentId, input: botRunInput(selectedThread) })
@@ -142,12 +178,63 @@ function BotPage(props: {
   );
   const taskId = ScheduledTaskId.make(botLookAroundTaskId(bot.id));
   const task = (tasks.data?.tasks ?? []).find((candidate) => candidate.id === taskId) ?? null;
+  const reflectId = ScheduledTaskId.make(botReflectTaskId(bot.id));
+  const reflectTask =
+    (tasks.data?.tasks ?? []).find((candidate) => candidate.id === reflectId) ?? null;
 
   const threadIds = new Set(history.map((t) => t.id));
   const automations = (tasks.data?.tasks ?? []).filter(
-    (t) => t.id !== taskId && isBotAutomation(t, bot, threadIds),
+    (t) => t.id !== taskId && t.id !== reflectId && isBotAutomation(t, bot, threadIds),
   );
   const time = new Intl.DateTimeFormat(locale, { dateStyle: "short", timeStyle: "medium" });
+  const toggleReflect = async (enabled: boolean) => {
+    if (busy || !actions.canOperate) return;
+    setBusy(true);
+    const result =
+      reflectTask !== null
+        ? await setTaskEnabled({ environmentId, input: { id: reflectId, enabled } })
+        : await upsertTask({
+            environmentId,
+            input: {
+              id: reflectId,
+              title: resolve(REFLECT_TITLE),
+              prompt: resolve(REFLECT_PROMPT),
+              enabled: true,
+              schedule: { type: "interval", everyMs: BOT_REFLECT_EVERY_MS },
+              projectId: bot.projectId,
+              threadId: bot.homeThreadId,
+              workspaceStrategy: { type: "root" },
+              modelSelection: bot.modelSelection,
+              runtimeMode: bot.runtimeMode,
+              interactionMode: bot.interactionMode,
+            },
+          });
+    setBusy(false);
+    actions.failure(gt`Could not change self-improvement reflection`, result);
+  };
+  const updateBotToggle = async (patch: {
+    readonly collaborationPolicy?: "all" | "off";
+    readonly sharedSkillsEnabled?: boolean;
+  }) => {
+    if (busy || !actions.canOperate) return;
+    setBusy(true);
+    const result = await upsertBot({
+      environmentId,
+      input: {
+        id: bot.id,
+        enabled: bot.enabled,
+        modelSelection: bot.modelSelection,
+        ...(patch.collaborationPolicy === undefined
+          ? {}
+          : { collaborationPolicy: patch.collaborationPolicy }),
+        ...(patch.sharedSkillsEnabled === undefined
+          ? {}
+          : { sharedSkillsEnabled: patch.sharedSkillsEnabled }),
+      },
+    });
+    setBusy(false);
+    actions.failure(gt`Could not update bot settings`, result);
+  };
   const toggleLookAround = async (enabled: boolean) => {
     if (busy || !actions.canOperate) return;
     setBusy(true);
@@ -275,16 +362,7 @@ function BotPage(props: {
               description={bot.purpose ?? gt`No purpose written yet.`}
               detail={gt`Edit bot`}
               onPress={() => {
-                startBotDraft({
-                  environmentId,
-                  botId: bot.id,
-                  templateId: null,
-                  name: bot.name,
-                  purpose: bot.purpose ?? "",
-                  folderProjectId: null,
-                  modelSelection: null,
-                  runtimeMode: null,
-                });
+                startBotDraft(editBotDraft(environmentId, bot));
                 navigation.navigate("SettingsBotEdit", { environmentId, botId: bot.id });
               }}
             />
@@ -312,6 +390,14 @@ function BotPage(props: {
               value={task?.enabled === true}
               disabled={busy || !actions.canOperate}
               onValueChange={(enabled) => void toggleLookAround(enabled)}
+            />
+            <SettingsSwitchRow
+              icon="arrow.clockwise"
+              label={gt`Reflect & improve`}
+              subtitle={gt`Reviews recent conversations daily to distill memory and refine skills.`}
+              value={reflectTask?.enabled === true}
+              disabled={busy || !actions.canOperate}
+              onValueChange={(enabled) => void toggleReflect(enabled)}
             />
             {automations.map((item) => (
               <SettingsSwitchRow
@@ -356,6 +442,18 @@ function BotPage(props: {
               }
             />
             <ListRow
+              icon="person.crop.circle"
+              label={gt`About you`}
+              detail={BOT_USER_PATH}
+              onPress={() =>
+                navigation.navigate("SettingsBotFile", {
+                  environmentId,
+                  botId,
+                  path: BOT_USER_PATH,
+                })
+              }
+            />
+            <ListRow
               icon="list.number"
               label={gt`Facts it keeps`}
               detail={BOT_MEMORY_PATH}
@@ -368,10 +466,84 @@ function BotPage(props: {
               }
             />
           </SettingsSection>
+          <SettingsSection
+            title={gt`Skills`}
+            footer={gt`Procedural playbooks (SKILL.md) automatically loaded across providers.`}
+          >
+            {skills === null ? (
+              <Text className="p-4 text-sm text-foreground-muted">{gt`Loading…`}</Text>
+            ) : skills.length === 0 ? (
+              <Text className="p-4 text-sm text-foreground-muted">
+                {gt`No skills yet. Bots create and refine skills as they learn.`}
+              </Text>
+            ) : (
+              skills.map((skill) => (
+                <ListRow
+                  key={`${skill.scope}:${skill.name}`}
+                  icon="doc.text"
+                  label={skill.name}
+                  description={skill.description || undefined}
+                  detail={skill.scope === "shared" ? gt`Shared` : undefined}
+                  onPress={() => {
+                    const summary = skill.description
+                      ? `${skill.description}\n\n${skill.location}`
+                      : skill.location;
+                    if (skill.scope === "bot" && actions.canOperate) {
+                      Dialog.alert(skill.name, summary, [
+                        { text: gt`Close`, style: "cancel" },
+                        {
+                          text: gt`Share with all bots`,
+                          onPress: () => {
+                            void promoteBotSkill({
+                              environmentId,
+                              input: { botId, name: skill.name },
+                            }).then((result) => {
+                              if (actions.failure(gt`Could not share skill`, result)) return;
+                              void listBotSkills({ environmentId, input: { botId } }).then(
+                                (listed) => {
+                                  if (listed._tag === "Success") setSkills(listed.value.skills);
+                                },
+                              );
+                            });
+                          },
+                        },
+                      ]);
+                      return;
+                    }
+                    Dialog.alert(skill.name, summary);
+                  }}
+                />
+              ))
+            )}
+          </SettingsSection>
         </>
       ) : null}
       {page === "settings" ? (
         <>
+          <BotIconPickerSection environmentId={environmentId} bot={bot} />
+          <SettingsSection
+            title={gt`Collaboration & skills`}
+            footer={gt`Control whether other bots on this host can contact this bot and whether it loads shared skills.`}
+          >
+            <SettingsSwitchRow
+              icon="person.2"
+              label={gt`Allow other bots to ask`}
+              subtitle={gt`Lets collaborating bots reach this bot via t3_bot_ask.`}
+              value={bot.collaborationPolicy !== "off"}
+              disabled={busy || !actions.canOperate}
+              onValueChange={(enabled) =>
+                void updateBotToggle({ collaborationPolicy: enabled ? "all" : "off" })
+              }
+            />
+            <SettingsSwitchRow
+              icon="square.grid.2x2"
+              label={gt`Shared bot skills`}
+              subtitle={gt`Automatically load reusable skills from this host's shared pool.`}
+              value={bot.sharedSkillsEnabled}
+              disabled={busy || !actions.canOperate}
+              onValueChange={(enabled) => void updateBotToggle({ sharedSkillsEnabled: enabled })}
+            />
+          </SettingsSection>
           <SettingsSection
             title={gt`Folders`}
             footer={gt`Folders are set under Settings, Projects, as for any project.`}

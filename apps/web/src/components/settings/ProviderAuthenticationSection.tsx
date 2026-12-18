@@ -1,3 +1,4 @@
+import { Link } from "@tanstack/react-router";
 import { providerAuthText } from "@t3tools/client-runtime/contract-labels";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { m } from "~/i18n/messages";
@@ -216,6 +217,15 @@ export function ProviderAuthenticationSection({
       }
       control={
         <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+          {!active && signedIn && provider.driver === "antigravity" ? (
+            <Button
+              size="sm"
+              variant="outline"
+              render={
+                <Link to="/settings/tools" hash="colab-gpu" search={{ machine: environmentId }} />
+              }
+            >{gt`Google accounts`}</Button>
+          ) : null}
           {!active && (auth?.methods?.length ?? 0) > 1 ? (
             <Select
               value={auth?.methods?.some((method) => method.id === methodId) ? methodId : ""}

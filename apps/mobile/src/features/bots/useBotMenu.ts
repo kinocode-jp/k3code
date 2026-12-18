@@ -3,6 +3,7 @@ import { useNavigation } from "@react-navigation/native";
 import type { Bot, EnvironmentId } from "@t3tools/contracts";
 import { useGT } from "gt-react-native";
 
+import { editBotDraft, emptyBotDraft, startBotDraft } from "./bot-draft-state";
 import type { BotPageId } from "./BotRouteScreen";
 import { useBotActions } from "./useBotActions";
 
@@ -47,6 +48,12 @@ export function useBotMenu(environmentId: EnvironmentId) {
       ],
     },
     {
+      id: "inherit",
+      title: gt`Create bot from this one`,
+      image: "doc.on.doc",
+      attributes: { disabled: !actions.canOperate },
+    },
+    {
       id: "delete",
       title: gt`Delete bot`,
       image: "trash",
@@ -56,9 +63,17 @@ export function useBotMenu(environmentId: EnvironmentId) {
   const onPressAction = (bot: Bot, event: string) => {
     if (event === "open") actions.openThread(bot.homeThreadId);
     else if (event === "conversation") void actions.startConversation(bot);
-    else if (event === "edit")
+    else if (event === "edit") {
+      startBotDraft(editBotDraft(environmentId, bot));
       navigation.navigate("SettingsBotEdit", { environmentId, botId: bot.id });
-    else if (event === "delete") actions.remove(bot);
+    } else if (event === "inherit") {
+      startBotDraft({
+        ...emptyBotDraft(environmentId),
+        createMode: "inherit",
+        inheritFromBotId: bot.id,
+      });
+      navigation.navigate("SettingsBotNew", { environmentId });
+    } else if (event === "delete") actions.remove(bot);
     else {
       const page = BOT_MENU_PAGES.find((candidate) => event === "page:" + candidate);
       if (page) openPage(bot, page);

@@ -3,6 +3,11 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./quickMenu": "./src/quickMenu.ts",
+    "./botCharacters": {
+      "types": "./src/botCharacters.ts",
+      "import": "./src/botCharacters.ts"
+    },
     "./read-aloud": "./src/readAloud.ts",
     "./formatBytes": {
       "types": "./src/formatBytes.ts",

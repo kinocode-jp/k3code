@@ -115,7 +115,12 @@ import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { useThreadSearchHistory } from "../home/useThreadSearchHistory";
 import { NativeWorkspaceTabActivityContext } from "../../native/v5-workspace-context";
 import { useThreadListSelection } from "./ThreadListSelectionBar";
-import { MobileBotsSection } from "../bots/MobileBotsSection";
+import {
+  MobileBotBookmarkBar,
+  MobileBotsSection,
+  useMobileBotsLayout,
+  type MobileSidebarPaneMode,
+} from "../bots/MobileBotsSection";
 import { useBotSidebarScope } from "../bots/useBots";
 import { J3OpsSummaryBanner } from "../j3/J3OpsSummaryBanner";
 
@@ -238,7 +243,10 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
   const botsEnvironmentId =
     options.selectedEnvironmentId ?? workspaceEnvironments[0]?.environmentId ?? null;
   const { bots, botProjectKeys, botEnvironmentIds } = useBotSidebarScope(botsEnvironmentId);
+  const botsLayout = useMobileBotsLayout();
+  const [botsSwitcherMode, setBotsSwitcherMode] = useState<MobileSidebarPaneMode>("threads");
   const isSearching = props.searchQuery.trim().length > 0;
+  const showingBotsOnly = botsLayout === "switcher" && botsSwitcherMode === "bots" && !isSearching;
   const projectScopes = useMemo(
     () =>
       buildHomeProjectScopes(
@@ -847,7 +855,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
                 onLoad={shelfAnchor.sync}
                 renderScrollComponent={NativeScrollView}
                 itemLayoutAnimation={THREAD_LIST_ROW_LAYOUT}
-                data={listItems}
+                data={showingBotsOnly ? [] : listItems}
                 drawDistance={500}
                 estimatedItemSize={64}
                 maintainVisibleContentPosition={maintainVisibleContentPosition}
@@ -891,14 +899,28 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
                         threads={launchingThreads}
                         selectedThreadKey={selectedThreadKey}
                         onSelectThread={handleSelectThread}
+                        switcherMode={botsSwitcherMode}
+                        onSelectSwitcherMode={setBotsSwitcherMode}
                       />
                     ) : null}
                   </>
                 }
-                ListEmptyComponent={listEmpty}
+                ListEmptyComponent={showingBotsOnly ? null : listEmpty}
               />
             </GestureDetector>
           </SwipeableScrollGateProvider>
+          {!isSearching && botsLayout === "bar-bottom" ? (
+            <MobileBotBookmarkBar
+              attentionEnvironmentId={options.selectedEnvironmentId}
+              now={now}
+              attentionProjects={selectedProjectScope?.projectRefs ?? null}
+              environmentId={botsEnvironmentId}
+              threads={launchingThreads}
+              selectedThreadKey={selectedThreadKey}
+              onSelectThread={handleSelectThread}
+              position="bottom"
+            />
+          ) : null}
           <ThreadUndoNotice
             visible={props.visible}
             onOpenThread={props.onOpenThread}
@@ -936,7 +958,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
                 onLayout={shelfAnchor.sync}
                 onLoad={shelfAnchor.sync}
                 itemLayoutAnimation={THREAD_LIST_ROW_LAYOUT}
-                data={listItems}
+                data={showingBotsOnly ? [] : listItems}
                 drawDistance={500}
                 estimatedItemSize={64}
                 maintainVisibleContentPosition={maintainVisibleContentPosition}
@@ -974,15 +996,29 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
                         threads={launchingThreads}
                         selectedThreadKey={selectedThreadKey}
                         onSelectThread={handleSelectThread}
+                        switcherMode={botsSwitcherMode}
+                        onSelectSwitcherMode={setBotsSwitcherMode}
                       />
                     ) : null}
                   </>
                 }
-                ListEmptyComponent={listEmpty}
+                ListEmptyComponent={showingBotsOnly ? null : listEmpty}
               />
             </GestureDetector>
           </SwipeableScrollGateProvider>
         )}
+        {!isSearching && botsLayout === "bar-bottom" ? (
+          <MobileBotBookmarkBar
+            attentionEnvironmentId={options.selectedEnvironmentId}
+            now={now}
+            attentionProjects={selectedProjectScope?.projectRefs ?? null}
+            environmentId={botsEnvironmentId}
+            threads={launchingThreads}
+            selectedThreadKey={selectedThreadKey}
+            onSelectThread={handleSelectThread}
+            position="bottom"
+          />
+        ) : null}
       </View>
       {header}
       <ThreadUndoNotice

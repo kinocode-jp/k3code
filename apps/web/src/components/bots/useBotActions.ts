@@ -7,9 +7,13 @@ import {
 import {
   AuthOrchestrationOperateScope,
   type Bot,
+  type BotCollaborationPolicy,
+  type BotId,
+  type BotInheritanceOptions,
   type BrowserProfileId,
   type EnvironmentId,
   type ModelSelection,
+  type ProjectIconOverride,
   type RuntimeMode,
   type ThreadId,
   botTag,
@@ -22,10 +26,13 @@ import { m } from "../../i18n/messages";
 import { newThreadId } from "../../lib/utils";
 import { requestWorkspaceContentFocus } from "../../lib/workspaceFocus";
 import { usePaneStore } from "../../panes/paneStore";
+import { refreshProjectFaviconUrl } from "../../state/assets";
+import { projectEnvironment } from "../../state/projects";
 import { serverEnvironment } from "../../state/server";
 import { useEnvironmentScope } from "../../state/session";
 import { threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import { buildThreadRouteParams, resolveThreadRouteTarget } from "../../threadRoutes";
 import { isAppModalPage } from "../sidebar/mainAppLocation";
 import { stackedThreadToast, toastManager } from "../ui/toast";
@@ -39,6 +46,11 @@ export interface CreateBotInput {
   readonly soul?: string;
   /** Optional persistent browser profile pinned to this bot. */
   readonly browserProfileId?: BrowserProfileId;
+  readonly collaborationPolicy?: BotCollaborationPolicy;
+  readonly allowedCallerBotIds?: ReadonlyArray<BotId>;
+  readonly sharedSkillsEnabled?: boolean;
+  /** Optional inheritance from an existing bot (personality, memory, skills). */
+  readonly inheritFrom?: BotInheritanceOptions;
   /** The folders the bot works in, besides its own home. */
   readonly folders: ReadonlyArray<{ readonly path: string; readonly name: string }>;
 }
@@ -49,6 +61,9 @@ export interface UpdateBotInput {
   readonly modelSelection?: ModelSelection;
   readonly runtimeMode?: RuntimeMode;
   readonly browserProfileId?: BrowserProfileId | null;
+  readonly collaborationPolicy?: BotCollaborationPolicy;
+  readonly allowedCallerBotIds?: ReadonlyArray<BotId>;
+  readonly sharedSkillsEnabled?: boolean;
 }
 
 type CommandFailure = Parameters<typeof squashAtomCommandFailure>[0];
@@ -71,6 +86,13 @@ export function useBotActions(environmentId: EnvironmentId | null) {
   });
   const deleteBot = useAtomCommand(serverEnvironment.deleteBot, {
     label: "bots delete",
+    reportFailure: false,
+  });
+  const uploadBotIcon = useAtomCommand(serverEnvironment.uploadBotIcon, {
+    label: "bots upload icon",
+    reportFailure: false,
+  });
+  const updateProject = useOrchestrationCommand(projectEnvironment.update, {
     reportFailure: false,
   });
   const createThread = useAtomCommand(threadEnvironment.create, {
@@ -151,6 +173,16 @@ export function useBotActions(environmentId: EnvironmentId | null) {
         ...(input.browserProfileId === undefined
           ? {}
           : { browserProfileId: input.browserProfileId }),
+        ...(input.collaborationPolicy === undefined
+          ? {}
+          : { collaborationPolicy: input.collaborationPolicy }),
+        ...(input.allowedCallerBotIds === undefined
+          ? {}
+          : { allowedCallerBotIds: [...input.allowedCallerBotIds] }),
+        ...(input.sharedSkillsEnabled === undefined
+          ? {}
+          : { sharedSkillsEnabled: input.sharedSkillsEnabled }),
+        ...(input.inheritFrom === undefined ? {} : { inheritFrom: input.inheritFrom }),
         folders: input.folders,
       },
     });
@@ -184,6 +216,15 @@ export function useBotActions(environmentId: EnvironmentId | null) {
         ...(patch.browserProfileId === undefined
           ? {}
           : { browserProfileId: patch.browserProfileId }),
+        ...(patch.collaborationPolicy === undefined
+          ? {}
+          : { collaborationPolicy: patch.collaborationPolicy }),
+        ...(patch.allowedCallerBotIds === undefined
+          ? {}
+          : { allowedCallerBotIds: [...patch.allowedCallerBotIds] }),
+        ...(patch.sharedSkillsEnabled === undefined
+          ? {}
+          : { sharedSkillsEnabled: patch.sharedSkillsEnabled }),
       },
     });
     if (saved._tag === "Failure") {
@@ -241,12 +282,68 @@ export function useBotActions(environmentId: EnvironmentId | null) {
     return threadId;
   };
 
+  const setIcon = async (
+    bot: Bot,
+    icon: ProjectIconOverride | null,
+    workspaceRoot?: string | null,
+  ): Promise<boolean> => {
+    const environmentId = writableEnvironment();
+    if (environmentId === null) return false;
+    const result = await updateProject({
+      environmentId,
+      input: {
+        projectId: bot.projectId,
+        projectIcon: icon,
+        faviconPath: null,
+      },
+    });
+    if (result._tag === "Failure") {
+      if (!isAtomCommandInterrupted(result)) fail(gt`Could not update the bot icon`, result);
+      return false;
+    }
+    if (workspaceRoot) {
+      refreshProjectFaviconUrl({ environmentId, cwd: workspaceRoot, faviconPath: null });
+    }
+    return true;
+  };
+
+  const uploadIcon = async (
+    bot: Bot,
+    input: { readonly filename: string; readonly contentBase64: string },
+    workspaceRoot?: string | null,
+  ): Promise<boolean> => {
+    const environmentId = writableEnvironment();
+    if (environmentId === null) return false;
+    const result = await uploadBotIcon({
+      environmentId,
+      input: {
+        botId: bot.id,
+        filename: input.filename,
+        contentBase64: input.contentBase64,
+      },
+    });
+    if (result._tag === "Failure") {
+      if (!isAtomCommandInterrupted(result)) fail(gt`Could not upload the bot icon`, result);
+      return false;
+    }
+    if (workspaceRoot) {
+      refreshProjectFaviconUrl({
+        environmentId,
+        cwd: workspaceRoot,
+        faviconPath: result.value.faviconPath,
+      });
+    }
+    return true;
+  };
+
   return {
     canOperate,
     create,
     createWithoutOpening,
     update,
     remove,
+    setIcon,
+    uploadIcon,
     startConversation,
     openThread,
   };

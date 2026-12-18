@@ -593,11 +593,16 @@ export class AccountService {
   }
 
   providerKinds(): AccountProviderKind[] {
-    return [...this.#providers.keys()];
+    const kinds = [...this.#providers.keys()];
+    if (this.#config.googleViaKinocode && !kinds.includes("google")) kinds.push("google");
+    return kinds;
   }
 
   hasProvider(kind: string): kind is AccountProviderKind {
-    return this.#providers.has(kind as AccountProviderKind);
+    return (
+      (kind === "google" && this.#config.googleViaKinocode) ||
+      this.#providers.has(kind as AccountProviderKind)
+    );
   }
 
   callbackUrl(kind: AccountProviderKind): string {
@@ -626,7 +631,10 @@ export class AccountService {
    * `POST /v1/account/oauth/<provider>/start` with
    * `{use, alg, key, challenge, redirect, state}`. Returns the provider's authorization URL.
    */
-  start(kind: AccountProviderKind, body: Record<string, unknown>, ipKey: string): string {
+  start(requested: AccountProviderKind, body: Record<string, unknown>, ipKey: string): string {
+    // 公式の Google ボタンは入口だけを変え、認可コードと会員識別子はキノコードに統一する。
+    const viaKinocode = requested === "google" && this.#config.googleViaKinocode;
+    const kind = viaKinocode ? "kinocode" : requested;
     const provider = this.#providers.get(kind);
     if (!provider) throw new AccountHttpError(404, "not-found");
     let desktop: DesktopGrant | undefined;
@@ -722,6 +730,12 @@ export class AccountService {
       url.searchParams.set("scope", "openid");
       url.searchParams.set("nonce", nonce);
       if (kind === "google") url.searchParams.set("prompt", "select_account");
+    }
+    if (viaKinocode) {
+      const login = new URL("/sign_in", url);
+      login.searchParams.set("next", url.pathname + url.search);
+      login.searchParams.set("login_hint", "google");
+      return login.toString();
     }
     return url.toString();
   }

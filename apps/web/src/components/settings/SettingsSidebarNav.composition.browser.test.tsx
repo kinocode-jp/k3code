@@ -197,18 +197,65 @@ it("opens search from the physical Slash and F keys on non-US layouts", async ()
 
 it.each([1280, 390])("設定分類は幅 %i でも重複せずキーボードで移動できる", async (width) => {
   await page.viewport(width, 800);
-  setup([{ id: "colab-gpu", title: "Google One usage and credits", to: "/settings/tools" }]);
+  localStorage.removeItem("k3code.settings.seenHighlights");
+  setup([
+    { id: "cloud-storage", title: "Cloud storage", to: "/settings/tools" },
+    { id: "colab-gpu", title: "Google One usage and credits", to: "/settings/tools" },
+  ]);
   await using screen = await renderNav();
   const buttons = screen.container.querySelectorAll<HTMLButtonElement>("[data-settings-section]");
   expect(Array.from(buttons, (b) => b.dataset.settingsSection)).toEqual([
-    ...settingsCategories.map((c) => c.id),
+    "colab-gpu",
+    "cloud-storage",
+    ...settingsCategories
+      .filter((c) => c.id !== "cloudStorage" && c.id !== "google")
+      .map((c) => c.id),
     "changed",
   ]);
-  buttons[0]!.focus();
+  expect(screen.container.querySelectorAll("[data-new-feature]")).toHaveLength(2);
+  buttons[2]!.focus();
   await userEvent.keyboard("{ArrowDown}{Enter}");
   await vi.waitFor(() => expect(screen.router?.state.location.hash).toBe("browse-notifications"));
-  await page.getByRole("button", { name: "Google One usage and credits" }).click();
+  await page.getByRole("button", { name: "Cloud storage" }).click();
+  await vi.waitFor(() => expect(screen.router?.state.location.hash).toBe("cloud-storage"));
+  expect(screen.container.querySelector('[data-new-feature="cloud-storage"]')).toBeNull();
+  expect(screen.container.querySelector('[data-new-feature="colab-gpu"]')).not.toBeNull();
+  await page.getByRole("button", { name: "Gemini management" }).click();
   await vi.waitFor(() => expect(screen.router?.state.location.hash).toBe("colab-gpu"));
+  await vi.waitFor(() =>
+    expect(JSON.parse(localStorage.getItem("k3code.settings.seenHighlights") ?? "[]")).toEqual([
+      "cloud-storage",
+      "colab-gpu",
+    ]),
+  );
   await page.getByRole("button", { name: "Changed settings" }).click();
   await vi.waitFor(() => expect(screen.router?.state.location.hash).toBe("browse-changed"));
+});
+
+it("クイックメニューを並び替え、検索から再登録して初期配置に戻せる", async () => {
+  await page.viewport(1280, 800);
+  setup([
+    { id: "providers", title: "Providers", to: "/settings/providers" },
+    THEME_ITEM,
+    { id: "usage-providers", title: "Usage", to: "/settings/providers" },
+  ]);
+  await using screen = await renderNav();
+  const order = () =>
+    Array.from(
+      screen.container.querySelectorAll<HTMLElement>("[data-settings-section]"),
+      (button) => button.dataset.settingsSection,
+    ).filter((id) => ["providers", "theme", "usage-providers"].includes(id ?? ""));
+  expect(order()).toEqual(["providers", "theme"]);
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  await page.getByRole("button", { name: "Move down" }).first().click();
+  expect(order()).toEqual(["theme", "providers"]);
+  await page.getByRole("button", { name: "Remove from quick menu" }).last().click();
+  expect(order()).toEqual(["theme"]);
+  const search = page.getByRole("combobox", { name: "Search settings" });
+  await search.fill("Providers");
+  await page.getByRole("option", { name: /Providers/ }).click({ button: "right" });
+  await search.fill("");
+  expect(order()).toEqual(["theme", "providers"]);
+  await page.getByRole("button", { name: "Reset", exact: true }).click();
+  expect(order()).toEqual(["providers", "theme"]);
 });

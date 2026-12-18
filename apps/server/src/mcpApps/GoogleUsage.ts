@@ -9,6 +9,7 @@ import * as Semaphore from "effect/Semaphore";
 
 import { ServerConfig } from "../config.ts";
 import * as ProcessRunner from "../processRunner.ts";
+import { workspace } from "./GoogleWorkspace.ts";
 import { readCredits } from "./googleCredits.ts";
 
 class GoogleUsage extends Context.Service<
@@ -63,6 +64,7 @@ export function geminiUsage(text: string): GoogleUsageResult {
 }
 
 export const make = Effect.fn("GoogleUsage.make")(function* () {
+  const runWorkspace = yield* Effect.context<Effect.Services<ReturnType<typeof workspace>>>();
   const runner = yield* ProcessRunner.make();
   const config = yield* ServerConfig;
   const fs = yield* FileSystem.FileSystem;
@@ -106,6 +108,11 @@ export const make = Effect.fn("GoogleUsage.make")(function* () {
   const run = Effect.fn("GoogleUsage.run")(
     function* (input: GoogleUsageRequest): Effect.fn.Return<GoogleUsageResult, GoogleUsageResult> {
       switch (input.action) {
+        case "accounts":
+        case "connectWorkspace":
+        case "forgetWorkspace":
+        case "workspace":
+          return yield* workspace(input).pipe(Effect.provide(runWorkspace));
         case "login":
           yield* gcloud("auth", "login");
           return { kind: "done" };

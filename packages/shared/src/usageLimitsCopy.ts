@@ -39,6 +39,96 @@ const CURSOR_USAGE_WINDOW_COPY: Readonly<
   },
 };
 
+const FIVE_HOUR_SESSION_LABEL = msg({ context: "5-hour session usage limit window" })`Session`;
+const FIVE_HOUR_LABEL = msg({ context: "usage limit window" })`5-hour`;
+const SEVEN_DAY_LABEL = msg({ context: "usage limit window" })`7-day`;
+
+const USAGE_WINDOW_SEGMENT_COPY: Readonly<Record<string, string | Msg>> = {
+  session: msg({ context: "usage limit window" })`Session`,
+  weekly: msg({ context: "usage limit window" })`Weekly`,
+  monthly: msg({ context: "usage limit window" })`Monthly`,
+  "monthly spend": msg({ context: "usage limit window" })`Monthly spend`,
+  "monthly credit limit": msg({ context: "usage limit window" })`Monthly credit limit`,
+  subscription: msg({ context: "usage limit window" })`Subscription`,
+  quota: msg({ context: "usage limit window" })`Quota`,
+  "5-hour": FIVE_HOUR_LABEL,
+  "5h": FIVE_HOUR_LABEL,
+  "7-day": SEVEN_DAY_LABEL,
+  "7d": SEVEN_DAY_LABEL,
+  overall: CURSOR_USAGE_WINDOW_COPY.totalPercentUsed!.label,
+  "cursor models": CURSOR_USAGE_WINDOW_COPY.autoPercentUsed!.label,
+  "other models": CURSOR_USAGE_WINDOW_COPY.apiPercentUsed!.label,
+  "gemini models": msg({ context: "usage limit model group" })`Gemini Models`,
+  "claude and gpt models": msg({ context: "usage limit model group" })`Claude and GPT models`,
+  shared: msg({ context: "usage limit budget scope" })`Shared`,
+  individual: msg({ context: "usage limit budget scope" })`Individual`,
+  "all spend": msg({ context: "usage limit budget coverage" })`All spend`,
+  models: msg({ context: "usage limit budget coverage" })`Models`,
+  "most used model": msg({ context: "usage limit budget breakdown" })`Most used model`,
+};
+
+function formatUsageWindowSegment(segment: string, isFiveHourSession: boolean, resolve: M): string {
+  const trimmed = segment.trim();
+  if (trimmed.length === 0) return segment;
+  const normalized = trimmed.toLowerCase();
+  if (normalized === "session" && isFiveHourSession) {
+    return resolve(FIVE_HOUR_SESSION_LABEL);
+  }
+  const known = USAGE_WINDOW_SEGMENT_COPY[normalized];
+  if (known !== undefined) return resolve(known);
+
+  const hoursMatch = /^(\d+)(?:-hour|h|\s+hours?)$/i.exec(trimmed);
+  if (hoursMatch) {
+    const hours = Number(hoursMatch[1]);
+    if (hours === 5) return resolve(FIVE_HOUR_LABEL);
+    return resolve(msg({ context: "usage limit window" })`${{ hours }}-hour`);
+  }
+  const daysMatch = /^(\d+)(?:-day|d|\s+days?)$/i.exec(trimmed);
+  if (daysMatch) {
+    const days = Number(daysMatch[1]);
+    if (days === 7) return resolve(SEVEN_DAY_LABEL);
+    return resolve(msg({ context: "usage limit window" })`${{ days }}-day`);
+  }
+  const minutesMatch = /^(\d+)(?:-min(?:ute)?|m|\s+min(?:ute)?s?)$/i.exec(trimmed);
+  if (minutesMatch) {
+    const minutes = Number(minutesMatch[1]);
+    return resolve(msg({ context: "usage limit window" })`${{ minutes }}m`);
+  }
+  return trimmed;
+}
+
+/** @public */
+export type UsageWindowLabelInput =
+  | string
+  | {
+      readonly id?: string | undefined;
+      readonly label: string;
+      readonly windowDurationMins?: number | undefined;
+      readonly members?:
+        | ReadonlyArray<{
+            readonly window: Pick<ServerProviderUsageWindow, "windowDurationMins">;
+          }>
+        | undefined;
+    };
+
+/** @public */
+export function formatUsageWindowLabel(
+  input: UsageWindowLabelInput,
+  resolve: M = mFallback,
+): string {
+  const rawLabel = typeof input === "string" ? input : input.label;
+  const id = typeof input === "string" ? undefined : input.id;
+  const durationMins =
+    typeof input === "string"
+      ? undefined
+      : (input.windowDurationMins ?? input.members?.[0]?.window.windowDurationMins);
+  const isFiveHourSession = durationMins === 300 || id === "five_hour" || id === "go_rolling";
+  return rawLabel
+    .split(" · ")
+    .map((segment) => formatUsageWindowSegment(segment, isFiveHourSession, resolve))
+    .join(" · ");
+}
+
 /** @public */
 export function cursorUsageWindowDetails(id: string, pool: LimitPool, resolve: M = mFallback) {
   const details = cursorUsageWindowDetailsBase(id, pool);

@@ -1,13 +1,26 @@
 import type {
+  Bot,
   BotId,
   EnvironmentId,
   ModelSelection,
+  ProjectIconOverride,
   ProjectId,
   RuntimeMode,
 } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
 
 import { appAtomRegistry } from "../../state/atom-registry";
+
+export type BotCreateMode = "blank" | "template" | "inherit";
+
+export type BotDraftIcon =
+  | { readonly kind: "override"; readonly icon: ProjectIconOverride }
+  | {
+      readonly kind: "upload";
+      readonly filename: string;
+      readonly contentBase64: string;
+      readonly previewUri?: string | undefined;
+    };
 
 /**
  * The bot form, kept in an atom so it survives while the model picker is open on top of it. A
@@ -17,6 +30,7 @@ export type BotDraft = {
   readonly environmentId: EnvironmentId;
   /** Null while a new bot is being made. */
   readonly botId: BotId | null;
+  readonly createMode: BotCreateMode;
   readonly templateId: string | null;
   readonly name: string;
   readonly purpose: string;
@@ -24,6 +38,11 @@ export type BotDraft = {
   readonly folderProjectId: ProjectId | null;
   readonly modelSelection: ModelSelection | null;
   readonly runtimeMode: RuntimeMode | null;
+  readonly inheritFromBotId: BotId | null;
+  readonly inheritSoul: boolean;
+  readonly inheritMemory: boolean;
+  readonly inheritSkills: boolean;
+  readonly iconDraft: BotDraftIcon | null;
 };
 
 type BotDraftSession = {
@@ -51,12 +70,18 @@ export function botDraftHasChanges(session: BotDraftSession | null): boolean {
   if (session === null) return false;
   const { initial, current } = session;
   return (
+    initial.createMode !== current.createMode ||
     initial.templateId !== current.templateId ||
     initial.name !== current.name ||
     initial.purpose !== current.purpose ||
     initial.folderProjectId !== current.folderProjectId ||
     JSON.stringify(initial.modelSelection) !== JSON.stringify(current.modelSelection) ||
-    initial.runtimeMode !== current.runtimeMode
+    initial.runtimeMode !== current.runtimeMode ||
+    initial.inheritFromBotId !== current.inheritFromBotId ||
+    initial.inheritSoul !== current.inheritSoul ||
+    initial.inheritMemory !== current.inheritMemory ||
+    initial.inheritSkills !== current.inheritSkills ||
+    JSON.stringify(initial.iconDraft) !== JSON.stringify(current.iconDraft)
   );
 }
 
@@ -64,11 +89,36 @@ export function emptyBotDraft(environmentId: EnvironmentId): BotDraft {
   return {
     environmentId,
     botId: null,
+    createMode: "blank",
     templateId: null,
     name: "",
     purpose: "",
     folderProjectId: null,
     modelSelection: null,
     runtimeMode: null,
+    inheritFromBotId: null,
+    inheritSoul: true,
+    inheritMemory: true,
+    inheritSkills: true,
+    iconDraft: null,
+  };
+}
+
+export function editBotDraft(environmentId: EnvironmentId, bot: Bot): BotDraft {
+  return {
+    environmentId,
+    botId: bot.id,
+    createMode: "blank",
+    templateId: null,
+    name: bot.name,
+    purpose: bot.purpose ?? "",
+    folderProjectId: null,
+    modelSelection: null,
+    runtimeMode: null,
+    inheritFromBotId: null,
+    inheritSoul: false,
+    inheritMemory: false,
+    inheritSkills: false,
+    iconDraft: null,
   };
 }

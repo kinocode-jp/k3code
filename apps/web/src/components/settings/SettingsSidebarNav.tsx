@@ -1,3 +1,6 @@
+import { moveShortcut, toggleShortcut } from "@t3tools/shared/quickMenu";
+import * as Schema from "effect/Schema";
+import { useLocalStorage } from "../../hooks/useLocalStorage";
 import {
   lazy,
   Suspense,
@@ -9,6 +12,12 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 import {
+  ArrowUpIcon,
+  ArrowDownIcon,
+  PinIcon,
+  PinOffIcon,
+  PencilIcon,
+  CheckIcon,
   ArchiveIcon,
   FlaskConicalIcon,
   BotIcon,
@@ -22,6 +31,7 @@ import {
   CalendarClockIcon,
   FileDiffIcon,
   FolderTreeIcon,
+  CloudIcon,
   GaugeIcon,
   GitBranchIcon,
   GlobeIcon,
@@ -128,11 +138,23 @@ const SETTINGS_SECTION_ICONS: Readonly<
   "/settings/archived": ArchiveIcon,
 };
 
+const defaultShortcuts = [
+  "providers",
+  "k3-connect",
+  "bots",
+  "colab-gpu",
+  "cloud-storage",
+  "external-mcp",
+  "scheduled-tasks",
+  "theme",
+];
+const seenSchema = Schema.Array(Schema.String);
 const categoryIcons = {
   display: PanelsTopLeftIcon,
   notifications: BellIcon,
   chat: MessagesSquareIcon,
   ai: CpuIcon,
+  cloudStorage: CloudIcon,
   google: GaugeIcon,
   code: GitBranchIcon,
   tools: WrenchIcon,
@@ -168,9 +190,60 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
   const [activeResultIndex, setActiveResultIndex] = useState(0);
   const [scrollActiveResult, setScrollActiveResult] = useState(true);
   const searchableItems = useAvailableSettingsSearchItems();
-  const googleUsage = searchableItems.find((item) => item.id === "colab-gpu");
+  const [ids, setIds] = useLocalStorage("k3code.settings.quickMenu", defaultShortcuts, seenSchema);
+  const [editing, setEditing] = useState(false);
+  const rail = isNarrow && !compactSearchOpen;
+  const shortcuts: Record<string, { Icon: typeof BotIcon; title?: string }> = {
+    providers: { Icon: CpuIcon },
+    "k3-connect": { Icon: SmartphoneIcon, title: gt`Mobile` },
+    bots: { Icon: BotIcon },
+    "colab-gpu": { Icon: GaugeIcon, title: gt`Gemini management` },
+    "cloud-storage": { Icon: CloudIcon },
+    "external-mcp": { Icon: PlugIcon, title: gt`MCP & integrations` },
+    "scheduled-tasks": { Icon: CalendarClockIcon, title: gt`Automation` },
+    theme: { Icon: PaletteIcon, title: gt`Appearance & language` },
+  };
+  const featured = Array.from(new Set(ids)).flatMap((id) => {
+    const item = searchableItems.find((candidate) => candidate.id === id);
+    return item
+      ? [
+          {
+            item,
+            Icon: shortcuts[id]?.Icon ?? SETTINGS_SECTION_ICONS[item.to],
+            title: shortcuts[id]?.title ?? m(item.title),
+          },
+        ]
+      : [];
+  });
+  const togglePin = (id: string) => setIds((current) => toggleShortcut(current, id));
+  const move = (from: string, to: string) => setIds((current) => moveShortcut(current, from, to));
+  const locationPath = useLocation({ select: (location) => location.pathname });
+  const activeFeature =
+    currentHash === "browse-display" && ids.includes("theme")
+      ? "theme"
+      : featured.find(
+          ({ item }) =>
+            item.to === locationPath &&
+            ((item.targetId ?? item.id) === currentHash || (item.id === "bots" && !currentHash)),
+        )?.item.id;
+  const [seen, setSeen] = useLocalStorage("k3code.settings.seenHighlights", [], seenSchema);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Persist visits from search, shortcuts and direct links only after navigation.
+  useEffect(() => {
+    if (
+      activeFeature &&
+      ["bots", "cloud-storage", "colab-gpu"].includes(activeFeature) &&
+      !seen.includes(activeFeature)
+    )
+      setSeen((previous) =>
+        previous.includes(activeFeature) ? previous : [...previous, activeFeature],
+      );
+  }, [activeFeature, seen, setSeen]);
   const categories = [
-    ...settingsCategories,
+    ...settingsCategories.filter(
+      (c) =>
+        (c.id !== "google" || !ids.includes("colab-gpu")) &&
+        (c.id !== "cloudStorage" || !ids.includes("cloud-storage")),
+    ),
     { id: "changed" as const, title: gt`Changed settings` },
   ];
   const results = searchSettings(query, searchableItems, m);
@@ -290,7 +363,10 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
     if (event.key === "Enter") {
       event.preventDefault();
       const result = results[activeResultIndex];
-      if (result) handleSearchResultClick(result);
+      if (result) {
+        if (editing) togglePin(result.id);
+        else handleSearchResultClick(result);
+      }
     }
   };
 
@@ -420,6 +496,14 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                   >
                     <SidebarMenuButton
                       id={`settings-search-result-${item.id}`}
+                      title={
+                        ids.includes(item.id) ? gt`Remove from quick menu` : gt`Pin to quick menu`
+                      }
+                      onContextMenu={(event) => {
+                        event.preventDefault();
+                        togglePin(item.id);
+                      }}
+
                       role="option"
                       aria-selected={index === activeResultIndex}
                       tabIndex={-1}
@@ -431,10 +515,20 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                         setActiveResultIndex(index);
                       }}
                       onPointerEnter={() => preloadSection(item.to)}
-                      onClick={() => handleSearchResultClick(item)}
+                      onClick={() => (editing ? togglePin(item.id) : handleSearchResultClick(item))}
                     >
                       <PickerRowContent
-                        icon={<SettingsSectionIcon to={item.to} />}
+                        icon={
+                          editing ? (
+                            ids.includes(item.id) ? (
+                              <PinOffIcon />
+                            ) : (
+                              <PinIcon />
+                            )
+                          ) : (
+                            <SettingsSectionIcon to={item.to} />
+                          )
+                        }
                         title={
                           <span className="truncate text-sm font-medium text-sidebar-foreground">
                             {m(item.title)}
@@ -469,11 +563,141 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                   </SidebarMenu>
                 )}
                 <div onKeyDown={handleSettingsSectionKeyDown} className="flex flex-col gap-2">
+                  <div className="border-b border-sidebar-border pb-2">
+                    <div
+                      className={cn(
+                        "mb-1 flex items-center justify-between gap-1 px-1 text-xs text-muted-foreground",
+                        rail && "flex-col",
+                      )}
+                    >
+                      {!rail && <span className="font-semibold">{gt`Quick menu`}</span>}
+                      {editing && (
+                        <button
+                          type="button"
+                          aria-label={gt`Reset`}
+                          onClick={() => setIds(defaultShortcuts)}
+                          className="hover:text-foreground"
+                        >
+                          {rail ? "↺" : gt`Reset`}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        aria-label={editing ? gt`Done` : gt`Edit`}
+                        onClick={() => setEditing(!editing)}
+                        className="rounded-md p-1 hover:bg-accent"
+                      >
+                        {editing ? (
+                          <CheckIcon className="size-3.5" />
+                        ) : (
+                          <PencilIcon className="size-3.5" />
+                        )}
+                      </button>
+                    </div>
+                    <SidebarMenu className={cn(!rail && !editing && "grid grid-cols-2")}>
+                      {featured.map(({ item, Icon, title }, index) => {
+                        const fresh =
+                          ["bots", "cloud-storage", "colab-gpu"].includes(item.id) &&
+                          !seen.includes(item.id) &&
+                          activeFeature !== item.id;
+                        return (
+                          <SidebarMenuItem
+                            key={item.id}
+                            className={cn(
+                              "min-w-0",
+                              editing && "flex items-center",
+                              editing && rail && "flex-col",
+                            )}
+                            draggable
+                            onDragStart={(e) =>
+                              e.dataTransfer.setData("application/x-k3-setting", item.id)
+                            }
+                            onDragOver={(e) => {
+                              if (e.dataTransfer.types.includes("application/x-k3-setting"))
+                                e.preventDefault();
+                            }}
+                            onDrop={(e) => {
+                              e.preventDefault();
+                              move(e.dataTransfer.getData("application/x-k3-setting"), item.id);
+                            }}
+                          >
+                            <SidebarMenuButton
+                              data-settings-section={item.id}
+                              title={title}
+                              aria-label={title}
+                              isActive={activeFeature === item.id}
+                              aria-current={activeFeature === item.id ? "page" : undefined}
+                              onContextMenu={(e) => {
+                                e.preventDefault();
+                                togglePin(item.id);
+                              }}
+                              onClick={() =>
+                                item.id === "theme"
+                                  ? browse("display")
+                                  : handleSearchResultClick(item)
+                              }
+                              size={rail ? "icon" : editing ? "default" : "tile"}
+                              className="relative min-w-0 h-full"
+                            >
+                              <Icon />
+                              {!rail && (
+                                <span className="line-clamp-2 max-w-full whitespace-normal break-words leading-tight">
+                                  {title}
+                                </span>
+                              )}
+                              {fresh && !editing && (
+                                <span
+                                  aria-hidden="true"
+                                  data-new-feature={item.id}
+                                  className={cn(
+                                    "absolute end-1 top-1 rounded bg-primary/10 px-1 text-3xs font-semibold text-primary",
+                                    rail && "size-1.5 bg-primary p-0",
+                                  )}
+                                >
+                                  {rail ? null : gt`NEW`}
+                                </span>
+                              )}
+                            </SidebarMenuButton>
+                            {editing && (
+                              <div className={cn("flex shrink-0", rail && "flex-col")}>
+                                {[-1, 1].map((offset) => {
+                                  const neighbor = featured[index + offset];
+                                  return (
+                                    <button
+                                      type="button"
+                                      key={offset}
+                                      disabled={!neighbor}
+                                      aria-label={offset < 0 ? gt`Move up` : gt`Move down`}
+                                      className="rounded p-1 hover:bg-accent disabled:opacity-30"
+                                      onClick={() => neighbor && move(item.id, neighbor.item.id)}
+                                    >
+                                      {offset < 0 ? (
+                                        <ArrowUpIcon className="size-3.5" />
+                                      ) : (
+                                        <ArrowDownIcon className="size-3.5" />
+                                      )}
+                                    </button>
+                                  );
+                                })}
+                                <button
+                                  type="button"
+                                  aria-label={gt`Remove from quick menu`}
+                                  className="rounded p-1 hover:bg-accent"
+                                  onClick={() => togglePin(item.id)}
+                                >
+                                  <XIcon className="size-3.5" />
+                                </button>
+                              </div>
+                            )}
+                          </SidebarMenuItem>
+                        );
+                      })}
+                    </SidebarMenu>
+                  </div>
                   <SidebarMenu>
                     {categories.map(({ id, title }) => {
-                      if (id === "google" && !googleUsage) return null;
                       const Icon = categoryIcons[id];
-                      const selected = (changed ? "changed" : category.id) === id;
+                      const selected = !activeFeature && (changed ? "changed" : category.id) === id;
                       return (
                         <SidebarMenuItem key={id} className={id === "changed" ? "mt-3" : undefined}>
                           <SidebarMenuButton
@@ -481,19 +705,11 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                             isActive={selected}
                             aria-current={selected ? "page" : undefined}
                             title={m(title)}
-                            size={id === "google" && !isNarrow ? "lg" : "default"}
-                            onClick={() =>
-                              id === "google" && googleUsage
-                                ? handleSearchResultClick(googleUsage)
-                                : browse(id)
-                            }
+                            onClick={() => browse(id)}
                           >
                             <Icon />
                             <span
-                              className={cn(
-                                id === "google" ? "whitespace-normal! leading-4" : "truncate",
-                                !compactSearchOpen && "max-md:sr-only",
-                              )}
+                              className={cn("truncate", !compactSearchOpen && "max-md:sr-only")}
                             >
                               {m(title)}
                             </span>

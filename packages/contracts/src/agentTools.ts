@@ -69,7 +69,75 @@ const GoogleProject = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]{4,28
 const GoogleService = Schema.String.check(
   Schema.isPattern(/^[a-z0-9][a-z0-9.-]{0,220}\.googleapis\.com$/),
 );
+export const GoogleWorkspaceService = Schema.Literals([
+  "drive",
+  "gmail",
+  "calendar",
+  "docs",
+  "sheets",
+]);
+export type GoogleWorkspaceService = typeof GoogleWorkspaceService.Type;
+const GoogleAccountId = Schema.String.check(Schema.isPattern(/^[0-9]{1,64}$/));
+const GoogleResourceId = Schema.String.check(Schema.isPattern(/^[a-zA-Z0-9_-]{1,256}$/));
+const GoogleText = Schema.String.check(Schema.isMaxLength(16000));
+export const GoogleWorkspaceOperation = Schema.Union([
+  Schema.Struct({
+    op: Schema.Literals(["drive", "gmail", "calendar"]),
+    query: Schema.String.check(Schema.isMaxLength(512)),
+    page: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(4096))),
+  }),
+  Schema.Struct({
+    op: Schema.Literals(["message", "document", "spreadsheet", "trash", "deleteEvent"]),
+    id: GoogleResourceId,
+  }),
+  Schema.Struct({
+    op: Schema.Literals(["rename", "appendDocument", "appendSheet"]),
+    id: GoogleResourceId,
+    text: GoogleText,
+  }),
+  Schema.Struct({
+    op: Schema.Literal("event"),
+    text: GoogleText,
+    start: Schema.String.check(Schema.isMaxLength(40)),
+    end: Schema.String.check(Schema.isMaxLength(40)),
+  }),
+  Schema.Struct({
+    op: Schema.Literal("upload"),
+    name: TrimmedNonEmptyString.check(Schema.isMaxLength(255)),
+    data: Schema.String.check(
+      Schema.isMaxLength(1400000),
+      Schema.isPattern(/^[A-Za-z0-9+/]*={0,2}$/),
+    ),
+  }),
+]);
+export type GoogleWorkspaceOperation = typeof GoogleWorkspaceOperation.Type;
+export const GoogleWorkspaceResult = Schema.Struct({
+  kind: Schema.Literal("workspace"),
+  items: Schema.Array(
+    Schema.Struct({ id: Schema.String, title: Schema.String, detail: Schema.String }),
+  ),
+  next: Schema.optionalKey(Schema.String),
+  used: Schema.optionalKey(Schema.String),
+  limit: Schema.optionalKey(Schema.String),
+});
+export type GoogleWorkspaceResult = typeof GoogleWorkspaceResult.Type;
 export const GoogleUsageRequest = Schema.Union([
+  Schema.Struct({ action: Schema.Literal("accounts") }),
+  Schema.Struct({
+    action: Schema.Literal("connectWorkspace"),
+    services: Schema.Array(GoogleWorkspaceService).check(
+      Schema.isMinLength(1),
+      Schema.isMaxLength(5),
+    ),
+    email: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(254))),
+    agent: Schema.Boolean,
+  }),
+  Schema.Struct({ action: Schema.Literal("forgetWorkspace"), account: GoogleAccountId }),
+  Schema.Struct({
+    action: Schema.Literal("workspace"),
+    account: GoogleAccountId,
+    operation: GoogleWorkspaceOperation,
+  }),
   Schema.Struct({
     action: Schema.Literals(["projects", "login", "gemini", "connectGemini", "disconnect"]),
   }),
@@ -85,6 +153,19 @@ export const GoogleUsageRequest = Schema.Union([
 ]);
 export type GoogleUsageRequest = typeof GoogleUsageRequest.Type;
 export const GoogleUsageResult = Schema.Union([
+  GoogleWorkspaceResult,
+  Schema.Struct({
+    kind: Schema.Literal("accounts"),
+    configured: Schema.Boolean,
+    accounts: Schema.Array(
+      Schema.Struct({
+        id: GoogleAccountId,
+        email: Schema.String,
+        services: Schema.Array(GoogleWorkspaceService),
+        agent: Schema.Boolean,
+      }),
+    ),
+  }),
   Schema.Struct({
     kind: Schema.Literal("projects"),
     projects: Schema.Array(GoogleProject),

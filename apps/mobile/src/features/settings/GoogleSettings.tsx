@@ -1,18 +1,29 @@
+import {
+  antigravityDriver as antigravity,
+  createAntigravityAccount,
+  nextAntigravityName,
+} from "@t3tools/client-runtime/antigravity-accounts";
+import { uuidv4 } from "../../lib/uuid";
+import { ProviderAccount } from "./SettingsProviderAccountsRouteScreen";
+import { useSeenHighlight } from "./useSeenHighlight";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation } from "@react-navigation/native";
 import {
   AuthProvidersManageScope,
-  ProviderDriverKind,
   ProviderInstanceId,
   isManagedDriverAllowed,
   isManagedSettingPath,
+  type GoogleWorkspaceService,
+  type GoogleWorkspaceResult,
+  type GoogleWorkspaceOperation,
   type GoogleUsageRequest,
   type GoogleUsageResult,
   type ColabDashboard,
   type ColabRequest,
 } from "@t3tools/contracts";
+import { Linking } from "react-native";
 import { useGT } from "gt-react-native";
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { AsyncResult } from "effect/reactivity";
 import { AppText as Text } from "../../components/ui/AppText";
 import * as Dialog from "../../components/ui/Dialog";
@@ -33,6 +44,7 @@ type Balances = Extract<GoogleUsageResult, { kind: "balances" }>;
 type Services = Extract<GoogleUsageResult, { kind: "services" }>["services"];
 
 export function GoogleSettings({ targets }: { readonly targets: readonly SettingsTarget[] }) {
+  useSeenHighlight("google");
   const gt = useGT();
   const [id, select] = useState(targets[0]?.environmentId);
   const target = targets.find((t) => t.environmentId === id);
@@ -62,7 +74,6 @@ export function GoogleSettings({ targets }: { readonly targets: readonly Setting
   );
 }
 
-const antigravity = ProviderDriverKind.make("antigravity");
 const defaultAccount = ProviderInstanceId.make("antigravity");
 
 function AntigravityAccounts({ target }: { readonly target: SettingsTarget }) {
@@ -102,10 +113,58 @@ function AntigravityAccounts({ target }: { readonly target: SettingsTarget }) {
     }).finally(() => setPending(false));
     if (result._tag === "Success") open();
   }
-  if (!accounts.length && !canEnable) return null;
+  const canAdd =
+    canManage &&
+    canWrite &&
+    !serverConfig.managedPolicy?.lockedSettings.includes("providerInstances");
+  async function add(name: string) {
+    if (!canAdd || pending || !name.trim()) return;
+    const mutation = createAntigravityAccount(name, uuidv4());
+    if (
+      isManagedSettingPath(serverConfig.managedPolicy, `providerInstances.${mutation.instanceId}`)
+    )
+      return;
+    setPending(true);
+    await mutate({
+      environmentId,
+      input: { patch: {}, providerInstanceMutation: mutation },
+    }).finally(() => setPending(false));
+  }
+  if (!accounts.length && !canEnable && !canAdd) return null;
   return (
     <SettingsSection title="Antigravity">
-      {accounts.map(({ driver, instanceId, displayName, enabled, auth, usageLimits }, index) => {
+      {canAdd && (
+        <SettingsRow
+          icon="person.crop.circle"
+          label={gt`Add account`}
+          disabled={pending}
+          onPress={() =>
+            Dialog.prompt({
+              title: gt`Account name`,
+              message: target.label,
+              initialValue: nextAntigravityName(accounts),
+              confirmText: gt`Add account`,
+              onConfirm: (text) => void add(text),
+            })
+          }
+        />
+      )}
+      {accounts.map((provider, index) => {
+        const { driver, instanceId, displayName, enabled, auth, usageLimits } = provider;
+        if (
+          canManage &&
+          enabled &&
+          provider.setup?.canAuthenticate &&
+          auth.status !== "authenticated"
+        )
+          return (
+            <ProviderAccount
+              key={instanceId}
+              environment={target}
+              provider={provider}
+              divider={index > 0}
+            />
+          );
         const name =
           displayName &&
           !displayName.includes("@") &&
@@ -154,6 +213,15 @@ function AntigravityAccounts({ target }: { readonly target: SettingsTarget }) {
   );
 }
 
+const products = {
+  drive: "Google Drive",
+  gmail: "Gmail",
+  calendar: "Google Calendar",
+  docs: "Google Docs",
+  sheets: "Google Sheets",
+} as const;
+const productIds = Object.keys(products) as GoogleWorkspaceService[];
+
 function GoogleHost({ target }: { readonly target: SettingsTarget }) {
   const gt = useGT();
   const { environmentId, serverConfig } = target;
@@ -168,6 +236,18 @@ function GoogleHost({ target }: { readonly target: SettingsTarget }) {
   const save = useAtomCommand(saveMobilePreferences);
   const auto = AsyncResult.isSuccess(prefs) && prefs.value.autoGeminiUsage === true;
   const [busy, setBusy] = useState(false);
+  const [workspaceAccounts, setWorkspaceAccounts] =
+    useState<Extract<GoogleUsageResult, { kind: "accounts" }>>();
+  const providers = useAtomValue(serverEnvironment.providersValueAtom(environmentId));
+  const [hint, setHint] = useState("");
+  const [chosenAccount, selectAccount] = useState("");
+  const [share, setShare] = useState(false);
+  const [services, setServices] = useState<readonly GoogleWorkspaceService[]>(["drive"]);
+  const [data, showData] = useState<GoogleWorkspaceResult>();
+  const [lastOp, setLastOp] = useState<GoogleWorkspaceOperation>();
+  const workspaceAccount =
+    workspaceAccounts?.accounts.find((a) => a.id === chosenAccount) ??
+    workspaceAccounts?.accounts[0];
   const [gemini, setGemini] = useState<Balances>();
   const [credits, setCredits] = useState<Balances>();
   const [dashboard, setDashboard] = useState<ColabDashboard>();
@@ -202,6 +282,19 @@ function GoogleHost({ target }: { readonly target: SettingsTarget }) {
     if (result._tag !== "Success") return;
     const data = result.value;
     switch (data.kind) {
+      case "accounts":
+        setWorkspaceAccounts(data);
+        showData(undefined);
+        if (input.action !== "accounts") {
+          selectAccount(data.accounts[0]?.id ?? "");
+          setShare(false);
+          setHint("");
+        }
+        break;
+      case "workspace":
+        showData(data);
+        if (input.action === "workspace") setLastOp(input.operation);
+        break;
       case "balances":
         if (input.action === "gemini" || input.action === "connectGemini") setGemini(data);
         else setCredits(data);
@@ -255,12 +348,17 @@ function GoogleHost({ target }: { readonly target: SettingsTarget }) {
       .then(fn)
       .finally(() => setBusy(false));
   };
+  const invokeWorkspace = (operation: GoogleWorkspaceOperation) =>
+    run({ action: "workspace", account: workspaceAccount?.id ?? "", operation });
   const initial = useRef(false);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Refresh on opening a linked host, once permissions arrive.
   useEffect(() => {
-    if (initial.current || !auto || !canGoogle || busy) return;
+    if (initial.current || !canGoogle || busy) return;
     initial.current = true;
-    void execute(() => run({ action: "gemini" }));
+    void execute(async () => {
+      await run({ action: "accounts" });
+      if (auto) await run({ action: "gemini" });
+    });
   }, [auto, canGoogle, busy, execute, run]);
   const row = (label: string, fn: () => Promise<unknown>, message?: string, disabled = false) => (
     <SettingsRow
@@ -306,6 +404,285 @@ function GoogleHost({ target }: { readonly target: SettingsTarget }) {
   return (
     <>
       <AntigravityAccounts target={target} />
+      <SettingsSection title={gt`Kinocode`}>
+        {row(gt`Google accounts`, () =>
+          Linking.openURL("https://kinocode.jp/api/auth/google/manage"),
+        )}
+        {row(gt`Cloud credits`, () => Linking.openURL("https://console.cloud.google.com/billing"))}
+      </SettingsSection>
+      {canGoogle ? (
+        <SettingsSection title={gt`Google accounts`}>
+          {row(gt`Refresh`, () => run({ action: "accounts" }))}
+          {workspaceAccounts && !workspaceAccounts.configured ? (
+            <Text className="p-4 text-foreground-muted">{gt`Save your Google desktop OAuth client JSON as google-oauth.json in the host's secrets directory, then refresh.`}</Text>
+          ) : null}
+          {workspaceAccounts?.accounts.map((a) => (
+            <Choice
+              key={a.id}
+              label={a.email}
+              description={a.services.map((s) => products[s]).join(" · ")}
+              selected={workspaceAccount === a}
+              onPress={() => {
+                if (!busy) {
+                  selectAccount(a.id);
+                  showData(undefined);
+                  setServices(a.services);
+                  setShare(a.agent);
+                  setHint(a.email);
+                }
+              }}
+            />
+          ))}
+          {hint ? (
+            <Choice
+              label={hint}
+              selected
+              onPress={() => {
+                setHint("");
+                setShare(false);
+              }}
+            />
+          ) : null}
+          {workspaceAccounts?.configured ? (
+            <>
+              {providers
+                ?.filter(
+                  (p) =>
+                    p.driver === "antigravity" &&
+                    p.enabled &&
+                    p.auth.status === "authenticated" &&
+                    p.auth.email,
+                )
+                .map((p) => (
+                  <Choice
+                    key={p.instanceId}
+                    label={
+                      gt`Use Antigravity account` +
+                      " · " +
+                      (p.displayName &&
+                      !p.displayName.includes("@") &&
+                      !providers.some(
+                        (other) =>
+                          other.instanceId !== p.instanceId && other.displayName === p.displayName,
+                      )
+                        ? p.displayName
+                        : p.instanceId)
+                    }
+                    selected={hint === p.auth.email}
+                    onPress={() => setHint(hint === p.auth.email ? "" : (p.auth.email ?? ""))}
+                  />
+                ))}
+              {productIds.map((s) => (
+                <SettingsSwitchRow
+                  key={s}
+                  label={products[s]}
+                  icon="gearshape"
+                  value={services.includes(s)}
+                  disabled={busy}
+                  onValueChange={(on) =>
+                    setServices(on ? [...services, s] : services.filter((v) => v !== s))
+                  }
+                />
+              ))}
+              <Text className="p-4 text-foreground-muted">{gt`Drive access covers all files. Gmail is read-only. Calendar, Docs and Sheets allow edits. Sign in on the host.`}</Text>
+              <SettingsSwitchRow
+                icon="gearshape"
+                label={gt`Allow agents on this host to read and change data in selected services`}
+                value={share}
+                disabled={busy}
+                onValueChange={setShare}
+              />
+              {row(
+                gt`Connect selected services`,
+                () =>
+                  run({
+                    action: "connectWorkspace",
+                    services,
+                    agent: share,
+                    ...(hint ? { email: hint } : {}),
+                  }),
+                undefined,
+                !services.length,
+              )}
+            </>
+          ) : null}
+          {workspaceAccount ? (
+            <>
+              {row(
+                gt`Remove account`,
+                () => run({ action: "forgetWorkspace", account: workspaceAccount.id }),
+                gt`Remove this account from K3 Code on this host? This stops agent access too.`,
+              )}
+              {workspaceAccount.services.map((s) => (
+                <SettingsRow
+                  key={s}
+                  icon="gearshape"
+                  label={products[s]}
+                  disabled={busy}
+                  onPress={() =>
+                    Dialog.prompt({
+                      title:
+                        s === "docs" || s === "sheets"
+                          ? gt`Document or spreadsheet ID`
+                          : gt`Search`,
+                      initialValue: "",
+                      confirmText: gt`Open`,
+                      onConfirm: (q) =>
+                        void execute(() =>
+                          invokeWorkspace(
+                            s === "docs" || s === "sheets"
+                              ? { op: s === "docs" ? "document" : "spreadsheet", id: q.trim() }
+                              : { op: s, query: q.trim() },
+                          ),
+                        ),
+                    })
+                  }
+                />
+              ))}
+              {workspaceAccount.services.includes("drive")
+                ? row(gt`Upload to Drive (up to 1 MiB)`, async () => {
+                    const { getDocumentAsync } = await import("expo-document-picker");
+                    const { File } = await import("expo-file-system");
+                    const pick = await getDocumentAsync({
+                      multiple: false,
+                      copyToCacheDirectory: true,
+                    });
+                    const asset = pick.assets?.[0];
+                    if (!asset) return;
+                    const { removeDocumentPickerCacheFiles } =
+                      await import("../../lib/composerImages");
+                    try {
+                      const file = new File(asset.uri);
+                      if (file.size > 1048576) {
+                        Dialog.alert(gt`File too large`);
+                        return;
+                      }
+                      await invokeWorkspace({
+                        op: "upload",
+                        name: asset.name,
+                        data: await file.base64(),
+                      });
+                    } catch {
+                      Dialog.alert(gt`Google request failed`, messages.failed);
+                    } finally {
+                      await removeDocumentPickerCacheFiles([asset.uri]);
+                    }
+                  })
+                : null}
+              {workspaceAccount.services.includes("calendar") ? (
+                <SettingsRow
+                  icon="gearshape"
+                  disabled={busy}
+                  label={gt`Add event`}
+                  onPress={() =>
+                    Dialog.prompt({
+                      title: gt`Event title`,
+                      initialValue: "",
+                      confirmText: gt`Continue`,
+                      onConfirm: (text) =>
+                        Dialog.prompt({
+                          title: gt`Start` + " (YYYY-MM-DDTHH:mm)",
+                          initialValue: "",
+                          confirmText: gt`Continue`,
+                          onConfirm: (start) =>
+                            Dialog.prompt({
+                              title: gt`End` + " (YYYY-MM-DDTHH:mm)",
+                              initialValue: start,
+                              confirmText: gt`Add event`,
+                              onConfirm: (end) => {
+                                if (!(Date.parse(end) > Date.parse(start)) || !text.trim()) {
+                                  Dialog.alert(gt`Google request failed`, messages.failed);
+                                  return;
+                                }
+                                void execute(() =>
+                                  invokeWorkspace({
+                                    op: "event",
+                                    text,
+                                    start: new Date(start).toISOString(),
+                                    end: new Date(end).toISOString(),
+                                  }),
+                                );
+                              },
+                            }),
+                        }),
+                    })
+                  }
+                />
+              ) : null}
+              {data?.used ? (
+                <Text className="p-4 text-foreground">
+                  {"Google One · " + (Number(data.used) / 1e9).toFixed(2) + " GB"}
+                </Text>
+              ) : null}
+              {data?.items.map((item) => (
+                <Fragment key={item.id}>
+                  {lastOp?.op === "document" ||
+                  lastOp?.op === "spreadsheet" ||
+                  lastOp?.op === "message" ? (
+                    <Text selectable className="p-4 text-foreground">
+                      {item.detail}
+                    </Text>
+                  ) : null}
+                  <SettingsRow
+                    key={item.id}
+                    icon="gearshape"
+                    disabled={busy}
+                    label={item.title}
+                    value={item.detail}
+                    valuePosition="below"
+                    onPress={() => {
+                      if (lastOp?.op === "gmail") {
+                        void execute(() => invokeWorkspace({ op: "message", id: item.id }));
+                        return;
+                      }
+                      if (
+                        lastOp?.op === "drive" ||
+                        lastOp?.op === "document" ||
+                        lastOp?.op === "spreadsheet"
+                      ) {
+                        const op =
+                          lastOp.op === "drive"
+                            ? "rename"
+                            : lastOp.op === "document"
+                              ? "appendDocument"
+                              : "appendSheet";
+                        Dialog.prompt({
+                          title: op === "rename" ? gt`Rename` : gt`Append`,
+                          initialValue: op === "rename" ? item.title : "",
+                          confirmText: gt`Save`,
+                          onConfirm: (text) => {
+                            if (text)
+                              void execute(() => invokeWorkspace({ op, id: item.id, text }));
+                          },
+                        });
+                        return;
+                      }
+                      Dialog.alert(item.title, item.detail);
+                    }}
+                  />
+                  {lastOp?.op === "drive"
+                    ? row(
+                        gt`Move to trash`,
+                        () => invokeWorkspace({ op: "trash", id: item.id }),
+                        gt`Move this file to the trash?` + " " + item.title,
+                      )
+                    : null}
+                  {lastOp?.op === "calendar"
+                    ? row(
+                        gt`Delete event`,
+                        () => invokeWorkspace({ op: "deleteEvent", id: item.id }),
+                        gt`Delete this event?` + " " + item.title,
+                      )
+                    : null}
+                </Fragment>
+              ))}
+              {data?.next && lastOp && "query" in lastOp
+                ? row(gt`Next page`, () => invokeWorkspace({ ...lastOp, page: data.next ?? "" }))
+                : null}
+            </>
+          ) : null}
+        </SettingsSection>
+      ) : null}
       {busy ? <Text className="text-foreground-muted">{gt`Loading…`}</Text> : null}
       {canColab ? (
         <SettingsSection title={gt`Colab`}>

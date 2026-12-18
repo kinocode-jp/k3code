@@ -86,12 +86,16 @@ const makeSupervisor = Effect.fn("TestEnvironmentCommands.makeSupervisor")(funct
   readonly projectionRequests?: ThreadId[];
   readonly projectionInputs?: OrchestrationV2GetThreadProjectionInput[];
   readonly advertiseThreadStop?: boolean;
+  readonly dispatchError?: unknown;
 }) {
   const client = {
     [ORCHESTRATION_V2_WS_METHODS.dispatchCommand]: (command: OrchestrationV2Command) =>
-      Effect.sync(() => {
+      Effect.suspend(() => {
         input.commands.push(command);
-        return { sequence: input.commands.length };
+        if (input.dispatchError !== undefined) {
+          return Effect.fail(input.dispatchError);
+        }
+        return Effect.succeed({ sequence: input.commands.length });
       }),
     [ORCHESTRATION_V2_WS_METHODS.getThreadProjection]: (
       requestInput: OrchestrationV2GetThreadProjectionInput,
@@ -256,38 +260,102 @@ describe("V2 environment commands", () => {
     }).pipe(Effect.provide(layerTestRandom)),
   );
 
-  it.effect("履歴を複製せず、元スレッドのIDと末尾から確認する指示で開始する", () =>
-    Effect.gen(function* () {
-      const launches: OrchestrationV2ThreadLaunchInput[] = [];
-      const commands: OrchestrationV2Command[] = [];
-      const projectionInputs: OrchestrationV2GetThreadProjectionInput[] = [];
-      const supervisor = yield* makeSupervisor({
-        commands,
-        projects: [],
-        launches,
-        projectionInputs,
-      });
-      const targetThreadId = ThreadId.make("handoff-target");
-      yield* handOffThread({
-        sourceThreadId: v2ThreadId,
-        targetThreadId,
-        title: "継続",
-        resolve: mFallback,
-        creationSource: "mobile",
-      }).pipe(Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor));
-      assert.deepEqual(projectionInputs, [
-        { threadId: v2ThreadId, fields: [], acceptPrunedOffWindowMessages: true },
-      ]);
-      assert.deepEqual(commands, []);
-      assert.lengthOf(launches, 1);
-      const [launch] = launches;
-      assert.equal(launch?.threadId, targetThreadId);
-      assert.equal(launch?.projectId, v2Projection.thread.projectId);
-      assert.deepEqual(launch?.modelSelection, v2Projection.thread.modelSelection);
-      assert.include(launch?.initialMessage?.text ?? "", v2ThreadId);
-      assert.include(launch?.initialMessage?.text ?? "", "Do not load the entire conversation");
-      assert.include(launch?.initialMessage?.text ?? "", "Start at the end");
-    }).pipe(Effect.provide(layerTestRandom)),
+  it.effect(
+    "履歴を複製せず、元スレッドのIDと末尾から確認する指示で開始し、元スレッドを対応済にする",
+    () =>
+      Effect.gen(function* () {
+        const launches: OrchestrationV2ThreadLaunchInput[] = [];
+        const commands: OrchestrationV2Command[] = [];
+        const projectionInputs: OrchestrationV2GetThreadProjectionInput[] = [];
+        const supervisor = yield* makeSupervisor({
+          commands,
+          projects: [],
+          launches,
+          projectionInputs,
+        });
+        const targetThreadId = ThreadId.make("handoff-target");
+        yield* handOffThread({
+          commandId: CommandId.make("handoff-1"),
+          sourceThreadId: v2ThreadId,
+          targetThreadId,
+          title: "継続",
+          resolve: mFallback,
+          creationSource: "mobile",
+        }).pipe(Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor));
+        assert.deepEqual(projectionInputs, [
+          { threadId: v2ThreadId, fields: [], acceptPrunedOffWindowMessages: true },
+        ]);
+        assert.deepEqual(commands, [
+          {
+            type: "thread.settle",
+            commandId: CommandId.make("handoff-1:settle"),
+            threadId: v2ThreadId,
+          },
+        ]);
+        assert.lengthOf(launches, 1);
+        const [launch] = launches;
+        assert.equal(launch?.threadId, targetThreadId);
+        assert.equal(launch?.projectId, v2Projection.thread.projectId);
+        assert.deepEqual(launch?.modelSelection, v2Projection.thread.modelSelection);
+        assert.include(launch?.initialMessage?.text ?? "", v2ThreadId);
+        assert.include(launch?.initialMessage?.text ?? "", "Do not load the entire conversation");
+        assert.include(launch?.initialMessage?.text ?? "", "Start at the end");
+      }).pipe(Effect.provide(layerTestRandom)),
+  );
+
+  it.effect(
+    "元スレッドの対応済化が拒否されても新スレッド開始は成功し、アーカイブ済みなら送らない",
+    () =>
+      Effect.gen(function* () {
+        const refusedCommands: OrchestrationV2Command[] = [];
+        const refusedLaunches: OrchestrationV2ThreadLaunchInput[] = [];
+        const refusingSupervisor = yield* makeSupervisor({
+          commands: refusedCommands,
+          projects: [],
+          launches: refusedLaunches,
+          dispatchError: new Refused(),
+        });
+        yield* handOffThread({
+          commandId: CommandId.make("handoff-refused"),
+          sourceThreadId: v2ThreadId,
+          targetThreadId: ThreadId.make("handoff-target-2"),
+          title: "継続",
+          resolve: mFallback,
+        }).pipe(
+          Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, refusingSupervisor),
+        );
+        assert.lengthOf(refusedLaunches, 1);
+        assert.deepEqual(refusedCommands, [
+          {
+            type: "thread.settle",
+            commandId: CommandId.make("handoff-refused:settle"),
+            threadId: v2ThreadId,
+          },
+        ]);
+
+        const archivedCommands: OrchestrationV2Command[] = [];
+        const archivedLaunches: OrchestrationV2ThreadLaunchInput[] = [];
+        const archivedSupervisor = yield* makeSupervisor({
+          commands: archivedCommands,
+          projects: [],
+          launches: archivedLaunches,
+          projection: {
+            ...v2Projection,
+            thread: { ...v2Projection.thread, archivedAt: v2Now },
+          },
+        });
+        yield* handOffThread({
+          commandId: CommandId.make("handoff-archived"),
+          sourceThreadId: v2ThreadId,
+          targetThreadId: ThreadId.make("handoff-target-3"),
+          title: "継続",
+          resolve: mFallback,
+        }).pipe(
+          Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, archivedSupervisor),
+        );
+        assert.lengthOf(archivedLaunches, 1);
+        assert.deepEqual(archivedCommands, []);
+      }).pipe(Effect.provide(layerTestRandom)),
   );
 
   it.effect("preserves an existing worktree and branch during first-message launch", () =>

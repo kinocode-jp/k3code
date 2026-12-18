@@ -22,6 +22,35 @@ import {
 export { shouldBundleCliDependency };
 
 const repoEnv = loadRepoEnv();
+// 配布物から読み出せるため、デスクトップ用の識別情報だけを許可する。
+function googleDesktopClient(raw: string | undefined) {
+  if (!raw) return "";
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (parsed && typeof parsed === "object" && "installed" in parsed) {
+      const client = parsed.installed;
+      if (
+        client &&
+        typeof client === "object" &&
+        "project_id" in client &&
+        client.project_id === "k3-code" &&
+        "client_id" in client &&
+        typeof client.client_id === "string" &&
+        /^144288191968-[a-z0-9]+[.]apps[.]googleusercontent[.]com$/.test(client.client_id) &&
+        "client_secret" in client &&
+        typeof client.client_secret === "string" &&
+        client.client_secret.trim()
+      ) {
+        return JSON.stringify({
+          installed: { client_id: client.client_id, client_secret: client.client_secret },
+        });
+      }
+    }
+  } catch {
+    // JSON の解析エラーには入力の一部が含まれるため、ログに出さない。
+  }
+  throw new Error("K3 Code のデスクトップ用 OAuth 設定を確認してください。");
+}
 const serverManifestPath = NodePath.join(import.meta.dirname, "package.json");
 // The desktop packager passes APP_VERSION; it can equal the manifest at a commit tagged otherwise.
 const buildVersion =
@@ -156,6 +185,9 @@ export default mergeConfig(
             NodePath.join(import.meta.dirname, "../../integrations/colab/server.py"),
             "utf8",
           ),
+        ),
+        __K3CODE_GOOGLE_DESKTOP_CLIENT__: JSON.stringify(
+          googleDesktopClient(process.env.K3CODE_GOOGLE_DESKTOP_OAUTH_JSON),
         ),
         __K3CODE_BUILD_CHANNEL__: JSON.stringify(cliBuildChannel),
         __K3CODE_TELEMETRY_CHANNEL__: JSON.stringify(telemetryChannel),

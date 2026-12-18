@@ -40,6 +40,7 @@ const fields: Partial<Record<SettingsSearchItemId, readonly (keyof UnifiedSettin
   "provider-fallback-chain": ["providerFallbackChain"],
   "provider-fallback-error-classes": ["providerFallbackErrorClasses"],
   "provider-fallback-max-attempts": ["providerFallbackMaxAttempts"],
+  "sidebar-bots-layout": ["sidebarBotsLayout"],
   "working-shelf": ["sidebarWorkingShelfEnabled"],
   "section-colors": ["sidebarSectionColorsEnabled"],
   "boring-sidebar": ["boringSidebarEnabled"],

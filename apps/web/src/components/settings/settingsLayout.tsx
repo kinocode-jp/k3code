@@ -189,12 +189,38 @@ export function SettingsSearchTarget({
 export const SETTINGS_PICKER_TRIGGER_CLASSNAME =
   "min-w-0 max-w-none shrink-0 border-input bg-background font-normal text-foreground shadow-xs/5 hover:bg-accent/50 dark:bg-input/32 [&_svg[data-composer-control-chevron]]:stroke-[1.75] [&_svg[data-composer-control-chevron]]:opacity-70";
 
+export function HelpTooltip({
+  label,
+  children,
+}: {
+  readonly label: string;
+  readonly children: ReactNode;
+}) {
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        delay={0}
+        closeDelay={0}
+        render={
+          <Button size="icon-micro" variant="ghost-muted" aria-label={label}>
+            <CircleHelpIcon className="size-3.5" aria-hidden />
+          </Button>
+        }
+      />
+      <TooltipPopup side="top" instantPosition>
+        <div className="space-y-1 whitespace-pre-line text-left leading-relaxed">{children}</div>
+      </TooltipPopup>
+    </Tooltip>
+  );
+}
+
 export function PolicyTooltip({ children }: { readonly children: string }) {
   const gt = useGT();
   return (
     <Tooltip>
       <TooltipTrigger
-        delay={200}
+        delay={0}
+        closeDelay={0}
         render={
           <Button
             size="icon-micro"
@@ -205,7 +231,9 @@ export function PolicyTooltip({ children }: { readonly children: string }) {
           </Button>
         }
       />
-      <TooltipPopup side="top">{children}</TooltipPopup>
+      <TooltipPopup side="top" instantPosition>
+        {children}
+      </TooltipPopup>
     </Tooltip>
   );
 }
@@ -338,8 +366,8 @@ export function SettingsRow({
 }: Omit<ComponentPropsWithoutRef<"div">, "title"> & {
   title: ReactNode;
   description?: ReactNode;
-  /** Optional plain-text tooltip shown on the `?` icon when `description` contains interactive markup. */
-  tooltip?: string;
+  /** Additional detailed help and usage examples shown immediately when hovering the `?` icon. */
+  tooltip?: ReactNode;
   status?: ReactNode;
   resetAction?: ReactNode;
   onResetOverride?: () => void;
@@ -504,34 +532,17 @@ export function SettingsRow({
         className,
       )}
     >
-      <div className="flex flex-col gap-3 @min-[32rem]/settings-row:grid @min-[32rem]/settings-row:grid-cols-[minmax(0,1fr)_auto] @min-[32rem]/settings-row:items-center @min-[32rem]/settings-row:gap-8">
-        <div className="min-w-0 flex-1 space-y-1">
-          <div className="flex min-h-5 items-center gap-1.5">
+      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2.5">
+        <div className="min-w-[min(100%,14rem)] flex-1 space-y-1">
+          <div className="flex min-h-5 flex-wrap items-center gap-x-1.5 gap-y-1">
             <h3 className="min-w-0 text-sm font-medium text-foreground">{title}</h3>
-            {(() => {
-              const tooltipText =
-                tooltip ?? (typeof description === "string" ? description : undefined);
-              if (!tooltipText) return null;
-              return (
-                <Tooltip>
-                  <TooltipTrigger
-                    delay={150}
-                    render={
-                      <Button
-                        size="icon-micro"
-                        variant="ghost-muted"
-                        aria-label={
-                          typeof title === "string" ? gt`About ${{ title }}` : gt`Setting details`
-                        }
-                      >
-                        <CircleHelpIcon className="size-3.5" aria-hidden />
-                      </Button>
-                    }
-                  />
-                  <TooltipPopup side="top">{tooltipText}</TooltipPopup>
-                </Tooltip>
-              );
-            })()}
+            {tooltip ? (
+              <HelpTooltip
+                label={typeof title === "string" ? gt`About ${{ title }}` : gt`Setting details`}
+              >
+                {tooltip}
+              </HelpTooltip>
+            ) : null}
             {renderedReset ? (
               <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center">
                 {renderedReset}
@@ -561,7 +572,7 @@ export function SettingsRow({
           ) : null}
         </div>
         {renderedControl ? (
-          <div className="flex w-full min-w-0 shrink-0 items-center gap-2 @min-[32rem]/settings-row:w-auto @min-[32rem]/settings-row:justify-end @min-[32rem]/settings-row:[&_[data-slot=select-trigger]]:min-w-40">
+          <div className="flex w-full max-w-full shrink-0 items-center gap-2 @min-[32rem]/settings-row:w-auto @min-[32rem]/settings-row:justify-end @min-[32rem]/settings-row:[&_[data-slot=select-trigger]]:min-w-44">
             {renderedControl}
           </div>
         ) : null}
@@ -719,6 +730,8 @@ export function SettingResetButton({
   return (
     <Tooltip>
       <TooltipTrigger
+        delay={0}
+        closeDelay={0}
         render={
           <Button
             size="icon-micro"

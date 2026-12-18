@@ -1,4 +1,5 @@
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
+import { getBotCharacter } from "@t3tools/shared/botCharacters";
 import {
   getProjectFaviconResourceKey,
   isProjectFaviconFallbackUrl,
@@ -12,6 +13,7 @@ import { projectFaviconUrlAtom, refreshProjectFaviconUrl } from "../state/assets
 import { deriveProjectIdentity } from "../projectIdentity";
 import { projectIconColorClassName } from "../projectIconColors";
 import { ProjectMonogram } from "./ProjectMonogram";
+import { BotCharacterSvg } from "./bots/BotAvatar";
 import { observeIntersection } from "~/lib/observeIntersection";
 import { cn } from "~/lib/utils";
 
@@ -72,6 +74,16 @@ function renderExplicitProjectIcon(
     );
   }
   if (project.projectIcon?.kind === "lucide") {
+    const botCharacter = getBotCharacter(project.projectIcon.name);
+    if (botCharacter !== null) {
+      return (
+        <BotCharacterSvg
+          character={botCharacter}
+          color={project.projectIcon.color}
+          className={className}
+        />
+      );
+    }
     const colorClassName = projectIconColorClassName(project.projectIcon.color);
     const iconClassName = cn(
       "inline-flex size-3.5 shrink-0 items-center justify-center",

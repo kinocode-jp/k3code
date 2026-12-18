@@ -2,7 +2,8 @@ import { msg } from "gt-react-native";
 import type { SettingsPageTarget } from "./components/settings-page-targets";
 export const topics = {
   suggestions: { page: "SettingsThreads", title: msg("Suggest next prompt") },
-  google: { page: "SettingsThreads", title: msg("Google One usage and credits") },
+  cloudStorage: { page: "SettingsThreads", title: msg("Cloud storage") },
+  google: { page: "SettingsThreads", title: msg("Google accounts") },
   models: { page: "SettingsThreads", title: msg("AI models and instructions") },
   automation: { page: "SettingsThreads", title: msg("Automation and background activity") },
   gitAdvanced: { page: "SettingsThreads", title: msg("Git and pull request defaults") },

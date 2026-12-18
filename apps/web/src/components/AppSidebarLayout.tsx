@@ -43,6 +43,7 @@ import {
 import { BackgroundThreadAnnouncer } from "./BackgroundThreadAnnouncer";
 import { HistorySwipeNavigation } from "./HistorySwipeNavigation";
 import ThreadSidebar from "./Sidebar";
+import { BotBookmarkBar } from "./sidebar/BotBookmarkBar";
 import { SidebarBrandWidthProbe } from "./sidebar/SidebarChrome";
 import { isAppModalPage } from "./sidebar/mainAppLocation";
 import type { SidebarRouteReveal } from "./sidebar/routeReveal";
@@ -391,7 +392,7 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
     <div
       ref={appShellCommandsRef}
       className={cn(
-        "pointer-events-none fixed left-[var(--workspace-controls-left)] top-[var(--workspace-controls-top)] z-50 flex h-[var(--workspace-topbar-height)] items-center",
+        "pointer-events-none fixed left-[var(--workspace-controls-left)] top-[calc(var(--workspace-controls-top)+var(--app-bot-bar-top,0px))] z-50 flex h-[var(--workspace-topbar-height)] items-center",
         mobileSidebarSheetMounted && "hidden",
       )}
       data-sidebar-control=""
@@ -408,6 +409,7 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
               {...settingTarget(
                 "navigation-entries",
                 "sidebar-row-layout",
+                "sidebar-bots-layout",
                 "section-colors",
                 "project-grouping",
               )}
@@ -455,6 +457,14 @@ export function AppSidebarLayout({
   const viewportWidth = useSyncExternalStore(subscribeToViewportWidth, readViewportWidth);
   const [brandWidth, setBrandWidth] = useState(0);
   const interfaceFontSize = useClientSettings((settings) => settings.fontSizeInterface);
+  const sidebarBotsLayout = useClientSettings((settings) => settings.sidebarBotsLayout);
+  const botBarPosition = showSidebar
+    ? sidebarBotsLayout === "bar-top"
+      ? "top"
+      : sidebarBotsLayout === "bar-bottom"
+        ? "bottom"
+        : null
+    : null;
   const sidebarMinimumWidth = resolveThreadSidebarMinimumWidth(brandWidth, interfaceFontSize);
   const sidebarMaximumWidth = resolveThreadSidebarMaximumWidth(viewportWidth, sidebarMinimumWidth);
   const resetSidebarWidth = () => {
@@ -469,14 +479,18 @@ export function AppSidebarLayout({
     subscribeToWindowFullscreen,
     readWindowFullscreen,
   );
+  const macosTrafficLightsInTopBar =
+    isMacosDesktop && !isWindowFullscreen && botBarPosition === "top";
   const windowControlsInsetStyle = (
-    isMacosDesktop && !isWindowFullscreen
+    isMacosDesktop && !isWindowFullscreen && !macosTrafficLightsInTopBar
       ? { "--workspace-controls-left": MACOS_TRAFFIC_LIGHTS_LEFT_INSET }
       : {}
   ) as CSSProperties;
   const sidebarProviderStyle = {
     "--sidebar-width": `${clampThreadSidebarWidth(sidebarWidth, sidebarMinimumWidth, sidebarMaximumWidth)}px`,
     "--panel-animation-duration": `${panelAnimationDurationMs}ms`,
+    "--app-bot-bar-top": botBarPosition === "top" ? "var(--app-bot-bar-height)" : "0px",
+    "--app-bot-bar-bottom": botBarPosition === "bottom" ? "var(--app-bot-bar-height)" : "0px",
     ...windowControlsInsetStyle,
   } as CSSProperties;
 
@@ -484,10 +498,18 @@ export function AppSidebarLayout({
     <PanelAnimationSuppressionProvider value={panelAnimationsSuppressed}>
       <SidebarProvider
         className="h-dvh! min-h-0!"
+        data-bot-bar={botBarPosition ?? undefined}
         data-panel-animations={routePanelAnimationsActive ? "true" : "false"}
         storageKey="chat_thread_sidebar_open"
         style={sidebarProviderStyle}
       >
+        {botBarPosition !== null ? (
+          <BotBookmarkBar
+            position={botBarPosition}
+            topSafeLeftInset={macosTrafficLightsInTopBar}
+            topSafeRightInset={isElectron && !isMacosDesktop}
+          />
+        ) : null}
         {showSidebar ? (
           <>
             <SidebarBrandWidthProbe isElectron={isElectron} onWidthChange={setBrandWidth} />

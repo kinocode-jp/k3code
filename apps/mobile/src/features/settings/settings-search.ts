@@ -219,6 +219,7 @@ const SETTINGS_SEARCH_TERMS = {
     msg("With reply"),
     msg("Separate request"),
   ],
+  cloudStorage: [msg("Google Drive OneDrive Dropbox iCloud Drive")],
   google: [msg("Colab Gemini Web Google Cloud API")],
   models: [
     msg("AI"),

@@ -32,6 +32,7 @@ import { SidebarInput, SidebarMenuButton } from "../ui/sidebar";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Menu, MenuTrigger, MenuPopup, MenuItem, MenuItemLabel, MenuSeparator } from "../ui/menu";
 import { useSearchQueryHistoryStore } from "../../searchQueryHistoryStore";
+import { BotDisplayLayoutMenu } from "./SidebarBotsSection";
 
 export interface SidebarThreadHeaderProps {
   hasProjects: boolean;
@@ -69,6 +70,7 @@ export function SidebarThreadHeader({
   onClearSearch,
 }: SidebarThreadHeaderProps) {
   const gt = useGT();
+  const sidebarBotsLayout = useClientSettings((s) => s.sidebarBotsLayout);
   const history = useSearchQueryHistoryStore();
   const resultsVisible = isSearching && searchResultCount > 0;
   // Shrinking results can remove the active option; never leave aria-activedescendant pointing at it.
@@ -145,6 +147,7 @@ export function SidebarThreadHeader({
         ) : null}
       </div>
       <div className="flex shrink-0 items-center">
+        {sidebarBotsLayout !== "switcher" ? <BotDisplayLayoutMenu side="bottom" /> : null}
         {threadPopoutsSupported ? <WindowMenu /> : null}
         {hasProjects ? projectScope : null}
         <SidebarHeaderIconButton

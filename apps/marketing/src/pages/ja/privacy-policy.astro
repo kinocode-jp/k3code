@@ -28,7 +28,7 @@ const alternateLocales = [
   heading="プライバシーポリシー"
   lede="Kinocode（以下「当方」）は、K3 Code のデスクトップアプリ、モバイルアプリ、当方が運営する中継サービス「K3 Connect」（セルフホスト時は「k3-relay」）、および公式サイト（k3code.kinocode.jp）における利用者の情報の取り扱いを、次のとおり定めます。"
   effectiveDate="2026-12-08"
-  lastUpdated="2026-12-13"
+  lastUpdated="2026-12-18"
   sections={sections}
   locale="ja"
   alternateLocales={alternateLocales}
@@ -44,7 +44,7 @@ const alternateLocales = [
     <p class="section-number">01</p>
     <h2>基本方針</h2>
     <p>
-      K3 Code は、利用者ご自身の PC やサーバーで動くソフトウェアです。会話、ソースコード、ファイルなどの内容は、利用者の端末と利用者のサーバーの間でだけやり取りされ、当方のサーバーには保存されません。
+      K3 Code は、利用者ご自身の PC やサーバーで動くソフトウェアです。会話、ソースコード、ファイルなどの内容は当方のサーバーには保存されません。外部サービスを使うと、処理に必要な情報がそのサービスに送られます。
     </p>
     <p>
       K3 Code アプリ本体および K3 Connect リレーにおいて、当方は分析データ（テレメトリ）、クラッシュレポート、広告 ID を収集しません。
@@ -92,7 +92,25 @@ const alternateLocales = [
     <p class="section-number">05</p>
     <h2>第三者への提供</h2>
     <p>
-      法令に基づく場合を除き、取得した情報を第三者に提供しません。プッシュ通知の配信には、Apple Push Notification service と Firebase Cloud Messaging を使います。
+      法令に基づく場合と利用者が選んだ機能を提供する場合を除き、取得した情報を第三者に提供しません。プッシュ通知の配信には、Apple Push Notification service と Firebase Cloud Messaging を使います。
+    </p>
+    <h3 id="google-workspace">Google アカウントの連携</h3>
+    <p>
+      連携は任意です。アカウントの識別と切り替えに Google のユーザー ID とメールアドレスを使います。
+      選んだサービスに応じて、ドライブ全体のファイル検索・整理・アップロードと容量の確認、Gmail の検索と本文の閲覧、
+      メインカレンダーの予定の確認・作成・削除、ドキュメントとスプレッドシートの閲覧・追記を行います。
+    </p>
+    <p>
+      エージェントによるアクセスは初期状態で無効です。許可すると、メール本文や文書の内容などの操作結果が
+      選択した AI サービスに送信され、会話履歴に残ることがあります。送信先での保存期間や削除方法は各サービスの設定とポリシーに従います。
+      当方は Google から取得したデータを広告や汎用 AI モデルの学習に使用しません。
+      Google API から受け取る情報の利用と他のアプリへの転送は、限定的な使用の要件を含む
+      <a href="https://developers.google.com/terms/api-services-user-data-policy?hl=ja">Google API サービスのユーザーデータに関するポリシー</a>に従います。
+    </p>
+    <p>
+      Google との通信には HTTPS を使います。ホストの秘密情報ストアにはアカウント情報、許可したサービス、エージェントの利用設定、更新トークンを保存します。
+      「Google アカウント」で「アカウントを削除」すると、そのホストの接続情報が消えます。
+      <a href="https://myaccount.google.com/connections">Google 側のアクセス許可</a>と過去の会話履歴は別途削除してください。
     </p>
   </section>
 

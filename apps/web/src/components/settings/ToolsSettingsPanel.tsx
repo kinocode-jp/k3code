@@ -45,6 +45,7 @@ import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Spinner } from "../ui/spinner";
 import { toastManager } from "../ui/toast";
+import { CloudStorageSection } from "./CloudStorageSection";
 import { ColabSection } from "./ColabSection";
 import { useMcpServerDialog } from "./McpServerDialog";
 import { ExternalCodeMcpSection } from "./ExternalCodeMcpSection";
@@ -152,10 +153,16 @@ function ToolsSections({ environmentId }: { readonly environmentId: EnvironmentI
       canEdit={canEdit}
     />
   );
-  if (!show("mcp-servers")) return <SettingsPageContainer>{colab}</SettingsPageContainer>;
+  if (!show("mcp-servers"))
+    return (
+      <SettingsPageContainer>
+        {show("cloud-storage") ? <CloudStorageSection environmentId={environmentId} /> : colab}
+      </SettingsPageContainer>
+    );
 
   return (
     <SettingsPageContainer>
+      {show("cloud-storage") && <CloudStorageSection environmentId={environmentId} />}
       {show("colab-gpu") && colab}
       <SettingsSection
         id="mcp-servers"

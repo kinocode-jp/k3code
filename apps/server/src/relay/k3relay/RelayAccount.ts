@@ -8,6 +8,7 @@ import {
   ProviderInstanceId,
   ProviderDriverKind,
   isManagedDriverAllowed,
+  k3RelaySessionProvider,
   type K3RelayAccountFailure,
   type K3RelayAccountPendingDevice,
   type K3RelayAccountProvider,
@@ -917,7 +918,7 @@ const make = Effect.gen(function* () {
           Effect.flatMap((query) =>
             finishSignIn({
               relayUrl: endpoints.http,
-              provider,
+              provider: k3RelaySessionProvider(endpoints.ws, provider),
               info,
               seed: keys.seed,
               hostKey: keys.publicKey,

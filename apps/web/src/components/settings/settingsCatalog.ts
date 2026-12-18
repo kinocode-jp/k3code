@@ -21,6 +21,7 @@ export const settingsCategories = [
         items: [
           "navigation-entries",
           "sidebar-row-layout",
+          "sidebar-bots-layout",
           "working-shelf",
           "section-colors",
           "boring-sidebar-multiline",
@@ -191,6 +192,11 @@ export const settingsCategories = [
       },
       { title: msg("Compaction"), items: ["compact-idle-threads", "background-compaction-beta"] },
     ],
+  },
+  {
+    id: "cloudStorage",
+    title: msg("Cloud storage"),
+    topics: [{ title: msg("Cloud storage"), items: ["cloud-storage"] }],
   },
   {
     id: "google",

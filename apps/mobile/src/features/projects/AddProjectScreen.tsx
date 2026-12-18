@@ -41,6 +41,7 @@ import {
   type EnvironmentConnectionPhase,
 } from "@t3tools/client-runtime/connection";
 import {
+  cloudFolderOptions,
   canPreloadBrowsePath,
   createBrowseNavigationCoordinator,
   filterFilesystemBrowseEntries,
@@ -77,7 +78,7 @@ import {
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { msg, useGT, useMessages } from "gt-react-native";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Platform, Pressable, View } from "react-native";
+import { Linking, Platform, Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import * as Arr from "effect/Array";
 import * as Cause from "effect/Cause";
@@ -363,11 +364,12 @@ function useBrowsePathInput(
   environment: EnvironmentOption | null,
   pinnedDirectoryName = "",
   cloneDirectoryPath = pinnedDirectoryName,
+  initialFolder?: string,
 ) {
   const environmentId = environment?.environmentId ?? null;
   const environmentBaseDirectory = environment?.baseDirectory ?? null;
   const clonePathCaseSensitive = !isWindowsPlatform(environment?.platform ?? "");
-  const initialDirectory = getAddProjectInitialQuery(environmentBaseDirectory);
+  const initialDirectory = getAddProjectInitialQuery(initialFolder ?? environmentBaseDirectory);
   const seedPath = getCloneDestinationPath(
     isExplicitRelativeProjectPath(initialDirectory) ? "~/" : initialDirectory,
     cloneDirectoryPath,
@@ -1136,6 +1138,15 @@ function FolderBrowser(props: {
     messages,
   );
   const { canReadFiles } = fileAccess;
+  const [cloudOpen, setCloudOpen] = useState(false);
+  const clouds = useEnvironmentQuery(
+    canReadFiles && !props.cloning && cloudOpen
+      ? filesystemEnvironment.browse({
+          environmentId: props.environment.environmentId,
+          input: { partialPath: "~/", cloudFoldersOnly: true },
+        })
+      : null,
+  );
   const browseState = useEnvironmentQuery(
     !canReadFiles || browseInput === null
       ? null
@@ -1157,6 +1168,61 @@ function FolderBrowser(props: {
 
   return (
     <>
+      {canReadFiles && !props.cloning ? (
+        <ListSection>
+          <ListRow
+            title={gt`Cloud storage`}
+            subtitle={gt`Choose a synced folder on the host`}
+            isFirst
+            icon={
+              <SymbolView
+                name="cloud"
+                size={20}
+                tintColorClassName="accent-icon-muted"
+                type="monochrome"
+              />
+            }
+            onPress={() => setCloudOpen(!cloudOpen)}
+          />
+          {cloudOpen ? (
+            clouds.error ? (
+              <ErrorBanner message={clouds.error} />
+            ) : clouds.isPending ? (
+              <Text className="p-4 text-foreground-muted">{gt`Loading folders...`}</Text>
+            ) : (
+              cloudFolderOptions(clouds.data?.cloudFolders ?? []).map(({ provider, url, path }) => (
+                <ListRow
+                  key={path || provider}
+                  title={provider}
+                  subtitle={
+                    path ||
+                    (clouds.data?.installedCloudApps?.includes(provider)
+                      ? gt`Installed` + " · "
+                      : "") + gt`Set up on host`
+                  }
+                  isFirst={false}
+                  icon={
+                    <SymbolView
+                      name={path ? "folder" : "arrow.up.right"}
+                      size={18}
+                      tintColorClassName="accent-icon-muted"
+                      type="monochrome"
+                    />
+                  }
+                  onPress={() => {
+                    if (!path) {
+                      void Linking.openURL(url);
+                      return;
+                    }
+                    props.setPathInput(path);
+                    setCloudOpen(false);
+                  }}
+                />
+              ))
+            )
+          ) : null}
+        </ListSection>
+      ) : null}
       <SectionTitle>{gt`Browse folders`}</SectionTitle>
       {!canReadFiles && !fileAccess.isPending ? (
         <ErrorBanner
@@ -1510,6 +1576,7 @@ export type WorkspaceFolderTarget = ScopedThreadRef & {
 };
 
 export function AddProjectLocalFolderScreen(props: {
+  readonly initialFolder?: string;
   readonly environmentId?: string | string[];
   readonly workspace?: WorkspaceFolderTarget;
 }) {
@@ -1525,7 +1592,12 @@ export function AddProjectLocalFolderScreen(props: {
     reportFailure: false,
   });
   const { isBrowseNavigating, navigateToBrowsePath, pathInput, setPathInput, resolveHomePath } =
-    useBrowsePathInput(environment);
+    useBrowsePathInput(
+      environment,
+      "",
+      "",
+      environment?.environmentId === props.environmentId ? props.initialFolder : undefined,
+    );
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const gt = useGT();

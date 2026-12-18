@@ -1,5 +1,6 @@
 import {
   AuthFilesystemReadScope,
+  type CloudFolder,
   type FilesystemBrowseEntry,
   WS_METHODS,
   sessionGrantsScope,
@@ -22,6 +23,7 @@ import type { EnvironmentRegistry } from "../connection/registry.ts";
 import {
   canNavigateUp,
   collapsePosixRoot,
+  ensureBrowseDirectoryPath,
   getBrowseDirectoryPath,
   getBrowseLeafPathSegment,
   getBrowseParentPath,
@@ -33,6 +35,27 @@ import {
   createEnvironmentRpcCommand,
   createEnvironmentRpcQueryAtomFamily,
 } from "./runtime.ts";
+
+const cloudDownloads = {
+  "Google Drive": "https://www.google.com/drive/download/",
+  OneDrive: "https://www.microsoft.com/microsoft-365/onedrive/download",
+  Dropbox: "https://www.dropbox.com/install",
+  "iCloud Drive": "https://support.apple.com/103232",
+} satisfies Record<CloudFolder["provider"], string>;
+
+export function cloudFolderOptions(folders: readonly CloudFolder[]) {
+  return (Object.keys(cloudDownloads) as CloudFolder["provider"][]).flatMap((provider) => {
+    const url = cloudDownloads[provider];
+    const matches = folders.filter((folder) => folder.provider === provider);
+    return matches.length
+      ? matches.map(({ path }) => ({
+          provider,
+          url,
+          path: ensureBrowseDirectoryPath(path),
+        }))
+      : [{ provider, url, path: "" }];
+  });
+}
 
 const BROWSE_IDLE_TTL_MS = 5_000;
 

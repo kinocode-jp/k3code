@@ -1,6 +1,8 @@
 // oxlint-disable effecttsgo/node-builtin-import -- listing needs Dirents from readdir and Promise-based stat/realpath inside async scans
 import * as NodeFSP from "node:fs/promises";
 
+import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import { windowsPowerShellPath } from "@t3tools/shared/windowsSystem";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
@@ -12,6 +14,7 @@ import * as RcMap from "effect/RcMap";
 import * as Schema from "effect/Schema";
 
 import type {
+  CloudFolder,
   FilesystemBrowseInput,
   FilesystemBrowseResult,
   ProjectEntry,
@@ -133,6 +136,124 @@ const IGNORE_CHECK_CHUNK_SIZE = 1000;
 /** Children classified at once when listing a folder; each symlink costs a realpath and a stat. */
 const SYMLINK_RESOLVE_BATCH_SIZE = 64;
 
+async function discoverCloudFolders(
+  home: string,
+  platform: string,
+  env: NodeJS.ProcessEnv,
+  drives: string[],
+  path: Path.Path,
+) {
+  const installed = new Set<CloudFolder["provider"]>();
+  const checkApp = async (
+    provider: CloudFolder["provider"],
+    location: string,
+    directory = false,
+  ) => {
+    const stat = await NodeFSP.lstat(location).catch(() => null);
+    if (directory ? stat?.isDirectory() : stat?.isFile()) installed.add(provider);
+  };
+  if (platform === "win32") {
+    const roots = new Set([env.ProgramFiles, env["ProgramFiles(x86)"], env.LOCALAPPDATA]);
+    for (const base of roots) {
+      if (!base || !path.isAbsolute(base) || isNetworkPath(base)) continue;
+      await Promise.all([
+        checkApp("OneDrive", path.join(base, "Microsoft OneDrive", "OneDrive.exe")),
+        checkApp("Dropbox", path.join(base, "Dropbox", "Client", "Dropbox.exe")),
+        checkApp(
+          "iCloud Drive",
+          path.join(base, "Common Files", "Apple", "Internet Services", "iCloudDrive.exe"),
+        ),
+      ]);
+      if (base === env.LOCALAPPDATA) {
+        await checkApp(
+          "iCloud Drive",
+          path.join(base, "Packages", "AppleInc.iCloud_nzyj5cx40ttqa"),
+          true,
+        );
+      } else {
+        const drive = path.join(base, "Google", "Drive File Stream");
+        const versions = await NodeFSP.readdir(drive).catch(() => []);
+        for (const version of versions.filter((name) => /^[0-9.]+$/.test(name))) {
+          await checkApp("Google Drive", path.join(drive, version, "GoogleDriveFS.exe"));
+        }
+      }
+    }
+  } else if (platform === "darwin") {
+    installed.add("iCloud Drive");
+    for (const base of ["/Applications", path.join(home, "Applications")]) {
+      for (const app of ["Google Drive", "OneDrive", "Dropbox"] as const) {
+        await checkApp(app, path.join(base, app + ".app"), true);
+      }
+    }
+  }
+  const candidates = new Map<string, CloudFolder>();
+  const add = (provider: CloudFolder["provider"], value?: string) => {
+    if (!value || !path.isAbsolute(value) || isNetworkPath(value)) return;
+    const absolute = path.normalize(value);
+    if (path.dirname(absolute) === absolute) return;
+    candidates.set(platform === "win32" ? absolute.toLowerCase() : absolute, {
+      provider,
+      path: absolute,
+    });
+  };
+  for (const key of ["OneDrive", "OneDriveConsumer", "OneDriveCommercial"])
+    add("OneDrive", env[key]);
+  const locations = [home];
+  if (platform === "darwin") {
+    locations.push(path.join(home, "Library", "CloudStorage"));
+    add("iCloud Drive", path.join(home, "Library", "Mobile Documents", "com~apple~CloudDocs"));
+  }
+  for (const location of locations) {
+    const names = await NodeFSP.readdir(location).catch(() => []);
+    for (const name of names) {
+      const value = path.join(location, name);
+      if (/^OneDrive(?:\s*-\s*.+)?$/i.test(name)) add("OneDrive", value);
+      if (/^Dropbox(?: \(.+\)|-.+)?$/i.test(name)) add("Dropbox", value);
+      if (/^Google ?Drive(?:-.+| \(.+\))?$/i.test(name)) add("Google Drive", value);
+      if (/^iCloud ?Drive$/i.test(name)) add("iCloud Drive", value);
+    }
+  }
+  const configs = platform === "win32" ? [env.APPDATA, env.LOCALAPPDATA] : [home];
+  for (const base of configs) {
+    if (!base || !path.isAbsolute(base) || isNetworkPath(base)) continue;
+    const config = path.join(base, platform === "win32" ? "Dropbox" : ".dropbox", "info.json");
+    try {
+      const stat = await NodeFSP.lstat(config);
+      if (!stat.isFile() || stat.size > 65536) continue;
+      const info: unknown = JSON.parse(await NodeFSP.readFile(config, "utf8"));
+      if (info && typeof info === "object") {
+        for (const account of Object.values(info) as unknown[]) {
+          if (
+            account &&
+            typeof account === "object" &&
+            "path" in account &&
+            typeof account.path === "string"
+          )
+            add("Dropbox", account.path);
+        }
+      }
+    } catch {
+      // Dropbox may be absent or updating its account settings.
+    }
+  }
+  if (platform === "win32") {
+    for (const drive of drives) {
+      for (const folder of ["My Drive", "マイドライブ", "我的云端硬盘", "我的雲端硬碟"]) {
+        add("Google Drive", path.join(drive + ":\\", folder));
+      }
+    }
+  }
+  const results = await Promise.all(
+    [...candidates.values()].map(async (candidate) =>
+      (await NodeFSP.lstat(candidate.path).catch(() => null))?.isDirectory() ? candidate : null,
+    ),
+  );
+  return {
+    cloudFolders: results.filter((item) => item !== null),
+    installedCloudApps: [...installed].sort(),
+  };
+}
+
 const resolveBrowseTarget = Effect.fn("WorkspaceEntries.resolveBrowseTarget")(function* (
   input: FilesystemBrowseInput,
   path: Path.Path,
@@ -170,6 +291,7 @@ const MAX_PENDING_SYMLINK_TARGET_STATS = 2;
 /** @public */
 export const make = Effect.gen(function* () {
   const path = yield* Path.Path;
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const workspacePaths = yield* WorkspacePaths.WorkspacePaths;
   const workspaceSearchIndexes = yield* WorkspaceSearchIndex.WorkspaceSearchIndexMap;
   let pendingSymlinkTargetStats = 0;
@@ -253,6 +375,39 @@ export const make = Effect.gen(function* () {
 
   const browse: WorkspaceEntries["Service"]["browse"] = Effect.fn("WorkspaceEntries.browse")(
     function* (input) {
+      if (input.cloudFoldersOnly) {
+        const home = yield* HostProcess.HomeDirectory;
+        const platform = yield* HostProcess.Platform;
+        const env = yield* HostProcess.Environment;
+        // Avoid touching mapped network drives or waking disconnected shares.
+        const drives =
+          platform === "win32"
+            ? yield* spawner
+                .string(
+                  ChildProcess.make(
+                    windowsPowerShellPath(env),
+                    [
+                      "-NoProfile",
+                      "-NonInteractive",
+                      "-Command",
+                      "[System.IO.DriveInfo]::GetDrives() | Where-Object { $_.DriveType -eq 'Fixed' } | ForEach-Object { $_.Name.Substring(0,1) }",
+                    ],
+                    { stdin: "ignore", stderr: "ignore" },
+                  ),
+                )
+                .pipe(
+                  Effect.timeout("8 seconds"),
+                  Effect.orElseSucceed(() => ""),
+                  Effect.map((output) =>
+                    output.split(/\s+/).filter((letter) => /^[A-Z]$/i.test(letter)),
+                  ),
+                )
+            : [];
+        const cloud = yield* Effect.promise(() =>
+          discoverCloudFolders(home, platform, env, drives, path),
+        );
+        return { parentPath: home, entries: [], ...cloud };
+      }
       const resolvedInputPath = yield* resolveBrowseTarget(input, path);
       const endsWithSeparator = /[\\/]$/.test(input.partialPath) || input.partialPath === "~";
       const parentPath = endsWithSeparator ? resolvedInputPath : path.dirname(resolvedInputPath);

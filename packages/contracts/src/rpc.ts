@@ -569,6 +569,18 @@ import {
   BotError,
   BotListInput,
   BotListResult,
+  BotSkillDeleteInput,
+  BotSkillDeleteResult,
+  BotIconUploadInput,
+  BotIconUploadResult,
+  BotSkillListInput,
+  BotSkillListResult,
+  BotSkillPromoteInput,
+  BotSkillPromoteResult,
+  BotSkillReadInput,
+  BotSkillReadResult,
+  BotSkillSaveInput,
+  BotSkillSaveResult,
   BotUpsertInput,
   BotUpsertResult,
 } from "./bot.ts";
@@ -807,6 +819,12 @@ export const WS_METHODS = {
   botsDelete: "bots.delete",
   botsReadFile: "bots.readFile",
   botsWriteFile: "bots.writeFile",
+  botsListSkills: "bots.listSkills",
+  botsReadSkill: "bots.readSkill",
+  botsSaveSkill: "bots.saveSkill",
+  botsDeleteSkill: "bots.deleteSkill",
+  botsPromoteSkill: "bots.promoteSkill",
+  botsUploadIcon: "bots.uploadIcon",
 
   scheduledTasksSubscribe: "scheduledTasks.subscribe",
   scheduledTasksUpsert: "scheduledTasks.upsert",
@@ -2914,6 +2932,42 @@ const WsBotsWriteFileRpc = Rpc.make(WS_METHODS.botsWriteFile, {
   error: Schema.Union([BotError, EnvironmentAuthorizationError]),
 });
 
+const WsBotsListSkillsRpc = Rpc.make(WS_METHODS.botsListSkills, {
+  payload: BotSkillListInput,
+  success: BotSkillListResult,
+  error: Schema.Union([BotError, EnvironmentAuthorizationError]),
+});
+
+const WsBotsReadSkillRpc = Rpc.make(WS_METHODS.botsReadSkill, {
+  payload: BotSkillReadInput,
+  success: BotSkillReadResult,
+  error: Schema.Union([BotError, EnvironmentAuthorizationError]),
+});
+
+const WsBotsSaveSkillRpc = Rpc.make(WS_METHODS.botsSaveSkill, {
+  payload: BotSkillSaveInput,
+  success: BotSkillSaveResult,
+  error: Schema.Union([BotError, EnvironmentAuthorizationError]),
+});
+
+const WsBotsDeleteSkillRpc = Rpc.make(WS_METHODS.botsDeleteSkill, {
+  payload: BotSkillDeleteInput,
+  success: BotSkillDeleteResult,
+  error: Schema.Union([BotError, EnvironmentAuthorizationError]),
+});
+
+const WsBotsPromoteSkillRpc = Rpc.make(WS_METHODS.botsPromoteSkill, {
+  payload: BotSkillPromoteInput,
+  success: BotSkillPromoteResult,
+  error: Schema.Union([BotError, EnvironmentAuthorizationError]),
+});
+
+const WsBotsUploadIconRpc = Rpc.make(WS_METHODS.botsUploadIcon, {
+  payload: BotIconUploadInput,
+  success: BotIconUploadResult,
+  error: Schema.Union([BotError, EnvironmentAuthorizationError]),
+});
+
 const WsBotsDeleteRpc = Rpc.make(WS_METHODS.botsDelete, {
   payload: BotDeleteInput,
   success: BotDeleteResult,
@@ -3183,6 +3237,12 @@ export const WsRpcGroup = RpcGroup.make(
   WsBotsDeleteRpc,
   WsBotsReadFileRpc,
   WsBotsWriteFileRpc,
+  WsBotsListSkillsRpc,
+  WsBotsReadSkillRpc,
+  WsBotsSaveSkillRpc,
+  WsBotsDeleteSkillRpc,
+  WsBotsPromoteSkillRpc,
+  WsBotsUploadIconRpc,
   WsScheduledTasksSubscribeRpc,
   WsScheduledTasksUpsertRpc,
   WsScheduledTasksSetEnabledRpc,

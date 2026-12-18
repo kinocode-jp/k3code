@@ -1,4 +1,5 @@
 import { SharedHostSections, isSharedTopic } from "./SharedHostSections";
+import { CloudStorageSettings } from "./CloudStorageSettings";
 import { GoogleSettings } from "./GoogleSettings";
 import { topics, readTopic, type SettingsTopic, type TopicScreenProps } from "./settings-topics";
 import { environmentPresentations } from "../../state/presentation";
@@ -556,7 +557,11 @@ function ServerSettingsDetail(props: {
   return (
     <SettingsScreen
       title={topic ? m(topics[topic].title) : m(PAGE_TITLES[props.page])}
-      menus={topic && (isSharedTopic(topic) || topic === "google") ? [] : [environmentMenu]}
+      menus={
+        topic && (isSharedTopic(topic) || topic === "google" || topic === "cloudStorage")
+          ? []
+          : [environmentMenu]
+      }
     >
       <ScrollView
         contentInsetAdjustmentBehavior="automatic"
@@ -565,7 +570,7 @@ function ServerSettingsDetail(props: {
         contentContainerClassName="gap-6 px-5 pt-4"
         contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 18) + 18 }}
       >
-        {!projectSelected && topic !== "google" ? (
+        {!projectSelected && topic !== "google" && topic !== "cloudStorage" ? (
           <Text className="px-2 text-sm text-foreground-muted">
             {gt`Shared settings apply to all writable hosts. Changes to offline hosts are sent on reconnect.`}
             {availableTargets.length > selectedTargets.length
@@ -582,7 +587,9 @@ function ServerSettingsDetail(props: {
               : null}
           </Text>
         ) : null}
-        {topic === "google" ? (
+        {topic === "cloudStorage" ? (
+          <CloudStorageSettings targets={availableTargets} />
+        ) : topic === "google" ? (
           <GoogleSettings targets={availableTargets} />
         ) : !hasConnectedSelection || reference === null ? (
           <Text className="px-2 text-base text-foreground-muted">
