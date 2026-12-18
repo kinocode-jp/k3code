@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - 手元だけで待ち受け、応答を流したまま返すために node:http を使う。
+// oxlint-disable effecttsgo/node-builtin-import -- 手元だけで待ち受け、応答を流したまま返すために node:http を使う。
 import * as NodeHttp from "node:http";
 import * as NodeHttps from "node:https";
 import * as NodeStream from "node:stream";

@@ -183,12 +183,10 @@ function ProjectUsage({
     const { action, service } = confirm;
     setConfirm(null);
     setChanging(true);
-    try {
-      const reply = await mutation.request({ action, project, service: service.name });
-      if (reply) await enabled.request({ action: "services", project });
-    } finally {
-      setChanging(false);
-    }
+    await mutation
+      .request({ action, project, service: service.name })
+      .then((reply) => (reply ? enabled.request({ action: "services", project }) : undefined))
+      .finally(() => setChanging(false));
   }
   return (
     <>

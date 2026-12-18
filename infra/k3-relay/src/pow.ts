@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off -- the relay computes HMAC and SHA-256 natively.
 import * as NodeCrypto from "node:crypto";
 
 import { base64url, decodeBase64url, u64be } from "./bytes.ts";

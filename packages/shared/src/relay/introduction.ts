@@ -307,7 +307,11 @@ export const createIntroductionClaim = Effect.fn("relay.createIntroductionClaim"
     const { alg, publicKey } = input.signer;
     const keyProof = yield* input.signer
       .sign(introductionKeyProofMessage(input.transcriptHash, alg, publicKey))
-      .pipe(Effect.mapError(() => new PairingError({ detail: "The device key could not sign." })));
+      .pipe(
+        Effect.mapError(
+          (cause) => new PairingError({ cause, detail: "The device key could not sign." }),
+        ),
+      );
     return {
       type: "introduction-claim",
       alg,
@@ -762,7 +766,11 @@ export const signIntroductionApproval = Effect.fn("relay.signIntroductionApprova
         expiresAt: claim.expiresAt,
       }),
     )
-    .pipe(Effect.mapError(() => new PairingError({ detail: "The device key could not sign." })));
+    .pipe(
+      Effect.mapError(
+        (cause) => new PairingError({ cause, detail: "The device key could not sign." }),
+      ),
+    );
   return {
     introductionId: claim.introductionId,
     deviceId: claim.device.deviceId,

@@ -25,7 +25,7 @@ export interface FetchEventSourceOptions {
 }
 
 const scheduleWithTimer = (run: () => void, ms: number) => {
-  // @effect-diagnostics-next-line globalTimers:off -- a DOM-shaped class outside any Effect runtime.
+  // oxlint-disable-next-line effecttsgo/global-timers -- DOM の EventSource と同じく Effect ランタイムの外で再接続を予約する。
   const timer = setTimeout(run, ms);
   return () => clearTimeout(timer);
 };

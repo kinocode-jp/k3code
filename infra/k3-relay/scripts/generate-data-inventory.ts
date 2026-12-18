@@ -87,6 +87,23 @@ const TABLE_NOTES: Readonly<Record<string, TableNote>> = {
       "提供元の識別子（Kinocode / Google / Apple の `sub`、GitHub の数値の ID）の HMAC と、それが指すアカウント。HMAC の鍵は、DB とバックアップの外（環境変数 `ACCOUNT_ID_HMAC_KEY`）にあります。メールアドレスでのひも付けはしません。",
     retention: "アカウントの削除まで。",
   },
+  account_devices: {
+    purpose:
+      "同じアカウントで再接続する端末を識別するため、アカウントごとの端末の別名と、該当する場合はデスクトップのホスト ID とインストールの別名を保持します。",
+    retention:
+      "セッションの有効期間と更新可能期間を合わせた期限まで。失効した端末の再利用を防ぐ記録も期限後の清掃で削除します。アカウント削除時にも削除します。",
+  },
+  account_candidates: {
+    purpose: "ホストが承認した端末と照合するため、ペアリング候補を一時的に記録します。",
+    retention:
+      "候補は 10 分間有効。承認時、端末の失効・削除時、ホストの登録解除時、または期限後の清掃で削除します。",
+  },
+  account_pairings: {
+    purpose:
+      "承認済みの接続を同期するため、アカウント内の端末の別名とホストごとの端末 ID を対応付けます。",
+    retention:
+      "端末の登録削除、ホストの登録解除、またはアカウント削除まで。再登録時は対応を新しい別名に引き継ぎます。",
+  },
   account_hosts: {
     purpose:
       "アカウントに登録されたホストの一覧（「同じ人のホストのつながり」）。ホスト名は持ちません。端末がこの一覧を受け取っても、ホストの承認なしには、ホストに入れません。",
@@ -140,6 +157,21 @@ const COLUMN_NOTES: Readonly<Record<string, string>> = {
     "`HMAC-SHA256(ACCOUNT_ID_HMAC_KEY, 提供元 ‖ 識別子)`。識別子そのものは保存しない",
   "identities.owner_id": "アカウント ID",
   "identities.created_day": "最初にサインインした日（日数）",
+  "account_devices.owner_id": "アカウント ID",
+  "account_devices.alias": "アカウントと端末 ID から HMAC で作った別名",
+  "account_devices.desktop_host": "端末自身がホストの場合のホスト ID",
+  "account_devices.installation": "インストール鍵の識別子から作ったアカウントごとの別名",
+  "account_devices.valid_until": "端末登録の期限（Unix 時刻、ミリ秒）",
+  "account_devices.retired": "失効済みなら 1",
+  "account_candidates.owner_id": "アカウント ID",
+  "account_candidates.alias": "接続を申請した端末の別名",
+  "account_candidates.host_id": "接続先のホスト ID",
+  "account_candidates.device_id": "ホストが承認する端末 ID",
+  "account_candidates.expires_at": "候補の期限（Unix 時刻、ミリ秒）",
+  "account_pairings.owner_id": "アカウント ID",
+  "account_pairings.alias": "登録端末の別名",
+  "account_pairings.host_id": "接続先のホスト ID",
+  "account_pairings.device_id": "ホストが承認した端末 ID",
   "account_hosts.owner_id": "アカウント ID",
   "account_hosts.host_id": "ホストの ID（公開鍵のハッシュ）",
   "account_hosts.added_day": "一覧に加えた日（日数）",

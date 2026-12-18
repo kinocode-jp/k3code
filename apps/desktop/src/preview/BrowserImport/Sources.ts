@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - T3 Code のパーティション名は、scope の sha256 から同期的に作る。
+// oxlint-disable effecttsgo/node-builtin-import -- T3 Code のパーティション名は、scope の sha256 から同期的に作る。
 import * as NodeCrypto from "node:crypto";
 import type { BrowserImportSourceId, BrowserImportSourceProfile } from "@t3tools/contracts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";

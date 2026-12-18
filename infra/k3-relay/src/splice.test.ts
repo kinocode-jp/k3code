@@ -247,7 +247,7 @@ describe("session setup", () => {
       const base = `/v1/host/data/${String(opened.sessionId)}`;
 
       expect(await tryOpen(relay.wsUrl(`${base}?t=${"A".repeat(22)}`))).toEqual({ status: 401 });
-      expect(await tryOpen(relay.wsUrl(`${base}`))).toEqual({ status: 401 });
+      expect(await tryOpen(relay.wsUrl(base))).toEqual({ status: 401 });
       expect(await tryOpen(relay.wsUrl(`${base}?t=short`))).toEqual({ status: 401 });
       expect(
         await tryOpen(relay.wsUrl(`/v1/host/data/${"0".repeat(32)}?t=${String(opened.token)}`)),

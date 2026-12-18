@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalTimers:off - Manages optional local Rust NDJSON sidecar worker processes.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-timers -- Manages optional local Rust NDJSON sidecar worker processes.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";

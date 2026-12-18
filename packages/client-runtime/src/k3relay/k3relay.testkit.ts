@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalDate:off globalDateInEffect:off globalFetch:off globalJsonInEffect:off - drives a real Node relay and its wall clock.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-date, effecttsgo/global-date-in-effect, effecttsgo/global-fetch, effecttsgo/global-json-in-effect -- drives a real Node relay and its wall clock.
 import * as NodeCrypto from "node:crypto";
 import * as NodeURL from "node:url";
 

@@ -1,4 +1,3 @@
-// oxlint-disable-next-line effecttsgo/node-builtin-import -- k3-relay tests run on plain Node without @effect/platform
 import * as NodeHttp from "node:http";
 
 import { describe, expect, it } from "vite-plus/test";

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalFetchInEffect:off - 手元の偽のサービスを node:http で立て、素の要求を送る。
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-fetch-in-effect -- 手元の偽のサービスを node:http で立て、素の要求を送る。
 import * as NodeHttp from "node:http";
 
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";

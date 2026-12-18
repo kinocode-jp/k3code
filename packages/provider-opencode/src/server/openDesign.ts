@@ -207,7 +207,7 @@ function formatOpenDesignPlanLabel(tier: string | undefined, balanceUsd: number 
 
 /** API レスポンス形式の揺れを吸収するため候補フィールドを優先順で辿る。 */
 function extractOpenDesignWorkspaceId(
-  data: Schema.Schema.Type<typeof WorkspaceCurrentResponse>,
+  data: typeof WorkspaceCurrentResponse.Type,
 ): string | undefined {
   return (
     trimNonEmpty(data.workspaceId) ??
@@ -220,7 +220,7 @@ function extractOpenDesignWorkspaceId(
 
 /** `billing/preflight` レスポンスを T3 Code の使用量上限構造へ変換する。 */
 export function parseOpenDesignPreflight(
-  data: Schema.Schema.Type<typeof PreflightResponse>,
+  data: typeof PreflightResponse.Type,
   expectedWorkspaceId: string,
   options: {
     readonly checkedAt: string;
@@ -338,11 +338,12 @@ export const makeOpenDesignCredentialStore = Effect.fn("makeOpenDesignCredential
   ) {
     const encoded = yield* encodeOpenDesignCredentials(value).pipe(
       Effect.mapError(
-        () =>
+        (cause) =>
           new ProviderSetupError({
             instanceId,
             operation: "credentials",
             detail: "OpenDesign returned an unsupported credential format.",
+            cause,
           }),
       ),
     );

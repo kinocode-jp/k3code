@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off -- the relay talks HTTP/2 to APNs and signs its JWTs natively.
 import * as NodeCrypto from "node:crypto";
 import * as NodeHttp2 from "node:http2";
 

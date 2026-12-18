@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off -- loads the real host and relay at run time.
 import * as NodeURL from "node:url";
 
 import { assert, describe, expect, it } from "@effect/vitest";

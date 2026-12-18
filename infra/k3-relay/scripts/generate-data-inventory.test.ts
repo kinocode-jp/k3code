@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off -- reads the committed docs/DATA.md.
 import * as NodeFS from "node:fs";
 
 import { describe, expect, it } from "vite-plus/test";
@@ -29,6 +28,9 @@ describe("data inventory", () => {
       "accounts",
       "identities",
       "account_hosts",
+      "account_devices",
+      "account_candidates",
+      "account_pairings",
       "push_targets",
       "host_requests",
     ]);

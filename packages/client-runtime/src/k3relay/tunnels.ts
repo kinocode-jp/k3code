@@ -164,9 +164,7 @@ export const make = Effect.gen(function* () {
             Effect.provideService(Socket.WebSocketConstructor, webSocketConstructor),
             Effect.provide(layerE2eeCrypto),
           ),
-        ).pipe(
-          Effect.onExit((exit) => (Exit.isSuccess(exit) ? Effect.void : Scope.close(scope, exit))),
-        );
+        ).pipe(Effect.onError((cause) => Scope.close(scope, Exit.failCause(cause))));
         if (fresh && (closeEpochs.get(connectionId) ?? 0) !== epochAtStart) {
           yield* Scope.close(scope, Exit.void);
           return yield* new K3RelayAdmissionError({

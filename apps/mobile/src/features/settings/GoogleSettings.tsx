@@ -89,22 +89,18 @@ function AntigravityAccounts({ target }: { readonly target: SettingsTarget }) {
     !isManagedSettingPath(serverConfig.managedPolicy, `providerInstances.${defaultAccount}`);
   async function enable() {
     setPending(true);
-    try {
-      const result = await mutate({
-        environmentId,
-        input: {
-          patch: {},
-          providerInstanceMutation: {
-            operation: current ? "upsert" : "create",
-            instanceId: defaultAccount,
-            instance: { ...current, driver: antigravity, enabled: true },
-          },
+    const result = await mutate({
+      environmentId,
+      input: {
+        patch: {},
+        providerInstanceMutation: {
+          operation: current ? "upsert" : "create",
+          instanceId: defaultAccount,
+          instance: { ...current, driver: antigravity, enabled: true },
         },
-      });
-      if (result._tag === "Success") open();
-    } finally {
-      setPending(false);
-    }
+      },
+    }).finally(() => setPending(false));
+    if (result._tag === "Success") open();
   }
   if (!accounts.length && !canEnable) return null;
   return (
@@ -255,11 +251,9 @@ function GoogleHost({ target }: { readonly target: SettingsTarget }) {
   };
   const execute = async (fn: () => Promise<unknown>) => {
     setBusy(true);
-    try {
-      await fn();
-    } finally {
-      setBusy(false);
-    }
+    await Promise.resolve()
+      .then(fn)
+      .finally(() => setBusy(false));
   };
   const initial = useRef(false);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Refresh on opening a linked host, once permissions arrive.

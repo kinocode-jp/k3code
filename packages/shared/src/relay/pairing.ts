@@ -57,6 +57,7 @@ const utf8 = (value: string): Uint8Array => new TextEncoder().encode(value);
 
 export class PairingError extends Schema.TaggedError<PairingError>()("PairingError", {
   detail: Schema.String,
+  cause: Schema.optionalKey(Schema.Defect()),
 }) {
   override get message(): string {
     return this.detail;
@@ -578,7 +579,11 @@ export const createPairingClaim = Effect.fn("relay.createPairingClaim")(function
   const { alg, publicKey } = input.signer;
   const keyProof = yield* input.signer
     .sign(keyProofMessage(input.transcriptHash, alg, publicKey))
-    .pipe(Effect.mapError(() => new PairingError({ detail: "The device key could not sign." })));
+    .pipe(
+      Effect.mapError(
+        (cause) => new PairingError({ cause, detail: "The device key could not sign." }),
+      ),
+    );
   const proof = pairingProof({
     secret: offer.secret,
     transcriptHash: input.transcriptHash,

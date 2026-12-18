@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off -- the relay is a plain Node server.
 import * as NodeCrypto from "node:crypto";
 
 import { base32, lengthPrefixed } from "./bytes.ts";

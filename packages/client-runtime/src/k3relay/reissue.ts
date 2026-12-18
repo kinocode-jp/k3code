@@ -28,6 +28,7 @@ export class K3RelayReissueError extends Schema.TaggedError<K3RelayReissueError>
   {
     reason: Schema.Literals(["refused", "unreachable", "malformed", "dpop-unavailable"]),
     status: Schema.optionalKey(Schema.Number),
+    cause: Schema.optionalKey(Schema.Defect()),
   },
 ) {}
 
@@ -70,7 +71,9 @@ export const reissueK3RelaySession = Effect.fn("K3Relay.reissueSession")(functio
       method: "POST",
       url: environmentEndpointUrl(K3_RELAY_PROVISIONAL_ORIGIN, "/oauth/token"),
     })
-    .pipe(Effect.mapError(() => new K3RelayReissueError({ reason: "dpop-unavailable" })));
+    .pipe(
+      Effect.mapError((cause) => new K3RelayReissueError({ cause, reason: "dpop-unavailable" })),
+    );
   const access = yield* exchangeRemoteDpopAccessToken({
     httpBaseUrl: K3_RELAY_PROVISIONAL_ORIGIN,
     credential: bootstrap.value.bootstrapToken,
@@ -79,7 +82,7 @@ export const reissueK3RelaySession = Effect.fn("K3Relay.reissueSession")(functio
   }).pipe(
     Effect.provide(FetchHttpClient.layer),
     Effect.provideService(FetchHttpClient.Fetch, transport.fetch as typeof fetch),
-    Effect.mapError(() => new K3RelayReissueError({ reason: "refused" })),
+    Effect.mapError((cause) => new K3RelayReissueError({ cause, reason: "refused" })),
   );
   return new DpopConnectionCredential({
     accessToken: access.access_token,

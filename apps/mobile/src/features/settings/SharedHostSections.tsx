@@ -186,11 +186,14 @@ export function SharedHostSections({
         label: string,
       ) => {
         const current = first[key];
-        const same = targets.every(
-          (t) =>
-            t.settings[key]?.model === current?.model &&
-            t.settings[key]?.instanceId === current?.instanceId,
-        );
+        const currentModel = current?.model;
+        const currentInstance = current?.instanceId;
+        const same = targets.every((t) => {
+          const selection = t.settings[key];
+          const model = selection?.model;
+          const instance = selection?.instanceId;
+          return model === currentModel && instance === currentInstance;
+        });
         return (
           <SettingsSection title={label}>
             <SettingsRow
@@ -220,8 +223,8 @@ export function SharedHostSections({
                     label={item.label}
                     selected={
                       same &&
-                      current?.instanceId === item.selection.instanceId &&
-                      current?.model === item.selection.model
+                      currentInstance === item.selection.instanceId &&
+                      currentModel === item.selection.model
                     }
                     onPress={() => {
                       write({ [key]: item.selection });
@@ -386,10 +389,10 @@ export function SharedHostSections({
                   ["worktreeUnchanged", gt`Unchanged worktrees`],
                 ] as const
               ).map(([key, label]) => {
-                const states = targets.map(
-                  (t) =>
-                    t.settings.worktreeCleanup?.mode === "custom" &&
-                    t.settings.worktreeCleanup.rules[key],
+                const states = targets.map((t) =>
+                  t.settings.worktreeCleanup?.mode === "custom"
+                    ? t.settings.worktreeCleanup.rules[key]
+                    : false,
                 );
                 return (
                   <SettingsSwitchRow

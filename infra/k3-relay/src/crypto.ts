@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off -- the relay verifies Ed25519 and P-256 signatures natively.
 import * as NodeCrypto from "node:crypto";
 
 import { base32, decodeBase64url, lengthPrefixed } from "./bytes.ts";

@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off -- a fake OAuth / OIDC provider for tests, in plain Node.
 import * as NodeCrypto from "node:crypto";
 import * as NodeHttp from "node:http";
 
