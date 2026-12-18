@@ -27,6 +27,23 @@ OpenDesign、Mistral、キノコードなどの API サービスは、**設定 �
 から、サービスを選んでキーを貼るだけで使えます。モデル選択欄の下からも開けます。一覧にない OpenAI
 互換のサービスは、接続先の URL を入力して追加します。OpenCode 2 が必要です。
 
+**OpenDesign のプロジェクトで作業する場合**は、K3 Code サーバーが動く PC に OpenDesign を導入し、
+OpenDesign 側でエージェントを設定します。Windows では PATH 上の `od.cmd` を自動登録します。
+一覧にないときは **設定 → プロバイダー → プロバイダーを追加 → OpenDesign CLI** を選び、
+必要に応じて実行ファイルのパスとエージェント ID を指定します。macOS や Linux では
+システムの `od` と区別するため、OpenDesign の実行ファイルをフルパスで指定してください。
+
+通常モードのフルアクセスでテキストを送ると、スレッドごとに OpenDesign にプロジェクトが作られます。
+同じスレッドの続きは同じ会話に届きます。生成ファイルは OpenDesign 側に保存されます。
+K3 Code で開いているフォルダーへの自動コピーはありません。
+
+**OpenDesign Cloud のサブスクを使う場合**は、[Cloud Console で API キーを発行](https://open-design.ai/help/cloud-api/)し、
+「OpenDesign」を選んで登録します。通常の API 利用はデスクトップ版とクレジットと利用枠を共有します。
+ACP の設定は不要です。
+
+**Command Code** は [Provider API](https://commandcode.ai/docs/provider) のキーで契約プランのモデルを使えます。
+CLI 自体を動かす場合は [ACP 接続](https://commandcode.ai/docs/acp) を使います。
+
 - モデルは裏で OpenCode が動かします。手元の OpenCode の設定ファイルは書き換えません。
 - キーは K3 Code のサーバーに保存し、表示した接続先にだけ送ります。接続先は登録後に変わりません。
   OpenCode や、エージェントが実行するコマンドには渡しません。

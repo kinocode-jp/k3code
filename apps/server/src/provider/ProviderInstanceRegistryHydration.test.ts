@@ -8,6 +8,11 @@ import {
   type ServerSettings,
 } from "@t3tools/contracts";
 import { it as effectIt } from "@effect/vitest";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
+import { registerInstalledProviders } from "./installedProviders.ts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
@@ -22,6 +27,67 @@ import { ProviderInstanceRegistryMutator } from "./ProviderInstanceRegistryMutat
 
 const projectId = ProjectId.make("project-a");
 const instanceId = ProviderInstanceId.make("codex_work");
+
+effectIt.effect("インストール済みのCLIだけを登録し、無効化・削除・別名登録を維持する", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const dir = yield* fs.makeTempDirectoryScoped();
+    const settings = yield* ServerSettingsService;
+    const windows = (yield* HostProcess.Platform) === "win32";
+    for (const name of ["qwen", "opencode", "agy", "gemini", "command-code", "od"]) {
+      const file = path.join(dir, windows ? name + ".cmd" : name);
+      yield* fs.writeFileString(file, "");
+      yield* fs.chmod(file, 0o755);
+    }
+    const scan = registerInstalledProviders(dir).pipe(
+      Effect.provideService(HostProcess.Environment, { PATH: dir }),
+    );
+    yield* scan;
+    const all = (yield* settings.getSettings).providerInstances;
+    expect(Object.keys(all).sort()).toEqual([
+      "antigravity",
+      "local-command-code",
+      "local-qwen-code",
+      "opencode",
+      ...(windows ? ["opendesign"] : []),
+      "work",
+    ]);
+    expect(all[ProviderInstanceId.make("local-command-code")]?.config).toMatchObject({
+      source: "local",
+      commandArgs: ["acp"],
+    });
+    expect(all[ProviderInstanceId.make("antigravity")]?.enabled).toBe(false);
+    expect(all[ProviderInstanceId.make("opencode")]?.enabled).toBe(true);
+    const qwen = ProviderInstanceId.make("local-qwen-code");
+    expect(all[qwen]?.config).toMatchObject({
+      source: "local",
+      commandArgs: ["--acp", "--experimental-skills"],
+    });
+    yield* settings.updateProviderInstance({ operation: "remove", instanceId: qwen });
+    yield* scan;
+    expect((yield* settings.getSettings).providerInstances[qwen]).toBeUndefined();
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(
+      Layer.merge(
+        NodeServices.layer,
+        ServerSettingsService.layerTest({
+          providerInstances: {
+            [ProviderInstanceId.make("antigravity")]: {
+              driver: ProviderDriverKind.make("antigravity"),
+              enabled: false,
+            },
+            [ProviderInstanceId.make("work")]: {
+              driver: ProviderDriverKind.make("acpRegistry"),
+              config: { agentId: "gemini" },
+            },
+          },
+        }),
+      ),
+    ),
+  ),
+);
 
 function settingsWith(overrides: Partial<ServerSettings>): ServerSettings {
   return { ...DEFAULT_SERVER_SETTINGS, ...overrides };

@@ -33,7 +33,7 @@ const FEATURED: ReadonlyArray<ApiService> = [
       pollUrl: "https://kinocode.jp/api/ai-runner/k3-auth/poll",
     },
   },
-  { id: "commandcode", name: "CommandCode", baseUrl: "https://api.commandcode.ai/provider/v1" },
+  { id: "commandcode", name: "Command Code", baseUrl: "https://api.commandcode.ai/provider/v1" },
   { id: "openrouter", name: "OpenRouter", baseUrl: "https://openrouter.ai/api/v1" },
   { id: "opencode", name: "OpenCode Zen", baseUrl: "https://opencode.ai/inference/openai/v1" },
   {

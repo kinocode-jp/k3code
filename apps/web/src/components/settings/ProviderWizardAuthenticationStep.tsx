@@ -15,11 +15,13 @@ export function ProviderWizardAuthenticationStep({
   environmentId,
   environmentLabel,
   instanceId,
+  installIfMissing,
   onFinish,
 }: {
   readonly environmentId: EnvironmentId;
   readonly environmentLabel: string;
   readonly instanceId: ProviderInstanceId;
+  readonly installIfMissing: boolean;
   readonly onFinish: () => void;
 }) {
   const gt = useGT();
@@ -46,6 +48,7 @@ export function ProviderWizardAuthenticationStep({
           {provider?.setup?.canInstall ? (
             // Installs the provider's CLI first when it is missing, then signs in.
             <ProviderSetupSection
+              installIfMissing={installIfMissing}
               environmentId={environmentId}
               environmentLabel={environmentLabel}
               instanceId={instanceId}

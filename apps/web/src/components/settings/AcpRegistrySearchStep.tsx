@@ -137,6 +137,8 @@ interface AcpRegistrySearchStepProps {
   readonly providerInstances: Readonly<Record<string, ProviderInstanceConfig>>;
   readonly onPrepared: (agent: AcpRegistrySearchAgent) => void;
   readonly onManualConfiguration: () => void;
+  readonly busy: boolean;
+  readonly onCandidate: (name: string) => void;
   readonly onLocalConfiguration?: () => void;
 }
 
@@ -146,6 +148,8 @@ export function AcpRegistrySearchStep({
   providerInstances,
   onPrepared,
   onManualConfiguration,
+  busy,
+  onCandidate,
   onLocalConfiguration,
 }: AcpRegistrySearchStepProps) {
   const gt = useGT();
@@ -162,7 +166,17 @@ export function AcpRegistrySearchStep({
   };
 
   const results =
-    search.data?.agents.filter((agent) => !FIRST_CLASS_REGISTRY_AGENT_IDS.has(agent.id)) ?? null;
+    search.data?.agents.filter(
+      (agent) => agent.id === "cursor" || !FIRST_CLASS_REGISTRY_AGENT_IDS.has(agent.id),
+    ) ?? null;
+  const candidates = ["Command Code", "OpenKode"].filter(
+    (name) =>
+      name
+        .toLowerCase()
+        .replaceAll(" ", "")
+        .includes(query.trim().toLowerCase().replaceAll(" ", "")) &&
+      !results?.some((agent) => agent.name.toLowerCase() === name.toLowerCase()),
+  );
   const isInitialSearch = search.isPending && results === null;
   const isRefreshing = search.isPending && results !== null;
   const resultCount = results?.length ?? 0;
@@ -182,7 +196,7 @@ export function AcpRegistrySearchStep({
           <InputGroupInput
             aria-label={gt`Search ACP Registry`}
             maxLength={ACP_REGISTRY_SEARCH_QUERY_MAX_LENGTH}
-            disabled={preparingId !== null}
+            disabled={busy || preparingId !== null}
             enterKeyHint="search"
             onChange={(event) => registry.type(event.currentTarget.value)}
             onKeyDown={(event) => {
@@ -203,7 +217,7 @@ export function AcpRegistrySearchStep({
           />
         </InputGroup>
         <Button
-          disabled={preparingId !== null}
+          disabled={busy || preparingId !== null}
           onClick={onManualConfiguration}
           size="sm"
           type="button"
@@ -213,7 +227,7 @@ export function AcpRegistrySearchStep({
         </Button>
         {onLocalConfiguration ? (
           <Button
-            disabled={preparingId !== null}
+            disabled={busy || preparingId !== null}
             onClick={onLocalConfiguration}
             size="sm"
             type="button"
@@ -254,14 +268,16 @@ export function AcpRegistrySearchStep({
 
       {results ? (
         results.length === 0 ? (
-          <div className="flex min-h-28 flex-col items-center justify-center rounded-2xl border border-dashed px-4 text-center">
-            <p className="text-sm font-medium">
-              <T>No compatible agents found</T>
-            </p>
-            <p className="mt-1 text-xs text-muted-foreground">
-              <T>Try a broader search.</T>
-            </p>
-          </div>
+          candidates.length > 0 ? null : (
+            <div className="flex min-h-28 flex-col items-center justify-center rounded-2xl border border-dashed px-4 text-center">
+              <p className="text-sm font-medium">
+                <T>No compatible agents found</T>
+              </p>
+              <p className="mt-1 text-xs text-muted-foreground">
+                <T>Try a broader search.</T>
+              </p>
+            </div>
+          )
         ) : (
           <ScrollArea scrollFade className="max-h-64">
             <div className="pr-2.5">
@@ -269,7 +285,7 @@ export function AcpRegistrySearchStep({
                 <AcpRegistryAgentRow
                   agent={agent}
                   alreadyAdded={isConfiguredAcpRegistryAgent(providerInstances, agent.id)}
-                  canAdd={canManageProviders && preparingId === null}
+                  canAdd={canManageProviders && !busy && preparingId === null}
                   isPreparing={preparingId === agent.id}
                   key={agent.id}
                   onAdd={handlePrepare}
@@ -279,6 +295,33 @@ export function AcpRegistrySearchStep({
           </ScrollArea>
         )
       ) : null}
+      {candidates.length > 0 && (
+        <div className="grid gap-2 border-t border-border/60 pt-3">
+          <div className="text-xs font-medium text-muted-foreground">
+            <T>Manual setup</T>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {candidates.map((name) => (
+              <Button
+                key={name}
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={busy || preparingId !== null || !canManageProviders}
+                onClick={() => onCandidate(name)}
+              >
+                <span
+                  aria-hidden
+                  className="grid size-5 place-items-center rounded bg-primary/10 text-2xs font-semibold text-primary"
+                >
+                  {name.replace(/[^A-Z]/g, "")}
+                </span>
+                {name}
+              </Button>
+            ))}
+          </div>
+        </div>
+      )}
     </section>
   );
 }

@@ -27,6 +27,26 @@ clients read declared capabilities, never provider names.
 
 ## Choose the integration shape
 
+### OpenDesign と Command Code の接続方式
+
+- [OpenDesign Cloud](https://open-design.ai/help/cloud-api/) は外部ツール向けにモデル API を提供する。
+  通常の API 利用はデスクトップ版のサブスクリプションとクレジット・利用枠を共有する。
+  K3 Code では [API サービス](../user/providers-opencode.md) の `opendesign` を使う。
+  [公式 CLI の od](https://github.com/nexu-io/open-design/blob/main/apps/daemon/src/cli.ts) では
+  `od run start` でプロジェクトに指示を送り、`od run watch` で NDJSON のイベントを取得し、
+  `od run cancel` で中止できる。これは OpenDesign のプロジェクトを操作する経路で、
+  Cloud API のモデル利用とは用途が異なる。専用ドライバー `opendesign` は
+  プロジェクトと会話の ID を組にして保存する。Unix 系の `od` は標準のダンプコマンドと
+  衝突するため、自動登録は Windows の `od.cmd` に限定し、セッション開始時に CLI を識別する。
+  OpenDesign 内で ACP エージェントを起動できることと、OpenDesign 自体が外部から
+  ACP で起動できることは別。後者は未確認。API 利用に ACP は不要。
+- 対象製品は [Command Code](https://commandcode.ai/)（旧記載の OpenCommand は誤り）。
+  [Provider API](https://commandcode.ai/docs/provider) の `commandcode` と
+  [CLI の ACP モード](https://commandcode.ai/docs/acp)（`command-code acp`）を区別する。
+  API キーでモデルを使う場合は前者、エージェント自体を起動する場合は後者を使う。
+
+### Integration rules
+
 The generic ACP integration excludes per-agent branches, private vendor RPC or HTTP calls, and
 readers for a vendor CLI's credentials or history. A dedicated driver requires a maintainer's
 explicit decision to own that integration. Existing exceptions establish no precedent.

@@ -110,7 +110,11 @@ import { ProviderFallbackSettings } from "./ProviderFallbackSettings";
 import { useSecretSources } from "./SecretSourceInput";
 import { TextGeneratorsSettings } from "./TextGeneratorsSettings";
 import { UsageProviderSettings } from "./UsageProviderSettings";
-import { ProviderSetupSection, readAntigravityAuthMethod } from "./ProviderSetupSection";
+import {
+  configuredBinaryPath,
+  ProviderSetupSection,
+  readAntigravityAuthMethod,
+} from "./ProviderSetupSection";
 import { ProviderAuthenticationSection } from "./ProviderAuthenticationSection";
 import { CodexSetupSection, CodexManagedRuntimeFields } from "./CodexSetupSection";
 import { readCodexSetupMode } from "./CodexSetupSection.logic";
@@ -183,11 +187,6 @@ const PROVIDER_SETTINGS = providerClients.definitions.map((definition) => ({
   provider: definition.driverKind,
   hasDefaultInstance: definition.hasDefaultInstance !== false,
 }));
-
-function configuredBinaryPath(config: unknown): string {
-  if (config === null || typeof config !== "object" || !("binaryPath" in config)) return "";
-  return typeof config.binaryPath === "string" ? config.binaryPath.trim() : "";
-}
 
 // Subscribe only in the label so checkedAt updates and manual refreshes do not rerender the panel.
 function ProviderLastChecked({ environmentId }: { environmentId: EnvironmentId }) {
@@ -1305,6 +1304,7 @@ export function EnvironmentProviderSettings({
 
       {isAddInstanceDialogOpen && !readOnly ? (
         <AddProviderInstanceDialog
+          canAddApiService={canAddApiService}
           open
           environmentId={environmentId}
           environmentLabel={environmentLabel}

@@ -56,7 +56,7 @@ export function isConfiguredAcpRegistryAgent(
   instances: Readonly<Record<string, { readonly driver: string; readonly config?: unknown }>>,
   agentId: string,
 ): boolean {
-  return Object.values(instances).some((instance) => {
+  return Object.entries(instances).some(([id, instance]) => {
     if (
       instance.driver !== "acpRegistry" ||
       !instance.config ||
@@ -65,7 +65,7 @@ export function isConfiguredAcpRegistryAgent(
       return false;
     }
     const config = instance.config as Record<string, unknown>;
-    return config.source !== "local" && config.agentId === agentId;
+    return config.source === "local" ? id === "local-" + agentId : config.agentId === agentId;
   });
 }
 

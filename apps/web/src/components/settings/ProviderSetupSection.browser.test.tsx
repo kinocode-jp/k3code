@@ -111,6 +111,7 @@ function authState(patch: Partial<ProviderAuthState> = {}): ProviderAuthState {
 
 interface SectionOptions {
   readOnly?: boolean;
+  installIfMissing?: boolean;
   provider?: ServerProvider;
   enabled?: boolean;
   binaryPath?: string;
@@ -119,6 +120,7 @@ interface SectionOptions {
 function section(options: SectionOptions = {}) {
   return (
     <ProviderSetupSection
+      installIfMissing={options.installIfMissing ?? false}
       environmentId={environmentId}
       environmentLabel="Remote Google device"
       instanceId={instanceId}
@@ -208,4 +210,24 @@ describe("Antigravity setup", () => {
     );
     expect(screen.occurrences("Signed in.")).toBe(1);
   });
+});
+
+it("クイック追加時は未導入のCLIだけ一度インストールする", async () => {
+  resetSetup();
+  setup.auth = null;
+  await using screen = await renderSetup({
+    provider: { ...provider, installed: false },
+    installIfMissing: true,
+  });
+  expect(setup.startInstall).toHaveBeenCalledWith({ environmentId, input: { instanceId } });
+  await screen.rerender(
+    section({ provider: { ...provider, installed: false }, installIfMissing: true }),
+  );
+  expect(setup.startInstall).toHaveBeenCalledTimes(1);
+});
+it("導入済みのCLIは再インストールしない", async () => {
+  resetSetup();
+  setup.auth = null;
+  await using _screen = await renderSetup({ installIfMissing: true });
+  expect(setup.startInstall).not.toHaveBeenCalled();
 });

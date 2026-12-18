@@ -100,6 +100,7 @@ function deferred<T>() {
 
 const dialog = () => (
   <AddProviderInstanceDialog
+    canAddApiService
     open
     environmentId={remoteEnvironmentId}
     environmentLabel="Remote device"
@@ -135,6 +136,17 @@ function setup() {
 }
 
 describe("AddProviderInstanceDialog environment routing", () => {
+  it.each([
+    ["OpenDesign", "https://amr-link.open-design.ai/v1"],
+    ["Command Code", "https://api.commandcode.ai/provider/v1"],
+  ])("%s から API キー設定を直接開く", async (name, url) => {
+    setup();
+    await using screen = await render(dialog());
+    await screen.getByRole("button", { name, exact: true }).click();
+    expect(input("#api-service-url").value).toBe(url);
+    expect(input("#api-service-key").value).toBe("");
+    expect(settingsHooks.mutate).not.toHaveBeenCalled();
+  });
   it("creates a separate Gemini App instance without changing the default Pi instance", async () => {
     setup();
     settingsHooks.read.mockReturnValue({
@@ -188,16 +200,34 @@ describe("AddProviderInstanceDialog environment routing", () => {
     });
   });
 
+  it("一覧からワンクリックで組み込みプロバイダを作成する", async () => {
+    setup();
+    await using screen = await render(dialog());
+    await screen.getByRole("button", { name: "Add Pi", exact: true }).click();
+    expect(settingsHooks.mutate).toHaveBeenCalledWith({
+      operation: "create",
+      instanceId: "pi",
+      instance: { driver: "pi", enabled: true, displayName: "Pi" },
+    });
+    expect(signInStep()?.textContent).toContain("remote-device/pi");
+  });
+  it("OpenDesign CLI を専用ドライバーで追加する", async () => {
+    setup();
+    await using screen = await render(dialog());
+    await screen.getByRole("button", { name: "Add OpenDesign CLI", exact: true }).click();
+    expect(settingsHooks.mutate).toHaveBeenCalledWith({
+      operation: "create",
+      instanceId: "opendesign",
+      instance: { driver: "opendesign", enabled: true, displayName: "OpenDesign CLI" },
+    });
+  });
   it("awaits an atomic create before closing and retains prepared ACP metadata", async () => {
     setup();
     const mutation = deferred<{ readonly _tag: "Success"; readonly value: unknown }>();
     settingsHooks.mutate.mockReturnValueOnce(mutation.promise);
     await using _screen = await render(dialog());
-    await click("Show more");
     await click("Use Kilo Code");
 
-    expect(document.body.textContent).toContain("v4.2.0 · binary");
-    await click("Continue to sign-in");
     expect(settingsHooks.mutate).toHaveBeenCalledWith({
       operation: "create",
       instanceId: "acpRegistry_kilo_code",
@@ -225,7 +255,6 @@ describe("AddProviderInstanceDialog environment routing", () => {
   it("creates a local command in the selected environment without a sign-in step", async () => {
     setup();
     await using _screen = await render(dialog());
-    await click("Show more");
     await click("Use local command");
     await click("Next");
     expect(document.body.textContent).toContain("Executable is required.");

@@ -14,7 +14,7 @@ import {
   type ServerProvider,
 } from "@t3tools/contracts";
 import { T, useGT, useMessages } from "gt-react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Trash2Icon } from "lucide-react";
 
 import { ensureLocalApi } from "../../localApi";
@@ -39,6 +39,7 @@ interface ProviderSetupSectionProps {
   // The name the user sees, such as "Antigravity" or "Claude Code".
   readonly displayName: string;
   // Antigravity can also download a runtime T3 Code manages, next to a CLI on PATH.
+  readonly installIfMissing?: boolean;
   readonly managedRuntime?: boolean;
 }
 
@@ -97,13 +98,19 @@ export function ProviderSetupSection(props: ProviderSetupSectionProps) {
           enabled={props.enabled}
           name={name}
           managedRuntime={props.managedRuntime ?? false}
+          installIfMissing={props.installIfMissing ?? false}
         />
       )}
     </section>
   );
 }
 
-function ProviderSetupActions({
+export function configuredBinaryPath(config: unknown): string {
+  if (config === null || typeof config !== "object" || !("binaryPath" in config)) return "";
+  return typeof config.binaryPath === "string" ? config.binaryPath.trim() : "";
+}
+
+export function ProviderSetupActions({
   environmentId,
   environmentLabel,
   instanceId,
@@ -111,6 +118,7 @@ function ProviderSetupActions({
   enabled,
   binaryPath,
   name,
+  installIfMissing,
   managedRuntime,
 }: Pick<
   ProviderSetupSectionProps,
@@ -119,6 +127,7 @@ function ProviderSetupActions({
   readonly provider: ServerProvider;
   readonly authMethod: AntigravityAuthMethod;
   readonly name: string;
+  readonly installIfMissing?: boolean;
   readonly managedRuntime: boolean;
 }) {
   const gt = useGT();
@@ -202,6 +211,43 @@ function ProviderSetupActions({
     return true;
   }
 
+  const requestedInstall = useRef(false);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- 追加操作後、サーバーが新しいインスタンスの導入状態を返した時点で一度だけ開始する。
+  useEffect(() => {
+    if (
+      !installIfMissing ||
+      requestedInstall.current ||
+      !enabled ||
+      !provider.setup?.canInstall ||
+      usesCustomBinary ||
+      !installation ||
+      installQuery.isPending ||
+      queryError
+    )
+      return;
+    requestedInstall.current = true;
+    if (!installed && !installActive && !authActive) {
+      void startInstall({ environmentId, input: { instanceId } }).then((result) => {
+        if (result._tag === "Failure" && !isAtomCommandInterrupted(result))
+          setError(gt`Provider setup failed. Try again.`);
+      });
+    }
+  }, [
+    installIfMissing,
+    enabled,
+    provider.setup?.canInstall,
+    usesCustomBinary,
+    installation,
+    installQuery.isPending,
+    queryError,
+    installed,
+    installActive,
+    authActive,
+    gt,
+    startInstall,
+    environmentId,
+    instanceId,
+  ]);
   async function removeRuntime() {
     const confirmed = await ensureLocalApi().dialogs.confirm(
       gt`Remove the downloaded Antigravity runtime from ${{ environment: environmentLabel }}? Google sign-in and thread history are kept.`,
