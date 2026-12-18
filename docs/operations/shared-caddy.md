@@ -20,26 +20,26 @@
 
 ### 持ち主の一覧（2026-12-10 時点、台帳から読み取り）
 
-| owner | ホスト | 正本・書き換え方 | 担当リポジトリ |
-|---|---|---|---|
-| platform | `kinocode.jp`・`www.kinocode.jp`・`api.kinocode.jp` | kinocode のテンプレート | kinocode |
-| platform | `world.kinocode.jp` | kinocode のテンプレート（`# BEGIN kinoworld managed`） | kinoworld |
-| platform | `school.kinocode.jp` | kinocode のテンプレート（`# BEGIN kinoschool managed`） | kinoschool |
-| platform | `classroom.kinocode.jp` | kinocode のテンプレート（`# BEGIN ai-classroom managed`） | kinocode |
-| platform | `portfolio.kinocode.jp` | kinocode のテンプレート（`# BEGIN kinofolio managed`） | kinofolio |
-| platform | `relay.kinocode.jp` | kinocode のテンプレート（`# BEGIN codex-mobile-relay managed`） | codex-mobile-relay |
-| platform | `majiben.kinocode.jp` | kinocode のテンプレート（`# BEGIN majiben managed`） | majiben |
-| platform | `michikusa.kinocode.jp` | kinocode のテンプレート（`# BEGIN michikusa managed`） | michikusa |
-| kinoroom | `room.kinocode.jp`・`livekit.kinocode.jp` | `kinocode-caddy apply --owner kinoroom` | kinoroom |
-| kinoco-hacker | `hacker.kinocode.jp`・`sandbox.hacker.kinocode.jp` | `kinocode-caddy apply --owner kinoco-hacker` | kinoco-hacker |
-| ipa | `ipa.kinocode.jp`・`api.ipa.kinocode.jp` | `kinocode-caddy apply --owner ipa` | ipa |
-| ipa-exams | `ai`・`data`・`python`・`cloud`・`biz`・`it` の `.kinocode.jp` | `kinocode-caddy apply --owner ipa-exams` | ipa |
-| ai-runner | `ai-runner.kinocode.jp` | `kinocode-caddy apply --owner ai-runner` | kinocode-ai-runner |
-| kinofolio | `portfolio-services.kinocode.jp` | `kinocode-caddy apply --owner kinofolio` | kinofolio |
-| 46okunen | `46okunen.kinocode.jp` | `kinocode-caddy apply --owner 46okunen` | 46okunen-kiseki |
-| dsh-relay | `dsh-relay.kinocode.jp` | `kinocode-caddy apply --owner dsh-relay` | dsh-mobile-relay |
-| joho1 | `api.joho1.kinocode.jp` | `kinocode-caddy apply --owner joho1` | joho1-kouryaku |
-| controller | 全体の設定（global） | 通常の apply では変えられない（レビュー付きの移行だけ） | kinocode |
+| owner         | ホスト                                                         | 正本・書き換え方                                                | 担当リポジトリ     |
+| ------------- | -------------------------------------------------------------- | --------------------------------------------------------------- | ------------------ |
+| platform      | `kinocode.jp`・`www.kinocode.jp`・`api.kinocode.jp`            | kinocode のテンプレート                                         | kinocode           |
+| platform      | `world.kinocode.jp`                                            | kinocode のテンプレート（`# BEGIN kinoworld managed`）          | kinoworld          |
+| platform      | `school.kinocode.jp`                                           | kinocode のテンプレート（`# BEGIN kinoschool managed`）         | kinoschool         |
+| platform      | `classroom.kinocode.jp`                                        | kinocode のテンプレート（`# BEGIN ai-classroom managed`）       | kinocode           |
+| platform      | `portfolio.kinocode.jp`                                        | kinocode のテンプレート（`# BEGIN kinofolio managed`）          | kinofolio          |
+| platform      | `relay.kinocode.jp`                                            | kinocode のテンプレート（`# BEGIN codex-mobile-relay managed`） | codex-mobile-relay |
+| platform      | `majiben.kinocode.jp`                                          | kinocode のテンプレート（`# BEGIN majiben managed`）            | majiben            |
+| platform      | `michikusa.kinocode.jp`                                        | kinocode のテンプレート（`# BEGIN michikusa managed`）          | michikusa          |
+| kinoroom      | `room.kinocode.jp`・`livekit.kinocode.jp`                      | `kinocode-caddy apply --owner kinoroom`                         | kinoroom           |
+| kinoco-hacker | `hacker.kinocode.jp`・`sandbox.hacker.kinocode.jp`             | `kinocode-caddy apply --owner kinoco-hacker`                    | kinoco-hacker      |
+| ipa           | `ipa.kinocode.jp`・`api.ipa.kinocode.jp`                       | `kinocode-caddy apply --owner ipa`                              | ipa                |
+| ipa-exams     | `ai`・`data`・`python`・`cloud`・`biz`・`it` の `.kinocode.jp` | `kinocode-caddy apply --owner ipa-exams`                        | ipa                |
+| ai-runner     | `ai-runner.kinocode.jp`                                        | `kinocode-caddy apply --owner ai-runner`                        | kinocode-ai-runner |
+| kinofolio     | `portfolio-services.kinocode.jp`                               | `kinocode-caddy apply --owner kinofolio`                        | kinofolio          |
+| 46okunen      | `46okunen.kinocode.jp`                                         | `kinocode-caddy apply --owner 46okunen`                         | 46okunen-kiseki    |
+| dsh-relay     | `dsh-relay.kinocode.jp`                                        | `kinocode-caddy apply --owner dsh-relay`                        | dsh-mobile-relay   |
+| joho1         | `api.joho1.kinocode.jp`                                        | `kinocode-caddy apply --owner joho1`                            | joho1-kouryaku     |
+| controller    | 全体の設定（global）                                           | 通常の apply では変えられない（レビュー付きの移行だけ）         | kinocode           |
 
 最新の持ち主は、VM で次のコマンドを実行すれば確かめられる（block の名前と持ち主だけを出す。中身は出さない）。
 
@@ -107,15 +107,15 @@ ssh kinoco-prod "curl -sS -o /dev/null -w '%{http_code} %{size_download}\n' http
 
 ### 過去の事例（同じ形の事故が何度も起きている）
 
-| 日付 | 何が起きたか | 原因 |
-|---|---|---|
-| 2026-07-07 | `michikusa.kinocode.jp` の HTTPS が `tlsv1 alert internal error` | テンプレートの再生成で michikusa の block が消えた |
-| 2026-09-25 | `api.kinocode.jp` の会員向け AI Runner の道（`/v1/*`）が消えた | VM へ手で足していたものを、テンプレートで再生成 |
-| 2026-10-01 | みちくさが停止 | 別サービスのデプロイの `docker image prune -af` がイメージを消した（Caddy ではないが、共有 VM の同じ型の事故） |
-| 2026-10-05 | `portfolio-services.kinocode.jp` が消え、502・TLS 失敗 | API-first デプロイの全体の再生成 |
-| 2026-10-14 | kinocode のデプロイが 3 回続けて最後の反映で停止 | VM から booking-king.net の block を手で消し、テンプレートに残っていた |
-| 2026-10-18 | kinocode のデプロイが停止 | `dsh-relay.kinocode.jp` を VM へ手で足した（台帳にない） |
-| 2026-11-22 | kinocode のデプロイが停止 | `api.joho1.kinocode.jp` を VM へ手で足した |
+| 日付              | 何が起きたか                                                                      | 原因                                                                                                                                                                       |
+| ----------------- | --------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-07-07        | `michikusa.kinocode.jp` の HTTPS が `tlsv1 alert internal error`                  | テンプレートの再生成で michikusa の block が消えた                                                                                                                         |
+| 2026-09-25        | `api.kinocode.jp` の会員向け AI Runner の道（`/v1/*`）が消えた                    | VM へ手で足していたものを、テンプレートで再生成                                                                                                                            |
+| 2026-10-01        | みちくさが停止                                                                    | 別サービスのデプロイの `docker image prune -af` がイメージを消した（Caddy ではないが、共有 VM の同じ型の事故）                                                             |
+| 2026-10-05        | `portfolio-services.kinocode.jp` が消え、502・TLS 失敗                            | API-first デプロイの全体の再生成                                                                                                                                           |
+| 2026-10-14        | kinocode のデプロイが 3 回続けて最後の反映で停止                                  | VM から booking-king.net の block を手で消し、テンプレートに残っていた                                                                                                     |
+| 2026-10-18        | kinocode のデプロイが停止                                                         | `dsh-relay.kinocode.jp` を VM へ手で足した（台帳にない）                                                                                                                   |
+| 2026-11-22        | kinocode のデプロイが停止                                                         | `api.joho1.kinocode.jp` を VM へ手で足した                                                                                                                                 |
 | 2026-12-03〜12-10 | みちくさの補助金ページ 29・道具 6・問い合わせが、中身のない SPA の殻（noindex）に | 12-03 に VM へ手で `/hojo*`・`/tools*` を足したが、テンプレートに入れず、次のデプロイで消えた。12-10 にテンプレートを直し（kinocode #918・#919）、platform の apply で復旧 |
 
 ### 作業の前に読むもの
