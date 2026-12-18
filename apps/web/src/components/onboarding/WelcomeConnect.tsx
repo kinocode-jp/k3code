@@ -61,6 +61,7 @@ export function WelcomeConnect({ environmentId }: { readonly environmentId: Envi
       ) : null}
       {state.enabled ? (
         <K3RelayAccountSettings
+          devices={state.devices}
           hostId={state.hostId}
           connectedDevices={state.connectedDevices}
           environmentId={environmentId}

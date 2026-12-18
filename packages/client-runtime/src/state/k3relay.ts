@@ -165,6 +165,7 @@ export function createK3RelayAccountCommands<R, E>(
         readonly relayUrl: string;
         readonly provider: AccountProvider;
         readonly redirect: string;
+        readonly desktop?: boolean;
       }) =>
         K3RelayAccountOnboarding.pipe(Effect.flatMap((accounts) => accounts.startSignIn(input))),
     }),

@@ -24443,5 +24443,13 @@
   "8a7fde7c3ead39fc": "Review guide ready",
   "6d7f7e9d1c304fbf": "Review guide failed",
   "3c0251c48f1b09b1": "Open guide",
-  "f105ebba00bd4f07": "Could not start a review guide"
+  "f105ebba00bd4f07": "Could not start a review guide",
+  "7cd309579745d5c2": "Este computador está conectado, mas a sincronização com outros computadores ainda não está pronta. Se o problema persistir, entre novamente.",
+  "e126aafd91bdf894": "Computadores da conta",
+  "b33170f529f000d0": "Este computador",
+  "b700919b0b439148": "Online",
+  "7cc462f9055689b6": "Lista de dispositivos indisponível. Tentaremos novamente.",
+  "413550fe937d3d7c": "Pareados com este computador",
+  "639d9e87dfd58b90": "Outros dispositivos da conta",
+  "d1314eb2102b93e8": "Registrado"
 }

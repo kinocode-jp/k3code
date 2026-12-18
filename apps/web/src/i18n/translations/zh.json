@@ -24430,5 +24430,13 @@
   "8a7fde7c3ead39fc": "Review guide ready",
   "6d7f7e9d1c304fbf": "Review guide failed",
   "3c0251c48f1b09b1": "Open guide",
-  "f105ebba00bd4f07": "Could not start a review guide"
+  "f105ebba00bd4f07": "Could not start a review guide",
+  "7cd309579745d5c2": "此电脑已登录，但尚未开始与其他电脑同步。如果问题持续，请重新登录。",
+  "e126aafd91bdf894": "账号中的电脑",
+  "b33170f529f000d0": "本机",
+  "b700919b0b439148": "在线",
+  "7cc462f9055689b6": "无法获取设备列表，将自动重试。",
+  "413550fe937d3d7c": "已与本机配对",
+  "639d9e87dfd58b90": "账号中的其他设备",
+  "d1314eb2102b93e8": "已注册"
 }

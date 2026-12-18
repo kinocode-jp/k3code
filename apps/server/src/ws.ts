@@ -1983,6 +1983,11 @@ export const layerWsRpc = (
   Layer.effectContext(
     Effect.gen(function* () {
       const currentSessionId = currentSession.sessionId;
+      const localAccountAdmin =
+        currentSession.subject === "desktop-bootstrap" &&
+        currentSession.scopes.includes("access:write");
+      const accountView = (state: Parameters<typeof RelayAccount.accountForSession>[0]) =>
+        RelayAccount.accountForSession(state, localAccountAdmin);
       const sql = yield* SqlClient.SqlClient;
       const threadManagement = yield* ThreadManagementService.ThreadManagementService;
       const intakeContext = yield* Effect.context<
@@ -4737,11 +4742,18 @@ export const layerWsRpc = (
           relayConnector.renameDevice(input.deviceId, input.name),
         [WS_METHODS.k3RelaySetDevicePermissions]: (input) =>
           relayConnector.setDevicePermissions(input.deviceId, input.invite),
-        [WS_METHODS.k3RelayAccountSubscribe]: (_input) => relayAccount.changes,
+        [WS_METHODS.k3RelayAccountSubscribe]: (_input) =>
+          relayAccount.changes.pipe(Stream.map(accountView)),
         [WS_METHODS.k3RelayAccountSignIn]: (input) =>
-          relayAccount.signIn(input.provider, input.setupApi, input.allowAccountDevices),
+          relayAccount.signIn(
+            input.provider,
+            input.setupApi,
+            input.allowAccountDevices,
+            localAccountAdmin ? input.desktop : undefined,
+          ),
         [WS_METHODS.k3RelayAccountSignOut]: (_input) => relayAccount.signOut,
-        [WS_METHODS.k3RelayAccountSetApproval]: (input) => relayAccount.setApproval(input),
+        [WS_METHODS.k3RelayAccountSetApproval]: (input) =>
+          relayAccount.setApproval(input).pipe(Effect.map(accountView)),
         [WS_METHODS.k3RelayAccountGetKinocodeUsage]: (_input) => relayAccount.getKinocodeUsage,
         // The device is the session's, never the payload's: a device removes itself and no other.
         [WS_METHODS.k3RelayForgetThisDevice]: (_input) =>

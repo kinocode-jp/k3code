@@ -24442,5 +24442,13 @@
   "8a7fde7c3ead39fc": "Review guide ready",
   "6d7f7e9d1c304fbf": "Review guide failed",
   "3c0251c48f1b09b1": "Open guide",
-  "f105ebba00bd4f07": "Could not start a review guide"
+  "f105ebba00bd4f07": "Could not start a review guide",
+  "7cd309579745d5c2": "Du är inloggad på den här datorn, men synkroniseringen med andra datorer är inte redo än. Logga in igen om problemet kvarstår.",
+  "e126aafd91bdf894": "Datorer på kontot",
+  "b33170f529f000d0": "Den här datorn",
+  "b700919b0b439148": "Online",
+  "7cc462f9055689b6": "Enhetslistan är inte tillgänglig. Ett nytt försök görs automatiskt.",
+  "413550fe937d3d7c": "Parkopplade med den här datorn",
+  "639d9e87dfd58b90": "Andra enheter på kontot",
+  "d1314eb2102b93e8": "Registrerad"
 }

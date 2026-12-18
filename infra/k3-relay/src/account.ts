@@ -438,7 +438,12 @@ interface BoundKey {
   readonly id: string;
 }
 
+interface DesktopGrant {
+  readonly bound: BoundKey;
+  readonly challenge: string;
+}
 interface Flow {
+  readonly desktop?: DesktopGrant;
   readonly provider: AccountProviderKind;
   readonly verifier: string;
   readonly nonce: string;
@@ -451,6 +456,8 @@ interface Flow {
 }
 
 interface IssuedCode {
+  readonly desktop?: DesktopGrant;
+  readonly desktopHost?: string;
   readonly apiGrant?: string;
   readonly accountId: string;
   readonly appChallenge: string;
@@ -510,6 +517,51 @@ export class AccountService {
   readonly #starts: SlidingWindow;
   readonly #accountsByIp: SlidingWindow;
   readonly #requestNonces: ExpiringSet;
+  #alias(owner: string, id: string) {
+    return base32(
+      NodeCrypto.createHmac("sha256", this.#hmacKey)
+        .update(owner + ":" + id)
+        .digest(),
+    ).slice(0, 16);
+  }
+
+  forgetDevice(owner: string, id: string) {
+    this.#store.forgetDevice(owner, this.#alias(owner, id));
+  }
+
+  proposePairing(owner: string, id: string, hostId: string, deviceId: string) {
+    this.#store.proposePairing(
+      owner,
+      this.#alias(owner, id),
+      hostId,
+      deviceId,
+      this.#now() + 10 * 60_000,
+    );
+  }
+
+  verifyDirectoryHost(
+    path: "/v1/account/directory" | "/v1/account/directory/leave",
+    body: Record<string, unknown>,
+  ) {
+    const { hostId, values } = this.#verifyHostCall(path, body, ["ownerId"]);
+    const owner = values[0];
+    if (
+      !isId(owner) ||
+      !this.#store.accountHasHost(owner, hostId) ||
+      !this.#store.getHost(hostId)
+    ) {
+      throw new AccountHttpError(403, "forbidden");
+    }
+    return { hostId, owner };
+  }
+
+  hostDirectory(owner: string, hostId: string) {
+    return {
+      hostIds: this.#store.accountHostIds(owner),
+      devices: this.#store.directoryDevices(owner, hostId),
+    };
+  }
+
   readonly #hostHints = new Map<string, HostRequestHint>();
 
   constructor(options: AccountServiceOptions) {
@@ -577,7 +629,36 @@ export class AccountService {
   start(kind: AccountProviderKind, body: Record<string, unknown>, ipKey: string): string {
     const provider = this.#providers.get(kind);
     if (!provider) throw new AccountHttpError(404, "not-found");
-    if (!hasExactKeys(body, ["use", "alg", "key", "challenge", "redirect", "state"])) {
+    let desktop: DesktopGrant | undefined;
+    if (body.desktop !== undefined) {
+      const d = body.desktop;
+      if (
+        body.use !== "host" ||
+        !isRecord(d) ||
+        !hasExactKeys(d, ["alg", "key", "challenge"]) ||
+        !isDeviceAlg(d.alg) ||
+        typeof d.challenge !== "string" ||
+        !CHALLENGE_PATTERN.test(d.challenge)
+      )
+        throw new AccountHttpError(400, "bad-request");
+      const dk = decodeBase64url(d.key, keyLength(d.alg));
+      if (!dk) throw new AccountHttpError(400, "bad-request");
+      desktop = {
+        bound: { use: "device", alg: d.alg, key: dk, id: deviceIdOf(d.alg, dk) },
+        challenge: d.challenge,
+      };
+    }
+    if (
+      !hasExactKeys(body, [
+        "use",
+        "alg",
+        "key",
+        "challenge",
+        "redirect",
+        "state",
+        ...(desktop ? ["desktop"] : []),
+      ])
+    ) {
       throw new AccountHttpError(400, "bad-request");
     }
     const { use, alg, challenge, redirect, state } = body;
@@ -618,6 +699,7 @@ export class AccountService {
       provider: kind,
       verifier,
       nonce,
+      ...(desktop ? { desktop } : {}),
       appChallenge: challenge,
       appRedirect: redirect,
       appState: state,
@@ -702,6 +784,7 @@ export class AccountService {
       ...(exchange.apiGrant ? { apiGrant: exchange.apiGrant } : {}),
       appChallenge: flow.appChallenge,
       appRedirect: flow.appRedirect,
+      ...(flow.desktop ? { desktop: flow.desktop } : {}),
       bound: flow.bound,
       expiresAt: this.#now() + this.#config.accountCodeTtlMs,
     });
@@ -829,9 +912,20 @@ export class AccountService {
     token: string;
     expiresAt: number;
     use: AccountUse;
+    desktopCode?: string;
     apiGrant?: string;
   } {
-    if (!hasExactKeys(body, ["code", "verifier", "redirect", "ts", "sig"])) throw invalidGrant();
+    if (
+      !hasExactKeys(body, [
+        "code",
+        "verifier",
+        "redirect",
+        "ts",
+        "sig",
+        ...(body.install ? ["install"] : []),
+      ])
+    )
+      throw invalidGrant();
     const { code, verifier, redirect, ts } = body;
     if (typeof code !== "string" || code.length > 128) throw invalidGrant();
     const hash = sha256(code).toString("hex");
@@ -849,7 +943,56 @@ export class AccountService {
     if (!sig || !verifySignature(issued.bound.alg, issued.bound.key, message, sig)) {
       throw invalidGrant();
     }
+    let installation: string | undefined;
+    if (body.install) {
+      const proof = body.install;
+      if (
+        issued.bound.use !== "device" ||
+        issued.desktopHost ||
+        !isRecord(proof) ||
+        !hasExactKeys(proof, ["alg", "key", "sig"]) ||
+        !isDeviceAlg(proof.alg)
+      )
+        throw invalidGrant();
+      const key = decodeBase64url(proof.key, keyLength(proof.alg));
+      const signature = decodeBase64url(proof.sig, signatureLength);
+      if (
+        !key ||
+        !signature ||
+        !verifySignature(
+          proof.alg,
+          key,
+          lengthPrefixed(ACCOUNT_LABELS.code, "installation:" + code, String(ts)),
+          signature,
+        )
+      )
+        throw invalidGrant();
+      installation = this.#alias(issued.accountId, "installation:" + deviceIdOf(proof.alg, key));
+    }
     if (!this.#store.accountExists(issued.accountId)) throw invalidGrant();
+    if (issued.desktopHost && !this.#store.accountHasHost(issued.accountId, issued.desktopHost))
+      throw invalidGrant();
+    // Mint the second PKCE code only after proof of the loopback host's own key.
+    let desktopCode: string | undefined;
+    if (issued.desktop && issued.bound.use === "host") {
+      desktopCode = base64url(NodeCrypto.randomBytes(32));
+      this.#codes.set(sha256(desktopCode).toString("hex"), {
+        accountId: issued.accountId,
+        appRedirect: ACCOUNT_APP_REDIRECT,
+        appChallenge: issued.desktop.challenge,
+        bound: issued.desktop.bound,
+        desktopHost: issued.bound.id,
+        expiresAt: now + this.#config.accountCodeTtlMs,
+      });
+    }
+    if (issued.bound.use === "device")
+      this.#store.rememberDevice(
+        issued.accountId,
+        this.#alias(issued.accountId, issued.bound.id),
+        now + this.#config.accountTokenTtlMs + this.#config.accountRenewMaxAgeMs,
+        issued.desktopHost,
+        installation,
+      );
     const expiresAt = now + this.#config.accountTokenTtlMs;
     const token = this.tokens.sign({
       v: 1,
@@ -865,6 +1008,7 @@ export class AccountService {
       token,
       expiresAt,
       use: issued.bound.use,
+      ...(desktopCode ? { desktopCode } : {}),
       ...(issued.apiGrant ? { apiGrant: issued.apiGrant } : {}),
     };
   }
@@ -895,7 +1039,14 @@ export class AccountService {
     if (!key) throw unauthorized();
     const boundId = claims.use === "host" ? hostIdOf(key) : deviceIdOf(alg, key);
     if (boundId !== claims.kid) throw unauthorized();
-    if (!isTime(ts) || Math.abs(now - ts) > this.#config.statusMaxSkewMs) throw unauthorized();
+    // Offline logout is a terminal action for this one key. No other request can be deferred.
+    const deferredLeave = path === "/v1/account/device/leave" && claims.use === "device";
+    if (
+      !isTime(ts) ||
+      ts > now + this.#config.statusMaxSkewMs ||
+      (!deferredLeave && now - ts > this.#config.statusMaxSkewMs)
+    )
+      throw unauthorized();
     if (typeof nonce !== "string" || !NONCE_PATTERN.test(nonce)) throw unauthorized();
     const values = params.map((name) => body[name]);
     if (
@@ -920,16 +1071,29 @@ export class AccountService {
     }
     // A device renews even after a long time offline, its bound key's signature checked above.
     const expiredSince =
-      path === ACCOUNT_RENEW_PATH ? now - this.#config.accountRenewMaxAgeMs : now;
+      path === ACCOUNT_RENEW_PATH || path === "/v1/account/device/leave"
+        ? now - this.#config.accountRenewMaxAgeMs
+        : now;
     if (claims.exp <= expiredSince) throw sessionExpired();
     if (!this.#store.accountExists(claims.sub)) throw sessionExpired();
+    if (claims.use === "device") {
+      const expiry =
+        path === ACCOUNT_RENEW_PATH ? now + this.#config.accountTokenTtlMs : claims.exp;
+      if (
+        !this.#store.rememberDevice(
+          claims.sub,
+          this.#alias(claims.sub, boundId),
+          expiry + this.#config.accountRenewMaxAgeMs,
+        )
+      )
+        throw sessionExpired();
+    }
     return { accountId: claims.sub, use: claims.use, boundId, values };
   }
 
   /**
    * A fresh session while the device returns within `accountRenewMaxAgeMs`, like T3 Connect's.
-   * By design there is no lifetime cap and no per-device revocation: sign-out only drops the
-   * bound key, so a copied token and key renew until the account is deleted (docs/ACCOUNTS.md).
+   * A retired device key cannot renew, even if a request was already in flight at logout.
    */
   renew(caller: { readonly accountId: string; readonly boundId: string }): {
     token: string;

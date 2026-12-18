@@ -30,6 +30,8 @@ import { loadConfig } from "./config.ts";
 import { LABELS, deviceIdOf, signingInput } from "./crypto.ts";
 import {
   connectControl,
+  barrier,
+  grantFor,
   newEd25519,
   newHost,
   newP256,
@@ -857,6 +859,74 @@ describe("unattended host enrollment requests", () => {
       ...extra,
     });
   };
+
+  it("lists only the signed host's account and scopes device pairings to that host", () =>
+    withAccounts(async (relay, fake) => {
+      const { host } = await hostOnAccount(relay);
+      const { host: other } = await hostOnAccount(relay);
+      const device = await signIn(relay, "github", newEd25519());
+      const { sub: ownerId } = JSON.parse(
+        Buffer.from(device.token.split(".")[1]!, "base64url").toString(),
+      ) as { sub: string };
+      const list = (h: TestHost) =>
+        hostSigned(relay, h, "/v1/account/directory", { ownerId }, ["ownerId"]);
+      const key = newEd25519();
+      await hostTicket(relay, device, host.hostId, key);
+      expect((await list(host)).json?.devices).toEqual([
+        { alias: expect.any(String), deviceId: null },
+      ]);
+      const control = await connectControl(relay, host);
+      await control.peer.send(
+        JSON.stringify({
+          type: "grant-register",
+          grant: grantFor(host, key, relay.clock.now),
+          dk: base64url(key.pub),
+        }),
+      );
+      await barrier(control);
+      const revoked = newEd25519();
+      await hostTicket(relay, device, host.hostId, revoked);
+      relay.relay.store.upsertRevocation(
+        host.hostId,
+        deviceIdOf(revoked.alg, revoked.pub),
+        relay.clock.now,
+        "test",
+        relay.clock.now,
+      );
+      await control.peer.send(
+        JSON.stringify({
+          type: "grant-register",
+          grant: grantFor(host, revoked, relay.clock.now),
+          dk: base64url(revoked.pub),
+        }),
+      );
+      await barrier(control);
+      await hostTicket(relay, device, host.hostId, newEd25519());
+      fake.user = { ...fake.user, id: "99999" };
+      const { host: stranger } = await hostOnAccount(relay);
+      expect((await list(stranger)).status).toBe(403);
+      const result = await list(host);
+      expect(result.json?.hosts).toHaveLength(2);
+      expect(result.json?.devices).toEqual([
+        { alias: expect.any(String), deviceId: deviceIdOf(key.alg, key.pub) },
+      ]);
+      expect((await list(other)).json?.devices).toEqual([
+        { alias: expect.any(String), deviceId: null },
+      ]);
+      await accountCall(relay, device, "/v1/account/hosts/remove", { hostId: host.hostId });
+      expect((await list(host)).status).toBe(403);
+      const signedLeave = accountRequestBody(relay, device, "/v1/account/device/leave");
+      relay.clock.now += 61 * 60_000;
+      expect((await list(other)).json?.devices).toHaveLength(1);
+      expect((await relay.http("POST", "/v1/account/device/leave", signedLeave)).status).toBe(200);
+      expect((await list(other)).json?.devices).toEqual([]);
+      expect((await accountCall(relay, device, "/v1/account/token/renew")).status).toBe(401);
+      const leave = (h: TestHost) =>
+        hostSigned(relay, h, "/v1/account/directory/leave", { ownerId }, ["ownerId"]);
+      expect((await leave(stranger)).status).toBe(403);
+      expect((await leave(other)).status).toBe(200);
+      expect((await list(other)).status).toBe(403);
+    }));
 
   it("completes create -> list -> approve (hk-bound) -> poll -> claim (single use) with zero PII persisted", async () => {
     await withAccounts(async (relay) => {

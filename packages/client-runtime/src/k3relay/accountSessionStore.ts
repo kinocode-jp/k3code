@@ -37,12 +37,25 @@ const KeptSession = Schema.Struct({
   expiresAt: Schema.Number,
   keyId: Schema.String,
 });
+const DeviceLeave = Schema.Struct({
+  relayUrl: Schema.String,
+  body: Schema.Struct({
+    token: Schema.String,
+    alg: Schema.String,
+    key: Schema.String,
+    ts: Schema.Number,
+    nonce: Schema.String,
+    sig: Schema.String,
+  }),
+});
+export type DeviceLeave = typeof DeviceLeave.Type;
 const SavedAccount = Schema.fromJsonString(
   Schema.Struct({
     v: Schema.Literal(1),
     accountId: Schema.String,
     /** Hosts this device already added or declined; a host removed here is not added again. */
     handledHostIds: Schema.Array(Schema.String),
+    leaves: Schema.optionalKey(Schema.Array(DeviceLeave)),
     cleanupPending: Schema.optionalKey(Schema.Boolean),
     /** Null after the session ended on its own: the hosts above stay handled for the next sign-in. */
     session: Schema.NullOr(KeptSession),
@@ -54,6 +67,7 @@ const encodeSaved = Schema.encodeSync(SavedAccount);
 export interface SavedK3RelayAccount {
   readonly accountId: string;
   readonly handledHostIds: ReadonlyArray<string>;
+  readonly leaves?: readonly DeviceLeave[];
   readonly cleanupPending?: boolean;
   readonly signedIn: {
     readonly session: Omit<K3RelayAccountSession, "signer">;
@@ -67,8 +81,10 @@ export function decodeSavedK3RelayAccount(text: string): SavedK3RelayAccount | n
   const saved = decodeSaved(text);
   if (Option.isNone(saved)) return null;
   const { accountId, handledHostIds, session } = saved.value;
+  const queue = saved.value.leaves?.length ? { leaves: saved.value.leaves } : {};
   const cleanupPending = saved.value.cleanupPending === true;
-  if (session === null) return { accountId, handledHostIds, cleanupPending, signedIn: null };
+  if (session === null)
+    return { ...queue, accountId, handledHostIds, cleanupPending, signedIn: null };
   const accountKey = decodeBase64url(session.accountKey, 32);
   if (accountKey === null || !isAccountProvider(session.provider)) {
     return {
@@ -76,6 +92,7 @@ export function decodeSavedK3RelayAccount(text: string): SavedK3RelayAccount | n
       handledHostIds,
       cleanupPending,
       signedIn: null,
+      ...queue,
       unreadableKeyId: session.keyId,
     };
   }
@@ -83,6 +100,7 @@ export function decodeSavedK3RelayAccount(text: string): SavedK3RelayAccount | n
     accountId,
     handledHostIds,
     cleanupPending,
+    ...queue,
     signedIn: {
       session: {
         offer: {
@@ -105,6 +123,7 @@ export function encodeSavedK3RelayAccount(saved: SavedK3RelayAccount): string {
   const kept = saved.signedIn;
   return encodeSaved({
     v: 1,
+    ...(saved.leaves?.length ? { leaves: saved.leaves } : {}),
     accountId: saved.accountId,
     // Pruned to the account's hosts on each sync, so this stays as small as the account.
     handledHostIds: [...new Set(saved.handledHostIds)],

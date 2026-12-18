@@ -4,8 +4,10 @@ import * as NodeDiagnosticsChannel from "node:diagnostics_channel";
 import * as NodeHttp from "node:http";
 import * as NodeURL from "node:url";
 
+import { pkceChallenge, encodeBase64url } from "@t3tools/shared/relay";
 import { assert, describe, expect, it } from "@effect/vitest";
 import {
+  type K3RelayAccountSignInInput,
   type K3RelayAccountProvider,
   type K3RelayAccountState,
   type K3RelayHostState,
@@ -96,7 +98,10 @@ interface RealHost {
   readonly approvePairing: (deviceId: string, confirmationCode?: string) => Promise<unknown>;
   readonly rejectPairing: () => Promise<void>;
   readonly account: {
-    readonly signIn: (provider: K3RelayAccountProvider) => Promise<{ authorizeUrl: string }>;
+    readonly signIn: (
+      provider: K3RelayAccountProvider,
+      desktop?: K3RelayAccountSignInInput["desktop"],
+    ) => Promise<{ authorizeUrl: string }>;
     readonly signOut: () => Promise<void>;
     readonly state: () => Promise<K3RelayAccountState>;
     readonly awaitState: (
@@ -171,9 +176,14 @@ const startWorld = Effect.gen(function* () {
 type World = Effect.Success<typeof startWorld>;
 
 /** The host's user signs it in, in a browser on the host's machine. */
-const signInHost = (world: World, host: RealHost, provider: K3RelayAccountProvider = "github") =>
+const signInHost = (
+  world: World,
+  host: RealHost,
+  provider: K3RelayAccountProvider = "github",
+  desktop?: K3RelayAccountSignInInput["desktop"],
+) =>
   Effect.gen(function* () {
-    const { authorizeUrl } = yield* Effect.promise(() => host.account.signIn(provider));
+    const { authorizeUrl } = yield* Effect.promise(() => host.account.signIn(provider, desktop));
     const back = new URL(yield* world.browse(authorizeUrl));
     // The provider's answer comes back to this machine only.
     expect(back.hostname).toBe("127.0.0.1");
@@ -302,20 +312,58 @@ const knock = (session: K3RelayAccountSession, host: RealHost, approvalTimeoutMs
   });
 
 describe("K3 Relay accounts, end to end", () => {
-  it.live("Kinocode でホストと端末にログインし、一覧からホストを選んで承認後に接続する", () =>
+  it.live("同じ端末でログインし直すと以前のセッションだけが失効する", () =>
+    Effect.gen(function* () {
+      const world = yield* startWorld;
+      const first = yield* signInDevice(world);
+      const next = yield* signInDevice(world);
+      expect(first.keyId).not.toBe(next.keyId);
+      expect(next.accountId).toBe(first.accountId);
+      expect((yield* Effect.exit(listK3RelayAccountHosts(first)))._tag).toBe("Failure");
+      expect(yield* listK3RelayAccountHosts(next)).toEqual([]);
+    }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerDevice, layerWebSocketGlobal))),
+  );
+  it.live("PCで一度だけログインし、別のPCに承認後に接続する", () =>
     Effect.gen(function* () {
       const world = yield* startWorld;
       const host = yield* world.startHost;
-      const signedIn = yield* signInHost(world, host, "kinocode");
+      yield* signInHost(world, host, "kinocode");
+      const desktop = yield* world.startHost;
+      const { pending } = yield* startK3RelayAccountSignIn({
+        relayUrl: world.relay.url,
+        provider: "kinocode",
+        desktop: true,
+      });
+      const signedIn = yield* signInHost(world, desktop, "kinocode", {
+        alg: pending.signer.alg,
+        key: encodeBase64url(pending.signer.publicKey),
+        challenge: pkceChallenge(pending.verifier),
+      });
       expect(signedIn).toMatchObject({
         signedIn: true,
         provider: "kinocode",
         requireApproval: true,
       });
 
-      const session = yield* signInDevice(world, "kinocode");
+      const automatic = yield* Effect.promise(() =>
+        desktop.account.awaitState((next) => next.directory !== undefined),
+      );
+      expect(automatic.directory?.hosts.map((entry) => entry.hostId).toSorted()).toEqual(
+        [host.hostId, desktop.hostId].toSorted(),
+      );
+      assert.isDefined(signedIn.desktopCode);
+      const callback = new URL(pending.redirect);
+      callback.searchParams.set("code", signedIn.desktopCode.code);
+      callback.searchParams.set("state", pending.appState);
+      const session = yield* completeK3RelayAccountSignIn(pending, callback.toString());
+      expect(session.accountId).toBe(signedIn.accountId);
+      expect(
+        (yield* Effect.exit(completeK3RelayAccountSignIn(pending, callback.toString())))._tag,
+      ).toBe("Failure");
       const listed = yield* listK3RelayAccountHosts(session);
-      expect(listed.map((entry) => entry.hostId)).toEqual([host.hostId]);
+      expect(listed.map((entry) => entry.hostId).toSorted()).toEqual(
+        [host.hostId, desktop.hostId].toSorted(),
+      );
 
       const { fiber, deviceCode } = yield* knock(session, host);
       const code = yield* deviceCode;

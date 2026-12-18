@@ -7,6 +7,9 @@ import {
   squashAtomCommandFailure,
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
+import type { K3RelayAccountPendingSignIn } from "@t3tools/client-runtime/k3relay";
+import { ACCOUNT_APP_REDIRECT, encodeBase64url, pkceChallenge } from "@t3tools/shared/relay";
+import { k3relayAccount } from "../connection/onboarding";
 import * as Schema from "effect/Schema";
 import {
   K3RelayAccountError,
@@ -162,6 +165,14 @@ export function useK3RelayAccountState(
   return { state: query.data, error: query.data === null ? query.error : null };
 }
 
+// Only the initiating renderer has the verifier and the device key.
+const desktopPending = new Map<EnvironmentId, K3RelayAccountPendingSignIn>();
+export function takeDesktopSignIn(id: EnvironmentId, challenge: string) {
+  const pending = desktopPending.get(id);
+  if (!pending || pkceChallenge(pending.verifier) !== challenge) return null;
+  desktopPending.delete(id);
+  return pending;
+}
 export interface K3RelayAccountActions {
   readonly signIn: (
     provider: K3RelayAccountProvider,
@@ -175,22 +186,57 @@ export interface K3RelayAccountActions {
 
 export function useK3RelayAccountActions(environmentId: EnvironmentId): K3RelayAccountActions {
   const options = { reportFailure: false } as const;
+  const relay = useK3RelayHostState(environmentId);
+  const prepare = useAtomCommand(k3relayAccount.startSignIn, options);
+  const forget = useAtomCommand(k3relayAccount.forget, options);
   const signIn = useAtomCommand(k3RelayEnvironment.accountSignIn, options);
   const signOut = useAtomCommand(k3RelayEnvironment.accountSignOut, options);
   const setApproval = useAtomCommand(k3RelayEnvironment.accountSetApproval, options);
   const getKinocodeUsage = useAtomCommand(k3RelayEnvironment.getKinocodeUsage, options);
   return {
-    signIn: (provider, setupApi, allowAccountDevices) =>
-      settle(
+    signIn: async (provider, setupApi, allowAccountDevices) => {
+      const previous = desktopPending.get(environmentId);
+      if (previous) {
+        desktopPending.delete(environmentId);
+        await forget({ keyId: previous.keyId });
+      }
+      let desktop;
+      if (window.k3relayDeviceKeys) {
+        if (!relay.state?.relayUrl) return { ok: false, error: null };
+        const prepared = await settle(
+          prepare({
+            provider,
+            relayUrl: relay.state.relayUrl,
+            redirect: ACCOUNT_APP_REDIRECT,
+            desktop: true,
+          }),
+        );
+        if (!prepared.ok) return prepared;
+        const { pending } = prepared.value;
+        desktopPending.set(environmentId, pending);
+        desktop = {
+          alg: pending.signer.alg,
+          key: encodeBase64url(pending.signer.publicKey),
+          challenge: pkceChallenge(pending.verifier),
+        };
+      }
+      const result = await settle(
         signIn({
           environmentId,
           input: {
             provider,
+            ...(desktop ? { desktop } : {}),
             ...(setupApi ? { setupApi: true } : {}),
             ...(allowAccountDevices ? { allowAccountDevices: true } : {}),
           },
         }),
-      ),
+      );
+      if (!result.ok && desktop) {
+        const pending = takeDesktopSignIn(environmentId, desktop.challenge);
+        if (pending) await forget({ keyId: pending.keyId });
+      }
+      return result;
+    },
     signOut: () => settle(signOut({ environmentId, input: {} })),
     setApproval: (requireApproval, acknowledgedRisk) =>
       settle(setApproval({ environmentId, input: { requireApproval, acknowledgedRisk } })),

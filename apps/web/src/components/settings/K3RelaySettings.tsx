@@ -657,6 +657,7 @@ export function K3RelaySettingsView({
 
 /** The host's relay settings, shown once the host streams its relay state. */
 interface K3RelaySettingsProps {
+  readonly accountConnections?: ReactNode;
   readonly localHost: boolean;
   readonly environmentId: EnvironmentId;
   readonly canWrite: boolean;
@@ -676,6 +677,7 @@ export function K3RelaySettings(props: K3RelaySettingsProps) {
 }
 
 export function K3RelaySettingsPanel({
+  accountConnections,
   localHost,
   environmentId,
   canWrite,
@@ -745,6 +747,8 @@ export function K3RelaySettingsPanel({
     <K3RelaySettingsView
       account={
         <Account
+          accountConnections={accountConnections}
+          devices={state.devices}
           hostId={state.hostId}
           connectedDevices={state.connectedDevices}
           environmentId={environmentId}

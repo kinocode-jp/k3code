@@ -74,7 +74,27 @@ export const K3RelayAccountPendingDevice = Schema.Struct({
 });
 export type K3RelayAccountPendingDevice = typeof K3RelayAccountPendingDevice.Type;
 
+const DirectoryId = Schema.String.check(Schema.isPattern(/^[a-z2-7]{32}$/u));
+export const K3RelayDirectory = Schema.Struct({
+  hosts: Schema.Array(
+    Schema.Struct({
+      hostId: DirectoryId,
+      pairedDeviceId: Schema.optionalKey(Schema.NullOr(DirectoryId)),
+      hostName: Schema.NullOr(Schema.String.check(Schema.isMaxLength(128))),
+      online: Schema.Boolean,
+    }),
+  ),
+  devices: Schema.Array(
+    Schema.Struct({
+      alias: Schema.String.check(Schema.isPattern(/^[a-z2-7]{16}$/u)),
+      deviceId: Schema.NullOr(DirectoryId),
+    }),
+  ),
+});
+
 export const K3RelayAccountState = Schema.Struct({
+  desktopCode: Schema.optionalKey(Schema.Struct({ code: Schema.String, challenge: Schema.String })),
+  directory: Schema.optionalKey(Schema.NullOr(K3RelayDirectory)),
   /** What the relay offers; empty when it has no accounts or could not be reached. */
   availableProviders: Schema.Array(K3RelayAccountProvider),
   signedIn: Schema.Boolean,
@@ -99,6 +119,13 @@ export const K3RelayAccountState = Schema.Struct({
 export type K3RelayAccountState = typeof K3RelayAccountState.Type;
 
 export const K3RelayAccountSignInInput = Schema.Struct({
+  desktop: Schema.optionalKey(
+    Schema.Struct({
+      alg: Schema.Literals(["ed25519", "p256"]),
+      key: Schema.String,
+      challenge: Schema.String,
+    }),
+  ),
   provider: K3RelayAccountProvider,
   setupApi: Schema.optionalKey(Schema.Boolean),
   allowAccountDevices: Schema.optionalKey(Schema.Boolean),

@@ -24435,5 +24435,13 @@
   "8a7fde7c3ead39fc": "Review guide ready",
   "6d7f7e9d1c304fbf": "Review guide failed",
   "3c0251c48f1b09b1": "Open guide",
-  "f105ebba00bd4f07": "Could not start a review guide"
+  "f105ebba00bd4f07": "Could not start a review guide",
+  "7cd309579745d5c2": "This computer is signed in, but syncing other computers is not ready. Sign in again if this continues.",
+  "e126aafd91bdf894": "Account computers",
+  "b33170f529f000d0": "This computer",
+  "b700919b0b439148": "Online",
+  "7cc462f9055689b6": "Device list unavailable. Retrying automatically.",
+  "413550fe937d3d7c": "Paired with this computer",
+  "639d9e87dfd58b90": "Other account devices",
+  "d1314eb2102b93e8": "Registered"
 }
