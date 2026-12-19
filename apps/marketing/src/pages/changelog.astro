@@ -11,10 +11,28 @@ const description =
 
 const milestones = [
   {
-    badge: "新機能 · リモート",
-    title: "K3 Connect（E2E リモート接続・無人ホスト登録・作業状況通知）",
+    badge: "最新 · v0.2.31",
+    title: "Gemini Web 自前内蔵ツール（t3_gemini）・4 タブ設定整理・Colab 自動ログイン・公式デモ動画",
     detail:
-      "Kinocode クラウド（簡単ログイン）とセルフホスト（k3-relay / アカウント不要）の 2 択 UX に一本化。VPS 向け無人ホスト登録（t3 connect --for）、E2E ゲスト共有リンク、モバイル作業状況ライブ通知、公開 Webhook & OAuth 2.1 対応の外部 MCP 受け口（/mcp・既定オフ）を統合しました。",
+      "外部パッケージ（mcp-gemini-app）を排除し、Gemini Web の質問・Google 検索・Nano Banana 画像生成・YouTube 解析（オプトイン）・残量確認を K3 Code 自前の内蔵 MCP ツール（t3_gemini）と 11 言語 OAuth 完了画面へ刷新。Gemini 管理画面の 4 タブ化、Antigravity アカウント引き継ぎ（login_hint）、Colab 認証の自動ブラウザ起動、cua-driver 既存 Chrome プロファイル既定化、公式サイトのインタラクティブ機能デモ動画と /apps ページを追加しました。",
+  },
+  {
+    badge: "v0.2.30",
+    title: "スレッド引き継ぎ自動対応済・ショートプロンプト維持・設定 UI 全面整理",
+    detail:
+      "「新しいスレッドで続ける」実行時に元スレッドを自動で対応済みに移行。モバイル／Web のショートプロンプト直接編集＆表示維持、カテゴリ別クイックメニュー、キーバインドのカテゴリタブ化、診断画面のライブ／トレース分割、簡潔説明＋使用ケースツールチップを実装しました。",
+  },
+  {
+    badge: "新機能 · Bot & Cloud",
+    title: "Bot アイコン＆ブックマークバー・Google 利用枠・Colab GPU・クラウドストレージ",
+    detail:
+      "常駐 Bot のカスタムアイコンと上下ブックマークバー配置、見回り／振り返りと自己改善の自動化を追加。Google One・Antigravity のアカウント別利用枠管理、Google Colab GPU、クラウドストレージ同期、OpenDesign CLI 自動登録、Skydive（デスクトップ操作）に対応しました。",
+  },
+  {
+    badge: "新機能 · リモート",
+    title: "K3 Connect（同一アカウント自動同期・通知直接返信・無人ホスト登録）",
+    detail:
+      "一度の Kinocode ログインで同じアカウントの PC とスマホ（iOS / Android）を自動表示し、アプリを開かずに送れる通知クイック返信を追加。セルフホスト（k3-relay / アカウント不要）、VPS 向け無人ホスト登録（k3 connect --for）、E2E ゲスト共有リンク、公開 Webhook & OAuth 2.1 対応の外部 MCP 受け口（/mcp・既定オフ）を備えています。",
   },
   {
     badge: "新機能 · MCP",

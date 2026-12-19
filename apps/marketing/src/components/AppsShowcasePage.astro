@@ -1,0 +1,1238 @@
+---
+import Layout from "../layouts/Layout.astro";
+import { breadcrumbJsonLd, softwareJsonLd } from "../lib/seo";
+import { MARKETING_STATS } from "../lib/stats";
+import { GITHUB_REPOSITORY_URL } from "../lib/site";
+
+interface Props {
+  locale: "ja" | "en";
+}
+
+const { locale } = Astro.props;
+const isJa = locale === "ja";
+
+const microsoftStoreUrl = (
+  import.meta.env.PUBLIC_MICROSOFT_STORE_URL ||
+  process.env.PUBLIC_MICROSOFT_STORE_URL ||
+  ""
+).trim();
+const iosAppStoreUrl = (
+  import.meta.env.PUBLIC_IOS_APPSTORE_URL ||
+  process.env.PUBLIC_IOS_APPSTORE_URL ||
+  ""
+).trim();
+const googlePlayUrl = (
+  import.meta.env.PUBLIC_GOOGLE_PLAY_URL ||
+  process.env.PUBLIC_GOOGLE_PLAY_URL ||
+  ""
+).trim();
+
+const downloadHref = isJa ? "/download" : "/en/download";
+const guidesHref = isJa ? "/guides" : "/en/guides";
+const compareHref = isJa ? "/compare" : "/en/compare";
+const currentPath = isJa ? "/apps" : "/en/apps";
+const alternateLocales = [
+  { hreflang: "ja", path: "/apps" },
+  { hreflang: "en", path: "/en/apps" },
+];
+
+const title = isJa
+  ? "各種アプリ紹介（Desktop / Mobile / Web / CLI）| K3 Code"
+  : "K3 Code Apps: Desktop, Mobile (iOS & Android), Web & CLI | K3 Code";
+const description = isJa
+  ? "macOS・Windows・Linux のデスクトップアプリ、iOS・Android モバイルアプリ、ブラウザ版 Web、無人 VPS 用 CLI まで。同じ K3 Code サーバーをあらゆる端末から E2E 暗号化で操作できます。"
+  : "Explore K3 Code across Desktop (macOS, Windows, Linux), Mobile (iOS & Android), Web browser, and headless CLI. Drive the same coding agents and Bots from every device with E2E encryption.";
+
+interface SurfaceItem {
+  readonly id: string;
+  readonly label: string;
+  readonly sublabel: string;
+  readonly badge: string;
+  readonly title: string;
+  readonly lead: string;
+  readonly mediaKind: "desktop-video" | "mobile-video" | "cli";
+  readonly videoSrc?: string;
+  readonly posterSrc?: string;
+  readonly highlights: ReadonlyArray<{ readonly title: string; readonly body: string }>;
+  readonly availability: ReadonlyArray<{ readonly label: string; readonly status: string; readonly href?: string; readonly external?: boolean }>;
+  readonly cliCommands?: ReadonlyArray<{ readonly caption: string; readonly cmd: string }>;
+}
+
+const surfaces: ReadonlyArray<SurfaceItem> = isJa
+  ? [
+      {
+        id: "desktop",
+        label: "Desktop",
+        sublabel: "macOS · Windows · Linux",
+        badge: "メイン開発環境",
+        title: "デスクトップアプリ（macOS / Windows / Linux）",
+        lead:
+          "Electron ベースのネイティブアプリにローカルサーバーを同梱。インストール済みの Claude Code・Codex・OpenCode・Antigravity・OpenDesign などを自動検出し、最大 8 ペインの並列開発を高速に回せます。",
+        mediaKind: "desktop-video",
+        videoSrc: "/videos/feature-multipane.mp4",
+        posterSrc: "/videos/poster-feature-multipane.webp",
+        highlights: [
+          {
+            title: "最大 8 ペインの縦横ネスト分割",
+            body: "実装・テスト・PR レビュー・常駐 Bot を 1 画面に並べて同時監視。ペインごとに独立ターミナルと内蔵ブラウザを持てます。",
+          },
+          {
+            title: "既存 CLI の自動検出 & 1 クリック T3 移行",
+            body: "すでに PC に入っているコーディングエージェントを自動登録。T3 Code ユーザーは ~/.t3 を変更せず安全に引き継げます。",
+          },
+          {
+            title: "内蔵ブラウザ & セッション取り込み",
+            body: "アプリ内で localhost や本番画面を確認しながら、エージェントと共同デバッグ・操作録画ができます。",
+          },
+          {
+            title: "Microsoft Store & 公証済みインストーラー",
+            body: "Windows は Microsoft Store（MSIX・SmartScreen 警告なし）と .exe、macOS は Apple Silicon / Intel DMG、Linux は .deb / AppImage を提供。",
+          },
+        ],
+        availability: [
+          {
+            label: "Windows（Microsoft Store）",
+            status: microsoftStoreUrl ? "公開中 · 自動更新" : "MSIX 対応",
+            href: microsoftStoreUrl || `${downloadHref}`,
+            external: Boolean(microsoftStoreUrl),
+          },
+          { label: "Windows (.exe)", status: `v${MARKETING_STATS.latestVersion}`, href: downloadHref },
+          { label: "macOS (Apple Silicon / Intel)", status: ".dmg 公証済", href: downloadHref },
+          { label: "Linux (x64 / arm64)", status: ".deb / AppImage", href: downloadHref },
+        ],
+      },
+      {
+        id: "mobile",
+        label: "Mobile",
+        sublabel: "iOS · Android",
+        badge: "外出先から操作",
+        title: "モバイルアプリ（iOS / Android）",
+        lead:
+          "自宅 PC や VPS で動く K3 Code に E2E 暗号化（K3 Connect）で安全に接続。通勤中や移動中でも、進捗確認・権限承認・音声入力・常駐 Bot の管理・通知からの直接返信まで手元で完結します。",
+        mediaKind: "mobile-video",
+        videoSrc: "/videos/k3code-launch-mobile.mp4",
+        posterSrc: "/videos/poster-mobile.webp",
+        highlights: [
+          {
+            title: "同一アカウントの PC を自動同期",
+            body: "PC とスマホで同じ Kinocode アカウントにログインするだけで接続候補に自動表示。アカウント不要の QR ペアリングにも対応します。",
+          },
+          {
+            title: "アプリを開かずに送れる通知クイック返信",
+            body: "完了・承認待ち・追加入力の E2E プッシュ通知から、そのまま返信を送信。接続復帰後も順番を保って再送します。",
+          },
+          {
+            title: "ショートプロンプト維持 & モバイル Bot ハブ",
+            body: "定型文バーは閉じるまでスレッド移動後も表示を維持。スマホから Bot の作成・編集・通知オン/オフや利用上限確認も行えます。",
+          },
+          {
+            title: "リレー経由のプレビュー & 動画・ファイル閲覧",
+            body: "PC 上の開発プレビューや生成された動画・コード差分を、ポート開放なしで外出先から安全に確認できます。",
+          },
+        ],
+        availability: [
+          { label: "Android (.apk)", status: `v${MARKETING_STATS.latestVersion} 配信中`, href: `${downloadHref}#android` },
+          {
+            label: "Google Play",
+            status: googlePlayUrl ? "公開中" : "準備中（APK 先行配布）",
+            href: googlePlayUrl || `${downloadHref}#android`,
+            external: Boolean(googlePlayUrl),
+          },
+          {
+            label: "iOS（App Store / TestFlight）",
+            status: iosAppStoreUrl ? "公開中" : "TestFlight / 審査準備中",
+            href: iosAppStoreUrl || `${downloadHref}#ios`,
+            external: Boolean(iosAppStoreUrl),
+          },
+        ],
+      },
+      {
+        id: "web",
+        label: "Web",
+        sublabel: "ブラウザからフル操作",
+        badge: "インストール不要",
+        title: "Web アプリ（ローカル & リモートブラウザ）",
+        lead:
+          "デスクトップ版と同じフル機能 React UI がブラウザでそのまま動作。手元の `k3` サーバーや K3 Connect 経由で、別 PC・タブレット・ゲスト共有リンクから即座にワークスペースへ参加できます。",
+        mediaKind: "desktop-video",
+        videoSrc: "/videos/feature-connect-cloud.mp4",
+        posterSrc: "/videos/poster-feature-connect-cloud.webp",
+        highlights: [
+          {
+            title: "デスクトップと同等のマルチペイン & 設定 UX",
+            body: "最大 8 ペイン分割、常駐 Bot、刷新されたカテゴリ別設定画面、キーバインドタブ、差分ビューまでブラウザ上でフル動作します。",
+          },
+          {
+            title: "E2E 暗号化のゲスト共有リンク",
+            body: "ペアリングやアカウント作成なしで、特定スレッドをチームメンバーへ一時共有できます（閲覧／操作権限を細かく制御）。",
+          },
+          {
+            title: "Google 連携・クラウドストレージ・外部 MCP",
+            body: "Google One / Antigravity のアカウント別利用枠、Colab GPU、同期フォルダ、Gemini Web 向け /mcp 公開もブラウザから一元設定。",
+          },
+          {
+            title: "11 言語 UI & ゼロテレメトリ",
+            body: "日本語デフォルトで起動し、11 言語へ即時切替。データはすべてあなたのホストに留まり、隠れた計測送信はありません。",
+          },
+        ],
+        availability: [
+          { label: "ローカル Web UI", status: "k3 serve で即起動", href: `${downloadHref}#web-cli` },
+          { label: "リモート接続（K3 Connect）", status: "E2E 暗号化対応", href: "/guides/k3-connect-mobile" },
+        ],
+      },
+      {
+        id: "cli",
+        label: "CLI / Self-Host",
+        sublabel: "VPS · Docker · MCP",
+        badge: "無人運用 & セルフホスト",
+        title: "CLI・無人 VPS 登録・自前 k3-relay（Docker）",
+        lead:
+          "開発用 Linux サーバーや自宅ワークステーションをヘッドレス運用。アカウント資格情報をサーバーに残さない無人登録（k3 connect --for）や、完全自前の中継サーバー（k3-relay）に対応します。",
+        mediaKind: "cli",
+        highlights: [
+          {
+            title: "無人ホスト登録（k3 connect --for）",
+            body: "VPS 側にアカウント認証を保存せず、8 文字の確認コードを使って手元の PC・スマホからワンタップで承認・接続できます。",
+          },
+          {
+            title: "完全セルフホストの k3-relay（Docker）",
+            body: "リポジトリ同梱の infra/k3-relay を自前サーバーで動かせば、外部クラウドやアカウント一切なしでモバイル連携・通知・/mcp を運用可能。",
+          },
+          {
+            title: "External Code MCP & ローカル stdio MCP Hub",
+            body: "Gemini Web や外部 AI から安全にコード参照・自動ロールバック付きパッチ適用を実行。書き込み即時停止（Writes paused）も装備。",
+          },
+          {
+            title: "Spend Limits（利用上限）& 2 段階レビュー",
+            body: "セッション／日次／月次のコスト上限と +25% 延長、補助モデル分離で無人 Bot 運用でも安心です。",
+          },
+        ],
+        availability: [
+          { label: "GitHub ソースコード（MIT）", status: "公開中", href: GITHUB_REPOSITORY_URL, external: true },
+          { label: "MCP & コスト管理ガイド", status: "日本語ガイド", href: "/guides/external-mcp-spend-limits" },
+        ],
+        cliCommands: [
+          {
+            caption: "ソースからローカル起動（Web + Server）",
+            cmd: "git clone https://github.com/kinocode-jp/k3code.git && cd k3code && vp install && vp run dev",
+          },
+          {
+            caption: "ヘッドレス VPS / サーバーを K3 Connect へ無人登録",
+            cmd: "k3 connect --for <accountId>",
+          },
+          {
+            caption: "自前 k3-relay を Docker Compose でセルフホスト",
+            cmd: "cd infra/k3-relay && docker compose up -d",
+          },
+        ],
+      },
+    ]
+  : [
+      {
+        id: "desktop",
+        label: "Desktop",
+        sublabel: "macOS · Windows · Linux",
+        badge: "Primary Workstation",
+        title: "Desktop App (macOS / Windows / Linux)",
+        lead:
+          "Native Electron app with the local K3 Code server bundled inside. Auto-discovers installed CLIs (Claude Code, Codex, OpenCode, Antigravity, OpenDesign) and drives up to 8 split panes smoothly.",
+        mediaKind: "desktop-video",
+        videoSrc: "/videos/feature-multipane.mp4",
+        posterSrc: "/videos/poster-feature-multipane.webp",
+        highlights: [
+          {
+            title: "Up to 8 Nested Split Panes",
+            body: "Watch implementation, tests, reviews, and Bots side by side with independent terminals and in-app browser previews per pane.",
+          },
+          {
+            title: "Auto-Discovered Providers & 1-Click T3 Import",
+            body: "Detects your local coding agents automatically and imports T3 Code settings/history read-only without modifying ~/.t3.",
+          },
+          {
+            title: "Built-In Browser & Session Import",
+            body: "Inspect localhost or production apps inside the workspace and record flows or debug collaboratively with agents.",
+          },
+          {
+            title: "Microsoft Store & Notarized Installers",
+            body: "Available via Microsoft Store (MSIX) and .exe on Windows, notarized Apple Silicon/Intel .dmg on macOS, and .deb/AppImage on Linux.",
+          },
+        ],
+        availability: [
+          {
+            label: "Windows (Microsoft Store)",
+            status: microsoftStoreUrl ? "Live · Auto-update" : "MSIX ready",
+            href: microsoftStoreUrl || downloadHref,
+            external: Boolean(microsoftStoreUrl),
+          },
+          { label: "Windows (.exe)", status: `v${MARKETING_STATS.latestVersion}`, href: downloadHref },
+          { label: "macOS (Apple Silicon / Intel)", status: "Notarized .dmg", href: downloadHref },
+          { label: "Linux (x64 / arm64)", status: ".deb / AppImage", href: downloadHref },
+        ],
+      },
+      {
+        id: "mobile",
+        label: "Mobile",
+        sublabel: "iOS · Android",
+        badge: "Work From Anywhere",
+        title: "Mobile App (iOS & Android)",
+        lead:
+          "Connect end-to-end encrypted to your home workstation or VPS via K3 Connect. Approve tool calls, dictate instructions, manage Bots, and reply straight from notifications without opening the app.",
+        mediaKind: "mobile-video",
+        videoSrc: "/videos/k3code-launch-mobile-en.mp4",
+        posterSrc: "/videos/poster-mobile-en.webp",
+        highlights: [
+          {
+            title: "Automatic Same-Account PC Discovery",
+            body: "Sign in with the same Kinocode account on PC and phone to see your hosts automatically, or pair offline via QR code with zero accounts.",
+          },
+          {
+            title: "Direct Quick-Reply From Notifications",
+            body: "Answer prompts or send follow-ups directly from E2E push notifications, with ordered retry once connectivity returns.",
+          },
+          {
+            title: "Persistent Quick Prompts & Mobile Bot Hub",
+            body: "Quick Prompts stay open across threads until closed. Create Bots, toggle per-bot alerts, and inspect quota overlays right on mobile.",
+          },
+          {
+            title: "Relay Previews, Videos & Diffs",
+            body: "Inspect localhost previews, media recordings, and code diffs remotely without opening router ports.",
+          },
+        ],
+        availability: [
+          { label: "Android (.apk)", status: `v${MARKETING_STATS.latestVersion} available`, href: `${downloadHref}#android` },
+          {
+            label: "Google Play",
+            status: googlePlayUrl ? "Live" : "Coming soon (APK available)",
+            href: googlePlayUrl || `${downloadHref}#android`,
+            external: Boolean(googlePlayUrl),
+          },
+          {
+            label: "iOS (App Store / TestFlight)",
+            status: iosAppStoreUrl ? "Live" : "TestFlight / Coming soon",
+            href: iosAppStoreUrl || `${downloadHref}#ios`,
+            external: Boolean(iosAppStoreUrl),
+          },
+        ],
+      },
+      {
+        id: "web",
+        label: "Web",
+        sublabel: "Full Browser Workspace",
+        badge: "Zero Install",
+        title: "Web App (Local & Remote Browser)",
+        lead:
+          "The full React workspace runs natively in any modern browser over your local k3 server or E2E K3 Connect relay, ideal for secondary laptops, tablets, and browser guest links.",
+        mediaKind: "desktop-video",
+        videoSrc: "/videos/feature-connect-cloud.mp4",
+        posterSrc: "/videos/poster-feature-connect-cloud.webp",
+        highlights: [
+          {
+            title: "Full Parity With Desktop Workspace",
+            body: "8-pane splits, persistent Bots, refreshed categorized settings, tabbed keybindings, inline diffs, and terminals directly in the browser.",
+          },
+          {
+            title: "E2E Guest Sharing Links",
+            body: "Share a live thread with teammates via scoped guest links without requiring accounts or full host pairing.",
+          },
+          {
+            title: "Google Quotas, Cloud Storage & External /mcp",
+            body: "Manage per-account Google One / Antigravity usage, Colab GPU, synced Cloud Storage folders, and OAuth 2.1 /mcp in one dashboard.",
+          },
+          {
+            title: "11 Languages & Zero Telemetry",
+            body: "Switch between 11 UI languages instantly while keeping every byte of data on your own host.",
+          },
+        ],
+        availability: [
+          { label: "Local Web Server", status: "Launch with k3 serve", href: `${downloadHref}#web-cli` },
+          { label: "Remote Browser via K3 Connect", status: "E2E encrypted", href: "/en/guides/k3-connect-mobile" },
+        ],
+      },
+      {
+        id: "cli",
+        label: "CLI / Self-Host",
+        sublabel: "VPS · Docker · MCP",
+        badge: "Headless & Self-Hosted",
+        title: "CLI, Unattended VPS & Self-Hosted k3-relay",
+        lead:
+          "Run K3 Code on headless Linux servers and VPS boxes with zero account credentials stored on the host, or self-host the open-source k3-relay Docker stack on your own infrastructure.",
+        mediaKind: "cli",
+        highlights: [
+          {
+            title: "Unattended Host Enrollment (k3 connect --for)",
+            body: "Enroll remote Linux servers with an 8-character confirmation code approved from your phone or laptop.",
+          },
+          {
+            title: "Self-Hosted k3-relay (Docker)",
+            body: "Deploy infra/k3-relay on your own VPS for full remote access, notifications, and /mcp with zero third-party cloud dependency.",
+          },
+          {
+            title: "External Code MCP & Local stdio MCP Hub",
+            body: "Expose safe masked file reads and auto-rollback patches to Gemini Web or external MCP clients with a 1-click Writes paused switch.",
+          },
+          {
+            title: "Spend Limits & Two-Stage Code Review",
+            body: "Enforce session/daily/monthly spend limits (+25% extend) and auxiliary model routing for unattended Bots.",
+          },
+        ],
+        availability: [
+          { label: "MIT Source Code on GitHub", status: "Open Source", href: GITHUB_REPOSITORY_URL, external: true },
+          { label: "MCP & Spend Limits Guide", status: "Documentation", href: "/en/guides/external-mcp-spend-limits" },
+        ],
+        cliCommands: [
+          {
+            caption: "Run locally from source (Web + Server)",
+            cmd: "git clone https://github.com/kinocode-jp/k3code.git && cd k3code && vp install && vp run dev",
+          },
+          {
+            caption: "Enroll a headless VPS with K3 Connect",
+            cmd: "k3 connect --for <accountId>",
+          },
+          {
+            caption: "Self-host k3-relay via Docker Compose",
+            cmd: "cd infra/k3-relay && docker compose up -d",
+          },
+        ],
+      },
+    ];
+
+const matrixRows = isJa
+  ? [
+      { feature: "最大 8 ペイン分割 & D&D 配置", desktop: "◎", mobile: "単一フォーカス", web: "◎", cli: "ホスト提供" },
+      { feature: "常駐 Bot（SOUL.md / MEMORY.md）", desktop: "◎", mobile: "◎（作成・通知）", web: "◎", cli: "◎（定期実行）" },
+      { feature: "K3 Connect（同一アカウント同期 / QR）", desktop: "ホスト＆操作", mobile: "◎（通知返信）", web: "◎", cli: "無人登録対応" },
+      { feature: "ショートプロンプト（編集＆表示維持）", desktop: "◎", mobile: "◎", web: "◎", cli: "-" },
+      { feature: "新スレッド引き継ぎ（自動対応済）＆スヌーズ", desktop: "◎", mobile: "◎", web: "◎", cli: "-" },
+      { feature: "内蔵ブラウザ & セッション取り込み", desktop: "◎", mobile: "リレー閲覧", web: "プレビュー", cli: "-" },
+      { feature: "Google 利用枠 / Colab GPU / クラウドストレージ", desktop: "◎", mobile: "残量表示", web: "◎", cli: "ホスト提供" },
+      { feature: "External Code MCP (/mcp) & コスト上限", desktop: "◎", mobile: "+25% 延長", web: "◎", cli: "◎" },
+    ]
+  : [
+      { feature: "Up to 8 Nested Split Panes", desktop: "Full", mobile: "Focused view", web: "Full", cli: "Host" },
+      { feature: "Persistent Bots (SOUL.md / MEMORY.md)", desktop: "Full", mobile: "Full + alerts", web: "Full", cli: "Schedules" },
+      { feature: "K3 Connect (Auto-Sync & QR Pairing)", desktop: "Host & Client", mobile: "Quick-reply", web: "Full", cli: "Unattended" },
+      { feature: "Quick Prompts (Edit & Persist Open)", desktop: "Full", mobile: "Full", web: "Full", cli: "N/A" },
+      { feature: "Thread Handoff Auto-Settle & Snooze", desktop: "Full", mobile: "Full", web: "Full", cli: "N/A" },
+      { feature: "In-App Browser & Session Import", desktop: "Full", mobile: "Relay view", web: "Preview", cli: "N/A" },
+      { feature: "Google Quotas, Colab GPU & Cloud Storage", desktop: "Full", mobile: "Quota view", web: "Full", cli: "Host" },
+      { feature: "External Code MCP (/mcp) & Spend Limits", desktop: "Full", mobile: "+25% extend", web: "Full", cli: "Full" },
+    ];
+
+const jsonLd = [
+  softwareJsonLd(description),
+  breadcrumbJsonLd([
+    { name: isJa ? "ホーム" : "Home", path: isJa ? "/" : "/en" },
+    { name: isJa ? "アプリ紹介" : "Apps", path: currentPath },
+  ]),
+];
+---
+
+<Layout
+  title={title}
+  description={description}
+  locale={locale}
+  alternateLocales={alternateLocales}
+  jsonLd={jsonLd}
+>
+  <article class="apps-page">
+    <header class="apps-hero">
+      <div class="container">
+        <span class="eyebrow">MULTI-SURFACE ARCHITECTURE</span>
+        <h1 class="display">
+          {isJa ? "ひとつの K3 Code を、あらゆる端末から。" : "One K3 Code workspace, on every device."}
+        </h1>
+        <p class="apps-lead">
+          {isJa
+            ? "デスクトップで並列実装し、外出先はスマホ（iOS / Android）の通知から承認・返信。別 PC やタブレットからはブラウザで即接続。すべてのアプリが 1 つの E2E 暗号化サーバーを共有します。"
+            : "Code in 8 split panes on Desktop, approve and quick-reply from iOS or Android notifications on the go, or open the full workspace in any browser. Every client shares one E2E-encrypted server."}
+        </p>
+
+        <div class="surface-tabs" role="tablist" aria-label={isJa ? "アプリの種類" : "K3 Code apps"}>
+          {surfaces.map((item, idx) => (
+            <button
+              type="button"
+              id={`surface-tab-${item.id}`}
+              class:list={["surface-tab", idx === 0 && "is-active"]}
+              role="tab"
+              aria-selected={idx === 0 ? "true" : "false"}
+              aria-controls={`surface-panel-${item.id}`}
+              tabindex={idx === 0 ? 0 : -1}
+              data-surface-tab={item.id}
+              data-track-event="apps_surface_tab"
+              data-track-label={item.id}
+            >
+              <strong>{item.label}</strong>
+              <span>{item.sublabel}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+    </header>
+
+    <section class="apps-stage-sec">
+      <div class="container">
+        {surfaces.map((item, idx) => (
+          <div
+            id={`surface-panel-${item.id}`}
+            class:list={["surface-panel", idx === 0 && "is-active"]}
+            role="tabpanel"
+            aria-labelledby={`surface-tab-${item.id}`}
+            hidden={idx !== 0}
+            data-surface-panel={item.id}
+          >
+            <div class="surface-layout tile">
+              <div class="surface-media">
+                {item.mediaKind === "desktop-video" && item.videoSrc && (
+                  <div class="media-desktop-shell">
+                    <div class="media-bar" aria-hidden="true">
+                      <span></span><span></span><span></span>
+                      <code>K3 Code · {item.label}</code>
+                    </div>
+                    <video
+                      class="surface-video"
+                      data-surface-video
+                      src={item.videoSrc}
+                      poster={item.posterSrc}
+                      muted
+                      loop
+                      playsinline
+                      controls
+                      preload="none"
+                    ></video>
+                  </div>
+                )}
+
+                {item.mediaKind === "mobile-video" && item.videoSrc && (
+                  <div class="media-phone-stage">
+                    <div class="media-phone-bezel">
+                      <video
+                        class="surface-video surface-video--mobile"
+                        data-surface-video
+                        src={item.videoSrc}
+                        poster={item.posterSrc}
+                        muted
+                        loop
+                        playsinline
+                        controls
+                        preload="none"
+                      ></video>
+                    </div>
+                    <p class="media-phone-caption">
+                      {isJa
+                        ? "縦型実機デモ（9:16）：通知・スレッド・Bot 操作を片手で完結"
+                        : "Vertical mobile demo (9:16): threads, approvals, and Bots in one hand"}
+                    </p>
+                  </div>
+                )}
+
+                {item.mediaKind === "cli" && item.cliCommands && (
+                  <div class="media-cli-stage">
+                    <div class="media-bar media-bar--dark" aria-hidden="true">
+                      <span></span><span></span><span></span>
+                      <code>k3-cli · headless &amp; self-host</code>
+                    </div>
+                    <div class="cli-blocks">
+                      {item.cliCommands.map((entry) => (
+                        <div class="cli-block">
+                          <div class="cli-block-head">
+                            <span>{entry.caption}</span>
+                            <button
+                              type="button"
+                              class="cli-copy-btn"
+                              data-copy-cmd={entry.cmd}
+                              data-copied-label={isJa ? "コピー済" : "Copied!"}
+                              data-track-event="apps_cli_copy"
+                            >
+                              {isJa ? "コピー" : "Copy"}
+                            </button>
+                          </div>
+                          <code>$ {entry.cmd}</code>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div class="surface-copy">
+                <span class="surface-badge">{item.badge}</span>
+                <h2>{item.title}</h2>
+                <p class="surface-lead">{item.lead}</p>
+
+                <div class="surface-highlights">
+                  {item.highlights.map((hl) => (
+                    <div class="hl-card">
+                      <h3>{hl.title}</h3>
+                      <p>{hl.body}</p>
+                    </div>
+                  ))}
+                </div>
+
+                <div class="surface-avail">
+                  <div class="avail-label">{isJa ? "配布・利用方法" : "Availability"}</div>
+                  <div class="avail-grid">
+                    {item.availability.map((av) =>
+                      av.href ? (
+                        <a
+                          class="avail-chip"
+                          href={av.href}
+                          target={av.external ? "_blank" : undefined}
+                          rel={av.external ? "noopener noreferrer" : undefined}
+                        >
+                          <strong>{av.label}</strong>
+                          <span>{av.status}</span>
+                        </a>
+                      ) : (
+                        <div class="avail-chip">
+                          <strong>{av.label}</strong>
+                          <span>{av.status}</span>
+                        </div>
+                      ),
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        ))}
+      </div>
+    </section>
+
+    <section class="apps-matrix-sec">
+      <div class="container">
+        <div class="matrix-head">
+          <span class="eyebrow">FEATURE MATRIX</span>
+          <h2>{isJa ? "サーフェス別の対応機能一覧" : "Feature matrix across surfaces"}</h2>
+          <p>
+            {isJa
+              ? "どのアプリを選んでも同じワークスペースと会話履歴を共有します。用途に合わせて自由に組み合わせられます。"
+              : "Every client connects to the same workspace and conversation history. Mix and match freely."}
+          </p>
+        </div>
+
+        <div class="matrix-wrap tile">
+          <table class="matrix-table">
+            <thead>
+              <tr>
+                <th>{isJa ? "機能" : "Capability"}</th>
+                <th>Desktop</th>
+                <th>Mobile (iOS / Android)</th>
+                <th>Web</th>
+                <th>CLI / Self-Host</th>
+              </tr>
+            </thead>
+            <tbody>
+              {matrixRows.map((row) => (
+                <tr>
+                  <th scope="row">{row.feature}</th>
+                  <td>{row.desktop}</td>
+                  <td>{row.mobile}</td>
+                  <td>{row.web}</td>
+                  <td>{row.cli}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section class="apps-cta-sec">
+      <div class="container">
+        <div class="apps-cta-box tile">
+          <div>
+            <h2>{isJa ? "まずは PC 版を入れて、スマホと繋げてみよう" : "Start on Desktop, then pair your phone in seconds"}</h2>
+            <p>
+              {isJa
+                ? "MIT ライセンスで完全無料。今お使いの Claude Code・Codex・Antigravity・OpenCode をそのまま呼び出せます。"
+                : "Free and MIT-licensed. Bring your existing Claude Code, Codex, Antigravity, or OpenCode subscriptions."}
+            </p>
+          </div>
+          <div class="apps-cta-actions">
+            <a class="btn btn-primary btn-lg" href={downloadHref}>
+              {isJa ? "ダウンロードページへ" : "Go to Download"}
+            </a>
+            <a class="btn btn-ghost btn-lg" href={guidesHref}>
+              {isJa ? "使い方ガイド" : "Guides"}
+            </a>
+            <a class="btn btn-ghost btn-lg" href={compareHref}>
+              {isJa ? "T3 Code との比較" : "Compare with T3 Code"}
+            </a>
+          </div>
+        </div>
+      </div>
+    </section>
+  </article>
+</Layout>
+
+<script>
+  const tabs = Array.from(document.querySelectorAll<HTMLButtonElement>("[data-surface-tab]"));
+  const panels = Array.from(document.querySelectorAll<HTMLElement>("[data-surface-panel]"));
+  const prefersReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  function activateSurface(id: string, moveFocus = false, updateHash = false) {
+    const targetTab = tabs.find((t) => t.dataset.surfaceTab === id) ?? tabs[0];
+    if (!targetTab) return;
+    const activeId = targetTab.dataset.surfaceTab!;
+
+    tabs.forEach((tab) => {
+      const active = tab.dataset.surfaceTab === activeId;
+      tab.classList.toggle("is-active", active);
+      tab.setAttribute("aria-selected", String(active));
+      tab.tabIndex = active ? 0 : -1;
+    });
+
+    panels.forEach((panel) => {
+      const active = panel.dataset.surfacePanel === activeId;
+      panel.classList.toggle("is-active", active);
+      panel.hidden = !active;
+      const vid = panel.querySelector<HTMLVideoElement>("[data-surface-video]");
+      if (vid) {
+        if (active) {
+          if (vid.preload === "none") vid.preload = "metadata";
+          if (!prefersReducedMotion) {
+            void vid.play().catch(() => {});
+          }
+        } else {
+          vid.pause();
+        }
+      }
+    });
+
+    if (updateHash && location.hash !== `#${activeId}`) {
+      history.pushState(null, "", `#${activeId}`);
+    }
+    if (moveFocus) targetTab.focus();
+  }
+
+  tabs.forEach((tab, index) => {
+    tab.addEventListener("click", () => activateSurface(tab.dataset.surfaceTab!, false, true));
+    tab.addEventListener("keydown", (event) => {
+      if (event.key === "ArrowRight") {
+        event.preventDefault();
+        const next = tabs[(index + 1) % tabs.length];
+        if (next) activateSurface(next.dataset.surfaceTab!, true, true);
+      } else if (event.key === "ArrowLeft") {
+        event.preventDefault();
+        const prev = tabs[(index - 1 + tabs.length) % tabs.length];
+        if (prev) activateSurface(prev.dataset.surfaceTab!, true, true);
+      } else if (event.key === "Home") {
+        event.preventDefault();
+        const first = tabs[0];
+        if (first) activateSurface(first.dataset.surfaceTab!, true, true);
+      } else if (event.key === "End") {
+        event.preventDefault();
+        const last = tabs[tabs.length - 1];
+        if (last) activateSurface(last.dataset.surfaceTab!, true, true);
+      }
+    });
+  });
+
+  const syncFromHash = () => {
+    const hash = location.hash.replace(/^#/, "");
+    if (hash && tabs.some((t) => t.dataset.surfaceTab === hash)) {
+      activateSurface(hash, false, false);
+    } else if (tabs[0]) {
+      activateSurface(tabs[0].dataset.surfaceTab!, false, false);
+    }
+  };
+
+  window.addEventListener("hashchange", syncFromHash);
+  window.addEventListener("popstate", syncFromHash);
+  syncFromHash();
+
+  document.querySelectorAll<HTMLButtonElement>("[data-copy-cmd]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const cmd = btn.dataset.copyCmd ?? "";
+      try {
+        await navigator.clipboard.writeText(cmd);
+        const orig = btn.textContent;
+        btn.textContent = btn.dataset.copiedLabel ?? "Copied!";
+        setTimeout(() => {
+          btn.textContent = orig;
+        }, 1600);
+      } catch {
+        // Ignore clipboard permission errors
+      }
+    });
+  });
+</script>
+
+<style>
+  .apps-hero {
+    padding: 56px 0 36px;
+    text-align: center;
+    background: radial-gradient(circle at 50% 0%, rgba(22, 94, 240, 0.09), transparent 62%);
+  }
+
+  .apps-hero .eyebrow {
+    display: inline-block;
+    margin-bottom: 14px;
+  }
+
+  .apps-hero h1 {
+    font-size: clamp(28px, 4vw, 46px);
+    max-width: 960px;
+    margin: 0 auto 16px;
+    color: var(--fg);
+    text-wrap: balance;
+  }
+
+  .apps-lead {
+    max-width: 740px;
+    margin: 0 auto 30px;
+    font-size: 16px;
+    line-height: 1.8;
+    color: var(--fg-muted);
+    text-wrap: balance;
+  }
+
+  .surface-tabs {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 10px;
+    max-width: 860px;
+    margin: 0 auto;
+  }
+
+  .surface-tab {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    padding: 14px 16px;
+    border-radius: 12px;
+    border: 1px solid var(--border-strong);
+    background: #ffffff;
+    text-align: left;
+    transition: border-color 0.18s ease, background 0.18s ease, box-shadow 0.18s ease, transform 0.18s ease;
+  }
+
+  .surface-tab strong {
+    font-size: 15px;
+    color: var(--fg);
+  }
+
+  .surface-tab span {
+    font-size: 12px;
+    color: var(--fg-dim);
+  }
+
+  .surface-tab:hover {
+    border-color: var(--k3);
+    background: var(--k3-soft);
+    transform: translateY(-1px);
+  }
+
+  .surface-tab.is-active {
+    background: linear-gradient(135deg, #165ef0, #0f47be);
+    border-color: #165ef0;
+    box-shadow: 0 12px 24px -10px rgba(22, 94, 240, 0.55);
+  }
+
+  .surface-tab.is-active strong {
+    color: #ffffff;
+  }
+
+  .surface-tab.is-active span {
+    color: rgba(255, 255, 255, 0.82);
+  }
+
+  .apps-stage-sec {
+    padding: 16px 0 72px;
+  }
+
+  .surface-panel[hidden] {
+    display: none;
+  }
+
+  .surface-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+    border-radius: 20px;
+    border-color: var(--k3-border);
+    box-shadow: 0 24px 64px -26px rgba(15, 23, 42, 0.18);
+  }
+
+  .surface-media {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    padding: 24px;
+    background: linear-gradient(160deg, #eef4ff 0%, #f8fbff 100%);
+    border-right: 1px solid var(--border);
+  }
+
+  .media-desktop-shell {
+    border-radius: 14px;
+    overflow: hidden;
+    border: 1px solid var(--k3-border);
+    background: #ffffff;
+    box-shadow: 0 18px 40px -20px rgba(15, 23, 42, 0.25);
+  }
+
+  .media-bar {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 9px 12px;
+    border-bottom: 1px solid var(--border);
+    background: #ffffff;
+  }
+
+  .media-bar span {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: #cbd5e1;
+  }
+
+  .media-bar span:nth-child(1) {
+    background: #fca5a5;
+  }
+
+  .media-bar span:nth-child(2) {
+    background: #fcd34d;
+  }
+
+  .media-bar span:nth-child(3) {
+    background: #86efac;
+  }
+
+  .media-bar code {
+    margin-left: 8px;
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    color: var(--fg-dim);
+  }
+
+  .media-bar--dark {
+    background: #0f172a;
+    border-bottom-color: rgba(255, 255, 255, 0.08);
+  }
+
+  .media-bar--dark code {
+    color: #94a3b8;
+  }
+
+  .surface-video {
+    display: block;
+    width: 100%;
+    aspect-ratio: 16 / 10;
+    object-fit: cover;
+    background: #eef3fb;
+  }
+
+  .media-phone-stage {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 14px;
+  }
+
+  .media-phone-bezel {
+    width: min(290px, 100%);
+    padding: 10px;
+    border-radius: 34px;
+    background: #0f172a;
+    box-shadow: 0 24px 50px -20px rgba(15, 23, 42, 0.45);
+  }
+
+  .surface-video--mobile {
+    aspect-ratio: 9 / 16;
+    border-radius: 24px;
+    background: #0b1220;
+  }
+
+  .media-phone-caption {
+    font-size: 12.5px;
+    color: var(--fg-dim);
+    text-align: center;
+  }
+
+  .media-cli-stage {
+    border-radius: 14px;
+    overflow: hidden;
+    background: #0b1220;
+    border: 1px solid rgba(148, 163, 184, 0.25);
+    box-shadow: 0 20px 44px -22px rgba(15, 23, 42, 0.4);
+  }
+
+  .cli-blocks {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    padding: 18px;
+  }
+
+  .cli-block {
+    padding: 12px 14px;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(148, 163, 184, 0.16);
+  }
+
+  .cli-block-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 8px;
+    font-size: 12px;
+    color: #94a3b8;
+  }
+
+  .cli-copy-btn {
+    padding: 3px 9px;
+    border-radius: 6px;
+    border: 1px solid rgba(148, 163, 184, 0.3);
+    color: #e2e8f0;
+    font-size: 11px;
+    font-weight: 600;
+  }
+
+  .cli-copy-btn:hover {
+    background: rgba(59, 130, 246, 0.25);
+    border-color: #60a5fa;
+  }
+
+  .cli-block code {
+    display: block;
+    font-family: var(--font-mono);
+    font-size: 12.5px;
+    line-height: 1.55;
+    color: #e2e8f0;
+    overflow-x: auto;
+    white-space: nowrap;
+  }
+
+  .surface-copy {
+    padding: 30px 28px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+
+  .surface-badge {
+    align-self: flex-start;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--k3);
+    background: var(--k3-soft);
+    border: 1px solid var(--k3-border);
+    border-radius: 999px;
+    padding: 3px 10px;
+  }
+
+  .surface-copy h2 {
+    font-size: 24px;
+    line-height: 1.28;
+    letter-spacing: -0.02em;
+    color: var(--fg);
+  }
+
+  .surface-lead {
+    font-size: 14.5px;
+    line-height: 1.75;
+    color: var(--fg-muted);
+  }
+
+  .surface-highlights {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .hl-card {
+    padding: 13px 14px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: #f8fbff;
+  }
+
+  .hl-card h3 {
+    font-size: 13.5px;
+    font-weight: 600;
+    color: var(--fg);
+    margin-bottom: 5px;
+  }
+
+  .hl-card p {
+    font-size: 12.5px;
+    line-height: 1.6;
+    color: var(--fg-muted);
+  }
+
+  .surface-avail {
+    padding-top: 14px;
+    border-top: 1px solid var(--border);
+  }
+
+  .avail-label {
+    font-size: 11.5px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--fg-dim);
+    margin-bottom: 10px;
+  }
+
+  .avail-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .avail-chip {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    border: 1px solid var(--border-strong);
+    background: #ffffff;
+    transition: border-color 0.16s ease, background 0.16s ease;
+  }
+
+  a.avail-chip:hover {
+    border-color: var(--k3);
+    background: var(--k3-soft);
+  }
+
+  .avail-chip strong {
+    font-size: 13px;
+    color: var(--fg);
+  }
+
+  .avail-chip span {
+    font-size: 11.5px;
+    color: var(--k3);
+    font-weight: 500;
+  }
+
+  .apps-matrix-sec {
+    padding: 64px 0;
+    border-top: 1px solid var(--border);
+  }
+
+  .matrix-head {
+    max-width: 720px;
+    margin-bottom: 28px;
+  }
+
+  .matrix-head .eyebrow {
+    display: inline-block;
+    margin-bottom: 10px;
+  }
+
+  .matrix-head h2 {
+    font-size: clamp(24px, 3vw, 34px);
+    letter-spacing: -0.025em;
+    margin-bottom: 10px;
+  }
+
+  .matrix-head p {
+    color: var(--fg-muted);
+    font-size: 15px;
+  }
+
+  .matrix-wrap {
+    overflow-x: auto;
+  }
+
+  .matrix-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 14px;
+    min-width: 680px;
+  }
+
+  .matrix-table th,
+  .matrix-table td {
+    padding: 14px 16px;
+    text-align: left;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .matrix-table thead th {
+    background: var(--k3-soft);
+    color: var(--fg);
+    font-weight: 600;
+    font-size: 13px;
+  }
+
+  .matrix-table tbody th {
+    font-weight: 600;
+    color: var(--fg);
+  }
+
+  .matrix-table tbody td {
+    color: var(--fg-muted);
+  }
+
+  .matrix-table tbody tr:last-child th,
+  .matrix-table tbody tr:last-child td {
+    border-bottom: 0;
+  }
+
+  .apps-cta-sec {
+    padding: 16px 0 92px;
+  }
+
+  .apps-cta-box {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 24px;
+    padding: 32px;
+    border-color: var(--k3-border);
+    background: linear-gradient(135deg, #ffffff 0%, #eef4ff 100%);
+  }
+
+  .apps-cta-box h2 {
+    font-size: 24px;
+    letter-spacing: -0.02em;
+    margin-bottom: 8px;
+  }
+
+  .apps-cta-box p {
+    color: var(--fg-muted);
+    font-size: 14.5px;
+    max-width: 560px;
+  }
+
+  .apps-cta-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    flex: none;
+  }
+
+  @media (max-width: 960px) {
+    .surface-tabs {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .surface-layout {
+      grid-template-columns: 1fr;
+    }
+
+    .surface-media {
+      border-right: 0;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .apps-cta-box {
+      flex-direction: column;
+      align-items: flex-start;
+    }
+  }
+
+  @media (max-width: 600px) {
+    .surface-highlights,
+    .avail-grid {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>

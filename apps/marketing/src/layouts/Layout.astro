@@ -48,6 +48,7 @@ interface Props {
 const { locale = DEFAULT_LOCALE, localizedPath, alternateLocales, ogImage } = Astro.props;
 const t = messagesFor(locale).layout;
 const s = sectionsFor(locale);
+const appsHref = locale === "ja" ? "/apps" : "/en/apps";
 const guidesHref = locale === "ja" ? "/guides" : "/en/guides";
 const compareHref = locale === "ja" ? "/compare" : "/en/compare";
 const templatesHref = locale === "ja" ? "/templates" : "/en/templates";
@@ -188,8 +189,8 @@ const googleSiteVerification = import.meta.env.PUBLIC_GOOGLE_SITE_VERIFICATION?.
           </a>
           <div class="nav-right">
             <a class="nav-link nav-link--desktop" href={`${anchorPrefix}#features`}>{t.navFeatures}</a>
+            <a class="nav-link nav-link--desktop" href={appsHref} data-track-event="apps_nav_click" data-track-location="nav">{s.navApps}</a>
             <a class="nav-link nav-link--desktop" href={`${anchorPrefix}#migration`}>{t.navMigration}</a>
-            <a class="nav-link nav-link--desktop" href={`${anchorPrefix}#security`}>{t.navSecurity}</a>
             <a class="nav-link nav-link--desktop" href={guidesHref} data-track-event="guides_nav_click" data-track-location="nav">{s.navGuides}</a>
             <a class="nav-link nav-link--desktop" href={compareHref} data-track-event="compare_nav_click" data-track-location="nav">{s.navCompare}</a>
             <a class="nav-link" href={downloadHref}>{t.download}</a>
@@ -268,6 +269,7 @@ const googleSiteVerification = import.meta.env.PUBLIC_GOOGLE_SITE_VERIFICATION?.
             <span>{t.basedOnT3}</span>
           </div>
           <div class="footer-links">
+            <a href={appsHref} data-track-event="apps_nav_click" data-track-location="footer">{s.navApps}</a>
             <a href={downloadHref} data-track-event="download_nav_click" data-track-location="footer">{t.download}</a>
             <a href={guidesHref} data-track-event="guides_nav_click" data-track-location="footer">{s.navGuides}</a>
             <a href={compareHref} data-track-event="compare_nav_click" data-track-location="footer">{s.navCompare}</a>

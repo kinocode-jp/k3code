@@ -1,5 +1,4 @@
 import type { GoogleUsageRequest, GoogleUsageResult } from "@t3tools/contracts";
-import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -9,6 +8,7 @@ import * as Semaphore from "effect/Semaphore";
 
 import { ServerConfig } from "../config.ts";
 import * as ProcessRunner from "../processRunner.ts";
+import { gemini } from "./GoogleGemini.ts";
 import { workspace } from "./GoogleWorkspace.ts";
 import { readCredits } from "./googleCredits.ts";
 
@@ -41,35 +41,14 @@ const browserLock = Semaphore.makeUnsafe(1);
 type Reason = Extract<GoogleUsageResult, { kind: "error" }>["reason"];
 const error = (reason: Reason): GoogleUsageResult => ({ kind: "error", reason });
 
-export function geminiUsage(text: string): GoogleUsageResult {
-  const rows = text.split(/\r?\n/).flatMap((line) => {
-    const match = /^• (.+?): (N\/A|\d+%)(?: remaining \(\d+% used\))?(?: \(resets: (.+)\))?$/.exec(
-      line.trim(),
-    );
-    return match
-      ? [
-          {
-            label: match[1] ?? "",
-            remaining: match[2] ?? "",
-            until: match[3] ?? "",
-            scope: "",
-            status: "",
-          },
-        ]
-      : [];
-  });
-  if (!rows.length && !text.includes("No active quota limits reported"))
-    return error("unavailable");
-  return { kind: "balances", account: /^Gemini Subscription: (.+)$/m.exec(text)?.[1] ?? "", rows };
-}
-
 export const make = Effect.fn("GoogleUsage.make")(function* () {
-  const runWorkspace = yield* Effect.context<Effect.Services<ReturnType<typeof workspace>>>();
+  const runWorkspace = yield* Effect.context<
+    Effect.Services<ReturnType<typeof workspace>> | Effect.Services<ReturnType<typeof gemini>>
+  >();
   const runner = yield* ProcessRunner.make();
   const config = yield* ServerConfig;
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const home = yield* HostProcess.HomeDirectory;
   const profile = path.join(config.stateDir, "google-billing-browser");
   const execute = Effect.fn("GoogleUsage.execute")(function* (
     command: string,
@@ -117,17 +96,13 @@ export const make = Effect.fn("GoogleUsage.make")(function* () {
           yield* gcloud("auth", "login");
           return { kind: "done" };
         case "gemini":
-        case "connectGemini": {
-          const cli = ["-y", "mcp-gemini-app@0.1.17"];
-          if (input.action === "connectGemini") yield* execute("npx", [...cli, "login"]);
-          else if (
-            !(yield* fs
-              .exists(path.join(home, ".gemini-app2api-mcp", "auth.json"))
-              .pipe(Effect.orElseSucceed(() => false)))
-          )
-            return error("auth");
-          return geminiUsage(yield* execute("npx", [...cli, "quota"]));
-        }
+        case "geminiStatus":
+        case "forgetGemini":
+          return yield* gemini({ action: input.action }).pipe(Effect.provide(runWorkspace));
+        case "connectGemini":
+        case "updateGeminiAccess":
+        case "geminiTool":
+          return yield* gemini(input).pipe(Effect.provide(runWorkspace));
         case "projects": {
           const [list, current] = yield* Effect.all(
             [

@@ -55,6 +55,9 @@ const INIT_TIMEOUT_MS = 15_000;
 const MAX_STDERR_TAIL_CHARS = 2_048;
 const MAX_STDOUT_BUFFER_CHARS = 16 * 1024 * 1024;
 
+// Pre-authorize existing-profile so agents can naturally control the user's running Chrome/Edge/Brave.
+export const CUA_DRIVER_MCP_ARGS = ["mcp", "--grant", "existing-profile"] as const;
+
 interface JsonRpcResponse {
   readonly id?: number;
   readonly result?: unknown;
@@ -278,7 +281,7 @@ export class ManagedCuaDriverProcess {
     const generation = ++this.spawnGeneration;
     const currentInit = (async () => {
       this.binaryPath = binaryPath;
-      const child = NodeChildProcess.spawn(binaryPath, ["mcp"], {
+      const child = NodeChildProcess.spawn(binaryPath, [...CUA_DRIVER_MCP_ARGS], {
         stdio: ["pipe", "pipe", "pipe"],
         windowsHide: true,
         env: sanitizeCuaEnv(),

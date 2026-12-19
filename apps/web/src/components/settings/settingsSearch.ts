@@ -1302,7 +1302,7 @@ const SETTINGS_SEARCH_ITEMS = [
     environmentOnly: true,
     searchTerms: [
       msg(
-        "Google Drive Gmail Calendar Docs Sheets Workspace Google One Gemini Web GCP Cloud credits Colab GPU Google AI Ultra CUDA L4 A100 H100 compute units jobs",
+        "Antigravity Google Drive Gmail Calendar Docs Sheets Workspace Google One Gemini Web YouTube GCP Cloud credits Colab GPU Google AI Ultra CUDA L4 A100 H100 compute units jobs",
       ),
     ],
   },

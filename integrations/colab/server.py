@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import webbrowser
 from pathlib import Path
 from typing import Literal
 from uuid import uuid4
@@ -438,14 +439,89 @@ def dashboard(action: str) -> dict:
     return result
 
 
+def interactive_login():
+    """認証 URL を自動でブラウザに開き、認証コードの貼り付けだけで Colab サインインを完了させる。"""
+    with open("CONIN$", "r", encoding="utf-8", errors="replace") as source, open(
+        "CONOUT$", "w", encoding="utf-8", errors="replace"
+    ) as target:
+        target.write("Google Colab のサインインを開始しています...\n")
+        target.flush()
+        proc = subprocess.Popen(
+            [*CLI, "usage"],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            bufsize=1,
+        )
+        try:
+            opened = False
+            buffer = ""
+            assert proc.stdout is not None
+            while True:
+                ch = proc.stdout.read(1)
+                if not ch:
+                    break
+                target.write(ch)
+                target.flush()
+                buffer += ch
+                if not opened:
+                    match = re.search(
+                        r"(https://accounts\.google\.com/o/oauth2/auth\?[^\s]+)\s", buffer
+                    )
+                    if match:
+                        opened = True
+                        try:
+                            webbrowser.open(match.group(1))
+                        except Exception:
+                            pass
+                if buffer.endswith("Enter the authorization code:"):
+                    if opened:
+                        target.write(
+                            "\n[K3 Code] ブラウザで Google の認証画面を自動で開きました。\n"
+                            "1. ブラウザでアカウントを選び「許可」を押してください。\n"
+                            "2. 表示された認証コードをコピーし、下に貼り付けて Enter を押してください。\n"
+                            "認証コード: "
+                        )
+                        target.flush()
+                    code = source.readline()
+                    if proc.stdin is not None:
+                        proc.stdin.write(code)
+                        proc.stdin.flush()
+                        proc.stdin.close()
+                    buffer = ""
+            exit_code = proc.wait()
+            if exit_code == 0:
+                target.write(
+                    "\n[K3 Code] Google Colab のサインインが完了しました。K3 Code に戻って「接続を確認」を押してください。\n"
+                )
+            else:
+                target.write(
+                    "\n[K3 Code] サインインを完了できませんでした。もう一度お試しください。\n"
+                )
+            target.flush()
+            time.sleep(2)
+        except KeyboardInterrupt:
+            pass
+        finally:
+            if proc.poll() is None:
+                try:
+                    for child in psutil.Process(proc.pid).children(recursive=True):
+                        child.kill()
+                except psutil.NoSuchProcess:
+                    pass
+                proc.kill()
+
+
 if __name__ == "__main__":
     for directory in (INPUT, JOBS):
         directory.mkdir(parents=True, exist_ok=True)
     if sys.argv[1:2] == ["--dashboard"]:
         print(json.dumps(dashboard(sys.argv[2])))
     elif sys.argv[1:] == ["--interactive"]:
-        with open("CONIN$", "r") as source, open("CONOUT$", "w") as target:
-            subprocess.run([*CLI, "usage"], check=False, stdin=source, stdout=target, stderr=target)
+        interactive_login()
     elif len(sys.argv) == 2:
         work(job_dir(sys.argv[1]))
     else:

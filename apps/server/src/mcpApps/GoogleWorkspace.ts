@@ -12,6 +12,7 @@ import * as Path from "effect/Path";
 import { ServerConfig } from "../config.ts";
 import { ServerSecretStore } from "../auth/ServerSecretStore.ts";
 import { ExternalLauncher } from "../process/externalLauncher.ts";
+import { GOOGLE_OAUTH_HTML_HEADERS, renderGoogleOAuthHtml } from "./googleOAuthHtml.ts";
 import {
   failed,
   googleJson,
@@ -72,14 +73,14 @@ async function callback() {
       res.writeHead(404).end();
       return;
     }
+    const authCode = url.searchParams.get("code") ?? "";
+    const declined = url.searchParams.has("error") || !authCode;
     res
-      .writeHead(200, {
-        "Content-Type": "text/plain; charset=utf-8",
-        "Cache-Control": "no-store",
-        "Referrer-Policy": "no-referrer",
-      })
-      .end("K3 Code に戻って接続結果を確認してください。");
-    code.resolve(url.searchParams.get("code") ?? "");
+      .writeHead(declined ? 400 : 200, GOOGLE_OAUTH_HTML_HEADERS)
+      .end(
+        renderGoogleOAuthHtml(declined ? "declined" : "success", req.headers["accept-language"]),
+      );
+    code.resolve(declined ? "" : authCode);
   });
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);

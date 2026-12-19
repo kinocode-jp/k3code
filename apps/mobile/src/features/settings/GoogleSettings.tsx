@@ -282,6 +282,8 @@ function GoogleHost({ target }: { readonly target: SettingsTarget }) {
     workspaceAccounts?.accounts.find((a) => a.id === chosenAccount) ??
     workspaceAccounts?.accounts[0];
   const [gemini, setGemini] = useState<Balances>();
+  const [geminiStatus, setGeminiStatus] =
+    useState<Extract<GoogleUsageResult, { kind: "geminiStatus" }>>();
   const [credits, setCredits] = useState<Balances>();
   const [dashboard, setDashboard] = useState<ColabDashboard>();
   const [projects, setProjects] = useState<readonly string[]>([]);
@@ -306,7 +308,7 @@ function GoogleHost({ target }: { readonly target: SettingsTarget }) {
     billing: gt`No active billing account was found for this project.`,
     browser: gt`Install Chrome or Edge on the host and close any other billing sign-in window.`,
     unavailable: gt`No verified balance was returned. Sign in again or retry later.`,
-    missing: gt`Install the Google Cloud CLI for Cloud, or Node.js and npm for Gemini, on the host.`,
+    missing: gt`Install the Google Cloud CLI for Cloud, or save gemini-oauth.json in the host's secrets directory for Gemini Web.`,
     failed: gt`Request failed. Refresh the list and check permissions and dependent services.`,
     busy: gt`A billing check is already running on this host.`,
   };
@@ -328,9 +330,13 @@ function GoogleHost({ target }: { readonly target: SettingsTarget }) {
         showData(data);
         if (input.action === "workspace") setLastOp(input.operation);
         break;
+      case "geminiStatus":
+        setGeminiStatus(data);
+        break;
       case "balances":
         if (input.action === "gemini" || input.action === "connectGemini") setGemini(data);
         else setCredits(data);
+        if (input.action === "connectGemini") await run({ action: "geminiStatus" });
         break;
       case "projects":
         setProjects(data.projects);
@@ -352,6 +358,10 @@ function GoogleHost({ target }: { readonly target: SettingsTarget }) {
         break;
       case "done":
         if (input.action === "disconnect") setCredits(undefined);
+        if (input.action === "forgetGemini") {
+          setGemini(undefined);
+          await run({ action: "geminiStatus" });
+        }
         if (input.action === "enable" || input.action === "disable")
           await run({ action: "services", project });
         if (input.action === "login") await run({ action: "projects" });
@@ -390,6 +400,7 @@ function GoogleHost({ target }: { readonly target: SettingsTarget }) {
     initial.current = true;
     void execute(async () => {
       await run({ action: "accounts" });
+      await run({ action: "geminiStatus" });
       if (auto) await run({ action: "gemini" });
     });
   }, [auto, canGoogle, busy, execute, run]);
@@ -753,10 +764,66 @@ function GoogleHost({ target }: { readonly target: SettingsTarget }) {
       ) : null}
       {canGoogle ? (
         <>
-          <SettingsSection title={gt`Gemini Web`} footer={gt`Uses an unofficial tool on the host.`}>
+          <SettingsSection
+            title={gt`Gemini Web`}
+            footer={gt`Connects directly to Google's unofficial Gemini Web endpoint from the host.`}
+          >
+            {geminiStatus && !geminiStatus.configured ? (
+              <Text className="p-4 text-foreground-muted">{gt`Save your Gemini OAuth client JSON as gemini-oauth.json in the host's secrets directory to sign in.`}</Text>
+            ) : null}
             {balances(gemini)}
-            {row(gt`Sign in to Gemini Web`, () => run({ action: "connectGemini" }))}
+            {row(gt`Sign in to Gemini Web`, () => {
+              const email =
+                hint ||
+                providers?.find(
+                  (p) =>
+                    p.driver === "antigravity" &&
+                    p.enabled &&
+                    p.auth.status === "authenticated" &&
+                    p.auth.email,
+                )?.auth.email;
+              return run({ action: "connectGemini", ...(email ? { email } : {}) });
+            })}
             {row(gt`Refresh usage`, () => run({ action: "gemini" }))}
+            {geminiStatus?.signedIn ? (
+              <>
+                <SettingsSwitchRow
+                  icon="gearshape"
+                  label={gt`Allow agents on this host to use Gemini Web (ask, search, image generation)`}
+                  value={geminiStatus.agent}
+                  disabled={busy}
+                  onValueChange={(value) =>
+                    void execute(() =>
+                      run({
+                        action: "updateGeminiAccess",
+                        agent: value,
+                        youtube: value && geminiStatus.youtube,
+                      }),
+                    )
+                  }
+                />
+                <SettingsSwitchRow
+                  icon="gearshape"
+                  label={gt`Allow YouTube video analysis (opt-in)`}
+                  value={geminiStatus.agent && geminiStatus.youtube}
+                  disabled={busy || !geminiStatus.agent}
+                  onValueChange={(value) =>
+                    void execute(() =>
+                      run({
+                        action: "updateGeminiAccess",
+                        agent: true,
+                        youtube: value,
+                      }),
+                    )
+                  }
+                />
+              </>
+            ) : null}
+            {row(
+              gt`Remove Gemini session`,
+              () => run({ action: "forgetGemini" }),
+              gt`Disconnect Gemini Web on this host?`,
+            )}
             <SettingsSwitchRow
               icon="clock"
               label={gt`Refresh Gemini when opened`}

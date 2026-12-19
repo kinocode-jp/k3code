@@ -104,6 +104,7 @@ jobs:
         env:
           K3CODE_TELEMETRY_CHANNEL: dev
           K3CODE_GOOGLE_DESKTOP_OAUTH_JSON: ${{ secrets.K3CODE_GOOGLE_DESKTOP_OAUTH_JSON }}
+          K3CODE_GEMINI_OAUTH_JSON: ${{ secrets.K3CODE_GEMINI_OAUTH_JSON }}
         run: vp run build:desktop:bundle
 
       - name: Stage web asset manifest

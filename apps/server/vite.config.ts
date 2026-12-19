@@ -51,6 +51,41 @@ function googleDesktopClient(raw: string | undefined) {
   }
   throw new Error("K3 Code のデスクトップ用 OAuth 設定を確認してください。");
 }
+function geminiOAuthClient(raw: string | undefined) {
+  if (!raw) return "";
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      const container =
+        "installed" in parsed &&
+        parsed.installed &&
+        typeof parsed.installed === "object" &&
+        !Array.isArray(parsed.installed)
+          ? (parsed.installed as Record<string, unknown>)
+          : (parsed as Record<string, unknown>);
+      const clientId =
+        typeof container.client_id === "string"
+          ? container.client_id.trim()
+          : typeof container.clientId === "string"
+            ? container.clientId.trim()
+            : "";
+      const clientSecret =
+        typeof container.client_secret === "string"
+          ? container.client_secret.trim()
+          : typeof container.clientSecret === "string"
+            ? container.clientSecret.trim()
+            : "";
+      if (/^[0-9]+-[a-z0-9]+[.]apps[.]googleusercontent[.]com$/.test(clientId)) {
+        return JSON.stringify({
+          installed: { client_id: clientId, client_secret: clientSecret },
+        });
+      }
+    }
+  } catch {
+    // JSON の解析エラーには入力の一部が含まれるため、ログに出さない。
+  }
+  throw new Error("K3 Code の Gemini Web 用 OAuth 設定を確認してください。");
+}
 const serverManifestPath = NodePath.join(import.meta.dirname, "package.json");
 // The desktop packager passes APP_VERSION; it can equal the manifest at a commit tagged otherwise.
 const buildVersion =
@@ -188,6 +223,9 @@ export default mergeConfig(
         ),
         __K3CODE_GOOGLE_DESKTOP_CLIENT__: JSON.stringify(
           googleDesktopClient(process.env.K3CODE_GOOGLE_DESKTOP_OAUTH_JSON),
+        ),
+        __K3CODE_GEMINI_OAUTH_CLIENT__: JSON.stringify(
+          geminiOAuthClient(process.env.K3CODE_GEMINI_OAUTH_JSON),
         ),
         __K3CODE_BUILD_CHANNEL__: JSON.stringify(cliBuildChannel),
         __K3CODE_TELEMETRY_CHANNEL__: JSON.stringify(telemetryChannel),

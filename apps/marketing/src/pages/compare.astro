@@ -35,12 +35,22 @@ const rows = [
   {
     category: "常駐ボット（Bots）",
     t3: "未対応",
-    k3: "SOUL.md / MEMORY.md（最大20世代履歴復元）・テンプレート・スケジュール/Webhook 自動実行",
+    k3: "SOUL.md / MEMORY.md（20世代履歴復元）・カスタムアイコン・上下ブックマークバー・見回り/自己改善スケジュール・モバイル Bot ハブ",
   },
   {
-    category: "リモート接続",
+    category: "スレッド生産性 & 設定 UX",
+    t3: "基本スレッド操作",
+    k3: "新スレッド引き継ぎ時の自動対応済・スヌーズ・編集＆表示維持対応ショートプロンプト・質問候補同時生成・クイックメニュー付き整理設定画面",
+  },
+  {
+    category: "リモート接続 & モバイル",
     t3: "T3 Connect（クラウド中心）",
-    k3: "K3 Connect（Kinocode Cloud / 自前 Docker k3-relay の2択・E2E 暗号化・無人ホスト登録・作業状況通知・ゲスト共有）",
+    k3: "K3 Connect（Kinocode Cloud 同一アカウント自動同期 / 自前 Docker k3-relay の2択・E2E 暗号化・iOS/Android・通知クイック返信・無人ホスト登録）",
+  },
+  {
+    category: "クラウド・Google 連携",
+    t3: "基本プロバイダー設定",
+    k3: "Google One / Antigravity アカウント別利用枠・Google Colab GPU・クラウドストレージ同期・OpenDesign CLI 自動登録・Skydive（デスクトップ操作）",
   },
   {
     category: "外部 MCP / ローカル Hub",
@@ -249,7 +259,7 @@ const jsonLd = [
 
     <section class="doc-cta-banner">
       <h2>いまの T3 Code 環境を壊さず、30 秒で体験できます</h2>
-      <p>macOS・Windows・Linux・Android 対応。MIT ライセンスで完全無料。</p>
+      <p>macOS・Windows・Linux・iOS・Android・Web 対応。MIT ライセンスで完全無料。</p>
       <div class="doc-actions">
         <a
           class="doc-btn doc-btn--primary"
@@ -259,6 +269,7 @@ const jsonLd = [
         >
           ダウンロードページへ
         </a>
+        <a class="doc-btn doc-btn--ghost" href="/apps">各種アプリ紹介を見る</a>
         <a class="doc-btn doc-btn--ghost" href="/guides">使い方ガイドを見る</a>
         <a class="doc-btn doc-btn--ghost" href="/changelog">リリース履歴を見る</a>
       </div>

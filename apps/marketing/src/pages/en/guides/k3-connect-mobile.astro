@@ -3,9 +3,9 @@ import Layout from "../../../layouts/Layout.astro";
 import { articleJsonLd, breadcrumbJsonLd, faqJsonLd } from "../../../lib/seo";
 
 const path = "/en/guides/k3-connect-mobile";
-const title = "Control Local AI Agents from Android (K3 Connect) | K3 Code";
+const title = "Control Local AI Agents from Mobile (iOS & Android · K3 Connect) | K3 Code";
 const description =
-  "Connect your Android phone to Claude Code and Codex running on your home PC with end-to-end encryption using K3 Connect. Supports Kinocode Cloud login, self-hosted k3-relay Docker, and push notifications.";
+  "Connect your iOS or Android phone to Claude Code, Codex, and Antigravity running on your home PC with end-to-end encryption using K3 Connect. Supports same-account auto-sync, notification quick-reply, and self-hosted k3-relay Docker.";
 
 const faqs = [
   {
@@ -63,11 +63,11 @@ const jsonLd = [
 
     <header class="article-header">
       <div class="article-eyebrow">E2E REMOTE ACCESS</div>
-      <h1>Control Local AI Coding Agents from Android with K3 Connect</h1>
+      <h1>Control Local AI Coding Agents from Mobile (iOS &amp; Android) with K3 Connect</h1>
       <p class="article-lead">
         Step away from your desk while long-running builds or refactors continue on your home PC.
-        With <strong>K3 Connect</strong> and the K3 Code Android app, you can monitor progress,
-        approve tool calls, and send follow-up prompts anywhere with no router port forwarding and
+        With <strong>K3 Connect</strong> and the K3 Code mobile app (iOS &amp; Android), you can monitor progress,
+        approve tool calls, and reply straight from notifications anywhere with no router port forwarding and
         full end-to-end encryption.
       </p>
     </header>
@@ -94,24 +94,24 @@ const jsonLd = [
       <h2>2. Setup in 3 Steps</h2>
       <ol>
         <li>
-          <strong>Install desktop &amp; Android apps:</strong> Download the matching desktop build
-          and Android APK from the <a href="/en/download">download page</a>.
+          <strong>Install desktop &amp; mobile apps:</strong> Get the matching desktop build
+          and mobile app (Android APK, or browser / TestFlight on iOS) from the <a href="/en/download">download page</a>.
         </li>
         <li>
-          <strong>Enable K3 Connect on your host PC:</strong> Open Settings → Sharing &amp; Access
-          → K3 Connect, then sign in with Kinocode Cloud (or display a QR pairing code).
+          <strong>Enable K3 Connect on your host PC:</strong> Open Settings → Connections &amp; Access
+          → Mobile &amp; Access, then sign in with Kinocode Cloud (or display a QR pairing code).
         </li>
         <li>
-          <strong>Connect and approve from Android:</strong> Sign in on the Android app, pick your
-          PC from the host list, and approve the verification code on your desktop screen.
+          <strong>Connect from your phone:</strong> Sign in with the same Kinocode account to discover
+          your PC automatically (or scan the QR code and confirm the verification code).
         </li>
       </ol>
 
       <h2>3. Push Notifications, Guest Links &amp; Headless VPS</h2>
       <ul>
-        <li><strong>End-to-end encrypted push alerts:</strong> Get notified when an agent needs approval, requests input, finishes, or hits an error.</li>
+        <li><strong>Direct notification quick-reply:</strong> Answer prompts or send follow-ups straight from E2E push notifications without opening the app (queued in order if offline).</li>
         <li><strong>Per-project alert controls:</strong> Silence routine completion alerts for background Bot projects while keeping error and approval alerts active.</li>
-        <li><strong>Unattended VPS enrollment:</strong> Run <code>t3 connect --for</code> on headless servers to manage remote Linux hosts from desktop or mobile.</li>
+        <li><strong>Unattended VPS enrollment:</strong> Run <code>k3 connect --for &lt;accountId&gt;</code> on headless servers to manage remote Linux hosts from desktop or mobile.</li>
       </ul>
 
       <h2>Frequently Asked Questions</h2>
@@ -126,7 +126,7 @@ const jsonLd = [
     </section>
 
     <aside class="article-cta">
-      <h2>Download Desktop &amp; Android APK</h2>
+      <h2>Download Desktop &amp; Mobile Apps</h2>
       <p>Keep desktop and mobile on the same release version for the latest K3 Connect improvements.</p>
       <div class="article-cta-actions">
         <a

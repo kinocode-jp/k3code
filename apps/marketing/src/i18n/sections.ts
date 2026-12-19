@@ -1,6 +1,7 @@
 import type { Locale } from "./locales";
 
 export interface HomeSectionsCopy {
+  readonly navApps: string;
   readonly navGuides: string;
   readonly navCompare: string;
   readonly navTemplates: string;
@@ -36,6 +37,7 @@ export interface HomeSectionsCopy {
 
 const SECTIONS: Record<Locale, HomeSectionsCopy> = {
   ja: {
+    navApps: "アプリ紹介",
     navGuides: "ガイド",
     navCompare: "T3 Code 比較",
     navTemplates: "Bot テンプレート",
@@ -75,6 +77,7 @@ const SECTIONS: Record<Locale, HomeSectionsCopy> = {
     downloadLabel: "ダウンロード",
   },
   en: {
+    navApps: "Apps",
     navGuides: "Guides",
     navCompare: "vs T3 Code",
     navTemplates: "Bot Templates",
@@ -114,6 +117,7 @@ const SECTIONS: Record<Locale, HomeSectionsCopy> = {
     downloadLabel: "Download",
   },
   "zh-Hans": {
+    navApps: "应用介绍",
     navGuides: "使用指南",
     navCompare: "对比 T3 Code",
     navTemplates: "Bot 模板",
@@ -150,6 +154,7 @@ const SECTIONS: Record<Locale, HomeSectionsCopy> = {
     downloadLabel: "下载",
   },
   ko: {
+    navApps: "앱 소개",
     navGuides: "가이드",
     navCompare: "T3 Code 비교",
     navTemplates: "Bot 템플릿",
@@ -188,6 +193,7 @@ const SECTIONS: Record<Locale, HomeSectionsCopy> = {
     downloadLabel: "다운로드",
   },
   es: {
+    navApps: "Apps",
     navGuides: "Guías",
     navCompare: "vs T3 Code",
     navTemplates: "Plantillas Bot",
@@ -228,6 +234,7 @@ const SECTIONS: Record<Locale, HomeSectionsCopy> = {
     downloadLabel: "Descargar",
   },
   "pt-BR": {
+    navApps: "Apps",
     navGuides: "Guias",
     navCompare: "vs T3 Code",
     navTemplates: "Modelos de Bot",
@@ -267,6 +274,7 @@ const SECTIONS: Record<Locale, HomeSectionsCopy> = {
     downloadLabel: "Baixar",
   },
   fr: {
+    navApps: "Apps",
     navGuides: "Guides",
     navCompare: "vs T3 Code",
     navTemplates: "Modèles Bot",
@@ -306,6 +314,7 @@ const SECTIONS: Record<Locale, HomeSectionsCopy> = {
     downloadLabel: "Télécharger",
   },
   de: {
+    navApps: "Apps",
     navGuides: "Guides",
     navCompare: "vs T3 Code",
     navTemplates: "Bot-Vorlagen",
@@ -346,6 +355,7 @@ const SECTIONS: Record<Locale, HomeSectionsCopy> = {
     downloadLabel: "Download",
   },
   pl: {
+    navApps: "Aplikacje",
     navGuides: "Poradniki",
     navCompare: "vs T3 Code",
     navTemplates: "Szablony Botów",
@@ -384,6 +394,7 @@ const SECTIONS: Record<Locale, HomeSectionsCopy> = {
     downloadLabel: "Pobierz",
   },
   ru: {
+    navApps: "Приложения",
     navGuides: "Руководства",
     navCompare: "vs T3 Code",
     navTemplates: "Шаблоны ботов",

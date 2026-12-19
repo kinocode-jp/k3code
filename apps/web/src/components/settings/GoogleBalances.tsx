@@ -40,6 +40,7 @@ import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Spinner } from "../ui/spinner";
+import { SettingsSection } from "./settingsLayout";
 
 type Service = Extract<GoogleUsageResult, { kind: "services" }>["services"][number];
 type Run = (input: GoogleUsageRequest, signal: AbortSignal) => Promise<GoogleUsageResult>;
@@ -92,7 +93,7 @@ function Status({ state }: { state: ReturnType<typeof useGoogleRequest> }) {
     billing: gt`No active billing account was found for this project.`,
     browser: gt`Install Chrome or Edge on the host and close any other billing sign-in window.`,
     unavailable: gt`No verified balance was returned. Sign in again or retry later.`,
-    missing: gt`Install the Google Cloud CLI for Cloud, or Node.js and npm for Gemini, on the host.`,
+    missing: gt`Install the Google Cloud CLI for Cloud, or save gemini-oauth.json in the host's secrets directory for Gemini Web.`,
     failed: gt`Request failed. Refresh the list and check permissions and dependent services.`,
     busy: gt`A billing check is already running on this host.`,
   };
@@ -333,9 +334,16 @@ function AntigravityAccounts({ environmentId }: { environmentId: EnvironmentId }
   )
     return null;
   return (
-    <div className="grid gap-2 border-b border-border pb-3">
+    <div className="grid gap-2 px-4 py-3 text-sm">
       <div className="flex items-center justify-between gap-2">
-        <strong>Antigravity</strong>
+        <a
+          className="text-xs text-muted-foreground underline underline-offset-2"
+          href="https://kinocode.jp/api/auth/google/manage"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          {gt`Kinocode`} · {gt`Google accounts`}
+        </a>
         {canAdd && name === null && (
           <Button
             size="sm"
@@ -455,126 +463,61 @@ function AntigravityAccounts({ environmentId }: { environmentId: EnvironmentId }
   );
 }
 
-export function GoogleBalances({
-  environmentId,
-  colab,
-  colabEnabled,
-  refresh,
-  pending,
-}: {
-  environmentId: EnvironmentId;
-  colab: { balance: number; checked: number } | null;
-  colabEnabled: boolean;
-  refresh: (() => void) | undefined;
-  pending: boolean;
-}) {
-  const gt = useGT();
+function useGoogleRunner(environmentId: EnvironmentId) {
   const allowed = useAtomValue(serverEnvironment.googleUsage.permissionAtom(environmentId));
   const invoke = useAtomCommand(serverEnvironment.googleUsage, { reportFailure: false });
   const run: Run = async (input, signal) => {
     const reply = await invoke({ environmentId, input }, { signal });
     return reply._tag === "Success" ? reply.value : { kind: "error", reason: "failed" };
   };
-  const autoColab = useEffectEvent(() => {
-    refresh?.();
-  });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- ホストごとの設定画面を開いた時に Colab の残量を再取得する。
-  useEffect(() => {
-    let mounted = true;
-    queueMicrotask(() => {
-      if (mounted && colabEnabled) autoColab();
-    });
-    return () => {
-      mounted = false;
-    };
-  }, [colabEnabled]);
-  return (
-    <div className="grid gap-3 px-4 py-3 text-sm">
-      <AntigravityAccounts key={environmentId} environmentId={environmentId} />
-      <div className="flex flex-wrap gap-4 text-sm">
-        <a
-          className="underline"
-          href="https://kinocode.jp/api/auth/google/manage"
-          target="_blank"
-          rel="noopener noreferrer"
-        >{gt`Google accounts`}</a>
-        <a
-          className="underline"
-          href="https://console.cloud.google.com/billing"
-          target="_blank"
-          rel="noopener noreferrer"
-        >{gt`Cloud credits`}</a>
-      </div>
-      {allowed && <WorkspaceAccounts key={environmentId} environmentId={environmentId} run={run} />}
-      <div className="flex flex-wrap items-center gap-2">
-        <strong>{gt`Google Colab`}</strong>
-        {colab ? (
-          <span className="text-xs">
-            {gt`Compute units left`} · <strong className="text-base">{colab.balance}</strong> ·{" "}
-            {new Date(colab.checked).toLocaleString()}
-          </span>
-        ) : (
-          <span className="text-xs">{colabEnabled ? gt`Not checked` : gt`Off`}</span>
-        )}
-        {refresh && (
-          <Button size="sm" variant="outline" disabled={pending} onClick={refresh}>
-            {pending ? gt`Working…` : gt`Check balance`}
-          </Button>
-        )}
-      </div>
-      {allowed ? (
-        <GoogleConnections key={environmentId} environmentId={environmentId} run={run} />
-      ) : (
-        <span>{gt`This connection cannot manage Google services.`}</span>
-      )}
-    </div>
-  );
+  return { allowed, run };
 }
 
-function GoogleConnections({ environmentId, run }: { environmentId: EnvironmentId; run: Run }) {
+function GeminiWebCard({ environmentId, run }: { environmentId: EnvironmentId; run: Run }) {
   const gt = useGT();
-  const [savedProject, saveProject] = useLocalStorage(
-    "k3code.googleProject." + environmentId,
-    "",
-    Schema.String,
+  const providers = useAtomValue(serverEnvironment.providersValueAtom(environmentId));
+  const hints = providers?.filter(
+    (p) =>
+      p.driver === antigravityDriver &&
+      p.enabled &&
+      p.auth.status === "authenticated" &&
+      p.auth.email,
   );
-  // A selection in another tab must not unmount an in-flight API change.
-  const [selected, setSelected] = useState(savedProject);
+  // null = 既定で先頭の Antigravity アカウントを login_hint に使う。"" = アカウント未指定で開く。
+  const [chosenEmail, setChosenEmail] = useState<string | null>(null);
+  const selectedEmail = chosenEmail === null ? (hints?.[0]?.auth.email ?? "") : chosenEmail;
   const [linked, setLinked] = useLocalStorage(
     "k3code.geminiUsage." + environmentId,
     false,
     Schema.Boolean,
   );
   const gemini = useGoogleRequest(run, linked ? { action: "gemini" } : undefined);
-  const disconnect = useGoogleRequest(run);
-  const [billingRevision, setBillingRevision] = useState(0);
-  const [changing, setChanging] = useState(false);
-  const projects = useGoogleRequest(run, { action: "projects" });
-  const list = projects.result?.kind === "projects" ? projects.result : null;
-  const project = list?.projects.includes(selected)
-    ? selected
-    : list?.current || list?.projects[0] || "";
+  const geminiStatus = useGoogleRequest(run, { action: "geminiStatus" });
+  const geminiInfo = geminiStatus.result?.kind === "geminiStatus" ? geminiStatus.result : null;
   return (
-    <>
-      <div className="flex flex-wrap items-center gap-2 border-t border-border/60 pt-3">
-        <strong>{gt`Gemini Web`}</strong>
+    <div className="grid gap-3 px-4 py-3 text-sm">
+      <div className="flex flex-wrap items-center gap-2">
         <Status state={gemini} />
         <Button
           size="sm"
           variant="outline"
           disabled={gemini.pending}
-          onClick={() => {
-            setLinked(true);
-            void gemini.request({ action: "gemini" });
+          onClick={async () => {
+            const reply = await gemini.request({ action: "gemini" });
+            if (reply?.kind === "balances") setLinked(true);
           }}
         >{gt`Check balance`}</Button>
         <Button
           size="sm"
           variant="outline"
           disabled={gemini.pending}
-          onClick={() => {
-            setLinked(true);
-            void gemini.request({ action: "connectGemini" });
+          onClick={async () => {
+            const reply = await gemini.request({
+              action: "connectGemini",
+              ...(selectedEmail ? { email: selectedEmail } : {}),
+            });
+            if (reply?.kind === "balances") setLinked(true);
+            void geminiStatus.request({ action: "geminiStatus" });
           }}
         >{gt`Sign in`}</Button>
         {linked && (
@@ -584,11 +527,149 @@ function GoogleConnections({ environmentId, run }: { environmentId: EnvironmentI
             onClick={() => setLinked(false)}
           >{gt`Stop automatic checks`}</Button>
         )}
+        {geminiInfo?.signedIn && (
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={gemini.pending}
+            onClick={async () => {
+              if ((await gemini.request({ action: "forgetGemini" }))?.kind === "done") {
+                setLinked(false);
+                void geminiStatus.request({ action: "geminiStatus" });
+              }
+            }}
+          >{gt`Forget Gemini session`}</Button>
+        )}
       </div>
-      <p className="text-xs text-muted-foreground">{gt`Checks use the unofficial Gemini App2API tool on the host. Google may suspend your account. Checking once enables automatic checks on this device.`}</p>
+      {hints && hints.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2">
+          {hints.map((p) => (
+            <Button
+              key={p.instanceId}
+              size="sm"
+              disabled={gemini.pending}
+              variant={selectedEmail === p.auth.email ? "default" : "outline"}
+              onClick={() =>
+                setChosenEmail(selectedEmail === p.auth.email ? "" : (p.auth.email ?? ""))
+              }
+            >
+              {gt`Use Antigravity account`} ·{" "}
+              {p.displayName &&
+              !p.displayName.includes("@") &&
+              !providers?.some(
+                (other) => other.instanceId !== p.instanceId && other.displayName === p.displayName,
+              )
+                ? p.displayName
+                : p.instanceId}
+            </Button>
+          ))}
+        </div>
+      )}
+      <p className="text-xs text-muted-foreground">{gt`Checks connect directly to Google's unofficial Gemini Web endpoint from the host. Google may restrict or suspend your account. Checking once enables automatic checks on this device.`}</p>
+      {geminiInfo && !geminiInfo.configured && (
+        <p className="text-xs text-muted-foreground">{gt`Save your Gemini OAuth client JSON as gemini-oauth.json in the host's secrets directory to sign in.`}</p>
+      )}
+      {geminiInfo?.signedIn && (
+        <div className="grid gap-1.5">
+          <label className="flex items-center gap-2 text-xs">
+            <Checkbox
+              disabled={geminiStatus.pending}
+              checked={geminiInfo.agent}
+              onCheckedChange={(on) =>
+                void geminiStatus.request({
+                  action: "updateGeminiAccess",
+                  agent: Boolean(on),
+                  youtube: Boolean(on) && geminiInfo.youtube,
+                })
+              }
+            />
+            {gt`Allow agents on this host to use Gemini Web (ask, search, image generation)`}
+          </label>
+          <label className="flex items-center gap-2 text-xs">
+            <Checkbox
+              disabled={geminiStatus.pending || !geminiInfo.agent}
+              checked={geminiInfo.agent && geminiInfo.youtube}
+              onCheckedChange={(on) =>
+                void geminiStatus.request({
+                  action: "updateGeminiAccess",
+                  agent: true,
+                  youtube: Boolean(on),
+                })
+              }
+            />
+            {gt`Allow YouTube video analysis (opt-in)`}
+          </label>
+        </div>
+      )}
       <Balances state={gemini} cloud={false} />
-      <div className="flex flex-wrap items-center gap-2 border-t border-border/60 pt-3">
-        <strong>{gt`Google Cloud`}</strong>
+    </div>
+  );
+}
+
+export function GeminiAccountsSection({ environmentId }: { environmentId: EnvironmentId }) {
+  const gt = useGT();
+  const { allowed, run } = useGoogleRunner(environmentId);
+  return (
+    <>
+      <SettingsSection
+        title="Antigravity"
+        description={gt`Manage Antigravity accounts and check usage windows on this host.`}
+      >
+        <AntigravityAccounts key={environmentId} environmentId={environmentId} />
+      </SettingsSection>
+      <SettingsSection
+        title={gt`Gemini Web`}
+        description={gt`Check Gemini Web remaining quota and manage agent access on this host.`}
+      >
+        {allowed ? (
+          <GeminiWebCard key={environmentId} environmentId={environmentId} run={run} />
+        ) : (
+          <p className="px-4 py-3 text-sm text-muted-foreground">{gt`This connection cannot manage Google services.`}</p>
+        )}
+      </SettingsSection>
+    </>
+  );
+}
+
+export function GoogleWorkspaceSection({ environmentId }: { environmentId: EnvironmentId }) {
+  const gt = useGT();
+  const { allowed, run } = useGoogleRunner(environmentId);
+  return (
+    <SettingsSection
+      title={gt`Google Workspace`}
+      description={gt`Connect Google Drive, Gmail, Calendar, Docs and Sheets on this host.`}
+    >
+      {allowed ? (
+        <div className="px-4 py-3 text-sm">
+          <WorkspaceAccounts key={environmentId} environmentId={environmentId} run={run} />
+        </div>
+      ) : (
+        <p className="px-4 py-3 text-sm text-muted-foreground">{gt`This connection cannot manage Google services.`}</p>
+      )}
+    </SettingsSection>
+  );
+}
+
+function GoogleCloudCard({ environmentId, run }: { environmentId: EnvironmentId; run: Run }) {
+  const gt = useGT();
+  const [savedProject, saveProject] = useLocalStorage(
+    "k3code.googleProject." + environmentId,
+    "",
+    Schema.String,
+  );
+  // A selection in another tab must not unmount an in-flight API change.
+  const [selected, setSelected] = useState(savedProject);
+  const disconnect = useGoogleRequest(run);
+  const [billingRevision, setBillingRevision] = useState(0);
+  const [changing, setChanging] = useState(false);
+  const projects = useGoogleRequest(run, { action: "projects" });
+  const list = projects.result?.kind === "projects" ? projects.result : null;
+  const project = list?.projects.includes(selected)
+    ? selected
+    : list?.current || list?.projects[0] || "";
+  return (
+    <div className="grid gap-3 px-4 py-3 text-sm">
+      <div className="flex flex-wrap items-center gap-2">
         <Status state={projects} />
         <Button
           size="sm"
@@ -656,7 +737,34 @@ function GoogleConnections({ environmentId, run }: { environmentId: EnvironmentI
           />
         </>
       )}
-    </>
+    </div>
+  );
+}
+
+export function GoogleCloudSection({ environmentId }: { environmentId: EnvironmentId }) {
+  const gt = useGT();
+  const { allowed, run } = useGoogleRunner(environmentId);
+  return (
+    <SettingsSection
+      title={gt`Google Cloud`}
+      description={gt`Inspect Cloud projects, billing credits and enabled APIs on this host.`}
+      headerAction={
+        <a
+          className="text-xs underline underline-offset-2"
+          href="https://console.cloud.google.com/billing"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          {gt`Cloud credits`}
+        </a>
+      }
+    >
+      {allowed ? (
+        <GoogleCloudCard key={environmentId} environmentId={environmentId} run={run} />
+      ) : (
+        <p className="px-4 py-3 text-sm text-muted-foreground">{gt`This connection cannot manage Google services.`}</p>
+      )}
+    </SettingsSection>
   );
 }
 type WorkspaceAccount = Extract<GoogleUsageResult, { kind: "accounts" }>["accounts"][number];
@@ -716,9 +824,8 @@ function WorkspaceAccounts({ environmentId, run }: { environmentId: EnvironmentI
     }
   };
   return (
-    <div className="grid min-w-0 gap-3 border-b border-border pb-3">
+    <div className="grid min-w-0 gap-3">
       <div className="flex flex-wrap items-center gap-2">
-        <strong>{gt`Google accounts`}</strong>
         <Status state={state} />
         <Button
           size="sm"

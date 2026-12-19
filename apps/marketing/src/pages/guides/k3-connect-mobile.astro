@@ -3,9 +3,9 @@ import Layout from "../../layouts/Layout.astro";
 import { articleJsonLd, breadcrumbJsonLd, faqJsonLd } from "../../lib/seo";
 
 const path = "/guides/k3-connect-mobile";
-const title = "スマホ（Android）から自宅 PC の AI エージェントを操作する手順 | K3 Connect";
+const title = "スマホ（iOS / Android）から自宅 PC の AI エージェントを操作する手順 | K3 Connect";
 const description =
-  "外出先のスマホから自宅 PC の Claude Code・Codex へ E2E 暗号化で安全に接続する K3 Connect の設定手順。Kinocode Cloud の簡単ログイン、自前 k3-relay セルフホスト、完了・承認通知の使い方を解説します。";
+  "外出先のスマホ（iOS / Android）から自宅 PC の Claude Code・Codex・Antigravity へ E2E 暗号化で安全に接続する K3 Connect の設定手順。同一アカウント自動同期、通知クイック返信、自前 k3-relay セルフホストを解説します。";
 
 const faqs = [
   {
@@ -56,10 +56,10 @@ const jsonLd = [
 
     <header class="article-header">
       <div class="article-eyebrow">E2E REMOTE ACCESS</div>
-      <h1>スマホ（Android）から自宅 PC の AI エージェントを安全に操作する（K3 Connect）</h1>
+      <h1>スマホ（iOS / Android）から自宅 PC の AI エージェントを安全に操作する（K3 Connect）</h1>
       <p class="article-lead">
         長時間の実装やテストを AI エージェントに任せたまま席を離れても、K3 Code の
-        <strong>K3 Connect</strong> と Android アプリがあれば、外出先から進捗確認・承認・追加指示までそのまま続けられます。
+        <strong>K3 Connect</strong> とモバイルアプリ（iOS / Android）があれば、外出先から進捗確認・承認・通知からの直接返信までそのまま続けられます。
         ルーターのポート開放は不要で、通信はホスト PC とスマホの間で E2E 暗号化されます。
       </p>
     </header>
@@ -84,21 +84,21 @@ const jsonLd = [
       <h2>2. セットアップ手順（最短 3 ステップ）</h2>
       <ol>
         <li>
-          <strong>PC と Android に K3 Code を入れる</strong>：<a href="/download">ダウンロードページ</a>から PC 版と Android APK をインストールします。
+          <strong>PC とスマホに K3 Code を入れる</strong>：<a href="/download">ダウンロードページ</a>から PC 版とモバイルアプリ（Android APK / iOS 準備中はブラウザからも接続可）を用意します。
         </li>
         <li>
-          <strong>PC 側で K3 Connect をオンにする</strong>：設定 → 共有とアクセス → K3 Connect を有効にし、Kinocode アカウントでログイン（または QR コードを表示）します。
+          <strong>PC 側で K3 Connect をオンにする</strong>：設定 → 接続と権限 → モバイルとアクセスから K3 Connect を有効にし、Kinocode アカウントでログイン（または QR コードを表示）します。
         </li>
         <li>
-          <strong>スマホから接続・承認する</strong>：Android アプリで同じ Kinocode アカウントにログインして対象 PC を選び、PC 画面で表示された確認コードを承認すれば接続完了です。
+          <strong>スマホから接続・承認する</strong>：同じ Kinocode アカウントでログインすると対象 PC が自動表示されます（QR ペアリングの場合は確認コードを承認して接続完了）。
         </li>
       </ol>
 
       <h2>3. 外出先で便利なプッシュ通知とゲスト共有</h2>
       <ul>
-        <li><strong>E2E 暗号化プッシュ通知</strong>：承認待ち・入力待ち・タスク完了・エラーをスマホへ通知。通知内容も端末側で復号されます。</li>
+        <li><strong>アプリを開かずに送れる通知クイック返信</strong>：承認待ち・入力待ち・タスク完了の E2E 通知から、そのまま返信を送信できます（オフライン時は復帰後に順番どおり再送）。</li>
         <li><strong>プロジェクト単位の通知抑止</strong>：バックグラウンドで回す Bot 用プロジェクトだけ「完了通知オフ・エラーと承認待ちだけオン」といった使い分けが可能です。</li>
-        <li><strong>VPS / 無人ホスト登録</strong>：<code>t3 connect --for</code> でヘッドレスサーバーも登録し、手元の PC・スマホから安全に操作できます。</li>
+        <li><strong>VPS / 無人ホスト登録</strong>：<code>k3 connect --for &lt;accountId&gt;</code> でヘッドレスサーバーも登録し、手元の PC・スマホから安全に操作できます。</li>
       </ul>
 
       <h2>よくある質問</h2>
@@ -113,7 +113,7 @@ const jsonLd = [
     </section>
 
     <aside class="article-cta">
-      <h2>PC 版と Android APK をダウンロード</h2>
+      <h2>PC 版とモバイルアプリをダウンロード</h2>
       <p>同じバージョンでそろえると、K3 Connect の最新改善をそのまま利用できます。</p>
       <div class="article-cta-actions">
         <a

@@ -1,0 +1,934 @@
+---
+import type { Locale } from "../i18n/locales";
+
+interface Props {
+  locale: Locale;
+  appsHref: string;
+}
+
+const { locale, appsHref } = Astro.props;
+const isJa = locale === "ja";
+
+interface ShowcaseStep {
+  readonly label: string;
+  readonly seekRatio: number;
+}
+
+interface ShowcaseFeature {
+  readonly id: string;
+  readonly badge: string;
+  readonly tabTitle: string;
+  readonly headline: string;
+  readonly summary: string;
+  readonly videoSrc: string;
+  readonly posterSrc: string;
+  readonly steps: ReadonlyArray<ShowcaseStep>;
+  readonly linkHref?: string;
+  readonly linkLabel?: string;
+}
+
+const features: ReadonlyArray<ShowcaseFeature> = isJa
+  ? [
+      {
+        id: "multipane",
+        badge: "Desktop & Web",
+        tabTitle: "最大 8 ペイン並列",
+        headline: "複数エージェントと常駐 Bot を 1 画面に並べて並列駆動",
+        summary:
+          "縦横ネスト分割で実装・レビュー・テスト監視を同時進行。ペインごとに独立したターミナルとプレビューを開け、空きペインからワンクリックでスレッドや Bot を呼び出せます。",
+        videoSrc: "/videos/feature-multipane.mp4",
+        posterSrc: "/videos/poster-feature-multipane.webp",
+        steps: [
+          { label: "1. 右・下へ自由に分割", seekRatio: 0.08 },
+          { label: "2. 複数スレッド & Bot を並列表示", seekRatio: 0.45 },
+          { label: "3. ペインごとの独立ターミナル", seekRatio: 0.78 },
+        ],
+        linkHref: "/guides/multi-pane-claude-codex",
+        linkLabel: "マルチペイン実践ガイドを見る",
+      },
+      {
+        id: "bots",
+        badge: "Desktop · Web · Mobile",
+        tabTitle: "常駐 Bot & バー切替",
+        headline: "役割と長期記憶を持つ常駐 Bot を、好みのレイアウトで常設",
+        summary:
+          "SOUL.md と MEMORY.md（20 世代履歴復元）を備えた Bot に「見回り」や「振り返りと自己改善」を自動化。カスタムアイコンや上下ブックマークバー表示にも対応しています。",
+        videoSrc: "/videos/feature-bots.mp4",
+        posterSrc: "/videos/poster-feature-bots.webp",
+        steps: [
+          { label: "1. メモリと実行履歴を一元管理", seekRatio: 0.1 },
+          { label: "2. 見回り・自己改善の自動化設定", seekRatio: 0.42 },
+          { label: "3. 上下ブックマークバーへ即切替", seekRatio: 0.74 },
+        ],
+        linkHref: "/templates",
+        linkLabel: "Bot テンプレート集を見る",
+      },
+      {
+        id: "thread-flow",
+        badge: "v0.2.30 新機能",
+        tabTitle: "スレッド生産性",
+        headline: "ショートプロンプト・スヌーズ・対応済で毎日の操作を最短化",
+        summary:
+          "よく使う指示を 1 クリックで送れるショートプロンプトは直接編集と表示維持に対応。新スレッド引き継ぎ時の自動対応済化やスヌーズで、サイドバーを常にすっきり保てます。",
+        videoSrc: "/videos/feature-thread-flow.mp4",
+        posterSrc: "/videos/poster-feature-thread-flow.webp",
+        steps: [
+          { label: "1. ショートプロンプトを常設表示", seekRatio: 0.12 },
+          { label: "2. スヌーズと詳細プレビュー", seekRatio: 0.48 },
+          { label: "3. ワンクリックで対応済セクションへ", seekRatio: 0.8 },
+        ],
+        linkHref: "/changelog",
+        linkLabel: "v0.2.30 の更新内容を見る",
+      },
+      {
+        id: "connect-cloud",
+        badge: "Remote · Cloud · MCP",
+        tabTitle: "K3 Connect & 外部連携",
+        headline: "スマホ同期・Google 利用枠・クラウドストレージ・外部 MCP を統合",
+        summary:
+          "同じ Kinocode アカウントでログインした PC・スマホを自動表示し、QR ペアリングにも対応。Google One / Antigravity のアカウント別利用枠、Colab GPU、Gemini Web 向け外部 MCP（/mcp）まで 1 箇所で管理できます。",
+        videoSrc: "/videos/feature-connect-cloud.mp4",
+        posterSrc: "/videos/poster-feature-connect-cloud.webp",
+        steps: [
+          { label: "1. K3 Connect（QR / Kinocode 同期）", seekRatio: 0.05 },
+          { label: "2. Google / Colab / クラウドストレージ", seekRatio: 0.4 },
+          { label: "3. 外部 MCP (/mcp) & 利用上限管理", seekRatio: 0.75 },
+        ],
+        linkHref: "/guides/k3-connect-mobile",
+        linkLabel: "K3 Connect 連携ガイドを見る",
+      },
+      {
+        id: "settings-ux",
+        badge: "v0.2.30 刷新",
+        tabTitle: "迷わない設定 UX",
+        headline: "クイックメニューとカテゴリ整理で、欲しい設定にすぐ届く",
+        summary:
+          "情報過多になりやすい設定画面をトピック単位・タブ別に整理。簡潔な 1 行説明と使用ケース付きツールチップ、インクリメンタル検索で迷わずカスタマイズできます。",
+        videoSrc: "/videos/feature-settings-ux.mp4",
+        posterSrc: "/videos/poster-feature-settings-ux.webp",
+        steps: [
+          { label: "1. クイックメニュー & カテゴリ一覧", seekRatio: 0.08 },
+          { label: "2. トピック分割された見やすい画面", seekRatio: 0.44 },
+          { label: "3. 通知・確認・チャット設定へ即移動", seekRatio: 0.76 },
+        ],
+        linkHref: appsHref,
+        linkLabel: "各種アプリ（Desktop / Mobile / Web）を見る",
+      },
+    ]
+  : [
+      {
+        id: "multipane",
+        badge: "Desktop & Web",
+        tabTitle: "8-Pane Splits",
+        headline: "Drive multiple coding agents and Bots side by side in one window",
+        summary:
+          "Nest up to 8 horizontal and vertical panes for coding, reviews, and test watching. Each pane gets its own terminal, preview, and 1-click thread or Bot picker.",
+        videoSrc: "/videos/feature-multipane.mp4",
+        posterSrc: "/videos/poster-feature-multipane.webp",
+        steps: [
+          { label: "1. Split right or down effortlessly", seekRatio: 0.08 },
+          { label: "2. Run threads & Bots side by side", seekRatio: 0.45 },
+          { label: "3. Independent terminal per pane", seekRatio: 0.78 },
+        ],
+        linkHref: "/en/guides/multi-pane-claude-codex",
+        linkLabel: "Read multi-pane guide",
+      },
+      {
+        id: "bots",
+        badge: "Desktop · Web · Mobile",
+        tabTitle: "Bots & Bookmark Bar",
+        headline: "Persistent Bots with memory, schedules, and flexible bar layouts",
+        summary:
+          "Give each Bot a SOUL.md role and 20-version MEMORY.md history, enable scheduled patrol or self-improvement runs, and dock Bots in the sidebar or top/bottom bookmark bar.",
+        videoSrc: "/videos/feature-bots.mp4",
+        posterSrc: "/videos/poster-feature-bots.webp",
+        steps: [
+          { label: "1. Dedicated memory & run history", seekRatio: 0.1 },
+          { label: "2. Automated patrol & self-review", seekRatio: 0.42 },
+          { label: "3. Switch sidebar or bookmark bars", seekRatio: 0.74 },
+        ],
+        linkHref: "/en/templates",
+        linkLabel: "Browse Bot templates",
+      },
+      {
+        id: "thread-flow",
+        badge: "New in v0.2.30",
+        tabTitle: "Thread Productivity",
+        headline: "Quick Prompts, Snooze, and auto-settle keep your sidebar focused",
+        summary:
+          "Pin Quick Prompts open across threads with inline editing, snooze non-urgent threads for later, and auto-settle source threads when continuing in a fresh handoff thread.",
+        videoSrc: "/videos/feature-thread-flow.mp4",
+        posterSrc: "/videos/poster-feature-thread-flow.webp",
+        steps: [
+          { label: "1. Persistent Quick Prompts bar", seekRatio: 0.12 },
+          { label: "2. Quick thread hover & snooze", seekRatio: 0.48 },
+          { label: "3. One-click settle & archive view", seekRatio: 0.8 },
+        ],
+        linkHref: "/en/changelog",
+        linkLabel: "See v0.2.30 changelog",
+      },
+      {
+        id: "connect-cloud",
+        badge: "Remote · Cloud · MCP",
+        tabTitle: "K3 Connect & Cloud",
+        headline: "Sync PCs and phones, track Google quotas, and share local MCP safely",
+        summary:
+          "Auto-discover machines signed into the same Kinocode account or pair via QR code. Manage Google One / Antigravity per-account quotas, Colab GPU, Cloud Storage, and OAuth 2.1 /mcp in one place.",
+        videoSrc: "/videos/feature-connect-cloud.mp4",
+        posterSrc: "/videos/poster-feature-connect-cloud.webp",
+        steps: [
+          { label: "1. K3 Connect (QR & account sync)", seekRatio: 0.05 },
+          { label: "2. Google, Colab & Cloud Storage", seekRatio: 0.4 },
+          { label: "3. External /mcp & spend caps", seekRatio: 0.75 },
+        ],
+        linkHref: "/en/guides/k3-connect-mobile",
+        linkLabel: "Read K3 Connect guide",
+      },
+      {
+        id: "settings-ux",
+        badge: "Refreshed in v0.2.30",
+        tabTitle: "Clean Settings UX",
+        headline: "Find any preference immediately with Quick Menu and scoped topics",
+        summary:
+          "Redesigned settings directory with customizable Quick Menu shortcuts, tabbed keybindings and diagnostics, concise one-line hints, and detailed use-case tooltips.",
+        videoSrc: "/videos/feature-settings-ux.mp4",
+        posterSrc: "/videos/poster-feature-settings-ux.webp",
+        steps: [
+          { label: "1. Quick Menu & category directory", seekRatio: 0.08 },
+          { label: "2. Scoped low-scroll topic views", seekRatio: 0.44 },
+          { label: "3. Instant jump across preferences", seekRatio: 0.76 },
+        ],
+        linkHref: appsHref,
+        linkLabel: "Explore Desktop, Mobile & Web apps",
+      },
+    ];
+
+const headingEyebrow = isJa ? "INTERACTIVE FEATURE TOUR" : "INTERACTIVE FEATURE TOUR";
+const headingTitle = isJa
+  ? "最新機能を、実機の動きで体験する"
+  : "Explore the latest features in live motion";
+const headingSub = isJa
+  ? "タブをクリックすると実機録画した最新機能のデモが切り替わります。下のステップを押すと見たい場面へすぐジャンプできます。"
+  : "Click any feature tab to watch real-app recordings from K3 Code v0.2.30. Click any step below the player to jump straight to that moment.";
+const playLabel = isJa ? "再生" : "Play";
+const pauseLabel = isJa ? "一時停止" : "Pause";
+const nextLabel = isJa ? "次の機能へ" : "Next feature";
+const speedAriaLabel = isJa ? "再生速度を切り替え" : "Toggle playback speed";
+---
+
+<section id="interactive-tour" class="sec-tour" data-feature-showcase>
+  <div class="container">
+    <div class="tour-head">
+      <span class="eyebrow">{headingEyebrow}</span>
+      <h2>{headingTitle}</h2>
+      <p>{headingSub}</p>
+    </div>
+
+    <div class="tour-tabs" role="tablist" aria-label={headingTitle}>
+      {features.map((feat, idx) => (
+        <button
+          type="button"
+          id={`tour-tab-${feat.id}`}
+          class:list={["tour-tab", idx === 0 && "is-active"]}
+          role="tab"
+          aria-selected={idx === 0 ? "true" : "false"}
+          aria-controls={`tour-panel-${feat.id}`}
+          tabindex={idx === 0 ? 0 : -1}
+          data-tour-tab={feat.id}
+          data-video-src={feat.videoSrc}
+          data-poster-src={feat.posterSrc}
+          data-track-event="feature_tour_tab"
+          data-track-label={feat.id}
+        >
+          <span class="tour-tab-num">0{idx + 1}</span>
+          <span class="tour-tab-text">{feat.tabTitle}</span>
+        </button>
+      ))}
+    </div>
+
+    <div class="tour-stage tile">
+      <div class="tour-video-col">
+        <div class="tour-window-bar" aria-hidden="true">
+          <div class="tour-dots">
+            <span></span><span></span><span></span>
+          </div>
+          <span class="tour-window-title" data-tour-window-title>
+            K3 Code · {features[0]!.tabTitle}
+          </span>
+          <span class="tour-live-pill">Real App Capture</span>
+        </div>
+
+        <div class="tour-video-wrap">
+          <video
+            class="tour-video"
+            data-tour-video
+            src={features[0]!.videoSrc}
+            poster={features[0]!.posterSrc}
+            muted
+            loop
+            playsinline
+            preload="none"
+          ></video>
+        </div>
+
+        <div class="tour-controls">
+          <button
+            type="button"
+            class="tour-ctrl-btn"
+            data-tour-play-toggle
+            data-play-label={playLabel}
+            data-pause-label={pauseLabel}
+            aria-label={playLabel}
+          >
+            <svg class="icon-pause is-hidden" width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>
+            <svg class="icon-play" width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+            <span data-tour-play-text>{playLabel}</span>
+          </button>
+
+          <div class="tour-progress-track" data-tour-scrub role="slider" aria-label="Video progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" tabindex="0">
+            <div class="tour-progress-fill" data-tour-progress></div>
+          </div>
+
+          <button
+            type="button"
+            class="tour-ctrl-btn tour-speed-btn"
+            data-tour-speed
+            aria-label={speedAriaLabel}
+          >
+            1.0x
+          </button>
+
+          <button
+            type="button"
+            class="tour-ctrl-btn tour-next-btn"
+            data-tour-next
+          >
+            <span>{nextLabel}</span>
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 5l7 7-7 7"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <div class="tour-info-col">
+        {features.map((feat, idx) => (
+          <div
+            id={`tour-panel-${feat.id}`}
+            class:list={["tour-panel", idx === 0 && "is-active"]}
+            role="tabpanel"
+            aria-labelledby={`tour-tab-${feat.id}`}
+            hidden={idx !== 0}
+            data-tour-panel={feat.id}
+          >
+            <span class="tour-badge">{feat.badge}</span>
+            <h3>{feat.headline}</h3>
+            <p class="tour-summary">{feat.summary}</p>
+
+            <div class="tour-steps" role="group" aria-label={isJa ? "チャプター移動" : "Jump to step"}>
+              {feat.steps.map((step, sIdx) => (
+                <button
+                  type="button"
+                  class:list={["tour-step-btn", sIdx === 0 && "is-current"]}
+                  data-tour-step
+                  data-seek-ratio={String(step.seekRatio)}
+                  data-step-index={String(sIdx)}
+                >
+                  <span class="tour-step-dot" aria-hidden="true"></span>
+                  <span>{step.label}</span>
+                </button>
+              ))}
+            </div>
+
+            {feat.linkHref && feat.linkLabel && (
+              <div class="tour-panel-foot">
+                <a class="tour-detail-link" href={feat.linkHref}>
+                  <span>{feat.linkLabel}</span>
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 5l7 7-7 7"/></svg>
+                </a>
+              </div>
+            )}
+          </div>
+        ))}
+      </div>
+    </div>
+  </div>
+</section>
+
+<script>
+  document.querySelectorAll<HTMLElement>("[data-feature-showcase]").forEach((root) => {
+    const tabs = Array.from(root.querySelectorAll<HTMLButtonElement>("[data-tour-tab]"));
+    const panels = Array.from(root.querySelectorAll<HTMLElement>("[data-tour-panel]"));
+    const video = root.querySelector<HTMLVideoElement>("[data-tour-video]");
+    const windowTitle = root.querySelector<HTMLElement>("[data-tour-window-title]");
+    const playToggle = root.querySelector<HTMLButtonElement>("[data-tour-play-toggle]");
+    const playText = root.querySelector<HTMLElement>("[data-tour-play-text]");
+    const iconPause = playToggle?.querySelector<SVGElement>(".icon-pause");
+    const iconPlay = playToggle?.querySelector<SVGElement>(".icon-play");
+    const progressFill = root.querySelector<HTMLElement>("[data-tour-progress]");
+    const scrubTrack = root.querySelector<HTMLElement>("[data-tour-scrub]");
+    const speedBtn = root.querySelector<HTMLButtonElement>("[data-tour-speed]");
+    const nextBtn = root.querySelector<HTMLButtonElement>("[data-tour-next]");
+
+    if (!video || tabs.length === 0) return;
+
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    let activeIndex = 0;
+    let userPaused = reducedMotion;
+    let isVisible = false;
+    let playbackRate = 1.0;
+
+    const syncPlayUi = () => {
+      if (!playToggle) return;
+      const playing = !video.paused;
+      const label = playing ? playToggle.dataset.pauseLabel ?? "Pause" : playToggle.dataset.playLabel ?? "Play";
+      playToggle.setAttribute("aria-label", label);
+      if (playText) playText.textContent = label;
+      if (iconPause) iconPause.classList.toggle("is-hidden", !playing);
+      if (iconPlay) iconPlay.classList.toggle("is-hidden", playing);
+    };
+
+    const highlightStepForRatio = (ratio: number) => {
+      const panel = panels[activeIndex];
+      if (!panel) return;
+      const stepBtns = Array.from(panel.querySelectorAll<HTMLButtonElement>("[data-tour-step]"));
+      let bestIdx = 0;
+      stepBtns.forEach((btn, i) => {
+        const threshold = Number(btn.dataset.seekRatio ?? "0");
+        if (ratio >= Math.max(0, threshold - 0.04)) bestIdx = i;
+      });
+      stepBtns.forEach((btn, i) => {
+        btn.classList.toggle("is-current", i === bestIdx);
+      });
+    };
+
+    const activate = (index: number, moveFocus = false, shouldAutoplay = true) => {
+      const target = tabs[index];
+      if (!target) return;
+      activeIndex = index;
+      const id = target.dataset.tourTab;
+      const src = target.dataset.videoSrc;
+      const poster = target.dataset.posterSrc;
+      const tabLabel = target.querySelector(".tour-tab-text")?.textContent?.trim() ?? "";
+
+      tabs.forEach((t, i) => {
+        const active = i === index;
+        t.classList.toggle("is-active", active);
+        t.setAttribute("aria-selected", String(active));
+        t.tabIndex = active ? 0 : -1;
+      });
+      panels.forEach((p) => {
+        const active = p.dataset.tourPanel === id;
+        p.classList.toggle("is-active", active);
+        p.hidden = !active;
+      });
+      if (windowTitle) windowTitle.textContent = `K3 Code · ${tabLabel}`;
+      if (poster) video.poster = poster;
+      if (progressFill) progressFill.style.width = "0%";
+      highlightStepForRatio(0);
+
+      if (src && video.getAttribute("src") !== src) {
+        video.setAttribute("src", src);
+        video.preload = "metadata";
+        video.load();
+      } else {
+        video.currentTime = 0;
+      }
+      video.defaultPlaybackRate = playbackRate;
+      video.playbackRate = playbackRate;
+      if (shouldAutoplay && !userPaused) {
+        void video.play().catch(() => {});
+      }
+      syncPlayUi();
+      if (moveFocus) target.focus();
+    };
+
+    tabs.forEach((tab, index) => {
+      tab.addEventListener("click", () => {
+        if (!reducedMotion) userPaused = false;
+        activate(index, false, true);
+      });
+      tab.addEventListener("keydown", (event) => {
+        if (event.key === "ArrowRight") {
+          event.preventDefault();
+          activate((index + 1) % tabs.length, true, true);
+        } else if (event.key === "ArrowLeft") {
+          event.preventDefault();
+          activate((index - 1 + tabs.length) % tabs.length, true, true);
+        } else if (event.key === "Home") {
+          event.preventDefault();
+          activate(0, true, true);
+        } else if (event.key === "End") {
+          event.preventDefault();
+          activate(tabs.length - 1, true, true);
+        }
+      });
+    });
+
+    panels.forEach((panel) => {
+      panel.querySelectorAll<HTMLButtonElement>("[data-tour-step]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const ratio = Number(btn.dataset.seekRatio ?? "0");
+          const seekAndPlay = () => {
+            if (Number.isFinite(video.duration) && video.duration > 0) {
+              video.currentTime = Math.min(video.duration - 0.1, Math.max(0, video.duration * ratio));
+            }
+            userPaused = false;
+            void video.play().catch(() => {});
+            highlightStepForRatio(ratio);
+          };
+          if (video.readyState >= 1) {
+            seekAndPlay();
+          } else {
+            video.preload = "metadata";
+            video.addEventListener("loadedmetadata", seekAndPlay, { once: true });
+            video.load();
+          }
+        });
+      });
+    });
+
+    playToggle?.addEventListener("click", () => {
+      if (video.paused) {
+        userPaused = false;
+        if (video.preload === "none") video.preload = "metadata";
+        void video.play().catch(() => {});
+      } else {
+        userPaused = true;
+        video.pause();
+      }
+      syncPlayUi();
+    });
+
+    speedBtn?.addEventListener("click", () => {
+      playbackRate = playbackRate === 1.0 ? 1.5 : 1.0;
+      video.defaultPlaybackRate = playbackRate;
+      video.playbackRate = playbackRate;
+      speedBtn.textContent = `${playbackRate.toFixed(1)}x`;
+    });
+
+    nextBtn?.addEventListener("click", () => {
+      if (!reducedMotion) userPaused = false;
+      activate((activeIndex + 1) % tabs.length, false, true);
+    });
+
+    scrubTrack?.addEventListener("click", (event) => {
+      if (!Number.isFinite(video.duration) || video.duration <= 0) return;
+      const rect = scrubTrack.getBoundingClientRect();
+      const ratio = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width));
+      video.currentTime = video.duration * ratio;
+      if (progressFill) progressFill.style.width = `${(ratio * 100).toFixed(1)}%`;
+      scrubTrack.setAttribute("aria-valuenow", String(Math.round(ratio * 100)));
+      highlightStepForRatio(ratio);
+    });
+
+    scrubTrack?.addEventListener("keydown", (event) => {
+      if (!Number.isFinite(video.duration) || video.duration <= 0) return;
+      let nextRatio: number | null = null;
+      const currentRatio = video.currentTime / video.duration;
+      if (event.key === "ArrowRight") nextRatio = Math.min(1, currentRatio + 0.05);
+      else if (event.key === "ArrowLeft") nextRatio = Math.max(0, currentRatio - 0.05);
+      else if (event.key === "Home") nextRatio = 0;
+      else if (event.key === "End") nextRatio = 1;
+      if (nextRatio === null) return;
+      event.preventDefault();
+      video.currentTime = Math.min(video.duration - 0.05, Math.max(0, video.duration * nextRatio));
+      if (progressFill) progressFill.style.width = `${(nextRatio * 100).toFixed(1)}%`;
+      scrubTrack.setAttribute("aria-valuenow", String(Math.round(nextRatio * 100)));
+      highlightStepForRatio(nextRatio);
+    });
+
+    syncPlayUi();
+
+    video.addEventListener("play", syncPlayUi);
+    video.addEventListener("pause", syncPlayUi);
+    video.addEventListener("timeupdate", () => {
+      if (!Number.isFinite(video.duration) || video.duration <= 0) return;
+      const ratio = video.currentTime / video.duration;
+      const pct = Math.min(100, Math.max(0, ratio * 100));
+      if (progressFill) progressFill.style.width = `${pct.toFixed(1)}%`;
+      scrubTrack?.setAttribute("aria-valuenow", String(Math.round(pct)));
+      highlightStepForRatio(ratio);
+    });
+
+    if ("IntersectionObserver" in window) {
+      const observer = new IntersectionObserver(
+        (entries) => {
+          const entry = entries[0];
+          if (!entry) return;
+          isVisible = entry.isIntersecting;
+          if (isVisible && !userPaused) {
+            if (video.preload === "none") video.preload = "metadata";
+            video.playbackRate = playbackRate;
+            void video.play().catch(() => {});
+          } else if (!isVisible) {
+            video.pause();
+          }
+        },
+        { threshold: 0.25 },
+      );
+      observer.observe(root);
+    }
+  });
+</script>
+
+<style>
+  .sec-tour {
+    position: relative;
+    padding: 84px 0;
+    border-top: 1px solid var(--border);
+    background: linear-gradient(180deg, rgba(22, 94, 240, 0.04) 0%, rgba(255, 255, 255, 0) 65%);
+  }
+
+  .tour-head {
+    text-align: center;
+    max-width: 740px;
+    margin: 0 auto 30px;
+  }
+
+  .tour-head .eyebrow {
+    display: inline-block;
+    margin-bottom: 12px;
+  }
+
+  .tour-head h2 {
+    font-size: clamp(26px, 3.6vw, 40px);
+    letter-spacing: -0.025em;
+    line-height: 1.18;
+    margin: 0 0 12px;
+    color: var(--fg);
+  }
+
+  .tour-head p {
+    font-size: 15.5px;
+    line-height: 1.75;
+    color: var(--fg-muted);
+    margin: 0;
+    text-wrap: balance;
+  }
+
+  .tour-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px;
+    margin-bottom: 24px;
+  }
+
+  .tour-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 16px;
+    border-radius: 999px;
+    border: 1px solid var(--border-strong);
+    background: #ffffff;
+    color: var(--fg-muted);
+    font-size: 13.5px;
+    font-weight: 600;
+    transition: border-color 0.18s ease, background 0.18s ease, color 0.18s ease, box-shadow 0.18s ease;
+  }
+
+  .tour-tab:hover {
+    border-color: var(--k3);
+    color: var(--fg);
+    background: var(--k3-soft);
+  }
+
+  .tour-tab.is-active {
+    background: linear-gradient(135deg, #165ef0, #0f47be);
+    border-color: #165ef0;
+    color: #ffffff;
+    box-shadow: 0 8px 20px -8px rgba(22, 94, 240, 0.6);
+  }
+
+  .tour-tab-num {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    opacity: 0.72;
+  }
+
+  .tour-stage {
+    display: grid;
+    grid-template-columns: minmax(0, 1.55fr) minmax(300px, 1fr);
+    border-radius: 18px;
+    border-color: var(--k3-border);
+    background: #ffffff;
+    box-shadow: 0 24px 60px -24px rgba(15, 23, 42, 0.18), 0 2px 6px rgba(15, 23, 42, 0.05);
+  }
+
+  .tour-video-col {
+    display: flex;
+    flex-direction: column;
+    background: #f4f7fc;
+    border-right: 1px solid var(--border);
+  }
+
+  .tour-window-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--border);
+    background: #ffffff;
+  }
+
+  .tour-dots {
+    display: inline-flex;
+    gap: 6px;
+  }
+
+  .tour-dots span {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: #cbd5e1;
+  }
+
+  .tour-dots span:nth-child(1) {
+    background: #fca5a5;
+  }
+
+  .tour-dots span:nth-child(2) {
+    background: #fcd34d;
+  }
+
+  .tour-dots span:nth-child(3) {
+    background: #86efac;
+  }
+
+  .tour-window-title {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    color: var(--fg-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .tour-live-pill {
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    font-weight: 600;
+    color: var(--k3);
+    background: var(--k3-soft);
+    border: 1px solid var(--k3-border);
+    padding: 2px 8px;
+    border-radius: 999px;
+    white-space: nowrap;
+  }
+
+  .tour-video-wrap {
+    position: relative;
+    aspect-ratio: 16 / 10;
+    background: #eef3fb;
+    overflow: hidden;
+  }
+
+  .tour-video {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  .tour-controls {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 14px;
+    border-top: 1px solid var(--border);
+    background: #ffffff;
+  }
+
+  .tour-ctrl-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 10px;
+    border-radius: 8px;
+    border: 1px solid var(--border-strong);
+    background: #ffffff;
+    color: var(--fg-muted);
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+    transition: border-color 0.16s ease, color 0.16s ease, background 0.16s ease;
+  }
+
+  .tour-ctrl-btn:hover {
+    border-color: var(--k3);
+    color: var(--k3);
+    background: var(--k3-soft);
+  }
+
+  .is-hidden {
+    display: none;
+  }
+
+  .tour-speed-btn {
+    font-family: var(--font-mono);
+    min-width: 48px;
+    justify-content: center;
+  }
+
+  .tour-progress-track {
+    flex: 1;
+    height: 8px;
+    border-radius: 999px;
+    background: var(--bg-elev);
+    cursor: pointer;
+    overflow: hidden;
+  }
+
+  .tour-progress-fill {
+    width: 0%;
+    height: 100%;
+    border-radius: 999px;
+    background: linear-gradient(90deg, #3b82f6, #165ef0);
+    transition: width 0.18s linear;
+  }
+
+  .tour-info-col {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    padding: 28px 26px;
+  }
+
+  .tour-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .tour-panel[hidden] {
+    display: none;
+  }
+
+  .tour-badge {
+    align-self: flex-start;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--k3);
+    background: var(--k3-soft);
+    border: 1px solid var(--k3-border);
+    border-radius: 999px;
+    padding: 3px 10px;
+  }
+
+  .tour-panel h3 {
+    font-size: 21px;
+    line-height: 1.32;
+    letter-spacing: -0.02em;
+    color: var(--fg);
+    margin: 0;
+  }
+
+  .tour-summary {
+    font-size: 14px;
+    line-height: 1.75;
+    color: var(--fg-muted);
+    margin: 0;
+  }
+
+  .tour-steps {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-top: 4px;
+  }
+
+  .tour-step-btn {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    text-align: left;
+    padding: 10px 12px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: #f8fbff;
+    color: var(--fg-muted);
+    font-size: 13px;
+    font-weight: 500;
+    transition: border-color 0.16s ease, background 0.16s ease, color 0.16s ease;
+  }
+
+  .tour-step-btn:hover {
+    border-color: var(--k3-border);
+    color: var(--fg);
+  }
+
+  .tour-step-btn.is-current {
+    border-color: var(--k3);
+    background: var(--k3-soft);
+    color: var(--k3-dark);
+    font-weight: 600;
+  }
+
+  .tour-step-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #cbd5e1;
+    flex: none;
+    transition: background 0.16s ease;
+  }
+
+  .tour-step-btn.is-current .tour-step-dot {
+    background: var(--k3);
+  }
+
+  .tour-panel-foot {
+    margin-top: 6px;
+    padding-top: 14px;
+    border-top: 1px solid var(--border);
+  }
+
+  .tour-detail-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 13.5px;
+    font-weight: 600;
+    color: var(--k3);
+  }
+
+  .tour-detail-link:hover {
+    color: var(--k3-dark);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+
+  @media (max-width: 960px) {
+    .tour-stage {
+      grid-template-columns: 1fr;
+    }
+
+    .tour-video-col {
+      border-right: 0;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .tour-info-col {
+      padding: 22px 20px;
+    }
+  }
+
+  @media (max-width: 640px) {
+    .tour-tabs {
+      justify-content: flex-start;
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      padding-bottom: 4px;
+    }
+
+    .tour-tab {
+      flex: none;
+    }
+
+    .tour-next-btn span {
+      display: none;
+    }
+  }
+</style>

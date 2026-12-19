@@ -37,6 +37,8 @@ git push origin v0.2.13
 
 Google Auth Platform のプロジェクト `k3-code` でデスクトップアプリ用クライアントを作成し、ダウンロードした JSON を GitHub Actions のリポジトリシークレット `K3CODE_GOOGLE_DESKTOP_OAUTH_JSON` に設定します。通常版および Microsoft Store 版のビルドで使用します。未設定のビルドではホスト側の手動設定が必要です。
 
+Gemini Web 残高照会用の OAuth クライアントも同様に、ビルド時シークレット `K3CODE_GEMINI_OAUTH_JSON` またはホスト側の `secrets/gemini-oauth.json`（もしくは環境変数 `GEMINI_OAUTH_CLIENT_ID` / `GEMINI_OAUTH_CLIENT_SECRET`）から読み込みます。リポジトリへ直接コミットしないでください。
+
 デスクトップアプリのクライアント情報は配布物から取り出せます。ウェブアプリ用の秘密鍵、サービスアカウントや利用者のトークンは登録しないでください。一般配布前に、対象ユーザーと要求するスコープの審査状況を Google Auth Platform で確認します。テスト中は登録されたテストユーザーで接続を確認します。
 
 ### iOS App Store / TestFlight 自動化

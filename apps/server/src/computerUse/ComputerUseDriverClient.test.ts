@@ -1,6 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 
 import {
+  CUA_DRIVER_MCP_ARGS,
   extractMcpToolCallResult,
   parseDoctorPermissions,
   summarizeDriverTools,
@@ -69,5 +70,9 @@ describe("ComputerUseDriverClient helpers", () => {
     expect(summaries[0]).toEqual({ name: "list_windows", description: "List windows" });
     expect(summaries[1]?.description.length).toBe(140);
     expect(summaries[1]?.description.endsWith("...")).toBe(true);
+  });
+
+  it("launches cua-driver mcp with existing-profile grant by default", () => {
+    expect(CUA_DRIVER_MCP_ARGS).toEqual(["mcp", "--grant", "existing-profile"]);
   });
 });
