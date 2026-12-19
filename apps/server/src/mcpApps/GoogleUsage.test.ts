@@ -293,9 +293,15 @@ it.effect("Gemini Web は最小スコープで自前 OAuth 接続・残高照会
     expect(
       yield* runGemini({
         action: "saveGeminiClient",
-        clientJson: JSON.stringify({
+        clientJson: JSON.stringify({ installed: { client_id: "gemini-test-id" } }),
+      }),
+    ).toEqual({ kind: "error", reason: "invalid" });
+    expect(
+      yield* runGemini({
+        action: "saveGeminiClient",
+        clientJson: `\uFEFF${JSON.stringify({
           installed: { client_id: "gemini-test-id", client_secret: "gemini-sec" },
-        }),
+        })}`,
       }),
     ).toMatchObject({ kind: "geminiStatus", configured: true });
 

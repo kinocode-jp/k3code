@@ -37,6 +37,11 @@ const PROVIDER_OPTION_NAMES: Readonly<Record<string, string | Msg>> = {
 
 /** @public */
 export function providerOptionNameLabel(name: string, resolve: M = mFallback): string {
-  const label = PROVIDER_OPTION_NAMES[name] ?? PROVIDER_OPTION_NAMES[name.trim()];
-  return label === undefined ? name : resolve(label);
+  const trimmed = name.trim();
+  const key = Object.hasOwn(PROVIDER_OPTION_NAMES, name)
+    ? name
+    : Object.hasOwn(PROVIDER_OPTION_NAMES, trimmed)
+      ? trimmed
+      : null;
+  return key === null ? name : resolve(PROVIDER_OPTION_NAMES[key]!);
 }

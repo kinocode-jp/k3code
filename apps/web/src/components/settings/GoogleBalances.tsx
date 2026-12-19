@@ -497,6 +497,9 @@ function GeminiWebCard({ environmentId, run }: { environmentId: EnvironmentId; r
   const geminiStatus = useGoogleRequest(run, { action: "geminiStatus" });
   const geminiInfo = geminiStatus.result?.kind === "geminiStatus" ? geminiStatus.result : null;
   const [clientJson, setClientJson] = useState("");
+  // Only a failed save asks for a client: any other error leaves a host that already has one alone.
+  const [clientSaveFailed, setClientSaveFailed] = useState(false);
+  const needsClient = geminiInfo ? !geminiInfo.configured : clientSaveFailed;
   return (
     <div className="grid gap-3 px-4 py-3 text-sm">
       <div className="flex flex-wrap items-center gap-2">
@@ -569,7 +572,7 @@ function GeminiWebCard({ environmentId, run }: { environmentId: EnvironmentId; r
         </div>
       )}
       <p className="text-xs text-muted-foreground">{gt`Checks connect directly to Google's unofficial Gemini Web endpoint from the host. Google may restrict or suspend your account. Checking once enables automatic checks on this device.`}</p>
-      {(geminiInfo ? !geminiInfo.configured : geminiStatus.result?.kind === "error") && (
+      {needsClient && (
         <div className="grid gap-2">
           <p className="text-xs text-muted-foreground">
             {gt`Signing in needs a Google OAuth client: create one of type "Desktop app" in Google Cloud Console, then paste its JSON here. The host saves it as gemini-oauth.json in its secrets directory.`}
@@ -590,10 +593,14 @@ function GeminiWebCard({ environmentId, run }: { environmentId: EnvironmentId; r
             disabled={geminiStatus.pending || clientJson.trim().length === 0}
             onClick={async () => {
               const reply = await geminiStatus.request({ action: "saveGeminiClient", clientJson });
-              if (reply?.kind === "geminiStatus") setClientJson("");
+              const saved = reply?.kind === "geminiStatus";
+              setClientSaveFailed(!saved);
+              if (saved) setClientJson("");
             }}
           >{gt`Save OAuth client`}</Button>
-          {geminiStatus.result?.kind === "error" && <Status state={geminiStatus} />}
+          {clientSaveFailed && geminiStatus.result?.kind === "error" && (
+            <Status state={geminiStatus} />
+          )}
         </div>
       )}
       {geminiInfo?.signedIn && (

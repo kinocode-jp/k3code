@@ -160,7 +160,7 @@ const readGeminiOAuthClient = Effect.gen(function* () {
 const saveGeminiOAuthClient = Effect.fn("GoogleGemini.saveOAuthClient")(
   function* (clientJson: string) {
     const client = parseGeminiOAuthClientJson(clientJson);
-    if (client === null) return false;
+    if (client === null || !client.clientSecret) return "invalid" as const;
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const config = yield* ServerConfig;
@@ -173,9 +173,9 @@ const saveGeminiOAuthClient = Effect.fn("GoogleGemini.saveOAuthClient")(
     yield* fs.chmod(temporary, 0o600).pipe(Effect.ignore);
     yield* fs.rename(temporary, file);
     yield* fs.chmod(file, 0o600).pipe(Effect.ignore);
-    return true;
+    return "saved" as const;
   },
-  Effect.orElseSucceed(() => false),
+  Effect.orElseSucceed(() => "failed" as const),
 );
 
 function safeEqual(left: string, right: string): boolean {
@@ -1304,9 +1304,8 @@ export const gemini = Effect.fn("GoogleGemini.run")(
 
     if (input.action === "saveGeminiClient") {
       if (options?.agent) return { kind: "error", reason: "permission" } as const;
-      if (!(yield* saveGeminiOAuthClient(input.clientJson))) {
-        return { kind: "error", reason: "invalid" } as const;
-      }
+      const saved = yield* saveGeminiOAuthClient(input.clientJson);
+      if (saved !== "saved") return { kind: "error", reason: saved } as const;
       return {
         kind: "geminiStatus",
         configured: true,

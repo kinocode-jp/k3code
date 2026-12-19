@@ -18,4 +18,10 @@ describe("providerOptionNameLabel", () => {
     expect(providerOptionNameLabel("High", translate)).toBe("翻訳");
     expect(providerOptionNameLabel(" Thinking ", translate)).toBe("翻訳");
   });
+
+  it("treats an inherited object property as a name the table does not list", () => {
+    expect(providerOptionNameLabel("constructor", translate)).toBe("constructor");
+    expect(providerOptionNameLabel("toString", translate)).toBe("toString");
+    expect(providerOptionNameLabel("__proto__", translate)).toBe("__proto__");
+  });
 });
