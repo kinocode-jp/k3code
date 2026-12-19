@@ -70,6 +70,10 @@
       "types": "./src/contractLabels.ts",
       "default": "./src/contractLabels.ts"
     },
+    "./provider-option-labels": {
+      "types": "./src/providerOptionLabels.ts",
+      "default": "./src/providerOptionLabels.ts"
+    },
     "./workflows": {
       "types": "./src/workflows.ts",
       "default": "./src/workflows.ts"

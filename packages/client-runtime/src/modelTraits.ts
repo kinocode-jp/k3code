@@ -8,6 +8,7 @@ import {
 import { REASONING_EFFORT_OPTION_IDS } from "./state/threadExecution.ts";
 import { mFallback, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
+import { providerOptionNameLabel } from "./providerOptionLabels.ts";
 
 const REASONING_DESCRIPTOR_IDS: ReadonlySet<string> = new Set([
   ...REASONING_EFFORT_OPTION_IDS,
@@ -130,13 +131,15 @@ export function buildTraitsTriggerDisplay(
   for (const descriptor of input.descriptors) {
     if (descriptor.id === "fastMode" && descriptor.type === "boolean") {
       speedLabel = descriptor.currentValue === true ? "Fast" : null;
-      fastModeFallbackLabel = speedLabel ?? resolve(msg({ context: "model speed tier" })`Normal`);
+      fastModeFallbackLabel =
+        (speedLabel === null ? null : providerOptionNameLabel(speedLabel, resolve)) ??
+        resolve(msg({ context: "model speed tier" })`Normal`);
       continue;
     }
     if (descriptor.id === "ultracode" && descriptor.type === "boolean") {
       if (descriptor.currentValue === true) {
         ultracodeLabelIndex = labels.length;
-        labels.push(descriptor.label);
+        labels.push(providerOptionNameLabel(descriptor.label, resolve));
       }
       continue;
     }
@@ -156,8 +159,10 @@ export function buildTraitsTriggerDisplay(
               ? "Fast"
               : null;
         fastModeFallbackLabel =
-          descriptor.options.find(({ id }) => id === currentValue)?.label ??
-          resolve(msg({ context: "model speed tier" })`Normal`);
+          providerOptionNameLabel(
+            descriptor.options.find(({ id }) => id === currentValue)?.label ?? "",
+            resolve,
+          ) || resolve(msg({ context: "model speed tier" })`Normal`);
         continue;
       }
     }
@@ -166,13 +171,20 @@ export function buildTraitsTriggerDisplay(
         ? "Ultrathink"
         : descriptor.type === "boolean"
           ? descriptor.currentValue === true
-            ? resolve(msg`${{ label: descriptor.label }} On`)
-            : resolve(msg`${{ label: descriptor.label }} Off`)
-          : (getProviderOptionCurrentLabel(
-              descriptor,
-              input.modelSelection,
-              input.reportedModelSelection,
-            ) ?? (descriptor.id === "thinking" ? descriptor.label : null));
+            ? resolve(msg`${{ label: providerOptionNameLabel(descriptor.label, resolve) }} On`)
+            : resolve(msg`${{ label: providerOptionNameLabel(descriptor.label, resolve) }} Off`)
+          : (() => {
+              const current = getProviderOptionCurrentLabel(
+                descriptor,
+                input.modelSelection,
+                input.reportedModelSelection,
+              );
+              return current
+                ? providerOptionNameLabel(current, resolve)
+                : descriptor.id === "thinking"
+                  ? providerOptionNameLabel(descriptor.label, resolve)
+                  : null;
+            })();
     if (typeof label === "string" && label.length > 0) {
       if (reasoningLabelIndex === -1 && isReasoningSelect(descriptor)) {
         reasoningLabelIndex = labels.length;
@@ -186,10 +198,11 @@ export function buildTraitsTriggerDisplay(
     return { label: fastModeFallbackLabel, speedLabel, ultracode };
   }
   if (speedLabel) {
+    const speedName = providerOptionNameLabel(speedLabel, resolve);
     if (reasoningLabelIndex >= 0) {
-      labels[reasoningLabelIndex] = `${labels[reasoningLabelIndex]} ${speedLabel}`;
+      labels[reasoningLabelIndex] = `${labels[reasoningLabelIndex]} ${speedName}`;
     } else {
-      labels.push(speedLabel);
+      labels.push(speedName);
     }
   }
   return { label: labels.join(" · "), speedLabel, ultracode };
