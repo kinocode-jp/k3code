@@ -24,7 +24,8 @@ export const OpenDesignSettings = makeProviderSettingsSchema(
       Schema.withDecodingDefault(Effect.succeed("")),
       Schema.annotateKey({
         title: "Agent ID",
-        description: "空欄の場合は OpenDesign の既定のエージェントを使います。",
+        description:
+          "モデルでエージェントを選ばずに実行するときのエージェント ID です。空欄の場合は OpenDesign の既定のエージェントを使います。",
         providerSettingsForm: { clearWhenEmpty: "omit" },
       }),
     ),

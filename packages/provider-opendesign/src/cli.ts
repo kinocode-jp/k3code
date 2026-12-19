@@ -7,9 +7,15 @@ import { resolveCommandPath, resolveSpawnCommand } from "@t3tools/shared/shell";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 import * as Schema from "effect/Schema";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import type { OpenDesignSettings } from "./settings.ts";
+import { resolveOpenDesignLaunch, type OpenDesignLaunch } from "./install.ts";
 
 export const driver = ProviderDriverKind.make("opendesign");
 export const problem = (detail: string) => new ProviderAdapterProtocolError({ driver, detail });
@@ -35,6 +41,75 @@ const runs = Schema.fromJsonString(
 const event = Schema.fromJsonString(Schema.Struct({ event: Schema.String, data: Schema.Unknown }));
 const invalid = () => problem("OpenDesign CLI の応答を読み取れませんでした。");
 
+export const DEFAULT_MODEL_SLUG = "default";
+const DEFAULT_DAEMON_URL = "http://127.0.0.1:7456";
+const choiceId = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_][A-Za-z0-9_ @./():+-]*$/));
+const isChoiceId = Schema.is(choiceId);
+const agentEntry = Schema.Struct({
+  id: Schema.String,
+  name: Schema.optional(Schema.String),
+  available: Schema.optional(Schema.Boolean),
+  models: Schema.optional(
+    Schema.Array(Schema.Struct({ id: Schema.String, label: Schema.optional(Schema.String) })),
+  ),
+});
+export type OpenDesignAgent = typeof agentEntry.Type;
+export interface OpenDesignAgents {
+  readonly agents: ReadonlyArray<OpenDesignAgent>;
+  /** 一部または全部を読めなかった。前回のモデル一覧を残す判断に使う。 */
+  readonly incomplete: boolean;
+}
+export interface OpenDesignModelChoice {
+  readonly agentId: string | undefined;
+  readonly modelId: string;
+}
+/** 一覧の形が変わっても、壊れた要素だけを捨てて読める分は使う。 */
+const agentsBody = Schema.Struct({ agents: Schema.Array(Schema.Unknown) });
+export function parseAgents(payload: typeof agentsBody.Type): OpenDesignAgents {
+  const agents = payload.agents.filter(Schema.is(agentEntry));
+  return { agents, incomplete: agents.length !== payload.agents.length };
+}
+export const isOpenDesignModelId = isChoiceId;
+
+// エージェント間でモデル ID が重複するため、選択は `agent:model` で表す。
+export const openDesignModelSlug = (agentId: string, modelId: string) => `${agentId}:${modelId}`;
+
+export function parseOpenDesignModelSlug(slug: string): OpenDesignModelChoice {
+  const separator = slug.indexOf(":");
+  return separator <= 0
+    ? { agentId: undefined, modelId: slug }
+    : { agentId: slug.slice(0, separator), modelId: slug.slice(separator + 1) };
+}
+
+// `default` は「CLI の設定に任せる」の意味なので、モデルとして送らない。
+export function startArgs(input: {
+  readonly projectId: string;
+  readonly conversationId: string;
+  readonly requestId: string;
+  readonly agentId: string | undefined;
+  readonly modelId: string;
+}): string[] {
+  return [
+    "run",
+    "start",
+    "--project",
+    input.projectId,
+    "--conversation",
+    input.conversationId,
+    "--client-request-id",
+    input.requestId,
+    "--prompt-file",
+    "-",
+    "--json",
+    ...(input.agentId ? ["--agent", input.agentId] : []),
+    ...(input.modelId === DEFAULT_MODEL_SLUG ? [] : ["--model", input.modelId]),
+  ];
+}
+
+/** デーモン未起動だけで起きる失敗。起動を待って再試行する価値がある。 */
+export const isDaemonUnreachable = (detail: string) =>
+  /ECONNREFUSED|fetch failed|ENOTFOUND|ECONNRESET/i.test(detail);
+
 // CLI の出力には認証情報や入力本文が含まれ得るため、既知の原因だけを表示する。
 export function diagnostic(detail: string) {
   if (/\b401\b|unauthorized|invalid[_ -]api[_ -]key|authentication[_ -]required/i.test(detail))
@@ -45,8 +120,8 @@ export function diagnostic(detail: string) {
     return "OpenDesign で実行権限が不足しています。";
   if (/\b429\b|rate[_ -]limit/i.test(detail))
     return "OpenDesign のリクエスト上限に達しました。時間を置いてください。";
-  if (/ECONNREFUSED|fetch failed|ENOTFOUND|ECONNRESET/i.test(detail))
-    return "OpenDesign 本体に接続できません。起動状態と接続先を確認してください。";
+  if (isDaemonUnreachable(detail))
+    return "Open Design を起動してから更新してください。ローカルのデーモンに接続できません。";
   if (/\b5\d\d\b/.test(detail)) return "OpenDesign のサーバーでエラーが発生しました。";
   return undefined;
 }
@@ -56,23 +131,54 @@ export const makeCli = Effect.fn("OpenDesign.makeCli")(function* (
   env: NodeJS.ProcessEnv,
 ) {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-  const windows = (yield* HostProcess.Platform) === "win32";
+  const platform = yield* HostProcess.Platform;
+  const windows = platform === "win32";
   const name = windows && config.binaryPath === "od" ? "od.cmd" : config.binaryPath;
-  const command = yield* resolveCommandPath(name, { env });
+  // macOS と Linux の `od` は 8 進ダンプなので、既定の名前では PATH を見ずにインストール先を探す。
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const fromPath = () =>
+    config.binaryPath === "od" && !windows
+      ? Effect.succeed(null)
+      : resolveCommandPath(name, { env });
+  let resolved:
+    | { readonly command: string; readonly launch: OpenDesignLaunch | undefined }
+    | undefined;
+  // 未解決の間は毎回探し直す。Open Design を後から導入しても再起動なしで復旧させる。
+  const resolveTarget = Effect.gen(function* () {
+    if (resolved) return resolved;
+    const executable = yield* fromPath();
+    const launch =
+      executable === null
+        ? config.binaryPath === "od"
+          ? yield* resolveOpenDesignLaunch({ env, platform })
+          : undefined
+        : yield* resolveOpenDesignLaunch({ env, platform, executable });
+    const command = launch?.command ?? executable;
+    if (command === null || command === undefined) return undefined;
+    resolved = { command, launch };
+    return resolved;
+  }).pipe(Effect.provideService(FileSystem.FileSystem, fs), Effect.provideService(Path.Path, path));
   const execute = Effect.fn("OpenDesign.execute")(
     function* (
       args: string[],
       prompt: string | undefined,
       onLine: (line: string) => Effect.Effect<void, ProviderAdapterProtocolError>,
     ) {
-      if (!command)
+      const target = yield* resolveTarget;
+      if (!target)
         return yield* problem(
-          "OpenDesign CLI が見つかりません。実行ファイルのパスを確認してください。",
+          "OpenDesign CLI が見つかりません。Open Design を導入するか、実行ファイルのパスを指定してください。",
         );
-      const spawn = yield* resolveSpawnCommand(command, args, { env });
+      const spawnEnv = target.launch ? { ...env, ...target.launch.env } : env;
+      const spawn = yield* resolveSpawnCommand(
+        target.command,
+        [...(target.launch?.args ?? []), ...args],
+        { env: spawnEnv },
+      );
       const child = yield* spawner.spawn(
         ChildProcess.make(spawn.command, spawn.args, {
-          env,
+          env: spawnEnv,
           extendEnv: false,
           shell: spawn.shell,
           stderr: "pipe",
@@ -138,9 +244,27 @@ export const makeCli = Effect.fn("OpenDesign.makeCli")(function* (
       return yield* problem("エージェント ID を確認してください。");
     yield* list("k3-connectivity-probe");
   });
+  // od にはエージェント一覧のコマンドがないため、デーモンの HTTP API を読む。
+  const agents = Effect.gen(function* () {
+    const base = (env.OD_DAEMON_URL ?? DEFAULT_DAEMON_URL).replace(/\/+$/, "");
+    const body = yield* HttpClient.get(`${base}/api/agents`).pipe(
+      Effect.flatMap(HttpClientResponse.filterStatusOk),
+      Effect.flatMap(HttpClientResponse.schemaBodyJson(agentsBody)),
+      Effect.mapError(() => problem("OpenDesign のエージェント一覧を取得できませんでした。")),
+    );
+    return parseAgents(body);
+  }).pipe(
+    Effect.timeoutOrElse({
+      duration: "20 seconds",
+      orElse: () => Effect.fail(problem("OpenDesign のエージェント一覧を取得できませんでした。")),
+    }),
+    Effect.provide(FetchHttpClient.layer),
+    Effect.orElseSucceed(() => ({ agents: [], incomplete: true }) as OpenDesignAgents),
+  );
   return {
     identify,
     connect,
+    agents,
     probe: Effect.andThen(identify, connect),
     create: Effect.gen(function* () {
       const json = yield* call([
@@ -153,28 +277,23 @@ export const makeCli = Effect.fn("OpenDesign.makeCli")(function* (
       const data = yield* Schema.decodeEffect(project)(json).pipe(Effect.mapError(invalid));
       return data.project.id + ":" + data.conversationId;
     }),
-    start: Effect.fn("OpenDesign.start")(function* (ref: string, prompt: string, runId: string) {
+    start: Effect.fn("OpenDesign.start")(function* (
+      ref: string,
+      prompt: string,
+      runId: string,
+      selection: OpenDesignModelChoice,
+    ) {
       const [projectId, conversationId, ...rest] = ref.split(":");
       if (!isId(projectId) || !isId(conversationId) || rest.length) return yield* invalid();
+      const agentId = selection.agentId ?? config.agentId;
+      if ((agentId && !isChoiceId(agentId)) || !isChoiceId(selection.modelId))
+        return yield* problem("OpenDesign のエージェントまたはモデルを確認してください。");
       const digest = yield* Effect.promise(() =>
         crypto.subtle.digest("SHA-256", new TextEncoder().encode(ref + ":" + runId)),
       );
       const requestId = Buffer.from(digest).toString("hex");
       const response = yield* call(
-        [
-          "run",
-          "start",
-          "--project",
-          projectId,
-          "--conversation",
-          conversationId,
-          "--client-request-id",
-          requestId,
-          "--prompt-file",
-          "-",
-          "--json",
-          ...(config.agentId ? ["--agent", config.agentId] : []),
-        ],
+        startArgs({ projectId, conversationId, requestId, agentId, modelId: selection.modelId }),
         prompt,
       ).pipe(
         Effect.flatMap(Schema.decodeEffect(run)),

@@ -52,6 +52,52 @@ describe("providerFallback prioritization", () => {
     );
   });
 
+  it("does not offer Open Design as an automatic fallback, only when configured", () => {
+    const codexId = ProviderInstanceId.make("codex");
+    const openDesignId = ProviderInstanceId.make("opendesign");
+    const providers: ReadonlyArray<ServerProvider> = [
+      makeProvider({
+        instanceId: codexId,
+        driver: ProviderDriverKind.make("codex"),
+        models: [{ slug: "gpt-6", name: "GPT 6", isCustom: false, capabilities: null }],
+      }),
+      makeProvider({
+        instanceId: openDesignId,
+        driver: ProviderDriverKind.make("opendesign"),
+        models: [
+          {
+            slug: "pi:anthropic/claude-sonnet-4-5",
+            name: "Sonnet",
+            subProvider: "Pi",
+            isCustom: false,
+            capabilities: null,
+          },
+        ],
+      }),
+    ];
+    const current: ModelSelection = {
+      instanceId: ProviderInstanceId.make("claudeAgent"),
+      model: "anthropic/claude-sonnet-4-5",
+    };
+    const automatic = collectPrioritizedFallbackCandidates({
+      current,
+      providers,
+      settings: DEFAULT_SERVER_SETTINGS,
+    });
+    expect(automatic.some((candidate) => candidate.instanceId === openDesignId)).toBe(false);
+
+    const configured: ModelSelection = {
+      instanceId: openDesignId,
+      model: "pi:anthropic/claude-sonnet-4-5",
+    };
+    const withChain = collectPrioritizedFallbackCandidates({
+      current,
+      providers,
+      settings: { ...DEFAULT_SERVER_SETTINGS, providerFallbackChain: [configured] },
+    });
+    expect(withChain).toContainEqual(configured);
+  });
+
   it("orders same-provider alternate account, then other provider with same model, then shared fallback settings", () => {
     const claude1Id = ProviderInstanceId.make("claudeAgent");
     const claude2Id = ProviderInstanceId.make("claudeAgent-2");

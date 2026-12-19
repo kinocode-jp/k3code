@@ -5,6 +5,7 @@ import {
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { resolveCommandPath } from "@t3tools/shared/shell";
+import { resolveOpenDesignLaunch } from "@t3tools/provider-opendesign/server";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
@@ -104,19 +105,24 @@ export const registerInstalledProviders = Effect.fn("registerInstalledProviders"
     (candidate) =>
       Effect.gen(function* () {
         if (
-          (candidate.id === "opendesign" && !windows) ||
           seen.has(candidate.id) ||
           disallowedDriverReason(settings.managedPolicy, candidate.driver)
         )
           return;
         const commandPath = yield* resolveCommandPath(candidate.command, { env });
         if (
-          !commandPath ||
-          !path.isAbsolute(commandPath) ||
-          /(^|[\\/])node_modules[\\/]\.bin[\\/]/i.test(commandPath)
+          commandPath &&
+          path.isAbsolute(commandPath) &&
+          !/(^|[\\/])node_modules[\\/]\.bin[\\/]/i.test(commandPath)
         )
-          return;
-        return { candidate, commandPath };
+          return { candidate, commandPath };
+        // Open Design は od を PATH に置かないため、インストール先から起動できるかで判定する。
+        if (candidate.id !== "opendesign") return;
+        const launch = yield* resolveOpenDesignLaunch({
+          env: host,
+          platform: yield* HostProcess.Platform,
+        });
+        return launch === undefined ? undefined : { candidate, commandPath: launch.command };
       }),
     { concurrency: 4 },
   );

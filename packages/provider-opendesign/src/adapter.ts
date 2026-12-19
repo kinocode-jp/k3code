@@ -8,7 +8,7 @@ import * as Effect from "effect/Effect";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import { capabilities } from "./capabilities.ts";
-import { diagnostic, driver, problem, type Cli } from "./cli.ts";
+import { diagnostic, driver, parseOpenDesignModelSlug, problem, type Cli } from "./cli.ts";
 
 // od run watch は連続タスクの途中でも end を出してから次の実行を監視する。
 export function runEnd(current: string, data: { status: unknown; strategyTask?: unknown }) {
@@ -71,7 +71,12 @@ export function makeAdapter(instanceId: ProviderInstanceId, cli: Cli) {
           return yield* problem("OpenDesign CLI はテキストのみ送信できます。");
         const ref = t.providerThread.nativeThreadRef?.nativeId;
         if (!ref) return yield* problem("OpenDesign の会話 ID がありません。");
-        const run = yield* cli.start(ref, t.message.text, t.runId);
+        const run = yield* cli.start(
+          ref,
+          t.message.text,
+          t.runId,
+          parseOpenDesignModelSlug(t.modelSelection.model),
+        );
         const id = derive.providerTurn({ driver, nativeTurnId: run });
         const running = { id, run };
         active = running;

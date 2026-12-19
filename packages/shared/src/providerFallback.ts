@@ -12,6 +12,9 @@ import {
   type ServerSettings,
 } from "@t3tools/contracts";
 
+// Open Design はスレッドのフォルダーではなく自分のプロジェクトで動くので、自動では切り替えない。
+const AUTOMATIC_FALLBACK_EXCLUDED_DRIVERS: ReadonlySet<string> = new Set(["opendesign"]);
+
 const DATE_OR_LATEST_SUFFIX_RE = /-(latest|\d{8}|\d{4}-\d{2}-\d{2})$/;
 const GENERIC_PLACEHOLDER_MODEL_KEYS: ReadonlySet<string> = new Set([
   "default",
@@ -308,7 +311,11 @@ export function collectPrioritizedFallbackCandidates(input: {
     }
 
     for (const provider of otherProviders) {
-      if (provider.driver === currentDriver) continue;
+      if (
+        provider.driver === currentDriver ||
+        AUTOMATIC_FALLBACK_EXCLUDED_DRIVERS.has(provider.driver)
+      )
+        continue;
       const matched = findMatchingModelSlug(provider, resolvedCurrentModel, false);
       if (!matched) continue;
       pushAutoCandidate(provider.instanceId, matched, false);
