@@ -11,7 +11,13 @@ const description =
 
 const milestones = [
   {
-    badge: "最新 · v0.2.31",
+    badge: "最新 · v0.2.32",
+    title: "モバイルのボット／スケジュール一覧からの戻る動作修正・iOS/Android タブ遷移改善",
+    detail:
+      "モバイルアプリのボット一覧タブ・スケジュール一覧タブからスレッドを開いて戻る操作をした際、通常スレッド一覧へ切り替わらず元のタブへ戻るように修正しました。あわせて iOS のタブプロバイダ階層統一、他タブからのスレッド表示で通常スレッド記憶を上書きしない保護、Android でのインスペクタ起動・タブレット FAB 重なり解消を行いました。",
+  },
+  {
+    badge: "v0.2.31",
     title: "Gemini Web 自前内蔵ツール（t3_gemini）・4 タブ設定整理・Colab 自動ログイン・公式デモ動画",
     detail:
       "外部パッケージ（mcp-gemini-app）を排除し、Gemini Web の質問・Google 検索・Nano Banana 画像生成・YouTube 解析（オプトイン）・残量確認を K3 Code 自前の内蔵 MCP ツール（t3_gemini）と 11 言語 OAuth 完了画面へ刷新。Gemini 管理画面の 4 タブ化、Antigravity アカウント引き継ぎ（login_hint）、Colab 認証の自動ブラウザ起動、cua-driver 既存 Chrome プロファイル既定化、公式サイトのインタラクティブ機能デモ動画と /apps ページを追加しました。",

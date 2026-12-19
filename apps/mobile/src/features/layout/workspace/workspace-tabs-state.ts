@@ -48,9 +48,17 @@ function emptyTab(): WorkspaceTabState {
 }
 
 /** The list a workspace page belongs to. */
-export function workspaceTabOf(routeName: string | undefined): WorkspaceTab {
+export function workspaceTabOf(
+  routeName: string | undefined,
+  currentTab?: WorkspaceTab,
+): WorkspaceTab {
   if (routeName === "Issue") return "issues";
-  return routeName === "PullRequest" ? "pullRequests" : "threads";
+  if (routeName === "PullRequest") return "pullRequests";
+  // ボット一覧・スケジュール一覧タブからスレッドを開いた場合は元のタブを維持し、戻る操作で元のタブへ戻す。
+  if (routeName === "Thread" && (currentTab === "bots" || currentTab === "scheduledTasks")) {
+    return currentTab;
+  }
+  return "threads";
 }
 
 export function initialWorkspaceTabsState(

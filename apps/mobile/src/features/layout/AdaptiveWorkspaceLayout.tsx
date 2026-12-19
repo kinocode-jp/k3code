@@ -131,6 +131,7 @@ import { dispatchRootStackReset, rootStackState } from "../../lib/root-stack-res
 import {
   currentWorkspaceSelections,
   markWorkspaceThreadReopened,
+  setActiveWorkspaceTab,
   workspaceSelectionCheck,
 } from "./workspace/workspace-selection-store";
 import {
@@ -309,6 +310,10 @@ function AdaptiveWorkspaceLayoutContent(
   const safeAreaInsets = useSafeAreaInsets();
   const workspacePage =
     Platform.OS === "android" && (androidSettingsOpen || selectedTabUsesColumns === false);
+  // 1ページタブ（ボット一覧など）からスレッドを開いている間は、インスペクタ操作やFAB非表示を詳細画面扱いにする。
+  const showingWorkspacePage =
+    Platform.OS === "android" &&
+    (androidSettingsOpen || (selectedTabUsesColumns === false && isWorkspaceListPath(pathname)));
   const navigation = useNavigation();
   const [primarySidebarPreferredVisible, setPrimarySidebarPreferredVisible] = useState(true);
   const [fileInspectorPreferredVisible, setFileInspectorPreferredVisible] = useState(true);
@@ -430,7 +435,7 @@ function AdaptiveWorkspaceLayoutContent(
   const [inspectorSheetRoute, setInspectorSheetRoute] = useState<string | null>(null);
   const inspectorSheetOpen =
     !fileInspector.supported &&
-    !workspacePage &&
+    !showingWorkspacePage &&
     inspectorSheetRoute !== null &&
     workspaceInspector?.active === true &&
     workspaceInspector.routeKey === inspectorSheetRoute;
@@ -446,7 +451,7 @@ function AdaptiveWorkspaceLayoutContent(
         primarySidebarPreferredVisible: showPrimarySidebar,
         // Only a column a screen fills makes room, so a stale preference can't hide the sidebar.
         auxiliaryPanePreferredVisible:
-          !workspacePage && inspectorActive && fileInspectorPreferredVisible,
+          !showingWorkspacePage && inspectorActive && fileInspectorPreferredVisible,
         auxiliaryPanePreferredWidth: fileInspectorPreferredWidth ?? undefined,
         nativeInspectorWidth,
       }),
@@ -459,9 +464,9 @@ function AdaptiveWorkspaceLayoutContent(
       layout,
       nativeWorkspace,
       showPrimarySidebar,
+      showingWorkspacePage,
       sidebarFloats,
       width,
-      workspacePage,
     ],
   );
   // Routes still on the stack remember their reveal, so going back to one keeps the user's choice.
@@ -605,6 +610,7 @@ function AdaptiveWorkspaceLayoutContent(
       const opened = next.routes.at(-1 - overlays.length)?.key ?? null;
       setOverlaySidebar((current) => ({ ...current, visible: true, keepOpenFor: opened }));
     }
+    if (tab !== "settings") setActiveWorkspaceTab(tab);
     dispatchRootStackReset(navigation, state, next);
   };
   const handleOpenSettings = () => openWorkspaceTab("settings");
@@ -616,7 +622,20 @@ function AdaptiveWorkspaceLayoutContent(
       setFileInspectorPreferredVisible(false);
       setInspectorSheetRoute(null);
       if (layout.variant === "medium") setPrimarySidebarVisible(false);
-      workspace?.dispatch({ type: "select", tab: workspaceTabOf(detail.name) });
+      const isDraftThread = detail.name === "Thread" && detail.params?.draft !== undefined;
+      const inSettings = (workspace?.settingsOpen ?? false) || androidSettingsOpen;
+      const preservedTab =
+        inSettings || isDraftThread || !workspace
+          ? undefined
+          : workspace.isTabActive("bots")
+            ? "bots"
+            : workspace.isTabActive("scheduledTasks")
+              ? "scheduledTasks"
+              : undefined;
+      workspace?.dispatch({
+        type: "select",
+        tab: workspaceTabOf(detail.name, preservedTab),
+      });
       // A chat the user selects is theirs, also when the app had reopened that same chat.
       if (detail.name === "Thread") markWorkspaceThreadReopened(undefined);
       startOpeningDetail(detail);
@@ -1154,11 +1173,13 @@ function AdaptiveWorkspaceLayoutContent(
                 }
               >
                 <AndroidHomeFabLayout
-                  disabled={!(compactAndroidSettings || (layout.usesSplitView && workspacePage))}
+                  disabled={
+                    !(compactAndroidSettings || (layout.usesSplitView && showingWorkspacePage))
+                  }
                   sidebar={layout.usesSplitView}
                   paneWidth={layout.usesSplitView ? (layout.listPaneWidth ?? undefined) : undefined}
                   reserveSafeAreaBottom={
-                    compactAndroidSettings || (layout.usesSplitView && workspacePage)
+                    compactAndroidSettings || (layout.usesSplitView && showingWorkspacePage)
                   }
                   onStartNewTask={handleStartNewTask}
                 >
@@ -1170,7 +1191,7 @@ function AdaptiveWorkspaceLayoutContent(
                 </AndroidHomeFabLayout>
               </SafeAreaInsetsContext>
               {floatingTabsEnabled &&
-              (compactAndroidSettings || (layout.usesSplitView && workspacePage)) ? (
+              (compactAndroidSettings || (layout.usesSplitView && showingWorkspacePage)) ? (
                 <FloatingWorkspaceTabs
                   paneWidth={layout.usesSplitView ? (layout.listPaneWidth ?? undefined) : undefined}
                   fillWidth={compactAndroidSettings}

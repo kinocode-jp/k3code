@@ -64,6 +64,14 @@ describe("workspace tab selections", () => {
     );
     expect(afterSettings.settings).toBe("SettingsAppearance");
     expect(workspaceSelectionsIn([home, thread], afterSettings)).toBe(afterSettings);
+    const botThread = {
+      key: "bot-thread",
+      name: "Thread",
+      params: { environmentId: "env", threadId: "thread-bot" },
+    };
+    expect(workspaceSelectionsIn([home, botThread], afterSettings, { recordThreads: false })).toBe(
+      afterSettings,
+    );
   });
 });
 

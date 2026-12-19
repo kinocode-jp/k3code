@@ -14,6 +14,7 @@ import {
 } from "./floating-workspace-tabs";
 import {
   initialWorkspaceTabsState,
+  workspaceTabOf,
   workspaceTabsReducer,
   type WorkspaceTab,
   type WorkspaceTabsState,
@@ -49,6 +50,15 @@ describe("workspace root navigation", () => {
       scrollOffset: 240,
       searchMode: "active",
     });
+  });
+
+  it("ボット一覧・スケジュール一覧タブからスレッドを開いたときは元のタブを維持する", () => {
+    expect(workspaceTabOf("Thread", "bots")).toBe("bots");
+    expect(workspaceTabOf("Thread", "scheduledTasks")).toBe("scheduledTasks");
+    expect(workspaceTabOf("Thread", "threads")).toBe("threads");
+    expect(workspaceTabOf("Thread")).toBe("threads");
+    expect(workspaceTabOf("PullRequest", "bots")).toBe("pullRequests");
+    expect(workspaceTabOf("Issue", "scheduledTasks")).toBe("issues");
   });
 });
 

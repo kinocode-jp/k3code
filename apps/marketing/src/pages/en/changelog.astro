@@ -11,7 +11,13 @@ const description =
 
 const milestones = [
   {
-    badge: "Latest · v0.2.31",
+    badge: "Latest · v0.2.32",
+    title: "Mobile Back Navigation Fix for Bots & Schedules Tabs + iOS/Android Tab Stability",
+    detail:
+      "Fixed back navigation on mobile so opening a thread from the Bots or Schedules tab returns to that tab instead of switching to the regular thread list. Also unified the iOS workspace tab provider hierarchy, prevented non-Threads tabs from overwriting remembered Threads state, and fixed Android inspector sheets and tablet FAB overlap when viewing threads from single-pane tabs.",
+  },
+  {
+    badge: "v0.2.31",
     title: "Native Gemini Web Tool (t3_gemini), Tabbed Google Settings, Colab Auto-Browser Sign-In & Interactive Demos",
     detail:
       "Replaced the external mcp-gemini-app package with K3 Code's native MCP tool (t3_gemini) for Gemini Web ask, Google search, Nano Banana image generation, opt-in YouTube analysis, quota checks, and an 11-language OAuth completion page. Added 4-tab Google settings, Antigravity login_hint reuse, automatic browser launch for Colab CLI sign-in, existing-profile default for cua-driver, and interactive real-app demo videos plus /en/apps on the website.",

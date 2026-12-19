@@ -1,6 +1,14 @@
 import { RegistryContext, useAtomMount, useAtomValue } from "@effect/atom-react";
 import { AsyncResult, Atom } from "effect/reactivity";
-import { createContext, use, useMemo, useState, type Dispatch, type ReactNode } from "react";
+import {
+  createContext,
+  use,
+  useEffect,
+  useMemo,
+  useState,
+  type Dispatch,
+  type ReactNode,
+} from "react";
 
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../../state/preferences";
 import { useAtomCommand } from "../../../state/use-atom-command";
@@ -18,6 +26,7 @@ import {
   type WorkspaceTabsAction,
   type WorkspaceTabsState,
 } from "./workspace-tabs-state";
+import { setActiveWorkspaceTab } from "./workspace-selection-store";
 
 // The context carries no tab state, so its value survives tab switches. Every mounted tab reads it,
 // and a value that changed per switch re-rendered all of them, hidden ones included.
@@ -111,12 +120,26 @@ export function WorkspaceTabsProvider(props: {
   readonly initialTab?: WorkspaceTab;
 }) {
   const registry = use(RegistryContext);
-  const [model] = useState(() => createWorkspaceTabsModel(props.initialTab));
+  const [model] = useState(() => {
+    const created = createWorkspaceTabsModel(props.initialTab);
+    setActiveWorkspaceTab(props.initialTab ?? "threads");
+    return created;
+  });
   // Keeps the tab state alive without re-rendering this provider on each change.
   useAtomMount(model.resolved);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps selection-store tab guard in sync when preferences hide the active tab
+  useEffect(
+    () =>
+      registry.subscribe(model.resolved, (state) => setActiveWorkspaceTab(state.selectedTab), {
+        immediate: true,
+      }),
+    [model.resolved, registry],
+  );
   const savePreferences = useAtomCommand(saveMobilePreferences);
   const dispatch = (action: WorkspaceTabsAction) => {
-    registry.set(model.stored, workspaceTabsReducer(registry.get(model.resolved), action));
+    const next = workspaceTabsReducer(registry.get(model.resolved), action);
+    registry.set(model.stored, next);
+    setActiveWorkspaceTab(next.selectedTab);
     if (action.type === "select" && isSharedSlotTab(action.tab))
       void savePreferences({ sharedSlotTab: action.tab });
   };

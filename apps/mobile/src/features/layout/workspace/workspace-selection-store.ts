@@ -22,6 +22,7 @@ import { appAtomRegistry } from "../../../state/atom-registry";
 import { environmentPresentations } from "../../../state/presentation";
 import { environmentShell } from "../../../state/shell";
 import { environmentThreadShells, startOpeningEnvironmentThread } from "../../../state/threads";
+import type { WorkspaceTab } from "./workspace-tabs-state";
 import {
   rememberedSettingsPage,
   rememberedThreadReopens,
@@ -41,6 +42,11 @@ let hydration: Promise<void> | null = null;
 // The chat a tab switch or a cold start reopened by itself, until the user opens something.
 let reopened: WorkspaceSelections["threads"];
 let reopenings = 0;
+let activeWorkspaceTab: WorkspaceTab = "threads";
+
+export function setActiveWorkspaceTab(tab: WorkspaceTab) {
+  activeWorkspaceTab = tab;
+}
 
 function save() {
   const writing = selections;
@@ -100,7 +106,9 @@ export function currentWorkspaceSelections() {
 export function recordWorkspaceSelections(state: NavigationState | undefined) {
   if (!REMEMBERS || !state) return;
   const routes = state.routes.slice(0, state.index + 1);
-  selections = workspaceSelectionsIn(routes, selections);
+  selections = workspaceSelectionsIn(routes, selections, {
+    recordThreads: activeWorkspaceTab === "threads",
+  });
   // Opening another chat, or anything from the reopened one, makes what is on screen the user's.
   if (
     reopened &&
