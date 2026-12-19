@@ -43,7 +43,6 @@ export function J3QuickPromptsBar(props: {
   const gt = useGT();
   const m = useMessages();
   const navigation = useNavigation();
-  const [collapsed, setCollapsed] = useState(true);
   const [editing, setEditing] = useState<QuickPromptItem | null>(null);
   const [options, setOptions] = useState(false);
   const save = useAtomCommand(saveMobilePreferences);
@@ -51,6 +50,10 @@ export function J3QuickPromptsBar(props: {
   const preferences = AsyncResult.isSuccess(preferencesResult)
     ? preferencesResult.value
     : undefined;
+  const collapsed = preferences?.quickPromptsCollapsed !== false;
+  const setCollapsed = (next: boolean) => {
+    void save({ quickPromptsCollapsed: next });
+  };
 
   if (!props.visible && !props.browserPreview && !props.bot) return null;
 
@@ -212,8 +215,10 @@ export function J3QuickPromptsBar(props: {
             value={quickPromptsEnabled}
             onValueChange={(value) => {
               setOptions(false);
-              setCollapsed(true);
-              void save({ quickPromptsEnabled: value });
+              void save({
+                quickPromptsEnabled: value,
+                ...(value ? {} : { quickPromptsCollapsed: true }),
+              });
             }}
           />
           <Pressable

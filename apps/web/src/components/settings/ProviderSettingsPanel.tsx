@@ -121,6 +121,7 @@ import { readCodexSetupMode } from "./CodexSetupSection.logic";
 import { getProviderReinstallCommand } from "./providerStatus";
 import { providerClients } from "./providerDriverMeta";
 import { useSearchableSetting } from "./settingsSearch";
+import { useSettingsTopic } from "./useSettingsPage";
 import { CompactIdleThreadsRow } from "./SettingsPanels";
 import {
   backgroundActivityOverrideSettings,
@@ -585,6 +586,23 @@ export function EnvironmentProviderSettings({
   readonly readOnly?: boolean;
 }) {
   const searchableSetting = useSearchableSetting();
+  const show = useSettingsTopic("/settings/providers");
+  const showProviders = show(
+    "providers",
+    "provider-health-check-interval",
+    "provider-update-checks",
+  );
+  const showFallback = show(
+    "provider-fallback-on-error",
+    "provider-fallback-error-classes",
+    "provider-fallback-chain",
+    "provider-fallback-max-attempts",
+    "fallback-model",
+  );
+  const showUsageProviders = show("usage-providers");
+  const showTextGenerators = show("text-generators");
+  const showCompaction = show("compact-idle-threads");
+  const showAdvanced = showProviders || showCompaction;
   const gt = useGT();
   const registry = useContext(RegistryContext);
   const settings = useEnvironmentSettings(environmentId);
@@ -1073,152 +1091,164 @@ export function EnvironmentProviderSettings({
 
   return (
     <>
-      <SettingsSection
-        {...searchableSetting("providers")}
-        variant="plain"
-        titleAction={
-          canAddProvider ? (
-            <SharedTooltipTrigger
-              render={
-                <Button
-                  size="icon-xs"
-                  variant="ghost-muted"
-                  onClick={() => setIsAddInstanceDialogOpen(true)}
-                  aria-label={gt`Add provider`}
-                >
-                  <PlusIcon />
-                </Button>
-              }
-              label={
-                <>
-                  <T>Add provider</T>
-                </>
-              }
-            />
-          ) : null
-        }
-        headerAction={
-          // The ghost button's padding would inset its label, so pull the text to the card edge.
-          <div className="-me-2 flex min-w-0 items-center gap-2">
-            <ProviderUpdatesAction />
-            <SharedTooltipTrigger
-              render={
-                <Button
-                  size="xs"
-                  variant="ghost-muted"
-                  disabled={isRefreshingProviders || !canRefreshProviders}
-                  aria-busy={isRefreshingProviders}
-                  onClick={() => void refreshProviders()}
-                >
-                  <RefreshIcon refreshing={isRefreshingProviders} />
-                  <span className="sr-only">
-                    <T>Refresh provider status</T>
-                  </span>
-                  <span className="hidden min-w-0 truncate sm:inline">
-                    {isRefreshingProviders ? (
-                      gt`Refreshing providers`
-                    ) : (
-                      <ProviderLastChecked environmentId={environmentId} />
-                    )}
-                  </span>
-                </Button>
-              }
-              label={
-                <>
-                  <T>Refresh provider status</T>
-                </>
-              }
-            />
-          </div>
-        }
-      >
-        {deviceTabs ? (
-          <div className="flex min-h-11 min-w-0 items-center gap-2 px-3 sm:px-4">{deviceTabs}</div>
-        ) : null}
-        {readOnly ? (
-          <SettingsGroup divided={false} className="overflow-hidden">
-            <SettingsRow
-              title={gt`Limited permissions`}
-              description={gt`This session can view ${{ environment: environmentLabel }}'s providers but can't change their settings.`}
-            />
-          </SettingsGroup>
-        ) : null}
-        <SettingsGroup
-          divided={false}
-          className={cn(
-            providerCardHeightClassName,
-            "overflow-hidden @min-[48rem]/providers:grid @min-[48rem]/providers:grid-cols-[17rem_minmax(0,1fr)]",
-          )}
-        >
-          <div className="border-b border-border/60 bg-muted/10 @min-[48rem]/providers:flex @min-[48rem]/providers:min-h-0 @min-[48rem]/providers:flex-col @min-[48rem]/providers:border-r @min-[48rem]/providers:border-b-0">
-            <ScrollArea
-              scrollFade
-              chainVerticalScroll
-              className="@min-[48rem]/providers:min-h-0 @min-[48rem]/providers:flex-1"
-            >
-              <div className="divide-y divide-border/50">
-                {rows.map((row) => renderProviderInstance(row, "list"))}
-                {canAddProvider ? (
-                  <button
-                    type="button"
-                    className="flex w-full cursor-pointer items-center gap-3 px-3 py-3 text-left text-sm text-muted-foreground transition-colors outline-none hover:bg-muted/25 hover:text-foreground focus-visible:bg-muted/25 focus-visible:text-foreground sm:px-4"
+      {showProviders ? (
+        <SettingsSection
+          {...searchableSetting("providers")}
+          variant="plain"
+          titleAction={
+            canAddProvider ? (
+              <SharedTooltipTrigger
+                render={
+                  <Button
+                    size="icon-xs"
+                    variant="ghost-muted"
                     onClick={() => setIsAddInstanceDialogOpen(true)}
+                    aria-label={gt`Add provider`}
                   >
-                    <PlusIcon className="size-4 shrink-0" />
+                    <PlusIcon />
+                  </Button>
+                }
+                label={
+                  <>
                     <T>Add provider</T>
-                  </button>
-                ) : null}
-                {canAddApiService ? (
-                  <button
-                    type="button"
-                    className="flex w-full cursor-pointer items-center gap-3 px-3 py-3 text-left text-sm text-muted-foreground transition-colors outline-none hover:bg-muted/25 hover:text-foreground focus-visible:bg-muted/25 focus-visible:text-foreground sm:px-4"
-                    onClick={() => setIsApiServiceDialogOpen(true)}
+                  </>
+                }
+              />
+            ) : null
+          }
+          headerAction={
+            // The ghost button's padding would inset its label, so pull the text to the card edge.
+            <div className="-me-2 flex min-w-0 items-center gap-2">
+              <ProviderUpdatesAction />
+              <SharedTooltipTrigger
+                render={
+                  <Button
+                    size="xs"
+                    variant="ghost-muted"
+                    disabled={isRefreshingProviders || !canRefreshProviders}
+                    aria-busy={isRefreshingProviders}
+                    onClick={() => void refreshProviders()}
                   >
-                    <KeyRoundIcon className="size-4 shrink-0" />
-                    <T>Add an API service</T>
-                  </button>
-                ) : null}
-              </div>
-            </ScrollArea>
-          </div>
-
-          <div data-provider-detail className="min-w-0 @min-[48rem]/providers:min-h-0">
-            {selectedRow ? (
-              <ScrollArea scrollFade chainVerticalScroll className="@min-[48rem]/providers:h-full">
-                {/* Flat sections run dividers edge to edge and inset text like the list beside them. */}
-                <div className="space-y-6 py-4">
-                  {renderProviderInstance(selectedRow, "editor")}
+                    <RefreshIcon refreshing={isRefreshingProviders} />
+                    <span className="sr-only">
+                      <T>Refresh provider status</T>
+                    </span>
+                    <span className="hidden min-w-0 truncate sm:inline">
+                      {isRefreshingProviders ? (
+                        gt`Refreshing providers`
+                      ) : (
+                        <ProviderLastChecked environmentId={environmentId} />
+                      )}
+                    </span>
+                  </Button>
+                }
+                label={
+                  <>
+                    <T>Refresh provider status</T>
+                  </>
+                }
+              />
+            </div>
+          }
+        >
+          {deviceTabs ? (
+            <div className="flex min-h-11 min-w-0 items-center gap-2 px-3 sm:px-4">
+              {deviceTabs}
+            </div>
+          ) : null}
+          {readOnly ? (
+            <SettingsGroup divided={false} className="overflow-hidden">
+              <SettingsRow
+                title={gt`Limited permissions`}
+                description={gt`This session can view ${{ environment: environmentLabel }}'s providers but can't change their settings.`}
+              />
+            </SettingsGroup>
+          ) : null}
+          <SettingsGroup
+            divided={false}
+            className={cn(
+              providerCardHeightClassName,
+              "overflow-hidden @min-[48rem]/providers:grid @min-[48rem]/providers:grid-cols-[17rem_minmax(0,1fr)]",
+            )}
+          >
+            <div className="border-b border-border/60 bg-muted/10 @min-[48rem]/providers:flex @min-[48rem]/providers:min-h-0 @min-[48rem]/providers:flex-col @min-[48rem]/providers:border-r @min-[48rem]/providers:border-b-0">
+              <ScrollArea
+                scrollFade
+                chainVerticalScroll
+                className="@min-[48rem]/providers:min-h-0 @min-[48rem]/providers:flex-1"
+              >
+                <div className="divide-y divide-border/50">
+                  {rows.map((row) => renderProviderInstance(row, "list"))}
+                  {canAddProvider ? (
+                    <button
+                      type="button"
+                      className="flex w-full cursor-pointer items-center gap-3 px-3 py-3 text-left text-sm text-muted-foreground transition-colors outline-none hover:bg-muted/25 hover:text-foreground focus-visible:bg-muted/25 focus-visible:text-foreground sm:px-4"
+                      onClick={() => setIsAddInstanceDialogOpen(true)}
+                    >
+                      <PlusIcon className="size-4 shrink-0" />
+                      <T>Add provider</T>
+                    </button>
+                  ) : null}
+                  {canAddApiService ? (
+                    <button
+                      type="button"
+                      className="flex w-full cursor-pointer items-center gap-3 px-3 py-3 text-left text-sm text-muted-foreground transition-colors outline-none hover:bg-muted/25 hover:text-foreground focus-visible:bg-muted/25 focus-visible:text-foreground sm:px-4"
+                      onClick={() => setIsApiServiceDialogOpen(true)}
+                    >
+                      <KeyRoundIcon className="size-4 shrink-0" />
+                      <T>Add an API service</T>
+                    </button>
+                  ) : null}
                 </div>
               </ScrollArea>
-            ) : (
-              <div className="p-6 text-sm text-muted-foreground">
-                {targetInstanceMissing
-                  ? gt`This provider instance is no longer available on this device.`
-                  : gt`No providers configured.`}
-              </div>
-            )}
-          </div>
-        </SettingsGroup>
-      </SettingsSection>
+            </div>
 
-      <ProviderFallbackSettings
-        key={`provider-fallback:${environmentId}`}
-        environmentId={environmentId}
-        environmentLabel={environmentLabel}
-        providers={serverProviders}
-        readOnly={!canWriteSettings}
-      />
+            <div data-provider-detail className="min-w-0 @min-[48rem]/providers:min-h-0">
+              {selectedRow ? (
+                <ScrollArea
+                  scrollFade
+                  chainVerticalScroll
+                  className="@min-[48rem]/providers:h-full"
+                >
+                  {/* Flat sections run dividers edge to edge and inset text like the list beside them. */}
+                  <div className="space-y-6 py-4">
+                    {renderProviderInstance(selectedRow, "editor")}
+                  </div>
+                </ScrollArea>
+              ) : (
+                <div className="p-6 text-sm text-muted-foreground">
+                  {targetInstanceMissing
+                    ? gt`This provider instance is no longer available on this device.`
+                    : gt`No providers configured.`}
+                </div>
+              )}
+            </div>
+          </SettingsGroup>
+        </SettingsSection>
+      ) : null}
 
-      <UsageProviderSettings
-        key={environmentId}
-        environmentId={environmentId}
-        environmentLabel={environmentLabel}
-        sources={settings.usageLimitSources}
-        readOnly={readOnly}
-      />
+      {showFallback ? (
+        <ProviderFallbackSettings
+          key={`provider-fallback:${environmentId}`}
+          environmentId={environmentId}
+          environmentLabel={environmentLabel}
+          providers={serverProviders}
+          readOnly={!canWriteSettings}
+        />
+      ) : null}
+
+      {showUsageProviders ? (
+        <UsageProviderSettings
+          key={environmentId}
+          environmentId={environmentId}
+          environmentLabel={environmentLabel}
+          sources={settings.usageLimitSources}
+          readOnly={readOnly}
+        />
+      ) : null}
 
       {/* The server drops text generators under a provider allow-list. */}
-      {managedPolicy?.limits?.providers?.allowedDrivers === undefined ? (
+      {showTextGenerators && managedPolicy?.limits?.providers?.allowedDrivers === undefined ? (
         <TextGeneratorsSettings
           key={`text-generators:${environmentId}`}
           environmentId={environmentId}
@@ -1228,79 +1258,84 @@ export function EnvironmentProviderSettings({
         />
       ) : null}
 
-      <SettingsSection title={gt`Advanced`}>
-        <SettingsRow
-          id={searchableSetting("provider-health-check-interval").id}
-          title={
-            <span className="inline-flex items-center gap-1.5">
-              {searchableSetting("provider-health-check-interval").title}
-              <PolicyTooltip>
-                {gt`This interval is configured here, then the shared Background activity policy decides whether provider probes may run when the timer fires. Custom intervals appear as Advanced in Maintenance settings.`}
-              </PolicyTooltip>
-            </span>
-          }
-          description={gt`Refresh provider status, versions, and models in the background. Set to 0 to disable.`}
-          resetAction={
-            providerHealthRefreshIntervalSeconds !== defaultProviderHealthRefreshIntervalSeconds ? (
-              <span
-                inert={!canWriteSettings}
-                className={!canWriteSettings ? "opacity-50" : undefined}
-              >
-                <SettingResetButton
-                  ariaLabel={gt`Reset provider health check interval to default`}
-                  onClick={() =>
-                    updateSettings(
-                      backgroundActivityOverrideSettings(
-                        settings.backgroundActivity,
-                        resolvedBackgroundActivity,
-                        { providerHealthRefreshInterval: undefined },
-                      ),
-                    )
-                  }
-                />
-              </span>
-            ) : null
-          }
-          control={
-            <div
-              inert={!canWriteSettings}
-              aria-disabled={!canWriteSettings || undefined}
-              className={cn(
-                "flex shrink-0 items-center gap-2",
-                !canWriteSettings && "opacity-50 select-none",
-              )}
-            >
-              <IntervalSecondsField
-                labels={{
-                  decrease: gt`Decrease provider health check interval`,
-                  input: gt`Provider health check interval in seconds`,
-                  increase: gt`Increase provider health check interval`,
-                }}
-                value={providerHealthRefreshIntervalSeconds}
-                min={0}
-                step={PROVIDER_HEALTH_INTERVAL_STEP_SECONDS}
-                onCommit={(seconds, options) =>
-                  updateSettings(
-                    backgroundActivityOverrideSettings(
-                      settings.backgroundActivity,
-                      resolvedBackgroundActivity,
-                      { providerHealthRefreshInterval: Duration.seconds(seconds) },
-                    ),
-                    options,
-                  )
-                }
-              />
-              <span className="text-xs text-muted-foreground">
-                {gt`${plural(
-                  { count: providerHealthRefreshIntervalSeconds },
-                  { one: "second", other: "seconds" },
-                )}`}
-              </span>
-            </div>
-          }
-        />
-        <CompactIdleThreadsRow />
-      </SettingsSection>
+      {showAdvanced ? (
+        <SettingsSection title={gt`Advanced`}>
+          {showProviders ? (
+            <SettingsRow
+              id={searchableSetting("provider-health-check-interval").id}
+              title={
+                <span className="inline-flex items-center gap-1.5">
+                  {searchableSetting("provider-health-check-interval").title}
+                  <PolicyTooltip>
+                    {gt`This interval is configured here, then the shared Background activity policy decides whether provider probes may run when the timer fires. Custom intervals appear as Advanced in Maintenance settings.`}
+                  </PolicyTooltip>
+                </span>
+              }
+              description={gt`Refresh provider status, versions, and models in the background. Set to 0 to disable.`}
+              resetAction={
+                providerHealthRefreshIntervalSeconds !==
+                defaultProviderHealthRefreshIntervalSeconds ? (
+                  <span
+                    inert={!canWriteSettings}
+                    className={!canWriteSettings ? "opacity-50" : undefined}
+                  >
+                    <SettingResetButton
+                      ariaLabel={gt`Reset provider health check interval to default`}
+                      onClick={() =>
+                        updateSettings(
+                          backgroundActivityOverrideSettings(
+                            settings.backgroundActivity,
+                            resolvedBackgroundActivity,
+                            { providerHealthRefreshInterval: undefined },
+                          ),
+                        )
+                      }
+                    />
+                  </span>
+                ) : null
+              }
+              control={
+                <div
+                  inert={!canWriteSettings}
+                  aria-disabled={!canWriteSettings || undefined}
+                  className={cn(
+                    "flex shrink-0 items-center gap-2",
+                    !canWriteSettings && "opacity-50 select-none",
+                  )}
+                >
+                  <IntervalSecondsField
+                    labels={{
+                      decrease: gt`Decrease provider health check interval`,
+                      input: gt`Provider health check interval in seconds`,
+                      increase: gt`Increase provider health check interval`,
+                    }}
+                    value={providerHealthRefreshIntervalSeconds}
+                    min={0}
+                    step={PROVIDER_HEALTH_INTERVAL_STEP_SECONDS}
+                    onCommit={(seconds, options) =>
+                      updateSettings(
+                        backgroundActivityOverrideSettings(
+                          settings.backgroundActivity,
+                          resolvedBackgroundActivity,
+                          { providerHealthRefreshInterval: Duration.seconds(seconds) },
+                        ),
+                        options,
+                      )
+                    }
+                  />
+                  <span className="text-xs text-muted-foreground">
+                    {gt`${plural(
+                      { count: providerHealthRefreshIntervalSeconds },
+                      { one: "second", other: "seconds" },
+                    )}`}
+                  </span>
+                </div>
+              }
+            />
+          ) : null}
+          {showCompaction ? <CompactIdleThreadsRow /> : null}
+        </SettingsSection>
+      ) : null}
 
       {isAddInstanceDialogOpen && !readOnly ? (
         <AddProviderInstanceDialog

@@ -1307,7 +1307,13 @@ export const handOffThread = Effect.fn("EnvironmentCommands.handOffThread")(func
       },
     },
   });
-  if (thread.archivedAt === null) {
+  const alreadySettled =
+    thread.settledOverride === "settled" &&
+    thread.settledAt !== null &&
+    thread.pinnedAt == null &&
+    thread.snoozedUntil == null &&
+    thread.snoozedAt == null;
+  if (thread.archivedAt === null && !alreadySettled) {
     // The new thread is already running; a settle refusal (e.g. active source run) must not fail handoff.
     yield* settleThread({
       commandId: CommandId.make(`${commandId}:settle`),

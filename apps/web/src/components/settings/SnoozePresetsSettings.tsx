@@ -212,7 +212,10 @@ export function SnoozePresetsRow() {
       serverScoped
       settingKeys={["snoozePresets"]}
       {...searchableSetting("snooze-options")}
-      description={gt`Choices in every snooze menu, listed soonest first. Weekdays mean the next one after today.`}
+      description={gt`Hide unfinished threads until later without restarting the agent on wake.`}
+      tooltip={gt`Hide unfinished threads until later:
+• Returns to Active on schedule without restarting the agent.
+• Background work keeps running; approvals, questions, errors, or new messages wake it early.`}
       resetAction={
         !mixed && sameSnoozePresets(presets, DEFAULT_SNOOZE_PRESETS) ? null : (
           <SettingResetButton

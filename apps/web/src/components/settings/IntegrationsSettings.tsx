@@ -124,6 +124,7 @@ import {
   SettingsSection,
 } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
+import { useSettingsTopic } from "./useSettingsPage";
 import { AdvancedSettings } from "./AdvancedSettings";
 import { commitNumberFieldOnEnter } from "./commitNumberFieldOnEnter";
 import { useSettingsScope } from "./SettingsScopeContext";
@@ -1750,43 +1751,63 @@ export function BrowserSettingsPanel({
   readonly importRequest?: BrowserImportRequest | undefined;
 } = {}) {
   const searchableSetting = useSearchableSetting();
+  const show = useSettingsTopic("/settings/browser");
   const gt = useGT();
   const desktopOnly = !isElectron;
   const desktopOnlyMessage = desktopOnly ? gt`Only available in the desktop app.` : undefined;
 
   return (
     <SettingsPageContainer>
-      <SettingsSection id="browser-agent-access" title={gt`Agent access`}>
-        <AgentBrowserAccessSetting />
-      </SettingsSection>
-      <SettingsSection id="browser" title={gt`Browsing`}>
-        <SettingsUnavailableGroup message={desktopOnlyMessage}>
-          <BrowserProfilesSetting disabled={desktopOnly} importRequest={importRequest} />
-          <BrowserLinkTargetSetting disabled={desktopOnly} />
-          <BrowserAutoShowFloatingPreviewSetting disabled={desktopOnly} />
-        </SettingsUnavailableGroup>
-        {/* Not desktop-only: web clients search from server-run browser tabs too. */}
-        <BrowserSearchEngineSetting />
-        <AdvancedSettings
-          targetIds={[
-            searchableSetting("browser-default-viewport").id,
-            searchableSetting("browser-default-zoom").id,
-            searchableSetting("browser-default-appearance").id,
-          ]}
-        >
+      {show("agent-browser-access") ? (
+        <SettingsSection id="browser-agent-access" title={gt`Agent access`}>
+          <AgentBrowserAccessSetting />
+        </SettingsSection>
+      ) : null}
+      {show(
+        "browser-profiles",
+        "browser-default-profile",
+        "browser-link-target",
+        "browser-search-engine",
+        "browser-auto-show-floating-preview",
+        "browser-default-viewport",
+        "browser-default-zoom",
+        "browser-default-appearance",
+      ) ? (
+        <SettingsSection id="browser" title={gt`Browsing`}>
           <SettingsUnavailableGroup message={desktopOnlyMessage}>
-            <BrowserViewportSetting disabled={desktopOnly} />
-            <BrowserZoomSetting disabled={desktopOnly} />
-            <BrowserAppearanceSetting disabled={desktopOnly} />
+            <BrowserProfilesSetting disabled={desktopOnly} importRequest={importRequest} />
+            <BrowserLinkTargetSetting disabled={desktopOnly} />
+            <BrowserAutoShowFloatingPreviewSetting disabled={desktopOnly} />
           </SettingsUnavailableGroup>
-        </AdvancedSettings>
-      </SettingsSection>
-      <SettingsSection id="browser-recordings" title={gt`Recordings`}>
-        <SettingsUnavailableGroup message={desktopOnlyMessage}>
-          <BrowserRecordingFrameRateSetting disabled={desktopOnly} />
-          <BrowserRecordingInputSettings disabled={desktopOnly} />
-        </SettingsUnavailableGroup>
-      </SettingsSection>
+          {/* Not desktop-only: web clients search from server-run browser tabs too. */}
+          <BrowserSearchEngineSetting />
+          <AdvancedSettings
+            targetIds={[
+              searchableSetting("browser-default-viewport").id,
+              searchableSetting("browser-default-zoom").id,
+              searchableSetting("browser-default-appearance").id,
+            ]}
+          >
+            <SettingsUnavailableGroup message={desktopOnlyMessage}>
+              <BrowserViewportSetting disabled={desktopOnly} />
+              <BrowserZoomSetting disabled={desktopOnly} />
+              <BrowserAppearanceSetting disabled={desktopOnly} />
+            </SettingsUnavailableGroup>
+          </AdvancedSettings>
+        </SettingsSection>
+      ) : null}
+      {show(
+        "browser-recording-frame-rate",
+        "browser-recording-key-presses",
+        "browser-recording-mouse-presses",
+      ) ? (
+        <SettingsSection id="browser-recordings" title={gt`Recordings`}>
+          <SettingsUnavailableGroup message={desktopOnlyMessage}>
+            <BrowserRecordingFrameRateSetting disabled={desktopOnly} />
+            <BrowserRecordingInputSettings disabled={desktopOnly} />
+          </SettingsUnavailableGroup>
+        </SettingsSection>
+      ) : null}
     </SettingsPageContainer>
   );
 }

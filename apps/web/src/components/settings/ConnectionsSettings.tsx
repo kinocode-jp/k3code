@@ -49,6 +49,7 @@ import { SettingsPageContainer, SettingsRow, SettingsSection } from "./settingsL
 import { ManagedByOrganization } from "../ManagedPolicy";
 import { LocalEnvironmentSetting } from "./LocalEnvironmentSetting";
 import { useSearchableSetting } from "./settingsSearch";
+import { useSettingsTopic } from "./useSettingsPage";
 import { ConnectDeviceApprovalSettings } from "./ConnectDeviceApprovalSettings";
 import { EnvironmentIconMenu } from "./EnvironmentIconPicker";
 import { RenameEnvironmentDialog } from "./RenameEnvironmentDialog";
@@ -282,6 +283,29 @@ function ConnectionsSettingsContent({
   readonly accessEnvironmentPicker?: ReactNode;
 }) {
   const searchableSetting = useSearchableSetting();
+  const showAccess = useSettingsTopic("/settings/access");
+  const showExternalMcp = showAccess("external-mcp", "mcp-url");
+  const showHostAccess = showAccess(
+    "mobile-app",
+    "k3-connect",
+    "t3-connect",
+    "connect-device-approval",
+    "network-access",
+    "tailscale-https",
+    "connections-environment",
+    "guest-links",
+    "publish-agent-activity",
+    "preview-tunnel",
+  );
+  const showRelay = showAccess(
+    "k3-connect",
+    "mobile-app",
+    "hold-webhooks-while-offline",
+    "pull-request-routing",
+    "guest-links",
+    "publish-agent-activity",
+    "preview-tunnel",
+  );
   const gt = useGT();
   const m = useMessages();
   const desktopBridge = window.desktopBridge;
@@ -1340,289 +1364,304 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
       {renameDialog}
       {accessEnvironmentId !== null ? (
         <>
-          <ExternalMcpSpotlightSection
-            key={`external-mcp:${accessEnvironmentId}`}
-            environmentId={accessEnvironmentId}
-            environmentLabel={accessEnvironment?.label}
-            canWrite={canConfigureRelay}
-          />
-          <SettingsSection
-            {...searchableSetting("connections-environment")}
-            title={
-              accessEnvironment?.label ??
-              (desktopBridge ? gt`This machine` : gt`Primary environment`)
-            }
-            icon={
-              <EnvironmentMachineIcon
-                aria-hidden
-                kind={
-                  accessServerConfig ? resolveEnvironmentMachineKind(accessServerConfig) : "desktop"
+          {showExternalMcp ? (
+            <ExternalMcpSpotlightSection
+              key={`external-mcp:${accessEnvironmentId}`}
+              environmentId={accessEnvironmentId}
+              environmentLabel={accessEnvironment?.label}
+              canWrite={canConfigureRelay}
+            />
+          ) : null}
+          {showHostAccess ? (
+            <>
+              <SettingsSection
+                {...searchableSetting("connections-environment")}
+                title={
+                  accessEnvironment?.label ??
+                  (desktopBridge ? gt`This machine` : gt`Primary environment`)
                 }
-                className="size-4"
-              />
-            }
-            headerAction={
-              accessEnvironmentId !== null ? (
-                <Menu>
-                  <MenuTrigger
-                    render={
-                      <Button
-                        type="button"
-                        variant="ghost-muted"
-                        size="icon-xs"
-                        aria-label={gt`More actions for this machine`}
-                      />
+                icon={
+                  <EnvironmentMachineIcon
+                    aria-hidden
+                    kind={
+                      accessServerConfig
+                        ? resolveEnvironmentMachineKind(accessServerConfig)
+                        : "desktop"
                     }
-                  >
-                    <EllipsisIcon className="size-3.5" />
-                  </MenuTrigger>
-                  <MenuPopup align="end">
-                    {accessEnvironment ? (
-                      <MenuItem
-                        onClick={() =>
-                          handleSetEnvironmentPinned(
-                            accessEnvironment.environmentId,
-                            !accessEnvironment.pinned,
-                          )
+                    className="size-4"
+                  />
+                }
+                headerAction={
+                  accessEnvironmentId !== null ? (
+                    <Menu>
+                      <MenuTrigger
+                        render={
+                          <Button
+                            type="button"
+                            variant="ghost-muted"
+                            size="icon-xs"
+                            aria-label={gt`More actions for this machine`}
+                          />
                         }
                       >
-                        {accessEnvironment.pinned ? <PinOffIcon /> : <PinIcon />}
-                        {accessEnvironment.pinned
-                          ? gt({ context: "verb, unpin an environment" })`Unpin`
-                          : gt({ context: "verb, pin an environment" })`Pin`}
-                      </MenuItem>
-                    ) : null}
-                    <EnvironmentIconMenu
-                      environmentId={accessEnvironmentId}
-                      serverConfig={accessServerConfig}
-                    />
-                    <MenuItem onClick={() => setRenameEnvironmentId(accessEnvironmentId)}>
-                      <PencilIcon />
-                      <T>Rename…</T>
-                    </MenuItem>
-                  </MenuPopup>
-                </Menu>
-              ) : null
-            }
-          >
-            {accessServerConfig?.managedPolicy ? (
-              <div className="px-3 py-2 sm:px-4">
-                <ManagedByOrganization policy={accessServerConfig.managedPolicy} />
-              </div>
-            ) : null}
-            {canManageLocalBackend ? (
-              <SettingsRow
-                title={gt`Version`}
-                description={
-                  primaryServerUpdateState.status !== "idle" ? (
-                    <ServerUpdateProgress state={primaryServerUpdateState} />
-                  ) : (
-                    [
-                      primaryServerConfig?.environment.serverVersion ?? null,
-                      primaryEnvironment?.displayUrl ?? null,
-                    ]
-                      .filter((value): value is string => value !== null)
-                      .join(" · ") || gt`Loading…`
-                  )
+                        <EllipsisIcon className="size-3.5" />
+                      </MenuTrigger>
+                      <MenuPopup align="end">
+                        {accessEnvironment ? (
+                          <MenuItem
+                            onClick={() =>
+                              handleSetEnvironmentPinned(
+                                accessEnvironment.environmentId,
+                                !accessEnvironment.pinned,
+                              )
+                            }
+                          >
+                            {accessEnvironment.pinned ? <PinOffIcon /> : <PinIcon />}
+                            {accessEnvironment.pinned
+                              ? gt({ context: "verb, unpin an environment" })`Unpin`
+                              : gt({ context: "verb, pin an environment" })`Pin`}
+                          </MenuItem>
+                        ) : null}
+                        <EnvironmentIconMenu
+                          environmentId={accessEnvironmentId}
+                          serverConfig={accessServerConfig}
+                        />
+                        <MenuItem onClick={() => setRenameEnvironmentId(accessEnvironmentId)}>
+                          <PencilIcon />
+                          <T>Rename…</T>
+                        </MenuItem>
+                      </MenuPopup>
+                    </Menu>
+                  ) : null
                 }
-                control={
-                  primaryVersionMismatch &&
-                  primaryEnvironmentId !== null &&
-                  primaryServerUpdateState.status !== "running" ? (
-                    <ServerUpdateAction
-                      size="sm"
-                      environmentId={primaryEnvironmentId}
-                      serverLabel={
-                        primaryEnvironment
-                          ? gt`${{ environment: primaryEnvironment.label }} server`
-                          : gt`server`
-                      }
-                      selfUpdate={resolveServerSelfUpdateCapability(primaryServerConfig)}
-                      installation={
-                        primaryServerConfig?.environment.capabilities.serverInstallation
-                      }
-                      desktopAppUpdate={supportsDesktopAppUpdate(primaryServerConfig)}
-                      targetVersion={primaryVersionMismatch.clientVersion}
-                      label={
-                        primaryServerUpdateState.status === "failed"
-                          ? gt`Retry update`
-                          : gt`Update to ${{ version: primaryVersionMismatch.clientVersion }}`
-                      }
-                    />
-                  ) : primaryServerUpdateState.status === "idle" && primaryServerConfig ? (
-                    <LocalVersionStatusLabel />
-                  ) : undefined
-                }
-              />
-            ) : null}
-            {canManageLocalBackend && desktopBridge ? (
-              <>
-                {renderNetworkAccessRow()}
-                {renderEndpointRows()}
-                {renderTailscaleRow()}
-                {renderWslRow()}
-              </>
-            ) : canManageLocalBackend ? (
-              renderDisabledNetworkAccessRow()
-            ) : null}
-            <TransportSecurityRows
-              environmentId={accessEnvironmentId}
-              transportSecurity={
-                accessServerConfig?.settings.remoteTransportPolicy === undefined
-                  ? null
-                  : {
-                      policy: accessServerConfig.settings.remoteTransportPolicy,
-                      e2eeMode: accessServerConfig.settings.e2eeMode,
-                      fingerprint:
-                        accessServerConfig.transportSecurity?.identityPublicKeyFingerprint ?? null,
-                      canManage: canWriteAccess,
-                    }
-              }
-            />
-            {canReadRelay || canManageRelay ? (
-              <CloudLinkRow
-                environmentId={accessEnvironmentId}
-                canReadRelay={canReadRelay}
-                canManageRelay={canManageRelay}
-                connectDeviceApproval={
-                  accessServerConfig?.settings.requireConnectDeviceApproval === undefined
-                    ? null
-                    : {
-                        required: accessServerConfig.settings.requireConnectDeviceApproval,
-                        canManage: canWriteAccess,
-                      }
-                }
-              />
-            ) : null}
-            {isPrimaryAccess && accessEnvironment ? (
-              <LocalEnvironmentMcpUrlRow entry={accessEnvironment.entry} />
-            ) : null}
-            {accessServerConfig?.environment.capabilities.previewTunnelSetting ? (
-              <SettingsRow
-                title={searchableSetting("preview-tunnel").title}
-                description={gt`Lets other devices open this machine's local servers: browser tabs loaded on the device, Open on this device, and port forwarding. Off: browser tabs stream from this machine.`}
-                managed={previewTunnelDenial}
-                control={
-                  <Switch
-                    checked={allowsPreviewTunnel(accessServerConfig)}
-                    disabled={!canWriteAccess}
-                    aria-label={gt`Allow the preview tunnel`}
-                    onCheckedChange={(enabled) =>
-                      void updateAccessSettings({ enablePreviewTunnel: enabled })
-                    }
-                  />
-                }
-              />
-            ) : null}
-            {accessEnvironment ? (
-              <details className="group px-3 sm:px-4">
-                <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-md text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
-                  <T>Permissions</T>
-                  <ChevronRightIcon
-                    aria-hidden
-                    className="size-3 text-muted-foreground group-open:rotate-90"
-                  />
-                </summary>
-                <SessionPermissions
-                  environmentId={accessEnvironment.environmentId}
-                  connected={accessEnvironment.connection.phase === "connected"}
-                />
-              </details>
-            ) : null}
-          </SettingsSection>
-
-          {canReadAccess || canWriteAccess ? (
-            <FoldedSettingsSection
-              id="authorized-clients"
-              title={gt`Authorized clients`}
-              collapsedContent={
-                canReadAccess && newestPairingLink
-                  ? renderPairingClientsList([newestPairingLink], [])
-                  : undefined
-              }
-              summary={summarizeAuthorizedClients(
-                desktopClientSessions,
-                visibleDesktopPairingLinks,
-                m,
-              )}
-              control={
-                canWriteAccess ? (
-                  <AuthorizedClientsHeaderAction
-                    environmentId={accessEnvironmentId}
-                    delegatableScopes={currentSessionScopes ?? []}
-                    onPairingLinkCreated={handlePairingLinkCreated}
-                    clientSessions={
-                      canReadAccess &&
-                      authAccessChanges.error === null &&
-                      authAccessChanges.data?.type === "snapshot"
-                        ? desktopClientSessions
-                        : null
-                    }
-                    isRevokingOtherClients={isRevokingOtherDesktopClients}
-                    onRevokeOtherClients={requestRevokeOtherClients}
-                  />
-                ) : undefined
-              }
-            >
-              <ScrollArea
-                scrollFade
-                chainVerticalScroll
-                className="max-h-[22.5rem]"
-                data-testid="authorized-clients-scroll-area"
               >
-                {canReadAccess ? (
-                  renderAuthorizedClients()
-                ) : (
-                  <p className="px-4 py-3 text-xs text-muted-foreground">
-                    <T>
-                      This connection can create access links but cannot view authorized clients.
-                    </T>
-                  </p>
-                )}
-              </ScrollArea>
-            </FoldedSettingsSection>
-          ) : null}
-          {canReadAccess &&
-          connectDevices !== null &&
-          (connectDeviceRequests.length > 0 || connectDevices.length > 0) ? (
-            <ConnectDeviceApprovalSettings
-              environmentId={accessEnvironmentId}
-              requests={connectDeviceRequests}
-              devices={connectDevices}
-              canWrite={canWriteAccess}
-              requestRevoke={requestConnectRevoke}
-            />
-          ) : null}
-          <K3RelaySettings
-            key={`k3-relay:${accessEnvironmentId}`}
-            accountConnections={
-              isPrimaryAccess && desktopBridge ? (
-                <AddEnvironmentDialog
-                  key={String(addBackendDialogOpen)}
-                  open={addBackendDialogOpen}
-                  routeTarget={null}
-                  initialAccount
-                  error={savedBackendError}
-                  savedEnvironments={savedEnvironments}
-                  onOpenChange={handleAddBackendDialogOpenChange}
-                  onErrorChange={setSavedBackendError}
+                {accessServerConfig?.managedPolicy ? (
+                  <div className="px-3 py-2 sm:px-4">
+                    <ManagedByOrganization policy={accessServerConfig.managedPolicy} />
+                  </div>
+                ) : null}
+                {canManageLocalBackend ? (
+                  <SettingsRow
+                    title={gt`Version`}
+                    description={
+                      primaryServerUpdateState.status !== "idle" ? (
+                        <ServerUpdateProgress state={primaryServerUpdateState} />
+                      ) : (
+                        [
+                          primaryServerConfig?.environment.serverVersion ?? null,
+                          primaryEnvironment?.displayUrl ?? null,
+                        ]
+                          .filter((value): value is string => value !== null)
+                          .join(" · ") || gt`Loading…`
+                      )
+                    }
+                    control={
+                      primaryVersionMismatch &&
+                      primaryEnvironmentId !== null &&
+                      primaryServerUpdateState.status !== "running" ? (
+                        <ServerUpdateAction
+                          size="sm"
+                          environmentId={primaryEnvironmentId}
+                          serverLabel={
+                            primaryEnvironment
+                              ? gt`${{ environment: primaryEnvironment.label }} server`
+                              : gt`server`
+                          }
+                          selfUpdate={resolveServerSelfUpdateCapability(primaryServerConfig)}
+                          installation={
+                            primaryServerConfig?.environment.capabilities.serverInstallation
+                          }
+                          desktopAppUpdate={supportsDesktopAppUpdate(primaryServerConfig)}
+                          targetVersion={primaryVersionMismatch.clientVersion}
+                          label={
+                            primaryServerUpdateState.status === "failed"
+                              ? gt`Retry update`
+                              : gt`Update to ${{ version: primaryVersionMismatch.clientVersion }}`
+                          }
+                        />
+                      ) : primaryServerUpdateState.status === "idle" && primaryServerConfig ? (
+                        <LocalVersionStatusLabel />
+                      ) : undefined
+                    }
+                  />
+                ) : null}
+                {canManageLocalBackend && desktopBridge ? (
+                  <>
+                    {renderNetworkAccessRow()}
+                    {renderEndpointRows()}
+                    {renderTailscaleRow()}
+                    {renderWslRow()}
+                  </>
+                ) : canManageLocalBackend ? (
+                  renderDisabledNetworkAccessRow()
+                ) : null}
+                <TransportSecurityRows
+                  environmentId={accessEnvironmentId}
+                  transportSecurity={
+                    accessServerConfig?.settings.remoteTransportPolicy === undefined
+                      ? null
+                      : {
+                          policy: accessServerConfig.settings.remoteTransportPolicy,
+                          e2eeMode: accessServerConfig.settings.e2eeMode,
+                          fingerprint:
+                            accessServerConfig.transportSecurity?.identityPublicKeyFingerprint ??
+                            null,
+                          canManage: canWriteAccess,
+                        }
+                  }
                 />
-              ) : null
-            }
-            environmentId={accessEnvironmentId}
-            canWrite={canConfigureRelay}
-            localHost={
-              isPrimaryAccess && (!!desktopBridge || isLoopbackHostname(window.location.hostname))
-            }
-            networkAccessEnabled={isLocalBackendNetworkAccessible}
-            showExternalMcp={false}
-          />
-          {savedEnvironments.some(
-            (environment) =>
-              environment.entry.profile._tag === "Some" &&
-              environment.entry.profile.value._tag === "K3RelayConnectionProfile",
-          ) ? (
-            <K3RelayIntroducePanel />
+                {canReadRelay || canManageRelay ? (
+                  <CloudLinkRow
+                    environmentId={accessEnvironmentId}
+                    canReadRelay={canReadRelay}
+                    canManageRelay={canManageRelay}
+                    connectDeviceApproval={
+                      accessServerConfig?.settings.requireConnectDeviceApproval === undefined
+                        ? null
+                        : {
+                            required: accessServerConfig.settings.requireConnectDeviceApproval,
+                            canManage: canWriteAccess,
+                          }
+                    }
+                  />
+                ) : null}
+                {isPrimaryAccess && accessEnvironment ? (
+                  <LocalEnvironmentMcpUrlRow entry={accessEnvironment.entry} />
+                ) : null}
+                {accessServerConfig?.environment.capabilities.previewTunnelSetting ? (
+                  <SettingsRow
+                    title={searchableSetting("preview-tunnel").title}
+                    description={gt`Lets other devices open this machine's local servers: browser tabs loaded on the device, Open on this device, and port forwarding. Off: browser tabs stream from this machine.`}
+                    managed={previewTunnelDenial}
+                    control={
+                      <Switch
+                        checked={allowsPreviewTunnel(accessServerConfig)}
+                        disabled={!canWriteAccess}
+                        aria-label={gt`Allow the preview tunnel`}
+                        onCheckedChange={(enabled) =>
+                          void updateAccessSettings({ enablePreviewTunnel: enabled })
+                        }
+                      />
+                    }
+                  />
+                ) : null}
+                {accessEnvironment ? (
+                  <details className="group px-3 sm:px-4">
+                    <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-md text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+                      <T>Permissions</T>
+                      <ChevronRightIcon
+                        aria-hidden
+                        className="size-3 text-muted-foreground group-open:rotate-90"
+                      />
+                    </summary>
+                    <SessionPermissions
+                      environmentId={accessEnvironment.environmentId}
+                      connected={accessEnvironment.connection.phase === "connected"}
+                    />
+                  </details>
+                ) : null}
+              </SettingsSection>
+
+              {canReadAccess || canWriteAccess ? (
+                <FoldedSettingsSection
+                  id="authorized-clients"
+                  title={gt`Authorized clients`}
+                  collapsedContent={
+                    canReadAccess && newestPairingLink
+                      ? renderPairingClientsList([newestPairingLink], [])
+                      : undefined
+                  }
+                  summary={summarizeAuthorizedClients(
+                    desktopClientSessions,
+                    visibleDesktopPairingLinks,
+                    m,
+                  )}
+                  control={
+                    canWriteAccess ? (
+                      <AuthorizedClientsHeaderAction
+                        environmentId={accessEnvironmentId}
+                        delegatableScopes={currentSessionScopes ?? []}
+                        onPairingLinkCreated={handlePairingLinkCreated}
+                        clientSessions={
+                          canReadAccess &&
+                          authAccessChanges.error === null &&
+                          authAccessChanges.data?.type === "snapshot"
+                            ? desktopClientSessions
+                            : null
+                        }
+                        isRevokingOtherClients={isRevokingOtherDesktopClients}
+                        onRevokeOtherClients={requestRevokeOtherClients}
+                      />
+                    ) : undefined
+                  }
+                >
+                  <ScrollArea
+                    scrollFade
+                    chainVerticalScroll
+                    className="max-h-[22.5rem]"
+                    data-testid="authorized-clients-scroll-area"
+                  >
+                    {canReadAccess ? (
+                      renderAuthorizedClients()
+                    ) : (
+                      <p className="px-4 py-3 text-xs text-muted-foreground">
+                        <T>
+                          This connection can create access links but cannot view authorized
+                          clients.
+                        </T>
+                      </p>
+                    )}
+                  </ScrollArea>
+                </FoldedSettingsSection>
+              ) : null}
+              {canReadAccess &&
+              connectDevices !== null &&
+              (connectDeviceRequests.length > 0 || connectDevices.length > 0) ? (
+                <ConnectDeviceApprovalSettings
+                  environmentId={accessEnvironmentId}
+                  requests={connectDeviceRequests}
+                  devices={connectDevices}
+                  canWrite={canWriteAccess}
+                  requestRevoke={requestConnectRevoke}
+                />
+              ) : null}
+            </>
+          ) : null}
+          {showRelay ? (
+            <>
+              <K3RelaySettings
+                key={`k3-relay:${accessEnvironmentId}`}
+                accountConnections={
+                  isPrimaryAccess && desktopBridge ? (
+                    <AddEnvironmentDialog
+                      key={String(addBackendDialogOpen)}
+                      open={addBackendDialogOpen}
+                      routeTarget={null}
+                      initialAccount
+                      error={savedBackendError}
+                      savedEnvironments={savedEnvironments}
+                      onOpenChange={handleAddBackendDialogOpenChange}
+                      onErrorChange={setSavedBackendError}
+                    />
+                  ) : null
+                }
+                environmentId={accessEnvironmentId}
+                canWrite={canConfigureRelay}
+                localHost={
+                  isPrimaryAccess &&
+                  (!!desktopBridge || isLoopbackHostname(window.location.hostname))
+                }
+                networkAccessEnabled={isLocalBackendNetworkAccessible}
+                showExternalMcp={false}
+              />
+              {savedEnvironments.some(
+                (environment) =>
+                  environment.entry.profile._tag === "Some" &&
+                  environment.entry.profile.value._tag === "K3RelayConnectionProfile",
+              ) ? (
+                <K3RelayIntroducePanel />
+              ) : null}
+            </>
           ) : null}
           <RevokeConnectDeviceDialog
             request={pendingConnectRevoke}

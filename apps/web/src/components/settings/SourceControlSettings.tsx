@@ -49,6 +49,7 @@ import {
   useSettingsSearchTargetId,
 } from "./settingsLayout";
 import { useSearchableSetting, sourceControlHostSettingsSearchId } from "./settingsSearch";
+import { useSettingsTopic } from "./useSettingsPage";
 import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
 import { sourceControlInstallHintText } from "@t3tools/client-runtime/contract-labels";
 import { isSourceControlProviderOffered } from "@t3tools/client-runtime/operations/projects";
@@ -456,6 +457,25 @@ function EmptySourceControlDiscovery({
 
 export function SourceControlSettingsPanel() {
   const searchableSetting = useSearchableSetting();
+  const show = useSettingsTopic("/settings/source-control");
+  const showSourceControl = show(
+    "source-control",
+    "issue-trackers",
+    "automatic-pull",
+    "git-fetch-interval",
+  );
+  const showWriting = show(
+    "source-control-writing-style",
+    "follow-change-request-templates",
+    "source-control-writer-model",
+    "pull-request-links-open-in-app",
+    "pull-request-merge-method",
+    "remove-agent-credits-on-merge",
+    "review-guides",
+    "review-guide-model",
+    "review-guide-instructions",
+    "review-guide-verify",
+  );
   const gt = useGT();
   const { scope, environment, connectedEnvironments } = useSettingsScope();
 
@@ -578,81 +598,89 @@ export function SourceControlSettingsPanel() {
 
   return (
     <SettingsPageContainer>
-      <ProjectDefaultsSettings category="source-control" />
-      {environmentId === null ? (
-        <SettingsSection id={searchableSetting("source-control").id} title={gt`Server environment`}>
-          <p className="px-4 py-3 text-sm text-muted-foreground">
-            <T>
-              Connect an environment to inspect its version control tools and hosting integrations.
-            </T>
-          </p>
-        </SettingsSection>
-      ) : isInitialScanPending ? (
-        <>
-          <SourceControlSectionSkeleton
-            title={`${gt`Version Control`}${environmentSuffix}`}
-            headerAction={scanButton}
-          />
-          <SourceControlSectionSkeleton title={gt`Source control providers`} />
-        </>
-      ) : hasDiscoveryItems ? (
-        <>
-          {hasVersionControlSystems ? (
-            <SettingsSection
-              id={searchableSetting("source-control").id}
+      {showSourceControl || showWriting ? (
+        <ProjectDefaultsSettings category="source-control" />
+      ) : null}
+      {showSourceControl ? (
+        environmentId === null ? (
+          <SettingsSection
+            id={searchableSetting("source-control").id}
+            title={gt`Server environment`}
+          >
+            <p className="px-4 py-3 text-sm text-muted-foreground">
+              <T>
+                Connect an environment to inspect its version control tools and hosting
+                integrations.
+              </T>
+            </p>
+          </SettingsSection>
+        ) : isInitialScanPending ? (
+          <>
+            <SourceControlSectionSkeleton
               title={`${gt`Version Control`}${environmentSuffix}`}
               headerAction={scanButton}
-            >
-              {result.versionControlSystems.map((item) => (
-                <DiscoveryItemRow key={`vcs:${item.kind}`} item={item} />
-              ))}
-            </SettingsSection>
-          ) : null}
+            />
+            <SourceControlSectionSkeleton title={gt`Source control providers`} />
+          </>
+        ) : hasDiscoveryItems ? (
+          <>
+            {hasVersionControlSystems ? (
+              <SettingsSection
+                id={searchableSetting("source-control").id}
+                title={`${gt`Version Control`}${environmentSuffix}`}
+                headerAction={scanButton}
+              >
+                {result.versionControlSystems.map((item) => (
+                  <DiscoveryItemRow key={`vcs:${item.kind}`} item={item} />
+                ))}
+              </SettingsSection>
+            ) : null}
 
-          {result.sourceControlProviders.length > 0 ? (
-            <SettingsSection
-              id={hasVersionControlSystems ? undefined : searchableSetting("source-control").id}
-              title={
-                hasVersionControlSystems
-                  ? gt`Source control providers`
-                  : `${gt`Source control providers`}${environmentSuffix}`
-              }
-              headerAction={hasVersionControlSystems ? null : scanButton}
-            >
-              {result.sourceControlProviders.map((item) => (
-                <DiscoveryItemRow
-                  key={`provider:${item.kind}`}
-                  item={item}
-                  offered={{
-                    checked: isSourceControlProviderOffered(offeredProviders, item.kind),
-                    disabled: !canUpdateSettings,
-                    onChange: (checked) =>
-                      void updateSettings({
-                        environmentId,
-                        input: {
-                          patch: { offeredSourceControlProviders: { [item.kind]: checked } },
-                        },
-                      }),
-                  }}
-                >
-                  {hostSettingsPanel(item)}
-                </DiscoveryItemRow>
-              ))}
-            </SettingsSection>
-          ) : null}
-        </>
-      ) : (
-        <EmptySourceControlDiscovery
-          error={discovery.error}
-          isPending={discovery.isPending}
-          onScan={handleScan}
-        />
-      )}
-      {environmentId === null ? null : (
+            {result.sourceControlProviders.length > 0 ? (
+              <SettingsSection
+                id={hasVersionControlSystems ? undefined : searchableSetting("source-control").id}
+                title={
+                  hasVersionControlSystems
+                    ? gt`Source control providers`
+                    : `${gt`Source control providers`}${environmentSuffix}`
+                }
+                headerAction={hasVersionControlSystems ? null : scanButton}
+              >
+                {result.sourceControlProviders.map((item) => (
+                  <DiscoveryItemRow
+                    key={`provider:${item.kind}`}
+                    item={item}
+                    offered={{
+                      checked: isSourceControlProviderOffered(offeredProviders, item.kind),
+                      disabled: !canUpdateSettings,
+                      onChange: (checked) =>
+                        void updateSettings({
+                          environmentId,
+                          input: {
+                            patch: { offeredSourceControlProviders: { [item.kind]: checked } },
+                          },
+                        }),
+                    }}
+                  >
+                    {hostSettingsPanel(item)}
+                  </DiscoveryItemRow>
+                ))}
+              </SettingsSection>
+            ) : null}
+          </>
+        ) : (
+          <EmptySourceControlDiscovery
+            error={discovery.error}
+            isPending={discovery.isPending}
+            onScan={handleScan}
+          />
+        )
+      ) : null}
+      {showSourceControl && environmentId !== null ? (
         <IssueTrackerSettings key={environmentId} environmentId={environmentId} />
-      )}
+      ) : null}
 
-      <SourceControlWritingSettingsSection />
+      {showWriting ? <SourceControlWritingSettingsSection /> : null}
     </SettingsPageContainer>
   );
 }

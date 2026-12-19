@@ -14,12 +14,14 @@ import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScroll
 import { useAtomValue } from "@effect/atom-react";
 import { AsyncResult } from "effect/reactivity";
 import { useState, type ComponentProps } from "react";
-import { TextInput, View } from "react-native";
+import { Pressable, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts";
 import { supportsSharedSettingsSync } from "@t3tools/client-runtime/state/shared-settings";
+import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
+import * as Dialog from "../../components/ui/Dialog";
 import { useSettingsEnvironmentMenu } from "./components/SettingsEnvironmentFilterHeader";
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
 import { useSettingsWriter } from "./useSettingsWriter";
@@ -156,6 +158,28 @@ function SpendLimitInput({
 
 const AUTO_SETTLE_DEFAULT_DAYS = DEFAULT_SERVER_SETTINGS.sidebarAutoSettleAfterDays ?? 7;
 
+function SectionHelpButton(props: {
+  readonly label: string;
+  readonly title: string;
+  readonly message: string;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={props.label}
+      hitSlop={8}
+      className="rounded-full p-1 active:opacity-60"
+      onPress={() => Dialog.alert(props.title, props.message)}
+    >
+      <SymbolView
+        name="questionmark.circle"
+        size={16}
+        tintColorClassName="accent-foreground-muted"
+      />
+    </Pressable>
+  );
+}
+
 /**
  * Usage-limit and auto-settle rows. The Threads page owns their writes, so they share its queue
  * with the page's other project overrides, and their project override reset.
@@ -224,11 +248,20 @@ export function AutoSettleSettingsRows(props: {
       {props.topic !== "settlement" ? (
         <>
           {!projectSelected ? (
-            <SettingsSection title={gt`Usage limits`}>
+            <SettingsSection
+              title={gt`Usage limits`}
+              trailing={
+                <SectionHelpButton
+                  label={gt`About usage limits`}
+                  title={gt`Usage limits & Snooze`}
+                  message={gt`• Resume after limits: resumes long tasks automatically when quota resets (cancelable per thread).\n• Snooze until reset: hides limited threads until reset without restarting the agent unless auto-resume is on.\n• Manual snooze: background work continues; wakes quietly on time, or early on approvals, questions, errors, or new messages.`}
+                />
+              }
+            >
               <SettingsSwitchRow
                 icon="clock"
                 label={gt`Resume after usage limits`}
-                subtitle={gt`Automatically resume threads when their usage limits reset. You can cancel auto-resume in each thread.`}
+                subtitle={gt`Resume rate-limited threads automatically when quota resets.`}
                 value={uniformMobileSetting(displayTargets, "autoResumeLimitedThreads")}
                 disabled={disabledFor("autoResumeLimitedThreads")}
                 onValueChange={(value) => writeToAll({ autoResumeLimitedThreads: value })}
@@ -236,7 +269,7 @@ export function AutoSettleSettingsRows(props: {
               <SettingsSwitchRow
                 icon="clock"
                 label={gt`Snooze until limits reset`}
-                subtitle={gt`Snooze threads until their usage limits reset. Enable auto-resume to continue the agent after the reset.`}
+                subtitle={gt`Hide rate-limited threads until quota resets.`}
                 value={uniformMobileSetting(displayTargets, "snoozeLimitedThreads")}
                 disabled={disabledFor("snoozeLimitedThreads")}
                 onValueChange={(value) => writeToAll({ snoozeLimitedThreads: value })}
@@ -284,7 +317,17 @@ export function AutoSettleSettingsRows(props: {
       ) : null}
       {props.topic !== "limits" ? (
         <>
-          <SettingsSection title={gt`Auto-settle`}>
+          <SettingsSection
+            title={gt`Auto-settle`}
+            footer={gt`Settled threads leave Active but stay searchable and reopen on any new message.`}
+            trailing={
+              <SectionHelpButton
+                label={gt`About auto-settle`}
+                title={gt`Auto-settle`}
+                message={gt`• For tasks done for now (unlike Archive, scheduled tasks and replies keep working).\n• Running, pinned, snoozed, and waiting threads are never auto-settled.\n• Continuing in a new thread also settles the original automatically.`}
+              />
+            }
+          >
             <SettingsSwitchRow
               icon="arrow.triangle.branch"
               label={gt`Auto-settle merged threads`}
@@ -361,7 +404,17 @@ export function WorkingSectionSettings() {
 
   return (
     <View className="gap-3">
-      <SettingsSection title={gt`Sidebar`}>
+      <SettingsSection
+        title={gt`Sidebar`}
+        footer={gt`Fold running and monitoring threads into a separate Working section.`}
+        trailing={
+          <SectionHelpButton
+            label={gt`About sidebar sections`}
+            title={gt`Sidebar sections`}
+            message={gt`• Working section: reserves Active for threads waiting on you; background threads jump back up when they need you.\n• Section colors: color-codes Working, Snoozed, and Settled icons and headings.`}
+          />
+        }
+      >
         <SettingsSwitchRow
           icon="bolt.circle"
           label={gt`Chat status summary`}
@@ -392,13 +445,6 @@ export function WorkingSectionSettings() {
           }}
         />
       </SettingsSection>
-      <Text className="px-2 text-sm text-foreground-muted">
-        <T>
-          Fold working and monitoring threads into a Working section. They return to the top of the
-          list when they need you. While this is on, active threads are ordered by time and cannot
-          be moved.
-        </T>
-      </Text>
     </View>
   );
 }

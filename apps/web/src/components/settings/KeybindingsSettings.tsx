@@ -1546,18 +1546,45 @@ export function KeybindingsSettingsPanel() {
   const [isAddingBinding, setIsAddingBinding] = useState(false);
   const searchTargetId = useLocation({ select: (location) => location.hash.replace(/^#/, "") });
   const [handledSearchTargetId, setHandledSearchTargetId] = useState(searchTargetId);
+  const whenVariables = buildWhenVariableOptions();
+  const { commandOptions, allRows } = useKeybindingCatalog();
+  const allGroups = groupKeybindingRows(allRows);
+  const allAnchorIds = keybindingAnchorIds(allRows);
+  const targetGroupIdForAnchor = (targetId: string): string | null => {
+    if (!targetId.startsWith("keybinding-")) return null;
+    for (const group of allGroups) {
+      if (group.rows.some((row) => allAnchorIds.get(row.id) === targetId)) {
+        return group.id;
+      }
+    }
+    return null;
+  };
+  const [selectedGroupId, setSelectedGroupId] = useState<string>(
+    () => targetGroupIdForAnchor(searchTargetId) ?? allGroups[0]?.id ?? "all",
+  );
 
   if (searchTargetId !== handledSearchTargetId) {
     setHandledSearchTargetId(searchTargetId);
-    if (searchTargetId.startsWith("keybinding-")) setQuery("");
+    if (searchTargetId.startsWith("keybinding-")) {
+      setQuery("");
+      const nextGroupId = targetGroupIdForAnchor(searchTargetId);
+      if (nextGroupId !== null) setSelectedGroupId(nextGroupId);
+    }
   }
-  const whenVariables = buildWhenVariableOptions();
-  const { commandOptions, allRows } = useKeybindingCatalog();
   const rows = filterKeybindingRows(allRows, query, m);
   const groups = groupKeybindingRows(rows);
+  const isSearching = query.trim().length > 0;
+  const activeGroupId =
+    selectedGroupId === "all" || allGroups.some((group) => group.id === selectedGroupId)
+      ? selectedGroupId
+      : (allGroups[0]?.id ?? "all");
+  const visibleGroups =
+    isSearching || activeGroupId === "all"
+      ? groups
+      : groups.filter((group) => group.id === activeGroupId);
   // Building every row takes a long frame, so the page opens at once and the list fills in
   // without blocking input. A search the user types renders the same way.
-  const shownGroups = useDeferredValue(groups, null);
+  const shownGroups = useDeferredValue(visibleGroups, null);
   const anchorIds = keybindingAnchorIds(rows);
 
   const openKeybindingsFile = () => {
@@ -1732,6 +1759,48 @@ export function KeybindingsSettingsPanel() {
             }
           />
         </div>
+        {allGroups.length > 1 ? (
+          <div
+            role="tablist"
+            aria-label={gt`Keybinding categories`}
+            className="flex flex-wrap items-center gap-1 border-t border-border/50 px-3 py-2 sm:px-4"
+          >
+            {allGroups.map((group) => {
+              const selected = !isSearching && activeGroupId === group.id;
+              return (
+                <Button
+                  key={group.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={selected}
+                  size="xs"
+                  variant={selected ? "secondary" : "ghost"}
+                  onClick={() => {
+                    if (isSearching) setQuery("");
+                    setSelectedGroupId(group.id);
+                  }}
+                >
+                  <span>{m(group.title)}</span>
+                  <span className="text-muted-foreground tabular-nums">{group.rows.length}</span>
+                </Button>
+              );
+            })}
+            <Button
+              type="button"
+              role="tab"
+              aria-selected={!isSearching && activeGroupId === "all"}
+              size="xs"
+              variant={!isSearching && activeGroupId === "all" ? "secondary" : "ghost"}
+              onClick={() => {
+                if (isSearching) setQuery("");
+                setSelectedGroupId("all");
+              }}
+            >
+              <span>{gt({ context: "keybinding category filter" })`All`}</span>
+              <span className="text-muted-foreground tabular-nums">{allRows.length}</span>
+            </Button>
+          </div>
+        ) : null}
       </SettingsSection>
 
       {!canWriteSettings ? (

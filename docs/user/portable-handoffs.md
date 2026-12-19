@@ -17,10 +17,9 @@ When you switch providers mid-thread, continue after a portable restart, or fork
 
 長くなったスレッドや、しばらく放置したスレッドは、スレッドの右クリック（スマホでは長押し）から
 **新しいスレッドで続ける**を選ぶと、同じタイトル・同じ作業フォルダの新しいスレッドで再開できます。
-新しいスレッドには、元の会話をまるごとではなく、上の決まりで選んだ履歴だけを引き継ぎます。選ばれ
-なかった部分は、エージェントが必要なときに元のスレッドから読みにいけます。元の会話を毎回読み直さずに
-済むので、古いスレッドをそのまま再開するより使うトークンが少なくなります。
-引き継ぐのは、最後に終わった依頼までです。元のスレッドは対応済になり、履歴はそのまま残ります。
+新しいスレッドには元スレッドの ID と末尾から必要な情報だけを確認する指示を渡し、元の会話をまるごと
+読み直さずに済むようにします。元のスレッドは対応済になり（実行中・確認待ちやアーカイブ済みの場合は
+そのまま）、履歴は残ります。
 
 If the target session doesn't have enough context room, K3 Code automatically starts a fresh provider session with a bounded history selection and sends your request—no manual `/compact` needed. If your request and attachments alone exceed the model's window, shorten the message or choose a larger-context model.
 

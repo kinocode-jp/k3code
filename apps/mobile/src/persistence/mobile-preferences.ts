@@ -255,6 +255,7 @@ export interface Preferences {
   readonly pullRequestSavedViews?: ReadonlyArray<PullRequestSavedView>;
   readonly issueSavedViews?: ReadonlyArray<IssueSavedView>;
   readonly quickPromptsEnabled?: boolean;
+  readonly quickPromptsCollapsed?: boolean;
   readonly quickPrompts?: ReadonlyArray<QuickPromptPreference>;
   readonly customBotTemplates?: ReadonlyArray<CustomBotTemplatePreference>;
 }
@@ -371,6 +372,7 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     pullRequestSavedViews?: ReadonlyArray<PullRequestSavedView>;
     issueSavedViews?: ReadonlyArray<IssueSavedView>;
     quickPromptsEnabled?: boolean;
+    quickPromptsCollapsed?: boolean;
     quickPrompts?: ReadonlyArray<QuickPromptPreference>;
     customBotTemplates?: ReadonlyArray<CustomBotTemplatePreference>;
   } = {};
@@ -652,6 +654,9 @@ function sanitizePreferences(parsed: Preferences): Preferences {
   }
   if (typeof parsed.quickPromptsEnabled === "boolean") {
     preferences.quickPromptsEnabled = parsed.quickPromptsEnabled;
+  }
+  if (typeof parsed.quickPromptsCollapsed === "boolean") {
+    preferences.quickPromptsCollapsed = parsed.quickPromptsCollapsed;
   }
   if (Array.isArray(parsed.quickPrompts)) {
     const seen = new Set<string>();

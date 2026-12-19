@@ -87,6 +87,7 @@ const makeSupervisor = Effect.fn("TestEnvironmentCommands.makeSupervisor")(funct
   readonly projectionInputs?: OrchestrationV2GetThreadProjectionInput[];
   readonly advertiseThreadStop?: boolean;
   readonly dispatchError?: unknown;
+  readonly launchError?: unknown;
 }) {
   const client = {
     [ORCHESTRATION_V2_WS_METHODS.dispatchCommand]: (command: OrchestrationV2Command) =>
@@ -106,13 +107,16 @@ const makeSupervisor = Effect.fn("TestEnvironmentCommands.makeSupervisor")(funct
         return input.projection ?? v2Projection;
       }),
     [ORCHESTRATION_V2_WS_METHODS.launchThread]: (launchInput: OrchestrationV2ThreadLaunchInput) =>
-      Effect.sync(() => {
+      Effect.suspend(() => {
         input.launches?.push(launchInput);
-        return {
+        if (input.launchError !== undefined) {
+          return Effect.fail(input.launchError);
+        }
+        return Effect.succeed({
           threadId: launchInput.threadId ?? v2ThreadId,
           projection: input.projection ?? v2Projection,
           resumed: false,
-        };
+        });
       }),
     [WS_METHODS.projectsMutate]: (mutation: ProjectMutation) =>
       Effect.sync(() => {
@@ -304,7 +308,7 @@ describe("V2 environment commands", () => {
   );
 
   it.effect(
-    "元スレッドの対応済化が拒否されても新スレッド開始は成功し、アーカイブ済みなら送らない",
+    "元スレッドの対応済化が拒否されても新スレッド開始は成功し、アーカイブ済み・対応済・起動失敗時は送らない",
     () =>
       Effect.gen(function* () {
         const refusedCommands: OrchestrationV2Command[] = [];
@@ -355,6 +359,56 @@ describe("V2 environment commands", () => {
         );
         assert.lengthOf(archivedLaunches, 1);
         assert.deepEqual(archivedCommands, []);
+
+        const settledCommands: OrchestrationV2Command[] = [];
+        const settledLaunches: OrchestrationV2ThreadLaunchInput[] = [];
+        const settledSupervisor = yield* makeSupervisor({
+          commands: settledCommands,
+          projects: [],
+          launches: settledLaunches,
+          projection: {
+            ...v2Projection,
+            thread: {
+              ...v2Projection.thread,
+              settledOverride: "settled",
+              settledAt: v2Now,
+            },
+          },
+        });
+        yield* handOffThread({
+          commandId: CommandId.make("handoff-settled"),
+          sourceThreadId: v2ThreadId,
+          targetThreadId: ThreadId.make("handoff-target-4"),
+          title: "継続",
+          resolve: mFallback,
+        }).pipe(
+          Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, settledSupervisor),
+        );
+        assert.lengthOf(settledLaunches, 1);
+        assert.deepEqual(settledCommands, []);
+
+        const failedLaunchCommands: OrchestrationV2Command[] = [];
+        const failedLaunchSupervisor = yield* makeSupervisor({
+          commands: failedLaunchCommands,
+          projects: [],
+          launchError: new Refused(),
+        });
+        const failedExit = yield* Effect.exit(
+          handOffThread({
+            commandId: CommandId.make("handoff-launch-failed"),
+            sourceThreadId: v2ThreadId,
+            targetThreadId: ThreadId.make("handoff-target-5"),
+            title: "継続",
+            resolve: mFallback,
+          }).pipe(
+            Effect.provideService(
+              EnvironmentSupervisor.EnvironmentSupervisor,
+              failedLaunchSupervisor,
+            ),
+          ),
+        );
+        assert.isTrue(Exit.isFailure(failedExit));
+        assert.deepEqual(failedLaunchCommands, []);
       }).pipe(Effect.provide(layerTestRandom)),
   );
 

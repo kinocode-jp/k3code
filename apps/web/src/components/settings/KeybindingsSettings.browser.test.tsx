@@ -64,6 +64,7 @@ it("unassigns a default shortcut and restores its condition when one is assigned
         },
       });
 
+      await screen.getByRole("tab", { name: /^Composer\b/ }).click();
       const unassigned = screen.getByRole("button", {
         name: "Edit shortcut for Composer: Start in Background: Unassigned",
       });
@@ -95,6 +96,7 @@ it("re-enables Save when a When editor closes on an expression it could not pars
       <KeybindingsSettingsPanel />
     </RegistryProvider>,
   );
+  await screen.getByRole("tab", { name: /^Terminal\b/ }).click();
   const whenTrigger = screen.getByRole("button", { name: "Edit when clause for Terminal: Toggle" });
   const expression = screen.getByRole("textbox", { name: "When expression" });
 

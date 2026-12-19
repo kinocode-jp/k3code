@@ -129,6 +129,7 @@ import {
   syncAutoSettleDaysField,
 } from "./SettingsPanels.logic";
 import {
+  HelpTooltip,
   SETTINGS_PICKER_TRIGGER_CLASSNAME,
   SettingResetButton,
   SettingsPageContainer,
@@ -1221,13 +1222,8 @@ export function GeneralSettingsPanel({ anchor }: { anchor: string }) {
             />
             <SettingsRow
               {...setting("working-shelf")}
-              description={
-                <T>
-                  Fold working and monitoring threads into a Working section. They return to the top
-                  of the inbox when they need you. The boring sidebar in Labs has no Working
-                  section.
-                </T>
-              }
+              description={gt`Fold running and monitoring threads into a separate Working section.`}
+              tooltip={gt`Useful when running several background agents so Active only shows threads waiting on you. Threads jump back up when they need you.`}
               resetAction={
                 settings.sidebarWorkingShelfEnabled !==
                 DEFAULT_UNIFIED_SETTINGS.sidebarWorkingShelfEnabled ? (
@@ -1254,12 +1250,8 @@ export function GeneralSettingsPanel({ anchor }: { anchor: string }) {
             />
             <SettingsRow
               {...setting("section-colors")}
-              description={
-                <T>
-                  Mark Working, Snoozed, and Settled threads with a colored icon beside their title,
-                  and color the lines of those headings.
-                </T>
-              }
+              description={gt`Color-code icons and headings for Working, Snoozed, and Settled sections.`}
+              tooltip={gt`Makes it easier to tell Working, Snoozed, and Settled threads apart at a glance when your sidebar is long.`}
               resetAction={
                 settings.sidebarSectionColorsEnabled !==
                 DEFAULT_UNIFIED_SETTINGS.sidebarSectionColorsEnabled ? (
@@ -2490,7 +2482,8 @@ export function ThreadsSettingsPanel() {
           <SettingsRow
             serverScoped
             {...setting("auto-resume-limited-threads")}
-            description={gt`Automatically resume threads when their usage limits reset. You can cancel auto-resume in each thread.`}
+            description={gt`Resume rate-limited threads automatically when their quota resets.`}
+            tooltip={gt`Best when long tasks hit a 5-hour or weekly quota while you step away. Resumes from where it paused; cancelable per thread.`}
             settingKeys={["autoResumeLimitedThreads"]}
             control={
               <ScopedSwitch
@@ -2506,7 +2499,8 @@ export function ThreadsSettingsPanel() {
           <SettingsRow
             serverScoped
             {...setting("snooze-limited-threads")}
-            description={gt`Snooze threads until their usage limits reset. Enable auto-resume to continue the agent after the reset.`}
+            description={gt`Hide rate-limited threads until their quota resets.`}
+            tooltip={gt`Keeps Active clean while waiting for a quota reset. Waking alone does not restart the agent; pair with "Resume after usage limits" to auto-resume.`}
             settingKeys={["snoozeLimitedThreads"]}
             control={
               <ScopedSwitch
@@ -2525,12 +2519,24 @@ export function ThreadsSettingsPanel() {
       {show("spend-limits") ? <SpendLimitsSettingsSection /> : null}
 
       {show("auto-settle-inactive-threads") && hasServerTargets ? (
-        <SettingsSection id="auto-settle" title={gt`Auto-settle`}>
+        <SettingsSection
+          id="auto-settle"
+          title={gt`Auto-settle`}
+          titleAction={
+            <HelpTooltip label={gt`About auto-settle`}>
+              {gt`Use Settle for tasks done for now (unlike Archive, scheduled tasks and new replies keep working):
+• Running, pinned, snoozed, and waiting threads are never auto-settled.
+• Continuing in a new thread settles the original automatically.`}
+            </HelpTooltip>
+          }
+        >
           <SettingsRow
             serverScoped
             settingKeys={["sidebarAutoSettleOnMerge"]}
             {...setting("auto-settle-merged-threads")}
-            description={gt`Settle a thread when its pull request merges. Closed pull requests follow their own setting.`}
+            description={gt`Settle a thread when its pull request merges.`}
+            tooltip={gt`Best for PR-driven workflows so finished feature threads clear from Active as soon as the PR merges.
+• Closed-without-merge PRs are controlled separately in Advanced below.`}
             resetAction={
               settings.sidebarAutoSettleOnMerge !==
               DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleOnMerge ? (
@@ -2560,7 +2566,8 @@ export function ThreadsSettingsPanel() {
             serverScoped
             settingKeys={["sidebarAutoSettleAfterDays"]}
             {...setting("auto-settle-inactive-threads")}
-            description={gt`Sidebar threads with no activity for this long settle automatically.`}
+            description={gt`Settle sidebar threads after the set number of idle days.`}
+            tooltip={gt`Good for one-off Q&A or experiments you forget to settle manually. Running, pinned, and snoozed threads stay active, and new replies reopen them.`}
             resetAction={
               settings.sidebarAutoSettleAfterDays !==
               DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleAfterDays ? (
@@ -2593,7 +2600,8 @@ export function ThreadsSettingsPanel() {
               serverScoped
               settingKeys={["sidebarAutoSettleAfterDays"]}
               title={setting("days-before-auto-settle").title}
-              description={gt`Any new activity un-settles a thread automatically.`}
+              description={gt`Days without activity before auto-settling.`}
+              tooltip={gt`Example: use 3–5 days if you create many short threads daily, or 14+ days for slower long-running tasks. Any new message un-settles the thread automatically.`}
               control={
                 <AutoSettleDaysInput
                   value={settings.sidebarAutoSettleAfterDays}
@@ -2614,7 +2622,8 @@ export function ThreadsSettingsPanel() {
               serverScoped
               settingKeys={["sidebarAutoSettleOnClose"]}
               {...setting("auto-settle-closed-threads")}
-              description={gt`Settle an idle thread when its pull request closes without merging.`}
+              description={gt`Settle an idle thread when its pull request closes unmerged.`}
+              tooltip={gt`Useful if abandoned or superseded PRs should clear from Active right away instead of waiting for inactivity auto-settle.`}
               resetAction={
                 settings.sidebarAutoSettleOnClose !==
                 DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleOnClose ? (
@@ -2644,7 +2653,8 @@ export function ThreadsSettingsPanel() {
                 serverScoped
                 settingKeys={["sidebarAutoSettleKeepPullRequests"]}
                 title={gt`Keep threads with a PR`}
-                description={gt`Inactivity does not settle threads with a pull request. Merge and close still do.`}
+                description={gt`Keep threads with an open pull request out of inactivity auto-settle.`}
+                tooltip={gt`Useful when code reviews take longer than your inactivity window. The thread stays in Active until the PR merges or closes.`}
                 control={
                   <ScopedSwitch
                     settingKeys={["sidebarAutoSettleKeepPullRequests"]}
