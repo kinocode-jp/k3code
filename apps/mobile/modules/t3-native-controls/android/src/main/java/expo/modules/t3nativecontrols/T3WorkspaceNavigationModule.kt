@@ -21,6 +21,8 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -81,6 +83,9 @@ class T3WorkspaceNavigationModule : Module() {
       Prop("selectedTab") { view: T3WorkspaceNavigationView, value: String ->
         view.selectedTab = value
       }
+      Prop("badges") { view: T3WorkspaceNavigationView, value: Map<String, String> ->
+        view.badges = value
+      }
       Prop("floating") { view: T3WorkspaceNavigationView, value: Boolean ->
         view.floating = value
         view.clipToPadding = !value
@@ -140,6 +145,7 @@ class T3WorkspaceNavigationView(
   var expandedTabTitles by mutableStateOf(emptyMap<String, String>())
   var newThreadTitle by mutableStateOf("New thread")
   var selectedTab by mutableStateOf("threads")
+  var badges by mutableStateOf(emptyMap<String, String>())
   var rail by mutableStateOf(false)
   var floating by mutableStateOf(false)
   var dark by mutableStateOf(false)
@@ -201,7 +207,11 @@ class T3WorkspaceNavigationView(
                   NavigationBarItem(
                     selected = selectedTab == tab,
                     onClick = { onTabSelected(mapOf("tab" to tab)) },
-                    icon = { Icon(tabIconPainter(tab), contentDescription = null) },
+                    icon = {
+                      BadgedBox(badge = { tabBadge(tab) }) {
+                        Icon(tabIconPainter(tab), contentDescription = null)
+                      }
+                    },
                     label = { Text(tabTitle(tab), fontSize = (12 * textScale).sp) },
                     colors = NavigationBarItemDefaults.colors(
                       selectedIconColor = Color(selectedColor),
@@ -251,12 +261,14 @@ class T3WorkspaceNavigationView(
               .background(if (selected) Color(indicatorColor) else Color.Transparent, CircleShape),
             contentAlignment = Alignment.Center,
           ) {
-            Icon(
-              tabIconPainter(tab),
-              contentDescription = null,
-              modifier = Modifier.size((24 * textScale).dp),
-              tint = tint,
-            )
+            BadgedBox(badge = { tabBadge(tab) }) {
+              Icon(
+                tabIconPainter(tab),
+                contentDescription = null,
+                modifier = Modifier.size((24 * textScale).dp),
+                tint = tint,
+              )
+            }
           }
         }
       }
@@ -405,7 +417,9 @@ class T3WorkspaceNavigationView(
         Modifier.fillMaxHeight().padding(start = (ITEM_HEIGHT - ICON_SIZE) / 2).clipToBounds(),
         verticalAlignment = Alignment.CenterVertically,
       ) {
-        Icon(tabIconPainter(tab), contentDescription = null, tint = tint)
+        BadgedBox(badge = { tabBadge(tab) }) {
+          Icon(tabIconPainter(tab), contentDescription = null, tint = tint)
+        }
         Text(
           title,
           Modifier.padding(start = 12.dp).alpha(labelAlpha(fraction)).clearAndSetSemantics {},
@@ -416,6 +430,16 @@ class T3WorkspaceNavigationView(
           softWrap = false,
         )
       }
+    }
+  }
+
+  /** The notification a tab carries, drawn the way Material draws an item badge. */
+  @Composable
+  private fun tabBadge(tab: String) {
+    val value = badges[tab] ?: return
+    if (value.isEmpty()) return
+    Badge {
+      Text(value, fontSize = (10 * textScale).sp, maxLines = 1)
     }
   }
 

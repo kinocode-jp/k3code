@@ -102,6 +102,7 @@ export const make = Effect.fn("GoogleUsage.make")(function* () {
         case "connectGemini":
         case "updateGeminiAccess":
         case "geminiTool":
+        case "saveGeminiClient":
           return yield* gemini(input).pipe(Effect.provide(runWorkspace));
         case "projects": {
           const [list, current] = yield* Effect.all(

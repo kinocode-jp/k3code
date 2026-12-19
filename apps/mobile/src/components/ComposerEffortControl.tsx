@@ -2,7 +2,7 @@ import type { MenuAction } from "@react-native-menu/menu";
 import { getTraitSelectChange } from "@t3tools/client-runtime/model-traits";
 import type { ModelSelection, ProviderOptionSelection } from "@t3tools/contracts";
 import * as Haptics from "expo-haptics";
-import { useGT } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 
 import type { ModelOption } from "../lib/modelOptions";
 import { resolveComposerEffortState } from "./composerEffortState";
@@ -26,18 +26,20 @@ export function ComposerEffortControl(props: {
   ) => void;
 }) {
   const gt = useGT();
+  const messages = useMessages();
   const state = resolveComposerEffortState({
     modelOption: props.modelOption,
     selection: props.selection,
     reportedSelection: props.reportedSelection,
     prompt: props.prompt,
+    resolve: messages,
   });
 
   if (!state) {
     return null;
   }
 
-  const accessibilityLabel = `${state.descriptor.label}: ${state.currentLabel}`;
+  const accessibilityLabel = `${state.descriptorLabel}: ${state.currentLabel}`;
   const control = (
     <ComposerInlineControl
       accessibilityLabel={accessibilityLabel}
@@ -73,7 +75,7 @@ export function ComposerEffortControl(props: {
       accessible
       accessibilityLabel={accessibilityLabel}
       accessibilityRole="button"
-      title={state.descriptor.label}
+      title={state.descriptorLabel}
       actions={actions}
       onPressAction={({ nativeEvent }) => {
         void Haptics.selectionAsync();

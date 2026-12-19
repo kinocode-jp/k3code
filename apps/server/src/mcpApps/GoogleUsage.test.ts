@@ -286,6 +286,19 @@ it.effect("Gemini Web は最小スコープで自前 OAuth 接続・残高照会
 
     expect(yield* runGemini({ action: "gemini" })).toEqual({ kind: "error", reason: "missing" });
 
+    expect(yield* runGemini({ action: "saveGeminiClient", clientJson: "not-json" })).toEqual({
+      kind: "error",
+      reason: "invalid",
+    });
+    expect(
+      yield* runGemini({
+        action: "saveGeminiClient",
+        clientJson: JSON.stringify({
+          installed: { client_id: "gemini-test-id", client_secret: "gemini-sec" },
+        }),
+      }),
+    ).toMatchObject({ kind: "geminiStatus", configured: true });
+
     yield* fs.writeFileString(
       path.join(config.secretsDir, "gemini-oauth.json"),
       JSON.stringify({ installed: { client_id: "gemini-test-id", client_secret: "gemini-sec" } }),

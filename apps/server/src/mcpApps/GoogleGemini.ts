@@ -79,7 +79,7 @@ const decodeStoredToken = Schema.decodeEffect(StoredTokenJson);
 const encodeStoredToken = Schema.encodeEffect(StoredTokenJson);
 
 class GeminiFailure extends Schema.TaggedError<GeminiFailure>()("GeminiFailure", {
-  reason: Schema.Literals(["auth", "permission", "unavailable", "missing", "failed"]),
+  reason: Schema.Literals(["auth", "permission", "unavailable", "missing", "invalid", "failed"]),
 }) {}
 const isGeminiFailure = Schema.is(GeminiFailure);
 const failReason = (reason: GeminiFailure["reason"]) => new GeminiFailure({ reason });
@@ -123,11 +123,13 @@ export function parseGeminiOAuthClientJson(raw: string): GeminiOAuthClient | nul
   }
 }
 
+const GEMINI_CLIENT_FILE = "gemini-oauth.json";
+
 const readGeminiOAuthClient = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const config = yield* ServerConfig;
-  const file = path.join(config.secretsDir, "gemini-oauth.json");
+  const file = path.join(config.secretsDir, GEMINI_CLIENT_FILE);
   if (yield* fs.exists(file).pipe(Effect.orElseSucceed(() => false))) {
     const raw = yield* fs.readFileString(file).pipe(Effect.orElseSucceed(() => ""));
     const parsed = parseGeminiOAuthClientJson(raw);
@@ -150,6 +152,31 @@ const readGeminiOAuthClient = Effect.gen(function* () {
   const bundled = parseGeminiOAuthClientJson(bundledGeminiClient);
   return bundled ? Option.some(bundled) : Option.none();
 });
+
+/**
+ * Stores the client a user pastes into their client: Google's own OAuth client for an installed
+ * app, in the file this server reads first. Only the two fields the flow needs are kept.
+ */
+const saveGeminiOAuthClient = Effect.fn("GoogleGemini.saveOAuthClient")(
+  function* (clientJson: string) {
+    const client = parseGeminiOAuthClientJson(clientJson);
+    if (client === null) return false;
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const config = yield* ServerConfig;
+    const file = path.join(config.secretsDir, GEMINI_CLIENT_FILE);
+    // oxlint-disable-next-line effecttsgo/global-json-in-effect -- Google のクライアント JSON 形式をそのまま書き戻す。
+    const raw = JSON.stringify({ installed: client });
+    const temporary = `${file}.tmp`;
+    yield* fs.makeDirectory(config.secretsDir, { recursive: true }).pipe(Effect.ignore);
+    yield* fs.writeFileString(temporary, raw);
+    yield* fs.chmod(temporary, 0o600).pipe(Effect.ignore);
+    yield* fs.rename(temporary, file);
+    yield* fs.chmod(file, 0o600).pipe(Effect.ignore);
+    return true;
+  },
+  Effect.orElseSucceed(() => false),
+);
 
 function safeEqual(left: string, right: string): boolean {
   const a = Buffer.from(left, "utf8");
@@ -1222,6 +1249,7 @@ export type GeminiInput =
   | { readonly action: "gemini" | "geminiStatus" | "forgetGemini" }
   | { readonly action: "connectGemini"; readonly email?: string | undefined }
   | { readonly action: "updateGeminiAccess"; readonly agent: boolean; readonly youtube: boolean }
+  | { readonly action: "saveGeminiClient"; readonly clientJson: string }
   | { readonly action: "geminiTool"; readonly operation: GoogleGeminiOperation };
 
 export const gemini = Effect.fn("GoogleGemini.run")(
@@ -1271,6 +1299,23 @@ export const gemini = Effect.fn("GoogleGemini.run")(
         signedIn: true,
         agent: nextAgent,
         youtube: nextYoutube,
+      } as const;
+    }
+
+    if (input.action === "saveGeminiClient") {
+      if (options?.agent) return { kind: "error", reason: "permission" } as const;
+      if (!(yield* saveGeminiOAuthClient(input.clientJson))) {
+        return { kind: "error", reason: "invalid" } as const;
+      }
+      return {
+        kind: "geminiStatus",
+        configured: true,
+        signedIn: Option.isSome(existing),
+        agent: Option.isSome(existing) && existing.value.agent === true,
+        youtube:
+          Option.isSome(existing) &&
+          existing.value.agent === true &&
+          existing.value.youtube === true,
       } as const;
     }
 

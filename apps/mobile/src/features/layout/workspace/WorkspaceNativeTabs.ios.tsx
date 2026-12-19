@@ -37,6 +37,8 @@ import { useDeviceType } from "../../../native/native-layout-metrics";
 import { WorkspaceTabDock } from "./WorkspaceTabDock";
 import { useAdaptiveWorkspaceLayout, useWorkspacePaneState } from "../AdaptiveWorkspaceLayout";
 import { useSelectWorkspaceTab } from "./useSelectWorkspaceTab";
+import { tabBadgeLabel, workspaceTabBadge } from "./tab-badges";
+import { useWorkspaceTabBadges } from "./use-workspace-tab-badges";
 
 const PULL_REQUEST_ICON = require("../../../../assets/icons/pull-request.png");
 const ISSUE_ICON = require("../../../../assets/icons/issue.png");
@@ -166,6 +168,7 @@ export function WorkspaceNativeTabs(props: {
   const primaryTabs = order.slice(0, 4);
   const overflow = order[4];
   const selectTab = useSelectWorkspaceTab();
+  const tabBadges = useWorkspaceTabBadges();
   const [provenance, setProvenance] = useState(0);
   const systemTabBar = useSystemWorkspaceTabBar();
   const deviceType = useDeviceType();
@@ -247,6 +250,14 @@ export function WorkspaceNativeTabs(props: {
                 title=""
                 tabBarItemAccessibilityLabel={
                   settings ? gt`Settings` : m(WORKSPACE_TAB_LABELS[tab])
+                }
+                badgeValue={
+                  settings
+                    ? undefined
+                    : (() => {
+                        const badge = workspaceTabBadge(tabBadges, tab);
+                        return badge === null ? undefined : (tabBadgeLabel(badge) ?? undefined);
+                      })()
                 }
                 ios={{
                   prewarmRequest: prewarmRequests.get(slot) ?? 0,

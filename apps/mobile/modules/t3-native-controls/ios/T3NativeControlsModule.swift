@@ -65,6 +65,9 @@ public final class T3NativeControlsModule: Module {
       Prop("composeLabel") { (view: T3SidebarTabBarView, value: String) in view.composeLabel = value }
       Prop("compact") { (view: T3SidebarTabBarView, value: Bool) in view.compact = value }
       Prop("appearance") { (view: T3SidebarTabBarView, value: String) in view.appearance = value }
+      Prop("badges") { (view: T3SidebarTabBarView, value: [String: String]) in
+        view.badges = value
+      }
     }
 
     View(T3LayoutMetricsView.self) {

@@ -10,6 +10,8 @@ import { useSelectWorkspaceTab } from "./useSelectWorkspaceTab";
 import { useFloatingWorkspaceTabs, useSidebarWorkspaceTabs } from "./useSystemWorkspaceTabBar";
 import { useWorkspaceCompose } from "./useWorkspaceCompose";
 import { useAdaptiveWorkspaceLayout } from "../adaptive-workspace-context";
+import { tabBadgeLabel, workspaceTabBadge } from "./tab-badges";
+import { useWorkspaceTabBadges } from "./use-workspace-tab-badges";
 
 const NativeSidebarTabBar = requireNativeView<
   ViewProps & {
@@ -17,6 +19,8 @@ const NativeSidebarTabBar = requireNativeView<
     selectedTab: string;
     selectedColor: string;
     appearance: string;
+    /** Notification counts by tab, such as `{ threads: "2" }`; an absent tab shows none. */
+    badges: Readonly<Record<string, string>>;
     showsCompose: boolean;
     composeLabel: string;
     compact?: boolean;
@@ -39,6 +43,13 @@ export function WorkspaceTabDock(props: { readonly placement: "column" | "window
   const tabs = [...visibleNavigationTabs(order, hidden), "settings" as const];
   const selectTab = useSelectWorkspaceTab();
   const { colors, colorScheme } = useControlTheme();
+  const tabBadges = useWorkspaceTabBadges();
+  const badges: Record<string, string> = {};
+  for (const tab of tabs) {
+    const badge = workspaceTabBadge(tabBadges, tab);
+    const label = badge === null ? null : tabBadgeLabel(badge);
+    if (label !== null) badges[tab] = label;
+  }
   const compose = useWorkspaceCompose();
   // Floating tabs carry compose beside them, and keep its room when it's gone so the tabs hold still.
   const compact = useFloatingWorkspaceTabs();
@@ -78,6 +89,7 @@ export function WorkspaceTabDock(props: { readonly placement: "column" | "window
         )}
         selectedColor={colors["--color-primary"]}
         appearance={colorScheme}
+        badges={badges}
         showsCompose={onCompose !== undefined}
         composeLabel={compose?.label ?? ""}
         compact={compact}

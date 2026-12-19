@@ -36,6 +36,7 @@ import { RedactedSensitiveText } from "./RedactedSensitiveText";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { Checkbox } from "../ui/checkbox";
+import { Textarea } from "../ui/textarea";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
@@ -93,7 +94,8 @@ function Status({ state }: { state: ReturnType<typeof useGoogleRequest> }) {
     billing: gt`No active billing account was found for this project.`,
     browser: gt`Install Chrome or Edge on the host and close any other billing sign-in window.`,
     unavailable: gt`No verified balance was returned. Sign in again or retry later.`,
-    missing: gt`Install the Google Cloud CLI for Cloud, or save gemini-oauth.json in the host's secrets directory for Gemini Web.`,
+    missing: gt`Install the Google Cloud CLI on the host, or add a Gemini OAuth client below.`,
+    invalid: gt`That is not a Google OAuth client JSON. Copy the whole file Google Cloud Console downloaded.`,
     failed: gt`Request failed. Refresh the list and check permissions and dependent services.`,
     busy: gt`A billing check is already running on this host.`,
   };
@@ -494,6 +496,7 @@ function GeminiWebCard({ environmentId, run }: { environmentId: EnvironmentId; r
   const gemini = useGoogleRequest(run, linked ? { action: "gemini" } : undefined);
   const geminiStatus = useGoogleRequest(run, { action: "geminiStatus" });
   const geminiInfo = geminiStatus.result?.kind === "geminiStatus" ? geminiStatus.result : null;
+  const [clientJson, setClientJson] = useState("");
   return (
     <div className="grid gap-3 px-4 py-3 text-sm">
       <div className="flex flex-wrap items-center gap-2">
@@ -567,7 +570,30 @@ function GeminiWebCard({ environmentId, run }: { environmentId: EnvironmentId; r
       )}
       <p className="text-xs text-muted-foreground">{gt`Checks connect directly to Google's unofficial Gemini Web endpoint from the host. Google may restrict or suspend your account. Checking once enables automatic checks on this device.`}</p>
       {geminiInfo && !geminiInfo.configured && (
-        <p className="text-xs text-muted-foreground">{gt`Save your Gemini OAuth client JSON as gemini-oauth.json in the host's secrets directory to sign in.`}</p>
+        <div className="grid gap-2">
+          <p className="text-xs text-muted-foreground">
+            {gt`Signing in needs a Google OAuth client: create one of type "Desktop app" in Google Cloud Console, then paste its JSON here. The host saves it as gemini-oauth.json in its secrets directory.`}
+          </p>
+          <Textarea
+            aria-label={gt`OAuth client JSON`}
+            value={clientJson}
+            rows={4}
+            spellCheck={false}
+            autoComplete="off"
+            placeholder={gt`Paste the client_secret JSON downloaded from Google Cloud Console`}
+            onChange={(event) => setClientJson(event.currentTarget.value)}
+          />
+          <Button
+            size="sm"
+            variant="outline"
+            className="justify-self-start"
+            disabled={geminiStatus.pending || clientJson.trim().length === 0}
+            onClick={async () => {
+              await geminiStatus.request({ action: "saveGeminiClient", clientJson });
+              setClientJson("");
+            }}
+          >{gt`Save OAuth client`}</Button>
+        </div>
       )}
       {geminiInfo?.signedIn && (
         <div className="grid gap-1.5">

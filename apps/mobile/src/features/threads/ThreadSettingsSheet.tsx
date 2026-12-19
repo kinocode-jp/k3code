@@ -62,6 +62,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { AppBar } from "../../components/ui/AppBar";
+import { Button } from "../../components/ui/Button";
 import { ProviderIcon } from "../../components/ProviderIcon";
 import { ThemedSwitch } from "../../components/ui/ThemedSwitch";
 import { cn } from "../../lib/cn";
@@ -128,6 +129,7 @@ import {
   providerSectionIsCollapsed,
   visibleCatalogModels,
 } from "./thread-settings-sheet-state";
+import { providerOptionNameLabel } from "@t3tools/client-runtime/provider-option-labels";
 import { formatProviderUpdateRequiredNotice } from "@t3tools/client-runtime/providerUpdateRequiredModels";
 import type { MessageResolver } from "../../i18n/messages";
 
@@ -345,6 +347,7 @@ type ThreadSettingsSessionValue = {
   readonly showLegacy: boolean;
   readonly applyOptionChange: (id: string, value: string | boolean) => void;
   readonly commitPendingModel: () => boolean;
+  readonly discardPendingModel: () => void;
   readonly isApplied: (option: ModelOption) => boolean;
   readonly isDisplayed: (option: ModelOption) => boolean;
   readonly pressModel: (option: ModelOption) => void;
@@ -607,6 +610,11 @@ function ThreadSettingsSessionProvider(
     return true;
   };
 
+  const discardPendingModel = () => {
+    setPendingModel(null);
+    setStagedPrompt(null);
+  };
+
   const applyOptionChange = (id: string, value: string | boolean) => {
     const descriptor = displayedDescriptors.find((entry) => entry.id === id);
     const change =
@@ -702,6 +710,7 @@ function ThreadSettingsSessionProvider(
     showLegacy: showLegacyToggle,
     applyOptionChange,
     commitPendingModel,
+    discardPendingModel,
     isApplied,
     isDisplayed,
     pressModel,
@@ -1104,17 +1113,22 @@ function ThreadSettingsOptionsItem(props: {
                 layout={THREAD_SETTINGS_OPTIONS_LAYOUT_TRANSITION}
               >
                 <DisclosureRow
-                  label={descriptor.label}
-                  value={
-                    session.promptTraits.ultrathinkPromptControlled &&
-                    descriptor.id === session.promptTraits.primarySelectDescriptor?.id
-                      ? "Ultrathink"
-                      : getProviderOptionCurrentLabel(
-                          descriptor,
-                          session.displayedModelSelection,
-                          session.reportedModelSelection,
-                        )
-                  }
+                  label={providerOptionNameLabel(descriptor.label, m)}
+                  value={(() => {
+                    if (
+                      session.promptTraits.ultrathinkPromptControlled &&
+                      descriptor.id === session.promptTraits.primarySelectDescriptor?.id
+                    ) {
+                      // oxlint-disable-next-line t3code/no-untranslated-copy -- magic word the agent reads from the prompt
+                      return "Ultrathink";
+                    }
+                    const current = getProviderOptionCurrentLabel(
+                      descriptor,
+                      session.displayedModelSelection,
+                      session.reportedModelSelection,
+                    );
+                    return current === undefined ? undefined : providerOptionNameLabel(current, m);
+                  })()}
                   onPress={() => props.onOpenSubmenu({ kind: "descriptor", id: descriptor.id })}
                 />
               </Animated.View>
@@ -1128,7 +1142,7 @@ function ThreadSettingsOptionsItem(props: {
               layout={THREAD_SETTINGS_OPTIONS_LAYOUT_TRANSITION}
             >
               <SwitchRow
-                label={descriptor.label}
+                label={providerOptionNameLabel(descriptor.label, m)}
                 value={descriptor.currentValue ?? false}
                 onValueChange={(value) => session.applyOptionChange(descriptor.id, value)}
               />
@@ -1348,7 +1362,7 @@ function ThreadSettingsChoiceContent(props: {
         ? {
             rows: selectableChoices(activeDescriptor).map((choice) => ({
               id: choice.id,
-              label: choice.label,
+              label: providerOptionNameLabel(choice.label, m),
               description: choice.description,
               disabled: false,
               selected:
@@ -1436,8 +1450,47 @@ function useThreadSettingsPickerPresentation() {
   return value;
 }
 
+/**
+ * A picked model waits for Save, so the sheet says so where the pick can't be missed: the sheet's
+ * own header button is a glyph, and a staged pick is otherwise only visible as a moved checkmark.
+ */
+function ThreadSettingsSaveBar(props: {
+  readonly modelLabel: string;
+  readonly onSave: () => void;
+  readonly onDiscard: () => void;
+}) {
+  const gt = useGT();
+  const insets = useSafeAreaInsets();
+  return (
+    <View
+      className="border-t border-border-subtle bg-sheet-solid px-4 pt-3"
+      style={{ paddingBottom: insets.bottom + 12 }}
+    >
+      <Text className="pb-2 text-xs text-foreground-muted">
+        {gt`Save to use ${{ model: props.modelLabel }} for this thread.`}
+      </Text>
+      <View className="flex-row items-center gap-2">
+        <Button
+          label={gt`Discard`}
+          tone="secondary"
+          accessibilityHint={gt`Keeps the current model.`}
+          onPress={props.onDiscard}
+        />
+        <View className="flex-1" />
+        <Button
+          label={gt({ context: "verb, button" })`Save`}
+          tone="primary"
+          icon="checkmark"
+          onPress={props.onSave}
+        />
+      </View>
+    </View>
+  );
+}
+
 function ThreadSettingsModelsScreen() {
   const gt = useGT();
+  const m = useMessages();
   const session = useThreadSettingsSession();
   const presentation = useThreadSettingsPickerPresentation();
   const navigation = useNavigation<NativeStackNavigationProp<ThreadSettingsPickerStackParams>>();
@@ -1524,18 +1577,33 @@ function ThreadSettingsModelsScreen() {
         hideBottomBorder
       />
       <ScreenContent>
-        <ThreadSettingsMainContent
-          bottomInset={searchToolbarInset}
-          onOpenSubmenu={(submenu) => {
-            const title =
-              submenu.kind === "runtime"
-                ? gt({ context: "agent permission mode setting" })`Runtime`
-                : (session.displayedDescriptors.find(
-                    (descriptor) => descriptor.type === "select" && descriptor.id === submenu.id,
-                  )?.label ?? gt`Option`);
-            navigation.navigate("ThreadSettingsChoice", { ...submenu, title });
-          }}
-        />
+        <View className="flex-1">
+          <ThreadSettingsMainContent
+            bottomInset={searchToolbarInset}
+            onOpenSubmenu={(submenu) => {
+              const descriptor =
+                submenu.kind === "descriptor"
+                  ? session.displayedDescriptors.find(
+                      (entry) => entry.type === "select" && entry.id === submenu.id,
+                    )
+                  : undefined;
+              const title =
+                submenu.kind === "runtime"
+                  ? gt({ context: "agent permission mode setting" })`Runtime`
+                  : descriptor === undefined
+                    ? gt`Option`
+                    : providerOptionNameLabel(descriptor.label, m);
+              navigation.navigate("ThreadSettingsChoice", { ...submenu, title });
+            }}
+          />
+          {session.pendingModel === null ? null : (
+            <ThreadSettingsSaveBar
+              modelLabel={session.pendingModel.label}
+              onDiscard={session.discardPendingModel}
+              onSave={commitAndClose}
+            />
+          )}
+        </View>
       </ScreenContent>
     </>
   );

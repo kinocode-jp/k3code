@@ -11,7 +11,13 @@ const description =
 
 const milestones = [
   {
-    badge: "Latest · v0.2.32",
+    badge: "Latest · v0.2.33",
+    title: "Tab Notification Badges, Bot Row Sizing, Clearer Model Switcher & Gemini Web OAuth Client Setup",
+    detail:
+      "Mobile tab menu now shows unread badges for bot and thread activity, and bot list rows use the same icon and text sizing as regular threads. Changing the model from chat got an explicit save bar, and options that were English-only are now localized. Gemini Web can be configured from the app: paste the Google OAuth client JSON in Settings and the host stores it, fixing sign-in when no client file exists.",
+  },
+  {
+    badge: "v0.2.32",
     title: "Mobile Back Navigation Fix for Bots & Schedules Tabs + iOS/Android Tab Stability",
     detail:
       "Fixed back navigation on mobile so opening a thread from the Bots or Schedules tab returns to that tab instead of switching to the regular thread list. Also unified the iOS workspace tab provider hierarchy, prevented non-Threads tabs from overwriting remembered Threads state, and fixed Android inspector sheets and tablet FAB overlap when viewing threads from single-pane tabs.",

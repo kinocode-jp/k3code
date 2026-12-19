@@ -235,6 +235,11 @@ export const GoogleUsageRequest = Schema.Union([
     youtube: Schema.Boolean,
   }),
   Schema.Struct({
+    action: Schema.Literal("saveGeminiClient"),
+    /** A Google OAuth client for an installed app, as Google Cloud Console exports it. */
+    clientJson: Schema.String.check(Schema.isMaxLength(8_192)),
+  }),
+  Schema.Struct({
     action: Schema.Literal("geminiTool"),
     operation: GoogleGeminiOperation,
   }),
@@ -304,6 +309,7 @@ export const GoogleUsageResult = Schema.Union([
       "unavailable",
       "failed",
       "missing",
+      "invalid",
       "busy",
     ]),
   }),

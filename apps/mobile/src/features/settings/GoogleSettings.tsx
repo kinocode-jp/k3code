@@ -21,11 +21,12 @@ import {
   type ColabDashboard,
   type ColabRequest,
 } from "@t3tools/contracts";
-import { Linking } from "react-native";
+import { Linking, TextInput, View } from "react-native";
 import { useGT } from "gt-react-native";
 import { Fragment, useEffect, useRef, useState } from "react";
 import { AsyncResult } from "effect/reactivity";
 import { AppText as Text } from "../../components/ui/AppText";
+import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
 import { ListChoiceRow as Choice } from "../../components/ui/ListChoiceRow";
 import { serverEnvironment } from "../../state/server";
@@ -41,7 +42,45 @@ import { SettingsSwitchRow } from "./components/SettingsSwitchRow";
 import type { SettingsTarget } from "./settings-environment-filter";
 
 type Balances = Extract<GoogleUsageResult, { kind: "balances" }>;
+
 type Services = Extract<GoogleUsageResult, { kind: "services" }>["services"];
+
+/**
+ * Google asks every client to bring its own OAuth app. Until the host has one, the sign-in row
+ * cannot work, so the client it needs can be pasted here and stored on the host.
+ */
+function GeminiClientField(props: {
+  readonly value: string;
+  readonly disabled: boolean;
+  readonly onChange: (value: string) => void;
+  readonly onSave: () => void;
+}) {
+  const gt = useGT();
+  return (
+    <View className="gap-2 px-4 py-3">
+      <Text className="text-sm text-foreground-muted">{gt`OAuth client JSON`}</Text>
+      <TextInput
+        accessibilityLabel={gt`OAuth client JSON`}
+        value={props.value}
+        onChangeText={props.onChange}
+        editable={!props.disabled}
+        multiline
+        textAlignVertical="top"
+        autoCapitalize="none"
+        autoCorrect={false}
+        placeholder={gt`Paste the client_secret JSON downloaded from Google Cloud Console`}
+        placeholderTextColorClassName="accent-foreground-muted"
+        className="min-h-24 rounded-xl bg-subtle px-3 py-2 font-mono text-xs text-foreground"
+      />
+      <Button
+        label={gt`Save OAuth client`}
+        tone="primary"
+        disabled={props.disabled || props.value.trim().length === 0}
+        onPress={props.onSave}
+      />
+    </View>
+  );
+}
 
 export function GoogleSettings({ targets }: { readonly targets: readonly SettingsTarget[] }) {
   useSeenHighlight("google");
@@ -284,6 +323,7 @@ function GoogleHost({ target }: { readonly target: SettingsTarget }) {
   const [gemini, setGemini] = useState<Balances>();
   const [geminiStatus, setGeminiStatus] =
     useState<Extract<GoogleUsageResult, { kind: "geminiStatus" }>>();
+  const [clientJson, setClientJson] = useState("");
   const [credits, setCredits] = useState<Balances>();
   const [dashboard, setDashboard] = useState<ColabDashboard>();
   const [projects, setProjects] = useState<readonly string[]>([]);
@@ -308,7 +348,8 @@ function GoogleHost({ target }: { readonly target: SettingsTarget }) {
     billing: gt`No active billing account was found for this project.`,
     browser: gt`Install Chrome or Edge on the host and close any other billing sign-in window.`,
     unavailable: gt`No verified balance was returned. Sign in again or retry later.`,
-    missing: gt`Install the Google Cloud CLI for Cloud, or save gemini-oauth.json in the host's secrets directory for Gemini Web.`,
+    missing: gt`Install the Google Cloud CLI on the host, or add a Gemini OAuth client below.`,
+    invalid: gt`That is not a Google OAuth client JSON. Copy the whole file Google Cloud Console downloaded.`,
     failed: gt`Request failed. Refresh the list and check permissions and dependent services.`,
     busy: gt`A billing check is already running on this host.`,
   };
@@ -769,7 +810,22 @@ function GoogleHost({ target }: { readonly target: SettingsTarget }) {
             footer={gt`Connects directly to Google's unofficial Gemini Web endpoint from the host.`}
           >
             {geminiStatus && !geminiStatus.configured ? (
-              <Text className="p-4 text-foreground-muted">{gt`Save your Gemini OAuth client JSON as gemini-oauth.json in the host's secrets directory to sign in.`}</Text>
+              <>
+                <Text className="px-4 pt-3 text-foreground-muted">
+                  {gt`Signing in needs a Google OAuth client: create one of type "Desktop app" in Google Cloud Console, then paste its JSON here. The host saves it as gemini-oauth.json in its secrets directory.`}
+                </Text>
+                <GeminiClientField
+                  value={clientJson}
+                  disabled={busy}
+                  onChange={setClientJson}
+                  onSave={() =>
+                    void execute(async () => {
+                      await run({ action: "saveGeminiClient", clientJson });
+                      setClientJson("");
+                    })
+                  }
+                />
+              </>
             ) : null}
             {balances(gemini)}
             {row(gt`Sign in to Gemini Web`, () => {

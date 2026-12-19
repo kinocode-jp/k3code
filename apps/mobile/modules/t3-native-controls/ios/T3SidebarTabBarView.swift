@@ -67,6 +67,10 @@ final class T3SidebarTabBarView: ExpoView, UITabBarDelegate {
   var appearance = "light" {
     didSet { overrideUserInterfaceStyle = appearance == "dark" ? .dark : .light }
   }
+  /// Notification counts by tab. UIKit draws them itself; an absent tab keeps none.
+  var badges: [String: String] = [:] {
+    didSet { if badges != oldValue { updateBadges() } }
+  }
 
   required init(appContext: AppContext? = nil) {
     super.init(appContext: appContext)
@@ -136,7 +140,15 @@ final class T3SidebarTabBarView: ExpoView, UITabBarDelegate {
       item.tag = index
       return item
     }
+    updateBadges()
     updateSelection()
+  }
+
+  private func updateBadges() {
+    for (tab, item) in itemsByTab {
+      let value = badges[tab] ?? ""
+      item.badgeValue = value.isEmpty ? nil : value
+    }
   }
 
   private func layoutCompose(alongside frame: CGRect) {

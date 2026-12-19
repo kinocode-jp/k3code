@@ -69,6 +69,7 @@ import { useCompactWorkspaceTabs } from "../layout/workspace/useSystemWorkspaceT
 import { useSettingsEnvironmentMenu } from "../settings/components/SettingsEnvironmentFilterHeader";
 import { useSettingsEnvironmentFilter } from "../settings/settings-environment-filter";
 import { useSidebarRowThreadKey } from "../threads/useSidebarRowThreadKey";
+import { useScaledTextRole } from "../settings/appearance/useScaledTextRole";
 import { useThreadListNow } from "../threads/use-thread-list-now";
 import { emptyBotDraft, startBotDraft } from "./bot-draft-state";
 import { MobileBotIcon } from "./MobileBotsSection";
@@ -352,6 +353,10 @@ function EnvironmentBotThreads(props: {
 }) {
   const { environmentId, shells, now, pins, searchQuery } = props;
   const gt = useGT();
+  // The thread list sizes a row's icon from its title, and bot rows read as the same kind of row.
+  const titleTypography = useScaledTextRole("body");
+  const threadIconSize = Math.round(titleTypography.fontSize * 1.25);
+  const threadIconBox = threadIconSize + 18;
   const { bots, loaded, error } = useEnvironmentBots(environmentId);
   const actions = useBotActions(environmentId);
   const botMenu = useBotMenu(environmentId);
@@ -597,13 +602,16 @@ function EnvironmentBotThreads(props: {
           onLongPress={() => botMenu.openSettings(bot)}
           className="min-h-[60px] min-w-0 flex-1 flex-row items-center gap-3 py-2.5 pr-1 active:opacity-70"
         >
-          <View className="relative size-9 items-center justify-center rounded-xl bg-surface-secondary">
+          <View
+            className="relative items-center justify-center rounded-xl bg-surface-secondary"
+            style={{ width: threadIconBox, height: threadIconBox }}
+          >
             <MobileBotIcon
               botId={bot.id}
               environmentId={environmentId}
               projectId={bot.projectId}
               botName={bot.name}
-              size={18}
+              size={threadIconSize}
             />
             {activity === "approval" || activity === "question" ? (
               <View className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full bg-warning" />
@@ -619,8 +627,8 @@ function EnvironmentBotThreads(props: {
             <View className="flex-row items-center gap-2">
               <Text
                 className={cn(
-                  "min-w-0 flex-1 text-[15px] text-foreground",
-                  activity === "unread" || isSelected ? "font-semibold" : "font-medium",
+                  "min-w-0 flex-1 text-base text-foreground",
+                  activity === "unread" || isSelected ? "font-semibold" : "font-t3-medium",
                 )}
                 numberOfLines={1}
               >
@@ -1002,15 +1010,15 @@ function EnvironmentBotThreads(props: {
                       ) : (
                         <SymbolView
                           name="bubble.left"
-                          size={12}
+                          size={16}
                           tintColorClassName="accent-icon-muted"
                           type="monochrome"
                         />
                       )}
                       <Text
                         className={cn(
-                          "min-w-0 flex-1 text-sm text-foreground",
-                          activity === "unread" || isSelected ? "font-semibold" : "font-normal",
+                          "min-w-0 flex-1 text-base text-foreground",
+                          activity === "unread" || isSelected ? "font-semibold" : "font-t3-medium",
                         )}
                         numberOfLines={1}
                       >
@@ -1065,13 +1073,16 @@ function EnvironmentBotThreads(props: {
                       onLongPress={() => botMenu.openSettings(bot)}
                       className="min-h-[58px] min-w-0 flex-1 flex-row items-center gap-3 py-2.5 pr-1 active:opacity-70"
                     >
-                      <View className="relative size-9 items-center justify-center rounded-xl bg-surface-secondary">
+                      <View
+                        className="relative items-center justify-center rounded-xl bg-surface-secondary"
+                        style={{ width: threadIconBox, height: threadIconBox }}
+                      >
                         <MobileBotIcon
                           botId={bot.id}
                           environmentId={environmentId}
                           projectId={bot.projectId}
                           botName={bot.name}
-                          size={18}
+                          size={threadIconSize}
                         />
                         {summary.attentionCount > 0 ? (
                           <View className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full bg-warning" />
@@ -1084,7 +1095,7 @@ function EnvironmentBotThreads(props: {
                       <View className="min-w-0 flex-1 gap-0.5">
                         <View className="flex-row items-center gap-1.5">
                           <Text
-                            className="min-w-0 flex-1 text-[15px] font-semibold text-foreground"
+                            className="min-w-0 flex-1 text-base font-semibold text-foreground"
                             numberOfLines={1}
                           >
                             {bot.name}

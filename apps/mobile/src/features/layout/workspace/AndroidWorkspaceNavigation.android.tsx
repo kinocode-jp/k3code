@@ -46,6 +46,9 @@ import {
   floatingTabsBarWidth,
   floatingTabsMetrics,
 } from "./floating-workspace-tabs";
+import { TabNotificationBadge } from "./TabNotificationBadge";
+import { tabBadgeLabel, workspaceTabBadge } from "./tab-badges";
+import { useWorkspaceTabBadges } from "./use-workspace-tab-badges";
 
 // Matches RAIL_WIDTH in the native rail.
 export const ANDROID_WORKSPACE_RAIL_WIDTH = 72;
@@ -58,6 +61,8 @@ interface NativeNavigationProps extends ViewProps {
   readonly expandedTabTitles: Readonly<Record<string, string>>;
   readonly newThreadTitle: string;
   readonly selectedTab: AndroidWorkspaceNavigationTab;
+  /** Notification counts by tab, such as `{ threads: "2" }`; an absent tab shows none. */
+  readonly badges: Readonly<Record<string, string>>;
   readonly dark: boolean;
   readonly textScale: number;
   readonly newEnabled: boolean;
@@ -108,6 +113,16 @@ export function AndroidWorkspaceNavigation(props: {
   const order = useNavigationTabOrder();
   const hidden = useHiddenNavigationTabs();
   const bottomTabs = useVisibleBottomBarTabs();
+  const tabBadges = useWorkspaceTabBadges();
+  const badgeValues = (tabsForBar: ReadonlyArray<string>) => {
+    const values: Record<string, string> = {};
+    for (const tab of tabsForBar) {
+      const badge = workspaceTabBadge(tabBadges, tab);
+      const label = badge === null ? null : tabBadgeLabel(badge);
+      if (label !== null) values[tab] = label;
+    }
+    return values;
+  };
   const root = useAndroidWorkspaceRoot();
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
@@ -166,6 +181,7 @@ export function AndroidWorkspaceNavigation(props: {
           expandedTabTitles={{ pullRequests: gt`Pull requests` }}
           newThreadTitle={gt`New thread`}
           selectedTab={selectedRailTab}
+          badges={badgeValues(railTabs)}
           dark={themeAppearance === "dark"}
           textScale={scale}
           newEnabled={connectionState.hasConnections}
@@ -252,7 +268,6 @@ export function AndroidWorkspaceNavigation(props: {
                     width: itemWidth,
                     height: itemHeight,
                     borderRadius: itemHeight / 2,
-                    overflow: "hidden",
                     alignItems: "center",
                     justifyContent: "center",
                   }}
@@ -271,11 +286,17 @@ export function AndroidWorkspaceNavigation(props: {
                       }}
                     />
                   ) : null}
-                  <SymbolView
-                    name={BOTTOM_BAR_TAB_ICONS[tab]}
-                    size={22}
-                    tintColor={isSelected ? selectedColor : unselectedColor}
-                  />
+                  <View>
+                    <SymbolView
+                      name={BOTTOM_BAR_TAB_ICONS[tab]}
+                      size={22}
+                      tintColor={isSelected ? selectedColor : unselectedColor}
+                    />
+                    {(() => {
+                      const badge = workspaceTabBadge(tabBadges, tab);
+                      return badge === null ? null : <TabNotificationBadge badge={badge} />;
+                    })()}
+                  </View>
                 </Pressable>
               );
             })}
@@ -325,7 +346,6 @@ export function AndroidWorkspaceNavigation(props: {
                   width: 64,
                   height: 32,
                   borderRadius: 16,
-                  overflow: "hidden",
                   alignItems: "center",
                   justifyContent: "center",
                 }}
@@ -344,11 +364,17 @@ export function AndroidWorkspaceNavigation(props: {
                     }}
                   />
                 ) : null}
-                <SymbolView
-                  name={BOTTOM_BAR_TAB_ICONS[tab]}
-                  size={22}
-                  tintColor={isSelected ? selectedColor : unselectedColor}
-                />
+                <View>
+                  <SymbolView
+                    name={BOTTOM_BAR_TAB_ICONS[tab]}
+                    size={22}
+                    tintColor={isSelected ? selectedColor : unselectedColor}
+                  />
+                  {(() => {
+                    const badge = workspaceTabBadge(tabBadges, tab);
+                    return badge === null ? null : <TabNotificationBadge badge={badge} />;
+                  })()}
+                </View>
               </View>
               <Text
                 numberOfLines={1}
