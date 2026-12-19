@@ -93,7 +93,7 @@ const bundledGeminiClient =
 export function parseGeminiOAuthClientJson(raw: string): GeminiOAuthClient | null {
   if (!raw.trim()) return null;
   try {
-    const parsed: unknown = JSON.parse(raw);
+    const parsed: unknown = JSON.parse(raw.replace(/^\uFEFF/, ""));
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
     const container =
       "installed" in parsed &&

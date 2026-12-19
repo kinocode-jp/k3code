@@ -569,7 +569,7 @@ function GeminiWebCard({ environmentId, run }: { environmentId: EnvironmentId; r
         </div>
       )}
       <p className="text-xs text-muted-foreground">{gt`Checks connect directly to Google's unofficial Gemini Web endpoint from the host. Google may restrict or suspend your account. Checking once enables automatic checks on this device.`}</p>
-      {geminiInfo && !geminiInfo.configured && (
+      {(geminiInfo ? !geminiInfo.configured : geminiStatus.result?.kind === "error") && (
         <div className="grid gap-2">
           <p className="text-xs text-muted-foreground">
             {gt`Signing in needs a Google OAuth client: create one of type "Desktop app" in Google Cloud Console, then paste its JSON here. The host saves it as gemini-oauth.json in its secrets directory.`}
@@ -589,10 +589,11 @@ function GeminiWebCard({ environmentId, run }: { environmentId: EnvironmentId; r
             className="justify-self-start"
             disabled={geminiStatus.pending || clientJson.trim().length === 0}
             onClick={async () => {
-              await geminiStatus.request({ action: "saveGeminiClient", clientJson });
-              setClientJson("");
+              const reply = await geminiStatus.request({ action: "saveGeminiClient", clientJson });
+              if (reply?.kind === "geminiStatus") setClientJson("");
             }}
           >{gt`Save OAuth client`}</Button>
+          {geminiStatus.result?.kind === "error" && <Status state={geminiStatus} />}
         </div>
       )}
       {geminiInfo?.signedIn && (

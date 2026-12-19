@@ -21,11 +21,11 @@ import {
   type ColabDashboard,
   type ColabRequest,
 } from "@t3tools/contracts";
-import { Linking, TextInput, View } from "react-native";
+import { Linking, View } from "react-native";
 import { useGT } from "gt-react-native";
 import { Fragment, useEffect, useRef, useState } from "react";
 import { AsyncResult } from "effect/reactivity";
-import { AppText as Text } from "../../components/ui/AppText";
+import { AppText as Text, AppTextInput } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
 import { ListChoiceRow as Choice } from "../../components/ui/ListChoiceRow";
@@ -59,7 +59,7 @@ function GeminiClientField(props: {
   return (
     <View className="gap-2 px-4 py-3">
       <Text className="text-sm text-foreground-muted">{gt`OAuth client JSON`}</Text>
-      <TextInput
+      <AppTextInput
         accessibilityLabel={gt`OAuth client JSON`}
         value={props.value}
         onChangeText={props.onChange}
@@ -68,9 +68,9 @@ function GeminiClientField(props: {
         textAlignVertical="top"
         autoCapitalize="none"
         autoCorrect={false}
+        spellCheck={false}
         placeholder={gt`Paste the client_secret JSON downloaded from Google Cloud Console`}
-        placeholderTextColorClassName="accent-foreground-muted"
-        className="min-h-24 rounded-xl bg-subtle px-3 py-2 font-mono text-xs text-foreground"
+        className="min-h-24 font-mono text-xs"
       />
       <Button
         label={gt`Save OAuth client`}
@@ -373,6 +373,7 @@ function GoogleHost({ target }: { readonly target: SettingsTarget }) {
         break;
       case "geminiStatus":
         setGeminiStatus(data);
+        if (input.action === "saveGeminiClient") setClientJson("");
         break;
       case "balances":
         if (input.action === "gemini" || input.action === "connectGemini") setGemini(data);
@@ -818,12 +819,7 @@ function GoogleHost({ target }: { readonly target: SettingsTarget }) {
                   value={clientJson}
                   disabled={busy}
                   onChange={setClientJson}
-                  onSave={() =>
-                    void execute(async () => {
-                      await run({ action: "saveGeminiClient", clientJson });
-                      setClientJson("");
-                    })
-                  }
+                  onSave={() => void execute(() => run({ action: "saveGeminiClient", clientJson }))}
                 />
               </>
             ) : null}
