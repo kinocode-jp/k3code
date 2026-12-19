@@ -97,6 +97,17 @@ describe("resolvePendingUserInputAnswer", () => {
       resolvePendingUserInputAnswer({ ...textQuestion, required: true }, { customAnswer: "" }),
     ).toBeNull();
   });
+
+  it("blocks a required multi-select answered with nothing", () => {
+    const question = {
+      ...nativeChoiceQuestion,
+      multiSelect: true,
+      required: true,
+      allowCustomAnswer: true,
+    };
+    expect(resolvePendingUserInputAnswer(question, undefined)).toBeNull();
+    expect(resolvePendingUserInputAnswer(question, { customAnswer: " third " })).toBe("third");
+  });
 });
 
 describe("togglePendingUserInputOptionSelection", () => {
