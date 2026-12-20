@@ -591,7 +591,7 @@ const make = Effect.gen(function* () {
       error: view.error,
       registered: view.registered,
       hostId: view.hostId,
-      activeSessions: live.length,
+      activeSessions,
       connectedDevices: new Set(live.map((session) => session.deviceId)).size,
       maxSessions: settings.relay.maxSessions,
       reachableWhenNetworkAccessOff: policyAllowed && settings.relay.enabled,
@@ -2010,13 +2010,14 @@ const make = Effect.gen(function* () {
     /** ゲストとして受けたなら、その共有。普段の端末なら undefined。 */
     let guestShareId: string | undefined;
     yield* Effect.addFinalizer(() =>
-      Effect.sync(() => {
+      Effect.suspend(() => {
         if (reserved) activeSessions -= 1;
         if (guestShareId !== undefined) {
           const left = (guestSessionCounts.get(guestShareId) ?? 1) - 1;
           if (left <= 0) guestSessionCounts.delete(guestShareId);
           else guestSessionCounts.set(guestShareId, left);
         }
+        return reserved ? publish : Effect.void;
       }),
     );
     const reserveDevice = Effect.suspend(() => {
@@ -2107,11 +2108,10 @@ const make = Effect.gen(function* () {
     }
     sessions.set(sessionId, liveSession);
     yield* Effect.addFinalizer(() =>
-      Effect.suspend(() => {
+      Effect.sync(() => {
         if (sessions.get(sessionId) === liveSession) {
           sessions.delete(sessionId);
         }
-        return publish;
       }),
     );
     // A revocation that landed during the handshake must still cut this session.
@@ -2142,8 +2142,9 @@ const make = Effect.gen(function* () {
     if (activeSessions >= settings.maxSessions) return;
     activeSessions += 1;
     yield* Effect.addFinalizer(() =>
-      Effect.sync(() => {
+      Effect.suspend(() => {
         activeSessions -= 1;
+        return publish;
       }),
     );
     const channel = yield* wrapServerSocketWithE2eeV2(socket, {
@@ -2201,6 +2202,7 @@ const make = Effect.gen(function* () {
       Effect.gen(function* () {
         const binding = yield* admitted;
         if (!binding) return;
+        yield* publish;
         do {
           yield* Effect.sleep("30 seconds");
         } while ((yield* verifyMembership) === binding);

@@ -333,6 +333,7 @@ describe("K3 Relay accounts, end to end", () => {
       expect(yield* Effect.promise(a.discoverPeers)).toMatchObject([
         { hostId: b.hostId, environmentId: b.environmentId, status: "approval-required" },
       ]);
+      yield* Effect.promise(() => b.awaitState((state) => state.activeSessions === 1));
       expect(yield* Effect.promise(() => a.peerReachable(b.environmentId))).toBe(false);
       for (const [from, to] of [
         [a, b],
@@ -361,6 +362,7 @@ describe("K3 Relay accounts, end to end", () => {
       expect(yield* Effect.promise(toB)).toBe(true);
       yield* Effect.promise(b.account.signOut);
       expect(yield* Effect.promise(toA)).toBe(false);
+      yield* Effect.promise(() => b.awaitState((state) => state.activeSessions === 0));
       expect(yield* Effect.promise(toB)).toBe(false);
       expect(yield* Effect.promise(() => a.peerReachable(b.environmentId))).toBe(false);
       expect(yield* Effect.promise(() => b.peerReachable(a.environmentId))).toBe(false);
