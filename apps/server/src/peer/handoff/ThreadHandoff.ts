@@ -1160,6 +1160,15 @@ const make = Effect.gen(function* () {
           message: "That environment is not linked.",
         });
       }
+      if (link.access === "read-only" || link.status === "expired") {
+        return yield* new ThreadHandoffError({
+          reason: "refused",
+          message:
+            link.access === "read-only"
+              ? "This link is read-only, so nothing can be moved over it."
+              : "The link expired.",
+        });
+      }
       // The project the agent named holds only for the machine it suggested.
       const projectHint =
         input.projectId ??

@@ -950,6 +950,12 @@ describe("unattended host enrollment requests", () => {
       fake.user = { ...fake.user, id: "99999" };
       const { host: stranger } = await hostOnAccount(relay);
       expect((await list(stranger)).status).toBe(403);
+      const peers = (caller: TestHost) =>
+        hostSigned(relay, caller, "/v1/account/peers", { ownerId }, ["ownerId"]);
+      expect((await peers(stranger)).status).toBe(403);
+      expect((await peers(other)).json?.hosts).toEqual([
+        { hostId: host.hostId, hk: base64url(host.signer.pub), hostName: null, online: true },
+      ]);
       const result = await list(host);
       expect(result.json?.hosts).toHaveLength(2);
       expect(result.json?.devices).toEqual([
@@ -960,6 +966,8 @@ describe("unattended host enrollment requests", () => {
       ]);
       await accountCall(relay, device, "/v1/account/hosts/remove", { hostId: host.hostId });
       expect((await list(host)).status).toBe(403);
+      expect((await peers(host)).status).toBe(403);
+      expect((await peers(other)).json?.hosts).toEqual([]);
       const signedLeave = accountRequestBody(relay, device, "/v1/account/device/leave");
       relay.clock.now += 61 * 60_000;
       expect((await list(other)).json?.devices).toHaveLength(1);

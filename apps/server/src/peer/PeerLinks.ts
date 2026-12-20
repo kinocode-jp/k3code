@@ -922,12 +922,19 @@ const make = Effect.gen(function* () {
     lastSession = signedInAt;
     for (const id of known.keys())
       if (!current.hosts.some((host) => host.hostId === id)) known.delete(id);
+    const saved = yield* readRows.pipe(
+      Effect.flatMap((rows) => Effect.forEach(rows, toLink)),
+      Effect.orElseSucceed(() => []),
+    );
     const now = DateTime.formatIso(yield* DateTime.now);
     return yield* Effect.forEach(
       current.hosts,
       (host) =>
         Effect.gen(function* () {
           const previous = known.get(host.hostId);
+          const linked = saved.find((link) =>
+            link.urls.some((url) => PeerTransport.peerAddress(url)?.[1] === host.hostId),
+          );
           const peer = host.online
             ? yield* probe(k3PeerOrigin(host.hostId, signedInAt)).pipe(
                 Effect.timeout("5 seconds"),
@@ -936,11 +943,15 @@ const make = Effect.gen(function* () {
             : null;
           const result: ConnectPeer = {
             hostId: host.hostId,
-            environmentId: peer?.environmentId ?? previous?.environmentId ?? null,
-            label: peer?.label ?? host.hostName ?? previous?.label ?? host.hostId,
+            environmentId:
+              peer?.environmentId ?? linked?.environmentId ?? previous?.environmentId ?? null,
+            label: peer?.label ?? host.hostName ?? linked?.label ?? previous?.label ?? host.hostId,
             os: peer?.platform.os ?? previous?.os ?? null,
             online: host.online,
-            lastSeenAt: host.online ? now : (previous?.lastSeenAt ?? null),
+            lastSeenAt: host.online
+              ? now
+              : (previous?.lastSeenAt ??
+                (linked?.lastReachedAt ? DateTime.formatIso(linked.lastReachedAt) : null)),
             status: !host.online
               ? "offline"
               : !peer || !linkLimitsHold(peer)
