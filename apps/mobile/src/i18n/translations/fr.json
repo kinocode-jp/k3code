@@ -8314,6 +8314,11 @@
     ]
   ],
   "921d084f1108785b": "Machine",
+  "5c9f59e9680d7cf8": "Ce lien est en lecture seule. Vous ne pouvez pas l’utiliser pour déplacer des fils.",
+  "1f085bed184a6a7e": "Le lien a expiré.",
+  "efa8494902e7ad73": "Ce lien n’est plus valide. Associez à nouveau les appareils.",
+  "58066355a3f9937c": "Pour déplacer ce fil, son dossier doit être un dépôt Git contenant au moins un commit.",
+  "9a9db5fc12d6f163": "Choisissez le projet de destination de ce fil.",
   "a279312cbf1d834e": "En attente dans le fil d'origine",
   "d5042c871aa6729a": "Activée",
   "71cc314b4cfdf288": "Could not enable",

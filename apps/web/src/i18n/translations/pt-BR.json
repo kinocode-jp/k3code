@@ -8,6 +8,11 @@
     ]
   ],
   "921d084f1108785b": "Máquina",
+  "5c9f59e9680d7cf8": "Este vínculo é somente leitura. Não é possível mover conversas por ele.",
+  "1f085bed184a6a7e": "O vínculo expirou.",
+  "efa8494902e7ad73": "Este vínculo não é mais válido. Vincule os dispositivos novamente.",
+  "58066355a3f9937c": "Para mover esta conversa, a pasta dela deve ser um repositório Git com pelo menos um commit.",
+  "9a9db5fc12d6f163": "Escolha o projeto de destino desta conversa.",
   "a279312cbf1d834e": "Aguardando na thread original",
   "d5042c871aa6729a": "Ativado",
   "71cc314b4cfdf288": "Could not enable",

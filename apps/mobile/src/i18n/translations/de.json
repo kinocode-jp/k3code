@@ -8264,6 +8264,11 @@
     ]
   ],
   "921d084f1108785b": "Rechner",
+  "5c9f59e9680d7cf8": "Dieser Link ist schreibgeschützt. Du kannst darüber keine Threads verschieben.",
+  "1f085bed184a6a7e": "Der Link ist abgelaufen.",
+  "efa8494902e7ad73": "Dieser Link ist nicht mehr gültig. Verknüpfe die Geräte erneut.",
+  "58066355a3f9937c": "Um diesen Thread zu verschieben, muss sein Ordner ein Git-Repository mit mindestens einem Commit sein.",
+  "9a9db5fc12d6f163": "Wähle das Zielprojekt für diesen Thread.",
   "a279312cbf1d834e": "Wartet im ursprünglichen Thread",
   "d5042c871aa6729a": "Aktiviert",
   "71cc314b4cfdf288": "Could not enable",

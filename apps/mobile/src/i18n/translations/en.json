@@ -8291,6 +8291,11 @@
     ]
   ],
   "921d084f1108785b": "Machine",
+  "5c9f59e9680d7cf8": "This link is read-only. You can’t move threads over it.",
+  "1f085bed184a6a7e": "The link expired.",
+  "efa8494902e7ad73": "This link is no longer valid. Link the devices again.",
+  "58066355a3f9937c": "To move this thread, its folder must be a Git repository with at least one commit.",
+  "9a9db5fc12d6f163": "Choose the destination project for this thread.",
   "a279312cbf1d834e": "Waiting in the original thread",
   "d5042c871aa6729a": "Enabled",
   "71cc314b4cfdf288": "Could not enable",

@@ -8,6 +8,11 @@
     ]
   ],
   "921d084f1108785b": "Máquina",
+  "5c9f59e9680d7cf8": "Este enlace es de solo lectura. No puedes mover hilos a través de él.",
+  "1f085bed184a6a7e": "El enlace ha caducado.",
+  "efa8494902e7ad73": "Este enlace ya no es válido. Vuelve a vincular los dispositivos.",
+  "58066355a3f9937c": "Para mover este hilo, su carpeta debe ser un repositorio de Git con al menos un commit.",
+  "9a9db5fc12d6f163": "Elige el proyecto de destino para este hilo.",
   "a279312cbf1d834e": "En espera en el hilo original",
   "d5042c871aa6729a": "Activado",
   "71cc314b4cfdf288": "Could not enable",

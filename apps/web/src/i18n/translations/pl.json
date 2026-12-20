@@ -13,6 +13,11 @@
     ]
   ],
   "921d084f1108785b": "Komputer",
+  "5c9f59e9680d7cf8": "To połączenie jest tylko do odczytu. Nie można przez nie przenosić wątków.",
+  "1f085bed184a6a7e": "Połączenie wygasło.",
+  "efa8494902e7ad73": "To połączenie jest już nieważne. Połącz urządzenia ponownie.",
+  "58066355a3f9937c": "Aby przenieść ten wątek, jego folder musi być repozytorium Git z co najmniej jednym commitem.",
+  "9a9db5fc12d6f163": "Wybierz projekt docelowy dla tego wątku.",
   "a279312cbf1d834e": "Oczekiwanie w pierwotnym wątku",
   "d5042c871aa6729a": "Włączone",
   "71cc314b4cfdf288": "Could not enable",

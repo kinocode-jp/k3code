@@ -2,6 +2,7 @@ import { useThreadShell } from "../../state/entities";
 import { useAtomValue } from "@effect/atom-react";
 import {
   HANDOFF_LINK_DEFAULT_ACCESS,
+  handoffDestinationReason,
   handoffLinkCandidates,
   handoffRequestDisplay,
   type HandoffRequestItem,
@@ -372,7 +373,7 @@ export function PendingHandoffRequest(props: {
                 : {
                     description: option.handoffUpdateRequired
                       ? gt`Update K3 Code on ${{ environment: option.label }}`
-                      : option.reason,
+                      : handoffDestinationReason(option.reason, m),
                   })}
               selected={chosen?.environmentId === option.environmentId}
               separated={index > 0}
@@ -428,7 +429,9 @@ export function PendingHandoffRequest(props: {
       {project.picker}
       {needsProject && project.picker === null && project.clone === undefined ? (
         <Text className="font-sans text-xs text-foreground-muted">
-          {chosen?.reason ?? gt`No project is available on this machine.`}
+          {chosen?.reason == null
+            ? gt`No project is available on this machine.`
+            : handoffDestinationReason(chosen.reason, m)}
         </Text>
       ) : null}
       <Button

@@ -8,6 +8,27 @@ import type {
 
 import type { LinkableMachine } from "./linkRequest.ts";
 
+export function handoffDestinationReason(reason: string, resolve: M): string {
+  switch (reason) {
+    case "This link is read-only, so nothing can be moved over it.":
+      return resolve(msg("This link is read-only. You can’t move threads over it."));
+    case "The link expired.":
+      return resolve(msg("The link expired."));
+    case "Not answering right now.":
+      return resolve(msg("Not answering right now."));
+    case "The linked environment no longer accepts this link. It may have been revoked there; link it again.":
+      return resolve(msg("This link is no longer valid. Link the devices again."));
+    case "This thread's folder is not a Git repository with a commit, so it cannot move.":
+      return resolve(
+        msg("To move this thread, its folder must be a Git repository with at least one commit."),
+      );
+    case "Choose the destination project for this thread.":
+      return resolve(msg("Choose the destination project for this thread."));
+    default:
+      return reason;
+  }
+}
+
 export type HandoffRequestItem = Extract<
   OrchestrationV2TurnItem,
   { readonly type: "handoff_request" }

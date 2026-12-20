@@ -2,6 +2,7 @@ import { useThreadShell } from "~/state/entities";
 import { useAtomValue } from "@effect/atom-react";
 import {
   HANDOFF_LINK_DEFAULT_ACCESS,
+  handoffDestinationReason,
   handoffLinkCandidates,
   handoffRequestDisplay,
   type HandoffRequestItem,
@@ -359,7 +360,7 @@ export function PendingHandoffRequest(props: {
                 ? deviceName(option.environmentId, option.label)
                 : option.handoffUpdateRequired
                   ? gt`Update K3 Code on ${{ host: option.label }}.`
-                  : `${option.label}: ${option.reason}`}
+                  : `${option.label}: ${handoffDestinationReason(option.reason, m)}`}
             </SelectItem>
           ))}
           {linkable.map((machine) => (
@@ -390,7 +391,9 @@ export function PendingHandoffRequest(props: {
       {project.picker}
       {needsProject && project.picker === null && project.clone === undefined ? (
         <p className="text-xs text-muted-foreground">
-          {chosen?.reason ?? gt`No project is available on this machine.`}
+          {chosen?.reason == null
+            ? gt`No project is available on this machine.`
+            : handoffDestinationReason(chosen.reason, m)}
         </p>
       ) : null}
       {(error ?? targets.error) !== null ? (

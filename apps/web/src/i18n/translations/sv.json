@@ -8,6 +8,11 @@
     ]
   ],
   "921d084f1108785b": "Dator",
+  "5c9f59e9680d7cf8": "Den här länken är skrivskyddad. Du kan inte flytta trådar via den.",
+  "1f085bed184a6a7e": "Länken har gått ut.",
+  "efa8494902e7ad73": "Länken är inte längre giltig. Länka enheterna igen.",
+  "58066355a3f9937c": "För att flytta tråden måste dess mapp vara ett Git-arkiv med minst en commit.",
+  "9a9db5fc12d6f163": "Välj målprojekt för den här tråden.",
   "a279312cbf1d834e": "Väntar i den ursprungliga tråden",
   "d5042c871aa6729a": "Aktiverad",
   "71cc314b4cfdf288": "Could not enable",
