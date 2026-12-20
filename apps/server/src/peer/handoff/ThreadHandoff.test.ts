@@ -579,6 +579,19 @@ it.live.each([
         yield* linkTo(a.links, b, "full-access");
         yield* seedThread(a, laptopRepo);
 
+        const privateValue = "sk-proj-" + "x".repeat(32);
+        yield* a.orchestrator.dispatch({
+          type: "message.dispatch",
+          createdBy: "user",
+          creationSource: "web",
+          commandId: CommandId.make("command:send:secret"),
+          threadId,
+          messageId: MessageId.make("message:secret"),
+          text: privateValue,
+          attachments: [],
+          dispatchMode: { type: "start_immediately" },
+        });
+        yield* idle(a.orchestrator, threadId);
         // The thread's work on the laptop: an unpushed commit, then uncommitted edits.
         yield* git(laptopRepo, ["checkout", "--quiet", "-b", "fix/login"]);
         yield* fileSystem.writeFileString(
@@ -621,6 +634,8 @@ it.live.each([
         // On the box: the thread, its history, its first run with that context.
         const there = yield* idle(b.orchestrator, moved.threadId);
         expect(there.thread.historyOrigin).toBe("v1_import");
+        expect(there.thread.movedFrom).toEqual({ environmentId: laptop.environmentId, threadId });
+        expect(there.messages.map((m) => m.text).join(" ")).not.toContain(privateValue);
         expect(there.messages.some((message) => message.text.includes("LAPTOP_QUESTION"))).toBe(
           true,
         );

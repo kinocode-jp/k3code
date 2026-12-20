@@ -1440,6 +1440,40 @@ it.layer(layer)("handing a thread's git work to another checkout", (it) => {
     ),
   );
 
+  it.effect(
+    "blocks credentials in untracked files and earlier unpushed commits without changing the checkout",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const handoff = yield* HandoffGit.HandoffGit;
+          const { laptop, outDir } = yield* repos;
+          const refuse = Effect.gen(function* () {
+            const error = yield* handoff
+              .pack({ cwd: laptop, handoffId: "sensitive", outDir })
+              .pipe(Effect.flip);
+            assert.match(error.message, /credentials/);
+            assert.isFalse(yield* fs.exists(path.join(outDir, "sensitive.bundle")));
+            assert.equal(yield* sh(laptop, ["for-each-ref", "refs/t3code"]), "");
+          });
+          const file = path.join(laptop, ".env.local");
+          yield* fs.writeFileString(file, "VALUE=local");
+          yield* refuse;
+          assert.equal(yield* fs.readFileString(file), "VALUE=local");
+          yield* fs.remove(file);
+          yield* fs.writeFileString(
+            path.join(laptop, "notes.txt"),
+            "-----BEGIN OPENSSH PRIVATE KEY-----",
+          );
+          yield* sh(laptop, ["add", "notes.txt"]);
+          yield* sh(laptop, ["commit", "-qm", "note"]);
+          yield* fs.writeFileString(path.join(laptop, "notes.txt"), "safe");
+          yield* refuse;
+        }),
+      ),
+  );
+
   it.effect("carries a staged version that differs from the working tree", () =>
     Effect.scoped(
       Effect.gen(function* () {

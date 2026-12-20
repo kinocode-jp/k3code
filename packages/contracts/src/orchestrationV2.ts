@@ -210,6 +210,7 @@ export const OrchestrationV2ThreadHandoff = Schema.Union([
     label: Schema.String,
     projectId: Schema.optional(ProjectId),
     continuationPrompt: Schema.optional(Schema.String),
+    transferring: Schema.optionalKey(Schema.Literal(true)),
     confirmingImport: Schema.optionalKey(Schema.Literal(true)),
     sentBundle: Schema.optionalKey(OrchestrationV2ThreadHandoffBundle),
   }),
@@ -605,6 +606,9 @@ export const OrchestrationV2AppThread = Schema.Struct({
   workflowRun: Schema.optional(OrchestrationV2WorkflowOrigin),
   handoff: Schema.optional(OrchestrationV2ThreadHandoff),
   /** Local branches from a previous move. The original child threads stay on the source. */
+  movedFrom: Schema.optionalKey(
+    Schema.Struct({ environmentId: EnvironmentId, threadId: ThreadId }),
+  ),
   movedSubagentBranches: Schema.optional(Schema.Array(GitRefName)),
   lineage: OrchestrationV2AppThreadLineage,
   forkedFrom: Schema.NullOr(

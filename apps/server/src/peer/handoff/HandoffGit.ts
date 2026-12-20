@@ -17,6 +17,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
+import { secretScanner } from "./handoffSecrets.ts";
 import { branchNameFromHeadRef } from "../../vcs/gitRefs.ts";
 import * as VcsProcess from "../../vcs/VcsProcess.ts";
 
@@ -1431,21 +1432,75 @@ const make = Effect.gen(function* () {
         );
         refs.push({ ref: handoffRef(input.handoffId, "branches"), commit: held.stdout.trim() });
       }
+      // 転送する履歴全体を調べる。ステージだけの変更、削除済みの秘密、別ブランチも対象。
+      const exclusions =
+        remote === null
+          ? []
+          : (yield* out(topLevel, [
+              "for-each-ref",
+              "--format=%(objectname)",
+              "refs/remotes/" + remote + "/",
+            ]))
+              .split(/\s+/u)
+              .filter(Boolean)
+              .map((oid) => "^" + oid);
+      const range = [...refs.map(({ ref }) => ref), ...exclusions].join("\n") + "\n";
+      const check = Effect.gen(function* () {
+        const ids: string[] = [];
+        let tail = "";
+        yield* processes.run({
+          operation: "HandoffGit",
+          command: "git",
+          cwd: topLevel,
+          args: ["rev-list", "--objects", "--no-object-names", "--stdin"],
+          stdin: range,
+          outputMode: "truncate",
+          onStdoutChunk: (chunk) => {
+            const lines = (tail + Buffer.from(chunk).toString("ascii")).split("\n");
+            tail = lines.pop() ?? "";
+            ids.push(...lines);
+          },
+        });
+        if (tail) ids.push(tail);
+        const scan = secretScanner();
+        yield* processes.run({
+          operation: "HandoffGit",
+          command: "git",
+          cwd: topLevel,
+          args: ["cat-file", "--batch"],
+          stdin: ids.join("\n") + "\n",
+          outputMode: "truncate",
+          onStdoutChunk: scan.accept,
+        });
+        if (scan.blocked()) return yield* Effect.fail("sensitive");
+      }).pipe(
+        Effect.mapError(
+          (cause) =>
+            new HandoffGitStepError({
+              step: "inspect",
+              cause,
+              detail:
+                "Could not safely transfer Git history. Check for credentials or private files before moving.",
+            }),
+        ),
+      );
       yield* Effect.forEach(
         refs,
         ({ ref, commit }) =>
           git(topLevel, [...NO_HOOKS_ARGS, "update-ref", ref, commit], { env: packNoHooksEnv }),
         { discard: true },
       ).pipe(
+        Effect.andThen(check),
         Effect.andThen(
-          // Only what the base remote lacks: the peer fetches the rest from it.
-          git(topLevel, [
-            "bundle",
-            "create",
-            bundlePath,
-            ...refs.map(({ ref }) => ref),
-            ...(remote === null ? [] : ["--not", `--remotes=${remote}`]),
-          ]),
+          processes
+            .run({
+              operation: "HandoffGit",
+              command: "git",
+              cwd: topLevel,
+              args: ["bundle", "create", bundlePath, "--stdin"],
+              stdin: range,
+            })
+            .pipe(Effect.mapError((cause) => new HandoffGitStepError({ step: "bundle", cause }))),
         ),
         Effect.ensuring(
           Effect.forEach(

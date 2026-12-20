@@ -91,6 +91,18 @@ export class ThreadImportService extends Context.Service<
   }
 >()("t3/orchestration-v2/ThreadImportService") {}
 
+const validLink = (entry: { readonly url: string; readonly host: string }) => {
+  const url = URL.parse(entry.url);
+  return (
+    url?.protocol === "https:" &&
+    !url.username &&
+    !url.password &&
+    !url.search &&
+    !url.hash &&
+    url.host === entry.host
+  );
+};
+
 const make = Effect.gen(function* () {
   const sink = yield* EventSink.EventSinkV2;
   const threads = yield* ThreadManagement.ThreadManagementService;
@@ -152,6 +164,29 @@ const make = Effect.gen(function* () {
             branch: workspace === undefined ? (input.branch ?? null) : workspace.branch,
             worktreePath:
               workspace === undefined ? (input.worktreePath ?? null) : workspace.worktreePath,
+            movedFrom: {
+              environmentId: input.source.environmentId,
+              threadId: input.source.threadId,
+            },
+            ...(input.source.issues?.length
+              ? {
+                  issues: input.source.issues.filter(validLink).map((issue) => ({
+                    ...issue,
+                    projectId: input.projectId,
+                    source: "agent" as const,
+                  })),
+                }
+              : {}),
+            ...(input.source.pullRequests?.length
+              ? {
+                  pullRequests: input.source.pullRequests.filter(validLink).map((pr) => ({
+                    ...pr,
+                    source: "agent" as const,
+                    snapshot: null,
+                    stack: null,
+                  })),
+                }
+              : {}),
             linkedPullRequest: null,
             branchPullRequest: null,
             activeProviderThreadId: null,

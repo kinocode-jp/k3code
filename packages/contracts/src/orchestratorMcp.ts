@@ -2,6 +2,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SchemaTransformation from "effect/SchemaTransformation";
 
+import { ConnectPeer } from "./k3Relay.ts";
 import { AuthMcpClientAccess } from "./auth.ts";
 import {
   ContextTransferId,
@@ -27,6 +28,7 @@ import {
   ScheduledTaskUpsertSchedule,
 } from "./scheduledTask.ts";
 import { ProviderInteractionMode, ProviderRequestKind, RuntimeMode } from "./providerPolicy.ts";
+import { ThreadIssueLink } from "./issue.ts";
 import { PullRequestState } from "./pullRequest.ts";
 import {
   ThreadLinkedPullRequest,
@@ -774,6 +776,16 @@ export const OrchestratorMcpThreadImportInput = Schema.Struct({
     environmentId: EnvironmentId,
     threadId: ThreadId,
     handoffId: TrimmedNonEmptyString.check(Schema.isMaxLength(128)),
+    issues: Schema.optionalKey(Schema.Array(ThreadIssueLink).check(Schema.isMaxLength(100))),
+    pullRequests: Schema.optionalKey(
+      Schema.Array(
+        Schema.Struct({
+          ...ThreadPullRequestKey.fields,
+          url: TrimmedNonEmptyString,
+          linkedAt: IsoDateTime,
+        }),
+      ).check(Schema.isMaxLength(100)),
+    ),
   }),
   projectId: ProjectId,
   title: TrimmedNonEmptyString.check(Schema.isMaxLength(512)),
@@ -865,6 +877,17 @@ export type OrchestratorMcpThreadHandoffResult = typeof OrchestratorMcpThreadHan
 export const OrchestratorMcpEnvironmentLink = Schema.Struct({
   environmentId: EnvironmentId,
   label: Schema.String,
+  hostId: Schema.optionalKey(Schema.String),
+  os: Schema.optionalKey(Schema.String),
+  online: Schema.optionalKey(Schema.Boolean),
+  lastSeenAt: Schema.optionalKey(Schema.NullOr(IsoDateTime)),
+  handoff: Schema.optionalKey(
+    Schema.Struct({
+      available: Schema.Boolean,
+      projectId: Schema.NullOr(ProjectId),
+      reason: Schema.NullOr(Schema.String),
+    }),
+  ),
   /** Whether it answered just now. An expired link must be linked again there. */
   status: Schema.Literals(["reachable", "unreachable", "expired"]),
   /** The most the linked environment lets this one's agents do there. */
@@ -875,6 +898,7 @@ export const OrchestratorMcpEnvironmentLink = Schema.Struct({
 export type OrchestratorMcpEnvironmentLink = typeof OrchestratorMcpEnvironmentLink.Type;
 
 export const OrchestratorMcpEnvironmentLinksResult = Schema.Struct({
+  connect: Schema.optionalKey(Schema.Array(ConnectPeer)),
   environmentId: EnvironmentId,
   links: Schema.Array(OrchestratorMcpEnvironmentLink),
   /** What to do when the machine the user means is not among `links`. */

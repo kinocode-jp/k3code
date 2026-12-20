@@ -1,4 +1,5 @@
 import {
+  K3_RELAY_UPLOAD_ROUTE_PREFIX,
   CommandId,
   type EnvironmentId,
   isMovedThreadId,
@@ -17,6 +18,7 @@ import {
   type ThreadId,
   TurnItemId,
 } from "@t3tools/contracts";
+import { handoffText } from "./handoffSecrets.ts";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
@@ -208,7 +210,7 @@ const make = Effect.gen(function* () {
   const links = yield* PeerLinks.PeerLinks;
   const git = yield* HandoffGit.HandoffGit;
   const taskFolders = yield* TaskFolders.TaskFolders;
-  const httpClient = yield* HttpClient.HttpClient;
+  const httpClient = links.httpClient ?? (yield* HttpClient.HttpClient);
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const random = yield* SecureRandom.SecureRandom;
@@ -489,7 +491,8 @@ const make = Effect.gen(function* () {
 
   const conversation = (threadId: ThreadId, reports: ReadonlyArray<string>) =>
     threads
-      .getThreadRecords(threadId, ["messages"], {
+      .getThreadRecords(threadId, ["messages", "turnItems"], {
+        turnItemTypes: ["proposed_plan", "todo_list"],
         messageRoles: ["user", "assistant"],
         recentMessageLimit: 2_000,
       })
@@ -497,11 +500,29 @@ const make = Effect.gen(function* () {
         Effect.flatMap((records) =>
           DateTime.now.pipe(
             Effect.map((now) => {
-              const messages: Array<OrchestratorMcpImportedMessage> = reports.map((text) => ({
-                role: "assistant",
-                text,
-                createdAt: DateTime.formatIso(now),
-              }));
+              const plan = records.turnItems.findLast(
+                (item) => item.type === "proposed_plan" && !item.streaming,
+              );
+              const tasks = records.turnItems.findLast((item) => item.type === "todo_list");
+              const context = [
+                ...(plan?.type === "proposed_plan"
+                  ? [handoffText(plan.markdown).slice(0, 50000)]
+                  : []),
+                ...(tasks?.type === "todo_list"
+                  ? [
+                      handoffText(
+                        tasks.steps.map((step) => "[" + step.status + "] " + step.text).join("\n"),
+                      ).slice(0, 50000),
+                    ]
+                  : []),
+              ].filter((text) => text.trim() !== "");
+              const messages: Array<OrchestratorMcpImportedMessage> = [...context, ...reports].map(
+                (text) => ({
+                  role: "assistant",
+                  text: handoffText(text),
+                  createdAt: DateTime.formatIso(now),
+                }),
+              );
               let bytes = messages.reduce(
                 (sum, message) => sum + Buffer.byteLength(JSON.stringify(message)) + 1,
                 0,
@@ -517,7 +538,7 @@ const make = Effect.gen(function* () {
                   continue;
                 const imported = {
                   role: message.role === "user" ? ("user" as const) : ("assistant" as const),
-                  text: message.text.slice(0, 200_000),
+                  text: handoffText(message.text).slice(0, 200_000),
                   createdAt: DateTime.formatIso(message.createdAt),
                 };
                 bytes += Buffer.byteLength(JSON.stringify(imported)) + 1;
@@ -555,7 +576,10 @@ const make = Effect.gen(function* () {
       })
       .pipe(Effect.mapError(fromRemote));
     const resolved = yield* links
-      .resolve(environmentId)
+      .resolve(
+        environmentId,
+        prepared.relativeUrl.startsWith(K3_RELAY_UPLOAD_ROUTE_PREFIX + "-") ? "relay" : "direct",
+      )
       .pipe(
         Effect.mapError(
           (error) => new ThreadHandoffError({ reason: "failed", message: error.message }),
@@ -711,6 +735,14 @@ const make = Effect.gen(function* () {
                 ),
                 Effect.catch(orSentBundle),
               );
+      if (packed && !handoff.confirmingImport) {
+        yield* setHandoff(
+          threadId,
+          "departing",
+          { ...handoff, transferring: true },
+          "transferring",
+        );
+      }
       const uploaded =
         packed === undefined
           ? undefined
@@ -738,19 +770,47 @@ const make = Effect.gen(function* () {
         : extras.some((extra) => extra.commit !== null && extra.lfs)
           ? ` Some moved subagent branches contain Git LFS pointers. ${LFS_DOWNLOAD_GUIDANCE}`
           : "";
+      const safeReference = ({ url }: { url: string }) => {
+        const parsed = URL.parse(url);
+        return (
+          parsed?.protocol === "https:" &&
+          !parsed.search &&
+          !parsed.hash &&
+          !parsed.username &&
+          !parsed.password &&
+          handoffText(url) === url
+        );
+      };
+      const issues = thread.issues
+        ?.filter(safeReference)
+        .slice(0, 100)
+        .map((issue) => ({ ...issue, title: handoffText(issue.title), projectId }));
+      const pullRequests = thread.pullRequests
+        ?.filter((pr) => pr.source !== "stack-dismissed" && safeReference(pr))
+        .slice(0, 100)
+        .map(({ url, host, number, repository, linkedAt }) => ({
+          url,
+          host,
+          number,
+          repository,
+          linkedAt,
+        }));
       const importArgs = {
         source: {
           environmentId: hereId,
           threadId,
           handoffId: handoff.handoffId,
+          ...(issues?.length ? { issues } : {}),
+          ...(pullRequests?.length ? { pullRequests } : {}),
         },
         projectId,
-        title: thread.title,
+        title: handoffText(thread.title),
         modelSelection: thread.modelSelection,
         runtimeMode: yield* modeWithinLink(handoff.environmentId, thread.runtimeMode),
         interactionMode: thread.interactionMode,
         messages: yield* conversation(threadId, subagentReports(subagents, extras)),
-        continuationPrompt: continuation.slice(0, 120_000 - lfsNotice.length) + lfsNotice,
+        continuationPrompt:
+          handoffText(continuation).slice(0, 120_000 - lfsNotice.length) + lfsNotice,
         ...(subagentBranches.length === 0 ? {} : { subagentBranches }),
         ...(bundle === undefined ? {} : { bundle }),
       };
@@ -1047,7 +1107,10 @@ const make = Effect.gen(function* () {
           runId: run.id,
           nodeId: run.rootNodeId,
           ...suggestion,
-          continuationPrompt: input.continuationPrompt,
+          continuationPrompt:
+            input.continuationPrompt === undefined
+              ? undefined
+              : handoffText(input.continuationPrompt),
         },
         "pending",
       );
