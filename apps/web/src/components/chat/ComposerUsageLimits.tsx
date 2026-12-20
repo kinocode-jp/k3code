@@ -14,7 +14,7 @@ import {
   limitsNotice,
 } from "@t3tools/shared/usageLimitsCopy";
 import { msg, T, useGT, useMessages, plural, part } from "gt-react";
-import { GaugeIcon } from "lucide-react";
+import { ChartColumnIcon, GaugeIcon } from "lucide-react";
 
 import { useNowMinute } from "../../hooks/useNowMinute";
 import type { MessageResolver } from "../../i18n/messages";
@@ -93,8 +93,8 @@ export function ComposerUsagePill({
         });
   if (summary === null) {
     return onOpenUsage ? (
-      <Button variant="outline" size="xs" className="ms-auto" onClick={onOpen ?? onOpenUsage}>
-        <GaugeIcon className="size-3.5" />
+      <Button variant="chip" size="chip" className="ms-auto" onClick={onOpen ?? onOpenUsage}>
+        <ChartColumnIcon className="size-3" />
         <T>Usage</T>
       </Button>
     ) : null;
@@ -119,26 +119,23 @@ export function ComposerUsagePill({
   const description = reset ? [label, reset].join(" · ") : label;
   return (
     <Button
-      variant="outline"
-      size="xs"
+      variant={
+        summary.tone === "critical"
+          ? "chip-danger"
+          : summary.tone === "low"
+            ? "chip-warning"
+            : "chip"
+      }
+      size="chip"
       className="ms-auto"
       title={description}
       aria-label={description}
       disabled={!onOpen && !onOpenUsage}
       onClick={onOpen ?? onOpenUsage}
     >
-      <span
-        className={
-          summary.tone === "critical"
-            ? "inline-flex items-center gap-1 text-destructive"
-            : summary.tone === "low"
-              ? "inline-flex items-center gap-1 text-warning"
-              : "inline-flex items-center gap-1 text-muted-foreground"
-        }
-      >
-        <GaugeIcon className="size-3.5" />
-        {reset && <span className="hidden tabular-nums @md/shortcuts:inline">{reset} ·</span>}
-        <span className="tabular-nums">{gt`${{ left }}% left`}</span>
+      <span className="inline-flex items-center gap-1 tabular-nums">
+        <ChartColumnIcon className="size-3" />
+        {left}%
       </span>
     </Button>
   );

@@ -17,6 +17,8 @@ const buttonVariants = cva(
     },
     variants: {
       size: {
+        chip: "h-7 gap-1.5 rounded-full px-2.5 text-[13px]/[17px] sm:text-[13px]/[17px] before:rounded-full [&_svg]:mx-0",
+        "chip-icon": "size-7 rounded-full before:rounded-full [&_svg]:mx-0",
         compact:
           "h-7 gap-1.5 rounded-md px-[calc(--spacing(2)-1px)] text-xs before:rounded-[calc(var(--radius-md)-1px)] [&_svg:not([class*='size-'])]:size-3.5",
         default: "h-9 px-[calc(--spacing(3)-1px)] sm:h-8",
@@ -65,6 +67,11 @@ const buttonVariants = cva(
           "[--control-icon-color:currentColor] border-transparent text-muted-foreground data-pressed:bg-accent [:hover,[data-pressed]]:bg-accent [:hover,[data-pressed]]:text-destructive",
         "ghost-warning":
           "[--control-icon-color:currentColor] border-transparent text-warning-foreground/64 [:hover,[data-pressed]]:bg-warning/24 [:hover,[data-pressed]]:text-warning-foreground",
+        chip: "[--control-icon-color:var(--muted-foreground)] border-border/70 bg-card/95 text-foreground [:hover,[data-pressed]]:bg-accent",
+        "chip-warning":
+          "border-warning/32 bg-warning-surface text-warning-foreground hover:border-warning",
+        "chip-danger":
+          "border-destructive/32 bg-destructive/10 text-destructive hover:border-destructive",
         glass:
           "surface-glass [--control-icon-color:var(--contrast-muted-foreground)] rounded-full border-border/60 text-foreground shadow-sm before:rounded-full [:hover,[data-pressed]]:border-border",
         link: "border-transparent underline-offset-4 [:hover,[data-pressed]]:underline",

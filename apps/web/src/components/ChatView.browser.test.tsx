@@ -469,11 +469,19 @@ it.each(["new", "existing"] as const)(
 
 it("keeps the selected provider quota above the right edge of the composer while typing", async () => {
   const viewport = { width: window.innerWidth, height: window.innerHeight };
-  await page.viewport(1280, 800);
+  await page.viewport(865, 800);
   await using _restoreViewport = {
     [Symbol.asyncDispose]: () => page.viewport(viewport.width, viewport.height),
   };
   using _environment = installFakeEnvironment([], {
+    settings: {
+      quickPrompts: Array.from({ length: 8 }, (_, index) => ({
+        id: String(index),
+        label: "Run tests " + index,
+        prompt: "Check the tests",
+        enabled: true,
+      })),
+    },
     providers: [
       {
         ...CODEX_PROVIDER,
@@ -508,6 +516,22 @@ it("keeps the selected provider quota above the right edge of the composer while
   await expect.element(editor).toBeVisible();
   const quota = page.getByRole("button", { name: /73% left/ });
   await expect.element(quota).toBeVisible();
+  expect(quota.element().textContent?.trim()).toBe("73%");
+  const toggle = page.getByRole("button", { name: "Quick prompts", exact: true });
+  if (toggle.element().getAttribute("aria-expanded") !== "true") await toggle.click();
+  const prompt = page.getByRole("button", { name: "Run tests 0", exact: true });
+  await expect.element(prompt).toBeVisible();
+  const strip = prompt.element().parentElement!;
+  expect(strip.scrollWidth).toBeGreaterThan(strip.clientWidth);
+  expect(getComputedStyle(strip).scrollbarWidth).toBe("none");
+  const pill = quota.element().getBoundingClientRect();
+  for (const item of [toggle, prompt]) {
+    const bounds = item.element().getBoundingClientRect();
+    expect(bounds.height).toBe(pill.height);
+    expect(bounds.top).toBe(pill.top);
+  }
+  strip.scrollLeft = strip.scrollWidth;
+  expect(quota.element().getBoundingClientRect().right).toBe(pill.right);
   const checkPosition = () => {
     const input = editor.element().getBoundingClientRect();
     const pill = quota.element().getBoundingClientRect();

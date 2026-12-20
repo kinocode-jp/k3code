@@ -13,6 +13,21 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { serverEnvironment } from "../../state/server";
 
 import {
+  CircleCheckIcon,
+  CodeXmlIcon,
+  FileDiffIcon,
+  FileTextIcon,
+  FlaskConicalIcon,
+  GitCommitHorizontalIcon,
+  HammerIcon,
+  PlayIcon,
+  RotateCwIcon,
+  SearchIcon,
+  SlidersHorizontalIcon,
+  StarIcon,
+  TerminalIcon,
+  WrenchIcon,
+  type LucideIcon,
   PencilIcon,
   PlusIcon,
   RotateCcwIcon,
@@ -39,6 +54,31 @@ export { QuickPromptEntrySchema };
 export type QuickPromptEntry = typeof QuickPromptEntrySchema.Type;
 
 const StoredQuickPromptsSchema = Schema.NullOr(Schema.Array(QuickPromptEntrySchema));
+
+const promptIcons = new Map<string, LucideIcon>([
+  ["bolt.circle", ZapIcon],
+  ["play", PlayIcon],
+  ["flask", FlaskConicalIcon],
+  ["file.diff", FileDiffIcon],
+  ["wrench.and.screwdriver", WrenchIcon],
+  ["git.commit", GitCommitHorizontalIcon],
+  ["terminal", TerminalIcon],
+  ["doc.text", FileTextIcon],
+  ["magnifyingglass", SearchIcon],
+  ["hammer", HammerIcon],
+  ["checkmark.circle", CircleCheckIcon],
+  ["star", StarIcon],
+  ["arrow.clockwise", RotateCwIcon],
+  ["chevron.left.forwardslash.chevron.right", CodeXmlIcon],
+]);
+
+const defaultIcons = new Map([
+  ["continue", "play"],
+  ["tests", "flask"],
+  ["diff", "file.diff"],
+  ["fix", "wrench.and.screwdriver"],
+  ["commit", "git.commit"],
+]);
 
 interface BuiltinQuickPromptPreset {
   readonly id: string;
@@ -442,10 +482,10 @@ export function QuickPromptChips({ onSend }: { readonly onSend: (text: string) =
   const visiblePrompts = items.filter((item) => item.enabled && item.prompt.trim().length > 0);
   if (!enabled || visiblePrompts.length === 0) return null;
   return (
-    <div className="flex w-fit min-w-0 max-w-full items-center gap-2">
+    <div className="flex min-w-0 flex-1 items-center gap-1.5">
       <Button
-        variant="outline"
-        size="icon-sm-pill"
+        variant="chip"
+        size="chip-icon"
         title={gt`Quick prompts`}
         aria-label={gt`Quick prompts`}
         aria-expanded={!collapsed}
@@ -459,7 +499,7 @@ export function QuickPromptChips({ onSend }: { readonly onSend: (text: string) =
           else setCollapsed(!collapsed);
         }}
       >
-        <ZapIcon />
+        <ZapIcon className="size-4" />
       </Button>
       {options ? (
         <div className="flex items-center gap-3">
@@ -487,26 +527,39 @@ export function QuickPromptChips({ onSend }: { readonly onSend: (text: string) =
         </div>
       ) : (
         !collapsed && (
-          <div className="flex min-w-0 gap-2 overflow-x-auto">
-            {visiblePrompts.map((item) => (
-              <Button
-                key={item.id}
-                variant="outline"
-                size="sm"
-                title={item.prompt}
-                data-setting-menu="hold"
-                aria-haspopup="dialog"
-                onKeyDown={openContextMenuFromKeyboard}
-                onContextMenu={(event) => {
-                  event.preventDefault();
-                  event.stopPropagation();
-                  setDraft({ ...item, original: item });
-                }}
-                onClick={() => onSend(item.prompt)}
-              >
-                <span className="max-w-52 truncate">{item.label}</span>
-              </Button>
-            ))}
+          <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto overflow-y-hidden pe-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            {visiblePrompts.map((item) => {
+              const Icon = promptIcons.get(item.icon ?? defaultIcons.get(item.id) ?? "") ?? ZapIcon;
+              return (
+                <Button
+                  key={item.id}
+                  variant="chip"
+                  size="chip"
+                  title={item.prompt}
+                  data-setting-menu="hold"
+                  aria-haspopup="dialog"
+                  onKeyDown={openContextMenuFromKeyboard}
+                  onContextMenu={(event) => {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    setDraft({ ...item, original: item });
+                  }}
+                  onClick={() => onSend(item.prompt)}
+                >
+                  <Icon className="size-3" />
+                  <span className="max-w-52 truncate">{item.label}</span>
+                </Button>
+              );
+            })}
+            <Button
+              variant="chip"
+              size="chip-icon"
+              aria-label={gt`Open settings`}
+              title={gt`Open settings`}
+              onClick={() => void navigate({ to: "/settings/quick-prompts" })}
+            >
+              <SlidersHorizontalIcon className="size-3" />
+            </Button>
           </div>
         )
       )}

@@ -4718,7 +4718,7 @@ export default function ChatView(props: ChatViewProps) {
                     <ChildThreadApprovals threadRef={activeThreadRef} />
                     {composerMounted && (canOperateThread || activeBot !== null) ? (
                       <div
-                        className="@container/shortcuts flex min-w-0 items-center gap-2 pb-1 empty:hidden"
+                        className="mb-px flex min-h-12 min-w-0 items-center gap-1.5 empty:hidden"
                         inert={queuedRunEdit.isSaving}
                       >
                         {activeBot !== null ? (

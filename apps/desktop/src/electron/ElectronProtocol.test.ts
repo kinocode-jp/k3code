@@ -78,6 +78,10 @@ describe("ElectronProtocol", () => {
       const page = yield* request("/settings/connections");
       assert.equal(yield* Effect.promise(() => page.text()), "<html>app</html>");
       assert.include(page.headers.get("content-security-policy") ?? "", "default-src 'self'");
+      assert.include(
+        page.headers.get("content-security-policy") ?? "",
+        "media-src 'self' k3code: blob: data: http: https:",
+      );
       const dottedRoute = yield* request("/environment/thread.with.dots", {
         headers: { accept: "text/html" },
       });
