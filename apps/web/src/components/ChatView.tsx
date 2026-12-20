@@ -372,7 +372,7 @@ import { NativeChildWorkDialog } from "./chat/NativeChildWorkDialog";
 import { ProviderSubagentBar } from "./chat/ProviderSubagentBar";
 import { getTriggerDisplayModelName } from "./chat/providerIconUtils";
 import { resolveScrollToEndClearance } from "./composerFooterLayout";
-import { BotWorkspace } from "./bots/BotScreen";
+import { BotWorkspace, ComposerBotBadge } from "./bots/BotScreen";
 import { ChatHeader } from "./chat/ChatHeader";
 import { useSideChat } from "./chat/useSideChat";
 import { sideThreadComposer, sideThreadKindOf } from "@t3tools/client-runtime/side-thread";
@@ -4558,21 +4558,30 @@ export default function ChatView(props: ChatViewProps) {
                     }
                   >
                     <ChildThreadApprovals threadRef={activeThreadRef} />
-                    {composerMounted && canOperateThread ? (
+                    {composerMounted && (canOperateThread || activeBot !== null) ? (
                       <div
                         className="flex min-w-0 items-center gap-2 pb-1 empty:hidden"
                         inert={queuedRunEdit.isSaving}
                       >
-                        <QuickPromptChips
-                          onInsert={(text) => {
-                            if (
-                              composerRef.current?.insertTextAtEnd(text, {
-                                ensureLeadingBoundary: true,
-                              })
-                            )
-                              scheduleComposerFocusStable();
-                          }}
-                        />
+                        {activeBot !== null ? (
+                          <ComposerBotBadge
+                            bot={activeBot}
+                            environmentId={activeThread.environmentId}
+                            canEdit={canOperateThread}
+                          />
+                        ) : null}
+                        {canOperateThread ? (
+                          <QuickPromptChips
+                            onInsert={(text) => {
+                              if (
+                                composerRef.current?.insertTextAtEnd(text, {
+                                  ensureLeadingBoundary: true,
+                                })
+                              )
+                                scheduleComposerFocusStable();
+                            }}
+                          />
+                        ) : null}
                         {floatingUsage ? null : usagePill}
                       </div>
                     ) : null}
