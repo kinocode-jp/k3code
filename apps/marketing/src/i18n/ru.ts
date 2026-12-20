@@ -233,6 +233,7 @@ export const ru: Messages = {
     intelNote: "Mac на Intel? {link}.",
     intelLink: "Скачать сборку x64",
     armNote: "На ARM? Скачайте arm64 {deb} или {appimage}.",
+    linuxNote: "Запускайте AppImage без распаковки для обновления из приложения.",
     sourceTitle: "Сборка из исходного кода",
     sourceNote: "Вы также можете изучить исходники и собрать K3 Code напрямую с GitHub:",
     migrationHint:

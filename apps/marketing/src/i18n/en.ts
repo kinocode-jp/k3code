@@ -245,6 +245,7 @@ export const en = {
     intelNote: "On an Intel Mac? {link}.",
     intelLink: "Download the x64 build",
     armNote: "On ARM? Download the arm64 {deb} or {appimage}.",
+    linuxNote: "On Linux, run the AppImage directly to use in-app updates.",
     sourceTitle: "Build from source",
     sourceNote: "You can also inspect the source and build K3 Code directly from GitHub:",
     migrationHint:

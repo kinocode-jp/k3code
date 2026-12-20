@@ -36,6 +36,42 @@ export interface HomeSectionsCopy {
 }
 
 const SECTIONS: Record<Locale, HomeSectionsCopy> = {
+  sv: {
+    navApps: "Appar",
+    navGuides: "Guider",
+    navCompare: "Jämför med T3 Code",
+    navTemplates: "Botmallar",
+    navPrivacy: "Integritet",
+    demoTitle: "Se K3 Code på 24 sekunder",
+    demoVideoName: "Se K3 Code på 24 sekunder",
+    demoDesc: "Filmen visas i bredbild på datorn och i stående format på mobilen.",
+    demoDesktop: "Dator (16:9)",
+    demoMobile: "Mobil (9:16)",
+    useCasesTitle: "För utveckling och vardagsarbete",
+    useCasesDesc: "Välj mellan kodning, skrivande och studier.",
+    tabDev: "Utveckling",
+    tabWork: "Arbete och skrivande",
+    tabDaily: "Vardag och studier",
+    devTitle: "Använd åtta paneler och anslut med K3 Connect",
+    devDesc:
+      "Kör Claude Code, Codex och Cursor i separata Git-arbetsträd och granska dina ändringar.",
+    devPointBots: "Botar för kodgranskning, tester och dagliga rapporter",
+    devPointFeatures: "Åtta paneler, K3 Connect, extern MCP och kostnadsgränser",
+    devCtaDownload: "Ladda ned gratis",
+    devCtaCompare: "Jämför med T3 Code",
+    workTitle: "Automatisera mötesanteckningar och utkast",
+    workDesc: "Samla beslut och uppgifter från mötesanteckningar och anpassa texter med MEMORY.md.",
+    workPointBots: "Botar för mötesuppföljning och skrivande",
+    workPointFeatures: "Botar med minne och en mobilapp",
+    workCtaTemplates: "Visa botmallar",
+    dailyTitle: "Morgonnyheter, anteckningar och korta studiepass",
+    dailyDesc:
+      "Schemalägg nyhetssammanfattningar, skapa uppgiftslistor och repetera med frågesport.",
+    dailyPointBots: "Botar för nyheter, anteckningar och studier",
+    dailyPointFeatures: "Schemalagda uppgifter och färdiga mallar",
+    dailyCtaTemplates: "Utforska vardagsmallar",
+    downloadLabel: "Ladda ned",
+  },
   ja: {
     navApps: "アプリ紹介",
     navGuides: "ガイド",

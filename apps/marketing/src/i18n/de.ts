@@ -236,6 +236,7 @@ export const de: Messages = {
     intelNote: "Intel-Mac? {link}.",
     intelLink: "x64-Build herunterladen",
     armNote: "Auf ARM? Lade das arm64-{deb} oder {appimage} herunter.",
+    linuxNote: "Starte die AppImage-Datei direkt, um Updates in der App zu erhalten.",
     sourceTitle: "Aus dem Quellcode bauen",
     sourceNote: "Du kannst den Quellcode auch direkt auf GitHub prüfen und selbst bauen:",
     migrationHint:

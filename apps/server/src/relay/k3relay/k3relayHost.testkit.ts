@@ -113,10 +113,10 @@ import * as RelayNotifier from "./RelayNotifier.ts";
  * server concluded about the caller, and `k3relay.subscribe` streams the connector's real state.
  */
 
-class HostTestApi extends HttpApi.make("environment")
-  .add(EnvironmentHttpApi.groups.mcpOAuth)
+class HostBaseApi extends HttpApi.make("environment")
   .add(EnvironmentHttpApi.groups.auth)
   .add(EnvironmentHttpApi.groups.metadata) {}
+class HostTestApi extends HostBaseApi.add(EnvironmentHttpApi.groups.mcpOAuth) {}
 
 export const RelayProbeWhoAmI = Schema.Struct({ subject: Schema.String, transport: Schema.String });
 
@@ -357,6 +357,7 @@ export interface K3RelayTestHostOptions {
   /** `relay.mcp`。既定はオフ。 */
   readonly mcp?: boolean;
   /** 追加のテスト用 HTTP ルート。 */
+  readonly replaceOAuthRoutes?: boolean;
   readonly extraRoutes?: Layer.Layer<never, never, HttpRouter.HttpRouter>;
   readonly remoteTransportPolicy?: ServerSettingsValue["remoteTransportPolicy"];
   /** リレーから届いた Webhook の配達。既定は、どれも `not_found` で返す。 */
@@ -407,7 +408,10 @@ export const layerK3RelayTestHost = (options: K3RelayTestHostOptions) => {
     Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, FetchHttpClient.layer)),
   );
   const routes = Layer.mergeAll(
-    HttpApiBuilder.layer(HostTestApi).pipe(
+    (options.replaceOAuthRoutes
+      ? HttpApiBuilder.layer(HostBaseApi)
+      : HttpApiBuilder.layer(HostTestApi)
+    ).pipe(
       Layer.provide(
         McpOAuthHttp.layer.pipe(
           Layer.provide(McpOAuth.layer),

@@ -121,8 +121,9 @@ enum T3ReplyInbox {
       NSLog("通知返信を読み取れないため、再試行します")
       return nil
     }
-    for item in waitingForRead.withLock({ $0 }) {
-      if !queue.contains(where: { $0["replyId"] == item["replyId"] }) { queue.append(item) }
+    for item in waitingForRead.withLock({ $0 })
+    where !queue.contains(where: { $0["replyId"] == item["replyId"] }) {
+      queue.append(item)
     }
     return queue
   }

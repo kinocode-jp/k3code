@@ -246,6 +246,8 @@ export const fr: Messages = {
     intelNote: "Sur un Mac Intel ? {link}.",
     intelLink: "Télécharger la version x64",
     armNote: "Sur ARM ? Téléchargez le {deb} ou l'{appimage} arm64.",
+    linuxNote:
+      "Lancez directement le fichier AppImage pour recevoir les mises à jour dans l’application.",
     sourceTitle: "Compiler depuis les sources",
     sourceNote: "Vous pouvez aussi consulter le code et compiler K3 Code depuis GitHub :",
     migrationHint:

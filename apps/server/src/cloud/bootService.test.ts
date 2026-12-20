@@ -699,9 +699,9 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
           (command) => command.startsWith("systemctl ") && !command.includes("show-environment"),
         ),
       ).toEqual([
-        "systemctl --user stop t3code.service",
-        "systemctl --user reset-failed t3code.service",
-        "systemctl --user restart t3code.service",
+        "systemctl --user stop k3code.service",
+        "systemctl --user reset-failed k3code.service",
+        "systemctl --user restart k3code.service",
       ]);
     }),
   );
@@ -1360,7 +1360,7 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
     Effect.gen(function* () {
       const { service, control } = yield* makeHarness("darwin");
       yield* service.install();
-      control.failCommand = "launchctl bootout --wait gui/501/com.t3tools.t3code.service";
+      control.failCommand = "launchctl bootout --wait gui/501/jp.kinocode.k3code.service";
 
       yield* service.install();
       expect((yield* service.status).current).toBe(true);

@@ -110,7 +110,7 @@ describe("RelayMcpIngress", () => {
             ),
           ),
         );
-        const layer = layerHost({ relayUrl: relay.url, extraRoutes });
+        const layer = layerHost({ relayUrl: relay.url, replaceOAuthRoutes: true, extraRoutes });
         yield* Effect.gen(function* () {
           const settings = yield* ServerSettings.ServerSettingsService;
           const waitOpen = yield* Effect.forkChild(

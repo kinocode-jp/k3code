@@ -26,6 +26,7 @@ const OG_LOCALE_MAP: Record<Locale, string> = {
   de: "de_DE",
   pl: "pl_PL",
   ru: "ru_RU",
+  sv: "sv_SE",
 };
 
 export const ogLocaleFor = (locale: Locale): string => OG_LOCALE_MAP[locale];

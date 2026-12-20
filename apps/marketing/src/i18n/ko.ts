@@ -244,6 +244,7 @@ export const ko: Messages = {
     intelNote: "Intel Mac을 사용 중이신가요? {link}.",
     intelLink: "x64 빌드 다운로드",
     armNote: "ARM 환경인가요? arm64 {deb} 또는 {appimage}를 다운로드하세요.",
+    linuxNote: "앱 내 업데이트를 사용하려면 AppImage를 압축 해제하지 않고 실행하세요.",
     sourceTitle: "소스에서 빌드",
     sourceNote: "GitHub에서 소스를 직접 확인하고 빌드할 수도 있습니다:",
     migrationHint:

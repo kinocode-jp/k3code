@@ -241,6 +241,7 @@ export const ja: Messages = {
     intelNote: "Intel Mac をお使いですか？ {link}。",
     intelLink: "x64 版をダウンロード",
     armNote: "ARM 環境をお使いですか？ arm64 版の {deb} または {appimage} をダウンロード。",
+    linuxNote: "Linuxでは、アプリ内更新を利用するにはAppImageを展開せずに実行してください。",
     sourceTitle: "ソースからビルド",
     sourceNote: "GitHub からソースコードを取得し、ご自身でビルドして起動することもできます：",
     migrationHint:

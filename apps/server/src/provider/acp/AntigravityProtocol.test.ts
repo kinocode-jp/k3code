@@ -543,10 +543,14 @@ describe("Antigravity permissions and questions", () => {
     });
     expect(
       form?.respond(
-        { q1: "2\nroll out slowly", q2: "1, 3\nskip slow fuzzers", q10: "1" },
         {
-          q1: { answer: "2", note: "roll out slowly" },
-          q2: { answer: ["1", "3"], note: "skip slow fuzzers" },
+          q1: "production\nroll out slowly",
+          q2: "Type checking, Fuzzing\nskip slow fuzzers",
+          q10: "Yes",
+        },
+        {
+          q1: { answer: "production", note: "roll out slowly" },
+          q2: { answer: ["Type checking", "Fuzzing"], note: "skip slow fuzzers" },
         },
       ),
     ).toEqual({

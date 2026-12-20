@@ -242,6 +242,8 @@ export const pl: Messages = {
     intelNote: "Masz Maca z procesorem Intel? {link}.",
     intelLink: "Pobierz wersję x64",
     armNote: "Masz ARM? Pobierz arm64 {deb} lub {appimage}.",
+    linuxNote:
+      "Uruchom plik AppImage bez rozpakowywania, aby korzystać z aktualizacji w aplikacji.",
     sourceTitle: "Zbuduj ze źródeł",
     sourceNote: "Możesz też przejrzeć kod i zbudować K3 Code bezpośrednio z GitHuba:",
     migrationHint:

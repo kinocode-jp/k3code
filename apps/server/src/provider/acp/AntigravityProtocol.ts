@@ -361,10 +361,16 @@ export const extractAntigravityElicitationForm: NonNullable<
     );
     return {
       questions,
-      respond: (answers) => {
+      respond: (answers, answerNotes) => {
         const content: Record<string, EffectAcpSchema.ElicitationContentValue> = {};
         for (const question of questions) {
-          const answer = Object.hasOwn(answers, question.id) ? answers[question.id] : undefined;
+          const noted =
+            answerNotes && Object.hasOwn(answerNotes, question.id)
+              ? answerNotes[question.id]
+              : undefined;
+          const answer =
+            noted?.answer ??
+            (Object.hasOwn(answers, question.id) ? answers[question.id] : undefined);
           const labelToConst = labelToConstByQuestion.get(question.id);
           const otherId = `${question.id}_other`;
           if (answer === undefined || labelToConst === undefined) {
@@ -414,6 +420,9 @@ export const extractAntigravityElicitationForm: NonNullable<
             }
           } else if (required.has(question.id)) {
             return { action: "cancel" };
+          }
+          if (noted?.note) {
+            content[otherId] = [content[otherId], noted.note].filter(Boolean).join("\n");
           }
           if (required.has(otherId) && !Object.hasOwn(content, otherId)) {
             return { action: "cancel" };

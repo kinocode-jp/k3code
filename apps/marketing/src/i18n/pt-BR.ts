@@ -241,6 +241,7 @@ export const ptBR: Messages = {
     intelNote: "Usando um Mac Intel? {link}.",
     intelLink: "Baixe a versão x64",
     armNote: "Em ARM? Baixe o {deb} ou {appimage} arm64.",
+    linuxNote: "Execute o AppImage diretamente para atualizar pelo aplicativo.",
     sourceTitle: "Compilar do código-fonte",
     sourceNote: "Você também pode inspecionar e compilar o K3 Code direto do GitHub:",
     migrationHint:

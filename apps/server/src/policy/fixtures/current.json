@@ -8,6 +8,7 @@
     "autoResumeLimitedThreads": { "value": false, "locked": true },
     "autoUpdateProviders": { "value": false, "locked": true },
     "automaticGitFetchInterval": { "value": 30000, "locked": true },
+    "auxiliaryModelSelection": { "value": null, "locked": true },
     "backgroundActivity": {
       "value": { "schemaVersion": 1, "profile": "balanced", "overrides": {} },
       "locked": true
@@ -42,14 +43,26 @@
     "disabledAgentMcpServers": { "value": [], "locked": true },
     "disabledSkills": { "value": [], "locked": true },
     "dismissedMcpSignIns": { "value": [], "locked": true },
+    "e2eeMode": { "value": "off", "locked": true },
     "easDeviceHosts": { "value": [], "locked": true },
     "enableAgentBrowserAccess": { "value": false, "locked": true },
     "enableAgentDeviceAccess": { "value": false, "locked": true },
+    "enableComputerUse": { "value": false, "locked": true },
     "enableDeviceSupport": { "value": false, "locked": true },
     "enablePreviewTunnel": { "value": false, "locked": true },
     "enableProviderUpdateChecks": { "value": true, "locked": true },
     "environmentIcon": { "value": null, "locked": true },
     "environmentName": { "value": "", "locked": true },
+    "externalCodeMcp": {
+      "value": {
+        "profile": "off",
+        "pauseWrites": false,
+        "allowedProjectIds": [],
+        "mcpHubEnabled": false,
+        "allowedMcpServers": []
+      },
+      "locked": true
+    },
     "fallbackModelSelection": { "value": null, "locked": true },
     "fastWorktreeCheckout": { "value": false, "locked": true },
     "favorites": { "value": null, "locked": true },
@@ -62,28 +75,55 @@
     "keepAwakeWhileAgentsWork": { "value": true, "locked": true },
     "mcpGatewayEnabled": { "value": false, "locked": true },
     "mcpServers": { "value": {}, "locked": true },
+    "mobileSettingsOverride": { "value": false, "locked": true },
     "newWorktreesStartFromOrigin": { "value": true, "locked": true },
     "offeredSourceControlProviders": { "value": {}, "locked": true },
     "previousWorktreesDirectories": { "value": [], "locked": true },
     "projectSettingsFolded": { "value": false, "locked": true },
+    "promptSuggestionCount": { "value": 1, "locked": true },
+    "promptSuggestionMode": { "value": "inline", "locked": true },
     "promptSuggestionsEnabled": { "value": true, "locked": true },
     "providerDisplayNamesMigrated": { "value": false, "locked": true },
+    "providerFallbackChain": { "value": [], "locked": true },
+    "providerFallbackErrorClasses": {
+      "value": ["usage_limit", "provider_error", "transport_error", "unknown"],
+      "locked": true
+    },
+    "providerFallbackMaxAttempts": { "value": 2, "locked": true },
+    "providerFallbackOnError": { "value": false, "locked": true },
     "providerHealthRefreshInterval": { "value": 300000, "locked": true },
     "providerInstances": { "value": {}, "locked": true },
     "providerModelPreferences": { "value": null, "locked": true },
     "pullRequestMergeMethod": { "value": "squash", "locked": true },
+    "quickPrompts": { "value": null, "locked": true },
+    "relay": {
+      "value": {
+        "enabled": false,
+        "url": "wss://relay.k3.kinocode.jp",
+        "maxSessions": 8,
+        "maxSessionBufferBytes": 16777216,
+        "notifications": true,
+        "webhooks": false,
+        "mcp": false
+      },
+      "locked": true
+    },
+    "remoteTransportPolicy": { "value": "any", "locked": true },
     "removeAgentCreditsOnMerge": { "value": false, "locked": true },
     "requireConnectDeviceApproval": { "value": true, "locked": true },
     "responseStreamingMode": { "value": "paragraph", "locked": true },
     "reviewGuideInstructions": { "value": "", "locked": true },
     "reviewGuideModelSelection": { "value": null, "locked": true },
+    "reviewGuideVerify": { "value": true, "locked": true },
     "reviewGuidesEnabled": { "value": false, "locked": true },
     "secretProviders": { "value": {}, "locked": true },
     "sidebarAutoSettleAfterDays": { "value": 7, "locked": true },
     "sidebarAutoSettleKeepPullRequests": { "value": false, "locked": true },
+    "sidebarAutoSettleOnClose": { "value": true, "locked": true },
     "sidebarAutoSettleOnMerge": { "value": true, "locked": true },
     "simlockDeviceHosts": { "value": [], "locked": true },
     "simlockDeviceHostsEnabled": { "value": false, "locked": true },
+    "skydiveShortcut": { "value": "Control+Space", "locked": true },
     "snoozeLimitedThreads": { "value": false, "locked": true },
     "snoozePresets": {
       "value": [
@@ -110,6 +150,10 @@
     "speechModelUnloadTimeout": { "value": "min_15", "locked": true },
     "speechPostProcessingModelSelection": { "value": null, "locked": true },
     "speechProjectCustomWords": { "value": [], "locked": true },
+    "spendLimits": {
+      "value": { "perSessionUsd": null, "perDayUsd": null, "perMonthUsd": null },
+      "locked": true
+    },
     "storageCleanup": {
       "value": {
         "worktreeKeepWhen": "uncommitted-changes",
@@ -137,10 +181,7 @@
     "usageHistoryRetentionDays": { "value": 92, "locked": true },
     "usageLimitSources": { "value": {}, "locked": true },
     "usageModelAliases": { "value": {}, "locked": true },
-    "usageModelFilter": {
-      "value": { "include": [{ "model": "gpt-6-luna" }] },
-      "locked": true
-    },
+    "usageModelFilter": { "value": { "include": [{ "model": "gpt-6-luna" }] }, "locked": true },
     "usagePriceOverrides": { "value": {}, "locked": true },
     "workflowSkippedRunsKept": { "value": 500, "locked": true },
     "workflowsEnabled": { "value": false, "locked": true },
@@ -167,6 +208,7 @@
         "opencode",
         "antigravity",
         "kiro",
+        "opendesign",
         "pi",
         "muse",
         "acpRegistry"
@@ -184,10 +226,6 @@
         }
       }
     },
-    "updates": {
-      "mode": "auto",
-      "feedUrl": "https://updates.example/t3",
-      "allowNightly": false
-    }
+    "updates": { "mode": "auto", "feedUrl": "https://updates.example/t3", "allowNightly": false }
   }
 }

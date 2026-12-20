@@ -228,6 +228,7 @@ export const zh: Messages = {
     intelNote: "使用 Intel Mac？{link}。",
     intelLink: "下载 x64 版本",
     armNote: "使用 ARM 设备？下载 arm64 {deb} 或 {appimage}。",
+    linuxNote: "请直接运行 AppImage 文件，以便在应用内更新。",
     sourceTitle: "从源码构建",
     sourceNote: "你也可以直接从 GitHub 获取源码并在本地构建运行：",
     migrationHint:

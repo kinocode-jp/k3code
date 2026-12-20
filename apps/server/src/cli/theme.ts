@@ -181,7 +181,7 @@ export class ThemeTargetMissingError extends Schema.TaggedError<ThemeTargetMissi
   { clearCommand: Schema.String },
 ) {
   override get message(): string {
-    return "Provide a theme id or file, or run `k3 theme clear` to remove the theme.";
+    return `Provide a theme id or file, or run \`${this.clearCommand}\` to remove the theme.`;
   }
 }
 
