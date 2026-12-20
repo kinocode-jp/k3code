@@ -17,6 +17,11 @@ import { createModelSelection } from "./model.ts";
 import { resolveProjectScripts } from "./projectScripts.ts";
 import {
   applyServerSettingsPatch,
+  quickPromptHost,
+  queueQuickPrompt,
+  confirmQuickPrompt,
+  pendingQuickPrompt,
+  quickPromptView,
   fallbackTextGenerationModelSelection,
   modelFavoriteChanges,
   modelPreferencesMigrationPatch,
@@ -28,6 +33,7 @@ import {
   resolveSpeechPostProcessingModelSelection,
 } from "./serverSettings.ts";
 
+const encodeServerSettings = Schema.encodeSync(ServerSettings);
 const decodeServerSettings = Schema.decodeUnknownSync(ServerSettings);
 const decodeServerSettingsPatch = Schema.decodeUnknownSync(ServerSettingsPatch);
 
@@ -86,6 +92,66 @@ describe("fallbackTextGenerationModelSelection", () => {
 });
 
 describe("serverSettings helpers", () => {
+  it("端末の並び順によらず同期先を固定し、再接続後も未送信の編集を順に残す", () => {
+    const a = { environmentId: "a", connection: { phase: "connected" }, serverConfig: {} };
+    const b = { ...a, environmentId: "b" };
+    expect(quickPromptHost([b, a])).toBe(a);
+    expect(quickPromptHost([a, b], "b")).toBe(b);
+    const first = {
+      base: null,
+      next: [{ id: "x", label: "Review", prompt: "Check", enabled: true }],
+    };
+    const second = { base: first.next, next: [] };
+    const sync = queueQuickPrompt(queueQuickPrompt({}, "b", first), "b", second);
+    expect(
+      pendingQuickPrompt([a, { ...b, connection: { phase: "disconnected" } }], sync, null),
+    ).toBeNull();
+    expect(quickPromptView(sync, "b", null, null)).toEqual([]);
+    expect(pendingQuickPrompt([a, b], sync, null)?.edit).toEqual(first);
+    const ack = confirmQuickPrompt(sync, "b", first);
+    expect(confirmQuickPrompt(ack, "b", first)).toBe(ack);
+    expect(pendingQuickPrompt([b, a], ack, null)?.edit).toEqual(second);
+    expect(pendingQuickPrompt([b, a], confirmQuickPrompt(ack, "b", second), null)).toBeNull();
+  });
+  it("imports quick prompts once per id and replaces the list on edit, deletion and reset", () => {
+    const phone = { id: "phone", label: "Phone", prompt: "Review", enabled: false, icon: "star" };
+    const pc = { id: "pc", label: "PC", prompt: "Test", enabled: true };
+    const first = applyServerSettingsPatch(
+      DEFAULT_SERVER_SETTINGS,
+      decodeServerSettingsPatch({ editQuickPrompts: { base: null, next: [phone] } }),
+    );
+    const patch = decodeServerSettingsPatch({
+      editQuickPrompts: { base: null, next: [pc, { ...phone, label: "Older" }] },
+    });
+    const both = applyServerSettingsPatch(applyServerSettingsPatch(first, patch), patch);
+    expect(decodeServerSettings(encodeServerSettings(both)).quickPrompts).toEqual([
+      phone,
+      pc,
+      expect.objectContaining({ label: "Older" }),
+    ]);
+    const concurrent = applyServerSettingsPatch(both, {
+      editQuickPrompts: { base: [phone], next: [{ ...phone, prompt: "Updated" }] },
+    });
+    expect(concurrent.quickPrompts).toEqual([
+      { ...phone, prompt: "Updated" },
+      pc,
+      expect.objectContaining({ label: "Older" }),
+    ]);
+    const conflict = applyServerSettingsPatch(concurrent, {
+      editQuickPrompts: { base: [phone], next: [{ ...phone, prompt: "Offline" }] },
+    });
+    expect(conflict.quickPrompts?.map((item) => item.prompt)).toEqual([
+      "Updated",
+      "Test",
+      "Review",
+      "Offline",
+    ]);
+    const edited = applyServerSettingsPatch(both, { quickPrompts: [pc] });
+    expect(edited.quickPrompts).toEqual([pc]);
+    expect(applyServerSettingsPatch(edited, { quickPrompts: [] }).quickPrompts).toEqual([]);
+    expect(applyServerSettingsPatch(edited, { quickPrompts: null }).quickPrompts).toBeNull();
+  });
+
   it("translates a shipped client's idle compaction switch into a mode", () => {
     const off = applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, { idleCompaction: "off" });
     expect([off.idleCompaction, off.compactIdleThreads]).toEqual(["off", false]);

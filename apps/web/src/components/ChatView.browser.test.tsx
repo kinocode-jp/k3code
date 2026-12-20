@@ -121,8 +121,21 @@ vi.mock(import("~/lib/imageCompression"), async (original) => {
   };
 });
 
-it("quick prompt context editing keeps the composer untouched until insertion", async () => {
-  using _environment = installFakeEnvironment([]);
+it("shared quick prompt editing leaves the draft untouched and selection sends once", async () => {
+  using _environment = installFakeEnvironment([], {
+    settings: {
+      quickPrompts: [
+        {
+          id: "phone",
+          label: "Mobile check",
+          prompt: "Check from phone",
+          icon: "star",
+          enabled: true,
+        },
+        { id: "diff", label: "Summarize diff", prompt: "Check diff", enabled: true },
+      ],
+    },
+  });
   __setClientSettingsForTests({
     ...DEFAULT_CLIENT_SETTINGS,
     onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
@@ -141,7 +154,7 @@ it("quick prompt context editing keeps the composer untouched until insertion", 
   });
   await expect.element(page.getByTestId("composer-editor")).toBeVisible();
   await page.getByRole("button", { name: "Quick prompts", exact: true }).click();
-  const chip = page.getByRole("button", { name: "Run tests", exact: true });
+  const chip = page.getByRole("button", { name: "Mobile check", exact: true });
   const dialog = page.getByRole("dialog");
   await expect.element(chip).toBeVisible();
   const target = chip.element();
@@ -171,8 +184,23 @@ it("quick prompt context editing keeps the composer untouched until insertion", 
   const edited = page.getByRole("button", { name: "Review changes", exact: true });
   await expect.element(edited).toBeVisible();
   await expect.element(page.getByTestId("composer-editor")).not.toHaveTextContent("Check the diff");
+  using launch = holdRpc(
+    ORCHESTRATION_V2_WS_METHODS.launchThread,
+    Effect.fail(new LaunchRefused()),
+  );
+  const editor = page.getByTestId("composer-editor");
+  await editor.click();
+  await userEvent.keyboard("private draft");
+  await expect.element(edited).not.toBeInTheDocument();
+  await expect.element(editor).toHaveTextContent("private draft");
+  expect(launch.calls).toHaveLength(0);
+  await userEvent.keyboard("{Control>}a{/Control}{Backspace}");
+  await expect.element(edited).toBeVisible();
   await edited.click();
-  await expect.element(page.getByTestId("composer-editor")).toHaveTextContent("Check the diff");
+  await vi.waitFor(() => expect(launch.calls).toHaveLength(1));
+  expect(JSON.stringify(launch.calls[0])).toContain("Check the diff");
+  expect(JSON.stringify(launch.calls[0])).not.toContain("private draft");
+  launch.release();
 });
 
 it("a new draft does not load its reserved thread before the server lists it", async () => {
@@ -437,6 +465,36 @@ it.each(["new", "existing"] as const)(
     launch.release();
   },
 );
+
+it("keeps usage accessible at the top right when the desktop chat has no quota data", async () => {
+  const thread = threadWithHistory("usage-desktop", 1);
+  using _environment = installFakeEnvironment([thread]);
+  await page.viewport(1280, 800);
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
+  );
+  await router.load();
+  const { default: appCss } = await import("~/index.css?inline");
+  await using _app = await render(
+    <>
+      <style>{appCss}</style>
+      <AppRoot router={router} />
+    </>,
+    { router: false },
+  );
+  await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
+  const lane = document.querySelector(".chat-banner-lane")!;
+  const usage = page.elementLocator(lane).getByRole("button", { name: "Usage", exact: true });
+  await expect.element(usage).toBeVisible();
+  const bounds = usage.element().getBoundingClientRect();
+  expect(lane.getBoundingClientRect().right - bounds.right).toBeLessThan(20);
+  await usage.click();
+  await vi.waitFor(() => expect(router.state.location.pathname).toBe("/usage"));
+});
 
 it("a file picked after the phone composer collapses still attaches", async () => {
   const thread = threadWithHistory("thread-40993", 1);

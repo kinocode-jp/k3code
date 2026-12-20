@@ -6,8 +6,11 @@ import * as Stream from "effect/Stream";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
-import { runEnd } from "./adapter.ts";
+import { ProviderInstanceId, ProviderSessionId, ThreadId } from "@t3tools/contracts";
+import { ProviderAdapterV2RuntimePolicy } from "@t3tools/provider-core/server/ProviderAdapter";
+import { makeAdapter, runEnd } from "./adapter.ts";
 import {
+  desktopDaemonUrl,
   DEFAULT_MODEL_SLUG,
   makeCli,
   diagnostic,
@@ -22,6 +25,48 @@ import {
   resolveOpenDesignLaunch,
 } from "./install.ts";
 import { OpenDesignDriver, openDesignModels, openDesignSubProviders } from "./server.ts";
+
+it.effect("切り替え先の仮スレッドに会話を割り当て、次回は同じ会話を使う", () =>
+  Effect.gen(function* () {
+    const instanceId = ProviderInstanceId.make("opendesign");
+    const threadId = ThreadId.make("handoff");
+    const providerSessionId = ProviderSessionId.make("od-session");
+    const runtimePolicy = ProviderAdapterV2RuntimePolicy.make({
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      cwd: null,
+    });
+    const input = {
+      threadId,
+      providerSessionId,
+      runtimePolicy,
+      modelSelection: { instanceId, model: "amr:example" },
+    };
+    let created = 0;
+    const cli = yield* makeCli(OpenDesignDriver.defaultConfig(), {});
+    const adapter = makeAdapter(instanceId, {
+      ...cli,
+      probe: Effect.undefined,
+      create: Effect.sync(() => "project:chat-" + ++created),
+    });
+    const session = yield* adapter.openSession(input);
+    const first = yield* session.ensureThread(input);
+    const pending = { ...first, nativeThreadRef: null };
+    const adopted = yield* session.ensureThread({ ...input, existingProviderThread: pending });
+    expect(adopted.id).toBe(pending.id);
+    expect(adopted.nativeThreadRef?.nativeId).toBe("project:chat-2");
+    const resumed = yield* session.ensureThread({ ...input, existingProviderThread: adopted });
+    expect(resumed.nativeThreadRef).toEqual(adopted.nativeThreadRef);
+    expect(created).toBe(2);
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it("デスクトップの待受が一つのときだけローカル接続先に使う", () => {
+  expect(desktopDaemonUrl("52787\r\n")).toBe("http://127.0.0.1:52787");
+  for (const output of ["", "0", "65536", "52787\n52788", "http://example.org"]) {
+    expect(desktopDaemonUrl(output)).toBeUndefined();
+  }
+});
 
 it("連続タスクの途中の成功を確定せず、中止先を次の実行に切り替える", () => {
   const first = runEnd("r1", {

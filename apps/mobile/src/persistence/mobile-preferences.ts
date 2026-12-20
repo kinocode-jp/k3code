@@ -28,7 +28,12 @@ import {
   PullRequestMergeMethod,
   type SidebarProjectGroupingMode,
 } from "@t3tools/contracts";
-import { SidebarBotsLayout, ToolCallVisibility } from "@t3tools/contracts/settings";
+import {
+  QuickPromptEntrySchema,
+  QuickPromptSync,
+  SidebarBotsLayout,
+  ToolCallVisibility,
+} from "@t3tools/contracts/settings";
 import type { AndroidNavigationStyle } from "../lib/androidNavigationStyle";
 import type { MobileFontId, MobileMonoFontId } from "../lib/fontFamilies";
 import type { ComposerEnterBehavior } from "../lib/composerEnterBehavior";
@@ -156,13 +161,8 @@ const ThreadProject = Schema.Struct({
 });
 const isThreadProject = Schema.is(ThreadProject);
 
-export const QuickPromptPreference = Schema.Struct({
-  id: Schema.NonEmptyString,
-  label: Schema.NonEmptyString,
-  prompt: Schema.NonEmptyString,
-  icon: Schema.optionalKey(Schema.String),
-  enabled: Schema.Boolean,
-});
+const isQuickPromptSync = Schema.is(QuickPromptSync);
+export const QuickPromptPreference = QuickPromptEntrySchema;
 export type QuickPromptPreference = typeof QuickPromptPreference.Type;
 const isQuickPromptPreference = Schema.is(QuickPromptPreference);
 
@@ -271,6 +271,7 @@ export interface Preferences {
   readonly workspaceSelections?: WorkspaceSelections;
   readonly pullRequestSavedViews?: ReadonlyArray<PullRequestSavedView>;
   readonly issueSavedViews?: ReadonlyArray<IssueSavedView>;
+  readonly quickPromptSync?: QuickPromptSync;
   readonly quickPromptsEnabled?: boolean;
   readonly quickPromptsCollapsed?: boolean;
   readonly quickPrompts?: ReadonlyArray<QuickPromptPreference>;
@@ -398,6 +399,7 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     workspaceSelections?: WorkspaceSelections;
     pullRequestSavedViews?: ReadonlyArray<PullRequestSavedView>;
     issueSavedViews?: ReadonlyArray<IssueSavedView>;
+    quickPromptSync?: QuickPromptSync;
     quickPromptsEnabled?: boolean;
     quickPromptsCollapsed?: boolean;
     quickPrompts?: ReadonlyArray<QuickPromptPreference>;
@@ -707,6 +709,8 @@ function sanitizePreferences(parsed: Preferences): Preferences {
   if (Array.isArray(parsed.issueSavedViews)) {
     preferences.issueSavedViews = parsed.issueSavedViews.filter(isIssueSavedView);
   }
+  if (isQuickPromptSync(parsed.quickPromptSync))
+    preferences.quickPromptSync = parsed.quickPromptSync;
   if (typeof parsed.quickPromptsEnabled === "boolean") {
     preferences.quickPromptsEnabled = parsed.quickPromptsEnabled;
   }

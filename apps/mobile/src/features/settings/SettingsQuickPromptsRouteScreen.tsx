@@ -1,3 +1,4 @@
+import { useSharedQuickPrompts } from "../j3/useSharedQuickPrompts";
 import { useAtomValue } from "@effect/atom-react";
 import { AsyncResult } from "effect/reactivity";
 import { useGT, useMessages } from "gt-react-native";
@@ -40,13 +41,14 @@ export function SettingsQuickPromptsRouteScreen() {
     ? preferencesResult.value
     : undefined;
   const quickPromptsEnabled = preferences?.quickPromptsEnabled !== false;
-  const prompts = resolveQuickPrompts(preferences?.quickPrompts, m);
-  const isCustomized = preferences?.quickPrompts !== undefined;
+  const { entries, savePrompts, environments, environmentId, selectHost } = useSharedQuickPrompts();
+  const prompts = resolveQuickPrompts(entries, m);
+  const isCustomized = entries !== undefined;
 
   const [draft, setDraft] = useState<QuickPromptDraft | null>(null);
 
   const savePromptItems = (nextItems: ReadonlyArray<QuickPromptItem>) => {
-    void savePreferences({ quickPrompts: toStoredQuickPrompts(nextItems) });
+    void savePrompts(toStoredQuickPrompts(nextItems));
   };
 
   const openCreateDraft = () => {
@@ -88,7 +90,7 @@ export function SettingsQuickPromptsRouteScreen() {
       confirmText: gt`Restore`,
       destructive: true,
       onConfirm: () => {
-        void savePreferences({ quickPrompts: undefined });
+        void savePrompts(null);
       },
     });
   };
@@ -115,6 +117,24 @@ export function SettingsQuickPromptsRouteScreen() {
           />
         </SettingsSection>
 
+        {environments.length > 1 && (
+          <SettingsSection title={gt`Environment`}>
+            {environments.map((host) => (
+              <Pressable
+                key={host.environmentId}
+                accessibilityRole="radio"
+                accessibilityState={{ checked: environmentId === host.environmentId }}
+                className="flex-row items-center gap-2 px-4 py-3"
+                onPress={() => void selectHost(host.environmentId)}
+              >
+                <Text>
+                  {environmentId === host.environmentId ? "✓ " : ""}
+                  {host.label}
+                </Text>
+              </Pressable>
+            ))}
+          </SettingsSection>
+        )}
         <SettingsSection
           title={gt`Prompts`}
           footer={gt`Tap a prompt to edit its title, text, or icon. Use the switch to show or hide it.`}

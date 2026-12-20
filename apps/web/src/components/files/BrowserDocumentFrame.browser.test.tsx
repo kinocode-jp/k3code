@@ -6,6 +6,7 @@ import {
 } from "@t3tools/shared/htmlRender";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { cdp, page, userEvent } from "vite-plus/test/browser";
@@ -161,6 +162,65 @@ describe("HtmlRenderDocument", () => {
     }
 
     await vi.waitFor(() => expect(forwarded).toHaveBeenCalledWith("}"));
+  });
+
+  it("keeps the same document when expanding and closing a preview", async () => {
+    const html =
+      injectHtmlRenderBootstrap('<input aria-label="Value">') + HTML_RENDER_ESCAPE_SCRIPT;
+    const src = URL.createObjectURL(new Blob([html], { type: "text/html" }));
+    using _url = { [Symbol.dispose]: () => URL.revokeObjectURL(src) };
+    function Preview() {
+      const frame = useRef<HTMLIFrameElement>(null);
+      const [expanded, setExpanded] = useState(false);
+      return (
+        <div>
+          <HtmlRenderDocument
+            src={src}
+            title="Report"
+            frameRef={frame}
+            onUnhandledEscape={() => setExpanded(false)}
+          />
+          <button onClick={() => setExpanded(true)}>Expand</button>
+          {expanded && (
+            <HtmlRenderDialog
+              src={src}
+              existingFrame={frame}
+              htmlRender={{ attachmentId: "report", title: "Report", height: 300 }}
+              onClose={() => setExpanded(false)}
+            />
+          )}
+        </div>
+      );
+    }
+    await using screen = await render(<Preview />);
+    const input = page.frameLocator(page.getByTitle("Report")).getByRole("textbox");
+    await input.fill("retained");
+    const originalWindow = (screen.getByTitle("Report").element() as HTMLIFrameElement)
+      .contentWindow;
+    expect(originalWindow).not.toBeNull();
+    await screen.getByRole("button", { name: "Expand" }).click();
+    await expect.element(page.getByRole("dialog").getByTitle("Report")).toHaveFocus();
+    expect((page.getByTitle("Report").element() as HTMLIFrameElement).contentWindow).toBe(
+      originalWindow,
+    );
+    await userEvent.keyboard("{Escape}");
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+    expect((page.getByTitle("Report").element() as HTMLIFrameElement).contentWindow).toBe(
+      originalWindow,
+    );
+  });
+
+  it("opens a zoomable image wrapped in a fragment link", async () => {
+    const html =
+      injectHtmlRenderBootstrap(`<!doctype html><body><section id="pc">
+      <a href="#pc"><img alt="PC" style="cursor:zoom-in" width="80" height="80"
+        src="data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs="></a>
+    </section></body>`) + HTML_RENDER_ESCAPE_SCRIPT;
+    const src = URL.createObjectURL(new Blob([html], { type: "text/html" }));
+    using _url = { [Symbol.dispose]: () => URL.revokeObjectURL(src) };
+    await using screen = await render(<HtmlRenderDocument src={src} title="Gallery" />);
+    await page.frameLocator(screen.getByTitle("Gallery")).getByAltText("PC").click();
+    await expect.element(page.getByRole("dialog").getByRole("img", { name: "PC" })).toBeVisible();
   });
 
   it("forwards Ctrl+F from a focused HTML render inside a thread pop-out", async () => {

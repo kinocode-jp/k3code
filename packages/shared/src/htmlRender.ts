@@ -296,7 +296,28 @@ export const HTML_RENDER_LAYOUT_GUIDE = [
 export const HTML_RENDER_FULLSCREEN_PARAM = "t3-fullscreen";
 
 // Served with the fullscreen document so previously published pages get the bridge too.
-export const HTML_RENDER_ESCAPE_SCRIPT = `<script>${escape}</script>`;
+export const HTML_RENDER_ESCAPE_SCRIPT = `<script>
+if (window.parent !== window) {
+  // 公開済みのページでも、ページ内リンクで拡大する画像をビューアーで開く。
+  window.addEventListener("click", (event) => {
+    if (!event.isTrusted || event.defaultPrevented || event.button !== 0 ||
+        event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+    const image = event.composedPath()[0];
+    if (!(image instanceof HTMLImageElement) || getComputedStyle(image).cursor !== "zoom-in") return;
+    const link = image.closest('a[href^="#"]');
+    if (!link || link.hasAttribute("download") || link.target) return;
+    const src = image.currentSrc || image.src;
+    if (!/^(data:image[/]|https?:)/i.test(src)) return;
+    event.preventDefault();
+    window.parent.postMessage({
+      jsonrpc: "2.0",
+      method: ${JSON.stringify(OPEN_IMAGE_METHOD)},
+      params: { src, name: image.alt || image.title || "" },
+    }, "*");
+  });
+}
+${escape}
+</script>`;
 
 export function readHtmlRenderContentHeight(data: unknown): number | undefined {
   if (typeof data !== "object" || data === null) return undefined;

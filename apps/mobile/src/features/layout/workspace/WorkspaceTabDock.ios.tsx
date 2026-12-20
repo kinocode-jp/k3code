@@ -1,4 +1,9 @@
-import { selectedNavigationTab, visibleNavigationTabs } from "./navigation-tab-order";
+import {
+  BOTTOM_BAR_TAB_LABELS,
+  selectedNavigationTab,
+  visibleNavigationTabs,
+} from "./navigation-tab-order";
+import { useMessages } from "gt-react-native";
 import { requireNativeView } from "expo";
 import { View, useWindowDimensions, type NativeSyntheticEvent, type ViewProps } from "react-native";
 import { useControlTheme } from "../../../components/ui/useControlTheme";
@@ -11,11 +16,13 @@ import { useFloatingWorkspaceTabs, useSidebarWorkspaceTabs } from "./useSystemWo
 import { useWorkspaceCompose } from "./useWorkspaceCompose";
 import { useAdaptiveWorkspaceLayout } from "../adaptive-workspace-context";
 import { tabBadgeLabel, workspaceTabBadge } from "./tab-badges";
+import { usePendingThreadsSheet } from "./PendingThreadsSheet";
 import { useWorkspaceTabBadges } from "./use-workspace-tab-badges";
 
 const NativeSidebarTabBar = requireNativeView<
   ViewProps & {
     tabs: readonly string[];
+    tabLabels: Readonly<Record<string, string>>;
     selectedTab: string;
     selectedColor: string;
     appearance: string;
@@ -24,6 +31,7 @@ const NativeSidebarTabBar = requireNativeView<
     showsCompose: boolean;
     composeLabel: string;
     compact?: boolean;
+    onTabLongPress: (event: NativeSyntheticEvent<{ tab: string }>) => void;
     onSelectionChange: (event: NativeSyntheticEvent<{ tab: string }>) => void;
     onCompose: () => void;
   }
@@ -35,6 +43,7 @@ const NativeSidebarTabBar = requireNativeView<
  */
 export function WorkspaceTabDock(props: { readonly placement: "column" | "window" }) {
   const workspace = useWorkspaceTabs()!;
+  const m = useMessages();
   const { layout } = useAdaptiveWorkspaceLayout();
   const deviceType = useDeviceType();
   const { width: windowWidth } = useWindowDimensions();
@@ -44,6 +53,7 @@ export function WorkspaceTabDock(props: { readonly placement: "column" | "window
   const selectTab = useSelectWorkspaceTab();
   const { colors, colorScheme } = useControlTheme();
   const tabBadges = useWorkspaceTabBadges();
+  const { showPending, pendingSheet } = usePendingThreadsSheet(tabBadges);
   const badges: Record<string, string> = {};
   for (const tab of tabs) {
     const badge = workspaceTabBadge(tabBadges, tab);
@@ -78,9 +88,12 @@ export function WorkspaceTabDock(props: { readonly placement: "column" | "window
         ...(width === undefined ? { right: 0 } : { width }),
       }}
     >
+      {pendingSheet}
       <NativeSidebarTabBar
+        onTabLongPress={({ nativeEvent }) => showPending(nativeEvent.tab)}
         key={tabBarKey}
         tabs={tabs}
+        tabLabels={Object.fromEntries(tabs.map((tab) => [tab, m(BOTTOM_BAR_TAB_LABELS[tab])]))}
         selectedTab={selectedNavigationTab(
           order,
           workspace.state.selectedTab,

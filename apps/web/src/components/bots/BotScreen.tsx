@@ -78,6 +78,7 @@ import {
 } from "../ui/menu";
 import { Switch } from "../ui/switch";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+import { Button } from "../ui/button";
 import { BotAvatar } from "./BotAvatar";
 import {
   openBotFileDialog,
@@ -624,6 +625,38 @@ function takeBotPage(botId: BotId): BotWorkspacePage | null {
   const { page, at } = pendingBotPage;
   pendingBotPage = null;
   return Date.now() - at <= PENDING_BOT_PAGE_MS ? page : null;
+}
+
+export function ComposerBotBadge({
+  bot,
+  environmentId,
+  canEdit,
+}: {
+  readonly bot: Bot;
+  readonly environmentId: EnvironmentId;
+  readonly canEdit: boolean;
+}) {
+  return (
+    <Button
+      type="button"
+      variant="outline"
+      size="sm-pill"
+      title={bot.name}
+      data-setting-menu="hold"
+      onClick={() => {
+        if (canEdit) openEditBotDialog(environmentId, bot.id);
+        else requestBotPage(bot.id, "settings");
+      }}
+      onContextMenu={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        requestBotPage(bot.id, "settings");
+      }}
+    >
+      <BotAvatar environmentId={environmentId} bot={bot} className="size-3.5" />
+      <span className="max-w-[min(9rem,24vw)] truncate">{bot.name}</span>
+    </Button>
+  );
 }
 
 export function BotWorkspace({

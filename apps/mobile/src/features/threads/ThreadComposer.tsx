@@ -1162,8 +1162,8 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
             voiceInput.state.phase !== "post-processing" &&
             props.canOperateThread
           }
-          showPrompts={!composerMenu.trigger && draftMessage.trim().length === 0}
-          disabled={isSubmissionLocked}
+          showPrompts={!composerMenu.trigger && !hasContent && !queuedEdit}
+          disabled={isSubmissionLocked || !canSendAfterDictation}
           browserPreview={props.browserPreview}
           bot={
             !props.hidden && activeBot !== null
@@ -1194,8 +1194,16 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
             navigation.navigate("SettingsQuickPrompts");
           }}
           onSelectPrompt={(prompt) => {
+            const current = getComposerDraftSnapshot(composerDraftKey);
+            if (
+              current.text.trim() ||
+              current.attachments.length ||
+              pendingNativeImagePasteCountRef.current ||
+              pendingPastedTextAttachmentCountRef.current
+            )
+              return;
             props.onChangeDraftMessage(prompt);
-            inputRef.current?.focus();
+            void handleSend();
           }}
         />
 

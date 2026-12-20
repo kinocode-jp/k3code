@@ -8,7 +8,7 @@ import {
 } from "@t3tools/shared/htmlRender";
 import { T, useGT, Var } from "gt-react";
 import { Maximize2Icon } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { useAssetUrlRefresh } from "~/assets/assetUrls";
 import { useLongLivedAssetUrl } from "~/assets/longLivedAssetUrls";
@@ -67,7 +67,9 @@ export function HtmlRenderFrame(props: {
   const [loaded, setLoaded] = useState<{ src: string; expiresAt: number } | null>(null);
   const assetUrl = useLongLivedAssetUrl(loaded === null ? props.environmentId : null, resource);
   if (loaded === null && assetUrl._tag === "Success") {
-    setLoaded({ src: assetUrl.url, expiresAt: assetUrl.expiresAt });
+    const url = new URL(assetUrl.url, window.location.href);
+    url.searchParams.set(HTML_RENDER_FULLSCREEN_PARAM, "");
+    setLoaded({ src: url.href, expiresAt: assetUrl.expiresAt });
   }
   const src = loaded?.src ?? null;
   const failed = loaded === null && assetUrl._tag === "Failure";
@@ -77,6 +79,9 @@ export function HtmlRenderFrame(props: {
   // Tied to the viewer's lifetime: unmounting while expanded must still release
   // the timeline's follow pin, which a close handler alone never reaches.
   const expanded = expandedSrc !== null;
+  const frameRef = useRef<HTMLIFrameElement>(null);
+  const reuseFrame = typeof Element.prototype.moveBefore === "function";
+  const [expandedHeight, setExpandedHeight] = useState<number>();
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- holds the parent's fullscreen pin while expanded and releases it on collapse or unmount
   useEffect(() => {
     if (!expanded) return;
@@ -89,16 +94,22 @@ export function HtmlRenderFrame(props: {
       {src !== null ? (
         <>
           <HtmlRenderDocument
+            frameRef={frameRef}
+            onUnhandledEscape={expanded && reuseFrame ? () => setExpandedSrc(null) : undefined}
             src={src}
             title={title}
             threadRef={props.threadRef}
             className="block size-full"
             containScroll
             onContentHeight={(height) => {
+              if (expanded && reuseFrame) {
+                setExpandedHeight(height);
+                return;
+              }
               rememberContentHeight(attachmentId, height);
               setContentHeight(height);
             }}
-            onFullscreenChange={onFullscreenChange}
+            onFullscreenChange={expanded ? undefined : onFullscreenChange}
           />
           <div className="absolute end-2 top-2 flex gap-1 opacity-0 transition-opacity duration-150 focus-within:opacity-100 group-hover/html-render:opacity-100 pointer-coarse:opacity-100">
             <SharedTooltipTrigger
@@ -108,6 +119,11 @@ export function HtmlRenderFrame(props: {
                   size="icon-xs"
                   variant="glass"
                   onClick={async () => {
+                    if (reuseFrame) {
+                      setExpandedHeight(undefined);
+                      setExpandedSrc(src);
+                      return;
+                    }
                     const url =
                       loaded !== null && loaded.expiresAt - Date.now() > MIN_URL_LIFE_MS
                         ? src
@@ -138,6 +154,8 @@ export function HtmlRenderFrame(props: {
           {expandedSrc !== null ? (
             <HtmlRenderDialog
               src={expandedSrc}
+              existingFrame={reuseFrame ? frameRef : undefined}
+              existingHeight={expandedHeight}
               htmlRender={props.htmlRender}
               threadRef={props.threadRef}
               onClose={() => setExpandedSrc(null)}

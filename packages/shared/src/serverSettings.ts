@@ -1,6 +1,9 @@
 import type { ModelPreferences } from "@t3tools/contracts/settings";
 import {
   codexMcpToolApprovalKey,
+  canonicalJsonDigest,
+  type QuickPromptEdit,
+  type QuickPromptSync,
   DEFAULT_MODEL_BY_PROVIDER,
   DEFAULT_TEXT_GENERATION_MODEL,
   DEFAULT_TEXT_GENERATION_MODEL_BY_PROVIDER,
@@ -465,6 +468,116 @@ export function setProjectMcpServer(
   };
 }
 
+type Prompt = NonNullable<ServerSettings["quickPrompts"]>[number];
+const samePrompt = (a: Prompt | undefined, b: Prompt | undefined) =>
+  a?.label === b?.label &&
+  a?.prompt === b?.prompt &&
+  a?.enabled === b?.enabled &&
+  a?.icon === b?.icon;
+
+export function applyQuickPromptEdit(
+  current: ServerSettings["quickPrompts"],
+  { base, next }: QuickPromptEdit,
+): ServerSettings["quickPrompts"] {
+  if (current === null && base === null) return next;
+  const before = new Map(base?.map((item) => [item.id, item]));
+  const result = new Map(current?.map((item) => [item.id, item]));
+  const after = new Set(next?.map((item) => item.id));
+  for (const [id, original] of before) {
+    if (!after.has(id) && samePrompt(result.get(id), original)) result.delete(id);
+  }
+  for (const item of next ?? []) {
+    const original = before.get(item.id);
+    const existing = result.get(item.id);
+    if (samePrompt(item, original) || samePrompt(item, existing)) continue;
+    if (!existing || samePrompt(existing, original)) {
+      result.set(item.id, item);
+    } else if (
+      !original &&
+      existing.label === item.label &&
+      existing.prompt === item.prompt &&
+      existing.enabled === item.enabled &&
+      (!existing.icon || !item.icon)
+    ) {
+      if (item.icon) result.set(item.id, item);
+    } else {
+      const id = "copy-" + canonicalJsonDigest(item);
+      if (!result.has(id)) result.set(id, { ...item, id });
+    }
+  }
+  return !result.size && next === null ? null : [...result.values()];
+}
+
+export function quickPromptHost<T extends { readonly environmentId: string }>(
+  hosts: readonly T[],
+  selected?: string,
+) {
+  if (selected) return hosts.find((host) => host.environmentId === selected);
+  return [...hosts].sort((a, b) =>
+    a.environmentId < b.environmentId ? -1 : a.environmentId > b.environmentId ? 1 : 0,
+  )[0];
+}
+
+export function quickPromptView(
+  sync: QuickPromptSync,
+  host: string | undefined,
+  remote: ServerSettings["quickPrompts"],
+  local: ServerSettings["quickPrompts"],
+) {
+  const pending = host ? sync.pending?.[host]?.at(-1) : undefined;
+  if (pending) return pending.next;
+  return local ? applyQuickPromptEdit(remote, { base: null, next: local }) : remote;
+}
+
+export function pendingQuickPrompt<
+  T extends {
+    readonly environmentId: string;
+    readonly connection: { readonly phase: string };
+    readonly serverConfig: object | null;
+  },
+>(hosts: readonly T[], sync: QuickPromptSync, local: ServerSettings["quickPrompts"]) {
+  const selected = quickPromptHost(hosts, sync.host);
+  for (const host of hosts) {
+    if (host.connection.phase !== "connected" || !host.serverConfig) continue;
+    const queued = sync.pending?.[host.environmentId]?.[0];
+    const migrate = local && host === selected && (hosts.length === 1 || sync.host);
+    const edit = queued ?? (migrate ? { base: null, next: local } : null);
+    if (edit)
+      return {
+        host,
+        edit,
+        legacy: !queued,
+        key: host.environmentId + ":" + canonicalJsonDigest(edit),
+      };
+  }
+  return null;
+}
+
+export function queueQuickPrompt(
+  sync: QuickPromptSync,
+  host: string,
+  edit: QuickPromptEdit,
+): QuickPromptSync {
+  return {
+    ...sync,
+    host,
+    pending: { ...sync.pending, [host]: [...(sync.pending?.[host] ?? []), edit] },
+  };
+}
+
+export function confirmQuickPrompt(
+  sync: QuickPromptSync,
+  host: string,
+  edit: QuickPromptEdit,
+): QuickPromptSync {
+  const queue = sync.pending?.[host];
+  if (!queue?.length || canonicalJsonDigest(queue[0]) !== canonicalJsonDigest(edit)) return sync;
+  const pending = { ...sync.pending };
+  if (queue.length === 1) delete pending[host];
+  else pending[host] = queue.slice(1);
+  return { ...sync, pending };
+}
+
 export function applyServerSettingsPatch(
   current: ServerSettings,
   rawPatch: ServerSettingsPatch,
@@ -472,6 +585,8 @@ export function applyServerSettingsPatch(
   const patch = translateLegacyProjectOverridePatch(current, rawPatch);
   const selectionPatch = patch.textGenerationModelSelection;
   const {
+    quickPrompts,
+    editQuickPrompts,
     migrateModelPreferences,
     setModelFavorites,
     setModelsHidden,
@@ -613,6 +728,11 @@ export function applyServerSettingsPatch(
         : setAgentMcpServerOff.off
           ? [...disabled, setAgentMcpServerOff.name]
           : disabled.filter((name) => name !== setAgentMcpServerOff.name),
+    quickPrompts: editQuickPrompts
+      ? applyQuickPromptEdit(current.quickPrompts, editQuickPrompts)
+      : quickPrompts === undefined
+        ? current.quickPrompts
+        : quickPrompts,
     favorites,
     providerModelPreferences: nextModelPreferences,
     ...(externalCodeMcpPatch === undefined

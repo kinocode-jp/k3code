@@ -203,6 +203,7 @@ export const Bot = Schema.Struct({
   /** Explicit caller bot IDs permitted when `collaborationPolicy` is `"allowlist"`. */
   allowedCallerBotIds: Schema.Array(BotId).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
   /** Whether this bot automatically mounts skills from the host's shared bot skill pool. */
+  setupGuide: Schema.optionalKey(Schema.Boolean),
   sharedSkillsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   createdBy: OrchestrationV2Actor,
   creationSource: OrchestrationV2CreationSource,
@@ -231,6 +232,7 @@ export const BotInheritanceOptions = Schema.Struct({
 export type BotInheritanceOptions = typeof BotInheritanceOptions.Type;
 
 export const BotCreateInput = Schema.Struct({
+  setupGuide: Schema.optionalKey(Schema.Literal(true)),
   name: TrimmedNonEmptyString.check(Schema.isMaxLength(80)),
   /** One line about what the bot is for. It opens the bot's SOUL.md. */
   purpose: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(300))),

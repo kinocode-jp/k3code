@@ -48,6 +48,7 @@ export interface CreateBotInput {
   readonly browserProfileId?: BrowserProfileId;
   readonly collaborationPolicy?: BotCollaborationPolicy;
   readonly allowedCallerBotIds?: ReadonlyArray<BotId>;
+  readonly setupGuide?: true;
   readonly sharedSkillsEnabled?: boolean;
   /** Optional inheritance from an existing bot (personality, memory, skills). */
   readonly inheritFrom?: BotInheritanceOptions;
@@ -179,6 +180,7 @@ export function useBotActions(environmentId: EnvironmentId | null) {
         ...(input.allowedCallerBotIds === undefined
           ? {}
           : { allowedCallerBotIds: [...input.allowedCallerBotIds] }),
+        ...(input.setupGuide ? { setupGuide: true as const } : {}),
         ...(input.sharedSkillsEnabled === undefined
           ? {}
           : { sharedSkillsEnabled: input.sharedSkillsEnabled }),

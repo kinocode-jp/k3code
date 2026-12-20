@@ -1,3 +1,4 @@
+import { visibleBotRows } from "@t3tools/shared/k3GuideBot";
 import { useAtomValue } from "@effect/atom-react";
 import type { MenuAction } from "@react-native-menu/menu";
 import { useNavigation } from "@react-navigation/native";
@@ -75,7 +76,8 @@ import { emptyBotDraft, startBotDraft } from "./bot-draft-state";
 import { MobileBotIcon } from "./MobileBotsSection";
 import { useBotActions } from "./useBotActions";
 import { useBotMenu } from "./useBotMenu";
-import { botOfThread, useEnvironmentBots } from "./useBots";
+import { pendingThreadReason } from "../layout/workspace/tab-badges";
+import { botOfThread, useConnectedBots, useEnvironmentBots } from "./useBots";
 
 const BOT_LAYOUT_MENU_LABELS: Record<MobileBotsLayout, string> = {
   tab: msg("Tab menu"),
@@ -108,7 +110,8 @@ function summarizeBotThreads(threads: ReadonlyArray<EnvironmentThreadShell>, now
   let working = false;
   let unread = false;
   for (const thread of threads) {
-    const attention = threadAttention(thread, now);
+    const pending = pendingThreadReason(thread, now);
+    const attention = pending ? threadAttention(thread, now) : null;
     if (attention !== null) {
       attentionCount += 1;
       if (attentionKind === null) attentionKind = attention;
@@ -117,7 +120,7 @@ function summarizeBotThreads(threads: ReadonlyArray<EnvironmentThreadShell>, now
     const status = resolveThreadListRowStatus(thread);
     if (status === "working" || status === "connecting") {
       working = true;
-    } else if (status === "ready" && hasUnseenCompletion(thread)) {
+    } else if (pending) {
       unread = true;
     }
   }
@@ -200,6 +203,13 @@ export function BotsHubScreen() {
     : [];
 
   const primaryEnvironmentId = selectedTargets[0]?.environmentId ?? null;
+  const connectedBots = useConnectedBots();
+  const selectedHosts = new Map(
+    selectedTargets.map(
+      ({ environmentId }) => [environmentId, connectedBots.get(environmentId) ?? []] as const,
+    ),
+  );
+  const visible = visibleBotRows(selectedHosts, primaryEnvironmentId);
   const canCreateInPrimary = useAtomValue(
     serverEnvironment.createBot.permissionAtom(primaryEnvironmentId),
   );
@@ -304,6 +314,11 @@ export function BotsHubScreen() {
                 selectedTargets.map((target) => (
                   <EnvironmentBotThreads
                     key={target.environmentId}
+                    visibleBots={
+                      connectedBots.has(target.environmentId)
+                        ? (visible.get(target.environmentId) ?? [])
+                        : undefined
+                    }
                     environmentId={target.environmentId}
                     label={selectedTargets.length > 1 ? target.label : null}
                     shells={shells}
@@ -340,6 +355,7 @@ export function BotsHubScreen() {
 }
 
 function EnvironmentBotThreads(props: {
+  readonly visibleBots: readonly Bot[] | undefined;
   readonly environmentId: EnvironmentId;
   readonly label: string | null;
   readonly shells: ReadonlyArray<EnvironmentThreadShell>;
@@ -357,7 +373,8 @@ function EnvironmentBotThreads(props: {
   const titleTypography = useScaledTextRole("body");
   const threadIconSize = Math.round(titleTypography.fontSize * 1.25);
   const threadIconBox = threadIconSize + 18;
-  const { bots, loaded, error } = useEnvironmentBots(environmentId);
+  const { bots: allBots, loaded, error } = useEnvironmentBots(environmentId);
+  const bots = searchQuery.length > 0 ? allBots : (props.visibleBots ?? allBots);
   const actions = useBotActions(environmentId);
   const botMenu = useBotMenu(environmentId);
   const threadListActions = useThreadListActions();
@@ -664,6 +681,7 @@ function EnvironmentBotThreads(props: {
     );
   };
 
+  if (loaded && !error && allBots.length && !bots.length) return null;
   return (
     <View>
       {props.label !== null ? (

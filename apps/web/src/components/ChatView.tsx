@@ -63,7 +63,6 @@ import { useQueuedRunEdit } from "./chat/useQueuedRunEdit";
 import { recallCheckoutIsRepo, rememberCheckoutIsRepo } from "./ChatView.logic";
 import { useLogicalProjectEnvironments } from "../hooks/useLogicalProjectEnvironments";
 import { QuickPromptChips } from "./settings/QuickPrompts";
-import { BotAvatar } from "./bots/BotAvatar";
 import { KinocodeApiMissingBanner } from "./settings/KinocodeSetup";
 import { botOfThread, useEnvironmentBots } from "../state/bots";
 import { useStableCallback } from "../hooks/useStableCallback";
@@ -312,6 +311,7 @@ import {
 } from "../sidebarPendingFileDropStore";
 import {
   composerDraftHasNonPromptContent,
+  composerDraftHasUserContent,
   type ComposerFileAttachment,
   type ComposerImageAttachment,
   type DraftThreadEnvMode,
@@ -393,7 +393,7 @@ import { NativeChildWorkDialog } from "./chat/NativeChildWorkDialog";
 import { ProviderSubagentBar } from "./chat/ProviderSubagentBar";
 import { getTriggerDisplayModelName } from "./chat/providerIconUtils";
 import { resolveScrollToEndClearance } from "./composerFooterLayout";
-import { BotWorkspace } from "./bots/BotScreen";
+import { BotWorkspace, ComposerBotBadge } from "./bots/BotScreen";
 import { ChatHeader } from "./chat/ChatHeader";
 import { useSideChat } from "./chat/useSideChat";
 import { sideThreadComposer, sideThreadKindOf } from "@t3tools/client-runtime/side-thread";
@@ -861,6 +861,9 @@ export default function ChatView(props: ChatViewProps) {
       ? (draft.modelSelectionByProvider[draft.activeProvider] ?? null)
       : null;
   });
+  const hasQuickPromptDraft = useComposerDraftStore((store) =>
+    composerDraftHasUserContent(store.getComposerDraft(composerDraftTarget)),
+  );
   const setComposerDraftPrompt = useComposerDraftStore((store) => store.setPrompt);
   const setDraftThreadContext = useComposerDraftStore((store) => store.setDraftThreadContext);
   const composerImagesRef = useRef<ComposerImageAttachment[]>([]);
@@ -4249,9 +4252,10 @@ export default function ChatView(props: ChatViewProps) {
     />
   ) : null;
   const usagePill =
-    composerMounted && canOperateThread && activeProviderInstanceId !== null ? (
+    composerMounted && canOperateThread ? (
       <ComposerUsagePill
         showResetTime={floatingUsage}
+        onOpenUsage={floatingUsage ? () => void navigate({ to: "/usage" }) : undefined}
         instanceId={activeProviderInstanceId}
         model={activeUsageModel}
         providers={providerStatuses}
@@ -4507,7 +4511,7 @@ export default function ChatView(props: ChatViewProps) {
                 >
                   {floatingUsage && (
                     <div
-                      className="flex min-h-0 flex-col items-center px-3 pt-1"
+                      className="flex min-h-0 flex-col items-end px-3 pt-1"
                       inert={queuedRunEdit.isSaving}
                     >
                       {usageLimitsBanner && canOperateThread ? (
@@ -4717,21 +4721,26 @@ export default function ChatView(props: ChatViewProps) {
                     }
                   >
                     <ChildThreadApprovals threadRef={activeThreadRef} />
-                    {composerMounted && canOperateThread ? (
+                    {composerMounted && (canOperateThread || activeBot !== null) ? (
                       <div
                         className="flex min-w-0 items-center gap-2 pb-1 empty:hidden"
                         inert={queuedRunEdit.isSaving}
                       >
-                        <QuickPromptChips
-                          onInsert={(text) => {
-                            if (
-                              composerRef.current?.insertTextAtEnd(text, {
-                                ensureLeadingBoundary: true,
-                              })
-                            )
-                              scheduleComposerFocusStable();
-                          }}
-                        />
+                        {activeBot !== null ? (
+                          <ComposerBotBadge
+                            bot={activeBot}
+                            environmentId={activeThread.environmentId}
+                            canEdit={canOperateThread}
+                          />
+                        ) : null}
+                        {canOperateThread &&
+                          !hasQuickPromptDraft &&
+                          !queuedRunEdit.isEditing &&
+                          !activePendingUserInput && (
+                            <QuickPromptChips
+                              onSend={(text) => composerRef.current?.sendQuickPrompt(text)}
+                            />
+                          )}
                         {floatingUsage ? null : usagePill}
                       </div>
                     ) : null}
@@ -4767,29 +4776,11 @@ export default function ChatView(props: ChatViewProps) {
                               />
                             ) : null}
                             {composerMounted && activeBot !== null ? (
-                              <>
-                                <div
-                                  data-testid="bot-chat-indicator"
-                                  className="mb-1.5 flex items-center gap-2 px-1 text-xs text-muted-foreground"
-                                >
-                                  <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-border/70 bg-muted/50 px-2 py-0.5 font-medium text-foreground">
-                                    <BotAvatar
-                                      environmentId={activeThread.environmentId}
-                                      bot={activeBot}
-                                      className="size-3.5 shrink-0"
-                                    />
-                                    <span>{activeBot.name}</span>
-                                  </span>
-                                  {activeBot.purpose ? (
-                                    <span className="min-w-0 truncate">{activeBot.purpose}</span>
-                                  ) : null}
-                                </div>
-                                <KinocodeApiMissingBanner
-                                  environmentId={activeThread.environmentId}
-                                  threadId={activeThread.id}
-                                  bot={activeBot}
-                                />
-                              </>
+                              <KinocodeApiMissingBanner
+                                environmentId={activeThread.environmentId}
+                                threadId={activeThread.id}
+                                bot={activeBot}
+                              />
                             ) : null}
                             {!composerMounted ? null : (
                               <ChatComposer

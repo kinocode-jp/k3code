@@ -1,3 +1,6 @@
+import { useAtomValue } from "@effect/atom-react";
+import { Atom, AsyncResult } from "effect/reactivity";
+import { connectedEnvironmentIdsAtom } from "../../state/presentation";
 import {
   type Bot,
   type BotId,
@@ -9,6 +12,19 @@ import { useMemo } from "react";
 
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
+
+const connectedBotsAtom = Atom.make((get) => {
+  const hosts = new Map<EnvironmentId, readonly Bot[]>();
+  for (const environmentId of get(connectedEnvironmentIdsAtom)) {
+    const result = get(serverEnvironment.botsLive({ environmentId, input: {} }));
+    const bots = AsyncResult.getOrElse(result, () => null)?.bots;
+    if (bots) hosts.set(environmentId, bots);
+  }
+  return hosts;
+});
+export function useConnectedBots() {
+  return useAtomValue(connectedBotsAtom);
+}
 
 const NO_BOTS: ReadonlyArray<Bot> = [];
 const EMPTY_BOT_PROJECT_KEYS: ReadonlySet<string> = new Set();

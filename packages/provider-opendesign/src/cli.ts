@@ -108,7 +108,7 @@ export function startArgs(input: {
 
 /** デーモン未起動だけで起きる失敗。起動を待って再試行する価値がある。 */
 export const isDaemonUnreachable = (detail: string) =>
-  /ECONNREFUSED|fetch failed|ENOTFOUND|ECONNRESET/i.test(detail);
+  /ECONNREFUSED|fetch failed|ENOTFOUND|ECONNRESET|ローカルのデーモンに接続できません/i.test(detail);
 
 // CLI の出力には認証情報や入力本文が含まれ得るため、既知の原因だけを表示する。
 export function diagnostic(detail: string) {
@@ -126,6 +126,21 @@ export function diagnostic(detail: string) {
   return undefined;
 }
 
+// Windows 版は起動ごとに空きポートを使う。デスクトップ本体の別の待受には接続しない。
+const findDesktopPort = String.raw`
+Get-CimInstance Win32_Process -Filter "Name='Open Design.exe'" |
+  Where-Object { $_.CommandLine -like '*\prebundled\daemon\daemon-sidecar.mjs"*' } |
+  ForEach-Object {
+    Get-NetTCPConnection -State Listen -LocalAddress 127.0.0.1 -OwningProcess $_.ProcessId |
+      Select-Object -ExpandProperty LocalPort
+  }`;
+export function desktopDaemonUrl(output: string) {
+  const port = output.trim();
+  return /^[1-9][0-9]{0,4}$/.test(port) && Number(port) <= 65535
+    ? "http://127.0.0.1:" + port
+    : undefined;
+}
+
 export const makeCli = Effect.fn("OpenDesign.makeCli")(function* (
   config: OpenDesignSettings,
   env: NodeJS.ProcessEnv,
@@ -137,6 +152,30 @@ export const makeCli = Effect.fn("OpenDesign.makeCli")(function* (
   // macOS と Linux の `od` は 8 進ダンプなので、既定の名前では PATH を見ずにインストール先を探す。
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
+  // ラッパーだけが別のポートを選ぶと、CLI は成功してもモデル一覧の HTTP 接続が失敗する。
+  const useDesktop = windows && config.binaryPath === "od" && !env.OD_DAEMON_URL;
+  let daemonUrl = useDesktop ? DEFAULT_DAEMON_URL : env.OD_DAEMON_URL;
+  const discover = Effect.gen(function* () {
+    const child = yield* spawner.spawn(
+      ChildProcess.make(
+        "powershell.exe",
+        ["-NoProfile", "-NonInteractive", "-Command", findDesktopPort],
+        { stdin: "ignore", stderr: "ignore", stdout: "pipe" },
+      ),
+    );
+    const output = yield* child.stdout.pipe(
+      Stream.decodeText(),
+      Stream.runFold(
+        () => "",
+        (a, b) => a + b,
+      ),
+    );
+    return (yield* child.exitCode) === 0 ? desktopDaemonUrl(output) : undefined;
+  }).pipe(
+    Effect.scoped,
+    Effect.timeout("6 seconds"),
+    Effect.orElseSucceed(() => undefined),
+  );
   const fromPath = () =>
     config.binaryPath === "od" && !windows
       ? Effect.succeed(null)
@@ -170,7 +209,11 @@ export const makeCli = Effect.fn("OpenDesign.makeCli")(function* (
         return yield* problem(
           "OpenDesign CLI が見つかりません。Open Design を導入するか、実行ファイルのパスを指定してください。",
         );
-      const spawnEnv = target.launch ? { ...env, ...target.launch.env } : env;
+      const spawnEnv = {
+        ...env,
+        ...target.launch?.env,
+        ...(daemonUrl ? { OD_DAEMON_URL: daemonUrl } : {}),
+      };
       const spawn = yield* resolveSpawnCommand(
         target.command,
         [...(target.launch?.args ?? []), ...args],
@@ -242,11 +285,22 @@ export const makeCli = Effect.fn("OpenDesign.makeCli")(function* (
   const connect = Effect.gen(function* () {
     if (config.agentId && !isId(config.agentId))
       return yield* problem("エージェント ID を確認してください。");
-    yield* list("k3-connectivity-probe");
+    const probe = list("k3-connectivity-probe");
+    yield* probe.pipe(
+      Effect.catch((error) =>
+        Effect.gen(function* () {
+          if (!useDesktop || !isDaemonUnreachable(error.detail)) return yield* error;
+          const url = yield* discover;
+          if (!url || url === daemonUrl) return yield* error;
+          daemonUrl = url;
+          yield* probe;
+        }),
+      ),
+    );
   });
   // od にはエージェント一覧のコマンドがないため、デーモンの HTTP API を読む。
   const agents = Effect.gen(function* () {
-    const base = (env.OD_DAEMON_URL ?? DEFAULT_DAEMON_URL).replace(/\/+$/, "");
+    const base = (daemonUrl ?? DEFAULT_DAEMON_URL).replace(/\/+$/, "");
     const body = yield* HttpClient.get(`${base}/api/agents`).pipe(
       Effect.flatMap(HttpClientResponse.filterStatusOk),
       Effect.flatMap(HttpClientResponse.schemaBodyJson(agentsBody)),

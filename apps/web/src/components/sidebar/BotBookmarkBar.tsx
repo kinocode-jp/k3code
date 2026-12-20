@@ -1,3 +1,4 @@
+import { isSetupGuide } from "@t3tools/shared/k3GuideBot";
 import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { threadRuntimeIsActive } from "@t3tools/client-runtime/state/models";
@@ -66,6 +67,7 @@ import { isAppModalPage } from "./mainAppLocation";
 import {
   botActivity,
   BotDisplayLayoutMenu,
+  GuideHostMenu,
   useBotNavigation,
   useSidebarBotData,
 } from "./SidebarBotsSection";
@@ -93,7 +95,7 @@ export function BotBookmarkBar({
   const { isMobile, setOpenMobile } = useSidebar();
   const now = useNowMinute();
   const primaryEnvironmentId = useAtomValue(primaryEnvironmentIdAtom);
-  const { groups, attention, botsByEnvironment } = useSidebarBotData(now, null);
+  const { groups, attention, rows: botsByEnvironment } = useSidebarBotData(now, null);
   const needsAttention = new Set(attention);
   const [pins, setPins] = useLocalStorage("k3code:sidebar:bot-pins", [], botPinSchema);
   const scrollRef = useRef<HTMLDivElement | null>(null);
@@ -529,7 +531,11 @@ function BotBookmarkChip(props: {
   }, [attentionCount, unreadCount]);
 
   return (
-    <Menu>
+    <Menu
+      onOpenChange={(open) => {
+        if (open && threads.length === 1) onOpenThread(threads[0]!.id);
+      }}
+    >
       <MenuTrigger
         render={
           <button
@@ -661,6 +667,7 @@ function BotBookmarkChip(props: {
           )}
         </MenuGroup>
         <MenuSeparator />
+        {isSetupGuide(bot) ? <GuideHostMenu inline /> : null}
         <MenuItem disabled={!canOperate} onClick={onStartConversation}>
           <PlusIcon className="size-3.5 shrink-0" aria-hidden />
           <T>New conversation</T>

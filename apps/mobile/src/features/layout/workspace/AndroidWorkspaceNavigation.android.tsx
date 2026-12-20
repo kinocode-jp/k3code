@@ -48,6 +48,7 @@ import {
 } from "./floating-workspace-tabs";
 import { TabNotificationBadge } from "./TabNotificationBadge";
 import { tabBadgeLabel, workspaceTabBadge } from "./tab-badges";
+import { usePendingThreadsSheet } from "./PendingThreadsSheet";
 import { useWorkspaceTabBadges } from "./use-workspace-tab-badges";
 
 // Matches RAIL_WIDTH in the native rail.
@@ -75,6 +76,7 @@ interface NativeNavigationProps extends ViewProps {
   readonly unselectedColor: number;
   readonly actionColor: number;
   readonly actionContentColor: number;
+  readonly onTabLongPress: (event: NativeSyntheticEvent<{ tab: string }>) => void;
   readonly onTabSelected: (
     event: NativeSyntheticEvent<{ readonly tab: AndroidWorkspaceNavigationTab }>,
   ) => void;
@@ -114,6 +116,7 @@ export function AndroidWorkspaceNavigation(props: {
   const hidden = useHiddenNavigationTabs();
   const bottomTabs = useVisibleBottomBarTabs();
   const tabBadges = useWorkspaceTabBadges();
+  const { showPending, pendingSheet } = usePendingThreadsSheet(tabBadges);
   const badgeValues = (tabsForBar: ReadonlyArray<string>) => {
     const values: Record<string, string> = {};
     for (const tab of tabsForBar) {
@@ -173,7 +176,9 @@ export function AndroidWorkspaceNavigation(props: {
     );
     return (
       <View style={{ flex: 1 }}>
+        {pendingSheet}
         <NativeNavigation
+          onTabLongPress={({ nativeEvent }) => showPending(nativeEvent.tab)}
           rail
           floating={false}
           tabs={railTabs}
@@ -241,6 +246,7 @@ export function AndroidWorkspaceNavigation(props: {
             shadowOffset: { width: 0, height: 3 },
           }}
         >
+          {pendingSheet}
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
@@ -263,6 +269,9 @@ export function AndroidWorkspaceNavigation(props: {
                   accessibilityRole="tab"
                   accessibilityState={{ selected: isSelected }}
                   accessibilityLabel={label}
+                  onLongPress={
+                    workspaceTabBadge(tabBadges, tab)?.count ? () => showPending(tab) : undefined
+                  }
                   onPress={() => handleSelectTab(tab)}
                   style={{
                     width: itemWidth,
@@ -312,6 +321,7 @@ export function AndroidWorkspaceNavigation(props: {
 
   return (
     <View style={{ backgroundColor: containerColor, paddingBottom: insets.bottom }}>
+      {pendingSheet}
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
@@ -331,6 +341,9 @@ export function AndroidWorkspaceNavigation(props: {
               accessibilityRole="tab"
               accessibilityState={{ selected: isSelected }}
               accessibilityLabel={label}
+              onLongPress={
+                workspaceTabBadge(tabBadges, tab)?.count ? () => showPending(tab) : undefined
+              }
               onPress={() => handleSelectTab(tab)}
               style={{
                 width: itemWidth,

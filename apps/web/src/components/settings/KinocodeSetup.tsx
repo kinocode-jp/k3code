@@ -11,7 +11,12 @@ import {
   type ThreadId,
   isManagedDriverAllowed,
 } from "@t3tools/contracts";
-import { K3_GUIDE_BOT_NAME, isUneditedSeedSoul, k3GuideBotSoul } from "@t3tools/shared/k3GuideBot";
+import {
+  K3_GUIDE_BOT_NAME,
+  isSetupGuide,
+  isUneditedSeedSoul,
+  k3GuideBotSoul,
+} from "@t3tools/shared/k3GuideBot";
 import { Link } from "@tanstack/react-router";
 import { T, useGT, useLocale } from "gt-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
@@ -102,9 +107,7 @@ export function KinocodeApiMissingBanner(props: {
   const repairedKeyRef = useRef<string | null>(null);
 
   const isK3GuideBot =
-    bot.name === guideName ||
-    bot.name === "K3 Guide" ||
-    bot.modelSelection.instanceId === ProviderInstanceId.make("api_kinocode");
+    isSetupGuide(bot) || bot.modelSelection.instanceId === ProviderInstanceId.make("api_kinocode");
 
   const kinocodeInstanceIds = config
     ? Object.entries(config.settings.providerInstances)
@@ -260,8 +263,8 @@ function SetupRun({
     fallbackProvider?.models[0]?.slug ??
     (providers != null && kinocodeSettledUnavailable ? "default" : undefined);
   const bots = useEnvironmentQuery(serverEnvironment.botsLive({ environmentId, input: {} }));
-  const guide = bots.data?.bots.find((bot) => bot.name === guideName);
-  const previousGuide = bots.data?.bots.find((bot) => bot.name === "K3 Guide");
+  const guide = bots.data?.bots.find((bot) => isSetupGuide(bot) && bot.name !== "K3 Guide");
+  const previousGuide = bots.data?.bots.find((bot) => isSetupGuide(bot) && bot.name === "K3 Guide");
   const actions = useBotActions(environmentId);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -279,6 +282,7 @@ function SetupRun({
         (await actions.createWithoutOpening({
           name: guideName,
           purpose,
+          setupGuide: true,
           soul: guideSoul,
           modelSelection: { instanceId: targetInstanceId, model },
           runtimeMode: "approval-required",
@@ -346,7 +350,7 @@ function SetupRun({
     }
   });
   const ready =
-    providers != null && !!model && bots.data !== null && !bots.error && !error && !saving;
+    providers != null && !!model && bots.data != null && !bots.error && !error && !saving;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- サーバーからモデルと既存の Bot 一覧が届いたら一度だけ開く。
   useEffect(() => {
     if (!ready) return;

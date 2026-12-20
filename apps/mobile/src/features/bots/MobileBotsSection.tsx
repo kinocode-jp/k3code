@@ -13,7 +13,7 @@ import {
 import { threadRuntimeIsActive } from "@t3tools/client-runtime/state/models";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { sortActiveThreadsByOrderKey } from "@t3tools/client-runtime/state/thread-sort";
-import { hasUnseenCompletion } from "@t3tools/client-runtime/state/thread-status";
+import { pendingThreadReason } from "../layout/workspace/tab-badges";
 import {
   isListedThreadLineage,
   type Bot,
@@ -143,15 +143,13 @@ export function MobileBotBookmarkBar(props: {
         {visibleBots.length > 0 ? (
           visibleBots.map((bot) => {
             const botThreads = sortActiveThreadsByOrderKey(threadsByBotId.get(bot.id) ?? []);
-            const attentionCount = botThreads.filter(
-              (thread) => threadAttention(thread, props.now) !== null,
-            ).length;
-            const unreadCount = botThreads.filter(
-              (thread) =>
-                threadAttention(thread, props.now) === null &&
-                !threadRuntimeIsActive(thread.runtime) &&
-                hasUnseenCompletion(thread),
-            ).length;
+            let attentionCount = 0;
+            let unreadCount = 0;
+            for (const thread of botThreads) {
+              if (!pendingThreadReason(thread, props.now)) continue;
+              if (threadAttention(thread, props.now)) attentionCount += 1;
+              else unreadCount += 1;
+            }
             const activity = botActivity(botThreads);
             const isBotSelected =
               props.selectedThreadKey === scopedThreadKey(environmentId, bot.homeThreadId) ||
@@ -906,7 +904,7 @@ function MobileBotBookmarkChip(props: {
           {attentionCount > 0 ? (
             <View className="min-w-[18px] items-center justify-center rounded-full bg-warning px-1.5 py-0.5">
               <Text className="text-[10px] font-bold text-warning-foreground">
-                {attentionCount}
+                {attentionCount + unreadCount}
               </Text>
             </View>
           ) : unreadCount > 0 ? (

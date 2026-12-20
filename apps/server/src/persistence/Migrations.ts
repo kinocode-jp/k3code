@@ -1,6 +1,7 @@
 import K3Migration0001 from "./K3Migrations/001_Bots.ts";
 import K3Migration0002 from "./K3Migrations/002_BotBrowserProfile.ts";
 import K3Migration0003 from "./K3Migrations/003_ScratchpadAndSpendExtensions.ts";
+import K3Migration0005 from "./K3Migrations/005_SetupGuide.ts";
 import K3Migration0004 from "./K3Migrations/004_BotEvolution.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
@@ -566,6 +567,7 @@ const k3MigrationEntries = [
   [2, "BotBrowserProfile", K3Migration0002],
   [3, "ScratchpadAndSpendExtensions", K3Migration0003],
   [4, "BotEvolution", K3Migration0004],
+  [5, "SetupGuide", K3Migration0005],
 ] as const;
 
 export const k3MigrationManifest = k3MigrationEntries.map(([id, name]) => [id, name] as const);

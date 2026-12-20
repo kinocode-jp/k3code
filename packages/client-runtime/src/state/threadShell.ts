@@ -1029,8 +1029,7 @@ export function createEnvironmentThreadShellAtoms(input: {
           }
         }
       }
-      // Indicators read only ids, titles and the request kind, so other shell
-      // updates keep the old array.
+      // 同種の承認要求でも、新しい依頼なら既読判定を更新する。
       if (
         previous.length === next.length &&
         previous.every(
@@ -1038,7 +1037,10 @@ export function createEnvironmentThreadShellAtoms(input: {
             thread.environmentId === next[index]?.environmentId &&
             thread.id === next[index]?.id &&
             thread.title === next[index]?.title &&
-            thread.hasPendingApprovals === next[index]?.hasPendingApprovals,
+            thread.hasPendingApprovals === next[index]?.hasPendingApprovals &&
+            thread.pendingUserInputAt === next[index]?.pendingUserInputAt &&
+            thread.source.pendingRuntimeRequest?.createdAt ===
+              next[index]?.source.pendingRuntimeRequest?.createdAt,
         )
       ) {
         return previous;

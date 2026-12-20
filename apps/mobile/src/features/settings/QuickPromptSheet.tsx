@@ -1,3 +1,4 @@
+import { useSharedQuickPrompts } from "../j3/useSharedQuickPrompts";
 import { useAtomValue } from "@effect/atom-react";
 import { AsyncResult } from "effect/reactivity";
 import { useGT, useMessages } from "gt-react-native";
@@ -11,8 +12,8 @@ import { Sheet } from "../../components/ui/Sheet";
 import { SheetScrollView } from "../../components/ui/SheetScrollView";
 import { cn } from "../../lib/cn";
 import { SettingsSection } from "./components/SettingsSection";
-import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
-import { useAtomCommand } from "../../state/use-atom-command";
+import { mobilePreferencesAtom } from "../../state/preferences";
+
 import {
   QUICK_PROMPT_ICONS,
   createCustomQuickPromptId,
@@ -45,7 +46,8 @@ export function QuickPromptSheet({
   const [saveState, setSaveState] = useState<"idle" | "saving" | "failed">("idle");
   const saving = saveState === "saving";
   const preferences = useAtomValue(mobilePreferencesAtom);
-  const savePreferences = useAtomCommand(saveMobilePreferences);
+  const { entries, savePrompts } = useSharedQuickPrompts();
+  const [original] = useState(entries);
   const canSaveDraft =
     !saving &&
     AsyncResult.isSuccess(preferences) &&
@@ -56,13 +58,10 @@ export function QuickPromptSheet({
     if (!canSaveDraft) return;
     setSaveState("saving");
     const id = draft.id ?? createCustomQuickPromptId();
-    const result = await savePreferences({
-      transform: (current) => ({
-        quickPrompts: toStoredQuickPrompts(
-          upsertQuickPrompt(resolveQuickPrompts(current.quickPrompts, m), draft, id),
-        ),
-      }),
-    });
+    const result = await savePrompts(
+      toStoredQuickPrompts(upsertQuickPrompt(resolveQuickPrompts(original, m), draft, id)),
+      original ?? null,
+    );
     if (result._tag === "Success") onClose();
     else setSaveState("failed");
   };

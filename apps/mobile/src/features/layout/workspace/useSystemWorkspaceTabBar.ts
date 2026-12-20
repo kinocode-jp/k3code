@@ -51,7 +51,7 @@ export function useFloatingWorkspaceTabs() {
   );
 }
 
-export function useSystemWorkspaceTabBar() {
+export function useFullWidthWorkspaceDock() {
   const deviceType = useDeviceType();
   const { layout } = useAdaptiveWorkspaceLayout();
   const sidebarTabs = useSidebarWorkspaceTabs();

@@ -1,11 +1,9 @@
-import { isBotThread } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
+import { isBotThread, isListedThreadLineage } from "@t3tools/contracts";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import { threadAttention } from "@t3tools/client-runtime/state/thread-list";
-import { effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
-import {
-  hasUnseenCompletion,
-  resolveThreadListRowStatus,
-} from "@t3tools/client-runtime/state/thread-status";
+import { isThreadWorking } from "@t3tools/client-runtime/state/thread-inbox";
+import { effectiveSnoozed, threadWokeAt } from "@t3tools/client-runtime/state/thread-settled";
+import { resolveThreadListRowStatus } from "@t3tools/client-runtime/state/thread-status";
 
 /** What a tab shows for the threads behind it. A count of 0 draws nothing. */
 export interface WorkspaceTabBadge {
@@ -22,39 +20,57 @@ export interface WorkspaceTabBadges {
 const NO_BADGE: WorkspaceTabBadge = { count: 0, attention: false };
 export const NO_WORKSPACE_TAB_BADGES: WorkspaceTabBadges = { threads: NO_BADGE, bots: NO_BADGE };
 
-/**
- * Notifications per tab: threads that wait on the user or finished unseen. A running thread is
- * not a notification, and a snoozed or archived one stays quiet until it comes back.
- */
-export function resolveWorkspaceTabBadges(
-  threads: ReadonlyArray<EnvironmentThreadShell>,
-  now: string,
-): WorkspaceTabBadges {
-  let threadCount = 0;
-  let threadWaits = false;
-  let botCount = 0;
-  let botWaits = false;
-  for (const thread of threads) {
-    if (thread.archivedAt !== null) continue;
-    const waits = threadAttention(thread, now) !== null;
-    const unread =
-      !waits &&
-      !effectiveSnoozed(thread, { now }) &&
-      resolveThreadListRowStatus(thread) === "ready" &&
-      hasUnseenCompletion(thread);
-    if (!waits && !unread) continue;
-    if (isBotThread(thread)) {
-      botCount += 1;
-      botWaits ||= waits;
-    } else {
-      threadCount += 1;
-      threadWaits ||= waits;
-    }
+export function notificationTab(
+  thread: EnvironmentThreadShell,
+  projects?: ReadonlySet<string>,
+): keyof WorkspaceTabBadges {
+  return isBotThread(thread, projects) ? "bots" : "threads";
+}
+
+type NotificationThread = EnvironmentThreadShell & { readonly childRequestAt?: number };
+
+export function pendingThreadReason(thread: NotificationThread, now: string) {
+  if (
+    thread.archivedAt !== null ||
+    thread.settledOverride === "settled" ||
+    !isListedThreadLineage(thread.lineage) ||
+    effectiveSnoozed(thread, { now }) ||
+    isThreadWorking(thread)
+  )
+    return null;
+  const status = resolveThreadListRowStatus(thread);
+  if (thread.lastVisitedAt) {
+    const visited = Date.parse(thread.lastVisitedAt);
+    const request = thread.source.pendingRuntimeRequest;
+    const message = thread.source.latestVisibleMessage;
+    const woke = threadWokeAt(thread, { now });
+    const activity = Math.max(
+      thread.childRequestAt ?? 0,
+      Date.parse(thread.createdAt),
+      thread.latestRun?.completedAt ? Date.parse(thread.latestRun.completedAt) : 0,
+      message ? DateTime.toEpochMillis(message.updatedAt) : 0,
+      request ? DateTime.toEpochMillis(request.createdAt) : 0,
+      thread.pendingUserInputAt ? Date.parse(thread.pendingUserInputAt) : 0,
+      woke ? Date.parse(woke) : 0,
+    );
+    if (visited >= activity) return null;
   }
-  if (threadCount === 0 && botCount === 0) return NO_WORKSPACE_TAB_BADGES;
+  return status;
+}
+
+export function resolveWorkspaceTabBadges(
+  threads: ReadonlyArray<NotificationThread>,
+  now: string,
+  projects?: ReadonlySet<string>,
+): WorkspaceTabBadges {
+  const counts = { threads: 0, bots: 0 };
+  for (const thread of threads) {
+    if (pendingThreadReason(thread, now)) counts[notificationTab(thread, projects)] += 1;
+  }
+  if (counts.threads === 0 && counts.bots === 0) return NO_WORKSPACE_TAB_BADGES;
   return {
-    threads: { count: threadCount, attention: threadWaits },
-    bots: { count: botCount, attention: botWaits },
+    threads: { count: counts.threads, attention: counts.threads > 0 },
+    bots: { count: counts.bots, attention: counts.bots > 0 },
   };
 }
 
