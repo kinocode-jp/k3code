@@ -23,6 +23,7 @@ import {
   AuthTerminalReadScope,
   AuthTerminalOperateScope,
   CommandId,
+  mcpClientScopes,
   MessageId,
   ORCHESTRATION_V2_WS_METHODS,
   RunId,
@@ -35,6 +36,7 @@ import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 import * as RpcTest from "effect/rpc/RpcTest";
 
+import { projectCommandsForScopes } from "../ws.ts";
 import {
   RPC_REQUIRED_SCOPES,
   requiredScopeForRpcMethod,
@@ -492,6 +494,11 @@ describe("settings mutation authorization", () => {
       expect(handled).toBe(2);
       expect(
         yield* client[WS_METHODS.serverUpdateSettings]({
+          patch: { removeProjectMcpServer: { projectId: ProjectId.make("project"), name: "docs" } },
+        }).pipe(Effect.flip),
+      ).toMatchObject({ requiredPermission: AuthSettingsWriteScope });
+      expect(
+        yield* client[WS_METHODS.serverUpdateSettings]({
           patch: { defaultRuntimeMode: "full-access" },
           providerInstanceMutation,
         }).pipe(Effect.flip),
@@ -526,8 +533,20 @@ describe("settings mutation authorization", () => {
         );
         expect(
           yield* client[WS_METHODS.serverUpdateSettings]({
+            patch: { autoUpdateProviders: true },
+          }).pipe(Effect.flip),
+        ).toMatchObject({ requiredPermission: AuthProvidersManageScope });
+        expect(
+          yield* client[WS_METHODS.serverUpdateSettings]({
             patch: {},
             providerInstanceMutation,
+          }).pipe(Effect.flip),
+        ).toMatchObject({ requiredPermission: AuthProvidersManageScope });
+        expect(
+          yield* client[WS_METHODS.serverUpdateSettings]({
+            patch: {
+              removeProjectMcpServer: { projectId: ProjectId.make("project"), name: "docs" },
+            },
           }).pipe(Effect.flip),
         ).toMatchObject({ requiredPermission: AuthProvidersManageScope });
         expect(

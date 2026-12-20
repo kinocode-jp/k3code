@@ -1,7 +1,7 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import type { EnvironmentId, ServerConfig } from "@t3tools/contracts";
 
-import { resolveThreadListV2RowStatus } from "../threads/threadListV2";
+import { resolveThreadListRowStatus } from "../threads/threadList";
 
 export interface J3OpsSummary {
   readonly workingCount: number;
@@ -44,13 +44,13 @@ export function summarizeJ3Operations(input: {
       continue;
     }
 
-    const status = resolveThreadListV2RowStatus(thread);
+    const status = resolveThreadListRowStatus(thread);
     switch (status) {
       case "working":
         workingCount += 1;
         break;
       case "waiting":
-        // resolveThreadListV2RowStatus maps both `runtime.status === "idle"` and
+        // resolveThreadListRowStatus maps both `runtime.status === "idle"` and
         // `runtime.status === "running" && blockedOnThreadWait === true` to "waiting".
         // Only count genuinely running threads waiting on child work as working.
         if (thread.runtime?.status === "running" && thread.blockedOnThreadWait === true) {

@@ -1,6 +1,6 @@
 import type { ScheduledTaskWebhookEndpoint } from "@t3tools/contracts";
 import { isLocalLoopbackHost } from "@t3tools/shared/hostClassification";
-import { mFallback, msg } from "gt-i18n";
+import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 
 export interface WebhookAddress {
@@ -24,7 +24,7 @@ export function isK3RelayWebhookUrl(
 export function webhookAddress(
   endpoint: ScheduledTaskWebhookEndpoint,
   httpBaseUrl: string | null,
-  resolve: M = mFallback,
+  resolve: M = mSource,
   k3RelayHookBaseUrl: string | null = null,
 ): WebhookAddress {
   if (endpoint.url !== null) {

@@ -34,14 +34,14 @@ export function runEnd(current: string, data: { status: unknown; strategyTask?: 
 }
 
 const unsupported = () => Effect.fail(problem("OpenDesign CLI ではこの操作を利用できません。"));
-function checkPolicy(policy: A.ProviderAdapterV2RuntimePolicy) {
+function checkPolicy(policy: A.ProviderAdapterRuntimePolicy) {
   return policy.runtimeMode === "full-access" && policy.interactionMode !== "plan"
     ? Effect.void
     : Effect.fail(problem("OpenDesign CLI はフルアクセスの通常モードで利用できます。"));
 }
 
 export function makeAdapter(instanceId: ProviderInstanceId, cli: Cli) {
-  return A.ProviderAdapterV2.of({
+  return A.ProviderAdapter.of({
     driver,
     instanceId,
     getCapabilities: Effect.fn("OpenDesign.getCapabilities")(function () {
@@ -51,19 +51,19 @@ export function makeAdapter(instanceId: ProviderInstanceId, cli: Cli) {
       return Effect.succeed(turnScopedSelectionTransition());
     }),
     openSession: Effect.fn("OpenDesign.openSession")(function* (
-      input: A.ProviderAdapterV2OpenSessionInput,
+      input: A.ProviderAdapterOpenSessionInput,
     ) {
       yield* checkPolicy(input.runtimePolicy);
       yield* cli.probe;
       const { providerSessionId } = input;
       const scope = yield* Effect.scope;
       const now = yield* DateTime.now;
-      const events = yield* Queue.unbounded<A.ProviderAdapterV2Event>();
-      const emit = (event: A.ProviderAdapterV2Event) =>
+      const events = yield* Queue.unbounded<A.ProviderAdapterEvent>();
+      const emit = (event: A.ProviderAdapterEvent) =>
         Queue.offer(events, event).pipe(Effect.asVoid);
       let active: { id: ProviderTurnId; run: string } | undefined;
       const startTurn = Effect.fn("OpenDesign.startTurn")(function* (
-        t: A.ProviderAdapterV2TurnInput,
+        t: A.ProviderAdapterTurnInput,
       ) {
         yield* checkPolicy(t.runtimePolicy);
         if (active) return yield* problem("OpenDesign は実行中です。");
@@ -263,7 +263,7 @@ export function makeAdapter(instanceId: ProviderInstanceId, cli: Cli) {
           threadId,
           existingProviderThread,
           forceNewNativeThread,
-        }: A.ProviderAdapterV2EnsureThreadInput) {
+        }: A.ProviderAdapterEnsureThreadInput) {
           if (existingProviderThread && !forceNewNativeThread)
             return { ...existingProviderThread, providerSessionId };
           const nativeId = yield* cli.create;
@@ -296,7 +296,7 @@ export function makeAdapter(instanceId: ProviderInstanceId, cli: Cli) {
         respondToRuntimeRequest: unsupported,
         rollbackThread: unsupported,
         forkThread: unsupported,
-      } satisfies A.ProviderAdapterV2SessionRuntime;
+      } satisfies A.ProviderAdapterSessionRuntime;
     }),
   });
 }

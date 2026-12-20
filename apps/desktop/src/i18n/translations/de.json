@@ -8,76 +8,125 @@
   "0d4569fb5cff90e0": "Es wird nach einer neueren Version gesucht…",
   "be924a534cb8ecc5": [
     "Version ",
-    ["version"],
+    [
+      "version"
+    ],
     " ist verfügbar. Sie kann eine Korrektur enthalten."
   ],
-  "72dea87608e4858d": ["Aktualisieren auf ", ["version"]],
+  "72dea87608e4858d": [
+    "Aktualisieren auf ",
+    [
+      "version"
+    ]
+  ],
   "812a885e5f097e12": [
     "Herunterladen von ",
-    ["version"],
+    [
+      "version"
+    ],
     ". K3 Code startet neu, sobald der Download abgeschlossen ist."
   ],
   "3ffc15c259685706": [
     "Herunterladen von ",
-    ["version"],
+    [
+      "version"
+    ],
     " (",
-    ["percent"],
+    [
+      "percent"
+    ],
     "%). K3 Code startet neu, sobald der Download abgeschlossen ist."
   ],
-  "bf2b26aeee1552f1": [
-    "Version ",
-    ["version"],
-    " wurde auf diesem Computer korrekt gestartet. Lade sie herunter und installiere sie, um zurückzukehren."
-  ],
-  "518893f91e445430": ["Herunterladen von ", ["version"]],
-  "60372d4553a730fd": "Hol dir eine andere Version von der Releases-Seite.",
+  "542df728e6d87def": "Auf der Releases-Seite findest du Updates.",
   "c53bda742e62e95f": "Releases öffnen",
   "aed5fc99d7e7eaee": "Die verwaltete Richtlinie deiner Organisation hat den Start von K3 Code verhindert. Sende die folgenden Details an deine IT-Administration.",
+  "4b99117c06a10209": [
+    "Version ",
+    [
+      "version"
+    ],
+    ". Logs: ",
+    [
+      "logDir"
+    ]
+  ],
   "ae53c573798d671a": "K3 Code konnte nicht starten",
   "2a1bb6d6e945a5e9": "Details kopieren",
   "36376190a4b2e0fa": "Beenden",
   "8ac85f6f6b935f15": "Der Server hat keine Ausgabe geschrieben.",
   "030d3f316bdbf4b2": [
     "Version ",
-    ["version"],
+    [
+      "version"
+    ],
     ". K3 Code versucht es im Hintergrund erneut. Protokolle: ",
-    ["logDir"]
+    [
+      "logDir"
+    ]
   ],
+  "1b72f23fba113a64": "Diese Version von T3 Code unterstützt den Migrationsverlauf der Datenbank nicht. Verwende den Build, der zuletzt in die Datenbank geschrieben hat, oder installiere ein kompatibles Update.",
   "4f12f349194f1c68": "WSL-Backend ist weiterhin nicht verfügbar",
   "f7e7482be3bd9137": "K3 Code verwendet für diesen Start das Windows-Backend und versucht WSL beim nächsten Start der App erneut.",
   "1d2cdba7f33a334f": "WSL-Backend konnte nicht starten",
   "b7d6e89350e5e02a": "Es wird auf das Windows-Backend zurückgegriffen, damit K3 Code starten kann. Aktiviere das WSL-Backend unter Einstellungen > Freigabe & Zugriff erneut, sobald die WSL-Distribution behoben ist.",
   "fced2fc35470dc9d": "Ein anderer K3 Code-Server, etwa der Hintergrunddienst, verwendet dieses Datenverzeichnis, oder dafür ist ein älterer Hintergrunddienst eingerichtet. Beende diesen Server oder versuche `k3 update`. Wenn der ältere Launcher nicht aktualisieren kann, führe `k3 service uninstall` aus und installiere den Dienst bei Bedarf mit `k3 service install` aus einer aktuellen CLI neu. Verwende `npx @kinocode/k3code@latest`, wenn `k3` fehlt oder veraltet ist, und übergib jedem Befehl `--base-dir` mit dem K3-Home des Dienstes. Öffne K3 Code danach erneut. Du kannst auch ein separates K3CODE_HOME festlegen und dich mit dem laufenden Server koppeln.",
+  "38e87d73a978d157": [
+    "Another K3 Code server, such as the background service, is using this data directory, or an older background service is set up for it. Stop that server or try `k3 update`. If the older launcher cannot update, run `k3 service uninstall` and optionally reinstall with `k3 service install` from a current CLI. Use `npx k3@latest` if `k3` is missing or outdated, and pass `",
+    [
+      "flag"
+    ],
+    "` to each command. Then reopen K3 Code. You can also set a separate K3CODE_HOME and pair with the running server."
+  ],
   "4df59c04bb9d45f6": [
     "Der K3 Code-Hintergrunddienst verwendet dieses K3-Home (PID ",
-    ["pid"],
+    [
+      "pid"
+    ],
     ", Port ",
-    ["port"],
+    [
+      "port"
+    ],
     ", Version ",
-    ["version"],
+    [
+      "version"
+    ],
     "). Beende ihn mit `k3 service uninstall` und übergib dabei `--base-dir` mit diesem K3-Home, und öffne K3 Code danach erneut. Du kannst auch ein separates K3CODE_HOME festlegen und dich mit dem laufenden Server koppeln."
   ],
   "e36d8c8edf881bc4": [
     "Der K3 Code-Hintergrunddienst verwendet dieses K3-Home (PID ",
-    ["pid"],
+    [
+      "pid"
+    ],
     ", Port ",
-    ["port"],
+    [
+      "port"
+    ],
     "). Beende ihn mit `k3 service uninstall` und übergib dabei `--base-dir` mit diesem K3-Home, und öffne K3 Code danach erneut. Du kannst auch ein separates K3CODE_HOME festlegen und dich mit dem laufenden Server koppeln."
   ],
   "be79703c95c1354e": [
     "Ein anderer K3 Code-Server (zum Beispiel `k3 serve` oder einer, der über SSH gestartet wurde) verwendet dieses K3-Home (PID ",
-    ["pid"],
+    [
+      "pid"
+    ],
     ", Port ",
-    ["port"],
+    [
+      "port"
+    ],
     ", Version ",
-    ["version"],
+    [
+      "version"
+    ],
     "). Wenn eine K3 Code-App auf einem anderen Rechner ihn über SSH gestartet hat, startet diese App ihn neu: Entferne oder trenne dort diese SSH-Umgebung oder beende diese App. Beende dann den Server und öffne K3 Code erneut. Du kannst auch ein separates K3CODE_HOME festlegen und dich mit dem laufenden Server koppeln."
   ],
   "43f4d5ea8db7f631": [
     "Ein anderer K3 Code-Server (zum Beispiel `k3 serve` oder einer, der über SSH gestartet wurde) verwendet dieses K3-Home (PID ",
-    ["pid"],
+    [
+      "pid"
+    ],
     ", Port ",
-    ["port"],
+    [
+      "port"
+    ],
     "). Wenn eine K3 Code-App auf einem anderen Rechner ihn über SSH gestartet hat, startet diese App ihn neu: Entferne oder trenne dort diese SSH-Umgebung oder beende diese App. Beende dann den Server und öffne K3 Code erneut. Du kannst auch ein separates K3CODE_HOME festlegen und dich mit dem laufenden Server koppeln."
   ],
   "90ccaf218f2b1927": "Bildschirmaufnahme einrichten",
@@ -89,30 +138,97 @@
   "8930286b4c6e67d8": "Dieses Zertifikat wurde von keiner vertrauenswürdigen Stelle ausgestellt.",
   "fafa28a9a0c86ad8": "Dieses Zertifikat gilt nicht für diese Adresse.",
   "534feb3050ddeb82": "Dieses Zertifikat ist abgelaufen oder noch nicht gültig.",
-  "b5c3a0e2519a5be0": [["origin"], " möchte auf deine Kamera und dein Mikrofon zugreifen"],
-  "b1ae3d5ae4066f18": [["origin"], " möchte auf dein Mikrofon zugreifen"],
-  "fae6dfa023d0a4a4": [["origin"], " möchte auf deine Kamera zugreifen"],
+  "b5c3a0e2519a5be0": [
+    [
+      "origin"
+    ],
+    " möchte auf deine Kamera und dein Mikrofon zugreifen"
+  ],
+  "b1ae3d5ae4066f18": [
+    [
+      "origin"
+    ],
+    " möchte auf dein Mikrofon zugreifen"
+  ],
+  "fae6dfa023d0a4a4": [
+    [
+      "origin"
+    ],
+    " möchte auf deine Kamera zugreifen"
+  ],
   "debde9bc0c61a693": "macOS hat den Zugriff von K3 Code auf deine Kamera und dein Mikrofon blockiert",
   "710515bb9dbcbd5c": "macOS hat den Zugriff von K3 Code auf dein Mikrofon blockiert",
   "86a066c2ad513d48": "macOS hat den Zugriff von K3 Code auf deine Kamera blockiert",
   "c345d00924a92be1": "Öffnen",
   "744985ab3a0d1e4e": "Abbrechen",
-  "7fbe6d61df6b59b8": ["Diesen ", ["protocol"], "-Link öffnen?"],
-  "e2bde7802b0fb8b2": ["Eine Seite im Browser möchte eine andere Anwendung öffnen:\n\n", ["url"]],
+  "7fbe6d61df6b59b8": [
+    "Diesen ",
+    [
+      "protocol"
+    ],
+    "-Link öffnen?"
+  ],
+  "e2bde7802b0fb8b2": [
+    "Eine Seite im Browser möchte eine andere Anwendung öffnen:\n\n",
+    [
+      "url"
+    ]
+  ],
   "c4e4ae0b8fe1b147": "Vertrauen und merken",
-  "1c99bdb4ea717497": [["host"], " hat ein nicht vertrauenswürdiges Zertifikat"],
-  "cf80c5ce72c27154": ["Ausgestellt für: ", ["name"]],
-  "b6276c40af82225c": ["Ausgestellt von: ", ["name"]],
-  "d6aea91e5a2a33c0": ["Gültig: ", ["start"], " – ", ["end"]],
-  "b6885e2f5a4dda1a": ["Fingerabdruck: ", ["fingerprint"]],
+  "1c99bdb4ea717497": [
+    [
+      "host"
+    ],
+    " hat ein nicht vertrauenswürdiges Zertifikat"
+  ],
+  "cf80c5ce72c27154": [
+    "Ausgestellt für: ",
+    [
+      "name"
+    ]
+  ],
+  "b6276c40af82225c": [
+    "Ausgestellt von: ",
+    [
+      "name"
+    ]
+  ],
+  "d6aea91e5a2a33c0": [
+    "Gültig: ",
+    [
+      "start"
+    ],
+    " – ",
+    [
+      "end"
+    ]
+  ],
+  "b6885e2f5a4dda1a": [
+    "Fingerabdruck: ",
+    [
+      "fingerprint"
+    ]
+  ],
   "adb80c5e0028772a": "Vertraue ihm nur, wenn du weißt, dass dieses Zertifikat zu der Website gehört. Wenn du die Cookies dieses Browserprofils löschst, wird es vergessen.",
-  "08b5d738539b7463": ["Dem Zertifikat konnte nicht vertraut werden: ", ["host"]],
+  "08b5d738539b7463": [
+    "Dem Zertifikat konnte nicht vertraut werden: ",
+    [
+      "host"
+    ]
+  ],
   "0cf1e0c7a85a1d3f": "K3 Code konnte diese Genehmigung nicht speichern, daher bleibt die Seite blockiert. Prüfe, ob der Datenträger voll ist und der Datenordner beschreibbar ist, und versuche es dann erneut.",
   "68efd8afc5acda41": "Zulassen",
   "b99b41c2bbd45a69": "Blockieren",
-  "50f30c68d9047924": [["origin"], " möchte deinen Standort wissen"],
+  "50f30c68d9047924": [
+    [
+      "origin"
+    ],
+    " möchte deinen Standort wissen"
+  ],
   "d2531b5fc19c58b3": [
-    ["origin"],
+    [
+      "origin"
+    ],
     " möchte in die Zwischenablage kopierten Text und kopierte Bilder sehen"
   ],
   "486f621b9cf57a65": "Erlaube K3 Code in den Systemeinstellungen › Datenschutz & Sicherheit und starte K3 Code dann neu.",
@@ -120,52 +236,114 @@
   "21da1557b49dac2b": "Bleiben",
   "91e43e48467582a4": "Diese Seite verlassen?",
   "024cc23f99870bbd": "Deine Änderungen werden möglicherweise nicht gespeichert.",
-  "2605288cfd106cc8": ["Vorschau · ", ["title"]],
+  "2605288cfd106cc8": [
+    "Vorschau · ",
+    [
+      "title"
+    ]
+  ],
   "5fc83e63e028cfed": "Browser-Vorschau",
   "9a977b37cce7d9ea": "Unbenannter Passkey",
   "8cfcc2b2943aae3e": "Passkey auswählen",
+  "1cf3eda3c00343a1": "Falls du ein AppImage entpackt hast, ändere das Ziel deiner Verknüpfung auf die ursprüngliche AppImage-Datei oder installiere unter Ubuntu oder Debian das .deb-Paket. Bei einer Installation über einen Paketmanager nutze diesen für Updates.",
   "936b24e87270b744": "Nightly",
   "e0b83984bb26f730": "Stable",
   "401d077e95c45668": "Du bist auf dem neuesten Stand!",
-  "05bd0c32132aab06": ["K3 Code ", ["version"], " ist derzeit die neueste verfügbare Version."],
+  "05bd0c32132aab06": [
+    "K3 Code ",
+    [
+      "version"
+    ],
+    " ist derzeit die neueste verfügbare Version."
+  ],
+  "c38ec1ad5100c82e": "Manuelles Update erforderlich",
   "bc180ba81f137d59": "Update verfügbar",
   "683e5368b6b863cc": "Eine neue Version von K3 Code ist verfügbar.",
-  "3e894a385d6e6480": ["K3 Code ", ["version"], " ist verfügbar."],
-  "d5e4ea3685d032f3": ["Du verwendest K3 Code ", ["version"], "."],
+  "3e894a385d6e6480": [
+    "K3 Code ",
+    [
+      "version"
+    ],
+    " ist verfügbar."
+  ],
+  "50423d47fe8e463f": "Diese Kopie kann keine Updates installieren. Starte das AppImage direkt oder installiere unter Ubuntu oder Debian das .deb-Paket.",
+  "9836bb67559ddebc": "Downloads öffnen",
+  "d5e4ea3685d032f3": [
+    "Du verwendest K3 Code ",
+    [
+      "version"
+    ],
+    "."
+  ],
   "716c7a6c7bba40ad": "Herunterladen",
   "e821adbeb7085e2f": "Später",
   "6b1b0f96f8c91702": "Update wird heruntergeladen",
   "55e01d8588306f23": "Eine neue Version von K3 Code wird bereits heruntergeladen.",
-  "7f9fd6e250ad8f9b": ["K3 Code ", ["version"], " wird bereits heruntergeladen."],
+  "7f9fd6e250ad8f9b": [
+    "K3 Code ",
+    [
+      "version"
+    ],
+    " wird bereits heruntergeladen."
+  ],
   "e53efea34895f488": "Update bereit",
-  "e11a2d2ffaa682be": "Eine neue Version von K3 Code ist zur Installation bereit.",
-  "5f1fcf174e3922ae": ["K3 Code ", ["version"], " ist zur Installation bereit."],
-  "3ba498414652da1d": "K3 Code startet neu, um das Update zu installieren. Laufende Aufgaben werden unterbrochen.",
+  "5565c71b971fc3dd": "Eine neue Version von T3 Code ist bereit zur Installation.",
+  "302750b9666e25e9": [
+    "T3 Code ",
+    [
+      "version"
+    ],
+    " ist bereit zur Installation."
+  ],
+  "20e91b9d22c2f46f": "T3 Code startet zur Installation neu. Laufende Aufgaben werden unterbrochen.",
   "2a756fa33474e953": "Neu starten",
   "ff98238d55935e08": "Updateprüfung fehlgeschlagen",
   "fd5639b545281ae6": "Es konnte nicht nach Updates gesucht werden.",
   "e370358afa225f8f": [
     "Dieser ",
-    ["build"],
+    [
+      "build"
+    ],
     "-Build kann sich nicht allein aus dem Kanal ",
-    ["saved"],
+    [
+      "saved"
+    ],
     " aktualisieren. Stelle den Update-Kanal wieder auf ",
-    ["build"],
+    [
+      "build"
+    ],
     " um, oder verwende „Review“ neben Update-Kanal, um den Wechsel zu ",
-    ["saved"],
+    [
+      "saved"
+    ],
     " erneut zu versuchen."
   ],
   "1f5f812f6dfbddce": "Ein unbekannter Fehler ist aufgetreten. Bitte versuche es später noch einmal.",
   "21f3082feec7a4a3": "Updates nicht verfügbar",
   "f50c240922fc42a6": "Automatische Updates sind derzeit nicht verfügbar.",
-  "461d2709ee66419a": ["Über ", ["appName"]],
+  "461d2709ee66419a": [
+    "Über ",
+    [
+      "appName"
+    ]
+  ],
   "7899be6b2ab267c9": "Nach Updates suchen...",
   "87111169e6f002e4": "Einstellungen...",
   "4a68edd86ac8138e": "Dienste",
-  "ea5807311cde5ccb": ["Ausblenden von ", ["appName"]],
+  "ea5807311cde5ccb": [
+    "Ausblenden von ",
+    [
+      "appName"
+    ]
+  ],
   "ed6261c81e85b1be": "Andere ausblenden",
   "683ee862a8f20cb3": "Alle einblenden",
-  "3b81d07d6c446645": ["Beenden von ", ["appName"]],
+  "3b81d07d6c446645": [
+    "Beenden von ",
+    [
+      "appName"
+    ]
+  ],
   "0d91c5bf1f88e860": "Ablage",
   "3d4f5cfdfbc1ee83": "Entwicklertools schließen",
   "2fc9e196cf9b50a6": "Fenster schließen",
@@ -233,5 +411,10 @@
   "4188ef53a7b02ef1": "Bilder",
   "0d680467d8f17ba2": "Geteilt",
   "5790f995d6b3fcc6": "Standardprofil",
-  "59c463a7e58bc2e8": ["Profil ", ["id"]]
+  "59c463a7e58bc2e8": [
+    "Profil ",
+    [
+      "id"
+    ]
+  ]
 }

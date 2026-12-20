@@ -5,6 +5,7 @@ import { create } from "zustand";
 
 import { isElectron } from "./env";
 import { readAppliedThemeCss, subscribeThemeCss } from "./themeCss";
+import { trackPenPresses } from "./lib/pressPointer";
 
 import {
   destinationKey,
@@ -225,6 +226,7 @@ function trackWindowButtons(child: Document, name: string): () => void {
   if (typeof onChange !== "function") return () => {};
   return onChange((fullscreen) => {
     child.body.toggleAttribute("data-popout-window-buttons", !fullscreen);
+    child.body.toggleAttribute("data-window-fullscreen", fullscreen);
   }, name);
 }
 
@@ -394,6 +396,7 @@ export async function openPopout(
     const child = window.open("about:blank", name, "popup");
     if (child === null) return false;
     makeNodesWithThisDocument(child.document);
+    trackPenPresses(child.document);
     const stopMirroringDocument = mirrorDocumentStyles(child.document);
     const stopTrackingWindowButtons = trackWindowButtons(child.document, name);
     const stopMirroringStyles = () => {
@@ -410,16 +413,12 @@ export async function openPopout(
     // it shows it, and the composer's editor is destroyed when its first render is not shown at
     // once.
     const ready = await Promise.race([
-      Promise.all([
-        import("./components/ChatView"),
-        import("./pierre-icons"),
-        stylesLoaded(child.document),
-      ]),
+      Promise.all([import("./components/threadPopoutChat"), stylesLoaded(child.document)]),
       closed,
     ]);
     if (ready === "closed" || cancelled || child.closed) return true;
     // The chat's file icons point at a sprite, which they find only in their own document.
-    ready[1].ensurePierreIconSprite(child.document);
+    ready[0].ensurePierreIconSprite(child.document);
     await window.desktopBridge?.configurePopout?.({
       name,
       pinned: placement.pinned,
@@ -434,7 +433,7 @@ export async function openPopout(
       window: child,
       chat: createPopoutContainer(child.document),
       popups: createPopoutContainer(child.document),
-      ChatView: ready[0].default,
+      ChatView: ready[0].ChatView,
       stopMirroringStyles,
     };
     // The user closing the window returns the thread to the main window.

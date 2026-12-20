@@ -1,3 +1,4 @@
+/// <reference lib="dom" />
 // `test` for web scenarios: e2e's web test plus `t3`, which seeds state and opens the signed-in
 // app. `t3-mobile.ts` is the same for the iOS app.
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -5,6 +6,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NodeWS from "@effect/platform-node/NodeWS";
 import { test as base, type Cookie } from "@e2e-dev/web";
 import {
+  type ClientSettings,
   CommandId,
   EnvironmentHttpApi,
   ORCHESTRATION_PROTOCOL_VERSION,

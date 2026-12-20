@@ -186,7 +186,7 @@ function ImagePreviewPageHeader(header: { readonly imageIndex: number }) {
   const gt = useGT();
   const insets = useSafeAreaInsets();
   const mediaActions = useMediaActions(source?.actionsSource, props.onRequestClose, {
-    getSaveImageSignal: props.getSaveImageSignal,
+    keepSavingAfterClose: true,
     onAttachFile: props.onAttachFile,
   });
   return (

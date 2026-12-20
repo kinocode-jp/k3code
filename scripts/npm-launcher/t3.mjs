@@ -75,6 +75,8 @@ async function download(url, file) {
   return hash.digest("hex");
 }
 
+const executable = (dir) => path.join(dir, process.platform === "win32" ? "t3.exe" : "t3");
+
 async function install(dir, key) {
   const archive = `t3-${version}-${key}.${process.platform === "win32" ? "zip" : "tar.gz"}`;
   const base = (
@@ -104,16 +106,12 @@ async function install(dir, key) {
     });
     if (extract.status !== 0) throw new Error(`could not extract ${archive}`);
     fs.rmSync(file);
-    const validate = spawnSync(
-      path.join(staging, process.platform === "win32" ? "t3.exe" : "t3"),
-      ["--version"],
-      {
-        stdio: ["ignore", "ignore", "pipe"],
-        encoding: "utf8",
-        timeout: 30_000,
-        killSignal: "SIGKILL",
-      },
-    );
+    const validate = spawnSync(executable(staging), ["--version"], {
+      stdio: ["ignore", "ignore", "pipe"],
+      encoding: "utf8",
+      timeout: 30_000,
+      killSignal: "SIGKILL",
+    });
     if (validate.status !== 0) {
       throw executableError(
         key,
@@ -131,13 +129,16 @@ async function install(dir, key) {
 
 const isComplete = (dir) => {
   try {
-    return fs.readFileSync(path.join(dir, ".install-complete"), "utf8").trim() === version;
+    return (
+      fs.readFileSync(path.join(dir, ".install-complete"), "utf8").trim() === version &&
+      fs.statSync(executable(dir)).isFile()
+    );
   } catch {
     return false;
   }
 };
 
-/** Preserve concurrently published complete installs; replace only incomplete folders without the completion marker. */
+/** Preserve concurrently published complete installs; replace only incomplete folders. */
 function publish(staging, dir) {
   try {
     fs.renameSync(staging, dir);

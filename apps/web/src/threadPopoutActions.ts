@@ -1,9 +1,9 @@
+import { m } from "./i18n/messages";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
-import { msg } from "gt-react";
+import { type M, msg } from "gt-react";
 
 import { toastManager } from "./components/ui/toast";
-import { m } from "./i18n/messages";
 import { useOwnerWindow } from "./lib/ownerWindow";
 import type { Destination } from "./popoutLayout";
 import { closeThreadPopout, openPopout, useThreadPopoutStore } from "./threadPopoutStore";

@@ -16,7 +16,7 @@ import {
   ProviderInstanceId,
 } from "./providerInstance.ts";
 import {
-  ClientSettingsPatch,
+  type ClientSettingsPatch,
   ClientSettingsSchema,
   ClaudeSettings,
   DEFAULT_SERVER_SETTINGS,
@@ -26,13 +26,13 @@ import {
   resolveIdleCompaction,
   resolveProjectProviderInstanceEnabled,
   resolveProviderInstanceEnabled,
+  resolveReportedProviderEnabled,
   ServerSettings,
   ServerSettingsPatch,
   withIdleCompaction,
 } from "./settings.ts";
 
 const decodeClientSettings = Schema.decodeUnknownSync(ClientSettingsSchema);
-const decodeClientSettingsPatch = Schema.decodeUnknownSync(ClientSettingsPatch);
 const encodeClientSettings = Schema.encodeSync(ClientSettingsSchema);
 const decodeServerSettings = Schema.decodeUnknownSync(ServerSettings);
 const encodeProviderInstanceEnvironment = Schema.encodeSync(ProviderInstanceEnvironment);
@@ -338,12 +338,18 @@ describe("ClientSettings.defaultThreadEnvironmentId", () => {
     expect(
       decodeClientSettings({ defaultThreadEnvironmentId: "env-spark" }).defaultThreadEnvironmentId,
     ).toBe("env-spark");
+    const selected = decodeClientSettings({ defaultThreadEnvironmentId: "env-spark" });
+    const patch: ClientSettingsPatch = {
+      defaultThreadEnvironmentId: selected.defaultThreadEnvironmentId,
+    };
+    const reset: ClientSettingsPatch = { defaultThreadEnvironmentId: null };
     expect(
-      decodeClientSettingsPatch({ defaultThreadEnvironmentId: "env-spark" })
+      decodeClientSettings({ ...encodeClientSettings(decodeClientSettings({})), ...patch })
         .defaultThreadEnvironmentId,
     ).toBe("env-spark");
     expect(
-      decodeClientSettingsPatch({ defaultThreadEnvironmentId: null }).defaultThreadEnvironmentId,
+      decodeClientSettings({ ...encodeClientSettings(selected), ...reset })
+        .defaultThreadEnvironmentId,
     ).toBeNull();
   });
 });

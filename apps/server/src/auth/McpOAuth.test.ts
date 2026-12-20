@@ -1,9 +1,10 @@
+import { type EnvironmentCloudLinkStateResult } from "@t3tools/contracts";
+import * as CloudLink from "../cloud/CloudLink.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   AuthStandardClientScopes,
   type AuthCreatePairingCredentialInput,
-  type EnvironmentCloudLinkStateResult,
   EnvironmentHttpApi,
   MCP_PEER_LINK_SOFTWARE_ID,
 } from "@t3tools/contracts";
@@ -22,7 +23,6 @@ import * as HttpApi from "effect/http-api/HttpApi";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import * as Schema from "effect/Schema";
 
-import * as CloudLink from "../cloud/CloudLink.ts";
 import * as ServerConfig from "../config.ts";
 import { makeDpopKey } from "./dpop.testkit.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
@@ -50,6 +50,7 @@ const notLinked: EnvironmentCloudLinkStateResult = {
   relayIssuer: null,
   publishAgentActivity: false,
 };
+
 const makeLayerRoutes = (
   capture: (auth: EnvironmentAuth.EnvironmentAuth["Service"]) => void,
   linkState: EnvironmentCloudLinkStateResult,
@@ -84,7 +85,7 @@ const makeLayerRoutes = (
     HttpApiBuilder.layer(AuthTestApi).pipe(
       Layer.provide(AuthHttp.layer),
       Layer.provide(
-        McpOAuthHttp.layer.pipe(
+        McpOAuthHttp.layerWithLinkState(() => Effect.succeed(linkState)).pipe(
           Layer.provide(McpOAuth.layer),
           Layer.provide(settingsLayer),
           Layer.provide(
@@ -107,7 +108,6 @@ const makeLayerRoutes = (
         Layer.provideMerge(Etag.layerWeak),
       ),
     ),
-    Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
   );
 };
 
@@ -143,8 +143,7 @@ const withRoutes = <A, E>(
   managedPolicy?: Parameters<typeof ManagedPolicy.layerTest>[0],
 ) =>
   Effect.gen(function* () {
-    const random = yield* SecureRandom.SecureRandom;
-    const context = Context.make(SecureRandom.SecureRandom, random);
+    const clock = yield* Clock.Clock;
     let routerAuth: EnvironmentAuth.EnvironmentAuth["Service"] | undefined;
     const layerRoutes = makeLayerRoutes(
       (auth) => {
@@ -159,13 +158,13 @@ const withRoutes = <A, E>(
       Effect.sync(() => HttpRouter.toWebHandler(layerRoutes, { disableLogger: true })),
       (web) =>
         Effect.gen(function* () {
-          const handler: Handler = (request) => Effect.promise(() => web.handler(request, context));
+          const handler: Handler = (request) => Effect.promise(() => web.handler(request));
           yield* handler(at("/.well-known/oauth-authorization-server"));
           return yield* use(handler, routerAuth!);
         }),
       (web) => Effect.promise(() => web.dispose()),
     );
-  }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)));
+  });
 
 const json = <A>(response: Response) => Effect.promise(() => response.json() as Promise<A>);
 
@@ -389,7 +388,7 @@ it.effect("registers loopback and https clients and never redirects for an unver
   ),
 );
 
-it.live("signs in with a pairing code and issues a token only /mcp accepts", () =>
+it.effect("signs in with a pairing code and issues a token only /mcp accepts", () =>
   withRoutes((handler, auth) =>
     Effect.gen(function* () {
       const clientId = yield* registeredClientId(handler);
@@ -682,7 +681,7 @@ it.live("issues no session for a sign-in approved before all other sessions were
   ),
 );
 
-it.live("rejects a wrong PKCE verifier and spends the code", () =>
+it.effect("rejects a wrong PKCE verifier and spends the code", () =>
   withRoutes((handler, auth) =>
     Effect.gen(function* () {
       const clientId = yield* registeredClientId(handler);
@@ -715,7 +714,7 @@ it.live("rejects a wrong PKCE verifier and spends the code", () =>
   ),
 );
 
-it.live(
+it.effect(
   "denies and refuses codes bound to another client's key or without the scopes it grants",
   () =>
     withRoutes((handler, auth) =>
@@ -792,7 +791,7 @@ it.live(
     ),
 );
 
-it.live("an app approval code approves only an app sign-in, at its own level", () =>
+it.effect("an app approval code approves only an app sign-in, at its own level", () =>
   withRoutes((handler, auth) =>
     Effect.gen(function* () {
       const clientId = yield* registeredClientId(handler);

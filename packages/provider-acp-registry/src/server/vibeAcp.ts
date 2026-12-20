@@ -1,5 +1,5 @@
 import type { OrchestrationV2UserInputQuestion, UserInputAnswerNotes } from "@t3tools/contracts";
-import type { AcpAdapterV2Flavor } from "@t3tools/provider-acp/server/adapter";
+import type { AcpAdapterFlavor } from "@t3tools/provider-acp/server/adapter";
 import { parseElicitationForm } from "@t3tools/provider-acp/server/elicitationForm";
 
 type Question = OrchestrationV2UserInputQuestion;
@@ -71,7 +71,7 @@ function multiSelectValues(
  * multi-select answer is a list, so its typed text and attachment references join that list.
  */
 export const extractMistralVibeElicitationForm: NonNullable<
-  AcpAdapterV2Flavor["extractElicitationForm"]
+  AcpAdapterFlavor["extractElicitationForm"]
 > = (request) => {
   if (request.mode !== "form") return undefined;
   const form = parseElicitationForm(request.requestedSchema, request.message, { allowOther: true });

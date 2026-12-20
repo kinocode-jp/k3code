@@ -1,5 +1,6 @@
 import { requireOptionalNativeModule } from "expo";
 
+import { getMessages } from "gt-react-native";
 import { m, type MessageResolver } from "../i18n/messages";
 import {
   agentActivityWidgetTimeline,
@@ -64,7 +65,7 @@ export async function setRelayActivityWidgetEnabled(enabled: boolean) {
 async function updateTimeline(
   source: AgentActivityWidgetSource,
   publishedAt: number,
-  resolve: MessageResolver,
+  resolve: MessageResolver | undefined,
 ) {
   const native = nativeStorage();
   if (!native) return;

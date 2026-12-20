@@ -114,7 +114,7 @@ const isSshLaunchedServe = (pid: number) =>
   );
 
 /**
- * A server that a T3 Code app on another machine launched over SSH, recorded as `managed`
+ * A server that a K3 Code app on another machine launched over SSH, recorded as `managed`
  * under `<home>/ssh-launch/<key>/`. A newer one may have migrated the database past this app.
  */
 const isYieldingSshServer = Effect.fn("DesktopHomeOwner.isYieldingSshServer")(function* (
@@ -148,7 +148,7 @@ const isYieldingSshServer = Effect.fn("DesktopHomeOwner.isYieldingSshServer")(fu
 });
 
 /**
- * Stops a server that another machine's T3 Code app launched over SSH on this home, so this app
+ * Stops a server that another machine's K3 Code app launched over SSH on this home, so this app
  * can own it. That app restarts its server through the launch script, which waits on the launch
  * lock held here until this app's backend owns the home, and then adopts that backend instead.
  */
@@ -220,14 +220,26 @@ export const awaitHomeAvailable = Effect.fn("DesktopHomeOwner.awaitHomeAvailable
   return true;
 });
 
-export const homeOwnedMessage = (owner: Option.Option<HomeOwner>): string =>
-  Option.match(owner, {
-    onNone: () =>
-      m(
+/**
+ * For a home whose owner is unknown. `baseDir` is the T3 home itself (not its `userdata`), or null
+ * when the backend's home is not known here, as for a WSL distro without an absolute K3CODE_HOME.
+ */
+export const unknownHomeOwnerMessage = (baseDir: string | null): string =>
+  baseDir === null
+    ? m(
         msg(
           "Another K3 Code server, such as the background service, is using this data directory, or an older background service is set up for it. Stop that server or try `k3 update`. If the older launcher cannot update, run `k3 service uninstall` and optionally reinstall with `k3 service install` from a current CLI. Use `npx @kinocode/k3code@latest` if `k3` is missing or outdated, and pass `--base-dir` with the service's K3 home to each command. Then reopen K3 Code. You can also set a separate K3CODE_HOME and pair with the running server.",
         ),
-      ),
+      )
+    : m(
+        msg`Another K3 Code server, such as the background service, is using this data directory, or an older background service is set up for it. Stop that server or try \`k3 update\`. If the older launcher cannot update, run \`k3 service uninstall\` and optionally reinstall with \`k3 service install\` from a current CLI. Use \`npx k3@latest\` if \`k3\` is missing or outdated, and pass \`${{ flag: `--base-dir "${baseDir}"` }}\` to each command. Then reopen K3 Code. You can also set a separate K3CODE_HOME and pair with the running server.`,
+      );
+
+/** `baseDir` is the T3 home itself, not its `userdata` state directory. */
+export const homeOwnedMessage = (owner: Option.Option<HomeOwner>, baseDir: string): string => {
+  const uninstallCommand = `k3 service uninstall --base-dir "${baseDir}"`;
+  return Option.match(owner, {
+    onNone: () => unknownHomeOwnerMessage(baseDir),
     onSome: (owner) => {
       const variables = {
         pid: String(owner.pid),
@@ -252,3 +264,4 @@ export const homeOwnedMessage = (owner: Option.Option<HomeOwner>): string =>
           );
     },
   });
+};

@@ -10,7 +10,7 @@ import {
   subscribeClientSettings,
   subscribeClientSettingsHydration,
 } from "~/hooks/useSettings";
-import { getI18nSnapshot, subscribeI18n } from "~/i18n/runtime";
+import { getFormattingLocale, subscribeI18n } from "~/i18n/runtime";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { environmentPresentations } from "~/state/presentation";
 import { previewEnvironment } from "~/state/preview";
@@ -53,7 +53,7 @@ export function startBrowserProfileReporting(): () => void {
       profiles: settings.browserProfiles,
       defaultProfileId: settings.browserDefaultProfileId,
       recordingFrameRate: settings.browserRecordingFrameRate,
-      locale: getI18nSnapshot().locale,
+      locale: getFormattingLocale() ?? navigator.language,
     };
     const targets = appAtomRegistry.get(reportTargetsAtom);
     void dispatchDueProfileReports(reported, targets, input, (environmentId, reportInput) =>

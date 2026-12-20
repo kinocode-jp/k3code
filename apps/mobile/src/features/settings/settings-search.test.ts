@@ -1,4 +1,4 @@
-import { mFallback } from "gt-react-native";
+import { mSource } from "gt-react-native";
 import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts";
 import { changedMobileSettings } from "./changed-settings";
 import { readTopic } from "./settings-topics";
@@ -81,7 +81,7 @@ it.each([
 it("日本語の設定名の一部からメンテナンスに移動できる", () => {
   const rows = [{ id: "SettingsEnvironmentMaintenance", label: "メンテナンス" }];
   const result = filterSettingsSections([{ rows }], "スリープ", (message) => {
-    const text = mFallback(message);
+    const text = mSource(message);
     return text === "Keep awake while agents work" ? "エージェントの作業中はスリープしない" : text;
   });
   expect(result).toEqual([{ rows }]);

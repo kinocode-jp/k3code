@@ -18,7 +18,7 @@ const APP_BUNDLE_ID = isDevelopment
   ? `jp.kinocode.k3code.dev.${devBundleIdSuffix || "local"}`
   : "jp.kinocode.k3code";
 const APP_PROTOCOL_SCHEMES = isDevelopment ? ["k3code-dev"] : ["k3code"];
-const LAUNCHER_VERSION = 21;
+const LAUNCHER_VERSION = 22;
 const developmentMacIconPngPath = NodePath.join(
   repoRoot,
   "assets",

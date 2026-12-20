@@ -7,7 +7,7 @@ import {
   UsageLimitSourceId,
 } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
-import { mFallback, type M, type Msg } from "gt-i18n";
+import { mSource, type M, type Msg } from "gt-i18n";
 
 import {
   type LimitAccount,
@@ -746,6 +746,51 @@ describe("pools", () => {
     ).toEqual(["weekly", "weekly:secondary"]);
   });
 
+  it("keeps Codex monthly subscription usage separate from individual credit caps", () => {
+    const monthly = {
+      id: "primary",
+      kind: "monthly",
+      label: "Monthly",
+      usedPercent: 20,
+      windowDurationMins: 30 * 24 * 60,
+    } as const;
+    const individual = {
+      id: "individual",
+      kind: "monthly",
+      label: "Monthly credit limit",
+      usedPercent: 100,
+    } as const;
+    const account = (id: string, windows: LimitAccount["limits"]["windows"]): LimitAccount => ({
+      key: id,
+      driver: ProviderDriverKind.make("codex"),
+      displayName: id,
+      email: undefined,
+      plan: undefined,
+      accentColor: undefined,
+      environments: [],
+      sourceLabel: null,
+      redeem: null,
+      limits: { checkedAt, windows },
+    });
+
+    for (const accounts of [
+      [account("a", [monthly]), account("b", [individual])],
+      [account("a", [individual]), account("b", [monthly])],
+      [account("a", [monthly, individual]), account("b", [individual])],
+      [account("a", [individual, monthly]), account("b", [monthly])],
+    ]) {
+      const [pool] = collectLimitPools(accounts, now);
+      const rows = new Map(pool?.windows.map((row) => [row.id, row]));
+      expect(rows.size).toBe(2);
+      const subscription = rows.get("monthly");
+      const credits = rows.get("monthly:individual");
+      expect(subscription).toMatchObject({ label: "Monthly", remainingPercent: 80 });
+      expect(credits).toMatchObject({ label: "Monthly credit limit", remainingPercent: 0 });
+      expect(subscription?.members.every((member) => member.window.id === "primary")).toBe(true);
+      expect(credits?.members.every((member) => member.window.id === "individual")).toBe(true);
+    }
+  });
+
   it("weights pooled Codex quota and resets by each account's plan capacity", () => {
     const [pool] = collectLimitPools(
       collectLimitAccounts(
@@ -1031,16 +1076,16 @@ describe("pooled account columns", () => {
   });
 
   it.each([false, true])("groups Antigravity model families (unnamed: %s)", (unnamed) => {
-    const firstId = unnamed ? "alpha" : "gemini";
+    const firstId = unnamed ? "alpha" : "zeta";
     const firstLabel = unnamed ? "Antigravity" : "Gemini Models";
-    const secondId = unnamed ? "beta" : "3p";
+    const secondId = "beta";
     const secondLabel = unnamed ? "Antigravity" : "Claude and GPT models";
     const antigravity = ProviderDriverKind.make("antigravity");
     const interleaved = [
       {
         id: `${firstId}-weekly`,
         kind: "weekly" as const,
-        label: `${firstLabel} · Weekly`,
+        label: unnamed ? "Antigravity weekly" : "Weekly",
         usedPercent: 55,
         windowDurationMins: 10_080,
       },
@@ -1061,7 +1106,7 @@ describe("pooled account columns", () => {
       {
         id: `${secondId}-weekly`,
         kind: "weekly" as const,
-        label: `${secondLabel} · Weekly`,
+        label: unnamed ? "Antigravity weekly" : "Claude and GPT weekly",
         usedPercent: 25,
         windowDurationMins: 10_080,
       },
@@ -1368,7 +1413,7 @@ describe("sameUsageLimitCommandCoverage", () => {
 describe("formatUsageWindowLabel", () => {
   it("translates standard and composite window labels while preserving model/product names", () => {
     const ja = ((message: string | Msg) => {
-      const value = mFallback(message);
+      const value = mSource(message);
       const context = typeof message === "string" ? undefined : message.context;
       if (value === "Session" && context === "5-hour session usage limit window") return "5時間枠";
       if (value === "Session") return "セッション枠";

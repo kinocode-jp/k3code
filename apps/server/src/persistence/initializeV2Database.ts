@@ -1,3 +1,4 @@
+import { missingDatabaseError } from "./databaseMigrationHead.ts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
@@ -55,6 +56,8 @@ export const initializeV2Database = Effect.fn("initializeV2Database")(function* 
   yield* Effect.gen(function* () {
     if (yield* fs.exists(destinationPath)) return;
     if (!(yield* fs.exists(sourcePath))) return;
+    const error = missingDatabaseError(destinationPath);
+    if (error) return yield* error;
     const temporaryDirectory = yield* fs.makeTempDirectoryScoped({
       directory,
       prefix: `.v2-import-${process.pid}-`,
@@ -73,7 +76,7 @@ export const initializeV2Database = Effect.fn("initializeV2Database")(function* 
   }).pipe(
     Effect.scoped,
     Effect.mapError((cause) =>
-      isV2DatabaseImportError(cause)
+      isV2DatabaseImportError(cause) || cause._tag === "MigrationError"
         ? cause
         : new V2DatabaseImportError({ sourcePath, destinationPath, cause }),
     ),

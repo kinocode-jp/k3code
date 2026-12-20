@@ -7,7 +7,11 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppText as Text } from "../../components/ui/AppText";
 import { DEFAULT_FOLLOW_UP_BEHAVIOR, type FollowUpBehavior } from "../../lib/followUpBehavior";
-import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
+import {
+  mobilePreferencesAtom,
+  resizeImageAttachmentsFromPreferences,
+  saveMobilePreferences,
+} from "../../state/preferences";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { ListChoiceRow as SettingsChoiceRow } from "../../components/ui/ListChoiceRow";
 import { resolveQuickPrompts } from "../j3/quickPrompts";
@@ -46,6 +50,12 @@ export function SettingsFollowUpRouteScreen() {
   const preferences = AsyncResult.isSuccess(preferencesResult)
     ? preferencesResult.value
     : undefined;
+  const openThreadsAtLastUserMessage = AsyncResult.isSuccess(preferencesResult)
+    ? preferencesResult.value.openThreadsAtLastUserMessage === true
+    : false;
+  const resizeImageAttachments = AsyncResult.isSuccess(preferencesResult)
+    ? resizeImageAttachmentsFromPreferences(preferencesResult.value)
+    : true;
   const streamingHapticsEnabled = preferences?.streamingHapticsEnabled === true;
   const quickPromptsEnabled = preferences?.quickPromptsEnabled !== false;
   const quickPrompts = resolveQuickPrompts(preferences?.quickPrompts, m);
@@ -83,6 +93,28 @@ export function SettingsFollowUpRouteScreen() {
           </T>
         </Text>
       </View>
+      <SettingsSection title={gt`Opening threads`}>
+        <SettingsSwitchRow
+          label={gt`Open threads at your last message`}
+          subtitle={gt`Show your last message at the top with the reply below it, instead of jumping to the end.`}
+          value={openThreadsAtLastUserMessage}
+          disabled={!preferencesReady}
+          onValueChange={(value) => {
+            void savePreferences({ openThreadsAtLastUserMessage: value });
+          }}
+        />
+      </SettingsSection>
+      <SettingsSection title={gt`Attachments`}>
+        <SettingsSwitchRow
+          label={gt`Resize image attachments`}
+          subtitle={gt`Scale attached images to at most 2000px on the longest edge. Turn off to keep original dimensions up to 10 MB; some providers reject oversized images in long threads.`}
+          value={resizeImageAttachments}
+          disabled={!preferencesReady}
+          onValueChange={(value) => {
+            void savePreferences({ resizeImageAttachments: value });
+          }}
+        />
+      </SettingsSection>
       <SettingsSection title={gt`Quick prompts`}>
         <SettingsSwitchRow
           label={gt`Show quick prompts`}

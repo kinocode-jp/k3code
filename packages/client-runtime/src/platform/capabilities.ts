@@ -84,3 +84,8 @@ export class SshEnvironmentGateway extends Context.Service<
     ) => Effect.Effect<void, ConnectionAttemptError>;
   }
 >()("@t3tools/client-runtime/platform/capabilities/SshEnvironmentGateway") {}
+
+export class TimelineHistoryGaps extends Context.Reference<boolean>(
+  "@t3tools/client-runtime/platform/capabilities/TimelineHistoryGaps",
+  { defaultValue: () => false },
+) {}

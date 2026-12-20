@@ -4,7 +4,7 @@
  * the rest of the UI is in the user's language. A name this table does not list is the agent's own
  * wording or a model's own tier, and shows as it was reported.
  */
-import { mFallback, msg, type M, type Msg } from "gt-i18n";
+import { mSource, msg, type M, type Msg } from "gt-i18n";
 
 const PROVIDER_OPTION_NAMES: Readonly<Record<string, string | Msg>> = {
   Agent: msg({ context: "model option name" })`Agent`,
@@ -36,7 +36,7 @@ const PROVIDER_OPTION_NAMES: Readonly<Record<string, string | Msg>> = {
 };
 
 /** @public */
-export function providerOptionNameLabel(name: string, resolve: M = mFallback): string {
+export function providerOptionNameLabel(name: string, resolve: M = mSource): string {
   const trimmed = name.trim();
   const key = Object.hasOwn(PROVIDER_OPTION_NAMES, name)
     ? name

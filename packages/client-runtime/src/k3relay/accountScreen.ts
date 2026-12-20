@@ -2,7 +2,7 @@ import { k3RelaySessionProvider } from "@t3tools/contracts";
 import { ACCOUNT_LOOPBACK_PATH, type AccountProvider } from "@t3tools/shared/relay";
 import * as Schema from "effect/Schema";
 import * as DateTime from "effect/DateTime";
-import { mFallback } from "gt-i18n";
+import { mSource } from "gt-i18n";
 import type { M } from "gt-i18n";
 
 import {
@@ -138,7 +138,7 @@ export function k3relayAccountScreenError(error: unknown): K3RelayAccountScreenE
 
 export function k3relayAccountScreenErrorText(
   error: K3RelayAccountScreenError,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): string {
   switch (error.kind) {
     case "account": {

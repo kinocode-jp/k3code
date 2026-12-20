@@ -119,6 +119,7 @@ describe("DesktopPreReadyPlatform", () => {
               DesktopConfig.layerTest({
                 XDG_DATA_HOME: "/xdg",
                 APPIMAGE: "/Applications/current.AppImage",
+                K3CODE_HOME: " /home/alice/.t3-desktop ",
               }),
             ),
           ),
@@ -176,7 +177,7 @@ describe("DesktopPreReadyPlatform", () => {
               : [],
           );
           assert.include(
-            files.get("/xdg/com.t3tools.T3Code/open-url"),
+            files.get("/xdg/jp.kinocode.K3Code/open-url"),
             "app='/Applications/K3-Code-x86_64.AppImage'",
           );
         }),

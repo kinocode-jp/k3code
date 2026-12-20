@@ -1,7 +1,8 @@
+import { useMessages } from "gt-react";
 import { msg } from "gt-react";
 import { MANUAL_PROVIDER_FALLBACK_CONTINUATION_PROMPT } from "@t3tools/shared/serverSettings";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
-import { m } from "~/i18n/messages";
+
 import {
   type EnvironmentId,
   type ModelSelection,
@@ -66,6 +67,7 @@ interface ComposerResumeInput {
  * in its queue. Shares the per-route send lock with the composer's send paths.
  */
 export function useComposerResume(input: ComposerResumeInput) {
+  const m = useMessages();
   const {
     environmentId,
     routeThreadKey,

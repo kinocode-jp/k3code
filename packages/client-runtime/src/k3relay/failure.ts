@@ -1,4 +1,4 @@
-import { mFallback, msg } from "gt-i18n";
+import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 
 import { translatableDetail } from "../errors/translatable.ts";
@@ -72,7 +72,7 @@ const HOP: Record<K3RelayFailureReason, ConnectionHop> = {
 export function k3relayFailureText(
   reason: K3RelayFailureReason,
   host: string,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): string {
   return resolve(k3relayFailureMessage(reason, host));
 }
@@ -149,7 +149,7 @@ const K3_RELAY_NAME = "K3 Connect";
 export function k3relayFailureSteps(
   reason: K3RelayFailureReason,
   host: string,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): ReadonlyArray<string> {
   const repair = resolve(
     msg`On ${{ host }}, open Settings > Relay, create a pairing link, and pair this device again.`,
@@ -197,7 +197,7 @@ export interface K3RelayDiagnosisHop {
 export function k3relayDiagnosisHops(
   reason: K3RelayFailureReason,
   host: string,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): ReadonlyArray<K3RelayDiagnosisHop> {
   const order: ReadonlyArray<ConnectionHop> = ["device", "relay", "server"];
   const failed = order.indexOf(HOP[reason]);

@@ -26,7 +26,7 @@ import * as Schema from "effect/Schema";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as Socket from "effect/socket/Socket";
 import * as HttpClient from "effect/http/HttpClient";
-import { mFallback, msg } from "gt-i18n";
+import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 
 import { exchangeRemoteDpopAccessToken } from "../authorization/remote.ts";
@@ -318,7 +318,7 @@ export const redeemK3RelayPairing = Effect.fn("K3Relay.redeemPairing")(function*
 /** The sentence a screen shows for a pairing that did not finish. */
 export function k3relayPairingFailureText(
   reason: K3RelayPairingFailureReason,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): string {
   switch (reason) {
     case "malformed":

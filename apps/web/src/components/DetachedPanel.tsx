@@ -130,6 +130,10 @@ export function DetachedPanel({
         composerHeight={0}
         launchContext={null}
         keybindings={keybindings}
+        onTerminalOpenChange={(open) => {
+          if (!open) window.close();
+        }}
+        toggleShortcutLabel={undefined}
         splitShortcutLabel={undefined}
         splitVerticalShortcutLabel={undefined}
         newShortcutLabel={undefined}

@@ -99,6 +99,7 @@ export function ComposerModelControl(props: {
             provider={props.modelOption?.providerDriver}
             displayName={badge.displayName}
             accentColor={badge.accentColor}
+            badgeText={badge.initials}
             showBadge
             surfaceColor={props.surfaceColor}
             size={size}
@@ -129,9 +130,7 @@ export function ComposerModelControl(props: {
           </Text>
         ) : undefined
       }
-      trailingInitial={
-        summary ? (speedInitial ?? composerOptionInitial(traits?.speedLabel ?? summary)) : undefined
-      }
+      trailingInitial={summary ? (speedInitial ?? composerOptionInitial(summary)) : undefined}
       maxWidth="100%"
       onLongPress={props.onLongPress}
       onPress={props.onPress}

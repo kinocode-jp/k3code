@@ -1,3 +1,4 @@
+import { type OrchestrationV2ThreadLaunchInput } from "@t3tools/contracts";
 import { createMemoryHistory } from "@tanstack/react-router";
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { usageSettingsForHosts } from "~/settingTargets";
@@ -120,11 +121,6 @@ vi.mock(import("~/lib/imageCompression"), async (original) => {
   };
 });
 
-vi.mock(import("~/rpc/requestLatencyState"), async (original) => ({
-  ...(await original()),
-  trackRpcRequestSent: () => {},
-}));
-
 it("quick prompt context editing keeps the composer untouched until insertion", async () => {
   using _environment = installFakeEnvironment([]);
   __setClientSettingsForTests({
@@ -207,6 +203,59 @@ it("a new draft does not load its reserved thread before the server lists it", a
     .filter((url) => url.includes(`/api/orchestration/threads/${threadId}/`));
   // A 404 here marks the thread deleted, and the view never loads it once the send creates it.
   expect(threadRequests).toEqual([]);
+});
+
+it("a first New worktree send reaches launch while Git status is pending", async () => {
+  using _environment = installFakeEnvironment([]);
+  using _refs = answerRpc(WS_METHODS.vcsListRefs, () =>
+    Effect.succeed({
+      refs: [],
+      isRepo: true,
+      hasPrimaryRemote: false,
+      nextCursor: null,
+      totalCount: 0,
+    }),
+  );
+  using _layoutCommands = answerRpc(WS_METHODS.workspaceLayoutCommands, () =>
+    Effect.succeed({ commands: [] }),
+  );
+  using launch = holdRpc<OrchestrationV2ThreadLaunchInput>(
+    ORCHESTRATION_V2_WS_METHODS.launchThread,
+    Effect.fail(new LaunchRefused()),
+  );
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const draftId = DraftId.make("draft-git-status-pending");
+  useComposerDraftStore
+    .getState()
+    .setProjectDraftThreadId(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID), draftId, {
+      threadId: ThreadId.make("thread-git-status-pending"),
+      envMode: "worktree",
+      workspaceExplicit: true,
+    });
+  const router = getRouter(createMemoryHistory({ initialEntries: [`/draft/${draftId}`] }));
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, { router: false });
+  const editor = page.getByTestId("composer-editor");
+  await expect.element(editor).toBeVisible();
+  await expect.element(page.getByText("render", { exact: true }).first()).toBeVisible();
+  await userEvent.click(editor);
+  await insertText("Start without waiting for status");
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() => expect(launch.calls).toHaveLength(1));
+  expect(launch.calls[0]?.workspaceStrategy).toEqual({ type: "worktree" });
+  const projectCheck = page.getByText("Check project and base branch", { exact: true }).first();
+  await expect.element(projectCheck).toBeVisible();
+  const setup = page.getByRole("region", { name: "Worktree setup" });
+  await expect.element(setup.getByText("Check out files")).toBeVisible();
+  await expect.element(setup.getByText("Start agent")).toBeVisible();
+  await userEvent.click(setup.getByRole("button", { name: "Details" }));
+  await expect.element(setup.getByText("Project", { exact: true })).toBeVisible();
+  launch.release();
+  await expect.element(projectCheck).not.toBeInTheDocument();
+  await expect.element(editor).toHaveTextContent("Start without waiting for status");
 });
 
 it.each(["image only", "text with an image"] as const)(
@@ -569,6 +618,40 @@ it("Enter on an empty prompt resumes an interrupted thread", async () => {
       expect.objectContaining({ manualContinuationOfRunId: interruptedRun.id }),
     ),
   );
+});
+
+it("Escape in the empty composer shows Stop as Stopping, like a click", async () => {
+  const history = threadWithHistory("stopping", 1);
+  const runningRun = { ...history.runs[0]!, status: "running" as const, completedAt: null };
+  const thread = { ...history, runs: [runningRun] };
+  using _environment = installFakeEnvironment([thread], { acceptCommands: true });
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
+  );
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, {
+    // AppRoot brings its own router.
+    router: false,
+  });
+  await expect.element(page.getByRole("button", { name: "Stop generation" })).toBeVisible();
+
+  await userEvent.click(page.getByTestId("composer-editor"));
+  await userEvent.keyboard("{Escape}");
+
+  await vi.waitFor(() =>
+    expect(dispatchedCommands()).toContainEqual(
+      expect.objectContaining({ type: expect.stringMatching(/^(thread\.stop|run\.interrupt)$/) }),
+    ),
+  );
+  // The accepted interrupt's events never arrive, so the run stays active, as it does while
+  // the provider is still stopping.
+  await expect
+    .element(page.getByRole("button", { name: "Stopping" }), { timeout: 2_000 })
+    .toBeDisabled();
 });
 
 it("/side sends the draft's attachments and context, and keeps them when it does not start", async () => {
@@ -1161,4 +1244,124 @@ it("使用量画面で更新ボタンから支出上限を開くと表示中の�
   await page.getByRole("menuitem", { name: "Spend limits" }).click();
   await expect.poll(() => router.state.location.search.machine).toBe(ENVIRONMENT_ID);
   await expect.element(page.getByText("Spend limits", { exact: true })).toBeVisible();
+});
+
+it("returns focus to the pop-out composer when one of its menus closes", async () => {
+  const thread = threadWithHistory("menu-focus-popout", 1);
+  const threadRef = scopeThreadRef(ENVIRONMENT_ID, thread.id);
+  using _environment = installFakeEnvironment([thread]);
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
+  );
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, {
+    // AppRoot brings its own router.
+    router: false,
+  });
+  await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
+
+  expect(await openThreadPopout(threadRef)).toBe(true);
+  const popoutWindow = threadPopoutWindow(threadRef)!;
+  const popout = popoutWindow.document;
+  const trigger = await vi.waitFor(() => {
+    const button = popout.querySelector<HTMLButtonElement>('button[aria-label="GPT-5.4"]');
+    expect(button).not.toBeNull();
+    return button!;
+  });
+  // The main window keeps focus on its own field while the user works in the pop-out.
+  const mainInput = document.body.appendChild(document.createElement("input"));
+  using _mainInput = { [Symbol.dispose]: () => mainInput.remove() };
+  mainInput.focus();
+
+  await act(async () => {
+    trigger.focus();
+    trigger.click();
+  });
+  await vi.waitFor(() => expect(trigger.getAttribute("aria-expanded")).toBe("true"));
+  const PopoutKeyboardEvent = (popoutWindow as typeof window).KeyboardEvent;
+  await act(async () => {
+    popout.activeElement?.dispatchEvent(
+      new PopoutKeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+    );
+  });
+
+  await vi.waitFor(() => expect(trigger.getAttribute("aria-expanded")).toBe("false"));
+  await vi.waitFor(() =>
+    expect(popout.activeElement?.getAttribute("contenteditable")).toBe("true"),
+  );
+});
+
+it("copies the Markdown selected in a thread pop-out", async () => {
+  const thread = threadWithHistory("copy-popout", 1);
+  const threadRef = scopeThreadRef(ENVIRONMENT_ID, thread.id);
+  using _environment = installFakeEnvironment([thread]);
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
+  );
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, {
+    // AppRoot brings its own router.
+    router: false,
+  });
+  const answer = `Answer 0 for ${thread.id}.`;
+  await expect.element(page.getByText(answer)).toBeVisible();
+
+  expect(await openThreadPopout(threadRef)).toBe(true);
+  const popout = threadPopoutWindow(threadRef)!.document;
+  const paragraph = await vi.waitFor(() => {
+    const match = [...popout.querySelectorAll("p")].find((p) => p.textContent === answer);
+    expect(match).toBeDefined();
+    return match!;
+  });
+  const range = popout.createRange();
+  range.selectNodeContents(paragraph);
+  const selection = popout.getSelection()!;
+  selection.removeAllRanges();
+  selection.addRange(range);
+  const clipboardData = new DataTransfer();
+  paragraph.dispatchEvent(new ClipboardEvent("copy", { bubbles: true, clipboardData }));
+
+  // The handler once read the main window's selection and left the copy to the browser.
+  expect(clipboardData.getData("text/plain")).toBe(answer);
+});
+
+it("accepts a suggested prompt when clicking the Tab hint", async () => {
+  const viewport = { width: window.innerWidth, height: window.innerHeight };
+  await using _viewport = {
+    [Symbol.asyncDispose]: () => page.viewport(viewport.width, viewport.height),
+  };
+  const thread = threadWithHistory("thread-desktop-suggestion", 1);
+  using _environment = installFakeEnvironment([thread], {
+    settings: { promptSuggestionsEnabled: true },
+  });
+  using _suggestion = answerRpc(ORCHESTRATION_V2_WS_METHODS.subscribePromptSuggestion, () =>
+    Stream.make({ runId: thread.runs[0]!.id, text: "Run the checks" }).pipe(
+      Stream.concat(Stream.never),
+    ),
+  );
+  await page.viewport(1280, 800);
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
+  );
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, {
+    // AppRoot brings its own router.
+    router: false,
+  });
+  await page.getByRole("button", { name: "Use suggested prompt" }).click();
+  const editor = page.getByTestId("composer-editor");
+  await expect.element(editor).toHaveFocus();
+  await expect.element(editor).toHaveTextContent("Run the checks");
 });

@@ -7,7 +7,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { buildHomeProjectScopes } from "./homeThreadList";
 import { makeThreadShellFixture } from "../../test-fixtures";
-import { buildThreadListV2Items, getThreadListV2OrderedSection } from "../threads/threadListV2";
+import { buildThreadListItems, getThreadListOrderedSection } from "../threads/threadList";
 
 function makeProject(
   input: Partial<EnvironmentProject> & Pick<EnvironmentProject, "environmentId" | "id" | "title">,
@@ -84,7 +84,7 @@ describe("home project scopes", () => {
     });
     expect(scopes).toHaveLength(2);
     const scratchScope = scopes.find((scope) => scope.representative.isScratch)!;
-    const filtered = buildThreadListV2Items({
+    const filtered = buildThreadListItems({
       threads,
       environmentId: null,
       projectRefs: scratchScope.projectRefs,
@@ -108,7 +108,7 @@ describe("home project scopes", () => {
       { environmentId: remoteEnvironmentId, projectId: projects[1]!.id },
     ]);
     expect(
-      buildThreadListV2Items({
+      buildThreadListItems({
         threads,
         environmentId: remoteEnvironmentId,
         projectRefs: remoteScratch.projectRefs,
@@ -189,7 +189,7 @@ describe("home project scopes", () => {
       source: { ...botTaggedBase.source, tags: ["bot:helper"] },
     };
 
-    const regularList = buildThreadListV2Items({
+    const regularList = buildThreadListItems({
       threads: [regularThread, botHomeThread, botTaggedThread],
       environmentId,
       projectRefs: null,
@@ -199,7 +199,7 @@ describe("home project scopes", () => {
     });
     expect(regularList.items.map((item) => item.thread.id)).toEqual([regularThread.id]);
 
-    const searchList = buildThreadListV2Items({
+    const searchList = buildThreadListItems({
       threads: [regularThread, botHomeThread, botTaggedThread],
       environmentId,
       projectRefs: null,
@@ -211,7 +211,7 @@ describe("home project scopes", () => {
       [botHomeThread.id, botTaggedThread.id].sort(),
     );
 
-    const orderedActive = getThreadListV2OrderedSection({
+    const orderedActive = getThreadListOrderedSection({
       threads: [regularThread, botHomeThread, botTaggedThread],
       section: "active",
       now: "2026-06-01T00:00:00.000Z",

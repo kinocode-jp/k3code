@@ -5,7 +5,7 @@ import type {
   ThreadHistoryTrimStatus,
 } from "@t3tools/contracts";
 import * as Predicate from "effect/Predicate";
-import { mFallback, msg } from "gt-i18n";
+import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 
 /** Names the last and next pass, or says none has run or that the next one is due. */
@@ -15,7 +15,7 @@ export function describeThreadHistoryTrimSchedule(input: {
   readonly formatDate: (iso: string) => string;
   readonly resolve?: M;
 }): string {
-  const resolve = input.resolve ?? mFallback;
+  const resolve = input.resolve ?? mSource;
   const { lastTrimmedAt, nextTrimAt } = input.status;
   if (lastTrimmedAt === null || nextTrimAt === null) {
     return resolve(

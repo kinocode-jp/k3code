@@ -290,12 +290,18 @@ export function createWorkspaceFocusController(doc: Document) {
       const order = Number(pane.dataset.paneOrder);
       return Number.isFinite(order) ? order + 1 : 1;
     };
+    const order = (area: HTMLElement) => Number(area.dataset.workspaceOrder);
+    // Nested areas, like a side chat's in the panel, take their outer area's place in the cycle.
+    const place = (area: HTMLElement): number => {
+      const outer = area.parentElement?.closest<HTMLElement>(AREA_SELECTOR);
+      return outer ? place(outer) : order(area);
+    };
     const areas = Array.from((appModal ?? doc).querySelectorAll<HTMLElement>(AREA_SELECTOR))
       .filter(isWorkspaceElementVisible)
       .sort((left, right) => {
         const paneDiff = paneRankOf(left) - paneRankOf(right);
         if (paneDiff !== 0) return paneDiff;
-        return Number(left.dataset.workspaceOrder) - Number(right.dataset.workspaceOrder);
+        return place(left) - place(right) || order(left) - order(right);
       });
     if (areas.length === 0) return false;
     const activeArea = doc.activeElement?.closest<HTMLElement>(AREA_SELECTOR);
@@ -344,6 +350,8 @@ export function createWorkspaceFocusController(doc: Document) {
     const lostTop = lost.getBoundingClientRect().top;
     requestAnimationFrame(() => {
       if (
+        // A requested area is still loading. Focus parked elsewhere would read as the user's choice.
+        pending ||
         doc.activeElement !== doc.body ||
         !doc.hasFocus() ||
         // Scrolling swaps these out; focusing elsewhere would pull a screen reader's cursor along.

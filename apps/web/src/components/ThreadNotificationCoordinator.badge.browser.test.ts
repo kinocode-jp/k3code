@@ -1,12 +1,16 @@
+import { msg } from "gt-react";
+import { m, refreshMessages } from "../i18n/messages";
 import type { AnyRouter } from "@tanstack/react-router";
 import { EnvironmentId } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import { Atom, AtomRegistry } from "effect/reactivity";
-import { expect, it, vi } from "vite-plus/test";
+import { beforeAll, expect, it, vi } from "vite-plus/test";
 
 import { fakeTimers, stubGlobal } from "../../test/render";
 import { RELEASED_COMPLETION_GRACE_MS } from "./ThreadNotificationCoordinator.logic";
+
+beforeAll(refreshMessages);
 
 const state = vi.hoisted(() => ({
   mode: "notifications",
@@ -232,6 +236,7 @@ function setup() {
   useUiStateStore.setState({ sidebarProjectScopeKeys: [] });
   stack.defer(() => useUiStateStore.setState({ sidebarProjectScopeKeys: [] }));
   registry.set(environmentIdsAtom, ["one", "two"]);
+  registry.set(noRequestsAtom, new Map());
   state.shells.set("one", shell());
   state.shells.set("two", shell());
   focused = false;
@@ -272,12 +277,29 @@ function setup() {
   };
 }
 
+it("notifies for a request added while a cursor-only snapshot keeps the thread list", async () => {
+  await using app = setup();
+  const initial = shell();
+  app.setEnvironmentIds(["one"]);
+  state.shells.set("one", initial);
+  app.start();
+
+  state.shells.set("one", {
+    ...initial,
+    snapshot: Option.map(initial.snapshot, (value) => ({ ...value, snapshotSequence: 1 })),
+  });
+  registry.set(noRequestsAtom, new Map([["thread", "approval"]]));
+  await vi.waitFor(() => expect(TestNotification.sent).toHaveLength(1));
+  expect(TestNotification.sent[0]?.title).toBe(m(msg("Approval needed")));
+});
+
 it.each(["hasPendingApprovals"] as const)(
   "badges %s and clears when notifications are disabled",
   async (flag) => {
     await using app = setup();
     app.start();
     state.shells.set("one", shell({ [flag]: true }));
+    await vi.waitFor(() => expect(TestNotification.sent).toHaveLength(1));
     expect(state.badge).toHaveBeenLastCalledWith(1);
     const notification = TestNotification.sent[0]!;
     notification.dispatchEvent(new Event("click"));
@@ -306,7 +328,9 @@ it.each(["hasPendingApprovals"] as const)(
     state.shells.set("one", waiting("turn-1", "request-1"));
     state.shells.set("one", waiting("turn-2", "request-1"));
     state.shells.set("one", waiting("turn-2", "request-2"));
-    const title = flag === "hasPendingApprovals" ? "Approval needed" : "Input needed";
+    const title =
+      flag === "hasPendingApprovals" ? m(msg("Approval needed")) : m(msg("Input needed"));
+    await vi.waitFor(() => expect(TestNotification.sent).toHaveLength(2));
     expect(TestNotification.sent.map(({ title }) => title)).toEqual([title, title]);
   },
 );
@@ -345,31 +369,33 @@ it.each([false])(
       "one",
       watching("turn", "completed", "2026-09-13T07:00:01.000Z", false, monitor),
     );
-    expect(titles()).toEqual(["Thread completed"]);
+    await vi.waitFor(() => expect(TestNotification.sent).toHaveLength(1));
+    expect(titles()).toEqual([m(msg("Thread completed"))]);
 
     state.shells.set("one", watching("wake", "running", null, true, monitor));
     state.shells.set(
       "one",
       watching("wake", "completed", "2026-09-13T07:00:09.000Z", true, monitor),
     );
-    expect(titles()).toEqual(["Thread completed"]);
+    expect(titles()).toEqual([m(msg("Thread completed"))]);
 
     // The adapter drains the roster before the final wake starts.
     state.shells.set("one", watching("wake", "completed", "2026-09-13T07:00:09.000Z", true, []));
-    expect(titles()).toEqual(["Thread completed"]);
+    expect(titles()).toEqual([m(msg("Thread completed"))]);
     if (disconnect) {
       state.shells.set("one", {
         ...watching("wake", "completed", "2026-09-13T07:00:09.000Z", true, []),
         status: "cached",
       });
       vi.advanceTimersByTime(RELEASED_COMPLETION_GRACE_MS);
-      expect(titles()).toEqual(["Thread completed"]);
+      expect(titles()).toEqual([m(msg("Thread completed"))]);
     }
 
     state.shells.set("one", watching("final", "running", null, false, []));
     vi.advanceTimersByTime(RELEASED_COMPLETION_GRACE_MS);
     state.shells.set("one", watching("final", "completed", "2026-09-13T07:00:11.000Z", false, []));
-    expect(titles()).toEqual(["Thread completed", "Thread completed"]);
+    await vi.waitFor(() => expect(TestNotification.sent).toHaveLength(2));
+    expect(titles()).toEqual([m(msg("Thread completed")), m(msg("Thread completed"))]);
     expect(state.sound).toHaveBeenCalledTimes(2);
   },
 );
@@ -406,17 +432,18 @@ it.each(["hasPendingApprovals", "hasPendingUserInput"] as const)(
     });
     state.shells.set("one", shell(completed, asking, offline, done));
 
+    await vi.waitFor(() => expect(TestNotification.sent).toHaveLength(3));
     expect(TestNotification.sent.map(({ title }) => title)).toEqual([
-      "Approval needed",
-      "Thread completed",
-      flag === "hasPendingApprovals" ? "Approval needed" : "Input needed",
+      m(msg("Approval needed")),
+      m(msg("Thread completed")),
+      flag === "hasPendingApprovals" ? m(msg("Approval needed")) : m(msg("Input needed")),
     ]);
     state.shells.set("one", { ...shell(completed, asking, offline, done), status: "cached" });
     state.shells.set("one", shell(completed, asking, offline, done));
     expect(TestNotification.sent.map(({ title }) => title)).toEqual([
-      "Approval needed",
-      "Thread completed",
-      flag === "hasPendingApprovals" ? "Approval needed" : "Input needed",
+      m(msg("Approval needed")),
+      m(msg("Thread completed")),
+      flag === "hasPendingApprovals" ? m(msg("Approval needed")) : m(msg("Input needed")),
     ]);
   },
 );
@@ -462,12 +489,14 @@ it("notifies for a delegated task whose parent this client cannot list, but not 
   app.start();
   state.shells.set("one", delegatedAndChildThreads({}));
   state.shells.set("one", delegatedAndChildThreads({ hasPendingUserInput: true }));
+  await vi.waitFor(() => expect(TestNotification.sent).toHaveLength(2));
   state.shells.set("one", delegatedAndChildThreads(completedOverrides));
+  await vi.waitFor(() => expect(TestNotification.sent).toHaveLength(4));
   expect(TestNotification.sent.map(({ title, options }) => [title, options.body])).toEqual([
-    ["Input needed", "Root"],
-    ["Input needed", "Delegated"],
-    ["Thread completed", "Root"],
-    ["Thread completed", "Delegated"],
+    [m(msg("Input needed")), "Root"],
+    [m(msg("Input needed")), "Delegated"],
+    [m(msg("Thread completed")), "Root"],
+    [m(msg("Thread completed")), "Delegated"],
   ]);
 });
 
@@ -477,10 +506,12 @@ it("does not notify for a delegated task shown under its parent", async () => {
   app.start();
   state.shells.set("one", delegatedAndChildThreads({}));
   state.shells.set("one", delegatedAndChildThreads({ hasPendingUserInput: true }));
+  await vi.waitFor(() => expect(TestNotification.sent).toHaveLength(1));
   state.shells.set("one", delegatedAndChildThreads(completedOverrides));
+  await vi.waitFor(() => expect(TestNotification.sent).toHaveLength(2));
   expect(TestNotification.sent.map(({ title, options }) => [title, options.body])).toEqual([
-    ["Input needed", "Root"],
-    ["Thread completed", "Root"],
+    [m(msg("Input needed")), "Root"],
+    [m(msg("Thread completed")), "Root"],
   ]);
   expect(state.badge).toHaveBeenLastCalledWith(1);
 });
@@ -504,8 +535,9 @@ it("closes a completion notification once the thread is read on another client",
     }),
   });
   state.shells.set("one", completed(null));
+  await vi.waitFor(() => expect(TestNotification.sent).toHaveLength(1));
   const notification = TestNotification.sent[0]!;
-  expect(notification.title).toBe("Thread completed");
+  expect(notification.title).toBe(m(msg("Thread completed")));
   expect(state.badge).toHaveBeenLastCalledWith(1);
 
   state.shells.set("one", completed("2026-09-13T07:06:00.000Z"));
@@ -521,6 +553,7 @@ it("gives each Windows notification for a thread its own tag and closes the prev
     shell({ hasPendingApprovals: true, pendingRequestId });
   state.shells.set("one", waiting("request-1"));
   state.shells.set("one", waiting("request-2"));
+  await vi.waitFor(() => expect(TestNotification.sent).toHaveLength(2));
   const [first, second] = TestNotification.sent;
   expect(second!.tag).not.toBe(first!.tag);
   expect(first!.close).toHaveBeenCalled();
@@ -552,7 +585,8 @@ it("follows this tab's project filter without replaying suppressed alerts", asyn
     shell({ latestTurn: { turnId: "next", state: "running", completedAt: null } }),
   );
   state.shells.set("one", completed("next", "2026-09-13T07:00:05.000Z"));
-  expect(titles()).toEqual(["Thread completed"]);
+  await vi.waitFor(() => expect(TestNotification.sent).toHaveLength(1));
+  expect(titles()).toEqual([m(msg("Thread completed"))]);
 
   useUiStateStore.setState({ sidebarProjectScopeKeys: ["one:/repo/other"] });
   expect(TestNotification.sent[0]!.close).toHaveBeenCalled();
@@ -569,5 +603,6 @@ it("notifies like the sidebar when the filtered project has not loaded", async (
       latestTurn: { turnId: "turn", state: "completed", completedAt: "2026-09-13T07:00:01.000Z" },
     }),
   );
-  expect(TestNotification.sent.map(({ title }) => title)).toEqual(["Thread completed"]);
+  await vi.waitFor(() => expect(TestNotification.sent).toHaveLength(1));
+  expect(TestNotification.sent.map(({ title }) => title)).toEqual([m(msg("Thread completed"))]);
 });

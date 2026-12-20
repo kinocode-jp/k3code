@@ -767,6 +767,11 @@ const googleSiteVerification = import.meta.env.PUBLIC_GOOGLE_SITE_VERIFICATION?.
   }
 
   @media (max-width: 820px) {
+    /* The apps disable page scripts in Legal, but WKWebView can still report scripting support. */
+    html:not(.js) .legal-document-page .nav {
+      display: none;
+    }
+
     .nav-inner,
     .footer-inner {
       padding-left: 20px;
@@ -794,29 +799,28 @@ const googleSiteVerification = import.meta.env.PUBLIC_GOOGLE_SITE_VERIFICATION?.
     }
   }
 
-  @media (max-width: 420px) {
-    .nav-inner {
-      gap: 12px;
-    }
-
-    .nav-lang-current,
-    .nav-lang-chevron {
-      display: none;
-    }
-
-    .nav-lang-trigger {
-      height: 34px;
-      padding: 0 8px;
-    }
-  }
-
-  /* No room beside Docs and Download; the footer still links GitHub. */
   @media (max-width: 600px) {
     .nav-stars {
       height: 34px;
       gap: 6px;
       padding: 0 8px;
       font-size: 12px;
+    }
+  }
+
+  @media (max-width: 420px) {
+    .nav-inner {
+      padding-inline: 12px;
+    }
+
+    .nav-link {
+      font-size: 12px;
+    }
+  }
+
+  @media (max-width: 360px) {
+    .nav-brand-name {
+      display: none;
     }
   }
 </style>

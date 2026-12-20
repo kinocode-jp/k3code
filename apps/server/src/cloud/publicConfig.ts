@@ -1,3 +1,4 @@
+import { readBuildTimeValue } from "./hasCloudPublicConfig.ts";
 import { connectLoopbackRedirectUri, CONNECT_OAUTH_SCOPES } from "@t3tools/shared/connectAuth";
 import { clerkFrontendApiUrlFromPublishableKey } from "@t3tools/shared/relayAuth";
 import { isRelayTracingEnabled } from "@t3tools/shared/otelEnvironment";
@@ -33,10 +34,6 @@ function validateRelayUrl(value: string) {
         ),
       )
     : Effect.succeed(relayUrl);
-}
-
-function readBuildTimeValue(value: string | undefined): string {
-  return typeof value === "undefined" ? "" : value.trim();
 }
 
 function normalizeSecureUrl(value: string): string | null {

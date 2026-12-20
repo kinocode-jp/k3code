@@ -35,7 +35,7 @@ describe("NativeUsageScanner (Rust sidecar)", () => {
       expect(nativeList.files[0]!.path).toBe(filePath);
 
       process.env.J3CODE_DISABLE_NATIVE_ACCELERATORS = "1";
-      const tsList = await listTranscriptFiles(tempDir, 0);
+      const tsList = await listTranscriptFiles([tempDir], 0);
       delete process.env.J3CODE_DISABLE_NATIVE_ACCELERATORS;
       expect(tsList.files.map((f) => f.path)).toEqual(nativeList.files.map((f) => f.path));
 

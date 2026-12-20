@@ -10,7 +10,7 @@ import type {
   LegacyImportProgress,
   LegacyImportScanResult,
 } from "@t3tools/contracts";
-import { ClientSettingsPatch } from "@t3tools/contracts/settings";
+import { ClientSettingsSchema } from "@t3tools/contracts/settings";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { AsyncResult, Atom, type AtomRegistry } from "effect/reactivity";
@@ -198,10 +198,11 @@ function waitForLegacyImportApplied(
 
 /** Reads the other install's device-local settings key by key, so one stale key skips only itself. */
 function decodeClientSettings(settings: Readonly<Record<string, unknown>>) {
-  const decode = Schema.decodeUnknownOption(ClientSettingsPatch);
+  const decode = Schema.decodeUnknownOption(ClientSettingsSchema);
   const patch: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(settings)) {
-    if (Option.isSome(decode({ [key]: value }))) patch[key] = value;
+    if (Object.hasOwn(ClientSettingsSchema.fields, key) && Option.isSome(decode({ [key]: value })))
+      patch[key] = value;
   }
   return patch;
 }

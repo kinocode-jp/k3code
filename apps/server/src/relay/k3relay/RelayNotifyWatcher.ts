@@ -1,3 +1,4 @@
+import { makeForegroundWorkTracker } from "../../orchestration-v2/foregroundWork.ts";
 import { type EnvironmentId, isListedThreadLineage, type ThreadId } from "@t3tools/contracts";
 import { type AgentAwarenessPhase, projectThreadAwarenessV2 } from "@t3tools/shared/agentAwareness";
 import type { NotifyKind } from "@t3tools/shared/notify";
@@ -178,9 +179,12 @@ const make = Effect.gen(function* () {
   const worker = yield* makeAgentAwarenessPublishWorker(evaluate);
   enqueue = worker.enqueue;
 
+  const isForegroundItem = makeForegroundWorkTracker();
   const start = forkParked(
     Stream.runForEach(threads.streamDomainEvents, (event) =>
-      shouldPublishAgentAwarenessEvent(event) ? worker.enqueue(event.threadId) : Effect.void,
+      shouldPublishAgentAwarenessEvent(event, isForegroundItem(event))
+        ? worker.enqueue(event.threadId)
+        : Effect.void,
     ),
   );
 

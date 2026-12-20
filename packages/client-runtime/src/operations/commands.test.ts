@@ -22,7 +22,7 @@ import {
   type ProjectMutation,
 } from "@t3tools/contracts";
 import { assert, describe, expect, it } from "@effect/vitest";
-import { mFallback } from "gt-i18n";
+import { mSource } from "gt-i18n";
 import * as Cause from "effect/Cause";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Deferred from "effect/Deferred";
@@ -283,7 +283,7 @@ describe("V2 environment commands", () => {
           sourceThreadId: v2ThreadId,
           targetThreadId,
           title: "継続",
-          resolve: mFallback,
+          resolve: mSource,
           creationSource: "mobile",
         }).pipe(Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor));
         assert.deepEqual(projectionInputs, [
@@ -324,7 +324,7 @@ describe("V2 environment commands", () => {
           sourceThreadId: v2ThreadId,
           targetThreadId: ThreadId.make("handoff-target-2"),
           title: "継続",
-          resolve: mFallback,
+          resolve: mSource,
         }).pipe(
           Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, refusingSupervisor),
         );
@@ -353,7 +353,7 @@ describe("V2 environment commands", () => {
           sourceThreadId: v2ThreadId,
           targetThreadId: ThreadId.make("handoff-target-3"),
           title: "継続",
-          resolve: mFallback,
+          resolve: mSource,
         }).pipe(
           Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, archivedSupervisor),
         );
@@ -380,7 +380,7 @@ describe("V2 environment commands", () => {
           sourceThreadId: v2ThreadId,
           targetThreadId: ThreadId.make("handoff-target-4"),
           title: "継続",
-          resolve: mFallback,
+          resolve: mSource,
         }).pipe(
           Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, settledSupervisor),
         );
@@ -399,7 +399,7 @@ describe("V2 environment commands", () => {
             sourceThreadId: v2ThreadId,
             targetThreadId: ThreadId.make("handoff-target-5"),
             title: "継続",
-            resolve: mFallback,
+            resolve: mSource,
           }).pipe(
             Effect.provideService(
               EnvironmentSupervisor.EnvironmentSupervisor,

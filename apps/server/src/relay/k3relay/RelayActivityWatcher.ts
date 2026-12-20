@@ -1,3 +1,4 @@
+import { makeForegroundWorkTracker } from "../../orchestration-v2/foregroundWork.ts";
 import { type EnvironmentId, isListedThreadLineage, type Project } from "@t3tools/contracts";
 import {
   projectThreadAwarenessV2,
@@ -478,12 +479,13 @@ const make = Effect.gen(function* () {
     return worker.enqueue(undefined);
   }).pipe(Effect.uninterruptible);
 
+  const isForegroundItem = makeForegroundWorkTracker();
   const start = Effect.gen(function* () {
     // 起動の直後に一度送り、前の起動で残った常時表示の通知を今の状態に合わせる。
     yield* enqueue;
     yield* forkParked(
       Stream.runForEach(threads.streamDomainEvents, (event) =>
-        shouldPublishAgentAwarenessEvent(event) ? enqueue : Effect.void,
+        shouldPublishAgentAwarenessEvent(event, isForegroundItem(event)) ? enqueue : Effect.void,
       ),
     );
     // ホストで K3 Relay や通知をオン・オフしたら、送り先を決め直す（オンにした端末へすぐ送る）。

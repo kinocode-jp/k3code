@@ -1,4 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
+import * as Effect from "effect/Effect";
 import type { Command } from "effect/cli";
 
 import { makeCli } from "../binCli.ts";
@@ -17,12 +18,14 @@ const listedPaths = (command: Command.Command.Any, prefix: string): ReadonlyArra
 };
 
 describe("resolveFeedbackSubject", () => {
-  it("keeps every listed k3 command as the subject", () => {
-    const paths = listedPaths(makeCli({ cloudEnabled: true }), "");
-    expect(paths).toContain("k3 thread send");
-    expect(paths.filter((path) => resolveFeedbackSubject(path, []) !== path)).toEqual([]);
-    expect(resolveFeedbackSubject("t3 thread send", [])).toBe("k3 thread send");
-  });
+  it.effect("keeps every listed k3 command as the subject", () =>
+    Effect.gen(function* () {
+      const paths = listedPaths(yield* makeCli({ cloudEnabled: true }), "");
+      expect(paths).toContain("k3 thread send");
+      expect(paths.filter((path) => resolveFeedbackSubject(path, []) !== path)).toEqual([]);
+      expect(resolveFeedbackSubject("t3 thread send", [])).toBe("k3 thread send");
+    }),
+  );
 
   it("resolves an unlisted T3 tool under single- or double-underscore prefixes", () => {
     const tools = ["t3_feedback", "tool_search", "tool_call"];

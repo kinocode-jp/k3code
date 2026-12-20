@@ -33,7 +33,7 @@ import * as Schema from "effect/Schema";
 import * as Socket from "effect/socket/Socket";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
-import { mFallback, msg } from "gt-i18n";
+import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 
 import { K3RelayFailureReason } from "../connection/model.ts";
@@ -1067,7 +1067,7 @@ export const connectK3RelayAccountHost = Effect.fn("K3RelayAccount.connectHost")
 /** The sentence a screen shows for a sign-in or account connection that did not finish. */
 export function k3relayAccountFailureText(
   reason: K3RelayAccountFailureReason,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): string {
   switch (reason) {
     case "accounts-unavailable":

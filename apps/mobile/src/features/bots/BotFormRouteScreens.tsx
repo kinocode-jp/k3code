@@ -22,7 +22,6 @@ import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import { buildModelOptions, groupByProvider } from "../../lib/modelOptions";
-import { resolveProviderOptionDescriptors } from "../../lib/providerOptions";
 import { useEnvironmentServerConfig, useProjects } from "../../state/entities";
 import { mobilePreferencesAtom } from "../../state/preferences";
 import { serverEnvironment } from "../../state/server";
@@ -670,19 +669,6 @@ export function BotModelRouteScreen() {
     [config, model, projectId],
   );
   const providerGroups = useMemo(() => groupByProvider(models), [models]);
-  const selectedOption = models.find(
-    (option) =>
-      option.selection.instanceId === model?.instanceId && option.selection.model === model.model,
-  );
-  const optionDescriptors = useMemo(
-    () =>
-      resolveProviderOptionDescriptors({
-        capabilities: selectedOption?.capabilities,
-        selections: model?.options,
-      }),
-    [selectedOption?.capabilities, model?.options],
-  );
-
   if (draft === null) return <MissingDraft />;
 
   return (
@@ -697,7 +683,6 @@ export function BotModelRouteScreen() {
       onSelectModel={(option) =>
         updateBotDraft((current) => ({ ...current, modelSelection: option.selection }))
       }
-      optionDescriptors={optionDescriptors}
       onUpdateOptionSelections={(options) =>
         updateBotDraft((current) =>
           model === null ? current : { ...current, modelSelection: { ...model, options } },

@@ -21,6 +21,7 @@ const state = vi.hoisted(() => ({
     connection: { phase: "connected" | "disconnected" };
   }[],
   providers: new Map<EnvironmentId, ReadonlyArray<ServerProvider>>(),
+  pending: new Map<EnvironmentId, Promise<void>>(),
   requests: [] as EnvironmentId[],
   checks: [] as { environmentId: EnvironmentId; input: unknown }[],
   checkResult: null as AsyncResult.AsyncResult<unknown, unknown> | null,
@@ -28,10 +29,20 @@ const state = vi.hoisted(() => ({
   sessions: new Map<EnvironmentId, Atom.Writable<AsyncResult.AsyncResult<AuthSessionState>>>(),
 }));
 
-vi.mock(import("~/state/environments"), () => ({
-  useEnvironments: (() => ({ environments: state.environments })) as never,
-  useEnvironmentProviders: () => state.providers,
-}));
+vi.mock(import("~/state/environments"), async () => {
+  const { reuseProviderUpdateCandidates } =
+    await import("./ProviderUpdateLaunchNotification.logic");
+  return {
+    useEnvironments: (() => ({ environments: state.environments })) as never,
+    useProviderUpdateCandidates: () =>
+      new Map(
+        [...state.providers].map(([environmentId, providers]) => [
+          environmentId,
+          reuseProviderUpdateCandidates(null, providers),
+        ]),
+      ),
+  };
+});
 vi.mock(import("@t3tools/client-runtime/state/session"), async (original) => {
   const actual = await original();
   return {
@@ -52,6 +63,7 @@ vi.mock(import("~/state/use-atom-command"), () => ({
     async ({ environmentId, input }: { environmentId: EnvironmentId; input: unknown }) => {
       if (command !== "refresh") {
         state.requests.push(environmentId);
+        await state.pending.get(environmentId);
         return AsyncResult.success(undefined);
       }
       state.checks.push({ environmentId, input });
@@ -103,6 +115,7 @@ function session(
 }
 
 function setup() {
+  state.pending.clear();
   state.environments = [
     { environmentId: EnvironmentId.make("read-only"), label: "Read only" },
     { environmentId: EnvironmentId.make("writable"), label: "Writable" },

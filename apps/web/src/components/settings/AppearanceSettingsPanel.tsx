@@ -109,6 +109,7 @@ export function AppearanceSettingsPanel() {
   const showInterface = show(
     "setting-appearance-contrast",
     "setting-glass-opacity",
+    "shared-panel-width",
     "chat-width",
     "html-preview-width",
     "thread-details-items",
@@ -314,6 +315,30 @@ export function AppearanceSettingsPanel() {
                   value={settings.glassOpacity}
                 />
               </div>
+            }
+          />
+
+          <SettingsRow
+            {...searchableSetting("shared-panel-width")}
+            description={gt`Use one right panel width in every thread. When off, each thread keeps its own width.`}
+            resetAction={
+              settings.sharedPanelWidth !== DEFAULT_UNIFIED_SETTINGS.sharedPanelWidth ? (
+                <SettingResetButton
+                  ariaLabel={gt`Reset shared panel width to default`}
+                  onClick={() =>
+                    updateSettings({ sharedPanelWidth: DEFAULT_UNIFIED_SETTINGS.sharedPanelWidth })
+                  }
+                />
+              ) : null
+            }
+            control={
+              <Switch
+                checked={settings.sharedPanelWidth}
+                onCheckedChange={(checked) =>
+                  updateSettings({ sharedPanelWidth: Boolean(checked) })
+                }
+                aria-label={gt`Use the same right panel width in every thread`}
+              />
             }
           />
 

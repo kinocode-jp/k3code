@@ -21,6 +21,7 @@ import React, { useState } from "react";
 import { T, useGT, useMessages, Var } from "gt-react";
 
 import { commandForProjectScript, primaryProjectScript } from "~/projectScripts";
+import { textDirection } from "~/textDirection";
 import { shortcutLabelForCommand } from "~/keybindings";
 import { serverEnvironment } from "~/state/server";
 import { readEnvironmentScope } from "~/state/session";
@@ -116,8 +117,10 @@ export default function ProjectScriptsControl({
   const ActionGroup = isPanel ? "div" : Group;
   const panelAnchorRef = React.useRef<HTMLDivElement | null>(null);
   const keybindings =
-    useAtomValue(serverEnvironment.configValueAtom(environmentId))?.keybindings ??
-    DEFAULT_RESOLVED_KEYBINDINGS;
+    useAtomValue(
+      serverEnvironment.configValueAtom(environmentId),
+      (config) => config?.keybindings,
+    ) ?? DEFAULT_RESOLVED_KEYBINDINGS;
   const [actionsMenuOpen, setActionsMenuOpen] = useState({
     presentation,
     scripts: false,
@@ -136,6 +139,9 @@ export default function ProjectScriptsControl({
   const primaryScript =
     (preferredScriptId ? scripts.find((script) => script.id === preferredScriptId) : undefined) ??
     primaryProjectScript(scripts);
+  const primaryScriptLabel = primaryScript && (
+    <bdi dir={textDirection(primaryScript.name)}>{primaryScript.name}</bdi>
+  );
   const importableScripts = fileScripts.filter(
     (fileScript) =>
       !scripts.some(
@@ -179,7 +185,7 @@ export default function ProjectScriptsControl({
     const result = await onAddScript(payload);
     if (result._tag !== "Failure" || isAtomCommandInterrupted(result)) return;
 
-    const message = thrownErrorMessage(squashAtomCommandFailure(result), m);
+    const message = thrownErrorMessage(squashAtomCommandFailure(result), messages);
     if (requestId !== editorRequestIdRef.current) {
       toastManager.add(
         stackedThreadToast({
@@ -237,6 +243,8 @@ export default function ProjectScriptsControl({
   const scriptItems = (
     <>
       {scripts.map((script) => {
+        const label = projectScriptMenuLabel(script, messages);
+        const nameStart = label.indexOf(script.name);
         const shortcutLabel = shortcutLabelForCommand(
           keybindings,
           commandForProjectScript(script.id),
@@ -250,7 +258,17 @@ export default function ProjectScriptsControl({
             onClick={() => onRunScript?.(script)}
           >
             <ScriptIcon icon={script.icon} className="size-4" />
-            <MenuItemLabel>{projectScriptMenuLabel(script, messages)}</MenuItemLabel>
+            <MenuItemLabel>
+              {nameStart < 0 ? (
+                label
+              ) : (
+                <>
+                  {label.slice(0, nameStart)}
+                  <bdi dir={textDirection(script.name)}>{script.name}</bdi>
+                  {label.slice(nameStart + script.name.length)}
+                </>
+              )}
+            </MenuItemLabel>
             <span className="relative ms-auto flex h-6 min-w-6 items-center justify-end">
               {shortcutLabel &&
                 (presentation === "menu" ? (
@@ -307,7 +325,7 @@ export default function ProjectScriptsControl({
               <ScriptIcon icon={primaryScript.icon} className="size-4" />
               <MenuItemLabel>
                 <T>
-                  Run <Var>{primaryScript.name}</Var>
+                  Run <Var>{primaryScriptLabel}</Var>
                 </T>
               </MenuItemLabel>
               <MenuShortcut>
@@ -381,7 +399,7 @@ export default function ProjectScriptsControl({
                   cn("not-sr-only ml-0 min-w-0 truncate", THREAD_DETAILS_PANEL_LABEL_CLASS),
               )}
             >
-              {primaryScript.name}
+              {primaryScriptLabel}
             </span>
           </SharedTooltipTrigger>
           {isPanel ? (

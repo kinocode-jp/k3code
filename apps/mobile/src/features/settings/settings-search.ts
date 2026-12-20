@@ -1,6 +1,6 @@
 import { topics, type SettingsTopic } from "./settings-topics";
 import { foldSearchQuery, rankSearchItems, scoreSearchTerms } from "@t3tools/shared/paletteSearch";
-import { msg, mFallback, type Msg } from "gt-react-native";
+import { msg, mSource, type Msg } from "gt-react-native";
 
 import { m } from "../../i18n/messages";
 
@@ -85,6 +85,8 @@ const SETTINGS_SEARCH_TERMS = {
     msg({ context: "settings search keyword" })`final answers only`,
   ],
   SettingsThreadRows: [
+    msg("Swipe actions"),
+    msg("Full swipe"),
     msg({ context: "settings search keyword" })`thread list`,
     msg({ context: "settings search keyword" })`customize`,
     msg({ context: "settings search keyword" })`layout`,
@@ -117,6 +119,7 @@ const SETTINGS_SEARCH_TERMS = {
     msg({ context: "settings search keyword" })`hardware keyboard`,
   ],
   SettingsVoice: [
+    msg("Raw audio"),
     msg({ context: "settings search keyword" })`microphone`,
     msg({ context: "settings search keyword" })`dictation`,
     msg({ context: "settings search keyword" })`transcription`,
@@ -264,6 +267,13 @@ const SETTINGS_SEARCH_TERMS = {
     msg({ context: "settings search keyword" })`queue`,
     msg({ context: "settings search keyword" })`steer`,
     msg({ context: "settings search keyword" })`while the agent is running`,
+    msg({ context: "settings search keyword" })`attachments`,
+    msg({ context: "settings search keyword" })`resize image attachments`,
+    msg({ context: "settings search keyword" })`image resizing`,
+    msg({ context: "settings search keyword" })`downscale`,
+    msg({ context: "settings search keyword" })`2000px`,
+    msg({ context: "settings search keyword" })`full resolution`,
+    msg({ context: "settings search keyword" })`original size`,
     msg({ context: "settings search keyword" })`haptics`,
     msg({ context: "settings search keyword" })`streaming haptics`,
     msg({ context: "settings search keyword" })`vibration`,
@@ -410,7 +420,7 @@ export function filterSettingsSections<
             [
               row.label,
               ...(section ? [section] : []),
-              ...(termsById.get(row.id) ?? []).flatMap((term) => [resolve(term), mFallback(term)]),
+              ...(termsById.get(row.id) ?? []).flatMap((term) => [resolve(term), mSource(term)]),
             ],
             options,
           ),

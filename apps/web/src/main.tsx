@@ -1,10 +1,10 @@
+import "./i18n/initializeI18n";
 import React from "react";
 import ReactDOM from "react-dom/client";
 
 import "@fontsource-variable/inter";
 import "./index.css";
 
-import { trackKeyboardLayout } from "./keyboardLayout";
 import { startAppServices } from "./appInit";
 import { AppRoot } from "./AppRoot";
 import { isElectron } from "./env";
@@ -13,9 +13,6 @@ import { forwardK3RelayAccountCallback } from "./k3relay/accountSignIn";
 import { chunkLoadState } from "./lib/chunkReloadGuard";
 
 function startApp(): Promise<void> {
-  const stopTrackingKeyboardLayout = trackKeyboardLayout();
-  import.meta.hot?.dispose(stopTrackingKeyboardLayout);
-
   const router = startAppServices();
 
   const app = <AppRoot router={router} />;

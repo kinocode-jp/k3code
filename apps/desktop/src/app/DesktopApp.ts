@@ -1,5 +1,6 @@
 import * as Cause from "effect/Cause";
 import * as Config from "effect/Config";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
@@ -249,7 +250,7 @@ const startLocalBackend = Effect.gen(function* () {
     });
     yield* (yield* ElectronDialog.ElectronDialog).showErrorBox(
       m(msg("This K3 home is unavailable")),
-      DesktopHomeOwner.homeOwnedMessage(owner),
+      DesktopHomeOwner.homeOwnedMessage(owner, environment.baseDir),
     );
     yield* (yield* ElectronApp.ElectronApp).quit;
     return false;
@@ -413,7 +414,7 @@ const startup = Effect.gen(function* () {
   // One app per profile. On Windows and Linux a `k3relay://` link launches a second process; it
   // hands its arguments to this one (`second-instance`) and quits. Development builds skip the
   // lock so several worktrees can run side by side.
-  if (!environment.isDevelopment && !(yield* electronApp.requestSingleInstanceLock)) {
+  if (!environment.isDevelopment && !(yield* electronApp.requestSingleInstanceLock({}))) {
     yield* logStartupInfo("another instance is running; handing over and quitting");
     yield* electronApp.quit;
     return yield* Effect.interrupt;
@@ -434,6 +435,8 @@ const startup = Effect.gen(function* () {
 
   yield* appIdentity.configure;
   yield* lifecycle.register;
+  const languageReady = yield* Deferred.make<void>();
+
   yield* registerK3RelayLinks;
 
   yield* electronApp.whenReady.pipe(
@@ -462,7 +465,9 @@ const startup = Effect.gen(function* () {
   );
   yield* previewPasskeys.configure;
   yield* Fiber.join(frontendStarted);
-  yield* applicationMenu.configure;
+  yield* applicationMenu.configure.pipe(
+    Effect.ensuring(Deferred.succeed(languageReady, undefined)),
+  );
   // Portal identity is prepared pre-ready; MIME helpers must not gate the backend or window.
   yield* linuxUrlHandler.register.pipe(Effect.forkScoped);
   yield* bootstrap(backendStarted).pipe(

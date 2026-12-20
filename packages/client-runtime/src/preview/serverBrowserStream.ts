@@ -8,7 +8,7 @@ import {
   type PreviewStreamInstalling,
   type PreviewViewportSetting,
 } from "@t3tools/contracts";
-import { mFallback, msg } from "gt-i18n";
+import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 
 export const PREVIEW_STREAM_BASE_PATH = "/api/preview-stream";
@@ -35,7 +35,7 @@ export interface PreviewStreamControl {
 
 export const previewStreamControlLabel = (
   control: PreviewStreamControl | null,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): string =>
   !control
     ? resolve(msg("Connecting..."))
@@ -614,7 +614,7 @@ const megabytes = (bytes: number) => String(Math.round(bytes / 1_000_000));
 
 export const previewStreamInstallingMessage = (
   installing: PreviewStreamInstalling,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ) =>
   installing.unpacking
     ? resolve(msg("Setting up the background browser. This happens only once. Unpacking…"))
@@ -639,7 +639,7 @@ const decodeHostSetup = (reason: string): PreviewStreamHostSetup => {
 
 export const previewStreamHostSetupMessage = (
   setup: PreviewStreamHostSetup,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ) =>
   setup.need === "sandbox"
     ? resolve(

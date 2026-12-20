@@ -1,7 +1,7 @@
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import { readCodexAuthDelivery } from "@t3tools/shared/codexAuthHandoff";
 import { Atom } from "effect/reactivity";
-import { msg } from "gt-react";
+import { getMessages, msg } from "gt-react";
 
 import { toastManager } from "./components/ui/toast";
 import { m } from "./i18n/messages";
@@ -37,7 +37,7 @@ export function startProviderAuthDelivery(): void {
   const deliver = (destination: "connected" | "unavailable" | "pending"): boolean => {
     if (destination === "pending") return false;
     if (destination === "connected") void completeProviderAuth(delivery);
-    else reportUnavailableEnvironment();
+    else void reportUnavailableEnvironment();
     return true;
   };
   if (deliver(appAtomRegistry.get(destinationAtom))) return;
@@ -46,7 +46,8 @@ export function startProviderAuthDelivery(): void {
   });
 }
 
-function reportUnavailableEnvironment(): void {
+async function reportUnavailableEnvironment(): Promise<void> {
+  const m = await getMessages();
   toastManager.add({
     type: "error",
     title: m(msg("ChatGPT sign-in couldn't finish")),
@@ -55,6 +56,7 @@ function reportUnavailableEnvironment(): void {
 }
 
 async function completeProviderAuth(delivery: ProviderAuthDelivery): Promise<void> {
+  const m = await getMessages();
   try {
     const result = await runAtomCommand(
       appAtomRegistry,

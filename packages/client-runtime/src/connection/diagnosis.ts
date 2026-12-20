@@ -1,3 +1,5 @@
+import { mSource } from "gt-i18n";
+import { presentConnectionState } from "./presentation.ts";
 import {
   t3ConnectTroubleshootingUrl,
   type T3ConnectTroubleshootingSection,
@@ -17,7 +19,7 @@ import {
   k3relayFailureSteps,
   k3relayFailureText,
 } from "../k3relay/failure.ts";
-import { mFallback, msg } from "gt-i18n";
+import { msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 
 export type ConnectionHopResult = "ok" | "failed" | "unchecked";
@@ -31,6 +33,7 @@ export interface ConnectionDiagnosisHop {
 export interface ConnectionDiagnosis {
   /** Names the part that failed, e.g. "Mac mini's tunnel is offline". */
   readonly headline: string;
+  readonly retryAttempt: number | null;
   readonly hops: ReadonlyArray<ConnectionDiagnosisHop>;
   readonly steps: ReadonlyArray<string>;
   readonly facts: ReadonlyArray<readonly [label: string, value: string]>;
@@ -434,7 +437,7 @@ function hopLabel(hop: ConnectionHop, host: string, resolve: M): string {
  */
 export function presentConnectionDiagnosis(
   input: ConnectionDiagnosisInput,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): ConnectionDiagnosis | null {
   const k3relayReason = input.state.lastFailure?.k3relayReason;
   if (k3relayReason !== undefined && input.state.network !== "offline") {
@@ -494,6 +497,8 @@ export function presentConnectionDiagnosis(
 
   return {
     headline: headline(host, located, failure, resolve),
+    retryAttempt:
+      presentConnectionState(input.state).phase === "reconnecting" ? input.state.attempt : null,
     hops,
     steps: steps(host, located, failure, relayPath, resolve),
     facts,
@@ -526,6 +531,8 @@ function presentK3RelayDiagnosis(
   if (input.serverVersion) facts.push([resolve(msg("Host version")), input.serverVersion]);
   if (failure?.traceId) facts.push([resolve(msg("Trace ID")), failure.traceId]);
   return {
+    retryAttempt:
+      presentConnectionState(input.state).phase === "reconnecting" ? input.state.attempt : null,
     headline: k3relayFailureText(reason, host, resolve),
     hops: k3relayDiagnosisHops(reason, host, resolve),
     steps: k3relayFailureSteps(reason, host, resolve),

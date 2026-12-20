@@ -1,11 +1,13 @@
+import { mSource } from "gt-i18n";
 import { describe, expect, it } from "vite-plus/test";
 
 import { ThreadId, TurnItemId, type OrchestrationV2TurnItem } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
-import { mFallback } from "gt-i18n";
+import { mSource } from "gt-i18n";
 import type { M, Msg } from "gt-i18n";
 
 import {
+  contextCompactionTokenCounts,
   liveThoughtLine,
   resolveWorkEntryToolPresentation,
   summarizeToolGroup,
@@ -16,6 +18,17 @@ import {
   workEntryDisplayIndicatesToolFailure,
   workEntriesViewedImages,
 } from "./presentation.js";
+
+describe("contextCompactionTokenCounts", () => {
+  it("formats both counts in the given locale", () => {
+    expect(
+      contextCompactionTokenCounts(
+        { status: "completed", beforeTokenCount: 45_600, afterTokenCount: 12_500 },
+        "de",
+      ),
+    ).toEqual({ before: "45,6K", after: "12,5K" });
+  });
+});
 
 describe("liveThoughtLine", () => {
   it.each([
@@ -253,7 +266,7 @@ describe("systemNoticeText", () => {
 
   it("words a history trim notice through the resolver, from the number of days", () => {
     const resolve = ((message: string | Msg | null | undefined) =>
-      `translated:${mFallback(message)}`) as M;
+      `translated:${mSource(message)}`) as M;
     const text = systemNoticeText({ message: english, historyTrim: { afterDays: 30 } }, resolve);
     expect(text.startsWith("translated:")).toBe(true);
     expect(text).toContain("after 30 days without use");
@@ -288,7 +301,7 @@ describe("summarizeToolGroup follow-on clauses", () => {
     "Searched code 1 time": "Code 1-mal durchsucht",
   };
   const resolve: M = (message, options) => {
-    const english = mFallback(message, options);
+    const english = mSource(message, options);
     return (german[String(english)] ?? english) as typeof english;
   };
   const entries = [

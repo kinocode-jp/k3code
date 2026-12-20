@@ -5,6 +5,7 @@ import "./src/i18n/intl-polyfills";
 // Hermes has no globalThis.crypto; the relay pairing needs getRandomValues before anything runs.
 import "./src/lib/webCryptoPolyfill";
 import "./src/features/files/text-decoder-polyfill";
+import "./src/i18n/initializeI18n";
 // Pin the splash screen and start storage/connection startup before evaluating App's UI graph.
 import { waitForEarlyStartup } from "./src/startup";
 import { registerRootComponent } from "expo";

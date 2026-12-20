@@ -2464,6 +2464,10 @@ const demoMobilePoster = locale === "ja" ? "/videos/poster-mobile.webp" : "/vide
     margin: 20px auto 34px;
     line-height: 1.6;
   }
+  :global([data-platform="linux"]) .cta-actions .btn-ghost {
+    display: none;
+  }
+
   .cta-actions {
     display: flex; gap: 12px;
     justify-content: center; flex-wrap: wrap;
