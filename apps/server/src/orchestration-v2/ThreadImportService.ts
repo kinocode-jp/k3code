@@ -79,6 +79,13 @@ export interface ImportedWorkspace {
 export class ThreadImportService extends Context.Service<
   ThreadImportService,
   {
+    readonly receipt: (
+      input: Pick<OrchestratorMcpThreadImportInput, "source" | "projectId">,
+      sessionId: string,
+    ) => Effect.Effect<
+      OrchestratorMcpThreadImportResult | null,
+      ThreadImportWriteError | ThreadImportProjectMismatchError
+    >;
     readonly importThread: <E = never>(
       input: OrchestratorMcpThreadImportInput & {
         readonly runtimeMode: RuntimeMode;
@@ -317,7 +324,24 @@ const make = Effect.gen(function* () {
             ),
           );
 
-  return ThreadImportService.of({ importThread });
+  // モードやリンクが変わっても復元済みの事実だけは確認できる。ここでは実行を再開しない。
+  const receipt: ThreadImportService["Service"]["receipt"] = Effect.fn(
+    "ThreadImportService.receipt",
+  )(function* (input, sessionId) {
+    const threadId = yield* importedThreadId(input.source);
+    const existing = yield* threads
+      .getThreadShell(threadId)
+      .pipe(Effect.mapError((cause) => new ThreadImportWriteError({ threadId, cause })));
+    // 元のリンクでは通常の再試行で、書き込み後の中断に備えて続行コマンドを再送する。
+    if (!existing || existing.linkOrigin?.sessionId === sessionId) return null;
+    if (existing.projectId !== input.projectId)
+      return yield* new ThreadImportProjectMismatchError({
+        threadId,
+        existingProjectId: existing.projectId,
+      });
+    return { threadId, projectId: input.projectId, created: false, runId: null };
+  });
+  return ThreadImportService.of({ importThread, receipt });
 });
 
 export const layer = Layer.effect(ThreadImportService, make);

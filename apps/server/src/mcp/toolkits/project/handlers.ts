@@ -49,6 +49,7 @@ import { parseT3ProjectFile } from "@t3tools/shared/t3ProjectFile";
 import {
   providerOptionDescriptors,
   refuseAgentModePick,
+  withoutAgentModePicks,
   resolveRuntimeMode,
 } from "../../delegatedTaskModes.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
@@ -730,6 +731,13 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
             code: "capability_denied",
             message: "Only a linked environment moving a thread here can import one.",
           });
+        const imports = yield* ThreadImportService.ThreadImportService;
+        if (input.source.confirming) {
+          const receipt = yield* imports
+            .receipt(input, scope.client.sessionId)
+            .pipe(Effect.mapError(unavailable));
+          if (receipt) return receipt;
+        }
         if (input.messages.some((message) => Option.isNone(DateTime.make(message.createdAt))))
           return yield* new OrchestratorMcpFailure({
             code: "invalid_request",
@@ -772,18 +780,26 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
         const provider = OrchestrationMcp.withWorkspaceModels(providers, cwd).find(
           (candidate) => candidate.instanceId === instanceId,
         );
+        const descriptors = providerOptionDescriptors(provider);
+        // 再承認で権限が狭まった場合、以前のセッションのモード指定は再適用しない。
+        const modelSelection =
+          input.source.confirming && runtimeMode !== "full-access" && options?.length
+            ? {
+                ...input.modelSelection,
+                options: withoutAgentModePicks(options, descriptors) ?? [],
+              }
+            : input.modelSelection;
         yield* refuseAgentModePick({
           callerRuntimeMode: runtimeMode,
-          picked: input.modelSelection.options,
-          descriptors: providerOptionDescriptors(provider),
+          picked: modelSelection.options,
+          descriptors,
           held: undefined,
         });
         // A mode this provider does not offer steps down, so the thread shows what it runs in.
         const offeredMode = yield* resolveRuntimeMode(runtimeMode, undefined, {
-          modelSelection: input.modelSelection,
+          modelSelection,
           supportedRuntimeModes: provider?.supportedRuntimeModes,
         });
-        const imports = yield* ThreadImportService.ThreadImportService;
         const handoffs = yield* HandoffImport.HandoffImport;
         const bundle = input.bundle;
         const workspace =
@@ -803,6 +819,7 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
         return yield* imports
           .importThread({
             ...moved,
+            modelSelection,
             ...(scope.threadGroups === true && group !== undefined ? { group } : {}),
             ...(worktreePath === undefined ? {} : { worktreePath }),
             runtimeMode: offeredMode,

@@ -107,6 +107,14 @@ it.effect("an import writes the conversation as imported history, once", () =>
       const first = yield* imports.importThread(request);
       assert.isTrue(first.created);
       assert.equal(first.runId, RunId.make("run:continued"));
+      assert.isNull(yield* imports.receipt(request, request.linkOrigin.sessionId));
+      assert.deepEqual(yield* imports.receipt(request, "session-other"), {
+        threadId: first.threadId,
+        projectId: request.projectId,
+        created: false,
+        runId: null,
+      });
+      assert.equal((yield* Ref.get(dispatched)).length, 1);
       const projection = yield* projections.getThreadProjection(first.threadId);
       assert.equal(projection.thread.historyOrigin, "v1_import");
       assert.deepEqual(projection.thread.linkOrigin, request.linkOrigin);

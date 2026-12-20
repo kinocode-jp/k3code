@@ -818,7 +818,12 @@ const make = Effect.gen(function* () {
         projectId,
         title: handoffText(thread.title),
         modelSelection: thread.modelSelection,
-        runtimeMode: yield* modeWithinLink(handoff.environmentId, thread.runtimeMode),
+        // 再確認は転送元のモード上限と、受信側の最新の権限・ポリシーを継承する。
+        ...(handoff.confirmingImport
+          ? {}
+          : {
+              runtimeMode: yield* modeWithinLink(handoff.environmentId, thread.runtimeMode),
+            }),
         interactionMode: thread.interactionMode,
         messages: yield* conversation(threadId, subagentReports(subagents, extras)),
         continuationPrompt:

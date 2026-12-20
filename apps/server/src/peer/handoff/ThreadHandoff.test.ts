@@ -9,6 +9,7 @@ import {
   linkOriginIsFenced,
   MessageId,
   OrchestratorMcpFailure,
+  OrchestratorMcpThreadImportInput,
   OrchestrationV2TurnItem,
   type OrchestrationV2ThreadProjection,
   type Project,
@@ -155,6 +156,7 @@ const layerProjects = (projects: ReadonlyArray<Project>) =>
     Effect.gen(function* () {
       const identities = yield* RepositoryIdentityResolver.RepositoryIdentityResolver;
       return ProjectService.ProjectService.of({
+        workspaceScanDirectory: (cwd: string) => Effect.succeed(cwd),
         getById: (id: ProjectId) =>
           Effect.succeed(Option.fromNullishOr(projects.find((project) => project.id === id))),
         snapshot: Effect.succeed({ projects, updatedAt: projects[0]!.updatedAt }),
@@ -213,7 +215,10 @@ const layerOrchestration = (
 };
 
 const unusedServices = Layer.mergeAll(
-  Layer.mock(ProviderRegistry.ProviderRegistry)({ getProviders: Effect.succeed([]) }),
+  Layer.mock(ProviderRegistry.ProviderRegistry)({
+    getProviders: Effect.succeed([]),
+    refreshWorkspaceSnapshot: () => Effect.succeed([]),
+  }),
   Layer.mock(ProviderAdapterRegistry.ProviderAdapterRegistryV2)({ list: () => Effect.succeed([]) }),
   Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
   Layer.mock(SecretRequests.SecretRequests)({}),
@@ -304,6 +309,8 @@ const serveBox = (
     };
   });
 
+const isImportInput = Schema.is(OrchestratorMcpThreadImportInput);
+
 /** The laptop: a real orchestrator with a thread mid-conversation, linked to the box. */
 const makeLaptop = (
   laptopRepo: string,
@@ -340,8 +347,15 @@ const makeLaptop = (
                 ...peer,
                 call: (scope, tool, environmentId, input) =>
                   peer.call(scope, tool, environmentId, input).pipe(
-                    Effect.tap(() =>
-                      tool.name === "t3_thread_import"
+                    Effect.tap(() => {
+                      if (
+                        tool.name === "t3_thread_import" &&
+                        isImportInput(input) &&
+                        input.source.confirming
+                      ) {
+                        expect(input).not.toHaveProperty("runtimeMode");
+                      }
+                      return tool.name === "t3_thread_import"
                         ? Ref.getAndUpdate(lostImportReplies, (count) =>
                             Math.max(0, count - 1),
                           ).pipe(
@@ -356,8 +370,8 @@ const makeLaptop = (
                                 : Effect.void,
                             ),
                           )
-                        : Effect.void,
-                    ),
+                        : Effect.void;
+                    }),
                   ),
               });
             }),
@@ -467,7 +481,11 @@ const createThread = (
     worktreePath: laptopRepo,
   });
 
-const seedThread = (laptopEnv: Effect.Success<ReturnType<typeof makeLaptop>>, laptopRepo: string) =>
+const seedThread = (
+  laptopEnv: Effect.Success<ReturnType<typeof makeLaptop>>,
+  laptopRepo: string,
+  withMode = false,
+) =>
   Effect.gen(function* () {
     yield* laptopEnv.orchestrator.dispatch({
       type: "thread.create",
@@ -477,7 +495,9 @@ const seedThread = (laptopEnv: Effect.Success<ReturnType<typeof makeLaptop>>, la
       threadId,
       projectId: ProjectId.make("project:laptop"),
       title: "Flaky login test",
-      modelSelection,
+      modelSelection: withMode
+        ? { ...modelSelection, options: [{ id: "_t3/session-mode", value: "agent" }] }
+        : modelSelection,
       runtimeMode: "full-access",
       interactionMode: "default",
       branch: null,
@@ -586,7 +606,7 @@ it.live.each([
         const dropped = yield* Ref.make(lost);
         const a = yield* makeLaptop(laptopRepo, laptopTurns, undefined, dropped);
         yield* linkTo(a.links, b, "full-access");
-        yield* seedThread(a, laptopRepo);
+        yield* seedThread(a, laptopRepo, checkoutRemoved);
 
         const privateValue = "sk-proj-" + "x".repeat(32);
         yield* a.orchestrator.dispatch({
@@ -1158,8 +1178,8 @@ it.live("a refused retry of a move whose import reply was lost releases the sour
       const turns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
       const b = yield* serveBox(boxRepo, path.join(root, "box-state"), turns);
       const a = yield* makeLaptop(laptopRepo, turns);
-      yield* linkTo(a.links, b, "full-access");
-      yield* seedThread(a, laptopRepo);
+      yield* linkTo(a.links, b, "approval-required");
+      yield* seedThread(a, laptopRepo, true);
       // The box has its own commit on the branch, so it refuses every import.
       yield* git(laptopRepo, ["checkout", "--quiet", "-b", "fix/login"]);
       yield* fileSystem.writeFileString(path.join(laptopRepo, "app.ts"), "export const v = 2;\n");
