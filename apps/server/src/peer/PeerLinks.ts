@@ -131,7 +131,7 @@ export class PeerLinks extends Context.Service<
     /** An address that answers as the linked peer, with its token, ready to call. */
     readonly resolve: (
       environmentId: EnvironmentId,
-      route?: "relay" | "direct",
+      route?: "relay" | "direct" | "stream",
     ) => Effect.Effect<ResolvedPeerLink, PeerLinkError>;
     /** Records the outcome of a call, so listing shows whether the peer answered last time. */
     readonly recordOutcome: (
@@ -610,7 +610,8 @@ const make = Effect.gen(function* () {
         message: `${peer.label} runs a K3 Code version that cannot keep a linked agent's limits. Update it, then link again.`,
       });
     }
-    const issued = yield* signIn(primary, input, `${LINK_CLIENT_NAME_PREFIX}${self.label}`);
+    const approvalOrigin = origins.find(PeerTransport.peerAddress) ?? primary;
+    const issued = yield* signIn(approvalOrigin, input, `${LINK_CLIENT_NAME_PREFIX}${self.label}`);
     const now = yield* DateTime.now;
     const linked: PeerLink = {
       environmentId: peer.environmentId,
@@ -677,10 +678,13 @@ const make = Effect.gen(function* () {
         `.pipe(Effect.ignoreCause({ log: true }), Effect.as({ ...link, label }));
 
   // Connect と直通の両方がある場合も、ログアウトや端末の削除を直通で迂回させない。
-  const activeAccount = Effect.fn("PeerLinks.activeAccount")(function* (link: PeerLink) {
+  const activeAccount = Effect.fn("PeerLinks.activeAccount")(function* (
+    link: PeerLink,
+    directory: typeof connect.directory = connect.directory,
+  ) {
     const match = link.urls.map(PeerTransport.peerAddress).find((value) => value !== null);
     if (!match) return true;
-    const current = yield* connect.directory;
+    const current = yield* directory;
     return (
       current !== null &&
       String(current.account.signedInAt) === match[2] &&
@@ -690,6 +694,7 @@ const make = Effect.gen(function* () {
   const statusOf = Effect.fn("PeerLinks.statusOf")(function* (
     link: PeerLink,
     now: DateTime.Utc,
+    directory: typeof connect.directory,
   ): Effect.fn.Return<PeerLinkSummary> {
     if (DateTime.isLessThanOrEqualTo(link.expiresAt, now)) return { ...link, status: "expired" };
     const route = link.urls.map(PeerTransport.peerAddress).find((value) => value !== null);
@@ -699,7 +704,7 @@ const make = Effect.gen(function* () {
         return { ...link, status: "expired" };
     }
     // A race over no addresses never settles.
-    if (link.urls.length === 0 || !(yield* activeAccount(link)))
+    if (link.urls.length === 0 || !(yield* activeAccount(link, directory)))
       return { ...link, status: "unreachable" };
     const answered = yield* Effect.raceAll(
       link.urls.map((url) =>
@@ -720,7 +725,8 @@ const make = Effect.gen(function* () {
         lastError: disabled,
       }));
     }
-    return yield* Effect.forEach(links, (link) => statusOf(link, now), {
+    const directory = yield* Effect.cached(connect.directory);
+    return yield* Effect.forEach(links, (link) => statusOf(link, now, directory), {
       concurrency: "unbounded",
     });
   });
@@ -850,9 +856,17 @@ const make = Effect.gen(function* () {
       // The token goes only to an address that still answers as this peer,
       // so one that now answers as another machine never receives it. The
       // addresses race, so a silent one never delays one that answers.
+      // Connect の購読は端末削除時にリレー側からも切断できる経路に限る。
+      const preferred =
+        route === "stream"
+          ? link.urls.some(PeerTransport.peerAddress)
+            ? "relay"
+            : undefined
+          : route;
       const routes = link.urls.filter(
         (url) =>
-          route === undefined || (route === "relay") === (PeerTransport.peerAddress(url) !== null),
+          preferred === undefined ||
+          (preferred === "relay") === (PeerTransport.peerAddress(url) !== null),
       );
       const answered =
         routes.length === 0 || !(yield* activeAccount(link))

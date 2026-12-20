@@ -50,7 +50,7 @@ import {
   timingSafeEqualBase64Url,
 } from "./utils.ts";
 import { requestUrl } from "../requestUrl.ts";
-import { relayMcpIngressBaseUrl } from "./transportSecurity.ts";
+import { relayPeerHostIdOf, relayMcpIngressBaseUrl } from "./transportSecurity.ts";
 
 // Request-derived origins support loopback, Tailscale and tunnels.
 // Signed client metadata keeps unauthenticated registration stateless.
@@ -711,6 +711,7 @@ const make = Effect.gen(function* () {
           label: pending.clientName,
           access: pending.access,
           peerLink: pending.peerLink,
+          peerHostId: pending.peerLink ? relayPeerHostIdOf(request) : undefined,
           client: deriveAuthClientMetadata({ request }),
           approvedAtRevocationCount: pending.approvedAtRevocationCount,
         })

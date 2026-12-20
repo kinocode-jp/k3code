@@ -233,6 +233,7 @@ const forwardHttp = Effect.fn("RelayBridge.forwardHttp")(function* (
   request: MuxHttpRequest,
   maxBodyBytes: number,
   refuse: (path: string) => K3RelayUnsupportedFeature | undefined = refusedRelayFeature,
+  peerHostId?: string,
 ) {
   const refused = refuse(request.path);
   if (refused !== undefined) {
@@ -268,7 +269,7 @@ const forwardHttp = Effect.fn("RelayBridge.forwardHttp")(function* (
     ...(body === undefined ? {} : { body, duplex: "half" }),
   };
   const webRequest = new Request(relayUrl(request.path), init);
-  markRelayRequest({ source: webRequest }, { deviceId });
+  markRelayRequest({ source: webRequest }, { deviceId, peerHostId });
   const handler = HttpEffect.toWebHandlerWith<
     never,
     HttpServerRequest.HttpServerRequest | Scope.Scope
@@ -388,6 +389,7 @@ export const allowsPeerRequest = (method: string, path: string) => {
 export const makePeerMuxHandler = (
   relay: RelayRouter,
   deviceId: string,
+  peerHostId: string,
   authorized: Effect.Effect<boolean>,
 ): MuxHandler<MuxStreamError> =>
   makeMuxHandler({
@@ -397,7 +399,14 @@ export const makePeerMuxHandler = (
           Effect.gen(function* () {
             if (!allowsPeerRequest(request.method, request.path) || !(yield* authorized))
               return { status: 403, headers: refusalHeaders };
-            return yield* forwardHttp(relay, deviceId, request, RELAY_MAX_REQUEST_BODY_BYTES);
+            return yield* forwardHttp(
+              relay,
+              deviceId,
+              request,
+              RELAY_MAX_REQUEST_BODY_BYTES,
+              refusedRelayFeature,
+              peerHostId,
+            );
           }),
         )(...args),
       ),

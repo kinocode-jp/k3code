@@ -89,6 +89,7 @@ interface RealHost {
   readonly discoverPeers: () => Promise<
     ReadonlyArray<{ hostId: string; environmentId: string | null; status: string }>
   >;
+  readonly directProbe: (receiver: RealHost) => Promise<() => Promise<boolean>>;
   readonly peerProbe: (environmentId: string) => Promise<{ mode: string; relay: boolean }>;
   readonly unlinkPeer: (environmentId: string) => Promise<boolean>;
   readonly peerUpload: (environmentId: string) => Promise<number>;
@@ -351,9 +352,29 @@ describe("K3 Relay accounts, end to end", () => {
       expect(yield* Effect.promise(() => a.unlinkPeer(b.environmentId))).toBe(true);
       expect(yield* Effect.promise(() => a.peerReachable(b.environmentId))).toBe(false);
       expect(yield* Effect.promise(() => b.peerReachable(a.environmentId))).toBe(true);
+      const renewed = yield* Effect.promise(b.peerCode);
+      yield* Effect.promise(() => a.linkPeer(b.hostId, b.environmentId, renewed));
+      expect(yield* Effect.promise(() => a.peerReachable(b.environmentId))).toBe(true);
+      const toA = yield* Effect.promise(() => b.directProbe(a));
+      const toB = yield* Effect.promise(() => a.directProbe(b));
+      expect(yield* Effect.promise(toA)).toBe(true);
+      expect(yield* Effect.promise(toB)).toBe(true);
       yield* Effect.promise(b.account.signOut);
+      expect(yield* Effect.promise(toA)).toBe(false);
+      expect(yield* Effect.promise(toB)).toBe(false);
       expect(yield* Effect.promise(() => a.peerReachable(b.environmentId))).toBe(false);
       expect(yield* Effect.promise(() => b.peerReachable(a.environmentId))).toBe(false);
+      yield* signInHost(world, b);
+      expect(yield* Effect.promise(toB)).toBe(false);
+      expect(yield* Effect.promise(() => a.peerReachable(b.environmentId))).toBe(true);
+      expect(
+        yield* Effect.promise(() =>
+          a.peerProbe(b.environmentId).then(
+            () => null,
+            (error: unknown) => String(error),
+          ),
+        ),
+      ).toContain("no longer accepts");
     }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerDevice, layerWebSocketGlobal))),
   );
   it.live("同じ端末でログインし直すと以前のセッションだけが失効する", () =>

@@ -2160,7 +2160,7 @@ const make = Effect.gen(function* () {
     });
     const account = yield* peers.local;
     if (!account) return;
-    const authorized = Effect.gen(function* () {
+    const verifyMembership = Effect.gen(function* () {
       const info = yield* channel.sessionInfo.pipe(Effect.orElseSucceed(() => null));
       if (!info?.deviceAuthenticated) return false;
       const source = relayHostId(info.device.publicKey);
@@ -2173,12 +2173,28 @@ const make = Effect.gen(function* () {
         current.hosts.some((host) => host.hostId === source)
       );
     });
+    // 同じ暗号化セッション内ではリレーが削除時に切断する。ホスト側でも定期的に在籍を確認する。
+    const admitted = yield* Effect.cached(verifyMembership);
+    const authorized = Effect.gen(function* () {
+      if (!(yield* admitted)) return false;
+      const here = yield* peers.local;
+      return (
+        here?.account.signedInAt === account.account.signedInAt &&
+        here.account.accountId === account.account.accountId &&
+        here.account.relayUrl === account.account.relayUrl
+      );
+    });
     const mux = yield* makeMuxHost({
       socket: requireAuthenticatedDevice(channel),
       handler: (open, stream) =>
         Effect.flatMap(channel.sessionInfo, (info) =>
           info.deviceAuthenticated
-            ? makePeerMuxHandler(relayRouter, info.device.deviceId, authorized)(open, stream)
+            ? makePeerMuxHandler(
+                relayRouter,
+                info.device.deviceId,
+                relayHostId(info.device.publicKey),
+                authorized,
+              )(open, stream)
             : Effect.interrupt,
         ),
       limits: muxLimitsFor(settings),
@@ -2188,7 +2204,7 @@ const make = Effect.gen(function* () {
       Effect.gen(function* () {
         do {
           yield* Effect.sleep("30 seconds");
-        } while (yield* authorized);
+        } while (yield* verifyMembership);
       }),
     );
   });

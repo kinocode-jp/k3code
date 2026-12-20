@@ -169,7 +169,7 @@ const make = Effect.gen(function* () {
     }
     const { label } = link.value;
     const resolved = yield* links
-      .resolve(input.environmentId)
+      .resolve(input.environmentId, route === PEER_LINK_THREAD_STREAM_ROUTE ? "stream" : undefined)
       .pipe(Effect.mapError((error) => fromLinkError(error, label)));
     if (resolved.capabilities.linkThreadStream !== true) {
       return yield* fromStatus(404, undefined, label);

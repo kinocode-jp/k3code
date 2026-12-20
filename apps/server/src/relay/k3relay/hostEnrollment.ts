@@ -234,6 +234,41 @@ export const signedHostBody = Effect.fn("RelayHostEnrollment.signedHostBody")(fu
   };
 });
 
+const decodeDirectory = Schema.decodeUnknownOption(
+  Schema.Struct({
+    hosts: Schema.Array(
+      Schema.Struct({
+        hostId: Schema.String,
+        hk: Schema.String,
+        online: Schema.Boolean,
+        hostName: Schema.NullOr(Schema.String),
+      }),
+    ),
+  }),
+);
+
+export const signedPeerHosts = Effect.fn("RelayHostEnrollment.signedPeerHosts")(function* (
+  account: RelayAccountFile,
+  keys: { readonly seed: Uint8Array; readonly publicKey: Uint8Array },
+) {
+  const route = "/v1/account/peers";
+  const request = yield* signedHostBody({
+    path: route,
+    seed: keys.seed,
+    hostKey: keys.publicKey,
+    params: [["ownerId", account.accountId]],
+  });
+  const reply = yield* postHostJson(account.relayUrl + route, request);
+  if (reply.status !== 200) return null;
+  const decoded = yield* Effect.fromOption(decodeDirectory(reply.json));
+  return decoded.hosts.flatMap((host) => {
+    const key = decodeBase64url(host.hk, 32);
+    return key && relayHostId(key) === host.hostId && host.hostId !== relayHostId(keys.publicKey)
+      ? [{ ...host, key }]
+      : [];
+  });
+});
+
 export const createRelayHostRequest = Effect.fn("RelayHostEnrollment.create")(function* (input: {
   readonly directory: string;
   readonly relayUrl: string;

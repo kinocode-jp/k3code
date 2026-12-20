@@ -621,6 +621,8 @@ export interface K3RelayTestHost {
   readonly discoverPeers: () => Promise<
     ReadonlyArray<{ hostId: string; environmentId: string | null; status: string }>
   >;
+  readonly directProbe: (receiver: K3RelayTestHost) => Promise<() => Promise<boolean>>;
+  readonly acceptsDirect: (request: Request) => Promise<boolean>;
   readonly peerProbe: (environmentId: string) => Promise<{ mode: string; relay: boolean }>;
   readonly unlinkPeer: (environmentId: string) => Promise<boolean>;
   readonly peerUpload: (environmentId: string) => Promise<number>;
@@ -735,6 +737,25 @@ export const startK3RelayTestHost = async (
     return {
       hostId: connected.hostId ?? "",
       discoverPeers: () => run(Effect.flatMap(PeerLinks.PeerLinks, (links) => links.discover)),
+      directProbe: (receiver) =>
+        run(
+          Effect.gen(function* () {
+            const links = yield* PeerLinks.PeerLinks;
+            const { token } = yield* links.resolve(EnvironmentId.make(receiver.environmentId));
+            return () =>
+              receiver.acceptsDirect(
+                new Request("https://example.invalid/mcp", {
+                  headers: { authorization: "Bearer " + token },
+                }),
+              );
+          }),
+        ),
+      acceptsDirect: (request) =>
+        run(
+          Effect.flatMap(EnvironmentAuth.EnvironmentAuth, (auth) =>
+            Effect.isSuccess(auth.authenticateMcpClient(HttpServerRequest.fromWeb(request))),
+          ),
+        ),
       peerProbe: (target) =>
         run(
           Effect.flatMap(PeerMcpClient.PeerMcpClient, (client) =>

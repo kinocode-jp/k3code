@@ -5,12 +5,7 @@ import {
   managedCapabilityDenial,
 } from "@t3tools/contracts";
 import { makeMuxClient, makeMuxFetch } from "@t3tools/shared/mux";
-import {
-  decodeBase64url,
-  encodeBase64url,
-  relayHostId,
-  relaySigningInput,
-} from "@t3tools/shared/relay";
+import { decodeBase64url, encodeBase64url, relaySigningInput } from "@t3tools/shared/relay";
 import {
   deviceSignerFromKeypair,
   layerE2eeCrypto,
@@ -33,23 +28,10 @@ import * as ServerConfig from "../../config.ts";
 import * as ManagedPolicy from "../../policy/ManagedPolicy.ts";
 import * as ManagedLimits from "../../policy/managedLimits.ts";
 import * as ServerSettings from "../../serverSettings.ts";
-import { decodeRelayAccountFile, postHostJson, signedHostBody } from "./hostEnrollment.ts";
+import { decodeRelayAccountFile, signedPeerHosts } from "./hostEnrollment.ts";
 import { relayEndpoints, signWithHostSeed } from "./hostRegistration.ts";
 import { relayStateDirectory } from "./RelayDeviceLedger.ts";
 import { openRelayWebSocket } from "./relaySockets.ts";
-
-const decodeDirectory = Schema.decodeUnknownOption(
-  Schema.Struct({
-    hosts: Schema.Array(
-      Schema.Struct({
-        hostId: Schema.String,
-        hk: Schema.String,
-        online: Schema.Boolean,
-        hostName: Schema.NullOr(Schema.String),
-      }),
-    ),
-  }),
-);
 
 export const peerAddress = (origin: string) =>
   /^https:\/\/([a-z2-7]{32})(?:\.(\d+))?\.k3-peer\.invalid$/u.exec(origin);
@@ -81,30 +63,16 @@ export const makeDirectory = Effect.gen(function* () {
     const here = yield* local;
     if (!here) return null;
     const keys = yield* identity.getKeypair;
-    const route = "/v1/account/peers";
-    const request = yield* signedHostBody({
-      path: route,
-      seed: keys.seed,
-      hostKey: keys.publicKey,
-      params: [["ownerId", here.account.accountId]],
-    });
-    const reply = yield* postHostJson(here.endpoints.http + route, request);
-    const decoded = Option.getOrNull(decodeDirectory(reply.json));
+    const hosts = yield* signedPeerHosts(here.account, keys);
     const current = yield* local;
     if (
-      reply.status !== 200 ||
-      !decoded ||
+      !hosts ||
       current?.account.accountId !== here.account.accountId ||
       current.account.signedInAt !== here.account.signedInAt ||
       current.account.relayUrl !== here.account.relayUrl
     )
       return null;
-    const hosts = decoded.hosts.flatMap((host) => {
-      const key = decodeBase64url(host.hk, 32);
-      return key && relayHostId(key) === host.hostId && host.hostId !== relayHostId(keys.publicKey)
-        ? [{ ...host, key }]
-        : [];
-    });
+
     return { ...here, hosts, keys };
   }).pipe(
     Effect.provide(services),
