@@ -1190,6 +1190,7 @@ const ThreadHandoffOption = Schema.Struct({
   label: Schema.String,
   projectId: Schema.NullOr(ProjectId),
   reason: Schema.NullOr(Schema.String),
+  reauthorize: Schema.optionalKey(Schema.Boolean),
   projectSelectionRequired: Schema.optionalKey(Schema.Boolean),
   projectChoices: Schema.optionalKey(Schema.Array(ThreadHandoffProjectChoice)),
 });

@@ -5,6 +5,7 @@ import {
   isMovedThreadId,
   linkOriginIsFenced,
   MessageId,
+  type OrchestratorMcpEnvironmentLink,
   type OrchestratorMcpFailure,
   ThreadHandoffError,
   type OrchestrationV2AppThread,
@@ -71,6 +72,7 @@ export class ThreadHandoff extends Context.Service<
     /** Where the thread can go: linked environments with a project of its repository. */
     readonly options: (
       threadId: ThreadId,
+      selected?: OrchestratorMcpEnvironmentLink,
     ) => Effect.Effect<ReadonlyArray<ThreadHandoffOption>, ThreadHandoffError>;
     /**
      * Shows a card in the calling agent's thread asking its user to move it. Nothing moves
@@ -225,6 +227,7 @@ const make = Effect.gen(function* () {
   }): McpInvocationContext.McpThreadInvocationScope => ({
     environmentId: hereId,
     requestNamespace: `handoff:${thread.id}`,
+    omitSender: true,
     thread: {
       threadId: thread.id,
       providerSessionId: `handoff:${thread.id}`,
@@ -912,7 +915,7 @@ const make = Effect.gen(function* () {
     );
 
   const options: ThreadHandoff["Service"]["options"] = Effect.fn("ThreadHandoff.options")(
-    function* (threadId) {
+    function* (threadId, selected) {
       const records = yield* threads.getThreadRecords(threadId, []).pipe(
         Effect.mapError(
           (cause) =>
@@ -923,11 +926,14 @@ const make = Effect.gen(function* () {
             }),
         ),
       );
-      const listed = yield* links.list.pipe(
-        Effect.mapError(
-          (cause) => new ThreadHandoffError({ reason: "failed", message: cause.message, cause }),
-        ),
-      );
+      const listed = selected
+        ? [selected]
+        : yield* links.list.pipe(
+            Effect.mapError(
+              (cause) =>
+                new ThreadHandoffError({ reason: "failed", message: cause.message, cause }),
+            ),
+          );
       const cwd =
         records.thread.worktreePath ??
         (yield* projects.getById(records.thread.projectId).pipe(
@@ -944,6 +950,7 @@ const make = Effect.gen(function* () {
             if (link.status !== "reachable" || link.access === "read-only") {
               return {
                 ...destination,
+                ...(link.status === "expired" ? { reauthorize: true } : {}),
                 projectId: null,
                 reason:
                   link.status === "expired"

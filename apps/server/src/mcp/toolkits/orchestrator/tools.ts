@@ -1,4 +1,5 @@
 import {
+  EnvironmentId,
   OrchestratorMcpCapabilitiesInput,
   OrchestratorMcpCapabilitiesResult,
   OrchestrationV2StopWorkflowInput,
@@ -357,7 +358,8 @@ const ThreadHandoffTool = Tool.make("t3_thread_handoff", {
 
 const EnvironmentLinksTool = Tool.make("t3_environment_links", {
   description:
-    "List linked environments and discovered K3 Connect computers. Match label or OS. Only links grant access. For moving this thread use t3_thread_handoff even before approval. For delegation use delegate_task with target.environmentId after linking.",
+    "List linked environments and discovered K3 Connect computers. Match label or OS. Only links grant access. Pass checkProjectOn to check repository availability on one linked computer. For moving this thread use t3_thread_handoff even before approval. For delegation use delegate_task with target.environmentId after linking.",
+  parameters: Schema.Struct({ checkProjectOn: Schema.optional(EnvironmentId) }),
   success: OrchestratorMcpEnvironmentLinksResult,
   failure: OrchestratorMcpFailure,
   failureMode: "return",

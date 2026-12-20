@@ -191,7 +191,7 @@ const make = Effect.gen(function* () {
     }
     // So a message sent there names the thread that sent it, even to a client that cannot reach here.
     const sender =
-      caller === undefined
+      scope.omitSender || caller === undefined
         ? undefined
         : {
             environmentId: scope.environmentId,
@@ -291,10 +291,7 @@ const make = Effect.gen(function* () {
       yield* forwardingCaller(scope);
       yield* requireEnabled;
       const [listed, devices] = yield* Effect.all(
-        [
-          links.list.pipe(Effect.mapError(linkStorageFailure)),
-          links.discover ?? Effect.succeed([]),
-        ],
+        [links.list.pipe(Effect.mapError(linkStorageFailure)), links.discover],
         { concurrency: 2 },
       );
       const existing = new Set(listed.map((link) => link.environmentId));

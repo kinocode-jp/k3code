@@ -30,7 +30,7 @@ import * as Path from "effect/Path";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
-import { FetchHttpClient } from "effect/http";
+import { FetchHttpClient, HttpRouter } from "effect/http";
 
 import { ATTACHMENT_UPLOAD_ROUTE_PREFIX } from "../../assets/AttachmentUpload.ts";
 import * as AssetSigner from "../../assets/AssetSigner.ts";
@@ -235,6 +235,7 @@ const serveBox = (
   captured: Ref.Ref<ReadonlyArray<CapturedTurn>>,
   projects: ReadonlyArray<Project> = [projectAt("project:box", boxRepo)],
   descriptor = box,
+  uploadStarted?: Deferred.Deferred<void>,
 ) =>
   Effect.gen(function* () {
     const core = yield* Layer.mergeAll(
@@ -285,7 +286,15 @@ const serveBox = (
       Layer.provide(layerUploads),
       Layer.provide(NodeCrypto.layer),
     );
-    const served = yield* servePeer(descriptor, tools, ServerHttp.layerAttachmentUploadRoute).pipe(
+    const uploads =
+      uploadStarted === undefined
+        ? ServerHttp.layerAttachmentUploadRoute
+        : HttpRouter.add(
+            "POST",
+            `${ATTACHMENT_UPLOAD_ROUTE_PREFIX}/*`,
+            Deferred.succeed(uploadStarted, undefined).pipe(Effect.andThen(Effect.never)),
+          );
+    const served = yield* servePeer(descriptor, tools, uploads).pipe(
       Effect.provide(Layer.merge(layerCore, layerUploads)),
     );
     return {
@@ -1193,23 +1202,7 @@ it.live("a refused retry of a move whose import reply was lost releases the sour
 
 it.live("a stalled upload does not block another thread's accepted move", () =>
   Effect.gen(function* () {
-    const nativeFetch = yield* FetchHttpClient.Fetch;
-    const uploadStarted = Promise.withResolvers<void>();
-    let stalled = false;
-    const fetch: typeof nativeFetch = (input, init) => {
-      if (
-        !stalled &&
-        new URL(String(input)).pathname.startsWith(`${ATTACHMENT_UPLOAD_ROUTE_PREFIX}/`)
-      ) {
-        stalled = true;
-        uploadStarted.resolve();
-        return new Promise((_, reject) => {
-          const signal = init?.signal;
-          signal?.addEventListener("abort", () => reject(signal.reason), { once: true });
-        });
-      }
-      return nativeFetch(input, init);
-    };
+    const uploadStarted = yield* Deferred.make<void>();
     yield* Effect.scoped(
       Effect.gen(function* () {
         const path = yield* Path.Path;
@@ -1220,7 +1213,14 @@ it.live("a stalled upload does not block another thread's accepted move", () =>
         yield* git(healthyRepo, ["remote", "set-url", "origin", forgeUrl]);
         yield* git(healthyRepo, ["config", `url.${origin}.insteadOf`, forgeUrl]);
         const turns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
-        const b = yield* serveBox(boxRepo, path.join(root, "box-state"), turns);
+        const b = yield* serveBox(
+          boxRepo,
+          path.join(root, "box-state"),
+          turns,
+          undefined,
+          box,
+          uploadStarted,
+        );
         const healthy = descriptorOf("environment-healthy", "Healthy box");
         const secondServer = yield* Layer.build(Layer.fresh(NodeHttpServer.layerTest));
         const c = yield* serveBox(
@@ -1282,7 +1282,7 @@ it.live("a stalled upload does not block another thread's accepted move", () =>
         });
 
         yield* acceptDuringTurn(threadId, box.environmentId);
-        yield* Effect.promise(() => uploadStarted.promise);
+        yield* Deferred.await(uploadStarted);
         const second = ThreadId.make("thread:laptop-other");
         yield* acceptDuringTurn(second, healthy.environmentId);
         yield* idle(a.orchestrator, second);
@@ -1292,7 +1292,7 @@ it.live("a stalled upload does not block another thread's accepted move", () =>
         const { thread } = yield* a.orchestrator.getThreadProjection(second);
         expect(thread.handoff?.state).toBe("departed");
       }),
-    ).pipe(Effect.provideService(FetchHttpClient.Fetch, fetch));
+    );
   }).pipe(Effect.provide(layerTestHost)),
 );
 

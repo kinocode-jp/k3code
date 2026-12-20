@@ -270,19 +270,16 @@ const handlers = {
         };
       }),
   ),
-  t3_environment_links: McpToolAccess.reads(() =>
+  t3_environment_links: McpToolAccess.reads(({ checkProjectOn }) =>
     Effect.gen(function* () {
       const scope = yield* McpInvocationContext.McpInvocationContext;
       const forwarding = yield* PeerForwarding.PeerForwarding;
       const result = yield* forwarding.links(scope);
-      if (
-        !scope.thread ||
-        !result.links.some((link) => link.status === "reachable" && link.access !== "read-only")
-      )
-        return result;
+      const selected = result.links.find((link) => link.environmentId === checkProjectOn);
+      if (!scope.thread || !selected) return result;
       const handoff = yield* ThreadHandoff.ThreadHandoff;
       const options = yield* handoff
-        .options(scope.thread.threadId)
+        .options(scope.thread.threadId, selected)
         .pipe(Effect.orElseSucceed(() => []));
       return {
         ...result,

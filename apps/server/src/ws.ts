@@ -3682,7 +3682,7 @@ export const layerWsRpc = (
               Effect.all(
                 {
                   options: threadHandoff.options(threadId),
-                  ...(currentSession.scopes.includes("access:write") && peerLinks.discover
+                  ...(currentSession.scopes.includes("access:write")
                     ? { connect: peerLinks.discover }
                     : {}),
                 },
