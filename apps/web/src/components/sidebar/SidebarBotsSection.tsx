@@ -1,3 +1,4 @@
+import { isSetupGuide, visibleBotRows } from "@t3tools/shared/k3GuideBot";
 import { menuWithSettings, settingTarget, threadSettings } from "~/settingTargets";
 import { requestBotPage } from "../bots/BotScreen";
 import { useAtomValue } from "@effect/atom-react";
@@ -24,6 +25,7 @@ import {
   EllipsisIcon,
   LayoutGridIcon,
   MessageSquareIcon,
+  MonitorIcon,
   PanelTopIcon,
   PinIcon,
   PlusIcon,
@@ -84,6 +86,7 @@ import {
   Menu,
   MenuGroup,
   MenuGroupLabel,
+  MenuItem,
   MenuPopup,
   MenuRadioGroup,
   MenuRadioItem,
@@ -360,10 +363,65 @@ export function useBotNavigation() {
   return { handleBotThreadClick, openBotThreadInSplit };
 }
 
+function useGuideHost() {
+  return useLocalStorage("k3code:setup-guide-host:v1", "", Schema.String);
+}
+
+function GuideHostItem({ environmentId, bot }: { environmentId: EnvironmentId; bot: Bot }) {
+  const environment = useEnvironment(environmentId);
+  const [, setHost] = useGuideHost();
+  const actions = useBotActions(environmentId);
+  return (
+    <MenuItem
+      onClick={() => {
+        setHost(environmentId);
+        actions.openThread(bot.homeThreadId);
+      }}
+    >
+      {environment?.label ?? environmentId}
+    </MenuItem>
+  );
+}
+
+export function GuideHostMenu({ inline = false }: { inline?: boolean }) {
+  const { botsByEnvironment } = useBotSidebarScope();
+  const gt = useGT();
+  const hosts = Array.from(botsByEnvironment).flatMap(([environmentId, bots]) => {
+    const bot = bots.find(isSetupGuide);
+    return bot ? [{ environmentId, bot }] : [];
+  });
+  if (hosts.length < 2) return null;
+  const items = (
+    <MenuGroup>
+      <MenuGroupLabel>{gt`Environment`}</MenuGroupLabel>
+      {hosts.map(({ environmentId, bot }) => (
+        <GuideHostItem key={environmentId} environmentId={environmentId} bot={bot} />
+      ))}
+    </MenuGroup>
+  );
+  if (inline) return items;
+  return (
+    <Menu>
+      <MenuTrigger
+        render={
+          <Button size="icon-xs" variant="ghost-muted" aria-label={gt`Environment`}>
+            <MonitorIcon className="size-3.5" aria-hidden />
+          </Button>
+        }
+      />
+      <MenuPopup align="end">{items}</MenuPopup>
+    </Menu>
+  );
+}
+
 export function useSidebarBotData(now: string, scopedProjectKeys: ReadonlySet<string> | null) {
   const shells = useQuietThreadShells();
   const delegatedUnderParent = useDelegatedUnderParent();
   const { botsByEnvironment, botProjectKeys } = useBotSidebarScope();
+  const [host] = useGuideHost();
+  const primary = useAtomValue(primaryEnvironmentIdAtom);
+  const selected = Array.from(botsByEnvironment.keys()).find((id) => id === host);
+  const rows = visibleBotRows(botsByEnvironment, primary, selected);
   const groups = new Map<EnvironmentId, Map<string, EnvironmentThreadShell[]>>();
   const attention: EnvironmentThreadShell[] = [];
   let botAttentionCount = 0;
@@ -414,6 +472,7 @@ export function useSidebarBotData(now: string, scopedProjectKeys: ReadonlySet<st
     botAttentionCount,
     botWorkingCount,
     botsByEnvironment,
+    rows,
     botProjectKeys,
   };
 }
@@ -638,10 +697,12 @@ export function SidebarBotsSection({
   const { isMobile, setOpenMobile } = useSidebar();
   const environmentId = useAtomValue(primaryEnvironmentIdAtom);
   const [expanded, setExpanded] = useState(readExpanded);
-  const { groups, attention, botsByEnvironment, botProjectKeys } = useSidebarBotData(
-    now,
-    scopedProjectKeys,
-  );
+  const {
+    groups,
+    attention,
+    rows: botsByEnvironment,
+    botProjectKeys,
+  } = useSidebarBotData(now, scopedProjectKeys);
 
   const needsAttention = new Set(attention);
   const isStandalone = mode === "standalone";
@@ -1361,6 +1422,7 @@ function EnvironmentBotRows({
               ) : null}
             </Link>
           )}
+          {isSetupGuide(bot) ? <GuideHostMenu /> : null}
           <button
             type="button"
             aria-label={gt`Actions for ${{ name: bot.name }}`}

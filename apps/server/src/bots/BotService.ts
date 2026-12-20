@@ -1,4 +1,5 @@
 import {
+  BOT_SOUL_PATH,
   Bot,
   BotBrowserProfileId,
   BotCollaborationPolicy,
@@ -24,6 +25,8 @@ import {
   botReflectTaskId,
   botTag,
 } from "@t3tools/contracts";
+import { isLegacyGuideSoul } from "@t3tools/shared/k3GuideBot";
+import * as Semaphore from "effect/Semaphore";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -56,6 +59,7 @@ const BotRow = Schema.Struct({
   browser_profile_id: Schema.NullOr(Schema.String),
   collaboration_policy: Schema.optional(Schema.NullOr(Schema.String)),
   allowed_caller_bot_ids_json: Schema.optional(Schema.NullOr(Schema.String)),
+  setup_guide: Schema.NullOr(Schema.Number),
   shared_skills_enabled: Schema.optional(Schema.NullOr(Schema.Number)),
   created_by: Schema.String,
   creation_source: Schema.String,
@@ -129,7 +133,7 @@ function botError(message: string, input?: { botId?: BotId; cause?: unknown }) {
 
 /** Rows a hand edit left undecodable are skipped, so a later schema change never fails the list. */
 // Per-row decoder covered by the enclosing BotService.list / getById / upsert span.
-const decodeRow = Effect.fnUntraced(function* (row: BotRow): Effect.fn.Return<Bot | null> {
+const decodeBot = Effect.fnUntraced(function* (row: BotRow): Effect.fn.Return<Bot | null> {
   const modelSelection = yield* decodeModelSelectionJson(row.model_selection_json).pipe(
     Effect.orElseSucceed(() => null),
   );
@@ -162,6 +166,7 @@ const decodeRow = Effect.fnUntraced(function* (row: BotRow): Effect.fn.Return<Bo
     ...(browserProfileId === null ? {} : { browserProfileId }),
     collaborationPolicy,
     allowedCallerBotIds,
+    setupGuide: row.setup_guide === 1,
     sharedSkillsEnabled,
     createdBy: row.created_by as Bot["createdBy"],
     creationSource: row.creation_source as Bot["creationSource"],
@@ -185,6 +190,7 @@ export const make = Effect.fnUntraced(function* ({
     BotMemory["Service"],
     "homeDir" | "claimHome" | "writeHome" | "removeHome"
   > & {
+    readonly readFile?: BotMemory["Service"]["readFile"];
     readonly writeIcon?: BotMemory["Service"]["writeIcon"] | undefined;
     readonly copyFromBot?: BotMemory["Service"]["copyFromBot"] | undefined;
   };
@@ -203,6 +209,19 @@ export const make = Effect.fnUntraced(function* ({
 
   const notifyChanged = PubSub.publish(changesPubSub, undefined).pipe(Effect.asVoid);
 
+  const decodeRow = Effect.fnUntraced(function* (row: BotRow) {
+    const bot = yield* decodeBot(row);
+    if (!bot || row.setup_guide !== null || !memory.readFile) return bot;
+    const soul = yield* memory
+      .readFile(bot.id, BOT_SOUL_PATH)
+      .pipe(Effect.orElseSucceed(() => null));
+    if (!soul) return bot;
+    const setupGuide = soul.exists && isLegacyGuideSoul(soul.contents);
+    yield* sql`UPDATE bots SET setup_guide = ${setupGuide ? 1 : 0}
+       WHERE bot_id = ${bot.id} AND setup_guide IS NULL`.pipe(Effect.ignore);
+    return { ...bot, setupGuide };
+  });
+
   const selectAllRows = () =>
     sql<BotRow>`
       SELECT
@@ -218,7 +237,7 @@ export const make = Effect.fnUntraced(function* ({
         browser_profile_id,
         collaboration_policy,
         allowed_caller_bot_ids_json,
-        shared_skills_enabled,
+        shared_skills_enabled, setup_guide,
         created_by,
         creation_source,
         created_at,
@@ -242,7 +261,7 @@ export const make = Effect.fnUntraced(function* ({
         browser_profile_id,
         collaboration_policy,
         allowed_caller_bot_ids_json,
-        shared_skills_enabled,
+        shared_skills_enabled, setup_guide,
         created_by,
         creation_source,
         created_at,
@@ -322,7 +341,9 @@ export const make = Effect.fnUntraced(function* ({
     });
   });
 
-  const upsert: BotService["Service"]["upsert"] = Effect.fn("BotService.upsert")(function* (input) {
+  const upsert = Effect.fn("BotService.upsert")(function* (
+    input: BotUpsertInput & { readonly setupGuide?: true },
+  ) {
     const [existing] = yield* rowsFor(input.id);
 
     // A bot's first save names the thread that becomes its home, so the tag and the record
@@ -397,13 +418,13 @@ export const make = Effect.fnUntraced(function* ({
           INSERT INTO bots (
             bot_id, home_thread_id, project_id, name, purpose, enabled,
             model_selection_json, runtime_mode, interaction_mode, browser_profile_id,
-            collaboration_policy, allowed_caller_bot_ids_json, shared_skills_enabled,
+            collaboration_policy, allowed_caller_bot_ids_json, shared_skills_enabled, setup_guide,
             created_by, creation_source, created_at, updated_at
           ) VALUES (
             ${input.id}, ${homeThreadId}, ${shell.projectId}, ${name}, ${purpose},
             ${input.enabled ? 1 : 0}, ${encodeModelSelectionJson(modelSelection)},
             ${runtimeMode}, ${shell.interactionMode}, ${browserProfileId},
-            ${collaborationPolicy}, ${allowedCallerBotIdsJson}, ${sharedSkillsEnabled ? 1 : 0},
+            ${collaborationPolicy}, ${allowedCallerBotIdsJson}, ${sharedSkillsEnabled ? 1 : 0}, ${input.setupGuide ? 1 : 0},
             'user', 'web', ${now}, ${now}
           )
         `
@@ -487,7 +508,7 @@ export const make = Effect.fnUntraced(function* ({
     return { bot };
   });
 
-  const create: BotService["Service"]["create"] = Effect.fn("BotService.create")(
+  const createNew: BotService["Service"]["create"] = Effect.fn("BotService.create")(
     function* (input) {
       if (input.browserProfileId === INCOGNITO_BROWSER_PROFILE_ID) {
         return yield* botError("Cannot pin the incognito browser profile to a bot.");
@@ -565,6 +586,7 @@ export const make = Effect.fnUntraced(function* ({
             creationSource: "web",
           });
           return yield* upsert({
+            ...(input.setupGuide ? { setupGuide: true as const } : {}),
             id: botId,
             homeThreadId: threadId,
             name: input.name,
@@ -604,6 +626,27 @@ export const make = Effect.fnUntraced(function* ({
       isBotError(cause) ? cause : botError("Could not create the bot.", { cause }),
     ),
   );
+
+  const setupLock = Semaphore.makeUnsafe(1);
+  const create: BotService["Service"]["create"] = (input) => {
+    if (!input.setupGuide) return createNew(input);
+    return setupLock.withPermits(1)(
+      Effect.gen(function* () {
+        const existing = (yield* list()).bots.find((bot) => bot.setupGuide);
+        if (existing) return { bot: existing };
+        // 旧ガイドの読み取りに失敗した場合も、未確認のまま新規作成しない。
+        const [pending] = yield* sql<{ bot_id: string }>`SELECT bot_id FROM bots
+          WHERE setup_guide IS NULL OR setup_guide = 1 LIMIT 1`.pipe(
+          Effect.mapError((cause) => botError("Could not check the setup guide.", { cause })),
+        );
+        if (pending)
+          return yield* botError("Could not verify the existing setup guide. Please retry.", {
+            botId: pending.bot_id as BotId,
+          });
+        return yield* createNew(input);
+      }),
+    );
+  };
 
   const deleteBot: BotService["Service"]["delete"] = Effect.fn("BotService.delete")(
     function* (input) {
@@ -664,7 +707,7 @@ export const make = Effect.fnUntraced(function* ({
         SELECT
           bot_id, home_thread_id, project_id, name, purpose, enabled,
           model_selection_json, runtime_mode, interaction_mode, browser_profile_id,
-          collaboration_policy, allowed_caller_bot_ids_json, shared_skills_enabled,
+          collaboration_policy, allowed_caller_bot_ids_json, shared_skills_enabled, setup_guide,
           created_by, creation_source, created_at, updated_at
         FROM bots
         WHERE home_thread_id = ${threadId}
@@ -709,7 +752,7 @@ export const make = Effect.fnUntraced(function* ({
         SELECT
           bot_id, home_thread_id, project_id, name, purpose, enabled,
           model_selection_json, runtime_mode, interaction_mode, browser_profile_id,
-          collaboration_policy, allowed_caller_bot_ids_json, shared_skills_enabled,
+          collaboration_policy, allowed_caller_bot_ids_json, shared_skills_enabled, setup_guide,
           created_by, creation_source, created_at, updated_at
         FROM bots
         WHERE project_id = ${threadRow.project_id}

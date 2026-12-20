@@ -1,6 +1,7 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
 import { BotError, BotId, ProjectId, ThreadId } from "@t3tools/contracts";
+import { k3GuideBotSoul } from "@t3tools/shared/k3GuideBot";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Ref from "effect/Ref";
@@ -209,7 +210,59 @@ it.effect("a save that only renames keeps the bot's own model and permissions", 
   ),
 );
 
-it.effect("creating a bot gives it a project at its home folder and a home thread in it", () =>
+it.effect("名前と説明を変更した旧ガイドを初回の読み込みで復元する", () =>
+  Effect.gen(function* () {
+    yield* Migrations.runMigrations();
+    const changes = yield* Ref.make<ReadonlyArray<TagChange>>([]);
+    const threads = threadManagement(new Map([[String(home), { title: "相談" }]]), changes, false);
+    let reads = 0;
+    let unavailable = true;
+    const layer = botLayer(threads, {
+      readFile: () =>
+        unavailable
+          ? Effect.fail(new BotError({ message: "読み取り失敗" }))
+          : Effect.sync(() => {
+              reads++;
+              return {
+                contents: k3GuideBotSoul({ locale: "ja" }),
+                exists: true,
+                location: "SOUL.md",
+                versions: [],
+              };
+            }),
+    });
+    yield* Effect.gen(function* () {
+      const bot = yield* BotService.BotService;
+      const sql = yield* SqlClient.SqlClient;
+      const id = BotId.make("k3-abc123");
+      yield* bot.upsert({
+        id,
+        homeThreadId: home,
+        name: "相談",
+        purpose: "変更済み",
+        enabled: true,
+      });
+      yield* sql`UPDATE bots SET setup_guide = NULL WHERE bot_id = ${id}`;
+      const setup = () =>
+        bot.create({
+          setupGuide: true,
+          name: "K3",
+          modelSelection,
+          runtimeMode: "approval-required",
+          folders: [],
+        });
+      const failure = yield* Effect.flip(setup());
+      assert.equal(failure.botId, id);
+      unavailable = false;
+      assert.equal((yield* setup()).bot.id, id);
+      assert.equal((yield* bot.list()).bots[0]?.setupGuide, true);
+      assert.equal((yield* bot.getById(id))?.setupGuide, true);
+      assert.equal(reads, 1);
+    }).pipe(Effect.provide(layer));
+  }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
+);
+
+it.effect("設定用Botの同時作成は同じプロジェクトとホームスレッドを返す", () =>
   Effect.gen(function* () {
     const changes = yield* Ref.make<ReadonlyArray<TagChange>>([]);
     const calls = yield* Ref.make<ReadonlyArray<Record<string, unknown>>>([]);
@@ -260,16 +313,25 @@ it.effect("creating a bot gives it a project at its home folder and a home threa
     yield* Effect.gen(function* () {
       yield* Migrations.runMigrations();
       const bot = yield* BotService.BotService;
-      const { bot: saved } = yield* bot.create({
-        name: "Releases",
-        purpose: "Watches releases.",
-        modelSelection,
-        runtimeMode: "approval-required",
-        folders: [{ path: "/work/app", name: "app" }],
-      });
+      const createGuide = () =>
+        bot.create({
+          setupGuide: true,
+          name: "Releases",
+          purpose: "Watches releases.",
+          modelSelection,
+          runtimeMode: "approval-required",
+          folders: [{ path: "/work/app", name: "app" }],
+        });
 
+      const [{ bot: saved }, second] = yield* Effect.all([createGuide(), createGuide()], {
+        concurrency: 2,
+      });
+      assert.equal(second.bot.id, saved.id);
+      assert.equal((yield* Ref.get(calls)).length, 1);
+      assert.equal((yield* Ref.get(created)).length, 1);
       assert.match(saved.id, /^releases-[0-9a-f]{6}$/);
       assert.equal(saved.purpose, "Watches releases.");
+      assert.equal(saved.setupGuide, true);
       assert.equal(saved.runtimeMode, "approval-required");
 
       const [project] = yield* Ref.get(calls);
@@ -284,6 +346,13 @@ it.effect("creating a bot gives it a project at its home folder and a home threa
       assert.deepEqual(yield* Ref.get(changes), [
         { threadId: String(saved.homeThreadId), tag: `bot:${saved.id}`, tagged: true },
       ]);
+      const edited = yield* bot.upsert({
+        id: saved.id,
+        name: "相談",
+        purpose: "新しい説明",
+        enabled: true,
+      });
+      assert.equal(edited.bot.setupGuide, true);
     }).pipe(Effect.provide(layer));
   }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
 );

@@ -161,9 +161,13 @@ describe("runMigrations", () => {
         yield* sql`
           CREATE TABLE bots (
             bot_id TEXT PRIMARY KEY, home_thread_id TEXT, project_id TEXT, created_at TEXT,
-            browser_profile_id TEXT
+            browser_profile_id TEXT, name TEXT, purpose TEXT
           )
         `;
+        yield* sql`INSERT INTO bots (bot_id, name, purpose) VALUES
+          ('k3-abc123', 'K3設定', '設定用'),
+          ('k3-def456', '相談', '変更済み'),
+          ('other', 'K3', '自作用')`;
         yield* sql.unsafe(
           `INSERT INTO effect_sql_migrations (migration_id, name) VALUES ${legacyRows}`,
         );
@@ -171,6 +175,13 @@ describe("runMigrations", () => {
         yield* runMigrations();
 
         assert.deepStrictEqual(yield* history, migrationManifest);
+        const bots = yield* sql<{
+          setup_guide: number | null;
+        }>`SELECT setup_guide FROM bots ORDER BY bot_id`;
+        assert.deepStrictEqual(
+          bots.map((bot) => bot.setup_guide),
+          [1, null, 0],
+        );
         const k3 = yield* sql<{ readonly migration_id: number; readonly name: string }>`
           SELECT migration_id, name FROM k3_migrations ORDER BY migration_id
         `;
