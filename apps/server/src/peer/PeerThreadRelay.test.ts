@@ -12,6 +12,8 @@ import {
   TurnItemId,
 } from "@t3tools/contracts";
 import { expect, it } from "@effect/vitest";
+import { vi } from "vite-plus/test";
+import { ServerAuthSessionCredentialValidationError } from "../auth/EnvironmentAuth.ts";
 import type * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -194,6 +196,14 @@ it.effect("serves a thread only to a link's own session", () =>
           )
           .pipe(Effect.map((response) => response.status));
 
+      using _unavailable = vi.spyOn(b.auth, "authenticateMcpClient").mockReturnValueOnce(
+        Effect.fail(
+          new ServerAuthSessionCredentialValidationError({
+            cause: new Error("directory unavailable"),
+          }),
+        ),
+      );
+      expect(yield* statusOf({ authorization: linkBearer })).toBe(503);
       expect(yield* statusOf({})).toBe(401);
       // An outside agent's session reads through `/mcp`, never here.
       expect(yield* statusOf({ authorization: `Bearer ${agent.token}` })).toBe(403);

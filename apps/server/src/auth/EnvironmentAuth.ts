@@ -926,13 +926,18 @@ export const make = Effect.gen(function* () {
   const localSession = files
     .readFileString(path.join(relayStateDirectory(config.stateDir, path), "account.json"))
     .pipe(
-      Effect.flatMap((text) => Effect.fromOption(decodeRelayAccountFile(text))),
-      Effect.mapError(
-        (cause) =>
-          new ServerAuthInvalidCredentialError({
-            cause,
-            diagnostic: "K3 Connect account unavailable.",
-          }),
+      Effect.mapError((cause) =>
+        cause.reason._tag === "NotFound"
+          ? new ServerAuthInvalidCredentialError({
+              cause,
+              diagnostic: "K3 Connect account unavailable.",
+            })
+          : new ServerAuthSessionCredentialValidationError({ cause }),
+      ),
+      Effect.flatMap((text) =>
+        Effect.fromOption(decodeRelayAccountFile(text)).pipe(
+          Effect.mapError((cause) => new ServerAuthSessionCredentialValidationError({ cause })),
+        ),
       ),
     );
 
