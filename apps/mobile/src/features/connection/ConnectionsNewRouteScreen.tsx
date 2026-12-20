@@ -61,7 +61,8 @@ export function ConnectionsNewRouteScreen({
   // Store builds ignore the prefill so a link can never supply an attacker-chosen host and token.
   const routePairingUrl = pairingLinksAllowed() ? (params.pairingUrl?.trim() ?? "") : "";
   const known = useAtomValue(linkedEnvironmentPrefillAtom);
-  const linked = known !== null && known.environmentId === params.linked ? known : null;
+  const linked =
+    known !== null && known.environmentId === params.linked && !known.connectOnly ? known : null;
   const mode =
     params.mode === "kinocode" ||
     params.mode === "self-host" ||

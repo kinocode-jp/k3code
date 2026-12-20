@@ -149,7 +149,11 @@ export function AddEnvironmentDialog({
     return keys;
   })();
   const [savedBackendMode, setSavedBackendMode] = useState<"remote" | "ssh" | "relay" | "account">(
-    initialAccount ? "account" : initialRelayLink === "" ? "remote" : "relay",
+    initialAccount || prefill?.connectOnly
+      ? "account"
+      : initialRelayLink === ""
+        ? "remote"
+        : "relay",
   );
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const primaryRelay = useK3RelayHostState(primaryEnvironmentId);
@@ -748,7 +752,7 @@ export function AddEnvironmentDialog({
           <DialogDescription>
             {routeTarget
               ? gt`Pair this machine again over another address, such as its Tailscale name. It joins the existing routes instead of adding a second machine.`
-              : prefill
+              : prefill && !prefill.connectOnly
                 ? gt`Create a pairing code on ${{ environment: prefill.label }}, in its Settings → Sharing & access or with \`k3 auth pairing create\`, and enter it here.`
                 : gt`Pair another environment to this client.`}
           </DialogDescription>

@@ -234,6 +234,19 @@ describe("connectLinkedEnvironment", () => {
     // An address the user can correct beats an empty field.
     expect(await connect(unsupported, [])).toEqual(manual(lan));
     expect(await connect({ ...unsupported, urls: [] }, [])).toEqual(manual(null));
+    expect(
+      await connect(
+        { ...credential, urls: ["https://" + "a".repeat(32) + ".k3-peer.invalid"] },
+        [],
+      ),
+    ).toEqual({
+      outcome: { type: "manual", label: "VM", host: null, connectOnly: true },
+      pairs: [],
+    });
+    expect(await connect({ ...unsupported, urls: [], connectOnly: true }, [])).toEqual({
+      outcome: { type: "manual", label: "VM", host: null, connectOnly: true },
+      pairs: [],
+    });
     // The linking environment never answered, so only the client's own name is known.
     expect((await connect(null, [lan])).outcome).toEqual({
       type: "manual",

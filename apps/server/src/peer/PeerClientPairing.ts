@@ -24,6 +24,7 @@ import * as HttpApiClient from "effect/http-api/HttpApiClient";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import { peerAddress } from "../relay/k3relay/PeerTransport.ts";
 import * as PeerLinks from "./PeerLinks.ts";
 
 /** Long enough for the client to reach the linked environment and redeem it, and no longer. */
@@ -183,7 +184,9 @@ const make = Effect.gen(function* () {
         message: "This environment is no longer linked to that one.",
       });
     }
-    const { environmentId, label, urls, access, expiresAt } = stored.value;
+    const { environmentId, label, access, expiresAt } = stored.value;
+    const urls = stored.value.urls.filter((url) => !peerAddress(url));
+    const connectOnly = urls.length === 0 && stored.value.urls.length > 0;
     if (DateTime.isLessThanOrEqualTo(expiresAt, yield* DateTime.now)) {
       return yield* new PeerLinkError({
         reason: "expired",
@@ -198,9 +201,11 @@ const make = Effect.gen(function* () {
       environmentId,
       label: name,
       urls,
+      ...(connectOnly ? { connectOnly: true } : {}),
       reason,
     });
     // The linked environment refuses this too; asking would only spend a round trip.
+    if (connectOnly) return unsupported("unreachable");
     if (access !== "full-access") return unsupported("link_access");
     const resolved = yield* links.resolve(input.environmentId).pipe(Effect.option);
     if (Option.isNone(resolved)) return unsupported("unreachable");

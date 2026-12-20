@@ -161,6 +161,7 @@ export interface AddEnvironmentPrefill {
   readonly environmentId: EnvironmentId;
   readonly label: string;
   readonly host: string | null;
+  readonly connectOnly?: boolean;
 }
 
 export const addEnvironmentPrefillAtom = Atom.make<AddEnvironmentPrefill | null>(null).pipe(
@@ -276,6 +277,7 @@ export function useConnectLinkedEnvironment(
     const prefill = {
       environmentId: surface.environmentId,
       label: outcome.label,
+      ...(outcome.connectOnly ? { connectOnly: true } : {}),
       host: outcome.host,
     };
     setState({ phase: "manual", prefill });
