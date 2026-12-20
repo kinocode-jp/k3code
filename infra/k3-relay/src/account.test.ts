@@ -934,25 +934,33 @@ describe("unattended host enrollment requests", () => {
     return { session, data };
   };
 
-  it.each(["block", "delete"] as const)("接続中の端末間通信をすぐに取り消す %s", (reason) =>
-    withAccounts(async (relay) => {
-      const { host } = await hostOnAccount(relay);
-      const { host: other } = await hostOnAccount(relay);
-      const device = await signIn(relay, "github", newEd25519());
-      const { sub: ownerId } = JSON.parse(
-        Buffer.from(device.token.split(".")[1]!, "base64url").toString(),
-      ) as { sub: string };
-      const control = await connectControl(relay, host);
-      const { session, data } = await openPeer(relay, host, other, ownerId, control);
-      if (reason === "block") {
-        relay.relay.store.blockHost(other.hostId, relay.clock.now);
-        relay.relay.syncBlocked();
-      } else {
-        expect((await accountCall(relay, device, "/v1/account/delete")).status).toBe(200);
-      }
-      expect((await session.closed).code).toBe(4403);
-      await data.closed;
-    }),
+  it.each(["block", "delete", "relogin"] as const)(
+    "接続中の端末間通信をすぐに取り消す %s",
+    (reason) =>
+      withAccounts(async (relay) => {
+        const { host } = await hostOnAccount(relay);
+        const { host: other, hostSession } = await hostOnAccount(relay);
+        const device = await signIn(relay, "github", newEd25519());
+        const { sub: ownerId } = JSON.parse(
+          Buffer.from(device.token.split(".")[1]!, "base64url").toString(),
+        ) as { sub: string };
+        const control = await connectControl(relay, host);
+        const { session, data } = await openPeer(relay, host, other, ownerId, control);
+        if (reason === "relogin") {
+          const before = relay.relay.store.accountHostMemberships(ownerId).get(other.hostId);
+          expect((await accountCall(relay, hostSession, "/v1/account/hosts/add")).status).toBe(200);
+          expect(relay.relay.store.accountHostMemberships(ownerId).get(other.hostId)).not.toBe(
+            before,
+          );
+        } else if (reason === "block") {
+          relay.relay.store.blockHost(other.hostId, relay.clock.now);
+          relay.relay.syncBlocked();
+        } else {
+          expect((await accountCall(relay, device, "/v1/account/delete")).status).toBe(200);
+        }
+        expect((await session.closed).code).toBe(4403);
+        await data.closed;
+      }),
   );
 
   it("lists only the signed host's account and scopes device pairings to that host", () =>

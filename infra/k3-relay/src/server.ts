@@ -1742,7 +1742,11 @@ class RelayServer implements Relay {
     if (method === "POST" && path === "/v1/account/host-requests/claim") {
       this.#admitRequest(key);
       const body = await this.#readJson(req);
-      await wrap(async () => sendJson(res, 200, JSON.stringify(accounts.claimHostRequest(body))));
+      await wrap(async () => {
+        const claimed = accounts.claimHostRequest(body);
+        this.#closePeerSessions(claimed.accountId, String(body.hostId));
+        sendJson(res, 200, JSON.stringify(claimed));
+      });
       return;
     }
     if (method === "POST" && path === "/v1/account/host-requests/cancel") {
@@ -1804,6 +1808,7 @@ class RelayServer implements Relay {
           throw new AccountHttpError(429, "limit");
         }
         this.store.addAccountHost(caller.accountId, hostId, day);
+        this.#closePeerSessions(caller.accountId, hostId);
         return { hostId };
       }
       case "/v1/account/hosts/remove": {

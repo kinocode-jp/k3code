@@ -699,12 +699,13 @@ export class RelayStore {
     );
   }
 
-  /** Returns true when the host was not on the list before. */
-  addAccountHost(accountId: string, hostId: string, day: number): boolean {
-    const result = this.#stmt(
-      "INSERT OR IGNORE INTO account_hosts (owner_id, host_id, added_day,membership_id) VALUES (?, ?, ?,hex(randomblob(16)))",
+  // ログアウト通知が通信障害で届かないまま再ログインしても、旧承認は復活させない。
+  addAccountHost(accountId: string, hostId: string, day: number): void {
+    this.#stmt(
+      `INSERT INTO account_hosts (owner_id, host_id, added_day, membership_id)
+       VALUES (?, ?, ?, hex(randomblob(16)))
+       ON CONFLICT(owner_id, host_id) DO UPDATE SET membership_id = excluded.membership_id`,
     ).run(accountId, hostId, day);
-    return Number(result.changes) > 0;
   }
 
   removeAccountHost(accountId: string, hostId: string): boolean {
