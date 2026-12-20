@@ -396,6 +396,7 @@ const make = Effect.gen(function* () {
       readonly env?: NodeJS.ProcessEnv;
       readonly allowNonZeroExit?: boolean;
       readonly onStdoutChunk?: (chunk: Uint8Array) => void;
+      readonly stdin?: string;
       readonly timeoutMs?: number;
       readonly outputMode?: "error" | "truncate";
     } = {},
@@ -407,6 +408,7 @@ const make = Effect.gen(function* () {
         cwd,
         args,
         timeoutMs: options.timeoutMs ?? 120_000,
+        ...(options.stdin === undefined ? {} : { stdin: options.stdin }),
         ...(options.env === undefined ? {} : { env: options.env }),
         ...(options.onStdoutChunk === undefined ? {} : { onStdoutChunk: options.onStdoutChunk }),
         ...(options.outputMode === undefined ? {} : { outputMode: options.outputMode }),
@@ -1448,11 +1450,7 @@ const make = Effect.gen(function* () {
       const check = Effect.gen(function* () {
         const ids: string[] = [];
         let tail = "";
-        yield* processes.run({
-          operation: "HandoffGit",
-          command: "git",
-          cwd: topLevel,
-          args: ["rev-list", "--objects", "--no-object-names", "--stdin"],
+        yield* git(topLevel, ["rev-list", "--objects", "--no-object-names", "--stdin"], {
           stdin: range,
           outputMode: "truncate",
           onStdoutChunk: (chunk) => {
@@ -1462,12 +1460,26 @@ const make = Effect.gen(function* () {
           },
         });
         if (tail) ids.push(tail);
-        const scan = secretScanner();
-        yield* processes.run({
-          operation: "HandoffGit",
-          command: "git",
-          cwd: topLevel,
-          args: ["cat-file", "--batch"],
+        // tree オブジェクトには転送対象外の既存ファイル名も含まれるので、名前は差分から読む。
+        const files = secretScanner("files");
+        yield* git(
+          topLevel,
+          [
+            "log",
+            "--format=",
+            "--name-only",
+            "-z",
+            "--no-renames",
+            "--diff-filter=AMT",
+            "--root",
+            "-m",
+            "--stdin",
+          ],
+          { stdin: range, outputMode: "truncate", onStdoutChunk: files.accept },
+        );
+        if (files.blocked()) return yield* Effect.fail("sensitive");
+        const scan = secretScanner("content");
+        yield* git(topLevel, ["cat-file", "--batch"], {
           stdin: ids.join("\n") + "\n",
           outputMode: "truncate",
           onStdoutChunk: scan.accept,
@@ -1492,15 +1504,7 @@ const make = Effect.gen(function* () {
       ).pipe(
         Effect.andThen(check),
         Effect.andThen(
-          processes
-            .run({
-              operation: "HandoffGit",
-              command: "git",
-              cwd: topLevel,
-              args: ["bundle", "create", bundlePath, "--stdin"],
-              stdin: range,
-            })
-            .pipe(Effect.mapError((cause) => new HandoffGitStepError({ step: "bundle", cause }))),
+          git(topLevel, ["bundle", "create", bundlePath, "--stdin"], { stdin: range }),
         ),
         Effect.ensuring(
           Effect.forEach(
