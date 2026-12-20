@@ -95,7 +95,11 @@ interface RealHost {
   readonly unlinkPeer: (environmentId: string) => Promise<boolean>;
   readonly peerUpload: (environmentId: string) => Promise<number>;
   readonly peerCode: () => Promise<string>;
-  readonly linkPeer: (hostId: string, environmentId: string, code: string) => Promise<string>;
+  readonly linkPeer: (
+    hostId: string | null,
+    environmentId: string,
+    code: string,
+  ) => Promise<string>;
   readonly peerReachable: (environmentId: string) => Promise<boolean>;
   readonly hostId: string;
   readonly hostIdentityKey: Uint8Array;
@@ -368,6 +372,14 @@ describe("K3 Relay accounts, end to end", () => {
       expect(yield* Effect.promise(() => a.peerReachable(b.environmentId))).toBe(false);
       expect(yield* Effect.promise(() => b.peerReachable(a.environmentId))).toBe(false);
       yield* signInHost(world, b);
+      expect(
+        yield* Effect.promise(() =>
+          b.directProbe(a).then(
+            () => null,
+            (error: unknown) => String(error),
+          ),
+        ),
+      ).toContain("session changed");
       expect(yield* Effect.promise(toB)).toBe(false);
       expect(yield* Effect.promise(toA)).toBe(false);
       expect(yield* Effect.promise(() => a.peerReachable(b.environmentId))).toBe(true);
@@ -381,7 +393,11 @@ describe("K3 Relay accounts, end to end", () => {
       ).toContain("no longer accepts");
       yield* Effect.promise(() => b.awaitState((state) => state.activeSessions === 1));
       const newCode = yield* Effect.promise(a.peerCode);
-      yield* Effect.promise(() => b.linkPeer(a.hostId, a.environmentId, newCode));
+      // 再承認時に直通アドレスしか提示されなくても、元のリレー経路を新しいセッションで検証する。
+      yield* Effect.promise(() => b.linkPeer(null, a.environmentId, newCode));
+      expect(yield* Effect.promise(() => b.peerProbe(a.environmentId))).toMatchObject({
+        relay: true,
+      });
       const directToA = yield* Effect.promise(() => b.directProbe(a));
       expect(yield* Effect.promise(directToA)).toBe(true);
       yield* Effect.promise(a.disableConnect);

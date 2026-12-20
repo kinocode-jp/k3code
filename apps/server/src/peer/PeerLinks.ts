@@ -550,7 +550,15 @@ const make = Effect.gen(function* () {
       return yield* new PeerLinkError({ reason: "disabled", message: disabled });
     }
     const candidates = [input.url, ...(input.alternateUrls ?? [])];
-    const requiresConnect = candidates.some((url) => PeerTransport.peerAddress(url));
+    // 設定からの再承認では端末の直通アドレスしか届かないことがある。
+    if (input.expectedEnvironmentId && !candidates.some(PeerTransport.peerAddress)) {
+      const saved = yield* readRow(input.expectedEnvironmentId);
+      if (Option.isSome(saved)) {
+        const previous = (yield* toLink(saved.value)).urls.find(PeerTransport.peerAddress);
+        if (previous) candidates.push(previous);
+      }
+    }
+    const requiresConnect = candidates.some(PeerTransport.peerAddress);
     const session = requiresConnect ? yield* connect.local : null;
     if (requiresConnect && (!session || !input.expectedEnvironmentId)) {
       return yield* new PeerLinkError({
@@ -678,18 +686,18 @@ const make = Effect.gen(function* () {
         `.pipe(Effect.ignoreCause({ log: true }), Effect.as({ ...link, label }));
 
   // Connect と直通の両方がある場合も、ログアウトや端末の削除を直通で迂回させない。
-  const activeAccount = Effect.fn("PeerLinks.activeAccount")(function* (
+  const accountProblem = Effect.fn("PeerLinks.accountProblem")(function* (
     link: PeerLink,
     directory: typeof connect.directory = connect.directory,
   ) {
-    const match = link.urls.map(PeerTransport.peerAddress).find((value) => value !== null);
-    if (!match) return true;
+    const route = link.urls.map(PeerTransport.peerAddress).find((value) => value !== null);
+    if (!route) return null;
+    const local = yield* connect.local;
+    if (local && String(local.account.signedInAt) !== route[2]) return "expired" as const;
     const current = yield* directory;
-    return (
-      current !== null &&
-      String(current.account.signedInAt) === match[2] &&
-      current.hosts.some((host) => host.hostId === match[1])
-    );
+    if (!current) return "unreachable" as const;
+    if (String(current.account.signedInAt) !== route[2]) return "expired" as const;
+    return current.hosts.some((host) => host.hostId === route[1]) ? null : ("unreachable" as const);
   });
   const statusOf = Effect.fn("PeerLinks.statusOf")(function* (
     link: PeerLink,
@@ -697,15 +705,10 @@ const make = Effect.gen(function* () {
     directory: typeof connect.directory,
   ): Effect.fn.Return<PeerLinkSummary> {
     if (DateTime.isLessThanOrEqualTo(link.expiresAt, now)) return { ...link, status: "expired" };
-    const route = link.urls.map(PeerTransport.peerAddress).find((value) => value !== null);
-    if (route) {
-      const session = yield* connect.local;
-      if (session && String(session.account.signedInAt) !== route[2])
-        return { ...link, status: "expired" };
-    }
+    const problem = yield* accountProblem(link, directory);
+    if (problem) return { ...link, status: problem };
     // A race over no addresses never settles.
-    if (link.urls.length === 0 || !(yield* activeAccount(link, directory)))
-      return { ...link, status: "unreachable" };
+    if (link.urls.length === 0) return { ...link, status: "unreachable" };
     const answered = yield* Effect.raceAll(
       link.urls.map((url) =>
         answersAs(url, link.environmentId).pipe(Effect.flatMap(Effect.fromOption)),
@@ -872,8 +875,14 @@ const make = Effect.gen(function* () {
           preferred === undefined ||
           (preferred === "relay") === (PeerTransport.peerAddress(url) !== null),
       );
+      const problem = yield* accountProblem(link);
+      if (problem === "expired")
+        return yield* new PeerLinkError({
+          reason: problem,
+          message: "The K3 Connect session changed. Approve the link again.",
+        });
       const answered =
-        routes.length === 0 || !(yield* activeAccount(link))
+        routes.length === 0 || problem !== null
           ? Option.none()
           : yield* Effect.raceAll(
               routes.map((url) =>

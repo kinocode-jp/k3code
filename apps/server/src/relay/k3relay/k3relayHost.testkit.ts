@@ -633,7 +633,11 @@ export interface K3RelayTestHost {
   readonly unlinkPeer: (environmentId: string) => Promise<boolean>;
   readonly peerUpload: (environmentId: string) => Promise<number>;
   readonly peerCode: () => Promise<string>;
-  readonly linkPeer: (hostId: string, environmentId: string, code: string) => Promise<string>;
+  readonly linkPeer: (
+    hostId: string | null,
+    environmentId: string,
+    code: string,
+  ) => Promise<string>;
   readonly peerReachable: (environmentId: string) => Promise<boolean>;
   readonly hostId: string;
   readonly hostIdentityKey: Uint8Array;
@@ -834,7 +838,7 @@ export const startK3RelayTestHost = async (
           Effect.gen(function* () {
             const links = yield* PeerLinks.PeerLinks;
             return (yield* links.link({
-              url: k3PeerOrigin(id),
+              url: id === null ? "https://127.0.0.1:1" : k3PeerOrigin(id),
               expectedEnvironmentId: EnvironmentId.make(target),
               pairingCode: code,
               access: "approval-required",
