@@ -184,7 +184,11 @@ export function useThreadHandoffBannerItem(
         icon,
         ...(!handoff.confirmingImport ? { actions: keepHere } : {}),
         title: handoff.confirmingImport
-          ? gt`Restoring on the other device…`
+          ? handoff.recoveryAction === "update"
+            ? gt`Update K3 Code on ${{ host: machine }}.`
+            : handoff.recoveryAction === "reauthorize"
+              ? gt`This device's access to ${{ host: machine }} was revoked. Retry, or approve this device again on ${{ host: machine }}.`
+              : gt`Restoring on the other device…`
           : handoff.transferring
             ? gt`Transferring changes…`
             : gt`Preparing work…`,

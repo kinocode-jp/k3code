@@ -1169,6 +1169,63 @@ it.live.each(["branch diverged"] as const)(
     ).pipe(Effect.provide(layerTestHost)),
 );
 
+it.live("復元確認に未対応の相手では既存リンクを保ち、送信前と照合中に更新を案内する", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const path = yield* Path.Path;
+      const { root, laptopRepo, boxRepo } = yield* makeRepos;
+      const turns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+      const old = descriptorOf("environment-box", "Box", { threadImportReceipt: false });
+      const b = yield* serveBox(boxRepo, path.join(root, "box-state"), turns, undefined, old);
+      const a = yield* makeLaptop(laptopRepo, turns);
+      yield* linkTo(a.links, b);
+      yield* seedThread(a, laptopRepo);
+      expect(yield* a.links.list).toMatchObject([
+        { status: "reachable", handoffUpdateRequired: true },
+      ]);
+      expect(yield* a.handoff.options(threadId)).toMatchObject([{ handoffUpdateRequired: true }]);
+      const refused = yield* a.handoff
+        .start({ threadId, environmentId: box.environmentId })
+        .pipe(Effect.flip);
+      expect(refused.message).toContain("Update K3 Code");
+      yield* a.orchestrator.dispatch({
+        type: "thread.handoff.update",
+        commandId: CommandId.make("command:handoff:old"),
+        threadId,
+        expected: null,
+        handoff: {
+          state: "departing",
+          handoffId: "older",
+          environmentId: box.environmentId,
+          label: "Box",
+          projectId: ProjectId.make("project:deleted"),
+          confirmingImport: true,
+        },
+      });
+      yield* a.handoff.settle(threadId);
+      expect((yield* a.orchestrator.getThreadProjection(threadId)).thread.handoff).toMatchObject({
+        state: "departing",
+        confirmingImport: true,
+        recoveryAction: "update",
+      });
+      yield* Ref.set(b.descriptor, box);
+      const [session] = yield* b.linkedSessions;
+      yield* b.auth.revokeSession(session!.sessionId);
+      yield* a.handoff.settle(threadId);
+      expect((yield* a.orchestrator.getThreadProjection(threadId)).thread.handoff).toMatchObject({
+        state: "departing",
+        confirmingImport: true,
+        recoveryAction: "reauthorize",
+      });
+      yield* linkTo(a.links, b);
+      yield* a.handoff.settle(threadId);
+      expect((yield* a.orchestrator.getThreadProjection(threadId)).thread.handoff?.state).toBe(
+        "failed",
+      );
+    }),
+  ).pipe(Effect.provide(layerTestHost)),
+);
+
 it.live.each(["project:box", "project:deleted"])(
   "a refused retry of a move whose import reply was lost releases the source thread (%s)",
   (destination) =>

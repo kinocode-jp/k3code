@@ -212,6 +212,7 @@ export const OrchestrationV2ThreadHandoff = Schema.Union([
     continuationPrompt: Schema.optional(Schema.String),
     transferring: Schema.optionalKey(Schema.Literal(true)),
     confirmingImport: Schema.optionalKey(Schema.Literal(true)),
+    recoveryAction: Schema.optionalKey(Schema.Literals(["update", "reauthorize"])),
     sentBundle: Schema.optionalKey(OrchestrationV2ThreadHandoffBundle),
   }),
   Schema.Struct({

@@ -137,7 +137,11 @@ export function PendingHandoffRequest(props: {
   const progress =
     transfer?.state === "departing"
       ? transfer.confirmingImport
-        ? gt`Restoring on the other device…`
+        ? transfer.recoveryAction === "update"
+          ? gt`Update K3 Code on ${{ environment: transfer.label }}`
+          : transfer.recoveryAction === "reauthorize"
+            ? gt`This device's access to ${{ host: transfer.label }} was revoked. Retry, or approve this device again on ${{ host: transfer.label }}.`
+            : gt`Restoring on the other device…`
         : transfer.transferring
           ? gt`Transferring changes…`
           : gt`Preparing work…`
@@ -359,7 +363,13 @@ export function PendingHandoffRequest(props: {
             <ListChoiceRow
               key={option.environmentId}
               label={deviceName(option.environmentId, option.label)}
-              {...(option.reason === null ? {} : { description: option.reason })}
+              {...(option.reason === null
+                ? {}
+                : {
+                    description: option.handoffUpdateRequired
+                      ? gt`Update K3 Code on ${{ environment: option.label }}`
+                      : option.reason,
+                  })}
               selected={chosen?.environmentId === option.environmentId}
               separated={index > 0}
               disabled={

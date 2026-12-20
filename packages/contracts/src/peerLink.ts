@@ -29,6 +29,7 @@ export type PeerLinkStatus = typeof PeerLinkStatus.Type;
 export const PeerLinkSummary = Schema.Struct({
   ...PeerLink.fields,
   status: PeerLinkStatus,
+  handoffUpdateRequired: Schema.optionalKey(Schema.Boolean),
 });
 export type PeerLinkSummary = typeof PeerLinkSummary.Type;
 

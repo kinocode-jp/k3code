@@ -317,6 +317,7 @@ const make = Effect.gen(function* () {
         ...(connect.length > 0 ? { connect } : {}),
         links: listed.map((link) => ({
           ...metadata(link.environmentId),
+          ...(link.handoffUpdateRequired ? { handoffUpdateRequired: true } : {}),
           environmentId: link.environmentId,
           label: link.label,
           status: link.status,

@@ -277,7 +277,7 @@
   "82bcca755b3375da": "The preview tunnel is off there, so its local servers only open in the streamed browser.",
   "02149a5e94cf92b9": "This device can't open localhost pages",
   "01e9eeba94f16e47": [["reason"], " You can still use the streamed browser for this tab."],
-  "da752f2f957eb9ab": ["Update K3 Code on ", ["environment"]],
+  "da752f2f957eb9ab": ["请更新 ", ["environment"], " 上的 K3 Code"],
   "75468727bc97f171": ["Not connected to ", ["environment"]],
   "ef0966762e0bc8a2": ["Can't reach ", ["host"]],
   "44e03039764f90d8": [

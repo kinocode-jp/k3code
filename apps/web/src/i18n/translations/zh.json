@@ -2807,7 +2807,7 @@
     ", open Settings > Sharing & access and approve this device."
   ],
   "f1b0ede09d9f8b58": ["Or run `k3 auth connect-device approve ", ["code"], "` on ", ["host"], "."],
-  "13a2c8772bcf1c89": ["Update K3 Code on ", ["host"], "."],
+  "13a2c8772bcf1c89": ["请更新 ", ["host"], " 上的 K3 Code。"],
   "1bac9f2b328d0f1a": [
     "Turn on automatic date and time on this device and on ",
     ["host"],

@@ -336,7 +336,12 @@ const layerEnvironment = Layer.effect(
         label: TEST_ENVIRONMENT_LABEL,
         platform: { os: "linux", arch: "x64" },
         serverVersion: "0.0.0-test",
-        capabilities: { repositoryIdentity: true, mcpModeLimitHeader: true, linkFence: true },
+        capabilities: {
+          repositoryIdentity: true,
+          mcpModeLimitHeader: true,
+          linkFence: true,
+          threadImportReceipt: true,
+        },
       }),
     });
   }),

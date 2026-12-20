@@ -163,7 +163,11 @@ export function ThreadHandoffCard({ thread }: { readonly thread: EnvironmentThre
       ? gt`Moving to ${{ machine }} when this turn ends`
       : handoff.state === "departing"
         ? handoff.confirmingImport
-          ? gt`Restoring on the other device…`
+          ? handoff.recoveryAction === "update"
+            ? gt`Update K3 Code on ${{ environment: machine }}`
+            : handoff.recoveryAction === "reauthorize"
+              ? gt`This device's access to ${{ host: machine }} was revoked. Retry, or approve this device again on ${{ host: machine }}.`
+              : gt`Restoring on the other device…`
           : handoff.transferring
             ? gt`Transferring changes…`
             : gt`Preparing work…`

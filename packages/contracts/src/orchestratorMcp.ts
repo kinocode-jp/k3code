@@ -882,6 +882,7 @@ export const OrchestratorMcpEnvironmentLink = Schema.Struct({
   os: Schema.optionalKey(Schema.String),
   online: Schema.optionalKey(Schema.Boolean),
   lastSeenAt: Schema.optionalKey(Schema.NullOr(IsoDateTime)),
+  handoffUpdateRequired: Schema.optionalKey(Schema.Boolean),
   handoff: Schema.optionalKey(
     Schema.Struct({
       available: Schema.Boolean,

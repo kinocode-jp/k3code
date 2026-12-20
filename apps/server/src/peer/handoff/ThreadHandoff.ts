@@ -123,6 +123,7 @@ export class ThreadHandoff extends Context.Service<
   }
 >()("t3/peer/handoff/ThreadHandoff") {}
 
+const UPDATE_REQUIRED = "Update K3 Code on the destination to confirm thread transfers safely.";
 const STILL_FENCED =
   "This thread arrived over a limited link. Its user here makes it a normal thread before it can move on.";
 
@@ -653,9 +654,23 @@ const make = Effect.gen(function* () {
       if (recovering.get(threadId) === handoff.handoffId) recovering.delete(threadId);
     };
     let uncertain = handoff.confirmingImport === true;
+    let action = handoff.recoveryAction;
     if (uncertain) recovering.set(threadId, handoff.handoffId);
     const scope = scopeFor(thread);
     const result = yield* Effect.gen(function* () {
+      // 待機中に移動先のバージョンが変わる場合も、確認できない相手には送信しない。
+      const peer = yield* links.resolve(handoff.environmentId).pipe(
+        Effect.mapError((error) => {
+          if (error.reason === "expired" || error.reason === "unknown_link") action = "reauthorize";
+          if (error.reason === "incompatible") action = "update";
+          return new ThreadHandoffError({ reason: "failed", message: error.message });
+        }),
+      );
+      if (!peer.capabilities.threadImportReceipt) {
+        action = "update";
+        return yield* new ThreadHandoffError({ reason: "refused", message: UPDATE_REQUIRED });
+      }
+      action = undefined;
       const projectId = yield* remoteProject(
         scope,
         handoff.environmentId,
@@ -871,7 +886,19 @@ const make = Effect.gen(function* () {
       return yield* importThere.pipe(Effect.mapError(() => fromRemote(reply.failure)));
     }).pipe(Effect.scoped, Effect.result);
     if (result._tag === "Failure") {
-      if (uncertain) return yield* result.failure;
+      if (uncertain) {
+        if (result.failure.cause === rejectedLink) action = "reauthorize";
+        if (handoff.confirmingImport && handoff.recoveryAction !== action) {
+          const { recoveryAction: _previous, ...rest } = handoff;
+          yield* setHandoff(
+            threadId,
+            "departing",
+            action ? { ...rest, recoveryAction: action } : rest,
+            "recovery-" + (yield* random.uuidV4()),
+          );
+        }
+        return yield* result.failure;
+      }
       yield* failMove(threadId, "departing", {
         state: "failed",
         handoffId: handoff.handoffId,
@@ -985,6 +1012,13 @@ const make = Effect.gen(function* () {
                       : "This link is read-only, so nothing can be moved over it.",
               };
             }
+            if (link.handoffUpdateRequired)
+              return {
+                ...destination,
+                projectId: null,
+                reason: UPDATE_REQUIRED,
+                handoffUpdateRequired: true,
+              };
             if (notGit) {
               return {
                 ...destination,
@@ -1206,6 +1240,8 @@ const make = Effect.gen(function* () {
               : "The link expired.",
         });
       }
+      if (link.handoffUpdateRequired)
+        return yield* new ThreadHandoffError({ reason: "refused", message: UPDATE_REQUIRED });
       // The project the agent named holds only for the machine it suggested.
       const projectHint =
         input.projectId ??
