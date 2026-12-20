@@ -540,7 +540,7 @@ export class AccountService {
   }
 
   verifyDirectoryHost(
-    path: "/v1/account/directory" | "/v1/account/directory/leave",
+    path: "/v1/account/peers" | "/v1/account/directory" | "/v1/account/directory/leave",
     body: Record<string, unknown>,
   ) {
     const { hostId, values } = this.#verifyHostCall(path, body, ["ownerId"]);

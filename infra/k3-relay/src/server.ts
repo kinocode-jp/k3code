@@ -173,7 +173,7 @@ interface Session {
   readonly openedAt: number;
   readonly id: string;
   readonly hostId: string;
-  readonly kind: "client" | "pairing" | "account";
+  readonly kind: "client" | "pairing" | "account" | "peer";
   readonly deviceId: string | null;
   readonly token: Buffer;
   tokenSpent: boolean;
@@ -1667,7 +1667,9 @@ class RelayServer implements Relay {
     }
     if (
       method === "POST" &&
-      (path === "/v1/account/directory" || path === "/v1/account/directory/leave")
+      (path === "/v1/account/peers" ||
+        path === "/v1/account/directory" ||
+        path === "/v1/account/directory/leave")
     ) {
       this.#admitRequest(key);
       const body = await this.#readJson(req);
@@ -1682,6 +1684,24 @@ class RelayServer implements Relay {
         }
         if (this.#blocked.has(hostId)) throw new AccountHttpError(403, "forbidden");
         const { hostIds, devices } = accounts.hostDirectory(owner, hostId);
+        if (path === "/v1/account/peers") {
+          const hosts = hostIds.flatMap((id) => {
+            const host = this.store.getHost(id);
+            if (!host || id === hostId || this.#blocked.has(id)) return [];
+            const control = this.#controls.get(id);
+            const online = control !== undefined && control.ws.readyState === WebSocket.OPEN;
+            return [
+              {
+                hostId: id,
+                hk: base64url(host.hk),
+                online,
+                hostName: online ? control.hostName : null,
+              },
+            ];
+          });
+          sendJson(res, 200, JSON.stringify({ hosts }));
+          return;
+        }
         const paired = this.store.pairedComputers(owner, hostId);
         const hosts = hostIds
           .filter((id) => this.store.getHost(id) !== undefined)
@@ -2350,17 +2370,18 @@ class RelayServer implements Relay {
 
     const hostId = clientMatch?.[1];
     if (!hostId) return rejectUpgrade(socket, 404, "Not Found");
-    if (url.searchParams.get("account") === "1") {
+    const peer = url.searchParams.get("peer") === "1";
+    if (peer || url.searchParams.get("account") === "1") {
       const accounts = this.#accounts;
       if (!accounts || this.#blocked.has(hostId) || !this.store.getHost(hostId)) {
         return rejectUpgrade(socket, 404, "Not Found");
       }
-      if (!this.#accountAdmissions.tryHit(hostId)) {
+      if (!peer && !this.#accountAdmissions.tryHit(hostId)) {
         this.metrics.rejections += 1;
         return rejectUpgrade(socket, 429, "Too Many Requests");
       }
       this.#wss.handleUpgrade(req, socket, head, (ws) =>
-        this.#onAccountSocket(ws, accounts, hostId, release),
+        this.#onAccountSocket(ws, accounts, hostId, release, peer),
       );
       return;
     }
@@ -2762,6 +2783,7 @@ class RelayServer implements Relay {
     accounts: AccountService,
     hostId: string,
     release: () => void,
+    peer: boolean,
   ): void {
     this.#webSockets.add(ws);
     ws.on("error", () => {});
@@ -2795,6 +2817,32 @@ class RelayServer implements Relay {
         const dk = decodeBase64url(body.dk, keyLength(body.alg));
         const sig = decodeBase64url(body.sig, signatureLength);
         const deviceId = dk ? deviceIdOf(body.alg, dk) : "";
+        if (peer) {
+          const owner = body.token;
+          const source = dk && body.alg === "ed25519" ? hostIdOf(dk) : null;
+          if (
+            !dk ||
+            !sig ||
+            !source ||
+            source === hostId ||
+            !isId(owner) ||
+            !verifySignature(
+              "ed25519",
+              dk,
+              signingInput("k3relay-v1/peer", hostId, owner, nonce),
+              sig,
+            ) ||
+            this.#blocked.has(source) ||
+            !this.store.getHost(source) ||
+            !this.store.accountHasHost(owner, source) ||
+            !this.store.accountHasHost(owner, hostId)
+          ) {
+            return this.#closeEarly(ws, CLOSE.unauthorized, "unauthorized", "auth-failed");
+          }
+          release();
+          this.#openSession(ws, hostId, "peer", deviceId);
+          return;
+        }
         const signed =
           dk !== null &&
           sig !== null &&
