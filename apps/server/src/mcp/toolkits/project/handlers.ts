@@ -732,26 +732,27 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
             message: "Only a linked environment moving a thread here can import one.",
           });
         const imports = yield* ThreadImportService.ThreadImportService;
-        if (input.source.confirming) {
-          const receipt = yield* imports
-            .receipt(input, scope.client.sessionId)
-            .pipe(Effect.mapError(unavailable));
-          if (receipt) return receipt;
-        }
         if (input.messages.some((message) => Option.isNone(DateTime.make(message.createdAt))))
           return yield* new OrchestratorMcpFailure({
             code: "invalid_request",
             message: "Every message needs a createdAt that is a date.",
           });
         const projects = yield* access;
-        const project = yield* projects
+        const lookup = projects
           .getById(input.projectId)
           .pipe(Effect.mapError(unavailable), Effect.map(Option.getOrUndefined));
-        if (project === undefined)
-          return yield* new OrchestratorMcpFailure({
-            code: "invalid_request",
-            message: "The project was not found.",
-          });
+        const project = yield* lookup;
+        if (input.source.confirming) {
+          const receipt = yield* imports
+            .receipt(input, project === undefined ? undefined : scope.client.sessionId)
+            .pipe(Effect.mapError(unavailable));
+          if (receipt) return receipt;
+        }
+        const missingProject = new OrchestratorMcpFailure({
+          code: input.source.confirming ? "handoff_not_imported" : "invalid_request",
+          message: "The project was not found.",
+        });
+        if (project === undefined) return yield* missingProject;
         if (input.subagentBranches?.length && input.bundle === undefined)
           return yield* new OrchestratorMcpFailure({
             code: "invalid_request",
@@ -819,6 +820,14 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
         return yield* imports
           .importThread({
             ...moved,
+            // 照合と並行して到着した最初の要求も、削除済みのプロジェクトには復元しない。
+            beforeCreate: lookup.pipe(
+              Effect.filterOrFail(
+                (found) => found !== undefined,
+                () => missingProject,
+              ),
+              Effect.asVoid,
+            ),
             modelSelection,
             ...(scope.threadGroups === true && group !== undefined ? { group } : {}),
             ...(worktreePath === undefined ? {} : { worktreePath }),

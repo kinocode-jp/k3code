@@ -1169,57 +1169,61 @@ it.live.each(["branch diverged"] as const)(
     ).pipe(Effect.provide(layerTestHost)),
 );
 
-it.live("a refused retry of a move whose import reply was lost releases the source thread", () =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      const fileSystem = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const { root, laptopRepo, boxRepo } = yield* makeRepos;
-      const turns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
-      const b = yield* serveBox(boxRepo, path.join(root, "box-state"), turns);
-      const a = yield* makeLaptop(laptopRepo, turns);
-      yield* linkTo(a.links, b, "approval-required");
-      yield* seedThread(a, laptopRepo, true);
-      // The box has its own commit on the branch, so it refuses every import.
-      yield* git(laptopRepo, ["checkout", "--quiet", "-b", "fix/login"]);
-      yield* fileSystem.writeFileString(path.join(laptopRepo, "app.ts"), "export const v = 2;\n");
-      yield* git(laptopRepo, ["commit", "--quiet", "-am", "laptop fix"]);
-      yield* git(boxRepo, ["checkout", "--quiet", "-b", "fix/login"]);
-      yield* fileSystem.writeFileString(path.join(boxRepo, "box.ts"), "export const b = 1;\n");
-      yield* git(boxRepo, ["add", "."]);
-      yield* git(boxRepo, ["commit", "--quiet", "-m", "box fix"]);
-      yield* git(boxRepo, ["checkout", "--quiet", "main"]);
-      // What an earlier attempt whose import reply was lost leaves behind.
-      yield* a.orchestrator.dispatch({
-        type: "thread.handoff.update",
-        commandId: CommandId.make("command:handoff:fenced"),
-        threadId,
-        expected: null,
-        handoff: {
-          state: "departing",
-          handoffId: "fenced-move",
-          environmentId: box.environmentId,
-          label: "Box",
-          projectId: ProjectId.make("project:box"),
-          confirmingImport: true,
-        },
-      });
+it.live.each(["project:box", "project:deleted"])(
+  "a refused retry of a move whose import reply was lost releases the source thread (%s)",
+  (destination) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const { root, laptopRepo, boxRepo } = yield* makeRepos;
+        const turns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+        const b = yield* serveBox(boxRepo, path.join(root, "box-state"), turns);
+        const a = yield* makeLaptop(laptopRepo, turns);
+        yield* linkTo(a.links, b, "approval-required");
+        yield* seedThread(a, laptopRepo, true);
+        // The box has its own commit on the branch, so it refuses every import.
+        yield* git(laptopRepo, ["checkout", "--quiet", "-b", "fix/login"]);
+        yield* fileSystem.writeFileString(path.join(laptopRepo, "app.ts"), "export const v = 2;\n");
+        yield* git(laptopRepo, ["commit", "--quiet", "-am", "laptop fix"]);
+        yield* git(boxRepo, ["checkout", "--quiet", "-b", "fix/login"]);
+        yield* fileSystem.writeFileString(path.join(boxRepo, "box.ts"), "export const b = 1;\n");
+        yield* git(boxRepo, ["add", "."]);
+        yield* git(boxRepo, ["commit", "--quiet", "-m", "box fix"]);
+        yield* git(boxRepo, ["checkout", "--quiet", "main"]);
+        // What an earlier attempt whose import reply was lost leaves behind.
+        yield* a.orchestrator.dispatch({
+          type: "thread.handoff.update",
+          commandId: CommandId.make("command:handoff:fenced"),
+          threadId,
+          expected: null,
+          handoff: {
+            state: "departing",
+            handoffId: "fenced-move",
+            environmentId: box.environmentId,
+            label: "Box",
+            projectId: ProjectId.make(destination),
+            confirmingImport: true,
+          },
+        });
 
-      yield* a.handoff.settle(threadId);
+        yield* a.handoff.settle(threadId);
 
-      const here = yield* a.orchestrator.getThreadProjection(threadId);
-      expect(here.thread.handoff).toMatchObject({ state: "failed" });
-      expect(
-        (yield* b.orchestrator.getShellSnapshot()).threads.filter((shell) =>
-          shell.title.includes("Flaky"),
-        ),
-      ).toEqual([]);
+        const here = yield* a.orchestrator.getThreadProjection(threadId);
+        expect(here.thread.handoff).toMatchObject({ state: "failed" });
+        expect(
+          (yield* b.orchestrator.getShellSnapshot()).threads.filter((shell) =>
+            shell.title.includes("Flaky"),
+          ),
+        ).toEqual([]);
 
-      // Dismissing the failure clears it on the thread, so it closes on every client.
-      yield* a.handoff.cancel({ threadId, handoffId: "fenced-move" });
-      expect((yield* a.orchestrator.getThreadProjection(threadId)).thread.handoff).toBeUndefined();
-    }),
-  ).pipe(Effect.provide(layerTestHost)),
+        // Dismissing the failure clears it on the thread, so it closes on every client.
+        yield* a.handoff.cancel({ threadId, handoffId: "fenced-move" });
+        expect(
+          (yield* a.orchestrator.getThreadProjection(threadId)).thread.handoff,
+        ).toBeUndefined();
+      }),
+    ).pipe(Effect.provide(layerTestHost)),
 );
 
 it.live("a stalled upload does not block another thread's accepted move", () =>

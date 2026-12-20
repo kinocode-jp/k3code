@@ -81,7 +81,7 @@ export class ThreadImportService extends Context.Service<
   {
     readonly receipt: (
       input: Pick<OrchestratorMcpThreadImportInput, "source" | "projectId">,
-      sessionId: string,
+      sessionId: string | undefined,
     ) => Effect.Effect<
       OrchestratorMcpThreadImportResult | null,
       ThreadImportWriteError | ThreadImportProjectMismatchError
@@ -91,6 +91,7 @@ export class ThreadImportService extends Context.Service<
         readonly runtimeMode: RuntimeMode;
         readonly interactionMode: ProviderInteractionMode;
         readonly linkOrigin: OrchestrationV2LinkOrigin | undefined;
+        readonly beforeCreate?: Effect.Effect<void, E>;
         /** Prepares the thread's checkout, only when this import creates the thread. */
         readonly workspace?: Effect.Effect<ImportedWorkspace, E>;
       },
@@ -155,6 +156,7 @@ const make = Effect.gen(function* () {
           .pipe(Effect.mapError((cause) => new ThreadImportWriteError({ threadId, cause })));
         let landed = existing;
         if (existing === null) {
+          if (input.beforeCreate) yield* input.beforeCreate;
           const workspace = input.workspace === undefined ? undefined : yield* input.workspace;
           const now = yield* DateTime.now;
           const thread: OrchestrationV2AppThread = {
@@ -329,11 +331,12 @@ const make = Effect.gen(function* () {
     "ThreadImportService.receipt",
   )(function* (input, sessionId) {
     const threadId = yield* importedThreadId(input.source);
-    const existing = yield* threads
-      .getThreadShell(threadId)
+    const existing = yield* imports
+      .withLock(threadId, threads.getThreadShell(threadId))
       .pipe(Effect.mapError((cause) => new ThreadImportWriteError({ threadId, cause })));
     // 元のリンクでは通常の再試行で、書き込み後の中断に備えて続行コマンドを再送する。
-    if (!existing || existing.linkOrigin?.sessionId === sessionId) return null;
+    if (!existing || (sessionId !== undefined && existing.linkOrigin?.sessionId === sessionId))
+      return null;
     if (existing.projectId !== input.projectId)
       return yield* new ThreadImportProjectMismatchError({
         threadId,
