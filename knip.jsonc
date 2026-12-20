@@ -191,6 +191,12 @@
       // These workspace packages are private to this monorepo.
       "includeEntryExports": true,
     },
+    "packages/client-runtime": {
+      // vite.config.ts builds its `include` as `cachedInclude ?? [...]`, so Knip
+      // cannot read the pattern statically and falls back to test/spec only.
+      // Story specs and benchmarks are run by vitest; list them like infra/relay.
+      "vitest": { "entry": ["stories/**/*.story.ts", "benchmarks/**/*.test.ts"] },
+    },
     "packages/shared": {
       "includeEntryExports": true,
       // The HTML render generator bundles these entries by path.
