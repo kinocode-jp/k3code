@@ -286,21 +286,37 @@ const make = Effect.gen(function* () {
     return Effect.andThen(requireEnabled, forwarded);
   };
 
-  /**
-   * The next step for an agent whose machine is not linked: without it, an
-   * empty list reads as a dead end and agents go looking elsewhere.
-   */
-  const NOT_LISTED =
-    "Not listed: not linked yet. Call t3_environment_link with a hint from the user's words.";
-
   const listLinks: PeerForwarding["Service"]["links"] = Effect.fn("PeerForwarding.listLinks")(
     function* (scope) {
       yield* forwardingCaller(scope);
       yield* requireEnabled;
-      const listed = yield* links.list.pipe(Effect.mapError(linkStorageFailure));
+      const [listed, devices] = yield* Effect.all(
+        [
+          links.list.pipe(Effect.mapError(linkStorageFailure)),
+          links.discover ?? Effect.succeed([]),
+        ],
+        { concurrency: 2 },
+      );
+      const existing = new Set(listed.map((link) => link.environmentId));
+      const connect = devices.filter(
+        (device) => !device.environmentId || !existing.has(device.environmentId),
+      );
+      const metadata = (id: typeof scope.environmentId) => {
+        const device = devices.find((item) => item.environmentId === id);
+        return device
+          ? {
+              hostId: device.hostId,
+              online: device.online,
+              lastSeenAt: device.lastSeenAt,
+              ...(device.os ? { os: device.os } : {}),
+            }
+          : {};
+      };
       return {
         environmentId: scope.environmentId,
+        ...(connect.length > 0 ? { connect } : {}),
         links: listed.map((link) => ({
+          ...metadata(link.environmentId),
           environmentId: link.environmentId,
           label: link.label,
           status: link.status,
@@ -308,7 +324,8 @@ const make = Effect.gen(function* () {
           expiresAt: DateTime.formatIso(link.expiresAt),
           lastError: link.lastError,
         })),
-        notListed: NOT_LISTED,
+        notListed:
+          "Check K3 Connect and the handoff card before assuming a machine is absent. The card can request access. For delegation only, use t3_environment_link with the user's hint.",
       };
     },
   );

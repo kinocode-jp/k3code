@@ -274,7 +274,32 @@ const handlers = {
     Effect.gen(function* () {
       const scope = yield* McpInvocationContext.McpInvocationContext;
       const forwarding = yield* PeerForwarding.PeerForwarding;
-      return yield* forwarding.links(scope);
+      const result = yield* forwarding.links(scope);
+      if (
+        !scope.thread ||
+        !result.links.some((link) => link.status === "reachable" && link.access !== "read-only")
+      )
+        return result;
+      const handoff = yield* ThreadHandoff.ThreadHandoff;
+      const options = yield* handoff
+        .options(scope.thread.threadId)
+        .pipe(Effect.orElseSucceed(() => []));
+      return {
+        ...result,
+        links: result.links.map((link) => {
+          const option = options.find((o) => o.environmentId === link.environmentId);
+          return option
+            ? {
+                ...link,
+                handoff: {
+                  available: option.reason === null,
+                  projectId: option.projectId,
+                  reason: option.reason,
+                },
+              }
+            : link;
+        }),
+      };
     }),
   ),
   // A link lets every agent here reach the other environment, so it is an
