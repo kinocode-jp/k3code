@@ -549,7 +549,37 @@ const makeLaptop = Effect.gen(function* () {
     Layer.provide(McpToolkitSupport.layerMcpToolkitSupport),
     Layer.provide(seedLaptopThreads),
     Layer.provide(FetchHttpClient.layer),
-    Layer.provide(Layer.succeedContext(linking)),
+    Layer.provide(
+      Layer.succeedContext(
+        Context.add(
+          linking,
+          PeerLinks.PeerLinks,
+          PeerLinks.PeerLinks.of({
+            ...Context.get(linking, PeerLinks.PeerLinks),
+            discover: Effect.succeed([
+              {
+                hostId: "mac",
+                environmentId: null,
+                label: "Mac",
+                os: "darwin",
+                online: false,
+                lastSeenAt: null,
+                status: "offline",
+              },
+              {
+                hostId: "box",
+                environmentId: box.environmentId,
+                label: "Box",
+                os: "linux",
+                online: true,
+                lastSeenAt: null,
+                status: "approval-required",
+              },
+            ]),
+          }),
+        ),
+      ),
+    ),
     Layer.provide(layerLaptopCore),
     Layer.provide(
       ServerConfig.layerTest(process.cwd(), { prefix: "t3-peer-forwarding-laptop-" }).pipe(
@@ -632,6 +662,17 @@ it.effect("an agent here works on a linked environment's threads within its own 
           { environmentId: box.environmentId, label: "Box", status: "reachable", access: "auto" },
         ],
       });
+
+      expect(listed.structuredContent).toMatchObject({
+        connect: [{ hostId: "mac" }],
+        links: [{ hostId: "box" }],
+      });
+      const outside = yield* a.callAsClient("t3_environment_links", {});
+      expect(outside.structuredContent).toMatchObject({
+        links: [{ environmentId: box.environmentId }],
+      });
+      expect(outside.structuredContent).not.toHaveProperty("connect");
+      expect(outside.structuredContent).not.toHaveProperty("links.0.hostId");
 
       const threads = yield* a.call("thread:laptop-full", "t3_thread_list", {
         environmentId: box.environmentId,

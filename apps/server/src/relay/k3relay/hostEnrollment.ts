@@ -176,7 +176,7 @@ const randomNonce = () =>
     Effect.map((bytes) => encodeBase64url(Uint8Array.from(bytes))),
   );
 
-const postHostJson = Effect.fn("RelayHostEnrollment.postHostJson")(function* (
+export const postHostJson = Effect.fn("RelayHostEnrollment.postHostJson")(function* (
   url: string,
   body: unknown,
 ) {
@@ -232,6 +232,43 @@ export const signedHostBody = Effect.fn("RelayHostEnrollment.signedHostBody")(fu
     ...Object.fromEntries(input.params),
     ...input.extra,
   };
+});
+
+const decodeDirectory = Schema.decodeUnknownOption(
+  Schema.Struct({
+    hosts: Schema.Array(
+      Schema.Struct({
+        hostId: Schema.String,
+        hk: Schema.String,
+        membership: Schema.String.check(Schema.isPattern(/^[A-F0-9]{64}$/u)),
+        online: Schema.Boolean,
+        hostName: Schema.NullOr(Schema.String),
+      }),
+    ),
+  }),
+);
+
+export const signedPeerHosts = Effect.fn("RelayHostEnrollment.signedPeerHosts")(function* (
+  account: RelayAccountFile,
+  keys: { readonly seed: Uint8Array; readonly publicKey: Uint8Array },
+) {
+  const route = "/v1/account/peers";
+  const request = yield* signedHostBody({
+    path: route,
+    seed: keys.seed,
+    hostKey: keys.publicKey,
+    params: [["ownerId", account.accountId]],
+  });
+  const reply = yield* postHostJson(account.relayUrl + route, request);
+  if (reply.status === 403) return null;
+  if (reply.status !== 200) return yield* relayFailure("relay-unreachable");
+  const decoded = yield* Effect.fromOption(decodeDirectory(reply.json));
+  return decoded.hosts.flatMap((host) => {
+    const key = decodeBase64url(host.hk, 32);
+    return key && relayHostId(key) === host.hostId && host.hostId !== relayHostId(keys.publicKey)
+      ? [{ ...host, key }]
+      : [];
+  });
 });
 
 export const createRelayHostRequest = Effect.fn("RelayHostEnrollment.create")(function* (input: {

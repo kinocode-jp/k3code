@@ -138,10 +138,12 @@ import {
 import {
   captureRelayRouter,
   makeGuestRelayMuxHandler,
+  makePeerMuxHandler,
   makeRelayMuxHandler,
   type RelayLocalRoute,
 } from "./RelayBridge.ts";
 import * as K3RelayHookOrigin from "./K3RelayHookOrigin.ts";
+import * as PeerTransport from "./PeerTransport.ts";
 import * as RelayAccount from "./RelayAccount.ts";
 import * as RelayDeviceLedger from "./RelayDeviceLedger.ts";
 import { relayStateDirectory } from "./RelayDeviceLedger.ts";
@@ -589,7 +591,7 @@ const make = Effect.gen(function* () {
       error: view.error,
       registered: view.registered,
       hostId: view.hostId,
-      activeSessions: live.length,
+      activeSessions,
       connectedDevices: new Set(live.map((session) => session.deviceId)).size,
       maxSessions: settings.relay.maxSessions,
       reachableWhenNetworkAccessOff: policyAllowed && settings.relay.enabled,
@@ -2008,13 +2010,14 @@ const make = Effect.gen(function* () {
     /** ゲストとして受けたなら、その共有。普段の端末なら undefined。 */
     let guestShareId: string | undefined;
     yield* Effect.addFinalizer(() =>
-      Effect.sync(() => {
+      Effect.suspend(() => {
         if (reserved) activeSessions -= 1;
         if (guestShareId !== undefined) {
           const left = (guestSessionCounts.get(guestShareId) ?? 1) - 1;
           if (left <= 0) guestSessionCounts.delete(guestShareId);
           else guestSessionCounts.set(guestShareId, left);
         }
+        return reserved ? publish : Effect.void;
       }),
     );
     const reserveDevice = Effect.suspend(() => {
@@ -2105,11 +2108,10 @@ const make = Effect.gen(function* () {
     }
     sessions.set(sessionId, liveSession);
     yield* Effect.addFinalizer(() =>
-      Effect.suspend(() => {
+      Effect.sync(() => {
         if (sessions.get(sessionId) === liveSession) {
           sessions.delete(sessionId);
         }
-        return publish;
       }),
     );
     // A revocation that landed during the handshake must still cut this session.
@@ -2130,6 +2132,84 @@ const make = Effect.gen(function* () {
     yield* mux.closed;
   });
 
+  const peers = yield* PeerTransport.makeDirectory;
+  const servePeer = Effect.fn("RelayConnector.servePeer")(function* (
+    socket: Socket.Socket,
+    seed: Uint8Array,
+    hostId: string,
+    settings: K3RelaySettings,
+  ) {
+    if (activeSessions >= settings.maxSessions) return;
+    activeSessions += 1;
+    yield* Effect.addFinalizer(() =>
+      Effect.suspend(() => {
+        activeSessions -= 1;
+        return publish;
+      }),
+    );
+    const channel = yield* wrapServerSocketWithE2eeV2(socket, {
+      environmentId: k3RelayE2eeEnvironmentId(hostId),
+      identitySeed: seed,
+      verifyDevice: (device) =>
+        device.alg === "ed25519"
+          ? Effect.void
+          : Effect.fail(new E2eeRejectedError({ reason: "host-policy" })),
+      requireDeviceAuth: true,
+      requireGrant: false,
+      acceptV1: false,
+      maxFrameBytes: SESSION_MAX_FRAME_BYTES,
+    });
+    const account = yield* peers.local;
+    if (!account) return;
+    const verifyMembership = Effect.gen(function* () {
+      const info = yield* channel.sessionInfo.pipe(Effect.orElseSucceed(() => null));
+      if (!info?.deviceAuthenticated) return null;
+      const source = relayHostId(info.device.publicKey);
+      const current = yield* peers.directory;
+      if (
+        !current ||
+        current.account.accountId !== account.account.accountId ||
+        current.account.signedInAt !== account.account.signedInAt ||
+        current.account.relayUrl !== account.account.relayUrl
+      )
+        return null;
+      return current.hosts.find((host) => host.hostId === source)?.membership ?? null;
+    });
+    // 同じ暗号化セッション内ではリレーが削除時に切断する。ホスト側でも定期的に双方の登録を照合する。
+    const admitted = yield* Effect.cached(verifyMembership);
+    const membership = Effect.gen(function* () {
+      const binding = yield* admitted;
+      if (!binding) return null;
+      const here = yield* peers.local;
+      return here?.account.signedInAt === account.account.signedInAt &&
+        here.account.accountId === account.account.accountId &&
+        here.account.relayUrl === account.account.relayUrl
+        ? binding
+        : null;
+    });
+    const mux = yield* makeMuxHost({
+      socket: requireAuthenticatedDevice(channel),
+      handler: (open, stream) =>
+        Effect.flatMap(channel.sessionInfo, (info) =>
+          info.deviceAuthenticated
+            ? makePeerMuxHandler(relayRouter, info.device.deviceId, membership)(open, stream)
+            : Effect.interrupt,
+        ),
+      limits: muxLimitsFor(settings),
+    });
+    yield* Effect.raceFirst(
+      mux.closed,
+      Effect.gen(function* () {
+        const binding = yield* admitted;
+        if (!binding) return;
+        yield* publish;
+        do {
+          yield* Effect.sleep("30 seconds");
+        } while ((yield* verifyMembership) === binding);
+      }),
+    );
+  });
+
   const serveSession = (
     endpoint: RelayEndpoints,
     frame: { readonly sessionId: string; readonly token: string; readonly kind: string },
@@ -2143,6 +2223,7 @@ const make = Effect.gen(function* () {
           `${endpoint.ws}/v1/host/data/${frame.sessionId}?t=${frame.token}`,
           { maxPayload: RELAY_MAX_PAYLOAD },
         );
+        if (frame.kind === "peer") return yield* servePeer(socket, seed, hostId, relaySettings);
         if (frame.kind === "pairing") return yield* servePairing(socket, seed, hostId, "qr");
         if (frame.kind === "account") return yield* servePairing(socket, seed, hostId, "account");
         return yield* serveDevice(frame.sessionId, socket, seed, hostId, relaySettings);
@@ -2150,7 +2231,10 @@ const make = Effect.gen(function* () {
     ).pipe(
       withServices,
       Effect.catchCause((cause) =>
-        Effect.logDebug("K3 relay session ended", { kind: frame.kind, cause }),
+        Effect.logDebug(
+          "K3 relay session ended",
+          frame.kind === "peer" ? { kind: frame.kind } : { kind: frame.kind, cause },
+        ),
       ),
     );
 
@@ -2330,7 +2414,7 @@ const make = Effect.gen(function* () {
           if (
             typeof sessionId !== "string" ||
             typeof token !== "string" ||
-            (kind !== "client" && kind !== "pairing" && kind !== "account") ||
+            (kind !== "peer" && kind !== "client" && kind !== "pairing" && kind !== "account") ||
             !SESSION_ID_PATTERN.test(sessionId) ||
             !DATA_TOKEN_PATTERN.test(token)
           ) {

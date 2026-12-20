@@ -25750,9 +25750,6 @@
   "c0a91279ab9b7a3e": "Envíalo a una persona. Solo se puede usar una vez y caduca en 24 horas.",
   "356ec2ce33231586": "El invitado ve el hilo tal como lo ves tú, incluidas la salida de los comandos y el razonamiento del agente. Cada mensaje que envía queda en espera hasta que lo revises.",
   "11bb30071c8d00e4": "El enlace solo se puede usar una vez y caduca en 24 horas.",
-  "f174b5d3c91658f9": "El hilo se mueve con su conversación y su código, incluidos los commits que no has enviado y los cambios sin confirmar. Esta copia pasa a ser de solo lectura.",
-  "a87c05459518cd4a": "Aún hay un mensaje pendiente de envío en este dispositivo. Envíalo o descártalo primero.",
-  "7fa8a4d836b4d075": "Esta máquina no tiene máquinas vinculadas. Vincula una en Ajustes desde la app de escritorio o la web.",
   "195408eb265c7db4": "Cerrar archivos",
   "5d3d77350b09e739": "Terminal font size",
   "6c651633eed22548": [
@@ -26759,5 +26756,20 @@
       "mode"
     ]
   ],
-  "8d545d54c0a9e950": "Oculta los comandos, ediciones y búsquedas que ejecutan los agentes. Ocultar las correctas mantiene los fallos. Zen solo muestra las respuestas finales. Las aprobaciones, preguntas y errores siempre se muestran."
+  "8d545d54c0a9e950": "Oculta los comandos, ediciones y búsquedas que ejecutan los agentes. Ocultar las correctas mantiene los fallos. Zen solo muestra las respuestas finales. Las aprobaciones, preguntas y errores siempre se muestran.",
+  "eebe6c6fff524efd": "En el equipo de origen, ve a Ajustes → Entornos y vuelve a vincular el destino con permiso para iniciar hilos. La transferencia se reanudará automáticamente.",
+  "8b4387930b35822b": "Restoring on the other device…",
+  "890bf2ce8b5fe5a1": "Transferring changes…",
+  "ec0205f08da53448": "Preparing work…",
+  "dba0816cdfb4642b": "Checking devices…",
+  "28911f1afe40ffee": "No available devices",
+  "26ae99e654c28a70": "This machine",
+  "cc802becd33a602c": "Access required",
+  "c37f75d81505f4a5": [
+    "Choose what agents on this machine may do on ",
+    [
+      "machine"
+    ],
+    ". This permission stays in effect until revoked or expired."
+  ]
 }

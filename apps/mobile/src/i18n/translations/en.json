@@ -25723,9 +25723,6 @@
   "c0a91279ab9b7a3e": "Send it to one person. It works once and expires in 24 hours.",
   "356ec2ce33231586": "The guest sees the thread as you do, including command output and the agent's reasoning. Each message they send waits for you.",
   "11bb30071c8d00e4": "The link works once and expires in 24 hours.",
-  "f174b5d3c91658f9": "The thread moves with its conversation and its code, including commits you have not pushed and uncommitted changes. This copy becomes read-only.",
-  "a87c05459518cd4a": "A message is still waiting to send from this device. Send or discard it first.",
-  "7fa8a4d836b4d075": "This machine has no linked machines. Link one in Settings on desktop or web.",
   "195408eb265c7db4": "Close files",
   "5d3d77350b09e739": "Terminal font size",
   "6c651633eed22548": [
@@ -26727,5 +26724,20 @@
     ],
     " appearance"
   ],
-  "8d545d54c0a9e950": "Hide the commands, edits, and searches agents run. Hide successful keeps failures. Zen shows only final answers. Approvals, questions, and errors always show."
+  "8d545d54c0a9e950": "Hide the commands, edits, and searches agents run. Hide successful keeps failures. Zen shows only final answers. Approvals, questions, and errors always show.",
+  "eebe6c6fff524efd": "In Settings → Environments on the source computer, link the destination again with permission to start threads. The transfer will resume automatically.",
+  "8b4387930b35822b": "Restoring on the other device…",
+  "890bf2ce8b5fe5a1": "Transferring changes…",
+  "ec0205f08da53448": "Preparing work…",
+  "dba0816cdfb4642b": "Checking devices…",
+  "28911f1afe40ffee": "No available devices",
+  "26ae99e654c28a70": "This machine",
+  "cc802becd33a602c": "Access required",
+  "c37f75d81505f4a5": [
+    "Choose what agents on this machine may do on ",
+    [
+      "machine"
+    ],
+    ". This permission stays in effect until revoked or expired."
+  ]
 }

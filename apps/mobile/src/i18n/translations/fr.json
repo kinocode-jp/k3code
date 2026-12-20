@@ -25610,9 +25610,6 @@
   "c0a91279ab9b7a3e": "Envoyez-le à une personne. Il est à usage unique et expire dans 24 heures.",
   "356ec2ce33231586": "L'invité voit le fil comme vous, y compris les sorties des commandes et le raisonnement de l'agent. Chaque message qu'il envoie attend votre intervention.",
   "11bb30071c8d00e4": "Le lien est à usage unique et expire dans 24 heures.",
-  "f174b5d3c91658f9": "Le fil est déplacé avec sa conversation et son code, y compris les commits non poussés et les modifications non commitées. Cette copie passe en lecture seule.",
-  "a87c05459518cd4a": "Un message attend encore d’être envoyé depuis cet appareil. Envoyez-le ou supprimez-le d’abord.",
-  "7fa8a4d836b4d075": "Cette machine n’a aucune machine associée. Associez-en une dans les Paramètres de l’app de bureau ou du web.",
   "195408eb265c7db4": "Fermer les fichiers",
   "5d3d77350b09e739": "Terminal font size",
   "6c651633eed22548": [
@@ -26617,5 +26614,20 @@
       "mode"
     ]
   ],
-  "8d545d54c0a9e950": "Masque les commandes, modifications et recherches lancées par les agents. Masquer les réussis garde les échecs. Zen n’affiche que les réponses finales. Les approbations, questions et erreurs s’affichent toujours."
+  "8d545d54c0a9e950": "Masque les commandes, modifications et recherches lancées par les agents. Masquer les réussis garde les échecs. Zen n’affiche que les réponses finales. Les approbations, questions et erreurs s’affichent toujours.",
+  "eebe6c6fff524efd": "Sur l’ordinateur source, ouvrez Paramètres → Environnements et associez de nouveau la destination en autorisant le démarrage de fils. Le transfert reprendra automatiquement.",
+  "8b4387930b35822b": "Restoring on the other device…",
+  "890bf2ce8b5fe5a1": "Transferring changes…",
+  "ec0205f08da53448": "Preparing work…",
+  "dba0816cdfb4642b": "Checking devices…",
+  "28911f1afe40ffee": "No available devices",
+  "26ae99e654c28a70": "This machine",
+  "cc802becd33a602c": "Access required",
+  "c37f75d81505f4a5": [
+    "Choose what agents on this machine may do on ",
+    [
+      "machine"
+    ],
+    ". This permission stays in effect until revoked or expired."
+  ]
 }

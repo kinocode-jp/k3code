@@ -19210,20 +19210,12 @@
   "7a2d510eac9e4587": "Guest link expired",
   "a43197fc01c3931b": "The thread could not be moved.",
   "f8aff030f772cdeb": "Machine to continue on",
-  "95aa1ee493ef0d9d": "Asking linked machines…",
   "3142a6397a47397d": "Choose a machine",
   "bd89fcb9c155edd4": [
     [
       "machine"
     ],
     " (not linked yet)"
-  ],
-  "abb2b1c0ab8a69cf": [
-    "This machine is not linked to ",
-    [
-      "machine"
-    ],
-    " yet. Moving the thread links them first, with a code this device creates there. Choose what agents here may do there."
   ],
   "0f07629ec19e8b16": "No project is available on this machine.",
   "ecda9fcf706022e0": "Add project and move",
@@ -21078,13 +21070,6 @@
   "baf64071cc2e04c5": "Sending a message keeps it here instead.",
   "a7035bda0397843c": "Could not cancel the move",
   "7741c39a6118bd1b": "Keep it here",
-  "9fc74d4e879282e0": [
-    "Moving to ",
-    [
-      "machine"
-    ],
-    "…"
-  ],
   "fa8c2a354a92a66a": [
     "This thread continues on ",
     [
@@ -21105,24 +21090,7 @@
     ]
   ],
   "54aa046892677e0e": "Try again",
-  "ad21c43bec138cbf": [
-    "Could not move the thread to ",
-    [
-      "machine"
-    ]
-  ],
-  "eb1ec0903b8ed338": "This machine has no linked machines.",
-  "36b67972144524cb": "Link one in Settings",
-  "6984eaf8ef935d1e": "Move thread",
-  "66e4b3e778f6dc5b": [
-    "Move to ",
-    [
-      "machine"
-    ]
-  ],
   "5c22704c8f35eb62": "Continue on another machine",
-  "f174b5d3c91658f9": "The thread moves with its conversation and its code, including commits you have not pushed and uncommitted changes. This copy becomes read-only.",
-  "619892264737e0aa": "Asking linked machines…",
   "560be3ec0622a04c": "running",
   "f854bef94bef8739": "failed",
   "5eec9a47686ed263": "stopped",
@@ -41479,5 +41447,20 @@
   "8a7fde7c3ead39fc": "Review guide ready",
   "6d7f7e9d1c304fbf": "Review guide failed",
   "3c0251c48f1b09b1": "Open guide",
-  "f105ebba00bd4f07": "Could not start a review guide"
+  "f105ebba00bd4f07": "Could not start a review guide",
+  "eebe6c6fff524efd": "In Settings → Environments on the source computer, link the destination again with permission to start threads. The transfer will resume automatically.",
+  "8b4387930b35822b": "Restoring on the other device…",
+  "890bf2ce8b5fe5a1": "Transferring changes…",
+  "ec0205f08da53448": "Preparing work…",
+  "dba0816cdfb4642b": "Checking devices…",
+  "cc802becd33a602c": "Access required",
+  "28911f1afe40ffee": "No available devices",
+  "c37f75d81505f4a5": [
+    "Choose what agents on this machine may do on ",
+    [
+      "machine"
+    ],
+    ". This permission stays in effect until revoked or expired."
+  ],
+  "9145a516edab8a43": "Not now"
 }

@@ -1,10 +1,12 @@
 import {
+  K3_RELAY_UPLOAD_ROUTE_PREFIX,
   CommandId,
   type EnvironmentId,
   isMovedThreadId,
   linkOriginIsFenced,
   MessageId,
   ORCHESTRATION_V2_HANDOFF_BLOCKING_RUN_STATUSES,
+  type OrchestratorMcpEnvironmentLink,
   type OrchestratorMcpFailure,
   ThreadHandoffError,
   type OrchestrationV2AppThread,
@@ -18,10 +20,12 @@ import {
   type ThreadId,
   TurnItemId,
 } from "@t3tools/contracts";
+import { handoffText } from "./handoffSecrets.ts";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Deferred from "effect/Deferred";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -46,6 +50,7 @@ import * as RepositoryIdentityResolver from "../../project/RepositoryIdentityRes
 import { forkParked } from "../../serverActivation.ts";
 import * as TaskFolders from "../../workspace/TaskFolders.ts";
 import { projectFolders } from "../../workspace/WorkspaceFolders.ts";
+import { rejectedLink } from "../PeerMcpClient.ts";
 import * as PeerForwarding from "../PeerForwarding.ts";
 import * as PeerLinks from "../PeerLinks.ts";
 import * as HandoffGit from "./HandoffGit.ts";
@@ -72,6 +77,7 @@ export class ThreadHandoff extends Context.Service<
     /** Where the thread can go: linked environments that can accept the move. */
     readonly options: (
       threadId: ThreadId,
+      selected?: OrchestratorMcpEnvironmentLink,
     ) => Effect.Effect<
       { readonly options: ReadonlyArray<ThreadHandoffOption>; readonly scratch: boolean },
       ThreadHandoffError
@@ -103,8 +109,7 @@ export class ThreadHandoff extends Context.Service<
       readonly turnItemId?: TurnItemId | undefined;
     }) => Effect.Effect<OrchestrationV2ThreadHandoff, ThreadHandoffError>;
     /**
-     * Declines the request `turnItemId`, cancels a move still waiting for its turn to end, or
-     * clears a failed one, so its notice closes on every client.
+     * 依頼の辞退、復元前の取り消し、失敗通知の解除を全クライアントに反映する。
      */
     readonly cancel: (input: {
       readonly threadId: ThreadId;
@@ -124,6 +129,7 @@ export class ThreadHandoff extends Context.Service<
   }
 >()("t3/peer/handoff/ThreadHandoff") {}
 
+const UPDATE_REQUIRED = "Update K3 Code on the destination to confirm thread transfers safely.";
 const STILL_FENCED =
   "This thread arrived over a limited link. Its user here makes it a normal thread before it can move on.";
 
@@ -217,7 +223,7 @@ const make = Effect.gen(function* () {
   const links = yield* PeerLinks.PeerLinks;
   const git = yield* HandoffGit.HandoffGit;
   const taskFolders = yield* TaskFolders.TaskFolders;
-  const httpClient = yield* HttpClient.HttpClient;
+  const httpClient = links.httpClient ?? (yield* HttpClient.HttpClient);
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const random = yield* SecureRandom.SecureRandom;
@@ -232,6 +238,7 @@ const make = Effect.gen(function* () {
   }): McpInvocationContext.McpThreadInvocationScope => ({
     environmentId: hereId,
     requestNamespace: `handoff:${thread.id}`,
+    omitSender: true,
     thread: {
       threadId: thread.id,
       providerSessionId: `handoff:${thread.id}`,
@@ -259,6 +266,9 @@ const make = Effect.gen(function* () {
         ),
         threadId,
         expected,
+        expectedHandoffId:
+          clearing ??
+          (expected === "departing" || expected === "pending" ? handoff?.handoffId : undefined),
         handoff,
         ...(acceptRequestId === undefined ? {} : { acceptRequestId }),
       })
@@ -329,6 +339,14 @@ const make = Effect.gen(function* () {
       ),
     );
 
+  const checkDestinationAccess = (
+    scope: McpInvocationContext.McpThreadInvocationScope,
+    environmentId: EnvironmentId,
+  ) =>
+    forwarding
+      .call(scope, ProjectToolkit.tools.t3_project_list, environmentId, { limit: 1 })
+      .pipe(Effect.mapError(fromRemote));
+
   const inspectRemoteProject = Effect.fn("ThreadHandoff.inspectRemoteProject")(function* (
     scope: McpInvocationContext.McpThreadInvocationScope,
     environmentId: EnvironmentId,
@@ -346,6 +364,8 @@ const make = Effect.gen(function* () {
             .resolve(here.workspaceRoot)
             .pipe(Effect.orElseSucceed(() => null)))?.canonicalKey;
     if (key === undefined) {
+      // リモート未登録の作業でも、プロジェクト選択前に取り消された承認を検出する。
+      yield* checkDestinationAccess(scope, environmentId);
       return {
         projectId: null,
         projectSelectionRequired: true,
@@ -506,7 +526,8 @@ const make = Effect.gen(function* () {
 
   const conversation = (threadId: ThreadId, reports: ReadonlyArray<string>) =>
     threads
-      .getThreadRecords(threadId, ["messages"], {
+      .getThreadRecords(threadId, ["messages", "turnItems"], {
+        turnItemTypes: ["proposed_plan", "todo_list"],
         messageRoles: ["user", "assistant"],
         recentMessageLimit: 2_000,
       })
@@ -514,11 +535,29 @@ const make = Effect.gen(function* () {
         Effect.flatMap((records) =>
           DateTime.now.pipe(
             Effect.map((now) => {
-              const chunks: Array<OrchestratorMcpImportedMessage> = reports.map((text) => ({
-                role: "assistant",
-                text,
-                createdAt: DateTime.formatIso(now),
-              }));
+              const plan = records.turnItems.findLast(
+                (item) => item.type === "proposed_plan" && !item.streaming,
+              );
+              const tasks = records.turnItems.findLast((item) => item.type === "todo_list");
+              const context = [
+                ...(plan?.type === "proposed_plan"
+                  ? [handoffText(plan.markdown).slice(0, 50000)]
+                  : []),
+                ...(tasks?.type === "todo_list"
+                  ? [
+                      handoffText(
+                        tasks.steps.map((step) => "[" + step.status + "] " + step.text).join("\n"),
+                      ).slice(0, 50000),
+                    ]
+                  : []),
+              ].filter((text) => text.trim() !== "");
+              const chunks: Array<OrchestratorMcpImportedMessage> = [...context, ...reports].map(
+                (text) => ({
+                  role: "assistant",
+                  text: handoffText(text),
+                  createdAt: DateTime.formatIso(now),
+                }),
+              );
               const messages: Array<OrchestratorMcpImportedMessage> = [];
               let bytes = chunks.reduce(
                 (sum, message) => sum + Buffer.byteLength(JSON.stringify(message)) + 1,
@@ -535,7 +574,7 @@ const make = Effect.gen(function* () {
                   continue;
                 const imported = {
                   role: message.role === "user" ? ("user" as const) : ("assistant" as const),
-                  text: message.text.slice(0, 200_000),
+                  text: handoffText(message.text).slice(0, 200_000),
                   createdAt: DateTime.formatIso(message.createdAt),
                 };
                 bytes += Buffer.byteLength(JSON.stringify(imported)) + 1;
@@ -586,7 +625,10 @@ const make = Effect.gen(function* () {
       })
       .pipe(Effect.mapError(fromRemote));
     const resolved = yield* links
-      .resolve(environmentId)
+      .resolve(
+        environmentId,
+        prepared.relativeUrl.startsWith(K3_RELAY_UPLOAD_ROUTE_PREFIX + "-") ? "relay" : "direct",
+      )
       .pipe(
         Effect.mapError(
           (error) => new ThreadHandoffError({ reason: "failed", message: error.message }),
@@ -649,9 +691,30 @@ const make = Effect.gen(function* () {
       if (recovering.get(threadId) === handoff.handoffId) recovering.delete(threadId);
     };
     let uncertain = handoff.confirmingImport === true;
+    let action = handoff.recoveryAction;
     if (uncertain) recovering.set(threadId, handoff.handoffId);
     const scope = scopeFor(thread);
     const result = yield* Effect.gen(function* () {
+      // 待機中に移動先のバージョンが変わる場合も、確認できない相手には送信しない。
+      const peer = yield* links.resolve(handoff.environmentId).pipe(
+        Effect.mapError((error) => {
+          if (error.reason === "expired" || error.reason === "unknown_link") action = "reauthorize";
+          if (error.reason === "incompatible") action = "update";
+          return new ThreadHandoffError({ reason: "failed", message: error.message });
+        }),
+      );
+      if (!peer.capabilities.threadImportReceipt) {
+        action = "update";
+        return yield* new ThreadHandoffError({ reason: "refused", message: UPDATE_REQUIRED });
+      }
+      if (peer.link.access === "read-only") {
+        action = "reauthorize";
+        return yield* new ThreadHandoffError({
+          reason: "refused",
+          message: "This link is read-only, so nothing can be moved over it.",
+        });
+      }
+      action = undefined;
       const projectId =
         handoff.sentScratch !== undefined
           ? undefined
@@ -759,6 +822,14 @@ const make = Effect.gen(function* () {
                 ),
                 Effect.catch(orSentBundle),
               );
+      if (packed && !handoff.confirmingImport) {
+        yield* setHandoff(
+          threadId,
+          "departing",
+          { ...handoff, transferring: true },
+          "transferring",
+        );
+      }
       const uploaded =
         packed === undefined
           ? undefined
@@ -786,19 +857,56 @@ const make = Effect.gen(function* () {
         : extras.some((extra) => extra.commit !== null && extra.lfs)
           ? ` Some moved subagent branches contain Git LFS pointers. ${LFS_DOWNLOAD_GUIDANCE}`
           : "";
+      const safeReference = ({ url }: { url: string }) => {
+        const parsed = URL.parse(url);
+        return (
+          parsed?.protocol === "https:" &&
+          !parsed.search &&
+          !parsed.hash &&
+          !parsed.username &&
+          !parsed.password &&
+          handoffText(url) === url
+        );
+      };
+      const issues =
+        projectId === undefined
+          ? undefined
+          : thread.issues
+              ?.filter(safeReference)
+              .slice(0, 100)
+              .map((issue) => ({ ...issue, title: handoffText(issue.title), projectId }));
+      const pullRequests = thread.pullRequests
+        ?.filter((pr) => pr.source !== "stack-dismissed" && safeReference(pr))
+        .slice(0, 100)
+        .map(({ url, host, number, repository, linkedAt }) => ({
+          url,
+          host,
+          number,
+          repository,
+          linkedAt,
+        }));
       const importArgs = {
         source: {
           environmentId: hereId,
           threadId,
           handoffId: handoff.handoffId,
+          ...(handoff.confirmingImport ? { confirming: true } : {}),
+          ...(issues?.length ? { issues } : {}),
+          ...(pullRequests?.length ? { pullRequests } : {}),
         },
         ...(scratch === undefined ? { projectId } : { scratch }),
-        title: thread.title,
+        title: handoffText(thread.title),
         modelSelection: thread.modelSelection,
-        runtimeMode: yield* modeWithinLink(handoff.environmentId, thread.runtimeMode),
+        // 再確認は転送元のモード上限と、受信側の最新の権限・ポリシーを継承する。
+        ...(handoff.confirmingImport
+          ? {}
+          : {
+              runtimeMode: yield* modeWithinLink(handoff.environmentId, thread.runtimeMode),
+            }),
         interactionMode: thread.interactionMode,
         messages: yield* conversation(threadId, subagentReports(subagents, extras)),
-        continuationPrompt: continuation.slice(0, 120_000 - lfsNotice.length) + lfsNotice,
+        continuationPrompt:
+          handoffText(continuation).slice(0, 120_000 - lfsNotice.length) + lfsNotice,
         ...(subagentBranches.length === 0 ? {} : { subagentBranches }),
         ...(bundle === undefined ? {} : { bundle }),
       };
@@ -834,15 +942,28 @@ const make = Effect.gen(function* () {
       const reply = yield* Effect.result(importThere);
       if (reply._tag === "Success") return reply.success;
       if (reply.failure.code !== "orchestration_error") {
-        // A retried import returns the thread an earlier one created, so a refusal means none landed.
-        uncertain = false;
+        // 再照会で認証や入力検証が失敗しても、前回の復元の成否は分からない。
+        uncertain =
+          handoff.confirmingImport === true && reply.failure.code !== "handoff_not_imported";
         return yield* fromRemote(reply.failure);
       }
       uncertain = true;
       return yield* importThere.pipe(Effect.mapError(() => fromRemote(reply.failure)));
     }).pipe(Effect.scoped, Effect.result);
     if (result._tag === "Failure") {
-      if (uncertain) return yield* result.failure;
+      if (uncertain) {
+        if (result.failure.cause === rejectedLink) action = "reauthorize";
+        if (handoff.confirmingImport && handoff.recoveryAction !== action) {
+          const { recoveryAction: _previous, ...rest } = handoff;
+          yield* setHandoff(
+            threadId,
+            "departing",
+            action ? { ...rest, recoveryAction: action } : rest,
+            "recovery-" + (yield* random.uuidV4()),
+          );
+        }
+        return yield* result.failure;
+      }
       yield* failMove(threadId, "departing", {
         state: "failed",
         handoffId: handoff.handoffId,
@@ -866,7 +987,7 @@ const make = Effect.gen(function* () {
   });
 
   // A turn ending mid-move, or the startup sweep, would otherwise pack and send a second time.
-  const departing = new Set<string>();
+  const departing = new Map<string, Deferred.Deferred<void>>();
   const depart = Effect.fn("ThreadHandoff.departCurrent")(function* (threadId: ThreadId) {
     const { thread } = yield* threads.getThreadRecords(threadId, []).pipe(
       Effect.mapError(
@@ -885,8 +1006,18 @@ const make = Effect.gen(function* () {
     }
     const { handoffId } = handoff;
     if (departing.has(handoffId)) return undefined;
-    departing.add(handoffId);
+    const stop = Deferred.makeUnsafe<void>();
+    departing.set(handoffId, stop);
     return yield* departOnce(thread, handoff).pipe(
+      Effect.raceFirst(
+        Deferred.await(stop).pipe(
+          Effect.andThen(
+            Effect.fail(
+              new ThreadHandoffError({ reason: "refused", message: "This move was cancelled." }),
+            ),
+          ),
+        ),
+      ),
       Effect.ensuring(Effect.sync(() => departing.delete(handoffId))),
     );
   });
@@ -901,7 +1032,7 @@ const make = Effect.gen(function* () {
     );
 
   const options: ThreadHandoff["Service"]["options"] = Effect.fn("ThreadHandoff.options")(
-    function* (threadId) {
+    function* (threadId, selected) {
       const records = yield* threads.getThreadRecords(threadId, []).pipe(
         Effect.mapError(
           (cause) =>
@@ -912,11 +1043,14 @@ const make = Effect.gen(function* () {
             }),
         ),
       );
-      const listed = yield* links.list.pipe(
-        Effect.mapError(
-          (cause) => new ThreadHandoffError({ reason: "failed", message: cause.message, cause }),
-        ),
-      );
+      const listed = selected
+        ? [selected]
+        : yield* links.list.pipe(
+            Effect.mapError(
+              (cause) =>
+                new ThreadHandoffError({ reason: "failed", message: cause.message, cause }),
+            ),
+          );
       const cwd =
         records.thread.worktreePath ??
         (yield* projects.getById(records.thread.projectId).pipe(
@@ -937,6 +1071,7 @@ const make = Effect.gen(function* () {
             if (link.status !== "reachable" || link.access === "read-only") {
               return {
                 ...destination,
+                ...(link.status === "expired" ? { reauthorize: true } : {}),
                 projectId: null,
                 reason:
                   link.status === "expired"
@@ -946,8 +1081,14 @@ const make = Effect.gen(function* () {
                       : "This link is read-only, so nothing can be moved over it.",
               };
             }
-            if (scratch) return { ...destination, projectId: null, reason: null };
-            if (notGit) {
+            if (link.handoffUpdateRequired)
+              return {
+                ...destination,
+                projectId: null,
+                reason: UPDATE_REQUIRED,
+                handoffUpdateRequired: true,
+              };
+            if (notGit && !scratch) {
               return {
                 ...destination,
                 projectId: null,
@@ -955,14 +1096,25 @@ const make = Effect.gen(function* () {
                   "This thread's folder is not a Git repository with a commit, so it cannot move.",
               };
             }
-            return yield* inspectRemoteProject(
-              scopeFor(records.thread),
-              link.environmentId,
-              records.thread.projectId,
-            ).pipe(
+            const scope = scopeFor(records.thread);
+            return yield* Effect.gen(function* () {
+              if (!scratch)
+                return yield* inspectRemoteProject(
+                  scope,
+                  link.environmentId,
+                  records.thread.projectId,
+                );
+              yield* checkDestinationAccess(scope, link.environmentId);
+              return { projectId: null, reason: null };
+            }).pipe(
               Effect.map((match) => ({ ...destination, ...match })),
               Effect.catch((error) =>
-                Effect.succeed({ ...destination, projectId: null, reason: error.message }),
+                Effect.succeed({
+                  ...destination,
+                  ...(error.cause === rejectedLink ? { reauthorize: true } : {}),
+                  projectId: null,
+                  reason: error.message,
+                }),
               ),
             );
           }),
@@ -1102,7 +1254,10 @@ const make = Effect.gen(function* () {
           runId: run.id,
           nodeId: run.rootNodeId,
           ...suggestion,
-          continuationPrompt: input.continuationPrompt,
+          continuationPrompt:
+            input.continuationPrompt === undefined
+              ? undefined
+              : handoffText(input.continuationPrompt),
         },
         "pending",
       );
@@ -1152,6 +1307,17 @@ const make = Effect.gen(function* () {
           message: "That environment is not linked.",
         });
       }
+      if (link.access === "read-only" || link.status === "expired") {
+        return yield* new ThreadHandoffError({
+          reason: "refused",
+          message:
+            link.access === "read-only"
+              ? "This link is read-only, so nothing can be moved over it."
+              : "The link expired.",
+        });
+      }
+      if (link.handoffUpdateRequired)
+        return yield* new ThreadHandoffError({ reason: "refused", message: UPDATE_REQUIRED });
       // The project the agent named holds only for the machine it suggested.
       const projectHint =
         input.projectId ??
@@ -1240,7 +1406,13 @@ const make = Effect.gen(function* () {
         .pipe(Effect.mapError(notFound));
       const handoff = thread.handoff;
       if (
-        (handoff?.state !== "pending" && handoff?.state !== "failed") ||
+        (handoff?.state !== "pending" &&
+          handoff?.state !== "failed" &&
+          !(
+            handoff?.state === "departing" &&
+            !handoff.confirmingImport &&
+            input.handoffId === handoff.handoffId
+          )) ||
         (input.handoffId !== undefined && handoff.handoffId !== input.handoffId)
       ) {
         return yield* new ThreadHandoffError({
@@ -1254,6 +1426,12 @@ const make = Effect.gen(function* () {
         null,
         handoff.state === "failed" ? "dismiss" : "cancel",
         handoff.handoffId,
+      ).pipe(
+        Effect.tap(() => {
+          const stop = departing.get(handoff.handoffId);
+          return stop ? Deferred.succeed(stop, undefined) : Effect.void;
+        }),
+        Effect.uninterruptible,
       );
     },
   );

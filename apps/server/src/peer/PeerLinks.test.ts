@@ -501,6 +501,7 @@ it.effect("tells the agent to link again once the peer revokes the link or it ex
       const revoked = yield* probe(a).pipe(Effect.flip);
       expect(revoked.code).toBe("capability_denied");
       expect(revoked.message).toContain("revoked there");
+      expect(revoked).toBe(PeerMcpClient.rejectedLink);
 
       yield* a.links.link({
         url: b.url,
@@ -605,6 +606,16 @@ it.effect(
         const b = yield* serveB(box);
         const a = yield* makeA(laptop);
         const pairing = yield* b.auth.issuePairingCredential();
+        const loggedOut = yield* a.links
+          .link({
+            url: b.url,
+            alternateUrls: ["https://" + "a".repeat(32) + ".k3-peer.invalid"],
+            pairingCode: pairing.credential,
+            access: "auto",
+            expectedEnvironmentId: box.environmentId,
+          })
+          .pipe(Effect.flip);
+        expect(loggedOut.reason).toBe("unreachable");
         const linked = yield* a.links.link({
           url: impostor.url,
           alternateUrls: [b.url],

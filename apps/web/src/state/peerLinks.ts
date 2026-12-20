@@ -1,3 +1,4 @@
+import type { ConnectPeer } from "@t3tools/contracts";
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import {
   linkableMachines,
@@ -88,7 +89,11 @@ export function usePeerLinkHosts() {
  * links only while `enabled`, since listing them asks every linked machine
  * whether it answers.
  */
-export function useLinkableMachines(environmentId: EnvironmentId, enabled: boolean) {
+export function useLinkableMachines(
+  environmentId: EnvironmentId,
+  enabled: boolean,
+  peers: ReadonlyArray<ConnectPeer> = [],
+) {
   const { environments } = useEnvironments();
   const discovery = useAtomValue(relayEnvironmentDiscovery.stateValueAtom);
   const refreshDiscovery = useAtomCommand(relayEnvironmentDiscovery.refresh, {
@@ -110,6 +115,7 @@ export function useLinkableMachines(environmentId: EnvironmentId, enabled: boole
     threadEnvironmentId: environmentId,
     links: links.data?.links ?? [],
     connect: discovery.environments,
+    peers,
   });
 }
 

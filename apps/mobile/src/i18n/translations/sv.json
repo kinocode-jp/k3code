@@ -25705,9 +25705,6 @@
   "c0a91279ab9b7a3e": "Skicka den till en person. Länken kan användas en gång och går ut om 24 timmar.",
   "356ec2ce33231586": "Gästen ser tråden på samma sätt som du, inklusive kommandoutdata och agentens resonemang. Varje meddelande som gästen skickar väntar på att du hanterar det.",
   "11bb30071c8d00e4": "Länken kan användas en gång och går ut om 24 timmar.",
-  "f174b5d3c91658f9": "Tråden flyttas med sin konversation och sin kod, inklusive commits som du inte har pushat och ändringar som inte är committade. Den här kopian blir skrivskyddad.",
-  "a87c05459518cd4a": "Ett meddelande väntar fortfarande på att skickas från den här enheten. Skicka eller ta bort det först.",
-  "7fa8a4d836b4d075": "Den här datorn har inga länkade datorer. Länka en i Inställningar på datorn eller webben.",
   "195408eb265c7db4": "Stäng filer",
   "5d3d77350b09e739": "Terminal font size",
   "6c651633eed22548": [
@@ -26712,5 +26709,20 @@
       "mode"
     ]
   ],
-  "8d545d54c0a9e950": "Dölj kommandon, redigeringar och sökningar som agenter kör. Dölj lyckade behåller misslyckanden. Zen visar bara slutliga svar. Godkännanden, frågor och fel visas alltid."
+  "8d545d54c0a9e950": "Dölj kommandon, redigeringar och sökningar som agenter kör. Dölj lyckade behåller misslyckanden. Zen visar bara slutliga svar. Godkännanden, frågor och fel visas alltid.",
+  "eebe6c6fff524efd": "Öppna Inställningar → Miljöer på källdatorn och länka måldatorn igen med behörighet att starta trådar. Överföringen återupptas automatiskt.",
+  "8b4387930b35822b": "Restoring on the other device…",
+  "890bf2ce8b5fe5a1": "Transferring changes…",
+  "ec0205f08da53448": "Preparing work…",
+  "dba0816cdfb4642b": "Checking devices…",
+  "28911f1afe40ffee": "No available devices",
+  "26ae99e654c28a70": "This machine",
+  "cc802becd33a602c": "Access required",
+  "c37f75d81505f4a5": [
+    "Choose what agents on this machine may do on ",
+    [
+      "machine"
+    ],
+    ". This permission stays in effect until revoked or expired."
+  ]
 }

@@ -203,24 +203,12 @@ export function createThreadHandoffEnvironmentAtoms<R, E>(
     options: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:thread-handoff:options",
       tag: WS_METHODS.threadHandoffOptions,
-      // Each read asks every linked environment for a matching project.
-      staleTimeMs: 15_000,
+      staleTimeMs: 0,
     }),
     start: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:thread-handoff:start",
       tag: WS_METHODS.threadHandoffStart,
       concurrency: sameThread,
-      // The user who moved the thread makes it theirs where it landed, when this client has
-      // its own connection there. Otherwise the thread offers that itself once they open it.
-      onSuccess: (_target, registry, moved) =>
-        moved.state === "departed"
-          ? adopt
-              .run(registry, {
-                environmentId: moved.environmentId,
-                input: { threadId: moved.threadId },
-              })
-              .pipe(Effect.ignore)
-          : Effect.void,
     }),
     cancel: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:thread-handoff:cancel",

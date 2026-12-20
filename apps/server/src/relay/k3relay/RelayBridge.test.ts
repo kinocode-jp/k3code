@@ -14,9 +14,11 @@ import { makeMuxClient, makeMuxFetch, makeMuxHost } from "@t3tools/shared/mux";
 
 import { classifyRequestTransport, relayDeviceIdOf } from "../../auth/transportSecurity.ts";
 import {
+  allowsPeerRequest,
   captureRelayRouter,
   isGuestRelayPath,
   makeGuestRelayMuxHandler,
+  makePeerMuxHandler,
   makeRelayMuxHandler,
   refusedRelayFeature,
 } from "./RelayBridge.ts";
@@ -25,6 +27,21 @@ import {
  * The bridge on its own: a router with a few routes, a mux over an in-memory socket, and the
  * device's `fetch`. What the routes see is what the server's real routes would see.
  */
+
+it("暗号化された端末間経路に通常の端末操作や署名付きURLを通さない", () => {
+  expect(allowsPeerRequest("POST", "/mcp")).toBe(true);
+  expect(allowsPeerRequest("POST", "/api/attachments/upload/relay-abc")).toBe(true);
+  for (const path of [
+    "/api/relay/bootstrap",
+    "/api/auth/bootstrap",
+    "/api/attachments/upload/body.signature",
+    "/api/attachments/upload/relay-a/../x",
+    "/mcp/../api/auth",
+    "/ws",
+  ]) {
+    expect(allowsPeerRequest("POST", path)).toBe(false);
+  }
+});
 
 /** Two sockets back to back in memory: the E2E channel without the relay or the crypto. */
 const socketPair = Effect.gen(function* () {
@@ -157,6 +174,22 @@ const chunkedBody = (chunks: number, chunkBytes: number) => {
 };
 
 describe("RelayBridge", () => {
+  it.effect("端末の所属を確認できないときは再試行を許し、許可されない経路は常に拒否する", () =>
+    Effect.gen(function* () {
+      const relay = yield* captureRelayRouter(yield* HttpRouter.HttpRouter);
+      const pair = yield* socketPair;
+      yield* makeMuxHost({
+        socket: pair.b,
+        handler: makePeerMuxHandler(relay, DEVICE, Effect.succeed(null)),
+      });
+      const client = yield* makeMuxClient({ socket: pair.a });
+      const fetch = makeMuxFetch(client, { baseUrl: "https://k3host.invalid" });
+      expect((yield* Effect.promise(() => fetch("/mcp", { method: "POST" }))).status).toBe(503);
+      expect(
+        (yield* Effect.promise(() => fetch("/api/relay/bootstrap", { method: "POST" }))).status,
+      ).toBe(403);
+    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(layerRouter, NodeServices.layer))),
+  );
   it.effect("streams a large body to the route in pieces, not as one buffer", () =>
     Effect.gen(function* () {
       const fetch = yield* openBridge();

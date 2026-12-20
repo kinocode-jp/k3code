@@ -102,7 +102,12 @@ export function useConnectLinkedEnvironment(target: LinkedThreadTarget) {
         : { phase: "idle" },
     );
     if (outcome.type === "manual") {
-      setPrefill({ environmentId: target.environmentId, label: outcome.label, host: outcome.host });
+      setPrefill({
+        environmentId: target.environmentId,
+        label: outcome.label,
+        ...(outcome.connectOnly ? { connectOnly: true } : {}),
+        host: outcome.host,
+      });
     }
     return outcome;
   };

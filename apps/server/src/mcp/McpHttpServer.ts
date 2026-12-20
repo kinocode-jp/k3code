@@ -140,7 +140,7 @@ import { ReviewToolkit } from "./toolkits/review/tools.ts";
 import * as ReviewHandlers from "./toolkits/review/handlers.ts";
 import { MCP_HTTP_PATH } from "../httpCors.ts";
 import { requestUrl } from "../requestUrl.ts";
-import { relayMcpIngressBaseUrl } from "../auth/transportSecurity.ts";
+import { relayDeviceIdOf, relayMcpIngressBaseUrl } from "../auth/transportSecurity.ts";
 import { K3_PROD_ICON_PNG_DATA_URL, K3_PROD_ICON_SVG_DATA_URL } from "./k3ProdIcon.ts";
 import { routineSpan } from "@t3tools/shared/observability";
 
@@ -192,7 +192,7 @@ export class McpClientAuthenticator extends Context.Service<
   {
     readonly authenticate: (
       request: HttpServerRequest.HttpServerRequest,
-    ) => Effect.Effect<McpInvocationContext.McpInvocationScope | undefined>;
+    ) => Effect.Effect<McpInvocationContext.McpInvocationScope | "unavailable" | undefined>;
   }
 >()("t3/mcp/McpHttpServer/McpClientAuthenticator") {}
 
@@ -473,6 +473,7 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
       (Option.isSome(clients) && token.length > 0
         ? yield* clients.value.authenticate(request)
         : undefined);
+    if (invocation === "unavailable") return HttpServerResponse.empty({ status: 503 });
     if (!invocation) {
       yield* Effect.logWarning("rejected MCP request with an unusable credential", {
         reason:
@@ -511,6 +512,7 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
         limited.client?.linked === true
           ? request.headers[McpInvocationContext.QUESTION_CURSOR_HEADER]
           : undefined,
+      relayDeviceId: relayDeviceIdOf(request),
       linkedEnvironments: linksDisabled === undefined,
       agentFeedback,
       workflows,

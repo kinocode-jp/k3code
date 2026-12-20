@@ -3,7 +3,14 @@ import * as Schema from "effect/Schema";
 import * as HttpServerRespondable from "effect/http/HttpServerRespondable";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 
-import { NonNegativeInt, PositiveInt, ProjectId, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import {
+  EnvironmentId,
+  IsoDateTime,
+  NonNegativeInt,
+  PositiveInt,
+  ProjectId,
+  TrimmedNonEmptyString,
+} from "./baseSchemas.ts";
 
 /**
  * The host side of the K3 relay (spec v3.5): its connection, pairing, and the device ledger.
@@ -11,6 +18,20 @@ import { NonNegativeInt, PositiveInt, ProjectId, TrimmedNonEmptyString } from ".
  */
 
 export const DEFAULT_K3_RELAY_URL = "wss://relay.k3.kinocode.jp";
+
+export const ConnectPeer = Schema.Struct({
+  hostId: Schema.String,
+  environmentId: Schema.NullOr(EnvironmentId),
+  label: Schema.String,
+  os: Schema.NullOr(Schema.String),
+  online: Schema.Boolean,
+  lastSeenAt: Schema.NullOr(IsoDateTime),
+  status: Schema.Literals(["approval-required", "offline", "unavailable"]),
+});
+export type ConnectPeer = typeof ConnectPeer.Type;
+
+export const k3PeerOrigin = (hostId: string, signedInAt?: number) =>
+  "https://" + hostId + (signedInAt === undefined ? "" : "." + signedInAt) + ".k3-peer.invalid";
 
 /**
  * The origin devices sign DPoP proofs against for requests through the relay mux. The host's real

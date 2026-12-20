@@ -19181,20 +19181,12 @@
   "7a2d510eac9e4587": "Gastlink abgelaufen",
   "a43197fc01c3931b": "Der Thread konnte nicht verschoben werden.",
   "f8aff030f772cdeb": "Rechner, auf dem fortgesetzt wird",
-  "95aa1ee493ef0d9d": "Verknüpfte Rechner werden abgefragt…",
   "3142a6397a47397d": "Rechner auswählen",
   "bd89fcb9c155edd4": [
     [
       "machine"
     ],
     " (noch nicht verknüpft)"
-  ],
-  "abb2b1c0ab8a69cf": [
-    "Dieser Rechner ist noch nicht mit ",
-    [
-      "machine"
-    ],
-    " verknüpft. Beim Verschieben werden beide zuerst verknüpft, mit einem Code, den dieses Gerät dort erstellt. Wähle, was Agenten von hier dort tun dürfen."
   ],
   "0f07629ec19e8b16": "Auf diesem Rechner ist kein Projekt verfügbar.",
   "ecda9fcf706022e0": "Projekt hinzufügen und verschieben",
@@ -21077,13 +21069,6 @@
   "baf64071cc2e04c5": "Wenn du eine Nachricht sendest, bleibt er stattdessen hier.",
   "a7035bda0397843c": "Das Verschieben konnte nicht abgebrochen werden",
   "7741c39a6118bd1b": "Hier behalten",
-  "9fc74d4e879282e0": [
-    "Wird nach ",
-    [
-      "machine"
-    ],
-    " verschoben…"
-  ],
   "fa8c2a354a92a66a": [
     "Dieser Thread wird auf ",
     [
@@ -21107,26 +21092,7 @@
     " fehlgeschlagen"
   ],
   "54aa046892677e0e": "Erneut versuchen",
-  "ad21c43bec138cbf": [
-    "Der Thread konnte nicht nach ",
-    [
-      "machine"
-    ],
-    " verschoben werden"
-  ],
-  "eb1ec0903b8ed338": "Dieser Rechner hat keine verknüpften Rechner.",
-  "36b67972144524cb": "Verknüpfe einen in den Einstellungen",
-  "6984eaf8ef935d1e": "Thread verschieben",
-  "66e4b3e778f6dc5b": [
-    "Nach ",
-    [
-      "machine"
-    ],
-    " verschieben"
-  ],
   "5c22704c8f35eb62": "Auf einem anderen Rechner fortsetzen",
-  "f174b5d3c91658f9": "Der Thread zieht mit seiner Unterhaltung und seinem Code um, einschließlich nicht gepushter Commits und nicht committeter Änderungen. Diese Kopie wird schreibgeschützt.",
-  "619892264737e0aa": "Verknüpfte Rechner werden gefragt…",
   "560be3ec0622a04c": "läuft",
   "f854bef94bef8739": "fehlgeschlagen",
   "5eec9a47686ed263": "gestoppt",
@@ -41447,5 +41413,20 @@
   "8a7fde7c3ead39fc": "Review-Leitfaden bereit",
   "6d7f7e9d1c304fbf": "Review-Leitfaden fehlgeschlagen",
   "3c0251c48f1b09b1": "Leitfaden öffnen",
-  "f105ebba00bd4f07": "Review-Leitfaden konnte nicht gestartet werden"
+  "f105ebba00bd4f07": "Review-Leitfaden konnte nicht gestartet werden",
+  "eebe6c6fff524efd": "Verknüpfe den Zielcomputer auf dem Quellcomputer unter „Einstellungen → Umgebungen“ erneut und erlaube das Starten von Threads. Die Übertragung wird automatisch fortgesetzt.",
+  "8b4387930b35822b": "Restoring on the other device…",
+  "890bf2ce8b5fe5a1": "Transferring changes…",
+  "ec0205f08da53448": "Preparing work…",
+  "dba0816cdfb4642b": "Checking devices…",
+  "cc802becd33a602c": "Access required",
+  "28911f1afe40ffee": "No available devices",
+  "c37f75d81505f4a5": [
+    "Choose what agents on this machine may do on ",
+    [
+      "machine"
+    ],
+    ". This permission stays in effect until revoked or expired."
+  ],
+  "9145a516edab8a43": "Not now"
 }

@@ -7,6 +7,7 @@ import * as PathFilter from "effect/PathFilter";
 import * as Tar from "tar";
 
 import { MAX_HANDOFF_BUNDLE_BYTES } from "./HandoffGit.ts";
+import { secretScanner } from "./handoffSecrets.ts";
 
 const MAX_ENTRIES = 10_000;
 const tooLarge = new ThreadHandoffError({
@@ -114,6 +115,35 @@ export const pack = Effect.fn("HandoffScratch.pack")(
     if (refused) return yield* unsupported;
     const bundleBytes = Number((yield* fs.stat(bundlePath)).size);
     if (bundleBytes > MAX_HANDOFF_BUNDLE_BYTES) return yield* tooLarge;
+    // Inspect the packed bytes, since the working files can change during packing.
+    const names = secretScanner("files");
+    let sensitive = false;
+    yield* Effect.tryPromise({
+      try: () =>
+        Tar.list({
+          file: bundlePath,
+          strict: true,
+          onReadEntry(entry) {
+            names.accept(Buffer.from(entry.path + "\0"));
+            const content = secretScanner("content");
+            entry.on("data", (chunk: Buffer) => {
+              content.accept(chunk);
+              if (content.blocked()) sensitive = true;
+            });
+          },
+        }),
+      catch: (cause) =>
+        new ThreadHandoffError({
+          reason: "failed",
+          message: "Could not inspect the No project folder.",
+          cause,
+        }),
+    });
+    if (names.blocked() || sensitive)
+      return yield* new ThreadHandoffError({
+        reason: "refused",
+        message: "Check the No project folder for credentials or private keys before moving it.",
+      });
     return { bundlePath, bundleBytes };
   },
   Effect.catchTags({

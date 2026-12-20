@@ -64,14 +64,11 @@ const runWithPeerLinks = Effect.fn("environment.runWithPeerLinks")(function* <A,
         Layer.provide(
           ServerSettings.layer.pipe(
             Layer.provide(
-              Layer.mergeAll(
-                ServerSecretStore.layer,
-                SqlitePersistence.layerCliConfig,
-                ManagedPolicy.layer,
-              ),
+              Layer.mergeAll(ServerSecretStore.layer, SqlitePersistence.layerCliConfig),
             ),
           ),
         ),
+        Layer.provide(ManagedPolicy.layer),
         Layer.provide(ServerConfig.layer(config)),
         Layer.provide(
           Layer.succeed(References.MinimumLogLevel, options?.quietLogs ? "Error" : config.logLevel),

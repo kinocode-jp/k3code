@@ -138,7 +138,7 @@ export function ThreadHandoffCard({ thread }: { readonly thread: EnvironmentThre
     setCancelling(true);
     const result = await cancel({
       environmentId: thread.environmentId,
-      input: { threadId: thread.id },
+      input: { threadId: thread.id, handoffId: handoff.handoffId },
     });
     setCancelling(false);
     if (result._tag !== "Failure" || isAtomCommandInterrupted(result)) return;
@@ -167,7 +167,17 @@ export function ThreadHandoffCard({ thread }: { readonly thread: EnvironmentThre
     handoff.state === "pending"
       ? gt`Moving to ${{ machine }} when this turn ends`
       : handoff.state === "departing"
-        ? gt`Moving to ${{ machine }}…`
+        ? handoff.confirmingImport
+          ? handoff.recoveryAction === "update"
+            ? gt`Update K3 Code on ${{ environment: machine }}`
+            : handoff.recoveryAction === "reauthorize"
+              ? machine +
+                " · " +
+                gt`In Settings → Environments on the source computer, link the destination again with permission to start threads. The transfer will resume automatically.`
+              : gt`Restoring on the other device…`
+          : handoff.transferring
+            ? gt`Transferring changes…`
+            : gt`Preparing work…`
         : handoff.state === "departed"
           ? connection.state.phase === "connecting"
             ? gt`Connecting to ${{ machine }}…`
@@ -193,7 +203,8 @@ export function ThreadHandoffCard({ thread }: { readonly thread: EnvironmentThre
         {title}
       </Text>
       {detail === null ? null : <Text className="text-sm text-foreground-secondary">{detail}</Text>}
-      {handoff.state === "pending" ? (
+      {handoff.state === "pending" ||
+      (handoff.state === "departing" && !handoff.confirmingImport) ? (
         <Button
           label={gt`Keep it here`}
           size="compact"

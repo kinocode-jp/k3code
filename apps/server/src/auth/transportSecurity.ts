@@ -22,7 +22,10 @@ export type RequestTransportKind = "loopback" | "tailscale" | "tunnel" | "lan-or
  * `modify` and the decompression wrapper keep, so the mark follows a request through the router
  * and middleware. Nothing a peer sends (headers, address, URL) can add to it.
  */
-const relayRequestSources = new WeakMap<object, { readonly deviceId: string | undefined }>();
+const relayRequestSources = new WeakMap<
+  object,
+  { readonly deviceId: string | undefined; readonly peerMembership?: string | undefined }
+>();
 const relayMcpIngressSources = new WeakMap<object, string>();
 
 type RelayMarkable = { readonly source?: object | undefined };
@@ -60,15 +63,21 @@ export const relayMcpIngressBaseUrl = (request: RelayMarkable): string | undefin
  */
 export const markRelayRequest = <R extends RelayMarkable>(
   request: R,
-  device?: { readonly deviceId: string },
+  device?: { readonly deviceId: string; readonly peerMembership?: string | undefined },
 ): R => {
   const source = request.source;
   if (typeof source !== "object" || source === null) {
     throw new TypeError("A relay request needs an object source to carry the relay mark.");
   }
-  relayRequestSources.set(source, { deviceId: device?.deviceId });
+  relayRequestSources.set(source, {
+    deviceId: device?.deviceId,
+    peerMembership: device?.peerMembership,
+  });
   return request;
 };
+
+export const relayPeerMembershipOf = (request: RelayMarkable) =>
+  request.source ? relayRequestSources.get(request.source)?.peerMembership : undefined;
 
 /** Whether the `RelayConnector` marked this request. */
 export const isRelayRequest = (request: RelayMarkable): boolean => {

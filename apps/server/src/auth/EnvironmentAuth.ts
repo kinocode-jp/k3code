@@ -34,6 +34,15 @@ import * as Digest from "effect/crypto/Digest";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
+import { relayStateDirectory } from "../relay/k3relay/RelayDeviceLedger.ts";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as ServerE2eeIdentity from "./ServerE2eeIdentity.ts";
+import * as ServerSettings from "../serverSettings.ts";
+import { relayEndpoints } from "../relay/k3relay/hostRegistration.ts";
+import { decodeRelayAccountFile, signedPeerHosts } from "../relay/k3relay/hostEnrollment.ts";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
@@ -59,7 +68,11 @@ import {
   PEER_LINK_PAIRING_SUBJECT_PREFIX,
 } from "../persistence/AuthPairingLinks.ts";
 import { requestUrl } from "../requestUrl.ts";
-import { isRelayRequest, RELAY_CLIENT_ADDRESS } from "./transportSecurity.ts";
+import {
+  isRelayRequest,
+  relayPeerMembershipOf,
+  RELAY_CLIENT_ADDRESS,
+} from "./transportSecurity.ts";
 
 const DEFAULT_SESSION_SUBJECT = "cli-issued-session";
 export const INTERNAL_ADMINISTRATIVE_BOOTSTRAP_SUBJECT = "administrative-bootstrap";
@@ -709,6 +722,7 @@ export class EnvironmentAuth extends Context.Service<
       readonly label: string;
       readonly access: AuthMcpClientAccess;
       readonly peerLink: boolean;
+      readonly peerMembership?: string | undefined;
       readonly client: AuthClientMetadata;
       /**
        * `otherSessionRevocationCount` read before the sign-in was approved. The session is
@@ -907,6 +921,42 @@ export const make = Effect.gen(function* () {
   const config = yield* ServerConfig.ServerConfig;
   const managedPolicy = yield* ManagedPolicy.ManagedPolicy;
   const devAuth = resolveReusableDevAuth(config);
+  const files = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const identity = yield* ServerE2eeIdentity.make;
+  const random = yield* SecureRandom.SecureRandom;
+  const settings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
+  const localSession = files
+    .readFileString(path.join(relayStateDirectory(config.stateDir, path), "account.json"))
+    .pipe(
+      Effect.mapError((cause) =>
+        cause.reason._tag === "NotFound"
+          ? new ServerAuthInvalidCredentialError({
+              cause,
+              diagnostic: "K3 Connect account unavailable.",
+            })
+          : new ServerAuthSessionCredentialValidationError({ cause }),
+      ),
+      Effect.flatMap((text) =>
+        Effect.fromOption(decodeRelayAccountFile(text)).pipe(
+          Effect.mapError((cause) => new ServerAuthSessionCredentialValidationError({ cause })),
+        ),
+      ),
+      Effect.tap(
+        Effect.fnUntraced(function* (account) {
+          const unavailable = new ServerAuthInvalidCredentialError({
+            diagnostic: "K3 Connect is disabled or its relay has changed.",
+          });
+          if (Option.isNone(settings) || !ManagedLimits.allowsRelay(managedPolicy))
+            return yield* unavailable;
+          const { relay } = yield* settings.value.getSettings.pipe(
+            Effect.mapError((cause) => new ServerAuthSessionCredentialValidationError({ cause })),
+          );
+          if (!relay.enabled || relayEndpoints(relay.url)?.http !== account.relayUrl)
+            return yield* unavailable;
+        }),
+      ),
+    );
 
   const authenticateToken = (
     token: string,
@@ -1851,6 +1901,32 @@ export const make = Effect.gen(function* () {
               diagnostic: "Only MCP client sessions are accepted here.",
             });
           }
+          if (session.peerAccountSession) {
+            const { peerMembership, signedInAt } = session.peerAccountSession;
+            const account = yield* localSession;
+            const via = relayPeerMembershipOf(request);
+            // 直通ではリレーの切断通知が効かない。更新を許す前に双方の所属を照合する。
+            const accepted =
+              account.signedInAt === signedInAt &&
+              (via !== undefined
+                ? via === peerMembership
+                : yield* identity.getKeypair.pipe(
+                    Effect.flatMap((keys) => signedPeerHosts(account, keys)),
+                    Effect.provideService(SecureRandom.SecureRandom, random),
+                    Effect.provide(FetchHttpClient.layer),
+                    Effect.timeout("5 seconds"),
+                    Effect.map(
+                      (hosts) => hosts?.some((host) => host.membership === peerMembership) === true,
+                    ),
+                    Effect.mapError(
+                      (cause) => new ServerAuthSessionCredentialValidationError({ cause }),
+                    ),
+                  ));
+            if (!accepted)
+              return yield* new ServerAuthInvalidCredentialError({
+                diagnostic: "K3 Connect approval expired.",
+              });
+          }
           const client = {
             sessionId: session.sessionId,
             label: session.client.label ?? "MCP client",
@@ -1889,24 +1965,30 @@ export const make = Effect.gen(function* () {
   });
 
   const issueMcpClientSession: EnvironmentAuth["Service"]["issueMcpClientSession"] = (input) => {
-    const issue = sessions
-      .issue({
-        subject: MCP_CLIENT_SUBJECT,
-        method: "bearer-access-token",
-        scopes: mcpClientScopes(input.access),
-        ttl: MCP_CLIENT_SESSION_TTL,
-        ...(input.access === "read-only" ? {} : { runtimeModeCeiling: input.access }),
-        peerLink: input.peerLink,
-        client: { ...input.client, label: input.label, deviceType: "bot" },
-      })
-      .pipe(
-        Effect.map((issued) => ({
-          sessionId: issued.sessionId,
-          token: issued.token,
-          expiresAt: issued.expiresAt,
-        })),
-        Effect.mapError((cause) => new ServerAuthSessionTokenIssueError({ cause })),
-      );
+    const issue = Effect.gen(function* () {
+      const peerAccountSession = input.peerMembership
+        ? { peerMembership: input.peerMembership, signedInAt: (yield* localSession).signedInAt }
+        : undefined;
+      return yield* sessions
+        .issue({
+          ...(peerAccountSession === undefined ? {} : { peerAccountSession }),
+          subject: MCP_CLIENT_SUBJECT,
+          method: "bearer-access-token",
+          scopes: mcpClientScopes(input.access),
+          ttl: MCP_CLIENT_SESSION_TTL,
+          ...(input.access === "read-only" ? {} : { runtimeModeCeiling: input.access }),
+          peerLink: input.peerLink,
+          client: { ...input.client, label: input.label, deviceType: "bot" },
+        })
+        .pipe(
+          Effect.map((issued) => ({
+            sessionId: issued.sessionId,
+            token: issued.token,
+            expiresAt: issued.expiresAt,
+          })),
+          Effect.mapError((cause) => new ServerAuthSessionTokenIssueError({ cause })),
+        );
+    });
     return (
       input.approvedAtRevocationCount === undefined
         ? issue

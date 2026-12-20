@@ -1,10 +1,15 @@
 import { EnvironmentId, type ServerConfig, ThreadId, TurnItemId } from "@t3tools/contracts";
+import { relayHostId, encodeBase64url } from "@t3tools/shared/relay";
 import type { RelayEnvironmentStatusResponse } from "@t3tools/contracts/relay";
 import * as Option from "effect/Option";
 import { describe, expect, it } from "vite-plus/test";
 
-import { BearerConnectionProfile } from "./connection/catalog.ts";
-import { BearerConnectionTarget, RelayConnectionTarget } from "./connection/model.ts";
+import { BearerConnectionProfile, K3RelayConnectionProfile } from "./connection/catalog.ts";
+import {
+  BearerConnectionTarget,
+  K3RelayConnectionTarget,
+  RelayConnectionTarget,
+} from "./connection/model.ts";
 import type { EnvironmentPresentation } from "./connection/presentation.ts";
 import type { RelayDiscoveredEnvironment } from "./relay/discovery.ts";
 import {
@@ -61,6 +66,7 @@ const presentation = (
     readonly saved?: ReadonlyArray<string>;
     readonly reported?: ReadonlyArray<string>;
     readonly connected?: boolean;
+    readonly identityPublicKey?: string;
   } = {},
 ): EnvironmentPresentation & { readonly environmentId: EnvironmentId } => {
   const environmentId = EnvironmentId.make(id);
@@ -98,6 +104,7 @@ const presentation = (
       options.reported === undefined
         ? null
         : ({
+            transportSecurity: { identityPublicKey: options.identityPublicKey },
             environment: { platform: { machine: "laptop" } },
             directEndpoints: options.reported.map((httpBaseUrl) => ({
               kind: "tailnet",
@@ -148,6 +155,74 @@ const discovered = (
 });
 
 describe("linkableMachines", () => {
+  it("別の PC から手元の端末に戻すときは検出したホストと公開鍵を照合する", () => {
+    const key = new Uint8Array(32).fill(7);
+    const local = presentation("environment-here", "Here", {
+      reported: ["http://localhost:3773"],
+      identityPublicKey: encodeBase64url(key),
+    });
+    const routes = (hostId: string) =>
+      linkableMachines({
+        environments: [local],
+        threadEnvironmentId: EnvironmentId.make("remote"),
+        links: [],
+        connect: new Map(),
+        peers: [{ environmentId: local.environmentId, hostId }],
+      })[0]?.urls;
+    expect(routes("a".repeat(32))).toEqual([]);
+    expect(routes(relayHostId(key))).toEqual(["https://" + relayHostId(key) + ".k3-peer.invalid"]);
+  });
+  it("アカウントで承認した K3 Connect の経路だけを直接接続の候補に追加する", () => {
+    const mac = presentation("environment-mac", "Mac", { reported: ["https://mac.example"] });
+    const base = { connectionId: "relay", environmentId: mac.environmentId, label: "Mac" };
+    const hostId = "a".repeat(32);
+    const urls = (account: boolean, detected?: string) =>
+      linkableMachines({
+        environments: [
+          {
+            ...mac,
+            entry: {
+              ...mac.entry,
+              target: new K3RelayConnectionTarget(base),
+              profile: Option.some(
+                new K3RelayConnectionProfile({
+                  ...base,
+                  relayUrl: "https://relay.example",
+                  hostId,
+                  hostIdentityKey: "key",
+                  deviceKeyId: "id",
+                  deviceAlg: "ed25519",
+                  devicePublicKey: "public",
+                  grant: {
+                    v: 1,
+                    hostId,
+                    deviceId: "device",
+                    alg: "ed25519",
+                    issuedAt: 1,
+                    expiresAt: 2,
+                    nonce: "nonce",
+                    sig: "sig",
+                  },
+                  ...(account ? { pairedOver: "k3-account" as const } : {}),
+                }),
+              ),
+            },
+          },
+        ],
+        threadEnvironmentId: null,
+        peers: detected ? [{ environmentId: mac.environmentId, hostId: detected }] : [],
+        links: [],
+        connect: new Map(),
+      })[0]?.urls;
+    expect(urls(true)).toEqual(["https://mac.example"]);
+    expect(urls(true, hostId)).toEqual([
+      "https://mac.example",
+      "https://" + hostId + ".k3-peer.invalid",
+    ]);
+    expect(urls(false)).toEqual(["https://mac.example"]);
+    expect(urls(false, hostId)).toEqual(urls(true, hostId));
+    expect(urls(false, "b".repeat(32))).toEqual(urls(false));
+  });
   it("lists the other machines with reported addresses before saved ones, once each", () => {
     const here = presentation("environment-here", "Here", { saved: ["http://localhost:3773"] });
     // A loopback address would name the linking server itself, so it is no address of the VPS.

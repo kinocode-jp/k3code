@@ -3,7 +3,7 @@ import {
   SkydiveShortcutPatchValue,
   SkydiveShortcutValue,
 } from "./computerUse.ts";
-import { ReadAloudPreference, ReadAloudSettings } from "./readAloud.ts";
+import { ReadAloudPreference } from "./readAloud.ts";
 import { EasDeviceHostConfigs, SimlockDeviceHostConfigs, SshDeviceHostConfigs } from "./device.ts";
 import {
   AuthOrchestrationOperateScope,

@@ -173,7 +173,8 @@ interface Session {
   readonly openedAt: number;
   readonly id: string;
   readonly hostId: string;
-  readonly kind: "client" | "pairing" | "account";
+  readonly kind: "client" | "pairing" | "account" | "peer";
+  readonly peer?: { readonly owner: string; readonly source: string };
   readonly deviceId: string | null;
   readonly token: Buffer;
   tokenSpent: boolean;
@@ -673,6 +674,7 @@ class RelayServer implements Relay {
   }
 
   #cutOff(hostId: string): void {
+    this.#closePeerSessions(undefined, hostId);
     this.#closeHooks(hostId, true);
     this.#closeMcp(hostId, true);
     for (const session of this.#hostSessions.get(hostId) ?? []) {
@@ -1667,20 +1669,44 @@ class RelayServer implements Relay {
     }
     if (
       method === "POST" &&
-      (path === "/v1/account/directory" || path === "/v1/account/directory/leave")
+      (path === "/v1/account/peers" ||
+        path === "/v1/account/directory" ||
+        path === "/v1/account/directory/leave")
     ) {
       this.#admitRequest(key);
       const body = await this.#readJson(req);
       await wrap(async () => {
         const { owner, hostId } = accounts.verifyDirectoryHost(path, body);
         if (path === "/v1/account/directory/leave") {
-          this.store.removeAccountHost(owner, hostId);
+          this.#removeAccountHost(owner, hostId);
           const control = this.#controls.get(hostId);
           if (control && !this.store.hostHasAccount(hostId)) control.hostName = null;
           sendJson(res, 200, JSON.stringify({ ok: true }));
           return;
         }
         if (this.#blocked.has(hostId)) throw new AccountHttpError(403, "forbidden");
+        if (path === "/v1/account/peers") {
+          const members = this.store.accountHostMemberships(owner);
+          const self = members.get(hostId);
+          if (!self) throw new AccountHttpError(403, "forbidden");
+          const hosts = [...members].flatMap(([id, membership]) => {
+            const host = this.store.getHost(id);
+            if (!host || id === hostId || this.#blocked.has(id)) return [];
+            const control = this.#controls.get(id);
+            const online = control !== undefined && control.ws.readyState === WebSocket.OPEN;
+            return [
+              {
+                hostId: id,
+                hk: base64url(host.hk),
+                membership: self + membership,
+                online,
+                hostName: online ? control.hostName : null,
+              },
+            ];
+          });
+          sendJson(res, 200, JSON.stringify({ hosts }));
+          return;
+        }
         const { hostIds, devices } = accounts.hostDirectory(owner, hostId);
         const paired = this.store.pairedComputers(owner, hostId);
         const hosts = hostIds
@@ -1716,7 +1742,11 @@ class RelayServer implements Relay {
     if (method === "POST" && path === "/v1/account/host-requests/claim") {
       this.#admitRequest(key);
       const body = await this.#readJson(req);
-      await wrap(async () => sendJson(res, 200, JSON.stringify(accounts.claimHostRequest(body))));
+      await wrap(async () => {
+        const claimed = accounts.claimHostRequest(body);
+        this.#closePeerSessions(claimed.accountId, String(body.hostId));
+        sendJson(res, 200, JSON.stringify(claimed));
+      });
       return;
     }
     if (method === "POST" && path === "/v1/account/host-requests/cancel") {
@@ -1778,6 +1808,7 @@ class RelayServer implements Relay {
           throw new AccountHttpError(429, "limit");
         }
         this.store.addAccountHost(caller.accountId, hostId, day);
+        this.#closePeerSessions(caller.accountId, hostId);
         return { hostId };
       }
       case "/v1/account/hosts/remove": {
@@ -1785,7 +1816,7 @@ class RelayServer implements Relay {
         if (!isId(hostId)) throw new AccountHttpError(400, "bad-request");
         // A host can take itself off the list; a device can take any host off its own list.
         if (caller.use === "host" && hostId !== caller.boundId) throw forbidden();
-        this.store.removeAccountHost(caller.accountId, hostId);
+        this.#removeAccountHost(caller.accountId, hostId);
         if (!this.store.hostHasAccount(hostId)) {
           const control = this.#controls.get(hostId);
           if (control) control.hostName = null;
@@ -1840,6 +1871,7 @@ class RelayServer implements Relay {
         if (caller.use !== "device") throw forbidden();
         const hostIds = this.store.accountHostIds(caller.accountId);
         this.store.deleteAccount(caller.accountId);
+        this.#closePeerSessions(caller.accountId);
         for (const hostId of hostIds) {
           if (!this.store.hostHasAccount(hostId)) {
             const control = this.#controls.get(hostId);
@@ -2350,17 +2382,18 @@ class RelayServer implements Relay {
 
     const hostId = clientMatch?.[1];
     if (!hostId) return rejectUpgrade(socket, 404, "Not Found");
-    if (url.searchParams.get("account") === "1") {
+    const peer = url.searchParams.get("peer") === "1";
+    if (peer || url.searchParams.get("account") === "1") {
       const accounts = this.#accounts;
       if (!accounts || this.#blocked.has(hostId) || !this.store.getHost(hostId)) {
         return rejectUpgrade(socket, 404, "Not Found");
       }
-      if (!this.#accountAdmissions.tryHit(hostId)) {
+      if (!peer && !this.#accountAdmissions.tryHit(hostId)) {
         this.metrics.rejections += 1;
         return rejectUpgrade(socket, 429, "Too Many Requests");
       }
       this.#wss.handleUpgrade(req, socket, head, (ws) =>
-        this.#onAccountSocket(ws, accounts, hostId, release),
+        this.#onAccountSocket(ws, accounts, hostId, release, peer),
       );
       return;
     }
@@ -2762,6 +2795,7 @@ class RelayServer implements Relay {
     accounts: AccountService,
     hostId: string,
     release: () => void,
+    peer: boolean,
   ): void {
     this.#webSockets.add(ws);
     ws.on("error", () => {});
@@ -2795,6 +2829,32 @@ class RelayServer implements Relay {
         const dk = decodeBase64url(body.dk, keyLength(body.alg));
         const sig = decodeBase64url(body.sig, signatureLength);
         const deviceId = dk ? deviceIdOf(body.alg, dk) : "";
+        if (peer) {
+          const owner = body.token;
+          const source = dk && body.alg === "ed25519" ? hostIdOf(dk) : null;
+          if (
+            !dk ||
+            !sig ||
+            !source ||
+            source === hostId ||
+            !isId(owner) ||
+            !verifySignature(
+              "ed25519",
+              dk,
+              signingInput("k3relay-v1/peer", hostId, owner, nonce),
+              sig,
+            ) ||
+            this.#blocked.has(source) ||
+            !this.store.getHost(source) ||
+            !this.store.accountHasHost(owner, source) ||
+            !this.store.accountHasHost(owner, hostId)
+          ) {
+            return this.#closeEarly(ws, CLOSE.unauthorized, "unauthorized", "auth-failed");
+          }
+          release();
+          this.#openSession(ws, hostId, "peer", deviceId, { owner, source });
+          return;
+        }
         const signed =
           dk !== null &&
           sig !== null &&
@@ -2833,12 +2893,30 @@ class RelayServer implements Relay {
     this.#openSession(ws, hostId, "pairing", null);
   }
 
+  #removeAccountHost(owner: string, hostId: string): void {
+    this.store.removeAccountHost(owner, hostId);
+    this.#closePeerSessions(owner, hostId);
+  }
+
+  #closePeerSessions(owner: string | undefined, hostId?: string): void {
+    for (const session of this.#sessions.values()) {
+      if (
+        session.peer &&
+        (owner === undefined || session.peer.owner === owner) &&
+        (hostId === undefined || session.hostId === hostId || session.peer.source === hostId)
+      ) {
+        this.#endSession(session, "revoked", CLOSE.revoked, "revoked");
+      }
+    }
+  }
+
   /** Creates the session for an accepted client, and tells the host to open its data socket. */
   #openSession(
     ws: WebSocket,
     hostId: string,
     kind: Session["kind"],
     deviceId: string | null,
+    peer?: Session["peer"],
   ): void {
     const config = this.#config;
     if (this.#blocked.has(hostId)) {
@@ -2869,6 +2947,7 @@ class RelayServer implements Relay {
 
     const token = NodeCrypto.randomBytes(16);
     const session: Session = {
+      ...(peer ? { peer } : {}),
       openedAt: this.#now(),
       id: NodeCrypto.randomBytes(16).toString("hex"),
       hostId,

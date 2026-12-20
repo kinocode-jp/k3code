@@ -19059,20 +19059,12 @@
   "7a2d510eac9e4587": "Lien invité expiré",
   "a43197fc01c3931b": "Le fil n’a pas pu être déplacé.",
   "f8aff030f772cdeb": "Machine sur laquelle continuer",
-  "95aa1ee493ef0d9d": "Interrogation des machines liées…",
   "3142a6397a47397d": "Choisir une machine",
   "bd89fcb9c155edd4": [
     [
       "machine"
     ],
     " (pas encore liée)"
-  ],
-  "abb2b1c0ab8a69cf": [
-    "Cette machine n’est pas encore liée à ",
-    [
-      "machine"
-    ],
-    ". Le déplacement du fil les lie d’abord, avec un code que cet appareil crée là-bas. Choisissez ce que les agents d’ici peuvent y faire."
   ],
   "0f07629ec19e8b16": "Aucun projet n’est disponible sur cette machine.",
   "ecda9fcf706022e0": "Ajouter le projet et déplacer",
@@ -20911,13 +20903,6 @@
   "baf64071cc2e04c5": "Envoyer un message le garde ici.",
   "a7035bda0397843c": "Impossible d’annuler le déplacement",
   "7741c39a6118bd1b": "Le garder ici",
-  "9fc74d4e879282e0": [
-    "Déplacement vers ",
-    [
-      "machine"
-    ],
-    "…"
-  ],
   "fa8c2a354a92a66a": [
     "Ce fil se poursuit sur ",
     [
@@ -20938,24 +20923,7 @@
     ]
   ],
   "54aa046892677e0e": "Réessayer",
-  "ad21c43bec138cbf": [
-    "Impossible de déplacer le fil vers ",
-    [
-      "machine"
-    ]
-  ],
-  "eb1ec0903b8ed338": "Cette machine n’a aucune machine associée.",
-  "36b67972144524cb": "Associez-en une dans les Paramètres",
-  "6984eaf8ef935d1e": "Déplacer le fil",
-  "66e4b3e778f6dc5b": [
-    "Déplacer vers ",
-    [
-      "machine"
-    ]
-  ],
   "5c22704c8f35eb62": "Continuer sur une autre machine",
-  "f174b5d3c91658f9": "Le fil est déplacé avec sa conversation et son code, y compris les commits non poussés et les modifications non commitées. Cette copie passe en lecture seule.",
-  "619892264737e0aa": "Interrogation des machines associées…",
   "560be3ec0622a04c": "en cours",
   "f854bef94bef8739": "en échec",
   "5eec9a47686ed263": "arrêtée",
@@ -41261,5 +41229,20 @@
   "8a7fde7c3ead39fc": "Guide de revue prêt",
   "6d7f7e9d1c304fbf": "Échec du guide de revue",
   "3c0251c48f1b09b1": "Ouvrir le guide",
-  "f105ebba00bd4f07": "Impossible de démarrer un guide de revue"
+  "f105ebba00bd4f07": "Impossible de démarrer un guide de revue",
+  "eebe6c6fff524efd": "Sur l’ordinateur source, ouvrez Paramètres → Environnements et associez de nouveau la destination en autorisant le démarrage de fils. Le transfert reprendra automatiquement.",
+  "8b4387930b35822b": "Restoring on the other device…",
+  "890bf2ce8b5fe5a1": "Transferring changes…",
+  "ec0205f08da53448": "Preparing work…",
+  "dba0816cdfb4642b": "Checking devices…",
+  "cc802becd33a602c": "Access required",
+  "28911f1afe40ffee": "No available devices",
+  "c37f75d81505f4a5": [
+    "Choose what agents on this machine may do on ",
+    [
+      "machine"
+    ],
+    ". This permission stays in effect until revoked or expired."
+  ],
+  "9145a516edab8a43": "Not now"
 }

@@ -123,7 +123,7 @@ const fromStatus = (status: number, code: string | undefined, label: string) => 
 
 const make = Effect.gen(function* () {
   const links = yield* PeerLinks.PeerLinks;
-  const httpClient = yield* HttpClient.HttpClient;
+  const httpClient = links.httpClient ?? (yield* HttpClient.HttpClient);
 
   /**
    * Asks the linked environment for `route` of the thread. The response stays open until the
@@ -170,7 +170,7 @@ const make = Effect.gen(function* () {
     }
     const { label } = link.value;
     const resolved = yield* links
-      .resolve(input.environmentId)
+      .resolve(input.environmentId, route === PEER_LINK_THREAD_STREAM_ROUTE ? "stream" : undefined)
       .pipe(Effect.mapError((error) => fromLinkError(error, label)));
     if (resolved.capabilities.linkThreadStream !== true) {
       return yield* fromStatus(404, undefined, label);

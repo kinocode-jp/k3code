@@ -79,18 +79,38 @@ export interface ImportedWorkspace {
 export class ThreadImportService extends Context.Service<
   ThreadImportService,
   {
+    readonly receipt: (
+      input: {
+        readonly source: OrchestratorMcpThreadImportInput["source"];
+        readonly projectId: ProjectId;
+      },
+      sessionId: string | undefined,
+    ) => Effect.Effect<OrchestratorMcpThreadImportResult | null, ThreadImportWriteError>;
     readonly importThread: <E = never>(
       input: OrchestratorMcpThreadImportInput & {
         readonly projectId: ProjectId;
         readonly runtimeMode: RuntimeMode;
         readonly interactionMode: ProviderInteractionMode;
         readonly linkOrigin: OrchestrationV2LinkOrigin | undefined;
+        readonly beforeCreate?: Effect.Effect<void, E>;
         /** Prepares the thread's checkout, only when this import creates the thread. */
         readonly workspace?: (threadId: ThreadId) => Effect.Effect<ImportedWorkspace, E>;
       },
     ) => Effect.Effect<OrchestratorMcpThreadImportResult, ThreadImportError | E>;
   }
 >()("t3/orchestration-v2/ThreadImportService") {}
+
+const validLink = (entry: { readonly url: string; readonly host: string }) => {
+  const url = URL.parse(entry.url);
+  return (
+    url?.protocol === "https:" &&
+    !url.username &&
+    !url.password &&
+    !url.search &&
+    !url.hash &&
+    url.host === entry.host
+  );
+};
 
 const make = Effect.gen(function* () {
   const sink = yield* EventSink.EventSinkV2;
@@ -134,9 +154,10 @@ const make = Effect.gen(function* () {
       Effect.gen(function* () {
         const existing = yield* threads
           .getThreadShell(threadId)
-          .pipe(Effect.orElseSucceed(() => null));
+          .pipe(Effect.mapError((cause) => new ThreadImportWriteError({ threadId, cause })));
         let landed = existing;
         if (existing === null) {
+          if (input.beforeCreate) yield* input.beforeCreate;
           const workspace =
             input.workspace === undefined ? undefined : yield* input.workspace(threadId);
           const now = yield* DateTime.now;
@@ -154,6 +175,29 @@ const make = Effect.gen(function* () {
             branch: workspace === undefined ? (input.branch ?? null) : workspace.branch,
             worktreePath:
               workspace === undefined ? (input.worktreePath ?? null) : workspace.worktreePath,
+            movedFrom: {
+              environmentId: input.source.environmentId,
+              threadId: input.source.threadId,
+            },
+            ...(input.source.issues?.length
+              ? {
+                  issues: input.source.issues.filter(validLink).map((issue) => ({
+                    ...issue,
+                    projectId: input.projectId,
+                    source: "agent" as const,
+                  })),
+                }
+              : {}),
+            ...(input.source.pullRequests?.length
+              ? {
+                  pullRequests: input.source.pullRequests.filter(validLink).map((pr) => ({
+                    ...pr,
+                    source: "agent" as const,
+                    snapshot: null,
+                    stack: null,
+                  })),
+                }
+              : {}),
             linkedPullRequest: null,
             branchPullRequest: null,
             activeProviderThreadId: null,
@@ -284,7 +328,25 @@ const make = Effect.gen(function* () {
             ),
           );
 
-  return ThreadImportService.of({ importThread });
+  // モードやリンクが変わっても復元済みの事実だけは確認できる。ここでは実行を再開しない。
+  const receipt: ThreadImportService["Service"]["receipt"] = Effect.fn(
+    "ThreadImportService.receipt",
+  )(function* (input, sessionId) {
+    const threadId = yield* importedThreadId(input.source);
+    const existing = yield* imports
+      .withLock(threadId, threads.getThreadShell(threadId))
+      .pipe(Effect.mapError((cause) => new ThreadImportWriteError({ threadId, cause })));
+    // 元のリンクでは通常の再試行で、書き込み後の中断に備えて続行コマンドを再送する。
+    if (!existing) return null;
+    if (
+      existing.projectId === input.projectId &&
+      sessionId !== undefined &&
+      existing.linkOrigin?.sessionId === sessionId
+    )
+      return null;
+    return { threadId, projectId: existing.projectId, created: false, runId: null };
+  });
+  return ThreadImportService.of({ importThread, receipt });
 });
 
 export const layer = Layer.effect(ThreadImportService, make);

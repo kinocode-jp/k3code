@@ -55,8 +55,18 @@ export const HANDOFF_LINK_DEFAULT_ACCESS: AuthMcpClientAccess = "approval-requir
  */
 export const handoffLinkCandidates = (
   machines: ReadonlyArray<LinkableMachine>,
+  options: ReadonlyArray<{
+    readonly environmentId: EnvironmentId;
+    readonly reauthorize?: boolean;
+  }> = [],
 ): ReadonlyArray<LinkableMachine> =>
-  machines.filter((machine) => !machine.linked && machine.connected && machine.urls.length > 0);
+  machines.filter(
+    (machine) =>
+      machine.connected &&
+      machine.urls.length > 0 &&
+      (!machine.linked ||
+        options.some((o) => o.environmentId === machine.environmentId && o.reauthorize)),
+  );
 
 /**
  * The machine the card starts on: the user's pick, else the agent's suggestion, while it can

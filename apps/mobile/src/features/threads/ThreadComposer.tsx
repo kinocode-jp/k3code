@@ -1195,12 +1195,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
           }}
           onSelectPrompt={(prompt) => {
             const current = getComposerDraftSnapshot(composerDraftKey);
-            if (
-              current.text.trim() ||
-              current.attachments.length ||
-              pendingNativeImagePasteCountRef.current ||
-              pendingPastedTextAttachmentCountRef.current
-            )
+            if (current.text.trim() || current.attachments.length || nativePasteSubmit.isPending())
               return;
             props.onChangeDraftMessage(prompt);
             void handleSend();

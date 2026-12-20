@@ -53,6 +53,7 @@ const layerFixedPeerLink = (
   Layer.succeed(
     PeerLinks.PeerLinks,
     PeerLinks.PeerLinks.of({
+      discover: Effect.succeed([]),
       link: () => Effect.die("unused"),
       linkUnlessLinked: () => Effect.die("unused"),
       list: Effect.succeed([]),
@@ -93,7 +94,7 @@ const probeThrough = Effect.fn(function* (
         Layer.mergeAll(
           Layer.succeed(HttpClient.HttpClient, http),
           layerHere,
-          layerFixedPeerLink(box, links),
+          layerFixedPeerLink(box, { httpClient: http, ...links }),
         ),
       ),
     ),

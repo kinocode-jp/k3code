@@ -49,10 +49,13 @@ const admitLink = Effect.gen(function* () {
   const auth = yield* EnvironmentAuth.EnvironmentAuth;
   const settings = yield* ServerSettings.ServerSettingsService;
   // Verifying renews the link's session, as each `/mcp` call does.
-  const verify = auth.authenticateMcpClient(request).pipe(Effect.option);
+  const verify = auth.authenticateMcpClient(request).pipe(Effect.result);
   const client = yield* verify;
-  if (client._tag === "None") return refusal(401, "unauthorized");
-  if (!client.value.peerLink) return refusal(403, "not_a_link_session");
+  if (client._tag === "Failure")
+    return EnvironmentAuth.isServerAuthCredentialError(client.failure)
+      ? refusal(401, "unauthorized")
+      : refusal(503, "authentication_unavailable");
+  if (!client.success.peerLink) return refusal(403, "not_a_link_session");
   if (settings.managedPolicy?.limits?.linkedEnvironments === false) {
     return refusal(403, "linked_environments_off");
   }
@@ -68,12 +71,12 @@ const admitLink = Effect.gen(function* () {
   return {
     threadId: shell.value.id,
     params,
-    linkExpiresAt: client.value.linkExpiresAt,
+    linkExpiresAt: client.success.linkExpiresAt,
     /** Completes once the link's session no longer admits it. */
     revoked: verify.pipe(
       Effect.repeat({
         schedule: Schedule.spaced(ACCESS_RECHECK_INTERVAL),
-        until: (current) => current._tag === "None",
+        until: (current) => current._tag === "Failure",
       }),
     ),
   };

@@ -7,7 +7,7 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import { ProviderInstanceId, ProviderSessionId, ThreadId } from "@t3tools/contracts";
-import { ProviderAdapterV2RuntimePolicy } from "@t3tools/provider-core/server/ProviderAdapter";
+import { ProviderAdapterRuntimePolicy } from "@t3tools/provider-core/server/ProviderAdapter";
 import { makeAdapter, runEnd } from "./adapter.ts";
 import {
   desktopDaemonUrl,
@@ -31,7 +31,7 @@ it.effect("切り替え先の仮スレッドに会話を割り当て、次回は
     const instanceId = ProviderInstanceId.make("opendesign");
     const threadId = ThreadId.make("handoff");
     const providerSessionId = ProviderSessionId.make("od-session");
-    const runtimePolicy = ProviderAdapterV2RuntimePolicy.make({
+    const runtimePolicy = ProviderAdapterRuntimePolicy.make({
       runtimeMode: "full-access",
       interactionMode: "default",
       cwd: null,

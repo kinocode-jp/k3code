@@ -1,4 +1,7 @@
 import {
+  type ConnectPeer,
+  K3_RELAY_PROVISIONAL_ORIGIN,
+  k3PeerOrigin,
   AuthMcpClientAccess,
   AuthMcpRegistrationError,
   AuthMcpTokenError,
@@ -40,6 +43,8 @@ import * as HttpApiClient from "effect/http-api/HttpApiClient";
 import { isLocalLoopbackHost, isTailnetHost } from "@t3tools/shared/hostClassification";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 
+import * as PeerTransport from "../relay/k3relay/PeerTransport.ts";
+import * as ServerE2eeIdentity from "../auth/ServerE2eeIdentity.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -100,6 +105,8 @@ export const LINK_CLIENT_NAME_PREFIX = "K3 Code · ";
 export class PeerLinks extends Context.Service<
   PeerLinks,
   {
+    readonly httpClient?: HttpClient.HttpClient;
+    readonly discover: Effect.Effect<ReadonlyArray<ConnectPeer>>;
     /** Why links are off here, when a managed policy switches them off; links stay unlinkable. */
     readonly disabled?: string | undefined;
     readonly link: (input: PeerLinkCreateInput) => Effect.Effect<PeerLink, PeerLinkError>;
@@ -124,6 +131,7 @@ export class PeerLinks extends Context.Service<
     /** An address that answers as the linked peer, with its token, ready to call. */
     readonly resolve: (
       environmentId: EnvironmentId,
+      route?: "relay" | "direct" | "stream",
     ) => Effect.Effect<ResolvedPeerLink, PeerLinkError>;
     /** Records the outcome of a call, so listing shows whether the peer answered last time. */
     readonly recordOutcome: (
@@ -281,10 +289,16 @@ const make = Effect.gen(function* () {
     Effect.sync(() => PeerNameLookup.makeFetch(peerNames.lookup)),
     (made) => Effect.promise(() => made.close()),
   );
+  const connect = yield* PeerTransport.make;
+  const fetchRoute: typeof globalThis.fetch = (input, init) => {
+    const url = new URL(input instanceof Request ? input.url : input);
+    if (url.hostname.endsWith(".k3-peer.invalid")) return connect.fetchPeer(input, init);
+    return peerFetch.fetch(input, init);
+  };
   const peerHttpClient = HttpClient.transform(httpClient, (response) =>
     response.pipe(
       Effect.provideService(FetchHttpClient.RequestInit, { redirect: "manual" }),
-      Effect.provideService(FetchHttpClient.Fetch, peerFetch.fetch),
+      Effect.provideService(FetchHttpClient.Fetch, fetchRoute),
     ),
   );
 
@@ -377,7 +391,8 @@ const make = Effect.gen(function* () {
         yield* digest.digest(Digest.sha256, new TextEncoder().encode(verifier)).pipe(Effect.orDie),
       );
       const state = Base64Url.encode(yield* random.randomBytes(16));
-      const resource = `${origin}/mcp`;
+      const resource =
+        (PeerTransport.peerAddress(origin) ? K3_RELAY_PROVISIONAL_ORIGIN : origin) + "/mcp";
       const decided = yield* client.mcpOAuth
         .decision({
           headers: {},
@@ -534,7 +549,27 @@ const make = Effect.gen(function* () {
     if (disabled !== undefined) {
       return yield* new PeerLinkError({ reason: "disabled", message: disabled });
     }
-    const urls = [input.url, ...(input.alternateUrls ?? [])];
+    const candidates = [input.url, ...(input.alternateUrls ?? [])];
+    // 設定からの再承認では端末の直通アドレスしか届かないことがある。
+    if (input.expectedEnvironmentId && !candidates.some(PeerTransport.peerAddress)) {
+      const saved = yield* readRow(input.expectedEnvironmentId);
+      if (Option.isSome(saved)) {
+        const previous = (yield* toLink(saved.value)).urls.find(PeerTransport.peerAddress);
+        if (previous) candidates.push(previous);
+      }
+    }
+    const requiresConnect = candidates.some(PeerTransport.peerAddress);
+    const session = requiresConnect ? yield* connect.local : null;
+    if (requiresConnect && (!session || !input.expectedEnvironmentId)) {
+      return yield* new PeerLinkError({
+        reason: "unreachable",
+        message: "K3 Connect requires an active account and a selected destination.",
+      });
+    }
+    const urls = candidates.map((url) => {
+      const id = PeerTransport.peerAddress(url)?.[1];
+      return id && session ? k3PeerOrigin(id, session.account.signedInAt) : url;
+    });
     // The user picked a machine: link through the addresses that answer as
     // it, so one that now answers as another never receives the pairing code.
     const { primary, peer, origins } =
@@ -545,6 +580,12 @@ const make = Effect.gen(function* () {
             input.expectedEnvironmentId,
             input.expectedLabel ?? input.expectedEnvironmentId,
           );
+    if (session && !origins.some((origin) => PeerTransport.peerAddress(origin))) {
+      return yield* new PeerLinkError({
+        reason: "unreachable",
+        message: "The selected K3 Connect computer could not be verified.",
+      });
+    }
     const row = yield* readRow(peer.environmentId);
     const stored = Option.isSome(row) ? yield* toLink(row.value) : undefined;
     const current =
@@ -577,7 +618,8 @@ const make = Effect.gen(function* () {
         message: `${peer.label} runs a K3 Code version that cannot keep a linked agent's limits. Update it, then link again.`,
       });
     }
-    const issued = yield* signIn(primary, input, `${LINK_CLIENT_NAME_PREFIX}${self.label}`);
+    const approvalOrigin = origins.find(PeerTransport.peerAddress) ?? primary;
+    const issued = yield* signIn(approvalOrigin, input, `${LINK_CLIENT_NAME_PREFIX}${self.label}`);
     const now = yield* DateTime.now;
     const linked: PeerLink = {
       environmentId: peer.environmentId,
@@ -653,11 +695,28 @@ const make = Effect.gen(function* () {
           WHERE environment_id = ${link.environmentId}
         `.pipe(Effect.ignoreCause({ log: true }), Effect.as({ ...link, label }));
 
+  // Connect と直通の両方がある場合も、ログアウトや端末の削除を直通で迂回させない。
+  const accountProblem = Effect.fn("PeerLinks.accountProblem")(function* (
+    link: PeerLink,
+    directory: typeof connect.directory = connect.directory,
+  ) {
+    const route = link.urls.map(PeerTransport.peerAddress).find((value) => value !== null);
+    if (!route) return null;
+    const local = yield* connect.local;
+    if (local && String(local.account.signedInAt) !== route[2]) return "expired" as const;
+    const current = yield* directory;
+    if (!current) return "unreachable" as const;
+    if (String(current.account.signedInAt) !== route[2]) return "expired" as const;
+    return current.hosts.some((host) => host.hostId === route[1]) ? null : ("unreachable" as const);
+  });
   const statusOf = Effect.fn("PeerLinks.statusOf")(function* (
     link: PeerLink,
     now: DateTime.Utc,
+    directory: typeof connect.directory,
   ): Effect.fn.Return<PeerLinkSummary> {
     if (DateTime.isLessThanOrEqualTo(link.expiresAt, now)) return { ...link, status: "expired" };
+    const problem = yield* accountProblem(link, directory);
+    if (problem) return { ...link, status: problem };
     // A race over no addresses never settles.
     if (link.urls.length === 0) return { ...link, status: "unreachable" };
     const answered = yield* Effect.raceAll(
@@ -666,7 +725,11 @@ const make = Effect.gen(function* () {
       ),
     ).pipe(Effect.timeoutOption(LIST_PROBE_TIMEOUT), Effect.orElseSucceed(Option.none));
     if (Option.isNone(answered)) return { ...link, status: "unreachable" };
-    return { ...(yield* withLabel(link, answered.value.label)), status: "reachable" };
+    return {
+      ...(yield* withLabel(link, answered.value.label)),
+      status: "reachable",
+      ...(answered.value.capabilities.threadImportReceipt ? {} : { handoffUpdateRequired: true }),
+    };
   });
 
   const list: PeerLinks["Service"]["list"] = Effect.gen(function* () {
@@ -679,7 +742,8 @@ const make = Effect.gen(function* () {
         lastError: disabled,
       }));
     }
-    return yield* Effect.forEach(links, (link) => statusOf(link, now), {
+    const directory = yield* Effect.cached(connect.directory);
+    return yield* Effect.forEach(links, (link) => statusOf(link, now, directory), {
       concurrency: "unbounded",
     });
   });
@@ -765,7 +829,7 @@ const make = Effect.gen(function* () {
   );
 
   const resolve: PeerLinks["Service"]["resolve"] = Effect.fn("PeerLinks.resolve")(
-    function* (environmentId) {
+    function* (environmentId, route) {
       if (disabled !== undefined) {
         return yield* new PeerLinkError({ reason: "disabled", message: disabled });
       }
@@ -781,7 +845,7 @@ const make = Effect.gen(function* () {
         if (DateTime.isLessThanOrEqualTo(link.expiresAt, yield* DateTime.now)) {
           return yield* new PeerLinkError({
             reason: "expired",
-            message: `The link to ${link.label} expired. Link it again with a new pairing code from ${link.label}.`,
+            message: `The link to ${link.label} expired. Link it again with the user’s approval.`,
           });
         }
         stored = yield* secrets.get(row.value.secret_name).pipe(Effect.catch(failStorage));
@@ -809,11 +873,29 @@ const make = Effect.gen(function* () {
       // The token goes only to an address that still answers as this peer,
       // so one that now answers as another machine never receives it. The
       // addresses race, so a silent one never delays one that answers.
+      // Connect の購読は端末削除時にリレー側からも切断できる経路に限る。
+      const preferred =
+        route === "stream"
+          ? link.urls.some(PeerTransport.peerAddress)
+            ? "relay"
+            : undefined
+          : route;
+      const routes = link.urls.filter(
+        (url) =>
+          preferred === undefined ||
+          (preferred === "relay") === (PeerTransport.peerAddress(url) !== null),
+      );
+      const problem = yield* accountProblem(link);
+      if (problem === "expired")
+        return yield* new PeerLinkError({
+          reason: problem,
+          message: "The K3 Connect session changed. Approve the link again.",
+        });
       const answered =
-        link.urls.length === 0
+        routes.length === 0 || problem !== null
           ? Option.none()
           : yield* Effect.raceAll(
-              link.urls.map((url) =>
+              routes.map((url) =>
                 answersAs(url, environmentId).pipe(
                   Effect.flatMap(Effect.fromOption),
                   Effect.map((peer) => ({ url, peer })),
@@ -868,7 +950,71 @@ const make = Effect.gen(function* () {
       WHERE environment_id = ${environmentId} AND expires_at < ${DateTime.formatIso(expiresAt)}
     `.pipe(Effect.asVoid, Effect.ignoreCause({ log: true }));
 
+  let lastSession: number | undefined;
+  const known = new Map<string, ConnectPeer>();
+  const discover = Effect.gen(function* () {
+    if (disabled !== undefined) return [];
+    const current = yield* connect.directory;
+    if (!current) return [];
+    const { signedInAt } = current.account;
+    if (lastSession !== signedInAt) known.clear();
+    lastSession = signedInAt;
+    for (const id of known.keys())
+      if (!current.hosts.some((host) => host.hostId === id)) known.delete(id);
+    const saved = yield* readRows.pipe(
+      Effect.flatMap((rows) => Effect.forEach(rows, toLink)),
+      Effect.orElseSucceed(() => []),
+    );
+    const now = DateTime.formatIso(yield* DateTime.now);
+    const devices = yield* Effect.forEach(
+      current.hosts,
+      (host) =>
+        Effect.gen(function* () {
+          const previous = known.get(host.hostId);
+          const linked = saved.find((link) =>
+            link.urls.some((url) => PeerTransport.peerAddress(url)?.[1] === host.hostId),
+          );
+          const peer = host.online
+            ? yield* probe(k3PeerOrigin(host.hostId, signedInAt)).pipe(
+                Effect.timeout("5 seconds"),
+                Effect.orElseSucceed(() => null),
+              )
+            : null;
+          const result: ConnectPeer = {
+            hostId: host.hostId,
+            environmentId:
+              peer?.environmentId ?? linked?.environmentId ?? previous?.environmentId ?? null,
+            label: peer?.label ?? host.hostName ?? linked?.label ?? previous?.label ?? host.hostId,
+            os: peer?.platform.os ?? previous?.os ?? null,
+            online: host.online,
+            lastSeenAt: host.online
+              ? now
+              : (previous?.lastSeenAt ??
+                (linked?.lastReachedAt ? DateTime.formatIso(linked.lastReachedAt) : null)),
+            status: !host.online
+              ? "offline"
+              : !peer || !linkLimitsHold(peer)
+                ? "unavailable"
+                : "approval-required",
+          };
+          return result;
+        }),
+      { concurrency: 4 },
+    );
+    const active = yield* connect.local;
+    if (
+      !active ||
+      active.account.accountId !== current.account.accountId ||
+      active.account.signedInAt !== signedInAt ||
+      active.account.relayUrl !== current.account.relayUrl
+    )
+      return [];
+    if (lastSession === signedInAt) for (const device of devices) known.set(device.hostId, device);
+    return devices;
+  });
   return PeerLinks.of({
+    discover,
+    httpClient: peerHttpClient,
     disabled,
     link,
     linkUnlessLinked,
@@ -882,4 +1028,4 @@ const make = Effect.gen(function* () {
   });
 });
 
-export const layer = Layer.effect(PeerLinks, make);
+export const layer = Layer.effect(PeerLinks, make).pipe(Layer.provide(ServerE2eeIdentity.layer));

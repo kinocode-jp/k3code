@@ -661,6 +661,7 @@ const layerServerEnvironment = ServerEnvironment.layer.pipe(
 );
 
 const layerAuth = EnvironmentAuth.layer.pipe(
+  Layer.provide(layerServerSettings),
   Layer.provideMerge(layerPersistence),
   Layer.provide(layerServerEnvironment),
   Layer.provide(ServerSecretStore.layer),

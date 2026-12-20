@@ -140,6 +140,7 @@ import {
   EnvironmentAuthorizationError,
 } from "./auth.ts";
 import {
+  ConnectPeer,
   K3RelayApproveInput,
   K3RelayDevice,
   K3RelayDeviceInput,
@@ -1213,6 +1214,8 @@ const ThreadHandoffOption = Schema.Struct({
   label: Schema.String,
   projectId: Schema.NullOr(ProjectId),
   reason: Schema.NullOr(Schema.String),
+  handoffUpdateRequired: Schema.optionalKey(Schema.Boolean),
+  reauthorize: Schema.optionalKey(Schema.Boolean),
   projectSelectionRequired: Schema.optionalKey(Schema.Boolean),
   projectChoices: Schema.optionalKey(Schema.Array(ThreadHandoffProjectChoice)),
 });
@@ -1223,6 +1226,7 @@ const WsThreadHandoffOptionsRpc = Rpc.make(WS_METHODS.threadHandoffOptions, {
   success: Schema.Struct({
     options: Schema.Array(ThreadHandoffOption),
     scratch: Schema.optionalKey(Schema.Boolean),
+    connect: Schema.optionalKey(Schema.Array(ConnectPeer)),
   }),
   error: Schema.Union([ThreadHandoffError, EnvironmentAuthorizationError]),
 });
@@ -1241,9 +1245,7 @@ const WsThreadHandoffStartRpc = Rpc.make(WS_METHODS.threadHandoffStart, {
 
 const WsThreadHandoffCancelRpc = Rpc.make(WS_METHODS.threadHandoffCancel, {
   /**
-   * With `turnItemId` it declines that request; without, it cancels a move waiting on its turn
-   * or clears a failed one. `handoffId` limits it to that move, so a stale dismiss can't end a
-   * newer one.
+   * 依頼の辞退、待機中の取り消し、失敗通知の解除に使う。転送中は handoffId が必須で、復元開始後は取り消せない。
    */
   payload: Schema.Struct({
     threadId: ThreadId,

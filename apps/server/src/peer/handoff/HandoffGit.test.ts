@@ -950,7 +950,7 @@ it.layer(layer)("handing a thread's git work to another checkout", (it) => {
 
           // Configure Git hooks on the destination repo, via a branch-scoped includeIf, and via
           // GIT_TEMPLATE_DIR in an isolated VcsProcess env to prove hooks and templates stay off.
-          const hookMarker = path.join(root, "configured-hook-ran");
+          const hookMarker = path.join(root, "configured-hook-ran").replaceAll("\\", "/");
           const scopedHookConfig = path.join(root, "scoped-hooks.gitconfig");
           const templateDir = path.join(root, "git-template");
           yield* fileSystem.makeDirectory(templateDir, { recursive: true });
@@ -1440,6 +1440,50 @@ it.layer(layer)("handing a thread's git work to another checkout", (it) => {
     ),
   );
 
+  it.effect(
+    "blocks credentials in untracked files and earlier unpushed commits without changing the checkout",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const handoff = yield* HandoffGit.HandoffGit;
+          const { laptop, outDir } = yield* repos;
+          const refuse = Effect.gen(function* () {
+            const error = yield* handoff
+              .pack({ cwd: laptop, handoffId: "sensitive", outDir })
+              .pipe(Effect.flip);
+            assert.match(error.message, /credentials/);
+            assert.isFalse(yield* fs.exists(path.join(outDir, "sensitive.bundle")));
+            assert.equal(yield* sh(laptop, ["for-each-ref", "refs/t3code"]), "");
+          });
+          yield* fs.writeFileString(path.join(laptop, ".npmrc"), "save-exact=true");
+          yield* sh(laptop, ["add", ".npmrc"]);
+          yield* sh(laptop, ["commit", "-qm", "shared settings"]);
+          yield* sh(laptop, ["push", "-q", "origin", "main"]);
+          yield* fs.writeFileString(path.join(laptop, ".env.example"), "EXAMPLE=demo");
+          yield* fs.writeFileString(
+            path.join(laptop, "config.ts"),
+            "const token = process.env.API_KEY;\nconst config = { token: account.accountId };\nconst token = NodeCrypto.randomBytes(16);\nconst empty = { token: undefined };\nconst token = accessToken;\ninterface Auth {\n readonly token: AuthMcpTokenRequest;\n}\n",
+          );
+          yield* handoff.pack({ cwd: laptop, handoffId: "template", outDir });
+          const file = path.join(laptop, ".env.local");
+          yield* fs.writeFileString(file, "VALUE=local");
+          yield* refuse;
+          assert.equal(yield* fs.readFileString(file), "VALUE=local");
+          yield* fs.remove(file);
+          yield* fs.writeFileString(
+            path.join(laptop, "notes.txt"),
+            "-----BEGIN OPENSSH PRIVATE KEY-----",
+          );
+          yield* sh(laptop, ["add", "notes.txt"]);
+          yield* sh(laptop, ["commit", "-qm", "note"]);
+          yield* fs.writeFileString(path.join(laptop, "notes.txt"), "safe");
+          yield* refuse;
+        }),
+      ),
+  );
+
   it.effect("carries a staged version that differs from the working tree", () =>
     Effect.scoped(
       Effect.gen(function* () {
@@ -1758,7 +1802,7 @@ it.layer(layer)("handing a thread's git work to another checkout", (it) => {
         const path = yield* Path.Path;
         // A developer's global core.hooksPath must not receive the hooks this test installs.
         const home = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-handoff-home-" });
-        const globalHooks = path.join(home, "global-hooks");
+        const globalHooks = path.join(home, "global-hooks").replaceAll("\\", "/");
         yield* fileSystem.makeDirectory(globalHooks);
         yield* fileSystem.writeFileString(
           path.join(home, "gitconfig"),
@@ -1910,7 +1954,7 @@ it.layer(layer)("handing a thread's git work to another checkout", (it) => {
         yield* workOnLaptop(laptop);
         const packed = yield* handoff.pack({ cwd: laptop, handoffId: "h4", outDir });
         assert.isFalse(
-          (yield* sh(packed.bundlePath.replace(/\/[^/]+$/, ""), [
+          (yield* sh(path.dirname(packed.bundlePath), [
             "bundle",
             "list-heads",
             packed.bundlePath,

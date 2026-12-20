@@ -77,7 +77,12 @@ export type LinkedEnvironmentConnection =
   /** No address the linking environment knows answers from this device. */
   | { readonly type: "unreachable"; readonly label: string }
   /** The user pairs with a code of their own, in the add-environment flow, with this filled in. */
-  | { readonly type: "manual"; readonly label: string; readonly host: string | null };
+  | {
+      readonly type: "manual";
+      readonly label: string;
+      readonly host: string | null;
+      readonly connectOnly?: boolean;
+    };
 
 /**
  * Connects this client to a linked environment. The linking environment asks it for a one-time
@@ -98,7 +103,12 @@ export async function connectLinkedEnvironment(options: {
 }): Promise<LinkedEnvironmentConnection> {
   const pairing = await options.requestPairing();
   if (pairing === null) return { type: "manual", label: options.label, host: null };
-  const { label, urls } = pairing;
+  const { label } = pairing;
+  const urls = pairing.urls.filter(
+    (url) => !/^https:\/\/[a-z2-7]{32}(?:\.\d+)?\.k3-peer\.invalid\/?$/iu.test(url),
+  );
+  if (!urls.length && (pairing.connectOnly || pairing.urls.length))
+    return { type: "manual", label, host: null, connectOnly: true };
   // Asked together, taken in the linking environment's order of preference.
   const probes = urls.map((url) =>
     options.reaches(url).then(

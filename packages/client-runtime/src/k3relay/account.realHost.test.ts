@@ -86,6 +86,21 @@ interface AccountTestkit {
 }
 
 interface RealHost {
+  readonly discoverPeers: () => Promise<
+    ReadonlyArray<{ hostId: string; environmentId: string | null; status: string }>
+  >;
+  readonly disableConnect: () => Promise<void>;
+  readonly directProbe: (receiver: RealHost) => Promise<() => Promise<boolean>>;
+  readonly peerProbe: (environmentId: string) => Promise<{ mode: string; relay: boolean }>;
+  readonly unlinkPeer: (environmentId: string) => Promise<boolean>;
+  readonly peerUpload: (environmentId: string) => Promise<number>;
+  readonly peerCode: () => Promise<string>;
+  readonly linkPeer: (
+    hostId: string | null,
+    environmentId: string,
+    code: string,
+  ) => Promise<string>;
+  readonly peerReachable: (environmentId: string) => Promise<boolean>;
   readonly hostId: string;
   readonly hostIdentityKey: Uint8Array;
   readonly environmentId: string;
@@ -312,6 +327,84 @@ const knock = (session: K3RelayAccountSession, host: RealHost, approvalTimeoutMs
   });
 
 describe("K3 Relay accounts, end to end", () => {
+  it.live("K3 Connect の発見だけでは操作できず、承認後に双方向で到達し、ログアウトで切れる", () =>
+    Effect.gen(function* () {
+      const world = yield* startWorld;
+      const a = yield* world.startHost;
+      const b = yield* world.startHost;
+      yield* signInHost(world, a);
+      expect(yield* Effect.promise(a.discoverPeers)).toEqual([]);
+      yield* signInHost(world, b);
+      expect(yield* Effect.promise(a.discoverPeers)).toMatchObject([
+        { hostId: b.hostId, environmentId: b.environmentId, status: "approval-required" },
+      ]);
+      yield* Effect.promise(() => b.awaitState((state) => state.activeSessions === 1));
+      expect(yield* Effect.promise(() => a.peerReachable(b.environmentId))).toBe(false);
+      for (const [from, to] of [
+        [a, b],
+        [b, a],
+      ] as const) {
+        const code = yield* Effect.promise(to.peerCode);
+        expect(yield* Effect.promise(() => from.linkPeer(to.hostId, to.environmentId, code))).toBe(
+          "approval-required",
+        );
+        expect(yield* Effect.promise(() => from.peerReachable(to.environmentId))).toBe(true);
+        expect(yield* Effect.promise(() => from.peerProbe(to.environmentId))).toEqual({
+          mode: "approval-required",
+          relay: true,
+        });
+      }
+      expect(yield* Effect.promise(() => a.peerUpload(b.environmentId))).toBe(204);
+      expect(yield* Effect.promise(() => a.unlinkPeer(b.environmentId))).toBe(true);
+      expect(yield* Effect.promise(() => a.peerReachable(b.environmentId))).toBe(false);
+      expect(yield* Effect.promise(() => b.peerReachable(a.environmentId))).toBe(true);
+      const renewed = yield* Effect.promise(b.peerCode);
+      yield* Effect.promise(() => a.linkPeer(b.hostId, b.environmentId, renewed));
+      expect(yield* Effect.promise(() => a.peerReachable(b.environmentId))).toBe(true);
+      const toA = yield* Effect.promise(() => b.directProbe(a));
+      const toB = yield* Effect.promise(() => a.directProbe(b));
+      expect(yield* Effect.promise(toA)).toBe(true);
+      expect(yield* Effect.promise(toB)).toBe(true);
+      yield* Effect.promise(b.account.signOut);
+      expect(yield* Effect.promise(toA)).toBe(false);
+      yield* Effect.promise(() => b.awaitState((state) => state.activeSessions === 0));
+      expect(yield* Effect.promise(toB)).toBe(false);
+      expect(yield* Effect.promise(() => a.peerReachable(b.environmentId))).toBe(false);
+      expect(yield* Effect.promise(() => b.peerReachable(a.environmentId))).toBe(false);
+      yield* signInHost(world, b);
+      expect(
+        yield* Effect.promise(() =>
+          b.directProbe(a).then(
+            () => null,
+            (error: unknown) => String(error),
+          ),
+        ),
+      ).toContain("session changed");
+      expect(yield* Effect.promise(toB)).toBe(false);
+      expect(yield* Effect.promise(toA)).toBe(false);
+      expect(yield* Effect.promise(() => a.peerReachable(b.environmentId))).toBe(true);
+      expect(
+        yield* Effect.promise(() =>
+          a.peerProbe(b.environmentId).then(
+            () => null,
+            (error: unknown) => String(error),
+          ),
+        ),
+      ).toContain("no longer accepts");
+      yield* Effect.promise(() => b.awaitState((state) => state.activeSessions === 1));
+      const newCode = yield* Effect.promise(a.peerCode);
+      // 再承認時に直通アドレスしか提示されなくても、元のリレー経路を新しいセッションで検証する。
+      yield* Effect.promise(() => b.linkPeer(null, a.environmentId, newCode));
+      expect(yield* Effect.promise(() => b.peerProbe(a.environmentId))).toMatchObject({
+        relay: true,
+      });
+      const directToA = yield* Effect.promise(() => b.directProbe(a));
+      expect(yield* Effect.promise(directToA)).toBe(true);
+      yield* Effect.promise(a.disableConnect);
+      expect(yield* Effect.promise(directToA)).toBe(false);
+      yield* Effect.promise(() => b.awaitState((state) => state.activeSessions === 0, 5000));
+    }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerDevice, layerWebSocketGlobal))),
+  );
   it.live("同じ端末でログインし直すと以前のセッションだけが失効する", () =>
     Effect.gen(function* () {
       const world = yield* startWorld;

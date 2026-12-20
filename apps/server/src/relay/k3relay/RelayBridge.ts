@@ -9,6 +9,10 @@ import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 
 import {
+  PEER_LINK_THREAD_HISTORY_ROUTE,
+  PEER_LINK_THREAD_ITEM_ROUTE,
+  PEER_LINK_THREAD_STREAM_ROUTE,
+  K3_RELAY_UPLOAD_ROUTE_PREFIX,
   GUEST_MESSAGE_MAX_ATTACHMENT_BYTES,
   GUEST_ROUTE_PREFIX,
   K3_RELAY_PROVISIONAL_ORIGIN,
@@ -229,6 +233,7 @@ const forwardHttp = Effect.fn("RelayBridge.forwardHttp")(function* (
   request: MuxHttpRequest,
   maxBodyBytes: number,
   refuse: (path: string) => K3RelayUnsupportedFeature | undefined = refusedRelayFeature,
+  peerMembership?: string,
 ) {
   const refused = refuse(request.path);
   if (refused !== undefined) {
@@ -264,7 +269,7 @@ const forwardHttp = Effect.fn("RelayBridge.forwardHttp")(function* (
     ...(body === undefined ? {} : { body, duplex: "half" }),
   };
   const webRequest = new Request(relayUrl(request.path), init);
-  markRelayRequest({ source: webRequest }, { deviceId });
+  markRelayRequest({ source: webRequest }, { deviceId, peerMembership });
   const handler = HttpEffect.toWebHandlerWith<
     never,
     HttpServerRequest.HttpServerRequest | Scope.Scope
@@ -356,6 +361,57 @@ export const makeRelayMuxHandler = (input: {
       input.maxRequestBodyBytes ?? RELAY_MAX_REQUEST_BODY_BYTES,
     ),
     ws: serveWebSocket((request) => forwardWebSocket(input.relay, input.deviceId, request)),
+  });
+
+const peerRoutes = new Set([
+  "GET /.well-known/t3/environment",
+  "POST /oauth/mcp/register",
+  "POST /oauth/mcp/decision",
+  "POST /oauth/mcp/token",
+  "POST /oauth/mcp/revoke",
+  "POST /mcp",
+  "POST /api/peer-link/client-pairing",
+  "GET " + PEER_LINK_THREAD_HISTORY_ROUTE,
+  "GET " + PEER_LINK_THREAD_ITEM_ROUTE,
+  "GET " + PEER_LINK_THREAD_STREAM_ROUTE,
+]);
+
+export const allowsPeerRequest = (method: string, path: string) => {
+  const pathname = path.split("?")[0] ?? "";
+  return (
+    peerRoutes.has(method + " " + pathname) ||
+    (method === "POST" &&
+      pathname.startsWith(K3_RELAY_UPLOAD_ROUTE_PREFIX + "-") &&
+      /^[A-Za-z0-9_-]+$/u.test(pathname.slice(K3_RELAY_UPLOAD_ROUTE_PREFIX.length + 1)))
+  );
+};
+
+export const makePeerMuxHandler = (
+  relay: RelayRouter,
+  deviceId: string,
+  membership: Effect.Effect<string | null>,
+): MuxHandler<MuxStreamError> =>
+  makeMuxHandler({
+    http: (...args: Parameters<ReturnType<typeof serveHttp>>) =>
+      Effect.scoped(
+        serveHttp((request: MuxHttpRequest) =>
+          Effect.gen(function* () {
+            if (!allowsPeerRequest(request.method, request.path))
+              return { status: 403, headers: refusalHeaders };
+            const peerMembership = yield* membership;
+            if (!peerMembership) return { status: 503, headers: refusalHeaders };
+            return yield* forwardHttp(
+              relay,
+              deviceId,
+              request,
+              RELAY_MAX_REQUEST_BODY_BYTES,
+              refusedRelayFeature,
+              peerMembership,
+            );
+          }),
+        )(...args),
+      ),
+    ws: serveWebSocket((request) => request.reject(403)),
   });
 
 /** ゲストのメッセージの添付の上限に、本文の分の余裕を足したもの。 */

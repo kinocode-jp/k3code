@@ -49,6 +49,7 @@ import { parseT3ProjectFile } from "@t3tools/shared/t3ProjectFile";
 import {
   providerOptionDescriptors,
   refuseAgentModePick,
+  withoutAgentModePicks,
   resolveRuntimeMode,
 } from "../../delegatedTaskModes.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
@@ -784,6 +785,7 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
             code: "capability_denied",
             message: "Only a linked environment moving a thread here can import one.",
           });
+        const imports = yield* ThreadImportService.ThreadImportService;
         if (input.messages.some((message) => Option.isNone(DateTime.make(message.createdAt))))
           return yield* new OrchestratorMcpFailure({
             code: "invalid_request",
@@ -793,14 +795,24 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
         const uploadOwner = McpInvocationContext.pendingUploadOwner(scope);
         const { projectId, workspace: scratch } = yield* handoffs.destination(input, uploadOwner);
         const projects = yield* access;
-        const project = yield* projects
+        const lookup = projects
           .getById(projectId)
           .pipe(Effect.mapError(unavailable), Effect.map(Option.getOrUndefined));
-        if (project === undefined)
-          return yield* new OrchestratorMcpFailure({
-            code: "invalid_request",
-            message: "The project was not found.",
-          });
+        const project = yield* lookup;
+        if (input.source.confirming) {
+          const receipt = yield* imports
+            .receipt(
+              { source: input.source, projectId },
+              project === undefined ? undefined : scope.client.sessionId,
+            )
+            .pipe(Effect.mapError(unavailable));
+          if (receipt) return receipt;
+        }
+        const missingProject = new OrchestratorMcpFailure({
+          code: input.source.confirming ? "handoff_not_imported" : "invalid_request",
+          message: "The project was not found.",
+        });
+        if (project === undefined) return yield* missingProject;
         if (input.subagentBranches?.length && input.bundle === undefined)
           return yield* new OrchestratorMcpFailure({
             code: "invalid_request",
@@ -829,18 +841,26 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
         const provider = OrchestrationMcp.withWorkspaceModels(providers, cwd).find(
           (candidate) => candidate.instanceId === instanceId,
         );
+        const descriptors = providerOptionDescriptors(provider);
+        // 再承認で権限が狭まった場合、以前のセッションのモード指定は再適用しない。
+        const modelSelection =
+          input.source.confirming && runtimeMode !== "full-access" && options?.length
+            ? {
+                ...input.modelSelection,
+                options: withoutAgentModePicks(options, descriptors) ?? [],
+              }
+            : input.modelSelection;
         yield* refuseAgentModePick({
           callerRuntimeMode: runtimeMode,
-          picked: input.modelSelection.options,
-          descriptors: providerOptionDescriptors(provider),
+          picked: modelSelection.options,
+          descriptors,
           held: undefined,
         });
         // A mode this provider does not offer steps down, so the thread shows what it runs in.
         const offeredMode = yield* resolveRuntimeMode(runtimeMode, undefined, {
-          modelSelection: input.modelSelection,
+          modelSelection,
           supportedRuntimeModes: provider?.supportedRuntimeModes,
         });
-        const imports = yield* ThreadImportService.ThreadImportService;
         const bundle = input.bundle;
         const workspace =
           bundle === undefined
@@ -861,6 +881,15 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
           .importThread({
             ...moved,
             projectId,
+            // 照合と並行して到着した最初の要求も、削除済みのプロジェクトには復元しない。
+            beforeCreate: lookup.pipe(
+              Effect.filterOrFail(
+                (found) => found !== undefined,
+                () => missingProject,
+              ),
+              Effect.asVoid,
+            ),
+            modelSelection,
             ...(scope.threadGroups === true && group !== undefined ? { group } : {}),
             ...(worktreePath === undefined ? {} : { worktreePath }),
             runtimeMode: offeredMode,
@@ -869,9 +898,26 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
             ...(workspace === undefined ? {} : { workspace }),
           })
           .pipe(
+            // 再承認したリンクには確定済みの移動先だけを返し、元の権限で作業を再実行しない。
+            Effect.catchTags({
+              ThreadImportOtherLinkError: (error) =>
+                input.source.confirming
+                  ? Effect.succeed({
+                      threadId: error.threadId,
+                      projectId,
+                      created: false,
+                      runId: null,
+                    })
+                  : Effect.fail(error),
+            }),
             Effect.mapError((error) =>
               error._tag === "OrchestratorMcpFailure"
-                ? error
+                ? input.source.confirming
+                  ? new OrchestratorMcpFailure({
+                      code: "handoff_not_imported",
+                      message: error.message,
+                    })
+                  : error
                 : new OrchestratorMcpFailure({
                     code:
                       error._tag === "ThreadImportProjectMismatchError" ||

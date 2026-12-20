@@ -2,7 +2,7 @@ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell
 import { botOfThread, useEnvironmentBots } from "../../bots/useBots";
 import { useGT, useMessages } from "gt-react-native";
 import { hasUnseenCompletion } from "@t3tools/client-runtime/state/thread-status";
-import { threadRowStatusLabel } from "../../threads/thread-list-v2-items";
+import { threadRowStatusLabel } from "../../threads/thread-list-items";
 import { useState } from "react";
 import { Pressable } from "react-native";
 import { AppText as Text } from "../../../components/ui/AppText";

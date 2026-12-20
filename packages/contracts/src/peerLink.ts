@@ -29,6 +29,7 @@ export type PeerLinkStatus = typeof PeerLinkStatus.Type;
 export const PeerLinkSummary = Schema.Struct({
   ...PeerLink.fields,
   status: PeerLinkStatus,
+  handoffUpdateRequired: Schema.optionalKey(Schema.Boolean),
 });
 export type PeerLinkSummary = typeof PeerLinkSummary.Type;
 
@@ -193,6 +194,7 @@ export const PeerLinkLinkPairingInput = Schema.Struct({
 export type PeerLinkLinkPairingInput = typeof PeerLinkLinkPairingInput.Type;
 
 const peerLinkClientPairingTarget = {
+  connectOnly: Schema.optionalKey(Schema.Boolean),
   environmentId: EnvironmentId,
   label: Schema.String,
   /** The addresses this environment reaches the linked one at; the client tries them itself. */

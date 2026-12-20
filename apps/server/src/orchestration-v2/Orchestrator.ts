@@ -11833,6 +11833,19 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         });
       if (thread.deletedAt !== null) return yield* reject(`Thread ${thread.id} is deleted.`);
       const current = thread.handoff?.state ?? null;
+      if (
+        command.expectedHandoffId !== undefined &&
+        thread.handoff?.handoffId !== command.expectedHandoffId
+      ) {
+        return yield* reject("This move is no longer current.");
+      }
+      if (
+        command.handoff === null &&
+        thread.handoff?.state === "departing" &&
+        thread.handoff.confirmingImport
+      ) {
+        return yield* reject("The other machine may already have restored this thread.");
+      }
       if (current !== command.expected) {
         return yield* reject(
           current === null
