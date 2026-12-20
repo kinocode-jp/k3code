@@ -811,6 +811,7 @@ const make = Effect.gen(function* () {
           environmentId: hereId,
           threadId,
           handoffId: handoff.handoffId,
+          ...(handoff.confirmingImport ? { confirming: true } : {}),
           ...(issues?.length ? { issues } : {}),
           ...(pullRequests?.length ? { pullRequests } : {}),
         },
@@ -856,8 +857,9 @@ const make = Effect.gen(function* () {
       const reply = yield* Effect.result(importThere);
       if (reply._tag === "Success") return reply.success;
       if (reply.failure.code !== "orchestration_error") {
-        // 失効した承認では以前の復元結果を確認できない。再承認までは元の実行を止めておく。
-        uncertain = handoff.confirmingImport === true && reply.failure.code === "capability_denied";
+        // 再照会で認証や入力検証が失敗しても、前回の復元の成否は分からない。
+        uncertain =
+          handoff.confirmingImport === true && reply.failure.code !== "handoff_not_imported";
         return yield* fromRemote(reply.failure);
       }
       uncertain = true;

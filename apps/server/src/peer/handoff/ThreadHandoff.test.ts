@@ -629,6 +629,7 @@ it.live.each([
           expect(before.thread.handoff?.state).toBe("departing");
           if (checkoutRemoved) {
             expect((yield* b.orchestrator.getShellSnapshot()).threads).toHaveLength(1);
+            yield* linkTo(a.links, b, "approval-required");
             yield* fileSystem.remove(laptopRepo, { recursive: true });
           }
           yield* a.handoff.settle(threadId);
@@ -648,6 +649,7 @@ it.live.each([
         expect(there.messages.some((message) => message.text.includes("LAPTOP_QUESTION"))).toBe(
           true,
         );
+        expect(yield* Ref.get(boxTurns)).toHaveLength(1);
         const [firstTurn] = yield* Ref.get(boxTurns);
         expect(firstTurn?.text).toContain("LAPTOP_QUESTION");
         expect(firstTurn?.text).toContain("Continue where it left off.");

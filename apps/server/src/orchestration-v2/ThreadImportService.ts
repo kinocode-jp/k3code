@@ -145,7 +145,7 @@ const make = Effect.gen(function* () {
       Effect.gen(function* () {
         const existing = yield* threads
           .getThreadShell(threadId)
-          .pipe(Effect.orElseSucceed(() => null));
+          .pipe(Effect.mapError((cause) => new ThreadImportWriteError({ threadId, cause })));
         let landed = existing;
         if (existing === null) {
           const workspace = input.workspace === undefined ? undefined : yield* input.workspace;

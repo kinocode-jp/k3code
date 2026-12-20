@@ -811,9 +811,26 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
             ...(workspace === undefined ? {} : { workspace }),
           })
           .pipe(
+            // 再承認したリンクには確定済みの移動先だけを返し、元の権限で作業を再実行しない。
+            Effect.catchTags({
+              ThreadImportOtherLinkError: (error) =>
+                input.source.confirming
+                  ? Effect.succeed({
+                      threadId: error.threadId,
+                      projectId: input.projectId,
+                      created: false,
+                      runId: null,
+                    })
+                  : Effect.fail(error),
+            }),
             Effect.mapError((error) =>
               error._tag === "OrchestratorMcpFailure"
-                ? error
+                ? input.source.confirming
+                  ? new OrchestratorMcpFailure({
+                      code: "handoff_not_imported",
+                      message: error.message,
+                    })
+                  : error
                 : new OrchestratorMcpFailure({
                     code:
                       error._tag === "ThreadImportProjectMismatchError" ||

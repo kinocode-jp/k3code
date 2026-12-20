@@ -776,6 +776,7 @@ export const OrchestratorMcpThreadImportInput = Schema.Struct({
     environmentId: EnvironmentId,
     threadId: ThreadId,
     handoffId: TrimmedNonEmptyString.check(Schema.isMaxLength(128)),
+    confirming: Schema.optionalKey(Schema.Boolean),
     issues: Schema.optionalKey(Schema.Array(ThreadIssueLink).check(Schema.isMaxLength(100))),
     pullRequests: Schema.optionalKey(
       Schema.Array(
@@ -1213,6 +1214,7 @@ export class OrchestratorMcpFailure extends Schema.TaggedError<OrchestratorMcpFa
       "orchestration_error",
       "thread_credential_required",
       "target_required",
+      "handoff_not_imported",
     ]),
     message: Schema.String,
   },
