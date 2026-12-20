@@ -531,7 +531,11 @@ function BotBookmarkChip(props: {
   }, [attentionCount, unreadCount]);
 
   return (
-    <Menu>
+    <Menu
+      onOpenChange={(open) => {
+        if (open && threads.length === 1) onOpenThread(threads[0]!.id);
+      }}
+    >
       <MenuTrigger
         render={
           <button
