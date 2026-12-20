@@ -240,6 +240,7 @@ const decodeDirectory = Schema.decodeUnknownOption(
       Schema.Struct({
         hostId: Schema.String,
         hk: Schema.String,
+        membership: Schema.String.check(Schema.isPattern(/^[A-F0-9]{64}$/u)),
         online: Schema.Boolean,
         hostName: Schema.NullOr(Schema.String),
       }),
@@ -259,7 +260,8 @@ export const signedPeerHosts = Effect.fn("RelayHostEnrollment.signedPeerHosts")(
     params: [["ownerId", account.accountId]],
   });
   const reply = yield* postHostJson(account.relayUrl + route, request);
-  if (reply.status !== 200) return null;
+  if (reply.status === 403) return null;
+  if (reply.status !== 200) return yield* relayFailure("relay-unreachable");
   const decoded = yield* Effect.fromOption(decodeDirectory(reply.json));
   return decoded.hosts.flatMap((host) => {
     const key = decodeBase64url(host.hk, 32);

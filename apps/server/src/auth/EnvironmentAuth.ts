@@ -66,7 +66,11 @@ import {
   PEER_LINK_PAIRING_SUBJECT_PREFIX,
 } from "../persistence/AuthPairingLinks.ts";
 import { requestUrl } from "../requestUrl.ts";
-import { isRelayRequest, relayPeerHostIdOf, RELAY_CLIENT_ADDRESS } from "./transportSecurity.ts";
+import {
+  isRelayRequest,
+  relayPeerMembershipOf,
+  RELAY_CLIENT_ADDRESS,
+} from "./transportSecurity.ts";
 
 const DEFAULT_SESSION_SUBJECT = "cli-issued-session";
 export const INTERNAL_ADMINISTRATIVE_BOOTSTRAP_SUBJECT = "administrative-bootstrap";
@@ -716,7 +720,7 @@ export class EnvironmentAuth extends Context.Service<
       readonly label: string;
       readonly access: AuthMcpClientAccess;
       readonly peerLink: boolean;
-      readonly peerHostId?: string | undefined;
+      readonly peerMembership?: string | undefined;
       readonly client: AuthClientMetadata;
       /**
        * `otherSessionRevocationCount` read before the sign-in was approved. The session is
@@ -1876,23 +1880,25 @@ export const make = Effect.gen(function* () {
             });
           }
           if (session.peerAccountSession) {
-            const { peerHostId, signedInAt } = session.peerAccountSession;
+            const { peerMembership, signedInAt } = session.peerAccountSession;
             const account = yield* localSession;
-            const via = relayPeerHostIdOf(request);
+            const via = relayPeerMembershipOf(request);
             // 直通ではリレーの切断通知が効かない。更新を許す前に双方の所属を照合する。
             const accepted =
               account.signedInAt === signedInAt &&
               (via !== undefined
-                ? via === peerHostId
+                ? via === peerMembership
                 : yield* identity.getKeypair.pipe(
                     Effect.flatMap((keys) => signedPeerHosts(account, keys)),
                     Effect.provideService(SecureRandom.SecureRandom, random),
                     Effect.provide(FetchHttpClient.layer),
                     Effect.timeout("5 seconds"),
                     Effect.map(
-                      (hosts) => hosts?.some((host) => host.hostId === peerHostId) === true,
+                      (hosts) => hosts?.some((host) => host.membership === peerMembership) === true,
                     ),
-                    Effect.orElseSucceed(() => false),
+                    Effect.mapError(
+                      (cause) => new ServerAuthSessionCredentialValidationError({ cause }),
+                    ),
                   ));
             if (!accepted)
               return yield* new ServerAuthInvalidCredentialError({
@@ -1938,8 +1944,8 @@ export const make = Effect.gen(function* () {
 
   const issueMcpClientSession: EnvironmentAuth["Service"]["issueMcpClientSession"] = (input) => {
     const issue = Effect.gen(function* () {
-      const peerAccountSession = input.peerHostId
-        ? { peerHostId: input.peerHostId, signedInAt: (yield* localSession).signedInAt }
+      const peerAccountSession = input.peerMembership
+        ? { peerMembership: input.peerMembership, signedInAt: (yield* localSession).signedInAt }
         : undefined;
       return yield* sessions
         .issue({

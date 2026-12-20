@@ -24,7 +24,7 @@ export type RequestTransportKind = "loopback" | "tailscale" | "tunnel" | "lan-or
  */
 const relayRequestSources = new WeakMap<
   object,
-  { readonly deviceId: string | undefined; readonly peerHostId?: string | undefined }
+  { readonly deviceId: string | undefined; readonly peerMembership?: string | undefined }
 >();
 const relayMcpIngressSources = new WeakMap<object, string>();
 
@@ -63,18 +63,21 @@ export const relayMcpIngressBaseUrl = (request: RelayMarkable): string | undefin
  */
 export const markRelayRequest = <R extends RelayMarkable>(
   request: R,
-  device?: { readonly deviceId: string; readonly peerHostId?: string | undefined },
+  device?: { readonly deviceId: string; readonly peerMembership?: string | undefined },
 ): R => {
   const source = request.source;
   if (typeof source !== "object" || source === null) {
     throw new TypeError("A relay request needs an object source to carry the relay mark.");
   }
-  relayRequestSources.set(source, { deviceId: device?.deviceId, peerHostId: device?.peerHostId });
+  relayRequestSources.set(source, {
+    deviceId: device?.deviceId,
+    peerMembership: device?.peerMembership,
+  });
   return request;
 };
 
-export const relayPeerHostIdOf = (request: RelayMarkable) =>
-  request.source ? relayRequestSources.get(request.source)?.peerHostId : undefined;
+export const relayPeerMembershipOf = (request: RelayMarkable) =>
+  request.source ? relayRequestSources.get(request.source)?.peerMembership : undefined;
 
 /** Whether the `RelayConnector` marked this request. */
 export const isRelayRequest = (request: RelayMarkable): boolean => {

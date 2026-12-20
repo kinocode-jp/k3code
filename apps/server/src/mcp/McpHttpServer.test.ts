@@ -1029,7 +1029,11 @@ it.effect("admits provider and OAuth client credentials and points only clients 
           Layer.succeed(McpHttpServer.McpClientAuthenticator, {
             authenticate: (request) =>
               Effect.succeed(
-                request.headers.authorization === `Bearer ${clientToken}` ? clientScope : undefined,
+                request.headers.authorization === "Bearer temporarily-unavailable"
+                  ? ("unavailable" as const)
+                  : request.headers.authorization === `Bearer ${clientToken}`
+                    ? clientScope
+                    : undefined,
               ),
           }),
         ),
@@ -1090,6 +1094,7 @@ it.effect("admits provider and OAuth client credentials and points only clients 
         `end ${authSpan?.spanId}`,
       );
       expect((yield* call(clientToken)).status).toBe(200);
+      expect((yield* call("temporarily-unavailable")).status).toBe(503);
       expect(seen.map((scope) => scope.requestNamespace)).toEqual([
         "provider-session",
         "client:session-1",

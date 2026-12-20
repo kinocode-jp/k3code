@@ -494,7 +494,10 @@ const SIGNING_SECRET_NAME = "server-signing-key";
 const DEFAULT_SESSION_TTL = Duration.days(30);
 const DEFAULT_WEBSOCKET_TOKEN_TTL = Duration.minutes(5);
 
-const PeerAccountSession = Schema.Struct({ signedInAt: Schema.Number, peerHostId: Schema.String });
+const PeerAccountSession = Schema.Struct({
+  signedInAt: Schema.Number,
+  peerMembership: Schema.String,
+});
 const SessionClaims = Schema.Struct({
   v: Schema.Literals([1, 2]),
   kind: Schema.Literal("session"),

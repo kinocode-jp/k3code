@@ -50,7 +50,7 @@ import {
   timingSafeEqualBase64Url,
 } from "./utils.ts";
 import { requestUrl } from "../requestUrl.ts";
-import { relayPeerHostIdOf, relayMcpIngressBaseUrl } from "./transportSecurity.ts";
+import { relayPeerMembershipOf, relayMcpIngressBaseUrl } from "./transportSecurity.ts";
 
 // Request-derived origins support loopback, Tailscale and tunnels.
 // Signed client metadata keeps unauthenticated registration stateless.
@@ -711,7 +711,7 @@ const make = Effect.gen(function* () {
           label: pending.clientName,
           access: pending.access,
           peerLink: pending.peerLink,
-          peerHostId: pending.peerLink ? relayPeerHostIdOf(request) : undefined,
+          peerMembership: pending.peerLink ? relayPeerMembershipOf(request) : undefined,
           client: deriveAuthClientMetadata({ request }),
           approvedAtRevocationCount: pending.approvedAtRevocationCount,
         })
@@ -795,10 +795,11 @@ export const layerMcpClientAuthenticator = Layer.effect(
               }),
             ),
             Effect.catch((error) =>
-              (EnvironmentAuth.isServerAuthCredentialError(error)
-                ? Effect.void
-                : Effect.logWarning("MCP client authentication failed.", { cause: error })
-              ).pipe(Effect.as(undefined)),
+              EnvironmentAuth.isServerAuthCredentialError(error)
+                ? Effect.undefined
+                : Effect.logWarning("MCP client authentication failed.", {
+                    reason: error._tag,
+                  }).pipe(Effect.as("unavailable" as const)),
             ),
           );
         },

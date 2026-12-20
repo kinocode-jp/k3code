@@ -856,8 +856,8 @@ const make = Effect.gen(function* () {
       const reply = yield* Effect.result(importThere);
       if (reply._tag === "Success") return reply.success;
       if (reply.failure.code !== "orchestration_error") {
-        // A retried import returns the thread an earlier one created, so a refusal means none landed.
-        uncertain = false;
+        // 失効した承認では以前の復元結果を確認できない。再承認までは元の実行を止めておく。
+        uncertain = handoff.confirmingImport === true && reply.failure.code === "capability_denied";
         return yield* fromRemote(reply.failure);
       }
       uncertain = true;

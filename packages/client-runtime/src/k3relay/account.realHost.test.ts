@@ -366,6 +366,7 @@ describe("K3 Relay accounts, end to end", () => {
       expect(yield* Effect.promise(() => b.peerReachable(a.environmentId))).toBe(false);
       yield* signInHost(world, b);
       expect(yield* Effect.promise(toB)).toBe(false);
+      expect(yield* Effect.promise(toA)).toBe(false);
       expect(yield* Effect.promise(() => a.peerReachable(b.environmentId))).toBe(true);
       expect(
         yield* Effect.promise(() =>

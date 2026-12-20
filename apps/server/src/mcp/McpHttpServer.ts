@@ -188,7 +188,7 @@ export class McpClientAuthenticator extends Context.Service<
   {
     readonly authenticate: (
       request: HttpServerRequest.HttpServerRequest,
-    ) => Effect.Effect<McpInvocationContext.McpInvocationScope | undefined>;
+    ) => Effect.Effect<McpInvocationContext.McpInvocationScope | "unavailable" | undefined>;
   }
 >()("t3/mcp/McpHttpServer/McpClientAuthenticator") {}
 
@@ -422,6 +422,7 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
       (Option.isSome(clients) && token.length > 0
         ? yield* clients.value.authenticate(request)
         : undefined);
+    if (invocation === "unavailable") return HttpServerResponse.empty({ status: 503 });
     if (!invocation) {
       yield* Effect.logWarning("rejected MCP request with an unusable credential", {
         reason:

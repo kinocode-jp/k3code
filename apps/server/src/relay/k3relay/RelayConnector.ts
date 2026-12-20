@@ -2162,39 +2162,36 @@ const make = Effect.gen(function* () {
     if (!account) return;
     const verifyMembership = Effect.gen(function* () {
       const info = yield* channel.sessionInfo.pipe(Effect.orElseSucceed(() => null));
-      if (!info?.deviceAuthenticated) return false;
+      if (!info?.deviceAuthenticated) return null;
       const source = relayHostId(info.device.publicKey);
       const current = yield* peers.directory;
-      return (
-        current !== null &&
-        current.account.accountId === account.account.accountId &&
-        current.account.signedInAt === account.account.signedInAt &&
-        current.account.relayUrl === account.account.relayUrl &&
-        current.hosts.some((host) => host.hostId === source)
-      );
+      if (
+        !current ||
+        current.account.accountId !== account.account.accountId ||
+        current.account.signedInAt !== account.account.signedInAt ||
+        current.account.relayUrl !== account.account.relayUrl
+      )
+        return null;
+      return current.hosts.find((host) => host.hostId === source)?.membership ?? null;
     });
-    // 同じ暗号化セッション内ではリレーが削除時に切断する。ホスト側でも定期的に在籍を確認する。
+    // 同じ暗号化セッション内ではリレーが削除時に切断する。ホスト側でも定期的に双方の登録を照合する。
     const admitted = yield* Effect.cached(verifyMembership);
-    const authorized = Effect.gen(function* () {
-      if (!(yield* admitted)) return false;
+    const membership = Effect.gen(function* () {
+      const binding = yield* admitted;
+      if (!binding) return null;
       const here = yield* peers.local;
-      return (
-        here?.account.signedInAt === account.account.signedInAt &&
+      return here?.account.signedInAt === account.account.signedInAt &&
         here.account.accountId === account.account.accountId &&
         here.account.relayUrl === account.account.relayUrl
-      );
+        ? binding
+        : null;
     });
     const mux = yield* makeMuxHost({
       socket: requireAuthenticatedDevice(channel),
       handler: (open, stream) =>
         Effect.flatMap(channel.sessionInfo, (info) =>
           info.deviceAuthenticated
-            ? makePeerMuxHandler(
-                relayRouter,
-                info.device.deviceId,
-                relayHostId(info.device.publicKey),
-                authorized,
-              )(open, stream)
+            ? makePeerMuxHandler(relayRouter, info.device.deviceId, membership)(open, stream)
             : Effect.interrupt,
         ),
       limits: muxLimitsFor(settings),
@@ -2202,9 +2199,11 @@ const make = Effect.gen(function* () {
     yield* Effect.raceFirst(
       mux.closed,
       Effect.gen(function* () {
+        const binding = yield* admitted;
+        if (!binding) return;
         do {
           yield* Effect.sleep("30 seconds");
-        } while (yield* verifyMembership);
+        } while ((yield* verifyMembership) === binding);
       }),
     );
   });
