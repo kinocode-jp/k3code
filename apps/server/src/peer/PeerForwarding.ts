@@ -291,7 +291,10 @@ const make = Effect.gen(function* () {
       yield* forwardingCaller(scope);
       yield* requireEnabled;
       const [listed, devices] = yield* Effect.all(
-        [links.list.pipe(Effect.mapError(linkStorageFailure)), links.discover],
+        [
+          links.list.pipe(Effect.mapError(linkStorageFailure)),
+          scope.thread ? links.discover : Effect.succeed([]),
+        ],
         { concurrency: 2 },
       );
       const existing = new Set(listed.map((link) => link.environmentId));
