@@ -36,6 +36,7 @@ import {
 } from "~/threadPopoutStore";
 import { saveLayout } from "~/popoutLayout";
 import {
+  CODEX_PROVIDER,
   ENVIRONMENT_ID,
   PROJECT_ID,
   answerRpc,
@@ -466,10 +467,69 @@ it.each(["new", "existing"] as const)(
   },
 );
 
-it("keeps usage accessible at the top right when the desktop chat has no quota data", async () => {
+it("keeps the selected provider quota above the right edge of the composer while typing", async () => {
+  const viewport = { width: window.innerWidth, height: window.innerHeight };
+  await page.viewport(1280, 800);
+  await using _restoreViewport = {
+    [Symbol.asyncDispose]: () => page.viewport(viewport.width, viewport.height),
+  };
+  using _environment = installFakeEnvironment([], {
+    providers: [
+      {
+        ...CODEX_PROVIDER,
+        usageLimits: {
+          checkedAt: "2026-03-17T19:12:28.000Z",
+          windows: [{ id: "primary", kind: "session", label: "5h", usedPercent: 27 }],
+        },
+      },
+    ],
+  });
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const draftId = DraftId.make("draft-usage");
+  useComposerDraftStore
+    .getState()
+    .setProjectDraftThreadId(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID), draftId, {
+      threadId: ThreadId.make("thread-usage"),
+    });
+  const router = getRouter(createMemoryHistory({ initialEntries: [`/draft/${draftId}`] }));
+  await router.load();
+  const { default: appCss } = await import("~/index.css?inline");
+  await using _app = await render(
+    <>
+      <style>{appCss}</style>
+      <AppRoot router={router} />
+    </>,
+    { router: false },
+  );
+  const editor = page.getByTestId("composer-editor");
+  await expect.element(editor).toBeVisible();
+  const quota = page.getByRole("button", { name: /73% left/ });
+  await expect.element(quota).toBeVisible();
+  const checkPosition = () => {
+    const input = editor.element().getBoundingClientRect();
+    const pill = quota.element().getBoundingClientRect();
+    expect(input.top - pill.bottom).toBeGreaterThanOrEqual(0);
+    expect(input.top - pill.bottom).toBeLessThan(80);
+    expect(Math.abs(input.right - pill.right)).toBeLessThan(40);
+  };
+  checkPosition();
+  await editor.click();
+  await userEvent.keyboard("draft");
+  await expect.element(editor).toHaveTextContent("draft");
+  checkPosition();
+});
+
+it("keeps usage accessible above the composer when the desktop chat has no quota data", async () => {
   const thread = threadWithHistory("usage-desktop", 1);
   using _environment = installFakeEnvironment([thread]);
+  const viewport = { width: window.innerWidth, height: window.innerHeight };
   await page.viewport(1280, 800);
+  await using _restoreViewport = {
+    [Symbol.asyncDispose]: () => page.viewport(viewport.width, viewport.height),
+  };
   __setClientSettingsForTests({
     ...DEFAULT_CLIENT_SETTINGS,
     onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
@@ -487,11 +547,15 @@ it("keeps usage accessible at the top right when the desktop chat has no quota d
     { router: false },
   );
   await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
-  const lane = document.querySelector(".chat-banner-lane")!;
-  const usage = page.elementLocator(lane).getByRole("button", { name: "Usage", exact: true });
+  const usage = page
+    .getByRole("button", { name: "Usage", exact: true })
+    .filter({ hasText: "Usage" });
   await expect.element(usage).toBeVisible();
+  const input = page.getByTestId("composer-editor").element().getBoundingClientRect();
   const bounds = usage.element().getBoundingClientRect();
-  expect(lane.getBoundingClientRect().right - bounds.right).toBeLessThan(20);
+  expect(input.top - bounds.bottom).toBeGreaterThanOrEqual(0);
+  expect(input.top - bounds.bottom).toBeLessThan(80);
+  expect(Math.abs(input.right - bounds.right)).toBeLessThan(40);
   await usage.click();
   await vi.waitFor(() => expect(router.state.location.pathname).toBe("/usage"));
 });
@@ -966,11 +1030,12 @@ it("スマホとタブレットではタップ、PCではTabキーとクリッ�
   for (const method of ["Tab", "click"]) {
     await userEvent.click(editor);
     await userEvent.keyboard("{ControlOrMeta>}a{/ControlOrMeta}{Backspace}");
-    await expect.element(page.getByText("Click to insert suggestion")).toBeVisible();
+    const suggestion = page.getByRole("button", { name: "Use suggested prompt" });
+    await expect.element(suggestion).toBeVisible();
     if (method === "Tab") {
       await userEvent.keyboard("{Tab}");
     } else {
-      await page.getByText("Click to insert suggestion").click();
+      await suggestion.click();
     }
     await expect.element(editor).toHaveTextContent("Check the touch composer tests");
   }

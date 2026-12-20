@@ -35,6 +35,15 @@ function rememberContentHeight(attachmentId: string, height: number) {
   }
 }
 
+function htmlRenderFrameSrc(src: string) {
+  const url = new URL(src, window.location.href);
+  // Only the HTTP server handles this flag. A query invalidates a relay blob URL.
+  if (url.protocol === "http:" || url.protocol === "https:") {
+    url.searchParams.set(HTML_RENDER_FULLSCREEN_PARAM, "");
+  }
+  return url.href;
+}
+
 export function HtmlRenderFrame(props: {
   readonly environmentId: EnvironmentId;
   readonly htmlRender: HtmlRenderReference;
@@ -67,9 +76,7 @@ export function HtmlRenderFrame(props: {
   const [loaded, setLoaded] = useState<{ src: string; expiresAt: number } | null>(null);
   const assetUrl = useLongLivedAssetUrl(loaded === null ? props.environmentId : null, resource);
   if (loaded === null && assetUrl._tag === "Success") {
-    const url = new URL(assetUrl.url, window.location.href);
-    url.searchParams.set(HTML_RENDER_FULLSCREEN_PARAM, "");
-    setLoaded({ src: url.href, expiresAt: assetUrl.expiresAt });
+    setLoaded({ src: htmlRenderFrameSrc(assetUrl.url), expiresAt: assetUrl.expiresAt });
   }
   const src = loaded?.src ?? null;
   const failed = loaded === null && assetUrl._tag === "Failure";
@@ -129,9 +136,7 @@ export function HtmlRenderFrame(props: {
                         ? src
                         : await refresh().catch(() => null);
                     if (url !== null) {
-                      const fullscreenUrl = new URL(url, window.location.href);
-                      fullscreenUrl.searchParams.set(HTML_RENDER_FULLSCREEN_PARAM, "");
-                      setExpandedSrc(fullscreenUrl.href);
+                      setExpandedSrc(htmlRenderFrameSrc(url));
                     } else
                       toastManager.add({
                         type: "error",

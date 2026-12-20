@@ -17,7 +17,7 @@ import { msg, T, useGT, useMessages, plural, part } from "gt-react";
 import { GaugeIcon } from "lucide-react";
 
 import { useNowMinute } from "../../hooks/useNowMinute";
-import { m, type MessageResolver } from "../../i18n/messages";
+import type { MessageResolver } from "../../i18n/messages";
 import { ensureLocalApi } from "../../localApi";
 import { formatUpcomingTimestamp } from "../../timestampFormat";
 import { Button } from "../ui/button";
@@ -93,7 +93,7 @@ export function ComposerUsagePill({
         });
   if (summary === null) {
     return onOpenUsage ? (
-      <Button variant="outline" size="xs" onClick={onOpen ?? onOpenUsage}>
+      <Button variant="outline" size="xs" className="ms-auto" onClick={onOpen ?? onOpenUsage}>
         <GaugeIcon className="size-3.5" />
         <T>Usage</T>
       </Button>
@@ -124,8 +124,8 @@ export function ComposerUsagePill({
       className="ms-auto"
       title={description}
       aria-label={description}
-      disabled={onOpen === undefined}
-      onClick={onOpen}
+      disabled={!onOpen && !onOpenUsage}
+      onClick={onOpen ?? onOpenUsage}
     >
       <span
         className={
@@ -137,7 +137,7 @@ export function ComposerUsagePill({
         }
       >
         <GaugeIcon className="size-3.5" />
-        {reset && <span className="tabular-nums">{reset} ·</span>}
+        {reset && <span className="hidden tabular-nums @md/shortcuts:inline">{reset} ·</span>}
         <span className="tabular-nums">{gt`${{ left }}% left`}</span>
       </span>
     </Button>

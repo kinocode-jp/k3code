@@ -12,12 +12,16 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { cdp, page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
+import { useLongLivedAssetUrl } from "~/assets/longLivedAssetUrls";
 import { OwnerWindowContext } from "~/lib/ownerWindow";
 import { render } from "../../../test/render";
 
 import { HtmlRenderDialog } from "../chat/HtmlRenderDialog";
+import { HtmlRenderFrame } from "../chat/HtmlRenderFrame";
 import { BrowserDocumentFrame, HtmlRenderDocument } from "./BrowserDocumentFrame";
 import { PreviewPositionKey } from "./previewPosition";
+
+vi.mock(import("~/assets/longLivedAssetUrls"), () => ({ useLongLivedAssetUrl: vi.fn() }));
 
 const links = vi.hoisted(() => ({
   openLink: vi.fn(async () => undefined),
@@ -48,6 +52,32 @@ const sizeChanged = (height: number) => ({
 });
 
 describe("HtmlRenderDocument", () => {
+  it("中継で受け取ったHTMLを会話内と全画面で読み込める", async () => {
+    const html = "<button>Play</button>";
+    const url = URL.createObjectURL(new Blob([html], { type: "text/html" }));
+    using _url = { [Symbol.dispose]: () => URL.revokeObjectURL(url) };
+    vi.mocked(useLongLivedAssetUrl).mockReturnValue({
+      _tag: "Success",
+      url,
+      expiresAt: Date.now() + 3_600_000,
+    });
+    await using _screen = await render(
+      <HtmlRenderFrame
+        environmentId={EnvironmentId.make("relay")}
+        htmlRender={{ attachmentId: "relay-report", title: "Report", height: 300 }}
+        threadRef={undefined}
+      />,
+    );
+    await page
+      .frameLocator(page.getByTitle("Report"))
+      .getByRole("button", { name: "Play" })
+      .click();
+    await page.getByRole("button", { name: "Open full screen" }).click();
+    const frame = page.getByRole("dialog").getByTitle("Report");
+    await expect.element(frame).toBeVisible();
+    await page.frameLocator(frame).getByRole("button", { name: "Play" }).click();
+  });
+
   it("focuses the fullscreen document and closes on an unhandled Escape", async () => {
     const reported = vi.fn();
     const listener = new AbortController();

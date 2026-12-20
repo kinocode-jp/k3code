@@ -958,7 +958,7 @@ export default function ChatView(props: ChatViewProps) {
   const isPaneTopLeft = !pane || (pane.edges.atTop && pane.edges.atLeft);
   const isPaneTopRight = !pane || (pane.edges.atTop && pane.edges.atRight);
   const isMobileViewport = useMediaQuery("max-sm");
-  const floatingUsage = isElectron || !isMobileViewport;
+  const floatingUsagePanel = isElectron || !isMobileViewport;
   // Focusing the composer without a tap raises the on-screen keyboard on touch devices.
   const isCoarsePointer = useMediaQuery({ pointer: "coarse" });
   const [workspaceLayoutElement, setWorkspaceLayoutElement] = useState<HTMLDivElement | null>(null);
@@ -3332,7 +3332,7 @@ export default function ChatView(props: ChatViewProps) {
       deriveProviderExtensionStatuses(serverProjection),
     );
     const extensionStatusItems = extensionStatusBanner === null ? [] : [extensionStatusBanner];
-    const usageLimitsItems = !floatingUsage && usageLimitsBanner ? [usageLimitsBanner] : [];
+    const usageLimitsItems = !floatingUsagePanel && usageLimitsBanner ? [usageLimitsBanner] : [];
     const projectCloneItems = projectCloneBannerItem === null ? [] : [projectCloneBannerItem];
     // An approval's feedback goes to that approval; the armed session waits for the next message.
     const freshSessionItems =
@@ -4255,8 +4255,8 @@ export default function ChatView(props: ChatViewProps) {
   const usagePill =
     composerMounted && canOperateThread ? (
       <ComposerUsagePill
-        showResetTime={floatingUsage}
-        onOpenUsage={floatingUsage ? () => void navigate({ to: "/usage" }) : undefined}
+        showResetTime={floatingUsagePanel}
+        onOpenUsage={floatingUsagePanel ? () => void navigate({ to: "/usage" }) : undefined}
         instanceId={activeProviderInstanceId}
         model={activeUsageModel}
         providers={providerStatuses}
@@ -4510,20 +4510,14 @@ export default function ChatView(props: ChatViewProps) {
                   setThreadError={setThreadError}
                   setThreadErrorBannerDismissTick={setThreadErrorBannerDismissTick}
                 >
-                  {floatingUsage && (
+                  {floatingUsagePanel && usageLimitsBanner && canOperateThread && (
                     <div
                       className="flex min-h-0 flex-col items-end px-3 pt-1"
                       inert={queuedRunEdit.isSaving}
                     >
-                      {usageLimitsBanner && canOperateThread ? (
-                        <div className="pointer-events-auto w-full max-w-md overflow-y-auto overscroll-contain rounded-xl bg-background shadow-lg">
-                          <ComposerBannerStack items={[usageLimitsBanner]} detached />
-                        </div>
-                      ) : (
-                        <div className="pointer-events-auto rounded-lg bg-background shadow-sm empty:hidden">
-                          {usagePill}
-                        </div>
-                      )}
+                      <div className="pointer-events-auto w-full max-w-md overflow-y-auto overscroll-contain rounded-xl bg-background shadow-lg">
+                        <ComposerBannerStack items={[usageLimitsBanner]} detached />
+                      </div>
                     </div>
                   )}
                 </ChatBannerLane>
@@ -4724,7 +4718,7 @@ export default function ChatView(props: ChatViewProps) {
                     <ChildThreadApprovals threadRef={activeThreadRef} />
                     {composerMounted && (canOperateThread || activeBot !== null) ? (
                       <div
-                        className="flex min-w-0 items-center gap-2 pb-1 empty:hidden"
+                        className="@container/shortcuts flex min-w-0 items-center gap-2 pb-1 empty:hidden"
                         inert={queuedRunEdit.isSaving}
                       >
                         {activeBot !== null ? (
@@ -4742,7 +4736,7 @@ export default function ChatView(props: ChatViewProps) {
                               onSend={(text) => composerRef.current?.sendQuickPrompt(text)}
                             />
                           )}
-                        {floatingUsage ? null : usagePill}
+                        {usagePill}
                       </div>
                     ) : null}
                     <div className="relative">

@@ -213,8 +213,11 @@ final class T3SidebarTabBarView: ExpoView, UITabBarDelegate, UIGestureRecognizer
     return badges[tab] == nil ? nil : tab
   }
 
-  func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-    notificationTab(gestureRecognizer) != nil
+  override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+    guard gestureRecognizer.delegate === self else {
+      return super.gestureRecognizerShouldBegin(gestureRecognizer)
+    }
+    return notificationTab(gestureRecognizer) != nil
   }
 
   @objc private func showPendingThreads(_ gesture: UILongPressGestureRecognizer) {
