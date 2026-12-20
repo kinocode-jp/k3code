@@ -704,7 +704,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       : []),
     ...(settings.openThreadsAtLastUserMessage !==
     DEFAULT_UNIFIED_SETTINGS.openThreadsAtLastUserMessage
-      ? [gt`Open threads at your last message`]
+      ? [gt`Open threads at the start of the latest message`]
       : []),
     ...(settings.screenReaderAnnouncements !== DEFAULT_UNIFIED_SETTINGS.screenReaderAnnouncements
       ? [gt`Screen reader announcements`]
@@ -1810,7 +1810,7 @@ export function ChatSettingsPanel() {
         <SettingsSection id="opening-threads" title={gt`Opening threads`}>
           <SettingsRow
             {...setting("open-threads-at-last-user-message")}
-            description={gt`Show your last message at the top with the reply below it, instead of jumping to the end.`}
+            description={gt`When off, threads open at the bottom.`}
             resetAction={
               settings.openThreadsAtLastUserMessage !==
               DEFAULT_UNIFIED_SETTINGS.openThreadsAtLastUserMessage ? (
@@ -1831,7 +1831,7 @@ export function ChatSettingsPanel() {
                 onCheckedChange={(checked) =>
                   updateSettings({ openThreadsAtLastUserMessage: Boolean(checked) })
                 }
-                aria-label={gt`Open threads at your last message`}
+                aria-label={gt`Open threads at the start of the latest message`}
               />
             }
           />

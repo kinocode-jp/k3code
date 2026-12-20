@@ -229,7 +229,7 @@ export interface Preferences {
   readonly projectGroupingEnabled?: boolean;
   readonly projectGroupingMode?: SidebarProjectGroupingMode;
   readonly toolCallVisibility?: ToolCallVisibility;
-  /** Unset means off; on, a thread opens at its last user message instead of its end. */
+  /** 既存の設定キーを維持し、オンのときは最新メッセージの先頭を表示する。 */
   readonly openThreadsAtLastUserMessage?: boolean;
   readonly threadSwipes?: ThreadSwipePreferences;
   /** Thread list card layout, stored like the web client's `sidebarRowLayout`. */

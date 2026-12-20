@@ -161,7 +161,7 @@ import {
 } from "./TimelineAssistantRows";
 import { V2EventTimelineRow } from "./TimelineV2EventRow";
 import {
-  lastUserMessageRowIndex,
+  latestMessageRowIndex,
   resolveTimelineOpeningTarget,
   holdTimelineRowTarget,
   startTimelinePositionRestore,
@@ -180,12 +180,16 @@ import { useClientSettings } from "../../hooks/useSettings";
 import { useAtomValue } from "@effect/atom-react";
 import { serverEnvironment } from "../../state/server";
 
-function timelineListStateFor(identity: string): {
+function timelineListStateFor(
+  identity: string,
+  useOpeningPreference: boolean,
+): {
   readonly identity: string;
   readonly rememberedPosition: RememberedTimelinePosition | undefined;
   readonly workGroupViewState: WorkGroupViewState;
 } {
-  const rememberedPosition = readTimelinePosition(identity);
+  const saved = readTimelinePosition(identity);
+  const rememberedPosition = useOpeningPreference && saved ? { ...saved, atEnd: true } : saved;
   return {
     identity,
     rememberedPosition,
@@ -266,6 +270,8 @@ export interface MessagesTimelineHistoryControls {
 }
 
 interface MessagesTimelineProps {
+  readonly unreadSince?: string | undefined;
+  readonly useOpeningPreference?: boolean;
   pendingApprovals?: ReadonlyArray<PendingApproval>;
   heldApprovalRequestIds?: ReadonlySet<string> | undefined;
   respondingRequestIds?: TimelineRowSharedState["respondingRequestIds"];
@@ -415,6 +421,8 @@ export function MessagesTimeline(props: MessagesTimelineProps) {
 }
 
 const ConversationTimeline = memo(function ConversationTimeline({
+  unreadSince,
+  useOpeningPreference = false,
   pendingApprovals = EMPTY_PENDING_APPROVALS,
   heldApprovalRequestIds,
   respondingRequestIds = EMPTY_RESPONDING_REQUEST_IDS,
@@ -513,14 +521,14 @@ const ConversationTimeline = memo(function ConversationTimeline({
   // LegendList keys its WeakMap size cache by keyExtractor; a per-mount instance lets
   // unmounted timelines and their detached DOM be collected.
   const [keyExtractor] = useState(createTimelineKeyExtractor);
-  const openAtLastUserMessage = useClientSettings(
+  const openAtLatestMessage = useClientSettings(
     (settings) => settings.openThreadsAtLastUserMessage,
   );
   // Snapshot restore positions on identity changes; ongoing scroll writes must not move them.
   // Find open at the opening is part of the snapshot: opening find later
   // announces its own navigation (threadFindStore's announceOpening).
   const [listState, setListState] = useState(() => ({
-    ...timelineListStateFor(listIdentityKey),
+    ...timelineListStateFor(listIdentityKey, useOpeningPreference),
     findOpenAtOpening: findOpen,
   }));
   const [expandedRunIds, setExpandedRunIds] = useState<ReadonlySet<RunId>>(
@@ -535,7 +543,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   // A list that opens on a thread with find open takes the opening step below,
   // so the restore runs and releases follow once for find.
   const [positionedThreadKey, setPositionedThreadKey] = useState<string | null>(() =>
-    listState.rememberedPosition?.atEnd === false || openAtLastUserMessage || findOpen
+    listState.rememberedPosition?.atEnd === false || openAtLatestMessage || findOpen
       ? null
       : listIdentityKey,
   );
@@ -552,7 +560,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   let paintedExpandedAttemptIds = expandedAttemptIds;
   const identityChanged = listState.identity !== listIdentityKey;
   const { rememberedPosition, workGroupViewState } = identityChanged
-    ? timelineListStateFor(listIdentityKey)
+    ? timelineListStateFor(listIdentityKey, useOpeningPreference)
     : listState;
   if (identityChanged) {
     setPlayingAudioRows(new Map());
@@ -795,12 +803,25 @@ const ConversationTimeline = memo(function ConversationTimeline({
     revealedMessageId,
   });
   const rows = useStableRows(rawRows, listIdentityKey);
+  // 開いた後に届く返信や過去の履歴の追加で区切りを動かさない。
+  const [boundary, setBoundary] = useState<{ key: string; rowId: string | undefined } | null>(null);
+  if (boundary && boundary.key !== listIdentityKey) {
+    setBoundary(null);
+  } else if (!boundary && unreadSince && !syncing) {
+    const visited = Date.parse(unreadSince);
+    const firstNew = rows.find(
+      (row) =>
+        row.kind === "message" &&
+        row.projectedItem?.item.status !== "pending" &&
+        Date.parse(row.createdAt) > visited,
+    );
+    setBoundary({ key: listIdentityKey, rowId: firstNew?.id });
+  }
+  const unreadRowId = boundary?.rowId;
   // A long turn can page its user message out; that thread opens at the end like any other.
-  const anchorLastUserMessage =
-    openAtLastUserMessage &&
-    rememberedPosition?.atEnd !== false &&
-    lastUserMessageRowIndex(rows) >= 0;
-  const opensAwayFromEnd = rememberedPosition?.atEnd === false || anchorLastUserMessage;
+  const anchorLatestMessage =
+    openAtLatestMessage && rememberedPosition?.atEnd !== false && latestMessageRowIndex(rows) >= 0;
+  const opensAwayFromEnd = rememberedPosition?.atEnd === false || anchorLatestMessage;
   // A shrinking bottom inset is a layout settle: it can reveal an earlier row whose measured
   // height the animated follow only chases, so the end follows instantly until new rows land.
   const [insetShrink, setInsetShrink] = useState({
@@ -879,7 +900,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   const minimapItems = deriveTimelineMinimapItems(rows);
   const minimapRowIndices = minimapItems.map((item) => item.rowIndex);
   const restoreRowIndex = restoringThreadPosition
-    ? (resolveTimelineOpeningTarget(rows, rememberedPosition, anchorLastUserMessage)?.index ?? -1)
+    ? (resolveTimelineOpeningTarget(rows, rememberedPosition, anchorLatestMessage)?.index ?? -1)
     : -1;
   const restoringAlwaysRender =
     restoringThreadPosition && restoreRowIndex >= 0 ? { indices: [restoreRowIndex] } : undefined;
@@ -936,7 +957,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
       listIdentityKey,
       listOpenedOn,
       rememberedPosition,
-      anchorLastUserMessage,
+      anchorLatestMessage,
       citationPending: citationRequest !== null,
       releaseForFind: findOpenAtOpening,
       onLeftEnd: reportLeftEnd,
@@ -945,7 +966,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
       onPositioned: setPositionedThreadKey,
     });
   }, [
-    anchorLastUserMessage,
+    anchorLatestMessage,
     attachedViewport,
     citationRequest,
     findOpenAtOpening,
@@ -1823,6 +1844,13 @@ const ConversationTimeline = memo(function ConversationTimeline({
           className={cn("chat-content-lane", item.kind !== "html-render" && "overflow-x-clip")}
           data-timeline-root="true"
         >
+          {item.id === unreadRowId ? (
+            <div className="mb-3 flex items-center gap-3 py-1 text-xs font-medium text-primary">
+              <span className="h-px min-w-4 flex-1 bg-primary" />
+              {gt`New since last visit`}
+              <span className="h-px min-w-4 flex-1 bg-primary" />
+            </div>
+          ) : null}
           <AudioPreviewUnmountContext value={onAudioUnmount}>
             <TimelineRowContent row={item} />
           </AudioPreviewUnmountContext>
@@ -1832,6 +1860,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   );
   const listExtraData = {
     identity: listIdentityKey,
+    unreadRowId,
     rowCount: rows.length,
     sharedState,
     gapRowsKey,
@@ -1967,7 +1996,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
                 topFadeEnabled && "topbar-scroll-fade",
                 // Scrolling to an unmeasured row lands a frame late; don't paint the rows it passes.
                 restoringThreadPosition &&
-                  anchorLastUserMessage &&
+                  anchorLatestMessage &&
                   restoreRowIndex >= 0 &&
                   alignedThreadKey !== listIdentityKey &&
                   "invisible",

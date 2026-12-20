@@ -1136,7 +1136,7 @@ describe("MessagesTimeline messages", () => {
     expect(shortfalls).toEqual(shortfalls.map(() => 0));
   });
 
-  it("opens at the last user message and lets go of the end when the reply overflows", async () => {
+  it("opens at the latest message and lets go of the end when the reply overflows", async () => {
     using _settings = openThreadsAtLastUserMessage();
     const props = baseProps();
     const onIsAtEndChange = vi.fn();
@@ -1148,14 +1148,18 @@ describe("MessagesTimeline messages", () => {
           message("Earlier question.", {}, "question-0"),
           message("Earlier answer.\n\n".repeat(40), { role: "assistant" }, "answer-0"),
           message("Latest question.", {}, "question-1"),
-          message("Latest answer.\n\n".repeat(80), { role: "assistant" }, "answer-1"),
+          message(
+            "Reply starts here.\n\n" + "Latest answer.\n\n".repeat(80),
+            { role: "assistant" },
+            "answer-1",
+          ),
         ]}
       />,
     );
     const viewport = props.listRef.current!.getScrollableNode()!;
     await vi.waitFor(() => {
-      const question = page.getByText("Latest question.").element();
-      const offset = question.getBoundingClientRect().top - viewport.getBoundingClientRect().top;
+      const reply = page.getByText("Reply starts here.").element();
+      const offset = reply.getBoundingClientRect().top - viewport.getBoundingClientRect().top;
       expect(offset).toBeGreaterThanOrEqual(0);
       expect(offset).toBeLessThan(80);
       expect(viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop).toBeGreaterThan(1);

@@ -470,7 +470,7 @@ export interface ThreadFeedHistoryControls {
 }
 
 export interface ThreadFeedProps {
-  readonly openAtLastUserMessage?: boolean;
+  readonly openAtLatestMessage?: boolean;
   readonly childThreadInputs?: ThreadFeedDisplay["childThreadInputs"];
   readonly onOpenAgents?: (() => void) | undefined;
   /** The cached messages can be out of date while the thread checks in; they dim until it is current. */
@@ -4427,7 +4427,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   const reportMetrics = (ready: boolean) => {
     const state = listRef.current?.getState();
     if (!state) return;
-    // Opening at the last user message lands when that scroll does, not at the end it starts from.
+    // Opening at the latest message lands when that scroll does, not at the end it starts from.
     if (
       settling &&
       ready &&
@@ -4474,14 +4474,14 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   // Opening at a message: once the filled list has loaded, the render that sees
   // the jump unfolds a run hiding the message and stops following the end, so
   // the committed list holds the target row with end maintenance off.
-  // Opening at the last user message rides the same path once, from the first rows the feed shows.
+  // Opening at the latest message rides the same path once, from the first rows the feed shows.
   const [openAnchorMessageId, setOpenAnchorMessageId] = useState<MessageId | null | undefined>();
   if (openAnchorMessageId === undefined && props.feed.length > 0) {
-    const lastUserMessage =
-      props.openAtLastUserMessage && !props.jumpToMessageId
-        ? props.feed.findLast((entry) => entry.type === "message" && entry.message.role === "user")
+    const latestMessage =
+      props.openAtLatestMessage && !props.jumpToMessageId
+        ? props.feed.findLast((entry) => entry.type === "message")
         : undefined;
-    setOpenAnchorMessageId(lastUserMessage?.type === "message" ? lastUserMessage.message.id : null);
+    setOpenAnchorMessageId(latestMessage?.type === "message" ? latestMessage.message.id : null);
   }
   // An explicit jump owns the opening; the feed must not return to the anchor after it lands.
   if (props.jumpToMessageId && openAnchorMessageId) setOpenAnchorMessageId(null);
@@ -4551,6 +4551,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   const unreadRowId = unread?.rowId ?? null;
   // The list reads its initial scroll once, so later rows cannot move a feed that opened at its end.
   const [resumeScroll] = useState(() => {
+    if (props.openAtLatestMessage !== undefined) return undefined;
     const resume = resolveThreadWorkGroupInitialScroll(groupedFeed, props.resumePosition);
     if (resume || unreadRowId === null) return resume;
     const index = groupedFeed.findIndex((row) => row.id === unreadRowId);
@@ -4558,7 +4559,10 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   });
   // Rows that arrive after the list opened at its end are scrolled to once, like a jump.
   const [unreadLanded, setUnreadLanded] = useState(
-    () => resumeScroll !== undefined || props.resumePosition !== undefined,
+    () =>
+      props.openAtLatestMessage !== undefined ||
+      resumeScroll !== undefined ||
+      props.resumePosition !== undefined,
   );
   const unreadLandingIndex =
     !unreadLanded && unreadRowId !== null && !jumpReady && loadedListKey === feedThreadKey

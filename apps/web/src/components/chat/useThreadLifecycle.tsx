@@ -249,6 +249,15 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
     activeThreadShell?.lastVisitedAt,
     activeThreadLocalVisitedAt,
   );
+  // 今回の訪問による既読更新より前の時刻を、履歴の読み込み中も保持する。
+  const visitKey = activeThreadShell ? activeThreadKey : null;
+  const [openingVisit, setOpeningVisit] = useState({
+    key: visitKey,
+    since: activeThreadLastVisitedAt,
+  });
+  if (openingVisit.key !== visitKey) {
+    setOpeningVisit({ key: visitKey, since: activeThreadLastVisitedAt });
+  }
   const activeThreadWokeVisible = isThreadWokeUnseen({
     wokeAt: activeThreadWokeAt,
     settled: activeThreadShell?.settledOverride === "settled",
@@ -807,6 +816,7 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
     },
   } satisfies ChatShortcutCommands;
   return {
+    unreadSince: visitKey ? openingVisit.since : undefined,
     shortcuts,
     acknowledgeActiveThreadWoke,
     activeBranchMismatchKey,

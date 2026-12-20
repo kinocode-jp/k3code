@@ -658,7 +658,7 @@ function ThreadDetailBody(
   const toolCallVisibility = AsyncResult.isSuccess(preferences)
     ? (preferences.value.toolCallVisibility ?? "showAll")
     : "showAll";
-  const openAtLastUserMessage = AsyncResult.isSuccess(preferences)
+  const openAtLatestMessage = AsyncResult.isSuccess(preferences)
     ? preferences.value.openThreadsAtLastUserMessage === true
     : false;
   const queuedCount = useThreadQueuedCount(props.selectedThreadDetailRef);
@@ -1858,7 +1858,7 @@ function ThreadDetailBody(
     anchorMessageId,
     resumePosition,
     unreadSince,
-    openAtLastUserMessage,
+    openAtLatestMessage,
     jumpToMessageId: jumpMessageLoaded ? jumpMessageId : null,
     onJumpedToMessage: () => finishThreadMessageJump(selectedThreadKey),
     contentInsetEndAdjustment: combinedContentInsetEndAdjustment,

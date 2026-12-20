@@ -615,7 +615,7 @@ const SETTINGS_SEARCH_ITEMS = [
 
   {
     id: "open-threads-at-last-user-message",
-    title: msg("Open threads at your last message"),
+    title: msg("Open threads at the start of the latest message"),
     to: "/settings/chat",
     searchTerms: [msg("scroll position anchor jump bottom end last message reply start reading")],
   },

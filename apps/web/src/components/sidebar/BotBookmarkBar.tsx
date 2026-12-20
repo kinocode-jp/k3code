@@ -542,6 +542,7 @@ function BotBookmarkChip(props: {
             ref={buttonRef}
             key={pulse ? `${bot.id}:${pulse.seq}` : bot.id}
             type="button"
+            aria-current={isBotActive ? "true" : undefined}
             data-setting-menu=""
             data-bot-notify-pulse={
               pulse && (attentionCount > 0 || unreadCount > 0) ? pulse.kind : undefined
@@ -549,12 +550,13 @@ function BotBookmarkChip(props: {
             onContextMenu={onContextMenu}
             className={cn(
               "flex h-7 max-w-48 shrink-0 cursor-pointer items-center gap-1.5 rounded-md border border-transparent px-2 text-xs text-sidebar-foreground transition-colors hover:bg-sidebar-row-hover data-popup-open:bg-sidebar-row-active",
-              isBotActive && "bg-sidebar-row-active font-medium",
-              attentionCount > 0
-                ? "border-warning/50 bg-warning/15 font-medium text-foreground hover:bg-warning/20"
-                : unreadCount > 0
-                  ? "border-primary/40 bg-primary/10 font-medium text-foreground hover:bg-primary/15"
-                  : undefined,
+              isBotActive
+                ? "border-info/70 bg-info/20 font-semibold text-sidebar-foreground hover:bg-info/25 data-popup-open:bg-info/20"
+                : attentionCount > 0
+                  ? "border-warning/50 bg-warning/15 font-medium text-foreground hover:bg-warning/20"
+                  : unreadCount > 0
+                    ? "border-primary/40 bg-primary/10 font-medium text-foreground hover:bg-primary/15"
+                    : undefined,
             )}
           >
             <BotAvatar environmentId={environmentId} bot={bot} className="size-3.5 shrink-0" />

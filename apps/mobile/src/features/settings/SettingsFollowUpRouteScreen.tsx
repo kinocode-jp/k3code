@@ -95,8 +95,8 @@ export function SettingsFollowUpRouteScreen() {
       </View>
       <SettingsSection title={gt`Opening threads`}>
         <SettingsSwitchRow
-          label={gt`Open threads at your last message`}
-          subtitle={gt`Show your last message at the top with the reply below it, instead of jumping to the end.`}
+          label={gt`Open threads at the start of the latest message`}
+          subtitle={gt`When off, threads open at the bottom.`}
           value={openThreadsAtLastUserMessage}
           disabled={!preferencesReady}
           onValueChange={(value) => {
