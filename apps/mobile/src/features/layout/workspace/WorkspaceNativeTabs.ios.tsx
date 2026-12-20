@@ -31,14 +31,12 @@ import {
   WorkspaceSlotOptionsContext,
 } from "../../../native/v5-workspace-context";
 import type { NativeLayoutMetrics } from "../../../lib/reserved-regions";
-import { useCompactWorkspaceTabs, useSystemWorkspaceTabBar } from "./useSystemWorkspaceTabBar";
+import { useCompactWorkspaceTabs, useFullWidthWorkspaceDock } from "./useSystemWorkspaceTabBar";
 import { useControlTheme } from "../../../components/ui/useControlTheme";
 import { useDeviceType } from "../../../native/native-layout-metrics";
 import { WorkspaceTabDock } from "./WorkspaceTabDock";
 import { useAdaptiveWorkspaceLayout, useWorkspacePaneState } from "../AdaptiveWorkspaceLayout";
 import { useSelectWorkspaceTab } from "./useSelectWorkspaceTab";
-import { tabBadgeLabel, workspaceTabBadge } from "./tab-badges";
-import { useWorkspaceTabBadges } from "./use-workspace-tab-badges";
 
 const PULL_REQUEST_ICON = require("../../../../assets/icons/pull-request.png");
 const ISSUE_ICON = require("../../../../assets/icons/issue.png");
@@ -168,9 +166,8 @@ export function WorkspaceNativeTabs(props: {
   const primaryTabs = order.slice(0, 4);
   const overflow = order[4];
   const selectTab = useSelectWorkspaceTab();
-  const tabBadges = useWorkspaceTabBadges();
   const [provenance, setProvenance] = useState(0);
-  const systemTabBar = useSystemWorkspaceTabBar();
+  const fullWidthDock = useFullWidthWorkspaceDock();
   const deviceType = useDeviceType();
   const compactTabs = useCompactWorkspaceTabs();
   const { layout } = useAdaptiveWorkspaceLayout();
@@ -220,7 +217,7 @@ export function WorkspaceNativeTabs(props: {
       <WorkspaceColumnMetricsContext value={sharedColumnMetrics}>
         <Tabs.Host
           navStateRequest={request}
-          tabBarHidden={props.hidden || !systemTabBar}
+          tabBarHidden
           ios={{
             tabBarControllerMode: "tabBar",
             tabBarMinimizeBehavior: "never",
@@ -250,14 +247,6 @@ export function WorkspaceNativeTabs(props: {
                 title=""
                 tabBarItemAccessibilityLabel={
                   settings ? gt`Settings` : m(WORKSPACE_TAB_LABELS[tab])
-                }
-                badgeValue={
-                  settings
-                    ? undefined
-                    : (() => {
-                        const badge = workspaceTabBadge(tabBadges, tab);
-                        return badge === null ? undefined : (tabBadgeLabel(badge) ?? undefined);
-                      })()
                 }
                 ios={{
                   prewarmRequest: prewarmRequests.get(slot) ?? 0,
@@ -299,7 +288,8 @@ export function WorkspaceNativeTabs(props: {
           })}
         </Tabs.Host>
       </WorkspaceColumnMetricsContext>
-      {(deviceType === "pad" ||
+      {(fullWidthDock ||
+        deviceType === "pad" ||
         compactTabs ||
         (layout.variant === "medium" &&
           !workspaceUsesColumns(selectedTab, workspace.settingsOpen))) &&

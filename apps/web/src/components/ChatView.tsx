@@ -834,6 +834,9 @@ export default function ChatView(props: ChatViewProps) {
       return draft.threadContexts.filter((record) => referenced.has(record.contextId));
     }),
   );
+  const hasQuickPromptDraft = useComposerDraftStore((store) =>
+    composerDraftHasUserContent(store.getComposerDraft(composerDraftTarget)),
+  );
   const composerHasNonPromptContent = useComposerDraftStore((store) => {
     const draft = store.getComposerDraft(composerDraftTarget);
     return draft ? composerDraftHasUserContent({ ...draft, prompt: "" }) : false;
@@ -4093,9 +4096,10 @@ export default function ChatView(props: ChatViewProps) {
     />
   ) : null;
   const usagePill =
-    composerMounted && canOperateThread && activeProviderInstanceId !== null ? (
+    composerMounted && canOperateThread ? (
       <ComposerUsagePill
         showResetTime={floatingUsage}
+        onOpenUsage={floatingUsage ? () => void navigate({ to: "/usage" }) : undefined}
         instanceId={activeProviderInstanceId}
         model={activeUsageModel}
         providers={providerStatuses}
@@ -4350,7 +4354,7 @@ export default function ChatView(props: ChatViewProps) {
                 >
                   {floatingUsage && (
                     <div
-                      className="flex min-h-0 flex-col items-center px-3 pt-1"
+                      className="flex min-h-0 flex-col items-end px-3 pt-1"
                       inert={queuedRunEdit.isSaving}
                     >
                       {usageLimitsBanner && canOperateThread ? (
@@ -4570,18 +4574,14 @@ export default function ChatView(props: ChatViewProps) {
                             canEdit={canOperateThread}
                           />
                         ) : null}
-                        {canOperateThread ? (
-                          <QuickPromptChips
-                            onInsert={(text) => {
-                              if (
-                                composerRef.current?.insertTextAtEnd(text, {
-                                  ensureLeadingBoundary: true,
-                                })
-                              )
-                                scheduleComposerFocusStable();
-                            }}
-                          />
-                        ) : null}
+                        {canOperateThread &&
+                          !hasQuickPromptDraft &&
+                          !queuedRunEdit.isEditing &&
+                          !activePendingUserInput && (
+                            <QuickPromptChips
+                              onSend={(text) => composerRef.current?.sendQuickPrompt(text)}
+                            />
+                          )}
                         {floatingUsage ? null : usagePill}
                       </div>
                     ) : null}

@@ -1582,7 +1582,29 @@ export const CloudSpeechCredentials = Schema.Struct({
   elevenlabs: CloudSpeechCredential,
 });
 
+export const QuickPromptEntrySchema = Schema.Struct({
+  id: Schema.NonEmptyString,
+  label: Schema.NonEmptyString,
+  prompt: Schema.NonEmptyString,
+  icon: Schema.optionalKey(Schema.String),
+  enabled: Schema.Boolean,
+});
+const QuickPromptList = Schema.Array(QuickPromptEntrySchema);
+export const QuickPromptEdit = Schema.Struct({
+  base: Schema.NullOr(QuickPromptList),
+  next: Schema.NullOr(QuickPromptList),
+});
+export type QuickPromptEdit = typeof QuickPromptEdit.Type;
+export const QuickPromptSync = Schema.Struct({
+  host: Schema.optionalKey(Schema.String),
+  pending: Schema.optionalKey(Schema.Record(Schema.String, Schema.Array(QuickPromptEdit))),
+});
+export type QuickPromptSync = typeof QuickPromptSync.Type;
+
 export const ServerSettings = Schema.Struct({
+  quickPrompts: Schema.NullOr(QuickPromptList).pipe(
+    Schema.withDecodingDefault(Effect.succeed(null)),
+  ),
   mobileSettingsOverride: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   // Null means unmigrated; empty is authoritative and must not resurrect cleared preferences.
   favorites: Schema.NullOr(ModelFavorites).pipe(Schema.withDecodingDefault(Effect.succeed(null))),
@@ -2503,6 +2525,8 @@ export const ServerSettingsPatch = Schema.Struct({
   providerFallbackChain: Schema.optionalKey(ProviderFallbackChain),
   providerFallbackErrorClasses: Schema.optionalKey(Schema.Array(ProviderFallbackErrorClass)),
   providerFallbackMaxAttempts: Schema.optionalKey(ProviderFallbackMaxAttempts),
+  quickPrompts: Schema.optionalKey(Schema.NullOr(QuickPromptList)),
+  editQuickPrompts: Schema.optionalKey(QuickPromptEdit),
   snoozePresets: Schema.optionalKey(SnoozePresetSettings),
   hiddenThreadTags: Schema.optionalKey(Schema.Array(Schema.String)),
   hideTaggedThreads: Schema.optionalKey(Schema.Boolean),

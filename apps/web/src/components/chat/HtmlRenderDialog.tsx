@@ -6,7 +6,7 @@ import {
 } from "@t3tools/shared/htmlRender";
 import { useGT } from "gt-react";
 import { MinusIcon, PlusIcon, XIcon } from "lucide-react";
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 
 import { observeResize } from "~/lib/observeResize";
 
@@ -16,6 +16,8 @@ import { Dialog, DialogPopup, DialogTitle } from "../ui/dialog";
 
 export function HtmlRenderDialog(props: {
   readonly src: string;
+  readonly existingFrame?: React.RefObject<HTMLIFrameElement | null> | undefined;
+  readonly existingHeight?: number | undefined;
   readonly htmlRender: HtmlRenderReference;
   readonly threadRef?: ScopedThreadRef | undefined;
   readonly onClose: () => void;
@@ -23,7 +25,28 @@ export function HtmlRenderDialog(props: {
   const gt = useGT();
   const { title } = props.htmlRender;
   const [zoom, setZoom] = useState(1);
-  const previewRef = useRef<HTMLIFrameElement>(null);
+  const fallbackRef = useRef<HTMLIFrameElement>(null);
+  const { existingFrame } = props;
+  const previewRef = existingFrame ?? fallbackRef;
+  const originalParent = useRef<HTMLElement | null>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- ポータルの削除前に iframe を元の位置に戻す。
+  useLayoutEffect(
+    () => () => {
+      const frame = existingFrame?.current;
+      const parent = originalParent.current;
+      if (frame?.isConnected && parent?.isConnected) parent.moveBefore(frame, parent.firstChild);
+    },
+    [existingFrame],
+  );
+  // iframe を再読み込みせず、ページの入力内容と表示状態を維持する。
+  const moveFrame = (box: HTMLDivElement | null) => {
+    if (!box) return;
+    const frame = existingFrame?.current;
+    const parent = frame?.parentElement;
+    if (!frame || !parent || parent === box) return;
+    originalParent.current = parent;
+    box.moveBefore(frame, null);
+  };
   const [width, setWidth] = useState(HTML_RENDER_COLUMN_WIDTH);
   // A callback ref, since the popup can mount after this component's first commit.
   const measureBox = (box: HTMLDivElement) => {
@@ -36,7 +59,11 @@ export function HtmlRenderDialog(props: {
   const [contentHeight, setContentHeight] = useState<number>();
   // Zoom divides the page's layout width, so the page reflows to fill the card
   // at every level, and the frame is as tall as the page so only the card scrolls.
-  const height = htmlRenderFrameHeight(props.htmlRender, width / zoom, contentHeight);
+  const height = htmlRenderFrameHeight(
+    props.htmlRender,
+    width / zoom,
+    props.existingHeight ?? contentHeight,
+  );
   return (
     <Dialog open onOpenChange={(open) => !open && props.onClose()}>
       <DialogPopup
@@ -60,16 +87,18 @@ export function HtmlRenderDialog(props: {
           </Button>
           <div className="max-h-[min(86vh,calc(100vh-160px))] overflow-y-auto overscroll-contain rounded-lg bg-background p-4 shadow-2xl ring-1 ring-border/70">
             <div ref={measureBox}>
-              <div style={{ zoom, height }}>
-                <HtmlRenderDocument
-                  frameRef={previewRef}
-                  src={props.src}
-                  title={title}
-                  threadRef={props.threadRef}
-                  className="block size-full outline-none"
-                  onContentHeight={setContentHeight}
-                  onUnhandledEscape={props.onClose}
-                />
+              <div style={{ zoom, height }} ref={moveFrame}>
+                {existingFrame ? null : (
+                  <HtmlRenderDocument
+                    frameRef={previewRef}
+                    src={props.src}
+                    title={title}
+                    threadRef={props.threadRef}
+                    className="block size-full outline-none"
+                    onContentHeight={setContentHeight}
+                    onUnhandledEscape={props.onClose}
+                  />
+                )}
               </div>
             </div>
           </div>

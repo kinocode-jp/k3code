@@ -1,3 +1,4 @@
+import { applyServerSettingsPatch } from "@t3tools/shared/serverSettings";
 // An in-process environment for app render scenarios: a fetch stub for its HTTP API and a
 // session that answers the shell, thread and config subscriptions from fixtures. Other RPCs
 // stay pending so nothing retries on timers. Everything above the wire is the app's own.
@@ -15,6 +16,7 @@ import {
   ServerConfig,
   ThreadId,
   TurnItemId,
+  type ServerSettingsPatch,
   WS_METHODS,
   WsRpcGroup,
   type VcsStatusStreamEvent,
@@ -535,6 +537,13 @@ const handlers: Record<string, (input: never) => unknown> = {
       return () => {
         if (vcsStatusSubscriber === queue) vcsStatusSubscriber = null;
       };
+    }),
+  [WS_METHODS.serverUpdateSettings]: ({ patch }: { patch: ServerSettingsPatch }) =>
+    Effect.sync(() => {
+      const settings = applyServerSettingsPatch(baseServerConfig.settings, patch);
+      baseServerConfig = { ...baseServerConfig, settings };
+      publishSnapshots();
+      return settings;
     }),
   [WS_METHODS.subscribeServerConfig]: subscribeConfig,
 };

@@ -1,5 +1,17 @@
 import { useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
+import { QuickPromptEntrySchema, QuickPromptSync } from "@t3tools/contracts/settings";
+import {
+  confirmQuickPrompt,
+  pendingQuickPrompt,
+  queueQuickPrompt,
+  quickPromptHost,
+  quickPromptView,
+} from "@t3tools/shared/serverSettings";
+import { useEnvironments } from "../../state/environments";
+import { useAtomCommand } from "../../state/use-atom-command";
+import { serverEnvironment } from "../../state/server";
+
 import {
   PencilIcon,
   PlusIcon,
@@ -23,12 +35,7 @@ import { Textarea } from "../ui/textarea";
 import { SettingsPageContainer, SettingsRow, SettingsSection } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
 
-export const QuickPromptEntrySchema = Schema.Struct({
-  id: Schema.String,
-  label: Schema.String,
-  prompt: Schema.String,
-  enabled: Schema.Boolean,
-});
+export { QuickPromptEntrySchema };
 export type QuickPromptEntry = typeof QuickPromptEntrySchema.Type;
 
 const StoredQuickPromptsSchema = Schema.NullOr(Schema.Array(QuickPromptEntrySchema));
@@ -105,32 +112,101 @@ function useQuickPromptsEnabled() {
   return useLocalStorage("k3code:quick-prompts-enabled:v1", true, Schema.Boolean);
 }
 
-function useQuickPromptEntries() {
+function usePromptStorage() {
   const resolve = useMessages();
-  const [legacyText] = useLocalStorage("k3code:quick-prompts:v1", "", Schema.String);
+  const [legacyText, setLegacyText] = useLocalStorage("k3code:quick-prompts:v1", "", Schema.String);
   const [stored, setStored] = useLocalStorage(
     "k3code:quick-prompts-items:v2",
     null,
     StoredQuickPromptsSchema,
   );
-  const items = stored ?? buildDefaultQuickPrompts(resolve, legacyText);
+  const [sync, setSync] = useLocalStorage<QuickPromptSync, typeof QuickPromptSync.Encoded>(
+    "k3code:quick-prompt-sync:v1",
+    {},
+    QuickPromptSync,
+  );
+  const { environments } = useEnvironments();
+  const local =
+    stored ?? (legacyText.trim() ? buildDefaultQuickPrompts(resolve, legacyText) : null);
+  const clearLegacy = () => {
+    setLegacyText("");
+    setStored(null);
+  };
+  return { sync, setSync, environments, local, clearLegacy, setStored };
+}
+
+export function PendingQuickPrompts() {
+  const { sync, setSync, environments, local, clearLegacy } = usePromptStorage();
+  const work = pendingQuickPrompt(environments, sync, local);
+  const persist = useAtomCommand(serverEnvironment.updateSettings, {
+    label: "quick prompts update",
+    reportFailure: true,
+  });
+  const flush = useEffectEvent(async () => {
+    if (!work) return;
+    const {
+      host: { environmentId },
+      edit,
+      legacy,
+    } = work;
+    const result = await persist({ environmentId, input: { patch: { editQuickPrompts: edit } } });
+    if (result._tag !== "Success" || (edit.next !== null && result.value.quickPrompts == null))
+      return;
+    if (legacy) {
+      setSync((current) => ({ host: environmentId, ...current }));
+      clearLegacy();
+    } else setSync((current) => confirmQuickPrompt(current, environmentId, edit));
+  });
+  const key = work?.key;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- 接続が戻ったホストに端末の未送信分を順に反映する。
+  useEffect(() => {
+    if (key) void flush();
+  }, [key]);
+  return null;
+}
+
+function useQuickPromptEntries() {
+  const resolve = useMessages();
+  const { sync, setSync, environments, local, clearLegacy, setStored } = usePromptStorage();
+  const host = quickPromptHost(environments, sync.host);
+  const environmentId = host?.environmentId ?? sync.host;
+  const remote = host?.serverConfig?.settings.quickPrompts ?? null;
+  const merged = quickPromptView(sync, environmentId, remote, local);
+  const items = merged ?? buildDefaultQuickPrompts(resolve, "");
+  const selectHost = (id: string) => setSync((current) => ({ ...current, host: id }));
+  const save = (next: ReadonlyArray<QuickPromptEntry> | null, base = local ? remote : merged) => {
+    if (!environmentId) {
+      clearLegacy();
+      setStored(next);
+      return;
+    }
+    setSync((current) => queueQuickPrompt(current, environmentId, { base, next }));
+    if (local) clearLegacy();
+  };
   const updateItems = (
     updater:
       | ReadonlyArray<QuickPromptEntry>
       | ((current: ReadonlyArray<QuickPromptEntry>) => ReadonlyArray<QuickPromptEntry>),
+    original?: QuickPromptEntry,
   ) => {
-    setStored((prev) => {
-      const current = prev ?? buildDefaultQuickPrompts(resolve, legacyText);
-      return typeof updater === "function" ? updater(current) : updater;
-    });
+    const base = local ? remote : merged;
+    const atOpen =
+      original && base ? base.map((entry) => (entry.id === original.id ? original : entry)) : base;
+    save(typeof updater === "function" ? updater(items) : updater, atOpen);
   };
-  const resetToDefaults = () => {
-    setStored(null);
+  return {
+    items,
+    updateItems,
+    selectHost,
+    environments,
+    environmentId,
+    resetToDefaults: () => save(null),
+    isCustomized: merged !== null,
   };
-  return { items, updateItems, resetToDefaults, isCustomized: stored !== null };
 }
 
 interface QuickPromptDraft {
+  readonly original?: QuickPromptEntry;
   readonly id: string | null;
   readonly label: string;
   readonly prompt: string;
@@ -159,7 +235,7 @@ function useQuickPromptDraft(updateItems: ReturnType<typeof useQuickPromptEntrie
           enabled: true,
         },
       ];
-    });
+    }, draft.original);
     setDraft(null);
   };
 
@@ -223,7 +299,15 @@ export function QuickPromptsSettingsPage() {
   const gt = useGT();
   const setting = useSearchableSetting();
   const [enabled, setEnabled] = useQuickPromptsEnabled();
-  const { items, updateItems, resetToDefaults, isCustomized } = useQuickPromptEntries();
+  const {
+    items,
+    updateItems,
+    resetToDefaults,
+    isCustomized,
+    environments,
+    environmentId,
+    selectHost,
+  } = useQuickPromptEntries();
   const { draft, setDraft, saveDraft } = useQuickPromptDraft(updateItems);
 
   return (
@@ -242,6 +326,29 @@ export function QuickPromptsSettingsPage() {
           description={gt`Show quick prompt chips above the composer in a chat. Toggle individual prompts on or off, or create your own.`}
         />
 
+        {environments.length > 1 && (
+          <SettingsRow
+            title={gt`Environment`}
+            control={
+              <div className="flex flex-wrap gap-1">
+                {environments.map((host) => (
+                  <Button
+                    key={host.environmentId}
+                    size="xs"
+                    variant={environmentId === host.environmentId ? "outline" : "ghost"}
+                    aria-pressed={environmentId === host.environmentId}
+                    onClick={() => {
+                      setDraft(null);
+                      selectHost(host.environmentId);
+                    }}
+                  >
+                    {host.label}
+                  </Button>
+                ))}
+              </div>
+            }
+          />
+        )}
         {items.length === 0 ? (
           <p className="px-3 py-3 text-sm text-muted-foreground sm:px-4">
             <T>No quick prompts yet.</T>
@@ -276,7 +383,7 @@ export function QuickPromptsSettingsPage() {
                 size="icon-xs"
                 variant="ghost"
                 aria-label={gt`Edit ${{ label: item.label }}`}
-                onClick={() => setDraft({ id: item.id, label: item.label, prompt: item.prompt })}
+                onClick={() => setDraft({ ...item, original: item })}
               >
                 <PencilIcon className="size-3.5" />
               </Button>
@@ -320,7 +427,7 @@ export function QuickPromptsSettingsPage() {
   );
 }
 
-export function QuickPromptChips({ onInsert }: { readonly onInsert: (text: string) => void }) {
+export function QuickPromptChips({ onSend }: { readonly onSend: (text: string) => void }) {
   const { items, updateItems } = useQuickPromptEntries();
   const { draft, setDraft, saveDraft } = useQuickPromptDraft(updateItems);
   const [enabled, setEnabled] = useQuickPromptsEnabled();
@@ -393,9 +500,9 @@ export function QuickPromptChips({ onInsert }: { readonly onInsert: (text: strin
                 onContextMenu={(event) => {
                   event.preventDefault();
                   event.stopPropagation();
-                  setDraft(item);
+                  setDraft({ ...item, original: item });
                 }}
-                onClick={() => onInsert(item.prompt)}
+                onClick={() => onSend(item.prompt)}
               >
                 <span className="max-w-52 truncate">{item.label}</span>
               </Button>

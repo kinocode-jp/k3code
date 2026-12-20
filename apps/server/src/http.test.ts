@@ -45,7 +45,7 @@ import {
   DESKTOP_READINESS_PROOF_PATH,
   isValidDesktopReadinessProof,
 } from "@t3tools/shared/desktopReadinessProof";
-import { FILE_PREVIEW_SCROLL_SCRIPT } from "@t3tools/shared/htmlRender";
+import { FILE_PREVIEW_SCROLL_SCRIPT, HTML_RENDER_ESCAPE_SCRIPT } from "@t3tools/shared/htmlRender";
 
 import { openMediaFile } from "./assets/MediaFile.ts";
 import * as EnvironmentAuth from "./auth/EnvironmentAuth.ts";
@@ -117,6 +117,38 @@ describe("MCP app asset responses", () => {
 });
 
 describe("workspace page preview responses", () => {
+  it.effect(
+    "delivers complete HTML for embedded previews and exact host files after the file scope closes",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const directory = yield* fs.makeTempDirectoryScoped({ prefix: "t3-html-preview-" });
+        const page = path.join(directory, "preview.html");
+        const html = `<!doctype html><body>${"x".repeat(530000)}</body>`;
+        yield* fs.writeFileString(page, html);
+        const canonical = yield* fs.realPath(page);
+        const exact = yield* Effect.scoped(
+          Effect.gen(function* () {
+            const file = yield* openMediaFile(canonical);
+            if (!file) throw new Error("Expected an opened media file");
+            return yield* assetFileResponse({ path: canonical, file, mimeType: "text/html" });
+          }),
+        );
+        const embedded = yield* assetFileResponse({ path: canonical, forwardHtmlEscape: true });
+        for (const [result, expected] of [
+          [exact, html],
+          [embedded, html + HTML_RENDER_ESCAPE_SCRIPT],
+        ] as const) {
+          const response = HttpServerResponse.toWeb(result);
+          expect(response.headers.get("content-type")).toBe("text/html; charset=utf-8");
+          expect(response.headers.get("content-length")).toBe(
+            String(new TextEncoder().encode(expected).length),
+          );
+          expect(yield* Effect.promise(() => response.text())).toBe(expected);
+        }
+      }).pipe(Effect.provide(layerFileResponse)),
+  );
   it.effect("append the scroll script only to inline HTML previews", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;

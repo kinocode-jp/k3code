@@ -65,7 +65,12 @@ import {
   resolveRelayAsset,
 } from "./assets/AssetAccess.ts";
 import { sourceControlMediaResponse } from "./assets/sourceControlMediaResponse.ts";
-import { statMediaFile, streamMediaFile, type OpenMediaFile } from "./assets/MediaFile.ts";
+import {
+  readMediaFileHeader,
+  statMediaFile,
+  streamMediaFile,
+  type OpenMediaFile,
+} from "./assets/MediaFile.ts";
 import {
   ATTACHMENT_UPLOAD_ROUTE_PREFIX,
   redeemRelayUploadHandle,
@@ -327,14 +332,21 @@ export const assetFileResponse = Effect.fn("assetFileResponse")(function* (
   }
   const isFilePreviewHtml =
     isFilePreview && !asset.download && headers["Content-Type"] === "text/html; charset=utf-8";
-  if (isFilePreviewHtml) {
+  const withViewer =
+    asset.forwardHtmlEscape &&
+    !asset.download &&
+    headers["Content-Type"] === "text/html; charset=utf-8";
+  if (isFilePreviewHtml || (withViewer && !asset.file)) {
     const bytes = yield* readMcpAppHtml(asset.path);
     // A page too large to buffer falls through and is served as is, without scroll restoration.
     if (bytes !== null) {
-      const script = new TextEncoder().encode(FILE_PREVIEW_SCROLL_SCRIPT);
+      const script = new TextEncoder().encode(
+        isFilePreviewHtml ? FILE_PREVIEW_SCROLL_SCRIPT : HTML_RENDER_ESCAPE_SCRIPT,
+      );
       const body = new Uint8Array(bytes.byteLength + script.byteLength);
       body.set(bytes);
       body.set(script, bytes.byteLength);
+      if (!isFilePreviewHtml) return bytesOrHeadResponse(body, headers, method);
       return yield* filePreviewHashedResponse(
         body,
         headers,
@@ -343,11 +355,7 @@ export const assetFileResponse = Effect.fn("assetFileResponse")(function* (
       );
     }
   }
-  if (
-    asset.forwardHtmlEscape &&
-    !asset.download &&
-    headers["Content-Type"] === "text/html; charset=utf-8"
-  ) {
+  if (withViewer && !asset.file) {
     if (method === "HEAD") {
       return HttpServerResponse.stream(Stream.empty, { status: 200, headers });
     }
@@ -438,6 +446,16 @@ export const assetFileResponse = Effect.fn("assetFileResponse")(function* (
   }
   if (mediaFile && mediaInfo) {
     const size = bytesToRead ?? mediaInfo.size;
+    // 作業フォルダ外の HTML も検証済みのハンドルから読み、応答の送信前に読み取りを完了する。
+    if (
+      status === 200 &&
+      method === "GET" &&
+      size <= BigInt(MCP_APP_MAX_HTML_BYTES) &&
+      headers["Content-Type"] === "text/html; charset=utf-8"
+    ) {
+      const bytes = yield* readMediaFileHeader(asset.path, mediaFile, Number(size));
+      if (bytes.byteLength === Number(size)) return bytesOrHeadResponse(bytes, headers, method);
+    }
     headers["Content-Length"] = String(size);
     if (method === "HEAD" || size === 0n) {
       return HttpServerResponse.stream(Stream.empty, { status, headers });

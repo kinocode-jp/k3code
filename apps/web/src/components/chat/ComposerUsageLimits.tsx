@@ -62,6 +62,7 @@ function AccountSummary({ account }: { readonly account: UsageLimitsReport["acco
 /** The selected model's tightest limit, matching the mobile composer pill. */
 export function ComposerUsagePill({
   showResetTime,
+  onOpenUsage,
   instanceId,
   model,
   providers,
@@ -69,7 +70,8 @@ export function ComposerUsagePill({
   onOpen,
 }: {
   readonly showResetTime: boolean;
-  readonly instanceId: ProviderInstanceId;
+  readonly instanceId: ProviderInstanceId | null;
+  readonly onOpenUsage: (() => void) | undefined;
   readonly model: string | null;
   readonly providers: readonly ServerProvider[];
   readonly sources: UsageLimitSourceSnapshots;
@@ -79,13 +81,23 @@ export function ComposerUsagePill({
   const resolve = useMessages();
   // Ticking here, not in ChatView, so only the pill re-renders when a window resets.
   const now = Date.parse(`${useNowMinute()}:00Z`);
-  const summary = resolveSelectedModelUsageSummary({
-    selection: { instanceId, model },
-    providers,
-    sources,
-    now,
-  });
-  if (summary === null) return null;
+  const summary =
+    instanceId === null
+      ? null
+      : resolveSelectedModelUsageSummary({
+          selection: { instanceId, model },
+          providers,
+          sources,
+          now,
+        });
+  if (summary === null) {
+    return onOpenUsage ? (
+      <Button variant="outline" size="xs" onClick={onOpen ?? onOpenUsage}>
+        <GaugeIcon className="size-3.5" />
+        <T>Usage</T>
+      </Button>
+    ) : null;
+  }
   const left = summary.remainingPercent;
   const resetsAt = summary.resetsAt ? Date.parse(summary.resetsAt) : 0;
   const reset =

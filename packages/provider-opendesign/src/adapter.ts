@@ -264,9 +264,18 @@ export function makeAdapter(instanceId: ProviderInstanceId, cli: Cli) {
           existingProviderThread,
           forceNewNativeThread,
         }: A.ProviderAdapterV2EnsureThreadInput) {
-          if (existingProviderThread && !forceNewNativeThread)
+          if (existingProviderThread?.nativeThreadRef?.nativeId && !forceNewNativeThread)
             return { ...existingProviderThread, providerSessionId };
           const nativeId = yield* cli.create;
+          const nativeThreadRef = { driver, nativeId, strength: "strong" } as const;
+          // 切り替え時に先に保存された行を引き継ぎ、引き継ぎ先の ID を変えない。
+          if (existingProviderThread)
+            return {
+              ...existingProviderThread,
+              providerSessionId,
+              nativeThreadRef,
+              nativeConversationHeadRef: null,
+            };
           return {
             id: derive.providerThread({ driver, nativeThreadId: nativeId }),
             driver,
@@ -274,7 +283,7 @@ export function makeAdapter(instanceId: ProviderInstanceId, cli: Cli) {
             providerSessionId,
             appThreadId: threadId,
             ownerNodeId: null,
-            nativeThreadRef: { driver, nativeId, strength: "strong" },
+            nativeThreadRef,
             nativeConversationHeadRef: null,
             status: "idle",
             firstRunOrdinal: null,

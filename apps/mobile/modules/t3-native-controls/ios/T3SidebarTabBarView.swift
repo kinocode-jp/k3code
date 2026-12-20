@@ -2,6 +2,7 @@ import ExpoModulesCore
 import UIKit
 
 private final class WorkspaceTabBar: UITabBar {
+  private var itemFrames: [CGRect] = []
   var onContentLayout: ((CGRect) -> Void)?
 
   override func layoutSubviews() {
@@ -16,8 +17,18 @@ private final class WorkspaceTabBar: UITabBar {
       let size = convert($0.bounds, from: $0).size
       return abs(size.width - $0.bounds.width) < 1 && abs(size.height - $0.bounds.height) < 1
     }
+    if buttons.count == items?.count {
+      itemFrames = buttons.map { convert($0.bounds, from: $0) }.sorted { $0.midX < $1.midX }
+    }
     let row = buttons.reduce(CGRect.null) { $0.union(convert($1.bounds, from: $1)) }
     if !row.isNull { onContentLayout?(row) }
+  }
+
+  func itemAt(_ point: CGPoint) -> UITabBarItem? {
+    guard let items, itemFrames.count == items.count,
+          let index = itemFrames.firstIndex(where: { $0.contains(point) })
+    else { return nil }
+    return items[effectiveUserInterfaceLayoutDirection == .rightToLeft ? items.count - 1 - index : index]
   }
 
   override func safeAreaInsetsDidChange() {
@@ -33,13 +44,19 @@ private final class WorkspaceTabBar: UITabBar {
   }
 }
 
-final class T3SidebarTabBarView: ExpoView, UITabBarDelegate {
+final class T3SidebarTabBarView: ExpoView, UITabBarDelegate, UIGestureRecognizerDelegate {
+  let onTabLongPress = EventDispatcher()
   let onSelectionChange = EventDispatcher()
   let onCompose = EventDispatcher()
   private let tabBar = WorkspaceTabBar()
   private let composeButton = UIButton(type: .system)
   private lazy var tabBarTrailing = tabBar.trailingAnchor.constraint(equalTo: trailingAnchor)
   private var itemsByTab: [String: UITabBarItem] = [:]
+  var tabLabels: [String: String] = [:] {
+    didSet {
+      for (tab, label) in tabLabels { itemsByTab[tab]?.accessibilityLabel = label }
+    }
+  }
   var tabs = ["threads", "pullRequests", "issues", "usage", "settings"] {
     didSet { if tabs != oldValue { updateItems() } }
   }
@@ -81,6 +98,9 @@ final class T3SidebarTabBarView: ExpoView, UITabBarDelegate {
       tabBar.traitOverrides.horizontalSizeClass = .compact
     }
     tabBar.delegate = self
+    let hold = UILongPressGestureRecognizer(target: self, action: #selector(showPendingThreads(_:)))
+    hold.delegate = self
+    tabBar.addGestureRecognizer(hold)
     tabBar.translatesAutoresizingMaskIntoConstraints = false
     addSubview(tabBar)
     NSLayoutConstraint.activate([
@@ -115,19 +135,18 @@ final class T3SidebarTabBarView: ExpoView, UITabBarDelegate {
   private func prepareItems() {
     let iconBundle = Bundle(for: Self.self).url(forResource: "T3NativeControlIcons", withExtension: "bundle").flatMap(Bundle.init(url:))
     let pullRequestIcon = UIImage(named: "pull-request", in: iconBundle, compatibleWith: nil)?.withRenderingMode(.alwaysTemplate)
-    let labels = [
-      "threads": "Chats", "pullRequests": "PRs", "issues": "Issues", "workflows": "Workflows",
-      "usage": "Usage", "settings": "Settings",
-    ]
     let issueIcon = UIImage(named: "issue", in: iconBundle, compatibleWith: nil)?.withRenderingMode(.alwaysTemplate)
     let symbols = [
-      "threads": "text.bubble", "workflows": "point.3.connected.trianglepath.dotted",
+      "threads": "text.bubble", "bots": "cpu", "workflows": "point.3.connected.trianglepath.dotted",
+      "scheduledTasks": "clock", "projects": "folder", "environments": "desktopcomputer",
+      "archive": "archivebox", "pullRequests": "arrow.triangle.branch", "issues": "circle",
       "usage": "chart.bar.xaxis", "settings": "gearshape",
     ]
-    for (tab, label) in labels {
-      let icon = tab == "pullRequests" ? pullRequestIcon : tab == "issues" ? issueIcon : UIImage(systemName: symbols[tab] ?? "circle")
+    for (tab, symbol) in symbols {
+      let customIcon = tab == "pullRequests" ? pullRequestIcon : tab == "issues" ? issueIcon : nil
+      let icon = customIcon ?? UIImage(systemName: symbol)
       let item = UITabBarItem(title: nil, image: tabIcon(icon), tag: 0)
-      item.accessibilityLabel = label
+      item.accessibilityLabel = tabLabels[tab]
       item.accessibilityIdentifier = "workspace-tab-\(tab)"
       if tab == "threads" { item.selectedImage = tabIcon(UIImage(systemName: "text.bubble.fill")) }
       itemsByTab[tab] = item
@@ -185,6 +204,23 @@ final class T3SidebarTabBarView: ExpoView, UITabBarDelegate {
     guard let item = itemsByTab[selectedTab], tabBar.items?.contains(item) == true else { return }
     guard tabBar.selectedItem !== item else { return }
     tabBar.selectedItem = item
+  }
+
+  private func notificationTab(_ gesture: UIGestureRecognizer) -> String? {
+    guard let item = tabBar.itemAt(gesture.location(in: tabBar)), tabs.indices.contains(item.tag)
+    else { return nil }
+    let tab = tabs[item.tag]
+    return badges[tab] == nil ? nil : tab
+  }
+
+  func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+    notificationTab(gestureRecognizer) != nil
+  }
+
+  @objc private func showPendingThreads(_ gesture: UILongPressGestureRecognizer) {
+    if gesture.state == .began, let tab = notificationTab(gesture) {
+      onTabLongPress(["tab": tab])
+    }
   }
 
   func tabBar(_ tabBar: UITabBar, didSelect item: UITabBarItem) {

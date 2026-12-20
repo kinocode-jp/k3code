@@ -1,3 +1,4 @@
+import { useSharedQuickPrompts } from "./useSharedQuickPrompts";
 import { useAtomValue } from "@effect/atom-react";
 import { AsyncResult } from "effect/reactivity";
 import * as Haptics from "expo-haptics";
@@ -45,6 +46,7 @@ export function J3QuickPromptsBar(props: {
   const navigation = useNavigation();
   const [editing, setEditing] = useState<QuickPromptItem | null>(null);
   const [options, setOptions] = useState(false);
+  const { entries } = useSharedQuickPrompts();
   const save = useAtomCommand(saveMobilePreferences);
   const preferencesResult = useAtomValue(mobilePreferencesAtom);
   const preferences = AsyncResult.isSuccess(preferencesResult)
@@ -59,7 +61,7 @@ export function J3QuickPromptsBar(props: {
 
   const quickPromptsEnabled =
     props.visible && props.showPrompts && preferences?.quickPromptsEnabled !== false;
-  const presets = resolveVisibleQuickPrompts(quickPromptsEnabled, preferences?.quickPrompts, m);
+  const presets = resolveVisibleQuickPrompts(quickPromptsEnabled, entries, m);
   const hasPrompts = quickPromptsEnabled && presets.length > 0;
   const usageSummary = props.visible ? props.usageSummary : null;
   const tabs = props.browserPreview ? (

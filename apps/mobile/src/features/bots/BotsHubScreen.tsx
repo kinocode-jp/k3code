@@ -76,6 +76,7 @@ import { emptyBotDraft, startBotDraft } from "./bot-draft-state";
 import { MobileBotIcon } from "./MobileBotsSection";
 import { useBotActions } from "./useBotActions";
 import { useBotMenu } from "./useBotMenu";
+import { pendingThreadReason } from "../layout/workspace/tab-badges";
 import { botOfThread, useConnectedBots, useEnvironmentBots } from "./useBots";
 
 const BOT_LAYOUT_MENU_LABELS: Record<MobileBotsLayout, string> = {
@@ -109,7 +110,8 @@ function summarizeBotThreads(threads: ReadonlyArray<EnvironmentThreadShell>, now
   let working = false;
   let unread = false;
   for (const thread of threads) {
-    const attention = threadAttention(thread, now);
+    const pending = pendingThreadReason(thread, now);
+    const attention = pending ? threadAttention(thread, now) : null;
     if (attention !== null) {
       attentionCount += 1;
       if (attentionKind === null) attentionKind = attention;
@@ -118,7 +120,7 @@ function summarizeBotThreads(threads: ReadonlyArray<EnvironmentThreadShell>, now
     const status = resolveThreadListRowStatus(thread);
     if (status === "working" || status === "connecting") {
       working = true;
-    } else if (status === "ready" && hasUnseenCompletion(thread)) {
+    } else if (pending) {
       unread = true;
     }
   }
