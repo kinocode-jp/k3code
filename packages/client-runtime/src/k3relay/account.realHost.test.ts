@@ -380,7 +380,12 @@ describe("K3 Relay accounts, end to end", () => {
         ),
       ).toContain("no longer accepts");
       yield* Effect.promise(() => b.awaitState((state) => state.activeSessions === 1));
+      const newCode = yield* Effect.promise(a.peerCode);
+      yield* Effect.promise(() => b.linkPeer(a.hostId, a.environmentId, newCode));
+      const directToA = yield* Effect.promise(() => b.directProbe(a));
+      expect(yield* Effect.promise(directToA)).toBe(true);
       yield* Effect.promise(a.disableConnect);
+      expect(yield* Effect.promise(directToA)).toBe(false);
       yield* Effect.promise(() => b.awaitState((state) => state.activeSessions === 0, 5000));
     }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerDevice, layerWebSocketGlobal))),
   );

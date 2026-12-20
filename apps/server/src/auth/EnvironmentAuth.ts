@@ -40,6 +40,8 @@ import { relayStateDirectory } from "../relay/k3relay/RelayDeviceLedger.ts";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as ServerE2eeIdentity from "./ServerE2eeIdentity.ts";
+import * as ServerSettings from "../serverSettings.ts";
+import { relayEndpoints } from "../relay/k3relay/hostRegistration.ts";
 import { decodeRelayAccountFile, signedPeerHosts } from "../relay/k3relay/hostEnrollment.ts";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -923,6 +925,7 @@ export const make = Effect.gen(function* () {
   const path = yield* Path.Path;
   const identity = yield* ServerE2eeIdentity.make;
   const random = yield* SecureRandom.SecureRandom;
+  const settings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
   const localSession = files
     .readFileString(path.join(relayStateDirectory(config.stateDir, path), "account.json"))
     .pipe(
@@ -938,6 +941,20 @@ export const make = Effect.gen(function* () {
         Effect.fromOption(decodeRelayAccountFile(text)).pipe(
           Effect.mapError((cause) => new ServerAuthSessionCredentialValidationError({ cause })),
         ),
+      ),
+      Effect.tap(
+        Effect.fnUntraced(function* (account) {
+          const unavailable = new ServerAuthInvalidCredentialError({
+            diagnostic: "K3 Connect is disabled or its relay has changed.",
+          });
+          if (Option.isNone(settings) || !ManagedLimits.allowsRelay(managedPolicy))
+            return yield* unavailable;
+          const { relay } = yield* settings.value.getSettings.pipe(
+            Effect.mapError((cause) => new ServerAuthSessionCredentialValidationError({ cause })),
+          );
+          if (!relay.enabled || relayEndpoints(relay.url)?.http !== account.relayUrl)
+            return yield* unavailable;
+        }),
       ),
     );
 
