@@ -14,6 +14,7 @@ import { makeMuxClient, makeMuxFetch, makeMuxHost } from "@t3tools/shared/mux";
 
 import { classifyRequestTransport, relayDeviceIdOf } from "../../auth/transportSecurity.ts";
 import {
+  allowsPeerRequest,
   captureRelayRouter,
   isGuestRelayPath,
   makeGuestRelayMuxHandler,
@@ -25,6 +26,21 @@ import {
  * The bridge on its own: a router with a few routes, a mux over an in-memory socket, and the
  * device's `fetch`. What the routes see is what the server's real routes would see.
  */
+
+it("暗号化された端末間経路に通常の端末操作や署名付きURLを通さない", () => {
+  expect(allowsPeerRequest("POST", "/mcp")).toBe(true);
+  expect(allowsPeerRequest("POST", "/api/attachments/upload/relay-abc")).toBe(true);
+  for (const path of [
+    "/api/relay/bootstrap",
+    "/api/auth/bootstrap",
+    "/api/attachments/upload/body.signature",
+    "/api/attachments/upload/relay-a/../x",
+    "/mcp/../api/auth",
+    "/ws",
+  ]) {
+    expect(allowsPeerRequest("POST", path)).toBe(false);
+  }
+});
 
 /** Two sockets back to back in memory: the E2E channel without the relay or the crypto. */
 const socketPair = Effect.gen(function* () {

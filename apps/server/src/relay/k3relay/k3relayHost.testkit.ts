@@ -5,6 +5,8 @@ import {
   AttachmentCreateUploadUrlInput,
   AttachmentCreateUploadUrlResult,
   EnvironmentHttpApi,
+  EnvironmentId,
+  k3PeerOrigin,
   type K3RelayAccountSignInInput,
   type K3RelayAccountProvider,
   type K3RelayAccountState,
@@ -53,6 +55,16 @@ import { layerE2eeCrypto } from "@t3tools/shared/socketE2ee";
 
 import * as EnvironmentAuth from "../../auth/EnvironmentAuth.ts";
 import * as AuthHttp from "../../auth/http.ts";
+import { Tool, Toolkit } from "effect/ai";
+import * as PeerMcpClient from "../../peer/PeerMcpClient.ts";
+import * as McpHttpServer from "../../mcp/McpHttpServer.ts";
+import * as McpSessionRegistry from "../../mcp/McpSessionRegistry.ts";
+import * as McpInvocationContext from "../../mcp/McpInvocationContext.ts";
+import * as McpToolAccess from "../../mcp/McpToolAccess.ts";
+import * as PeerLinks from "../../peer/PeerLinks.ts";
+import * as McpOAuth from "../../auth/McpOAuth.ts";
+import * as McpOAuthHttp from "../../auth/mcpOAuthHttp.ts";
+import * as CloudLink from "../../cloud/CloudLink.ts";
 import * as ServerE2eeIdentity from "../../auth/ServerE2eeIdentity.ts";
 import * as ServerSecretStore from "../../auth/ServerSecretStore.ts";
 import * as SessionStore from "../../auth/SessionStore.ts";
@@ -101,6 +113,7 @@ import * as RelayNotifier from "./RelayNotifier.ts";
  */
 
 class HostTestApi extends HttpApi.make("environment")
+  .add(EnvironmentHttpApi.groups.mcpOAuth)
   .add(EnvironmentHttpApi.groups.auth)
   .add(EnvironmentHttpApi.groups.metadata) {}
 
@@ -246,6 +259,22 @@ const layerRpcRoute = HttpRouter.add(
 );
 
 /** Answers with what the server concluded about the request's route and address. */
+const PeerProbeResult = Schema.Struct({ mode: Schema.String, relay: Schema.Boolean });
+const peerToolkit = Toolkit.make(
+  Tool.make("peer_probe", {
+    description: "接続経路と実行権限を確認する",
+    success: PeerProbeResult,
+    dependencies: [McpInvocationContext.McpInvocationContext],
+  }),
+);
+const peerHandlers = McpToolAccess.toLayer(peerToolkit, {
+  peer_probe: McpToolAccess.reads(() =>
+    Effect.map(McpInvocationContext.McpInvocationContext, (scope) => ({
+      mode: McpInvocationContext.clientModeCeiling(scope.client).runtimeMode,
+      relay: scope.relayDeviceId !== undefined,
+    })),
+  ),
+});
 const layerProbeRoute = HttpRouter.add(
   "GET",
   "/relay-probe",
@@ -306,7 +335,7 @@ const layerEnvironment = Layer.effect(
         label: TEST_ENVIRONMENT_LABEL,
         platform: { os: "linux", arch: "x64" },
         serverVersion: "0.0.0-test",
-        capabilities: { repositoryIdentity: true },
+        capabilities: { repositoryIdentity: true, mcpModeLimitHeader: true, linkFence: true },
       }),
     });
   }),
@@ -373,12 +402,38 @@ export const layerK3RelayTestHost = (options: K3RelayTestHostOptions) => {
   );
   const routes = Layer.mergeAll(
     HttpApiBuilder.layer(HostTestApi).pipe(
+      Layer.provide(
+        McpOAuthHttp.layer.pipe(
+          Layer.provide(McpOAuth.layer),
+          Layer.provide(
+            Layer.mock(CloudLink.CloudLink)({
+              linkState: () =>
+                Effect.succeed({
+                  linked: false,
+                  cloudUserId: null,
+                  relayUrl: null,
+                  relayIssuer: null,
+                  publishAgentActivity: false,
+                }),
+            }),
+          ),
+        ),
+      ),
+      Layer.provide(McpOAuthHttp.layerTransportPolicy),
       Layer.provide(AuthHttp.layer),
       Layer.provide(AuthHttp.layerAuthenticatedAuth),
       Layer.provide(layerServerEnvironmentHttpApi),
     ),
     layerRpcRoute,
     layerProbeRoute,
+    McpHttpServer.layerMcpTransport(
+      McpHttpServer.toolkitRegistration(peerToolkit, peerHandlers),
+    ).pipe(
+      Layer.provide(
+        Layer.mock(McpSessionRegistry.McpSessionRegistry)({ resolve: () => Effect.undefined }),
+      ),
+      Layer.provide(McpOAuth.layerMcpClientAuthenticator),
+    ),
     ServerBrowserStream.routeLayer.pipe(
       Layer.provide(
         HttpRouter.middleware<{
@@ -476,6 +531,8 @@ export const layerK3RelayTestHost = (options: K3RelayTestHostOptions) => {
         relayGuest: (deviceId) => Effect.succeed(options.relayGuest?.(deviceId) ?? null),
       }),
     ),
+    Layer.provideMerge(PeerMcpClient.layer),
+    Layer.provideMerge(PeerLinks.layer),
     Layer.provideMerge(HttpRouter.layer),
     Layer.provideMerge(core),
     Layer.provideMerge(layerE2eeCrypto),
@@ -556,6 +613,14 @@ export const startK3RelayTestRelay = startK3RelayTestRelayWith({});
  * promises only, so nothing of this package's types or Effect services crosses the boundary.
  */
 export interface K3RelayTestHost {
+  readonly discoverPeers: () => Promise<
+    ReadonlyArray<{ hostId: string; environmentId: string | null; status: string }>
+  >;
+  readonly peerProbe: (environmentId: string) => Promise<{ mode: string; relay: boolean }>;
+  readonly unlinkPeer: (environmentId: string) => Promise<boolean>;
+  readonly peerCode: () => Promise<string>;
+  readonly linkPeer: (hostId: string, environmentId: string, code: string) => Promise<string>;
+  readonly peerReachable: (environmentId: string) => Promise<boolean>;
   readonly hostId: string;
   readonly hostIdentityKey: Uint8Array;
   readonly environmentId: string;
@@ -663,6 +728,56 @@ export const startK3RelayTestHost = async (
     const connected = await awaitState((state) => state.status === "connected");
     return {
       hostId: connected.hostId ?? "",
+      discoverPeers: () =>
+        run(Effect.flatMap(PeerLinks.PeerLinks, (links) => links.discover ?? Effect.succeed([]))),
+      peerProbe: (target) =>
+        run(
+          Effect.flatMap(PeerMcpClient.PeerMcpClient, (client) =>
+            client.call({
+              environmentId: EnvironmentId.make(target),
+              tool: "peer_probe",
+              arguments: {},
+              limits: { runtimeMode: "full-access", interactionMode: "default" },
+              success: PeerProbeResult,
+            }),
+          ),
+        ),
+      unlinkPeer: (target) =>
+        run(
+          Effect.gen(function* () {
+            const links = yield* PeerLinks.PeerLinks;
+            return (yield* links.unlink(EnvironmentId.make(target))).removed;
+          }),
+        ),
+      peerCode: () =>
+        run(
+          Effect.gen(function* () {
+            const auth = yield* EnvironmentAuth.EnvironmentAuth;
+            return (yield* auth.issuePairingCredential({
+              purpose: "peer-link",
+              access: "approval-required",
+            })).credential;
+          }),
+        ),
+      linkPeer: (id, target, code) =>
+        run(
+          Effect.gen(function* () {
+            const links = yield* PeerLinks.PeerLinks;
+            return (yield* links.link({
+              url: k3PeerOrigin(id),
+              expectedEnvironmentId: EnvironmentId.make(target),
+              pairingCode: code,
+              access: "approval-required",
+            })).access;
+          }),
+        ),
+      peerReachable: (target) =>
+        run(
+          Effect.gen(function* () {
+            const links = yield* PeerLinks.PeerLinks;
+            return yield* Effect.isSuccess(links.resolve(EnvironmentId.make(target)));
+          }),
+        ),
       hostIdentityKey: keypair.publicKey,
       environmentId,
       state: () => run(Effect.flatMap(RelayConnector.RelayConnector, (c) => c.state)),

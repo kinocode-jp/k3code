@@ -136,7 +136,7 @@ import { ReviewToolkit } from "./toolkits/review/tools.ts";
 import * as ReviewHandlers from "./toolkits/review/handlers.ts";
 import { MCP_HTTP_PATH } from "../httpCors.ts";
 import { requestUrl } from "../requestUrl.ts";
-import { relayMcpIngressBaseUrl } from "../auth/transportSecurity.ts";
+import { relayDeviceIdOf, relayMcpIngressBaseUrl } from "../auth/transportSecurity.ts";
 import { K3_PROD_ICON_PNG_DATA_URL, K3_PROD_ICON_SVG_DATA_URL } from "./k3ProdIcon.ts";
 import { routineSpan } from "@t3tools/shared/observability";
 
@@ -465,6 +465,7 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
     const toolExposure = parseMcpToolExposureMode(request.headers[MCP_TOOL_EXPOSURE_HEADER]);
     return {
       ...limited,
+      relayDeviceId: relayDeviceIdOf(request),
       linkedEnvironments: linksDisabled === undefined,
       agentFeedback,
       workflows,

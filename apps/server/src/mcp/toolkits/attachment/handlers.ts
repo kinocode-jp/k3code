@@ -48,11 +48,14 @@ export const layer = McpToolAccess.toLayer(
       t3_attachment_prepare_upload: McpToolAccess.writes(
         (input) =>
           Effect.gen(function* () {
-            const result = yield* Upload.issueAttachmentUploadUrl(input.upload).pipe(
+            const scope = yield* McpInvocationContext.McpInvocationContext;
+            const result = yield* Upload.issueAttachmentUploadUrl(
+              input.upload,
+              scope.relayDeviceId,
+            ).pipe(
               Effect.provideService(AssetSigner.AssetSigner, assetSigner),
               Effect.mapError(unavailable),
             );
-            const scope = yield* McpInvocationContext.McpInvocationContext;
             yield* uploadOwners.record(
               result.attachmentId,
               McpInvocationContext.pendingUploadOwner(scope),

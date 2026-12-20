@@ -176,7 +176,7 @@ const randomNonce = () =>
     Effect.map((bytes) => encodeBase64url(Uint8Array.from(bytes))),
   );
 
-const postHostJson = Effect.fn("RelayHostEnrollment.postHostJson")(function* (
+export const postHostJson = Effect.fn("RelayHostEnrollment.postHostJson")(function* (
   url: string,
   body: unknown,
 ) {

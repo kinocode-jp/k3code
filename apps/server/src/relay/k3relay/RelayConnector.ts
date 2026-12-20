@@ -138,10 +138,12 @@ import {
 import {
   captureRelayRouter,
   makeGuestRelayMuxHandler,
+  makePeerMuxHandler,
   makeRelayMuxHandler,
   type RelayLocalRoute,
 } from "./RelayBridge.ts";
 import * as K3RelayHookOrigin from "./K3RelayHookOrigin.ts";
+import * as PeerTransport from "./PeerTransport.ts";
 import * as RelayAccount from "./RelayAccount.ts";
 import * as RelayDeviceLedger from "./RelayDeviceLedger.ts";
 import { relayStateDirectory } from "./RelayDeviceLedger.ts";
@@ -2130,6 +2132,49 @@ const make = Effect.gen(function* () {
     yield* mux.closed;
   });
 
+  const peers = yield* PeerTransport.makeDirectory;
+  const servePeer = Effect.fn("RelayConnector.servePeer")(function* (
+    socket: Socket.Socket,
+    seed: Uint8Array,
+    hostId: string,
+    settings: K3RelaySettings,
+  ) {
+    if (activeSessions >= settings.maxSessions) return;
+    activeSessions += 1;
+    yield* Effect.addFinalizer(() =>
+      Effect.sync(() => {
+        activeSessions -= 1;
+      }),
+    );
+    const channel = yield* wrapServerSocketWithE2eeV2(socket, {
+      environmentId: k3RelayE2eeEnvironmentId(hostId),
+      identitySeed: seed,
+      verifyDevice: (device) =>
+        device.alg === "ed25519"
+          ? Effect.void
+          : Effect.fail(new E2eeRejectedError({ reason: "host-policy" })),
+      requireDeviceAuth: true,
+      requireGrant: false,
+      acceptV1: false,
+      maxFrameBytes: SESSION_MAX_FRAME_BYTES,
+    });
+    const mux = yield* makeMuxHost({
+      socket: requireAuthenticatedDevice(channel),
+      handler: (open, stream) =>
+        Effect.flatMap(channel.sessionInfo, (info) => {
+          if (!info.deviceAuthenticated) return Effect.interrupt;
+          const source = relayHostId(info.device.publicKey);
+          const authorized = Effect.map(
+            peers.directory,
+            (current) => current?.hosts.some((host) => host.hostId === source) === true,
+          );
+          return makePeerMuxHandler(relayRouter, info.device.deviceId, authorized)(open, stream);
+        }),
+      limits: muxLimitsFor(settings),
+    });
+    yield* mux.closed;
+  });
+
   const serveSession = (
     endpoint: RelayEndpoints,
     frame: { readonly sessionId: string; readonly token: string; readonly kind: string },
@@ -2143,6 +2188,7 @@ const make = Effect.gen(function* () {
           `${endpoint.ws}/v1/host/data/${frame.sessionId}?t=${frame.token}`,
           { maxPayload: RELAY_MAX_PAYLOAD },
         );
+        if (frame.kind === "peer") return yield* servePeer(socket, seed, hostId, relaySettings);
         if (frame.kind === "pairing") return yield* servePairing(socket, seed, hostId, "qr");
         if (frame.kind === "account") return yield* servePairing(socket, seed, hostId, "account");
         return yield* serveDevice(frame.sessionId, socket, seed, hostId, relaySettings);
@@ -2150,7 +2196,10 @@ const make = Effect.gen(function* () {
     ).pipe(
       withServices,
       Effect.catchCause((cause) =>
-        Effect.logDebug("K3 relay session ended", { kind: frame.kind, cause }),
+        Effect.logDebug(
+          "K3 relay session ended",
+          frame.kind === "peer" ? { kind: frame.kind } : { kind: frame.kind, cause },
+        ),
       ),
     );
 
@@ -2330,7 +2379,7 @@ const make = Effect.gen(function* () {
           if (
             typeof sessionId !== "string" ||
             typeof token !== "string" ||
-            (kind !== "client" && kind !== "pairing" && kind !== "account") ||
+            (kind !== "peer" && kind !== "client" && kind !== "pairing" && kind !== "account") ||
             !SESSION_ID_PATTERN.test(sessionId) ||
             !DATA_TOKEN_PATTERN.test(token)
           ) {
