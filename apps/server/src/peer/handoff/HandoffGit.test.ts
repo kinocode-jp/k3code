@@ -1464,7 +1464,7 @@ it.layer(layer)("handing a thread's git work to another checkout", (it) => {
           yield* fs.writeFileString(path.join(laptop, ".env.example"), "EXAMPLE=demo");
           yield* fs.writeFileString(
             path.join(laptop, "config.ts"),
-            "const token = process.env.API_KEY;\nconst config = { token: account.accountId };\n",
+            "const token = process.env.API_KEY;\nconst config = { token: account.accountId };\nconst token = NodeCrypto.randomBytes(16);\nconst empty = { token: undefined };\nconst token = accessToken;\ninterface Auth {\n readonly token: AuthMcpTokenRequest;\n}\n",
           );
           yield* handoff.pack({ cwd: laptop, handoffId: "template", outDir });
           const file = path.join(laptop, ".env.local");
