@@ -621,6 +621,7 @@ export interface K3RelayTestHost {
   readonly discoverPeers: () => Promise<
     ReadonlyArray<{ hostId: string; environmentId: string | null; status: string }>
   >;
+  readonly disableConnect: () => Promise<void>;
   readonly directProbe: (receiver: K3RelayTestHost) => Promise<() => Promise<boolean>>;
   readonly acceptsDirect: (request: Request) => Promise<boolean>;
   readonly peerProbe: (environmentId: string) => Promise<{ mode: string; relay: boolean }>;
@@ -737,6 +738,12 @@ export const startK3RelayTestHost = async (
     return {
       hostId: connected.hostId ?? "",
       discoverPeers: () => run(Effect.flatMap(PeerLinks.PeerLinks, (links) => links.discover)),
+      disableConnect: () =>
+        run(
+          Effect.flatMap(ServerSettings.ServerSettingsService, (s) =>
+            s.updateSettings({ relay: { enabled: false } }),
+          ).pipe(Effect.asVoid),
+        ),
       directProbe: (receiver) =>
         run(
           Effect.gen(function* () {

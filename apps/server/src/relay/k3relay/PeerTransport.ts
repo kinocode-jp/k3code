@@ -20,6 +20,7 @@ import * as Path from "effect/Path";
 import * as RcMap from "effect/RcMap";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
+import * as Stream from "effect/Stream";
 import * as Socket from "effect/socket/Socket";
 import * as HttpClient from "effect/http/HttpClient";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -92,6 +93,16 @@ const accepted = Schema.decodeUnknownOption(
 
 export const make = Effect.gen(function* () {
   const { local, directory } = yield* makeDirectory;
+  const settings = yield* ServerSettings.ServerSettingsService;
+  const active = (account: NonNullable<Effect.Success<typeof local>>["account"]) =>
+    local.pipe(
+      Effect.map(
+        (current) =>
+          current?.account.accountId === account.accountId &&
+          current.account.signedInAt === account.signedInAt &&
+          current.account.relayUrl === account.relayUrl,
+      ),
+    );
   const ownerScope = yield* Effect.scope;
   const open = Effect.fn("PeerTransport.open")(function* (origin: string) {
     const match = peerAddress(origin);
@@ -145,8 +156,22 @@ export const make = Effect.gen(function* () {
     const mux = yield* makeMuxClient({ socket: requireAuthenticatedDevice(channel) });
     yield* channel.sessionInfo;
     let closed = false;
+    const changes = yield* settings.subscribeChanges;
+    // 受信側に届かなかったログアウトも、購読中の送信側で検出して通信を止める。
+    const invalidated = changes.pipe(
+      Stream.merge(Stream.tick("5 seconds")),
+      Stream.filterEffect((next) =>
+        next && (!next.relay.enabled || relayEndpoints(next.relay.url)?.http !== account.relayUrl)
+          ? Effect.succeed(true)
+          : Effect.map(active(account), (ok) => !ok),
+      ),
+      Stream.runHead,
+      Effect.andThen(writer.write(new Socket.CloseEvent(1000))),
+      Effect.ignore,
+    );
     yield* mux.closed.pipe(
-      Effect.tap(() =>
+      Effect.raceFirst(invalidated),
+      Effect.ensuring(
         Effect.sync(() => {
           closed = true;
         }),
@@ -170,13 +195,7 @@ export const make = Effect.gen(function* () {
       yield* RcMap.invalidate(channels, origin);
       channel = yield* RcMap.get(channels, origin);
     }
-    const current = yield* local;
-    if (
-      !current ||
-      current.account.accountId !== channel.account.accountId ||
-      current.account.signedInAt !== channel.account.signedInAt ||
-      current.account.relayUrl !== channel.account.relayUrl
-    ) {
+    if (!(yield* active(channel.account))) {
       yield* RcMap.invalidate(channels, origin);
       return yield* Effect.fail("signed out");
     }

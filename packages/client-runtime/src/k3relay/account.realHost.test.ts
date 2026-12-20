@@ -89,6 +89,7 @@ interface RealHost {
   readonly discoverPeers: () => Promise<
     ReadonlyArray<{ hostId: string; environmentId: string | null; status: string }>
   >;
+  readonly disableConnect: () => Promise<void>;
   readonly directProbe: (receiver: RealHost) => Promise<() => Promise<boolean>>;
   readonly peerProbe: (environmentId: string) => Promise<{ mode: string; relay: boolean }>;
   readonly unlinkPeer: (environmentId: string) => Promise<boolean>;
@@ -378,6 +379,9 @@ describe("K3 Relay accounts, end to end", () => {
           ),
         ),
       ).toContain("no longer accepts");
+      yield* Effect.promise(() => b.awaitState((state) => state.activeSessions === 1));
+      yield* Effect.promise(a.disableConnect);
+      yield* Effect.promise(() => b.awaitState((state) => state.activeSessions === 0, 5000));
     }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerDevice, layerWebSocketGlobal))),
   );
   it.live("同じ端末でログインし直すと以前のセッションだけが失効する", () =>
