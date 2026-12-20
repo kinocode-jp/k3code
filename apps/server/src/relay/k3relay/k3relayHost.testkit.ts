@@ -35,7 +35,7 @@ import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
-import { FetchHttpClient } from "effect/http";
+import { FetchHttpClient, HttpBody, HttpClientRequest } from "effect/http";
 import * as Etag from "effect/http/Etag";
 import * as HttpPlatform from "effect/http/HttpPlatform";
 import * as HttpRouter from "effect/http/HttpRouter";
@@ -56,6 +56,7 @@ import { layerE2eeCrypto } from "@t3tools/shared/socketE2ee";
 import * as EnvironmentAuth from "../../auth/EnvironmentAuth.ts";
 import * as AuthHttp from "../../auth/http.ts";
 import { Tool, Toolkit } from "effect/ai";
+import * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
 import * as PeerMcpClient from "../../peer/PeerMcpClient.ts";
 import * as McpHttpServer from "../../mcp/McpHttpServer.ts";
 import * as McpSessionRegistry from "../../mcp/McpSessionRegistry.ts";
@@ -427,12 +428,16 @@ export const layerK3RelayTestHost = (options: K3RelayTestHostOptions) => {
     layerRpcRoute,
     layerProbeRoute,
     McpHttpServer.layerMcpTransport(
-      McpHttpServer.toolkitRegistration(peerToolkit, peerHandlers),
+      Layer.merge(
+        McpHttpServer.toolkitRegistration(peerToolkit, peerHandlers),
+        McpHttpServer.layerAttachmentToolkit,
+      ),
     ).pipe(
       Layer.provide(
         Layer.mock(McpSessionRegistry.McpSessionRegistry)({ resolve: () => Effect.undefined }),
       ),
       Layer.provide(McpOAuth.layerMcpClientAuthenticator),
+      Layer.provide(Layer.mock(ThreadManagement.ThreadManagementService)({})),
     ),
     ServerBrowserStream.routeLayer.pipe(
       Layer.provide(
@@ -618,6 +623,7 @@ export interface K3RelayTestHost {
   >;
   readonly peerProbe: (environmentId: string) => Promise<{ mode: string; relay: boolean }>;
   readonly unlinkPeer: (environmentId: string) => Promise<boolean>;
+  readonly peerUpload: (environmentId: string) => Promise<number>;
   readonly peerCode: () => Promise<string>;
   readonly linkPeer: (hostId: string, environmentId: string, code: string) => Promise<string>;
   readonly peerReachable: (environmentId: string) => Promise<boolean>;
@@ -728,8 +734,7 @@ export const startK3RelayTestHost = async (
     const connected = await awaitState((state) => state.status === "connected");
     return {
       hostId: connected.hostId ?? "",
-      discoverPeers: () =>
-        run(Effect.flatMap(PeerLinks.PeerLinks, (links) => links.discover ?? Effect.succeed([]))),
+      discoverPeers: () => run(Effect.flatMap(PeerLinks.PeerLinks, (links) => links.discover)),
       peerProbe: (target) =>
         run(
           Effect.flatMap(PeerMcpClient.PeerMcpClient, (client) =>
@@ -741,6 +746,38 @@ export const startK3RelayTestHost = async (
               success: PeerProbeResult,
             }),
           ),
+        ),
+      peerUpload: (target) =>
+        run(
+          Effect.gen(function* () {
+            const links = yield* PeerLinks.PeerLinks;
+            const client = yield* PeerMcpClient.PeerMcpClient;
+            const environmentId = EnvironmentId.make(target);
+            const bytes = new TextEncoder().encode("bundle");
+            const mimeType = "application/x-git-bundle";
+            const prepared = yield* client.call({
+              environmentId,
+              tool: "t3_attachment_prepare_upload",
+              arguments: {
+                upload: {
+                  type: "file",
+                  name: "test.bundle",
+                  mimeType,
+                  sizeBytes: bytes.byteLength,
+                },
+              },
+              limits: { runtimeMode: "full-access", interactionMode: "default" },
+              success: AttachmentCreateUploadUrlResult,
+            });
+            const { url } = yield* links.resolve(environmentId, "relay");
+            if (!links.httpClient) return yield* Effect.die("HTTP client missing");
+            const response = yield* links.httpClient.execute(
+              HttpClientRequest.post(new URL(prepared.relativeUrl, url)).pipe(
+                HttpClientRequest.setBody(HttpBody.uint8Array(bytes, mimeType)),
+              ),
+            );
+            return response.status;
+          }),
         ),
       unlinkPeer: (target) =>
         run(

@@ -91,6 +91,7 @@ interface RealHost {
   >;
   readonly peerProbe: (environmentId: string) => Promise<{ mode: string; relay: boolean }>;
   readonly unlinkPeer: (environmentId: string) => Promise<boolean>;
+  readonly peerUpload: (environmentId: string) => Promise<number>;
   readonly peerCode: () => Promise<string>;
   readonly linkPeer: (hostId: string, environmentId: string, code: string) => Promise<string>;
   readonly peerReachable: (environmentId: string) => Promise<boolean>;
@@ -346,6 +347,7 @@ describe("K3 Relay accounts, end to end", () => {
           relay: true,
         });
       }
+      expect(yield* Effect.promise(() => a.peerUpload(b.environmentId))).toBe(204);
       expect(yield* Effect.promise(() => a.unlinkPeer(b.environmentId))).toBe(true);
       expect(yield* Effect.promise(() => a.peerReachable(b.environmentId))).toBe(false);
       expect(yield* Effect.promise(() => b.peerReachable(a.environmentId))).toBe(true);

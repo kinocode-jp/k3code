@@ -22,6 +22,7 @@ import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as RcMap from "effect/RcMap";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Socket from "effect/socket/Socket";
@@ -175,7 +176,43 @@ export const make = Effect.gen(function* () {
     });
     const mux = yield* makeMuxClient({ socket: requireAuthenticatedDevice(channel) });
     yield* channel.sessionInfo;
-    return makeMuxFetch(mux, { baseUrl: K3_RELAY_PROVISIONAL_ORIGIN });
+    let closed = false;
+    yield* mux.closed.pipe(
+      Effect.tap(() =>
+        Effect.sync(() => {
+          closed = true;
+        }),
+      ),
+      Effect.forkScoped,
+    );
+    return {
+      fetch: makeMuxFetch(mux, { baseUrl: K3_RELAY_PROVISIONAL_ORIGIN }),
+      account,
+      closed: () => closed,
+    };
+  });
+  const channels = yield* RcMap.make({
+    lookup: (origin: string) =>
+      open(origin).pipe(Effect.provide(layerE2eeCrypto), Effect.timeout("12 seconds")),
+    idleTimeToLive: "10 seconds",
+  });
+  const acquire = Effect.fn("PeerTransport.acquire")(function* (origin: string) {
+    let channel = yield* RcMap.get(channels, origin);
+    if (channel.closed()) {
+      yield* RcMap.invalidate(channels, origin);
+      channel = yield* RcMap.get(channels, origin);
+    }
+    const current = yield* local;
+    if (
+      !current ||
+      current.account.accountId !== channel.account.accountId ||
+      current.account.signedInAt !== channel.account.signedInAt ||
+      current.account.relayUrl !== channel.account.relayUrl
+    ) {
+      yield* RcMap.invalidate(channels, origin);
+      return yield* Effect.fail("signed out");
+    }
+    return channel.fetch;
   });
   const run = Effect.runPromiseWith(yield* Effect.context<never>());
   const fetchPeer: typeof fetch = async (input, init) => {
@@ -183,14 +220,9 @@ export const make = Effect.gen(function* () {
     const scope = await run(Scope.fork(ownerScope, "sequential"));
     const close = () => run(Scope.close(scope, Exit.void));
     try {
-      const transport = await run(
-        open(url.origin).pipe(
-          Effect.provide(layerE2eeCrypto),
-          Effect.timeout("12 seconds"),
-          Scope.provide(scope),
-        ),
-        { signal: init?.signal ?? undefined },
-      );
+      const transport = await run(acquire(url.origin).pipe(Scope.provide(scope)), {
+        signal: init?.signal ?? undefined,
+      });
       const response = await transport(input, init);
       if (!response.body) {
         await close();

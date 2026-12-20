@@ -2158,21 +2158,39 @@ const make = Effect.gen(function* () {
       acceptV1: false,
       maxFrameBytes: SESSION_MAX_FRAME_BYTES,
     });
+    const account = yield* peers.local;
+    if (!account) return;
+    const authorized = Effect.gen(function* () {
+      const info = yield* channel.sessionInfo.pipe(Effect.orElseSucceed(() => null));
+      if (!info?.deviceAuthenticated) return false;
+      const source = relayHostId(info.device.publicKey);
+      const current = yield* peers.directory;
+      return (
+        current !== null &&
+        current.account.accountId === account.account.accountId &&
+        current.account.signedInAt === account.account.signedInAt &&
+        current.account.relayUrl === account.account.relayUrl &&
+        current.hosts.some((host) => host.hostId === source)
+      );
+    });
     const mux = yield* makeMuxHost({
       socket: requireAuthenticatedDevice(channel),
       handler: (open, stream) =>
-        Effect.flatMap(channel.sessionInfo, (info) => {
-          if (!info.deviceAuthenticated) return Effect.interrupt;
-          const source = relayHostId(info.device.publicKey);
-          const authorized = Effect.map(
-            peers.directory,
-            (current) => current?.hosts.some((host) => host.hostId === source) === true,
-          );
-          return makePeerMuxHandler(relayRouter, info.device.deviceId, authorized)(open, stream);
-        }),
+        Effect.flatMap(channel.sessionInfo, (info) =>
+          info.deviceAuthenticated
+            ? makePeerMuxHandler(relayRouter, info.device.deviceId, authorized)(open, stream)
+            : Effect.interrupt,
+        ),
       limits: muxLimitsFor(settings),
     });
-    yield* mux.closed;
+    yield* Effect.raceFirst(
+      mux.closed,
+      Effect.gen(function* () {
+        do {
+          yield* Effect.sleep("30 seconds");
+        } while (yield* authorized);
+      }),
+    );
   });
 
   const serveSession = (

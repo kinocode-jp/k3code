@@ -105,9 +105,9 @@ export const LINK_CLIENT_NAME_PREFIX = "K3 Code · ";
 export class PeerLinks extends Context.Service<
   PeerLinks,
   {
-    /** Why links are off here, when a managed policy switches them off; links stay unlinkable. */
     readonly httpClient?: HttpClient.HttpClient;
-    readonly discover?: Effect.Effect<ReadonlyArray<ConnectPeer>>;
+    readonly discover: Effect.Effect<ReadonlyArray<ConnectPeer>>;
+    /** Why links are off here, when a managed policy switches them off; links stay unlinkable. */
     readonly disabled?: string | undefined;
     readonly link: (input: PeerLinkCreateInput) => Effect.Effect<PeerLink, PeerLinkError>;
     /**
@@ -549,20 +549,16 @@ const make = Effect.gen(function* () {
     if (disabled !== undefined) {
       return yield* new PeerLinkError({ reason: "disabled", message: disabled });
     }
-    const requested = [input.url, ...(input.alternateUrls ?? [])];
-    const session = requested.some((url) => PeerTransport.peerAddress(url))
-      ? yield* connect.local
-      : null;
-    if (
-      requested.some((url) => PeerTransport.peerAddress(url)) &&
-      (!session || !input.expectedEnvironmentId)
-    ) {
+    const candidates = [input.url, ...(input.alternateUrls ?? [])];
+    const requiresConnect = candidates.some((url) => PeerTransport.peerAddress(url));
+    const session = requiresConnect ? yield* connect.local : null;
+    if (requiresConnect && (!session || !input.expectedEnvironmentId)) {
       return yield* new PeerLinkError({
         reason: "unreachable",
         message: "K3 Connect requires an active account and a selected destination.",
       });
     }
-    const urls = requested.map((url) => {
+    const urls = candidates.map((url) => {
       const id = PeerTransport.peerAddress(url)?.[1];
       return id && session ? k3PeerOrigin(id, session.account.signedInAt) : url;
     });
@@ -696,6 +692,12 @@ const make = Effect.gen(function* () {
     now: DateTime.Utc,
   ): Effect.fn.Return<PeerLinkSummary> {
     if (DateTime.isLessThanOrEqualTo(link.expiresAt, now)) return { ...link, status: "expired" };
+    const route = link.urls.map(PeerTransport.peerAddress).find((value) => value !== null);
+    if (route) {
+      const session = yield* connect.local;
+      if (session && String(session.account.signedInAt) !== route[2])
+        return { ...link, status: "expired" };
+    }
     // A race over no addresses never settles.
     if (link.urls.length === 0 || !(yield* activeAccount(link)))
       return { ...link, status: "unreachable" };
@@ -820,7 +822,7 @@ const make = Effect.gen(function* () {
         if (DateTime.isLessThanOrEqualTo(link.expiresAt, yield* DateTime.now)) {
           return yield* new PeerLinkError({
             reason: "expired",
-            message: `The link to ${link.label} expired. Ask the user to approve the connection again.`,
+            message: `The link to ${link.label} expired. Link it again with the user’s approval.`,
           });
         }
         stored = yield* secrets.get(row.value.secret_name).pipe(Effect.catch(failStorage));
@@ -927,7 +929,7 @@ const make = Effect.gen(function* () {
       Effect.orElseSucceed(() => []),
     );
     const now = DateTime.formatIso(yield* DateTime.now);
-    return yield* Effect.forEach(
+    const devices = yield* Effect.forEach(
       current.hosts,
       (host) =>
         Effect.gen(function* () {
@@ -958,11 +960,20 @@ const make = Effect.gen(function* () {
                 ? "unavailable"
                 : "approval-required",
           };
-          if (lastSession === signedInAt) known.set(host.hostId, result);
           return result;
         }),
       { concurrency: 4 },
     );
+    const active = yield* connect.local;
+    if (
+      !active ||
+      active.account.accountId !== current.account.accountId ||
+      active.account.signedInAt !== signedInAt ||
+      active.account.relayUrl !== current.account.relayUrl
+    )
+      return [];
+    if (lastSession === signedInAt) for (const device of devices) known.set(device.hostId, device);
+    return devices;
   });
   return PeerLinks.of({
     discover,
