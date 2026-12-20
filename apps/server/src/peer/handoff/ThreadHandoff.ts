@@ -670,6 +670,13 @@ const make = Effect.gen(function* () {
         action = "update";
         return yield* new ThreadHandoffError({ reason: "refused", message: UPDATE_REQUIRED });
       }
+      if (peer.link.access === "read-only") {
+        action = "reauthorize";
+        return yield* new ThreadHandoffError({
+          reason: "refused",
+          message: "This link is read-only, so nothing can be moved over it.",
+        });
+      }
       action = undefined;
       const projectId = yield* remoteProject(
         scope,

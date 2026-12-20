@@ -1217,6 +1217,13 @@ it.live("復元確認に未対応の相手では既存リンクを保ち、送�
         confirmingImport: true,
         recoveryAction: "reauthorize",
       });
+      yield* linkTo(a.links, b, "read-only");
+      yield* a.handoff.settle(threadId);
+      expect((yield* a.orchestrator.getThreadProjection(threadId)).thread.handoff).toMatchObject({
+        state: "departing",
+        confirmingImport: true,
+        recoveryAction: "reauthorize",
+      });
       yield* linkTo(a.links, b);
       yield* a.handoff.settle(threadId);
       expect((yield* a.orchestrator.getThreadProjection(threadId)).thread.handoff?.state).toBe(

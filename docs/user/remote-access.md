@@ -143,7 +143,7 @@ Discovery alone grants no access. You can check the suggested computer and proje
 
 Use the destination's own SSH keys and credentials. Keep secrets out of the conversation and Git history. A move can omit messages that look like credentials or stop if it detects sensitive files or secrets in the Git objects to transfer. Detection cannot recognize every secret. Chat attachments stay on the source computer. If the next step depends on one, review it for sensitive content and attach it on the destination.
 
-Choose **Keep it here** to cancel before the other computer starts restoring the thread. If a connection drops during restoration, let the original computer check the result after reconnecting. Starting another copy yourself can duplicate work.
+Choose **Keep it here** to cancel before the other computer starts restoring the thread. If a connection drops during restoration, let the original computer check the result after reconnecting. If the link expired, link the destination again under **Settings → Environments** on the source computer with permission to start threads. The original move resumes automatically. Starting another copy yourself can duplicate work.
 
 A thread can move to a linked machine with its conversation and its code: commits you have not pushed, uncommitted edits and new files. Choose **Continue on another machine** from the thread's menu or the command palette (the thread's long-press menu on mobile), then pick the machine. The thread has to be idle.
 

@@ -129,7 +129,9 @@ export function PendingHandoffRequest(props: {
         ? transfer.recoveryAction === "update"
           ? gt`Update K3 Code on ${{ host: transfer.label }}.`
           : transfer.recoveryAction === "reauthorize"
-            ? gt`This device's access to ${{ host: transfer.label }} was revoked. Retry, or approve this device again on ${{ host: transfer.label }}.`
+            ? transfer.label +
+              " · " +
+              gt`In Settings → Environments on the source computer, link the destination again with permission to start threads. The transfer will resume automatically.`
             : gt`Restoring on the other device…`
         : transfer.transferring
           ? gt`Transferring changes…`

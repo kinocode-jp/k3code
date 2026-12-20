@@ -187,7 +187,9 @@ export function useThreadHandoffBannerItem(
           ? handoff.recoveryAction === "update"
             ? gt`Update K3 Code on ${{ host: machine }}.`
             : handoff.recoveryAction === "reauthorize"
-              ? gt`This device's access to ${{ host: machine }} was revoked. Retry, or approve this device again on ${{ host: machine }}.`
+              ? machine +
+                " · " +
+                gt`In Settings → Environments on the source computer, link the destination again with permission to start threads. The transfer will resume automatically.`
               : gt`Restoring on the other device…`
           : handoff.transferring
             ? gt`Transferring changes…`
