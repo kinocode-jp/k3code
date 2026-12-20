@@ -197,8 +197,7 @@ export function createThreadHandoffEnvironmentAtoms<R, E>(
     options: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:thread-handoff:options",
       tag: WS_METHODS.threadHandoffOptions,
-      // Each read asks every linked environment for a matching project.
-      staleTimeMs: 15_000,
+      staleTimeMs: 0,
     }),
     start: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:thread-handoff:start",

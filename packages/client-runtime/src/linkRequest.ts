@@ -92,6 +92,7 @@ export interface LinkableMachine {
   readonly connected: boolean;
   /** Found on the user's T3 Connect account rather than saved in this client. */
   readonly connectOnly: boolean;
+  readonly connectHostId?: string;
   /** Whether the thread's environment already has a link to it. */
   readonly linked: boolean;
   /** This client's saved connection to it; null when it has none (T3 Connect only, link-through). */
@@ -144,35 +145,37 @@ export function linkableMachines(input: {
         ? decodeBase64url(environment.serverConfig?.transportSecurity?.identityPublicKey, 32)
         : null;
       const verified = key ? observed?.find((p) => p.hostId === relayHostId(key)) : undefined;
-      const routes = connectionRoutes(environment.entry).flatMap((route) => {
+      const catalogRoutes = connectionRoutes(environment.entry);
+      const relay = catalogRoutes.flatMap((route) => {
         const profile = Option.getOrNull(route.profile);
-        if (
-          profile?._tag === "K3RelayConnectionProfile" &&
-          (profile.pairedOver === "k3-account" ||
-            observed?.some((p) => p.hostId === profile.hostId)) &&
+        return profile?._tag === "K3RelayConnectionProfile" &&
           /^[a-z2-7]{32}$/u.test(profile.hostId)
-        )
-          return [k3PeerOrigin(profile.hostId)];
+          ? [profile]
+          : [];
+      });
+      const detected =
+        verified ?? relay.find((profile) => observed?.some((p) => p.hostId === profile.hostId));
+      const routes = catalogRoutes.flatMap((route) => {
         const url = route.target._tag === "RelayConnectionTarget" ? null : routeHttpBaseUrl(route);
         return url === null ? [] : [url];
       });
       const connect = input.connect.get(environment.environmentId)?.environment.endpoint;
+      const direct = [
+        ...new Set([...reported, ...routes, ...(connect ? [connect.httpBaseUrl] : [])]),
+      ].filter((url) => !isLoopbackUrl(url));
+      const peer =
+        detected ?? (!direct.length ? relay.find((p) => p.pairedOver === "k3-account") : undefined);
+      const known = peer ?? relay[0];
       return {
         environmentId: environment.environmentId,
         label: environment.entry.target.label,
+        ...(known ? { connectHostId: known.hostId } : {}),
         machine: resolveEnvironmentMachineKind(environment.serverConfig),
         connected: environment.connection.phase === "connected",
         connectOnly: false,
         linked: linkedIds.has(environment.environmentId),
         saved: { enabled: environment.entry.enabled, connection: environment.connection },
-        urls: [
-          ...new Set([
-            ...reported,
-            ...routes,
-            ...(verified ? [k3PeerOrigin(verified.hostId)] : []),
-            ...(connect === undefined ? [] : [connect.httpBaseUrl]),
-          ]),
-        ].filter((url) => !isLoopbackUrl(url)),
+        urls: peer ? [...direct, k3PeerOrigin(peer.hostId)] : direct,
       };
     });
   const savedIds = new Set<string>(saved.map((machine) => machine.environmentId));

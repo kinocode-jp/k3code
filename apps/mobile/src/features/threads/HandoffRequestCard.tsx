@@ -24,7 +24,8 @@ import {
 } from "@t3tools/contracts";
 import * as Result from "effect/Result";
 import { T, msg, useGT, useMessages } from "gt-react-native";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useK3RelayAccountState } from "../k3relay/hostApi";
 import { View, type ColorValue } from "react-native";
 
 import { SymbolView, type AppSymbolName } from "../../components/ui/AppSymbol";
@@ -88,6 +89,22 @@ export function PendingHandoffRequest(props: {
       input: { threadId: item.threadId },
     }),
   );
+  const mayLinkHere = useAtomValue(peerLinkEnvironment.link.permissionAtom(props.environmentId));
+  const { state: account } = useK3RelayAccountState(mayLinkHere ? props.environmentId : null);
+  const directory = JSON.stringify([
+    props.environmentId,
+    account?.signedInAt,
+    account?.directory?.hosts,
+  ]);
+  const previousDirectory = useRef(directory);
+  const refresh = targets.refresh;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- 接続アカウントや端末の変更時にサーバーの移動先候補を取り直す。
+  useEffect(() => {
+    if (previousDirectory.current === directory) return;
+    previousDirectory.current = directory;
+    refresh();
+  }, [directory, refresh]);
+  const targetData = targets.isPending || targets.error !== null ? null : targets.data;
   const start = useAtomCommand(threadHandoffEnvironment.start, { reportFailure: false });
   const cancel = useAtomCommand(threadHandoffEnvironment.cancel, { reportFailure: false });
   const link = useAtomCommand(peerLinkEnvironment.link, {
@@ -95,8 +112,16 @@ export function PendingHandoffRequest(props: {
     reportFailure: false,
     reportDefect: false,
   });
-  const [picked, setPicked] = useState<EnvironmentId | null>(null);
-  const [access, setAccess] = useState<AuthMcpClientAccess>(HANDOFF_LINK_DEFAULT_ACCESS);
+  const [selection, setSelection] = useState<{
+    id: EnvironmentId;
+    access: AuthMcpClientAccess;
+    session: number | null;
+  } | null>(null);
+  const session = account?.signedInAt ?? null;
+  const picked = selection?.id;
+  const access = selection?.session === session ? selection.access : HANDOFF_LINK_DEFAULT_ACCESS;
+  const pick = (id: EnvironmentId, level: AuthMcpClientAccess = HANDOFF_LINK_DEFAULT_ACCESS) =>
+    setSelection({ id, access: level, session });
   const [busy, setBusy] = useState<"move" | "decline" | null>(null);
   const [error, setError] = useState<string | null>(null);
   // Two taps can land before a re-render; this guard is synchronous.
@@ -117,8 +142,8 @@ export function PendingHandoffRequest(props: {
           ? gt`Transferring changes…`
           : gt`Preparing work…`
       : gt`Checking devices…`;
-  const machines = useLinkableMachines(props.environmentId, true, targets.data?.connect);
-  const allOptions = targets.data?.options ?? [];
+  const machines = useLinkableMachines(props.environmentId, true, targetData?.connect);
+  const allOptions = targetData?.options ?? [];
   const candidatesToLink = handoffLinkCandidates(machines, allOptions);
   const options = allOptions.filter(
     (option) =>
@@ -128,18 +153,18 @@ export function PendingHandoffRequest(props: {
   const { environments } = useEnvironments();
   const current = environments.find((env) => env.environmentId === props.environmentId);
   const deviceName = (id: EnvironmentId, label: string) => {
-    const os = environments.find((env) => env.environmentId === id)?.serverConfig?.environment
-      .platform.os;
+    const os =
+      environments.find((env) => env.environmentId === id)?.serverConfig?.environment.platform.os ??
+      targetData?.connect?.find((d) => d.environmentId === id)?.os;
     const platform =
       os === "darwin" ? "macOS" : os === "windows" ? "Windows" : os === "linux" ? "Linux" : null;
     return platform ? label + " · " + platform : label;
   };
   // Machines this client is connected to that the thread's environment has no link to yet.
   // Linking is changed on this thread's machine too, which this session may not be allowed to.
-  const mayLinkHere = useAtomValue(peerLinkEnvironment.link.permissionAtom(props.environmentId));
   const linkable = candidatesToLink.filter(
     (machine) =>
-      targets.data !== null &&
+      targetData !== null &&
       mayLinkHere &&
       !options.some((option) => option.environmentId === machine.environmentId),
   );
@@ -147,15 +172,19 @@ export function PendingHandoffRequest(props: {
     ...options.filter((o) => o.reason === null || o.projectSelectionRequired),
     ...linkable,
   ];
-  const discovered = (targets.data?.connect ?? []).filter(
+  const discovered = (targetData?.connect ?? []).filter(
     (device) =>
       !options.some((o) => o.environmentId === device.environmentId) &&
       !machines.some(
-        (m) =>
-          m.environmentId === device.environmentId ||
-          m.urls.some((url) => url === "https://" + device.hostId + ".k3-peer.invalid"),
+        (m) => m.environmentId === device.environmentId || m.connectHostId === device.hostId,
       ),
   );
+  const lastSeen = (id: EnvironmentId, hostId?: string) => {
+    const device = targetData?.connect?.find((d) => d.environmentId === id || d.hostId === hostId);
+    return device && !device.online && device.lastSeenAt
+      ? " · " + new Date(device.lastSeenAt).toLocaleString()
+      : null;
+  };
   const unavailable = machines.filter(
     (machine) =>
       !options.some((o) => o.environmentId === machine.environmentId) &&
@@ -274,7 +303,7 @@ export function PendingHandoffRequest(props: {
             ? progress
             : outboxWaiting
               ? gt`A message is still waiting to send from this device. Send or discard it first.`
-              : targets.data === null
+              : targetData === null
                 ? (targets.error ?? gt`Checking devices…`)
                 : options.length === 0 && linkable.length === 0
                   ? gt`No available devices`
@@ -290,6 +319,12 @@ export function PendingHandoffRequest(props: {
           <T>Only someone who can run agents on this machine can move it or decline.</T>
         </Text>
       ) : null}
+      <Button
+        label={gt`Refresh`}
+        tone="text"
+        disabled={busy !== null || targets.isPending}
+        onPress={refresh}
+      />
       {current && (
         <Text className="text-sm text-foreground-muted">
           ● {deviceName(current.environmentId, current.entry.target.label)} · {gt`This machine`}
@@ -298,7 +333,13 @@ export function PendingHandoffRequest(props: {
       {discovered.map((device) => (
         <Text key={device.hostId} className="text-sm text-foreground-muted">
           {device.online ? "● " : "○ "}
-          {device.label} · {device.online ? gt`Access required` : gt`Offline`}
+          {device.environmentId
+            ? deviceName(device.environmentId, device.label)
+            : device.label} ·{" "}
+          {device.online ? gt({ context: "host connection status" })`Online` : gt`Offline`}
+          {device.status === "approval-required" && " · " + gt`Access required`}
+          {device.status === "unavailable" &&
+            " · " + m(msg`${{ environment: "K3 Connect" }} is unavailable`)}
           {!device.online && device.lastSeenAt
             ? " · " + new Date(device.lastSeenAt).toLocaleString()
             : null}
@@ -306,8 +347,10 @@ export function PendingHandoffRequest(props: {
       ))}
       {unavailable.map((machine) => (
         <Text className="text-sm text-foreground-muted" key={machine.environmentId}>
-          ○ {deviceName(machine.environmentId, machine.label)} ·{" "}
+          {machine.connected ? "● " : "○ "}
+          {deviceName(machine.environmentId, machine.label)} ·{" "}
           {machine.connected ? gt`Access required` : gt`Offline`}
+          {lastSeen(machine.environmentId, machine.connectHostId)}
         </Text>
       ))}
       {options.length > 0 || linkable.length > 0 ? (
@@ -324,7 +367,7 @@ export function PendingHandoffRequest(props: {
                 (option.reason !== null && !option.projectSelectionRequired) ||
                 !canMove
               }
-              onPress={() => setPicked(option.environmentId)}
+              onPress={() => pick(option.environmentId)}
             />
           ))}
           {linkable.map((machine, index) => (
@@ -335,7 +378,7 @@ export function PendingHandoffRequest(props: {
               selected={pickedLinkable?.environmentId === machine.environmentId}
               separated={options.length + index > 0}
               disabled={busy !== null || !canMove}
-              onPress={() => setPicked(machine.environmentId)}
+              onPress={() => pick(machine.environmentId)}
             />
           ))}
         </SettingsSection>
@@ -361,7 +404,7 @@ export function PendingHandoffRequest(props: {
                   selected={choice.access === access}
                   separated={index > 0}
                   disabled={busy !== null}
-                  onPress={() => setAccess(choice.access)}
+                  onPress={() => pick(toLink.environmentId, choice.access)}
                 />
               ),
             )}

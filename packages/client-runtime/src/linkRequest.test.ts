@@ -214,9 +214,13 @@ describe("linkableMachines", () => {
         links: [],
         connect: new Map(),
       })[0]?.urls;
-    expect(urls(true)).toEqual(["https://mac.example", "https://" + hostId + ".k3-peer.invalid"]);
+    expect(urls(true)).toEqual(["https://mac.example"]);
+    expect(urls(true, hostId)).toEqual([
+      "https://mac.example",
+      "https://" + hostId + ".k3-peer.invalid",
+    ]);
     expect(urls(false)).toEqual(["https://mac.example"]);
-    expect(urls(false, hostId)).toEqual(urls(true));
+    expect(urls(false, hostId)).toEqual(urls(true, hostId));
     expect(urls(false, "b".repeat(32))).toEqual(urls(false));
   });
   it("lists the other machines with reported addresses before saved ones, once each", () => {
