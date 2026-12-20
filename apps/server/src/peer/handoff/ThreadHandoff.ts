@@ -24,6 +24,7 @@ import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Deferred from "effect/Deferred";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -47,6 +48,7 @@ import * as RepositoryIdentityResolver from "../../project/RepositoryIdentityRes
 import { forkParked } from "../../serverActivation.ts";
 import * as TaskFolders from "../../workspace/TaskFolders.ts";
 import { projectFolders } from "../../workspace/WorkspaceFolders.ts";
+import { rejectedLink } from "../PeerMcpClient.ts";
 import * as PeerForwarding from "../PeerForwarding.ts";
 import * as PeerLinks from "../PeerLinks.ts";
 import * as HandoffGit from "./HandoffGit.ts";
@@ -101,8 +103,7 @@ export class ThreadHandoff extends Context.Service<
       readonly turnItemId?: TurnItemId | undefined;
     }) => Effect.Effect<OrchestrationV2ThreadHandoff, ThreadHandoffError>;
     /**
-     * Declines the request `turnItemId`, cancels a move still waiting for its turn to end, or
-     * clears a failed one, so its notice closes on every client.
+     * 依頼の辞退、復元前の取り消し、失敗通知の解除を全クライアントに反映する。
      */
     readonly cancel: (input: {
       readonly threadId: ThreadId;
@@ -255,6 +256,9 @@ const make = Effect.gen(function* () {
         ),
         threadId,
         expected,
+        expectedHandoffId:
+          clearing ??
+          (expected === "departing" || expected === "pending" ? handoff?.handoffId : undefined),
         handoff,
         ...(acceptRequestId === undefined ? {} : { acceptRequestId }),
       })
@@ -340,6 +344,10 @@ const make = Effect.gen(function* () {
         ? undefined
         : (yield* repositoryIdentities.resolve(here.workspaceRoot))?.canonicalKey;
     if (key === undefined) {
+      // リモート未登録の作業でも、プロジェクト選択前に取り消された承認を検出する。
+      yield* forwarding
+        .call(scope, ProjectToolkit.tools.t3_project_list, environmentId, { limit: 1 })
+        .pipe(Effect.mapError(fromRemote));
       return {
         projectId: null,
         projectSelectionRequired: true,
@@ -880,7 +888,7 @@ const make = Effect.gen(function* () {
   });
 
   // A turn ending mid-move, or the startup sweep, would otherwise pack and send a second time.
-  const departing = new Set<string>();
+  const departing = new Map<string, Deferred.Deferred<void>>();
   const depart = Effect.fn("ThreadHandoff.departCurrent")(function* (threadId: ThreadId) {
     const { thread } = yield* threads.getThreadRecords(threadId, []).pipe(
       Effect.mapError(
@@ -899,8 +907,18 @@ const make = Effect.gen(function* () {
     }
     const { handoffId } = handoff;
     if (departing.has(handoffId)) return undefined;
-    departing.add(handoffId);
+    const stop = Deferred.makeUnsafe<void>();
+    departing.set(handoffId, stop);
     return yield* departOnce(thread, handoff).pipe(
+      Effect.raceFirst(
+        Deferred.await(stop).pipe(
+          Effect.andThen(
+            Effect.fail(
+              new ThreadHandoffError({ reason: "refused", message: "This move was cancelled." }),
+            ),
+          ),
+        ),
+      ),
       Effect.ensuring(Effect.sync(() => departing.delete(handoffId))),
     );
   });
@@ -975,7 +993,12 @@ const make = Effect.gen(function* () {
             ).pipe(
               Effect.map((match) => ({ ...destination, ...match })),
               Effect.catch((error) =>
-                Effect.succeed({ ...destination, projectId: null, reason: error.message }),
+                Effect.succeed({
+                  ...destination,
+                  ...(error.cause === rejectedLink ? { reauthorize: true } : {}),
+                  projectId: null,
+                  reason: error.message,
+                }),
               ),
             );
           }),
@@ -1269,7 +1292,13 @@ const make = Effect.gen(function* () {
         .pipe(Effect.mapError(notFound));
       const handoff = thread.handoff;
       if (
-        (handoff?.state !== "pending" && handoff?.state !== "failed") ||
+        (handoff?.state !== "pending" &&
+          handoff?.state !== "failed" &&
+          !(
+            handoff?.state === "departing" &&
+            !handoff.confirmingImport &&
+            input.handoffId === handoff.handoffId
+          )) ||
         (input.handoffId !== undefined && handoff.handoffId !== input.handoffId)
       ) {
         return yield* new ThreadHandoffError({
@@ -1283,6 +1312,12 @@ const make = Effect.gen(function* () {
         null,
         handoff.state === "failed" ? "dismiss" : "cancel",
         handoff.handoffId,
+      ).pipe(
+        Effect.tap(() => {
+          const stop = departing.get(handoff.handoffId);
+          return stop ? Deferred.succeed(stop, undefined) : Effect.void;
+        }),
+        Effect.uninterruptible,
       );
     },
   );

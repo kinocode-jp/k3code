@@ -1291,6 +1291,13 @@ it.live("a stalled upload does not block another thread's accepted move", () =>
         );
         const { thread } = yield* a.orchestrator.getThreadProjection(second);
         expect(thread.handoff?.state).toBe("departed");
+        const stalled = (yield* a.orchestrator.getThreadProjection(threadId)).thread.handoff;
+        if (stalled?.state !== "departing")
+          return yield* Effect.die("Expected an upload in progress");
+        yield* a.handoff.cancel({ threadId, handoffId: stalled.handoffId });
+        expect(
+          (yield* a.orchestrator.getThreadProjection(threadId)).thread.handoff,
+        ).toBeUndefined();
       }),
     );
   }).pipe(Effect.provide(layerTestHost)),
@@ -1531,6 +1538,29 @@ it.live(
         expect((yield* Ref.get(turns)).at(-1)?.text).toContain("SELF_HANDOFF_CONTINUE");
       }),
     ).pipe(Effect.provide(layerTestHost)),
+);
+
+it.live("Git リモートがなくても失効した承認をプロジェクト選択の前に知らせる", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const path = yield* Path.Path;
+      const { root, laptopRepo, boxRepo } = yield* makeRepos;
+      yield* git(laptopRepo, ["remote", "remove", "origin"]);
+      const turns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+      const b = yield* serveBox(boxRepo, path.join(root, "box-state"), turns);
+      const a = yield* makeLaptop(laptopRepo, turns);
+      yield* linkTo(a.links, b, "full-access");
+      yield* createThread(a, laptopRepo);
+      expect(yield* a.handoff.options(threadId)).toMatchObject([
+        { projectSelectionRequired: true },
+      ]);
+      const [session] = yield* b.linkedSessions;
+      yield* b.auth.revokeSession(session!.sessionId);
+      expect(yield* a.handoff.options(threadId)).toMatchObject([
+        { environmentId: box.environmentId, reauthorize: true },
+      ]);
+    }),
+  ).pipe(Effect.provide(layerTestHost)),
 );
 
 it.live("a move accepted while startup recovery runs departs when its turn ends", () =>

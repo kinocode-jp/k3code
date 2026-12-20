@@ -1219,9 +1219,7 @@ const WsThreadHandoffStartRpc = Rpc.make(WS_METHODS.threadHandoffStart, {
 
 const WsThreadHandoffCancelRpc = Rpc.make(WS_METHODS.threadHandoffCancel, {
   /**
-   * With `turnItemId` it declines that request; without, it cancels a move waiting on its turn
-   * or clears a failed one. `handoffId` limits it to that move, so a stale dismiss can't end a
-   * newer one.
+   * 依頼の辞退、待機中の取り消し、失敗通知の解除に使う。転送中は handoffId が必須で、復元開始後は取り消せない。
    */
   payload: Schema.Struct({
     threadId: ThreadId,

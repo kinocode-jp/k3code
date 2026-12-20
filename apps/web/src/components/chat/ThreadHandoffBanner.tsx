@@ -140,6 +140,33 @@ export function useThreadHandoffBannerItem(
   const id = `thread-handoff:${shell.id}:${handoff.handoffId}:${handoff.state}`;
   const icon = <MonitorUpIcon />;
   const machine = handoff.label;
+  const keepHere = (
+    <Button
+      size="xs"
+      variant="ghost"
+      disabled={cancelling || !canMove}
+      onClick={() => {
+        setCancelling(true);
+        void cancel({
+          environmentId: shell.environmentId,
+          input: { threadId: shell.id, handoffId: handoff.handoffId },
+        }).then((result) => {
+          setCancelling(false);
+          if (result._tag !== "Failure" || isAtomCommandInterrupted(result)) return;
+          const error = squashAtomCommandFailure(result);
+          toastManager.add(
+            stackedThreadToast({
+              type: "error",
+              title: gt`Could not cancel the move`,
+              ...(error instanceof Error ? { description: error.message } : {}),
+            }),
+          );
+        });
+      }}
+    >
+      {gt`Keep it here`}
+    </Button>
+  );
   switch (handoff.state) {
     case "pending":
       return {
@@ -148,39 +175,14 @@ export function useThreadHandoffBannerItem(
         icon,
         title: gt`Moving to ${{ machine }} when this turn ends`,
         description: gt`Sending a message keeps it here instead.`,
-        actions: (
-          <Button
-            size="xs"
-            variant="ghost"
-            disabled={cancelling || !canMove}
-            onClick={() => {
-              setCancelling(true);
-              void cancel({
-                environmentId: shell.environmentId,
-                input: { threadId: shell.id },
-              }).then((result) => {
-                setCancelling(false);
-                if (result._tag !== "Failure" || isAtomCommandInterrupted(result)) return;
-                const error = squashAtomCommandFailure(result);
-                toastManager.add(
-                  stackedThreadToast({
-                    type: "error",
-                    title: gt`Could not cancel the move`,
-                    ...(error instanceof Error ? { description: error.message } : {}),
-                  }),
-                );
-              });
-            }}
-          >
-            {gt`Keep it here`}
-          </Button>
-        ),
+        actions: keepHere,
       };
     case "departing":
       return {
         id,
         variant: "info",
         icon,
+        ...(!handoff.confirmingImport ? { actions: keepHere } : {}),
         title: handoff.confirmingImport
           ? gt`Restoring on the other device…`
           : handoff.transferring
