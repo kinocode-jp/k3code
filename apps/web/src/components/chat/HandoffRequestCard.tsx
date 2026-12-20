@@ -106,8 +106,14 @@ export function PendingHandoffRequest(props: {
           ? gt`Transferring changes…`
           : gt`Preparing work…`
       : gt`Checking devices…`;
-  const options = targets.data?.options ?? [];
-  const machines = useLinkableMachines(props.environmentId, true);
+  const machines = useLinkableMachines(props.environmentId, true, targets.data?.connect);
+  const allOptions = targets.data?.options ?? [];
+  const candidatesToLink = handoffLinkCandidates(machines, allOptions);
+  const options = allOptions.filter(
+    (option) =>
+      !option.reauthorize ||
+      !candidatesToLink.some((machine) => machine.environmentId === option.environmentId),
+  );
   const { environments } = useEnvironments();
   const current = environments.find((env) => env.environmentId === props.environmentId);
   const deviceName = (id: EnvironmentId, label: string) => {
@@ -118,11 +124,10 @@ export function PendingHandoffRequest(props: {
     return platform ? label + " · " + platform : label;
   };
   // Machines this client is connected to and may link the thread's environment to itself.
-  const candidates = handoffLinkCandidates(machines);
-  const mayLink = useEnvironmentsWithScope(candidates, AuthAccessWriteScope);
+  const mayLink = useEnvironmentsWithScope(candidatesToLink, AuthAccessWriteScope);
   // Linking is changed on this thread's machine too, which this session may not be allowed to.
   const mayLinkHere = useAtomValue(peerLinkEnvironment.link.permissionAtom(props.environmentId));
-  const linkable = candidates.filter(
+  const linkable = candidatesToLink.filter(
     (machine) =>
       targets.data !== null &&
       mayLinkHere &&

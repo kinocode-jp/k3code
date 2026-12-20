@@ -1,6 +1,7 @@
 import { errorDisplayMessage } from "./errors/translatable.ts";
 import {
   type AuthMcpClientAccess,
+  type ConnectPeer,
   type EnvironmentId,
   type EnvironmentMachineKind,
   type OrchestrationV2TurnItem,
@@ -11,6 +12,7 @@ import {
   k3PeerOrigin,
   type ServerConfig,
 } from "@t3tools/contracts";
+import { decodeBase64url, relayHostId } from "@t3tools/shared/relay";
 import { isLocalLoopbackHost } from "@t3tools/shared/hostClassification";
 import * as Option from "effect/Option";
 
@@ -125,6 +127,7 @@ export function linkableMachines(input: {
   /** Null lists every machine, for a view that is not about one environment. */
   readonly threadEnvironmentId: EnvironmentId | null;
   readonly links: ReadonlyArray<Pick<PeerLinkSummary, "environmentId" | "status">>;
+  readonly peers?: ReadonlyArray<Pick<ConnectPeer, "environmentId" | "hostId">>;
   readonly connect: ReadonlyMap<string, RelayDiscoveredEnvironment>;
 }): ReadonlyArray<LinkableMachine> {
   const linkedIds = new Set(
@@ -136,11 +139,17 @@ export function linkableMachines(input: {
       const reported = (environment.serverConfig?.directEndpoints ?? []).map(
         (endpoint) => endpoint.httpBaseUrl,
       );
+      const observed = input.peers?.filter((p) => p.environmentId === environment.environmentId);
+      const key = observed?.length
+        ? decodeBase64url(environment.serverConfig?.transportSecurity?.identityPublicKey, 32)
+        : null;
+      const verified = key ? observed?.find((p) => p.hostId === relayHostId(key)) : undefined;
       const routes = connectionRoutes(environment.entry).flatMap((route) => {
         const profile = Option.getOrNull(route.profile);
         if (
           profile?._tag === "K3RelayConnectionProfile" &&
-          profile.pairedOver === "k3-account" &&
+          (profile.pairedOver === "k3-account" ||
+            observed?.some((p) => p.hostId === profile.hostId)) &&
           /^[a-z2-7]{32}$/u.test(profile.hostId)
         )
           return [k3PeerOrigin(profile.hostId)];
@@ -160,6 +169,7 @@ export function linkableMachines(input: {
           ...new Set([
             ...reported,
             ...routes,
+            ...(verified ? [k3PeerOrigin(verified.hostId)] : []),
             ...(connect === undefined ? [] : [connect.httpBaseUrl]),
           ]),
         ].filter((url) => !isLoopbackUrl(url)),
