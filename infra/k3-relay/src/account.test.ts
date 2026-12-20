@@ -905,6 +905,56 @@ describe("unattended host enrollment requests", () => {
     });
   };
 
+  const openPeer = async (
+    relay: TestRelay,
+    host: TestHost,
+    other: TestHost,
+    ownerId: string,
+    control: Awaited<ReturnType<typeof connectControl>>,
+  ) => {
+    const session = await open(relay.wsUrl("/v1/client/" + host.hostId + "?peer=1"));
+    const nonce = Buffer.from(String((await session.json()).nonce), "base64url");
+    await session.send(
+      JSON.stringify({
+        type: "auth",
+        alg: "ed25519",
+        dk: base64url(other.signer.pub),
+        token: ownerId,
+        sig: base64url(
+          other.signer.sign(signingInput("k3relay-v1/peer", host.hostId, ownerId, nonce)),
+        ),
+      }),
+    );
+    const opened = await control.peer.json();
+    expect(opened.kind).toBe("peer");
+    const data = await open(
+      relay.wsUrl("/v1/host/data/" + String(opened.sessionId) + "?t=" + String(opened.token)),
+    );
+    expect(await session.json()).toEqual({ type: "accepted" });
+    return { session, data };
+  };
+
+  it.each(["block", "delete"] as const)("接続中の端末間通信をすぐに取り消す %s", (reason) =>
+    withAccounts(async (relay) => {
+      const { host } = await hostOnAccount(relay);
+      const { host: other } = await hostOnAccount(relay);
+      const device = await signIn(relay, "github", newEd25519());
+      const { sub: ownerId } = JSON.parse(
+        Buffer.from(device.token.split(".")[1]!, "base64url").toString(),
+      ) as { sub: string };
+      const control = await connectControl(relay, host);
+      const { session, data } = await openPeer(relay, host, other, ownerId, control);
+      if (reason === "block") {
+        relay.relay.store.blockHost(other.hostId, relay.clock.now);
+        relay.relay.syncBlocked();
+      } else {
+        expect((await accountCall(relay, device, "/v1/account/delete")).status).toBe(200);
+      }
+      expect((await session.closed).code).toBe(4403);
+      await data.closed;
+    }),
+  );
+
   it("lists only the signed host's account and scopes device pairings to that host", () =>
     withAccounts(async (relay, fake) => {
       const { host } = await hostOnAccount(relay);
@@ -954,27 +1004,15 @@ describe("unattended host enrollment requests", () => {
         hostSigned(relay, caller, "/v1/account/peers", { ownerId }, ["ownerId"]);
       expect((await peers(stranger)).status).toBe(403);
       expect((await peers(other)).json?.hosts).toEqual([
-        { hostId: host.hostId, hk: base64url(host.signer.pub), hostName: null, online: true },
+        {
+          hostId: host.hostId,
+          hk: base64url(host.signer.pub),
+          membership: expect.stringMatching(/^[A-F0-9]{64}$/u),
+          hostName: null,
+          online: true,
+        },
       ]);
-      const session = await open(relay.wsUrl("/v1/client/" + host.hostId + "?peer=1"));
-      const nonce = Buffer.from(String((await session.json()).nonce), "base64url");
-      await session.send(
-        JSON.stringify({
-          type: "auth",
-          alg: "ed25519",
-          dk: base64url(other.signer.pub),
-          token: ownerId,
-          sig: base64url(
-            other.signer.sign(signingInput("k3relay-v1/peer", host.hostId, ownerId, nonce)),
-          ),
-        }),
-      );
-      const opened = await control.peer.json();
-      expect(opened.kind).toBe("peer");
-      const data = await open(
-        relay.wsUrl("/v1/host/data/" + String(opened.sessionId) + "?t=" + String(opened.token)),
-      );
-      expect(await session.json()).toEqual({ type: "accepted" });
+      const { session, data } = await openPeer(relay, host, other, ownerId, control);
       const result = await list(host);
       expect(result.json?.hosts).toHaveLength(2);
       expect(result.json?.devices).toEqual([

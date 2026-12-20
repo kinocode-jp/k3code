@@ -674,6 +674,7 @@ class RelayServer implements Relay {
   }
 
   #cutOff(hostId: string): void {
+    this.#closePeerSessions(undefined, hostId);
     this.#closeHooks(hostId, true);
     this.#closeMcp(hostId, true);
     for (const session of this.#hostSessions.get(hostId) ?? []) {
@@ -1684,9 +1685,11 @@ class RelayServer implements Relay {
           return;
         }
         if (this.#blocked.has(hostId)) throw new AccountHttpError(403, "forbidden");
-        const { hostIds, devices } = accounts.hostDirectory(owner, hostId);
         if (path === "/v1/account/peers") {
-          const hosts = hostIds.flatMap((id) => {
+          const members = this.store.accountHostMemberships(owner);
+          const self = members.get(hostId);
+          if (!self) throw new AccountHttpError(403, "forbidden");
+          const hosts = [...members].flatMap(([id, membership]) => {
             const host = this.store.getHost(id);
             if (!host || id === hostId || this.#blocked.has(id)) return [];
             const control = this.#controls.get(id);
@@ -1695,6 +1698,7 @@ class RelayServer implements Relay {
               {
                 hostId: id,
                 hk: base64url(host.hk),
+                membership: self + membership,
                 online,
                 hostName: online ? control.hostName : null,
               },
@@ -1703,6 +1707,7 @@ class RelayServer implements Relay {
           sendJson(res, 200, JSON.stringify({ hosts }));
           return;
         }
+        const { hostIds, devices } = accounts.hostDirectory(owner, hostId);
         const paired = this.store.pairedComputers(owner, hostId);
         const hosts = hostIds
           .filter((id) => this.store.getHost(id) !== undefined)
@@ -1861,6 +1866,7 @@ class RelayServer implements Relay {
         if (caller.use !== "device") throw forbidden();
         const hostIds = this.store.accountHostIds(caller.accountId);
         this.store.deleteAccount(caller.accountId);
+        this.#closePeerSessions(caller.accountId);
         for (const hostId of hostIds) {
           if (!this.store.hostHasAccount(hostId)) {
             const control = this.#controls.get(hostId);
@@ -2884,10 +2890,15 @@ class RelayServer implements Relay {
 
   #removeAccountHost(owner: string, hostId: string): void {
     this.store.removeAccountHost(owner, hostId);
+    this.#closePeerSessions(owner, hostId);
+  }
+
+  #closePeerSessions(owner: string | undefined, hostId?: string): void {
     for (const session of this.#sessions.values()) {
       if (
-        session.peer?.owner === owner &&
-        (session.hostId === hostId || session.peer.source === hostId)
+        session.peer &&
+        (owner === undefined || session.peer.owner === owner) &&
+        (hostId === undefined || session.hostId === hostId || session.peer.source === hostId)
       ) {
         this.#endSession(session, "revoked", CLOSE.revoked, "revoked");
       }

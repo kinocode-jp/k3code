@@ -66,6 +66,7 @@ CREATE TABLE IF NOT EXISTS account_hosts (
   owner_id TEXT NOT NULL,
   host_id TEXT NOT NULL,
   added_day INTEGER NOT NULL,
+  membership_id TEXT,
   PRIMARY KEY (owner_id, host_id)
 ) STRICT;
 CREATE TABLE IF NOT EXISTS account_devices (
@@ -199,6 +200,16 @@ export class RelayStore {
     }
     this.#db.exec("PRAGMA busy_timeout = 2000");
     this.#db.exec(SCHEMA_SQL);
+    if (
+      !this.#db
+        .prepare("PRAGMA table_info(account_hosts)")
+        .all()
+        .some((row) => row.name === "membership_id")
+    )
+      this.#db.exec("ALTER TABLE account_hosts ADD COLUMN membership_id TEXT");
+    this.#db.exec(
+      "UPDATE account_hosts SET membership_id=hex(randomblob(16)) WHERE membership_id IS NULL",
+    );
     if (
       !this.#db
         .prepare("PRAGMA table_info(account_devices)")
@@ -661,6 +672,17 @@ export class RelayStore {
       .map((row) => String(row.host_id));
   }
 
+  // 同じ端末を登録し直したとき、以前の端末間承認を再利用させない。
+  accountHostMemberships(accountId: string) {
+    return new Map(
+      this.#stmt(
+        "SELECT host_id,membership_id FROM account_hosts WHERE owner_id=? AND membership_id IS NOT NULL ORDER BY host_id",
+      )
+        .all(accountId)
+        .map((row) => [String(row.host_id), String(row.membership_id)] as const),
+    );
+  }
+
   accountHasHost(accountId: string, hostId: string): boolean {
     return (
       this.#stmt("SELECT 1 AS ok FROM account_hosts WHERE owner_id = ? AND host_id = ?").get(
@@ -680,7 +702,7 @@ export class RelayStore {
   /** Returns true when the host was not on the list before. */
   addAccountHost(accountId: string, hostId: string, day: number): boolean {
     const result = this.#stmt(
-      "INSERT OR IGNORE INTO account_hosts (owner_id, host_id, added_day) VALUES (?, ?, ?)",
+      "INSERT OR IGNORE INTO account_hosts (owner_id, host_id, added_day,membership_id) VALUES (?, ?, ?,hex(randomblob(16)))",
     ).run(accountId, hostId, day);
     return Number(result.changes) > 0;
   }
