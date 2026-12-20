@@ -18,6 +18,7 @@ import {
   captureRelayRouter,
   isGuestRelayPath,
   makeGuestRelayMuxHandler,
+  makePeerMuxHandler,
   makeRelayMuxHandler,
   refusedRelayFeature,
 } from "./RelayBridge.ts";
@@ -173,6 +174,22 @@ const chunkedBody = (chunks: number, chunkBytes: number) => {
 };
 
 describe("RelayBridge", () => {
+  it.effect("端末の所属を確認できないときは再試行を許し、許可されない経路は常に拒否する", () =>
+    Effect.gen(function* () {
+      const relay = yield* captureRelayRouter(yield* HttpRouter.HttpRouter);
+      const pair = yield* socketPair;
+      yield* makeMuxHost({
+        socket: pair.b,
+        handler: makePeerMuxHandler(relay, DEVICE, Effect.succeed(null)),
+      });
+      const client = yield* makeMuxClient({ socket: pair.a });
+      const fetch = makeMuxFetch(client, { baseUrl: "https://k3host.invalid" });
+      expect((yield* Effect.promise(() => fetch("/mcp", { method: "POST" }))).status).toBe(503);
+      expect(
+        (yield* Effect.promise(() => fetch("/api/relay/bootstrap", { method: "POST" }))).status,
+      ).toBe(403);
+    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(layerRouter, NodeServices.layer))),
+  );
   it.effect("streams a large body to the route in pieces, not as one buffer", () =>
     Effect.gen(function* () {
       const fetch = yield* openBridge();

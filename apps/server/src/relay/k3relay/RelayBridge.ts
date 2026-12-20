@@ -396,10 +396,10 @@ export const makePeerMuxHandler = (
       Effect.scoped(
         serveHttp((request: MuxHttpRequest) =>
           Effect.gen(function* () {
-            const peerMembership = allowsPeerRequest(request.method, request.path)
-              ? yield* membership
-              : null;
-            if (!peerMembership) return { status: 403, headers: refusalHeaders };
+            if (!allowsPeerRequest(request.method, request.path))
+              return { status: 403, headers: refusalHeaders };
+            const peerMembership = yield* membership;
+            if (!peerMembership) return { status: 503, headers: refusalHeaders };
             return yield* forwardHttp(
               relay,
               deviceId,
