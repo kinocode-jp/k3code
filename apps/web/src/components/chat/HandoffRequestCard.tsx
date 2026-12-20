@@ -1,3 +1,4 @@
+import { useThreadShell } from "~/state/entities";
 import { useAtomValue } from "@effect/atom-react";
 import {
   HANDOFF_LINK_DEFAULT_ACCESS,
@@ -23,6 +24,7 @@ import { T, msg, useGT, useMessages } from "gt-react";
 import { CheckIcon, LockIcon, MinusIcon, MonitorUpIcon } from "lucide-react";
 import { useRef, useState } from "react";
 
+import { useEnvironments } from "~/state/environments";
 import { mintPairingCodeOn } from "~/state/peerPairingCode";
 import { peerLinkEnvironment, useLinkableMachines } from "~/state/peerLinks";
 import { useEnvironmentQuery } from "~/state/query";
@@ -63,9 +65,11 @@ export function HandoffRequestCard(props: {
   );
 }
 
-function PendingHandoffRequest(props: {
+export function PendingHandoffRequest(props: {
   readonly environmentId: EnvironmentId;
-  readonly item: HandoffRequestItem;
+  readonly item: Pick<HandoffRequestItem, "threadId"> &
+    Partial<Pick<HandoffRequestItem, "id" | "type" | "projectId" | "environmentId">>;
+  readonly onClose?: () => void;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -90,9 +94,31 @@ function PendingHandoffRequest(props: {
   const [error, setError] = useState<string | null>(null);
   // Two clicks can land before a render.
   const inFlight = useRef(false);
+  const transfer = useThreadShell({
+    environmentId: props.environmentId,
+    threadId: item.threadId,
+  })?.handoff;
+  const progress =
+    transfer?.state === "departing"
+      ? transfer.confirmingImport
+        ? gt`Restoring on the other device…`
+        : transfer.transferring
+          ? gt`Transferring changes…`
+          : gt`Preparing work…`
+      : gt`Checking devices…`;
   const options = targets.data?.options ?? [];
+  const machines = useLinkableMachines(props.environmentId, true);
+  const { environments } = useEnvironments();
+  const current = environments.find((env) => env.environmentId === props.environmentId);
+  const deviceName = (id: EnvironmentId, label: string) => {
+    const os = environments.find((env) => env.environmentId === id)?.serverConfig?.environment
+      .platform.os;
+    const platform =
+      os === "darwin" ? "macOS" : os === "windows" ? "Windows" : os === "linux" ? "Linux" : null;
+    return platform ? label + " · " + platform : label;
+  };
   // Machines this client is connected to and may link the thread's environment to itself.
-  const candidates = handoffLinkCandidates(useLinkableMachines(props.environmentId, true));
+  const candidates = handoffLinkCandidates(machines);
   const mayLink = useEnvironmentsWithScope(candidates, AuthAccessWriteScope);
   // Linking is changed on this thread's machine too, which this session may not be allowed to.
   const mayLinkHere = useAtomValue(peerLinkEnvironment.link.permissionAtom(props.environmentId));
@@ -103,7 +129,28 @@ function PendingHandoffRequest(props: {
       mayLink.has(machine.environmentId) &&
       !options.some((option) => option.environmentId === machine.environmentId),
   );
-  const wanted = picked ?? item.environmentId;
+  const available = [
+    ...options.filter((o) => o.reason === null || o.projectSelectionRequired),
+    ...linkable,
+  ];
+  const discovered = (targets.data?.connect ?? []).filter(
+    (device) =>
+      !options.some((o) => o.environmentId === device.environmentId) &&
+      !machines.some(
+        (m) =>
+          m.environmentId === device.environmentId ||
+          m.urls.some((url) => url === "https://" + device.hostId + ".k3-peer.invalid"),
+      ),
+  );
+  const unavailable = machines.filter(
+    (machine) =>
+      !options.some((o) => o.environmentId === machine.environmentId) &&
+      !linkable.some((l) => l.environmentId === machine.environmentId),
+  );
+  const wanted =
+    picked ??
+    item.environmentId ??
+    (available.length === 1 ? available[0]?.environmentId : undefined);
   const toLink = linkable.find((machine) => machine.environmentId === wanted);
   const chosen = toLink === undefined ? handoffRequestTarget(options, wanted) : undefined;
   const target = toLink ?? chosen;
@@ -129,6 +176,10 @@ function PendingHandoffRequest(props: {
       inFlight.current = false;
       setSubmitting(false);
     });
+    if (result._tag === "Success") {
+      props.onClose?.();
+      return;
+    }
     if (result._tag !== "Failure" || isAtomCommandInterrupted(result)) return;
     const failure = squashAtomCommandFailure(result);
     setError(failure instanceof Error ? failure.message : gt`The thread could not be moved.`);
@@ -141,7 +192,7 @@ function PendingHandoffRequest(props: {
       input: {
         threadId: item.threadId,
         environmentId,
-        turnItemId: item.id,
+        ...(item.id === undefined ? {} : { turnItemId: item.id }),
         ...(projectId === undefined ? {} : { projectId }),
       },
     });
@@ -196,16 +247,40 @@ function PendingHandoffRequest(props: {
       className="flex min-w-0 flex-col gap-3 rounded-xl border border-border/60 bg-card p-4"
     >
       <div className="flex min-w-0 flex-col gap-1">
-        <h3 className="flex items-center gap-1.5 text-sm font-medium text-foreground">
-          <MonitorUpIcon className="size-3.5 shrink-0 text-icon-muted" aria-hidden />
-          <T>Move this thread to another machine?</T>
-        </h3>
+        {item.id !== undefined && (
+          <h3 className="flex items-center gap-1.5 text-sm font-medium text-foreground">
+            <MonitorUpIcon className="size-3.5 shrink-0 text-icon-muted" aria-hidden />
+            <T>Move this thread to another machine?</T>
+          </h3>
+        )}
         <p className="text-xs text-muted-foreground">
           <T>
             It moves with its conversation and its code, uncommitted changes included. This copy
             becomes read-only.
           </T>
         </p>
+      </div>
+      <div className="space-y-1 text-xs text-muted-foreground">
+        {current && (
+          <p>
+            ● {deviceName(current.environmentId, current.entry.target.label)} · {gt`This machine`}
+          </p>
+        )}
+        {discovered.map((device) => (
+          <p key={device.hostId} className="text-xs text-muted-foreground">
+            {device.online ? "● " : "○ "}
+            {device.label} · {device.online ? gt`Access required` : gt`Offline`}
+            {!device.online && device.lastSeenAt
+              ? " · " + new Date(device.lastSeenAt).toLocaleString()
+              : null}
+          </p>
+        ))}
+        {unavailable.map((machine) => (
+          <p key={machine.environmentId}>
+            ○ {deviceName(machine.environmentId, machine.label)} ·{" "}
+            {machine.connected ? gt`Access required` : gt`Offline`}
+          </p>
+        ))}
       </div>
       <Select
         value={target?.environmentId ?? null}
@@ -216,9 +291,9 @@ function PendingHandoffRequest(props: {
       >
         <SelectTrigger size="sm" aria-label={gt`Machine to continue on`}>
           <SelectValue>
-            {target?.label ??
+            {(target ? deviceName(target.environmentId, target.label) : undefined) ??
               (targets.data === null && targets.error === null
-                ? gt`Asking linked machines…`
+                ? gt`Checking devices…`
                 : gt`Choose a machine`)}
           </SelectValue>
         </SelectTrigger>
@@ -230,13 +305,13 @@ function PendingHandoffRequest(props: {
               disabled={option.reason !== null && !option.projectSelectionRequired}
             >
               {option.reason === null || option.projectSelectionRequired
-                ? option.label
+                ? deviceName(option.environmentId, option.label)
                 : `${option.label}: ${option.reason}`}
             </SelectItem>
           ))}
           {linkable.map((machine) => (
             <SelectItem key={machine.environmentId} value={machine.environmentId}>
-              {gt`${{ machine: machine.label }} (not linked yet)`}
+              {gt`${{ machine: deviceName(machine.environmentId, machine.label) }} (not linked yet)`}
             </SelectItem>
           ))}
         </SelectPopup>
@@ -244,11 +319,16 @@ function PendingHandoffRequest(props: {
       {toLink !== undefined ? (
         <div className="flex min-w-0 flex-col gap-2">
           <p className="text-xs text-muted-foreground">
-            {gt`This machine is not linked to ${{ machine: toLink.label }} yet. Moving the thread links them first, with a code this device creates there. Choose what agents here may do there.`}
+            {gt`Choose what agents on this machine may do on ${{ machine: toLink.label }}. This permission stays in effect until revoked or expired.`}
           </p>
           <LinkAccessPicker value={access} onChange={setAccess} disabled={disabled} forWriting />
         </div>
       ) : null}
+      {submitting && (
+        <p role="status" className="text-xs text-muted-foreground">
+          {progress}
+        </p>
+      )}
       {project.picker}
       {needsProject && project.picker === null && project.clone === undefined ? (
         <p className="text-xs text-muted-foreground">
@@ -271,15 +351,20 @@ function PendingHandoffRequest(props: {
           variant="ghost-muted"
           disabled={disabled}
           onClick={() =>
-            void answer(() =>
-              cancel({
-                environmentId: props.environmentId,
-                input: { threadId: item.threadId, turnItemId: item.id },
-              }),
-            )
+            item.id === undefined
+              ? props.onClose?.()
+              : void answer(() =>
+                  cancel({
+                    environmentId: props.environmentId,
+                    input: {
+                      threadId: item.threadId,
+                      ...(item.id === undefined ? {} : { turnItemId: item.id }),
+                    },
+                  }),
+                )
           }
         >
-          <T>Not now</T>
+          {item.id === undefined ? gt`Cancel` : gt`Not now`}
         </Button>
         <Button
           type="button"

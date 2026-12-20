@@ -124,7 +124,7 @@ This installs an AppArmor profile for Chrome's sandbox plus missing libraries an
 
 Link two T3 Code machines (beta) so agents on one can launch, message, delegate to, and manage threads on the other.
 
-1. Enable **Settings → Labs → Linked environments** on **both** machines (or `"linkedEnvironmentsEnabled": true` in `userdata/settings.json`).
+1. Check that your organization allows linked environments on both computers. For computers on the same K3 Connect account, you can authorize the connection when you move a thread. Skip the manual setup below.
 2. On the source machine, open **Settings → Environments → Linked environments → Link** (or drag from one machine's `+` to another on the Environments map, or run `k3 environment link <address> --pairing-code <code> --access <mode>`). Use **Link several…** or `--from <file>` for batch linking.
 3. Links are one-way (tick **Also link … back** for two-way) and do not chain. Links expire after 30 days of inactivity and can be revoked in **Settings → Sharing & access** or **Forget**.
 
@@ -136,6 +136,12 @@ Link two T3 Code machines (beta) so agents on one can launch, message, delegate 
 Open a delegated task or thread link on a linked machine to follow it live (read-only) in the right panel without pairing your client directly. Click **Connect to interact** to pair and take action (one-click if the link has Full access and you can manage access). Files, images, and HTML renders stay on the remote machine until you connect directly.
 
 ### Continue a thread on another machine
+
+On computers signed in to the same **K3 Connect** account, choose **Continue on another machine** or ask the agent to continue on your Mac or Windows PC. Keep both computers awake. Open the confirmation on a client that is connected to both computers and can manage their access. If the destination requires device approval, complete that approval first. The first move asks what agents on the source may do on the destination. Choose the least access you need. Approval applies to agents on that computer, in that direction, until you revoke it or the link expires. You do not need to type a pairing code or enable Labs.
+
+Discovery alone grants no access. You can check the suggested computer and project before confirming. If the device is unavailable, check that both computers and the K3 Connect relay support peer connections. The relay carries encrypted traffic when a direct route is unavailable. To stop future moves, forget the link on the source or revoke its access on the destination under **Sharing & access**.
+
+Use the destination's own SSH keys and credentials. Keep secrets out of the conversation and Git history. A move can omit messages that look like credentials or stop if it detects sensitive files or secrets in the Git objects to transfer. Detection cannot recognize every secret. If a connection drops while the other computer is restoring the thread, let the original computer check the result after reconnecting. Starting another copy yourself can duplicate work.
 
 A thread can move to a linked machine with its conversation and its code: commits you have not pushed, uncommitted edits and new files. Choose **Continue on another machine** from the thread's menu or the command palette (the thread's long-press menu on mobile), then pick the machine. The thread has to be idle.
 

@@ -8,6 +8,7 @@ import {
   type PeerLinkName,
   type PeerLinkSummary,
   resolveEnvironmentMachineKind,
+  k3PeerOrigin,
   type ServerConfig,
 } from "@t3tools/contracts";
 import { isLocalLoopbackHost } from "@t3tools/shared/hostClassification";
@@ -136,6 +137,13 @@ export function linkableMachines(input: {
         (endpoint) => endpoint.httpBaseUrl,
       );
       const routes = connectionRoutes(environment.entry).flatMap((route) => {
+        const profile = Option.getOrNull(route.profile);
+        if (
+          profile?._tag === "K3RelayConnectionProfile" &&
+          profile.pairedOver === "k3-account" &&
+          /^[a-z2-7]{32}$/u.test(profile.hostId)
+        )
+          return [k3PeerOrigin(profile.hostId)];
         const url = route.target._tag === "RelayConnectionTarget" ? null : routeHttpBaseUrl(route);
         return url === null ? [] : [url];
       });

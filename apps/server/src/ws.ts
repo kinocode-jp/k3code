@@ -3678,8 +3678,17 @@ export const layerWsRpc = (
         }),
         [WS_METHODS.threadHandoffOptions]: ({ threadId }) =>
           Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": threadId }).pipe(
-            Effect.andThen(threadHandoff.options(threadId)),
-            Effect.map((options) => ({ options })),
+            Effect.andThen(
+              Effect.all(
+                {
+                  options: threadHandoff.options(threadId),
+                  ...(currentSession.scopes.includes("access:write") && peerLinks.discover
+                    ? { connect: peerLinks.discover }
+                    : {}),
+                },
+                { concurrency: 2 },
+              ),
+            ),
           ),
         [WS_METHODS.threadHandoffStart]: (input) =>
           Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(
