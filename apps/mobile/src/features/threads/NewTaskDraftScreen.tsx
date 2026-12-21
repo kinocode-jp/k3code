@@ -12,6 +12,7 @@ import { useRememberThreadProject } from "./useRememberThreadProject";
 import { scopedProjectKey } from "../../lib/scopedEntities";
 import { connectionTone } from "../connection/connectionTone";
 import { runtimeConnectionErrorText } from "../connection/environmentStatusText";
+import { LoadingScreen } from "../../components/LoadingScreen";
 import { AppBar } from "../../components/ui/AppBar";
 import { ThreadId } from "@t3tools/contracts";
 
@@ -747,7 +748,13 @@ export function NewTaskDraftScreen(props: {
 
   // Keep the current surface until the local draft selection is ready. Publishing
   // an empty loading surface here flashes between two already-cached threads.
-  if (!selectedProject) return null;
+  if (!selectedProject) {
+    return (
+      <ThreadScreenFallback initialOnly header={<AppBar title={gt`New thread`} onBack={goBack} />}>
+        <LoadingScreen message={gt`Opening thread…`} messagePlacement="above-spinner" embedded />
+      </ThreadScreenFallback>
+    );
+  }
 
   const setupBlockReason =
     isIncomingShareReady && !isImportingShare

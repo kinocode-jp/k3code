@@ -31,6 +31,7 @@ type AnchorSnapshot = {
   readonly width: number;
   readonly height: number;
   readonly keyboardWasVisible: boolean;
+  readonly resetKey: string | undefined;
 };
 
 type OverlayFrame = {
@@ -41,6 +42,7 @@ type OverlayFrame = {
 };
 
 export type AndroidAnchoredMenuProps = {
+  readonly resetKey?: string;
   readonly actions: readonly MenuAction[];
   readonly title?: string;
   readonly onPressAction?: MenuComponentProps["onPressAction"];
@@ -171,13 +173,23 @@ export function AndroidAnchoredMenu(props: AndroidAnchoredMenuProps) {
     setOverlay(null);
   };
   // The in-window menu is pinned to the trigger's spot above the keyboard, which is stale once it hides.
-  if (anchor?.keyboardWasVisible === true && !keyboardVisible) {
+  if (
+    anchor &&
+    (anchor.resetKey !== props.resetKey || (anchor.keyboardWasVisible && !keyboardVisible))
+  ) {
     close();
   }
 
   const open = () => {
     anchorNode?.measureInWindow((x, y, width, height) => {
-      setAnchor({ x, y, width, height, keyboardWasVisible: keyboardVisible });
+      setAnchor({
+        x,
+        y,
+        width,
+        height,
+        keyboardWasVisible: keyboardVisible,
+        resetKey: props.resetKey,
+      });
     });
   };
 

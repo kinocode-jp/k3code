@@ -1346,12 +1346,13 @@ function ThreadDetailBody(
       overlay.height + (row === null ? 0 : composerRowHeight.get() - row.height),
     );
   };
+  const trackedRow = Platform.OS === "ios" ? composerRowHeight : undefined;
+  const measureRow = Platform.OS === "ios" ? measureComposerOverlay : undefined;
   useAnimatedReaction(
-    () => composerRowHeight.get(),
+    () => trackedRow?.get(),
     (height, previous) => {
-      if (!questionInFlow && previous !== null && height !== previous) measureComposerOverlay();
+      if (previous !== null && height !== previous) measureRow?.();
     },
-    [questionInFlow],
   );
   // The question card reads the keyboard frame on the UI thread, in the same frame the sticky
   // view translates, so it gets the full height while the keyboard is closed and never crosses
@@ -1384,8 +1385,14 @@ function ThreadDetailBody(
     flexGrow: 0,
   }));
 
-  const handleComposerOverlayLayout = () => {
-    if (!questionInFlow) scheduleOnUI(measureComposerOverlay);
+  const handleComposerOverlayLayout = (event: LayoutChangeEvent) => {
+    if (questionInFlow) return;
+    if (Platform.OS === "android") {
+      // During keyboard dismissal the editor row and its overlay can be in different layout passes.
+      contentInsetEndAdjustment.set(event.nativeEvent.layout.height);
+      return;
+    }
+    scheduleOnUI(measureComposerOverlay);
   };
 
   const usageLimitsOpen = usageLimitsReport !== null && !composerSlotHidden;
@@ -2417,8 +2424,9 @@ function ThreadDetailBody(
                               }
                         }
                         bottomInset={composerBottomInset}
-                        rowRef={composerRowRef}
-                        rowHeight={composerRowHeight}
+                        {...(Platform.OS === "ios"
+                          ? { rowRef: composerRowRef, rowHeight: composerRowHeight }
+                          : {})}
                         onChangeDraftMessage={props.onChangeDraftMessage}
                         onPickDraftMedia={props.onPickDraftMedia}
                         onPickDraftFiles={props.onPickDraftFiles}

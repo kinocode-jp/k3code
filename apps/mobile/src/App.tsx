@@ -5,9 +5,20 @@ import { installThreadOutboxDelivery } from "./state/threadOutboxDelivery";
 import * as Linking from "expo-linking";
 import * as SplashScreen from "expo-splash-screen";
 import { requireNativeModule } from "expo";
-import { useLocale } from "gt-react-native";
+import { msg, useLocale } from "gt-react-native";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { AppState, Platform, StatusBar } from "react-native";
+import {
+  AppState,
+  Button as NativeButton,
+  Platform,
+  ScrollView,
+  StatusBar,
+  Text as NativeText,
+} from "react-native";
+import { RenderErrorBoundary, type RenderFailureProps } from "./components/RenderErrorBoundary";
+import { errorDetailsPreview } from "./components/RenderErrorBoundary.logic";
+import { copyTextWithHaptic } from "./lib/copyTextWithHaptic";
+import { m } from "./i18n/messages";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { KeyboardProvider } from "react-native-keyboard-controller";
 import { SafeAreaProvider } from "react-native-safe-area-context";
@@ -370,17 +381,48 @@ function QuickActionsLanguage() {
   return null;
 }
 
+// This screen also handles failures in navigation, theme and language providers.
+function AppRenderFailure({ details, retry }: RenderFailureProps) {
+  return (
+    <ScrollView
+      onLayout={() => SplashScreen.hide()}
+      style={{ flex: 1, backgroundColor: "#fff" }}
+      contentContainerStyle={{ flexGrow: 1, justifyContent: "center", padding: 32, gap: 18 }}
+    >
+      <NativeText
+        accessibilityRole="header"
+        style={{ color: "#171717", fontSize: 22, fontWeight: "600" }}
+      >
+        {m(msg`This screen couldn't be displayed`)}
+      </NativeText>
+      <NativeText style={{ color: "#333" }}>
+        {m(msg`Try again. If it keeps happening, copy the details for a bug report.`)}
+      </NativeText>
+      <NativeText selectable style={{ color: "#952323" }}>
+        {errorDetailsPreview(details)}
+      </NativeText>
+      <NativeButton title={m(msg`Try again`)} onPress={retry} />
+      <NativeButton
+        title={m(msg`Copy details`)}
+        onPress={() => copyTextWithHaptic(details, { target: "error details" })}
+      />
+    </ScrollView>
+  );
+}
+
 export default function App() {
   return (
-    <RegistryContext.Provider value={appAtomRegistry}>
-      <CloudAuthProvider>
-        <AppearancePreferencesProvider>
-          <I18nProvider>
-            <AppContent />
-          </I18nProvider>
-        </AppearancePreferencesProvider>
-      </CloudAuthProvider>
-    </RegistryContext.Provider>
+    <RenderErrorBoundary renderFallback={(failure) => <AppRenderFailure {...failure} />}>
+      <RegistryContext.Provider value={appAtomRegistry}>
+        <CloudAuthProvider>
+          <AppearancePreferencesProvider>
+            <I18nProvider>
+              <AppContent />
+            </I18nProvider>
+          </AppearancePreferencesProvider>
+        </CloudAuthProvider>
+      </RegistryContext.Provider>
+    </RenderErrorBoundary>
   );
 }
 

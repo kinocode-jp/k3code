@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import type { ThreadDetailScreenProps } from "./ThreadDetailScreen";
-import { ThreadScreenBinding, ThreadScreenHost } from "./ThreadScreenHost";
+import { ThreadScreenBinding, ThreadScreenHost, ThreadScreenFallback } from "./ThreadScreenHost";
 
 const screen = vi.hoisted(() => ({
   renders: 0,
@@ -43,6 +43,26 @@ function Controller(props: {
 }
 
 describe("ThreadScreenHost", () => {
+  it("shows a pending draft on first mount but keeps an existing thread during selection", () => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    using _globals = { [Symbol.dispose]: () => vi.unstubAllGlobals() };
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    using _root = { [Symbol.dispose]: () => act(() => root.unmount()) };
+    const render = (child: ReactNode) =>
+      act(() => root.render(<ThreadScreenHost>{child}</ThreadScreenHost>));
+    const waiting = (
+      <ThreadScreenFallback initialOnly header="Back">
+        Opening
+      </ThreadScreenFallback>
+    );
+    render(waiting);
+    expect(container.textContent).toBe("BackOpening");
+    render(<ThreadScreenFallback header="Thread">Messages</ThreadScreenFallback>);
+    render(waiting);
+    expect(container.textContent).toBe("ThreadMessages");
+  });
+
   it("re-renders the thread screen only when its data changes", () => {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
     using _globals = { [Symbol.dispose]: () => vi.unstubAllGlobals() };

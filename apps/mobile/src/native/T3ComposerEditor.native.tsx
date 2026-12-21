@@ -313,12 +313,15 @@ export function ComposerEditor({
       if (!view) return false;
       // Android clients built before readState rely on the normal change events.
       if (!view.readState) return true;
+      const generation = props.readResetGeneration?.();
       const state = await Promise.resolve()
         .then(() => view.readState?.())
         .catch(() => undefined);
       if (
         !state ||
         view !== nativeRef.current ||
+        generation !== props.readResetGeneration?.() ||
+        state.eventCount < mostRecentEventCountRef.current ||
         state.pasteEventCount > mostRecentEventCountRef.current
       )
         return false;

@@ -336,7 +336,6 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
   const fallbackInputRef = useRef<ComposerEditorHandle>(null);
   const inputRef = props.editorRef ?? fallbackInputRef;
   const { rowRef, rowHeight } = props;
-  const acceptedSuggestionRef = useRef<string | null>(null);
   const [isFocused, setIsFocused] = useState(false);
   const settingsRoutePresentedRef = useRef(false);
   const settingsSheetPresentation = useThreadSettingsSheetPresentation({
@@ -639,18 +638,16 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     stripAttachments.some((attachment) => voiceMessageDuration(attachment) !== null) ||
     queuedEditAttachments.some((attachment) => voiceMessageDuration(attachment) !== null);
 
-  const offeredPromptSuggestion =
+  const offeredPromptSuggestions =
     !props.hidden &&
     props.canOperateThread &&
     !isSubmissionLocked &&
     !dictationCoversDraft &&
     draftMessage.length === 0 &&
     props.promptSuggestion?.length
-      ? (props.promptSuggestion[0] ?? null)
+      ? props.promptSuggestion
       : null;
 
-  const editorPlaceholder = offeredPromptSuggestion ?? props.placeholder;
-  const editorPlaceholderHint = offeredPromptSuggestion === null ? undefined : gt`Space to use`;
   const { usesLargeControls, paddingVertical: surfacePaddingVertical } = useComposerChrome();
   const showsCommandMenu =
     !isSubmissionLocked &&
@@ -699,9 +696,12 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     Platform.OS === "ios" && isFocused,
     hasEffortControl && compactRowWidth < 500,
   );
+  const trackedHeight = rowHeight ? compactEditor.rowHeight : undefined;
   useAnimatedReaction(
-    () => compactEditor.rowHeight.get(),
-    (height) => rowHeight?.set(height),
+    () => trackedHeight?.get(),
+    (height) => {
+      if (height !== undefined) rowHeight?.set(height);
+    },
   );
   const nativePasteSubmit = useSubmitAfterNativeImages({
     draftKey: composerDraftKey,
@@ -813,9 +813,11 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     if (inFlightThreadIdsRef.current.has(threadKey)) return;
     inFlightThreadIdsRef.current.add(threadKey);
     const stillOnSourcePage = watchShownPage();
+    const generation = readResetGeneration();
     const flushed = await inputRef.current?.flushPendingInput();
     if (
       !flushed ||
+      generation !== readResetGeneration() ||
       !ownsActiveDraft() ||
       nativePasteSubmit.deferSend(followUp) ||
       appAtomRegistry.get(composerContextImportsAtom)[composerDraftKey]
@@ -855,6 +857,8 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     const stillSendable = () => {
       const draft = getComposerDraftSnapshot(composerDraftKey);
       return (
+        generation === readResetGeneration() &&
+        ownsActiveDraft() &&
         !nativePasteSubmit.isPending() &&
         draft.text === draftAtSend.text &&
         draft.attachments.length === draftAtSend.attachments.length &&
@@ -1212,8 +1216,8 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
           }}
         >
           {showsCommandMenu ? dictationError : null}
-          {offeredPromptSuggestion !== null
-            ? props.promptSuggestion?.map((candidate) => (
+          {offeredPromptSuggestions !== null
+            ? offeredPromptSuggestions.map((candidate) => (
                 <Pressable
                   key={candidate}
                   accessibilityRole="button"
@@ -1324,31 +1328,9 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                     perfProbe?.key();
                     // Native readOnly blocks new input. Events already accepted before a queued send still belong to this draft.
                     if (composerLocked || !ownsActiveDraft()) return;
-                    // Mobile has no Tab key; a leading space has no other use in an empty draft.
-                    if (offeredPromptSuggestion !== null && text === " ") {
-                      const end = offeredPromptSuggestion.length;
-                      props.onChangeDraftMessage(offeredPromptSuggestion);
-                      // The typed space's caret is reported next and would be paired with the suggestion.
-                      acceptedSuggestionRef.current = offeredPromptSuggestion;
-                      // UIKit places its caret after the typed space once this edit returns.
-                      requestAnimationFrame(() =>
-                        inputRef.current?.setSelection({ start: end, end }),
-                      );
-                      return;
-                    }
                     props.onChangeDraftMessage(text);
                   }}
-                  onSelectionChange={(selection) => {
-                    const accepted = acceptedSuggestionRef.current;
-                    acceptedSuggestionRef.current = null;
-                    if (accepted === null) {
-                      composerMenu.onSelectionChange(selection);
-                      return;
-                    }
-                    const caret = { start: accepted.length, end: accepted.length };
-                    rememberComposerDraftSelection(composerDraftKey, accepted, caret);
-                    composerMenu.onSelectionChange(caret);
-                  }}
+                  onSelectionChange={composerMenu.onSelectionChange}
                   onPasteImages={(uris) => {
                     if (isEditorLocked) return;
                     void nativePasteSubmit.pasteImages(uris);
@@ -1409,8 +1391,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                     }
                     insertPaste();
                   }}
-                  placeholder={editorPlaceholder}
-                  placeholderHint={editorPlaceholderHint}
+                  placeholder={props.placeholder}
                   onFocus={handleFocus}
                   onBlur={handleBlur}
                   onSubmit={(alternate) =>

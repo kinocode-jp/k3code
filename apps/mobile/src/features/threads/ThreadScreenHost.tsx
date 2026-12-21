@@ -157,13 +157,16 @@ export function ThreadScreenBinding({
 export function ThreadScreenFallback({
   children,
   header,
+  initialOnly,
 }: {
+  readonly initialOnly?: boolean;
   readonly children: ReactNode;
   readonly header?: ReactNode;
 }) {
   const store = useContext(ThreadScreenContext)!;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- publishes the fallback content and header to the external store the outlet reads
   useLayoutEffect(() => {
+    if (initialOnly && store.getSnapshot() !== null) return;
     store.publish({ fallback: children, header });
   });
   return null;

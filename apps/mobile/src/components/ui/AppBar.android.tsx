@@ -127,7 +127,7 @@ function AppBarView(props: AppBarProps & { readonly searchState?: SearchState })
   const titleContent = titleMenu?.length ? (
     <AndroidAnchoredMenu
       // The popup retains its submenu until the available actions or their date change.
-      key={titleMenu
+      resetKey={titleMenu
         .flatMap((item) =>
           "items" in item ? [item.id, ...item.items.map((choice) => choice.id)] : item.id,
         )
