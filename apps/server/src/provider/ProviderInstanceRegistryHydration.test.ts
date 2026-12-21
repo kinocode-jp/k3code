@@ -35,7 +35,7 @@ effectIt.effect("インストール済みのCLIだけを登録し、無効化・
     const dir = yield* fs.makeTempDirectoryScoped();
     const settings = yield* ServerSettingsService;
     const windows = (yield* HostProcess.Platform) === "win32";
-    for (const name of ["qwen", "opencode", "agy", "gemini", "command-code", "od"]) {
+    for (const name of ["k3-agent", "qwen", "opencode", "agy", "gemini", "command-code", "od"]) {
       const file = path.join(dir, windows ? name + ".cmd" : name);
       yield* fs.writeFileString(file, "");
       yield* fs.chmod(file, 0o755);
@@ -46,6 +46,7 @@ effectIt.effect("インストール済みのCLIだけを登録し、無効化・
     yield* scan;
     const all = (yield* settings.getSettings).providerInstances;
     expect(Object.keys(all).sort()).toEqual([
+      "acpRegistry_k3_agent",
       "antigravity",
       "local-command-code",
       "local-qwen-code",
@@ -59,6 +60,13 @@ effectIt.effect("インストール済みのCLIだけを登録し、無効化・
     });
     expect(all[ProviderInstanceId.make("antigravity")]?.enabled).toBe(false);
     expect(all[ProviderInstanceId.make("opencode")]?.enabled).toBe(true);
+    const k3 = ProviderInstanceId.make("acpRegistry_k3_agent");
+    expect(all[k3]).toMatchObject({
+      displayName: "K3 Agent",
+      driver: "acpRegistry",
+      enabled: true,
+      config: { source: "local", commandArgs: ["acp", "--local-tools"] },
+    });
     const qwen = ProviderInstanceId.make("local-qwen-code");
     expect(all[qwen]?.config).toMatchObject({
       source: "local",

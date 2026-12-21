@@ -32,6 +32,7 @@ const localAgents = [
   ["github-copilot-cli", "copilot", "GitHub Copilot", ["--acp"]],
   ["glm-acp-agent", "glm-acp-agent", "GLM Agent", []],
   ["junie", "junie", "Junie", ["--acp=true"]],
+  ["k3-agent", "k3-agent", "K3 Agent", ["acp", "--local-tools"]],
   ["kilo", "kilo", "Kilo", ["acp"]],
   ["kimi-code", "kimi", "Kimi Code", ["acp"]],
   ["minimax-code", "code-acp", "MiniMax Code", ["acp"]],
@@ -62,7 +63,7 @@ const candidates = [
     agent: undefined,
   })),
   ...localAgents.map(([id, command, name, args]) => ({
-    id: "local-" + id,
+    id: id === "k3-agent" ? "acpRegistry_k3_agent" : "local-" + id,
     command,
     driver: ProviderDriverKind.make("acpRegistry"),
     agent: { id, name, args },
