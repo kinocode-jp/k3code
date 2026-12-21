@@ -24,21 +24,25 @@ const withoutGroup = <T extends { readonly group?: unknown }>({ group: _, ...thr
 
 const scheduledTaskBot = Effect.fn("scheduledTaskBot")(function* (botId: BotId | undefined) {
   if (botId === undefined) return undefined;
-  const bot = yield* (yield* BotService.BotService)
-    .getById(botId)
+  const { bots } = yield* (yield* BotService.BotService)
+    .list()
     .pipe(
       Effect.mapError(
         (cause) =>
           new OrchestratorMcpFailure({ code: "orchestration_error", message: cause.message }),
       ),
     );
-  if (bot === null || !bot.enabled) {
+  const enabled = bots.filter((bot) => bot.enabled);
+  const target = enabled.find((bot) => bot.id === botId);
+  if (target === undefined) {
     return yield* new OrchestratorMcpFailure({
       code: "invalid_request",
-      message: `No enabled bot \`${botId}\`. List bots with \`t3_bot_list\`.`,
+      message: `No enabled bot \`${botId}\`. Enabled bots: ${
+        enabled.map((bot) => `"${bot.name}" (\`${bot.id}\`)`).join(", ") || "none"
+      }.`,
     });
   }
-  return bot;
+  return { target, others: enabled };
 });
 
 const UNMATCHED_WAIT_CODES = {
@@ -158,7 +162,9 @@ const handlers = {
         freshSession,
         bindToCurrentThread,
         sendMode,
+        workspace,
         botId,
+        botModes,
       }) =>
         Effect.gen(function* () {
           if (scheduledTaskId === undefined) return yield* Effect.die("unreachable");
@@ -176,6 +182,8 @@ const handlers = {
               freshSession,
               bindToCurrentThread,
               sendMode,
+              workspace,
+              botModes,
             },
             bot,
           );

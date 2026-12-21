@@ -4082,28 +4082,56 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
         );
         const bot = {
           id: "watcher",
+          name: "Watcher",
           projectId,
           modelSelection: { instanceId: ProviderInstanceId.make("claudeAgent"), model: "haiku" },
           runtimeMode: "approval-required",
           interactionMode: "default",
         } as const;
-        yield* mcp.scheduleTask(client, { prompt: "Check the build", schedule }, bot);
-        const [saved] = yield* Ref.get(inputs);
-        assert.deepInclude(saved, {
-          projectId,
-          workspaceStrategy: { type: "root" },
-          modelSelection: bot.modelSelection,
-          runtimeMode: bot.runtimeMode,
-          interactionMode: bot.interactionMode,
-        });
-        const broader = yield* mcp
-          .scheduleTask(
-            client,
-            { prompt: "Check the build", schedule },
-            { ...bot, runtimeMode: "full-access" },
-          )
+        const admin = { ...bot, id: "admin", name: "Admin", runtimeMode: "full-access" } as const;
+        const bots = { others: [bot, admin] };
+        const task = { prompt: "Check the build", schedule };
+        yield* mcp.scheduleTask(client, task, { ...bots, target: bot });
+        yield* mcp.scheduleTask(
+          client,
+          { ...task, botModes: "capped" },
+          { ...bots, target: admin },
+        );
+        assert.deepEqual(
+          (yield* Ref.get(inputs)).map((input) => ({
+            projectId: input.projectId,
+            workspaceStrategy: input.workspaceStrategy,
+            modelSelection: input.modelSelection,
+            runtimeMode: input.runtimeMode,
+          })),
+          [bot, admin].map(() => ({
+            projectId,
+            workspaceStrategy: { type: "root" as const },
+            modelSelection: bot.modelSelection,
+            runtimeMode: "approval-required" as const,
+          })),
+        );
+        const refused = yield* mcp
+          .scheduleTask(client, task, { ...bots, target: admin })
           .pipe(Effect.flip);
-        assert.equal(broader._tag, "OrchestratorMcpFailure");
+        assert.include(refused.message, '"Watcher" (`botId: watcher`)');
+        assert.include(refused.message, '`botModes: "capped"`');
+      }),
+    );
+
+    it.effect("runs an unbound task in the project checkout when asked", () =>
+      Effect.gen(function* () {
+        const saved = yield* Ref.make<ReadonlyArray<ScheduledTask["workspaceStrategy"]>>([]);
+        const mcp = yield* OrchestratorMcpService.OrchestratorMcpService.pipe(
+          Effect.provide(service(masterRepository, saved)),
+        );
+        yield* mcp.scheduleTask(client, {
+          projectId,
+          prompt: "Check the build",
+          schedule,
+          workspace: "checkout",
+        });
+        assert.deepEqual(yield* Ref.get(saved), [{ type: "root" }]);
       }),
     );
 
