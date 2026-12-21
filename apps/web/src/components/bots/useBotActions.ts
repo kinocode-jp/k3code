@@ -1,3 +1,4 @@
+import { deriveThreadTitleSeed } from "@t3tools/client-runtime/operations";
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import {
@@ -257,7 +258,7 @@ export function useBotActions(environmentId: EnvironmentId | null) {
       input: {
         threadId,
         projectId: bot.projectId,
-        title: bot.name,
+        title: deriveThreadTitleSeed({ text: "", attachments: [] }),
         modelSelection: bot.modelSelection,
         runtimeMode: bot.runtimeMode,
         interactionMode: bot.interactionMode,

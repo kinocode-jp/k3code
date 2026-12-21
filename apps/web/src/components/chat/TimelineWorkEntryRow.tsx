@@ -1,3 +1,4 @@
+import { failureLabel } from "@t3tools/client-runtime/contract-labels";
 import { TimelinePendingApprovalRow } from "./TimelinePendingApprovalRow";
 import { workEntryIconName } from "@t3tools/client-runtime/work-log/entry-icon";
 import { WorkLogDetails, WorkLogRow } from "./WorkLog";
@@ -496,6 +497,8 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
     );
   }
   if (item?.type === "error" && item.status === "failed") {
+    const failure = failureLabel(item.failure, m);
+    const failureMessage = failure.message;
     const warning = item.failure.class === "usage_limit";
     const resetAt = item.failure.resetAt;
     const verificationUrl = item.failure.verificationUrl;
@@ -509,7 +512,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
       ? resetTime
         ? gt`Usage limit reached. Retry after ${{ resetTime }}.`
         : gt`Usage limit reached.`
-      : workEntry.label;
+      : (failure.title ?? workEntry.label);
     const retryRunId =
       item.runId !== null &&
       retryableWorkspacePreparationRunIds.has(item.runId) &&
@@ -546,7 +549,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
       >
         {!warning ? (
           <p className="ms-7.5 whitespace-pre-wrap break-words py-1 text-sm leading-relaxed text-foreground/80">
-            {item.failure.message}
+            {failureMessage}
           </p>
         ) : null}
         {verificationUrl !== undefined ? (

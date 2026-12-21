@@ -1,3 +1,4 @@
+import { errorText } from "@t3tools/client-runtime/contract-labels";
 import { T, msg, useGT, useMessages } from "gt-react";
 import { type MessageResolver } from "~/i18n/messages";
 import { type WorktreeSetupSnapshot, type WorktreeSetupStage } from "@t3tools/contracts";
@@ -336,6 +337,7 @@ export function WorktreeSetupCard({
   embedded?: boolean;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const running = snapshot.phase === "running";
   const checkingProject = snapshot.stages.some(
     (stage) => stage.id === "check-project" && stage.status === "running",
@@ -374,7 +376,7 @@ export function WorktreeSetupCard({
       )}
 
       {snapshot.phase === "failed" && snapshot.error ? (
-        <p className="mt-1 ml-8 text-xs text-muted-foreground">{snapshot.error}</p>
+        <p className="mt-1 ml-8 text-xs text-muted-foreground">{errorText(snapshot.error, m)}</p>
       ) : null}
 
       <div className="mt-0.5 ml-[calc(--spacing(6)+2px-(--spacing(2)-1px))] flex flex-wrap items-center gap-0.5">

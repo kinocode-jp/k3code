@@ -165,7 +165,7 @@ import {
   type NavigationWithFinishTransitioning,
 } from "./use-thread-settings-sheet-presentation";
 import { J3QuickPromptsBar } from "../j3/J3QuickPromptsBar";
-import { useBotOfProject } from "../bots/useBots";
+import { useBotOfThread } from "../bots/useBots";
 
 export const COMPOSER_COLLAPSED_CHROME = 60;
 export const THREAD_COMPOSER_BOTTOM_GUTTER = COMPOSER_BOTTOM_GUTTER;
@@ -326,7 +326,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
   const gt = useGT();
   const messages = useMessages();
   const project = useProject(scopeProjectRef(props.environmentId, props.selectedThread.projectId));
-  const activeBot = useBotOfProject(props.environmentId, props.selectedThread.projectId);
+  const activeBot = useBotOfThread(props.environmentId, props.selectedThread);
   const projects = useProjects();
   const { themeVariables: materialTheme } = useAppearancePreferences();
   const composerPanel = materialTheme["--color-composer-panel"];

@@ -1,3 +1,4 @@
+import { guideSettingsIndex } from "../settings/settingsSearch";
 import { K3_GUIDE_BOT_TEMPLATE_ID, k3GuideBotSoul } from "@t3tools/shared/k3GuideBot";
 import * as Schema from "effect/Schema";
 import { msg } from "gt-react";
@@ -199,6 +200,7 @@ export function templateSoul(
 ): string {
   if (template.id === K3_GUIDE_BOT_TEMPLATE_ID) {
     return k3GuideBotSoul({
+      settingsIndex: guideSettingsIndex(resolve),
       name: input.name,
       purpose: input.purpose ?? resolve(template.purpose),
       locale,

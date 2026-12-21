@@ -53,7 +53,7 @@ const EN_COPY: McpHtmlCopy = {
   approvalCodeLabel: "One-time approval code",
   approvalCodePlaceholder: "Paste code from K3 Code",
   approvalCodeHint:
-    "Generate a code in K3 Code (Settings → Access → External MCP, or Use in another app → Get code). An app approval code applies its own access level.",
+    "Generate a code in K3 Code (Settings → Tools & automation → MCP → MCP & integrations, or Use in another app → Get code). An app approval code applies its own access level.",
   deny: "Deny",
   approve: "Approve",
   accessLabels: {

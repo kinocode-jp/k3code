@@ -503,7 +503,7 @@ export const k3ConnectCommand = Command.make("connect", {
         const pairCommand = yield* resolveHostCliHint("pair", flags.baseDir);
         yield* Console.log(
           [
-            "Open K3 Code desktop or web Settings → K3 Connect to sign in with Kinocode Cloud or configure a self-hosted k3-relay server.",
+            "Open K3 Code desktop or web Settings → Connections & access → Mobile & access → K3 Connect to sign in with Kinocode Cloud or configure a self-hosted k3-relay server.",
             `On a headless server, run \`k3 connect --for <accountId>\`, or \`${pairCommand}\` for direct pairing.`,
             `Check status: \`${statusCommand}\``,
           ].join("\n"),

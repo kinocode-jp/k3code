@@ -206,7 +206,7 @@ const ROUTE_TITLES: Readonly<Record<string, string | Msg>> = {
   SettingsIssueTracker: msg("Issue tracker"),
   SettingsEnvironmentAgentBehavior: msg("Threads"),
   SettingsWorktrees: msg("Worktrees"),
-  SettingsExternalMcp: msg("Use in another app (MCP)"),
+  SettingsExternalMcp: msg("MCP & integrations"),
   SettingsLabs: msg("Labs"),
   SettingsProviderAccounts: msg("Providers"),
   SettingsEnvironmentMaintenance: msg("Maintenance"),

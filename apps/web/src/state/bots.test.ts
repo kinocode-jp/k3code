@@ -1,4 +1,4 @@
-import type { Bot, ProjectId } from "@t3tools/contracts";
+import { type Bot, type ProjectId, ThreadId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import { botOfThread } from "./bots";
@@ -16,6 +16,19 @@ describe("botOfThread", () => {
   it("takes every thread in a bot's own project as that bot's, tagged or not", () => {
     expect(botOfThread(bots, thread("project:helper"))?.id).toBe("helper");
     expect(botOfThread(bots, thread("project:release", ["pinned"]))?.id).toBe("release");
+  });
+
+  it("resolves a shared project by home or tag without guessing", () => {
+    const shared = bots.map((b) => ({
+      ...b,
+      projectId: bots[0]!.projectId,
+      homeThreadId: ThreadId.make(b.id),
+    }));
+    const tagged = thread("project:helper", ["bot:release"]);
+    expect(botOfThread(shared, tagged)?.id).toBe("release");
+    expect(botOfThread(shared, { ...tagged, id: ThreadId.make("helper") })?.id).toBe("helper");
+    expect(botOfThread(shared, thread("project:helper"))).toBeNull();
+    expect(botOfThread(bots, thread("project:helper", ["bot:deleted"]))).toBeNull();
   });
 
   it("falls back to the tag for a thread outside the bot's project", () => {

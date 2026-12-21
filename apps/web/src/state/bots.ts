@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import { type Bot, type EnvironmentId, type ProjectId, botIdOfTags } from "@t3tools/contracts";
+import { type Bot, type EnvironmentId, uniqueBotProjects } from "@t3tools/contracts";
 
 import { Atom, AsyncResult } from "effect/reactivity";
 import { environmentSummaries } from "./presentation";
@@ -39,7 +39,7 @@ const botSidebarScopeAtom = Atom.make((get) => {
     if (!bots?.length) continue;
     botsByEnvironment.set(environmentId, bots);
     botEnvironmentIds.add(environmentId);
-    for (const bot of bots) botProjectKeys.add(environmentId + ":" + bot.projectId);
+    for (const id of uniqueBotProjects(bots)) botProjectKeys.add(environmentId + ":" + id);
   }
   return { botsByEnvironment, botProjectKeys, botEnvironmentIds };
 });
@@ -52,21 +52,4 @@ export function useBotProjectKeys(): ReadonlySet<string> {
   return useBotSidebarScope().botProjectKeys;
 }
 
-/**
- * The bot a thread is a conversation with. A bot is a project of its own, so every thread in that
- * project is the bot's, including one started the ordinary way; the tag still names it for a
- * thread the server has marked but the project list has not caught up with.
- */
-export function botOfThread(
-  bots: ReadonlyArray<Bot>,
-  thread: {
-    readonly projectId: ProjectId;
-    /** Absent on a shell built before its server record arrives. */
-    readonly source?: { readonly tags?: ReadonlyArray<string> | undefined } | undefined;
-  },
-): Bot | null {
-  const byProject = bots.find((bot) => bot.projectId === thread.projectId);
-  if (byProject !== undefined) return byProject;
-  const taggedId = botIdOfTags(thread.source?.tags);
-  return taggedId === null ? null : (bots.find((bot) => bot.id === taggedId) ?? null);
-}
+export { botOfThread } from "@t3tools/contracts";

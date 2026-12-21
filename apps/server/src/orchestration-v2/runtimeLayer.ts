@@ -346,6 +346,7 @@ const layerBotSkillProvided = BotSkillService.layer.pipe(Layer.provide(BotMemory
 const layerBotsProvided = BotService.layer.pipe(
   Layer.provide(
     Layer.mergeAll(
+      layerOrchestratorProvided,
       layerThreadManagementProvided,
       ProjectStore.layer,
       BotMemory.layer,

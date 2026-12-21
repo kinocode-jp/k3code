@@ -159,3 +159,18 @@ describe("filterSettingsSections", () => {
     expect(visible(query)).toEqual(expected);
   });
 });
+
+it("クイックメニュー名と変更した設定から同じ画面に移動できる", () => {
+  const row = { id: "google", label: "Google accounts" };
+  expect(filterSettingsSections([{ rows: [row] }], "Gemini management", mSource)).toEqual([
+    { rows: [row] },
+  ]);
+  const host = {
+    ...DEFAULT_SERVER_SETTINGS,
+    externalCodeMcp: {
+      ...DEFAULT_SERVER_SETTINGS.externalCodeMcp,
+      pauseWrites: !DEFAULT_SERVER_SETTINGS.externalCodeMcp.pauseWrites,
+    },
+  };
+  expect(changedMobileSettings({}, [host], defaults, context)).toContain("SettingsExternalMcp");
+});

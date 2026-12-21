@@ -123,6 +123,7 @@ interface ExternalMcpSpotlightSectionProps {
   readonly environmentId: EnvironmentId;
   readonly environmentLabel?: string | undefined;
   readonly canWrite: boolean;
+  readonly supportsCodes?: boolean;
 }
 
 export function ExternalMcpSpotlightSection(props: ExternalMcpSpotlightSectionProps) {
@@ -141,6 +142,7 @@ export function ExternalMcpSpotlightView({
   environmentId,
   environmentLabel = "K3 Code",
   canWrite,
+  supportsCodes = true,
   relay: { state, error },
   host,
   levels,
@@ -153,11 +155,14 @@ export function ExternalMcpSpotlightView({
 }) {
   const gt = useGT();
   const messages = useMessages();
-  const defaultAccess =
-    DEFAULT_MCP_ACCESS_LEVELS.find((level) => levels.get(level) === undefined) ?? null;
+  const defaultAccess = supportsCodes
+    ? (DEFAULT_MCP_ACCESS_LEVELS.find((level) => levels.get(level) === undefined) ?? null)
+    : null;
   const [pickedAccess, setPickedAccess] = useState<AuthMcpClientAccess | null>(null);
   const access =
-    pickedAccess !== null && levels.get(pickedAccess) === undefined ? pickedAccess : defaultAccess;
+    supportsCodes && pickedAccess !== null && levels.get(pickedAccess) === undefined
+      ? pickedAccess
+      : defaultAccess;
   const [busy, setBusy] = useState(false);
   const [mintingCode, setMintingCode] = useState(false);
   const [approvalCode, setApprovalCode] = useState<{
@@ -208,7 +213,7 @@ export function ExternalMcpSpotlightView({
     return error === null ? null : (
       <SettingsSection
         id="external-mcp"
-        title={gt`External MCP (Gemini Web)`}
+        title={gt`MCP & integrations`}
         icon={<PlugIcon aria-hidden className="size-4" />}
       >
         <SettingsRow title={gt`Could not load the relay settings`} description={error} />
@@ -323,7 +328,7 @@ export function ExternalMcpSpotlightView({
   return (
     <SettingsSection
       id="external-mcp"
-      title={gt`External MCP (Gemini Web)`}
+      title={gt`MCP & integrations`}
       icon={<PlugIcon aria-hidden className="size-4" />}
       headerAction={statusBadge}
       description={

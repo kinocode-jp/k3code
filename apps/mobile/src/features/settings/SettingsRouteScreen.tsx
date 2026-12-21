@@ -1,3 +1,9 @@
+import {
+  visibleSettingsCategories,
+  settingsCategories,
+  settingsShortcuts,
+  type DirectoryItem,
+} from "@t3tools/shared/settingsDirectory";
 import { overflowNavigationTabs } from "../layout/workspace/navigation-tab-order";
 import {
   NAVIGATION_TAB_ICONS,
@@ -16,7 +22,7 @@ import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScroll
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { useCloudAuth as useAuth, useCloudUser as useUser } from "../cloud/CloudAuthProvider";
-import { useNavigation, useNavigationState } from "@react-navigation/native";
+import { useNavigationState } from "@react-navigation/native";
 import { DEFAULT_MOBILE_FONT_ID, DEFAULT_MOBILE_MONO_FONT_ID } from "../../lib/fontFamilies";
 import { manufacturer } from "expo-device";
 import { resolveAndroidNavigationStyle } from "../../lib/androidNavigationStyle";
@@ -131,6 +137,7 @@ export function SettingsListScreen(props: {
 type SettingsListRow = ComponentProps<typeof SettingsRow> & { readonly id: string };
 
 interface SettingsListSection {
+  readonly categoryId: (typeof settingsCategories)[number]["id"];
   readonly title?: string;
 
   readonly rows: readonly SettingsListRow[];
@@ -190,16 +197,7 @@ function environmentsRow(
   };
 }
 
-const defaults = [
-  "SettingsProviderAccounts",
-  "SettingsEnvironments",
-  "SettingsBots",
-  "google",
-  "cloudStorage",
-  "SettingsExternalMcp",
-  "SettingsScheduledTasks",
-  "SettingsOrganization",
-];
+const defaults: string[] = settingsShortcuts.map((entry) => entry.mobile);
 function SettingsList(props: { readonly connections: readonly SettingsListRow[] }) {
   const gt = useGT();
   const m = useMessages();
@@ -235,23 +233,27 @@ function SettingsList(props: { readonly connections: readonly SettingsListRow[] 
   const stored = AsyncResult.isSuccess(prefs) ? prefs.value : undefined;
   const ids = stored?.quickMenu ?? defaults;
   const toggle = (id: string) => void save({ quickMenu: toggleShortcut(ids, id) });
-  const labels: Record<string, string> = {
-    SettingsEnvironments: gt`Mobile`,
-    google: gt`Gemini management`,
-    SettingsExternalMcp: gt`MCP & integrations`,
-    SettingsScheduledTasks: gt`Automation`,
-    SettingsOrganization: gt`Appearance & language`,
-  };
+
   const rows = indexSections.flatMap((section) => section.rows);
   const quick = Array.from(new Set(ids)).flatMap((id) => {
     const row = rows.find((candidate) => candidate.id === id);
     return row ? [row] : [];
   });
+  const visible = new Set(
+    visibleSettingsCategories(
+      quick.map((row) => row.id),
+      "mobile",
+    ).map((c) => c.id),
+  );
   const sections = filterSettingsSections(
     [
-      ...(!onlyChanged && overflowRows.length > 0 ? [{ rows: overflowRows }] : []),
+      ...(!onlyChanged && overflowRows.length > 0
+        ? [{ title: undefined, rows: overflowRows }]
+        : []),
 
-      ...indexSections,
+      ...indexSections.filter(
+        (section) => onlyChanged || query.trim().length > 0 || visible.has(section.categoryId),
+      ),
     ],
     query,
     m,
@@ -328,7 +330,9 @@ function SettingsList(props: { readonly connections: readonly SettingsListRow[] 
                   <SettingsRow
                     {...row}
                     tile
-                    label={labels[id] ?? row.label}
+                    label={
+                      m(settingsShortcuts.find((entry) => entry.mobile === id)?.title) ?? row.label
+                    }
                     value={
                       !row.disabled &&
                       ["SettingsBots", "google", "cloudStorage"].includes(id) &&
@@ -338,7 +342,15 @@ function SettingsList(props: { readonly connections: readonly SettingsListRow[] 
                     }
                     onLongPress={() => toggle(id)}
                     {...(id === "SettingsOrganization"
-                      ? { target: undefined, onPress: () => setExpanded(id) }
+                      ? {
+                          target: undefined,
+                          onPress: () =>
+                            setExpanded(
+                              indexSections.find((section) =>
+                                section.rows.some((row) => row.id === id),
+                              )?.rows[0]?.id,
+                            ),
+                        }
                       : {})}
                   />
                   {editing && (
@@ -527,110 +539,99 @@ function useSettingsIndexSections(
       ...(target === "SettingsLabs" ? { value: gt`Beta`, valuePosition: "trailing" as const } : {}),
     };
   };
-  const sections: SettingsListSection[] = [
-    {
-      title: gt`Display & controls`,
-      rows: [
-        page("SettingsOrganization", "gearshape", gt`Language & sidebar`),
-        topicPage("themes", "paintbrush"),
-        topicPage("text", "text.alignleft"),
-        topicPage("terminal", "keyboard"),
-        topicPage("folders", "folder"),
-        page("SettingsThreadRows", "text.alignleft", gt`Thread rows`),
-        page("SettingsNavigation", "line.3.horizontal", gt`Navigation tabs`),
-        page("SettingsKeyboard", "keyboard", gt`Keyboard`),
-      ],
-    },
-    {
-      title: gt`Notifications & confirmations`,
-      rows: [page("SettingsNotifications", "bell.badge", gt`Notifications`)],
-    },
-    {
-      title: gt`Chat & voice`,
-      rows: [
-        page("SettingsFollowUp", "bubble.left.and.bubble.right", gt`Chat`),
-        page("SettingsQuickPrompts", "bubble.left.and.bubble.right", gt`Quick prompts`),
-        topicPage("streaming", "text.bubble"),
-        topicPage("tools", "robot"),
-        topicPage("groups", "folder"),
-        topicPage("settlement", "clock"),
-        page("SettingsVoice", "mic", gt`Voice`),
-        topicPage("hostSpeech", "gearshape"),
-      ],
-    },
-    {
-      title: gt`AI & usage limits`,
-      rows: [
-        serverPage("SettingsProviderAccounts", "person.crop.circle", gt`Providers`),
-        topicPage("defaults", "text.bubble"),
-        serverPage("SettingsFallbackModel", "person.crop.circle", gt`Fallback model`),
-        topicPage("limits", "chart.bar.xaxis"),
-        topicPage("suggestions", "text.bubble"),
-        topicPage("models", "robot"),
-        topicPage("bars", "chart.bar.xaxis"),
-        topicPage("compaction", "flask"),
-      ],
-    },
-    {
-      title: gt`Projects & Git`,
-      rows: [
-        page(
-          "SettingsProjectOverview",
-          "folder",
-          gt`Projects`,
-          selectedProjectKey !== null ? { value: projectLabel } : undefined,
-        ),
-        serverPage(
-          "SettingsEnvironmentSourceControl",
-          "arrow.triangle.branch",
-          gt`Source control & issues`,
-        ),
-        serverPage("SettingsWorktrees", "square.on.square", gt`Worktrees`),
-        topicPage("checkout", "square.on.square"),
-        topicPage("gitAdvanced", "gearshape"),
-        topicPage("code", "text.alignleft"),
-      ],
-    },
-
-    {
-      title: gt`Tools & automation`,
-      rows: [
-        serverPage("SettingsBots", "robot", gt`Bots`),
-        topicPage("cloudStorage", "folder"),
-        topicPage("google", "chart.bar.xaxis"),
-        page("SettingsScheduledTasks", "clock", gt`Scheduled tasks`),
-        topicPage("automation", "clock"),
-        serverPage("SettingsExternalMcp", "server.rack", gt`Use in another app (MCP)`),
-      ],
-    },
-    {
-      title: gt`Connections & access`,
-      rows: [
-        topicPage("access", "gearshape"),
-        topicPage("connections", "gearshape"),
-        ...connections,
-        ...(hasKinocodeAccount
-          ? [serverPage("SettingsKinocode", "chart.bar.xaxis", gt`Kinocode`)]
-          : []),
-      ],
-    },
-    {
-      title: gt`App & data`,
-      rows: [
-        serverPage("SettingsEnvironmentMaintenance", "arrow.clockwise", gt`Maintenance`),
-        topicPage("feedback", "flask"),
-        page(
-          "SettingsAbout",
-          "info.circle",
-          gt`About`,
-          availableAppVersion
-            ? { value: `● v${availableAppVersion}`, valuePosition: "trailing" }
-            : undefined,
-        ),
-        page("SettingsArchive", "archivebox", gt`Archive`),
-      ],
-    },
-  ];
+  const byItem: Partial<Record<DirectoryItem, readonly SettingsListRow[]>> = {
+    language: [page("SettingsLanguage", "gearshape", gt`Language`)],
+    "project-grouping": [page("SettingsOrganization", "gearshape", gt`Language & sidebar`)],
+    theme: [topicPage("themes", "paintbrush")],
+    "interface-font": [topicPage("text", "text.alignleft")],
+    "terminal-font": [topicPage("terminal", "keyboard")],
+    "boring-sidebar": [topicPage("folders", "folder")],
+    "sidebar-row-layout": [page("SettingsThreadRows", "text.alignleft", gt`Thread rows`)],
+    "navigation-entries": [page("SettingsNavigation", "line.3.horizontal", gt`Navigation tabs`)],
+    keybindings: [page("SettingsKeyboard", "keyboard", gt`Keyboard`)],
+    "thread-notifications": [page("SettingsNotifications", "bell.badge", gt`Notifications`)],
+    "follow-up-behavior": [page("SettingsFollowUp", "bubble.left.and.bubble.right", gt`Chat`)],
+    "quick-prompts": [
+      page("SettingsQuickPrompts", "bubble.left.and.bubble.right", gt`Quick prompts`),
+    ],
+    "response-streaming": [topicPage("streaming", "text.bubble")],
+    "tool-call-visibility": [topicPage("tools", "robot")],
+    "thread-groups": [topicPage("groups", "folder")],
+    "auto-settle-inactive-threads": [topicPage("settlement", "clock")],
+    "voice-microphone": [page("SettingsVoice", "mic", gt`Voice`)],
+    "speech-models": [topicPage("hostSpeech", "gearshape")],
+    providers: [serverPage("SettingsProviderAccounts", "person.crop.circle", gt`Providers`)],
+    "new-threads": [topicPage("defaults", "text.bubble")],
+    "fallback-model": [
+      serverPage("SettingsFallbackModel", "person.crop.circle", gt`Fallback model`),
+    ],
+    "usage-providers": [
+      page("SettingsUsage", "chart.bar.xaxis", gt`Usage`),
+      topicPage("limits", "chart.bar.xaxis"),
+    ],
+    "prompt-suggestions": [topicPage("suggestions", "text.bubble")],
+    "text-generators": [topicPage("models", "robot")],
+    "usage-limits-show-used": [topicPage("bars", "chart.bar.xaxis")],
+    "background-compaction-beta": [topicPage("compaction", "flask")],
+    "project-overview": [
+      page(
+        "SettingsProjectOverview",
+        "folder",
+        gt`Projects`,
+        selectedProjectKey !== null ? { value: projectLabel } : undefined,
+      ),
+    ],
+    "source-control": [
+      serverPage(
+        "SettingsEnvironmentSourceControl",
+        "arrow.triangle.branch",
+        gt`Source control & issues`,
+      ),
+    ],
+    "storage-worktrees-location": [
+      serverPage("SettingsWorktrees", "square.on.square", gt`Worktrees`),
+    ],
+    "worktree-fast-checkout": [topicPage("checkout", "square.on.square")],
+    "source-control-writing-style": [topicPage("gitAdvanced", "gearshape")],
+    "diff-layout": [topicPage("code", "text.alignleft")],
+    bots: [serverPage("SettingsBots", "robot", gt`Bots`)],
+    "cloud-storage": [topicPage("cloudStorage", "folder")],
+    "colab-gpu": [topicPage("google", "chart.bar.xaxis")],
+    "scheduled-tasks": [page("SettingsScheduledTasks", "clock", gt`Scheduled tasks`)],
+    "background-activity": [topicPage("automation", "clock")],
+    "external-mcp": [serverPage("SettingsExternalMcp", "server.rack", gt`MCP & integrations`)],
+    "agent-browser-access": [topicPage("access", "gearshape")],
+    "network-access": [topicPage("connections", "gearshape")],
+    diagnostics: [page("SettingsDiagnostics", "gearshape", gt`Diagnostics`)],
+    "open-source-licenses": [
+      page("SettingsOpenSourceLicenses", "info.circle", gt`Open source licenses`),
+    ],
+    "storage-artifacts": [
+      page("SettingsClientStorage", "folder", gt`Client Storage`),
+      serverPage("SettingsEnvironmentMaintenance", "arrow.clockwise", gt`Maintenance`),
+    ],
+    "agent-feedback": [topicPage("feedback", "flask")],
+    "app-version": [
+      page(
+        "SettingsAbout",
+        "info.circle",
+        gt`About`,
+        availableAppVersion
+          ? { value: `● v${availableAppVersion}`, valuePosition: "trailing" }
+          : undefined,
+      ),
+    ],
+    archive: [page("SettingsArchive", "archivebox", gt`Archived threads`)],
+    "connections-environment": connections,
+    "kinocode-usage": hasKinocodeAccount
+      ? [serverPage("SettingsKinocode", "chart.bar.xaxis", gt`Kinocode`)]
+      : [],
+  };
+  const sections: SettingsListSection[] = settingsCategories.map((category) => ({
+    categoryId: category.id,
+    title: m(category.title),
+    rows: category.topics.flatMap((topic) => topic.items.flatMap((id) => byItem[id] ?? [])),
+  }));
   if (!onlyChanged) return sections;
   const targets = resolveMobileSettingsTargets(
     selectedProjectKey === null

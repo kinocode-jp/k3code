@@ -303,18 +303,6 @@ export function collectExternalUsageLinks(
   return [...links.values()];
 }
 
-function accountKey(
-  driver: ServerProvider["driver"],
-  email: string | undefined,
-  limits?: ServerProviderUsageLimits,
-): string | null {
-  const normalizedEmail = email?.trim().toLowerCase();
-  if (normalizedEmail) return `${driver}:${normalizedEmail}`;
-  return limits?.credentialFingerprint
-    ? `${driver}:credential:${limits.credentialFingerprint}`
-    : null;
-}
-
 interface AccountReport {
   readonly driver: ServerProvider["driver"];
   readonly email?: string | undefined;
@@ -330,16 +318,35 @@ const nativeReport = (provider: ServerProvider): AccountReport => ({
 });
 
 // Include every enabled login, even unreadable workspaces.
-function accountKeyResolver(reports: Iterable<AccountReport>) {
+function accountKeyResolver(reports: readonly AccountReport[]) {
+  const credentialEmails = new Map<string, string | null>();
+  const credentialKey = (report: AccountReport) =>
+    report.usageLimits?.credentialFingerprint
+      ? `${report.driver}:credential:${report.usageLimits.credentialFingerprint}`
+      : null;
+  for (const report of reports) {
+    const credential = credentialKey(report);
+    const email = report.email?.trim().toLowerCase();
+    if (!credential || !email) continue;
+    const known = credentialEmails.get(credential);
+    credentialEmails.set(credential, known === undefined || known === email ? email : null);
+  }
+  const accountKey = (report: AccountReport) => {
+    const credential = credentialKey(report);
+    const email =
+      report.email?.trim().toLowerCase() || (credential && credentialEmails.get(credential));
+    return email ? `${report.driver}:${email}` : credential;
+  };
+
   const workspaces = new Map<string, Set<string>>();
   for (const report of reports) {
-    const key = accountKey(report.driver, report.email, report.usageLimits);
+    const key = accountKey(report);
     if (key && report.workspaceId) {
       workspaces.set(key, (workspaces.get(key) ?? new Set()).add(report.workspaceId));
     }
   }
   return (report: AccountReport): string | null => {
-    const key = accountKey(report.driver, report.email, report.usageLimits);
+    const key = accountKey(report);
     if (!key) return null;
     if (report.workspaceId) return `${key}:${report.workspaceId}`;
     const known = workspaces.get(key);
@@ -407,6 +414,18 @@ export interface LimitAccount {
     readonly input: ProviderConsumeResetCreditInput;
   } | null;
   readonly limits: ServerProviderUsageLimits;
+}
+
+export function limitAccountLocation(account: LimitAccount) {
+  return account.environments.map(({ label }) => label).join(", ") || account.sourceLabel;
+}
+
+export function limitAccountName(account: LimitAccount) {
+  const name = account.displayName;
+  if (name && name.toLowerCase() !== PROVIDER_DISPLAY_NAMES[account.driver]?.toLowerCase())
+    return name;
+  const local = account.email?.split("@")[0];
+  return local ? local.slice(0, 3) + "..." : name;
 }
 
 export function collectHttpQuotaSources(presentations: Parameters<typeof collectLimitAccounts>[0]) {
@@ -491,6 +510,7 @@ export function collectLimitAccounts(presentations: LimitPresentations): readonl
     const displayName = previous.displayName ?? next.displayName;
     accounts.set(key, {
       ...previous,
+      email: previous.email ?? next.email,
       displayName:
         hubEmail &&
         displayName?.toLowerCase() === PROVIDER_DISPLAY_NAMES[previous.driver]?.toLowerCase()
@@ -742,7 +762,17 @@ export function collectLimitPools(
   now: number,
 ): readonly LimitPool[] {
   const byDriver = new Map<ServerProvider["driver"], LimitAccount[]>();
-  for (const account of accounts) {
+  for (let account of accounts) {
+    if (account.driver === "antigravity") {
+      const windows = account.limits.windows.filter(
+        (window) => (resetMillis(window) ?? Infinity) > now,
+      );
+      if (windows.length !== account.limits.windows.length) {
+        if (!windows.some((window) => window.usedPercent > 0 || resetMillis(window) !== null))
+          continue;
+        account = { ...account, limits: { ...account.limits, windows } };
+      }
+    }
     const list = byDriver.get(account.driver);
     if (list) list.push(account);
     else byDriver.set(account.driver, [account]);

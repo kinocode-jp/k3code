@@ -160,8 +160,10 @@ function UsageScreen(props: {
   }));
   const { days: windowDays, window } = windowSelection;
   const isPast24Hours = windowDays === 1;
-  const [selectedEnvironmentIds, setSelectedEnvironmentIds] =
+  const [historyEnvironmentIds, setSelectedEnvironmentIds] =
     useState<ReadonlySet<EnvironmentId> | null>(null);
+  const showingLimits = view === "limits";
+  const selectedEnvironmentIds = showingLimits ? null : historyEnvironmentIds;
   const [hiddenProviders, setHiddenProviders] = useState<ReadonlySet<UsageProviderKind>>(
     () => new Set(),
   );
@@ -207,7 +209,7 @@ function UsageScreen(props: {
 
   const [refreshingUsage, setRefreshingUsage] = useState(false);
   const refreshingRef = useRef(false);
-  const showingLimits = view === "limits";
+
   const metric: UsageChartMetric = view === "tokens" ? "tokens" : "cost";
   const progress = usageProgress(
     selectedEnvironments,
@@ -265,9 +267,9 @@ function UsageScreen(props: {
     })),
   };
   const filterMenu = {
-    title: showingLimits ? gt`Filter usage environments` : gt`Filters`,
+    title: gt`Filters`,
     icon:
-      selectedEnvironmentIds === null && (showingLimits || hiddenProviders.size === 0)
+      selectedEnvironmentIds === null && hiddenProviders.size === 0
         ? ("line.3.horizontal.decrease" as const)
         : ("line.3.horizontal.decrease.circle.fill" as const),
     items: [
@@ -288,7 +290,7 @@ function UsageScreen(props: {
             toggleUsageEnvironment(selected, environments, environment.environmentId),
           ),
       })),
-      ...(showingLimits ? [] : [providerGroup]),
+      providerGroup,
     ],
   };
 
@@ -306,7 +308,7 @@ function UsageScreen(props: {
             ]
           : undefined
       }
-      menus={showEnvironmentFilter ? [filterMenu] : undefined}
+      menus={!showingLimits && showEnvironmentFilter ? [filterMenu] : undefined}
       trailing={props.headerTrailing}
       workspaceRoot={props.workspace}
     >

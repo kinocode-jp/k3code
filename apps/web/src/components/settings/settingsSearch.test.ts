@@ -1,3 +1,4 @@
+import { t3CodeOrchestrationSections } from "@t3tools/provider-core/server/orchestrationInstructions";
 import { DEFAULT_UNIFIED_SETTINGS, DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
 import { changedSettings } from "./changedSettings";
 import { settingsCategories, settingLocation } from "./settingsCatalog";
@@ -5,6 +6,8 @@ import { describe, expect, it } from "vite-plus/test";
 import { mSource, type Msg } from "gt-react";
 
 import {
+  guideSettingsIndex,
+  settingsItem,
   filterAvailableSettingsSearchItems,
   getSettingsSearchTargetScope,
   isSettingsSearchScopeAvailable,
@@ -28,6 +31,22 @@ it("文章の指示とテンプレート利用をホストごとに独立して�
   expect(changed({ followChangeRequestTemplates: !base.followChangeRequestTemplates })).toEqual(
     new Set(["follow-change-request-templates"]),
   );
+});
+it("設定ガイドのデバイス案内が実際の設定の分類と一致する", () => {
+  const index = guideSettingsIndex(mSource).join("\n");
+  expect(index).toContain("Tools & automation → Simulators → Use devices");
+  expect(index).toMatch(/Connections & access → Agent permissions → .*Agents can use devices/u);
+  const instructions = t3CodeOrchestrationSections().join("\n");
+  for (const id of ["device-hub", "agent-device-access", "storage-worktrees-location"] as const) {
+    const item = settingsItem(id);
+    const location = settingLocation(item)!;
+    expect(instructions).toContain(
+      [location.category.title, location.topic.title, item.title]
+        .map((label) => mSource(label))
+        .join(" → "),
+    );
+  }
+  expect(index.length).toBeLessThan(15000);
 });
 const ITEMS: ReadonlyArray<SettingsSearchItem> = [
   {
@@ -247,4 +266,10 @@ describe("searchSettings", () => {
       to: "/settings/tools",
     });
   });
+});
+
+it("クイックメニューの名称で対応する設定を検索できる", () => {
+  expect(searchSettings("Gemini management")).toContainEqual(
+    expect.objectContaining({ id: "colab-gpu" }),
+  );
 });

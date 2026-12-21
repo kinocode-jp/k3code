@@ -212,6 +212,37 @@ export const Bot = Schema.Struct({
 });
 export type Bot = typeof Bot.Type;
 
+export function botOfThread(
+  bots: readonly Bot[],
+  thread: {
+    readonly id?: ThreadId;
+    readonly projectId: ProjectId;
+    readonly source?: { readonly tags?: readonly string[] | undefined } | undefined;
+  },
+): Bot | null {
+  const home = thread.id == null ? undefined : bots.find((bot) => bot.homeThreadId === thread.id);
+  if (home) return home;
+  const tagged = botIdOfTags(thread.source?.tags);
+  if (tagged !== null) return bots.find((bot) => bot.id === tagged) ?? null;
+  let match: Bot | null = null;
+  for (const bot of bots) {
+    if (bot.projectId !== thread.projectId) continue;
+    if (match !== null) return null;
+    match = bot;
+  }
+  return match;
+}
+
+export function uniqueBotProjects(bots: readonly Bot[]) {
+  const projects = new Set<ProjectId>();
+  const shared = new Set<ProjectId>();
+  for (const { projectId } of bots) {
+    if (projects.has(projectId)) shared.add(projectId);
+    projects.add(projectId);
+  }
+  return [...projects].filter((id) => !shared.has(id));
+}
+
 export const BotListInput = Schema.Struct({});
 export type BotListInput = typeof BotListInput.Type;
 

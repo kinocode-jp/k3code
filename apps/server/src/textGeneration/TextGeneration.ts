@@ -236,14 +236,14 @@ export const make = Effect.gen(function* () {
       return yield* new TextGenerationError({
         operation,
         detail:
-          "Review guides need a coding agent that can read the checkout. None is ready. Pick Codex or Claude as the review guide model in Settings → Source control & issues.",
+          "Review guides need a coding agent that can read the checkout. None is ready. Pick Codex or Claude as the review guide model in Settings → Projects & Git → Code review.",
       });
     }
     if (selectedDisabled && selection.instanceId === selected.instanceId) {
       return yield* new TextGenerationError({
         operation,
         detail:
-          "No text generation provider is available. Enable a provider that can generate text in Settings → Providers.",
+          "No text generation provider is available. Enable a provider that can generate text in Settings → AI & usage limits → Providers.",
       });
     }
     const executeSelection = Effect.fnUntraced(function* (target: ModelSelection) {
@@ -253,7 +253,7 @@ export const make = Effect.gen(function* () {
           return yield* new TextGenerationError({
             operation,
             detail:
-              "Review guides need a coding agent that can read the checkout. None is ready. Pick Codex or Claude as the review guide model in Settings → Source control & issues.",
+              "Review guides need a coding agent that can read the checkout. None is ready. Pick Codex or Claude as the review guide model in Settings → Projects & Git → Code review.",
           });
         }
         return yield* invoke(TextGenerationOperations.fromRunner("TextGenerator", runner), target);

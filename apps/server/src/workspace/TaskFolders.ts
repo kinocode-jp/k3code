@@ -24,6 +24,8 @@ import {
 import { isNetworkPath, isSameOrInsideProjectPath, isWslSharePath } from "@t3tools/shared/path";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { flattenTemporaryWorktreeBranchName, isTemporaryWorktreeBranch } from "@t3tools/shared/git";
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Windows のジャンクションは FileSystem.symlink では指定できない。
+import * as NodeFSP from "node:fs/promises";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { windowsSystem32Path } from "@t3tools/shared/windowsSystem";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
@@ -887,6 +889,37 @@ const make = Effect.gen(function* () {
       : { refName: remoteBase.commitSha, baseRefName: `refs/remotes/${remoteBase.remoteRefName}` };
   });
 
+  const linkEntry = Effect.fnUntraced(function* (entry: string, link: string) {
+    if (!onWindows) return yield* fileSystem.symlink(entry, link);
+    const info = yield* fileSystem.stat(entry);
+    if (info.type === "Directory" && !isNetworkPath(entry)) {
+      return yield* Effect.tryPromise({
+        try: () => NodeFSP.symlink(entry, link, "junction"),
+        catch: () => "JunctionUnavailable" as const,
+      }).pipe(Effect.catch(() => fileSystem.symlink(entry, link)));
+    }
+    yield* fileSystem.symlink(entry, link).pipe(
+      Effect.catchIf(
+        (error) => info.type === "File" && error.reason._tag === "PermissionDenied",
+        (error) => fileSystem.link(entry, link).pipe(Effect.mapError(() => error)),
+      ),
+    );
+  });
+
+  // 元ファイルと同じ実体のときだけ、作業側のハードリンクを削除できる。
+  const sharedFile = Effect.fnUntraced(function* (target: string, source: string | undefined) {
+    if (!onWindows || !source) return false;
+    const file = yield* fileSystem.stat(target);
+    const original = yield* fileSystem.stat(source).pipe(Effect.option);
+    return (
+      Option.isSome(original) &&
+      file.dev === original.value.dev &&
+      Option.isSome(file.ino) &&
+      file.ino.value !== 0n &&
+      Option.getOrNull(original.value.ino) === file.ino.value &&
+      (Option.getOrNull(file.nlink) ?? 0n) > 1n
+    );
+  });
   /**
    * Stands in for a folder that is not a repository: every entry links to the original, so
    * nothing is copied, except the folders that lead to a tracked repository, which are real so a
@@ -907,7 +940,7 @@ const make = Effect.gen(function* () {
         if (trackedRepositories.some((repository) => isWithinRoot(path, repository, entry))) {
           yield* linkFolder(entry, link, trackedRepositories);
         } else {
-          yield* fileSystem.symlink(entry, link);
+          yield* linkEntry(entry, link);
         }
       }
     },
@@ -943,8 +976,9 @@ const make = Effect.gen(function* () {
   /** Unlinks links and removes the folders that leaves empty; files and checkouts stay. */
   const removeLinks: (
     target: string,
+    source?: string,
   ) => Effect.Effect<boolean, PlatformError.PlatformError | RemoveEmptyDirectoryError> =
-    Effect.fnUntraced(function* (target) {
+    Effect.fnUntraced(function* (target, source) {
       if (Option.isSome(yield* fileSystem.readLink(target).pipe(Effect.option))) {
         yield* fileSystem.remove(target);
         return true;
@@ -954,23 +988,37 @@ const make = Effect.gen(function* () {
       if (yield* isRepository(target)) return false;
       let empty = true;
       for (const { name, type } of yield* fileSystem.readDirectoryEntries(target)) {
-        if (type === "File" || !(yield* removeLinks(path.join(target, name)))) empty = false;
+        const child = path.join(target, name);
+        const original = source && path.join(source, name);
+        if (type === "File") {
+          if (yield* sharedFile(child, original)) yield* fileSystem.remove(child);
+          else empty = false;
+        } else if (!(yield* removeLinks(child, original))) empty = false;
       }
       return empty && (yield* removeEmptyDirectory(target));
     });
 
   /** Whether `removeLinks` would leave nothing: only links and folders of links are inside. */
-  const holdsOnlyLinks: (target: string) => Effect.Effect<boolean, PlatformError.PlatformError> =
-    Effect.fnUntraced(function* (target) {
+  const holdsOnlyLinks: (
+    target: string,
+    source: string,
+  ) => Effect.Effect<boolean, PlatformError.PlatformError> = Effect.fnUntraced(
+    function* (target, source) {
       if (Option.isSome(yield* fileSystem.readLink(target).pipe(Effect.option))) return true;
       if (!(yield* exists(target))) return true;
       if ((yield* fileSystem.stat(target)).type !== "Directory") return false;
       if (yield* isRepository(target)) return false;
       for (const { name, type } of yield* fileSystem.readDirectoryEntries(target)) {
-        if (type === "File" || !(yield* holdsOnlyLinks(path.join(target, name)))) return false;
+        const child = path.join(target, name),
+          original = path.join(source, name);
+        if (
+          !(yield* type === "File" ? sharedFile(child, original) : holdsOnlyLinks(child, original))
+        )
+          return false;
       }
       return true;
-    });
+    },
+  );
 
   const allocateRoot = Effect.fn("TaskFolders.allocateRoot")(function* (
     taskPlan: TaskFolderPlan,
@@ -987,7 +1035,7 @@ const make = Effect.gen(function* () {
       return yield* new TaskFolderError({
         operation: "create",
         detail:
-          "The worktree location must be an absolute folder on this machine, not a drive root. Change it in Settings → Worktrees.",
+          "The worktree location must be an absolute folder on this machine, not a drive root. Change it in Settings → Projects & Git → Worktrees → Worktree location.",
       });
     }
     const hash = yield* digest.digest(
@@ -1182,9 +1230,9 @@ const make = Effect.gen(function* () {
       }
     } else if (!projectHoldsKept) {
       // A folder that stays keeps its links: restoring relinks only a folder that is gone.
-      projectGone = yield* holdsOnlyLinks(projectPath).pipe(
+      projectGone = yield* holdsOnlyLinks(projectPath, taskFolder.projectRoot).pipe(
         Effect.flatMap((onlyLinks) =>
-          onlyLinks ? removeLinks(projectPath) : Effect.succeed(false),
+          onlyLinks ? removeLinks(projectPath, taskFolder.projectRoot) : Effect.succeed(false),
         ),
         Effect.orElseSucceed(() => false),
       );
@@ -1751,7 +1799,7 @@ const make = Effect.gen(function* () {
           ? // Git may or may not have left an empty folder where the link was.
             removeEmptyDirectory(worktreePath).pipe(
               Effect.ignore,
-              Effect.andThen(fileSystem.symlink(repositoryPath, worktreePath)),
+              Effect.andThen(linkEntry(repositoryPath, worktreePath)),
               Effect.ignoreCause({ log: true }),
             )
           : Effect.void;

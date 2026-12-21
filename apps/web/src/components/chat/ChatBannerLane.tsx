@@ -5,7 +5,7 @@ import type {
   ServerProvider,
   ThreadId,
 } from "@t3tools/contracts";
-import type { Dispatch, ReactNode, SetStateAction } from "react";
+import type { Dispatch, SetStateAction } from "react";
 import {
   dismissProviderStatusBannerForSession,
   ProviderStatusBanner,
@@ -17,7 +17,6 @@ import { dismissThreadErrorBannerForSession, ThreadErrorBanner } from "./ThreadE
  * values, so a ChatView render that changes neither banner leaves both cached.
  */
 export function ChatBannerLane(props: {
-  children?: ReactNode;
   environmentId: EnvironmentId;
   providerStatus: ServerProvider | null;
   providerStatusDismissalKey: string | null;
@@ -69,7 +68,6 @@ export function ChatBannerLane(props: {
           setThreadErrorBannerDismissTick((tick) => tick + 1);
         }}
       />
-      {props.children}
     </div>
   );
 }

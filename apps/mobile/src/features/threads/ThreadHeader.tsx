@@ -35,7 +35,7 @@ import {
   useAdaptiveWorkspaceLayout,
   useWorkspacePaneState,
 } from "../layout/AdaptiveWorkspaceLayout";
-import { useBotOfProject } from "../bots/useBots";
+import { useBotOfThread } from "../bots/useBots";
 import type { ThreadInspectorMode } from "./thread-inspector-navigation";
 import { useWorkspaceBackNavigation } from "../layout/workspace/useAndroidWorkspaceNavigation";
 import {
@@ -135,7 +135,10 @@ export function ThreadHeader(props: {
   const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const openInEditor = useAtomCommand(shellEnvironment.openInEditor, { reportFailure: false });
   const navigation = useNavigation();
-  const bot = useBotOfProject(props.environmentId ?? null, props.projectId ?? null);
+  const bot = useBotOfThread(
+    props.environmentId ?? null,
+    props.thread ?? (props.projectId ? { projectId: props.projectId } : null),
+  );
   const filesVisible = props.inspectorMode === "files" && panes.auxiliaryPaneVisible;
   const actions: AppBarAction[] = [];
   if (bot !== null && props.environmentId !== undefined) {

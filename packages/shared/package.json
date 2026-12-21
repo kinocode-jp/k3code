@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./settingsDirectory": "./src/settingsDirectory.ts",
     "./quickMenu": "./src/quickMenu.ts",
     "./botCharacters": {
       "types": "./src/botCharacters.ts",

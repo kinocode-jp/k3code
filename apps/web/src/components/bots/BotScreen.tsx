@@ -47,7 +47,7 @@ import {
 import { useBrowserDefaults } from "~/browser/browserDefaults";
 import { applyPreviewServerSnapshot } from "~/previewStateStore";
 import { rightPanelHostRef, useRightPanelStore } from "~/rightPanelStore";
-import { botOfThread } from "~/state/bots";
+import { botOfThread, useEnvironmentBots } from "~/state/bots";
 import { useBotCompletionsQuiet, useBotNotificationStore } from "~/state/botNotifications";
 import {
   useEnvironmentSupportsServerBrowser,
@@ -727,9 +727,11 @@ export function BotWorkspace({
 }
 
 function useBotConversations(environmentId: EnvironmentId, bot: Bot) {
+  const { bots } = useEnvironmentBots(environmentId);
   return useQuietThreadShells()
     .filter(
-      (t) => t.environmentId === environmentId && !t.archivedAt && botOfThread([bot], t) !== null,
+      (t) =>
+        t.environmentId === environmentId && !t.archivedAt && botOfThread(bots, t)?.id === bot.id,
     )
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 }

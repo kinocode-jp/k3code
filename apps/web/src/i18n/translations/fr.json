@@ -27,6 +27,27 @@
   "aeeabf2cdf4cabc9": "Démarrer l’agent",
   "c3190af064a382a4": "Arrêté par l'utilisateur",
   "0d152217ba893473": "Arrêté par le fournisseur",
+  "5e0ced4de5efd0f0": "Vérifier le projet",
+  "1825274d6861eae5": "Lire l’état du lancement",
+  "c6da7a2069ce396b": "Générer les métadonnées",
+  "fda9516fa4e612a9": "Créer un arbre de travail",
+  "dd75c523382449f9": "Créer un fil",
+  "dc107189d009a9bd": "Mettre à jour le fil",
+  "100183e87c4804c4": "Échec de la préparation de l’espace de travail",
+  "196695f595f8dc32": [
+    "Autorisation refusée pour créer un lien vers ",
+    [
+      "path"
+    ],
+    ". Vérifiez les autorisations du dossier de l’arbre de travail."
+  ],
+  "cac08c8332866ea7": "Le projet n’existe plus.",
+  "fa28fddf78a68090": [
+    "Impossible de créer les arbres de travail. ",
+    [
+      "reason"
+    ]
+  ],
   "85d9772349b69d25": "Connexion",
   "24356fad345e8d70": "Décompte des objets",
   "e737c118a8c08369": "Réception des objets",
@@ -10988,6 +11009,7 @@
   "bd4f319919f61b8c": "Exécution interrompue",
   "499d4cb718be8538": "Limite d’utilisation atteinte",
   "257edec5a125ff6e": "Erreur du fournisseur",
+  "1a82556ad6ac32bf": "Saisie non valide",
   "dd4c9171aa1932db": "Contexte transféré",
   "93518930036bf744": "Fil dupliqué",
   "680804065f42e3a9": "Fil créé",
@@ -18136,6 +18158,13 @@
   "80391d61ed9e0839": "Reprendre le fil",
   "c15fea239e040477": "Ouvrir la zone de saisie pour compacter et envoyer",
   "6ed1f6ebea9e3f63": "Envoyer le message",
+  "7eeed239725ce652": "Démarrer l’exécution",
+  "e8aebb35b4a290b0": "Consigner l’échec",
+  "829a550dd795943b": "Accès refusé",
+  "a4e82cdc4a65ec4d": "Fichier ou dossier introuvable",
+  "4fd4bf8916ea2d9e": "Le fichier ou dossier existe déjà",
+  "f74f46317678a3e0": "Espace disque insuffisant",
+  "e6d98f92596d1026": "Délai de la requête dépassé",
   "ec537f9a128255ed": "L’instantané n’est plus disponible.",
   "ea6854b703167275": "L’instantané n’est pas prêt à être copié.",
   "27462e1470f4846e": "Préparation de la saisie vocale",
@@ -30930,7 +30959,6 @@
   "d6278b217474cf26": "Clipboard access failed.",
   "e39b121cba765caa": "Approval code",
   "bef3a885c71740b3": "Could not copy approval code",
-  "a9fc2540e20dbdc1": "External MCP (Gemini Web)",
   "09186f7aa6b61864": "Could not load the relay settings",
   "675018f3d2abdbc2": "Impossible de modifier le point de terminaison MCP externe",
   "0f48546ecf278781": "Ouvert",
@@ -35888,6 +35916,7 @@
   "9664d6196205ab00": "exposer backend distant appairage machine locale interfaces hôte redémarrer",
   "e40a92cba662a890": "serve magicdns point de terminaison distant sécurisé réseau",
   "da569a02e37e8e7a": "windows sous-système linux distribution second serveur projets arrêter backend windows redémarrer wsl uniquement",
+  "13358be809b1ba8a": "Use in another app (MCP)",
   "c193d5fd09a8ff91": "gemini web antigravity external mcp endpoint remote connector claude chatgpt token connect",
   "6ae9ae0b01122839": "K3 Connect",
   "e62b7889ba91ef83": "k3 connect k3-relay kinocode cloud auto-hébergé distant association qr webhook mcp externe sans surveillance",

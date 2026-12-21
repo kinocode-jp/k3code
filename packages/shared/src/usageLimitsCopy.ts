@@ -120,6 +120,12 @@ export function formatUsageWindowLabel(input: UsageWindowLabelInput, resolve: M 
       ? undefined
       : (input.windowDurationMins ?? input.members?.[0]?.window.windowDurationMins);
   const isFiveHourSession = durationMins === 300 || id === "five_hour" || id === "go_rolling";
+  const family = /^(gemini|3p)-(5h|weekly)$/.exec(id ?? "");
+  if (family && /^(?:(?:claude and gpt|gemini) )?(session|weekly|5-hour)$/i.test(rawLabel)) {
+    const group = family[1] === "gemini" ? "Gemini Models" : "Claude and GPT models";
+    const period = family[2] === "5h" ? "5-hour" : "Weekly";
+    return formatUsageWindowLabel(group + " · " + period, resolve);
+  }
   return rawLabel
     .split(" · ")
     .map((segment) => formatUsageWindowSegment(segment, isFiveHourSession, resolve))

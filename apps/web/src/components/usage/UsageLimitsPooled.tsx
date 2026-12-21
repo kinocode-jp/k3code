@@ -4,6 +4,8 @@ import {
   collectLimitAccounts,
   collectLimitPools,
   displayLimitWindows,
+  limitAccountLocation,
+  limitAccountName,
   type LimitAccount,
   type LimitPool,
   type LimitPoolMember,
@@ -112,17 +114,18 @@ function AccountName({
   readonly account: LimitAccount;
   readonly className?: string;
 }) {
-  if (account.displayName) return <span className={className}>{account.displayName}</span>;
+  const name = limitAccountName(account);
   if (account.email) {
     return (
       <span className={cn("inline-flex min-w-0 items-center", className)}>
         <AccountChip email={account.email} />
+        {name ? <span className="ms-2 truncate">{name}</span> : null}
       </span>
     );
   }
   return (
     <span className={className}>
-      {providerClients.get(account.driver)?.label ?? String(account.driver)}
+      {account.displayName ?? providerClients.get(account.driver)?.label ?? String(account.driver)}
     </span>
   );
 }
@@ -157,10 +160,7 @@ function SegmentPopover({
   const displayed = usageLimitDisplayPercent(remaining, showUsed);
   const timeLeft = paceRemainingPercent(window, now);
   const resetsIn = formatResetsIn(window, now, m, "in");
-  const where =
-    account.environments.length > 0
-      ? account.environments.map((environment) => environment.label).join(", ")
-      : account.sourceLabel;
+  const where = limitAccountLocation(account);
   const choices =
     redeem && account.redeem && account.limits.resetCredits?.availableCount
       ? resetCreditChoices(account.limits.resetCredits, account.redeem.input, now, true, m)
@@ -557,15 +557,11 @@ function AccountLimitCard({
   const m = useMessages();
   const accountColor = normalizeProviderAccentColor(account.accentColor) ?? color;
   const credits = account.limits.resetCredits?.availableCount ?? 0;
-  const where =
-    account.environments.length > 0
-      ? account.environments.map((environment) => environment.label).join(", ")
-      : account.sourceLabel;
   return (
     <div className="flex flex-col gap-3 rounded-lg border border-border/60 p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-          <AccountAvatar account={account} />
+          {account.redeem ? <AccountAvatar account={account} /> : null}
           <AccountName
             account={account}
             className="min-w-0 truncate text-sm font-medium text-foreground"
@@ -573,11 +569,7 @@ function AccountLimitCard({
           {account.plan ? (
             <span className="text-xs text-muted-foreground">{account.plan}</span>
           ) : null}
-          {where ? (
-            <span className="text-xs text-muted-foreground">
-              {account.plan ? `· ${where}` : where}
-            </span>
-          ) : null}
+          <span className="text-xs text-muted-foreground">{limitAccountLocation(account)}</span>
         </div>
         {credits > 0 ? (
           <span
@@ -755,6 +747,14 @@ function PoolSection({
           />
           {label}
         </h2>
+        {isSingleAccount && (pool.accounts[0]?.email || pool.accounts[0]?.displayName) ? (
+          <AccountName account={pool.accounts[0]} className="truncate text-sm" />
+        ) : null}
+        {isSingleAccount && pool.accounts[0] ? (
+          <span className="text-xs text-muted-foreground">
+            {limitAccountLocation(pool.accounts[0])}
+          </span>
+        ) : null}
         {!isSingleAccount ? (
           <span className="text-xs text-muted-foreground">
             {gt`${plural(

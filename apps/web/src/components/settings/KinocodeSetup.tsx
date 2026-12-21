@@ -1,3 +1,4 @@
+import { guideSettingsIndex } from "./settingsSearch";
 import { useAtomValue } from "@effect/atom-react";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import {
@@ -18,7 +19,7 @@ import {
   k3GuideBotSoul,
 } from "@t3tools/shared/k3GuideBot";
 import { Link } from "@tanstack/react-router";
-import { T, useGT, useLocale } from "gt-react";
+import { T, useGT, useLocale, useMessages } from "gt-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { useComposerDraftStore } from "~/composerDraftStore";
 import { completeOnboarding } from "~/onboarding/firstRun";
@@ -241,6 +242,7 @@ function SetupRun({
 }) {
   const gt = useGT();
   const locale = useLocale();
+  const resolve = useMessages();
   const providers = useAtomValue(serverEnvironment.providersValueAtom(environmentId));
   const provider = providers?.find((p) => p.instanceId === instanceId);
   const readyKinocodeModel =
@@ -274,7 +276,12 @@ function SetupRun({
     started.current = true;
     setSaving(true);
     const purpose = gt`Ask me about K3 Code settings, importing from T3 Code, choosing a provider, or connecting your phone.`;
-    const guideSoul = k3GuideBotSoul({ name: guideName, purpose, locale });
+    const guideSoul = k3GuideBotSoul({
+      name: guideName,
+      purpose,
+      locale,
+      settingsIndex: guideSettingsIndex(resolve),
+    });
     try {
       const existingBot = guide ?? previousGuide;
       const bot =

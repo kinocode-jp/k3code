@@ -1,3 +1,4 @@
+import { failureLabel } from "@t3tools/client-runtime/contract-labels";
 import { ProviderIcon } from "../../components/ProviderIcon";
 import { Button } from "../../components/ui/Button";
 import { ProposedPlanCard } from "./ProposedPlanCard";
@@ -1113,6 +1114,8 @@ const ThreadWorkLogRow = function ThreadWorkLogRow(
   );
   const failureItem = row.projectedItem.item;
   if (failureItem.type === "error" && failureItem.status === "failed") {
+    const failure = failureLabel(failureItem.failure, messages);
+    const failureMessage = failure.message;
     const warning = failureItem.failure.class === "usage_limit";
     const timestamp = new Date(row.createdAt);
     const resetAt = failureItem.failure.resetAt;
@@ -1129,13 +1132,11 @@ const ThreadWorkLogRow = function ThreadWorkLogRow(
       ? resetTime
         ? gt`Usage limit reached. Retry after ${{ resetTime }}.`
         : gt`Usage limit reached.`
-      : row.summary;
+      : (failure.title ?? row.summary);
     const errorRow = (
       <WorkLogPressable
         accessibilityLabel={
-          warning
-            ? label
-            : gt`${{ summary: row.summary }}: ${{ message: failureItem.failure.message }}`
+          warning ? label : gt`${{ summary: label }}: ${{ message: failureMessage }}`
         }
         accessibilityHint={gt`Long press to copy.`}
         onLongPress={() => props.onCopyRow({ row, fetchedItem: null, isRead: false })}
@@ -1177,7 +1178,7 @@ const ThreadWorkLogRow = function ThreadWorkLogRow(
           </View>
           {!warning ? (
             <Text selectable className="ml-7 text-sm text-foreground">
-              {failureItem.failure.message}
+              {failureMessage}
             </Text>
           ) : null}
           {failureItem.failure.code === ORCHESTRATION_V2_WORKSPACE_PREPARATION_FAILURE_CODE &&

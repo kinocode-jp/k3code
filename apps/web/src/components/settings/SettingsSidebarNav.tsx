@@ -1,3 +1,4 @@
+import { visibleSettingsCategories, settingsShortcuts } from "@t3tools/shared/settingsDirectory";
 import { moveShortcut, toggleShortcut } from "@t3tools/shared/quickMenu";
 import * as Schema from "effect/Schema";
 import { useLocalStorage } from "../../hooks/useLocalStorage";
@@ -52,7 +53,7 @@ import {
   XIcon,
   CircleAlertIcon,
 } from "lucide-react";
-import { settingsCategories, settingLocation } from "./settingsCatalog";
+import { settingLocation } from "./settingsCatalog";
 import { useSettingsPage } from "./useSettingsPage";
 import { resolveEventKeys } from "@t3tools/shared/keybindings";
 import { useLocation, useNavigate } from "@tanstack/react-router";
@@ -141,16 +142,7 @@ const SETTINGS_SECTION_ICONS: Readonly<
   "/settings/archived": ArchiveIcon,
 };
 
-const defaultShortcuts = [
-  "providers",
-  "k3-connect",
-  "bots",
-  "colab-gpu",
-  "cloud-storage",
-  "external-mcp",
-  "scheduled-tasks",
-  "theme",
-];
+const defaultShortcuts: string[] = settingsShortcuts.map((entry) => entry.id);
 const seenSchema = Schema.Array(Schema.String);
 const categoryIcons = {
   display: PanelsTopLeftIcon,
@@ -197,15 +189,15 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
   const [ids, setIds] = useLocalStorage("k3code.settings.quickMenu", defaultShortcuts, seenSchema);
   const [editing, setEditing] = useState(false);
   const rail = isNarrow && !compactSearchOpen;
-  const shortcuts: Record<string, { Icon: typeof BotIcon; title?: string }> = {
+  const shortcuts: Record<string, { Icon: typeof BotIcon }> = {
     providers: { Icon: CpuIcon },
-    "k3-connect": { Icon: SmartphoneIcon, title: gt`Mobile` },
+    "k3-connect": { Icon: SmartphoneIcon },
     bots: { Icon: BotIcon },
-    "colab-gpu": { Icon: GaugeIcon, title: gt`Gemini management` },
+    "colab-gpu": { Icon: GaugeIcon },
     "cloud-storage": { Icon: CloudIcon },
-    "external-mcp": { Icon: PlugIcon, title: gt`MCP & integrations` },
-    "scheduled-tasks": { Icon: CalendarClockIcon, title: gt`Automation` },
-    theme: { Icon: PaletteIcon, title: gt`Appearance & language` },
+    "external-mcp": { Icon: PlugIcon },
+    "scheduled-tasks": { Icon: CalendarClockIcon },
+    theme: { Icon: PaletteIcon },
   };
   const featured = Array.from(new Set(ids)).flatMap((id) => {
     const item = searchableItems.find((candidate) => candidate.id === id);
@@ -214,7 +206,7 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
           {
             item,
             Icon: shortcuts[id]?.Icon ?? SETTINGS_SECTION_ICONS[item.to],
-            title: shortcuts[id]?.title ?? m(item.title),
+            title: m(settingsShortcuts.find((entry) => entry.id === id)?.title ?? item.title),
           },
         ]
       : [];
@@ -243,11 +235,7 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
       );
   }, [activeFeature, seen, setSeen]);
   const categories = [
-    ...settingsCategories.filter(
-      (c) =>
-        (c.id !== "google" || !ids.includes("colab-gpu")) &&
-        (c.id !== "cloudStorage" || !ids.includes("cloud-storage")),
-    ),
+    ...visibleSettingsCategories(ids, "web"),
     { id: "changed" as const, title: gt`Changed settings` },
   ];
   const results = searchSettings(query, searchableItems, m);

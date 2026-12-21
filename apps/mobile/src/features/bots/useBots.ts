@@ -5,8 +5,8 @@ import {
   type Bot,
   type BotId,
   type EnvironmentId,
-  type ProjectId,
-  botIdOfTags,
+  botOfThread,
+  uniqueBotProjects,
 } from "@t3tools/contracts";
 import { useMemo } from "react";
 
@@ -51,7 +51,7 @@ export function useBotSidebarScope(environmentId: EnvironmentId | null): {
   const { bots } = useEnvironmentBots(environmentId);
   const botProjectKeys = useMemo(() => {
     if (environmentId === null || bots.length === 0) return EMPTY_BOT_PROJECT_KEYS;
-    return new Set(bots.map((bot) => `${environmentId}:${bot.projectId}`));
+    return new Set(uniqueBotProjects(bots).map((id) => `${environmentId}:${id}`));
   }, [environmentId, bots]);
   const botEnvironmentIds = useMemo(
     () => (environmentId === null ? EMPTY_BOT_ENVIRONMENT_IDS : new Set([environmentId])),
@@ -65,30 +65,16 @@ export function useBotProjectKeys(environmentId: EnvironmentId | null): Readonly
   return useBotSidebarScope(environmentId).botProjectKeys;
 }
 
-/** The bot a thread is a conversation with, by home project or `bot:<id>` tag. */
-export function botOfThread(
-  bots: ReadonlyArray<Bot>,
-  thread: {
-    readonly projectId: ProjectId;
-    readonly source?: { readonly tags?: ReadonlyArray<string> | undefined } | undefined;
-  },
-): Bot | null {
-  const byProject = bots.find((bot) => bot.projectId === thread.projectId);
-  if (byProject !== undefined) return byProject;
-  const taggedId = botIdOfTags(thread.source?.tags);
-  return taggedId === null ? null : (bots.find((bot) => bot.id === taggedId) ?? null);
-}
-
+export { botOfThread };
 export function useBot(environmentId: EnvironmentId | null, botId: BotId | null): Bot | null {
   const { bots } = useEnvironmentBots(environmentId);
   return bots.find((bot) => bot.id === botId) ?? null;
 }
 
-/** The bot whose home project a thread is in, or null for an ordinary thread. */
-export function useBotOfProject(
+export function useBotOfThread(
   environmentId: EnvironmentId | null,
-  projectId: ProjectId | null,
-): Bot | null {
+  thread: Parameters<typeof botOfThread>[1] | null,
+) {
   const { bots } = useEnvironmentBots(environmentId);
-  return bots.find((bot) => bot.projectId === projectId) ?? null;
+  return thread ? botOfThread(bots, thread) : null;
 }

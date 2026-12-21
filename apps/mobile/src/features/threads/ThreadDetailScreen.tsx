@@ -229,7 +229,7 @@ import { FreshSessionNotice } from "./FreshSessionNotice";
 import { ComposerFeedback } from "./ComposerFeedback";
 import { ComposerBotPanel } from "./ComposerBotPanel";
 import { ComposerUsageLimits } from "./ComposerUsageLimits";
-import { useBotOfProject } from "../bots/useBots";
+import { useBotOfThread } from "../bots/useBots";
 import { PendingUserInputCard } from "./PendingUserInputCard";
 import { ProviderSubagentBar } from "./ProviderSubagentBar";
 import { ThreadCreationFailedCard } from "./ThreadCreationFailedCard";
@@ -1282,7 +1282,7 @@ function ThreadDetailBody(
     );
   };
   const dismissUsageLimits = () => setUsageLimitsPanel(null);
-  const activeBot = useBotOfProject(props.environmentId, props.selectedThread.projectId);
+  const activeBot = useBotOfThread(props.environmentId, props.selectedThread);
   const [botPanelThreadKey, setBotPanelThreadKey] = useState<string | null>(null);
   const toggleBotPanel = () => {
     if (botPanelThreadKey === selectedThreadKey) {

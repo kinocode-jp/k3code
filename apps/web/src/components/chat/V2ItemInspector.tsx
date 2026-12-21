@@ -1,3 +1,4 @@
+import { errorText } from "@t3tools/client-runtime/contract-labels";
 import { T, Var, useGT, useMessages } from "gt-react";
 import type { ToolCallDiffTarget } from "../../diffPanelStore";
 import type {
@@ -566,7 +567,9 @@ export const V2ItemInspector = memo(function V2ItemInspector(props: V2ItemInspec
         />
       ) : null}
       {item.type === "system_notice" ? <StructuredValue value={systemNoticeText(item, m)} /> : null}
-      {item.type === "error" ? <StructuredValue value={item.failure.message} /> : null}
+      {item.type === "error" ? (
+        <StructuredValue value={errorText(item.failure.message, m)} />
+      ) : null}
       {item.type === "todo_list" ? (
         <StructuredValue
           value={item.steps

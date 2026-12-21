@@ -1,3 +1,4 @@
+import { settingsShortcuts } from "@t3tools/shared/settingsDirectory";
 import { mSource } from "gt-react";
 import { HOSTED_APP_CHANNEL } from "~/branding";
 import { isElectron } from "~/env";
@@ -10,7 +11,7 @@ import {
   type SourceControlDefinition,
 } from "@t3tools/client-runtime/source-control-clients";
 import { DEFAULT_KEYBINDINGS } from "@t3tools/shared/keybindings";
-import { settingLocation } from "./settingsCatalog";
+import { settingsCategories, settingLocation } from "./settingsCatalog";
 import { msg, useMessages, type Msg } from "gt-react";
 import type { MessageResolver } from "../../i18n/messages";
 import { commandLabel } from "./KeybindingsSettings.logic";
@@ -1729,10 +1730,13 @@ const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "external-mcp",
-    title: msg("External MCP (Gemini Web)"),
+    title: msg("MCP & integrations"),
     to: "/settings/access",
     targetId: "external-mcp",
     searchTerms: [
+      msg("External Code MCP"),
+      msg("One-time approval code"),
+      msg("Use in another app (MCP)"),
       msg(
         "gemini web antigravity external mcp endpoint remote connector claude chatgpt token connect",
       ),
@@ -1885,6 +1889,17 @@ export type SettingsSearchItemId = (typeof SETTINGS_SEARCH_ITEMS)[number]["id"];
 const SEARCH_ITEMS_BY_ID = new Map<string, SettingsSearchItem>(
   SETTINGS_SEARCH_ITEMS.map((item) => [item.id, item]),
 );
+export function guideSettingsIndex(resolve: MessageResolver) {
+  return [
+    "Web / Desktop",
+    ...settingsCategories.flatMap((category) =>
+      category.topics.map((topic) => {
+        const labels = topic.items.map((id) => resolve(settingsItem(id).title));
+        return [resolve(category.title), resolve(topic.title), labels.join(" / ")].join(" → ");
+      }),
+    ),
+  ];
+}
 export function settingsItem(id: SettingsSearchItemId): SettingsSearchItem {
   return SEARCH_ITEMS_BY_ID.get(id)!;
 }
@@ -2081,6 +2096,9 @@ export function settingsForThisPlatform(
   );
 }
 
+const shortcutTitles = new Map<string, string>(
+  settingsShortcuts.map(({ id, title }) => [id, title]),
+);
 function titleMatchRank(title: string, query: string, queryTokens: ReadonlyArray<string>): number {
   if (title === query) return 5;
   if (title.startsWith(query)) return 4;
@@ -2105,7 +2123,11 @@ export function searchSettings(
       const navLabel = SETTINGS_NAV_LABELS[item.to];
       const displayedNavLabel = translate(navLabel);
       const group = settingLocation(item);
+      const shortcut = shortcutTitles.get(item.id);
       const fields = [
+        ...(shortcut
+          ? [normalizeSearchText(shortcut), normalizeSearchText(translate(shortcut))]
+          : []),
         title,
         normalizeSearchText(SETTINGS_SECTION_LABELS[item.to]),
         displayedTitle,

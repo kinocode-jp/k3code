@@ -369,6 +369,23 @@ describe("pools", () => {
     expect(collectLimitPools(accounts, now)[0]?.windows[0]?.members).toHaveLength(1);
     expect(accounts[0]?.limits.windows[0]?.usedPercent).toBe(4);
 
+    const named = { ...go, auth: { status: "authenticated" as const, email: "same@example.com" } };
+    input.set(EnvironmentId.make("env-b"), {
+      entry: { target: { label: "Desktop" } },
+      serverConfig: { providers: [named] },
+    });
+    expect(collectLimitAccounts(input).map((account) => account.email)).toEqual([
+      "same@example.com",
+    ]);
+    input.set(EnvironmentId.make("env-a"), {
+      ...laptop,
+      serverConfig: {
+        providers: [{ ...named, auth: { ...named.auth, email: "other@example.com" } }],
+      },
+    });
+    expect(collectLimitAccounts(input)).toHaveLength(2);
+    input.set(EnvironmentId.make("env-a"), { ...laptop, serverConfig: { providers: [go] } });
+
     const differentKey = {
       ...go,
       usageLimits: { ...go.usageLimits!, credentialFingerprint: "other-go-key" },
@@ -1128,6 +1145,20 @@ describe("pooled account columns", () => {
       ],
       now,
     );
+    const current = pool!.accounts[0]!;
+    const checkedAt = current.limits.checkedAt;
+    const stale = {
+      ...current,
+      key: "old",
+      limits: {
+        checkedAt,
+        windows: [
+          { ...window, usedPercent: 0, resetsAt: undefined },
+          { ...window, kind: "weekly" as const, usedPercent: 100, resetsAt: checkedAt },
+        ],
+      },
+    };
+    expect(collectLimitPools([current, stale], now)[0]?.accounts).toEqual([current]);
     expect(pool?.windows.map((row) => row.id)).toEqual([
       `${firstId}-5h`,
       `${firstId}-weekly`,
@@ -1444,6 +1475,12 @@ describe("formatUsageWindowLabel", () => {
     );
     expect(formatUsageWindowLabel("Console · Shared · All spend · Most used model", ja)).toBe(
       "Console · 共有 · 全利用額 · 最多利用モデル",
+    );
+    expect(formatUsageWindowLabel({ id: "3p-weekly", label: "Claude and GPT weekly" }, ja)).toBe(
+      formatUsageWindowLabel("Claude and GPT models · Weekly", ja),
+    );
+    expect(formatUsageWindowLabel({ id: "gemini-5h", label: "Session" }, ja)).toBe(
+      formatUsageWindowLabel("Gemini Models · 5-hour", ja),
     );
     expect(formatUsageWindowLabel("Custom Quota", ja)).toBe("Custom Quota");
     expect(formatUsageWindowLabel("24-hour")).toBe("24-hour");

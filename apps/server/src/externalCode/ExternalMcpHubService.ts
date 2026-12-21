@@ -267,7 +267,8 @@ const make = Effect.gen(function* () {
     if (!settings.externalCodeMcp.mcpHubEnabled) {
       return yield* new OrchestratorMcpFailure({
         code: "capability_denied",
-        message: "External local stdio MCP Hub is disabled in K3 Code Settings → Tools.",
+        message:
+          "External local stdio MCP Hub is disabled in K3 Code Settings → Tools & automation → MCP → External Code MCP.",
       });
     }
     const allowed = collectAllowedStdioServers(settings);

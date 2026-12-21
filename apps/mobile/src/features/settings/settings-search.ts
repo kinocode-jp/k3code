@@ -1,3 +1,4 @@
+import { settingsShortcuts } from "@t3tools/shared/settingsDirectory";
 import { topics, type SettingsTopic } from "./settings-topics";
 import { foldSearchQuery, rankSearchItems, scoreSearchTerms } from "@t3tools/shared/paletteSearch";
 import { msg, mSource, type Msg } from "gt-react-native";
@@ -324,6 +325,9 @@ const SETTINGS_SEARCH_TERMS = {
     msg({ context: "settings search keyword" })`start from remote`,
   ],
   SettingsExternalMcp: [
+    msg("External Code MCP"),
+    msg("One-time approval code"),
+    msg("Use in another app (MCP)"),
     "mcp",
     "gemini",
     "claude",
@@ -380,6 +384,8 @@ const SETTINGS_SEARCH_TERMS = {
   Record<SettingsPageTarget | SettingsTopic | "account", readonly (string | Msg)[]>
 >;
 const termsById = new Map<string, readonly (string | Msg)[]>(Object.entries(SETTINGS_SEARCH_TERMS));
+for (const { mobile, title } of settingsShortcuts)
+  termsById.set(mobile, [title, ...(termsById.get(mobile) ?? [])]);
 
 for (const [id, { page, title }] of Object.entries(topics)) {
   const terms = [title, ...(termsById.get(id) ?? [])];

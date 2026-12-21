@@ -347,7 +347,7 @@ const RunCommandTool = Tool.make("ext_run_command", {
 
 const McpListServersTool = Tool.make("ext_mcp_list_servers", {
   description:
-    "List local stdio MCP servers explicitly allowed for external clients in K3 Code Settings → Tools (catalog mode).",
+    "List local stdio MCP servers explicitly allowed for external clients in K3 Code Settings → Tools & automation → MCP → External Code MCP (catalog mode).",
   success: Schema.Struct({
     effectiveProfile: ExternalCodeMcpProfile,
     pauseWrites: Schema.Boolean,

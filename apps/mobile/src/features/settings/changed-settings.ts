@@ -74,7 +74,8 @@ const serverKeys = {
   hostSpeech: ["speechAcceleration", "speechModelUnloadTimeout", "speechProjectCustomWords"],
   defaults: ["defaultThreadEnvMode", "defaultRuntimeMode"],
   streaming: ["responseStreamingMode"],
-  access: ["enableAgentBrowserAccess", "enableComputerUse", "externalCodeMcp"],
+  access: ["enableAgentBrowserAccess", "enableComputerUse"],
+  SettingsExternalMcp: ["externalCodeMcp"],
   limits: ["autoResumeLimitedThreads", "snoozeLimitedThreads", "spendLimits"],
   settlement: [
     "sidebarAutoSettleOnMerge",
@@ -143,6 +144,7 @@ export function changedMobileSettings(
     "SettingsBots",
     (p.sidebarBotsLayout ?? "tab") !== "tab" || (p.botsListStyle ?? "flat") !== "flat",
   );
+  mark("SettingsLanguage", (p.language ?? DEFAULT_LANGUAGE) !== DEFAULT_LANGUAGE);
   mark(
     "SettingsOrganization",
     (p.language ?? DEFAULT_LANGUAGE) !== DEFAULT_LANGUAGE ||

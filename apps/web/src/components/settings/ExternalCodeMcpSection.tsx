@@ -1,5 +1,10 @@
 import {
   type EnvironmentId,
+  AuthAccessWriteScope,
+  AuthOrchestrationOperateScope,
+  AuthProvidersManageScope,
+  AuthSettingsWriteScope,
+  isManagedSettingPath,
   type ExternalCodeMcpProfile,
   type McpServerName,
   type ProjectId,
@@ -14,7 +19,12 @@ import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../
 import { Switch } from "../ui/switch";
 import { useSearchableSetting } from "./settingsSearch";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
-import { useScopedSettings, useUpdateScopedSettings } from "./useScopedSettings";
+import { useAtomValue } from "@effect/atom-react";
+import { useManagedPolicy } from "../../state/managedPolicy";
+import { serverEnvironment } from "../../state/server";
+import { useEnvironmentScope } from "../../state/session";
+import { useAtomCommand } from "../../state/use-atom-command";
+import { useSettingsScope } from "./SettingsScopeContext";
 
 const PROFILE_OPTIONS: ReadonlyArray<ExternalCodeMcpProfile> = [
   "off",
@@ -25,22 +35,33 @@ const PROFILE_OPTIONS: ReadonlyArray<ExternalCodeMcpProfile> = [
 
 export function ExternalCodeMcpSection({
   environmentId,
-  canEdit,
-  lockedReason,
-  disabledReason,
 }: {
   readonly environmentId: EnvironmentId;
-  readonly canEdit: boolean;
-  readonly lockedReason?: string | undefined;
-  readonly disabledReason: string | undefined;
 }) {
   const gt = useGT();
   const searchableSetting = useSearchableSetting();
-  const effectiveCanEdit = canEdit && lockedReason === undefined;
-  const effectiveDisabledReason = lockedReason ?? disabledReason;
-  const settings = useScopedSettings();
-  const updateSettings = useUpdateScopedSettings();
+  const { scope } = useSettingsScope();
+  const policy = useManagedPolicy(environmentId);
+  const canManage = useEnvironmentScope(environmentId, AuthProvidersManageScope);
+  const canWrite = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
+  const access = useEnvironmentScope(environmentId, AuthAccessWriteScope);
+  const operate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
+  const settings = useAtomValue(serverEnvironment.settingsValueAtom(environmentId));
+  const updateSettings = useAtomCommand(serverEnvironment.updateSettings);
   const allProjects = useProjects();
+  if (settings === null) return null;
+  const lockedReason =
+    policy && isManagedSettingPath(policy, "externalCodeMcp")
+      ? gt`Managed by ${{ organization: policy.organization }}.`
+      : undefined;
+  const effectiveDisabledReason =
+    lockedReason ??
+    (scope.kind === "project" || scope.kind === "checkout"
+      ? gt`These servers apply to the whole environment. Select All projects to change them.`
+      : !canManage || !canWrite || !access || !operate
+        ? gt`This connection lacks permission to change settings on the selected environment.`
+        : undefined);
+  const effectiveCanEdit = effectiveDisabledReason === undefined;
   const projects = allProjects.filter((project) => project.environmentId === environmentId);
 
   const config = settings.externalCodeMcp;
@@ -80,12 +101,11 @@ export function ExternalCodeMcpSection({
       readonly allowedMcpServers: ReadonlyArray<McpServerName>;
     }>,
   ) => {
-    updateSettings({
-      externalCodeMcp: {
-        ...config,
-        ...patch,
-      },
-    });
+    if (effectiveCanEdit)
+      void updateSettings({
+        environmentId,
+        input: { patch: { externalCodeMcp: { ...config, ...patch } } },
+      });
   };
 
   const toggleProject = (projectId: ProjectId) => {

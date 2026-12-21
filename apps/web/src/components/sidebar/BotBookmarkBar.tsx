@@ -1,14 +1,18 @@
+import { DndContext, PointerSensor, closestCenter, useSensor, useSensors } from "@dnd-kit/core";
+import { restrictToHorizontalAxis } from "@dnd-kit/modifiers";
+import {
+  SortableContext,
+  arrayMove,
+  horizontalListSortingStrategy,
+  useSortable,
+} from "@dnd-kit/sortable";
 import { isSetupGuide } from "@t3tools/shared/k3GuideBot";
 import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { threadRuntimeIsActive } from "@t3tools/client-runtime/state/models";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { settlePromise } from "@t3tools/client-runtime/state/runtime";
-import {
-  sidebarBots,
-  threadAttention,
-  toggleBotPin,
-} from "@t3tools/client-runtime/state/thread-list";
+import { threadAttention, toggleBotPin } from "@t3tools/client-runtime/state/thread-list";
 import { sortActiveThreadsByOrderKey } from "@t3tools/client-runtime/state/thread-sort";
 import { hasUnseenCompletion } from "@t3tools/client-runtime/state/thread-status";
 import type { Bot, ContextMenuSource, EnvironmentId, ThreadId } from "@t3tools/contracts";
@@ -20,6 +24,7 @@ import {
   CheckIcon,
   ChevronDownIcon,
   LayoutGridIcon,
+  GripVerticalIcon,
   PlusIcon,
   SettingsIcon,
 } from "lucide-react";
@@ -108,7 +113,29 @@ export function BotBookmarkBar({
     container.scrollLeft += event.deltaY;
   };
 
-  const hasAnyBots = botsByEnvironment.size > 0;
+  const [order, setOrder] = useLocalStorage("k3code:bot-bar:order", [], botPinSchema);
+  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }));
+  const ranks = new Map(order.map((key, i) => [key, i]));
+  const pinRanks = new Map(pins.map((key, i) => [key, i]));
+  const entries = Array.from(botsByEnvironment, ([environmentId, bots]) =>
+    bots.map((bot) => ({ environmentId, bot, key: environmentId + ":" + bot.id })),
+  )
+    .flat()
+    .sort(
+      (a, b) =>
+        (ranks.get(a.key) ?? Infinity) - (ranks.get(b.key) ?? Infinity) ||
+        (pinRanks.get(a.key) ?? Infinity) - (pinRanks.get(b.key) ?? Infinity) ||
+        a.bot.createdAt.localeCompare(b.bot.createdAt) ||
+        a.key.localeCompare(b.key),
+    );
+  const ids = entries.map((entry) => entry.key);
+  const saveOrder = (next: string[]) => {
+    const visible = new Set(next);
+    let i = 0;
+    const merged = order.map((key) => (visible.has(key) ? next[i++]! : key));
+    setOrder([...merged, ...next.slice(i)]);
+  };
+  const hasAnyBots = ids.length > 0;
 
   return (
     <div
@@ -131,20 +158,38 @@ export function BotBookmarkBar({
         className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto overflow-y-hidden py-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
       >
         {hasAnyBots ? (
-          Array.from(botsByEnvironment, ([envId, bots]) => (
-            <BotBookmarkEnvironmentItems
-              key={envId}
-              environmentId={envId}
-              remote={envId !== primaryEnvironmentId}
-              bots={bots}
-              threadsByBotId={groups.get(envId) ?? new Map()}
-              needsAttention={needsAttention}
-              pins={pins}
-              setPins={setPins}
-              position={position}
-              now={now}
-            />
-          ))
+          <DndContext
+            sensors={sensors}
+            collisionDetection={closestCenter}
+            modifiers={[restrictToHorizontalAxis]}
+            onDragEnd={({ active, over }) => {
+              if (!over || active.id === over.id) return;
+              const from = ids.findIndex((id) => id === active.id);
+              const to = ids.findIndex((id) => id === over.id);
+              if (from >= 0 && to >= 0) saveOrder(arrayMove(ids, from, to));
+            }}
+          >
+            <SortableContext items={ids} strategy={horizontalListSortingStrategy}>
+              {entries.map(({ environmentId: envId, bot, key }) => (
+                <BotBookmarkItem
+                  key={key}
+                  environmentId={envId}
+                  remote={envId !== primaryEnvironmentId}
+                  bot={bot}
+                  onPin={(pinned) => {
+                    const others = ids.filter((id) => id !== key);
+                    saveOrder(pinned ? [...others, key] : [key, ...others]);
+                  }}
+                  threadsByBotId={groups.get(envId) ?? new Map()}
+                  needsAttention={needsAttention}
+                  pins={pins}
+                  setPins={setPins}
+                  position={position}
+                  now={now}
+                />
+              ))}
+            </SortableContext>
+          </DndContext>
         ) : (
           <button
             type="button"
@@ -210,10 +255,11 @@ export function BotBookmarkBar({
   );
 }
 
-function BotBookmarkEnvironmentItems({
+function BotBookmarkItem({
   environmentId,
   remote,
-  bots,
+  bot,
+  onPin,
   threadsByBotId,
   needsAttention,
   pins,
@@ -223,7 +269,8 @@ function BotBookmarkEnvironmentItems({
 }: {
   readonly environmentId: EnvironmentId;
   readonly remote: boolean;
-  readonly bots: ReadonlyArray<Bot>;
+  readonly bot: Bot;
+  readonly onPin: (pinned: boolean) => void;
   readonly threadsByBotId: ReadonlyMap<string, EnvironmentThreadShell[]>;
   readonly needsAttention: ReadonlySet<EnvironmentThreadShell>;
   readonly pins: ReadonlyArray<string>;
@@ -246,8 +293,6 @@ function BotBookmarkEnvironmentItems({
     !isActivePaneEmpty && routeTarget?.kind === "server"
       ? scopedThreadKey(routeTarget.threadRef)
       : null;
-
-  const visibleBots = sidebarBots(bots, threadsByBotId, pins, environmentId, true);
 
   const openThread = (threadId: ThreadId) => {
     const threadRef = scopeThreadRef(environmentId, threadId);
@@ -365,6 +410,7 @@ function BotBookmarkEnvironmentItems({
           break;
         case "pin":
           setPins((keys) => toggleBotPin(keys, pinKey));
+          onPin(pinned);
           break;
         case "icon":
           openBotIconDialog(environmentId, bot.id);
@@ -394,78 +440,65 @@ function BotBookmarkEnvironmentItems({
     })();
   };
 
-  return (
-    <>
-      {remote ? (
-        <span className="shrink-0 border-l border-sidebar-border/60 pl-2 pr-1 text-2xs text-sidebar-muted-foreground">
-          {environment?.label ?? environmentId}
-        </span>
-      ) : null}
-      {visibleBots.map((bot) => {
-        const threads = sortActiveThreadsByOrderKey(threadsByBotId.get(bot.id) ?? []);
-        const activeThreads = threads.filter((t) => t.settledOverride !== "settled");
-        const settledThreads = threads.filter((t) => t.settledOverride === "settled");
-        const attentionCount = threads.filter((t) => needsAttention.has(t)).length;
-        const unreadCount = threads.filter(
-          (t) =>
-            !needsAttention.has(t) && !threadRuntimeIsActive(t.runtime) && hasUnseenCompletion(t),
-        ).length;
-        const working = threads.some(
-          (t) =>
-            threadRuntimeIsActive(t.runtime) && !t.hasPendingUserInput && !t.hasPendingApprovals,
-        );
-        const directThreadId = threads.length === 1 ? threads[0]!.id : bot.homeThreadId;
-        const isBotActive =
-          activeRouteThreadKey ===
-            scopedThreadKey(scopeThreadRef(environmentId, bot.homeThreadId)) ||
-          threads.some(
-            (t) => scopedThreadKey(scopeThreadRef(environmentId, t.id)) === activeRouteThreadKey,
-          );
+  const threads = sortActiveThreadsByOrderKey(threadsByBotId.get(bot.id) ?? []);
+  const activeThreads = threads.filter((t) => t.settledOverride !== "settled");
+  const settledThreads = threads.filter((t) => t.settledOverride === "settled");
+  const attentionCount = threads.filter((t) => needsAttention.has(t)).length;
+  const unreadCount = threads.filter(
+    (t) => !needsAttention.has(t) && !threadRuntimeIsActive(t.runtime) && hasUnseenCompletion(t),
+  ).length;
+  const working = threads.some(
+    (t) => threadRuntimeIsActive(t.runtime) && !t.hasPendingUserInput && !t.hasPendingApprovals,
+  );
+  const directThreadId = threads.length === 1 ? threads[0]!.id : bot.homeThreadId;
+  const isBotActive =
+    activeRouteThreadKey === scopedThreadKey(scopeThreadRef(environmentId, bot.homeThreadId)) ||
+    threads.some(
+      (t) => scopedThreadKey(scopeThreadRef(environmentId, t.id)) === activeRouteThreadKey,
+    );
 
-        return (
-          <BotBookmarkChip
-            key={bot.id}
-            bot={bot}
-            environmentId={environmentId}
-            position={position}
-            now={now}
-            threads={threads}
-            activeThreads={activeThreads}
-            settledThreads={settledThreads}
-            attentionCount={attentionCount}
-            unreadCount={unreadCount}
-            working={working}
-            isBotActive={isBotActive}
-            activeRouteThreadKey={activeRouteThreadKey}
-            canOperate={actions.canOperate}
-            onOpenThread={openThread}
-            onStartConversation={() => {
-              if (isMobile) setOpenMobile(false);
-              void actions.startConversation(bot);
-            }}
-            onOpenSettings={() => {
-              if (isMobile) setOpenMobile(false);
-              requestBotPage(bot.id, "settings");
-              actions.openThread(bot.homeThreadId);
-            }}
-            onContextMenu={(event) => {
-              event.preventDefault();
-              event.stopPropagation();
-              openBotContextMenu(
-                bot,
-                directThreadId,
-                { x: event.clientX, y: event.clientY },
-                contextMenuSourceOf(event),
-              );
-            }}
-          />
+  return (
+    <BotBookmarkChip
+      hostLabel={remote ? (environment?.label ?? environmentId) : null}
+      bot={bot}
+      environmentId={environmentId}
+      position={position}
+      now={now}
+      threads={threads}
+      activeThreads={activeThreads}
+      settledThreads={settledThreads}
+      attentionCount={attentionCount}
+      unreadCount={unreadCount}
+      working={working}
+      isBotActive={isBotActive}
+      activeRouteThreadKey={activeRouteThreadKey}
+      canOperate={actions.canOperate}
+      onOpenThread={openThread}
+      onStartConversation={() => {
+        if (isMobile) setOpenMobile(false);
+        void actions.startConversation(bot);
+      }}
+      onOpenSettings={() => {
+        if (isMobile) setOpenMobile(false);
+        requestBotPage(bot.id, "settings");
+        actions.openThread(bot.homeThreadId);
+      }}
+      onContextMenu={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        openBotContextMenu(
+          bot,
+          directThreadId,
+          { x: event.clientX, y: event.clientY },
+          contextMenuSourceOf(event),
         );
-      })}
-    </>
+      }}
+    />
   );
 }
 
 function BotBookmarkChip(props: {
+  readonly hostLabel: string | null;
   readonly bot: Bot;
   readonly environmentId: EnvironmentId;
   readonly position: "top" | "bottom";
@@ -530,155 +563,181 @@ function BotBookmarkChip(props: {
     }
   }, [attentionCount, unreadCount]);
 
+  const { setNodeRef, setActivatorNodeRef, listeners, transform, transition, isDragging } =
+    useSortable({ id: environmentId + ":" + bot.id });
   return (
-    <Menu
-      onOpenChange={(open) => {
-        if (open && threads.length === 1) onOpenThread(threads[0]!.id);
-      }}
+    <div
+      ref={setNodeRef}
+      className={cn(
+        "group/bot-tab relative flex shrink-0 items-center",
+        isDragging && "z-10 bg-sidebar shadow-sm",
+      )}
+      style={{ transform: transform ? `translate3d(${transform.x}px,0,0)` : undefined, transition }}
     >
-      <MenuTrigger
-        render={
-          <button
-            ref={buttonRef}
-            key={pulse ? `${bot.id}:${pulse.seq}` : bot.id}
-            type="button"
-            aria-current={isBotActive ? "true" : undefined}
-            data-setting-menu=""
-            data-bot-notify-pulse={
-              pulse && (attentionCount > 0 || unreadCount > 0) ? pulse.kind : undefined
-            }
-            onContextMenu={onContextMenu}
-            className={cn(
-              "flex h-7 max-w-48 shrink-0 cursor-pointer items-center gap-1.5 rounded-md border border-transparent px-2 text-xs text-sidebar-foreground transition-colors hover:bg-sidebar-row-hover data-popup-open:bg-sidebar-row-active",
-              isBotActive
-                ? "border-info/70 bg-info/20 font-semibold text-sidebar-foreground hover:bg-info/25 data-popup-open:bg-info/20"
-                : attentionCount > 0
-                  ? "border-warning/50 bg-warning/15 font-medium text-foreground hover:bg-warning/20"
-                  : unreadCount > 0
-                    ? "border-primary/40 bg-primary/10 font-medium text-foreground hover:bg-primary/15"
-                    : undefined,
-            )}
-          >
-            <BotAvatar environmentId={environmentId} bot={bot} className="size-3.5 shrink-0" />
-            <span className="min-w-0 truncate">{bot.name}</span>
-            {attentionCount > 0 ? (
-              <span
-                className="inline-flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full bg-warning px-1 text-2xs font-semibold tabular-nums text-warning-foreground"
-                aria-label={gt`Needs attention`}
-              >
-                {attentionCount}
-              </span>
-            ) : unreadCount > 0 ? (
-              <span
-                className="inline-flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full bg-primary px-1 text-2xs font-semibold tabular-nums text-primary-foreground"
-                aria-label={gt`Unread`}
-              >
-                {unreadCount}
-              </span>
-            ) : working ? (
-              <span className="size-1.5 shrink-0 rounded-full bg-info" aria-label={gt`Working`} />
-            ) : threads.length >= 2 ? (
-              <span className="text-2xs tabular-nums text-sidebar-muted-foreground">
-                {threads.length}
-              </span>
-            ) : null}
-            <ChevronDownIcon
-              className="size-3 shrink-0 text-sidebar-muted-foreground"
-              aria-hidden
-            />
-          </button>
-        }
-      />
-      <MenuPopup
-        side={position === "top" ? "bottom" : "top"}
-        align="start"
-        className="min-w-56 max-w-80"
+      <span
+        ref={setActivatorNodeRef}
+        {...listeners}
+        aria-hidden
+        className="flex h-7 w-3 touch-none cursor-grab items-center text-sidebar-muted-foreground opacity-50 group-hover/bot-tab:opacity-100 active:cursor-grabbing"
       >
-        <MenuGroup>
-          <MenuGroupLabel>{bot.name}</MenuGroupLabel>
-          {threads.length === 0 ? (
-            <MenuItem onClick={() => onOpenThread(bot.homeThreadId)}>
-              <span className="min-w-0 flex-1 truncate">{bot.name}</span>
-              {activeRouteThreadKey ===
-              scopedThreadKey(scopeThreadRef(environmentId, bot.homeThreadId)) ? (
-                <CheckIcon className="size-3.5 shrink-0" aria-hidden />
+        <GripVerticalIcon className="size-3" />
+      </span>
+      <Menu
+        onOpenChange={(open) => {
+          if (open && threads.length === 1) onOpenThread(threads[0]!.id);
+        }}
+      >
+        <MenuTrigger
+          render={
+            <button
+              ref={buttonRef}
+              key={pulse ? `${bot.id}:${pulse.seq}` : bot.id}
+              type="button"
+              aria-current={isBotActive ? "true" : undefined}
+              data-setting-menu=""
+              data-bot-notify-pulse={
+                pulse && (attentionCount > 0 || unreadCount > 0) ? pulse.kind : undefined
+              }
+              onContextMenu={onContextMenu}
+              className={cn(
+                "flex h-7 max-w-48 shrink-0 cursor-pointer items-center gap-1.5 rounded-md border border-transparent px-2 text-xs text-sidebar-foreground transition-colors hover:bg-sidebar-row-hover data-popup-open:bg-sidebar-row-active",
+                isBotActive
+                  ? "border-info/70 bg-info/20 font-semibold text-sidebar-foreground hover:bg-info/25 data-popup-open:bg-info/20"
+                  : attentionCount > 0
+                    ? "border-warning/50 bg-warning/15 font-medium text-foreground hover:bg-warning/20"
+                    : unreadCount > 0
+                      ? "border-primary/40 bg-primary/10 font-medium text-foreground hover:bg-primary/15"
+                      : undefined,
+              )}
+            >
+              <BotAvatar environmentId={environmentId} bot={bot} className="size-3.5 shrink-0" />
+              <span className="min-w-0 truncate">{bot.name}</span>
+              {props.hostLabel ? (
+                <span className="max-w-24 truncate text-2xs text-sidebar-muted-foreground">
+                  {props.hostLabel}
+                </span>
               ) : null}
-            </MenuItem>
-          ) : (
-            <>
-              {activeThreads.map((thread) => {
-                const threadKey = scopedThreadKey(scopeThreadRef(environmentId, thread.id));
-                const isCurrent = activeRouteThreadKey === threadKey;
-                const reason = threadAttention(thread, now);
-                const threadActivity = botActivity([thread]);
-                const isUnread =
-                  reason === null && threadActivity === null && hasUnseenCompletion(thread);
-                return (
-                  <MenuItem key={thread.id} onClick={() => onOpenThread(thread.id)}>
-                    <span
-                      className={cn(
-                        "min-w-0 flex-1 truncate",
-                        (reason !== null || isUnread) && "font-medium",
-                      )}
-                    >
-                      {thread.title.trim() || bot.name}
-                    </span>
-                    {reason === "approval" ? (
-                      <span className="shrink-0 text-2xs font-medium text-warning">
-                        {gt`Approval`}
-                      </span>
-                    ) : reason === "question" ? (
-                      <span className="shrink-0 text-2xs font-medium text-warning">
-                        {gt`Question`}
-                      </span>
-                    ) : reason === "failed" ? (
-                      <span className="shrink-0 text-2xs font-medium text-destructive">
-                        {gt`Failed`}
-                      </span>
-                    ) : threadActivity === "working" ? (
-                      <span className="shrink-0 text-2xs text-info">{gt`Working`}</span>
-                    ) : isUnread ? (
+              {attentionCount > 0 ? (
+                <span
+                  className="inline-flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full bg-warning px-1 text-2xs font-semibold tabular-nums text-warning-foreground"
+                  aria-label={gt`Needs attention`}
+                >
+                  {attentionCount}
+                </span>
+              ) : unreadCount > 0 ? (
+                <span
+                  className="inline-flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full bg-primary px-1 text-2xs font-semibold tabular-nums text-primary-foreground"
+                  aria-label={gt`Unread`}
+                >
+                  {unreadCount}
+                </span>
+              ) : working ? (
+                <span className="size-1.5 shrink-0 rounded-full bg-info" aria-label={gt`Working`} />
+              ) : threads.length >= 2 ? (
+                <span className="text-2xs tabular-nums text-sidebar-muted-foreground">
+                  {threads.length}
+                </span>
+              ) : null}
+              <ChevronDownIcon
+                className="size-3 shrink-0 text-sidebar-muted-foreground"
+                aria-hidden
+              />
+            </button>
+          }
+        />
+        <MenuPopup
+          side={position === "top" ? "bottom" : "top"}
+          align="start"
+          className="min-w-56 max-w-80"
+        >
+          <MenuGroup>
+            <MenuGroupLabel>{bot.name}</MenuGroupLabel>
+            {threads.length === 0 ? (
+              <MenuItem onClick={() => onOpenThread(bot.homeThreadId)}>
+                <span className="min-w-0 flex-1 truncate">{bot.name}</span>
+                {activeRouteThreadKey ===
+                scopedThreadKey(scopeThreadRef(environmentId, bot.homeThreadId)) ? (
+                  <CheckIcon className="size-3.5 shrink-0" aria-hidden />
+                ) : null}
+              </MenuItem>
+            ) : (
+              <>
+                {activeThreads.map((thread) => {
+                  const threadKey = scopedThreadKey(scopeThreadRef(environmentId, thread.id));
+                  const isCurrent = activeRouteThreadKey === threadKey;
+                  const reason = threadAttention(thread, now);
+                  const threadActivity = botActivity([thread]);
+                  const isUnread =
+                    reason === null && threadActivity === null && hasUnseenCompletion(thread);
+                  return (
+                    <MenuItem key={thread.id} onClick={() => onOpenThread(thread.id)}>
                       <span
-                        className="size-2 shrink-0 rounded-full bg-primary"
-                        aria-label={gt`Unread`}
-                      />
-                    ) : null}
-                    {isCurrent ? <CheckIcon className="size-3.5 shrink-0" aria-hidden /> : null}
-                  </MenuItem>
-                );
-              })}
-              {settledThreads.length > 0 ? (
-                <>
-                  {activeThreads.length > 0 ? <MenuSeparator /> : null}
-                  <MenuGroupLabel>{gt({ context: "sidebar section" })`Settled`}</MenuGroupLabel>
-                  {settledThreads.map((thread) => {
-                    const threadKey = scopedThreadKey(scopeThreadRef(environmentId, thread.id));
-                    const isCurrent = activeRouteThreadKey === threadKey;
-                    return (
-                      <MenuItem key={thread.id} onClick={() => onOpenThread(thread.id)}>
-                        <span className="min-w-0 flex-1 truncate text-muted-foreground">
-                          {thread.title.trim() || bot.name}
+                        className={cn(
+                          "min-w-0 flex-1 truncate",
+                          (reason !== null || isUnread) && "font-medium",
+                        )}
+                      >
+                        {thread.title.trim() || bot.name}
+                      </span>
+                      {reason === "approval" ? (
+                        <span className="shrink-0 text-2xs font-medium text-warning">
+                          {gt`Approval`}
                         </span>
-                        {isCurrent ? <CheckIcon className="size-3.5 shrink-0" aria-hidden /> : null}
-                      </MenuItem>
-                    );
-                  })}
-                </>
-              ) : null}
-            </>
-          )}
-        </MenuGroup>
-        <MenuSeparator />
-        {isSetupGuide(bot) ? <GuideHostMenu inline /> : null}
-        <MenuItem disabled={!canOperate} onClick={onStartConversation}>
-          <PlusIcon className="size-3.5 shrink-0" aria-hidden />
-          <T>New conversation</T>
-        </MenuItem>
-        <MenuItem onClick={onOpenSettings}>
-          <SettingsIcon className="size-3.5 shrink-0" aria-hidden />
-          <T>Bot settings</T>
-        </MenuItem>
-      </MenuPopup>
-    </Menu>
+                      ) : reason === "question" ? (
+                        <span className="shrink-0 text-2xs font-medium text-warning">
+                          {gt`Question`}
+                        </span>
+                      ) : reason === "failed" ? (
+                        <span className="shrink-0 text-2xs font-medium text-destructive">
+                          {gt`Failed`}
+                        </span>
+                      ) : threadActivity === "working" ? (
+                        <span className="shrink-0 text-2xs text-info">{gt`Working`}</span>
+                      ) : isUnread ? (
+                        <span
+                          className="size-2 shrink-0 rounded-full bg-primary"
+                          aria-label={gt`Unread`}
+                        />
+                      ) : null}
+                      {isCurrent ? <CheckIcon className="size-3.5 shrink-0" aria-hidden /> : null}
+                    </MenuItem>
+                  );
+                })}
+                {settledThreads.length > 0 ? (
+                  <>
+                    {activeThreads.length > 0 ? <MenuSeparator /> : null}
+                    <MenuGroupLabel>{gt({ context: "sidebar section" })`Settled`}</MenuGroupLabel>
+                    {settledThreads.map((thread) => {
+                      const threadKey = scopedThreadKey(scopeThreadRef(environmentId, thread.id));
+                      const isCurrent = activeRouteThreadKey === threadKey;
+                      return (
+                        <MenuItem key={thread.id} onClick={() => onOpenThread(thread.id)}>
+                          <span className="min-w-0 flex-1 truncate text-muted-foreground">
+                            {thread.title.trim() || bot.name}
+                          </span>
+                          {isCurrent ? (
+                            <CheckIcon className="size-3.5 shrink-0" aria-hidden />
+                          ) : null}
+                        </MenuItem>
+                      );
+                    })}
+                  </>
+                ) : null}
+              </>
+            )}
+          </MenuGroup>
+          <MenuSeparator />
+          {isSetupGuide(bot) ? <GuideHostMenu inline /> : null}
+          <MenuItem disabled={!canOperate} onClick={onStartConversation}>
+            <PlusIcon className="size-3.5 shrink-0" aria-hidden />
+            <T>New conversation</T>
+          </MenuItem>
+          <MenuItem onClick={onOpenSettings}>
+            <SettingsIcon className="size-3.5 shrink-0" aria-hidden />
+            <T>Bot settings</T>
+          </MenuItem>
+        </MenuPopup>
+      </Menu>
+    </div>
   );
 }

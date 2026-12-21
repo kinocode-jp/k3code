@@ -3,6 +3,7 @@
  * English; apps call these instead of the contracts helpers so the text follows the UI language.
  */
 import {
+  ORCHESTRATION_V2_WORKSPACE_PREPARATION_FAILURE_CODE,
   type BrowserImportFailureReason,
   isRuntimeModeAbove,
   managedCapabilityDenial as contractsManagedCapabilityDenial,
@@ -46,6 +47,102 @@ const RUN_STOP_REASON_LABELS: Readonly<Record<string, string>> = {
 export function runStopReasonLabel(reason: string, resolve: M = mSource): string {
   const label = RUN_STOP_REASON_LABELS[reason];
   return label === undefined ? reason : resolve(label);
+}
+
+const launchSteps = new Map([
+  ["resolve project", msg("Check project")],
+  ["read receipt", msg("Read launch status")],
+  ["generate metadata", msg("Generate metadata")],
+  ["provision worktree", msg("Create worktree")],
+  ["run setup script", msg("Run setup script")],
+  ["create thread", msg("Create thread")],
+  ["update thread", msg("Update thread")],
+  ["dispatch message", msg("Send message")],
+  ["release run", msg("Start run")],
+  ["fail run", msg("Record failure")],
+]);
+
+const errorReasons = new Map([
+  ["PermissionDenied", msg("Permission denied")],
+  ["EACCES", msg("Permission denied")],
+  ["EPERM", msg("Permission denied")],
+  ["NotFound", msg("File or folder not found")],
+  ["ENOENT", msg("File or folder not found")],
+  ["AlreadyExists", msg("File or folder already exists")],
+  ["EEXIST", msg("File or folder already exists")],
+  ["ENOSPC", msg("Not enough disk space")],
+  ["ETIMEDOUT", msg("Request timed out")],
+  ["ECONNREFUSED", msg("Connection failed")],
+  ["ECONNRESET", msg("Connection failed")],
+]);
+
+function translatedReason(detail: string, resolve: M): string {
+  const denied = /^PermissionDenied: FileSystem\.symlink \((.+)\)$/u.exec(detail);
+  if (denied)
+    return resolve(
+      msg`Permission denied when creating a link to ${{ path: denied[1]! }}. Check the worktree folder permissions.`,
+    );
+  if (detail === "Project no longer exists.") return resolve(msg("Project no longer exists."));
+  const match = /^([A-Za-z]+): (.+)$/su.exec(detail);
+  const reason = match && errorReasons.get(match[1]!);
+  if (!reason) return detail;
+  const file = /^FileSystem\.\w+ \((.+)\)$/u.exec(match[2]!);
+  return [resolve(reason), file?.[1] ?? detail].join(" · ");
+}
+
+function workspaceDetail(message: string, resolve: M) {
+  const prefix = /^Workspace preparation failed(?: during ([^:]+))?: /u.exec(message);
+  const step = prefix?.[1] && launchSteps.get(prefix[1]);
+  const detail = message.slice(prefix?.[1] && !step ? 0 : (prefix?.[0].length ?? 0));
+  const cause = detail.replace(/^Could not create the worktrees: /u, "");
+  const reason = translatedReason(cause, resolve);
+  const text =
+    cause !== detail && reason === cause
+      ? resolve(msg`Could not create the worktrees. ${{ reason }}`)
+      : reason;
+  return step ? [resolve(step), text].join(" · ") : text;
+}
+
+export function errorText(message: string, resolve: M = mSource) {
+  if (/^Workspace preparation failed(?: during [^:]+)?: /u.test(message))
+    return [resolve(msg("Workspace preparation failed")), workspaceDetail(message, resolve)].join(
+      " · ",
+    );
+  return workspaceDetail(message, resolve);
+}
+
+export function workspaceFailureLabel(
+  failure: { readonly code?: string | null | undefined; readonly message: string },
+  resolve: M = mSource,
+) {
+  if (failure.code !== ORCHESTRATION_V2_WORKSPACE_PREPARATION_FAILURE_CODE) return null;
+  return {
+    title: resolve(msg("Workspace preparation failed")),
+    message: workspaceDetail(failure.message, resolve),
+  };
+}
+
+export function failureLabel(
+  failure: {
+    readonly class: string;
+    readonly code?: string | null | undefined;
+    readonly message: string;
+  },
+  resolve: M,
+) {
+  const workspace = workspaceFailureLabel(failure, resolve);
+  if (workspace) return workspace;
+  const title =
+    failure.class === "permission_error"
+      ? resolve(msg("Permission denied"))
+      : failure.class === "transport_error"
+        ? resolve(msg("Connection failed"))
+        : failure.class === "provider_error"
+          ? resolve(msg("Provider error"))
+          : failure.class === "validation_error"
+            ? resolve(msg("Invalid input"))
+            : null;
+  return { title, message: errorText(failure.message, resolve) };
 }
 
 const PROJECT_CLONE_STAGE_LABELS: Record<ProjectCloneStage, string | Msg> = {

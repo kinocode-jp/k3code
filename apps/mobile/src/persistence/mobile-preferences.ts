@@ -48,11 +48,13 @@ import { MobileStorageDecodeError, MobileStorageEncodeError } from "./mobile-sto
 export type MobileBotsLayout = "tab" | SidebarBotsLayout;
 export const DEFAULT_MOBILE_BOTS_LAYOUT: MobileBotsLayout = "tab";
 
-export const MOBILE_BOTS_LAYOUTS = ["tab", "inline", "switcher", "bar-top", "bar-bottom"] as const;
-
-export type MobileBotsListStyle = "flat" | "grouped";
+export type MobileBotsListStyle = "flat" | "adjacent" | "grouped";
 export const DEFAULT_MOBILE_BOTS_LIST_STYLE: MobileBotsListStyle = "flat";
-export const MOBILE_BOTS_LIST_STYLES = ["flat", "grouped"] as const;
+export const MOBILE_BOTS_LIST_STYLES = ["flat", "adjacent", "grouped"] as const;
+export function nextMobileBotsListStyle(style: MobileBotsListStyle): MobileBotsListStyle {
+  const index = MOBILE_BOTS_LIST_STYLES.indexOf(style);
+  return MOBILE_BOTS_LIST_STYLES[index + 1] ?? MOBILE_BOTS_LIST_STYLES[0];
+}
 
 const PREFERENCES_KEY = "k3code.preferences";
 const PREFERENCES_FALLBACK_KEY = "k3code.preferences.fallback";
@@ -602,15 +604,10 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     preferences.workingShelfEnabled = parsed.workingShelfEnabled;
   }
   if (
-    parsed.sidebarBotsLayout === "tab" ||
-    parsed.sidebarBotsLayout === "inline" ||
-    parsed.sidebarBotsLayout === "switcher" ||
-    parsed.sidebarBotsLayout === "bar-top" ||
-    parsed.sidebarBotsLayout === "bar-bottom"
+    parsed.botsListStyle === "flat" ||
+    parsed.botsListStyle === "adjacent" ||
+    parsed.botsListStyle === "grouped"
   ) {
-    preferences.sidebarBotsLayout = parsed.sidebarBotsLayout;
-  }
-  if (parsed.botsListStyle === "flat" || parsed.botsListStyle === "grouped") {
     preferences.botsListStyle = parsed.botsListStyle;
   }
   if (typeof parsed.chatStatusSummaryEnabled === "boolean") {

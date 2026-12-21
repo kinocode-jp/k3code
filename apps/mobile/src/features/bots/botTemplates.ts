@@ -1,3 +1,4 @@
+import { topics } from "../settings/settings-topics";
 import { K3_GUIDE_BOT_TEMPLATE_ID, k3GuideBotSoul } from "@t3tools/shared/k3GuideBot";
 import { msg } from "gt-react-native";
 
@@ -144,6 +145,10 @@ export function templateSoul(
 ): string {
   if (template.id === K3_GUIDE_BOT_TEMPLATE_ID) {
     return k3GuideBotSoul({
+      settingsIndex: [
+        "iOS / Android",
+        ...Object.values(topics).map((topic) => resolve(topic.title)),
+      ],
       name: input.name,
       purpose: input.purpose ?? resolve(template.purpose),
       locale,

@@ -447,6 +447,7 @@ export function UsageLimitsSection({
   };
   const selected = new Map(
     [...presentations].flatMap(([id, presentation]) => {
+      if (presentation.connection.phase !== "connected") return [];
       if (selectedEnvironmentIds !== null && !selectedEnvironmentIds.has(id)) return [];
       const config = presentation.serverConfig;
       if (hiddenProviders.size === 0 || config === null) return [[id, presentation] as const];

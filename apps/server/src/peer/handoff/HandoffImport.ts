@@ -181,7 +181,7 @@ const make = Effect.gen(function* () {
         return yield* new OrchestratorMcpFailure({
           code: "invalid_request",
           message:
-            "This environment's worktree location is not usable. Fix it in Settings → Storage.",
+            "This environment's worktree location is not usable. Fix it in Settings → Projects & Git → Worktrees → Worktree location.",
         });
       }
       // Thread worktree paths are stored trimmed, so the folder must not end in whitespace the branch

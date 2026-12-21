@@ -1,3 +1,4 @@
+import { errorText } from "../contractLabels.ts";
 import { isMsg, mSource, type M, type Msg } from "gt-i18n";
 import * as Schema from "effect/Schema";
 
@@ -53,7 +54,7 @@ export function errorDisplayMessage(error: unknown, resolve: M = mSource): strin
   if (text !== undefined) return resolveMarkedText(text, resolve);
   if (typeof error !== "object" || error === null || !("message" in error)) return null;
   return typeof error.message === "string" && error.message.trim().length > 0
-    ? error.message
+    ? errorText(error.message, resolve)
     : null;
 }
 
@@ -64,7 +65,7 @@ export function errorDisplayMessage(error: unknown, resolve: M = mSource): strin
 export function thrownErrorMessage(error: unknown, resolve: M = mSource): string | null {
   if (!(error instanceof Error)) return null;
   const text = errorI18nMessage(error);
-  return text === undefined ? error.message : resolveMarkedText(text, resolve);
+  return text === undefined ? errorText(error.message, resolve) : resolveMarkedText(text, resolve);
 }
 
 /** Carries another error's message, and its marked text when it has one, into `detail`. */

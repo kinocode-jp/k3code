@@ -41,7 +41,7 @@ import { SettingsSection } from "../settings/components/SettingsSection";
 import { SettingsSwitchRow } from "../settings/components/SettingsSwitchRow";
 import { editBotDraft, startBotDraft } from "./bot-draft-state";
 import { BotIconPickerSection } from "./BotIconPickerSection";
-import { useBot, botOfThread } from "./useBots";
+import { useBot, useEnvironmentBots, botOfThread } from "./useBots";
 import { useBotQuiet } from "./useBotQuiet";
 import { useBotActions } from "./useBotActions";
 
@@ -95,6 +95,7 @@ function BotPage(props: {
   const navigation = useNavigation();
   const actions = useBotActions(environmentId);
   const bot = useBot(environmentId, botId);
+  const { bots } = useEnvironmentBots(environmentId);
   const shells = useVisibleThreadShells();
   const locale = useLocale();
   const [selected, setSelected] = useState<ThreadId | null | undefined>(undefined);
@@ -104,7 +105,9 @@ function BotPage(props: {
       : shells
           .filter(
             (t) =>
-              t.environmentId === environmentId && !t.archivedAt && botOfThread([bot], t) !== null,
+              t.environmentId === environmentId &&
+              !t.archivedAt &&
+              botOfThread(bots, t)?.id === bot.id,
           )
           .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   const selectedThread = history.find(

@@ -1,3 +1,4 @@
+import { threadListEnvironmentsAtom } from "../../state/presentation";
 import { visibleBotRows } from "@t3tools/shared/k3GuideBot";
 import { useAtomValue } from "@effect/atom-react";
 import type { MenuAction } from "@react-native-menu/menu";
@@ -53,11 +54,9 @@ import { scopedThreadKey } from "../../lib/scopedEntities";
 import { useDeviceType } from "../../native/native-layout-metrics";
 import { NativePrimaryColumnContext } from "../../native/v5-workspace-context";
 import {
-  DEFAULT_MOBILE_BOTS_LAYOUT,
   DEFAULT_MOBILE_BOTS_LIST_STYLE,
-  MOBILE_BOTS_LAYOUTS,
   MOBILE_BOTS_LIST_STYLES,
-  type MobileBotsLayout,
+  nextMobileBotsListStyle,
   type MobileBotsListStyle,
 } from "../../persistence/mobile-preferences";
 import { appAtomRegistry } from "../../state/atom-registry";
@@ -65,6 +64,9 @@ import { useVisibleThreadShells } from "../../state/entities";
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { useUniwindTheme } from "../../lib/useUniwindTheme";
+import { ThreadSwipeable } from "../home/thread-swipe-actions";
+import { buildThreadTitleRegenerationMenuItems } from "../threads/thread-title-regeneration-menu";
 import { useThreadListActions } from "../home/useThreadListActions";
 import { useCompactWorkspaceTabs } from "../layout/workspace/useSystemWorkspaceTabBar";
 import { useSettingsEnvironmentMenu } from "../settings/components/SettingsEnvironmentFilterHeader";
@@ -79,17 +81,10 @@ import { useBotMenu } from "./useBotMenu";
 import { pendingThreadReason } from "../layout/workspace/tab-badges";
 import { botOfThread, useConnectedBots, useEnvironmentBots } from "./useBots";
 
-const BOT_LAYOUT_MENU_LABELS: Record<MobileBotsLayout, string> = {
-  tab: msg("Tab menu"),
-  inline: msg("Sidebar section"),
-  switcher: msg("Sidebar switcher"),
-  "bar-top": msg("Top bookmark bar"),
-  "bar-bottom": msg("Bottom bookmark bar"),
-};
-
 const BOT_LIST_STYLE_MENU_LABELS: Record<MobileBotsListStyle, string> = {
   flat: msg("Thread list (default)"),
-  grouped: msg("Grouped by bot"),
+  adjacent: msg("By bot, conversations only"),
+  grouped: msg("Nested under bot names"),
 };
 
 type ThreadActivityKind = "approval" | "question" | "failed" | "working" | "unread" | null;
@@ -192,9 +187,6 @@ export function BotsHubScreen() {
   const [searchQuery, setSearchQuery] = useState("");
   const preferencesResult = useAtomValue(mobilePreferencesAtom);
   const savePreferences = useAtomCommand(saveMobilePreferences);
-  const currentLayout: MobileBotsLayout = AsyncResult.isSuccess(preferencesResult)
-    ? (preferencesResult.value.sidebarBotsLayout ?? DEFAULT_MOBILE_BOTS_LAYOUT)
-    : DEFAULT_MOBILE_BOTS_LAYOUT;
   const listStyle: MobileBotsListStyle = AsyncResult.isSuccess(preferencesResult)
     ? (preferencesResult.value.botsListStyle ?? DEFAULT_MOBILE_BOTS_LIST_STYLE)
     : DEFAULT_MOBILE_BOTS_LIST_STYLE;
@@ -218,16 +210,25 @@ export function BotsHubScreen() {
     navigation.navigate("SettingsBotNew", { environmentId });
   };
 
+  const next = nextMobileBotsListStyle(listStyle);
   const toggleListStyle = () => {
-    const next: MobileBotsListStyle = listStyle === "flat" ? "grouped" : "flat";
     void savePreferences({ botsListStyle: next });
   };
 
   const actions: ReadonlyArray<AppBarAction> = [
     {
       accessibilityLabel:
-        listStyle === "flat" ? gt`Switch to grouped bot view` : gt`Switch to flat thread list`,
-      icon: listStyle === "flat" ? "folder" : "line.3.horizontal",
+        next === "flat"
+          ? gt`Switch to flat thread list`
+          : next === "grouped"
+            ? gt`Switch to grouped bot view`
+            : resolve(BOT_LIST_STYLE_MENU_LABELS.adjacent),
+      icon:
+        next === "grouped"
+          ? "folder"
+          : next === "flat"
+            ? "line.3.horizontal"
+            : "list.bullet.indent",
       onPress: toggleListStyle,
     },
     ...(primaryEnvironmentId
@@ -262,19 +263,6 @@ export function BotsHubScreen() {
         icon: "gearshape",
         onPress: () => navigation.navigate("SettingsBots"),
       },
-      {
-        id: "bot-display",
-        title: gt`Bot display`,
-        items: MOBILE_BOTS_LAYOUTS.map((layout) => ({
-          id: `layout:${layout}`,
-          title:
-            layout === DEFAULT_MOBILE_BOTS_LAYOUT
-              ? gt`Tab menu (default)`
-              : resolve(BOT_LAYOUT_MENU_LABELS[layout]),
-          selected: currentLayout === layout,
-          onPress: () => void savePreferences({ sidebarBotsLayout: layout }),
-        })),
-      },
     ],
   };
 
@@ -308,7 +296,7 @@ export function BotsHubScreen() {
               showsVerticalScrollIndicator={false}
               className="flex-1"
               contentContainerClassName="pb-6 pt-1"
-              contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 18) + 18 }}
+              contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 18) + 88 }}
             >
               {selectedTargets.length > 0 ? (
                 selectedTargets.map((target) => (
@@ -378,6 +366,10 @@ function EnvironmentBotThreads(props: {
   const actions = useBotActions(environmentId);
   const botMenu = useBotMenu(environmentId);
   const threadListActions = useThreadListActions();
+  const { titleRegenerationEnvironmentIds } = useAtomValue(threadListEnvironmentsAtom);
+  const theme = useUniwindTheme();
+  const { width } = useWindowDimensions();
+  const resolve = useMessages();
   const [selectedBotId, setSelectedBotId] = useState<BotId | null>(null);
   const [flatSettledExpanded, setFlatSettledExpanded] = useState(false);
   const [collapsedBotIds, setCollapsedBotIds] = useState<ReadonlySet<BotId>>(() => new Set());
@@ -395,8 +387,8 @@ function EnvironmentBotThreads(props: {
     for (const thread of shells) {
       if (thread.environmentId !== environmentId) continue;
       if (thread.archivedAt !== null || !isListedThreadLineage(thread.lineage)) continue;
-      const bot = botOfThread(bots, thread);
-      if (bot === null) continue;
+      const bot = botOfThread(allBots, thread);
+      if (bot === null || !bots.some((visible) => visible.id === bot.id)) continue;
       all.push(thread);
       byThread.set(thread.id, bot);
       const list = byBot.get(bot.id);
@@ -408,7 +400,7 @@ function EnvironmentBotThreads(props: {
       botByThreadId: byThread,
       allBotThreads: sortActiveThreadsByOrderKey(all),
     };
-  }, [bots, environmentId, shells]);
+  }, [allBots, bots, environmentId, shells]);
 
   const orderedBots = useMemo(
     () => sidebarBots(bots, threadsByBotId, pins, environmentId, true),
@@ -473,27 +465,27 @@ function EnvironmentBotThreads(props: {
     botMenu.onPressAction(bot, event);
   };
 
-  const buildThreadMenuActions = (
-    thread: EnvironmentThreadShell,
-    includeBotActions: boolean,
-  ): MenuAction[] => {
+  const buildThreadMenuActions = (thread: EnvironmentThreadShell): MenuAction[] => {
     const isSettled = thread.settledOverride === "settled";
     return [
-      ...(includeBotActions
-        ? [
-            {
-              id: "bot-settings",
-              title: gt`Bot settings`,
-              image: "gearshape",
-            },
-            {
-              id: "bot-new-conversation",
-              title: gt`New conversation`,
-              image: "square.and.pencil",
-              attributes: { disabled: !actions.canOperate },
-            },
-          ]
-        : []),
+      {
+        id: "bot-settings",
+        title: gt`Bot settings`,
+        image: "gearshape",
+      },
+      {
+        id: "bot-new-conversation",
+        title: gt`New conversation`,
+        image: "square.and.pencil",
+        attributes: { disabled: !actions.canOperate },
+      },
+      ...buildThreadTitleRegenerationMenuItems(
+        {
+          supported: titleRegenerationEnvironmentIds.has(environmentId) && actions.canOperate,
+          isRegenerating: thread.titleRegeneration != null,
+        },
+        resolve,
+      ),
       {
         id: "rename",
         title: gt`Rename`,
@@ -523,6 +515,7 @@ function EnvironmentBotThreads(props: {
   const handleThreadMenuAction = (bot: Bot, thread: EnvironmentThreadShell, event: string) => {
     if (event === "bot-settings") botMenu.openSettings(bot);
     else if (event === "bot-new-conversation") void actions.startConversation(bot);
+    else if (event === "regenerate-title") void threadListActions.regenerateThreadTitle(thread);
     else if (event === "rename") threadListActions.renameThread(thread);
     else if (event === "settle") void threadListActions.settleThread(thread);
     else if (event === "unsettle") threadListActions.unsettleThread(thread);
@@ -531,7 +524,13 @@ function EnvironmentBotThreads(props: {
   };
 
   const flatFilteredThreads = useMemo(() => {
-    return allBotThreads.filter((thread) => {
+    const ordered =
+      props.listStyle === "adjacent"
+        ? orderedBots.flatMap((bot) =>
+            sortActiveThreadsByOrderKey(threadsByBotId.get(bot.id) ?? []),
+          )
+        : allBotThreads;
+    return ordered.filter((thread) => {
       const bot = botByThreadId.get(thread.id);
       if (bot === undefined) return false;
       if (activeSelectedBot !== null && bot.id !== activeSelectedBot.id) return false;
@@ -542,7 +541,15 @@ function EnvironmentBotThreads(props: {
         (bot.purpose?.toLocaleLowerCase().includes(searchQuery) ?? false)
       );
     });
-  }, [activeSelectedBot, allBotThreads, botByThreadId, searchQuery]);
+  }, [
+    activeSelectedBot,
+    allBotThreads,
+    botByThreadId,
+    searchQuery,
+    props.listStyle,
+    orderedBots,
+    threadsByBotId,
+  ]);
 
   const flatBotsWithoutThreads = useMemo(() => {
     return orderedBots.filter((bot) => {
@@ -594,90 +601,156 @@ function EnvironmentBotThreads(props: {
     return entries;
   }, [orderedBots, searchQuery, threadsByBotId]);
 
+  const renderConversation = (
+    thread: EnvironmentThreadShell,
+    bot: Bot,
+    nested: boolean,
+    content: React.ReactNode,
+  ) => {
+    const settled = thread.settledOverride === "settled";
+    const label = settled
+      ? gt({ context: "verb, thread action" })`Unsettle`
+      : gt({ context: "verb, thread action" })`Settle`;
+    const archive = gt({ context: "verb, thread action" })`Archive`;
+    const menuActions = buildThreadMenuActions(thread);
+    return (
+      <ThreadSwipeable
+        key={scopedThreadKey(environmentId, thread.id)}
+        threadKey={scopedThreadKey(environmentId, thread.id)}
+        threadTitle={thread.title}
+        backgroundColor={theme[nested ? "--color-card" : "--color-screen"]}
+        fullSwipeWidth={width - (nested ? 64 : 32)}
+        fullSwipeAction="primary"
+        enableTrackpadSwipe
+        primaryAction={{
+          label,
+          accessibilityLabel: label,
+          icon: "checkmark.circle",
+          onPress: () => handleThreadMenuAction(bot, thread, settled ? "unsettle" : "settle"),
+        }}
+        secondaryAction={{
+          label: archive,
+          accessibilityLabel: archive,
+          icon: "archivebox",
+          onPress: () => handleThreadMenuAction(bot, thread, "archive"),
+        }}
+        onDelete={() => threadListActions.confirmDeleteThread(thread)}
+        resetKey={String(thread.settledOverride)}
+      >
+        {(close) => (
+          <View
+            className={cn(
+              nested
+                ? "flex-row items-center rounded-xl pr-1"
+                : "flex-row items-center border-b border-border-subtle/70 pl-4 pr-2",
+              props.selectedThreadKey === scopedThreadKey(environmentId, thread.id)
+                ? "bg-surface-secondary"
+                : settled && "opacity-70",
+            )}
+          >
+            {nested ? <View className="-ml-3.5 mr-2 h-px w-3 bg-border" /> : null}
+            <Menu
+              style={{ flex: 1, minWidth: 0 }}
+              shouldOpenOnLongPress
+              actions={menuActions}
+              onPressAction={({ nativeEvent }) =>
+                handleThreadMenuAction(bot, thread, nativeEvent.event)
+              }
+            >
+              <Pressable
+                accessibilityRole="button"
+                accessibilityHint={gt`Thread options`}
+                onPress={() => {
+                  close();
+                  actions.openThread(thread.id);
+                }}
+                className={
+                  nested
+                    ? "min-h-[48px] min-w-0 flex-row items-center gap-2 py-2 pr-1 active:opacity-70"
+                    : "min-h-[60px] min-w-0 flex-row items-center gap-3 py-2.5 pr-1 active:opacity-70"
+                }
+              >
+                {content}
+              </Pressable>
+            </Menu>
+            <Menu
+              actions={menuActions}
+              onPressAction={({ nativeEvent }) =>
+                handleThreadMenuAction(bot, thread, nativeEvent.event)
+              }
+            >
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={gt`Thread options`}
+                className="size-[48px] items-center justify-center active:opacity-70"
+              >
+                <SymbolView
+                  name="ellipsis"
+                  size={16}
+                  tintColorClassName="accent-icon-muted"
+                  type="monochrome"
+                />
+              </Pressable>
+            </Menu>
+          </View>
+        )}
+      </ThreadSwipeable>
+    );
+  };
+
   const renderFlatThreadRow = (thread: EnvironmentThreadShell) => {
     const bot = botByThreadId.get(thread.id);
     if (bot === undefined) return null;
     const threadKey = scopedThreadKey(environmentId, thread.id);
     const isSelected = props.selectedThreadKey === threadKey;
-    const isSettled = thread.settledOverride === "settled";
+
     const activity = threadActivityKind(thread, now);
     const timestamp = resolveThreadActivityTimestamp(thread) ?? thread.createdAt;
     const title = thread.title.trim() || bot.name;
-    return (
-      <View
-        key={threadKey}
-        className={cn(
-          "flex-row items-center border-b border-border-subtle/70 pl-4 pr-2",
-          isSelected && "bg-surface-secondary",
-          isSettled && !isSelected && "opacity-70",
-        )}
-      >
-        <Pressable
-          accessibilityRole="button"
-          accessibilityHint={gt`Long press for bot settings`}
-          onPress={() => actions.openThread(thread.id)}
-          onLongPress={() => botMenu.openSettings(bot)}
-          className="min-h-[60px] min-w-0 flex-1 flex-row items-center gap-3 py-2.5 pr-1 active:opacity-70"
+    return renderConversation(
+      thread,
+      bot,
+      false,
+      <>
+        <View
+          className="relative items-center justify-center rounded-xl bg-surface-secondary"
+          style={{ width: threadIconBox, height: threadIconBox }}
         >
-          <View
-            className="relative items-center justify-center rounded-xl bg-surface-secondary"
-            style={{ width: threadIconBox, height: threadIconBox }}
-          >
-            <MobileBotIcon
-              botId={bot.id}
-              environmentId={environmentId}
-              projectId={bot.projectId}
-              botName={bot.name}
-              size={threadIconSize}
-            />
-            {activity === "approval" || activity === "question" ? (
-              <View className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full bg-warning" />
-            ) : activity === "failed" ? (
-              <View className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full bg-danger" />
-            ) : activity === "working" ? (
-              <View className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full bg-info" />
-            ) : activity === "unread" ? (
-              <View className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full bg-primary" />
-            ) : null}
-          </View>
-          <View className="min-w-0 flex-1 gap-0.5">
-            <View className="flex-row items-center gap-2">
-              <Text
-                className={cn(
-                  "min-w-0 flex-1 text-base text-foreground",
-                  activity === "unread" || isSelected ? "font-semibold" : "font-t3-medium",
-                )}
-                numberOfLines={1}
-              >
-                {title}
-              </Text>
-              <StatusPillOrTime activity={activity} timestamp={timestamp} />
-            </View>
-            <Text className="text-xs text-foreground-muted" numberOfLines={1}>
-              {bot.name}
+          <MobileBotIcon
+            botId={bot.id}
+            environmentId={environmentId}
+            projectId={bot.projectId}
+            botName={bot.name}
+            size={threadIconSize}
+          />
+          {activity === "approval" || activity === "question" ? (
+            <View className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full bg-warning" />
+          ) : activity === "failed" ? (
+            <View className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full bg-danger" />
+          ) : activity === "working" ? (
+            <View className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full bg-info" />
+          ) : activity === "unread" ? (
+            <View className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full bg-primary" />
+          ) : null}
+        </View>
+        <View className="min-w-0 flex-1 gap-0.5">
+          <View className="flex-row items-center gap-2">
+            <Text
+              className={cn(
+                "min-w-0 flex-1 text-base text-foreground",
+                activity === "unread" || isSelected ? "font-semibold" : "font-t3-medium",
+              )}
+              numberOfLines={1}
+            >
+              {title}
             </Text>
+            <StatusPillOrTime activity={activity} timestamp={timestamp} />
           </View>
-        </Pressable>
-        <Menu
-          actions={buildThreadMenuActions(thread, true)}
-          onPressAction={({ nativeEvent }) =>
-            handleThreadMenuAction(bot, thread, nativeEvent.event)
-          }
-        >
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={gt`Thread options`}
-            className="size-[40px] items-center justify-center active:opacity-70"
-          >
-            <SymbolView
-              name="ellipsis"
-              size={16}
-              tintColorClassName="accent-icon-muted"
-              type="monochrome"
-            />
-          </Pressable>
-        </Menu>
-      </View>
+          <Text className="text-xs text-foreground-muted" numberOfLines={1}>
+            {bot.name}
+          </Text>
+        </View>
+      </>,
     );
   };
 
@@ -704,7 +777,7 @@ function EnvironmentBotThreads(props: {
           actionLabel={actions.canOperate ? gt`New bot` : undefined}
           onAction={actions.canOperate ? props.onCreateBot : undefined}
         />
-      ) : props.listStyle === "flat" ? (
+      ) : props.listStyle !== "grouped" ? (
         <View>
           <HorizontalScrollView
             horizontal
@@ -957,30 +1030,16 @@ function EnvironmentBotThreads(props: {
             groupedBots.map(({ bot, threads: botThreads }) => {
               const pinKey = `${environmentId}:${bot.id}`;
               const pinned = pins.includes(pinKey);
-              const isNested = botThreads.length >= 2;
+              const isNested = botThreads.length > 0;
               const isCollapsed =
                 isNested && searchQuery.length === 0 && collapsedBotIds.has(bot.id);
               const isExpanded = isNested && !isCollapsed;
               const summary = summarizeBotThreads(botThreads, now);
-              const singleThread = botThreads.length === 1 ? botThreads[0]! : null;
-              const directThreadId: ThreadId = singleThread?.id ?? bot.homeThreadId;
-              const directKey = scopedThreadKey(environmentId, directThreadId);
+              const directKey = scopedThreadKey(environmentId, bot.homeThreadId);
               const isDirectSelected = props.selectedThreadKey === directKey;
               const hasSelectedChild = botThreads.some(
                 (thread) => scopedThreadKey(environmentId, thread.id) === props.selectedThreadKey,
               );
-              const singleActivity: ThreadActivityKind = singleThread
-                ? threadActivityKind(singleThread, now)
-                : null;
-              const singleTimestamp = singleThread
-                ? (resolveThreadActivityTimestamp(singleThread) ?? singleThread.createdAt)
-                : null;
-              const singleTitle = singleThread?.title.trim() ?? "";
-              const singleSubtitle =
-                singleTitle.length > 0 && singleTitle !== bot.name
-                  ? singleTitle
-                  : (bot.purpose ?? null);
-
               const activeThreads = isExpanded
                 ? botThreads.filter((thread) => thread.settledOverride !== "settled")
                 : [];
@@ -998,72 +1057,41 @@ function EnvironmentBotThreads(props: {
               const renderTreeChildRow = (thread: EnvironmentThreadShell) => {
                 const threadKey = scopedThreadKey(environmentId, thread.id);
                 const isSelected = props.selectedThreadKey === threadKey;
-                const isSettled = thread.settledOverride === "settled";
+
                 const activity = threadActivityKind(thread, now);
                 const timestamp = resolveThreadActivityTimestamp(thread) ?? thread.createdAt;
-                return (
-                  <View
-                    key={threadKey}
-                    className={cn(
-                      "flex-row items-center rounded-xl pr-1",
-                      isSelected && "bg-surface-secondary",
-                      isSettled && !isSelected && "opacity-70",
+                return renderConversation(
+                  thread,
+                  bot,
+                  true,
+                  <>
+                    {activity === "approval" || activity === "question" ? (
+                      <View className="h-2 w-2 rounded-full bg-warning" />
+                    ) : activity === "failed" ? (
+                      <View className="h-2 w-2 rounded-full bg-danger" />
+                    ) : activity === "working" ? (
+                      <View className="h-2 w-2 rounded-full bg-info" />
+                    ) : activity === "unread" ? (
+                      <View className="h-2 w-2 rounded-full bg-primary" />
+                    ) : (
+                      <SymbolView
+                        name="bubble.left"
+                        size={16}
+                        tintColorClassName="accent-icon-muted"
+                        type="monochrome"
+                      />
                     )}
-                  >
-                    {/* Horizontal branch line connecting to the left vertical tree rail */}
-                    <View className="-ml-3.5 mr-2 h-px w-3 bg-border" />
-                    <Pressable
-                      accessibilityRole="button"
-                      onPress={() => actions.openThread(thread.id)}
-                      className="min-h-[44px] min-w-0 flex-1 flex-row items-center gap-2 py-2 pr-1 active:opacity-70"
-                    >
-                      {activity === "approval" || activity === "question" ? (
-                        <View className="h-2 w-2 rounded-full bg-warning" />
-                      ) : activity === "failed" ? (
-                        <View className="h-2 w-2 rounded-full bg-danger" />
-                      ) : activity === "working" ? (
-                        <View className="h-2 w-2 rounded-full bg-info" />
-                      ) : activity === "unread" ? (
-                        <View className="h-2 w-2 rounded-full bg-primary" />
-                      ) : (
-                        <SymbolView
-                          name="bubble.left"
-                          size={16}
-                          tintColorClassName="accent-icon-muted"
-                          type="monochrome"
-                        />
+                    <Text
+                      className={cn(
+                        "min-w-0 flex-1 text-base text-foreground",
+                        activity === "unread" || isSelected ? "font-semibold" : "font-t3-medium",
                       )}
-                      <Text
-                        className={cn(
-                          "min-w-0 flex-1 text-base text-foreground",
-                          activity === "unread" || isSelected ? "font-semibold" : "font-t3-medium",
-                        )}
-                        numberOfLines={1}
-                      >
-                        {thread.title.trim() || bot.name}
-                      </Text>
-                      <StatusPillOrTime activity={activity} timestamp={timestamp} />
-                    </Pressable>
-                    <Menu
-                      actions={buildThreadMenuActions(thread, false)}
-                      onPressAction={({ nativeEvent }) =>
-                        handleThreadMenuAction(bot, thread, nativeEvent.event)
-                      }
+                      numberOfLines={1}
                     >
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel={gt`Thread options`}
-                        className="size-[36px] items-center justify-center active:opacity-70"
-                      >
-                        <SymbolView
-                          name="ellipsis"
-                          size={14}
-                          tintColorClassName="accent-icon-muted"
-                          type="monochrome"
-                        />
-                      </Pressable>
-                    </Menu>
-                  </View>
+                      {thread.title.trim() || bot.name}
+                    </Text>
+                    <StatusPillOrTime activity={activity} timestamp={timestamp} />
+                  </>,
                 );
               };
 
@@ -1086,7 +1114,7 @@ function EnvironmentBotThreads(props: {
                       accessibilityState={isNested ? { expanded: isExpanded } : undefined}
                       accessibilityHint={gt`Long press for bot settings`}
                       onPress={() =>
-                        isNested ? toggleBotCollapsed(bot.id) : actions.openThread(directThreadId)
+                        isNested ? toggleBotCollapsed(bot.id) : actions.openThread(bot.homeThreadId)
                       }
                       onLongPress={() => botMenu.openSettings(bot)}
                       className="min-h-[58px] min-w-0 flex-1 flex-row items-center gap-3 py-2.5 pr-1 active:opacity-70"
@@ -1132,16 +1160,11 @@ function EnvironmentBotThreads(props: {
                                 {botThreads.length}
                               </Text>
                             </View>
-                          ) : (
-                            <StatusPillOrTime
-                              activity={singleActivity}
-                              timestamp={singleTimestamp}
-                            />
-                          )}
+                          ) : null}
                         </View>
-                        {(isNested ? bot.purpose : singleSubtitle) ? (
+                        {bot.purpose ? (
                           <Text className="text-xs text-foreground-muted" numberOfLines={1}>
-                            {isNested ? bot.purpose : singleSubtitle}
+                            {bot.purpose}
                           </Text>
                         ) : null}
                       </View>

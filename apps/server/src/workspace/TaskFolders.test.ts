@@ -76,6 +76,18 @@ const fixture = Effect.gen(function* () {
     yield* run(folder, "commit", "-m", "initial");
     return folder;
   });
+  const assertSharedFile = Effect.fnUntraced(function* (link: string, source: string) {
+    const target = yield* fileSystem.readLink(link).pipe(Effect.option);
+    if (Option.isSome(target)) {
+      assert.equal(target.value, source);
+      return;
+    }
+    const info = yield* fileSystem.stat(link);
+    const original = yield* fileSystem.stat(source);
+    assert.equal(info.dev, original.dev);
+    assert.isTrue(Option.isSome(info.ino));
+    assert.deepEqual(info.ino, original.ino);
+  });
   const isLink = (target: string) =>
     fileSystem.readLink(target).pipe(Effect.option, Effect.map(Option.isSome));
   const worktreeCount = (folder: string) =>
@@ -83,7 +95,7 @@ const fixture = Effect.gen(function* () {
       Effect.map((listed) => listed.split("\n").filter((line) => line.startsWith("worktree "))),
       Effect.map((worktrees) => worktrees.length),
     );
-  return { fileSystem, path, tmp, run, repository, isLink, worktreeCount };
+  return { fileSystem, path, tmp, run, repository, isLink, assertSharedFile, worktreeCount };
 });
 
 const tracked = (...folders: ReadonlyArray<string>): ReadonlyArray<ProjectTrackedFolder> =>
@@ -117,10 +129,19 @@ const withState = <A, E>(
   return test(state).pipe(Effect.provide(layerFor(state, policy)), Effect.scoped);
 };
 
+const directoryAlias = (target: string, alias: string) =>
+  Effect.promise(() =>
+    NodeFSP.symlink(
+      target,
+      alias,
+      HostProcess.Platform.defaultValue() === "win32" ? "junction" : "dir",
+    ),
+  );
+
 it.live("lays a plain wrapper out as links around its repositories' worktrees", () =>
   withState((state) =>
     Effect.gen(function* () {
-      const { fileSystem, path, tmp, run, repository, isLink } = yield* fixture;
+      const { assertSharedFile, fileSystem, path, tmp, run, repository, isLink } = yield* fixture;
       const shop = path.join(tmp, "shop");
       const api = yield* repository("shop/services/api");
       const web = yield* repository("shop/web");
@@ -163,14 +184,14 @@ it.live("lays a plain wrapper out as links around its repositories' worktrees", 
         },
       );
       // Shared with the original, never copied.
-      assert.equal(
-        yield* fileSystem.readLink(path.join(root, "AGENTS.md")),
-        path.join(shop, "AGENTS.md"),
-      );
+      yield* assertSharedFile(path.join(root, "AGENTS.md"), path.join(shop, "AGENTS.md"));
       assert.isTrue(yield* isLink(path.join(root, "notes")));
       // The folder leading to a repository is real, and still shows what else it holds.
       assert.isFalse(yield* isLink(path.join(root, "services")));
-      assert.isTrue(yield* isLink(path.join(root, "services", "README.md")));
+      yield* assertSharedFile(
+        path.join(root, "services", "README.md"),
+        path.join(shop, "services", "README.md"),
+      );
       // A tracked repository that was not chosen is absent: a link would be the original checkout.
       assert.isFalse(yield* fileSystem.exists(path.join(root, "unpicked")));
       // So is a chosen one with no commit yet, which has nothing to branch from.
@@ -185,10 +206,7 @@ it.live("lays a plain wrapper out as links around its repositories' worktrees", 
       // A file of the thread's own keeps the folder, and a folder that stays keeps its links.
       yield* fileSystem.writeFileString(path.join(root, "draft.md"), "mine\n");
       yield* taskFolders.remove({ root, force: false, forget: true, projectCommands: "permitted" });
-      assert.equal(
-        yield* fileSystem.readLink(path.join(root, "AGENTS.md")),
-        path.join(shop, "AGENTS.md"),
-      );
+      yield* assertSharedFile(path.join(root, "AGENTS.md"), path.join(shop, "AGENTS.md"));
     }),
   ),
 );
@@ -675,7 +693,7 @@ it.live("keeps a worktree while another project's folder lies inside it", () =>
       const plain = path.join(tmp, "plain");
       yield* run(api, "worktree", "add", "-q", "-b", "plain", plain);
       const link = path.join(tmp, "link");
-      yield* fileSystem.symlink(plain, link);
+      yield* directoryAlias(plain, link);
       state.otherProjectRoots = [link];
       assert.include((yield* remove(plain).pipe(Effect.flip)).message, "still used");
       assert.isTrue(yield* fileSystem.exists(plain));
@@ -1285,7 +1303,7 @@ it.live("selects every tracked repository up to eight and none beyond", () =>
 it.live("adds a repository to an existing task folder on the thread's branch", () =>
   withState((state) =>
     Effect.gen(function* () {
-      const { fileSystem, path, tmp, run, repository, isLink } = yield* fixture;
+      const { assertSharedFile, fileSystem, path, tmp, run, repository, isLink } = yield* fixture;
       const taskFolders = yield* TaskFolders.TaskFolders;
       const shop = path.join(tmp, "shop");
       const api = yield* repository("shop/api");
@@ -1318,8 +1336,8 @@ it.live("adds a repository to an existing task folder on the thread's branch", (
       // The link that stood for `tools` becomes a folder: the worktree, and links to the rest.
       yield* taskFolders.addRepository({ threadId, repositoryPath: late });
       assert.isFalse(yield* isLink(path.join(root, "tools")));
-      assert.equal(
-        yield* fileSystem.readLink(path.join(root, "tools", "run.sh")),
+      yield* assertSharedFile(
+        path.join(root, "tools", "run.sh"),
         path.join(shop, "tools", "run.sh"),
       );
       assert.equal(
@@ -1375,7 +1393,7 @@ it.live("adds a repository to an existing task folder on the thread's branch", (
 it.live("keeps a repository git will not remove and removes the rest", () =>
   withState((state) =>
     Effect.gen(function* () {
-      const { fileSystem, path, tmp, repository, worktreeCount } = yield* fixture;
+      const { assertSharedFile, fileSystem, path, tmp, repository, worktreeCount } = yield* fixture;
       const taskFolders = yield* TaskFolders.TaskFolders;
       const shop = path.join(tmp, "shop");
       const api = yield* repository("shop/api");
@@ -1405,10 +1423,7 @@ it.live("keeps a repository git will not remove and removes the rest", () =>
       );
       assert.equal(yield* worktreeCount(web), 1);
       // The folder stays, so the files it shares with the project stay reachable in it.
-      assert.equal(
-        yield* fileSystem.readLink(path.join(root, "AGENTS.md")),
-        path.join(shop, "AGENTS.md"),
-      );
+      yield* assertSharedFile(path.join(root, "AGENTS.md"), path.join(shop, "AGENTS.md"));
       // The record now lists only what is still on disk.
       assert.deepEqual(
         (yield* taskFolders.find(root))?.repositories.map((entry) => entry.repositoryPath),
@@ -1737,7 +1752,7 @@ it.effect("findWorktreeThreadIds matches threads that store a symlink alias of t
     const worktree = path.join(tmp, "feature");
     const alias = path.join(tmp, "feature-alias");
     yield* fileSystem.makeDirectory(worktree);
-    yield* fileSystem.symlink(worktree, alias);
+    yield* directoryAlias(worktree, alias);
 
     const aliasOwnerId = ThreadId.make("thread:worktree-alias-owner");
     const otherId = ThreadId.make("thread:worktree-other");

@@ -15,12 +15,9 @@ import { Button } from "../../components/ui/Button";
 import { Menu } from "../../components/ui/Menu";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import {
-  DEFAULT_MOBILE_BOTS_LAYOUT,
   DEFAULT_MOBILE_BOTS_LIST_STYLE,
-  MOBILE_BOTS_LAYOUTS,
   MOBILE_BOTS_LIST_STYLES,
   type CustomBotTemplatePreference,
-  type MobileBotsLayout,
   type MobileBotsListStyle,
 } from "../../persistence/mobile-preferences";
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
@@ -55,17 +52,10 @@ const EMPTY_TEMPLATE_DRAFT: TemplateDraft = {
   reports: "",
 };
 
-const MOBILE_BOT_LAYOUT_LABELS: Record<MobileBotsLayout, string> = {
-  tab: msg("Tab menu"),
-  inline: msg("Sidebar section"),
-  switcher: msg("Sidebar switcher"),
-  "bar-top": msg("Top bookmark bar"),
-  "bar-bottom": msg("Bottom bookmark bar"),
-};
-
 const MOBILE_BOT_LIST_STYLE_LABELS: Record<MobileBotsListStyle, string> = {
   flat: msg("Thread list (default)"),
-  grouped: msg("Grouped by bot"),
+  adjacent: msg("By bot, conversations only"),
+  grouped: msg("Nested under bot names"),
 };
 
 /**
@@ -112,36 +102,15 @@ function BotDisplaySection() {
   const resolve = useMessages();
   const preferencesResult = useAtomValue(mobilePreferencesAtom);
   const savePreferences = useAtomCommand(saveMobilePreferences);
-  const currentLayout: MobileBotsLayout = AsyncResult.isSuccess(preferencesResult)
-    ? (preferencesResult.value.sidebarBotsLayout ?? DEFAULT_MOBILE_BOTS_LAYOUT)
-    : DEFAULT_MOBILE_BOTS_LAYOUT;
   const currentStyle: MobileBotsListStyle = AsyncResult.isSuccess(preferencesResult)
     ? (preferencesResult.value.botsListStyle ?? DEFAULT_MOBILE_BOTS_LIST_STYLE)
     : DEFAULT_MOBILE_BOTS_LIST_STYLE;
 
-  const layoutLabel = (layout: MobileBotsLayout) =>
-    layout === DEFAULT_MOBILE_BOTS_LAYOUT
-      ? gt`Tab menu (default)`
-      : resolve(MOBILE_BOT_LAYOUT_LABELS[layout]);
-
   return (
     <SettingsSection title={gt`Bot display`}>
       <SelectRow
-        label={gt`Layout`}
-        value={layoutLabel(currentLayout)}
-        actions={MOBILE_BOTS_LAYOUTS.map((layout) => ({
-          id: layout,
-          title: layoutLabel(layout),
-        }))}
-        onSelect={(id) => {
-          const picked = MOBILE_BOTS_LAYOUTS.find((candidate) => candidate === id);
-          if (picked !== undefined) void savePreferences({ sidebarBotsLayout: picked });
-        }}
-      />
-      <SelectRow
         label={gt`Bot list view`}
         value={resolve(MOBILE_BOT_LIST_STYLE_LABELS[currentStyle])}
-        borderTop
         actions={MOBILE_BOTS_LIST_STYLES.map((style) => ({
           id: style,
           title: resolve(MOBILE_BOT_LIST_STYLE_LABELS[style]),

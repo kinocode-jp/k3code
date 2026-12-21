@@ -1,3 +1,4 @@
+import { errorText } from "@t3tools/client-runtime/contract-labels";
 import { msg, T, useGT, useMessages, type Msg } from "gt-react-native";
 
 import { Button } from "../../components/ui/Button";
@@ -288,6 +289,7 @@ export function WorktreeSetupDetails({
   onClose,
 }: WorktreeSetupCardProps & { readonly onClose: () => void }) {
   const gt = useGT();
+  const m = useMessages();
   const insets = useSafeAreaInsets();
   const canCancel = snapshot.phase === "running" && !turnStarted;
   return (
@@ -318,7 +320,7 @@ export function WorktreeSetupDetails({
           ))}
         {snapshot.phase === "failed" && snapshot.error ? (
           <Text selectable className="ml-8 mt-2 text-xs text-danger-foreground">
-            {snapshot.error}
+            {errorText(snapshot.error, m)}
           </Text>
         ) : null}
         {canCancel ? (

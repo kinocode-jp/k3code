@@ -532,6 +532,11 @@ export interface OrchestratorV2Shape {
   readonly dispatch: (
     command: DispatchCommand,
   ) => Effect.Effect<OrchestratorV2DispatchResult, OrchestratorV2Error>;
+  readonly replaceBotPlaceholder: (
+    threadId: ThreadId,
+    expectedTitle: string,
+    title: string,
+  ) => Effect.Effect<void, OrchestratorProjectionError>;
   readonly autoArmLimitRecovery: (input: {
     readonly commandId: CommandId;
     readonly threadId: ThreadId;
@@ -5206,7 +5211,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         return yield* new OrchestratorDispatchError({
           commandId: command.commandId,
           commandType: command.type,
-          cause: "Thread groups is off on this machine. Turn it on in its Settings → Labs.",
+          cause:
+            "Thread groups is off on this machine. Turn it on in Settings → Chat & voice → Threads → Thread groups.",
         });
       }
       if (command.expectedGroup !== undefined && !sameGroup(command.expectedGroup)) {
@@ -20440,6 +20446,35 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       return effectOutbox.awaitSettled(`effect:restart-continuation:${run.id}`).pipe(Effect.ignore);
     }),
     dispatch: dispatchWithReceipt,
+    replaceBotPlaceholder: Effect.fn("OrchestratorV2.replaceBotPlaceholder")(
+      function (threadId, expectedTitle, title) {
+        return threadDispatch
+          .withLock(
+            threadId,
+            Effect.gen(function* () {
+              const thread = yield* projectionStore.getThread(threadId);
+              if (
+                thread.title !== expectedTitle ||
+                thread.titleRenamed !== undefined ||
+                thread.titleRegeneration != null ||
+                thread.deletedAt != null
+              )
+                return;
+              const now = yield* DateTime.now;
+              yield* writeSystemEvents([
+                {
+                  type: "thread.metadata-updated",
+                  threadId,
+                  providerInstanceId: thread.providerInstanceId,
+                  occurredAt: now,
+                  payload: { ...thread, title, titleRenamed: false },
+                },
+              ]);
+            }),
+          )
+          .pipe(Effect.mapError((cause) => new OrchestratorProjectionError({ threadId, cause })));
+      },
+    ),
     autoArmLimitRecovery: Effect.fn("OrchestratorV2.autoArmLimitRecovery")(function (input) {
       return threadDispatch.withLock(
         input.threadId,

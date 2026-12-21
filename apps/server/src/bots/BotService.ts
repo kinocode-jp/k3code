@@ -21,10 +21,13 @@ import {
   ScheduledTaskId,
   ThreadId,
   botIdOfTags,
+  botOfThread,
   botLookAroundTaskId,
   botReflectTaskId,
   botTag,
 } from "@t3tools/contracts";
+import { OrchestratorV2 } from "../orchestration-v2/Orchestrator.ts";
+import { truncate } from "@t3tools/shared/String";
 import { isLegacyGuideSoul } from "@t3tools/shared/k3GuideBot";
 import * as Semaphore from "effect/Semaphore";
 import * as Clock from "effect/Clock";
@@ -576,7 +579,7 @@ export const make = Effect.fnUntraced(function* ({
             commandId: yield* commandId,
             threadId,
             projectId,
-            title: input.name,
+            title: "New thread",
             modelSelection: input.modelSelection,
             runtimeMode: input.runtimeMode,
             interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,
@@ -816,16 +819,81 @@ export const make = Effect.fnUntraced(function* ({
   });
 });
 
+export const repairBotTitles = Effect.fn("BotService.repairBotTitles")(function* (
+  bots: readonly Bot[],
+) {
+  if (!bots.length) return;
+  const sql = yield* SqlClient.SqlClient;
+  const orchestrator = yield* OrchestratorV2;
+  const rows = yield* sql<{
+    thread_id: string;
+    project_id: string;
+    title: string;
+    tags: string | null;
+    prompt: string | null;
+    has_messages: number;
+  }>`
+    SELECT t.thread_id, t.project_id, t.title, json_extract(t.payload_json, '$.tags') AS tags,
+      EXISTS (
+        SELECT 1 FROM orchestration_v2_projection_messages m WHERE m.thread_id = t.thread_id
+      ) AS has_messages,
+      (
+        SELECT substr(json_extract(m.payload_json, '$.text'), 1, 4096)
+        FROM orchestration_v2_projection_messages m
+        WHERE m.thread_id = t.thread_id AND m.role = 'user'
+          AND json_extract(m.payload_json, '$.createdBy') = 'user'
+          AND json_extract(m.payload_json, '$.workflowScript') IS NOT 1
+          AND json_extract(m.payload_json, '$.scheduledTaskId') IS NULL
+          AND trim(json_extract(m.payload_json, '$.text')) NOT IN ('', '/compact')
+        ORDER BY m.created_at, m.message_id LIMIT 1
+      ) AS prompt
+    FROM orchestration_v2_projection_threads t
+    WHERE t.deleted_at IS NULL AND t.title IN (SELECT name FROM bots)
+      AND json_extract(t.payload_json, '$.titleRenamed') IS NULL
+      AND json_extract(t.payload_json, '$.titleRegeneration') IS NULL
+      AND json_extract(t.payload_json, '$.createdBy') = 'user'
+  `.pipe(NodeSqliteClient.readOnly);
+  for (const row of rows) {
+    const threadId = ThreadId.make(row.thread_id);
+    const tags = row.tags
+      ? yield* decodeStringArrayJson(row.tags).pipe(
+          Effect.orElseSucceed(() => [] as readonly string[]),
+        )
+      : [];
+    const bot = botOfThread(bots, {
+      id: threadId,
+      projectId: ProjectId.make(row.project_id),
+      source: { tags },
+    });
+    if (bot?.name !== row.title || (!row.prompt && row.has_messages)) continue;
+    const title = row.prompt
+      ? truncate(row.prompt.replace(/\s+/gu, " ").normalize("NFC"))
+      : "New thread";
+    if (!title || title === row.title) continue;
+    yield* orchestrator
+      .replaceBotPlaceholder(threadId, row.title, title)
+      .pipe(
+        Effect.catch((cause) =>
+          Effect.logWarning("Bot会話名を更新できませんでした", { threadId, cause }),
+        ),
+      );
+  }
+});
 export const layer = Layer.effect(
   BotService,
   Effect.gen(function* () {
     const skills = yield* Effect.serviceOption(BotSkillService);
-    return yield* make({
+    const service = yield* make({
       threads: yield* ThreadManagementService.ThreadManagementService,
       memory: yield* BotMemory,
       ...(skills._tag === "Some" ? { skills: skills.value } : {}),
       projects: yield* ProjectService,
       scheduledTasks: yield* ScheduledTaskService.ScheduledTaskService,
     });
+    yield* service.list().pipe(
+      Effect.flatMap(({ bots }) => repairBotTitles(bots)),
+      Effect.catch((cause) => Effect.logWarning("Bot会話名を確認できませんでした", { cause })),
+    );
+    return service;
   }),
 );

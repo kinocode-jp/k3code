@@ -9,11 +9,12 @@ import {
   collectLimitAccounts,
   collectLimitPools,
   displayLimitWindows,
+  limitAccountLocation,
+  limitAccountName,
   paceOf,
   paceRemainingPercent,
   remainingPercent,
   usageLimitDisplayPercent,
-  type LimitAccount,
   type LimitPoolMember,
   type LimitPoolWindow,
 } from "@t3tools/shared/usageLimits";
@@ -35,7 +36,6 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { ProviderIcon } from "../../components/ProviderIcon";
-import type { MessageResolver } from "../../i18n/messages";
 import { SettingsScreen } from "../settings/components/SettingsScreen";
 import { environmentPresentations } from "../../state/presentation";
 import { NativeWorkspaceTabActivityContext } from "../../native/v5-workspace-context";
@@ -48,14 +48,6 @@ const PACE_LABEL = {
   on: msg("On pace"),
   under: msg("Under pace"),
 } as const;
-
-function accountName(account: LimitAccount, resolve: MessageResolver) {
-  if (account.displayName) return account.displayName;
-  if (!account.email) return providerClients.get(account.driver)?.label ?? account.driver;
-  return (
-    emailInitials(account.email) || resolve(msg({ context: "fallback account name" })`Account`)
-  );
-}
 
 function emailInitials(email: string) {
   const [local = "", domain = ""] = email.split("@");
@@ -308,10 +300,13 @@ export function UsageLimitsSection({
     environmentPresentations.presentationsWithProvidersAtom,
     use(NativeWorkspaceTabActivityContext)?.active ?? true,
   );
-  const selected =
-    selectedEnvironmentIds === null
-      ? presentations
-      : new Map([...presentations].filter(([id]) => selectedEnvironmentIds.has(id)));
+  const selected = new Map(
+    [...presentations].filter(
+      ([id, presentation]) =>
+        presentation.connection.phase === "connected" &&
+        (selectedEnvironmentIds === null || selectedEnvironmentIds.has(id)),
+    ),
+  );
   const pools = collectLimitPools(collectLimitAccounts(selected), now);
   const quotaSources = collectHttpQuotaSources(selected);
   const m = useMessages();
@@ -366,13 +361,18 @@ export function UsageLimitsSection({
         const poolColor = colors[usageProviderKind(pool.driver) ?? "codex"];
         const single = pool.accounts.length === 1 ? pool.accounts[0] : undefined;
         if (single) {
-          const account = accountName(single, m);
+          const account = limitAccountName(single) ?? provider;
           const count = single.limits.resetCredits?.availableCount ?? 0;
           const credits =
             count > 0
               ? gt`${plural({ count }, { one: part`${{ count }} reset credit banked`, other: part`${{ count }} reset credits banked` })}`
               : undefined;
-          const accountLabel = [provider, account === provider ? null : account, credits]
+          const accountLabel = [
+            provider,
+            account === provider ? null : account,
+            limitAccountLocation(single),
+            credits,
+          ]
             .filter(Boolean)
             .join(", ");
           const heading = (
@@ -385,6 +385,9 @@ export function UsageLimitsSection({
                     {account}
                   </Text>
                 ) : null}
+                <Text className="text-xs text-foreground-muted">
+                  {[single.plan, limitAccountLocation(single)].filter(Boolean).join(" · ")}
+                </Text>
               </View>
               {count > 0 ? (
                 <View
@@ -453,31 +456,35 @@ export function UsageLimitsSection({
               </Text>
             </View>
             {pool.accounts.map((account) => {
-              const name = accountName(account, m);
+              const name =
+                limitAccountName(account) ?? m(msg({ context: "fallback account name" })`Account`);
               const count = account.limits.resetCredits?.availableCount ?? 0;
               const credits =
                 count > 0
                   ? gt`${plural({ count }, { one: part`${{ count }} reset credit banked`, other: part`${{ count }} reset credits banked` })}`
                   : undefined;
-              const accountLabel = [provider, name === provider ? null : name, credits]
+              const accountLabel = [
+                provider,
+                name === provider ? null : name,
+                limitAccountLocation(account),
+                credits,
+              ]
                 .filter(Boolean)
                 .join(", ");
               return (
                 <View key={account.key} className="gap-3 border-t border-border-subtle pt-3">
                   <View className="flex-row items-center gap-2">
                     {account.email ? <AccountChip email={account.email} /> : null}
-                    <View className="min-w-0 flex-1 flex-row items-baseline gap-1.5">
+                    <View className="min-w-0 flex-1 gap-0.5">
                       <Text
                         numberOfLines={1}
                         className="min-w-0 shrink text-sm font-t3-medium text-foreground"
                       >
                         {name}
                       </Text>
-                      {account.plan ? (
-                        <Text numberOfLines={1} className="shrink text-xs text-foreground-muted">
-                          · {account.plan}
-                        </Text>
-                      ) : null}
+                      <Text className="text-xs text-foreground-muted">
+                        {[account.plan, limitAccountLocation(account)].filter(Boolean).join(" · ")}
+                      </Text>
                     </View>
                     {count > 0 ? (
                       <View
@@ -608,10 +615,13 @@ export function UsageLimitAccountScreen({ route }: AccountScreenProps) {
   const now = useNowMinuteMs();
   const selectedIds =
     environmentIds === null ? null : new Set(environmentIds.map((id) => EnvironmentId.make(id)));
-  const selected =
-    selectedIds === null
-      ? presentations
-      : new Map([...presentations].filter(([id]) => selectedIds.has(id)));
+  const selected = new Map(
+    [...presentations].filter(
+      ([id, presentation]) =>
+        presentation.connection.phase === "connected" &&
+        (selectedIds === null || selectedIds.has(id)),
+    ),
+  );
   const accounts = collectLimitAccounts(selected);
   const account = accounts.find((candidate) => candidate.key === accountKey);
   const driverPool = collectLimitPools(accounts, now).find(

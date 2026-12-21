@@ -54,6 +54,17 @@ function makePreferencesState(
 }
 
 describe("mobile preferences state", () => {
+  it("Bot表示の切り替えで3種類を一巡する", () => {
+    const next = MobilePreferences.nextMobileBotsListStyle;
+    const start = MobilePreferences.DEFAULT_MOBILE_BOTS_LIST_STYLE;
+    expect([start, next(start), next(next(start)), next(next(next(start)))]).toEqual([
+      "flat",
+      "adjacent",
+      "grouped",
+      "flat",
+    ]);
+  });
+
   it.effect("プロンプトの保存失敗時は仮の変更を戻し、同じ本文で再試行できる", () =>
     Effect.gen(function* () {
       const previous = { id: "tests", label: "テスト", prompt: "変更前", enabled: true };

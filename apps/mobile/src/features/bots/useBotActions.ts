@@ -1,3 +1,4 @@
+import { deriveThreadTitleSeed } from "@t3tools/client-runtime/operations";
 import { useAtomValue } from "@effect/atom-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import {
@@ -7,6 +8,7 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import {
   type Bot,
+  botTag,
   DEFAULT_PROVIDER_INTERACTION_MODE,
   type EnvironmentId,
   type ProjectIconOverride,
@@ -34,6 +36,14 @@ export function useBotActions(environmentId: EnvironmentId) {
   });
   const createThread = useAtomCommand(threadEnvironment.create, {
     label: "bot conversation",
+    reportFailure: false,
+  });
+  const setTag = useAtomCommand(threadEnvironment.setTag, {
+    label: "bot tag conversation",
+    reportFailure: false,
+  });
+  const discard = useAtomCommand(threadEnvironment.delete, {
+    label: "bot discard conversation",
     reportFailure: false,
   });
   const uploadBotIcon = useAtomCommand(serverEnvironment.uploadBotIcon, {
@@ -72,7 +82,7 @@ export function useBotActions(environmentId: EnvironmentId) {
       input: {
         threadId,
         projectId: bot.projectId,
-        title: bot.name,
+        title: deriveThreadTitleSeed({ text: "", attachments: [] }),
         modelSelection: bot.modelSelection,
         runtimeMode: bot.runtimeMode,
         interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,
@@ -81,6 +91,14 @@ export function useBotActions(environmentId: EnvironmentId) {
       },
     });
     if (failure(gt`Could not start a conversation`, result)) return;
+    const tagged = await setTag({
+      environmentId,
+      input: { threadId, tag: botTag(bot.id), tagged: true },
+    });
+    if (failure(gt`Could not start a conversation`, tagged)) {
+      void discard({ environmentId, input: { threadId, onlyIfUnused: true } });
+      return;
+    }
     openThread(threadId);
   };
 

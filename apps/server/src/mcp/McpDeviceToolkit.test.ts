@@ -362,7 +362,7 @@ it.effect("registers the device tools and returns the screenshot as image conten
       expect(denied.content).toEqual([
         {
           type: "text",
-          text: "Agent device access is turned off for this environment. Ask the user to turn on the Device hub and Agent device access in Settings > Integrations > Devices; it applies when the agent session next starts, such as in a new thread.",
+          text: "Agent device access is turned off for this environment. In desktop Settings, enable Tools & automation > Simulators > Use devices, then Connections & access > Agent permissions > Agents can use devices. In Japanese, search for 「デバイスを使用」 and 「エージェントによるデバイスの使用」. Start a new agent session to apply the changes.",
         },
       ]);
     }),

@@ -25,6 +25,12 @@ export const t3CodeOrchestrationSections = (
 
 Ordinary coding tasks need no T3 tools.
 
+- For K3 Code settings, prefer current client labels over old bot menus or config keys. Desktop/web paths follow. On mobile or if unsure, give a search term and verify availability before naming a path.
+  - Tools & automation → Simulators → Use devices (ツールと自動化 → シミュレーター → デバイスを使用)
+  - Connections & access → Agent permissions → Agents can use devices (接続と権限 → AIに許可する操作 → エージェントによるデバイスの使用)
+  - Projects & Git → Worktrees → Worktree location (プロジェクトとGit → ワークツリー → ワークツリーの場所)
+  - AI & usage limits → Providers (AIと利用上限 → プロバイダー)
+
 - ${
     nativeSubagents
       ? `Subagents: use your native tool when the child uses your provider, a model it offers and no settings beyond yours (Claude \`Agent\`, \`run_in_background:false\`; Codex \`spawn_agent\`, then wait). Use \`delegate_task\` for another provider's model (native types too), user-asked settings, children past native slots, a separate checkout (\`isolation:"worktree"\`), or \`delegate_task\` by name. Background agent: \`delegate_task\`, never a background \`Agent\`.`

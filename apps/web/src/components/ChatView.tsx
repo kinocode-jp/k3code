@@ -1489,6 +1489,7 @@ export default function ChatView(props: ChatViewProps) {
   const activeBot =
     activeThread && activeThreadProjectId !== undefined
       ? botOfThread(environmentBots, {
+          id: activeThread.id,
           projectId: activeThreadProjectId,
           ...(activeThreadShell?.source ? { source: activeThreadShell.source } : {}),
         })
@@ -4510,18 +4511,7 @@ export default function ChatView(props: ChatViewProps) {
                   }
                   setThreadError={setThreadError}
                   setThreadErrorBannerDismissTick={setThreadErrorBannerDismissTick}
-                >
-                  {floatingUsagePanel && usageLimitsBanner && canOperateThread && (
-                    <div
-                      className="flex min-h-0 flex-col items-end px-3 pt-1"
-                      inert={queuedRunEdit.isSaving}
-                    >
-                      <div className="pointer-events-auto w-full max-w-md overflow-y-auto overscroll-contain rounded-xl bg-background shadow-lg">
-                        <ComposerBannerStack items={[usageLimitsBanner]} detached />
-                      </div>
-                    </div>
-                  )}
-                </ChatBannerLane>
+                />
               );
             })()}
             <div
@@ -4720,7 +4710,7 @@ export default function ChatView(props: ChatViewProps) {
                     <ChildThreadApprovals threadRef={activeThreadRef} />
                     {composerMounted && (canOperateThread || activeBot !== null) ? (
                       <div
-                        className="mb-px flex min-h-12 min-w-0 items-center gap-1.5 empty:hidden"
+                        className="relative mb-px flex min-h-12 min-w-0 items-center gap-1.5 empty:hidden"
                         inert={queuedRunEdit.isSaving}
                       >
                         {activeBot !== null ? (
@@ -4739,6 +4729,18 @@ export default function ChatView(props: ChatViewProps) {
                             />
                           )}
                         {usagePill}
+                        {floatingUsagePanel && usageLimitsBanner && canOperateThread && (
+                          <div
+                            className={cn(
+                              "absolute end-0 bottom-full z-10 w-full max-w-md overflow-y-auto overscroll-contain rounded-xl bg-background shadow-lg",
+                              isDraftHeroState
+                                ? "max-h-[max(6rem,calc(50dvh-6rem))]"
+                                : "max-h-[50dvh]",
+                            )}
+                          >
+                            <ComposerBannerStack items={[usageLimitsBanner]} detached />
+                          </div>
+                        )}
                       </div>
                     ) : null}
                     <div className="relative">

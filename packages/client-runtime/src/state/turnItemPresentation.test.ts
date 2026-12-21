@@ -1,3 +1,5 @@
+import { mSource } from "gt-i18n";
+import { errorText, workspaceFailureLabel } from "../contractLabels.ts";
 import {
   ORCHESTRATION_V2_WORKSPACE_PREPARATION_FAILURE_CODE,
   RunId,
@@ -55,6 +57,38 @@ function preparationFailure(
   };
 }
 
+it("作業ツリー作成の権限エラーはパスを残し、他の失敗は書き換えない", () => {
+  const path = String.raw`C:\Project\.agents`;
+  const message =
+    "Workspace preparation failed during provision worktree: Could not create the worktrees: PermissionDenied: FileSystem.symlink (" +
+    path +
+    ")";
+  const display = workspaceFailureLabel({
+    code: ORCHESTRATION_V2_WORKSPACE_PREPARATION_FAILURE_CODE,
+    message,
+  });
+  expect(display?.message).toContain(path);
+  expect(display?.message).not.toContain("FileSystem.symlink");
+  expect(workspaceFailureLabel({ message })).toBeNull();
+});
+it("準備の工程と既知の原因を翻訳し、外部コマンドの詳細を保持する", () => {
+  const resolve = ((label: Parameters<typeof mSource>[0]) =>
+    label === "Run setup script"
+      ? "スクリプト実行"
+      : label === "Permission denied"
+        ? "権限不足"
+        : mSource(label)) as typeof mSource;
+  expect(
+    errorText(
+      "Workspace preparation failed during run setup script: PermissionDenied: FileSystem.open (C:/x)",
+      resolve,
+    ),
+  ).toBe("Workspace preparation failed · スクリプト実行 · 権限不足 · C:/x");
+  expect(
+    errorText("Workspace preparation failed during run setup script: npm failed\nexit 2", resolve),
+  ).toContain("スクリプト実行 · npm failed\nexit 2");
+  expect(errorText("third-party error", resolve)).toBe("third-party error");
+});
 const worktree = { type: "worktree", baseRef: "main" } as const;
 function run(
   status: OrchestrationV2Run["status"],

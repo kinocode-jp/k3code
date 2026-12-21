@@ -1,3 +1,5 @@
+import { msg, type M } from "gt-i18n";
+import { managedCapabilityDenial, managedRuntimeModeDenial } from "../contractLabels.ts";
 /**
  * One-use pairing codes minted on an environment with the user's own session there: a code
  * for linking, so a link card can be answered without fetching a code by hand, and a code
@@ -6,7 +8,11 @@
  */
 import {
   type AuthCreatePairingCredentialInput,
-  type AuthMcpClientAccess,
+  AuthMcpClientAccess,
+  type ManagedPolicySummary,
+  type AuthSessionState,
+  mcpClientScopes,
+  sessionGrantsScope,
   type AuthPairingCredentialResult,
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
@@ -138,4 +144,41 @@ export function createMcpApprovalCodeCommand<R, E>(
     execute: (access: AuthMcpClientAccess) =>
       mintOnEnvironment({ label: MCP_APPROVAL_CODE_LABEL, access }),
   });
+}
+
+/** The level MCP setup starts at: Auto, else the next one down that can be granted. */
+export const DEFAULT_MCP_ACCESS_LEVELS: readonly AuthMcpClientAccess[] = [
+  "auto",
+  "auto-accept-edits",
+  "approval-required",
+  "read-only",
+];
+
+/** Why each level cannot be granted on this environment; absent when it can. */
+export function mcpLevelDenials(
+  session: AuthSessionState | null | undefined,
+  canMint: boolean,
+  policy: ManagedPolicySummary | undefined,
+  environmentLabel: string,
+  resolve: M,
+) {
+  // The server refuses codes for any level when its policy keeps remote clients out.
+  const remoteDenial = managedCapabilityDenial(policy, "remoteClients", resolve);
+  return new Map(
+    AuthMcpClientAccess.literals.flatMap((level) => {
+      const reason =
+        remoteDenial ??
+        (!canMint
+          ? resolve(
+              msg`This device needs the Manage access permission on ${{ environment: environmentLabel }}.`,
+            )
+          : session == null ||
+              !mcpClientScopes(level).every((scope) => sessionGrantsScope(session, scope))
+            ? resolve(msg`This device cannot grant this on ${{ environment: environmentLabel }}.`)
+            : level === "read-only"
+              ? undefined
+              : managedRuntimeModeDenial(policy, level, resolve));
+      return reason === undefined ? [] : [[level, reason] as const];
+    }),
+  );
 }

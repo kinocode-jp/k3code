@@ -1,6 +1,4 @@
 import {
-  AuthAccessWriteScope,
-  AuthOrchestrationOperateScope,
   AuthSettingsWriteScope,
   codexMcpToolApprovalKey,
   isManagedSettingPath,
@@ -180,14 +178,6 @@ function ToolsSections({ environmentId }: { readonly environmentId: EnvironmentI
     writeDisabledReason ??
     (canManage && projectScoped
       ? gt`These servers apply to the whole environment. Select All projects to change them.`
-      : undefined);
-  const hasAccessWrite = useEnvironmentScope(environmentId, AuthAccessWriteScope);
-  const hasOrchestrationOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
-  const canEditExternalCode = canEdit && hasAccessWrite && hasOrchestrationOperate;
-  const externalCodeDisabledReason =
-    editDisabledReason ??
-    (!hasAccessWrite || !hasOrchestrationOperate
-      ? gt`This connection lacks permission to change settings on the selected environment.`
       : undefined);
   const policy = useManagedPolicy(environmentId);
   // A locked server keeps its sign-in too: removing it would sign out, then fail to save.
@@ -429,12 +419,7 @@ function ToolsSections({ environmentId }: { readonly environmentId: EnvironmentI
           </div>
         </FoldedSettingsSection>
       ) : null}
-      <ExternalCodeMcpSection
-        environmentId={environmentId}
-        canEdit={canEditExternalCode}
-        lockedReason={isManagedSettingPath(policy, "externalCodeMcp") ? managed : undefined}
-        disabledReason={externalCodeDisabledReason}
-      />
+      <ExternalCodeMcpSection environmentId={environmentId} />
       {servers.dialog}
     </SettingsPageContainer>
   );

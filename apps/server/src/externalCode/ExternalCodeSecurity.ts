@@ -193,7 +193,8 @@ export function assertProfileAllows(
     return Effect.fail(
       new OrchestratorMcpFailure({
         code: "capability_denied",
-        message: "External Code MCP is disabled in K3 Code Settings → Tools.",
+        message:
+          "External Code MCP is disabled in K3 Code Settings → Tools & automation → MCP → External Code MCP.",
       }),
     );
   }
@@ -205,7 +206,7 @@ export function assertProfileAllows(
       new OrchestratorMcpFailure({
         code: "capability_denied",
         message:
-          "Writes and command execution are currently paused (Pause writes is enabled in K3 Code Settings → Tools).",
+          "Writes and command execution are currently paused (Pause writes is enabled in K3 Code Settings → Tools & automation → MCP → External Code MCP).",
       }),
     );
   }
@@ -610,7 +611,7 @@ export function validateExternalCommand(input: {
     return Effect.fail(
       new OrchestratorMcpFailure({
         code: "capability_denied",
-        message: `Command '${base}' is not in the 'standard' profile allowlist. Switch to 'power' profile in K3 Code Settings → Tools if needed.`,
+        message: `Command '${base}' is not in the 'standard' profile allowlist. Switch to 'power' profile in K3 Code Settings → Tools & automation → MCP → External Code MCP if needed.`,
       }),
     );
   }

@@ -27,6 +27,27 @@
   "aeeabf2cdf4cabc9": "Iniciar agente",
   "c3190af064a382a4": "Parado pelo usuário",
   "0d152217ba893473": "Parado pelo provedor",
+  "5e0ced4de5efd0f0": "Verificar projeto",
+  "1825274d6861eae5": "Ler estado de inicialização",
+  "c6da7a2069ce396b": "Gerar metadados",
+  "fda9516fa4e612a9": "Criar árvore de trabalho",
+  "dd75c523382449f9": "Criar conversa",
+  "dc107189d009a9bd": "Atualizar conversa",
+  "100183e87c4804c4": "Falha ao preparar o espaço de trabalho",
+  "196695f595f8dc32": [
+    "Permissão negada ao criar um link para ",
+    [
+      "path"
+    ],
+    ". Verifique as permissões da pasta da árvore de trabalho."
+  ],
+  "cac08c8332866ea7": "O projeto não existe mais.",
+  "fa28fddf78a68090": [
+    "Não foi possível criar as árvores de trabalho. ",
+    [
+      "reason"
+    ]
+  ],
   "85d9772349b69d25": "Conectando",
   "24356fad345e8d70": "Contando objetos",
   "e737c118a8c08369": "Recebendo objetos",
@@ -11094,6 +11115,7 @@
   "bd4f319919f61b8c": "Execução interrompida",
   "499d4cb718be8538": "Limite de uso atingido",
   "257edec5a125ff6e": "Erro do provedor",
+  "1a82556ad6ac32bf": "Entrada inválida",
   "dd4c9171aa1932db": "Contexto transferido",
   "93518930036bf744": "Thread ramificada",
   "680804065f42e3a9": "Thread criada",
@@ -18277,6 +18299,13 @@
   "80391d61ed9e0839": "Retomar thread",
   "c15fea239e040477": "Abrir o editor de mensagens para compactar e enviar",
   "6ed1f6ebea9e3f63": "Enviar mensagem",
+  "7eeed239725ce652": "Iniciar execução",
+  "e8aebb35b4a290b0": "Registrar falha",
+  "829a550dd795943b": "Permissão negada",
+  "a4e82cdc4a65ec4d": "Arquivo ou pasta não encontrado",
+  "4fd4bf8916ea2d9e": "O arquivo ou a pasta já existe",
+  "f74f46317678a3e0": "Espaço em disco insuficiente",
+  "e6d98f92596d1026": "Tempo limite da solicitação excedido",
   "ec537f9a128255ed": "O snapshot não está mais disponível.",
   "ea6854b703167275": "O snapshot não está pronto para copiar.",
   "27462e1470f4846e": "Preparando a entrada de voz",
@@ -31082,7 +31111,6 @@
   "d6278b217474cf26": "Clipboard access failed.",
   "e39b121cba765caa": "Approval code",
   "bef3a885c71740b3": "Could not copy approval code",
-  "a9fc2540e20dbdc1": "External MCP (Gemini Web)",
   "09186f7aa6b61864": "Could not load the relay settings",
   "675018f3d2abdbc2": "Não foi possível alterar o endpoint MCP externo",
   "0f48546ecf278781": "Aberto",
@@ -36043,6 +36071,7 @@
   "9664d6196205ab00": "expor backend remoto pareamento máquina local interfaces host reiniciar",
   "e40a92cba662a890": "serve magicdns endpoint remoto seguro rede",
   "da569a02e37e8e7a": "windows subsystem linux distro segundo servidor projetos parar backend do windows reiniciar só wsl",
+  "13358be809b1ba8a": "Use in another app (MCP)",
   "c193d5fd09a8ff91": "gemini web antigravity external mcp endpoint remote connector claude chatgpt token connect",
   "6ae9ae0b01122839": "K3 Connect",
   "e62b7889ba91ef83": "k3 connect k3-relay kinocode nuvem auto-hospedado remoto pareamento qr webhook mcp externo registro autônomo",
