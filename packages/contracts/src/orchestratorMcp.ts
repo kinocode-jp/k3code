@@ -58,7 +58,6 @@ import { ModelSelection } from "./modelSelection.ts";
 import { ProviderDriverKind, ProviderInstanceId } from "./providerInstance.ts";
 import { BotId } from "./bot.ts";
 
-/** Runs a scheduled task as a bot: in its project and home folder, with its model and modes. */
 const OrchestratorMcpScheduledTaskBot = BotId.annotate({
   description:
     "Run as this bot (`t3_bot_list`): its project, model and modes, in its folder. Replaces `projectId`.",

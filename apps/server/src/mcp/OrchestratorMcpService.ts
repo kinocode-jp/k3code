@@ -218,12 +218,11 @@ type TerminalTaskStatus = Extract<
   "completed" | "failed" | "cancelled" | "interrupted"
 >;
 
-/** The bot a scheduled task runs as, resolved by the transport from `botId`. */
+/** 予約を動かす Bot。`botId` から呼び出し口が解決する。 */
 export type ScheduledTaskBot = Pick<
   Bot,
   "id" | "name" | "projectId" | "modelSelection" | "runtimeMode" | "interactionMode"
 >;
-/** The bot asked for, and the other enabled bots to offer when it needs more than the caller may grant. */
 export interface ScheduledTaskBots {
   readonly target: ScheduledTaskBot;
   readonly others: ReadonlyArray<ScheduledTaskBot>;
@@ -2779,8 +2778,6 @@ const make = Effect.gen(function* () {
     },
   );
 
-  // A bot runs at its own modes, so a caller may only point a task at a bot it could start itself,
-  // or run it capped at the caller's modes.
   const scheduledTaskBotModes = Effect.fn("OrchestratorMcpService.scheduledTaskBotModes")(
     function* (
       bots: ScheduledTaskBots,
@@ -2854,6 +2851,9 @@ const make = Effect.gen(function* () {
     scheduleTask: Effect.fn("OrchestratorMcpService.scheduleTask")(function* (scope, input, bots) {
       const { parent, limits } = yield* loadCaller(scope, ["runs"]);
       const bot = bots?.target;
+      if (bot === undefined && input.botModes !== undefined) {
+        return yield* failure("invalid_request", "`botModes` needs `botId`.");
+      }
       if (bot !== undefined && input.projectId !== undefined && input.projectId !== bot.projectId) {
         return yield* failure(
           "invalid_request",
@@ -2865,9 +2865,10 @@ const make = Effect.gen(function* () {
       const projectId = bot?.projectId ?? (yield* resolveProjectTarget(parent, input.projectId));
       yield* assertLiveCallerForOtherProject(scope, parent, projectId);
       const project = yield* requireProject(projectId);
+      // Bot を指定した予約は Bot として動かすので、同じプロジェクトにいる呼び出し元のスレッドには結び付けない。
       const bindToCurrentThread =
         input.bindToCurrentThread ??
-        (parent !== undefined && parent.thread.projectId === projectId);
+        (bot === undefined && parent !== undefined && parent.thread.projectId === projectId);
       if (bindToCurrentThread && (parent === undefined || parent.thread.projectId !== projectId)) {
         return yield* failure(
           "invalid_request",
@@ -2974,6 +2975,9 @@ const make = Effect.gen(function* () {
         const existing = yield* loadScheduledTask(input.scheduledTaskId, limits);
         yield* assertLiveCallerForOtherProject(scope, parent, existing.projectId);
         const bot = bots?.target;
+        if (bot === undefined && input.botModes !== undefined) {
+          return yield* failure("invalid_request", "`botModes` needs `botId`.");
+        }
         const modes =
           bots === undefined
             ? existing
@@ -3009,7 +3013,7 @@ const make = Effect.gen(function* () {
             : input.bindToCurrentThread && parent !== undefined
               ? parent.thread.id
               : null;
-        // Moving to another project leaves the old project's thread behind.
+        // 別のプロジェクトへ移すと、元のプロジェクトのスレッドからは外れる。
         const boundAfter =
           threadId !== null && (projectId === existing.projectId || threadId !== existing.threadId);
         // Reset the workspace only when the binding flips, so unbinding cannot leave runs in the shared checkout.

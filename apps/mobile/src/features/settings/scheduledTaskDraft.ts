@@ -302,7 +302,20 @@ export function changeDraftProject(
   return { ...unbindDraftFromThread(draft), projectId, baseRef: "", checkoutPath: "" };
 }
 
-/** Runs the task as a bot: in its project and folder, with its model and permissions. */
+export function leaveDraftBot(
+  draft: ScheduledTaskDraft,
+  projectId: ProjectId | null,
+): ScheduledTaskDraft {
+  const moved =
+    projectId === null
+      ? { ...unbindDraftFromThread(draft), projectId, baseRef: "", checkoutPath: "" }
+      : changeDraftProject(draft, projectId);
+  const restored = draft.task !== null && moved.projectId === draft.task.projectId;
+  return moved.workspace === "root" && moved.threadId === null && !restored
+    ? { ...moved, workspace: "worktree", startFromOrigin: true }
+    : moved;
+}
+
 export function changeDraftBot(
   draft: ScheduledTaskDraft,
   bot: Pick<Bot, "projectId" | "modelSelection" | "runtimeMode" | "interactionMode">,

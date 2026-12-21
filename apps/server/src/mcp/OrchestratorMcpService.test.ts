@@ -4116,6 +4116,10 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
           .pipe(Effect.flip);
         assert.include(refused.message, '"Watcher" (`botId: watcher`)');
         assert.include(refused.message, '`botModes: "capped"`');
+        const withoutBot = yield* mcp
+          .scheduleTask(client, { ...task, botModes: "capped" })
+          .pipe(Effect.flip);
+        assert.include(withoutBot.message, "`botModes` needs `botId`");
       }),
     );
 

@@ -426,7 +426,7 @@ function BotPage(props: {
             ))}
             <ListRow
               icon="calendar.badge.clock"
-              label={gt`Schedule work or react to a webhook`}
+              label={gt`Schedule work for this bot or react to a webhook`}
               onPress={() => {
                 const target = availableTargets.find(
                   (entry) => entry.environmentId === environmentId,

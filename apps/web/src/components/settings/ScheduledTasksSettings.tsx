@@ -135,6 +135,7 @@ import {
   WEBHOOK_SIGNATURE_DEFAULTS,
   changeDraftBot,
   changeDraftProject,
+  leaveDraftBot,
   scheduleDraftErrors,
   toDateTimeLocalValue,
   webhookDeliveryLabel,
@@ -204,7 +205,7 @@ const WEEKDAY_SHORT = [
   msg({ context: "two-letter Saturday" })`Sa`,
 ] as const;
 
-// A Select value that names no bot; bot ids never start with a symbol.
+// 「Bot なし」を表す Select の値。Bot の ID は記号で始まらない。
 const NO_BOT = "-";
 
 const WORKSPACE_MODE_LABELS: Record<WorkspaceMode, string> = {
@@ -490,25 +491,6 @@ export function ScheduledTasksSettings(target: {
     setOpenedLinkTaskId(target.taskId);
     if (editor === null) setEditor({ environmentId: linkedEnvironmentId, task: linkedTask });
   }
-  // A `botId` link (from a bot's page) opens a new task for that bot once, like a `taskId` link.
-  const linkedBots = useEnvironmentBots(
-    target.botId !== undefined ? (linkedEnvironmentId ?? null) : null,
-  ).bots;
-  const linkedBot = linkedBots.find((bot) => bot.id === target.botId && bot.enabled);
-  const [openedLinkBotId, setOpenedLinkBotId] = useState<BotId | undefined>();
-  if (target.botId === undefined && openedLinkBotId !== undefined) {
-    setOpenedLinkBotId(undefined);
-  }
-  if (linkedBot && linkedEnvironmentId !== undefined && openedLinkBotId !== target.botId) {
-    setOpenedLinkBotId(target.botId);
-    if (editor === null) {
-      setEditor({
-        environmentId: linkedEnvironmentId,
-        task: null,
-        template: scheduledTaskBotFields(linkedBot),
-      });
-    }
-  }
   const navigate = useNavigate({ from: "/settings/scheduled-tasks" });
   const closeEditor = () => {
     setEditor(null);
@@ -527,6 +509,30 @@ export function ScheduledTasksSettings(target: {
   const permittedEnvironments = connectedEnvironments.filter(
     (_entry, index) => createPermissions[index],
   );
+  // Bot の画面からの `botId` のリンクは、`taskId` のリンクと同じく、その Bot の新しい予約を 1 回だけ開く。
+  const linkedBots = useEnvironmentBots(
+    target.botId !== undefined ? (linkedEnvironmentId ?? null) : null,
+  ).bots;
+  const linkedBot = linkedBots.find((bot) => bot.id === target.botId && bot.enabled);
+  const [openedLinkBotId, setOpenedLinkBotId] = useState<BotId | undefined>();
+  if (target.botId === undefined && openedLinkBotId !== undefined) {
+    setOpenedLinkBotId(undefined);
+  }
+  if (
+    linkedBot &&
+    linkedEnvironmentId !== undefined &&
+    openedLinkBotId !== target.botId &&
+    permittedEnvironments.some((entry) => entry.environmentId === linkedEnvironmentId)
+  ) {
+    setOpenedLinkBotId(target.botId);
+    if (editor === null) {
+      setEditor({
+        environmentId: linkedEnvironmentId,
+        task: null,
+        template: scheduledTaskBotFields(linkedBot),
+      });
+    }
+  }
   const creationEnvironment =
     permittedEnvironments.find(
       (entry) => entry.environmentId === defaultEnvironment?.environmentId,
@@ -1807,8 +1813,8 @@ function ScheduledTaskEditorForm({
         },
   );
   const selectedBot = scheduledTaskBotOf(bots, draft.projectId);
-  // Pinned first. The chosen project stays listed after it is archived. A bot's project is picked
-  // through the bot, so the project list leaves bots out.
+  // Pinned first. The chosen project stays listed after it is archived.
+  // Bot のプロジェクトは Bot として選ぶので、プロジェクトの一覧からは外す。
   const projects = scopedProjects
     .filter(
       (project) =>
@@ -2172,7 +2178,7 @@ function ScheduledTaskEditorForm({
                     bot
                       ? changeDraftBot(current, bot, task)
                       : {
-                          ...changeDraftProject(
+                          ...leaveDraftBot(
                             current,
                             defaultScheduledTaskProjectId(
                               scopedProjects.filter((project) => !botProjectIds.has(project.id)),

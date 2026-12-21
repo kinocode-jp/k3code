@@ -93,6 +93,7 @@ import { useEnvironmentBots } from "../bots/useBots";
 import {
   changeDraftBot,
   changeDraftProject,
+  leaveDraftBot,
   editDraft,
   parseIntervalMinutes,
   scheduledTaskDefaultModel,
@@ -617,8 +618,8 @@ function TaskForm({
   const botProjectIds = new Set<string>(bots.map((bot) => bot.projectId));
   const selectedBot = draft.projectId === null ? null : scheduledTaskBotOf(bots, draft.projectId);
   const offeredBots = bots.filter((bot) => bot.enabled || bot.id === selectedBot?.id);
-  // Pinned first. The chosen project stays listed after it is archived. A bot's project is picked
-  // through the bot, so the project list leaves bots out.
+  // Pinned first. The chosen project stays listed after it is archived.
+  // Bot のプロジェクトは Bot として選ぶので、プロジェクトの一覧からは外す。
   const projects = useProjects()
     .filter(
       (project) =>
@@ -887,7 +888,7 @@ function TaskForm({
                   (entry) => !botProjectIds.has(entry.id) && entry.archivedAt == null,
                 );
                 setEnvironmentDraft((current) => ({
-                  ...(project ? changeDraftProject(current, project.id) : current),
+                  ...leaveDraftBot(current, project?.id ?? null),
                   modelSelection: scheduledTaskDefaultModel(config, project ?? null),
                   modelSelectionIsExplicit: false,
                   runtimeMode: "full-access",
