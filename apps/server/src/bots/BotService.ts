@@ -819,9 +819,7 @@ export const make = Effect.fnUntraced(function* ({
   });
 });
 
-export const repairBotTitles = Effect.fn("BotService.repairBotTitles")(function* (
-  bots: readonly Bot[],
-) {
+const repairBotTitles = Effect.fn("BotService.repairBotTitles")(function* (bots: readonly Bot[]) {
   if (!bots.length) return;
   const sql = yield* SqlClient.SqlClient;
   const orchestrator = yield* OrchestratorV2;
