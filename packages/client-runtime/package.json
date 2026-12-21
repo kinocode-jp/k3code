@@ -202,6 +202,10 @@
       "types": "./src/scheduledTaskWorktree.ts",
       "default": "./src/scheduledTaskWorktree.ts"
     },
+    "./scheduled-task-bot": {
+      "types": "./src/scheduledTaskBot.ts",
+      "default": "./src/scheduledTaskBot.ts"
+    },
     "./connection": {
       "types": "./src/connection/index.ts",
       "default": "./src/connection/index.ts"

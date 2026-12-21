@@ -25,6 +25,7 @@ import {
 } from "lucide-react";
 import { type ReactNode, useRef, useState } from "react";
 import type {
+  BotId,
   EnvironmentId,
   OrchestrationV2ThreadLaunchWorkspaceStrategy,
   ProjectId,
@@ -50,6 +51,10 @@ import {
   scheduleTimeZoneLabel,
 } from "@t3tools/client-runtime/scheduled-task-time-zone";
 import { scheduledTaskWorktreeBaseRef } from "@t3tools/client-runtime/scheduled-task-worktree";
+import {
+  scheduledTaskBotFields,
+  scheduledTaskBotOf,
+} from "@t3tools/client-runtime/scheduled-task-bot";
 import {
   SCHEDULED_TASK_SEND_MODE_COPY,
   SCHEDULED_TASK_SEND_MODES,
@@ -110,6 +115,7 @@ import { usePaginatedBranches, useThreadSearch } from "../../state/queries";
 import { formatEnvironmentQueryError, useEnvironmentQuery } from "../../state/query";
 import { providersIgnoringCheckedAtAtom, serverEnvironment } from "../../state/server";
 import { threadFamilies } from "../../state/threads";
+import { useEnvironmentBots } from "../../state/bots";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { WorktreeBaseBranchPicker } from "../WorktreeBaseBranchPicker";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
@@ -127,6 +133,7 @@ import { SettingsGroup } from "./SettingsGroup";
 import { settingsScopeEnvironmentLabel, settingsScopeEnvironmentLabels } from "./settingsScopeAxis";
 import {
   WEBHOOK_SIGNATURE_DEFAULTS,
+  changeDraftBot,
   changeDraftProject,
   scheduleDraftErrors,
   toDateTimeLocalValue,
@@ -196,6 +203,9 @@ const WEEKDAY_SHORT = [
   msg({ context: "two-letter Friday" })`Fr`,
   msg({ context: "two-letter Saturday" })`Sa`,
 ] as const;
+
+// A Select value that names no bot; bot ids never start with a symbol.
+const NO_BOT = "-";
 
 const WORKSPACE_MODE_LABELS: Record<WorkspaceMode, string> = {
   worktree: msg("Create a new worktree"),
@@ -437,6 +447,7 @@ function statusVariant(status: ScheduledTask["lastRunStatus"]) {
 export function ScheduledTasksSettings(target: {
   readonly environmentId?: EnvironmentId | undefined;
   readonly taskId?: ScheduledTaskId | undefined;
+  readonly botId?: BotId | undefined;
 }) {
   const setting = useSearchableSetting();
   const gt = useGT();
@@ -479,13 +490,32 @@ export function ScheduledTasksSettings(target: {
     setOpenedLinkTaskId(target.taskId);
     if (editor === null) setEditor({ environmentId: linkedEnvironmentId, task: linkedTask });
   }
+  // A `botId` link (from a bot's page) opens a new task for that bot once, like a `taskId` link.
+  const linkedBots = useEnvironmentBots(
+    target.botId !== undefined ? (linkedEnvironmentId ?? null) : null,
+  ).bots;
+  const linkedBot = linkedBots.find((bot) => bot.id === target.botId && bot.enabled);
+  const [openedLinkBotId, setOpenedLinkBotId] = useState<BotId | undefined>();
+  if (target.botId === undefined && openedLinkBotId !== undefined) {
+    setOpenedLinkBotId(undefined);
+  }
+  if (linkedBot && linkedEnvironmentId !== undefined && openedLinkBotId !== target.botId) {
+    setOpenedLinkBotId(target.botId);
+    if (editor === null) {
+      setEditor({
+        environmentId: linkedEnvironmentId,
+        task: null,
+        template: scheduledTaskBotFields(linkedBot),
+      });
+    }
+  }
   const navigate = useNavigate({ from: "/settings/scheduled-tasks" });
   const closeEditor = () => {
     setEditor(null);
-    if (target.taskId === undefined) return;
+    if (target.taskId === undefined && target.botId === undefined) return;
     void navigate({
       to: "/settings/scheduled-tasks",
-      search: ({ taskId: _closed, ...rest }) => rest,
+      search: ({ taskId: _closed, botId: _bot, ...rest }) => rest,
       replace: true,
     });
   };
@@ -1760,24 +1790,34 @@ function ScheduledTaskEditorForm({
     "webhookTasks",
     messages,
   );
+  const { bots } = useEnvironmentBots(environmentId);
+  const botProjectIds = new Set(bots.map((bot) => bot.projectId as string));
   const [draft, setDraft] = useState<DraftState>(() =>
     task
       ? taskToDraft(task)
       : {
           ...EMPTY_DRAFT,
           ...template,
-          projectId: defaultScheduledTaskProjectId(scopedProjects, scope),
+          projectId:
+            template?.projectId ??
+            defaultScheduledTaskProjectId(
+              scopedProjects.filter((project) => !botProjectIds.has(project.id)),
+              scope,
+            ),
         },
   );
-  // Pinned first. The chosen project stays listed after it is archived.
+  const selectedBot = scheduledTaskBotOf(bots, draft.projectId);
+  // Pinned first. The chosen project stays listed after it is archived. A bot's project is picked
+  // through the bot, so the project list leaves bots out.
   const projects = scopedProjects
     .filter(
       (project) =>
-        project.archivedAt == null ||
+        (project.archivedAt == null && !botProjectIds.has(project.id)) ||
         project.id === draft.projectId ||
         project.id === task?.projectId,
     )
     .sort((left, right) => Number(right.pinnedAt != null) - Number(left.pinnedAt != null));
+  const offeredBots = bots.filter((bot) => bot.enabled || bot.id === selectedBot?.id);
   const submissionPending = useRef(false);
   const editingTaskMissing =
     draft.editingId !== null &&
@@ -2122,43 +2162,110 @@ function ScheduledTaskEditorForm({
             </Field>
           ) : null}
 
-          <div className="grid gap-3 sm:grid-cols-2">
-            <Field label={gt`Project`} htmlFor="scheduled-task-project">
+          {offeredBots.length > 0 ? (
+            <Field label={gt`Runs as`} htmlFor="scheduled-task-bot">
               <Select
-                value={selectedProjectId}
-                onValueChange={(projectId) =>
-                  setDraft((current) => changeDraftProject(current, projectId ?? "", task))
-                }
+                value={selectedBot?.id ?? NO_BOT}
+                onValueChange={(value) => {
+                  const bot = offeredBots.find((entry) => entry.id === value);
+                  setDraft((current) =>
+                    bot
+                      ? changeDraftBot(current, bot, task)
+                      : {
+                          ...changeDraftProject(
+                            current,
+                            defaultScheduledTaskProjectId(
+                              scopedProjects.filter((project) => !botProjectIds.has(project.id)),
+                              scope,
+                            ),
+                            task,
+                          ),
+                          modelSelection: null,
+                          runtimeMode: EMPTY_DRAFT.runtimeMode,
+                          interactionMode: EMPTY_DRAFT.interactionMode,
+                        },
+                  );
+                }}
               >
-                <SelectTrigger size="sm" id="scheduled-task-project">
-                  <SelectValue
-                    placeholder={gt`Select a project`}
-                    dir={selectedProject ? textDirection(selectedProject.title) : undefined}
-                  >
-                    {selectedProject?.title}
+                <SelectTrigger size="sm" id="scheduled-task-bot">
+                  <SelectValue>
+                    {selectedBot ? (
+                      <span dir={textDirection(selectedBot.name)}>{selectedBot.name}</span>
+                    ) : (
+                      <T>No bot</T>
+                    )}
                   </SelectValue>
                 </SelectTrigger>
                 <SelectPopup>
-                  {projects.map((project) => (
-                    <SelectItem key={project.id} value={project.id} label={project.title}>
-                      <span className="block truncate" dir={textDirection(project.title)}>
-                        {project.title}
+                  <SelectItem value={NO_BOT} label={gt`No bot`}>
+                    <T>No bot</T>
+                  </SelectItem>
+                  {offeredBots.map((bot) => (
+                    <SelectItem key={bot.id} value={bot.id} label={bot.name}>
+                      <span className="block truncate" dir={textDirection(bot.name)}>
+                        {bot.name}
                       </span>
-                      {allProjects.some(
-                        (other) =>
-                          other.title === project.title &&
-                          (other.environmentId !== project.environmentId ||
-                            other.id !== project.id),
-                      ) ? (
+                      {bot.purpose ? (
                         <span className="block max-w-72 truncate text-xs text-muted-foreground">
-                          {project.workspaceRoot}
+                          {bot.purpose}
                         </span>
                       ) : null}
                     </SelectItem>
                   ))}
                 </SelectPopup>
               </Select>
+              <p className="text-xs text-muted-foreground">
+                {selectedBot ? (
+                  <T>
+                    Runs in <Var>{selectedBot.name}</Var>&apos;s folder with its model and
+                    permissions.
+                  </T>
+                ) : (
+                  <T>Runs in a project you pick, with the model you pick.</T>
+                )}
+              </p>
             </Field>
+          ) : null}
+
+          <div className="grid gap-3 sm:grid-cols-2">
+            {selectedBot ? null : (
+              <Field label={gt`Project`} htmlFor="scheduled-task-project">
+                <Select
+                  value={selectedProjectId}
+                  onValueChange={(projectId) =>
+                    setDraft((current) => changeDraftProject(current, projectId ?? "", task))
+                  }
+                >
+                  <SelectTrigger size="sm" id="scheduled-task-project">
+                    <SelectValue
+                      placeholder={gt`Select a project`}
+                      dir={selectedProject ? textDirection(selectedProject.title) : undefined}
+                    >
+                      {selectedProject?.title}
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectPopup>
+                    {projects.map((project) => (
+                      <SelectItem key={project.id} value={project.id} label={project.title}>
+                        <span className="block truncate" dir={textDirection(project.title)}>
+                          {project.title}
+                        </span>
+                        {allProjects.some(
+                          (other) =>
+                            other.title === project.title &&
+                            (other.environmentId !== project.environmentId ||
+                              other.id !== project.id),
+                        ) ? (
+                          <span className="block max-w-72 truncate text-xs text-muted-foreground">
+                            {project.workspaceRoot}
+                          </span>
+                        ) : null}
+                      </SelectItem>
+                    ))}
+                  </SelectPopup>
+                </Select>
+              </Field>
+            )}
 
             <Field label={gt`Workspace`} htmlFor="scheduled-task-workspace">
               <Select

@@ -44,6 +44,7 @@ import {
   type WebhookFilterDraft,
   cannotInheritWebhookSettings,
 } from "@t3tools/client-runtime/scheduled-task-webhook";
+import { scheduledTaskBotOf } from "@t3tools/client-runtime/scheduled-task-bot";
 import { scheduledTaskWorktreeBaseRef } from "@t3tools/client-runtime/scheduled-task-worktree";
 import {
   nextLocalHour,
@@ -88,7 +89,9 @@ import { FormField, PickerRow, SelectRow } from "./components/SettingsFormRows";
 import { SettingsScreen } from "./components/SettingsScreen";
 import { SettingsSection } from "./components/SettingsSection";
 import { useSettingsEnvironmentFilter, type SettingsTarget } from "./settings-environment-filter";
+import { useEnvironmentBots } from "../bots/useBots";
 import {
+  changeDraftBot,
   changeDraftProject,
   editDraft,
   parseIntervalMinutes,
@@ -127,6 +130,8 @@ const THREAD_MODE_LABELS: Record<ScheduledTaskThreadMode, string> = {
   continue: msg("One thread, same conversation"),
   fresh_session: msg("One thread, fresh session"),
 };
+
+const NO_BOT = "-";
 
 function describeSchedule(
   task: ScheduledTask,
@@ -608,12 +613,17 @@ function TaskForm({
   const tasks = useEnvironmentQuery(
     serverEnvironment.scheduledTasksLive({ environmentId, input: {} }),
   );
-  // Pinned first. The chosen project stays listed after it is archived.
+  const { bots } = useEnvironmentBots(environmentId);
+  const botProjectIds = new Set<string>(bots.map((bot) => bot.projectId));
+  const selectedBot = draft.projectId === null ? null : scheduledTaskBotOf(bots, draft.projectId);
+  const offeredBots = bots.filter((bot) => bot.enabled || bot.id === selectedBot?.id);
+  // Pinned first. The chosen project stays listed after it is archived. A bot's project is picked
+  // through the bot, so the project list leaves bots out.
   const projects = useProjects()
     .filter(
       (project) =>
         project.environmentId === environmentId &&
-        (project.archivedAt == null ||
+        ((project.archivedAt == null && !botProjectIds.has(project.id)) ||
           project.id === draft.projectId ||
           project.id === draft.task?.projectId),
     )
@@ -768,7 +778,7 @@ function TaskForm({
       // Tasks have no mode picker; a mode above the administrator's ceiling is refused.
       runtimeMode:
         clampManagedRuntimeMode(config?.managedPolicy, draft.runtimeMode) ?? draft.runtimeMode,
-      interactionMode: draft.task?.interactionMode ?? "default",
+      interactionMode: draft.interactionMode,
       ...(offersGateScripts ? { gateScript: draft.gateScript.trim() || null } : {}),
       creationSource: draft.task?.creationSource ?? "mobile",
     };
@@ -844,50 +854,93 @@ function TaskForm({
           {promptField}
         </SettingsSection>
 
-        <SettingsSection title={gt({ context: "section heading: project and model" })`Context`}>
-          <SelectRow
-            label={gt`Project`}
-            value={
-              projects.find((project) => project.id === draft.projectId)?.title ??
-              (projects.length ? gt`Choose project` : gt`No projects available`)
-            }
-            actions={projects.map((project) => ({
-              id: project.id,
-              title: project.title,
-              state: project.id === draft.projectId ? "on" : undefined,
-            }))}
-            onSelect={(id) => {
-              const project = projects.find((item) => item.id === id);
-              if (!project) return;
-              setEnvironmentDraft((current) => {
-                const selectedProvider = config?.providers.find(
-                  (provider) => provider.instanceId === current.modelSelection?.instanceId,
+        <SettingsSection
+          title={gt({ context: "section heading: project and model" })`Context`}
+          footer={
+            offeredBots.length === 0
+              ? undefined
+              : selectedBot
+                ? gt`Runs in ${{ name: selectedBot.name }}'s folder with its model and permissions.`
+                : gt`Runs in a project you pick, with the model you pick.`
+          }
+        >
+          {offeredBots.length > 0 ? (
+            <SelectRow
+              label={gt`Runs as`}
+              value={selectedBot?.name ?? gt`No bot`}
+              actions={[
+                { id: NO_BOT, title: gt`No bot`, state: selectedBot ? undefined : "on" },
+                ...offeredBots.map((bot) => ({
+                  id: bot.id,
+                  title: bot.name,
+                  state: bot.id === selectedBot?.id ? ("on" as const) : undefined,
+                })),
+              ]}
+              onSelect={(id) => {
+                const bot = offeredBots.find((entry) => entry.id === id);
+                if (bot) {
+                  setEnvironmentDraft((current) => changeDraftBot(current, bot));
+                  return;
+                }
+                if (!selectedBot) return;
+                const project = projects.find(
+                  (entry) => !botProjectIds.has(entry.id) && entry.archivedAt == null,
                 );
-                const keepsExplicitModel =
-                  current.modelSelectionIsExplicit &&
-                  (current.modelSelection === null ||
-                    !config?.settings ||
-                    (selectedProvider
-                      ? resolveReportedProviderEnabled(
-                          config.settings,
-                          project.id,
-                          selectedProvider,
-                        )
-                      : resolveProjectProviderInstanceEnabled(
-                          config.settings,
-                          project.id,
-                          current.modelSelection.instanceId,
-                        )));
-                return {
-                  ...changeDraftProject(current, project.id),
-                  modelSelection: keepsExplicitModel
-                    ? current.modelSelection
-                    : scheduledTaskDefaultModel(config, project),
-                  modelSelectionIsExplicit: keepsExplicitModel,
-                };
-              });
-            }}
-          />
+                setEnvironmentDraft((current) => ({
+                  ...(project ? changeDraftProject(current, project.id) : current),
+                  modelSelection: scheduledTaskDefaultModel(config, project ?? null),
+                  modelSelectionIsExplicit: false,
+                  runtimeMode: "full-access",
+                  interactionMode: "default",
+                }));
+              }}
+            />
+          ) : null}
+          {selectedBot ? null : (
+            <SelectRow
+              label={gt`Project`}
+              value={
+                projects.find((project) => project.id === draft.projectId)?.title ??
+                (projects.length ? gt`Choose project` : gt`No projects available`)
+              }
+              actions={projects.map((project) => ({
+                id: project.id,
+                title: project.title,
+                state: project.id === draft.projectId ? "on" : undefined,
+              }))}
+              onSelect={(id) => {
+                const project = projects.find((item) => item.id === id);
+                if (!project) return;
+                setEnvironmentDraft((current) => {
+                  const selectedProvider = config?.providers.find(
+                    (provider) => provider.instanceId === current.modelSelection?.instanceId,
+                  );
+                  const keepsExplicitModel =
+                    current.modelSelectionIsExplicit &&
+                    (current.modelSelection === null ||
+                      !config?.settings ||
+                      (selectedProvider
+                        ? resolveReportedProviderEnabled(
+                            config.settings,
+                            project.id,
+                            selectedProvider,
+                          )
+                        : resolveProjectProviderInstanceEnabled(
+                            config.settings,
+                            project.id,
+                            current.modelSelection.instanceId,
+                          )));
+                  return {
+                    ...changeDraftProject(current, project.id),
+                    modelSelection: keepsExplicitModel
+                      ? current.modelSelection
+                      : scheduledTaskDefaultModel(config, project),
+                    modelSelectionIsExplicit: keepsExplicitModel,
+                  };
+                });
+              }}
+            />
+          )}
           <PickerRow
             label={gt`Model`}
             borderTop
