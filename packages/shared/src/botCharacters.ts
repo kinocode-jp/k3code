@@ -34,7 +34,7 @@ export const BOT_MUSHROOM_OUTLINE_PATHS = {
   eyeR: 2.5,
 } as const;
 
-export const BOT_MUSHROOM_STROKE = "#18181b";
+const BOT_MUSHROOM_STROKE = "#18181b";
 export const BOT_EYE_WHITE = "#ffffff";
 export const BOT_EYE_BLACK = "#18181b";
 
@@ -71,7 +71,7 @@ export const BOT_BODY_PALETTES: Record<ProjectIconColor, BotBodyShade> = {
   rose: { cap: "#e85e54", stem: "#c23c33" },
 };
 
-export const BOT_HEX_COLOR_PATTERN = /^#[0-9a-fA-F]{6}$/;
+const BOT_HEX_COLOR_PATTERN = /^#[0-9a-fA-F]{6}$/;
 
 export function isBotHexColor(value: string | null | undefined): value is ProjectHexColor {
   return typeof value === "string" && BOT_HEX_COLOR_PATTERN.test(value);
