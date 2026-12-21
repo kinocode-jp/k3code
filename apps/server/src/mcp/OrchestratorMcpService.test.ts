@@ -4068,6 +4068,45 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
       }),
     );
 
+    it.effect("runs a bot's task in its home folder with its model and modes", () =>
+      Effect.gen(function* () {
+        const inputs = yield* Ref.make<ReadonlyArray<ScheduledTaskUpsertInput>>([]);
+        const mcp = yield* OrchestratorMcpService.OrchestratorMcpService.pipe(
+          Effect.provide(
+            service(
+              masterRepository,
+              yield* Ref.make<ReadonlyArray<ScheduledTask["workspaceStrategy"]>>([]),
+              inputs,
+            ),
+          ),
+        );
+        const bot = {
+          id: "watcher",
+          projectId,
+          modelSelection: { instanceId: ProviderInstanceId.make("claudeAgent"), model: "haiku" },
+          runtimeMode: "approval-required",
+          interactionMode: "default",
+        } as const;
+        yield* mcp.scheduleTask(client, { prompt: "Check the build", schedule }, bot);
+        const [saved] = yield* Ref.get(inputs);
+        assert.deepInclude(saved, {
+          projectId,
+          workspaceStrategy: { type: "root" },
+          modelSelection: bot.modelSelection,
+          runtimeMode: bot.runtimeMode,
+          interactionMode: bot.interactionMode,
+        });
+        const broader = yield* mcp
+          .scheduleTask(
+            client,
+            { prompt: "Check the build", schedule },
+            { ...bot, runtimeMode: "full-access" },
+          )
+          .pipe(Effect.flip);
+        assert.equal(broader._tag, "OrchestratorMcpFailure");
+      }),
+    );
+
     it.effect.each([
       {
         name: "no remote, only master",
