@@ -1,3 +1,4 @@
+import * as Semaphore from "effect/Semaphore";
 import * as Clock from "effect/Clock";
 import * as Fiber from "effect/Fiber";
 import { ProviderDriverKind } from "@t3tools/contracts";
@@ -109,7 +110,9 @@ export function startArgs(input: {
 
 /** デーモン未起動だけで起きる失敗。起動を待って再試行する価値がある。 */
 export const isDaemonUnreachable = (detail: string) =>
-  /ECONNREFUSED|fetch failed|ENOTFOUND|ECONNRESET|ローカルのデーモンに接続できません/i.test(detail);
+  /ECONNREFUSED|fetch failed|ENOTFOUND|ECONNRESET|UND_ERR_SOCKET|EPIPE|ローカルのデーモンに接続できません/i.test(
+    detail,
+  );
 
 // CLI の出力には認証情報や入力本文が含まれ得るため、既知の原因だけを表示する。
 export function diagnostic(detail: string) {
@@ -129,12 +132,32 @@ export function diagnostic(detail: string) {
 
 // Windows 版は起動ごとに空きポートを使う。デスクトップ本体の別の待受には接続しない。
 const findDesktopPort = String.raw`
-Get-CimInstance Win32_Process -Filter "Name='Open Design.exe'" |
-  Where-Object { $_.CommandLine -like '*\prebundled\daemon\daemon-sidecar.mjs"*' } |
-  ForEach-Object {
-    Get-NetTCPConnection -State Listen -LocalAddress 127.0.0.1 -OwningProcess $_.ProcessId |
-      Select-Object -ExpandProperty LocalPort
-  }`;
+$ErrorActionPreference = 'Stop'
+$timer = [Diagnostics.Stopwatch]::StartNew()
+$launches = 0
+do {
+  $apps = @(Get-CimInstance Win32_Process -Filter "Name='Open Design.exe'" |
+    Where-Object { $_.SessionId -eq [Diagnostics.Process]::GetCurrentProcess().SessionId })
+  $daemons = @($apps | Where-Object { $_.CommandLine -like '*\prebundled\daemon\daemon-sidecar.mjs"*' })
+  $web = @($apps | Where-Object { $_.CommandLine -like '*\prebundled\web-sidecar.mjs"*' })
+  if ($daemons.Count -eq 1 -and (!$env:K3_OD_DESKTOP -or $web.Count -eq 1)) {
+    $ports = @(Get-NetTCPConnection -State Listen -LocalAddress 127.0.0.1 -OwningProcess $daemons[0].ProcessId -ErrorAction SilentlyContinue)
+    if ($ports.Count -eq 1) {
+      if (!$env:K3_OD_DESKTOP) { $ports[0].LocalPort; exit 0 }
+      $ready = Get-NetTCPConnection -State Listen -LocalAddress 127.0.0.1 -OwningProcess $web[0].ProcessId -ErrorAction SilentlyContinue
+      if ($ready) { $ports[0].LocalPort; exit 0 }
+    }
+  }
+  if (!$env:K3_OD_DESKTOP) { exit 1 }
+  if (!($apps | Where-Object { $_.CommandLine -notlike '*daemon-cli.mjs*' })) {
+    if ($launches -ge 2) { exit 1 }
+    Remove-Item Env:ELECTRON_RUN_AS_NODE -ErrorAction SilentlyContinue
+    Start-Process -FilePath $env:K3_OD_DESKTOP -WindowStyle Hidden
+    $launches++
+  }
+  Start-Sleep -Milliseconds 1500
+} while ($timer.Elapsed.TotalSeconds -lt 150)
+exit 1`;
 export function desktopDaemonUrl(output: string) {
   const port = output.trim();
   return /^[1-9][0-9]{0,4}$/.test(port) && Number(port) <= 65535
@@ -156,26 +179,43 @@ export const makeCli = Effect.fn("OpenDesign.makeCli")(function* (
   // ラッパーだけが別のポートを選ぶと、CLI は成功してもモデル一覧の HTTP 接続が失敗する。
   const useDesktop = windows && config.binaryPath === "od" && !env.OD_DAEMON_URL;
   let daemonUrl = useDesktop ? DEFAULT_DAEMON_URL : env.OD_DAEMON_URL;
-  const discover = Effect.gen(function* () {
-    const child = yield* spawner.spawn(
-      ChildProcess.make(
-        "powershell.exe",
-        ["-NoProfile", "-NonInteractive", "-Command", findDesktopPort],
-        { stdin: "ignore", stderr: "ignore", stdout: "pipe" },
-      ),
-    );
-    const output = yield* child.stdout.pipe(
-      Stream.decodeText(),
-      Stream.runFold(
-        () => "",
-        (a, b) => a + b,
-      ),
-    );
-    return (yield* child.exitCode) === 0 ? desktopDaemonUrl(output) : undefined;
-  }).pipe(
+  const gate = yield* Semaphore.make(1);
+  const discover = Effect.fn("OpenDesign.discover")(
+    function* (launch: boolean) {
+      const desktop = launch
+        ? yield* resolveOpenDesignLaunch({ env, platform }).pipe(
+            Effect.provideService(FileSystem.FileSystem, fs),
+            Effect.provideService(Path.Path, path),
+          )
+        : undefined;
+      const child = yield* spawner.spawn(
+        ChildProcess.make(
+          "powershell.exe",
+          ["-NoProfile", "-NonInteractive", "-Command", findDesktopPort],
+          {
+            stdin: "ignore",
+            stderr: "ignore",
+            stdout: "pipe",
+            extendEnv: true,
+            env: { K3_OD_DESKTOP: desktop?.command ?? "" },
+          },
+        ),
+      );
+      const output = yield* child.stdout.pipe(
+        Stream.decodeText(),
+        Stream.runFold(
+          () => "",
+          (a, b) => a + b,
+        ),
+      );
+      return (yield* child.exitCode) === 0 ? desktopDaemonUrl(output) : undefined;
+    },
     Effect.scoped,
-    Effect.timeout("6 seconds"),
-    Effect.orElseSucceed(() => undefined),
+    (effect, launch) =>
+      effect.pipe(
+        Effect.timeout(launch ? "155 seconds" : "6 seconds"),
+        Effect.orElseSucceed(() => undefined),
+      ),
   );
   const fromPath = () =>
     config.binaryPath === "od" && !windows
@@ -283,22 +323,26 @@ export const makeCli = Effect.fn("OpenDesign.makeCli")(function* (
     const json = yield* call(["run", "list", "--project", projectId, "--json"]);
     return (yield* Schema.decodeEffect(runs)(json).pipe(Effect.mapError(invalid))).runs;
   });
-  const connect = Effect.gen(function* () {
+  const probe = list("k3-connectivity-probe");
+  // 定期確認では閉じたアプリを開かない。利用時の復旧だけを直列化する。
+  const connect = Effect.fn("OpenDesign.connect")(function* (launch: boolean) {
     if (config.agentId && !isId(config.agentId))
       return yield* problem("エージェント ID を確認してください。");
-    const probe = list("k3-connectivity-probe");
-    yield* probe.pipe(
-      Effect.catch((error) =>
-        Effect.gen(function* () {
-          if (!useDesktop || !isDaemonUnreachable(error.detail)) return yield* error;
-          const url = yield* discover;
-          if (!url || url === daemonUrl) return yield* error;
-          daemonUrl = url;
-          yield* probe;
-        }),
-      ),
-    );
+    const previous = daemonUrl;
+    const result = yield* Effect.result(probe);
+    if (result._tag === "Success") return;
+    const error = result.failure;
+    if (!useDesktop || !isDaemonUnreachable(error.detail)) return yield* error;
+    const recover = Effect.gen(function* () {
+      if (previous !== daemonUrl && (yield* Effect.result(probe))._tag === "Success") return;
+      const url = yield* discover(launch);
+      if (!url) return yield* error;
+      daemonUrl = url;
+      yield* probe;
+    });
+    yield* launch ? gate.withPermits(1)(recover) : recover;
   });
+  const ensureDesktop = useDesktop ? connect(true) : Effect.void;
   // od にはエージェント一覧のコマンドがないため、デーモンの HTTP API を読む。
   const agents = Effect.gen(function* () {
     const base = (daemonUrl ?? DEFAULT_DAEMON_URL).replace(/\/+$/, "");
@@ -329,11 +373,14 @@ export const makeCli = Effect.fn("OpenDesign.makeCli")(function* (
   );
   return {
     identify,
-    connect,
+    connect: connect(false),
+    reconnect: ensureDesktop,
+    useDesktop,
     agents,
     usage,
-    probe: Effect.andThen(identify, connect),
+    probe: Effect.andThen(identify, connect(true)),
     create: Effect.gen(function* () {
+      yield* ensureDesktop;
       const json = yield* call([
         "project",
         "create",
@@ -359,6 +406,7 @@ export const makeCli = Effect.fn("OpenDesign.makeCli")(function* (
         crypto.subtle.digest("SHA-256", new TextEncoder().encode(ref + ":" + runId)),
       );
       const requestId = Buffer.from(digest).toString("hex");
+      yield* ensureDesktop;
       const response = yield* call(
         startArgs({ projectId, conversationId, requestId, agentId, modelId: selection.modelId }),
         prompt,
@@ -369,6 +417,8 @@ export const makeCli = Effect.fn("OpenDesign.makeCli")(function* (
       );
       if (response._tag === "Success") return response.success.runId;
       // 受付後に応答だけが失われても、新しい実行を作らず既存の監視へ戻る。
+      if (useDesktop && isDaemonUnreachable(response.failure.detail))
+        yield* ensureDesktop.pipe(Effect.ignore);
       const lookup = yield* Effect.result(list(projectId));
       if (lookup._tag === "Success") {
         const accepted = lookup.success.find(

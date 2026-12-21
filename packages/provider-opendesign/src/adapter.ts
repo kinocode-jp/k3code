@@ -8,7 +8,14 @@ import * as Effect from "effect/Effect";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import { capabilities } from "./capabilities.ts";
-import { diagnostic, driver, parseOpenDesignModelSlug, problem, type Cli } from "./cli.ts";
+import {
+  isDaemonUnreachable,
+  diagnostic,
+  driver,
+  parseOpenDesignModelSlug,
+  problem,
+  type Cli,
+} from "./cli.ts";
 
 // od run watch は連続タスクの途中でも end を出してから次の実行を監視する。
 export function runEnd(current: string, data: { status: unknown; strategyTask?: unknown }) {
@@ -167,6 +174,8 @@ export function makeAdapter(instanceId: ProviderInstanceId, cli: Cli) {
             },
           });
         });
+        // 再接続後の watch が返す履歴を本文に重ねない。
+        let replay = "";
         const watch = cli.watch(run, ({ event, data }) => {
           if (event === "error") reason = diagnostic(JSON.stringify(data) ?? "") ?? reason;
           if (!data || typeof data !== "object") return Effect.void;
@@ -177,6 +186,13 @@ export function makeAdapter(instanceId: ProviderInstanceId, cli: Cli) {
             "delta" in data &&
             typeof data.delta === "string"
           ) {
+            if (replay) {
+              if (replay.startsWith(data.delta)) {
+                replay = replay.slice(data.delta.length);
+                return Effect.void;
+              }
+              replay = "";
+            }
             text += data.delta;
             return publish(true);
           }
@@ -198,7 +214,16 @@ export function makeAdapter(instanceId: ProviderInstanceId, cli: Cli) {
           return Effect.void;
         });
         yield* Effect.gen(function* () {
-          const result = yield* Effect.result(watch);
+          let result = yield* Effect.result(watch);
+          // 終了イベントなしの EOF も切断とみなし、同じ実行 ID の監視だけを再開する。
+          if (
+            cli.useDesktop &&
+            status === undefined &&
+            (result._tag === "Success" || isDaemonUnreachable(result.failure.detail))
+          ) {
+            replay = text;
+            result = yield* Effect.result(Effect.andThen(cli.reconnect, watch));
+          }
           const cancelFailed =
             !status && (yield* Effect.result(cli.cancel(running.run)))._tag === "Failure";
           const terminal = {

@@ -495,6 +495,54 @@ it.effect("準備完了したスナップショットに利用枠と認証状態
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
+it.effect("Windows の定期確認では起動せず、利用開始とポート変更時に接続を復旧する", () =>
+  Effect.gen(function* () {
+    const launches: string[] = [];
+    let port = "52701";
+    const spawner = ChildProcessSpawner.make((command) =>
+      Effect.sync(() => {
+        if (!ChildProcess.isStandardCommand(command)) throw new Error("標準コマンドが必要です");
+        const env = command.options.env;
+        const discovery = command.command === "powershell.exe";
+        if (discovery) launches.push(String(env?.K3_OD_DESKTOP ?? ""));
+        const connected = env?.OD_DAEMON_URL === "http://127.0.0.1:" + port;
+        const ok = discovery ? !!env?.K3_OD_DESKTOP : connected;
+        const output = discovery ? port : JSON.stringify({ runs: [] });
+        const bytes = (value: string) => Stream.make(new TextEncoder().encode(value));
+        return ChildProcessSpawner.makeHandle({
+          pid: ChildProcessSpawner.ProcessId(123),
+          exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(ok ? 0 : 1)),
+          exitStatus: Effect.never,
+          isRunning: Effect.succeed(false),
+          kill: () => Effect.void,
+          unref: Effect.succeed(Effect.void),
+          stdin: Sink.drain,
+          stdout: ok ? bytes(output) : Stream.empty,
+          stderr: ok ? Stream.empty : bytes("ECONNREFUSED"),
+          all: Stream.empty,
+          getInputFd: () => Sink.drain,
+          getOutputFd: () => Stream.empty,
+        });
+      }),
+    );
+    const cli = yield* makeCli(OpenDesignDriver.defaultConfig(), {
+      PATH: "",
+      OD_ELECTRON: process.execPath,
+      OD_CLI: process.execPath,
+    }).pipe(
+      Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+      Effect.provideService(HostProcess.Platform, "win32"),
+    );
+    expect((yield* Effect.result(cli.connect))._tag).toBe("Failure");
+    expect(launches).toEqual([""]);
+    yield* Effect.all([cli.reconnect, cli.reconnect], { concurrency: "unbounded" });
+    port = "63038";
+    yield* cli.reconnect;
+    yield* cli.connect;
+    expect(launches).toEqual(["", process.execPath, process.execPath]);
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
 it.effect("開始応答が消失したとき同一依頼の実行だけを復元し、再送しない", () =>
   Effect.gen(function* () {
     let requestId = "";
