@@ -103,6 +103,10 @@
       "types": "./src/server/notification.ts",
       "import": "./src/server/notification.ts"
     },
+    "./server/openDesignUsage": {
+      "types": "./src/server/openDesignUsage.ts",
+      "import": "./src/server/openDesignUsage.ts"
+    },
     "./server/orchestrationInstructions": {
       "types": "./src/server/orchestrationInstructions.ts",
       "import": "./src/server/orchestrationInstructions.ts"

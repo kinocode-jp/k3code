@@ -1,13 +1,21 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { expect, it } from "@effect/vitest";
+import { afterEach, expect, it, vi } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
-import { ProviderInstanceId, ProviderSessionId, ThreadId } from "@t3tools/contracts";
+import {
+  DEFAULT_SERVER_SETTINGS,
+  ProviderInstanceId,
+  ProviderSessionId,
+  ThreadId,
+} from "@t3tools/contracts";
+import { noCompatibilityPolicy } from "@t3tools/provider-core/server/compatibility";
+import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
 import { ProviderAdapterRuntimePolicy } from "@t3tools/provider-core/server/ProviderAdapter";
+import * as Option from "effect/Option";
 import { makeAdapter, runEnd } from "./adapter.ts";
 import {
   desktopDaemonUrl,
@@ -287,6 +295,205 @@ it("利用できるエージェントのモデルだけを、エージェント�
   expect(models[1]?.name).toBe("Sonnet (alias)");
   expect(models[1]?.subProvider).toBe("Claude Code");
 });
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+it.effect("デーモンから利用枠を読み取り、届かなければ取得できない旨を返す", () =>
+  Effect.gen(function* () {
+    const requests: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: Parameters<typeof fetch>[0]) => {
+        const url =
+          typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+        requests.push(url);
+        if (!url.startsWith("http://127.0.0.1:7456/")) throw new TypeError("fetch failed");
+        const body = url.endsWith("/api/workspace/directory")
+          ? { items: [{ workspaceId: "ws_live", isDefault: true }] }
+          : url.endsWith("/api/workspace/billing/preflight?workspaceId=ws_live")
+            ? {
+                preflight: {
+                  workspaceId: "ws_live",
+                  balanceUsd: "2",
+                  codingPlan: {
+                    tier: "pro",
+                    windows: [{ durationSeconds: 18_000, usedCredits: "25", limitCredits: "100" }],
+                  },
+                },
+              }
+            : undefined;
+        return body === undefined
+          ? new Response("{}", { status: 404, headers: { "content-type": "application/json" } })
+          : new Response(JSON.stringify(body), {
+              status: 200,
+              headers: { "content-type": "application/json" },
+            });
+      }),
+    );
+    const cli = yield* makeCli(
+      { ...OpenDesignDriver.defaultConfig(), enabled: true },
+      { OD_DAEMON_URL: "http://127.0.0.1:7456" },
+    );
+    const usage = yield* cli.usage;
+    expect(usage.authStatus).toBe("authenticated");
+    expect(usage.workspaceId).toBe("ws_live");
+    expect(usage.planLabel).toBe("OpenDesign · Pro · $2.00");
+    expect(usage.limits.windows[0]?.id).toBe("opendesign_18000");
+    expect(usage.limits.windows[0]?.usedPercent).toBe(25);
+    expect(requests).toEqual([
+      "http://127.0.0.1:7456/api/workspace/directory",
+      "http://127.0.0.1:7456/api/workspace/billing/preflight?workspaceId=ws_live",
+    ]);
+
+    const unreachable = yield* makeCli(
+      { ...OpenDesignDriver.defaultConfig(), enabled: true },
+      { OD_DAEMON_URL: "http://127.0.0.1:1" },
+    );
+    const fallback = yield* unreachable.usage;
+    expect(fallback.authStatus).toBe("unknown");
+    expect(fallback.limits.unavailable?.message).toBe("OpenDesign の利用枠を取得できません。");
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("準備完了したスナップショットに利用枠と認証状態を載せる", () =>
+  Effect.gen(function* () {
+    let directoryFailure: "none" | "serverError" | "unauthorized" = "none";
+    let preflightStatus = 200;
+    const json = (body: unknown, status = 200) =>
+      new Response(JSON.stringify(body), {
+        status,
+        headers: { "content-type": "application/json" },
+      });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: Parameters<typeof fetch>[0]) => {
+        const url =
+          typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+        if (url.endsWith("/api/agents")) return json({ agents: [] });
+        if (url.endsWith("/api/workspace/directory")) {
+          if (directoryFailure === "serverError") return json({}, 500);
+          if (directoryFailure === "unauthorized") return json({}, 401);
+          return json({ items: [{ workspaceId: "ws_live", isDefault: true }] });
+        }
+        if (preflightStatus !== 200) return json({}, preflightStatus);
+        return json({
+          preflight: {
+            workspaceId: "ws_live",
+            balanceUsd: "2",
+            codingPlan: {
+              tier: "pro",
+              windows: [{ durationSeconds: 18_000, usedCredits: "25", limitCredits: "100" }],
+            },
+          },
+        });
+      }),
+    );
+    const spawner = ChildProcessSpawner.make((command) =>
+      Effect.sync(() => {
+        if (!ChildProcess.isStandardCommand(command)) throw new Error("標準コマンドが必要です");
+        const args = command.args.map(String);
+        const output = args.includes("--help")
+          ? "od run start --project p --prompt-file - --client-request-id r\nod run watch r\n"
+          : JSON.stringify({ runs: [] });
+        return ChildProcessSpawner.makeHandle({
+          pid: ChildProcessSpawner.ProcessId(123),
+          exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(0)),
+          exitStatus: Effect.never,
+          isRunning: Effect.succeed(false),
+          kill: () => Effect.void,
+          unref: Effect.succeed(Effect.void),
+          stdin: Sink.drain,
+          stdout: Stream.make(new TextEncoder().encode(output)),
+          stderr: Stream.empty,
+          all: Stream.empty,
+          getInputFd: () => Sink.drain,
+          getOutputFd: () => Stream.empty,
+        });
+      }),
+    );
+    const host = ProviderHost.ProviderHost.of({
+      compatibility: noCompatibilityPolicy,
+      paths: {
+        cwd: process.cwd(),
+        baseDir: process.cwd(),
+        stateDir: process.cwd(),
+        providerStatusCacheDir: process.cwd(),
+        attachmentsDir: process.cwd(),
+      },
+      settings: {
+        get: Effect.succeed(DEFAULT_SERVER_SETTINGS),
+        withSnapshot: (use) => use(DEFAULT_SERVER_SETTINGS),
+        changes: Stream.empty,
+        subscribe: Effect.succeed(Stream.empty),
+      },
+      shouldRunBackgroundWork: () => Effect.succeed(true),
+      resolveAttachmentPath: () => null,
+      credentials: (namespace, bindingId) =>
+        Effect.sync(() => ({
+          binding: { owner: "t3" as const, key: `${namespace}:${bindingId}` },
+          get: Effect.succeed(Option.none<Uint8Array>()),
+          set: () => Effect.void,
+          remove: Effect.void,
+        })),
+    });
+    const provider = yield* OpenDesignDriver.create({
+      instanceId: ProviderInstanceId.make("opendesign-snapshot-test"),
+      displayName: undefined,
+      environment: [{ name: "OD_DAEMON_URL", value: "http://127.0.0.1:7456", sensitive: false }],
+      enabled: true,
+      config: { ...OpenDesignDriver.defaultConfig(), binaryPath: process.execPath, enabled: true },
+    }).pipe(
+      Effect.provideService(ProviderHost.ProviderHost, host),
+      Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+    );
+    const snapshot = yield* provider.snapshot.refresh;
+    expect(snapshot.auth).toMatchObject({
+      status: "authenticated",
+      type: "opendesign",
+      label: "OpenDesign · Pro · $2.00",
+      workspaceId: "ws_live",
+    });
+    expect(snapshot.usageLimits?.unavailable).toBeUndefined();
+    expect(snapshot.usageLimits?.windows[0]?.id).toBe("opendesign_18000");
+    expect(snapshot.usageLimits?.windows[0]?.usedPercent).toBe(25);
+
+    preflightStatus = 500;
+    const preflightFailed = yield* provider.snapshot.refresh;
+    expect(preflightFailed.auth).toMatchObject({
+      status: "authenticated",
+      type: "opendesign",
+      label: "OpenDesign · Pro · $2.00",
+      workspaceId: "ws_live",
+    });
+    expect(preflightFailed.usageLimits?.windows[0]?.id).toBe("opendesign_18000");
+
+    preflightStatus = 200;
+    directoryFailure = "serverError";
+    const transientlyFailed = yield* provider.snapshot.refresh;
+    expect(transientlyFailed.auth).toMatchObject({
+      status: "authenticated",
+      type: "opendesign",
+      label: "OpenDesign · Pro · $2.00",
+      workspaceId: "ws_live",
+    });
+
+    directoryFailure = "unauthorized";
+    const signedOut = yield* provider.snapshot.refresh;
+    expect(signedOut.auth).toMatchObject({ status: "unauthenticated", type: "opendesign" });
+    expect(signedOut.auth.workspaceId).toBeUndefined();
+
+    directoryFailure = "none";
+    const signedIn = yield* provider.snapshot.refresh;
+    expect(signedIn.auth).toMatchObject({
+      status: "authenticated",
+      type: "opendesign",
+      label: "OpenDesign · Pro · $2.00",
+      workspaceId: "ws_live",
+    });
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
 
 it.effect("開始応答が消失したとき同一依頼の実行だけを復元し、再送しない", () =>
   Effect.gen(function* () {

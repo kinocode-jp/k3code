@@ -1,6 +1,7 @@
 import {
   TextGenerationError,
   type ServerProvider,
+  type ServerProviderAuth,
   type ServerProviderModel,
   type ServerProviderSubProvider,
 } from "@t3tools/contracts";
@@ -24,6 +25,7 @@ import * as Stream from "effect/Stream";
 import type * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import { OpenDesignSettings } from "./settings.ts";
 import { makeAdapter } from "./adapter.ts";
+import type { OpenDesignDaemonUsage } from "./usage.ts";
 export { resolveOpenDesignLaunch } from "./install.ts";
 import {
   DEFAULT_MODEL_SLUG,
@@ -50,6 +52,13 @@ const unsupported = () =>
   );
 const decodeSettings = Schema.decodeSync(OpenDesignSettings);
 const display = "OpenDesign CLI";
+
+interface OpenDesignAuthenticatedAuth {
+  readonly status: "authenticated";
+  readonly type: "opendesign";
+  readonly label?: string;
+  readonly workspaceId?: string;
+}
 
 const modelCapabilities = () => createModelCapabilities({ optionDescriptors: [] });
 const availableAgents = (agents: ReadonlyArray<OpenDesignAgent>) =>
@@ -133,14 +142,43 @@ export const OpenDesignDriver: ProviderDriver<OpenDesignSettings, OpenDesignDriv
       ...(accentColor ? { accentColor } : {}),
     });
     let retrySoon = false;
+    // 一時的な読み取り失敗でサインイン済み表示を落とさないよう、直近の認証情報を覚えておく。
+    let lastAuthenticatedAuth: OpenDesignAuthenticatedAuth | undefined;
+    const resolveAuth = (
+      usage: OpenDesignDaemonUsage | undefined,
+      ready: boolean,
+    ): ServerProviderAuth => {
+      if (usage?.authStatus === "authenticated") {
+        const previous = lastAuthenticatedAuth;
+        const sameWorkspace =
+          previous !== undefined &&
+          (usage.workspaceId === undefined || previous.workspaceId === usage.workspaceId);
+        const label = usage.planLabel ?? (sameWorkspace ? previous?.label : undefined);
+        const workspaceId =
+          usage.workspaceId ?? (sameWorkspace ? previous?.workspaceId : undefined);
+        const next: OpenDesignAuthenticatedAuth = {
+          status: "authenticated",
+          type: "opendesign",
+          ...(label ? { label } : {}),
+          ...(workspaceId ? { workspaceId } : {}),
+        };
+        lastAuthenticatedAuth = next;
+        return next;
+      }
+      if (usage?.authStatus === "unauthenticated") {
+        lastAuthenticatedAuth = undefined;
+        return { status: "unauthenticated", type: "opendesign" };
+      }
+      return ready && lastAuthenticatedAuth ? lastAuthenticatedAuth : { status: "unknown" };
+    };
     const checkProvider = Effect.gen(function* () {
       const binary = enabled ? yield* Effect.result(cli.identify) : null;
       const installed = binary?._tag === "Success";
       const result = installed ? yield* Effect.result(cli.connect) : binary;
       const ready = result?._tag === "Success";
-      const fetched: OpenDesignAgents = ready
-        ? yield* cli.agents
-        : { agents: [], incomplete: false };
+      const [fetched, usage]: readonly [OpenDesignAgents, OpenDesignDaemonUsage | undefined] = ready
+        ? yield* Effect.all([cli.agents, cli.usage], { concurrency: "unbounded" })
+        : [{ agents: [], incomplete: false }, undefined];
       // 起動待ちか一覧の取りこぼしだけ、短い間隔で確認し直す。
       const unreachable = result?._tag === "Failure" && isDaemonUnreachable(result.failure.detail);
       retrySoon = enabled && installed && (fetched.incomplete || unreachable);
@@ -152,8 +190,9 @@ export const OpenDesignDriver: ProviderDriver<OpenDesignSettings, OpenDesignDriv
           installed,
           version: null,
           status: ready ? "ready" : enabled ? "error" : "warning",
-          auth: { status: "unknown" },
+          auth: resolveAuth(usage, ready),
           ...(result?._tag === "Failure" ? { message: result.failure.detail } : {}),
+          ...(usage ? { usageLimits: usage.limits } : {}),
         },
         ...(fetched.incomplete ? { modelsIncomplete: true } : {}),
       });

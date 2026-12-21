@@ -16,6 +16,7 @@ import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import type { OpenDesignSettings } from "./settings.ts";
 import { resolveOpenDesignLaunch, type OpenDesignLaunch } from "./install.ts";
+import { openDesignDaemonUsageUnavailable, readOpenDesignDaemonUsage } from "./usage.ts";
 
 export const driver = ProviderDriverKind.make("opendesign");
 export const problem = (detail: string) => new ProviderAdapterProtocolError({ driver, detail });
@@ -315,10 +316,22 @@ export const makeCli = Effect.fn("OpenDesign.makeCli")(function* (
     Effect.provide(FetchHttpClient.layer),
     Effect.orElseSucceed(() => ({ agents: [], incomplete: true }) as OpenDesignAgents),
   );
+  // 利用枠もデーモンの HTTP API から読む。古いデーモンや未起動では取得できない旨を返す。
+  const usage = Effect.gen(function* () {
+    const base = (daemonUrl ?? DEFAULT_DAEMON_URL).replace(/\/+$/, "");
+    return yield* readOpenDesignDaemonUsage(base);
+  }).pipe(
+    Effect.timeoutOrElse({
+      duration: "12 seconds",
+      orElse: () => openDesignDaemonUsageUnavailable,
+    }),
+    Effect.provide(FetchHttpClient.layer),
+  );
   return {
     identify,
     connect,
     agents,
+    usage,
     probe: Effect.andThen(identify, connect),
     create: Effect.gen(function* () {
       const json = yield* call([
