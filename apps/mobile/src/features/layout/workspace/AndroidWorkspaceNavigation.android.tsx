@@ -50,6 +50,7 @@ import { TabNotificationBadge } from "./TabNotificationBadge";
 import { tabBadgeLabel, workspaceTabBadge } from "./tab-badges";
 import { usePendingThreadsSheet } from "./PendingThreadsSheet";
 import { useWorkspaceTabBadges } from "./use-workspace-tab-badges";
+import { useAppUpdateAvailable } from "../../updates/useAppUpdateAvailable";
 
 // Matches RAIL_WIDTH in the native rail.
 export const ANDROID_WORKSPACE_RAIL_WIDTH = 72;
@@ -116,11 +117,14 @@ export function AndroidWorkspaceNavigation(props: {
   const hidden = useHiddenNavigationTabs();
   const bottomTabs = useVisibleBottomBarTabs();
   const tabBadges = useWorkspaceTabBadges();
+  const appUpdateAvailable = useAppUpdateAvailable();
   const { showPending, pendingSheet } = usePendingThreadsSheet(tabBadges);
-  const badgeValues = (tabsForBar: ReadonlyArray<string>) => {
+  const badgeForTab = (tab: string, settingsSelected: boolean) =>
+    workspaceTabBadge(tabBadges, tab, appUpdateAvailable && !settingsSelected);
+  const badgeValues = (tabsForBar: ReadonlyArray<string>, settingsSelected: boolean) => {
     const values: Record<string, string> = {};
     for (const tab of tabsForBar) {
-      const badge = workspaceTabBadge(tabBadges, tab);
+      const badge = badgeForTab(tab, settingsSelected);
       const label = badge === null ? null : tabBadgeLabel(badge);
       if (label !== null) values[tab] = label;
     }
@@ -186,7 +190,7 @@ export function AndroidWorkspaceNavigation(props: {
           expandedTabTitles={{ pullRequests: gt`Pull requests` }}
           newThreadTitle={gt`New thread`}
           selectedTab={selectedRailTab}
-          badges={badgeValues(railTabs)}
+          badges={badgeValues(railTabs, selectedRailTab === "settings")}
           dark={themeAppearance === "dark"}
           textScale={scale}
           newEnabled={connectionState.hasConnections}
@@ -302,7 +306,7 @@ export function AndroidWorkspaceNavigation(props: {
                       tintColor={isSelected ? selectedColor : unselectedColor}
                     />
                     {(() => {
-                      const badge = workspaceTabBadge(tabBadges, tab);
+                      const badge = badgeForTab(tab, selectedBottomTab === "settings");
                       return badge === null ? null : <TabNotificationBadge badge={badge} />;
                     })()}
                   </View>
@@ -384,7 +388,7 @@ export function AndroidWorkspaceNavigation(props: {
                     tintColor={isSelected ? selectedColor : unselectedColor}
                   />
                   {(() => {
-                    const badge = workspaceTabBadge(tabBadges, tab);
+                    const badge = badgeForTab(tab, selectedBottomTab === "settings");
                     return badge === null ? null : <TabNotificationBadge badge={badge} />;
                   })()}
                 </View>

@@ -18,6 +18,7 @@ import { useAdaptiveWorkspaceLayout } from "../adaptive-workspace-context";
 import { tabBadgeLabel, workspaceTabBadge } from "./tab-badges";
 import { usePendingThreadsSheet } from "./PendingThreadsSheet";
 import { useWorkspaceTabBadges } from "./use-workspace-tab-badges";
+import { useAppUpdateAvailable } from "../../updates/useAppUpdateAvailable";
 
 const NativeSidebarTabBar = requireNativeView<
   ViewProps & {
@@ -53,10 +54,17 @@ export function WorkspaceTabDock(props: { readonly placement: "column" | "window
   const selectTab = useSelectWorkspaceTab();
   const { colors, colorScheme } = useControlTheme();
   const tabBadges = useWorkspaceTabBadges();
+  const appUpdateAvailable = useAppUpdateAvailable();
   const { showPending, pendingSheet } = usePendingThreadsSheet(tabBadges);
+  const selected = selectedNavigationTab(
+    order,
+    workspace.state.selectedTab,
+    workspace.settingsOpen,
+    hidden,
+  );
   const badges: Record<string, string> = {};
   for (const tab of tabs) {
-    const badge = workspaceTabBadge(tabBadges, tab);
+    const badge = workspaceTabBadge(tabBadges, tab, appUpdateAvailable && selected !== "settings");
     const label = badge === null ? null : tabBadgeLabel(badge);
     if (label !== null) badges[tab] = label;
   }
@@ -94,12 +102,7 @@ export function WorkspaceTabDock(props: { readonly placement: "column" | "window
         key={tabBarKey}
         tabs={tabs}
         tabLabels={Object.fromEntries(tabs.map((tab) => [tab, m(BOTTOM_BAR_TAB_LABELS[tab])]))}
-        selectedTab={selectedNavigationTab(
-          order,
-          workspace.state.selectedTab,
-          workspace.settingsOpen,
-          hidden,
-        )}
+        selectedTab={selected}
         selectedColor={colors["--color-primary"]}
         appearance={colorScheme}
         badges={badges}

@@ -1,5 +1,4 @@
 import { refreshMessages } from "./messages";
-import { resolveLocaleSelection } from "@t3tools/client-runtime/locales";
 import { DEFAULT_LANGUAGE } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import { AsyncResult } from "effect/reactivity";
@@ -9,7 +8,7 @@ import { View } from "react-native";
 
 import { mobilePreferencesAtom } from "../state/preferences";
 import { FormattingLocaleContext } from "./formattingLocale";
-import { DEFAULT_LOCALE, SUPPORTED_LOCALES } from "./locales";
+import { DEFAULT_LOCALE, resolveMobileLocaleSelection } from "./locales";
 
 export function useLanguagePreference(): string {
   const preferences = useAtomValue(mobilePreferencesAtom);
@@ -23,11 +22,9 @@ export function I18nProvider(props: { readonly children: ReactNode }) {
   const preferences = useAtomValue(mobilePreferencesAtom);
   const waiting = AsyncResult.isInitial(preferences);
   const language = AsyncResult.isSuccess(preferences) ? preferences.value.language : undefined;
-  const { catalogLocale, formattingLocale } = resolveLocaleSelection(
-    language ?? DEFAULT_LOCALE,
+  const { catalogLocale, formattingLocale } = resolveMobileLocaleSelection(
+    language,
     getNativeLocales(),
-    SUPPORTED_LOCALES,
-    DEFAULT_LOCALE,
   );
   const [displayedFormat, setDisplayedFormat] = useState<string>();
   const started = useRef(false);

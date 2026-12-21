@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { makeThreadShellFixture } from "../../../test-fixtures";
-import { resolveWorkspaceTabBadges, tabBadgeLabel } from "./tab-badges";
+import {
+  NO_WORKSPACE_TAB_BADGES,
+  resolveWorkspaceTabBadges,
+  tabBadgeLabel,
+  workspaceTabBadge,
+} from "./tab-badges";
 
 const NOW = "2026-01-01T12:00:00.000Z";
 
@@ -157,5 +162,19 @@ describe("tabBadgeLabel", () => {
     expect(tabBadgeLabel({ count: 0, attention: false })).toBeNull();
     expect(tabBadgeLabel({ count: 3, attention: true })).toBe("3");
     expect(tabBadgeLabel({ count: 120, attention: false })).toBe("99+");
+  });
+});
+
+describe("workspaceTabBadge", () => {
+  it("shows the update notice on Settings only while an update is available", () => {
+    expect(workspaceTabBadge(NO_WORKSPACE_TAB_BADGES, "settings")).toBeNull();
+    expect(workspaceTabBadge(NO_WORKSPACE_TAB_BADGES, "settings", true)).toEqual({
+      count: 1,
+      attention: true,
+    });
+    expect(workspaceTabBadge(NO_WORKSPACE_TAB_BADGES, "threads", true)).toEqual({
+      count: 0,
+      attention: false,
+    });
   });
 });

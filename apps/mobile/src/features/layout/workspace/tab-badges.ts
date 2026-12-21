@@ -20,6 +20,9 @@ export interface WorkspaceTabBadges {
 const NO_BADGE: WorkspaceTabBadge = { count: 0, attention: false };
 export const NO_WORKSPACE_TAB_BADGES: WorkspaceTabBadges = { threads: NO_BADGE, bots: NO_BADGE };
 
+/** The notice the Settings tab carries while a newer K3 Code release is out. */
+export const APP_UPDATE_TAB_BADGE: WorkspaceTabBadge = { count: 1, attention: true };
+
 export function notificationTab(
   thread: EnvironmentThreadShell,
   projects?: ReadonlySet<string>,
@@ -80,11 +83,13 @@ export function tabBadgeLabel(badge: WorkspaceTabBadge): string | null {
   return badge.count > 99 ? "99+" : String(badge.count);
 }
 
-/** The notification a navigation tab shows, if its section keeps threads. */
+/** The notification a navigation tab shows: its pending threads, or the update notice on Settings. */
 export function workspaceTabBadge(
   badges: WorkspaceTabBadges,
   tab: string,
+  appUpdateAvailable = false,
 ): WorkspaceTabBadge | null {
   if (tab === "threads") return badges.threads;
-  return tab === "bots" ? badges.bots : null;
+  if (tab === "bots") return badges.bots;
+  return tab === "settings" && appUpdateAvailable ? APP_UPDATE_TAB_BADGE : null;
 }
