@@ -62,6 +62,7 @@ const peerLinksLayer = (disabledByOrg?: string) => {
     Layer.provide(secrets),
     Layer.provide(FetchHttpClient.layer),
     Layer.provide(environment),
+    Layer.provide(config),
     Layer.provide(node),
     Layer.orDie,
   );
