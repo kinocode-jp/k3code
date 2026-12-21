@@ -22770,7 +22770,7 @@
   "188008e0210539e9": "Nowa umiejętność",
   "9fbcca9786ebc14b": "Go to its home thread",
   "918a19298ead847a": "Zmień ikonę",
-  "4ed924602d31aaa6": "Schedule work or react to a webhook",
+  "a3d17c701446dbfa": "Zaplanuj pracę tego bota lub reaguj na webhook",
   "edc6ff1be03acc15": "Change its folders",
   "63c68405e37c3195": "Give it a folder to work in",
   "3e55265e53070333": "Let someone else ask it",
@@ -41413,6 +41413,8 @@
   "38a217dd7e45602f": "Niedostępne środowisko",
   "7fb7c49543b38696": "np. Sprawdź zgłoszenia Sentry",
   "bbf04c5214fca9bb": "Dostarczanie",
+  "2bbfe3399cc07c48": "Uruchamiaj jako",
+  "f60b3ccfb68bb815": "Bez bota",
   "fcc3128b08de70fe": "Wybierz projekt",
   "855b8ea5de8616f2": "Ścieżka checkoutu",
   "86d681e02962bb29": "Prompt",
@@ -41511,6 +41513,16 @@
   "f225597751185044": "Uruchamiaj prompt automatycznie w interwałach, o stałej godzinie, jednorazowo w konkretnej dacie lub po wywołaniu webhooka.",
   "fa1c2d60bf41ddc8": "Połącz ponownie to środowisko przed zapisaniem.",
   "28cb9f31f17a303f": "To zaplanowane zadanie już nie istnieje.",
+  "ecb78de0a1d317b6": "Bez bota",
+  "d4ba7ed2bd4fa961": [
+    "Działa w folderze bota ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", z jego modelem i uprawnieniami."
+  ],
+  "579aa0502a5818f6": "Działa w wybranym projekcie, z wybranym modelem.",
   "5a3f881a6bc1c4ff": "Utwórz nowy worktree",
   "3b91d2c532294f88": "Użyj checkoutu projektu",
   "08dfe6dcf5ae8c40": "Użyj konkretnego checkoutu",

@@ -4833,6 +4833,8 @@
   "c6b68b5251170cac": "Pendant que l’agent travaille",
   "d0d51de28c6c1199": "L’appui long sur Envoyer, qui utilise l’autre option une seule fois, n’est pas encore disponible.",
   "3b2d9ef9d4799c03": "Ouverture des fils",
+  "025dcc42eb22e58a": "Open threads at your last message",
+  "a4b4399b75cd2179": "Show your last message at the top with the reply below it, instead of jumping to the end.",
   "99619a3975188d00": "Ouvrir au début du dernier message",
   "77600ad3d9daf145": "Si cette option est désactivée, les fils s’ouvrent tout en bas.",
   "5963543c7c6a2c47": "Retour haptique",
@@ -24064,6 +24066,16 @@
   "2b79cc41a1d0bc6a": "Attendez la fin de l’enregistrement de la tâche avant de quitter.",
   "ca125bcb6f054c11": "Connectez un environnement pour créer une tâche planifiée.",
   "6736b8861264ef69": "Aucun environnement ne correspond aux filtres actuels. Modifiez les filtres pour créer une tâche.",
+  "02cd53ad12e4a028": [
+    "S'exécute dans le dossier de ",
+    [
+      "name"
+    ],
+    ", avec son modèle et ses autorisations."
+  ],
+  "7ab46273defa76da": "S'exécute dans le projet choisi, avec le modèle choisi.",
+  "2bbfe3399cc07c48": "Exécuter en tant que",
+  "f60b3ccfb68bb815": "Aucun bot",
   "88371b74f569f3ce": [
     "Heure, ",
     [

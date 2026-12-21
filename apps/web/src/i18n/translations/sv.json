@@ -17998,7 +17998,7 @@
   "188008e0210539e9": "Ny färdighet",
   "9fbcca9786ebc14b": "Gå till hemtråden",
   "918a19298ead847a": "Byt ikon",
-  "4ed924602d31aaa6": "Schemalägg arbete eller reagera på en webhook",
+  "a3d17c701446dbfa": "Schemalägg arbete för den här boten eller reagera på en webhook",
   "edc6ff1be03acc15": "Ändra dess mappar",
   "63c68405e37c3195": "Ge den en mapp att arbeta i",
   "3e55265e53070333": "Låt någon annan fråga den",
@@ -34807,6 +34807,8 @@
   "38a217dd7e45602f": "Miljön är inte tillgänglig",
   "7fb7c49543b38696": "t.ex. Leta efter problem i Sentry",
   "bbf04c5214fca9bb": "Leverans",
+  "2bbfe3399cc07c48": "Körs som",
+  "f60b3ccfb68bb815": "Ingen bot",
   "fcc3128b08de70fe": "Välj ett projekt",
   "855b8ea5de8616f2": "Sökväg till utcheckning",
   "86d681e02962bb29": "Prompt",
@@ -34903,6 +34905,16 @@
   "f225597751185044": "Kör en prompt automatiskt med ett intervall, vid en fast tid, en gång vid ett visst datum eller när en webhook anropas.",
   "fa1c2d60bf41ddc8": "Återanslut miljön innan du sparar.",
   "28cb9f31f17a303f": "Den schemalagda uppgiften finns inte längre.",
+  "ecb78de0a1d317b6": "Ingen bot",
+  "d4ba7ed2bd4fa961": [
+    "Körs i mappen för ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", med dess modell och behörigheter."
+  ],
+  "579aa0502a5818f6": "Körs i projektet du väljer, med modellen du väljer.",
   "5a3f881a6bc1c4ff": "Skapa en ny worktree",
   "3b91d2c532294f88": "Använd projektets utcheckning",
   "08dfe6dcf5ae8c40": "Använd en specifik utcheckning",

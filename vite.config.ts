@@ -416,6 +416,8 @@ export default defineConfig({
       "apps/mobile-nitro/Modules/T3Highlights/lexer/Vendor/**",
       "apps/mobile-nitro/Modules/T3Highlights/lexer/generated/**",
       "*.icon/**",
+      // gt generate rewrites these catalogs in its own layout; formatting them churns every line.
+      "apps/*/src/i18n/translations/*.json",
     ],
     sortPackageJson: {},
     overrides: [

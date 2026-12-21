@@ -18023,7 +18023,7 @@
   "188008e0210539e9": "New skill",
   "9fbcca9786ebc14b": "Go to its home thread",
   "918a19298ead847a": "Change icon",
-  "4ed924602d31aaa6": "Schedule work or react to a webhook",
+  "a3d17c701446dbfa": "Schedule work for this bot or react to a webhook",
   "edc6ff1be03acc15": "Change its folders",
   "63c68405e37c3195": "Give it a folder to work in",
   "3e55265e53070333": "Let someone else ask it",
@@ -34872,6 +34872,8 @@
   "38a217dd7e45602f": "Unavailable environment",
   "7fb7c49543b38696": "e.g. Check for Sentry issues",
   "bbf04c5214fca9bb": "Delivery",
+  "2bbfe3399cc07c48": "Runs as",
+  "f60b3ccfb68bb815": "No bot",
   "fcc3128b08de70fe": "Select a project",
   "855b8ea5de8616f2": "Checkout path",
   "86d681e02962bb29": "Prompt",
@@ -34968,6 +34970,16 @@
   "f225597751185044": "Run a prompt automatically on an interval, at a fixed time, once at a set date, or when a webhook is called.",
   "fa1c2d60bf41ddc8": "Reconnect this environment before saving.",
   "28cb9f31f17a303f": "This scheduled task no longer exists.",
+  "ecb78de0a1d317b6": "No bot",
+  "d4ba7ed2bd4fa961": [
+    "Runs in ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "'s folder with its model and permissions."
+  ],
+  "579aa0502a5818f6": "Runs in a project you pick, with the model you pick.",
   "5a3f881a6bc1c4ff": "Create a new worktree",
   "3b91d2c532294f88": "Use the project checkout",
   "08dfe6dcf5ae8c40": "Use a specific checkout",
