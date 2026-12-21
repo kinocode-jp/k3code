@@ -1,6 +1,7 @@
 import { graphemeSegmenter } from "../utils/graphemePrefix.ts";
 
 import {
+  type Bot,
   CommandId,
   ProviderDriverKind,
   type RunId,
@@ -183,6 +184,7 @@ const TASK_WAKE_EVENTS = [
 const SECRET_REQUEST_POLL_INTERVAL_MS = 500;
 const SECRET_REQUEST_STEER_DELIVERY_WAIT_MS = 500;
 const MAX_LISTED_TASKS = 10;
+const CHECKOUT_WORKSPACE = { type: "root" } as const;
 const DEFAULT_THREAD_LIST_LIMIT = 10;
 const DEFAULT_THREAD_READ_LIMIT = 10;
 const DEFAULT_THREAD_RUN_LIMIT = 1;
@@ -216,6 +218,31 @@ type TerminalTaskStatus = Extract<
   "completed" | "failed" | "cancelled" | "interrupted"
 >;
 
+/** 予約を動かす Bot。`botId` から呼び出し口が解決する。 */
+export type ScheduledTaskBot = Pick<
+  Bot,
+  "id" | "name" | "projectId" | "modelSelection" | "runtimeMode" | "interactionMode"
+>;
+export interface ScheduledTaskBots {
+  readonly target: ScheduledTaskBot;
+  readonly others: ReadonlyArray<ScheduledTaskBot>;
+}
+type ScheduledTaskModes = {
+  readonly runtimeMode: RuntimeMode;
+  readonly interactionMode: ProviderInteractionMode;
+};
+
+const RUNTIME_MODE_WORDS: Record<RuntimeMode, string> = {
+  "approval-required": "approval-required (asks before acting)",
+  "auto-accept-edits": "auto-accept-edits (edits files without asking)",
+  auto: "auto (approves routine steps by itself)",
+  "full-access": "full-access (acts without asking)",
+};
+const describeModes = (modes: ScheduledTaskModes) =>
+  modes.interactionMode === "plan"
+    ? `${RUNTIME_MODE_WORDS[modes.runtimeMode]}, plan mode only`
+    : RUNTIME_MODE_WORDS[modes.runtimeMode];
+
 export interface OrchestratorMcpServiceShape {
   readonly capabilities: (
     scope: McpInvocationScope,
@@ -240,6 +267,7 @@ export interface OrchestratorMcpServiceShape {
   readonly scheduleTask: (
     scope: McpInvocationScope,
     input: OrchestratorMcpScheduleTaskInput,
+    bots?: ScheduledTaskBots,
   ) => Effect.Effect<OrchestratorMcpScheduleTaskResult, OrchestratorMcpFailure>;
   readonly listScheduledTasks: (
     scope: McpInvocationScope,
@@ -248,6 +276,7 @@ export interface OrchestratorMcpServiceShape {
   readonly updateScheduledTask: (
     scope: McpInvocationScope,
     input: OrchestratorMcpUpdateScheduledTaskInput,
+    bots?: ScheduledTaskBots,
   ) => Effect.Effect<OrchestratorMcpScheduleTaskResult, OrchestratorMcpFailure>;
   readonly deleteScheduledTask: (
     scope: McpInvocationScope,
@@ -2736,6 +2765,61 @@ const make = Effect.gen(function* () {
     }
   });
 
+  const chosenWorkspaceStrategy = Effect.fn("OrchestratorMcpService.chosenWorkspaceStrategy")(
+    function* (workspace: "checkout" | "worktree", boundToThread: boolean, projectId: ProjectId) {
+      if (workspace === "checkout") return CHECKOUT_WORKSPACE;
+      if (boundToThread) {
+        return yield* failure(
+          "invalid_request",
+          "A task bound to a thread runs in that thread's checkout. Omit `workspace`, or unbind the task to use a worktree.",
+        );
+      }
+      return yield* scheduledTaskWorkspaceStrategy(false, projectId);
+    },
+  );
+
+  const scheduledTaskBotModes = Effect.fn("OrchestratorMcpService.scheduledTaskBotModes")(
+    function* (
+      bots: ScheduledTaskBots,
+      botModes: "bot" | "capped" | undefined,
+      limits: ScheduledTaskModes,
+    ) {
+      const { target } = bots;
+      if (withinLimits(limits, target)) {
+        return { runtimeMode: target.runtimeMode, interactionMode: target.interactionMode };
+      }
+      if (botModes === "capped") {
+        return {
+          runtimeMode:
+            runtimeModeRank(target.runtimeMode) <= runtimeModeRank(limits.runtimeMode)
+              ? target.runtimeMode
+              : limits.runtimeMode,
+          interactionMode:
+            interactionModeRank(target.interactionMode) <=
+            interactionModeRank(limits.interactionMode)
+              ? target.interactionMode
+              : limits.interactionMode,
+        };
+      }
+      const fitting = bots.others.filter(
+        (bot) => bot.id !== target.id && withinLimits(limits, bot),
+      );
+      return yield* failure(
+        "invalid_request",
+        [
+          `Bot "${target.name}" works with ${describeModes(target)}, more than this caller may grant (${describeModes(limits)}). Ask the user which they want:`,
+          `1. Run as a bot within those permissions: ${
+            fitting.length === 0
+              ? "no enabled bot fits"
+              : fitting.map((bot) => `"${bot.name}" (\`botId: ${bot.id}\`)`).join(", ")
+          }.`,
+          `2. Keep "${target.name}"'s project, model and folder, but run at ${describeModes(limits)}: repeat with \`botModes: "capped"\`.`,
+          `3. The user raises this caller's permissions, or creates the task in Settings.`,
+        ].join("\n"),
+      );
+    },
+  );
+
   /**
    * A scheduled task the caller may change: one whose runs execute at modes no
    * broader than the caller's own, so editing its prompt cannot run work above
@@ -2764,14 +2848,27 @@ const make = Effect.gen(function* () {
   });
 
   return OrchestratorMcpService.of({
-    scheduleTask: Effect.fn("OrchestratorMcpService.scheduleTask")(function* (scope, input) {
+    scheduleTask: Effect.fn("OrchestratorMcpService.scheduleTask")(function* (scope, input, bots) {
       const { parent, limits } = yield* loadCaller(scope, ["runs"]);
-      const projectId = yield* resolveProjectTarget(parent, input.projectId);
+      const bot = bots?.target;
+      if (bot === undefined && input.botModes !== undefined) {
+        return yield* failure("invalid_request", "`botModes` needs `botId`.");
+      }
+      if (bot !== undefined && input.projectId !== undefined && input.projectId !== bot.projectId) {
+        return yield* failure(
+          "invalid_request",
+          "`botId` runs the task in the bot's own project; omit `projectId`.",
+        );
+      }
+      const modes =
+        bots === undefined ? limits : yield* scheduledTaskBotModes(bots, input.botModes, limits);
+      const projectId = bot?.projectId ?? (yield* resolveProjectTarget(parent, input.projectId));
       yield* assertLiveCallerForOtherProject(scope, parent, projectId);
       const project = yield* requireProject(projectId);
+      // Bot を指定した予約は Bot として動かすので、同じプロジェクトにいる呼び出し元のスレッドには結び付けない。
       const bindToCurrentThread =
         input.bindToCurrentThread ??
-        (parent !== undefined && parent.thread.projectId === projectId);
+        (bot === undefined && parent !== undefined && parent.thread.projectId === projectId);
       if (bindToCurrentThread && (parent === undefined || parent.thread.projectId !== projectId)) {
         return yield* failure(
           "invalid_request",
@@ -2781,7 +2878,9 @@ const make = Effect.gen(function* () {
         );
       }
       const modelSelection =
-        parent?.thread.modelSelection ?? (yield* projectDefaultModelSelection(project));
+        bot?.modelSelection ??
+        parent?.thread.modelSelection ??
+        (yield* projectDefaultModelSelection(project));
       const derivedTitle = promptTitle(input.prompt);
       const title =
         firstLineTitle(input.title) ?? (derivedTitle.length > 0 ? derivedTitle : "Scheduled task");
@@ -2807,10 +2906,14 @@ const make = Effect.gen(function* () {
           : bindToCurrentThread
             ? "continue"
             : "new_thread",
-        workspaceStrategy: yield* scheduledTaskWorkspaceStrategy(bindToCurrentThread, projectId),
+        workspaceStrategy: yield* chosenWorkspaceStrategy(
+          input.workspace ?? (bindToCurrentThread || bot !== undefined ? "checkout" : "worktree"),
+          bindToCurrentThread,
+          projectId,
+        ),
         modelSelection,
-        runtimeMode: limits.runtimeMode,
-        interactionMode: limits.interactionMode,
+        runtimeMode: modes.runtimeMode,
+        interactionMode: modes.interactionMode,
         ...(input.sendMode === undefined ? {} : { sendMode: input.sendMode }),
         createdBy: "agent",
         creationSource: "mcp",
@@ -2867,13 +2970,23 @@ const make = Effect.gen(function* () {
       },
     ),
     updateScheduledTask: Effect.fn("OrchestratorMcpService.updateScheduledTask")(
-      function* (scope, input) {
+      function* (scope, input, bots) {
         const { parent, limits } = yield* loadCaller(scope, ["runs"]);
         const existing = yield* loadScheduledTask(input.scheduledTaskId, limits);
         yield* assertLiveCallerForOtherProject(scope, parent, existing.projectId);
+        const bot = bots?.target;
+        if (bot === undefined && input.botModes !== undefined) {
+          return yield* failure("invalid_request", "`botModes` needs `botId`.");
+        }
+        const modes =
+          bots === undefined
+            ? existing
+            : yield* scheduledTaskBotModes(bots, input.botModes, limits);
+        if (bot !== undefined) yield* assertLiveCallerForOtherProject(scope, parent, bot.projectId);
+        const projectId = bot?.projectId ?? existing.projectId;
         if (
           input.bindToCurrentThread === true &&
-          (parent === undefined || parent.thread.projectId !== existing.projectId)
+          (parent === undefined || parent.thread.projectId !== projectId)
         ) {
           return yield* failure(
             "invalid_request",
@@ -2900,11 +3013,18 @@ const make = Effect.gen(function* () {
             : input.bindToCurrentThread && parent !== undefined
               ? parent.thread.id
               : null;
+        // 別のプロジェクトへ移すと、元のプロジェクトのスレッドからは外れる。
+        const boundAfter =
+          threadId !== null && (projectId === existing.projectId || threadId !== existing.threadId);
         // Reset the workspace only when the binding flips, so unbinding cannot leave runs in the shared checkout.
         const workspaceStrategy =
-          (threadId === null) === (existing.threadId === null)
-            ? existing.workspaceStrategy
-            : yield* scheduledTaskWorkspaceStrategy(threadId !== null, existing.projectId);
+          input.workspace !== undefined
+            ? yield* chosenWorkspaceStrategy(input.workspace, boundAfter, projectId)
+            : bot !== undefined
+              ? CHECKOUT_WORKSPACE
+              : (threadId === null) === (existing.threadId === null)
+                ? existing.workspaceStrategy
+                : yield* scheduledTaskWorkspaceStrategy(threadId !== null, existing.projectId);
         const upsertInput: ScheduledTaskUpsertInput = {
           id: existing.id,
           requireExisting: true,
@@ -2912,7 +3032,7 @@ const make = Effect.gen(function* () {
           prompt: input.prompt ?? existing.prompt,
           enabled: input.enabled ?? existing.enabled,
           schedule: input.schedule ?? existing.schedule,
-          projectId: existing.projectId,
+          projectId,
           threadId,
           threadMode:
             input.freshSession === undefined && input.bindToCurrentThread === undefined
@@ -2929,9 +3049,9 @@ const make = Effect.gen(function* () {
           workspaceStrategy,
           // Omitted keeps the stored mode, which may be one only Settings offers.
           ...(input.sendMode === undefined ? {} : { sendMode: input.sendMode }),
-          modelSelection: existing.modelSelection,
-          runtimeMode: existing.runtimeMode,
-          interactionMode: existing.interactionMode,
+          modelSelection: bot?.modelSelection ?? existing.modelSelection,
+          runtimeMode: modes.runtimeMode,
+          interactionMode: modes.interactionMode,
           createdBy: existing.createdBy,
           creationSource: existing.creationSource,
         };

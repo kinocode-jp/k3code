@@ -21145,7 +21145,7 @@
   "529399d8e2140145": "Checks every few hours for anything waiting on you.",
   "16d52229ada6786c": "Prüft täglich kürzliche Unterhaltungen, um Erinnerungen zu verdichten und Skills zu verfeinern.",
   "b7458291647ec7b7": "Automatisierung konnte nicht geändert werden",
-  "691639c6f0554c19": "Schedule work or react to a webhook",
+  "79e1f86f4b259c3d": "Arbeit für diesen Bot planen oder auf einen Webhook reagieren",
   "a7b06e7238a05ab5": "What it remembers",
   "ea2bada4b4ffe74d": "Verfahrensanleitungen (SKILL.md), automatisch bei allen Anbietern geladen.",
   "d6bf47e6298cdfe2": "Noch keine Skills. Bots erstellen und verbessern Skills beim Lernen.",
@@ -24140,6 +24140,16 @@
   "2b79cc41a1d0bc6a": "Warte, bis die Aufgabe gespeichert ist, bevor du die Ansicht verlässt.",
   "ca125bcb6f054c11": "Verbinde eine Umgebung, um eine geplante Aufgabe zu erstellen.",
   "6736b8861264ef69": "Keine Umgebungen entsprechen den aktuellen Filtern. Ändere die Filter, um eine Aufgabe zu erstellen.",
+  "02cd53ad12e4a028": [
+    "Läuft im Ordner von ",
+    [
+      "name"
+    ],
+    ", mit dessen Modell und Berechtigungen."
+  ],
+  "7ab46273defa76da": "Läuft im gewählten Projekt mit dem gewählten Modell.",
+  "2bbfe3399cc07c48": "Ausführen als",
+  "f60b3ccfb68bb815": "Kein Bot",
   "88371b74f569f3ce": [
     "Uhrzeit, ",
     [

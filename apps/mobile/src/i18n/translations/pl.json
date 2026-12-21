@@ -26403,7 +26403,7 @@
   "529399d8e2140145": "Checks every few hours for anything waiting on you.",
   "16d52229ada6786c": "Codziennie przegląda ostatnie rozmowy, porządkując pamięć i ulepszając umiejętności.",
   "b7458291647ec7b7": "Nie udało się zmienić automatyzacji",
-  "691639c6f0554c19": "Schedule work or react to a webhook",
+  "79e1f86f4b259c3d": "Zaplanuj pracę tego bota lub reaguj na webhook",
   "a7b06e7238a05ab5": "What it remembers",
   "ea2bada4b4ffe74d": "Instrukcje procedur (SKILL.md) ładowane automatycznie u wszystkich dostawców.",
   "d6bf47e6298cdfe2": "Brak umiejętności. Boty tworzą i ulepszają umiejętności podczas nauki.",
@@ -29597,6 +29597,16 @@
   "2b79cc41a1d0bc6a": "Poczekaj, aż zadanie zakończy zapisywanie, przed wyjściem.",
   "ca125bcb6f054c11": "Połącz środowisko, aby utworzyć zaplanowane zadanie.",
   "6736b8861264ef69": "Żadne środowiska nie pasują do bieżących filtrów. Zmień filtry, aby utworzyć zadanie.",
+  "02cd53ad12e4a028": [
+    "Działa w folderze bota ",
+    [
+      "name"
+    ],
+    ", z jego modelem i uprawnieniami."
+  ],
+  "7ab46273defa76da": "Działa w wybranym projekcie, z wybranym modelem.",
+  "2bbfe3399cc07c48": "Uruchamiaj jako",
+  "f60b3ccfb68bb815": "Bez bota",
   "88371b74f569f3ce": [
     "Czas, ",
     [

@@ -18016,7 +18016,7 @@
   "188008e0210539e9": "Neuer Skill",
   "9fbcca9786ebc14b": "Zum Heimat-Thread",
   "918a19298ead847a": "Symbol ändern",
-  "4ed924602d31aaa6": "Arbeit planen oder auf einen Webhook reagieren",
+  "a3d17c701446dbfa": "Arbeit für diesen Bot planen oder auf einen Webhook reagieren",
   "edc6ff1be03acc15": "Ordner ändern",
   "63c68405e37c3195": "Einen Arbeitsordner geben",
   "3e55265e53070333": "Jemand anderen fragen lassen",
@@ -34877,6 +34877,8 @@
   "38a217dd7e45602f": "Umgebung nicht verfügbar",
   "7fb7c49543b38696": "z. B. Nach Sentry-Issues suchen",
   "bbf04c5214fca9bb": "Zustellung",
+  "2bbfe3399cc07c48": "Ausführen als",
+  "f60b3ccfb68bb815": "Kein Bot",
   "fcc3128b08de70fe": "Projekt auswählen",
   "855b8ea5de8616f2": "Checkout-Pfad",
   "86d681e02962bb29": "Prompt",
@@ -34973,6 +34975,16 @@
   "f225597751185044": "Einen Prompt automatisch in einem Intervall, zu einer festen Uhrzeit, einmal zu einem bestimmten Datum oder beim Aufruf eines Webhooks ausführen.",
   "fa1c2d60bf41ddc8": "Verbinde diese Umgebung erneut, bevor du speicherst.",
   "28cb9f31f17a303f": "Diese geplante Aufgabe existiert nicht mehr.",
+  "ecb78de0a1d317b6": "Kein Bot",
+  "d4ba7ed2bd4fa961": [
+    "Läuft im Ordner von ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", mit dessen Modell und Berechtigungen."
+  ],
+  "579aa0502a5818f6": "Läuft im gewählten Projekt mit dem gewählten Modell.",
   "5a3f881a6bc1c4ff": "Neuen Worktree erstellen",
   "3b91d2c532294f88": "Projekt-Checkout verwenden",
   "08dfe6dcf5ae8c40": "Bestimmten Checkout verwenden",

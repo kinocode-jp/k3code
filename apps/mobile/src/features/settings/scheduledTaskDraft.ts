@@ -1,5 +1,7 @@
 import { isWebhookDedupeTemplate, scheduledTaskThreadMode } from "@t3tools/contracts";
 import type {
+  Bot,
+  ProviderInteractionMode,
   ModelSelection,
   ServerConfig,
   ProjectId,
@@ -13,6 +15,7 @@ import type {
 } from "@t3tools/contracts";
 
 import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts";
+import { scheduledTaskBotFields } from "@t3tools/client-runtime/scheduled-task-bot";
 import {
   parseMaxDeliveryAge,
   parseWebhookFilterDrafts,
@@ -213,6 +216,7 @@ export type ScheduledTaskDraft = {
   readonly enabled: boolean;
   readonly startFromOrigin: boolean;
   readonly runtimeMode: RuntimeMode;
+  readonly interactionMode: ProviderInteractionMode;
   readonly sendMode: ScheduledTaskSendMode;
   readonly gateScript: string;
 };
@@ -245,6 +249,7 @@ function draftSignature(draft: ScheduledTaskDraft): string {
     draft.enabled,
     draft.startFromOrigin,
     draft.runtimeMode,
+    draft.interactionMode,
     draft.sendMode,
     draft.gateScript,
   ]);
@@ -297,6 +302,35 @@ export function changeDraftProject(
   return { ...unbindDraftFromThread(draft), projectId, baseRef: "", checkoutPath: "" };
 }
 
+export function leaveDraftBot(
+  draft: ScheduledTaskDraft,
+  projectId: ProjectId | null,
+): ScheduledTaskDraft {
+  const moved =
+    projectId === null
+      ? { ...unbindDraftFromThread(draft), projectId, baseRef: "", checkoutPath: "" }
+      : changeDraftProject(draft, projectId);
+  const restored = draft.task !== null && moved.projectId === draft.task.projectId;
+  return moved.workspace === "root" && moved.threadId === null && !restored
+    ? { ...moved, workspace: "worktree", startFromOrigin: true }
+    : moved;
+}
+
+export function changeDraftBot(
+  draft: ScheduledTaskDraft,
+  bot: Pick<Bot, "projectId" | "modelSelection" | "runtimeMode" | "interactionMode">,
+): ScheduledTaskDraft {
+  const { workspaceMode, ...fields } = scheduledTaskBotFields(bot);
+  return {
+    ...changeDraftProject(draft, fields.projectId),
+    ...fields,
+    workspace: workspaceMode,
+    modelSelectionIsExplicit: true,
+    baseRef: "",
+    checkoutPath: "",
+  };
+}
+
 export function createDraft(
   projectId: ProjectId | null,
   modelSelection: ModelSelection | null,
@@ -317,6 +351,7 @@ export function createDraft(
     enabled: true,
     startFromOrigin: true,
     runtimeMode: "full-access",
+    interactionMode: "default",
     sendMode: "queue",
     gateScript: "",
   };
@@ -336,6 +371,7 @@ export function editDraft(task: ScheduledTask): ScheduledTaskDraft {
     ...workspaceDraft(task.workspaceStrategy),
     enabled: task.enabled,
     runtimeMode: task.runtimeMode,
+    interactionMode: task.interactionMode,
     sendMode: task.sendMode,
     gateScript: task.gateScript ?? "",
   };

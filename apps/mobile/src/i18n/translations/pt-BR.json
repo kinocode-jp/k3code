@@ -21295,7 +21295,7 @@
   "529399d8e2140145": "Checks every few hours for anything waiting on you.",
   "16d52229ada6786c": "Revê conversas recentes diariamente para condensar a memória e aprimorar skills.",
   "b7458291647ec7b7": "Não foi possível alterar a automação",
-  "691639c6f0554c19": "Schedule work or react to a webhook",
+  "79e1f86f4b259c3d": "Agendar trabalho para este bot ou reagir a um webhook",
   "a7b06e7238a05ab5": "What it remembers",
   "ea2bada4b4ffe74d": "Guias de procedimentos (SKILL.md) carregados automaticamente em todos os provedores.",
   "d6bf47e6298cdfe2": "Nenhum skill ainda. Os bots criam e aprimoram skills conforme aprendem.",
@@ -24263,6 +24263,16 @@
   "2b79cc41a1d0bc6a": "Aguarde a tarefa terminar de salvar antes de sair.",
   "ca125bcb6f054c11": "Conecte um ambiente para criar uma tarefa agendada.",
   "6736b8861264ef69": "Nenhum ambiente corresponde aos filtros atuais. Altere os filtros para criar uma tarefa.",
+  "02cd53ad12e4a028": [
+    "Executa na pasta de ",
+    [
+      "name"
+    ],
+    ", com o modelo e as permissões dele."
+  ],
+  "7ab46273defa76da": "Executa no projeto que você escolher, com o modelo que você escolher.",
+  "2bbfe3399cc07c48": "Executar como",
+  "f60b3ccfb68bb815": "Sem bot",
   "88371b74f569f3ce": [
     "Horário, ",
     [
