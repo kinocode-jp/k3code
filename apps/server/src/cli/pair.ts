@@ -589,7 +589,7 @@ export const pairCommand = Command.make("pair", {
             Option.filter(flags.baseDir, (dir) => dir.trim().length > 0),
           );
           notes.push(
-            "This URL is only reachable from this machine. To reach it from your other devices, run `k3 up`, or re-run with --tailscale.",
+            `This URL is only reachable from this machine. To reach it from your other devices, run \`${upCommand}\`, or re-run with --tailscale.`,
           );
         } else if (target.state.privateNetworkOnly) {
           notes.push(

@@ -111,7 +111,6 @@ import * as ServerSettings from "../src/serverSettings.ts";
 import * as SourceControlBuiltInDrivers from "../src/sourceControl/builtInDrivers.ts";
 import * as SourceControlProviderRegistry from "../src/sourceControl/SourceControlProviderRegistry.ts";
 import * as SourceControlRepositoryService from "../src/sourceControl/SourceControlRepositoryService.ts";
-import * as AnalyticsService from "../src/telemetry/AnalyticsService.ts";
 import * as TerminalManager from "../src/terminal/Manager.ts";
 import * as TextGeneration from "../src/textGeneration/TextGeneration.ts";
 import * as UsageLimitSources from "../src/usage/UsageLimitSources.ts";
@@ -281,14 +280,6 @@ export function makeWireBenchmarkServicesLayer(input: WireBenchmarkServicesInput
       readHistory: () => Effect.succeed(input.telemetrySnapshots),
     }),
     ResourceAttribution.layer,
-    Layer.succeed(
-      AnalyticsService.AnalyticsService,
-      AnalyticsService.AnalyticsService.of({
-        record: Effect.fn("wireBench.AnalyticsService.record")(() => Effect.succeed(false)),
-        flush: Effect.void,
-        recordOwners: Effect.fn("wireBench.AnalyticsService.recordOwners")(() => Effect.void),
-      }),
-    ),
     Layer.effect(
       ProviderRegistry.ProviderRegistry,
       Effect.map(ProviderRegistry.ProviderRegistry, (base) =>
@@ -782,32 +773,33 @@ export function makeWireBenchmarkServicesLayer(input: WireBenchmarkServicesInput
   ).pipe(Layer.provideMerge(stageProjectsAndWorkspaces));
 
   return Layer.mergeAll(
-        Layer.mock(BotMemory.BotMemory)({ homeDir: (botId) => `/unused/${botId}` }),
-        Layer.mock(BotService.BotService)({}),
-        Layer.mock(BotSkills.BotSkillService)({}),
-        Layer.mock(ComputerUseRequests.ComputerUseRequests)({}),
-        Layer.mock(ComputerUseService.ComputerUseService)({}),
-        Layer.succeed(
-          SkydiveService.SkydiveService,
-          SkydiveService.SkydiveService.of({
-            getState: Effect.succeed({
-              supported: false,
-              installed: false,
-              chatGptAppPath: null,
-              skydiveVersion: null,
-              shortcut: "Control+Space",
-              platform: "linux",
-            }),
-            launch: () =>
-              Effect.succeed({
-                launched: true,
-                promptCopied: false,
-                shortcut: "Control+Space",
-                message: "Opened OpenAI Skydive.",
-              }),
+    Layer.mock(BotMemory.BotMemory)({ homeDir: (botId) => `/unused/${botId}` }),
+    Layer.mock(BotService.BotService)({}),
+    Layer.mock(BotSkills.BotSkillService)({}),
+    Layer.mock(ComputerUseRequests.ComputerUseRequests)({}),
+    Layer.mock(ComputerUseService.ComputerUseService)({}),
+    Layer.succeed(
+      SkydiveService.SkydiveService,
+      SkydiveService.SkydiveService.of({
+        getState: Effect.succeed({
+          supported: false,
+          installed: false,
+          chatGptAppPath: null,
+          skydiveVersion: null,
+          shortcut: "Control+Space",
+          platform: "linux",
+        }),
+        launch: Effect.fn("wireBench.SkydiveService.launch")(() =>
+          Effect.succeed({
+            launched: true,
+            promptCopied: false,
+            shortcut: "Control+Space",
+            message: "Opened OpenAI Skydive.",
           }),
         ),
-        Layer.mock(ThreadHistoryTrim.ThreadHistoryTrim)({}),
+      }),
+    ),
+    Layer.mock(ThreadHistoryTrim.ThreadHistoryTrim)({}),
 
     ThreadLaunchService.layer,
     layerThreadWorktreeRestore,

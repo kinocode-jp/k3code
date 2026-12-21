@@ -415,6 +415,9 @@ export default defineConfig({
       "apps/mobile/modules/t3-highlights/nitrogen/generated/**",
       "apps/mobile-nitro/Modules/T3Highlights/lexer/Vendor/**",
       "apps/mobile-nitro/Modules/T3Highlights/lexer/generated/**",
+      // GT writes these catalogs; reformatting them churns every key and
+      // `gt generate` writes them back. The i18n:check gate keeps them honest.
+      "apps/*/src/i18n/translations/*.json",
       "*.icon/**",
     ],
     sortPackageJson: {},
