@@ -1,7 +1,19 @@
 import { makeForegroundWorkTracker } from "../../orchestration-v2/foregroundWork.ts";
-import { type EnvironmentId, isListedThreadLineage, type ThreadId } from "@t3tools/contracts";
+import {
+  type Bot,
+  botDefaultIcon,
+  type EnvironmentId,
+  isListedThreadLineage,
+  type Project,
+  type ThreadId,
+} from "@t3tools/contracts";
 import { type AgentAwarenessPhase, projectThreadAwarenessV2 } from "@t3tools/shared/agentAwareness";
-import type { NotifyKind } from "@t3tools/shared/notify";
+import {
+  botNotificationImageTag,
+  NOTIFY_BOT_NAME_MAX_CHARS,
+  type NotifyBot,
+  type NotifyKind,
+} from "@t3tools/shared/notify";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -11,6 +23,7 @@ import * as Option from "effect/Option";
 import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 
+import { BotService } from "../../bots/BotService.ts";
 import * as ServerEnvironment from "../../environment/ServerEnvironment.ts";
 import type { AgentAwarenessThread } from "../../orchestration-v2/ProjectionStore.ts";
 import * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
@@ -55,6 +68,56 @@ export const alertKeyOf = (kind: AlertKind, thread: AgentAwarenessThread): strin
     ? `${kind}:${thread.pendingRuntimeRequest?.id ?? DateTime.formatIso(thread.updatedAt)}`
     : `${kind}:${thread.latestRunId ?? ""}`;
 
+function truncateBotName(name: string, fallback: string): string {
+  const normalized = name.replace(/\s+/gu, " ").trim();
+  if (normalized.length === 0) return fallback;
+  const chars = [...normalized];
+  if (chars.length <= NOTIFY_BOT_NAME_MAX_CHARS) return normalized;
+  return `${chars
+    .slice(0, Math.max(1, NOTIFY_BOT_NAME_MAX_CHARS - 1))
+    .join("")
+    .trimEnd()}…`;
+}
+
+const RASTER_FAVICON_PATTERN = /\.(?:png|jpe?g|webp|gif)$/i;
+
+export function buildNotifyBot(
+  bot: Pick<Bot, "id" | "name">,
+  project: Pick<Project, "projectIcon" | "faviconPath"> | null,
+): NotifyBot {
+  const name = truncateBotName(bot.name, bot.id);
+  const icon = project?.projectIcon ?? null;
+  if (icon?.kind === "lucide") {
+    return {
+      id: bot.id,
+      name,
+      icon: icon.name,
+      color: icon.color,
+      ...(icon.eyeColor === undefined ? {} : { eyeColor: icon.eyeColor }),
+      ...(icon.bodyColor === undefined ? {} : { bodyColor: icon.bodyColor }),
+    };
+  }
+  if (icon?.kind === "emoji") {
+    return { id: bot.id, name, emoji: icon.emoji };
+  }
+  if (icon?.kind === "monogram") {
+    return { id: bot.id, name, monogram: icon.text, color: icon.color };
+  }
+  const preset = botDefaultIcon(bot.id);
+  const faviconPath = project?.faviconPath ?? null;
+  const imageTag =
+    faviconPath && RASTER_FAVICON_PATTERN.test(faviconPath)
+      ? botNotificationImageTag(faviconPath)
+      : undefined;
+  return {
+    id: bot.id,
+    name,
+    icon: preset.name,
+    color: preset.color,
+    ...(imageTag === undefined ? {} : { imageTag }),
+  };
+}
+
 /**
  * Turns thread events into K3 relay notifications: approval or input needed, a run completed or
  * failed. Top-level threads only, once per request or run, completions confirmed after a short
@@ -72,6 +135,7 @@ const make = Effect.gen(function* () {
   const threads = yield* ThreadManagement.ThreadManagementService;
   const projects = yield* ProjectService.ProjectService;
   const notifier = yield* RelayNotifier.RelayNotifier;
+  const botService = Option.getOrUndefined(yield* Effect.serviceOption(BotService));
   const environmentId: EnvironmentId = yield* (yield* ServerEnvironment.ServerEnvironment)
     .getEnvironmentId;
   const startedAt = yield* Clock.currentTimeMillis;
@@ -158,14 +222,24 @@ const make = Effect.gen(function* () {
     pendingCompletion.delete(threadId);
     alerted.set(threadId, key);
     const content = extractNotificationContent(kind, thread, projection);
+    const resolvedBot =
+      botService === undefined ? null : yield* botService.resolveBotForThread(threadId);
+    const botProject =
+      resolvedBot === null
+        ? null
+        : resolvedBot.projectId === project.value.id
+          ? project.value
+          : Option.getOrNull(yield* projects.getById(resolvedBot.projectId));
+    const bot = resolvedBot === null ? undefined : buildNotifyBot(resolvedBot, botProject);
     yield* notifier.notify({
       kind,
       threadId,
-      projectId: thread.projectId,
+      projectId: resolvedBot?.projectId ?? thread.projectId,
       ...(content.title === undefined ? {} : { title: content.title }),
       ...(content.text === undefined ? {} : { text: content.text }),
       ...(content.requestId === undefined ? {} : { requestId: content.requestId }),
       ...(content.questionId === undefined ? {} : { questionId: content.questionId }),
+      ...(bot === undefined ? {} : { bot }),
     });
   });
 

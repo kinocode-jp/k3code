@@ -20,7 +20,6 @@ import { useRouter } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
 import { T, useGT } from "gt-react";
 import {
-  BotIcon,
   CheckIcon,
   ChevronDownIcon,
   LayoutGridIcon,
@@ -47,6 +46,7 @@ import { threadPopoutsSupported } from "~/threadPopoutStore";
 import { buildThreadRouteParams } from "~/threadRoutes";
 import { useThreadSelectionStore } from "~/threadSelectionStore";
 import { BotAvatar } from "../bots/BotAvatar";
+import { BotGlyphIcon } from "../bots/BotGlyphIcon";
 import {
   openBotIconDialog,
   openDeleteBotDialog,
@@ -199,7 +199,7 @@ export function BotBookmarkBar({
             }}
             className="flex shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 text-xs text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground"
           >
-            <BotIcon className="size-3.5 shrink-0" aria-hidden />
+            <BotGlyphIcon className="size-3.5 shrink-0" aria-hidden />
             <T>New bot</T>
           </button>
         )}

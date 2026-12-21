@@ -6,7 +6,7 @@ import posixpath
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 os.environ.setdefault("K3_COLAB_HOME", os.getcwd())
 import server
@@ -15,6 +15,93 @@ run_cli = server.command
 
 
 class ColabTest(unittest.TestCase):
+    def test_browser_login_keeps_colab_separate_from_drive(self):
+        import io
+        client = {"client_id": "test", "client_secret": "test"}
+        with patch.object(server.sys, "stdin", io.StringIO(json.dumps(client))), \
+             patch("google_auth_oauthlib.flow.InstalledAppFlow.from_client_config") as create, \
+             patch("keyring.set_password") as store, patch("keyring.get_password", return_value="saved"):
+            browser = create.return_value.run_local_server
+            browser.return_value.granted_scopes = None
+            browser.return_value.to_json.return_value = "private"
+            self.assertEqual(server.drive_auth("login"), "ready")
+            self.assertTrue(create.call_args.kwargs["autogenerate_code_verifier"])
+            self.assertNotIn(server.DRIVE_SCOPE, create.call_args.args[1])
+            self.assertEqual(browser.call_args.kwargs["host"], "127.0.0.1")
+            self.assertEqual(browser.call_args.kwargs["port"], 0)
+            store.assert_called_once_with(server.COLAB_SERVICE, server.DRIVE_KEY, "private")
+
+    def test_colab_credentials_are_scoped_to_the_child_process(self):
+        with patch.object(server, "colab_token", return_value='{"refresh_token":"test"}'):
+            with server.cli_environment() as (args, env):
+                self.assertIn("--auth=adc", args)
+                file = Path(env["GOOGLE_APPLICATION_CREDENTIALS"])
+                self.assertFalse(file.is_relative_to(server.ROOT))
+                self.assertEqual(json.loads(file.read_text())["type"], "authorized_user")
+            self.assertFalse(file.exists())
+
+    def test_worker_retains_colab_identity_until_release(self):
+        with patch.object(server, "colab_token", return_value='{"refresh_token":"A"}') as token:
+            with server.worker_auth():
+                token.return_value = None
+                with server.cli_environment() as (_, env):
+                    self.assertEqual(json.loads(Path(env["GOOGLE_APPLICATION_CREDENTIALS"]).read_text())["refresh_token"], "A")
+            with server.cli_environment() as (_, env):
+                self.assertEqual(env, {})
+
+    def test_drive_resumes_from_confirmed_offset(self):
+        from requests import ConnectionError
+
+        session = MagicMock()
+        session.post.return_value.headers = {"Location": "https://www.googleapis.com/upload/test"}
+        session.put.side_effect = [
+            ConnectionError("interrupted"),
+            MagicMock(status_code=308, headers={"Range": "bytes=0-1"}),
+            MagicMock(status_code=308, headers={"Range": "bytes=0-5"}),
+            MagicMock(status_code=200),
+        ]
+        file = server.INPUT / "test.bin"
+        file.write_bytes(b"abcdefgh")
+        with patch.object(server, "CHUNK", 4), patch.object(server.time, "sleep"):
+            server.drive_file(session, file, "folder", "id")
+        self.assertEqual([c.kwargs["data"] for c in session.put.call_args_list],
+                         [b"abcd", b"", b"cdef", b"gh"])
+        self.assertEqual(session.put.call_args_list[1].kwargs["headers"]["Content-Range"], "bytes */8")
+        self.assertTrue(all(not c.kwargs["allow_redirects"] for c in session.put.call_args_list))
+
+    def test_drive_failure_and_retry_after_gpu_release(self):
+        with patch.object(server, "DIRECT", True), patch.object(server, "drive_owner", return_value="A") as owner, \
+             patch.object(server, "drive_session") as connect, patch.object(server, "drive_folder", return_value="parent"):
+            path = self.start()
+            session = connect.return_value.__enter__.return_value
+            session.get.return_value.json.return_value = {"ids": ["file-id"]}
+
+            def fail(*args):
+                self.assertEqual(self.calls[-1][0], "stop")
+                raise RuntimeError("private upload URL")
+
+            with patch.object(server, "drive_file", side_effect=fail) as send:
+                server.work(path)
+                send.assert_called_once()
+                self.assertEqual(send.call_args.args[1], path / "output" / "成果物.zip")
+            self.assertEqual(server.snapshot(path)["upload"], "failed")
+            self.assertNotIn("private upload URL", (path / "status.json").read_text(encoding="utf-8"))
+            session.get.return_value.status_code = 404
+            with patch.object(server, "drive_file") as send:
+                owner.return_value = "B"
+                server.retry_upload(path)
+                send.assert_not_called()
+                owner.return_value = "A"
+                with patch.object(server, "start_worker") as worker:
+                    report = server.dashboard("retryDrive:" + path.name)
+                    worker.assert_called_once_with(path, "--retry-drive")
+                    self.assertEqual(report["jobs"][0]["upload"], "sending")
+                server.retry_upload(path)
+                report = server.dashboard("check")
+                self.assertEqual(send.call_args.args[-1], "file-id")
+            self.assertEqual(report["jobs"][0]["upload"], "saved")
+            self.assertEqual(sum(call[0] == "new" for call in self.calls), 1)
+
     def setUp(self):
         tmp = TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -24,6 +111,8 @@ class ColabTest(unittest.TestCase):
         )
         server.INPUT.mkdir()
         server.JOBS.mkdir()
+        self.enterContext(patch.object(server, "colab_token", return_value=None))
+        self.enterContext(patch.object(server, "drive_connected", return_value=False))
         self.calls = []
         self.failure = ""
 
@@ -64,6 +153,20 @@ class ColabTest(unittest.TestCase):
                 self.assertEqual(self.calls[-1], ("stop", "-s", job.name))
                 if failure == "exec":
                     self.assertNotIn(str(job / "job.py"), [v for args in self.calls for v in args])
+
+    def test_drive_waits_for_confirmed_release(self):
+        with patch.object(server, "DIRECT", True), patch.object(server, "drive_session"), \
+             patch.object(server, "drive_owner", return_value="A"), patch.object(server, "upload_outputs") as upload:
+            job = self.start()
+            self.failure = "stop"
+            server.work(job)
+            self.assertEqual(server.snapshot(job)["upload"], "failed")
+            server.retry_upload(job)
+            upload.assert_not_called()
+            self.failure = ""
+            self.assertEqual(server.colab_stop(job.name)["release"], "解放済み")
+            server.retry_upload(job)
+            upload.assert_called_once()
 
     def test_retry_failed_release_and_ignore_finished_jobs(self):
         self.failure = "stop"
@@ -196,6 +299,16 @@ class ColabTest(unittest.TestCase):
         self.assertEqual(state["download_errors"], {"slow": "時間切れ"})
         self.assertEqual([Path(f).name for f in state["files"]], ["ok"])
         self.assertEqual(state["release"], "解放済み")
+
+    def test_dashboard_budget_preserves_gpu_controls(self):
+        failed = {"gpu": "L4", "status": "完了", "release": "解放済み", "upload": "failed", "driveFolder": "あ" * 120}
+        history = [dict(failed, job_id=f"k3-{i:016x}") for i in range(100)]
+        history.append({"job_id": "k3-aaaaaaaaaaaaaaaa", "gpu": "L4", "status": "実行中", "release": "稼働中"})
+        with patch.object(server, "colab_status", return_value={"jobs": history}):
+            report = server.dashboard("check")
+        self.assertLess(len(json.dumps(report)), 32768)
+        self.assertEqual(report["jobs"][0]["phase"], "running")
+        self.assertEqual(report["jobs"][1]["driveFolder"], "あ" * 120)
 
     def test_old_jobs_remain_visible_despite_corrupt_or_newer_history(self):
         active, uncertain = self.start(), self.start()

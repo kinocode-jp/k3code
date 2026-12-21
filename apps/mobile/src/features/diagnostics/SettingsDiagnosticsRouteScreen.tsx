@@ -23,6 +23,7 @@ import {
   parseStartupCrashRecords,
   type StartupCrashRecord,
 } from "./crash-log-model";
+import { mergeCrashRecords, readLocalCrashRecords } from "./local-crash-log";
 
 // expo-updates retains only seven days of logs.
 const LOG_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
@@ -48,22 +49,25 @@ const crashLogAtom = Atom.make(
   }).pipe(
     Effect.map((entries): CrashLogState => ({
       status: "ready",
-      records: parseStartupCrashRecords(entries),
+      records: mergeCrashRecords(parseStartupCrashRecords(entries), readLocalCrashRecords()),
     })),
     Effect.catch((error) =>
       Effect.logWarning("[diagnostics] could not read the expo-updates log", error).pipe(
-        Effect.as<CrashLogState>({ status: "unavailable" }),
+        Effect.as<CrashLogState>({ status: "ready", records: readLocalCrashRecords() }),
       ),
     ),
   ),
 ).pipe(Atom.withLabel("mobile:diagnostics-crash-log"));
 
-const UNAVAILABLE_CRASH_LOG_ATOM = Atom.make(
-  AsyncResult.success<CrashLogState>({ status: "unavailable" }),
-);
+const localOnlyCrashLogAtom = Atom.make(
+  Effect.sync((): CrashLogState => ({
+    status: "ready",
+    records: readLocalCrashRecords(),
+  })),
+).pipe(Atom.withLabel("mobile:diagnostics-local-crash-log"));
 
 function useCrashLogState(): CrashLogState {
-  const result = useAtomValue(Updates.isEnabled ? crashLogAtom : UNAVAILABLE_CRASH_LOG_ATOM);
+  const result = useAtomValue(Updates.isEnabled ? crashLogAtom : localOnlyCrashLogAtom);
   return AsyncResult.isSuccess(result) ? result.value : { status: "loading" };
 }
 

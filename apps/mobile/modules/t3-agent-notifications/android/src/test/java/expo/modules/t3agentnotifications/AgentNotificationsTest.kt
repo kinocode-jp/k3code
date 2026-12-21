@@ -929,4 +929,99 @@ class AgentNotificationsCompletionTest : AgentNotificationsFixture() {
     AgentNotifications.receive(context, update("revoked-permission", true))
     assertEquals(1, manager.activeNotifications.size)
   }
+
+  @Test
+  @Config(sdk = [35])
+  fun botNotificationUsesDedicatedChannelBotMarkMessagingStyleAndAvatar() {
+    val opened = RelayNotify.Opened(
+      id = "bot-alert-123456789012",
+      kind = "completed",
+      environmentId = "env-bot",
+      threadId = "thread-bot",
+      hostLabel = "Studio Mac",
+      title = "Morning summary",
+      text = "All 3 checks passed.",
+      sentAt = System.currentTimeMillis(),
+      bot = RelayNotify.BotInfo(
+        id = "bot_neko",
+        name = "Neko Bot",
+        icon = "bot-orb",
+        color = "violet",
+        eyeColor = "#00E5FF",
+        bodyColor = "sky"
+      )
+    )
+    RelayNotify.post(context, "k3code-dev", opened)
+    val posted = manager.activeNotifications.single().notification
+    assertEquals(RelayNotify.BOT_CHANNEL, posted.channelId)
+    assertEquals(NotificationCompat.CATEGORY_MESSAGE, posted.category)
+    assertEquals(R.drawable.bot_notification_mark, posted.smallIcon.resId)
+    assertEquals(0xFF00E5FF.toInt(), posted.color)
+    assertTrue(posted.getLargeIcon() != null)
+    val style = checkNotNull(NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(posted))
+    assertEquals("Morning summary", style.conversationTitle?.toString())
+    val message = style.messages.single()
+    assertEquals("All 3 checks passed.", message.text.toString())
+    assertEquals("Neko Bot", message.person?.name?.toString())
+    assertTrue(message.person?.isBot == true)
+    assertTrue(message.person?.icon != null)
+    assertEquals(1, posted.actions.size)
+  }
+
+  @Test
+  @Config(sdk = [35])
+  fun botIconRendererHandlesEmojiMonogramAndCustomCachedImage() {
+    val emojiBitmap = BotNotificationIcon.renderAvatar(
+      context,
+      "env-1",
+      RelayNotify.BotInfo(id = "bot_emoji", name = "Rocket", emoji = "🚀")
+    )
+    assertEquals(192, emojiBitmap.width)
+    assertEquals(192, emojiBitmap.height)
+
+    val monogramBitmap = BotNotificationIcon.renderAvatar(
+      context,
+      "env-1",
+      RelayNotify.BotInfo(id = "bot_ops", name = "Ops", monogram = "𠮷A🚀B", color = "emerald")
+    )
+    assertEquals(192, monogramBitmap.width)
+    assertEquals("𠮷A🚀" to 3, BotNotificationIcon.firstGraphemes("𠮷A🚀B", 3))
+
+    // Save a tiny 4x4 solid red PNG into the cache and confirm it loads only for matching imageTag.
+    val source = android.graphics.Bitmap.createBitmap(4, 4, android.graphics.Bitmap.Config.ARGB_8888)
+    source.eraseColor(android.graphics.Color.RED)
+    val out = java.io.ByteArrayOutputStream()
+    source.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out)
+    val encoded = android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP)
+    val tag = "0123456789abcdef"
+    assertTrue(BotNotificationIcon.saveCachedIcon(context, "env-1", "bot_custom", tag, encoded))
+    assertTrue(BotNotificationIcon.saveCachedIcon(context, "env-1", "bot_custom_two", tag, encoded))
+    val cached = BotNotificationIcon.renderAvatar(
+      context,
+      "env-1",
+      RelayNotify.BotInfo(id = "bot_custom", name = "Custom", imageTag = tag)
+    )
+    assertEquals(192, cached.width)
+    assertEquals(android.graphics.Color.RED, cached.getPixel(96, 96))
+
+    // Removing bot_custom must not delete bot_custom_two's cache (prefix collision guard).
+    BotNotificationIcon.removeCachedIcon(context, "env-1", "bot_custom")
+    // Removing a bot whose id equals "<otherId>_<tag>" must not delete <otherId>'s cache either.
+    BotNotificationIcon.removeCachedIcon(context, "env-1", "bot_custom_two_$tag")
+    val sibling = BotNotificationIcon.renderAvatar(
+      context,
+      "env-1",
+      RelayNotify.BotInfo(id = "bot_custom_two", name = "Custom Two", imageTag = tag)
+    )
+    assertEquals(android.graphics.Color.RED, sibling.getPixel(96, 96))
+
+    // Without matching imageTag (e.g. switched to preset on Web), stale cached image is ignored.
+    val presetInstead = BotNotificationIcon.renderAvatar(
+      context,
+      "env-1",
+      RelayNotify.BotInfo(id = "bot_custom_two", name = "Custom Two", icon = "bot-orb", color = "sky")
+    )
+    assertFalse(presetInstead.getPixel(96, 96) == android.graphics.Color.RED)
+    BotNotificationIcon.removeCachedIcon(context, "env-1", "bot_custom_two")
+  }
 }

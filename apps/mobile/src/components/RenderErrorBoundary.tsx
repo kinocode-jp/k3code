@@ -5,6 +5,7 @@ import { ScrollView, View } from "react-native";
 import { AppText as Text } from "./ui/AppText";
 import { Button } from "./ui/Button";
 import { copyTextWithHaptic } from "../lib/copyTextWithHaptic";
+import { recordLocalCrash } from "../features/diagnostics/local-crash-log";
 import { errorDetailsPreview } from "./RenderErrorBoundary.logic";
 
 interface RenderErrorBoundaryProps {
@@ -67,6 +68,7 @@ export class RenderErrorBoundary extends Component<
   }
 
   override componentDidCatch(error: unknown, info: { componentStack?: string }) {
+    recordLocalCrash(error, { source: "render", componentStack: info.componentStack });
     this.setState({ componentStack: info.componentStack });
   }
 

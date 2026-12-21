@@ -285,6 +285,14 @@ it.effect("Gemini Web は最小スコープで自前 OAuth 接続・残高照会
       gemini(...args).pipe(Effect.provide(launcher));
 
     expect(yield* runGemini({ action: "gemini" })).toEqual({ kind: "error", reason: "missing" });
+    yield* fs.writeFileString(
+      path.join(config.secretsDir, "google-oauth.json"),
+      JSON.stringify({ installed: { client_id: "shared", client_secret: "test" } }),
+    );
+    expect(yield* runGemini({ action: "geminiStatus" })).toMatchObject({
+      configured: true,
+      signedIn: false,
+    });
 
     expect(yield* runGemini({ action: "saveGeminiClient", clientJson: "not-json" })).toEqual({
       kind: "error",
@@ -416,6 +424,31 @@ it.effect("Gemini Web は最小スコープで自前 OAuth 接続・残高照会
       "https://www.googleapis.com/auth/assistant https://www.googleapis.com/auth/gemini",
     ]);
 
+    const profile = path.join(config.stateDir, "gemini-chat-browser");
+    yield* fs.makeDirectory(profile, { recursive: true });
+    yield* fs.writeFileString(path.join(profile, "k3-chat-enabled"), "1");
+    expect(
+      yield* runGemini({
+        action: "geminiTool",
+        operation: { op: "ask", prompt: "hello", chat: true },
+      }),
+    ).toEqual({ kind: "error", reason: "permission" });
+    const secrets = yield* ServerSecretStore.ServerSecretStore;
+    const unreadable = Effect.provideService(ServerSecretStore.ServerSecretStore, {
+      ...secrets,
+      get: () =>
+        Effect.fail(
+          new ServerSecretStore.SecretStoreReadError({ resource: "token", cause: "denied" }),
+        ),
+    });
+    expect(yield* runGemini({ action: "geminiStatus" }).pipe(unreadable)).toMatchObject({
+      chat: true,
+    });
+    expect(yield* runGemini({ action: "forgetGeminiChat" }).pipe(unreadable)).toEqual({
+      kind: "done",
+    });
+    expect(yield* fs.exists(profile)).toBe(false);
+
     const cached = yield* runGemini({ action: "gemini" }, { connect });
     expect(cached).toEqual(connected);
 
@@ -437,6 +470,15 @@ it.effect("Gemini Web は最小スコープで自前 OAuth 接続・残高照会
     expect(
       yield* geminiTool({ op: "ask", prompt: "hello" }, { connect }).pipe(Effect.provide(launcher)),
     ).toEqual({ kind: "gemini", text: "Gemini reply", model: "Gemini Pro" });
+    expect(
+      yield* geminiTool({ op: "ask", prompt: "hello", chat: true }).pipe(Effect.provide(launcher)),
+    ).toEqual({ kind: "error", reason: "permission" });
+    for (const action of ["connectGeminiChat", "forgetGeminiChat"] as const) {
+      expect(yield* runGemini({ action }, { agent: true })).toEqual({
+        kind: "error",
+        reason: "permission",
+      });
+    }
     expect(
       yield* geminiTool({ op: "search", query: "K3 Code" }, { connect }).pipe(
         Effect.provide(launcher),

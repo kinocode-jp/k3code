@@ -7,11 +7,11 @@ import type { SFSymbol } from "expo-symbols";
 import IconCircleDot from "@tabler/icons-react-native/IconCircleDot";
 import IconGitPullRequest from "@tabler/icons-react-native/IconGitPullRequest";
 import IconFileDiff from "@tabler/icons-react-native/IconFileDiff";
-import IconRobot from "@tabler/icons-react-native/IconRobot";
 import IconUserExclamation from "@tabler/icons-react-native/IconUserExclamation";
 import { SymbolView as ExpoSymbolView } from "expo-symbols";
 import { withUniwind } from "uniwind";
 import type { AppSymbolViewProps } from "./AppSymbol.android";
+import { BotMushroomSymbol } from "./BotMushroomSymbol";
 
 export type { SFSymbol } from "expo-symbols";
 export type { AppSymbolName, AppSymbolViewProps } from "./AppSymbol.android";
@@ -26,7 +26,7 @@ const CUSTOM_ICONS = {
   "git.pull-request.draft": IconGitPullRequestDraft,
   "git.commit": IconGitCommit,
   "git.issue": IconCircleDot,
-  robot: IconRobot,
+  robot: BotMushroomSymbol,
   "user.exclamation": IconUserExclamation,
 };
 

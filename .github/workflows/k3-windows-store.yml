@@ -105,7 +105,13 @@ jobs:
           K3CODE_TELEMETRY_CHANNEL: dev
           K3CODE_GOOGLE_DESKTOP_OAUTH_JSON: ${{ secrets.K3CODE_GOOGLE_DESKTOP_OAUTH_JSON }}
           K3CODE_GEMINI_OAUTH_JSON: ${{ secrets.K3CODE_GEMINI_OAUTH_JSON }}
-        run: vp run build:desktop:bundle
+        shell: bash
+        run: |
+          if [[ -z "${K3CODE_GOOGLE_DESKTOP_OAUTH_JSON:-}" ]]; then
+            echo "::error::公式配布版の Google サインイン設定がありません。"
+            exit 1
+          fi
+          vp run build:desktop:bundle
 
       - name: Stage web asset manifest
         shell: bash

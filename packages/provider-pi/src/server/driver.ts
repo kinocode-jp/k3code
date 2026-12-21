@@ -1,6 +1,7 @@
 // User-wide ~/.pi/agent state makes continuation identity use default instance grouping.
 import { ProviderDriverKind, type ServerProvider } from "@t3tools/contracts";
 import { PiSettings } from "../settings.ts";
+import { materializePiT3McpExtension } from "./mcpInjection.ts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
@@ -147,12 +148,19 @@ export const PiDriver: ProviderDriver<PiSettings, PiDriverEnv, PiUsageReaderEnv>
       ),
     });
 
+    const probeEnvironment = { ...processEnv };
+    delete probeEnvironment.K3_GEMINI_PROBE_PATH;
+    if (enabled && effectiveConfig.launchArgs?.includes("--provider k3-gemini")) {
+      probeEnvironment.K3_GEMINI_PROBE_PATH = yield* materializePiT3McpExtension(
+        host.paths.providerStatusCacheDir,
+      ).pipe(Effect.orElseSucceed(() => undefined));
+    }
     const checkProvider = fileSystem
       .makeDirectory(probeCwd, { recursive: true })
       .pipe(
         Effect.ignore,
         Effect.andThen(
-          checkPiProviderStatus(effectiveConfig, processEnv, probeCwd, host.compatibility),
+          checkPiProviderStatus(effectiveConfig, probeEnvironment, probeCwd, host.compatibility),
         ),
         Effect.map(stampIdentity),
         Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),

@@ -17,7 +17,7 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { T, useGT, Var } from "gt-react";
-import { BotIcon, ChevronDownIcon, GripVerticalIcon } from "lucide-react";
+import { ChevronDownIcon, GripVerticalIcon } from "lucide-react";
 import {
   memo,
   useEffect,
@@ -44,6 +44,7 @@ import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import { readEnvironmentScope, useEnvironmentScope } from "../../state/session";
 import { ProjectFavicon } from "../ProjectFavicon";
 import { BotAvatar } from "../bots/BotAvatar";
+import { BotGlyphIcon } from "../bots/BotGlyphIcon";
 import {
   WorkspaceBreadcrumb,
   WorkspaceBreadcrumbItem,
@@ -477,7 +478,7 @@ export const ChatHeader = memo(function ChatHeader({
           )}
           {renamingTitle === null && activeBot ? (
             <Badge variant="secondary" size="sm" className="shrink-0">
-              <BotIcon className="size-3" aria-hidden />
+              <BotGlyphIcon className="size-3" aria-hidden />
               <T>Bot</T>
             </Badge>
           ) : null}

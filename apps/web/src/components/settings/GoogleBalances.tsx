@@ -4,6 +4,7 @@ import {
   nextAntigravityName,
 } from "@t3tools/client-runtime/antigravity-accounts";
 import { randomUUID } from "../../lib/utils";
+import { geminiChatMutation, geminiDriver, geminiId } from "@t3tools/client-runtime/gemini-chat";
 import { useEnvironment } from "../../state/environments";
 import {
   ProviderSetupActions,
@@ -36,7 +37,6 @@ import { RedactedSensitiveText } from "./RedactedSensitiveText";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { Checkbox } from "../ui/checkbox";
-import { Textarea } from "../ui/textarea";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
@@ -94,8 +94,8 @@ function Status({ state }: { state: ReturnType<typeof useGoogleRequest> }) {
     billing: gt`No active billing account was found for this project.`,
     browser: gt`Install Chrome or Edge on the host and close any other billing sign-in window.`,
     unavailable: gt`No verified balance was returned. Sign in again or retry later.`,
-    missing: gt`Install the Google Cloud CLI on the host, or add a Gemini OAuth client below.`,
-    invalid: gt`That is not a Google OAuth client JSON. Copy the whole file Google Cloud Console downloaded.`,
+    missing: gt`Google sign-in is unavailable on this host. Update K3 Code or contact the host administrator.`,
+    invalid: gt`Google sign-in is unavailable on this host. Update K3 Code or contact the host administrator.`,
     failed: gt`Request failed. Refresh the list and check permissions and dependent services.`,
     busy: gt`A billing check is already running on this host.`,
   };
@@ -496,146 +496,186 @@ function GeminiWebCard({ environmentId, run }: { environmentId: EnvironmentId; r
   const gemini = useGoogleRequest(run, linked ? { action: "gemini" } : undefined);
   const geminiStatus = useGoogleRequest(run, { action: "geminiStatus" });
   const geminiInfo = geminiStatus.result?.kind === "geminiStatus" ? geminiStatus.result : null;
-  const [clientJson, setClientJson] = useState("");
-  // Only a failed save asks for a client: any other error leaves a host that already has one alone.
-  const [clientSaveFailed, setClientSaveFailed] = useState(false);
-  const needsClient = geminiInfo ? !geminiInfo.configured : clientSaveFailed;
+  const needsClient = geminiInfo?.configured === false;
+  const config = useAtomValue(serverEnvironment.configValueAtom(environmentId));
+  const canWrite = useAtomValue(
+    serverEnvironment.mutateProviderInstance.permissionAtom(environmentId),
+  );
+  const mutate = useAtomCommand(serverEnvironment.mutateProviderInstance);
+  const chat = useGoogleRequest(run);
+  const [saving, setSaving] = useState(false);
+  const accessPending = gemini.pending || geminiStatus.pending || saving;
+  const connected = geminiInfo?.chat === true;
+  const instances = config?.settings.providerInstances;
+  const ready = connected && instances?.[geminiId]?.enabled;
+  const canManage =
+    canWrite &&
+    config &&
+    isManagedDriverAllowed(config.managedPolicy, geminiDriver) &&
+    !isManagedSettingPath(config.managedPolicy, `providerInstances.${geminiId}`);
+  async function configure(enabled: boolean) {
+    if (!instances || !canManage || saving) return;
+    const mutation = geminiChatMutation(instances, enabled);
+    if (enabled && !mutation) return;
+    setSaving(true);
+    try {
+      const result = await chat.request({
+        action: enabled ? "connectGeminiChat" : "forgetGeminiChat",
+      });
+      if (result?.kind !== "done") return;
+      if (mutation)
+        await mutate({ environmentId, input: { patch: {}, providerInstanceMutation: mutation } });
+      await geminiStatus.request({ action: "geminiStatus" });
+    } finally {
+      setSaving(false);
+    }
+  }
   return (
     <div className="grid gap-3 px-4 py-3 text-sm">
       <div className="flex flex-wrap items-center gap-2">
-        <Status state={gemini} />
-        <Button
-          size="sm"
-          variant="outline"
-          disabled={gemini.pending}
-          onClick={async () => {
-            const reply = await gemini.request({ action: "gemini" });
-            if (reply?.kind === "balances") setLinked(true);
-          }}
-        >{gt`Check balance`}</Button>
-        <Button
-          size="sm"
-          variant="outline"
-          disabled={gemini.pending}
-          onClick={async () => {
-            const reply = await gemini.request({
-              action: "connectGemini",
-              ...(selectedEmail ? { email: selectedEmail } : {}),
-            });
-            if (reply?.kind === "balances") setLinked(true);
-            void geminiStatus.request({ action: "geminiStatus" });
-          }}
-        >{gt`Sign in`}</Button>
-        {linked && (
+        {!ready && (
           <Button
             size="sm"
-            variant="ghost"
-            onClick={() => setLinked(false)}
-          >{gt`Stop automatic checks`}</Button>
+            disabled={!canManage || accessPending || !geminiInfo}
+            onClick={() => configure(true)}
+          >{gt`Sign in with Google`}</Button>
         )}
-        {geminiInfo?.signedIn && (
-          <Button
-            size="sm"
-            variant="ghost"
-            disabled={gemini.pending}
-            onClick={async () => {
-              if ((await gemini.request({ action: "forgetGemini" }))?.kind === "done") {
-                setLinked(false);
-                void geminiStatus.request({ action: "geminiStatus" });
-              }
-            }}
-          >{gt`Forget Gemini session`}</Button>
-        )}
-      </div>
-      {hints && hints.length > 0 && (
-        <div className="flex flex-wrap items-center gap-2">
-          {hints.map((p) => (
-            <Button
-              key={p.instanceId}
-              size="sm"
-              disabled={gemini.pending}
-              variant={selectedEmail === p.auth.email ? "default" : "outline"}
-              onClick={() =>
-                setChosenEmail(selectedEmail === p.auth.email ? "" : (p.auth.email ?? ""))
-              }
-            >
-              {gt`Use Antigravity account`} ·{" "}
-              {p.displayName &&
-              !p.displayName.includes("@") &&
-              !providers?.some(
-                (other) => other.instanceId !== p.instanceId && other.displayName === p.displayName,
-              )
-                ? p.displayName
-                : p.instanceId}
-            </Button>
-          ))}
-        </div>
-      )}
-      <p className="text-xs text-muted-foreground">{gt`Checks connect directly to Google's unofficial Gemini Web endpoint from the host. Google may restrict or suspend your account. Checking once enables automatic checks on this device.`}</p>
-      {needsClient && (
-        <div className="grid gap-2">
-          <p className="text-xs text-muted-foreground">
-            {gt`Signing in needs a Google OAuth client: create one of type "Desktop app" in Google Cloud Console, then paste its JSON here. The host saves it as gemini-oauth.json in its secrets directory.`}
-          </p>
-          <Textarea
-            aria-label={gt`OAuth client JSON`}
-            value={clientJson}
-            rows={4}
-            spellCheck={false}
-            autoComplete="off"
-            placeholder={gt`Paste the client_secret JSON downloaded from Google Cloud Console`}
-            onChange={(event) => setClientJson(event.currentTarget.value)}
-          />
+        {ready && <span role="status">{gt`Select Gemini Web in the chat model picker.`}</span>}
+        {connected && (
           <Button
             size="sm"
             variant="outline"
-            className="justify-self-start"
-            disabled={geminiStatus.pending || clientJson.trim().length === 0}
-            onClick={async () => {
-              const reply = await geminiStatus.request({ action: "saveGeminiClient", clientJson });
-              const saved = reply?.kind === "geminiStatus";
-              setClientSaveFailed(!saved);
-              if (saved) setClientJson("");
-            }}
-          >{gt`Save OAuth client`}</Button>
-          {clientSaveFailed && geminiStatus.result?.kind === "error" && (
+            disabled={!canManage || accessPending}
+            onClick={() => configure(false)}
+          >{gt`Disconnect Gemini Web`}</Button>
+        )}
+        {chat.pending || chat.result?.kind === "error" ? <Status state={chat} /> : null}
+        {geminiStatus.result?.kind === "error" && (
+          <>
             <Status state={geminiStatus} />
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={accessPending}
+              onClick={() => geminiStatus.request({ action: "geminiStatus" })}
+            >
+              {gt`Refresh`}
+            </Button>
+          </>
+        )}
+      </div>
+      <details>
+        <summary className="cursor-pointer text-sm">{gt`Quota and agent access`}</summary>
+        <div className="grid gap-3 pt-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <Status state={gemini} />
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={gemini.pending || needsClient}
+              onClick={async () => {
+                const reply = await gemini.request({ action: "gemini" });
+                if (reply?.kind === "balances") setLinked(true);
+              }}
+            >{gt`Check balance`}</Button>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={accessPending || needsClient}
+              onClick={async () => {
+                const reply = await gemini.request({
+                  action: "connectGemini",
+                  ...(selectedEmail ? { email: selectedEmail } : {}),
+                });
+                if (reply?.kind === "balances") setLinked(true);
+                void geminiStatus.request({ action: "geminiStatus" });
+              }}
+            >{gt`Sign in with Google`}</Button>
+            {linked && (
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => setLinked(false)}
+              >{gt`Stop automatic checks`}</Button>
+            )}
+            {geminiInfo?.signedIn && (
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={accessPending}
+                onClick={async () => {
+                  if ((await gemini.request({ action: "forgetGemini" }))?.kind === "done") {
+                    setLinked(false);
+                    void geminiStatus.request({ action: "geminiStatus" });
+                  }
+                }}
+              >{gt`Forget Gemini session`}</Button>
+            )}
+          </div>
+          {hints && hints.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2">
+              {hints.map((p) => (
+                <Button
+                  key={p.instanceId}
+                  size="sm"
+                  disabled={gemini.pending}
+                  variant={selectedEmail === p.auth.email ? "default" : "outline"}
+                  onClick={() =>
+                    setChosenEmail(selectedEmail === p.auth.email ? "" : (p.auth.email ?? ""))
+                  }
+                >
+                  {gt`Use Antigravity account`} ·{" "}
+                  {p.displayName &&
+                  !p.displayName.includes("@") &&
+                  !providers?.some(
+                    (other) =>
+                      other.instanceId !== p.instanceId && other.displayName === p.displayName,
+                  )
+                    ? p.displayName
+                    : p.instanceId}
+                </Button>
+              ))}
+            </div>
           )}
+          <p className="text-xs text-muted-foreground">{gt`Checks connect directly to Google's unofficial Gemini Web endpoint from the host. Google may restrict or suspend your account. Checking once enables automatic checks on this device.`}</p>
+          {needsClient && (
+            <p role="alert">{gt`Google sign-in is unavailable on this host. Update K3 Code or contact the host administrator.`}</p>
+          )}
+          {geminiInfo?.signedIn && (
+            <div className="grid gap-1.5">
+              <label className="flex items-center gap-2 text-xs">
+                <Checkbox
+                  disabled={accessPending}
+                  checked={geminiInfo.agent}
+                  onCheckedChange={(on) =>
+                    void geminiStatus.request({
+                      action: "updateGeminiAccess",
+                      agent: Boolean(on),
+                      youtube: Boolean(on) && geminiInfo.youtube,
+                    })
+                  }
+                />
+                {gt`Allow agents on this host to use Gemini Web (ask, search, image generation)`}
+              </label>
+              <label className="flex items-center gap-2 text-xs">
+                <Checkbox
+                  disabled={accessPending || !geminiInfo.agent}
+                  checked={geminiInfo.agent && geminiInfo.youtube}
+                  onCheckedChange={(on) =>
+                    void geminiStatus.request({
+                      action: "updateGeminiAccess",
+                      agent: true,
+                      youtube: Boolean(on),
+                    })
+                  }
+                />
+                {gt`Allow YouTube video analysis (opt-in)`}
+              </label>
+            </div>
+          )}
+          <Balances state={gemini} cloud={false} />
         </div>
-      )}
-      {geminiInfo?.signedIn && (
-        <div className="grid gap-1.5">
-          <label className="flex items-center gap-2 text-xs">
-            <Checkbox
-              disabled={geminiStatus.pending}
-              checked={geminiInfo.agent}
-              onCheckedChange={(on) =>
-                void geminiStatus.request({
-                  action: "updateGeminiAccess",
-                  agent: Boolean(on),
-                  youtube: Boolean(on) && geminiInfo.youtube,
-                })
-              }
-            />
-            {gt`Allow agents on this host to use Gemini Web (ask, search, image generation)`}
-          </label>
-          <label className="flex items-center gap-2 text-xs">
-            <Checkbox
-              disabled={geminiStatus.pending || !geminiInfo.agent}
-              checked={geminiInfo.agent && geminiInfo.youtube}
-              onCheckedChange={(on) =>
-                void geminiStatus.request({
-                  action: "updateGeminiAccess",
-                  agent: true,
-                  youtube: Boolean(on),
-                })
-              }
-            />
-            {gt`Allow YouTube video analysis (opt-in)`}
-          </label>
-        </div>
-      )}
-      <Balances state={gemini} cloud={false} />
+      </details>
     </div>
   );
 }
@@ -653,7 +693,7 @@ export function GeminiAccountsSection({ environmentId }: { environmentId: Enviro
       </SettingsSection>
       <SettingsSection
         title={gt`Gemini Web`}
-        description={gt`Check Gemini Web remaining quota and manage agent access on this host.`}
+        description={gt`Sign in with Google on the host to let K3 Code send chat and tool results to Gemini Web. Pi runs local tools. Unofficial access may put your account at risk.`}
       >
         {allowed ? (
           <GeminiWebCard key={environmentId} environmentId={environmentId} run={run} />
@@ -854,6 +894,9 @@ function WorkspaceAccounts({ environmentId, run }: { environmentId: EnvironmentI
     if (reply?.kind === "accounts") {
       save("");
       setAdding(false);
+      setEmail("");
+      setAgent(false);
+      select(["drive"]);
       await state.request({ action: "accounts" });
     }
   };
@@ -885,15 +928,7 @@ function WorkspaceAccounts({ environmentId, run }: { environmentId: EnvironmentI
       </div>
       {info && !info.configured && (
         <p className="text-xs text-muted-foreground">
-          {gt`Save your Google desktop OAuth client JSON as google-oauth.json in the host's secrets directory, then refresh.`}{" "}
-          <a
-            href="https://console.cloud.google.com/auth/clients"
-            target="_blank"
-            rel="noreferrer"
-            className="underline"
-          >
-            {gt`Google Cloud`}
-          </a>
+          {gt`Google sign-in is unavailable on this host. Update K3 Code or contact the host administrator.`}
         </p>
       )}
       {account && info && (
@@ -955,7 +990,10 @@ function WorkspaceAccounts({ environmentId, run }: { environmentId: EnvironmentI
                 size="sm"
                 disabled={change.pending}
                 variant={email === p.auth.email ? "default" : "outline"}
-                onClick={() => setEmail(email === p.auth.email ? "" : (p.auth.email ?? ""))}
+                onClick={() => {
+                  setAgent(false);
+                  setEmail(email === p.auth.email ? "" : (p.auth.email ?? ""));
+                }}
               >
                 {gt`Use Antigravity account`} ·{" "}
                 {p.displayName &&
@@ -995,7 +1033,7 @@ function WorkspaceAccounts({ environmentId, run }: { environmentId: EnvironmentI
               disabled={!info.configured || !selected.length || change.pending}
               onClick={() => void connect()}
             >
-              {change.pending ? gt`Working…` : gt`Connect selected services`}
+              {change.pending ? gt`Working…` : gt`Sign in with Google`}
             </Button>
           </div>
         </div>

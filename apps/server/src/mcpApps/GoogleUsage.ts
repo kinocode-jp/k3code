@@ -97,6 +97,8 @@ export const make = Effect.fn("GoogleUsage.make")(function* () {
           return { kind: "done" };
         case "gemini":
         case "geminiStatus":
+        case "connectGeminiChat":
+        case "forgetGeminiChat":
         case "forgetGemini":
           return yield* gemini({ action: input.action }).pipe(Effect.provide(runWorkspace));
         case "connectGemini":

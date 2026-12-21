@@ -112,13 +112,16 @@ const readAccounts = Effect.gen(function* () {
 declare const __K3CODE_GOOGLE_DESKTOP_CLIENT__: string | undefined;
 const bundledClient =
   typeof __K3CODE_GOOGLE_DESKTOP_CLIENT__ === "string" ? __K3CODE_GOOGLE_DESKTOP_CLIENT__ : "";
-const readClient = Effect.gen(function* () {
+export const readClient = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const config = yield* ServerConfig;
   const file = path.join(config.secretsDir, "google-oauth.json");
-  const raw = (yield* fs.exists(file)) ? yield* fs.readFileString(file) : bundledClient;
-  return (yield* decodeClient(raw)).installed;
+  if (yield* fs.exists(file)) {
+    const custom = yield* fs.readFileString(file).pipe(Effect.flatMap(decodeClient), Effect.option);
+    if (Option.isSome(custom)) return custom.value.installed;
+  }
+  return (yield* decodeClient(bundledClient)).installed;
 }).pipe(Effect.option);
 
 type Input = Extract<

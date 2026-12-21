@@ -126,7 +126,7 @@ import IconPlus from "@tabler/icons-react-native/IconPlus";
 import IconQrcode from "@tabler/icons-react-native/IconQrcode";
 import IconQuote from "@tabler/icons-react-native/IconQuote";
 import IconRefresh from "@tabler/icons-react-native/IconRefresh";
-import IconRobot from "@tabler/icons-react-native/IconRobot";
+import { BotMushroomSymbol } from "./BotMushroomSymbol";
 import IconUserExclamation from "@tabler/icons-react-native/IconUserExclamation";
 import IconSearch from "@tabler/icons-react-native/IconSearch";
 import IconShare from "@tabler/icons-react-native/IconShare";
@@ -321,7 +321,7 @@ const ANDROID_ICON_BY_SF_SYMBOL = {
   "bubble.left": IconMessage,
   "plus.bubble": IconMessagePlus,
   "ellipsis.bubble": IconMessageDots,
-  robot: IconRobot,
+  robot: BotMushroomSymbol,
   "user.exclamation": IconUserExclamation,
   "text.word.spacing": IconLetterSpacing,
   textformat: IconLetterCase,

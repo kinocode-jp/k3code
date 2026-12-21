@@ -274,7 +274,9 @@ export function AndroidWorkspaceNavigation(props: {
                   accessibilityState={{ selected: isSelected }}
                   accessibilityLabel={label}
                   onLongPress={
-                    workspaceTabBadge(tabBadges, tab)?.count ? () => showPending(tab) : undefined
+                    tab === "bots" || workspaceTabBadge(tabBadges, tab)?.count
+                      ? () => showPending(tab)
+                      : undefined
                   }
                   onPress={() => handleSelectTab(tab)}
                   style={{
@@ -346,7 +348,9 @@ export function AndroidWorkspaceNavigation(props: {
               accessibilityState={{ selected: isSelected }}
               accessibilityLabel={label}
               onLongPress={
-                workspaceTabBadge(tabBadges, tab)?.count ? () => showPending(tab) : undefined
+                tab === "bots" || workspaceTabBadge(tabBadges, tab)?.count
+                  ? () => showPending(tab)
+                  : undefined
               }
               onPress={() => handleSelectTab(tab)}
               style={{

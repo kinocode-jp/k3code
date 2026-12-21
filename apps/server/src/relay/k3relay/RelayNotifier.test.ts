@@ -11,7 +11,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
 
-import { hpkeGenerateKeyPair } from "@t3tools/shared/notify";
+import { botNotificationImageTag, hpkeGenerateKeyPair } from "@t3tools/shared/notify";
 import { encodeBase64url, relayDeviceId } from "@t3tools/shared/relay";
 import { generateDeviceKeypair, layerE2eeCrypto } from "@t3tools/shared/socketE2ee";
 
@@ -25,7 +25,7 @@ import {
 import * as RelayConnector from "./RelayConnector.ts";
 import * as RelayDeviceLedger from "./RelayDeviceLedger.ts";
 import * as RelayNotifier from "./RelayNotifier.ts";
-import { alertKeyOf, notifyKindOfPhase } from "./RelayNotifyWatcher.ts";
+import { alertKeyOf, buildNotifyBot, notifyKindOfPhase } from "./RelayNotifyWatcher.ts";
 
 const layerTest = Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, layerE2eeCrypto);
 
@@ -268,5 +268,63 @@ describe("which thread changes notify", () => {
     expect(alertKeyOf("completed", thread({ latestRunId: "run-2" } as never))).toBe(
       "completed:run-2",
     );
+  });
+
+  it("builds bot notification metadata from custom icons or deterministic defaults", () => {
+    expect(
+      buildNotifyBot(
+        { id: "bot_neko" as never, name: "Neko Bot" },
+        {
+          projectIcon: {
+            kind: "lucide",
+            name: "bot-orb",
+            color: "violet",
+            eyeColor: "#00e5ff",
+            bodyColor: "gray",
+          },
+          faviconPath: ".t3/bot-icon-old.png" as never,
+        },
+      ),
+    ).toEqual({
+      id: "bot_neko",
+      name: "Neko Bot",
+      icon: "bot-orb",
+      color: "violet",
+      eyeColor: "#00e5ff",
+      bodyColor: "gray",
+    });
+
+    const uploaded = buildNotifyBot(
+      { id: "bot_custom" as never, name: "Custom" },
+      { projectIcon: null, faviconPath: ".t3/bot-icon-42.png" as never },
+    );
+    expect(uploaded.imageTag).toBe(botNotificationImageTag(".t3/bot-icon-42.png"));
+
+    const svgUploaded = buildNotifyBot(
+      { id: "bot_svg" as never, name: "Vector" },
+      { projectIcon: null, faviconPath: ".t3/bot-icon-42.svg" as never },
+    );
+    expect(svgUploaded.imageTag).toBeUndefined();
+
+    expect(
+      buildNotifyBot(
+        { id: "bot_rocket" as never, name: "Rocket" },
+        { projectIcon: { kind: "emoji", emoji: "🚀" }, faviconPath: null },
+      ),
+    ).toEqual({ id: "bot_rocket", name: "Rocket", emoji: "🚀" });
+
+    expect(
+      buildNotifyBot(
+        { id: "bot_mono" as never, name: "Ops Bot" },
+        { projectIcon: { kind: "monogram", text: "OP", color: "emerald" }, faviconPath: null },
+      ),
+    ).toEqual({ id: "bot_mono", name: "Ops Bot", monogram: "OP", color: "emerald" });
+
+    const fallback = buildNotifyBot({ id: "bot_default" as never, name: "Helper" }, null);
+    expect(fallback.id).toBe("bot_default");
+    expect(fallback.name).toBe("Helper");
+    expect(fallback.icon).toMatch(/^bot-/);
+    expect(fallback.color).toBeTruthy();
+    expect(fallback.imageTag).toBeUndefined();
   });
 });

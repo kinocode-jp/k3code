@@ -2,7 +2,13 @@ import type { SubagentPillSegment } from "@t3tools/client-runtime/state/thread-s
 import { GlassContainer, GlassView } from "expo-glass-effect";
 import { useGT, plural, part } from "gt-react-native";
 import { Fragment, type ReactNode, useEffect, useRef, useState } from "react";
-import { type LayoutChangeEvent, Pressable, useWindowDimensions, View } from "react-native";
+import {
+  type LayoutChangeEvent,
+  Platform,
+  Pressable,
+  useWindowDimensions,
+  View,
+} from "react-native";
 import Animated, {
   Easing,
   FadeIn,
@@ -30,8 +36,11 @@ const CONTROL_HEIGHT = 44;
 const CONTROL_GAP = 10;
 const COMPOSER_CAPSULE_INSET = 6;
 const GLASS_MERGE_SPACING = 12;
-const CONTROL_ENTERING = FadeIn.duration(180).reduceMotion(ReduceMotion.System);
-const CONTROL_EXITING = FadeOut.duration(120).reduceMotion(ReduceMotion.System);
+// Android Fabric layout animations under KeyboardStickyView race with IME dismissal.
+const CONTROL_ENTERING =
+  Platform.OS === "android" ? undefined : FadeIn.duration(180).reduceMotion(ReduceMotion.System);
+const CONTROL_EXITING =
+  Platform.OS === "android" ? undefined : FadeOut.duration(120).reduceMotion(ReduceMotion.System);
 const CONTROL_TIMING = {
   duration: 240,
   easing: Easing.out(Easing.cubic),
@@ -40,8 +49,12 @@ const CONTROL_TIMING = {
 const SCROLL_BUTTON_WIDTH = 44;
 const CONTROL_ROW_GAP = 16;
 const CONTROL_SEPARATION = (CONTROL_ROW_GAP + SCROLL_BUTTON_WIDTH) / 2;
-const LABEL_ENTERING = FadeIn.duration(160).delay(80).reduceMotion(ReduceMotion.System);
-const LABEL_EXITING = FadeOut.duration(100).reduceMotion(ReduceMotion.System);
+const LABEL_ENTERING =
+  Platform.OS === "android"
+    ? undefined
+    : FadeIn.duration(160).delay(80).reduceMotion(ReduceMotion.System);
+const LABEL_EXITING =
+  Platform.OS === "android" ? undefined : FadeOut.duration(100).reduceMotion(ReduceMotion.System);
 
 // Expo reapplies glass after layout or reattachment, restoring material UIKit can lose behind visible labels.
 const UniwindGlassView = withUniwind(GlassView, {

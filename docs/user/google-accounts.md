@@ -15,12 +15,7 @@
 
 ## Workspace の連携
 
-公式のデスクトップ用 OAuth クライアントを組み込んだ配布版では、下の手順 4 から始めます。JSON の保存を求める案内が出る場合だけ、ホストの管理者が手順 1 から設定してください。手動で保存した設定がある場合はそちらを優先します。
-
-1. [Google Cloud コンソール](https://console.cloud.google.com/apis/library)でプロジェクトを選び、利用する API を有効にします。対象は Google Drive API、Gmail API、Google Calendar API、Google Docs API、Google Sheets API です。
-2. [Google Auth Platform](https://console.cloud.google.com/auth/overview) で同意画面と対象ユーザーを設定します。テスト中の外部アプリでは、使用するアカウントをテストユーザーに追加します。
-3. [クライアント](https://console.cloud.google.com/auth/clients)で「デスクトップ アプリ」を作成し、JSON をダウンロードします。ホストの K3 Code のデータフォルダー内にある `secrets` に `google-oauth.json` という名前で保存します。Windows デスクトップの既定の保存先は `%USERPROFILE%\.k3code\userdata\secrets\google-oauth.json` です。保存先を変更している場合は、そのホストの設定を確認してください。JSON はチャットに貼ったり、リポジトリに追加したりしないでください。
-4. 「Google アカウント」の「再読み込み」を押します。接続したいサービスを選び、「選択したサービスを接続」を押します。**ホストのブラウザー**で Google の許可画面を確認してください。別のパソコンやスマートフォンから開始した場合も、ブラウザーはホスト側で開きます。
+「アカウントを追加」で接続したいサービスを選び、「Google でサインイン」を押します。ホストのブラウザーでアカウントと許可する内容を確認してください。別のパソコンやスマートフォンから開始した場合も、ブラウザーはホスト側で開きます。
 
 Antigravity のアカウントを指定した場合は、Google の画面でも同じアカウントを選びます。許可したサービスだけが表示されます。組織のポリシーやアプリの公開状態によっては Google の審査や管理者の承認が必要です。[Google の OAuth ガイド](https://developers.google.com/identity/protocols/oauth2/native-app)を参照してください。
 

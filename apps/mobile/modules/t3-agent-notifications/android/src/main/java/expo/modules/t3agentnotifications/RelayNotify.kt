@@ -13,6 +13,8 @@ import android.security.keystore.KeyProperties
 import android.util.Base64
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.app.Person
+import androidx.core.graphics.drawable.IconCompat
 import java.security.KeyFactory
 import java.security.KeyStore
 import java.security.spec.PKCS8EncodedKeySpec
@@ -38,6 +40,7 @@ object RelayNotify {
   private const val STORE = "k3relay-notify"
   private const val WRAP_ALIAS = "k3relay.notify.wrap"
   private const val CHANNEL = "agent-alerts"
+  internal const val BOT_CHANNEL = "bot-alerts"
   private const val TAG = "k3relay-notify"
 
   /** 封筒を開けなかったときの汎用の通知。1 枚にまとめ、出ている間は鳴らし直さない。 */
@@ -114,6 +117,18 @@ object RelayNotify {
 
   // ── Receiving ──
 
+  data class BotInfo(
+    val id: String,
+    val name: String,
+    val icon: String? = null,
+    val color: String? = null,
+    val eyeColor: String? = null,
+    val bodyColor: String? = null,
+    val imageTag: String? = null,
+    val emoji: String? = null,
+    val monogram: String? = null
+  )
+
   data class Opened(
     val id: String,
     val kind: String,
@@ -126,7 +141,9 @@ object RelayNotify {
     val questionId: String? = null,
     val sentAt: Long = 0,
     /** 種類 `activity` のときだけある。 */
-    val activity: RelayActivity? = null
+    val activity: RelayActivity? = null,
+    /** Bot スレッドからの通知のときだけある。 */
+    val bot: BotInfo? = null
   )
 
   /** ホスト 1 台ぶんの作業状況。行の段階は大事な順に並んでいる。 */
@@ -281,6 +298,7 @@ object RelayNotify {
     val id = payload.optString("id")
     val activity =
       if (kind == "activity") parseActivity(payload.optJSONObject("activity")) else null
+    val bot = if (kind != "activity") parseBot(payload.optJSONObject("bot")) else null
     val valid = payload.optInt("v") == 1 &&
       kind in KINDS &&
       (kind != "activity" || activity != null) &&
@@ -299,11 +317,29 @@ object RelayNotify {
         requestId = payload.optString("requestId").takeIf { it.isNotEmpty() },
         questionId = payload.optString("questionId").takeIf { it.isNotEmpty() },
         sentAt = ts,
-        activity = activity
+        activity = activity,
+        bot = bot
       )
     } else {
       null
     }
+  }
+
+  internal fun parseBot(json: JSONObject?): BotInfo? {
+    if (json == null) return null
+    val id = json.optString("id").takeIf { it.isNotBlank() } ?: return null
+    val name = json.optString("name").takeIf { it.isNotBlank() } ?: return null
+    return BotInfo(
+      id = id,
+      name = name,
+      icon = json.optString("icon").takeIf { it.isNotBlank() },
+      color = json.optString("color").takeIf { it.isNotBlank() },
+      eyeColor = json.optString("eyeColor").takeIf { it.isNotBlank() },
+      bodyColor = json.optString("bodyColor").takeIf { it.isNotBlank() },
+      imageTag = json.optString("imageTag").takeIf { it.isNotBlank() },
+      emoji = json.optString("emoji").takeIf { it.isNotBlank() },
+      monogram = json.optString("monogram").takeIf { it.isNotBlank() }
+    )
   }
 
   @Suppress("ReturnCount") // 形の崩れた欄ごとに null を返す。
@@ -381,29 +417,45 @@ object RelayNotify {
       return
     }
     val manager = context.getSystemService(NotificationManager::class.java)
+    val bot = opened?.bot
+    val channelId = if (bot != null) BOT_CHANNEL else CHANNEL
     if (Build.VERSION.SDK_INT >= 26) {
-      manager.createNotificationChannel(
-        NotificationChannel(CHANNEL, "Agent alerts", NotificationManager.IMPORTANCE_HIGH)
-      )
+      if (bot != null) {
+        manager.createNotificationChannel(
+          NotificationChannel(
+            BOT_CHANNEL,
+            RelayNotifyText.botChannelName(),
+            NotificationManager.IMPORTANCE_HIGH
+          )
+        )
+      } else {
+        manager.createNotificationChannel(
+          NotificationChannel(CHANNEL, "Agent alerts", NotificationManager.IMPORTANCE_HIGH)
+        )
+      }
     }
     val statusText = RelayNotifyText.body(opened?.kind ?: "")
-    val (title, subText) = resolveTitleAndSubText(opened)
     val detailText = opened?.text?.takeIf { it.isNotBlank() }
-    val body = if (detailText != null) "$statusText\n$detailText" else statusText
     // 開けない封筒には作業状況も混ざるので、汎用の通知は 1 枚だけにして、出ている間は鳴らさない
     // （最初の 1 枚と、閉じたあとの次の 1 枚は鳴る）。
     val id = opened?.id?.hashCode() ?: GENERIC_ID
-    val builder = NotificationCompat.Builder(context, CHANNEL)
-      .setSmallIcon(R.drawable.agent_activity_mark)
-      .setContentTitle(title)
-      .setContentText(body)
-      .setStyle(NotificationCompat.BigTextStyle().bigText(body))
-      .setPriority(NotificationCompat.PRIORITY_HIGH)
-      .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
-      .setAutoCancel(true)
-      .setOnlyAlertOnce(opened == null)
-    if (subText != null) {
-      builder.setSubText(subText)
+    val builder = if (bot != null && opened != null) {
+      buildBotNotification(context, opened, bot, statusText, detailText)
+    } else {
+      val (title, subText) = resolveTitleAndSubText(opened)
+      val body = if (detailText != null) "$statusText\n$detailText" else statusText
+      NotificationCompat.Builder(context, channelId)
+        .setSmallIcon(R.drawable.agent_activity_mark)
+        .setContentTitle(title)
+        .setContentText(body)
+        .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+        .setPriority(NotificationCompat.PRIORITY_HIGH)
+        .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+        .setAutoCancel(true)
+        .setOnlyAlertOnce(opened == null)
+        .apply {
+          if (subText != null) setSubText(subText)
+        }
     }
     if (threadId != null) {
       builder.addExtras(Bundle().apply { putString(AgentNotifications.EXTRA_THREAD_PATH, path) })
@@ -411,6 +463,58 @@ object RelayNotify {
     buildContentIntent(context, scheme, path, id)?.let(builder::setContentIntent)
     maybeAddInlineReply(builder, context, opened, id)
     manager.notify(TAG, id, builder.build())
+  }
+
+  private fun buildBotNotification(
+    context: Context,
+    opened: Opened,
+    bot: BotInfo,
+    statusText: String,
+    detailText: String?
+  ): NotificationCompat.Builder {
+    val avatar = BotNotificationIcon.renderAvatar(context, opened.environmentId, bot)
+    val accentColor = BotNotificationIcon.accentColor(bot)
+    val threadTitle = opened.title?.takeIf { it.isNotBlank() && it != bot.name }
+    val messageBody = if (opened.kind == "completed" && detailText != null) {
+      detailText
+    } else if (detailText != null) {
+      "$statusText\n$detailText"
+    } else {
+      statusText
+    }
+    val botPerson = Person.Builder()
+      .setKey("bot:${opened.environmentId}:${bot.id}")
+      .setName(bot.name)
+      .setIcon(IconCompat.createWithBitmap(avatar))
+      .setBot(true)
+      .build()
+    val mePerson = Person.Builder()
+      .setKey("user:me")
+      .setName("Me")
+      .build()
+    val timestamp = if (opened.sentAt > 0L) opened.sentAt else System.currentTimeMillis()
+    val messagingStyle = NotificationCompat.MessagingStyle(mePerson)
+      .addMessage(messageBody, timestamp, botPerson)
+    if (threadTitle != null) {
+      messagingStyle.setConversationTitle(threadTitle)
+      messagingStyle.setGroupConversation(true)
+    }
+    val subText = opened.hostLabel?.takeIf { it.isNotBlank() }
+    return NotificationCompat.Builder(context, BOT_CHANNEL)
+      .setSmallIcon(R.drawable.bot_notification_mark)
+      .setLargeIcon(avatar)
+      .setColor(accentColor)
+      .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+      .setContentTitle(bot.name)
+      .setContentText(messageBody)
+      .setStyle(messagingStyle)
+      .setPriority(NotificationCompat.PRIORITY_HIGH)
+      .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+      .setAutoCancel(true)
+      .setOnlyAlertOnce(false)
+      .apply {
+        if (subText != null) setSubText(subText)
+      }
   }
 
   private fun base64url(text: String): ByteArray? {
@@ -710,6 +814,22 @@ internal object RelayNotifyText {
         ),
     )
   private val KINDS = listOf("approval", "input", "completed", "failed", "test", "device")
+
+  private val BOT_CHANNEL_NAMES = mapOf(
+    "en" to "Bot notifications",
+    "ja" to "ボット通知",
+    "de" to "Bot-Benachrichtigungen",
+    "es" to "Notificaciones de bots",
+    "fr" to "Notifications des bots",
+    "ko" to "봇 알림",
+    "pt" to "Notificações de bots",
+    "ru" to "Уведомления ботов",
+    "sv" to "Botaviseringar",
+    "zh" to "机器人通知",
+  )
+
+  fun botChannelName(): String =
+    BOT_CHANNEL_NAMES[Locale.getDefault().language] ?: BOT_CHANNEL_NAMES.getValue("en")
 
   fun body(kind: String): String {
     val strings = TABLE[Locale.getDefault().language] ?: TABLE.getValue("en")

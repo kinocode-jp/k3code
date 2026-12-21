@@ -37,7 +37,7 @@ import { Button } from "../ui/button";
 import { Dialog } from "../ui/dialog";
 import { Badge } from "../ui/badge";
 import { Input } from "../ui/input";
-import { Switch } from "../ui/switch";
+import { Link } from "@tanstack/react-router";
 import { RadioGroup } from "../ui/radio-group";
 import { toastManager } from "../ui/toast";
 import { providerClients } from "./providerDriverMeta";
@@ -262,9 +262,6 @@ export function AddProviderInstanceDialog({
   const previewLabel = label.trim() || gt`${{ provider: driverOption.label }} Workspace`;
 
   const configDraft = configByDriver[driver] ?? EMPTY_CONFIG_DRAFT;
-  const geminiArgs = "--provider gemini-app --model gemini-auto --models gemini-app/*";
-  const geminiLabel = gt`Gemini App2API`;
-  const usesGeminiApp = configDraft.launchArgs === geminiArgs;
   const isLocalAcp = isAcpRegistry && isManualAcpConfiguration && configDraft.source === "local";
   const localCommandPath =
     typeof configDraft.commandPath === "string" ? configDraft.commandPath.trim() : "";
@@ -751,44 +748,24 @@ export function AddProviderInstanceDialog({
                 variant="plain"
                 className={cn(wizardStep !== identityStep && "hidden")}
               >
-                {driver === "pi" && !driverLocks?.configKeys.has("launchArgs") ? (
+                {driver === "pi" ? (
                   <SettingsRow
-                    title={geminiLabel}
-                    description={
-                      <T>
-                        Use Gemini directly in chats and subagents. This unofficial extension risks
-                        account suspension. Signing in accepts the Gemini terms.
-                      </T>
-                    }
+                    title={gt`Gemini Web`}
                     control={
-                      <Switch
-                        aria-label={geminiLabel}
-                        checked={usesGeminiApp}
-                        disabled={Boolean(configDraft.launchArgs) && !usesGeminiApp}
-                        onCheckedChange={(checked) => {
-                          setConfigDraft({ ...configDraft, launchArgs: checked ? geminiArgs : "" });
-                          if (label === (checked ? driverOption.label : geminiLabel)) {
-                            setIdentityDraft({
-                              label: checked ? geminiLabel : driverOption.label,
-                            });
-                          }
-                        }}
-                      />
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => onOpenChange(false)}
+                        render={
+                          <Link
+                            to="/settings/tools"
+                            hash="colab-gpu"
+                            search={{ machine: environmentId }}
+                          />
+                        }
+                      >{gt`Google accounts`}</Button>
                     }
-                  >
-                    {usesGeminiApp ? (
-                      <div className="grid gap-1 text-sm">
-                        <T>
-                          On the host, install the extension once, start Pi, then sign in inside Pi.
-                        </T>
-                        <code className="select-all break-all">
-                          pi install npm:pi-gemini-app@0.1.27
-                        </code>
-                        <code className="select-all">pi</code>
-                        <code className="select-all">/login gemini-app</code>
-                      </div>
-                    ) : null}
-                  </SettingsRow>
+                  />
                 ) : null}
                 <SettingsRow
                   title={

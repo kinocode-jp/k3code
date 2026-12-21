@@ -415,7 +415,7 @@ class T3WorkspaceNavigationView(
         .background(if (selected) Color(indicatorColor) else Color.Transparent)
         .combinedClickable(
           role = Role.Tab,
-          onLongClick = if (badges.containsKey(tab)) {
+          onLongClick = if (tab == "bots" || badges.containsKey(tab)) {
             { onTabLongPress(mapOf("tab" to tab)) }
           } else null,
           onClick = onClick,

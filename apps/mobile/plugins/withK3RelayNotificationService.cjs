@@ -10,7 +10,7 @@ const { withDangerousMod, withXcodeProject } = require("expo/config-plugins");
 
 const TARGET_NAME = "K3RelayNotificationService";
 const SOURCE_DIR = path.join(__dirname, "k3relay-notification-service");
-const SOURCE_FILES = ["NotificationService.swift"];
+const SOURCE_FILES = ["NotificationService.swift", "BotNotificationIcon.swift"];
 const DEPLOYMENT_TARGET = "18.0";
 
 const keychainGroup = (bundleIdentifier) => `$(AppIdentifierPrefix)${bundleIdentifier}`;

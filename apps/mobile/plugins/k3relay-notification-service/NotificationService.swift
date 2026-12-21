@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import Intents
 import Security
 import UserNotifications
 import WidgetKit
@@ -10,7 +11,7 @@ import WidgetKit
 /// packages/shared/src/notify/envelope.ts (infra/k3-relay/docs/NOTIFICATIONS.md).
 final class NotificationService: UNNotificationServiceExtension {
   private var contentHandler: ((UNNotificationContent) -> Void)?
-  private var bestAttempt: UNMutableNotificationContent?
+  private var bestAttempt: UNNotificationContent?
 
   override func didReceive(
     _ request: UNNotificationRequest,
@@ -44,18 +45,39 @@ final class NotificationService: UNNotificationServiceExtension {
     }
     if let opened {
       let statusLine = K3RelayText.body(for: opened.kind)
-      if let title = opened.title, !title.isEmpty {
-        content.title = title
-        if let host = opened.hostLabel, !host.isEmpty {
+      let trimmedText = opened.text?.trimmingCharacters(in: .whitespacesAndNewlines)
+      let hasText = trimmedText?.isEmpty == false
+      if let bot = opened.bot {
+        content.title = bot.name
+        let threadTitle = opened.title?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let distinctThreadTitle =
+          (threadTitle?.isEmpty == false && threadTitle != bot.name) ? threadTitle : nil
+        if let distinctThreadTitle {
+          content.subtitle = distinctThreadTitle
+        } else if let host = opened.hostLabel, !host.isEmpty {
           content.subtitle = host
         }
+        if opened.kind == "completed", let trimmedText, hasText {
+          content.body = trimmedText
+        } else if let trimmedText, hasText {
+          content.body = "\(statusLine)\n\(trimmedText)"
+        } else {
+          content.body = statusLine
+        }
       } else {
-        content.title = opened.hostLabel ?? "K3 Code"
-      }
-      if let text = opened.text, !text.isEmpty {
-        content.body = "\(statusLine)\n\(text)"
-      } else {
-        content.body = statusLine
+        if let title = opened.title, !title.isEmpty {
+          content.title = title
+          if let host = opened.hostLabel, !host.isEmpty {
+            content.subtitle = host
+          }
+        } else {
+          content.title = opened.hostLabel ?? "K3 Code"
+        }
+        if let trimmedText, hasText {
+          content.body = "\(statusLine)\n\(trimmedText)"
+        } else {
+          content.body = statusLine
+        }
       }
       content.threadIdentifier = opened.threadId ?? opened.environmentId
       if opened.threadId != nil && (opened.kind == "completed" ||
@@ -71,8 +93,16 @@ final class NotificationService: UNNotificationServiceExtension {
       if let threadId = opened.threadId { data["threadId"] = threadId }
       if let requestId = opened.requestId { data["requestId"] = requestId }
       if let questionId = opened.questionId { data["questionId"] = questionId }
+      if let bot = opened.bot { data["botId"] = bot.id }
       userInfo["body"] = data
       content.userInfo = userInfo
+
+      if let bot = opened.bot {
+        let updated = applyBotPresentation(content: content, opened: opened, bot: bot)
+        bestAttempt = updated
+        contentHandler(updated)
+        return
+      }
     } else if request.content.userInfo["k3"] != nil {
       content.title = "K3 Code"
       content.body = K3RelayText.body(for: "")
@@ -89,6 +119,66 @@ final class NotificationService: UNNotificationServiceExtension {
 
   override func serviceExtensionTimeWillExpire() {
     if let contentHandler, let bestAttempt { contentHandler(bestAttempt) }
+  }
+
+  /// Renders a bot notification with Communication Notifications (large circular bot avatar +
+  /// app icon badge), falling back to a notification image attachment if intent update fails.
+  private func applyBotPresentation(
+    content: UNMutableNotificationContent,
+    opened: K3RelayOpened,
+    bot: K3RelayBot
+  ) -> UNNotificationContent {
+    let pngData = BotNotificationIcon.renderPngData(environmentId: opened.environmentId, bot: bot)
+    let senderId = "bot:\(opened.environmentId):\(bot.id)"
+    let avatar = pngData.map { INImage(imageData: $0) }
+    let sender = INPerson(
+      personHandle: INPersonHandle(value: senderId, type: .unknown),
+      nameComponents: nil,
+      displayName: bot.name,
+      image: avatar,
+      contactIdentifier: nil,
+      customIdentifier: senderId,
+      isMe: false,
+      suggestionType: .none
+    )
+    let threadTitle = opened.title?.trimmingCharacters(in: .whitespacesAndNewlines)
+    let groupName: INSpeakableString? =
+      (threadTitle?.isEmpty == false && threadTitle != bot.name)
+      ? INSpeakableString(spokenPhrase: threadTitle!)
+      : nil
+    let intent = INSendMessageIntent(
+      recipients: nil,
+      outgoingMessageType: .outgoingMessageText,
+      content: content.body,
+      speakableGroupName: groupName,
+      conversationIdentifier: opened.threadId ?? senderId,
+      serviceName: "K3 Code",
+      sender: sender,
+      attachments: nil
+    )
+    let interaction = INInteraction(intent: intent, response: nil)
+    interaction.direction = .incoming
+    interaction.donate(completion: nil)
+    if let updated = try? content.updating(from: intent) {
+      return updated
+    }
+    if let pngData,
+      let attachment = makeBotIconAttachment(pngData: pngData, identifier: "bot-\(bot.id)")
+    {
+      content.attachments = [attachment]
+    }
+    return content
+  }
+
+  private func makeBotIconAttachment(pngData: Data, identifier: String) -> UNNotificationAttachment? {
+    let fileUrl = FileManager.default.temporaryDirectory
+      .appendingPathComponent("\(identifier)-\(UUID().uuidString).png")
+    do {
+      try pngData.write(to: fileUrl, options: [.atomic])
+      return try UNNotificationAttachment(identifier: identifier, url: fileUrl, options: nil)
+    } catch {
+      return nil
+    }
   }
 }
 
@@ -120,6 +210,18 @@ enum K3RelayReceived: Equatable {
   case unopened
 }
 
+struct K3RelayBot: Equatable {
+  let id: String
+  let name: String
+  let icon: String?
+  let color: String?
+  let eyeColor: String?
+  let bodyColor: String?
+  let imageTag: String?
+  let emoji: String?
+  let monogram: String?
+}
+
 struct K3RelayOpened: Equatable {
   let kind: String
   let environmentId: String
@@ -132,6 +234,8 @@ struct K3RelayOpened: Equatable {
   let sentAt: Double
   /** 種類 `activity` のときだけある。 */
   let activity: K3RelayActivity?
+  /** Bot スレッドからの通知のときだけある。 */
+  let bot: K3RelayBot?
 }
 
 /// ホスト 1 台ぶんの作業状況。行の段階は大事な順に並んでいる。
@@ -209,6 +313,7 @@ enum K3RelayEnvelope {
       return .unopened
     }
     let activity = kind == "activity" ? parseActivity(payload["activity"]) : nil
+    let bot = kind != "activity" ? parseBot(payload["bot"]) : nil
     return .opened(K3RelayOpened(
       kind: kind,
       environmentId: environmentId,
@@ -219,8 +324,27 @@ enum K3RelayEnvelope {
       requestId: payload["requestId"] as? String,
       questionId: payload["questionId"] as? String,
       sentAt: ts,
-      activity: activity
+      activity: activity,
+      bot: bot
     ))
+  }
+
+  static func parseBot(_ value: Any?) -> K3RelayBot? {
+    guard let json = value as? [String: Any],
+      let id = json["id"] as? String, !id.isEmpty,
+      let name = json["name"] as? String, !name.isEmpty
+    else { return nil }
+    return K3RelayBot(
+      id: id,
+      name: name,
+      icon: (json["icon"] as? String).flatMap { $0.isEmpty ? nil : $0 },
+      color: (json["color"] as? String).flatMap { $0.isEmpty ? nil : $0 },
+      eyeColor: (json["eyeColor"] as? String).flatMap { $0.isEmpty ? nil : $0 },
+      bodyColor: (json["bodyColor"] as? String).flatMap { $0.isEmpty ? nil : $0 },
+      imageTag: (json["imageTag"] as? String).flatMap { $0.isEmpty ? nil : $0 },
+      emoji: (json["emoji"] as? String).flatMap { $0.isEmpty ? nil : $0 },
+      monogram: (json["monogram"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+    )
   }
 
   static func parseActivity(_ value: Any?) -> K3RelayActivity? {

@@ -2,10 +2,22 @@ import {
   BOT_AVATAR_PRESETS,
   BOT_ICON_MAX_BYTES,
   botDefaultIcon,
+  type ProjectBotBodyColor,
+  type ProjectHexColor,
   type ProjectIconColor,
   type ProjectIconOverride,
 } from "@t3tools/contracts";
-import { BOT_CHARACTERS, getBotCharacter } from "@t3tools/shared/botCharacters";
+import {
+  BOT_BODY_PALETTES,
+  BOT_CHARACTER_PALETTES,
+  BOT_CHARACTERS,
+  BOT_EYE_BLACK,
+  BOT_EYE_WHITE,
+  BOT_MUSHROOM_SHADE,
+  getBotCharacter,
+  isBotHexColor,
+  normalizeBotHexColor,
+} from "@t3tools/shared/botCharacters";
 import { T, useGT, useMessages } from "gt-react";
 import { ImageUpIcon, RotateCcwIcon } from "lucide-react";
 import { useRef, useState } from "react";
@@ -60,6 +72,44 @@ function readFileAsBase64(
     };
     reader.onerror = () => reject(reader.error ?? new Error("Failed to read file."));
     reader.readAsDataURL(file);
+  });
+}
+
+function rasterizeSvgDataUrlToPng(
+  svgDataUrl: string,
+  size = 256,
+): Promise<{ readonly dataUrl: string; readonly base64: string } | null> {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const canvas = document.createElement("canvas");
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) {
+          resolve(null);
+          return;
+        }
+        const natW = img.naturalWidth || size;
+        const natH = img.naturalHeight || size;
+        const scale = Math.min(size / natW, size / natH);
+        const drawW = natW * scale;
+        const drawH = natH * scale;
+        ctx.drawImage(img, (size - drawW) / 2, (size - drawH) / 2, drawW, drawH);
+        const dataUrl = canvas.toDataURL("image/png");
+        const comma = dataUrl.indexOf(",");
+        if (comma < 0) {
+          resolve(null);
+          return;
+        }
+        resolve({ dataUrl, base64: dataUrl.slice(comma + 1) });
+      } catch {
+        resolve(null);
+      }
+    };
+    img.onerror = () => resolve(null);
+    img.src = svgDataUrl;
   });
 }
 
@@ -129,6 +179,19 @@ function BotIconPickerBody(props: {
   const [color, setColor] = useState<ProjectIconColor>(
     currentIcon && currentIcon.kind !== "emoji" ? currentIcon.color : defaultPreset.color,
   );
+  const [eyeColor, setEyeColor] = useState<ProjectHexColor | undefined>(
+    currentIcon?.kind === "lucide" ? currentIcon.eyeColor : undefined,
+  );
+  const [eyeHexInput, setEyeHexInput] = useState<string>(
+    currentIcon?.kind === "lucide" && currentIcon.eyeColor
+      ? currentIcon.eyeColor
+      : BOT_CHARACTER_PALETTES[
+          currentIcon && currentIcon.kind !== "emoji" ? currentIcon.color : defaultPreset.color
+        ].body,
+  );
+  const [bodyColor, setBodyColor] = useState<ProjectBotBodyColor | undefined>(
+    currentIcon?.kind === "lucide" ? currentIcon.bodyColor : undefined,
+  );
   const [letters, setLetters] = useState(
     currentIcon?.kind === "monogram" ? currentIcon.text : automatic.monogram,
   );
@@ -171,18 +234,33 @@ function BotIconPickerBody(props: {
   const invalidCustomEmoji = customEmojiEntered && parsedCustomEmoji === null;
   const activeEmoji = customEmojiEntered ? (parsedCustomEmoji ?? emoji) : emoji;
 
+  const isBotCharacter = mode === "lucide" && getBotCharacter(iconName) !== null;
+  const invalidEyeHex = isBotCharacter && normalizeBotHexColor(eyeHexInput) === null;
   const canSave =
     !props.saving &&
-    (mode === "lucide" ||
+    ((mode === "lucide" && !invalidEyeHex) ||
       (mode === "monogram" && validMonogram) ||
       (mode === "emoji" && !invalidCustomEmoji) ||
       (mode === "image" && uploaded !== null));
+  const activeEyeHex = eyeColor ?? BOT_CHARACTER_PALETTES[color].body;
+  const activeBodyHex = !bodyColor
+    ? BOT_MUSHROOM_SHADE.cap
+    : bodyColor in BOT_BODY_PALETTES
+      ? BOT_BODY_PALETTES[bodyColor as ProjectIconColor].cap
+      : bodyColor;
+  const lucideOverride: ProjectIconOverride = {
+    kind: "lucide",
+    name: iconName,
+    color,
+    ...(isBotCharacter && eyeColor !== undefined ? { eyeColor } : {}),
+    ...(isBotCharacter && bodyColor !== undefined ? { bodyColor } : {}),
+  };
 
   const previewDraft: BotDraftIcon | null =
     mode === "image" && uploaded !== null
       ? { kind: "upload", ...uploaded }
       : mode === "lucide"
-        ? { kind: "override", icon: { kind: "lucide", name: iconName, color } }
+        ? { kind: "override", icon: lucideOverride }
         : mode === "emoji"
           ? { kind: "override", icon: { kind: "emoji", emoji: activeEmoji } }
           : mode === "monogram" && validMonogram
@@ -206,6 +284,16 @@ function BotIconPickerBody(props: {
     }
     try {
       const { dataUrl, base64 } = await readFileAsBase64(file);
+      if (/\.svg$/i.test(file.name)) {
+        const png = await rasterizeSvgDataUrlToPng(dataUrl);
+        if (png === null) {
+          setUploadError(gt`Could not read the selected image.`);
+          return;
+        }
+        const pngName = file.name.replace(/\.svg$/i, ".png");
+        setUploaded({ filename: pngName, contentBase64: png.base64, previewUrl: png.dataUrl });
+        return;
+      }
       setUploaded({ filename: file.name, contentBase64: base64, previewUrl: dataUrl });
     } catch {
       setUploadError(gt`Could not read the selected image.`);
@@ -224,7 +312,7 @@ function BotIconPickerBody(props: {
       mode === "monogram"
         ? { kind: "monogram", text: monogram, color }
         : mode === "lucide"
-          ? { kind: "lucide", name: iconName, color }
+          ? lucideOverride
           : { kind: "emoji", emoji: activeEmoji };
     await props.onApplyOverride(override);
     props.onClose();
@@ -312,7 +400,13 @@ function BotIconPickerBody(props: {
                               : "border-transparent hover:bg-muted/60",
                           )}
                         >
-                          <BotPresetGlyph name={name} color={color} className="size-6" />
+                          <BotPresetGlyph
+                            name={name}
+                            color={color}
+                            eyeColor={eyeColor}
+                            bodyColor={bodyColor}
+                            className="size-6"
+                          />
                         </button>
                       );
                     })}
@@ -434,30 +528,185 @@ function BotIconPickerBody(props: {
           ) : null}
 
           {mode === "lucide" || mode === "monogram" ? (
-            <div className="flex flex-col gap-1.5">
-              <span className="text-xs font-medium text-muted-foreground">
-                <T>Color</T>
-              </span>
-              <div className="flex flex-wrap gap-1.5">
-                {PROJECT_ICON_COLORS.map((swatch) => {
-                  const selected = color === swatch.value;
-                  return (
+            <div className="flex flex-col gap-3">
+              <div className="flex flex-col gap-1.5">
+                <span className="text-xs font-medium text-muted-foreground">
+                  {isBotCharacter ? <T>Eye color</T> : <T>Color</T>}
+                </span>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {PROJECT_ICON_COLORS.map((swatch) => {
+                    const selected = eyeColor === undefined && color === swatch.value;
+                    return (
+                      <button
+                        key={swatch.value}
+                        type="button"
+                        aria-label={m(swatch.label)}
+                        aria-pressed={selected}
+                        onClick={() => {
+                          setColor(swatch.value);
+                          setEyeColor(undefined);
+                          setEyeHexInput(BOT_CHARACTER_PALETTES[swatch.value].body);
+                        }}
+                        className={cn(
+                          "flex size-6 items-center justify-center rounded-full border-2 transition-transform",
+                          selected ? "scale-110 border-foreground" : "border-transparent",
+                        )}
+                      >
+                        <span className={cn("size-4 rounded-full", swatch.swatchClassName)} />
+                      </button>
+                    );
+                  })}
+                  {isBotCharacter ? (
+                    <>
+                      {(
+                        [
+                          { hex: BOT_EYE_WHITE as ProjectHexColor, label: gt`White` },
+                          { hex: BOT_EYE_BLACK as ProjectHexColor, label: gt`Black` },
+                        ] as const
+                      ).map((extra) => {
+                        const selected = eyeColor?.toLowerCase() === extra.hex;
+                        return (
+                          <button
+                            key={extra.hex}
+                            type="button"
+                            aria-label={extra.label}
+                            aria-pressed={selected}
+                            onClick={() => {
+                              setEyeColor(extra.hex);
+                              setEyeHexInput(extra.hex);
+                            }}
+                            className={cn(
+                              "flex size-6 items-center justify-center rounded-full border-2 transition-transform",
+                              selected ? "scale-110 border-foreground" : "border-transparent",
+                            )}
+                          >
+                            <span
+                              className="size-4 rounded-full border border-border"
+                              style={{ backgroundColor: extra.hex }}
+                            />
+                          </button>
+                        );
+                      })}
+                      <label
+                        className={cn(
+                          "relative flex size-6 cursor-pointer items-center justify-center overflow-hidden rounded-full border-2 transition-transform",
+                          eyeColor !== undefined &&
+                            eyeColor.toLowerCase() !== BOT_EYE_WHITE &&
+                            eyeColor.toLowerCase() !== BOT_EYE_BLACK
+                            ? "scale-110 border-foreground"
+                            : "border-border",
+                        )}
+                      >
+                        <span
+                          className="size-4 rounded-full"
+                          style={{ backgroundColor: activeEyeHex }}
+                        />
+                        <input
+                          type="color"
+                          aria-label={gt`Custom eye color`}
+                          value={activeEyeHex}
+                          onChange={(event) => {
+                            const next = normalizeBotHexColor(event.target.value);
+                            if (next) {
+                              setEyeColor(next);
+                              setEyeHexInput(next);
+                            }
+                          }}
+                          className="absolute inset-0 cursor-pointer opacity-0"
+                        />
+                      </label>
+                      <Input
+                        size="sm"
+                        value={eyeHexInput}
+                        aria-label={gt`Eye color hex`}
+                        aria-invalid={invalidEyeHex}
+                        maxLength={7}
+                        onChange={(event) => {
+                          const raw = event.target.value;
+                          setEyeHexInput(raw);
+                          const parsed = normalizeBotHexColor(raw);
+                          if (parsed) setEyeColor(parsed);
+                        }}
+                        className="w-24"
+                      />
+                    </>
+                  ) : null}
+                </div>
+                {invalidEyeHex ? (
+                  <p className="text-xs text-destructive">
+                    <T>Enter a 6-digit hex color (e.g. #ff6e61).</T>
+                  </p>
+                ) : null}
+              </div>
+
+              {isBotCharacter ? (
+                <div className="flex flex-col gap-1.5">
+                  <span className="text-xs font-medium text-muted-foreground">
+                    <T>Body color</T>
+                  </span>
+                  <div className="flex flex-wrap items-center gap-1.5">
                     <button
-                      key={swatch.value}
                       type="button"
-                      aria-label={m(swatch.label)}
-                      aria-pressed={selected}
-                      onClick={() => setColor(swatch.value)}
+                      aria-label={gt`Default`}
+                      aria-pressed={bodyColor === undefined}
+                      onClick={() => setBodyColor(undefined)}
                       className={cn(
                         "flex size-6 items-center justify-center rounded-full border-2 transition-transform",
-                        selected ? "scale-110 border-foreground" : "border-transparent",
+                        bodyColor === undefined
+                          ? "scale-110 border-foreground"
+                          : "border-transparent",
                       )}
                     >
-                      <span className={cn("size-4 rounded-full", swatch.swatchClassName)} />
+                      <span
+                        className="size-4 rounded-full border border-border"
+                        style={{ backgroundColor: BOT_MUSHROOM_SHADE.cap }}
+                      />
                     </button>
-                  );
-                })}
-              </div>
+                    {PROJECT_ICON_COLORS.map((swatch) => {
+                      const selected = bodyColor === swatch.value;
+                      return (
+                        <button
+                          key={swatch.value}
+                          type="button"
+                          aria-label={m(swatch.label)}
+                          aria-pressed={selected}
+                          onClick={() => setBodyColor(swatch.value)}
+                          className={cn(
+                            "flex size-6 items-center justify-center rounded-full border-2 transition-transform",
+                            selected ? "scale-110 border-foreground" : "border-transparent",
+                          )}
+                        >
+                          <span
+                            className="size-4 rounded-full border border-border"
+                            style={{ backgroundColor: BOT_BODY_PALETTES[swatch.value].cap }}
+                          />
+                        </button>
+                      );
+                    })}
+                    <label
+                      className={cn(
+                        "relative flex size-6 cursor-pointer items-center justify-center overflow-hidden rounded-full border-2 transition-transform",
+                        isBotHexColor(bodyColor) ? "scale-110 border-foreground" : "border-border",
+                      )}
+                    >
+                      <span
+                        className="size-4 rounded-full"
+                        style={{ backgroundColor: activeBodyHex }}
+                      />
+                      <input
+                        type="color"
+                        aria-label={gt`Custom body color`}
+                        value={activeBodyHex}
+                        onChange={(event) => {
+                          const next = normalizeBotHexColor(event.target.value);
+                          if (next) setBodyColor(next);
+                        }}
+                        className="absolute inset-0 cursor-pointer opacity-0"
+                      />
+                    </label>
+                  </div>
+                </div>
+              ) : null}
             </div>
           ) : null}
         </div>

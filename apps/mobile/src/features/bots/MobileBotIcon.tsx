@@ -2,16 +2,24 @@ import {
   botDefaultIcon,
   type BotId,
   type EnvironmentId,
+  type ProjectBotBodyColor,
+  type ProjectHexColor,
   type ProjectIconColor,
   type ProjectId,
 } from "@t3tools/contracts";
 import {
+  BOT_BODY_PALETTES,
   BOT_CHARACTER_PALETTES,
   BOT_CHARACTERS,
+  BOT_EYE_BLACK,
+  BOT_EYE_WHITE,
+  BOT_MUSHROOM_PATHS,
+  BOT_MUSHROOM_SHADE,
   getBotCharacter,
+  resolveBotMushroomColors,
   type BotCharacterSpec,
 } from "@t3tools/shared/botCharacters";
-import Svg, { Circle, Path, Rect } from "react-native-svg";
+import Svg, { Circle, Path } from "react-native-svg";
 
 import { ProjectFavicon } from "../../components/ProjectFavicon";
 import { useProjects } from "../../state/entities";
@@ -20,57 +28,34 @@ export const MOBILE_BOT_COLOR_HEX: Record<ProjectIconColor, string> = Object.fro
   Object.entries(BOT_CHARACTER_PALETTES).map(([color, palette]) => [color, palette.body]),
 ) as Record<ProjectIconColor, string>;
 
-function botShapeKey(shape: BotCharacterSpec["shapes"][number]): string {
-  if (shape.kind === "rect") {
-    return `r:${shape.x}:${shape.y}:${shape.width}:${shape.height}:${shape.tone}`;
-  }
-  if (shape.kind === "circle") {
-    return `c:${shape.cx}:${shape.cy}:${shape.r}:${shape.tone}`;
-  }
-  return `p:${shape.d}:${shape.tone}`;
-}
+export const MOBILE_BOT_BODY_COLOR_HEX: Record<ProjectIconColor, string> = Object.fromEntries(
+  Object.entries(BOT_BODY_PALETTES).map(([color, shade]) => [color, shade.cap]),
+) as Record<ProjectIconColor, string>;
+
+export const MOBILE_BOT_DEFAULT_BODY_HEX = BOT_MUSHROOM_SHADE.cap;
+export const MOBILE_BOT_EYE_WHITE_HEX = BOT_EYE_WHITE;
+export const MOBILE_BOT_EYE_BLACK_HEX = BOT_EYE_BLACK;
 
 export function MobileBotCharacterSvg(props: {
   readonly character: BotCharacterSpec;
   readonly color: ProjectIconColor;
+  readonly eyeColor?: ProjectHexColor | null | undefined;
+  readonly bodyColor?: ProjectBotBodyColor | null | undefined;
   readonly size: number;
 }) {
-  const palette = BOT_CHARACTER_PALETTES[props.color];
+  const colors = resolveBotMushroomColors(props.color, props.bodyColor, props.eyeColor);
   return (
     <Svg width={props.size} height={props.size} viewBox="0 0 32 32" fill="none">
-      {props.character.shapes.map((shape) => {
-        const key = botShapeKey(shape);
-        const fill = palette[shape.tone];
-        if (shape.kind === "rect") {
-          return (
-            <Rect
-              key={key}
-              x={shape.x}
-              y={shape.y}
-              width={shape.width}
-              height={shape.height}
-              rx={shape.rx}
-              fill={fill}
-            />
-          );
-        }
-        if (shape.kind === "circle") {
-          return <Circle key={key} cx={shape.cx} cy={shape.cy} r={shape.r} fill={fill} />;
-        }
-        return shape.strokeOnly ? (
-          <Path
-            key={key}
-            d={shape.d}
-            stroke={fill}
-            strokeWidth={shape.strokeWidth ?? 2}
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            fill="none"
-          />
-        ) : (
-          <Path key={key} d={shape.d} fill={fill} />
-        );
-      })}
+      <Path d={BOT_MUSHROOM_PATHS.stem} fill={colors.stem} />
+      <Path d={BOT_MUSHROOM_PATHS.cap} fill={colors.cap} />
+      <Circle
+        cx={16}
+        cy={13.6}
+        r={4}
+        fill={colors.eye}
+        stroke={colors.eyeStroke ?? undefined}
+        strokeWidth={colors.eyeStroke ? 1.25 : undefined}
+      />
     </Svg>
   );
 }
@@ -78,10 +63,20 @@ export function MobileBotCharacterSvg(props: {
 export function MobileBotPresetGlyph(props: {
   readonly name: string;
   readonly color: ProjectIconColor;
+  readonly eyeColor?: ProjectHexColor | null | undefined;
+  readonly bodyColor?: ProjectBotBodyColor | null | undefined;
   readonly size: number;
 }) {
   const character = getBotCharacter(props.name) ?? BOT_CHARACTERS[0]!;
-  return <MobileBotCharacterSvg character={character} color={props.color} size={props.size} />;
+  return (
+    <MobileBotCharacterSvg
+      character={character}
+      color={props.color}
+      eyeColor={props.eyeColor}
+      bodyColor={props.bodyColor}
+      size={props.size}
+    />
+  );
 }
 
 export function MobileBotIcon(props: {
@@ -107,6 +102,8 @@ export function MobileBotIcon(props: {
         <MobileBotCharacterSvg
           character={character}
           color={project.projectIcon.color}
+          eyeColor={project.projectIcon.eyeColor}
+          bodyColor={project.projectIcon.bodyColor}
           size={props.size}
         />
       );

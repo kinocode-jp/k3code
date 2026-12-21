@@ -296,6 +296,7 @@ const config: ExpoConfig = {
     ],
     entitlements: {
       "keychain-access-groups": [`$(AppIdentifierPrefix)${variant.iosBundleIdentifier}`],
+      "com.apple.developer.usernotifications.communication": true,
     },
     infoPlist: {
       UISupportedInterfaceOrientations: [
@@ -315,6 +316,7 @@ const config: ExpoConfig = {
       // System picture in picture needs background audio to start and survive outside the app.
       UIBackgroundModes: ["audio", "processing"],
       BGTaskSchedulerPermittedIdentifiers: [`${iosBundleIdentifier}.notification-reply`],
+      NSUserActivityTypes: ["INSendMessageIntent"],
       ITSAppUsesNonExemptEncryption: false,
       // Capture builds disable multitasking because iPadOS otherwise ignores orientation requests.
       ...(process.env.T3_SHOWCASE_CAPTURE_BUILD === "1"

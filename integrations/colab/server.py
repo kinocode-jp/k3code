@@ -1,10 +1,11 @@
 # /// script
 # requires-python = ">=3.13,<3.14"
-# dependencies = ["google-colab-cli==0.8.1", "mcp==1.30.0", "filelock==4.6.1", "psutil==7.2.2"]
+# dependencies = ["google-colab-cli==0.8.1", "mcp==1.30.0", "filelock==4.6.1", "psutil==7.2.2", "google-auth-oauthlib==1.6.0", "keyring==25.7.0", "requests==2.34.2"]
 # ///
 """K3 Code から Google Colab の単発ジョブを実行する stdio MCP サーバー。"""
 
 import json
+import hashlib
 import ntpath
 import os
 import re
@@ -12,7 +13,8 @@ import subprocess
 import sys
 import tempfile
 import time
-import webbrowser
+from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
 from typing import Literal
 from uuid import uuid4
@@ -26,7 +28,187 @@ INPUT = ROOT / "input"
 PYTHON = [sys.executable, "-I", "-X", "utf8", "-u"]
 CLI = [*PYTHON, "-m", "colab_cli.cli"]
 GPU = Literal["T4", "L4", "G4", "A100", "H100"]
-AUTH = "Google の認証が必要です。PC の端末で colab usage を実行し、認証コードは端末だけに入力してください。"
+DIRECT = os.environ.get("K3_COLAB_STORAGE") == "upload"
+DRIVE_FOLDER = os.environ.get("K3_COLAB_DRIVE_FOLDER", "K3 Colab")
+DRIVE_SCOPE = "https://www.googleapis.com/auth/drive.file"
+DRIVE_API = "https://www.googleapis.com/drive/v3/files"
+DRIVE_KEY = hashlib.sha256(str(Path(__file__).resolve()).encode()).hexdigest()
+CHUNK = 8 * 1024 * 1024
+
+
+COLAB_SERVICE = "K3 Code Colab"
+
+
+def drive_auth(action):
+    import keyring
+
+    colab = action in ("login", "disconnectColab")
+    service = COLAB_SERVICE if colab else "K3 Code Colab Drive"
+    if action in ("disconnectDrive", "disconnectColab"):
+        if keyring.get_password(service, DRIVE_KEY):
+            keyring.delete_password(service, DRIVE_KEY)
+        return "signIn"
+    if action in ("connectDrive", "login"):
+        from google_auth_oauthlib.flow import InstalledAppFlow
+
+        client = json.loads(sys.stdin.readline())
+        if not client:
+            return "missing"
+        scopes = [DRIVE_SCOPE]
+        if colab:
+            from colab_cli.auth import PUBLIC_SCOPES
+            scopes = [scope for scope in PUBLIC_SCOPES if scope != DRIVE_SCOPE]
+        flow = InstalledAppFlow.from_client_config({"installed": {
+            **client,
+            "auth_uri": "https://accounts.google.com/o/oauth2/v2/auth",
+            "token_uri": "https://oauth2.googleapis.com/token",
+        }}, scopes, autogenerate_code_verifier=True)
+        creds = flow.run_local_server(
+            host="127.0.0.1", port=0, timeout_seconds=180, prompt="consent",
+            authorization_prompt_message=None,
+            success_message="Google の認証が完了しました。K3 Code に戻ってください。",
+        )
+        if not creds.refresh_token or (creds.granted_scopes and not set(scopes).issubset(creds.granted_scopes)):
+            return "error"
+        keyring.set_password(service, DRIVE_KEY, creds.to_json(strip=["token", "expiry"]))
+    return "ready" if keyring.get_password(service, DRIVE_KEY) else "signIn"
+
+
+def drive_connected():
+    try:
+        return drive_auth("check") == "ready"
+    except Exception:
+        return False
+
+
+def drive_session():
+    import keyring
+    from google.oauth2.credentials import Credentials
+    from google.auth.transport.requests import AuthorizedSession
+
+    raw = keyring.get_password("K3 Code Colab Drive", DRIVE_KEY)
+    if not raw:
+        raise RuntimeError("Google ドライブへの接続が必要です。")
+    return AuthorizedSession(Credentials.from_authorized_user_info(json.loads(raw), [DRIVE_SCOPE]))
+
+
+def drive_folder(session, name, parent):
+    mime = "application/vnd.google-apps.folder"
+    escaped = name.replace("\\", "\\\\").replace("'", "\\'")
+    query = f"name = '{escaped}' and '{parent}' in parents and mimeType = '{mime}' and trashed = false"
+    response = session.get(DRIVE_API, params={"q": query, "fields": "files(id)"}, timeout=30)
+    response.raise_for_status()
+    folders = response.json()["files"]
+    if len(folders) > 1:
+        raise ValueError("同名の保存先が複数あります。")
+    if folders:
+        return folders[0]["id"]
+    response = session.post(DRIVE_API, json={"name": name, "mimeType": mime, "parents": [parent]}, timeout=30)
+    response.raise_for_status()
+    return response.json()["id"]
+
+
+def drive_file(session, file, parent, file_id):
+    from requests import ConnectionError, Timeout as RequestTimeout
+    from urllib.parse import urlsplit
+
+    size = file.stat().st_size
+    metadata = {"name": file.name, "parents": [parent], "id": file_id}
+    if not size:
+        response = session.post(DRIVE_API, json=metadata, timeout=30)
+        response.raise_for_status()
+        return
+    start = session.post("https://www.googleapis.com/upload/drive/v3/files",
+                         params={"uploadType": "resumable"}, json=metadata,
+                         headers={"X-Upload-Content-Length": str(size)}, timeout=30)
+    start.raise_for_status()
+    url = start.headers["Location"]
+    parsed = urlsplit(url)
+    if parsed.scheme != "https" or parsed.netloc != "www.googleapis.com":
+        raise ValueError("転送先が不正です。")
+    offset, failures, probe = 0, 0, False
+    with file.open("rb") as stream:
+        while failures < 5:
+            stream.seek(offset)
+            chunk = b"" if probe else stream.read(CHUNK)
+            if not chunk and not probe:
+                raise ValueError("転送中にファイルが変更されました。")
+            span = "*" if probe else f"{offset}-{offset + len(chunk) - 1}"
+            try:
+                result = session.put(url, data=chunk, allow_redirects=False, timeout=120,
+                                     headers={"Content-Range": f"bytes {span}/{size}"})
+                if result.status_code in (200, 201):
+                    return
+                if result.status_code == 308:
+                    end = result.headers.get("Range")
+                    next_byte = int(end.split("-")[-1]) + 1 if end else 0
+                    if not offset <= next_byte <= size:
+                        raise ValueError("転送位置が不正です。")
+                    if next_byte > offset:
+                        failures = 0
+                    elif not probe:
+                        failures += 1
+                    offset, probe = next_byte, False
+                    continue
+                if result.status_code < 500 and result.status_code != 429:
+                    raise RuntimeError("転送に失敗しました。")
+            except (ConnectionError, RequestTimeout):
+                pass
+            time.sleep(2 ** failures)
+            failures += 1
+            probe = True
+    raise RuntimeError("再試行の上限に達しました。")
+
+
+def drive_owner(session):
+    response = session.get("https://www.googleapis.com/drive/v3/about",
+                           params={"fields": "user(permissionId)"}, timeout=30)
+    response.raise_for_status()
+    owner = response.json()["user"]["permissionId"]
+    if not owner:
+        raise ValueError("Drive アカウントを確認できません。")
+    return owner
+
+
+def upload_outputs(path, state):
+    state["upload"] = "sending"
+    save(path, state)
+    try:
+        with drive_session() as session:
+            if drive_owner(session) != state.get("drive_owner"):
+                raise RuntimeError("ジョブ開始時の Drive アカウントに接続してください。")
+            with FileLock(ROOT / "drive.lock", timeout=90):
+                parent = drive_folder(session, state["drive_folder"], "root")
+                folder = drive_folder(session, path.name, parent)
+            state["drive_url"] = "https://drive.google.com/drive/folders/" + folder
+            ids = state.setdefault("drive_ids", {})
+            for name in filenames([Path(f).name for f in state["files"]]):
+                file = path / "output" / name
+                if file.resolve() != file or not file.is_file() or name not in state["outputs"]:
+                    raise ValueError("保存対象が不正です。")
+                if name in ids:
+                    if not re.fullmatch(r"[\w-]+", ids[name]):
+                        raise ValueError("ファイル ID が不正です。")
+                    current = session.get(DRIVE_API + "/" + ids[name], params={"fields": "parents,size"}, timeout=30)
+                    if current.status_code == 200:
+                        info = current.json()
+                        if folder in info.get("parents", []) and int(info.get("size", -1)) == file.stat().st_size:
+                            continue
+                        raise ValueError("保存先が一致しません。")
+                    if current.status_code != 404:
+                        current.raise_for_status()
+                else:
+                    generated = session.get(DRIVE_API + "/generateIds", params={"count": 1}, timeout=30)
+                    generated.raise_for_status()
+                    ids[name] = generated.json()["ids"][0]
+                    save(path, state)
+                drive_file(session, file, folder, ids[name])
+        state["upload"] = "saved"
+    except Exception:
+        # 例外には再開用 URL や認証情報が含まれることがある。
+        state["upload"] = "failed"
+    save(path, state)
+AUTH = "K3 Code の Colab 設定で Google にサインインしてください。"
 
 
 def job_dir(job_id: str) -> Path:
@@ -111,20 +293,64 @@ class AllocationRefused(RuntimeError):
     pass
 
 
+def colab_token():
+    import keyring
+
+    try:
+        return keyring.get_password(COLAB_SERVICE, DRIVE_KEY)
+    except keyring.errors.NoKeyringError:
+        return None
+
+
+# GPU 確保後の再認証や解除で、解放時のアカウントが変わらないようにする。
+_worker_auth = ContextVar("worker_auth")
+
+
+@contextmanager
+def worker_auth():
+    token = _worker_auth.set(colab_token())
+    try:
+        yield _worker_auth.get()
+    finally:
+        _worker_auth.reset(token)
+
+
+def auth_id(raw):
+    return hashlib.sha256(raw.encode()).hexdigest() if raw else "cli"
+
+
+@contextmanager
+def cli_environment():
+    try:
+        raw = _worker_auth.get()
+    except LookupError:
+        raw = colab_token()
+    if not raw:
+        # 既存の CLI サインインも引き続き利用できる。
+        yield CLI, {}
+        return
+    # CLI の ADC はファイルを要求する。同期対象のジョブフォルダーには置かない。
+    with tempfile.TemporaryDirectory(prefix="k3-colab-auth-") as private:
+        auth = Path(private) / "credentials.json"
+        auth.write_text(json.dumps({**json.loads(raw), "type": "authorized_user"}), encoding="utf-8")
+        yield [*CLI, "--auth=adc"], {"GOOGLE_APPLICATION_CREDENTIALS": str(auth)}
+
+
 def command(path: Path, *args: str, limit: float = 90, cancellable: bool = False) -> str:
     if limit <= 0:
         raise TimeoutError("ジョブの制限時間を超えました。")
     end = time.monotonic() + limit
     with (
+        cli_environment() as (cli, auth_env),
         tempfile.TemporaryFile(dir=path) as log,
         subprocess.Popen(
-            [*CLI, *args],
+            [*cli, *args],
             cwd=path,
             stdin=subprocess.DEVNULL,
             stdout=log,
             stderr=subprocess.STDOUT,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-            env={**os.environ, "TEMP": str(path), "TMP": str(path)},
+            env={**os.environ, **auth_env, "TEMP": str(path), "TMP": str(path)},
         ) as proc,
     ):
         try:
@@ -154,7 +380,7 @@ def command(path: Path, *args: str, limit: float = 90, cancellable: bool = False
         output = log.read().decode("utf-8", errors="replace").strip()
     if proc.returncode:
         if args[0] != "exec" and (
-            "accounts.google.com/" in output or "Enter the authorization code" in output
+            "No valid default credentials" in output or "accounts.google.com/" in output or "Enter the authorization code" in output
         ):
             raise RuntimeError(AUTH)
         if args[0] == "new" and (
@@ -234,7 +460,7 @@ def collect_outputs(path: Path, state: dict, deadline: float):
 
 
 def work(path: Path):
-    with FileLock(path / "worker.lock", timeout=0):
+    with FileLock(path / "worker.lock", timeout=0), worker_auth() as raw:
         state = read(path)
         session = ["-s", path.name]
         deadline = time.monotonic() + state["minutes"] * 60
@@ -250,6 +476,8 @@ def work(path: Path):
         try:
             if (path / "cancel").exists():
                 raise Cancelled
+            if state.get("colab_auth", auth_id(raw)) != auth_id(raw):
+                raise RuntimeError(AUTH)
             state.update(status="GPU 確保中", release="未確認")
             save(path, state)
             shape = [] if gpu in ("T4", "L4") else ["--high-mem"]
@@ -291,6 +519,12 @@ def work(path: Path):
                 release(path, state)
             else:
                 save(path, state)
+        if DIRECT and state.get("drive_folder") and state["files"] and state["status"] != "中止":
+            if state["release"] == "解放済み":
+                upload_outputs(path, state)
+            else:
+                state["upload"] = "failed"
+                save(path, state)
 
 
 def colab_run(
@@ -307,7 +541,12 @@ def colab_run(
     for name in filenames(inputs or []):
         input_file(name)
     filenames(outputs or [])
-    colab_usage()
+    drive = {}
+    if DIRECT:
+        with drive_session() as session:
+            drive = {"drive_folder": DRIVE_FOLDER, "drive_owner": drive_owner(session)}
+    with worker_auth() as raw:
+        colab_usage()
     path = JOBS / ("k3-" + uuid4().hex[:16])
     path.mkdir()
     (path / "output").mkdir()
@@ -321,26 +560,47 @@ def colab_run(
         "outputs": outputs or [],
         "files": [],
         "release": "未起動",
+        "colab_auth": auth_id(raw),
+        **drive,
     }
     save(path, state)
     try:
-        subprocess.Popen(
-            [*PYTHON, str(Path(__file__).resolve()), path.name],
-            cwd=path,
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-            start_new_session=os.name != "nt",
-        )
+        start_worker(path)
     except OSError as exc:
         save(path, {**state, "status": "起動失敗", "error": str(exc)})
         raise
     return state
 
 
+def start_worker(path, *flags):
+    subprocess.Popen(
+        [*PYTHON, str(Path(__file__).resolve()), *flags, path.name],
+        cwd=path,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        start_new_session=os.name != "nt",
+    )
+
+
+def retry_upload(path):
+    with FileLock(path / "worker.lock", timeout=0):
+        state = read(path)
+        if DIRECT and state["release"] == "解放済み" and state.get("upload") in ("failed", "sending") and state.get("drive_folder") == DRIVE_FOLDER:
+            upload_outputs(path, state)
+
+
 def snapshot(path: Path) -> dict:
     state = read(path)
+    if state.get("upload") == "sending":
+        try:
+            with FileLock(path / "worker.lock", timeout=0):
+                state = read(path)
+                if state.get("upload") == "sending":
+                    state["upload"] = "failed"
+        except Timeout:
+            pass
     if state["release"] in ("未確認", "稼働中"):
         try:
             with FileLock(path / "worker.lock", timeout=0):
@@ -366,7 +626,10 @@ def colab_status(job_id: str | None = None) -> dict[str, object]:
         except (OSError, ValueError, RecursionError):
             continue
         job = {key: state[key] for key in ("job_id", "gpu", "status", "release")}
-        if state["status"] == "起動待ち" or state["release"] not in ("未起動", "解放済み"):
+        if "upload" in state:
+            job["upload"] = state["upload"]
+            job["driveFolder"] = state.get("drive_folder")
+        if state.get("upload") in ("sending", "failed") or state["status"] == "起動待ち" or state["release"] not in ("未起動", "解放済み"):
             active.append((modified, job))
         else:
             finished.append((modified, job))
@@ -397,8 +660,21 @@ def colab_stop(job_id: str) -> dict[str, object]:
 def dashboard(action: str) -> dict:
     if action.startswith("stop:"):
         colab_stop(action.removeprefix("stop:"))
+    if DIRECT and action.startswith("retryDrive:"):
+        path = job_dir(action.removeprefix("retryDrive:"))
+        if read(path)["release"] == "解放済み":
+            start_worker(path, "--retry-drive")
     jobs = []
-    for job in colab_status()["jobs"]:
+    # 直近の失敗が多くても、稼働中の GPU と解放未確認のジョブを先に返す。
+    def priority(job):
+        if job["release"] not in ("解放済み", "未起動") or job["status"] == "起動待ち":
+            return 0
+        if job.get("upload") == "failed":
+            return 1 if job.get("driveFolder") == DRIVE_FOLDER else 2
+        return 3
+
+    remaining = 30_000
+    for job in sorted(colab_status()["jobs"], key=priority):
         status = job["status"]
         released = job["release"]
         phase = {
@@ -411,10 +687,35 @@ def dashboard(action: str) -> dict:
             phase = "stopping"
         if released.startswith("解放未確認") or status.startswith("実行プロセス"):
             phase = "unknown"
-        jobs.append({"id": job["job_id"], "gpu": job["gpu"], "phase": phase})
+        item = {"id": job["job_id"], "gpu": job["gpu"], "phase": phase}
+        if "upload" in job:
+            item["upload"] = job["upload"]
+            if job["upload"] == "failed" and isinstance(job.get("driveFolder"), str):
+                item["driveFolder"] = job["driveFolder"]
+            if released == "解放済み" and action == "retryDrive:" + job["job_id"] and job.get("driveFolder") == DRIVE_FOLDER and job["upload"] == "failed":
+                item["upload"] = "sending"
+        size = len(json.dumps(item)) + 2
+        if size <= remaining:
+            jobs.append(item)
+            remaining -= size
     result = {"jobs": jobs, "account": None, "status": "error"}
+    if action in ("login", "disconnectColab"):
+        try:
+            auth = drive_auth(action)
+            if auth in ("missing", "error"):
+                return {**result, "status": "signIn", "colabSignInError": auth}
+        except Exception:
+            return {**result, "status": "signIn", "colabSignInError": "error"}
+    if colab_token():
+        result["colabConnected"] = True
+    if DIRECT or action == "disconnectDrive" or drive_connected():
+        try:
+            result["drive"] = drive_auth("check" if action in ("login", "disconnectColab") else action)
+        except Exception:
+            result["drive"] = "error"
     try:
-        raw = command(ROOT, "usage", limit=45)
+        # 初回は CLI のモジュール読み込みだけで 1 分近くかかるホストがある。
+        raw = command(ROOT, "usage", limit=180)
         values = re.search(
             r"Current balance: ([\d.]+) compute units\s+Usage rate: ([\d.]+)/hr\s+Active assignments: (\d+)",
             raw,
@@ -431,88 +732,7 @@ def dashboard(action: str) -> dict:
     except (OSError, RuntimeError) as exc:
         if str(exc) == AUTH:
             result["status"] = "signIn"
-            if action == "login" and os.name == "nt":
-                subprocess.Popen(
-                    [*PYTHON, str(Path(__file__).resolve()), "--interactive"],
-                    creationflags=subprocess.CREATE_NEW_CONSOLE,
-                )
     return result
-
-
-def interactive_login():
-    """認証 URL を自動でブラウザに開き、認証コードの貼り付けだけで Colab サインインを完了させる。"""
-    with open("CONIN$", "r", encoding="utf-8", errors="replace") as source, open(
-        "CONOUT$", "w", encoding="utf-8", errors="replace"
-    ) as target:
-        target.write("Google Colab のサインインを開始しています...\n")
-        target.flush()
-        proc = subprocess.Popen(
-            [*CLI, "usage"],
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            bufsize=1,
-        )
-        try:
-            opened = False
-            buffer = ""
-            assert proc.stdout is not None
-            while True:
-                ch = proc.stdout.read(1)
-                if not ch:
-                    break
-                target.write(ch)
-                target.flush()
-                buffer += ch
-                if not opened:
-                    match = re.search(
-                        r"(https://accounts\.google\.com/o/oauth2/auth\?[^\s]+)\s", buffer
-                    )
-                    if match:
-                        opened = True
-                        try:
-                            webbrowser.open(match.group(1))
-                        except Exception:
-                            pass
-                if buffer.endswith("Enter the authorization code:"):
-                    if opened:
-                        target.write(
-                            "\n[K3 Code] ブラウザで Google の認証画面を自動で開きました。\n"
-                            "1. ブラウザでアカウントを選び「許可」を押してください。\n"
-                            "2. 表示された認証コードをコピーし、下に貼り付けて Enter を押してください。\n"
-                            "認証コード: "
-                        )
-                        target.flush()
-                    code = source.readline()
-                    if proc.stdin is not None:
-                        proc.stdin.write(code)
-                        proc.stdin.flush()
-                        proc.stdin.close()
-                    buffer = ""
-            exit_code = proc.wait()
-            if exit_code == 0:
-                target.write(
-                    "\n[K3 Code] Google Colab のサインインが完了しました。K3 Code に戻って「接続を確認」を押してください。\n"
-                )
-            else:
-                target.write(
-                    "\n[K3 Code] サインインを完了できませんでした。もう一度お試しください。\n"
-                )
-            target.flush()
-            time.sleep(2)
-        except KeyboardInterrupt:
-            pass
-        finally:
-            if proc.poll() is None:
-                try:
-                    for child in psutil.Process(proc.pid).children(recursive=True):
-                        child.kill()
-                except psutil.NoSuchProcess:
-                    pass
-                proc.kill()
 
 
 if __name__ == "__main__":
@@ -520,8 +740,8 @@ if __name__ == "__main__":
         directory.mkdir(parents=True, exist_ok=True)
     if sys.argv[1:2] == ["--dashboard"]:
         print(json.dumps(dashboard(sys.argv[2])))
-    elif sys.argv[1:] == ["--interactive"]:
-        interactive_login()
+    elif sys.argv[1:2] == ["--retry-drive"]:
+        retry_upload(job_dir(sys.argv[2]))
     elif len(sys.argv) == 2:
         work(job_dir(sys.argv[1]))
     else:

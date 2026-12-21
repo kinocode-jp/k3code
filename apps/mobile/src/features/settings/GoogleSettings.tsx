@@ -4,12 +4,20 @@ import {
   nextAntigravityName,
 } from "@t3tools/client-runtime/antigravity-accounts";
 import { uuidv4 } from "../../lib/uuid";
+import {
+  colabLocation,
+  colabRequest,
+  matchesColabTransport,
+  type ColabLocation,
+} from "@t3tools/client-runtime/colab-storage";
+import { geminiChatMutation, geminiDriver, geminiId } from "@t3tools/client-runtime/gemini-chat";
 import { ProviderAccount } from "./SettingsProviderAccountsRouteScreen";
 import { useSeenHighlight } from "./useSeenHighlight";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation } from "@react-navigation/native";
 import {
   AuthProvidersManageScope,
+  AuthFilesystemReadScope,
   ProviderInstanceId,
   isManagedDriverAllowed,
   isManagedSettingPath,
@@ -29,6 +37,8 @@ import { AppText as Text, AppTextInput } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
 import { ListChoiceRow as Choice } from "../../components/ui/ListChoiceRow";
+import { filesystemEnvironment } from "../../state/filesystem";
+import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
 import { useNowMinuteMs } from "../../lib/clock";
 import { AccountLimits } from "../usage/UsageLimitsSection";
@@ -44,43 +54,6 @@ import type { SettingsTarget } from "./settings-environment-filter";
 type Balances = Extract<GoogleUsageResult, { kind: "balances" }>;
 
 type Services = Extract<GoogleUsageResult, { kind: "services" }>["services"];
-
-/**
- * Google asks every client to bring its own OAuth app. Until the host has one, the sign-in row
- * cannot work, so the client it needs can be pasted here and stored on the host.
- */
-function GeminiClientField(props: {
-  readonly value: string;
-  readonly disabled: boolean;
-  readonly onChange: (value: string) => void;
-  readonly onSave: () => void;
-}) {
-  const gt = useGT();
-  return (
-    <View className="gap-2 px-4 py-3">
-      <Text className="text-sm text-foreground-muted">{gt`OAuth client JSON`}</Text>
-      <AppTextInput
-        accessibilityLabel={gt`OAuth client JSON`}
-        value={props.value}
-        onChangeText={props.onChange}
-        editable={!props.disabled}
-        multiline
-        textAlignVertical="top"
-        autoCapitalize="none"
-        autoCorrect={false}
-        spellCheck={false}
-        placeholder={gt`Paste the client_secret JSON downloaded from Google Cloud Console`}
-        className="min-h-24 font-mono text-xs"
-      />
-      <Button
-        label={gt`Save OAuth client`}
-        tone="primary"
-        disabled={props.disabled || props.value.trim().length === 0}
-        onPress={props.onSave}
-      />
-    </View>
-  );
-}
 
 export function GoogleSettings({ targets }: { readonly targets: readonly SettingsTarget[] }) {
   useSeenHighlight("google");
@@ -299,6 +272,11 @@ function GoogleHost({ target }: { readonly target: SettingsTarget }) {
   const { environmentId, serverConfig } = target;
   const hostName = [target.label, target.displayUrl ?? environmentId].join(" · ");
   const canGoogle = useAtomValue(serverEnvironment.googleUsage.permissionAtom(environmentId));
+  const canWrite = useAtomValue(
+    serverEnvironment.mutateProviderInstance.permissionAtom(environmentId),
+  );
+  const mutate = useAtomCommand(serverEnvironment.mutateProviderInstance, { reportFailure: true });
+  const [showQuota, setShowQuota] = useState(false);
   const canColab = useAtomValue(serverEnvironment.colabDashboard.permissionAtom(environmentId));
   const canManage = useEnvironmentScope(environmentId, AuthProvidersManageScope);
   const google = useAtomCommand(serverEnvironment.googleUsage, { reportFailure: true });
@@ -323,7 +301,6 @@ function GoogleHost({ target }: { readonly target: SettingsTarget }) {
   const [gemini, setGemini] = useState<Balances>();
   const [geminiStatus, setGeminiStatus] =
     useState<Extract<GoogleUsageResult, { kind: "geminiStatus" }>>();
-  const [clientJson, setClientJson] = useState("");
   const [credits, setCredits] = useState<Balances>();
   const [dashboard, setDashboard] = useState<ColabDashboard>();
   const [projects, setProjects] = useState<readonly string[]>([]);
@@ -348,13 +325,16 @@ function GoogleHost({ target }: { readonly target: SettingsTarget }) {
     billing: gt`No active billing account was found for this project.`,
     browser: gt`Install Chrome or Edge on the host and close any other billing sign-in window.`,
     unavailable: gt`No verified balance was returned. Sign in again or retry later.`,
-    missing: gt`Install the Google Cloud CLI on the host, or add a Gemini OAuth client below.`,
-    invalid: gt`That is not a Google OAuth client JSON. Copy the whole file Google Cloud Console downloaded.`,
+    missing: gt`Google sign-in is unavailable on this host. Update K3 Code or contact the host administrator.`,
+    invalid: gt`Google sign-in is unavailable on this host. Update K3 Code or contact the host administrator.`,
     failed: gt`Request failed. Refresh the list and check permissions and dependent services.`,
     busy: gt`A billing check is already running on this host.`,
   };
   const run = async (input: GoogleUsageRequest) => {
+    const refreshing = input.action === "connectGemini" || input.action === "forgetGemini";
+    if (refreshing) setGeminiStatus(undefined);
     const result = await google({ environmentId, input });
+    if (refreshing) await run({ action: "geminiStatus" });
     if (result._tag !== "Success") return;
     const data = result.value;
     switch (data.kind) {
@@ -373,12 +353,10 @@ function GoogleHost({ target }: { readonly target: SettingsTarget }) {
         break;
       case "geminiStatus":
         setGeminiStatus(data);
-        if (input.action === "saveGeminiClient") setClientJson("");
         break;
       case "balances":
         if (input.action === "gemini" || input.action === "connectGemini") setGemini(data);
         else setCredits(data);
-        if (input.action === "connectGemini") await run({ action: "geminiStatus" });
         break;
       case "projects":
         setProjects(data.projects);
@@ -402,7 +380,6 @@ function GoogleHost({ target }: { readonly target: SettingsTarget }) {
         if (input.action === "disconnect") setCredits(undefined);
         if (input.action === "forgetGemini") {
           setGemini(undefined);
-          await run({ action: "geminiStatus" });
         }
         if (input.action === "enable" || input.action === "disable")
           await run({ action: "services", project });
@@ -411,21 +388,86 @@ function GoogleHost({ target }: { readonly target: SettingsTarget }) {
         if (input.action === "connectCredits") await run({ action: "credits", project });
     }
   };
-  const colab = async (input: ColabRequest, setup = false) => {
-    const reply = await inspect({ environmentId, input });
+  const locations = [
+    { id: "auto", label: gt`Automatic` },
+    { id: "folder", label: gt`Custom folder` },
+    { id: "drive", label: gt`Google Drive` },
+    { id: "upload", label: gt`Drive API` },
+  ] as const;
+  const savedLocation = colabLocation(config);
+  const [draft, setDraft] = useState<ColabLocation>();
+  const location = draft ?? savedLocation;
+  const canBrowse = useEnvironmentScope(environmentId, AuthFilesystemReadScope);
+  const drives = useEnvironmentQuery(
+    canBrowse && location.mode === "drive"
+      ? filesystemEnvironment.browse({
+          environmentId,
+          input: { partialPath: "~/", cloudFoldersOnly: true },
+        })
+      : null,
+  );
+  const driveFolders = drives.data?.cloudFolders?.filter((f) => f.provider === "Google Drive");
+
+  const changed =
+    location.mode !== savedLocation.mode || location.directory.trim() !== savedLocation.directory;
+  const direct = location.mode === "upload";
+  const invalid =
+    location.mode !== "auto" &&
+    (!location.directory.trim() ||
+      (direct && (location.directory.length > 120 || /[\\/]/.test(location.directory))));
+  const folderLabel = direct ? gt`Drive folder name` : gt`Absolute folder path on the host`;
+  const transfer = {
+    saved: gt`Saved to Drive`,
+    sending: gt`Uploading to Drive`,
+    failed: gt`Drive upload failed`,
+  };
+  const storageHint = direct
+    ? gt`After setup, connect Google Drive on the host. Only output files are uploaded. Local copies are kept.`
+    : location.mode === "drive"
+      ? gt`Choose an existing Google Drive folder synced on the host. Code, logs and files will sync.`
+      : gt`Changing the folder leaves previous jobs and files in place.`;
+  const canStore =
+    useAtomValue(serverEnvironment.updateSettings.permissionAtom(environmentId)) && canManage;
+  const colab = async (input: ColabRequest, setup = false, storing = false) => {
+    const reply = await inspect({
+      environmentId,
+      input: colabRequest(input, setup || storing ? location : savedLocation),
+    });
     if (reply._tag !== "Success") return;
-    setDashboard(reply.value);
-    if (reply.value.status === "error") Dialog.alert(gt`Google request failed`, messages.failed);
-    else if (reply.value.status === "signIn") Dialog.alert(gt`Sign in to Colab`, messages.auth);
-    if (setup && !config && reply.value.status !== "error")
-      await update({
+    if (!storing && !setup) setDashboard(reply.value);
+    if (reply.value.colabSignInError)
+      Dialog.alert(
+        gt`Google request failed`,
+        reply.value.colabSignInError === "missing" ? messages.missing : messages.failed,
+      );
+    else if (reply.value.status === "error")
+      Dialog.alert(gt`Google request failed`, messages.failed);
+    else if (reply.value.status === "signIn" && input.action === "login")
+      Dialog.alert(gt`Sign in to Colab`, messages.auth);
+    if (
+      (setup || storing) &&
+      reply.value.status !== "error" &&
+      (!config || matchesColabTransport(config.transport, reply.value.transport, true))
+    ) {
+      const saved = await update({
         environmentId,
         input: {
           patch: {
-            mcpServers: { "colab-gpu": { enabled: true, transport: reply.value.transport } },
+            mcpServers: {
+              "colab-gpu": {
+                ...config,
+                enabled: setup || config?.enabled === true,
+                transport: reply.value.transport,
+              },
+            },
           },
         },
       });
+      if (saved._tag === "Success") {
+        setDraft(undefined);
+        setDashboard(reply.value);
+      }
+    }
   };
   const execute = async (fn: () => Promise<unknown>) => {
     setBusy(true);
@@ -486,6 +528,34 @@ function GoogleHost({ target }: { readonly target: SettingsTarget }) {
     stopping: gt`Stopping…`,
     unknown: gt`Unknown`,
   };
+  const canConfigureChat =
+    canManage &&
+    canWrite &&
+    isManagedDriverAllowed(serverConfig.managedPolicy, geminiDriver) &&
+    !isManagedSettingPath(serverConfig.managedPolicy, `providerInstances.${geminiId}`);
+  const configureChat = async (enabled: boolean) => {
+    const mutation = geminiChatMutation(serverConfig.settings.providerInstances, enabled);
+    if (!canConfigureChat || (enabled && !mutation)) return;
+    const result = await google({
+      environmentId,
+      input: { action: enabled ? "connectGeminiChat" : "forgetGeminiChat" },
+    });
+    if (result._tag !== "Success") return;
+    if (result.value.kind === "error") {
+      Dialog.alert(gt`Google request failed`, messages[result.value.reason]);
+      return;
+    }
+    if (result.value.kind !== "done") return;
+    if (mutation) {
+      const saved = await mutate({
+        environmentId,
+        input: { patch: {}, providerInstanceMutation: mutation },
+      });
+      if (saved._tag === "Success" && enabled)
+        Dialog.alert(gt`Select Gemini Web in the chat model picker.`);
+    }
+    await run({ action: "geminiStatus" });
+  };
   const account = dashboard?.account;
   return (
     <>
@@ -500,7 +570,7 @@ function GoogleHost({ target }: { readonly target: SettingsTarget }) {
         <SettingsSection title={gt`Google accounts`}>
           {row(gt`Refresh`, () => run({ action: "accounts" }))}
           {workspaceAccounts && !workspaceAccounts.configured ? (
-            <Text className="p-4 text-foreground-muted">{gt`Save your Google desktop OAuth client JSON as google-oauth.json in the host's secrets directory, then refresh.`}</Text>
+            <Text className="p-4 text-foreground-muted">{gt`Google sign-in is unavailable on this host. Update K3 Code or contact the host administrator.`}</Text>
           ) : null}
           {workspaceAccounts?.accounts.map((a) => (
             <Choice
@@ -555,7 +625,10 @@ function GoogleHost({ target }: { readonly target: SettingsTarget }) {
                         : p.instanceId)
                     }
                     selected={hint === p.auth.email}
-                    onPress={() => setHint(hint === p.auth.email ? "" : (p.auth.email ?? ""))}
+                    onPress={() => {
+                      setShare(false);
+                      setHint(hint === p.auth.email ? "" : (p.auth.email ?? ""));
+                    }}
                   />
                 ))}
               {productIds.map((s) => (
@@ -579,7 +652,7 @@ function GoogleHost({ target }: { readonly target: SettingsTarget }) {
                 onValueChange={setShare}
               />
               {row(
-                gt`Connect selected services`,
+                gt`Sign in with Google`,
                 () =>
                   run({
                     action: "connectWorkspace",
@@ -752,17 +825,105 @@ function GoogleHost({ target }: { readonly target: SettingsTarget }) {
       {busy ? <Text className="text-foreground-muted">{gt`Loading…`}</Text> : null}
       {canColab ? (
         <SettingsSection title={gt`Colab`}>
+          <View className="gap-2 p-4">
+            <Text className="text-foreground">{gt`Colab storage`}</Text>
+            {locations.map((o) => (
+              <Button
+                key={o.id}
+                tone={o.id === location.mode ? "primary" : "secondary"}
+                label={o.label}
+                disabled={busy || !canStore}
+                onPress={() =>
+                  setDraft(
+                    o.id === savedLocation.mode
+                      ? savedLocation
+                      : { mode: o.id, directory: o.id === "upload" ? "K3 Colab" : "" },
+                  )
+                }
+              />
+            ))}
+            <Text className="text-sm text-foreground-muted">{storageHint}</Text>
+            {location.mode === "drive" &&
+              driveFolders?.map((f) => (
+                <Button
+                  key={f.path}
+                  label={f.path}
+                  tone="secondary"
+                  disabled={!canStore || busy}
+                  onPress={() => setDraft({ mode: "drive", directory: f.path })}
+                />
+              ))}
+            {location.mode !== "auto" && (
+              <AppTextInput
+                editable={canStore && !busy}
+                accessibilityLabel={folderLabel}
+                placeholder={folderLabel}
+                autoCapitalize="none"
+                autoCorrect={false}
+                value={location.directory}
+                onChangeText={(directory) => setDraft({ ...location, directory })}
+              />
+            )}
+            {dashboard && (direct || dashboard.drive === "ready") && !changed && config && (
+              <>
+                {dashboard?.drive === "missing" && (
+                  <Text className="text-foreground-muted">{gt`Google sign-in is unavailable on this host. Update K3 Code or contact the host administrator.`}</Text>
+                )}
+                {(dashboard?.drive === "error" || (dashboard && !dashboard.drive)) && (
+                  <Text>{gt`Google request failed`}</Text>
+                )}
+                <Button
+                  tone="secondary"
+                  disabled={busy || !canStore}
+                  label={
+                    dashboard?.drive === "ready" ? gt`Disconnect Drive` : gt`Sign in with Google`
+                  }
+                  onPress={() =>
+                    void execute(() =>
+                      colab({
+                        action: dashboard?.drive === "ready" ? "disconnectDrive" : "connectDrive",
+                      }),
+                    )
+                  }
+                />
+              </>
+            )}
+            {!changed && dashboard && (
+              <Text selectable className="text-xs text-foreground-muted">
+                {dashboard.directory}
+              </Text>
+            )}
+            {changed && config && (
+              <>
+                <Button
+                  label={gt`Save`}
+                  tone="primary"
+                  disabled={busy || invalid || !canStore}
+                  onPress={() => void execute(() => colab({ action: "check" }, false, true))}
+                />
+                <Button
+                  label={gt`Cancel`}
+                  tone="secondary"
+                  disabled={busy}
+                  onPress={() => setDraft(undefined)}
+                />
+              </>
+            )}
+          </View>
           {account ? (
             <Text className="p-4 text-foreground">{gt`${{ balance: account.balance }} CU · ${{ rate: account.rate }} CU/h · ${{ active: account.active }} active`}</Text>
           ) : null}
           {row(gt`Refresh Colab`, () => colab({ action: "check" }))}
-          {row(gt`Sign in to Colab`, () => colab({ action: "login" }))}
+          {dashboard &&
+            (dashboard.colabConnected
+              ? row(gt`Disconnect`, () => colab({ action: "disconnectColab" }))
+              : row(gt`Sign in with Google`, () => colab({ action: "login" })))}
           {!config
             ? row(
                 gt`Set up Colab GPU`,
                 () => colab({ action: "check" }, true),
                 gt`Enable the Colab GPU server for all projects on this host?`,
-                !canManage,
+                !canStore || invalid,
               )
             : null}
           {config?.transport.type === "stdio" &&
@@ -785,22 +946,35 @@ function GoogleHost({ target }: { readonly target: SettingsTarget }) {
             />
           ) : null}
           {dashboard?.jobs.map((job) => (
-            <SettingsRow
-              key={job.id}
-              icon="gearshape"
-              label={job.gpu + " · " + phases[job.phase]}
-              value={job.id}
-              disabled={busy || job.phase !== "running"}
-              onPress={() =>
-                Dialog.confirm({
-                  title: gt`Stop and release GPU?`,
-                  message: hostName + " · " + job.id,
-                  destructive: true,
-                  confirmText: gt`Stop`,
-                  onConfirm: () => void execute(() => colab({ action: "stop", jobId: job.id })),
-                })
-              }
-            />
+            <Fragment key={job.id}>
+              <SettingsRow
+                key={job.id}
+                icon="gearshape"
+                label={job.gpu + " · " + phases[job.phase]}
+                value={job.id}
+                disabled={busy || (job.phase !== "running" && job.phase !== "unknown")}
+                onPress={() =>
+                  Dialog.confirm({
+                    title: gt`Stop and release GPU?`,
+                    message: hostName + " · " + job.id,
+                    destructive: true,
+                    confirmText: gt`Stop`,
+                    onConfirm: () => void execute(() => colab({ action: "stop", jobId: job.id })),
+                  })
+                }
+              />
+              {job.upload && (
+                <Text className="px-4 text-foreground-muted">
+                  {transfer[job.upload]} {job.driveFolder}
+                </Text>
+              )}
+              {job.upload === "failed" &&
+                job.phase !== "unknown" &&
+                dashboard.drive === "ready" &&
+                savedLocation.mode === "upload" &&
+                savedLocation.directory === job.driveFolder &&
+                row(gt`Retry upload`, () => colab({ action: "retryDrive", jobId: job.id }))}
+            </Fragment>
           ))}
         </SettingsSection>
       ) : null}
@@ -808,81 +982,109 @@ function GoogleHost({ target }: { readonly target: SettingsTarget }) {
         <>
           <SettingsSection
             title={gt`Gemini Web`}
-            footer={gt`Connects directly to Google's unofficial Gemini Web endpoint from the host.`}
+            footer={gt`Sign in with Google on the host to let K3 Code send chat and tool results to Gemini Web. Pi runs local tools. Unofficial access may put your account at risk.`}
           >
-            {geminiStatus && !geminiStatus.configured ? (
-              <>
-                <Text className="px-4 pt-3 text-foreground-muted">
-                  {gt`Signing in needs a Google OAuth client: create one of type "Desktop app" in Google Cloud Console, then paste its JSON here. The host saves it as gemini-oauth.json in its secrets directory.`}
-                </Text>
-                <GeminiClientField
-                  value={clientJson}
-                  disabled={busy}
-                  onChange={setClientJson}
-                  onSave={() => void execute(() => run({ action: "saveGeminiClient", clientJson }))}
-                />
-              </>
-            ) : null}
-            {balances(gemini)}
-            {row(gt`Sign in to Gemini Web`, () => {
-              const email =
-                hint ||
-                providers?.find(
-                  (p) =>
-                    p.driver === "antigravity" &&
-                    p.enabled &&
-                    p.auth.status === "authenticated" &&
-                    p.auth.email,
-                )?.auth.email;
-              return run({ action: "connectGemini", ...(email ? { email } : {}) });
-            })}
-            {row(gt`Refresh usage`, () => run({ action: "gemini" }))}
-            {geminiStatus?.signedIn ? (
-              <>
-                <SettingsSwitchRow
-                  icon="gearshape"
-                  label={gt`Allow agents on this host to use Gemini Web (ask, search, image generation)`}
-                  value={geminiStatus.agent}
-                  disabled={busy}
-                  onValueChange={(value) =>
-                    void execute(() =>
-                      run({
-                        action: "updateGeminiAccess",
-                        agent: value,
-                        youtube: value && geminiStatus.youtube,
-                      }),
-                    )
-                  }
-                />
-                <SettingsSwitchRow
-                  icon="gearshape"
-                  label={gt`Allow YouTube video analysis (opt-in)`}
-                  value={geminiStatus.agent && geminiStatus.youtube}
-                  disabled={busy || !geminiStatus.agent}
-                  onValueChange={(value) =>
-                    void execute(() =>
-                      run({
-                        action: "updateGeminiAccess",
-                        agent: true,
-                        youtube: value,
-                      }),
-                    )
-                  }
-                />
-              </>
-            ) : null}
-            {row(
-              gt`Remove Gemini session`,
-              () => run({ action: "forgetGemini" }),
-              gt`Disconnect Gemini Web on this host?`,
-            )}
-            <SettingsSwitchRow
-              icon="clock"
-              label={gt`Refresh Gemini when opened`}
-              value={auto}
-              onValueChange={(value) => void save({ autoGeminiUsage: value })}
+            {!geminiStatus?.chat || !serverConfig.settings.providerInstances[geminiId]?.enabled
+              ? row(
+                  gt`Sign in with Google`,
+                  () => configureChat(true),
+                  undefined,
+                  !canConfigureChat || !geminiStatus,
+                )
+              : null}
+            {geminiStatus?.chat
+              ? row(
+                  gt`Disconnect Gemini Web`,
+                  () => configureChat(false),
+                  gt`Disconnect Gemini Web on this host?`,
+                  !canConfigureChat,
+                )
+              : null}
+            <SettingsRow
+              icon="gearshape"
+              label={gt`Quota and agent access`}
+              onPress={() => setShowQuota(!showQuota)}
             />
           </SettingsSection>
+          {showQuota ? (
+            <SettingsSection
+              title={gt`Quota and agent access`}
+              footer={gt`Connects directly to Google's unofficial Gemini Web endpoint from the host.`}
+            >
+              {geminiStatus && !geminiStatus.configured && (
+                <Text className="p-4 text-foreground-muted">{gt`Google sign-in is unavailable on this host. Update K3 Code or contact the host administrator.`}</Text>
+              )}
+              {balances(gemini)}
+              {row(
+                gt`Sign in with Google`,
+                () => {
+                  const email =
+                    hint ||
+                    providers?.find(
+                      (p) =>
+                        p.driver === "antigravity" &&
+                        p.enabled &&
+                        p.auth.status === "authenticated" &&
+                        p.auth.email,
+                    )?.auth.email;
+                  return run({ action: "connectGemini", ...(email ? { email } : {}) });
+                },
+                undefined,
+                geminiStatus?.configured === false,
+              )}
+              {row(
+                gt`Refresh usage`,
+                () => run({ action: "gemini" }),
+                undefined,
+                geminiStatus?.configured === false,
+              )}
+              {geminiStatus?.signedIn ? (
+                <>
+                  <SettingsSwitchRow
+                    icon="gearshape"
+                    label={gt`Allow agents on this host to use Gemini Web (ask, search, image generation)`}
+                    value={geminiStatus.agent}
+                    disabled={busy}
+                    onValueChange={(value) =>
+                      void execute(() =>
+                        run({
+                          action: "updateGeminiAccess",
+                          agent: value,
+                          youtube: value && geminiStatus.youtube,
+                        }),
+                      )
+                    }
+                  />
+                  <SettingsSwitchRow
+                    icon="gearshape"
+                    label={gt`Allow YouTube video analysis (opt-in)`}
+                    value={geminiStatus.agent && geminiStatus.youtube}
+                    disabled={busy || !geminiStatus.agent}
+                    onValueChange={(value) =>
+                      void execute(() =>
+                        run({
+                          action: "updateGeminiAccess",
+                          agent: true,
+                          youtube: value,
+                        }),
+                      )
+                    }
+                  />
+                </>
+              ) : null}
+              {row(
+                gt`Remove Gemini session`,
+                () => run({ action: "forgetGemini" }),
+                gt`Disconnect Gemini Web on this host?`,
+              )}
+              <SettingsSwitchRow
+                icon="clock"
+                label={gt`Refresh Gemini when opened`}
+                value={auto}
+                onValueChange={(value) => void save({ autoGeminiUsage: value })}
+              />
+            </SettingsSection>
+          ) : null}
           <SettingsSection title={gt`Google Cloud`}>
             {row(gt`Sign in to Google Cloud`, () => run({ action: "login" }))}
             {row(gt`Refresh projects`, () => run({ action: "projects" }))}

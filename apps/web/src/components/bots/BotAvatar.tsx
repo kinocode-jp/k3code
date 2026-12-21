@@ -2,15 +2,17 @@ import {
   botDefaultIcon,
   type Bot,
   type EnvironmentId,
+  type ProjectBotBodyColor,
+  type ProjectHexColor,
   type ProjectIconColor,
   type ProjectIconOverride,
 } from "@t3tools/contracts";
 import {
-  BOT_CHARACTER_PALETTES,
+  BOT_MUSHROOM_PATHS,
   getBotCharacter,
+  resolveBotMushroomColors,
   type BotCharacterSpec,
 } from "@t3tools/shared/botCharacters";
-import { BotIcon } from "lucide-react";
 import { createElement } from "react";
 
 import { lucideIconByName } from "~/lib/lucideIconByName";
@@ -19,23 +21,16 @@ import { projectIconColorClassName } from "~/projectIconColors";
 import { useProjects } from "~/state/entities";
 import { ProjectFavicon } from "../ProjectFavicon";
 import { ProjectMonogram } from "../ProjectMonogram";
-
-function botShapeKey(shape: BotCharacterSpec["shapes"][number]): string {
-  if (shape.kind === "rect") {
-    return `r:${shape.x}:${shape.y}:${shape.width}:${shape.height}:${shape.tone}`;
-  }
-  if (shape.kind === "circle") {
-    return `c:${shape.cx}:${shape.cy}:${shape.r}:${shape.tone}`;
-  }
-  return `p:${shape.d}:${shape.tone}`;
-}
+import { BotGlyphIcon } from "./BotGlyphIcon";
 
 export function BotCharacterSvg(props: {
   readonly character: BotCharacterSpec;
   readonly color: ProjectIconColor;
+  readonly eyeColor?: ProjectHexColor | null | undefined;
+  readonly bodyColor?: ProjectBotBodyColor | null | undefined;
   readonly className?: string | undefined;
 }) {
-  const palette = BOT_CHARACTER_PALETTES[props.color];
+  const colors = resolveBotMushroomColors(props.color, props.bodyColor, props.eyeColor);
   return (
     <svg
       viewBox="0 0 32 32"
@@ -43,39 +38,16 @@ export function BotCharacterSvg(props: {
       aria-hidden="true"
       className={cn("size-4 shrink-0", props.className)}
     >
-      {props.character.shapes.map((shape) => {
-        const key = botShapeKey(shape);
-        const fill = palette[shape.tone];
-        if (shape.kind === "rect") {
-          return (
-            <rect
-              key={key}
-              x={shape.x}
-              y={shape.y}
-              width={shape.width}
-              height={shape.height}
-              rx={shape.rx}
-              fill={fill}
-            />
-          );
-        }
-        if (shape.kind === "circle") {
-          return <circle key={key} cx={shape.cx} cy={shape.cy} r={shape.r} fill={fill} />;
-        }
-        return shape.strokeOnly ? (
-          <path
-            key={key}
-            d={shape.d}
-            stroke={fill}
-            strokeWidth={shape.strokeWidth ?? 2}
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            fill="none"
-          />
-        ) : (
-          <path key={key} d={shape.d} fill={fill} />
-        );
-      })}
+      <path d={BOT_MUSHROOM_PATHS.stem} fill={colors.stem} />
+      <path d={BOT_MUSHROOM_PATHS.cap} fill={colors.cap} />
+      <circle
+        cx="16"
+        cy="13.6"
+        r="4"
+        fill={colors.eye}
+        stroke={colors.eyeStroke ?? undefined}
+        strokeWidth={colors.eyeStroke ? "1.25" : undefined}
+      />
     </svg>
   );
 }
@@ -83,6 +55,8 @@ export function BotCharacterSvg(props: {
 export function BotPresetGlyph(props: {
   readonly name: string;
   readonly color?: ProjectIconColor | undefined;
+  readonly eyeColor?: ProjectHexColor | null | undefined;
+  readonly bodyColor?: ProjectBotBodyColor | null | undefined;
   readonly className?: string | undefined;
 }) {
   const character = getBotCharacter(props.name);
@@ -91,11 +65,13 @@ export function BotPresetGlyph(props: {
       <BotCharacterSvg
         character={character}
         color={props.color ?? character.defaultColor}
+        eyeColor={props.eyeColor}
+        bodyColor={props.bodyColor}
         className={props.className}
       />
     );
   }
-  const Icon = lucideIconByName(props.name) ?? BotIcon;
+  const Icon = lucideIconByName(props.name) ?? BotGlyphIcon;
   return createElement(Icon, {
     className: cn(
       props.color ? projectIconColorClassName(props.color) : undefined,
@@ -145,7 +121,15 @@ export function BotDraftAvatarPreview(props: {
     if (icon.kind === "monogram") {
       return <ProjectMonogram text={icon.text} color={icon.color} className={props.className} />;
     }
-    return <BotPresetGlyph name={icon.name} color={icon.color} className={props.className} />;
+    return (
+      <BotPresetGlyph
+        name={icon.name}
+        color={icon.color}
+        eyeColor={icon.eyeColor}
+        bodyColor={icon.bodyColor}
+        className={props.className}
+      />
+    );
   }
   const preset = botDefaultIcon(props.fallbackBotId ?? "bot");
   return <BotPresetGlyph name={preset.name} color={preset.color} className={props.className} />;
@@ -171,13 +155,17 @@ export function BotAvatar(props: {
         <BotCharacterSvg
           character={character}
           color={project.projectIcon.color}
+          eyeColor={project.projectIcon.eyeColor}
+          bodyColor={project.projectIcon.bodyColor}
           className={props.className}
         />
       );
     }
   }
   if (project !== undefined && (project.projectIcon != null || project.faviconPath != null)) {
-    return <ProjectFavicon project={project} className={props.className} fallbackIcon={BotIcon} />;
+    return (
+      <ProjectFavicon project={project} className={props.className} fallbackIcon={BotGlyphIcon} />
+    );
   }
   const preset = botDefaultIcon(props.bot.id);
   return <BotPresetGlyph name={preset.name} color={preset.color} className={props.className} />;

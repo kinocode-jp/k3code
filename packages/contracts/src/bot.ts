@@ -75,30 +75,34 @@ export interface BotAvatarPreset {
   readonly color: ProjectIconColor;
 }
 
-/** 16 distinct expressive bot mascot characters across the palette so neighbouring bots are unmistakable. */
+const BOT_DEFAULT_COLORS: ReadonlyArray<ProjectIconColor> = [
+  "rose",
+  "sky",
+  "violet",
+  "emerald",
+  "amber",
+  "pink",
+  "indigo",
+  "cyan",
+  "orange",
+  "teal",
+  "lime",
+  "fuchsia",
+  "yellow",
+  "red",
+  "purple",
+  "blue",
+];
+
+/** Flat mushroom bot mascot preset (differentiated across bots by color). */
 export const BOT_AVATAR_PRESETS: ReadonlyArray<BotAvatarPreset> = [
-  { name: "bot-orb", color: "sky" },
-  { name: "bot-core", color: "blue" },
-  { name: "bot-neko", color: "violet" },
-  { name: "bot-visor", color: "cyan" },
-  { name: "bot-cyclops", color: "emerald" },
-  { name: "bot-bunny", color: "pink" },
-  { name: "bot-astro", color: "indigo" },
-  { name: "bot-owl", color: "amber" },
-  { name: "bot-cube", color: "teal" },
-  { name: "bot-bear", color: "orange" },
-  { name: "bot-crown", color: "yellow" },
-  { name: "bot-ninja", color: "rose" },
-  { name: "bot-alien", color: "lime" },
-  { name: "bot-horn", color: "red" },
-  { name: "bot-ghost", color: "fuchsia" },
-  { name: "bot-pulse", color: "purple" },
+  { name: "bot-orb", color: "rose" },
 ];
 
 export function botDefaultIcon(botId: string): BotAvatarPreset {
-  return (
-    BOT_AVATAR_PRESETS[botAvatarIndex(botId, BOT_AVATAR_PRESETS.length)] ?? BOT_AVATAR_PRESETS[0]!
-  );
+  const color =
+    BOT_DEFAULT_COLORS[botAvatarIndex(botId, BOT_DEFAULT_COLORS.length)] ?? BOT_DEFAULT_COLORS[0]!;
+  return { name: "bot-orb", color };
 }
 
 /** Maximum decoded size of a user-uploaded custom bot icon image (512 KiB). */

@@ -1,0 +1,16 @@
+<!-- Caret-inspired plush mushroom silhouette with glowing-eye cutout for Android status bar small icon. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="32"
+    android:viewportHeight="32">
+    <!-- Plush stem -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M11.3,19.6C10.7,23.3 10.4,26.2 11.4,27.9C12.2,29.1 13.9,29.6 16,29.6C18.1,29.6 19.8,29.1 20.6,27.9C21.6,26.2 21.3,23.3 20.7,19.6Z" />
+    <!-- Plush dome cap with circular eye cutout -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M2.8,17.8C2.8,8.8 8.4,3.4 16,3.4C23.6,3.4 29.2,8.8 29.2,17.8C29.2,20.5 26.7,21.5 16,21.5C5.3,21.5 2.8,20.5 2.8,17.8ZM16,10.2A3.6,3.6 0,1 0,16 17.4A3.6,3.6 0,1 0,16 10.2Z" />
+</vector>

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 
 import {
+  botNotificationImageTag,
   NOTIFY_ACTIVITY_MAX_ROWS,
   NOTIFY_HEADER_BYTES,
   NOTIFY_MAX_AGE_MS,
@@ -156,6 +157,117 @@ describe("notification envelopes", () => {
       payload: sent,
       keyId,
     });
+  });
+
+  it("round-trips bot metadata and rejects invalid bot fields", () => {
+    const sent = payload({
+      kind: "completed",
+      title: "Morning digest",
+      text: "Here are the top 3 items for today.",
+      bot: {
+        id: "bot_neko",
+        name: "Neko Assistant",
+        icon: "bot-neko",
+        color: "violet",
+        eyeColor: "#00e5ff",
+        bodyColor: "#112233",
+        imageTag: botNotificationImageTag(".t3/bot-icon-123.png"),
+      },
+    });
+    const envelope = sealNotification({ recipientPublicKey: device.publicKey, payload: sent });
+    expect(openNotification({ envelope, secretKeyFor: keys, now: NOW })).toEqual({
+      ok: true,
+      payload: sent,
+      keyId,
+    });
+
+    const emojiBot = payload({
+      kind: "completed",
+      bot: { id: "bot_emoji", name: "Rocket", emoji: "🚀" },
+    });
+    const emojiEnvelope = sealNotification({
+      recipientPublicKey: device.publicKey,
+      payload: emojiBot,
+    });
+    expect(openNotification({ envelope: emojiEnvelope, secretKeyFor: keys, now: NOW })).toEqual({
+      ok: true,
+      payload: emojiBot,
+      keyId,
+    });
+
+    for (const bad of [
+      payload({ bot: { id: "bad id!", name: "Bot" } }),
+      payload({ bot: { id: "ok", name: "Bot", color: "neon" } }),
+      payload({ bot: { id: "ok", name: "Bot", eyeColor: "not-hex" } }),
+      payload({ bot: { id: "ok", name: "Bot", imageTag: "bad tag!" } }),
+      payload({
+        kind: "activity",
+        activity: { active: 1, attention: 0, rows: [] },
+        bot: { id: "ok", name: "Bot" },
+      }),
+    ]) {
+      expect(() =>
+        sealNotification({ recipientPublicKey: device.publicKey, payload: bad }),
+      ).toThrow(NotifyPayloadError);
+    }
+
+    // Extreme multi-byte fields with reply IDs shed cosmetic bot/text metadata rather than failing.
+    const dense = payload({
+      kind: "input",
+      env: "e".repeat(120),
+      thread: "t".repeat(120),
+      requestId: "r".repeat(120),
+      questionId: "あ".repeat(128),
+      title: "題".repeat(80),
+      text: "本".repeat(200),
+      bot: {
+        id: "b".repeat(40),
+        name: "猫".repeat(80),
+        icon: "bot-orb",
+        color: "violet",
+        eyeColor: "#00e5ff",
+        bodyColor: "#112233",
+        imageTag: botNotificationImageTag(".t3/bot-icon-999.png"),
+      },
+    });
+    const denseEnvelope = sealNotification({
+      recipientPublicKey: device.publicKey,
+      payload: dense,
+    });
+    const denseOpened = openNotification({
+      envelope: denseEnvelope,
+      secretKeyFor: keys,
+      now: NOW,
+    });
+    expect(denseOpened.ok).toBe(true);
+    if (denseOpened.ok) {
+      expect(denseOpened.payload.requestId).toBe(dense.requestId);
+      expect(denseOpened.payload.questionId).toBe(dense.questionId);
+    }
+
+    // Even control-char-heavy questionId (6 bytes/char in JSON) degrades gracefully instead of failing.
+    const escapedOverflow = payload({
+      kind: "input",
+      env: "e".repeat(120),
+      thread: "t".repeat(120),
+      requestId: "r".repeat(120),
+      questionId: "\u0001".repeat(128),
+      bot: { id: "b".repeat(40), name: "Bot" },
+    });
+    const escapedEnvelope = sealNotification({
+      recipientPublicKey: device.publicKey,
+      payload: escapedOverflow,
+    });
+    const escapedOpened = openNotification({
+      envelope: escapedEnvelope,
+      secretKeyFor: keys,
+      now: NOW,
+    });
+    expect(escapedOpened.ok).toBe(true);
+    if (escapedOpened.ok) {
+      expect(escapedOpened.payload.requestId).toBeUndefined();
+      expect(escapedOpened.payload.questionId).toBeUndefined();
+    }
   });
 
   it("作業状況を往復させ、行が多すぎるときは後ろから落として最大の段に収める", () => {

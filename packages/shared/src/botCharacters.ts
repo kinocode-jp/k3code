@@ -1,478 +1,313 @@
-import type { ProjectIconColor } from "@t3tools/contracts";
-
-export type BotCharacterTone = "body" | "shade" | "screen" | "eye" | "accent";
-
-export type BotCharacterPrimitive =
-  | {
-      readonly kind: "rect";
-      readonly x: number;
-      readonly y: number;
-      readonly width: number;
-      readonly height: number;
-      readonly rx?: number;
-      readonly tone: BotCharacterTone;
-    }
-  | {
-      readonly kind: "circle";
-      readonly cx: number;
-      readonly cy: number;
-      readonly r: number;
-      readonly tone: BotCharacterTone;
-    }
-  | {
-      readonly kind: "path";
-      readonly d: string;
-      readonly tone: BotCharacterTone;
-      readonly strokeOnly?: boolean;
-      readonly strokeWidth?: number;
-    };
+import type { ProjectBotBodyColor, ProjectHexColor, ProjectIconColor } from "@t3tools/contracts";
 
 export interface BotCharacterSpec {
   readonly id: string;
   readonly label: string;
   readonly defaultColor: ProjectIconColor;
-  readonly shapes: ReadonlyArray<BotCharacterPrimitive>;
 }
 
 export interface BotCharacterPalette {
+  /** Primary flat eye color. */
   readonly body: string;
+  /** Deeper accent color. */
   readonly shade: string;
+  /** Outline stroke color. */
   readonly screen: string;
+  /** Highlight color. */
   readonly eye: string;
+  /** Soft light tint color. */
   readonly accent: string;
+}
+
+/** Flat Caret-inspired mushroom silhouette paths on a 32x32 viewBox. */
+export const BOT_MUSHROOM_PATHS = {
+  stem: "M11.3 19.6C10.7 23.3 10.4 26.2 11.4 27.9C12.2 29.1 13.9 29.6 16 29.6C18.1 29.6 19.8 29.1 20.6 27.9C21.6 26.2 21.3 23.3 20.7 19.6Z",
+  cap: "M2.8 17.8C2.8 8.8 8.4 3.4 16 3.4C23.6 3.4 29.2 8.8 29.2 17.8C29.2 20.5 26.7 21.5 16 21.5C5.3 21.5 2.8 20.5 2.8 17.8Z",
+} as const;
+
+/** Crisp monochrome 24x24 outline paths for UI chrome (sidebar, tabs, settings). */
+export const BOT_MUSHROOM_OUTLINE_PATHS = {
+  cap: "M1.6 14.0C1.6 6.4 6.1 2.0 12 2.0C17.9 2.0 22.4 6.4 22.4 14.0C22.4 16.2 20.3 17.0 12 17.0C3.7 17.0 1.6 16.2 1.6 14.0Z",
+  stem: "M8.1 16.9C7.6 19.5 7.4 21.0 8.2 21.9C8.9 22.6 10.2 22.9 12 22.9C13.8 22.9 15.1 22.6 15.8 21.9C16.6 21.0 16.4 19.5 15.9 16.9",
+  eyeCx: 12,
+  eyeCy: 10.4,
+  eyeR: 2.5,
+} as const;
+
+export const BOT_MUSHROOM_STROKE = "#18181b";
+export const BOT_EYE_WHITE = "#ffffff";
+export const BOT_EYE_BLACK = "#18181b";
+
+/** Default flat charcoal colors for the mushroom silhouette. */
+export const BOT_MUSHROOM_SHADE = {
+  cap: "#2c2f38",
+  stem: "#1d2027",
+} as const;
+
+export interface BotBodyShade {
+  readonly cap: string;
+  readonly stem: string;
+}
+
+/** Optional colored mushroom bodies (gray renders as an off-white snow mushroom). */
+export const BOT_BODY_PALETTES: Record<ProjectIconColor, BotBodyShade> = {
+  gray: { cap: "#e5e7eb", stem: "#cbd0d8" },
+  red: { cap: "#e04848", stem: "#b83232" },
+  orange: { cap: "#ea7a38", stem: "#c45b20" },
+  amber: { cap: "#e5a332", stem: "#bd7f1c" },
+  yellow: { cap: "#e8c443", stem: "#c29d22" },
+  lime: { cap: "#84cc36", stem: "#61a11d" },
+  green: { cap: "#37bd6b", stem: "#22964f" },
+  emerald: { cap: "#24b589", stem: "#148d69" },
+  teal: { cap: "#22b3a8", stem: "#138c83" },
+  cyan: { cap: "#2ab2d1", stem: "#188ca8" },
+  sky: { cap: "#3ba0e6", stem: "#227bc0" },
+  blue: { cap: "#4d85eb", stem: "#3063c7" },
+  indigo: { cap: "#6973eb", stem: "#4b54c7" },
+  violet: { cap: "#8d63eb", stem: "#6c42c7" },
+  purple: { cap: "#aa66eb", stem: "#8743c7" },
+  fuchsia: { cap: "#d45be6", stem: "#ad39bf" },
+  pink: { cap: "#e85ea0", stem: "#c23b7c" },
+  rose: { cap: "#e85e54", stem: "#c23c33" },
+};
+
+export const BOT_HEX_COLOR_PATTERN = /^#[0-9a-fA-F]{6}$/;
+
+export function isBotHexColor(value: string | null | undefined): value is ProjectHexColor {
+  return typeof value === "string" && BOT_HEX_COLOR_PATTERN.test(value);
+}
+
+export function normalizeBotHexColor(value: string): ProjectHexColor | null {
+  const trimmed = value.trim();
+  const withHash = trimmed.startsWith("#") ? trimmed : `#${trimmed}`;
+  return BOT_HEX_COLOR_PATTERN.test(withHash) ? (withHash.toLowerCase() as ProjectHexColor) : null;
+}
+
+function hexToRgb(hex: string): readonly [number, number, number] {
+  const n = Number.parseInt(hex.slice(1), 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+function darkenHex(hex: string, ratio: number): string {
+  const [r, g, b] = hexToRgb(hex);
+  const scale = 1 - ratio;
+  const toHex = (c: number) =>
+    Math.max(0, Math.min(255, Math.round(c * scale)))
+      .toString(16)
+      .padStart(2, "0");
+  return `#${toHex(r)}${toHex(g)}${toHex(b)}`;
+}
+
+function hexLuminance(hex: string): number {
+  const [r, g, b] = hexToRgb(hex);
+  return 0.299 * r + 0.587 * g + 0.114 * b;
+}
+
+function colorDistance(a: string, b: string): number {
+  const [ar, ag, ab] = hexToRgb(a);
+  const [br, bg, bb] = hexToRgb(b);
+  return Math.hypot(ar - br, ag - bg, ab - bb);
+}
+
+const SAME_COLOR_EYE_FALLBACK = "#ffffff";
+
+export function resolveBotMushroomColors(
+  eyeColor: ProjectIconColor,
+  bodyColor?: ProjectBotBodyColor | null,
+  customEyeColor?: ProjectHexColor | null,
+): {
+  readonly cap: string;
+  readonly stem: string;
+  readonly eye: string;
+  readonly eyeStroke: string | null;
+} {
+  let body: BotBodyShade;
+  if (!bodyColor) {
+    body = BOT_MUSHROOM_SHADE;
+  } else if (bodyColor in BOT_BODY_PALETTES) {
+    body = BOT_BODY_PALETTES[bodyColor as ProjectIconColor];
+  } else if (isBotHexColor(bodyColor)) {
+    body = { cap: bodyColor, stem: darkenHex(bodyColor, 0.16) };
+  } else {
+    body = BOT_MUSHROOM_SHADE;
+  }
+
+  let eye: string;
+  if (isBotHexColor(customEyeColor)) {
+    eye = customEyeColor;
+  } else if (bodyColor === eyeColor) {
+    eye = SAME_COLOR_EYE_FALLBACK;
+  } else {
+    eye = BOT_CHARACTER_PALETTES[eyeColor].body;
+  }
+
+  const eyeStroke =
+    isBotHexColor(eye) && isBotHexColor(body.cap) && colorDistance(eye, body.cap) < 55
+      ? hexLuminance(body.cap) < 128
+        ? BOT_EYE_WHITE
+        : BOT_MUSHROOM_STROKE
+      : null;
+
+  return { cap: body.cap, stem: body.stem, eye, eyeStroke };
 }
 
 export const BOT_CHARACTER_PALETTES: Record<ProjectIconColor, BotCharacterPalette> = {
   gray: {
-    body: "#71717a",
-    shade: "#52525b",
-    screen: "#18181b",
-    eye: "#f4f4f5",
-    accent: "#d4d4d8",
+    body: "#a1a1aa",
+    shade: "#71717a",
+    screen: "#2c2f38",
+    eye: "#fafafa",
+    accent: "#e4e4e7",
   },
   red: {
-    body: "#ef4444",
-    shade: "#b91c1c",
-    screen: "#230c0e",
-    eye: "#fff1f2",
-    accent: "#fca5a5",
+    body: "#ff5c5c",
+    shade: "#dc2626",
+    screen: "#2c2f38",
+    eye: "#fff5f5",
+    accent: "#ff9e9e",
   },
   orange: {
-    body: "#f97316",
-    shade: "#c2410c",
-    screen: "#241106",
+    body: "#ff8642",
+    shade: "#ea580c",
+    screen: "#2c2f38",
     eye: "#fff7ed",
-    accent: "#fdba74",
+    accent: "#ffc299",
   },
   amber: {
-    body: "#f59e0b",
-    shade: "#b45309",
-    screen: "#231505",
+    body: "#ffb636",
+    shade: "#d97706",
+    screen: "#2c2f38",
     eye: "#fffbeb",
-    accent: "#fde68a",
+    accent: "#ffe08a",
   },
   yellow: {
-    body: "#eab308",
-    shade: "#a16207",
-    screen: "#211904",
+    body: "#ffd84d",
+    shade: "#ca8a04",
+    screen: "#2c2f38",
     eye: "#fefce8",
-    accent: "#fef08a",
+    accent: "#fff1a6",
   },
   lime: {
-    body: "#84cc16",
-    shade: "#4d7c0f",
-    screen: "#121f06",
+    body: "#9ae63d",
+    shade: "#65a30d",
+    screen: "#2c2f38",
     eye: "#f7fee7",
-    accent: "#d9f99d",
+    accent: "#d6f99d",
   },
   green: {
-    body: "#22c55e",
-    shade: "#15803d",
-    screen: "#071f10",
+    body: "#42dc7c",
+    shade: "#16a34a",
+    screen: "#2c2f38",
     eye: "#f0fdf4",
-    accent: "#86efac",
+    accent: "#a3f5c0",
   },
   emerald: {
-    body: "#10b981",
-    shade: "#047857",
-    screen: "#061f18",
+    body: "#2dd4a0",
+    shade: "#059669",
+    screen: "#2c2f38",
     eye: "#ecfdf5",
-    accent: "#6ee7b7",
+    accent: "#99f2d4",
   },
   teal: {
-    body: "#14b8a6",
-    shade: "#0f766e",
-    screen: "#061e1d",
+    body: "#2cd4c8",
+    shade: "#0d9488",
+    screen: "#2c2f38",
     eye: "#f0fdfa",
-    accent: "#5eead4",
+    accent: "#99f2ec",
   },
   cyan: {
-    body: "#06b6d4",
-    shade: "#0e7490",
-    screen: "#071c22",
+    body: "#38d1f2",
+    shade: "#0891b2",
+    screen: "#2c2f38",
     eye: "#ecfeff",
-    accent: "#67e8f9",
+    accent: "#a5edfc",
   },
   sky: {
-    body: "#0ea5e9",
-    shade: "#0369a1",
-    screen: "#081a27",
+    body: "#47b8ff",
+    shade: "#0284c7",
+    screen: "#2c2f38",
     eye: "#f0f9ff",
-    accent: "#7dd3fc",
+    accent: "#a8dfff",
   },
   blue: {
-    body: "#3b82f6",
-    shade: "#1d4ed8",
-    screen: "#0a162b",
+    body: "#5b9bff",
+    shade: "#2563eb",
+    screen: "#2c2f38",
     eye: "#eff6ff",
-    accent: "#93c5fd",
+    accent: "#b3d0ff",
   },
   indigo: {
-    body: "#6366f1",
-    shade: "#4338ca",
-    screen: "#11122c",
+    body: "#7c86ff",
+    shade: "#4f46e5",
+    screen: "#2c2f38",
     eye: "#eef2ff",
-    accent: "#a5b4fc",
+    accent: "#c4c9ff",
   },
   violet: {
-    body: "#8b5cf6",
-    shade: "#6d28d9",
-    screen: "#180f2e",
+    body: "#a478ff",
+    shade: "#7c3aed",
+    screen: "#2c2f38",
     eye: "#f5f3ff",
-    accent: "#c4b5fd",
+    accent: "#d7c2ff",
   },
   purple: {
-    body: "#a855f7",
-    shade: "#7e22ce",
-    screen: "#1c0e2b",
+    body: "#c27aff",
+    shade: "#9333ea",
+    screen: "#2c2f38",
     eye: "#faf5ff",
-    accent: "#d8b4fe",
+    accent: "#e5c2ff",
   },
   fuchsia: {
-    body: "#d946ef",
-    shade: "#a21caf",
-    screen: "#250b29",
+    body: "#ed6bff",
+    shade: "#c026d3",
+    screen: "#2c2f38",
     eye: "#fdf4ff",
-    accent: "#f0abfc",
+    accent: "#f8b8ff",
   },
   pink: {
-    body: "#ec4899",
-    shade: "#be185d",
-    screen: "#270b1a",
+    body: "#ff6eb4",
+    shade: "#db2777",
+    screen: "#2c2f38",
     eye: "#fdf2f8",
-    accent: "#f9a8d4",
+    accent: "#ffb8da",
   },
   rose: {
-    body: "#f43f5e",
-    shade: "#be123c",
-    screen: "#280b12",
+    body: "#ff6e61",
+    shade: "#e11d48",
+    screen: "#2c2f38",
     eye: "#fff1f2",
-    accent: "#fda4af",
+    accent: "#ffb4aa",
   },
 };
 
-/**
- * 16 original expressive bot mascot characters on a 32x32 viewBox.
- * Filled high-contrast silhouettes with dark visors and bright glowing eyes so every character
- * reads immediately at 14px in a bookmark bar or sidebar as well as at 64px in settings.
- */
-export const BOT_CHARACTERS: ReadonlyArray<BotCharacterSpec> = [
-  {
-    id: "bot-orb",
-    label: "Orbit Core",
-    defaultColor: "sky",
-    shapes: [
-      {
-        kind: "path",
-        d: "M4.5 21.5C2.5 18 7.5 11.5 16 8.5C24.5 5.5 29.5 7 27.5 10.5",
-        tone: "accent",
-        strokeOnly: true,
-        strokeWidth: 2.2,
-      },
-      { kind: "circle", cx: 16, cy: 16, r: 9.5, tone: "body" },
-      { kind: "rect", x: 9.5, y: 12.2, width: 13, height: 7.2, rx: 3.6, tone: "screen" },
-      { kind: "circle", cx: 13.2, cy: 15.8, r: 1.7, tone: "eye" },
-      { kind: "circle", cx: 18.8, cy: 15.8, r: 1.7, tone: "eye" },
-      {
-        kind: "path",
-        d: "M5.5 22C9 23.5 16 21.5 21.5 18.5C25.5 16.3 28.5 13 27.8 10.5",
-        tone: "accent",
-        strokeOnly: true,
-        strokeWidth: 2.4,
-      },
-    ],
-  },
-  {
-    id: "bot-core",
-    label: "Buddy",
-    defaultColor: "blue",
-    shapes: [
-      { kind: "rect", x: 14.8, y: 4.5, width: 2.4, height: 4.5, rx: 1.2, tone: "shade" },
-      { kind: "circle", cx: 16, cy: 4.2, r: 2.3, tone: "accent" },
-      { kind: "rect", x: 3.2, y: 14.2, width: 2.8, height: 6.2, rx: 1.4, tone: "shade" },
-      { kind: "rect", x: 26, y: 14.2, width: 2.8, height: 6.2, rx: 1.4, tone: "shade" },
-      { kind: "rect", x: 5.5, y: 8.5, width: 21, height: 18.5, rx: 6.5, tone: "body" },
-      { kind: "rect", x: 8.5, y: 12, width: 15, height: 9.5, rx: 4, tone: "screen" },
-      { kind: "circle", cx: 12.8, cy: 16.4, r: 1.9, tone: "eye" },
-      { kind: "circle", cx: 19.2, cy: 16.4, r: 1.9, tone: "eye" },
-      {
-        kind: "path",
-        d: "M14 23.4C15.1 24.5 16.9 24.5 18 23.4",
-        tone: "eye",
-        strokeOnly: true,
-        strokeWidth: 1.6,
-      },
-    ],
-  },
-  {
-    id: "bot-neko",
-    label: "Neko Bot",
-    defaultColor: "violet",
-    shapes: [
-      { kind: "path", d: "M6.5 14L5.5 5.2L13 9.5Z", tone: "body" },
-      { kind: "path", d: "M25.5 14L26.5 5.2L19 9.5Z", tone: "body" },
-      { kind: "path", d: "M7.8 11.4L7.4 7.6L10.8 9.7Z", tone: "accent" },
-      { kind: "path", d: "M24.2 11.4L24.6 7.6L21.2 9.7Z", tone: "accent" },
-      { kind: "rect", x: 5.5, y: 9.2, width: 21, height: 18, rx: 7.5, tone: "body" },
-      { kind: "rect", x: 8.5, y: 13, width: 15, height: 9.5, rx: 4.5, tone: "screen" },
-      {
-        kind: "path",
-        d: "M11.2 17.6C11.8 15.8 13.4 15.8 14 17.6",
-        tone: "eye",
-        strokeOnly: true,
-        strokeWidth: 2,
-      },
-      {
-        kind: "path",
-        d: "M18 17.6C18.6 15.8 20.2 15.8 20.8 17.6",
-        tone: "eye",
-        strokeOnly: true,
-        strokeWidth: 2,
-      },
-      { kind: "circle", cx: 16, cy: 19.8, r: 1.1, tone: "accent" },
-    ],
-  },
-  {
-    id: "bot-visor",
-    label: "Cyber Visor",
-    defaultColor: "cyan",
-    shapes: [
-      { kind: "path", d: "M4.5 13L7 7.5H25L27.5 13L25.5 25.5H6.5Z", tone: "body" },
-      { kind: "rect", x: 11.5, y: 4.8, width: 9, height: 2.8, rx: 1.4, tone: "accent" },
-      { kind: "rect", x: 5.5, y: 12.2, width: 21, height: 7.2, rx: 3.4, tone: "screen" },
-      { kind: "rect", x: 9.2, y: 14.7, width: 5.2, height: 2.2, rx: 1.1, tone: "eye" },
-      { kind: "rect", x: 17.6, y: 14.7, width: 5.2, height: 2.2, rx: 1.1, tone: "eye" },
-      { kind: "rect", x: 11.5, y: 21.8, width: 9, height: 1.8, rx: 0.9, tone: "shade" },
-    ],
-  },
-  {
-    id: "bot-cyclops",
-    label: "Mono Eye",
-    defaultColor: "emerald",
-    shapes: [
-      { kind: "rect", x: 14.8, y: 3.5, width: 2.4, height: 4.5, rx: 1.2, tone: "shade" },
-      {
-        kind: "path",
-        d: "M11.5 4.2C13 2.6 19 2.6 20.5 4.2",
-        tone: "accent",
-        strokeOnly: true,
-        strokeWidth: 2,
-      },
-      {
-        kind: "path",
-        d: "M6 17C6 10.5 10.5 7 16 7C21.5 7 26 10.5 26 17V24C26 25.7 24.7 27 23 27H9C7.3 27 6 25.7 6 24V17Z",
-        tone: "body",
-      },
-      { kind: "circle", cx: 16, cy: 16.5, r: 6.2, tone: "screen" },
-      { kind: "circle", cx: 16, cy: 16.5, r: 3.2, tone: "accent" },
-      { kind: "circle", cx: 14.8, cy: 15.2, r: 1.3, tone: "eye" },
-    ],
-  },
-  {
-    id: "bot-bunny",
-    label: "Bunny Bot",
-    defaultColor: "pink",
-    shapes: [
-      { kind: "rect", x: 9.2, y: 2.8, width: 4.2, height: 10, rx: 2.1, tone: "body" },
-      { kind: "rect", x: 18.6, y: 2.8, width: 4.2, height: 10, rx: 2.1, tone: "body" },
-      { kind: "rect", x: 10.4, y: 4.4, width: 1.8, height: 6.2, rx: 0.9, tone: "accent" },
-      { kind: "rect", x: 19.8, y: 4.4, width: 1.8, height: 6.2, rx: 0.9, tone: "accent" },
-      { kind: "rect", x: 5.5, y: 10.5, width: 21, height: 17, rx: 8, tone: "body" },
-      { kind: "rect", x: 8.8, y: 14.2, width: 14.4, height: 8.6, rx: 4.3, tone: "screen" },
-      { kind: "circle", cx: 13, cy: 18.5, r: 1.9, tone: "eye" },
-      { kind: "circle", cx: 19, cy: 18.5, r: 1.9, tone: "eye" },
-    ],
-  },
-  {
-    id: "bot-astro",
-    label: "Astro Pod",
-    defaultColor: "indigo",
-    shapes: [
-      { kind: "circle", cx: 16, cy: 16.5, r: 11.2, tone: "body" },
-      { kind: "rect", x: 3, y: 14, width: 2.6, height: 5.4, rx: 1.3, tone: "shade" },
-      { kind: "rect", x: 26.4, y: 14, width: 2.6, height: 5.4, rx: 1.3, tone: "shade" },
-      { kind: "circle", cx: 16, cy: 16.5, r: 7.8, tone: "screen" },
-      { kind: "rect", x: 11.4, y: 14.2, width: 2.8, height: 4.8, rx: 1.4, tone: "eye" },
-      { kind: "rect", x: 17.8, y: 14.2, width: 2.8, height: 4.8, rx: 1.4, tone: "eye" },
-      {
-        kind: "path",
-        d: "M11 11.2C12.3 10.2 14 9.7 15.8 9.7",
-        tone: "accent",
-        strokeOnly: true,
-        strokeWidth: 1.6,
-      },
-    ],
-  },
-  {
-    id: "bot-owl",
-    label: "Owl Optic",
-    defaultColor: "amber",
-    shapes: [
-      { kind: "path", d: "M6 12L4.8 6L11.5 9.2Z", tone: "shade" },
-      { kind: "path", d: "M26 12L27.2 6L20.5 9.2Z", tone: "shade" },
-      { kind: "rect", x: 5.5, y: 8.2, width: 21, height: 19.2, rx: 8.5, tone: "body" },
-      { kind: "circle", cx: 11.8, cy: 16.2, r: 4.2, tone: "screen" },
-      { kind: "circle", cx: 20.2, cy: 16.2, r: 4.2, tone: "screen" },
-      { kind: "circle", cx: 11.8, cy: 16.2, r: 2, tone: "eye" },
-      { kind: "circle", cx: 20.2, cy: 16.2, r: 2, tone: "eye" },
-      { kind: "path", d: "M14.4 20.2H17.6L16 23Z", tone: "accent" },
-    ],
-  },
-  {
-    id: "bot-cube",
-    label: "Retro CRT",
-    defaultColor: "teal",
-    shapes: [
-      { kind: "path", d: "M12 8.5L9.2 4.2", tone: "shade", strokeOnly: true, strokeWidth: 2 },
-      { kind: "path", d: "M20 8.5L22.8 4.2", tone: "shade", strokeOnly: true, strokeWidth: 2 },
-      { kind: "circle", cx: 9, cy: 4, r: 1.6, tone: "accent" },
-      { kind: "circle", cx: 23, cy: 4, r: 1.6, tone: "accent" },
-      { kind: "rect", x: 5, y: 8.2, width: 22, height: 19, rx: 3.5, tone: "body" },
-      { kind: "rect", x: 8, y: 11.2, width: 16, height: 11, rx: 2, tone: "screen" },
-      { kind: "rect", x: 11, y: 14.5, width: 3, height: 3, rx: 0.6, tone: "eye" },
-      { kind: "rect", x: 18, y: 14.5, width: 3, height: 3, rx: 0.6, tone: "eye" },
-      { kind: "rect", x: 12.5, y: 19.3, width: 7, height: 1.5, rx: 0.7, tone: "accent" },
-      { kind: "circle", cx: 21.8, cy: 24.8, r: 1.1, tone: "accent" },
-    ],
-  },
-  {
-    id: "bot-bear",
-    label: "Kuma Bot",
-    defaultColor: "orange",
-    shapes: [
-      { kind: "circle", cx: 8.5, cy: 9.2, r: 4, tone: "body" },
-      { kind: "circle", cx: 23.5, cy: 9.2, r: 4, tone: "body" },
-      { kind: "circle", cx: 8.5, cy: 9.2, r: 1.8, tone: "accent" },
-      { kind: "circle", cx: 23.5, cy: 9.2, r: 1.8, tone: "accent" },
-      { kind: "rect", x: 5.5, y: 9.5, width: 21, height: 18, rx: 8.5, tone: "body" },
-      { kind: "rect", x: 8.8, y: 13.5, width: 14.4, height: 9.5, rx: 4.5, tone: "screen" },
-      { kind: "circle", cx: 12.8, cy: 17.2, r: 1.8, tone: "eye" },
-      { kind: "circle", cx: 19.2, cy: 17.2, r: 1.8, tone: "eye" },
-      { kind: "rect", x: 14.4, y: 19.4, width: 3.2, height: 2, rx: 1, tone: "accent" },
-    ],
-  },
-  {
-    id: "bot-crown",
-    label: "King Bot",
-    defaultColor: "yellow",
-    shapes: [
-      {
-        kind: "path",
-        d: "M8 10.5L9.5 4.2L13.5 7.8L16 3.5L18.5 7.8L22.5 4.2L24 10.5Z",
-        tone: "accent",
-      },
-      { kind: "rect", x: 5.5, y: 10, width: 21, height: 17.5, rx: 6, tone: "body" },
-      { kind: "rect", x: 8.5, y: 13.8, width: 15, height: 8.8, rx: 3.8, tone: "screen" },
-      { kind: "rect", x: 11.2, y: 16.6, width: 3.4, height: 3.2, rx: 1.6, tone: "eye" },
-      { kind: "rect", x: 17.4, y: 16.6, width: 3.4, height: 3.2, rx: 1.6, tone: "eye" },
-    ],
-  },
-  {
-    id: "bot-ninja",
-    label: "Stealth Bot",
-    defaultColor: "rose",
-    shapes: [
-      { kind: "path", d: "M24.5 11.5L29.5 9.2L28.5 13L25 14Z", tone: "accent" },
-      { kind: "path", d: "M24.5 13.8L29.5 15.2L28 18L24.5 15.5Z", tone: "shade" },
-      { kind: "rect", x: 5.5, y: 7.5, width: 20, height: 19.5, rx: 8, tone: "body" },
-      { kind: "rect", x: 5.5, y: 11.2, width: 20, height: 2.4, rx: 1, tone: "accent" },
-      { kind: "rect", x: 8, y: 14.2, width: 15, height: 6.4, rx: 3.2, tone: "screen" },
-      { kind: "path", d: "M10.4 16.4L14.2 17.4L10.4 18.4Z", tone: "eye" },
-      { kind: "path", d: "M20.6 16.4L16.8 17.4L20.6 18.4Z", tone: "eye" },
-    ],
-  },
-  {
-    id: "bot-alien",
-    label: "UFO Buddy",
-    defaultColor: "lime",
-    shapes: [
-      { kind: "path", d: "M11.2 9.5L8.2 4.5", tone: "body", strokeOnly: true, strokeWidth: 2 },
-      { kind: "path", d: "M20.8 9.5L23.8 4.5", tone: "body", strokeOnly: true, strokeWidth: 2 },
-      { kind: "circle", cx: 8, cy: 4.3, r: 2, tone: "accent" },
-      { kind: "circle", cx: 24, cy: 4.3, r: 2, tone: "accent" },
-      {
-        kind: "path",
-        d: "M4.5 16.5C4.5 11.2 9.6 8.5 16 8.5C22.4 8.5 27.5 11.2 27.5 16.5C27.5 22.2 22.4 26.8 16 26.8C9.6 26.8 4.5 22.2 4.5 16.5Z",
-        tone: "body",
-      },
-      { kind: "rect", x: 8.2, y: 13.4, width: 15.6, height: 8.6, rx: 4.3, tone: "screen" },
-      { kind: "rect", x: 10.6, y: 15.2, width: 3.6, height: 5, rx: 1.8, tone: "eye" },
-      { kind: "rect", x: 17.8, y: 15.2, width: 3.6, height: 5, rx: 1.8, tone: "eye" },
-    ],
-  },
-  {
-    id: "bot-horn",
-    label: "Mecha V",
-    defaultColor: "red",
-    shapes: [
-      { kind: "path", d: "M16 9.5L6.5 4.2L9.5 11.5Z", tone: "accent" },
-      { kind: "path", d: "M16 9.5L25.5 4.2L22.5 11.5Z", tone: "accent" },
-      { kind: "path", d: "M6.5 11.5L16 8.5L25.5 11.5L24 23.5L16 27.5L8 23.5Z", tone: "body" },
-      { kind: "path", d: "M8.8 14.2H23.2L22 20H10Z", tone: "screen" },
-      { kind: "path", d: "M10.5 16.2L14.8 17.2L14.2 18.6L10.8 18Z", tone: "eye" },
-      { kind: "path", d: "M21.5 16.2L17.2 17.2L17.8 18.6L21.2 18Z", tone: "eye" },
-      { kind: "rect", x: 13.5, y: 22.2, width: 5, height: 2.2, rx: 1, tone: "shade" },
-    ],
-  },
-  {
-    id: "bot-ghost",
-    label: "Holo Spirit",
-    defaultColor: "fuchsia",
-    shapes: [
-      {
-        kind: "path",
-        d: "M6.5 15.5C6.5 9.7 10.7 5.5 16 5.5C21.3 5.5 25.5 9.7 25.5 15.5V26.2L22.2 23.8L19.1 26.2L16 23.8L12.9 26.2L9.8 23.8L6.5 26.2Z",
-        tone: "body",
-      },
-      { kind: "rect", x: 9.2, y: 11.5, width: 13.6, height: 8.2, rx: 4.1, tone: "screen" },
-      { kind: "rect", x: 11.8, y: 13.5, width: 2.8, height: 4.2, rx: 1.4, tone: "eye" },
-      { kind: "rect", x: 17.4, y: 13.5, width: 2.8, height: 4.2, rx: 1.4, tone: "eye" },
-    ],
-  },
-  {
-    id: "bot-pulse",
-    label: "Wave Core",
-    defaultColor: "purple",
-    shapes: [
-      { kind: "rect", x: 3.2, y: 12.2, width: 3.2, height: 8.6, rx: 1.6, tone: "accent" },
-      { kind: "rect", x: 25.6, y: 12.2, width: 3.2, height: 8.6, rx: 1.6, tone: "accent" },
-      { kind: "rect", x: 6, y: 7.5, width: 20, height: 18, rx: 7, tone: "body" },
-      { kind: "rect", x: 8.8, y: 11, width: 14.4, height: 11, rx: 4, tone: "screen" },
-      {
-        kind: "path",
-        d: "M10.8 16.5H13L14.5 13.5L16.2 19.5L18 14.5L19.2 16.5H21.2",
-        tone: "eye",
-        strokeOnly: true,
-        strokeWidth: 1.9,
-      },
-    ],
-  },
-];
+const KINO_CHARACTER: BotCharacterSpec = {
+  id: "bot-orb",
+  label: "Kino",
+  defaultColor: "rose",
+};
 
-const BOT_CHARACTER_BY_ID = new Map(
-  BOT_CHARACTERS.map((character) => [character.id, character] as const),
-);
+/** Flat mushroom silhouette with a colored circular eye, differentiated by color palette. */
+export const BOT_CHARACTERS: ReadonlyArray<BotCharacterSpec> = [KINO_CHARACTER];
+
+const LEGACY_BOT_CHARACTER_IDS = new Set([
+  "bot-orb",
+  "bot-core",
+  "bot-neko",
+  "bot-visor",
+  "bot-cyclops",
+  "bot-bunny",
+  "bot-astro",
+  "bot-owl",
+  "bot-cube",
+  "bot-bear",
+  "bot-crown",
+  "bot-ninja",
+  "bot-alien",
+  "bot-horn",
+  "bot-ghost",
+  "bot-pulse",
+]);
 
 export function getBotCharacter(id: string): BotCharacterSpec | null {
-  return BOT_CHARACTER_BY_ID.get(id) ?? null;
+  return LEGACY_BOT_CHARACTER_IDS.has(id) ? KINO_CHARACTER : null;
 }

@@ -20,6 +20,8 @@ import * as Semaphore from "effect/Semaphore";
 
 import { ServerSecretStore } from "../auth/ServerSecretStore.ts";
 import { ServerConfig } from "../config.ts";
+import { GeminiSignedOut, runGeminiBrowser } from "./geminiBrowser.ts";
+import { readClient } from "./GoogleWorkspace.ts";
 import { ExternalLauncher } from "../process/externalLauncher.ts";
 import {
   buildImageGenerationPrompt,
@@ -81,10 +83,12 @@ const encodeStoredToken = Schema.encodeEffect(StoredTokenJson);
 class GeminiFailure extends Schema.TaggedError<GeminiFailure>()("GeminiFailure", {
   reason: Schema.Literals(["auth", "permission", "unavailable", "missing", "invalid", "failed"]),
 }) {}
+const isSignedOut = Schema.is(GeminiSignedOut);
 const isGeminiFailure = Schema.is(GeminiFailure);
 const failReason = (reason: GeminiFailure["reason"]) => new GeminiFailure({ reason });
 
 const lock = Semaphore.makeUnsafe(1);
+const browserLock = Semaphore.makeUnsafe(1);
 
 declare const __K3CODE_GEMINI_OAUTH_CLIENT__: string | undefined;
 const bundledGeminiClient =
@@ -150,7 +154,11 @@ const readGeminiOAuthClient = Effect.gen(function* () {
     });
   }
   const bundled = parseGeminiOAuthClientJson(bundledGeminiClient);
-  return bundled ? Option.some(bundled) : Option.none();
+  if (bundled) return Option.some(bundled);
+  return Option.map(yield* readClient, (client) => ({
+    clientId: client.client_id,
+    clientSecret: client.client_secret,
+  }));
 });
 
 /**
@@ -1246,13 +1254,20 @@ const runOperationWithToken = Effect.fn("GoogleGemini.runOperationWithToken")(fu
 });
 
 export type GeminiInput =
-  | { readonly action: "gemini" | "geminiStatus" | "forgetGemini" }
+  | {
+      readonly action:
+        | "gemini"
+        | "geminiStatus"
+        | "forgetGemini"
+        | "connectGeminiChat"
+        | "forgetGeminiChat";
+    }
   | { readonly action: "connectGemini"; readonly email?: string | undefined }
   | { readonly action: "updateGeminiAccess"; readonly agent: boolean; readonly youtube: boolean }
   | { readonly action: "saveGeminiClient"; readonly clientJson: string }
   | { readonly action: "geminiTool"; readonly operation: GoogleGeminiOperation };
 
-export const gemini = Effect.fn("GoogleGemini.run")(
+const runGemini = Effect.fn("GoogleGemini.run")(
   function* (
     input: GeminiInput,
     options?: {
@@ -1260,13 +1275,69 @@ export const gemini = Effect.fn("GoogleGemini.run")(
       readonly agent?: boolean | undefined;
     },
   ) {
+    const config = yield* ServerConfig;
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const profile = path.join(config.stateDir, "gemini-chat-browser");
+    const marker = path.join(profile, "k3-chat-enabled");
+    const browser = (prompt: string | null) =>
+      Effect.acquireUseRelease(
+        Effect.sync(() => {
+          const controller = new AbortController();
+          const done = runGeminiBrowser(profile, prompt, controller.signal).catch(
+            (error: unknown) =>
+              failReason(isSignedOut(error) || prompt === null ? "auth" : "unavailable"),
+          );
+          return { controller, done };
+        }),
+        ({ done }) =>
+          Effect.gen(function* () {
+            const result = yield* Effect.promise(() => done);
+            if (typeof result === "string") return result;
+            if (prompt !== null && result.reason === "auth")
+              yield* fs.remove(profile, { recursive: true, force: true });
+            return yield* result;
+          }),
+        ({ controller, done }) =>
+          Effect.promise(async () => {
+            controller.abort();
+            await done;
+          }),
+      );
+    if (input.action === "connectGeminiChat" || input.action === "forgetGeminiChat") {
+      if (options?.agent) return { kind: "error", reason: "permission" } as const;
+      if (input.action === "forgetGeminiChat") {
+        yield* fs.remove(profile, { recursive: true, force: true });
+      } else {
+        const connected = yield* fs.exists(marker);
+        yield* browser(null).pipe(
+          Effect.andThen(fs.writeFileString(marker, "1")),
+          Effect.onError(() =>
+            connected
+              ? Effect.void
+              : fs.remove(profile, { recursive: true, force: true }).pipe(Effect.ignore),
+          ),
+        );
+      }
+      return { kind: "done" } as const;
+    }
+    if (input.action === "geminiTool" && input.operation.op === "ask" && input.operation.chat) {
+      if (!options?.agent || !(yield* fs.exists(marker)))
+        return { kind: "error", reason: "permission" } as const;
+      const prompt = input.operation.prompt;
+      const text = yield* browser(prompt);
+      return { kind: "gemini", text, model: "Gemini Web" } as const;
+    }
+
     const store = yield* ServerSecretStore;
     const clientOption = yield* readGeminiOAuthClient;
-    const existing = yield* readStoredToken;
-
+    const existing = yield* input.action === "geminiStatus" && (yield* fs.exists(marker))
+      ? readStoredToken.pipe(Effect.orElseSucceed(() => Option.none<StoredToken>()))
+      : readStoredToken;
     if (input.action === "geminiStatus") {
       return {
         kind: "geminiStatus",
+        ...((yield* fs.exists(marker)) ? { chat: true } : {}),
         configured: Option.isSome(clientOption),
         signedIn: Option.isSome(existing),
         agent: Option.isSome(existing) && existing.value.agent === true,
@@ -1295,6 +1366,7 @@ export const gemini = Effect.fn("GoogleGemini.run")(
       });
       return {
         kind: "geminiStatus",
+        ...((yield* fs.exists(marker)) ? { chat: true } : {}),
         configured: Option.isSome(clientOption),
         signedIn: true,
         agent: nextAgent,
@@ -1308,6 +1380,7 @@ export const gemini = Effect.fn("GoogleGemini.run")(
       if (saved !== "saved") return { kind: "error", reason: saved } as const;
       return {
         kind: "geminiStatus",
+        ...((yield* fs.exists(marker)) ? { chat: true } : {}),
         configured: true,
         signedIn: Option.isSome(existing),
         agent: Option.isSome(existing) && existing.value.agent === true,
@@ -1353,8 +1426,8 @@ export const gemini = Effect.fn("GoogleGemini.run")(
         refreshToken: loginTokens.refreshToken,
         accessToken: scoped.accessToken,
         expiresAtMs: scoped.expiresAtMs,
-        agent: Option.isSome(existing) ? (existing.value.agent ?? false) : false,
-        youtube: Option.isSome(existing) ? (existing.value.youtube ?? false) : false,
+        agent: false,
+        youtube: false,
       };
       yield* saveStoredToken(stored);
       return yield* runOperationWithToken({ op: "quota" }, client, stored, options);
@@ -1385,8 +1458,17 @@ export const gemini = Effect.fn("GoogleGemini.run")(
       reason: isGeminiFailure(cause) ? cause.reason : "failed",
     } as const),
   ),
-  lock.withPermits(1),
 );
+export const gemini = (...args: Parameters<typeof runGemini>) => {
+  const [input] = args;
+  const effect = runGemini(...args);
+  if (input.action === "geminiStatus") return effect;
+  const chat =
+    input.action === "connectGeminiChat" ||
+    input.action === "forgetGeminiChat" ||
+    (input.action === "geminiTool" && input.operation.op === "ask" && input.operation.chat);
+  return (chat ? browserLock : lock).withPermits(1)(effect);
+};
 
 export const geminiTool = Effect.fn("GoogleGemini.tool")(function* (
   operation: GoogleGeminiOperation,

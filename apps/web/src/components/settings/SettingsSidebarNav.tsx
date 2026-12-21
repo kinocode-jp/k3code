@@ -21,7 +21,6 @@ import {
   CheckIcon,
   ArchiveIcon,
   FlaskConicalIcon,
-  BotIcon,
   BellIcon,
   ShieldIcon,
   DatabaseIcon,
@@ -64,6 +63,7 @@ import { mcpFailuresByEnvironmentAtom } from "../../state/presentation";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { cn } from "../../lib/utils";
 import { Button } from "../ui/button";
+import { BotGlyphIcon } from "../bots/BotGlyphIcon";
 
 import { Kbd } from "../ui/kbd";
 import { PickerRowContent } from "../ui/picker-row-content";
@@ -129,7 +129,7 @@ const SETTINGS_SECTION_ICONS: Readonly<
   "/settings/browser": GlobeIcon,
   "/settings/devices": MonitorSmartphoneIcon,
   "/settings/scheduled-tasks": CalendarClockIcon,
-  "/settings/bots": BotIcon,
+  "/settings/bots": BotGlyphIcon,
   "/settings/source-control": GitBranchIcon,
   "/settings/worktrees": FolderTreeIcon,
   "/settings/connections": ServerIcon,
@@ -189,10 +189,10 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
   const [ids, setIds] = useLocalStorage("k3code.settings.quickMenu", defaultShortcuts, seenSchema);
   const [editing, setEditing] = useState(false);
   const rail = isNarrow && !compactSearchOpen;
-  const shortcuts: Record<string, { Icon: typeof BotIcon }> = {
+  const shortcuts: Record<string, { Icon: ComponentType<{ className?: string }> }> = {
     providers: { Icon: CpuIcon },
     "k3-connect": { Icon: SmartphoneIcon },
-    bots: { Icon: BotIcon },
+    bots: { Icon: BotGlyphIcon },
     "colab-gpu": { Icon: GaugeIcon },
     "cloud-storage": { Icon: CloudIcon },
     "external-mcp": { Icon: PlugIcon },

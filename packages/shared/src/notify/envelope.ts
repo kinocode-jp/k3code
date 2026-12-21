@@ -29,6 +29,7 @@ const NOTIFY_MIN_ENVELOPE_BYTES =
   NOTIFY_HEADER_BYTES + HPKE_ENC_BYTES + NOTIFY_PAD_BUCKETS[0] + HPKE_TAG_BYTES;
 export const NOTIFY_TITLE_MAX_CHARS = 80;
 export const NOTIFY_TEXT_MAX_CHARS = 200;
+export const NOTIFY_BOT_NAME_MAX_CHARS = 80;
 const NOTIFY_QUESTION_ID_MAX_CHARS = 128;
 /** An alert older than this is dropped: it is stale, or the relay is replaying it. */
 export const NOTIFY_MAX_AGE_MS = 24 * 60 * 60 * 1000;
@@ -38,6 +39,34 @@ const INFO = new TextEncoder().encode("k3relay-v1/notify");
 const KEY_ID_LABEL = new TextEncoder().encode("k3relay-v1/notify-key-id");
 const ID_PATTERN = /^[A-Za-z0-9_-]{22}$/u;
 const REF_PATTERN = /^[A-Za-z0-9._:-]{1,128}$/u;
+const BOT_ID_PATTERN = /^[A-Za-z0-9_-]{1,40}$/u;
+const BOT_ICON_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/u;
+const BOT_HEX_COLOR_PATTERN = /^#[0-9a-fA-F]{6}$/u;
+const BOT_IMAGE_TAG_PATTERN = /^[a-f0-9]{16}$/u;
+
+/** Short deterministic revision tag derived from a bot's uploaded favicon path. */
+export const botNotificationImageTag = (faviconPath: string): string =>
+  hex(sha256(new TextEncoder().encode(faviconPath)).subarray(0, 8));
+const BOT_COLORS = new Set([
+  "gray",
+  "red",
+  "orange",
+  "amber",
+  "yellow",
+  "lime",
+  "green",
+  "emerald",
+  "teal",
+  "cyan",
+  "sky",
+  "blue",
+  "indigo",
+  "violet",
+  "purple",
+  "fuchsia",
+  "pink",
+  "rose",
+]);
 
 /**
  * `device`: a device joined the host by introduction; sent regardless of the device's choices.
@@ -81,10 +110,23 @@ export interface NotifyActivity {
   readonly rows: ReadonlyArray<NotifyActivityRow>;
 }
 
+/** Bot identity and avatar hints so mobile can render rich bot-specific notifications. */
+export interface NotifyBot {
+  readonly id: string;
+  readonly name: string;
+  readonly icon?: string;
+  readonly color?: string;
+  readonly eyeColor?: string;
+  readonly bodyColor?: string;
+  readonly imageTag?: string;
+  readonly emoji?: string;
+  readonly monogram?: string;
+}
+
 /**
  * End-to-end encrypted notification payload sealed to the device's `Nk`.
- * Optional `title`, `text`, `requestId`, and `questionId` let the device render meaningful
- * summaries / agent questions and offer inline direct replies without exposing plaintext to the relay.
+ * Optional `title`, `text`, `requestId`, `questionId`, and `bot` let the device render meaningful
+ * summaries / agent questions, bot avatars, and inline direct replies without exposing plaintext to the relay.
  */
 export interface NotifyPayload {
   readonly v: 1;
@@ -100,6 +142,7 @@ export interface NotifyPayload {
   readonly questionId?: string;
   /** `kind` が `activity` のときだけある。 */
   readonly activity?: NotifyActivity;
+  readonly bot?: NotifyBot;
 }
 
 export type NotifyOpenFailure =
@@ -178,6 +221,90 @@ const validateActivity = (value: unknown): NotifyActivity | null => {
   return { active: record.active, attention: record.attention, rows };
 };
 
+const validateBot = (value: unknown): NotifyBot | null => {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
+  const record = value as Record<string, unknown>;
+  const allowed = new Set([
+    "id",
+    "name",
+    "icon",
+    "color",
+    "eyeColor",
+    "bodyColor",
+    "imageTag",
+    "emoji",
+    "monogram",
+  ]);
+  for (const key of Object.keys(record)) if (!allowed.has(key)) return null;
+  if (typeof record.id !== "string" || !BOT_ID_PATTERN.test(record.id)) return null;
+  if (
+    typeof record.name !== "string" ||
+    record.name.length === 0 ||
+    [...record.name].length > NOTIFY_BOT_NAME_MAX_CHARS
+  ) {
+    return null;
+  }
+  if (
+    record.icon !== undefined &&
+    (typeof record.icon !== "string" ||
+      record.icon.length === 0 ||
+      record.icon.length > 64 ||
+      !BOT_ICON_PATTERN.test(record.icon))
+  ) {
+    return null;
+  }
+  if (
+    record.color !== undefined &&
+    (typeof record.color !== "string" || !BOT_COLORS.has(record.color))
+  ) {
+    return null;
+  }
+  if (
+    record.eyeColor !== undefined &&
+    (typeof record.eyeColor !== "string" || !BOT_HEX_COLOR_PATTERN.test(record.eyeColor))
+  ) {
+    return null;
+  }
+  if (
+    record.bodyColor !== undefined &&
+    (typeof record.bodyColor !== "string" ||
+      (!BOT_COLORS.has(record.bodyColor) && !BOT_HEX_COLOR_PATTERN.test(record.bodyColor)))
+  ) {
+    return null;
+  }
+  if (
+    record.imageTag !== undefined &&
+    (typeof record.imageTag !== "string" || !BOT_IMAGE_TAG_PATTERN.test(record.imageTag))
+  ) {
+    return null;
+  }
+  if (
+    record.emoji !== undefined &&
+    (typeof record.emoji !== "string" || record.emoji.length === 0 || [...record.emoji].length > 32)
+  ) {
+    return null;
+  }
+  if (
+    record.monogram !== undefined &&
+    (typeof record.monogram !== "string" ||
+      record.monogram.length === 0 ||
+      [...record.monogram].length > 32)
+  ) {
+    return null;
+  }
+  return {
+    id: record.id,
+    name: record.name,
+    ...(record.icon === undefined ? {} : { icon: record.icon }),
+    ...(record.color === undefined ? {} : { color: record.color }),
+    ...(record.eyeColor === undefined ? {} : { eyeColor: record.eyeColor }),
+    ...(record.bodyColor === undefined ? {} : { bodyColor: record.bodyColor }),
+    ...(record.imageTag === undefined ? {} : { imageTag: record.imageTag }),
+    ...(record.emoji === undefined ? {} : { emoji: record.emoji }),
+    ...(record.monogram === undefined ? {} : { monogram: record.monogram }),
+  };
+};
+
 /** The payload with every field checked, or a reason it is not one. */
 const validatePayload = (value: unknown): NotifyPayload | string => {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return "not an object";
@@ -194,6 +321,7 @@ const validatePayload = (value: unknown): NotifyPayload | string => {
     "requestId",
     "questionId",
     "activity",
+    "bot",
   ]);
   for (const key of Object.keys(record)) if (!allowed.has(key)) return `unknown field ${key}`;
   if (record.v !== 1) return "version";
@@ -233,6 +361,10 @@ const validatePayload = (value: unknown): NotifyPayload | string => {
   if (activity === null || (record.kind === "activity") !== (activity !== undefined)) {
     return "activity";
   }
+  const bot = record.bot === undefined ? undefined : validateBot(record.bot);
+  if (bot === null || (record.kind === "activity" && bot !== undefined)) {
+    return "bot";
+  }
   return {
     v: 1,
     id: record.id,
@@ -245,6 +377,7 @@ const validatePayload = (value: unknown): NotifyPayload | string => {
     ...(record.requestId === undefined ? {} : { requestId: record.requestId as string }),
     ...(record.questionId === undefined ? {} : { questionId: record.questionId as string }),
     ...(activity === undefined ? {} : { activity }),
+    ...(bot === undefined ? {} : { bot }),
   };
 };
 
@@ -270,6 +403,21 @@ const encodePayload = (payload: NotifyPayload): Uint8Array =>
               rows: payload.activity.rows.map((row) => ({ thread: row.thread, phase: row.phase })),
             },
           }),
+      ...(payload.bot === undefined
+        ? {}
+        : {
+            bot: {
+              id: payload.bot.id,
+              name: payload.bot.name,
+              ...(payload.bot.icon === undefined ? {} : { icon: payload.bot.icon }),
+              ...(payload.bot.color === undefined ? {} : { color: payload.bot.color }),
+              ...(payload.bot.eyeColor === undefined ? {} : { eyeColor: payload.bot.eyeColor }),
+              ...(payload.bot.bodyColor === undefined ? {} : { bodyColor: payload.bot.bodyColor }),
+              ...(payload.bot.imageTag === undefined ? {} : { imageTag: payload.bot.imageTag }),
+              ...(payload.bot.emoji === undefined ? {} : { emoji: payload.bot.emoji }),
+              ...(payload.bot.monogram === undefined ? {} : { monogram: payload.bot.monogram }),
+            },
+          }),
     }),
   );
 
@@ -277,32 +425,95 @@ const encodePayload = (payload: NotifyPayload): Uint8Array =>
  * 収まらないときは、作業状況の行または本文（`text`）を後ろから落として最大の段に収める。
  */
 const fitPayload = (payload: NotifyPayload): Uint8Array => {
-  let json = encodePayload(payload);
-  let rows = payload.activity?.rows.length ?? 0;
-  while (json.length + 2 > MAX_PADDED && payload.activity !== undefined && rows > 0) {
-    rows -= 1;
-    json = encodePayload({
-      ...payload,
-      activity: { ...payload.activity, rows: payload.activity.rows.slice(0, rows) },
-    });
-  }
-  const activePayload =
-    payload.activity !== undefined && rows !== payload.activity.rows.length
-      ? {
-          ...payload,
-          activity: { ...payload.activity, rows: payload.activity.rows.slice(0, rows) },
-        }
-      : payload;
-  if (json.length + 2 > MAX_PADDED && activePayload.text !== undefined) {
-    const chars = [...activePayload.text];
-    while (json.length + 2 > MAX_PADDED && chars.length > 4) {
-      chars.length = Math.max(4, chars.length - 8);
-      json = encodePayload({
-        ...activePayload,
-        text: `${chars.join("").trimEnd()}…`,
-      });
+  let current = payload;
+  let json = encodePayload(current);
+
+  if (json.length + 2 > MAX_PADDED && current.activity !== undefined) {
+    const base = current;
+    const activity = current.activity;
+    let rows = activity.rows.length;
+    while (json.length + 2 > MAX_PADDED && rows > 0) {
+      rows -= 1;
+      current = {
+        ...base,
+        activity: { ...activity, rows: activity.rows.slice(0, rows) },
+      };
+      json = encodePayload(current);
     }
   }
+
+  if (json.length + 2 > MAX_PADDED && current.text !== undefined) {
+    const base = current;
+    const chars = [...current.text];
+    while (json.length + 2 > MAX_PADDED && chars.length > 4) {
+      chars.length = Math.max(4, chars.length - 8);
+      current = { ...base, text: `${chars.join("").trimEnd()}…` };
+      json = encodePayload(current);
+    }
+  }
+
+  if (json.length + 2 > MAX_PADDED && current.title !== undefined) {
+    const base = current;
+    const chars = [...current.title];
+    while (json.length + 2 > MAX_PADDED && chars.length > 4) {
+      chars.length = Math.max(4, chars.length - 8);
+      current = { ...base, title: `${chars.join("").trimEnd()}…` };
+      json = encodePayload(current);
+    }
+  }
+
+  if (json.length + 2 > MAX_PADDED && current.text !== undefined) {
+    const { text: _droppedText, ...withoutText } = current;
+    current = withoutText;
+    json = encodePayload(current);
+  }
+
+  if (json.length + 2 > MAX_PADDED && current.title !== undefined) {
+    const { title: _droppedTitle, ...withoutTitle } = current;
+    current = withoutTitle;
+    json = encodePayload(current);
+  }
+
+  if (json.length + 2 > MAX_PADDED && current.bot !== undefined) {
+    const strippedBot: NotifyBot = {
+      id: current.bot.id,
+      name: current.bot.name,
+      ...(current.bot.color === undefined ? {} : { color: current.bot.color }),
+    };
+    const base: NotifyPayload = { ...current, bot: strippedBot };
+    current = base;
+    json = encodePayload(current);
+
+    const nameChars = [...strippedBot.name];
+    while (json.length + 2 > MAX_PADDED && nameChars.length > 4) {
+      nameChars.length = Math.max(4, nameChars.length - 8);
+      current = {
+        ...base,
+        bot: { ...strippedBot, name: `${nameChars.join("").trimEnd()}…` },
+      };
+      json = encodePayload(current);
+    }
+
+    if (json.length + 2 > MAX_PADDED) {
+      const { bot: _droppedBot, ...withoutBot } = current;
+      current = withoutBot;
+      json = encodePayload(current);
+    }
+  }
+
+  if (
+    json.length + 2 > MAX_PADDED &&
+    (current.requestId !== undefined || current.questionId !== undefined)
+  ) {
+    const {
+      requestId: _droppedRequestId,
+      questionId: _droppedQuestionId,
+      ...withoutReply
+    } = current;
+    current = withoutReply;
+    json = encodePayload(current);
+  }
+
   return json;
 };
 

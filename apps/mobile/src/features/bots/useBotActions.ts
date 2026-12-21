@@ -14,6 +14,7 @@ import {
   type ProjectIconOverride,
   ThreadId,
 } from "@t3tools/contracts";
+import { botNotificationImageTag } from "@t3tools/shared/notify";
 import { useGT } from "gt-react-native";
 
 import * as Dialog from "../../components/ui/Dialog";
@@ -23,6 +24,10 @@ import { projectEnvironment } from "../../state/projects";
 import { serverEnvironment } from "../../state/server";
 import { threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
+import {
+  cacheBotNotificationIcon,
+  removeBotNotificationIcon,
+} from "../agent-awareness/botNotificationIcons";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
 import { forgetQuietBot } from "./useBotQuiet";
 
@@ -116,6 +121,7 @@ export function useBotActions(environmentId: EnvironmentId) {
               if (failure(gt`Could not delete the bot`, result)) return;
               // The project stays as an ordinary one: it must not stay silent with no switch left.
               void forgetQuietBot(environmentId, bot.projectId);
+              void removeBotNotificationIcon(environmentId, bot.id);
               onDeleted?.();
             }),
         },
@@ -131,7 +137,9 @@ export function useBotActions(environmentId: EnvironmentId) {
         faviconPath: null,
       },
     });
-    return !failure(gt`Could not update the bot icon`, result);
+    if (failure(gt`Could not update the bot icon`, result)) return false;
+    void removeBotNotificationIcon(environmentId, bot.id);
+    return true;
   };
 
   const uploadIcon = async (
@@ -146,7 +154,19 @@ export function useBotActions(environmentId: EnvironmentId) {
         contentBase64: input.contentBase64,
       },
     });
-    return !failure(gt`Could not upload the bot icon`, result);
+    if (failure(gt`Could not upload the bot icon`, result)) return false;
+    const faviconPath = result._tag === "Success" ? result.value.faviconPath : null;
+    if (faviconPath && /\.(?:png|jpe?g|webp|gif)$/i.test(faviconPath)) {
+      void cacheBotNotificationIcon(
+        environmentId,
+        bot.id,
+        botNotificationImageTag(faviconPath),
+        input.contentBase64,
+      );
+    } else {
+      void removeBotNotificationIcon(environmentId, bot.id);
+    }
+    return true;
   };
 
   return { canOperate, failure, openThread, startConversation, remove, setIcon, uploadIcon };

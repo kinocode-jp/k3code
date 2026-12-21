@@ -1,15 +1,21 @@
+import { useAtomValue } from "@effect/atom-react";
+import { useNavigation } from "@react-navigation/native";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import { botOfThread, useEnvironmentBots } from "../../bots/useBots";
-import { useGT, useMessages } from "gt-react-native";
 import { hasUnseenCompletion } from "@t3tools/client-runtime/state/thread-status";
-import { threadRowStatusLabel } from "../../threads/thread-list-items";
+import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
-import { Pressable } from "react-native";
+import { Pressable, View } from "react-native";
+
+import { SymbolView } from "../../../components/ui/AppSymbol";
 import { AppText as Text } from "../../../components/ui/AppText";
 import { Sheet } from "../../../components/ui/Sheet";
 import { SheetScrollView } from "../../../components/ui/SheetScrollView";
 import { scopedThreadKey } from "../../../lib/scopedEntities";
-
+import { serverEnvironment } from "../../../state/server";
+import { emptyBotDraft, startBotDraft } from "../../bots/bot-draft-state";
+import { botOfThread, useEnvironmentBots } from "../../bots/useBots";
+import { useSettingsEnvironmentFilter } from "../../settings/settings-environment-filter";
+import { threadRowStatusLabel } from "../../threads/thread-list-items";
 import { useThreadListNow } from "../../threads/use-thread-list-now";
 import { notificationTab, pendingThreadReason, type WorkspaceTabBadges } from "./tab-badges";
 import { useNotificationBotProjects, useNotificationThreads } from "./use-workspace-tab-badges";
@@ -25,15 +31,21 @@ function BotThreadTitle({ thread }: { readonly thread: EnvironmentThreadShell })
 
 type NotificationTab = keyof WorkspaceTabBadges;
 
+function canOpenTabSheet(tab: NotificationTab, badges: WorkspaceTabBadges): boolean {
+  return tab === "bots" || badges[tab].count > 0;
+}
+
 export function usePendingThreadsSheet(badges: WorkspaceTabBadges) {
   const [tab, setTab] = useState<NotificationTab | null>(null);
-  if (tab && !badges[tab].count) setTab(null);
+  if (tab && !canOpenTabSheet(tab, badges)) setTab(null);
   return {
     showPending: (target: string) => {
-      if ((target === "threads" || target === "bots") && badges[target].count > 0) setTab(target);
+      if ((target === "threads" || target === "bots") && canOpenTabSheet(target, badges)) {
+        setTab(target);
+      }
     },
     pendingSheet:
-      tab && badges[tab].count > 0 ? (
+      tab && canOpenTabSheet(tab, badges) ? (
         <PendingThreadsSheet tab={tab} onClose={() => setTab(null)} />
       ) : null,
   };
@@ -48,17 +60,79 @@ function PendingThreadsSheet({
 }) {
   const gt = useGT();
   const m = useMessages();
+  const navigation = useNavigation();
   const threads = useNotificationThreads();
   const projects = useNotificationBotProjects();
   const now = useThreadListNow(threads);
   const selectDetail = useSelectWorkspaceDetail();
+  const { selectedTargets } = useSettingsEnvironmentFilter();
+  const primaryEnvironmentId = selectedTargets[0]?.environmentId ?? null;
+  const canCreateBot = useAtomValue(
+    serverEnvironment.createBot.permissionAtom(primaryEnvironmentId),
+  );
+  const canStartNewBot = primaryEnvironmentId !== null && canCreateBot;
+
+  const pendingRows = threads.flatMap((thread) => {
+    if (notificationTab(thread, projects) !== tab) return [];
+    const reason = pendingThreadReason(thread, now);
+    if (!reason) return [];
+    return [{ thread, reason }];
+  });
+
   return (
-    <Sheet title={gt`Needs attention`} onClose={onClose}>
+    <Sheet title={tab === "bots" ? gt`Bots` : gt`Needs attention`} onClose={onClose}>
       <SheetScrollView contentContainerClassName="px-5 py-3">
-        {threads.map((thread) => {
-          if (notificationTab(thread, projects) !== tab) return null;
-          const reason = pendingThreadReason(thread, now);
-          if (!reason) return null;
+        {tab === "bots" ? (
+          <View className="gap-1">
+            <Pressable
+              accessibilityRole="button"
+              disabled={!canStartNewBot}
+              className={`min-h-14 flex-row items-center gap-3 py-3 active:opacity-70 ${
+                canStartNewBot ? "" : "opacity-40"
+              }`}
+              onPress={() => {
+                if (!primaryEnvironmentId || !canCreateBot) return;
+                onClose();
+                startBotDraft(emptyBotDraft(primaryEnvironmentId));
+                navigation.navigate("SettingsBotNew", { environmentId: primaryEnvironmentId });
+              }}
+            >
+              <SymbolView
+                name="plus"
+                size={20}
+                tintColorClassName={canStartNewBot ? "accent-primary" : "accent-icon-subtle"}
+                type="monochrome"
+              />
+              <Text className="flex-1 text-base font-medium text-foreground">{gt`New bot`}</Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              className="min-h-14 flex-row items-center gap-3 py-3 active:opacity-70"
+              onPress={() => {
+                onClose();
+                navigation.navigate("SettingsBots");
+              }}
+            >
+              <SymbolView
+                name="gearshape"
+                size={20}
+                tintColorClassName="accent-icon"
+                type="monochrome"
+              />
+              <Text className="flex-1 text-base font-medium text-foreground">
+                {gt`Bot settings`}
+              </Text>
+            </Pressable>
+            {pendingRows.length > 0 ? (
+              <View className="mt-2 border-t border-border pt-3">
+                <Text className="pb-1 text-xs font-semibold uppercase tracking-wide text-foreground-muted">
+                  {gt`Needs attention`}
+                </Text>
+              </View>
+            ) : null}
+          </View>
+        ) : null}
+        {pendingRows.map(({ thread, reason }) => {
           const status = threadRowStatusLabel(reason, {
             goalActive: thread.goal?.status === "active",
             unread: hasUnseenCompletion(thread),
@@ -67,7 +141,7 @@ function PendingThreadsSheet({
             <Pressable
               key={scopedThreadKey(thread.environmentId, thread.id)}
               accessibilityRole="button"
-              className="min-h-14 flex-row items-center gap-3 py-3"
+              className="min-h-14 flex-row items-center gap-3 py-3 active:opacity-70"
               onPress={() => {
                 onClose();
                 selectDetail({

@@ -67,7 +67,15 @@ function renderExplicitProjectIcon(
   if (icon?.kind === "lucide") {
     const botCharacter = getBotCharacter(icon.name);
     if (botCharacter !== null) {
-      return <BotCharacterSvg character={botCharacter} color={icon.color} className={className} />;
+      return (
+        <BotCharacterSvg
+          character={botCharacter}
+          color={icon.color}
+          eyeColor={icon.eyeColor}
+          bodyColor={icon.bodyColor}
+          className={className}
+        />
+      );
     }
     const colorClassName = projectIconColorClassName(icon.color);
     const iconClassName = cn(

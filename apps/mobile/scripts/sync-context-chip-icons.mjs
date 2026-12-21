@@ -32,8 +32,9 @@ if (!skillSvg) {
   );
 }
 
+const BOT_MUSHROOM_CHIP_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8.1 16.9C7.6 19.5 7.4 21.0 8.2 21.9C8.9 22.6 10.2 22.9 12 22.9C13.8 22.9 15.1 22.6 15.8 21.9C16.6 21.0 16.4 19.5 15.9 16.9"/><path d="M1.6 14.0C1.6 6.4 6.1 2.0 12 2.0C17.9 2.0 22.4 6.4 22.4 14.0C22.4 16.2 20.3 17.0 12 17.0C3.7 17.0 1.6 16.2 1.6 14.0Z"/><circle cx="12" cy="10.4" r="2.5" fill="currentColor" stroke="none"/></svg>`;
+
 const lucideIcons = [
-  "bot",
   "circle-dashed",
   "film",
   "git-merge",
@@ -83,6 +84,7 @@ NodeFS.mkdirSync(outputDirectory, { recursive: true });
 for (const name of lucideIcons) {
   await renderIcon(name, await lucideSvg(name));
 }
+await renderIcon("bot", BOT_MUSHROOM_CHIP_SVG);
 await renderIcon("skill", skillSvg);
 
 // Provider logos, so a model chip can show what the model menu shows. Native chips take images,

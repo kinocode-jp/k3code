@@ -136,6 +136,7 @@ final class T3SidebarTabBarView: ExpoView, UITabBarDelegate, UIGestureRecognizer
     let iconBundle = Bundle(for: Self.self).url(forResource: "T3NativeControlIcons", withExtension: "bundle").flatMap(Bundle.init(url:))
     let pullRequestIcon = UIImage(named: "pull-request", in: iconBundle, compatibleWith: nil)?.withRenderingMode(.alwaysTemplate)
     let issueIcon = UIImage(named: "issue", in: iconBundle, compatibleWith: nil)?.withRenderingMode(.alwaysTemplate)
+    let botIcon = UIImage(named: "bot", in: iconBundle, compatibleWith: nil)?.withRenderingMode(.alwaysTemplate)
     let symbols = [
       "threads": "text.bubble", "bots": "cpu", "workflows": "point.3.connected.trianglepath.dotted",
       "scheduledTasks": "clock", "projects": "folder", "environments": "desktopcomputer",
@@ -143,7 +144,7 @@ final class T3SidebarTabBarView: ExpoView, UITabBarDelegate, UIGestureRecognizer
       "usage": "chart.bar.xaxis", "settings": "gearshape",
     ]
     for (tab, symbol) in symbols {
-      let customIcon = tab == "pullRequests" ? pullRequestIcon : tab == "issues" ? issueIcon : nil
+      let customIcon = tab == "pullRequests" ? pullRequestIcon : tab == "issues" ? issueIcon : tab == "bots" ? botIcon : nil
       let icon = customIcon ?? UIImage(systemName: symbol)
       let item = UITabBarItem(title: nil, image: tabIcon(icon), tag: 0)
       item.accessibilityLabel = tabLabels[tab]
@@ -206,22 +207,22 @@ final class T3SidebarTabBarView: ExpoView, UITabBarDelegate, UIGestureRecognizer
     tabBar.selectedItem = item
   }
 
-  private func notificationTab(_ gesture: UIGestureRecognizer) -> String? {
+  private func longPressTab(_ gesture: UIGestureRecognizer) -> String? {
     guard let item = tabBar.itemAt(gesture.location(in: tabBar)), tabs.indices.contains(item.tag)
     else { return nil }
     let tab = tabs[item.tag]
-    return badges[tab] == nil ? nil : tab
+    return (tab == "bots" || badges[tab] != nil) ? tab : nil
   }
 
   override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
     guard gestureRecognizer.delegate === self else {
       return super.gestureRecognizerShouldBegin(gestureRecognizer)
     }
-    return notificationTab(gestureRecognizer) != nil
+    return longPressTab(gestureRecognizer) != nil
   }
 
   @objc private func showPendingThreads(_ gesture: UILongPressGestureRecognizer) {
-    if gesture.state == .began, let tab = notificationTab(gesture) {
+    if gesture.state == .began, let tab = longPressTab(gesture) {
       onTabLongPress(["tab": tab])
     }
   }

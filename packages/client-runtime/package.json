@@ -4,6 +4,8 @@
   "type": "module",
   "exports": {
     "./antigravity-accounts": "./src/antigravityAccounts.ts",
+    "./gemini-chat": "./src/geminiChat.ts",
+    "./colab-storage": "./src/colabStorage.ts",
     "./read-aloud": "./src/readAloud.ts",
     "./welcome-motion": "./src/welcomeMotion.ts",
     "./navigation-entries": {

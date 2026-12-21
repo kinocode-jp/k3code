@@ -74,7 +74,13 @@ export const ProjectFavicon = memo(function ProjectFavicon(props: {
 
   if (botCharacter !== null && props.projectIcon?.kind === "lucide") {
     return (
-      <MobileBotCharacterSvg character={botCharacter} color={props.projectIcon.color} size={size} />
+      <MobileBotCharacterSvg
+        character={botCharacter}
+        color={props.projectIcon.color}
+        eyeColor={props.projectIcon.eyeColor}
+        bodyColor={props.projectIcon.bodyColor}
+        size={size}
+      />
     );
   }
 

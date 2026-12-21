@@ -315,7 +315,14 @@ export const layer = McpToolAccess.toLayer(EnvironmentToolkit, {
   ),
   t3_gemini: McpToolAccess.writesEnvironment(({ operation }) =>
     Effect.gen(function* () {
-      yield* access;
+      const { scope } = yield* access;
+      if (
+        operation.op === "ask" &&
+        operation.chat &&
+        scope.thread?.providerInstanceId !== "pi_k3_gemini"
+      ) {
+        return { kind: "error", reason: "permission" } as const;
+      }
       return yield* geminiTool(operation);
     }),
   ),

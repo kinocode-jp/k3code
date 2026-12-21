@@ -6,12 +6,15 @@
 export { HpkeError, hpkeGenerateKeyPair, hpkePublicKey } from "./hpke.ts";
 export {
   NOTIFY_ACTIVITY_MAX_ROWS,
+  botNotificationImageTag,
+  NOTIFY_BOT_NAME_MAX_CHARS,
   NOTIFY_MAX_AGE_MS,
   NOTIFY_TEXT_MAX_CHARS,
   NOTIFY_TITLE_MAX_CHARS,
   type NotifyActivity,
   type NotifyActivityPhase,
   type NotifyActivityRow,
+  type NotifyBot,
   type NotifyKind,
   type NotifyOpenFailure,
   type NotifyOpenResult,

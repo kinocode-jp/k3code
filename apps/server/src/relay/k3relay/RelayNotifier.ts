@@ -21,6 +21,7 @@ import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import {
   type NotifyActivity,
+  type NotifyBot,
   type NotifyKind,
   newNotifyId,
   notifyKeyId,
@@ -121,6 +122,8 @@ export class RelayNotifier extends Context.Service<
       readonly requestId?: string;
       /** Optional primary question id when replying to a structured user_input prompt. */
       readonly questionId?: string;
+      /** Optional bot metadata when the thread belongs to a bot. */
+      readonly bot?: NotifyBot;
     }) => Effect.Effect<ReadonlyArray<RelayNotifyDelivery>>;
     /** Tells every active, registered device that a device joined by introduction. */
     readonly notifyIntroduction: Effect.Effect<ReadonlyArray<RelayNotifyDelivery>>;
@@ -249,6 +252,7 @@ const make = Effect.gen(function* () {
       readonly text?: string | undefined;
       readonly requestId?: string | undefined;
       readonly questionId?: string | undefined;
+      readonly bot?: NotifyBot | undefined;
     },
   ) {
     const settings = yield* settingsService.getSettings.pipe(Effect.orElseSucceed(() => null));
@@ -285,6 +289,7 @@ const make = Effect.gen(function* () {
             ...(content?.text === undefined ? {} : { text: content.text }),
             ...(content?.requestId === undefined ? {} : { requestId: content.requestId }),
             ...(content?.questionId === undefined ? {} : { questionId: content.questionId }),
+            ...(content?.bot === undefined ? {} : { bot: content.bot }),
             ...(activity === undefined ? {} : { activity }),
           },
         }),
@@ -334,6 +339,7 @@ const make = Effect.gen(function* () {
       readonly text?: string | undefined;
       readonly requestId?: string | undefined;
       readonly questionId?: string | undefined;
+      readonly bot?: NotifyBot | undefined;
     },
   ) {
     if (!(yield* hostEnabled)) return [];
@@ -353,6 +359,7 @@ const make = Effect.gen(function* () {
       text: input.text,
       requestId: input.requestId,
       questionId: input.questionId,
+      bot: input.bot,
     });
 
   const sendTest = Effect.fn("RelayNotifier.sendTest")(function* (deviceId: string) {

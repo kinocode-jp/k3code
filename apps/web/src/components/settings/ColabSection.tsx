@@ -5,16 +5,28 @@ import type {
   ColabRequest,
   EnvironmentId,
   McpServerConfig,
-  McpStdioTransport,
 } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react";
 import { CheckIcon, CopyIcon, CpuIcon, RefreshCwIcon } from "lucide-react";
-import { useEffect, useEffectEvent, useState } from "react";
+import { useEffect, useEffectEvent, useId, useState } from "react";
 
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
-import { formatEnvironmentQueryError } from "../../state/query";
+import { formatEnvironmentQueryError, useEnvironmentQuery } from "../../state/query";
+import { filesystemEnvironment, useFilesystemReadAccess } from "../../state/filesystem";
+import {
+  getFilesystemBrowsePath,
+  filterFilesystemBrowseEntries,
+} from "@t3tools/client-runtime/state/filesystem";
+import { getEnvironmentBrowsePlatform } from "../CommandPalette.logic";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { Input } from "../ui/input";
+import {
+  colabLocation,
+  colabRequest,
+  matchesColabTransport,
+  type ColabLocation,
+} from "@t3tools/client-runtime/colab-storage";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Spinner } from "../ui/spinner";
@@ -33,23 +45,6 @@ declare module "@tanstack/react-router" {
   interface HistoryState {
     googleTab?: GoogleManagementTab;
   }
-}
-
-const loginCommand = "uvx --python 3.13 --from google-colab-cli==0.8.1 colab usage";
-
-function matchesColabTransport(actual: McpServerConfig["transport"], expected: McpStdioTransport) {
-  return (
-    actual.type === "stdio" &&
-    actual.command === expected.command &&
-    actual.args.length === expected.args.length &&
-    expected.args.every((arg, index) => actual.args[index] === arg) &&
-    actual.env.length === expected.env.length &&
-    expected.env.every(({ name, value }) =>
-      actual.env.some(
-        (entry) => entry.name === name && !entry.valueRedacted && entry.value === value,
-      ),
-    )
-  );
 }
 
 function CopyAction({ text, label }: { text: string; label: string }) {
@@ -93,14 +88,75 @@ export function ColabSection({
   const tab = selectedTab.requested === requestedTab ? selectedTab.tab : (requestedTab ?? "gemini");
   const setTab = (next: GoogleManagementTab) =>
     setSelectedTab({ requested: requestedTab, tab: next });
+  const locations = [
+    { id: "auto", label: gt`Automatic` },
+    { id: "folder", label: gt`Custom folder` },
+    { id: "drive", label: gt`Google Drive` },
+    { id: "upload", label: gt`Drive API` },
+  ] as const;
+  const savedLocation = colabLocation(config);
+  const [draft, setDraft] = useState<ColabLocation>();
+  const location = draft ?? savedLocation;
+  const canBrowse = useFilesystemReadAccess(environmentId, m).canReadFiles;
+  const drives = useEnvironmentQuery(
+    canBrowse && location.mode === "drive" && tab === "colab"
+      ? filesystemEnvironment.browse({
+          environmentId,
+          input: { partialPath: "~/", cloudFoldersOnly: true },
+        })
+      : null,
+  );
+  const driveFolders = drives.data?.cloudFolders?.filter((f) => f.provider === "Google Drive");
+  const listId = useId();
+  const platform = useAtomValue(serverEnvironment.configValueAtom(environmentId))?.environment
+    .platform.os;
+  const path = getFilesystemBrowsePath(
+    location.directory,
+    getEnvironmentBrowsePlatform(platform),
+    canBrowse && tab === "colab" && location.mode !== "upload" && !!draft,
+  );
+  const folders = useEnvironmentQuery(
+    path.isBrowsing && path.directoryPath
+      ? filesystemEnvironment.browse({ environmentId, input: { partialPath: path.directoryPath } })
+      : null,
+  );
+  const suggestions = filterFilesystemBrowseEntries(
+    folders.data?.entries ?? [],
+    path.filterQuery,
+  ).visibleEntries.slice(0, 12);
+  const changed =
+    location.mode !== savedLocation.mode || location.directory.trim() !== savedLocation.directory;
+  const direct = location.mode === "upload";
+  const invalid =
+    location.mode !== "auto" &&
+    (!location.directory.trim() ||
+      (direct && (location.directory.length > 120 || /[\\/]/.test(location.directory))));
+  const folderLabel = direct ? gt`Drive folder name` : gt`Absolute folder path on the host`;
+  const transfer = {
+    saved: gt`Saved to Drive`,
+    sending: gt`Uploading to Drive`,
+    failed: gt`Drive upload failed`,
+  };
+  const hint = direct
+    ? gt`After setup, connect Google Drive on the host. Only output files are uploaded. Local copies are kept.`
+    : location.mode === "drive"
+      ? gt`Choose an existing Google Drive folder synced on the host. Code, logs and files will sync.`
+      : gt`Changing the folder leaves previous jobs and files in place.`;
   const transport = config?.transport;
+  const checkedLocation =
+    checked && config && colabLocation({ ...config, transport: checked.transport });
+  const stale = Boolean(
+    checkedLocation &&
+    (checkedLocation.mode !== savedLocation.mode ||
+      checkedLocation.directory !== savedLocation.directory),
+  );
   const conflict =
     transport !== undefined &&
     (transport.type !== "stdio" ||
       !/(?:^|[\\/])colab-gpu\.py$/.test(transport.args.at(-1) ?? "") ||
-      (checked !== null && !matchesColabTransport(transport, checked.transport)));
+      (checked !== null && !matchesColabTransport(transport, checked.transport, stale)));
   const enabled = config?.enabled === true && !conflict;
-  const report = config && !conflict ? checked : null;
+  const report = config && !conflict && !stale ? checked : null;
   const unavailable = !allowed || !canEdit || disabledReason !== undefined || conflict;
   const disabled = pending || unavailable;
   const account = report?.account;
@@ -120,26 +176,43 @@ export function ColabSection({
       input: { patch: { mcpServers: { "colab-gpu": next } } },
     });
     if (result._tag === "Failure") setFailure(formatEnvironmentQueryError(result.cause, m));
+    return result._tag === "Success";
   }
-  async function run(input: ColabRequest, setup = false) {
+  async function run(input: ColabRequest, setup = false, storing = false) {
     setPending(true);
     setFailure(null);
     setConfirmStop(null);
-    const result = await inspect({ environmentId, input });
+    const result = await inspect({
+      environmentId,
+      input: colabRequest(input, setup || storing ? location : savedLocation),
+    });
     if (result._tag === "Failure") {
       setReport(null);
       setFailure(
-        gt`Could not set up Colab. Install uv on the host, check the network and try again.`,
+        (setup || storing) && location.mode !== "auto"
+          ? gt`Check the folder path and write access on the host.`
+          : gt`Could not set up Colab. Install uv on the host, check the network and try again.`,
       );
     } else {
-      setReport(result.value);
-      setCheckedAt(Date.now());
+      if (!storing && !setup) setReport(result.value);
+      setCheckedAt(new Date().getTime());
       if (
-        setup &&
+        (setup || storing) &&
         result.value.status !== "error" &&
-        (!transport || matchesColabTransport(transport, result.value.transport))
+        (!transport || matchesColabTransport(transport, result.value.transport, changed))
       ) {
-        await change({ enabled: true, transport: result.value.transport });
+        if (
+          await change({
+            ...config,
+            enabled: setup || config?.enabled === true,
+            transport: result.value.transport,
+          })
+        ) {
+          setDraft(undefined);
+          setReport(result.value);
+        }
+      } else if (storing || setup) {
+        setFailure(gt`Could not read your Colab balance. Check the host connection and try again.`);
       }
     }
     setPending(false);
@@ -152,8 +225,8 @@ export function ColabSection({
     setConfirmStop(null);
     setPending(false);
   }
-  const autoCheckColab = useEffectEvent(() => {
-    if (config && !unavailable && !pending && checkedAt === 0) {
+  const autoCheckColab = useEffectEvent((locationChanged: boolean) => {
+    if (config && !unavailable && !pending && (checkedAt === 0 || locationChanged)) {
       void run({ action: "check" });
     }
   });
@@ -162,12 +235,12 @@ export function ColabSection({
     if (tab !== "colab" || !enabled) return;
     let mounted = true;
     queueMicrotask(() => {
-      if (mounted) autoCheckColab();
+      if (mounted) autoCheckColab(stale);
     });
     return () => {
       mounted = false;
     };
-  }, [tab, enabled]);
+  }, [tab, enabled, stale]);
 
   const tabOptions: readonly { readonly id: GoogleManagementTab; readonly label: string }[] = [
     { id: "gemini", label: gt`Gemini & Antigravity` },
@@ -251,7 +324,7 @@ export function ColabSection({
                 {!enabled && (
                   <Button
                     size="sm"
-                    disabled={disabled}
+                    disabled={disabled || invalid}
                     onClick={() => run({ action: "check" }, true)}
                   >
                     {pending && !config ? gt`Working…` : gt`Set up Colab`}
@@ -260,8 +333,101 @@ export function ColabSection({
               </div>
             }
           />
+          <SettingsRow title={gt`Colab storage`} description={hint}>
+            <div className="grid min-w-0 gap-2 py-2">
+              <ToggleGroup
+                aria-label={gt`Colab storage`}
+                variant="segmented"
+                className="flex-wrap"
+                value={[location.mode]}
+                disabled={disabled}
+                onValueChange={(values) => {
+                  const item = locations.find((o) => o.id === values[0]);
+                  if (item)
+                    setDraft(
+                      item.id === savedLocation.mode
+                        ? savedLocation
+                        : { mode: item.id, directory: item.id === "upload" ? "K3 Colab" : "" },
+                    );
+                }}
+              >
+                {locations.map((o) => (
+                  <Toggle key={o.id} value={o.id}>
+                    {o.label}
+                  </Toggle>
+                ))}
+              </ToggleGroup>
+              {location.mode === "drive" &&
+                driveFolders?.map((f) => (
+                  <Button
+                    key={f.path}
+                    size="sm"
+                    variant="outline"
+                    disabled={disabled}
+                    onClick={() => setDraft({ mode: "drive", directory: f.path })}
+                  >
+                    {f.path}
+                  </Button>
+                ))}
+              <datalist id={listId}>
+                {suggestions.map((f) => (
+                  <option key={f.fullPath} value={f.fullPath} />
+                ))}
+              </datalist>
+              {location.mode !== "auto" && (
+                <Input
+                  list={direct ? undefined : listId}
+                  disabled={disabled}
+                  aria-label={folderLabel}
+                  placeholder={folderLabel}
+                  value={location.directory}
+                  onChange={(event) => setDraft({ ...location, directory: event.target.value })}
+                />
+              )}
+              {report && (direct || report.drive === "ready") && !changed && config && (
+                <>
+                  {report?.drive === "missing" && (
+                    <span role="alert">{gt`Google sign-in is unavailable on this host. Update K3 Code or contact the host administrator.`}</span>
+                  )}
+                  {(report?.drive === "error" || (report && !report.drive)) && (
+                    <span role="alert">{gt`Google request failed`}</span>
+                  )}
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={disabled}
+                    onClick={() =>
+                      run({
+                        action: report?.drive === "ready" ? "disconnectDrive" : "connectDrive",
+                      })
+                    }
+                  >
+                    {report?.drive === "ready" ? gt`Disconnect Drive` : gt`Sign in with Google`}
+                  </Button>
+                </>
+              )}
+              {!changed && report && (
+                <code className="break-all text-xs select-all">{report.directory}</code>
+              )}
+              {changed && config && (
+                <div className="flex gap-2">
+                  <Button
+                    size="sm"
+                    disabled={disabled || invalid}
+                    onClick={() => run({ action: "check" }, false, true)}
+                  >{gt`Save`}</Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    disabled={pending}
+                    onClick={() => setDraft(undefined)}
+                  >{gt`Cancel`}</Button>
+                </div>
+              )}
+            </div>
+          </SettingsRow>
           {failure && <SettingsRow role="alert" title={failure} />}
-          {!conflict && checked?.status === "error" && (
+          {report?.status === "error" && (
             <SettingsRow
               role="alert"
               title={gt`Could not read your Colab balance. Check the host connection and try again.`}
@@ -270,24 +436,34 @@ export function ColabSection({
           {report?.status === "signIn" && (
             <SettingsRow
               title={gt`Sign in to Google on the host`}
-              description={gt`Opens Google sign-in in your browser automatically. Paste the displayed code into the terminal, press Enter, then check the connection again.`}
-              control={
-                report.windows && (
-                  <Button
-                    size="sm"
-                    disabled={disabled}
-                    onClick={() => run({ action: "login" })}
-                  >{gt`Open sign-in terminal`}</Button>
-                )
+              description={
+                report.colabSignInError === "missing"
+                  ? gt`Google sign-in is unavailable on this host. Update K3 Code or contact the host administrator.`
+                  : report.colabSignInError
+                    ? gt`Google request failed`
+                    : undefined
               }
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2 py-2">
-                <code className="select-all wrap-anywhere text-xs text-muted-foreground">
-                  {loginCommand}
-                </code>
-                <CopyAction label={gt`Copy command`} text={loginCommand} />
-              </div>
-            </SettingsRow>
+              control={
+                <Button
+                  size="sm"
+                  disabled={disabled}
+                  onClick={() => run({ action: "login" })}
+                >{gt`Sign in with Google`}</Button>
+              }
+            />
+          )}
+          {report?.colabConnected && (
+            <SettingsRow
+              title={gt`Google Colab GPU`}
+              control={
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={disabled}
+                  onClick={() => run({ action: "disconnectColab" })}
+                >{gt`Disconnect`}</Button>
+              }
+            />
           )}
           {account && (
             <div role="status" className="grid grid-cols-3 gap-3 px-4 py-3">
@@ -301,7 +477,7 @@ export function ColabSection({
                   <span className="text-lg font-semibold tabular-nums">{value}</span>
                 </div>
               ))}
-              {checkedAt > 0 && (
+              {report && checkedAt > 0 && (
                 <span className="col-span-3 text-xs text-muted-foreground">
                   {new Date(checkedAt).toLocaleString()}
                 </span>
@@ -319,6 +495,22 @@ export function ColabSection({
                     <Badge variant="outline">{job.gpu}</Badge>
                     <code className="select-all">{job.id}</code>
                     <span className="ms-auto">{phases[job.phase]}</span>
+                    {job.upload && (
+                      <span>
+                        {transfer[job.upload]} {job.driveFolder}
+                      </span>
+                    )}
+                    {job.upload === "failed" &&
+                      job.phase !== "unknown" &&
+                      report.drive === "ready" &&
+                      savedLocation.mode === "upload" &&
+                      savedLocation.directory === job.driveFolder && (
+                        <Button
+                          size="sm"
+                          disabled={disabled}
+                          onClick={() => run({ action: "retryDrive", jobId: job.id })}
+                        >{gt`Retry upload`}</Button>
+                      )}
                     {(job.phase === "running" || job.phase === "unknown") &&
                       (confirmStop === job.id ? (
                         <>

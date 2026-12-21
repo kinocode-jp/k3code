@@ -1,5 +1,7 @@
 import AVFoundation
+import CryptoKit
 import ExpoModulesCore
+import ImageIO
 import Photos
 import Security
 import UIKit
@@ -25,6 +27,18 @@ public final class T3NativeControlsModule: Module {
     }.runOnQueue(.main)
     Function("acknowledgeNotificationReply") { (replyId: String) in
       DispatchQueue.main.async { T3ReplyInbox.acknowledge(replyId) }
+    }
+    AsyncFunction("setBotNotificationIcon") {
+      (environmentId: String, botId: String, imageTag: String, imageBase64: String) -> Bool in
+      Self.saveBotNotificationIcon(
+        environmentId: environmentId,
+        botId: botId,
+        imageTag: imageTag,
+        imageBase64: imageBase64
+      )
+    }
+    AsyncFunction("removeBotNotificationIcon") { (environmentId: String, botId: String) in
+      Self.removeBotNotificationIcon(environmentId: environmentId, botId: botId)
     }
 
     Events("videoPlaybackChange", "notificationReplyRetry")
@@ -405,6 +419,131 @@ public final class T3NativeControlsModule: Module {
         }
       })
     }
+  }
+
+  private static let botIconFileLock = NSLock()
+
+  private static func botNotificationIconDir() -> URL? {
+    guard let bundleId = Bundle.main.bundleIdentifier,
+      !bundleId.isEmpty,
+      let container = FileManager.default.containerURL(
+        forSecurityApplicationGroupIdentifier: "group.\(bundleId)")
+    else { return nil }
+    return container.appendingPathComponent("bot-icons", isDirectory: true)
+  }
+
+  private static func botNotificationIconPrefix(environmentId: String, botId: String) -> String? {
+    guard !environmentId.isEmpty,
+      botId.range(of: "^[A-Za-z0-9_-]{1,40}$", options: .regularExpression) != nil
+    else { return nil }
+    let digest = SHA256.hash(data: Data(environmentId.utf8))
+    let envHash = digest.prefix(12).map { String(format: "%02x", $0) }.joined()
+    return "\(envHash)_\(botId)"
+  }
+
+  private static func isValidBotImageTag(_ tag: String) -> Bool {
+    tag.range(of: "^[a-f0-9]{16}$", options: .regularExpression) != nil
+  }
+
+  private static func cleanupBotNotificationIcons(
+    in dir: URL,
+    prefix: String,
+    exceptFileName: String? = nil
+  ) {
+    guard let items = try? FileManager.default.contentsOfDirectory(
+      at: dir,
+      includingPropertiesForKeys: nil
+    ) else { return }
+    let versionPrefix = "\(prefix)_"
+    for item in items {
+      let name = item.lastPathComponent
+      if name == exceptFileName { continue }
+      if name.hasPrefix(versionPrefix), name.hasSuffix(".png") {
+        let start = name.index(name.startIndex, offsetBy: versionPrefix.count)
+        let end = name.index(name.endIndex, offsetBy: -4)
+        if start < end, isValidBotImageTag(String(name[start..<end])) {
+          try? FileManager.default.removeItem(at: item)
+        }
+      }
+    }
+  }
+
+  private static func decodeDownsampledBotImage(_ raw: Data, maxPixelSize: Int = 384) -> UIImage? {
+    guard let source = CGImageSourceCreateWithData(raw as CFData, nil) else { return nil }
+    if let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any] {
+      let width = props[kCGImagePropertyPixelWidth] as? Int ?? 0
+      let height = props[kCGImagePropertyPixelHeight] as? Int ?? 0
+      if width <= 0 || height <= 0 || width > 8192 || height > 8192 {
+        return nil
+      }
+    }
+    let options: [CFString: Any] = [
+      kCGImageSourceCreateThumbnailFromImageAlways: true,
+      kCGImageSourceCreateThumbnailWithTransform: true,
+      kCGImageSourceShouldCacheImmediately: true,
+      kCGImageSourceThumbnailMaxPixelSize: maxPixelSize,
+    ]
+    guard let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
+      return nil
+    }
+    return UIImage(cgImage: cgImage)
+  }
+
+  private static func saveBotNotificationIcon(
+    environmentId: String,
+    botId: String,
+    imageTag: String,
+    imageBase64: String
+  ) -> Bool {
+    guard isValidBotImageTag(imageTag),
+      let dir = botNotificationIconDir(),
+      let prefix = botNotificationIconPrefix(environmentId: environmentId, botId: botId),
+      let raw = Data(base64Encoded: imageBase64, options: .ignoreUnknownCharacters),
+      !raw.isEmpty,
+      raw.count <= 512 * 1024,
+      let source = decodeDownsampledBotImage(raw)
+    else { return false }
+    let fileUrl = dir.appendingPathComponent("\(prefix)_\(imageTag).png")
+    let size: CGFloat = 192
+    let format = UIGraphicsImageRendererFormat()
+    format.scale = 1
+    format.opaque = false
+    let renderer = UIGraphicsImageRenderer(size: CGSize(width: size, height: size), format: format)
+    let circular = renderer.image { _ in
+      let rect = CGRect(x: 0, y: 0, width: size, height: size)
+      UIBezierPath(ovalIn: rect).addClip()
+      let srcSize = source.size
+      let scale = max(size / max(srcSize.width, 1), size / max(srcSize.height, 1))
+      let drawWidth = srcSize.width * scale
+      let drawHeight = srcSize.height * scale
+      let drawRect = CGRect(
+        x: (size - drawWidth) / 2,
+        y: (size - drawHeight) / 2,
+        width: drawWidth,
+        height: drawHeight
+      )
+      source.draw(in: drawRect)
+    }
+    guard let png = circular.pngData() else { return false }
+    botIconFileLock.lock()
+    defer { botIconFileLock.unlock() }
+    do {
+      try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+      try png.write(to: fileUrl, options: [.atomic])
+      cleanupBotNotificationIcons(in: dir, prefix: prefix, exceptFileName: fileUrl.lastPathComponent)
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  private static func removeBotNotificationIcon(environmentId: String, botId: String) {
+    guard let dir = botNotificationIconDir(),
+      let prefix = botNotificationIconPrefix(environmentId: environmentId, botId: botId)
+    else { return }
+    botIconFileLock.lock()
+    defer { botIconFileLock.unlock() }
+    cleanupBotNotificationIcons(in: dir, prefix: prefix)
   }
 
   private func shareFile(url: URL, title: String, sourceIdentifier: String, promise: Promise) throws {

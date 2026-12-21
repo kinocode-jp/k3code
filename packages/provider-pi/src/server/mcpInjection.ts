@@ -309,6 +309,8 @@ export function buildPiRpcLaunch(input: {
     args.push("--extension", input.extensionPath);
   }
   const environment = { ...input.environment };
+  delete environment.K3_PI_GEMINI;
+  if (hasT3Extension && launchArgs.includes("k3-gemini")) environment.K3_PI_GEMINI = "1";
   // MCP credentials belong to this T3 session; discard inherited server/parent credentials.
   delete environment[T3_MCP_URL_ENV];
   delete environment[T3_MCP_BEARER_ENV];

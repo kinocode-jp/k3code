@@ -53,6 +53,10 @@ Of note: Most K3 Code contributions will come from K3 Code itself, often control
 
 ## Hit every surface
 
+### Google 連携の初期設計
+
+新しい Google 連携は、初回から公式配布版の共通デスクトップ OAuth クライアントを使い、一般ユーザーは「Google でサインイン」と Google の同意画面だけで接続できるようにする。Cloud Console の操作、クライアント JSON や API キーの用意、端末への認証コード貼り付けを一般ユーザーに求めない。サービスごとの権限、エージェントへの共有、接続解除を独立して扱い、配布設定の不足はビルド時に検出する。管理者向けの設定は配布運用ドキュメントに記載する。
+
 The most common defect in this repo is a change that works on the path you tested and is missing everywhere else. Before calling frontend work done, walk this list and say which entries applied:
 
 - **Entry points.** Chat view, Settings, command palette, and keybindings. Fixing one is not fixing the feature.

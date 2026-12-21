@@ -425,6 +425,11 @@ function ColumnWidth(props: { readonly width: number | null; readonly children: 
     </WorkspaceSettledContentWidthContext>
   );
 }
+// Android Fabric layout animations under KeyboardStickyView race with IME dismissal.
+const PANEL_ENTER_FAST = Platform.OS === "android" ? undefined : FadeInDown.duration(180);
+const PANEL_EXIT_FAST = Platform.OS === "android" ? undefined : FadeOut.duration(120);
+const PANEL_ENTER_SLOW = Platform.OS === "android" ? undefined : FadeInDown.duration(220);
+const PANEL_EXIT_SLOW = Platform.OS === "android" ? undefined : FadeOut.duration(140);
 const USAGE_LIMITS_PANEL_GAP = 12;
 const FEED_END_GAP = 12;
 const USAGE_LIMITS_PANEL_MIN_HEIGHT = 44;
@@ -2035,8 +2040,8 @@ function ThreadDetailBody(
                         { offsetX: 0, offsetY: 2, blurRadius: 5, color: "rgba(0,0,0,0.22)" },
                       ],
                     }}
-                    entering={FadeInDown.duration(180)}
-                    exiting={FadeOut.duration(120)}
+                    entering={PANEL_ENTER_FAST}
+                    exiting={PANEL_EXIT_FAST}
                   >
                     <ComposerBotPanel
                       key={botPanelBot.id}
@@ -2064,8 +2069,8 @@ function ThreadDetailBody(
                         { offsetX: 0, offsetY: 2, blurRadius: 5, color: "rgba(0,0,0,0.22)" },
                       ],
                     }}
-                    entering={FadeInDown.duration(180)}
-                    exiting={FadeOut.duration(120)}
+                    entering={PANEL_ENTER_FAST}
+                    exiting={PANEL_EXIT_FAST}
                   >
                     <ComposerUsageLimits
                       report={usageLimitsReport}
@@ -2132,8 +2137,8 @@ function ThreadDetailBody(
                     {props.queuedRunEdit !== null ? (
                       <Animated.View
                         className="shrink-0"
-                        entering={FadeInDown.duration(180)}
-                        exiting={FadeOut.duration(120)}
+                        entering={PANEL_ENTER_FAST}
+                        exiting={PANEL_EXIT_FAST}
                       >
                         <ComposerQueuedEditBanner
                           saving={props.isSavingQueuedEdit}
@@ -2211,8 +2216,8 @@ function ThreadDetailBody(
                     {composerError !== null ? (
                       <Animated.View
                         className="shrink-0"
-                        entering={FadeInDown.duration(180)}
-                        exiting={FadeOut.duration(120)}
+                        entering={PANEL_ENTER_FAST}
+                        exiting={PANEL_EXIT_FAST}
                       >
                         <ComposerErrorNotice
                           message={composerError}
@@ -2224,8 +2229,8 @@ function ThreadDetailBody(
                       <Animated.View
                         className="shrink-0 px-4"
                         style={{ paddingBottom: composerBottomInset }}
-                        entering={FadeInDown.duration(220)}
-                        exiting={FadeOut.duration(140)}
+                        entering={PANEL_ENTER_SLOW}
+                        exiting={PANEL_EXIT_SLOW}
                       >
                         <ThreadCreationFailedCard
                           reason={props.creationState.reason}
@@ -2250,8 +2255,8 @@ function ThreadDetailBody(
                             ? (event) => userInputPanelsTop.set(event.nativeEvent.layout.y)
                             : undefined
                         }
-                        entering={FadeInDown.duration(220)}
-                        exiting={FadeOut.duration(140)}
+                        entering={PANEL_ENTER_SLOW}
+                        exiting={PANEL_EXIT_SLOW}
                       >
                         {props.activePendingApproval ? (
                           <Animated.ScrollView

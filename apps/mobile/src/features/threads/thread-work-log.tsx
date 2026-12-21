@@ -37,6 +37,7 @@ import {
 import {
   Animated as NativeAnimated,
   type ColorValue,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -138,9 +139,15 @@ import { useMcpServerIcon } from "./McpServerIconsContext";
 const SHIMMER_WIDTH = 72;
 const SHIMMER_ICON_AND_GAP_WIDTH = 30;
 export const THREAD_DISCLOSURE_TRANSITION_MS = 180;
-const WORK_LOG_LAYOUT_TRANSITION = LinearTransition.duration(THREAD_DISCLOSURE_TRANSITION_MS);
-const WORK_LOG_DETAIL_ENTER_TRANSITION = FadeIn.duration(140);
-const WORK_LOG_DETAIL_EXIT_TRANSITION = FadeOut.duration(120);
+// Android Fabric crashes when Reanimated layout animations race with LegendList view recycling.
+const WORK_LOG_LAYOUT_TRANSITION =
+  Platform.OS === "android"
+    ? undefined
+    : LinearTransition.duration(THREAD_DISCLOSURE_TRANSITION_MS);
+const WORK_LOG_DETAIL_ENTER_TRANSITION =
+  Platform.OS === "android" ? undefined : FadeIn.duration(140);
+const WORK_LOG_DETAIL_EXIT_TRANSITION =
+  Platform.OS === "android" ? undefined : FadeOut.duration(120);
 type WorkContentIcon =
   | AppSymbolName
   | "browser"
@@ -1331,7 +1338,9 @@ const ThreadWorkLogRow = function ThreadWorkLogRow(
     <Animated.View
       layout={WORK_LOG_LAYOUT_TRANSITION}
       className="overflow-hidden"
-      {...(isFreshRow(row.createdAt) ? { entering: FadeIn.duration(200) } : {})}
+      {...(Platform.OS !== "android" && isFreshRow(row.createdAt)
+        ? { entering: FadeIn.duration(200) }
+        : {})}
     >
       <WorkLogPressable
         trailing={

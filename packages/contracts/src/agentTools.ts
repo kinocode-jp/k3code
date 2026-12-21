@@ -140,6 +140,7 @@ export const GoogleGeminiOperation = Schema.Union([
   Schema.Struct({ op: Schema.Literal("quota") }),
   Schema.Struct({
     op: Schema.Literal("ask"),
+    chat: Schema.optionalKey(Schema.Boolean),
     prompt: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(100_000)),
     model: Schema.optionalKey(GoogleGeminiModel),
     system: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(20_000))),
@@ -221,6 +222,8 @@ export const GoogleUsageRequest = Schema.Union([
       "login",
       "gemini",
       "geminiStatus",
+      "connectGeminiChat",
+      "forgetGeminiChat",
       "forgetGemini",
       "disconnect",
     ]),
@@ -259,6 +262,7 @@ export const GoogleUsageResult = Schema.Union([
   GoogleGeminiResult,
   Schema.Struct({
     kind: Schema.Literal("geminiStatus"),
+    chat: Schema.optionalKey(Schema.Boolean),
     configured: Schema.Boolean,
     signedIn: Schema.Boolean,
     agent: Schema.Boolean,
@@ -317,12 +321,30 @@ export const GoogleUsageResult = Schema.Union([
 export type GoogleUsageResult = typeof GoogleUsageResult.Type;
 
 const ColabJobId = Schema.String.check(Schema.isPattern(/^k3-[0-9a-f]{16}$/));
+const storage = Schema.optionalKey(
+  Schema.Struct({
+    mode: Schema.Literals(["folder", "drive", "upload"]),
+    directory: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(4096)),
+  }),
+);
 export const ColabRequest = Schema.Union([
-  Schema.Struct({ action: Schema.Literals(["check", "login"]) }),
-  Schema.Struct({ action: Schema.Literal("stop"), jobId: ColabJobId }),
+  Schema.Struct({
+    action: Schema.Literals([
+      "check",
+      "login",
+      "disconnectColab",
+      "connectDrive",
+      "disconnectDrive",
+    ]),
+    storage,
+  }),
+  Schema.Struct({ action: Schema.Literals(["stop", "retryDrive"]), jobId: ColabJobId, storage }),
 ]);
 export type ColabRequest = typeof ColabRequest.Type;
 export const ColabReport = Schema.Struct({
+  colabConnected: Schema.optionalKey(Schema.Boolean),
+  colabSignInError: Schema.optionalKey(Schema.Literals(["missing", "error"])),
+  drive: Schema.optionalKey(Schema.Literals(["ready", "signIn", "missing", "error"])),
   status: Schema.Literals(["ready", "signIn", "error"]),
   account: Schema.NullOr(
     Schema.Struct({
@@ -334,6 +356,8 @@ export const ColabReport = Schema.Struct({
   jobs: Schema.Array(
     Schema.Struct({
       id: ColabJobId,
+      driveFolder: Schema.optionalKey(Schema.String),
+      upload: Schema.optionalKey(Schema.Literals(["sending", "failed", "saved"])),
       gpu: Schema.String,
       phase: Schema.Literals(["done", "failed", "cancelled", "running", "stopping", "unknown"]),
     }),

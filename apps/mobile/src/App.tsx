@@ -17,6 +17,12 @@ import {
 } from "react-native";
 import { RenderErrorBoundary, type RenderFailureProps } from "./components/RenderErrorBoundary";
 import { errorDetailsPreview } from "./components/RenderErrorBoundary.logic";
+import {
+  clearActiveFatalError,
+  getActiveFatalError,
+  installGlobalFatalErrorGuard,
+  subscribeFatalError,
+} from "./features/diagnostics/local-crash-log";
 import { copyTextWithHaptic } from "./lib/copyTextWithHaptic";
 import { m } from "./i18n/messages";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
@@ -47,6 +53,7 @@ import {
   pruneIncomingShareImports,
   startIncomingShareInbox,
 } from "./features/sharing/IncomingShareProvider";
+import { installBotNotificationIconSync } from "./features/agent-awareness/botNotificationIcons";
 import {
   installAgentNotificationNavigation,
   setAgentNotificationPathname,
@@ -274,6 +281,7 @@ const appServiceDisposers = [
   installComposerAttachmentUploads(),
   startIncomingShareInbox(),
   installAgentNotificationNavigation(linkToAppPath),
+  installBotNotificationIconSync(),
   installAppShortcuts(linkToAppPath),
   installK3RelayLinks(appAtomRegistry, linkToAppPath),
   installK3RelayNotificationRefresh(),
@@ -410,9 +418,36 @@ function AppRenderFailure({ details, retry }: RenderFailureProps) {
   );
 }
 
+installGlobalFatalErrorGuard();
+
 export default function App() {
+  const [fatalDetails, setFatalDetails] = useState<string | null>(() => getActiveFatalError());
+  const [recoveryKey, setRecoveryKey] = useState(0);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to uncaught fatal JS/worklet errors intercepted outside React's render tree
+  useEffect(
+    () => subscribeFatalError((details) => setFatalDetails((current) => current ?? details)),
+    [],
+  );
+
+  if (fatalDetails !== null) {
+    return (
+      <AppRenderFailure
+        details={fatalDetails}
+        retry={() => {
+          clearActiveFatalError();
+          setFatalDetails(null);
+          setRecoveryKey((current) => current + 1);
+        }}
+      />
+    );
+  }
+
   return (
-    <RenderErrorBoundary renderFallback={(failure) => <AppRenderFailure {...failure} />}>
+    <RenderErrorBoundary
+      key={recoveryKey}
+      renderFallback={(failure) => <AppRenderFailure {...failure} />}
+    >
       <RegistryContext.Provider value={appAtomRegistry}>
         <CloudAuthProvider>
           <AppearancePreferencesProvider>

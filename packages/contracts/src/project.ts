@@ -108,10 +108,18 @@ export const ProjectMonogramText = TrimmedNonEmptyString.check(
   Schema.isPattern(/^[\p{L}\p{N}][\p{L}\p{N}\p{M}\u200c\u200d]*$/u),
 );
 
+export const ProjectHexColor = TrimmedNonEmptyString.check(Schema.isPattern(/^#[0-9a-fA-F]{6}$/));
+export type ProjectHexColor = typeof ProjectHexColor.Type;
+
+export const ProjectBotBodyColor = Schema.Union([ProjectIconColor, ProjectHexColor]);
+export type ProjectBotBodyColor = typeof ProjectBotBodyColor.Type;
+
 const ProjectLucideIcon = Schema.Struct({
   kind: Schema.Literal("lucide"),
   name: ProjectLucideIconName,
   color: ProjectIconColor,
+  eyeColor: Schema.optional(ProjectHexColor),
+  bodyColor: Schema.optional(ProjectBotBodyColor),
 });
 const ProjectEmojiIcon = Schema.Struct({
   kind: Schema.Literal("emoji"),
@@ -151,7 +159,13 @@ const fromLegacyMonogram = (icon: ProjectIconMember): ProjectIconOverride => {
   if (icon.kind !== "lucide") return icon;
   const text = icon.monogramText ?? icon.monogram;
   return text === undefined
-    ? { kind: "lucide", name: icon.name, color: icon.color }
+    ? {
+        kind: "lucide",
+        name: icon.name,
+        color: icon.color,
+        ...(icon.eyeColor === undefined ? {} : { eyeColor: icon.eyeColor }),
+        ...(icon.bodyColor === undefined ? {} : { bodyColor: icon.bodyColor }),
+      }
     : { kind: "monogram", text, color: icon.color };
 };
 

@@ -84,6 +84,7 @@ describe("pi T3 MCP injection", () => {
       launchArgs: [],
       environment: {
         [T3_MCP_URL_ENV]: "http://127.0.0.1:9999/stale",
+        K3_PI_GEMINI: "1",
         [T3_MCP_BEARER_ENV]: "stale-token",
         [T3_MCP_BROWSER_TOOLS_ENV]: "1",
         [T3_PI_MCP_EXTENSION_PATH_ENV]: "/stale/extension.ts",
@@ -98,6 +99,16 @@ describe("pi T3 MCP injection", () => {
       "--extension",
       "/tmp/cache/pi-t3-mcp-extension.ts",
     ]);
+    assert.isUndefined(permissionOnly.env.K3_PI_GEMINI);
+    const gemini = buildPiRpcLaunch({
+      launchArgs: ["--no-extensions", "--provider", "k3-gemini", "--model", "auto"],
+      environment: {},
+      mcpSession: undefined,
+      extensionPath: "/tmp/cache/pi-t3-mcp-extension.ts",
+    });
+    assert.equal(gemini.env.K3_PI_GEMINI, "1");
+    assert.include(gemini.args, "--no-extensions");
+    assert.include(gemini.args, "--extension");
     assert.isUndefined(permissionOnly.env[T3_MCP_URL_ENV]);
     assert.isUndefined(permissionOnly.env[T3_MCP_BEARER_ENV]);
     assert.isUndefined(permissionOnly.env[T3_MCP_BROWSER_TOOLS_ENV]);

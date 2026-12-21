@@ -53,6 +53,23 @@ class T3AgentNotificationsModule : Module() {
       appContext.reactContext?.let { RelayNotify.removeKey(it, name) }
     }
 
+    AsyncFunction("setBotNotificationIcon") {
+        environmentId: String,
+        botId: String,
+        imageTag: String,
+        imageBase64: String
+      ->
+      appContext.reactContext?.let {
+        BotNotificationIcon.saveCachedIcon(it, environmentId, botId, imageTag, imageBase64)
+      } ?: false
+    }
+
+    AsyncFunction("removeBotNotificationIcon") { environmentId: String, botId: String ->
+      appContext.reactContext?.let {
+        BotNotificationIcon.removeCachedIcon(it, environmentId, botId)
+      }
+    }
+
     Function("setRelayActivityEnabled") { enabled: Boolean ->
       appContext.reactContext?.let { AgentNotifications.setRelayActivityEnabled(it, enabled) }
     }

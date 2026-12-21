@@ -118,6 +118,7 @@ import type { LegendListRef } from "@legendapp/list/react";
 import { useAtomValue } from "@effect/atom-react";
 
 import { type DraftId, useComposerDraftStore } from "../composerDraftStore";
+import { BotGlyphIcon } from "./bots/BotGlyphIcon";
 import { isDesktopLocalConnectionTarget } from "../connection/desktopLocal";
 import { useDesktopLocalBootstraps } from "../connection/useDesktopLocalBootstraps";
 import { useHandleNewThread } from "../hooks/useHandleNewThread";
@@ -2235,7 +2236,7 @@ function OpenCommandPaletteDialog(props: {
     value: "action:bots",
     searchTerms: ["bots", "bot", "jobs", "automations", gt`Bots`, gt`Jobs`],
     title: gt`Manage bots`,
-    icon: <BotIcon className={ITEM_ICON_CLASS} />,
+    icon: <BotGlyphIcon className={ITEM_ICON_CLASS} />,
     run: async () => {
       await navigate({ to: "/bots" });
     },

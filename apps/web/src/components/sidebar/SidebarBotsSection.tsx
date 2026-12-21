@@ -19,7 +19,6 @@ import {
 
 import { msg, T, useGT, useMessages } from "gt-react";
 import {
-  BotIcon,
   ChevronDownIcon,
   Columns2Icon,
   EllipsisIcon,
@@ -78,6 +77,7 @@ import {
   openNewBotFromBotDialog,
 } from "../bots/BotDialogs";
 import { BotAvatar } from "../bots/BotAvatar";
+import { BotGlyphIcon } from "../bots/BotGlyphIcon";
 import { useBotActions } from "../bots/useBotActions";
 import { runtimeModeConfig } from "../chat/runtimeModeConfig";
 import { Button } from "../ui/button";
@@ -655,7 +655,7 @@ export function SidebarModeSwitcher({
               : "text-sidebar-muted-foreground hover:text-sidebar-foreground",
           )}
         >
-          <BotIcon className="size-3.5 shrink-0" aria-hidden />
+          <BotGlyphIcon className="size-3.5 shrink-0" aria-hidden />
           <span className="truncate">
             <T>Bots</T>
           </span>
@@ -736,7 +736,7 @@ export function SidebarBotsSection({
               className="flex items-center justify-between gap-2 px-2 py-1 text-2xs font-medium text-sidebar-muted-foreground"
             >
               <span className="flex min-w-0 items-center gap-1.5">
-                <BotIcon className="size-3.5 shrink-0" aria-hidden />
+                <BotGlyphIcon className="size-3.5 shrink-0" aria-hidden />
                 <T>Bots</T>
                 {botProjectKeys.size > 0 ? (
                   <span className="tabular-nums text-sidebar-muted-foreground/80">
@@ -806,7 +806,7 @@ export function SidebarBotsSection({
                 }
               >
                 <span className="flex min-w-0 items-center gap-1.5">
-                  <BotIcon className="size-3.5 shrink-0" aria-hidden />
+                  <BotGlyphIcon className="size-3.5 shrink-0" aria-hidden />
                   <T>Bots</T>
                 </span>
               </CollapsibleSectionHeader>
