@@ -475,7 +475,7 @@ const samePrompt = (a: Prompt | undefined, b: Prompt | undefined) =>
   a?.enabled === b?.enabled &&
   a?.icon === b?.icon;
 
-export function applyQuickPromptEdit(
+function applyQuickPromptEdit(
   current: ServerSettings["quickPrompts"],
   { base, next }: QuickPromptEdit,
 ): ServerSettings["quickPrompts"] {

@@ -367,14 +367,16 @@ export const headlessServeOutput = Effect.fn("headlessServeOutput")(function* (o
     );
   }
   const { baseDir } = yield* ServerConfig.ServerConfig;
+  // A bare `k3 pair` pairs the default home, so a service managed from another
+  // --base-dir has to name that home or the device pairs the wrong server.
   const pairCommand =
     baseDir === (yield* resolveBaseDir(undefined))
-      ? "t3 pair"
-      : `t3 pair --base-dir ${hostShellWord(yield* HostProcess.Platform, baseDir)}`;
+      ? "k3 pair"
+      : `k3 pair --base-dir ${hostShellWord(yield* HostProcess.Platform, baseDir)}`;
   return [
     "K3 Code server is ready.",
     `Connection string: ${yield* resolveServeConnectionString}`,
-    "Run `k3 pair` on this machine to connect a device.",
+    `Run \`${pairCommand}\` on this machine to connect a device.`,
     "",
   ].join("\n");
 });
