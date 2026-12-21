@@ -56,6 +56,22 @@ import {
 } from "./model.ts";
 import { ModelSelection } from "./modelSelection.ts";
 import { ProviderDriverKind, ProviderInstanceId } from "./providerInstance.ts";
+import { BotId } from "./bot.ts";
+
+const OrchestratorMcpScheduledTaskBot = BotId.annotate({
+  description:
+    "Run as this bot (`t3_bot_list`): its project, model and modes, in its folder. Replaces `projectId`.",
+});
+
+const OrchestratorMcpScheduledTaskBotModes = Schema.Literals(["bot", "capped"]).annotate({
+  description:
+    "`bot` (default): the bot's own permissions; refused when broader than yours. `capped`: keep the bot's project, model and folder, at no more than your permissions.",
+});
+
+const OrchestratorMcpScheduledTaskWorkspace = Schema.Literals(["checkout", "worktree"]).annotate({
+  description:
+    "`checkout`: the project folder as it is. `worktree`: a fresh worktree per run. Default: checkout for a bot or a bound thread, else worktree.",
+});
 
 const OrchestratorMcpPrompt = TrimmedNonEmptyString.check(Schema.isMaxLength(120_000));
 const OrchestratorMcpTitle = TrimmedNonEmptyString.check(Schema.isMaxLength(512));
@@ -975,6 +991,9 @@ export const OrchestratorMcpScheduleTaskInput = Schema.Struct({
       description: "Use `auto` when the bound thread's agent waits in one long turn.",
     }),
   ),
+  workspace: Schema.optional(OrchestratorMcpScheduledTaskWorkspace),
+  botId: Schema.optional(OrchestratorMcpScheduledTaskBot),
+  botModes: Schema.optional(OrchestratorMcpScheduledTaskBotModes),
   clientRequestId: Schema.optional(OrchestratorMcpClientRequestId),
 });
 export type OrchestratorMcpScheduleTaskInput = typeof OrchestratorMcpScheduleTaskInput.Type;
@@ -1046,6 +1065,9 @@ export const OrchestratorMcpUpdateScheduledTaskInput = Schema.Struct({
   bindToCurrentThread: Schema.optional(Schema.Boolean),
   freshSession: Schema.optional(Schema.Boolean),
   sendMode: OrchestratorMcpScheduleTaskInput.fields.sendMode,
+  workspace: OrchestratorMcpScheduleTaskInput.fields.workspace,
+  botId: OrchestratorMcpScheduleTaskInput.fields.botId,
+  botModes: OrchestratorMcpScheduleTaskInput.fields.botModes,
 });
 export type OrchestratorMcpUpdateScheduledTaskInput =
   typeof OrchestratorMcpUpdateScheduledTaskInput.Type;

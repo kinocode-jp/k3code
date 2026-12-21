@@ -419,6 +419,8 @@ export default defineConfig({
       // `gt generate` writes them back. The i18n:check gate keeps them honest.
       "apps/*/src/i18n/translations/*.json",
       "*.icon/**",
+      // gt generate rewrites these catalogs in its own layout; formatting them churns every line.
+      "apps/*/src/i18n/translations/*.json",
     ],
     sortPackageJson: {},
     overrides: [

@@ -410,11 +410,14 @@ function BotMoreMenu(props: {
         </MenuItem>
         <MenuItem
           onClick={() =>
-            void navigate({ to: "/settings/scheduled-tasks", search: { environmentId } })
+            void navigate({
+              to: "/settings/scheduled-tasks",
+              search: { environmentId, botId: bot.id },
+            })
           }
         >
           <CalendarPlusIcon aria-hidden />
-          <T>Schedule work or react to a webhook</T>
+          <T>Schedule work for this bot or react to a webhook</T>
         </MenuItem>
         <MenuItem
           onClick={() =>

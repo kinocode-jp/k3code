@@ -39,6 +39,10 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { SettingsScreen } from "../settings/components/SettingsScreen";
 import { SettingsSection } from "../settings/components/SettingsSection";
 import { SettingsSwitchRow } from "../settings/components/SettingsSwitchRow";
+import { useScheduledTaskEditor } from "../settings/scheduled-task-editor";
+import { startScheduledTaskEditor } from "../settings/scheduled-task-editor-state";
+import { changeDraftBot } from "../settings/scheduledTaskDraft";
+import { useSettingsEnvironmentFilter } from "../settings/settings-environment-filter";
 import { editBotDraft, startBotDraft } from "./bot-draft-state";
 import { BotIconPickerSection } from "./BotIconPickerSection";
 import { useBot, botOfThread } from "./useBots";
@@ -94,6 +98,8 @@ function BotPage(props: {
   const insets = useSafeAreaInsets();
   const navigation = useNavigation();
   const actions = useBotActions(environmentId);
+  const { draftForEnvironment } = useScheduledTaskEditor();
+  const { availableTargets } = useSettingsEnvironmentFilter();
   const bot = useBot(environmentId, botId);
   const shells = useVisibleThreadShells();
   const locale = useLocale();
@@ -420,8 +426,22 @@ function BotPage(props: {
             ))}
             <ListRow
               icon="calendar.badge.clock"
-              label={gt`Schedule work or react to a webhook`}
-              onPress={() => navigation.navigate("SettingsScheduledTasks")}
+              label={gt`Schedule work for this bot or react to a webhook`}
+              onPress={() => {
+                const target = availableTargets.find(
+                  (entry) => entry.environmentId === environmentId,
+                );
+                if (!target) {
+                  navigation.navigate("SettingsScheduledTasks");
+                  return;
+                }
+                startScheduledTaskEditor({
+                  environmentId,
+                  environmentLabel: target.label,
+                  draft: changeDraftBot(draftForEnvironment(environmentId), bot),
+                });
+                navigation.navigate("SettingsScheduledTaskNew");
+              }}
             />
           </SettingsSection>
         </>

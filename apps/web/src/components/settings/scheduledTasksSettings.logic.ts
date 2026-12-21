@@ -2,6 +2,8 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { isWebhookDedupeTemplate } from "@t3tools/contracts";
 import {
+  type Bot,
+  BotId,
   EnvironmentId,
   MAX_WEBHOOK_DELIVERY_AGE_MINUTES,
   type ProjectId,
@@ -28,6 +30,7 @@ import {
   type WebhookFilterDraft,
 } from "@t3tools/client-runtime/scheduled-task-webhook";
 import { scheduleTimeZoneLabel } from "@t3tools/client-runtime/scheduled-task-time-zone";
+import { scheduledTaskBotFields } from "@t3tools/client-runtime/scheduled-task-bot";
 import { weekdayShortLabel as sharedWeekdayShortLabel } from "@t3tools/client-runtime/weekday-label";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
 import { type M, mSource, getLocale, msg, type Msg } from "gt-react";
@@ -109,9 +112,12 @@ export function matchesScheduledTaskScope(
 const decodeEnvironmentId = Schema.decodeUnknownOption(EnvironmentId);
 const decodeScheduledTaskId = Schema.decodeUnknownOption(ScheduledTaskId);
 
+const decodeBotId = Schema.decodeUnknownOption(BotId);
+
 export function validateScheduledTasksSearch(raw: Record<string, unknown>): {
   environmentId?: EnvironmentId | undefined;
   taskId?: ScheduledTaskId | undefined;
+  botId?: BotId | undefined;
 } {
   // A present but invalid key decodes to explicit undefined so the router's search merge cannot
   // keep the raw value; an absent key stays absent so retainSettingsScope still carries the scope.
@@ -121,6 +127,9 @@ export function validateScheduledTasksSearch(raw: Record<string, unknown>): {
       : {}),
     ...(Object.hasOwn(raw, "taskId")
       ? { taskId: Option.getOrUndefined(decodeScheduledTaskId(raw.taskId)) }
+      : {}),
+    ...(Object.hasOwn(raw, "botId")
+      ? { botId: Option.getOrUndefined(decodeBotId(raw.botId)) }
       : {}),
   };
 }
@@ -410,6 +419,36 @@ export function changeDraftProject(
     return draft.threadMode === "new_thread" ? unbindDraftFromThread(restored) : restored;
   }
   return { ...unbindDraftFromThread(draft), projectId, baseRef: "", existingWorktreePath: "" };
+}
+
+/**
+ * Bot をやめて別のプロジェクトへ移す。Bot のフォルダー向けに選んだチェックアウトは残さず、
+ * MCP と同じく新しいスレッドは共有のチェックアウトに置かない。保存済みの作業場所に戻る場合はそれを使う。
+ */
+export function leaveDraftBot(
+  draft: DraftState,
+  projectId: string,
+  saved: Pick<ScheduledTask, "projectId" | "threadId" | "workspaceStrategy"> | null = null,
+): DraftState {
+  const moved = changeDraftProject(draft, projectId, saved);
+  const restored = saved !== null && moved.projectId === saved.projectId;
+  return moved.workspaceMode === "root" && !moved.threadId && !restored
+    ? { ...moved, workspaceMode: "worktree", startFromOrigin: true }
+    : moved;
+}
+
+export function changeDraftBot(
+  draft: DraftState,
+  bot: Pick<Bot, "projectId" | "modelSelection" | "runtimeMode" | "interactionMode">,
+  saved: Pick<ScheduledTask, "projectId" | "threadId" | "workspaceStrategy"> | null = null,
+): DraftState {
+  const fields = scheduledTaskBotFields(bot);
+  return {
+    ...changeDraftProject(draft, fields.projectId, saved),
+    ...fields,
+    baseRef: "",
+    existingWorktreePath: "",
+  };
 }
 
 export function scheduledTaskDefaultModel(

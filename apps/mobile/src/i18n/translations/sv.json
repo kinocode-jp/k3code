@@ -21253,7 +21253,7 @@
   "529399d8e2140145": "Checks every few hours for anything waiting on you.",
   "16d52229ada6786c": "Granskar nya konversationer dagligen för att destillera minnen och förbättra färdigheter.",
   "b7458291647ec7b7": "Det gick inte att ändra automatiseringen",
-  "691639c6f0554c19": "Schedule work or react to a webhook",
+  "79e1f86f4b259c3d": "Schemalägg arbete för den här boten eller reagera på en webhook",
   "a7b06e7238a05ab5": "What it remembers",
   "ea2bada4b4ffe74d": "Arbetsbeskrivningar (SKILL.md) som laddas automatiskt i alla leverantörer.",
   "d6bf47e6298cdfe2": "Inga färdigheter än. Botar skapar och förbättrar färdigheter när de lär sig.",
@@ -24159,6 +24159,16 @@
   "2b79cc41a1d0bc6a": "Vänta tills uppgiften har sparats innan du lämnar.",
   "ca125bcb6f054c11": "Anslut en miljö för att skapa en schemalagd uppgift.",
   "6736b8861264ef69": "Inga miljöer matchar de aktuella filtren. Ändra filtren för att skapa en uppgift.",
+  "02cd53ad12e4a028": [
+    "Körs i mappen för ",
+    [
+      "name"
+    ],
+    ", med dess modell och behörigheter."
+  ],
+  "7ab46273defa76da": "Körs i projektet du väljer, med modellen du väljer.",
+  "2bbfe3399cc07c48": "Körs som",
+  "f60b3ccfb68bb815": "Ingen bot",
   "88371b74f569f3ce": [
     "Tid, ",
     [

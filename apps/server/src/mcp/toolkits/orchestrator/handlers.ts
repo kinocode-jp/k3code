@@ -1,7 +1,8 @@
-import { OrchestratorMcpFailure } from "@t3tools/contracts";
+import { type BotId, OrchestratorMcpFailure } from "@t3tools/contracts";
 import { OrchestratorToolkit } from "./tools.ts";
 import * as Effect from "effect/Effect";
 
+import * as BotService from "../../../bots/BotService.ts";
 import * as PeerForwarding from "../../../peer/PeerForwarding.ts";
 import * as PeerLinkRequests from "../../../peer/PeerLinkRequests.ts";
 import * as PeerLinks from "../../../peer/PeerLinks.ts";
@@ -20,6 +21,29 @@ const groupsHidden = Effect.map(
   (scope) => scope.threadGroups !== true,
 );
 const withoutGroup = <T extends { readonly group?: unknown }>({ group: _, ...thread }: T) => thread;
+
+const scheduledTaskBot = Effect.fn("scheduledTaskBot")(function* (botId: BotId | undefined) {
+  if (botId === undefined) return undefined;
+  const { bots } = yield* (yield* BotService.BotService)
+    .list()
+    .pipe(
+      Effect.mapError(
+        (cause) =>
+          new OrchestratorMcpFailure({ code: "orchestration_error", message: cause.message }),
+      ),
+    );
+  const enabled = bots.filter((bot) => bot.enabled);
+  const target = enabled.find((bot) => bot.id === botId);
+  if (target === undefined) {
+    return yield* new OrchestratorMcpFailure({
+      code: "invalid_request",
+      message: `No enabled bot \`${botId}\`. Enabled bots: ${
+        enabled.map((bot) => `"${bot.name}" (\`${bot.id}\`)`).join(", ") || "none"
+      }.`,
+    });
+  }
+  return { target, others: enabled };
+});
 
 const UNMATCHED_WAIT_CODES = {
   finished: "task_not_found_finished",
@@ -122,7 +146,8 @@ const handlers = {
           }
           const scope = yield* McpInvocationContext.McpInvocationContext;
           const service = yield* OrchestratorMcpService.OrchestratorMcpService;
-          return yield* service.scheduleTask(scope, { ...input, prompt, schedule });
+          const bot = yield* scheduledTaskBot(input.botId);
+          return yield* service.scheduleTask(scope, { ...input, prompt, schedule }, bot);
         }),
       // A scheduled run starts long after its caller, with nothing to carry the link.
       { refused: "schedule tasks in this environment" },
@@ -137,21 +162,31 @@ const handlers = {
         freshSession,
         bindToCurrentThread,
         sendMode,
+        workspace,
+        botId,
+        botModes,
       }) =>
         Effect.gen(function* () {
           if (scheduledTaskId === undefined) return yield* Effect.die("unreachable");
           const scope = yield* McpInvocationContext.McpInvocationContext;
           const service = yield* OrchestratorMcpService.OrchestratorMcpService;
-          return yield* service.updateScheduledTask(scope, {
-            scheduledTaskId,
-            prompt,
-            title,
-            schedule,
-            enabled,
-            freshSession,
-            bindToCurrentThread,
-            sendMode,
-          });
+          const bot = yield* scheduledTaskBot(botId);
+          return yield* service.updateScheduledTask(
+            scope,
+            {
+              scheduledTaskId,
+              prompt,
+              title,
+              schedule,
+              enabled,
+              freshSession,
+              bindToCurrentThread,
+              sendMode,
+              workspace,
+              botModes,
+            },
+            bot,
+          );
         }),
     ),
   ),

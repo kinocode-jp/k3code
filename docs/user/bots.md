@@ -84,7 +84,8 @@ The **…** menu on the bot's card in its thread details holds what is not wante
 - **Tell me when it finishes** turns off the notification for the bot's finished turns on the
   device you are using, which suits a bot that looks around on a timer. It still notifies you when
   it needs an approval or an answer.
-- **Schedule work or react to a webhook** and **Delete bot**.
+- **Schedule work for this bot or react to a webhook** opens a new scheduled task already set to
+  run as the bot, and **Delete bot**.
 
 On a phone, **Bot settings** has the same **Tell me when it finishes** switch, kept on that phone. A
 host the phone is connected to through the K3 relay learns it at once (the others, the next
@@ -101,6 +102,12 @@ makes an ordinary scheduled task, so its timing and wording can be changed like 
 
 A bot's automations are ordinary scheduled tasks: an interval, a time of day, a one-time run, or a
 webhook. Because they are bound to the bot's thread, each run continues the same conversation.
+
+Any scheduled task can also run as a bot: pick it under **Runs as** in the task's form. The task
+then runs in the bot's folder, as it is, with the bot's model and permissions, instead of in a new
+worktree. Agents can do the same with `schedule_task`. An agent cannot pick a bot with more
+permissions than its own thread; it asks you instead, offering a bot within its permissions or a
+run with the bot's folder and model at the lower permissions.
 
 To have a bot start work when something happens, give the task a webhook schedule and point your
 service at the URL it prints. To chain several stages (triage, a fix, your approval, a release),
