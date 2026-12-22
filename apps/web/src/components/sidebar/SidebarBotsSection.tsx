@@ -1,6 +1,5 @@
 import { isSetupGuide, visibleBotRows } from "@t3tools/shared/k3GuideBot";
 import { menuWithSettings, settingTarget, threadSettings } from "~/settingTargets";
-import { requestBotPage } from "../bots/BotScreen";
 import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
@@ -30,8 +29,6 @@ import {
   PlusIcon,
 } from "lucide-react";
 import {
-  useEffect,
-  useRef,
   useState,
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
@@ -47,8 +44,7 @@ import {
 } from "@t3tools/contracts";
 import { SidebarBotsLayout } from "@t3tools/contracts/settings";
 
-import { outsideWindow } from "~/popoutLayout";
-import { popOutThread, showPopout } from "~/threadPopoutActions";
+import { popOutThread } from "~/threadPopoutActions";
 import { threadPopoutsSupported } from "~/threadPopoutStore";
 import { getClientSettings, updateClientSettings, useClientSettings } from "~/hooks/useSettings";
 import { useShownThreadRouteTarget } from "~/hooks/useShownThreadRouteTarget";
@@ -57,7 +53,6 @@ import { contextMenuSourceOf } from "~/contextMenuSource";
 import { readLocalApi } from "~/localApi";
 import { cn } from "~/lib/utils";
 import { requestWorkspaceContentFocus } from "~/lib/workspaceFocus";
-import { clearPaneDrag, getPaneDragState, updatePaneDrag } from "~/panes/paneDrag";
 import { selectActivePaneLeaf, selectOpenPaneThreadKeys, usePaneStore } from "~/panes/paneStore";
 import type { SplitDirection } from "~/panes/paneTree.logic";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
@@ -78,7 +73,8 @@ import {
 } from "../bots/BotDialogs";
 import { BotAvatar } from "../bots/BotAvatar";
 import { BotGlyphIcon } from "../bots/BotGlyphIcon";
-import { useBotActions } from "../bots/useBotActions";
+import { BOT_MENU_PAGES, useBotActions } from "../bots/useBotActions";
+import { useBotCopy } from "../bots/useBotCopy";
 import { runtimeModeConfig } from "../chat/runtimeModeConfig";
 import { Button } from "../ui/button";
 import { CollapsibleSectionHeader } from "../ui/collapsible-section-header";
@@ -95,191 +91,12 @@ import {
 import { useSidebar } from "../ui/sidebar";
 import { toastManager } from "../ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+import { BotThreadDropLine, botThreadRowProps, useBotThreadDrag } from "./botThreadDrag";
 import { isAppModalPage } from "./mainAppLocation";
 
 const botPinSchema = Schema.Array(Schema.String);
 const BOTS_EXPANDED_KEY = "t3-sidebar-bots-expanded";
 const BOT_COLLAPSED_KEY = "k3code:sidebar:bot-collapsed";
-const BOT_DRAG_ACTIVATION_DISTANCE_PX = 6;
-
-const BOT_MENU_PAGES = {
-  "page:settings": "settings",
-  "page:history": "history",
-  "page:automations": "automations",
-  "page:memory": "memory",
-} as const;
-
-function startBotThreadPaneDrag(
-  event: ReactPointerEvent<HTMLElement>,
-  threadRef: ScopedThreadRef,
-  label: string,
-  registerCleanup: (cleanup: (() => void) | null) => void,
-): void {
-  if (!event.isPrimary || event.button !== 0) return;
-
-  const pointerId = event.pointerId;
-  const startX = event.clientX;
-  const startY = event.clientY;
-  let dragging = false;
-  let cleanedUp = false;
-  let cleanupClickSuppression: (() => void) | null = null;
-
-  const syncRegisteredCleanup = () => {
-    registerCleanup(cleanedUp && cleanupClickSuppression === null ? null : teardown);
-  };
-
-  const suppressPendingClick = (afterPointerUp: boolean) => {
-    cleanupClickSuppression?.();
-    let timeoutId: number | null = null;
-    const clear = () => {
-      if (timeoutId !== null) {
-        window.clearTimeout(timeoutId);
-        timeoutId = null;
-      }
-      window.removeEventListener("click", onClick, true);
-      window.removeEventListener("pointerdown", clear, true);
-      window.removeEventListener("pointerup", onReleased, true);
-      window.removeEventListener("pointercancel", clear, true);
-      window.removeEventListener("keydown", clear, true);
-      window.removeEventListener("blur", clear);
-      document.removeEventListener("visibilitychange", clear);
-      if (cleanupClickSuppression === clear) {
-        cleanupClickSuppression = null;
-      }
-      syncRegisteredCleanup();
-    };
-    const onClick = (clickEvent: MouseEvent) => {
-      clickEvent.preventDefault();
-      clickEvent.stopPropagation();
-      clear();
-    };
-    const onReleased = () => {
-      if (timeoutId !== null) return;
-      timeoutId = window.setTimeout(clear, 0);
-    };
-    cleanupClickSuppression = clear;
-    syncRegisteredCleanup();
-    window.addEventListener("click", onClick, true);
-    window.addEventListener("pointerdown", clear, true);
-    window.addEventListener("pointercancel", clear, true);
-    window.addEventListener("keydown", clear, true);
-    window.addEventListener("blur", clear);
-    document.addEventListener("visibilitychange", clear);
-    if (afterPointerUp) {
-      timeoutId = window.setTimeout(clear, 0);
-    } else {
-      window.addEventListener("pointerup", onReleased, true);
-    }
-  };
-
-  const clearSelectionDuringDrag = () => {
-    if (dragging) {
-      window.getSelection()?.removeAllRanges();
-    }
-  };
-
-  const cleanup = () => {
-    if (cleanedUp) return;
-    cleanedUp = true;
-    window.removeEventListener("pointermove", onPointerMove, true);
-    window.removeEventListener("pointerup", onPointerUp, true);
-    window.removeEventListener("pointercancel", onPointerCancel, true);
-    window.removeEventListener("keydown", onKeyDown, true);
-    window.removeEventListener("blur", onAbort);
-    document.removeEventListener("visibilitychange", onVisibilityChange);
-    document.removeEventListener("selectionchange", clearSelectionDuringDrag);
-    syncRegisteredCleanup();
-  };
-
-  const abort = (suppressClick: boolean) => {
-    const wasDragging = dragging;
-    cleanup();
-    if (wasDragging) {
-      clearPaneDrag();
-      if (suppressClick) {
-        suppressPendingClick(false);
-      }
-    }
-  };
-
-  const teardown = () => {
-    abort(false);
-    cleanupClickSuppression?.();
-  };
-
-  const onPointerMove = (moveEvent: PointerEvent) => {
-    if (moveEvent.pointerId !== pointerId) return;
-    if ((moveEvent.buttons & 1) === 0) {
-      abort(false);
-      return;
-    }
-    const dx = moveEvent.clientX - startX;
-    const dy = moveEvent.clientY - startY;
-    if (!dragging) {
-      if (Math.hypot(dx, dy) < BOT_DRAG_ACTIVATION_DISTANCE_PX) return;
-      dragging = true;
-      window.getSelection()?.removeAllRanges();
-      document.addEventListener("selectionchange", clearSelectionDuringDrag);
-    }
-    moveEvent.preventDefault();
-    updatePaneDrag({
-      source: { kind: "target", target: { kind: "server", threadRef } },
-      label,
-      point: { x: moveEvent.clientX, y: moveEvent.clientY },
-      showGhost: true,
-    });
-  };
-
-  const onPointerUp = (upEvent: PointerEvent) => {
-    if (upEvent.pointerId !== pointerId) return;
-    const wasDragging = dragging;
-    cleanup();
-    if (!wasDragging) return;
-    suppressPendingClick(true);
-    const current = getPaneDragState();
-    clearPaneDrag();
-    if (
-      threadPopoutsSupported &&
-      getClientSettings().threadPopoutWindowsEnabled &&
-      outsideWindow({ x: upEvent.clientX, y: upEvent.clientY })
-    ) {
-      showPopout({ kind: "project", threadRef }, upEvent);
-      return;
-    }
-    if (current?.preview) {
-      usePaneStore.getState().dropOnPane({
-        source: { kind: "target", target: { kind: "server", threadRef } },
-        targetPaneId: current.preview.targetPaneId,
-        position: current.preview.position,
-      });
-      requestWorkspaceContentFocus();
-    }
-  };
-
-  const onPointerCancel = (cancelEvent: PointerEvent) => {
-    if (cancelEvent.pointerId !== pointerId) return;
-    abort(false);
-  };
-
-  const onKeyDown = (keyEvent: KeyboardEvent) => {
-    if (keyEvent.key !== "Escape") return;
-    if (dragging) keyEvent.preventDefault();
-    abort(true);
-  };
-
-  const onAbort = () => abort(false);
-  const onVisibilityChange = () => {
-    if (document.hidden) abort(false);
-  };
-
-  registerCleanup(teardown);
-  window.addEventListener("pointermove", onPointerMove, true);
-  window.addEventListener("pointerup", onPointerUp, true);
-  window.addEventListener("pointercancel", onPointerCancel, true);
-  window.addEventListener("keydown", onKeyDown, true);
-  window.addEventListener("blur", onAbort);
-  document.addEventListener("visibilitychange", onVisibilityChange);
-}
 
 function readExpanded(): boolean {
   try {
@@ -933,10 +750,8 @@ function EnvironmentBotRows({
     | { readonly kind: "thread"; readonly threadId: ThreadId }
     | null
   >(null);
-  const dragCleanupRef = useRef<(() => void) | null>(null);
-
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- aborts any in-flight bot row pane drag if the sidebar section unmounts
-  useEffect(() => () => dragCleanupRef.current?.(), []);
+  const threadDrag = useBotThreadDrag(environmentId);
+  const botCopy = useBotCopy(environmentId);
 
   const isActivePaneEmpty = !isMobile && isActivePaneEmptyInStore;
   const activeRouteThreadKey =
@@ -960,12 +775,10 @@ function EnvironmentBotRows({
     event: ReactPointerEvent<HTMLAnchorElement>,
     threadRef: ScopedThreadRef,
     label: string,
+    ordered?: ReadonlyArray<EnvironmentThreadShell>,
   ) => {
     if (isMobile) return;
-    dragCleanupRef.current?.();
-    startBotThreadPaneDrag(event, threadRef, label, (cleanup) => {
-      dragCleanupRef.current = cleanup;
-    });
+    threadDrag.start(event, threadRef, label, actions.canOperate && ordered ? { ordered } : {});
   };
   const effectiveShowAll = showAllByDefault || showAll;
   const visibleBots = sidebarBots(bots, threadsByBotId, pins, environmentId, effectiveShowAll);
@@ -1068,6 +881,7 @@ function EnvironmentBotRows({
                 label: gt`Create bot from this one`,
                 disabled: !actions.canOperate,
               },
+              ...botCopy.items,
               { id: "manage" as const, label: gt`Manage bots` },
               {
                 id: "delete" as const,
@@ -1109,6 +923,10 @@ function EnvironmentBotRows({
           case "inherit":
             openNewBotFromBotDialog(environmentId, bot.id);
             break;
+          case "copy-bot-info":
+          case "copy-bot-id":
+            botCopy.copy(bot, clicked.value);
+            break;
           case "manage":
             if (isMobile) setOpenMobile(false);
             void router.navigate({ to: "/bots" });
@@ -1118,8 +936,7 @@ function EnvironmentBotRows({
           case "page:automations":
           case "page:memory":
             if (isMobile) setOpenMobile(false);
-            requestBotPage(bot.id, BOT_MENU_PAGES[clicked.value]);
-            actions.openThread(bot.homeThreadId);
+            actions.openSettings(bot.id, BOT_MENU_PAGES[clicked.value]);
             break;
           case "delete":
             openDeleteBotDialog(environmentId, bot.id);
@@ -1235,18 +1052,22 @@ function EnvironmentBotRows({
             "group/bot-thread relative flex items-center rounded-md hover:bg-sidebar-row-hover",
             isThreadActive && "bg-sidebar-row-active",
           )}
+          {...botThreadRowProps(threadRef)}
           data-setting-menu=""
           onContextMenu={(event) => {
             event.preventDefault();
             openThreadMenu({ x: event.clientX, y: event.clientY }, contextMenuSourceOf(event));
           }}
         >
+          <BotThreadDropLine target={threadDrag.dropTarget} threadRef={threadRef} />
           <Link
             to="/$environmentId/$threadId"
             params={buildThreadRouteParams(threadRef)}
             aria-current={isThreadActive ? "page" : undefined}
             draggable={false}
-            onPointerDown={(event) => handleBotThreadPointerDown(event, threadRef, displayTitle)}
+            onPointerDown={(event) =>
+              handleBotThreadPointerDown(event, threadRef, displayTitle, activeThreads)
+            }
             onClick={(event) => handleBotThreadClick(event, thread.id, environmentId)}
             onAuxClick={(event) => handleBotThreadAuxClick(event, thread.id)}
             className={cn(

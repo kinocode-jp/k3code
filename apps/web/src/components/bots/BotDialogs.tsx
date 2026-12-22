@@ -116,7 +116,7 @@ type SkillFileState =
 
 const isSkillName = Schema.is(BotSkillName);
 
-const COLLABORATION_POLICY_LABELS: Record<BotCollaborationPolicy, string> = {
+export const COLLABORATION_POLICY_LABELS: Record<BotCollaborationPolicy, string> = {
   all: msg("All bots on this host"),
   allowlist: msg("Selected bots only"),
   off: msg("Off (private)"),
@@ -166,7 +166,9 @@ function close() {
   useRequest.setState({ request: null });
 }
 
-export const openNewBotDialog = () => open({ kind: "create" });
+/** 作る先の PC を省くと、主の PC に作る。 */
+export const openNewBotDialog = (environmentId?: EnvironmentId) =>
+  open({ kind: "create", environmentId });
 export const openNewBotFromBotDialog = (environmentId: EnvironmentId, inheritFromBotId: BotId) =>
   open({ kind: "create", environmentId, inheritFromBotId });
 export const openEditBotDialog = (environmentId: EnvironmentId, botId: BotId) =>

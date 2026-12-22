@@ -189,6 +189,54 @@ export function createThreadMovePlanner(input: {
   };
 }
 
+/**
+ * ボットの会話一覧の並べ替え。一覧にはピン留めした会話も混ざるが、サーバーはその位置の変更を
+ * 断るので、位置決めには使い、書き込みの対象からは外す。
+ */
+export function planBotThreadMove(input: {
+  readonly ordered: readonly OrderRow[];
+  readonly allThreads: readonly OrderRow[];
+  readonly environmentId: EnvironmentId;
+  readonly movedId: string;
+  readonly targetId: string;
+  readonly placement: "before" | "after";
+}) {
+  const { ordered, movedId, targetId, placement } = input;
+  const pinnedIds = new Set(ordered.filter((row) => row.pinnedAt != null).map(rowId));
+  if (pinnedIds.has(movedId)) return null;
+  const listedIds = new Set(ordered.map(rowId));
+  // 一覧はボットの会話だけでグループの位置を決めるので、一覧にない会話はキーの重複を避けるためだけに渡す。
+  const allThreads = [
+    ...ordered,
+    ...input.allThreads
+      .filter((row) => !listedIds.has(rowId(row)))
+      .map((row) => ({ ...row, group: null })),
+  ];
+  const plan = (rows: readonly OrderRow[], destination: ThreadMoveDestination) =>
+    createThreadMovePlanner({
+      ordered: rows,
+      allThreads,
+      section: "active",
+      reorderableEnvironmentIds: new Set([input.environmentId]),
+    })(movedId, destination);
+
+  const assignments = plan(ordered, { targetId, placement });
+  if (assignments === null || !assignments.some(({ id }) => pinnedIds.has(id))) return assignments;
+
+  // 全体の振り直しが必要なときは、ピン留め以外の並びだけで決め直す。
+  const nextIds = threadOrderAfterMove(ordered.map(rowId), movedId, { targetId, placement });
+  if (nextIds === null) return null;
+  const movableIds = nextIds.filter((id) => !pinnedIds.has(id));
+  const index = movableIds.indexOf(movedId);
+  const next = movableIds[index + 1];
+  const neighbor = next ?? movableIds[index - 1];
+  if (neighbor === undefined) return null;
+  return plan(
+    ordered.filter((row) => !pinnedIds.has(rowId(row))),
+    { targetId: neighbor, placement: next === undefined ? "after" : "before" },
+  );
+}
+
 export interface ThreadMoveAvailability {
   readonly canMoveUp: boolean;
   readonly canMoveDown: boolean;

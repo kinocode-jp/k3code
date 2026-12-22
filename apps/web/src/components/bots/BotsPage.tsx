@@ -1,5 +1,4 @@
-import { useAtomValue } from "@effect/atom-react";
-import type { Bot, EnvironmentId } from "@t3tools/contracts";
+import { type Bot, type EnvironmentId, resolveEnvironmentMachineKind } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 import {
@@ -9,17 +8,16 @@ import {
   MessageSquarePlusIcon,
   PencilIcon,
   PlusIcon,
+  Settings2Icon,
   Trash2Icon,
 } from "lucide-react";
-import { type MouseEvent, useState } from "react";
+import { useState } from "react";
 
-import { settlePromise } from "@t3tools/client-runtime/state/runtime";
-import { contextMenuSourceOf } from "~/contextMenuSource";
-import { readLocalApi } from "~/localApi";
-import { menuWithSettings } from "~/settingTargets";
 import { useProjects } from "../../state/entities";
-import { primaryEnvironmentIdAtom } from "../../state/primaryEnvironment";
+import { type EnvironmentPresentation, useEnvironments } from "../../state/environments";
 import { useEnvironmentBots } from "../../state/bots";
+import { textDirection } from "../../textDirection";
+import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import { AppRouteModal, AppRouteModalClose } from "../AppRouteModal";
 import { WorkspacePageContainer } from "../WorkspacePageContainer";
 import { Button } from "../ui/button";
@@ -32,16 +30,17 @@ import {
   openNewBotDialog,
   openNewBotFromBotDialog,
 } from "./BotDialogs";
-import { BotAutomations, requestBotPage } from "./BotScreen";
+import { BotAutomations } from "./BotScreen";
 import { useBotActions } from "./useBotActions";
+import { useBotContextMenu } from "./useBotContextMenu";
 
 /** ボットを一か所で管理するページ。作成、編集、削除と、各ボットのジョブ（自動化）をここで扱う。 */
 export function BotsPage() {
   const gt = useGT();
   const navigate = useNavigate();
-  const environmentId = useAtomValue(primaryEnvironmentIdAtom);
-  const { bots, loaded, error } = useEnvironmentBots(environmentId);
-  const actions = useBotActions(environmentId);
+  const connected = useEnvironments().environments.filter(
+    (environment) => environment.connection.phase === "connected",
+  );
   return (
     <AppRouteModal label={gt`Bots`}>
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
@@ -49,35 +48,18 @@ export function BotsPage() {
           <h1 className="min-w-0 flex-1 truncate text-sm font-medium">
             <T>Bots</T>
           </h1>
-          <Button
-            size="xs"
-            variant="outline"
-            disabled={!actions.canOperate}
-            onClick={openNewBotDialog}
-          >
-            <PlusIcon className="size-3.5" />
-            <T>New bot</T>
-          </Button>
           <AppRouteModalClose />
         </header>
         <ScrollArea className="min-h-0 flex-1" observeContent>
-          <WorkspacePageContainer className="flex flex-col gap-3">
-            {error !== null ? (
-              <p className="text-sm text-destructive">{error}</p>
-            ) : environmentId === null ? (
+          <WorkspacePageContainer className="flex flex-col gap-6">
+            {connected.length === 0 ? (
               <p className="text-sm text-muted-foreground">
                 <T>Connect an environment to see its bots.</T>
               </p>
-            ) : !loaded ? (
-              <p className="text-sm text-muted-foreground">
-                <T>Loading bots…</T>
-              </p>
-            ) : bots.length === 0 ? (
-              <p className="text-sm text-muted-foreground">
-                <T>No bots yet.</T>
-              </p>
             ) : (
-              bots.map((bot) => <BotCard key={bot.id} environmentId={environmentId} bot={bot} />)
+              connected.map((environment) => (
+                <EnvironmentBotCards key={environment.environmentId} environment={environment} />
+              ))
             )}
             <button
               type="button"
@@ -93,103 +75,59 @@ export function BotsPage() {
   );
 }
 
-const BOT_PAGES = {
-  "page:settings": "settings",
-  "page:history": "history",
-  "page:automations": "automations",
-  "page:memory": "memory",
-} as const;
+function EnvironmentBotCards(props: { readonly environment: EnvironmentPresentation }) {
+  const { environmentId, label, serverConfig } = props.environment;
+  const { bots, loaded, error } = useEnvironmentBots(environmentId);
+  const actions = useBotActions(environmentId);
+  return (
+    <section className="flex flex-col gap-3">
+      <div className="flex items-center gap-2">
+        <EnvironmentMachineIcon
+          kind={resolveEnvironmentMachineKind(serverConfig)}
+          className="size-3.5 shrink-0 text-muted-foreground"
+        />
+        <h2 className="min-w-0 flex-1 truncate text-sm font-medium" dir={textDirection(label)}>
+          {label}
+        </h2>
+        <Button
+          size="xs"
+          variant="outline"
+          disabled={!actions.canOperate}
+          onClick={() => openNewBotDialog(environmentId)}
+        >
+          <PlusIcon className="size-3.5" />
+          <T>New bot</T>
+        </Button>
+      </div>
+      {error !== null ? (
+        <p className="text-sm text-destructive">{error}</p>
+      ) : !loaded ? (
+        <p className="text-sm text-muted-foreground">
+          <T>Loading bots…</T>
+        </p>
+      ) : bots.length === 0 ? (
+        <p className="text-sm text-muted-foreground">
+          <T>No bots yet.</T>
+        </p>
+      ) : (
+        bots.map((bot) => <BotCard key={bot.id} environmentId={environmentId} bot={bot} />)
+      )}
+    </section>
+  );
+}
 
 function BotCard(props: { readonly environmentId: EnvironmentId; readonly bot: Bot }) {
   const { environmentId, bot } = props;
   const gt = useGT();
   const actions = useBotActions(environmentId);
+  const openMenu = useBotContextMenu(environmentId);
   const projects = useProjects();
   const [jobsOpen, setJobsOpen] = useState(false);
   const project = projects.find(
     (candidate) => candidate.environmentId === environmentId && candidate.id === bot.projectId,
   );
-  // 右クリックはサイドバーのボットと同じ項目にそろえ、末尾に関係する設定を足す。
-  const openMenu = (event: MouseEvent) => {
-    event.preventDefault();
-    const position = { x: event.clientX, y: event.clientY };
-    const source = contextMenuSourceOf(event);
-    void (async () => {
-      const api = readLocalApi();
-      if (!api) return;
-      const clicked = await settlePromise(() =>
-        menuWithSettings(api.contextMenu, ["bots", "scheduled-tasks"], environmentId)(
-          [
-            {
-              id: "open" as const,
-              label: gt({ context: "verb, opens the bot's conversation" })`Open`,
-            },
-            {
-              id: "new-conversation" as const,
-              label: gt`New conversation`,
-              disabled: !actions.canOperate,
-            },
-            {
-              id: "bot-settings" as const,
-              label: gt`Bot settings`,
-              children: [
-                { id: "page:settings" as const, label: gt`Settings` },
-                { id: "page:history" as const, label: gt`Run history` },
-                { id: "page:automations" as const, label: gt`Automations` },
-                { id: "page:memory" as const, label: gt`Memory` },
-                { id: "icon" as const, label: gt`Change icon`, disabled: !actions.canOperate },
-                { id: "edit" as const, label: gt`Edit bot`, disabled: !actions.canOperate },
-              ],
-            },
-            {
-              id: "inherit" as const,
-              label: gt`Create bot from this one`,
-              disabled: !actions.canOperate,
-            },
-            {
-              id: "delete" as const,
-              label: gt`Delete bot`,
-              destructive: true,
-              disabled: !actions.canOperate,
-              separatorBefore: true,
-            },
-          ],
-          position,
-          source,
-        ),
-      );
-      if (clicked._tag === "Failure" || clicked.value === null) return;
-      switch (clicked.value) {
-        case "open":
-          actions.openThread(bot.homeThreadId);
-          break;
-        case "new-conversation":
-          void actions.startConversation(bot);
-          break;
-        case "icon":
-          openBotIconDialog(environmentId, bot.id);
-          break;
-        case "edit":
-          openEditBotDialog(environmentId, bot.id);
-          break;
-        case "inherit":
-          openNewBotFromBotDialog(environmentId, bot.id);
-          break;
-        case "delete":
-          openDeleteBotDialog(environmentId, bot.id);
-          break;
-        case "page:settings":
-        case "page:history":
-        case "page:automations":
-        case "page:memory":
-          requestBotPage(bot.id, BOT_PAGES[clicked.value]);
-          actions.openThread(bot.homeThreadId);
-          break;
-      }
-    })();
-  };
   return (
-    <section className="rounded-lg border bg-card" onContextMenu={openMenu}>
+    <section className="rounded-lg border bg-card" onContextMenu={(event) => openMenu(bot, event)}>
       <div className="flex flex-wrap items-start gap-3 p-3">
         <button
           type="button"
@@ -230,6 +168,15 @@ function BotCard(props: { readonly environmentId: EnvironmentId; readonly bot: B
             onClick={() => void actions.startConversation(bot)}
           >
             <MessageSquarePlusIcon className="size-3.5" />
+          </Button>
+          <Button
+            size="icon-xs"
+            variant="ghost"
+            aria-label={gt`Bot settings`}
+            title={gt`Bot settings`}
+            onClick={() => actions.openSettings(bot.id)}
+          >
+            <Settings2Icon className="size-3.5" />
           </Button>
           <Button
             size="icon-xs"
