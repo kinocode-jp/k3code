@@ -14,7 +14,9 @@ class T3NativeCrashLogTest {
 
     assertFalse(json.contains('\n'))
     assertTrue(json.contains("\"timestamp\":1700000000000"))
-    assertTrue(json.contains("\"description\":\"IllegalStateException: line1\\n\\\"quoted\\\"\\\\slash\""))
+    assertTrue(
+      json.contains("\"description\":\"IllegalStateException: line1\\n\\\"quoted\\\"\\\\slash\"")
+    )
     assertTrue(json.contains("\"frames\":["))
     assertTrue(json.contains("[native-host] IllegalStateException"))
   }

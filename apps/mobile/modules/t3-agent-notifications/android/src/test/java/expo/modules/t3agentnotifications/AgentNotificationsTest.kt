@@ -69,28 +69,42 @@ abstract class AgentNotificationsFixture {
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [24, 26, 33, 36], manifest = Config.NONE)
+@Suppress("LargeClass")
 class AgentNotificationsTest : AgentNotificationsFixture() {
   @Test
   @Config(sdk = [35])
   fun inlineReplyStartsServiceAndSurvivesUntilAcknowledged() {
     val opened = RelayNotify.Opened(
-      id = "alert", kind = "input", environmentId = "env", threadId = "thread",
-      hostLabel = null, requestId = "request", questionId = "question"
+      id = "alert",
+      kind = "input",
+      environmentId = "env",
+      threadId = "thread",
+      hostLabel = null,
+      requestId = "request",
+      questionId = "question"
     )
     RelayNotify.post(context, "k3code-dev", opened)
     val action = manager.activeNotifications.single().notification.actions.single()
     assertTrue(action.isAuthenticationRequired)
     val intent = shadowOf(action.actionIntent).savedIntent
     val input = checkNotNull(action.remoteInputs)
-    android.app.RemoteInput.addResultsToIntent(input, intent, android.os.Bundle().apply {
-      putCharSequence(AgentNotifications.KEY_NOTIFICATION_REPLY, "  ok  ")
-    })
+    android.app.RemoteInput.addResultsToIntent(
+      input,
+      intent,
+      android.os.Bundle().apply {
+        putCharSequence(AgentNotifications.KEY_NOTIFICATION_REPLY, "  ok  ")
+      }
+    )
     AgentNotificationReplyReceiver().onReceive(context, intent)
 
-    assertEquals(AgentReplyService::class.java.name, shadowOf(context).nextStartedService.component?.className)
+    assertEquals(
+      AgentReplyService::class.java.name,
+      shadowOf(context).nextStartedService.component?.className
+    )
     assertEquals(null, shadowOf(context).nextStartedActivity)
     val scheduler = context.getSystemService(android.app.job.JobScheduler::class.java)
-    val job = scheduler.allPendingJobs.single { it.service.className == AgentReplyJob::class.java.name }
+    val job =
+      scheduler.allPendingJobs.single { it.service.className == AgentReplyJob::class.java.name }
     assertTrue(job.isPersisted)
     assertEquals(android.app.job.JobInfo.NETWORK_TYPE_ANY, job.networkType)
     val reply = AgentNotifications.pendingReplies(context).single()
@@ -115,7 +129,8 @@ class AgentNotificationsTest : AgentNotificationsFixture() {
   fun inlineReplyPreservesFcmQuestionAcrossHashedAlerts() {
     lifecycle.currentState = Lifecycle.State.CREATED
     val data = update("a".repeat(64), false) + mapOf(
-      "alert_kind" to "input", "alert_request_key" to "fingerprint"
+      "alert_kind" to "input",
+      "alert_request_key" to "fingerprint"
     )
     AgentNotifications.receive(context, data)
     val action = manager.activeNotifications.first { it.notification.actions?.isNotEmpty() == true }
@@ -123,17 +138,27 @@ class AgentNotificationsTest : AgentNotificationsFixture() {
     val intent = shadowOf(action.actionIntent).savedIntent
     assertEquals("input", intent.getStringExtra(AgentNotifications.EXTRA_REPLY_KIND))
     assertEquals("fingerprint", intent.getStringExtra(AgentNotifications.EXTRA_REPLY_KEY))
-    AgentNotifications.receive(context, data + mapOf(
-      "alert_id" to "b".repeat(64), "updated_at" to (System.currentTimeMillis() + 100).toString()
-    ))
+    AgentNotifications.receive(
+      context,
+      data + mapOf(
+        "alert_id" to "b".repeat(64),
+        "updated_at" to (System.currentTimeMillis() + 100).toString()
+      )
+    )
     val inputs = checkNotNull(action.remoteInputs)
-    android.app.RemoteInput.addResultsToIntent(inputs, intent, android.os.Bundle().apply {
-      putCharSequence(AgentNotifications.KEY_NOTIFICATION_REPLY, "ok")
-    })
+    android.app.RemoteInput.addResultsToIntent(
+      inputs,
+      intent,
+      android.os.Bundle().apply {
+        putCharSequence(AgentNotifications.KEY_NOTIFICATION_REPLY, "ok")
+      }
+    )
     AgentNotificationReplyReceiver().onReceive(context, intent)
-    assertTrue(manager.activeNotifications.any {
-      it.notification.extras.getString(AgentNotifications.EXTRA_ALERT_ID) == "b".repeat(64)
-    })
+    assertTrue(
+      manager.activeNotifications.any {
+        it.notification.extras.getString(AgentNotifications.EXTRA_ALERT_ID) == "b".repeat(64)
+      }
+    )
   }
 
   @Test
@@ -144,11 +169,18 @@ class AgentNotificationsTest : AgentNotificationsFixture() {
     val action = manager.activeNotifications.single().notification.actions.single()
     assertEquals("回复", action.title.toString())
     val intent = shadowOf(action.actionIntent).savedIntent
-    android.app.RemoteInput.addResultsToIntent(checkNotNull(action.remoteInputs), intent, android.os.Bundle().apply {
-      putCharSequence(AgentNotifications.KEY_NOTIFICATION_REPLY, "ok")
-    })
+    android.app.RemoteInput.addResultsToIntent(
+      checkNotNull(action.remoteInputs),
+      intent,
+      android.os.Bundle().apply {
+        putCharSequence(AgentNotifications.KEY_NOTIFICATION_REPLY, "ok")
+      }
+    )
     AgentNotificationReplyReceiver().onReceive(context, intent)
-    assertEquals("回复等待发送", manager.activeNotifications.single().notification.extras.getString(Notification.EXTRA_TITLE))
+    assertEquals(
+      "回复等待发送",
+      manager.activeNotifications.single().notification.extras.getString(Notification.EXTRA_TITLE)
+    )
   }
 
   @Test
@@ -958,7 +990,8 @@ class AgentNotificationsCompletionTest : AgentNotificationsFixture() {
     assertEquals(R.drawable.bot_notification_mark, posted.smallIcon.resId)
     assertEquals(0xFF00E5FF.toInt(), posted.color)
     assertTrue(posted.getLargeIcon() != null)
-    val style = checkNotNull(NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(posted))
+    val style =
+      checkNotNull(NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(posted))
     assertEquals("Morning summary", style.conversationTitle?.toString())
     val message = style.messages.single()
     assertEquals("All 3 checks passed.", message.text.toString())
@@ -988,7 +1021,8 @@ class AgentNotificationsCompletionTest : AgentNotificationsFixture() {
     assertEquals("𠮷A🚀" to 3, BotNotificationIcon.firstGraphemes("𠮷A🚀B", 3))
 
     // Save a tiny 4x4 solid red PNG into the cache and confirm it loads only for matching imageTag.
-    val source = android.graphics.Bitmap.createBitmap(4, 4, android.graphics.Bitmap.Config.ARGB_8888)
+    val source =
+      android.graphics.Bitmap.createBitmap(4, 4, android.graphics.Bitmap.Config.ARGB_8888)
     source.eraseColor(android.graphics.Color.RED)
     val out = java.io.ByteArrayOutputStream()
     source.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out)
@@ -1019,7 +1053,12 @@ class AgentNotificationsCompletionTest : AgentNotificationsFixture() {
     val presetInstead = BotNotificationIcon.renderAvatar(
       context,
       "env-1",
-      RelayNotify.BotInfo(id = "bot_custom_two", name = "Custom Two", icon = "bot-orb", color = "sky")
+      RelayNotify.BotInfo(
+        id = "bot_custom_two",
+        name = "Custom Two",
+        icon = "bot-orb",
+        color = "sky"
+      )
     )
     assertFalse(presetInstead.getPixel(96, 96) == android.graphics.Color.RED)
     BotNotificationIcon.removeCachedIcon(context, "env-1", "bot_custom_two")

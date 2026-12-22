@@ -417,7 +417,9 @@ class T3WorkspaceNavigationView(
           role = Role.Tab,
           onLongClick = if (tab == "bots" || badges.containsKey(tab)) {
             { onTabLongPress(mapOf("tab" to tab)) }
-          } else null,
+          } else {
+            null
+          },
           onClick = onClick,
         )
         .semantics {

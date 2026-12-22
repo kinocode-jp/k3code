@@ -28,8 +28,7 @@ public final class T3NativeControlsModule: Module {
     Function("acknowledgeNotificationReply") { (replyId: String) in
       DispatchQueue.main.async { T3ReplyInbox.acknowledge(replyId) }
     }
-    AsyncFunction("setBotNotificationIcon") {
-      (environmentId: String, botId: String, imageTag: String, imageBase64: String) -> Bool in
+    AsyncFunction("setBotNotificationIcon") { (environmentId: String, botId: String, imageTag: String, imageBase64: String) -> Bool in
       Self.saveBotNotificationIcon(
         environmentId: environmentId,
         botId: botId,

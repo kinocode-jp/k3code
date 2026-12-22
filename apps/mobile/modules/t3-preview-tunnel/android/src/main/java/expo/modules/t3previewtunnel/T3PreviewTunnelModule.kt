@@ -15,12 +15,21 @@ class T3PreviewTunnelModule : Module() {
     Function("videoAuthority") {
       if (android.os.Build.VERSION.SDK_INT >= 26) {
         appContext.reactContext?.packageName?.plus(".relayvideo")
-      } else null
+      } else {
+        null
+      }
     }
     OnCreate {
       RelayVideoReads.send = { id, token, offset, size ->
-        sendEvent("onVideoRead", mapOf("id" to id, "token" to token,
-          "offset" to offset.toDouble(), "size" to size))
+        sendEvent(
+          "onVideoRead",
+          mapOf(
+            "id" to id,
+            "token" to token,
+            "offset" to offset.toDouble(),
+            "size" to size
+          )
+        )
       }
     }
     OnDestroy { RelayVideoReads.clear() }

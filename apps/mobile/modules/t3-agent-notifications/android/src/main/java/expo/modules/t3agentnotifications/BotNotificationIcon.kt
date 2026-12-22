@@ -63,9 +63,11 @@ internal object BotNotificationIcon {
   )
 
   private const val STEM_PATH =
-    "M11.3 19.6C10.7 23.3 10.4 26.2 11.4 27.9C12.2 29.1 13.9 29.6 16 29.6C18.1 29.6 19.8 29.1 20.6 27.9C21.6 26.2 21.3 23.3 20.7 19.6Z"
+    "M11.3 19.6C10.7 23.3 10.4 26.2 11.4 27.9C12.2 29.1 13.9 29.6 16 29.6" +
+      "C18.1 29.6 19.8 29.1 20.6 27.9C21.6 26.2 21.3 23.3 20.7 19.6Z"
   private const val CAP_PATH =
-    "M2.8 17.8C2.8 8.8 8.4 3.4 16 3.4C23.6 3.4 29.2 8.8 29.2 17.8C29.2 20.5 26.7 21.5 16 21.5C5.3 21.5 2.8 20.5 2.8 17.8Z"
+    "M2.8 17.8C2.8 8.8 8.4 3.4 16 3.4C23.6 3.4 29.2 8.8 29.2 17.8" +
+      "C29.2 20.5 26.7 21.5 16 21.5C5.3 21.5 2.8 20.5 2.8 17.8Z"
 
   private val COLORS: Map<String, Int> = mapOf(
     "gray" to 0xFFA1A1AA.toInt(),
@@ -139,6 +141,7 @@ internal object BotNotificationIcon {
 
   fun accentColor(bot: RelayNotify.BotInfo): Int = resolveColor(bot)
 
+  @Suppress("ReturnCount", "CyclomaticComplexMethod")
   fun renderAvatar(context: Context, environmentId: String, bot: RelayNotify.BotInfo): Bitmap {
     val eyeKey = resolveColorKey(bot)
     val customEye = parseHexColor(bot.eyeColor)
@@ -190,10 +193,12 @@ internal object BotNotificationIcon {
     botId: String,
     imageTag: String
   ): File? {
-    val prefix = botCachePrefix(environmentId, botId) ?: return null
-    if (!IMAGE_TAG_PATTERN.matches(imageTag)) return null
-    val dir = File(context.filesDir, CACHE_DIR)
-    return File(dir, "${prefix}_$imageTag.png")
+    val prefix = botCachePrefix(environmentId, botId)
+    return if (prefix == null || !IMAGE_TAG_PATTERN.matches(imageTag)) {
+      null
+    } else {
+      File(File(context.filesDir, CACHE_DIR), "${prefix}_$imageTag.png")
+    }
   }
 
   private fun deleteBotCacheFiles(context: Context, prefix: String, exceptName: String? = null) {
@@ -217,7 +222,7 @@ internal object BotNotificationIcon {
     BitmapFactory.decodeByteArray(raw, 0, raw.size, bounds)
     val width = bounds.outWidth
     val height = bounds.outHeight
-    if (width <= 0 || height <= 0 || width > MAX_DECODE_DIMENSION || height > MAX_DECODE_DIMENSION) {
+    if (width !in 1..MAX_DECODE_DIMENSION || height !in 1..MAX_DECODE_DIMENSION) {
       return null
     }
     val minSide = min(width, height)
@@ -230,6 +235,7 @@ internal object BotNotificationIcon {
   }
 
   @Synchronized
+  @Suppress("ReturnCount")
   fun saveCachedIcon(
     context: Context,
     environmentId: String,
@@ -279,12 +285,15 @@ internal object BotNotificationIcon {
     botId: String,
     imageTag: String
   ): Bitmap? {
-    val file = cacheFile(context, environmentId, botId, imageTag) ?: return null
-    if (!file.isFile) return null
-    return try {
-      BitmapFactory.decodeFile(file.absolutePath)
-    } catch (_: Exception) {
+    val file = cacheFile(context, environmentId, botId, imageTag)
+    return if (file == null || !file.isFile) {
       null
+    } else {
+      try {
+        BitmapFactory.decodeFile(file.absolutePath)
+      } catch (_: Exception) {
+        null
+      }
     }
   }
 
@@ -298,7 +307,12 @@ internal object BotNotificationIcon {
     val side = min(source.width, source.height)
     val left = (source.width - side) / 2
     val top = (source.height - side) / 2
-    canvas.drawBitmap(source, Rect(left, top, left + side, top + side), Rect(0, 0, size, size), paint)
+    canvas.drawBitmap(
+      source,
+      Rect(left, top, left + side, top + side),
+      Rect(0, 0, size, size),
+      paint
+    )
     return out
   }
 
@@ -402,7 +416,15 @@ internal object BotNotificationIcon {
       color = Color.WHITE
       typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
       textAlign = Paint.Align.CENTER
-      textSize = AVATAR_PX * (if (count <= 1) 0.52f else if (count == 2) 0.42f else 0.34f)
+      textSize = AVATAR_PX * (
+        if (count <= 1) {
+          0.52f
+        } else if (count == 2) {
+          0.42f
+        } else {
+          0.34f
+        }
+        )
     }
     val metrics = textPaint.fontMetrics
     val baseline = half - (metrics.ascent + metrics.descent) / 2f
@@ -410,6 +432,7 @@ internal object BotNotificationIcon {
     return bitmap
   }
 
+  @Suppress("CyclomaticComplexMethod")
   private fun parseSvgPath(d: String): Path {
     val path = Path()
     val tokens = Regex("[MLHVCZ]|-?\\d*\\.\\d+|-?\\d+").findAll(d).map { it.value }.toList()
@@ -417,6 +440,7 @@ internal object BotNotificationIcon {
     var cmd = ' '
     var curX = 0f
     var curY = 0f
+
     fun nextFloat(): Float = if (index < tokens.size) tokens[index++].toFloatOrNull() ?: 0f else 0f
 
     while (index < tokens.size) {

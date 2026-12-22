@@ -24,6 +24,7 @@ internal object RelayVideoReads {
 
   private val pending = ConcurrentHashMap<String, CompletableFuture<Block>>()
   private val cache = LruCache<Pair<String, Long>, Block>(32)
+
   @Volatile var send: ((String, String, Long, Int) -> Unit)? = null
 
   fun complete(id: String, bytes: ByteArray, total: Long) {
@@ -46,7 +47,10 @@ internal object RelayVideoReads {
     try {
       request(id, token, offset, BLOCK_SIZE)
       val block = result.get(30, TimeUnit.SECONDS)
-      require(block.total > offset && block.bytes.size.toLong() == minOf(BLOCK_SIZE.toLong(), block.total - offset))
+      require(
+        block.total > offset &&
+          block.bytes.size.toLong() == minOf(BLOCK_SIZE.toLong(), block.total - offset)
+      )
       cache.put(key, block)
       return block
     } catch (_: Exception) {
@@ -61,16 +65,19 @@ internal object RelayVideoReads {
 
 class RelayVideoProvider : ContentProvider() {
   override fun onCreate() = true
+
   override fun getType(uri: Uri) = android.webkit.MimeTypeMap.getSingleton()
     .getMimeTypeFromExtension(uri.lastPathSegment?.substringAfterLast('.')?.lowercase())
 
+  @Suppress("TooGenericExceptionCaught")
   override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
     val token = uri.pathSegments.firstOrNull() ?: throw FileNotFoundException()
     if (mode != "r" || Build.VERSION.SDK_INT < 26) throw FileNotFoundException()
     val storage = requireNotNull(context).getSystemService(StorageManager::class.java)
     val worker = HandlerThread("K3RelayVideo").apply { start() }
     try {
-      return storage.openProxyFileDescriptor(ParcelFileDescriptor.MODE_READ_ONLY,
+      return storage.openProxyFileDescriptor(
+        ParcelFileDescriptor.MODE_READ_ONLY,
         object : ProxyFileDescriptorCallback() {
           private var length = -1L
 
@@ -90,17 +97,34 @@ class RelayVideoProvider : ContentProvider() {
             return count
           }
 
-          override fun onRelease() { worker.quitSafely() }
-        }, Handler(worker.looper))
+          override fun onRelease() {
+            worker.quitSafely()
+          }
+        },
+        Handler(worker.looper)
+      )
     } catch (error: Exception) {
       worker.quitSafely()
-      throw FileNotFoundException(error.message)
+      throw FileNotFoundException(error.message).apply { initCause(error) }
     }
   }
 
-  override fun query(uri: Uri, projection: Array<out String>?, selection: String?,
-    selectionArgs: Array<out String>?, sortOrder: String?): Cursor? = null
+  override fun query(
+    uri: Uri,
+    projection: Array<out String>?,
+    selection: String?,
+    selectionArgs: Array<out String>?,
+    sortOrder: String?
+  ): Cursor? = null
+
   override fun insert(uri: Uri, values: ContentValues?): Uri? = null
+
   override fun delete(uri: Uri, selection: String?, selectionArgs: Array<out String>?) = 0
-  override fun update(uri: Uri, values: ContentValues?, selection: String?, selectionArgs: Array<out String>?) = 0
+
+  override fun update(
+    uri: Uri,
+    values: ContentValues?,
+    selection: String?,
+    selectionArgs: Array<out String>?
+  ) = 0
 }

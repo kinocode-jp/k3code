@@ -325,6 +325,7 @@ object RelayNotify {
     }
   }
 
+  @Suppress("ReturnCount")
   internal fun parseBot(json: JSONObject?): BotInfo? {
     if (json == null) return null
     val id = json.optString("id").takeIf { it.isNotBlank() } ?: return null
@@ -390,7 +391,11 @@ object RelayNotify {
     id: Int
   ) {
     val threadId = opened?.threadId ?: return
-    if (opened.kind != "completed" && (opened.kind != "input" || opened.requestId.isNullOrBlank())) return
+    if (opened.kind != "completed" &&
+      (opened.kind != "input" || opened.requestId.isNullOrBlank())
+    ) {
+      return
+    }
     builder.addAction(
       AgentNotifications.buildInlineReplyAction(
         context = context,
@@ -405,6 +410,7 @@ object RelayNotify {
     )
   }
 
+  @Suppress("CyclomaticComplexMethod")
   internal fun post(context: Context, scheme: String, opened: Opened?) {
     val threadId = opened?.threadId
     val path = if (threadId != null) {
@@ -660,8 +666,28 @@ internal object RelayActivityText {
 
   private val TABLE =
     mapOf(
-      "en" to Strings("%d working", "1 needs you", "%d need you", "Settings", "Dismiss", "Open", "Reply", "Reply queued"),
-      "ja" to Strings("作業中 %d 件", "対応待ち 1 件", "対応待ち %d 件", "設定", "閉じる", "開く", "返信", "返信を送信待ち"),
+      "en" to
+        Strings(
+          "%d working",
+          "1 needs you",
+          "%d need you",
+          "Settings",
+          "Dismiss",
+          "Open",
+          "Reply",
+          "Reply queued",
+        ),
+      "ja" to
+        Strings(
+          "作業中 %d 件",
+          "対応待ち 1 件",
+          "対応待ち %d 件",
+          "設定",
+          "閉じる",
+          "開く",
+          "返信",
+          "返信を送信待ち",
+        ),
       "de" to
         Strings(
           "%d in Arbeit",
@@ -674,7 +700,16 @@ internal object RelayActivityText {
           "Antwort wartet auf Versand"
         ),
       "es" to
-        Strings("%d en curso", "1 te necesita", "%d te necesitan", "Ajustes", "Cerrar", "Abrir", "Responder", "Respuesta en cola"),
+        Strings(
+          "%d en curso",
+          "1 te necesita",
+          "%d te necesitan",
+          "Ajustes",
+          "Cerrar",
+          "Abrir",
+          "Responder",
+          "Respuesta en cola",
+        ),
       "fr" to
         Strings(
           "%d en cours",
@@ -699,9 +734,27 @@ internal object RelayActivityText {
           "Resposta na fila"
         ),
       "ru" to
-        Strings("В работе: %d", "Ждёт вас: 1", "Ждут вас: %d", "Настройки", "Закрыть", "Открыть", "Ответить", "Ответ в очереди"),
+        Strings(
+          "В работе: %d",
+          "Ждёт вас: 1",
+          "Ждут вас: %d",
+          "Настройки",
+          "Закрыть",
+          "Открыть",
+          "Ответить",
+          "Ответ в очереди",
+        ),
       "sv" to
-        Strings("%d pågår", "1 behöver dig", "%d behöver dig", "Inställningar", "Stäng", "Öppna", "Svara", "Svar i kö"),
+        Strings(
+          "%d pågår",
+          "1 behöver dig",
+          "%d behöver dig",
+          "Inställningar",
+          "Stäng",
+          "Öppna",
+          "Svara",
+          "Svar i kö"
+        ),
       "zh" to Strings("%d 个进行中", "1 个需要你处理", "%d 个需要你处理", "设置", "关闭", "打开", "回复", "回复等待发送"),
     )
 

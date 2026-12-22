@@ -55,6 +55,7 @@ class AgentActivityExpiryReceiver : BroadcastReceiver() {
 }
 
 class AgentNotificationReplyReceiver : BroadcastReceiver() {
+  @Suppress("ReturnCount")
   override fun onReceive(context: Context, intent: Intent) {
     val replyText = RemoteInput.getResultsFromIntent(intent)
       ?.getCharSequence(AgentNotifications.KEY_NOTIFICATION_REPLY)
@@ -87,6 +88,7 @@ class AgentNotificationReplyReceiver : BroadcastReceiver() {
 }
 
 /** Handles data pushes natively so delivery does not depend on a running JS bridge. */
+@Suppress("LargeClass")
 object AgentNotifications {
   private const val STORE = "t3-agent-notifications"
   private const val ACTIVITY_CHANNEL = "agent-activity"
@@ -192,13 +194,12 @@ object AgentNotifications {
   }
 
   /** Returns true when the app is resumed in foreground and already viewing `path`. */
-  internal fun isThreadOnScreen(path: String?): Boolean {
-    if (path == null) return false
-    val visibleThread = threadOnScreen ?: return false
-    if (visibleThread != path) return false
-    return ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
-  }
+  internal fun isThreadOnScreen(path: String?): Boolean =
+    path != null &&
+      threadOnScreen == path &&
+      ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
 
+  @Suppress("LongParameterList")
   internal fun buildInlineReplyAction(
     context: Context,
     environmentId: String,
@@ -220,7 +221,8 @@ object AgentNotifications {
       data = Uri.Builder().scheme("k3-reply").authority("local")
         .appendPath(environmentId).appendPath(threadId)
         .appendPath(requestId.orEmpty()).appendPath(questionId.orEmpty())
-        .appendPath(kind.orEmpty()).appendPath(requestKey.orEmpty()).appendPath(alertId.orEmpty()).build()
+        .appendPath(kind.orEmpty()).appendPath(requestKey.orEmpty())
+        .appendPath(alertId.orEmpty()).build()
       if (alertId != null) putExtra(EXTRA_ALERT_ID, alertId)
       if (requestKey != null) putExtra(EXTRA_REPLY_KEY, requestKey)
       putExtra(EXTRA_REPLY_ENV, environmentId)
@@ -250,6 +252,7 @@ object AgentNotifications {
   }
 
   @Synchronized
+  @Suppress("LongParameterList")
   fun recordInlineReply(
     context: Context,
     environmentId: String,
@@ -331,7 +334,8 @@ object AgentNotifications {
   }
 
   private fun readReplies(context: Context): JSONArray {
-    val raw = context.getSharedPreferences(REPLY_STORE, Context.MODE_PRIVATE).getString("queue", null)
+    val raw =
+      context.getSharedPreferences(REPLY_STORE, Context.MODE_PRIVATE).getString("queue", null)
     val queue = try {
       JSONArray(raw ?: "[]")
     } catch (_: org.json.JSONException) {
@@ -350,7 +354,17 @@ object AgentNotifications {
   }
 
   private fun replyMap(item: JSONObject): Map<String, String> = buildMap {
-    for (key in listOf("replyId", "environmentId", "threadId", "text", "requestId", "questionId", "kind", "requestKey")) {
+    val keys = listOf(
+      "replyId",
+      "environmentId",
+      "threadId",
+      "text",
+      "requestId",
+      "questionId",
+      "kind",
+      "requestKey",
+    )
+    for (key in keys) {
       item.optString(key).takeIf { it.isNotEmpty() }?.let { put(key, it) }
     }
   }
@@ -365,11 +379,15 @@ object AgentNotifications {
   fun resolveReply(context: Context, replyId: String, route: Map<String, String>) {
     val queue = readReplies(context)
     for (i in 0 until queue.length()) {
-      val item = queue.optJSONObject(i) ?: continue
-      if (item.optString("replyId") != replyId) continue
+      val item = queue.optJSONObject(i)
+      if (item == null || item.optString("replyId") != replyId) continue
       for (key in listOf("requestId", "questionId")) route[key]?.let { item.put(key, it) }
-      check(context.getSharedPreferences(REPLY_STORE, Context.MODE_PRIVATE)
-        .edit().putString("queue", queue.toString()).commit())
+      check(
+        context.getSharedPreferences(REPLY_STORE, Context.MODE_PRIVATE)
+          .edit()
+          .putString("queue", queue.toString())
+          .commit(),
+      )
       return
     }
   }
@@ -378,8 +396,8 @@ object AgentNotifications {
   fun acknowledgeReply(context: Context, replyId: String) {
     val queue = readReplies(context)
     for (i in 0 until queue.length()) {
-      val item = queue.optJSONObject(i) ?: continue
-      if (item.optString("replyId") != replyId) continue
+      val item = queue.optJSONObject(i)
+      if (item == null || item.optString("replyId") != replyId) continue
       queue.remove(i)
       saveReplies(context, queue)
       if (queue.length() == 0) AgentReplyJob.cancel(context)
@@ -388,7 +406,9 @@ object AgentNotifications {
       val tag = item.optString("notificationTag")
       if (tag.isNotEmpty()) {
         val oldId = item.optInt("notificationId")
-        val pending = manager(context).activeNotifications.firstOrNull { it.tag == tag && it.id == oldId }
+        val pending = manager(context).activeNotifications.firstOrNull {
+          it.tag == tag && it.id == oldId
+        }
         if (pending?.notification?.actions.isNullOrEmpty()) manager(context).cancel(tag, oldId)
       }
       return
@@ -474,6 +494,7 @@ object AgentNotifications {
     return false
   }
 
+  @Suppress("CyclomaticComplexMethod")
   private fun postAlert(
     context: Context,
     scheme: String,
@@ -503,7 +524,8 @@ object AgentNotifications {
       builder.addExtras(Bundle().apply { putString(EXTRA_THREAD_PATH, alertPath) })
     }
     val kind = data["alert_kind"]
-    val canReply = kind == "message" || (kind == "input" && !data["alert_request_key"].isNullOrBlank())
+    val canReply =
+      kind == "message" || (kind == "input" && !data["alert_request_key"].isNullOrBlank())
     if (canReply && alertPath != null && alertPath.startsWith("/threads/")) {
       val segments = alertPath.removePrefix("/threads/").split("/")
       if (segments.size >= 2 && segments[0].isNotEmpty() && segments[1].isNotEmpty()) {

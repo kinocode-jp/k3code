@@ -13,6 +13,11 @@ on:
         required: false
         default: ""
         type: string
+      ref:
+        description: "Optional git ref (branch/SHA/tag) to checkout instead of the release tag."
+        required: false
+        default: ""
+        type: string
       upload_to_testflight:
         description: "Upload the built .ipa to App Store Connect / TestFlight"
         required: false
@@ -62,7 +67,7 @@ jobs:
         if: steps.signing_check.outputs.ready == 'true'
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
-          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag != '' && inputs.tag || github.ref }}
+          ref: ${{ github.event_name == 'workflow_dispatch' && (inputs.ref != '' && inputs.ref || inputs.tag != '' && inputs.tag) || github.ref }}
           fetch-depth: 0
           sparse-checkout: |
             /*
@@ -173,9 +178,15 @@ jobs:
             const signingInput = `${header}.${payload}`;
             const sig = crypto.sign("sha256", Buffer.from(signingInput), { key: apiKey, dsaEncoding: "ieee-p1363" }).toString("base64url");
             const jwt = `${signingInput}.${sig}`;
+            const authHeaders = {
+              Authorization: `Bearer ${jwt}`,
+              "Content-Type": "application/json",
+            };
 
+            const mainBundleId = "jp.kinocode.k3code";
+            const commEntitlement = "com.apple.developer.usernotifications.communication";
             const requiredBundleIds = [
-              "jp.kinocode.k3code",
+              mainBundleId,
               "jp.kinocode.k3code.sharing",
               "jp.kinocode.k3code.widgets",
               "jp.kinocode.k3code.k3relay-notifications",
@@ -186,8 +197,110 @@ jobs:
             ];
             for (const dir of profileDirs) fs.mkdirSync(dir, { recursive: true });
 
+            const hasEntitlement = (rawBuffer, entitlement) =>
+              rawBuffer.toString("latin1").includes(`<key>${entitlement}</key>`);
+
+            const installProfile = (bundleId, item, raw) => {
+              const uuid = item.attributes.uuid;
+              for (const dir of profileDirs) {
+                fs.writeFileSync(path.join(dir, `${uuid}.mobileprovision`), raw);
+              }
+              console.log(`Installed App Store profile: ${bundleId} -> ${item.attributes.name} (${uuid})`);
+              return {
+                uuid,
+                name: item.attributes.name,
+                bundleResourceId: item.relationships?.bundleId?.data?.id || "",
+                certificateIds: (item.relationships?.certificates?.data || []).map((c) => c.id),
+                hasCommNotifications: hasEntitlement(raw, commEntitlement),
+              };
+            };
+
+            const ensureCommunicationNotificationsProfile = async (current) => {
+              if (!current.bundleResourceId) {
+                throw new Error("Bundle ID resource ID is missing from existing profile");
+              }
+              const capListRes = await fetch(
+                `https://api.appstoreconnect.apple.com/v1/bundleIds/${current.bundleResourceId}/bundleIdCapabilities?limit=100`,
+                { headers: { Authorization: `Bearer ${jwt}` } }
+              );
+              const capList = await capListRes.json();
+              if (!capListRes.ok) {
+                throw new Error(`Failed to list bundleIdCapabilities (${capListRes.status}): ${JSON.stringify(capList)}`);
+              }
+              const alreadyEnabled = (capList.data || []).some(
+                (cap) => cap.attributes?.capabilityType === "USERNOTIFICATIONS_COMMUNICATION"
+              );
+              if (!alreadyEnabled) {
+                const enableRes = await fetch("https://api.appstoreconnect.apple.com/v1/bundleIdCapabilities", {
+                  method: "POST",
+                  headers: authHeaders,
+                  body: JSON.stringify({
+                    data: {
+                      type: "bundleIdCapabilities",
+                      attributes: { capabilityType: "USERNOTIFICATIONS_COMMUNICATION" },
+                      relationships: {
+                        bundleId: { data: { type: "bundleIds", id: current.bundleResourceId } },
+                      },
+                    },
+                  }),
+                });
+                const enableBody = await enableRes.json();
+                if (!enableRes.ok && enableRes.status !== 409) {
+                  throw new Error(`Failed to enable USERNOTIFICATIONS_COMMUNICATION (${enableRes.status}): ${JSON.stringify(enableBody)}`);
+                }
+                console.log("Enabled USERNOTIFICATIONS_COMMUNICATION capability on", mainBundleId);
+              }
+
+              let certificateIds = current.certificateIds;
+              if (certificateIds.length === 0) {
+                const certRes = await fetch(
+                  "https://api.appstoreconnect.apple.com/v1/certificates?filter[certificateType]=DISTRIBUTION,IOS_DISTRIBUTION&limit=50",
+                  { headers: { Authorization: `Bearer ${jwt}` } }
+                );
+                const certData = await certRes.json();
+                if (certRes.ok) {
+                  certificateIds = (certData.data || []).map((c) => c.id);
+                }
+              }
+              if (certificateIds.length === 0) {
+                throw new Error("No distribution certificate IDs available to regenerate profile");
+              }
+
+              const stamp = new Date().toISOString().replace(/[-:TZ.]/g, "").slice(0, 12);
+              const profileName = `${current.name.replace(/\s+Comm\s+\d+$/, "")} Comm ${stamp}`;
+              const createRes = await fetch("https://api.appstoreconnect.apple.com/v1/profiles", {
+                method: "POST",
+                headers: authHeaders,
+                body: JSON.stringify({
+                  data: {
+                    type: "profiles",
+                    attributes: {
+                      name: profileName,
+                      profileType: "IOS_APP_STORE",
+                    },
+                    relationships: {
+                      bundleId: { data: { type: "bundleIds", id: current.bundleResourceId } },
+                      certificates: {
+                        data: certificateIds.map((id) => ({ type: "certificates", id })),
+                      },
+                    },
+                  },
+                }),
+              });
+              const created = await createRes.json();
+              if (!createRes.ok) {
+                throw new Error(`Failed to create regenerated profile (${createRes.status}): ${JSON.stringify(created)}`);
+              }
+              const raw = Buffer.from(created.data.attributes.profileContent, "base64");
+              const next = installProfile(mainBundleId, created.data, raw);
+              if (!next.hasCommNotifications) {
+                throw new Error("Regenerated profile still does not contain Communication Notifications entitlement");
+              }
+              return next;
+            };
+
             (async () => {
-              const res = await fetch("https://api.appstoreconnect.apple.com/v1/profiles?filter[profileType]=IOS_APP_STORE&filter[profileState]=ACTIVE&include=bundleId&limit=100", {
+              const res = await fetch("https://api.appstoreconnect.apple.com/v1/profiles?filter[profileType]=IOS_APP_STORE&filter[profileState]=ACTIVE&include=bundleId,certificates&limit=100", {
                 headers: { Authorization: `Bearer ${jwt}` }
               });
               const data = await res.json();
@@ -205,20 +318,32 @@ jobs:
                 const bundleId = bundleIdsById.get(item.relationships?.bundleId?.data?.id) || "";
                 if (!requiredBundleIds.includes(bundleId)) continue;
                 const raw = Buffer.from(item.attributes.profileContent, "base64");
-                const uuid = item.attributes.uuid;
-                for (const dir of profileDirs) {
-                  fs.writeFileSync(path.join(dir, `${uuid}.mobileprovision`), raw);
+                const info = installProfile(bundleId, item, raw);
+                if (
+                  !matched[bundleId] ||
+                  (bundleId === mainBundleId && info.hasCommNotifications && !matched[bundleId].hasCommNotifications)
+                ) {
+                  matched[bundleId] = info;
                 }
-                if (!matched[bundleId]) {
-                  matched[bundleId] = { uuid, name: item.attributes.name };
-                }
-                console.log(`Installed App Store profile: ${bundleId} -> ${item.attributes.name} (${uuid})`);
               }
               const missing = requiredBundleIds.filter((id) => !matched[id]);
               if (missing.length > 0) {
                 console.error("Missing active IOS_APP_STORE provisioning profiles for:", missing.join(", "));
                 process.exit(1);
               }
+
+              if (!matched[mainBundleId].hasCommNotifications) {
+                console.log(`Active profile "${matched[mainBundleId].name}" lacks ${commEntitlement}; attempting to enable capability and regenerate profile via App Store Connect API.`);
+                try {
+                  matched[mainBundleId] = await ensureCommunicationNotificationsProfile(matched[mainBundleId]);
+                } catch (err) {
+                  console.log(`::warning::Could not enable/regenerate Communication Notifications profile (${err.message}); falling back to building without ${commEntitlement}.`);
+                  if (process.env.GITHUB_ENV) {
+                    fs.appendFileSync(process.env.GITHUB_ENV, "K3CODE_IOS_DISABLE_COMMUNICATION_NOTIFICATIONS=1\n");
+                  }
+                }
+              }
+
               const entries = requiredBundleIds
                 .map((id) => `    <key>${id}</key>\n    <string>${matched[id].uuid}</string>`)
                 .join("\n");

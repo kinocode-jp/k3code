@@ -296,7 +296,9 @@ const config: ExpoConfig = {
     ],
     entitlements: {
       "keychain-access-groups": [`$(AppIdentifierPrefix)${variant.iosBundleIdentifier}`],
-      "com.apple.developer.usernotifications.communication": true,
+      ...(repoEnv.K3CODE_IOS_DISABLE_COMMUNICATION_NOTIFICATIONS !== "1"
+        ? { "com.apple.developer.usernotifications.communication": true }
+        : {}),
     },
     infoPlist: {
       UISupportedInterfaceOrientations: [

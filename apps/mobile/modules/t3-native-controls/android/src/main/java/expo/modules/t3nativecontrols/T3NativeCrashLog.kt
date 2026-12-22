@@ -11,30 +11,32 @@ internal object T3NativeCrashLog {
   fun shouldRethrowHostException(
     useDeveloperSupport: Boolean,
     updatesActive: Boolean,
-    elapsedSinceStartMs: Long,
-  ): Boolean {
-    if (useDeveloperSupport) return false
-    if (updatesActive && elapsedSinceStartMs <= STARTUP_RECOVERY_WINDOW_MS) return false
-    return true
-  }
+    elapsedSinceStartMs: Long
+  ): Boolean =
+    !useDeveloperSupport && !(updatesActive && elapsedSinceStartMs <= STARTUP_RECOVERY_WINDOW_MS)
 
   fun formatRecordJson(
     throwable: Throwable,
-    timestampMs: Long = System.currentTimeMillis(),
+    timestampMs: Long = System.currentTimeMillis()
   ): String {
     val className = throwable.javaClass.simpleName.ifBlank { throwable.javaClass.name }
     val message = throwable.message?.trim().orEmpty()
     val description = if (message.isNotEmpty()) "$className: $message" else className
     val frames = throwable.stackTrace.take(MAX_FRAMES).map { element ->
       val location = when {
-        element.fileName != null && element.lineNumber >= 0 -> "${element.fileName}:${element.lineNumber}"
+        element.fileName != null && element.lineNumber >= 0 ->
+          "${element.fileName}:${element.lineNumber}"
         element.fileName != null -> element.fileName
         else -> "native"
       }
       "${element.className.substringAfterLast('.')}.${element.methodName} ($location)"
     }
     val stack = throwable.stackTraceToString().trim()
-    val detail = if (stack.isNotEmpty()) "[native-host] $description\n$stack" else "[native-host] $description"
+    val detail = if (stack.isNotEmpty()) {
+      "[native-host] $description\n$stack"
+    } else {
+      "[native-host] $description"
+    }
 
     val framesJson = frames.joinToString(prefix = "[", postfix = "]") { quoteJson(it) }
     return buildString {
@@ -51,7 +53,7 @@ internal object T3NativeCrashLog {
   fun appendRecord(
     directory: File,
     throwable: Throwable,
-    timestampMs: Long = System.currentTimeMillis(),
+    timestampMs: Long = System.currentTimeMillis()
   ) {
     try {
       if (!directory.exists()) directory.mkdirs()
@@ -61,7 +63,10 @@ internal object T3NativeCrashLog {
       } else {
         emptyList()
       }
-      val nextLines = (existingLines.takeLast(MAX_RECORDS - 1) + formatRecordJson(throwable, timestampMs))
+      val nextLines = (
+        existingLines.takeLast(MAX_RECORDS - 1) +
+          formatRecordJson(throwable, timestampMs)
+        )
       file.writeText(nextLines.joinToString(separator = "\n", postfix = "\n"), Charsets.UTF_8)
     } catch (_: Throwable) {
       // Never block crash propagation if disk logging fails.

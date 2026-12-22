@@ -8,6 +8,7 @@ import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 
 class T3AgentNotificationsModule : Module() {
+  @Suppress("LongMethod", "CyclomaticComplexMethod")
   override fun definition() = ModuleDefinition {
     Name("T3AgentNotifications")
 

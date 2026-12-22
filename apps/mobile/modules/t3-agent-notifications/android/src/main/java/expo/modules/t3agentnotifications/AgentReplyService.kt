@@ -62,18 +62,19 @@ class AgentReplyJob : JobService(), ReactInstanceEventListener, HeadlessJsTaskEv
     if (AgentNotifications.pendingReplies(this).isEmpty()) return false
     running = params
     handler.postDelayed(timeout, 120_000L)
-    val reactHost = (application as ReactApplication).reactHost ?: run {
+    val reactHost = (application as ReactApplication).reactHost
+    if (reactHost == null) {
       handler.post(timeout)
-      return true
-    }
-    host = reactHost
-    // 既存の ReactContext でも初期化中なら完了通知を待つ。
-    reactHost.addReactInstanceEventListener(this)
-    val current = reactHost.currentReactContext
-    if (current != null && current.hasActiveReactInstance()) {
-      onReactContextInitialized(current)
     } else {
-      reactHost.start()
+      host = reactHost
+      // 既存の ReactContext でも初期化中なら完了通知を待つ。
+      reactHost.addReactInstanceEventListener(this)
+      val current = reactHost.currentReactContext
+      if (current != null && current.hasActiveReactInstance()) {
+        onReactContextInitialized(current)
+      } else {
+        reactHost.start()
+      }
     }
     return true
   }
