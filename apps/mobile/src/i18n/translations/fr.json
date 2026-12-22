@@ -24374,7 +24374,7 @@
     ],
     " minutes"
   ],
-  "7723e652ec8d07d6": "Claude et Codex proposent des suites dans leur réponse. Une requête séparée consomme du quota pour une suggestion. Redémarrez les fils Claude ouverts après le changement.",
+  "82bb04eea0583efd": "Suggère quoi demander ensuite. « Avec la réponse » fonctionne avec tous les fournisseurs et n'utilise qu'une requête. La requête séparée fonctionne uniquement avec Claude, Codex, Pi et les agents ACP compatibles, et consomme du quota supplémentaire pour une suggestion. Redémarrez les fils ouverts après être passé à la requête séparée.",
   "00345479ba906961": "1 (default)",
   "747a2a601e144c99": "Text generation model",
   "42e95e5768cd3123": "Commit and pull request model",

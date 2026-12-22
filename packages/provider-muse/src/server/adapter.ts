@@ -2160,7 +2160,10 @@ export const makeMuseAdapter = Effect.fn("makeMuseAdapter")(function* (
                   },
                   ...parts,
                 ],
-                displayText: turnInput.message.text || "Image attachment",
+                displayText:
+                  // K3 が候補用に足した指示は、Muse 側の表示に出さない。
+                  turnInput.message.text.split("\n\n[K3: When useful, end your final answer")[0] ||
+                  "Image attachment",
                 // Resumed sessions retain old roots; pin edits to the current checkouts.
                 workspaceRoots: [workspaceRoot, ...extraWorkspaceRoots],
                 ifBusy: "queue",

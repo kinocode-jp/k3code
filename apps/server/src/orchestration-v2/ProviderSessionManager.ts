@@ -3065,7 +3065,6 @@ export const layerWithOptions = (
                   if (
                     !settings?.promptSuggestionsEnabled ||
                     settings.promptSuggestionMode !== "inline" ||
-                    (runtime.driver !== "codex" && runtime.driver !== "claudeAgent") ||
                     input.resume ||
                     isDelegatedAppThread(input.appThread) ||
                     input.message.text.trimStart().startsWith("/")

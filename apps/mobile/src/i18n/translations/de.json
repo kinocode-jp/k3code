@@ -24368,7 +24368,7 @@
     ],
     " minutes"
   ],
-  "7723e652ec8d07d6": "Claude und Codex schlagen Folgefragen mit der Antwort vor. Eine separate Anfrage kostet zusätzliches Kontingent für einen Vorschlag. Offene Claude-Threads nach dem Wechsel neu starten.",
+  "82bb04eea0583efd": "Schlägt vor, was du als Nächstes fragen kannst. „Mit der Antwort“ funktioniert mit jedem Anbieter und braucht nur eine Anfrage. Die separate Anfrage funktioniert nur mit Claude, Codex, Pi und unterstützenden ACP-Agenten und verbraucht zusätzliches Kontingent für einen Vorschlag. Starte offene Threads neu, wenn du zur separaten Anfrage wechselst.",
   "00345479ba906961": "1 (default)",
   "747a2a601e144c99": "Text generation model",
   "42e95e5768cd3123": "Commit and pull request model",
