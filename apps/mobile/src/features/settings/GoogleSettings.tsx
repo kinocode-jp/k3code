@@ -330,7 +330,7 @@ function GoogleHost({ target }: { readonly target: SettingsTarget }) {
     failed: gt`Request failed. Refresh the list and check permissions and dependent services.`,
     busy: gt`A billing check is already running on this host.`,
   };
-  const run = async (input: GoogleUsageRequest) => {
+  const run = async (input: GoogleUsageRequest): Promise<GoogleUsageResult | undefined> => {
     const refreshing = input.action === "connectGemini" || input.action === "forgetGemini";
     if (refreshing) setGeminiStatus(undefined);
     const result = await google({ environmentId, input });
@@ -387,6 +387,7 @@ function GoogleHost({ target }: { readonly target: SettingsTarget }) {
         if (input.action === "connectGemini") await run({ action: "gemini" });
         if (input.action === "connectCredits") await run({ action: "credits", project });
     }
+    return data;
   };
   const locations = [
     { id: "auto", label: gt`Automatic` },
@@ -484,15 +485,23 @@ function GoogleHost({ target }: { readonly target: SettingsTarget }) {
     initial.current = true;
     void execute(async () => {
       await run({ action: "accounts" });
-      await run({ action: "geminiStatus" });
-      if (auto) await run({ action: "gemini" });
+      const status = await run({ action: "geminiStatus" });
+      // 専用クライアントがないホストで残量を問い合わせると、開くたびにエラーの通知が出る。
+      if (auto && status?.kind === "geminiStatus" && status.configured)
+        await run({ action: "gemini" });
     });
   }, [auto, canGoogle, busy, execute, run]);
-  const row = (label: string, fn: () => Promise<unknown>, message?: string, disabled = false) => (
+  const row = (
+    label: string,
+    fn: () => Promise<unknown>,
+    message?: string,
+    disabled = false,
+    waiting = busy,
+  ) => (
     <SettingsRow
       icon="gearshape"
       label={label}
-      disabled={busy || disabled}
+      disabled={waiting || disabled}
       onPress={() =>
         message
           ? Dialog.confirm({
@@ -998,46 +1007,41 @@ function GoogleHost({ target }: { readonly target: SettingsTarget }) {
                   () => configureChat(false),
                   gt`Disconnect Gemini Web on this host?`,
                   !canConfigureChat,
+                  // 残量確認のサインインは応答を最大3分待つので、解除はその間も押せるようにする。
+                  false,
                 )
               : null}
-            <SettingsRow
-              icon="gearshape"
-              label={gt`Quota and agent access`}
-              onPress={() => setShowQuota(!showQuota)}
-            />
+            {geminiStatus?.configured || geminiStatus?.signedIn ? (
+              <SettingsRow
+                icon="gearshape"
+                label={gt`Quota and agent access`}
+                onPress={() => setShowQuota(!showQuota)}
+              />
+            ) : null}
           </SettingsSection>
-          {showQuota ? (
+          {showQuota && (geminiStatus?.configured || geminiStatus?.signedIn) ? (
             <SettingsSection
               title={gt`Quota and agent access`}
               footer={gt`Connects directly to Google's unofficial Gemini Web endpoint from the host.`}
             >
-              {geminiStatus && !geminiStatus.configured && (
-                <Text className="p-4 text-foreground-muted">{gt`Google sign-in is unavailable on this host. Update K3 Code or contact the host administrator.`}</Text>
-              )}
-              {balances(gemini)}
-              {row(
-                gt`Sign in with Google`,
-                () => {
-                  const email =
-                    hint ||
-                    providers?.find(
-                      (p) =>
-                        p.driver === "antigravity" &&
-                        p.enabled &&
-                        p.auth.status === "authenticated" &&
-                        p.auth.email,
-                    )?.auth.email;
-                  return run({ action: "connectGemini", ...(email ? { email } : {}) });
-                },
-                undefined,
-                geminiStatus?.configured === false,
-              )}
-              {row(
-                gt`Refresh usage`,
-                () => run({ action: "gemini" }),
-                undefined,
-                geminiStatus?.configured === false,
-              )}
+              {geminiStatus.configured ? (
+                <>
+                  {balances(gemini)}
+                  {row(gt`Sign in with Google`, () => {
+                    const email =
+                      hint ||
+                      providers?.find(
+                        (p) =>
+                          p.driver === "antigravity" &&
+                          p.enabled &&
+                          p.auth.status === "authenticated" &&
+                          p.auth.email,
+                      )?.auth.email;
+                    return run({ action: "connectGemini", ...(email ? { email } : {}) });
+                  })}
+                  {row(gt`Refresh usage`, () => run({ action: "gemini" }))}
+                </>
+              ) : null}
               {geminiStatus?.signedIn ? (
                 <>
                   <SettingsSwitchRow
@@ -1077,12 +1081,14 @@ function GoogleHost({ target }: { readonly target: SettingsTarget }) {
                 () => run({ action: "forgetGemini" }),
                 gt`Disconnect Gemini Web on this host?`,
               )}
-              <SettingsSwitchRow
-                icon="clock"
-                label={gt`Refresh Gemini when opened`}
-                value={auto}
-                onValueChange={(value) => void save({ autoGeminiUsage: value })}
-              />
+              {geminiStatus.configured ? (
+                <SettingsSwitchRow
+                  icon="clock"
+                  label={gt`Refresh Gemini when opened`}
+                  value={auto}
+                  onValueChange={(value) => void save({ autoGeminiUsage: value })}
+                />
+              ) : null}
             </SettingsSection>
           ) : null}
           <SettingsSection title={gt`Google Cloud`}>
