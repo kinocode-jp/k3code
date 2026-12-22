@@ -1,3 +1,4 @@
+import { localizedProviderName } from "@t3tools/client-runtime/state/provider-instance-display";
 import {
   AuthProvidersManageScope,
   type EnvironmentId,
@@ -131,7 +132,8 @@ export function getProviderStatusMessage(
     return status.compatibilityAdvisory.message;
   }
   if (status.message) return status.message;
-  const providerName = status.displayName?.trim() || formatProviderDriverKindLabel(status.driver);
+  const providerName =
+    localizedProviderName(status)?.trim() || formatProviderDriverKindLabel(status.driver);
   if (!status.installed && hasProviderSetup(status)) {
     return resolve(
       msg`Open provider setup to install ${{ provider: formatProviderDriverKindLabel(status.driver) }} on this environment.`,
@@ -192,7 +194,8 @@ export const ProviderStatusBanner = memo(function ProviderStatusBanner({
     return null;
   }
 
-  const providerName = status.displayName?.trim() || formatProviderDriverKindLabel(status.driver);
+  const providerName =
+    localizedProviderName(status)?.trim() || formatProviderDriverKindLabel(status.driver);
   const setup = canManageProviders ? welcomeSetupFor(status) : null;
   // Welcome sets up only its first-class rows; another instance opens its own provider settings.
   const openSetup = () => {

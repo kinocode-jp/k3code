@@ -487,6 +487,7 @@ import { pastedSecretReferenceFiles } from "@t3tools/client-runtime/secret-reque
 import { useDraftEnvironmentRouting } from "./chat/useDraftEnvironmentRouting";
 import { branchMismatchBannerItem, extensionStatusBannerItem } from "./chat/ThreadActivityBanners";
 import { ThreadNow, ThreadSyncStatus } from "./chat/ThreadNow";
+import { localizedProviderName } from "@t3tools/client-runtime/state/provider-instance-display";
 import { threadRuntimeIsActive, type ThreadStructure } from "@t3tools/client-runtime/state/shell";
 import { resolveUnstartedThreadModelSelection } from "@t3tools/client-runtime/state/unstarted-thread-model";
 import { useDelayedStatus } from "../hooks/useDelayedStatus";
@@ -1965,7 +1966,7 @@ export default function ChatView(props: ChatViewProps) {
         ? presentProviderStarting({
             instanceId: dispatchedProviderEntry.instanceId,
             driver: dispatchedProviderEntry.driverKind,
-            displayName: dispatchedProviderEntry.snapshot.displayName,
+            displayName: localizedProviderName(dispatchedProviderEntry.snapshot),
             phase: dispatchedProviderStartup.phase,
           })
         : null;
@@ -3314,7 +3315,8 @@ export default function ChatView(props: ChatViewProps) {
                     .find((provider) => provider.instanceId === fallbackSelection.instanceId)
                     ?.models.find((model) => model.slug === fallbackSelection.model)?.name ??
                   fallbackSelection.model,
-                defaultProviderName: fallback.provider.displayName ?? fallback.provider.driver,
+                defaultProviderName:
+                  localizedProviderName(fallback.provider) ?? fallback.provider.driver,
                 defaultModelName:
                   fallback.provider.models.find((model) => model.slug === defaultSelection.model)
                     ?.name ?? defaultSelection.model,

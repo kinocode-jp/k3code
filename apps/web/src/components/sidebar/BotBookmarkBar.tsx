@@ -557,28 +557,25 @@ function BotBookmarkChip(props: {
   const gt = useGT();
   const buttonRef = useRef<HTMLButtonElement | null>(null);
   const prevCountsRef = useRef<{ attention: number; unread: number } | null>(null);
-  const [pulse, setPulse] = useState<{ kind: "warning" | "unread"; seq: number } | null>(null);
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Trigger a finite directional nudge and scroll the chip into view when a new bot notification arrives.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- 新着が増えたら、タブの DOM でアニメーションを流し直して見える位置へ寄せる。
   useEffect(() => {
     const prev = prevCountsRef.current;
     prevCountsRef.current = { attention: attentionCount, unread: unreadCount };
-    if (prev === null) return;
-    if (attentionCount > prev.attention) {
-      setPulse((current) => ({ kind: "warning", seq: (current?.seq ?? 0) + 1 }));
-      buttonRef.current?.scrollIntoView({
-        behavior: "smooth",
-        inline: "nearest",
-        block: "nearest",
-      });
-    } else if (unreadCount > prev.unread) {
-      setPulse((current) => ({ kind: "unread", seq: (current?.seq ?? 0) + 1 }));
-      buttonRef.current?.scrollIntoView({
-        behavior: "smooth",
-        inline: "nearest",
-        block: "nearest",
-      });
+    const button = buttonRef.current;
+    if (!button) return;
+    if (attentionCount === 0 && unreadCount === 0) {
+      button.removeAttribute("data-bot-notify-pulse");
     }
+    if (prev === null) return;
+    const kind =
+      attentionCount > prev.attention ? "warning" : unreadCount > prev.unread ? "unread" : null;
+    if (kind === null) return;
+    // 属性を付け直して、アニメーションを最初から流す。ボタンを作り直すとホバーで開かなくなる。
+    button.removeAttribute("data-bot-notify-pulse");
+    void button.offsetWidth;
+    button.setAttribute("data-bot-notify-pulse", kind);
+    button.scrollIntoView({ behavior: "smooth", inline: "nearest", block: "nearest" });
   }, [attentionCount, unreadCount]);
 
   const { setNodeRef, setActivatorNodeRef, listeners, transform, transition, isDragging, active } =
@@ -590,9 +587,14 @@ function BotBookmarkChip(props: {
   const popupRef = useRef<HTMLDivElement | null>(null);
   const touchRef = useRef(false);
   const threadDraggingRef = useRef(false);
-  // クリック後もマウスはタブの上に残るので、開いた会話を一覧で隠さない。
+  // 右クリックのあともマウスはタブの上に残るので、右クリックメニューに一覧を重ねない。
   const hoverHeldRef = useRef(false);
+  const openedByClickRef = useRef(false);
   const threadDrag = useBotThreadDrag(environmentId);
+  const closeMenu = () => {
+    openedByClickRef.current = false;
+    setMenuOpen(false);
+  };
 
   const startThreadDrag = (
     event: ReactPointerEvent<HTMLElement>,
@@ -605,7 +607,7 @@ function BotBookmarkChip(props: {
       ...(canOperate && ordered ? { ordered } : {}),
       onStart: () => {
         threadDraggingRef.current = true;
-        if (!ordered) setMenuOpen(false);
+        if (!ordered) closeMenu();
       },
       onMove: ({ x, y }) => {
         const rect = popupRef.current?.getBoundingClientRect();
@@ -618,12 +620,12 @@ function BotBookmarkChip(props: {
           y < rect.top - margin ||
           y > rect.bottom + margin
         ) {
-          setMenuOpen(false);
+          closeMenu();
         }
       },
       onEnd: (outcome) => {
         threadDraggingRef.current = false;
-        if (outcome !== "reordered") setMenuOpen(false);
+        if (outcome !== "reordered") closeMenu();
       },
     });
   };
@@ -655,6 +657,10 @@ function BotBookmarkChip(props: {
             if (!touchRef.current) return details.cancel();
             if (open && threads.length === 1) onOpenThread(directThreadId);
           }
+          // クリックで開いた会話の入力欄にフォーカスが移っても、一覧は残す。
+          if (!open && details.reason === "focus-out" && openedByClickRef.current) {
+            return details.cancel();
+          }
           if (open && details.reason === "trigger-hover") {
             // ドラッグ中に通りかかったタブの一覧は、落とし先を隠してしまう。
             if (hoverHeldRef.current || active !== null || getPaneDragState() !== null) {
@@ -663,6 +669,7 @@ function BotBookmarkChip(props: {
             focusBeforeHoverRef.current = document.activeElement;
           }
           if (open) setOpenedByHover(details.reason === "trigger-hover");
+          if (!open) openedByClickRef.current = false;
           setMenuOpen(open);
         }}
         onOpenChangeComplete={(open) => {
@@ -672,6 +679,8 @@ function BotBookmarkChip(props: {
           const lost = focused === document.body || popupRef.current?.contains(focused);
           if (open || !openedByHover || !lost) return;
           if (before instanceof HTMLElement) before.focus({ preventScroll: true });
+          // クリックで開いた一覧は戻し先を持たないので、開いた会話へ戻す。
+          else requestWorkspaceContentFocus();
         }}
       >
         <MenuTrigger
@@ -681,13 +690,9 @@ function BotBookmarkChip(props: {
           render={
             <button
               ref={buttonRef}
-              key={pulse ? `${bot.id}:${pulse.seq}` : bot.id}
               type="button"
               aria-current={isBotActive ? "true" : undefined}
               data-setting-menu=""
-              data-bot-notify-pulse={
-                pulse && (attentionCount > 0 || unreadCount > 0) ? pulse.kind : undefined
-              }
               onPointerDown={(event) => {
                 touchRef.current = event.pointerType === "touch";
                 startThreadDrag(event, directThreadId, bot.name);
@@ -698,15 +703,23 @@ function BotBookmarkChip(props: {
               onKeyDown={() => {
                 touchRef.current = false;
               }}
-              onClick={() => {
+              onClick={(event) => {
                 if (touchRef.current) return;
-                hoverHeldRef.current = true;
-                setMenuOpen(false);
                 onOpenThread(directThreadId);
+                // キーボードの Enter は会話を開くだけにする。
+                if (event.detail === 0) return closeMenu();
+                // ホバーで開かないときも一覧へ行けるように、クリックでも開く。もう一度で閉じる。
+                const close = menuOpen && openedByClickRef.current;
+                openedByClickRef.current = !close;
+                // 閉じた直後にマウスが少し動いても、ホバーで開き直さない。
+                hoverHeldRef.current = close;
+                focusBeforeHoverRef.current = null;
+                setOpenedByHover(true);
+                setMenuOpen(!close);
               }}
               onContextMenu={(event) => {
                 hoverHeldRef.current = true;
-                setMenuOpen(false);
+                closeMenu();
                 onContextMenu(event);
               }}
               className={cn(

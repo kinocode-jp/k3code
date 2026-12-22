@@ -1,6 +1,8 @@
 import * as NodeModule from "node:module";
 import type { GoogleUsageResult } from "@t3tools/contracts";
-import type { BrowserContext } from "playwright-core";
+import type { BrowserContext, Page } from "playwright-core";
+
+import { NO_SIGN_IN_BROWSER, openSignInBrowser } from "./signInBrowser.ts";
 
 const requirePlaywright = NodeModule.createRequire(import.meta.url);
 type Balances = Extract<GoogleUsageResult, { kind: "balances" }>;
@@ -36,34 +38,63 @@ export async function readCredits(
   connect: boolean,
   signal: AbortSignal,
 ): Promise<GoogleUsageResult> {
-  const { chromium } = requirePlaywright("playwright-core") as typeof import("playwright-core");
-  let context: BrowserContext | undefined;
-  for (const channel of ["chrome", "msedge", "chromium"]) {
-    if (signal.aborted) throw signal.reason;
-    context = await chromium
-      .launchPersistentContext(directory, {
-        channel,
-        headless: !connect,
-        locale: "en-US",
-        args: ["--disk-cache-size=10485760", "--disable-background-networking"],
-        acceptDownloads: false,
-        chromiumSandbox: true,
-        timeout: 12000,
-        viewport: { width: 1320, height: 880 },
-      })
-      .catch(() => undefined);
-    if (context) break;
+  let page: Page;
+  let shut: () => Promise<unknown>;
+  if (connect) {
+    const signIn = await openSignInBrowser(
+      directory,
+      "https://accounts.google.com/ServiceLogin?continue=" +
+        encodeURIComponent(
+          "https://console.cloud.google.com/billing/" + account + "/credits?hl=en",
+        ),
+      (url) => url.hostname === "console.cloud.google.com",
+      signal,
+    ).catch((error: unknown) => {
+      if (signal.aborted) throw signal.reason;
+      return error instanceof Error && error.message === NO_SIGN_IN_BROWSER
+        ? ("browser" as const)
+        : ("auth" as const);
+    });
+    if (typeof signIn === "string") return { kind: "error", reason: signIn };
+    page = signIn.page;
+    shut = signIn.close;
+  } else {
+    const { chromium } = requirePlaywright("playwright-core") as typeof import("playwright-core");
+    let context: BrowserContext | undefined;
+    for (const channel of ["chrome", "msedge", "chromium"]) {
+      if (signal.aborted) throw signal.reason;
+      context = await chromium
+        .launchPersistentContext(directory, {
+          channel,
+          headless: true,
+          locale: "en-US",
+          args: ["--disk-cache-size=10485760", "--disable-background-networking"],
+          acceptDownloads: false,
+          chromiumSandbox: true,
+          timeout: 12000,
+          viewport: { width: 1320, height: 880 },
+        })
+        .catch(() => undefined);
+      if (context) break;
+    }
+    if (!context) return { kind: "error", reason: "browser" };
+    const browser = context;
+    page =
+      browser.pages()[0] ??
+      (await browser.newPage().catch(async (error: unknown) => {
+        await browser.close().catch(() => undefined);
+        throw error;
+      }));
+    shut = () => browser.close().catch(() => undefined);
   }
-  if (!context) return { kind: "error", reason: "browser" };
-  const browser = context;
-  let closing: Promise<void> | undefined;
+  let closing: Promise<unknown> | undefined;
   const close = () => {
-    closing ??= browser.close().catch(() => undefined);
+    closing ??= shut();
   };
   signal.addEventListener("abort", close, { once: true });
   try {
     if (signal.aborted) throw signal.reason;
-    const page = browser.pages()[0] ?? (await browser.newPage());
+    if (connect) await page.setViewportSize({ width: 1320, height: 880 });
     const path = "/billing/" + account + "/credits";
     await page.goto("https://console.cloud.google.com" + path + "?hl=en", {
       waitUntil: "domcontentloaded",

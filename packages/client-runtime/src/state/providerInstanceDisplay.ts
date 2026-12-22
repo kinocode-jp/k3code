@@ -1,5 +1,7 @@
 import {
   defaultInstanceIdForDriver,
+  isK3Agent,
+  K3_AGENT_ICON_URL,
   PROVIDER_DISPLAY_NAMES,
   type ProviderDriverKind,
   type ServerProvider,
@@ -14,10 +16,40 @@ function humanizeSlug(slug: string): string {
     .replace(/\b\w/g, (char) => char.toUpperCase());
 }
 
+// 各アプリが、言語を読み込んだときに訳した名前を入れる。
+let k3AgentName = "Kinocode";
+
+export function setK3AgentDisplayName(name: string): void {
+  k3AgentName = name;
+}
+
+/** 登録時の名前のままの K3 Agent は言語に合わせる。利用者が付けた名前はそのまま返す。 */
+export function localizedProviderName(
+  snapshot: Pick<ServerProvider, "displayName" | "iconUrl">,
+): string | undefined {
+  return snapshot.iconUrl === K3_AGENT_ICON_URL && snapshot.displayName?.trim() === "K3 Agent"
+    ? k3AgentName
+    : snapshot.displayName;
+}
+
+/** 稼働中の情報がない場所向けに、設定の内容から K3 Agent を見分けて名前を返す。 */
+export function configuredProviderName(
+  instance: { readonly displayName?: string | undefined; readonly config?: unknown } | undefined,
+): string | undefined {
+  const config = instance?.config;
+  return localizedProviderName({
+    displayName: instance?.displayName,
+    iconUrl:
+      typeof config === "object" && config !== null && isK3Agent(config)
+        ? K3_AGENT_ICON_URL
+        : undefined,
+  });
+}
+
 export function resolveProviderInstanceDisplayName(
-  snapshot: Pick<ServerProvider, "instanceId" | "driver" | "displayName">,
+  snapshot: Pick<ServerProvider, "instanceId" | "driver" | "displayName" | "iconUrl">,
 ): string {
-  const trimmedSnapshotName = snapshot.displayName?.trim();
+  const trimmedSnapshotName = localizedProviderName(snapshot)?.trim();
   const kindLabel = PROVIDER_DISPLAY_NAMES[snapshot.driver] ?? humanizeSlug(snapshot.driver);
   if (trimmedSnapshotName && trimmedSnapshotName !== kindLabel) return trimmedSnapshotName;
   if (snapshot.instanceId !== defaultInstanceIdForDriver(snapshot.driver)) {

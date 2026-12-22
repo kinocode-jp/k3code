@@ -45,7 +45,7 @@ import * as Result from "effect/Result";
 import { KeyRoundIcon, PlusIcon } from "lucide-react";
 import { useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { msg, plural, T, useGT, useMessages, Var } from "gt-react";
-import { m as resolveNow, type MessageResolver } from "../../i18n/messages";
+import { type MessageResolver } from "../../i18n/messages";
 
 import { isDesktopLocalConnectionTarget } from "../../connection/desktopLocal";
 import {
@@ -117,6 +117,7 @@ import {
   ProviderSetupSection,
   readAntigravityAuthMethod,
 } from "./ProviderSetupSection";
+import { localizedProviderName } from "@t3tools/client-runtime/state/provider-instance-display";
 import { ProviderAuthenticationSection } from "./ProviderAuthenticationSection";
 import { CodexSetupSection, CodexManagedRuntimeFields } from "./CodexSetupSection";
 import { readCodexSetupMode } from "./CodexSetupSection.logic";
@@ -153,9 +154,15 @@ import {
 } from "./ProviderSettingsPanel.logic";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
-function providerInstanceName(instance: ProviderInstanceConfig): string {
+function providerInstanceName(
+  instance: ProviderInstanceConfig,
+  liveProvider: ServerProvider | undefined,
+): string {
   return (
-    instance.displayName?.trim() ||
+    localizedProviderName({
+      displayName: instance.displayName,
+      iconUrl: liveProvider?.iconUrl,
+    })?.trim() ||
     providerClients.get(instance.driver)?.label ||
     String(instance.driver)
   );
@@ -952,7 +959,12 @@ export function EnvironmentProviderSettings({
   const deleteInstance = useStableCallback(
     async (instanceId: ProviderInstanceId, instance: ProviderInstanceConfig) => {
       const confirmed = await confirmProviderInstanceRemoval(
-        gt`Remove the ${{ provider: providerInstanceName(instance) }} provider instance?`,
+        gt`Remove the ${{
+          provider: providerInstanceName(
+            instance,
+            serverProviders.find((candidate) => candidate.instanceId === instanceId),
+          ),
+        }} provider instance?`,
       );
       if (!confirmed) return;
       const updateResult = await persistProviderInstance({
@@ -1003,7 +1015,12 @@ export function EnvironmentProviderSettings({
       resolveProviderInstanceEnabled(instance) &&
       !resolveProviderInstanceEnabled({ driver: driverKind });
     const confirmed = await confirmProviderInstanceRemoval(
-      gt`Reset the ${{ provider: providerInstanceName(instance) }} provider to its defaults?`,
+      gt`Reset the ${{
+        provider: providerInstanceName(
+          instance,
+          serverProviders.find((candidate) => candidate.instanceId === instanceId),
+        ),
+      }} provider to its defaults?`,
       turnsOff ? ` ${gt`It will also be turned off.`}` : "",
     );
     if (!confirmed) return;

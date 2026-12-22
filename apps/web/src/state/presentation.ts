@@ -1,3 +1,4 @@
+import { localizedProviderName } from "@t3tools/client-runtime/state/provider-instance-display";
 import { useAtomValue } from "@effect/atom-react";
 import type {
   EnvironmentConnectionPresentation,
@@ -53,7 +54,7 @@ export const mcpFailuresByEnvironmentAtom = Atom.make((get) => {
               .map((failure) => ({
                 ...failure,
                 instanceId: provider.instanceId,
-                provider: provider.displayName ?? provider.driver,
+                provider: localizedProviderName(provider) ?? provider.driver,
               })),
       );
       if (!failures.length) return [];

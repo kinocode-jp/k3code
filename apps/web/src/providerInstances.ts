@@ -1,5 +1,6 @@
 import { pipe } from "effect/Function";
 import {
+  K3_AGENT_ICON_URL,
   DEFAULT_MODEL_BY_PROVIDER,
   defaultInstanceIdForDriver,
   resolveReportedProviderEnabled,
@@ -172,6 +173,8 @@ function applyProviderInstanceBranding(
       ? (explicitInstance.config as Readonly<Record<string, unknown>>)
       : null;
   if (config?.source === "local") {
+    // K3 Agent のアイコンはサーバーが付けるので残す。
+    if (entry.acpRegistryIconUrl === K3_AGENT_ICON_URL) return entry;
     return { ...entry, acpRegistryAgentId: undefined, acpRegistryIconUrl: undefined };
   }
   const agentId = config?.agentId;

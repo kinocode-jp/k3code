@@ -1,3 +1,4 @@
+import { localizedProviderName } from "./providerInstanceDisplay.ts";
 import {
   latestExecutedRun,
   latestRootProviderFailure,
@@ -206,7 +207,7 @@ function providerStarting(
   return presentProviderStarting({
     instanceId: run.providerInstanceId,
     driver: session?.driver ?? provider?.driver,
-    displayName: provider?.displayName,
+    displayName: provider && localizedProviderName(provider),
     phase,
   });
 }

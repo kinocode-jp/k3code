@@ -42,8 +42,40 @@ export function officialAcpRegistryIconUrlForAgentId(
   return `https://${ACP_REGISTRY_CDN_HOSTNAME}/registry/v1/latest/${agentId}.svg`;
 }
 
+// キノコ君（キノコーハッカーのロゴ）。K3 Agent は公式 CDN にアイコンがないので中に持つ。
+const K3_AGENT_ICON_SVG =
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 288 288">' +
+  '<g fill="#65b6e4" stroke="#fff" stroke-width="6" stroke-linecap="round" stroke-linejoin="round">' +
+  '<path d="M4 120C9 54 72 3 144 3s135 51 140 117H4Z"/>' +
+  '<path d="M20 120h39v83c0 18-10 29-20 29s-19-11-19-29v-83Z"/>' +
+  '<path d="M229 120h39v83c0 18-10 29-20 29s-19-11-19-29v-83Z"/>' +
+  '<path d="M61 120h166v90c0 17-11 26-28 26h-12v25c0 15-10 24-24 24s-24-9-24-24v-25h-14v25c0 15-10 24-24 24s-24-9-24-24v-25H89c-17 0-28-9-28-26v-90Z"/>' +
+  '</g><g fill="#fff">' +
+  '<ellipse cx="144" cy="52" rx="48" ry="42"/><ellipse cx="56" cy="88" rx="33" ry="26"/>' +
+  '<ellipse cx="240" cy="86" rx="36" ry="29"/><circle cx="111" cy="160" r="7"/>' +
+  '<circle cx="180" cy="160" r="7"/><ellipse cx="145" cy="200" rx="21" ry="16"/>' +
+  "</g></svg>";
+
+export const K3_AGENT_ICON_URL = `data:image/svg+xml;base64,${btoa(K3_AGENT_ICON_SVG)}`;
+
+/** 同梱版と、PATH から検出した k3-agent の両方を K3 Agent とみなす。 */
+export function isK3Agent(settings: {
+  readonly source?: unknown;
+  readonly commandPath?: unknown;
+  readonly commandArgs?: ReadonlyArray<unknown>;
+}): boolean {
+  if (settings.source !== "local") return false;
+  const entry = settings.commandArgs?.[0];
+  return (
+    (typeof entry === "string" && /[\\/]k3-bundled-agent\.(?:mjs|ts)$/.test(entry)) ||
+    (typeof settings.commandPath === "string" &&
+      /(?:^|[\\/])k3-agent(?:\.exe|\.cmd)?$/i.test(settings.commandPath))
+  );
+}
+
 export function resolveOfficialAcpRegistryIconUrl(icon: string | null | undefined): string | null {
   if (!icon) return null;
+  if (icon === K3_AGENT_ICON_URL) return icon;
   try {
     const url = new URL(icon);
     if (

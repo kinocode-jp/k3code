@@ -1,4 +1,5 @@
 import {
+  localizedProviderName,
   normalizeProviderAccentColor,
   resolveProviderInstanceDisplayName,
   resolveProviderInstanceInitials,
@@ -75,8 +76,10 @@ function providerDisplayLabel(provider: {
   readonly displayName?: string | undefined;
   readonly driver: string;
   readonly instanceId: string;
+  readonly iconUrl?: string | undefined;
 }): string {
-  if (provider.displayName) return provider.displayName;
+  const name = localizedProviderName(provider);
+  if (name) return name;
   if (provider.driver === "codex") return "Codex";
   if (provider.driver === "claudeAgent") return "Claude";
   if (provider.driver === "pi") return "Pi";
@@ -227,6 +230,7 @@ export function describeUnavailableModelSelection(
         provider?.displayName ??
         config?.settings?.providerInstances[selection.instanceId]?.displayName,
       instanceId: selection.instanceId,
+      iconUrl: provider?.iconUrl,
     });
     return {
       title: m(msg("Provider not allowed")),
@@ -432,6 +436,7 @@ function computeModelOptions(
         instanceId,
         driver,
         displayName: snapshot?.displayName ?? instance?.displayName,
+        iconUrl: snapshot?.iconUrl,
       }),
       driverKind: driver,
       acpRegistryAgentId: registryAgentId(instanceId),
@@ -539,6 +544,7 @@ function computeModelOptions(
           driver: providerDriver,
           displayName: provider?.displayName ?? instanceConfig?.displayName,
           instanceId: fallbackModelSelection.instanceId,
+          iconUrl: provider?.iconUrl,
         });
       const shortName = model
         ? resolveModelShortName(model, isProviderDriverKind(providerDriver) ? providerDriver : null)

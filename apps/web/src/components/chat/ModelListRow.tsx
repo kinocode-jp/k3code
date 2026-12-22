@@ -11,6 +11,7 @@ import { cn } from "~/lib/utils";
 import { modelPickerModelKey } from "./modelPickerKeys";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 
 export const ModelListRow = memo(function ModelListRow(props: {
   index: number;
@@ -27,6 +28,8 @@ export const ModelListRow = memo(function ModelListRow(props: {
   /** In Favorites every row is starred, so the star shows only on hover. */
   favoriteStarOnHover?: boolean;
   isSelected: boolean;
+  /** Off in a single provider's tab, where the sidebar already names it. */
+  showProviderIcon: boolean;
   /** Marks this instance apart from another of the same provider. */
   showInstanceBadge: boolean;
   providerBadgeText?: string | undefined;
@@ -56,33 +59,36 @@ export const ModelListRow = memo(function ModelListRow(props: {
           "data-disabled:pointer-events-auto data-disabled:cursor-not-allowed",
       )}
     >
-      {/* One row shape in every tab: the logo names the provider, so Favorites needs no second line. */}
-      <ProviderInstanceIcon
-        driverKind={props.driverKind}
-        displayName={props.providerDisplayName}
-        accentColor={props.providerAccentColor}
-        acpRegistryAgentId={props.acpRegistryAgentId}
-        acpRegistryIconUrl={props.acpRegistryIconUrl}
-        showBadge={props.showInstanceBadge}
-        badgeText={props.providerBadgeText}
-        className="h-4"
-        size="compact"
-        iconClassName="size-4"
-        indicatorBackground="var(--popover)"
-      />
+      {/* The logo names the provider where rows from several providers mix. */}
+      {props.showProviderIcon ? (
+        <ProviderInstanceIcon
+          driverKind={props.driverKind}
+          displayName={props.providerDisplayName}
+          accentColor={props.providerAccentColor}
+          acpRegistryAgentId={props.acpRegistryAgentId}
+          acpRegistryIconUrl={props.acpRegistryIconUrl}
+          showBadge={props.showInstanceBadge}
+          badgeText={props.providerBadgeText}
+          className="h-4"
+          size="compact"
+          iconClassName="size-4"
+          indicatorBackground="var(--popover)"
+        />
+      ) : null}
       <div className="flex min-w-0 flex-1 items-center gap-2 text-left">
-        <div
-          className="min-w-0 truncate text-sm font-normal leading-snug"
-          // Names the row in full on hover only when it is cut off.
-          onPointerEnter={(event) => {
-            const name = event.currentTarget;
-            name.title = name.scrollWidth > name.clientWidth ? getDisplayModelName(model) : "";
-          }}
-        >
-          {getDisplayModelName(model)}
-          {/* The logo is decorative, so name the provider for screen readers. */}
-          <span className="sr-only">, {props.providerDisplayName}</span>
-        </div>
+        <Tooltip disabled={Boolean(props.disabledReason)}>
+          <TooltipTrigger
+            delay={0}
+            render={
+              <div className="min-w-0 truncate text-sm font-normal leading-snug">
+                {getDisplayModelName(model)}
+                {/* The logo is decorative, so name the provider for screen readers. */}
+                <span className="sr-only">, {props.providerDisplayName}</span>
+              </div>
+            }
+          />
+          <TooltipPopup side="top">{getDisplayModelName(model)}</TooltipPopup>
+        </Tooltip>
         {props.isSelected ? <CheckIcon className="size-3.5 shrink-0" aria-hidden="true" /> : null}
         {props.subProvider ? (
           <span className="min-w-0 shrink truncate text-xs text-muted-foreground/70">
@@ -145,7 +151,13 @@ export const ModelListRow = memo(function ModelListRow(props: {
   return (
     <SharedTooltipTrigger
       render={row}
-      label={props.disabledReason}
+      // 切れた名前も読めるように、理由の上に全体を出す。
+      label={
+        <>
+          <span className="block">{getDisplayModelName(model)}</span>
+          {props.disabledReason}
+        </>
+      }
       side="left"
       align="center"
       disabled={false}
