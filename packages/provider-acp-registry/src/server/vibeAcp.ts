@@ -1,6 +1,99 @@
-import type { OrchestrationV2UserInputQuestion, UserInputAnswerNotes } from "@t3tools/contracts";
+import type {
+  OrchestrationV2UserInputQuestion,
+  ServerProviderUsageLimits,
+  UserInputAnswerNotes,
+} from "@t3tools/contracts";
 import type { AcpAdapterFlavor } from "@t3tools/provider-acp/server/adapter";
 import { parseElicitationForm } from "@t3tools/provider-acp/server/elicitationForm";
+import {
+  clampPercent,
+  makeUnavailableUsageLimits,
+  makeUsageLimits,
+} from "@t3tools/provider-core/server/usageLimits";
+import { VIBE_PAYG_WINDOW_ID } from "@t3tools/shared/usageLimits";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
+import type * as EffectAcpErrors from "effect-acp/errors";
+
+const VibeAccount = Schema.Struct({
+  plan: Schema.optionalKey(
+    Schema.NullOr(Schema.Struct({ title: Schema.optionalKey(Schema.NullOr(Schema.String)) })),
+  ),
+  budget: Schema.optionalKey(
+    Schema.NullOr(
+      Schema.Struct({
+        usagePercentage: Schema.Number,
+        resetAt: Schema.optionalKey(Schema.NullOr(Schema.String)),
+        paygEnabled: Schema.optionalKey(Schema.NullOr(Schema.Boolean)),
+      }),
+    ),
+  ),
+});
+const decodeVibeAccount = Schema.decodeUnknownEffect(VibeAccount);
+
+export interface MistralVibeUsage {
+  readonly planLabel?: string;
+  readonly limits: ServerProviderUsageLimits;
+}
+
+/** 月間枠のないアカウント（API の従量課金など）では undefined を返す。 */
+export function mistralVibeUsage(
+  account: typeof VibeAccount.Type,
+  checkedAt: string,
+): MistralVibeUsage | undefined {
+  const { budget } = account;
+  if (!budget) return undefined;
+  const planLabel = account.plan?.title?.trim();
+  const reset = Option.getOrUndefined(DateTime.make(budget.resetAt ?? ""));
+  return {
+    ...(planLabel ? { planLabel } : {}),
+    limits: makeUsageLimits({
+      checkedAt,
+      windows: [
+        {
+          id: budget.paygEnabled ? VIBE_PAYG_WINDOW_ID : "vibe_monthly",
+          kind: "monthly",
+          label: "Monthly",
+          usedPercent: clampPercent(budget.usagePercentage),
+          ...(reset === undefined
+            ? {}
+            : {
+                resetsAt: DateTime.formatIso(reset),
+                windowDurationMins: Math.round(
+                  (DateTime.toEpochMillis(reset) -
+                    DateTime.toEpochMillis(DateTime.subtract(reset, { months: 1 }))) /
+                    60_000,
+                ),
+              }),
+        },
+      ],
+    }),
+  };
+}
+
+export const readMistralVibeUsage = Effect.fn("readMistralVibeUsage")(function* (
+  request: (method: string, payload: unknown) => Effect.Effect<unknown, EffectAcpErrors.AcpError>,
+  sessionId: string,
+) {
+  const checkedAt = DateTime.formatIso(yield* DateTime.now);
+  return yield* request("_account/read", { sessionId }).pipe(
+    Effect.flatMap(decodeVibeAccount),
+    Effect.timeout("10 seconds"),
+    Effect.map((account) => mistralVibeUsage(account, checkedAt)),
+    Effect.catch((error) =>
+      Effect.succeed(
+        // この拡張を持たない古い Vibe では、失敗ではなく枠なしとして扱う。
+        error._tag === "AcpRequestError" && error.code === -32601
+          ? undefined
+          : {
+              limits: makeUnavailableUsageLimits({ checkedAt, reason: "probeFailed" }),
+            },
+      ),
+    ),
+  );
+});
 
 type Question = OrchestrationV2UserInputQuestion;
 

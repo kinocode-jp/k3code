@@ -17,6 +17,7 @@ import { useState } from "react";
 import { View } from "react-native";
 
 import { ProviderIcon } from "../../components/ProviderIcon";
+import { USAGE_ACP_REGISTRY_ICON_URL } from "./usageProviders";
 import { Button } from "../../components/ui/Button";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { ErrorBanner } from "../../components/ui/ErrorBanner";
@@ -121,7 +122,11 @@ export function UsageAccessCard({ prompts }: { readonly prompts: readonly UsageA
               <ListRowLayout
                 key={key}
                 leading={
-                  <ProviderIcon provider={prompt.driver} iconUrl={snapshot?.iconUrl} size={20} />
+                  <ProviderIcon
+                    provider={prompt.driver}
+                    iconUrl={USAGE_ACP_REGISTRY_ICON_URL}
+                    size={20}
+                  />
                 }
                 label={label}
                 description={

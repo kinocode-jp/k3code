@@ -19,6 +19,20 @@ const AcpRegistryAgentId = TrimmedNonEmptyString.check(
 const ACP_REGISTRY_CDN_HOSTNAME = "cdn.agentclientprotocol.com";
 const ACP_REGISTRY_AGENT_ID_PATTERN = /^[a-z0-9][a-z0-9._-]*$/;
 
+export const MISTRAL_VIBE_AGENT_ID = "mistral-vibe";
+
+export function isMistralVibe(settings: {
+  readonly source?: unknown;
+  readonly agentId?: unknown;
+  readonly commandPath?: unknown;
+}): boolean {
+  if (settings.source !== "local") return settings.agentId === MISTRAL_VIBE_AGENT_ID;
+  return (
+    typeof settings.commandPath === "string" &&
+    /(?:^|[\\/])(?:mistral-)?vibe(?:-acp)?(?:\.exe|\.cmd)?$/i.test(settings.commandPath)
+  );
+}
+
 export function officialAcpRegistryIconUrlForAgentId(
   agentId: string | null | undefined,
 ): string | null {

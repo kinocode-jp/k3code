@@ -573,6 +573,14 @@ describe("acpRegistryEnrichmentCache", () => {
     expect(updated.entry?.provider.models.map((m) => m.slug)).toEqual(["auto", "qmodel", "kmodel"]);
     expect((updated.entry?.expiresAt ?? 0) - 5_000).toBe(15 * 60 * 1_000);
     expect(updated.generation).toBe(2);
+
+    const rereadRequested = updateAcpRegistryEnrichmentCache({
+      cache: { generation: 1, entry: { provider, expiresAt: 0 } },
+      configuration: settledConfiguration,
+      customModels: [],
+      now: 5_000,
+    });
+    expect(rereadRequested.entry?.expiresAt).toBe(0);
   });
 });
 
@@ -662,6 +670,38 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     appendFileSync(logPath, params.value + "\\n");
     current = params.value;
     send({ id, result: { configOptions: configOptions() } });
+  } else {
+    send({ id, result: {} });
+  }
+});
+`;
+
+// Reports the usage saved in a file, or asks for sign-in when the file is empty.
+const fakeVibeSource = `
+import { readFileSync } from "node:fs";
+import { createInterface } from "node:readline";
+const usage = readFileSync(process.argv[2], "utf8");
+const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\\n");
+createInterface({ input: process.stdin }).on("line", (line) => {
+  const { id, method } = JSON.parse(line);
+  if (id === undefined) return;
+  if (method === "initialize") {
+    send({ id, result: { protocolVersion: 1, agentCapabilities: {}, authMethods: [] } });
+  } else if (method === "session/new" && usage === "") {
+    send({ id, error: { code: -32000, message: "Authentication required" } });
+  } else if (method === "session/new") {
+    send({ id, result: { sessionId: "probe-session" } });
+    send({
+      method: "session/update",
+      params: {
+        sessionId: "probe-session",
+        update: { sessionUpdate: "available_commands_update", availableCommands: [] },
+      },
+    });
+  } else if (method === "_account/read" && usage === "error") {
+    send({ id, error: { code: -32603, message: "Unavailable" } });
+  } else if (method === "_account/read") {
+    send({ id, result: { budget: { usagePercentage: Number(usage), paygEnabled: false } } });
   } else {
     send({ id, result: {} });
   }
@@ -855,6 +895,73 @@ it.layer(driverLayer, { excludeTestServices: true })("AcpRegistryDriver", (it) =
       expect(effortBySlug(yield* instance.snapshot.getSnapshot)).toBe(
         "model-a:effort,model-b:effort",
       );
+    }),
+  );
+
+  it.effect("rereads Vibe's allowance on request and drops it after an outside sign-out", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const directory = yield* fileSystem.makeTempDirectoryScoped({ prefix: "acp-driver-" });
+      const agentPath = path.join(directory, "agent.mjs");
+      const usagePath = path.join(directory, "usage.txt");
+      yield* fileSystem.writeFileString(agentPath, fakeVibeSource);
+      const instance = yield* AcpRegistryDriver.create({
+        instanceId: ProviderInstanceId.make("vibe-usage"),
+        displayName: identity.displayName,
+        enabled: true,
+        environment: [],
+        config: decodeSettings({ agentId: "mistral-vibe" }),
+      }).pipe(
+        Effect.provideService(AcpRegistrySupport.AcpRegistryCatalog, {
+          ...catalogWithInspection({
+            status: "ready",
+            agentId: "mistral-vibe",
+            version: "1.0.0",
+            distribution: "npx",
+          }),
+          resolve: () =>
+            Effect.succeed({
+              distribution: "npx" as const,
+              spawn: { command: process.execPath, args: [agentPath, usagePath] },
+            }),
+        }),
+      );
+      const usedPercent = (snapshot: ServerProvider) =>
+        snapshot.usageLimits?.windows[0]?.usedPercent;
+      const after = <A, E, R>(
+        action: Effect.Effect<A, E, R>,
+        reached: (snapshot: ServerProvider) => boolean,
+      ) =>
+        Effect.gen(function* () {
+          const seen = yield* instance.snapshot.streamChanges.pipe(
+            Stream.filter(reached),
+            Stream.runHead,
+            Effect.forkScoped({ startImmediately: true }),
+          );
+          yield* action;
+          yield* Fiber.join(seen);
+        });
+      const refreshUsage = Effect.suspend(() => instance.snapshot.refreshUsage!());
+
+      yield* fileSystem.writeFileString(usagePath, "error");
+      yield* after(
+        instance.snapshot.refresh,
+        ({ usageLimits }) => usageLimits?.unavailable?.reason === "probeFailed",
+      );
+      yield* fileSystem.writeFileString(usagePath, "10");
+      yield* after(refreshUsage, (snapshot) => usedPercent(snapshot) === 10);
+      yield* fileSystem.writeFileString(usagePath, "60");
+      yield* after(refreshUsage, (snapshot) => usedPercent(snapshot) === 60);
+      yield* fileSystem.writeFileString(usagePath, "");
+      yield* after(
+        refreshUsage,
+        ({ auth, usageLimits }) => auth.status === "unauthenticated" && usageLimits === undefined,
+      );
+      yield* instance.snapshot.refresh;
+      expect((yield* instance.snapshot.getSnapshot).usageLimits).toBeUndefined();
+      yield* fileSystem.writeFileString(usagePath, "20");
+      yield* after(refreshUsage, (snapshot) => usedPercent(snapshot) === 20);
     }),
   );
 

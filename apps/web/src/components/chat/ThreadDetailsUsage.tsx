@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { USAGE_ACP_REGISTRY_AGENT_ID } from "../usage/usageProviders";
 import {
   AuthProvidersManageScope,
   type EnvironmentId,
@@ -214,6 +215,10 @@ export function ThreadDetailsUsage({
                 {driver ? (
                   <ProviderInstanceIcon
                     driverKind={driver}
+                    acpRegistryAgentId={
+                      provider?.usageLimits ? USAGE_ACP_REGISTRY_AGENT_ID : undefined
+                    }
+                    acpRegistryIconUrl={provider?.iconUrl}
                     displayName={label}
                     iconClassName="size-4"
                   />

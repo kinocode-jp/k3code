@@ -14,10 +14,13 @@ export const PROVIDER_ORDER: readonly UsageProviderKind[] = [
   "antigravity",
   "pi",
   "muse",
+  "vibe",
 ];
 
 export function usageProviderKind(driver: string): UsageProviderKind | null {
   if (driver === "claudeAgent") return "claude";
+  // Mistral Vibe is the only ACP Registry agent that reports usage.
+  if (driver === "acpRegistry") return "vibe";
   return PROVIDER_ORDER.find((kind) => kind === driver) ?? null;
 }
 
@@ -31,4 +34,5 @@ export const PROVIDER_LABEL: Record<UsageProviderKind, string> = {
   antigravity: "Antigravity",
   pi: "Pi",
   muse: "Muse Code",
+  vibe: "Mistral Vibe",
 };

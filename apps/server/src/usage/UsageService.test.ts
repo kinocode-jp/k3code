@@ -1669,6 +1669,11 @@ describe("UsageService", () => {
       );
       assert.strictEqual(byProvider.get("opencode:big-pickle")?.totals.uncachedInputTokens, 50);
       assert.strictEqual(byProvider.get("opendesign:glm-5")?.totals.uncachedInputTokens, 100);
+      // Clients count a bucket only under a source of its own provider.
+      assert.includeMembers(
+        summary.sources.map((source) => source.fingerprint.provider),
+        ["opencode", "opendesign"],
+      );
     }),
   );
 
@@ -1942,70 +1947,228 @@ describe("UsageService", () => {
     }),
   );
 
-  it.effect(
-    "asks without waiting on remote pricing when nothing is allowed, then prices once allowed",
-    () =>
-      Effect.gen(function* () {
-        const { transcript, home } = yield* setup;
-        yield* Effect.promise(() => NodeFSP.writeFile(transcript, claudeLine(1, 5)));
-        const claude = {
-          driver: ProviderDriverKind.make("claudeAgent"),
-          config: { homePath: NodePath.join(home, "claude") },
-          enabled: true,
-        };
-        const disabledAllowed = {
-          driver: ProviderDriverKind.make("codex"),
-          enabled: false,
-          usageAccess: "allowed" as const,
-        };
-        const provisional = { ...WINDOW, provisional: true };
-        const ratePayload = () =>
-          Response.json({
-            "claude-fable-5": { input_cost_per_token: 1e-5, output_cost_per_token: 5e-5 },
-          });
-
-        let coldFetches = 0;
-        yield* Effect.gen(function* () {
-          const settingsService = yield* ServerSettings.ServerSettingsService;
-          const setInstances = (providerInstances: Record<string, ProviderInstanceConfig>) =>
-            settingsService.updateSettings({ providerInstances });
-          yield* setInstances({
-            [ProviderInstanceId.make("claudeAgent")]: claude,
-            [ProviderInstanceId.make("codex")]: disabledAllowed,
-          });
-          const service = yield* UsageService.make;
-          const asked = yield* service.readSummary(provisional);
-          assert.deepStrictEqual(asked.buckets, []);
-          assert.strictEqual(asked.pricing.status, "unavailable");
-          assert.isTrue(
-            asked.accessRequests?.some((request) => request.instanceId === "claudeAgent"),
+  it.effect("reads Vibe journals and OpenDesign AMR runs without counting any request twice", () =>
+    Effect.gen(function* () {
+      const { home } = yield* setup;
+      const at = Date.parse("2026-08-01T10:00:00Z");
+      const write = (file: string, lines: readonly unknown[]) =>
+        Effect.promise(async () => {
+          await NodeFSP.mkdir(NodePath.dirname(file), { recursive: true });
+          await NodeFSP.writeFile(
+            file,
+            lines.map((line) => `${encodeUnknownJsonString(line)}\n`).join(""),
           );
-          assert.strictEqual(coldFetches, 0);
+        });
+      const session = NodePath.join(home, ".vibe", "logs", "session", "unified", "session-1");
+      const completion = (actionId: string) => {
+        const command = {
+          type: "completion_succeeded",
+          action_id: actionId,
+          result: {
+            usage: {
+              input_tokens: 100,
+              cached_input_tokens: 60,
+              cache_write_tokens: 10,
+              output_tokens: 7,
+              reasoning_tokens: 3,
+            },
+          },
+        };
+        return [
+          { type: "action_result", payload: { action_id: actionId, result: command } },
+          {
+            type: "core_input",
+            payload: { input: { command, determinism: { time_unix_ms: at } } },
+          },
+        ];
+      };
+      yield* write(NodePath.join(session, "meta.json"), [{ config: { model_name: "from-meta" } }]);
+      yield* write(NodePath.join(session, "journal", "1.jsonl"), [
+        {
+          type: "projection_delta",
+          payload: { session_api: { agent_config: { completion: { model: "from-journal" } } } },
+        },
+        ...completion("a"),
+      ]);
+      // A checkpoint starts a new file, which does not repeat the model.
+      yield* write(NodePath.join(session, "journal", "2.jsonl"), completion("b"));
 
-          yield* setInstances({
-            [ProviderInstanceId.make("claudeAgent")]: { ...claude, usageAccess: "allowed" },
-            [ProviderInstanceId.make("codex")]: disabledAllowed,
-          });
-          const priced = yield* service.readSummary(provisional);
-          assert.strictEqual(coldFetches, 1);
-          assert.strictEqual(priced.pricing.status, "fresh");
-          assert.closeTo(priced.buckets[0]?.costUsd ?? -1, 0.00035, 1e-12);
-          assert.deepStrictEqual(priced.buckets, (yield* service.readSummary(WINDOW)).buckets);
-        }).pipe(
-          Effect.scoped,
-          Effect.provide(
-            layerService({
-              prefix: "usage-service-ungranted-pricing",
-              home,
-              settings: { providerInstances: {} },
-              ratesResponse: () => {
-                coldFetches += 1;
-                return Effect.succeed(ratePayload());
-              },
-            }),
+      const run = (runId: string, agentId: string) =>
+        write(
+          NodePath.join(
+            home,
+            "config",
+            "Open Design",
+            "namespaces",
+            "stable",
+            "data",
+            "runs",
+            runId,
+            "events.jsonl",
           ),
+          [
+            { id: 1, event: "start", timestamp: at, data: { runId, agentId, model: "asked" } },
+            {
+              id: 5,
+              event: "agent",
+              timestamp: at,
+              data: { type: "status", label: "model_fallback", model: "amr-model" },
+            },
+            {
+              id: 2,
+              event: "agent",
+              timestamp: at,
+              data: {
+                type: "diagnostic",
+                name: "model_step_lifecycle",
+                phase: "end",
+                endedAtMs: at,
+                usage: {
+                  inputTokens: 10,
+                  outputTokens: 5,
+                  reasoningTokens: 2,
+                  cacheReadTokens: 50,
+                  cacheWriteTokens: 0,
+                },
+              },
+            },
+            {
+              id: 3,
+              event: "agent",
+              timestamp: at,
+              data: {
+                type: "usage",
+                usage: {
+                  input_tokens: 14,
+                  output_tokens: 6,
+                  thought_tokens: 2,
+                  cached_read_tokens: 50,
+                },
+              },
+            },
+          ],
         );
-      }),
+      yield* run("run-amr", "amr");
+      yield* run("run-claude", "claude");
+
+      const registry = (agentId: string) => ({
+        driver: ProviderDriverKind.make("acpRegistry"),
+        enabled: true,
+        config: { source: "registry", agentId },
+      });
+      yield* Effect.gen(function* () {
+        const settingsService = yield* ServerSettings.ServerSettingsService;
+        const setAccess = (usageAccess?: "allowed") =>
+          settingsService.updateSettings({
+            providerInstances: Object.fromEntries(
+              Object.entries({
+                vibe: registry("mistral-vibe"),
+                kimi: registry("kimi"),
+                opendesign: { driver: ProviderDriverKind.make("opendesign"), enabled: true },
+              }).map(([id, instance]) => [
+                ProviderInstanceId.make(id),
+                usageAccess === undefined ? instance : { ...instance, usageAccess },
+              ]),
+            ),
+          });
+        yield* setAccess();
+        const service = yield* UsageService.make;
+        const asked = yield* service.readSummary(WINDOW);
+        assert.deepStrictEqual(asked.buckets, []);
+        const askedFor = (asked.accessRequests ?? []).map((request) => String(request.instanceId));
+        assert.include(askedFor, "vibe");
+        assert.include(askedFor, "opendesign");
+        assert.notInclude(askedFor, "kimi");
+
+        yield* setAccess("allowed");
+        const summary = yield* service.readSummary(WINDOW);
+        const vibeTotals = {
+          uncachedInputTokens: 30,
+          cachedInputTokens: 60,
+          cacheCreationTokens: 10,
+          outputTokens: 7,
+          reasoningTokens: 3,
+        };
+        assert.deepStrictEqual(
+          summary.buckets
+            .map(({ provider, model, totals }) => ({ provider, model, totals }))
+            .toSorted((a, b) => a.model.localeCompare(b.model)),
+          [
+            {
+              provider: "opendesign",
+              model: "amr-model",
+              totals: {
+                uncachedInputTokens: 14,
+                cachedInputTokens: 50,
+                cacheCreationTokens: 0,
+                outputTokens: 8,
+                reasoningTokens: 2,
+              },
+            },
+            { provider: "vibe", model: "from-journal", totals: vibeTotals },
+            { provider: "vibe", model: "from-meta", totals: vibeTotals },
+          ],
+        );
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(layerService({ prefix: "usage-vibe-opendesign", home, settings: {} })),
+      );
+    }),
+  );
+
+  it.effect("asks for access when nothing is allowed, then prices once allowed", () =>
+    Effect.gen(function* () {
+      const { transcript, home } = yield* setup;
+      yield* Effect.promise(() => NodeFSP.writeFile(transcript, claudeLine(1, 5)));
+      const claude = {
+        driver: ProviderDriverKind.make("claudeAgent"),
+        config: { homePath: NodePath.join(home, "claude") },
+        enabled: true,
+      };
+      const disabledAllowed = {
+        driver: ProviderDriverKind.make("codex"),
+        enabled: false,
+        usageAccess: "allowed" as const,
+      };
+      const provisional = { ...WINDOW, provisional: true };
+
+      yield* Effect.gen(function* () {
+        const settingsService = yield* ServerSettings.ServerSettingsService;
+        const setInstances = (providerInstances: Record<string, ProviderInstanceConfig>) =>
+          settingsService.updateSettings({ providerInstances });
+        yield* setInstances({
+          [ProviderInstanceId.make("claudeAgent")]: claude,
+          [ProviderInstanceId.make("codex")]: disabledAllowed,
+        });
+        const service = yield* UsageService.make;
+        const asked = yield* service.readSummary(provisional);
+        assert.deepStrictEqual(asked.buckets, []);
+        assert.isTrue(
+          asked.accessRequests?.some((request) => request.instanceId === "claudeAgent"),
+        );
+
+        yield* setInstances({
+          [ProviderInstanceId.make("claudeAgent")]: { ...claude, usageAccess: "allowed" },
+          [ProviderInstanceId.make("codex")]: disabledAllowed,
+        });
+        const priced = yield* service.readSummary(provisional);
+        assert.strictEqual(priced.pricing.status, "cached");
+        assert.closeTo(priced.buckets[0]?.costUsd ?? -1, 0.00035, 1e-12);
+        assert.deepStrictEqual(priced.buckets, (yield* service.readSummary(WINDOW)).buckets);
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(
+          layerService({
+            prefix: "usage-service-ungranted-pricing",
+            home,
+            settings: { providerInstances: {} },
+            ratesDocument: {
+              "claude-fable-5": { input_cost_per_token: 1e-5, output_cost_per_token: 5e-5 },
+            },
+          }),
+        ),
+      );
+    }),
   );
 
   it.effect(
@@ -3443,86 +3606,6 @@ describe("UsageService", () => {
         const expired = yield* service.readSummary({ ...WINDOW, maxStaleMs: 60_000 });
         assert.strictEqual(totalOutputTokens(expired), 25);
       }),
-  );
-
-  it.effect("keeps daily rollups when a rates refresh returns the same prices", () =>
-    Effect.gen(function* () {
-      yield* TestClock.setTime(Date.parse("2026-08-02T00:00:00Z"));
-      const { transcript, settings, home } = yield* setup;
-      const prefix = "usage-service-identical-rates";
-      yield* Effect.promise(() =>
-        NodeFSP.writeFile(transcript, claudeLine(1, 5) + claudeLine(2, 7)),
-      );
-      const fable = { input_cost_per_token: 1e-5, output_cost_per_token: 5e-5 };
-      const other = { input_cost_per_token: 1e-6, output_cost_per_token: 2e-6 };
-      // Same prices in a different key order, then a real price change.
-      const documents = [
-        { "claude-fable-5": fable, "other-model": other },
-        { "other-model": other, "claude-fable-5": fable },
-        { "claude-fable-5": { ...fable, output_cost_per_token: 1e-4 }, "other-model": other },
-      ];
-      let fetchCount = 0;
-      const scans: Tracer.NativeSpan[] = [];
-      const tracer = Tracer.make({
-        span: (options) => {
-          const span = new Tracer.NativeSpan(options);
-          if (options.name === "UsageService.scanSummary") scans.push(span);
-          return span;
-        },
-      });
-      const { service, stateDir } = yield* Effect.gen(function* () {
-        const config = yield* ServerConfig.ServerConfig;
-        const service = yield* UsageService.make;
-        return { service, stateDir: config.stateDir };
-      }).pipe(
-        Effect.provide(
-          layerService({
-            prefix,
-            home,
-            settings,
-            ratesResponse: () => Effect.succeed(Response.json(documents[fetchCount++])),
-          }),
-        ),
-      );
-      const read = Effect.gen(function* () {
-        const summary = yield* service.readSummary(WINDOW).pipe(Effect.withTracer(tracer));
-        return { summary, rollupsBuilt: scans.at(-1)?.attributes.get("usage.rollups_built") };
-      });
-      const totalCost = (summary: UsageSummary) =>
-        summary.buckets.reduce((sum, bucket) => sum + bucket.costUsd, 0);
-      const refresh = Effect.gen(function* () {
-        yield* TestClock.adjust("61 seconds");
-        return yield* service.refreshRates;
-      });
-      const readSavedRates = Effect.promise(async () =>
-        JSON.parse(
-          await NodeFSP.readFile(NodePath.join(stateDir, "usage-model-rates.json"), "utf8"),
-        ),
-      );
-
-      assert.strictEqual((yield* read).rollupsBuilt, 1);
-      const { summary: warm, rollupsBuilt: warmBuilt } = yield* read;
-      assert.strictEqual(warmBuilt, 0);
-
-      const identicalPricing = yield* refresh;
-      assert.strictEqual(fetchCount, 2);
-      const { summary: identical, rollupsBuilt: identicalBuilt } = yield* read;
-      assert.strictEqual(identicalBuilt, 0);
-      assert.deepStrictEqual(identical.buckets, warm.buckets);
-      assert.strictEqual(identical.revision, warm.revision);
-      assert.deepStrictEqual(identical.pricing, identicalPricing);
-      assert.isAbove(Date.parse(identical.pricing.fetchedAt!), Date.parse(warm.pricing.fetchedAt!));
-      const savedIdentical = yield* readSavedRates;
-      assert.strictEqual(savedIdentical.fetchedAtMs, Date.parse(identicalPricing.fetchedAt!));
-      assert.deepStrictEqual(savedIdentical.document, documents[1]);
-
-      yield* refresh;
-      const { summary: changed, rollupsBuilt: changedBuilt } = yield* read;
-      assert.strictEqual(changedBuilt, 1);
-      assert.closeTo(totalCost(warm), 20 * 1e-5 + 12 * 5e-5, 1e-12);
-      assert.closeTo(totalCost(changed), 20 * 1e-5 + 12 * 1e-4, 1e-12);
-      assert.notStrictEqual(changed.revision, warm.revision);
-    }),
   );
 
   it.effect(

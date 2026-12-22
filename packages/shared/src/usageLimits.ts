@@ -56,6 +56,21 @@ export function windowLimitsModel(
   return model !== null && scopeToken(model).includes(window.id.slice(SCOPED_WINDOW_PREFIX.length));
 }
 
+// OpenDesign CLI のモデルは `agent:model` で、OpenDesign のプランを使うのは AMR エージェントだけ。
+const usesOpenDesignPlan = (model: string) => model.startsWith("amr:");
+
+function windowServesModelProvider(
+  driver: ServerProvider["driver"] | undefined,
+  window: Pick<ServerProviderUsageWindow, "providerIds">,
+  model: string,
+): boolean {
+  if (window.providerIds === undefined) return true;
+  if (driver === "opendesign") return usesOpenDesignPlan(model);
+  return window.providerIds.includes(model.split("/")[0] ?? "");
+}
+
+export const VIBE_PAYG_WINDOW_ID = "vibe_monthly_payg";
+
 export function exhaustedUsageWindow(
   provider: ServerProvider | undefined,
   now: number,
@@ -69,11 +84,11 @@ export function exhaustedUsageWindow(
   const exhausted = windows.filter(
     (window) =>
       !(hasClaudePlanWindows && window.id === "monthly_spend") &&
+      // 従量課金が有効なら、月間枠を使い切っても続けて実行できる。
+      window.id !== VIBE_PAYG_WINDOW_ID &&
       (window.usedPercent ?? 0) >= 100 &&
       (model == null || window.modelIds === undefined || window.modelIds.includes(model)) &&
-      (model == null ||
-        window.providerIds === undefined ||
-        window.providerIds.includes(model.split("/")[0] ?? "")) &&
+      (model == null || windowServesModelProvider(provider?.driver, window, model)) &&
       (!window.resetsAt ||
         !Number.isFinite(Date.parse(window.resetsAt)) ||
         Date.parse(window.resetsAt) > now),
@@ -650,6 +665,9 @@ export interface LimitPoolWindow {
 }
 
 export interface LimitPool {
+  readonly key: string;
+  /** ドライバー名では何の枠か分からないときの見出し。 */
+  readonly label: string | null;
   readonly driver: ServerProvider["driver"];
   readonly accounts: readonly LimitAccount[];
   readonly windows: readonly LimitPoolWindow[];
@@ -757,11 +775,14 @@ function withOrderedWindows(
   return windows === limits.windows ? limits : { ...limits, windows };
 }
 
+// ACP Registry は 1 つのドライバーで別々の会社のエージェントを動かすため、枠を共有しない。
+const isSharedAgentDriver = (driver: ServerProvider["driver"]) => driver === "acpRegistry";
+
 export function collectLimitPools(
   accounts: readonly LimitAccount[],
   now: number,
 ): readonly LimitPool[] {
-  const byDriver = new Map<ServerProvider["driver"], LimitAccount[]>();
+  const byPool = new Map<string, LimitAccount[]>();
   for (let account of accounts) {
     if (account.driver === "antigravity") {
       const windows = account.limits.windows.filter(
@@ -773,11 +794,15 @@ export function collectLimitPools(
         account = { ...account, limits: { ...account.limits, windows } };
       }
     }
-    const list = byDriver.get(account.driver);
+    const key = isSharedAgentDriver(account.driver)
+      ? `${account.driver}:${account.key}`
+      : account.driver;
+    const list = byPool.get(key);
     if (list) list.push(account);
-    else byDriver.set(account.driver, [account]);
+    else byPool.set(key, [account]);
   }
-  return [...byDriver].map(([driver, members]) => {
+  return [...byPool].map(([key, members]) => {
+    const { driver, displayName } = members[0]!;
     const orderWindow = members
       .flatMap((account) => account.limits.windows)
       .sort((left, right) => compareUsageWindows(driver, left, right))[0];
@@ -796,7 +821,13 @@ export function collectLimitPools(
         accountSortName(left).localeCompare(accountSortName(right)) ||
         left.key.localeCompare(right.key),
     );
-    return { driver, accounts: sorted, windows: poolWindows(sorted, now) };
+    return {
+      key,
+      label: isSharedAgentDriver(driver) ? displayName : null,
+      driver,
+      accounts: sorted,
+      windows: poolWindows(sorted, now),
+    };
   });
 }
 
@@ -1065,9 +1096,14 @@ export function hasProviderUsageLimits(
   driver: ServerProvider["driver"],
   providers: readonly ServerProvider[],
   sources: UsageLimitSourceSnapshots,
+  instanceId?: ProviderInstanceId,
 ): boolean {
   return (
-    providersWithLimits(providers).some((provider) => provider.driver === driver) ||
+    providersWithLimits(providers).some(
+      (provider) =>
+        provider.driver === driver &&
+        (!isSharedAgentDriver(driver) || provider.instanceId === instanceId),
+    ) ||
     sources.some(
       (source) =>
         source.accounts.some((account) => account.driver === driver) || unreadableHub(source),
@@ -1095,13 +1131,18 @@ export function withUsageLimitsCommands(
   providers: readonly ServerProvider[],
   sources: UsageLimitSourceSnapshots,
 ): ServerProvider[] {
+  const limited = providersWithLimits(providers);
   const supportedDrivers = new Set([
-    ...providersWithLimits(providers).map((provider) => provider.driver),
+    ...limited.map((provider) => provider.driver).filter((driver) => !isSharedAgentDriver(driver)),
     ...sources.flatMap((source) => source.accounts.map((account) => account.driver)),
   ]);
   const unreadableSource = sources.some(unreadableHub);
   return providers.map((provider) => {
-    if (!unreadableSource && !supportedDrivers.has(provider.driver)) return provider;
+    const supported =
+      supportedDrivers.has(provider.driver) ||
+      (isSharedAgentDriver(provider.driver) &&
+        limited.some(({ instanceId }) => instanceId === provider.instanceId));
+    if (!unreadableSource && !supported) return provider;
     const commands = (items: readonly ServerProviderSlashCommand[]) => [
       ...items.filter((command) => command.name !== USAGE_LIMITS_COMMAND.name),
       USAGE_LIMITS_COMMAND,
@@ -1176,7 +1217,9 @@ export function collectProviderUsageLimits(
     shownHubs.flatMap((source) => source.accounts.filter(routes).map((account) => account.driver)),
   );
   if (drivers.size === 0) drivers.add(selected.driver);
-  if (![...drivers].some((driver) => hasProviderUsageLimits(driver, providers, sources))) {
+  if (
+    ![...drivers].some((driver) => hasProviderUsageLimits(driver, providers, sources, instanceId))
+  ) {
     return null;
   }
   const resolveKey = accountKeyResolver([
@@ -1195,6 +1238,7 @@ export function collectProviderUsageLimits(
   >();
   for (const provider of providersWithLimits(providers)) {
     if (!drivers.has(provider.driver) || !provider.usageLimits) continue;
+    if (isSharedAgentDriver(provider.driver) && provider.instanceId !== instanceId) continue;
     const accountKey = resolveKey(nativeReport(provider));
     if (routedKeys && (accountKey === null || !routedKeys.has(accountKey))) continue;
     const snapshot = { provider, limits: provider.usageLimits };
@@ -1333,8 +1377,9 @@ function matchingWindowsForModel(
     (window) =>
       (model === null || window.modelIds === undefined || window.modelIds.includes(model)) &&
       (model === null ||
-        window.providerIds === undefined ||
-        window.providerIds.includes(model.split("/")[0] ?? "")),
+        windowServesModelProvider(driver, window, model) ||
+        // エージェント未指定では実行先が分からないため、残量の表示だけはする。
+        (driver === "opendesign" && !model.includes(":"))),
   );
   if (base.length === 0) return [];
   if (model === null) return base;

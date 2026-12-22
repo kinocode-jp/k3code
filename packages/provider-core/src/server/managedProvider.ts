@@ -115,6 +115,8 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
     readonly snapshot: ServerProvider;
     readonly getSnapshot: Effect.Effect<ServerProvider>;
     readonly publishSnapshot: (snapshot: ServerProvider) => Effect.Effect<void>;
+    /** `publishSnapshot` は利用枠を上書きしないため、ここで読んだ利用枠はこちらで反映する。 */
+    readonly publishUsageLimits: ManagedServerProvider["applyUsageLimits"];
     /**
      * Releases explicit `refresh` callers waiting for this enrichment pass without exiting the
      * fiber. Use when `enrichSnapshot` also keeps a long-lived stream open after initial work.
@@ -184,20 +186,25 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
       if (state.enrichmentGeneration !== generation) {
         return [null, state] as const;
       }
-      // Enrichment must not revert usage updates newer than its input snapshot.
-      const merged = withUsageLimits(
-        state.usageAuthLabel === undefined
-          ? nextSnapshot
-          : {
-              ...nextSnapshot,
-              auth: { ...nextSnapshot.auth, label: state.usageAuthLabel ?? undefined },
-            },
-        state.snapshot.usageLimits,
-      );
+      const signedOut = nextSnapshot.auth.status === "unauthenticated";
+      const usageAuthLabel = signedOut ? undefined : state.usageAuthLabel;
+      // Enrichment must not revert usage updates newer than its input snapshot, but a sign-out
+      // ends the account those updates were for.
+      const merged = signedOut
+        ? nextSnapshot
+        : withUsageLimits(
+            usageAuthLabel === undefined
+              ? nextSnapshot
+              : {
+                  ...nextSnapshot,
+                  auth: { ...nextSnapshot.auth, label: usageAuthLabel ?? undefined },
+                },
+            state.snapshot.usageLimits ?? nextSnapshot.usageLimits,
+          );
       if (state.published && Equal.equals(state.snapshot, merged)) {
         return [null, state] as const;
       }
-      return [merged, { ...state, snapshot: merged, published: true }] as const;
+      return [merged, { ...state, snapshot: merged, usageAuthLabel, published: true }] as const;
     });
     if (snapshotToPublish === null) {
       return;
@@ -249,6 +256,7 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
             snapshot,
             getSnapshot: Ref.get(snapshotStateRef).pipe(Effect.map((state) => state.snapshot)),
             publishSnapshot: (nextSnapshot) => publishEnrichedSnapshot(generation, nextSnapshot),
+            publishUsageLimits: (update) => applyUsageLimits(update),
             signalEnriched,
           }),
         ).pipe(
@@ -504,10 +512,11 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
     if (input.checkUsageLimits !== undefined) {
       return snapshot.installed && snapshot.auth.status !== "unauthenticated";
     }
-    return (
-      snapshot.usageLimits !== undefined &&
-      snapshot.usageLimits.unavailable?.reason !== "unsupported"
-    );
+    // A provider that caches its reading can read again even when nothing is on screen yet.
+    if (snapshot.usageLimits === undefined) {
+      return input.invalidateUsageCache !== undefined && snapshot.installed;
+    }
+    return snapshot.usageLimits.unavailable?.reason !== "unsupported";
   };
 
   const applyUsageLimitsProbe = Effect.fn("ManagedServerProvider.applyUsageLimitsProbe")(function* (

@@ -47,7 +47,11 @@ import {
   limitsRefreshFailuresAtom,
   refreshEnvironmentLimits,
 } from "./usageLimitsRefresh";
-import { usageProviderKind, useProviderColors } from "./usageProviders";
+import {
+  USAGE_ACP_REGISTRY_ICON_URL,
+  usageProviderKind,
+  useProviderColors,
+} from "./usageProviders";
 
 const PACE_LABEL = {
   ahead: msg("ahead of pace"),
@@ -215,7 +219,7 @@ export function AccountLimits(props: {
       }
     >
       <View className="flex-row items-center gap-2">
-        <ProviderIcon provider={props.driver} size={16} />
+        <ProviderIcon provider={props.driver} iconUrl={USAGE_ACP_REGISTRY_ICON_URL} size={16} />
         <View className="min-w-0 flex-1 flex-row items-baseline gap-2">
           <Text className="text-base font-t3-medium text-foreground">{props.label}</Text>
           {props.instanceLabel !== props.label ? (

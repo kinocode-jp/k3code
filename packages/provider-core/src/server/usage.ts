@@ -72,7 +72,8 @@ export interface TranscriptUsageFormat<State> {
    * file resumes with it. Absent means every line stands alone.
    */
   readonly state?: {
-    readonly initial: () => State;
+    /** `filePath` lets a format read a sibling file that names what the transcript omits. */
+    readonly initial: (filePath: string) => State | Promise<State>;
     readonly schema: Schema.Codec<State, unknown>;
   };
   /** Enable cross-file deduplication when session records can appear in multiple files. */
@@ -88,6 +89,8 @@ export interface ProviderUsageInstance<Config> {
 }
 
 export interface ProviderUsageScan {
+  /** Set when a store also holds another provider's history; clients count a source per provider. */
+  readonly provider?: UsageProviderKind;
   readonly dir: string;
   readonly volumeId?: string;
   readonly hostId?: string;
@@ -113,7 +116,9 @@ export interface ProviderUsageScanInput<Config> {
   readonly stateDir?: string;
 }
 
-interface ProviderUsageRateModel {
+interface ProviderUsageReaderBase<Config> {
+  /** For drivers shared by several agents: whether this reader covers the instance. */
+  readonly covers?: (config: Config | undefined) => boolean;
   /**
    * The rate-table name for a model ID this provider records with a separate `rateModel`, so
    * usage mapped onto that ID prices like the provider's own records of it.
@@ -122,7 +127,7 @@ interface ProviderUsageRateModel {
 }
 
 export type ProviderUsageReader<Config, R> =
-  | (ProviderUsageRateModel & {
+  | (ProviderUsageReaderBase<Config> & {
       readonly kind: "transcripts";
       readonly provider: UsageProviderKind;
       readonly format: TranscriptUsageFormat<unknown>;
@@ -145,7 +150,7 @@ export type ProviderUsageReader<Config, R> =
         R
       >;
     })
-  | (ProviderUsageRateModel & {
+  | (ProviderUsageReaderBase<Config> & {
       readonly kind: "scan";
       readonly provider: UsageProviderKind;
       /** Fails only when the whole usage read cannot go on; an unreadable source is a status. */

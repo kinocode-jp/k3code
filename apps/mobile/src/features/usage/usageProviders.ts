@@ -1,4 +1,6 @@
 import {
+  MISTRAL_VIBE_AGENT_ID,
+  officialAcpRegistryIconUrlForAgentId,
   PROVIDER_DISPLAY_NAMES,
   ProviderDriverKind,
   type UsageProviderKind,
@@ -16,11 +18,24 @@ export const PROVIDER_ORDER: readonly UsageProviderKind[] = [
   "antigravity",
   "pi",
   "muse",
+  "vibe",
 ];
 
 export function usageProviderKind(driver: string): UsageProviderKind | null {
   if (driver === "claudeAgent") return "claude";
+  // Mistral Vibe is the only ACP Registry agent that reports usage.
+  if (driver === "acpRegistry") return "vibe";
   return PROVIDER_ORDER.find((kind) => kind === driver) ?? null;
+}
+
+/** The only ACP Registry agent that reports usage, so usage views show its icon for that driver. */
+export const USAGE_ACP_REGISTRY_ICON_URL =
+  officialAcpRegistryIconUrlForAgentId(MISTRAL_VIBE_AGENT_ID) ?? undefined;
+
+export function usageProviderDriver(provider: UsageProviderKind): string {
+  if (provider === "claude") return "claudeAgent";
+  if (provider === "vibe") return "acpRegistry";
+  return provider;
 }
 
 export const PROVIDER_LABEL: Record<UsageProviderKind, string> = {
@@ -33,6 +48,7 @@ export const PROVIDER_LABEL: Record<UsageProviderKind, string> = {
   antigravity: "Antigravity",
   pi: "Pi",
   muse: "Muse Code",
+  vibe: "Mistral Vibe",
 };
 
 export function useProviderColors(): Record<UsageProviderKind, string> {

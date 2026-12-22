@@ -1,4 +1,5 @@
 import {
+  isMistralVibe,
   officialAcpRegistryIconUrlForAgentId,
   ProviderDriverKind,
   resolveOfficialAcpRegistryIconUrl,
@@ -58,6 +59,7 @@ import type {
   AcpRegistryLiveConfiguration,
   AcpRegistryModelDiscovery,
 } from "./probe.ts";
+import { vibeUsageReader, type VibeUsageReaderEnv } from "./vibeUsage.ts";
 import { makeAcpRegistrySessionPages } from "./sessionPages.ts";
 import * as AcpRegistrySupport from "./AcpRegistrySupport.ts";
 import * as AcpRegistryRuntimeCoordinator from "./AcpRegistryRuntimeCoordinator.ts";
@@ -163,9 +165,11 @@ export function updateAcpRegistryEnrichmentCache(input: {
       ...cache.entry,
       provider,
       provisionalProbes,
-      expiresAt: catalogChanged
-        ? now + acpRegistryProbeTtlMs(provider, provisionalProbes)
-        : cache.entry.expiresAt,
+      // Zero is a requested reread; renewing it here would lose the request.
+      expiresAt:
+        catalogChanged && cache.entry.expiresAt !== 0
+          ? now + acpRegistryProbeTtlMs(provider, provisionalProbes)
+          : cache.entry.expiresAt,
     },
   };
 }
@@ -370,6 +374,7 @@ function baseSnapshot(
         }),
     slashCommands: input.probe?.slashCommands ?? [],
     skills: input.probe?.skills ?? [],
+    ...(input.probe?.usage ? { usageLimits: input.probe.usage.limits } : {}),
   };
 }
 
@@ -528,6 +533,7 @@ export function buildCheckedAcpRegistrySnapshot(
           // Discovery sessions and an empty auth-method list do not prove sign-in.
           status: "unknown",
           canLogout: input.probe.probe.sessionManagement.canLogout,
+          ...(input.probe.usage?.planLabel ? { label: input.probe.usage.planLabel } : {}),
         }
       : input.probeError?.reason === "authentication_failed"
         ? {
@@ -657,7 +663,11 @@ export type AcpRegistryDriverEnv =
   | Digest.Digest
   | ProviderHost.ProviderHost;
 
-export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryDriverEnv> = {
+export const AcpRegistryDriver: ProviderDriver<
+  AcpRegistrySettings,
+  AcpRegistryDriverEnv,
+  VibeUsageReaderEnv
+> = {
   driverKind: DRIVER_KIND,
   metadata: {
     displayName: "ACP Registry",
@@ -666,6 +676,7 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
     hasDefaultInstance: false,
   },
   configSchema: AcpRegistrySettings,
+  usage: vibeUsageReader,
   defaultConfig: () => decodeSettings({}),
   create: Effect.fn("AcpRegistryDriver.create")(function* ({
     instanceId,
@@ -773,14 +784,31 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
     };
     const clearLearnedModels = learnedModelOptions.clear;
     const withLiveRuntimeState = Effect.fn("AcpRegistryDriver.withLiveRuntimeState")(function* (
-      input: ServerProvider,
+      checked: ServerProvider,
     ) {
+      const cached = (yield* Ref.get(enrichmentCache)).entry;
+      const known = cached?.provider;
+      // 準備確認では利用枠を読まないため、直近の確認で読んだ値を引き継ぐ。
+      const input =
+        checked.usageLimits === undefined &&
+        known?.usageLimits !== undefined &&
+        checked.enabled &&
+        checked.installed &&
+        checked.auth.status !== "unauthenticated"
+          ? {
+              ...checked,
+              usageLimits: known.usageLimits,
+              auth: {
+                ...checked.auth,
+                ...(known.auth.label === undefined ? {} : { label: known.auth.label }),
+              },
+            }
+          : checked;
       if (input.auth.status === "unauthenticated") {
         yield* confirmedAuthentication.set(false);
         yield* Ref.set(lastAcceptedCatalog, null);
       }
       if (input.installed) yield* learnedModelOptions.setVersion(input.version);
-      const cached = (yield* Ref.get(enrichmentCache)).entry;
       const provider =
         input.enabled &&
         input.installed &&
@@ -926,6 +954,10 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
       generation: current.generation + 1,
       entry: null,
     }));
+    // Keeps the last reading on screen while the next check reads the limits again.
+    const expireEnrichmentCache = Ref.update(enrichmentCache, (current) =>
+      current.entry === null ? current : { ...current, entry: { ...current.entry, expiresAt: 0 } },
+    );
     const enrichProviderCached = Effect.fn("AcpRegistryDriver.enrichProviderCached")(function* (
       baseSnapshot: ServerProvider,
       publish: (enriched: {
@@ -1019,6 +1051,15 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
                 }
               : current,
           );
+        } else if (enriched.auth.status === "unauthenticated") {
+          // Later readiness checks cannot see the sign-out, so they must not carry its limits over.
+          yield* Ref.update(enrichmentCache, (current) => {
+            if (current.generation !== cacheState.generation || current.entry === null) {
+              return current;
+            }
+            const { usageLimits: _usageLimits, ...provider } = current.entry.provider;
+            return { ...current, entry: { ...current.entry, provider } };
+          });
         }
       });
       const { provider: enriched, modelsFromModelSelect } = yield* enrichProvider(
@@ -1057,10 +1098,12 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
       // Inspection may fetch the registry when its disk cache is missing; creation must not wait on that.
       initialSnapshot: () => buildInitialAcpRegistrySnapshot(readinessInput),
       checkProvider,
+      ...(isMistralVibe(effectiveConfig) ? { invalidateUsageCache: expireEnrichmentCache } : {}),
       enrichSnapshot: Effect.fn("enrichSnapshot")(function* ({
         snapshot,
         getSnapshot,
         publishSnapshot,
+        publishUsageLimits,
       }) {
         let targetSnapshot = snapshot;
         if (!targetSnapshot.installed) {
@@ -1125,6 +1168,15 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
                 }
               }
               yield* publishSnapshot(yield* withLiveRuntimeState(provider));
+              const { usageLimits } = provider;
+              if (fresh && usageLimits !== undefined && usageLimits.windows.length > 0) {
+                yield* publishUsageLimits({
+                  checkedAt: usageLimits.checkedAt,
+                  windows: usageLimits.windows,
+                  complete: true,
+                  ...(provider.auth.label === undefined ? {} : { authLabel: provider.auth.label }),
+                });
+              }
             }),
           );
         const enrichment = enrichProviderCached(targetSnapshot, publishEnriched);

@@ -6,6 +6,7 @@ import {
   AcpRegistryOperationError,
   type AcpRegistryListSessionsResult,
   AcpRegistryProbeResult,
+  isMistralVibe,
   type AcpRegistryProbeAuthMethod,
   type AcpRegistryProbeModel,
   type AcpRegistryUrlAuthAction,
@@ -31,6 +32,7 @@ import type * as EffectAcpSchema from "effect-acp/compat";
 
 import * as PtyAdapter from "@t3tools/shared/PtyAdapter";
 import * as AcpRegistrySupport from "./AcpRegistrySupport.ts";
+import { readMistralVibeUsage, type MistralVibeUsage } from "./vibeAcp.ts";
 import {
   findModelConfigOption,
   parseSessionModeState,
@@ -424,6 +426,7 @@ export interface AcpRegistryConfigurationProbeResult {
   readonly slashCommands: ReadonlyArray<ServerProviderSlashCommand>;
   readonly skills: ReadonlyArray<ServerProviderSkill>;
   readonly modelsFromModelSelect?: boolean;
+  readonly usage?: MistralVibeUsage;
 }
 
 export type AcpRegistryConfigurationProbe<Requirements = never> = (
@@ -709,6 +712,9 @@ export const probeAcpRegistryConfiguration = Effect.fn("AcpRegistryProbe.probeCo
     );
     return yield* Effect.gen(function* () {
       const session = yield* openSession;
+      const usage = isMistralVibe(input.settings)
+        ? yield* readMistralVibeUsage(session.runtime.request, session.started.sessionId)
+        : undefined;
       const result: AcpRegistryConfigurationProbeResult = {
         probe: acpRegistryProbeResult(
           input.instanceId,
@@ -725,6 +731,7 @@ export const probeAcpRegistryConfiguration = Effect.fn("AcpRegistryProbe.probeCo
         supportsAudioInput:
           session.started.initializeResult.agentCapabilities?.promptCapabilities?.audio === true,
         modelsFromModelSelect: session.liveConfiguration.modelsFromModelSelect === true,
+        ...(usage === undefined ? {} : { usage }),
       };
       // Runs in the probe session before it is deleted, outside the setup deadline.
       if (input.modelDiscovery !== undefined) {
