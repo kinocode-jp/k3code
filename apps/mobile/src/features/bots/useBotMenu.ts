@@ -1,8 +1,11 @@
 import type { MenuAction } from "@react-native-menu/menu";
 import { useNavigation } from "@react-navigation/native";
+import { botReferenceText } from "@t3tools/client-runtime/state/thread-list";
 import type { Bot, EnvironmentId } from "@t3tools/contracts";
 import { useGT } from "gt-react-native";
 
+import { copyTextWithHaptic } from "../../lib/copyTextWithHaptic";
+import { useProjects } from "../../state/entities";
 import { editBotDraft, emptyBotDraft, startBotDraft } from "./bot-draft-state";
 import type { BotPageId } from "./BotRouteScreen";
 import { useBotActions } from "./useBotActions";
@@ -17,6 +20,7 @@ export function useBotMenu(environmentId: EnvironmentId) {
   const gt = useGT();
   const navigation = useNavigation();
   const actions = useBotActions(environmentId);
+  const projects = useProjects();
   const openPage = (bot: Bot, page: BotPageId) =>
     navigation.navigate("SettingsBot", { environmentId, botId: bot.id, page });
   const menuActions: MenuAction[] = [
@@ -53,6 +57,8 @@ export function useBotMenu(environmentId: EnvironmentId) {
       image: "doc.on.doc",
       attributes: { disabled: !actions.canOperate },
     },
+    { id: "copy-bot-info", title: gt`Copy bot info for another AI`, image: "doc.on.doc" },
+    { id: "copy-bot-id", title: gt`Copy bot ID`, image: "doc.on.doc" },
     {
       id: "delete",
       title: gt`Delete bot`,
@@ -73,6 +79,15 @@ export function useBotMenu(environmentId: EnvironmentId) {
         inheritFromBotId: bot.id,
       });
       navigation.navigate("SettingsBotNew", { environmentId });
+    } else if (event === "copy-bot-id") {
+      copyTextWithHaptic(bot.id, { target: "bot-id" });
+    } else if (event === "copy-bot-info") {
+      const project = projects.find(
+        (candidate) => candidate.environmentId === environmentId && candidate.id === bot.projectId,
+      );
+      copyTextWithHaptic(botReferenceText(bot, environmentId, project?.workspaceRoot ?? null), {
+        target: "bot-info",
+      });
     } else if (event === "delete") actions.remove(bot);
     else {
       const page = BOT_MENU_PAGES.find((candidate) => event === "page:" + candidate);

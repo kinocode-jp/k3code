@@ -1,4 +1,4 @@
-import { useAtomValue } from "@effect/atom-react";
+import { type Bot, type EnvironmentId, resolveEnvironmentMachineKind } from "@t3tools/contracts";
 import { DEFAULT_UNIFIED_SETTINGS, SidebarBotsLayout } from "@t3tools/contracts/settings";
 import { useNavigate } from "@tanstack/react-router";
 import { msg, T, useGT, useMessages } from "gt-react";
@@ -18,9 +18,10 @@ import { Input } from "../ui/input";
 import { Label } from "../ui/label";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Textarea } from "../ui/textarea";
-import { primaryEnvironmentIdAtom } from "../../state/primaryEnvironment";
 import { useEnvironmentBots } from "../../state/bots";
 import { useProjects } from "../../state/entities";
+import type { EnvironmentPresentation } from "../../state/environments";
+import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import {
   openBotIconDialog,
   openDeleteBotDialog,
@@ -35,6 +36,7 @@ import {
   useCustomBotTemplates,
 } from "../bots/botTemplates";
 import { useBotActions } from "../bots/useBotActions";
+import { useBotContextMenu } from "../bots/useBotContextMenu";
 import {
   HelpTooltip,
   SettingResetButton,
@@ -42,6 +44,7 @@ import {
   SettingsRow,
   SettingsSection,
 } from "./settingsLayout";
+import { useSettingsScope } from "./SettingsScopeContext";
 
 const BOT_DISPLAY_LAYOUT_LABELS: Record<SidebarBotsLayout, string> = {
   inline: msg("Sidebar section"),
@@ -68,15 +71,152 @@ const EMPTY_TEMPLATE_DRAFT: TemplateDraft = {
   reports: "",
 };
 
+function EnvironmentBots({ environment }: { readonly environment: EnvironmentPresentation }) {
+  const { environmentId, label } = environment;
+  const gt = useGT();
+  const connected = environment.connection.phase === "connected";
+  const { bots, loaded, error } = useEnvironmentBots(connected ? environmentId : null);
+  const actions = useBotActions(environmentId);
+  return (
+    <SettingsSection
+      title={label}
+      icon={
+        <EnvironmentMachineIcon
+          kind={resolveEnvironmentMachineKind(environment.serverConfig)}
+          className="size-3.5"
+        />
+      }
+      headerAction={
+        <Button
+          size="xs"
+          variant="outline"
+          className="whitespace-nowrap"
+          disabled={!connected || !actions.canOperate}
+          onClick={() => openNewBotDialog(environmentId)}
+        >
+          <PlusIcon className="size-3.5" />
+          <T>New bot</T>
+        </Button>
+      }
+    >
+      {!connected ? (
+        <SettingsRow
+          title={gt`Environment disconnected`}
+          description={gt`Reconnect ${{ label }} to see its bots.`}
+        />
+      ) : error !== null ? (
+        <p className="px-3 py-3 text-sm text-destructive sm:px-4">{error}</p>
+      ) : !loaded ? (
+        <p className="px-3 py-3 text-sm text-muted-foreground sm:px-4">
+          <T>Loading bots…</T>
+        </p>
+      ) : bots.length === 0 ? (
+        <p className="px-3 py-3 text-sm text-muted-foreground sm:px-4">
+          <T>No bots yet.</T>
+        </p>
+      ) : (
+        bots.map((bot) => <BotRow key={bot.id} environmentId={environmentId} bot={bot} />)
+      )}
+    </SettingsSection>
+  );
+}
+
+function BotRow({
+  environmentId,
+  bot,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly bot: Bot;
+}) {
+  const gt = useGT();
+  const actions = useBotActions(environmentId);
+  const openMenu = useBotContextMenu(environmentId);
+  const project = useProjects().find(
+    (candidate) => candidate.environmentId === environmentId && candidate.id === bot.projectId,
+  );
+  const subtitle = [project?.title, bot.purpose].filter(Boolean).join(" · ");
+  return (
+    <div
+      className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-3 sm:px-4"
+      onContextMenu={(event) => openMenu(bot, event)}
+    >
+      <div className="flex min-w-[min(100%,10rem)] flex-1 items-center gap-3">
+        <button
+          type="button"
+          aria-label={gt`Change icon for ${{ name: bot.name }}`}
+          disabled={!actions.canOperate}
+          onClick={() => openBotIconDialog(environmentId, bot.id)}
+          className="flex size-7 shrink-0 items-center justify-center rounded-md transition-colors hover:bg-muted disabled:pointer-events-none"
+        >
+          <BotAvatar
+            environmentId={environmentId}
+            bot={bot}
+            className="size-4 text-muted-foreground"
+          />
+        </button>
+        <button
+          type="button"
+          onClick={() => actions.openSettings(bot.id)}
+          className="group/bot flex min-w-0 flex-1 items-center gap-2 rounded-md text-start"
+        >
+          <span className="min-w-0 flex-1 space-y-0.5">
+            <span className="block truncate text-sm font-medium text-foreground group-hover/bot:underline">
+              {bot.name}
+            </span>
+            {subtitle ? (
+              <span className="block truncate text-xs text-muted-foreground">{subtitle}</span>
+            ) : null}
+          </span>
+          <ChevronRightIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+        </button>
+      </div>
+      <div className="flex shrink-0 items-center gap-1">
+        <Button
+          size="xs"
+          variant="ghost"
+          className="whitespace-nowrap"
+          onClick={() => actions.openThread(bot.homeThreadId)}
+        >
+          <T>Open</T>
+        </Button>
+        <Button
+          size="icon-xs"
+          variant="ghost"
+          aria-label={gt`Create bot from ${{ name: bot.name }}`}
+          disabled={!actions.canOperate}
+          onClick={() => openNewBotFromBotDialog(environmentId, bot.id)}
+        >
+          <CopyIcon className="size-3.5" />
+        </Button>
+        <Button
+          size="icon-xs"
+          variant="ghost"
+          aria-label={gt`Edit ${{ name: bot.name }}`}
+          disabled={!actions.canOperate}
+          onClick={() => openEditBotDialog(environmentId, bot.id)}
+        >
+          <PencilIcon className="size-3.5" />
+        </Button>
+        <Button
+          size="icon-xs"
+          variant="ghost"
+          aria-label={gt`Delete ${{ name: bot.name }}`}
+          disabled={!actions.canOperate}
+          onClick={() => openDeleteBotDialog(environmentId, bot.id)}
+        >
+          <Trash2Icon className="size-3.5" />
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 export function BotsSettings() {
   const gt = useGT();
   const resolve = useMessages();
   const navigate = useNavigate();
-  const primaryEnvironmentId = useAtomValue(primaryEnvironmentIdAtom);
+  const { environments } = useSettingsScope();
   const sidebarBotsLayout = useClientSettings((settings) => settings.sidebarBotsLayout);
-  const { bots, error } = useEnvironmentBots(primaryEnvironmentId);
-  const actions = useBotActions(primaryEnvironmentId);
-  const projects = useProjects();
   const [customTemplates, setCustomTemplates] = useCustomBotTemplates();
   const [draft, setDraft] = useState<TemplateDraft | null>(null);
   const [templatesOpen, setTemplatesOpen] = useState(false);
@@ -162,119 +302,28 @@ export function BotsSettings() {
       <SettingsSection
         id="bots"
         title={gt`Bots`}
+        variant="plain"
         headerAction={
-          <div className="flex shrink-0 flex-wrap items-center gap-1">
-            <Button
-              size="xs"
-              variant="ghost"
-              className="whitespace-nowrap"
-              onClick={() => void navigate({ to: "/bots" })}
-            >
-              <T>Manage bots</T>
-            </Button>
-            <Button
-              size="xs"
-              variant="outline"
-              className="whitespace-nowrap"
-              disabled={!actions.canOperate}
-              onClick={openNewBotDialog}
-            >
-              <PlusIcon className="size-3.5" />
-              <T>New bot</T>
-            </Button>
-          </div>
+          <Button
+            size="xs"
+            variant="ghost"
+            className="whitespace-nowrap"
+            onClick={() => void navigate({ to: "/bots" })}
+          >
+            <T>Manage bots</T>
+          </Button>
         }
       >
-        {error !== null ? (
-          <p className="px-3 py-3 text-sm text-destructive sm:px-4">{error}</p>
-        ) : bots.length === 0 ? (
+        {environments.length === 0 ? (
           <p className="px-3 py-3 text-sm text-muted-foreground sm:px-4">
-            <T>No bots yet.</T>
+            <T>Connect an environment to see its bots.</T>
           </p>
         ) : (
-          bots.map((bot) => {
-            const project = projects.find(
-              (candidate) =>
-                candidate.environmentId === primaryEnvironmentId && candidate.id === bot.projectId,
-            );
-            const subtitle = [project?.title, bot.purpose].filter(Boolean).join(" · ");
-            return (
-              <div
-                key={bot.id}
-                className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-3 sm:px-4"
-              >
-                <div className="flex min-w-[min(100%,10rem)] flex-1 items-center gap-3">
-                  {primaryEnvironmentId === null ? null : (
-                    <button
-                      type="button"
-                      aria-label={gt`Change icon for ${{ name: bot.name }}`}
-                      disabled={!actions.canOperate}
-                      onClick={() => openBotIconDialog(primaryEnvironmentId, bot.id)}
-                      className="flex size-7 shrink-0 items-center justify-center rounded-md transition-colors hover:bg-muted disabled:pointer-events-none"
-                    >
-                      <BotAvatar
-                        environmentId={primaryEnvironmentId}
-                        bot={bot}
-                        className="size-4 text-muted-foreground"
-                      />
-                    </button>
-                  )}
-                  <div className="min-w-0 flex-1 space-y-0.5">
-                    <p className="truncate text-sm font-medium text-foreground">{bot.name}</p>
-                    {subtitle ? (
-                      <p className="truncate text-xs text-muted-foreground">{subtitle}</p>
-                    ) : null}
-                  </div>
-                </div>
-                <div className="flex shrink-0 items-center gap-1">
-                  <Button
-                    size="xs"
-                    variant="ghost"
-                    className="whitespace-nowrap"
-                    onClick={() => actions.openThread(bot.homeThreadId)}
-                  >
-                    <T>Open</T>
-                  </Button>
-                  <Button
-                    size="icon-xs"
-                    variant="ghost"
-                    aria-label={gt`Create bot from ${{ name: bot.name }}`}
-                    disabled={!actions.canOperate}
-                    onClick={() => {
-                      if (primaryEnvironmentId !== null)
-                        openNewBotFromBotDialog(primaryEnvironmentId, bot.id);
-                    }}
-                  >
-                    <CopyIcon className="size-3.5" />
-                  </Button>
-                  <Button
-                    size="icon-xs"
-                    variant="ghost"
-                    aria-label={gt`Edit ${{ name: bot.name }}`}
-                    disabled={!actions.canOperate}
-                    onClick={() => {
-                      if (primaryEnvironmentId !== null)
-                        openEditBotDialog(primaryEnvironmentId, bot.id);
-                    }}
-                  >
-                    <PencilIcon className="size-3.5" />
-                  </Button>
-                  <Button
-                    size="icon-xs"
-                    variant="ghost"
-                    aria-label={gt`Delete ${{ name: bot.name }}`}
-                    disabled={!actions.canOperate}
-                    onClick={() => {
-                      if (primaryEnvironmentId !== null)
-                        openDeleteBotDialog(primaryEnvironmentId, bot.id);
-                    }}
-                  >
-                    <Trash2Icon className="size-3.5" />
-                  </Button>
-                </div>
-              </div>
-            );
-          })
+          <div className="space-y-6">
+            {environments.map((environment) => (
+              <EnvironmentBots key={environment.environmentId} environment={environment} />
+            ))}
+          </div>
         )}
       </SettingsSection>
 

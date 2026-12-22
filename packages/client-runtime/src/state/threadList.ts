@@ -11,7 +11,7 @@ import { foldSearchQuery, rankSearchItems, scoreThreadSearch } from "@t3tools/sh
 
 import { scopeThreadRef, scopedThreadKey } from "../environment/scoped.ts";
 import { threadKey as threadEntityKey } from "./entities.ts";
-import type { EnvironmentThreadShell } from "./models.ts";
+import { threadRuntimeIsActive, type EnvironmentThreadShell } from "./models.ts";
 import type { OlderSettledScope } from "./olderSettledThreads.ts";
 import {
   isThreadWorking,
@@ -27,11 +27,13 @@ import { adjacentGroupMembers, placePinnedGroups } from "./threadGroups.ts";
 import { effectiveSnoozed } from "./threadSettled.ts";
 import { isShownUnderParent, movedThreadCopyKeys } from "./threadShell.ts";
 import {
+  resolveThreadActivityTimestamp,
   sortActiveThreadsByOrderKey,
   sortPinnedThreadsByOrderKey,
   sortSettledThreads,
   type SettledThreadTimestampInput,
 } from "./threadSort.ts";
+import { hasUnseenCompletion } from "./threadStatus.ts";
 
 export const THREAD_LIST_SETTLED_INITIAL_COUNT = 10;
 export const THREAD_LIST_SETTLED_PAGE_COUNT = 25;
@@ -522,6 +524,45 @@ export function threadAttention(thread: EnvironmentThreadShell, now: string) {
   )
     return "failed";
   return null;
+}
+
+/** ボットのクリックで開く会話。新しい通知がある最新の会話、なければ使用中の最新の会話。 */
+export function botThreadToOpen(
+  threads: readonly EnvironmentThreadShell[],
+  now: string,
+): EnvironmentThreadShell | null {
+  const awake = threads.filter((thread) => !effectiveSnoozed(thread, { now }));
+  const news = awake.filter(
+    (thread) =>
+      threadAttention(thread, now) !== null ||
+      (!threadRuntimeIsActive(thread.runtime) && hasUnseenCompletion(thread)),
+  );
+  const open = awake.filter((thread) => thread.settledOverride !== "settled");
+  const candidates = [news, open, awake].find((group) => group.length > 0) ?? threads;
+  const activityAt = (thread: EnvironmentThreadShell) =>
+    Date.parse(resolveThreadActivityTimestamp(thread) ?? thread.createdAt);
+  return candidates.reduce<EnvironmentThreadShell | null>(
+    (latest, thread) =>
+      latest === null || activityAt(thread) > activityAt(latest) ? thread : latest,
+    null,
+  );
+}
+
+/** 別の AI の入力に貼る文章なので、英語のまま、その AI が調べられる情報を並べる。 */
+export function botReferenceText(
+  bot: Pick<Bot, "id" | "name" | "purpose" | "homeThreadId" | "projectId">,
+  environmentId: EnvironmentId,
+  homeFolder: string | null,
+): string {
+  return [
+    `Bot: ${bot.name}`,
+    `Bot ID: ${bot.id}`,
+    ...(bot.purpose ? [`Purpose: ${bot.purpose}`] : []),
+    ...(homeFolder ? [`Home folder: ${homeFolder} (SOUL.md, USER.md, MEMORY.md)`] : []),
+    `Home thread ID: ${bot.homeThreadId}`,
+    `Project ID: ${bot.projectId}`,
+    `Environment ID: ${environmentId}`,
+  ].join("\n");
 }
 
 export function toggleBotPin(keys: readonly string[], key: string) {

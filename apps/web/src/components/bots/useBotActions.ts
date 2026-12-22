@@ -38,6 +38,16 @@ import { buildThreadRouteParams, resolveThreadRouteTarget } from "../../threadRo
 import { isAppModalPage } from "../sidebar/mainAppLocation";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 
+export type BotSettingsPage = "settings" | "history" | "automations" | "memory";
+
+/** ボットの右クリックメニューの項目と、設定画面で開くページの対応。 */
+export const BOT_MENU_PAGES = {
+  "page:settings": "settings",
+  "page:history": "history",
+  "page:automations": "automations",
+  "page:memory": "memory",
+} as const satisfies Record<string, BotSettingsPage>;
+
 export interface CreateBotInput {
   readonly name: string;
   readonly purpose: string | null;
@@ -156,6 +166,16 @@ export function useBotActions(environmentId: EnvironmentId | null) {
     void router.navigate({
       to: "/$environmentId/$threadId",
       params: buildThreadRouteParams(threadRef),
+    });
+  };
+
+  /** 設定画面にある、このボットだけのページを開く。 */
+  const openSettings = (botId: BotId, page: BotSettingsPage = "settings") => {
+    if (environmentId === null) return;
+    void router.navigate({
+      to: "/settings/bots",
+      // 設定画面の対象の絞り込み（`machine` など）には触れず、ほかの設定ページへ持ち越さない。
+      search: { botHost: environmentId, botId, page },
     });
   };
 
@@ -349,5 +369,6 @@ export function useBotActions(environmentId: EnvironmentId | null) {
     uploadIcon,
     startConversation,
     openThread,
+    openSettings,
   };
 }

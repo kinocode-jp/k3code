@@ -1,4 +1,4 @@
-import { EnvironmentId, ProviderInstanceId, ScheduledTaskId } from "@t3tools/contracts";
+import { BotId, EnvironmentId, ProviderInstanceId, ScheduledTaskId } from "@t3tools/contracts";
 import {
   createMemoryHistory,
   createRootRoute,
@@ -15,6 +15,7 @@ import {
 } from "./settingsScopeNavigation";
 
 import { Route as ProvidersRoute } from "../../routes/_chat.settings.providers";
+import { validateBotSettingsSearch } from "./botSettingsSearch";
 import { validateScheduledTasksSearch } from "./scheduledTasksSettings.logic";
 
 const checkoutSearch = {
@@ -50,6 +51,11 @@ function createSettingsRouter(initialEntry = "/settings/general") {
     path: "scheduled-tasks",
     validateSearch: validateScheduledTasksSearch,
   });
+  const bots = createRoute({
+    getParentRoute: () => settings,
+    path: "bots",
+    validateSearch: validateBotSettingsSearch,
+  });
   const legacyProject = createRoute({
     getParentRoute: () => root,
     path: "projects/$projectKey",
@@ -70,6 +76,7 @@ function createSettingsRouter(initialEntry = "/settings/general") {
         sourceControl,
         providers,
         scheduledTasks,
+        bots,
       ]),
       legacyProject,
     ]),
@@ -177,6 +184,22 @@ describe("settings scope navigation", () => {
     });
     await router.navigate({ to: "/settings/general", hash: "" });
     expect(router.state.location.search).toEqual({ machine: "provider-server" });
+  });
+});
+
+describe("bot page scope navigation", () => {
+  it("keeps the chosen target and never carries the bot's machine to other pages", async () => {
+    const router = createSettingsRouter();
+    const bot = { botHost: EnvironmentId.make("bot-server"), botId: BotId.make("bot-1") };
+    await router.navigate({ to: "/settings/bots", search: bot });
+    expect(router.state.location.search).toEqual(bot);
+    await router.navigate({ to: "/settings/general", hash: "" });
+    expect(router.state.location.search).toEqual({});
+
+    await router.navigate({ to: "/settings/general", search: { machine: "chosen-server" } });
+    await router.navigate({ to: "/settings/bots", search: bot });
+    await router.navigate({ to: "/settings/bots" });
+    expect(router.state.location.search).toEqual({ machine: "chosen-server" });
   });
 });
 

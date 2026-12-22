@@ -92,7 +92,12 @@ export function CollapsibleUserMessageBody(props: {
 
   return (
     <View>
-      <View style={clipped ? { maxHeight: FOLDED_HEIGHT, overflow: "scroll" } : undefined}>
+      {/* Android では、測定後に clipped が外れてこの View が省略されると、中身の付け替えで Fabric が
+          例外を投げて画面全体が消えることがある。常に実体のある View として残す。 */}
+      <View
+        collapsable={false}
+        style={clipped ? { maxHeight: FOLDED_HEIGHT, overflow: "scroll" } : undefined}
+      >
         <View
           ref={contentRef}
           onLayout={(event: LayoutChangeEvent) => {

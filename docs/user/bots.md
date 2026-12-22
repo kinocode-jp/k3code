@@ -22,18 +22,33 @@ in its own folder, which is enough for one that reports or answers questions. To
 folders later, open the bot's project under **Settings → Projects → Repositories**; a bot's
 project is named after it. See [Projects with several repositories](./multi-repo-projects.md).
 
-Bots are listed from the server that holds them, and only the environment this window is connected
-to is shown.
+**Settings → Bots** and the **Manage bots** page list the bots of every computer you are connected
+to, grouped by computer. **New bot** beside a computer's name makes the bot there. A computer that is
+offline shows its bots once it reconnects.
 
 On the mobile app, bots are under **Settings → Bots**, one list per connected environment. The
 menu beside a bot opens it, starts another conversation, opens **Bot settings** or deletes it, and
 **New bot** has the same form as on the web: a template, a name, what it is for, where it works,
 and its model and permissions. A bot's conversations show a bot settings button in the header.
 
-**Bot settings** is the bot's own page. It lists conversations waiting on you, and holds the
-bot's name, purpose, model and permissions, **Look around**, the files it remembers
-(`SOUL.md` and `MEMORY.md`, with earlier versions of the memory) and a link to its folders. The
-same changes made on the web or desktop app show up here, and the other way round.
+**Bot settings** is the bot's own page inside Settings. It holds the bot's name, purpose, model and
+permissions, its run history, **Look around** and other automations, the files it remembers
+(`SOUL.md` and `MEMORY.md`, with earlier versions of the memory) and a link to its folders. On the
+web and desktop app, open it by selecting the bot in **Settings → Bots**, from the bot's right-click
+menu, or from the tabs above its conversation. Changes made on one device show up on the others.
+
+## Move between a bot's conversations
+
+With the bots in the top or bottom bar, point at a bot to list its conversations. Clicking it opens
+the newest conversation with something new, or the newest one when nothing is waiting. On a touch
+screen, tap the bot for the list.
+
+Drag a conversation up or down the list to reorder it, or onto the chat area to open it beside what
+is already there. Dragging the bot itself onto the chat area opens the conversation a click would.
+
+To have another agent look at a bot, right-click it and choose **Copy bot info for another AI**, then
+paste into the other thread. It names the bot's home folder, home thread and IDs. **Copy bot ID**
+copies only the ID. Both are also in the bot's menu on the mobile app.
 
 ## What a bot remembers
 
@@ -55,13 +70,13 @@ Before each turn, K3 Code keeps a copy of `MEMORY.md` under `memory/.history` if
 the last copy, and keeps the newest twenty. If a bot drops something it should have kept, open
 **Facts it keeps**, pick the copy under **Earlier versions**, and save.
 
-Select **Who it is** or **Facts it keeps** in the bot's thread details to read or edit `SOUL.md`
+Select **Who it is** or **Facts it keeps** under **Memory** in the bot's settings to read or edit `SOUL.md`
 or `MEMORY.md`. The editor also shows where the file is on the server's machine.
 
 ## Change or remove a bot
 
-Right-click a bot in the sidebar, or use the **Bot** card in its thread details, to edit its name,
-purpose, model and permissions, start another conversation with it, or delete it. A new
+Right-click a bot in the sidebar, or open **Bot settings**, to edit its name, purpose, model and
+permissions, start another conversation with it, or delete it. A new
 conversation starts fresh but keeps the bot's soul and memory; it lists under the bot in the
 sidebar.
 
@@ -76,7 +91,7 @@ the same with a dot.
 
 ## Access and notifications
 
-The **…** menu on the bot's card in its thread details holds what is not wanted every day:
+**Bot settings** also holds what is not wanted every day:
 
 - **Give it a folder to work in** opens the bot's project settings, where its folders are kept.
 - **Let someone else ask it** opens a guest link for the bot's home thread, so a teammate can ask
@@ -84,8 +99,8 @@ The **…** menu on the bot's card in its thread details holds what is not wante
 - **Tell me when it finishes** turns off the notification for the bot's finished turns on the
   device you are using, which suits a bot that looks around on a timer. It still notifies you when
   it needs an approval or an answer.
-- **Schedule work for this bot or react to a webhook** opens a new scheduled task already set to
-  run as the bot, and **Delete bot**.
+- **New task** under **Automations** opens a new scheduled task already set to run as the bot, on a
+  schedule or from a webhook.
 
 On a phone, **Bot settings** has the same **Tell me when it finishes** switch, kept on that phone. A
 host the phone is connected to through the K3 relay learns it at once (the others, the next
@@ -96,7 +111,7 @@ failure still arrives.
 
 ## Automate a bot
 
-**Look around** on the bot's card has the bot check, every four hours, whether anything
+**Look around** under **Automations** in the bot's settings has the bot check, every four hours, whether anything
 is waiting on you or looks stuck, and say so in its home thread. It changes nothing. Turning it on
 makes an ordinary scheduled task, so its timing and wording can be changed like any other.
 
@@ -119,5 +134,5 @@ A bot's conversations start with the permissions you picked for it. Keep **Super
 bot works in repositories you care about: it then asks before edits and commands it was not given
 ahead of time. Raise it to full access only for a bot whose folders you would not mind losing.
 
-The Bots page and the bot panel need permission to change threads. A read-only connection can
+The Bots page and the bot's settings need permission to change threads. A read-only connection can
 still list bots.

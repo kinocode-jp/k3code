@@ -778,11 +778,14 @@ export function SettingsPageContainer({
   children,
   className,
   width = "readable",
+  scopeSentence = true,
   searchTargetFallbacks,
 }: {
   children: ReactNode;
   className?: string;
   width?: WorkspacePageWidth;
+  /** 対象の絞り込みが効かないページでは false にする。 */
+  scopeSentence?: boolean;
   searchTargetFallbacks?: Readonly<Record<string, string | undefined>>;
 }) {
   const navigate = useNavigate();
@@ -816,7 +819,7 @@ export function SettingsPageContainer({
         data-settings-page-scroll
       >
         <WorkspacePageContainer width={width} className={cn("gap-8", className)}>
-          <SettingsScopeSentence />
+          {scopeSentence ? <SettingsScopeSentence /> : null}
           {children}
         </WorkspacePageContainer>
       </div>

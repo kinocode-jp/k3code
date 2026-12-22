@@ -1,5 +1,5 @@
 import { workspaceAreaProps } from "../lib/workspaceFocus";
-import { Outlet, createFileRoute, useLocation, useRouter } from "@tanstack/react-router";
+import { Outlet, createFileRoute, useLocation, useRouter, useSearch } from "@tanstack/react-router";
 import { useState, type ReactNode } from "react";
 import { T, useGT, useMessages, Var } from "gt-react";
 import { RotateCcwIcon } from "lucide-react";
@@ -54,6 +54,10 @@ function SettingsScopeBoundary({ pathname, children }: { pathname: string; child
   // A pending navigation's hash targets the page still loading, not the one on screen.
   const hash = useLocation({
     select: (location) => (location.pathname === pathname ? location.hash : ""),
+  });
+  const botPageOpen = useSearch({
+    strict: false,
+    select: (search) => search.botHost !== undefined,
   });
   const searchTarget = getSettingsSearchTargetScope(hash);
   const agentFeedbackAvailability = searchTarget?.agentFeedbackOnly
@@ -117,7 +121,9 @@ function SettingsScopeBoundary({ pathname, children }: { pathname: string; child
   if (
     SETTINGS_DEVICE_ONLY_PATHS.has(pathname) ||
     pathname === "/settings/projects" ||
-    pathname === "/settings/scheduled-tasks"
+    pathname === "/settings/scheduled-tasks" ||
+    // ボット 1 つのページは、絞り込みではなく自分の PC を対象にする。
+    (pathname === "/settings/bots" && botPageOpen)
   ) {
     return children;
   }
@@ -152,7 +158,10 @@ function SettingsContentLayout() {
     pathname === "/settings/providers" ||
     pathname === "/settings/tools"
       ? environment?.environmentId
-      : JSON.stringify(search);
+      : pathname === "/settings/bots"
+        ? // ボットのページのタブを切り替えても、中身を作り直してフォーカスを失わせない。
+          JSON.stringify([search.project, search.machine, search.checkout])
+        : JSON.stringify(search);
   const [restoreSignal, setRestoreSignal] = useState(0);
 
   return (

@@ -12,7 +12,11 @@ import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environ
 import { threadRuntimeIsActive } from "@t3tools/client-runtime/state/models";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { settlePromise } from "@t3tools/client-runtime/state/runtime";
-import { threadAttention, toggleBotPin } from "@t3tools/client-runtime/state/thread-list";
+import {
+  botThreadToOpen,
+  threadAttention,
+  toggleBotPin,
+} from "@t3tools/client-runtime/state/thread-list";
 import { sortActiveThreadsByOrderKey } from "@t3tools/client-runtime/state/thread-sort";
 import { hasUnseenCompletion } from "@t3tools/client-runtime/state/thread-status";
 import type { Bot, ContextMenuSource, EnvironmentId, ThreadId } from "@t3tools/contracts";
@@ -27,7 +31,13 @@ import {
   PlusIcon,
   SettingsIcon,
 } from "lucide-react";
-import { useEffect, useRef, useState, type WheelEvent as ReactWheelEvent } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+  type WheelEvent as ReactWheelEvent,
+} from "react";
 
 import { contextMenuSourceOf } from "~/contextMenuSource";
 import { useLocalStorage } from "~/hooks/useLocalStorage";
@@ -37,6 +47,7 @@ import { useShownThreadRouteTarget } from "~/hooks/useShownThreadRouteTarget";
 import { cn } from "~/lib/utils";
 import { requestWorkspaceContentFocus } from "~/lib/workspaceFocus";
 import { readLocalApi } from "~/localApi";
+import { getPaneDragState } from "~/panes/paneDrag";
 import { selectActivePaneLeaf, usePaneStore } from "~/panes/paneStore";
 import { menuWithSettings, settingTarget } from "~/settingTargets";
 import { useEnvironment } from "~/state/environments";
@@ -54,8 +65,8 @@ import {
   openNewBotDialog,
   openNewBotFromBotDialog,
 } from "../bots/BotDialogs";
-import { requestBotPage } from "../bots/BotScreen";
-import { useBotActions } from "../bots/useBotActions";
+import { BOT_MENU_PAGES, useBotActions } from "../bots/useBotActions";
+import { useBotCopy } from "../bots/useBotCopy";
 import { Button } from "../ui/button";
 import {
   Menu,
@@ -68,6 +79,7 @@ import {
 } from "../ui/menu";
 import { useSidebar } from "../ui/sidebar";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+import { BotThreadDropLine, botThreadRowProps, useBotThreadDrag } from "./botThreadDrag";
 import { isAppModalPage } from "./mainAppLocation";
 import {
   botActivity,
@@ -78,13 +90,6 @@ import {
 } from "./SidebarBotsSection";
 
 const botPinSchema = Schema.Array(Schema.String);
-
-const BOT_MENU_PAGES = {
-  "page:settings": "settings",
-  "page:history": "history",
-  "page:automations": "automations",
-  "page:memory": "memory",
-} as const;
 
 export function BotBookmarkBar({
   position,
@@ -155,7 +160,7 @@ export function BotBookmarkBar({
       <div
         ref={scrollRef}
         onWheel={handleWheel}
-        className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto overflow-y-hidden py-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        className="flex min-w-0 items-center gap-1 overflow-x-auto overflow-y-hidden py-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
       >
         {hasAnyBots ? (
           <DndContext
@@ -204,8 +209,7 @@ export function BotBookmarkBar({
           </button>
         )}
       </div>
-      <div className="flex shrink-0 items-center gap-0.5 border-l border-sidebar-border/60 pl-1.5">
-        <BotDisplayLayoutMenu side={position === "top" ? "bottom" : "top"} />
+      {hasAnyBots ? (
         <Tooltip>
           <TooltipTrigger
             render={
@@ -228,6 +232,9 @@ export function BotBookmarkBar({
             <T>New bot</T>
           </TooltipPopup>
         </Tooltip>
+      ) : null}
+      <div className="ms-auto flex shrink-0 items-center gap-0.5 border-l border-sidebar-border/60 pl-1.5">
+        <BotDisplayLayoutMenu side={position === "top" ? "bottom" : "top"} />
         <Tooltip>
           <TooltipTrigger
             render={
@@ -284,6 +291,7 @@ function BotBookmarkItem({
   const { isMobile, setOpenMobile } = useSidebar();
   const { shownTarget: routeTarget } = useShownThreadRouteTarget();
   const actions = useBotActions(environmentId);
+  const botCopy = useBotCopy(environmentId);
   const { openBotThreadInSplit } = useBotNavigation();
   const isActivePaneEmptyInStore = usePaneStore(
     (state) => state.root.kind === "split" && selectActivePaneLeaf(state)?.target === null,
@@ -380,6 +388,7 @@ function BotBookmarkItem({
               label: gt`Create bot from this one`,
               disabled: !actions.canOperate,
             },
+            ...botCopy.items,
             { id: "manage" as const, label: gt`Manage bots` },
             {
               id: "delete" as const,
@@ -421,6 +430,10 @@ function BotBookmarkItem({
         case "inherit":
           openNewBotFromBotDialog(environmentId, bot.id);
           break;
+        case "copy-bot-info":
+        case "copy-bot-id":
+          botCopy.copy(bot, clicked.value);
+          break;
         case "manage":
           if (isMobile) setOpenMobile(false);
           void router.navigate({ to: "/bots" });
@@ -430,8 +443,7 @@ function BotBookmarkItem({
         case "page:automations":
         case "page:memory":
           if (isMobile) setOpenMobile(false);
-          requestBotPage(bot.id, BOT_MENU_PAGES[clicked.value]);
-          actions.openThread(bot.homeThreadId);
+          actions.openSettings(bot.id, BOT_MENU_PAGES[clicked.value]);
           break;
         case "delete":
           openDeleteBotDialog(environmentId, bot.id);
@@ -450,7 +462,7 @@ function BotBookmarkItem({
   const working = threads.some(
     (t) => threadRuntimeIsActive(t.runtime) && !t.hasPendingUserInput && !t.hasPendingApprovals,
   );
-  const directThreadId = threads.length === 1 ? threads[0]!.id : bot.homeThreadId;
+  const directThreadId = botThreadToOpen(threads, now)?.id ?? bot.homeThreadId;
   const isBotActive =
     activeRouteThreadKey === scopedThreadKey(scopeThreadRef(environmentId, bot.homeThreadId)) ||
     threads.some(
@@ -473,6 +485,8 @@ function BotBookmarkItem({
       isBotActive={isBotActive}
       activeRouteThreadKey={activeRouteThreadKey}
       canOperate={actions.canOperate}
+      directThreadId={directThreadId}
+      canDrag={!isMobile}
       onOpenThread={openThread}
       onStartConversation={() => {
         if (isMobile) setOpenMobile(false);
@@ -480,8 +494,7 @@ function BotBookmarkItem({
       }}
       onOpenSettings={() => {
         if (isMobile) setOpenMobile(false);
-        requestBotPage(bot.id, "settings");
-        actions.openThread(bot.homeThreadId);
+        actions.openSettings(bot.id);
       }}
       onContextMenu={(event) => {
         event.preventDefault();
@@ -512,6 +525,9 @@ function BotBookmarkChip(props: {
   readonly isBotActive: boolean;
   readonly activeRouteThreadKey: string | null;
   readonly canOperate: boolean;
+  /** タブのクリックで開く会話。 */
+  readonly directThreadId: ThreadId;
+  readonly canDrag: boolean;
   readonly onOpenThread: (threadId: ThreadId) => void;
   readonly onStartConversation: () => void;
   readonly onOpenSettings: () => void;
@@ -531,6 +547,8 @@ function BotBookmarkChip(props: {
     isBotActive,
     activeRouteThreadKey,
     canOperate,
+    directThreadId,
+    canDrag,
     onOpenThread,
     onStartConversation,
     onOpenSettings,
@@ -563,8 +581,52 @@ function BotBookmarkChip(props: {
     }
   }, [attentionCount, unreadCount]);
 
-  const { setNodeRef, setActivatorNodeRef, listeners, transform, transition, isDragging } =
+  const { setNodeRef, setActivatorNodeRef, listeners, transform, transition, isDragging, active } =
     useSortable({ id: environmentId + ":" + bot.id });
+
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [openedByHover, setOpenedByHover] = useState(false);
+  const focusBeforeHoverRef = useRef<Element | null>(null);
+  const popupRef = useRef<HTMLDivElement | null>(null);
+  const touchRef = useRef(false);
+  const threadDraggingRef = useRef(false);
+  // クリック後もマウスはタブの上に残るので、開いた会話を一覧で隠さない。
+  const hoverHeldRef = useRef(false);
+  const threadDrag = useBotThreadDrag(environmentId);
+
+  const startThreadDrag = (
+    event: ReactPointerEvent<HTMLElement>,
+    threadId: ThreadId,
+    label: string,
+    ordered?: ReadonlyArray<EnvironmentThreadShell>,
+  ) => {
+    if (!canDrag) return;
+    threadDrag.start(event, scopeThreadRef(environmentId, threadId), label, {
+      ...(canOperate && ordered ? { ordered } : {}),
+      onStart: () => {
+        threadDraggingRef.current = true;
+        if (!ordered) setMenuOpen(false);
+      },
+      onMove: ({ x, y }) => {
+        const rect = popupRef.current?.getBoundingClientRect();
+        if (!rect) return;
+        // この余白より外ならペインへのドラッグなので、隠さないよう一覧を閉じる。
+        const margin = 24;
+        if (
+          x < rect.left - margin ||
+          x > rect.right + margin ||
+          y < rect.top - margin ||
+          y > rect.bottom + margin
+        ) {
+          setMenuOpen(false);
+        }
+      },
+      onEnd: (outcome) => {
+        threadDraggingRef.current = false;
+        if (outcome !== "reordered") setMenuOpen(false);
+      },
+    });
+  };
   return (
     <div
       ref={setNodeRef}
@@ -583,11 +645,39 @@ function BotBookmarkChip(props: {
         <GripVerticalIcon className="size-3" />
       </span>
       <Menu
-        onOpenChange={(open) => {
-          if (open && threads.length === 1) onOpenThread(threads[0]!.id);
+        modal={false}
+        open={menuOpen}
+        onOpenChange={(open, details) => {
+          // 断るときは必ず cancel する。しないと Base UI が開いたつもりになり、以後ホバーで開かない。
+          if (threadDraggingRef.current) return details.cancel();
+          if (details.reason === "trigger-press") {
+            // マウスのクリックは会話を開く。指ではホバーできないので、タップで一覧を出す。
+            if (!touchRef.current) return details.cancel();
+            if (open && threads.length === 1) onOpenThread(directThreadId);
+          }
+          if (open && details.reason === "trigger-hover") {
+            // ドラッグ中に通りかかったタブの一覧は、落とし先を隠してしまう。
+            if (hoverHeldRef.current || active !== null || getPaneDragState() !== null) {
+              return details.cancel();
+            }
+            focusBeforeHoverRef.current = document.activeElement;
+          }
+          if (open) setOpenedByHover(details.reason === "trigger-hover");
+          setMenuOpen(open);
+        }}
+        onOpenChangeComplete={(open) => {
+          // 行の上を通るとフォーカスが移り、閉じるとその行ごと消える。
+          const before = focusBeforeHoverRef.current;
+          const focused = document.activeElement;
+          const lost = focused === document.body || popupRef.current?.contains(focused);
+          if (open || !openedByHover || !lost) return;
+          if (before instanceof HTMLElement) before.focus({ preventScroll: true });
         }}
       >
         <MenuTrigger
+          openOnHover
+          delay={120}
+          closeDelay={150}
           render={
             <button
               ref={buttonRef}
@@ -598,7 +688,27 @@ function BotBookmarkChip(props: {
               data-bot-notify-pulse={
                 pulse && (attentionCount > 0 || unreadCount > 0) ? pulse.kind : undefined
               }
-              onContextMenu={onContextMenu}
+              onPointerDown={(event) => {
+                touchRef.current = event.pointerType === "touch";
+                startThreadDrag(event, directThreadId, bot.name);
+              }}
+              onPointerEnter={() => {
+                hoverHeldRef.current = false;
+              }}
+              onKeyDown={() => {
+                touchRef.current = false;
+              }}
+              onClick={() => {
+                if (touchRef.current) return;
+                hoverHeldRef.current = true;
+                setMenuOpen(false);
+                onOpenThread(directThreadId);
+              }}
+              onContextMenu={(event) => {
+                hoverHeldRef.current = true;
+                setMenuOpen(false);
+                onContextMenu(event);
+              }}
               className={cn(
                 "flex h-7 max-w-48 shrink-0 cursor-pointer items-center gap-1.5 rounded-md border border-transparent px-2 text-xs text-sidebar-foreground transition-colors hover:bg-sidebar-row-hover data-popup-open:bg-sidebar-row-active",
                 isBotActive
@@ -646,6 +756,9 @@ function BotBookmarkChip(props: {
           }
         />
         <MenuPopup
+          ref={popupRef}
+          // 入力中にタブの上を通っても、入力欄からフォーカスを奪わない。
+          {...(openedByHover ? { initialFocus: false, finalFocus: false } : {})}
           side={position === "top" ? "bottom" : "top"}
           align="start"
           className="min-w-56 max-w-80"
@@ -663,44 +776,54 @@ function BotBookmarkChip(props: {
             ) : (
               <>
                 {activeThreads.map((thread) => {
-                  const threadKey = scopedThreadKey(scopeThreadRef(environmentId, thread.id));
+                  const threadRef = scopeThreadRef(environmentId, thread.id);
+                  const threadKey = scopedThreadKey(threadRef);
+                  const title = thread.title.trim() || bot.name;
                   const isCurrent = activeRouteThreadKey === threadKey;
                   const reason = threadAttention(thread, now);
                   const threadActivity = botActivity([thread]);
                   const isUnread =
                     reason === null && threadActivity === null && hasUnseenCompletion(thread);
                   return (
-                    <MenuItem key={thread.id} onClick={() => onOpenThread(thread.id)}>
-                      <span
-                        className={cn(
-                          "min-w-0 flex-1 truncate",
-                          (reason !== null || isUnread) && "font-medium",
-                        )}
+                    <div key={thread.id} className="relative" {...botThreadRowProps(threadRef)}>
+                      <BotThreadDropLine target={threadDrag.dropTarget} threadRef={threadRef} />
+                      <MenuItem
+                        onPointerDown={(event) =>
+                          startThreadDrag(event, thread.id, title, activeThreads)
+                        }
+                        onClick={() => onOpenThread(thread.id)}
                       >
-                        {thread.title.trim() || bot.name}
-                      </span>
-                      {reason === "approval" ? (
-                        <span className="shrink-0 text-2xs font-medium text-warning">
-                          {gt`Approval`}
-                        </span>
-                      ) : reason === "question" ? (
-                        <span className="shrink-0 text-2xs font-medium text-warning">
-                          {gt`Question`}
-                        </span>
-                      ) : reason === "failed" ? (
-                        <span className="shrink-0 text-2xs font-medium text-destructive">
-                          {gt`Failed`}
-                        </span>
-                      ) : threadActivity === "working" ? (
-                        <span className="shrink-0 text-2xs text-info">{gt`Working`}</span>
-                      ) : isUnread ? (
                         <span
-                          className="size-2 shrink-0 rounded-full bg-primary"
-                          aria-label={gt`Unread`}
-                        />
-                      ) : null}
-                      {isCurrent ? <CheckIcon className="size-3.5 shrink-0" aria-hidden /> : null}
-                    </MenuItem>
+                          className={cn(
+                            "min-w-0 flex-1 truncate",
+                            (reason !== null || isUnread) && "font-medium",
+                          )}
+                        >
+                          {title}
+                        </span>
+                        {reason === "approval" ? (
+                          <span className="shrink-0 text-2xs font-medium text-warning">
+                            {gt`Approval`}
+                          </span>
+                        ) : reason === "question" ? (
+                          <span className="shrink-0 text-2xs font-medium text-warning">
+                            {gt`Question`}
+                          </span>
+                        ) : reason === "failed" ? (
+                          <span className="shrink-0 text-2xs font-medium text-destructive">
+                            {gt`Failed`}
+                          </span>
+                        ) : threadActivity === "working" ? (
+                          <span className="shrink-0 text-2xs text-info">{gt`Working`}</span>
+                        ) : isUnread ? (
+                          <span
+                            className="size-2 shrink-0 rounded-full bg-primary"
+                            aria-label={gt`Unread`}
+                          />
+                        ) : null}
+                        {isCurrent ? <CheckIcon className="size-3.5 shrink-0" aria-hidden /> : null}
+                      </MenuItem>
+                    </div>
                   );
                 })}
                 {settledThreads.length > 0 ? (
@@ -711,7 +834,13 @@ function BotBookmarkChip(props: {
                       const threadKey = scopedThreadKey(scopeThreadRef(environmentId, thread.id));
                       const isCurrent = activeRouteThreadKey === threadKey;
                       return (
-                        <MenuItem key={thread.id} onClick={() => onOpenThread(thread.id)}>
+                        <MenuItem
+                          key={thread.id}
+                          onPointerDown={(event) =>
+                            startThreadDrag(event, thread.id, thread.title.trim() || bot.name, [])
+                          }
+                          onClick={() => onOpenThread(thread.id)}
+                        >
                           <span className="min-w-0 flex-1 truncate text-muted-foreground">
                             {thread.title.trim() || bot.name}
                           </span>
