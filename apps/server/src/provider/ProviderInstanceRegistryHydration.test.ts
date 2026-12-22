@@ -12,6 +12,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
+import { registerBundledK3Agent } from "./bundledK3Agent.ts";
 import { registerInstalledProviders } from "./installedProviders.ts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -100,6 +101,43 @@ effectIt.effect("インストール済みのCLIだけを登録し、無効化・
 function settingsWith(overrides: Partial<ServerSettings>): ServerSettings {
   return { ...DEFAULT_SERVER_SETTINGS, ...overrides };
 }
+
+effectIt.effect("会員キーがあるときだけ同梱の K3 Agent を登録し、削除は維持する", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const dir = yield* fs.makeTempDirectoryScoped();
+    const settings = yield* ServerSettingsService;
+    const id = ProviderInstanceId.make("acpRegistry_k3_agent");
+    const read = Effect.map(settings.getSettings, (all) => all.providerInstances[id]);
+    const register = (version: string) =>
+      registerBundledK3Agent(dir, `/app/${version}/dist/k3-bundled-agent.mjs`);
+
+    yield* register("1");
+    expect(yield* read).toBeUndefined();
+
+    yield* settings.updateProviderInstance({
+      operation: "create",
+      instanceId: ProviderInstanceId.make("api_kinocode"),
+      instance: {
+        driver: ProviderDriverKind.make("opencode"),
+        enabled: true,
+        environment: [{ name: "K3_API_SERVICE_KEY", value: "member-key", sensitive: true }],
+      },
+    });
+    yield* register("1");
+    yield* register("2");
+    expect((yield* read)?.config).toMatchObject({
+      commandArgs: ["/app/2/dist/k3-bundled-agent.mjs", "acp", "--local-tools"],
+    });
+
+    yield* settings.updateProviderInstance({ operation: "remove", instanceId: id });
+    yield* register("2");
+    expect(yield* read).toBeUndefined();
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(ServerSettingsService.layerTest().pipe(Layer.provideMerge(NodeServices.layer))),
+  ),
+);
 
 describe("deriveProviderInstanceConfigMap", () => {
   it("K3 Connect の会員キーを、安全に渡せるときだけ K3 Agent に渡す", () => {

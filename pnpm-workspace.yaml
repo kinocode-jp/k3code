@@ -11,6 +11,8 @@ packages:
 # true = allowed to run build scripts; false mirrors the pnpm 10 behavior
 # where anything outside onlyBuiltDependencies was silently not built.
 allowBuilds:
+  protobufjs: false
+  "@google/genai": false
   browser-tabs-lock: false
   bufferutil: false
   core-js: false
@@ -114,6 +116,8 @@ catalog:
   unified: 11.0.5
 
 overrides:
+  # K3 Agent の依存が入っても、Claude の SDK が使う版は変えない。
+  "@anthropic-ai/claude-agent-sdk>@anthropic-ai/sdk": 0.93.0
   # Pin every patched package, including transitive dependencies, so lockfile-free
   # release installs cannot drift past the patch. Update these with patchedDependencies.
   react-native-image-viewing: 0.2.2
@@ -369,6 +373,7 @@ publicHoistPattern:
   - "@cursor/sdk-*"
 
 minimumReleaseAgeExclude:
+  - "@kinocode/cli@0.3.0"
   - "@legendapp/list@3.9.0"
   - "@effect/tsgo-darwin-arm64@0.76.2"
   - "@effect/tsgo-darwin-x64@0.76.2"
