@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   DEFAULT_SERVER_SETTINGS,
+  K3_AGENT_ICON_URL,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -22,6 +23,30 @@ import {
 } from "./modelOptions";
 
 describe("mobile model options", () => {
+  it("同梱エージェントのアイコンが届かなくても名前と倍率だけを表示し、他の ACP は維持する", () => {
+    const name = "gpt-6-luna · ×1 · 無制限 · 編集・実行";
+    const config = {
+      providers: ["acpRegistry_k3_agent", "acpRegistry_other"].map((instanceId) => ({
+        instanceId,
+        driver: "acpRegistry",
+        enabled: true,
+        installed: true,
+        auth: { status: "authenticated" },
+        models: [{ slug: "gpt-6-luna", name, isCustom: false, capabilities: null }],
+      })),
+    } as unknown as ServerConfig;
+    const options = buildModelOptions(config, null, undefined, null);
+    expect(options).toMatchObject([
+      {
+        label: "gpt-6-luna · ×1",
+        shortName: "gpt-6-luna · ×1",
+        providerIconUrl: K3_AGENT_ICON_URL,
+        selection: { instanceId: "acpRegistry_k3_agent", model: "gpt-6-luna" },
+      },
+      { label: name },
+    ]);
+  });
+
   it("reuses options for the same config and rebuilds them for a pushed one", () => {
     const provider = {
       instanceId: "codex",

@@ -43,7 +43,7 @@ export function officialAcpRegistryIconUrlForAgentId(
 }
 
 // キノコ君（キノコーハッカーのロゴ）。K3 Agent は公式 CDN にアイコンがないので中に持つ。
-const K3_AGENT_ICON_SVG =
+export const K3_AGENT_ICON_SVG =
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 288 288">' +
   '<g fill="#65b6e4" stroke="#fff" stroke-width="6" stroke-linecap="round" stroke-linejoin="round">' +
   '<path d="M4 120C9 54 72 3 144 3s135 51 140 117H4Z"/>' +

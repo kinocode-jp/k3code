@@ -15,8 +15,10 @@ import type {
   ServerConfig as T3ServerConfig,
 } from "@t3tools/contracts";
 import {
+  isK3Agent,
   isManagedDriverAllowed,
   isProviderDriverKind,
+  K3_AGENT_ICON_URL,
   resolveReportedProviderEnabled,
 } from "@t3tools/contracts";
 import { normalizeSelectionOptions } from "@t3tools/shared/model";
@@ -387,6 +389,12 @@ export function buildModelOptions(
   return options;
 }
 
+function modelLabel(name: string, iconUrl: string | undefined) {
+  if (iconUrl !== K3_AGENT_ICON_URL) return name;
+  const [model, weight] = name.split(" · ", 2);
+  return weight && /^×\d+$/.test(weight) ? `${model} · ${weight}` : model || name;
+}
+
 function computeModelOptions(
   config: T3ServerConfig | null | undefined,
   fallbackModelSelection: ModelSelection | null,
@@ -395,6 +403,18 @@ function computeModelOptions(
   includeHidden: boolean,
 ): ReadonlyArray<ModelOption> {
   const options = new Map<string, ModelOption>();
+  const iconFor = (instanceId: ModelSelection["instanceId"], driver: string, iconUrl?: string) => {
+    if (driver !== "acpRegistry" || iconUrl === K3_AGENT_ICON_URL) return iconUrl;
+    const settings = config?.settings?.providerInstances[instanceId]?.config;
+    return instanceId === "acpRegistry_k3_agent" ||
+      (typeof settings === "object" && settings !== null && isK3Agent(settings))
+      ? K3_AGENT_ICON_URL
+      : iconUrl;
+  };
+  const providers = (config?.providers ?? []).map((provider) => {
+    const iconUrl = iconFor(provider.instanceId, provider.driver, provider.iconUrl);
+    return iconUrl === provider.iconUrl ? provider : { ...provider, iconUrl };
+  });
   const lockedProvider = config?.providers.find(
     (provider) => provider.instanceId === providerInstanceId,
   );
@@ -415,7 +435,7 @@ function computeModelOptions(
         ? agentId.trim() || undefined
         : undefined;
   };
-  const badgeEntries = (config?.providers ?? []).map((provider) => ({
+  const badgeEntries = providers.map((provider) => ({
     instanceId: provider.instanceId,
     displayName: resolveProviderInstanceDisplayName(provider),
     driverKind: provider.driver,
@@ -423,7 +443,7 @@ function computeModelOptions(
     acpRegistryAgentId: registryAgentId(provider.instanceId),
   }));
   const providerBadgeFor = (instanceId: ModelSelection["instanceId"]) => {
-    const snapshot = config?.providers.find((provider) => provider.instanceId === instanceId);
+    const snapshot = providers.find((provider) => provider.instanceId === instanceId);
     const instance = config?.settings?.providerInstances[instanceId];
     const driver = snapshot?.driver ?? instance?.driver;
     if (!driver) return undefined;
@@ -436,7 +456,7 @@ function computeModelOptions(
         instanceId,
         driver,
         displayName: snapshot?.displayName ?? instance?.displayName,
-        iconUrl: snapshot?.iconUrl,
+        iconUrl: iconFor(instanceId, driver, snapshot?.iconUrl),
       }),
       driverKind: driver,
       acpRegistryAgentId: registryAgentId(instanceId),
@@ -450,7 +470,7 @@ function computeModelOptions(
     };
   };
 
-  for (const provider of config?.providers ?? []) {
+  for (const provider of providers) {
     if (
       !matchesLockedProvider(provider) ||
       isDriverDisallowed(config, provider.driver) ||
@@ -481,11 +501,15 @@ function computeModelOptions(
       models.sort((a, b) => (order.get(a.slug) ?? Infinity) - (order.get(b.slug) ?? Infinity));
     for (const model of models) {
       const key = `${provider.instanceId}:${model.slug}`;
-      const shortName = resolveModelShortName(model, provider.driver);
+      const label = modelLabel(model.name, provider.iconUrl);
+      const shortName =
+        provider.iconUrl === K3_AGENT_ICON_URL
+          ? label
+          : resolveModelShortName(model, provider.driver);
       options.set(key, {
         key,
         slug: model.slug,
-        label: model.name,
+        label,
         ...(shortName ? { shortName } : {}),
         subtitle: model.subProvider ?? "",
         providerKey: provider.instanceId,
@@ -538,6 +562,8 @@ function computeModelOptions(
       const providerDriver =
         provider?.driver ?? instanceConfig?.driver ?? fallbackModelSelection.instanceId;
       const providerBadge = providerBadgeFor(fallbackModelSelection.instanceId);
+      const iconUrl = iconFor(fallbackModelSelection.instanceId, providerDriver, provider?.iconUrl);
+      const label = modelLabel(model?.name ?? fallbackModelSelection.model, iconUrl);
       const providerLabel =
         providerBadge?.displayName ??
         providerDisplayLabel({
@@ -546,13 +572,20 @@ function computeModelOptions(
           instanceId: fallbackModelSelection.instanceId,
           iconUrl: provider?.iconUrl,
         });
-      const shortName = model
-        ? resolveModelShortName(model, isProviderDriverKind(providerDriver) ? providerDriver : null)
-        : undefined;
+      const shortName =
+        iconUrl === K3_AGENT_ICON_URL
+          ? label
+          : model
+            ? resolveModelShortName(
+                model,
+                isProviderDriverKind(providerDriver) ? providerDriver : null,
+              )
+            : undefined;
       options.set(key, {
         key,
         slug,
-        label: model?.name ?? fallbackModelSelection.model,
+        label,
+        ...(iconUrl ? { providerIconUrl: iconUrl } : {}),
         ...(shortName ? { shortName } : {}),
         subtitle: model?.subProvider ?? "",
         providerKey: fallbackModelSelection.instanceId,

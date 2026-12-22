@@ -1,5 +1,5 @@
 import { Image } from "expo-image";
-import { Defs, LinearGradient, Path, Stop, Svg } from "react-native-svg";
+import { Defs, LinearGradient, Path, Stop, Svg, SvgXml } from "react-native-svg";
 import { View } from "react-native";
 import {
   normalizeProviderAccentColor,
@@ -10,7 +10,11 @@ import {
 import { useId, useState } from "react";
 
 export { providerInstanceNameLabel } from "@t3tools/client-runtime/state/thread-provider-instance";
-import { K3_AGENT_ICON_URL, resolveOfficialAcpRegistryIconUrl } from "@t3tools/contracts";
+import {
+  K3_AGENT_ICON_SVG,
+  K3_AGENT_ICON_URL,
+  resolveOfficialAcpRegistryIconUrl,
+} from "@t3tools/contracts";
 import { useAppearancePreferences } from "../features/settings/appearance/AppearancePreferencesProvider";
 import { AppText as Text } from "./ui/AppText";
 import {
@@ -65,8 +69,7 @@ function AcpRegistryProviderIcon(props: {
             width: props.size,
             height: props.size,
             opacity: loaded ? 1 : 0,
-            // キノコ君は色つきのまま出す。
-            tintColor: iconUrl === K3_AGENT_ICON_URL ? undefined : props.color,
+            tintColor: props.color,
           }}
           onError={() => setImage({ iconUrl, status: "failed" })}
           onLoad={() => setImage({ iconUrl, status: "loaded" })}
@@ -93,6 +96,9 @@ export function ProviderIcon(props: ProviderIconProps) {
     );
   }
   if (props.provider === "acpRegistry") {
+    if (props.iconUrl === K3_AGENT_ICON_URL) {
+      return <SvgXml xml={K3_AGENT_ICON_SVG} width={size} height={size} />;
+    }
     return <AcpRegistryProviderIcon color={mono} iconUrl={props.iconUrl} size={size} />;
   }
 
