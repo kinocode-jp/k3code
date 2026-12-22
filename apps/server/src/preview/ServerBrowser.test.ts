@@ -1326,6 +1326,54 @@ it.effect(
     ).pipe(Effect.provide(layer)),
 );
 
+it.effect("a slow link's widely spaced frames count as motion, a blinking caret does not", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { browser, tabId } = yield* ready;
+      const viewer = yield* browser.attachViewer(viewerInput(tabId, false));
+      const session = contexts[0]!.sessions.at(-1)!;
+      yield* Stream.fromQueue(viewer.output).pipe(
+        Stream.filter((item) => item._tag === "frame"),
+        Stream.runHead,
+      );
+      session.send.mockClear();
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+      yield* Effect.addFinalizer(() => Effect.sync(() => vi.useRealTimers()));
+      const send = session.send.getMockImplementation()!;
+      session.send.mockImplementation(async (method, params) =>
+        method === "Page.captureScreenshot"
+          ? { data: Buffer.alloc(100_000).toString("base64") }
+          : send(method, params),
+      );
+      // 100,000 bytes take 200 ms.
+      viewer.reportLink(500);
+      let id = 0;
+      const frames = Effect.fn("frames")(function* (count: number, gapMs: number) {
+        for (let index = 0; index < count; index += 1) {
+          id += 1;
+          session.emit("Page.screencastFrame", {
+            data: Buffer.alloc(100_000, id).toString("base64"),
+            sessionId: id,
+            metadata: {},
+          });
+          yield* Effect.promise(() => vi.advanceTimersByTimeAsync(gapMs));
+        }
+      });
+      const casts = () =>
+        session.send.mock.calls
+          .filter(([method]) => method === "Page.startScreencast")
+          .map(([, params]) => (params as { maxWidth: number }).maxWidth);
+      yield* frames(4, 500);
+      expect(casts()).toEqual([]);
+      yield* Effect.promise(() => vi.advanceTimersByTimeAsync(2_000));
+      yield* frames(6, 250);
+      expect(casts().length).toBeGreaterThan(0);
+      // Still light: the gaps between frames are not the page coming to rest.
+      expect(casts().every((width) => width < viewerInput(tabId, false).maxWidth)).toBe(true);
+    }),
+  ).pipe(Effect.provide(layer)),
+);
+
 it.effect("pushes a crisp still when motion exits on slowdown and the page goes idle", () =>
   Effect.scoped(
     Effect.gen(function* () {
@@ -2267,6 +2315,96 @@ it.effect(
         yield* operator.input({ type: "releaseControl" });
       }),
     ).pipe(Effect.provide(layer)),
+);
+
+it.effect("a page too busy to scroll holds back all but two wheels", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { browser, tabId } = yield* ready;
+      const viewer = yield* browser.attachViewer(viewerInput(tabId, true));
+      const session = contexts[0]!.sessions.at(-1)!;
+      yield* viewer.input({ type: "takeControl" });
+      const send = session.send.getMockImplementation()!;
+      const answers: Array<() => void> = [];
+      const wheels: number[] = [];
+      const sent = yield* Queue.unbounded<number>();
+      session.send.mockImplementation((method, params) => {
+        if (method !== "Input.dispatchMouseEvent") return send(method, params);
+        const { x } = params as { x: number };
+        const answer = Promise.withResolvers<Record<string, unknown>>();
+        answers.push(() => answer.resolve({}));
+        wheels.push(x);
+        Queue.offerUnsafe(sent, x);
+        return answer.promise;
+      });
+      // Different points, so the server cannot merge them into one.
+      const inputs = yield* Effect.forkScoped(
+        Effect.forEach(
+          [1, 2, 3],
+          (x) => viewer.input({ type: "wheel", x, y: 1, deltaX: 0, deltaY: 10 }),
+          { concurrency: "unbounded" },
+        ),
+      );
+      yield* Queue.take(sent);
+      yield* Queue.take(sent);
+      // Answered outside the input queue, after anything that queue would still have sent.
+      yield* viewer.input({ type: "probe", x: 1, y: 1 });
+      expect(wheels).toEqual([1, 2]);
+      answers[0]!();
+      expect(yield* Queue.take(sent)).toBe(3);
+      for (const answer of answers) answer();
+      yield* Fiber.join(inputs);
+    }),
+  ).pipe(Effect.provide(layer)),
+);
+
+it.effect("viewers take turns once one pauses, and an agent's tab returns to it when idle", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { browser, tabId } = yield* ready;
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+      yield* Effect.addFinalizer(() => Effect.sync(() => vi.useRealTimers()));
+      const phone = yield* browser.attachViewer(viewerInput(tabId, true));
+      const phoneSession = contexts[0]!.sessions.at(-1)!;
+      const laptop = yield* browser.attachViewer(viewerInput(tabId, true));
+      const controller = Effect.fn("controller")(function* (viewer: typeof phone) {
+        const controls = (yield* Queue.clear(viewer.output)).filter(
+          (item) => item._tag === "control",
+        );
+        return controls.at(-1)?.controller;
+      });
+      const key = { type: "key", key: "a", code: "KeyA", keyCode: 65, modifiers: 0 };
+      yield* phone.input({ type: "takeControl" });
+      yield* phone.input({ ...key, action: "down" });
+      expect(yield* controller(phone)).toBe("you");
+
+      // A held key keeps the tab past the pause that otherwise lets someone else in.
+      vi.advanceTimersByTime(2_000);
+      yield* laptop.input({ type: "takeControl" });
+      expect(yield* controller(laptop)).toBe("another-viewer");
+      yield* phone.input({ ...key, action: "up" });
+      yield* laptop.input({ type: "takeControl" });
+      expect(yield* controller(laptop)).toBeUndefined();
+
+      yield* phone.input({ ...key, action: "down" });
+      phoneSession.send.mockClear();
+      vi.advanceTimersByTime(10_000);
+      yield* laptop.input({ type: "takeControl" });
+      expect(yield* controller(phone)).toBe("another-viewer");
+      expect(yield* controller(laptop)).toBe("you");
+      expect(phoneSession.send).toHaveBeenCalledWith(
+        "Input.dispatchKeyEvent",
+        expect.objectContaining({ type: "keyUp", key: "a" }),
+      );
+
+      vi.advanceTimersByTime(59_000);
+      yield* laptop.input({ type: "text", text: "still here" });
+      vi.advanceTimersByTime(59_000);
+      expect(yield* controller(laptop)).not.toBe("agent");
+      vi.advanceTimersByTime(1_000);
+      expect(yield* controller(laptop)).toBe("agent");
+    }),
+  ).pipe(Effect.provide(layer)),
 );
 
 it.effect.each([
@@ -4003,6 +4141,7 @@ it.effect("a stalled desktop viewer still gets its size, control and reconnect",
       });
       let chooser = yield* Queue.take(viewer.output);
       while (chooser._tag !== "fileChooser") chooser = yield* Queue.take(viewer.output);
+      yield* viewer.input({ type: "releaseControl" });
       yield* Queue.clear(viewer.output);
       // A resize compacts a full backlog but keeps control, the open picker and
       // one-time notifications in order.

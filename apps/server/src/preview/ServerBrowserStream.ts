@@ -223,7 +223,7 @@ const makeHandler = Effect.fnUntraced(function* (browser: ServerBrowser.ServerBr
         // nothing and its ack times the link without an image on it.
         const probing = window.idle();
         if (probing) window.sent(now, true);
-        window.sent(now, false);
+        window.sent(now, false, frame.data.byteLength);
         // On a fast link Chromium is released at once: waiting for the viewer would cap
         // capture at the frames Chromium leaves unacked per round trip.
         const release = window.fast();
@@ -300,6 +300,7 @@ const makeHandler = Effect.fnUntraced(function* (browser: ServerBrowser.ServerBr
             : Effect.void;
         const now = yield* Clock.currentTimeMillis;
         const ack = window.acked(now) === "frame" ? held.shift() : null;
+        viewer.reportLink(window.bytesPerMs());
         const next = !streamPaused && window.canSend(now) ? pending : null;
         if (next !== null) pending = null;
         // Forked: Chromium acks are paced and must not hold up input.

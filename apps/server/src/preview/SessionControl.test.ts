@@ -74,6 +74,24 @@ describe("SessionControl", () => {
     );
   });
 
+  it("lets another viewer take over only when allowed, after releasing what the first one held", async () => {
+    const control = new SessionControl(null);
+    const events: string[] = [];
+    await control.take("first");
+    await expect(control.take("second")).rejects.toThrow(BrowserControlInterrupted);
+    await expect(control.take("second", () => null)).rejects.toThrow(BrowserControlInterrupted);
+    expect(control.controller).toBe("first");
+    const taking = control.take("second", () => async () => {
+      events.push("released first");
+    });
+    const typed = control.human("second", async () => {
+      events.push("second typed");
+    });
+    await Promise.all([taking, typed]);
+    expect(events).toEqual(["released first", "second typed"]);
+    await expect(control.human("first", async () => {})).rejects.toThrow(BrowserControlInterrupted);
+  });
+
   it("drains running work before takeover and cancels previously queued agent actions", async () => {
     const control = new SessionControl("agent");
     const started = Promise.withResolvers<void>();

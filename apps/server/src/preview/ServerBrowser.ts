@@ -136,13 +136,44 @@ const SavedProfilesJson = Schema.fromJsonString(
 const decodeSavedProfiles = Schema.decodeUnknownEffect(SavedProfilesJson);
 const encodeSavedProfiles = Schema.encodeSync(SavedProfilesJson);
 const RENDER_SCALE = 2;
-// Chromium sends its next frame once one is acked, so the spacing of acks caps viewers near
-// 30 fps however many unacked frames the host allows (headless Chromium three, desktop one).
+// Chromium sends its next frame once one is acked, so the spacing of acks caps an idle viewer
+// near 30 fps however many unacked frames the host allows (headless Chromium three, desktop one).
 const SCREENCAST_ACK_INTERVAL_MS = 33;
 const SCREENCAST_SETTLE_MS = 200;
 const SCREENCAST_MOTION_FRAMES = 4;
 const SCREENCAST_MOTION_WINDOW_MS = 300;
-const SCREENCAST_MOTION_QUALITY = 50;
+// A slow link spaces out the frames of a moving page itself, a desktop tab's most of all, since
+// Chromium sends each only once the last is acked. A blinking caret must still count as rest.
+const SLOW_MOTION_FRAMES = 3;
+const SLOW_MOTION_WINDOW_MS = 900;
+const SLOW_SETTLE_MAX_MS = 600;
+// What a moving page is drawn at, from a good link to a poor one. A sharp still follows once it rests.
+// `weight` is about how many bytes each takes next to the others.
+const MOTION_PROFILES = [
+  { scale: 0.5, quality: 50, weight: 1 },
+  { scale: 0.5, quality: 30, weight: 0.7 },
+  { scale: 0.35, quality: 30, weight: 0.4 },
+] as const;
+// A moving frame should cross the link in less time than frames are apart, or they queue.
+const MOTION_TRANSFER_MAX_MS = 30;
+// Clear of the limit above, so a link near it does not switch back and forth.
+const MOTION_TRANSFER_SPARE_MS = 22;
+// Frames drawn before a switch still arrive this long after it.
+const MOTION_SWITCH_MS = 100;
+const MOTION_PROFILE_HOLD_MS = 500;
+// A full frame this slow to cross the link delays a tap or key enough to notice.
+const FULL_FRAME_SLOW_MS = 40;
+// While someone scrolls, light frames may come at up to 60 fps if the link carries each in time.
+const SCROLL_ACK_INTERVAL_MS = 12;
+const SCROLL_TRANSFER_MAX_MS = 15;
+const SCROLL_RECENT_MS = 1_000;
+// Two people using one tab take turns; whoever acted this recently keeps it.
+const VIEWER_ACTIVE_MS = 1_000;
+// A key or button still down is a drag or a hold, unless its release was lost with the link.
+const VIEWER_HOLDING_MS = 10_000;
+// Touching an agent's tab takes control without asking, so leaving it alone gives it back.
+const VIEWER_IDLE_RELEASE_MS = 60_000;
+const VIEWER_PICKING_MS = 5 * 60_000;
 const HOST_RECONNECT_DELAY = "1 second";
 const DESKTOP_ATTACH_TIMEOUT = "10 seconds";
 // A viewer still is best-effort; a capture Chromium never answers must not hold the capture lock.
@@ -412,6 +443,8 @@ export interface ServerBrowserViewer {
   readonly setPaused: (paused: boolean) => Effect.Effect<void>;
   /** Changes the frame size cap without detaching, so control stays with this viewer. */
   readonly setFrameCap: (maxWidth: number, maxHeight: number) => Effect.Effect<void>;
+  /** How fast the link carries frames, so moving pages are drawn no heavier than it can take. */
+  readonly reportLink: (bytesPerMs: number) => void;
 }
 
 export type ProfileReporter = (input: PreviewReportProfilesInput) => Effect.Effect<void>;
@@ -471,8 +504,13 @@ interface ViewerState {
   readonly push: (output: ServerBrowserViewerOutput) => void;
   readonly pause: () => Promise<void>;
   readonly resume: () => Promise<void>;
+  readonly releaseInput: () => Promise<void>;
+  /** Draws light frames ahead of input that moves the page or that a slow link would delay. */
+  readonly expectMotion: (moves: boolean) => void;
   paused: boolean;
-  scrolledAt: number;
+  wheel: Promise<void>;
+  movedAt: number;
+  actedAt: number;
 
   requestedSize: { width: number; height: number; order: number } | null;
 }
@@ -823,7 +861,7 @@ const make = Effect.gen(function* () {
 
   // The last UI language a client reported, kept on disk with the profiles for unattended runs.
   let browserLocale: string | undefined;
-  const contexts = new ServerBrowserContexts({
+  const contexts = contextsProvider.create({
     profilesDir: NodePath.join(config.stateDir, "server-browser", "profiles"),
     locale: () => browserLocale,
     idleBrowserMs: 5 * 60_000,
@@ -930,23 +968,25 @@ const make = Effect.gen(function* () {
     else tab.page.off("filechooser", tab.onFileChooser);
   };
 
+  const pushControl = (tab: ServerTab, viewer: ViewerState) =>
+    viewer.push({
+      _tag: "control",
+      canOperate: viewer.canOperate,
+      controller:
+        tab.control.controller === viewer.id
+          ? "you"
+          : tab.control.controller !== null
+            ? "another-viewer"
+            : tab.control.agentId !== null
+              ? "agent"
+              : "unclaimed",
+      generation: tab.control.generation,
+      dialog: viewerDialogStatus(tab),
+    });
+
   const broadcastControl = (tab: ServerTab) => {
     updateFileChooserInterception(tab);
-    for (const viewer of tab.viewers)
-      viewer.push({
-        _tag: "control",
-        canOperate: viewer.canOperate,
-        controller:
-          tab.control.controller === viewer.id
-            ? "you"
-            : tab.control.controller !== null
-              ? "another-viewer"
-              : tab.control.agentId !== null
-                ? "agent"
-                : "unclaimed",
-        generation: tab.control.generation,
-        dialog: viewerDialogStatus(tab),
-      });
+    for (const viewer of tab.viewers) pushControl(tab, viewer);
   };
 
   const resolveDialog = async (tab: ServerTab, input: DialogResponse) => {
@@ -3647,6 +3687,8 @@ const make = Effect.gen(function* () {
           viewer.selectPress = null;
           if (stale) releaseSelectHandle(viewer, session, stale);
           if (!tab.dialog) {
+            // The select under the press is looked up where the scroll left the page.
+            await viewer.wheel;
             viewer.selectPress = await guardSelectPress(
               session,
               num(message.x),
@@ -3655,6 +3697,7 @@ const make = Effect.gen(function* () {
           }
         }
         const guarded = left && action === "down" ? viewer.selectPress : null;
+        if (action === "down") viewer.expectMotion(false);
         const type =
           action === "down" ? "mousePressed" : action === "up" ? "mouseReleased" : "mouseMoved";
         const button = ["none", "left", "middle", "right"].includes(String(message.button))
@@ -3694,17 +3737,26 @@ const make = Effect.gen(function* () {
         return;
       }
       case "wheel":
-        viewer.scrolledAt = Date.now();
+        viewer.expectMotion(true);
         // The offered options sit where the select was; a scroll moves it away from them.
         withdrawSelectMenu(viewer);
-        await session.send("Input.dispatchMouseEvent", {
-          type: "mouseWheel",
-          x: num(message.x),
-          y: num(message.y),
-          deltaX: num(message.deltaX),
-          deltaY: num(message.deltaY),
-          modifiers,
-        });
+        {
+          // Chromium answers a wheel only after it drew it, so one may follow another unanswered;
+          // more than that would pile up on a page too busy to scroll.
+          const previous = viewer.wheel;
+          viewer.wheel = session
+            .send("Input.dispatchMouseEvent", {
+              type: "mouseWheel",
+              x: num(message.x),
+              y: num(message.y),
+              deltaX: num(message.deltaX),
+              deltaY: num(message.deltaY),
+              modifiers,
+            })
+            .then(constVoid, constVoid);
+          tab.control.trackUntilHandoff(viewer.wheel);
+          await previous;
+        }
         return;
       case "key": {
         const key = typeof message.key === "string" ? message.key : "";
@@ -3713,6 +3765,13 @@ const make = Effect.gen(function* () {
         if (message.action === "up") {
           await session.send("Input.dispatchKeyEvent", { type: "keyUp", key, code, modifiers });
           viewer.pressedKeys.delete(code || key);
+          // macOS reports no keyup for a key let go while Command is down.
+          if (key === "Meta")
+            for (const [id, held] of viewer.pressedKeys) {
+              if (["Shift", "Control", "Alt", "Meta"].includes(held.key)) continue;
+              viewer.pressedKeys.delete(id);
+              await session.send("Input.dispatchKeyEvent", { type: "keyUp", ...held });
+            }
           return;
         }
         const command = editingCommand(key, modifiers);
@@ -3723,6 +3782,7 @@ const make = Effect.gen(function* () {
         if (copying)
           while (Date.now() <= tab.copyKeyedUntil) await sleepUntil(tab.copyKeyedUntil + 1);
         const since = Date.now();
+        viewer.expectMotion(false);
         await session.send("Input.dispatchKeyEvent", {
           type: text ? "keyDown" : "rawKeyDown",
           key,
@@ -3749,6 +3809,7 @@ const make = Effect.gen(function* () {
       }
       case "text":
         if (typeof message.text === "string" && message.text.length > 0) {
+          viewer.expectMotion(false);
           await session.send("Input.insertText", { text: cutText(message.text, 10_000) });
         }
         return;
@@ -3852,12 +3913,22 @@ const make = Effect.gen(function* () {
           expression: `(${EDITABLE_AT_POINT_SCRIPT})(${x}, ${y})`,
           returnByValue: true,
         });
-        if (tab.control.controller === viewer.id) {
+        // Read before the tap that takes control, so the viewer can raise its keyboard in time.
+        if (viewer.canOperate) {
           viewer.push({ _tag: "probe", x, y, editable: result.result.value === true });
         }
         return;
       }
     }
+  };
+
+  /** Another viewer gives way once it is neither acting nor holding something down. */
+  const replaceViewer = (tab: ServerTab) => (owner: string) => {
+    const holder = [...tab.viewers].find((viewer) => viewer.id === owner);
+    if (!holder) return async () => {};
+    const holding = holder.pressedKeys.size > 0 || holder.pressedButtons.size > 0;
+    const busyFor = holding ? VIEWER_HOLDING_MS : VIEWER_ACTIVE_MS;
+    return !holder.paused && Date.now() - holder.actedAt < busyFor ? null : holder.releaseInput;
   };
 
   const attachViewer: ServerBrowser["Service"]["attachViewer"] = Effect.fn(
@@ -3887,37 +3958,53 @@ const make = Effect.gen(function* () {
     let framesInFlight = 0;
     let nextAckAt = 0;
     const ackTurn = () => {
-      const ackAt = Math.max(Date.now(), nextAckAt);
-      nextAckAt = ackAt + SCREENCAST_ACK_INTERVAL_MS;
+      const now = Date.now();
+      const ackAt = Math.max(now, nextAckAt);
+      const scrolling =
+        light &&
+        now - scrolledAt < SCROLL_RECENT_MS &&
+        lightFrameBytes / linkBytesPerMs <= SCROLL_TRANSFER_MAX_MS;
+      nextAckAt = ackAt + (scrolling ? SCROLL_ACK_INTERVAL_MS : SCREENCAST_ACK_INTERVAL_MS);
       return sleepUntil(ackAt);
     };
     let mayHaveDropped = false;
     let motion = false;
     const recentFrames: Array<number> = [];
+    let settleMs = SCREENCAST_SETTLE_MS;
     let lastFrameData: Buffer | null = null;
     const isDuplicateFrame = (data: Buffer) =>
       data.byteLength > 0 && lastFrameData !== null && data.equals(lastFrameData);
     let screencastParams = Promise.resolve();
-    let screencastScale = 1;
+    let light = false;
+    let motionProfile = 0;
+    let motionProfileAt = 0;
+    let lightSettledAt = 0;
+    let linkBytesPerMs = Number.POSITIVE_INFINITY;
+    let fullFrameBytes = 0;
+    let lightFrameBytes = 0;
+    let scrolledAt = 0;
     let streamPaused = input.paused === true;
     let streamGeneration = 0;
     let settleTimer: ReturnType<typeof setTimeout> | null = null;
     let viewerClosed = false;
+    let idleTimer: ReturnType<typeof setTimeout> | null = null;
     let liveFrameGeneration = 0;
     let maxWidth = Math.max(1, Math.round(input.maxWidth));
     let maxHeight = Math.max(1, Math.round(input.maxHeight));
-    const startScreencast = (scale: number) => {
-      screencastScale = scale;
+    const startScreencast = (nextLight: boolean) => {
+      if (nextLight) lightSettledAt = Date.now() + MOTION_SWITCH_MS;
+      light = nextLight;
       screencastParams = screencastParams.then(async () => {
         if (tab.capturing > 0 || streamPaused || viewerClosed) return;
         await session.send("Page.stopScreencast").catch(constVoid);
         if (tab.capturing > 0 || streamPaused || viewerClosed) return;
+        const profile = light ? MOTION_PROFILES[motionProfile]! : { scale: 1, quality };
         await session
           .send("Page.startScreencast", {
             format: "jpeg",
-            quality: screencastScale < 1 ? Math.min(quality, SCREENCAST_MOTION_QUALITY) : quality,
-            maxWidth: Math.max(1, Math.round(maxWidth * screencastScale)),
-            maxHeight: Math.max(1, Math.round(maxHeight * screencastScale)),
+            quality: Math.min(quality, profile.quality),
+            maxWidth: Math.max(1, Math.round(maxWidth * profile.scale)),
+            maxHeight: Math.max(1, Math.round(maxHeight * profile.scale)),
           })
           .catch(constVoid);
       });
@@ -3945,10 +4032,39 @@ const make = Effect.gen(function* () {
         if (motion) {
           motion = false;
           recentFrames.length = 0;
-          void startScreencast(1);
+          void startScreencast(false);
         }
         void pushStill(true);
-      }, SCREENCAST_SETTLE_MS);
+      }, settleMs);
+    };
+    const linkIsSlow = () => fullFrameBytes / linkBytesPerMs > FULL_FRAME_SLOW_MS;
+    const expectMotion = (moves: boolean) => {
+      if (viewerClosed || streamPaused) return;
+      if (!moves && !linkIsSlow()) return;
+      viewer.movedAt = Date.now();
+      if (moves) scrolledAt = viewer.movedAt;
+      if (!motion) {
+        motion = true;
+        void startScreencast(true);
+      }
+      scheduleSettle();
+    };
+    const fitMotionProfile = (bytes: number, now: number) => {
+      if (now - motionProfileAt < MOTION_PROFILE_HOLD_MS) return;
+      const transferMs = bytes / linkBytesPerMs;
+      const finer = Math.max(motionProfile - 1, 0);
+      const finerMs =
+        (transferMs * MOTION_PROFILES[finer]!.weight) / MOTION_PROFILES[motionProfile]!.weight;
+      const next =
+        transferMs > MOTION_TRANSFER_MAX_MS
+          ? Math.min(motionProfile + 1, MOTION_PROFILES.length - 1)
+          : finerMs < MOTION_TRANSFER_SPARE_MS
+            ? finer
+            : motionProfile;
+      if (next === motionProfile) return;
+      motionProfile = next;
+      motionProfileAt = now;
+      void startScreencast(true);
     };
     const pushStill = async (crispRecovery: boolean) => {
       const requestedGeneration = liveFrameGeneration;
@@ -3984,7 +4100,9 @@ const make = Effect.gen(function* () {
         }
         return;
       }
-      if (pushFrame(Buffer.from(data, "base64"), Effect.void) === "dropped" && !crispRecovery) {
+      const still = Buffer.from(data, "base64");
+      fullFrameBytes = still.byteLength;
+      if (pushFrame(still, Effect.void) === "dropped" && !crispRecovery) {
         mayHaveDropped = true;
         scheduleSettle();
       }
@@ -4052,9 +4170,13 @@ const make = Effect.gen(function* () {
         );
         return screencastParams;
       },
-      resume: () => startScreencast(screencastScale),
+      resume: () => startScreencast(light),
+      releaseInput: () => releaseViewerInput(viewer, session),
+      expectMotion,
       paused: streamPaused,
-      scrolledAt: 0,
+      wheel: Promise.resolve(),
+      movedAt: 0,
+      actedAt: 0,
       requestedSize: null,
     };
     yield* Effect.acquireRelease(
@@ -4086,8 +4208,34 @@ const make = Effect.gen(function* () {
         viewerClosed = true;
         if (settleTimer !== null) clearTimeout(settleTimer);
         settleTimer = null;
+        if (idleTimer !== null) clearTimeout(idleTimer);
+        idleTimer = null;
       }),
     );
+    const releaseWhenIdle = () => {
+      if (idleTimer !== null) clearTimeout(idleTimer);
+      idleTimer = null;
+      if (viewerClosed || tab.control.agentId === null || tab.control.controller !== viewer.id)
+        return;
+      idleTimer = setTimeout(() => {
+        idleTimer = null;
+        if (viewerClosed || tab.control.controller !== viewer.id) return;
+        // An open question on the page is still this person's to answer. A select menu is not
+        // one: the server never hears that it was closed, and releasing withdraws it.
+        // A file picker gets longer, but not forever: over a relay the viewer never sees it.
+        const picking = tab.fileChooser !== null && Date.now() - viewer.actedAt < VIEWER_PICKING_MS;
+        if (tab.dialog || picking) return releaseWhenIdle();
+        // The size stays: the person may still be looking, and a new layout would move the page.
+        const releasing = tab.control.release(viewer.id, viewer.releaseInput);
+        broadcastControl(tab);
+        void releasing.catch(constVoid);
+      }, VIEWER_IDLE_RELEASE_MS);
+    };
+    let refusedGeneration: number | null = null;
+    const noteActed = () => {
+      viewer.actedAt = Date.now();
+      releaseWhenIdle();
+    };
     session.on("Page.screencastFrame", (frame) => {
       if (viewerClosed || streamPaused) {
         void session
@@ -4116,28 +4264,42 @@ const make = Effect.gen(function* () {
       }
       const arrivedAt = Date.now();
       recentFrames.push(arrivedAt);
-      while (recentFrames[0]! < arrivedAt - SCREENCAST_MOTION_WINDOW_MS) recentFrames.shift();
-      if (!motion && recentFrames.length >= SCREENCAST_MOTION_FRAMES) {
+      const slow = linkIsSlow();
+      const windowMs = slow ? SLOW_MOTION_WINDOW_MS : SCREENCAST_MOTION_WINDOW_MS;
+      while (recentFrames[0]! < arrivedAt - windowMs) recentFrames.shift();
+      const gapMs = arrivedAt - (recentFrames.at(-2) ?? arrivedAt);
+      settleMs = slow
+        ? Math.min(SLOW_SETTLE_MAX_MS, Math.max(SCREENCAST_SETTLE_MS, gapMs * 1.5))
+        : SCREENCAST_SETTLE_MS;
+      if (
+        !motion &&
+        recentFrames.length >= (slow ? SLOW_MOTION_FRAMES : SCREENCAST_MOTION_FRAMES)
+      ) {
         motion = true;
-        void startScreencast(0.5);
+        void startScreencast(true);
       } else if (
         motion &&
         recentFrames.length <= 2 &&
-        arrivedAt - viewer.scrolledAt > SCREENCAST_SETTLE_MS
+        arrivedAt - viewer.movedAt > SCREENCAST_SETTLE_MS
       ) {
         motion = false;
         // The arriving frame is still downscaled; ensure settle sends a crisp still if idle.
         mayHaveDropped = true;
         recentFrames.length = 0;
-        void startScreencast(1);
-      }
+        void startScreencast(false);
+      } else if (motion) {
+        if (arrivedAt >= lightSettledAt) {
+          lightFrameBytes = data.byteLength;
+          fitMotionProfile(data.byteLength, arrivedAt);
+        }
+      } else fullFrameBytes = data.byteLength;
       if (pushFrame(data, ack) === "dropped") mayHaveDropped = true;
       scheduleSettle();
     });
     void broadcastViewport(tab).catch(constVoid);
     if (!streamPaused) {
       const generationBeforeStart = liveFrameGeneration;
-      yield* Effect.promise(() => startScreencast(1));
+      yield* Effect.promise(() => startScreencast(false));
       // An idle page does not repaint for a new screencast, so the viewer
       // starts from a still unless a live frame beat it.
       if (!viewerClosed && !streamPaused && liveFrameGeneration === generationBeforeStart) {
@@ -4160,7 +4322,7 @@ const make = Effect.gen(function* () {
             motion = false;
             mayHaveDropped = false;
             recentFrames.length = 0;
-            screencastScale = 1;
+            light = false;
             lastFrameData = null;
             const stopping = viewer.pause();
             const releasing =
@@ -4174,7 +4336,7 @@ const make = Effect.gen(function* () {
           }
           lastFrameData = null;
           const generationBeforeStart = liveFrameGeneration;
-          await startScreencast(1);
+          await startScreencast(false);
           if (
             !viewerClosed &&
             !streamPaused &&
@@ -4196,7 +4358,7 @@ const make = Effect.gen(function* () {
           if (streamPaused) return;
           const currentStreamGeneration = streamGeneration;
           const generationBeforeStart = liveFrameGeneration;
-          await startScreencast(screencastScale);
+          await startScreencast(light);
           if (
             !viewerClosed &&
             !streamPaused &&
@@ -4211,17 +4373,31 @@ const make = Effect.gen(function* () {
       output,
       setPaused,
       setFrameCap,
+      reportLink: (bytesPerMs) => {
+        linkBytesPerMs = bytesPerMs;
+      },
       input: (raw: unknown) =>
         Effect.promise(async () => {
           if (!viewer.canOperate) return;
           const message = asRecord(raw);
           if (!message) return;
+          if (
+            tab.control.controller === viewer.id &&
+            message.type !== "resize" &&
+            message.type !== "probe"
+          ) {
+            noteActed();
+          }
           try {
             if (message.type === "takeControl") {
-              const taking = tab.control.take(viewer.id);
-              broadcastControl(tab);
+              const owned = tab.control.controller === viewer.id;
+              const taking = tab.control.take(viewer.id, replaceViewer(tab));
+              if (!owned && tab.control.controller === viewer.id) {
+                noteActed();
+                broadcastControl(tab);
+              }
               await taking;
-              pushFileChooser(tab);
+              if (!owned) pushFileChooser(tab);
             } else if (message.type === "releaseControl") {
               const releasing = tab.control.release(viewer.id, async () => {
                 await releaseViewerInput(viewer, session);
@@ -4248,7 +4424,7 @@ const make = Effect.gen(function* () {
                 ...(typeof message.password === "string" ? { password: message.password } : {}),
               });
             } else if (message.type === "probe") {
-              if (tab.control.controller === viewer.id && !tab.dialog) {
+              if (!tab.dialog) {
                 // Probes only check editability; keeping them out of the serial human queue
                 // prevents slow page scripts from delaying the tap itself.
                 await tab.control
@@ -4292,7 +4468,12 @@ const make = Effect.gen(function* () {
               }
             }
           } catch {
-            broadcastControl(tab);
+            const { controller, generation } = tab.control;
+            if (controller === null || controller === viewer.id) return broadcastControl(tab);
+            // A viewer scrolling a tab someone else is using is refused many times a second.
+            if (refusedGeneration === generation) return;
+            refusedGeneration = generation;
+            pushControl(tab, viewer);
           }
         }),
     } satisfies ServerBrowserViewer;

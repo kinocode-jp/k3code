@@ -107,7 +107,7 @@ Browser tabs belong to the host environment so you and your agents share them fr
 - **Port forwarding (desktop)**: Forward any remote host port to your local `localhost` via the thread's **Servers** list or **Forwarded ports** in the command palette (`Cmd/Ctrl-click` forwards and opens in your browser).
 - **Open on this device (mobile)**: Tap **Open on this device** on a streamed `localhost` tab or long-press a `localhost` link in chat for native touch scrolling.
 - **Disable preview tunnel**: Turn off **Settings → Sharing & access → Preview tunnel** on the host (or via [managed policy](./managed-policy.md#other-capabilities)) to disable port forwarding and **Open on this device** (streamed tabs continue working).
-- **Take control**: Click **Take control** before typing into an agent's tab, and release control when done.
+- **Shared control**: Tap, scroll, or type in a tab to take control of it; there is no button to press first. See [Agent browser access](./browser.md#agent-browser-access).
 - **Local servers**: K3 Code lists listening ports from your terminals and agents as `http://localhost:<port>` (set a script's **Preview URL** for HTTPS or subpaths). Disable discovery with `K3CODE_PORT_DISCOVERY=0`.
 
 ### Browser host setup

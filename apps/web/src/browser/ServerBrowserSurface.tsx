@@ -1,6 +1,7 @@
 import {
   createPreviewFramePainter,
   createPreviewStreamClient,
+  isPreviewModifierKey,
   previewStreamControlLabel,
   previewStreamModifiers,
   type PreviewStreamClient,
@@ -234,6 +235,8 @@ export function ServerBrowserSurface(props: {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const keySentRef = useRef(false);
+  /** The page was clicked or typed in since it got the focus. */
+  const typingRef = useRef(false);
   const clientRef = useRef<PreviewStreamClient | null>(null);
   const viewportRef = useRef<PreviewStreamViewport | null>(null);
   const sizeRef = useRef<{ width: number; height: number } | null>(null);
@@ -327,7 +330,9 @@ export function ServerBrowserSurface(props: {
     clientRef.current?.send(input);
   };
 
-  const clearInput = () => {
+  // `keepFocus` when typing on would simply take control again: without the focus, the rest of
+  // a password would land in the chat composer.
+  const clearInput = (keepFocus = false) => {
     if (inputFrameRef.current !== null) cancelAnimationFrame(inputFrameRef.current);
     inputFrameRef.current = null;
     pendingMoveRef.current = pendingWheelRef.current = null;
@@ -338,6 +343,7 @@ export function ServerBrowserSurface(props: {
     touchRef.current = probeRef.current = lastProbeRef.current = null;
     pressedKeysRef.current.clear();
     keySentRef.current = false;
+    if (keepFocus) return;
     if (inputRef.current) inputRef.current.value = INPUT_SENTINEL;
     inputRef.current?.blur();
   };
@@ -354,7 +360,7 @@ export function ServerBrowserSurface(props: {
   };
 
   const releaseHeldKeys = () => {
-    if (controlRef.current?.controller !== "you" || pressedKeysRef.current.size === 0) {
+    if (!controlRef.current?.canOperate || pressedKeysRef.current.size === 0) {
       pressedKeysRef.current.clear();
       return;
     }
@@ -365,7 +371,7 @@ export function ServerBrowserSurface(props: {
   };
 
   const releaseHeldInput = () => {
-    if (controlRef.current?.controller !== "you") return;
+    if (!controlRef.current?.canOperate) return;
     let buttons = mouseButtonsRef.current;
     if (buttons !== 0) {
       flushInput();
@@ -410,7 +416,7 @@ export function ServerBrowserSurface(props: {
   const pagePoint = (clientX: number, clientY: number, clamp: boolean): PagePoint | null => {
     const canvas = canvasRef.current;
     const viewport = viewportRef.current;
-    if (!canvas || !viewport || !hasFrameRef.current || controlRef.current?.controller !== "you")
+    if (!canvas || !viewport || !hasFrameRef.current || !controlRef.current?.canOperate)
       return null;
     const rect = canvas.getBoundingClientRect();
     const fit = Math.min(rect.width / canvas.width, rect.height / canvas.height);
@@ -442,7 +448,10 @@ export function ServerBrowserSurface(props: {
     return count;
   };
 
-  const focusInput = () => inputRef.current?.focus({ preventScroll: true });
+  const focusInput = () => {
+    inputRef.current?.focus({ preventScroll: true });
+    typingRef.current = true;
+  };
   const focusAuthUsername = useStableCallback((field: HTMLInputElement | null) => {
     if (field && document.activeElement === inputRef.current) {
       field.focus({ preventScroll: true });
@@ -555,7 +564,7 @@ export function ServerBrowserSurface(props: {
           painter.paint(jpeg);
         },
         onProbe: (result) => {
-          if (controlRef.current?.controller !== "you") return;
+          if (!controlRef.current?.canOperate) return;
           lastProbeRef.current = { ...result, at: performance.now() };
           const probe = probeRef.current;
           if (!probe || probe.x !== result.x || probe.y !== result.y) return;
@@ -607,7 +616,8 @@ export function ServerBrowserSurface(props: {
           }
           if (next.controller !== "you") {
             setSelectMenu(null);
-            clearInput();
+            // Another change must not drop the gesture that is about to take control.
+            if (previous?.controller === "you" || !next.canOperate) clearInput(next.canOperate);
           } else if (previous?.controller !== "you") {
             const size = sizeRef.current;
             if (followSize && size) client.send({ type: "resize", ...size });
@@ -687,6 +697,8 @@ export function ServerBrowserSurface(props: {
     if (!canvas) return;
     // Registered natively: React's wheel listener is passive and cannot stop the panel scrolling.
     const onWheel = (event: WheelEvent) => {
+      // A floating preview sits over the chat, where scrolling past it is not meant for its page.
+      if (!followSize && controlRef.current?.controller !== "you") return;
       const point = pagePoint(event.clientX, event.clientY, false);
       if (!point) return;
       event.preventDefault();
@@ -700,7 +712,7 @@ export function ServerBrowserSurface(props: {
     };
     canvas.addEventListener("wheel", onWheel, { passive: false });
     return () => canvas.removeEventListener("wheel", onWheel);
-  }, [pagePoint, queueWheel]);
+  }, [followSize, pagePoint, queueWheel]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- cancels the pending input animation frame when the component unmounts
   useEffect(
@@ -711,7 +723,15 @@ export function ServerBrowserSurface(props: {
   );
 
   const handlePointer = (event: PointerEvent<HTMLCanvasElement>) => {
-    if (controlRef.current?.controller !== "you") return;
+    const touching = event.pointerType === "touch" && event.isPrimary;
+    if (touching && event.type === "pointerdown") clientRef.current?.setTouching(true);
+    sendPointer(event);
+    if (touching && (event.type === "pointerup" || event.type === "pointercancel"))
+      clientRef.current?.setTouching(false);
+  };
+
+  const sendPointer = (event: PointerEvent<HTMLCanvasElement>) => {
+    if (!controlRef.current?.canOperate) return;
     // Thumb buttons drive this tab's history in handleMouseUp, never the page.
     if (historyDeltaOf(event.button) !== null) return;
     const { type, pointerId, clientX, clientY } = event;
@@ -762,7 +782,7 @@ export function ServerBrowserSurface(props: {
         touch.panning = true;
         // Anchor wheel events at the touch origin so the same container scrolls and the server coalesces bursts.
         const anchor = touch.anchor ?? point;
-        if (anchor) {
+        if (anchor && (followSize || controlRef.current.controller === "you")) {
           if (!touch.anchor) touch.anchor = anchor;
           queueWheel(
             anchor,
@@ -885,12 +905,12 @@ export function ServerBrowserSurface(props: {
   const handleClipboard = (key: typeof COPY | typeof CUT, event: ClipboardEvent) => {
     // Keep the sentinel off the clipboard.
     event.preventDefault();
-    if (controlRef.current?.controller !== "you") return;
+    if (!controlRef.current?.canOperate) return;
     sendKeyPress(key, CTRL);
   };
 
   const handleKey = (action: "down" | "up", event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (controlRef.current?.controller !== "you") return;
+    if (!controlRef.current?.canOperate) return;
     keySentRef.current = false;
     if (
       event.nativeEvent.isComposing ||
@@ -906,6 +926,10 @@ export function ServerBrowserSurface(props: {
       if (action === "down") event.currentTarget.blur();
       return;
     }
+    // Tabbing through the app passes a page nobody has clicked or typed in.
+    if (event.key === "Tab") {
+      if (controlRef.current.controller !== "you" && !typingRef.current) return;
+    } else if (!isPreviewModifierKey(event.key)) typingRef.current = true;
     const shortcut = event.ctrlKey || event.metaKey;
     if (shortcut && event.key.toLowerCase() === "v") return;
     if (event.shiftKey && event.key === "Insert") return;
@@ -987,16 +1011,16 @@ export function ServerBrowserSurface(props: {
         <span role="status" className="text-xs text-muted-foreground">
           {previewStreamControlLabel(control, resolve)}
         </span>
-        {control?.canOperate ? (
+        {control?.controller === "you" ? (
           <Button
             variant="outline"
             size="xs"
-            disabled={control.controller === "another-viewer"}
-            onClick={() =>
-              send({ type: control.controller === "you" ? "releaseControl" : "takeControl" })
-            }
+            onClick={() => {
+              inputRef.current?.blur();
+              send({ type: "releaseControl" });
+            }}
           >
-            {control.controller === "you" ? <T>Release control</T> : <T>Take control</T>}
+            <T>Release control</T>
           </Button>
         ) : null}
       </div>
@@ -1034,14 +1058,18 @@ export function ServerBrowserSurface(props: {
           autoComplete="off"
           autoCorrect="off"
           spellCheck={false}
-          disabled={pdfUrl !== null || control?.controller !== "you"}
+          disabled={pdfUrl !== null || !control?.canOperate}
           defaultValue={INPUT_SENTINEL}
           onFocus={(event) => resetInput(event.currentTarget)}
-          onBlur={releaseHeldKeys}
+          onBlur={() => {
+            typingRef.current = false;
+            releaseHeldKeys();
+          }}
           className="sr-only top-0 left-0 text-base"
           onKeyDown={(event) => handleKey("down", event)}
           onKeyUp={(event) => handleKey("up", event)}
           onInput={handleInput}
+          onCompositionUpdate={() => send({ type: "composing" })}
           onCompositionEnd={(event) => {
             const text = event.data.replace(/^\u200b/, "");
             if (text) send({ type: "text", text });
@@ -1148,7 +1176,7 @@ export function ServerBrowserSurface(props: {
             aria-label={gt`Browser dialog`}
           >
             <p className="break-words text-sm">{control.dialog.message}</p>
-            {control.controller === "you" ? (
+            {control.canOperate ? (
               <>
                 {control.dialog.type === "prompt" ? (
                   <Input
@@ -1215,7 +1243,7 @@ export function ServerBrowserSurface(props: {
               </>
             ) : (
               <p className="text-xs text-muted-foreground">
-                <T>Take control to respond.</T>
+                {previewStreamControlLabel(control, resolve)}
               </p>
             )}
           </div>

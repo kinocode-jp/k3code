@@ -204,7 +204,8 @@ export function start(configuration: PreviewStreamConfiguration) {
     sendPictureInPictureFrame();
   });
   const send = (message: PreviewStreamInput) => client?.send(message) ?? false;
-  const clearInput = () => {
+  // `keepFocus` when typing on would simply take control again, so the keyboard stays up.
+  const clearInput = (keepFocus = false) => {
     if (wheelFrame !== null) cancelAnimationFrame(wheelFrame);
     if (mouseFrame !== null) cancelAnimationFrame(mouseFrame);
     wheelFrame = mouseFrame = null;
@@ -213,6 +214,7 @@ export function start(configuration: PreviewStreamConfiguration) {
     Object.assign(mouseClicks, { left: 1, middle: 1, right: 1, none: 1 });
     probe = probeCache = touch = lastTap = null;
     keySent = false;
+    if (keepFocus) return;
     input.value = SENTINEL;
     input.disabled = true;
     input.blur();
@@ -248,7 +250,7 @@ export function start(configuration: PreviewStreamConfiguration) {
           post({ type: "viewport", width: page.width, height: page.height });
         },
         onProbe: (result) => {
-          if (control?.controller !== "you") return;
+          if (!control?.canOperate) return;
           const current = probe;
           if (!current || current.x !== result.x || current.y !== result.y) return;
           probeCache = {
@@ -275,12 +277,20 @@ export function start(configuration: PreviewStreamConfiguration) {
             reportStatus("streaming");
           post({ type: "control", ...nextControl });
           if (nextControl.controller === "you") agentCursor.style.opacity = "0";
-          if (nextControl.controller !== "you") clearInput();
-          else {
-            input.disabled = !interactive;
-            if (interactive && size && previous?.controller !== "you")
-              next.send({ type: "resize", ...size });
-          }
+          // Another change must not drop the gesture that is about to take control.
+          if (
+            !nextControl.canOperate ||
+            (previous?.controller === "you" && nextControl.controller !== "you")
+          )
+            clearInput(nextControl.canOperate);
+          input.disabled = !interactive || !nextControl.canOperate;
+          if (
+            interactive &&
+            size &&
+            nextControl.controller === "you" &&
+            previous?.controller !== "you"
+          )
+            next.send({ type: "resize", ...size });
         },
         onConnectedChange: (connected) => {
           if (!connected) {
@@ -359,8 +369,7 @@ export function start(configuration: PreviewStreamConfiguration) {
   };
 
   const pagePoint = (clientX: number, clientY: number, clamp: boolean) => {
-    if (!viewport || canvas.width === 0 || canvas.height === 0 || control?.controller !== "you")
-      return null;
+    if (!viewport || canvas.width === 0 || canvas.height === 0 || !control?.canOperate) return null;
     const rect = canvas.getBoundingClientRect();
     const fit = Math.min(rect.width / canvas.width, rect.height / canvas.height);
     const width = canvas.width * fit;
@@ -440,8 +449,12 @@ export function start(configuration: PreviewStreamConfiguration) {
     clickCount,
     modifiers: previewStreamModifiers(event),
   });
+  const setTouching = (event: PointerEvent, touching: boolean) => {
+    if (event.pointerType === "touch" && event.isPrimary) client?.setTouching(touching);
+  };
   const onPointerDown = (event: PointerEvent) => {
-    if (control?.controller !== "you") return;
+    setTouching(event, true);
+    if (!control?.canOperate) return;
     if (!event.isPrimary) return;
     event.preventDefault();
     if (event.pointerType !== "touch") {
@@ -480,7 +493,7 @@ export function start(configuration: PreviewStreamConfiguration) {
     send({ type: "probe", x: point.x, y: point.y });
   };
   const onPointerMove = (event: PointerEvent) => {
-    if (control?.controller !== "you") return;
+    if (!control?.canOperate) return;
     if (event.pointerType !== "touch") {
       const point = pagePoint(event.clientX, event.clientY, mouseButtons !== 0);
       if (!point) return;
@@ -547,6 +560,10 @@ export function start(configuration: PreviewStreamConfiguration) {
     }
   };
   const onPointerEnd = (event: PointerEvent) => {
+    endPointer(event);
+    setTouching(event, false);
+  };
+  const endPointer = (event: PointerEvent) => {
     const cancelled = event.type === "pointercancel";
     if (event.pointerType !== "touch") {
       releaseMouse(event, cancelled);
@@ -588,7 +605,7 @@ export function start(configuration: PreviewStreamConfiguration) {
   const preventDefault = (event: Event) => event.preventDefault();
 
   const onKey = (action: "down" | "up", event: KeyboardEvent) => {
-    if (control?.controller !== "you") return;
+    if (!control?.canOperate) return;
     if (
       event.isComposing ||
       event.keyCode === 229 ||
@@ -646,6 +663,7 @@ export function start(configuration: PreviewStreamConfiguration) {
     }
     resetInput();
   };
+  const onCompositionUpdate = () => send({ type: "composing" });
   const onCompositionEnd = (event: CompositionEvent) => {
     const text = event.data.startsWith(SENTINEL) ? event.data.slice(SENTINEL.length) : event.data;
     if (text) send({ type: "text", text });
@@ -667,6 +685,7 @@ export function start(configuration: PreviewStreamConfiguration) {
     input.addEventListener("keydown", (event) => onKey("down", event));
     input.addEventListener("keyup", (event) => onKey("up", event));
     input.addEventListener("input", onInput);
+    input.addEventListener("compositionupdate", onCompositionUpdate);
     input.addEventListener("compositionend", onCompositionEnd);
     input.addEventListener("focus", resetInput);
     // Copying the input would put its sentinel on this device's clipboard.
@@ -775,6 +794,7 @@ export function start(configuration: PreviewStreamConfiguration) {
       if (video) video.srcObject = null;
     },
     command: (message) => {
+      if (message.type === "releaseControl") input.blur();
       probe = null;
       send(message);
     },

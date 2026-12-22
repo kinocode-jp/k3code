@@ -160,3 +160,27 @@ it("an empty message acked only with its image does not make a slow link fast", 
   window.sent(330, false);
   expect(window.canSend(363)).toBe(false);
 });
+
+it("a slow link stays known as slow through an ack that seems instant or takes seconds", () => {
+  const window = makePreviewFrameWindow();
+  let now = 0;
+  // 20,000 bytes at 50 bytes/ms, or all at once with the empty message ahead of them.
+  const carry = (bytes: number, transferMs: number, together = false) => {
+    window.sent(now, true);
+    window.sent(now, false, bytes);
+    window.acked(now + (together ? transferMs : 0) + 80);
+    now += transferMs + 80;
+    window.acked(now);
+  };
+  for (let frame = 0; frame < 5; frame += 1) carry(20_000, 400);
+  expect(window.bytesPerMs()).toBeCloseTo(50);
+  carry(20_000, 400, true);
+  expect(window.bytesPerMs()).toBeLessThan(80);
+
+  const stalled = makePreviewFrameWindow();
+  stalled.sent(0, true);
+  stalled.sent(0, false, 60_000);
+  stalled.acked(80);
+  stalled.acked(3_080);
+  expect(stalled.bytesPerMs()).toBeLessThan(50);
+});

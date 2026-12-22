@@ -206,8 +206,59 @@ describe("preview stream control", () => {
     expect(client.send({ type: "dialog", accept: true, promptText: "answer" })).toBe(true);
     expect(client.send({ type: "releaseControl" })).toBe(true);
     socket.control({ ...agent, generation: 2 });
-    expect(client.send({ type: "text", text: "late input" })).toBe(false);
-    expect(client.send({ type: "dialog", accept: false })).toBe(false);
+    expect(client.send({ type: "resize", width: 390, height: 844 })).toBe(false);
+    expect(client.send({ type: "releaseControl" })).toBe(false);
+    client.stop();
+  });
+
+  it("takes control with the first deliberate input, not with a hover, a modifier or a probe", () => {
+    const { client, socket } = connect();
+    socket.control(agent);
+    const mouse = { type: "mouse", x: 1, y: 2, modifiers: 0 } as const;
+    const press = { ...mouse, button: "left", clickCount: 1 } as const;
+    expect(
+      client.send({ ...mouse, action: "move", button: "none", buttons: 0, clickCount: 0 }),
+    ).toBe(false);
+    expect(
+      client.send({ type: "key", action: "down", key: "Alt", code: "AltLeft", modifiers: 1 }),
+    ).toBe(false);
+    client.send({ type: "probe", x: 1, y: 2 });
+    client.send({ ...press, action: "down", buttons: 1 });
+    // A resize between a press and its release would move the page out from under the click.
+    socket.control({ ...agent, controller: "you", generation: 2 });
+    client.send({ type: "resize", width: 390, height: 844 });
+    client.send({ ...press, action: "up", buttons: 0 });
+    expect(socket.sent.map((sent) => JSON.parse(sent as string).type)).toEqual([
+      "probe",
+      "takeControl",
+      "mouse",
+      "mouse",
+      "resize",
+    ]);
+
+    // A swipe keeps its layout until the finger lifts.
+    socket.control({ ...agent, generation: 3 });
+    socket.sent.length = 0;
+    client.setTouching(true);
+    client.send({ type: "wheel", x: 1, y: 2, deltaX: 0, deltaY: 9, modifiers: 0 });
+    socket.control({ ...agent, controller: "you", generation: 4 });
+    client.send({ type: "resize", width: 390, height: 844 });
+    client.send({ type: "wheel", x: 1, y: 2, deltaX: 0, deltaY: 9, modifiers: 0 });
+    client.setTouching(false);
+    expect(socket.sent.map((sent) => JSON.parse(sent as string).type)).toEqual([
+      "takeControl",
+      "wheel",
+      "wheel",
+      "resize",
+    ]);
+
+    // Losing control mid-press drops the hold with it.
+    client.send({ ...press, action: "down", buttons: 1 });
+    socket.control({ ...agent, generation: 5 });
+    socket.control({ ...agent, controller: "you", generation: 6 });
+    socket.sent.length = 0;
+    client.send({ type: "resize", width: 390, height: 844 });
+    expect(socket.sent).toHaveLength(1);
     client.stop();
   });
 

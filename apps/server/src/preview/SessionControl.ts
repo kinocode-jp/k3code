@@ -177,10 +177,17 @@ export class SessionControl {
     return result;
   }
 
-  async take(viewerId: string) {
+  /** `replace` says whether another viewer may lose control, and releases what it holds. */
+  async take(viewerId: string, replace?: (owner: string) => (() => Promise<void>) | null) {
     this.assertOpen();
     if (this.owner !== null && this.owner !== viewerId) {
-      throw new BrowserControlInterrupted({ message: "Another viewer controls this browser tab." });
+      const releasePrevious = replace?.(this.owner) ?? null;
+      if (releasePrevious === null)
+        throw new BrowserControlInterrupted({
+          message: "Another viewer controls this browser tab.",
+        });
+      this.changeOwner(viewerId);
+      void this.enqueue(releasePrevious).catch(() => undefined);
     }
     if (this.owner !== viewerId) this.changeOwner(viewerId);
     return this.human(viewerId, async () => {});

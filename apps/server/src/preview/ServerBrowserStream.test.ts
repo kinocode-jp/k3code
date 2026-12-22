@@ -135,6 +135,7 @@ it.effect.each([
             output,
             setPaused: () => Effect.void,
             setFrameCap: () => Effect.void,
+            reportLink: () => {},
             input: (message) =>
               Effect.sync(() => {
                 if (inputs.push(message) > mutations.length) delivered.resolve();
@@ -236,6 +237,7 @@ it.effect("sends replies ahead of stale frames and only the newest frame after a
           output,
           setPaused: () => Effect.void,
           setFrameCap: () => Effect.void,
+          reportLink: () => {},
           input: () => Effect.void,
         }),
     });
@@ -577,6 +579,7 @@ it.effect("pauses, resumes and resizes frame streaming over the wire for read-on
                 pausedCalls.push(paused);
               }).pipe(Effect.andThen(Queue.offer(pauseEvents, paused)), Effect.asVoid),
             setFrameCap: (maxWidth, maxHeight) => Queue.offer(frameCaps, [maxWidth, maxHeight]),
+            reportLink: () => {},
             input: () => Effect.die("read-only viewer must not forward page input"),
           };
         }),

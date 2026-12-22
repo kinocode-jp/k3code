@@ -92,7 +92,8 @@ function BrowserPreviewScreen({
   const [selectedTabId, setSelectedTabId] = useState(initialTabId);
   const [pictureInPicture, setPictureInPicture] = useState(NO_PICTURE_IN_PICTURE);
   const [streaming, setStreaming] = useState(false);
-  const [canControl, setCanControl] = useState(false);
+  const [canOperate, setCanOperate] = useState(false);
+  const [hasControl, setHasControl] = useState(false);
   const streamRef = useRef<PreviewStreamRef>(null);
   const { tabs, loaded } = useThreadServerBrowserTabs({ environmentId, threadId, enabled: true });
   const tab = tabs.find((entry) => entry.tabId === selectedTabId) ?? latestBrowserTab(tabs);
@@ -117,7 +118,7 @@ function BrowserPreviewScreen({
   };
   const live = (focused && foreground) || pictureInPicture.active;
 
-  const ready = streaming && canControl;
+  const ready = streaming && canOperate;
   const command: PreviewStreamRef["command"] = (input) => streamRef.current?.command(input);
   const showPictureInPicture =
     // Android WebView cannot play video in picture in picture.
@@ -189,7 +190,9 @@ function BrowserPreviewScreen({
                   tab={tab}
                   streaming={streaming}
                   onPaste={ready ? () => streamRef.current?.paste() : undefined}
-                  onReleaseControl={ready ? () => command({ type: "releaseControl" }) : undefined}
+                  onReleaseControl={
+                    ready && hasControl ? () => command({ type: "releaseControl" }) : undefined
+                  }
                 />
               ) : null}
             </>
@@ -211,7 +214,10 @@ function BrowserPreviewScreen({
                 onPictureInPicture={onPictureInPicture}
                 onStreamingChange={setStreaming}
                 onScrollDirection={onScrollDirection}
-                onControl={(control) => setCanControl(control?.controller === "you")}
+                onControl={(control) => {
+                  setCanOperate(control?.canOperate === true);
+                  setHasControl(control?.controller === "you");
+                }}
               />
             ) : (
               <View className="flex-1" />

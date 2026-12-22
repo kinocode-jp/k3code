@@ -105,6 +105,8 @@ export type PreviewStreamInput =
       readonly modifiers: number;
     }
   | { readonly type: "text"; readonly text: string }
+  /** An IME is composing: nothing for the page yet, but this person is typing. Older servers ignore it. */
+  | { readonly type: "composing" }
   | { readonly type: "resize"; readonly width: number; readonly height: number }
   | { readonly type: "navigate"; readonly url: string }
   | { readonly type: "history"; readonly delta: -1 | 1 }
@@ -257,9 +259,52 @@ export interface PreviewStreamClient {
    * False when the server cannot (an older one, or not connected yet): reconnect instead.
    */
   readonly setFrameCap: (maxWidth: number, maxHeight: number) => boolean;
+  /** Whether a finger is on the page, so the touch that takes control ends on the layout it began on. */
+  readonly setTouching: (touching: boolean) => void;
   readonly stop: () => void;
 }
 
+/** Input a person means for the page takes control by itself; a hover or a layout change does not. */
+const takesControl = (input: PreviewStreamInput): boolean => {
+  switch (input.type) {
+    case "mouse":
+    case "key":
+      return input.action === "down";
+    case "text":
+    case "composing":
+    case "wheel":
+    case "dialog":
+    case "viewport":
+    case "navigate":
+    case "history":
+    case "reload":
+    case "stopLoading":
+      return true;
+    default:
+      return false;
+  }
+};
+
+const MODIFIER_KEYS: ReadonlySet<string> = new Set([
+  "Shift",
+  "Control",
+  "Alt",
+  "AltGraph",
+  "Meta",
+  "CapsLock",
+]);
+/** Alone it is as likely a window switch as input; the key it modifies carries `modifiers` itself. */
+export const isPreviewModifierKey = (key: string): boolean => MODIFIER_KEYS.has(key);
+
+/** Only makes sense from the viewer that already has control. */
+const needsControl = (input: PreviewStreamInput): boolean =>
+  (input.type === "key" && isPreviewModifierKey(input.key)) ||
+  input.type === "resize" ||
+  input.type === "releaseControl" ||
+  input.type === "selectMenu" ||
+  (input.type === "mouse" && input.action === "move" && input.buttons === 0);
+
+const TAKE_CONTROL_MESSAGE = JSON.stringify({ type: "takeControl" });
 const ACK_MESSAGE = JSON.stringify({ type: "ack" });
 const PAUSE_MESSAGE = JSON.stringify({ type: "pause" });
 const RESUME_MESSAGE = JSON.stringify({ type: "resume" });
@@ -292,6 +337,16 @@ export function createPreviewStreamClient(
   let control: PreviewStreamControl | null = null;
   let fileChooser: string | null = null;
   let selectMenu: string | null = null;
+  // The press that takes control also makes the viewer send its size; a new layout before the
+  // release would move the page out from under the click.
+  let buttonHeld = false;
+  let touchHeld = false;
+  let heldResize: string | null = null;
+  const flushResize = () => {
+    if (buttonHeld || touchHeld || heldResize === null) return;
+    socket?.send(heldResize);
+    heldResize = null;
+  };
   // Older servers ignore pause; their latest frame paints on resume so an idle page is not stale.
   let pausedFrame: ArrayBuffer | null = null;
 
@@ -312,6 +367,8 @@ export function createPreviewStreamClient(
     if (stopped) return;
     const connectedPaused = paused;
     frameCapSupported = false;
+    buttonHeld = false;
+    heldResize = null;
     const ws = openSocket();
     ws.binaryType = "arraybuffer";
     socket = ws;
@@ -455,6 +512,10 @@ export function createPreviewStreamClient(
           generation,
           dialog,
         };
+        if (control?.controller === "you" && controller !== "you") {
+          buttonHeld = false;
+          heldResize = null;
+        }
         control = nextControl;
         events.onControl?.(nextControl);
       }
@@ -505,8 +566,21 @@ export function createPreviewStreamClient(
     send: (input) => {
       if (socket?.readyState !== WebSocket.OPEN) return false;
       if (!control?.canOperate) return false;
-      if (input.type !== "takeControl" && control.controller !== "you") return false;
-      socket.send(JSON.stringify(input));
+      if (control.controller !== "you") {
+        if (needsControl(input)) return false;
+        // Sent ahead of the input, which the server then accepts without a round trip between them.
+        if (takesControl(input)) socket.send(TAKE_CONTROL_MESSAGE);
+      }
+      const message = JSON.stringify(input);
+      if (input.type === "resize" && (buttonHeld || touchHeld)) {
+        heldResize = message;
+        return true;
+      }
+      socket.send(message);
+      if (input.type === "mouse" && input.action !== "move") {
+        buttonHeld = input.action === "down";
+        flushResize();
+      }
       return true;
     },
     setPaused: (nextPaused) => {
@@ -529,8 +603,13 @@ export function createPreviewStreamClient(
       socket.send(JSON.stringify({ type: "frameCap", maxWidth, maxHeight }));
       return true;
     },
+    setTouching: (touching) => {
+      touchHeld = touching && control?.controller !== "you";
+      flushResize();
+    },
     stop: () => {
       stopped = true;
+      heldResize = null;
       if (retryTimer !== null) clearTimeout(retryTimer);
       const ws = socket;
       socket = null;

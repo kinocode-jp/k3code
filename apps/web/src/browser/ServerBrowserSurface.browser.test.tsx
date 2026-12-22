@@ -47,6 +47,7 @@ function setup() {
     send: (input: PreviewStreamInput) => mocks.sent.push(input),
     setPaused: mocks.setPaused,
     setFrameCap: mocks.setFrameCap,
+    setTouching: () => {},
     stop: mocks.stopClient,
   }));
 }
@@ -489,6 +490,26 @@ describe("ServerBrowserSurface frames", () => {
     await expect
       .element(screen.getByRole("textbox", { name: "Dialog response" }))
       .toHaveValue("other");
+  });
+});
+
+describe("ServerBrowserSurface control", () => {
+  it("keeps typing on the page after control goes back, instead of dropping focus into the chat", async () => {
+    setup();
+    const { screen, input } = await renderSurface("you");
+    await using _screen = screen;
+    const handlers = mocks.createClient.mock.calls.at(-1)![1];
+    const control = { controller: "agent", dialog: null } as const;
+    input.focus();
+    await act(() => handlers.onControl?.({ ...control, canOperate: true, generation: 2 }));
+    expect(document.activeElement).toBe(input);
+    await userEvent.keyboard("a");
+    expect(keys().map((key) => [key.action, key.key])).toEqual([
+      ["down", "a"],
+      ["up", "a"],
+    ]);
+    await act(() => handlers.onControl?.({ ...control, canOperate: false, generation: 3 }));
+    expect(document.activeElement).not.toBe(input);
   });
 });
 

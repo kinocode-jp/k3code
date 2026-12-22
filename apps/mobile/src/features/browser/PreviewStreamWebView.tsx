@@ -409,22 +409,6 @@ function PreviewStreamDocumentView({
   };
   return (
     <View className="flex-1" style={{ backgroundColor: background }}>
-      {/* With control, the bar's menu offers releasing it, so the row would only take space. */}
-      {!compact && control?.controller !== "you" ? (
-        <View className="flex-row items-center justify-between gap-2 border-b border-secondary-border px-3 py-2">
-          <AppText className="text-xs text-foreground-muted">
-            {previewStreamControlLabel(control, messages)}
-          </AppText>
-          {control?.canOperate ? (
-            <Button
-              label={gt`Take control`}
-              tone="secondary"
-              disabled={control.controller === "another-viewer"}
-              onPress={() => command({ type: "takeControl" })}
-            />
-          ) : null}
-        </View>
-      ) : null}
       <View className="relative flex-1">
         <WebView<object>
           ref={webView}
@@ -535,6 +519,14 @@ function PreviewStreamDocumentView({
             }
           }}
         />
+        {/* Over the page, not above it: a row that left on the first touch would resize the page under it. */}
+        {!compact && control && control.controller !== "you" && !control.dialog ? (
+          <View className="absolute inset-x-3 top-2 items-center" pointerEvents="none">
+            <AppText className="rounded-full border border-secondary-border bg-secondary px-3 py-1 text-xs text-secondary-foreground">
+              {previewStreamControlLabel(control, messages)}
+            </AppText>
+          </View>
+        ) : null}
         {pdfUri ? (
           <View className="absolute inset-0">
             <PdfPreview key={pdfUri} uri={pdfUri} />
@@ -599,7 +591,13 @@ function PreviewStreamDocumentView({
       {!compact && control?.dialog ? (
         <View className="absolute inset-x-3 top-16 gap-3 rounded-xl border border-secondary-border bg-secondary p-4">
           <AppText className="text-sm text-secondary-foreground">{control.dialog.message}</AppText>
-          {control.controller === "you" ? (
+          {/* Another viewer still acting refuses the answer, so say who has the page. */}
+          {!control.canOperate || control.controller === "another-viewer" ? (
+            <AppText className="text-xs text-foreground-muted">
+              {previewStreamControlLabel(control, messages)}
+            </AppText>
+          ) : null}
+          {control.canOperate ? (
             <>
               {control.dialog.type === "prompt" ? (
                 <TextInput
@@ -670,11 +668,7 @@ function PreviewStreamDocumentView({
                 />
               </View>
             </>
-          ) : (
-            <AppText className="text-xs text-foreground-muted">
-              {gt`Take control to respond.`}
-            </AppText>
-          )}
+          ) : null}
         </View>
       ) : null}
       {status !== "streaming" ? (

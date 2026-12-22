@@ -489,6 +489,7 @@ export const layerK3RelayTestHost = (options: K3RelayTestHostOptions) => {
                 output,
                 setPaused: () => Effect.void,
                 setFrameCap: () => Effect.void,
+                reportLink: () => {},
                 input: (message: unknown) =>
                   Queue.offer(output, {
                     _tag: "clipboard",
