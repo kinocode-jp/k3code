@@ -80,6 +80,11 @@ export function ColabSection({
   const [pending, setPending] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const [confirmStop, setConfirmStop] = useState<string | null>(null);
+  const [signIn, setSignIn] = useState<{ action: string; controller: AbortController } | null>(
+    null,
+  );
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- ホストのサインイン待ち受けを持つ要求を、画面を離れたときに閉じる。
+  useEffect(() => () => signIn?.controller.abort(), [signIn]);
   const requestedTab = useLocation({ select: (location) => location.state.googleTab });
   const [selectedTab, setSelectedTab] = useState<{
     readonly requested: GoogleManagementTab | undefined;
@@ -182,10 +187,22 @@ export function ColabSection({
     setPending(true);
     setFailure(null);
     setConfirmStop(null);
-    const result = await inspect({
-      environmentId,
-      input: colabRequest(input, setup || storing ? location : savedLocation),
-    });
+    const controller = new AbortController();
+    if (input.action === "login" || input.action === "connectDrive") {
+      setSignIn({ action: input.action, controller });
+    }
+    const result = await inspect(
+      {
+        environmentId,
+        input: colabRequest(input, setup || storing ? location : savedLocation),
+      },
+      { signal: controller.signal },
+    );
+    setSignIn(null);
+    if (controller.signal.aborted) {
+      setPending(false);
+      return;
+    }
     if (result._tag === "Failure") {
       setReport(null);
       setFailure(
@@ -225,6 +242,14 @@ export function ColabSection({
     setConfirmStop(null);
     setPending(false);
   }
+  const cancelSignIn = (action: ColabRequest["action"]) =>
+    signIn?.action === action ? (
+      <Button
+        size="sm"
+        variant="ghost"
+        onClick={() => signIn.controller.abort()}
+      >{gt`Cancel`}</Button>
+    ) : null;
   const autoCheckColab = useEffectEvent((locationChanged: boolean) => {
     if (config && !unavailable && !pending && (checkedAt === 0 || locationChanged)) {
       void run({ action: "check" });
@@ -404,6 +429,7 @@ export function ColabSection({
                   >
                     {report?.drive === "ready" ? gt`Disconnect Drive` : gt`Sign in with Google`}
                   </Button>
+                  {cancelSignIn("connectDrive")}
                 </>
               )}
               {!changed && report && (
@@ -444,11 +470,14 @@ export function ColabSection({
                     : undefined
               }
               control={
-                <Button
-                  size="sm"
-                  disabled={disabled}
-                  onClick={() => run({ action: "login" })}
-                >{gt`Sign in with Google`}</Button>
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    size="sm"
+                    disabled={disabled}
+                    onClick={() => run({ action: "login" })}
+                  >{gt`Sign in with Google`}</Button>
+                  {cancelSignIn("login")}
+                </div>
               }
             />
           )}
