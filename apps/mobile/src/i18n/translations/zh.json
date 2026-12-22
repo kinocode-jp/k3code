@@ -21350,6 +21350,7 @@
   "e96979ff9eacdece": "1. Turn on “External MCP endpoint (/mcp)” above and copy the public MCP URL.",
   "2dba0090fa12ad6e": "2. Choose the access level and allowed projects below (Standard or Power for code edits and commands).",
   "340a4d0e8e551bcd": "3. Add the copied URL as a remote MCP server in your external app and complete OAuth sign-in when prompted.",
+  "aeeb198aa3d403fc": "只有在“保存自定义应用”界面点击“连接”后，Gemini Web 才会保存该应用。",
   "90d25be313f6b31e": "Display quick prompt chips above the composer.",
   "57f5b30eb86cd816": [
     [

@@ -14,7 +14,7 @@ import { CheckIcon, CopyIcon } from "lucide-react";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import { type M, msg, T, useGT, useMessages, Var } from "gt-react";
-import { type ReactNode, useEffect, useEffectEvent, useState } from "react";
+import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { checkReachability, readLinkState } from "~/cloud/linkEnvironmentAtoms";
 import { isManagedTunnelActive } from "~/cloud/t3ConnectState";
@@ -57,6 +57,7 @@ import { toastManager } from "../ui/toast";
 import { WizardFooter, WizardHeader, WizardPanel, WizardPopup, WizardSteps } from "../ui/wizard";
 import { DEFAULT_MCP_ACCESS_LEVELS, useGrantableMcpLevels } from "./mcpAccessLevels";
 import { afterFailedCheck, resolveMcpGate } from "./mcpGate";
+import { GeminiConnectSteps } from "./GeminiConnectSteps";
 import { MCP_APPS, type McpApp, mcpHandoffAction, OTHER_MCP_APP_STEPS } from "./mcpApps";
 import { closeUseInAnotherApp } from "./useInAnotherAppDialogStore";
 
@@ -617,6 +618,8 @@ function ConnectStep({
   const gt = useGT();
   const m = useMessages();
   const app = choice === "other" ? null : choice;
+  // Shared with the one-click button, so a code whose copy failed is still on screen.
+  const [issued, setIssued] = useState<IssuedCode | null>(null);
   const code =
     access === null ? (
       <p className="text-sm text-muted-foreground">
@@ -630,6 +633,8 @@ function ConnectStep({
         environmentId={environment.environmentId}
         name={environment.label}
         access={access}
+        code={issued?.access === access ? issued : null}
+        onCode={setIssued}
       />
     );
   if (anotherWay || app === null) {
@@ -666,7 +671,18 @@ function ConnectStep({
   }
   return (
     <section className="space-y-4">
-      <PrimaryAction app={app} mcpUrl={mcpUrl} />
+      <PrimaryAction
+        app={app}
+        mcpUrl={mcpUrl}
+        // Gemini takes the URL from the link, which leaves the clipboard free for the code.
+        approval={
+          app.id === "gemini" && access !== null
+            ? { environmentId: environment.environmentId, name: environment.label, access }
+            : null
+        }
+        onCode={setIssued}
+      />
+      {app.id === "gemini" ? <GeminiConnectSteps codes={access !== null} /> : null}
       <CopyRow label={gt`URL`} value={mcpUrl} />
       {code}
       <TextButton onClick={() => setAnotherWay(true)}>
@@ -707,7 +723,36 @@ function openLink(url: string, m: M) {
     );
 }
 
-function PrimaryAction({ app, mcpUrl }: { readonly app: McpApp; readonly mcpUrl: string }) {
+type IssuedCode = {
+  readonly access: AuthMcpClientAccess;
+  readonly credential: string;
+  readonly expiresAt: number;
+};
+
+function PrimaryAction({
+  app,
+  mcpUrl,
+  approval,
+  onCode,
+}: {
+  readonly app: McpApp;
+  readonly mcpUrl: string;
+  readonly approval: {
+    readonly environmentId: EnvironmentId;
+    readonly name: string;
+    readonly access: AuthMcpClientAccess;
+  } | null;
+  readonly onCode: (code: IssuedCode) => void;
+}) {
+  const [pending, setPending] = useState(false);
+  const mounted = useRef(true);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- stops the clipboard and app hand-off once the dialog step is gone
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const gt = useGT();
   const m = useMessages();
   const action = mcpHandoffAction(app, mcpUrl, m);
@@ -737,7 +782,37 @@ function PrimaryAction({ app, mcpUrl }: { readonly app: McpApp; readonly mcpUrl:
       ?.shell.openExternal(appLink)
       .catch(() => openLink(link, m));
   };
+  const copyCodeAndOpen = async (target: NonNullable<typeof approval>) => {
+    setPending(true);
+    const result = await mintMcpApprovalCodeOn(target.environmentId, target.access);
+    if (!mounted.current) return;
+    setPending(false);
+    if (Result.isFailure(result)) {
+      toastManager.add({
+        type: "error",
+        title: gt`Could not get a code from ${{ environment: target.name }}. Try again.`,
+      });
+      return;
+    }
+    onCode({
+      access: target.access,
+      credential: result.success.credential,
+      expiresAt: result.success.expiresAt.epochMilliseconds,
+    });
+    const copied = await writeTextToClipboard(
+      result.success.credential,
+      namedClipboardTarget(gt`Approval code`),
+    ).catch(() => false);
+    if (!mounted.current) return;
+    toastManager.add({
+      type: copied ? "success" : "error",
+      title: copied ? gt`Approval code copied` : gt`Could not copy`,
+      actionProps: { children: gt`Open ${{ app: app.name }}`, onClick: () => openLink(link, m) },
+    });
+    if (copied) openApp();
+  };
   const handOff = async () => {
+    if (approval !== null) return copyCodeAndOpen(approval);
     if (copy !== null) {
       // The app opens only once the copy lands, so it never gets an older clipboard.
       const copied = await writeTextToClipboard(copy.text, namedClipboardTarget(copy.title)).catch(
@@ -771,8 +846,8 @@ function PrimaryAction({ app, mcpUrl }: { readonly app: McpApp; readonly mcpUrl:
   };
   return (
     <div className="space-y-2">
-      <Button className="w-full" onClick={() => void handOff()}>
-        {action.label}
+      <Button className="w-full" disabled={pending} onClick={() => void handOff()}>
+        {approval === null ? action.label : gt`Copy code and open ${{ app: app.name }}`}
       </Button>
       {note}
     </div>
@@ -784,15 +859,15 @@ function ApprovalCode({
   environmentId,
   name,
   access,
+  code,
+  onCode,
 }: {
   readonly environmentId: EnvironmentId;
   readonly name: string;
   readonly access: AuthMcpClientAccess;
+  readonly code: IssuedCode | null;
+  readonly onCode: (code: IssuedCode) => void;
 }) {
-  const [code, setCode] = useState<{
-    readonly credential: string;
-    readonly expiresAt: number;
-  } | null>(null);
   const gt = useGT();
   const m = useMessages();
   const [pending, setPending] = useState(false);
@@ -805,7 +880,8 @@ function ApprovalCode({
     const result = await mintMcpApprovalCodeOn(environmentId, access);
     setPending(false);
     if (Result.isSuccess(result)) {
-      setCode({
+      onCode({
+        access,
         credential: result.success.credential,
         expiresAt: result.success.expiresAt.epochMilliseconds,
       });
