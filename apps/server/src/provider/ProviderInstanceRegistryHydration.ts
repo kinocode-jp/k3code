@@ -23,6 +23,7 @@ import * as ManagedProviders from "../policy/managedProviders.ts";
 import * as Settings from "../serverSettings.ts";
 import * as SecretResolver from "../secrets/SecretResolver.ts";
 import { BUILT_IN_DRIVERS, type BuiltInDriversEnv } from "./builtInDrivers.ts";
+import { isBundledK3AgentArgs, registerBundledK3Agent } from "./bundledK3Agent.ts";
 import { registerInstalledProviders } from "./installedProviders.ts";
 import * as ProviderInstanceRegistry from "./ProviderInstanceRegistry.ts";
 import * as ProviderInstanceRegistryMutator from "./ProviderInstanceRegistryMutator.ts";
@@ -69,11 +70,13 @@ const shareKinocodeKeyWithK3Agent = (
   const agent = instances.acpRegistry_k3_agent;
   if (agent === undefined || api === undefined || !resolveProviderInstanceEnabled(api)) return;
   // 起動先を別のプログラムに差し替えた場合は、キーを渡さない。
-  const config = agent.config as { source?: unknown; commandPath?: unknown } | undefined;
+  const config = agent.config as
+    | { source?: unknown; commandPath?: unknown; commandArgs?: unknown }
+    | undefined;
+  if (config?.source !== "local" || typeof config.commandPath !== "string") return;
   if (
-    config?.source !== "local" ||
-    typeof config.commandPath !== "string" ||
-    !/(^|[\\/])k3-agent(\.cmd|\.exe)?$/i.test(config.commandPath)
+    !/(^|[\\/])k3-agent(\.cmd|\.exe)?$/i.test(config.commandPath) &&
+    !isBundledK3AgentArgs(config.commandArgs)
   )
     return;
   if (hostEnvironment.K3_AGENT_KEY) return;
@@ -240,8 +243,17 @@ export const layer: Layer.Layer<
     );
     // Subscribe before the seed read so saves during registry construction are queued.
     const settingsChanges = yield* serverSettings.subscribeChanges;
-    yield* registerInstalledProviders((yield* ServerConfig.ServerConfig).stateDir).pipe(
+    const { stateDir } = yield* ServerConfig.ServerConfig;
+    const registerBundled = registerBundledK3Agent(stateDir).pipe(
+      Effect.catchCause((cause) => Effect.logWarning("Bundled K3 Agent unavailable", cause)),
+    );
+    // ログインでキーが届いた直後にも登録する。
+    const bundledChanges = yield* serverSettings.subscribeChanges;
+    // PATH に入れた k3-agent の検出を先に済ませ、そちらを優先する。
+    yield* registerInstalledProviders(stateDir).pipe(
       Effect.catchCause((cause) => Effect.logWarning("Provider discovery failed", cause)),
+      Effect.andThen(registerBundled),
+      Effect.andThen(Stream.runForEach(bundledChanges, () => registerBundled)),
       Effect.forkScoped,
     );
     const initialSettings: ServerSettings | undefined = yield* serverSettings.getSettings.pipe(
