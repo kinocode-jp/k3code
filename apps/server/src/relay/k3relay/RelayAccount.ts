@@ -301,6 +301,27 @@ export class RelayAccount extends Context.Service<
   }
 >()("t3/relay/k3relay/RelayAccount") {}
 
+/** ログインで自動発行したキーの設定を消す。記録と一致しないキーは利用者のものとして残す。 */
+export const removeIssuedKinocodeApi = Effect.fn("RelayAccount.removeIssuedKinocodeApi")(
+  function* (
+    fs: FileSystem.FileSystem,
+    settingsService: ServerSettingsService.ServerSettingsService["Service"],
+    markerPath: string,
+  ) {
+    const issued = yield* fs.readFileString(markerPath).pipe(Effect.orElseSucceed(() => ""));
+    if (issued === "") return;
+    const instanceId = ProviderInstanceId.make("api_kinocode");
+    const instance = (yield* settingsService.getSettings).providerInstances[instanceId];
+    const key = instance?.environment?.find((v) => v.name === "K3_API_SERVICE_KEY")?.value;
+    if (typeof key === "string" && pkceChallenge(key) === issued) {
+      yield* settingsService.updateProviderInstance({ operation: "remove", instanceId });
+    }
+    yield* fs.remove(markerPath);
+  },
+  // 削除に失敗してもログインやログアウトは続け、記録を残して次の機会に消す。
+  Effect.catch((error) => Effect.logWarning("k3relay.account.removeIssuedApi failed", { error })),
+);
+
 const make = Effect.gen(function* () {
   const config = yield* ServerConfig.ServerConfig;
   const path = yield* Path.Path;
@@ -317,6 +338,8 @@ const make = Effect.gen(function* () {
   const directory = relayStateDirectory(config.stateDir, path);
   const accountPath = path.join(directory, "account.json");
   const approvalPath = path.join(directory, "approval.json");
+  // ログインで自動発行したキーのハッシュ。手で登録した設定と区別して、ログアウトで消す。
+  const issuedApiKeyPath = path.join(directory, "issued-api-key");
   const lock = yield* Semaphore.make(1);
 
   const readAccount = fs.readFileString(accountPath).pipe(
@@ -721,6 +744,11 @@ const make = Effect.gen(function* () {
     }).pipe(Effect.timeout("30 seconds"));
     const key = response.json?.api_key;
     if (response.status !== 200 || typeof key !== "string" || !key.trim()) return false;
+    // 保存の途中で止まってもログアウトで消せるよう、先に記録する。
+    yield* writeFileStringAtomically({
+      filePath: issuedApiKeyPath,
+      contents: pkceChallenge(key),
+    });
     yield* settingsService.updateProviderInstance({
       operation: "create",
       instanceId,
@@ -742,6 +770,8 @@ const make = Effect.gen(function* () {
       .pipe(Effect.ignore);
     return true;
   });
+
+  const removeIssuedApi = removeIssuedKinocodeApi(fs, settingsService, issuedApiKeyPath);
 
   /** After the browser came back: code for a session, then put this host on the account. */
   const finishSignIn = Effect.fn("RelayAccount.finishSignIn")(function* (input: {
@@ -811,6 +841,8 @@ const make = Effect.gen(function* () {
         ? { code: redeemed.json.desktopCode, challenge: input.desktop.challenge }
         : undefined;
     hostSession = { relayUrl: input.relayUrl, token, expiresAt: claims.exp };
+    // 別のアカウントや、前回消し残したキーを引き継がない。
+    if ((yield* readAccount)?.accountId !== claims.sub) yield* removeIssuedApi;
     yield* writeFileStringAtomically({
       filePath: accountPath,
       contents: `${encodeRelayAccountFile({
@@ -869,7 +901,9 @@ const make = Effect.gen(function* () {
           provider === "kinocode" &&
           endpoints.ws === DEFAULT_K3_RELAY_URL &&
           isManagedDriverAllowed(settingsService.managedPolicy, driver) &&
-          !(yield* findApi.pipe(Effect.orElseSucceed(() => true)));
+          // 自動発行のキーがある場合は、アカウントが変わったときに発行し直せるようにする。
+          (!(yield* findApi.pipe(Effect.orElseSucceed(() => true))) ||
+            (yield* fs.exists(issuedApiKeyPath).pipe(Effect.orElseSucceed(() => false))));
         const apiVerifier = needsApi
           ? yield* random64(32).pipe(Effect.provide(services))
           : undefined;
@@ -972,6 +1006,7 @@ const make = Effect.gen(function* () {
           ]);
           yield* fs.remove(accountPath).pipe(Effect.mapError(() => relayFailure("internal")));
           yield* fs.remove(namesPath).pipe(Effect.ignore);
+          yield* removeIssuedApi;
           const remove = Effect.gen(function* () {
             if (session && session.relayUrl === account.relayUrl && session.expiresAt > now) {
               const keys = yield* identity.getKeypair;

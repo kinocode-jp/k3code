@@ -53,8 +53,49 @@ type ProviderInstanceRegistryHydrationEnv =
   // Adapter ids read which subagent threads predate short ids.
   | SqlClient.SqlClient;
 
+/**
+ * K3 Connect のログインで発行された会員キーを K3 Agent にも渡し、`k3-agent login` を不要にする。
+ * 起動用の設定だけに足して保存しないので、キーの差し替えや削除にそのまま追従する。
+ * `k3-agent login` で保存したキーより優先する。環境変数で指定したキーは上書きしない。
+ */
+const shareKinocodeKeyWithK3Agent = (
+  instances: Record<string, ProviderInstanceConfig>,
+  // プロジェクト単位の上書きを混ぜないよう、マシン全体の設定を読む。
+  api: ProviderInstanceConfig | undefined,
+  hostEnvironment: NodeJS.ProcessEnv,
+  opencodeAllowed: boolean,
+) => {
+  if (!opencodeAllowed) return;
+  const agent = instances.acpRegistry_k3_agent;
+  if (agent === undefined || api === undefined || !resolveProviderInstanceEnabled(api)) return;
+  // 起動先を別のプログラムに差し替えた場合は、キーを渡さない。
+  const config = agent.config as { source?: unknown; commandPath?: unknown } | undefined;
+  if (
+    config?.source !== "local" ||
+    typeof config.commandPath !== "string" ||
+    !/(^|[\\/])k3-agent(\.cmd|\.exe)?$/i.test(config.commandPath)
+  )
+    return;
+  if (hostEnvironment.K3_AGENT_KEY) return;
+  if (agent.environment?.some((entry) => entry.name === "K3_AGENT_KEY")) return;
+  // キノコード以外に向けたキーは送らない。
+  const service = (api.config as { apiService?: { id?: unknown; baseUrl?: unknown } } | undefined)
+    ?.apiService;
+  if (service?.id !== "kinocode" || service.baseUrl !== "https://ai-runner.kinocode.jp/v1") return;
+  const key = api.environment?.find((entry) => entry.name === "K3_API_SERVICE_KEY");
+  // 空の値や、読めないと起動を止める外部の参照は渡さない。
+  if (typeof key?.value !== "string" || key.value.trim() === "") return;
+  instances.acpRegistry_k3_agent = {
+    ...agent,
+    environment: [...(agent.environment ?? []), { ...key, name: "K3_AGENT_KEY" }],
+  };
+};
+
 export const deriveProviderInstanceConfigMap = (
   settings: ServerSettings,
+  hostEnvironment: NodeJS.ProcessEnv = {},
+  // キーの持ち主の OpenCode を管理ポリシーが禁じている場合は、K3 Agent にも渡さない。
+  opencodeAllowed = true,
 ): ProviderInstanceConfigMap => {
   const merged: Record<string, ProviderInstanceConfig> = { ...settings.providerInstances };
 
@@ -83,6 +124,13 @@ export const deriveProviderInstanceConfigMap = (
       };
     }
   }
+
+  shareKinocodeKeyWithK3Agent(
+    merged,
+    settings.providerInstances[ProviderInstanceId.make("api_kinocode")],
+    hostEnvironment,
+    opencodeAllowed,
+  );
 
   return merged as ProviderInstanceConfigMap;
 };
@@ -144,6 +192,11 @@ export const layerSettingsWatcher = (
     Effect.gen(function* () {
       const mutator = yield* ProviderInstanceRegistryMutator.ProviderInstanceRegistryMutator;
       const serverSettings = yield* Settings.ServerSettingsService;
+      const hostEnvironment = yield* HostProcess.Environment;
+      const opencodeAllowed = !ManagedProviders.disallowedDriverReason(
+        serverSettings.managedPolicy,
+        ProviderDriverKind.make("opencode"),
+      );
       let secretProviders = initialSettings && vaultConfigs(initialSettings);
       yield* settingsChanges.pipe(
         Stream.runForEach(() =>
@@ -152,7 +205,9 @@ export const layerSettingsWatcher = (
           serverSettings.getSettings.pipe(
             Effect.flatMap((current) =>
               Effect.gen(function* () {
-                yield* mutator.reconcile(deriveProviderInstanceConfigMap(current));
+                yield* mutator.reconcile(
+                  deriveProviderInstanceConfigMap(current, hostEnvironment, opencodeAllowed),
+                );
                 // Reconcile leaves instances parked on an unreadable secret alone,
                 // and a corrected secret provider is what can make them readable.
                 const next = vaultConfigs(current);
@@ -195,7 +250,14 @@ export const layer: Layer.Layer<
     const initialConfigMap =
       initialSettings === undefined
         ? ({} as ProviderInstanceConfigMap)
-        : deriveProviderInstanceConfigMap(initialSettings);
+        : deriveProviderInstanceConfigMap(
+            initialSettings,
+            yield* HostProcess.Environment,
+            !ManagedProviders.disallowedDriverReason(
+              serverSettings.managedPolicy,
+              ProviderDriverKind.make("opencode"),
+            ),
+          );
 
     // Drivers launch from the host environment, minus launch overrides a policy ignores.
     const hostEnvironment = ManagedProviders.providerHostEnvironment(
