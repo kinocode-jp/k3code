@@ -828,7 +828,7 @@ export function NewTaskDraftScreen(props: {
       {shareUnavailableNotice}
     </View>
   ) : (
-    <View className="items-center gap-6 px-6" testID="new-task-hero">
+    <View className="w-full items-center gap-6 px-6" testID="new-task-hero">
       <View className="w-full items-center gap-1.5">
         {headingFirstLine.trim().length > 0 ? (
           <Text className="text-center text-2xl font-t3-medium tracking-tight text-foreground">
