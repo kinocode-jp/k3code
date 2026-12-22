@@ -1,3 +1,4 @@
+import { localizedProviderName } from "@t3tools/client-runtime/state/provider-instance-display";
 import { useAtomValue } from "@effect/atom-react";
 import {
   DEFAULT_PROVIDER_FALLBACK_ATTEMPTS,
@@ -94,7 +95,7 @@ function resolveModelLabel(
   for (const providers of providerLists) {
     const provider = providers.find((item) => item.instanceId === selection.instanceId);
     if (!provider) continue;
-    const providerLabel = provider.displayName?.trim() || provider.instanceId;
+    const providerLabel = localizedProviderName(provider)?.trim() || provider.instanceId;
     const model = provider.models.find((item) => item.slug === selection.model);
     return `${providerLabel} · ${model?.name ?? selection.model}`;
   }

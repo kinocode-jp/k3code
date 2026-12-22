@@ -1,3 +1,4 @@
+import { localizedProviderName } from "@t3tools/client-runtime/state/provider-instance-display";
 import { Link } from "@tanstack/react-router";
 import { providerAuthText } from "@t3tools/client-runtime/contract-labels";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
@@ -362,7 +363,7 @@ export function ProviderAuthenticationSection({
                 onClick={() => {
                   void ensureLocalApi()
                     .dialogs.confirm(
-                      gt`Sign out of ${{ provider: provider.displayName ?? provider.driver }} on ${{ environment: environmentLabel }}? This stops running threads that share this sign-in. Thread history is kept.`,
+                      gt`Sign out of ${{ provider: localizedProviderName(provider) ?? provider.driver }} on ${{ environment: environmentLabel }}? This stops running threads that share this sign-in. Thread history is kept.`,
                     )
                     .then((confirmed) => {
                       if (confirmed) void run(() => logout(target));

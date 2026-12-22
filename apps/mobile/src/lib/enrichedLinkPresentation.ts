@@ -1,3 +1,4 @@
+import { localizedProviderName } from "@t3tools/client-runtime/state/provider-instance-display";
 import type { ComposerContextRecord, EnvironmentId, ThreadId } from "@t3tools/contracts";
 import {
   composerChipSizeSuffix,
@@ -156,7 +157,7 @@ export function buildEnrichedModelReferences(
         return {
           source: formatComposerModelMention(provider.instanceId, model.slug),
           label,
-          providerLabel: qualifier || provider.displayName || provider.instanceId,
+          providerLabel: qualifier || localizedProviderName(provider) || provider.instanceId,
           driver: provider.driver,
           iconUrl: provider.iconUrl,
         };

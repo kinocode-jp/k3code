@@ -1,5 +1,7 @@
 import {
+  isK3Agent,
   isMistralVibe,
+  K3_AGENT_ICON_URL,
   officialAcpRegistryIconUrlForAgentId,
   ProviderDriverKind,
   resolveOfficialAcpRegistryIconUrl,
@@ -329,7 +331,9 @@ function baseSnapshot(
 ): ServerProvider {
   const iconUrl =
     input.settings.source === "local"
-      ? null
+      ? isK3Agent(input.settings)
+        ? K3_AGENT_ICON_URL
+        : null
       : (resolveOfficialAcpRegistryIconUrl(input.probe?.probe.icon) ??
         officialAcpRegistryIconUrlForAgentId(input.settings.agentId));
   return {

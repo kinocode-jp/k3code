@@ -25,6 +25,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { MenuAction } from "@react-native-menu/menu";
 
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
+import { localizedProviderName } from "@t3tools/client-runtime/state/provider-instance-display";
 import { ProviderIcon } from "../../components/ProviderIcon";
 import { AppText as Text } from "../../components/ui/AppText";
 import { ControlPill } from "../../components/ui/ControlPill";
@@ -365,7 +366,7 @@ export function ProviderAccount({
     );
   }
   const providerName = PROVIDER_DISPLAY_NAMES[provider.driver] ?? provider.driver;
-  const name = provider.displayName ?? providerName;
+  const name = localizedProviderName(provider) || providerName;
   const email = signedIn && !active && provider.enabled ? provider.auth.email?.trim() : undefined;
   const methods = state?.methods ?? [];
   // The status line says why a provider that is missing or turned off can't sign in.

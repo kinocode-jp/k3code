@@ -1,4 +1,5 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import { localizedProviderName } from "@t3tools/client-runtime/state/provider-instance-display";
 import { Spinner } from "~/components/ui/spinner";
 
 import {
@@ -936,8 +937,12 @@ export function ProviderInstanceCard({
       ? onInstallRecommended
       : onRunUpdate;
   const urlAuthAction = liveProvider?.auth.action;
+  const configuredName = instance.displayName?.trim();
   const displayName =
-    instance.displayName?.trim() || driverOption?.label || String(instance.driver);
+    (configuredName &&
+      localizedProviderName({ displayName: configuredName, iconUrl: liveProvider?.iconUrl })) ||
+    driverOption?.label ||
+    String(instance.driver);
   const accentColor = normalizeProviderAccentColor(instance.accentColor);
   const managedPolicy = useManagedPolicy(environmentId);
   const instanceLocks = managedInstanceLocks(managedPolicy, instance.driver, m);
@@ -1098,7 +1103,7 @@ export function ProviderInstanceCard({
       }
       acpRegistryIconUrl={
         readConfigString(instance.config, "source") === "local"
-          ? undefined
+          ? liveProvider?.iconUrl
           : (readConfigString(instance.config, "registryIconUrl") ?? undefined)
       }
       showBadge={Boolean(accentColor)}

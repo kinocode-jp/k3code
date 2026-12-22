@@ -9,6 +9,7 @@ import type {
 } from "@t3tools/contracts";
 import { msg } from "gt-i18n";
 import type { ProjectGroup } from "./projectGrouping.ts";
+import { configuredProviderName } from "./providerInstanceDisplay.ts";
 import type { EnvironmentConnectionPhase } from "../connection/presentation.ts";
 
 const SHARED_SERVER_SETTING_KEYS = [
@@ -114,7 +115,7 @@ export function projectToolApprovals(
             ? local.find(({ project }) => project.id === approval.projectId)?.project.workspaceRoot
             : group?.label;
         const provider =
-          settings.providerInstances[approval.instanceId]?.displayName ??
+          configuredProviderName(settings.providerInstances[approval.instanceId]) ??
           (approval.instanceId === "codex" ? "Codex" : approval.instanceId);
         return {
           approval,

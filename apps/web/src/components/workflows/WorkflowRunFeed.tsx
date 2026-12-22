@@ -1,3 +1,4 @@
+import { localizedProviderName } from "@t3tools/client-runtime/state/provider-instance-display";
 import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
@@ -1412,8 +1413,9 @@ function WorkflowBeatRow({
         beat.kind === "agent" && provider !== undefined ? (
           <ProviderInstanceIcon
             driverKind={provider.driver}
-            displayName={provider.displayName ?? provider.instanceId}
+            displayName={localizedProviderName(provider) ?? provider.instanceId}
             accentColor={provider.accentColor}
+            acpRegistryIconUrl={provider.iconUrl}
             size="compact"
           />
         ) : beat.kind === "run" ? (
@@ -1836,8 +1838,9 @@ function WorkflowAgentCard({
           ) : (
             <ProviderInstanceIcon
               driverKind={provider.driver}
-              displayName={provider.displayName ?? provider.instanceId}
+              displayName={localizedProviderName(provider) ?? provider.instanceId}
               accentColor={provider.accentColor}
+              acpRegistryIconUrl={provider.iconUrl}
               size="compact"
             />
           )

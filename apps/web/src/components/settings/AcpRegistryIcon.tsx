@@ -1,5 +1,6 @@
 import { useId, useState } from "react";
 import {
+  K3_AGENT_ICON_URL,
   resolveOfficialAcpRegistryIconUrl,
   officialAcpRegistryIconUrlForAgentId,
 } from "@t3tools/contracts";
@@ -60,7 +61,8 @@ export function AcpRegistryAgentIcon({
             "size-full object-contain",
             status !== "loaded" && "invisible absolute inset-0",
           )}
-          style={{ filter: `url(#${colorFilterId})` }}
+          // キノコ君は色つきのまま出す。ほかの公式アイコンは文字色に合わせる。
+          style={source === K3_AGENT_ICON_URL ? undefined : { filter: `url(#${colorFilterId})` }}
           decoding="async"
           referrerPolicy="no-referrer"
           src={source}

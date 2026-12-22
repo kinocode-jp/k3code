@@ -14,6 +14,7 @@ import {
 } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import { T3_TOOLS_TITLE, alwaysAllowedCount } from "@t3tools/client-runtime/state/shared-settings";
+import { configuredProviderName } from "@t3tools/client-runtime/state/provider-instance-display";
 import { FoldedSettingsSection } from "./FoldedSettingsSection";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { writeAgentMcpServerOff } from "@t3tools/client-runtime/state/server";
@@ -375,7 +376,7 @@ function ToolsSections({ environmentId }: { readonly environmentId: EnvironmentI
           {rememberedApprovals.map((approval) => {
             const checkout = checkouts.get(approval.projectId)?.label ?? approval.projectId;
             const provider =
-              settings?.providerInstances[approval.instanceId]?.displayName ??
+              configuredProviderName(settings?.providerInstances[approval.instanceId]) ??
               (approval.instanceId === "codex" ? "Codex" : approval.instanceId);
             const detail = [checkout, provider].join(" · ");
             return (

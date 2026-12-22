@@ -1,4 +1,5 @@
-import { getMessages, mSource } from "gt-react";
+import { setK3AgentDisplayName } from "@t3tools/client-runtime/state/provider-instance-display";
+import { getMessages, msg, mSource } from "gt-react";
 import type { M, Msg } from "gt-react";
 
 export type MessageResolver = M;
@@ -12,4 +13,5 @@ export let m: M = mSource;
 
 export async function refreshMessages() {
   m = await getMessages();
+  setK3AgentDisplayName(m(msg("Kinocode")));
 }
