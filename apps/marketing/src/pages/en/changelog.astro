@@ -11,7 +11,13 @@ const description =
 
 const milestones = [
   {
-    badge: "Latest · v0.2.43",
+    badge: "Latest · v0.2.44",
+    title: "Easier Gemini Web connection",
+    detail:
+      "Connect Gemini Web now turns on K3 Connect and the external MCP endpoint if needed, copies an approval code, and opens Gemini Web with the server URL filled in. The connection wizard offers the same, the remaining steps in Gemini are shown on screen, and you can approve by pasting the code and pressing Enter. Also fixed the Kinocode logo and model name display on mobile.",
+  },
+  {
+    badge: "v0.2.43",
     title: "Gemini Web timeout and disconnect fixes",
     detail:
       "Fixed Gemini Web failing with a request to check sign-in and permissions even though you were signed in. You can now disconnect while a sign-in is still waiting for a response, and cancel Workspace, Colab, Google Cloud and billing sign-ins. Hosts without a dedicated client no longer show the quota check buttons, which could never succeed. Also fixed the new thread heading shifting right for long project names on mobile.",
