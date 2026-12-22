@@ -220,7 +220,7 @@ jobs:
                 throw new Error("Bundle ID resource ID is missing from existing profile");
               }
               const capListRes = await fetch(
-                `https://api.appstoreconnect.apple.com/v1/bundleIds/${current.bundleResourceId}/bundleIdCapabilities?limit=100`,
+                `https://api.appstoreconnect.apple.com/v1/bundleIds/${current.bundleResourceId}/bundleIdCapabilities`,
                 { headers: { Authorization: `Bearer ${jwt}` } }
               );
               const capList = await capListRes.json();
