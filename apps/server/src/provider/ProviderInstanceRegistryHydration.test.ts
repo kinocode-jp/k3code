@@ -102,6 +102,55 @@ function settingsWith(overrides: Partial<ServerSettings>): ServerSettings {
 }
 
 describe("deriveProviderInstanceConfigMap", () => {
+  it("K3 Connect の会員キーを、安全に渡せるときだけ K3 Agent に渡す", () => {
+    const agentId = ProviderInstanceId.make("acpRegistry_k3_agent");
+    const apiId = ProviderInstanceId.make("api_kinocode");
+    const api = {
+      driver: ProviderDriverKind.make("opencode"),
+      enabled: true,
+      config: { apiService: { id: "kinocode", baseUrl: "https://ai-runner.kinocode.jp/v1" } },
+      environment: [{ name: "K3_API_SERVICE_KEY", value: "member-key", sensitive: true }],
+    };
+    const derive = ({
+      commandPath = "C:\\npm\\k3-agent.cmd",
+      apiInstance = api,
+      host = {},
+      projectEnabled = false,
+    } = {}) =>
+      deriveProviderInstanceConfigMap(
+        {
+          ...DEFAULT_SERVER_SETTINGS,
+          providerInstances: {
+            [agentId]: {
+              driver: ProviderDriverKind.make("acpRegistry"),
+              config: { source: "local", commandPath },
+            },
+            [apiId]: apiInstance,
+          },
+          projectSettingsOverrides: projectEnabled
+            ? { [projectId]: { providerInstances: { [apiId]: { enabled: true } } } }
+            : {},
+        },
+        host,
+      )[agentId]?.environment;
+
+    expect(derive()).toEqual([{ name: "K3_AGENT_KEY", value: "member-key", sensitive: true }]);
+    expect(derive({ commandPath: "/usr/local/bin/other-agent" })).toBeUndefined();
+    expect(derive({ host: { K3_AGENT_KEY: "own-key" } })).toBeUndefined();
+    expect(derive({ apiInstance: { ...api, enabled: false } })).toBeUndefined();
+    expect(
+      derive({ apiInstance: { ...api, enabled: false }, projectEnabled: true }),
+    ).toBeUndefined();
+    expect(
+      derive({
+        apiInstance: {
+          ...api,
+          config: { apiService: { id: "kinocode", baseUrl: "https://example.com/v1" } },
+        },
+      }),
+    ).toBeUndefined();
+  });
+
   it("turns a machine-disabled instance on when a project enables it", () => {
     const settings = settingsWith({
       providerInstances: {
