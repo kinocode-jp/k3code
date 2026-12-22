@@ -9,16 +9,19 @@ const app = "https://gemini.google.com/app";
 
 export class GeminiSignedOut extends Schema.TaggedError<GeminiSignedOut>()("GeminiSignedOut", {}) {}
 
+// Gemini の画面は同じ要素の非表示の控えを先頭に持つので、表示中のものから選ぶ。
+const shown = (page: Page, selector: string) =>
+  page.locator(selector).filter({ visible: true }).first();
+
 const accountLink = (page: Page) =>
-  page
-    .locator(
-      'a[href*="accounts.google.com/SignOutOptions"], a[aria-label*="@"][href*="accounts.google.com"]',
-    )
-    .first();
+  shown(
+    page,
+    'a[href*="accounts.google.com/SignOutOptions"], a[aria-label*="@"][href*="accounts.google.com"]',
+  );
 
 async function signedInEditor(page: Page, timeout: number) {
   await accountLink(page).waitFor({ timeout });
-  const editor = page.locator('rich-textarea [contenteditable="true"]').first();
+  const editor = shown(page, 'rich-textarea [contenteditable="true"]');
   await editor.waitFor({ timeout });
   return editor;
 }
@@ -73,7 +76,7 @@ export async function runGeminiBrowser(
       timeout,
       waitUntil: "domcontentloaded",
     });
-    const login = page.locator('a[href*="accounts.google.com/ServiceLogin"]').first();
+    const login = shown(page, 'a[href*="accounts.google.com/ServiceLogin"]');
     const account = accountLink(page);
     await account.or(login).first().waitFor({ timeout });
     if (!(await account.isVisible()) && (await login.isVisible())) throw new GeminiSignedOut();
