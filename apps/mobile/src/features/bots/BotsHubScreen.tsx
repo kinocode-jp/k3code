@@ -61,6 +61,7 @@ import {
 } from "../../persistence/mobile-preferences";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { useVisibleThreadShells } from "../../state/entities";
+import { staleThreadRowEnvironmentIdsAtom } from "../../state/threads";
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -76,6 +77,7 @@ import { useScaledTextRole } from "../settings/appearance/useScaledTextRole";
 import { useThreadListNow } from "../threads/use-thread-list-now";
 import { emptyBotDraft, startBotDraft } from "./bot-draft-state";
 import { MobileBotIcon } from "./MobileBotsSection";
+import { botRowEmphasis } from "./bot-row-emphasis";
 import { useBotActions } from "./useBotActions";
 import { useBotMenu } from "./useBotMenu";
 import { pendingThreadReason } from "../layout/workspace/tab-badges";
@@ -365,6 +367,7 @@ function EnvironmentBotThreads(props: {
   const bots = searchQuery.length > 0 ? allBots : (props.visibleBots ?? allBots);
   const actions = useBotActions(environmentId);
   const botMenu = useBotMenu(environmentId);
+  const syncing = useAtomValue(staleThreadRowEnvironmentIdsAtom, (ids) => ids.has(environmentId));
   const threadListActions = useThreadListActions();
   const { titleRegenerationEnvironmentIds } = useAtomValue(threadListEnvironmentsAtom);
   const theme = useUniwindTheme();
@@ -613,6 +616,8 @@ function EnvironmentBotThreads(props: {
       : gt({ context: "verb, thread action" })`Settle`;
     const archive = gt({ context: "verb, thread action" })`Archive`;
     const menuActions = buildThreadMenuActions(thread);
+    const selected = props.selectedThreadKey === scopedThreadKey(environmentId, thread.id);
+    const { faded } = botRowEmphasis([thread], { now, selected, syncing });
     return (
       <ThreadSwipeable
         key={scopedThreadKey(environmentId, thread.id)}
@@ -643,9 +648,7 @@ function EnvironmentBotThreads(props: {
               nested
                 ? "flex-row items-center rounded-xl pr-1"
                 : "flex-row items-center border-b border-border-subtle/70 pl-4 pr-2",
-              props.selectedThreadKey === scopedThreadKey(environmentId, thread.id)
-                ? "bg-surface-secondary"
-                : settled && "opacity-70",
+              selected ? "bg-surface-secondary" : faded ? "opacity-55" : settled && "opacity-70",
             )}
           >
             {nested ? <View className="-ml-3.5 mr-2 h-px w-3 bg-border" /> : null}
@@ -737,8 +740,8 @@ function EnvironmentBotThreads(props: {
           <View className="flex-row items-center gap-2">
             <Text
               className={cn(
-                "min-w-0 flex-1 text-base text-foreground",
-                activity === "unread" || isSelected ? "font-semibold" : "font-t3-medium",
+                "min-w-0 flex-1 text-base",
+                botRowEmphasis([thread], { now, selected: isSelected, syncing }).titleClassName,
               )}
               numberOfLines={1}
             >
@@ -1083,8 +1086,9 @@ function EnvironmentBotThreads(props: {
                     )}
                     <Text
                       className={cn(
-                        "min-w-0 flex-1 text-base text-foreground",
-                        activity === "unread" || isSelected ? "font-semibold" : "font-t3-medium",
+                        "min-w-0 flex-1 text-base",
+                        botRowEmphasis([thread], { now, selected: isSelected, syncing })
+                          .titleClassName,
                       )}
                       numberOfLines={1}
                     >

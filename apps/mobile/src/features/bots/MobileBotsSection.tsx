@@ -5,6 +5,7 @@ import * as Effect from "effect/Effect";
 import { AsyncResult } from "effect/reactivity";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
+import { staleThreadRowEnvironmentIdsAtom } from "../../state/threads";
 import {
   threadAttention,
   sidebarBots,
@@ -26,7 +27,7 @@ import {
   DEFAULT_MOBILE_BOTS_LAYOUT,
   type MobileBotsLayout,
 } from "../../persistence/mobile-preferences";
-import { useGT } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 import Animated, {
@@ -43,6 +44,8 @@ import { scopedThreadKey } from "../../lib/scopedEntities";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
 import { useSelectWorkspaceTab } from "../layout/workspace/useSelectWorkspaceTab";
 import { Menu } from "../../components/ui/Menu";
+import { threadRowStatusLabel } from "../threads/thread-list-items";
+import { botRowEmphasis } from "./bot-row-emphasis";
 import { MobileBotIcon } from "./MobileBotIcon";
 import { botOfThread, useEnvironmentBots } from "./useBots";
 import { useBotMenu } from "./useBotMenu";
@@ -55,6 +58,14 @@ function botActivity(threads: ReadonlyArray<EnvironmentThreadShell>): "waiting" 
     return "waiting";
   }
   return threads.some((thread) => threadRuntimeIsActive(thread.runtime)) ? "working" : null;
+}
+
+function UnreadLabel() {
+  const m = useMessages();
+  const done = threadRowStatusLabel("ready", { goalActive: false, unread: true });
+  return done?.label ? (
+    <Text className={cn("text-xs", done.className)}>{m(done.label)}</Text>
+  ) : null;
 }
 
 export type MobileSidebarPaneMode = "threads" | "bots";
@@ -284,6 +295,10 @@ export function MobileBotsSection(props: {
   const botsLayout: MobileBotsLayout = AsyncResult.isSuccess(preferences)
     ? (preferences.value.sidebarBotsLayout ?? DEFAULT_MOBILE_BOTS_LAYOUT)
     : DEFAULT_MOBILE_BOTS_LAYOUT;
+  const syncing = useAtomValue(
+    staleThreadRowEnvironmentIdsAtom,
+    (ids) => props.environmentId !== null && ids.has(props.environmentId),
+  );
   const [inbox, setInbox] = useState(false);
   const [showAll, setShowAll] = useState(false);
   const [collapsedBotIds, setCollapsedBotIds] = useState<ReadonlySet<BotId>>(() => new Set());
@@ -385,6 +400,11 @@ export function MobileBotsSection(props: {
     const isSelected = props.selectedThreadKey === threadKey;
     const isSettled = thread.settledOverride === "settled";
     const threadActivity = botActivity([thread]);
+    const emphasis = botRowEmphasis([thread], {
+      now: props.now,
+      selected: isSelected,
+      syncing,
+    });
     return (
       <Pressable
         key={thread.id}
@@ -392,7 +412,7 @@ export function MobileBotsSection(props: {
         onPress={() => props.onSelectThread(thread)}
         className={cn(
           "min-h-[48px] flex-row items-center gap-2 rounded-lg py-1.5 pl-6 pr-3 active:opacity-70",
-          isSettled && !isSelected && "opacity-70",
+          emphasis.faded ? "opacity-55" : isSettled && !isSelected && "opacity-70",
           isSelected && "bg-surface-secondary",
         )}
       >
@@ -403,13 +423,7 @@ export function MobileBotsSection(props: {
           botName={bot.name}
           size={13}
         />
-        <Text
-          className={cn(
-            "min-w-0 flex-1 text-xs",
-            isSelected ? "font-medium text-foreground" : "text-foreground-muted",
-          )}
-          numberOfLines={1}
-        >
+        <Text className={cn("min-w-0 flex-1 text-xs", emphasis.titleClassName)} numberOfLines={1}>
           {thread.title}
         </Text>
         {threadActivity !== null ? (
@@ -420,6 +434,8 @@ export function MobileBotsSection(props: {
               threadActivity === "waiting" ? "bg-warning" : "bg-info",
             )}
           />
+        ) : emphasis.unread ? (
+          <UnreadLabel />
         ) : null}
       </Pressable>
     );
@@ -535,7 +551,10 @@ export function MobileBotsSection(props: {
                         size={14}
                       />
                     ) : null}
-                    <Text numberOfLines={1} className="flex-1 text-sm text-foreground">
+                    <Text
+                      numberOfLines={1}
+                      className="flex-1 font-t3-medium text-sm text-foreground"
+                    >
                       {bot ? bot.name + " / " : null}
                       {t.title}
                     </Text>
@@ -657,6 +676,11 @@ export function MobileBotsSection(props: {
                 const hasSelectedChild = botThreads.some(
                   (t) => scopedThreadKey(environmentId, t.id) === props.selectedThreadKey,
                 );
+                const emphasis = botRowEmphasis(botThreads, {
+                  now: props.now,
+                  selected: isNested ? isCollapsed && hasSelectedChild : isDirectSelected,
+                  syncing,
+                });
                 return (
                   <View key={bot.id}>
                     <View
@@ -675,7 +699,10 @@ export function MobileBotsSection(props: {
                           isNested ? toggleBotCollapsed(bot.id) : openThreadById(directThreadId)
                         }
                         onLongPress={() => botMenu.openSettings(bot)}
-                        className="min-h-[48px] min-w-0 flex-1 flex-row items-center gap-2 px-2.5 py-2 active:opacity-70"
+                        className={cn(
+                          "min-h-[48px] min-w-0 flex-1 flex-row items-center gap-2 px-2.5 py-2 active:opacity-70",
+                          !isNested && emphasis.faded && "opacity-55",
+                        )}
                       >
                         {isNested ? (
                           <SymbolView
@@ -693,7 +720,10 @@ export function MobileBotsSection(props: {
                           size={16}
                         />
                         <View className="min-w-0 flex-1">
-                          <Text className="text-sm font-medium text-foreground" numberOfLines={1}>
+                          <Text
+                            className={cn("text-sm", emphasis.titleClassName)}
+                            numberOfLines={1}
+                          >
                             {bot.name}
                           </Text>
                         </View>
@@ -703,6 +733,8 @@ export function MobileBotsSection(props: {
                           </Text>
                         ) : activity === "working" ? (
                           <Text className="text-xs text-foreground-muted">{gt`Working`}</Text>
+                        ) : emphasis.unread && !isExpanded ? (
+                          <UnreadLabel />
                         ) : isNested ? (
                           <Text className="text-xs text-foreground-muted">{botThreads.length}</Text>
                         ) : null}
