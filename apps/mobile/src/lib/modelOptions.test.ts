@@ -45,6 +45,36 @@ describe("mobile model options", () => {
       },
       { label: name },
     ]);
+
+    const instanceId = ProviderInstanceId.make("acpRegistry_work");
+    const saved = { instanceId, model: "gpt-6-luna" };
+    const restored = {
+      settings: {
+        ...DEFAULT_SERVER_SETTINGS,
+        providerInstances: {
+          [instanceId]: {
+            driver: "acpRegistry",
+            config: { source: "local", commandPath: "k3-agent" },
+          },
+        },
+      },
+      providers: [
+        {
+          ...config.providers[0],
+          instanceId,
+          installed: false,
+          models: [{ slug: saved.model, name: "gpt-6-luna · 残量不明 · 編集・実行" }],
+        },
+      ],
+    } as unknown as ServerConfig;
+    expect(buildModelOptions(restored, saved, undefined, null)).toMatchObject([
+      {
+        label: saved.model,
+        shortName: saved.model,
+        providerIconUrl: K3_AGENT_ICON_URL,
+        selection: saved,
+      },
+    ]);
   });
 
   it("reuses options for the same config and rebuilds them for a pushed one", () => {
