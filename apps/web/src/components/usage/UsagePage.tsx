@@ -111,6 +111,7 @@ import {
   PROVIDER_PRESENTATION,
   providersWithUsage,
   rankProvidersByMetric,
+  USAGE_ACP_REGISTRY_AGENT_ID,
 } from "./usageProviders";
 import {
   readUsagePagePreferences,
@@ -1139,6 +1140,7 @@ function ProviderMark({
   return (
     <ProviderInstanceIcon
       driverKind={presentation.driverKind}
+      acpRegistryAgentId={USAGE_ACP_REGISTRY_AGENT_ID}
       displayName={presentation.label}
       iconClassName={className}
     />

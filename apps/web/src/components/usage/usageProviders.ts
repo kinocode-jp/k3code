@@ -1,8 +1,17 @@
 import type { UsageProviderKind } from "@t3tools/contracts";
 
-import { PROVIDER_DISPLAY_NAMES, ProviderDriverKind } from "@t3tools/contracts";
+import {
+  isMistralVibe,
+  MISTRAL_VIBE_AGENT_ID,
+  PROVIDER_DISPLAY_NAMES,
+  ProviderDriverKind,
+  type ProviderInstanceConfig,
+} from "@t3tools/contracts";
 
 import type { UsageMetric } from "./usageShortcuts";
+
+/** The only ACP Registry agent that reports usage, so usage views show its icon for that driver. */
+export const USAGE_ACP_REGISTRY_AGENT_ID = MISTRAL_VIBE_AGENT_ID;
 
 type UsageProviderPresentation = {
   readonly label: string;
@@ -10,7 +19,7 @@ type UsageProviderPresentation = {
   readonly driverKind: ProviderDriverKind;
 };
 
-export const PROVIDER_PRESENTATION = {
+export const PROVIDER_PRESENTATION: Record<UsageProviderKind, UsageProviderPresentation> = {
   codex: {
     label: "Codex",
     color: "var(--contrast-foreground)",
@@ -39,7 +48,7 @@ export const PROVIDER_PRESENTATION = {
   opendesign: {
     label: "OpenDesign",
     color: "#2ea08c",
-    driverKind: ProviderDriverKind.make("opencode"),
+    driverKind: ProviderDriverKind.make("opendesign"),
   },
   antigravity: {
     label: "Antigravity",
@@ -56,7 +65,28 @@ export const PROVIDER_PRESENTATION = {
     color: "#0866ff",
     driverKind: ProviderDriverKind.make("muse"),
   },
-} satisfies Record<UsageProviderKind, UsageProviderPresentation>;
+  vibe: {
+    label: "Mistral Vibe",
+    color: "#e5a50a",
+    driverKind: ProviderDriverKind.make("acpRegistry"),
+  },
+};
+
+/** Whether the server has a usage reader for this instance. */
+export function readsUsageHistory(
+  instance: Pick<ProviderInstanceConfig, "driver" | "config">,
+): boolean {
+  if (instance.driver === "acpRegistry") {
+    return (
+      typeof instance.config === "object" &&
+      instance.config !== null &&
+      isMistralVibe(instance.config)
+    );
+  }
+  return Object.values(PROVIDER_PRESENTATION).some(
+    (presentation) => presentation.driverKind === instance.driver,
+  );
+}
 
 export const PROVIDER_ORDER = Object.keys(PROVIDER_PRESENTATION) as UsageProviderKind[];
 

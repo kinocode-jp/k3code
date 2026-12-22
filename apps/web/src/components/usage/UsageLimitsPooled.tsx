@@ -15,6 +15,7 @@ import {
   usageLimitDisplayPercent,
   type ResetCreditChoice,
 } from "@t3tools/shared/usageLimits";
+import { USAGE_ACP_REGISTRY_AGENT_ID } from "./usageProviders";
 import { T, useGT, useMessages, plural, part } from "gt-react";
 import type { Popover as PopoverPrimitive } from "@base-ui/react/popover";
 import { normalizeProviderAccentColor } from "@t3tools/client-runtime/state/provider-instance-display";
@@ -91,6 +92,7 @@ function AccountAvatar({
     return (
       <ProviderInstanceIcon
         driverKind={account.driver}
+        acpRegistryAgentId={USAGE_ACP_REGISTRY_AGENT_ID}
         displayName={
           account.displayName ??
           providerClients.get(account.driver)?.label ??
@@ -729,7 +731,7 @@ function PoolSection({
   readonly links: readonly ExternalUsageLink[];
 }) {
   const color = barColor(pool.driver);
-  const label = providerClients.get(pool.driver)?.label ?? String(pool.driver);
+  const label = pool.label ?? providerClients.get(pool.driver)?.label ?? String(pool.driver);
   const windows = displayLimitWindows(pool);
   const gt = useGT();
   const m = useMessages();
@@ -740,6 +742,7 @@ function PoolSection({
         <h2 className="flex items-center gap-2 text-sm font-medium text-foreground">
           <ProviderInstanceIcon
             driverKind={pool.driver}
+            acpRegistryAgentId={USAGE_ACP_REGISTRY_AGENT_ID}
             displayName={label}
             indicatorBackground="var(--background)"
             className="size-5"
@@ -747,7 +750,9 @@ function PoolSection({
           />
           {label}
         </h2>
-        {isSingleAccount && (pool.accounts[0]?.email || pool.accounts[0]?.displayName) ? (
+        {isSingleAccount &&
+        (pool.accounts[0]?.email ||
+          (pool.accounts[0]?.displayName && pool.accounts[0].displayName !== label)) ? (
           <AccountName account={pool.accounts[0]} className="truncate text-sm" />
         ) : null}
         {isSingleAccount && pool.accounts[0] ? (
@@ -836,7 +841,7 @@ export function UsageLimitsPooled({
       ) : null}
       <SegmentPopoverContext value={segmentPopover}>
         {pools.map((pool) => (
-          <Fragment key={pool.driver}>
+          <Fragment key={pool.key}>
             <PoolSection
               pool={pool}
               now={now}

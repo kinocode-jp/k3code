@@ -419,7 +419,7 @@ export function UsageLimitsSection({
   const presentations = useAtomValue(environmentPresentations.presentationsWithProvidersAtom);
   const hiddenDrivers = new Set<ServerProvider["driver"]>(
     [...hiddenProviders]
-      .filter((provider) => provider !== "opencode" && provider !== "opendesign")
+      .filter((provider) => provider !== "opencode")
       .map((provider) => PROVIDER_PRESENTATION[provider].driverKind),
   );
   const isProviderVisible = (provider: Pick<ServerProvider, "driver" | "auth">) => {

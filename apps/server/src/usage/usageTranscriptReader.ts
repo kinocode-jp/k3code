@@ -517,7 +517,7 @@ export async function readTranscriptRecords<State>(
           ? savedState.value
           : codec === undefined
             ? (undefined as State)
-            : codec.initial();
+            : await codec.initial(filePath);
       const records: UsageRecord[] = [];
       for (const line of nativeScan.matchedLines) {
         for (const record of format.parseLine(line, state)) records.push(record);
@@ -556,7 +556,7 @@ export async function readTranscriptRecords<State>(
   try {
     const codec = format.state;
     const { decodeState, encodeState, mightCarryUsage, selectPath } = formatHelpersFor(format);
-    let state = codec === undefined ? (undefined as State) : codec.initial();
+    let state = codec === undefined ? (undefined as State) : await codec.initial(filePath);
     const stats = await handle.stat({ bigint: true });
     const fileId = `${stats.dev}:${stats.ino}`;
     let resumed = false;

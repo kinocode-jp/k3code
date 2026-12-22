@@ -4,6 +4,7 @@ import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import {
   totalTokens,
   type ProviderUsageReader,
+  type ProviderUsageScan,
   type UsageRecord,
 } from "@t3tools/provider-core/server/usage";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
@@ -127,7 +128,7 @@ interface CachedRootScan {
 }
 
 const OPENCODE_CACHE_FILE_NAME = "usage-opencode-cache-v1.json";
-const OPENCODE_CACHE_VERSION = 1 as const;
+const OPENCODE_CACHE_VERSION = 2 as const;
 const OPENCODE_DB_NAME_PATTERN = /^opencode(?:-[a-zA-Z0-9_-]+)?\.db$/;
 const PERSIST_DEBOUNCE_MS = 2_000;
 
@@ -167,6 +168,7 @@ type SerializedOpenCodeRecord = readonly [
   reasoningTokens: number,
   reportedCostUsd: number | null,
   dedupeKey: string | null,
+  openDesign: boolean,
 ];
 
 interface SerializedOpenCodeSnapshot {
@@ -206,6 +208,7 @@ function encodeOpenCodeCache(snapshots: ReadonlyMap<string, CachedDatabaseSnapsh
         record.totals.reasoningTokens,
         record.reportedCostUsd,
         record.dedupeKey,
+        record.provider === "opendesign",
       ]),
     };
   }
@@ -244,7 +247,7 @@ function decodeOpenCodeCache(document: unknown): Map<string, CachedDatabaseSnaps
     const records: UsageRecord[] = [];
     let valid = true;
     for (const row of entry.r) {
-      if (!Array.isArray(row) || row.length !== 11) {
+      if (!Array.isArray(row) || row.length !== 12) {
         valid = false;
         break;
       }
@@ -260,6 +263,7 @@ function decodeOpenCodeCache(document: unknown): Map<string, CachedDatabaseSnaps
         reasoningTokens,
         reportedCostUsd,
         dedupeKey,
+        openDesign,
       ] = row as readonly unknown[];
       const model = stringAt(modelIndex);
       const rateModel = rateModelIndex === null ? undefined : stringAt(rateModelIndex);
@@ -275,13 +279,14 @@ function decodeOpenCodeCache(document: unknown): Map<string, CachedDatabaseSnaps
         !isFiniteNumber(outputTokens) ||
         !isFiniteNumber(reasoningTokens) ||
         (reportedCostUsd !== null && !isFiniteNumber(reportedCostUsd)) ||
-        (dedupeKey !== null && typeof dedupeKey !== "string")
+        (dedupeKey !== null && typeof dedupeKey !== "string") ||
+        typeof openDesign !== "boolean"
       ) {
         valid = false;
         break;
       }
       records.push({
-        provider: "opencode",
+        provider: openDesign ? "opendesign" : "opencode",
         timestampMs,
         model,
         ...(rateModel === undefined ? {} : { rateModel }),
@@ -846,6 +851,21 @@ const resolveOpenCodeDataDirs = Effect.fn("resolveOpenCodeDataDirs")(function* (
 
 export type OpenCodeUsageReaderEnv = FileSystem.FileSystem | Path.Path;
 
+/** Splits OpenDesign's requests out of the shared store, as clients count a source per provider. */
+function splitOpenDesign(scan: ProviderUsageScan): readonly ProviderUsageScan[] {
+  if (!scan.files?.some((file) => file.records.some((record) => record.provider === "opendesign")))
+    return [scan];
+  const only = (provider: UsageRecord["provider"]) =>
+    (scan.files ?? []).map((file) => ({
+      path: file.path,
+      records: file.records.filter((record) => record.provider === provider),
+    }));
+  return [
+    { ...scan, files: only("opencode") },
+    { ...scan, provider: "opendesign", files: only("opendesign") },
+  ];
+}
+
 export const openCodeUsageReader: ProviderUsageReader<OpenCodeSettings, OpenCodeUsageReaderEnv> = {
   kind: "scan",
   provider: "opencode",
@@ -872,7 +892,7 @@ export const openCodeUsageReader: ProviderUsageReader<OpenCodeSettings, OpenCode
         records: file.records.filter((record) => record.timestampMs >= windowStartMs),
       }));
     const nowMs = yield* Clock.currentTimeMillis;
-    return yield* Effect.forEach(
+    const scans = yield* Effect.forEach(
       roots,
       (dir) =>
         Effect.gen(function* () {
@@ -975,5 +995,6 @@ export const openCodeUsageReader: ProviderUsageReader<OpenCodeSettings, OpenCode
         }),
       { concurrency: "unbounded" },
     );
+    return scans.flatMap(splitOpenDesign);
   }),
 };

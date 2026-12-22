@@ -26,7 +26,7 @@ import {
   speedCostSegments,
   tokenTypeSegments,
 } from "./usageBreakdown";
-import { PROVIDER_PRESENTATION } from "./usageProviders";
+import { PROVIDER_PRESENTATION, USAGE_ACP_REGISTRY_AGENT_ID } from "./usageProviders";
 
 export interface UsageChartWindow {
   readonly days: readonly string[];
@@ -84,6 +84,7 @@ export function UsageModelDialog({
           <div className="flex items-center gap-2">
             <ProviderInstanceIcon
               driverKind={presentation.driverKind}
+              acpRegistryAgentId={USAGE_ACP_REGISTRY_AGENT_ID}
               displayName={presentation.label}
               iconClassName="size-5"
             />

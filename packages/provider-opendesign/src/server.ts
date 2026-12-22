@@ -26,6 +26,8 @@ import type * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import { OpenDesignSettings } from "./settings.ts";
 import { makeAdapter } from "./adapter.ts";
 import type { OpenDesignDaemonUsage } from "./usage.ts";
+import { openDesignUsageReader, type OpenDesignUsageReaderEnv } from "./usageHistory.ts";
+export { openDesignUsageFormat, openDesignUsageReader } from "./usageHistory.ts";
 export { resolveOpenDesignLaunch } from "./install.ts";
 import {
   DEFAULT_MODEL_SLUG,
@@ -96,11 +98,16 @@ export const openDesignSubProviders = (agents: ReadonlyArray<OpenDesignAgent>) =
   }
   return names.map((name) => ({ name }));
 };
-export const OpenDesignDriver: ProviderDriver<OpenDesignSettings, OpenDesignDriverEnv> = {
+export const OpenDesignDriver: ProviderDriver<
+  OpenDesignSettings,
+  OpenDesignDriverEnv,
+  OpenDesignUsageReaderEnv
+> = {
   driverKind: driver,
   metadata: { displayName: display, supportsMultipleInstances: true },
   configSchema: OpenDesignSettings,
   defaultConfig: () => decodeSettings({}),
+  usage: openDesignUsageReader,
   create: Effect.fn("OpenDesignDriver.create")(function* ({
     instanceId,
     displayName,

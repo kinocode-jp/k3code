@@ -5,6 +5,7 @@ import {
   type ProviderUsageAccess,
   withProviderUsageAccess,
 } from "@t3tools/contracts";
+import { USAGE_ACP_REGISTRY_AGENT_ID } from "./usageProviders";
 import { resolveProviderInstanceDisplayName } from "@t3tools/client-runtime/state/provider-instance-display";
 import { usageAccessReadsLabel } from "@t3tools/client-runtime/state/usage-access";
 import {
@@ -167,6 +168,7 @@ function UsageAccessRows({
                 <div key={key} className="flex items-center gap-3 px-3.5 py-3">
                   <ProviderInstanceIcon
                     driverKind={prompt.driver}
+                    acpRegistryAgentId={USAGE_ACP_REGISTRY_AGENT_ID}
                     displayName={label}
                     accentColor={accentColor}
                   />

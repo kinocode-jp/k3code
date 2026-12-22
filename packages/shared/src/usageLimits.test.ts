@@ -23,6 +23,7 @@ import {
   paceRemainingPercent,
   usageLimitDisplayPercent,
   resolveNewThreadModelSelection,
+  resolveSelectedModelUsageSummary,
   unshownFailedHubAccounts,
 } from "./usageLimits.ts";
 import { formatUsageWindowLabel } from "./usageLimitsCopy.ts";
@@ -187,6 +188,11 @@ describe("new thread model fallback", () => {
     ["opencode", ["go_weekly"], "opencode-go/big-pickle", true, undefined, undefined],
     ["opencode", ["opendesign_18000"], "open-design/glm-5", true, undefined, ["open-design"]],
     ["opencode", ["opendesign_18000"], "opencode-go/big-pickle", false, undefined, ["open-design"]],
+    ["opendesign", ["opendesign_604800"], "amr:glm-5", true, undefined, ["open-design"]],
+    ["opendesign", ["opendesign_604800"], "claude:default", false, undefined, ["open-design"]],
+    ["opendesign", ["opendesign_604800"], "default", false, undefined, ["open-design"]],
+    ["acpRegistry", ["vibe_monthly"], "mistral-large", true, undefined, undefined],
+    ["acpRegistry", ["vibe_monthly_payg"], "mistral-large", false, undefined, undefined],
     ["opencode", ["budget_model"], "opencode/other", false, ["opencode/limited"], undefined],
     ["opencode", ["budget_model"], "opencode/limited", true, ["opencode/limited"], undefined],
     [
@@ -1345,6 +1351,53 @@ describe("/usage-limits", () => {
       plan: "Codex OSS",
     });
     expect(report?.notices).toEqual([]);
+  });
+
+  it("shows the OpenDesign plan in the composer only for models that spend it", () => {
+    const openDesign = provider({
+      instanceId: ProviderInstanceId.make("opendesign"),
+      driver: ProviderDriverKind.make("opendesign"),
+      usageLimits: { ...limits, windows: [{ ...window, providerIds: ["open-design"] }] },
+    });
+    const remaining = (model: string) =>
+      resolveSelectedModelUsageSummary({
+        selection: { instanceId: openDesign.instanceId, model },
+        providers: [openDesign],
+        sources: [],
+        now,
+      })?.remainingPercent;
+    expect(["amr:glm-5", "default", "claude:default"].map(remaining)).toEqual([60, 60, undefined]);
+  });
+
+  it("never shows one ACP agent's limits for another", () => {
+    const acp = (id: string, overrides: Partial<ServerProvider> = {}) =>
+      provider({
+        instanceId: ProviderInstanceId.make(id),
+        driver: ProviderDriverKind.make("acpRegistry"),
+        displayName: id,
+        ...overrides,
+      });
+    const vibe = acp("Vibe", { usageLimits: limits });
+    const other = acp("Other", { usageLimits: limits });
+    const kimi = acp("Kimi");
+    const providers = [vibe, other, kimi];
+    const accounts = (entry: ServerProvider) =>
+      collectProviderUsageLimits(entry.instanceId, providers, [], now)?.accounts.map(
+        ({ id }) => id,
+      );
+    expect([accounts(vibe), accounts(kimi)]).toEqual([["Vibe"], undefined]);
+    expect(
+      withUsageLimitsCommands(providers, []).map(({ slashCommands }) => slashCommands.length),
+    ).toEqual([1, 1, 0]);
+    const presentations = new Map([
+      [
+        EnvironmentId.make("local"),
+        { entry: { target: { label: "Local" } }, serverConfig: { providers } },
+      ],
+    ]);
+    expect(
+      collectLimitPools(collectLimitAccounts(presentations), now).map(({ label }) => label),
+    ).toEqual(["Vibe", "Other"]);
   });
 
   it("supports a source-only provider and keeps duplicates when the native probe failed", () => {

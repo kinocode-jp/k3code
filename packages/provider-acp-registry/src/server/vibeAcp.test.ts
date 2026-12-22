@@ -1,9 +1,9 @@
-import type { AcpAdapterV2Flavor } from "@t3tools/provider-acp/server/adapter";
+import type { AcpAdapterFlavor } from "@t3tools/provider-acp/server/adapter";
 import { describe, expect, it } from "vite-plus/test";
 
-import { extractMistralVibeElicitationForm } from "./vibeAcp.ts";
+import { extractMistralVibeElicitationForm, mistralVibeUsage } from "./vibeAcp.ts";
 
-type ElicitationRequest = Parameters<NonNullable<AcpAdapterV2Flavor["extractElicitationForm"]>>[0];
+type ElicitationRequest = Parameters<NonNullable<AcpAdapterFlavor["extractElicitationForm"]>>[0];
 
 const choice = (value: string) => ({ const: value, title: value });
 
@@ -50,6 +50,39 @@ const multiForm = vibeForm(
   },
   ["q0"],
 );
+
+describe("mistralVibeUsage", () => {
+  const checkedAt = "2026-12-22T00:00:00.000Z";
+
+  it("reads the monthly allowance and keeps pay-as-you-go accounts apart", () => {
+    const account = (paygEnabled: boolean) =>
+      mistralVibeUsage(
+        {
+          plan: { title: "Pro" },
+          budget: { usagePercentage: 111.5, resetAt: "2027-01-01T00:00:00Z", paygEnabled },
+        },
+        checkedAt,
+      );
+    expect(account(false)).toEqual({
+      planLabel: "Pro",
+      limits: {
+        checkedAt,
+        windows: [
+          {
+            id: "vibe_monthly",
+            kind: "monthly",
+            label: "Monthly",
+            usedPercent: 100,
+            resetsAt: "2027-01-01T00:00:00.000Z",
+            windowDurationMins: 31 * 24 * 60,
+          },
+        ],
+      },
+    });
+    expect(account(true)?.limits.windows[0]?.id).toBe("vibe_monthly_payg");
+    expect(mistralVibeUsage({ budget: null }, checkedAt)).toBeUndefined();
+  });
+});
 
 describe("extractMistralVibeElicitationForm", () => {
   it("offers a typed answer beside each single choice", () => {

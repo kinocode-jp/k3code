@@ -41,7 +41,11 @@ import { environmentPresentations } from "../../state/presentation";
 import { NativeWorkspaceTabActivityContext } from "../../native/v5-workspace-context";
 import { useAtomValueWhileVisible } from "../home/home-route-visibility";
 import { ResetCredits, resetLabels } from "./UsageLimitsSection";
-import { usageProviderKind, useProviderColors } from "./usageProviders";
+import {
+  USAGE_ACP_REGISTRY_ICON_URL,
+  usageProviderKind,
+  useProviderColors,
+} from "./usageProviders";
 
 const PACE_LABEL = {
   ahead: msg("Ahead of pace"),
@@ -357,7 +361,7 @@ export function UsageLimitsSection({
       ))}
       {pools.map((pool) => {
         const windows = displayLimitWindows(pool);
-        const provider = providerClients.get(pool.driver)?.label ?? pool.driver;
+        const provider = pool.label ?? providerClients.get(pool.driver)?.label ?? pool.driver;
         const poolColor = colors[usageProviderKind(pool.driver) ?? "codex"];
         const single = pool.accounts.length === 1 ? pool.accounts[0] : undefined;
         if (single) {
@@ -377,7 +381,11 @@ export function UsageLimitsSection({
             .join(", ");
           const heading = (
             <View className="min-w-0 grow shrink flex-row items-center gap-2">
-              <ProviderIcon provider={pool.driver} size={20} />
+              <ProviderIcon
+                provider={pool.driver}
+                iconUrl={USAGE_ACP_REGISTRY_ICON_URL}
+                size={20}
+              />
               <View className="min-w-0 flex-1">
                 <Text className="text-base font-t3-medium text-foreground">{provider}</Text>
                 {account && account !== provider ? (
@@ -413,7 +421,7 @@ export function UsageLimitsSection({
           const inlineHeading = rows.length === 1 && rows[0]?.details?.label === null;
           return (
             <View
-              key={pool.driver}
+              key={pool.key}
               className="gap-4 rounded-[24px] border-continuous bg-grouped-card p-4"
             >
               {inlineHeading ? null : heading}
@@ -437,12 +445,16 @@ export function UsageLimitsSection({
         }
         return (
           <View
-            key={pool.driver}
+            key={pool.key}
             className="gap-4 rounded-[24px] border-continuous bg-grouped-card p-4"
           >
             <View className="flex-row items-center justify-between gap-2">
               <View className="min-w-0 flex-1 flex-row items-center gap-2">
-                <ProviderIcon provider={pool.driver} size={20} />
+                <ProviderIcon
+                  provider={pool.driver}
+                  iconUrl={USAGE_ACP_REGISTRY_ICON_URL}
+                  size={20}
+                />
                 <Text className="text-base font-t3-medium text-foreground">{provider}</Text>
               </View>
               <Text className="text-xs text-foreground-muted">
@@ -624,8 +636,8 @@ export function UsageLimitAccountScreen({ route }: AccountScreenProps) {
   );
   const accounts = collectLimitAccounts(selected);
   const account = accounts.find((candidate) => candidate.key === accountKey);
-  const driverPool = collectLimitPools(accounts, now).find(
-    (candidate) => candidate.driver === account?.driver,
+  const driverPool = collectLimitPools(accounts, now).find((candidate) =>
+    candidate.accounts.some(({ key }) => key === accountKey),
   );
   const pool = driverPool?.windows.find(
     (candidate) => candidate.id === windowId && candidate.kind === windowKind,
@@ -655,7 +667,11 @@ export function UsageLimitAccountScreen({ route }: AccountScreenProps) {
           <>
             <View className="gap-2">
               <View className="flex-row items-center gap-2">
-                <ProviderIcon provider={account.driver} size={24} />
+                <ProviderIcon
+                  provider={account.driver}
+                  iconUrl={USAGE_ACP_REGISTRY_ICON_URL}
+                  size={24}
+                />
                 <Text className="flex-1 text-xl font-t3-bold text-foreground">
                   {account.displayName ??
                     providerClients.get(account.driver)?.label ??

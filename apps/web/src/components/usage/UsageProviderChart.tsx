@@ -12,7 +12,11 @@ import {
 } from "@t3tools/shared/usageFormat";
 import { formatRelativeHourShort } from "@t3tools/shared/usageFormatCopy";
 import { cn } from "~/lib/utils";
-import { PROVIDER_ORDER, PROVIDER_PRESENTATION } from "./usageProviders";
+import {
+  PROVIDER_ORDER,
+  PROVIDER_PRESENTATION,
+  USAGE_ACP_REGISTRY_AGENT_ID,
+} from "./usageProviders";
 import { observeResize } from "~/lib/observeResize";
 
 const VIEW_WIDTH = 960;
@@ -264,6 +268,7 @@ function UsageChartTooltip({
             <span className="flex items-center gap-1.5 text-muted-foreground">
               <ProviderInstanceIcon
                 driverKind={driverKind}
+                acpRegistryAgentId={USAGE_ACP_REGISTRY_AGENT_ID}
                 displayName={providerLabel}
                 iconClassName="size-3"
               />

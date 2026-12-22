@@ -6,6 +6,7 @@ import {
   type ProviderInstanceConfig,
   ProviderInstanceId,
   resolveProviderInstanceEnabled,
+  isMistralVibe,
   type UsageAccessRequest,
   USAGE_CONTRACT_VERSION,
   type ServerSettings as ServerSettingsValue,
@@ -639,9 +640,12 @@ export const make = Effect.gen(function* () {
       entries.push([defaultId, { driver: driver.driverKind }]);
     }
     const decodeConfig = Schema.decodeUnknownOption(driver.configSchema);
+    const covers = driver.usage?.covers;
     return yield* Effect.forEach(
       entries.filter(
         ([, instance]) =>
+          (covers === undefined ||
+            covers(Option.getOrUndefined(decodeConfig(instance.config ?? {})))) &&
           usageInstanceEnabled(instance) &&
           (access === "allowed"
             ? instance.usageAccess === "allowed"
@@ -981,6 +985,10 @@ export const make = Effect.gen(function* () {
     "XDG_DATA_HOME",
     "ANTIGRAVITY_DATA_DIR",
     "MUSE_HOME",
+    "VIBE_HOME",
+    "OD_DATA_DIR",
+    "APPDATA",
+    "XDG_CONFIG_HOME",
   ]);
 
   const persistedSummarySettings = (settings: ServerSettingsValue) => ({
@@ -1037,6 +1045,7 @@ export const make = Effect.gen(function* () {
           typeof instanceConfig?.["homePath"] === "string" ? instanceConfig["homePath"] : null,
           typeof instanceConfig?.["binaryPath"] === "string" ? instanceConfig["binaryPath"] : null,
           piSessionDir,
+          instance.driver === "acpRegistry" && isMistralVibe(instanceConfig ?? {}),
           cursorAccountDiscriminator,
           safeEnv,
         ] as const;
@@ -1646,7 +1655,7 @@ export const make = Effect.gen(function* () {
                 ([resolved, sourceId]): ScannedDir => ({
                   ...source,
                   files: source.files?.map((file) => ({ ...file, malformedRecords: [] })) ?? null,
-                  provider: reader.provider,
+                  provider: source.provider ?? reader.provider,
                   volumeId: resolved,
                   ...(sourceId === undefined ? {} : { physicalSourceId: sourceId }),
                 }),
@@ -1958,69 +1967,67 @@ export const make = Effect.gen(function* () {
       readonly preFiltered: boolean;
     }
 
-    const filesByDir: DirFileEntry[][] = scannedDirs.map(
-      ({ provider, dir, transcriptDirs, files }) => {
-        const retainedFiles: ScannedFile[] = [...(files ?? [])];
-        if (transcriptFormats.has(provider)) {
-          const livePaths = new Set(retainedFiles.map((file) => file.path));
-          const isRetained = withinDirs(transcriptDirs ?? [dir]);
-          for (const [filePath, entry] of fileCache) {
-            if (
-              entry.provider !== provider ||
-              entry.mtimeMs < retainedSinceMs ||
-              livePaths.has(filePath) ||
-              !isRetained(filePath)
-            )
-              continue;
-            retainedFiles.push({
-              path: filePath,
-              records:
-                entry.tailRecords.length === 0
-                  ? entry.records
-                  : [...entry.records, ...entry.tailRecords],
-              malformedRecords: entry.malformedRecords,
-              cached: entry,
-            });
+    const filesByDir: DirFileEntry[][] = scannedDirs.map(({ provider, transcriptDirs, files }) => {
+      const retainedFiles: ScannedFile[] = [...(files ?? [])];
+      if (transcriptDirs !== undefined) {
+        const livePaths = new Set(retainedFiles.map((file) => file.path));
+        const isRetained = withinDirs(transcriptDirs);
+        for (const [filePath, entry] of fileCache) {
+          if (
+            entry.provider !== provider ||
+            entry.mtimeMs < retainedSinceMs ||
+            livePaths.has(filePath) ||
+            !isRetained(filePath)
+          )
+            continue;
+          retainedFiles.push({
+            path: filePath,
+            records:
+              entry.tailRecords.length === 0
+                ? entry.records
+                : [...entry.records, ...entry.tailRecords],
+            malformedRecords: entry.malformedRecords,
+            cached: entry,
+          });
+        }
+      }
+      const kept: DirFileEntry[] = [];
+      for (const file of retainedFiles) {
+        if (isDaily && file.cached !== undefined) {
+          const meta = getFileMeta(file.cached);
+          if (
+            !meta.hasDedupeKey &&
+            (meta.maxTimestampMs < windowStartMs || meta.minTimestampMs > windowEndMs)
+          ) {
+            const malformed =
+              file.malformedRecords.length === 0 ? [] : file.malformedRecords.filter(inWindow);
+            if (malformed.length > 0) {
+              kept.push({
+                path: file.path,
+                records: [],
+                malformedRecords: malformed,
+                preFiltered: true,
+              });
+            }
+            continue;
+          }
+          if (isIsolatedCachedFile(file.cached)) {
+            kept.push({ ...file, preFiltered: false });
+            continue;
           }
         }
-        const kept: DirFileEntry[] = [];
-        for (const file of retainedFiles) {
-          if (isDaily && file.cached !== undefined) {
-            const meta = getFileMeta(file.cached);
-            if (
-              !meta.hasDedupeKey &&
-              (meta.maxTimestampMs < windowStartMs || meta.minTimestampMs > windowEndMs)
-            ) {
-              const malformed =
-                file.malformedRecords.length === 0 ? [] : file.malformedRecords.filter(inWindow);
-              if (malformed.length > 0) {
-                kept.push({
-                  path: file.path,
-                  records: [],
-                  malformedRecords: malformed,
-                  preFiltered: true,
-                });
-              }
-              continue;
-            }
-            if (isIsolatedCachedFile(file.cached)) {
-              kept.push({ ...file, preFiltered: false });
-              continue;
-            }
-          }
-          // A keyed copy outside the window still claims its key, so a later copy is not counted.
-          const records = file.records.filter(
-            (record) => record.dedupeKey !== null || inWindow(record.timestampMs),
-          );
-          const malformedRecords =
-            file.malformedRecords.length === 0 ? [] : file.malformedRecords.filter(inWindow);
-          if (records.length > 0 || malformedRecords.length > 0) {
-            kept.push({ ...file, records, malformedRecords, preFiltered: true });
-          }
+        // A keyed copy outside the window still claims its key, so a later copy is not counted.
+        const records = file.records.filter(
+          (record) => record.dedupeKey !== null || inWindow(record.timestampMs),
+        );
+        const malformedRecords =
+          file.malformedRecords.length === 0 ? [] : file.malformedRecords.filter(inWindow);
+        if (records.length > 0 || malformedRecords.length > 0) {
+          kept.push({ ...file, records, malformedRecords, preFiltered: true });
         }
-        return kept;
-      },
-    );
+      }
+      return kept;
+    });
     // Usage two transcripts share counts in the first one, so saved files take the order an exact
     // scan reads them in: walked files in walk order, then the directory's deleted files.
     for (const { provider, dir, transcriptDirs, walked } of fromMemory ? [] : scannedDirs) {
@@ -2171,7 +2178,7 @@ export const make = Effect.gen(function* () {
     let staleFileSnapshot = false;
     for (const [dirIndex, files] of filesByDir.entries()) {
       const dirProvider = scannedDirs[dirIndex]!.provider;
-      const isTranscriptProvider = transcriptFormats.has(dirProvider);
+      const isTranscriptSource = scannedDirs[dirIndex]!.transcriptDirs !== undefined;
       for (const file of files) {
         allFiles.push(file);
         const resolvedCached =
@@ -2194,7 +2201,7 @@ export const make = Effect.gen(function* () {
             currentCached === undefined || currentCached.provider === dirProvider;
           if (
             (resolvedCached !== undefined && overwrittenBySameProvider) ||
-            (isTranscriptProvider && file.records.length > 0 && overwrittenBySameProvider)
+            (isTranscriptSource && file.records.length > 0 && overwrittenBySameProvider)
           ) {
             staleFileSnapshot = true;
           }
@@ -2254,6 +2261,7 @@ export const make = Effect.gen(function* () {
         dir,
         volumeId,
         physicalSourceId,
+        transcriptDirs,
         files,
         status,
         message,
@@ -2384,7 +2392,7 @@ export const make = Effect.gen(function* () {
             : sourceMessage,
         // A saved answer misses what changed since its scan, so the client must ask again. An
         // empty source stays unmarked: it would only flash a loading row.
-        ...(refreshing || (fromMemory && counted && transcriptFormats.has(provider))
+        ...(refreshing || (fromMemory && counted && transcriptDirs !== undefined)
           ? { refreshing: true }
           : {}),
       });
