@@ -285,7 +285,22 @@ function GoogleHost({ target }: { readonly target: SettingsTarget }) {
   const prefs = useAtomValue(mobilePreferencesAtom);
   const save = useAtomCommand(saveMobilePreferences);
   const auto = AsyncResult.isSuccess(prefs) && prefs.value.autoGeminiUsage === true;
-  const [busy, setBusy] = useState(false);
+  // 解除は別の操作の待ち中にも動くので、実行中の件数で数える。
+  const [running, setRunning] = useState(0);
+  const busy = running > 0;
+  const [signIn, setSignIn] = useState<{ action: string; controller: AbortController }>();
+  // 中断はホストにも伝わり、サインインの待ち受けを閉じる。
+  const cancellable = <A,>(action: string, fn: (signal: AbortSignal) => Promise<A>) => {
+    const controller = new AbortController();
+    setSignIn({ action, controller });
+    return fn(controller.signal).finally(() => setSignIn(undefined));
+  };
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- ホストのサインイン待ち受けを持つ要求を、画面を離れたときに閉じる。
+  useEffect(() => () => signIn?.controller.abort(), [signIn]);
+  const cancelRow = (...actions: string[]) =>
+    signIn && actions.includes(signIn.action) ? (
+      <SettingsRow icon="xmark" label={gt`Cancel`} onPress={() => signIn.controller.abort()} />
+    ) : null;
   const [workspaceAccounts, setWorkspaceAccounts] =
     useState<Extract<GoogleUsageResult, { kind: "accounts" }>>();
   const providers = useAtomValue(serverEnvironment.providersValueAtom(environmentId));
@@ -332,8 +347,12 @@ function GoogleHost({ target }: { readonly target: SettingsTarget }) {
   };
   const run = async (input: GoogleUsageRequest): Promise<GoogleUsageResult | undefined> => {
     const refreshing = input.action === "connectGemini" || input.action === "forgetGemini";
-    if (refreshing) setGeminiStatus(undefined);
-    const result = await google({ environmentId, input });
+    // サインイン待ちの間は、接続解除の行を残すために状態を消さない。
+    if (input.action === "forgetGemini") setGeminiStatus(undefined);
+    const waits = ["connectWorkspace", "connectCredits", "login"].includes(input.action);
+    const result = waits
+      ? await cancellable(input.action, (signal) => google({ environmentId, input }, { signal }))
+      : await google({ environmentId, input });
     if (refreshing) await run({ action: "geminiStatus" });
     if (result._tag !== "Success") return;
     const data = result.value;
@@ -430,10 +449,16 @@ function GoogleHost({ target }: { readonly target: SettingsTarget }) {
   const canStore =
     useAtomValue(serverEnvironment.updateSettings.permissionAtom(environmentId)) && canManage;
   const colab = async (input: ColabRequest, setup = false, storing = false) => {
-    const reply = await inspect({
+    const request = {
       environmentId,
       input: colabRequest(input, setup || storing ? location : savedLocation),
-    });
+    };
+    const reply =
+      input.action === "login" || input.action === "connectDrive"
+        ? await cancellable(input.action === "login" ? "colabLogin" : input.action, (signal) =>
+            inspect(request, { signal }),
+          )
+        : await inspect(request);
     if (reply._tag !== "Success") return;
     if (!storing && !setup) setDashboard(reply.value);
     if (reply.value.colabSignInError)
@@ -471,10 +496,10 @@ function GoogleHost({ target }: { readonly target: SettingsTarget }) {
     }
   };
   const execute = async (fn: () => Promise<unknown>) => {
-    setBusy(true);
+    setRunning((n) => n + 1);
     await Promise.resolve()
       .then(fn)
-      .finally(() => setBusy(false));
+      .finally(() => setRunning((n) => n - 1));
   };
   const invokeWorkspace = (operation: GoogleWorkspaceOperation) =>
     run({ action: "workspace", account: workspaceAccount?.id ?? "", operation });
@@ -672,6 +697,7 @@ function GoogleHost({ target }: { readonly target: SettingsTarget }) {
                 undefined,
                 !services.length,
               )}
+              {cancelRow("connectWorkspace")}
             </>
           ) : null}
           {workspaceAccount ? (
@@ -895,6 +921,7 @@ function GoogleHost({ target }: { readonly target: SettingsTarget }) {
                     )
                   }
                 />
+                {cancelRow("connectDrive")}
               </>
             )}
             {!changed && dashboard && (
@@ -927,6 +954,7 @@ function GoogleHost({ target }: { readonly target: SettingsTarget }) {
             (dashboard.colabConnected
               ? row(gt`Disconnect`, () => colab({ action: "disconnectColab" }))
               : row(gt`Sign in with Google`, () => colab({ action: "login" })))}
+          {cancelRow("colabLogin")}
           {!config
             ? row(
                 gt`Set up Colab GPU`,
@@ -1093,6 +1121,7 @@ function GoogleHost({ target }: { readonly target: SettingsTarget }) {
           ) : null}
           <SettingsSection title={gt`Google Cloud`}>
             {row(gt`Sign in to Google Cloud`, () => run({ action: "login" }))}
+            {cancelRow("login")}
             {row(gt`Refresh projects`, () => run({ action: "projects" }))}
             {projects.map((id) => (
               <Choice
@@ -1113,6 +1142,7 @@ function GoogleHost({ target }: { readonly target: SettingsTarget }) {
               >
                 {balances(credits)}
                 {row(gt`Connect billing`, () => run({ action: "connectCredits", project }))}
+                {cancelRow("connectCredits")}
                 {row(gt`Refresh credits`, () => run({ action: "credits", project }))}
                 {row(
                   gt`Remove billing session`,

@@ -77,7 +77,12 @@ function useGoogleRequest(run: Run, initial?: GoogleUsageRequest) {
       active.current?.abort();
     };
   }, []);
-  return { request, pending, result, checked };
+  // 中断はホストにも伝わり、サインインの待ち受けを閉じる。
+  const cancel = () => {
+    active.current?.abort();
+    setPending(false);
+  };
+  return { request, cancel, pending, result, checked };
 }
 function Status({ state }: { state: ReturnType<typeof useGoogleRequest> }) {
   const gt = useGT();
@@ -145,6 +150,7 @@ function Balances({
 function CreditUsage({ project, run }: { project: string; run: Run }) {
   const gt = useGT();
   const credits = useGoogleRequest(run, { action: "credits", project });
+  const [connecting, setConnecting] = useState(false);
   return (
     <>
       <div className="flex flex-wrap items-center gap-2">
@@ -160,8 +166,15 @@ function CreditUsage({ project, run }: { project: string; run: Run }) {
           size="sm"
           variant="outline"
           disabled={credits.pending}
-          onClick={() => credits.request({ action: "connectCredits", project })}
+          onClick={async () => {
+            setConnecting(true);
+            await credits.request({ action: "connectCredits", project });
+            setConnecting(false);
+          }}
         >{gt`Connect billing`}</Button>
+        {connecting && credits.pending && (
+          <Button size="sm" variant="ghost" onClick={credits.cancel}>{gt`Cancel`}</Button>
+        )}
       </div>
       <p className="text-xs text-muted-foreground">{gt`Sign in once in the dedicated host browser. Only the credit table for the selected project's billing account is read. Usage outside its scope may cost extra.`}</p>
       <Balances state={credits} cloud />
@@ -496,7 +509,14 @@ function GeminiWebCard({ environmentId, run }: { environmentId: EnvironmentId; r
   const geminiStatus = useGoogleRequest(run, { action: "geminiStatus" });
   const geminiInfo = geminiStatus.result?.kind === "geminiStatus" ? geminiStatus.result : null;
   const usable = geminiInfo?.configured === true;
-  const gemini = useGoogleRequest(run, linked && usable ? { action: "gemini" } : undefined);
+  const gemini = useGoogleRequest(run);
+  const autoCheck = useEffectEvent(() => {
+    if (linked) void gemini.request({ action: "gemini" });
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- 専用クライアントの有無はホストの応答で分かるので、判明してから自動確認する。
+  useEffect(() => {
+    if (usable) autoCheck();
+  }, [usable]);
   const config = useAtomValue(serverEnvironment.configValueAtom(environmentId));
   const canWrite = useAtomValue(
     serverEnvironment.mutateProviderInstance.permissionAtom(environmentId),
@@ -742,6 +762,7 @@ function GoogleCloudCard({ environmentId, run }: { environmentId: EnvironmentId;
   const disconnect = useGoogleRequest(run);
   const [billingRevision, setBillingRevision] = useState(0);
   const [changing, setChanging] = useState(false);
+  const [signingIn, setSigningIn] = useState(false);
   const projects = useGoogleRequest(run, { action: "projects" });
   const list = projects.result?.kind === "projects" ? projects.result : null;
   const project = list?.projects.includes(selected)
@@ -763,10 +784,15 @@ function GoogleCloudCard({ environmentId, run }: { environmentId: EnvironmentId;
             variant="outline"
             disabled={projects.pending}
             onClick={async () => {
+              setSigningIn(true);
               const reply = await projects.request({ action: "login" });
+              setSigningIn(false);
               if (reply?.kind === "done") await projects.request({ action: "projects" });
             }}
           >{gt`Sign in on host`}</Button>
+        )}
+        {signingIn && projects.pending && (
+          <Button size="sm" variant="ghost" onClick={projects.cancel}>{gt`Cancel`}</Button>
         )}
         <Status state={disconnect} />
         <Button
@@ -871,15 +897,18 @@ function WorkspaceAccounts({ environmentId, run }: { environmentId: EnvironmentI
   const [email, setEmail] = useState("");
   const [agent, setAgent] = useState(false);
   const [adding, setAdding] = useState(false);
+  const [connecting, setConnecting] = useState(false);
   const info = state.result?.kind === "accounts" ? state.result : null;
   const account = info?.accounts.find((a) => a.id === saved) ?? info?.accounts[0];
   const connect = async () => {
+    setConnecting(true);
     const reply = await change.request({
       action: "connectWorkspace",
       services: selected,
       agent,
       ...(email ? { email } : {}),
     });
+    setConnecting(false);
     if (reply?.kind === "accounts") {
       save(reply.accounts[0]?.id ?? "");
       setAdding(false);
@@ -1033,7 +1062,7 @@ function WorkspaceAccounts({ environmentId, run }: { environmentId: EnvironmentI
             <Checkbox disabled={change.pending} checked={agent} onCheckedChange={setAgent} />
             {gt`Allow agents on this host to read and change data in selected services`}
           </label>
-          <div>
+          <div className="flex flex-wrap gap-2">
             <Button
               size="sm"
               disabled={!info.configured || !selected.length || change.pending}
@@ -1041,6 +1070,9 @@ function WorkspaceAccounts({ environmentId, run }: { environmentId: EnvironmentI
             >
               {change.pending ? gt`Working…` : gt`Sign in with Google`}
             </Button>
+            {connecting && change.pending && (
+              <Button size="sm" variant="ghost" onClick={change.cancel}>{gt`Cancel`}</Button>
+            )}
           </div>
         </div>
       )}
