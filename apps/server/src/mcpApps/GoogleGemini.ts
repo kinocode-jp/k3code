@@ -21,7 +21,6 @@ import * as Semaphore from "effect/Semaphore";
 import { ServerSecretStore } from "../auth/ServerSecretStore.ts";
 import { ServerConfig } from "../config.ts";
 import { GeminiSignedOut, runGeminiBrowser } from "./geminiBrowser.ts";
-import { readClient } from "./GoogleWorkspace.ts";
 import { ExternalLauncher } from "../process/externalLauncher.ts";
 import {
   buildImageGenerationPrompt,
@@ -153,12 +152,8 @@ const readGeminiOAuthClient = Effect.gen(function* () {
       clientSecret: envClientSecret,
     });
   }
-  const bundled = parseGeminiOAuthClientJson(bundledGeminiClient);
-  if (bundled) return Option.some(bundled);
-  return Option.map(yield* readClient, (client) => ({
-    clientId: client.client_id,
-    clientSecret: client.client_secret,
-  }));
+  // 共通の Google デスクトップクライアントは残量確認のスコープが許可されないので、代わりに使わない。
+  return Option.fromNullishOr(parseGeminiOAuthClientJson(bundledGeminiClient));
 });
 
 /**

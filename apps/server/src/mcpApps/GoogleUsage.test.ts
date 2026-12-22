@@ -289,8 +289,9 @@ it.effect("Gemini Web は最小スコープで自前 OAuth 接続・残高照会
       path.join(config.secretsDir, "google-oauth.json"),
       JSON.stringify({ installed: { client_id: "shared", client_secret: "test" } }),
     );
+    // 共通クライアントは残量確認に使えないので、専用クライアントがなければ未設定のまま。
     expect(yield* runGemini({ action: "geminiStatus" })).toMatchObject({
-      configured: true,
+      configured: false,
       signedIn: false,
     });
 
