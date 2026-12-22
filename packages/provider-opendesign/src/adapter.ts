@@ -200,7 +200,11 @@ export function makeAdapter(instanceId: ProviderInstanceId, cli: Cli) {
             const end = runEnd(running.run, data);
             running.run = end.run;
             status = end.status;
-            if (status === undefined) reason = undefined;
+            if (status === undefined) {
+              reason = undefined;
+              // 次の実行の出力が後ろに続くので、途中の実行の候補はここで除く。
+              text = text.replace(/(^|\n)<k3-suggestions>\[.*\]<\/k3-suggestions>\s*$/, "$1");
+            }
             if (status === "blocked")
               reason =
                 "OpenDesign がタスクを続行できません。プロジェクトで停止理由を確認してください。";
@@ -208,7 +212,12 @@ export function makeAdapter(instanceId: ProviderInstanceId, cli: Cli) {
               reason = diagnostic(JSON.stringify(data.failureDetail) ?? "") ?? reason;
             if ("artifactPaths" in data && Array.isArray(data.artifactPaths)) {
               const paths = data.artifactPaths.filter((path: unknown) => typeof path === "string");
-              if (paths.length) text += "\n\nOpenDesign の生成ファイル\n" + paths.join("\n");
+              if (paths.length) {
+                const list = "\n\nOpenDesign の生成ファイル\n" + paths.join("\n");
+                // 次の入力の候補は本文の末尾でないと取り出せないので、一覧はその前に入れる。
+                const tag = text.lastIndexOf("\n<k3-suggestions>");
+                text = tag < 0 ? text + list : text.slice(0, tag) + list + text.slice(tag);
+              }
             }
           }
           return Effect.void;

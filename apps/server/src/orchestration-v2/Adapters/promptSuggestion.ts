@@ -20,14 +20,18 @@ export function splitInlineSuggestions(
   const start = text.lastIndexOf("\n" + marker) + 1;
   if (start === 0 && !text.startsWith(marker)) {
     const tail = text.slice(-marker.length).split("\n").at(-1);
+    // 確定後は、ただの "<" を消さないように "<k3" まで書かれた場合だけ除く。
+    const cut = tail && (streaming || tail.startsWith("<k3")) && marker.startsWith(tail);
     return {
-      text: streaming && tail && marker.startsWith(tail) ? text.slice(0, -tail.length) : text,
+      text: cut ? text.slice(0, -tail.length) : text,
       suggestions: [],
     };
   }
   const suffix = text.slice(start + marker.length).trimEnd();
+  // 中断で閉じタグまで届かなかった候補は、本文に残さない。
+  const partial = !suffix || (suffix.trimStart().startsWith("[") && !suffix.includes("\n"));
   if (
-    (!streaming && !suffix.endsWith(closing)) ||
+    (!streaming && !suffix.endsWith(closing) && !partial) ||
     (suffix.trimStart() && !suffix.trimStart().startsWith("["))
   )
     return { text, suggestions: [] };

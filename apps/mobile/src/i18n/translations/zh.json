@@ -21871,7 +21871,7 @@
     ],
     " minutes"
   ],
-  "7723e652ec8d07d6": "Claude 和 Codex 可在回复时建议后续问题。单独请求会消耗额外额度生成一条建议。更改模式后请重启已打开的 Claude 会话。",
+  "82bb04eea0583efd": "建议接下来可以问什么。“随回复生成”适用于所有提供商，只使用一次请求。单独请求仅适用于 Claude、Codex、Pi 以及支持的 ACP 代理，并会额外消耗配额生成一条建议。切换到单独请求后请重启已打开的对话。",
   "00345479ba906961": "1 (default)",
   "747a2a601e144c99": "Text generation model",
   "42e95e5768cd3123": "Commit and pull request model",

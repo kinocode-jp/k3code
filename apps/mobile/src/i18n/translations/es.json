@@ -24512,7 +24512,7 @@
     ],
     " minutes"
   ],
-  "7723e652ec8d07d6": "Claude y Codex pueden sugerir preguntas en la respuesta. Una solicitud aparte consume cuota adicional para una sugerencia. Reinicia los hilos de Claude abiertos al cambiar de modo.",
+  "82bb04eea0583efd": "Sugiere qué preguntar a continuación. «Con la respuesta» funciona con todos los proveedores y usa una sola solicitud. La solicitud aparte solo funciona con Claude, Codex, Pi y los agentes ACP compatibles, y usa cuota adicional para una sugerencia. Reinicia los hilos abiertos después de cambiar a la solicitud aparte.",
   "00345479ba906961": "1 (default)",
   "747a2a601e144c99": "Text generation model",
   "42e95e5768cd3123": "Commit and pull request model",

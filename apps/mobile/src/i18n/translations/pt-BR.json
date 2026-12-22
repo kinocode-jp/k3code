@@ -24491,7 +24491,7 @@
     ],
     " minutes"
   ],
-  "7723e652ec8d07d6": "Claude e Codex podem sugerir perguntas na resposta. Uma solicitação separada usa cota extra para uma sugestão. Reinicie as conversas abertas do Claude após a mudança.",
+  "82bb04eea0583efd": "Sugere o que perguntar em seguida. “Com a resposta” funciona com todos os provedores e usa uma única solicitação. A solicitação separada funciona apenas com Claude, Codex, Pi e agentes ACP compatíveis, e usa cota extra para uma sugestão. Reinicie as conversas abertas depois de mudar para a solicitação separada.",
   "00345479ba906961": "1 (default)",
   "747a2a601e144c99": "Text generation model",
   "42e95e5768cd3123": "Commit and pull request model",

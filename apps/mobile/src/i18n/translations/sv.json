@@ -24467,7 +24467,7 @@
     ],
     " minutes"
   ],
-  "7723e652ec8d07d6": "Claude och Codex kan föreslå frågor i svaret. En separat begäran använder extra kvot för ett förslag. Starta om öppna Claude-trådar efter ändringen.",
+  "82bb04eea0583efd": "Föreslår vad du kan fråga härnäst. ”Med svaret” fungerar med alla leverantörer och använder en förfrågan. Separat förfrågan fungerar bara med Claude, Codex, Pi och ACP-agenter som stöder det, och använder extra kvot för ett förslag. Starta om öppna trådar efter att du bytt till separat förfrågan.",
   "00345479ba906961": "1 (default)",
   "747a2a601e144c99": "Text generation model",
   "42e95e5768cd3123": "Commit and pull request model",

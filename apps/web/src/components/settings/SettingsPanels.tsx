@@ -2236,7 +2236,7 @@ function PromptSuggestionsRow() {
       serverScoped
       {...setting("prompt-suggestions")}
       settingKeys={["promptSuggestionsEnabled", "promptSuggestionMode", "promptSuggestionCount"]}
-      description={gt`Claude and Codex can suggest what to ask next. With reply uses one request. Separate request uses extra quota for one suggestion. Restart open Claude threads after changing modes.`}
+      description={gt`Suggests what to ask next. With reply works with every provider and uses one request. Separate request works only with Claude, Codex, Pi, and supporting ACP agents, and uses extra quota for one suggestion. Restart open threads after switching to Separate request.`}
       resetAction={
         mixed ||
         mixedCount ||

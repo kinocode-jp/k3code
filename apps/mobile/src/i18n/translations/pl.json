@@ -29825,7 +29825,7 @@
     ],
     " minutes"
   ],
-  "7723e652ec8d07d6": "Claude i Codex mogą proponować pytania w odpowiedzi. Osobne żądanie zużywa dodatkowy limit na jedną propozycję. Po zmianie uruchom ponownie otwarte wątki Claude.",
+  "82bb04eea0583efd": "Podpowiada, o co zapytać dalej. „Z odpowiedzią” działa z każdym dostawcą i zużywa jedno żądanie. Osobne żądanie działa tylko z Claude, Codex, Pi i obsługującymi je agentami ACP oraz zużywa dodatkowy limit na jedną sugestię. Po przełączeniu na osobne żądanie uruchom ponownie otwarte wątki.",
   "00345479ba906961": "1 (default)",
   "747a2a601e144c99": "Model generowania tekstu",
   "42e95e5768cd3123": "Commit and pull request model",
