@@ -394,6 +394,9 @@ export function SettingsExternalMcpRouteScreen(props: {
                     <Text className="text-sm leading-normal text-foreground-muted">
                       {gt`3. Add the copied URL as a remote MCP server in your external app and complete OAuth sign-in when prompted.`}
                     </Text>
+                    <Text className="text-sm leading-normal text-foreground-muted">
+                      {gt`Gemini Web saves the app only after you click Connect on its “save custom app” screen.`}
+                    </Text>
                   </View>
                 </SettingsSection>
 

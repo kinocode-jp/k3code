@@ -21577,6 +21577,10 @@
   "1d1268c1a332a292": "이 스레드와 연결 해제",
   "882a7614e3caa566": "이 스레드에 연결",
   "bdb2f1444e74c895": "이슈를 스레드에 연결",
+  "ceb6b3f29f297296": "Gemini Web에서 다음을 클릭해 동의하고 연결한 뒤, K3 Code 로그인 페이지에 코드를 붙여넣고 Enter를 누르세요.",
+  "6aca2c322873ba31": "Gemini Web에서 다음을 클릭해 동의하고 연결한 뒤, K3 Code 로그인 페이지에서 접근 수준을 선택하고 승인하세요.",
+  "5f6e26787de8d0ab": "Gemini Web으로 돌아와 맞춤 앱 저장 화면이 나올 때까지 기다린 후 연결을 클릭하세요. 그 전에는 저장되지 않습니다.",
+  "d77d4ff4645c0da4": "Gemini에서 서버가 이미 연결되어 있다고 하면, 먼저 그곳의 이전 K3 Code 앱을 삭제하세요.",
   "832bf164aa82a72b": [
     "이 기기에는 ",
     [
@@ -21747,6 +21751,13 @@
       "app"
     ],
     " 받기"
+  ],
+  "ee794f7f8435e3a8": [
+    "코드를 복사하고 ",
+    [
+      "app"
+    ],
+    " 열기"
   ],
   "2f522304f16766f8": [
     [
@@ -27915,11 +27926,16 @@
   "cb5b42fc6648d31b": "Could not copy external MCP URL",
   "d6278b217474cf26": "Clipboard access failed.",
   "e39b121cba765caa": "Approval code",
+  "9dd93ede33875bc5": "승인 코드를 복사했습니다",
   "bef3a885c71740b3": "Could not copy approval code",
   "09186f7aa6b61864": "Could not load the relay settings",
   "675018f3d2abdbc2": "외부 MCP 엔드포인트를 변경할 수 없습니다",
+  "121646cf8c92c0ca": "Gemini Web 열기",
   "0f48546ecf278781": "열림",
   "94d03484ab2b003a": "대기 중",
+  "0fb138fd8add0baf": "이 컴퓨터는 아직 승인 코드를 발급할 수 없습니다. 연결될 때까지 기다리거나 K3 Code를 업데이트하세요.",
+  "5ac665d06cb7886e": "이 기기에서는 이 컴퓨터의 릴레이 설정을 변경할 수 없습니다.",
+  "5d5d8225d7e26dca": "MCP URL을 준비하지 못했습니다. 다시 시도하세요.",
   "91abb8265e29991a": "Turned off by your organization",
   "d417dafb3149e372": "A managed policy does not allow relay connections on this machine.",
   "92da8e5ca87898cb": "Publish external MCP endpoint (/mcp)",
@@ -27933,6 +27949,8 @@
   "5bc262fa271c721b": "Access level",
   "4559b23b4e847cb0": "Issue new code",
   "02b887bd42ac3398": "Issue & copy code",
+  "cea19a1a20b54e79": "준비 중…",
+  "0e3672598bea395c": "Gemini Web 연결",
   "9b104eac7dbb5d7c": [
     "이 릴레이는 외부 MCP 연결을 허용하지 않습니다. 운영자가 ",
     [
@@ -27946,13 +27964,8 @@
   "6982290c70bca189": "If you subscribe to Antigravity, connecting Gemini Web to K3 Code over MCP lets you work on local projects from Gemini Web via K3 Code, using your Gemini Web token allowance.",
   "2bbab816224f6957": "Enable K3 Connect & MCP",
   "a79b7c639b18cf1f": "One-time approval code",
-  "db96f32fe9bdeeea": "How to connect Gemini Web",
-  "022ecf8e375632d2": "Turn on the external MCP endpoint above and click Issue & copy code to copy a one-time approval code.",
-  "6a8c50e4527b5a69": "Click Open Gemini Web below (opens the connection dialog with the MCP URL pre-filled; or open Customize → Connected apps → + Custom and paste the URL).",
-  "7a662ec5b9899dc1": "In Gemini Web, click Next, scroll down in the notice to check agreement and select Connect → Agree and continue, paste the approval code on K3 Code sign-in, and save.",
-  "4f2f94d74763b0da": "Open Gemini Web",
-  "9802e9508d52c3cb": "Open Gemini Web apps",
   "ef99ab159e790900": "Open connection wizard",
+  "2bb14d2fcd6722f5": "한 번 클릭하면 꺼져 있는 K3 Connect와 엔드포인트를 켜고, 승인 코드를 복사한 뒤 URL이 입력된 Gemini Web을 엽니다.",
   "66900542779613c5": [
     "\"",
     [

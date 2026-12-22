@@ -29669,6 +29669,10 @@
   "1d1268c1a332a292": "Odlinkuj od tego wątku",
   "882a7614e3caa566": "Podlinkuj do tego wątku",
   "bdb2f1444e74c895": "Podlinkuj zgłoszenie do wątku",
+  "ceb6b3f29f297296": "W Gemini Web kliknij Dalej, wyraź zgodę i połącz, a potem wklej kod na stronie logowania K3 Code i naciśnij Enter.",
+  "6aca2c322873ba31": "W Gemini Web kliknij Dalej, wyraź zgodę i połącz, a potem wybierz poziom dostępu i zatwierdź na stronie logowania K3 Code.",
+  "5f6e26787de8d0ab": "Po powrocie do Gemini Web poczekaj na ekran zapisu aplikacji niestandardowej i kliknij Połącz. Wcześniej nic nie zostaje zapisane.",
+  "d77d4ff4645c0da4": "Jeśli Gemini informuje, że serwer jest już połączony, najpierw usuń tam starą aplikację K3 Code.",
   "832bf164aa82a72b": [
     "To urządzenie wymaga uprawnienia Zarządzanie dostępem w ",
     [
@@ -29837,6 +29841,12 @@
   ],
   "2318930b1aa30de3": [
     "Pobierz ",
+    [
+      "app"
+    ]
+  ],
+  "ee794f7f8435e3a8": [
+    "Skopiuj kod i otwórz ",
     [
       "app"
     ]
@@ -37574,11 +37584,16 @@
   "cb5b42fc6648d31b": "Could not copy external MCP URL",
   "d6278b217474cf26": "Clipboard access failed.",
   "e39b121cba765caa": "Approval code",
+  "9dd93ede33875bc5": "Skopiowano kod zatwierdzający",
   "bef3a885c71740b3": "Could not copy approval code",
   "09186f7aa6b61864": "Could not load the relay settings",
   "675018f3d2abdbc2": "Nie udało się zmienić zewnętrznego punktu końcowego MCP",
+  "121646cf8c92c0ca": "Otwórz Gemini Web",
   "0f48546ecf278781": "Otwarty",
   "94d03484ab2b003a": "Oczekiwanie",
+  "0fb138fd8add0baf": "Ten komputer nie może jeszcze wydawać kodów zatwierdzenia. Poczekaj na połączenie lub zaktualizuj K3 Code.",
+  "5ac665d06cb7886e": "To urządzenie nie może zmieniać ustawień przekaźnika na tym komputerze.",
+  "5d5d8225d7e26dca": "Nie udało się przygotować adresu URL MCP. Spróbuj ponownie.",
   "91abb8265e29991a": "Turned off by your organization",
   "d417dafb3149e372": "A managed policy does not allow relay connections on this machine.",
   "92da8e5ca87898cb": "Publish external MCP endpoint (/mcp)",
@@ -37592,6 +37607,8 @@
   "5bc262fa271c721b": "Access level",
   "4559b23b4e847cb0": "Issue new code",
   "02b887bd42ac3398": "Issue & copy code",
+  "cea19a1a20b54e79": "Przygotowywanie…",
+  "0e3672598bea395c": "Połącz Gemini Web",
   "9b104eac7dbb5d7c": [
     "Ten przekaźnik nie akceptuje zewnętrznych połączeń MCP. Operator może je włączyć ustawieniem ",
     [
@@ -37605,13 +37622,8 @@
   "6982290c70bca189": "If you subscribe to Antigravity, connecting Gemini Web to K3 Code over MCP lets you work on local projects from Gemini Web via K3 Code, using your Gemini Web token allowance.",
   "2bbab816224f6957": "Enable K3 Connect & MCP",
   "a79b7c639b18cf1f": "One-time approval code",
-  "db96f32fe9bdeeea": "How to connect Gemini Web",
-  "022ecf8e375632d2": "Turn on the external MCP endpoint above and click Issue & copy code to copy a one-time approval code.",
-  "6a8c50e4527b5a69": "Click Open Gemini Web below (opens the connection dialog with the MCP URL pre-filled; or open Customize → Connected apps → + Custom and paste the URL).",
-  "7a662ec5b9899dc1": "In Gemini Web, click Next, scroll down in the notice to check agreement and select Connect → Agree and continue, paste the approval code on K3 Code sign-in, and save.",
-  "4f2f94d74763b0da": "Open Gemini Web",
-  "9802e9508d52c3cb": "Open Gemini Web apps",
   "ef99ab159e790900": "Open connection wizard",
+  "2bb14d2fcd6722f5": "Jedno kliknięcie włącza K3 Connect i punkt końcowy, jeśli są wyłączone, kopiuje kod zatwierdzenia i otwiera Gemini Web z wypełnionym adresem URL.",
   "66900542779613c5": [
     "Czcionka \"",
     [

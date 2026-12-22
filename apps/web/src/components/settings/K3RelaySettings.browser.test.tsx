@@ -661,7 +661,7 @@ describe("K3RelaySettingsView", () => {
 });
 
 describe("ExternalMcpSpotlightSection", () => {
-  it("enables K3 Connect and external MCP in one click, issues & copies a code inline, resets on environment switch, and opens Gemini Web without overwriting clipboard", async () => {
+  it("enables K3 Connect and external MCP in one click, connects Gemini Web, issues & copies a code inline, and resets on environment switch", async () => {
     const { login, ExternalMcpSpotlightSection } = setup();
     using _shell = vi
       .spyOn(ensureLocalApi().shell, "openExternal")
@@ -681,7 +681,7 @@ describe("ExternalMcpSpotlightSection", () => {
         />,
       );
 
-      await screen.getByRole("button", { name: "Enable K3 Connect & MCP" }).click();
+      await screen.getByRole("button", { name: "Connect Gemini Web" }).click();
       expect(login.setEnabled).toHaveBeenCalledWith(true);
       expect(login.setMcp).toHaveBeenCalledWith(true);
 
@@ -692,6 +692,8 @@ describe("ExternalMcpSpotlightSection", () => {
         mcp: true,
         mcpIngress: { status: "open", mcpUrl },
       };
+      using writeText = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+      // The press carries on by itself once the URL is published.
       await screen.rerender(
         <ExternalMcpSpotlightSection
           state={login.host}
@@ -701,22 +703,19 @@ describe("ExternalMcpSpotlightSection", () => {
           canWrite
         />,
       );
-
-      using writeText = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
-      await screen.getByRole("button", { name: "Issue & copy code" }).click();
+      await expect
+        .poll(() => login.openExternal.mock.calls)
+        .toContainEqual([
+          `https://gemini.google.com/customize/connectors?mcp_url=${encodeURIComponent(mcpUrl)}`,
+        ]);
+      await screen.getByRole("button", { name: "Issue new code" }).click();
 
       expect(login.mintCode).toHaveBeenCalledWith(EnvironmentId.make("local"), "auto");
       await expect
         .element(screen.getByRole("textbox", { name: "One-time approval code" }))
         .toHaveValue("ABCD1234EFGH");
-      expect(writeText).toHaveBeenCalledTimes(1);
-      expect(writeText).toHaveBeenCalledWith("ABCD1234EFGH");
-
-      await screen.getByRole("button", { name: "Open Gemini Web" }).click();
-      expect(login.openExternal).toHaveBeenCalledWith(
-        `https://gemini.google.com/customize/connectors?mcp_url=${encodeURIComponent(mcpUrl)}`,
-      );
-      expect(writeText).toHaveBeenCalledTimes(1);
+      expect(writeText).toHaveBeenCalledTimes(2);
+      expect(writeText).toHaveBeenLastCalledWith("ABCD1234EFGH");
 
       // Switching environments remounts the spotlight section and clears the previous code.
       await screen.rerender(

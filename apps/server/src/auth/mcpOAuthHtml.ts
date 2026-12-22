@@ -564,11 +564,11 @@ export function renderMcpIngressConsentPage(input: {
       <label for="mcp-access">${escapeHtml(copy.accessLevelLabel)}</label>
       <select id="mcp-access" name="access">${options}</select>
       <label for="mcp-code">${escapeHtml(copy.approvalCodeLabel)}</label>
-      <input id="mcp-code" name="code" type="text" autocomplete="one-time-code" autocapitalize="none" spellcheck="false" placeholder="${escapeHtml(copy.approvalCodePlaceholder)}" />
+      <input id="mcp-code" name="code" type="text" autofocus autocomplete="one-time-code" autocapitalize="none" spellcheck="false" placeholder="${escapeHtml(copy.approvalCodePlaceholder)}" />
       <p class="hint">${escapeHtml(copy.approvalCodeHint)}</p>
       <div class="actions">
-        <button class="secondary" type="submit" name="decision" value="deny">${escapeHtml(copy.deny)}</button>
         <button class="primary" type="submit" name="decision" value="approve">${escapeHtml(copy.approve)}</button>
+        <button class="secondary" type="submit" name="decision" value="deny">${escapeHtml(copy.deny)}</button>
       </div>
     </form>`,
   );
