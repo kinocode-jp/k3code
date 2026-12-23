@@ -2,5 +2,9 @@
 export const GUEST_PAGE_PATH = "/guest";
 
 export function isGuestPage(): boolean {
-  return window.location.pathname === GUEST_PAGE_PATH;
+  // K3 Relay の静的なページ（guest.html）は置き場所しだいで経路が変わるので、属性でも見分ける。
+  return (
+    window.location.pathname === GUEST_PAGE_PATH ||
+    document.documentElement.hasAttribute("data-guest-page")
+  );
 }

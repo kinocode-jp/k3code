@@ -19328,31 +19328,31 @@
       }
     ]
   ],
-  "99d5c1ebf7b55fa5": [
+  "21b45284a61d52d5": [
     [
       "status",
       "select",
       {
-        "completed": "Escreveu feedback do T3",
-        "declined": "Recusou-se a escrever feedback do T3",
-        "failed": "Falha ao escrever feedback do T3",
-        "inProgress": "Escrevendo feedback do T3",
-        "other": "Escrevendo feedback do T3",
-        "stopped": "Parou de escrever feedback do T3"
+        "completed": "Escreveu feedback do K3",
+        "declined": "Recusou-se a escrever feedback do K3",
+        "failed": "Falha ao escrever feedback do K3",
+        "inProgress": "Escrevendo feedback do K3",
+        "other": "Escrevendo feedback do K3",
+        "stopped": "Parou de escrever feedback do K3"
       }
     ]
   ],
-  "0bbbf11cb77ddc50": [
+  "6eafde3571a92f05": [
     [
       "status",
       "select",
       {
-        "completed": "Pesquisou ferramentas do T3",
-        "declined": "Recusou-se a pesquisar ferramentas do T3",
-        "failed": "Falha ao pesquisar ferramentas do T3",
-        "inProgress": "Pesquisando ferramentas do T3",
-        "other": "Pesquisando ferramentas do T3",
-        "stopped": "Parou de pesquisar ferramentas do T3"
+        "completed": "Pesquisou ferramentas do K3",
+        "declined": "Recusou-se a pesquisar ferramentas do K3",
+        "failed": "Falha ao pesquisar ferramentas do K3",
+        "inProgress": "Pesquisando ferramentas do K3",
+        "other": "Pesquisando ferramentas do K3",
+        "stopped": "Parou de pesquisar ferramentas do K3"
       }
     ]
   ],

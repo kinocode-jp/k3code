@@ -19335,31 +19335,31 @@
       }
     ]
   ],
-  "99d5c1ebf7b55fa5": [
+  "21b45284a61d52d5": [
     [
       "status",
       "select",
       {
-        "completed": "Redactó comentarios de T3",
-        "declined": "Se rechazó redactar comentarios de T3",
-        "failed": "No se pudieron redactar comentarios de T3",
-        "inProgress": "Redactando comentarios de T3",
-        "other": "Redactando comentarios de T3",
-        "stopped": "Se dejó de redactar comentarios de T3"
+        "completed": "Redactó comentarios de K3",
+        "declined": "Se rechazó redactar comentarios de K3",
+        "failed": "No se pudieron redactar comentarios de K3",
+        "inProgress": "Redactando comentarios de K3",
+        "other": "Redactando comentarios de K3",
+        "stopped": "Se dejó de redactar comentarios de K3"
       }
     ]
   ],
-  "0bbbf11cb77ddc50": [
+  "6eafde3571a92f05": [
     [
       "status",
       "select",
       {
-        "completed": "Buscó herramientas de T3",
-        "declined": "Se rechazó buscar herramientas de T3",
-        "failed": "No se pudieron buscar herramientas de T3",
-        "inProgress": "Buscando herramientas de T3",
-        "other": "Buscando herramientas de T3",
-        "stopped": "Se dejó de buscar herramientas de T3"
+        "completed": "Buscó herramientas de K3",
+        "declined": "Se rechazó buscar herramientas de K3",
+        "failed": "No se pudieron buscar herramientas de K3",
+        "inProgress": "Buscando herramientas de K3",
+        "other": "Buscando herramientas de K3",
+        "stopped": "Se dejó de buscar herramientas de K3"
       }
     ]
   ],

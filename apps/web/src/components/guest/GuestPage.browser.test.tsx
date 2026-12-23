@@ -201,6 +201,13 @@ function visit(path: string): Disposable {
   };
 }
 
+function guestDocument(): Disposable {
+  document.documentElement.setAttribute("data-guest-page", "");
+  return {
+    [Symbol.dispose]: () => document.documentElement.removeAttribute("data-guest-page"),
+  };
+}
+
 describe("GuestPage", () => {
   it("shows the shared thread in the real timeline without opening an environment connection", async () => {
     using _page = visit(`/guest?share=${SHARE_ID}`);
@@ -216,14 +223,14 @@ describe("GuestPage", () => {
     await using screen = await render(<GuestPage />, { container });
 
     await expect.element(screen.getByText("All checks pass.")).toBeVisible();
-    // Screen readers name who wrote each message: the owner, the agent, then T3 Code itself.
+    // Screen readers name who wrote each message: the owner, the agent, then K3 Code itself.
     await expect.element(screen.getByText("Continue where you left off.")).toBeInTheDocument();
     expect(
       screen
         .getByRole("heading", { level: 3 })
         .elements()
         .map((heading) => heading.textContent),
-    ).toEqual(["Owner", "T3 Code", "T3 Code"]);
+    ).toEqual(["Owner", "K3 Code", "K3 Code"]);
     // A finished turn folds its work, as it does for the owner; the command is inside.
     await userEvent.click(screen.getByRole("button", { name: /Worked for/ }));
     await expect.element(screen.getByText("vp run check:changed")).toBeVisible();
@@ -377,6 +384,8 @@ describe("GuestPage", () => {
 
   // K3 Relay のリンク：ページは差し替えた通信だけを使い、ページ自身の fetch や EventSource は使わない。
   it("talks only through the transport it is given, as a K3 Relay link does", async () => {
+    // guest.html と同じ印を付ける。経路が /guest でなくても、環境への接続は作られない。
+    using _guestDocument = guestDocument();
     using pageFetch = vi.spyOn(window, "fetch");
     using pageEvents = vi.spyOn(window, "EventSource");
     const requests: Array<string> = [];

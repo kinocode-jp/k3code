@@ -459,7 +459,7 @@ const serviceProtectCommand = Command.make("protect", {
             if (!(yield* confirm(flags.yes, "Remove K3 Code service protection?"))) return;
             yield* ServiceProtection.removeProtection(installed);
             return yield* Console.log(
-              "Removed K3 Code service protection. The server's OOM score returns to normal after `k3 service restart`.",
+              `Removed K3 Code service protection. The server's OOM score returns to normal after \`${restart}\`.`,
             );
           }
 
@@ -499,8 +499,8 @@ const serviceProtectCommand = Command.make("protect", {
           yield* ServiceProtection.applyProtection(plan);
           yield* Console.log(
             memoryController
-              ? "Protected K3 Code. Memory protection applies now; the server takes its OOM score after `k3 service restart`. Undo with `k3 service protect --undo`."
-              : "Protected K3 Code's OOM score; the server takes it after `k3 service restart`. Memory protection applies once the kernel's memory controller is enabled. Undo with `k3 service protect --undo`.",
+              ? `Protected K3 Code. Memory protection applies now; the server takes its OOM score after \`${restart}\`. Undo with \`k3 service protect --undo\`.`
+              : `Protected K3 Code's OOM score; the server takes it after \`${restart}\`. Memory protection applies once the kernel's memory controller is enabled. Undo with \`k3 service protect --undo\`.`,
           );
         }).pipe(Effect.provide(ProcessRunner.layer)),
       );

@@ -831,7 +831,8 @@ function AnchoredToasts() {
   );
 
   return (
-    <ToastWindowPortal data-slot="toast-portal-anchored" container={container}>
+    // Chromium は、クリックやフォーカスができる空の div を公開し、NVDA が空行として読む。
+    <ToastWindowPortal data-slot="toast-portal-anchored" container={container} role="none">
       <Toast.Viewport
         aria-label={undefined}
         className="outline-none"

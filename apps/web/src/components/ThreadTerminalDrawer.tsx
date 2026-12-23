@@ -815,10 +815,12 @@ function TerminalSessionViewport({
           if (inputReady) handleData(data);
         },
         onBinary: (data) => {
-          if (inputReady) void sendTerminalInput(data, m(msg("Terminal write failed")), "binary");
+          if (inputReady)
+            void sendTerminalInput(data, readMessages()(msg("Terminal write failed")), "binary");
         },
         onReply: (data) => {
-          if (inputReady) void sendTerminalInput(data, m(msg("Terminal write failed")), "reply");
+          if (inputReady)
+            void sendTerminalInput(data, readMessages()(msg("Terminal write failed")), "reply");
         },
         onResize: (cols, rows) => void resizeTerminal(cols, rows),
         onSelectionChange: () => {},
@@ -1333,6 +1335,15 @@ function TerminalSessionViewport({
       setupCleanups.push(() => window.clearTimeout(fitTimer));
 
       inputReady = true;
+      // フォーカスを当てると onData から同期的に入力が届くので、受け取れるようになってから行う。
+      if (
+        hasTerminalWriteAccess() &&
+        visibleRef.current &&
+        mount.contains(mount.ownerDocument.activeElement)
+      ) {
+        terminal.focus();
+      }
+
       const cleanups = setupCleanups;
       setupCleanups = [];
       setupTerminal = null;

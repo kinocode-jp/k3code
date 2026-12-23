@@ -15042,31 +15042,31 @@
       }
     ]
   ],
-  "99d5c1ebf7b55fa5": [
+  "21b45284a61d52d5": [
     [
       "status",
       "select",
       {
-        "completed": "Napisano opinię T3",
-        "declined": "Odrzucono pisanie opinii T3",
-        "failed": "Nie udało się napisać opinii T3",
-        "inProgress": "Pisanie opinii T3",
-        "other": "Pisanie opinii T3",
-        "stopped": "Zatrzymano pisanie opinii T3"
+        "completed": "Napisano opinię K3",
+        "declined": "Odrzucono pisanie opinii K3",
+        "failed": "Nie udało się napisać opinii K3",
+        "inProgress": "Pisanie opinii K3",
+        "other": "Pisanie opinii K3",
+        "stopped": "Zatrzymano pisanie opinii K3"
       }
     ]
   ],
-  "0bbbf11cb77ddc50": [
+  "6eafde3571a92f05": [
     [
       "status",
       "select",
       {
-        "completed": "Przeszukano narzędzia T3",
-        "declined": "Odrzucono przeszukiwanie narzędzi T3",
-        "failed": "Nie udało się przeszukać narzędzi T3",
-        "inProgress": "Przeszukiwanie narzędzi T3",
-        "other": "Przeszukiwanie narzędzi T3",
-        "stopped": "Zatrzymano przeszukiwanie narzędzi T3"
+        "completed": "Przeszukano narzędzia K3",
+        "declined": "Odrzucono przeszukiwanie narzędzi K3",
+        "failed": "Nie udało się przeszukać narzędzi K3",
+        "inProgress": "Przeszukiwanie narzędzi K3",
+        "other": "Przeszukiwanie narzędzi K3",
+        "stopped": "Zatrzymano przeszukiwanie narzędzi K3"
       }
     ]
   ],

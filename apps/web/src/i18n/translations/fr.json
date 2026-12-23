@@ -10945,31 +10945,31 @@
       }
     ]
   ],
-  "99d5c1ebf7b55fa5": [
+  "21b45284a61d52d5": [
     [
       "status",
       "select",
       {
-        "completed": "Retour T3 rédigé",
-        "declined": "Refus de rédiger un retour T3",
-        "failed": "Impossible de rédiger un retour T3",
-        "inProgress": "Rédaction d’un retour T3",
-        "other": "Rédaction d’un retour T3",
-        "stopped": "Arrêt de la rédaction d’un retour T3"
+        "completed": "Retour K3 rédigé",
+        "declined": "Refus de rédiger un retour K3",
+        "failed": "Impossible de rédiger un retour K3",
+        "inProgress": "Rédaction d’un retour K3",
+        "other": "Rédaction d’un retour K3",
+        "stopped": "Arrêt de la rédaction d’un retour K3"
       }
     ]
   ],
-  "0bbbf11cb77ddc50": [
+  "6eafde3571a92f05": [
     [
       "status",
       "select",
       {
-        "completed": "Outils T3 recherchés",
-        "declined": "Refus de rechercher des outils T3",
-        "failed": "Impossible de rechercher des outils T3",
-        "inProgress": "Recherche d’outils T3",
-        "other": "Recherche d’outils T3",
-        "stopped": "Arrêt de la recherche d’outils T3"
+        "completed": "Outils K3 recherchés",
+        "declined": "Refus de rechercher des outils K3",
+        "failed": "Impossible de rechercher des outils K3",
+        "inProgress": "Recherche d’outils K3",
+        "other": "Recherche d’outils K3",
+        "stopped": "Arrêt de la recherche d’outils K3"
       }
     ]
   ],

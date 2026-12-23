@@ -869,7 +869,7 @@ const make = Effect.gen(function* () {
     },
     via: GuestRequestVia = null,
   ) {
-    const { thread, share } = yield* authorize(session, "session");
+    const { thread, share } = yield* authorize(session, "session", via);
     const dedupeBodies = options?.dedupeBodies === true;
     const textDeltas = options?.textDeltas === true;
     const compactItemBodies = options?.compactItemBodies === true;

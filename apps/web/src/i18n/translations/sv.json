@@ -11055,31 +11055,31 @@
       }
     ]
   ],
-  "99d5c1ebf7b55fa5": [
+  "21b45284a61d52d5": [
     [
       "status",
       "select",
       {
-        "completed": "Skrev T3-feedback",
-        "declined": "Avböjde att skriva T3-feedback",
-        "failed": "Kunde inte skriva T3-feedback",
-        "inProgress": "Skriver T3-feedback",
-        "other": "Skriver T3-feedback",
-        "stopped": "Slutade skriva T3-feedback"
+        "completed": "Skrev K3-feedback",
+        "declined": "Avböjde att skriva K3-feedback",
+        "failed": "Kunde inte skriva K3-feedback",
+        "inProgress": "Skriver K3-feedback",
+        "other": "Skriver K3-feedback",
+        "stopped": "Slutade skriva K3-feedback"
       }
     ]
   ],
-  "0bbbf11cb77ddc50": [
+  "6eafde3571a92f05": [
     [
       "status",
       "select",
       {
-        "completed": "Sökte bland T3-verktyg",
-        "declined": "Avböjde att söka bland T3-verktyg",
-        "failed": "Kunde inte söka bland T3-verktyg",
-        "inProgress": "Söker bland T3-verktyg",
-        "other": "Söker bland T3-verktyg",
-        "stopped": "Slutade söka bland T3-verktyg"
+        "completed": "Sökte bland K3-verktyg",
+        "declined": "Avböjde att söka bland K3-verktyg",
+        "failed": "Kunde inte söka bland K3-verktyg",
+        "inProgress": "Söker bland K3-verktyg",
+        "other": "Söker bland K3-verktyg",
+        "stopped": "Slutade söka bland K3-verktyg"
       }
     ]
   ],

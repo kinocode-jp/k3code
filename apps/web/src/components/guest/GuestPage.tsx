@@ -219,7 +219,10 @@ export function GuestPage({ entry }: { readonly entry?: GuestEntry } = {}) {
   const [{ credential, shareId }] = useState(() => entry ?? takeGuestEntry());
   // A browser that already joined this share goes straight back in, even from the spent link.
   // Sessions are per share, so one for another link never stands in for this one.
-  const [access, setAccess] = useState<GuestAccess>(shareId === null ? "none" : "checking");
+  // 招待のない読み込みは `/session` を確かめず、`/stream` の検証に任せる。
+  const [access, setAccess] = useState<GuestAccess>(
+    shareId === null ? "none" : credential === null ? "session" : "checking",
+  );
   // 断られたストリームをやり直すときは、セッションの画面を作り直す。
   const [attempt, setAttempt] = useState(0);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- fetches whether this browser already has a guest session and ignores the answer after cleanup

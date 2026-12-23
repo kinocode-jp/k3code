@@ -227,7 +227,8 @@ export function restoreFocusOnThreadEnter(
     } else content.focusComposer();
   };
   if (requestedByHandler) remember();
-  else restore();
+  // 表示中のスレッドの枠が有効になっただけのときは、利用者が触った要素からフォーカスを奪わない。
+  else if (content.restoreFocus !== false) restore();
   const reentry = { threadKey, doc: content.root.ownerDocument, restore };
   reentryTargets.add(reentry);
   return () => {

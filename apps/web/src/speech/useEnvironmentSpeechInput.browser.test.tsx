@@ -584,6 +584,8 @@ it.each([
 
 it("reopens setup on a running download without abandoning it", async () => {
   setup({ destination: "env-a" });
+  // おすすめのモデルはブラウザの言語で決まるので、実行する端末の言語に左右されないようにする。
+  using _languages = vi.spyOn(navigator, "languages", "get").mockReturnValue(["en-US"]);
   mocks.modelState = "missing-model";
   mocks.statusModelId = "english";
   mocks.models = [catalogModel("english", ["en"], true)];
@@ -704,7 +706,7 @@ it("cleans text on a cloud-only draft environment only while cleanup is separate
 
 it("keeps a raw recording when the transcription connection changes", async () => {
   setup({ destination: "env-a" });
-  const key = "t3code:voice-raw-audio:v1";
+  const key = "k3code:voice-raw-audio:v1";
   localStorage.setItem(key, "true");
   try {
     await using screen = await render(<Probe acceptsAudio />);
@@ -750,7 +752,7 @@ it("does not re-render the recording editor for microphone levels", async () => 
 it("retries the saved dictation after switching to an audio model", async () => {
   setup({ destination: "env-a" });
   mocks.transcripts = [new Error("Offline"), "recovered"];
-  const key = "t3code:voice-raw-audio:v1";
+  const key = "k3code:voice-raw-audio:v1";
   localStorage.setItem(key, "true");
   try {
     await using screen = await render(<Probe />);
@@ -797,7 +799,7 @@ it("cancels a persistent recording immediately on owner switch when the stored d
 
 it("keeps a raw recording in its thread draft while a question prompt takes the composer", async () => {
   setup({ destination: "env-a" });
-  const key = "t3code:voice-raw-audio:v1";
+  const key = "k3code:voice-raw-audio:v1";
   localStorage.setItem(key, "true");
   try {
     // ChatComposer switches the owner to the question and turns raw audio off while a prompt is open.

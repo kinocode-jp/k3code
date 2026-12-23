@@ -136,9 +136,9 @@ export function BotBookmarkBar({
   const ids = entries.map((entry) => entry.key);
   const saveOrder = (next: string[]) => {
     const visible = new Set(next);
-    let i = 0;
-    const merged = order.map((key) => (visible.has(key) ? next[i++]! : key));
-    setOrder([...merged, ...next.slice(i)]);
+    const moved = next.values();
+    const merged = order.map((key) => (visible.has(key) ? moved.next().value! : key));
+    setOrder([...merged, ...moved]);
   };
   const hasAnyBots = ids.length > 0;
 

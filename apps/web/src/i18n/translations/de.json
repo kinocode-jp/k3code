@@ -10965,31 +10965,31 @@
       }
     ]
   ],
-  "99d5c1ebf7b55fa5": [
+  "21b45284a61d52d5": [
     [
       "status",
       "select",
       {
-        "completed": "T3-Feedback verfasst",
-        "declined": "Verfassen von T3-Feedback abgelehnt",
-        "failed": "T3-Feedback konnte nicht verfasst werden",
-        "inProgress": "T3-Feedback wird verfasst",
-        "other": "T3-Feedback wird verfasst",
-        "stopped": "Verfassen von T3-Feedback abgebrochen"
+        "completed": "K3-Feedback verfasst",
+        "declined": "Verfassen von K3-Feedback abgelehnt",
+        "failed": "K3-Feedback konnte nicht verfasst werden",
+        "inProgress": "K3-Feedback wird verfasst",
+        "other": "K3-Feedback wird verfasst",
+        "stopped": "Verfassen von K3-Feedback abgebrochen"
       }
     ]
   ],
-  "0bbbf11cb77ddc50": [
+  "6eafde3571a92f05": [
     [
       "status",
       "select",
       {
-        "completed": "T3-Tools durchsucht",
-        "declined": "Durchsuchen von T3-Tools abgelehnt",
-        "failed": "T3-Tools konnten nicht durchsucht werden",
-        "inProgress": "T3-Tools werden durchsucht",
-        "other": "T3-Tools werden durchsucht",
-        "stopped": "Durchsuchen von T3-Tools abgebrochen"
+        "completed": "K3-Tools durchsucht",
+        "declined": "Durchsuchen von K3-Tools abgelehnt",
+        "failed": "K3-Tools konnten nicht durchsucht werden",
+        "inProgress": "K3-Tools werden durchsucht",
+        "other": "K3-Tools werden durchsucht",
+        "stopped": "Durchsuchen von K3-Tools abgebrochen"
       }
     ]
   ],
