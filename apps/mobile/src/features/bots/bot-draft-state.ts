@@ -127,3 +127,5 @@ export function editBotDraft(environmentId: EnvironmentId, bot: Bot): BotDraft {
     iconDraft: null,
   };
 }
+
+export type BotPageId = "home" | "history" | "automations" | "memory" | "settings";

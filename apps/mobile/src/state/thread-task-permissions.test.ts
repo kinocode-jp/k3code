@@ -625,7 +625,7 @@ describe("mobile task permissions", () => {
     ["a typed", "Maybe this shade"],
     ["an image-only", ""],
   ])(
-    "moves %s answer's image to the thread draft when an option replaces it, and sends the option alone",
+    "moves %s answer's image to the thread draft on picking an option, keeping typed text as a note",
     async (_kind, typed) => {
       state.grantedEnvironments.add("secondary");
       const requestId = RuntimeRequestId.make("input");
@@ -684,7 +684,12 @@ describe("mobile task permissions", () => {
       await useSelectedThreadRequests().onSubmitUserInput();
       expect(state.answer).toHaveBeenCalledWith({
         environmentId: "secondary",
-        input: { threadId: "thread", requestId: "input", answers: { language: "TypeScript" } },
+        input: {
+          threadId: "thread",
+          requestId: "input",
+          answers: { language: typed ? `TypeScript\n${typed}` : "TypeScript" },
+          ...(typed ? { answerNotes: { language: { answer: "TypeScript", note: typed } } } : {}),
+        },
       });
     },
   );

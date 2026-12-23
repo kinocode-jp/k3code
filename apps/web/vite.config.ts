@@ -31,7 +31,7 @@ const isSingleOriginDev = process.env.K3CODE_SINGLE_ORIGIN_DEV === "1";
 const port = Number(process.env.PORT ?? 5733);
 // The dev runner names the address its announced URL uses; a HOST from .env must not move the
 // bind elsewhere, where another account could serve that URL.
-const runnerHost = process.env.T3CODE_DEV_WEB_HOST?.trim();
+const runnerHost = process.env.K3CODE_DEV_WEB_HOST?.trim();
 const inheritedHost = process.env.HOST?.trim();
 // Desktop dev pins HMR with HOST equal to the runner's host; any other HOST is ignored then.
 const explicitHost = runnerHost && inheritedHost !== runnerHost ? undefined : inheritedHost;

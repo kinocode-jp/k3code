@@ -43,7 +43,7 @@ import { useScheduledTaskEditor } from "../settings/scheduled-task-editor";
 import { startScheduledTaskEditor } from "../settings/scheduled-task-editor-state";
 import { changeDraftBot } from "../settings/scheduledTaskDraft";
 import { useSettingsEnvironmentFilter } from "../settings/settings-environment-filter";
-import { editBotDraft, startBotDraft } from "./bot-draft-state";
+import { type BotPageId, editBotDraft, startBotDraft } from "./bot-draft-state";
 import { BotIconPickerSection } from "./BotIconPickerSection";
 import { useBot, useEnvironmentBots, botOfThread } from "./useBots";
 import { useBotQuiet } from "./useBotQuiet";
@@ -84,8 +84,6 @@ export function BotRouteScreen({
     </SettingsScreen>
   );
 }
-
-export type BotPageId = "home" | "history" | "automations" | "memory" | "settings";
 
 function BotPage(props: {
   readonly environmentId: EnvironmentId;

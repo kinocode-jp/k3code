@@ -333,7 +333,7 @@ export const createDevRunnerEnv = Effect.fn("dev-runner.createDevRunnerEnv")(fun
     PORT: String(webPort),
     // Vite's loadRepoEnv can restore HOST, or this, from .env; set in every mode, it keeps
     // Vite's bind on the announced URL.
-    T3CODE_DEV_WEB_HOST: DEV_WEB_LOOPBACK_HOST,
+    K3CODE_DEV_WEB_HOST: DEV_WEB_LOOPBACK_HOST,
     VITE_DEV_SERVER_URL: devUrl?.toString() ?? `http://${DEV_WEB_LOOPBACK_HOST}:${webPort}`,
   };
 
@@ -858,8 +858,8 @@ export const runDevRunnerWithInput = Effect.fn("dev-runner.runDevRunnerWithInput
   if (input.mode !== "dev:web") {
     const path = yield* Path.Path;
     yield* acquireDevRunnerLock(
-      env.T3CODE_HOME ? path.join(env.T3CODE_HOME, "userdata") : path.join(baseDir, "dev"),
-      `pid ${String(process.pid)}, ${input.mode}, server port ${String(env.T3CODE_PORT)}, web port ${String(env.PORT)}`,
+      env.K3CODE_HOME ? path.join(env.K3CODE_HOME, "userdata") : path.join(baseDir, "dev"),
+      `pid ${String(process.pid)}, ${input.mode}, server port ${String(env.K3CODE_PORT)}, web port ${String(env.PORT)}`,
     );
   }
 

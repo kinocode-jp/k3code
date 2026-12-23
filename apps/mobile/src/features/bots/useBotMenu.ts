@@ -6,8 +6,7 @@ import { useGT } from "gt-react-native";
 
 import { copyTextWithHaptic } from "../../lib/copyTextWithHaptic";
 import { useProjects } from "../../state/entities";
-import { editBotDraft, emptyBotDraft, startBotDraft } from "./bot-draft-state";
-import type { BotPageId } from "./BotRouteScreen";
+import { type BotPageId, editBotDraft, emptyBotDraft, startBotDraft } from "./bot-draft-state";
 import { useBotActions } from "./useBotActions";
 
 const BOT_MENU_PAGES = ["settings", "history", "automations", "memory"] as const;

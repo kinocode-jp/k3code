@@ -13,16 +13,12 @@ import {
   BOT_CHARACTERS,
   BOT_EYE_BLACK,
   BOT_EYE_WHITE,
-  BOT_MUSHROOM_PATHS,
   BOT_MUSHROOM_SHADE,
   getBotCharacter,
-  resolveBotMushroomColors,
-  type BotCharacterSpec,
 } from "@t3tools/shared/botCharacters";
-import Svg, { Circle, Path } from "react-native-svg";
-
 import { ProjectFavicon } from "../../components/ProjectFavicon";
 import { useProjects } from "../../state/entities";
+import { MobileBotCharacterSvg } from "./MobileBotCharacterSvg";
 
 export const MOBILE_BOT_COLOR_HEX: Record<ProjectIconColor, string> = Object.fromEntries(
   Object.entries(BOT_CHARACTER_PALETTES).map(([color, palette]) => [color, palette.body]),
@@ -35,30 +31,6 @@ export const MOBILE_BOT_BODY_COLOR_HEX: Record<ProjectIconColor, string> = Objec
 export const MOBILE_BOT_DEFAULT_BODY_HEX = BOT_MUSHROOM_SHADE.cap;
 export const MOBILE_BOT_EYE_WHITE_HEX = BOT_EYE_WHITE;
 export const MOBILE_BOT_EYE_BLACK_HEX = BOT_EYE_BLACK;
-
-export function MobileBotCharacterSvg(props: {
-  readonly character: BotCharacterSpec;
-  readonly color: ProjectIconColor;
-  readonly eyeColor?: ProjectHexColor | null | undefined;
-  readonly bodyColor?: ProjectBotBodyColor | null | undefined;
-  readonly size: number;
-}) {
-  const colors = resolveBotMushroomColors(props.color, props.bodyColor, props.eyeColor);
-  return (
-    <Svg width={props.size} height={props.size} viewBox="0 0 32 32" fill="none">
-      <Path d={BOT_MUSHROOM_PATHS.stem} fill={colors.stem} />
-      <Path d={BOT_MUSHROOM_PATHS.cap} fill={colors.cap} />
-      <Circle
-        cx={16}
-        cy={13.6}
-        r={4}
-        fill={colors.eye}
-        stroke={colors.eyeStroke ?? undefined}
-        strokeWidth={colors.eyeStroke ? 1.25 : undefined}
-      />
-    </Svg>
-  );
-}
 
 export function MobileBotPresetGlyph(props: {
   readonly name: string;

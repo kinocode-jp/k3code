@@ -24,7 +24,7 @@ import {
   resolveProjectIconSymbol,
   type ProjectIconGlyph,
 } from "../lib/projectIcon";
-import { MobileBotCharacterSvg } from "../features/bots/MobileBotIcon";
+import { MobileBotCharacterSvg } from "../features/bots/MobileBotCharacterSvg";
 import { resolveProjectFaviconColorScheme } from "@t3tools/shared/projectFaviconColorScheme";
 
 import {
