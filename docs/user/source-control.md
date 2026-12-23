@@ -81,7 +81,7 @@ Disabled by default. In **Settings → Environments → Pull request sharing** (
 
 ## Linked pull requests and watching
 
-Threads can link multiple PRs (even across repos on the same host). Creating a PR via Git actions, `gh pr create`, `glab mr create`, or an agent's `link_pull_request` links it automatically (a PR attached only with `link_pull_request` is a reference and does not settle the thread unless the agent marks it as the thread's own work); manage links from **Linked items** or the command palette.
+Threads can link multiple PRs (even across repos on the same host). Creating a PR via Git actions, `gh pr create`, `glab mr create`, or an agent's `link_pull_request` links it automatically (a PR attached only with `link_pull_request`, other than the one for the thread's branch, is a reference and does not settle the thread unless the agent marks it as the thread's own work); manage links from **Linked items** or the command palette.
 For a custom review URL, give the agent the full URL, repository path, and numeric review ID.
 Without a supported hosting integration, the link is saved but its status cannot be tracked.
 
