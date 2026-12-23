@@ -88,7 +88,7 @@ export type PullRequestTargetInput = typeof PullRequestTargetInput.Type;
 const reviewTarget = Schema.optional(
   Schema.Boolean.annotate({
     description:
-      "Set if the PR is this thread's own work, so its merge can settle the thread. Not for reference links.",
+      "Set if the PR is this thread's own work, so its merge can settle the thread. Set it before the merge. Not for reference links.",
   }),
 );
 
@@ -821,7 +821,8 @@ const CreatePullRequestTool = Tool.make("pull_request_create", {
     head: Schema.optional(TrimmedNonEmptyString),
     repositoryFolder: Schema.optional(
       TrimmedNonEmptyString.annotate({
-        description: "Project folder name of the repository, when the project holds several.",
+        description:
+          "Project folder name (or path) of the repository, when the project holds several.",
       }),
     ),
     title: TrimmedNonEmptyString,

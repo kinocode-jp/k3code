@@ -526,13 +526,22 @@ const make = Effect.gen(function* () {
         ),
       );
     const repositories = folders.filter((folder) => folder.isGitRepository);
-    const names = repositories.map((folder) => folder.name).join(", ");
+    // Folders can share a name, and then only the path tells them apart.
+    const names = repositories
+      .map((folder) =>
+        repositories.some((other) => other !== folder && other.name === folder.name)
+          ? folder.path
+          : folder.name,
+      )
+      .join(", ");
     if (repositoryFolder !== undefined) {
-      const named = repositories.filter((folder) => folder.name === repositoryFolder);
+      const named = repositories.filter(
+        (folder) => folder.name === repositoryFolder || folder.path === repositoryFolder,
+      );
       if (named.length === 1) return named[0]!.path;
       return yield* new PullRequestForgeError({
         local: "unknown-repository-folder",
-        detail: `No single repository folder is named ${repositoryFolder}. ${names === "" ? "This project lists none, so omit repositoryFolder." : `Folders: ${names}.`}`,
+        detail: `No single repository folder matches ${repositoryFolder}. ${names === "" ? "This project lists none, so omit repositoryFolder." : `Folders: ${names}.`}`,
       });
     }
     if (repositories.length <= 1) return repositories[0]?.path ?? own;

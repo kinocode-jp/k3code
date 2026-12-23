@@ -394,7 +394,7 @@ it.layer(layerBaseSupport)("pull requests toolkit", (it) => {
 
     it.effect("marks a new or already linked PR as the review target only when asked", () =>
       Effect.gen(function* () {
-        const harness = yield* makeHarness({ thread: makeThread([makeLink(1)]) });
+        const harness = yield* makeHarness({ thread: makeThread([makeLink(1), makeLink(3)]) });
         const url = (number: number) => `https://github.com/t3tools/t3code/pull/${number}`;
         yield* harness.call("link_pull_request", { url: url(1) });
         yield* harness.call("link_pull_request", { url: url(1), reviewTarget: false });
@@ -403,10 +403,11 @@ it.layer(layerBaseSupport)("pull requests toolkit", (it) => {
         expect(
           yield* harness.call("link_pull_request", { url: url(1), reviewTarget: true }),
         ).toMatchObject({ alreadyLinked: true });
-        yield* harness.call("link_pull_requests", { urls: [url(2)], reviewTarget: true });
+        yield* harness.call("link_pull_requests", { urls: [url(2), url(3)], reviewTarget: true });
         expect(yield* Ref.get(harness.commands)).toMatchObject([
           { number: 1, source: "agent", reviewTarget: true },
           { number: 2, source: "agent", reviewTarget: true },
+          { number: 3, source: "agent", reviewTarget: true },
         ]);
       }),
     );
@@ -1485,7 +1486,11 @@ it.layer(layerBaseSupport)("pull requests toolkit", (it) => {
         expect(opened).toEqual([]);
 
         yield* harness.call("pull_request_create", { ...args, repositoryFolder: "api" });
-        expect(opened).toEqual(["/workspace/project/api"]);
+        yield* harness.call("pull_request_create", {
+          ...args,
+          repositoryFolder: "/workspace/project/site",
+        });
+        expect(opened).toEqual(["/workspace/project/api", "/workspace/project/site"]);
       }),
     );
 
