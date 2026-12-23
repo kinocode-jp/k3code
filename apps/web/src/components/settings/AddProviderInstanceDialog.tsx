@@ -37,7 +37,6 @@ import { Button } from "../ui/button";
 import { Dialog } from "../ui/dialog";
 import { Badge } from "../ui/badge";
 import { Input } from "../ui/input";
-import { Link } from "@tanstack/react-router";
 import { RadioGroup } from "../ui/radio-group";
 import { toastManager } from "../ui/toast";
 import { providerClients } from "./providerDriverMeta";
@@ -748,25 +747,6 @@ export function AddProviderInstanceDialog({
                 variant="plain"
                 className={cn(wizardStep !== identityStep && "hidden")}
               >
-                {driver === "pi" ? (
-                  <SettingsRow
-                    title={gt`Gemini Web`}
-                    control={
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => onOpenChange(false)}
-                        render={
-                          <Link
-                            to="/settings/tools"
-                            hash="colab-gpu"
-                            search={{ machine: environmentId }}
-                          />
-                        }
-                      >{gt`Google accounts`}</Button>
-                    }
-                  />
-                ) : null}
                 <SettingsRow
                   title={
                     <label htmlFor="add-provider-label">

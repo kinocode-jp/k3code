@@ -121,84 +121,6 @@ export const GoogleWorkspaceResult = Schema.Struct({
   limit: Schema.optionalKey(Schema.String),
 });
 export type GoogleWorkspaceResult = typeof GoogleWorkspaceResult.Type;
-export const GoogleGeminiModel = Schema.Literals(["auto", "fast", "thinking", "pro"]);
-export type GoogleGeminiModel = typeof GoogleGeminiModel.Type;
-export const GoogleGeminiAspectRatio = Schema.Literals([
-  "1:1",
-  "16:9",
-  "9:16",
-  "4:3",
-  "3:4",
-  "3:2",
-  "2:3",
-  "4:5",
-  "5:4",
-  "21:9",
-]);
-export type GoogleGeminiAspectRatio = typeof GoogleGeminiAspectRatio.Type;
-export const GoogleGeminiOperation = Schema.Union([
-  Schema.Struct({ op: Schema.Literal("quota") }),
-  Schema.Struct({
-    op: Schema.Literal("ask"),
-    chat: Schema.optionalKey(Schema.Boolean),
-    prompt: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(100_000)),
-    model: Schema.optionalKey(GoogleGeminiModel),
-    system: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(20_000))),
-    imagePaths: Schema.optionalKey(
-      Schema.Array(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(4096))).check(
-        Schema.isMaxLength(4),
-      ),
-    ),
-  }),
-  Schema.Struct({
-    op: Schema.Literal("search"),
-    query: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(8_000)),
-    model: Schema.optionalKey(Schema.Literals(["fast", "pro"])),
-  }),
-  Schema.Struct({
-    op: Schema.Literal("generateImage"),
-    prompt: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(32_000)),
-    aspectRatio: Schema.optionalKey(GoogleGeminiAspectRatio),
-    referenceImagePaths: Schema.optionalKey(
-      Schema.Array(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(4096))).check(
-        Schema.isMaxLength(4),
-      ),
-    ),
-    outputPath: Schema.optionalKey(
-      Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(4096)),
-    ),
-  }),
-  Schema.Struct({
-    op: Schema.Literal("youtube"),
-    url: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(2048)),
-    prompt: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(16_000))),
-  }),
-]);
-export type GoogleGeminiOperation = typeof GoogleGeminiOperation.Type;
-export const GoogleGeminiResult = Schema.Struct({
-  kind: Schema.Literal("gemini"),
-  text: Schema.optionalKey(Schema.String),
-  model: Schema.optionalKey(Schema.String),
-  sources: Schema.optionalKey(
-    Schema.Array(
-      Schema.Struct({
-        title: Schema.String,
-        url: Schema.String,
-      }),
-    ),
-  ),
-  images: Schema.optionalKey(
-    Schema.Array(
-      Schema.Struct({
-        path: Schema.String,
-        mimeType: Schema.String,
-        width: Schema.optionalKey(Schema.Number),
-        height: Schema.optionalKey(Schema.Number),
-      }),
-    ),
-  ),
-});
-export type GoogleGeminiResult = typeof GoogleGeminiResult.Type;
 export const GoogleUsageRequest = Schema.Union([
   Schema.Struct({ action: Schema.Literal("accounts") }),
   Schema.Struct({
@@ -217,34 +139,7 @@ export const GoogleUsageRequest = Schema.Union([
     operation: GoogleWorkspaceOperation,
   }),
   Schema.Struct({
-    action: Schema.Literals([
-      "projects",
-      "login",
-      "gemini",
-      "geminiStatus",
-      "connectGeminiChat",
-      "forgetGeminiChat",
-      "forgetGemini",
-      "disconnect",
-    ]),
-  }),
-  Schema.Struct({
-    action: Schema.Literal("connectGemini"),
-    email: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(254))),
-  }),
-  Schema.Struct({
-    action: Schema.Literal("updateGeminiAccess"),
-    agent: Schema.Boolean,
-    youtube: Schema.Boolean,
-  }),
-  Schema.Struct({
-    action: Schema.Literal("saveGeminiClient"),
-    /** A Google OAuth client for an installed app, as Google Cloud Console exports it. */
-    clientJson: Schema.String.check(Schema.isMaxLength(8_192)),
-  }),
-  Schema.Struct({
-    action: Schema.Literal("geminiTool"),
-    operation: GoogleGeminiOperation,
+    action: Schema.Literals(["projects", "login", "disconnect"]),
   }),
   Schema.Struct({
     action: Schema.Literals(["services", "catalog", "credits", "connectCredits"]),
@@ -259,15 +154,6 @@ export const GoogleUsageRequest = Schema.Union([
 export type GoogleUsageRequest = typeof GoogleUsageRequest.Type;
 export const GoogleUsageResult = Schema.Union([
   GoogleWorkspaceResult,
-  GoogleGeminiResult,
-  Schema.Struct({
-    kind: Schema.Literal("geminiStatus"),
-    chat: Schema.optionalKey(Schema.Boolean),
-    configured: Schema.Boolean,
-    signedIn: Schema.Boolean,
-    agent: Schema.Boolean,
-    youtube: Schema.Boolean,
-  }),
   Schema.Struct({
     kind: Schema.Literal("accounts"),
     configured: Schema.Boolean,

@@ -1,5 +1,4 @@
 import { graphemeSegmenter } from "../../../utils/graphemePrefix.ts";
-import { geminiTool } from "../../../mcpApps/GoogleGemini.ts";
 import { workspace } from "../../../mcpApps/GoogleWorkspace.ts";
 import {
   type McpServerConfig,
@@ -311,19 +310,6 @@ export const layer = McpToolAccess.toLayer(EnvironmentToolkit, {
         request ? { action: "workspace", ...request } : { action: "accounts" },
         true,
       );
-    }),
-  ),
-  t3_gemini: McpToolAccess.writesEnvironment(({ operation }) =>
-    Effect.gen(function* () {
-      const { scope } = yield* access;
-      if (
-        operation.op === "ask" &&
-        operation.chat &&
-        scope.thread?.providerInstanceId !== "pi_k3_gemini"
-      ) {
-        return { kind: "error", reason: "permission" } as const;
-      }
-      return yield* geminiTool(operation);
     }),
   ),
   t3_environment_read: McpToolAccess.reads(() =>

@@ -8,7 +8,6 @@ import * as Semaphore from "effect/Semaphore";
 
 import { ServerConfig } from "../config.ts";
 import * as ProcessRunner from "../processRunner.ts";
-import { gemini } from "./GoogleGemini.ts";
 import { workspace } from "./GoogleWorkspace.ts";
 import { readCredits } from "./googleCredits.ts";
 
@@ -42,9 +41,7 @@ type Reason = Extract<GoogleUsageResult, { kind: "error" }>["reason"];
 const error = (reason: Reason): GoogleUsageResult => ({ kind: "error", reason });
 
 export const make = Effect.fn("GoogleUsage.make")(function* () {
-  const runWorkspace = yield* Effect.context<
-    Effect.Services<ReturnType<typeof workspace>> | Effect.Services<ReturnType<typeof gemini>>
-  >();
+  const runWorkspace = yield* Effect.context<Effect.Services<ReturnType<typeof workspace>>>();
   const runner = yield* ProcessRunner.make();
   const config = yield* ServerConfig;
   const fs = yield* FileSystem.FileSystem;
@@ -95,17 +92,6 @@ export const make = Effect.fn("GoogleUsage.make")(function* () {
         case "login":
           yield* gcloud("auth", "login");
           return { kind: "done" };
-        case "gemini":
-        case "geminiStatus":
-        case "connectGeminiChat":
-        case "forgetGeminiChat":
-        case "forgetGemini":
-          return yield* gemini({ action: input.action }).pipe(Effect.provide(runWorkspace));
-        case "connectGemini":
-        case "updateGeminiAccess":
-        case "geminiTool":
-        case "saveGeminiClient":
-          return yield* gemini(input).pipe(Effect.provide(runWorkspace));
         case "projects": {
           const [list, current] = yield* Effect.all(
             [

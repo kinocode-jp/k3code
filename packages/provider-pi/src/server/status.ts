@@ -154,7 +154,7 @@ const makePiDiscoveryConnection = Effect.fnUntraced(function* (
     launchArgs,
     environment,
     mcpSession: undefined,
-    extensionPath: launchArgs.includes("k3-gemini") ? environment.K3_GEMINI_PROBE_PATH : undefined,
+    extensionPath: undefined,
     ephemeral: true,
     disableExtensions: textGenerationLaunch,
     disableTools: textGenerationLaunch,

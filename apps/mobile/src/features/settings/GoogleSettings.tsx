@@ -10,7 +10,6 @@ import {
   matchesColabTransport,
   type ColabLocation,
 } from "@t3tools/client-runtime/colab-storage";
-import { geminiChatMutation, geminiDriver, geminiId } from "@t3tools/client-runtime/gemini-chat";
 import { ProviderAccount } from "./SettingsProviderAccountsRouteScreen";
 import { useSeenHighlight } from "./useSeenHighlight";
 import { useAtomValue } from "@effect/atom-react";
@@ -32,7 +31,6 @@ import {
 import { Linking, View } from "react-native";
 import { useGT } from "gt-react-native";
 import { Fragment, useEffect, useRef, useState } from "react";
-import { AsyncResult } from "effect/reactivity";
 import { AppText as Text, AppTextInput } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
@@ -43,7 +41,6 @@ import { serverEnvironment } from "../../state/server";
 import { useNowMinuteMs } from "../../lib/clock";
 import { AccountLimits } from "../usage/UsageLimitsSection";
 import { openSettingsForHost } from "./settings-navigation";
-import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
 import { useEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { SettingsSection } from "./components/SettingsSection";
@@ -272,19 +269,11 @@ function GoogleHost({ target }: { readonly target: SettingsTarget }) {
   const { environmentId, serverConfig } = target;
   const hostName = [target.label, target.displayUrl ?? environmentId].join(" · ");
   const canGoogle = useAtomValue(serverEnvironment.googleUsage.permissionAtom(environmentId));
-  const canWrite = useAtomValue(
-    serverEnvironment.mutateProviderInstance.permissionAtom(environmentId),
-  );
-  const mutate = useAtomCommand(serverEnvironment.mutateProviderInstance, { reportFailure: true });
-  const [showQuota, setShowQuota] = useState(false);
   const canColab = useAtomValue(serverEnvironment.colabDashboard.permissionAtom(environmentId));
   const canManage = useEnvironmentScope(environmentId, AuthProvidersManageScope);
   const google = useAtomCommand(serverEnvironment.googleUsage, { reportFailure: true });
   const inspect = useAtomCommand(serverEnvironment.colabDashboard, { reportFailure: true });
   const update = useAtomCommand(serverEnvironment.updateSettings, { reportFailure: true });
-  const prefs = useAtomValue(mobilePreferencesAtom);
-  const save = useAtomCommand(saveMobilePreferences);
-  const auto = AsyncResult.isSuccess(prefs) && prefs.value.autoGeminiUsage === true;
   // 解除は別の操作の待ち中にも動くので、実行中の件数で数える。
   const [running, setRunning] = useState(0);
   const busy = running > 0;
@@ -313,9 +302,6 @@ function GoogleHost({ target }: { readonly target: SettingsTarget }) {
   const workspaceAccount =
     workspaceAccounts?.accounts.find((a) => a.id === chosenAccount) ??
     workspaceAccounts?.accounts[0];
-  const [gemini, setGemini] = useState<Balances>();
-  const [geminiStatus, setGeminiStatus] =
-    useState<Extract<GoogleUsageResult, { kind: "geminiStatus" }>>();
   const [credits, setCredits] = useState<Balances>();
   const [dashboard, setDashboard] = useState<ColabDashboard>();
   const [projects, setProjects] = useState<readonly string[]>([]);
@@ -346,14 +332,10 @@ function GoogleHost({ target }: { readonly target: SettingsTarget }) {
     busy: gt`A billing check is already running on this host.`,
   };
   const run = async (input: GoogleUsageRequest): Promise<GoogleUsageResult | undefined> => {
-    const refreshing = input.action === "connectGemini" || input.action === "forgetGemini";
-    // サインイン待ちの間は、接続解除の行を残すために状態を消さない。
-    if (input.action === "forgetGemini") setGeminiStatus(undefined);
     const waits = ["connectWorkspace", "connectCredits", "login"].includes(input.action);
     const result = waits
       ? await cancellable(input.action, (signal) => google({ environmentId, input }, { signal }))
       : await google({ environmentId, input });
-    if (refreshing) await run({ action: "geminiStatus" });
     if (result._tag !== "Success") return;
     const data = result.value;
     switch (data.kind) {
@@ -370,12 +352,8 @@ function GoogleHost({ target }: { readonly target: SettingsTarget }) {
         showData(data);
         if (input.action === "workspace") setLastOp(input.operation);
         break;
-      case "geminiStatus":
-        setGeminiStatus(data);
-        break;
       case "balances":
-        if (input.action === "gemini" || input.action === "connectGemini") setGemini(data);
-        else setCredits(data);
+        setCredits(data);
         break;
       case "projects":
         setProjects(data.projects);
@@ -386,7 +364,6 @@ function GoogleHost({ target }: { readonly target: SettingsTarget }) {
         else setEnabled(data.services);
         break;
       case "error":
-        if (input.action === "gemini" || input.action === "connectGemini") setGemini(undefined);
         if (input.action === "credits" || input.action === "connectCredits") setCredits(undefined);
         if (input.action === "services") setEnabled(undefined);
         if (input.action === "projects" || input.action === "login") {
@@ -397,13 +374,9 @@ function GoogleHost({ target }: { readonly target: SettingsTarget }) {
         break;
       case "done":
         if (input.action === "disconnect") setCredits(undefined);
-        if (input.action === "forgetGemini") {
-          setGemini(undefined);
-        }
         if (input.action === "enable" || input.action === "disable")
           await run({ action: "services", project });
         if (input.action === "login") await run({ action: "projects" });
-        if (input.action === "connectGemini") await run({ action: "gemini" });
         if (input.action === "connectCredits") await run({ action: "credits", project });
     }
     return data;
@@ -510,12 +483,8 @@ function GoogleHost({ target }: { readonly target: SettingsTarget }) {
     initial.current = true;
     void execute(async () => {
       await run({ action: "accounts" });
-      const status = await run({ action: "geminiStatus" });
-      // 専用クライアントがないホストで残量を問い合わせると、開くたびにエラーの通知が出る。
-      if (auto && status?.kind === "geminiStatus" && status.configured)
-        await run({ action: "gemini" });
     });
-  }, [auto, canGoogle, busy, execute, run]);
+  }, [canGoogle, busy, execute, run]);
   const row = (
     label: string,
     fn: () => Promise<unknown>,
@@ -561,34 +530,6 @@ function GoogleHost({ target }: { readonly target: SettingsTarget }) {
     cancelled: gt`Cancelled`,
     stopping: gt`Stopping…`,
     unknown: gt`Unknown`,
-  };
-  const canConfigureChat =
-    canManage &&
-    canWrite &&
-    isManagedDriverAllowed(serverConfig.managedPolicy, geminiDriver) &&
-    !isManagedSettingPath(serverConfig.managedPolicy, `providerInstances.${geminiId}`);
-  const configureChat = async (enabled: boolean) => {
-    const mutation = geminiChatMutation(serverConfig.settings.providerInstances, enabled);
-    if (!canConfigureChat || (enabled && !mutation)) return;
-    const result = await google({
-      environmentId,
-      input: { action: enabled ? "connectGeminiChat" : "forgetGeminiChat" },
-    });
-    if (result._tag !== "Success") return;
-    if (result.value.kind === "error") {
-      Dialog.alert(gt`Google request failed`, messages[result.value.reason]);
-      return;
-    }
-    if (result.value.kind !== "done") return;
-    if (mutation) {
-      const saved = await mutate({
-        environmentId,
-        input: { patch: {}, providerInstanceMutation: mutation },
-      });
-      if (saved._tag === "Success" && enabled)
-        Dialog.alert(gt`Select Gemini Web in the chat model picker.`);
-    }
-    await run({ action: "geminiStatus" });
   };
   const account = dashboard?.account;
   return (
@@ -1017,108 +958,6 @@ function GoogleHost({ target }: { readonly target: SettingsTarget }) {
       ) : null}
       {canGoogle ? (
         <>
-          <SettingsSection
-            title={gt`Gemini Web`}
-            footer={gt`Sign in with Google on the host to let K3 Code send chat and tool results to Gemini Web. Pi runs local tools. Unofficial access may put your account at risk.`}
-          >
-            {!geminiStatus?.chat || !serverConfig.settings.providerInstances[geminiId]?.enabled
-              ? row(
-                  gt`Sign in with Google`,
-                  () => configureChat(true),
-                  undefined,
-                  !canConfigureChat || !geminiStatus,
-                )
-              : null}
-            {geminiStatus?.chat
-              ? row(
-                  gt`Disconnect Gemini Web`,
-                  () => configureChat(false),
-                  gt`Disconnect Gemini Web on this host?`,
-                  !canConfigureChat,
-                  // 残量確認のサインインは応答を最大3分待つので、解除はその間も押せるようにする。
-                  false,
-                )
-              : null}
-            {geminiStatus?.configured || geminiStatus?.signedIn ? (
-              <SettingsRow
-                icon="gearshape"
-                label={gt`Quota and agent access`}
-                onPress={() => setShowQuota(!showQuota)}
-              />
-            ) : null}
-          </SettingsSection>
-          {showQuota && (geminiStatus?.configured || geminiStatus?.signedIn) ? (
-            <SettingsSection
-              title={gt`Quota and agent access`}
-              footer={gt`Connects directly to Google's unofficial Gemini Web endpoint from the host.`}
-            >
-              {geminiStatus.configured ? (
-                <>
-                  {balances(gemini)}
-                  {row(gt`Sign in with Google`, () => {
-                    const email =
-                      hint ||
-                      providers?.find(
-                        (p) =>
-                          p.driver === "antigravity" &&
-                          p.enabled &&
-                          p.auth.status === "authenticated" &&
-                          p.auth.email,
-                      )?.auth.email;
-                    return run({ action: "connectGemini", ...(email ? { email } : {}) });
-                  })}
-                  {row(gt`Refresh usage`, () => run({ action: "gemini" }))}
-                </>
-              ) : null}
-              {geminiStatus?.signedIn ? (
-                <>
-                  <SettingsSwitchRow
-                    icon="gearshape"
-                    label={gt`Allow agents on this host to use Gemini Web (ask, search, image generation)`}
-                    value={geminiStatus.agent}
-                    disabled={busy}
-                    onValueChange={(value) =>
-                      void execute(() =>
-                        run({
-                          action: "updateGeminiAccess",
-                          agent: value,
-                          youtube: value && geminiStatus.youtube,
-                        }),
-                      )
-                    }
-                  />
-                  <SettingsSwitchRow
-                    icon="gearshape"
-                    label={gt`Allow YouTube video analysis (opt-in)`}
-                    value={geminiStatus.agent && geminiStatus.youtube}
-                    disabled={busy || !geminiStatus.agent}
-                    onValueChange={(value) =>
-                      void execute(() =>
-                        run({
-                          action: "updateGeminiAccess",
-                          agent: true,
-                          youtube: value,
-                        }),
-                      )
-                    }
-                  />
-                </>
-              ) : null}
-              {row(
-                gt`Remove Gemini session`,
-                () => run({ action: "forgetGemini" }),
-                gt`Disconnect Gemini Web on this host?`,
-              )}
-              {geminiStatus.configured ? (
-                <SettingsSwitchRow
-                  icon="clock"
-                  label={gt`Refresh Gemini when opened`}
-                  value={auto}
-                  onValueChange={(value) => void save({ autoGeminiUsage: value })}
-                />
-              ) : null}
-            </SettingsSection>
-          ) : null}
           <SettingsSection title={gt`Google Cloud`}>
             {row(gt`Sign in to Google Cloud`, () => run({ action: "login" }))}
             {cancelRow("login")}
