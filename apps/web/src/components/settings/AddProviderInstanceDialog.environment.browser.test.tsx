@@ -147,22 +147,6 @@ describe("AddProviderInstanceDialog environment routing", () => {
     expect(input("#api-service-key").value).toBe("");
     expect(settingsHooks.mutate).not.toHaveBeenCalled();
   });
-  it("links Pi users to Gemini management without changing the default Pi instance", async () => {
-    setup();
-    settingsHooks.read.mockReturnValue({
-      providerInstances: { pi: { driver: "pi", enabled: true } },
-    });
-    await using _screen = await render(dialog());
-    const pi = [...document.querySelectorAll<HTMLElement>('[role="radio"]')].find(
-      (option) => option.textContent?.trim() === "Pi",
-    );
-    expect(pi).toBeDefined();
-    await act(async () => pi!.click());
-    await click("Next");
-    expect(document.querySelector('a[href*="#colab-gpu"]')).not.toBeNull();
-    expect(settingsHooks.mutate).not.toHaveBeenCalled();
-  });
-
   it("chooses an unused identity for another account without replacing configured instances", async () => {
     setup();
     settingsHooks.read.mockReturnValue({

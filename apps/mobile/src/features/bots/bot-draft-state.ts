@@ -37,6 +37,8 @@ export type BotDraft = {
   /** A project whose folder the bot also works in; null for its own folder only. */
   readonly folderProjectId: ProjectId | null;
   readonly modelSelection: ModelSelection | null;
+  /** Options changed without picking a model; they apply only while that model is shown. */
+  readonly optionSelection: ModelSelection | null;
   readonly runtimeMode: RuntimeMode | null;
   readonly inheritFromBotId: BotId | null;
   readonly inheritSoul: boolean;
@@ -76,6 +78,7 @@ export function botDraftHasChanges(session: BotDraftSession | null): boolean {
     initial.purpose !== current.purpose ||
     initial.folderProjectId !== current.folderProjectId ||
     JSON.stringify(initial.modelSelection) !== JSON.stringify(current.modelSelection) ||
+    JSON.stringify(initial.optionSelection) !== JSON.stringify(current.optionSelection) ||
     initial.runtimeMode !== current.runtimeMode ||
     initial.inheritFromBotId !== current.inheritFromBotId ||
     initial.inheritSoul !== current.inheritSoul ||
@@ -95,6 +98,7 @@ export function emptyBotDraft(environmentId: EnvironmentId): BotDraft {
     purpose: "",
     folderProjectId: null,
     modelSelection: null,
+    optionSelection: null,
     runtimeMode: null,
     inheritFromBotId: null,
     inheritSoul: true,
@@ -114,6 +118,7 @@ export function editBotDraft(environmentId: EnvironmentId, bot: Bot): BotDraft {
     purpose: bot.purpose ?? "",
     folderProjectId: null,
     modelSelection: null,
+    optionSelection: null,
     runtimeMode: null,
     inheritFromBotId: null,
     inheritSoul: false,

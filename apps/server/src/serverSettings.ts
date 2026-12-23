@@ -157,6 +157,19 @@ function migrateProviderDisplayNames(settings: ServerSettings): ServerSettings {
   return { ...settings, providerInstances, providerDisplayNamesMigrated: true };
 }
 
+// 利用者が起動引数を書き換えた場合は、本人の設定とみなして残す。
+function removeRetiredGeminiWeb(settings: ServerSettings): ServerSettings {
+  const id = ProviderInstanceId.make("pi_k3_gemini");
+  const config = settings.providerInstances[id]?.config;
+  if (
+    !Predicate.isObject(config) ||
+    config.launchArgs !== "--no-extensions --provider k3-gemini --model auto --models k3-gemini/*"
+  )
+    return settings;
+  const { [id]: _removed, ...providerInstances } = settings.providerInstances;
+  return { ...settings, providerInstances };
+}
+
 const normalizeServerSettings = (
   settings: ServerSettings,
 ): Effect.Effect<ServerSettings, ServerSettingsError> =>
@@ -973,7 +986,7 @@ function foldLegacyProjectSettings(
 }
 
 const make = Effect.gen(function* () {
-  const { settingsPath } = yield* ServerConfig.ServerConfig;
+  const { settingsPath, stateDir, secretsDir } = yield* ServerConfig.ServerConfig;
   const fs = yield* FileSystem.FileSystem;
   const pathService = yield* Path.Path;
   const secretStore = yield* ServerSecretStore.ServerSecretStore;
@@ -1114,6 +1127,14 @@ const make = Effect.gen(function* () {
   );
 
   const loadSettingsFromDisk = Effect.gen(function* () {
+    // 廃止した Gemini 連携の Google ログイン情報を消す。
+    yield* secretStore.remove("google-gemini-web-oauth").pipe(Effect.ignore);
+    yield* fs
+      .remove(pathService.join(stateDir, "gemini-chat-browser"), { recursive: true, force: true })
+      .pipe(Effect.ignore);
+    yield* fs
+      .remove(pathService.join(secretsDir, "gemini-oauth.json"), { force: true })
+      .pipe(Effect.ignore);
     let settings = managed.defaults;
     let legacyProviders: Readonly<Record<string, unknown>> | undefined;
     let legacySourceControl: Parameters<typeof migrateLegacySourceControlSettings>[1] = {};
@@ -1201,7 +1222,7 @@ const make = Effect.gen(function* () {
       ),
     );
     const folded = settingsFileTrusted
-      ? foldLegacyProjectSettings(loaded, legacyProjectRows)
+      ? removeRetiredGeminiWeb(foldLegacyProjectSettings(loaded, legacyProjectRows))
       : loaded;
     // Remove retired keys only after copying secrets and writing the new file; failures retry on next load.
     const legacySecretsCopied = yield* Effect.forEach(

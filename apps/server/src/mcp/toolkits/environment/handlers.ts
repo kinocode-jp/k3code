@@ -1,5 +1,4 @@
 import { graphemeSegmenter } from "../../../utils/graphemePrefix.ts";
-import { geminiTool } from "../../../mcpApps/GoogleGemini.ts";
 import { workspace } from "../../../mcpApps/GoogleWorkspace.ts";
 import {
   type McpServerConfig,
@@ -23,6 +22,7 @@ import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import { readCaller, unavailable } from "../../threadAccess.ts";
 import { EnvironmentToolkit } from "./tools.ts";
+import { mailAccessGuide } from "./mail.ts";
 
 const MARK = /^\p{M}/u;
 
@@ -313,17 +313,11 @@ export const layer = McpToolAccess.toLayer(EnvironmentToolkit, {
       );
     }),
   ),
-  t3_gemini: McpToolAccess.writesEnvironment(({ operation }) =>
+  t3_mail: McpToolAccess.reads(() =>
     Effect.gen(function* () {
-      const { scope } = yield* access;
-      if (
-        operation.op === "ask" &&
-        operation.chat &&
-        scope.thread?.providerInstanceId !== "pi_k3_gemini"
-      ) {
-        return { kind: "error", reason: "permission" } as const;
-      }
-      return yield* geminiTool(operation);
+      const { settings } = yield* access;
+      const current = yield* settings.getSettings.pipe(Effect.mapError(unavailable));
+      return mailAccessGuide(current.mail);
     }),
   ),
   t3_environment_read: McpToolAccess.reads(() =>

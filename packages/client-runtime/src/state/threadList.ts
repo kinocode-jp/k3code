@@ -532,12 +532,15 @@ export function botThreadToOpen(
   now: string,
 ): EnvironmentThreadShell | null {
   const awake = threads.filter((thread) => !effectiveSnoozed(thread, { now }));
+  const open = awake.filter((thread) => thread.settledOverride !== "settled");
+  // 対応済みの未読は件数に出ないので、開き先でも新着として扱わない。
   const news = awake.filter(
     (thread) =>
       threadAttention(thread, now) !== null ||
-      (!threadRuntimeIsActive(thread.runtime) && hasUnseenCompletion(thread)),
+      (thread.settledOverride !== "settled" &&
+        !threadRuntimeIsActive(thread.runtime) &&
+        hasUnseenCompletion(thread)),
   );
-  const open = awake.filter((thread) => thread.settledOverride !== "settled");
   const candidates = [news, open, awake].find((group) => group.length > 0) ?? threads;
   const activityAt = (thread: EnvironmentThreadShell) =>
     Date.parse(resolveThreadActivityTimestamp(thread) ?? thread.createdAt);

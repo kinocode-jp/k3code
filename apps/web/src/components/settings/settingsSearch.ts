@@ -1355,7 +1355,7 @@ const SETTINGS_SEARCH_ITEMS = [
     environmentOnly: true,
     searchTerms: [
       msg(
-        "Antigravity Google Drive Gmail Calendar Docs Sheets Workspace Google One Gemini Web YouTube GCP Cloud credits Colab GPU Google AI Ultra CUDA L4 A100 H100 compute units jobs",
+        "Antigravity Google Drive Gmail Calendar Docs Sheets Workspace Google One GCP Cloud credits Colab GPU Google AI Ultra CUDA L4 A100 H100 compute units jobs",
       ),
     ],
   },
@@ -1370,6 +1370,14 @@ const SETTINGS_SEARCH_ITEMS = [
       msg("tools mcp server add edit remove sign in sign out oauth gateway connector token revoke"),
       msg("import mcp servers claude codex grok cursor kiro antigravity config"),
     ],
+  },
+  {
+    id: "mail",
+    title: msg("Mail"),
+    to: "/settings/tools",
+    scope: "environment",
+    environmentOnly: true,
+    searchTerms: [msg("Add mail Gmail email inbox browser Chrome")],
   },
   {
     id: "external-code-mcp",

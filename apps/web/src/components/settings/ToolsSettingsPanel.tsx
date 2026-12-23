@@ -55,6 +55,7 @@ import { Spinner } from "../ui/spinner";
 import { toastManager } from "../ui/toast";
 import { CloudStorageSection } from "./CloudStorageSection";
 import { ColabSection } from "./ColabSection";
+import { MailAccessSection } from "./MailAccessSection";
 import { useMcpServerDialog } from "./McpServerDialog";
 import { ExternalCodeMcpSection } from "./ExternalCodeMcpSection";
 import { SettingsPageContainer, SettingsRow, SettingsSection } from "./settingsLayout";
@@ -196,10 +197,36 @@ function ToolsSections({ environmentId }: { readonly environmentId: EnvironmentI
       canEdit={canEdit}
     />
   );
+  const mail = (
+    <MailAccessSection
+      environmentId={environmentId}
+      disabled={
+        !canWriteSettings ||
+        settings === null ||
+        projectScoped ||
+        isManagedSettingPath(policy, "mail")
+      }
+      disabledReason={
+        isManagedSettingPath(policy, "mail")
+          ? managed
+          : !canWriteSettings
+            ? gt`This connection lacks permission to change settings on the selected environment.`
+            : projectScoped
+              ? gt`Mail applies to the whole environment. Select All projects to change it.`
+              : undefined
+      }
+    />
+  );
   if (!show("mcp-servers"))
     return (
       <SettingsPageContainer>
-        {show("cloud-storage") ? <CloudStorageSection environmentId={environmentId} /> : colab}
+        {show("cloud-storage") ? (
+          <CloudStorageSection environmentId={environmentId} />
+        ) : show("mail") ? (
+          mail
+        ) : (
+          colab
+        )}
       </SettingsPageContainer>
     );
 
@@ -354,6 +381,7 @@ function ToolsSections({ environmentId }: { readonly environmentId: EnvironmentI
           ) : null
         }
       />
+      {show("mail") && mail}
       {canManage ? (
         <AgentMcpServerRows
           environmentId={environmentId}

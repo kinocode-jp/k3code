@@ -456,7 +456,7 @@ function BotBookmarkItem({
   const activeThreads = threads.filter((t) => t.settledOverride !== "settled");
   const settledThreads = threads.filter((t) => t.settledOverride === "settled");
   const attentionCount = threads.filter((t) => needsAttention.has(t)).length;
-  const unreadCount = threads.filter(
+  const unreadCount = activeThreads.filter(
     (t) => !needsAttention.has(t) && !threadRuntimeIsActive(t.runtime) && hasUnseenCompletion(t),
   ).length;
   const working = threads.some(
@@ -583,6 +583,7 @@ function BotBookmarkChip(props: {
 
   const [menuOpen, setMenuOpen] = useState(false);
   const [openedByHover, setOpenedByHover] = useState(false);
+  const [settledExpanded, setSettledExpanded] = useState(false);
   const focusBeforeHoverRef = useRef<Element | null>(null);
   const popupRef = useRef<HTMLDivElement | null>(null);
   const touchRef = useRef(false);
@@ -629,6 +630,14 @@ function BotBookmarkChip(props: {
       },
     });
   };
+  // 開いている会話は、折りたたんでいても見えるように残す。
+  const visibleSettledThreads = settledExpanded
+    ? settledThreads
+    : settledThreads.filter(
+        (thread) =>
+          threadAttention(thread, now) !== null ||
+          scopedThreadKey(scopeThreadRef(environmentId, thread.id)) === activeRouteThreadKey,
+      );
   return (
     <div
       ref={setNodeRef}
@@ -673,6 +682,7 @@ function BotBookmarkChip(props: {
           setMenuOpen(open);
         }}
         onOpenChangeComplete={(open) => {
+          if (!open) setSettledExpanded(false);
           // 行の上を通るとフォーカスが移り、閉じるとその行ごと消える。
           const before = focusBeforeHoverRef.current;
           const focused = document.activeElement;
@@ -756,9 +766,9 @@ function BotBookmarkChip(props: {
                 </span>
               ) : working ? (
                 <span className="size-1.5 shrink-0 rounded-full bg-info" aria-label={gt`Working`} />
-              ) : threads.length >= 2 ? (
+              ) : activeThreads.length >= 2 ? (
                 <span className="text-2xs tabular-nums text-sidebar-muted-foreground">
-                  {threads.length}
+                  {activeThreads.length}
                 </span>
               ) : null}
               <ChevronDownIcon
@@ -842,8 +852,26 @@ function BotBookmarkChip(props: {
                 {settledThreads.length > 0 ? (
                   <>
                     {activeThreads.length > 0 ? <MenuSeparator /> : null}
-                    <MenuGroupLabel>{gt({ context: "sidebar section" })`Settled`}</MenuGroupLabel>
-                    {settledThreads.map((thread) => {
+                    <MenuItem
+                      closeOnClick={false}
+                      aria-expanded={settledExpanded}
+                      onClick={() => setSettledExpanded((expanded) => !expanded)}
+                    >
+                      <ChevronDownIcon
+                        className={cn(
+                          "size-3 shrink-0 text-muted-foreground transition-transform",
+                          !settledExpanded && "-rotate-90",
+                        )}
+                        aria-hidden
+                      />
+                      <span className="min-w-0 truncate text-muted-foreground">
+                        {gt({ context: "sidebar section" })`Settled`}
+                      </span>
+                      <span className="text-2xs tabular-nums text-muted-foreground">
+                        {settledThreads.length}
+                      </span>
+                    </MenuItem>
+                    {visibleSettledThreads.map((thread) => {
                       const threadKey = scopedThreadKey(scopeThreadRef(environmentId, thread.id));
                       const isCurrent = activeRouteThreadKey === threadKey;
                       return (
@@ -857,6 +885,11 @@ function BotBookmarkChip(props: {
                           <span className="min-w-0 flex-1 truncate text-muted-foreground">
                             {thread.title.trim() || bot.name}
                           </span>
+                          {threadAttention(thread, now) !== null ? (
+                            <span className="shrink-0 text-2xs font-medium text-warning">
+                              {gt`Needs attention`}
+                            </span>
+                          ) : null}
                           {isCurrent ? (
                             <CheckIcon className="size-3.5 shrink-0" aria-hidden />
                           ) : null}

@@ -157,9 +157,12 @@ export function MobileBotBookmarkBar(props: {
             let attentionCount = 0;
             let unreadCount = 0;
             for (const thread of botThreads) {
-              if (!pendingThreadReason(thread, props.now)) continue;
               if (threadAttention(thread, props.now)) attentionCount += 1;
-              else unreadCount += 1;
+              else if (
+                thread.settledOverride !== "settled" &&
+                pendingThreadReason(thread, props.now)
+              )
+                unreadCount += 1;
             }
             const activity = botActivity(botThreads);
             const isBotSelected =
@@ -167,6 +170,22 @@ export function MobileBotBookmarkBar(props: {
               botThreads.some(
                 (t) => scopedThreadKey(environmentId, t.id) === props.selectedThreadKey,
               );
+            const openBotThreads = botThreads.filter((t) => t.settledOverride !== "settled");
+            const threadAction = (thread: EnvironmentThreadShell) => ({
+              id: `thread:${thread.id}`,
+              title: thread.title.trim() || bot.name,
+              state:
+                props.selectedThreadKey === scopedThreadKey(environmentId, thread.id)
+                  ? ("on" as const)
+                  : ("off" as const),
+            });
+            // 開いている会話は、対応済みでも折りたたまない。
+            const shownThreads = botThreads.filter(
+              (t) =>
+                t.settledOverride !== "settled" ||
+                props.selectedThreadKey === scopedThreadKey(environmentId, t.id),
+            );
+            const foldedThreads = botThreads.filter((t) => !shownThreads.includes(t));
             const menuActions = [
               ...(botThreads.length === 0
                 ? [
@@ -175,14 +194,16 @@ export function MobileBotBookmarkBar(props: {
                       title: bot.name,
                     },
                   ]
-                : botThreads.map((thread) => ({
-                    id: `thread:${thread.id}`,
-                    title: thread.title.trim() || bot.name,
-                    state:
-                      props.selectedThreadKey === scopedThreadKey(environmentId, thread.id)
-                        ? ("on" as const)
-                        : ("off" as const),
-                  }))),
+                : shownThreads.map(threadAction)),
+              ...(foldedThreads.length === 0
+                ? []
+                : [
+                    {
+                      id: "settled",
+                      title: `${gt({ context: "sidebar section" })`Settled`} ${foldedThreads.length}`,
+                      subactions: foldedThreads.map(threadAction),
+                    },
+                  ]),
               {
                 id: "new-conversation",
                 title: gt`New conversation`,
@@ -199,7 +220,7 @@ export function MobileBotBookmarkBar(props: {
                 bot={bot}
                 environmentId={environmentId}
                 position={props.position}
-                threadCount={botThreads.length}
+                threadCount={openBotThreads.length}
                 attentionCount={attentionCount}
                 unreadCount={unreadCount}
                 activity={activity}
@@ -736,7 +757,10 @@ export function MobileBotsSection(props: {
                         ) : emphasis.unread && !isExpanded ? (
                           <UnreadLabel />
                         ) : isNested ? (
-                          <Text className="text-xs text-foreground-muted">{botThreads.length}</Text>
+                          <Text className="text-xs text-foreground-muted">
+                            {botThreads.filter((t) => t.settledOverride !== "settled").length ||
+                              null}
+                          </Text>
                         ) : null}
                       </Pressable>
                       {AsyncResult.isSuccess(preferences) ? (

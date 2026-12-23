@@ -805,7 +805,11 @@ function EnvironmentBotRows({
     const isExpanded = isNested && !isCollapsed;
     const count = threads.filter((t) => needsAttention.has(t)).length;
     const unreadCount = threads.filter(
-      (t) => !needsAttention.has(t) && !threadRuntimeIsActive(t.runtime) && hasUnseenCompletion(t),
+      (t) =>
+        t.settledOverride !== "settled" &&
+        !needsAttention.has(t) &&
+        !threadRuntimeIsActive(t.runtime) &&
+        hasUnseenCompletion(t),
     ).length;
     const sortedThreads = isExpanded ? sortActiveThreadsByOrderKey(threads) : [];
     const activeThreads = sortedThreads.filter((thread) => thread.settledOverride !== "settled");
@@ -815,6 +819,7 @@ function EnvironmentBotRows({
       ? settledThreads
       : settledThreads.filter(
           (thread) =>
+            needsAttention.has(thread) ||
             scopedThreadKey(scopeThreadRef(environmentId, thread.id)) === activeRouteThreadKey,
         );
     const activity = threads.some(
@@ -1092,7 +1097,7 @@ function EnvironmentBotRows({
                   threadActivity === "waiting" ? "bg-warning" : "bg-info",
                 )}
               />
-            ) : hasUnseenCompletion(thread) ? (
+            ) : !isThreadSettled && hasUnseenCompletion(thread) ? (
               <span
                 role="img"
                 aria-label={gt`Unread`}
@@ -1183,7 +1188,7 @@ function EnvironmentBotRows({
                 <span className="text-2xs text-info">{gt`Working`}</span>
               ) : (
                 <span className="text-2xs tabular-nums text-sidebar-muted-foreground">
-                  {threads.length}
+                  {threads.filter((t) => t.settledOverride !== "settled").length || null}
                 </span>
               )}
             </button>

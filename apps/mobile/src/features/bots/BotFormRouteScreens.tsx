@@ -10,6 +10,7 @@ import {
   type ProjectId,
   type RuntimeMode,
 } from "@t3tools/contracts";
+import { getProviderOptionCurrentLabel } from "@t3tools/shared/model";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { useGT, useLocale, useMessages } from "gt-react-native";
 import { useMemo, useRef, useState } from "react";
@@ -21,7 +22,12 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
-import { buildModelOptions, groupByProvider } from "../../lib/modelOptions";
+import {
+  buildModelOptions,
+  groupByProvider,
+  isModelSelectionUnavailable,
+} from "../../lib/modelOptions";
+import { resolveProviderOptionDescriptors } from "../../lib/providerOptions";
 import { useEnvironmentServerConfig, useProjects } from "../../state/entities";
 import { mobilePreferencesAtom } from "../../state/preferences";
 import { serverEnvironment } from "../../state/server";
@@ -87,11 +93,22 @@ function useBotDraftDefaults(environmentId: EnvironmentId | null, draft: BotDraf
         project.id === (bot?.projectId ?? draft?.folderProjectId),
     ) ?? null;
   const settings = config?.settings ?? DEFAULT_SERVER_SETTINGS;
-  const model: ModelSelection | null =
-    draft?.modelSelection ??
+  // 作業フォルダーの設定で使えないプロバイダーを選んでいたら、既定のモデルに戻す。
+  const pickedModel =
+    draft?.botId === null &&
+    isModelSelectionUnavailable(config, draft.modelSelection, settingsProject?.id ?? null)
+      ? null
+      : draft?.modelSelection;
+  const baseModel: ModelSelection | null =
+    pickedModel ??
     bot?.modelSelection ??
     inheritSourceBot?.modelSelection ??
     scheduledTaskDefaultModel(config, settingsProject);
+  const options = draft?.optionSelection;
+  const model =
+    options && options.instanceId === baseModel?.instanceId && options.model === baseModel.model
+      ? options
+      : baseModel;
   const runtimeMode: RuntimeMode =
     draft?.runtimeMode ??
     bot?.runtimeMode ??
@@ -189,26 +206,27 @@ function BotForm(props: {
   const trimmedPurpose = draft.purpose.trim();
   const ready = trimmedName.length > 0 && model !== null;
 
-  const modelLabel =
+  const modelOption =
     model === null
-      ? gt`No models available`
-      : (buildModelOptions(config, model, undefined, settingsProject?.id ?? null).find(
+      ? undefined
+      : buildModelOptions(config, model, undefined, settingsProject?.id ?? null).find(
           (option) =>
             option.selection.instanceId === model.instanceId &&
             option.selection.model === model.model,
-        )?.label ?? model.model);
+        );
+  const modelLabel = model === null ? gt`No models available` : (modelOption?.label ?? model.model);
+  // エフォートなど、選択式のオプションの現在値。
+  const optionLabels = resolveProviderOptionDescriptors({
+    capabilities: modelOption?.capabilities,
+    selections: model?.options,
+  }).flatMap((descriptor) =>
+    descriptor.type === "select" ? (getProviderOptionCurrentLabel(descriptor, model) ?? []) : [],
+  );
   const modeChoice = RUNTIME_MODE_CHOICES.find((choice) => choice.mode === runtimeMode);
-  const advancedSummary = [
-    isNew
-      ? inheritSourceBot !== null
-        ? gt`Defaults from ${{ name: inheritSourceBot.name }}`
-        : (workProject?.title ?? gt`Only its own folder`)
-      : null,
-    modelLabel,
-    modeChoice === undefined ? runtimeMode : resolve(modeChoice.label),
-  ]
-    .filter((item): item is string => Boolean(item))
-    .join(" · ");
+  const advancedSummary =
+    inheritSourceBot !== null
+      ? gt`Defaults from ${{ name: inheritSourceBot.name }}`
+      : (workProject?.title ?? gt`Only its own folder`);
 
   usePreventRemove(hasChanges, ({ data }) => {
     // The save has landed and the draft is cleared; the render that lifts this guard comes after.
@@ -566,77 +584,79 @@ function BotForm(props: {
           />
         ) : null}
 
-        <SettingsSection>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityState={{ expanded: advancedOpen }}
+        <SettingsSection
+          footer={[
+            gt`New conversations with this bot start on this model.`,
+            modeChoice === undefined ? "" : resolve(modeChoice.description),
+            isNew
+              ? ""
+              : gt`This applies to new conversations. A conversation already open keeps its own setting.`,
+          ]
+            .filter((line) => line.length > 0)
+            .join(" ")}
+        >
+          <PickerRow
+            label={gt`Model and permissions`}
+            value={[
+              modelLabel,
+              ...optionLabels,
+              modeChoice === undefined ? runtimeMode : resolve(modeChoice.label),
+            ].join(" · ")}
             disabled={saving}
-            onPress={() => setAdvancedOpen((current) => !current)}
-            className="min-h-[48px] flex-row items-center gap-3 px-4 py-3 active:opacity-70"
-          >
-            <View className="min-w-0 flex-1 gap-0.5">
-              <Text textRole="body" className="text-foreground">
-                {gt`Advanced settings`}
-              </Text>
-              <Text className="text-xs text-foreground-muted" numberOfLines={1}>
-                {advancedSummary}
-              </Text>
-            </View>
-            <SymbolView
-              name={advancedOpen ? "chevron.down" : "chevron.right"}
-              size={13}
-              tintColorClassName="accent-foreground-muted"
-              type="monochrome"
-            />
-          </Pressable>
+            onPress={() => navigation.navigate("SettingsBotModel")}
+          />
         </SettingsSection>
 
-        {advancedOpen ? (
-          <>
-            {isNew ? (
-              <SettingsSection
-                footer={
-                  workProject === null
-                    ? undefined
-                    : gt`The bot can read and change this project's folder. Add or remove folders later under Settings, Projects.`
-                }
-              >
-                <SelectRow
-                  label={gt`Works in`}
-                  value={workProject?.title ?? gt`Only its own folder`}
-                  actions={[
-                    { id: OWN_FOLDER, title: gt`Only its own folder` },
-                    ...workProjects.map((project) => ({ id: project.id, title: project.title })),
-                  ]}
-                  onSelect={(id) =>
-                    updateBotDraft((current) => ({
-                      ...current,
-                      folderProjectId: id === OWN_FOLDER ? null : (id as ProjectId),
-                    }))
-                  }
-                />
-              </SettingsSection>
-            ) : null}
-
-            <SettingsSection
-              footer={[
-                gt`New conversations with this bot start on this model.`,
-                modeChoice === undefined ? "" : resolve(modeChoice.description),
-                isNew
-                  ? ""
-                  : gt`This applies to new conversations. A conversation already open keeps its own setting.`,
-              ]
-                .filter((line) => line.length > 0)
-                .join(" ")}
+        {isNew ? (
+          <SettingsSection>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ expanded: advancedOpen }}
+              disabled={saving}
+              onPress={() => setAdvancedOpen((current) => !current)}
+              className="min-h-[48px] flex-row items-center gap-3 px-4 py-3 active:opacity-70"
             >
-              <PickerRow
-                label={gt`Model and permissions`}
-                value={`${modelLabel} · ${modeChoice === undefined ? runtimeMode : resolve(modeChoice.label)}`}
-                disabled={saving}
-                onPress={() => navigation.navigate("SettingsBotModel")}
+              <View className="min-w-0 flex-1 gap-0.5">
+                <Text textRole="body" className="text-foreground">
+                  {gt`Advanced settings`}
+                </Text>
+                <Text className="text-xs text-foreground-muted" numberOfLines={1}>
+                  {advancedSummary}
+                </Text>
+              </View>
+              <SymbolView
+                name={advancedOpen ? "chevron.down" : "chevron.right"}
+                size={13}
+                tintColorClassName="accent-foreground-muted"
+                type="monochrome"
               />
-            </SettingsSection>
-          </>
+            </Pressable>
+          </SettingsSection>
+        ) : null}
+
+        {isNew && advancedOpen ? (
+          <SettingsSection
+            footer={
+              workProject === null
+                ? undefined
+                : gt`The bot can read and change this project's folder. Add or remove folders later under Settings, Projects.`
+            }
+          >
+            <SelectRow
+              label={gt`Works in`}
+              value={workProject?.title ?? gt`Only its own folder`}
+              actions={[
+                { id: OWN_FOLDER, title: gt`Only its own folder` },
+                ...workProjects.map((project) => ({ id: project.id, title: project.title })),
+              ]}
+              onSelect={(id) =>
+                updateBotDraft((current) => ({
+                  ...current,
+                  folderProjectId: id === OWN_FOLDER ? null : (id as ProjectId),
+                }))
+              }
+            />
+          </SettingsSection>
         ) : null}
 
         <View>
@@ -681,11 +701,15 @@ export function BotModelRouteScreen() {
       prompt=""
       onPromptChange={() => {}}
       onSelectModel={(option) =>
-        updateBotDraft((current) => ({ ...current, modelSelection: option.selection }))
+        updateBotDraft((current) => ({
+          ...current,
+          modelSelection: option.selection,
+          optionSelection: null,
+        }))
       }
       onUpdateOptionSelections={(options) =>
         updateBotDraft((current) =>
-          model === null ? current : { ...current, modelSelection: { ...model, options } },
+          model === null ? current : { ...current, optionSelection: { ...model, options } },
         )
       }
       runtimeMode={runtimeMode}

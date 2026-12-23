@@ -1626,6 +1626,13 @@ export const QuickPromptSync = Schema.Struct({
 });
 export type QuickPromptSync = typeof QuickPromptSync.Type;
 
+/** エージェントがメールを開くブラウザ。認証情報は持たず、ブラウザのサインインを使う。 */
+export const MailAccess = Schema.Struct({
+  browser: Schema.Literals(["chrome", "built-in"]),
+  url: Schema.String.check(Schema.isPattern(/^https:\/\/\S+$/), Schema.isMaxLength(2048)),
+});
+export type MailAccess = typeof MailAccess.Type;
+
 export const ServerSettings = Schema.Struct({
   quickPrompts: Schema.NullOr(QuickPromptList).pipe(
     Schema.withDecodingDefault(Effect.succeed(null)),
@@ -1968,6 +1975,8 @@ export const ServerSettings = Schema.Struct({
   /** Sent by the Usage tab with each summary request to this environment; edit in settings.json. Invalid values are ignored. */
   usageModelFilter: ForwardCompatibleOptional(UsageModelFilter),
   spendLimits: SpendLimitsSettings.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
+  /** `null` は利用者が解除した状態。読めない値は未設定として扱う。 */
+  mail: ForwardCompatibleOptional(Schema.NullOr(MailAccess)),
   /** MCP servers T3 adds to every provider session, keyed by server name. */
   mcpServers: McpServers.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
   codexMcpToolApprovals: Schema.Array(CodexMcpToolApproval).pipe(
@@ -2723,6 +2732,7 @@ export const ServerSettingsPatch = Schema.Struct({
     Schema.Record(TrimmedNonEmptyString, Schema.NullOr(TrimmedNonEmptyString)),
   ),
   spendLimits: Schema.optionalKey(SpendLimitsPatch),
+  mail: Schema.optionalKey(Schema.NullOr(MailAccess)),
   /**
    * Each entry replaces one server; `null` removes it. A sensitive variable
    * sent back with `valueRedacted` and no value keeps its stored secret.

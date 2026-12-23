@@ -252,7 +252,6 @@ export interface Preferences {
   readonly useLastProjectForNewThreads?: boolean;
   readonly seenHighlights?: readonly string[];
   readonly quickMenu?: readonly string[];
-  readonly autoGeminiUsage?: boolean;
   readonly pendingHostSettings?: Readonly<Record<string, string>>;
   readonly defaultThreadEnvironmentId?: EnvironmentId | null;
   readonly lastThreadProject?: typeof ThreadProject.Type;
@@ -384,7 +383,6 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     useLastProjectForNewThreads?: boolean;
     seenHighlights?: readonly string[];
     quickMenu?: readonly string[];
-    autoGeminiUsage?: boolean;
     pendingHostSettings?: Readonly<Record<string, string>>;
     defaultThreadEnvironmentId?: EnvironmentId | null;
     lastThreadProject?: typeof ThreadProject.Type;
@@ -634,8 +632,6 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     preferences.seenHighlights = parsed.seenHighlights.filter(
       (id): id is string => typeof id === "string",
     );
-  if (typeof parsed.autoGeminiUsage === "boolean")
-    preferences.autoGeminiUsage = parsed.autoGeminiUsage;
   if (
     parsed.pendingHostSettings &&
     typeof parsed.pendingHostSettings === "object" &&

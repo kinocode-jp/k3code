@@ -20,7 +20,7 @@ import {
   DEFAULT_BOT_COLLABORATION_POLICY,
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
-import { pickModelSelection } from "@t3tools/shared/model";
+import { createModelSelection, pickModelSelection } from "@t3tools/shared/model";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { msg, T, useGT, useLocale, useMessages, Var } from "gt-react";
 import { CheckIcon, ChevronDownIcon, ChevronRightIcon, PencilIcon, PlusIcon } from "lucide-react";
@@ -30,7 +30,7 @@ import { create } from "zustand";
 import { useBrowserDefaults } from "../../browser/browserDefaults";
 import { useEnvironmentSettings } from "../../hooks/useSettings";
 import { m } from "../../i18n/messages";
-import { getCustomModelOptionsByInstance } from "../../modelSelection";
+import { getCustomModelOptionsByInstance, selectsPlanAgent } from "../../modelSelection";
 import { providerInstanceEntriesFor } from "../../providerInstances";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { useEnvironmentBots } from "../../state/bots";
@@ -39,6 +39,7 @@ import { useEnvironmentProviders } from "../../state/environments";
 import { primaryEnvironmentIdAtom } from "../../state/primaryEnvironment";
 import { EMPTY_SERVER_PROVIDERS, serverEnvironment } from "../../state/server";
 import { ProviderModelPicker } from "../chat/ProviderModelPicker";
+import { TraitsPicker } from "../chat/TraitsPicker";
 import { runtimeModeConfig, runtimeModeOptions } from "../chat/runtimeModeConfig";
 import { resolveDefaultModelSettingsPresentation } from "../settings/ProjectDefaultsSettings.logic";
 import { HelpTooltip } from "../settings/settingsLayout";
@@ -374,6 +375,8 @@ function BotFormDialog(props: {
   const [pickedModel, setPickedModel] = useState<ModelSelection | null>(
     bot?.modelSelection ?? null,
   );
+  // オプションだけを変えた場合はモデルを固定せず、同じモデルを表示している間だけ適用する。
+  const [pickedOptions, setPickedOptions] = useState<ModelSelection | null>(null);
   const [pickedRuntimeMode, setPickedRuntimeMode] = useState<RuntimeMode | null>(
     bot?.runtimeMode ?? null,
   );
@@ -407,7 +410,20 @@ function BotFormDialog(props: {
     { entries, providers, settings: projectSettings, projectId: settingsProjectId },
     resolve,
   ).selection;
-  const model = pickedModel ?? inheritSourceBot?.modelSelection ?? defaultModel;
+  // 作業フォルダーの設定で使えないプロバイダーを選んでいたら、既定のモデルに戻す。
+  const usablePickedModel =
+    bot !== null ||
+    entries.some((entry) => entry.instanceId === pickedModel?.instanceId && entry.enabled)
+      ? pickedModel
+      : null;
+  const baseModel = usablePickedModel ?? inheritSourceBot?.modelSelection ?? defaultModel;
+  const model =
+    pickedOptions !== null &&
+    pickedOptions.instanceId === baseModel?.instanceId &&
+    pickedOptions.model === baseModel.model
+      ? pickedOptions
+      : baseModel;
+  const modelEntry = entries.find((entry) => entry.instanceId === model?.instanceId);
   const runtimeMode =
     pickedRuntimeMode ?? inheritSourceBot?.runtimeMode ?? resolved.defaultRuntimeMode;
   const sharedSkillsEnabled =
@@ -445,7 +461,6 @@ function BotFormDialog(props: {
           ? workProject.title
           : gt`Only its own folder`
       : null,
-    model?.model ?? null,
     resolve(runtimeModeConfig[runtimeMode].label),
   ]
     .filter((item): item is string => Boolean(item))
@@ -783,6 +798,48 @@ function BotFormDialog(props: {
                     onChange={(event) => setPurpose(event.target.value)}
                   />
                 </div>
+                {model !== null ? (
+                  <div className="flex flex-col gap-1.5">
+                    <Label>
+                      <T>Model</T>
+                    </Label>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <ProviderModelPicker
+                        environmentId={environmentId}
+                        activeInstanceId={model.instanceId}
+                        model={model.model}
+                        lockedProvider={null}
+                        instanceEntries={entries}
+                        modelOptionsByInstance={modelOptions}
+                        triggerAriaLabel={gt`Model`}
+                        popupAlign="start"
+                        onInstanceModelChange={(instanceId, nextModel) => {
+                          setPickedModel(pickModelSelection(model, instanceId, nextModel));
+                          setPickedOptions(null);
+                        }}
+                      />
+                      {modelEntry ? (
+                        <TraitsPicker
+                          provider={modelEntry.driverKind}
+                          models={modelEntry.models}
+                          model={model.model}
+                          modelOptions={model.options ?? []}
+                          allowPromptInjectedEffort={false}
+                          includePlanAgent={selectsPlanAgent(model.options)}
+                          disabled={busy}
+                          onModelOptionsChange={(options) =>
+                            setPickedOptions(
+                              createModelSelection(model.instanceId, model.model, options),
+                            )
+                          }
+                        />
+                      ) : null}
+                    </div>
+                    <p className="text-muted-foreground text-xs">
+                      <T>New conversations with this bot start on this model.</T>
+                    </p>
+                  </div>
+                ) : null}
                 <button
                   type="button"
                   aria-expanded={advancedOpen}
@@ -822,7 +879,6 @@ function BotFormDialog(props: {
                           onValueChange={(value) => {
                             if (value) {
                               setWorkProjectId(value);
-                              setPickedModel(null);
                             }
                           }}
                           items={[
@@ -852,31 +908,6 @@ function BotFormDialog(props: {
                             </T>
                           </p>
                         )}
-                      </div>
-                    ) : null}
-                    {model !== null ? (
-                      <div className="flex flex-col gap-1.5">
-                        <Label>
-                          <T>Model</T>
-                        </Label>
-                        <div>
-                          <ProviderModelPicker
-                            environmentId={environmentId}
-                            activeInstanceId={model.instanceId}
-                            model={model.model}
-                            lockedProvider={null}
-                            instanceEntries={entries}
-                            modelOptionsByInstance={modelOptions}
-                            triggerAriaLabel={gt`Model`}
-                            popupAlign="start"
-                            onInstanceModelChange={(instanceId, nextModel) =>
-                              setPickedModel(pickModelSelection(model, instanceId, nextModel))
-                            }
-                          />
-                        </div>
-                        <p className="text-muted-foreground text-xs">
-                          <T>New conversations with this bot start on this model.</T>
-                        </p>
                       </div>
                     ) : null}
                     <div className="flex flex-col gap-1.5">

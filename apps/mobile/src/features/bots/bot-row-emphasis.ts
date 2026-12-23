@@ -20,7 +20,8 @@ export function botRowEmphasis(
   let faded = threads.length > 0;
   for (const thread of threads) {
     const status = resolveThreadListRowStatus(thread);
-    const isUnread = status === "ready" && hasUnseenCompletion(thread);
+    const isUnread =
+      thread.settledOverride !== "settled" && status === "ready" && hasUnseenCompletion(thread);
     const recede = shouldRecedeThreadListRow({
       status,
       isUnread,

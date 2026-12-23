@@ -268,7 +268,7 @@ export function ColabSection({
   }, [tab, enabled, stale]);
 
   const tabOptions: readonly { readonly id: GoogleManagementTab; readonly label: string }[] = [
-    { id: "gemini", label: gt`Gemini & Antigravity` },
+    { id: "gemini", label: "Antigravity" },
     { id: "colab", label: gt`Google Colab GPU` },
     { id: "workspace", label: gt`Google Workspace` },
     { id: "cloud", label: gt`Google Cloud` },
@@ -279,7 +279,7 @@ export function ColabSection({
       <SettingsSection
         {...searchable("colab-gpu")}
         variant="plain"
-        description={gt`Antigravity, Gemini, Colab, Workspace and Cloud each manage their own sign-ins on this host.`}
+        description={gt`Antigravity, Colab, Workspace and Cloud each manage their own sign-ins on this host.`}
       >
         <div className="px-3 sm:px-4">
           <ToggleGroup

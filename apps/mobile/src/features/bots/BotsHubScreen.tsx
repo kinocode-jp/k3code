@@ -97,7 +97,8 @@ function threadActivityKind(thread: EnvironmentThreadShell, now: string): Thread
   const status = resolveThreadListRowStatus(thread);
   if (status === "working" || status === "connecting") return "working";
   if (status === "failed") return "failed";
-  if (status === "ready" && hasUnseenCompletion(thread)) return "unread";
+  if (status === "ready" && thread.settledOverride !== "settled" && hasUnseenCompletion(thread))
+    return "unread";
   return null;
 }
 
@@ -117,7 +118,7 @@ function summarizeBotThreads(threads: ReadonlyArray<EnvironmentThreadShell>, now
     const status = resolveThreadListRowStatus(thread);
     if (status === "working" || status === "connecting") {
       working = true;
-    } else if (pending) {
+    } else if (pending && thread.settledOverride !== "settled") {
       unread = true;
     }
   }
@@ -819,6 +820,7 @@ function EnvironmentBotThreads(props: {
             {orderedBots.map((bot) => {
               const botThreads = threadsByBotId.get(bot.id) ?? [];
               const summary = summarizeBotThreads(botThreads, now);
+              const openCount = botThreads.filter((t) => t.settledOverride !== "settled").length;
               const selected = activeSelectedBot?.id === bot.id;
               return (
                 <Pressable
@@ -853,14 +855,14 @@ function EnvironmentBotThreads(props: {
                     <View className="h-1.5 w-1.5 rounded-full bg-warning" />
                   ) : summary.working ? (
                     <View className="h-1.5 w-1.5 rounded-full bg-info" />
-                  ) : botThreads.length >= 2 ? (
+                  ) : openCount >= 2 ? (
                     <Text
                       className={cn(
                         "text-[11px]",
                         selected ? "text-primary-foreground/80" : "text-foreground-muted",
                       )}
                     >
-                      {botThreads.length}
+                      {openCount}
                     </Text>
                   ) : null}
                 </Pressable>
@@ -1158,10 +1160,10 @@ function EnvironmentBotThreads(props: {
                               type="monochrome"
                             />
                           ) : null}
-                          {isNested ? (
+                          {isNested && botThreads.some((t) => t.settledOverride !== "settled") ? (
                             <View className="rounded-full bg-surface-secondary px-2 py-0.5">
                               <Text className="text-[11px] font-semibold text-foreground-muted">
-                                {botThreads.length}
+                                {botThreads.filter((t) => t.settledOverride !== "settled").length}
                               </Text>
                             </View>
                           ) : null}
