@@ -1,19 +1,8 @@
 import { type RuntimeRequestId, type ScopedThreadRef } from "@t3tools/contracts";
 import { markdownProseDirection, textDirection } from "~/textDirection";
 import { useGT } from "gt-react";
-import {
-  memo,
-  use,
-  useEffect,
-  useEffectEvent,
-  useId,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from "react";
-import { flushSync } from "react-dom";
+import { memo, use, useEffect, useEffectEvent, useId, useState, useSyncExternalStore } from "react";
 import { BackgroundThreadContext } from "./backgroundThread";
-import { useStableCallback } from "~/hooks/useStableCallback";
 
 import { type PendingUserInput } from "../../session-logic";
 import {
@@ -39,7 +28,7 @@ interface PendingUserInputPanelProps {
   respondingRequestIds: RuntimeRequestId[];
   answers: Record<string, PendingUserInputDraftAnswer>;
   questionIndex: number;
-  /** False when the option could not be taken; the panel then neither selects nor advances. */
+  /** False when the option could not be taken; the panel then does not select it. */
   onToggleOption: (questionId: string, optionValue: string) => boolean;
   onSelectQuestionIndex: (questionIndex: number) => void;
   onDismiss: (requestId: RuntimeRequestId) => void;
@@ -119,16 +108,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
   // Message-mode requests remain answerable after their provider turn ends.
   const canRespond = prompt.responseCapability !== "not_resumable";
   const responseDisabled = disabled || isResponding || !canRespond;
-  const autoAdvanceTimerRef = useRef<number | null>(null);
-  const optionsRef = useRef<HTMLDivElement>(null);
   const questionTextId = useId();
-  const advance = useStableCallback(() =>
-    onSelectQuestionIndex(Math.min(questionIndex + 1, prompt.questions.length - 1)),
-  );
-  const [optimisticSingleSelect, setOptimisticSingleSelect] = useState<{
-    questionId: string;
-    optionValue: string;
-  } | null>(null);
   const [collapsedQuestionId, setCollapsedQuestionId] = useState<string | null>(null);
   // Keep question identity stable for its shortcut listener.
   const progress = derivePendingUserInputProgress(prompt.questions, answers, questionIndex);
@@ -145,55 +125,13 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
   const activeQuestionSummary = questionSummaries[progress.questionIndex] ?? null;
   const isCollapsed = collapsedQuestionId !== null && collapsedQuestionId === activeQuestion?.id;
 
-  if (
-    optimisticSingleSelect &&
-    activeQuestion &&
-    !activeQuestion.multiSelect &&
-    (optimisticSingleSelect.questionId !== activeQuestion.id ||
-      (!customAnswerActive &&
-        progress.selectedOptionValues.includes(optimisticSingleSelect.optionValue)))
-  ) {
-    setOptimisticSingleSelect(null);
-  }
-
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clears the auto-advance timer when the question changes, input is disabled, or the panel unmounts
-  useEffect(() => {
-    const clearAutoAdvance = () => {
-      if (autoAdvanceTimerRef.current !== null) {
-        window.clearTimeout(autoAdvanceTimerRef.current);
-        autoAdvanceTimerRef.current = null;
-      }
-    };
-    if (disabled || activeQuestion?.id === undefined) clearAutoAdvance();
-    return clearAutoAdvance;
-  }, [activeQuestion?.id, disabled]);
-
   // The panel's own window: a thread pop-out has its own keys and focus.
   const ownerDocument = useOwnerWindow().document;
 
+  // 選んでも次の質問へは進まない。確かめたり選び直したりできるようにする。
   const handleOptionSelection = (questionId: string, optionValue: string) => {
     if (disabled || isResponding) return;
-    if (activeQuestion?.multiSelect) {
-      onToggleOption(questionId, optionValue);
-      return;
-    }
-    if (!onToggleOption(questionId, optionValue)) return;
-    setOptimisticSingleSelect({ questionId, optionValue });
-    if (autoAdvanceTimerRef.current !== null) {
-      window.clearTimeout(autoAdvanceTimerRef.current);
-    }
-    autoAdvanceTimerRef.current = window.setTimeout(() => {
-      autoAdvanceTimerRef.current = null;
-      const hadFocus = optionsRef.current?.contains(ownerDocument.activeElement) ?? false;
-      flushSync(advance);
-      // The next question's options replace the focused one, so focus would fall to <body>.
-      const options = optionsRef.current;
-      if (!hadFocus || !options || options.contains(ownerDocument.activeElement)) return;
-      (
-        options.querySelector<HTMLElement>('[aria-pressed="true"]') ??
-        options.querySelector<HTMLElement>("button")
-      )?.focus();
-    }, 200);
+    onToggleOption(questionId, optionValue);
   };
 
   const selectOptionFromShortcut = useEffectEvent(handleOptionSelection);
@@ -401,12 +339,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
               />
             </div>
             {/* Rows span the header row's width so the radios align with the question text and the shortcut column sits under the dismiss button. */}
-            <div
-              ref={optionsRef}
-              role="group"
-              aria-labelledby={questionTextId}
-              className="-ms-2 mt-1.5 sm:-ms-1.5"
-            >
+            <div role="group" aria-labelledby={questionTextId} className="-ms-2 mt-1.5 sm:-ms-1.5">
               {activeQuestion.options.map((option, index) => {
                 const optionValue = option.value ?? option.label;
                 const isSelected = draftSelectedOptions?.[index] === true;

@@ -175,6 +175,8 @@ const COLUMN_NOTES: Readonly<Record<string, string>> = {
   "account_hosts.owner_id": "アカウント ID",
   "account_hosts.host_id": "ホストの ID（公開鍵のハッシュ）",
   "account_hosts.added_day": "一覧に加えた日（日数）",
+  "account_hosts.membership_id":
+    "一覧に加えるたびに作り直すランダムな ID。外したあとに、古い承認が復活しないようにします",
   "push_targets.host_id": "通知を送るホストの ID",
   "push_targets.device_id": "通知を受ける端末の ID（端末の公開鍵のハッシュ。端末名ではありません）",
   "push_targets.platform": "届け先（`ios`、`ios-sandbox`、`android`）",

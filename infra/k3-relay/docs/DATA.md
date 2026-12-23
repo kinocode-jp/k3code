@@ -8,7 +8,7 @@
 
 動いているリレーの `/.well-known/k3-relay` が返す `schemaHash` は、次の値と同じになります（同じスキーマで動いていることの目安）。
 
-`25c93ffb0d68956334c16267353ced3bfd040e481bb889688045ed54d142b800`
+`65ea119749038cd0559e538d113d5caf1f493dda825094e47090130e4985b77d`
 
 ## 保存するもの
 
@@ -125,6 +125,7 @@
 - `owner_id`（TEXT、主キー）: アカウント ID
 - `host_id`（TEXT、主キー）: ホストの ID（公開鍵のハッシュ）
 - `added_day`（INTEGER、必須）: 一覧に加えた日（日数）
+- `membership_id`（TEXT、省略可）: 一覧に加えるたびに作り直すランダムな ID。外したあとに、古い承認が復活しないようにします
 
 ### `account_devices`
 
