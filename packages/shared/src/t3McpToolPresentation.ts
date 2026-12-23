@@ -44,6 +44,7 @@ export type T3McpToolSummaryAction =
   | "worktree-handoff"
   | "worktree-cleanup"
   | "worktree-merge-back"
+  | "mail"
   | "google-workspace"
   | "worktree-list"
   | "worktree-status"
@@ -444,6 +445,7 @@ const T3_MCP_TOOL_DEFINITIONS = {
   ),
   t3_worktree_merge_back: tool(["Merge", "Merging", "Merged", "a worktree"], "worktree-merge-back"),
   t3_google_workspace: tool(["Use", "Using", "Used", "Google Workspace"], "google-workspace"),
+  t3_mail: tool(["Read", "Reading", "Read", "mail settings"], "mail"),
   t3_worktree_list: tool(["List", "Listing", "Listed", "workspace branches"], "worktree-list"),
   t3_preview_list: tool(["List", "Listing", "Listed", "preview tabs"], "browser", "browser"),
   t3_preview_close: tool(["Close", "Closing", "Closed", "a preview tab"], "browser", "browser"),

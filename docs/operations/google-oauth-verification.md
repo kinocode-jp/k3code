@@ -30,3 +30,8 @@
 
 Drive と Gmail の制限付きデータがホストや外部 AI に渡る経路を申告する。
 [Google の制限付きスコープ審査要件](https://developers.google.com/identity/protocols/oauth2/production-readiness/restricted-scope-verification)に沿ってセキュリティ評価の要否を確認する。
+
+## 申請の分け方（2026-12-23 の方針）
+
+- Colab も共通クライアントで `cloud-platform` と `colaboratory` を要求するため、審査が必要。ほかの申請を止めないように分けて出す。
+- 2027-02-01 から、外部の AI エージェントは Gmail や Drive を Google の MCP サーバーか公式 CLI で使う必要がある。エージェント向けの操作は、申請が通るまでブラウザ経由にする。

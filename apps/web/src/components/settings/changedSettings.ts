@@ -175,6 +175,8 @@ export function changedSettings(settings: UnifiedSettings, targets: readonly Ser
   if ([settings, ...targets].some((target) => target.mcpServers["colab-gpu"] !== undefined)) {
     changed.add("colab-gpu");
   }
+  // 解除すると null になるので、既定値の undefined との比較はしない。
+  if ([settings, ...targets].some((target) => target.mail != null)) changed.add("mail");
   for (const [id, keys] of Object.entries(fields)) {
     if (
       keys?.some(

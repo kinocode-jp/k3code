@@ -22,6 +22,7 @@ import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import { readCaller, unavailable } from "../../threadAccess.ts";
 import { EnvironmentToolkit } from "./tools.ts";
+import { mailAccessGuide } from "./mail.ts";
 
 const MARK = /^\p{M}/u;
 
@@ -310,6 +311,13 @@ export const layer = McpToolAccess.toLayer(EnvironmentToolkit, {
         request ? { action: "workspace", ...request } : { action: "accounts" },
         true,
       );
+    }),
+  ),
+  t3_mail: McpToolAccess.reads(() =>
+    Effect.gen(function* () {
+      const { settings } = yield* access;
+      const current = yield* settings.getSettings.pipe(Effect.mapError(unavailable));
+      return mailAccessGuide(current.mail);
     }),
   ),
   t3_environment_read: McpToolAccess.reads(() =>

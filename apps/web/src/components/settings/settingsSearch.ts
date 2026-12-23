@@ -1372,6 +1372,14 @@ const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "mail",
+    title: msg("Mail"),
+    to: "/settings/tools",
+    scope: "environment",
+    environmentOnly: true,
+    searchTerms: [msg("Add mail Gmail email inbox browser Chrome")],
+  },
+  {
     id: "external-code-mcp",
     title: msg("External Code MCP"),
     to: "/settings/tools",

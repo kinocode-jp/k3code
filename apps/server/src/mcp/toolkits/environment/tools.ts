@@ -89,6 +89,19 @@ const EnvironmentReadTool = Tool.make("t3_environment_read", {
 })
   .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false);
+const MailTool = Tool.make("t3_mail", {
+  ...shared,
+  description:
+    "利用者がメールの確認・検索・閲覧・送信を頼んだら、最初に呼ぶ。メールを開く方法と守ること、未設定かどうかを返す。",
+  success: Schema.Struct({
+    configured: Schema.Boolean,
+    browser: Schema.optionalKey(Schema.String),
+    url: Schema.optionalKey(Schema.String),
+    instructions: Schema.String,
+  }),
+})
+  .annotate(Tool.Readonly, true)
+  .annotate(Tool.Destructive, false);
 const EnvironmentPreferencesTool = Tool.make("t3_environment_preferences_update", {
   ...shared,
   description:
@@ -180,6 +193,7 @@ const GoogleWorkspaceTool = Tool.make("t3_google_workspace", {
 export const EnvironmentToolkit = Toolkit.make(
   GoogleWorkspaceTool,
   EnvironmentReadTool,
+  MailTool,
   EnvironmentPreferencesTool,
   McpServersReadTool,
   McpServerUpdateTool,

@@ -1467,6 +1467,11 @@ export function summarizeT3ToolCalls(
     case "worktree-merge-back":
       label = resolve(done ? msg("Merged a worktree") : msg("Tried to merge a worktree"));
       break;
+    case "mail":
+      label = resolve(
+        done ? msg("Checked how to open mail") : msg("Tried to check how to open mail"),
+      );
+      break;
     case "google-workspace":
       label = resolve(done ? msg("Used Google Workspace") : msg("Tried to use Google Workspace"));
       break;

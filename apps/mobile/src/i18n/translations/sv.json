@@ -11927,6 +11927,8 @@
   "b3a86bfb3743c0eb": "Tried to clean up empty worktrees",
   "91ff33ece0cf95a9": "Merged a worktree",
   "4cf81a24e7034f9f": "Tried to merge a worktree",
+  "d1e1c236f7921715": "Kontrollerade hur e-posten öppnas",
+  "63702c09e29a0ae0": "Försökte kontrollera hur e-posten öppnas",
   "73191706b98ef514": "Used Google Workspace",
   "323ff9b73ccb5a27": "Tried to use Google Workspace",
   "f42bf953e876c4e4": [
@@ -24222,6 +24224,7 @@
   "bb09c0d4b4b87d51": "Kodgranskning",
   "3c8c945ffabe88ec": "Verktyg och automatisering",
   "807fca2f9f9d766c": "Bottar och scheman",
+  "87b9a691320a0874": "E-post",
   "1ec1dab116ec1e67": "MCP",
   "4aade0e144617518": "Webbläsare",
   "d050e08060722409": "Förhandsvisning och inspelning",

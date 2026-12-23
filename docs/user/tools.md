@@ -16,6 +16,12 @@ files. A server that signs in with OAuth needs signing in again in T3 Code.
 If the file isn't valid JSON or holds a value T3 Code can't read, T3 Code runs on default settings
 until the file is fixed. The server log says what it couldn't read.
 
+## メール
+
+「設定 → ツールと自動化 → メール」で「メールを追加」を選ぶと、サインイン済みのブラウザ（Chrome または K3 Code の内蔵ブラウザ）経由で、エージェントがメールを読めるようになります。初期設定は Gmail です。ほかの Web メールを使う場合はアドレスを変えてください。パスワードやトークンは保存しません。エージェントはメールを頼まれるたびに現在の設定を読むので、再起動は要りません。エージェントに許すブラウザの権限を変えた場合は、セッションを再起動してください。
+
+ブラウザでは操作を読み取りだけに限定できません。エージェントには送信や削除の前に確認するよう指示しますが、K3 Code が強制することはできません。「解除」を押すと、エージェントはメールを使わなくなります。ログインも終了するには、ブラウザ側でサインアウトしてください。
+
 ## MCP servers
 
 Servers go under `mcpServers`, keyed by name. A name starts with a lowercase letter and uses only

@@ -287,6 +287,7 @@ export const settingsCategories = [
         title: msg("Bots & schedules"),
         items: ["bots", "scheduled-tasks", "workflows-beta", "workflow-skipped-runs"],
       },
+      { title: msg("Mail"), items: ["mail"] },
       {
         title: msg("MCP"),
         items: ["mcp-servers", "external-code-mcp", "mcp-gateway-beta", "external-mcp", "mcp-url"],

@@ -160,6 +160,7 @@ it("advertises null for t3_queue beforeRunId, which moves a queued message to th
 
 it("never emits sibling keys alongside anyOf, which Gemini rejects", () => {
   const siblings: Array<string> = [];
+  const untyped: Array<string> = [];
   const walk = (node: unknown, path: string): void => {
     if (!node || typeof node !== "object") return;
     if (Array.isArray(node)) return node.forEach((item, index) => walk(item, `${path}[${index}]`));
@@ -199,8 +200,12 @@ it("never emits sibling keys alongside anyOf, which Gemini rejects", () => {
     ToolSearchToolkit,
   ]) {
     for (const tool of Object.values(toolkit.tools)) {
-      walk(advertisedJsonSchema(tool), tool.name);
+      const schema = advertisedJsonSchema(tool);
+      walk(schema, tool.name);
+      // 欠けるとサーバーが起動時に落ちる。
+      if ((schema as { type?: unknown }).type !== "object") untyped.push(tool.name);
     }
   }
   expect(siblings).toEqual([]);
+  expect(untyped).toEqual([]);
 });

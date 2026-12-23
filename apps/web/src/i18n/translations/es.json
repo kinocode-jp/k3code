@@ -3641,6 +3641,8 @@
   "b3a86bfb3743c0eb": "Tried to clean up empty worktrees",
   "91ff33ece0cf95a9": "Merged a worktree",
   "4cf81a24e7034f9f": "Tried to merge a worktree",
+  "d1e1c236f7921715": "Se consultó cómo abrir el correo",
+  "63702c09e29a0ae0": "Se intentó consultar cómo abrir el correo",
   "73191706b98ef514": "Used Google Workspace",
   "323ff9b73ccb5a27": "Tried to use Google Workspace",
   "f42bf953e876c4e4": [
@@ -32619,6 +32621,21 @@
   "aa8b74e8b8eee2c8": "K3 Code will restart and start running a server on this computer again.",
   "ad4c0dc7cb149010": "Reiniciar y desactivar",
   "6cf55bab5d92fa90": "Reiniciar y activar",
+  "19d21c897fb6c346": "Actualiza el servidor de este entorno para añadir el correo.",
+  "281a3ab45f398d6a": "Navegador integrado",
+  "5d5f17613a366f06": "Permite que los agentes lean tu correo en un navegador con la sesión iniciada. K3 Code no guarda ninguna contraseña.",
+  "8f9202f7c55d2814": "Añadir correo",
+  "5ab516f3a17db115": "Navegador para abrir el correo",
+  "5b4193127ffcf6c5": "Un navegador no puede limitarse a la lectura. Se indica a los agentes que pregunten antes de enviar o borrar.",
+  "98024a98d6a42816": "Dirección del correo (URL)",
+  "4b48fe26e348de15": "Cámbiala para un correo que no sea Gmail. Debe empezar por https://.",
+  "d02e0e826583c157": "Introduce una dirección que empiece por https://.",
+  "515024355d2d0d71": "Permisos del navegador",
+  "ef8fb492c360f84c": "Tras cambiar los permisos del navegador, ejecuta «Reiniciar sesión del agente» desde la paleta de comandos.",
+  "a2d9bbf2040e51f0": "Abrir ajustes del navegador",
+  "e59b13e9836a86c9": "Quitar correo",
+  "fdf98ad52a916c46": "Los agentes dejan de usarlo. La sesión del navegador sigue abierta hasta que la cierres allí.",
+  "795f6b613f378165": "Quitar",
   "46d479d1b152442f": [
     [
       "server"
@@ -35303,6 +35320,7 @@
   "bb09c0d4b4b87d51": "Revisión de código",
   "3c8c945ffabe88ec": "Herramientas y automatización",
   "807fca2f9f9d766c": "Bots y programación",
+  "87b9a691320a0874": "Correo",
   "1ec1dab116ec1e67": "MCP",
   "d050e08060722409": "Vista previa y grabación",
   "d1be1ccc03646cd9": "SnapShots",
@@ -36107,6 +36125,7 @@
   "e2d69d3306904853": "Antigravity Google Drive Gmail Calendar Docs Sheets Workspace Google One GCP Cloud credits Colab GPU Google AI Ultra CUDA L4 A100 H100 compute units jobs",
   "d0a704131bf21945": "herramientas tools mcp servidor añadir editar quitar iniciar sesión cerrar sesión oauth gateway conector token revocar",
   "152ac21fae301582": "importar mcp servidores claude codex grok cursor kiro antigravity configuración",
+  "76cf277bb3e86a39": "Añadir correo Gmail bandeja de entrada navegador Chrome",
   "19067b2ba1f5e116": "external code mcp profile readonly standard power pause writes allowed projects",
   "da3be761e5cb173a": "local stdio mcp hub allowed servers catalog external clients",
   "39f3ac654cbad0eb": "bot purposes memory soul automations threads",
@@ -38301,6 +38320,7 @@
   "101fae6e491fcc9e": "Se añade al prompt de los títulos de hilos nuevos y regenerados.",
   "c8d5543577ecec87": "Restablecer las instrucciones de títulos de hilos al valor predeterminado",
   "4a1a459e284d0d3e": "Limita los títulos a unas pocas palabras. Empieza por el tema principal.",
+  "3de7468139c8ad68": "El correo se aplica a todo el entorno. Selecciona Todos los proyectos para cambiarlo.",
   "a9a28873cfcc18bd": "Estos servidores se aplican a todo el entorno. Selecciona Todos los proyectos para cambiarlos.",
   "7acaee18e3a7470e": [
     [
