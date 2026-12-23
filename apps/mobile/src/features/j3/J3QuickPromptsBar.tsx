@@ -21,6 +21,10 @@ import { QuickPromptSheet } from "../settings/QuickPromptSheet";
 import { openSettingsTopic } from "../settings/settings-navigation";
 import { resolveVisibleQuickPrompts, type QuickPromptItem } from "./quickPrompts";
 
+// バッジは 48pt の範囲で押せるようにしつつ、負の余白で行の高さ（28pt）を広げない。
+// 行が高くなると、会話の下に空いた帯ができて本文が隠れる。
+const BADGE_TOUCH_STYLE = { minHeight: 48, marginVertical: -10 } as const;
+
 export function J3QuickPromptsBar(props: {
   readonly visible: boolean;
   readonly showPrompts: boolean;
@@ -99,7 +103,7 @@ export function J3QuickPromptsBar(props: {
         props.onPressUsageLimits();
       }}
       className="shrink-0 justify-center active:opacity-75"
-      style={{ minHeight: 48 }}
+      style={BADGE_TOUCH_STYLE}
     >
       <View
         className={cn(
@@ -157,7 +161,7 @@ export function J3QuickPromptsBar(props: {
         bot.onLongPress();
       }}
       className="shrink justify-center active:opacity-75"
-      style={{ minHeight: 48, maxWidth: 140 }}
+      style={[BADGE_TOUCH_STYLE, { maxWidth: 140 }]}
     >
       <View
         className={cn(
@@ -173,12 +177,9 @@ export function J3QuickPromptsBar(props: {
     </Pressable>
   ) : null;
 
-  // バッジの押せる高さ（48pt）を行の高さにして、チップとバッジを同じ中心線にそろえる。
-  const rowStyle = usagePill || botPill ? { minHeight: 48, marginBottom: 1 } : undefined;
-
   if (!hasPrompts) {
     return (
-      <View className="mb-1.5 flex-row items-center gap-2" style={rowStyle}>
+      <View className="mb-1.5 flex-row items-center gap-2">
         {botPill}
         <View className="flex-1" />
         {tabs}
@@ -188,7 +189,7 @@ export function J3QuickPromptsBar(props: {
   }
 
   return (
-    <View className="mb-1.5 flex-row items-center gap-1.5" style={rowStyle}>
+    <View className="mb-1.5 flex-row items-center gap-1.5">
       {botPill}
       <Pressable
         accessibilityRole="button"

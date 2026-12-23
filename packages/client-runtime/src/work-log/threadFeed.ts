@@ -2783,20 +2783,6 @@ export function deriveThreadFeedPresentation(
       );
     }
   }
-  // Zen and pruned histories can have an agent family without a visible work fold.
-  if (display.hasSubagents && !result.some((row) => row.type === "run-fold" && row.agents)) {
-    const last = result.at(-1);
-    const runId = RunId.make("runless:agents");
-    result.push({
-      type: "run-fold",
-      id: "thread-agents",
-      createdAt: last?.createdAt ?? latestRun?.startedAt ?? "",
-      runId,
-      agentsOnly: true,
-      label: resolve(msg("Agents")),
-      expanded: false,
-    });
-  }
   // Reused rows are final: the user message after them never continues a work log.
   for (let index = tailStart; index < result.length; index += 1) {
     const row = result[index]!;

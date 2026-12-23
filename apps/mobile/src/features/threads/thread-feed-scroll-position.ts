@@ -1,4 +1,5 @@
 import type { LegendListRef } from "@legendapp/list/react-native";
+import { LIVE_ACTIVITY_ROW_ID } from "@t3tools/client-runtime/work-log/thread-feed";
 
 export interface ThreadWorkGroupScrollPosition {
   readonly rowId: string;
@@ -14,9 +15,31 @@ export function resolveThreadWorkGroupInitialScroll(
   return index >= 0 && position ? { index, viewOffset: -position.offsetWithinRow } : undefined;
 }
 
+function isOwnMessage(row: { readonly message?: object }): boolean {
+  const message = row.message;
+  if (!message || !("role" in message) || message.role !== "user") return false;
+  return (
+    !("createdBy" in message) || message.createdBy === undefined || message.createdBy === "user"
+  );
+}
+
+// A finished answer is news when it grew after the visit. A streaming one that was already there is
+// being followed, so only its start counts and reopening does not pull back to its top.
+function lastChangedAt(row: { readonly createdAt: string; readonly message?: object }): string {
+  const message = row.message;
+  return message &&
+    "role" in message &&
+    message.role === "assistant" &&
+    "updatedAt" in message &&
+    !("streaming" in message && message.streaming === true)
+    ? String(message.updatedAt)
+    : row.createdAt;
+}
+
 /**
  * The first row the user has not seen: created after the visit watermark the thread opened with.
- * This device's own unsent rows and the live thinking row are not news.
+ * An answer that kept growing after the visit counts too. The user's own messages and the live
+ * thinking row are not news.
  */
 export function resolveThreadFeedUnreadRowId(
   rows: ReadonlyArray<{
@@ -24,6 +47,7 @@ export function resolveThreadFeedUnreadRowId(
     readonly type: string;
     readonly createdAt: string;
     readonly pendingMessage?: unknown;
+    readonly message?: object;
   }>,
   lastVisitedAt: string | null | undefined,
 ): string | null {
@@ -34,8 +58,11 @@ export function resolveThreadFeedUnreadRowId(
       candidate.type !== "guest-pending" &&
       candidate.type !== "pending-fold" &&
       candidate.type !== "thinking" &&
+      // One id for whatever is running now, so a divider on it would move to the next run.
+      candidate.id !== LIVE_ACTIVITY_ROW_ID &&
       candidate.pendingMessage === undefined &&
-      Date.parse(candidate.createdAt) > visitedAtMs,
+      !isOwnMessage(candidate) &&
+      Date.parse(lastChangedAt(candidate)) > visitedAtMs,
   );
   return row?.id ?? null;
 }

@@ -110,7 +110,10 @@ function startThreadVisitTracker(hooks: ThreadVisitTrackerHooks) {
   let active = true;
   let lastDispatchAt = 0;
   let cancelTimer: (() => void) | undefined;
+  // The throttled visit still owed for what the user has already seen.
+  let flushVisit: (() => void) | undefined;
   const clearTimer = () => {
+    flushVisit = undefined;
     if (cancelTimer === undefined) return;
     cancelTimer();
     cancelTimer = undefined;
@@ -323,14 +326,16 @@ function startThreadVisitTracker(hooks: ThreadVisitTrackerHooks) {
       dispatch(shell, visitedAt, false);
       return;
     }
-    cancelTimer = hooks.schedule(VISIT_DISPATCH_THROTTLE_MS - elapsed, () =>
-      dispatch(shell, visitedAt, false),
-    );
+    const send = () => dispatch(shell, visitedAt, false);
+    cancelTimer = hooks.schedule(VISIT_DISPATCH_THROTTLE_MS - elapsed, send);
+    flushVisit = send;
   };
 
   return {
     update: () => onShell(hooks.shell()),
     stop: () => {
+      // The next open marks new rows from this watermark, so leaving must not drop what was seen.
+      if (hooks.viewing()) flushVisit?.();
       active = false;
       clearTimer();
       hooks.threadOpens.release(ref.environmentId, ref.threadId);

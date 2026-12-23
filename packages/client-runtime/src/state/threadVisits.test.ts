@@ -168,13 +168,13 @@ it("waits for the shell and records local visits for servers without tracking", 
   expect(t.localVisits).toEqual([at(10), at(11)]);
 });
 
-it("drops a pending visit when the thread is no longer viewed", () => {
+it("sends the pending visit once when the thread is closed", () => {
   using t = setup("thread-unmount", { updatedAt: at(10), lastVisitedAt: at(0), latestRun: null });
   const unmount = t.mount();
   t.update({ updatedAt: at(11) });
   unmount();
   vi.advanceTimersByTime(VISIT_DISPATCH_THROTTLE_MS);
-  expect(t.visits).toHaveLength(1);
+  expect(t.visits.map((visit) => visit.visitedAt)).toEqual([at(10), at(11)]);
 });
 
 it("retries a failed visit when the same shell returns after reconnect", async () => {

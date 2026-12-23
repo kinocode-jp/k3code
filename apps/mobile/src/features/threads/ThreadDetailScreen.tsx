@@ -297,6 +297,7 @@ export interface ThreadDetailScreenProps {
   readonly contentPresentation: ThreadContentPresentation;
   /** The thread's cached messages are checking in; see `ThreadFeedProps.syncing`. */
   readonly syncing?: boolean;
+  readonly feedSynced?: boolean;
   readonly screenTone: StatusTone;
   readonly connectionError: string | null;
   readonly environmentLabel: string | null;
@@ -735,6 +736,7 @@ function ThreadDetailBody(
   const [anchorMessageId, setAnchorMessageId] = useState<MessageId | null>(null);
   const [isAtEnd, setIsAtEnd] = useState(true);
   const [sendingWithKeyboard, setSendingWithKeyboard] = useState(false);
+  const [userMovedFeed, setUserMovedFeed] = useState(false);
   if (sendingWithKeyboard && !isKeyboardVisible) setSendingWithKeyboard(false);
   const hasSidebarTabBar = useSidebarWorkspaceTabs() === "picker";
   const composerBottomInset = useComposerBottomInset();
@@ -1664,6 +1666,7 @@ function ThreadDetailBody(
       deliveryDeferred: props.connectionStateLabel !== "connected",
     });
     setAnchorMessageId(nextAnchorMessageId);
+    setUserMovedFeed(true);
     if (!dismissingKeyboard) composerEditorRef.current?.blur();
     const followSubmission =
       contentPresentationKind === "ready" &&
@@ -1747,6 +1750,7 @@ function ThreadDetailBody(
   };
 
   const handleScrollToEnd = () => {
+    setUserMovedFeed(true);
     void Haptics.selectionAsync();
     void scrollMessageToEnd({ animated: !reduceMotion, closeKeyboard: false }).catch(() => {
       freeze.set(false);
@@ -1861,6 +1865,7 @@ function ThreadDetailBody(
       isProviderSubagent || pendingMessageEditBlocked ? null : handleEditPendingMessage,
     contentPresentation: props.contentPresentation,
     syncing: props.syncing,
+    feedSynced: props.feedSynced,
     threadTitle: props.selectedThread.title,
     latestRun: props.activityRun,
     activeWorkStartedAt: props.activeWorkStartedAt,
@@ -1876,6 +1881,7 @@ function ThreadDetailBody(
     contentInsetEndAdjustment: combinedContentInsetEndAdjustment,
     keyboardOffset: composerKeyboardOffset,
     sendingWithKeyboard,
+    userMovedFeed,
     fitShortFeedToViewport: questionInFlow && !isKeyboardVisible,
     contentBottomInset: questionInFlow
       ? 0

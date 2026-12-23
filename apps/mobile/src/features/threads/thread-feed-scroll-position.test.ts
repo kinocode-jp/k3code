@@ -17,6 +17,43 @@ describe("resolveThreadFeedUnreadRowId", () => {
     expect(resolveThreadFeedUnreadRowId(rows, "2026-12-11T02:00:00.000Z")).toBe("reply");
   });
 
+  it("counts an answer that kept growing after the last visit", () => {
+    const growing = [
+      {
+        id: "answer",
+        type: "message",
+        createdAt: "2026-12-11T01:00:00.000Z",
+        message: { role: "assistant", updatedAt: "2026-12-11T02:30:00.000Z" },
+      },
+    ];
+    expect(resolveThreadFeedUnreadRowId(growing, "2026-12-11T02:00:00.000Z")).toBe("answer");
+  });
+
+  it("does not pull back to a streaming answer that was already there", () => {
+    const streaming = [
+      {
+        id: "answer",
+        type: "message",
+        createdAt: "2026-12-11T01:00:00.000Z",
+        message: { role: "assistant", streaming: true, updatedAt: "2026-12-11T02:30:00.000Z" },
+      },
+    ];
+    expect(resolveThreadFeedUnreadRowId(streaming, "2026-12-11T02:00:00.000Z")).toBeNull();
+  });
+
+  it("does not count the user's own sent message", () => {
+    const sent = [
+      {
+        id: "mine",
+        type: "message",
+        createdAt: "2026-12-11T02:10:00.000Z",
+        message: { role: "user", createdBy: "user" },
+      },
+      rows[2]!,
+    ];
+    expect(resolveThreadFeedUnreadRowId(sent, "2026-12-11T02:00:00.000Z")).toBe("reply");
+  });
+
   it("marks nothing for a thread never visited or already read", () => {
     expect(resolveThreadFeedUnreadRowId(rows, null)).toBeNull();
     expect(resolveThreadFeedUnreadRowId(rows, "2026-12-11T03:00:00.000Z")).toBeNull();

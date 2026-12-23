@@ -90,6 +90,7 @@ import {
   useSelectedThreadDetailError,
   useSelectedThreadDetailHistory,
   useSelectedThreadDetailStatus,
+  useSelectedThreadDetailUpToDate,
 } from "../../state/use-thread-detail";
 import { useThreadSelection } from "../../state/use-thread-selection";
 import { GitActionProgressOverlay } from "./GitActionProgressOverlay";
@@ -736,6 +737,8 @@ function ThreadRouteContent(
     selectedEnvironmentConnection,
   } = useThreadSelection();
   useRememberThreadProject(selectedThreadProject);
+  const closeInspectorSheet = use(InspectorSheetContext);
+  const detailUpToDate = useSelectedThreadDetailUpToDate();
   const canOperateThread = useEnvironmentScope(
     selectedThread?.environmentId ?? null,
     AuthOrchestrationOperateScope,
@@ -1544,16 +1547,26 @@ function ThreadRouteContent(
     setActivity((current) =>
       current?.kind === kind ? null : { thread: routeThreadIdentity, kind },
     );
-  const hasSubagents = useThreadHasSubagents(
-    props.inspectorPresentation ? null : selectedThreadDetailRef,
-  );
+  const hasSubagents = useThreadHasSubagents(selectedThreadDetailRef);
   const activityItems: AppBarMenuItem[] = [];
-  if (hasSubagents && !props.inspectorPresentation) {
+  if (hasSubagents) {
     activityItems.push({
       id: "thread-agents",
       title: gt`Agents`,
       icon: "person.2",
-      onPress: handleOpenAgentsInspector,
+      // 横の画面の中からは、一覧を画面として開く。
+      onPress: () => {
+        if (!props.inspectorPresentation) return handleOpenAgentsInspector();
+        if (selectedThread === null) return;
+        const open = () =>
+          navigation.navigate("ThreadAgents", {
+            environmentId: selectedThread.environmentId,
+            threadId: selectedThread.id,
+          });
+        // A screen pushed over the inspector sheet would race the sheet's dismissal.
+        if (closeInspectorSheet) closeInspectorSheet(open);
+        else open();
+      },
     });
   }
   if (canShowSideChats) {
@@ -1651,6 +1664,7 @@ function ThreadRouteContent(
         onOpenAgentsInspector={props.inspectorPresentation ? undefined : handleOpenAgentsInspector}
         contentPresentation={contentPresentation}
         syncing={syncingMessages}
+        feedSynced={detailUpToDate && !environmentUnconfirmed}
         screenTone={connectionTone(
           routeConnectionState,
           routeEnvironmentRuntime?.connectionAwaitingApproval === true,

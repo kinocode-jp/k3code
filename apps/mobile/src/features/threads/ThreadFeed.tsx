@@ -507,6 +507,10 @@ export interface ThreadFeedProps {
   readonly resumePosition?: ThreadWorkGroupScrollPosition;
   /** The visit watermark the thread opened with: newer rows get a divider, and the feed opens there. */
   readonly unreadSince?: string | null;
+  /** 会話がまだ同期中なら false。その間は「新着なし」と決めない。 */
+  readonly feedSynced?: boolean;
+  /** 利用者が送信か末尾への移動をした。開いた直後の自動移動はもうしない。 */
+  readonly userMovedFeed?: boolean;
   readonly contentInsetEndAdjustment: SharedValue<number>;
   readonly keyboardOffset: number;
   readonly sendingWithKeyboard?: boolean;
@@ -4482,7 +4486,10 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   const [openAnchorMessageId, setOpenAnchorMessageId] = useState<MessageId | null | undefined>();
   if (openAnchorMessageId === undefined && props.feed.length > 0) {
     const latestMessage =
-      props.openAtLatestMessage && !props.jumpToMessageId && !props.anchorMessageId
+      props.openAtLatestMessage &&
+      !props.resumePosition &&
+      !props.jumpToMessageId &&
+      !props.anchorMessageId
         ? props.feed.findLast((entry) => entry.type === "message")
         : undefined;
     setOpenAnchorMessageId(latestMessage?.type === "message" ? latestMessage.message.id : null);
@@ -4544,49 +4551,75 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     workflowOpeningMessageId: workflowOpening?.messageId,
     setupAnchorIndex: props.worktreeSetup || props.preparingWorktree ? setupAnchorIndex : undefined,
   });
-  // Fixed once the first rows arrive, so rows arriving while the user reads stay below the divider.
-  const [unread, setUnread] = useState(() =>
-    groupedFeed.length === 0
-      ? null
-      : { rowId: resolveThreadFeedUnreadRowId(groupedFeed, props.unreadSince) },
-  );
+  // 一度決めたら動かさない。読んでいる間に届いた行は区切り線の下に並ぶ。
+  // 端末に残っていた古い行だけでは新着が見つからないことがあるので、「なし」は同期後に決める。
+  const [unread, setUnread] = useState<{ readonly rowId: string | null } | null>(null);
   if (unread === null && groupedFeed.length > 0) {
-    setUnread({ rowId: resolveThreadFeedUnreadRowId(groupedFeed, props.unreadSince) });
+    const rowId = resolveThreadFeedUnreadRowId(groupedFeed, props.unreadSince);
+    if (rowId !== null || props.feedSynced !== false) setUnread({ rowId });
   }
-  const unreadRowId = unread?.rowId ?? null;
-  // The list reads its initial scroll once, so later rows cannot move a feed that opened at its end.
-  const [resumeScroll] = useState(() => {
-    if (props.openAtLatestMessage !== undefined) return undefined;
-    const resume = resolveThreadWorkGroupInitialScroll(groupedFeed, props.resumePosition);
-    if (resume || unreadRowId === null) return resume;
-    const index = groupedFeed.findIndex((row) => row.id === unreadRowId);
-    return index === -1 ? undefined : { index, viewOffset: 0 };
-  });
-  // Rows that arrive after the list opened at its end are scrolled to once, like a jump.
-  const [unreadLanded, setUnreadLanded] = useState(
-    () =>
-      props.openAtLatestMessage !== undefined ||
-      resumeScroll !== undefined ||
-      props.resumePosition !== undefined,
-  );
-  const unreadLandingIndex =
-    !unreadLanded && unreadRowId !== null && !jumpReady && loadedListKey === feedThreadKey
-      ? groupedFeed.findIndex((row) => row.id === unreadRowId)
-      : -1;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- scrolls the native list to the first unread row after the commit that rendered it
+  // 完了した作業が折りたたまれて行が消えたら、残っている最初の新着に線を置く。
+  const unreadRowId = !unread?.rowId
+    ? null
+    : groupedFeed.some((row) => row.id === unread.rowId)
+      ? unread.rowId
+      : resolveThreadFeedUnreadRowId(groupedFeed, props.unreadSince);
+  // 開いた直後に一度だけ、前に読んでいた位置か最初の新着へ移動する。
+  const [openingLanded, setOpeningLanded] = useState(false);
+  // 指定したメッセージへの移動や送信の後は、引き戻さない。
+  if ((props.jumpToMessageId || props.userMovedFeed) && !openingLanded) setOpeningLanded(true);
+  const openingReady =
+    !openingLanded && !props.anchorMessageId && !jumpReady && loadedListKey === feedThreadKey;
+  const resume = openingReady
+    ? resolveThreadWorkGroupInitialScroll(groupedFeed, props.resumePosition)
+    : undefined;
+  const synced = props.feedSynced !== false;
+  // 読んでいた行が同期後にも無ければ、新着の位置へ移る。
+  const openingIndex = !openingReady
+    ? -1
+    : resume
+      ? resume.index
+      : props.resumePosition && !synced
+        ? -1
+        : props.openAtLatestMessage
+          ? // 戻る場合は最新メッセージへの移動を省いたので、ここで代わりに移る。
+            props.resumePosition
+            ? groupedFeed.findLastIndex((row) => row.type === "message")
+            : -1
+          : unreadRowId === null
+            ? -1
+            : groupedFeed.findIndex((row) => row.id === unreadRowId);
+  // 同期後に移動先が無ければ打ち切る。後から行が現れても、急に跳ばさない。
+  if (openingReady && synced && unread !== null && openingIndex < 0) setOpeningLanded(true);
+  // The list subtracts a native content inset itself. A saved position is a raw scroll offset, so
+  // that subtraction is undone; an unread row instead needs to clear the bars.
+  const openingOffset = resume
+    ? resume.viewOffset - (usesNativeAutomaticInsets ? anchorTopInset : 0)
+    : usesNativeAutomaticInsets
+      ? 0
+      : anchorTopInset;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- scrolls the native list after the commit that rendered the target row
   useEffect(() => {
     const list = listRef.current;
-    if (unreadLandingIndex < 0 || !list) return;
+    if (openingIndex < 0 || !list) return;
     let cancelled = false;
+    // 移動が終わるまで一覧を隠すので、終わらないときは 1 秒で見せる。
+    const fallback = setTimeout(() => setOpeningLanded(true), 1000);
     void Promise.resolve(
-      list.scrollToIndex({ index: unreadLandingIndex, viewPosition: 0, animated: false }),
+      list.scrollToIndex({
+        index: openingIndex,
+        viewPosition: 0,
+        viewOffset: openingOffset,
+        animated: false,
+      }),
     ).then(() => {
-      if (!cancelled) setUnreadLanded(true);
+      if (!cancelled) setOpeningLanded(true);
     });
     return () => {
       cancelled = true;
+      clearTimeout(fallback);
     };
-  }, [unreadLandingIndex, listRef]);
+  }, [openingIndex, openingOffset, listRef]);
   const gapSeamsByRow = historyGapSeamsByRow(props.historyControls?.gaps, groupedFeed, (row) =>
     row.type === "guest-pending" || row.type === "pending-fold"
       ? undefined
@@ -5410,7 +5443,9 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
           <KeyboardAwareLegendList
             ref={attachList}
             dataKey={feedThreadKey}
-            style={settling ? { flex: 1, opacity: 0 } : { flex: 1 }}
+            style={settling || openingIndex >= 0 ? { flex: 1, opacity: 0 } : { flex: 1 }}
+            // 利用者が触れた後は、遅れて見つかった位置へ引き戻さない。
+            onTouchStart={() => setOpeningLanded(true)}
             // RN 0.81+ drops inset-area touches (facebook/react-native#54123), making blank post-send space unscrollable.
             applyWorkaroundForContentInsetHitTestBug
             {...(Platform.OS === "ios" ? { ScrollViewComponent: ThreadFeedScrollView } : {})}
@@ -5423,7 +5458,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
             {...(usesNativeAutomaticInsets ? { contentInset: { top: anchorTopInset } } : {})}
             freeze={props.freeze}
             maintainScrollAtEnd={
-              jumpReady || unreadLandingIndex >= 0 || props.sendingWithKeyboard
+              jumpReady || openingIndex >= 0 || props.sendingWithKeyboard
                 ? false
                 : THREAD_FEED_MAINTAIN_SCROLL_AT_END
             }

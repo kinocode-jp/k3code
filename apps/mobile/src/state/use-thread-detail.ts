@@ -37,6 +37,7 @@ const EMPTY_QUIET_VISIBLE_TURN_ITEMS_ATOM = Atom.make<
 const EMPTY_THREAD_STATUS_ATOM = Atom.make<EnvironmentThreadState["status"]>(
   EMPTY_ENVIRONMENT_THREAD_STATE.status,
 ).pipe(Atom.withLabel("mobile-thread-status:empty"));
+const NOT_UP_TO_DATE_ATOM = Atom.make(false).pipe(Atom.withLabel("mobile-thread-up-to-date:empty"));
 const EMPTY_THREAD_ERROR_ATOM = Atom.make<Option.Option<ThreadSyncError>>(Option.none()).pipe(
   Atom.withLabel("mobile-thread-error:empty"),
 );
@@ -63,6 +64,15 @@ export function useSelectedThreadDetailStatus(): EnvironmentThreadState["status"
     selectedThreadDetailRef === null
       ? EMPTY_THREAD_STATUS_ATOM
       : environmentThreadDetails.statusAtom(selectedThreadDetailRef),
+  );
+}
+
+export function useSelectedThreadDetailUpToDate(): boolean {
+  const { selectedThreadDetailRef } = useThreadSelection();
+  return useAtomValue(
+    selectedThreadDetailRef === null
+      ? NOT_UP_TO_DATE_ATOM
+      : environmentThreadDetails.upToDateAtom(selectedThreadDetailRef),
   );
 }
 

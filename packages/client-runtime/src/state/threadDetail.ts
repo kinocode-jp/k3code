@@ -932,6 +932,13 @@ export function createEnvironmentThreadDetailAtoms<E>(
       Atom.withLabel(`environment-thread-status:${key}`),
     ),
   );
+  /** Live and confirmed: a retained snapshot reads live before its stream has caught up. */
+  const upToDateAtomFamily = Atom.family((key: string) =>
+    Atom.make((get) => {
+      const state = get(threadStateValueAtomFamily(key));
+      return state.status === "live" && !state.awaitingResume;
+    }).pipe(Atom.setIdleTTL(0), Atom.withLabel(`environment-thread-up-to-date:${key}`)),
+  );
   const sequenceAtomFamily = Atom.family((key: string) =>
     Atom.make((get) => get(threadStateValueAtomFamily(key)).sequence).pipe(
       Atom.setIdleTTL(0),
@@ -998,6 +1005,7 @@ export function createEnvironmentThreadDetailAtoms<E>(
     reasoningTextAtom: (ref: ScopedThreadRef, itemId: string) =>
       reasoningTextAtomFamily(`${threadKey(ref)}\u0000${itemId}`),
     statusAtom: (ref: ScopedThreadRef) => statusAtomFamily(threadKey(ref)),
+    upToDateAtom: (ref: ScopedThreadRef) => upToDateAtomFamily(threadKey(ref)),
     sequenceAtom: (ref: ScopedThreadRef) => sequenceAtomFamily(threadKey(ref)),
     errorOptionAtom: (ref: ScopedThreadRef) => errorOptionAtomFamily(threadKey(ref)),
     errorAtom: (ref: ScopedThreadRef) => errorAtomFamily(threadKey(ref)),
