@@ -75,7 +75,7 @@
     ],
     "` to each command. Then reopen K3 Code. You can also set a separate K3CODE_HOME and pair with the running server."
   ],
-  "4df59c04bb9d45f6": [
+  "c72cdf5a7d0213c1": [
     "K3 Code のバックグラウンドサービスがこの K3 ホームを使用しています（PID ",
     [
       "pid"
@@ -88,9 +88,13 @@
     [
       "version"
     ],
-    "）。この K3 ホームを `--base-dir` で指定して `k3 service uninstall` を実行して停止し、K3 Code を開き直してください。別の K3CODE_HOME を設定して、実行中のサーバーとペアリングすることもできます。"
+    "）。`",
+    [
+      "command"
+    ],
+    "` を実行して停止し、K3 Code を開き直してください。別の K3CODE_HOME を設定して、実行中のサーバーとペアリングすることもできます。"
   ],
-  "e36d8c8edf881bc4": [
+  "d94a443b3c2289e7": [
     "K3 Code のバックグラウンドサービスがこの K3 ホームを使用しています（PID ",
     [
       "pid"
@@ -99,7 +103,11 @@
     [
       "port"
     ],
-    "）。この K3 ホームを `--base-dir` で指定して `k3 service uninstall` を実行して停止し、K3 Code を開き直してください。別の K3CODE_HOME を設定して、実行中のサーバーとペアリングすることもできます。"
+    "）。`",
+    [
+      "command"
+    ],
+    "` を実行して停止し、K3 Code を開き直してください。別の K3CODE_HOME を設定して、実行中のサーバーとペアリングすることもできます。"
   ],
   "be79703c95c1354e": [
     "別の K3 Code サーバー（`k3 serve` や SSH 経由で起動したものなど）がこの K3 ホームを使用しています（PID ",

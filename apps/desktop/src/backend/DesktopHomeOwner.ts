@@ -237,6 +237,7 @@ export const unknownHomeOwnerMessage = (baseDir: string | null): string =>
 
 /** `baseDir` is the T3 home itself, not its `userdata` state directory. */
 export const homeOwnedMessage = (owner: Option.Option<HomeOwner>, baseDir: string): string => {
+  const uninstallCommand = `k3 service uninstall --base-dir "${baseDir}"`;
   return Option.match(owner, {
     onNone: () => unknownHomeOwnerMessage(baseDir),
     onSome: (owner) => {
@@ -248,10 +249,10 @@ export const homeOwnedMessage = (owner: Option.Option<HomeOwner>, baseDir: strin
       if (owner.serviceManaged) {
         return owner.serverVersion
           ? m(
-              msg`The K3 Code background service is using this K3 home (PID ${{ pid: variables.pid }}, port ${{ port: variables.port }}, version ${{ version: variables.version }}). Stop it with \`k3 service uninstall\`, passing \`--base-dir\` with this K3 home, and reopen K3 Code. You can also set a separate K3CODE_HOME and pair with the running server.`,
+              msg`The K3 Code background service is using this K3 home (PID ${{ pid: variables.pid }}, port ${{ port: variables.port }}, version ${{ version: variables.version }}). Stop it with \`${{ command: uninstallCommand }}\` and reopen K3 Code. You can also set a separate K3CODE_HOME and pair with the running server.`,
             )
           : m(
-              msg`The K3 Code background service is using this K3 home (PID ${{ pid: variables.pid }}, port ${{ port: variables.port }}). Stop it with \`k3 service uninstall\`, passing \`--base-dir\` with this K3 home, and reopen K3 Code. You can also set a separate K3CODE_HOME and pair with the running server.`,
+              msg`The K3 Code background service is using this K3 home (PID ${{ pid: variables.pid }}, port ${{ port: variables.port }}). Stop it with \`${{ command: uninstallCommand }}\` and reopen K3 Code. You can also set a separate K3CODE_HOME and pair with the running server.`,
             );
       }
       return owner.serverVersion

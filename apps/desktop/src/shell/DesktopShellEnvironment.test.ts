@@ -960,16 +960,16 @@ describe("DesktopShellEnvironment", () => {
         platform: "win32",
         handler: (command) =>
           command._tag === "StandardCommand" &&
-          String(command.args.at(-1)).includes("T3CODE_TELEMETRY_ENABLED")
+          String(command.args.at(-1)).includes("K3CODE_TELEMETRY_ENABLED")
             ? envOutput({
                 PATH: "C:\\Windows\\System32",
-                T3CODE_TELEMETRY_ENABLED: "false",
+                K3CODE_TELEMETRY_ENABLED: "false",
                 DO_NOT_TRACK: "1",
               })
             : envOutput({ PATH: "C:\\Windows\\System32" }),
       });
 
-      assert.equal(env.T3CODE_TELEMETRY_ENABLED, "false");
+      assert.equal(env.K3CODE_TELEMETRY_ENABLED, "false");
       assert.equal(env.DO_NOT_TRACK, "1");
     }),
   );

@@ -77,7 +77,7 @@
     ],
     "` to each command. Then reopen K3 Code. You can also set a separate K3CODE_HOME and pair with the running server."
   ],
-  "4df59c04bb9d45f6": [
+  "c72cdf5a7d0213c1": [
     "El servicio en segundo plano de K3 Code está usando este directorio de inicio de K3 (PID ",
     [
       "pid"
@@ -90,9 +90,13 @@
     [
       "version"
     ],
-    "). Detenlo con `k3 service uninstall`, pasando `--base-dir` con este directorio de inicio de K3, y vuelve a abrir K3 Code. También puedes establecer un K3CODE_HOME aparte y emparejarte con el servidor en ejecución."
+    "). Detenlo con `",
+    [
+      "command"
+    ],
+    "` y vuelve a abrir K3 Code. También puedes establecer un K3CODE_HOME aparte y emparejarte con el servidor en ejecución."
   ],
-  "e36d8c8edf881bc4": [
+  "d94a443b3c2289e7": [
     "El servicio en segundo plano de K3 Code está usando este directorio de inicio de K3 (PID ",
     [
       "pid"
@@ -101,7 +105,11 @@
     [
       "port"
     ],
-    "). Detenlo con `k3 service uninstall`, pasando `--base-dir` con este directorio de inicio de K3, y vuelve a abrir K3 Code. También puedes establecer un K3CODE_HOME aparte y emparejarte con el servidor en ejecución."
+    "). Detenlo con `",
+    [
+      "command"
+    ],
+    "` y vuelve a abrir K3 Code. También puedes establecer un K3CODE_HOME aparte y emparejarte con el servidor en ejecución."
   ],
   "be79703c95c1354e": [
     "Otro servidor de K3 Code (por ejemplo `k3 serve`, o uno iniciado por SSH) está usando este directorio de inicio de K3 (PID ",
