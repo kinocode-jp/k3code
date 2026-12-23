@@ -85,6 +85,13 @@ export const PullRequestTargetInput = Schema.Struct({
 });
 export type PullRequestTargetInput = typeof PullRequestTargetInput.Type;
 
+const reviewTarget = Schema.optional(
+  Schema.Boolean.annotate({
+    description:
+      "Set if the PR is this thread's own work, so its merge can settle the thread. Not for reference links.",
+  }),
+);
+
 export class PullRequestThreadRequiredError extends Schema.TaggedError<PullRequestThreadRequiredError>()(
   "PullRequestThreadRequiredError",
   {},
@@ -398,7 +405,7 @@ export type ListThreadPullRequestsResult = typeof ListThreadPullRequestsResult.T
 const LinkPullRequestTool = Tool.make("link_pull_request", {
   description:
     "Link a PR to this thread. T3 shows its status. For several PRs, use `link_pull_requests`.",
-  parameters: PullRequestTargetInput,
+  parameters: Schema.Struct({ ...PullRequestTargetInput.fields, reviewTarget }),
   success: LinkPullRequestResult,
   failure: PullRequestToolError,
   dependencies,
@@ -416,6 +423,7 @@ const LinkPullRequestsTool = Tool.make("link_pull_requests", {
     environmentId: OrchestratorMcpEnvironmentTarget,
     threadId: Schema.optional(ThreadId.annotate({ description: "Thread. Default: this thread." })),
     urls: Schema.Array(TrimmedNonEmptyString).check(Schema.isMinLength(1)),
+    reviewTarget,
   }),
   success: LinkPullRequestsResult,
   failure: PullRequestToolError,

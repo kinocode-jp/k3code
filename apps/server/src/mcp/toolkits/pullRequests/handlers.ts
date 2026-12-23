@@ -1053,10 +1053,12 @@ const make = Effect.gen(function* () {
         const existing = threadPullRequestsOf(thread).find((link) =>
           threadPullRequestKeysEqual(link, target),
         );
-        if (existing && existing.source !== "stack-dismissed") {
+        const linked = existing !== undefined && existing.source !== "stack-dismissed";
+        const promotes = linked && input.reviewTarget === true && existing.reviewTarget !== true;
+        if (linked) {
           // The sweep skips settled threads, so a relink is how an agent refreshes a stale state.
           yield* pullRequestSync.requestSync(target);
-          return { ...target, alreadyLinked: true, ...next };
+          if (!promotes) return { ...target, alreadyLinked: true, ...next };
         }
         const alreadyLinked = yield* engine
           .dispatch({
@@ -1068,9 +1070,10 @@ const make = Effect.gen(function* () {
             number: target.number,
             url: target.url,
             source: "agent",
+            ...(input.reviewTarget === true && { reviewTarget: true }),
           })
           .pipe(
-            Effect.as(false),
+            Effect.as(linked),
 
             Effect.catchCause(dispatchFailure(PullRequestLinkFailedError)),
           );
@@ -1095,7 +1098,15 @@ const make = Effect.gen(function* () {
           );
         const fresh = targets.filter((target) => !isLinked(target));
         const alreadyLinked = targets.filter(isLinked);
-        yield* Effect.forEach(fresh, (target) =>
+        const promoted =
+          input.reviewTarget === true
+            ? alreadyLinked.filter((target) =>
+                links.some(
+                  (link) => link.reviewTarget !== true && threadPullRequestKeysEqual(link, target),
+                ),
+              )
+            : [];
+        yield* Effect.forEach([...fresh, ...promoted], (target) =>
           Effect.gen(function* () {
             yield* engine.dispatch({
               type: "thread.pull-request.link",
@@ -1106,6 +1117,7 @@ const make = Effect.gen(function* () {
               number: target.number,
               url: target.url,
               source: "agent",
+              ...(input.reviewTarget === true && { reviewTarget: true }),
             });
           }).pipe(Effect.catchCause(dispatchFailure(PullRequestLinkFailedError))),
         );

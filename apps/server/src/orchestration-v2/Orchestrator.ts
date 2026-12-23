@@ -6108,18 +6108,35 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               existing?.source === "stack-dismissed" &&
               command.source !== "stack" &&
               command.source !== "stack-dismissed";
-            if (existing && !undismisses) return thread;
+            const marksReviewTarget = command.reviewTarget === true;
+            const promote = (target: (typeof links)[number]) => {
+              if (
+                !marksReviewTarget ||
+                target.reviewTarget === true ||
+                target.source === "stack-dismissed"
+              )
+                return thread;
+              // linkedAt stays: settlement ignores links made after the pull request ended.
+              return {
+                ...thread,
+                pullRequests: links.map((link) =>
+                  link === target ? { ...link, reviewTarget: true } : link,
+                ),
+                updatedAt: now,
+              };
+            };
+            if (existing && !undismisses) return promote(existing);
             // A synced link carries the host's URL, whose path can give another key for the
             // same pull request (a forge served under a subpath).
             const url = canonicalizeGitCafePullRequestUrl(command.url);
-            if (
-              !existing &&
-              links.some((link) => link.source !== "stack-dismissed" && link.url === url)
-            )
-              return thread;
+            const sameUrl = existing
+              ? undefined
+              : links.find((link) => link.source !== "stack-dismissed" && link.url === url);
+            if (sameUrl) return promote(sameUrl);
             const link = existing
               ? {
                   ...existing,
+                  ...(marksReviewTarget && { reviewTarget: true }),
                   source: command.source,
                   // Restoring a dismissed link links it anew; settlement and sync read linkedAt.
                   linkedAt: DateTime.formatIso(now),
@@ -6135,6 +6152,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                     repositoryWebUrl: command.repositoryWebUrl,
                   }),
                   source: command.source,
+                  ...(marksReviewTarget && { reviewTarget: true }),
                   linkedAt: DateTime.formatIso(now),
                   snapshot: null,
                   stack: null,

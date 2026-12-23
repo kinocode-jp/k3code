@@ -392,6 +392,25 @@ it.layer(layerBaseSupport)("pull requests toolkit", (it) => {
       }),
     );
 
+    it.effect("marks a new or already linked PR as the review target only when asked", () =>
+      Effect.gen(function* () {
+        const harness = yield* makeHarness({ thread: makeThread([makeLink(1)]) });
+        const url = (number: number) => `https://github.com/t3tools/t3code/pull/${number}`;
+        yield* harness.call("link_pull_request", { url: url(1) });
+        yield* harness.call("link_pull_request", { url: url(1), reviewTarget: false });
+        expect(yield* Ref.get(harness.commands)).toEqual([]);
+
+        expect(
+          yield* harness.call("link_pull_request", { url: url(1), reviewTarget: true }),
+        ).toMatchObject({ alreadyLinked: true });
+        yield* harness.call("link_pull_requests", { urls: [url(2)], reviewTarget: true });
+        expect(yield* Ref.get(harness.commands)).toMatchObject([
+          { number: 1, source: "agent", reviewTarget: true },
+          { number: 2, source: "agent", reviewTarget: true },
+        ]);
+      }),
+    );
+
     it.effect.each([
       {
         url: "https://VCS.example.com/review/123456?view=files#comments",

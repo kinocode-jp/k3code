@@ -3812,6 +3812,8 @@ export const OrchestrationV2Command = Schema.Union([
     url: TrimmedNonEmptyString,
     source: ThreadPullRequestLinkSource,
     repositoryWebUrl: Schema.optional(TrimmedNonEmptyString),
+    /** Marks the thread's own pull request, also on a link it already has. */
+    reviewTarget: Schema.optional(Schema.Boolean),
   }),
   Schema.Struct({
     type: Schema.Literal("thread.pull-request.unlink"),
