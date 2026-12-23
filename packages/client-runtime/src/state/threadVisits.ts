@@ -335,7 +335,11 @@ function startThreadVisitTracker(hooks: ThreadVisitTrackerHooks) {
     update: () => onShell(hooks.shell()),
     stop: () => {
       // The next open marks new rows from this watermark, so leaving must not drop what was seen.
-      if (hooks.viewing()) flushVisit?.();
+      try {
+        if (hooks.viewing()) flushVisit?.();
+      } catch {
+        // レジストリごと破棄するときは状態を読めないので、送らずに終える。
+      }
       active = false;
       clearTimer();
       hooks.threadOpens.release(ref.environmentId, ref.threadId);

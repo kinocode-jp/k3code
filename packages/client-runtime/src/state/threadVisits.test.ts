@@ -99,6 +99,7 @@ function setup(threadName: string, initial: Omit<Shell, "environmentId" | "id"> 
     },
     reconnect: () => registry.set(sessionGenerationAtom, registry.get(sessionGenerationAtom) + 1),
     mount: () => registry.mount(tracker(ref)),
+    disposeRegistry: () => registry.dispose(),
     setOnline: (value: boolean) => {
       online = value;
     },
@@ -175,6 +176,13 @@ it("sends the pending visit once when the thread is closed", () => {
   unmount();
   vi.advanceTimersByTime(VISIT_DISPATCH_THROTTLE_MS);
   expect(t.visits.map((visit) => visit.visitedAt)).toEqual([at(10), at(11)]);
+});
+
+it("disposes the registry without throwing while a visit is pending", () => {
+  using t = setup("thread-dispose", { updatedAt: at(10), lastVisitedAt: at(0), latestRun: null });
+  t.mount();
+  t.update({ updatedAt: at(11) });
+  expect(() => t.disposeRegistry()).not.toThrow();
 });
 
 it("retries a failed visit when the same shell returns after reconnect", async () => {
