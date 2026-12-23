@@ -1,7 +1,7 @@
 import { m } from "./i18n/messages";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
-import { type M, msg } from "gt-react";
+import { msg } from "gt-react";
 
 import { toastManager } from "./components/ui/toast";
 import { useOwnerWindow } from "./lib/ownerWindow";

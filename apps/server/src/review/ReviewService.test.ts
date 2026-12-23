@@ -1,4 +1,5 @@
-import * as NodeFs from "node:fs/promises";
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Windows の権限なしで作れるジャンクションは Node にしかない。
+import * as NodeFSP from "node:fs/promises";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
@@ -253,7 +254,7 @@ describe("ReviewService", () => {
       yield* fs.makeDirectory(nested, { recursive: true });
       yield* fs.makeDirectory(untracked);
       if (HostProcess.Platform.defaultValue() === "win32") {
-        yield* Effect.promise(() => NodeFs.symlink(repository, linked, "junction"));
+        yield* Effect.promise(() => NodeFSP.symlink(repository, linked, "junction"));
       } else {
         yield* fs.symlink(repository, linked);
       }

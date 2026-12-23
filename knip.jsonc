@@ -80,6 +80,8 @@
         "@t3tools/web",
         "ffi-rs",
         "koffi",
+        // 同梱する K3 Agent が実行時に読み込むネイティブ依存。
+        "@napi-rs/keyring",
         "speech-rule-engine",
         "transcribe-cpp",
         // Required by name inside the cleanup tagger's inline worker.
@@ -137,7 +139,12 @@
     "apps/mobile-nitro": {
       // A ui primitive the trial's thread and PR screens adopt next; nothing renders it yet.
       // Nitro UI loads the bundler plugin by its path in app.json.
-      "ignore": ["src/ui/EnvironmentConnectionNotice.tsx", "bundler/stripImportMetaEnv.ts"],
+      // SpendLimitCard は画面から使っていないが、上流との同期のために残す。
+      "ignore": [
+        "src/ui/EnvironmentConnectionNotice.tsx",
+        "src/features/thread/SpendLimitCard.tsx",
+        "bundler/stripImportMetaEnv.ts",
+      ],
     },
     "apps/mobile": {
       // Expo loads plugins and the fingerprint config by string; Metro embeds the browser entry in the native WebView.

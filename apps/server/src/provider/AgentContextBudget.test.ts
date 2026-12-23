@@ -1,4 +1,3 @@
-import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
@@ -22,6 +21,10 @@ import * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
 import * as HostPowerMonitor from "../background/HostPowerMonitor.ts";
 import * as CheckpointStore from "../checkpointing/CheckpointStore.ts";
 import * as CloudManagedEndpointRuntime from "../cloud/ManagedEndpointRuntime.ts";
+import * as ComputerUseRequests from "../computerUse/ComputerUseRequests.ts";
+import * as ComputerUseService from "../computerUse/ComputerUseService.ts";
+import * as ComputerUseToolchain from "../computerUse/ComputerUseToolchain.ts";
+import * as SkydiveService from "../computerUse/SkydiveService.ts";
 import * as ServerConfig from "../config.ts";
 import * as DeviceService from "../device/DeviceService.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
@@ -35,6 +38,7 @@ import * as IssueTrackerRegistry from "../issue/IssueTrackerRegistry.ts";
 import * as McpHttpServer from "../mcp/McpHttpServer.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import * as McpSessionRegistryTestkit from "../mcp/McpSessionRegistry.testkit.ts";
+import * as ScratchpadService from "../mcp/ScratchpadService.ts";
 import * as PreviewAutomationBroker from "../mcp/PreviewAutomationBroker.ts";
 import * as MilestoneHub from "../milestones/MilestoneHub.ts";
 import {
@@ -68,6 +72,7 @@ import * as PortScanner from "../preview/PortScanner.ts";
 import * as PreviewAgentActivity from "../preview/PreviewAgentActivity.ts";
 import * as PreviewBrowser from "../preview/PreviewBrowser.ts";
 import * as ServerBrowser from "../preview/ServerBrowser.ts";
+import * as ExternalLauncher from "../process/externalLauncher.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as ProjectCloneTracker from "../project/ProjectCloneTracker.ts";
 import * as ProjectEnrichmentService from "../project/ProjectEnrichmentService.ts";
@@ -81,6 +86,7 @@ import * as PullRequestReviewGuideService from "../pullRequest/PullRequestReview
 import * as PullRequestService from "../pullRequest/PullRequestService.ts";
 import * as HostResources from "../resourceTelemetry/HostResources.ts";
 import * as NativeTelemetryClient from "../resourceTelemetry/NativeTelemetryClient.ts";
+import * as CodeReviewService from "../review/CodeReviewService.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as SourceControlBuiltInDrivers from "../sourceControl/builtInDrivers.ts";
 import * as ServerSourceControlHost from "../sourceControl/ServerSourceControlHost.ts";
@@ -94,6 +100,8 @@ import * as VcsProcess from "../vcs/VcsProcess.ts";
 import * as VcsProjectConfig from "../vcs/VcsProjectConfig.ts";
 import * as VcsStatusBroadcaster from "../vcs/VcsStatusBroadcaster.ts";
 import * as WorkflowForge from "../workflows/WorkflowForge.ts";
+import * as CodeStructureService from "../workspace/CodeStructureService.ts";
+import * as KnownWorkspaces from "../workspace/KnownWorkspaces.ts";
 import * as LayoutCommandApprovals from "../workspace/LayoutCommandApprovals.ts";
 import * as TaskFolders from "../workspace/TaskFolders.ts";
 import * as TaskFolderStore from "../workspace/TaskFolderStore.ts";
@@ -229,6 +237,7 @@ const layerVcs = Layer.mergeAll(
   GitVcsDriver.layer,
   VcsDriverRegistry.layer,
   Layer.effect(DeviceService.DeviceService, DeviceService.makeWithHosts(new Map())),
+  ComputerUseService.layer.pipe(Layer.provide(ComputerUseToolchain.layer)),
   Layer.effect(
     TerminalManager.TerminalManager,
     Effect.flatMap(ServerConfig.ServerConfig, (config) =>
@@ -301,7 +310,13 @@ const layerPeersAndHandoff = Layer.mergeAll(
   ThreadHandoff.layer,
   HandoffImport.layer,
   ThreadIssueService.layer,
-).pipe(Layer.provideMerge(layerPeerForwarding));
+  CodeReviewService.layer,
+  CodeStructureService.layer,
+  ComputerUseRequests.layer,
+  ExternalLauncher.layer,
+  ScratchpadService.layer,
+  SkydiveService.layer,
+).pipe(Layer.provideMerge(KnownWorkspaces.layer), Layer.provideMerge(layerPeerForwarding));
 
 const layerAdvertisedTools = McpHttpServer.layerTools.pipe(
   Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),

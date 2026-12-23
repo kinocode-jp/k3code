@@ -72,6 +72,22 @@ const pendingSignIn = Effect.gen(function* () {
   } satisfies K3RelayAccountPendingSignIn;
 });
 
+// 読み取り内容を指定でき、書き込みと消去を記録するセッション置き場。
+function recordingSessionStore(read: Effect.Effect<Option.Option<string>>) {
+  const changes: Array<string | null> = [];
+  const layer = Layer.succeed(K3RelayAccountSessionStore, {
+    read,
+    write: (text) =>
+      Effect.sync(() => {
+        changes.push(text);
+      }),
+    clear: Effect.sync(() => {
+      changes.push(null);
+    }),
+  });
+  return { changes, layer };
+}
+
 describe("the device's account service", () => {
   it.effect("drops a sign-in's key when its callback is for another sign-in", () =>
     Effect.gen(function* () {
@@ -178,18 +194,9 @@ describe("the device's account service", () => {
           },
         },
       });
+      const store = recordingSessionStore(Effect.sync(() => Option.fromNullishOr(record)));
       const accounts = yield* K3RelayAccountOnboarding.pipe(
-        Effect.provide(
-          layer.pipe(
-            Layer.provide(
-              Layer.succeed(K3RelayAccountSessionStore, {
-                read: Effect.sync(() => Option.fromNullishOr(record)),
-                write: () => Effect.die("unexpected write"),
-                clear: Effect.die("unexpected clear"),
-              }),
-            ),
-          ),
-        ),
+        Effect.provide(layer.pipe(Layer.provide(store.layer))),
       );
       yield* accounts.signOut("old");
       expect(Option.isSome(yield* keys.load(pending.keyId))).toBe(true);
@@ -204,6 +211,7 @@ describe("the device's account service", () => {
       const signedOut = yield* Effect.result(accounts.listHosts(restored.value.session));
       assert(signedOut._tag === "Failure");
       expect(signedOut.failure.reason).toBe("session-expired");
+      expect(store.changes).toEqual([]);
     }).pipe(Effect.provide(dependencies)),
   );
 
@@ -278,18 +286,12 @@ describe("the device's account service", () => {
             HttpClientResponse.fromWeb(request, Response.json({ hosts: [], requests: [] })),
           );
         });
+        const store = recordingSessionStore(Effect.sync(() => Option.some(record)));
         const accounts = yield* K3RelayAccountOnboarding.pipe(
           Effect.provide(
             layer.pipe(
               Layer.provide(
-                Layer.mergeAll(
-                  Layer.succeed(HttpClient.HttpClient, client),
-                  Layer.succeed(K3RelayAccountSessionStore, {
-                    read: Effect.sync(() => Option.some(record)),
-                    write: () => Effect.die("unexpected write"),
-                    clear: Effect.die("unexpected clear"),
-                  }),
-                ),
+                Layer.mergeAll(Layer.succeed(HttpClient.HttpClient, client), store.layer),
               ),
             ),
           ),
@@ -303,6 +305,7 @@ describe("the device's account service", () => {
         );
         assert(result._tag === "Failure");
         expect(result.failure.reason).toBe("session-expired");
+        expect(store.changes).toEqual([]);
       }).pipe(Effect.provide(dependencies)),
   );
 
@@ -483,6 +486,7 @@ describe("the device's account service", () => {
             HttpClientResponse.fromWeb(request, new Response(null, { status: 503 })),
           );
         });
+        const store = recordingSessionStore(Effect.sync(() => Option.some(record)));
         const accounts = yield* K3RelayAccountOnboarding.pipe(
           Effect.provide(
             layer.pipe(
@@ -492,11 +496,7 @@ describe("the device's account service", () => {
                   Layer.succeed(EnvironmentRegistry.EnvironmentRegistry, {
                     entries,
                   } as EnvironmentRegistry.EnvironmentRegistry["Service"]),
-                  Layer.succeed(K3RelayAccountSessionStore, {
-                    read: Effect.sync(() => Option.some(record)),
-                    write: () => Effect.die("a temporary failure must not be saved as a decline"),
-                    clear: Effect.die("unexpected clear"),
-                  }),
+                  store.layer,
                 ),
               ),
             ),
@@ -528,6 +528,8 @@ describe("the device's account service", () => {
         record = savedSession("replacement");
         yield* sync;
         expect(tickets).toEqual([...both, ...both, ...both]);
+        // 一時的な失敗を「辞退」として保存してはいけない。
+        expect(store.changes).toEqual([]);
       }).pipe(Effect.provide(dependencies)),
   );
 

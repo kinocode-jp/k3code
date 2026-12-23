@@ -1213,13 +1213,6 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       <TooltipPopup side="right">{gt`Open in another pane`}</TooltipPopup>
     </Tooltip>
   ) : null;
-  const handleAcknowledgeWokeClick = (event: ReactMouseEvent) => {
-    event.preventDefault();
-    event.stopPropagation();
-    if (props.wokeAt === null) return;
-    onAcknowledgeWoke(threadRef, props.wokeAt);
-  };
-
   const handleDismissWoke = wokeAt === null ? null : () => onAcknowledgeWoke(threadRef, wokeAt);
   const handleContextMenu = (event: ReactMouseEvent) => {
     event.preventDefault();

@@ -82,7 +82,6 @@ const instanceId = ProviderInstanceId.make("managed-codex-test");
 const makeHarnessFor = Effect.fnUntraced(function* (
   instanceId: ProviderInstanceId,
   existingStore?: TestSecretStore,
-  failAnalytics = false,
 ) {
   const secretStore = existingStore ?? (yield* makeTestSecretStore());
   const environmentId = secretStore.environmentId;

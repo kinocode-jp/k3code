@@ -27,7 +27,6 @@ import { OpenDesignSettings } from "./settings.ts";
 import { makeAdapter } from "./adapter.ts";
 import type { OpenDesignDaemonUsage } from "./usage.ts";
 import { openDesignUsageReader, type OpenDesignUsageReaderEnv } from "./usageHistory.ts";
-export { openDesignUsageFormat, openDesignUsageReader } from "./usageHistory.ts";
 export { resolveOpenDesignLaunch } from "./install.ts";
 import {
   DEFAULT_MODEL_SLUG,

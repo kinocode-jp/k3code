@@ -1,4 +1,3 @@
-import * as PlatformError from "effect/PlatformError";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
@@ -115,13 +114,13 @@ const readStoredEntries = (fs: FileSystem.FileSystem, path: Path.Path, secretsDi
     return out;
   });
 
-const withService = <A, E>(
+const withService = <A, E, R>(
   body: (input: {
     readonly service: SecretRequests.SecretRequests["Service"];
     readonly storedValues: Effect.Effect<ReadonlyArray<string>>;
     readonly storedNames: Effect.Effect<ReadonlyArray<string>>;
     readonly dispatched: Array<OrchestrationV2ServerCommand>;
-  }) => Effect.Effect<A, E>,
+  }) => Effect.Effect<A, E, R>,
   options: {
     readonly threadId?: ThreadId;
     readonly delivery?: "file";

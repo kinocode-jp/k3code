@@ -42,7 +42,6 @@ const makeRun = (status: WorkflowRun["status"]): WorkflowRun => ({
 const runCli = (
   args: ReadonlyArray<string>,
   call: McpToolSession["call"] = () => Effect.die("no tool call expected"),
-  env: NodeJS.ProcessEnv = {},
 ) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;

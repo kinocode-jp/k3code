@@ -10,6 +10,11 @@ import {
   ThreadId,
   TurnItemId,
 } from "@t3tools/contracts";
+import * as Context from "effect/Context";
+import * as Option from "effect/Option";
+import * as ProcessRunner from "../processRunner.ts";
+import * as ServerSettings from "../serverSettings.ts";
+import * as ComputerUseToolchain from "./ComputerUseToolchain.ts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -39,55 +44,62 @@ const THREAD_SCOPE: McpInvocationScope = {
 
 function makeHarness(options?: { readonly initiallyEnabled?: boolean }) {
   return Effect.gen(function* () {
-    const enabledRef = yield* Ref.make(options?.initiallyEnabled ?? false);
-    const installedRef = yield* Ref.make(options?.initiallyEnabled ?? false);
+    const installed = { version: "0.73.1", binaryPath: "/fake/cua-driver", installDir: "/fake" };
+    const installedRef = yield* Ref.make<
+      Option.Option<ComputerUseToolchain.InstalledComputerUseDriver>
+    >(options?.initiallyEnabled ? Option.some(installed) : Option.none());
     const dispatchesRef = yield* Ref.make<Array<OrchestrationV2InternalCommand>>([]);
     const cardsRef = yield* Ref.make<Array<OrchestrationV2TurnItem>>([]);
     const now = yield* DateTime.now;
 
-    const computerUseLayer = Layer.succeed(
-      ComputerUseService.ComputerUseService,
-      ComputerUseService.ComputerUseService.of({
-        getState: Effect.gen(function* () {
-          const enabled = yield* Ref.get(enabledRef);
-          const installed = yield* Ref.get(installedRef);
-          return {
-            enabled,
-            installState: installed ? "installed" : "not_installed",
-            installedVersion: installed ? "0.73.1" : null,
-            targetVersion: "0.73.1",
-            driverRunning: false,
-            platform: "win32",
-            arch: "x64",
-            supported: true,
-            lastError: null,
-            permissions: null,
-          };
-        }),
-        streamState: undefined as never,
-        setEnabled: (enabled) =>
-          Effect.gen(function* () {
-            yield* Ref.set(enabledRef, enabled);
-            if (enabled) yield* Ref.set(installedRef, true);
-            return {
-              enabled,
-              installState: "installed" as const,
-              installedVersion: "0.73.1",
-              targetVersion: "0.73.1",
-              driverRunning: false,
-              platform: "win32",
-              arch: "x64",
-              supported: true,
-              lastError: null,
-              permissions: null,
-            };
-          }),
-        uninstall: () => Effect.die("unused"),
-        diagnose: () => Effect.die("unused"),
-        getMcpStatus: () => Effect.die("unused"),
-        callTool: () => Effect.die("unused"),
-      }),
+    // 本物の ComputerUseService を、ドライバーの導入と実行だけ差し替えて組み立てる。
+    const computerUseContext = yield* Layer.build(
+      ComputerUseService.layer.pipe(
+        Layer.provide(
+          Layer.succeed(
+            ComputerUseToolchain.ComputerUseToolchain,
+            ComputerUseToolchain.ComputerUseToolchain.of({
+              targetVersion: installed.version,
+              resolveAsset: () => ({
+                platformKey: "win32-x64",
+                filename: "cua-driver.zip",
+                url: "https://example.invalid/cua-driver.zip",
+                sha256: "abc",
+                format: "zip",
+                binaryName: "cua-driver.exe",
+              }),
+              getInstalled: () => Ref.get(installedRef),
+              install: () =>
+                Ref.set(installedRef, Option.some(installed)).pipe(Effect.as(installed)),
+              uninstall: () => Ref.set(installedRef, Option.none()),
+            }),
+          ),
+        ),
+        Layer.provide(
+          Layer.succeed(
+            ProcessRunner.ProcessRunner,
+            ProcessRunner.ProcessRunner.of({
+              run: () =>
+                Effect.succeed({
+                  stdout: JSON.stringify({ ok: true, probes: [] }),
+                  stderr: "",
+                  code: 0 as never,
+                  timedOut: false,
+                  stdoutTruncated: false,
+                  stderrTruncated: false,
+                  stdoutInvalidUtf8: false,
+                  stderrInvalidUtf8: false,
+                }),
+            }),
+          ),
+        ),
+        Layer.provide(
+          ServerSettings.layerTest({ enableComputerUse: options?.initiallyEnabled ?? false }),
+        ),
+      ),
     );
+    const computerUse = Context.get(computerUseContext, ComputerUseService.ComputerUseService);
+    const readEnabled = computerUse.getState.pipe(Effect.map((state) => state.enabled));
 
     const requests = ComputerUseRequests.make({
       threadManagement: {
@@ -145,11 +157,11 @@ function makeHarness(options?: { readonly initiallyEnabled?: boolean }) {
     });
 
     const layer = Layer.effect(ComputerUseRequests.ComputerUseRequests, requests).pipe(
-      Layer.provide(computerUseLayer),
+      Layer.provide(Layer.succeed(ComputerUseService.ComputerUseService, computerUse)),
       Layer.provide(NodeCrypto.layer),
     );
 
-    return { layer, dispatchesRef, enabledRef };
+    return { layer, dispatchesRef, readEnabled };
   });
 }
 
@@ -169,7 +181,7 @@ describe("ComputerUseRequests", () => {
 
   it.effect("records confirmation card, enables driver on approval, and wakes the thread", () =>
     Effect.gen(function* () {
-      const { layer, dispatchesRef, enabledRef } = yield* makeHarness({ initiallyEnabled: false });
+      const { layer, dispatchesRef, readEnabled } = yield* makeHarness({ initiallyEnabled: false });
       yield* Effect.gen(function* () {
         const requests = yield* ComputerUseRequests.ComputerUseRequests;
         const ask = yield* requests.requestEnable(THREAD_SCOPE, {
@@ -187,7 +199,7 @@ describe("ComputerUseRequests", () => {
         });
       }).pipe(Effect.provide(layer));
 
-      expect(yield* Ref.get(enabledRef)).toBe(true);
+      expect(yield* readEnabled).toBe(true);
       const dispatches = yield* Ref.get(dispatchesRef);
       expect(dispatches.length).toBe(2);
       const answered = dispatches[1];
@@ -202,7 +214,7 @@ describe("ComputerUseRequests", () => {
 
   it.effect("declines card without enabling driver and notifies the agent", () =>
     Effect.gen(function* () {
-      const { layer, dispatchesRef, enabledRef } = yield* makeHarness({ initiallyEnabled: false });
+      const { layer, dispatchesRef, readEnabled } = yield* makeHarness({ initiallyEnabled: false });
       yield* Effect.gen(function* () {
         const requests = yield* ComputerUseRequests.ComputerUseRequests;
         const ask = yield* requests.requestEnable(THREAD_SCOPE, {
@@ -219,7 +231,7 @@ describe("ComputerUseRequests", () => {
         });
       }).pipe(Effect.provide(layer));
 
-      expect(yield* Ref.get(enabledRef)).toBe(false);
+      expect(yield* readEnabled).toBe(false);
       const dispatches = yield* Ref.get(dispatchesRef);
       const answered = dispatches[1];
       expect(answered?.type).toBe("computer_use_request.record");

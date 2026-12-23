@@ -78,8 +78,7 @@ import {
 import { Platform } from "nitro-ui-core";
 import { LiquidGlassView } from "nitro-ui-glass";
 import { type StackNavigationProp, useNavigation } from "nitro-ui-navigation";
-import { Text, View, ScrollView, ScrollViewContent } from "nitro-ui-renderer";
-import { ToggleRow } from "../settings/controls.tsx";
+import { Text, View } from "nitro-ui-renderer";
 
 import { useIsSplitExpanded } from "../../navigation/splitView.ts";
 import { openAppLink } from "../../navigation/rootNavigation.ts";
@@ -647,7 +646,6 @@ export const Composer = memo(function Composer(props: {
   const [usageOpenedAt, setUsageOpenedAt] = useState<number | null>(null);
   const [resuming, setResuming] = useState(false);
   const [uploading, setUploading] = useState(false);
-  const [promptMode, setPromptMode] = useState<"closed" | "open" | "options">("closed");
   // The handed-off text stays visible; this keeps it from being sent again or edited into the
   // stored draft, which the opened thread's composer reads.
   const [handingOff, setHandingOff] = useState(false);

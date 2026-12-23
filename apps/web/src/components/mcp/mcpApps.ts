@@ -47,7 +47,7 @@ export interface McpApp {
 
 const encoded = encodeURIComponent;
 
-export const GEMINI_CONNECTORS_URL = "https://gemini.google.com/customize/connectors";
+const GEMINI_CONNECTORS_URL = "https://gemini.google.com/customize/connectors";
 export const geminiConnectorUrl = (mcpUrl: string) =>
   `${GEMINI_CONNECTORS_URL}?mcp_url=${encoded(mcpUrl)}`;
 

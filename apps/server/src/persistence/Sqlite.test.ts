@@ -1,4 +1,3 @@
-import * as NodePath from "node:path";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, expect, it } from "@effect/vitest";
@@ -146,6 +145,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("layerConfig", (i
   it.effect("applies a staged legacy import while this process holds server ownership", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
       const { dbPath, stateDir } = yield* ServerConfig.ServerConfig;
       yield* migrateTo();
       yield* Effect.gen(function* () {
@@ -154,8 +154,8 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("layerConfig", (i
         yield* sql`INSERT INTO import_marker VALUES ('before-import')`;
       }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: dbPath })));
 
-      const stagingDir = NodePath.join(stateDir, "legacy-import");
-      const stagedPath = NodePath.join(stagingDir, "statev2.sqlite");
+      const stagingDir = path.join(stateDir, "legacy-import");
+      const stagedPath = path.join(stagingDir, "statev2.sqlite");
       yield* fs.makeDirectory(stagingDir, { recursive: true });
       yield* runMigrations().pipe(
         Effect.andThen(

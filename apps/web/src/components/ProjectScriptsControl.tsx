@@ -1,5 +1,4 @@
 import { settingTarget } from "~/settingTargets";
-import { m } from "../i18n/messages";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { ThreadDetailsControl } from "./chat/ThreadDetailsControl";
 import {

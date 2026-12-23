@@ -1,6 +1,4 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
-import { m } from "~/i18n/messages";
-import { pipe } from "effect/Function";
 import {
   ChevronsLeftRightEllipsisIcon,
   PlusIcon,

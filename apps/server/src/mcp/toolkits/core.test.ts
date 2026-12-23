@@ -1,4 +1,3 @@
-import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { expect, it } from "@effect/vitest";
 import {
   ChatImageAttachment,
@@ -47,14 +46,10 @@ import {
 } from "../../orchestration-v2/Orchestrator.ts";
 import * as ProviderAdapterRegistry from "../../orchestration-v2/ProviderAdapterRegistry.ts";
 import * as ProjectionStore from "../../orchestration-v2/ProjectionStore.ts";
-import * as ThreadLaunchService from "../../orchestration-v2/ThreadLaunchService.ts";
-import * as GitVcsDriver from "../../vcs/GitVcsDriver.ts";
 import * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
-import * as ThreadSearch from "../../orchestration-v2/ThreadSearch.ts";
 
 import * as ThreadViewers from "../../orchestration-v2/ThreadViewers.ts";
 import * as PreviewBrowser from "../../preview/PreviewBrowser.ts";
-import * as ProviderRegistry from "../../provider/ProviderRegistry.ts";
 
 import * as DocumentText from "../../provider/DocumentText.ts";
 import * as ScheduledTaskService from "../../scheduledTasks/ScheduledTaskService.ts";
@@ -64,8 +59,6 @@ import * as McpToolAccessTestkit from "../McpToolAccess.testkit.ts";
 import { dispatchFailure } from "../threadAccess.ts";
 import * as ToolFailures from "../ToolFailures.ts";
 import * as AttachmentHandlers from "./attachment/handlers.ts";
-import * as PeerForwarding from "../../peer/PeerForwarding.ts";
-import * as PeerLinkRequests from "../../peer/PeerLinkRequests.ts";
 
 import { McpAttachmentInput } from "./attachment/input.ts";
 import * as EnvironmentHandlers from "./environment/handlers.ts";
@@ -74,7 +67,6 @@ const environmentId = EnvironmentId.make("mcp-core-environment");
 const threadId = ThreadId.make("mcp-core-thread");
 const fullAccessThreadId = ThreadId.make("mcp-core-full-access-thread");
 
-import * as PeerLinks from "../../peer/PeerLinks.ts";
 const declaredFailure = (result: McpSchema.CallToolResult) => {
   const text = result.content[0];
   return result.isError === true && text?.type === "text" ? JSON.parse(text.text) : undefined;
@@ -82,18 +74,6 @@ const declaredFailure = (result: McpSchema.CallToolResult) => {
 
 const decodeMcpAttachmentInput = Schema.decodeUnknownEffect(McpAttachmentInput);
 const decodeThreadReadResult = Schema.decodeUnknownEffect(OrchestratorMcpThreadReadResult);
-const layerThreadToolkit = McpHttpServer.layerThreadToolkit.pipe(
-  Layer.provide(Layer.mock(ThreadSearch.ThreadSearch)({})),
-  Layer.provide(Layer.mock(ScheduledTaskService.ScheduledTaskService)({})),
-  Layer.provide(Layer.mock(PeerForwarding.PeerForwarding)({})),
-  Layer.provide(Layer.mock(PeerLinkRequests.PeerLinkRequests)({})),
-  Layer.provide(Layer.mock(PeerLinks.PeerLinks)({})),
-  // Tool analytics read the registry whenever one is present.
-  Layer.provide(
-    Layer.mock(ProviderRegistry.ProviderRegistry)({ getProviders: Effect.succeed([]) }),
-  ),
-);
-
 const scope: McpInvocationContext.McpInvocationScope = {
   environmentId,
   requestNamespace: "mcp-core-session",
@@ -484,7 +464,8 @@ const historyReads = (
   const projection = McpToolAccessTestkit.idleThreadProjection(
     McpToolAccessTestkit.liveThreadShell(threadId),
   );
-  return Layer.mock(ThreadManagement.ThreadManagementService)({
+  const overrides: Partial<ThreadManagement.ThreadManagementService["Service"]> = {
+    getThreadProjection: () => Effect.die("スレッド全体は読まない"),
     getThreadShell: (id) => Effect.succeed(McpToolAccessTestkit.liveThreadShell(id)),
     getProjectThreadRecords: (_target, fields, filter) =>
       Effect.sync(() => record(fields, filter)).pipe(Effect.as(projection as never)),
@@ -503,7 +484,8 @@ const historyReads = (
     hasReceipt: () => Effect.succeed(false),
     dispatch: (command) =>
       Effect.sync(() => queued?.dispatched.push(command)).pipe(Effect.as({ sequence: 1 } as never)),
-  });
+  };
+  return overrides;
 };
 
 it.effect("t3_queue list and read load only the queued runs and their messages", () => {
@@ -520,15 +502,7 @@ it.effect("t3_queue list and read load only the queued runs and their messages",
     yield* call({ action: "list" });
     yield* call({ action: "read", queuedRunId: "run:queued" });
     expect(reads).toEqual([]);
-  }).pipe(
-    Effect.provide(
-      layerThreadToolkit.pipe(
-        Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
-        Layer.provide(NodeCrypto.layer),
-        Layer.provide(historyReads(reads)),
-      ),
-    ),
-  );
+  }).pipe(Effect.provide(layerThreadServer({ wrapThreads: () => historyReads(reads) })));
 });
 
 it.effect("rejects an unknown organize target instead of archiving the calling thread", () => {

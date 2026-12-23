@@ -611,6 +611,12 @@ export default defineConfig({
         rules: { "t3code/no-mock-soup-in-tests": "error" },
       },
       {
+        // リレーのテスト用ホストは、リレーが使わない部分（画面配信・ゲスト共有・クラウド連携など）を
+        // わざと偽物にしている。本物を組むには本番の全構成が要るので、今ある 6 件を上限にする。
+        files: ["apps/server/src/relay/k3relay/k3relayHost.testkit.ts"],
+        rules: { "t3code/no-mock-soup-in-tests": ["error", { maxOccurrences: 6 }] },
+      },
+      {
         files: ["apps/web/src/**", "apps/mobile/src/**", "apps/desktop/src/**"],
         // Users still pick their own project icon from the full Lucide set.
         excludeFiles: ["apps/web/src/projectIconOptions.ts"],

@@ -849,7 +849,15 @@ const makeLaptop = (
   beforeFollow: Effect.Effect<void, Orchestrator.OrchestratorV2Error> = Effect.void,
 ) =>
   Effect.gen(function* () {
-    const linking = kept ?? (yield* layerLinkingEnvironment(laptop).pipe(Layer.build));
+    const linking =
+      kept ??
+      (yield* layerLinkingEnvironment(
+        laptop,
+        undefined,
+        undefined,
+        undefined,
+        layerPlainPeerMcpClient,
+      ).pipe(Layer.build));
     const layerDatabase = Layer.succeedContext(database);
     const layerOrchestrator = Layer.mergeAll(
       layerDatabase,
@@ -1139,6 +1147,17 @@ const taskResult = (laptopEnv: Effect.Success<ReturnType<typeof makeLaptop>>, ta
           : undefined,
       ),
     );
+
+// リンク先へ送る要求をテストが `FetchHttpClient.Fetch` で捕まえられるようにする。
+// 本番の端末リンクは自前の fetch に差し替えるので、ここでは素の HTTP クライアントを使う。
+const layerPlainPeerMcpClient = PeerMcpClient.layer.pipe(
+  Layer.provide(
+    Layer.effect(
+      PeerLinks.PeerLinks,
+      Effect.map(PeerLinks.PeerLinks, ({ httpClient: _, ...links }) => links),
+    ),
+  ),
+);
 
 const captureThreadReads = (
   nativeFetch: typeof globalThis.fetch,

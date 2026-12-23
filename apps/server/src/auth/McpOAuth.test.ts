@@ -1,5 +1,4 @@
 import { type EnvironmentCloudLinkStateResult } from "@t3tools/contracts";
-import * as CloudLink from "../cloud/CloudLink.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
@@ -86,9 +85,6 @@ const makeLayerRoutes = (
         McpOAuthHttp.layerWithLinkState(() => Effect.succeed(linkState)).pipe(
           Layer.provide(McpOAuth.layer),
           Layer.provide(settingsLayer),
-          Layer.provide(
-            Layer.mock(CloudLink.CloudLink)({ linkState: () => Effect.succeed(linkState) }),
-          ),
           // Deterministic: no hosted app unless the test names one.
           Layer.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env }))),
         ),

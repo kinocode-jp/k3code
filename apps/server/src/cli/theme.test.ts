@@ -32,17 +32,6 @@ const runCli = (args: ReadonlyArray<string>) =>
     ),
   );
 
-const runCliIn = (cwd: string, args: ReadonlyArray<string>) =>
-  Effect.acquireUseRelease(
-    Effect.sync(() => {
-      const previous = process.cwd();
-      process.chdir(cwd);
-      return previous;
-    }),
-    () => runCli(args),
-    (previous) => Effect.sync(() => process.chdir(previous)),
-  );
-
 const makeBaseDir = () => NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "k3code-theme-cli-"));
 
 const settingsPathFor = (baseDir: string) => NodePath.join(baseDir, "userdata", "settings.json");

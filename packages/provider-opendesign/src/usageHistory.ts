@@ -165,7 +165,7 @@ function parseRecord(
   ];
 }
 
-export const openDesignUsageFormat: TranscriptUsageFormat<typeof OpenDesignScanState.Type> = {
+const openDesignUsageFormat: TranscriptUsageFormat<typeof OpenDesignScanState.Type> = {
   selectFields: {
     id: true,
     event: true,

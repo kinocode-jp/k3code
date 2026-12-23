@@ -50,7 +50,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { Atom } from "effect/reactivity";
 import { useClientSettings } from "../../hooks/useSettings";
 import { botOfThread, useEnvironmentBots } from "../../state/bots";
-import { useProject, useQuietThreadShell, useServerConfigs } from "../../state/entities";
+import { useProject, useQuietThreadShell } from "../../state/entities";
 import { useSkydiveState } from "../../state/computerUse";
 import { filesystemEnvironment } from "../../state/filesystem";
 import { useEnvironmentQuery } from "../../state/query";

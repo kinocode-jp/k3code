@@ -41,7 +41,6 @@ import { linkedEnvironmentPrefillAtom } from "./linkedEnvironmentPrefill";
 import { splitEnvironmentSections } from "./environmentSections";
 import { leaveSettingsPage } from "../settings/settings-navigation";
 import { workspaceHasColumns } from "../layout/workspace/workspace-selection-store";
-import { m } from "../../i18n/messages";
 import { isK3RelayLink, K3RelayPairingCard } from "./K3RelayPairingCard";
 import { K3RelayAccountCard } from "./K3RelayAccountCard";
 import { pendingK3RelayLinkAtom } from "./k3relayPendingLink";

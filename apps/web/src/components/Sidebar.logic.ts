@@ -1,5 +1,4 @@
 import { filterVisibleThreadListThreads } from "@t3tools/client-runtime/state/thread-list";
-import { m } from "../i18n/messages";
 import type { EnvironmentServerConfig } from "@t3tools/client-runtime/connection";
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import {

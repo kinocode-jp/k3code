@@ -26,7 +26,6 @@ import {
   sidebarMarkerId,
   planSidebarGroupMove,
   planSidebarThreadDrop,
-  applySidebarThreadDrop,
   resolveSidebarReorderableThreadKeys,
   sortPinnedThreadsForSidebar,
   shouldNavigateAfterThreadPark,

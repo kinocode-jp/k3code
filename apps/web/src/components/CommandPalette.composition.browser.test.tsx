@@ -9,7 +9,6 @@ import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { act, render } from "../../test/render";
 import { CloudStorageSection } from "./settings/CloudStorageSection";
 import { CommandPalette } from "./CommandPalette";
-import { toastManager } from "./ui/toast";
 import { openCommandPalette } from "../commandPaletteBus";
 import { DraftId } from "../composerDraftStore";
 import { primaryServerKeybindingsAtom } from "../state/server";

@@ -6,6 +6,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NodeWS from "@effect/platform-node/NodeWS";
 import { test as base, type Cookie } from "@e2e-dev/web";
 import {
+  type ClientSettings,
   CommandId,
   EnvironmentHttpApi,
   ORCHESTRATION_PROTOCOL_VERSION,
@@ -72,6 +73,7 @@ export interface T3 extends T3State {
     options?: {
       /** Turns on the in-app toasts for other threads. Settings are saved on the browser. */
       readonly inAppNotifications?: boolean;
+      readonly threadDetailsItems?: ClientSettings["threadDetailsItems"];
     },
   ) => Promise<void>;
   /**
@@ -423,19 +425,17 @@ export const test = base.extend<{ t3: T3 }>({
         await app.open(destination);
         // K3 starts in Japanese whatever the browser asks for, and scenarios find elements by
         // their English text. Write the settings on the origin and reload so the app boots with them.
-        await browser.evaluate((inAppNotifications) => {
+        const overrides = JSON.stringify({
+          language: "en",
+          ...(options.inAppNotifications === true ? { inAppNotificationsEnabled: true } : {}),
+          ...(options.threadDetailsItems ? { threadDetailsItems: options.threadDetailsItems } : {}),
+        });
+        await browser.evaluate((value) => {
           const key = "k3code:client-settings:v1";
           const saved: Record<string, unknown> = JSON.parse(localStorage.getItem(key) ?? "{}");
-          localStorage.setItem(
-            key,
-            JSON.stringify({
-              ...saved,
-              language: "en",
-              ...(inAppNotifications ? { inAppNotificationsEnabled: true } : {}),
-            }),
-          );
+          localStorage.setItem(key, JSON.stringify({ ...saved, ...JSON.parse(value) }));
           return null;
-        }, options.inAppNotifications === true);
+        }, overrides);
         await app.open(destination);
       },
     });

@@ -35,6 +35,7 @@ import { chromium, type Browser, type BrowserContext, type Page } from "playwrig
 import { beforeEach, expect, vi } from "vite-plus/test";
 
 import * as ServerConfig from "../config.ts";
+import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
 import { BotService } from "../bots/BotService.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as Broker from "../mcp/PreviewAutomationBroker.ts";
@@ -4885,10 +4886,20 @@ it.effect(
       Layer.provideMerge(
         Layer.merge(
           dependencies,
-          Layer.mock(BotService)({
-            resolveBrowserProfileForThread: (threadId) =>
-              Effect.succeed(threadId === scope.thread.threadId ? ("x-official" as never) : null),
-          }),
+          Layer.effect(
+            BotService,
+            Effect.map(BotService, (real) =>
+              BotService.of({
+                ...real,
+                resolveBrowserProfileForThread: (threadId) =>
+                  Effect.succeed(
+                    threadId === scope.thread.threadId ? ("x-official" as never) : null,
+                  ),
+              }),
+            ),
+          ).pipe(
+            Layer.provide(McpToolkitSupport.makeMcpTestBaseLayer({ name: "server-browser-bot" })),
+          ),
         ),
       ),
     );

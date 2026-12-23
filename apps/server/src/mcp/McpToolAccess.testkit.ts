@@ -61,9 +61,17 @@ export const liveThreadShell = (
 };
 
 export const threadsLayer = (modes?: Parameters<typeof liveThreadShell>[1]) =>
-  Layer.mock(ThreadManagement.ThreadManagementService)({
-    getThreadShell: (threadId) => Effect.succeed(liveThreadShell(threadId, modes)),
-  });
+  Layer.effect(
+    ThreadManagement.ThreadManagementService,
+    Effect.map(ThreadManagement.ThreadManagementService, (real) =>
+      ThreadManagement.ThreadManagementService.of({
+        ...real,
+        getThreadShell: (threadId) => Effect.succeed(liveThreadShell(threadId, modes)),
+      }),
+    ),
+  ).pipe(
+    Layer.provide(McpToolkitSupport.makeMcpTestBaseLayer({ name: "mcp-tool-access-live-threads" })),
+  );
 
 export const liveThreadsLayer = threadsLayer();
 

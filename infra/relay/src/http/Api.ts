@@ -1944,7 +1944,7 @@ function hasExpectedClerkAudience(audience: unknown, expectedAudience: string): 
 }
 
 function verifyClerkBearerToken(
-  _config: RelayConfiguration.RelayConfiguration["Service"],
+  _identityProvider: IdentityProvider.IdentityProvider["Service"],
   _token: string,
 ): Effect.Effect<{ readonly sub?: string; readonly aud?: unknown }, ClerkTokenVerificationFailed> {
   return Effect.fail(
@@ -1955,7 +1955,7 @@ function verifyClerkBearerToken(
 }
 
 function verifyClerkOAuthBearerToken(
-  _config: RelayConfiguration.RelayConfiguration["Service"],
+  _identityProvider: IdentityProvider.IdentityProvider["Service"],
   _token: string,
 ): Effect.Effect<{ readonly sub: string }, ClerkTokenVerificationFailed> {
   return Effect.fail(

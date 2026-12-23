@@ -318,13 +318,6 @@ export function resolveThreadSwipeButtons(
   } as const;
 }
 
-function submenuOrSingle<A extends ThreadListMenuAction>(
-  group: { readonly id: string; readonly title: string; readonly image: string },
-  children: readonly ThreadListMenuGroup<A>[],
-): ThreadListMenuGroup<A>[] {
-  return children.length <= 1 ? [...children] : [{ ...group, subactions: [...children] }];
-}
-
 // Keeps row menus short on both platforms; on iOS a taller menu scrolls and
 // cancels press-drag-release selection, and on Android it covers the screen.
 export function layoutThreadListRowMenuActions<A extends ThreadListMenuAction>(

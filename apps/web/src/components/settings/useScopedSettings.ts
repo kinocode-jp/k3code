@@ -149,7 +149,6 @@ function useRunScopedPlan() {
 }
 
 export function useUpdateScopedSettings() {
-  const m = useMessages();
   const { scope, environments, deviceOnly } = useSettingsScope();
   const run = useRunScopedPlan();
   /**

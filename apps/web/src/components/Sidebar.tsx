@@ -1,7 +1,6 @@
 import { projectIconFallbacksByKeyAtom } from "../state/projects";
 import { restoreFocusOnThreadReenter } from "../lib/terminalFocus";
 import { m } from "../i18n/messages";
-import { snoozeWakeLabel } from "./Sidebar.snooze";
 import { menuWithSettings, threadSettings } from "~/settingTargets";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { type M, msg, T, useGT, useMessages, plural, part } from "gt-react";
@@ -94,11 +93,9 @@ import {
   memo,
   useEffect,
   useLayoutEffect,
-  useMemo,
   useRef,
   useState,
   useSyncExternalStore,
-  type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
@@ -429,7 +426,7 @@ function SidebarSortableContext({
         snoozedThreadCount,
       })
     : IDLE_SORTING_STRATEGY;
-  const sortableIds = useMemo(() => items.map(sidebarListItemId), [items]);
+  const sortableIds = items.map(sidebarListItemId);
   return (
     <SortableContext items={sortableIds} strategy={strategy}>
       {children}
@@ -1409,7 +1406,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const stayOnRouteThread = (threadKey: string) =>
     setDepartingThreadKey((current) => (current === threadKey ? null : current));
   const showProjectEnvironments = projectGroupsSpanEnvironments(projectGroups);
-  const rowLayout = useMemo(() => resolveSidebarRowLayout(storedRowLayout), [storedRowLayout]);
+  const rowLayout = resolveSidebarRowLayout(storedRowLayout);
   const scopedProjectGroups = revealWidensScope ? [] : chosenProjectGroups;
   const scopedProjectRefs = scopedProjectGroups.flatMap((project) => project.memberProjectRefs);
   const scopedProjectKeys = revealWidensScope ? null : chosenScopeProjectKeys;
@@ -1747,6 +1744,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const orderedThreadKeysRef = useRef(orderedThreadKeys);
   // Read changing maps/sets through refs so streamed events preserve row callbacks.
   const threadByKeyRef = useRef(threadByKey);
+  const sectionByThreadKeyRef = useRef(sectionByThreadKey);
   const settledThreadKeysRef = useRef(settledThreadKeys);
   const connectedEnvironmentIdsRef = useRef(connectedEnvironmentIds);
   const snoozedThreadKeysRef = useRef(snoozedThreadKeys);
@@ -1843,6 +1841,36 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     }
   };
 
+  const navigateToDraft = (draftId: DraftId, state?: HistoryState) => {
+    clearSelection();
+    if (isMobile) {
+      setOpenMobile(false);
+    }
+    const modalOpen = isAppModalPage(router.state.location.pathname);
+    if (!state && !modalOpen && routeTarget?.kind === "draft" && routeTarget.draftId === draftId) {
+      const targetPathname = router.buildLocation({
+        to: "/draft/$draftId",
+        params: { draftId },
+      }).pathname;
+      if (router.state.location.pathname === targetPathname) {
+        if (!isMobile && usePaneStore.getState().focusOrFillEmptyPane({ kind: "draft", draftId })) {
+          requestWorkspaceContentFocus();
+        }
+        return Promise.resolve();
+      }
+    }
+    if (modalOpen && !isMobile) {
+      if (usePaneStore.getState().focusOrFillEmptyPane({ kind: "draft", draftId })) {
+        requestWorkspaceContentFocus();
+      }
+    }
+    return router.navigate({
+      to: "/draft/$draftId",
+      params: { draftId },
+      ...(state ? { state } : {}),
+    });
+  };
+
   const handleFileDrop = async (target: ScopedThreadRef | DraftId, files: File[]) => {
     const location =
       typeof target === "string"
@@ -1880,36 +1908,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     unsubscribeBlocked();
   };
   const handleFileDropStable = useStableCallback(handleFileDrop);
-  const navigateToDraft = (draftId: DraftId, state?: HistoryState) => {
-    clearSelection();
-    if (isMobile) {
-      setOpenMobile(false);
-    }
-    const modalOpen = isAppModalPage(router.state.location.pathname);
-    if (!state && !modalOpen && routeTarget?.kind === "draft" && routeTarget.draftId === draftId) {
-      const targetPathname = router.buildLocation({
-        to: "/draft/$draftId",
-        params: { draftId },
-      }).pathname;
-      if (router.state.location.pathname === targetPathname) {
-        if (!isMobile && usePaneStore.getState().focusOrFillEmptyPane({ kind: "draft", draftId })) {
-          requestWorkspaceContentFocus();
-        }
-        return Promise.resolve();
-      }
-    }
-    if (modalOpen && !isMobile) {
-      if (usePaneStore.getState().focusOrFillEmptyPane({ kind: "draft", draftId })) {
-        requestWorkspaceContentFocus();
-      }
-    }
-    return router.navigate({
-      to: "/draft/$draftId",
-      params: { draftId },
-      ...(state ? { state } : {}),
-    });
-  };
-
   const changeThreadSearch = (query: string) => {
     setThreadSearchQuery(query);
     setScrollActiveSearchResult(true);
@@ -2444,19 +2442,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const onFinish = useStableCallback(finishThreadDrag);
   const onMove = useStableCallback(moveThreadContextDrag);
   const onDrop = useStableCallback(dropThreadContextDrag);
-  const pointerSensorOptions = useMemo(
-    () => ({
-      distance: SIDEBAR_DRAG_DISTANCE,
-      onAttach,
-      onFinish,
-      onMove,
-      onDrop,
-      commitReleasePosition: true,
-    }),
-    [onAttach, onFinish, onMove, onDrop],
-  );
+  const pointerSensorOptions = {
+    distance: SIDEBAR_DRAG_DISTANCE,
+    onAttach,
+    onFinish,
+    onMove,
+    onDrop,
+    commitReleasePosition: true,
+  };
   const dndSensors = useSensors(useSensor(SidebarPointerSensor, pointerSensorOptions));
-  const sectionByThreadKeyRef = useRef(sectionByThreadKey);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- publishes committed list data to refs read by stable drag and sweep callbacks
   useLayoutEffect(() => {
     projectGroupsRef.current = projectGroups;

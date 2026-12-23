@@ -6,6 +6,7 @@ import {
   AssetCreateUrlResult,
   AttachmentCreateUploadUrlInput,
   AttachmentCreateUploadUrlResult,
+  type EnvironmentId,
   type K3RelayHostState,
   K3RelayHostState as K3RelayHostStateSchema,
   type K3RelayPairingOffer,
@@ -39,7 +40,10 @@ import { AsyncResult } from "effect/reactivity";
 
 import { resolveRemoteDpopWebSocketConnectionUrl } from "../authorization/remote.ts";
 import * as RemoteEnvironmentAuthorization from "../authorization/service.ts";
-import { RemoteDpopAccessTokenStore } from "../authorization/tokenStore.ts";
+import {
+  type RemoteDpopAccessToken,
+  RemoteDpopAccessTokenStore,
+} from "../authorization/tokenStore.ts";
 import * as ConnectionCredentialStore from "../connection/credentialStore.ts";
 import {
   createPreviewStreamClient,
@@ -47,9 +51,11 @@ import {
 } from "../preview/serverBrowserStream.ts";
 import { resolveDeviceHubAccess } from "../state/deviceHubAccess.ts";
 import {
+  type ConnectionCredential,
   type ConnectionRegistration,
   K3RelayConnectionRegistration,
 } from "../connection/catalog.ts";
+import { ConnectionBlockedError } from "../connection/model.ts";
 import * as EnvironmentRegistry from "../connection/registry.ts";
 import * as ClientCapabilities from "../platform/capabilities.ts";
 import * as DpopProof from "../relay/dpopProof.ts";
@@ -298,6 +304,27 @@ const openRpc = (transport: Parameters<typeof overTransport>[0] & object, access
 const DAY_MS = 86_400_000;
 
 /** A relay asset store that keeps bytes in memory and names them, as `blob:` URLs would. */
+// 認証情報とトークンを、本番の置き場と同じ読み書きの意味でメモリに持つ。
+const memoryStore = <Key, Value>(initial: Iterable<readonly [Key, Value]> = []) => {
+  const values = new Map(initial);
+  return {
+    get: (key: Key) => Effect.sync(() => Option.fromUndefinedOr(values.get(key))),
+    put: (key: Key, value: Value) =>
+      Effect.sync(() => {
+        values.set(key, value);
+      }),
+    remove: (key: Key) =>
+      Effect.sync(() => {
+        values.delete(key);
+      }),
+  };
+};
+
+const dpopTokenStore = () => {
+  const store = memoryStore<EnvironmentId, RemoteDpopAccessToken>();
+  return { ...store, put: (token: RemoteDpopAccessToken) => store.put(token.environmentId, token) };
+};
+
 const memoryAssetStore = () => {
   const kept = new Map<string, Uint8Array>();
   let next = 0;
@@ -358,23 +385,29 @@ describe("K3 Relay client against the real host", () => {
         feature: "preview-stream",
       }).pipe(
         Effect.provide(
-          RemoteEnvironmentAuthorization.layer.pipe(
+          RemoteEnvironmentAuthorization.layerWithOptions().pipe(
             Layer.provide(
               Layer.mergeAll(
-                ConnectionCredentialStore.layerMemory([[target.connectionId, credential]]),
+                Layer.succeed(
+                  ConnectionCredentialStore.ConnectionCredentialStore,
+                  ConnectionCredentialStore.make(
+                    memoryStore<string, ConnectionCredential>([[target.connectionId, credential]]),
+                  ),
+                ),
                 ManagedRelay.layer({ relayUrl: "", clientId: "t3-mobile" }),
                 Layer.succeed(ClientCapabilities.CloudSession, {
                   identity: Effect.succeedNone,
-                  clerkToken: Effect.die("unexpected"),
+                  clerkToken: Effect.fail(
+                    new ConnectionBlockedError({
+                      reason: "authentication",
+                      detail: "このテストではクラウドのトークンを使わない。",
+                    }),
+                  ),
                 }),
                 Layer.succeed(ClientCapabilities.RelayDeviceIdentity, {
                   deviceId: Effect.succeedNone,
                 }),
-                Layer.succeed(RemoteDpopAccessTokenStore, {
-                  get: () => Effect.succeedNone,
-                  put: () => Effect.void,
-                  remove: () => Effect.void,
-                }),
+                Layer.succeed(RemoteDpopAccessTokenStore, dpopTokenStore()),
               ),
             ),
           ),

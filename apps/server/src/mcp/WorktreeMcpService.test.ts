@@ -1,6 +1,3 @@
-import * as ProjectService from "../project/ProjectService.ts";
-import * as TaskFolders from "../workspace/TaskFolders.ts";
-import * as PlatformError from "effect/PlatformError";
 import { describe, expect, it, vi } from "@effect/vitest";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";

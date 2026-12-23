@@ -2113,7 +2113,7 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
 
 // A project's layout command is its owner's code: only a session that may already run
 // commands on the host has it run from a worktree request.
-export const projectCommandsForScopes = (
+const projectCommandsForScopes = (
   scopes: ReadonlyArray<AuthEnvironmentScope>,
 ): TaskFolders.ProjectCommands =>
   scopes.includes(AuthOrchestrationOperateScope) || scopes.includes(AuthTerminalOperateScope)
@@ -3296,7 +3296,7 @@ export const layerTerminalWsRpc = TerminalWsRpcGroup.toLayer(
   }),
 );
 
-export const layerWsRpc = (
+const layerWsRpc = (
   currentSession: EnvironmentAuth.AuthenticatedSession,
   serverBrowser: ServerBrowser.ServerBrowser["Service"],
   reportProfiles: ServerBrowser.ProfileReporter,

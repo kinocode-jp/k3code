@@ -91,6 +91,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NetService.layer))
         }).pipe(
           Effect.provide(ServerSecretStore.layer.pipe(Layer.provide(ServerConfig.layer(config)))),
         );
+        expect(persistedLink).toEqual({ desired: false, mode: "managed" });
         expect(yield* fs.readFileString(`${baseDir}/service.env`)).toBe("K3CODE_LAN=false\n");
       }),
     );

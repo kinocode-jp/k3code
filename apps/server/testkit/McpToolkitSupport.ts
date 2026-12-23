@@ -22,6 +22,8 @@ import * as Stream from "effect/Stream";
 
 import * as PendingUploadOwners from "../src/assets/PendingUploadOwners.ts";
 import * as ServerSecretStore from "../src/auth/ServerSecretStore.ts";
+import * as BotMemory from "../src/bots/BotMemory.ts";
+import * as BotService from "../src/bots/BotService.ts";
 import * as CheckpointStore from "../src/checkpointing/CheckpointStore.ts";
 import * as ServerConfig from "../src/config.ts";
 import * as ServerEnvironment from "../src/environment/ServerEnvironment.ts";
@@ -164,8 +166,9 @@ const layerLaunch = ThreadLaunch.layer.pipe(Layer.provideMerge(layerProjectOrche
  * environment's own SQLite database, settings, secrets, orchestration, and peer-link layers.
  * Tests that customize a service can provide their override before providing this layer.
  */
-export const layerMcpToolkitSupport = ScheduledTaskService.layer.pipe(
-  Layer.provideMerge(layerLaunch),
+export const layerMcpToolkitSupport = BotService.layer.pipe(
+  Layer.provide(BotMemory.layer),
+  Layer.provideMerge(ScheduledTaskService.layer.pipe(Layer.provideMerge(layerLaunch))),
 );
 
 const defaultEnvironmentDescriptor: ExecutionEnvironmentDescriptor = {

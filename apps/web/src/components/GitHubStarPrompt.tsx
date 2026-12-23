@@ -1,9 +1,7 @@
 import { AuthSettingsWriteScope, type EnvironmentId } from "@t3tools/contracts";
 import {
   asksAfterPrompts,
-  GITHUB_STAR_PROMPT_DISMISSED_KEY,
   GITHUB_STAR_PROMPT_IDLE_MS,
-  GITHUB_STAR_PROMPT_SENT_KEY,
   GITHUB_STAR_PROMPT_URL,
   githubStarPromptRepository,
   isStarPromptDismissed,
@@ -43,9 +41,6 @@ import { toastManager } from "./ui/toast";
 // Separate keys so a count written by another tab can never undo a dismissal.
 const SENT_KEY = "k3code:github-star-prompt:sent";
 const DISMISSED_KEY = "k3code:github-star-prompt:dismissed";
-const REPOSITORY = "kinocode-jp/k3code";
-const PROMPTS_BEFORE_ASKING = 5;
-const IDLE_MS = 30_000;
 // User-driven actions (send, navigate, type, scroll) start with one of these; touch fires pointerdown.
 const ACTIVITY_EVENTS = ["pointerdown", "keydown", "wheel", "focus"] as const;
 

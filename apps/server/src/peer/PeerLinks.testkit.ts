@@ -190,8 +190,9 @@ export const layerLinkingEnvironment = <E = never>(
     E | Layer.Error<typeof Sqlite.layerMemory>
   > = Sqlite.layerMemory,
   settings = ServerSettings.layerTest(),
+  client: typeof PeerMcpClient.layer = PeerMcpClient.layer,
 ) =>
-  PeerMcpClient.layer.pipe(
+  client.pipe(
     Layer.provideMerge(PeerLinks.layer),
     Layer.provideMerge(settings),
     Layer.provideMerge(database),

@@ -4,7 +4,6 @@ import { Atom } from "effect/reactivity";
 import { getMessages, msg } from "gt-react";
 
 import { toastManager } from "./components/ui/toast";
-import { m } from "./i18n/messages";
 import { configuredHostedAppUrl } from "./hostedPairing";
 import { appAtomRegistry } from "./rpc/atomRegistry";
 import { environmentPresentations, environmentUnreachableAtom } from "./state/presentation";

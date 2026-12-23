@@ -1,43 +1,3 @@
-import * as GitWorkflowService from "./git/GitWorkflowService.ts";
-import * as McpAppRequests from "./mcpApps/McpAppRequests.ts";
-import * as McpSignIn from "./mcpApps/McpSignIn.ts";
-import * as AgentMcpServers from "./mcp/AgentMcpServers.ts";
-import * as ModelManifest from "./provider/ModelManifest.ts";
-import * as OtlpEndpointCheck from "./observability/OtlpEndpointCheck.ts";
-import * as ProviderLatestVersions from "@t3tools/provider-core/server/ProviderLatestVersions";
-import * as ProviderMaintenanceRunner from "./provider/providerMaintenanceRunner.ts";
-import * as ProviderSessionManager from "./orchestration-v2/ProviderSessionManager.ts";
-import * as PullRequestReviewGuideService from "./pullRequest/PullRequestReviewGuideService.ts";
-import * as PullRequestService from "./pullRequest/PullRequestService.ts";
-import * as IssueService from "./issue/IssueService.ts";
-import * as ThreadIssueService from "./orchestration-v2/ThreadIssueService.ts";
-import * as IssueTrackerConnections from "./issue/IssueTrackerConnections.ts";
-import * as PullRequestSyncReactor from "./orchestration-v2/PullRequestSyncReactor.ts";
-import * as RelayClient from "@t3tools/shared/relayClient";
-import * as ServerLifecycleEvents from "./serverLifecycleEvents.ts";
-import * as ServerRuntimeStartup from "./serverRuntimeStartup.ts";
-import * as ServerSelfUpdate from "./cloud/selfUpdate.ts";
-import * as NpmRelease from "./cloud/npmRelease.ts";
-import * as SqlitePersistence from "./persistence/Sqlite.ts";
-import * as ThreadWorkspaceService from "./project/ThreadWorkspaceService.ts";
-import * as VcsProcess from "./vcs/VcsProcess.ts";
-import { VcsProcessSpawnError } from "@t3tools/contracts";
-import * as ProviderInstallationGate from "./provider/ProviderInstallationGate.ts";
-import { SOCKET_FRAME_PARTS_QUERY_PARAM } from "@t3tools/shared/socketFrameParts";
-import { layerWsRpc } from "./ws.ts";
-import { AuthSourceControlWriteScope } from "@t3tools/contracts";
-import { AuthOrchestrationOperateScope } from "@t3tools/contracts";
-import { AuthTerminalOperateScope } from "@t3tools/contracts";
-import { mcpClientScopes } from "@t3tools/contracts";
-import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
-import * as EventStore from "./orchestration-v2/EventStore.ts";
-import * as ProjectionStore from "./orchestration-v2/ProjectionStore.ts";
-import { ProviderThreadId } from "@t3tools/contracts";
-import { type WorkflowRun } from "@t3tools/contracts";
-import { type WorkflowStep } from "@t3tools/contracts";
-import { type ManagedPolicySummary } from "@t3tools/contracts";
-import { AuthProvidersManageScope } from "@t3tools/contracts";
-import { type OrchestrationV2SearchThreadInput } from "@t3tools/contracts";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import { WebSocket } from "@effect/platform-node/NodeWS";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- Bind an isolated WebSocket negotiation fixture.
@@ -85,6 +45,7 @@ import {
   OrchestrationV2ThreadStreamItem,
   SERVER_SETTINGS_DEFAULTS_DIGEST,
   ServerConfigStreamEvent,
+  DEFAULT_SERVER_SETTINGS,
   ServerSettingsUpdateResult,
   applyServerProviderDeltas,
   applyServerSettingsWirePatch,
@@ -118,7 +79,6 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Cause from "effect/Cause";
 import * as Fiber from "effect/Fiber";
-import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
@@ -172,7 +132,6 @@ import * as EventSink from "./orchestration-v2/EventSink.ts";
 import { projectIdentitiesDigest } from "./orchestration-v2/ShellStream.ts";
 import * as OrchestrationEventStore from "./persistence/OrchestrationEventStore.ts";
 import * as ExternalLauncher from "./process/externalLauncher.ts";
-import * as ManagedPolicy from "./policy/ManagedPolicy.ts";
 import * as ProjectEnrichment from "./project/ProjectEnrichmentService.ts";
 import * as ProjectService from "./project/ProjectService.ts";
 import { makeMcpTestBaseLayer } from "../testkit/McpToolkitSupport.ts";
@@ -1776,6 +1735,12 @@ it.live.each([
 ])("negotiates compression for $subject sessions", ({ subject, extensions }) =>
   Effect.gen(function* () {
     const services = Layer.mergeAll(
+      overrideService(ServerEnvironment.ServerEnvironment, {
+        getEnvironmentId: Effect.succeed(EnvironmentId.make("compression-test")),
+      }),
+      overrideService(ServerSettings.ServerSettingsService, {
+        getSettings: Effect.succeed(DEFAULT_SERVER_SETTINGS),
+      }),
       overrideService(EnvironmentAuth.EnvironmentAuth, {
         authenticateWebSocketUpgrade: () =>
           Effect.succeed({

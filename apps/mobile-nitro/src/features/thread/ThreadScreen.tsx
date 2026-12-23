@@ -1,5 +1,3 @@
-import { BackgroundWorkLine } from "./ThreadBackgroundWorkScreen.tsx";
-import { PendingUserInputCard } from "./RequestCards.tsx";
 import { resolveThreadRequest } from "@t3tools/client-runtime/state/thread-status";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import {
@@ -192,7 +190,6 @@ import {
   type TimelineRow,
 } from "./Timeline.tsx";
 import { UsageLimitRecoveryCard } from "./UsageLimitRecoveryCard.tsx";
-import { SpendLimitCard } from "./SpendLimitCard.tsx";
 import {
   syncWorktreeSetupDetails,
   useWorktreeSetup,

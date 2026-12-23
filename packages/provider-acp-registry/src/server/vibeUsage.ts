@@ -107,7 +107,7 @@ function parseRecord(parsed: unknown, state: typeof VibeScanState.Type): readonl
   ];
 }
 
-export const vibeUsageFormat: TranscriptUsageFormat<typeof VibeScanState.Type> = {
+const vibeUsageFormat: TranscriptUsageFormat<typeof VibeScanState.Type> = {
   selectFields: {
     type: true,
     payload: {
