@@ -1452,6 +1452,43 @@ it.layer(layerBaseSupport)("pull requests toolkit", (it) => {
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     );
 
+    it.effect("opens a PR from the repository folder the agent names", () =>
+      Effect.gen(function* () {
+        const opened: Array<string> = [];
+        const harness = yield* makeHarness({
+          project: {
+            ...makeProject(null),
+            trackedFolders: [
+              { path: "/workspace/project/site", name: "site", discovered: true },
+              { path: "/workspace/project/api", name: "api", discovered: true },
+            ],
+          },
+          git: {
+            createPullRequest: (input) =>
+              Effect.sync(() => opened.push(input.cwd)).pipe(
+                Effect.as({
+                  status: "created" as const,
+                  url: "https://github.com/t3tools/t3code/pull/43",
+                  number: 43,
+                  baseBranch: "main",
+                  headBranch: "tools",
+                  title: input.title,
+                }),
+              ),
+          },
+        });
+        const args = { title: "Add tools", body: "Adds tools." };
+        const error = yield* harness
+          .call("pull_request_create", { ...args, repositoryFolder: "docs" })
+          .pipe(Effect.flip);
+        expect(error).toMatchObject({ local: "unknown-repository-folder" });
+        expect(opened).toEqual([]);
+
+        yield* harness.call("pull_request_create", { ...args, repositoryFolder: "api" });
+        expect(opened).toEqual(["/workspace/project/api"]);
+      }),
+    );
+
     it.effect("names the repositories when a project folder that is not one holds several", () =>
       Effect.gen(function* () {
         const harness = yield* makeHarness({

@@ -162,6 +162,7 @@ export const PullRequestLocalFailure = Schema.Union([
   Schema.Literals([
     "project-unreadable",
     "several-repositories",
+    "unknown-repository-folder",
     "unknown-host",
     "push-hooks-declined",
     "push-hooks-unconfirmed",
@@ -178,6 +179,7 @@ export type PullRequestLocalFailure = typeof PullRequestLocalFailure.Type;
 const LOCAL_FAILURE_CODES = {
   "project-unreadable": "PullRequestProjectUnreadable",
   "several-repositories": "PullRequestSeveralRepositories",
+  "unknown-repository-folder": "PullRequestUnknownRepositoryFolder",
   "unknown-host": "PullRequestUnknownHost",
   "push-hooks-declined": "PullRequestPushHooksDeclined",
   "push-hooks-unconfirmed": "PullRequestPushHooksUnconfirmed",
@@ -817,6 +819,11 @@ const CreatePullRequestTool = Tool.make("pull_request_create", {
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     head: Schema.optional(TrimmedNonEmptyString),
+    repositoryFolder: Schema.optional(
+      TrimmedNonEmptyString.annotate({
+        description: "Project folder name of the repository, when the project holds several.",
+      }),
+    ),
     title: TrimmedNonEmptyString,
     body: Schema.String,
     base: Schema.optional(TrimmedNonEmptyString),
