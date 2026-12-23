@@ -392,6 +392,26 @@ it.layer(layerBaseSupport)("pull requests toolkit", (it) => {
       }),
     );
 
+    it.effect("marks a new or already linked PR as the review target only when asked", () =>
+      Effect.gen(function* () {
+        const harness = yield* makeHarness({ thread: makeThread([makeLink(1), makeLink(3)]) });
+        const url = (number: number) => `https://github.com/t3tools/t3code/pull/${number}`;
+        yield* harness.call("link_pull_request", { url: url(1) });
+        yield* harness.call("link_pull_request", { url: url(1), reviewTarget: false });
+        expect(yield* Ref.get(harness.commands)).toEqual([]);
+
+        expect(
+          yield* harness.call("link_pull_request", { url: url(1), reviewTarget: true }),
+        ).toMatchObject({ alreadyLinked: true });
+        yield* harness.call("link_pull_requests", { urls: [url(2), url(3)], reviewTarget: true });
+        expect(yield* Ref.get(harness.commands)).toMatchObject([
+          { number: 1, source: "agent", reviewTarget: true },
+          { number: 2, source: "agent", reviewTarget: true },
+          { number: 3, source: "agent", reviewTarget: true },
+        ]);
+      }),
+    );
+
     it.effect.each([
       {
         url: "https://VCS.example.com/review/123456?view=files#comments",
@@ -1431,6 +1451,47 @@ it.layer(layerBaseSupport)("pull requests toolkit", (it) => {
         yield* harness.call("pull_request_create", { title: "Add tools", body: "Adds tools." });
         expect(opened).toEqual([root]);
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    );
+
+    it.effect("opens a PR from the repository folder the agent names", () =>
+      Effect.gen(function* () {
+        const opened: Array<string> = [];
+        const harness = yield* makeHarness({
+          project: {
+            ...makeProject(null),
+            trackedFolders: [
+              { path: "/workspace/project/site", name: "site", discovered: true },
+              { path: "/workspace/project/api", name: "api", discovered: true },
+            ],
+          },
+          git: {
+            createPullRequest: (input) =>
+              Effect.sync(() => opened.push(input.cwd)).pipe(
+                Effect.as({
+                  status: "created" as const,
+                  url: "https://github.com/t3tools/t3code/pull/43",
+                  number: 43,
+                  baseBranch: "main",
+                  headBranch: "tools",
+                  title: input.title,
+                }),
+              ),
+          },
+        });
+        const args = { title: "Add tools", body: "Adds tools." };
+        const error = yield* harness
+          .call("pull_request_create", { ...args, repositoryFolder: "docs" })
+          .pipe(Effect.flip);
+        expect(error).toMatchObject({ local: "unknown-repository-folder" });
+        expect(opened).toEqual([]);
+
+        yield* harness.call("pull_request_create", { ...args, repositoryFolder: "api" });
+        yield* harness.call("pull_request_create", {
+          ...args,
+          repositoryFolder: "/workspace/project/site",
+        });
+        expect(opened).toEqual(["/workspace/project/api", "/workspace/project/site"]);
+      }),
     );
 
     it.effect("names the repositories when a project folder that is not one holds several", () =>

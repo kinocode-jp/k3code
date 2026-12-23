@@ -85,6 +85,13 @@ export const PullRequestTargetInput = Schema.Struct({
 });
 export type PullRequestTargetInput = typeof PullRequestTargetInput.Type;
 
+const reviewTarget = Schema.optional(
+  Schema.Boolean.annotate({
+    description:
+      "Set if the PR is this thread's own work, so its merge can settle the thread. Set it before the merge. Not for reference links.",
+  }),
+);
+
 export class PullRequestThreadRequiredError extends Schema.TaggedError<PullRequestThreadRequiredError>()(
   "PullRequestThreadRequiredError",
   {},
@@ -155,6 +162,7 @@ export const PullRequestLocalFailure = Schema.Union([
   Schema.Literals([
     "project-unreadable",
     "several-repositories",
+    "unknown-repository-folder",
     "unknown-host",
     "push-hooks-declined",
     "push-hooks-unconfirmed",
@@ -171,6 +179,7 @@ export type PullRequestLocalFailure = typeof PullRequestLocalFailure.Type;
 const LOCAL_FAILURE_CODES = {
   "project-unreadable": "PullRequestProjectUnreadable",
   "several-repositories": "PullRequestSeveralRepositories",
+  "unknown-repository-folder": "PullRequestUnknownRepositoryFolder",
   "unknown-host": "PullRequestUnknownHost",
   "push-hooks-declined": "PullRequestPushHooksDeclined",
   "push-hooks-unconfirmed": "PullRequestPushHooksUnconfirmed",
@@ -398,7 +407,7 @@ export type ListThreadPullRequestsResult = typeof ListThreadPullRequestsResult.T
 const LinkPullRequestTool = Tool.make("link_pull_request", {
   description:
     "Link a PR to this thread. T3 shows its status. For several PRs, use `link_pull_requests`.",
-  parameters: PullRequestTargetInput,
+  parameters: Schema.Struct({ ...PullRequestTargetInput.fields, reviewTarget }),
   success: LinkPullRequestResult,
   failure: PullRequestToolError,
   dependencies,
@@ -416,6 +425,7 @@ const LinkPullRequestsTool = Tool.make("link_pull_requests", {
     environmentId: OrchestratorMcpEnvironmentTarget,
     threadId: Schema.optional(ThreadId.annotate({ description: "Thread. Default: this thread." })),
     urls: Schema.Array(TrimmedNonEmptyString).check(Schema.isMinLength(1)),
+    reviewTarget,
   }),
   success: LinkPullRequestsResult,
   failure: PullRequestToolError,
@@ -809,6 +819,12 @@ const CreatePullRequestTool = Tool.make("pull_request_create", {
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     head: Schema.optional(TrimmedNonEmptyString),
+    repositoryFolder: Schema.optional(
+      TrimmedNonEmptyString.annotate({
+        description:
+          "Project folder name (or path) of the repository, when the project holds several.",
+      }),
+    ),
     title: TrimmedNonEmptyString,
     body: Schema.String,
     base: Schema.optional(TrimmedNonEmptyString),

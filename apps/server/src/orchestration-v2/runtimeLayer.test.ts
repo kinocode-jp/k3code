@@ -5302,6 +5302,85 @@ it.layer(Layer.fresh(layerSharedApplicationDataPlaneTest))("PR link events", (it
     }),
   );
 
+  it.effect.each([
+    { name: "new", linksReferenceFirst: false },
+    { name: "promoted", linksReferenceFirst: true },
+  ])(
+    "settles on merge after a $name agent link marks the review target",
+    ({ name, linksReferenceFirst }) =>
+      Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const threadId = ThreadId.make(`review-target-${name}`);
+        const key = { host: "github.com", repository: "pingdotgg/t3code", number: 9 };
+        yield* orchestrator.dispatch({
+          type: "thread.create",
+          createdBy: "user",
+          creationSource: "web",
+          commandId: CommandId.make(`review-target-${name}-create`),
+          threadId,
+          projectId: ProjectId.make(`review-target-${name}-project`),
+          title: "Review target",
+          modelSelection,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: null,
+        });
+        const link = (commandId: string, reviewTarget?: boolean) =>
+          orchestrator.dispatch({
+            type: "thread.pull-request.link",
+            commandId: CommandId.make(`review-target-${name}-${commandId}`),
+            threadId,
+            ...key,
+            url: "https://github.com/pingdotgg/t3code/pull/9",
+            source: "agent",
+            ...(reviewTarget === undefined ? {} : { reviewTarget }),
+          });
+        const shell = Effect.map(orchestrator.getThreadShell(threadId), (value) => value!);
+        const settlesAt = Effect.gen(function* () {
+          return resolveAutoSettlementAt({
+            thread: { ...(yield* shell), latestResumingMessageAt: null },
+            pullRequest: null,
+            nowMs: DateTime.toEpochMillis(yield* DateTime.now),
+            autoSettleAfterDays: null,
+            autoSettleOnMerge: true,
+            autoSettleOnClose: false,
+          });
+        });
+
+        yield* link("first", linksReferenceFirst ? undefined : true);
+        const linkedAt = (yield* shell).pullRequests?.[0]?.linkedAt;
+        yield* TestClock.adjust("1 hour");
+        const mergedAt = DateTime.formatIso(yield* DateTime.now);
+        yield* orchestrator.dispatch({
+          type: "thread.pull-request-link.sync",
+          commandId: CommandId.make(`review-target-${name}-sync`),
+          threadId,
+          ...key,
+          snapshot: {
+            state: "merged",
+            title: "Merged PR",
+            headBranch: "feature/pr",
+            baseBranch: "main",
+            isDraft: false,
+            updatedAt: null,
+            mergedAt,
+            syncedAt: mergedAt,
+          },
+          stack: null,
+        });
+
+        if (linksReferenceFirst) {
+          assert.isNull(yield* settlesAt);
+          yield* link("promote", true);
+        }
+        const promoted = (yield* shell).pullRequests?.[0];
+        assert.isTrue(promoted?.reviewTarget);
+        assert.equal(promoted?.linkedAt, linkedAt);
+        assert.isNotNull(yield* settlesAt);
+      }),
+  );
+
   it.effect("links a dismissed stack layer anew when the user restores it", () =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;

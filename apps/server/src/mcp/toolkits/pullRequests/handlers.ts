@@ -498,18 +498,21 @@ const make = Effect.gen(function* () {
       .pipe(Effect.mapError((cause) => new Failure({ cause })));
 
   // A multi-repository project's folder is usually not a repository itself, so the PR opens from
-  // the one repository the thread works in there.
+  // the one repository the thread works in there, or the one the agent names.
   const pullRequestCwd = Effect.fn("PullRequestsToolkit.pullRequestCwd")(function* (
     thread: OrchestrationV2ThreadShell,
     project: OrchestrationProjectShell,
+    repositoryFolder: string | undefined,
   ) {
     const own = thread.worktreePath ?? project.workspaceRoot;
-    if (project.repositoryIdentity != null) return own;
-    // A repository with no remote also has no identity; its PR must not go to a nested one.
-    const ownIsRepository = yield* fileSystem
-      .exists(path.join(own, ".git"))
-      .pipe(Effect.orElseSucceed(() => false));
-    if (ownIsRepository) return own;
+    if (repositoryFolder === undefined) {
+      if (project.repositoryIdentity != null) return own;
+      // A repository with no remote also has no identity; its PR must not go to a nested one.
+      const ownIsRepository = yield* fileSystem
+        .exists(path.join(own, ".git"))
+        .pipe(Effect.orElseSucceed(() => false));
+      if (ownIsRepository) return own;
+    }
     const { folders } = yield* workspaceFolders
       .forThread({ projectId: thread.projectId, worktreePath: thread.worktreePath })
       .pipe(
@@ -523,12 +526,28 @@ const make = Effect.gen(function* () {
         ),
       );
     const repositories = folders.filter((folder) => folder.isGitRepository);
+    // Folders can share a name, and then only the path tells them apart.
+    const names = repositories
+      .map((folder) =>
+        repositories.some((other) => other !== folder && other.name === folder.name)
+          ? folder.path
+          : folder.name,
+      )
+      .join(", ");
+    if (repositoryFolder !== undefined) {
+      const named = repositories.filter(
+        (folder) => folder.name === repositoryFolder || folder.path === repositoryFolder,
+      );
+      if (named.length === 1) return named[0]!.path;
+      return yield* new PullRequestForgeError({
+        local: "unknown-repository-folder",
+        detail: `No single repository folder matches ${repositoryFolder}. ${names === "" ? "This project lists none, so omit repositoryFolder." : `Folders: ${names}.`}`,
+      });
+    }
     if (repositories.length <= 1) return repositories[0]?.path ?? own;
     return yield* new PullRequestForgeError({
       local: "several-repositories",
-      detail: `This project's folder is not a repository and holds several (${repositories
-        .map((folder) => folder.name)
-        .join(", ")}), so pull_request_create cannot tell which one to open a PR from.`,
+      detail: `This project's folder is not a repository and holds several (${names}). Pass repositoryFolder with one of them.`,
     });
   });
 
@@ -1053,10 +1072,12 @@ const make = Effect.gen(function* () {
         const existing = threadPullRequestsOf(thread).find((link) =>
           threadPullRequestKeysEqual(link, target),
         );
-        if (existing && existing.source !== "stack-dismissed") {
+        const linked = existing !== undefined && existing.source !== "stack-dismissed";
+        const promotes = linked && input.reviewTarget === true && existing.reviewTarget !== true;
+        if (linked) {
           // The sweep skips settled threads, so a relink is how an agent refreshes a stale state.
           yield* pullRequestSync.requestSync(target);
-          return { ...target, alreadyLinked: true, ...next };
+          if (!promotes) return { ...target, alreadyLinked: true, ...next };
         }
         const alreadyLinked = yield* engine
           .dispatch({
@@ -1068,9 +1089,10 @@ const make = Effect.gen(function* () {
             number: target.number,
             url: target.url,
             source: "agent",
+            ...(input.reviewTarget === true && { reviewTarget: true }),
           })
           .pipe(
-            Effect.as(false),
+            Effect.as(linked),
 
             Effect.catchCause(dispatchFailure(PullRequestLinkFailedError)),
           );
@@ -1095,7 +1117,15 @@ const make = Effect.gen(function* () {
           );
         const fresh = targets.filter((target) => !isLinked(target));
         const alreadyLinked = targets.filter(isLinked);
-        yield* Effect.forEach(fresh, (target) =>
+        const promoted =
+          input.reviewTarget === true
+            ? alreadyLinked.filter((target) =>
+                links.some(
+                  (link) => link.reviewTarget !== true && threadPullRequestKeysEqual(link, target),
+                ),
+              )
+            : [];
+        yield* Effect.forEach([...fresh, ...promoted], (target) =>
           Effect.gen(function* () {
             yield* engine.dispatch({
               type: "thread.pull-request.link",
@@ -1106,6 +1136,7 @@ const make = Effect.gen(function* () {
               number: target.number,
               url: target.url,
               source: "agent",
+              ...(input.reviewTarget === true && { reviewTarget: true }),
             });
           }).pipe(Effect.catchCause(dispatchFailure(PullRequestLinkFailedError))),
         );
@@ -1392,7 +1423,7 @@ const make = Effect.gen(function* () {
         if (project === undefined) {
           return yield* new PullRequestProjectNotFoundError({ repository: "" });
         }
-        const cwd = yield* pullRequestCwd(thread, project);
+        const cwd = yield* pullRequestCwd(thread, project, input.repositoryFolder);
         const create = (
           pushHooks?: Parameters<
             GitManager.GitManager["Service"]["createPullRequest"]
