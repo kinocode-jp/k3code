@@ -469,6 +469,8 @@ export interface ThreadFeedHistoryControls {
   readonly hasDeferredTurnWork: boolean;
 }
 
+const OPENING_HIDE_MAX_MS = 250;
+
 export interface ThreadFeedProps {
   readonly openAtLatestMessage?: boolean;
   readonly childThreadInputs?: ThreadFeedDisplay["childThreadInputs"];
@@ -4603,7 +4605,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     const list = listRef.current;
     if (openingIndex < 0 || !list) return;
     let cancelled = false;
-    // 移動が終わるまで一覧を隠すので、終わらないときは 1 秒で見せる。
+    // 移動が終わらないときは 1 秒で打ち切り、末尾への追従に戻す。
     const fallback = setTimeout(() => setOpeningLanded(true), 1000);
     void Promise.resolve(
       list.scrollToIndex({
@@ -4620,6 +4622,19 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
       clearTimeout(fallback);
     };
   }, [openingIndex, openingOffset, listRef]);
+  // 位置が決まるまで本文を隠す。一度見せたら、後から位置が変わっても隠し直さない。
+  const [revealedListKey, setRevealedListKey] = useState<string | null>(null);
+  const positioning = settling || openingIndex >= 0;
+  const concealed = positioning && revealedListKey !== feedThreadKey;
+  if (props.feed.length > 0 && !positioning && revealedListKey !== feedThreadKey) {
+    setRevealedListKey(feedThreadKey);
+  }
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- ネイティブの一覧の位置合わせが遅いときに、時間で表示する
+  useEffect(() => {
+    if (!concealed) return;
+    const fallback = setTimeout(() => setRevealedListKey(feedThreadKey), OPENING_HIDE_MAX_MS);
+    return () => clearTimeout(fallback);
+  }, [concealed, feedThreadKey]);
   const gapSeamsByRow = historyGapSeamsByRow(props.historyControls?.gaps, groupedFeed, (row) =>
     row.type === "guest-pending" || row.type === "pending-fold"
       ? undefined
@@ -5436,14 +5451,14 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
           className="flex-1"
           style={splitLayout && viewportWidth > 0 ? { width: viewportWidth } : undefined}
         >
-          {perfProbe && !settling && props.feed.length > 0 ? (
+          {perfProbe && !concealed && props.feed.length > 0 ? (
             <PerfContentMark key={feedThreadKey} probe={perfProbe} thread={feedThreadKey} />
           ) : null}
           {/* oxlint-disable-next-line t3code/require-registered-list-scroll -- ThreadFeedScrollView is passed through the iOS-only spread below; the prop rejects undefined. */}
           <KeyboardAwareLegendList
             ref={attachList}
             dataKey={feedThreadKey}
-            style={settling || openingIndex >= 0 ? { flex: 1, opacity: 0 } : { flex: 1 }}
+            style={concealed ? { flex: 1, opacity: 0 } : { flex: 1 }}
             // 利用者が触れた後は、遅れて見つかった位置へ引き戻さない。
             onTouchStart={() => setOpeningLanded(true)}
             // RN 0.81+ drops inset-area touches (facebook/react-native#54123), making blank post-send space unscrollable.
