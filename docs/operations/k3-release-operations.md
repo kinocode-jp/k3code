@@ -26,7 +26,7 @@ git push origin v0.2.13
 | **Desktop（macOS / Windows / Linux）** | ビルド・署名・公証 → GitHub Releases 公開 → 既存ユーザーへ自動更新配信                                                         | [`.github/workflows/k3-release.yml`](../../.github/workflows/k3-release.yml)             |
 | **Android**                            | リリース署名済み APK ビルド → GitHub Releases へ添付                                                                           | [`.github/workflows/k3-android-apk.yml`](../../.github/workflows/k3-android-apk.yml)     |
 | **Windows Store (MSIX)**               | `.appx` 自動ビルド → Artifact 保存（`MS_STORE_*` 設定時は Partner Center へ自動提出）                                          | [`.github/workflows/k3-windows-store.yml`](../../.github/workflows/k3-windows-store.yml) |
-| **iOS App Store / TestFlight**         | `macos-15` ランナーで `.ipa` ビルド → App Store Connect / TestFlight へ自動アップロード（Public リポジトリのため追加費用なし） | [`.github/workflows/k3-ios-appstore.yml`](../../.github/workflows/k3-ios-appstore.yml)   |
+| **iOS App Store / TestFlight**         | `xcode-27` ランナーで `.ipa` ビルド → App Store Connect / TestFlight へ自動アップロード（Public リポジトリのため追加費用なし） | [`.github/workflows/k3-ios-appstore.yml`](../../.github/workflows/k3-ios-appstore.yml)   |
 | **公式サイト**                         | `main` プッシュで Cloudflare Workers へ自動デプロイ                                                                            | [`.github/workflows/deploy-marketing.yml`](../../.github/workflows/deploy-marketing.yml) |
 
 ※ macOS デスクトップ版は App Sandbox 制約のため Mac App Store には出さず、公証済み DMG + アプリ内自動更新で運用します（upstream T3 Code と同一方針）。
