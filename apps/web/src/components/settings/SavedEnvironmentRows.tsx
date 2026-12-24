@@ -986,7 +986,7 @@ export function TransportSecurityRows({
         <SettingsRow
           id="private-transports-only"
           title={gt`Private transports only`}
-          description={gt`Only accept remote connections over private end-to-end-encrypted transports: this machine, Tailscale, or SSH. Tunnels, proxies, and plain LAN addresses are refused.`}
+          description={gt`Only accept connections from this machine, Tailscale, or SSH. Phones and computers can't connect through K3 Connect, and tunnels, proxies, and plain LAN addresses are refused.`}
           control={
             <CloudLinkSwitch
               ariaLabel={gt`Only accept private end-to-end-encrypted transports`}

@@ -1,3 +1,5 @@
+import * as NodeZlib from "node:zlib";
+
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import type * as Scope from "effect/Scope";
@@ -298,6 +300,18 @@ const serveRelayedHttp =
       )(...args),
     );
 
+const SYNC_DEFLATE_MAX_BYTES = 64 * 1024;
+
+/** A phone decrypts in JavaScript, so fewer bytes save it more time than inflating them costs. */
+const deflateMessage = (bytes: Uint8Array) =>
+  bytes.length <= SYNC_DEFLATE_MAX_BYTES
+    ? Effect.sync((): Uint8Array => NodeZlib.deflateRawSync(bytes))
+    : Effect.callback<Uint8Array>((resume) => {
+        NodeZlib.deflateRaw(bytes, (error, deflated) =>
+          resume(error === null ? Effect.succeed(deflated) : Effect.die(error)),
+        );
+      });
+
 const forwardWebSocket = Effect.fn("RelayBridge.forwardWebSocket")(function* (
   relay: RelayRouter,
   deviceId: string,
@@ -320,7 +334,10 @@ const forwardWebSocket = Effect.fn("RelayBridge.forwardWebSocket")(function* (
   const upgrade = Effect.suspend(() => {
     if (upgraded) return Effect.die("A relayed WebSocket request upgrades once.");
     upgraded = true;
-    return Effect.map(request.accept(), socketFromMuxChannel);
+    return Effect.map(
+      request.accept(undefined, { deflate: preview ? undefined : deflateMessage }),
+      socketFromMuxChannel,
+    );
   }).pipe(Effect.orDie);
   const serverRequest: HttpServerRequest.HttpServerRequest = Object.create(
     HttpServerRequest.fromWeb(webRequest),

@@ -110,6 +110,7 @@ export const ConnectionFailureCause = Schema.Literals([
   "tunnel_pending",
   "tunnel_not_enabled",
   "approval_pending",
+  "transport_refused",
 ]);
 export type ConnectionFailureCause = typeof ConnectionFailureCause.Type;
 
@@ -125,6 +126,7 @@ export const K3RelayFailureReason = Schema.Literals([
   "key-mismatch",
   "grant-expired",
   "host-policy",
+  "transport-policy",
   "limit",
   "degraded",
   "host-offline",

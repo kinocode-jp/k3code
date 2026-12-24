@@ -366,8 +366,25 @@ export function mapRemoteEnvironmentError(
         hop: "server",
         via,
       });
-    case "RemoteEnvironmentAuthInvalidJsonError":
     case "RemoteEnvironmentAuthUndeclaredStatusError":
+      if (error.transportRefused) {
+        // Transient, so the device connects on its own once the host's setting changes.
+        return new ConnectionTransientError({
+          reason: "remote-unavailable",
+          ...translatableDetail(msg("The host's settings do not allow this kind of connection.")),
+          hop: "server",
+          via,
+          failureCause: "transport_refused",
+          httpStatus: error.status,
+        });
+      }
+      return new ConnectionTransientError({
+        reason: "remote-unavailable",
+        ...detailFromError(error),
+        hop: "server",
+        via,
+      });
+    case "RemoteEnvironmentAuthInvalidJsonError":
       return new ConnectionTransientError({
         reason: "remote-unavailable",
         ...detailFromError(error),

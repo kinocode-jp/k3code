@@ -22,6 +22,9 @@ import { FetchHttpClient, HttpClient, HttpClientError } from "effect/http";
 import * as HttpApiClient from "effect/http-api/HttpApiClient";
 
 const isEnvironmentHttpCommonError = Schema.is(EnvironmentHttpCommonError);
+const isTransportRefusal = Schema.is(
+  Schema.Struct({ code: Schema.Literal("REMOTE_TRANSPORT_NOT_ALLOWED") }),
+);
 
 export class RemoteEnvironmentAuthFetchError extends Schema.TaggedError<RemoteEnvironmentAuthFetchError>()(
   "RemoteEnvironmentAuthFetchError",
@@ -46,6 +49,8 @@ export class RemoteEnvironmentAuthUndeclaredStatusError extends Schema.TaggedErr
   {
     status: Schema.Number,
     requestUrl: Schema.String,
+    /** The host's `remoteTransportPolicy` refused the route, whatever the credential. */
+    transportRefused: Schema.optionalKey(Schema.Boolean),
   },
 ) {
   override get message(): string {
@@ -183,6 +188,21 @@ const failRemoteRequest = (
   }
   if (HttpClientError.isHttpClientError(cause) && cause.response !== undefined) {
     const response = cause.response;
+    if (response.status === 403) {
+      return response.json.pipe(
+        Effect.timeout("2 seconds"),
+        Effect.orElseSucceed(() => null),
+        Effect.flatMap((body) =>
+          Effect.fail(
+            new RemoteEnvironmentAuthUndeclaredStatusError({
+              requestUrl,
+              status: response.status,
+              ...(isTransportRefusal(body) ? { transportRefused: true } : {}),
+            }),
+          ),
+        ),
+      );
+    }
     if (response.status < 200 || response.status >= 300) {
       return Effect.fail(
         new RemoteEnvironmentAuthUndeclaredStatusError({ requestUrl, status: response.status }),

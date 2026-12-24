@@ -6225,6 +6225,12 @@
     ],
     " runs an older K3 Code"
   ],
+  "e6397c05dd6f1ce6": [
+    [
+      "host"
+    ],
+    " är online, men inställningarna där tillåter inte den här typen av anslutning"
+  ],
   "1264a8595d7f54c0": "Den här enhetens klocka går fel",
   "4b3c32488aeb6888": [
     "Den här enhetens session på ",
@@ -6629,6 +6635,7 @@
   "db50d2b507e02eee": "Miljöns slutpunkt hittades inte.",
   "4ae4eca99dafb0dc": "Den här enheten väntar på godkännande på värden.",
   "c168c9fffdde7ad8": "Miljön kunde inte auktorisera anslutningen.",
+  "7cc4261cc6860353": "Värdens inställningar tillåter inte den här typen av anslutning.",
   "306dc7a7b3d1ea18": [
     [
       "host"
@@ -6896,6 +6903,12 @@
     ],
     " does not allow relay connections right now."
   ],
+  "b329018ebf107526": [
+    [
+      "host"
+    ],
+    " är online, men inställningarna där tillåter inte anslutningar via K3 Connect."
+  ],
   "92567fdfe81ef604": [
     [
       "host"
@@ -6930,6 +6943,14 @@
     ],
     " is missing. Pair it again to reconnect."
   ],
+  "5596d90e7d0431bf": [
+    "Öppna Inställningar > Mobile & access på ",
+    [
+      "host"
+    ],
+    " och stäng av ”Private transports only”. Du behöver inte parkoppla den här enheten igen."
+  ],
+  "333f9e7ed8194be7": "Om inställningen ska vara på ansluter du via Tailscale eller SSH i stället.",
   "118fb4591801a504": [
     "On ",
     [
@@ -31804,6 +31825,8 @@
   ],
   "7777400cf75832ed": "Network access is off",
   "ed309f6aa1fd3069": "Devices paired through the relay can still reach this machine. Revoke them below to stop that.",
+  "dd67fa4bee75068f": "Anslutningar via K3 Connect nekas",
+  "8afcac8e6e5109dc": "”Private transports only” är på. Enheter kan parkopplas men inte ansluta via K3 Connect förrän du stänger av det.",
   "8e80b4ee2697e42e": "The relay reported a problem",
   "e27c9110f8db3852": "Relay pairing code. Scan it with the new device",
   "2991b2e101eb7d74": "Relay pairing link",
@@ -31903,6 +31926,7 @@
   ],
   "99f0d8b46be2e12b": "Den kom medan Lägg till enhet var öppet, så ett tryck godkänner den. Godkänn bara om den nya enheten finns i din hand.",
   "84f968865049f697": "Godkänn bara om den nya enheten finns i din hand och visar exakt den här koden. En annan kod betyder att någon annan parar ihop: avvisa.",
+  "c1f5a5d13fcabeca": "Gå till inställningen",
   "e588fb1367aaad23": "Skanna med mobilen och jämför koderna på båda skärmarna. Ingen inloggning krävs.",
   "c68fc13caa838bf6": [
     "Valid until ",
@@ -34560,7 +34584,7 @@
   "3d1d92c9a884cd2a": "Kräv godkännande för nya T3 Connect-enheter",
   "3bcb3fc1a1c35db7": "Din session har inte behörighet att hantera åtkomst.",
   "b5e04afd2743a3bd": "Private transports only",
-  "3146d26ed523086d": "Only accept remote connections over private end-to-end-encrypted transports: this machine, Tailscale, or SSH. Tunnels, proxies, and plain LAN addresses are refused.",
+  "b95b60b6df40aa90": "Ta bara emot anslutningar från den här datorn, Tailscale eller SSH. Telefoner och datorer kan inte ansluta via K3 Connect, och tunnlar, proxyservrar och vanliga LAN-adresser nekas.",
   "b03e5de8530e1658": "Only accept private end-to-end-encrypted transports",
   "d65d90c7dfcf4309": "End-to-end encryption",
   "49db3dc2f025c427": "Remote sessions are protected by their transport. This host can also encrypt the stream itself (Tailscale, SSH, tunnels alike).",

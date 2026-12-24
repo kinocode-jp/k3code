@@ -14,10 +14,7 @@ import {
   resolveThreadActivityTimestamp,
   sortActiveThreadsByOrderKey,
 } from "@t3tools/client-runtime/state/thread-sort";
-import {
-  hasUnseenCompletion,
-  resolveThreadListRowStatus,
-} from "@t3tools/client-runtime/state/thread-status";
+import { resolveThreadListRowStatus } from "@t3tools/client-runtime/state/thread-status";
 import {
   isListedThreadLineage,
   type Bot,
@@ -99,9 +96,7 @@ function threadActivityKind(thread: EnvironmentThreadShell, now: string): Thread
   const status = resolveThreadListRowStatus(thread);
   if (status === "working" || status === "connecting") return "working";
   if (status === "failed") return "failed";
-  if (status === "ready" && thread.settledOverride !== "settled" && hasUnseenCompletion(thread))
-    return "unread";
-  return null;
+  return pendingThreadReason(thread, now) === null ? null : "unread";
 }
 
 function summarizeBotThreads(threads: ReadonlyArray<EnvironmentThreadShell>, now: string) {
@@ -120,7 +115,7 @@ function summarizeBotThreads(threads: ReadonlyArray<EnvironmentThreadShell>, now
     const status = resolveThreadListRowStatus(thread);
     if (status === "working" || status === "connecting") {
       working = true;
-    } else if (pending && thread.settledOverride !== "settled") {
+    } else if (pending) {
       unread = true;
     }
   }

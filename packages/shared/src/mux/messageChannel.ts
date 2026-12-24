@@ -5,16 +5,24 @@ import * as Stream from "effect/Stream";
 
 import { MuxResetCode, MuxStreamResetError, type MuxStreamError } from "./errors.ts";
 import { MUX_DATA_CHUNK_BYTES } from "./frame.ts";
+import {
+  decodeDeflated,
+  encodeDeflated,
+  MUX_DEFLATE_MIN_BYTES,
+  type MuxDeflate,
+} from "./messageEncoding.ts";
 import type { MuxStream } from "./session.ts";
 
 /**
  * WebSocket messages over a stream. A DATA payload is `[flags][bytes]`: bit 0 marks a binary
- * message, bit 1 the last fragment of a message. The close handshake rides on CLOSE:
+ * message, bit 1 the last fragment of a message, bit 2 a compressed text message, which only a
+ * client that asked for it receives. The close handshake rides on CLOSE:
  * `[code: u16][reason]`, empty meaning "no status".
  */
 
 const FLAG_BINARY = 0b01;
 const FLAG_FINAL = 0b10;
+const FLAG_DEFLATED = 0b100;
 const FRAGMENT_BYTES = MUX_DATA_CHUNK_BYTES - 1;
 const MUX_MAX_MESSAGE_BYTES = 32 * 1024 * 1024;
 const WS_CLOSE_NO_STATUS = 1005;
@@ -61,13 +69,20 @@ const closePayload = (code: number, reason: string): Uint8Array => {
 
 export const makeMuxMessageChannel = (
   stream: MuxStream,
-  options: { readonly maxMessageBytes?: number } = {},
+  options: {
+    readonly maxMessageBytes?: number;
+    /** Compresses outgoing text. Set only when the peer asked for it. */
+    readonly deflate?: MuxDeflate | undefined;
+    /** Accepts compressed text. Set only when the peer confirmed it. */
+    readonly inflate?: boolean | undefined;
+  } = {},
 ): MuxMessageChannel => {
   const maxMessageBytes = options.maxMessageBytes ?? MUX_MAX_MESSAGE_BYTES;
   const sendLock = Semaphore.makeUnsafe(1);
   let fragments: Array<Uint8Array> = [];
   let fragmentBytes = 0;
-  let fragmentBinary = false;
+  let fragmentKind = 0;
+  const knownFlags = FLAG_BINARY | FLAG_FINAL | (options.inflate === true ? FLAG_DEFLATED : 0);
   let peerCloseCode: number | undefined;
 
   const protocolFailure = (detail: string) =>
@@ -99,13 +114,15 @@ export const makeMuxMessageChannel = (
       }
       const flags = chunk.bytes[0]!;
       const binary = (flags & FLAG_BINARY) !== 0;
-      if ((flags & ~(FLAG_BINARY | FLAG_FINAL)) !== 0) {
+      const deflated = (flags & FLAG_DEFLATED) !== 0;
+      if ((flags & ~knownFlags) !== 0 || (binary && deflated)) {
         return yield* protocolFailure("Unknown WebSocket fragment flags.");
       }
-      if (fragments.length > 0 && binary !== fragmentBinary) {
+      const kind = flags & ~FLAG_FINAL;
+      if (fragments.length > 0 && kind !== fragmentKind) {
         return yield* protocolFailure("A WebSocket message changed type between fragments.");
       }
-      fragmentBinary = binary;
+      fragmentKind = kind;
       fragmentBytes += chunk.bytes.length - 1;
       if (fragmentBytes > maxMessageBytes) {
         return yield* protocolFailure("A WebSocket message exceeds the size limit.");
@@ -126,7 +143,11 @@ export const makeMuxMessageChannel = (
         }
       }
       if (binary) return { _tag: "Message", data };
-      const text = decodeText(data);
+      const plain = deflated ? decodeDeflated(data, maxMessageBytes) : data;
+      if (plain === undefined) {
+        return yield* protocolFailure("A compressed WebSocket message is invalid.");
+      }
+      const text = decodeText(plain);
       if (text === undefined) {
         return yield* protocolFailure("A WebSocket text message is not valid UTF-8.");
       }
@@ -146,7 +167,14 @@ export const makeMuxMessageChannel = (
       sendLock.withPermit(
         Effect.gen(function* () {
           const binary = typeof message !== "string";
-          const bytes = binary ? message : textEncoder.encode(message);
+          const plain = binary ? message : textEncoder.encode(message);
+          const deflated =
+            !binary && options.deflate !== undefined && plain.length >= MUX_DEFLATE_MIN_BYTES
+              ? encodeDeflated(plain.length, yield* options.deflate(plain))
+              : undefined;
+          const compressed = deflated !== undefined && deflated.length < plain.length;
+          const bytes = compressed ? deflated : plain;
+          const kind = (binary ? FLAG_BINARY : 0) | (compressed ? FLAG_DEFLATED : 0);
           let offset = 0;
           let partial = false;
           // Fragments of a message that stops half way would glue onto the next one.
@@ -155,7 +183,7 @@ export const makeMuxMessageChannel = (
               const end = Math.min(offset + FRAGMENT_BYTES, bytes.length);
               const final = end === bytes.length;
               const payload = new Uint8Array(1 + end - offset);
-              payload[0] = (binary ? FLAG_BINARY : 0) | (final ? FLAG_FINAL : 0);
+              payload[0] = kind | (final ? FLAG_FINAL : 0);
               payload.set(bytes.subarray(offset, end), 1);
               partial = true;
               yield* stream.send(payload);

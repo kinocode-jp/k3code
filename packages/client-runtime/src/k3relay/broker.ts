@@ -237,7 +237,13 @@ export const makeK3RelayBroker = Effect.fn("clientRuntime.connection.broker.make
               Effect.logWarning("Could not renew the relay session.", { error }),
             ),
           ),
-        });
+        }).pipe(
+          Effect.mapError((error) =>
+            error.failureCause === "transport_refused"
+              ? k3relayConnectionError("transport-policy", target.label)
+              : error,
+          ),
+        );
         const startNotificationSync =
           Option.isSome(notificationSource) && Option.isSome(notificationKeys)
             ? Effect.gen(function* () {

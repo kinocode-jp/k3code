@@ -11,6 +11,7 @@ import {
   resolveRemoteDpopWebSocketConnectionUrl,
   resolveRemoteWebSocketConnectionUrl,
 } from "./remote.ts";
+import { mapRemoteDpopEnvironmentError } from "../connection/errors.ts";
 import * as RpcHttp from "../rpc/http.ts";
 
 const isEnvironmentAuthInvalidError = Schema.is(EnvironmentAuthInvalidError);
@@ -175,6 +176,31 @@ describe("remote environment authorization", () => {
         expect(error.reason).toBe("missing_credential");
         expect(error.traceId).toBe("trace-auth-test");
       }
+    }),
+  );
+
+  it.effect("names a host's transport policy as the reason, and leaves other 403s unnamed", () =>
+    Effect.gen(function* () {
+      const refusal = (body: unknown) =>
+        issueRemoteDpopWebSocketTicket({
+          httpBaseUrl: "https://remote.example.com/",
+          accessToken: "token",
+          dpopProof: "proof",
+          use: "rpc",
+        }).pipe(
+          provideRemoteHttp(recordedFetch(Response.json(body, { status: 403 })).fetchFn),
+          Effect.flip,
+          Effect.map((error) => mapRemoteDpopEnvironmentError(error, "direct")),
+        );
+
+      expect(
+        yield* refusal({ code: "REMOTE_TRANSPORT_NOT_ALLOWED", message: "Tailscale or SSH." }),
+      ).toMatchObject({
+        _tag: "ConnectionTransientError",
+        failureCause: "transport_refused",
+        hop: "server",
+      });
+      expect((yield* refusal({ code: "something_else" })).failureCause).toBeUndefined();
     }),
   );
 

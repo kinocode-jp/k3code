@@ -12298,6 +12298,12 @@
     ],
     " runs an older K3 Code"
   ],
+  "e6397c05dd6f1ce6": [
+    [
+      "host"
+    ],
+    "이(가) 온라인이지만 설정에서 이 유형의 연결을 허용하지 않습니다"
+  ],
   "1264a8595d7f54c0": "이 기기의 시계가 맞지 않습니다",
   "4b3c32488aeb6888": [
     "이 기기의 ",
@@ -12690,6 +12696,7 @@
   "db50d2b507e02eee": "환경 엔드포인트를 찾을 수 없습니다.",
   "4ae4eca99dafb0dc": "이 기기는 호스트의 승인을 기다리는 중입니다.",
   "c168c9fffdde7ad8": "환경에서 연결을 인증할 수 없습니다.",
+  "7cc4261cc6860353": "호스트 설정에서 이 유형의 연결을 허용하지 않습니다.",
   "306dc7a7b3d1ea18": [
     [
       "host"
@@ -12939,6 +12946,12 @@
     ],
     " does not allow relay connections right now."
   ],
+  "b329018ebf107526": [
+    [
+      "host"
+    ],
+    "이(가) 온라인이지만 설정에서 K3 Connect를 통한 연결을 허용하지 않습니다."
+  ],
   "92567fdfe81ef604": [
     [
       "host"
@@ -12973,6 +12986,13 @@
     ],
     " is missing. Pair it again to reconnect."
   ],
+  "5596d90e7d0431bf": [
+    [
+      "host"
+    ],
+    "에서 설정 > Mobile & access를 열고 \"Private transports only\"를 끄세요. 이 기기를 다시 페어링할 필요는 없습니다."
+  ],
+  "333f9e7ed8194be7": "이 설정을 켜 두려면 Tailscale 또는 SSH로 연결하세요.",
   "118fb4591801a504": [
     "On ",
     [
@@ -21788,7 +21808,7 @@
   "6602b1125086ae0b": "Blocked MCP servers, comma-separated",
   "3e13d417704d9f03": "Remote connections",
   "898331f66242535f": "All routes",
-  "c07d5e5bac1689d8": "Private encrypted routes only",
+  "5dbbd8b26db5445d": "Tailscale 및 SSH만(K3 Connect 차단)",
   "d65d90c7dfcf4309": "End-to-end encryption",
   "0a78847b400e3561": "Prefer encryption",
   "23ec740c0514fe4a": "Require encryption",

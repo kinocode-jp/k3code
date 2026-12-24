@@ -48,6 +48,7 @@ export function k3relayCloseReason(code: number, reason = ""): K3RelayFailureRea
 /** Failures a retry can fix on its own; the rest wait for the user. */
 const TRANSIENT: ReadonlySet<K3RelayFailureReason> = new Set([
   "host-offline",
+  "transport-policy",
   "limit",
   "degraded",
   "relay-unreachable",
@@ -59,6 +60,7 @@ const HOP: Record<K3RelayFailureReason, ConnectionHop> = {
   "key-mismatch": "server",
   "grant-expired": "server",
   "host-policy": "server",
+  "transport-policy": "server",
   limit: "relay",
   degraded: "relay",
   "host-offline": "relay",
@@ -89,6 +91,8 @@ function k3relayFailureMessage(reason: K3RelayFailureReason, host: string) {
       return msg`This device's relay pass for ${{ host }} expired. Pair it again to reconnect.`;
     case "host-policy":
       return msg`${{ host }} does not allow relay connections right now.`;
+    case "transport-policy":
+      return msg`${{ host }} is online, but its settings do not allow connections through K3 Connect.`;
     case "limit":
       return msg`${{ host }} has too many relay connections open. Close one and retry.`;
     case "degraded":
@@ -145,6 +149,14 @@ export const k3relayNeedsRepair = (reason: K3RelayFailureReason): boolean =>
 
 const K3_RELAY_NAME = "K3 Connect";
 
+/** The way out when the host's `remoteTransportPolicy` refuses this route. */
+export const transportRefusedSteps = (host: string, resolve: M): ReadonlyArray<string> => [
+  resolve(
+    msg`On ${{ host }}, open Settings > Mobile & access and turn off "Private transports only". You do not need to pair this device again.`,
+  ),
+  resolve(msg("To keep that setting on, connect over Tailscale or SSH instead.")),
+];
+
 /** What to try next for `reason`, in the order to try it (diagnostics, spec §18.1). */
 export function k3relayFailureSteps(
   reason: K3RelayFailureReason,
@@ -169,6 +181,8 @@ export function k3relayFailureSteps(
       ];
     case "host-policy":
       return [resolve(msg`On ${{ host }}, check that the relay is turned on in Settings > Relay.`)];
+    case "transport-policy":
+      return transportRefusedSteps(host, resolve);
     case "host-offline":
       return [
         resolve(msg`Make sure ${{ host }} is awake and K3 Code is running on it.`),

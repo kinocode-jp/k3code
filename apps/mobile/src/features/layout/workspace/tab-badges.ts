@@ -3,7 +3,12 @@ import { isBotThread, isListedThreadLineage } from "@t3tools/contracts";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { isThreadWorking } from "@t3tools/client-runtime/state/thread-inbox";
 import { effectiveSnoozed, threadWokeAt } from "@t3tools/client-runtime/state/thread-settled";
-import { resolveThreadListRowStatus } from "@t3tools/client-runtime/state/thread-status";
+import {
+  hasUnseenCompletion,
+  resolveThreadListRowStatus,
+} from "@t3tools/client-runtime/state/thread-status";
+
+import { resolveThreadListWokeAt } from "../../threads/threadList";
 
 /** What a tab shows for the threads behind it. A count of 0 draws nothing. */
 export interface WorkspaceTabBadge {
@@ -42,6 +47,16 @@ export function pendingThreadReason(thread: NotificationThread, now: string) {
   )
     return null;
   const status = resolveThreadListRowStatus(thread);
+  // 待っている用件がない会話は、一覧の行と同じ基準で数える。中断や知らせのない定期実行は未読にしない。
+  if (
+    (status === "ready" ||
+      status === "connecting" ||
+      status === "reconnecting" ||
+      status === "offline") &&
+    !hasUnseenCompletion(thread) &&
+    resolveThreadListWokeAt(thread, { now }) === null
+  )
+    return null;
   if (thread.lastVisitedAt) {
     const visited = Date.parse(thread.lastVisitedAt);
     const request = thread.source.pendingRuntimeRequest;
