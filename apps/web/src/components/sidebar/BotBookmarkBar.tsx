@@ -58,7 +58,8 @@ import { buildThreadRouteParams } from "~/threadRoutes";
 import { useThreadSelectionStore } from "~/threadSelectionStore";
 import { BotAvatar } from "../bots/BotAvatar";
 import { BotGlyphIcon } from "../bots/BotGlyphIcon";
-import { ExternalBotsMenu } from "../bots/ExternalBots";
+import { ExternalBotChips, ExternalBotsMenu } from "../bots/ExternalBots";
+import { useExternalBotList } from "../bots/useExternalBotList";
 import {
   openBotIconDialog,
   openDeleteBotDialog,
@@ -141,7 +142,8 @@ export function BotBookmarkBar({
     const merged = order.map((key) => (visible.has(key) ? moved.next().value! : key));
     setOrder([...merged, ...moved]);
   };
-  const hasAnyBots = ids.length > 0;
+  const hasExternalBots = useExternalBotList().added.length > 0;
+  const hasAnyBots = ids.length > 0 || hasExternalBots;
 
   return (
     <div
@@ -195,6 +197,11 @@ export function BotBookmarkBar({
                 />
               ))}
             </SortableContext>
+            <ExternalBotChips
+              onOpen={() => {
+                if (isMobile) setOpenMobile(false);
+              }}
+            />
           </DndContext>
         ) : (
           <button

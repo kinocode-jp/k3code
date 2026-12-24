@@ -1634,6 +1634,10 @@ export const MailAccess = Schema.Struct({
 export type MailAccess = typeof MailAccess.Type;
 
 export const ServerSettings = Schema.Struct({
+  /** ボットの一覧に並べる他社ボットの ID。知らない ID は画面側で読み飛ばす。 */
+  externalBots: Schema.Array(TrimmedNonEmptyString).pipe(
+    Schema.withDecodingDefault(Effect.succeed([])),
+  ),
   quickPrompts: Schema.NullOr(QuickPromptList).pipe(
     Schema.withDecodingDefault(Effect.succeed(null)),
   ),
@@ -2492,6 +2496,7 @@ const ModelSelectionPatch = Schema.Struct({
 });
 
 export const ServerSettingsPatch = Schema.Struct({
+  externalBots: Schema.optionalKey(Schema.Array(TrimmedNonEmptyString)),
   rememberCodexMcpToolApproval: Schema.optionalKey(CodexMcpToolApproval),
   revokeCodexMcpToolApprovals: Schema.optionalKey(Schema.Array(CodexMcpToolApproval)),
   mobileSettingsOverride: Schema.optionalKey(Schema.Boolean),

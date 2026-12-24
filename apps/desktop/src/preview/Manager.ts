@@ -28,6 +28,7 @@ import type {
   PreviewAutomationLoadError,
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { EXTERNAL_BOT_FOCUS_SCRIPT } from "@t3tools/shared/externalBotFocus";
 import { matchesKeybindingShortcut, resolveEventKeys } from "@t3tools/shared/keybindings";
 import { normalizePreviewUrl } from "@t3tools/shared/preview";
 import {
@@ -1335,6 +1336,9 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
     const sync = () => runFork(syncState(true));
     const syncNavigation = () => runFork(syncState(false, true));
     const syncInPageNavigation = () => runFork(syncState(false));
+    // ページが読み直されるたびに入れ直す。失敗してもページはそのまま使える。
+    const focusExternalBot = () =>
+      void wc.executeJavaScript(EXTERNAL_BOT_FOCUS_SCRIPT).catch(() => undefined);
     const restoreRecordingCursor = () =>
       runFork(
         Effect.gen(function* () {
@@ -1767,6 +1771,7 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
         wc.off("did-start-loading", sync);
         wc.off("did-stop-loading", sync);
         wc.off("dom-ready", restoreRecordingCursor);
+        wc.off("dom-ready", focusExternalBot);
         wc.off("did-fail-load", failed as never);
         wc.off("audio-state-changed", audioStateChanged);
         wc.off("found-in-page", foundInPage as never);
@@ -1791,6 +1796,7 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
         wc.on("did-start-loading", sync);
         wc.on("did-stop-loading", sync);
         wc.on("dom-ready", restoreRecordingCursor);
+        wc.on("dom-ready", focusExternalBot);
         wc.on("did-fail-load", failed as never);
         wc.on("audio-state-changed", audioStateChanged);
         wc.on("found-in-page", foundInPage as never);

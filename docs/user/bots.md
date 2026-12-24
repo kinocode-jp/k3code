@@ -49,6 +49,20 @@ sign-in does not work there, use the button beside **Open** on the **Manage bots
 in your usual browser. Grok Bot has no web chat, so K3 Code opens its app instead. On a phone, bots
 open in their own app or in the phone's browser.
 
+To keep one in your bot list, pick it under **Add an external bot** when you make a new bot, or use
+**Add to list** on the **Manage bots** page. It then sits with your other bots on every device, and
+selecting it opens its service. **Remove from bot list** in its menu takes it off again. On a phone,
+remove it in **Settings → Bots**.
+
+In the built-in browser, ChatGPT Dots, Claude Duet and Muse give the conversation more room:
+
+- **ChatGPT Dots**: ChatGPT's own sidebar is collapsed. Click the narrow strip on the left to open
+  it again. If you open it, it stays open the next time.
+- **Claude Duet**: Claude's own sidebar is collapsed. The button at the top left opens it again, and
+  the **Tasks** button at the top right still shows what is waiting for you.
+- **Muse**: the left icons and the bottom menu are hidden. The information panel on the right stays.
+  Use the **☰** button at the top left to show or hide the menus.
+
 Conversations with these bots stay in their own service. K3 Code does not list them or notify you
 about them. To let such a bot work with your K3 Code threads, see [Outside agents](./outside-agents.md).
 

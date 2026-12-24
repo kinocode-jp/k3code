@@ -24,6 +24,12 @@ export const EXTERNAL_BOTS: readonly ExternalBot[] = [
   },
 ];
 
+export function addedExternalBots(
+  lists: ReadonlyArray<ReadonlyArray<string> | undefined>,
+): ReadonlyArray<ExternalBot> {
+  return EXTERNAL_BOTS.filter((bot) => lists.some((ids) => ids?.includes(bot.id)));
+}
+
 /** 開いているタブがこのボットのものか。もう一度開いたとき、そのタブへ戻るために使う。 */
 export function showsExternalBot(bot: ExternalBot, tabUrl: string): boolean {
   if (!URL.canParse(tabUrl)) return false;

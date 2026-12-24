@@ -73,7 +73,8 @@ import {
 } from "../bots/BotDialogs";
 import { BotAvatar } from "../bots/BotAvatar";
 import { BotGlyphIcon } from "../bots/BotGlyphIcon";
-import { ExternalBotsMenu } from "../bots/ExternalBots";
+import { ExternalBotRows, ExternalBotsMenu } from "../bots/ExternalBots";
+import { useExternalBotList } from "../bots/useExternalBotList";
 import { BOT_MENU_PAGES, useBotActions } from "../bots/useBotActions";
 import { useBotCopy } from "../bots/useBotCopy";
 import { runtimeModeConfig } from "../chat/runtimeModeConfig";
@@ -523,6 +524,8 @@ export function SidebarBotsSection({
   } = useSidebarBotData(now, scopedProjectKeys);
 
   const needsAttention = new Set(attention);
+  const externalBotCount = useExternalBotList().added.length;
+  const botCount = botProjectKeys.size + externalBotCount;
   const isStandalone = mode === "standalone";
   const closeMobileSidebar = () => {
     if (isMobile) setOpenMobile(false);
@@ -559,10 +562,8 @@ export function SidebarBotsSection({
               <span className="flex min-w-0 items-center gap-1.5">
                 <BotGlyphIcon className="size-3.5 shrink-0" aria-hidden />
                 <T>Bots</T>
-                {botProjectKeys.size > 0 ? (
-                  <span className="tabular-nums text-sidebar-muted-foreground/80">
-                    {botProjectKeys.size}
-                  </span>
+                {botCount > 0 ? (
+                  <span className="tabular-nums text-sidebar-muted-foreground/80">{botCount}</span>
                 ) : null}
               </span>
               <span className="flex items-center">
@@ -620,9 +621,9 @@ export function SidebarBotsSection({
                 expanded={expanded}
                 onClick={toggle}
                 accessory={
-                  botProjectKeys.size > 0 ? (
+                  botCount > 0 ? (
                     <span className="text-2xs tabular-nums text-sidebar-muted-foreground group-hover/bots-header:invisible group-focus-within/bots-header:invisible pointer-coarse:invisible">
-                      {botProjectKeys.size}
+                      {botCount}
                     </span>
                   ) : undefined
                 }
@@ -684,31 +685,34 @@ export function SidebarBotsSection({
           )}
         </div>
         {showBotsList ? (
-          botsByEnvironment.size > 0 ? (
-            Array.from(botsByEnvironment, ([id, bots]) => (
-              <EnvironmentBotRows
-                key={id}
-                environmentId={id}
-                remote={id !== environmentId}
-                bots={bots}
-                threadsByBotId={groups.get(id) ?? new Map()}
-                needsAttention={needsAttention}
-                showAllByDefault={isStandalone}
-              />
-            ))
-          ) : (
-            <button
-              type="button"
-              onClick={() => {
-                if (isMobile) setOpenMobile(false);
-                openNewBotDialog();
-              }}
-              className="flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-2xs text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground"
-            >
-              <PlusIcon className="size-3.5" aria-hidden />
-              <T>New bot</T>
-            </button>
-          )
+          <>
+            {botsByEnvironment.size > 0 ? (
+              Array.from(botsByEnvironment, ([id, bots]) => (
+                <EnvironmentBotRows
+                  key={id}
+                  environmentId={id}
+                  remote={id !== environmentId}
+                  bots={bots}
+                  threadsByBotId={groups.get(id) ?? new Map()}
+                  needsAttention={needsAttention}
+                  showAllByDefault={isStandalone}
+                />
+              ))
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  if (isMobile) setOpenMobile(false);
+                  openNewBotDialog();
+                }}
+                className="flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-2xs text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground"
+              >
+                <PlusIcon className="size-3.5" aria-hidden />
+                <T>New bot</T>
+              </button>
+            )}
+            <ExternalBotRows onOpen={closeMobileSidebar} />
+          </>
         ) : null}
       </section>
     </>

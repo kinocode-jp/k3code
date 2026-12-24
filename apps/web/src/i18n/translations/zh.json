@@ -15849,6 +15849,7 @@
   "c8b2eba898ca97e2": "I start by reading and reporting. I change things only when I am asked to.",
   "133373ccbb3c37e7": "I say what I checked and what I did not.",
   "68f1b676edecfad9": "I ask before anything that cannot be undone.",
+  "be53609f6a1d24a1": "打开",
   "c09a8a62e4f3443d": [
     "在浏览器中打开 ",
     [
@@ -15856,8 +15857,12 @@
     ]
   ],
   "cd67ff5b6f9512f0": "外部机器人",
+  "a5837a4be065931c": "添加外部机器人",
+  "f1fa2d49f1cbbb80": "它会加入机器人列表，并在自己的服务中打开。",
   "2cfee7419eb4ba94": "在这里打开其他公司的机器人，并使用您自己的账号登录。对话会保留在该服务中。",
   "c54266c33130e4d7": "打开",
+  "24d5399708e9867d": "从列表中移除",
+  "e5b8a2256014ddca": "添加到列表",
   "647a7d2dbf2f0602": "Cannot change bots here",
   "904d521b88c101cf": "This connection cannot change bots.",
   "f4f5cf723bb8c421": "Could not create the bot",
@@ -15871,6 +15876,8 @@
   "49aec9384e12e62e": "复制机器人 ID",
   "5de7baabfea97628": "已复制机器人 ID",
   "209d8b178b0cc842": "已复制机器人信息",
+  "a87b0e2e86114638": "无法更新机器人列表",
+  "6d646f3bf54f64b2": "请检查连接，并更新该计算机上的 K3 Code。",
   "fe3d32735526a095": [
     "无法打开 ",
     [
@@ -21882,6 +21889,14 @@
       "app"
     ]
   ],
+  "5e309e32a4c64f28": "从机器人列表中移除",
+  "2e2d8880065f5a95": [
+    [
+      "name"
+    ],
+    " 的选项"
+  ],
+  "183b0cc846253c65": "添加外部机器人",
   "ee794f7f8435e3a8": [
     "复制代码并打开 ",
     [

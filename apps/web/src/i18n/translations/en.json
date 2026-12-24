@@ -18158,6 +18158,7 @@
   "c8b2eba898ca97e2": "I start by reading and reporting. I change things only when I am asked to.",
   "133373ccbb3c37e7": "I say what I checked and what I did not.",
   "68f1b676edecfad9": "I ask before anything that cannot be undone.",
+  "be53609f6a1d24a1": "Open",
   "c09a8a62e4f3443d": [
     "Open ",
     [
@@ -18166,8 +18167,12 @@
     " in your browser"
   ],
   "cd67ff5b6f9512f0": "External bots",
+  "a5837a4be065931c": "Add an external bot",
+  "f1fa2d49f1cbbb80": "It joins your bot list and opens in its own service.",
   "2cfee7419eb4ba94": "Open another company's bot here and sign in with your own account. Its conversations stay in that service.",
   "c54266c33130e4d7": "Open",
+  "24d5399708e9867d": "Remove from list",
+  "e5b8a2256014ddca": "Add to list",
   "647a7d2dbf2f0602": "Cannot change bots here",
   "904d521b88c101cf": "This connection cannot change bots.",
   "f4f5cf723bb8c421": "Could not create the bot",
@@ -18181,6 +18186,8 @@
   "49aec9384e12e62e": "Copy bot ID",
   "5de7baabfea97628": "Bot ID copied",
   "209d8b178b0cc842": "Bot info copied",
+  "a87b0e2e86114638": "Could not update your bot list",
+  "6d646f3bf54f64b2": "Check the connection, and update K3 Code on that machine.",
   "fe3d32735526a095": [
     "Could not open ",
     [
@@ -24477,6 +24484,14 @@
       "app"
     ]
   ],
+  "5e309e32a4c64f28": "Remove from bot list",
+  "2e2d8880065f5a95": [
+    "Options for ",
+    [
+      "name"
+    ]
+  ],
+  "183b0cc846253c65": "Add an external bot",
   "ee794f7f8435e3a8": [
     "Copy code and open ",
     [

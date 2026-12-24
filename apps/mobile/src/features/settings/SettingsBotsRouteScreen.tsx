@@ -27,6 +27,7 @@ import { BOT_TEMPLATES, createCustomBotTemplateId } from "../bots/botTemplates";
 import { MobileBotIcon } from "../bots/MobileBotIcon";
 import { useEnvironmentBots } from "../bots/useBots";
 import { useBotActions } from "../bots/useBotActions";
+import { ExternalBotSettings } from "../bots/ExternalBots";
 import { useBotMenu } from "../bots/useBotMenu";
 import { FormField, SelectRow } from "./components/SettingsFormRows";
 import { useSettingsEnvironmentMenu } from "./components/SettingsEnvironmentFilterHeader";
@@ -91,6 +92,9 @@ export function SettingsBotsRouteScreen() {
               : gt`No environments match these filters. Change the filter above.`}
           </Text>
         )}
+        <SettingsSection title={gt`External bots`}>
+          <ExternalBotSettings />
+        </SettingsSection>
         <BotTemplatesSection />
       </ScrollView>
     </SettingsScreen>

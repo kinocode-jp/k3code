@@ -46,6 +46,7 @@ import { useSelectWorkspaceTab } from "../layout/workspace/useSelectWorkspaceTab
 import { Menu } from "../../components/ui/Menu";
 import { threadRowStatusLabel } from "../threads/thread-list-items";
 import { botRowEmphasis } from "./bot-row-emphasis";
+import { ExternalBotChips, ExternalBotRows, useExternalBotList } from "./ExternalBots";
 import { MobileBotIcon } from "./MobileBotIcon";
 import { botOfThread, useEnvironmentBots } from "./useBots";
 import { useBotMenu } from "./useBotMenu";
@@ -92,6 +93,7 @@ export function MobileBotBookmarkBar(props: {
   const selectDetail = useSelectWorkspaceDetail();
   const selectTab = useSelectWorkspaceTab();
   const { bots } = useEnvironmentBots(props.environmentId);
+  const externalBotCount = useExternalBotList().added.length;
   const botMenu = useBotMenu(props.environmentId ?? ("" as EnvironmentId));
   const preferences = useAtomValue(mobilePreferencesAtom);
   const pins = AsyncResult.isSuccess(preferences) ? (preferences.value.pinnedBotKeys ?? []) : [];
@@ -118,6 +120,7 @@ export function MobileBotBookmarkBar(props: {
   if (props.environmentId === null) return null;
   const environmentId = props.environmentId;
   const visibleBots = sidebarBots(bots, threadsByBotId, pins, environmentId, true);
+  const hasBots = visibleBots.length > 0 || externalBotCount > 0;
 
   const openThreadById = (threadId: ThreadId) => {
     const thread = threadById.get(threadId);
@@ -151,7 +154,7 @@ export function MobileBotBookmarkBar(props: {
         className="min-w-0 flex-1"
         contentContainerClassName="flex-row items-center gap-1.5 pr-2"
       >
-        {visibleBots.length > 0 ? (
+        {hasBots ? (
           visibleBots.map((bot) => {
             const botThreads = sortActiveThreadsByOrderKey(threadsByBotId.get(bot.id) ?? []);
             let attentionCount = 0;
@@ -258,6 +261,7 @@ export function MobileBotBookmarkBar(props: {
             <Text className="text-xs text-primary">{gt`New bot`}</Text>
           </Pressable>
         )}
+        <ExternalBotChips />
       </ScrollView>
       <Pressable
         accessibilityRole="button"
@@ -310,6 +314,7 @@ export function MobileBotsSection(props: {
   const selectDetail = useSelectWorkspaceDetail();
   const selectTab = useSelectWorkspaceTab();
   const { bots } = useEnvironmentBots(props.environmentId);
+  const externalBotCount = useExternalBotList().added.length;
   const botMenu = useBotMenu(props.environmentId ?? ("" as EnvironmentId));
   const preferences = useAtomValue(mobilePreferencesAtom);
   const pins = AsyncResult.isSuccess(preferences) ? (preferences.value.pinnedBotKeys ?? []) : [];
@@ -606,8 +611,10 @@ export function MobileBotsSection(props: {
                 <Text className="flex-1 text-xs font-semibold uppercase tracking-wide text-foreground-muted">
                   {gt`Bots`}
                 </Text>
-                {bots.length ? (
-                  <Text className="text-xs text-foreground-muted">{bots.length}</Text>
+                {bots.length + externalBotCount ? (
+                  <Text className="text-xs text-foreground-muted">
+                    {bots.length + externalBotCount}
+                  </Text>
                 ) : null}
               </View>
             ) : (
@@ -632,8 +639,10 @@ export function MobileBotsSection(props: {
                 <Text className="flex-1 text-xs font-semibold uppercase tracking-wide text-foreground-muted">
                   {gt`Bots`}
                 </Text>
-                {bots.length ? (
-                  <Text className="text-xs text-foreground-muted">{bots.length}</Text>
+                {bots.length + externalBotCount ? (
+                  <Text className="text-xs text-foreground-muted">
+                    {bots.length + externalBotCount}
+                  </Text>
                 ) : null}
               </Pressable>
             )}
@@ -838,6 +847,7 @@ export function MobileBotsSection(props: {
                   </View>
                 );
               })}
+              <ExternalBotRows />
               {bots.length === 0 ? (
                 <Pressable
                   accessibilityRole="button"

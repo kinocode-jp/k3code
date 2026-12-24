@@ -143,6 +143,10 @@
       "types": "./src/agentAwareness.ts",
       "import": "./src/agentAwareness.ts"
     },
+    "./externalBotFocus": {
+      "types": "./src/externalBotFocus.ts",
+      "import": "./src/externalBotFocus.ts"
+    },
     "./git": {
       "types": "./src/git.ts",
       "import": "./src/git.ts"

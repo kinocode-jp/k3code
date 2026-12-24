@@ -35,6 +35,7 @@ import {
   createCustomBotTemplateId,
   useCustomBotTemplates,
 } from "../bots/botTemplates";
+import { ExternalBotsSection } from "../bots/ExternalBots";
 import { useBotActions } from "../bots/useBotActions";
 import { useBotContextMenu } from "../bots/useBotContextMenu";
 import {
@@ -298,6 +299,7 @@ export function BotsSettings() {
           }
         />
       </SettingsSection>
+      <ExternalBotsSection />
 
       <SettingsSection
         id="bots"

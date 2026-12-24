@@ -1,6 +1,6 @@
 import { threadListEnvironmentsAtom } from "../../state/presentation";
 import { visibleBotRows } from "@t3tools/shared/k3GuideBot";
-import { EXTERNAL_BOTS, type ExternalBot } from "@t3tools/client-runtime/external-bots";
+import { EXTERNAL_BOTS } from "@t3tools/client-runtime/external-bots";
 import { useAtomValue } from "@effect/atom-react";
 import type { MenuAction } from "@react-native-menu/menu";
 import { useNavigation } from "@react-navigation/native";
@@ -51,7 +51,6 @@ import {
   ScreenScrollViewSurface,
 } from "../../components/ui/ScreenScrollView";
 import { cn } from "../../lib/cn";
-import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
 import { scopedThreadKey } from "../../lib/scopedEntities";
 import { useDeviceType } from "../../native/native-layout-metrics";
 import { NativePrimaryColumnContext } from "../../native/v5-workspace-context";
@@ -78,6 +77,7 @@ import { useSidebarRowThreadKey } from "../threads/useSidebarRowThreadKey";
 import { useScaledTextRole } from "../settings/appearance/useScaledTextRole";
 import { useThreadListNow } from "../threads/use-thread-list-now";
 import { emptyBotDraft, startBotDraft } from "./bot-draft-state";
+import { ExternalBotRows, openExternalBot } from "./ExternalBots";
 import { MobileBotIcon } from "./MobileBotsSection";
 import { botRowEmphasis } from "./bot-row-emphasis";
 import { useBotActions } from "./useBotActions";
@@ -90,12 +90,6 @@ const BOT_LIST_STYLE_MENU_LABELS: Record<MobileBotsListStyle, string> = {
   adjacent: msg("By bot, conversations only"),
   grouped: msg("Nested under bot names"),
 };
-
-/** Web のリンクは、そのサービスのアプリが入っていればアプリで開く。 */
-async function openExternalBot(bot: ExternalBot) {
-  if (bot.appUrl !== undefined && (await tryOpenExternalUrl(bot.appUrl))) return;
-  await tryOpenExternalUrl(bot.url);
-}
 
 type ThreadActivityKind = "approval" | "question" | "failed" | "working" | "unread" | null;
 
@@ -354,6 +348,7 @@ export function BotsHubScreen() {
                   }
                 />
               )}
+              <ExternalBotRows query={normalizedQuery} />
             </ScrollView>
           </ScreenContent>
         </ScreenScrollViewSurface>

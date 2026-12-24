@@ -18170,6 +18170,7 @@
   "c8b2eba898ca97e2": "I start by reading and reporting. I change things only when I am asked to.",
   "133373ccbb3c37e7": "I say what I checked and what I did not.",
   "68f1b676edecfad9": "I ask before anything that cannot be undone.",
+  "be53609f6a1d24a1": "Abrir",
   "c09a8a62e4f3443d": [
     "Abrir ",
     [
@@ -18178,8 +18179,12 @@
     " en tu navegador"
   ],
   "cd67ff5b6f9512f0": "Bots externos",
+  "a5837a4be065931c": "Añadir un bot externo",
+  "f1fa2d49f1cbbb80": "Se une a tu lista de bots y se abre en su propio servicio.",
   "2cfee7419eb4ba94": "Abre aquí el bot de otra empresa e inicia sesión con tu propia cuenta. Sus conversaciones se quedan en ese servicio.",
   "c54266c33130e4d7": "Abrir",
+  "24d5399708e9867d": "Quitar de la lista",
+  "e5b8a2256014ddca": "Añadir a la lista",
   "647a7d2dbf2f0602": "Cannot change bots here",
   "904d521b88c101cf": "This connection cannot change bots.",
   "f4f5cf723bb8c421": "Could not create the bot",
@@ -18193,6 +18198,8 @@
   "49aec9384e12e62e": "Copiar ID del bot",
   "5de7baabfea97628": "ID del bot copiado",
   "209d8b178b0cc842": "Información del bot copiada",
+  "a87b0e2e86114638": "No se pudo actualizar tu lista de bots",
+  "6d646f3bf54f64b2": "Comprueba la conexión y actualiza K3 Code en ese equipo.",
   "fe3d32735526a095": [
     "No se pudo abrir ",
     [
@@ -24485,6 +24492,14 @@
       "app"
     ]
   ],
+  "5e309e32a4c64f28": "Quitar de la lista de bots",
+  "2e2d8880065f5a95": [
+    "Opciones de ",
+    [
+      "name"
+    ]
+  ],
+  "183b0cc846253c65": "Añadir un bot externo",
   "ee794f7f8435e3a8": [
     "Copiar el código y abrir ",
     [

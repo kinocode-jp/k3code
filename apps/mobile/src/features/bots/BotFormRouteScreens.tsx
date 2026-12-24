@@ -35,6 +35,7 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { FormField, PickerRow, SelectRow } from "../settings/components/SettingsFormRows";
 import { SettingsScreen } from "../settings/components/SettingsScreen";
 import { SettingsSection } from "../settings/components/SettingsSection";
+import { ExternalBotChoices } from "./ExternalBots";
 import { scheduledTaskDefaultModel } from "../settings/scheduledTaskDraft";
 import { ThreadSettingsPickerScreen } from "../threads/ThreadSettingsSheet";
 import { RUNTIME_MODE_CHOICES } from "../threads/thread-settings-options";
@@ -334,6 +335,7 @@ function BotForm(props: {
       >
         {isNew ? (
           <View className="gap-3">
+            <ExternalBotChoices environmentId={environmentId} onAdded={() => navigation.goBack()} />
             <View className="flex-row gap-1 rounded-xl border border-border-subtle bg-surface-secondary p-1">
               {(
                 [

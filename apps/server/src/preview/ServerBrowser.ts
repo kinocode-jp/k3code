@@ -56,6 +56,7 @@ import { AgentScope, agentScopeLauncherScript } from "@t3tools/shared/AgentScope
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { appLinkUrl } from "@t3tools/shared/appLinks";
+import { EXTERNAL_BOT_FOCUS_SCRIPT } from "@t3tools/shared/externalBotFocus";
 import { normalizePreviewUrl } from "@t3tools/shared/preview";
 import { resolvePreviewViewport } from "@t3tools/shared/previewViewport";
 import * as NodeCrypto from "node:crypto";
@@ -2059,6 +2060,10 @@ const make = Effect.gen(function* () {
     await cdp.send("Page.addScriptToEvaluateOnNewDocument", {
       source: CLIPBOARD_SCRIPT,
       worldName: CLIPBOARD_WORLD,
+      runImmediately: true,
+    });
+    await cdp.send("Page.addScriptToEvaluateOnNewDocument", {
+      source: EXTERNAL_BOT_FOCUS_SCRIPT,
       runImmediately: true,
     });
   };

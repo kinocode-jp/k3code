@@ -76,6 +76,7 @@ import {
 } from "./botTemplates";
 import { BotAvatar, BotDraftAvatarPreview, type BotDraftIcon } from "./BotAvatar";
 import { BotIconPickerDialog } from "./BotIconPickerDialog";
+import { ExternalBotChoices } from "./ExternalBots";
 import { useBotActions } from "./useBotActions";
 
 type BotDialogRequest =
@@ -566,6 +567,7 @@ function BotFormDialog(props: {
               <div className="flex flex-col gap-4">
                 {bot === null ? (
                   <div className="flex flex-col gap-3">
+                    <ExternalBotChoices environmentId={environmentId} onAdded={close} />
                     <div
                       role="tablist"
                       aria-label={gt`Start from`}
