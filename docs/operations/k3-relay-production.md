@@ -12,7 +12,7 @@ curl -fsS https://relay.k3.kinocode.jp/.well-known/k3-relay | jq '{gitCommit, im
 curl -fsS https://api.kinocode.jp/api/oauth/jwks/k3 | jq -e 'any(.keys[]; .alg == "ES256" and .kty == "EC" and .crv == "P-256")'
 ```
 
-2026-12-13 の確認時点では `/health` は HTTP 200、`providers` は `kinocode`、通知は `android`、MCP は有効、Webhook は無効。公開鍵は ES256。以下は比較用の記録で、次回の配布先バージョンを指定するものではない。
+2026-12-13 の確認時点では `/health` は HTTP 200、`providers` は `kinocode`、通知は `android`、MCP は有効、Webhook は無効（2026-12-24 の公開情報では有効）。公開鍵は ES256。以下は比較用の記録で、次回の配布先バージョンを指定するものではない。
 
 - リリース：`v0.2.8`、コミット `3574a8dc316e9b6ad2bdb377110af1ec34da73e2`
 - [検証済みビルド](https://github.com/kinocode-jp/k3code/actions/runs/48993542595)：`ghcr.io/kinocode-jp/k3-relay@sha256:7d6af57c5ac5370d8a7de3cd4a7dad080445a3d49f9e073ec195c0a64d19c615`
@@ -27,14 +27,14 @@ dig +short relay.k3.kinocode.jp A
 ssh -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -i ~/.ssh/k3relay_ed25519 "ubuntu@${RELAY_IP:?確認済みのIPを指定してください}"
 ```
 
-| 用途                   | VM 上の場所・扱い                                                                                                                                                     |
-| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Git と作業ディレクトリ | `/opt/k3-relay/src` の `infra/k3-relay/`。以下の `deploy/` はここからの相対パス                                                                                       |
-| 本番 Compose           | [deploy/compose.sh](../../infra/k3-relay/deploy/compose.sh) が `docker-compose.example.yml` と `deploy/docker-compose.oci.yml` を重ねる。汎用の `.env` 配布手順とは別 |
-| 配布設定               | `/etc/k3-relay/compose.env`。`RELAY_IMAGE`、`GIT_COMMIT`、`IMAGE_DIGEST`、ドメイン、MCP 設定                                                                          |
-| アプリ設定             | `/etc/k3-relay/relay.env`。認証と通知など。中身を表示・転記しない                                                                                                     |
-| 永続データ             | `k3-relay_relay-data` ボリュームを `/data` にマウント。コンテナ更新時も維持する                                                                                       |
-| バックアップ           | `/etc/k3-relay/backup.env`、ホストの `/var/lib/k3-relay/backup` → コンテナの `/backup`。`k3-relay-backup.timer` から OCI Object Storage へ保存                        |
+| 用途                   | VM 上の場所・扱い                                                                                                                                                                      |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Git と作業ディレクトリ | `/opt/k3-relay/src` の `infra/k3-relay/`。以下の `deploy/` はここからの相対パス                                                                                                        |
+| 本番 Compose           | [deploy/compose.sh](../../infra/k3-relay/deploy/compose.sh) が `docker-compose.example.yml` と `deploy/docker-compose.oci.yml` を重ねる。汎用の `.env` 配布手順とは別                  |
+| 配布設定               | `/etc/k3-relay/compose.env`。`RELAY_IMAGE`、`GIT_COMMIT`、`IMAGE_DIGEST`、ドメイン。Webhook と外部 MCP の受け口は書かなくても開く（閉じるときだけ `HOOK_INGRESS=0` / `MCP_INGRESS=0`） |
+| アプリ設定             | `/etc/k3-relay/relay.env`。認証と通知など。中身を表示・転記しない                                                                                                                      |
+| 永続データ             | `k3-relay_relay-data` ボリュームを `/data` にマウント。コンテナ更新時も維持する                                                                                                        |
+| バックアップ           | `/etc/k3-relay/backup.env`、ホストの `/var/lib/k3-relay/backup` → コンテナの `/backup`。`k3-relay-backup.timer` から OCI Object Storage へ保存                                         |
 
 VM 上での読み取り専用確認。環境変数全体を出す `docker inspect` や、値を展開する `compose config` の出力をログに残さない。
 

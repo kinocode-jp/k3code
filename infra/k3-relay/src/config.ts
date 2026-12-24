@@ -146,7 +146,7 @@ export interface RelayConfig {
   readonly maxPushTargetsPerHost: number;
   readonly pushTargetIdleDays: number;
 
-  /** Webhook の受け口（docs/WEBHOOKS.md）。運営者が `HOOK_INGRESS=1` にしたときだけ開く。 */
+  /** Webhook の受け口（docs/WEBHOOKS.md）。`HOOK_INGRESS=1` のときだけ開く（compose の既定は `1`）。 */
   readonly hookIngress: boolean;
   readonly hookMaxBodyBytes: number;
   readonly hookTimeoutMs: number;
@@ -172,7 +172,7 @@ export interface RelayConfig {
   /** 本文を読み終えるまでの締め切り。ゆっくり送って同時枠をふさがせない。 */
   readonly hookBodyTimeoutMs: number;
 
-  /** 外部 MCP（`/mcp` + OAuth）の公開 HTTPS 受け口。運営者が `MCP_INGRESS=1` にしたときだけ開く。 */
+  /** 外部 MCP（`/mcp` + OAuth）の公開 HTTPS 受け口。`MCP_INGRESS=1` のときだけ開く（compose の既定は `1`）。 */
   readonly mcpIngress: boolean;
   readonly mcpMaxBodyBytes: number;
   readonly mcpMaxResponseBytes: number;

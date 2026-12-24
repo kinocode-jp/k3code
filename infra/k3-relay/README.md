@@ -4,7 +4,7 @@
 
 NAT の内側にある K3 ホストへ、スマホや別 PC からつなぐための中継サーバーです。ホストと端末の間で暗号文をそのまま渡すだけで、通信内容は読めません（暗号化は端末とホストの間の E2E チャネルが行い、リレーはその外側にいます）。
 
-**例外は Webhook の受け口（`/h/...`）だけです。** 運営者が `HOOK_INGRESS=1` で開き、ホストの利用者がオンにしたときだけ、送り手の Webhook の中身がリレーを平文で通ります（保存も記録もしません）。[docs/WEBHOOKS.md](docs/WEBHOOKS.md) を読んでください。
+**例外は、Webhook の受け口（`/h/...`）と外部 MCP の受け口（`/m/...`）です。** ホストの利用者がオンにしたときだけ、送られた中身がリレーを平文で通ります（保存も記録もしません）。[docs/WEBHOOKS.md](docs/WEBHOOKS.md) と [docs/MCP.md](docs/MCP.md) を読んでください。
 
 状態: P1（非公開の試験運用）。仕様は `spec-v3.5.md`（§4 API、§5 grant、§9 上限、§10 保存データ）で、実装との差は末尾の「仕様との差」にまとめています。
 
@@ -81,7 +81,7 @@ RELAY_DOMAIN=relay.example.com docker compose -f docker-compose.example.yml up -
 | `K3_SELF_PING_URL` / `K3_SELF_PING_INTERVAL_SEC`                     | なし / `0`（オフ）   | リレー自身の公開 URL（`https://<ドメイン>/health`）へ、この秒数ごとに軽い GET を送る（アイドル回収への備え。下を参照）          |
 | `GIT_COMMIT` / `IMAGE_DIGEST`                                        | `unknown`            | `/.well-known/k3-relay` に出す。`GIT_COMMIT` はビルド引数、`IMAGE_DIGEST` は配備のときに渡す                                    |
 
-Webhook の受け口の変数（`HOOK_INGRESS` と上限。既定は閉じている）は、[docs/WEBHOOKS.md](docs/WEBHOOKS.md) にまとめています。
+Webhook の受け口の変数（`HOOK_INGRESS` と上限。`docker compose` では既定で開く）は、[docs/WEBHOOKS.md](docs/WEBHOOKS.md) にまとめています。
 
 通知（P4）の変数（`APNS_KEY_ID`、`APNS_TEAM_ID`、`APNS_PRIVATE_KEY`、`APNS_TOPIC`、`FCM_PROJECT_ID`、`FCM_CLIENT_EMAIL`、`FCM_PRIVATE_KEY` と上限）は、[docs/NOTIFICATIONS.md](docs/NOTIFICATIONS.md) にまとめています。**APNs にも FCM にも資格情報がなければ、通知の API はすべて `404` です。**
 

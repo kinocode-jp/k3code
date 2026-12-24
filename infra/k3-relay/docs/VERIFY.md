@@ -135,6 +135,7 @@ grep -E '^`[0-9a-f]{64}`$' infra/k3-relay/docs/DATA.md
   ```
 
 - 動き出したリレーが、名乗る値の通りか確かめる道具: `sh infra/k3-relay/scripts/verify-live.sh https://relay.example.com "$DIGEST" "$COMMIT"`
+- この構成では、[Webhook](WEBHOOKS.md) と[外部 MCP](MCP.md) の受け口が既定で開きます。ホストの利用者がオンにするまで中身は流れません。閉じるときは `.env` に `HOOK_INGRESS=0` と `MCP_INGRESS=0` を書きます。
 - 非公開にしたいときは、`REQUIRE_INVITE=1` にします。
 
 ## 限界
