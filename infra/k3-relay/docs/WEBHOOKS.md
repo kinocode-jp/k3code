@@ -7,7 +7,7 @@ K3 のスケジュールのタスクやワークフローは、GitHub などの 
 ## 使い方
 
 - **ホスト**: 既定はオフです。**Settings → Sharing & access → K3 Relay → Webhooks through the relay** をオンにします（Webhook の URL の表示のそばにも、オンにする入口と設定への近道があります）。オンにすると、タスクの URL が `https://<リレー>/h/<受け口の鍵>/<hookId>/<トークン>` になります。T3 Connect の URL があるときは、T3 Connect が優先されます。
-- **リレーの運営者**: 既定は閉じています。`HOOK_INGRESS=1` で開きます。閉じているリレーは `/.well-known/k3-relay` の `limits.hooks` が `null` で、ホストは `hooks-open` を送りません（設定画面に「このリレーは Webhook を受け付けていません」と出ます）。
+- **リレーの運営者**: 既定は閉じています。`HOOK_INGRESS=1` で開きます。`docker-compose.example.yml` を使う運営者は、置き場所の `.env`（`deploy/compose.sh` 構成では `/etc/k3-relay/compose.env`）に `HOOK_INGRESS=1` と書いてコンテナを再作成します（compose がこの変数をコンテナへ渡します）。公式リレーのデプロイ（`scripts/docker-compose.deploy.yml` を重ねる構成）は既定で開きます。閉じたいときは `.env` に `HOOK_INGRESS=0` と書きます。閉じているリレーは `/.well-known/k3-relay` の `limits.hooks` が `null` で、ホストは `hooks-open` を送りません（設定画面に「このリレーは Webhook を受け付けていません」と出ます）。
 
 ホストの `remoteTransportPolicy` が `private-e2ee-only` のときは、平文を通す経路なので、受け口を開きません。
 
