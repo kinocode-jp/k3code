@@ -440,6 +440,19 @@ describe("AcpRegistryAdapter", () => {
     }).pipe(Effect.provide(layerTest)),
   );
 
+  it.effect.each([
+    { commandPath: "/root/.local/bin/k3-agent", status: "failed" },
+    { commandPath: "/opt/bin/other-agent", status: "completed" },
+  ])("requires a reply only from K3 Agent ($commandPath)", ({ commandPath, status }) =>
+    Effect.gen(function* () {
+      const reg = yield* openRegistryHarness({
+        settings: { source: "local", commandPath, commandArgs: ["acp"] },
+        runtime: { initializeResult: AGY_INIT, onPrompt: () => Effect.succeed(END_TURN) },
+      });
+      assert.equal((yield* reg.thread.turn("test prompt")).terminal.status, status);
+    }).pipe(Effect.provide(layerTest)),
+  );
+
   it.effect("continues an agy permission request after the prompt settles", () =>
     Effect.gen(function* () {
       const reg = yield* openRegistryHarness({

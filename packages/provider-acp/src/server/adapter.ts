@@ -502,6 +502,8 @@ export interface AcpAdapterFlavor {
     turnStart?: AcpPromptOutcomeCheck,
   ) => Effect.Effect<AcpPromptOutcomeCheck>;
   readonly requiresSignIn?: (cause: unknown) => boolean;
+  /** The agent can end a turn cleanly without answering, so a turn with no reply fails. */
+  readonly requiresReply?: boolean;
   /**
    * Runs before attachment paths, T3 instructions and native slash-command detection,
    * so a rewrite can turn the user's text into a native command.
@@ -12605,11 +12607,24 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
                   if (hiddenFailure !== undefined) {
                     yield* requireRuntimeRestart;
                   }
+                  const missingReply =
+                    flavor.requiresReply === true &&
+                    !context.interrupted &&
+                    result.stopReason !== "cancelled" &&
+                    !isCompactionMessage(context.input.message) &&
+                    !lastAssistantReply(context)?.text.trim();
                   const failure =
                     hiddenFailure?.failure ??
                     (context.interrupted
                       ? undefined
-                      : stopReasonFailure(result.stopReason, result.error));
+                      : (stopReasonFailure(result.stopReason, result.error) ??
+                        (missingReply
+                          ? makeProviderFailure({
+                              message:
+                                "返事がありませんでした。もう一度送るか、モデルを変えてください。",
+                              class: "provider_error",
+                            })
+                          : undefined)));
                   const status =
                     failure !== undefined
                       ? "failed"
