@@ -83,12 +83,13 @@ export function PreviewChromeRow({
   leadingActions,
 }: Props) {
   const gt = useGT();
-  const [draft, setDraft] = useState(url);
+  // 入力を始めるまでは null。フォーカス中にタブが切り替わっても、今のタブの URL を出す。
+  const [draft, setDraft] = useState<string | null>(null);
   const [inputFocused, setInputFocused] = useState(false);
 
   const submit = (event?: FormEvent | KeyboardEvent) => {
     event?.preventDefault();
-    const next = draft.trim();
+    const next = (draft ?? url).trim();
     if (next.length === 0) return;
     onSubmit(next);
     inputRef.current?.blur();
@@ -175,14 +176,14 @@ export function PreviewChromeRow({
               render={
                 <InputGroupInput
                   ref={inputRef}
-                  value={inputFocused ? draft : url}
+                  value={draft ?? url}
                   onChange={(event) => setDraft(event.target.value)}
                   onFocus={() => {
-                    setDraft(url);
                     setInputFocused(true);
                     queueMicrotask(() => inputRef.current?.select());
                   }}
                   onBlur={() => {
+                    setDraft(null);
                     setInputFocused(false);
                   }}
                   onKeyDown={(event) => {
@@ -194,7 +195,7 @@ export function PreviewChromeRow({
                     if (event.key === "Enter") submit(event);
                     if (event.key === "Escape") {
                       event.preventDefault();
-                      setDraft(url);
+                      setDraft(null);
                       inputRef.current?.blur();
                     }
                   }}

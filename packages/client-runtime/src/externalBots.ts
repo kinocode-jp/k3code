@@ -31,7 +31,9 @@ export function showsExternalBot(bot: ExternalBot, tabUrl: string): boolean {
   const home = new URL(bot.url);
   if (tab.origin !== home.origin) return false;
   if (home.pathname === "/") return true;
-  // 未サインインだと `/ja-JP/dots/` や `/login?returnTo=%2Fduet` へ転送される。
+  // 未サインインだと `/?landing_assignment=path`（普通のトップページには付かない）、
+  // `/ja-JP/dots/`、`/login?returnTo=%2Fduet` のどれかへ転送される。
+  if (tab.pathname === "/" && tab.searchParams.has("landing_assignment")) return true;
   const page = tab.searchParams.get("returnTo") ?? tab.pathname;
   const path = page.replace(/[?#].*$/, "").replace(/^\/[a-z]{2}(?:-[A-Za-z0-9]+)*(?=\/)/, "");
   return path === home.pathname || path.startsWith(`${home.pathname}/`);
