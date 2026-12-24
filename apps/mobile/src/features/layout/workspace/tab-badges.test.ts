@@ -58,7 +58,7 @@ describe("resolveWorkspaceTabBadges", () => {
   });
 
   it("routes untagged bot project threads only in their own environment", () => {
-    const item = thread({});
+    const item = thread({ hasPendingApprovals: true });
     const keys = new Set([item.environmentId + ":" + item.projectId]);
     expect(resolveWorkspaceTabBadges([item], NOW, keys)).toEqual({
       bots: { count: 1, attention: true },
@@ -129,6 +129,20 @@ describe("resolveWorkspaceTabBadges", () => {
       resolveWorkspaceTabBadges([{ ...finished, pendingSubagentRequest: "user_input" }], NOW)
         .threads.count,
     ).toBe(1);
+  });
+
+  it("行に未読が出ない会話は数えない", () => {
+    const finished = { completedAt: "2026-01-01T11:30:00.000Z", status: "completed" };
+    const interrupted = thread({ latestRun: { ...finished, status: "interrupted" } as never });
+    const quiet = thread({
+      latestRun: finished as never,
+      source: { latestRunQuiet: true } as never,
+    });
+    const neverOpened = thread({ lastVisitedAt: null });
+
+    expect(resolveWorkspaceTabBadges([interrupted, quiet, neverOpened], NOW)).toEqual(
+      NO_WORKSPACE_TAB_BADGES,
+    );
   });
 
   it("skips an archived or snoozed thread until it comes back", () => {
