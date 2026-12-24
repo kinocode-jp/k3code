@@ -34,7 +34,7 @@ concurrency:
 jobs:
   ios_appstore:
     name: Build & Upload iOS IPA
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 90
     env:
       APP_VARIANT: production
@@ -107,15 +107,18 @@ jobs:
           } >> "$GITHUB_ENV"
           echo "Building K3 Code iOS release ${release_version} (CFBundleShortVersionString=${ios_version}, build=${build_number})"
 
-      - name: Select Xcode
+      # eas.json のビルド環境と同じ版に固定する。最新を選ぶと、ランナーに入っているリリース候補版を拾う。
+      - name: Select Xcode 27.1
         if: steps.signing_check.outputs.ready == 'true'
         run: |
           set -euo pipefail
-          ls -d /Applications/Xcode*.app || true
-          latest_xcode="$(ls -d /Applications/Xcode_26*.app /Applications/Xcode_27*.app /Applications/Xcode.app 2>/dev/null | sort -V | tail -n 1 || true)"
-          if [[ -n "$latest_xcode" ]]; then
-            sudo xcode-select -s "$latest_xcode/Contents/Developer"
+          xcode=/Applications/Xcode_27.1.app
+          if [[ ! -d "$xcode" ]]; then
+            ls -d /Applications/Xcode*.app
+            echo "::error::Xcode 27.1 がこのランナーにありません。"
+            exit 1
           fi
+          sudo xcode-select -s "$xcode/Contents/Developer"
           xcodebuild -version
           swift --version
 
@@ -136,7 +139,9 @@ jobs:
         run: |
           set -euo pipefail
           keychain_path="$RUNNER_TEMP/app-signing.keychain-db"
-          keychain_pass="$(uuidgen)"
+          # xcode-27 ランナーでは、空でないパスワードだと unlock-keychain が失敗する（actions/runner-images#14837）。
+          # キーチェーンはこの使い捨てランナーの中だけで使う。
+          keychain_pass=""
           cert_path="$RUNNER_TEMP/ios-dist.p12"
 
           printf '%s' "$DIST_CERT_BASE64" | base64 --decode > "$cert_path"
