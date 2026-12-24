@@ -6,6 +6,7 @@ import * as Queue from "effect/Queue";
 import * as Socket from "effect/socket/Socket";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
+import { deflateSync } from "fflate";
 
 import { makeMuxClient } from "./client.ts";
 import { MuxConnectionClosedError, type MuxStreamError, MuxStreamLimitError } from "./errors.ts";
@@ -13,6 +14,7 @@ import { makeMuxFetch } from "./fetch.ts";
 import { MUX_DATA_CHUNK_BYTES } from "./frame.ts";
 import { makeMuxHandler, makeMuxHost, serveHttp, serveWebSocket } from "./host.ts";
 import { makeMemorySocketPair } from "./memorySocket.ts";
+import { MUX_DEFLATE_HEADERS } from "./messageEncoding.ts";
 import type { MuxLimits } from "./session.ts";
 import { makeMuxWebSocket, type MuxWebSocketInstance } from "./websocket.ts";
 
@@ -140,6 +142,13 @@ const hostHandler = (probe: Probe) =>
         switch (request.path) {
           case "/ws/echo": {
             const channel = yield* request.accept();
+            yield* Stream.runForEach(channel.messages, channel.send);
+            return;
+          }
+          case "/ws/deflate": {
+            const channel = yield* request.accept(undefined, {
+              deflate: (bytes) => Effect.sync(() => deflateSync(bytes)),
+            });
             yield* Stream.runForEach(channel.messages, channel.send);
             return;
           }
@@ -471,6 +480,39 @@ describe("mux fetch", () => {
 });
 
 describe("mux WebSocket", () => {
+  it.effect("compresses the host's long text only for a client that asked", () =>
+    Effect.gen(function* () {
+      const { client, WebSocket } = yield* start(yield* makeProbe);
+      const text = "会話の履歴 ".repeat(20_000);
+      const ws = new WebSocket("/ws/deflate");
+      const log = yield* watch(ws);
+      yield* expectEvent(log, "open");
+      for (const message of [text, "short", text]) {
+        ws.send(message);
+        assert.equal((yield* expectEvent(log, "message")).data, message);
+      }
+
+      const firstReply = Effect.fn(function* (headers: typeof MUX_DEFLATE_HEADERS) {
+        const stream = yield* client.open({
+          kind: "ws",
+          path: "/ws/deflate",
+          headers,
+          protocols: [],
+        });
+        const head = yield* stream.awaitResponse;
+        // Flags: a final text fragment.
+        yield* stream.send(Uint8Array.of(0b10, ...new TextEncoder().encode("a".repeat(5_000))));
+        const chunk = yield* stream.read;
+        assert(chunk._tag === "Data");
+        return { headers: head.headers, flags: chunk.bytes[0], length: chunk.bytes.length };
+      });
+      const asked = yield* firstReply(MUX_DEFLATE_HEADERS);
+      assert.deepStrictEqual([asked.headers, asked.flags], [MUX_DEFLATE_HEADERS, 0b110]);
+      assert.isBelow(asked.length, 100);
+      assert.deepStrictEqual(yield* firstReply([]), { headers: [], flags: 0b10, length: 5_001 });
+    }),
+  );
+
   it.effect("echoes text and binary messages in order, with the browser's event sequence", () =>
     Effect.gen(function* () {
       const { WebSocket } = yield* start(yield* makeProbe);

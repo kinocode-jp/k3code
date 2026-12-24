@@ -6,6 +6,7 @@ import * as Queue from "effect/Queue";
 import type { MuxClient } from "./client.ts";
 import { MuxResetCode } from "./errors.ts";
 import { makeMuxMessageChannel } from "./messageChannel.ts";
+import { hasMuxDeflateHeader, MUX_DEFLATE_HEADERS } from "./messageEncoding.ts";
 import type { MuxHeaders } from "./open.ts";
 import type { MuxStream } from "./session.ts";
 import { MUX_DEFAULT_BASE_URL } from "./fetch.ts";
@@ -253,7 +254,7 @@ export const makeMuxWebSocket = (
         const stream = yield* client.open({
           kind: "ws",
           path,
-          headers: headers ? yield* headers : [],
+          headers: [...(headers ? yield* headers : []), ...MUX_DEFLATE_HEADERS],
           protocols: offered,
         });
         socket.#stream = stream;
@@ -266,7 +267,9 @@ export const makeMuxWebSocket = (
             .reset(MuxResetCode.Cancel, "The upgrade was refused.")
             .pipe(Effect.andThen(Effect.fail("refused" as const)));
         }
-        const channel = makeMuxMessageChannel(stream);
+        const channel = makeMuxMessageChannel(stream, {
+          inflate: hasMuxDeflateHeader(head.headers),
+        });
         socket.protocol = head.protocol ?? "";
         socket.#readyState = OPEN;
         socket.#dispatch({ type: "open" });

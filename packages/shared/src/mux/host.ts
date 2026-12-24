@@ -8,6 +8,7 @@ import * as Stream from "effect/Stream";
 import type { MuxConnectionClosedError, MuxStreamError } from "./errors.ts";
 import { MuxResetCode, MuxStreamStateError } from "./errors.ts";
 import { makeMuxMessageChannel, type MuxMessageChannel } from "./messageChannel.ts";
+import { hasMuxDeflateHeader, MUX_DEFLATE_HEADERS, type MuxDeflate } from "./messageEncoding.ts";
 import type { MuxHeaders, MuxHttpOpen, MuxOpen, MuxWebSocketOpen } from "./open.ts";
 import {
   type MuxHandler,
@@ -75,8 +76,14 @@ export interface MuxWebSocketRequest {
   readonly path: string;
   readonly headers: MuxHeaders;
   readonly protocols: ReadonlyArray<string>;
-  /** Answers the upgrade (101). `protocol` must be one the client offered. */
-  readonly accept: (protocol?: string) => Effect.Effect<MuxMessageChannel, MuxStreamError>;
+  /**
+   * Answers the upgrade (101). `protocol` must be one the client offered. `deflate` compresses text
+   * messages when the client asked for it.
+   */
+  readonly accept: (
+    protocol?: string,
+    options?: { readonly deflate?: MuxDeflate | undefined },
+  ) => Effect.Effect<MuxMessageChannel, MuxStreamError>;
   /** Answers with an HTTP error instead, and ends the stream. */
   readonly reject: (
     status: number,
@@ -96,14 +103,19 @@ export const serveWebSocket =
       path: open.path,
       headers: open.headers,
       protocols: open.protocols,
-      accept: Effect.fnUntraced(function* (protocol?: string) {
+      accept: Effect.fnUntraced(function* (protocol, options) {
         if (protocol !== undefined && !open.protocols.includes(protocol)) {
           return yield* new MuxStreamStateError({
             detail: "The accepted subprotocol was not offered.",
           });
         }
-        yield* stream.respond({ status: 101, headers: [], protocol });
-        accepted = makeMuxMessageChannel(stream);
+        const deflate = hasMuxDeflateHeader(open.headers) ? options?.deflate : undefined;
+        yield* stream.respond({
+          status: 101,
+          headers: deflate === undefined ? [] : MUX_DEFLATE_HEADERS,
+          protocol,
+        });
+        accepted = makeMuxMessageChannel(stream, { deflate });
         return accepted;
       }),
       reject: Effect.fnUntraced(function* (status, response) {
