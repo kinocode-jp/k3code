@@ -28,6 +28,7 @@ import {
 function setup() {
   const login = {
     interruptedAt: undefined as number | undefined,
+    signInPending: false,
     host: null as K3RelayHostState | null,
     providers: [] as K3RelayAccountProvider[],
     createOffer: vi.fn(async () => ({ ok: false as const, error: null })),
@@ -63,7 +64,7 @@ function setup() {
             ...(login.interruptedAt === undefined
               ? {}
               : { lastPairingInterruptedAt: login.interruptedAt }),
-            signInPending: false,
+            signInPending: login.signInPending,
             requireApproval: true,
             pendingDevice: null,
             lastError: null,
@@ -325,6 +326,29 @@ describe("K3RelaySettingsView", () => {
       open.mockRestore();
       navigate.mockRestore();
     }
+  });
+
+  it("ログイン待ちの案内を、横並びの枠の中でも読める幅で表示する", async () => {
+    const { login, K3RelaySettings } = setup();
+    login.providers = ["kinocode"];
+    login.signInPending = true;
+    await using screen = await render(
+      <div style={{ width: 720 }}>
+        <K3RelaySettings
+          state={{ ...baseState, transportPolicyAllowed: false }}
+          environmentId={EnvironmentId.make("local")}
+          localHost
+          canWrite
+          networkAccessEnabled
+        />
+      </div>,
+    );
+    const title = screen.getByText("Finish signing in in your browser");
+    await expect.element(title).toBeVisible();
+    expect(title.element().getBoundingClientRect().height).toBeLessThan(40);
+    await expect
+      .element(screen.getByText("K3 Connect connections are being refused"))
+      .toBeVisible();
   });
 
   it("既定のブラウザを開けないときは画面にエラーを残す", async () => {

@@ -9772,6 +9772,12 @@
     ],
     " runs an older K3 Code"
   ],
+  "e6397c05dd6f1ce6": [
+    [
+      "host"
+    ],
+    " в сети, но его настройки не разрешают такой тип подключения"
+  ],
   "1264a8595d7f54c0": "Часы на этом устройстве идут неверно",
   "4b3c32488aeb6888": [
     "Сеанс этого устройства на ",
@@ -10174,6 +10180,7 @@
   "db50d2b507e02eee": "Конечная точка окружения не найдена.",
   "4ae4eca99dafb0dc": "Это устройство ожидает подтверждения на хосте.",
   "c168c9fffdde7ad8": "Окружению не удалось авторизовать подключение.",
+  "7cc4261cc6860353": "Настройки хоста не разрешают такой тип подключения.",
   "306dc7a7b3d1ea18": [
     [
       "host"
@@ -10453,6 +10460,12 @@
     ],
     " does not allow relay connections right now."
   ],
+  "b329018ebf107526": [
+    [
+      "host"
+    ],
+    " в сети, но его настройки не разрешают подключения через K3 Connect."
+  ],
   "92567fdfe81ef604": [
     [
       "host"
@@ -10487,6 +10500,14 @@
     ],
     " is missing. Pair it again to reconnect."
   ],
+  "5596d90e7d0431bf": [
+    "На ",
+    [
+      "host"
+    ],
+    " откройте Настройки > Mobile & access и выключите «Private transports only». Повторно связывать это устройство не нужно."
+  ],
+  "333f9e7ed8194be7": "Чтобы оставить эту настройку включённой, подключайтесь через Tailscale или SSH.",
   "118fb4591801a504": [
     "On ",
     [
@@ -38381,6 +38402,8 @@
   ],
   "7777400cf75832ed": "Network access is off",
   "ed309f6aa1fd3069": "Devices paired through the relay can still reach this machine. Revoke them below to stop that.",
+  "dd67fa4bee75068f": "Подключения через K3 Connect отклоняются",
+  "8afcac8e6e5109dc": "Включена настройка «Private transports only». Устройства можно связать, но подключиться через K3 Connect они не смогут, пока вы её не выключите.",
   "8e80b4ee2697e42e": "The relay reported a problem",
   "e27c9110f8db3852": "Relay pairing code. Scan it with the new device",
   "2991b2e101eb7d74": "Relay pairing link",
@@ -38480,6 +38503,7 @@
   ],
   "99f0d8b46be2e12b": "Оно подключилось, пока было открыто «Добавить устройство», поэтому одобрить можно одним нажатием. Одобряйте, только если новое устройство у вас в руках.",
   "84f968865049f697": "Одобряйте, только если новое устройство у вас в руках и показывает точно такой же код. Другой код означает, что сопряжение выполняет кто-то другой: отклоните.",
+  "c1f5a5d13fcabeca": "Перейти к настройке",
   "e588fb1367aaad23": "Отсканируйте QR-код телефоном и сравните коды на обоих экранах. Вход не требуется.",
   "c68fc13caa838bf6": [
     "Valid until ",
@@ -41328,7 +41352,7 @@
   "3d1d92c9a884cd2a": "Требовать подтверждение новых устройств T3 Connect",
   "3bcb3fc1a1c35db7": "У вашего сеанса нет прав на управление доступом.",
   "b5e04afd2743a3bd": "Private transports only",
-  "3146d26ed523086d": "Only accept remote connections over private end-to-end-encrypted transports: this machine, Tailscale, or SSH. Tunnels, proxies, and plain LAN addresses are refused.",
+  "b95b60b6df40aa90": "Принимать подключения только с этого компьютера, через Tailscale или SSH. Телефоны и компьютеры не смогут подключаться через K3 Connect; туннели, прокси и обычные адреса LAN отклоняются.",
   "b03e5de8530e1658": "Only accept private end-to-end-encrypted transports",
   "d65d90c7dfcf4309": "End-to-end encryption",
   "49db3dc2f025c427": "Remote sessions are protected by their transport. This host can also encrypt the stream itself (Tailscale, SSH, tunnels alike).",

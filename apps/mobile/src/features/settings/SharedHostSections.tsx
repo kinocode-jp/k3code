@@ -460,7 +460,7 @@ export function SharedHostSections({
             gt`Remote connections`,
             [
               ["any", gt`All routes`],
-              ["private-e2ee-only", gt`Private encrypted routes only`],
+              ["private-e2ee-only", gt`Tailscale and SSH only (blocks K3 Connect)`],
             ],
             (s) => s.remoteTransportPolicy,
             (v) => confirm(gt`Remote connections`, { remoteTransportPolicy: v }),

@@ -14381,6 +14381,12 @@
     ],
     " runs an older K3 Code"
   ],
+  "e6397c05dd6f1ce6": [
+    [
+      "host"
+    ],
+    " ist online, aber die Einstellungen dort erlauben diese Art von Verbindung nicht"
+  ],
   "1264a8595d7f54c0": "Die Uhr dieses Geräts geht falsch",
   "4b3c32488aeb6888": [
     "Die Sitzung dieses Geräts auf ",
@@ -14787,6 +14793,7 @@
   "db50d2b507e02eee": "Der Endpunkt der Umgebung wurde nicht gefunden.",
   "4ae4eca99dafb0dc": "Dieses Gerät wartet auf die Genehmigung auf dem Host.",
   "c168c9fffdde7ad8": "Die Umgebung konnte die Verbindung nicht autorisieren.",
+  "7cc4261cc6860353": "Die Einstellungen des Hosts erlauben diese Art von Verbindung nicht.",
   "306dc7a7b3d1ea18": [
     [
       "host"
@@ -15052,6 +15059,12 @@
     ],
     " does not allow relay connections right now."
   ],
+  "b329018ebf107526": [
+    [
+      "host"
+    ],
+    " ist online, aber die Einstellungen dort erlauben keine Verbindungen über K3 Connect."
+  ],
   "92567fdfe81ef604": [
     [
       "host"
@@ -15086,6 +15099,14 @@
     ],
     " is missing. Pair it again to reconnect."
   ],
+  "5596d90e7d0431bf": [
+    "Öffne auf ",
+    [
+      "host"
+    ],
+    " „Einstellungen > Mobile & access“ und schalte „Private transports only“ aus. Du musst dieses Gerät nicht erneut koppeln."
+  ],
+  "333f9e7ed8194be7": "Wenn die Einstellung an bleiben soll, verbinde dich stattdessen über Tailscale oder SSH.",
   "118fb4591801a504": [
     "On ",
     [
@@ -24396,7 +24417,7 @@
   "6602b1125086ae0b": "Blocked MCP servers, comma-separated",
   "3e13d417704d9f03": "Remote connections",
   "898331f66242535f": "All routes",
-  "c07d5e5bac1689d8": "Private encrypted routes only",
+  "5dbbd8b26db5445d": "Nur Tailscale und SSH (blockiert K3 Connect)",
   "d65d90c7dfcf4309": "End-to-end encryption",
   "0a78847b400e3561": "Prefer encryption",
   "23ec740c0514fe4a": "Require encryption",

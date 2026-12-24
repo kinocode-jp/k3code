@@ -10,6 +10,7 @@ import {
   type K3RelayHostState,
   type K3RelayPairingOffer,
 } from "@t3tools/contracts";
+import { Link } from "@tanstack/react-router";
 import { QrCodeIcon, AlertTriangleIcon, CheckIcon, CopyIcon, RadioTowerIcon } from "lucide-react";
 import { T, useGT, Var } from "gt-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
@@ -341,6 +342,21 @@ export function K3RelaySettingsView({
         <SettingsRow
           title={gt`Network access is off`}
           description={gt`Devices paired through the relay can still reach this machine. Revoke them below to stop that.`}
+        />
+      ) : null}
+      {state.policyAllowed && state.enabled && !state.transportPolicyAllowed ? (
+        <SettingsRow
+          title={gt`K3 Connect connections are being refused`}
+          description={gt`"Private transports only" is on. Devices can still pair, but they can't connect through K3 Connect until you turn it off.`}
+          control={
+            <Button
+              size="xs"
+              variant="outline"
+              render={<Link to="/settings/access" search={true} hash="private-transports-only" />}
+            >
+              <T>Go to the setting</T>
+            </Button>
+          }
         />
       ) : null}
       {state.policyAllowed && state.enabled && state.error !== null ? (

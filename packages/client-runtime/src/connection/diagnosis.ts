@@ -18,6 +18,7 @@ import {
   k3relayDiagnosisHops,
   k3relayFailureSteps,
   k3relayFailureText,
+  transportRefusedSteps,
 } from "../k3relay/failure.ts";
 import { msg } from "gt-i18n";
 import type { M } from "gt-i18n";
@@ -121,6 +122,10 @@ function headline(
       return resolve(msg`${{ host }} is waiting for someone to approve this device`);
     case "outdated":
       return resolve(msg`${{ host }} runs an older K3 Code`);
+    case "transport_refused":
+      return resolve(
+        msg`${{ host }} is online, but its settings do not allow this kind of connection`,
+      );
     case "clock_skew":
       return resolve(msg("This device's clock is off"));
     case "session_expired":
@@ -218,6 +223,8 @@ function steps(
         ),
       ];
     }
+    case "transport_refused":
+      return [...transportRefusedSteps(host, resolve)];
     case "outdated":
       return [resolve(msg`Update K3 Code on ${{ host }}.`)];
     case "clock_skew":
@@ -372,6 +379,7 @@ function helpSection(
     case "dpop_proof_rejected":
     case "not_linked":
     case "tunnel_not_enabled":
+    case "transport_refused":
       return "sign-in-account-or-link-problems";
     case "relay_error":
       return "t3-connect-returned-an-error";
