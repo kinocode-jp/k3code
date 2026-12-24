@@ -1112,8 +1112,8 @@ importers:
         specifier: 0.11.0
         version: 0.11.0(patch_hash=f7accee828e765b8d1044afdc49be907203466dfca4ccfcbf56ea396fcc96623)
       '@kinocode/cli':
-        specifier: 0.3.1
-        version: 0.3.1(@aws-sdk/credential-provider-node@3.973.2)(@smithy/signature-v4@5.7.6)(supports-color@8.1.1)(undici@8.12.4)(ws@8.22.0)
+        specifier: 0.3.2
+        version: 0.3.2(@aws-sdk/credential-provider-node@3.973.2)(@smithy/signature-v4@5.7.6)(supports-color@8.1.1)(undici@8.12.4)(ws@8.22.0)
       '@muse-code/sdk':
         specifier: 1.4.6
         version: 1.4.6(patch_hash=e77dbb28105a39fad317279d9f89343903dcdd4e7048dfc6733338cdb9c234f9)(@types/node@24.12.4)
@@ -5472,8 +5472,8 @@ packages:
     peerDependencies:
       jsep: ^0.4.0||^1.0.0
 
-  '@kinocode/cli@0.3.1':
-    resolution: {integrity: sha512-fNNNUnlZDc0sIdTiWlbw93zLTZUX8Tsi45/Kxu4rBrjZDayVHr1O+9KSQqhKVBwkmjBgfaYqPYCNRTS6b8Bn/A==}
+  '@kinocode/cli@0.3.2':
+    resolution: {integrity: sha512-6HRCZDiu5L6itpS+7O9FVhdO3AhE/9cdRC5xHLW0zkzjDcys8vjqDNgOytBJNi8KLrDqu4caUKomN1afBFcozg==}
     engines: {node: '>=24'}
     hasBin: true
 
@@ -18391,7 +18391,7 @@ snapshots:
     dependencies:
       jsep: 1.6.0
 
-  '@kinocode/cli@0.3.1(@aws-sdk/credential-provider-node@3.973.2)(@smithy/signature-v4@5.7.6)(supports-color@8.1.1)(undici@8.12.4)(ws@8.22.0)':
+  '@kinocode/cli@0.3.2(@aws-sdk/credential-provider-node@3.973.2)(@smithy/signature-v4@5.7.6)(supports-color@8.1.1)(undici@8.12.4)(ws@8.22.0)':
     dependencies:
       '@agentclientprotocol/sdk': 0.16.1(zod@4.6.7)
       '@earendil-works/pi-agent-core': 1.0.2(@aws-sdk/credential-provider-node@3.973.2)(@modelcontextprotocol/sdk@1.32.3(supports-color@8.1.1)(zod@4.6.7))(@smithy/signature-v4@5.7.6)(supports-color@8.1.1)(undici@8.12.4)(ws@8.22.0)(zod@4.6.7)
