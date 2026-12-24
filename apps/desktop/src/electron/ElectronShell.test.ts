@@ -35,6 +35,18 @@ describe("ElectronShell", () => {
     assert.equal(ElectronShell.parseWebExternalUrl(link)._tag, "None");
   });
 
+  it("Grok Bot のリンクは、使う形だけを許可する", () => {
+    for (const [link, tag] of [
+      ["grokbot://app/v1/open", "Some"],
+      ["grokbot://app/v1/prompt?text=hi", "Some"],
+      ["grokbot://app/v1/open?text=hi", "None"],
+      ["grokbot://app/v1/prompt", "None"],
+      ["grokbot://app/v1/settings", "None"],
+    ] as const) {
+      assert.equal(ElectronShell.parseSafeExternalUrl(link)._tag, tag, link);
+    }
+  });
+
   it.effect("opens remote SSH editor URLs", () =>
     Effect.gen(function* () {
       openExternalMock.mockResolvedValue(undefined);

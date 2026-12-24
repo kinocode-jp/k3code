@@ -22,16 +22,18 @@ const REMOTE_EDITOR_PROTOCOLS = new Set(
   }),
 );
 
-// "Use K3 Code in another app" opens these apps (apps/web/src/components/mcp/mcpApps.ts). Match
-// each exact link shape the wizard sends, never a whole scheme.
+// 「別のアプリで K3 Code を使う」(apps/web/src/components/mcp/mcpApps.ts) と外部ボット
+// (packages/client-runtime/src/externalBots.ts) が開くアプリ。スキーム全体は許さず、
+// 実際に送るリンクの形だけを許可する。
 const isAppLaunchUrl = (url: URL) =>
   url.protocol === "grokbot:" &&
   url.host === "app" &&
-  url.pathname === "/v1/prompt" &&
   url.username.length === 0 &&
   url.password.length === 0 &&
   url.hash.length === 0 &&
-  [...url.searchParams.keys()].join() === "text";
+  (url.pathname === "/v1/prompt"
+    ? [...url.searchParams.keys()].join() === "text"
+    : url.pathname === "/v1/open" && url.search.length === 0);
 
 // Zed embeds [user@]host in the path; reject passwords and ports there.
 const ZED_SSH_PATHNAME = /^\/(?:[^/@:]+@)?[^/@:]+\/.*$/;

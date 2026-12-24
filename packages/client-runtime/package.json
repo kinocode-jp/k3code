@@ -5,6 +5,7 @@
   "exports": {
     "./antigravity-accounts": "./src/antigravityAccounts.ts",
     "./colab-storage": "./src/colabStorage.ts",
+    "./external-bots": "./src/externalBots.ts",
     "./read-aloud": "./src/readAloud.ts",
     "./welcome-motion": "./src/welcomeMotion.ts",
     "./navigation-entries": {

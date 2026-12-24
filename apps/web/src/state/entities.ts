@@ -512,6 +512,18 @@ export function readThreadShells(): ReadonlyArray<EnvironmentThreadShell> {
   return appAtomRegistry.get(environmentThreadShells.threadShellsAtom);
 }
 
+/** 条件に合う環境のうち、最後にスレッドが動いたもの。画面にスレッドがない操作で使う。 */
+export function readLastActiveEnvironmentId(
+  accepts: (environmentId: EnvironmentId) => boolean = () => true,
+): EnvironmentId | null {
+  let latest: EnvironmentThreadShell | undefined;
+  for (const thread of readThreadShells()) {
+    if (!accepts(thread.environmentId)) continue;
+    if (latest === undefined || thread.updatedAt > latest.updatedAt) latest = thread;
+  }
+  return latest?.environmentId ?? null;
+}
+
 export function readVisibleThreadShells(): ReadonlyArray<EnvironmentThreadShell> {
   return appAtomRegistry.get(environmentThreadShells.visibleThreadShellsAtom);
 }

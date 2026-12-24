@@ -31,6 +31,7 @@ import {
   openNewBotFromBotDialog,
 } from "./BotDialogs";
 import { BotAutomations } from "./BotScreen";
+import { ExternalBotsSection } from "./ExternalBots";
 import { useBotActions } from "./useBotActions";
 import { useBotContextMenu } from "./useBotContextMenu";
 
@@ -61,6 +62,7 @@ export function BotsPage() {
                 <EnvironmentBotCards key={environment.environmentId} environment={environment} />
               ))
             )}
+            <ExternalBotsSection />
             <button
               type="button"
               className="self-start text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"

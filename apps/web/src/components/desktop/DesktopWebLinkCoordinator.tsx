@@ -1,6 +1,6 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 
-import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -18,12 +18,10 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { openFileInPreview, openUrlInPreview } from "../../browser/openFileInPreview";
 import { isPreviewAvailableFor } from "../../browser/previewRuntime";
+import { routeThreadRef, useBrowserThread } from "../../browser/useBrowserThread";
 import { requestConfirmDialog } from "../../confirmDialog";
 import { connectPairing } from "../../connection/onboarding";
 import { isLocalEnvironmentDisabled } from "../../localEnvironment";
-import { useComposerDraftStore } from "../../composerDraftStore";
-import { useNewThreadHandler } from "../../hooks/useHandleNewThread";
-import { useScratchProject } from "../../hooks/useScratchProject";
 import { useClientSettings } from "../../hooks/useSettings";
 import { configuredHostedAppUrl } from "../../hostedPairing";
 import { useOpenChangeRequestLink } from "../../lib/openPullRequestLink";
@@ -60,15 +58,6 @@ const projectsSettled = (): Promise<void> =>
     ),
   );
 
-function routeThreadRef(routeParams: Record<string, string | undefined>): ScopedThreadRef | null {
-  const target = resolveThreadRouteTarget(routeParams);
-  if (target === null) return null;
-  if (target.kind === "server") return target.threadRef;
-  const session = useComposerDraftStore.getState().getDraftSession(target.draftId);
-  if (!session || session.promotedTo) return null;
-  return scopeThreadRef(session.environmentId, session.threadId);
-}
-
 /**
  * HTML files are served by this machine's environment, so only its threads can
  * take them.
@@ -93,8 +82,7 @@ export function DesktopWebLinkCoordinator() {
   const primaryEnvironment = usePrimaryEnvironment();
   const openPullRequestsInApp = useClientSettings((settings) => settings.pullRequestLinksOpenInApp);
   const openChangeRequest = useOpenChangeRequestLink();
-  const { scratchEnvironmentId, scratchWorkspaceRootFor, openScratchProject } = useScratchProject();
-  const openThread = useNewThreadHandler();
+  const { browserEnvironmentId, openBrowserThread } = useBrowserThread();
   const openPreview = useAtomCommand(previewEnvironment.open, { reportFailure: false });
   const createAssetUrl = useAtomQueryRunner(assetEnvironment.createUrl, {
     reportFailure: false,
@@ -160,24 +148,18 @@ export function DesktopWebLinkCoordinator() {
     url: string,
     activeEnvironmentId: EnvironmentId | null,
   ): Promise<ScopedThreadRef | null> => {
-    const environmentId =
-      activeEnvironmentId !== null && scratchWorkspaceRootFor(activeEnvironmentId) !== null
-        ? activeEnvironmentId
-        : scratchEnvironmentId(primaryEnvironment?.environmentId ?? null);
+    const environmentId = browserEnvironmentId(
+      activeEnvironmentId,
+      primaryEnvironment?.environmentId ?? null,
+    );
     if (environmentId === null) {
       reportFailure(url);
       return null;
     }
-    const project = await openScratchProject(environmentId, gt`Could not open the link`);
-    if (!project) return null;
-    const opened = await openThread(scopeProjectRef(project.environmentId, project.id));
-    if (!opened) {
+    return openBrowserThread(environmentId, gt`Could not open the link`).catch(() => {
       reportFailure(url);
       return null;
-    }
-    const threadRef = scopeThreadRef(project.environmentId, opened.threadId);
-    useRightPanelStore.getState().requestMaximize(threadRef);
-    return threadRef;
+    });
   };
 
   const openInBrowser = useEffectEvent(async (url: string) => {
@@ -190,8 +172,12 @@ export function DesktopWebLinkCoordinator() {
     }
     const primaryEnvironmentId = primaryEnvironment?.environmentId ?? null;
     const activeThreadRef = routeThreadRef(routeParams);
+    const shownThreadRef = threadShowingBrowser(
+      activeThreadRef,
+      isFile ? primaryEnvironmentId : null,
+    );
     const threadRef =
-      threadShowingBrowser(activeThreadRef, isFile ? primaryEnvironmentId : null) ??
+      shownThreadRef ??
       (await startThread(
         url,
         // Files need this machine's environment; a webpage follows the thread on screen.
@@ -217,7 +203,9 @@ export function DesktopWebLinkCoordinator() {
     if (result._tag === "Failure") {
       const error = squashAtomCommandFailure(result);
       reportFailure(url, thrownErrorMessage(error, m) ?? url);
+      return;
     }
+    if (shownThreadRef === null) useRightPanelStore.getState().setMaximized(threadRef, true);
   });
 
   const openLink = useEffectEvent(async (url: string) => {

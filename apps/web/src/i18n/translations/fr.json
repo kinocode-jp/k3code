@@ -12963,6 +12963,7 @@
   "03027d58fe8e299a": "Bots",
   "5355a488ca80c030": "Tâches",
   "de4cf09713c19d82": "Gérer les bots",
+  "d6b7a4867ed23e24": "Bots externes",
   "1d8d992f311ad550": "Activité des agents",
   "969c6dfdfacd5f51": "Requiert votre attention",
   "b150d09aa9d8dc87": "Gestion des ressources",
@@ -18005,6 +18006,16 @@
   "c8b2eba898ca97e2": "I start by reading and reporting. I change things only when I am asked to.",
   "133373ccbb3c37e7": "I say what I checked and what I did not.",
   "68f1b676edecfad9": "I ask before anything that cannot be undone.",
+  "c09a8a62e4f3443d": [
+    "Ouvrir ",
+    [
+      "name"
+    ],
+    " dans votre navigateur"
+  ],
+  "cd67ff5b6f9512f0": "Bots externes",
+  "2cfee7419eb4ba94": "Ouvrez ici le bot d'une autre entreprise et connectez-vous avec votre propre compte. Ses conversations restent dans ce service.",
+  "c54266c33130e4d7": "Ouvrir",
   "647a7d2dbf2f0602": "Cannot change bots here",
   "904d521b88c101cf": "This connection cannot change bots.",
   "f4f5cf723bb8c421": "Could not create the bot",
@@ -18018,6 +18029,18 @@
   "49aec9384e12e62e": "Copier l’ID du bot",
   "5de7baabfea97628": "ID du bot copié",
   "209d8b178b0cc842": "Infos du bot copiées",
+  "fe3d32735526a095": [
+    "Impossible d'ouvrir ",
+    [
+      "name"
+    ]
+  ],
+  "6fa2967345a7e558": [
+    "Ouverture de ",
+    [
+      "name"
+    ]
+  ],
   "4ece402ab42212cd": [
     [
       "seconds"

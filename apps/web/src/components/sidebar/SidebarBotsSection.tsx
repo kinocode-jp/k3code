@@ -73,6 +73,7 @@ import {
 } from "../bots/BotDialogs";
 import { BotAvatar } from "../bots/BotAvatar";
 import { BotGlyphIcon } from "../bots/BotGlyphIcon";
+import { ExternalBotsMenu } from "../bots/ExternalBots";
 import { BOT_MENU_PAGES, useBotActions } from "../bots/useBotActions";
 import { useBotCopy } from "../bots/useBotCopy";
 import { runtimeModeConfig } from "../chat/runtimeModeConfig";
@@ -523,6 +524,9 @@ export function SidebarBotsSection({
 
   const needsAttention = new Set(attention);
   const isStandalone = mode === "standalone";
+  const closeMobileSidebar = () => {
+    if (isMobile) setOpenMobile(false);
+  };
   const showBotsList = isStandalone || expanded;
   const toggle = () => {
     const next = !expanded;
@@ -562,6 +566,7 @@ export function SidebarBotsSection({
                 ) : null}
               </span>
               <span className="flex items-center">
+                <ExternalBotsMenu onOpen={closeMobileSidebar} />
                 <Tooltip>
                   <TooltipTrigger
                     render={
@@ -628,6 +633,7 @@ export function SidebarBotsSection({
                 </span>
               </CollapsibleSectionHeader>
               <span className="absolute inset-y-0 right-6 flex items-center opacity-0 focus-within:opacity-100 group-hover/bots-header:opacity-100 pointer-coarse:opacity-100">
+                <ExternalBotsMenu onOpen={closeMobileSidebar} />
                 <BotDisplayLayoutMenu side="bottom" />
                 <Tooltip>
                   <TooltipTrigger

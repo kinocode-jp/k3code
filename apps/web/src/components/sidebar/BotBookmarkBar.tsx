@@ -58,6 +58,7 @@ import { buildThreadRouteParams } from "~/threadRoutes";
 import { useThreadSelectionStore } from "~/threadSelectionStore";
 import { BotAvatar } from "../bots/BotAvatar";
 import { BotGlyphIcon } from "../bots/BotGlyphIcon";
+import { ExternalBotsMenu } from "../bots/ExternalBots";
 import {
   openBotIconDialog,
   openDeleteBotDialog,
@@ -234,6 +235,12 @@ export function BotBookmarkBar({
         </Tooltip>
       ) : null}
       <div className="ms-auto flex shrink-0 items-center gap-0.5 border-l border-sidebar-border/60 pl-1.5">
+        <ExternalBotsMenu
+          side={position === "top" ? "bottom" : "top"}
+          onOpen={() => {
+            if (isMobile) setOpenMobile(false);
+          }}
+        />
         <BotDisplayLayoutMenu side={position === "top" ? "bottom" : "top"} />
         <Tooltip>
           <TooltipTrigger

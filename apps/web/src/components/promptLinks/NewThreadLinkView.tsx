@@ -39,7 +39,12 @@ import { isElectron } from "~/env";
 import { useNewThreadHandler } from "~/hooks/useHandleNewThread";
 import { useScratchProject } from "~/hooks/useScratchProject";
 import { newProjectId } from "~/lib/utils";
-import { readThreadShells, useProjects, waitForProject } from "~/state/entities";
+import {
+  readLastActiveEnvironmentId,
+  readThreadShells,
+  useProjects,
+  waitForProject,
+} from "~/state/entities";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { useEnvironments, usePrimaryEnvironmentId } from "~/state/environments";
 import { environmentPresentations } from "~/state/presentation";
@@ -136,13 +141,7 @@ export function NewThreadLinkView({ link }: { readonly link: NewThreadLink }) {
       "updated_at",
     );
 
-  const lastActiveEnvironmentId = () => {
-    let latest: EnvironmentThreadShell | undefined;
-    for (const thread of readThreadShells()) {
-      if (latest === undefined || thread.updatedAt > latest.updatedAt) latest = thread;
-    }
-    return latest?.environmentId ?? primaryEnvironmentId;
-  };
+  const lastActiveEnvironmentId = () => readLastActiveEnvironmentId() ?? primaryEnvironmentId;
 
   const openDraft = async (project: EnvironmentProject, extraPrompt?: string) => {
     const opened = await handleNewThread(scopeProjectRef(project.environmentId, project.id), {

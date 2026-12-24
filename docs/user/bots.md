@@ -37,6 +37,21 @@ permissions, its run history, **Look around** and other automations, the files i
 web and desktop app, open it by selecting the bot in **Settings → Bots**, from the bot's right-click
 menu, or from the tabs above its conversation. Changes made on one device show up on the others.
 
+## Open another company's bot
+
+**External bots** opens ChatGPT Dots, Claude Duet, Muse or Grok Bot from K3 Code. Find it in the
+sidebar's **Bots** header or the bar your bots sit in, on the **Manage bots** page or in the command
+palette, and in the menu of the mobile app's **Bots** tab.
+
+On the web and desktop app, the bot's page opens in the built-in browser, where you sign in with
+your own account. It opens in your usual browser when the built-in one is not available. If a
+sign-in does not work there, use the button beside **Open** on the **Manage bots** page to open it
+in your usual browser. Grok Bot has no web chat, so K3 Code opens its app instead. On a phone, bots
+open in their own app or in the phone's browser.
+
+Conversations with these bots stay in their own service. K3 Code does not list them or notify you
+about them. To let such a bot work with your K3 Code threads, see [Outside agents](./outside-agents.md).
+
 ## Move between a bot's conversations
 
 With the bots in the top or bottom bar, point at a bot to list its conversations. Clicking it opens

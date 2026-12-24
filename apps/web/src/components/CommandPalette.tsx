@@ -1,3 +1,4 @@
+import { EXTERNAL_BOTS } from "@t3tools/client-runtime/external-bots";
 import { resolveActiveReferenceCopyTarget } from "../lib/copyThreadReference";
 import { configuredHostedAppUrl } from "../hostedPairing";
 import { updateClientSettings } from "../hooks/useSettings";
@@ -119,6 +120,8 @@ import { useAtomValue } from "@effect/atom-react";
 
 import { type DraftId, useComposerDraftStore } from "../composerDraftStore";
 import { BotGlyphIcon } from "./bots/BotGlyphIcon";
+import { ExternalBotLogo } from "./bots/ExternalBots";
+import { useOpenExternalBot } from "./bots/useOpenExternalBot";
 import { isDesktopLocalConnectionTarget } from "../connection/desktopLocal";
 import { useDesktopLocalBootstraps } from "../connection/useDesktopLocalBootstraps";
 import { useHandleNewThread } from "../hooks/useHandleNewThread";
@@ -590,6 +593,7 @@ function OpenCommandPaletteDialog(props: {
     label: "project unarchive",
   });
   const { scratchEnvironmentId, scratchWorkspaceRootFor, startScratchThread } = useScratchProject();
+  const { openExternalBot } = useOpenExternalBot();
   const startTriage = useStartTriage();
   const lookupRepository = useAtomQueryRunner(sourceControlEnvironment.repository, {
     reportFailure: false,
@@ -2241,6 +2245,17 @@ function OpenCommandPaletteDialog(props: {
       await navigate({ to: "/bots" });
     },
   });
+
+  for (const bot of EXTERNAL_BOTS) {
+    actionItems.push({
+      kind: "action",
+      value: `action:external-bot:${bot.id}`,
+      searchTerms: [bot.name, bot.maker, "bot", gt`External bots`],
+      title: gt`Open ${{ name: bot.name }}`,
+      icon: <ExternalBotLogo bot={bot} />,
+      run: async () => openExternalBot(bot),
+    });
+  }
 
   if (threadPopoutsSupported && popoutsEnabled) {
     for (const [kind, title] of [
