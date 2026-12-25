@@ -1,4 +1,4 @@
-// Packaged desktop pins `navigator.languages` to en-US, so the OS's own list leads.
+// 配布版の `navigator.languages` は OS と一致しないことがあるので、OS の一覧を先にする。
 export function preferredSpeechLanguages() {
   const bridge = window.desktopBridge;
   let system = bridge?.getPreferredSystemLanguages?.() ?? [];

@@ -74,7 +74,7 @@ import { useSidebarRowThreadKey } from "../threads/useSidebarRowThreadKey";
 import { useScaledTextRole } from "../settings/appearance/useScaledTextRole";
 import { useThreadListNow } from "../threads/use-thread-list-now";
 import { emptyBotDraft, startBotDraft } from "./bot-draft-state";
-import { ExternalBotRows, openExternalBot } from "./ExternalBots";
+import { ExternalBotRows, useOpenExternalBot } from "./ExternalBots";
 import { MobileBotIcon } from "./MobileBotsSection";
 import { botRowEmphasis } from "./bot-row-emphasis";
 import { useBotActions } from "./useBotActions";
@@ -176,6 +176,7 @@ export function BotsHubScreen() {
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const navigation = useNavigation();
+  const openExternalBot = useOpenExternalBot();
   const deviceType = useDeviceType();
   const compactTabs = useCompactWorkspaceTabs();
   const primaryColumn = use(NativePrimaryColumnContext);
@@ -263,7 +264,7 @@ export function BotsHubScreen() {
         items: EXTERNAL_BOTS.map((bot) => ({
           id: `external:${bot.id}`,
           title: bot.name,
-          onPress: () => void openExternalBot(bot),
+          onPress: () => openExternalBot(bot),
         })),
       },
       {

@@ -984,7 +984,23 @@ interface StagePackageJson {
 }
 
 export const STAGE_INSTALL_ARGS = ["install", "--prod"] as const;
-export const DESKTOP_ELECTRON_LANGUAGES = ["en-US"] as const;
+// アプリが対応する言語。OS の言語のデータが無いと、内蔵ブラウザがサイトに英語を伝える。
+export const DESKTOP_ELECTRON_LANGUAGES = [
+  "en-US",
+  "en-GB",
+  "de",
+  "es",
+  "es-419",
+  "fr",
+  "ja",
+  "ko",
+  "pl",
+  "pt-BR",
+  "ru",
+  "sv",
+  "zh-CN",
+  "zh-TW",
+] as const;
 export const DESKTOP_FILE_EXCLUSIONS = [
   // Cursor walks from argv[1] to platform assets; helpers and native addons need real paths outside ASAR.
   "!**/node_modules/@cursor/sdk-*/**/*",
@@ -1065,7 +1081,8 @@ export function resolveWindowsServerAsarIgnoreGlobs(arch: typeof BuildArch.Type)
   ];
 }
 
-export const WINDOWS_PACKAGED_PAYLOAD_FILE_LIMIT = 80;
+// Electron の言語データは 1 言語で 1 ファイル増えるため、その分を上限に足す。
+export const WINDOWS_PACKAGED_PAYLOAD_FILE_LIMIT = 79 + DESKTOP_ELECTRON_LANGUAGES.length;
 // このキャッシュは Windows の上で作ったときだけ入る（リリースの CI は Linux で作るので入らない）。
 // 数はサーバーの分割ファイルの数で決まるので、ファイル数の上限には数えない。
 export const WINDOWS_SERVER_COMPILE_CACHE_RESOURCE = "server-compile-cache";

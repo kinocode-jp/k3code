@@ -19,9 +19,43 @@ import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 
 /** Web のリンクは、そのサービスのアプリが入っていればアプリで開く。 */
-export async function openExternalBot(bot: ExternalBot) {
+export async function openExternalBotApp(bot: ExternalBot) {
   if (bot.appUrl !== undefined && (await tryOpenExternalUrl(bot.appUrl))) return;
   await tryOpenExternalUrl(bot.url);
+}
+
+/** タップは PC の画面を映す。専用アプリのボットはアプリを開く。 */
+export function useOpenExternalBot() {
+  const navigation = useNavigation();
+  return (bot: ExternalBot) => {
+    if (bot.appUrl === undefined) navigation.navigate("ExternalBot", { botId: bot.id });
+    else void openExternalBotApp(bot);
+  };
+}
+
+/** 行とチップで共通の、長押しと「…」の項目。 */
+function useExternalBotMenu() {
+  const gt = useGT();
+  const navigation = useNavigation();
+  const open = useOpenExternalBot();
+  const { remove } = useExternalBotList();
+  return (bot: ExternalBot) => {
+    const actions: MenuAction[] = [
+      ...(bot.appUrl === undefined ? [{ id: "open", title: gt`Show computer screen` }] : []),
+      { id: "app", title: gt`Open in app` },
+      { id: "settings", title: gt`Bot settings` },
+      { id: "remove", title: gt`Remove from bot list`, attributes: { destructive: true } },
+    ];
+    return {
+      actions,
+      onPressAction: ({ nativeEvent }: { nativeEvent: { event: string } }) => {
+        if (nativeEvent.event === "open") open(bot);
+        else if (nativeEvent.event === "app") void openExternalBotApp(bot);
+        else if (nativeEvent.event === "settings") navigation.navigate("SettingsBots");
+        else void remove(bot);
+      },
+    };
+  };
 }
 
 /** ボットの一覧に並べる他社ボット。どの端末でも同じになるよう、サーバーの設定に持つ。 */
@@ -82,40 +116,39 @@ export function useExternalBotList() {
   };
 }
 
-/** ボットの一覧に、追加した他社ボットを並べる行。長押しは設定、「…」は項目の一覧。 */
+/** ボットの一覧に、追加した他社ボットを並べる行。長押しと「…」は同じ項目の一覧。 */
 export function ExternalBotRows({ query = "" }: { readonly query?: string }) {
   const gt = useGT();
-  const navigation = useNavigation();
-  const { added, remove } = useExternalBotList();
+  const open = useOpenExternalBot();
+  const menu = useExternalBotMenu();
+  const { added } = useExternalBotList();
   const shown = added.filter((bot) => bot.name.toLocaleLowerCase().includes(query));
   if (shown.length === 0) return null;
-  const actions: MenuAction[] = [
-    { id: "open", title: gt({ context: "verb, opens the bot" })`Open` },
-    { id: "remove", title: gt`Remove from bot list`, attributes: { destructive: true } },
-  ];
   return (
     <View>
       {shown.map((bot) => (
         <View key={bot.id} className="flex-row items-center">
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={gt`Open ${{ name: bot.name }}`}
-            onPress={() => void openExternalBot(bot)}
-            onLongPress={() => navigation.navigate("SettingsBots")}
-            className="min-h-[48px] min-w-0 flex-1 flex-row items-center gap-2 px-2.5 py-2 active:opacity-70"
-          >
-            <SymbolView name="globe" size={16} tintColorClassName="accent-icon" type="monochrome" />
-            <Text className="min-w-0 flex-1 text-sm text-foreground" numberOfLines={1}>
-              {bot.name}
-            </Text>
-          </Pressable>
-          <Menu
-            actions={actions}
-            onPressAction={({ nativeEvent }) => {
-              if (nativeEvent.event === "remove") void remove(bot);
-              else void openExternalBot(bot);
-            }}
-          >
+          <View className="min-w-0 flex-1">
+            <Menu {...menu(bot)} shouldOpenOnLongPress>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={gt`Open ${{ name: bot.name }}`}
+                onPress={() => open(bot)}
+                className="min-h-[48px] flex-row items-center gap-2 px-2.5 py-2 active:opacity-70"
+              >
+                <SymbolView
+                  name="globe"
+                  size={16}
+                  tintColorClassName="accent-icon"
+                  type="monochrome"
+                />
+                <Text className="min-w-0 flex-1 text-sm text-foreground" numberOfLines={1}>
+                  {bot.name}
+                </Text>
+              </Pressable>
+            </Menu>
+          </View>
+          <Menu {...menu(bot)}>
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={gt`Actions for ${{ name: bot.name }}`}
@@ -137,19 +170,20 @@ export function ExternalBotRows({ query = "" }: { readonly query?: string }) {
 
 /** ボットのバーに、追加した他社ボットを並べる。 */
 export function ExternalBotChips() {
-  const navigation = useNavigation();
+  const open = useOpenExternalBot();
+  const menu = useExternalBotMenu();
   const { added } = useExternalBotList();
   return added.map((bot) => (
-    <Pressable
-      key={bot.id}
-      accessibilityRole="button"
-      onPress={() => void openExternalBot(bot)}
-      onLongPress={() => navigation.navigate("SettingsBots")}
-      className="min-h-[36px] flex-row items-center gap-1.5 rounded-full border border-border-subtle px-3 py-1.5 active:opacity-70"
-    >
-      <SymbolView name="globe" size={13} tintColorClassName="accent-icon" type="monochrome" />
-      <Text className="text-xs text-foreground">{bot.name}</Text>
-    </Pressable>
+    <Menu key={bot.id} {...menu(bot)} shouldOpenOnLongPress>
+      <Pressable
+        accessibilityRole="button"
+        onPress={() => open(bot)}
+        className="min-h-[36px] flex-row items-center gap-1.5 rounded-full border border-border-subtle px-3 py-1.5 active:opacity-70"
+      >
+        <SymbolView name="globe" size={13} tintColorClassName="accent-icon" type="monochrome" />
+        <Text className="text-xs text-foreground">{bot.name}</Text>
+      </Pressable>
+    </Menu>
   ));
 }
 
@@ -163,6 +197,7 @@ export function ExternalBotChoices({
 }) {
   const gt = useGT();
   const { add } = useExternalBotList();
+  const open = useOpenExternalBot();
   return (
     <View className="gap-2">
       <Text className="text-sm font-semibold text-foreground">{gt`Add an external bot`}</Text>
@@ -174,7 +209,7 @@ export function ExternalBotChoices({
             onPress={async () => {
               if (!(await add(bot, environmentId))) return;
               onAdded();
-              await openExternalBot(bot);
+              open(bot);
             }}
             className="min-h-[40px] flex-row items-center gap-1.5 rounded-full border border-border-subtle px-3 py-2 active:opacity-70"
           >

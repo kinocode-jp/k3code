@@ -5019,6 +5019,7 @@ const layerWsRpc = (
           [WS_METHODS.previewAdjust]: (input) => previewManager.adjust(input),
           [WS_METHODS.previewClose]: (input) => previewManager.close(input),
           [WS_METHODS.previewList]: (input) => previewManager.list(input),
+          [WS_METHODS.previewListAll]: () => previewManager.listAll,
           [WS_METHODS.previewClearProfile]: (input) => serverBrowser.clearProfile(input.profileId),
           [WS_METHODS.previewReportProfiles]: (input) => reportProfiles(input),
           [WS_METHODS.previewReportStatus]: (input) => previewManager.reportStatus(input),

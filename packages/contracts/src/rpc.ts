@@ -731,6 +731,7 @@ export const WS_METHODS = {
   previewAdjust: "preview.adjust",
   previewClose: "preview.close",
   previewList: "preview.list",
+  previewListAll: "preview.listAll",
   previewClearProfile: "preview.clearProfile",
   previewReportProfiles: "preview.reportProfiles",
   previewReportStatus: "preview.reportStatus",
@@ -2496,6 +2497,13 @@ const WsPreviewListRpc = Rpc.make(WS_METHODS.previewList, {
   error: EnvironmentAuthorizationError,
 });
 
+// スマホが、PC で開いたタブをスレッドに関係なく探すために使う。
+const WsPreviewListAllRpc = Rpc.make(WS_METHODS.previewListAll, {
+  payload: Schema.Struct({}),
+  success: PreviewListResult,
+  error: EnvironmentAuthorizationError,
+});
+
 const WsPreviewClearProfileRpc = Rpc.make(WS_METHODS.previewClearProfile, {
   payload: PreviewClearProfileInput,
   error: Schema.Union([PreviewClearProfileError, EnvironmentAuthorizationError]),
@@ -3464,6 +3472,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsPreviewAdjustRpc,
   WsPreviewCloseRpc,
   WsPreviewListRpc,
+  WsPreviewListAllRpc,
   WsPreviewClearProfileRpc,
   WsPreviewReportProfilesRpc,
   WsPreviewReportStatusRpc,

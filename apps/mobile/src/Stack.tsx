@@ -5,6 +5,7 @@ import {
   BotNewRouteScreen,
 } from "./features/bots/BotFormRouteScreens";
 import { BotRouteScreen } from "./features/bots/BotRouteScreen";
+import { ExternalBotRouteScreen } from "./features/bots/ExternalBotRouteScreen";
 import { SettingsBotsRouteScreen } from "./features/settings/SettingsBotsRouteScreen";
 import { isDraftThreadRoute } from "./features/threads/thread-route-state";
 import { ComponentCatalogScreen } from "./features/development/ComponentCatalogScreen";
@@ -761,6 +762,11 @@ const RootStackConfig = createWorkspaceStackNavigator({
       screen: ThreadRouteScreen,
       linking: { path: "threads/:environmentId?/:threadId?", alias: ["new/draft"] },
       options: pageRoute({ duoMinimize: "onScrollUp" }),
+    }),
+    ExternalBot: createNativeStackScreen({
+      screen: ExternalBotRouteScreen,
+      linking: "external-bots/:botId",
+      options: pageRoute(),
     }),
     NewTaskProject: createNativeStackScreen({
       screen: NewTaskRouteScreen,

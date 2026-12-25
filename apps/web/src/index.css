@@ -1580,6 +1580,12 @@ html[data-theme-token-probe] *::after {
   transition: none !important;
 }
 
+/* ペインへのドラッグ中は、内蔵ブラウザがポインターを受けないようにする。 */
+[data-pane-dragging] [data-preview-viewport],
+[data-pane-dragging] [data-preview-viewport] * {
+  pointer-events: none !important;
+}
+
 #theme-inspector-spotlight {
   position: fixed;
   z-index: 100;

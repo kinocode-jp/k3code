@@ -16,8 +16,11 @@ export interface PaneDropPreview {
   };
 }
 
+/** `new` は、落としてから開くもの（外部ボット）。 */
+export type PaneDragSource = PaneDropSource | { readonly kind: "new" };
+
 export interface PaneDragState {
-  readonly source: PaneDropSource;
+  readonly source: PaneDragSource;
   readonly label: string;
   readonly point: { readonly x: number; readonly y: number };
   readonly preview: PaneDropPreview | null;
@@ -76,7 +79,7 @@ export function resolvePaneDropPosition(
 
 function hitTestPaneDropTarget(
   point: { readonly x: number; readonly y: number },
-  source: PaneDropSource,
+  source: PaneDragSource,
   options?: { readonly ignoreComposerContextTarget?: boolean },
 ): PaneDropPreview | null {
   if (typeof document === "undefined") return null;
@@ -100,18 +103,22 @@ function hitTestPaneDropTarget(
   };
   const isEmpty = paneElement.getAttribute(PANE_EMPTY_ATTR) === "true";
   const position = resolvePaneDropPosition(point, rect, {
-    isEmpty: source.kind === "target" && isEmpty,
+    isEmpty: source.kind !== "pane" && isEmpty,
   });
   return { targetPaneId, position, rect };
 }
 
 export function updatePaneDrag(input: {
-  readonly source: PaneDropSource;
+  readonly source: PaneDragSource;
   readonly label: string;
   readonly point: { readonly x: number; readonly y: number };
   readonly showGhost: boolean;
   readonly ignoreComposerContextTarget?: boolean;
 }): PaneDropPreview | null {
+  // 内蔵ブラウザはペインの上に重なる別の層なので、ドラッグ中は下のペインを当てられるようにする。
+  if (typeof document !== "undefined") {
+    document.documentElement?.toggleAttribute("data-pane-dragging", true);
+  }
   const preview = hitTestPaneDropTarget(
     input.point,
     input.source,
@@ -132,6 +139,9 @@ export function updatePaneDrag(input: {
 
 export function clearPaneDrag(): void {
   if (dragState === null) return;
+  if (typeof document !== "undefined") {
+    document.documentElement?.toggleAttribute("data-pane-dragging", false);
+  }
   dragState = null;
   emit();
 }

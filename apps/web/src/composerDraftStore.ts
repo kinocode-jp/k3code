@@ -72,6 +72,7 @@ import type {
 import { waitForDraftHeroTransition } from "./components/chat/draftHeroTransition";
 import { getLocalStorageItem } from "./hooks/useLocalStorage";
 import { readThreadPreviewState } from "./previewStateStore";
+import { usePaneStore } from "./panes/paneStore";
 import {
   readInstanceCustomModels,
   resolveAppModelSelection,
@@ -3210,7 +3211,11 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
               !composerDraftHasUserContent(
                 state.draftsByThreadKey[previousThreadKeyForLogicalProject],
               ) &&
-              !draftThreadHasOpenPreview(previousDraftThread)
+              !draftThreadHasOpenPreview(previousDraftThread) &&
+              // 分割表示で見えている下書きを消すと、そのペインが空になる。
+              !usePaneStore
+                .getState()
+                .openPaneDraftIds.has(DraftId.make(previousThreadKeyForLogicalProject))
             ) {
               delete nextDraftThreadsByThreadKey[previousThreadKeyForLogicalProject];
               if (state.draftsByThreadKey[previousThreadKeyForLogicalProject] !== undefined) {

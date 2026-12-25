@@ -187,7 +187,7 @@ export function createAppleSpeechVoiceInputPlatform(input: {
   return createBrowserPcmCapture(input, async ({ signal }) => {
     const appleSpeech = window.desktopBridge?.appleSpeech;
     const { speechLanguage } = input.getTranscriptionOptions();
-    // The packaged app pins `navigator.language` to en-US, so "auto" asks the OS.
+    // 配布版の `navigator.language` は OS と一致しないことがあるので、"auto" は OS に尋ねる。
     const system = window.desktopBridge?.getPreferredSystemLanguages?.() ?? [];
     if (!appleSpeech) throw new Error("Apple Speech is not available.");
     signal.throwIfAborted();

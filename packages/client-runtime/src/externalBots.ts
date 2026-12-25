@@ -1,3 +1,5 @@
+import { INCOGNITO_BROWSER_PROFILE_ID, type PreviewSessionSnapshot } from "@t3tools/contracts";
+
 /** 他社の常駐エージェント。会話はそのサービス側に残る。 */
 export interface ExternalBot {
   readonly id: "dots" | "duet" | "muse" | "grok-bot";
@@ -43,4 +45,21 @@ export function showsExternalBot(bot: ExternalBot, tabUrl: string): boolean {
   const page = tab.searchParams.get("returnTo") ?? tab.pathname;
   const path = page.replace(/[?#].*$/, "").replace(/^\/[a-z]{2}(?:-[A-Za-z0-9]+)*(?=\/)/, "");
   return path === home.pathname || path.startsWith(`${home.pathname}/`);
+}
+
+/** このボットを開いているサーバー側のタブのうち、いちばん新しいもの。 */
+export function latestExternalBotTab(
+  bot: ExternalBot,
+  sessions: ReadonlyArray<PreviewSessionSnapshot>,
+): PreviewSessionSnapshot | null {
+  let latest: PreviewSessionSnapshot | null = null;
+  for (const session of sessions) {
+    if (session.runtime !== "server" || session.navStatus._tag === "Idle") continue;
+    // エージェントが使うタブとシークレットのタブは、利用者の会話ではない。
+    if (session.automationOwner !== undefined || session.profileId === INCOGNITO_BROWSER_PROFILE_ID)
+      continue;
+    if (!showsExternalBot(bot, session.navStatus.url)) continue;
+    if (latest === null || session.updatedAt > latest.updatedAt) latest = session;
+  }
+  return latest;
 }

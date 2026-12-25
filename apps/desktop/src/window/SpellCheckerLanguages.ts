@@ -1,4 +1,4 @@
-/** The only Chromium locale packaged builds ship, so Electron seeds the spellchecker with it. */
+/** Electron seeds the spellchecker with this, or with the app locale when it has a dictionary. */
 const PACKAGED_DEFAULT_LANGUAGE = "en-US";
 
 const normalizeLanguageTag = (tag: string): string =>
@@ -18,17 +18,19 @@ const findBaseLanguage = (base: string, available: ReadonlyArray<string>): strin
   available.find((language) => language.toLowerCase().startsWith(`${base}-`));
 
 /**
- * The dictionaries to use instead of the packaged en-US default, or undefined to leave the
- * session alone. A list other than the seeded default is the user's own choice and is kept.
+ * The dictionaries to use instead of the seeded default, or undefined to leave the session
+ * alone. A list other than a seeded default is the user's own choice and is kept.
  */
 export const resolveSpellCheckerLanguages = (
   current: ReadonlyArray<string>,
   preferredSystemLanguages: ReadonlyArray<string>,
   available: ReadonlyArray<string>,
 ): string[] | undefined => {
-  if (current.length > 1 || (current[0] ?? PACKAGED_DEFAULT_LANGUAGE) !== PACKAGED_DEFAULT_LANGUAGE)
-    return undefined;
   const tags = preferredSystemLanguages.map(normalizeLanguageTag);
+  const seeded = current[0] ?? PACKAGED_DEFAULT_LANGUAGE;
+  const isDefault =
+    seeded === PACKAGED_DEFAULT_LANGUAGE || baseLanguage(seeded) === baseLanguage(tags[0] ?? "");
+  if (current.length > 1 || !isDefault) return undefined;
   // GLib follows en_GB with a generated "en", and Chromium's "en" is the en-US dictionary, so a tag
   // without a region is only a fallback and must not add another dictionary for its language.
   const exactMatches = tags.map((tag) =>

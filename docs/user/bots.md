@@ -46,13 +46,23 @@ palette, and in the menu of the mobile app's **Bots** tab.
 On the web and desktop app, the bot's page opens in the built-in browser, where you sign in with
 your own account. It opens in your usual browser when the built-in one is not available. If a
 sign-in does not work there, use the button beside **Open** on the **Manage bots** page to open it
-in your usual browser. Grok Bot has no web chat, so K3 Code opens its app instead. On a phone, bots
-open in their own app or in the phone's browser.
+in your usual browser. Grok Bot has no web chat, so K3 Code opens its app instead. The mobile app is
+described below.
 
 To keep one in your bot list, pick it under **Add an external bot** when you make a new bot, or use
 **Add to list** on the **Manage bots** page. It then sits with your other bots on every device, and
-selecting it opens its service. **Remove from bot list** in its menu takes it off again. On a phone,
-remove it in **Settings → Bots**.
+selecting it opens its service. **Remove from bot list** in its menu takes it off again.
+
+In the mobile app, tapping ChatGPT Dots, Claude Duet or Muse in your bot list shows the page from your
+computer, so you stay signed in as you are there, and you can tap and type in it. The computer running
+K3 Code has to be connected. Touch and hold the bot, or use its menu, to **Open in app** instead. Grok
+Bot always opens its own app. Keep the K3 Code window open on the computer: without it the page opens signed out. If the computer
+has no page open for the bot, a new one opens in the
+default browser profile, so a sign-in kept in another profile is not used.
+
+In split view, choose **Open in split right** or **Open in split down** from the menu of an external
+bot in your list to see it beside a thread or another bot, or drag the bot onto the side of a pane. Selecting a bot that is already open in
+a pane moves you to that pane.
 
 In the built-in browser, ChatGPT Dots, Claude Duet and Muse give the conversation more room:
 

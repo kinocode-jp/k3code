@@ -15,6 +15,8 @@ import { menuWithSettings } from "../../settingTargets";
 import { Button } from "../ui/button";
 import { Menu, MenuGroup, MenuGroupLabel, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+import { useSidebar } from "../ui/sidebar";
+import { useExternalBotDrag } from "./useExternalBotDrag";
 import { useExternalBotList } from "./useExternalBotList";
 import { useOpenExternalBot } from "./useOpenExternalBot";
 
@@ -26,7 +28,9 @@ const LOGOS: Record<ExternalBot["id"], string> = {
 };
 
 export function ExternalBotLogo({ bot }: { readonly bot: ExternalBot }) {
-  return <img src={LOGOS[bot.id]} alt="" className="size-4 shrink-0 rounded-sm" />;
+  return (
+    <img src={LOGOS[bot.id]} alt="" draggable={false} className="size-4 shrink-0 rounded-sm" />
+  );
 }
 
 function ExternalBotItems({ onOpen }: { readonly onOpen: (() => void) | undefined }) {
@@ -87,7 +91,8 @@ export function ExternalBotsMenu({
 function useExternalBotMenu() {
   const gt = useGT();
   const { remove } = useExternalBotList();
-  const { openExternalBot, openExternalBotInSystemBrowser } = useOpenExternalBot();
+  const { canOpenInPane, openExternalBot, openExternalBotInSystemBrowser } = useOpenExternalBot();
+  const { isMobile } = useSidebar();
   return (bot: ExternalBot, event: MouseEvent) => {
     event.preventDefault();
     const position = { x: event.clientX, y: event.clientY };
@@ -99,6 +104,13 @@ function useExternalBotMenu() {
         menuWithSettings(api.contextMenu, ["bots"])(
           [
             { id: "open" as const, label: gt({ context: "verb, opens the bot" })`Open` },
+            // 狭い画面にはペインがない。
+            ...(!isMobile && canOpenInPane(bot)
+              ? [
+                  { id: "split-right" as const, label: gt`Open in split right` },
+                  { id: "split-down" as const, label: gt`Open in split down` },
+                ]
+              : []),
             {
               id: "browser" as const,
               label:
@@ -119,6 +131,8 @@ function useExternalBotMenu() {
       );
       if (clicked._tag === "Failure" || clicked.value === null) return;
       if (clicked.value === "open") openExternalBot(bot);
+      else if (clicked.value === "split-right") openExternalBot(bot, { position: "right" });
+      else if (clicked.value === "split-down") openExternalBot(bot, { position: "bottom" });
       else if (clicked.value === "browser") openExternalBotInSystemBrowser(bot);
       else if (clicked.value === "remove") void remove(bot);
     })();
@@ -131,6 +145,7 @@ export function ExternalBotRows({ onOpen }: { readonly onOpen: () => void }) {
   const { added } = useExternalBotList();
   const { openExternalBot } = useOpenExternalBot();
   const openMenu = useExternalBotMenu();
+  const startDrag = useExternalBotDrag();
   if (added.length === 0) return null;
   return (
     <ul className="flex flex-col">
@@ -143,6 +158,7 @@ export function ExternalBotRows({ onOpen }: { readonly onOpen: () => void }) {
           <button
             type="button"
             className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 px-2 py-1.5 text-left text-xs text-sidebar-foreground"
+            onPointerDown={(event) => startDrag(bot, event)}
             onClick={() => {
               onOpen();
               openExternalBot(bot);
@@ -176,12 +192,14 @@ export function ExternalBotChips({ onOpen }: { readonly onOpen: () => void }) {
   const { added } = useExternalBotList();
   const { openExternalBot } = useOpenExternalBot();
   const openMenu = useExternalBotMenu();
+  const startDrag = useExternalBotDrag();
   return added.map((bot) => (
     <button
       key={bot.id}
       type="button"
       className="flex shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 text-xs text-sidebar-foreground hover:bg-sidebar-row-hover"
       onContextMenu={(event) => openMenu(bot, event)}
+      onPointerDown={(event) => startDrag(bot, event)}
       onClick={() => {
         onOpen();
         openExternalBot(bot);

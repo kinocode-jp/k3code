@@ -1,3 +1,4 @@
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { type ExternalBot, showsExternalBot } from "@t3tools/client-runtime/external-bots";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import {
@@ -12,8 +13,16 @@ import { useGT, useMessages } from "gt-react";
 import { openUrlInPreview } from "~/browser/openFileInPreview";
 import { isPreviewAvailableFor } from "~/browser/previewRuntime";
 import { routeThreadRef, useBrowserThread } from "~/browser/useBrowserThread";
+import { useComposerDraftStore } from "~/composerDraftStore";
 import { isElectron } from "~/env";
 import { readLocalApi } from "~/localApi";
+import { usePaneStore } from "~/panes/paneStore";
+import {
+  collectPaneLeaves,
+  findPaneLeaf,
+  type PaneDropPosition,
+  type PaneId,
+} from "~/panes/paneTree.logic";
 import {
   reconcilePreviewServerSessions,
   readThreadPreviewState,
@@ -25,6 +34,11 @@ import { previewEnvironment } from "~/state/preview";
 import { readEnvironmentScope } from "~/state/session";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { useAtomQueryRunner } from "~/state/use-atom-query-runner";
+import {
+  buildDraftThreadRouteParams,
+  buildThreadRouteParams,
+  type ThreadRouteTarget,
+} from "~/threadRoutes";
 import { toastManager } from "../ui/toast";
 
 // 入口ごとにフックが別なので、連打で 2 つ目のタブが開かないよう全体で共有する。
@@ -45,6 +59,59 @@ function showOpenTab(bot: ExternalBot, threadRef: ScopedThreadRef): boolean {
   setActivePreviewTab(threadRef, tabId);
   useRightPanelStore.getState().openBrowser(threadRef, tabId);
   return true;
+}
+
+/** どのペインのどこに開くか。`paneId` が無ければ、今のペインを基準にする。 */
+export interface ExternalBotPlacement {
+  readonly paneId?: PaneId;
+  readonly position: PaneDropPosition;
+}
+
+/** ボットが入るペインを選ぶ。分割したときと中央に落としたときは、空のペインにする。 */
+function preparePane({ paneId, position }: ExternalBotPlacement) {
+  const panes = usePaneStore.getState();
+  const leaf = findPaneLeaf(panes.root, paneId ?? panes.activePaneId);
+  if (!leaf) return;
+  panes.setActivePane(leaf.id);
+  if (leaf.target === null) return;
+  if (position === "center") {
+    if (panes.root.kind === "split") panes.setPaneTarget(leaf.id, null, { activate: true });
+    return;
+  }
+  panes.splitPane(
+    leaf.id,
+    position === "left" || position === "right" ? "horizontal" : "vertical",
+    { position: position === "left" || position === "top" ? "before" : "after", focusNew: true },
+  );
+}
+
+/** 分割表示で、このボットを開いているペインがあればそこへ移る。落とし先があれば、そのペインを動かす。 */
+function showOpenPane(
+  bot: ExternalBot,
+  placement: ExternalBotPlacement | undefined,
+): ThreadRouteTarget | null {
+  const { root, setActivePane, dropOnPane } = usePaneStore.getState();
+  if (root.kind !== "split") return null;
+  for (const { id, target } of collectPaneLeaves(root)) {
+    if (target === null) continue;
+    let threadRef = target.kind === "server" ? target.threadRef : null;
+    if (target.kind === "draft") {
+      const draft = useComposerDraftStore.getState().getDraftSession(target.draftId);
+      if (draft) threadRef = scopeThreadRef(draft.environmentId, draft.threadId);
+    }
+    if (threadRef === null || !isPreviewAvailableFor(threadRef.environmentId)) continue;
+    if (!showOpenTab(bot, threadRef)) continue;
+    if (placement?.paneId === undefined || placement.paneId === id) setActivePane(id);
+    else {
+      dropOnPane({
+        source: { kind: "pane", paneId: id },
+        targetPaneId: placement.paneId,
+        position: placement.position,
+      });
+    }
+    return target;
+  }
+  return null;
 }
 
 /** ボットを内蔵ブラウザか専用アプリで開く。どちらも使えなければ普段のブラウザで開く。 */
@@ -90,30 +157,60 @@ export function useOpenExternalBot() {
       .catch(() => openInSystemBrowser(bot));
   };
 
-  const openInApp = async (bot: ExternalBot) => {
+  /** 内蔵ブラウザで開ける環境。なければ null で、普段のブラウザを使う。 */
+  const browserTarget = () => {
     const onScreen = routeThreadRef(router.state.matches.at(-1)?.params ?? {});
-    if (
-      onScreen !== null &&
-      isPreviewAvailableFor(onScreen.environmentId) &&
-      showOpenTab(bot, onScreen)
-    ) {
-      return;
-    }
     const environmentId = browserEnvironmentId(
       null,
       onScreen !== null && hasBrowserThread(onScreen.environmentId)
         ? onScreen.environmentId
         : readLastActiveEnvironmentId(hasBrowserThread),
     );
-    if (
-      environmentId === null ||
-      !readEnvironmentScope(environmentId, AuthPreviewOperateScope) ||
-      !isPreviewAvailableFor(environmentId)
-    ) {
-      return openInSystemBrowser(bot);
+    return environmentId !== null &&
+      readEnvironmentScope(environmentId, AuthPreviewOperateScope) &&
+      isPreviewAvailableFor(environmentId)
+      ? environmentId
+      : null;
+  };
+
+  const openInApp = async (bot: ExternalBot, placement: ExternalBotPlacement | undefined) => {
+    const replacesOnly =
+      placement === undefined ||
+      (placement.position === "center" && usePaneStore.getState().root.kind !== "split");
+    const onScreen = routeThreadRef(router.state.matches.at(-1)?.params ?? {});
+    const openPane = showOpenPane(bot, placement);
+    if (openPane !== null) {
+      // スレッド以外の画面ではペインとルーターが同期しないので、ここで移る。
+      if (onScreen !== null) return;
+      if (openPane.kind === "server") {
+        await router.navigate({
+          to: "/$environmentId/$threadId",
+          params: buildThreadRouteParams(openPane.threadRef),
+        });
+      } else {
+        await router.navigate({
+          to: "/draft/$draftId",
+          params: buildDraftThreadRouteParams(openPane.draftId),
+        });
+      }
+      return;
     }
+    if (
+      replacesOnly &&
+      onScreen !== null &&
+      isPreviewAvailableFor(onScreen.environmentId) &&
+      showOpenTab(bot, onScreen)
+    ) {
+      return;
+    }
+    const environmentId = browserTarget();
+    if (environmentId === null) return openInSystemBrowser(bot);
     const thread = await settlePromise(() =>
-      openBrowserThread(environmentId, gt`Could not open ${{ name: bot.name }}`),
+      openBrowserThread(
+        environmentId,
+        gt`Could not open ${{ name: bot.name }}`,
+        placement === undefined ? undefined : () => preparePane(placement),
+      ),
     );
     if (thread._tag === "Failure") {
       reportFailure(bot, squashAtomCommandFailure(thread));
@@ -138,14 +235,16 @@ export function useOpenExternalBot() {
   };
 
   return {
-    openExternalBot: (bot: ExternalBot) => {
+    /** ペインに置けるのは、内蔵ブラウザで開くボットだけ。 */
+    canOpenInPane: (bot: ExternalBot) => bot.appUrl === undefined && browserTarget() !== null,
+    openExternalBot: (bot: ExternalBot, placement?: ExternalBotPlacement) => {
       if (bot.appUrl !== undefined) {
         openApp(bot, bot.appUrl);
         return;
       }
       if (openingBots.has(bot.id)) return;
       openingBots.add(bot.id);
-      void openInApp(bot).finally(() => openingBots.delete(bot.id));
+      void openInApp(bot, placement).finally(() => openingBots.delete(bot.id));
     },
     openExternalBotInSystemBrowser: (bot: ExternalBot) => void openInSystemBrowser(bot),
   };

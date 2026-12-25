@@ -54,6 +54,10 @@ export function createPreviewEnvironmentAtoms<R, E>(
       idleTtlMs: 0,
       staleTimeMs: 5 * 60_000,
     }),
+    listAll: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:preview:list-all",
+      tag: WS_METHODS.previewListAll,
+    }),
     events: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
       label: "environment-data:preview:events",
       tag: WS_METHODS.subscribePreviewEvents,

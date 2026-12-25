@@ -35,9 +35,12 @@ export function useBrowserThread() {
   const openBrowserThread = async (
     environmentId: EnvironmentId,
     failureTitle: string,
+    /** 下書きを開く直前に呼ぶ。開き先のペインの用意に使う。 */
+    beforeOpen?: () => void,
   ): Promise<ScopedThreadRef | null> => {
     const project = await openScratchProject(environmentId, failureTitle);
     if (!project) return null;
+    beforeOpen?.();
     const opened = await openThread(scopeProjectRef(project.environmentId, project.id));
     if (!opened) throw new Error("The scratch draft did not open.");
     return scopeThreadRef(project.environmentId, opened.threadId);
