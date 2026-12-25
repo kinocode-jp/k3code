@@ -4,9 +4,9 @@ export const ja: Messages = {
   layout: {
     defaultTitle: "K3 Code",
     defaultDescription:
-      "K3 Code は T3 Code の最新版に準拠した Kinocode 製のオープンソースフォーク。マルチペイン分割、記憶を持つ Bot 機能、ボタン 1 つの T3 設定移行、完全クリーンなセキュリティ設計を備えています。",
+      "K3 Code は Kinocode が開発するオープンソースのコーディングエージェント UI。最大 8 ペイン分割、記憶を持つ常駐 Bot と他社ボット統合、E2E リモート接続（K3 Connect）、同梱の K3 Agent、クリーンなセキュリティ設計を備えています。",
     socialImageAlt:
-      "K3 Code：T3 Code 準拠・Bot 機能とマルチペイン分割、ボタン 1 つの T3 移行を備えたオープンソースのコーディングエージェント UI。",
+      "K3 Code：マルチペイン分割・常駐 Bot・E2E リモート接続を備えたオープンソースのコーディングエージェント UI。",
     homeLabel: "K3 Code ホーム",
     navFeatures: "独自機能",
     navMigration: "T3 移行",
@@ -22,18 +22,22 @@ export const ja: Messages = {
     upstreamLink: "本家 T3 Code",
     shareOnX: "X でシェア",
     shareText:
-      "K3 Code: T3 Code 最新準拠のオープンソースフォーク。最大8ペイン分割・記憶を持つ常駐Bot・ボタン1つのT3移行・完全クリーン設計。",
+      "K3 Code: 最大8ペイン分割・記憶を持つ常駐Bot・他社ボット統合・E2Eリモート接続を備えたオープンソースのコーディングエージェントUI。",
     keywords:
-      "K3 Code, T3 Code フォーク, T3 Code クローン, T3 Code 日本語, コーディングエージェント UI, Claude Code GUI, Codex GUI, マルチペイン分割, 常駐 Bot, Kinocode, オープンソース MIT",
+      "K3 Code, コーディングエージェント UI, AI エージェント IDE, Claude Code GUI, Codex GUI, マルチペイン分割, 常駐 Bot, K3 Connect, Kinocode, オープンソース MIT, T3 Code 移行",
   },
   home: {
-    title: "K3 Code | T3 Code 準拠・Bot とペイン分割を備えたエージェント UI",
+    title: "K3 Code | 複数エージェント並列・Bot・リモート対応のオープンソース開発 UI",
     description:
-      "T3 Code（v0.1.15 追従）に準拠しつつ、最大 8 ペイン分割、常駐 Bot、E2E リモート接続「K3 Connect」、External Code MCP & stdio MCP Hub、利用上限管理と 2 段階コードレビュー、ボタン 1 つの T3 設定移行を実現したオープンソース UI。",
-    forkBadge: "T3 Code 最新準拠フォーク · MIT オープンソース · 日本語対応",
-    heroTitle: ["T3 Code の最新に準拠。", "Bot とペイン分割を備えた", "次世代エージェント UI。"],
+      "最大 8 ペイン分割、記憶を持つ常駐 Bot と外部ボット統合、E2E リモート接続「K3 Connect」、同梱の K3 Agent、External Code MCP、コスト上限管理を備えたオープンソースのコーディングエージェント UI。",
+    forkBadge: "MIT オープンソース · 日本語対応 · 無料",
+    heroTitle: [
+      "複数エージェントも Bot も、",
+      "ひとつの画面で並列駆動。",
+      "オープンソース開発環境。",
+    ],
     heroSub:
-      "K3 Code は T3 Code をベースに Kinocode が開発するオープンソースのクローン（フォーク）です。本家の最新機能に追従しながら、マルチペイン分割・常駐 Bot・ボタン 1 つの T3 設定移行・完全クリーンなセキュリティ設計を提供します。",
+      "K3 Code は Kinocode が開発するオープンソースのコーディングエージェント UI です。最大 8 ペインの画面分割、記憶を持つ常駐 Bot と他社ボットの統合、E2E リモート接続（K3 Connect）、ログインだけで動き出す K3 Agent まで 1 つに備えています。",
     downloadForMac: "macOS 版をダウンロード",
     downloadForWindows: "Windows 版をダウンロード",
     downloadForLinux: "Linux 版をダウンロード",
@@ -45,10 +49,10 @@ export const ja: Messages = {
       "K3 Code は {t3}（MIT ライセンス）をベースに Kinocode がメンテナンスする独立フォークです（T3 Tools Inc. との提携はありません）。",
     screenshotAlt: "複数のコーディングエージェントをひとつの高速な画面で操作する K3 Code",
 
-    exclusiveEyebrow: "K3 Code だけの独自機能",
-    exclusiveTitle: "T3 Code の最新機能はそのまま。並列開発を加速する独自拡張。",
+    exclusiveEyebrow: "主な機能",
+    exclusiveTitle: "並列開発からリモート操作まで、1 つの画面で完結。",
     exclusiveSub:
-      "本家 T3 Code（v0.1.15 相当）のアップデートを継続的に取り込みつつ、マルチペイン分割・常駐 Bot・E2E の K3 Connect・External Code MCP・コスト上限と 2 段階レビューなどの独自機能を追加しています。",
+      "最大 8 ペイン分割、記憶と自動化を持つ常駐 Bot、E2E 暗号化の K3 Connect、External Code MCP とコスト上限管理まで、日々の開発を加速する機能を標準搭載しています。",
 
     panesBadge: "デスクトップ / Web",
     panesTitle: "マルチペイン分割ワークスペース",
@@ -130,11 +134,11 @@ export const ja: Messages = {
     securityEyebrow: "クリーンなセキュリティ設計",
     securityTitle: "セキュリティ的に、完全にクリーン。",
     securityBody:
-      "隠れたテレメトリ、勝手なデータ送信、トークンの再販は一切ありません。K3 Code は MIT ライセンスの完全オープンソースとして全コードを公開しており、本家 T3 Code との差分を誰でも検証できます。",
+      "隠れたテレメトリ、勝手なデータ送信、トークンの再販は一切ありません。K3 Code は MIT ライセンスの完全オープンソースとして全コードを公開しており、誰でも仕組みを検証できます。",
     securityPillars: [
       {
         title: "100% オープンソース（MIT）",
-        body: "すべてのソースコードを GitHub に公開。本家 T3 Code からの差分をコミット単位で確認できます。",
+        body: "すべてのソースコードを GitHub に公開。挙動や通信内容をコミット単位で誰でも確認できます。",
       },
       {
         title: "テレメトリ・不正通信ゼロ",
@@ -142,17 +146,17 @@ export const ja: Messages = {
       },
       {
         title: "データ領域の完全分離（~/.k3code）",
-        body: "T3 Code の ~/.t3 とは完全に独立して保存。既存環境や認証情報を壊す心配がありません。",
+        body: "専用のデータディレクトリ（~/.k3code）に独立保存。既存環境や認証情報を壊す心配がありません。",
       },
       {
-        title: "最新 T3 Code の修正に追従",
-        body: "本家 T3 Code の最新アップデートとセキュリティパッチを継続的に取り込み、常に安全な状態を保ちます。",
+        title: "E2E 暗号化 & 書き込み保護",
+        body: "K3 Connect の会話・操作・通知は E2E 暗号化。外部 MCP も既定オフ・権限プロファイル・即時停止で安全に制御します。",
       },
     ],
 
     harnessTitle: "自分のサブスクリプションをそのまま活用",
     harnessBody:
-      "K3 Code はトークンの上乗せ販売を行いません。Claude Code、Codex、Antigravity、OpenCode、Cursor、Grok、Kiro、Pi、OpenAI 互換 API、さらに任意の ACP エージェントまで、すでに契約済みの認証情報でそのまま動かせます。",
+      "K3 Code はトークンの上乗せ販売を行いません。Claude Code、Codex、Antigravity、OpenCode、Grok Build、Kiro、Pi、Muse Code、fx、OpenAI 互換 API、さらに任意の ACP エージェントまで、すでに契約済みの認証情報でそのまま動かせます。",
     googleSignIn: "Google でサインイン",
     harnessPoints: [
       "トークン再販なし・独自の利用制限なし",
@@ -180,8 +184,8 @@ export const ja: Messages = {
     openTitle: "すべて透明。自分でビルドもフォークも自由。",
     openPoints: [
       {
-        lead: "すべての差分を検証可能。",
-        rest: "GitHub 上で本家 T3 Code との違いをいつでも確認できます。",
+        lead: "すべてのコードを検証可能。",
+        rest: "MIT ライセンスで全ソースを GitHub に公開しており、誰でも仕組みを確認できます。",
       },
       {
         lead: "日本語デフォルト＆多言語対応。",
@@ -200,8 +204,8 @@ export const ja: Messages = {
     faqTitle: "導入前の疑問をまとめて解決",
     faqItems: [
       {
-        q: "K3 Code と本家 T3 Code の違いは何ですか？",
-        a: "K3 Code は本家 T3 Code（MIT ライセンス）の最新版に継続追従しつつ、Kinocode が独自機能を追加したフォークです。最大 8 ペインの画面分割、SOUL.md / MEMORY.md（20 世代履歴復元付き）を持つ常駐 Bot、ボタン 1 つの T3 Code 移行、日本語デフォルト対応などを備えています。",
+        q: "K3 Code と T3 Code の違いは何ですか？",
+        a: "K3 Code は T3 Code（MIT ライセンス）を起点に Kinocode が独自開発しているオープンソースアプリです。最大 8 ペインの画面分割、SOUL.md / MEMORY.md（20 世代履歴復元付き）を持つ常駐 Bot、他社ボットの統合、E2E 暗号化の K3 Connect、同梱の K3 Agent、日本語デフォルト対応など独自の進化を遂げています。",
       },
       {
         q: "T3 Code から移行すると、元の T3 Code のデータは消えたり壊れたりしますか？",
@@ -209,7 +213,7 @@ export const ja: Messages = {
       },
       {
         q: "セキュリティ的に安全ですか？怪しい通信やテレメトリはありませんか？",
-        a: "はい、完全にクリーンです。K3 Code は MIT ライセンスの 100% オープンソースとして GitHub に全コードを公開しており、隠れたテレメトリや無断データ送信、トークン再販は一切ありません。本家 T3 Code からの差分も誰でも検証できます。",
+        a: "はい、完全にクリーンです。K3 Code は MIT ライセンスの 100% オープンソースとして GitHub に全コードを公開しており、隠れたテレメトリや無断データ送信、トークン再販は一切ありません。誰でもソースコードから挙動を検証できます。",
       },
       {
         q: "K3 Connect は Kinocode アカウントなしでもセルフホストできますか？",
@@ -221,18 +225,18 @@ export const ja: Messages = {
       },
       {
         q: "K3 Code は無料で使えますか？",
-        a: "はい、K3 Code 本体およびすべての機能は完全無料・MIT ライセンスです。すでにお持ちの Claude Code、Codex、Cursor、OpenCode、Grok、Antigravity などのサブスクリプションや認証情報をそのまま接続して利用できます。",
+        a: "はい、K3 Code 本体およびすべての機能は完全無料・MIT ライセンスです。すでにお持ちの Claude Code、Codex、OpenCode、Grok Build、Antigravity などのサブスクリプションや認証情報をそのまま接続して利用できます。",
       },
     ],
 
-    ctaTitle: "T3 Code の体験を、もう一段上へ。",
+    ctaTitle: "複数エージェントとの開発を、もっと自由に。",
     ctaSub:
-      "K3 Code は無料・オープンソース。今すぐダウンロードして、ボタン 1 つで T3 Code の設定を引き継ぎ、Bot とペイン分割を使い始めましょう。",
+      "K3 Code は無料・オープンソース。今すぐダウンロードして、マルチペイン並列・常駐 Bot・K3 Connect を体験しましょう。",
   },
   download: {
     title: "K3 Code をダウンロード（macOS / Windows / Linux）| K3 Code",
     description:
-      "K3 Code デスクトップアプリ（macOS、Windows、Linux）を直接ダウンロード。T3 Code 準拠・MIT ライセンスのオープンソースフォーク。",
+      "K3 Code デスクトップアプリ（macOS、Windows、Linux）を直接ダウンロード。MIT ライセンスのオープンソース AI コーディングエージェント UI。",
     breadcrumb: "ダウンロード",
     heading: "K3 Code をダウンロード",
     channelLabel: "リリースチャンネル",

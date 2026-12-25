@@ -4,9 +4,9 @@ export const es: Messages = {
   layout: {
     defaultTitle: "K3 Code",
     defaultDescription:
-      "K3 Code es un fork de código abierto de T3 Code mantenido por Kinocode. Sigue la última versión de T3 Code e incluye paneles divididos, Bots con memoria, migración de T3 en 1 clic y seguridad limpia.",
+      "K3 Code es un espacio de trabajo open-source para agentes de programación creado por Kinocode, con hasta 8 paneles divididos, Bots persistentes y externos, acceso remoto E2E K3 Connect y K3 Agent integrado.",
     socialImageAlt:
-      "K3 Code: interfaz de código abierto compatible con T3 Code con Bots, paneles divididos y migración en 1 clic.",
+      "K3 Code: espacio de trabajo open-source para agentes de programación con Bots, paneles divididos y acceso remoto E2E.",
     homeLabel: "Inicio de K3 Code",
     navFeatures: "Funciones",
     navMigration: "Migración T3",
@@ -21,18 +21,18 @@ export const es: Messages = {
     upstreamLink: "T3 Code original",
     shareOnX: "Compartir en X",
     shareText:
-      "K3 Code: Fork open source compatible con T3 Code con 8 paneles divididos, Bots con memoria y migración en 1 clic.",
+      "K3 Code: espacio de trabajo open-source con 8 paneles divididos, Bots persistentes, bots externos y acceso remoto E2E.",
     keywords:
       "K3 Code, fork T3 Code, interfaz agentes IA, Claude Code GUI, Codex GUI, paneles divididos, Bots IA, MIT",
   },
   home: {
-    title: "K3 Code | Interfaz compatible con T3 Code con Bots y paneles divididos",
+    title: "K3 Code | Espacio de trabajo multiagente open-source con Bots y paneles",
     description:
-      "Fork open source de T3 Code (v0.1.15) con paneles divididos, Bots persistentes, acceso remoto E2E K3 Connect, External Code MCP y stdio Hub, límites de gasto y revisión en dos etapas.",
-    forkBadge: "Fork compatible con T3 Code · Código abierto MIT",
-    heroTitle: ["Basado en el último T3 Code.", "Potenciado con Bots", "y paneles divididos."],
+      "Espacio de trabajo open-source con hasta 8 paneles divididos, Bots persistentes y externos, acceso remoto E2E K3 Connect, K3 Agent integrado, External Code MCP y límites de gasto.",
+    forkBadge: "Open Source MIT · Gratis · Desktop, Mobile y Web",
+    heroTitle: ["Ejecuta todos tus agentes", "y Bots persistentes", "en un solo espacio rápido."],
     heroSub:
-      "K3 Code es un fork limpio y de código abierto de T3 Code mantenido por Kinocode. Mantente al día con T3 Code mientras disfrutas de espacios divididos, Bots con memoria y migración de T3 en 1 clic.",
+      "K3 Code es un espacio de trabajo open-source creado por Kinocode. Reúne hasta 8 paneles divididos, Bots persistentes y bots externos, acceso remoto E2E con K3 Connect y K3 Agent integrado.",
     downloadForMac: "Descargar para macOS",
     downloadForWindows: "Descargar para Windows",
     downloadForLinux: "Descargar para Linux",
@@ -45,10 +45,10 @@ export const es: Messages = {
     screenshotAlt:
       "K3 Code ejecutando múltiples agentes de programación en una sola interfaz rápida",
 
-    exclusiveEyebrow: "Exclusivo de K3 Code",
-    exclusiveTitle: "Todo lo del último T3 Code, más funciones pensadas para trabajar en paralelo.",
+    exclusiveEyebrow: "Funciones principales",
+    exclusiveTitle: "Del desarrollo en paralelo al acceso remoto, todo en una ventana.",
     exclusiveSub:
-      "Integramos continuamente T3 Code (v0.1.15+) y añadimos paneles divididos, Bots, K3 Connect E2E, External Code MCP, límites de gasto y revisión verificada.",
+      "Incluye de serie hasta 8 paneles divididos, Bots con memoria y automatización, K3 Connect cifrado E2E, External Code MCP y límites de gasto.",
 
     panesBadge: "Escritorio y Web",
     panesTitle: "Espacio de trabajo multipanel",
@@ -150,14 +150,14 @@ export const es: Messages = {
         body: "Totalmente separado de ~/.t3 para no alterar tu instalación ni tus credenciales.",
       },
       {
-        title: "Al día con T3 Code",
-        body: "Integra continuamente las mejoras y parches de seguridad del T3 Code oficial.",
+        title: "Cifrado E2E y protección de escritura",
+        body: "Las conversaciones, acciones y notificaciones de K3 Connect viajan cifradas de extremo a extremo, y el MCP externo viene desactivado por defecto con perfiles y pausa instantánea.",
       },
     ],
 
     harnessTitle: "Trae tu propia suscripción",
     harnessBody:
-      "K3 Code no revende tokens. Conecta Claude Code, Codex, Antigravity, OpenCode, Cursor, Grok, Kiro, Pi, APIs compatibles con OpenAI o cualquier agente ACP con tus cuentas actuales.",
+      "K3 Code no revende tokens. Conecta Claude Code, Codex, Antigravity, OpenCode, Grok Build, Kiro, Pi, Muse Code, fx, APIs compatibles con OpenAI o cualquier agente ACP con tus cuentas actuales.",
     googleSignIn: "Iniciar sesión con Google",
     harnessPoints: [
       "Sin recargos ni límites artificiales",
@@ -222,18 +222,18 @@ export const es: Messages = {
       },
       {
         q: "¿K3 Code es gratuito?",
-        a: "Sí, totalmente gratuito bajo licencia MIT. Conectas tus propias suscripciones de Claude Code, Codex, Cursor, OpenCode, Grok o Antigravity.",
+        a: "Sí, totalmente gratuito bajo licencia MIT. Conectas tus propias suscripciones de Claude Code, Codex, OpenCode, Grok Build o Antigravity.",
       },
     ],
 
-    ctaTitle: "¿Listo para llevar T3 Code al siguiente nivel?",
+    ctaTitle: "Desarrolla más rápido con todos tus agentes unidos.",
     ctaSub:
-      "Descarga K3 Code gratis, importa tu configuración de T3 Code en un clic y empieza con Bots y paneles divididos.",
+      "Descarga K3 Code gratis y empieza a usar paneles divididos, Bots persistentes y acceso remoto E2E.",
   },
   download: {
     title: "Descargar K3 Code (macOS, Windows, Linux) | K3 Code",
     description:
-      "Descarga K3 Code directamente para macOS, Windows o Linux. Fork de código abierto MIT de T3 Code por Kinocode.",
+      "Descarga K3 Code directamente para macOS, Windows o Linux. Espacio de trabajo open-source bajo licencia MIT.",
     breadcrumb: "Descargar",
     heading: "Descargar K3 Code",
     channelLabel: "Canal de lanzamiento",

@@ -9,7 +9,7 @@ import { GITHUB_REPOSITORY_URL, UPSTREAM_REPOSITORY_URL } from "../lib/site";
 
 const title = "K3 Code vs T3 Code 徹底比較 & 1クリック移行ガイド | K3 Code";
 const description =
-  "T3 Code（v0.1.15 追従）の最新機能に、日本語デフォルト・最大8分割ペイン・常駐 Bot・K3 Connect（E2E リモート接続）・External Code MCP / stdio MCP Hub・コスト上限管理＆2段階コードレビュー・1クリック移行を加えた K3 Code の違いを比較します。";
+  "T3 Code（MIT）を起点に独自進化した K3 Code と T3 Code の違いを徹底比較。日本語デフォルト・最大8分割ペイン・常駐 Bot・外部ボット統合・K3 Connect（E2E リモート接続）・同梱 K3 Agent・External Code MCP・1クリック移行を一覧できます。";
 
 const rows = [
   {
@@ -18,9 +18,9 @@ const rows = [
     k3: "MIT ライセンス（kinocode-jp/k3code / 本家の著作権を保持）",
   },
   {
-    category: "最新機能への追従",
+    category: "開発方針",
     t3: "アップストリーム本家",
-    k3: "T3 Code v0.1.15 相当を含む最新リリースに継続追従",
+    k3: "T3 Code（MIT）を起点に独自ロードマップで開発（必要な上流修正も適宜取り込み）",
   },
   {
     category: "初期表示言語",
@@ -35,22 +35,32 @@ const rows = [
   {
     category: "常駐ボット（Bots）",
     t3: "未対応",
-    k3: "SOUL.md / MEMORY.md（20世代履歴復元）・カスタムアイコン・上下ブックマークバー・見回り/自己改善スケジュール・モバイル Bot ハブ",
+    k3: "SOUL.md / MEMORY.md（20世代履歴復元）・カスタムアイコン・上下ブックマークバー・見回り/自己改善・予約タスクの Bot 実行・承認待ち一覧・モバイル Bot ハブ",
+  },
+  {
+    category: "外部ボット",
+    t3: "未対応",
+    k3: "ChatGPT Dots・Claude Duet・Muse・Grok Bot を同じ一覧に集約（Dots・Duet・Muse はスレッドの横に並置）",
+  },
+  {
+    category: "同梱エージェント",
+    t3: "なし",
+    k3: "K3 Agent（K3 Connect にログインするだけで即利用可能・追加インストールや API キー不要）",
   },
   {
     category: "スレッド生産性 & 設定 UX",
     t3: "基本スレッド操作",
-    k3: "新スレッド引き継ぎ時の自動対応済・スヌーズ・編集＆表示維持対応ショートプロンプト・質問候補同時生成・クイックメニュー付き整理設定画面",
+    k3: "Tab 確定の次手提案・新スレッド引き継ぎ時の自動対応済・スヌーズ・編集＆表示維持対応ショートプロンプト・クイックメニュー付き整理設定画面",
   },
   {
     category: "リモート接続 & モバイル",
     t3: "T3 Connect（クラウド中心）",
-    k3: "K3 Connect（Kinocode Cloud 同一アカウント自動同期 / 自前 Docker k3-relay の2択・E2E 暗号化・iOS/Android・通知クイック返信・無人ホスト登録）",
+    k3: "K3 Connect（Kinocode Cloud 同一アカウント自動同期 / 自前 Docker k3-relay の2択・E2E 暗号化・iOS/Android・通知クイック返信・無人ホスト登録・PC 間ハンドオフ）",
   },
   {
     category: "クラウド・Google 連携",
     t3: "基本プロバイダー設定",
-    k3: "Google One / Antigravity アカウント別利用枠・Google Colab GPU・クラウドストレージ同期・OpenDesign CLI 自動登録・Skydive（デスクトップ操作）",
+    k3: "Google One / Antigravity アカウント別利用枠・Google Colab GPU・クラウドストレージ同期・OpenDesign CLI 自動登録・OpenAI Skydive の起動",
   },
   {
     category: "外部 MCP / ローカル Hub",
@@ -74,8 +84,8 @@ const rows = [
   },
   {
     category: "対応エージェント",
-    t3: "Claude Code / Codex / Cursor / OpenCode / Grok 等",
-    k3: "T3 Code の全プロバイダー + 補助モデル / 手動・自動フォールバック + 日本語最適化",
+    t3: "Claude Code / Codex / Grok Build / OpenCode 等",
+    k3: "T3 Code の全プロバイダー + K3 Agent・OpenDesign CLI・Mistral Vibe + 補助モデル / 手動・自動フォールバック + 日本語最適化",
   },
   {
     category: "セキュリティ / 課金",
@@ -102,8 +112,8 @@ const compareFaqs = [
     a: "はい。外部 MCP（/mcp）や External Code MCP は既定オフになっており、Off / Read-only / Standard / Power の4段階プロファイル、対象プロジェクト制限、ワンクリックの書き込み一時停止（Writes paused）で細かく制御できます。編集時は検証失敗で自動ロールバックされ、通信内容はリレー側に保存されません。",
   },
   {
-    q: "T3 Code の新機能は K3 Code でも使えますか？",
-    a: "はい。K3 Code はアップストリームの T3 Code を継続的にマージしているため、最新プロバイダーや機能改善に追従しつつ K3 Code 独自機能を使えます。",
+    q: "K3 Code は T3 Code と完全に同じ仕様ですか？",
+    a: "いいえ。T3 Code（MIT）を起点に Kinocode が独自開発を進めており、マルチペイン分割、常駐 Bot、他社ボット統合、K3 Connect、同梱の K3 Agent など独自の設計と機能を備えています。設定や履歴はボタン 1 つで移行できます。",
   },
 ];
 
@@ -131,8 +141,8 @@ const jsonLd = [
       <div class="doc-eyebrow">COMPARISON &amp; MIGRATION</div>
       <h1 class="doc-title">K3 Code vs T3 Code<br />違いと 1 クリック移行ガイド</h1>
       <p class="doc-lead">
-        K3 Code は MIT ライセンスの <a href={UPSTREAM_REPOSITORY_URL} target="_blank" rel="noopener noreferrer">T3 Code</a> をベースに、
-        アップストリームの最新リリースへ追従しながら <strong>日本語デフォルト・最大 8 ペイン分割・常駐 Bot・非破壊 1 クリック移行</strong> を加えたオープンソースフォークです。
+        K3 Code は MIT ライセンスの <a href={UPSTREAM_REPOSITORY_URL} target="_blank" rel="noopener noreferrer">T3 Code</a> を起点に、
+        <strong>日本語デフォルト・最大 8 ペイン分割・常駐 Bot＆他社ボット統合・K3 Connect・非破壊 1 クリック移行</strong> へと独自進化したオープンソースのエージェント UI です。
       </p>
       <div class="doc-actions">
         <a
@@ -227,7 +237,7 @@ const jsonLd = [
         <h2>乗り換えユーザーが評価する 5 つの独自拡張</h2>
         <ul class="doc-bullets">
           <li>
-            <strong>最大 8 ペインの縦横ネスト分割</strong>: タブを行き来せず、Claude Code・Codex・Cursor を同時に監視・操作できます。
+            <strong>最大 8 ペインの縦横ネスト分割</strong>: タブを行き来せず、Claude Code・Codex・Grok Build を同時に監視・操作できます。
           </li>
           <li>
             <strong>記憶を持つ常駐 Bot</strong>: <code>SOUL.md</code> と <code>MEMORY.md</code> で役割と学習記憶を保持し、定期実行や Webhook で自律稼働します。

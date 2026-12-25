@@ -4,8 +4,9 @@ export const sv: Messages = {
   layout: {
     defaultTitle: "K3 Code",
     defaultDescription:
-      "K3 Code är Kinocodes vidareutveckling av T3 Code med öppen källkod, delade arbetsytor och botar med minne.",
-    socialImageAlt: "K3 Code med flera kodagenter, delade paneler och botar.",
+      "K3 Code är en öppen arbetsyta för kodagenter från Kinocode med upp till åtta paneler, botar med minne och externa botar, krypterad fjärråtkomst via K3 Connect och inbyggd K3 Agent.",
+    socialImageAlt:
+      "K3 Code: öppen arbetsyta med flera kodagenter, delade paneler, botar och krypterad fjärråtkomst.",
     homeLabel: "K3 Codes startsida",
     navFeatures: "Funktioner",
     navMigration: "Flytta från T3 Code",
@@ -19,18 +20,19 @@ export const sv: Messages = {
     basedOnT3: "Bygger på T3 Code (MIT) · Underhålls av Kinocode · Fristående från T3 Tools Inc.",
     upstreamLink: "Originalprojektet T3 Code",
     shareOnX: "Dela på X",
-    shareText: "K3 Code kombinerar T3 Code med åtta paneler, botar med minne och enkel import.",
+    shareText:
+      "K3 Code: öppen arbetsyta för kodagenter med åtta paneler, botar med minne, externa botar och K3 Connect.",
     keywords:
       "K3 Code, T3 Code, kodagenter, Claude Code, Codex, delade paneler, botar, öppen källkod, Kinocode",
   },
   home: {
-    title: "K3 Code | Kodagenter, botar och delade paneler",
+    title: "K3 Code | Öppen arbetsyta för kodagenter, botar och delade paneler",
     description:
-      "Använd flera kodagenter i samma arbetsyta med botar, fjärråtkomst via K3 Connect och kostnadsgränser.",
-    forkBadge: "Bygger på T3 Code · Öppen källkod (MIT)",
-    heroTitle: ["Bygger på T3 Code.", "Med botar och", "delade paneler."],
+      "Använd flera kodagenter i samma arbetsyta med upp till åtta paneler, botar, externa botar, krypterad K3 Connect, inbyggd K3 Agent och kostnadsgränser.",
+    forkBadge: "Öppen källkod (MIT) · Gratis · Dator, Mobil & Webb",
+    heroTitle: ["Kör alla kodagenter", "och botar med minne", "i en snabb arbetsyta."],
     heroSub:
-      "Kinocode underhåller K3 Code och tar in uppdateringar från T3 Code. Importera dina trådar och arbeta i flera paneler med botar som minns dina instruktioner.",
+      "K3 Code är en öppen arbetsyta för kodagenter från Kinocode. Kombinera upp till åtta paneler, egna och externa botar, krypterad fjärråtkomst via K3 Connect och inbyggd K3 Agent.",
     downloadForMac: "Ladda ned för macOS",
     downloadForWindows: "Ladda ned för Windows",
     downloadForLinux: "Ladda ned för Linux",
@@ -41,10 +43,10 @@ export const sv: Messages = {
     forkNotice:
       "K3 Code är en fristående MIT-licensierad variant av {t3} som underhålls av Kinocode utan koppling till T3 Tools Inc.",
     screenshotAlt: "Flera kodagenter i K3 Codes skrivbordsapp",
-    exclusiveEyebrow: "Unikt för K3 Code",
-    exclusiveTitle: "T3 Code med fler möjligheter",
+    exclusiveEyebrow: "Huvudfunktioner",
+    exclusiveTitle: "Från parallell kodning till fjärråtkomst i ett enda fönster.",
     exclusiveSub:
-      "Vi följer utvecklingen av T3 Code och lägger till funktioner för dig som arbetar med flera agenter.",
+      "Inbyggt från start: upp till åtta delade paneler, botar med minne och scheman, krypterad K3 Connect, extern MCP och kostnadsgränser.",
     panesBadge: "Arbetsytor",
     panesTitle: "Upp till åtta paneler",
     panesBody: "Visa flera trådar och jämför ändringar sida vid sida.",
@@ -122,8 +124,8 @@ export const sv: Messages = {
       { title: "Ingen dold spårning", body: "K3 Code körs lokalt på din dator." },
       { title: "Separata data", body: "Inställningarna i ~/.k3code hålls åtskilda från ~/.t3." },
       {
-        title: "Uppdateringar",
-        body: "Vi tar in förbättringar och säkerhetsuppdateringar från T3 Code.",
+        title: "Totalsträckskryptering och skrivskydd",
+        body: "Chattar, åtgärder och aviseringar i K3 Connect är krypterade hela vägen, och extern MCP är avstängd som standard med profiler och snabb skrivpaus.",
       },
     ],
     harnessTitle: "Använd ditt eget abonnemang",
@@ -186,12 +188,13 @@ export const sv: Messages = {
         a: "Ja. K3 Code har MIT-licens. Du använder dina egna abonnemang för agenterna.",
       },
     ],
-    ctaTitle: "Kom igång med K3 Code",
-    ctaSub: "Ladda ned appen och anslut dina agenter.",
+    ctaTitle: "Bygg snabbare med alla agenter samlade.",
+    ctaSub: "Ladda ned K3 Code gratis och kom igång med delade paneler, botar och K3 Connect.",
   },
   download: {
     title: "Ladda ned K3 Code för macOS, Windows och Linux",
-    description: "Hämta K3 Code, Kinocodes vidareutveckling av T3 Code med öppen källkod.",
+    description:
+      "Ladda ned K3 Code för macOS, Windows eller Linux. Öppen arbetsyta för kodagenter under MIT-licens.",
     breadcrumb: "Ladda ned",
     heading: "Ladda ned K3 Code",
     channelLabel: "Utgåva",

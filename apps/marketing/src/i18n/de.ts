@@ -4,9 +4,9 @@ export const de: Messages = {
   layout: {
     defaultTitle: "K3 Code",
     defaultDescription:
-      "K3 Code ist ein Open-Source-Fork von T3 Code, gepflegt von Kinocode. Kompatibel mit dem neuesten T3 Code – erweitert um Split-Panes, Bots mit Gedächtnis, 1-Klick-Migration und saubere Sicherheit.",
+      "K3 Code ist ein Open-Source-Workspace für Coding-Agenten von Kinocode mit bis zu 8 Split-Panes, persistenten und externen Bots, E2E-Fernzugriff über K3 Connect und integriertem K3 Agent.",
     socialImageAlt:
-      "K3 Code: T3-Code-kompatible Open-Source-Oberfläche für Coding-Agenten mit Bots, Split-Panes und 1-Klick-Migration.",
+      "K3 Code: Open-Source-Workspace für Coding-Agenten mit Bots, Split-Panes und E2E-Fernzugriff.",
     homeLabel: "K3 Code Startseite",
     navFeatures: "Funktionen",
     navMigration: "T3-Migration",
@@ -21,18 +21,18 @@ export const de: Messages = {
     upstreamLink: "Original T3 Code",
     shareOnX: "Auf X teilen",
     shareText:
-      "K3 Code: T3-Code-kompatibler Open-Source-Fork mit 8 Split-Panes, persistenten Bots und 1-Klick-Migration.",
+      "K3 Code: Open-Source-Workspace mit 8 Split-Panes, persistenten Bots, externen Bots und E2E-Fernzugriff.",
     keywords:
       "K3 Code, T3 Code Fork, Coding-Agenten UI, Claude Code GUI, Codex GUI, Split-Panes, KI Bots, MIT",
   },
   home: {
-    title: "K3 Code | T3-Code-kompatible Agenten-UI mit Bots & Split-Panes",
+    title: "K3 Code | Open-Source Multi-Agent Workspace mit Bots & Split-Panes",
     description:
-      "Open-Source-Fork von T3 Code (v0.1.15) mit Split-Panes, persistenten Bots, E2E-Fernzugriff per K3 Connect, External Code MCP & stdio Hub, Ausgabenlimits und zweistufigem Code-Review.",
-    forkBadge: "T3-Code-kompatibler Fork · MIT Open Source",
-    heroTitle: ["Auf Basis des neuesten T3 Code.", "Erweitert um Bots", "und Split-Panes."],
+      "Open-Source-Workspace für Coding-Agenten mit bis zu 8 Split-Panes, persistenten und externen Bots, E2E-Fernzugriff über K3 Connect, integriertem K3 Agent, External Code MCP und Ausgabenlimits.",
+    forkBadge: "MIT Open Source · Kostenlos · Desktop, Mobile & Web",
+    heroTitle: ["Alle Coding-Agenten", "und persistenten Bots", "in einem schnellen Workspace."],
     heroSub:
-      "K3 Code ist ein sauberer Open-Source-Fork von T3 Code von Kinocode. Bleibe mit dem neuesten T3 Code kompatibel und nutze Multi-Pane-Workspaces, persistente Bots und 1-Klick-Migration.",
+      "K3 Code ist ein Open-Source-Workspace von Kinocode. Kombiniere bis zu 8 Split-Panes, persistente und externe Bots, E2E-Fernzugriff per K3 Connect und den integrierten K3 Agent in einer App.",
     downloadForMac: "Für macOS laden",
     downloadForWindows: "Für Windows laden",
     downloadForLinux: "Für Linux laden",
@@ -44,10 +44,10 @@ export const de: Messages = {
       "K3 Code ist ein unabhängiger MIT-lizenzierter Fork von {t3}, gepflegt von Kinocode (nicht verbunden mit T3 Tools Inc.).",
     screenshotAlt: "K3 Code Desktop-App mit mehreren Coding-Agenten in einer schnellen Oberfläche",
 
-    exclusiveEyebrow: "Exklusiv in K3 Code",
-    exclusiveTitle: "Alles aus dem neuesten T3 Code – plus Power-Features für paralleles Arbeiten.",
+    exclusiveEyebrow: "Kernfunktionen",
+    exclusiveTitle: "Vom parallelen Entwickeln bis zum Fernzugriff in einem Fenster.",
     exclusiveSub:
-      "Wir übernehmen laufend Upstream-Updates von T3 Code (v0.1.15+) und ergänzen Split-Panes, Bots, K3 Connect E2E, External Code MCP sowie Ausgaben- und Review-Kontrollen.",
+      "Ab Werk dabei: bis zu 8 Split-Panes, Bots mit Gedächtnis und Automatisierung, E2E-verschlüsseltes K3 Connect, External Code MCP sowie Ausgaben- und Review-Guardrails.",
 
     panesBadge: "Desktop & Web",
     panesTitle: "Multi-Pane-Split-Workspace",
@@ -144,14 +144,14 @@ export const de: Messages = {
         body: "Vollständig getrennt von ~/.t3 – bestehende Daten und Zugänge bleiben unangetastet.",
       },
       {
-        title: "Folgt dem neuesten T3 Code",
-        body: "Übernimmt laufend Verbesserungen und Sicherheits-Patches von T3 Code.",
+        title: "E2E-Verschlüsselung & Schreibschutz",
+        body: "Chats, Aktionen und Benachrichtigungen über K3 Connect sind Ende-zu-Ende-verschlüsselt. Externes MCP ist standardmäßig aus, mit Profilen und sofortigem Schreibstopp.",
       },
     ],
 
     harnessTitle: "Nutze dein bestehendes Abo",
     harnessBody:
-      "K3 Code verkauft keine Token weiter. Verbinde Claude Code, Codex, Antigravity, OpenCode, Cursor, Grok, Kiro, Pi, OpenAI-kompatible APIs oder beliebige ACP-Agenten.",
+      "K3 Code verkauft keine Token weiter. Verbinde Claude Code, Codex, Antigravity, OpenCode, Grok Build, Kiro, Pi, Muse Code, fx, OpenAI-kompatible APIs oder beliebige ACP-Agenten.",
     googleSignIn: "Mit Google anmelden",
     harnessPoints: [
       "Kein Aufschlag, keine künstlichen Limits",
@@ -216,18 +216,18 @@ export const de: Messages = {
       },
       {
         q: "Ist K3 Code kostenlos?",
-        a: "Ja, komplett kostenlos unter der MIT-Lizenz. Du nutzt einfach deine vorhandenen Abos (Claude Code, Codex, Cursor, OpenCode, Grok, Antigravity).",
+        a: "Ja, komplett kostenlos unter der MIT-Lizenz. Du nutzt einfach deine vorhandenen Abos (Claude Code, Codex, OpenCode, Grok Build, Antigravity).",
       },
     ],
 
-    ctaTitle: "Bereit für das nächste Level nach T3 Code?",
+    ctaTitle: "Schneller entwickeln mit allen Agenten an einem Ort.",
     ctaSub:
-      "Lade K3 Code kostenlos herunter, übernimm deine T3-Code-Einstellungen mit einem Klick und starte mit Bots und Split-Panes.",
+      "Lade K3 Code kostenlos herunter und starte direkt mit Split-Panes, persistenten Bots und K3 Connect.",
   },
   download: {
     title: "K3 Code herunterladen (macOS, Windows, Linux) | K3 Code",
     description:
-      "Lade K3 Code direkt für macOS, Windows oder Linux herunter. MIT-lizenzierter Open-Source-Fork von T3 Code.",
+      "Lade K3 Code direkt für macOS, Windows oder Linux herunter. Open-Source-Workspace unter MIT-Lizenz.",
     breadcrumb: "Download",
     heading: "K3 Code herunterladen",
     channelLabel: "Release-Kanal",

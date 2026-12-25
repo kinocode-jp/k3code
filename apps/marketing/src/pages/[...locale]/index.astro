@@ -3,6 +3,11 @@ import { getImage, Image } from "astro:assets";
 import heroScreenshot from "../../assets/k3-hero.webp";
 import splitPanesScreenshot from "../../assets/k3-split-panes.webp";
 import botsScreenshot from "../../assets/k3-bots.webp";
+import connectScreenshot from "../../assets/wf-connect.webp";
+import externalBotsScreenshot from "../../assets/wf-external-bots.webp";
+import usageScreenshot from "../../assets/wf-usage.webp";
+import devicesScreenshot from "../../assets/wf-devices.webp";
+import botAutomationScreenshot from "../../assets/wf-bot-automation.webp";
 import t3ImportScreenshot from "../../assets/k3-t3-import.webp";
 import Layout from "../../layouts/Layout.astro";
 import InteractiveFeatureShowcase from "../../components/InteractiveFeatureShowcase.astro";
@@ -11,6 +16,7 @@ import { MARKETING_STATS } from "../../lib/stats";
 import { faqJsonLd, softwareJsonLd, videoJsonLd } from "../../lib/seo";
 import { messagesFor } from "../../i18n";
 import { sectionsFor } from "../../i18n/sections";
+import { moreFeaturesFor } from "../../i18n/moreFeatures";
 import { fillTemplate, localeStaticPaths, localizedHref, templateParts } from "../../i18n/locales";
 
 export const getStaticPaths = localeStaticPaths;
@@ -18,6 +24,18 @@ export const getStaticPaths = localeStaticPaths;
 const { locale } = Astro.props;
 const t = messagesFor(locale).home;
 const s = sectionsFor(locale);
+const moreFeatures = moreFeaturesFor(locale);
+const [
+  featK3Agent,
+  featExternalBots,
+  featHandoff,
+  featDevices,
+  featNextPrompt,
+  featUsage,
+  featRunAsBot,
+  featMail,
+] = moreFeatures.items;
+const fv = moreFeatures.visual;
 const downloadHref = localizedHref(locale, "/download");
 const appsHref = locale === "ja" ? "/apps" : "/en/apps";
 const compareHref = locale === "ja" ? "/compare" : "/en/compare";
@@ -162,7 +180,7 @@ const demoMobilePoster = locale === "ja" ? "/videos/poster-mobile.webp" : "/vide
 
     <div class="container hero-inner">
       <div class="hero-badge-wrap" data-rise>
-        <a class="hero-badge" href={UPSTREAM_REPOSITORY_URL} target="_blank" rel="noopener noreferrer">
+        <a class="hero-badge" href={GITHUB_REPOSITORY_URL} target="_blank" rel="noopener noreferrer">
           <span class="hero-badge-dot" aria-hidden="true"></span>
           <span>{t.forkBadge}</span>
         </a>
@@ -488,41 +506,18 @@ const demoMobilePoster = locale === "ja" ? "/videos/poster-mobile.webp" : "/vide
             </ul>
           </div>
 
-          <div class="tile bot-visual connect-visual">
-            <div class="bot-head">
-              <div class="bot-avatar" aria-hidden="true">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4.9 19.1C1 15.2 1 8.8 4.9 4.9"/><path d="M7.8 16.2c-2.3-2.3-2.3-6.1 0-8.5"/><circle cx="12" cy="12" r="2"/><path d="M16.2 7.8c2.3 2.3 2.3 6.1 0 8.5"/><path d="M19.1 4.9C23 8.8 23 15.1 19.1 19"/></svg>
-              </div>
-              <div class="bot-meta">
-                <div class="bot-name">{t.connectVisualTitle}</div>
-                <div class="bot-sub">wss://relay · OAuth 2.1</div>
-              </div>
-              <span class="bot-schedule-pill">{t.connectVisualE2E}</span>
-            </div>
-
-            <div class="connect-modes">
-              <div class="connect-mode connect-mode--primary">
-                <div class="connect-mode-head">
-                  <strong>{t.connectVisualCloudTitle}</strong>
-                  <span class="pane-tag">OAuth</span>
-                </div>
-                <p>{t.connectVisualCloudDesc}</p>
-              </div>
-              <div class="connect-mode">
-                <div class="connect-mode-head">
-                  <strong>{t.connectVisualSelfHostTitle}</strong>
-                  <span class="pane-tag">Docker</span>
-                </div>
-                <p>{t.connectVisualSelfHostDesc}</p>
-              </div>
-            </div>
-
-            <div class="connect-tag-row">
-              {t.connectVisualTags.map((tag) => (
-                <span class="connect-chip">{tag}</span>
-              ))}
-            </div>
-          </div>
+          <figure class="feature-shot-frame">
+            <Image
+              src={connectScreenshot}
+              alt={t.connectTitle}
+              widths={[680, 1080, 1440]}
+              sizes="(max-width: 960px) calc(100vw - 40px), 640px"
+              format="webp"
+              quality={90}
+              loading="lazy"
+              decoding="async"
+            />
+          </figure>
         </div>
 
         <!-- Feature 4: External Code MCP, Spend Limits & 2-Stage Review -->
@@ -571,6 +566,155 @@ const demoMobilePoster = locale === "ja" ? "/videos/poster-mobile.webp" : "/vide
             </div>
           </div>
         </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="more-features" class="sec-workflow">
+    <div class="container">
+      <div class="section-head">
+        <span class="eyebrow">{moreFeatures.eyebrow}</span>
+        <h2>{moreFeatures.title}</h2>
+        <p>{moreFeatures.sub}</p>
+      </div>
+
+      <div class="workflow-bento">
+        <!-- Row 1 Left: External Bots (real screenshot) -->
+        <article class="tile wf-card wf-card--wide wf-card--accent">
+          <div class="wf-copy">
+            <span class="wf-badge">{featExternalBots.badge}</span>
+            <h3>{featExternalBots.title}</h3>
+            <p>{featExternalBots.body}</p>
+          </div>
+          <figure class="wf-shot-frame">
+            <Image
+              src={externalBotsScreenshot}
+              alt={featExternalBots.title}
+              widths={[640, 960, 1280]}
+              sizes="(max-width: 820px) calc(100vw - 64px), 560px"
+              format="webp"
+              quality={90}
+              loading="lazy"
+              decoding="async"
+            />
+          </figure>
+        </article>
+
+        <!-- Row 1 Right: Usage & Quotas (real screenshot) -->
+        <article class="tile wf-card wf-card--wide">
+          <div class="wf-copy">
+            <span class="wf-badge">{featUsage.badge}</span>
+            <h3>{featUsage.title}</h3>
+            <p>{featUsage.body}</p>
+          </div>
+          <figure class="wf-shot-frame">
+            <Image
+              src={usageScreenshot}
+              alt={featUsage.title}
+              widths={[640, 960, 1280]}
+              sizes="(max-width: 820px) calc(100vw - 64px), 560px"
+              format="webp"
+              quality={90}
+              loading="lazy"
+              decoding="async"
+            />
+          </figure>
+        </article>
+
+        <!-- Row 2 Left: Simulators & Devices (real screenshot) -->
+        <article class="tile wf-card wf-card--wide">
+          <div class="wf-copy">
+            <span class="wf-badge">{featDevices.badge}</span>
+            <h3>{featDevices.title}</h3>
+            <p>{featDevices.body}</p>
+          </div>
+          <figure class="wf-shot-frame">
+            <Image
+              src={devicesScreenshot}
+              alt={featDevices.title}
+              widths={[640, 960, 1280]}
+              sizes="(max-width: 820px) calc(100vw - 64px), 560px"
+              format="webp"
+              quality={90}
+              loading="lazy"
+              decoding="async"
+            />
+          </figure>
+        </article>
+
+        <!-- Row 2 Right: Scheduled Bots (real screenshot) -->
+        <article class="tile wf-card wf-card--wide">
+          <div class="wf-copy">
+            <span class="wf-badge">{featRunAsBot.badge}</span>
+            <h3>{featRunAsBot.title}</h3>
+            <p>{featRunAsBot.body}</p>
+          </div>
+          <figure class="wf-shot-frame">
+            <Image
+              src={botAutomationScreenshot}
+              alt={featRunAsBot.title}
+              widths={[640, 960, 1280]}
+              sizes="(max-width: 820px) calc(100vw - 64px), 560px"
+              format="webp"
+              quality={90}
+              loading="lazy"
+              decoding="async"
+            />
+          </figure>
+        </article>
+
+        <!-- Row 3 Card 1: K3 Agent -->
+        <article class="tile wf-card wf-card--compact">
+          <div class="wf-micro wf-micro-bot" aria-hidden="true">
+            <span class="wf-chip wf-chip--mono">K3 Agent</span>
+            <span class="wf-status-ok wf-status-ok--xs"><i class="wf-dot-ok"></i>{fv.k3AgentReady}</span>
+            <span class="wf-chip wf-chip--ok">✓ {fv.k3AgentNoKey}</span>
+          </div>
+          <div class="wf-copy">
+            <span class="wf-badge">{featK3Agent.badge}</span>
+            <h3>{featK3Agent.title}</h3>
+            <p>{featK3Agent.body}</p>
+          </div>
+        </article>
+
+        <!-- Row 3 Card 2: Machine Handoff -->
+        <article class="tile wf-card wf-card--compact">
+          <div class="wf-micro wf-micro-bot" aria-hidden="true">
+            <span class="wf-chip wf-chip--mono">Laptop → {fv.handoffTarget}</span>
+            <span class="wf-chip">{fv.handoffPayload}</span>
+          </div>
+          <div class="wf-copy">
+            <span class="wf-badge">{featHandoff.badge}</span>
+            <h3>{featHandoff.title}</h3>
+            <p>{featHandoff.body}</p>
+          </div>
+        </article>
+
+        <!-- Row 3 Card 3: Next Prompt -->
+        <article class="tile wf-card wf-card--compact">
+          <div class="wf-micro wf-micro-prompt" aria-hidden="true">
+            <span class="wf-prompt-ghost">{fv.nextPromptHint}</span>
+            <kbd class="wf-kbd">Tab</kbd>
+          </div>
+          <div class="wf-copy">
+            <span class="wf-badge">{featNextPrompt.badge}</span>
+            <h3>{featNextPrompt.title}</h3>
+            <p>{featNextPrompt.body}</p>
+          </div>
+        </article>
+
+        <!-- Row 3 Card 4: Mail -->
+        <article class="tile wf-card wf-card--compact">
+          <div class="wf-micro wf-micro-mail" aria-hidden="true">
+            <span class="wf-chip wf-chip--mono">Gmail</span>
+            <span class="wf-chip wf-chip--ok">✓ {fv.mailNoPassword}</span>
+          </div>
+          <div class="wf-copy">
+            <span class="wf-badge">{featMail.badge}</span>
+            <h3>{featMail.title}</h3>
+            <p>{featMail.body}</p>
+          </div>
+        </article>
       </div>
     </div>
   </section>
@@ -652,6 +796,17 @@ const demoMobilePoster = locale === "ja" ? "/videos/poster-mobile.webp" : "/vide
       </div>
 
       <div class="harness-grid">
+        <div class="harness harness--featured">
+          <div class="harness-mark harness-mark--k3" aria-hidden="true">
+            <svg viewBox="16.8 37 93.125 56.96" fill="currentColor" width="20" height="13">
+              <path d="M16.8 93V37H29.76V59.8L46.4 37H61.8L43.19 62.5L62.1 93H47.2L35.14 73.54L29.76 80.9V93H16.8ZM86.7253 93.96C82.832 93.96 78.9653 93.4533 75.1253 92.44C71.2853 91.3733 68.032 89.88 65.3653 87.96L70.4053 78.04C72.5386 79.5867 75.0186 80.8133 77.8453 81.72C80.672 82.6267 83.5253 83.08 86.4053 83.08C89.6586 83.08 92.2186 82.44 94.0853 81.16C95.952 79.88 96.8853 78.12 96.8853 75.88C96.8853 73.7467 96.0586 72.0667 94.4053 70.84C92.752 69.6133 90.0853 69 86.4053 69H80.4853V60.44L96.0853 42.76L97.5253 47.4H68.1653V37H107.365V45.4L91.8453 63.08L85.2853 59.32H89.0453C95.9253 59.32 101.125 60.8667 104.645 63.96C108.165 67.0533 109.925 71.0267 109.925 75.88C109.925 79.0267 109.099 81.9867 107.445 84.76C105.792 87.48 103.259 89.6933 99.8453 91.4C96.432 93.1067 92.0586 93.96 86.7253 93.96Z" />
+            </svg>
+          </div>
+          <div class="harness-meta">
+            <div class="harness-name">K3 Agent</div>
+            <div class="harness-tag">K3 Connect</div>
+          </div>
+        </div>
         <div class="harness">
           <div class="harness-mark"><img src="/harnesses/claude-ai-icon.svg" alt="" /></div>
           <div class="harness-meta">
@@ -667,6 +822,13 @@ const demoMobilePoster = locale === "ja" ? "/videos/poster-mobile.webp" : "/vide
           </div>
         </div>
         <div class="harness">
+          <div class="harness-mark"><img src="/harnesses/antigravity.svg" alt="" /></div>
+          <div class="harness-meta">
+            <div class="harness-name">Antigravity</div>
+            <div class="harness-tag">{t.googleSignIn}</div>
+          </div>
+        </div>
+        <div class="harness">
           <div class="harness-mark"><img src="/harnesses/opencode-dark.svg" alt="" /></div>
           <div class="harness-meta">
             <div class="harness-name">OpenCode</div>
@@ -677,7 +839,7 @@ const demoMobilePoster = locale === "ja" ? "/videos/poster-mobile.webp" : "/vide
           <div class="harness-mark"><img src="/harnesses/grok-build-light.svg" alt="" /></div>
           <div class="harness-meta">
             <div class="harness-name">Grok Build</div>
-            <div class="harness-tag">@cursor/sdk</div>
+            <div class="harness-tag">grok login</div>
           </div>
         </div>
         <div class="harness">
@@ -688,10 +850,12 @@ const demoMobilePoster = locale === "ja" ? "/videos/poster-mobile.webp" : "/vide
           </div>
         </div>
         <div class="harness">
-          <div class="harness-mark"><img src="/harnesses/antigravity.svg" alt="" /></div>
+          <div class="harness-mark harness-mark--more" aria-hidden="true">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+          </div>
           <div class="harness-meta">
-            <div class="harness-name">Antigravity</div>
-            <div class="harness-tag">{t.googleSignIn}</div>
+            <div class="harness-name">Kiro · Pi · fx · ACP</div>
+            <div class="harness-tag">CLI / OpenAI API</div>
           </div>
         </div>
       </div>
@@ -1971,6 +2135,522 @@ const demoMobilePoster = locale === "ja" ? "/videos/poster-mobile.webp" : "/vide
     display: block;
   }
 
+  /* Daily Workflow Bento Grid */
+  .sec-workflow {
+    background: linear-gradient(180deg, #ffffff 0%, var(--bg) 100%);
+  }
+
+  .workflow-bento {
+    display: grid;
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+    gap: 16px;
+  }
+
+  .wf-card {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 18px;
+    padding: 24px;
+    transition: border-color 0.18s ease, box-shadow 0.18s ease;
+  }
+
+  .wf-card:hover {
+    border-color: var(--k3-border);
+    box-shadow: 0 12px 30px -12px rgba(22, 94, 240, 0.14), 0 1px 3px rgba(15, 23, 42, 0.04);
+  }
+
+  .wf-card--wide {
+    grid-column: span 6;
+  }
+
+  .wf-card--compact {
+    grid-column: span 3;
+    justify-content: flex-start;
+    gap: 14px;
+    padding: 20px;
+  }
+
+  .wf-card--accent {
+    border-color: var(--k3-border);
+    background: linear-gradient(160deg, #f3f7ff 0%, #ffffff 62%);
+  }
+
+  .wf-copy {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .wf-badge {
+    align-self: flex-start;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--k3);
+    background: var(--k3-soft);
+    border: 1px solid var(--k3-border);
+    border-radius: 999px;
+    padding: 2px 9px;
+  }
+
+  .wf-card h3 {
+    font-size: 17px;
+    font-weight: 600;
+    letter-spacing: -0.015em;
+    line-height: 1.35;
+    color: var(--fg);
+  }
+
+  .wf-card--compact h3 {
+    font-size: 15.5px;
+  }
+
+  .wf-card p {
+    font-size: 14px;
+    color: var(--fg-muted);
+    line-height: 1.65;
+  }
+
+  .wf-card--compact p {
+    font-size: 13.5px;
+  }
+
+  .wf-stage {
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--bg);
+    padding: 14px;
+  }
+
+  .wf-stage-agent {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    background: #ffffff;
+    border-color: var(--k3-border);
+  }
+
+  .wf-agent-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+
+  .wf-agent-id {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .wf-k3-dot {
+    width: 30px;
+    height: 30px;
+    border-radius: 8px;
+    background: linear-gradient(135deg, #165ef0, #0f47be);
+    color: #ffffff;
+    font-size: 12px;
+    font-weight: 700;
+    display: grid;
+    place-items: center;
+    letter-spacing: -0.03em;
+  }
+
+  .wf-agent-name {
+    font-size: 13.5px;
+    font-weight: 600;
+    color: var(--fg);
+    line-height: 1.2;
+  }
+
+  .wf-agent-sub {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--fg-dim);
+  }
+
+  .wf-status-ok {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--ok);
+    background: rgba(5, 150, 105, 0.1);
+    border: 1px solid rgba(5, 150, 105, 0.24);
+    border-radius: 999px;
+    padding: 3px 9px;
+  }
+
+  .wf-status-ok--xs {
+    font-size: 10px;
+    padding: 2px 7px;
+    white-space: nowrap;
+  }
+
+  .wf-dot-ok,
+  .wf-dot-warn {
+    width: 6px;
+    height: 6px;
+    border-radius: 999px;
+    display: inline-block;
+    flex-shrink: 0;
+  }
+
+  .wf-dot-ok {
+    background: var(--ok);
+  }
+
+  .wf-dot-warn {
+    background: var(--warn);
+  }
+
+  .wf-chip-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .wf-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 11.5px;
+    font-weight: 500;
+    padding: 4px 9px;
+    border-radius: 7px;
+    border: 1px solid var(--border);
+    background: var(--bg);
+    color: var(--fg-muted);
+  }
+
+  .wf-chip--ok {
+    color: #047857;
+    background: rgba(5, 150, 105, 0.08);
+    border-color: rgba(5, 150, 105, 0.22);
+  }
+
+  .wf-chip--warn {
+    color: #b45309;
+    background: rgba(217, 119, 6, 0.1);
+    border-color: rgba(217, 119, 6, 0.24);
+  }
+
+  .wf-chip--mono {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--fg);
+    background: #ffffff;
+  }
+
+  .wf-stage-split {
+    display: grid;
+    grid-template-columns: 0.9fr 1.1fr;
+    gap: 10px;
+  }
+
+  .wf-pane {
+    background: #ffffff;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .wf-pane--bots {
+    border-color: var(--k3-border);
+    background: #f9fbff;
+  }
+
+  .wf-pane-head {
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    font-weight: 600;
+    color: var(--fg-dim);
+  }
+
+  .wf-pane-head--accent {
+    color: var(--k3);
+  }
+
+  .wf-line {
+    height: 7px;
+    border-radius: 999px;
+    background: var(--bg-elev);
+  }
+
+  .wf-line--lg { width: 88%; }
+  .wf-line--md { width: 68%; }
+  .wf-line--sm { width: 46%; }
+
+  .wf-bot-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+
+  .wf-bot-pill {
+    font-size: 11px;
+    font-weight: 500;
+    padding: 3px 8px;
+    border-radius: 6px;
+    background: #ffffff;
+    border: 1px solid var(--border);
+    color: var(--fg-muted);
+  }
+
+  .wf-bot-pill.is-active {
+    color: var(--k3);
+    background: var(--k3-soft);
+    border-color: var(--k3-border);
+    font-weight: 600;
+  }
+
+  .wf-stage-handoff {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .wf-node {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 11px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: #ffffff;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--fg-muted);
+    white-space: nowrap;
+  }
+
+  .wf-node--accent {
+    border-color: var(--k3-border);
+    color: var(--k3-dark);
+    background: var(--k3-soft);
+  }
+
+  .wf-bridge {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 3px;
+    min-width: 0;
+  }
+
+  .wf-bridge-pill {
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    color: var(--fg-muted);
+    background: #ffffff;
+    border: 1px dashed var(--border-strong);
+    border-radius: 999px;
+    padding: 2px 9px;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .wf-bridge-line {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    color: var(--k3);
+    line-height: 1;
+  }
+
+  .wf-stage-device {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .wf-dev-log {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    min-width: 0;
+  }
+
+  .wf-dev-action {
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--fg);
+  }
+
+  .wf-dev-log code {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--fg-muted);
+    background: #ffffff;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 3px 7px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .wf-phone {
+    min-width: 116px;
+    min-height: 92px;
+    border: 2px solid #1e293b;
+    border-radius: 16px;
+    background: #ffffff;
+    padding: 7px 10px 6px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    box-shadow: 0 6px 14px -8px rgba(15, 23, 42, 0.25);
+  }
+
+  .wf-phone-notch {
+    width: 28px;
+    height: 4px;
+    border-radius: 999px;
+    background: #cbd5e1;
+  }
+
+  .wf-phone-body {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 5px;
+    text-align: center;
+  }
+
+  .wf-phone-home {
+    width: 34px;
+    height: 3px;
+    border-radius: 999px;
+    background: #cbd5e1;
+  }
+
+  .wf-phone-os {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    color: var(--fg-dim);
+  }
+
+  .wf-shot-frame {
+    position: relative;
+    overflow: hidden;
+    aspect-ratio: 16 / 10;
+    border-radius: 10px;
+    border: 1px solid var(--border-strong);
+    background: #ffffff;
+    box-shadow: 0 10px 26px -14px rgba(15, 23, 42, 0.2), 0 1px 3px rgba(15, 23, 42, 0.05);
+  }
+
+  .wf-shot-frame img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: top center;
+    display: block;
+  }
+
+  /* Compact Row 3 micro visuals */
+  .wf-micro {
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    background: var(--bg);
+    padding: 10px 11px;
+    min-height: 76px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .wf-micro-prompt {
+    background: #ffffff;
+    border-color: var(--border-strong);
+  }
+
+  .wf-prompt-ghost {
+    font-size: 12px;
+    color: var(--fg-dim);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
+  }
+
+  .wf-kbd {
+    flex-shrink: 0;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--k3-dark);
+    background: var(--k3-soft);
+    border: 1px solid var(--k3-border);
+    border-bottom-width: 2px;
+    border-radius: 6px;
+    padding: 2px 7px;
+  }
+
+  .wf-micro-usage {
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: center;
+    gap: 5px;
+    padding: 9px 11px;
+  }
+
+  .wf-meter {
+    display: grid;
+    grid-template-columns: 44px 1fr;
+    align-items: center;
+    gap: 8px;
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    color: var(--fg-muted);
+  }
+
+  .wf-meter i {
+    display: block;
+    height: 6px;
+    border-radius: 999px;
+    background: var(--bg-elev);
+    position: relative;
+    overflow: hidden;
+  }
+
+  .wf-meter i::after {
+    content: "";
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: var(--w);
+    border-radius: 999px;
+    background: linear-gradient(90deg, #3b82f6, #165ef0);
+  }
+
+  .wf-micro-foot {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    color: var(--fg-dim);
+    text-align: right;
+  }
+
+  .wf-micro-bot,
+  .wf-micro-mail {
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    gap: 6px;
+  }
+
   /* 1-Click Migration */
   .sec-migration {
     background: linear-gradient(180deg, #eef4ff 0%, #f6f9ff 100%);
@@ -2128,7 +2808,7 @@ const demoMobilePoster = locale === "ja" ? "/videos/poster-mobile.webp" : "/vide
   /* Harnesses */
   .harness-grid {
     display: grid;
-    grid-template-columns: repeat(6, 1fr);
+    grid-template-columns: repeat(4, 1fr);
     gap: 0;
     border: 1px solid var(--border);
     border-radius: var(--radius);
@@ -2137,13 +2817,19 @@ const demoMobilePoster = locale === "ja" ? "/videos/poster-mobile.webp" : "/vide
   }
 
   .harness {
-    padding: 22px 20px;
+    padding: 20px 20px;
     display: flex; align-items: center; gap: 14px;
     border-right: 1px solid var(--border);
+    border-bottom: 1px solid var(--border);
     transition: background 0.2s ease;
   }
-  .harness:last-child { border-right: 0; }
+  .harness:nth-child(4n) { border-right: 0; }
+  .harness:nth-child(n+5) { border-bottom: 0; }
   .harness:hover { background: var(--bg-elev); }
+
+  .harness--featured {
+    background: linear-gradient(135deg, rgba(22, 94, 240, 0.05), transparent 70%);
+  }
 
   .harness-mark {
     color: #fff;
@@ -2151,6 +2837,14 @@ const demoMobilePoster = locale === "ja" ? "/videos/poster-mobile.webp" : "/vide
     border-radius: 9px;
     background: #0f172a;
     display: grid; place-items: center;
+  }
+  .harness-mark--k3 {
+    background: linear-gradient(135deg, #165ef0, #0f47be);
+  }
+  .harness-mark--more {
+    background: var(--k3-soft);
+    color: var(--k3);
+    border: 1px solid var(--k3-border);
   }
   .harness-mark img { width: 20px; height: 20px; object-fit: contain; }
 
@@ -2578,12 +3272,7 @@ const demoMobilePoster = locale === "ja" ? "/videos/poster-mobile.webp" : "/vide
     .hf-claude, .hf-codex { --s: 74px; }
     .hf-grok, .hf-cursor { --s: 62px; }
     .security-grid { grid-template-columns: repeat(2, 1fr); }
-  }
-
-  @media (max-width: 1180px) {
-    .harness-grid { grid-template-columns: repeat(3, 1fr); }
-    .harness:nth-child(3n) { border-right: 0; }
-    .harness:nth-child(-n+3) { border-bottom: 1px solid var(--border); }
+    .wf-card--compact { grid-column: span 6; }
   }
 
   @media (max-width: 960px) {
@@ -2604,13 +3293,21 @@ const demoMobilePoster = locale === "ja" ? "/videos/poster-mobile.webp" : "/vide
     }
     .harness-grid { grid-template-columns: 1fr 1fr; }
     .harness { border-right: 0; border-bottom: 1px solid var(--border); }
+    .harness:nth-child(4n) { border-right: 0; }
+    .harness:nth-child(n+5) { border-bottom: 1px solid var(--border); }
     .harness:nth-child(odd) { border-right: 1px solid var(--border); }
     .harness:nth-child(even) { border-right: 0; }
+    .harness:nth-last-child(-n+2) { border-bottom: 0; }
   }
 
   @media (max-width: 820px) {
     .apps-strip-head { flex-direction: column; align-items: flex-start; }
     .apps-strip-grid { grid-template-columns: 1fr; }
+    .wf-card--wide,
+    .wf-card--compact { grid-column: span 12; }
+    .wf-stage-split { grid-template-columns: 1fr; }
+    .wf-stage-handoff { grid-template-columns: 1fr; justify-items: center; }
+    .wf-bridge-line { transform: rotate(90deg); }
     section { padding: 56px 0; }
     .hero { padding-top: 48px; padding-bottom: 32px; }
     .hero-float { display: none; }

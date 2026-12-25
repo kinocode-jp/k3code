@@ -39,9 +39,9 @@ const features: ReadonlyArray<ShowcaseFeature> = isJa
         videoSrc: "/videos/feature-multipane.mp4",
         posterSrc: "/videos/poster-feature-multipane.webp",
         steps: [
-          { label: "1. 右・下へ自由に分割", seekRatio: 0.08 },
-          { label: "2. 複数スレッド & Bot を並列表示", seekRatio: 0.45 },
-          { label: "3. ペインごとの独立ターミナル", seekRatio: 0.78 },
+          { label: "1. 右・下へ自由に分割", seekRatio: 0.14 },
+          { label: "2. 複数スレッドを並列表示", seekRatio: 0.72 },
+          { label: "3. ペインごとの独立ターミナル", seekRatio: 0.88 },
         ],
         linkHref: "/guides/multi-pane-claude-codex",
         linkLabel: "マルチペイン実践ガイドを見る",
@@ -49,23 +49,23 @@ const features: ReadonlyArray<ShowcaseFeature> = isJa
       {
         id: "bots",
         badge: "Desktop · Web · Mobile",
-        tabTitle: "常駐 Bot & バー切替",
-        headline: "役割と長期記憶を持つ常駐 Bot を、好みのレイアウトで常設",
+        tabTitle: "常駐 Bot & 外部ボット",
+        headline: "役割と長期記憶を持つ常駐 Bot に、他社のボットも並べて管理",
         summary:
-          "SOUL.md と MEMORY.md（20 世代履歴復元）を備えた Bot に「見回り」や「振り返りと自己改善」を自動化。カスタムアイコンや上下ブックマークバー表示にも対応しています。",
+          "SOUL.md と MEMORY.md（20 世代履歴復元）を備えた Bot に「見回り」や「振り返りと自己改善」を自動化。ChatGPT Dots・Claude Duet・Muse・Grok Bot も同じ一覧から開けます。",
         videoSrc: "/videos/feature-bots.mp4",
         posterSrc: "/videos/poster-feature-bots.webp",
         steps: [
-          { label: "1. メモリと実行履歴を一元管理", seekRatio: 0.1 },
-          { label: "2. 見回り・自己改善の自動化設定", seekRatio: 0.42 },
-          { label: "3. 上下ブックマークバーへ即切替", seekRatio: 0.74 },
+          { label: "1. 外部ボット追加 & テンプレート作成", seekRatio: 0.18 },
+          { label: "2. 専用ホームスレッドとメモリ管理", seekRatio: 0.72 },
+          { label: "3. 見回り・自己改善の自動化設定", seekRatio: 0.88 },
         ],
         linkHref: "/templates",
         linkLabel: "Bot テンプレート集を見る",
       },
       {
         id: "thread-flow",
-        badge: "v0.2.30 新機能",
+        badge: "スレッド操作",
         tabTitle: "スレッド生産性",
         headline: "ショートプロンプト・スヌーズ・対応済で毎日の操作を最短化",
         summary:
@@ -78,7 +78,7 @@ const features: ReadonlyArray<ShowcaseFeature> = isJa
           { label: "3. ワンクリックで対応済セクションへ", seekRatio: 0.8 },
         ],
         linkHref: "/changelog",
-        linkLabel: "v0.2.30 の更新内容を見る",
+        linkLabel: "リリース履歴を見る",
       },
       {
         id: "connect-cloud",
@@ -90,16 +90,16 @@ const features: ReadonlyArray<ShowcaseFeature> = isJa
         videoSrc: "/videos/feature-connect-cloud.mp4",
         posterSrc: "/videos/poster-feature-connect-cloud.webp",
         steps: [
-          { label: "1. K3 Connect（QR / Kinocode 同期）", seekRatio: 0.05 },
-          { label: "2. Google / Colab / クラウドストレージ", seekRatio: 0.4 },
-          { label: "3. 外部 MCP (/mcp) & 利用上限管理", seekRatio: 0.75 },
+          { label: "1. ブラウザ経由のメール連携設定", seekRatio: 0.2 },
+          { label: "2. シミュレーター & デバイス設定", seekRatio: 0.6 },
+          { label: "3. K3 Connect（QR / キノコード同期）", seekRatio: 0.92 },
         ],
         linkHref: "/guides/k3-connect-mobile",
         linkLabel: "K3 Connect 連携ガイドを見る",
       },
       {
         id: "settings-ux",
-        badge: "v0.2.30 刷新",
+        badge: "設定 UX",
         tabTitle: "迷わない設定 UX",
         headline: "クイックメニューとカテゴリ整理で、欲しい設定にすぐ届く",
         summary:
@@ -126,9 +126,9 @@ const features: ReadonlyArray<ShowcaseFeature> = isJa
         videoSrc: "/videos/feature-multipane.mp4",
         posterSrc: "/videos/poster-feature-multipane.webp",
         steps: [
-          { label: "1. Split right or down effortlessly", seekRatio: 0.08 },
-          { label: "2. Run threads & Bots side by side", seekRatio: 0.45 },
-          { label: "3. Independent terminal per pane", seekRatio: 0.78 },
+          { label: "1. Split right or down effortlessly", seekRatio: 0.14 },
+          { label: "2. Run threads side by side", seekRatio: 0.72 },
+          { label: "3. Independent terminal per pane", seekRatio: 0.88 },
         ],
         linkHref: "/en/guides/multi-pane-claude-codex",
         linkLabel: "Read multi-pane guide",
@@ -136,23 +136,23 @@ const features: ReadonlyArray<ShowcaseFeature> = isJa
       {
         id: "bots",
         badge: "Desktop · Web · Mobile",
-        tabTitle: "Bots & Bookmark Bar",
-        headline: "Persistent Bots with memory, schedules, and flexible bar layouts",
+        tabTitle: "Bots & External Bots",
+        headline: "Persistent Bots with memory alongside external AI bots in one list",
         summary:
-          "Give each Bot a SOUL.md role and 20-version MEMORY.md history, enable scheduled patrol or self-improvement runs, and dock Bots in the sidebar or top/bottom bookmark bar.",
+          "Give each Bot a SOUL.md role and 20-version MEMORY.md history, enable scheduled patrol or self-improvement runs, and add ChatGPT Dots, Claude Duet, Muse, and Grok Bot right beside them.",
         videoSrc: "/videos/feature-bots.mp4",
         posterSrc: "/videos/poster-feature-bots.webp",
         steps: [
-          { label: "1. Dedicated memory & run history", seekRatio: 0.1 },
-          { label: "2. Automated patrol & self-review", seekRatio: 0.42 },
-          { label: "3. Switch sidebar or bookmark bars", seekRatio: 0.74 },
+          { label: "1. External bots & ready-made templates", seekRatio: 0.18 },
+          { label: "2. Dedicated Bot home & memory", seekRatio: 0.72 },
+          { label: "3. Automated patrol & self-review", seekRatio: 0.88 },
         ],
         linkHref: "/en/templates",
         linkLabel: "Browse Bot templates",
       },
       {
         id: "thread-flow",
-        badge: "New in v0.2.30",
+        badge: "Thread Flow",
         tabTitle: "Thread Productivity",
         headline: "Quick Prompts, Snooze, and auto-settle keep your sidebar focused",
         summary:
@@ -165,7 +165,7 @@ const features: ReadonlyArray<ShowcaseFeature> = isJa
           { label: "3. One-click settle & archive view", seekRatio: 0.8 },
         ],
         linkHref: "/en/changelog",
-        linkLabel: "See v0.2.30 changelog",
+        linkLabel: "View changelog",
       },
       {
         id: "connect-cloud",
@@ -177,16 +177,16 @@ const features: ReadonlyArray<ShowcaseFeature> = isJa
         videoSrc: "/videos/feature-connect-cloud.mp4",
         posterSrc: "/videos/poster-feature-connect-cloud.webp",
         steps: [
-          { label: "1. K3 Connect (QR & account sync)", seekRatio: 0.05 },
-          { label: "2. Google, Colab & Cloud Storage", seekRatio: 0.4 },
-          { label: "3. External /mcp & spend caps", seekRatio: 0.75 },
+          { label: "1. Signed-in browser mail integration", seekRatio: 0.2 },
+          { label: "2. Simulators & mobile device panel", seekRatio: 0.6 },
+          { label: "3. K3 Connect (QR & account sync)", seekRatio: 0.92 },
         ],
         linkHref: "/en/guides/k3-connect-mobile",
         linkLabel: "Read K3 Connect guide",
       },
       {
         id: "settings-ux",
-        badge: "Refreshed in v0.2.30",
+        badge: "Settings UX",
         tabTitle: "Clean Settings UX",
         headline: "Find any preference immediately with Quick Menu and scoped topics",
         summary:
@@ -205,11 +205,11 @@ const features: ReadonlyArray<ShowcaseFeature> = isJa
 
 const headingEyebrow = isJa ? "INTERACTIVE FEATURE TOUR" : "INTERACTIVE FEATURE TOUR";
 const headingTitle = isJa
-  ? "最新機能を、実機の動きで体験する"
-  : "Explore the latest features in live motion";
+  ? "実機の動きで、使い勝手を体験する"
+  : "See K3 Code in live motion";
 const headingSub = isJa
-  ? "タブをクリックすると実機録画した最新機能のデモが切り替わります。下のステップを押すと見たい場面へすぐジャンプできます。"
-  : "Click any feature tab to watch real-app recordings from K3 Code v0.2.30. Click any step below the player to jump straight to that moment.";
+  ? "タブを切り替えると、主要機能の実機デモを確認できます。下のステップを押すと見たい場面へすぐジャンプできます。"
+  : "Click any feature tab to watch real-app recordings. Click any step below the player to jump straight to that moment.";
 const playLabel = isJa ? "再生" : "Play";
 const pauseLabel = isJa ? "一時停止" : "Pause";
 const nextLabel = isJa ? "次の機能へ" : "Next feature";

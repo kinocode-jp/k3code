@@ -9,7 +9,7 @@ import { GITHUB_REPOSITORY_URL, UPSTREAM_REPOSITORY_URL } from "../../lib/site";
 
 const title = "K3 Code vs T3 Code: Feature Comparison & 1-Click Migration | K3 Code";
 const description =
-  "Compare K3 Code and upstream T3 Code (v0.1.15 synced): up to 8 nested split panes, persistent Bots (SOUL.md / MEMORY.md), K3 Connect E2E remote access & Android app, External Code MCP, Spend Limits, two-stage code review, and 1-click read-only migration.";
+  "Compare K3 Code and T3 Code: originally forked from T3 Code (MIT) and independently evolved with up to 8 nested split panes, persistent Bots and external bots, K3 Connect E2E remote access, built-in K3 Agent, External Code MCP, Spend Limits, and 1-click read-only migration.";
 
 const rows = [
   {
@@ -18,9 +18,9 @@ const rows = [
     k3: "MIT License (kinocode-jp/k3code, preserving upstream copyright)",
   },
   {
-    category: "Upstream Sync",
+    category: "Development Direction",
     t3: "Upstream repository",
-    k3: "Continuously tracks T3 Code v0.1.15+ improvements and fixes",
+    k3: "Independently evolved from T3 Code (MIT) on its own roadmap (pulling relevant upstream fixes selectively)",
   },
   {
     category: "Multi-Pane Split Workspace",
@@ -30,22 +30,32 @@ const rows = [
   {
     category: "Persistent Bots",
     t3: "Not included",
-    k3: "SOUL.md / MEMORY.md (20-version history), custom icons, top/bottom bookmark bars, patrol & self-review schedules, mobile Bot hub",
+    k3: "SOUL.md / MEMORY.md (20-version history), custom icons, top/bottom bookmark bars, patrol & self-review, scheduled Bot runs, waiting-for-input list & mobile Bot hub",
+  },
+  {
+    category: "External Bots",
+    t3: "Not included",
+    k3: "ChatGPT Dots, Claude Duet, Muse & Grok Bot in one bot list (Dots, Duet & Muse open side-by-side in split panes)",
+  },
+  {
+    category: "Built-In Agent",
+    t3: "None",
+    k3: "K3 Agent: ready the moment you sign in to K3 Connect (no extra install or API key needed)",
   },
   {
     category: "Thread Productivity & Settings UX",
     t3: "Standard thread list",
-    k3: "Auto-settle on thread handoff, snooze presets, inline-editable persistent Quick Prompts, concurrent follow-up suggestions, categorized Quick Menu settings",
+    k3: "Tab-to-accept next prompt suggestions, auto-settle on thread handoff, snooze presets, inline-editable Quick Prompts & categorized Quick Menu settings",
   },
   {
     category: "Remote & Mobile Access",
     t3: "T3 Connect (cloud-centric)",
-    k3: "K3 Connect (Kinocode Cloud same-account auto-sync or self-hosted Docker k3-relay) with E2E encryption, iOS/Android apps, notification quick-reply & guest links",
+    k3: "K3 Connect (Kinocode Cloud auto-sync or self-hosted Docker k3-relay) with E2E encryption, iOS/Android apps, notification quick-reply, guest links & cross-PC thread handoff",
   },
   {
     category: "Cloud, Google & Desktop Integrations",
     t3: "Core provider config",
-    k3: "Google One / Antigravity per-account quota tracking, Google Colab GPU, Cloud Storage sync, OpenDesign CLI auto-discovery & Skydive desktop automation",
+    k3: "Google One / Antigravity per-account quota tracking, Google Colab GPU, Cloud Storage sync, OpenDesign CLI auto-discovery & a launcher for OpenAI Skydive",
   },
   {
     category: "External MCP & Local Hub",
@@ -89,7 +99,7 @@ const faqs = [
   },
   {
     q: "Which AI coding agents work with K3 Code?",
-    a: "Claude Code, Codex, Antigravity, OpenCode, Cursor, Grok, Kiro, Pi, Muse Code, fx, and ACP-compatible agents are supported using your own local CLI logins and API keys.",
+    a: "Claude Code, Codex, Antigravity, OpenCode, Grok Build, Kiro, Pi, Muse Code, fx, OpenDesign CLI, and ACP-compatible agents are supported using your own local CLI logins and API keys.",
   },
 ];
 
@@ -120,8 +130,8 @@ const jsonLd = [
       <div class="doc-eyebrow">COMPARISON &amp; MIGRATION</div>
       <h1 class="doc-title">K3 Code vs T3 Code<br />Differences &amp; 1-Click Migration</h1>
       <p class="doc-lead">
-        K3 Code is an open-source fork of <a href={UPSTREAM_REPOSITORY_URL} target="_blank" rel="noopener noreferrer">T3 Code</a>
-        that continuously tracks upstream releases while adding multi-pane workspaces, persistent Bots, E2E K3 Connect remote access, External Code MCP, and spend/review guardrails.
+        K3 Code started from MIT-licensed <a href={UPSTREAM_REPOSITORY_URL} target="_blank" rel="noopener noreferrer">T3 Code</a>
+        and has evolved independently into a full multi-agent workspace with split panes, persistent and external Bots, E2E K3 Connect remote access, built-in K3 Agent, External Code MCP, and spend/review guardrails.
       </p>
       <div class="doc-actions">
         <a

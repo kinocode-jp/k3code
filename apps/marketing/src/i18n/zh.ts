@@ -4,9 +4,8 @@ export const zh: Messages = {
   layout: {
     defaultTitle: "K3 Code",
     defaultDescription:
-      "K3 Code 是由 Kinocode 维护、基于 T3 Code 的开源分支。紧跟最新 T3 Code，提供多窗格分屏、带记忆的常驻 Bot、一键迁移 T3 设置及完全干净的安全架构。",
-    socialImageAlt:
-      "K3 Code：兼容 T3 Code 的开源编程代理界面，支持 Bot、多窗格分屏和一键迁移 T3 Code 设置。",
+      "K3 Code 是由 Kinocode 开发的开源编程代理工作区，提供最多 8 窗格分屏、常驻与外部 Bot、端到端远程连接（K3 Connect）及内置 K3 Agent。",
+    socialImageAlt: "K3 Code：支持多窗格分屏、常驻 Bot 与端到端远程连接的开源编程代理工作区。",
     homeLabel: "K3 Code 首页",
     navFeatures: "特色功能",
     navMigration: "T3 迁移",
@@ -20,18 +19,19 @@ export const zh: Messages = {
     basedOnT3: "基于 T3 Code（MIT）的 Kinocode 分支 · 与 T3 Tools Inc. 无隶属关系",
     upstreamLink: "上游 T3 Code",
     shareOnX: "分享到 X",
-    shareText: "K3 Code: 紧跟最新 T3 Code 的开源分支，支持 8 窗格分屏、常驻 Bot 与一键迁移。",
+    shareText:
+      "K3 Code: 支持最多 8 窗格分屏、带记忆的常驻 Bot、外部 Bot 集成与端到端远程连接的开源编程代理工作区。",
     keywords:
       "K3 Code, T3 Code 分支, 编程代理 UI, Claude Code GUI, Codex GUI, 多窗格分屏, 常驻 Bot, MIT 开源",
   },
   home: {
-    title: "K3 Code | 兼容 T3 Code 的多窗格与 Bot 编程代理界面",
+    title: "K3 Code | 多代理并行、常驻 Bot 与远程协作的开源工作区",
     description:
-      "紧跟最新 T3 Code（v0.1.15）的开源分支，新增最多 8 窗格分屏、常驻 Bot 记忆、K3 Connect 端到端远程连接、External Code MCP 与 stdio Hub、预算上限和两阶段代码审查。",
-    forkBadge: "兼容最新 T3 Code · MIT 开源 · 多语言支持",
-    heroTitle: ["紧跟最新 T3 Code，", "融合常驻 Bot 与分屏的", "新一代代理界面。"],
+      "开源编程代理工作区，集成了最多 8 窗格分屏、常驻与外部 Bot、K3 Connect 端到端远程连接、内置 K3 Agent、External Code MCP 与预算上限管理。",
+    forkBadge: "MIT 开源 · 免费 · 桌面端 / 移动端 / Web",
+    heroTitle: ["在一个高速画面里，", "并行驱动多个代理与 Bot。", "开源 AI 开发工作区。"],
     heroSub:
-      "K3 Code 是由 Kinocode 维护的 T3 Code 开源分支。在持续同步上游 T3 Code 的同时，新增多窗格分屏工作区、带长期记忆的 Bot、一键迁移 T3 设置以及完全干净透明的安全设计。",
+      "K3 Code 是由 Kinocode 开发的开源编程代理界面。将最多 8 窗格分屏、常驻 Bot 与外部 Bot 集成、K3 Connect 端到端远程访问以及登录即用的 K3 Agent 汇聚于同一应用。",
     downloadForMac: "下载 macOS 版",
     downloadForWindows: "下载 Windows 版",
     downloadForLinux: "下载 Linux 版",
@@ -43,10 +43,10 @@ export const zh: Messages = {
       "K3 Code 是基于 {t3}（MIT 许可）由 Kinocode 维护的独立开源分支（与 T3 Tools Inc. 无关联）。",
     screenshotAlt: "在一个高速界面中同时运行多个编程代理的 K3 Code 桌面应用",
 
-    exclusiveEyebrow: "K3 Code 专属扩展",
-    exclusiveTitle: "保留最新 T3 Code 全部能力，叠加面向并行开发的独家功能。",
+    exclusiveEyebrow: "核心功能",
+    exclusiveTitle: "从多代理并行到远程操作，在一个工作区完成。",
     exclusiveSub:
-      "持续同步上游 T3 Code（v0.1.15+），打造原生分屏工作区、常驻 Bot、K3 Connect 远程访问、External Code MCP 与费用/代码审查保护。",
+      "原生集成最多 8 窗格分屏、具备长期记忆与自动化的常驻 Bot、端到端加密的 K3 Connect、External Code MCP 与预算上限保护。",
 
     panesBadge: "桌面端 / Web",
     panesTitle: "多窗格分屏工作区",
@@ -143,14 +143,14 @@ export const zh: Messages = {
         body: "与 T3 Code 的 ~/.t3 完全隔离，绝不触碰原有环境与凭据。",
       },
       {
-        title: "持续同步最新 T3 Code",
-        body: "定期合并上游 T3 Code 的功能改进与安全修复，始终保持最新防护。",
+        title: "端到端加密与写入保护",
+        body: "K3 Connect 的对话、操作与通知全程端到端加密；外部 MCP 默认关闭，并提供权限档位与一键暂停写入。",
       },
     ],
 
     harnessTitle: "直接使用你自己的订阅",
     harnessBody:
-      "K3 Code 不转售 Token。直接使用你已有的账号连接 Claude Code、Codex、Antigravity、OpenCode、Cursor、Grok、Kiro、Pi、OpenAI 兼容 API 及任意 ACP 代理。",
+      "K3 Code 不转售 Token。直接使用你已有的账号连接 Claude Code、Codex、Antigravity、OpenCode、Grok Build、Kiro、Pi、Muse Code、fx、OpenAI 兼容 API 及任意 ACP 代理。",
     googleSignIn: "使用 Google 登录",
     harnessPoints: [
       "无 Token 加价，无额外额度限制",
@@ -209,17 +209,17 @@ export const zh: Messages = {
       },
       {
         q: "K3 Code 是免费的吗？",
-        a: "完全免费且基于 MIT 许可。直接使用你已有的 Claude Code、Codex、Cursor、OpenCode、Grok 或 Antigravity 账号即可。",
+        a: "完全免费且基于 MIT 许可。直接使用你已有的 Claude Code、Codex、OpenCode、Grok Build 或 Antigravity 账号即可。",
       },
     ],
 
-    ctaTitle: "准备好升级你的 T3 Code 体验了吗？",
-    ctaSub: "免费下载开源的 K3 Code，一键导入现有 T3 Code 设置，立即体验 Bot 与多窗格分屏。",
+    ctaTitle: "让多代理协作开发更自由高效。",
+    ctaSub: "免费下载开源的 K3 Code，立即体验多窗格并行、常驻 Bot 与 K3 Connect 远程访问。",
   },
   download: {
     title: "下载 K3 Code（macOS、Windows、Linux）| K3 Code",
     description:
-      "直接下载适用于 macOS、Windows 和 Linux 的 K3 Code 桌面应用。基于 T3 Code 的 MIT 开源分支。",
+      "直接下载适用于 macOS、Windows 和 Linux 的 K3 Code 桌面端应用。MIT 开源编程代理工作区。",
     breadcrumb: "下载",
     heading: "下载 K3 Code",
     channelLabel: "发布通道",

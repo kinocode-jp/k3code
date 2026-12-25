@@ -4,9 +4,9 @@ export const ko: Messages = {
   layout: {
     defaultTitle: "K3 Code",
     defaultDescription:
-      "K3 Code는 최신 T3 Code를 기반으로 Kinocode가 유지보수하는 오픈소스 포크입니다. 멀티 페인 분할, 기억을 가진 Bot, 원클릭 T3 설정 마이그레이션, 완전히 깨끗한 보안 설계를 제공합니다.",
+      "K3 Code는 Kinocode가 개발하는 오픈소스 코딩 에이전트 워크스페이스입니다. 최대 8분할 패널, 상주 Bot 및 외부 봇 통합, E2E 원격 접속(K3 Connect), 내장 K3 Agent를 제공합니다.",
     socialImageAlt:
-      "K3 Code: Bot, 멀티 페인 분할, 원클릭 T3 마이그레이션을 지원하는 T3 Code 호환 오픈소스 코딩 에이전트 UI.",
+      "K3 Code: 멀티 패널 분할, 상주 Bot, E2E 원격 접속을 갖춘 오픈소스 코딩 에이전트 UI.",
     homeLabel: "K3 Code 홈",
     navFeatures: "고유 기능",
     navMigration: "T3 마이그레이션",
@@ -21,18 +21,22 @@ export const ko: Messages = {
     upstreamLink: "원본 T3 Code",
     shareOnX: "X에 공유",
     shareText:
-      "K3 Code: 최신 T3 Code 준수 오픈소스 포크. 8페인 분할, 상주 Bot, 원클릭 T3 마이그레이션 지원.",
+      "K3 Code: 최대 8분할 패널, 기억을 가진 상주 Bot, 외부 봇 통합, E2E 원격 접속을 제공하는 오픈소스 코딩 에이전트 UI.",
     keywords:
       "K3 Code, T3 Code 포크, 코딩 에이전트 UI, Claude Code GUI, Codex GUI, 멀티 페인 분할, 상주 Bot, MIT 오픈소스",
   },
   home: {
-    title: "K3 Code | T3 Code 호환 Bot·페인 분할 코딩 에이전트 UI",
+    title: "K3 Code | 멀티 에이전트 병렬 · Bot · 원격 접속 오픈소스 워크스페이스",
     description:
-      "최신 T3 Code(v0.1.15)를 준수하면서 최대 8페인 분할, 상주 Bot, K3 Connect E2E 원격 접속, External Code MCP 및 stdio Hub, 비용 상한 및 2단계 코드 리뷰, 원클릭 T3 마이그레이션을 제공합니다.",
-    forkBadge: "최신 T3 Code 준수 포크 · MIT 오픈소스 · 다국어 지원",
-    heroTitle: ["최신 T3 Code 기반,", "Bot과 페인 분할을 더한", "차세대 에이전트 UI."],
+      "최대 8분할 패널, 상주 및 외부 Bot, K3 Connect E2E 원격 접속, 내장 K3 Agent, External Code MCP, 비용 상한 관리를 갖춘 오픈소스 코딩 에이전트 워크스페이스.",
+    forkBadge: "MIT 오픈소스 · 무료 · Desktop · Mobile · Web",
+    heroTitle: [
+      "여러 에이전트와 Bot을,",
+      "하나의 화면에서 병렬 실행.",
+      "오픈소스 개발 워크스페이스.",
+    ],
     heroSub:
-      "K3 Code는 Kinocode가 유지보수하는 T3 Code의 오픈소스 포크입니다. 원본 T3 Code의 최신 업데이트를 따르면서 멀티 페인 분할, 기억을 가진 상주 Bot, 원클릭 T3 마이그레이션, 깨끗한 보안 설계를 제공합니다.",
+      "K3 Code는 Kinocode가 개발하는 오픈소스 코딩 에이전트 UI입니다. 최대 8분할 워크스페이스, 상주 Bot과 외부 봇 통합, E2E K3 Connect 원격 접속, 로그인만으로 바로 쓰는 K3 Agent를 하나로 담았습니다.",
     downloadForMac: "macOS용 다운로드",
     downloadForWindows: "Windows용 다운로드",
     downloadForLinux: "Linux용 다운로드",
@@ -44,10 +48,10 @@ export const ko: Messages = {
       "K3 Code는 {t3}(MIT 라이선스)를 기반으로 Kinocode가 유지보수하는 독립 포크입니다(T3 Tools Inc.와 무관).",
     screenshotAlt: "하나의 빠른 화면에서 여러 코딩 에이전트를 실행하는 K3 Code 데스크톱 앱",
 
-    exclusiveEyebrow: "K3 Code 고유 기능",
-    exclusiveTitle: "최신 T3 Code의 모든 기능에 병렬 개발을 위한 확장 기능을 더했습니다.",
+    exclusiveEyebrow: "핵심 기능",
+    exclusiveTitle: "병렬 개발부터 원격 제어까지, 하나의 화면에서.",
     exclusiveSub:
-      "업스트림 T3 Code(v0.1.15+)를 지속 반영하며 멀티 페인, 상주 Bot, E2E K3 Connect, External Code MCP, 비용/리뷰 가드레일을 제공합니다.",
+      "최대 8분할 패널, 장기 기억과 자동화를 갖춘 상주 Bot, E2E 암호화 K3 Connect, External Code MCP와 비용 상한 가드레일을 기본 제공합니다.",
 
     panesBadge: "데스크톱 / Web",
     panesTitle: "멀티 페인 분할 워크스페이스",
@@ -149,14 +153,14 @@ export const ko: Messages = {
         body: "~/.t3와 완전히 분리 저장되어 기존 환경과 인증 정보를 건드리지 않습니다.",
       },
       {
-        title: "최신 T3 Code 보안 패치 반영",
-        body: "업스트림 T3 Code의 개선 사항과 보안 업데이트를 지속적으로 병합합니다.",
+        title: "E2E 암호화 및 쓰기 보호",
+        body: "K3 Connect의 대화, 조작, 알림은 모두 종단간 암호화되며, 외부 MCP는 기본 비활성화 상태로 권한 프로필과 즉시 쓰기 중지를 지원합니다.",
       },
     ],
 
     harnessTitle: "기존 구독을 그대로 연결",
     harnessBody:
-      "K3 Code는 토큰을 재판매하지 않습니다. 이미 사용 중인 계정으로 Claude Code, Codex, Antigravity, OpenCode, Cursor, Grok, Kiro, Pi, OpenAI 호환 API 및 모든 ACP 에이전트를 연결하세요.",
+      "K3 Code는 토큰을 재판매하지 않습니다. 이미 사용 중인 계정으로 Claude Code, Codex, Antigravity, OpenCode, Grok Build, Kiro, Pi, Muse Code, fx, OpenAI 호환 API 및 모든 ACP 에이전트를 연결하세요.",
     googleSignIn: "Google로 로그인",
     harnessPoints: [
       "토큰 재판매 없음, 별도 사용량 제한 없음",
@@ -224,18 +228,18 @@ export const ko: Messages = {
       },
       {
         q: "무료로 사용할 수 있나요?",
-        a: "네, K3 Code는 완전 무료이며 MIT 라이선스입니다. 기존에 사용 중인 Claude Code, Codex, Cursor, OpenCode, Grok, Antigravity 계정을 그대로 연결하세요.",
+        a: "네, K3 Code는 완전 무료이며 MIT 라이선스입니다. 기존에 사용 중인 Claude Code, Codex, OpenCode, Grok Build, Antigravity 계정을 그대로 연결하세요.",
       },
     ],
 
-    ctaTitle: "T3 Code 워크플로를 한 단계 업그레이드하세요.",
+    ctaTitle: "여러 에이전트와 함께 더 자유롭게 개발하세요.",
     ctaSub:
-      "무료 오픈소스 K3 Code를 다운로드하고, 버튼 하나로 T3 Code 설정을 가져와 Bot과 페인 분할을 시작하세요.",
+      "무료 오픈소스 K3 Code를 다운로드해 멀티 패널 병렬 실행, 상주 Bot, K3 Connect를 바로 시작하세요.",
   },
   download: {
     title: "K3 Code 다운로드 (macOS, Windows, Linux) | K3 Code",
     description:
-      "macOS, Windows, Linux용 K3 Code 데스크톱 앱을 직접 다운로드하세요. T3 Code 기반 MIT 오픈소스 포크.",
+      "macOS, Windows, Linux용 K3 Code 데스크톱 앱을 바로 다운로드하세요. MIT 라이선스 오픈소스 코딩 에이전트 UI.",
     breadcrumb: "다운로드",
     heading: "K3 Code 다운로드",
     channelLabel: "릴리스 채널",

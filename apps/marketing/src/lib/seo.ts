@@ -5,7 +5,7 @@ import { MARKETING_STATS } from "./stats";
 export const SITE_ORIGIN = process.env.SITE_URL ?? "https://k3code.kinocode.jp";
 export const SITE_NAME = "K3 Code";
 export const SITE_TAGLINE =
-  "T3 Code 準拠・Bot 機能とマルチペイン分割を備えたオープンソースのコーディングエージェント UI";
+  "複数エージェント並列・常駐 Bot・E2E リモート接続を備えたオープンソースのコーディングエージェント UI";
 
 export const OFFICIAL_PROFILES = [GITHUB_REPOSITORY_URL, KINOCODE_URL] as const;
 
@@ -75,12 +75,16 @@ export const softwareJsonLd = (
     "Persistent Bots with SOUL.md and MEMORY.md (20-version history restore), custom icons, bookmark bars, and scheduled automation",
     "Thread productivity: low-token handoff with auto-settle, snooze presets, inline-editable persistent Quick Prompts, and categorized Settings UX",
     "K3 Connect E2E-encrypted remote access (Kinocode Cloud or self-hosted k3-relay) with same-account auto-discovery, mobile notification quick-reply, unattended host enrollment (k3 connect --for), and guest links",
-    "Google One / Antigravity per-account quota tracking, Google Colab GPU, Cloud Storage sync, OpenDesign CLI, and Skydive desktop automation",
+    "Google One / Antigravity per-account quota tracking, Google Colab GPU, Cloud Storage sync, OpenDesign CLI, and a launcher for OpenAI Skydive",
+    "Bundled K3 Agent, ready after signing in to K3 Connect with a Kinocode account",
+    "External bots: ChatGPT Dots, Claude Duet, Muse, and Grok Bot in the bot list, with built-in browser and split view",
+    "Continue a thread on another machine with its conversation and code, and run scheduled tasks as a Bot",
+    "Mail reading through a signed-in browser, next-prompt suggestions with every provider, and iOS Simulator / Android device panels",
     "External Code MCP toolkit and local stdio MCP Hub with OAuth 2.1 public /mcp ingress and profile controls",
     "Session, daily, and monthly spend limits, auxiliary small-model routing, and two-stage adversarial code review",
     "1-click read-only migration from T3 Code (~/.k3code isolated from ~/.t3)",
     "100% open-source MIT license with zero telemetry and no token reselling",
-    "Supports Claude Code, Codex, Antigravity, OpenCode, Cursor, Grok, Kiro, Pi, Muse Code, fx, OpenDesign, and ACP agents",
+    "Supports Claude Code, Codex, Antigravity, OpenCode, Grok Build, Kiro, Pi, Muse Code, fx, OpenDesign CLI, the bundled K3 Agent, and ACP agents",
   ],
   ...(screenshotUrl ? { screenshot: screenshotUrl } : {}),
   offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },

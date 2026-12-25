@@ -4,9 +4,9 @@ export const en = {
   layout: {
     defaultTitle: "K3 Code",
     defaultDescription:
-      "K3 Code is an open-source T3 Code fork by Kinocode. Tracks the latest T3 Code with multi-pane split workspaces, persistent Bots, 1-click T3 migration, and a clean security architecture.",
+      "K3 Code is an open-source coding agent workspace by Kinocode with up to 8 split panes, persistent Bots and external bots, E2E remote access via K3 Connect, the built-in K3 Agent, and a clean security architecture.",
     socialImageAlt:
-      "K3 Code: T3 Code-compatible open-source coding agent UI with Bots, multi-pane split workspaces, and 1-click T3 migration.",
+      "K3 Code: open-source coding agent workspace with Bots, multi-pane split workspaces, and E2E remote access.",
     homeLabel: "K3 Code home",
     navFeatures: "Features",
     navMigration: "T3 Migration",
@@ -21,18 +21,18 @@ export const en = {
     upstreamLink: "Upstream T3 Code",
     shareOnX: "Share on X",
     shareText:
-      "K3 Code: T3 Code-compatible open-source coding agent UI with 8-pane split, persistent Bots, and 1-click T3 migration.",
+      "K3 Code: open-source coding agent workspace with 8-pane splits, persistent Bots, external bots, and E2E remote access.",
     keywords:
-      "K3 Code, T3 Code fork, coding agent UI, Claude Code GUI, Codex GUI, multi-pane split, AI Bots, open source MIT, Kinocode",
+      "K3 Code, coding agent UI, AI agent IDE, Claude Code GUI, Codex GUI, multi-pane split, AI Bots, K3 Connect, open source MIT, Kinocode",
   },
   home: {
-    title: "K3 Code | T3 Code-Compatible Coding Agent UI with Bots & Split Panes",
+    title: "K3 Code | Open-Source Multi-Agent Workspace with Bots & Split Panes",
     description:
-      "An open-source T3 Code fork tracking upstream v0.1.15, adding multi-pane workspaces, persistent Bots, K3 Connect E2E remote access, External Code MCP & stdio Hub, spend limits, and 1-click T3 migration.",
-    forkBadge: "T3 Code-compatible fork · MIT Open Source",
-    heroTitle: ["Built on latest T3 Code.", "Enhanced with Bots", "and Split Panes."],
+      "An open-source coding agent workspace featuring up to 8 split panes, persistent Bots and external bots, K3 Connect E2E remote access, built-in K3 Agent, External Code MCP, and spend guardrails.",
+    forkBadge: "MIT Open Source · Free · Desktop, Mobile & Web",
+    heroTitle: ["Run every coding agent", "and persistent Bot", "in one fast workspace."],
     heroSub:
-      "K3 Code is a clean, open-source fork of T3 Code maintained by Kinocode. Stay up to date with upstream T3 Code while unlocking multi-pane workspaces, persistent Bots with memory, and 1-click migration from T3 Code.",
+      "K3 Code is an open-source coding agent workspace by Kinocode. Combine up to 8 split panes, persistent Bots and external bots, E2E remote access via K3 Connect, and the built-in K3 Agent in one fast app.",
     downloadForMac: "Download for macOS",
     downloadForWindows: "Download for Windows",
     downloadForLinux: "Download for Linux",
@@ -44,10 +44,10 @@ export const en = {
       "K3 Code is an independent MIT-licensed fork of {t3} maintained by Kinocode (no affiliation with T3 Tools Inc.).",
     screenshotAlt: "K3 Code desktop app running multiple coding agents in one fast interface",
 
-    exclusiveEyebrow: "K3 Code Exclusives",
-    exclusiveTitle: "Everything in latest T3 Code, plus features power users asked for.",
+    exclusiveEyebrow: "Core Capabilities",
+    exclusiveTitle: "From parallel coding to remote access, all in one workspace.",
     exclusiveSub:
-      "We continuously track upstream T3 Code (v0.1.15+) so you never fall behind, and layer on multi-pane workspaces, persistent Bots, E2E K3 Connect, External Code MCP, and spend/review guardrails.",
+      "Built in from the start: up to 8 split panes, persistent Bots with memory and automation, E2E K3 Connect, External Code MCP, and spend/review guardrails.",
 
     panesBadge: "Desktop & Web",
     panesTitle: "Multi-Pane Split Workspace",
@@ -134,11 +134,11 @@ export const en = {
     securityEyebrow: "Clean & Verifiable",
     securityTitle: "Completely clean, from source to runtime.",
     securityBody:
-      "No hidden telemetry, no token reselling, no opaque binaries. Every single line of K3 Code is open source under the MIT license and auditable directly against upstream T3 Code.",
+      "No hidden telemetry, no token reselling, no opaque binaries. Every single line of K3 Code is open source under the MIT license and freely auditable on GitHub.",
     securityPillars: [
       {
         title: "100% Open Source (MIT)",
-        body: "All source code is public on GitHub. Inspect every commit and verify the exact diff against upstream T3 Code.",
+        body: "All source code is public on GitHub. Inspect every commit and verify how every feature works.",
       },
       {
         title: "Zero Telemetry & No Adware",
@@ -146,17 +146,17 @@ export const en = {
       },
       {
         title: "Isolated Data (~/.k3code)",
-        body: "Completely separated from ~/.t3. Your existing T3 Code environment and credentials remain untouched.",
+        body: "Stored in its own dedicated directory (~/.k3code) so your existing tools and credentials remain untouched.",
       },
       {
-        title: "Tracks Latest T3 Code",
-        body: "Continuously merges upstream T3 Code improvements and security patches so you stay current and protected.",
+        title: "E2E Encryption & Write Guardrails",
+        body: "K3 Connect chats, actions, and notifications stay end-to-end encrypted, and external MCP is off by default with profile controls and instant write pause.",
       },
     ],
 
     harnessTitle: "Bring your own subscription",
     harnessBody:
-      "K3 Code never resells tokens. Connect Claude Code, Codex, Antigravity, OpenCode, Cursor, Grok, Kiro, Pi, OpenAI-compatible APIs, or any ACP agent using the accounts you already pay for.",
+      "K3 Code never resells tokens. Connect Claude Code, Codex, Antigravity, OpenCode, Grok Build, Kiro, Pi, Muse Code, fx, OpenAI-compatible APIs, or any ACP agent using the accounts you already pay for.",
     googleSignIn: "Google sign-in",
     harnessPoints: [
       "No token markup or artificial quota caps",
@@ -184,8 +184,8 @@ export const en = {
     openTitle: "Transparent code. Build or fork it yourself.",
     openPoints: [
       {
-        lead: "Audit every change.",
-        rest: "Compare K3 Code directly against upstream T3 Code on GitHub.",
+        lead: "Inspect every line.",
+        rest: "All source code is public on GitHub under the MIT license so anyone can verify how it works.",
       },
       {
         lead: "Japanese-first & multilingual.",
@@ -205,7 +205,7 @@ export const en = {
     faqItems: [
       {
         q: "How is K3 Code different from T3 Code?",
-        a: "K3 Code is an independent MIT-licensed fork of T3 Code maintained by Kinocode. It tracks upstream T3 Code releases while adding Japanese-first localization, multi-pane split workspaces (up to 8 panes), persistent Bots (SOUL.md / MEMORY.md with 20-version history), and 1-click read-only migration from T3 Code.",
+        a: "K3 Code started from T3 Code (MIT) and is independently developed by Kinocode with its own roadmap. It adds multi-pane split workspaces (up to 8 panes), persistent Bots (SOUL.md / MEMORY.md with 20-version history), external bots in one list, E2E K3 Connect, the built-in K3 Agent, and Japanese-first localization.",
       },
       {
         q: "Will importing from T3 Code modify or break my existing T3 Code setup?",
@@ -213,7 +213,7 @@ export const en = {
       },
       {
         q: "Is K3 Code safe and clean from a security standpoint?",
-        a: "Yes. K3 Code is 100% open source under the MIT license on GitHub, with zero hidden telemetry, no adware, and no token reselling. Anyone can audit the exact diff against upstream T3 Code.",
+        a: "Yes. K3 Code is 100% open source under the MIT license on GitHub, with zero hidden telemetry, no adware, and no token reselling. Anyone can inspect the full source code.",
       },
       {
         q: "Can I self-host K3 Connect without creating a Kinocode account?",
@@ -225,18 +225,18 @@ export const en = {
       },
       {
         q: "Is K3 Code free to use?",
-        a: "Yes, K3 Code itself is completely free and MIT-licensed. You connect the coding agents and subscriptions you already use (such as Claude Code, Codex, Cursor, OpenCode, Grok, or Antigravity) directly.",
+        a: "Yes, K3 Code itself is completely free and MIT-licensed. You connect the coding agents and subscriptions you already use (such as Claude Code, Codex, OpenCode, Grok Build, or Antigravity) directly.",
       },
     ],
 
-    ctaTitle: "Ready to upgrade your T3 Code workflow?",
+    ctaTitle: "Build faster with every agent in one workspace.",
     ctaSub:
-      "Download K3 Code for free, import your T3 Code setup in one click, and run parallel agents with Bots and split panes.",
+      "Download K3 Code for free and start using multi-pane splits, persistent Bots, and E2E remote access right away.",
   },
   download: {
     title: "Download K3 Code (macOS, Windows, Linux) | K3 Code",
     description:
-      "Download K3 Code directly for macOS, Windows, or Linux. MIT-licensed open-source fork of T3 Code by Kinocode.",
+      "Download K3 Code directly for macOS, Windows, or Linux. MIT-licensed open-source coding agent workspace by Kinocode.",
     breadcrumb: "Download",
     heading: "Download K3 Code",
     channelLabel: "Release channel",

@@ -2,7 +2,7 @@
 import Layout from "../layouts/Layout.astro";
 import { breadcrumbJsonLd, softwareJsonLd } from "../lib/seo";
 import { MARKETING_STATS } from "../lib/stats";
-import { GITHUB_REPOSITORY_URL } from "../lib/site";
+import { GITHUB_REPOSITORY_URL, IOS_APP_STORE_URL } from "../lib/site";
 
 interface Props {
   locale: "ja" | "en";
@@ -19,7 +19,7 @@ const microsoftStoreUrl = (
 const iosAppStoreUrl = (
   import.meta.env.PUBLIC_IOS_APPSTORE_URL ||
   process.env.PUBLIC_IOS_APPSTORE_URL ||
-  ""
+  IOS_APP_STORE_URL
 ).trim();
 const googlePlayUrl = (
   import.meta.env.PUBLIC_GOOGLE_PLAY_URL ||
@@ -77,12 +77,12 @@ const surfaces: ReadonlyArray<SurfaceItem> = isJa
             body: "実装・テスト・PR レビュー・常駐 Bot を 1 画面に並べて同時監視。ペインごとに独立ターミナルと内蔵ブラウザを持てます。",
           },
           {
-            title: "既存 CLI の自動検出 & 1 クリック T3 移行",
-            body: "すでに PC に入っているコーディングエージェントを自動登録。T3 Code ユーザーは ~/.t3 を変更せず安全に引き継げます。",
+            title: "すぐ始められるエージェント構成",
+            body: "PC に入っているコーディングエージェントを自動検出。同梱の K3 Agent は K3 Connect にログインするだけで動き出し、T3 Code の設定も ~/.t3 を変えずに引き継げます。",
           },
           {
-            title: "内蔵ブラウザ & セッション取り込み",
-            body: "アプリ内で localhost や本番画面を確認しながら、エージェントと共同デバッグ・操作録画ができます。",
+            title: "内蔵ブラウザ & 外部ボット並置",
+            body: "アプリ内で localhost や本番画面を確認しながら、エージェントと共同デバッグ・操作録画が可能。ChatGPT Dots・Claude Duet・Muse もスレッドの横に並べて使えます。",
           },
           {
             title: "Microsoft Store & 公証済みインストーラー",
@@ -122,8 +122,8 @@ const surfaces: ReadonlyArray<SurfaceItem> = isJa
             body: "完了・承認待ち・追加入力の E2E プッシュ通知から、そのまま返信を送信。接続復帰後も順番を保って再送します。",
           },
           {
-            title: "ショートプロンプト維持 & モバイル Bot ハブ",
-            body: "定型文バーは閉じるまでスレッド移動後も表示を維持。スマホから Bot の作成・編集・通知オン/オフや利用上限確認も行えます。",
+            title: "モバイル Bot ハブ & 外部ボット",
+            body: "Bot の作成・通知切替・利用枠の確認を手元で完結。ChatGPT Dots・Claude Duet・Muse は PC 側の表示をスマホに映してそのまま操作できます。",
           },
           {
             title: "リレー経由のプレビュー & 動画・ファイル閲覧",
@@ -139,10 +139,10 @@ const surfaces: ReadonlyArray<SurfaceItem> = isJa
             external: Boolean(googlePlayUrl),
           },
           {
-            label: "iOS（App Store / TestFlight）",
-            status: iosAppStoreUrl ? "公開中" : "TestFlight / 審査準備中",
-            href: iosAppStoreUrl || `${downloadHref}#ios`,
-            external: Boolean(iosAppStoreUrl),
+            label: "iOS（App Store）",
+            status: "公開中",
+            href: iosAppStoreUrl,
+            external: true,
           },
         ],
       },
@@ -245,12 +245,12 @@ const surfaces: ReadonlyArray<SurfaceItem> = isJa
             body: "Watch implementation, tests, reviews, and Bots side by side with independent terminals and in-app browser previews per pane.",
           },
           {
-            title: "Auto-Discovered Providers & 1-Click T3 Import",
-            body: "Detects your local coding agents automatically and imports T3 Code settings/history read-only without modifying ~/.t3.",
+            title: "Instant Agent Setup",
+            body: "Auto-discovers local coding agents on your machine, includes K3 Agent ready at K3 Connect sign-in, and imports T3 Code settings without touching ~/.t3.",
           },
           {
-            title: "Built-In Browser & Session Import",
-            body: "Inspect localhost or production apps inside the workspace and record flows or debug collaboratively with agents.",
+            title: "Built-In Browser & External Bots",
+            body: "Inspect localhost or production apps inside the workspace for live debugging and recordings, or dock ChatGPT Dots, Claude Duet, and Muse right beside your thread.",
           },
           {
             title: "Microsoft Store & Notarized Installers",
@@ -290,8 +290,8 @@ const surfaces: ReadonlyArray<SurfaceItem> = isJa
             body: "Answer prompts or send follow-ups directly from E2E push notifications, with ordered retry once connectivity returns.",
           },
           {
-            title: "Persistent Quick Prompts & Mobile Bot Hub",
-            body: "Quick Prompts stay open across threads until closed. Create Bots, toggle per-bot alerts, and inspect quota overlays right on mobile.",
+            title: "Mobile Bot Hub & External Bots",
+            body: "Create Bots, toggle per-bot alerts, and inspect quota overlays right on mobile. ChatGPT Dots, Claude Duet, and Muse mirror your PC view so you can interact directly.",
           },
           {
             title: "Relay Previews, Videos & Diffs",
@@ -307,10 +307,10 @@ const surfaces: ReadonlyArray<SurfaceItem> = isJa
             external: Boolean(googlePlayUrl),
           },
           {
-            label: "iOS (App Store / TestFlight)",
-            status: iosAppStoreUrl ? "Live" : "TestFlight / Coming soon",
-            href: iosAppStoreUrl || `${downloadHref}#ios`,
-            external: Boolean(iosAppStoreUrl),
+            label: "iOS (App Store)",
+            status: "Live",
+            href: iosAppStoreUrl,
+            external: true,
           },
         ],
       },
@@ -403,6 +403,8 @@ const matrixRows = isJa
       { feature: "K3 Connect（同一アカウント同期 / QR）", desktop: "ホスト＆操作", mobile: "◎（通知返信）", web: "◎", cli: "無人登録対応" },
       { feature: "ショートプロンプト（編集＆表示維持）", desktop: "◎", mobile: "◎", web: "◎", cli: "-" },
       { feature: "新スレッド引き継ぎ（自動対応済）＆スヌーズ", desktop: "◎", mobile: "◎", web: "◎", cli: "-" },
+      { feature: "PC 間ハンドオフ（会話・未コミット差分）", desktop: "◎", mobile: "◎（長押しメニュー）", web: "◎", cli: "引き継ぎ先に対応" },
+      { feature: "外部ボット（Dots / Duet / Muse / Grok Bot）", desktop: "◎（並列表示）", mobile: "PC 画面を操作", web: "◎（並列表示）", cli: "-" },
       { feature: "内蔵ブラウザ & セッション取り込み", desktop: "◎", mobile: "リレー閲覧", web: "プレビュー", cli: "-" },
       { feature: "Google 利用枠 / Colab GPU / クラウドストレージ", desktop: "◎", mobile: "残量表示", web: "◎", cli: "ホスト提供" },
       { feature: "External Code MCP (/mcp) & コスト上限", desktop: "◎", mobile: "+25% 延長", web: "◎", cli: "◎" },
@@ -413,6 +415,8 @@ const matrixRows = isJa
       { feature: "K3 Connect (Auto-Sync & QR Pairing)", desktop: "Host & Client", mobile: "Quick-reply", web: "Full", cli: "Unattended" },
       { feature: "Quick Prompts (Edit & Persist Open)", desktop: "Full", mobile: "Full", web: "Full", cli: "N/A" },
       { feature: "Thread Handoff Auto-Settle & Snooze", desktop: "Full", mobile: "Full", web: "Full", cli: "N/A" },
+      { feature: "Cross-PC Handoff (Chat & Uncommitted Diff)", desktop: "Full", mobile: "Long-press menu", web: "Full", cli: "Destination" },
+      { feature: "External Bots (Dots / Duet / Muse / Grok Bot)", desktop: "Split view", mobile: "Mirror & control", web: "Split view", cli: "N/A" },
       { feature: "In-App Browser & Session Import", desktop: "Full", mobile: "Relay view", web: "Preview", cli: "N/A" },
       { feature: "Google Quotas, Colab GPU & Cloud Storage", desktop: "Full", mobile: "Quota view", web: "Full", cli: "Host" },
       { feature: "External Code MCP (/mcp) & Spend Limits", desktop: "Full", mobile: "+25% extend", web: "Full", cli: "Full" },

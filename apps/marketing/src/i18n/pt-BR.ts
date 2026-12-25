@@ -4,9 +4,9 @@ export const ptBR: Messages = {
   layout: {
     defaultTitle: "K3 Code",
     defaultDescription:
-      "K3 Code é um fork de código aberto do T3 Code mantido pela Kinocode. Acompanha a versão mais recente do T3 Code com painéis divididos, Bots com memória, migração em 1 clique e segurança limpa.",
+      "K3 Code é um workspace open-source para agentes de programação mantido pela Kinocode, com até 8 painéis divididos, Bots persistentes e externos, acesso remoto E2E K3 Connect e K3 Agent integrado.",
     socialImageAlt:
-      "K3 Code: interface open source compatível com T3 Code com Bots, painéis divididos e migração em 1 clique.",
+      "K3 Code: workspace open-source para agentes de programação com Bots, painéis divididos e acesso remoto E2E.",
     homeLabel: "Início do K3 Code",
     navFeatures: "Recursos",
     navMigration: "Migração T3",
@@ -21,18 +21,18 @@ export const ptBR: Messages = {
     upstreamLink: "T3 Code original",
     shareOnX: "Compartilhar no X",
     shareText:
-      "K3 Code: Fork open source compatível com T3 Code com 8 painéis divididos, Bots com memória e migração em 1 clique.",
+      "K3 Code: workspace open-source com 8 painéis divididos, Bots persistentes, bots externos e acesso remoto E2E.",
     keywords:
       "K3 Code, fork T3 Code, interface agentes IA, Claude Code GUI, Codex GUI, painéis divididos, Bots IA, MIT",
   },
   home: {
-    title: "K3 Code | Interface compatível com T3 Code com Bots e painéis divididos",
+    title: "K3 Code | Workspace multiagente open-source com Bots e painéis",
     description:
-      "Fork open source do T3 Code (v0.1.15) com painéis divididos, Bots persistentes, acesso remoto E2E K3 Connect, External Code MCP e stdio Hub, limites de gasto e revisão em 2 etapas.",
-    forkBadge: "Fork compatível com T3 Code · Open Source MIT",
-    heroTitle: ["Baseado no T3 Code mais recente.", "Aprimorado com Bots", "e painéis divididos."],
+      "Workspace open-source com até 8 painéis divididos, Bots persistentes e externos, acesso remoto E2E K3 Connect, K3 Agent integrado, External Code MCP e limites de gasto.",
+    forkBadge: "Open Source MIT · Grátis · Desktop, Mobile e Web",
+    heroTitle: ["Execute vários agentes", "e Bots persistentes", "em um só workspace rápido."],
     heroSub:
-      "K3 Code é um fork limpo e open source do T3 Code mantido pela Kinocode. Acompanhe o T3 Code oficial com workspaces multipainel, Bots com memória e migração em 1 clique.",
+      "K3 Code é um workspace open-source desenvolvido pela Kinocode. Combine até 8 painéis divididos, Bots persistentes e bots externos, acesso remoto E2E com K3 Connect e K3 Agent integrado.",
     downloadForMac: "Baixar para macOS",
     downloadForWindows: "Baixar para Windows",
     downloadForLinux: "Baixar para Linux",
@@ -44,10 +44,10 @@ export const ptBR: Messages = {
       "K3 Code é um fork independente sob licença MIT do {t3}, mantido pela Kinocode (sem vínculo com a T3 Tools Inc.).",
     screenshotAlt: "K3 Code executando vários agentes de código em uma interface rápida",
 
-    exclusiveEyebrow: "Exclusivos do K3 Code",
-    exclusiveTitle: "Tudo do T3 Code mais recente, com recursos extras para trabalho paralelo.",
+    exclusiveEyebrow: "Recursos principais",
+    exclusiveTitle: "Do código em paralelo ao acesso remoto, tudo em uma só janela.",
     exclusiveSub:
-      "Acompanhamos o T3 Code upstream (v0.1.15+) e adicionamos painéis divididos, Bots, K3 Connect E2E, External Code MCP, limites de gasto e revisão em duas etapas.",
+      "Até 8 painéis divididos, Bots persistentes com memória e automação, K3 Connect com criptografia E2E, External Code MCP e limites de gasto já integrados.",
 
     panesBadge: "Desktop e Web",
     panesTitle: "Workspace com múltiplos painéis",
@@ -149,14 +149,14 @@ export const ptBR: Messages = {
         body: "Totalmente separado de ~/.t3, preservando seu ambiente e credenciais existentes.",
       },
       {
-        title: "Atualizado com o T3 Code",
-        body: "Recebe continuamente melhorias e correções de segurança do T3 Code oficial.",
+        title: "Criptografia E2E e proteção de escrita",
+        body: "Conversas, ações e notificações do K3 Connect são criptografadas de ponta a ponta, e o MCP externo fica desativado por padrão com perfis e pausa imediata.",
       },
     ],
 
     harnessTitle: "Traga sua própria assinatura",
     harnessBody:
-      "O K3 Code não revende tokens. Conecte Claude Code, Codex, Antigravity, OpenCode, Cursor, Grok, Kiro, Pi, APIs compatíveis com OpenAI ou qualquer agente ACP.",
+      "O K3 Code não revende tokens. Conecte Claude Code, Codex, Antigravity, OpenCode, Grok Build, Kiro, Pi, Muse Code, fx, APIs compatíveis com OpenAI ou qualquer agente ACP.",
     googleSignIn: "Entrar com Google",
     harnessPoints: [
       "Sem revenda de tokens nem limites artificiais",
@@ -221,18 +221,18 @@ export const ptBR: Messages = {
       },
       {
         q: "O K3 Code é gratuito?",
-        a: "Sim, totalmente gratuito sob licença MIT. Basta conectar suas assinaturas atuais de Claude Code, Codex, Cursor, OpenCode, Grok ou Antigravity.",
+        a: "Sim, totalmente gratuito sob licença MIT. Basta conectar suas assinaturas atuais de Claude Code, Codex, OpenCode, Grok Build ou Antigravity.",
       },
     ],
 
-    ctaTitle: "Pronto para turbinar seu fluxo no T3 Code?",
+    ctaTitle: "Construa mais rápido com todos os agentes em um só lugar.",
     ctaSub:
-      "Baixe o K3 Code grátis, importe sua configuração do T3 Code em um clique e use Bots e painéis divididos.",
+      "Baixe o K3 Code grátis e comece a usar painéis divididos, Bots persistentes e acesso remoto E2E.",
   },
   download: {
     title: "Baixar K3 Code (macOS, Windows, Linux) | K3 Code",
     description:
-      "Baixe o K3 Code diretamente para macOS, Windows ou Linux. Fork open source MIT do T3 Code pela Kinocode.",
+      "Baixe o K3 Code diretamente para macOS, Windows ou Linux. Workspace open-source sob licença MIT.",
     breadcrumb: "Download",
     heading: "Baixar K3 Code",
     channelLabel: "Canal de lançamento",

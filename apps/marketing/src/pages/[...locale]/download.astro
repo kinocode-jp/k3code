@@ -7,6 +7,7 @@ import heroScreenshot from "../../assets/k3-hero.webp";
 import Layout from "../../layouts/Layout.astro";
 import { RELEASES_URL } from "../../lib/releases";
 import { breadcrumbJsonLd, softwareJsonLd } from "../../lib/seo";
+import { IOS_APP_STORE_URL } from "../../lib/site";
 import { MARKETING_STATS } from "../../lib/stats";
 import { messagesFor } from "../../i18n";
 import { localeStaticPaths, localizedHref, templateParts } from "../../i18n/locales";
@@ -25,7 +26,7 @@ const microsoftStoreUrl = (
 const iosAppStoreUrl = (
   import.meta.env.PUBLIC_IOS_APPSTORE_URL ||
   process.env.PUBLIC_IOS_APPSTORE_URL ||
-  ""
+  IOS_APP_STORE_URL
 ).trim();
 const googlePlayUrl = (
   import.meta.env.PUBLIC_GOOGLE_PLAY_URL ||
@@ -254,34 +255,21 @@ const imageProps = {
           <h2 class="platform-name">iOS (iPhone / iPad)</h2>
         </div>
         <div class="download-cards">
-          {iosAppStoreUrl ? (
-            <a class="download-card" data-track-event="download_click" data-track-location="download_page_ios" href={iosAppStoreUrl} target="_blank" rel="noopener noreferrer">
-              <span class="card-icon">
-                <Image class="card-icon--stable" src={iconStable} width={28} height={28} loading="lazy" {...imageProps} />
-                <Image class="card-icon--nightly" src={iconNightly} width={28} height={28} loading="lazy" {...imageProps} />
-              </span>
-              <span class="card-text">
-                <span class="card-arch">App Store / TestFlight</span>
-                <span class="card-format">{isJa ? "iPhone & iPad 対応" : "For iPhone & iPad"}</span>
-              </span>
-            </a>
-          ) : (
-            <a class="download-card download-card--muted" href={`${appsHref}#mobile`}>
-              <span class="card-icon">
-                <Image class="card-icon--stable" src={iconStable} width={28} height={28} loading="lazy" {...imageProps} />
-                <Image class="card-icon--nightly" src={iconNightly} width={28} height={28} loading="lazy" {...imageProps} />
-              </span>
-              <span class="card-text">
-                <span class="card-arch">iOS (TestFlight / App Store)</span>
-                <span class="card-format">{isJa ? "配布準備中 · モバイル機能を見る" : "Coming soon · See mobile features"}</span>
-              </span>
-            </a>
-          )}
+          <a class="download-card" data-track-event="download_click" data-track-location="download_page_ios" href={iosAppStoreUrl} target="_blank" rel="noopener noreferrer">
+            <span class="card-icon">
+              <Image class="card-icon--stable" src={iconStable} width={28} height={28} loading="lazy" {...imageProps} />
+              <Image class="card-icon--nightly" src={iconNightly} width={28} height={28} loading="lazy" {...imageProps} />
+            </span>
+            <span class="card-text">
+              <span class="card-arch">App Store</span>
+              <span class="card-format">{isJa ? "iPhone & iPad 対応" : "For iPhone & iPad"}</span>
+            </span>
+          </a>
         </div>
         <p class="intel-note">
           {isJa
-            ? "iOS / iPad からも K3 Connect のブラウザ接続ですぐに自宅 PC を操作できます。"
-            : "You can already connect from Safari on iPhone or iPad via K3 Connect while the native iOS build is in review."}
+            ? "アプリを入れなくても、iPhone / iPad の Safari から K3 Connect で自宅の PC を操作できます。"
+            : "You can also connect from Safari on iPhone or iPad via K3 Connect without installing the app."}
         </p>
       </section>
 

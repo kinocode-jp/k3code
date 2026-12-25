@@ -54,7 +54,7 @@ const SECTIONS: Record<Locale, HomeSectionsCopy> = {
     tabDaily: "Vardag och studier",
     devTitle: "Använd åtta paneler och anslut med K3 Connect",
     devDesc:
-      "Kör Claude Code, Codex och Cursor i separata Git-arbetsträd och granska dina ändringar.",
+      "Kör Claude Code, Codex och Grok Build i separata Git-arbetsträd och granska dina ändringar.",
     devPointBots: "Botar för kodgranskning, tester och dagliga rapporter",
     devPointFeatures: "Åtta paneler, K3 Connect, extern MCP och kostnadsgränser",
     devCtaDownload: "Ladda ned gratis",
@@ -92,7 +92,7 @@ const SECTIONS: Record<Locale, HomeSectionsCopy> = {
     tabDaily: "日常・学習に使う",
     devTitle: "複数エージェントを最大 8 ペインで並列駆動 & K3 Connect でどこからでも操作",
     devDesc:
-      "Claude Code・Codex・Cursor を 1 画面に並べて実装・テスト・2 段階レビュー（t3_code_review）を同時進行。K3 Connect（Kinocode Cloud / 自前 k3-relay）で外出先から操作でき、External Code MCP で Gemini Web 等の外部 AI とも安全に連携できます。",
+      "Claude Code・Codex・Grok Build を 1 画面に並べて実装・テスト・2 段階レビュー（t3_code_review）を同時進行。K3 Connect（Kinocode Cloud / 自前 k3-relay）で外出先から操作でき、External Code MCP で Gemini Web 等の外部 AI とも安全に連携できます。",
     devPointBots: "おすすめ Bot: PR シニアレビュアー / テスト監視 / 開発日報",
     devPointFeatures:
       "推し機能: 最大 8 ペイン分割 + K3 Connect（E2E） + External Code MCP + コスト上限管理",
@@ -132,7 +132,7 @@ const SECTIONS: Record<Locale, HomeSectionsCopy> = {
     tabDaily: "Daily & Study",
     devTitle: "Drive multiple coding agents in 8 split panes & access anywhere via K3 Connect",
     devDesc:
-      "Run Claude Code, Codex, and Cursor side-by-side with isolated Git worktrees, two-stage verified code reviews, spend caps, E2E K3 Connect remote access, and External Code MCP integration.",
+      "Run Claude Code, Codex, and Grok Build side-by-side with isolated Git worktrees, two-stage verified code reviews, spend caps, E2E K3 Connect remote access, and External Code MCP integration.",
     devPointBots: "Recommended Bots: PR Reviewer, Test Watcher, Daily Dev Digest",
     devPointFeatures:
       "Key Features: 8-pane splits, E2E K3 Connect, External Code MCP & spend limits",
@@ -170,7 +170,7 @@ const SECTIONS: Record<Locale, HomeSectionsCopy> = {
     tabDaily: "日常与学习",
     devTitle: "最多 8 分屏并行驱动多个编程助手，通过 K3 Connect 随时远程操作",
     devDesc:
-      "在单屏内并行运行 Claude Code、Codex 与 Cursor，配合独立 Git worktree、两阶段代码审查、预算上限、端到端加密 K3 Connect 远程访问与 External Code MCP。",
+      "在单屏内并行运行 Claude Code、Codex 与 Grok Build，配合独立 Git worktree、两阶段代码审查、预算上限、端到端加密 K3 Connect 远程访问与 External Code MCP。",
     devPointBots: "推荐 Bot：PR 审查员 / 测试监控 / 每日开发简报",
     devPointFeatures: "核心功能：8 分屏工作区 + E2E K3 Connect + External Code MCP + 预算上限",
     devCtaDownload: "免费下载",
@@ -209,7 +209,7 @@ const SECTIONS: Record<Locale, HomeSectionsCopy> = {
     tabDaily: "일상 및 학습",
     devTitle: "최대 8분할 패널로 에이전트를 병렬 실행하고 K3 Connect로 어디서나 제어",
     devDesc:
-      "Claude Code, Codex, Cursor를 한 화면에 띄워 독립 Git worktree, 2단계 검증 코드 리뷰, 비용 상한, E2E K3 Connect 원격 접속, External Code MCP를 함께 활용하세요.",
+      "Claude Code, Codex, Grok Build를 한 화면에 띄워 독립 Git worktree, 2단계 검증 코드 리뷰, 비용 상한, E2E K3 Connect 원격 접속, External Code MCP를 함께 활용하세요.",
     devPointBots: "추천 Bot: PR 리뷰어 / 테스트 감시 / 일일 개발 요약",
     devPointFeatures: "핵심 기능: 최대 8분할 패널 + E2E K3 Connect + External Code MCP + 비용 상한",
     devCtaDownload: "무료로 시작하기",
@@ -249,7 +249,7 @@ const SECTIONS: Record<Locale, HomeSectionsCopy> = {
     devTitle:
       "Ejecuta múltiples agentes en hasta 8 paneles y accede desde cualquier lugar con K3 Connect",
     devDesc:
-      "Usa Claude Code, Codex y Cursor en paralelo con Git worktrees aislados, revisión de código en dos etapas, límites de gasto, acceso remoto E2E K3 Connect y External Code MCP.",
+      "Usa Claude Code, Codex y Grok Build en paralelo con Git worktrees aislados, revisión de código en dos etapas, límites de gasto, acceso remoto E2E K3 Connect y External Code MCP.",
     devPointBots: "Bots recomendados: Revisor de PR, Monitor de tests, Resumen diario",
     devPointFeatures:
       "Clave: 8 paneles divididos, K3 Connect E2E, External Code MCP y límites de gasto",
@@ -289,7 +289,7 @@ const SECTIONS: Record<Locale, HomeSectionsCopy> = {
     tabDaily: "Dia a dia e estudo",
     devTitle: "Execute vários agentes em até 8 painéis e acesse de qualquer lugar com o K3 Connect",
     devDesc:
-      "Rode Claude Code, Codex e Cursor lado a lado com Git worktrees isolados, revisão em duas etapas, limites de gasto, acesso remoto E2E K3 Connect e External Code MCP.",
+      "Rode Claude Code, Codex e Grok Build lado a lado com Git worktrees isolados, revisão em duas etapas, limites de gasto, acesso remoto E2E K3 Connect e External Code MCP.",
     devPointBots: "Bots recomendados: Revisor de PR, Monitor de testes, Resumo diário",
     devPointFeatures:
       "Destaques: 8 painéis divididos, K3 Connect E2E, External Code MCP e limites de gasto",
@@ -329,7 +329,7 @@ const SECTIONS: Record<Locale, HomeSectionsCopy> = {
     tabDaily: "Quotidien et étude",
     devTitle: "Pilotez plusieurs agents dans 8 panneaux et accédez à distance via K3 Connect",
     devDesc:
-      "Lancez Claude Code, Codex et Cursor côte à côte avec des Git worktrees isolés, une revue en deux étapes, des plafonds de coût, l'accès distant E2E K3 Connect et External Code MCP.",
+      "Lancez Claude Code, Codex et Grok Build côte à côte avec des Git worktrees isolés, une revue en deux étapes, des plafonds de coût, l'accès distant E2E K3 Connect et External Code MCP.",
     devPointBots: "Bots recommandés : Relecteur PR, Veilleur de tests, Résumé dev quotidien",
     devPointFeatures:
       "Points clés : 8 panneaux, K3 Connect E2E, External Code MCP et plafonds de dépense",
@@ -370,7 +370,7 @@ const SECTIONS: Record<Locale, HomeSectionsCopy> = {
     devTitle:
       "Mehrere Coding-Agenten in bis zu 8 Panes parallel steuern & mobil per K3 Connect nutzen",
     devDesc:
-      "Nutze Claude Code, Codex und Cursor nebeneinander mit isolierten Git-Worktrees, zweistufigem Code-Review, Ausgabenlimits, E2E-Fernzugriff per K3 Connect und External Code MCP.",
+      "Nutze Claude Code, Codex und Grok Build nebeneinander mit isolierten Git-Worktrees, zweistufigem Code-Review, Ausgabenlimits, E2E-Fernzugriff per K3 Connect und External Code MCP.",
     devPointBots: "Empfohlene Bots: PR-Reviewer, Test-Watcher, Täglicher Dev-Überblick",
     devPointFeatures:
       "Highlights: 8 Split-Panes, E2E K3 Connect, External Code MCP & Ausgabenlimits",
@@ -410,7 +410,7 @@ const SECTIONS: Record<Locale, HomeSectionsCopy> = {
     tabDaily: "Codzienność i nauka",
     devTitle: "Uruchamiaj wielu agentów w 8 panelach i steruj zdalnie przez K3 Connect",
     devDesc:
-      "Korzystaj z Claude Code, Codex i Cursor obok siebie z izolowanymi Git worktree, dwuetapowym przeglądem kodu, limitami kosztów, szyfrowanym K3 Connect E2E oraz External Code MCP.",
+      "Korzystaj z Claude Code, Codex i Grok Build obok siebie z izolowanymi Git worktree, dwuetapowym przeglądem kodu, limitami kosztów, szyfrowanym K3 Connect E2E oraz External Code MCP.",
     devPointBots: "Polecane boty: Recenzent PR, Monitor testów, Dzienny raport dev",
     devPointFeatures: "Funkcje: 8 paneli, K3 Connect E2E, External Code MCP i limity wydatków",
     devCtaDownload: "Pobierz za darmo",
@@ -449,7 +449,7 @@ const SECTIONS: Record<Locale, HomeSectionsCopy> = {
     tabDaily: "Быт и обучение",
     devTitle: "Запускайте нескольких агентов в 8 панелях и управляйте с телефона через K3 Connect",
     devDesc:
-      "Работайте с Claude Code, Codex и Cursor на одном экране с изолированными Git worktree, двухэтапным код-ревью, лимитами расходов, E2E-доступом K3 Connect и External Code MCP.",
+      "Работайте с Claude Code, Codex и Grok Build на одном экране с изолированными Git worktree, двухэтапным код-ревью, лимитами расходов, E2E-доступом K3 Connect и External Code MCP.",
     devPointBots: "Рекомендуемые боты: PR-ревьюер, Монитор тестов, Ежедневный дайджест",
     devPointFeatures: "Главное: до 8 панелей, K3 Connect E2E, External Code MCP и лимиты бюджета",
     devCtaDownload: "Скачать бесплатно",

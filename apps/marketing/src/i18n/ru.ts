@@ -4,9 +4,9 @@ export const ru: Messages = {
   layout: {
     defaultTitle: "K3 Code",
     defaultDescription:
-      "K3 Code: открытый форк T3 Code от Kinocode. Совместим с последней версией T3 Code, добавляет разделение панелей, ботов с памятью, перенос настроек T3 в 1 клик и чистую безопасность.",
+      "K3 Code: это open-source рабочее пространство для ИИ-агентов от Kinocode: до 8 разделяемых панелей, постоянные и внешние боты, E2E-доступ K3 Connect и встроенный K3 Agent.",
     socialImageAlt:
-      "K3 Code: открытый интерфейс для ИИ-агентов на базе T3 Code с ботами, разделением панелей и переносом настроек в 1 клик.",
+      "K3 Code: open-source интерфейс для ИИ-агентов с ботами, разделением экрана и E2E-доступом.",
     homeLabel: "Главная K3 Code",
     navFeatures: "Функции",
     navMigration: "Перенос из T3",
@@ -21,18 +21,18 @@ export const ru: Messages = {
     upstreamLink: "Оригинальный T3 Code",
     shareOnX: "Поделиться в X",
     shareText:
-      "K3 Code: открытый форк T3 Code с 8 панелями, ботами с памятью и переносом настроек в 1 клик.",
+      "K3 Code: open-source рабочее пространство с 8 панелями, постоянными и внешними ботами и E2E-доступом.",
     keywords:
       "K3 Code, форк T3 Code, интерфейс ИИ агентов, Claude Code GUI, Codex GUI, разделение панелей, боты, MIT",
   },
   home: {
-    title: "K3 Code | Интерфейс на базе T3 Code с ботами и разделением панелей",
+    title: "K3 Code | Open-source среда для ИИ-агентов с ботами и панелями",
     description:
-      "Открытый форк T3 Code (v0.1.15) с до 8 панелями, постоянными ботами, E2E-доступом K3 Connect, External Code MCP и stdio Hub, лимитами расходов и двухэтапным ревью кода.",
-    forkBadge: "Форк на базе последнего T3 Code · MIT Open Source",
-    heroTitle: ["На базе свежего T3 Code.", "С ботами и разделением", "рабочих панелей."],
+      "Open-source рабочее пространство: до 8 разделяемых панелей, постоянные и внешние боты, E2E-доступ K3 Connect, встроенный K3 Agent, External Code MCP и лимиты расходов.",
+    forkBadge: "MIT Open Source · Бесплатно · Desktop, Mobile и Web",
+    heroTitle: ["Запускайте всех агентов", "и постоянных ботов", "в одном быстром окне."],
     heroSub:
-      "K3 Code: чистый открытый форк T3 Code от Kinocode. Следуйте за обновлениями оригинального T3 Code и пользуйтесь мультипанелями, ботами с памятью и переносом настроек в 1 клик.",
+      "K3 Code: open-source интерфейс для ИИ-агентов от Kinocode. Объединяет до 8 панелей, постоянных и сторонних ботов, сквозное шифрование K3 Connect и встроенного K3 Agent.",
     downloadForMac: "Скачать для macOS",
     downloadForWindows: "Скачать для Windows",
     downloadForLinux: "Скачать для Linux",
@@ -44,10 +44,10 @@ export const ru: Messages = {
       "K3 Code: независимый MIT-форк {t3}, поддерживаемый Kinocode (не аффилирован с T3 Tools Inc.).",
     screenshotAlt: "K3 Code с несколькими ИИ-агентами в одном быстром окне",
 
-    exclusiveEyebrow: "Уникальные функции K3 Code",
-    exclusiveTitle: "Всё из последнего T3 Code плюс инструменты для параллельной работы.",
+    exclusiveEyebrow: "Ключевые возможности",
+    exclusiveTitle: "От параллельной разработки до удалённого доступа в одном окне.",
     exclusiveSub:
-      "Мы постоянно подтягиваем обновления T3 Code (v0.1.15+) и добавляем мультипанели, ботов, E2E K3 Connect, External Code MCP, контроль бюджета и ревью кода.",
+      "Сразу из коробки: до 8 панелей, боты с памятью и расписаниями, сквозное шифрование K3 Connect, External Code MCP и контроль расходов.",
 
     panesBadge: "Десктоп и Web",
     panesTitle: "Мультипанельное рабочее пространство",
@@ -144,14 +144,14 @@ export const ru: Messages = {
         body: "Полное разделение с ~/.t3 сохраняет вашу текущую среду и ключи.",
       },
       {
-        title: "Синхронизация с T3 Code",
-        body: "Постоянно получает улучшения и исправления безопасности из T3 Code.",
+        title: "Сквозное шифрование и защита записи",
+        body: "Чаты, действия и уведомления в K3 Connect защищены сквозным шифрованием, а внешний MCP по умолчанию выключен с профилями и мгновенной паузой записи.",
       },
     ],
 
     harnessTitle: "Используйте свои подписки",
     harnessBody:
-      "K3 Code не перепродаёт токены. Подключайте Claude Code, Codex, Antigravity, OpenCode, Cursor, Grok, Kiro, Pi, OpenAI-совместимые API или любых ACP-агентов.",
+      "K3 Code не перепродаёт токены. Подключайте Claude Code, Codex, Antigravity, OpenCode, Grok Build, Kiro, Pi, Muse Code, fx, OpenAI-совместимые API или любых ACP-агентов.",
     googleSignIn: "Вход через Google",
     harnessPoints: [
       "Без наценок и искусственных лимитов",
@@ -213,18 +213,18 @@ export const ru: Messages = {
       },
       {
         q: "K3 Code бесплатен?",
-        a: "Да, полностью бесплатен под лицензией MIT. Вы подключаете свои подписки Claude Code, Codex, Cursor, OpenCode, Grok или Antigravity.",
+        a: "Да, полностью бесплатен под лицензией MIT. Вы подключаете свои подписки Claude Code, Codex, OpenCode, Grok Build или Antigravity.",
       },
     ],
 
-    ctaTitle: "Готовы улучшить работу с T3 Code?",
+    ctaTitle: "Разрабатывайте быстрее со всеми агентами в одном месте.",
     ctaSub:
-      "Скачайте бесплатный K3 Code, перенесите настройки из T3 Code одной кнопкой и начните использовать ботов и разделение панелей.",
+      "Скачайте бесплатный open-source K3 Code и начните работу с панелями, ботами и K3 Connect.",
   },
   download: {
     title: "Скачать K3 Code (macOS, Windows, Linux) | K3 Code",
     description:
-      "Скачайте K3 Code напрямую для macOS, Windows или Linux. Открытый MIT-форк T3 Code от Kinocode.",
+      "Скачайте K3 Code для macOS, Windows или Linux. Open-source рабочее пространство по лицензии MIT.",
     breadcrumb: "Скачать",
     heading: "Скачать K3 Code",
     channelLabel: "Канал релизов",
