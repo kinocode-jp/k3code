@@ -219,6 +219,14 @@ jobs:
         run: |
           set -euo pipefail
           rm -f release-assets/builder-debug.yml
+          # Windows の自動更新は latest.yml を読む。今は x64 だけなので、そのまま写す。
+          cp release-assets/latest-win-x64.yml release-assets/latest.yml
+          # Mac の自動更新は両方の CPU で latest-mac.yml を読むので、Intel 版の項目を足す。
+          awk 'NR == FNR { if (/^path:/) f = 0; if (f) x64 = x64 $0 "\n"; if (/^files:/) f = 1; next }
+               /^path:/ { printf "%s", x64 }
+               { print }' release-assets/latest-mac-x64.yml release-assets/latest-mac.yml > latest-mac.yml
+          grep -q -- '-x64\.zip' latest-mac.yml && grep -q -- '-arm64\.zip' latest-mac.yml
+          mv latest-mac.yml release-assets/latest-mac.yml
           ls -lh release-assets/
           if gh release view "$TAG" -R "$REPO" >/dev/null 2>&1; then
             gh release upload "$TAG" release-assets/* -R "$REPO" --clobber
