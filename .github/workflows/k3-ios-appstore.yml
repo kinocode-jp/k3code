@@ -84,7 +84,7 @@ jobs:
           else
             tag="${{ inputs.tag }}"
             if [[ -z "$tag" ]]; then
-              tag="$(git tag --list 'v*.*.*' --sort=-v:refname | grep -Ev '-(nightly|preview)\.' | head -n 1 || true)"
+              tag="$(git tag --list 'v*.*.*' --sort=-v:refname | grep -Ev -e '-(nightly|preview)\.' | head -n 1 || true)"
             fi
             [[ "$tag" == v* ]] || tag="v${tag}"
           fi
