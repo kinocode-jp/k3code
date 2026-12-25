@@ -21,7 +21,7 @@ async function fetchGithubStars(): Promise<string | null> {
   }
 }
 
-const DEFAULT_LATEST_VERSION = "0.2.52";
+const DEFAULT_LATEST_VERSION = "0.2.53";
 const REPO_BASE_URL = "https://github.com/kinocode-jp/k3code";
 
 export interface BuildReleaseAsset {
