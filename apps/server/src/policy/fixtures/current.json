@@ -53,6 +53,7 @@
     "enableProviderUpdateChecks": { "value": true, "locked": true },
     "environmentIcon": { "value": null, "locked": true },
     "environmentName": { "value": "", "locked": true },
+    "externalBots": { "value": [], "locked": true },
     "externalCodeMcp": {
       "value": {
         "profile": "off",
