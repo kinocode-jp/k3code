@@ -253,30 +253,25 @@ export const make = Effect.gen(function* () {
 
   // Clients read `trackedFolders` off the project, so the stored list is brought back in step
   // with the disk when a project is read, at most this often. Server work reads the disk itself.
-  const folderSyncDue = new Map<ProjectId, number>();
+  const folderSyncDue = new Map<ProjectId, { root: string; due: number }>();
   const scanningRoots = new Set<string>();
   // A snapshot forks one sync per project. Run them one at a time to bound filesystem work.
   const folderScans = yield* Semaphore.make(1);
   const syncFolders = Effect.fn("ProjectService.syncFolders")(function* (
     row: ProjectStore.ProjectRow,
   ) {
-    const now = yield* Clock.currentTimeMillis;
-    // A pending filesystem read can outlive the refresh interval and still hold a libuv worker.
-    if ((folderSyncDue.get(row.projectId) ?? 0) > now || scanningRoots.has(row.workspaceRoot))
-      return;
-    scanningRoots.add(row.workspaceRoot);
-    folderSyncDue.set(row.projectId, now + FOLDER_SYNC_INTERVAL_MS);
     const discovered = yield* discoverFolders(row.workspaceRoot).pipe(
       Effect.provideService(FileSystem.FileSystem, fileSystem),
       Effect.provideService(Path.Path, path),
       folderScans.withPermits(1),
-      Effect.ensuring(Effect.sync(() => scanningRoots.delete(row.workspaceRoot))),
     );
     if (sameProjectFolders(mergeProjectFolders(discovered, row.trackedFolders), row.trackedFolders))
       return;
     const command = {
       type: "project.meta.update",
-      commandId: CommandId.make(`project-folders:${row.projectId}:${now}`),
+      commandId: CommandId.make(
+        `project-folders:${row.projectId}:${yield* Clock.currentTimeMillis}`,
+      ),
       projectId: row.projectId,
     } as const;
     // `row` was read before the scan: an update since then may have added or removed a folder.
@@ -292,10 +287,29 @@ export const make = Effect.gen(function* () {
     });
   });
 
+  const scheduleFolderSync = Effect.fnUntraced(function* (row: ProjectStore.ProjectRow) {
+    const root = row.workspaceRoot;
+    const now = yield* Clock.currentTimeMillis;
+    const previous = folderSyncDue.get(row.projectId);
+    if (scanningRoots.has(root) || (previous?.root === root && previous.due > now)) return;
+    scanningRoots.add(root);
+    yield* syncFolders(row).pipe(
+      Effect.ignoreCause({ log: true }),
+      Effect.ensuring(
+        Clock.currentTimeMillis.pipe(
+          Effect.map((finished) => {
+            // 順番待ちだけで更新間隔を超えても、完了直後に同じ探索を繰り返さない。
+            scanningRoots.delete(root);
+            folderSyncDue.set(row.projectId, { root, due: finished + FOLDER_SYNC_INTERVAL_MS });
+          }),
+        ),
+      ),
+      Effect.forkIn(scope),
+    );
+  });
+
   const hydrate = Effect.fn("ProjectService.hydrate")(function* (row: ProjectStore.ProjectRow) {
-    if (row.deletedAt === null) {
-      yield* syncFolders(row).pipe(Effect.ignoreCause({ log: true }), Effect.forkIn(scope));
-    }
+    if (row.deletedAt === null) yield* scheduleFolderSync(row).pipe(Effect.uninterruptible);
     const enrichment =
       row.deletedAt === null
         ? yield* projectEnrichment.getAvailable(row.workspaceRoot)
