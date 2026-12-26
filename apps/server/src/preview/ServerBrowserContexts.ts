@@ -8,8 +8,9 @@ import * as NodeModule from "node:module";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
-import type { Browser, BrowserContext, CDPSession } from "playwright-core";
+import type { Browser, BrowserContext, CDPSession, Page } from "playwright-core";
 
+import { headlessGpuArg } from "../htmlRender/headlessGpuArg.ts";
 import { sandboxDisabled } from "./PreviewBrowserHost.ts";
 
 // Playwright needs its files on disk. createRequire also resolves it from a Node SEA executable.
@@ -177,6 +178,8 @@ export class ServerBrowserContexts {
   private browser: Promise<Browser> | undefined;
   private closing: Promise<void> | undefined;
   private idleTimer: ReturnType<typeof setTimeout> | undefined;
+  private readonly profileTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  private readonly retiring = new Map<string, Promise<void>>();
   private pendingSharedContexts = 0;
   private hostLocale: Promise<string | undefined> | undefined;
 
@@ -204,7 +207,7 @@ export class ServerBrowserContexts {
       ...(locale ? { locale } : {}),
       args: [
         ...(locale ? [`--lang=${locale}`] : []),
-        "--disable-gpu",
+        headlessGpuArg(this.options.chrome.platform),
         "--force-device-scale-factor=2",
         "--disable-blink-features=AutomationControlled",
         ...(userAgent ? [`--user-agent=${userAgent}`] : []),
@@ -294,9 +297,14 @@ export class ServerBrowserContexts {
     if (this.closing) return Promise.reject(new Error("The preview browser is closed."));
     const key = JSON.stringify([profileId, isolationKey ?? null]);
     const cached = this.contexts.get(key);
-    if (cached) return cached;
+    const persistent = isolationKey === undefined && profileId !== INCOGNITO_BROWSER_PROFILE_ID;
+    if (cached) {
+      if (persistent) this.retireProfileWhenIdle(key, cached);
+      return cached;
+    }
     const cleared = this.clearing.get(key)?.catch(constVoid) ?? Promise.resolve();
     const pending = cleared
+      .then(() => this.retiring.get(key))
       .then(() => {
         if (this.closing) throw new Error("The preview browser is closed.");
         return this.createContext(profileId, isolationKey);
@@ -311,6 +319,12 @@ export class ServerBrowserContexts {
           await context.close().catch(constVoid);
           throw new Error("The preview browser is closed.");
         }
+        if (persistent) {
+          const watch = (page: Page) =>
+            page.once("close", () => this.retireProfileWhenIdle(key, pending));
+          context.on("page", watch);
+          this.retireProfileWhenIdle(key, pending);
+        }
         return context;
       });
     this.contexts.set(key, pending);
@@ -318,6 +332,27 @@ export class ServerBrowserContexts {
       if (this.contexts.get(key) === pending) this.contexts.delete(key);
     });
     return pending;
+  }
+
+  // ログインを残すプロファイルは専用の Chrome を持つ。ページが無いまま残さない。
+  private retireProfileWhenIdle(key: string, pending: Promise<BrowserContext>) {
+    const delay = this.options.idleBrowserMs;
+    if (delay === undefined || this.closing) return;
+    clearTimeout(this.profileTimers.get(key));
+    const timer = setTimeout(() => void this.retireProfile(key, pending), delay);
+    timer.unref();
+    this.profileTimers.set(key, timer);
+  }
+
+  private async retireProfile(key: string, pending: Promise<BrowserContext>) {
+    const context = await pending.catch(() => undefined);
+    if (!context || this.contexts.get(key) !== pending || context.pages().length > 0) return;
+    // 先に外すので、閉じている間の要求は完了を待ってから開き直す。
+    this.contexts.delete(key);
+    const closed = context.close().catch(constVoid);
+    this.retiring.set(key, closed);
+    await closed;
+    if (this.retiring.get(key) === closed) this.retiring.delete(key);
   }
 
   private async createContext(profileId: string, isolationKey?: string) {
@@ -385,6 +420,7 @@ export class ServerBrowserContexts {
         const context = await pending.catch(() => undefined);
         await context?.close();
       }
+      await this.retiring.get(key);
       await this.fs().rm(this.profileDirectory(profileId), { recursive: true, force: true });
     })();
     this.clearing.set(key, clearing);
@@ -402,8 +438,10 @@ export class ServerBrowserContexts {
 
   private async dispose() {
     clearTimeout(this.idleTimer);
+    for (const timer of this.profileTimers.values()) clearTimeout(timer);
     await Promise.allSettled([
       ...this.clearing.values(),
+      ...this.retiring.values(),
       ...[...this.contexts.values()].map(async (pending) => (await pending).close()),
     ]);
     const browser = await this.browser?.catch(() => undefined);

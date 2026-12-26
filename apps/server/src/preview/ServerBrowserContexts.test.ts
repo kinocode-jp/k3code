@@ -115,6 +115,33 @@ describe("ServerBrowserContexts", () => {
     }
   });
 
+  it("closes a persistent profile only after it holds no page for the idle period", async () => {
+    vi.useFakeTimers();
+    try {
+      const human = makeContext();
+      const open: unknown[] = [{}];
+      human.pages.mockImplementation(() => open as never);
+      // 起動直後の掃除で閉じるページは、このテストでは対象外にする。
+      open.length = 0;
+      launches.persistent.mockResolvedValue(human as unknown as BrowserContext);
+      const pool = new ServerBrowserContexts({ ...options(), idleBrowserMs: 10 });
+      await pool.contextFor("default");
+      open.push({});
+      await vi.advanceTimersByTimeAsync(10);
+      expect(human.close).not.toHaveBeenCalled();
+      open.length = 0;
+      await pool.contextFor("default");
+      await vi.advanceTimersByTimeAsync(10);
+      expect(human.close).toHaveBeenCalledOnce();
+      launches.persistent.mockResolvedValue(makeContext() as unknown as BrowserContext);
+      await pool.contextFor("default");
+      expect(launches.persistent).toHaveBeenCalledTimes(2);
+      await pool.close();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("lazily shares one browser across concurrent isolated sessions and reuses each context", async () => {
     const browser = makeBrowser();
     const launch = Promise.withResolvers<Browser>();
