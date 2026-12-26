@@ -11,9 +11,11 @@ import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 
 import { withoutParentSpan } from "../serverActivation.ts";
+import { RuntimeLoad } from "../resourceTelemetry/RuntimeLoad.ts";
 import { estimateSerializedBytes } from "./LiveStreamBudget.ts";
 
 const MAX_EVENTS = 64;
+const EARLY_FLUSH_EVENTS = 8;
 const MAX_BYTES = 1024 * 1024;
 // While another write waits, a shared transaction stops taking jobs after this long.
 const MAX_HOLD_NANOS = 100_000_000n;
@@ -137,7 +139,10 @@ function coalesce(jobs: ReadonlyArray<Job>): Array<Unit> {
   const superseded = new Map<number, Array<Job>>();
   jobs.forEach((job, index) => {
     const kept = survivor[index]!;
-    if (kept !== index) superseded.set(kept, [...(superseded.get(kept) ?? []), job]);
+    if (kept === index) return;
+    const group = superseded.get(kept);
+    if (group) group.push(job);
+    else superseded.set(kept, [job]);
   });
   return jobs.flatMap((job, index) =>
     survivor[index] === index ? [{ job, superseded: superseded.get(index) ?? [] }] : [],
@@ -161,6 +166,8 @@ export const make = Effect.fn("ProviderCommitBatch.make")(function* (
   isViewed: (threadId: string) => boolean = () => false,
 ) {
   const wake = yield* Queue.sliding<void>(1);
+  const readLoad = yield* RuntimeLoad;
+  let flushNow: Deferred.Deferred<void> | undefined;
   const backlog = yield* Semaphore.make(MAX_QUEUED);
   const streams = new Set<StreamState>();
   const pending = new Set<Job>();
@@ -254,6 +261,9 @@ export const make = Effect.fn("ProviderCommitBatch.make")(function* (
         pending.add(job);
         stream.unsettled++;
         stream.jobs.push(job);
+        if (flushNow && (pending.size >= EARLY_FLUSH_EVENTS || isViewed(job.threadId))) {
+          yield* Deferred.succeed(flushNow, undefined);
+        }
         yield* Queue.offer(wake, undefined);
       }),
     );
@@ -393,7 +403,30 @@ export const make = Effect.fn("ProviderCommitBatch.make")(function* (
   if (enabled) {
     yield* Effect.forever(
       Effect.gen(function* () {
-        const batch = nextBatch(yield* Clock.currentTimeMillis);
+        if (pending.size === 0) return yield* Queue.take(wake);
+        let now = yield* Clock.currentTimeMillis;
+        const load = readLoad();
+        // 書き込みロック取得前に、短い間隔で届く背後の更新をまとめる。
+        // 操作、閲覧中の更新、終了通知が来た時点で待ちを打ち切る。
+        if (
+          load !== "none" &&
+          waitingWrites.size === 0 &&
+          pending.size > 0 &&
+          pending.size < EARLY_FLUSH_EVENTS
+        ) {
+          const jobs = Array.from(pending);
+          const remaining = (load === "severe" ? 12 : 6) - Math.max(0, now - jobs[0]!.queuedAt);
+          if (
+            remaining > 0 &&
+            jobs.every((job) => !job.stream.finishing && !isViewed(job.threadId))
+          ) {
+            flushNow = Deferred.makeUnsafe<void>();
+            yield* Deferred.await(flushNow).pipe(Effect.timeoutOption(remaining));
+            flushNow = undefined;
+            now = yield* Clock.currentTimeMillis;
+          }
+        }
+        const batch = nextBatch(now);
         if (batch === undefined) return yield* Queue.take(wake);
         const taken = yield* commitPrefix(batch.units, batch.reason);
         let released = batch.dequeued;
@@ -436,6 +469,7 @@ export const make = Effect.fn("ProviderCommitBatch.make")(function* (
       waitingWrites.set(jobs, priority);
       return restore(
         Effect.gen(function* () {
+          if (flushNow) yield* Deferred.succeed(flushNow, undefined);
           for (const job of jobs) yield* job.settled;
           if (closed) return yield* Effect.interrupt;
           return yield* effect;
@@ -504,7 +538,10 @@ export const make = Effect.fn("ProviderCommitBatch.make")(function* (
               false,
             );
           } else {
-            if (stream.unsettled > 0) stream.finishing = true;
+            if (stream.unsettled > 0) {
+              stream.finishing = true;
+              if (flushNow) yield* Deferred.succeed(flushNow, undefined);
+            }
             if (signal._tag === "End") reply = Effect.succeed(true);
             else if (signal._tag === "Failure") reply = Effect.failCause(signal.cause);
             else {

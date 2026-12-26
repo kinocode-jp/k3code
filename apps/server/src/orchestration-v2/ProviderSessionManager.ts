@@ -70,6 +70,7 @@ import {
   type McpProviderSessionTools,
 } from "@t3tools/provider-core/server/mcpSession";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { makeAdmission, RuntimeLoad } from "../resourceTelemetry/RuntimeLoad.ts";
 import * as McpGateway from "../mcp/McpGateway.ts";
 import { agentTools, resolveAgentTools } from "../mcp/resolveAgentTools.ts";
 import {
@@ -526,6 +527,8 @@ export const layerWithOptions = (
     ProviderSessionManagerV2,
     Effect.gen(function* () {
       const registry = yield* ProviderAdapterRegistry.ProviderAdapterRegistryV2;
+      const readLoad = yield* RuntimeLoad;
+      const admitStartup = makeAdmission(readLoad, { none: 6, elevated: 2, severe: 1 });
       const fileSystem = yield* FileSystem.FileSystem;
       const prepareTextCache = yield* DocumentText.makeAttachmentTextPreparer();
       const mcpSessionRegistry = yield* McpSessionRegistry.McpSessionRegistry;
@@ -753,7 +756,20 @@ export const layerWithOptions = (
         const startedAt =
           override === undefined && canResume ? yield* Clock.currentTimeMillis : undefined;
         const wait = Effect.gen(function* () {
-          yield* Effect.sleep(Duration.millis(timeout));
+          // 明示された期限と復元不能なセッションは守り、閲覧中・処理中の判定は既存の経路を通す。
+          const early = startedAt !== undefined;
+          let elapsed = 0;
+          while (elapsed < timeout) {
+            const delay = early ? Math.min(30_000, timeout - elapsed) : timeout;
+            yield* Effect.sleep(Duration.millis(delay));
+            elapsed += delay;
+            if (elapsed >= timeout) break;
+            const load = readLoad();
+            if (load === "none" || (load === "elevated" && elapsed < 60_000)) continue;
+            const entry = (yield* Ref.get(sessions)).get(sessionKey(runtime.providerSessionId));
+            if (entry?.runtime !== runtime) return false;
+            if (!isViewed(entry, providerThreadId)) break;
+          }
           while (true) {
             const entry = (yield* Ref.get(sessions)).get(sessionKey(runtime.providerSessionId));
             if (entry?.runtime !== runtime) return false;
@@ -2389,10 +2405,10 @@ export const layerWithOptions = (
           }),
         );
 
-      const markIdle = (
+      const clearBusy = (
         providerSessionId: ProviderSessionId,
-        providerThreadId: ProviderThreadId,
-        runOrdinal: number,
+        keyToClear: string,
+        providerThreadId?: ProviderThreadId,
       ) =>
         withActivityError(
           providerSessionId,
@@ -2404,7 +2420,7 @@ export const layerWithOptions = (
                 return current;
               }
               const busyTurns = new Set(entry.busyTurns);
-              busyTurns.delete(busyTurnKey(providerThreadId, runOrdinal));
+              busyTurns.delete(keyToClear);
               const updated = new Map(current);
               updated.set(key, {
                 ...entry,
@@ -2413,9 +2429,16 @@ export const layerWithOptions = (
               return updated;
             });
             yield* scheduleIdleReleaseInternal(providerSessionId);
-            yield* scheduleThreadUnload(providerSessionId, providerThreadId);
+            if (providerThreadId !== undefined)
+              yield* scheduleThreadUnload(providerSessionId, providerThreadId);
           }),
         );
+      const markIdle = (
+        providerSessionId: ProviderSessionId,
+        providerThreadId: ProviderThreadId,
+        runOrdinal: number,
+      ) =>
+        clearBusy(providerSessionId, busyTurnKey(providerThreadId, runOrdinal), providerThreadId);
 
       const hasBusyTurn = (entry: LiveSessionEntry, providerThreadId: ProviderThreadId) => {
         const prefix = busyTurnPrefix(providerThreadId);
@@ -2847,6 +2870,18 @@ export const layerWithOptions = (
         readyCompactions: LiveSessionEntry["readyCompactions"],
       ): ProviderAdapter.ProviderAdapterSessionRuntime => {
         const providerSessionId = runtime.providerSessionId;
+        // 起動待ちがアイドル期限を超えても、この要求が使うプロセスは解放しない。
+        const startThread = Effect.fnUntraced(function* <A, E, R>(work: Effect.Effect<A, E, R>) {
+          const key = `startup:${yield* Effect.fiberId}`;
+          return yield* Effect.acquireUseRelease(
+            markBusy(providerSessionId, key, runtime).pipe(Effect.orElseSucceed(() => false)),
+            () => admitStartup(work),
+            (marked) =>
+              marked
+                ? observeActivity(providerSessionId, clearBusy(providerSessionId, key))
+                : Effect.void,
+          );
+        });
         const prepareCompaction = runtime.prepareCompaction;
         const applyPreparedCompaction = runtime.applyPreparedCompaction;
         const discardPreparedCompaction = runtime.discardPreparedCompaction;
@@ -2963,7 +2998,7 @@ export const layerWithOptions = (
                 providerInstanceId: runtime.instanceId,
               }),
             ).pipe(
-              Effect.andThen(runtime.ensureThread(input)),
+              Effect.andThen(startThread(runtime.ensureThread(input))),
               Effect.tap((providerThread) =>
                 markProviderThreadLoaded({
                   providerSessionId,
@@ -2980,7 +3015,7 @@ export const layerWithOptions = (
           resumeThread: (input) => {
             const threadId = input.threadId ?? input.providerThread.appThreadId;
             if (threadId === null || threadId === undefined) {
-              return runtime.resumeThread(input);
+              return startThread(runtime.resumeThread(input));
             }
             const providerThreadKey = providerThreadLoadKey({
               runtime,
@@ -3009,7 +3044,9 @@ export const layerWithOptions = (
                 isProviderThreadLoaded({ providerSessionId, threadId, providerThreadKey }),
               ),
               Effect.flatMap((loaded) =>
-                loaded ? Effect.succeed(input.providerThread) : runtime.resumeThread(input),
+                loaded
+                  ? Effect.succeed(input.providerThread)
+                  : startThread(runtime.resumeThread(input)),
               ),
               Effect.tap((providerThread) =>
                 markProviderThreadLoaded({
@@ -3038,7 +3075,7 @@ export const layerWithOptions = (
                 providerInstanceId: runtime.instanceId,
               }),
             ).pipe(
-              Effect.andThen(runtime.forkThread(input)),
+              Effect.andThen(startThread(runtime.forkThread(input))),
               Effect.tap((providerThread) =>
                 markProviderThreadLoaded({
                   providerSessionId,
@@ -3908,6 +3945,7 @@ export const layerWithOptions = (
                     : undefined,
                 )
                 .pipe(
+                  admitStartup,
                   Effect.provideService(Scope.Scope, sessionScope),
                   // Bound scope close after cleanup; a wedged finalizer must not hold the open lock or interrupter.
                   Effect.onError(() =>

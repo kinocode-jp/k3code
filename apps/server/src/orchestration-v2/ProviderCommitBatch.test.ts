@@ -11,6 +11,7 @@ import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import * as ProviderCommitBatch from "./ProviderCommitBatch.ts";
+import { RuntimeLoad } from "../resourceTelemetry/RuntimeLoad.ts";
 
 const driver = ProviderDriverKind.make("codex");
 function event(index: number, text = `delta:${index}`): ProviderAdapter.ProviderAdapterEvent {
@@ -77,6 +78,38 @@ const recordBatches = Effect.fn("test.recordProviderBatches")(function* (
         });
   return { ...coordinator, process, output };
 });
+
+it.effect("混雑時は同じメッセージの更新をまとめ、コマンドの到着で直ちに確定する", () =>
+  Effect.gen(function* () {
+    const recorder = yield* recordBatches(Effect.void, (id) => id === "visible").pipe(
+      Effect.provideService(RuntimeLoad, () => "severe"),
+    );
+    const input = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterEvent>();
+    yield* recorder
+      .consume(Stream.fromQueue(input), recorder.process, Effect.succeed(false))
+      .pipe(Effect.forkScoped);
+    yield* Queue.offer(input, event(1, "a"));
+    yield* TestClock.adjust(3);
+    yield* Queue.offer(input, event(1, "ab"));
+    yield* TestClock.adjust(3);
+    assert.equal(yield* Queue.size(recorder.output), 0);
+    yield* recorder.barrier(Effect.void, ["single-thread"], "command");
+    assert.deepEqual(yield* Queue.take(recorder.output), [event(1, "ab")]);
+    yield* Queue.offer(input, event(2));
+    yield* TestClock.adjust(12);
+    assert.deepEqual(yield* Queue.take(recorder.output), [event(2)]);
+    yield* Queue.offer(input, event(3));
+    yield* TestClock.adjust(1);
+    const visible = snapshot("visible-message", "表示中", "visible");
+    yield* Queue.offer(input, visible);
+    assert.deepEqual(yield* Queue.take(recorder.output), [event(3), visible]);
+    yield* Queue.offer(input, event(4));
+    yield* TestClock.adjust(1);
+    yield* Queue.offer(input, control);
+    assert.deepEqual(yield* Queue.take(recorder.output), [event(4)]);
+    assert.deepEqual(yield* Queue.take(recorder.output), [control]);
+  }),
+);
 
 it.effect("publishes preceding snapshots before a control", () =>
   Effect.gen(function* () {

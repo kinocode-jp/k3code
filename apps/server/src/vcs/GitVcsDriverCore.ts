@@ -56,6 +56,7 @@ import { resolveSpawnCommand, runsGitWithoutConsole } from "@t3tools/shared/shel
 import { parseT3ProjectFile } from "@t3tools/shared/t3ProjectFile";
 import { resolveProjectFileBackedSetting } from "@t3tools/shared/projectSettings";
 import { gitCommandDuration, gitCommandsTotal, withMetrics } from "../observability/Metrics.ts";
+import { makeAdmission, RuntimeLoad } from "../resourceTelemetry/RuntimeLoad.ts";
 import { collapseBinaryFormatPatches, isBinaryFormat } from "./binaryFormatDiff.ts";
 import { branchNameFromHeadRef } from "./gitRefs.ts";
 import * as GitVcsDriver from "./GitVcsDriver.ts";
@@ -118,8 +119,6 @@ export const isAliasOfUpstreamHead = (
 ) =>
   branch === upstreamBranch ||
   (branch.endsWith(`/${upstreamBranch}`) && upstreamRef.endsWith(`/${branch}`));
-const gitProcesses = Semaphore.makeUnsafe(8);
-const backgroundGitProcesses = Semaphore.makeUnsafe(2);
 // The fetch before `git worktree add` downloads everything the remote gained since
 // the last fetch; on busy repositories that alone outlasts the 30s default.
 const FETCH_REMOTE_TIMEOUT_MS = Duration.toMillis(Duration.minutes(5));
@@ -1409,6 +1408,9 @@ const windowsLongPathConfigEnv = (
   platform === "win32" ? gitConfigEnv(env, "core.longpaths", "true", platform) : {};
 
 export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* () {
+  const readLoad = yield* RuntimeLoad;
+  const gitProcesses = makeAdmission(readLoad, { none: 8, elevated: 4, severe: 2 });
+  const backgroundGitProcesses = makeAdmission(readLoad, { none: 2, elevated: 1, severe: 1 });
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const commandSpawner = yield* ChildProcessSpawner.ChildProcessSpawner;
@@ -1964,7 +1966,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
               const lane = (yield* GitVcsDriver.BackgroundGitWork)
                 ? backgroundGitProcesses
                 : gitProcesses;
-              return yield* lane.withPermits(1)(execution);
+              return yield* lane(execution);
             }),
       Effect.withSpan(input.operation, {
         kind: "client",

@@ -73,6 +73,7 @@ import * as RuntimeLayer from "./runtimeLayer.ts";
 import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
 import * as ThreadViewers from "./ThreadViewers.ts";
 import * as ProviderSessionManager from "./ProviderSessionManager.ts";
+import { RuntimeLoad } from "../resourceTelemetry/RuntimeLoad.ts";
 import * as CommandOutputHub from "./CommandOutputHub.ts";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 
@@ -1165,6 +1166,73 @@ it.effect("ProviderSessionManagerV2 opens independent sessions concurrently", ()
   }),
 );
 
+it.effect("別の起動が枠を占めている間は再開待ちのセッションを解放しない", () =>
+  Effect.gen(function* () {
+    const state = yield* Ref.make(emptyState);
+    const started = yield* Deferred.make<void>();
+    const release = yield* Deferred.make<void>();
+    let blockOpen = false;
+    yield* Effect.gen(function* () {
+      const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+      const eventSink = yield* EventSink.EventSinkV2;
+      const idAllocator = yield* IdAllocator.IdAllocatorV2;
+      const now = yield* DateTime.now;
+      const first = ThreadId.make("thread-queued-resume");
+      const second = ThreadId.make("thread-slow-open");
+      yield* eventSink.write({
+        events: [
+          yield* makeThreadCreatedEvent({ idAllocator, threadId: first, now }),
+          yield* makeThreadCreatedEvent({ idAllocator, threadId: second, now }),
+        ],
+      });
+      const open = Effect.fnUntraced(function* (threadId: ThreadId) {
+        const providerSessionId = yield* idAllocator.allocate.providerSession({
+          providerInstanceId: modelSelection.instanceId,
+          threadId,
+        });
+        const runtime = yield* manager.open({
+          threadId,
+          providerSessionId,
+          modelSelection,
+          runtimePolicy,
+        });
+        return { runtime, providerSessionId };
+      });
+      const { runtime, providerSessionId } = yield* open(first);
+      blockOpen = true;
+      const opening = yield* open(second).pipe(Effect.forkScoped);
+      yield* Deferred.await(started);
+      const providerThread = makeProviderThread({
+        idAllocator,
+        threadId: first,
+        providerSessionId,
+        now,
+      });
+      const resume = yield* runtime.resumeThread({ providerThread }).pipe(Effect.forkScoped);
+      yield* TestClock.adjust("1 minute");
+      assert.isTrue(yield* manager.isLive(providerSessionId));
+      assert.equal((yield* Ref.get(state)).resumeCount, 0);
+      yield* Deferred.succeed(release, undefined);
+      yield* Fiber.join(opening);
+      yield* Fiber.join(resume);
+      assert.equal((yield* Ref.get(state)).resumeCount, 1);
+      yield* TestClock.adjust("1 minute");
+      assert.isFalse(yield* manager.isLive(providerSessionId));
+    }).pipe(
+      Effect.provide(
+        layerTest({
+          state,
+          idleTimeoutMs: 30_000,
+          beforeOpen: () =>
+            blockOpen
+              ? Deferred.succeed(started, undefined).pipe(Effect.andThen(Deferred.await(release)))
+              : Effect.void,
+        }).pipe(Layer.provide(Layer.succeed(RuntimeLoad, () => "severe"))),
+      ),
+    );
+  }),
+);
+
 it.effect("ProviderSessionManagerV2 closes every live session for a provider instance", () =>
   Effect.gen(function* () {
     const state = yield* Ref.make(emptyState);
@@ -1701,6 +1769,15 @@ it.effect(
 
 it.effect.each([
   { resume: "native resume", supportsNativeResume: true, minutes: 2 },
+  { resume: "高負荷で復元可能", supportsNativeResume: true, minutes: 0.5, loadedHost: true },
+  {
+    resume: "高負荷で閲覧中",
+    supportsNativeResume: true,
+    viewed: true,
+    minutes: 8,
+    loadedHost: true,
+  },
+  { resume: "高負荷で復元不可", supportsNativeResume: false, minutes: 30, loadedHost: true },
   { resume: "native resume and a viewer", supportsNativeResume: true, viewed: true, minutes: 8 },
   { resume: "no native resume", supportsNativeResume: false, minutes: 30 },
   {
@@ -1714,11 +1791,19 @@ it.effect.each([
     supportsNativeResume: true,
     canResumeAfterRestart: true,
     runtimeIdleTimeoutMs: 30 * 60_000,
+    loadedHost: true,
     minutes: 30,
   },
 ])(
   "ProviderSessionManagerV2 releases an idle session with $resume after $minutes minutes",
-  ({ supportsNativeResume, canResumeAfterRestart, runtimeIdleTimeoutMs, viewed, minutes }) =>
+  ({
+    supportsNativeResume,
+    canResumeAfterRestart,
+    runtimeIdleTimeoutMs,
+    viewed,
+    minutes,
+    loadedHost,
+  }) =>
     Effect.gen(function* () {
       const state = yield* Ref.make(emptyState);
       const capabilities = {
@@ -1770,7 +1855,9 @@ it.effect.each([
             capabilities,
             ...(canResumeAfterRestart === undefined ? {} : { canResumeAfterRestart }),
             ...(runtimeIdleTimeoutMs === undefined ? {} : { runtimeIdleTimeoutMs }),
-          }),
+          }).pipe(
+            Layer.provide(Layer.succeed(RuntimeLoad, () => (loadedHost ? "severe" : "none"))),
+          ),
         ),
       );
     }),
