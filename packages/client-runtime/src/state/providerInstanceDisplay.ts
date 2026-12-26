@@ -78,7 +78,8 @@ function providerInstanceWords(label: string): string[] {
   // "ClaudeProx" is CP, but "ClaudeProx Work" keeps its own words and is CW.
   const toWords = (text: string) =>
     text
-      .split(/\s+/u)
+      // Android でも「Replay (dev)」の括弧を頭文字に含めない。
+      .split(/[\s()（）]+/u)
       .map((word) => word.replace(/^['’]+|['’]+$/gu, ""))
       .filter(Boolean);
   let words = toWords(label.normalize("NFC").replace(/[^\P{P}'’]+/gu, " "));

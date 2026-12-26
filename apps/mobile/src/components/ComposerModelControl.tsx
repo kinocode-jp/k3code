@@ -8,7 +8,7 @@ import type { ModelOption } from "../lib/modelOptions";
 import { resolveProviderOptionDescriptors } from "../lib/providerOptions";
 import { AppText as Text } from "./ui/AppText";
 import { getProviderOptionCurrentValue } from "@t3tools/shared/model";
-import { composerModelInitial } from "./composerOptionInitial";
+import { composerSpeedInitial } from "./composerOptionInitial";
 import { ComposerInlineControl } from "./ComposerToolbar";
 import { ProviderIcon, ProviderInstanceIcon, providerInstanceNameLabel } from "./ProviderIcon";
 
@@ -39,7 +39,8 @@ export function ComposerModelControl(props: {
           (descriptor) => descriptor.id !== promptTraits.primarySelectDescriptor?.id,
         )
       : descriptors;
-  const traits = props.provider
+  const provider = props.modelOption?.providerDriver ?? props.provider;
+  const traits = provider
     ? buildTraitsTriggerDisplay(
         {
           descriptors: summaryDescriptors,
@@ -59,13 +60,15 @@ export function ComposerModelControl(props: {
   const speed = summaryDescriptors.find(
     (descriptor) => descriptor.id === "serviceTier" || descriptor.id === "fastMode",
   );
-  const tier = getProviderOptionCurrentValue(speed, props.selection, props.reportedSelection);
-  const initial = summary ? composerModelInitial(traits?.speedIcon ?? summary, tier) : undefined;
+  const tier =
+    speed?.type === "boolean"
+      ? speed.currentValue
+      : getProviderOptionCurrentValue(speed, props.selection, props.reportedSelection);
   const badge = props.modelOption?.providerBadge;
   const label = props.modelOption?.label ?? props.selection?.model ?? gt`Choose model`;
   const providerNameLabel = badge
     ? providerInstanceNameLabel({
-        provider: props.modelOption?.providerDriver,
+        provider,
         iconUrl: props.modelOption?.providerIconUrl,
         displayName: badge.displayName,
         showBadge: badge.showBadge,
@@ -89,7 +92,7 @@ export function ComposerModelControl(props: {
         badge?.showBadge ? (
           <ProviderInstanceIcon
             iconUrl={props.modelOption?.providerIconUrl}
-            provider={props.modelOption?.providerDriver}
+            provider={provider}
             displayName={badge.displayName}
             accentColor={badge.accentColor}
             badgeText={badge.initials}
@@ -100,7 +103,7 @@ export function ComposerModelControl(props: {
         ) : (
           <ProviderIcon
             iconUrl={props.modelOption?.providerIconUrl}
-            provider={props.modelOption?.providerDriver}
+            provider={provider}
             size={size}
           />
         )
@@ -123,7 +126,7 @@ export function ComposerModelControl(props: {
           </Text>
         ) : undefined
       }
-      trailingInitial={initial}
+      trailingInitial={composerSpeedInitial(tier, traits?.speedIcon)}
       maxWidth="100%"
       onLongPress={props.onLongPress}
       onPress={props.onPress}

@@ -26,6 +26,16 @@ const fastModeDescriptor: Extract<ProviderOptionDescriptor, { type: "boolean" }>
   currentValue: false,
 };
 
+const speedDescriptor: ProviderOptionDescriptor = {
+  id: "serviceTier",
+  label: "Speed",
+  type: "select",
+  options: [
+    { id: "default", label: "Standard", isDefault: true },
+    { id: "fast", label: "Fast" },
+  ],
+};
+
 function makeModelOption(optionDescriptors: ReadonlyArray<ProviderOptionDescriptor>): ModelOption {
   const selection = {
     instanceId: ProviderInstanceId.make("claude-agent"),
@@ -85,7 +95,15 @@ describe("resolveComposerEffortState", () => {
   });
 
   it("returns null when the model has no selectable effort option", () => {
-    const modelOption = makeModelOption([fastModeDescriptor]);
+    const modelOption = makeModelOption([
+      fastModeDescriptor,
+      {
+        id: "contextWindow",
+        label: "Context Window",
+        type: "select",
+        options: [{ id: "standard", label: "Standard", isDefault: true }],
+      },
+    ]);
 
     expect(
       resolveComposerEffortState({
@@ -94,6 +112,29 @@ describe("resolveComposerEffortState", () => {
         prompt: "",
       }),
     ).toBeNull();
+  });
+
+  it("速度が先に並んでも推論強度の変更で速度を上書きしない", () => {
+    const modelOption = makeModelOption([
+      speedDescriptor,
+      { ...effortDescriptor, id: "depth", role: "reasoning" },
+    ]);
+    const state = resolveComposerEffortState({
+      modelOption,
+      selection: { ...modelOption.selection, options: [{ id: "serviceTier", value: "fast" }] },
+      prompt: "",
+    });
+    expect(state?.currentValue).toBe("medium");
+    const change = getTraitSelectChange(
+      { ...state!.promptTraits, descriptors: state!.descriptors },
+      state!.descriptor,
+      "",
+      "low",
+    );
+    expect(change?.modelOptions).toEqual([
+      { id: "serviceTier", value: "fast" },
+      { id: "depth", value: "low" },
+    ]);
   });
 
   it("reflects Ultrathink prompt override and strips leading Ultrathink prefix when changed", () => {

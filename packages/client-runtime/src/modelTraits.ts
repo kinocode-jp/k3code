@@ -16,10 +16,8 @@ import { providerOptionNameLabel } from "./providerOptionLabels.ts";
 
 /** The model's reasoning control: a known effort id, or a select its agent marked as reasoning. */
 export function isReasoningControl(descriptor: ProviderOptionDescriptor): boolean {
-  return (
-    (descriptor.type === "select" && descriptor.role === "reasoning") ||
-    REASONING_EFFORT_OPTION_IDS.includes(descriptor.id)
-  );
+  if (descriptor.role !== undefined) return descriptor.role === "reasoning";
+  return REASONING_EFFORT_OPTION_IDS.includes(descriptor.id);
 }
 
 export function isReasoningSelect(
@@ -74,8 +72,7 @@ export function getPromptControlledTraits(
   prompt: string,
   allowPromptInjectedEffort = true,
 ) {
-  const primarySelectDescriptor =
-    descriptors.find((descriptor) => descriptor.type === "select") ?? null;
+  const primarySelectDescriptor = descriptors.find(isReasoningSelect) ?? null;
   const ultrathinkPromptControlled =
     allowPromptInjectedEffort &&
     (primarySelectDescriptor?.promptInjectedValues?.length ?? 0) > 0 &&
@@ -150,8 +147,16 @@ export function buildTraitsTriggerDisplay(
       continue;
     }
     if (descriptor.id === "serviceTier" && descriptor.type === "select") {
-      const currentValue = getProviderOptionCurrentValue(descriptor);
-      const choice = descriptor.options.find(({ id }) => id === currentValue);
+      const currentValue = getProviderOptionCurrentValue(
+        descriptor,
+        input.modelSelection,
+        input.reportedModelSelection,
+      );
+      const choice =
+        descriptor.options.find(({ id }) => id === currentValue) ??
+        (currentValue === "fast" || currentValue === "priority"
+          ? descriptor.options.find((option) => serviceTierSpeed(option) === "fast")
+          : undefined);
       const speed = serviceTierSpeed(choice);
       if (speed || (currentValue === "default" && descriptor.options.some(serviceTierSpeed))) {
         speedIcon = speed;
@@ -187,9 +192,6 @@ export function buildTraitsTriggerDisplay(
   }
 
   const ultracode = ultracodeLabelIndex >= 0;
-  if (labels.length === 0 && speedLabel !== null) {
-    return { label: speedLabel, speedIcon, ultracode };
-  }
   if (speedLabel) {
     const speedName = providerOptionNameLabel(speedLabel, resolve);
     if (reasoningLabelIndex >= 0) {
