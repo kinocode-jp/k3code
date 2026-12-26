@@ -8,15 +8,41 @@ import type { EnvironmentId } from "@t3tools/contracts";
 import type { MenuAction } from "@react-native-menu/menu";
 import { useNavigation } from "@react-navigation/native";
 import { useGT } from "gt-react-native";
-import { Alert, Pressable, View } from "react-native";
+import { Alert, Image, type ImageSourcePropType, Pressable, View } from "react-native";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Menu } from "../../components/ui/Menu";
+import { cn } from "../../lib/cn";
 import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
 import { useEnvironments } from "../../state/environments";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { useScaledTextRole } from "../settings/appearance/useScaledTextRole";
+
+const EXTERNAL_BOT_LOGOS: Record<ExternalBot["id"], ImageSourcePropType> = {
+  dots: require("../../../assets/external-bot-logos/chatgpt.png") as ImageSourcePropType,
+  duet: require("../../../assets/external-bot-logos/claude.png") as ImageSourcePropType,
+  muse: require("../../../assets/external-bot-logos/muse.png") as ImageSourcePropType,
+  "grok-bot": require("../../../assets/external-bot-logos/grokbot.png") as ImageSourcePropType,
+};
+
+export function ExternalBotLogo({
+  bot,
+  size,
+}: {
+  readonly bot: ExternalBot;
+  readonly size: number;
+}) {
+  return (
+    <Image
+      source={EXTERNAL_BOT_LOGOS[bot.id]}
+      style={{ width: size, height: size, borderRadius: Math.round(size * 0.22) }}
+      resizeMode="contain"
+      accessibilityIgnoresInvertColors
+    />
+  );
+}
 
 /** Web のリンクは、そのサービスのアプリが入っていればアプリで開く。 */
 export async function openExternalBotApp(bot: ExternalBot) {
@@ -41,7 +67,7 @@ function useExternalBotMenu() {
   const { remove } = useExternalBotList();
   return (bot: ExternalBot) => {
     const actions: MenuAction[] = [
-      ...(bot.appUrl === undefined ? [{ id: "open", title: gt`Show computer screen` }] : []),
+      ...(bot.appUrl === undefined ? [{ id: "open", title: gt`View on host` }] : []),
       { id: "app", title: gt`Open in app` },
       { id: "settings", title: gt`Bot settings` },
       { id: "remove", title: gt`Remove from bot list`, attributes: { destructive: true } },
@@ -116,52 +142,249 @@ export function useExternalBotList() {
   };
 }
 
-/** ボットの一覧に、追加した他社ボットを並べる行。長押しと「…」は同じ項目の一覧。 */
-export function ExternalBotRows({ query = "" }: { readonly query?: string }) {
+export type ExternalBotRowsVariant = "grouped" | "flat" | "sidebar";
+
+function ExternalBotActionButtons({
+  bot,
+  compact = false,
+  onOpenHost,
+}: {
+  readonly bot: ExternalBot;
+  readonly compact?: boolean;
+  readonly onOpenHost: () => void;
+}) {
   const gt = useGT();
+  const buttonShape = compact
+    ? "min-h-[44px] min-w-[120px] rounded-lg px-2.5 py-2"
+    : "min-h-[44px] min-w-[132px] rounded-xl px-3 py-2";
+  return (
+    <View className="flex-row flex-wrap items-stretch gap-2">
+      {bot.appUrl === undefined ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={gt`View ${{ name: bot.name }} on host`}
+          onPress={onOpenHost}
+          className={cn(
+            "flex-1 flex-row items-center justify-center gap-1.5 border border-primary/25 bg-primary/10 active:opacity-70",
+            buttonShape,
+          )}
+        >
+          <SymbolView
+            name="desktopcomputer"
+            size={compact ? 13 : 14}
+            tintColorClassName="accent-primary"
+            type="monochrome"
+          />
+          <Text className="shrink text-center text-xs font-semibold text-primary" numberOfLines={2}>
+            {gt`View on host`}
+          </Text>
+        </Pressable>
+      ) : null}
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={gt`Open ${{ name: bot.name }} in app`}
+        onPress={() => void openExternalBotApp(bot)}
+        className={cn(
+          "flex-1 flex-row items-center justify-center gap-1.5 border border-border bg-card active:opacity-70",
+          buttonShape,
+        )}
+      >
+        <SymbolView
+          name="arrow.up.right"
+          size={compact ? 12 : 13}
+          tintColorClassName="accent-icon"
+          type="monochrome"
+        />
+        <Text className="shrink text-center text-xs font-medium text-foreground" numberOfLines={2}>
+          {gt`Open in app`}
+        </Text>
+      </Pressable>
+    </View>
+  );
+}
+
+/** ボットの一覧に、追加した他社ボットを並べる行。ホスト接続とスマホアプリ起動を分けて選べる。 */
+export function ExternalBotRows({
+  query = "",
+  variant = "sidebar",
+}: {
+  readonly query?: string;
+  readonly variant?: ExternalBotRowsVariant;
+}) {
+  const gt = useGT();
+  const navigation = useNavigation();
   const open = useOpenExternalBot();
   const menu = useExternalBotMenu();
   const { added } = useExternalBotList();
-  const shown = added.filter((bot) => bot.name.toLocaleLowerCase().includes(query));
+  const titleTypography = useScaledTextRole("body");
+  const threadIconSize = Math.round(titleTypography.fontSize * 1.25);
+  const threadIconBox = threadIconSize + 18;
+  const shown = added.filter(
+    (bot) =>
+      bot.name.toLocaleLowerCase().includes(query) || bot.maker.toLocaleLowerCase().includes(query),
+  );
   if (shown.length === 0) return null;
+
+  const openOnHost = (bot: ExternalBot) => navigation.navigate("ExternalBot", { botId: bot.id });
+
+  if (variant === "grouped") {
+    return (
+      <View className="gap-2.5 px-3 pt-2.5">
+        {shown.map((bot) => (
+          <View key={bot.id} className="overflow-hidden rounded-2xl border border-border bg-card">
+            <View className="flex-row items-center pl-3.5 pr-1.5">
+              <View className="min-w-0 flex-1">
+                <Menu {...menu(bot)} shouldOpenOnLongPress>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={gt`Open ${{ name: bot.name }}`}
+                    onPress={() => open(bot)}
+                    className="min-h-[58px] min-w-0 flex-row items-center gap-3 py-2.5 pr-1 active:opacity-70"
+                  >
+                    <View
+                      className="items-center justify-center rounded-xl bg-surface-secondary"
+                      style={{ width: threadIconBox, height: threadIconBox }}
+                    >
+                      <ExternalBotLogo bot={bot} size={threadIconSize} />
+                    </View>
+                    <View className="min-w-0 flex-1 gap-0.5">
+                      <Text className="text-base font-semibold text-foreground" numberOfLines={1}>
+                        {bot.name}
+                      </Text>
+                      <Text className="text-xs text-foreground-muted" numberOfLines={1}>
+                        {bot.maker}
+                      </Text>
+                    </View>
+                  </Pressable>
+                </Menu>
+              </View>
+              <Menu {...menu(bot)}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={gt`Actions for ${{ name: bot.name }}`}
+                  className="size-[38px] items-center justify-center active:opacity-70"
+                >
+                  <SymbolView
+                    name="ellipsis"
+                    size={16}
+                    tintColorClassName="accent-icon-muted"
+                    type="monochrome"
+                  />
+                </Pressable>
+              </Menu>
+            </View>
+            <View className="border-t border-border-subtle bg-surface-secondary/35 px-3 py-2">
+              <ExternalBotActionButtons bot={bot} onOpenHost={() => openOnHost(bot)} />
+            </View>
+          </View>
+        ))}
+      </View>
+    );
+  }
+
+  if (variant === "flat") {
+    return (
+      <View>
+        {shown.map((bot) => (
+          <View key={bot.id} className="border-b border-border-subtle/70 pb-2.5 pl-4 pr-2">
+            <View className="flex-row items-center">
+              <View className="min-w-0 flex-1">
+                <Menu {...menu(bot)} shouldOpenOnLongPress>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={gt`Open ${{ name: bot.name }}`}
+                    onPress={() => open(bot)}
+                    className="min-h-[56px] min-w-0 flex-row items-center gap-3 py-2 pr-1 active:opacity-70"
+                  >
+                    <View
+                      className="items-center justify-center rounded-xl bg-surface-secondary"
+                      style={{ width: threadIconBox, height: threadIconBox }}
+                    >
+                      <ExternalBotLogo bot={bot} size={threadIconSize} />
+                    </View>
+                    <View className="min-w-0 flex-1 gap-0.5">
+                      <Text className="text-base font-medium text-foreground" numberOfLines={1}>
+                        {bot.name}
+                      </Text>
+                      <Text className="text-xs text-foreground-muted" numberOfLines={1}>
+                        {bot.maker}
+                      </Text>
+                    </View>
+                  </Pressable>
+                </Menu>
+              </View>
+              <Menu {...menu(bot)}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={gt`Actions for ${{ name: bot.name }}`}
+                  className="size-[48px] items-center justify-center active:opacity-70"
+                >
+                  <SymbolView
+                    name="ellipsis"
+                    size={16}
+                    tintColorClassName="accent-icon-muted"
+                    type="monochrome"
+                  />
+                </Pressable>
+              </Menu>
+            </View>
+            <View className="pr-2" style={{ paddingLeft: threadIconBox + 12 }}>
+              <ExternalBotActionButtons bot={bot} compact onOpenHost={() => openOnHost(bot)} />
+            </View>
+          </View>
+        ))}
+      </View>
+    );
+  }
+
   return (
-    <View>
+    <View className="gap-1.5 pt-1">
       {shown.map((bot) => (
-        <View key={bot.id} className="flex-row items-center">
-          <View className="min-w-0 flex-1">
-            <Menu {...menu(bot)} shouldOpenOnLongPress>
+        <View
+          key={bot.id}
+          className="overflow-hidden rounded-xl border border-border-subtle bg-card/70"
+        >
+          <View className="flex-row items-center">
+            <View className="min-w-0 flex-1">
+              <Menu {...menu(bot)} shouldOpenOnLongPress>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={gt`Open ${{ name: bot.name }}`}
+                  onPress={() => open(bot)}
+                  className="min-h-[46px] flex-row items-center gap-2.5 px-2.5 py-2 active:opacity-70"
+                >
+                  <View className="size-7 items-center justify-center rounded-lg bg-surface-secondary">
+                    <ExternalBotLogo bot={bot} size={16} />
+                  </View>
+                  <View className="min-w-0 flex-1">
+                    <Text className="text-sm font-medium text-foreground" numberOfLines={1}>
+                      {bot.name}
+                    </Text>
+                    <Text className="text-[11px] text-foreground-muted" numberOfLines={1}>
+                      {bot.maker}
+                    </Text>
+                  </View>
+                </Pressable>
+              </Menu>
+            </View>
+            <Menu {...menu(bot)}>
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel={gt`Open ${{ name: bot.name }}`}
-                onPress={() => open(bot)}
-                className="min-h-[48px] flex-row items-center gap-2 px-2.5 py-2 active:opacity-70"
+                accessibilityLabel={gt`Actions for ${{ name: bot.name }}`}
+                className="size-[48px] items-center justify-center active:opacity-70"
               >
                 <SymbolView
-                  name="globe"
-                  size={16}
-                  tintColorClassName="accent-icon"
+                  name="ellipsis"
+                  size={14}
+                  tintColorClassName="accent-icon-muted"
                   type="monochrome"
                 />
-                <Text className="min-w-0 flex-1 text-sm text-foreground" numberOfLines={1}>
-                  {bot.name}
-                </Text>
               </Pressable>
             </Menu>
           </View>
-          <Menu {...menu(bot)}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={gt`Actions for ${{ name: bot.name }}`}
-              className="size-[48px] items-center justify-center active:opacity-70"
-            >
-              <SymbolView
-                name="ellipsis"
-                size={14}
-                tintColorClassName="accent-icon-muted"
-                type="monochrome"
-              />
-            </Pressable>
-          </Menu>
+          <View className="border-t border-border-subtle/70 bg-surface-secondary/30 px-2 py-1.5">
+            <ExternalBotActionButtons bot={bot} compact onOpenHost={() => openOnHost(bot)} />
+          </View>
         </View>
       ))}
     </View>
@@ -180,7 +403,7 @@ export function ExternalBotChips() {
         onPress={() => open(bot)}
         className="min-h-[36px] flex-row items-center gap-1.5 rounded-full border border-border-subtle px-3 py-1.5 active:opacity-70"
       >
-        <SymbolView name="globe" size={13} tintColorClassName="accent-icon" type="monochrome" />
+        <ExternalBotLogo bot={bot} size={14} />
         <Text className="text-xs text-foreground">{bot.name}</Text>
       </Pressable>
     </Menu>
@@ -211,10 +434,10 @@ export function ExternalBotChoices({
               onAdded();
               open(bot);
             }}
-            className="min-h-[40px] flex-row items-center gap-1.5 rounded-full border border-border-subtle px-3 py-2 active:opacity-70"
+            className="min-h-[40px] flex-row items-center gap-1.5 rounded-full border border-border-subtle bg-card px-3 py-2 active:opacity-70"
           >
-            <SymbolView name="globe" size={13} tintColorClassName="accent-icon" type="monochrome" />
-            <Text className="text-xs text-foreground">{bot.name}</Text>
+            <ExternalBotLogo bot={bot} size={16} />
+            <Text className="text-xs font-medium text-foreground">{bot.name}</Text>
           </Pressable>
         ))}
       </View>
@@ -241,10 +464,18 @@ export function ExternalBotSettings() {
       {EXTERNAL_BOTS.map((bot) => {
         const listed = added.includes(bot);
         return (
-          <View key={bot.id} className="min-h-[48px] flex-row items-center gap-2 px-4">
-            <Text className="min-w-0 flex-1 text-base text-foreground" numberOfLines={1}>
-              {bot.name}
-            </Text>
+          <View key={bot.id} className="min-h-[52px] flex-row items-center gap-3 px-4 py-1.5">
+            <View className="size-8 items-center justify-center rounded-lg bg-surface-secondary">
+              <ExternalBotLogo bot={bot} size={18} />
+            </View>
+            <View className="min-w-0 flex-1">
+              <Text className="text-base text-foreground" numberOfLines={1}>
+                {bot.name}
+              </Text>
+              <Text className="text-xs text-foreground-muted" numberOfLines={1}>
+                {bot.maker}
+              </Text>
+            </View>
             <Pressable
               accessibilityRole="button"
               disabled={!writable}

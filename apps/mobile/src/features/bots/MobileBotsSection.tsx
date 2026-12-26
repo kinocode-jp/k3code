@@ -6,6 +6,7 @@ import { AsyncResult } from "effect/reactivity";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
 import { staleThreadRowEnvironmentIdsAtom } from "../../state/threads";
+import { useAtomCommand } from "../../state/use-atom-command";
 import {
   threadAttention,
   sidebarBots,
@@ -317,18 +318,21 @@ export function MobileBotsSection(props: {
   const externalBotCount = useExternalBotList().added.length;
   const botMenu = useBotMenu(props.environmentId ?? ("" as EnvironmentId));
   const preferences = useAtomValue(mobilePreferencesAtom);
-  const pins = AsyncResult.isSuccess(preferences) ? (preferences.value.pinnedBotKeys ?? []) : [];
-  const botsLayout: MobileBotsLayout = AsyncResult.isSuccess(preferences)
+  const savePreferences = useAtomCommand(saveMobilePreferences);
+  const preferencesLoaded = AsyncResult.isSuccess(preferences);
+  const pins = preferencesLoaded ? (preferences.value.pinnedBotKeys ?? []) : [];
+  const collapsedBotKeys = preferencesLoaded ? (preferences.value.collapsedBotKeys ?? []) : [];
+  const collapsedBotKeySet = useMemo(() => new Set(collapsedBotKeys), [collapsedBotKeys]);
+  const botsLayout: MobileBotsLayout = preferencesLoaded
     ? (preferences.value.sidebarBotsLayout ?? DEFAULT_MOBILE_BOTS_LAYOUT)
     : DEFAULT_MOBILE_BOTS_LAYOUT;
+  const expanded = preferencesLoaded && preferences.value.sidebarBotsSectionExpanded !== false;
   const syncing = useAtomValue(
     staleThreadRowEnvironmentIdsAtom,
     (ids) => props.environmentId !== null && ids.has(props.environmentId),
   );
   const [inbox, setInbox] = useState(false);
   const [showAll, setShowAll] = useState(false);
-  const [collapsedBotIds, setCollapsedBotIds] = useState<ReadonlySet<BotId>>(() => new Set());
-  const [expanded, setExpanded] = useState(true);
   const [expandedSettledBotIds, setExpandedSettledBotIds] = useState<ReadonlySet<BotId>>(
     () => new Set(),
   );
@@ -403,12 +407,21 @@ export function MobileBotsSection(props: {
     });
   };
 
-  const toggleBotCollapsed = (botId: BotId) => {
-    setCollapsedBotIds((current) => {
-      const next = new Set(current);
-      if (next.has(botId)) next.delete(botId);
-      else next.add(botId);
-      return next;
+  const toggleSectionExpanded = () => {
+    void savePreferences({
+      transform: (current) => ({
+        sidebarBotsSectionExpanded: current.sidebarBotsSectionExpanded === false,
+      }),
+    });
+  };
+
+  const toggleBotCollapsed = (botKey: string) => {
+    void savePreferences({
+      transform: (current) => {
+        const next = new Set(current.collapsedBotKeys ?? []);
+        if (!next.delete(botKey)) next.add(botKey);
+        return { collapsedBotKeys: [...next] };
+      },
     });
   };
 
@@ -621,7 +634,7 @@ export function MobileBotsSection(props: {
               <Pressable
                 accessibilityRole="button"
                 accessibilityState={{ expanded }}
-                onPress={() => setExpanded((value) => !value)}
+                onPress={toggleSectionExpanded}
                 className="min-h-[48px] min-w-0 flex-1 flex-row items-center gap-2 py-2 pl-5 active:opacity-70"
               >
                 <SymbolView
@@ -681,8 +694,8 @@ export function MobileBotsSection(props: {
                 const pinKey = environmentId + ":" + bot.id;
                 const pinned = pins.includes(pinKey);
                 const isNested = botThreads.length >= 2;
-                const isCollapsed = isNested && collapsedBotIds.has(bot.id);
-                const isExpanded = isNested && !isCollapsed;
+                const isCollapsed = isNested && collapsedBotKeySet.has(pinKey);
+                const isExpanded = isNested && preferencesLoaded && !isCollapsed;
                 const count = botThreads.filter((t) => needsAttention.has(t)).length;
                 const sortedThreads = isExpanded ? sortActiveThreadsByOrderKey(botThreads) : [];
                 const activeThreads = sortedThreads.filter(
@@ -726,7 +739,7 @@ export function MobileBotsSection(props: {
                         accessibilityState={isNested ? { expanded: isExpanded } : undefined}
                         accessibilityHint={gt`Long press for bot settings`}
                         onPress={() =>
-                          isNested ? toggleBotCollapsed(bot.id) : openThreadById(directThreadId)
+                          isNested ? toggleBotCollapsed(pinKey) : openThreadById(directThreadId)
                         }
                         onLongPress={() => botMenu.openSettings(bot)}
                         className={cn(

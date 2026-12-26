@@ -194,6 +194,19 @@ export function BotsHubScreen() {
   const pins = AsyncResult.isSuccess(preferencesResult)
     ? (preferencesResult.value.pinnedBotKeys ?? [])
     : [];
+  const collapsedBotKeys = AsyncResult.isSuccess(preferencesResult)
+    ? (preferencesResult.value.collapsedBotKeys ?? [])
+    : [];
+  const collapsedBotKeySet = useMemo(() => new Set(collapsedBotKeys), [collapsedBotKeys]);
+  const toggleBotCollapsed = (botKey: string) => {
+    void savePreferences({
+      transform: (current) => {
+        const next = new Set(current.collapsedBotKeys ?? []);
+        if (!next.delete(botKey)) next.add(botKey);
+        return { collapsedBotKeys: [...next] };
+      },
+    });
+  };
 
   const primaryEnvironmentId = selectedTargets[0]?.environmentId ?? null;
   const connectedBots = useConnectedBots();
@@ -322,6 +335,9 @@ export function BotsHubScreen() {
                     shells={shells}
                     now={now}
                     pins={pins}
+                    collapsedBotKeys={collapsedBotKeySet}
+                    onToggleBotCollapsed={toggleBotCollapsed}
+                    preferencesLoaded={AsyncResult.isSuccess(preferencesResult)}
                     canPin={AsyncResult.isSuccess(preferencesResult)}
                     listStyle={listStyle}
                     searchQuery={normalizedQuery}
@@ -344,7 +360,10 @@ export function BotsHubScreen() {
                   }
                 />
               )}
-              <ExternalBotRows query={normalizedQuery} />
+              <ExternalBotRows
+                query={normalizedQuery}
+                variant={listStyle === "grouped" ? "grouped" : "flat"}
+              />
             </ScrollView>
           </ScreenContent>
         </ScreenScrollViewSurface>
@@ -360,6 +379,9 @@ function EnvironmentBotThreads(props: {
   readonly shells: ReadonlyArray<EnvironmentThreadShell>;
   readonly now: string;
   readonly pins: ReadonlyArray<string>;
+  readonly collapsedBotKeys: ReadonlySet<string>;
+  readonly onToggleBotCollapsed: (botKey: string) => void;
+  readonly preferencesLoaded: boolean;
   readonly canPin: boolean;
   readonly listStyle: MobileBotsListStyle;
   readonly searchQuery: string;
@@ -384,7 +406,6 @@ function EnvironmentBotThreads(props: {
   const resolve = useMessages();
   const [selectedBotId, setSelectedBotId] = useState<BotId | null>(null);
   const [flatSettledExpanded, setFlatSettledExpanded] = useState(false);
-  const [collapsedBotIds, setCollapsedBotIds] = useState<ReadonlySet<BotId>>(() => new Set());
   const [expandedSettledBotIds, setExpandedSettledBotIds] = useState<ReadonlySet<BotId>>(
     () => new Set(),
   );
@@ -421,15 +442,6 @@ function EnvironmentBotThreads(props: {
 
   const activeSelectedBot =
     selectedBotId === null ? null : (orderedBots.find((bot) => bot.id === selectedBotId) ?? null);
-
-  const toggleBotCollapsed = (botId: BotId) => {
-    setCollapsedBotIds((current) => {
-      const next = new Set(current);
-      if (next.has(botId)) next.delete(botId);
-      else next.add(botId);
-      return next;
-    });
-  };
 
   const toggleBotSettled = (botId: BotId) => {
     setExpandedSettledBotIds((current) => {
@@ -1044,9 +1056,10 @@ function EnvironmentBotThreads(props: {
               const pinKey = `${environmentId}:${bot.id}`;
               const pinned = pins.includes(pinKey);
               const isNested = botThreads.length > 0;
-              const isCollapsed =
-                isNested && searchQuery.length === 0 && collapsedBotIds.has(bot.id);
-              const isExpanded = isNested && !isCollapsed;
+              const canToggleCollapse = isNested && searchQuery.length === 0;
+              const isCollapsed = canToggleCollapse && props.collapsedBotKeys.has(pinKey);
+              const isExpanded =
+                isNested && (searchQuery.length > 0 || (props.preferencesLoaded && !isCollapsed));
               const summary = summarizeBotThreads(botThreads, now);
               const directKey = scopedThreadKey(environmentId, bot.homeThreadId);
               const isDirectSelected = props.selectedThreadKey === directKey;
@@ -1125,11 +1138,12 @@ function EnvironmentBotThreads(props: {
                     <Pressable
                       accessibilityRole="button"
                       accessibilityLabel={isNested ? bot.name : gt`Open ${{ name: bot.name }}`}
-                      accessibilityState={isNested ? { expanded: isExpanded } : undefined}
+                      accessibilityState={canToggleCollapse ? { expanded: isExpanded } : undefined}
                       accessibilityHint={gt`Long press for bot settings`}
-                      onPress={() =>
-                        isNested ? toggleBotCollapsed(bot.id) : actions.openThread(bot.homeThreadId)
-                      }
+                      onPress={() => {
+                        if (canToggleCollapse) props.onToggleBotCollapsed(pinKey);
+                        else if (!isNested) actions.openThread(bot.homeThreadId);
+                      }}
                       onLongPress={() => botMenu.openSettings(bot)}
                       className="min-h-[58px] min-w-0 flex-1 flex-row items-center gap-3 py-2.5 pr-1 active:opacity-70"
                     >
@@ -1182,7 +1196,7 @@ function EnvironmentBotThreads(props: {
                           </Text>
                         ) : null}
                       </View>
-                      {isNested ? (
+                      {canToggleCollapse ? (
                         <SymbolView
                           name={isExpanded ? "chevron.down" : "chevron.right"}
                           size={12}

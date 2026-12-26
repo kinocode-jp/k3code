@@ -650,6 +650,8 @@ export interface DesktopPreviewTabState {
   capturing: boolean;
   /** A streamed viewer's panel size, which a fill tab takes while no desktop window shows it. */
   viewerSize: { readonly width: number; readonly height: number } | null;
+  /** Extra zoom applied to a hidden viewer-sized guest on low-DPI displays so streams render at 2x. */
+  viewerZoomBoost?: number;
   favicon?: DesktopPreviewFavicon;
   updatedAt: string;
 }

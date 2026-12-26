@@ -38,6 +38,7 @@ import {
   type Session,
   clipboard,
   nativeImage,
+  screen,
   shell,
   webContents,
 } from "electron";
@@ -126,6 +127,7 @@ export interface PreviewTabState {
   controller: "human" | "agent" | "none";
   capturing: boolean;
   viewerSize: { readonly width: number; readonly height: number } | null;
+  viewerZoomBoost?: number;
   favicon?: DesktopPreviewFavicon;
   serverTab?: { readonly threadId: string; readonly tabId: string };
   updatedAt: string;
@@ -136,6 +138,9 @@ const ZOOM_LEVELS: ReadonlyArray<number> = [
 ];
 
 const DEFAULT_ZOOM_FACTOR = 1.0;
+const MAX_ZOOM_FACTOR = ZOOM_LEVELS[ZOOM_LEVELS.length - 1] ?? 5.0;
+// Match headless ServerBrowser's 2x render scale when streaming a hidden tab from a low-DPI display.
+const HIDDEN_VIEWER_TARGET_SCALE = 2;
 const ZOOM_EPSILON = 0.001;
 const RECORDING_ARM_GRACE_MS = 10_000;
 const PICTURE_IN_PICTURE_FRAME_INTERVAL_MS = Math.ceil(1_000 / 12);
@@ -671,6 +676,7 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
   const displayMediaHandlerSessions = new WeakSet<Session>();
   let frameCaptureWindowOpen = true;
   let currentMainWindow: BrowserWindow | undefined;
+  let cleanupDisplayListeners: (() => void) | undefined;
   /** Guests this window's toolbar, shortcut or mouse buttons are leaving, until the navigation starts or the page blocks it. */
   const leavingGuests = new Set<number>();
   let mainWindowCleanupFiber: Fiber.Fiber<void, never> | undefined;
@@ -975,6 +981,45 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
     }
   });
 
+  const displayScaleFactor = (): number => {
+    const window = currentMainWindow;
+    if (
+      !window ||
+      window.isDestroyed() ||
+      typeof window.getBounds !== "function" ||
+      typeof screen?.getDisplayMatching !== "function"
+    ) {
+      return HIDDEN_VIEWER_TARGET_SCALE;
+    }
+    try {
+      const scale = screen.getDisplayMatching(window.getBounds()).scaleFactor;
+      return Number.isFinite(scale) && scale > 0 ? scale : HIDDEN_VIEWER_TARGET_SCALE;
+    } catch {
+      return HIDDEN_VIEWER_TARGET_SCALE;
+    }
+  };
+
+  const computeViewerZoomBoost = (
+    tab: Pick<PreviewTabState, "serverTab" | "viewerSize" | "zoomFactor" | "pictureInPicture">,
+  ): number => {
+    if (
+      tab.serverTab === undefined ||
+      tab.viewerSize === null ||
+      tab.pictureInPicture ||
+      browserHost.isShown(tab.serverTab)
+    ) {
+      return 1;
+    }
+    const scale = displayScaleFactor();
+    if (scale >= HIDDEN_VIEWER_TARGET_SCALE) return 1;
+    const desired = HIDDEN_VIEWER_TARGET_SCALE / scale;
+    const maxBoost = MAX_ZOOM_FACTOR / Math.max(tab.zoomFactor, 0.25);
+    return Math.max(1, Math.min(desired, maxBoost));
+  };
+
+  const effectiveZoomFactor = (tab: Pick<PreviewTabState, "zoomFactor" | "viewerZoomBoost">) =>
+    tab.zoomFactor * (tab.viewerZoomBoost ?? 1);
+
   /** Read zoom after awaits so concurrent zoom actions cannot be rolled back by an older snapshot. */
   const assertTabZoom = Effect.fn("PreviewManager.assertTabZoom")(function* (tabId: string) {
     const tab = (yield* SynchronizedRef.get(tabsRef)).get(tabId);
@@ -982,8 +1027,26 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
     const wc = webContents.fromId(tab.webContentsId);
     if (!wc || wc.isDestroyed()) return;
     yield* attempt({ operation: "assertTabZoom", tabId, webContentsId: wc.id }, () =>
-      wc.setZoomFactor(tab.zoomFactor),
+      wc.setZoomFactor(effectiveZoomFactor(tab)),
     ).pipe(Effect.ignore);
+  });
+
+  const syncViewerZoomBoost = Effect.fn("PreviewManager.syncViewerZoomBoost")(function* (
+    tabId: string,
+  ) {
+    const tab = (yield* SynchronizedRef.get(tabsRef)).get(tabId);
+    if (!tab) return;
+    const nextBoost = computeViewerZoomBoost(tab);
+    const currentBoost = tab.viewerZoomBoost ?? 1;
+    if (Math.abs(nextBoost - currentBoost) >= ZOOM_EPSILON) {
+      yield* update(tabId, { viewerZoomBoost: nextBoost });
+    }
+    yield* assertTabZoom(tabId);
+  });
+
+  const syncAllViewerZoomBoosts = Effect.fn("PreviewManager.syncAllViewerZoomBoosts")(function* () {
+    const tabIds = Array.from((yield* SynchronizedRef.get(tabsRef)).keys());
+    yield* Effect.forEach(tabIds, syncViewerZoomBoost, { discard: true });
   });
 
   const isTabAudioMuted = (tab: PreviewTabState) =>
@@ -1867,9 +1930,43 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
           yield* setWindowBackgroundThrottling(window, false);
         }
         yield* Ref.set(mainWindowRef, Option.some(window));
+        cleanupDisplayListeners?.();
         currentMainWindow = window;
         frameCaptureWindowOpen = true;
+        let lastDisplayScale = displayScaleFactor();
+        const onDisplayChanged = () => {
+          if (currentMainWindow !== window) return;
+          const nextScale = displayScaleFactor();
+          if (nextScale === lastDisplayScale) return;
+          lastDisplayScale = nextScale;
+          runFork(syncAllViewerZoomBoosts().pipe(Effect.ignore));
+        };
+        if (typeof window.on === "function") {
+          window.on("move", onDisplayChanged);
+          window.on("moved", onDisplayChanged);
+          window.on("resize", onDisplayChanged);
+        }
+        if (typeof screen?.on === "function") {
+          screen.on("display-metrics-changed", onDisplayChanged);
+          screen.on("display-removed", onDisplayChanged);
+        }
+        const removeDisplayListeners = () => {
+          if (typeof window.off === "function") {
+            window.off("move", onDisplayChanged);
+            window.off("moved", onDisplayChanged);
+            window.off("resize", onDisplayChanged);
+          }
+          if (typeof screen?.off === "function") {
+            screen.off("display-metrics-changed", onDisplayChanged);
+            screen.off("display-removed", onDisplayChanged);
+          }
+          if (cleanupDisplayListeners === removeDisplayListeners) {
+            cleanupDisplayListeners = undefined;
+          }
+        };
+        cleanupDisplayListeners = removeDisplayListeners;
         window.once("closed", () => {
+          removeDisplayListeners();
           if (currentMainWindow !== window) return;
           currentMainWindow = undefined;
           frameCaptureWindowOpen = false;
@@ -2077,10 +2174,11 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
     ) {
       return yield* new PreviewTabNotFoundError({ tabId });
     }
-    // Restore the tab's zoom before publishing the guest so it never paints at inherited app zoom.
-    yield* attempt({ operation: "registerWebview.restoreZoomFactor", tabId, webContentsId }, () =>
-      wc.setZoomFactor(currentTab.zoomFactor),
-    );
+    // Isolate guest zoom per webContents so boosting a hidden viewer tab never zooms sibling tabs on the same origin.
+    yield* attempt({ operation: "registerWebview.restoreZoomFactor", tabId, webContentsId }, () => {
+      if (typeof wc.setZoomMode === "function") wc.setZoomMode("isolated");
+      wc.setZoomFactor(effectiveZoomFactor(currentTab));
+    });
     // Restore the effective mute before publishing the guest.
     yield* attempt({ operation: "registerWebview.restoreAudioMuted", tabId, webContentsId }, () =>
       wc.setAudioMuted(isTabAudioMuted(currentTab)),
@@ -2312,6 +2410,9 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
         controller: current?.controller ?? "none",
         capturing: current?.capturing ?? false,
         viewerSize: current?.viewerSize ?? null,
+        ...(current?.viewerZoomBoost === undefined
+          ? {}
+          : { viewerZoomBoost: current.viewerZoomBoost }),
         ...(current?.favicon ? { favicon: current.favicon } : {}),
         ...(current?.serverTab ? { serverTab: current.serverTab } : {}),
         updatedAt,
@@ -2675,15 +2776,16 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
     if (!tab) return;
     const next = transform(tab.zoomFactor);
     if (Math.abs(next - tab.zoomFactor) < ZOOM_EPSILON) return;
+    const nextBoost = computeViewerZoomBoost({ ...tab, zoomFactor: next });
     if (tab.webContentsId != null) {
       const wc = webContents.fromId(tab.webContentsId);
       if (wc && !wc.isDestroyed()) {
         yield* attempt({ operation: "applyZoom", tabId, webContentsId: wc.id }, () =>
-          wc.setZoomFactor(next),
+          wc.setZoomFactor(next * nextBoost),
         );
       }
     }
-    yield* update(tabId, { zoomFactor: next });
+    yield* update(tabId, { zoomFactor: next, viewerZoomBoost: nextBoost });
   });
 
   // Media emulation belongs to the debugger session and must be restored after every reattach.
@@ -2796,6 +2898,7 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
     if (!serverTab) return;
     browserHost.setShown(serverTab, shown);
     yield* assertTabAudioMuted(tabId).pipe(Effect.ignore);
+    yield* syncViewerZoomBoost(tabId);
   });
 
   const setCaptureDrawn = Effect.fn("PreviewManager.setCaptureDrawn")(function* (
@@ -3237,6 +3340,7 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
     const tabs = yield* SynchronizedRef.get(tabsRef);
     if (tabs.has(tabId)) {
       yield* update(tabId, { pictureInPicture: false });
+      yield* syncViewerZoomBoost(tabId);
     }
     if (closeWindow && !expectedSession.window.isDestroyed()) {
       yield* attempt({ operation: "pictureInPicture.close", tabId }, () =>
@@ -3255,6 +3359,7 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
         const tabs = yield* SynchronizedRef.get(tabsRef);
         if (tabs.has(tabId)) {
           yield* update(tabId, { pictureInPicture: false });
+          yield* syncViewerZoomBoost(tabId);
         }
         return;
       }
@@ -3491,6 +3596,7 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
             return false;
           }
           yield* update(tabId, { pictureInPicture: true });
+          yield* syncViewerZoomBoost(tabId);
           yield* Deferred.done(pictureInPictureSession.ready, initializationExit);
           return true;
         }),
@@ -3874,7 +3980,11 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
           candidate.serverTab?.threadId === viewer.key.threadId &&
           candidate.serverTab.tabId === viewer.key.tabId,
       );
-      if (tab) yield* update(tab.tabId, { viewerSize: viewer.size });
+      if (tab) {
+        const viewerZoomBoost = computeViewerZoomBoost({ ...tab, viewerSize: viewer.size });
+        yield* update(tab.tabId, { viewerSize: viewer.size, viewerZoomBoost });
+        yield* assertTabZoom(tab.tabId);
+      }
     },
   );
   let browserHostStarted = false;

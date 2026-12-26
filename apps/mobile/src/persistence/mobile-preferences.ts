@@ -208,6 +208,8 @@ export interface Preferences {
   readonly mathRenderingEnabled?: boolean;
   readonly connectOnboardingOptOutAccounts?: ReadonlyArray<string>;
   readonly pinnedBotKeys?: readonly string[];
+  readonly collapsedBotKeys?: readonly string[];
+  readonly sidebarBotsSectionExpanded?: boolean;
   readonly collapsedProjectGroups?: readonly string[];
   /** Bots, by their project, whose finished runs this phone is not told about. */
   readonly quietBotProjects?: ReadonlyArray<typeof ThreadProject.Type>;
@@ -350,6 +352,8 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     mathRenderingEnabled?: boolean;
     connectOnboardingOptOutAccounts?: ReadonlyArray<string>;
     pinnedBotKeys?: readonly string[];
+    collapsedBotKeys?: readonly string[];
+    sidebarBotsSectionExpanded?: boolean;
     collapsedProjectGroups?: readonly string[];
     quietBotProjects?: ReadonlyArray<typeof ThreadProject.Type>;
     dismissedDatabaseStorageNotices?: readonly string[];
@@ -507,6 +511,18 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     preferences.pinnedBotKeys = parsed.pinnedBotKeys.filter(
       (key): key is string => typeof key === "string",
     );
+  if (Array.isArray(parsed.collapsedBotKeys)) {
+    preferences.collapsedBotKeys = [
+      ...new Set(
+        parsed.collapsedBotKeys.filter(
+          (key): key is string => typeof key === "string" && key.length > 0,
+        ),
+      ),
+    ];
+  }
+  if (typeof parsed.sidebarBotsSectionExpanded === "boolean") {
+    preferences.sidebarBotsSectionExpanded = parsed.sidebarBotsSectionExpanded;
+  }
   if (Array.isArray(parsed.collapsedProjectGroups)) {
     preferences.collapsedProjectGroups = parsed.collapsedProjectGroups.filter(
       (key): key is string => typeof key === "string",

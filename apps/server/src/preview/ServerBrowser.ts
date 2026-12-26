@@ -148,22 +148,54 @@ const SCREENCAST_MOTION_WINDOW_MS = 300;
 const SLOW_MOTION_FRAMES = 3;
 const SLOW_MOTION_WINDOW_MS = 900;
 const SLOW_SETTLE_MAX_MS = 600;
-// What a moving page is drawn at, from a good link to a poor one. A sharp still follows once it rests.
-// `weight` is about how many bytes each takes next to the others.
-const MOTION_PROFILES = [
-  { scale: 0.5, quality: 50, weight: 1 },
-  { scale: 0.5, quality: 30, weight: 0.7 },
-  { scale: 0.35, quality: 30, weight: 0.4 },
-] as const;
 // A moving frame should cross the link in less time than frames are apart, or they queue.
 const MOTION_TRANSFER_MAX_MS = 30;
 // Clear of the limit above, so a link near it does not switch back and forth.
 const MOTION_TRANSFER_SPARE_MS = 22;
+// Only drop to the coarsest fallback when the standard low profile itself stalls the link.
+const EMERGENCY_MOTION_TRANSFER_MAX_MS = 150;
+const EMERGENCY_MOTION_TRANSFER_SPARE_MS = 90;
+// What a moving page is drawn at, from a good link to a poor one. A sharp still follows once it rests.
+// `weight` is about how many bytes each takes next to the others.
+const MOTION_PROFILES = [
+  {
+    scale: 0.85,
+    quality: 65,
+    weight: 1,
+    maxMs: MOTION_TRANSFER_MAX_MS,
+    spareMs: MOTION_TRANSFER_SPARE_MS,
+  },
+  {
+    scale: 0.75,
+    quality: 60,
+    weight: 0.72,
+    maxMs: MOTION_TRANSFER_MAX_MS,
+    spareMs: MOTION_TRANSFER_SPARE_MS,
+  },
+  {
+    scale: 0.65,
+    quality: 55,
+    weight: 0.5,
+    maxMs: EMERGENCY_MOTION_TRANSFER_MAX_MS,
+    spareMs: EMERGENCY_MOTION_TRANSFER_SPARE_MS,
+  },
+  {
+    scale: 0.5,
+    quality: 50,
+    weight: 0.3,
+    maxMs: Number.POSITIVE_INFINITY,
+    spareMs: EMERGENCY_MOTION_TRANSFER_SPARE_MS,
+  },
+] as const;
+// Relative byte size of a full-scale frame against MOTION_PROFILES[0] for initial profile prediction.
+const FULL_FRAME_WEIGHT = 1.5;
 // Frames drawn before a switch still arrive this long after it.
 const MOTION_SWITCH_MS = 100;
 const MOTION_PROFILE_HOLD_MS = 500;
-// A full frame this slow to cross the link delays a tap or key enough to notice.
+// A full frame this slow spaces out Chromium's screencast enough to widen motion and settle windows.
 const FULL_FRAME_SLOW_MS = 40;
+// Only preemptively downscale on taps or keys when a full frame noticeably stalls input feedback.
+const INPUT_PREEMPT_SLOW_MS = 100;
 // While someone scrolls, light frames may come at up to 60 fps if the link carries each in time.
 const SCROLL_ACK_INTERVAL_MS = 12;
 const SCROLL_TRANSFER_MAX_MS = 15;
@@ -4042,28 +4074,43 @@ const make = Effect.gen(function* () {
         void pushStill(true);
       }, settleMs);
     };
-    const linkIsSlow = () => fullFrameBytes / linkBytesPerMs > FULL_FRAME_SLOW_MS;
+    const fullFrameTransferMs = () => fullFrameBytes / linkBytesPerMs;
+    const linkIsSlow = () => fullFrameTransferMs() > FULL_FRAME_SLOW_MS;
+    const predictMotionProfile = () => {
+      if (fullFrameBytes === 0 || !Number.isFinite(linkBytesPerMs)) return 0;
+      const fullMs = fullFrameTransferMs();
+      for (let index = 0; index < MOTION_PROFILES.length; index += 1) {
+        const profile = MOTION_PROFILES[index]!;
+        if ((fullMs * profile.weight) / FULL_FRAME_WEIGHT <= profile.maxMs) return index;
+      }
+      return MOTION_PROFILES.length - 1;
+    };
+    const enterMotion = (now: number) => {
+      motion = true;
+      motionProfile = predictMotionProfile();
+      motionProfileAt = now;
+      void startScreencast(true);
+    };
     const expectMotion = (moves: boolean) => {
       if (viewerClosed || streamPaused) return;
-      if (!moves && !linkIsSlow()) return;
-      viewer.movedAt = Date.now();
-      if (moves) scrolledAt = viewer.movedAt;
-      if (!motion) {
-        motion = true;
-        void startScreencast(true);
-      }
+      if (!moves && fullFrameTransferMs() <= INPUT_PREEMPT_SLOW_MS) return;
+      const now = Date.now();
+      viewer.movedAt = now;
+      if (moves) scrolledAt = now;
+      if (!motion) enterMotion(now);
       scheduleSettle();
     };
     const fitMotionProfile = (bytes: number, now: number) => {
       if (now - motionProfileAt < MOTION_PROFILE_HOLD_MS) return;
       const transferMs = bytes / linkBytesPerMs;
+      const current = MOTION_PROFILES[motionProfile]!;
       const finer = Math.max(motionProfile - 1, 0);
-      const finerMs =
-        (transferMs * MOTION_PROFILES[finer]!.weight) / MOTION_PROFILES[motionProfile]!.weight;
+      const finerProfile = MOTION_PROFILES[finer]!;
+      const finerMs = (transferMs * finerProfile.weight) / current.weight;
       const next =
-        transferMs > MOTION_TRANSFER_MAX_MS
+        transferMs > current.maxMs
           ? Math.min(motionProfile + 1, MOTION_PROFILES.length - 1)
-          : finerMs < MOTION_TRANSFER_SPARE_MS
+          : finer < motionProfile && finerMs < finerProfile.spareMs
             ? finer
             : motionProfile;
       if (next === motionProfile) return;
@@ -4280,8 +4327,7 @@ const make = Effect.gen(function* () {
         !motion &&
         recentFrames.length >= (slow ? SLOW_MOTION_FRAMES : SCREENCAST_MOTION_FRAMES)
       ) {
-        motion = true;
-        void startScreencast(true);
+        enterMotion(arrivedAt);
       } else if (
         motion &&
         recentFrames.length <= 2 &&
@@ -4325,6 +4371,8 @@ const make = Effect.gen(function* () {
               settleTimer = null;
             }
             motion = false;
+            motionProfile = 0;
+            motionProfileAt = 0;
             mayHaveDropped = false;
             recentFrames.length = 0;
             light = false;

@@ -87,9 +87,12 @@ const {
   clipboardItemConstructor,
   createFromPath,
   fromId,
+  getDisplayMatching,
   getFocusedWebContents,
   mkdir,
   previewSession,
+  screenOff,
+  screenOn,
   showItemInFolder,
   showMessageBoxSync,
   webviewSend,
@@ -105,9 +108,12 @@ const {
     toPNG: () => Buffer.from("png"),
   })),
   fromId: vi.fn<(_id?: number) => Electron.WebContents | null>((_id?: number) => null),
+  getDisplayMatching: vi.fn(() => ({ scaleFactor: 2 })),
   getFocusedWebContents: vi.fn(() => null),
   mkdir: vi.fn((_path: string) => undefined),
   previewSession: { on: vi.fn() },
+  screenOff: vi.fn(),
+  screenOn: vi.fn(),
   showItemInFolder: vi.fn(),
   webviewSend: vi.fn(),
   writeFile: vi.fn((_path: string, _data: Uint8Array) => undefined),
@@ -131,6 +137,11 @@ vi.mock("electron", () => ({
   },
   shell: {
     showItemInFolder,
+  },
+  screen: {
+    getDisplayMatching,
+    on: screenOn,
+    off: screenOff,
   },
   session: {
     fromPartition: vi.fn(),
@@ -296,6 +307,7 @@ const makeTestPreviewWebContents = (
     isLoadingMainFrame: () => false,
     getZoomFactor: () => 1,
     setZoomFactor: vi.fn(),
+    setZoomMode: vi.fn(),
     setAudioMuted: vi.fn(),
     setBackgroundThrottling,
     isCurrentlyAudible: () => false,
@@ -453,6 +465,7 @@ const makeFaviconWebContents = (options?: {
     isDevToolsOpened: () => false,
     getZoomFactor: () => 1,
     setZoomFactor: vi.fn(),
+    setZoomMode: vi.fn(),
     setAudioMuted: vi.fn(),
     isCurrentlyAudible: () => false,
     reload,
@@ -1624,6 +1637,118 @@ describe("PreviewManager", () => {
         expect(yield* Queue.take(sizes)).toEqual({ width: 1000, height: 700 });
         yield* host.handleCommandLine(JSON.stringify({ type: "release", ...serverTab }));
         expect(yield* Queue.take(sizes)).toBeNull();
+      }).pipe(Effect.provide(managerLayer())),
+  );
+
+  effectIt.effect(
+    "boosts guest zoom to 2x while streaming a hidden viewer-sized tab on a 1x display",
+    () =>
+      Effect.gen(function* () {
+        const screenListeners = new Map<string, Set<(...args: never[]) => void>>();
+        screenOn.mockImplementation((event: string, listener: (...args: never[]) => void) => {
+          const set = screenListeners.get(event) ?? new Set();
+          set.add(listener);
+          screenListeners.set(event, set);
+        });
+        screenOff.mockImplementation((event: string, listener: (...args: never[]) => void) => {
+          screenListeners.get(event)?.delete(listener);
+        });
+        getDisplayMatching.mockReturnValue({ scaleFactor: 1 });
+        yield* Effect.addFinalizer(() =>
+          Effect.sync(() => {
+            getDisplayMatching.mockReturnValue({ scaleFactor: 2 });
+            screenOn.mockReset();
+            screenOff.mockReset();
+          }),
+        );
+        const host = yield* DesktopBrowserHost.DesktopBrowserHost;
+        const serverTab = { threadId: "thread-1", tabId: "server-tab-boost" };
+        const mainWebContents = makeTestHostWebContents();
+        const contents = Object.assign(
+          makeTestPreviewWebContents(
+            async () => {
+              throw new Error("unused");
+            },
+            43,
+            mainWebContents,
+          ),
+          {
+            isDevToolsOpened: () => false,
+          },
+        );
+        fromId.mockReturnValue(contents);
+        const manager = yield* PreviewManager.PreviewManager;
+        yield* manager.setMainWindow({
+          isDestroyed: () => false,
+          getBounds: () => ({ x: 0, y: 0, width: 1920, height: 1080 }),
+          on: vi.fn(),
+          off: vi.fn(),
+          once: vi.fn(),
+          webContents: mainWebContents,
+        } as never);
+        const boosts = yield* Queue.unbounded<number>();
+        let lastBoost = 1;
+        yield* manager.subscribeStateChanges((_tabId, state) =>
+          Effect.gen(function* () {
+            const next = state.viewerZoomBoost ?? 1;
+            if (next !== lastBoost) yield* Queue.offer(boosts, (lastBoost = next));
+          }),
+        );
+        const viewerSize = (next: PreviewManager.PreviewTabState["viewerSize"]) =>
+          host.handleCommandLine(JSON.stringify({ type: "viewerSize", ...serverTab, size: next }));
+        const attached = yield* Deferred.make<void>();
+        yield* host.events.pipe(
+          Stream.runForEach((line) =>
+            new TextDecoder().decode(line).includes('"type":"attached"')
+              ? Deferred.succeed(attached, undefined)
+              : Effect.void,
+          ),
+          Effect.forkScoped,
+        );
+
+        yield* manager.createTab("tab_boost", { serverTab });
+        yield* manager.registerWebview("tab_boost", 43);
+        yield* Deferred.await(attached);
+        expect(contents.setZoomMode).toHaveBeenCalledWith("isolated");
+        expect(vi.mocked(contents.setZoomMode).mock.invocationCallOrder[0]!).toBeLessThan(
+          vi.mocked(contents.setZoomFactor).mock.invocationCallOrder[0]!,
+        );
+        yield* manager.setShown("tab_boost", false);
+        vi.mocked(contents.setZoomFactor).mockClear();
+
+        yield* viewerSize({ width: 411, height: 659 });
+        expect(yield* Queue.take(boosts)).toBe(2);
+        expect(contents.setZoomFactor).toHaveBeenLastCalledWith(2);
+
+        // Changing display scale updates the boost without needing a window move.
+        getDisplayMatching.mockReturnValue({ scaleFactor: 2 });
+        for (const listener of screenListeners.get("display-metrics-changed") ?? []) {
+          listener();
+        }
+        expect(yield* Queue.take(boosts)).toBe(1);
+        expect(contents.setZoomFactor).toHaveBeenLastCalledWith(1);
+
+        getDisplayMatching.mockReturnValue({ scaleFactor: 1 });
+        for (const listener of screenListeners.get("display-metrics-changed") ?? []) {
+          listener();
+        }
+        expect(yield* Queue.take(boosts)).toBe(2);
+        expect(contents.setZoomFactor).toHaveBeenLastCalledWith(2);
+
+        // Showing the tab in the desktop app restores normal 1x zoom.
+        yield* manager.setShown("tab_boost", true);
+        expect(yield* Queue.take(boosts)).toBe(1);
+        expect(contents.setZoomFactor).toHaveBeenLastCalledWith(1);
+
+        // Hiding again restores 2x while the remote viewer still sizes it.
+        yield* manager.setShown("tab_boost", false);
+        expect(yield* Queue.take(boosts)).toBe(2);
+        expect(contents.setZoomFactor).toHaveBeenLastCalledWith(2);
+
+        // Releasing the viewer clears the boost.
+        yield* viewerSize(null);
+        expect(yield* Queue.take(boosts)).toBe(1);
+        expect(contents.setZoomFactor).toHaveBeenLastCalledWith(1);
       }).pipe(Effect.provide(managerLayer())),
   );
 

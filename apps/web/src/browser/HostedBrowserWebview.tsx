@@ -115,7 +115,9 @@ export function HostedBrowserWebview(props: {
   );
   const recordingActive = useActiveBrowserRecordingTabIds().has(runtimeTabId);
   usePreviewBridge({ threadRef, tabId, runtimeTabId, serverDriven });
-  const viewerSize = useThreadPreviewState(threadRef).desktopByTabId[tabId]?.viewerSize ?? null;
+  const desktopPreviewState = useThreadPreviewState(threadRef).desktopByTabId[tabId];
+  const viewerSize = desktopPreviewState?.viewerSize ?? null;
+  const viewerZoomBoost = desktopPreviewState?.viewerZoomBoost ?? 1;
 
   const serverColorScheme = serverRendering?.colorScheme;
   const serverZoomFactor = serverRendering?.zoomFactor;
@@ -252,11 +254,13 @@ export function HostedBrowserWebview(props: {
   const content = presentation.content;
   const windowSize = useViewportSize();
   // A streamed viewer's size is a page size at zoom 1, as a server-rendered tab applies it.
+  // On low-DPI displays the desktop boosts guest zoom so captures render at 2x; scale the box to match.
   const watchedSize = shown || viewport._tag !== "fill" ? null : viewerSize;
+  const watchedZoomBoost = watchedSize ? viewerZoomBoost : 1;
   const { width: hiddenWidth, height: hiddenHeight } = watchedSize
     ? {
-        width: (watchedSize.width / zoomFactor) * layoutZoomFactor,
-        height: (watchedSize.height / zoomFactor) * layoutZoomFactor,
+        width: (watchedSize.width / zoomFactor) * layoutZoomFactor * watchedZoomBoost,
+        height: (watchedSize.height / zoomFactor) * layoutZoomFactor * watchedZoomBoost,
       }
     : resolveHiddenBrowserViewportSize({
         setting: viewport,
@@ -448,14 +452,20 @@ export function HostedBrowserWebview(props: {
               fittedSourceViewport
                 ? fittedSourceViewport.width
                 : effectiveViewport._tag === "fill"
-                  ? Math.max(1, Math.round(layout.viewportWidth / layoutZoomFactor))
+                  ? Math.max(
+                      1,
+                      Math.round(layout.viewportWidth / (layoutZoomFactor * watchedZoomBoost)),
+                    )
                   : effectiveViewport.width
             }
             data-preview-css-height={
               fittedSourceViewport
                 ? fittedSourceViewport.height
                 : effectiveViewport._tag === "fill"
-                  ? Math.max(1, Math.round(layout.viewportHeight / layoutZoomFactor))
+                  ? Math.max(
+                      1,
+                      Math.round(layout.viewportHeight / (layoutZoomFactor * watchedZoomBoost)),
+                    )
                   : effectiveViewport.height
             }
             aria-hidden={active ? undefined : true}

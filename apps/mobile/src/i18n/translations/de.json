@@ -21288,9 +21288,21 @@
   "0dbc4480080a386e": "In App öffnen",
   "275a13f6976b1e9a": "Verbinde dich mit einem Computer, auf dem K3 Code läuft, um diesen Bot hier zu nutzen.",
   "915cfeff02019d04": "Dieser Bot konnte nicht geöffnet werden. Prüfe, ob K3 Code auf deinem Computer aktuell ist.",
-  "24e58f2b86a1cb05": "Computerbildschirm anzeigen",
   "a87b0e2e86114638": "Deine Bot-Liste konnte nicht aktualisiert werden",
   "6d646f3bf54f64b2": "Prüfe die Verbindung und aktualisiere K3 Code auf diesem Rechner.",
+  "9742180b572ac029": [
+    [
+      "name"
+    ],
+    " auf dem Host ansehen"
+  ],
+  "802c2dceb37181ad": "Auf Host ansehen",
+  "775ce3bf3b552d66": [
+    [
+      "name"
+    ],
+    " in der App öffnen"
+  ],
   "5e309e32a4c64f28": "Aus der Bot-Liste entfernen",
   "183b0cc846253c65": "Externen Bot hinzufügen",
   "a89f47c94fe0788e": "Er erscheint in deiner Bot-Liste und öffnet sich im eigenen Dienst.",

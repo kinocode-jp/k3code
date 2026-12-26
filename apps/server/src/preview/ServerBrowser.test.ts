@@ -1307,9 +1307,9 @@ it.effect(
             .map(([, params]) => params);
         expect(screencastCalls()).toContainEqual({
           format: "jpeg",
-          quality: 50,
-          maxWidth: 640,
-          maxHeight: 400,
+          quality: 65,
+          maxWidth: 1088,
+          maxHeight: 680,
         });
 
         yield* Effect.promise(() => vi.advanceTimersByTimeAsync(205));
@@ -1375,6 +1375,112 @@ it.effect("a slow link's widely spaced frames count as motion, a blinking caret 
   ).pipe(Effect.provide(layer)),
 );
 
+it.effect(
+  "predicts the starting motion profile from link speed and avoids tap preemption on mid-speed links",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { browser, tabId } = yield* ready;
+        const viewer = yield* browser.attachViewer(viewerInput(tabId, true));
+        const session = contexts[0]!.sessions.at(-1)!;
+        yield* Stream.fromQueue(viewer.output).pipe(
+          Stream.filter((item) => item._tag === "frame"),
+          Stream.runHead,
+        );
+        session.send.mockClear();
+        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+        yield* Effect.addFinalizer(() => Effect.sync(() => vi.useRealTimers()));
+
+        const send = session.send.getMockImplementation()!;
+        session.send.mockImplementation(async (method, params) =>
+          method === "Page.captureScreenshot"
+            ? { data: Buffer.alloc(60_000).toString("base64") }
+            : send(method, params),
+        );
+
+        const casts = () =>
+          session.send.mock.calls
+            .filter(([method]) => method === "Page.startScreencast")
+            .map(
+              ([, params]) => params as { quality: number; maxWidth: number; maxHeight: number },
+            );
+
+        // 60_000 bytes at 1_000 bytes/ms = 60 ms (between 40 ms motion window and 100 ms input preempt).
+        viewer.reportLink(1_000);
+        session.emit("Page.screencastFrame", {
+          data: Buffer.alloc(60_000, 1).toString("base64"),
+          sessionId: 1,
+          metadata: {},
+        });
+        yield* Effect.promise(() => vi.advanceTimersByTimeAsync(250));
+
+        // A tap alone should not downscale on a 60 ms link.
+        yield* viewer.input({ type: "takeControl" });
+        yield* viewer.input({
+          type: "mouse",
+          action: "down",
+          x: 10,
+          y: 10,
+          button: "left",
+          buttons: 1,
+          clickCount: 1,
+          modifiers: 0,
+        });
+        expect(
+          session.send.mock.calls.some(([method]) => method === "Input.dispatchMouseEvent"),
+        ).toBe(true);
+        expect(casts()).toEqual([]);
+
+        // Widely spaced motion (~220 ms) still enters motion cleanly without bouncing back to full scale mid-motion.
+        for (const sessionId of [2, 3, 4, 5]) {
+          session.emit("Page.screencastFrame", {
+            data: Buffer.alloc(sessionId <= 3 ? 60_000 : 28_000, sessionId).toString("base64"),
+            sessionId,
+            metadata: {},
+          });
+          yield* Effect.promise(() => vi.advanceTimersByTimeAsync(220));
+        }
+        expect(casts()).toEqual([{ format: "jpeg", quality: 60, maxWidth: 960, maxHeight: 600 }]);
+
+        // Settle restores full quality, then a second motion bursts straight into the predicted profile in one switch.
+        yield* Effect.promise(() => vi.advanceTimersByTimeAsync(700));
+        expect(casts().at(-1)).toEqual({
+          format: "jpeg",
+          quality: 70,
+          maxWidth: 1280,
+          maxHeight: 800,
+        });
+        session.send.mockClear();
+
+        for (const sessionId of [6, 7, 8]) {
+          session.emit("Page.screencastFrame", {
+            data: Buffer.alloc(60_000, sessionId).toString("base64"),
+            sessionId,
+            metadata: {},
+          });
+          yield* Effect.promise(() => vi.advanceTimersByTimeAsync(220));
+        }
+        expect(casts()).toEqual([{ format: "jpeg", quality: 60, maxWidth: 960, maxHeight: 600 }]);
+
+        // On a slower link (> 100 ms per full frame), tapping does preemptively drop to motion quality.
+        yield* Effect.promise(() => vi.advanceTimersByTimeAsync(700));
+        session.send.mockClear();
+        viewer.reportLink(500);
+        yield* viewer.input({
+          type: "mouse",
+          action: "down",
+          x: 20,
+          y: 20,
+          button: "left",
+          buttons: 1,
+          clickCount: 1,
+          modifiers: 0,
+        });
+        expect(casts()).toEqual([{ format: "jpeg", quality: 55, maxWidth: 832, maxHeight: 520 }]);
+      }),
+    ).pipe(Effect.provide(layer)),
+);
+
 it.effect("pushes a crisp still when motion exits on slowdown and the page goes idle", () =>
   Effect.scoped(
     Effect.gen(function* () {
@@ -1415,12 +1521,12 @@ it.effect("pushes a crisp still when motion exits on slowdown and the page goes 
           .map(([, params]) => params);
       expect(screencastCalls()).toContainEqual({
         format: "jpeg",
-        quality: 50,
-        maxWidth: 640,
-        maxHeight: 400,
+        quality: 65,
+        maxWidth: 1088,
+        maxHeight: 680,
       });
 
-      // Frame 5 arrives as motion slows (<= 2 frames in window), restoring scale=1 while still delivering a 0.5x frame.
+      // Frame 5 arrives as motion slows (<= 2 frames in window), restoring scale=1 while still delivering a downscaled frame.
       yield* emitAndAck(5, 1);
       expect(screencastCalls().at(-1)).toEqual({
         format: "jpeg",

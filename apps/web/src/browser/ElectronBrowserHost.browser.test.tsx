@@ -224,6 +224,18 @@ describe("ElectronBrowserHost", () => {
     await expectPageSize(1200, 900);
     await act(() => publishLayout());
 
+    // Low-DPI displays boost guest zoom to 2x; the box scales up while CSS page size stays unchanged.
+    await act(() =>
+      applyPreviewDesktopState(threadRef, "tab_9", {
+        ...overlay,
+        viewerSize: { width: 411, height: 659 },
+        viewerZoomBoost: 2,
+      }),
+    );
+    await expectPageSize(411, 659);
+    expect(webview.style.width).toBe("822px");
+    expect(webview.style.height).toBe("1318px");
+
     await act(() =>
       applyPreviewDesktopState(threadRef, "tab_9", {
         ...overlay,

@@ -21438,9 +21438,23 @@
   "0dbc4480080a386e": "Öppna i appen",
   "275a13f6976b1e9a": "Anslut till en dator som kör K3 Code för att använda den här boten här.",
   "915cfeff02019d04": "Det gick inte att öppna boten. Kontrollera att K3 Code på din dator är uppdaterat.",
-  "24e58f2b86a1cb05": "Visa datorns skärm",
   "a87b0e2e86114638": "Det gick inte att uppdatera din botlista",
   "6d646f3bf54f64b2": "Kontrollera anslutningen och uppdatera K3 Code på den datorn.",
+  "9742180b572ac029": [
+    "Visa ",
+    [
+      "name"
+    ],
+    " på värden"
+  ],
+  "802c2dceb37181ad": "Visa på värden",
+  "775ce3bf3b552d66": [
+    "Öppna ",
+    [
+      "name"
+    ],
+    " i appen"
+  ],
   "5e309e32a4c64f28": "Ta bort från botlistan",
   "183b0cc846253c65": "Lägg till en extern bot",
   "a89f47c94fe0788e": "Den läggs till i din botlista och öppnas i sin egen tjänst.",
