@@ -2196,6 +2196,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
       markThreadUnread,
       onShowWorkingSection,
       setCustomSnoozeOpen,
+      setModelHandoffOpen,
       snoozePresets,
       props.snoozePresets,
     ],
