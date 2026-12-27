@@ -163,7 +163,7 @@ interface StreamState {
   /** What the peer may still send before we return credit. */
   granted: number;
   pendingCredit: number;
-  assetWindow: "initial" | "expanded" | undefined;
+  assetWindow: "initial" | number | undefined;
   buffered: number;
   readonly inbox: Array<MuxChunk>;
   endChunk: MuxChunk | undefined;
@@ -256,26 +256,51 @@ export const makeMuxSession = Effect.fn("MuxSession.make")(function* <E = never,
     stream.inbox.length = 0;
   };
 
+  const maxAssetWindow = 2 * 1024 * 1024;
+  const expandWindow = (stream: StreamState, requestedBytes = maxAssetWindow) => {
+    const extra = Math.min(requestedBytes, maxAssetWindow) - limits.streamWindowBytes;
+    if (extra <= 0) return 0;
+    // 追加枠はセッションの半分までに抑え、チャットなどの受信余地を残す。
+    // 双方が閉じた後も、読み取りかキャンセルが済むまで未読分が残る。
+    let unreadAfterClose = totalBuffered;
+    let available = limits.maxBufferedBytes / 2;
+    for (const active of streams.values()) {
+      unreadAfterClose -= active.buffered;
+      if (typeof active.assetWindow === "number") available -= active.assetWindow;
+    }
+    if (extra > available - unreadAfterClose) return 0;
+    stream.assetWindow = extra;
+    return extra;
+  };
+
+  const prepareDownload = (state: StreamState, open: MuxOpen) => {
+    if (role !== "client" || open.kind !== "http" || open.method !== "GET") return;
+    const range = open.headers.find(([name]) => name.toLowerCase() === "range")?.[1];
+    const match = range && /^bytes=(\d+)-(\d+)$/iu.exec(range);
+    if (!match) {
+      state.assetWindow = "initial";
+      return;
+    }
+    const size = Number(match[2]) - Number(match[1]) + 1;
+    if (!Number.isSafeInteger(size) || size <= 0) return;
+    const extra = expandWindow(state, size);
+    if (extra === 0) return;
+    // シークごとの往復待ちを避ける。優先キューでは WINDOW が OPEN を追い越してしまう。
+    state.granted += extra;
+    enqueue(state, {
+      streamId: state.id,
+      type: MuxFrameType.Window,
+      payload: encodeWindowPayload(extra),
+    });
+  };
+
   const sendCredit = (stream: StreamState) => {
     if (stream.terminal !== undefined || stream.remoteEnded) return;
     if (stream.pendingCredit < creditThreshold) return;
     let increment = stream.pendingCredit;
-    // 画像や画像を埋め込んだ HTML は全体を受信してから表示するため、最初の読み取り確認で枠を広げる。
-    // 追加枠はセッションの半分までに抑え、チャットなどの受信余地を残す。
     if (stream.assetWindow === "initial" && !stream.draining) {
-      const extra = 2 * 1024 * 1024 - limits.streamWindowBytes;
-      // 双方が閉じた後も、読み取りかキャンセルが済むまで未読分が残る。
-      let unreadAfterClose = totalBuffered;
-      let available = limits.maxBufferedBytes / 2;
-      for (const active of streams.values()) {
-        unreadAfterClose -= active.buffered;
-        if (active.assetWindow === "expanded") available -= extra;
-      }
       stream.assetWindow = undefined;
-      if (extra > 0 && extra <= available - unreadAfterClose) {
-        stream.assetWindow = "expanded";
-        increment += extra;
-      }
+      increment += expandWindow(stream);
     }
     stream.pendingCredit = 0;
     stream.granted += increment;
@@ -507,15 +532,15 @@ export const makeMuxSession = Effect.fn("MuxSession.make")(function* <E = never,
       }
       stream.responded = true;
       if (
-        role === "client" &&
-        head.success.status === 200 &&
-        head.success.headers.some(
-          ([name, value]) =>
-            name.toLowerCase() === "content-type" &&
-            /^(?:image\/|text\/html(?:\s*;|$))/iu.test(value),
-        )
+        stream.assetWindow === "initial" &&
+        ((head.success.status !== 200 && head.success.status !== 206) ||
+          head.success.headers.some(
+            ([name, value]) =>
+              name.toLowerCase() === "content-type" &&
+              /^text\/event-stream(?:\s*;|$)/iu.test(value),
+          ))
       ) {
-        stream.assetWindow = "initial";
+        stream.assetWindow = undefined;
       }
       Deferred.doneUnsafe(stream.head, Effect.succeed(head.success));
       return undefined;
@@ -691,6 +716,7 @@ export const makeMuxSession = Effect.fn("MuxSession.make")(function* <E = never,
         nextLocalId += 2;
         streams.set(state.id, state);
         enqueue(state, { streamId: state.id, type: MuxFrameType.Open, payload });
+        prepareDownload(state, open);
         return Effect.succeed(makeStream(state));
       }),
     closed: Deferred.await(closedSignal),

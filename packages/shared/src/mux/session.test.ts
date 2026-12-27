@@ -189,7 +189,27 @@ describe("mux session", () => {
     }),
   );
 
-  it.effect("画像の受信枠は最初の読み取り確認で一度だけ広げ、セッションの予算を守る", () =>
+  it.effect("シーク時は OPEN の直後に要求範囲の不足分だけ受信枠を追加する", () =>
+    Effect.gen(function* () {
+      const pair = yield* makeMemorySocketPair();
+      const client = yield* makeMuxSession({ socket: pair.a, role: "client" });
+      const peer = yield* makeRawPeer(pair.b);
+      const stream = yield* client.open({
+        kind: "http",
+        method: "GET",
+        path: "/track",
+        headers: [["Range", "bytes=524288-1048575"]],
+      });
+      yield* stream.close();
+      assert.equal((yield* peer.read).type, MuxFrameType.Open);
+      const credit = yield* peer.read;
+      assert.equal(credit.type, MuxFrameType.Window);
+      assert.equal(decodeWindowPayload(credit.payload), 524288 - WINDOW);
+      assert.equal((yield* peer.read).type, MuxFrameType.Close);
+    }),
+  );
+
+  it.effect("ファイルの受信枠は最初の読み取り確認で一度だけ広げ、セッションの予算を守る", () =>
     Effect.gen(function* () {
       const pair = yield* makeMemorySocketPair();
       const client = yield* makeMuxSession({
@@ -245,7 +265,17 @@ describe("mux session", () => {
       assert.equal((yield* client.stats).bufferedBytes, 0);
       assert.isTrue(Result.isFailure(yield* Effect.result(first.read)));
       assert.equal(yield* readCredit(yield* openAsset("text/event-stream")), consumed);
-      assert.isAbove(yield* readCredit(yield* openAsset("text/html; charset=utf-8")), consumed);
+      for (const type of [
+        "text/html; charset=utf-8",
+        "audio/mpeg",
+        "video/mp4",
+        "application/pdf",
+        "application/octet-stream",
+      ]) {
+        const file = yield* openAsset(type);
+        assert.isAbove(yield* readCredit(file), consumed);
+        yield* file.reset();
+      }
     }),
   );
 

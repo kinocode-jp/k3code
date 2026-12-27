@@ -93,11 +93,10 @@ export async function relayVideoSize(uri: string) {
 }
 
 export function relayVideoUri(source: Source) {
-  if (
-    !source.mimeType?.toLowerCase().startsWith("video/") &&
-    mediaKindFromPath(source.url) !== "video"
-  )
+  const kind = mediaKindFromPath(source.url);
+  if (!/^(?:video|audio)\//iu.test(source.mimeType ?? "") && kind !== "video" && kind !== "audio") {
     return null;
+  }
   const native = bridge ?? requireOptionalNativeModule<VideoBridge>("T3PreviewTunnel");
   const authority = native?.videoAuthority?.();
   if (!native || !authority) return null;

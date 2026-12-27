@@ -154,6 +154,15 @@ it.effect("Androidのリレー動画は再生要求まで取得せず、URL再�
     try {
       const uri = yield* relayAssets.resolve(source);
       expect(uri).toMatch(/^content:\/\/app\.relayvideo\//u);
+      for (const audio of [
+        { key: "voice", url: "https://host/voice", mimeType: "audio/aac" },
+        { key: "song", url: "https://host/song.mp3?revision=2" },
+      ]) {
+        const audioUri = yield* relayAssets.resolve({ ...audio, fetch: source.fetch });
+        expect(audioUri).toMatch(/^content:\/\/app\.relayvideo\//u);
+        relayAssets.invalidate(audio.key);
+      }
+      expect(source.fetch).not.toHaveBeenCalled();
       const token = new URL(uri).pathname.split("/")[1];
       const fetch = vi.fn(
         async () =>
