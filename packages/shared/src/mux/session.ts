@@ -46,14 +46,13 @@ export interface MuxLimits {
   /** Live streams on the connection, both directions together. */
   readonly maxStreams: number;
   /**
-   * Bytes a sender may have in flight per stream and direction. Both ends of a connection must
+   * Initial credit per stream and direction. Both ends of a connection must
    * use the same value: a sender cannot learn the other side's setting before its OPEN.
    */
   readonly streamWindowBytes: number;
   /**
    * Received bytes that no consumer has read yet, across all streams. Streams that would pass it
-   * are reset. The default is `maxStreams * streamWindowBytes`, so a peer that obeys the windows
-   * never reaches it.
+   * are reset. The cap also applies to expanded image windows.
    */
   readonly maxBufferedBytes: number;
 }
@@ -164,6 +163,7 @@ interface StreamState {
   /** What the peer may still send before we return credit. */
   granted: number;
   pendingCredit: number;
+  imageWindow: "initial" | "expanded" | undefined;
   buffered: number;
   readonly inbox: Array<MuxChunk>;
   endChunk: MuxChunk | undefined;
@@ -259,7 +259,21 @@ export const makeMuxSession = Effect.fn("MuxSession.make")(function* <E = never,
   const sendCredit = (stream: StreamState) => {
     if (stream.terminal !== undefined || stream.remoteEnded) return;
     if (stream.pendingCredit < creditThreshold) return;
-    const increment = stream.pendingCredit;
+    let increment = stream.pendingCredit;
+    // 画像全体を受け取るクライアントでは、最初の読み取り確認に追加枠を載せて往復待ちを減らす。
+    // 追加枠はセッションの半分までに抑え、チャットなどの受信余地を残す。
+    if (stream.imageWindow === "initial" && !stream.draining) {
+      const extra = 2 * 1024 * 1024 - limits.streamWindowBytes;
+      let available = limits.maxBufferedBytes / 2;
+      for (const active of streams.values()) {
+        if (active.imageWindow === "expanded") available -= extra;
+      }
+      stream.imageWindow = undefined;
+      if (extra > 0 && extra <= available) {
+        stream.imageWindow = "expanded";
+        increment += extra;
+      }
+    }
     stream.pendingCredit = 0;
     stream.granted += increment;
     pushControl({
@@ -324,6 +338,7 @@ export const makeMuxSession = Effect.fn("MuxSession.make")(function* <E = never,
     sendWindow: limits.streamWindowBytes,
     granted: limits.streamWindowBytes,
     pendingCredit: 0,
+    imageWindow: undefined,
     buffered: 0,
     inbox: [],
     endChunk: undefined,
@@ -483,6 +498,15 @@ export const makeMuxSession = Effect.fn("MuxSession.make")(function* <E = never,
         return undefined;
       }
       stream.responded = true;
+      if (
+        role === "client" &&
+        head.success.status === 200 &&
+        head.success.headers.some(
+          ([name, value]) => name.toLowerCase() === "content-type" && /^image\//iu.test(value),
+        )
+      ) {
+        stream.imageWindow = "initial";
+      }
       Deferred.doneUnsafe(stream.head, Effect.succeed(head.success));
       return undefined;
     }

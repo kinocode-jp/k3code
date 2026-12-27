@@ -25,7 +25,7 @@ import {
   MuxStreamLimitError,
 } from "./errors.ts";
 import { makeMemorySocketPair } from "./memorySocket.ts";
-import { type MuxHandler, type MuxLimits, makeMuxSession } from "./session.ts";
+import { type MuxHandler, type MuxLimits, type MuxStream, makeMuxSession } from "./session.ts";
 
 const WINDOW = 256 * 1024;
 const encoder = new TextEncoder();
@@ -186,6 +186,46 @@ describe("mux session", () => {
         assert.deepStrictEqual([next.streamId, next.payload.length], [bulk.id, frame]);
       }
       yield* Fiber.join(sender);
+    }),
+  );
+
+  it.effect("画像の受信枠は最初の読み取り確認で一度だけ広げ、セッションの予算を守る", () =>
+    Effect.gen(function* () {
+      const pair = yield* makeMemorySocketPair();
+      const client = yield* makeMuxSession({
+        socket: pair.a,
+        role: "client",
+        limits: { maxBufferedBytes: 4 * 1024 * 1024 },
+      });
+      const peer = yield* makeRawPeer(pair.b);
+      const openImage = Effect.gen(function* () {
+        const stream = yield* client.open({ kind: "http", method: "GET", path: "/a", headers: [] });
+        yield* peer.readType(MuxFrameType.Open);
+        yield* peer.write({
+          streamId: stream.id,
+          type: MuxFrameType.Open,
+          payload: encoder.encode(
+            JSON.stringify({ status: 200, headers: [["Content-Type", "image/png"]] }),
+          ),
+        });
+        yield* stream.awaitResponse;
+        return stream;
+      });
+      const readCredit = (stream: MuxStream) =>
+        Effect.gen(function* () {
+          for (let i = 0; i < 9; i += 1) {
+            yield* peer.write(dataFrame(stream.id));
+            yield* stream.read;
+          }
+          return decodeWindowPayload((yield* peer.readType(MuxFrameType.Window)).payload);
+        });
+      const first = yield* openImage;
+      const consumed = 9 * MUX_DATA_CHUNK_BYTES;
+      assert.equal(yield* readCredit(first), consumed + 2 * 1024 * 1024 - WINDOW);
+      assert.equal(yield* readCredit(first), consumed);
+      assert.equal(yield* readCredit(yield* openImage), consumed);
+      yield* first.reset();
+      assert.isAbove(yield* readCredit(yield* openImage), consumed);
     }),
   );
 
