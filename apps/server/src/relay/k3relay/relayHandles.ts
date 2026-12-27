@@ -77,7 +77,10 @@ export const redeemRelayHandle = (
       entries.delete(handle);
       return undefined;
     }
-    return entry.deviceId === deviceId && entry.kind === kind ? entry.claims : undefined;
+    if (entry.deviceId !== deviceId || entry.kind !== kind) return undefined;
+    entries.delete(handle);
+    entries.set(handle, entry);
+    return entry.claims;
   });
 
 /** Drops every handle of a device, as revoking it does. */

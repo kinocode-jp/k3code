@@ -1,4 +1,5 @@
 const blockSize = 512 * 1024;
+const metadata = new Map();
 
 self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim()));
 
@@ -12,7 +13,10 @@ function read(client, token, offset, size, signal) {
       if (block) resolve(block);
       else reject(new Error("メディアを取得できませんでした"));
     };
-    const abort = () => finish(null);
+    const abort = () => {
+      port1.postMessage("cancel");
+      finish(null);
+    };
     const timer = setTimeout(abort, 30000);
     if (signal.aborted) return abort();
     signal.addEventListener("abort", abort, { once: true });
@@ -25,6 +29,7 @@ async function serve(event, token) {
   const client = await self.clients.get(event.clientId);
   if (!client) return new Response(null, { status: 404 });
   const request = event.request;
+  if (request.signal.aborted) return Response.error();
   const head = request.method === "HEAD";
   const header = request.headers.get("range");
   const range = header && /^bytes=(\d+)-(\d*)$/i.exec(header);
@@ -46,11 +51,19 @@ async function serve(event, token) {
       client,
       token,
       offset,
-      head ? 1 : Math.min(blockSize, last - offset + 1),
+      head ? 1 : Math.min(offset === start ? blockSize : 2 * blockSize, last - offset + 1),
       controller.signal,
     );
-  let first = await load(start, end);
-  const { total, mime } = first;
+  // 応答前の中断が伝わらないブラウザーでも、シーク時はすぐに中断可能なストリームを返す。
+  const key = event.clientId + "/" + token;
+  const known = metadata.get(key);
+  let first = known ? null : await load(start, end);
+  const { total, mime } = known ?? first;
+  metadata.delete(key);
+  metadata.set(key, { total, mime });
+  if (metadata.size > 512) metadata.delete(metadata.keys().next().value);
+  if (start >= total)
+    return new Response(null, { status: 416, headers: { "Content-Range": "bytes */" + total } });
   const last = Math.min(end, total - 1);
   const headers = new Headers({
     "Accept-Ranges": "bytes",
@@ -68,7 +81,10 @@ async function serve(event, token) {
         async pull(stream) {
           const block = first ?? (await load(offset, last));
           first = null;
-          if (block.total !== total) throw new Error("メディアのサイズが変わりました");
+          if (block.total !== total) {
+            metadata.delete(key);
+            throw new Error("メディアのサイズが変わりました");
+          }
           stream.enqueue(block.bytes);
           offset += block.bytes.byteLength;
           if (offset > last) stream.close();

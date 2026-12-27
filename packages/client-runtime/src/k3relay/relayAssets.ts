@@ -1,5 +1,6 @@
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
 
 import type { PreparedConnection } from "../connection/model.ts";
 
@@ -116,6 +117,14 @@ const readCapped = async (response: Response, maxBytes: number): Promise<Uint8Ar
   return bytes;
 };
 
+class RelayRangeNotSatisfiable extends RangeError {
+  readonly total: number;
+  constructor(total: number) {
+    super("取得開始位置がファイル末尾以降です");
+    this.total = total;
+  }
+}
+
 export async function readRelayAssetRange(
   source: { readonly url: string; readonly fetch: PreparedConnectionFetch },
   offset: number,
@@ -136,9 +145,19 @@ export async function readRelayAssetRange(
     signal,
     headers: { Range: `bytes=${offset}-${end}` },
     // React Native の Response がストリームを扱えない場合も全体を読み込まない。
-    maxBufferedBytes: size,
+    // 1バイトのサイズ確認でも、失効時の404本文を受け取って再発行できるようにする。
+    maxBufferedBytes: Math.max(size, 64),
   };
   const response = await source.fetch(source.url, init);
+  if (response.status === 416) {
+    const length = Number(
+      /^bytes \*\/(\d+)$/iu.exec(response.headers.get("content-range") ?? "")?.[1],
+    );
+    if (Number.isSafeInteger(length) && offset >= length) {
+      await response.body?.cancel?.();
+      throw new RelayRangeNotSatisfiable(length);
+    }
+  }
   const match = /^bytes (\d+)-(\d+)\/(\d+)$/iu.exec(response.headers.get("content-range") ?? "");
   const total = Number(match?.[3]);
   const last = Math.min(end, total - 1);
@@ -158,12 +177,70 @@ export async function readRelayAssetRange(
   return { bytes, total };
 }
 
+// 最初の読み出し後は確定した範囲内で隣接する2区間を並行取得する。
+async function readPlaybackBlocks(
+  source: Parameters<typeof readRelayAssetRange>[0],
+  offset: number,
+  size: number,
+  signal: AbortSignal,
+) {
+  const block = 512 * 1024;
+  if (size <= block) return readRelayAssetRange(source, offset, size, signal);
+  if (!Number.isSafeInteger(size) || size > 2 * block) throw new RangeError("取得範囲が不正です");
+  const pair = new AbortController();
+  const cancel = () => pair.abort();
+  signal.throwIfAborted();
+  signal.addEventListener("abort", cancel, { once: true });
+  try {
+    const [first, second] = await Promise.all([
+      readRelayAssetRange(source, offset, block, pair.signal),
+      readRelayAssetRange(source, offset + block, size - block, pair.signal),
+    ]);
+    if (first.total !== second.total || first.bytes.length + second.bytes.length !== size)
+      throw new Error("メディアのサイズが変わりました");
+    const bytes = new Uint8Array(size);
+    bytes.set(first.bytes);
+    bytes.set(second.bytes, block);
+    return { bytes, total: first.total };
+  } catch (error) {
+    cancel();
+    throw error;
+  } finally {
+    signal.removeEventListener("abort", cancel);
+  }
+}
+
+const playbackSlots = Semaphore.makeUnsafe(RELAY_ASSET_LIMITS.maxInFlight);
+
+export function readRelayPlaybackRange(
+  source: Parameters<typeof readRelayAssetRange>[0],
+  offset: number,
+  size: number,
+  signal: AbortSignal,
+) {
+  return Effect.runPromise(
+    playbackSlots.withPermits(size > 512 * 1024 ? 2 : 1)(
+      Effect.tryPromise({
+        try: (inner) =>
+          readPlaybackBlocks(source, offset, size, inner).catch((error: unknown) => {
+            if (error instanceof RelayRangeNotSatisfiable)
+              return { bytes: new Uint8Array(0), total: error.total };
+            throw error;
+          }),
+        catch: (cause) => ({ _tag: "RelayReadFailure" as const, cause }),
+      }),
+    ),
+    { signal },
+  );
+}
+
 export const makeRelayAssetCache = (
   store: RelayAssetStore,
   limits: RelayAssetLimits = RELAY_ASSET_LIMITS,
 ) => {
   // Map order is recency: a hit moves its key to the end.
   const entries = new Map<string, Entry>();
+  const localUrls = new Set<string>();
   const inFlight = new Map<string, Promise<string>>();
   let cachedBytes = 0;
   let running = 0;
@@ -175,6 +252,7 @@ export const makeRelayAssetCache = (
         break;
       }
       entries.delete(key);
+      localUrls.delete(entry.url);
       cachedBytes -= entry.bytes;
       store.release(entry.url);
     }
@@ -222,6 +300,7 @@ export const makeRelayAssetCache = (
       }
       evictFor(bytes.byteLength);
       entries.set(key, { url: local, bytes: bytes.byteLength });
+      localUrls.add(local);
       cachedBytes += bytes.byteLength;
       return local;
     });
@@ -263,6 +342,7 @@ export const makeRelayAssetCache = (
       const entry = entries.get(key);
       if (entry === undefined) return;
       entries.delete(key);
+      localUrls.delete(entry.url);
       cachedBytes -= entry.bytes;
       store.release(entry.url);
     },
@@ -270,11 +350,14 @@ export const makeRelayAssetCache = (
       for (const [key, entry] of entries) {
         if (entry.url !== url) continue;
         entries.delete(key);
+        localUrls.delete(url);
         cachedBytes -= entry.bytes;
         store.release(url);
         break;
       }
     },
+    isEvicted: (url: string) =>
+      (url.startsWith("blob:") || url.startsWith("file:")) && !localUrls.has(url),
     stats: () => ({ entries: entries.size, bytes: cachedBytes, inFlight: running }),
   };
 };
@@ -293,14 +376,32 @@ export const resolveRelayAssetUrl = (
   relativeUrl: string,
   key?: string,
   mimeType?: string,
+  renew?: (signal: AbortSignal | undefined) => Promise<string | null>,
 ): Effect.Effect<string, RelayAssetFetchError> => {
   const absolute = new URL(relativeUrl, prepared.httpBaseUrl).href;
-  return prepared.transport === undefined
-    ? Effect.succeed(absolute)
-    : cache.resolve({
-        key: key ?? absolute,
-        url: absolute,
-        mimeType,
-        fetch: prepared.transport.fetch,
-      });
+  const transport = prepared.transport;
+  if (!transport) return Effect.succeed(absolute);
+  let current = absolute;
+  return cache.resolve({
+    key: key ?? absolute,
+    url: absolute,
+    mimeType,
+    fetch:
+      renew === undefined
+        ? transport.fetch
+        : async (input, init) => {
+            if (input !== absolute || !new Headers(init?.headers).has("range"))
+              return transport.fetch(input, init);
+            const requested = current;
+            const response = await transport.fetch(requested, init);
+            if (response.status !== 404 || init?.signal?.aborted) return response;
+            await response.body?.cancel?.();
+            if (requested === current) {
+              const next = await renew(init?.signal ?? undefined);
+              if (!next) throw new Error("メディアの版または接続が変わりました");
+              if (requested === current) current = new URL(next, prepared.httpBaseUrl).href;
+            }
+            return transport.fetch(current, init);
+          },
+  });
 };

@@ -6,7 +6,7 @@ import {
 import * as Effect from "effect/Effect";
 import { Directory, File, Paths } from "expo-file-system";
 
-import { invalidateRelayVideo, relayVideoUri } from "./relayVideo";
+import { invalidateRelayVideo, isRelayVideoEvicted, relayVideoUri } from "./relayVideo";
 import { uuidv4 } from "./uuid";
 
 /**
@@ -54,6 +54,7 @@ const files = makeRelayAssetCache(relayAssetFileStore);
 
 export const relayAssets: RelayAssetCache = {
   ...files,
+  isEvicted: (url) => isRelayVideoEvicted(url) || files.isEvicted(url),
   resolve: (source) =>
     Effect.promise(() => relayVideoUri(source)).pipe(
       Effect.filterOrElse(

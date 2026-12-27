@@ -15,7 +15,7 @@ import { PierreEntryIcon } from "../../components/PierreEntryIcon";
 import { AppText as Text } from "../../components/ui/AppText";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { useFullscreenVideoOpen, useMediaAudioSessionHold } from "../../lib/videoAudioSession";
-import { useRefreshAssetUrlSuccess } from "../../state/assets";
+import { assetEnvironment, useRefreshAssetUrlSuccess } from "../../state/assets";
 import { ThreadMediaRetainContext, ThreadMediaVisibleContext } from "./ThreadMarkdownVideo";
 import {
   acquireAudioSession,
@@ -25,6 +25,7 @@ import {
   releaseAudioSession,
 } from "../../lib/audioSession";
 import { usePlaybackAudioPlayer } from "../voice-input/usePlaybackAudioPlayer";
+import { retainRelayPlayback } from "../../lib/relayPlayback";
 
 type PreviewProps = {
   readonly source: FilePreviewSource;
@@ -155,6 +156,7 @@ function InlineAudio(
       readonly fileRevision?: string;
     } | null>;
     readonly revisioned: boolean;
+    readonly keepUrlFresh: () => (() => void) | undefined;
     readonly onPlaybackActivityChange?: (active: boolean) => void;
   },
 ) {
@@ -169,6 +171,26 @@ function InlineAudio(
   const requestGeneration = useRef(0);
   const playRequested = useRef(false);
   const loadedRevision = useRef<string | undefined>(undefined);
+  const releasePlayback = useRef<ReturnType<typeof retainRelayPlayback>>(undefined);
+  const replaceAudio = (uri: string, revision: string | undefined) => {
+    player.replace({ uri });
+    loadedRevision.current = revision;
+    releasePlayback.current?.();
+    const release = retainRelayPlayback(uri);
+    const unmount = release ? props.keepUrlFresh() : undefined;
+    releasePlayback.current = () => {
+      unmount?.();
+      release?.();
+    };
+  };
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- プレーヤーを破棄するまで一時停止中も音声URLを保持する。
+  useEffect(
+    () => () => {
+      releasePlayback.current?.();
+      releasePlayback.current = undefined;
+    },
+    [],
+  );
   const audioToken = useRef<ReturnType<typeof acquireAudioSession> | null>(null);
   const [playbackRequested, setPlaybackRequested] = useState(false);
   const requestPlayback = (requested: boolean) => {
@@ -263,8 +285,7 @@ function InlineAudio(
             setError(true);
             return;
           }
-          loadedRevision.current = resolved.fileRevision;
-          player.replace({ uri: resolved.url });
+          replaceAudio(resolved.url, resolved.fileRevision);
         } else if (status.didJustFinish || status.currentTime >= status.duration) {
           // A workspace recording can be overwritten at the same path; replay loads the new bytes.
           const resolved = props.revisioned ? await props.resolveUri() : null;
@@ -273,8 +294,7 @@ function InlineAudio(
             resolved?.fileRevision !== undefined &&
             resolved.fileRevision !== loadedRevision.current
           ) {
-            loadedRevision.current = resolved.fileRevision;
-            player.replace({ uri: resolved.url });
+            replaceAudio(resolved.url, resolved.fileRevision);
           } else {
             await player.seekTo(0);
           }
@@ -383,7 +403,20 @@ function VisibleFilePreview(
     resource?._tag === "media-file" ||
     resource?._tag === "workspace-file" ||
     resource?._tag === "draft-workspace-file";
-  return <InlineAudio {...props} resolveUri={resolveUri} revisioned={revisioned} />;
+  const keepUrlFresh = () =>
+    resource && "environmentId" in source
+      ? registry.mount(
+          assetEnvironment.createUrl({ environmentId: source.environmentId, input: { resource } }),
+        )
+      : undefined;
+  return (
+    <InlineAudio
+      {...props}
+      resolveUri={resolveUri}
+      revisioned={revisioned}
+      keepUrlFresh={keepUrlFresh}
+    />
+  );
 }
 
 export function ThreadInlineFilePreview(props: PreviewProps) {

@@ -1,7 +1,7 @@
 import {
   blobRelayAssetStore,
   makeRelayAssetCache,
-  readRelayAssetRange,
+  readRelayPlaybackRange,
   RELAY_ASSET_LIMITS,
   type RelayAssetCache,
 } from "@t3tools/client-runtime/k3relay";
@@ -17,6 +17,7 @@ export function createWebRelayAssets(): RelayAssetCache {
   const files = makeRelayAssetCache(blobRelayAssetStore);
   const sources = new Map<string, { source: Source; mime: string }>();
   const tokens = new Map<string, string>();
+  const reads = new Map<AbortController, string>();
   let installing: Promise<boolean> | undefined;
 
   const handleRead = async (event: MessageEvent) => {
@@ -26,18 +27,26 @@ export function createWebRelayAssets(): RelayAssetCache {
     if (!port) return;
     const { token, offset, size } = event.data;
     const entry = sources.get(token);
+    const controller = new AbortController();
+    port.onmessage = () => controller.abort();
+    reads.set(controller, token);
+    const timeout = setTimeout(() => controller.abort(), 25000);
     try {
-      if (!entry || size > 512 * 1024) return port.postMessage(null);
-      const { bytes, total } = await readRelayAssetRange(
+      if (!entry || size > 1024 * 1024) return port.postMessage(null);
+      tokens.delete(entry.source.key);
+      tokens.set(entry.source.key, token);
+      const { bytes, total } = await readRelayPlaybackRange(
         entry.source,
         offset,
         size,
-        AbortSignal.timeout(25000),
+        controller.signal,
       );
       port.postMessage({ bytes, total, mime: entry.mime }, [bytes.buffer]);
     } catch {
       port.postMessage(null);
     } finally {
+      clearTimeout(timeout);
+      reads.delete(controller);
       port.close();
     }
   };
@@ -45,6 +54,10 @@ export function createWebRelayAssets(): RelayAssetCache {
   async function install() {
     const sw = navigator.serviceWorker;
     const script = new URL(workerPath, location.origin).href;
+    if (sw.controller?.scriptURL === script) {
+      sw.addEventListener("message", handleRead);
+      return true;
+    }
     const existing = await sw.getRegistration();
     if (
       existing &&
@@ -71,13 +84,23 @@ export function createWebRelayAssets(): RelayAssetCache {
 
   function invalidate(key: string) {
     const token = tokens.get(key);
-    if (token) sources.delete(token);
+    if (token) {
+      sources.delete(token);
+      for (const [controller, active] of reads) {
+        if (active === token) controller.abort();
+      }
+    }
     tokens.delete(key);
     files.invalidate(key);
   }
 
   return {
     ...files,
+    isEvicted(url) {
+      if (files.isEvicted(url)) return true;
+      const prefix = location.origin + mediaPath;
+      return url.startsWith(prefix) && !sources.has(url.slice(prefix.length, prefix.length + 36));
+    },
     invalidate,
     invalidateUrl(url) {
       for (const [key, token] of tokens) {
@@ -98,14 +121,30 @@ export function createWebRelayAssets(): RelayAssetCache {
       )
         return files.resolve(source);
       return Effect.gen(function* () {
-        const ready = (installing ??= install().catch(() => false));
+        const ready = (installing ??= install()
+          .catch(() => false)
+          .finally(() => {
+            installing = undefined;
+          }));
         if (!(yield* Effect.promise(() => ready))) return yield* files.resolve(source);
         const token = tokens.get(source.key) ?? SecureRandom.uuidV4Unsafe();
         tokens.delete(source.key);
         tokens.set(source.key, token);
         sources.set(token, { source, mime });
-        const oldest = tokens.keys().next().value;
-        if (tokens.size > RELAY_ASSET_LIMITS.maxEntries && oldest !== undefined) invalidate(oldest);
+        if (tokens.size > RELAY_ASSET_LIMITS.maxEntries) {
+          const busy = new Set(reads.values());
+          const prefix = location.origin + mediaPath;
+          for (const player of document.querySelectorAll<HTMLMediaElement>("video,audio")) {
+            for (const url of [player.src, player.currentSrc]) {
+              if (url.startsWith(prefix)) busy.add(url.slice(prefix.length, prefix.length + 36));
+            }
+          }
+          for (const [key, candidate] of tokens) {
+            if (busy.has(candidate) || candidate === token) continue;
+            invalidate(key);
+            if (tokens.size <= RELAY_ASSET_LIMITS.maxEntries) break;
+          }
+        }
         const name = new URL(source.url).pathname.split("/").at(-1);
         return location.origin + mediaPath + token + "/" + name;
       });

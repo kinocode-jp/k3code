@@ -15,6 +15,7 @@ import {
   isProjectFaviconFallbackUrl,
 } from "@t3tools/shared/projectFavicon";
 import * as Cause from "effect/Cause";
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
@@ -189,6 +190,12 @@ function keepUnchangedFile(
     next._tag !== "Success" ||
     next.value.fileRevision === undefined ||
     next.value.fileRevision !== shown.value.fileRevision ||
+    (shown.value.relativeUrl !== next.value.relativeUrl &&
+      /^(?:blob|file):/u.test(shown.value.relativeUrl)) ||
+    (shown.value.relativeUrl !== next.value.relativeUrl &&
+      /^(?:https?:\/\/[^/]+\/__k3_media__\/|http:\/\/127\.0\.0\.1:\d+\/|content:\/\/)[^?]*[a-f0-9-]{36}\//iu.test(
+        shown.value.relativeUrl,
+      )) ||
     shown.value.expiresAt - now <= KEEP_URL_MIN_LIFE_MS
   ) {
     return next;
@@ -330,6 +337,22 @@ export function createAssetEnvironmentAtoms<R, E>(
         result.success.relativeUrl,
         key,
         input.resource._tag === "attachment" ? input.resource.mimeType : undefined,
+        result.success.fileRevision !== undefined || input.resource._tag === "attachment"
+          ? (signal) =>
+              Effect.runPromiseWith(
+                Context.make(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+              )(
+                Effect.gen(function* () {
+                  const current = yield* SubscriptionRef.get(supervisor.prepared);
+                  if (Option.isNone(current) || current.value !== prepared.value) return null;
+                  const next = yield* mint(supervisor.target.environmentId, input);
+                  return next.fileRevision === result.success.fileRevision
+                    ? next.relativeUrl
+                    : null;
+                }),
+                { signal },
+              )
+          : undefined,
       );
       return { ...result.success, relativeUrl: local };
     }
@@ -364,6 +387,7 @@ export function createAssetEnvironmentAtoms<R, E>(
     execute,
     // Each mint signs a new URL, so a remounted reader reuses its URL until renewal is due.
     staleTimeMs: ASSET_URL_REFRESH_INTERVAL_MS,
+    isInvalidated: (value) => relayAssets?.isEvicted(value.relativeUrl) === true,
     idleTtlMs: ASSET_URL_IDLE_TTL_MS,
     refreshIntervalMs: ASSET_URL_REFRESH_INTERVAL_MS,
     refreshTrigger: ({ input }) =>

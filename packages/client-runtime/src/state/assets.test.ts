@@ -25,7 +25,12 @@ import {
   type SupervisorConnectionState,
 } from "../connection/model.ts";
 import * as EnvironmentRegistry from "../connection/registry.ts";
-import { makeRelayAssetCache, type RelayAssetCache } from "../k3relay/relayAssets.ts";
+import {
+  makeRelayAssetCache,
+  resolveRelayAssetUrl,
+  readRelayAssetRange,
+  type RelayAssetCache,
+} from "../k3relay/relayAssets.ts";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import { resolveMediaSource } from "../mediaSource.ts";
 import type * as RpcSession from "../rpc/session.ts";
@@ -322,6 +327,55 @@ describe("asset URL requests", () => {
 describe("assets through a K3 relay", () => {
   const relayed = EnvironmentId.make("asset-relayed");
 
+  it.effect("再生中に失効したハンドルを一度だけ更新し、次の範囲でも再利用する", () =>
+    Effect.gen(function* () {
+      const fetched: string[] = [];
+      const cache: RelayAssetCache = {
+        isEvicted: () => false,
+        stats: () => ({ entries: 0, bytes: 0, inFlight: 0 }),
+        invalidate: () => {},
+        invalidateUrl: () => {},
+        resolve: (source) =>
+          Effect.promise(async (signal) => {
+            for (const offset of [0, 1]) {
+              const block = await readRelayAssetRange(source, offset, 1, signal);
+              expect(block.total).toBe(2);
+            }
+            return source.url;
+          }),
+      };
+      yield* resolveRelayAssetUrl(
+        cache,
+        {
+          httpBaseUrl: "https://k3host.invalid",
+          transport: {
+            fetch: async (url, init) => {
+              fetched.push(String(url));
+              if (String(url).endsWith("/old")) {
+                if (!init || !("maxBufferedBytes" in init) || Number(init.maxBufferedBytes) < 9)
+                  throw new RangeError("受信上限超過");
+                return new Response("Not Found", { status: 404 });
+              }
+              const range = new Headers(init?.headers).get("range")?.replace("=", " ");
+              return new Response(new Uint8Array([1]), {
+                status: 206,
+                headers: { "Content-Range": range + "/2" },
+              });
+            },
+            webSocketConstructor: () => {
+              throw new Error("unused");
+            },
+          },
+        },
+        "/old",
+        "video",
+        "video/mp4",
+        async () => "/new",
+      );
+      expect(fetched.map((url) => new URL(url).pathname)).toEqual(["/old", "/new", "/new"]);
+    }),
+  );
+
   it.effect.each(["stream", "mobile"])("リレーから画像の全バイトを取得する (%s)", (platform) =>
     Effect.gen(function* () {
       const fetched: Array<string> = [];
@@ -359,6 +413,9 @@ describe("assets through a K3 relay", () => {
       // The page loads the local copy; the host's virtual origin never reaches an <img>.
       expect(local).toBe("blob:local/1");
       expect(kept.get(local)).toEqual(new Uint8Array([1, 2, 3]));
+      expect(relayAssets.isEvicted(local)).toBe(false);
+      relayAssets.invalidateUrl(local);
+      expect(relayAssets.isEvicted(local)).toBe(true);
       expect(fetched).toEqual(["https://k3host.invalid/api/assets/token/image.png"]);
     }),
   );
@@ -535,6 +592,21 @@ function setup(initial: MintResult) {
 }
 
 describe("makeRevisionedAssetUrlFamily", () => {
+  it("同じファイル版でも再発行前のリレー再生URLを残さない", () => {
+    const { mount, settle, url } = setup(
+      AsyncResult.success({
+        relativeUrl:
+          "https://app.example/__k3_media__/10000000-0000-4000-8000-000000000000/audio.wav",
+        fileRevision: "file-a",
+        expiresAt: 3600000,
+      }),
+    );
+    const stop = mount("mutation-1");
+    settle("file-a");
+    expect(url("mutation-1")).toBe("/a/2");
+    stop();
+  });
+
   it("re-mints a settled URL on first read and on each new revision, not on remount", () => {
     const { mount, settle, mints } = setup(minted(0));
 

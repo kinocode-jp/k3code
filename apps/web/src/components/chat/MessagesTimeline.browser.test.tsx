@@ -1825,6 +1825,22 @@ describe("MessagesTimeline attachments", () => {
       expect(screen.text()).toContain("Unavailable");
       await click(screen.button("Audio unavailable. Open recording.webm"));
       expect(onOpen).toHaveBeenCalledOnce();
+      const onRetry = vi.fn();
+      await screen.rerender(
+        <AudioPreview
+          compact
+          src=""
+          failed
+          name="recording.webm"
+          onOpen={onOpen}
+          onRetry={onRetry}
+        />,
+      );
+      await click(screen.button("Audio unavailable. Retry recording.webm"));
+      expect(onRetry).toHaveBeenCalledOnce();
+      expect(onOpen).toHaveBeenCalledOnce();
+      await click(screen.button("Preview recording.webm"));
+      expect(onOpen).toHaveBeenCalledTimes(2);
     },
   );
 

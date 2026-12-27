@@ -6,12 +6,14 @@ public final class T3PreviewTunnelModule: Module {
 
   public func definition() -> ModuleDefinition {
     Name("T3PreviewTunnel")
-    Events("onVideoRead")
+    Events("onVideoRead", "onVideoCancel")
     AsyncFunction("startMediaServer") { (promise: Promise) in
       self.media.start(request: { [weak self] id, token, offset, size in
         self?.sendEvent("onVideoRead", [
           "id": id, "token": token, "offset": offset, "size": size
         ])
+      }, cancel: { [weak self] id in
+        self?.sendEvent("onVideoCancel", ["id": id])
       }, ready: { port in promise.resolve(port) })
     }
     Function("completeVideoRead") { (id: String, bytes: ArrayBuffer, total: Double) in

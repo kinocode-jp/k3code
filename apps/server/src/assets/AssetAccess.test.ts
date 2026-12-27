@@ -8,6 +8,7 @@ import {
   AssetPreviewTypeValidationError,
   CommandId,
   EventId,
+  K3_RELAY_ASSET_ROUTE_PREFIX,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -42,7 +43,14 @@ import * as ProjectFaviconResolver from "../project/ProjectFaviconResolver.ts";
 import * as T3ProjectFileLoader from "../project/T3ProjectFileLoader.ts";
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
 import { assetFileResponse, layerAssetRoute } from "../http.ts";
-import { ASSET_ROUTE_PREFIX, issueAssetUrl, readMcpAppHtml, resolveAsset } from "./AssetAccess.ts";
+import { markRelayRequest } from "../auth/transportSecurity.ts";
+import {
+  ASSET_ROUTE_PREFIX,
+  issueAssetUrl,
+  readMcpAppHtml,
+  resolveAsset,
+  resolveRelayAsset,
+} from "./AssetAccess.ts";
 import * as NativeAppIconResolver from "./NativeAppIconResolver.ts";
 import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolver.ts";
 import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
@@ -880,8 +888,15 @@ it.layer(layerOrchestrator, { excludeTestServices: true })("AssetAccess", (it) =
       expect(renewed.relativeUrl).not.toBe(original.relativeUrl);
       expect(renewed.fileRevision).toBe(original.fileRevision);
 
+      const deviceId = "player";
+      const relay = yield* issueAssetUrl({ ...input, relayDeviceId: deviceId });
+      const handle = relay.relativeUrl.slice(K3_RELAY_ASSET_ROUTE_PREFIX.length + 1).split("/")[0]!;
+      const request = markRelayRequest({ source: {} }, { deviceId });
+      const read = resolveRelayAsset(request, handle, "recording.mp4").pipe(Effect.scoped);
+      expect((yield* read)?.kind).toBe("file");
       yield* fs.writeFileString(filePath, "modified");
       yield* fs.utimes(filePath, secondTime, secondTime);
+      expect(yield* read).toBeNull();
       const edited = yield* issueAssetUrl(input);
       expect(edited.fileRevision).not.toBe(original.fileRevision);
 

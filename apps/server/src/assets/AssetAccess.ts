@@ -154,6 +154,7 @@ const AssetClaimsSchema = Schema.Union([
     download: Schema.optionalKey(Schema.Boolean),
     device: Schema.String,
     inode: Schema.String,
+    relayRevision: Schema.optionalKey(Schema.String),
     expiresAt: Schema.Number,
   }),
   Schema.Struct({
@@ -995,7 +996,10 @@ export const issueAssetUrl = Effect.fn("AssetAccess.issueAssetUrl")(function* (i
     const handle = yield* issueRelayHandle({
       deviceId: input.relayDeviceId,
       kind: "asset",
-      claims,
+      claims:
+        claims.kind === "media-file-exact" && fileRevision !== undefined
+          ? { ...claims, relayRevision: fileRevision }
+          : claims,
       expiresAt,
     });
     return {
@@ -1198,6 +1202,12 @@ const resolveAssetClaims = Effect.fn("AssetAccess.resolveAssetClaims")(function*
       ),
       Effect.orElseSucceed(() => null),
     );
+    if (
+      file &&
+      claims.relayRevision !== undefined &&
+      mediaFileRevision(file.info) !== claims.relayRevision
+    )
+      return null;
     return file
       ? ({
           kind: "file",

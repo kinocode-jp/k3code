@@ -8,16 +8,29 @@ final class RelayMediaServer {
   private let queue = DispatchQueue(label: "jp.kinocode.relay-media")
   private var listener: NWListener?
   private var waiting: [(Int) -> Void] = []
+  private var startGeneration = 0
   private var connections: [ObjectIdentifier: NWConnection] = [:]
   private var readingHeaders = Set<ObjectIdentifier>()
   private var pending: [String: (Data, Int) -> Void] = [:]
+  private var activeReads: [ObjectIdentifier: String] = [:]
+  private var cancelRead: ((String) -> Void)?
   private var request: Request?
 
-  func start(request: @escaping Request, ready: @escaping (Int) -> Void) {
+  func start(request: @escaping Request, cancel: @escaping (String) -> Void, ready: @escaping (Int) -> Void) {
     queue.async {
       self.request = request
+      self.cancelRead = cancel
       if let listener = self.listener, listener.state == .ready, let port = listener.port {
         return ready(Int(port.rawValue))
+      }
+      if self.waiting.isEmpty {
+        self.startGeneration += 1
+        let generation = self.startGeneration
+        self.queue.asyncAfter(deadline: .now() + 5) { [weak self] in
+          if let self, self.startGeneration == generation, !self.waiting.isEmpty {
+            self.finishStart(0)
+          }
+        }
       }
       self.waiting.append(ready)
       if self.listener != nil { return }
@@ -40,9 +53,7 @@ final class RelayMediaServer {
         self.readingHeaders.insert(key)
         connection.stateUpdateHandler = { [weak self] state in
           switch state {
-          case .failed, .cancelled:
-            self?.readingHeaders.remove(key)
-            self?.connections.removeValue(forKey: key)
+          case .failed, .cancelled: self?.release(key)
           default: break
           }
         }
@@ -53,11 +64,14 @@ final class RelayMediaServer {
         }
       }
       server.start(queue: self.queue)
-      self.queue.asyncAfter(deadline: .now() + 5) { [weak self, weak server] in
-        if let self, let server, self.listener === server, !self.waiting.isEmpty {
-          self.finishStart(0)
-        }
-      }
+    }
+  }
+
+  private func release(_ key: ObjectIdentifier) {
+    readingHeaders.remove(key)
+    connections.removeValue(forKey: key)
+    if let id = activeReads.removeValue(forKey: key), pending.removeValue(forKey: id) != nil {
+      cancelRead?(id)
     }
   }
 
@@ -72,6 +86,9 @@ final class RelayMediaServer {
     queue.async {
       self.finishStart(0)
       self.connections.values.forEach { $0.cancel() }
+      for id in self.pending.keys { self.cancelRead?(id) }
+      self.activeReads.removeAll()
+      self.cancelRead = nil
       self.connections.removeAll()
       self.readingHeaders.removeAll()
       self.pending.removeAll()
@@ -119,7 +136,14 @@ final class RelayMediaServer {
       }
       let token = String(path[0])
       let head = fields[0] == "HEAD"
-      self.read(connection, token, start, head ? start : end) { bytes, total in
+      // 1 接続 1 要求。シークで AVPlayer が切断したら応答待ちの取得も止める。
+      if !done {
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 1) { [weak self] _, _, _, _ in
+          self?.release(ObjectIdentifier(connection))
+          connection.cancel()
+        }
+      }
+      self.read(connection, token, start, head ? start : end, initial: true) { bytes, total in
         let last = min(end, total - 1)
         let partial = range != nil
         var response = partial ? "HTTP/1.1 206 Partial Content\r\n" : "HTTP/1.1 200 OK\r\n"
@@ -133,16 +157,27 @@ final class RelayMediaServer {
   }
 
   private func read(_ connection: NWConnection, _ token: String, _ offset: Int, _ last: Int,
-                    _ reply: @escaping (Data, Int) -> Void) {
+                    initial: Bool = false, _ reply: @escaping (Data, Int) -> Void) {
     let id = UUID().uuidString
-    let size = min(524287, last - offset) + 1
+    let key = ObjectIdentifier(connection)
+    guard connections[key] != nil else { return }
+    activeReads[key] = id
+    let size = min(initial ? 524287 : 1048575, last - offset) + 1
     pending[id] = { bytes, total in
+      self.activeReads.removeValue(forKey: key)
+      if initial && bytes.isEmpty && total >= 0 && offset >= total {
+        let response = "HTTP/1.1 416 Range Not Satisfiable\r\nContent-Range: bytes */\(total)\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+        return connection.send(content: Data(response.utf8), completion: .contentProcessed { _ in connection.cancel() })
+      }
       guard total > offset, bytes.count == min(size, total - offset) else { return connection.cancel() }
       reply(bytes, total)
     }
     request?(id, token, offset, size)
     queue.asyncAfter(deadline: .now() + 30) { [weak self, weak connection] in
-      if self?.pending.removeValue(forKey: id) != nil { connection?.cancel() }
+      if self?.activeReads[key] == id {
+        self?.release(key)
+        connection?.cancel()
+      }
     }
   }
 
