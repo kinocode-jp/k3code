@@ -9,6 +9,7 @@ export const K3_RELEASES_PAGE_URL = "https://github.com/kinocode-jp/k3code/relea
 const TRUSTED_RELEASE_DOWNLOAD_PREFIX = "https://github.com/kinocode-jp/k3code/releases/download/";
 const TRUSTED_RELEASE_PAGE_PREFIX = "https://github.com/kinocode-jp/k3code/releases/";
 const AUTO_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
+const APK_RECHECK_INTERVAL_MS = 60_000;
 const FETCH_TIMEOUT_MS = 10_000;
 
 export type K3ReleaseUpdateErrorReason =
@@ -21,6 +22,7 @@ export type K3ReleaseUpdateErrorReason =
 export type K3ReleaseUpdateState =
   | { readonly status: "idle"; readonly checkedAt: number | null }
   | { readonly status: "checking"; readonly checkedAt: number | null }
+  | { readonly status: "awaiting-apk"; readonly checkedAt: number }
   | {
       readonly status: "available";
       readonly currentVersion: string;
@@ -43,6 +45,7 @@ export type K3ReleaseUpdateState =
     };
 
 interface GithubReleaseAssetPayload {
+  readonly state?: unknown;
   readonly name?: unknown;
   readonly browser_download_url?: unknown;
 }
@@ -70,7 +73,11 @@ export function resolveAndroidApkUrl(assets: unknown): string | null {
     const asset = entry as GithubReleaseAssetPayload;
     const name = typeof asset.name === "string" ? asset.name : "";
     const url = typeof asset.browser_download_url === "string" ? asset.browser_download_url : "";
-    if (name.toLowerCase().endsWith(".apk") && isTrustedGithubReleaseDownloadUrl(url)) {
+    if (
+      asset.state === "uploaded" &&
+      name.toLowerCase().endsWith(".apk") &&
+      isTrustedGithubReleaseDownloadUrl(url)
+    ) {
       return url;
     }
   }
@@ -113,12 +120,14 @@ export function parseLatestK3Release(
     const releaseUrl = isTrustedGithubReleasePageUrl(rawHtmlUrl)
       ? rawHtmlUrl
       : K3_RELEASES_PAGE_URL;
-    const androidApkUrl = platform === "android" ? resolveAndroidApkUrl(release.assets) : null;
+    const downloadUrl =
+      platform === "android" ? resolveAndroidApkUrl(release.assets) : K3_DOWNLOAD_PAGE_URL;
+    if (downloadUrl === null) return { status: "awaiting-apk", checkedAt: now };
     return {
       status: "available",
       currentVersion,
       latestVersion,
-      downloadUrl: androidApkUrl ?? K3_DOWNLOAD_PAGE_URL,
+      downloadUrl,
       releaseUrl,
       checkedAt: now,
     };
@@ -132,6 +141,7 @@ export function parseLatestK3Release(
 }
 
 export async function fetchLatestK3Release(options: {
+  readonly force?: boolean;
   readonly currentVersion: string;
   readonly platform?: string;
   readonly fetchImpl?: typeof fetch;
@@ -142,7 +152,9 @@ export async function fetchLatestK3Release(options: {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
   try {
-    const response = await fetchFn(K3_RELEASES_API_URL, {
+    // 手動確認では APK 添付前の応答を HTTP キャッシュから再利用しない。
+    const url = options.force ? `${K3_RELEASES_API_URL}?check=${now()}` : K3_RELEASES_API_URL;
+    const response = await fetchFn(url, {
       headers: { Accept: "application/vnd.github+json" },
       signal: controller.signal,
     });
@@ -202,7 +214,8 @@ export async function checkK3ReleaseUpdate(
     !options?.force &&
     storeState.checkedAt !== null &&
     storeState.status !== "error" &&
-    now - storeState.checkedAt < AUTO_CHECK_INTERVAL_MS
+    now - storeState.checkedAt <
+      (storeState.status === "awaiting-apk" ? APK_RECHECK_INTERVAL_MS : AUTO_CHECK_INTERVAL_MS)
   ) {
     return storeState;
   }
@@ -210,6 +223,7 @@ export async function checkK3ReleaseUpdate(
   setStoreState({ status: "checking", checkedAt: previousCheckedAt });
   inFlightCheck = fetchLatestK3Release({
     currentVersion,
+    force: options?.force === true,
     ...(options?.platform ? { platform: options.platform } : {}),
     ...(options?.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
   })
