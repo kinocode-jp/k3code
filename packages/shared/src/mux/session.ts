@@ -273,25 +273,39 @@ export const makeMuxSession = Effect.fn("MuxSession.make")(function* <E = never,
     return extra;
   };
 
-  const prepareDownload = (state: StreamState, open: MuxOpen) => {
-    if (role !== "client" || open.kind !== "http" || open.method !== "GET") return;
-    const range = open.headers.find(([name]) => name.toLowerCase() === "range")?.[1];
-    const match = range && /^bytes=(\d+)-(\d+)$/iu.exec(range);
-    if (!match) {
-      state.assetWindow = "initial";
-      return;
-    }
-    const size = Number(match[2]) - Number(match[1]) + 1;
-    if (!Number.isSafeInteger(size) || size <= 0) return;
+  const grantDownload = (state: StreamState, size: number) => {
     const extra = expandWindow(state, size);
     if (extra === 0) return;
-    // シークごとの往復待ちを避ける。優先キューでは WINDOW が OPEN を追い越してしまう。
+    // 優先キューでは WINDOW が OPEN を追い越してしまう。
     state.granted += extra;
     enqueue(state, {
       streamId: state.id,
       type: MuxFrameType.Window,
       payload: encodeWindowPayload(extra),
     });
+  };
+
+  const prepareDownload = (state: StreamState, open: MuxOpen) => {
+    if (role !== "client") return;
+    // 一覧と本文の初回取得は、最初のデータを読み切る前に受信枠を確保する。
+    if (open.kind === "ws") {
+      if (/^\/ws(?:\?|$)/u.test(open.path)) state.assetWindow = "initial";
+      return;
+    }
+    if (open.method !== "GET") return;
+    const range = open.headers.find(([name]) => name.toLowerCase() === "range")?.[1];
+    const match = range && /^bytes=(\d+)-(\d+)$/iu.exec(range);
+    if (!match) {
+      if (/^\/api\/orchestration\/(?:shell(?:\?|$)|threads\/)/u.test(open.path)) {
+        grantDownload(state, maxAssetWindow);
+        return;
+      }
+      state.assetWindow = "initial";
+      return;
+    }
+    const size = Number(match[2]) - Number(match[1]) + 1;
+    if (!Number.isSafeInteger(size) || size <= 0) return;
+    grantDownload(state, size);
   };
 
   const sendCredit = (stream: StreamState) => {
@@ -531,6 +545,9 @@ export const makeMuxSession = Effect.fn("MuxSession.make")(function* <E = never,
         return undefined;
       }
       stream.responded = true;
+      if (stream.assetWindow === "initial" && head.success.status === 101) {
+        grantDownload(stream, maxAssetWindow);
+      }
       if (
         stream.assetWindow === "initial" &&
         ((head.success.status !== 200 && head.success.status !== 206) ||

@@ -189,6 +189,37 @@ describe("mux session", () => {
     }),
   );
 
+  it.effect("一覧と本文の初回取得はデータを待たずに受信枠を確保する", () =>
+    Effect.gen(function* () {
+      const pair = yield* makeMemorySocketPair();
+      const client = yield* makeMuxSession({ socket: pair.a, role: "client" });
+      const peer = yield* makeRawPeer(pair.b);
+      for (const path of [
+        "/api/orchestration/shell?omitIdleSubagents=true",
+        "/api/orchestration/threads/t/bounded",
+        "/ws?orchestrationProtocol=1",
+      ]) {
+        const socket = path.startsWith("/ws");
+        const stream = yield* client.open(
+          socket
+            ? { kind: "ws", path, headers: [], protocols: [] }
+            : { kind: "http", method: "GET", path, headers: [] },
+        );
+        yield* peer.readType(MuxFrameType.Open);
+        if (socket)
+          yield* peer.write({
+            streamId: stream.id,
+            type: MuxFrameType.Open,
+            payload: encoder.encode(JSON.stringify({ status: 101, headers: [] })),
+          });
+        const credit = yield* peer.readType(MuxFrameType.Window);
+        assert.equal(credit.streamId, stream.id);
+        assert.equal(decodeWindowPayload(credit.payload), 2 * 1024 * 1024 - WINDOW);
+        yield* stream.reset();
+      }
+    }),
+  );
+
   it.effect("シーク時は OPEN の直後に要求範囲の不足分だけ受信枠を追加する", () =>
     Effect.gen(function* () {
       const pair = yield* makeMemorySocketPair();

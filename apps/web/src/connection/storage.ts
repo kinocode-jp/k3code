@@ -922,7 +922,6 @@ export const layer = Layer.effectContext(
     const cacheStore = Persistence.EnvironmentCacheStore.of({
       loadShell: Effect.fn("Persistence.EnvironmentCacheStore.loadShell")(function (environmentId) {
         return readDatabaseValue(database, SHELL_STORE_NAME, environmentId).pipe(
-          Effect.tap(() => Effect.promise(() => projectFaviconCache.hydrate())),
           Effect.flatMap((raw) => {
             if (typeof raw !== "string") {
               return Effect.succeedNone;
@@ -943,6 +942,11 @@ export const layer = Layer.effectContext(
               removeDatabaseValue(database, SHELL_STORE_NAME, environmentId),
             );
           }),
+          Effect.zipWith(
+            Effect.promise(() => projectFaviconCache.hydrate()),
+            (snapshot) => snapshot,
+            { concurrent: true },
+          ),
           Effect.mapError((cause) => persistenceError("load-shell", cause)),
         );
       }),

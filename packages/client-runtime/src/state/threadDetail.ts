@@ -196,13 +196,23 @@ function toThreadStructureThread(thread: AppThread): ThreadStructureThread {
   return structure;
 }
 
-function toThreadStructure(projection: OrchestrationV2ThreadProjection): ThreadStructure {
+function toThreadStructure(
+  projection: OrchestrationV2ThreadProjection,
+  prior: OrchestrationV2ThreadProjection | null,
+  structureBefore: ThreadStructure | undefined,
+): ThreadStructure {
   const { updatedAt: _updatedAt, ...structure } = projection;
   return {
     ...structure,
     thread: toThreadStructureThread(projection.thread),
-    turnItems: projection.turnItems.map(toThreadStructureTurnItem),
-    visibleTurnItems: projection.visibleTurnItems.map(toThreadStructureVisibleTurnItem),
+    turnItems:
+      structureBefore && projection.turnItems === prior?.turnItems
+        ? structureBefore.turnItems
+        : projection.turnItems.map(toThreadStructureTurnItem),
+    visibleTurnItems:
+      structureBefore && projection.visibleTurnItems === prior?.visibleTurnItems
+        ? structureBefore.visibleTurnItems
+        : projection.visibleTurnItems.map(toThreadStructureVisibleTurnItem),
   };
 }
 
@@ -395,7 +405,7 @@ export function makeThreadStructureSelector() {
     ) {
       previous = {
         environmentId: next.environmentId,
-        projection: toThreadStructure(next.projection),
+        projection: toThreadStructure(next.projection, previousProjection, previous?.projection),
       };
     }
     // Comparing the latest projection lets consecutive replacements bypass history scans.
