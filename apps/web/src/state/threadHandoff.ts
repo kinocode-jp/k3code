@@ -24,6 +24,9 @@ export function readCanMoveThreads(environmentId: EnvironmentId): boolean {
   return appAtomRegistry.get(canMoveThreadsAtom(environmentId));
 }
 
+export const modelHandoffDialog = createThreadDialog("model-handoff:dialog-thread");
+export const openModelHandoffDialog = modelHandoffDialog.open;
+
 export const threadHandoffDialog = createThreadDialog("thread-handoff:dialog-thread");
 export const openThreadHandoffDialog = threadHandoffDialog.open;
 

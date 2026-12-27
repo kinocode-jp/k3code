@@ -15606,6 +15606,7 @@
   "37217296b2d03faf": "Move to project…",
   "be9c6f9e4e9bd781": "Turn into project",
   "1a180dc37ee5efa9": "Continue in new thread",
+  "06771df1411f41b1": "Continue in new thread with a different model",
   "338147cdb95ab166": "Continue on another machine",
   "675a7f43fe2f3eea": "Rename",
   "9d28d58651b90271": "Mark unread",
@@ -19765,6 +19766,7 @@
     " tokens"
   ],
   "5e304d3afa0b58f1": "Cut off by a steer",
+  "31f78ae30b4e5460": "Continue in new thread with a different model",
   "a060187e70ab99ff": "New model",
   "9c02cb24883723b8": "New",
   "6be60e9733a1cef6": "Remove from favorites",

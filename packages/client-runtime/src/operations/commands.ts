@@ -293,6 +293,7 @@ export interface ForkSideChatInput extends CommandMetadata {
 }
 
 export interface HandOffThreadInput extends CommandMetadata {
+  readonly modelSelection?: ModelSelection | undefined;
   readonly resolve: M;
   readonly sourceThreadId: ThreadId;
   readonly targetThreadId: ThreadId;
@@ -1312,7 +1313,7 @@ export const handOffThread = Effect.fn("EnvironmentCommands.handOffThread")(func
       createThread: {
         projectId: thread.projectId,
         title: input.title,
-        modelSelection: thread.modelSelection,
+        modelSelection: input.modelSelection ?? thread.modelSelection,
         runtimeMode: thread.runtimeMode,
         interactionMode: thread.interactionMode,
         branch: thread.branch,

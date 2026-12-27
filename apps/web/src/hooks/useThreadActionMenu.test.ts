@@ -84,6 +84,7 @@ vi.mock("../state/threadWorkspace", () => ({
   readCanMoveThreadWorkspace: (environmentId: string) => state.granted.has(environmentId),
 }));
 vi.mock("../state/threadHandoff", () => ({
+  openModelHandoffDialog: () => recordEffect("hand-off-model"),
   openThreadHandoffDialog: () => {},
   readCanMoveThreads: () => false,
 }));
@@ -199,7 +200,7 @@ beforeEach(() => {
 });
 
 describe("thread menu permissions", () => {
-  it.each(["delete", "hand-off"] as const)(
+  it.each(["delete", "hand-off", "hand-off-model"] as const)(
     "%s rechecks after the native menu closes",
     async (action) => {
       state.granted.add("secondary");
