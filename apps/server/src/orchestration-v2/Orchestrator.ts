@@ -112,7 +112,11 @@ import {
   turnItemsSinceContextBoundary,
 } from "./contextBoundary.ts";
 import { isPlaceholderThreadTitle } from "./placeholderThreadTitle.ts";
-import { combinePullRequestWatchWakes, type PullRequestWatchWake } from "./pullRequestWatch.ts";
+import {
+  combinePullRequestWatchWakes,
+  hadRunningChecks,
+  type PullRequestWatchWake,
+} from "./pullRequestWatch.ts";
 import { outputRequestProblem } from "./runOutput.ts";
 import { userFacingDispatchErrorMessage } from "./UserFacingErrors.ts";
 import * as WorktreeSetupTracker from "../project/WorktreeSetupTracker.ts";
@@ -1083,9 +1087,16 @@ function withUntil(
 }
 
 const withoutChecksAnswer = (
-  { checksPending: _answer, ...watch }: ThreadPullRequestWatch,
+  current: ThreadPullRequestWatch,
   pushedAt?: string,
-): ThreadPullRequestWatch => (pushedAt === undefined ? watch : { ...watch, pushedAt });
+): ThreadPullRequestWatch => {
+  const { checksPending: _answer, ...watch } = current;
+  return {
+    ...watch,
+    ...(hadRunningChecks(current) && { checksPreviouslyRunning: true }),
+    ...(pushedAt !== undefined && { pushedAt }),
+  };
+};
 
 /**
  * Links stored before a forge's key canonicalization widened (a TanStack Source companion
@@ -6397,6 +6408,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                       ...(existing.endedWatch?.checksAwaitedSince !== undefined && {
                         checksAwaitedSince: existing.endedWatch.checksAwaitedSince,
                       }),
+                      ...(existing.endedWatch &&
+                        hadRunningChecks(existing.endedWatch) && {
+                          checksPreviouslyRunning: true,
+                        }),
                       remarksThrough: startedAt,
                       remarkIds: [],
                       wakes: 0,

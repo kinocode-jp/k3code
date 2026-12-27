@@ -11,10 +11,17 @@ import * as DateTime from "effect/DateTime";
 export const PULL_REQUEST_WATCH_WAKE_LIMIT = 10;
 /** How long a head may go without any check before the agent is told none reported. */
 export const PULL_REQUEST_WATCH_NO_CHECKS_MS = 15 * 60_000;
-export const missingCheckTimeout = (watch: Pick<ThreadPullRequestWatch, "checksDisappeared">) =>
-  watch.checksDisappeared ? 2 * 60_000 : PULL_REQUEST_WATCH_NO_CHECKS_MS;
+export const missingCheckTimeout = (
+  watch: Pick<ThreadPullRequestWatch, "checksPreviouslyRunning">,
+) => (watch.checksPreviouslyRunning ? 2 * 60_000 : PULL_REQUEST_WATCH_NO_CHECKS_MS);
 const LISTED_ITEMS = 10;
 const SNIPPET_LENGTH = 200;
+
+// 初回登録待ちでも checksPending は true になるため、実行を確認した履歴と区別する。
+export const hadRunningChecks = (watch: ThreadPullRequestWatch) =>
+  watch.headSha !== null &&
+  (watch.checksPreviouslyRunning === true ||
+    (watch.checksPending === true && watch.checksAwaitedSince == null));
 
 export type PullRequestWatchChange =
   | { readonly kind: "checks-failed"; readonly failed: ReadonlyArray<PullRequestCheck> }
@@ -217,16 +224,12 @@ export function evaluatePullRequestWatch(
 
   // 手動実行のワークフローは終了時に PR の一覧から消えることがある。
   // 同じコミットで空の応答が続いたら、成功扱いせずエージェントに確認を戻す。
-  const disappeared =
+  const previouslyRunning =
     !headMoved &&
-    watch.checksPending === true &&
     checks.length === 0 &&
-    (watch.checksDisappeared === true ||
-      (watch.checksAwaitedSince == null &&
-        !unread &&
-        detail.headSha !== undefined &&
-        watch.headSha === detail.headSha &&
-        detail.capabilities.checksAlwaysReport === true));
+    detail.capabilities.checksAlwaysReport === true &&
+    hadRunningChecks(watch);
+  const disappeared = previouslyRunning && !unread && detail.headSha !== undefined;
   const awaitedBefore =
     headMoved ||
     watch.awaitingBaseline === "all" ||
@@ -237,8 +240,8 @@ export function evaluatePullRequestWatch(
   const awaitedMs = checksAwaitedSince === null ? 0 : now - Date.parse(checksAwaitedSince);
   if (
     !unread &&
-    (!disappeared || detail.headSha !== undefined) &&
-    awaitedMs >= missingCheckTimeout({ checksDisappeared: disappeared })
+    (!previouslyRunning || disappeared) &&
+    awaitedMs >= missingCheckTimeout({ checksPreviouslyRunning: previouslyRunning })
   ) {
     if (detail.capabilities.checksAlwaysReport === true) {
       changes.push({
@@ -248,7 +251,7 @@ export function evaluatePullRequestWatch(
     }
     checksAwaitedSince = null;
     checksPending = false;
-  } else if (checksAwaitedSince !== null) {
+  } else if (checksAwaitedSince !== null || previouslyRunning) {
     checksPending = true;
   }
 
@@ -330,7 +333,7 @@ export function evaluatePullRequestWatch(
           awaitingBaseline: "checks" as const,
         }),
       checksAwaitedSince,
-      ...(disappeared && checksAwaitedSince !== null && { checksDisappeared: true }),
+      ...(previouslyRunning && checksPending && { checksPreviouslyRunning: true }),
       checksPending,
       ...(watch.until !== undefined && { until: watch.until }),
     },

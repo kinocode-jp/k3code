@@ -925,9 +925,9 @@ describe("evaluatePullRequestWatch", () => {
         recovered.changes.map((change) => change.kind),
         ["checks-passed"],
       );
-      assert.isUndefined(recovered.next.checksDisappeared);
+      assert.isUndefined(recovered.next.checksPreviouslyRunning);
       const pushed = evaluate(early.next, { ...empty, headSha: "bbbbbbbbbb" }, noRemarks, 121_000);
-      assert.isUndefined(pushed.next.checksDisappeared);
+      assert.isUndefined(pushed.next.checksPreviouslyRunning);
       assert.deepEqual(
         evaluate(pushed.next, { ...empty, headSha: "bbbbbbbbbb" }, noRemarks, 241_000).changes,
         [],

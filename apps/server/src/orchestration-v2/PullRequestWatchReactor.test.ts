@@ -1092,10 +1092,30 @@ it.layer(layerTest)("PullRequestWatchReactor", (it) => {
         assert.isTrue((yield* watch)?.checksPending);
 
         // 手動 CI が完了して PR のチェック一覧から消えた後、一覧に変化がなくても再確認する。
+        yield* push("pr-watch-push-before-empty");
         checks = [];
+        yield* TestClock.adjust("35 seconds");
         yield* reactor.sweep;
-        assert.isTrue((yield* watch)?.checksDisappeared);
-        yield* TestClock.adjust("2 minutes");
+        assert.isTrue((yield* watch)?.checksPreviouslyRunning);
+        const missingSince = (yield* watch)?.checksAwaitedSince;
+        yield* TestClock.adjust("40 seconds");
+        yield* push("pr-watch-unrelated-push");
+        yield* TestClock.adjust("35 seconds");
+        yield* reactor.sweep;
+        assert.isTrue((yield* watch)?.checksPreviouslyRunning);
+        assert.equal((yield* watch)?.checksAwaitedSince, missingSince);
+        for (const watching of [false, true]) {
+          yield* orchestrator.dispatch({
+            type: "thread.pull-request.watch",
+            commandId: CommandId.make(`pr-watch-resume-${watching}`),
+            threadId,
+            ...key,
+            watching,
+          });
+        }
+        assert.isTrue((yield* watch)?.checksPreviouslyRunning);
+        assert.equal((yield* watch)?.checksAwaitedSince, missingSince);
+        yield* TestClock.adjust("45 seconds");
         yield* reactor.sweep;
         yield* worker.drain();
         assert.isFalse((yield* watch)?.checksPending);
@@ -1420,6 +1440,40 @@ it.layer(layerTest)("PullRequestWatchReactor", (it) => {
     }
     return { threadId, key, watch, snapshotSyncedAt };
   });
+
+  it.effect("監視を止めている間に CI が消えても再開時に実行履歴を保持する", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const { threadId, key, watch } = yield* createWatchedThread("missing-on-resume");
+      yield* orchestrator.dispatch({
+        type: "thread.pull-request-watch.sync",
+        commandId: CommandId.make(`${threadId}-running`),
+        threadId,
+        ...key,
+        startedAt: watch.startedAt,
+        watch: {
+          ...watch,
+          headSha: "aaaaaaaaaa",
+          awaitingBaseline: undefined,
+          checksPending: true,
+          checksAwaitedSince: null,
+        },
+      });
+      for (const watching of [false, true]) {
+        yield* orchestrator.dispatch({
+          type: "thread.pull-request.watch",
+          commandId: CommandId.make(`${threadId}-toggle-${watching}`),
+          threadId,
+          ...key,
+          watching,
+          ...(watching && { checksPending: false }),
+        });
+      }
+      const resumed = (yield* orchestrator.getThreadShell(threadId))?.pullRequests?.[0]?.watch;
+      assert.isTrue(resumed?.checksPreviouslyRunning);
+      assert.equal(resumed?.headSha, "aaaaaaaaaa");
+    }),
+  );
 
   it.effect("holds a wake queued before a push until the watch reads the new head", () =>
     Effect.gen(function* () {
