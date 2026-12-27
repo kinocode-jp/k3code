@@ -55,10 +55,12 @@ const files = makeRelayAssetCache(relayAssetFileStore);
 export const relayAssets: RelayAssetCache = {
   ...files,
   resolve: (source) =>
-    Effect.suspend(() => {
-      const video = relayVideoUri(source);
-      return video === null ? files.resolve(source) : Effect.succeed(video);
-    }),
+    Effect.promise(() => relayVideoUri(source)).pipe(
+      Effect.filterOrElse(
+        (uri) => uri !== null,
+        () => files.resolve(source),
+      ),
+    ),
   invalidate: (key) => {
     invalidateRelayVideo(key);
     files.invalidate(key);

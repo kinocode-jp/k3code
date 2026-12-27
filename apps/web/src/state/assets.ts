@@ -9,6 +9,7 @@ import { Atom } from "effect/reactivity";
 import { connectionAtomRuntime } from "../connection/runtime";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { projectFaviconCache } from "../assets/projectFaviconCache";
+import { createWebRelayAssets } from "../assets/relayMedia";
 import { isElectron } from "../env";
 import { primaryEnvironmentIdAtom } from "./primaryEnvironment";
 import { environmentProjectClonesAtom } from "./projectClones";
@@ -28,6 +29,7 @@ const localMediaEnvironment = Atom.make((get) => {
 export const assetEnvironment = createAssetEnvironmentAtoms(
   connectionAtomRuntime,
   localMediaEnvironment,
+  { relayAssets: createWebRelayAssets() },
 );
 
 export const projectFaviconUrlAtom = createProjectFaviconUrlAtomFamily({

@@ -140,7 +140,9 @@ it.effect("Androidのリレー動画は再生要求まで取得せず、URL再�
     const complete = Promise.withResolvers<Uint8Array>();
     const addListener = vi.fn();
     const videoAuthority = vi.fn().mockReturnValue("app.relayvideo");
+    const startMediaServer = vi.fn().mockResolvedValue(0);
     mocks.videoBridge.mockReturnValueOnce({
+      startMediaServer,
       addListener,
       videoAuthority,
       completeVideoRead: (_id: string, bytes: Uint8Array) => complete.resolve(bytes),
@@ -163,6 +165,15 @@ it.effect("Androidのリレー動画は再生要求まで取得せず、URL再�
         relayAssets.invalidate(audio.key);
       }
       expect(source.fetch).not.toHaveBeenCalled();
+      startMediaServer.mockResolvedValueOnce(49152);
+      const ios = yield* relayAssets.resolve({
+        ...source,
+        key: "ios",
+        url: "https://host/clip.mp4",
+      });
+      expect(ios).toMatch(/^http:\/\/127\.0\.0\.1:49152\/[^/]+\/clip\.mp4$/u);
+      expect(source.fetch).not.toHaveBeenCalled();
+      relayAssets.invalidate("ios");
       const token = new URL(uri).pathname.split("/")[1];
       const fetch = vi.fn(
         async () =>

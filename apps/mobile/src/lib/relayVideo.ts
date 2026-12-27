@@ -16,6 +16,7 @@ interface VideoRead {
   size: number;
 }
 interface VideoBridge {
+  startMediaServer?: () => Promise<number>;
   videoAuthority?: () => string | null;
   addListener: (event: "onVideoRead", listener: (read: VideoRead) => void) => void;
   completeVideoRead: (id: string, bytes: Uint8Array, total: number) => void;
@@ -92,14 +93,16 @@ export async function relayVideoSize(uri: string) {
   }
 }
 
-export function relayVideoUri(source: Source) {
+export async function relayVideoUri(source: Source) {
   const kind = mediaKindFromPath(source.url);
   if (!/^(?:video|audio)\//iu.test(source.mimeType ?? "") && kind !== "video" && kind !== "audio") {
     return null;
   }
   const native = bridge ?? requireOptionalNativeModule<VideoBridge>("T3PreviewTunnel");
-  const authority = native?.videoAuthority?.();
-  if (!native || !authority) return null;
+  if (!native) return null;
+  const port = await native.startMediaServer?.().catch(() => null);
+  const authority = port ? null : native.videoAuthority?.();
+  if (!port && !authority) return null;
   if (bridge === null) {
     bridge = native;
     native.addListener("onVideoRead", (read) => void handleRead(native, read));
@@ -112,5 +115,6 @@ export function relayVideoUri(source: Source) {
   if (entries.size > RELAY_ASSET_LIMITS.maxEntries && oldest !== undefined)
     invalidateRelayVideo(oldest);
   const name = new URL(source.url).pathname.split("/").at(-1);
-  return `content://${authority}/${token}/${name}`;
+  const base = port ? `http://127.0.0.1:${port}` : `content://${authority}`;
+  return `${base}/${token}/${name}`;
 }

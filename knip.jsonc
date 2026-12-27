@@ -117,6 +117,7 @@
       // guest.html は、GitHub Pages に置く K3 Relay のゲストのページの入口（K3CODE_GUEST_PAGE_BUILD）。
       "entry": [
         "src/epubPreviewMain.tsx!",
+        "public/k3-media-worker.js!",
         "scripts/warm-dep-cache.ts",
         "test/fixtures/**/*.mjs",
         "guest.html",
