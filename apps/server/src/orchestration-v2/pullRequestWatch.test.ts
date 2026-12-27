@@ -892,6 +892,48 @@ describe("evaluatePullRequestWatch", () => {
       ["no-checks"],
     );
   });
+
+  it.each([undefined, "merged"] as const)(
+    "実行中のチェックが消えたら同じコミットを再確認して一度だけ通知する (%s)",
+    (until) => {
+      const pending = evaluate(watch({ until }), detail(), noRemarks, 0).next;
+      const empty = detail({ checks: [] });
+      const missing = evaluate(pending, empty, noRemarks, 1_000);
+      assert.deepEqual(missing.changes, []);
+      assert.isTrue(missing.next.checksPending);
+      const early = evaluate(missing.next, empty, noRemarks, 120_999);
+      assert.deepEqual(early.changes, []);
+      const unavailable = evaluate(
+        early.next,
+        detail({ checks: [{ ...check("unavailable", "pending"), placeholder: true }] }),
+        noRemarks,
+        121_000,
+      );
+      assert.deepEqual(unavailable.changes, []);
+      const result = evaluate(unavailable.next, empty, noRemarks, 121_000);
+      assert.deepEqual(result.changes, [{ kind: "checks-disappeared", minutes: 2 }]);
+      assert.isFalse(result.next.checksPending);
+      assert.equal(result.next.until, until);
+      assert.deepEqual(anHourLater(result.next, empty).flat(), []);
+      const recovered = evaluate(
+        early.next,
+        detail({ checks: [check("test", "success")] }),
+        noRemarks,
+        121_000,
+      );
+      assert.deepEqual(
+        recovered.changes.map((change) => change.kind),
+        ["checks-passed"],
+      );
+      assert.isUndefined(recovered.next.checksDisappeared);
+      const pushed = evaluate(early.next, { ...empty, headSha: "bbbbbbbbbb" }, noRemarks, 121_000);
+      assert.isUndefined(pushed.next.checksDisappeared);
+      assert.deepEqual(
+        evaluate(pushed.next, { ...empty, headSha: "bbbbbbbbbb" }, noRemarks, 241_000).changes,
+        [],
+      );
+    },
+  );
 });
 
 describe("pullRequestWatchMessage", () => {

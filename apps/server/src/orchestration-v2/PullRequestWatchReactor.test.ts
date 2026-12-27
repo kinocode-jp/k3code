@@ -998,9 +998,11 @@ it.layer(layerTest)("PullRequestWatchReactor", (it) => {
                 reviewThreads: [],
                 commits: [],
               }),
-            // A fresh fingerprint every time, so every pass reads the detail.
             watchFingerprint: () =>
-              Effect.sync(() => ({ status: String(++fingerprints), remarks: "" })),
+              Effect.sync(() => ({
+                status: checks.length === 0 ? "empty" : String(++fingerprints),
+                remarks: "",
+              })),
             invalidate: () => Effect.void,
             changes: () =>
               Effect.sync(() => {
@@ -1088,6 +1090,16 @@ it.layer(layerTest)("PullRequestWatchReactor", (it) => {
         yield* reactor.sweep;
         assert.equal((yield* watch)?.headSha, headSha);
         assert.isTrue((yield* watch)?.checksPending);
+
+        // 手動 CI が完了して PR のチェック一覧から消えた後、一覧に変化がなくても再確認する。
+        checks = [];
+        yield* reactor.sweep;
+        assert.isTrue((yield* watch)?.checksDisappeared);
+        yield* TestClock.adjust("2 minutes");
+        yield* reactor.sweep;
+        yield* worker.drain();
+        assert.isFalse((yield* watch)?.checksPending);
+        assert.include((yield* wakes).at(-1)?.notification?.summary ?? "", "CI の結果を要確認");
 
         // A push to another branch will never change this pull request's head.
         yield* push("pr-watch-other-branch");

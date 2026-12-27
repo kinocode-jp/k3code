@@ -11,6 +11,8 @@ import * as DateTime from "effect/DateTime";
 export const PULL_REQUEST_WATCH_WAKE_LIMIT = 10;
 /** How long a head may go without any check before the agent is told none reported. */
 export const PULL_REQUEST_WATCH_NO_CHECKS_MS = 15 * 60_000;
+export const missingCheckTimeout = (watch: Pick<ThreadPullRequestWatch, "checksDisappeared">) =>
+  watch.checksDisappeared ? 2 * 60_000 : PULL_REQUEST_WATCH_NO_CHECKS_MS;
 const LISTED_ITEMS = 10;
 const SNIPPET_LENGTH = 200;
 
@@ -25,6 +27,7 @@ export type PullRequestWatchChange =
   | { readonly kind: "checks-awaiting-approval"; readonly checks: ReadonlyArray<PullRequestCheck> }
   | { readonly kind: "remarks"; readonly remarks: ReadonlyArray<PullRequestComment> }
   | { readonly kind: "no-checks"; readonly minutes: number }
+  | { readonly kind: "checks-disappeared"; readonly minutes: number }
   | { readonly kind: "conflicting" }
   | { readonly kind: "needs-rebase" }
   | { readonly kind: "merge-queue-removed"; readonly reason: string | null };
@@ -212,18 +215,36 @@ export function evaluatePullRequestWatch(
           : [...new Set([...told, ...gateNames])];
   }
 
-  // Only a head never read with checks waits for them; a legacy watch's clock starts at its next
-  // push. CI can register late on any host, so every host waits, but running out of time is news
-  // only where a host always reports checks: elsewhere an empty list can mean there are none.
+  // 手動実行のワークフローは終了時に PR の一覧から消えることがある。
+  // 同じコミットで空の応答が続いたら、成功扱いせずエージェントに確認を戻す。
+  const disappeared =
+    !headMoved &&
+    watch.checksPending === true &&
+    checks.length === 0 &&
+    (watch.checksDisappeared === true ||
+      (watch.checksAwaitedSince == null &&
+        !unread &&
+        detail.headSha !== undefined &&
+        watch.headSha === detail.headSha &&
+        detail.capabilities.checksAlwaysReport === true));
   const awaitedBefore =
-    headMoved || watch.awaitingBaseline === "all"
+    headMoved ||
+    watch.awaitingBaseline === "all" ||
+    (disappeared && watch.checksAwaitedSince == null)
       ? DateTime.formatIso(DateTime.makeUnsafe(now))
       : (watch.checksAwaitedSince ?? null);
   let checksAwaitedSince = checks.length > 0 ? null : awaitedBefore;
   const awaitedMs = checksAwaitedSince === null ? 0 : now - Date.parse(checksAwaitedSince);
-  if (!unread && awaitedMs >= PULL_REQUEST_WATCH_NO_CHECKS_MS) {
+  if (
+    !unread &&
+    (!disappeared || detail.headSha !== undefined) &&
+    awaitedMs >= missingCheckTimeout({ checksDisappeared: disappeared })
+  ) {
     if (detail.capabilities.checksAlwaysReport === true) {
-      changes.push({ kind: "no-checks", minutes: Math.round(awaitedMs / 60_000) });
+      changes.push({
+        kind: disappeared ? "checks-disappeared" : "no-checks",
+        minutes: Math.round(awaitedMs / 60_000),
+      });
     }
     checksAwaitedSince = null;
     checksPending = false;
@@ -309,6 +330,7 @@ export function evaluatePullRequestWatch(
           awaitingBaseline: "checks" as const,
         }),
       checksAwaitedSince,
+      ...(disappeared && checksAwaitedSince !== null && { checksDisappeared: true }),
       checksPending,
       ...(watch.until !== undefined && { until: watch.until }),
     },
@@ -444,6 +466,10 @@ function changeLines(
           return `  - ${remark.author?.login ?? "someone"}${where}: ${said}${remark.url ? ` ${remark.url}` : ""}`;
         }),
       ];
+    case "checks-disappeared":
+      return [
+        `- 実行中だったチェックが PR の一覧から消え、${change.minutes}分後も結果を確認できません。手動起動した CI は完了後に一覧から消えることがあります。成功と判断する前に、PR の最新コミットに対応するワークフローの実行結果を確認してください。`,
+      ];
     case "no-checks":
       return [
         `- No checks have reported${context.commit} after ${change.minutes} minutes. None may be configured to run on this change.`,
@@ -466,6 +492,7 @@ const SUMMARY: Record<PullRequestWatchChange["kind"], string> = {
   "checks-awaiting-approval": "checks await approval",
   remarks: "new comments",
   "no-checks": "no checks reported",
+  "checks-disappeared": "CI の結果を要確認",
   conflicting: "merge conflict",
   "needs-rebase": "rebase required",
   "merge-queue-removed": "removed from merge queue",
