@@ -264,12 +264,15 @@ export const makeMuxSession = Effect.fn("MuxSession.make")(function* <E = never,
     // 追加枠はセッションの半分までに抑え、チャットなどの受信余地を残す。
     if (stream.imageWindow === "initial" && !stream.draining) {
       const extra = 2 * 1024 * 1024 - limits.streamWindowBytes;
+      // 双方が閉じた後も、読み取りかキャンセルが済むまで未読分が残る。
+      let unreadAfterClose = totalBuffered;
       let available = limits.maxBufferedBytes / 2;
       for (const active of streams.values()) {
+        unreadAfterClose -= active.buffered;
         if (active.imageWindow === "expanded") available -= extra;
       }
       stream.imageWindow = undefined;
-      if (extra > 0 && extra <= available) {
+      if (extra > 0 && extra <= available - unreadAfterClose) {
         stream.imageWindow = "expanded";
         increment += extra;
       }
@@ -296,7 +299,13 @@ export const makeMuxSession = Effect.fn("MuxSession.make")(function* <E = never,
   };
 
   const resetStream = (stream: StreamState, code: MuxResetCode, detail: string) => {
-    if (stream.done) return;
+    if (stream.done) {
+      if (stream.buffered > 0) {
+        stream.terminal = new MuxStreamResetError({ code, detail, local: true });
+        releaseBuffered(stream);
+      }
+      return;
+    }
     const peerKnowsStream = !stream.initiator || stream.framesWritten > 0;
     failStream(stream, new MuxStreamResetError({ code, detail, local: true }), false);
     // An OPEN still queued never reached the peer; a RESET for it would look like a protocol error.
@@ -320,7 +329,6 @@ export const makeMuxSession = Effect.fn("MuxSession.make")(function* <E = never,
     for (const stream of streams.values()) failStream(stream, reason, true);
     control.length = 0;
     ready.length = 0;
-    totalBuffered = 0;
     Deferred.doneUnsafe(closedSignal, Effect.succeed(reason));
     writerWaiters.wake();
   };

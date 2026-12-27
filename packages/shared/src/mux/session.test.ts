@@ -224,7 +224,20 @@ describe("mux session", () => {
       assert.equal(yield* readCredit(first), consumed + 2 * 1024 * 1024 - WINDOW);
       assert.equal(yield* readCredit(first), consumed);
       assert.equal(yield* readCredit(yield* openImage), consumed);
+      yield* first.close();
+      for (let i = 0; i < 18; i += 1) yield* peer.write(dataFrame(first.id));
+      yield* peer.write({
+        streamId: first.id,
+        type: MuxFrameType.Close,
+        payload: new Uint8Array(),
+      });
+      const next = yield* openImage;
+      assert.equal((yield* client.stats).bufferedBytes, 18 * MUX_DATA_CHUNK_BYTES);
+      assert.equal(yield* readCredit(next), consumed);
       yield* first.reset();
+      yield* first.reset();
+      assert.equal((yield* client.stats).bufferedBytes, 0);
+      assert.isTrue(Result.isFailure(yield* Effect.result(first.read)));
       assert.isAbove(yield* readCredit(yield* openImage), consumed);
     }),
   );
