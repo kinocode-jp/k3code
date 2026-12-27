@@ -198,19 +198,25 @@ describe("mux session", () => {
         limits: { maxBufferedBytes: 4 * 1024 * 1024 },
       });
       const peer = yield* makeRawPeer(pair.b);
-      const openImage = Effect.gen(function* () {
-        const stream = yield* client.open({ kind: "http", method: "GET", path: "/a", headers: [] });
-        yield* peer.readType(MuxFrameType.Open);
-        yield* peer.write({
-          streamId: stream.id,
-          type: MuxFrameType.Open,
-          payload: encoder.encode(
-            JSON.stringify({ status: 200, headers: [["Content-Type", "image/png"]] }),
-          ),
+      const openAsset = (contentType = "image/png") =>
+        Effect.gen(function* () {
+          const stream = yield* client.open({
+            kind: "http",
+            method: "GET",
+            path: "/a",
+            headers: [],
+          });
+          yield* peer.readType(MuxFrameType.Open);
+          yield* peer.write({
+            streamId: stream.id,
+            type: MuxFrameType.Open,
+            payload: encoder.encode(
+              JSON.stringify({ status: 200, headers: [["Content-Type", contentType]] }),
+            ),
+          });
+          yield* stream.awaitResponse;
+          return stream;
         });
-        yield* stream.awaitResponse;
-        return stream;
-      });
       const readCredit = (stream: MuxStream) =>
         Effect.gen(function* () {
           for (let i = 0; i < 9; i += 1) {
@@ -219,11 +225,11 @@ describe("mux session", () => {
           }
           return decodeWindowPayload((yield* peer.readType(MuxFrameType.Window)).payload);
         });
-      const first = yield* openImage;
+      const first = yield* openAsset();
       const consumed = 9 * MUX_DATA_CHUNK_BYTES;
       assert.equal(yield* readCredit(first), consumed + 2 * 1024 * 1024 - WINDOW);
       assert.equal(yield* readCredit(first), consumed);
-      assert.equal(yield* readCredit(yield* openImage), consumed);
+      assert.equal(yield* readCredit(yield* openAsset()), consumed);
       yield* first.close();
       for (let i = 0; i < 18; i += 1) yield* peer.write(dataFrame(first.id));
       yield* peer.write({
@@ -231,14 +237,15 @@ describe("mux session", () => {
         type: MuxFrameType.Close,
         payload: new Uint8Array(),
       });
-      const next = yield* openImage;
+      const next = yield* openAsset("text/html; charset=utf-8");
       assert.equal((yield* client.stats).bufferedBytes, 18 * MUX_DATA_CHUNK_BYTES);
       assert.equal(yield* readCredit(next), consumed);
       yield* first.reset();
       yield* first.reset();
       assert.equal((yield* client.stats).bufferedBytes, 0);
       assert.isTrue(Result.isFailure(yield* Effect.result(first.read)));
-      assert.isAbove(yield* readCredit(yield* openImage), consumed);
+      assert.equal(yield* readCredit(yield* openAsset("text/event-stream")), consumed);
+      assert.isAbove(yield* readCredit(yield* openAsset("text/html; charset=utf-8")), consumed);
     }),
   );
 
