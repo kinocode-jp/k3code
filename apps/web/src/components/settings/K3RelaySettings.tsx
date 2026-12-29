@@ -58,7 +58,7 @@ const statusVariant = (status: K3RelayConnectionStatus) =>
         ? "warning"
         : "outline";
 
-export function errorText(error: K3RelayConnectionError, gt: GT): string {
+function errorText(error: K3RelayConnectionError, gt: GT): string {
   switch (error) {
     case "policy-disallowed":
       return gt`A managed policy does not allow relay connections on this machine.`;
