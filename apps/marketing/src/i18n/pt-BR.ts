@@ -100,7 +100,7 @@ export const ptBR: Messages = {
     mcpBadge: "Agentes externos e limites",
     mcpTitle: "External Code MCP, limites de gasto e revisão em 2 etapas",
     mcpBody:
-      "Permita que Gemini Web, ChatGPT ou agentes CLI leiam, pesquisem e editem projetos via OAuth 2.1 com rollback automático, protegendo orçamento e qualidade com tetos de gasto, modelo auxiliar e revisão verificada.",
+      "Permita que ChatGPT ou agentes CLI leiam, pesquisem e editem projetos via OAuth 2.1 com rollback automático, protegendo orçamento e qualidade com tetos de gasto, modelo auxiliar e revisão verificada.",
     mcpPoints: [
       "External Code MCP (ext_*) e stdio MCP Hub local com 4 perfis (Off / Read-only / Standard / Power), patches com rollback e pausa imediata de escrita",
       "Limites de gasto por sessão, dia e mês (+25% extensível), modelo auxiliar leve e fallback manual ou automático de provedores",

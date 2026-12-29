@@ -259,6 +259,55 @@ describe("EnvironmentProviderSettings routing", () => {
     expect(state.updateSettings).not.toHaveBeenCalled();
   });
 
+  it("enables GeminiDock from Gemini management on the selected environment", async () => {
+    await setup();
+    const instanceId = ProviderInstanceId.make("geminidock");
+    const driver = ProviderDriverKind.make("geminidock");
+    await setProviders([
+      {
+        ...provider(),
+        instanceId,
+        driver,
+        enabled: false,
+        status: "disabled",
+        geminiDockSetup: "install",
+      },
+    ]);
+    await using _screen = await render(panel());
+    await expect.element(page.getByText("Gemini management")).toBeVisible();
+    await expect
+      .element(page.getByRole("link", { name: "Download Gemini for Mac" }))
+      .toHaveAttribute("href", "https://gemini.google/desktop/");
+    await expect.element(page.getByText(/Install Gemini in Applications/)).toBeVisible();
+    const toggle = page.getByRole("switch", { name: "GeminiDock", exact: true });
+    await expect.element(toggle).not.toBeChecked();
+    await userEvent.click(toggle);
+    expect(state.mutateProviderInstance).toHaveBeenCalledWith(
+      { operation: "upsert", instanceId, instance: { driver, enabled: true } },
+      {},
+    );
+  });
+
+  it("turns off GeminiDock without losing the existing instance settings", async () => {
+    await setup();
+    const instanceId = ProviderInstanceId.make("geminidock");
+    const driver = ProviderDriverKind.make("geminidock");
+    const instance = { driver, enabled: true, displayName: "Work Mac" };
+    state.settings = { ...DEFAULT_UNIFIED_SETTINGS, providerInstances: { [instanceId]: instance } };
+    await setProviders([
+      provider(),
+      { ...provider(), instanceId, driver, supportsTextGeneration: false },
+    ]);
+    await using _screen = await render(panel());
+    const toggle = page.getByRole("switch", { name: "GeminiDock", exact: true });
+    await expect.element(toggle).toBeChecked();
+    await userEvent.click(toggle);
+    expect(state.mutateProviderInstance).toHaveBeenCalledWith(
+      { operation: "upsert", instanceId, instance: { ...instance, enabled: false } },
+      {},
+    );
+  });
+
   it("updates one provider instance without sending a stale whole map", async () => {
     await setup();
     state.settings = {

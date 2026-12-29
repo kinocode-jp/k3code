@@ -1014,6 +1014,8 @@ export const DESKTOP_FILE_EXCLUSIONS = [
   "!apps/desktop/resources/browser-secret/**/*",
   "!apps/desktop/prod-resources/browser-secret",
   "!apps/desktop/prod-resources/browser-secret/**/*",
+  "!apps/desktop/prod-resources/geminidock",
+  "!apps/desktop/prod-resources/geminidock/**/*",
   "!apps/desktop/prod-resources/apple-speech",
   "!apps/desktop/prod-resources/apple-speech/**/*",
   "!apps/desktop/prod-resources/windows-server",
@@ -2938,6 +2940,9 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
       ...(platform === "linux" ? LINUX_CAPTURE_EXTRA_RESOURCES : []),
       ...(platform === "linux" ? LINUX_BROWSER_SECRET_EXTRA_RESOURCES : []),
       ...(platform === "mac" ? MAC_APPLE_SPEECH_EXTRA_RESOURCES : []),
+      ...(platform === "mac" && (arch === "arm64" || arch === "universal")
+        ? [{ from: "apps/desktop/prod-resources/geminidock", to: "geminidock" }]
+        : []),
       ...(platform === "win" ? WINDOWS_SERVER_EXTRA_RESOURCES : []),
       ...(platform === "win" && wslRuntimeBundled ? WSL_RUNTIME_EXTRA_RESOURCES : []),
     ],
@@ -4134,6 +4139,20 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
     arch: options.arch,
     verbose: options.verbose,
   });
+  if (options.platform === "mac" && (options.arch === "arm64" || options.arch === "universal")) {
+    yield* runCommand(
+      ChildProcess.make(
+        "node",
+        [
+          path.join(repoRoot, "apps/desktop/scripts/build-geminidock.mjs"),
+          "--output",
+          path.join(stageResourcesDir, "geminidock"),
+        ],
+        { cwd: repoRoot },
+      ),
+      { label: "build bundled GeminiDock", verbose: options.verbose },
+    );
+  }
   yield* stageAppleSpeech({
     repoRoot,
     stageResourcesDir,

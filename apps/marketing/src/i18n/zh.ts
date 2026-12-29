@@ -94,7 +94,7 @@ export const zh: Messages = {
     mcpBadge: "外部代理与费用/质量防护",
     mcpTitle: "External Code MCP、消费上限与两阶段审查",
     mcpBody:
-      "让 Gemini Web、ChatGPT 或 CLI 代理通过 OAuth 2.1 安全读取、搜索并带自动回滚地修改项目；同时提供消费限额、辅助小模型分流和两阶段对抗审查。",
+      "让 ChatGPT 或 CLI 代理通过 OAuth 2.1 安全读取、搜索并带自动回滚地修改项目；同时提供消费限额、辅助小模型分流和两阶段对抗审查。",
     mcpPoints: [
       "External Code MCP（ext_*）与本地 stdio MCP Hub：4 级权限（Off / Read-only / Standard / Power）与一键暂停写入",
       "会话/每日/每月消费限额（支持 +25% 延长）、辅助小模型分流及手动/自动故障转移",

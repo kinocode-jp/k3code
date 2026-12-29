@@ -119,6 +119,7 @@ const parseRedirect = (value: string): URL | undefined => {
   if (value.length > MAX_REDIRECT_URI_LENGTH || value.includes("#")) return undefined;
   try {
     const url = new URL(value);
+    if (url.hostname.replace(/\.$/, "") === "gemini.google.com") return undefined;
     const allowed =
       url.protocol === "https:" ||
       (url.protocol === "http:" && LOOPBACK_HOSTNAMES.has(url.hostname));
@@ -365,6 +366,11 @@ const make = Effect.gen(function* () {
     if (Option.isNone(json)) return undefined;
     return Option.getOrUndefined(
       decodeClientIdPayload(json.value).pipe(
+        Option.filter(
+          (payload) =>
+            !EnvironmentAuth.isGeminiWebMcpClient(payload.n) &&
+            payload.r.every((uri) => parseRedirect(uri) !== undefined),
+        ),
         Option.map((payload) => ({
           clientId,
           name: payload.n,
@@ -402,6 +408,12 @@ const make = Effect.gen(function* () {
         0,
         MAX_CLIENT_NAME_LENGTH,
       );
+      if (EnvironmentAuth.isGeminiWebMcpClient(name)) {
+        return yield* new AuthMcpRegistrationError({
+          error: "invalid_client_metadata",
+          error_description: "Gemini Web MCP connections are disabled.",
+        });
+      }
       const redirectUris = metadata.redirect_uris ?? [];
       if (redirectUris.length === 0 || redirectUris.length > MAX_REDIRECT_URIS) {
         return yield* new AuthMcpRegistrationError({

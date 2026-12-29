@@ -170,6 +170,7 @@ export const settingsCategories = [
         title: msg("Providers"),
         items: [
           "providers",
+          "gemini-management",
           "provider-health-check-interval",
           "provider-update-checks",
           "provider-auto-update",

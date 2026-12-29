@@ -124,7 +124,7 @@ Claude Code、Codex、Cursor、OpenCode、Grok Build、Antigravity、Kiro、Pi�
 
 ### 外部エージェント & MCP 連携（External Code MCP / stdio MCP Hub）
 
-Gemini Web・ChatGPT・Claude Code などの外部クライアントから、OAuth 2.1 対応の公開 MCP エンドポイント（**K3 Connect 外部 MCP `/mcp`**、既定オフ・ログ非保存）やローカル HTTPS 経由で安全に K3 Code 環境を操作できます。詳細は [外部エージェントとの MCP 連携](./docs/user/outside-agents.md) を参照してください。
+ChatGPT・Claude Code などの外部クライアントから、OAuth 2.1 対応の公開 MCP エンドポイント（**K3 Connect 外部 MCP `/mcp`**、既定オフ・ログ非保存）やローカル HTTPS 経由で安全に K3 Code 環境を操作できます。詳細は [外部エージェントとの MCP 連携](./docs/user/outside-agents.md) を参照してください。
 
 - **直接コード操作ツール群（`ext_*`）**:
   - `ext_workspace_snapshot`: ディレクトリツリー・Git 状態・スクリプトを 1 回で取得

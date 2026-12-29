@@ -18,6 +18,7 @@ import {
 import { acpRegistryClient } from "@t3tools/provider-acp-registry/client";
 import { cursorClient } from "@t3tools/provider-cursor/client";
 import { fxClient } from "@t3tools/provider-fx/client";
+import { geminiDockClient } from "@t3tools/provider-geminidock/client";
 import { kiroClient } from "@t3tools/provider-kiro/client";
 import { museClient } from "@t3tools/provider-muse/client";
 import { openCodeClient } from "@t3tools/provider-opencode/client";
@@ -45,6 +46,7 @@ const known = (
 const PACKAGED_CLIENTS: ReadonlyArray<ProviderClientDefinition> = [
   cursorClient,
   fxClient,
+  geminiDockClient,
   kiroClient,
   museClient,
   openCodeClient,

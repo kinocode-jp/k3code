@@ -7,6 +7,7 @@ import { ClaudeDriver, type ClaudeDriverEnv } from "./Drivers/ClaudeDriver.ts";
 import { CodexDriver, type CodexDriverEnv } from "./Drivers/CodexDriver.ts";
 import { CursorDriver, type CursorDriverEnv } from "@t3tools/provider-cursor/server";
 import { FxDriver, type FxDriverEnv } from "@t3tools/provider-fx/server";
+import { GeminiDockDriver, type GeminiDockDriverEnv } from "@t3tools/provider-geminidock/server";
 import { OpenCodeDriver, type OpenCodeDriverEnv } from "@t3tools/provider-opencode/server/driver";
 import { MuseDriver, type MuseDriverEnv } from "@t3tools/provider-muse/server/driver";
 import { OpenDesignDriver, type OpenDesignDriverEnv } from "@t3tools/provider-opendesign/server";
@@ -24,6 +25,7 @@ export type BuiltInDriversEnv =
   | CodexDriverEnv
   | CursorDriverEnv
   | FxDriverEnv
+  | GeminiDockDriverEnv
   | KiroDriverEnv
   | OpenCodeDriverEnv
   | OpenDesignDriverEnv
@@ -35,6 +37,7 @@ export const BUILT_IN_DRIVERS: ReadonlyArray<AnyProviderDriver<BuiltInDriversEnv
   ClaudeDriver,
   CursorDriver,
   FxDriver,
+  GeminiDockDriver,
   OpenCodeDriver,
   AntigravityDriver,
   KiroDriver,

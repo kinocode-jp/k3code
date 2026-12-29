@@ -57,7 +57,6 @@ import { toastManager } from "../ui/toast";
 import { WizardFooter, WizardHeader, WizardPanel, WizardPopup, WizardSteps } from "../ui/wizard";
 import { DEFAULT_MCP_ACCESS_LEVELS, useGrantableMcpLevels } from "./mcpAccessLevels";
 import { afterFailedCheck, resolveMcpGate } from "./mcpGate";
-import { GeminiConnectSteps } from "./GeminiConnectSteps";
 import { MCP_APPS, type McpApp, mcpHandoffAction, OTHER_MCP_APP_STEPS } from "./mcpApps";
 import { closeUseInAnotherApp } from "./useInAnotherAppDialogStore";
 
@@ -104,9 +103,7 @@ function Wizard({
   const gate = useGate(environment);
   const levels = useGrantableMcpLevels(environment.environmentId, environment.label);
   const [step, setStep] = useState<Step>(0);
-  const [choice, setChoice] = useState<Choice | null>(
-    () => MCP_APPS.find((app) => app.id === "gemini") ?? null,
-  );
+  const [choice, setChoice] = useState<Choice | null>(null);
   const [picked, setPicked] = useState<AuthMcpClientAccess | null>(null);
   const access =
     picked ?? DEFAULT_MCP_ACCESS_LEVELS.find((level) => levels.get(level) === undefined) ?? null;
@@ -671,18 +668,7 @@ function ConnectStep({
   }
   return (
     <section className="space-y-4">
-      <PrimaryAction
-        app={app}
-        mcpUrl={mcpUrl}
-        // Gemini takes the URL from the link, which leaves the clipboard free for the code.
-        approval={
-          app.id === "gemini" && access !== null
-            ? { environmentId: environment.environmentId, name: environment.label, access }
-            : null
-        }
-        onCode={setIssued}
-      />
-      {app.id === "gemini" ? <GeminiConnectSteps codes={access !== null} /> : null}
+      <PrimaryAction app={app} mcpUrl={mcpUrl} approval={null} onCode={setIssued} />
       <CopyRow label={gt`URL`} value={mcpUrl} />
       {code}
       <TextButton onClick={() => setAnotherWay(true)}>

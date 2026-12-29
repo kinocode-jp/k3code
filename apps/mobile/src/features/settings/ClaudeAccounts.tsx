@@ -30,7 +30,7 @@ import {
 } from "./claude-accounts";
 import type { SettingsTarget } from "./settings-environment-filter";
 
-function useProviderInstanceMutation(environment: SettingsTarget) {
+export function useProviderInstanceMutation(environment: SettingsTarget, provider = "Claude") {
   const m = useMessages();
   const gt = useGT();
   const mutate = useAtomCommand(serverEnvironment.mutateProviderInstance, {
@@ -57,7 +57,7 @@ function useProviderInstanceMutation(environment: SettingsTarget) {
       setError(
         failure instanceof Error
           ? (errorDisplayMessage(failure, m) ?? failure.message)
-          : gt`Could not save the ${{ provider: "Claude" }} account.`,
+          : gt`Could not save the ${{ provider }} account.`,
       );
     }
     return false;

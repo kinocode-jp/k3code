@@ -571,6 +571,10 @@ const resolvePrimaryStartConfig = Effect.fn("desktop.backendConfiguration.resolv
         ELECTRON_RUN_AS_NODE: "1",
         K3CODE_DESKTOP_SHELL_DISCOVERY_PENDING: "1",
         K3CODE_CLI_PATH: Option.getOrUndefined(input.cliPath),
+        K3CODE_GEMINIDOCK_DIR:
+          environment.isPackaged && environment.platform === "darwin"
+            ? environment.path.join(environment.resourcesPath, "geminidock")
+            : undefined,
         [DESKTOP_HOST_SCOPE_ENV]: input.hostScope,
       },
       extendEnv: true,

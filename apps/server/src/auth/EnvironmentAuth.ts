@@ -126,6 +126,11 @@ export interface IssuedBearerSession {
 
 // MCP client tokens are restricted to /mcp; HTTP API and WebSocket RPC would bypass their access cap.
 const MCP_CLIENT_SUBJECT = "mcp-client";
+
+// The former web connector registered as either Gemini or Gemini Web.
+// Match exact client labels so Gemini CLI and the local GeminiDock provider are unaffected.
+export const isGeminiWebMcpClient = (label: string | undefined) =>
+  /^(?:google\s+)?gemini(?:\s+web)?$/i.test(label?.trim() ?? "");
 const MCP_CLIENT_SESSION_TTL = Duration.days(30);
 // A peer link's session moves back out to its full lifetime when a call finds it this far
 // short, so a used link never expires and a busy one writes at most once per step.
@@ -1926,6 +1931,11 @@ export const make = Effect.gen(function* () {
               return yield* new ServerAuthInvalidCredentialError({
                 diagnostic: "K3 Connect approval expired.",
               });
+          }
+          if (isGeminiWebMcpClient(session.client.label)) {
+            return yield* new ServerAuthInvalidCredentialError({
+              diagnostic: "Gemini Web MCP connections are disabled.",
+            });
           }
           const client = {
             sessionId: session.sessionId,

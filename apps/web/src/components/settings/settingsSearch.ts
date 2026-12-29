@@ -1297,6 +1297,14 @@ const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "gemini-management",
+    title: msg("Gemini management"),
+    to: "/settings/providers",
+    scope: "environment",
+    environmentOnly: true,
+    searchTerms: [msg("GeminiDock")],
+  },
+  {
     id: "usage-providers",
     title: msg("Usage providers"),
     to: "/settings/providers",
@@ -1745,9 +1753,7 @@ const SETTINGS_SEARCH_ITEMS = [
       msg("External Code MCP"),
       msg("One-time approval code"),
       msg("Use in another app (MCP)"),
-      msg(
-        "gemini web antigravity external mcp endpoint remote connector claude chatgpt token connect",
-      ),
+      msg("external mcp endpoint remote connector claude chatgpt token connect"),
     ],
   },
   {

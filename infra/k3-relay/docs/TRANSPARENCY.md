@@ -75,7 +75,7 @@ Caddy のログの扱い（公開されている `Caddyfile` と `docker-compose
 
 ## 例外: Webhook・外部 MCP の受け口
 
-自動化の Webhook（GitHub など）や外部 AI クライアント（Gemini Web / Claude Web 等の `/mcp`）は、送り手が K3 の E2E 鍵を持たないため、E2E にできません。そのため、これらの受け口だけはリレーが公開 HTTPS として TLS 終端し、ホストへ中継します。詳しくは [WEBHOOKS.md](./WEBHOOKS.md) と [MCP.md](./MCP.md) を参照してください。
+自動化の Webhook（GitHub など）や外部 AI クライアント（Claude Web 等の `/mcp`）は、送り手が K3 の E2E 鍵を持たないため、E2E にできません。そのため、これらの受け口だけはリレーが公開 HTTPS として TLS 終端し、ホストへ中継します。詳しくは [WEBHOOKS.md](./WEBHOOKS.md) と [MCP.md](./MCP.md) を参照してください。
 
 - **どちらも、ホスト側の既定はオフです。** ホストの利用者が設定でオンにするまで、中身はリレーを通りません。リレー側の受け口は、公式リレーでも、`docker compose` で自分で動かすリレーでも、両方とも既定で開いています。運営者は `HOOK_INGRESS=0` / `MCP_INGRESS=0` で閉じられます。ホストが `private-e2ee-only` のときは開きません。
 - 中身（本文、ヘッダー、トークン）は、リレーのメモリを通るだけで、DB にもログにも `/metrics` にも残しません（`src/privacy.test.ts` が検査）。受け口の鍵と hostId の対応も、メモリにだけ置きます。

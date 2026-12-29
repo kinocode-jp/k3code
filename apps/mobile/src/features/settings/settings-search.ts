@@ -293,6 +293,8 @@ const SETTINGS_SEARCH_TERMS = {
     msg({ context: "settings search keyword" })`unarchive`,
   ],
   SettingsProviderAccounts: [
+    msg("Gemini management"),
+    msg("GeminiDock"),
     msg({ context: "settings search keyword" })`provider accounts`,
     msg("Fallback model"),
     msg({ context: "settings search keyword" })`provider fallback`,

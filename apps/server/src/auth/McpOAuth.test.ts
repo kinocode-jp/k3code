@@ -276,6 +276,7 @@ it.effect("registers loopback and https clients and never redirects for an unver
   withRoutes((handler) =>
     Effect.gen(function* () {
       for (const refused of [
+        "https://gemini.google.com/callback",
         "http://bot.example/callback",
         "https://user:pass@bot.example/callback",
         "https://bot.example/callback#",
@@ -285,6 +286,20 @@ it.effect("registers loopback and https clients and never redirects for an unver
         const response = yield* register(handler, refused);
         expect(response.status).toBe(400);
         expect(yield* json<unknown>(response)).toMatchObject({ error: "invalid_redirect_uri" });
+      }
+      for (const client_name of ["Gemini", "Google Gemini", "  Gemini Web "]) {
+        const response = yield* handler(
+          at("/oauth/mcp/register", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: encodeJson({
+              client_name,
+              redirect_uris: ["https://oauth-redirect.googleusercontent.com/r/project"],
+            }),
+          }),
+        );
+        expect(response.status).toBe(400);
+        expect(yield* json<unknown>(response)).toMatchObject({ error: "invalid_client_metadata" });
       }
       // JSON escaping can inflate the signed client_id past what an authorize URL can carry.
       const oversized = yield* handler(
@@ -565,7 +580,7 @@ it.live("authenticates confidential DCR clients registered with client_secret_ba
           method: "POST",
           headers: { "content-type": "application/json" },
           body: encodeJson({
-            client_name: "Gemini",
+            client_name: "Hosted client",
             redirect_uris: [callbackUrl],
             token_endpoint_auth_method: "client_secret_basic",
           }),
@@ -632,7 +647,7 @@ it.live("authenticates confidential DCR clients registered with client_secret_ba
           at("/mcp", { headers: { authorization: `Bearer ${token.access_token}` } }),
         ),
       );
-      expect(signedIn).toMatchObject({ label: "Gemini", access: "auto" });
+      expect(signedIn).toMatchObject({ label: "Hosted client", access: "auto" });
     }),
   ),
 );

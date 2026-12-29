@@ -8,8 +8,12 @@ import {
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
 import {
+  AuthOrchestrationReadScope,
   AuthProvidersManageScope,
   AuthSettingsWriteScope,
+  defaultInstanceIdForDriver,
+  isManagedSettingPath,
+  resolveProviderInstanceEnabled,
   isManagedDriverAllowed,
   PROVIDER_DISPLAY_NAMES,
   type ProviderAuthResponse,
@@ -34,14 +38,15 @@ import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
 import { environmentPresentations } from "../../state/presentation";
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
-import { useEnvironmentsWithScope } from "../../state/session";
+import { useEnvironmentScope, useEnvironmentsWithScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { ListActionRow as SettingsActionRow } from "../../components/ui/ListActionRow";
 import { useSettingsEnvironmentMenu } from "./components/SettingsEnvironmentFilterHeader";
 import { SettingsScreen } from "./components/SettingsScreen";
 import { SettingsRow } from "./components/SettingsRow";
 import { SettingsSection } from "./components/SettingsSection";
-import { AddClaudeAccount, ClaudeAccount } from "./ClaudeAccounts";
+import { SettingsSwitchRow } from "./components/SettingsSwitchRow";
+import { AddClaudeAccount, ClaudeAccount, useProviderInstanceMutation } from "./ClaudeAccounts";
 import { CLAUDE_DRIVER } from "./claude-accounts";
 import { MobileProviderFallbackSection } from "./MobileProviderFallbackSection";
 import { useSettingsEnvironmentFilter, type SettingsTarget } from "./settings-environment-filter";
@@ -163,6 +168,21 @@ export function SettingsProviderAccountsRouteScreen() {
                 )}
               </SettingsSection>
             ))}
+            {!projectSelected &&
+              selectedTargets.map((environment) => {
+                const dock = managedProviders(environment, providersByEnvironment).find(
+                  (provider) =>
+                    provider.driver === "geminidock" &&
+                    provider.instanceId === defaultInstanceIdForDriver(provider.driver),
+                );
+                return dock && permittedEnvironments.has(environment.environmentId) ? (
+                  <GeminiManagement
+                    key={environment.environmentId}
+                    environment={environment}
+                    provider={dock}
+                  />
+                ) : null;
+              })}
             {referenceTarget ? (
               <>
                 <SettingsSection
@@ -193,6 +213,88 @@ export function SettingsProviderAccountsRouteScreen() {
         )}
       </ScreenScrollView>
     </SettingsScreen>
+  );
+}
+
+function GeminiManagement({
+  environment,
+  provider,
+}: {
+  environment: SettingsTarget;
+  provider: ServerProvider;
+}) {
+  const gt = useGT();
+  const { pending, error, run } = useProviderInstanceMutation(environment, "GeminiDock");
+  const { instanceId, driver } = provider;
+  const instance = environment.serverConfig.settings.providerInstances[instanceId] ?? { driver };
+  const step = provider.geminiDockSetup;
+  const guidance = {
+    unsupported: gt`Select an Apple Silicon Mac with macOS 15 or later.`,
+    install: gt`Install Gemini in Applications on the Mac, then check again.`,
+    locked: gt`Unlock the Mac, then check again.`,
+    accessibility: gt`On the Mac, open System Settings → Privacy & Security → Accessibility. Allow K3 Code and gemini-ax-helper if listed.`,
+    open: gt`Open Gemini on the Mac and sign in.`,
+    folder: gt`In Gemini on the Mac, sign in and add your project under Settings → Tasks → Connected folders.`,
+    ready: gt`Folder access detected. Choose Gemini Task and Full access in a connected project.`,
+    error: gt`Could not check GeminiDock. Restart K3 Code on the Mac and try again.`,
+  };
+  const hint = step
+    ? guidance[step]
+    : gt`Run Gemini Task on an Apple Silicon Mac. Requires the Gemini app and Full access.`;
+  const { environmentId } = environment;
+  const canRead = useEnvironmentScope(environmentId, AuthOrchestrationReadScope);
+  const refresh = useAtomCommand(serverEnvironment.refreshProviders);
+  const [checking, setChecking] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  if (instance.driver !== driver) return null;
+  return (
+    <SettingsSection title={gt`Gemini management`} footer={error ?? notice ?? hint}>
+      <SettingsSwitchRow
+        label="GeminiDock"
+        subtitle={environment.label}
+        disabled={
+          pending ||
+          (step === "unsupported" && !resolveProviderInstanceEnabled(instance)) ||
+          isManagedSettingPath(
+            environment.serverConfig.managedPolicy,
+            `providerInstances.${instanceId}`,
+          )
+        }
+        value={resolveProviderInstanceEnabled(instance)}
+        onValueChange={(enabled) =>
+          void run({ operation: "upsert", instanceId, instance: { ...instance, enabled } })
+        }
+      />
+      {step !== "unsupported" && (
+        <SettingsActionRow
+          icon="arrow.up.right"
+          label={gt`Download Gemini for Mac`}
+          onPress={() => {
+            void tryOpenExternalUrl("https://gemini.google/desktop/").then((opened) =>
+              setNotice(opened ? null : "https://gemini.google/desktop/"),
+            );
+          }}
+        />
+      )}
+      {provider.enabled && step !== "unsupported" && (
+        <SettingsActionRow
+          icon="arrow.clockwise"
+          label={gt`Check again`}
+          disabled={!canRead || pending}
+          loading={checking}
+          onPress={() => {
+            setChecking(true);
+            setNotice(null);
+            void refresh({ environmentId, input: { refreshModels: true } })
+              .then((result) => {
+                if (result._tag === "Failure" && !isAtomCommandInterrupted(result))
+                  setNotice(guidance.error);
+              })
+              .finally(() => setChecking(false));
+          }}
+        />
+      )}
+    </SettingsSection>
   );
 }
 

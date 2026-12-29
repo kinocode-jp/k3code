@@ -100,7 +100,7 @@ export const en = {
     mcpBadge: "External Agents & Guardrails",
     mcpTitle: "External Code MCP, Spend Limits & 2-Stage Review",
     mcpBody:
-      "Let Gemini Web, ChatGPT, or CLI agents read, search, and patch workspaces safely via OAuth 2.1 MCP, while protecting budgets and code quality with spend caps, auxiliary models, and verified two-stage reviews.",
+      "Let ChatGPT or CLI agents read, search, and patch workspaces safely via OAuth 2.1 MCP, while protecting budgets and code quality with spend caps, auxiliary models, and verified two-stage reviews.",
     mcpPoints: [
       "External Code MCP (ext_*) & local stdio MCP Hub with 4 profiles (Off / Read-only / Standard / Power), auto-rollback patches, and instant Writes paused switch",
       "Session, daily, and monthly spend limits with +25% extensions plus auxiliary small-model routing & one-click/auto provider fallback",
