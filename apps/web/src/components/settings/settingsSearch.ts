@@ -1297,14 +1297,6 @@ const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
-    id: "gemini-management",
-    title: msg("Gemini management"),
-    to: "/settings/providers",
-    scope: "environment",
-    environmentOnly: true,
-    searchTerms: [msg("GeminiDock")],
-  },
-  {
     id: "usage-providers",
     title: msg("Usage providers"),
     to: "/settings/providers",
@@ -1356,12 +1348,21 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("Google Drive OneDrive Dropbox iCloud Drive")],
   },
   {
+    id: "gemini-management",
+    title: msg("GeminiDock"),
+    to: "/settings/tools",
+    scope: "environment",
+    environmentOnly: true,
+    searchTerms: [msg("Connected folders"), msg("Gemini app for Mac Gemini Task")],
+  },
+  {
     id: "colab-gpu",
-    title: msg("Google accounts"),
+    title: msg("Gemini management"),
     to: "/settings/tools",
     scope: "environment",
     environmentOnly: true,
     searchTerms: [
+      msg("Google accounts"),
       msg(
         "Antigravity Google Drive Gmail Calendar Docs Sheets Workspace Google One GCP Cloud credits Colab GPU Google AI Ultra CUDA L4 A100 H100 compute units jobs",
       ),

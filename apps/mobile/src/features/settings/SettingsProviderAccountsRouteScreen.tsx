@@ -11,7 +11,6 @@ import {
   AuthOrchestrationReadScope,
   AuthProvidersManageScope,
   AuthSettingsWriteScope,
-  defaultInstanceIdForDriver,
   isManagedSettingPath,
   resolveProviderInstanceEnabled,
   isManagedDriverAllowed,
@@ -168,21 +167,6 @@ export function SettingsProviderAccountsRouteScreen() {
                 )}
               </SettingsSection>
             ))}
-            {!projectSelected &&
-              selectedTargets.map((environment) => {
-                const dock = managedProviders(environment, providersByEnvironment).find(
-                  (provider) =>
-                    provider.driver === "geminidock" &&
-                    provider.instanceId === defaultInstanceIdForDriver(provider.driver),
-                );
-                return dock && permittedEnvironments.has(environment.environmentId) ? (
-                  <GeminiManagement
-                    key={environment.environmentId}
-                    environment={environment}
-                    provider={dock}
-                  />
-                ) : null;
-              })}
             {referenceTarget ? (
               <>
                 <SettingsSection
@@ -216,7 +200,7 @@ export function SettingsProviderAccountsRouteScreen() {
   );
 }
 
-function GeminiManagement({
+export function GeminiDockSettings({
   environment,
   provider,
 }: {
@@ -248,7 +232,7 @@ function GeminiManagement({
   const [notice, setNotice] = useState<string | null>(null);
   if (instance.driver !== driver) return null;
   return (
-    <SettingsSection title={gt`Gemini management`} footer={error ?? notice ?? hint}>
+    <SettingsSection title="GeminiDock" footer={error ?? notice ?? hint}>
       <SettingsSwitchRow
         label="GeminiDock"
         subtitle={environment.label}
@@ -265,6 +249,25 @@ function GeminiManagement({
           void run({ operation: "upsert", instanceId, instance: { ...instance, enabled } })
         }
       />
+      {provider.enabled && provider.geminiDockFolders ? (
+        <View className="gap-1 border-t border-border-subtle p-4">
+          <Text className="text-foreground">{gt`Connected folders`}</Text>
+          {provider.geminiDockFolders.length > 0 ? (
+            provider.geminiDockFolders.map((folder) => (
+              <Text key={folder} selectable textRole="footnote" className="text-foreground-muted">
+                {folder}
+              </Text>
+            ))
+          ) : (
+            <Text textRole="footnote" className="text-foreground-muted">
+              {gt`No connected folders`}
+            </Text>
+          )}
+          <Text textRole="footnote" className="text-foreground-muted">
+            {gt`Gemini can read and edit these folders and everything inside them. Add or remove folders in Gemini on the Mac.`}
+          </Text>
+        </View>
+      ) : null}
       {step !== "unsupported" && (
         <SettingsActionRow
           icon="arrow.up.right"

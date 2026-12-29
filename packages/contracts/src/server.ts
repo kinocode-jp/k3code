@@ -312,6 +312,7 @@ export const ServerProvider = Schema.Struct({
       "error",
     ]),
   ),
+  geminiDockFolders: Schema.optional(Schema.Array(Schema.String)),
   setup: Schema.optional(
     Schema.Struct({
       canAuthenticate: Schema.Boolean,

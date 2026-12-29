@@ -1,3 +1,4 @@
+import { geminiDockText } from "../geminiDockCopy.ts";
 import {
   isOrchestrationV2WorkActive,
   isToolLifecycleItemType,
@@ -108,7 +109,7 @@ export function systemNoticeText(
   },
   resolve: M = mSource,
 ): string {
-  if (item.historyTrim === undefined) return item.message;
+  if (item.historyTrim === undefined) return geminiDockText(item.message, resolve) ?? item.message;
   return resolve(
     msg`Tool output and reasoning above this point were removed to save space after ${plural({ afterDays: item.historyTrim.afterDays }, { one: part`${{ afterDays: item.historyTrim.afterDays }} day`, other: part`${{ afterDays: item.historyTrim.afterDays }} days` })} without use. Messages, plans and file changes are kept.`,
   );

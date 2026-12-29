@@ -139,7 +139,7 @@ jobs:
       clerk_cli_oauth_client_id: ""
       relay_url: ""
       label: macOS x64
-      runner: macos-26
+      runner: macos-26-intel
       platform: mac
       target: dmg
       arch: x64

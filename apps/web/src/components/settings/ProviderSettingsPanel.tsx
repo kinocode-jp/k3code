@@ -5,11 +5,11 @@ import {
   AuthSettingsWriteScope,
   AuthProvidersManageScope,
   AuthOrchestrationReadScope,
-  isManagedSettingPath,
   isManagedDriverAllowed,
 } from "@t3tools/contracts";
 import { useEnvironmentScope, readEnvironmentScope } from "../../state/session";
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
+import { Link } from "@tanstack/react-router";
 import { connectionErrorText, connectionStatusTitle } from "@t3tools/client-runtime/connection";
 import {
   errorDisplayMessage,
@@ -398,8 +398,7 @@ function ProviderSettingsPanelContent(target: ProviderSettingsTarget) {
   {
     if (
       !target.scoped &&
-      (searchTargetId === searchableSetting("gemini-management").id ||
-        searchTargetId === searchableSetting("provider-health-check-interval").id ||
+      (searchTargetId === searchableSetting("provider-health-check-interval").id ||
         searchTargetId === searchableSetting("provider-auto-update").id ||
         searchTargetId === searchableSetting("usage-providers").id ||
         searchTargetId === searchableSetting("fallback-model").id ||
@@ -1070,29 +1069,6 @@ export function EnvironmentProviderSettings({
   // resolveModelPreferences falls back to a fresh `[]`; keep it stable for the rows.
   const favorites = settings.favorites.length > 0 ? settings.favorites : NO_FAVORITES;
 
-  const [savingGeminiDock, setSavingGeminiDock] = useState(false);
-  const dock = serverProviders.find(
-    (provider) =>
-      provider.driver === "geminidock" &&
-      provider.instanceId === defaultInstanceIdForDriver(provider.driver),
-  );
-  const dockInstance = dock
-    ? (settings.providerInstances[dock.instanceId] ?? { driver: dock.driver })
-    : undefined;
-  const step = dock?.geminiDockSetup;
-  const guidance = {
-    unsupported: gt`Select an Apple Silicon Mac with macOS 15 or later.`,
-    install: gt`Install Gemini in Applications on the Mac, then check again.`,
-    locked: gt`Unlock the Mac, then check again.`,
-    accessibility: gt`On the Mac, open System Settings → Privacy & Security → Accessibility. Allow K3 Code and gemini-ax-helper if listed.`,
-    open: gt`Open Gemini on the Mac and sign in.`,
-    folder: gt`In Gemini on the Mac, sign in and add your project under Settings → Tasks → Connected folders.`,
-    ready: gt`Folder access detected. Choose Gemini Task and Full access in a connected project.`,
-    error: gt`Could not check GeminiDock. Restart K3 Code on the Mac and try again.`,
-  };
-  const hint = step
-    ? guidance[step]
-    : gt`Run Gemini Task on an Apple Silicon Mac. Requires the Gemini app and Full access.`;
   const representativeProjectId = projectIds[0];
   const renderProviderInstance = (row: InstanceRow, mode: "list" | "editor") => {
     const showProjectOverride =
@@ -1261,6 +1237,21 @@ export function EnvironmentProviderSettings({
                   {/* Flat sections run dividers edge to edge and inset text like the list beside them. */}
                   <div className="space-y-6 py-4">
                     {renderProviderInstance(selectedRow, "editor")}
+                    {selectedRow.driver === "geminidock" ? (
+                      <div className="px-3 sm:px-4">
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          render={
+                            <Link
+                              to="/settings/tools"
+                              hash="gemini-management"
+                              search={{ machine: environmentId }}
+                            />
+                          }
+                        >{gt`Gemini management`}</Button>
+                      </div>
+                    ) : null}
                   </div>
                 </ScrollArea>
               ) : (
@@ -1272,61 +1263,6 @@ export function EnvironmentProviderSettings({
               )}
             </div>
           </SettingsGroup>
-        </SettingsSection>
-      ) : null}
-
-      {show("gemini-management") &&
-      dock &&
-      dockInstance &&
-      dockInstance.driver === dock.driver &&
-      representativeProjectId === undefined ? (
-        <SettingsSection {...searchableSetting("gemini-management")}>
-          <SettingsRow
-            title="GeminiDock"
-            description={hint}
-            control={
-              <Switch
-                aria-label="GeminiDock"
-                checked={resolveProviderInstanceEnabled(dockInstance)}
-                disabled={
-                  readOnly ||
-                  savingGeminiDock ||
-                  (step === "unsupported" && !resolveProviderInstanceEnabled(dockInstance)) ||
-                  isManagedSettingPath(managedPolicy, `providerInstances.${dock.instanceId}`) ||
-                  (!resolveProviderInstanceEnabled(dockInstance) &&
-                    !isManagedDriverAllowed(managedPolicy, dock.driver))
-                }
-                onCheckedChange={(checked) => {
-                  setSavingGeminiDock(true);
-                  void updateInstance(dock.instanceId, dockInstance, {
-                    ...dockInstance,
-                    enabled: Boolean(checked),
-                  }).finally(() => setSavingGeminiDock(false));
-                }}
-              />
-            }
-          />
-          {step !== "unsupported" && (
-            <div className="flex flex-wrap items-center gap-3 pb-3 text-sm">
-              <a
-                href="https://gemini.google/desktop/"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-primary underline underline-offset-4"
-              >{gt`Download Gemini for Mac`}</a>
-              {dock.enabled && (
-                <Button
-                  size="xs"
-                  variant="outline"
-                  disabled={isRefreshingProviders || !canRefreshProviders}
-                  onClick={refreshProviders}
-                >
-                  <RefreshIcon refreshing={isRefreshingProviders} />
-                  {gt`Check again`}
-                </Button>
-              )}
-            </div>
-          )}
         </SettingsSection>
       ) : null}
 

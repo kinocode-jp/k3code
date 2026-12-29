@@ -224,7 +224,12 @@ const SETTINGS_SEARCH_TERMS = {
     msg("Separate request"),
   ],
   cloudStorage: [msg("Google Drive OneDrive Dropbox iCloud Drive")],
-  google: [msg("Colab Google Cloud API")],
+  google: [
+    msg("Google accounts"),
+    msg("GeminiDock"),
+    msg("Connected folders"),
+    msg("Colab Google Cloud API"),
+  ],
   models: [
     msg("AI"),
     msg("Review guides"),
@@ -293,8 +298,6 @@ const SETTINGS_SEARCH_TERMS = {
     msg({ context: "settings search keyword" })`unarchive`,
   ],
   SettingsProviderAccounts: [
-    msg("Gemini management"),
-    msg("GeminiDock"),
     msg({ context: "settings search keyword" })`provider accounts`,
     msg("Fallback model"),
     msg({ context: "settings search keyword" })`provider fallback`,

@@ -170,7 +170,6 @@ export const settingsCategories = [
         title: msg("Providers"),
         items: [
           "providers",
-          "gemini-management",
           "provider-health-check-interval",
           "provider-update-checks",
           "provider-auto-update",
@@ -215,8 +214,8 @@ export const settingsCategories = [
   },
   {
     id: "google",
-    title: msg("Google One usage and credits"),
-    topics: [{ title: msg("Cloud computing"), items: ["colab-gpu"] }],
+    title: msg("Gemini management"),
+    topics: [{ title: msg("Gemini management"), items: ["colab-gpu", "gemini-management"] }],
   },
   {
     id: "code",
