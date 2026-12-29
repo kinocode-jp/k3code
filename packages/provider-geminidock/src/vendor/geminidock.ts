@@ -23,7 +23,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 */
 // Embedded as text for the single-file server build. Keep the original source line breaks.
-// 元のソースとの違い: Gemini アプリの日本語表示（1.159.5 の文言）と「Choose model」を画面の判定に追加。新しい会話でもモデルの指定を反映。Gemini に送る文と、画面に出るエラーを日本語に変更。
+// 元のソースとの違い: Gemini アプリの日本語表示（1.159.5 の文言）と「Choose model」を画面の判定に追加。新しい会話でもモデルの指定を反映。Gemini に送る文とエラーを英語に変更（画面では client-runtime の geminiDockCopy が翻訳）。
 export const revision = "e0f7c71e9387062ebeb22c651f088eb21c1ef572";
 export const sources = {
   LICENSE: `MIT License
