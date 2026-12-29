@@ -35,9 +35,8 @@ export function OpenMediaLink(props: {
             await downloadMedia(url, props.fileName || "video");
           } catch {
             toastManager.add({ type: "error", title: gt`The media action failed.` });
-          } finally {
-            setSaving(false);
           }
+          setSaving(false);
         }}
       >
         <DownloadIcon />
