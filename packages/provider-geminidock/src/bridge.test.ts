@@ -64,6 +64,10 @@ def handle_request(request):
     global long
     args = request["params"]["arguments"]
     if request["params"]["name"] == "status":
+        if args["task_id"] == "ask":
+            polls.append(1)
+            waiting = dict(needs_attention=True,attention_text="Use a remote computer?\nDon't allow / Allow once") if len(polls) < 5 else dict()
+            return reply(status="running" if waiting else "done",task_id="ask",result="ok\nDONE\n",**waiting)
         if args["task_id"] == "steps":
             polls.append(1)
             return reply(status="running" if len(polls) == 1 else "done",task_id="steps",result="alpha\nbeta\nDONE\n")
@@ -78,6 +82,8 @@ def handle_request(request):
     if text.endswith("long"):
         long = subprocess.Popen([getattr(sys, "_base_executable", sys.executable), "-c", "import time; time.sleep(60)"], stdout=subprocess.DEVNULL)
         return reply(status="running",task_id="t",pid=long.pid)
+    if text.endswith("ask"):
+        return reply(status="running",task_id="ask")
     if text.endswith("steps"):
         return reply(status="running",task_id="steps")
     if text == "fail":
@@ -145,6 +151,10 @@ def handle_request(request):
       yield* send("steps");
       expect(answer.split("beta")).toHaveLength(2);
       expect(answer).not.toContain("DONE");
+      answer = "";
+      yield* send("ask");
+      expect(answer.split("waiting for your confirmation")).toHaveLength(2);
+      expect(answer).toContain("Allow once");
       yield* runtime.newSession();
       const failure = yield* Effect.flip(send("fail"));
       expect(failure.message).toContain("no available slot");

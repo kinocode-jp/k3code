@@ -150,6 +150,7 @@ struct JSONResult: Codable {
     var press_fallback_selected: Bool?
     var stopped: Bool?
     var tool_allowed: String?
+    var attention_text: String?
     var renamed: Bool?
     var conv_title: String?
     var model_tier: String?
@@ -3748,7 +3749,37 @@ func allowToolConfirmation(_ window: AXUIElement) -> String? {
     return nil
 }
 
-
+// 確認カードの見出しと選択肢を読むだけで、何も押さない。
+func attentionCardText(_ window: AXUIElement) -> String? {
+    func label(_ el: AXUIElement) -> String {
+        return [kAXTitleAttribute, kAXValueAttribute, kAXDescriptionAttribute]
+            .map { axString(el, $0).trimmingCharacters(in: .whitespacesAndNewlines) }
+            .first { !$0.isEmpty } ?? ""
+    }
+    let isChoice: (AXUIElement) -> Bool = { el in
+        let id = axString(el, kAXIdentifierAttribute)
+        return axString(el, kAXRoleAttribute) == "AXButton"
+            && id.hasPrefix("tab_stop_") && id != "tab_stop_model_selector"
+    }
+    var choices: [AXUIElement] = []
+    axFindAll(findContentContainer(window) ?? window, maxDepth: 18, pred: isChoice, out: &choices)
+    guard let last = choices.last else { return nil }
+    var container = axParent(last)
+    // 見出しと選択肢は同じカードにある。離れすぎると会話の見出しを拾う。
+    for _ in 0..<4 {
+        guard let card = container, !CFEqual(card, window) else { return nil }
+        var headings: [AXUIElement] = []
+        axFindAll(card, maxDepth: 4, pred: { axString($0, kAXRoleAttribute) == "AXHeading" }, out: &headings)
+        if let heading = headings.last.map(label), !heading.isEmpty {
+            var buttons: [AXUIElement] = []
+            axFindAll(card, maxDepth: 4, pred: isChoice, out: &buttons)
+            let names = buttons.map(label).filter { !$0.isEmpty }.joined(separator: " / ")
+            return String((names.isEmpty ? heading : heading + "\\n" + names).prefix(600))
+        }
+        container = axParent(card)
+    }
+    return nil
+}
 
 if cmd == "conv-status" {
     var convId = ""
@@ -3803,6 +3834,8 @@ if cmd == "conv-status" {
             window_unavailable_reason: failure.reason.rawValue
         ))
     }
+    // パスワードのいらないスクリーンセーバーや消灯の間も読めるようにする。
+    _ = getMainWindowWithSafeWakeDetailed(axApp)
     let tSidebar0 = CFAbsoluteTimeGetCurrent()
     guard ensureSidebarVisible(axApp), getMainWindow(axApp) != nil else {
         let failure = snapshotFailureContext()
@@ -3856,6 +3889,7 @@ if cmd == "conv-status" {
     let sel = isElementOrRowSelected(item.element)
     let isSelected = sel.btnSelected || sel.btnValueSelected || sel.parentRowSelected
     var toolAllowed: String?
+    var attentionText: String?
     if needsAttention && allowTool {
         if !isSelected { axPress(item.element) }
         let selected = waitUntil(timeoutSec: kConvSwitchTimeoutSec) {
@@ -3866,6 +3900,7 @@ if cmd == "conv-status" {
         }
         if selected, let window = getMainWindow(axApp) {
             toolAllowed = allowToolConfirmation(window)
+            if toolAllowed == nil { attentionText = attentionCardText(window) }
         }
     }
     let tStop0 = CFAbsoluteTimeGetCurrent()
@@ -3894,6 +3929,7 @@ if cmd == "conv-status" {
         sidebar_scroll_before: search.scrollBefore,
         sidebar_scroll_after: scrollAfter,
         tool_allowed: toolAllowed,
+        attention_text: attentionText,
         step_timings_ms: [
             "ensure_sidebar_ms": ensureSidebarMs,
             "find_conv_ms": findConvMs,
@@ -4944,6 +4980,8 @@ BACKUP_CHECK_INTERVAL_SEC = 4.0
 MIN_BACKUP_CHECK_INTERVAL_SEC = 0.2
 # 依据: 每 60 秒用侧边栏 desc / 正文 stop_button 轻量检查本件会话是否仍在跑,2 分钟内发现提前结束且巡检成本低; 实测: 单次 AX 轻量查询 <50ms,无截屏无全量 dump; 未验证: 15 并发满载下最优巡检间隔
 CONTINUE_CHECK_INTERVAL_SEC = 60.0
+# 確認待ちだけを早く見つけるための間隔。続きを頼む判定は早めない。
+ATTENTION_CHECK_INTERVAL_SEC = 10.0
 # 依据: 允许单元测试调低续跑巡检间隔,防止极小值引发忙等; 实测: 0.2s 足够快; 未验证: 无
 MIN_CONTINUE_CHECK_INTERVAL_SEC = 0.2
 # 依据: 同一对话无进展最多连续续跑 2 次,续 2 次仍无进展且无 DONE 按失败交回不死循环; 未验证: 超大批量任务是否需要放宽上限
@@ -7839,7 +7877,18 @@ def cmd_run(args) -> int:
     continue_check_sec = get_continue_check_interval_sec()
     conv_lost_threshold_sec = get_conv_lost_threshold_sec()
     needs_attention_fail_sec = get_needs_attention_fail_sec()
+    # 画面が消えると確認待ちを読めない。この作業が終われば caffeinate も自分で終わる。
+    try:
+        subprocess.Popen(
+            ["/usr/bin/caffeinate", "-d", "-w", str(os.getpid())],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+    except OSError:
+        pass
     last_continue_check_ts = time.time()
+    last_attention_check_ts = last_continue_check_ts
     conv_not_found_since: float | None = None
     needs_attention_since: float | None = None
     lock_busy_since: float | None = None
@@ -8007,10 +8056,23 @@ def cmd_run(args) -> int:
                 last_backup_check_ts = now
                 skipped_late, _ = try_dismiss_backup_prompt_nonblocking()
                 if skipped_late:
+                    # 片付けた直後は印が残ることがあり、確認待ちと取り違える。
+                    last_attention_check_ts = now
                     state["backup_skipped"] = True
                     state["backup_skipped_count"] = int(state.get("backup_skipped_count", 0)) + 1
                     save_state(state_file, state)
                     eprint(f"[gemini-app-run] 任务 {task_id} 等待期间检测到备份上限提示，已后台点击「继续」跳过备份。")
+
+            if (
+                active_conv_id
+                and needs_attention_since is None
+                and now - last_attention_check_ts >= ATTENTION_CHECK_INTERVAL_SEC
+                and now - last_continue_check_ts < continue_check_sec
+            ):
+                last_attention_check_ts = now
+                peek_ok, peek = try_check_conv_status_nonblocking(active_conv_id)
+                if peek_ok and peek.get("needs_attention"):
+                    last_continue_check_ts = 0.0
 
             if active_conv_id and now - last_continue_check_ts >= continue_check_sec:
                 last_continue_check_ts = now
@@ -8095,6 +8157,7 @@ def cmd_run(args) -> int:
                         save_state(state_file, state)
                     elif chk_data.get("needs_attention"):
                         state["app_state"] = "needs_attention"
+                        state["attention_text"] = chk_data.get("attention_text") or ""
                         if needs_attention_since is None:
                             needs_attention_since = now
                             state["needs_attention_since"] = checked_iso
@@ -8159,6 +8222,7 @@ def cmd_run(args) -> int:
                             if c_code == 0 and c_data.get("ok") and c_data.get("needs_attention"):
                                 needs_attention_since = time.time()
                                 state["app_state"] = "needs_attention"
+                                state["attention_text"] = ""
                                 state["app_checked_at"] = datetime.datetime.now().isoformat(timespec="seconds")
                                 state["needs_attention_since"] = state["app_checked_at"]
                                 save_state(state_file, state)
@@ -8315,6 +8379,7 @@ def cmd_run(args) -> int:
                                         needs_attention_since = time.time()
                                         state["needs_attention_since"] = datetime.datetime.now().isoformat(timespec="seconds")
                                     state["app_state"] = "needs_attention"
+                                    state["attention_text"] = final_chk_data.get("attention_text") or ""
                                     state["app_checked_at"] = datetime.datetime.now().isoformat(timespec="seconds")
                                     save_state(state_file, state)
                                     continue
@@ -9051,6 +9116,9 @@ def _run_status(show_all: bool = False, task_id: str = "") -> dict:
             "result_path": result_path,
             "result": result_text,
         }
+        if meta.get("app_state") == "needs_attention":
+            payload["needs_attention"] = True
+            payload["attention_text"] = str(meta.get("attention_text") or "")
         if meta.get("model_tier"):
             payload["model_tier"] = str(meta["model_tier"])
         return {"content": [{"type": "text", "text": json.dumps(payload, ensure_ascii=False, indent=2)}]}
