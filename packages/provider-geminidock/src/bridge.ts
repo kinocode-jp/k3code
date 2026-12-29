@@ -49,9 +49,10 @@ def call(name, **args):
 def say(text):
     emit(method="session/update",params=dict(sessionId=session,update=dict(sessionUpdate="agent_message_chunk",content=dict(type="text",text=text))))
 
-def notice(text):
+def notice(text, detail=""):
     # 画面側が英語の文を見て翻訳する（client-runtime の systemNoticeText）。
-    emit(method="session/update",params=dict(sessionId=session,update=dict(sessionUpdate="notice",severity="warning",title=text)))
+    extra = dict(description=detail) if detail else dict()
+    emit(method="session/update",params=dict(sessionId=session,update=dict(sessionUpdate="notice",severity="warning",title=text,**extra)))
 
 def without_marker(text):
     lines = text.rstrip().split("\n")
@@ -101,6 +102,7 @@ def prompt(params):
     # 分単位。成果が出続けている間は、部品がこの 3 倍（24 時間）まで延ばす。
     task = call("dispatch", timeout=480, dir=str(Path.cwd()), brief_text=brief, background=True, **(dict() if model == DEFAULT_MODEL else dict(model=model)))
     task_id, shown, stopping, signalled = task.get("task_id"), "", 0, False
+    asked = None
     while task.get("status") in RUNNING:
         if not task_id:
             raise ValueError("GeminiDock did not report a task. Check the Gemini app before retrying.")
@@ -114,6 +116,14 @@ def prompt(params):
             stop(task)
         (closed if stopping else cancelled).wait(1 if stopping else 2)
         task = call("status", task_id=task_id)
+        if not stopping and task.get("status") in RUNNING:
+            # 同じ確認のお知らせは繰り返さない。別の確認に変わったら知らせ直す。
+            card = task.get("attention_text") or ""
+            if not task.get("needs_attention"):
+                asked = None
+            elif asked is None or (card and card != asked):
+                notice("Gemini is waiting for your confirmation. Open Gemini on the Mac.", card)
+                asked = card
         # 最後の行は書きかけか終わりの印かもしれないので、次の行が来るまで出さない。
         ready = without_marker((task.get("result") or "").rpartition("\n")[0])
         if not stopping and len(ready) > len(shown) and ready.startswith(shown):

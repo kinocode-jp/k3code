@@ -16,7 +16,7 @@ K3 Code includes the GeminiDock runtime. No separate checkout, CLI installation 
 
 Choose **Gemini Task** to use the model currently selected in the Gemini app, or pick a model by name. Picking one also changes the selection in the Gemini app. If your account cannot use that model, the task is not sent and the error lists what the app offered.
 
-Gemini uses its own permissions. When Gemini asks to run a tool during a task, GeminiDock presses **Allow** for you. K3 Code does not show these requests. GeminiDock can continue without a backup when Gemini reaches its backup limit. Use a clean working tree or make a backup first.
+Gemini uses its own permissions. When Gemini asks to run a tool during a task, GeminiDock presses **Allow** for you. K3 Code does not show these requests. For anything else, such as running the task on a remote computer, the thread shows what Gemini asked. Answer in Gemini on the Mac within 5 minutes, or the task stops. GeminiDock can continue without a backup when Gemini reaches its backup limit. Use a clean working tree or make a backup first.
 
 Send text only. Replies appear as Gemini records its progress. GeminiDock writes task files under `.gemini-task/` in the working directory and keeps them out of Git. Gemini is asked to reply in the language of your request. A task can run for 8 hours, or up to 24 hours while it keeps producing results. Recent context is carried forward for up to 24 hours between messages, or until K3 Code restarts. GeminiDock reuses conversations, so avoid sharing a pool between unrelated trust domains.
 
