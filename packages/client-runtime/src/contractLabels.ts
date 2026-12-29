@@ -21,6 +21,7 @@ import {
 import type { IdleCompactionMode } from "@t3tools/contracts/settings";
 import { mSource, msg, type Msg } from "gt-i18n";
 import type { M } from "gt-i18n";
+import { geminiDockText } from "./geminiDockCopy.ts";
 
 // Contracts decides each stage's English label; this table only makes that text translatable.
 const WORKTREE_SETUP_STAGE_LABELS: Readonly<Record<string, string>> = {
@@ -104,6 +105,8 @@ function workspaceDetail(message: string, resolve: M) {
 }
 
 export function errorText(message: string, resolve: M = mSource) {
+  const geminiDock = geminiDockText(message, resolve);
+  if (geminiDock !== null) return geminiDock;
   if (/^Workspace preparation failed(?: during [^:]+)?: /u.test(message))
     return [resolve(msg("Workspace preparation failed")), workspaceDetail(message, resolve)].join(
       " · ",

@@ -3,7 +3,7 @@ import type { SettingsPageTarget } from "./components/settings-page-targets";
 export const topics = {
   suggestions: { page: "SettingsThreads", title: msg("Suggest next prompt") },
   cloudStorage: { page: "SettingsThreads", title: msg("Cloud storage") },
-  google: { page: "SettingsThreads", title: msg("Google accounts") },
+  google: { page: "SettingsThreads", title: msg("Gemini management") },
   models: { page: "SettingsThreads", title: msg("AI models and instructions") },
   automation: { page: "SettingsThreads", title: msg("Automation and background activity") },
   gitAdvanced: { page: "SettingsThreads", title: msg("Git and pull request defaults") },

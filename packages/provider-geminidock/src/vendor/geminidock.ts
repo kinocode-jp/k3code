@@ -23,6 +23,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 */
 // Embedded as text for the single-file server build. Keep the original source line breaks.
+// 元のソースとの違い: Gemini アプリの日本語表示（1.159.5 の文言）と「Choose model」を画面の判定に追加。新しい会話でもモデルの指定を反映。Gemini に送る文と、画面に出るエラーを日本語に変更。
 export const revision = "e0f7c71e9387062ebeb22c651f088eb21c1ef572";
 export const sources = {
   LICENSE: `MIT License
@@ -561,17 +562,17 @@ struct ScreenLockSleepSnapshot {
     var definitivePasswordLockDetail: String? {
         guard screenLocked else { return nil }
         if lockUIShowing == true {
-            return "锁屏密码界面已显示"
+            return "The password screen is showing"
         }
         if let state = keybagLockState, !(state == 0 || state == 2 || state == 3) {
-            return "Keybag 处于需密码状态"
+            return "It must be unlocked with a password"
         }
         if let lockedTime = screenLockedTime {
             if lockedTime <= 0 {
-                return "宽限时间无效"
+                return "The lock grace period could not be checked"
             }
             if timestamp + kGracePasswordSafetyMarginSec >= lockedTime {
-                return "宽限期已到期或为立即锁屏"
+                return "The lock grace period has passed"
             }
         }
         return nil
@@ -580,9 +581,9 @@ struct ScreenLockSleepSnapshot {
     /// 锁屏态下关键诊断信号缺失（解盾过渡期瞬态 nil 或私有框架查询失败）。
     var indeterminateDetail: String? {
         guard screenLocked else { return nil }
-        if lockUIShowing == nil { return "无法读取锁屏界面状态" }
-        if keybagLockState == nil { return "无法读取 Keybag 状态" }
-        if screenLockedTime == nil { return "宽限时间缺失" }
+        if lockUIShowing == nil { return "The lock screen state could not be read" }
+        if keybagLockState == nil { return "The lock state could not be read" }
+        if screenLockedTime == nil { return "The lock grace period is unknown" }
         return nil
     }
 
@@ -1079,30 +1080,30 @@ func mainWindowUnavailableError(_ fallback: String, context: MainWindowFailureCo
     let stateText = snap.keybagLockState.map { String($0) } ?? "nil"
     switch ctx.reason {
     case .passwordLocked:
-        let detail = ctx.detail ?? snap.definitivePasswordLockDetail ?? snap.indeterminateDetail ?? "Keybag 处于需密码状态"
-        return "\\(fallback)（macOS 当前处于真密码锁屏状态，keybag_lock_state=\\(stateText)，\\(detail)，已跳过自动唤醒；请解锁屏幕后重试）"
+        let detail = ctx.detail ?? snap.definitivePasswordLockDetail ?? snap.indeterminateDetail ?? "It must be unlocked with a password"
+        return "\\(fallback) (The Mac is locked. \\(detail). Unlock it, then try again)"
     case .wakeAbortedPasswordLocked:
-        let detail = ctx.detail ?? snap.definitivePasswordLockDetail ?? "Keybag 处于需密码状态"
-        return "\\(fallback)（macOS 安全唤醒中途检测到真密码锁屏，keybag_lock_state=\\(stateText)，\\(detail)，已立即中止唤醒；请解锁屏幕后重试）"
+        let detail = ctx.detail ?? snap.definitivePasswordLockDetail ?? "It must be unlocked with a password"
+        return "\\(fallback) (The Mac was found locked while waking the screen. \\(detail). Unlock it, then try again)"
     case .wakeAbortedIndeterminate:
-        let detail = ctx.detail ?? snap.indeterminateDetail ?? "无法确认宽限状态"
-        return "\\(fallback)（macOS 免密唤醒过渡期连续无法确认锁屏宽限状态，keybag_lock_state=\\(stateText)，\\(detail)，已按 fail-safe 中止唤醒；请轻触屏幕或解锁后重试）"
+        let detail = ctx.detail ?? snap.indeterminateDetail ?? "The lock state could not be checked"
+        return "\\(fallback) (The Mac's lock state could not be checked, so the screen was not woken. \\(detail). Unlock it, then try again)"
     case .wakeTimeoutScreenLocked:
-        return "\\(fallback)（macOS 当前处于免密屏保/熄屏护盾态，尝试安全唤醒后仍未恢复；请轻触屏幕或解锁后重试）"
+        return "\\(fallback) (The screen saver could not be dismissed. Wake the Mac's screen, then try again)"
     case .wakeTimeoutDisplayAsleep:
-        return "\\(fallback)（macOS 显示器当前处于休眠/息屏状态，尝试安全唤醒后仍未亮起；请唤醒屏幕或运行 caffeinate -dimsu 后重试）"
+        return "\\(fallback) (The Mac's display is still off. Wake it, then try again)"
     case .wakeTimeoutNoWindow:
-        return "\\(fallback)（macOS 屏幕已从息屏/护盾恢复，但 WindowServer 尚未暴露 Gemini 主窗口；请稍后重试或确认 Gemini 主窗口未被关闭）"
+        return "\\(fallback) (The screen is awake but the Gemini window was not found. Check that it is open, then try again)"
     case .noMainWindow:
         if snap.isPasswordRequiredFailSafe {
-            let detail = snap.definitivePasswordLockDetail ?? snap.indeterminateDetail ?? "Keybag 处于需密码状态"
-            return "\\(fallback)（macOS 当前处于真密码锁屏状态，keybag_lock_state=\\(stateText)，\\(detail)，已跳过自动唤醒；请解锁屏幕后重试）"
+            let detail = snap.definitivePasswordLockDetail ?? snap.indeterminateDetail ?? "It must be unlocked with a password"
+            return "\\(fallback) (The Mac is locked. \\(detail). Unlock it, then try again)"
         }
         if snap.screenLocked {
-            return "\\(fallback)（macOS 当前处于免密屏保/熄屏护盾态，尝试安全唤醒后仍未恢复；请轻触屏幕或解锁后重试）"
+            return "\\(fallback) (The screen saver could not be dismissed. Wake the Mac's screen, then try again)"
         }
         if snap.displayAsleep {
-            return "\\(fallback)（macOS 显示器当前处于休眠/息屏状态，请唤醒屏幕或运行 caffeinate -dimsu 后重试）"
+            return "\\(fallback) (The Mac's display is off. Wake it, then try again)"
         }
         return fallback
     }
@@ -1175,7 +1176,7 @@ func ensureMainWindowDetailed(_ axApp: AXUIElement, app: NSRunningApplication) -
     let wasHidden = app.isHidden
     var created = false
     if let mb = axAttr(axApp, kAXMenuBarAttribute) {
-        let openTitles = Set(["打开应用", "Open App", "Open Gemini"])
+        let openTitles = Set(["打开应用", "Open App", "Open Gemini", "アプリを開く", "Gemini を開く"])
         if let openItem = axFind(mb as! AXUIElement, maxDepth: 4, pred: { openTitles.contains(axString($0, kAXTitleAttribute)) }) {
             axPress(openItem)
             created = waitUntil(timeoutSec: kWindowAppearTimeoutSec, intervalMs: 120) { getMainWindow(axApp) != nil }
@@ -1228,6 +1229,7 @@ func dismissStaleDialogs(_ axApp: AXUIElement) {
             if let cancelBtn = axFind(sheet, maxDepth: 6, pred: {
                 axString($0, "AXIdentifier") == "action-button-2" ||
                 axString($0, kAXDescriptionAttribute) == "取消" ||
+                axString($0, kAXDescriptionAttribute) == "キャンセル" ||
                 axString($0, kAXDescriptionAttribute) == "Cancel"
             }) {
                 axPress(cancelBtn)
@@ -1277,7 +1279,7 @@ func findFolderButton(_ mw: AXUIElement) -> AXUIElement? {
     return axFind(mw, maxDepth: 15, pred: { el in
         guard axString(el, kAXRoleAttribute) == "AXButton" else { return false }
         let d = axString(el, kAXDescriptionAttribute)
-        return d == "文件夹" || d == "Folders" || d == "Folder"
+        return d == "文件夹" || d == "Folders" || d == "Folder" || d == "フォルダ"
     })
 }
 
@@ -1286,7 +1288,7 @@ func hasRemoveFolderButton(_ mw: AXUIElement) -> Bool {
         guard axString(el, kAXRoleAttribute) == "AXButton" else { return false }
         let h = axString(el, kAXHelpAttribute)
         let d = axString(el, kAXDescriptionAttribute)
-        return h == "移除此选择" || h == "Remove this selection" || (d == "移除" && h.contains("选择"))
+        return h == "移除此选择" || h == "Remove this selection" || h == "選択したアイテムを削除" || (d == "移除" && h.contains("选择"))
     }) != nil
 }
 
@@ -1305,7 +1307,7 @@ func hasSelectedFolderChip(_ mw: AXUIElement, expectedName: String) -> Bool {
         guard axString(el, kAXRoleAttribute) == "AXButton" else { return false }
         let d = axString(el, kAXDescriptionAttribute)
         let h = axString(el, kAXHelpAttribute)
-        return (d == expectedName && h == expectedName) || h == "移除此选择" || h == "Remove this selection"
+        return (d == expectedName && h == expectedName) || h == "移除此选择" || h == "Remove this selection" || h == "選択したアイテムを削除"
     }) != nil
 }
 
@@ -1314,13 +1316,13 @@ func isInTaskMode(_ mw: AXUIElement) -> Bool {
     if hasRemoveFolderButton(mw) { return true }
     if let ta = findComposerTextArea(mw) {
         let d = axString(ta, kAXDescriptionAttribute)
-        if d.contains("分配任务") || d.lowercased().contains("assign") || d.lowercased().contains("task") {
+        if d.contains("分配任务") || d.contains("タスクを割り当て") || d.lowercased().contains("assign") || d.lowercased().contains("task") {
             return true
         }
     }
     if let btn = axFind(mw, maxDepth: 15, pred: { axString($0, "AXIdentifier") == "chat-input-mode-assign" }) {
         let h = axString(btn, kAXHelpAttribute)
-        if h.contains("切换到对话") || h.lowercased().contains("switch to chat") {
+        if h.contains("切换到对话") || h.contains("チャットに切り替え") || h.lowercased().contains("switch to chat") {
             return true
         }
     }
@@ -1425,14 +1427,19 @@ func ensureSidebarVisible(_ axApp: AXUIElement) -> Bool {
     return false
 }
 
+// 日本語版は「会話名、状態」の形。会話名に同じ語が入ることがあるので、区切りの後ろだけを見る。
+func hasJapaneseSidebarBadge(_ desc: String, _ badge: String) -> Bool {
+    return desc.components(separatedBy: "、").dropFirst().contains(badge)
+}
+
 func isSidebarItemNeedsAttention(_ desc: String) -> Bool {
     let lower = desc.lowercased()
-    return desc.contains("需要注意") || lower.contains("needs attention")
+    return desc.contains("需要注意") || hasJapaneseSidebarBadge(desc, "要確認") || lower.contains("needs attention")
 }
 
 func isSidebarItemBusy(_ desc: String) -> Bool {
     let lower = desc.lowercased()
-    if desc.contains("进行中") || desc.contains("正在") {
+    if desc.contains("进行中") || desc.contains("正在") || hasJapaneseSidebarBadge(desc, "処理中") {
         return true
     }
     if lower.contains("in progress") || lower.contains("running") {
@@ -1472,7 +1479,7 @@ func conversationMatchesMountDir(_ mw: AXUIElement, mountCanonical: String, allC
 
     // 严禁借用用户自己的普通聊天：仅允许复用带有 gemini-app-run 特征的自动化任务会话
     let isAutomatedTaskConv = joined.contains(".gemini-task/") ||
-        joined.contains("项目工作目录是 ") ||
+        joined.contains("项目工作目录是 ") || joined.contains("プロジェクトの作業フォルダは ") ||
         joined.contains("[gapp-pool]") ||
         joined.contains("绝对路径 ")
     if !isAutomatedTaskConv {
@@ -1738,7 +1745,7 @@ func selectReusableMountedConversation(
             skippedBusyCount: 0,
             preferredBusyCount: 0,
             invalidRegisteredConvIds: [],
-            error: "未能展开或读取 Gemini 侧边栏会话列表"
+            error: "Could not read the conversation list in Gemini's sidebar"
         )
     }
 
@@ -1857,14 +1864,14 @@ func selectReusableMountedConversation(
         }
     }
 
-    let invalidHint = invalidRegistered.isEmpty ? "" : "，已登记槽位目录不匹配 \\(invalidRegistered.count) 个"
+    let invalidHint = invalidRegistered.isEmpty ? "" : ", for a different folder: \\(invalidRegistered.count)"
     return ReuseSelectionOutcome(
         ok: false,
         convId: nil,
         skippedBusyCount: skippedBusy,
         preferredBusyCount: preferredBusy,
         invalidRegisteredConvIds: invalidRegistered,
-        error: "未找到已挂载 \\(mountCanonical) 的空闲可复用会话（忙碌 \\(skippedBusy) 个\\(invalidHint)）。为避免弹出 ConnectedFolderNSMenu 导致浮窗与抢焦点，默认派发禁止弹窗建槽；请先一次性执行 \`gemini-app-run prepare-pool --dir \\(mountCanonical)\` 预建会话槽位，或显式加 \`--allow-folder-menu\`。"
+        error: "\\(mountCanonical) has no idle conversation (busy: \\(skippedBusy)\\(invalidHint))."
     )
 }
 
@@ -1872,8 +1879,8 @@ func selectReusableMountedConversation(
 
 func startNewTask(_ axApp: AXUIElement, _ mw: AXUIElement) -> Bool {
     var triggered = false
+    let titles = Set(["发起新对话", "New Chat", "New chat", "チャットを新規作成", "新しいチャット"])
     if let mb = axAttr(axApp, kAXMenuBarAttribute) {
-        let titles = Set(["发起新对话", "New Chat", "New chat"])
         if let item = axFind(mb as! AXUIElement, maxDepth: 4, pred: { titles.contains(axString($0, kAXTitleAttribute)) }) {
             if axPress(item) == .success { triggered = true }
         }
@@ -1882,7 +1889,7 @@ func startNewTask(_ axApp: AXUIElement, _ mw: AXUIElement) -> Bool {
         if let btn = axFind(mw, maxDepth: 12, pred: { el in
             guard axString(el, kAXRoleAttribute) == "AXButton" else { return false }
             let d = axString(el, kAXDescriptionAttribute)
-            return d == "发起新对话" || d == "New chat" || d == "New Chat"
+            return titles.contains(d)
         }) {
             if axPress(btn) == .success { triggered = true }
         }
@@ -1903,7 +1910,7 @@ func startNewTask(_ axApp: AXUIElement, _ mw: AXUIElement) -> Bool {
         } else if let mb = axAttr(axApp, kAXMenuBarAttribute),
                   let swItem = axFind(mb as! AXUIElement, maxDepth: 4, pred: {
                       let t = axString($0, kAXTitleAttribute)
-                      return t == "切换到任务" || t.lowercased().contains("switch to task")
+                      return t == "切换到任务" || t == "タスクに切り替え" || t.lowercased().contains("switch to task")
                   }) {
             axPress(swItem)
         }
@@ -1919,7 +1926,7 @@ func startNewTask(_ axApp: AXUIElement, _ mw: AXUIElement) -> Bool {
            guard axString(el, kAXRoleAttribute) == "AXButton" else { return false }
            let h = axString(el, kAXHelpAttribute)
            let d = axString(el, kAXDescriptionAttribute)
-           return h == "移除此选择" || h == "Remove this selection" || (d == "移除" && h.contains("选择"))
+           return h == "移除此选择" || h == "Remove this selection" || h == "選択したアイテムを削除" || (d == "移除" && h.contains("选择"))
        }) {
         axPress(rmBtn)
         _ = waitUntil(timeoutSec: 2.0, intervalMs: 60) {
@@ -1944,8 +1951,8 @@ func findModelSelectorButton(_ window: AXUIElement) -> AXUIElement? {
         guard role == "AXButton" || role == "AXPopUpButton" || role == "AXMenuButton" else { return false }
         let desc = axString(el, kAXDescriptionAttribute).lowercased()
         let help = axString(el, kAXHelpAttribute).lowercased()
-        return desc.contains("选择模型") || desc.contains("select model") ||
-            help.contains("下一个模型") || help.contains("next model")
+        return desc.contains("选择模型") || desc.contains("select model") || desc.contains("choose model") || desc.contains("モデルを選択") ||
+            help.contains("下一个模型") || help.contains("次のモデル") || help.contains("next model")
     }
     if let hit = axFind(root, maxDepth: depthLimit, pred: matchById)
         ?? axFind(root, maxDepth: depthLimit, pred: matchByLabel) {
@@ -1966,7 +1973,7 @@ func parseModelNameFromSelector(_ btn: AXUIElement) -> String {
     ].first { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } ?? ""
     let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
     if trimmed.isEmpty { return "" }
-    let suffixes = ["，选择模型", ", 选择模型", "，Select model", ", Select model", "选择模型", "Select model"]
+    let suffixes = ["、モデルを選択してください", ", Choose model", "，选择模型", ", 选择模型", "，Select model", ", Select model", "选择模型", "Select model"]
     for s in suffixes {
         if let r = trimmed.range(of: s, options: [.caseInsensitive]) {
             let head = String(trimmed[..<r.lowerBound]).trimmingCharacters(in: CharacterSet(charactersIn: " ,，\\t\\n"))
@@ -1997,7 +2004,7 @@ func findNextModelMenuItem(_ axApp: AXUIElement) -> AXUIElement? {
     let menuBar = mbObj as! AXUIElement
     return axFind(menuBar, maxDepth: 6, pred: { el in
         let t = axString(el, kAXTitleAttribute)
-        return t == "下一个模型" || t == "Next Model"
+        return t == "下一个模型" || t == "Next Model" || t == "次のモデル"
     })
 }
 
@@ -2030,7 +2037,7 @@ func selectModelIfNeeded(
         return (true, startModel, false, [], nil)
     }
     guard let nextItem = findNextModelMenuItem(axApp) else {
-        return (false, startModel, false, [], "未在 Gemini 菜单栏找到「下一个模型 / Next Model」菜单项")
+        return (false, startModel, false, [], "\\"Next Model\\" was not found in Gemini's menu")
     }
     var seen: [String] = []
     if !startModel.isEmpty { seen.append(startModel) }
@@ -2056,7 +2063,7 @@ func selectModelIfNeeded(
             cur = pressNextModelAndWait(axApp, nextItem: nextItem, prevModel: cur)
         }
         let avail = seen.joined(separator: ", ")
-        return (false, cur, false, seen, "当前模式/账号无法切换到模型「\\(target)」，当前可切换模型：\\(avail)")
+        return (false, cur, false, seen, "Model \\"\\(target)\\" is not available. Available models: \\(avail)")
     }
     return (true, cur, true, seen, nil)
 }
@@ -2066,10 +2073,10 @@ func withBackgroundFolderMenu<T>(
     _ handler: (AXUIElement, [AXUIElement]) -> (result: T, keepOpenForOpenPanel: Bool)
 ) -> (ok: Bool, value: T?, error: String?) {
     guard let mw = getMainWindow(axApp) else {
-        return (false, nil, "未找到 Gemini 主窗口")
+        return (false, nil, "The Gemini window was not found")
     }
     guard let folderBtn = findFolderButton(mw) else {
-        return (false, nil, "未在任务模式界面找到「文件夹」按钮")
+        return (false, nil, "The Folders button was not found in the task view")
     }
 
     let sem = DispatchSemaphore(value: 0)
@@ -2106,7 +2113,7 @@ func withBackgroundFolderMenu<T>(
             axCancel(staleMenu)
         }
         _ = sem.wait(timeout: .now() + kMenuCloseWaitSec)
-        return (false, nil, "点击「文件夹」按钮后未出现已填充的文件夹菜单(AXMenu)")
+        return (false, nil, "The folder list did not open after pressing Folders")
     }
 
     let (val, keepOpen) = handler(menu, items)
@@ -2140,7 +2147,7 @@ func handleAllowSheetIfPresent(_ axApp: AXUIElement, expectedBase: String) -> (o
         if let allowBtn = axFind(sheet, maxDepth: 6, pred: { el in
             let id = axString(el, "AXIdentifier")
             let d = axString(el, kAXDescriptionAttribute)
-            return (id == "action-button-1" && (d == "允许" || d == "Allow")) || d == "允许" || d == "Allow"
+            return (id == "action-button-1" && (d == "允许" || d == "Allow")) || d == "允许" || d == "Allow" || d == "許可"
         }) {
             axPress(allowBtn)
             _ = waitUntil(timeoutSec: 3.0, intervalMs: 60) {
@@ -2151,12 +2158,12 @@ func handleAllowSheetIfPresent(_ axApp: AXUIElement, expectedBase: String) -> (o
             if let okAlertBtn = axFind(sheet, maxDepth: 6, pred: { axString($0, kAXRoleAttribute) == "AXButton" }) {
                 axPress(okAlertBtn)
             }
-            return (false, "Gemini 拒绝挂载该文件夹：\\(msg.isEmpty ? "未知弹窗提示" : msg)")
+            return (false, "Gemini could not use this folder: \\(msg.isEmpty ? "no reason shown" : msg)")
         }
     }
 
     guard let finalW = getMainWindow(axApp), hasSelectedFolderChip(finalW, expectedName: expectedBase) else {
-        return (false, "选择文件夹「\\(expectedBase)」后界面未确认挂载")
+        return (false, "Folder \\"\\(expectedBase)\\" was selected, but Gemini did not show it")
     }
     return (true, nil)
 }
@@ -2304,7 +2311,7 @@ func formatFolderMenuMissingOutcome(
             mountDir: "",
             foregroundSec: 0,
             prevAppName: prevAppName,
-            error: "目标目录 \\(targetCanonical) 已在 Gemini 授权列表中（已授权：\\(authList)），但文件夹菜单为空（菜单未就绪，常见于 Gemini.app 冷启动或主窗口尚未唤醒）。请切到 Gemini.app 主窗口激活一次界面（或手动点一次输入框/文件夹按钮）后重试。"
+            error: "\\(targetCanonical) is connected, but Gemini's folder list is empty. Open the Gemini window on the Mac once, then try again."
         )
     }
     if targetAuthorized {
@@ -2314,7 +2321,7 @@ func formatFolderMenuMissingOutcome(
             mountDir: "",
             foregroundSec: 0,
             prevAppName: prevAppName,
-            error: "目标目录 \\(targetCanonical) 已在 Gemini 授权列表中（已授权：\\(authList)），但当前文件夹菜单未出现匹配项（菜单项：\\(menuList)）。请切到 Gemini.app 确认当前登录账号及「设置 -> 任务 -> 关联的文件夹」状态，必要时重启 Gemini.app 后重试。"
+            error: "\\(targetCanonical) is connected, but it is not in Gemini's folder list (listed: \\(menuList)). Check the Gemini account and connected folders, then try again."
         )
     }
     return FolderConnectOutcome(
@@ -2323,7 +2330,7 @@ func formatFolderMenuMissingOutcome(
         mountDir: "",
         foregroundSec: 0,
         prevAppName: prevAppName,
-        error: "目标目录 \\(targetCanonical) 不在任何已连接父目录内（当前已授权：\\(authList.isEmpty ? "无" : authList)；菜单项：\\(menuList.isEmpty ? "空" : menuList)）。请先在 Gemini「设置 -> 任务 -> 关联的文件夹」添加父目录后重试。"
+        error: "\\(targetCanonical) is not inside a connected folder (connected: \\(authList.isEmpty ? "none" : authList)). Add the folder in Gemini settings, then try again."
     )
 }
 
@@ -2386,7 +2393,7 @@ func connectFolderViaMenu(_ axApp: AXUIElement, targetDir: String, preferredMoun
     }
 
     if pick.pressErr != .success {
-        return FolderConnectOutcome(ok: false, mode: "", mountDir: matchedPath, foregroundSec: 0, prevAppName: prevName, error: "点选文件夹菜单项失败（AXError \\(pick.pressErr.rawValue)）")
+        return FolderConnectOutcome(ok: false, mode: "", mountDir: matchedPath, foregroundSec: 0, prevAppName: prevName, error: "Could not select the folder (AXError \\(pick.pressErr.rawValue))")
     }
 
     let mountBase = URL(fileURLWithPath: matchedPath).lastPathComponent
@@ -2405,8 +2412,8 @@ func isContinueActionButton(_ el: AXUIElement) -> Bool {
     guard axString(el, kAXRoleAttribute) == "AXButton" else { return false }
     let id = axString(el, "AXIdentifier")
     let d = axString(el, kAXDescriptionAttribute)
-    return id == "tab_stop_继续" || id == "tab_stop_Continue" ||
-           d == "继续" || d == "Continue" ||
+    return ["tab_stop_继续", "tab_stop_Continue", "tab_stop_続行", "tab_stop_続ける"].contains(id) ||
+           ["继续", "Continue", "続行", "続ける"].contains(d) ||
            d.hasPrefix("继续，") || d.hasPrefix("继续,") ||
            d.hasPrefix("Continue,") || d.hasPrefix("Continue，")
 }
@@ -2425,6 +2432,10 @@ func textIndicatesBackupLimit(_ text: String) -> Bool {
        text.contains("备份上限") ||
        text.contains("备份失败") ||
        text.contains("不备份继续") {
+        return true
+    }
+    if text.contains("バックアップ") &&
+       ["上限", "失敗", "完了でき", "なしで続", "せずに続"].contains(where: { text.contains($0) }) {
         return true
     }
     return false
@@ -2490,7 +2501,7 @@ func dismissBackupLimitCardIfPresent(_ axApp: AXUIElement, waitTimeoutSec: Doubl
 
 func inputAndSendPromptBackground(_ axApp: AXUIElement, prompt: String, skipPostWait: Bool = false) -> (ok: Bool, backupSkipped: Bool, error: String?) {
     guard let mw = getMainWindow(axApp), let ta = findComposerTextArea(mw) else {
-        return (false, false, "未找到任务输入框(AXTextArea)")
+        return (false, false, "Gemini's message box was not found")
     }
 
     var writeOk = false
@@ -2505,7 +2516,7 @@ func inputAndSendPromptBackground(_ axApp: AXUIElement, prompt: String, skipPost
         usleep(150_000)
     }
     if !writeOk {
-        return (false, false, "后台通过 AXValue 向 Gemini 任务输入框写入提示词失败")
+        return (false, false, "Could not write the request into Gemini's message box")
     }
 
     let hasSend = waitUntil(timeoutSec: kSendEnableTimeoutSec, intervalMs: 60) {
@@ -2519,7 +2530,7 @@ func inputAndSendPromptBackground(_ axApp: AXUIElement, prompt: String, skipPost
     guard hasSend,
           let w = getMainWindow(axApp),
           let sendBtn = findSendButton(w) else {
-        return (false, false, "未找到可用的发送按钮(send_button)")
+        return (false, false, "Gemini's Send button was not found")
     }
 
     func verifySubmitted(timeout: Double) -> Bool {
@@ -2558,7 +2569,8 @@ func inputAndSendPromptBackground(_ axApp: AXUIElement, prompt: String, skipPost
                   guard axString(el, kAXRoleAttribute) == "AXButton" else { return false }
                   let id = axString(el, "AXIdentifier")
                   let d = axString(el, kAXDescriptionAttribute)
-                  return id == "tab_stop_继续" || id == "tab_stop_Continue" || d == "继续" || d == "Continue"
+                  return ["tab_stop_继续", "tab_stop_Continue", "tab_stop_続行", "tab_stop_続ける"].contains(id) ||
+                      ["继续", "Continue", "続行", "続ける"].contains(d)
               }) {
         axPress(contBtn)
         usleep(450_000)
@@ -2570,7 +2582,7 @@ func inputAndSendPromptBackground(_ axApp: AXUIElement, prompt: String, skipPost
     let submitted = verifySubmitted(timeout: kSubmitVerifyHalfTimeoutSec * 2)
 
     if !submitted {
-        return (false, backupSkipped, "后台点击发送按钮后输入框未清空，任务可能已发出（MAYBE_SENT），为避免重复发送不再重试")
+        return (false, backupSkipped, "Send was pressed, but delivery could not be confirmed (MAYBE_SENT). It was not sent again to avoid a duplicate. Check Gemini")
     }
 
     if !backupSkipped && dismissBackupLimitCardIfPresent(axApp, waitTimeoutSec: kBackupPromptPostDispatchWaitSec) {
@@ -2766,20 +2778,20 @@ func isRenameMenuItem(title: String, desc: String) -> Bool {
     let d = desc.trimmingCharacters(in: .whitespacesAndNewlines)
     let tl = t.lowercased()
     let dl = d.lowercased()
-    return t == "重命名" || d == "重命名" || tl == "rename" || dl == "rename" ||
+    return t == "名前を変更" || d == "名前を変更" || t == "重命名" || d == "重命名" || tl == "rename" || dl == "rename" ||
            t.contains("重命名") || d.contains("重命名") || tl.contains("rename") || dl.contains("rename")
 }
 
 func isRenameConfirmButton(id: String, title: String, desc: String, enabled: Bool?) -> Bool {
     if enabled == false { return false }
     let idTrim = id.trimmingCharacters(in: .whitespacesAndNewlines)
-    if idTrim == "tab_stop_确认" || idTrim.lowercased() == "tab_stop_confirm" || idTrim.lowercased() == "tab_stop_save" {
+    if ["tab_stop_确认", "tab_stop_確認", "tab_stop_確定", "tab_stop_保存", "tab_stop_名前を変更"].contains(idTrim) || idTrim.lowercased() == "tab_stop_confirm" || idTrim.lowercased() == "tab_stop_save" {
         return true
     }
     let d = desc.trimmingCharacters(in: .whitespacesAndNewlines)
     let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
     let vals = Set([d, t, d.lowercased(), t.lowercased()])
-    return !vals.isDisjoint(with: ["确认", "重命名", "确定", "保存", "完成", "confirm", "rename", "ok", "save", "done"])
+    return !vals.isDisjoint(with: ["确认", "重命名", "确定", "保存", "完成", "確認", "名前を変更", "確定", "完了", "confirm", "rename", "ok", "save", "done"])
 }
 
 func isMatchingConversationContextMenu(
@@ -2959,7 +2971,7 @@ if cmd == "self-test-wake-transition" {
         emitAndExit(JSONResult(
             ok: false,
             code: 11,
-            error: mainWindowUnavailableError("Gemini.app 已运行但未能获取主窗口", context: failure),
+            error: mainWindowUnavailableError("Gemini is running, but its window was not found", context: failure),
             step_timings_ms: counters,
             screen_locked: failure.snapshot.screenLocked,
             display_asleep: failure.snapshot.displayAsleep,
@@ -3006,7 +3018,7 @@ if cmd == "check" {
         emitAndExit(JSONResult(
             ok: false,
             code: 10,
-            error: "缺少 macOS 辅助功能权限：请打开「系统设置 -> 隐私与安全性 -> 辅助功能」，启用当前终端/宿主应用以及 gemini-ax-helper 的权限后重试（macOS 27.3+ 请在「辅助功能」或「系统与 App 保护覆盖」中授权，支持仅限定给 Gemini.app）。",
+            error: "Accessibility access is missing. Allow K3 Code and gemini-ax-helper under System Settings > Privacy & Security > Accessibility, then try again.",
             trusted: false,
             gemini_running: running,
             gemini_installed: installed,
@@ -3032,7 +3044,7 @@ if cmd == "check" {
         ok: installed,
         code: installed ? 0 : 11,
         message: checkMsg,
-        error: installed ? nil : "未安装 /Applications/Gemini.app",
+        error: installed ? nil : "Gemini is not in /Applications.",
         trusted: true,
         gemini_running: running,
         gemini_installed: installed,
@@ -3052,7 +3064,7 @@ if !trusted {
     emitAndExit(JSONResult(
         ok: false,
         code: 10,
-        error: "缺少 macOS 辅助功能权限：请打开「系统设置 -> 隐私与安全性 -> 辅助功能」，允许当前终端或调用程序控制电脑后重试（macOS 27.3+ 请在「辅助功能」或「系统与 App 保护覆盖」中授权，支持仅限定给 Gemini.app）。",
+        error: "Accessibility access is missing. Allow K3 Code and gemini-ax-helper under System Settings > Privacy & Security > Accessibility, then try again.",
         trusted: false
     ))
 }
@@ -3063,7 +3075,7 @@ if cmd == "composer-ready" {
         emitAndExit(JSONResult(
             ok: false,
             code: 11,
-            error: "Gemini.app 未运行",
+            error: "Gemini is not running.",
             gemini_running: false,
             composer_ready: false,
             composer_has_draft: false,
@@ -3079,7 +3091,7 @@ if cmd == "composer-ready" {
         emitAndExit(JSONResult(
             ok: false,
             code: 11,
-            error: mainWindowUnavailableError("未找到 Gemini 主窗口", context: failure),
+            error: mainWindowUnavailableError("The Gemini window was not found", context: failure),
             gemini_running: true,
             composer_ready: false,
             composer_has_draft: false,
@@ -3123,7 +3135,7 @@ if cmd == "dump" {
     case .window(let win):
         mw = win
     case .failed(let failure):
-        let errMsg = mainWindowUnavailableError("未找到 Gemini 主窗口", context: failure)
+        let errMsg = mainWindowUnavailableError("The Gemini window was not found", context: failure)
         let kbState = failure.snapshot.keybagLockState.map { Int($0) } ?? -1
         fputs("\\(errMsg) [window_unavailable_reason=\\(failure.reason.rawValue), screen_locked=\\(failure.snapshot.screenLocked), display_asleep=\\(failure.snapshot.displayAsleep), password_required=\\(failure.snapshot.isPasswordRequiredFailSafe), keybag_lock_state=\\(kbState)]\\n", stderr)
         releaseDisplaySleepAssertion()
@@ -3209,7 +3221,7 @@ if cmd == "prepare-pool-slot" {
         ))
     }
     guard let app = ensureGeminiRunning() else {
-        emitAndExit(JSONResult(ok: false, code: 11, error: "无法启动或连接 /Applications/Gemini.app"))
+        emitAndExit(JSONResult(ok: false, code: 11, error: "Gemini could not be started or reached"))
     }
     let axApp = AXUIElementCreateApplication(app.processIdentifier)
     let mw: AXUIElement
@@ -3220,7 +3232,7 @@ if cmd == "prepare-pool-slot" {
         emitAndExit(JSONResult(
             ok: false,
             code: 11,
-            error: mainWindowUnavailableError("Gemini.app 已运行但未能获取主窗口", context: failure),
+            error: mainWindowUnavailableError("Gemini is running, but its window was not found", context: failure),
             screen_locked: failure.snapshot.screenLocked,
             display_asleep: failure.snapshot.displayAsleep,
             password_required: failure.snapshot.isPasswordRequiredFailSafe,
@@ -3243,14 +3255,14 @@ if cmd == "prepare-pool-slot" {
 
     guard startNewTask(axApp, mw) else {
         let r = ensureRestored()
-        emitAndExit(JSONResult(ok: false, code: 12, error: "未能新建对话或切换到任务模式", prev_app: snapshot.prevAppName, desktop_restored: r.restored, gemini_prev_state: snapshot.geminiPrevState, restore_steps: r.steps, restore_sec: r.elapsedSec))
+        emitAndExit(JSONResult(ok: false, code: 12, error: "Could not create a new chat in Gemini or switch it to tasks", prev_app: snapshot.prevAppName, desktop_restored: r.restored, gemini_prev_state: snapshot.geminiPrevState, restore_steps: r.steps, restore_sec: r.elapsedSec))
     }
     let conn = connectFolderViaMenu(axApp, targetDir: bestRoot, preferredMountDir: bestRoot)
     let r = ensureRestored()
     if !conn.ok {
         emitAndExit(JSONResult(ok: false, code: 13, error: conn.error ?? "挂载父目录失败", target_dir: absDir, prev_app: snapshot.prevAppName, desktop_restored: r.restored, gemini_prev_state: snapshot.geminiPrevState, restore_steps: r.steps, restore_sec: r.elapsedSec))
     }
-    let initPrompt = "[gapp-pool] 初始化后台复用会话槽位（mount=\\(bestRoot)），请只回复 OK，不要修改任何文件。"
+    let initPrompt = "[gapp-pool] Preparing this conversation for reuse (mount=\\(bestRoot)). Do not change any files. Reply with OK only."
     let sent = inputAndSendPromptBackground(axApp, prompt: initPrompt)
     if !sent.ok {
         emitAndExit(JSONResult(ok: false, code: 14, error: sent.error ?? "初始化槽位发送失败", mount_dir: bestRoot, prev_app: snapshot.prevAppName, desktop_restored: r.restored, gemini_prev_state: snapshot.geminiPrevState, restore_steps: r.steps, restore_sec: r.elapsedSec))
@@ -3392,7 +3404,7 @@ if cmd == "dispatch" {
     var isDir: ObjCBool = false
     let absDir = canonicalPath(targetDir)
     guard FileManager.default.fileExists(atPath: absDir, isDirectory: &isDir), isDir.boolValue else {
-        emitAndExit(JSONResult(ok: false, code: 2, error: "目标项目文件夹不存在：\\(absDir)"))
+        emitAndExit(JSONResult(ok: false, code: 2, error: "The project folder does not exist: \\(absDir)"))
     }
 
     let connected = readAuthorizedConnectedFolders()
@@ -3405,7 +3417,7 @@ if cmd == "dispatch" {
         emitAndExit(JSONResult(
             ok: false,
             code: 13,
-            error: "目标目录 \\(absDir) 不在任何已连接父目录内。请先在 Gemini「设置 -> 已连接的文件夹」添加父目录，再执行 \`gemini-app-run prepare-pool --dir <父目录>\`。",
+            error: "\\(absDir) is not inside a connected folder. Add it in Gemini settings.",
             folder_mode: "unconnected",
             target_dir: absDir,
             foreground_sec: 0.0
@@ -3414,7 +3426,7 @@ if cmd == "dispatch" {
 
     let prevName = NSWorkspace.shared.frontmostApplication?.localizedName ?? ""
     guard let app = ensureGeminiRunning() else {
-        emitAndExit(JSONResult(ok: false, code: 11, error: "无法启动或连接 /Applications/Gemini.app"))
+        emitAndExit(JSONResult(ok: false, code: 11, error: "Gemini could not be started or reached"))
     }
     let axApp = AXUIElementCreateApplication(app.processIdentifier)
     let mw: AXUIElement
@@ -3425,7 +3437,7 @@ if cmd == "dispatch" {
         emitAndExit(JSONResult(
             ok: false,
             code: 11,
-            error: mainWindowUnavailableError("Gemini.app 已运行但未能获取主窗口", context: failure),
+            error: mainWindowUnavailableError("Gemini is running, but its window was not found", context: failure),
             screen_locked: failure.snapshot.screenLocked,
             display_asleep: failure.snapshot.displayAsleep,
             password_required: failure.snapshot.isPasswordRequiredFailSafe,
@@ -3468,7 +3480,7 @@ if cmd == "dispatch" {
             emitAndExit(JSONResult(
                 ok: false,
                 code: 12,
-                error: "未能新建对话或切换到 Gemini 任务模式",
+                error: "Could not create a new chat in Gemini or switch it to tasks",
                 prev_app: snapshot.prevAppName,
                 desktop_restored: r.restored,
                 gemini_prev_state: snapshot.geminiPrevState,
@@ -3483,7 +3495,7 @@ if cmd == "dispatch" {
             emitAndExit(JSONResult(
                 ok: false,
                 code: 13,
-                error: conn.error ?? "连接项目文件夹失败",
+                error: conn.error ?? "Could not select the project folder",
                 folder_mode: conn.mode,
                 mount_dir: conn.mountDir,
                 target_dir: absDir,
@@ -3497,12 +3509,35 @@ if cmd == "dispatch" {
         }
         folderMode = conn.mode
         dispatchMode = "new_menu"
+        // 新しい会話でも、送信の前に指定のモデルへ切り替える。できなければ送らない。
+        let model = selectModelIfNeeded(axApp, targetModel: targetModel)
+        if !model.ok {
+            emitAndExit(JSONResult(
+                ok: false,
+                code: 14,
+                error: model.error ?? "Could not switch models",
+                folder_mode: folderMode,
+                mount_dir: conn.mountDir,
+                target_dir: absDir,
+                foreground_sec: 0.0,
+                prev_app: snapshot.prevAppName,
+                dispatch_mode: dispatchMode,
+                desktop_restored: r.restored,
+                gemini_prev_state: snapshot.geminiPrevState,
+                restore_steps: r.steps,
+                restore_sec: r.elapsedSec,
+                model_tier: model.currentModel,
+                model_readable: !model.currentModel.isEmpty,
+                model_changed: false,
+                available_models: model.availableModels.isEmpty ? nil : model.availableModels
+            ))
+        }
         let sent = inputAndSendPromptBackground(axApp, prompt: prompt, skipPostWait: skipPostWait)
         if !sent.ok {
             emitAndExit(JSONResult(
                 ok: false,
                 code: 14,
-                error: sent.error ?? "发送任务失败",
+                error: sent.error ?? "Could not send the request",
                 folder_mode: folderMode,
                 mount_dir: conn.mountDir,
                 target_dir: absDir,
@@ -3542,7 +3577,10 @@ if cmd == "dispatch" {
             desktop_restored: r.restored,
             gemini_prev_state: snapshot.geminiPrevState,
             restore_steps: r.steps,
-            restore_sec: r.elapsedSec
+            restore_sec: r.elapsedSec,
+            model_tier: model.currentModel,
+            model_readable: !model.currentModel.isEmpty,
+            model_changed: model.changed
         ))
     } else {
         // 仅当目标目录的已登记槽位真实忙碌时才标 pool_all_busy=true，避免因无关会话或坏槽位触发上层循环重扫
@@ -3550,7 +3588,7 @@ if cmd == "dispatch" {
         emitAndExit(JSONResult(
             ok: false,
             code: 13,
-            error: reuse.error ?? "未找到可复用的空闲已挂载会话",
+            error: reuse.error ?? "No idle conversation is available",
             folder_mode: folderMode,
             mount_dir: resolvedMount,
             target_dir: absDir,
@@ -3572,7 +3610,7 @@ if cmd == "dispatch" {
             emitAndExit(JSONResult(
                 ok: false,
                 code: 14,
-                error: mRes.error ?? "切换模型失败",
+                error: mRes.error ?? "Could not switch models",
                 folder_mode: folderMode,
                 mount_dir: resolvedMount,
                 target_dir: absDir,
@@ -3593,7 +3631,7 @@ if cmd == "dispatch" {
         emitAndExit(JSONResult(
             ok: false,
             code: 14,
-            error: sent.error ?? "发送任务失败",
+            error: sent.error ?? "Could not send the request",
             folder_mode: folderMode,
             mount_dir: resolvedMount,
             target_dir: absDir,
@@ -3632,6 +3670,7 @@ if cmd == "dispatch" {
 func toolConfirmationName(_ text: String) -> String? {
     let patterns = [
         #"^要运行\\s*[“「『"]([^”」』"\\r\\n]+)[”」』"]\\s*吗\\s*[?？]$"#,
+        #"^[“「『"]?([^“”「」『』"\\r\\n]+?)[”」』"]?\\s*を実行しますか\\s*[?？]$"#,
         #"^(?:Do you want to run|Run)\\s+[“"]([^”"\\r\\n]+)[”"]\\s*[?？]$"#,
     ]
     let title = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -3646,6 +3685,8 @@ func toolConfirmationName(_ text: String) -> String? {
 
 func isAllowConfirmationButtonLabel(_ text: String) -> Bool {
     let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    // 「常に許可」などを押さないよう、日本語は完全一致だけを認める。
+    if trimmed == "許可" || trimmed == "許可する" { return true }
     for prefix in ["允许", "Allow"] {
         if trimmed == prefix { return true }
         if trimmed.hasPrefix(prefix) {
@@ -3659,7 +3700,7 @@ func isAllowConfirmationButtonLabel(_ text: String) -> Bool {
 }
 
 func isAllowConfirmationButton(id: String, title: String, desc: String) -> Bool {
-    if id == "tab_stop_允许" || id == "tab_stop_Allow" {
+    if ["tab_stop_允许", "tab_stop_Allow", "tab_stop_許可", "tab_stop_許可する"].contains(id) {
         return true
     }
     return isAllowConfirmationButtonLabel(title) || isAllowConfirmationButtonLabel(desc)
@@ -3890,7 +3931,7 @@ if cmd == "continue-conv" {
     }
     let mountCanonical = canonicalPath(mountDir)
     guard let app = getGeminiApp() else {
-        emitAndExit(JSONResult(ok: false, code: 11, error: "Gemini.app 未运行，无法续跑", conv_id: convId, continued: false))
+        emitAndExit(JSONResult(ok: false, code: 11, error: "Gemini is not running, so the task cannot continue", conv_id: convId, continued: false))
     }
     let axApp = AXUIElementCreateApplication(app.processIdentifier)
     // 先走统一安全窗口获取与 fail-safe 校验：真密码锁屏或唤醒失败时立刻 code=11 早退，严禁继续操作侧边栏。
@@ -3901,7 +3942,7 @@ if cmd == "continue-conv" {
         emitAndExit(JSONResult(
             ok: false,
             code: 11,
-            error: mainWindowUnavailableError("未能读取 Gemini 主窗口或侧边栏，无法续跑", context: failure),
+            error: mainWindowUnavailableError("The Gemini window could not be read, so the task cannot continue", context: failure),
             conv_id: convId,
             continued: false,
             screen_locked: failure.snapshot.screenLocked,
@@ -3918,7 +3959,7 @@ if cmd == "continue-conv" {
         emitAndExit(JSONResult(
             ok: false,
             code: 11,
-            error: mainWindowUnavailableError("未能读取 Gemini 主窗口或侧边栏，无法续跑", context: failure),
+            error: mainWindowUnavailableError("The Gemini window could not be read, so the task cannot continue", context: failure),
             conv_id: convId,
             continued: false,
             screen_locked: failure.snapshot.screenLocked,
@@ -3946,7 +3987,7 @@ if cmd == "continue-conv" {
         finishContinue(JSONResult(
             ok: false,
             code: 13,
-            error: "防串话护栏拦截：侧边栏未找到本件租用的会话 \\(convId)",
+            error: "Stopped to avoid sending to the wrong conversation: the sidebar does not list conversation \\(convId)",
             mount_dir: mountCanonical,
             conv_id: convId,
             conv_found: false,
@@ -4009,7 +4050,7 @@ if cmd == "continue-conv" {
             finishContinue(JSONResult(
                 ok: false,
                 code: 14,
-                error: "后台切换到会话 \\(convId) 失败（AXError \\(pressErr.rawValue)）",
+                error: "Conversation \\(convId) could not be opened (AXError \\(pressErr.rawValue))",
                 mount_dir: mountCanonical,
                 conv_id: convId,
                 conv_found: true,
@@ -4027,7 +4068,7 @@ if cmd == "continue-conv" {
         finishContinue(JSONResult(
             ok: false,
             code: 14,
-            error: "切换到会话 \\(convId) 后等待输入框就绪超时",
+            error: "Conversation \\(convId) did not open its message box in time",
             mount_dir: mountCanonical,
             conv_id: convId,
             conv_found: true,
@@ -4042,7 +4083,7 @@ if cmd == "continue-conv" {
         finishContinue(JSONResult(
             ok: false,
             code: 11,
-            error: mainWindowUnavailableError("切换会话后主窗口句柄失效", context: failure),
+            error: mainWindowUnavailableError("The Gemini window disappeared after switching conversations", context: failure),
             conv_id: convId,
             continued: false,
             screen_locked: failure.snapshot.screenLocked,
@@ -4100,7 +4141,7 @@ if cmd == "continue-conv" {
         finishContinue(JSONResult(
             ok: false,
             code: 13,
-            error: "防串话护栏拦截：会话 \\(convId) 正文未包含本件挂载路径 \\(mountCanonical) 或目录标签不匹配，拒绝发送续跑提示",
+            error: "Stopped to avoid sending to the wrong conversation: conversation \\(convId) does not use \\(mountCanonical)",
             mount_dir: mountCanonical,
             conv_id: convId,
             conv_found: true,
@@ -4114,7 +4155,7 @@ if cmd == "continue-conv" {
         finishContinue(JSONResult(
             ok: false,
             code: 14,
-            error: "会话 \\(convId) 当前输入框不可用，无法发送续跑提示",
+            error: "Conversation \\(convId) has no usable message box, so the task cannot continue",
             mount_dir: mountCanonical,
             conv_id: convId,
             conv_found: true,
@@ -4134,7 +4175,7 @@ if cmd == "continue-conv" {
             finishContinue(JSONResult(
                 ok: false,
                 code: 14,
-                error: mRes.error ?? "在原会话切换模型失败",
+                error: mRes.error ?? "Could not switch models in the original conversation",
                 mount_dir: mountCanonical,
                 conv_id: convId,
                 conv_found: true,
@@ -4154,7 +4195,7 @@ if cmd == "continue-conv" {
         finishContinue(JSONResult(
             ok: false,
             code: 14,
-            error: sent.error ?? "在原会话发送续跑提示失败",
+            error: sent.error ?? "Could not continue in the original conversation",
             mount_dir: mountCanonical,
             backup_skipped: sent.backupSkipped,
             conv_id: convId,
@@ -4171,7 +4212,7 @@ if cmd == "continue-conv" {
     finishContinue(JSONResult(
         ok: true,
         code: 0,
-        message: pressFallbackSelected ? "会话已处于选中态，已在原会话发送续跑提示" : "已在原会话发送续跑提示",
+        message: pressFallbackSelected ? "Continued in the selected conversation" : "Continued in the original conversation",
         mount_dir: mountCanonical,
         backup_skipped: sent.backupSkipped,
         conv_id: convId,
@@ -4289,7 +4330,7 @@ if cmd == "stop-conv" || cmd == "click-stop" {
         finishStop(JSONResult(
             ok: false,
             code: 11,
-            error: mainWindowUnavailableError("切换会话后主窗口句柄失效", context: failure),
+            error: mainWindowUnavailableError("The Gemini window disappeared after switching conversations", context: failure),
             conv_id: convId,
             conv_found: true,
             stopped: false,
@@ -4576,7 +4617,8 @@ if cmd == "rename-conv" {
                 let help = axString(el, kAXHelpAttribute).lowercased()
                 let all = "\\(id) \\(desc) \\(title) \\(help)"
                 return all.contains("more") || all.contains("menu") || all.contains("options") ||
-                       all.contains("ellipsis") || all.contains("更多") || all.contains("选项") || all.contains("菜单")
+                       all.contains("ellipsis") || all.contains("更多") || all.contains("选项") || all.contains("菜单") ||
+                       all.contains("その他") || all.contains("もっと見る") || all.contains("オプション")
             }, out: &candidates)
             if let first = candidates.first {
                 return first
@@ -4670,8 +4712,8 @@ if cmd == "rename-conv" {
             let id = axString($0, "AXIdentifier").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
             let t = axString($0, kAXTitleAttribute).trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
             let d = axString($0, kAXDescriptionAttribute).trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-            if id == "tab_stop_取消" || id == "tab_stop_cancel" { return true }
-            return t == "取消" || t == "cancel" || d == "取消" || d == "cancel"
+            if ["tab_stop_取消", "tab_stop_cancel", "tab_stop_キャンセル"].contains(id) { return true }
+            return ["取消", "cancel", "キャンセル"].contains(t) || ["取消", "cancel", "キャンセル"].contains(d)
         }) {
             _ = axPress(cancelBtn)
             return
@@ -5075,7 +5117,7 @@ MODEL_TIER_HEAVY_MARKERS = ("[重]", "[方案]")
 # 10  - 缺少 macOS 辅助功能权限
 # 11  - Gemini.app 未安装或无法打开主窗口
 # 12  - 无法新建任务或切换到任务模式
-# 13  - 连接项目文件夹失败（或目标目录未在已连接父目录内）
+# 13  - プロジェクトのフォルダを選べませんでした（或目标目录未在已连接父目录内）
 # 14  - 写入提示词或发送失败
 # 15  - 辅助程序编译/执行异常
 # 16  - 对话提前停止，续跑达到上限仍未产出末行 DONE（与超时 124 区分）
@@ -5141,11 +5183,11 @@ def ensure_helper_binary() -> Path:
         swiftc = shutil.which("swiftc")
         if not swiftc:
             eprint(
-                "错误：未检测到 swiftc，无法为当前 Mac 架构编译 gemini-ax-helper。\\n"
-                "请先安装 Xcode Command Line Tools：xcode-select --install"
+                "swiftc is missing, so gemini-ax-helper cannot be built.\\n"
+                "Install Xcode Command Line Tools: xcode-select --install"
             )
             sys.exit(15)
-        eprint(f"正在为 {platform.machine()} 编译 macOS 辅助功能助手 gemini-ax-helper ...")
+        eprint(f"Building gemini-ax-helper for {platform.machine()}...")
         tmp_bin = HELPER_BIN.with_name(f".gemini-ax-helper.tmp.{os.getpid()}")
         try:
             res = subprocess.run(
@@ -5164,7 +5206,7 @@ def ensure_helper_binary() -> Path:
                 text=True,
             )
             if res.returncode != 0:
-                eprint(f"错误：编译 gemini-ax-helper 失败：\\n{res.stderr.strip()}")
+                eprint(f"Could not build gemini-ax-helper: \\n{res.stderr.strip()}")
                 sys.exit(15)
             os.chmod(tmp_bin, 0o755)
             os.replace(tmp_bin, HELPER_BIN)
@@ -5991,7 +6033,7 @@ def run_helper_json(args: list[str], timeout_sec: float | None = None) -> tuple[
             "ok": False,
             "code": 13,
             "timeout": True,
-            "error": f"gemini-ax-helper {subcmd} 超时（超过 {effective_timeout:.1f}s）",
+            "error": f"gemini-ax-helper {subcmd} did not finish within {effective_timeout:.1f} seconds",
         }
     elapsed = max(0.0, time.monotonic() - t0)
     raw = res.stdout.strip()
@@ -6009,7 +6051,7 @@ def run_helper_json(args: list[str], timeout_sec: float | None = None) -> tuple[
         data = {
             "ok": res.returncode == 0,
             "code": res.returncode,
-            "error": res.stderr.strip() or raw or f"gemini-ax-helper 异常退出（退出码 {res.returncode}）",
+            "error": res.stderr.strip() or raw or f"gemini-ax-helper failed (code {res.returncode})",
         }
     record_helper_metric(
         subcmd=subcmd,
@@ -6039,65 +6081,81 @@ def create_task_dir(project_dir: Path) -> tuple[str, Path]:
 
 
 def build_prompt(project_dir: Path, mount_dir: str, task_id: str) -> str:
-    """根据实际挂载根目录生成给 Gemini 的开场词。
+    """接続先のフォルダに合わせて、Gemini に最初に送る文を作る。
 
-    - 若挂载根目录就是 project_dir，保持原有短格式开头，并补充挂载路径与分批落盘指令；
-    - 若挂载的是已预连父目录（如 ~/work 或 ~/Projects），用相对路径精确指向子目录的 .gemini-task，
-      同时明确限定工作目录，避免误改父目录内其他项目。
+    親フォルダが接続されている場合は、作業フォルダを明示して、ほかのプロジェクトの変更を防ぐ。
+    パスの直後の「)」は ax_helper が会話の使い回しを判定する目印なので変えない。
     """
     proj_canon = os.path.realpath(str(project_dir))
     mount_canon = os.path.realpath(mount_dir) if mount_dir else proj_canon
     if mount_canon == proj_canon:
         return (
-            f"读 .gemini-task/{task_id}/brief.md 照做（工作目录 {proj_canon}），"
-            f"分批写同目录 result.md，每做完一项追加，全部做完最后一行写 DONE；"
-            f"回合要结束前先写当前进度（未全部完成不要写 DONE）。"
-            f"（独立新任务：忽略本对话此前所有历史消息，仅按本次 brief.md 执行）"
+            f"Read .gemini-task/{task_id}/brief.md and do what it says (working folder: {proj_canon}). "
+            f"Write the result to result.md in the same folder, appending after each finished item. "
+            f"When everything is finished, write only DONE on the last line. "
+            f"If you stop early, record your progress instead and do not write DONE. "
+            f"Write every reply, progress note and result.md in the language of the request in brief.md, not the language of this message. "
+            f"(This is a new, independent request. Ignore earlier messages in this conversation and follow only this brief.md.)"
         )
     rel_dir = os.path.relpath(proj_canon, mount_canon)
     rel_task = f"{rel_dir}/.gemini-task/{task_id}"
     return (
-        f"项目工作目录是 {rel_dir}（绝对路径 {proj_canon}），仅在该目录内读写。"
-        f"读 {rel_task}/brief.md 照做，分批写同目录 {rel_task}/result.md，"
-        f"每做完一项追加，全部做完最后一行写 DONE；回合要结束前先写当前进度（未全部完成不要写 DONE）。"
-        f"（独立新任务：忽略本对话此前所有历史消息，仅按本次 brief.md 执行）"
+        f"The project working folder is {rel_dir} (absolute path: {proj_canon}). Read and write only inside this folder. "
+        f"Read {rel_task}/brief.md and do what it says. Write the result to {rel_task}/result.md, appending after each finished item. "
+        f"When everything is finished, write only DONE on the last line. "
+        f"If you stop early, record your progress instead and do not write DONE. "
+        f"Write every reply, progress note and result.md in the language of the request in brief.md, not the language of this message. "
+        f"(This is a new, independent request. Ignore earlier messages in this conversation and follow only this brief.md.)"
     )
+
+
+
 
 
 def build_continue_prompt(project_dir: Path, mount_dir: str, task_id: str) -> str:
-    """生成同会话续跑提示词。"""
+    """同じ会話で続きを頼む文を作る。"""
     proj_canon = os.path.realpath(str(project_dir))
     mount_canon = os.path.realpath(mount_dir) if mount_dir else proj_canon
     if mount_canon == proj_canon:
         return (
-            f"继续按 .gemini-task/{task_id}/brief.md 做完剩下的项，"
-            f"接着往 result.md 追加，全部做完最后一行写 DONE。"
+            f"Continue with the remaining items in .gemini-task/{task_id}/brief.md. "
+            f"Append to result.md and, when everything is finished, write only DONE on the last line. "
+            f"Keep using the language of the request in brief.md."
         )
     rel_dir = os.path.relpath(proj_canon, mount_canon)
     rel_task = f"{rel_dir}/.gemini-task/{task_id}"
     return (
-        f"继续按 {rel_task}/brief.md 做完剩下的项，"
-        f"接着往 {rel_task}/result.md 追加，全部做完最后一行写 DONE。"
+        f"Continue with the remaining items in {rel_task}/brief.md. "
+        f"Append to {rel_task}/result.md and, when everything is finished, write only DONE on the last line. "
+        f"Keep using the language of the request in brief.md."
     )
+
+
+
 
 
 def build_followup_prompt(project_dir: Path, mount_dir: str, task_id: str) -> str:
-    """生成同一对话追问的提示词（保留本对话上下文，结果写入新任务目录的 result.md）。"""
+    """同じ会話で追加の依頼をする文を作る。結果は新しいタスクの result.md に書かせる。"""
     proj_canon = os.path.realpath(str(project_dir))
     mount_canon = os.path.realpath(mount_dir) if mount_dir else proj_canon
     if mount_canon == proj_canon:
         return (
-            f"【追问】沿用本对话上下文，读 .gemini-task/{task_id}/brief.md 照做（工作目录 {proj_canon}），"
-            f"把本次追问的结果分批写进新的 .gemini-task/{task_id}/result.md，"
-            f"全部做完最后一行单独写 DONE；回合要结束前先写当前进度（未全部完成不要写 DONE）。"
+            f"[Follow-up] Continuing this conversation, read .gemini-task/{task_id}/brief.md and do what it says (working folder: {proj_canon}). "
+            f"Append the result to the new .gemini-task/{task_id}/result.md and, when everything is finished, write only DONE on the last line. "
+            f"If you stop early, record your progress instead and do not write DONE. "
+            f"Use the language of the request in brief.md."
         )
     rel_dir = os.path.relpath(proj_canon, mount_canon)
     rel_task = f"{rel_dir}/.gemini-task/{task_id}"
     return (
-        f"【追问】沿用本对话上下文，项目工作目录是 {rel_dir}（绝对路径 {proj_canon}），仅在该目录内读写。"
-        f"读 {rel_task}/brief.md 照做，把本次追问的结果分批写进新的 {rel_task}/result.md，"
-        f"全部做完最后一行单独写 DONE；回合要结束前先写当前进度（未全部完成不要写 DONE）。"
+        f"[Follow-up] Continuing this conversation. The project working folder is {rel_dir} (absolute path: {proj_canon}). Read and write only inside this folder. "
+        f"Read {rel_task}/brief.md, do what it says and append the result to the new {rel_task}/result.md. "
+        f"When everything is finished, write only DONE on the last line. If you stop early, record your progress instead and do not write DONE. "
+        f"Use the language of the request in brief.md."
     )
+
+
+
 
 
 def build_steer_prompt(project_dir: Path, mount_dir: str, task_id: str, steer_msg: str) -> str:
@@ -6110,27 +6168,29 @@ def build_steer_prompt(project_dir: Path, mount_dir: str, task_id: str, steer_ms
     else:
         rel_result = f"{os.path.relpath(proj_canon, mount_canon)}/.gemini-task/{task_id}/result.md"
     return (
-        f"停下手上的,改做:\\n{steer_msg}\\n\\n"
-        f"请按新指令继续执行，把最终结果写进 {rel_result}（绝对路径 {result_abs}），全部做完最后一行单独写 DONE。"
+        f"Stop the current work and switch to this:\\n{steer_msg}\\n\\n"
+        f"Write the final result to {rel_result} (absolute path: {result_abs}) and, when everything is finished, write only DONE on the last line."
     )
+
+
 
 
 def check_result_done(result_path: Path) -> tuple[bool, str]:
     """检查 result.md 是否存在且最后一条非空行为 DONE。"""
     if not result_path.exists() or not result_path.is_file():
-        return False, "result.md 尚未生成"
+        return False, "result.md does not exist yet"
     try:
         text = result_path.read_text(encoding="utf-8", errors="replace")
     except OSError as exc:
-        return False, f"读取 result.md 失败：{exc}"
+        return False, f"Could not read result.md: {exc}"
     lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
     if not lines:
-        return False, "result.md 已创建但内容为空"
+        return False, "result.md is empty"
     last = lines[-1]
     cleaned = last.strip("\`*_ \\t\\r")
     if cleaned == "DONE":
         return True, "DONE"
-    return False, f"result.md 已生成但尚未写完（当前末行：{last[:60]}）"
+    return False, f"result.md is unfinished (last line: {last[:60]})"
 
 
 def detect_brief_model_tier(brief_path: Path) -> str:
@@ -6514,7 +6574,7 @@ def filter_preferred_convs_live(
         chk_code, chk_data = run_helper_json(["conv-status", "--conv-id", cid], timeout_sec=chk_timeout)
         if chk_data.get("timeout"):
             excluded_set.add(cid)
-            eprint(f"[gemini-app-run] 跳过候选复用会话 {cid}：实时 conv-status 查询超时。")
+            eprint(f"[gemini-app-run] Skipping conversation {cid}: its state could not be read.")
             continue
         if chk_code == 0 and chk_data.get("ok"):
             if (
@@ -6523,7 +6583,7 @@ def filter_preferred_convs_live(
                 and "未能读取" not in str(chk_data.get("message") or "")
             ):
                 excluded_set.add(cid)
-                eprint(f"[gemini-app-run] 跳过候选复用会话 {cid}：侧边栏未找到该会话。")
+                eprint(f"[gemini-app-run] Skipping conversation {cid}: it is not in the sidebar.")
                 continue
             if chk_data.get("conv_found"):
                 if chk_data.get("needs_attention"):
@@ -6533,11 +6593,11 @@ def filter_preferred_convs_live(
                         entry["last_done"] = False
                         entry["last_outcome"] = "needs_attention"
                         pool_dirty = True
-                    eprint(f"[gemini-app-run] 跳过候选复用会话 {cid}：实时状态为「需要注意」(等人确认)。")
+                    eprint(f"[gemini-app-run] Skipping conversation {cid}: it is waiting for confirmation.")
                     continue
                 if chk_data.get("in_progress"):
                     excluded_set.add(cid)
-                    eprint(f"[gemini-app-run] 跳过候选复用会话 {cid}：实时状态仍为「进行中」。")
+                    eprint(f"[gemini-app-run] Skipping conversation {cid}: it is running.")
                     continue
         filtered.append(cid)
     return filtered, sorted(excluded_set), pool_dirty
@@ -7155,7 +7215,7 @@ def cmd_status(args) -> int:
         if status in ("queued", "dispatching", "running"):
             if not pid_alive(int(st.get("pid", 0))):
                 st["status"] = "exited"
-                st["error"] = st.get("error") or "轮询进程已异常退出"
+                st["error"] = st.get("error") or "The process watching the task stopped unexpectedly"
                 try:
                     save_state(f, st)
                 except OSError:
@@ -7207,16 +7267,16 @@ def cmd_run(args) -> int:
 
     project_dir = Path(args.dir).expanduser().resolve()
     if not project_dir.exists() or not project_dir.is_dir():
-        eprint(f"错误：项目文件夹不存在或不是目录：{project_dir}")
+        eprint(f"The project folder does not exist: {project_dir}")
         return 2
 
     brief_src = Path(args.brief).expanduser().resolve()
     if not brief_src.exists() or not brief_src.is_file():
-        eprint(f"错误：任务书文件不存在：{brief_src}")
+        eprint(f"The request file does not exist: {brief_src}")
         return 2
 
     if args.timeout <= 0:
-        eprint("错误：--timeout 必须大于 0（单位：分钟）")
+        eprint("The time limit must be more than 0 minutes")
         return 2
 
     allow_open_panel = bool(
@@ -7243,7 +7303,7 @@ def cmd_run(args) -> int:
         result_path = task_dir / "result.md"
         shutil.copy2(brief_src, brief_dst)
     except OSError as exc:
-        eprint(f"错误：创建任务目录或拷贝任务书失败：{exc}")
+        eprint(f"Could not create the task folder: {exc}")
         return 2
 
     target_conv_id = (getattr(args, "conv_id", None) or "").strip()
@@ -7300,11 +7360,8 @@ def cmd_run(args) -> int:
     if mount_mode == "unconnected" and not allow_open_panel:
         connected = res_mount.get("connected_folders") or []
         err_msg = (
-            f"目标目录 {project_dir} 不在任何已连接父目录内（当前已连接 {len(connected)} 个）。"
-            f"为避免弹出系统选择框抢占前台，默认禁止走 open-panel；"
-            f"请先一次性运行 \`{SCRIPT_DIR / 'gemini-app-run'} setup-roots\` 或 "
-            f"\`{SCRIPT_DIR / 'gemini-app-run'} connect-folder --dir <父目录>\` 预连父目录"
-            f"（推荐 {' 与 '.join(DEFAULT_PARENT_ROOTS)}），或显式加 --allow-open-panel。"
+            f"{project_dir} is not inside a connected folder ({len(connected)} connected). "
+            f"Add the folder in Gemini settings, then try again."
         )
         state["status"] = "failed"
         state["app_state"] = "failed"
@@ -7313,7 +7370,7 @@ def cmd_run(args) -> int:
         state["exit_code"] = 13
         state["elapsed_sec"] = round(time.time() - started_ts, 2)
         save_state(state_file, state)
-        eprint(f"派发失败（退出码 13）：{err_msg}")
+        eprint(f"Could not send (code 13): {err_msg}")
         return 13
 
     leased_conv_id: str | None = None
@@ -7327,18 +7384,18 @@ def cmd_run(args) -> int:
             state["app_state"] = "failed"
             state["app_checked_at"] = datetime.datetime.now().isoformat(timespec="seconds")
             state["exit_code"] = 13
-            state["error"] = f"派发未开工前收到信号 {signum} 中断，退出 13 供上层重试或回落"
+            state["error"] = f"Interrupted before sending (signal {signum})"
             state["elapsed_sec"] = round(time.time() - started_ts, 2)
             try:
                 save_state(state_file, state)
             except OSError:
                 pass
-            eprint(f"\\n派发未开工前收到信号 {signum}，退出 13 供上层重试或回落（任务 {task_id}）")
+            eprint(f"\\nInterrupted before sending (signal {signum}, task {task_id})")
             sys.exit(13)
         state["stop_verified"] = stop_active_conversation(leased_conv_id or state.get("conv_id", ""))
         release_pool_lease(leased_conv_id, my_pid, last_done=False, last_outcome="cancelled")
         state["status"] = "cancelled"
-        state["error"] = f"收到信号 {signum} 中断"
+        state["error"] = f"Interrupted (signal {signum})"
         state["exit_code"] = 130
         elapsed_now = round(time.time() - started_ts, 2)
         state["elapsed_sec"] = elapsed_now
@@ -7347,7 +7404,7 @@ def cmd_run(args) -> int:
             save_state(state_file, state)
         except OSError:
             pass
-        eprint(f"\\n已中断任务 {task_id}（信号 {signum}）")
+        eprint(f"\\nTask {task_id} interrupted (signal {signum})")
         sys.exit(130)
 
     signal.signal(signal.SIGINT, handle_signal)
@@ -7366,7 +7423,7 @@ def cmd_run(args) -> int:
         with fair_lock("followup-dispatch", LOCK_PRIORITY_LOW, deadline_ts=dispatch_deadline_ts) as locked:
             if not locked:
                 code = 13
-                resp = {"ok": False, "code": 13, "error": f"等待派发锁超时（超过 {fmt_duration(dispatch_timeout_sec)} 未拿到会话）"}
+                resp = {"ok": False, "code": 13, "error": f"Another task was still being sent, so this one could not start within {fmt_duration(dispatch_timeout_sec)}"}
             else:
                 if dispatch_enter_ts is None:
                     dispatch_enter_ts = time.time()
@@ -7387,7 +7444,7 @@ def cmd_run(args) -> int:
                     rem_dispatch = dispatch_deadline_ts - time.time()
                     if rem_dispatch <= 0:
                         code = 13
-                        resp = {"ok": False, "code": 13, "error": f"派发阶段超时（超过 {fmt_duration(dispatch_timeout_sec)} 未拿到会话）"}
+                        resp = {"ok": False, "code": 13, "error": f"Could not prepare a Gemini conversation within {fmt_duration(dispatch_timeout_sec)}"}
                     else:
                         target_mount = mount_dir or str(project_dir)
                         continue_args = [
@@ -7407,7 +7464,7 @@ def cmd_run(args) -> int:
                                 state["model_tier"] = str(c_resp.get("model_tier"))
                                 state["model_readable"] = bool(c_resp.get("model_readable", True))
                                 if c_resp.get("model_changed"):
-                                    eprint(f"[gemini-app-run] 已零弹窗切换模型 -> {state['model_tier']}")
+                                    eprint(f"[gemini-app-run] Switched model -> {state['model_tier']}")
                             code = 0
                             resp = dict(c_resp)
                             resp["dispatch_mode"] = "followup"
@@ -7440,23 +7497,23 @@ def cmd_run(args) -> int:
                         else:
                             if c_resp.get("timeout"):
                                 code = 13
-                                err_f = c_resp.get("error") or f"派发阶段超时（超过 {fmt_duration(dispatch_timeout_sec)} 未拿到会话）"
+                                err_f = c_resp.get("error") or f"Could not prepare a Gemini conversation within {fmt_duration(dispatch_timeout_sec)}"
                             elif c_resp.get("needs_attention"):
                                 code = EXIT_CODE_NEEDS_ATTENTION
-                                err_f = f"原会话 {target_conv_id} 处于「需要注意」(等人确认)，无法追问，请改用新派"
+                                err_f = f"Conversation {target_conv_id} is waiting for confirmation. Send this as a new task"
                             elif c_resp.get("in_progress"):
                                 code = EXIT_CODE_CONV_UNHEALTHY
-                                err_f = f"原会话 {target_conv_id} 仍在运行中，无法追问，请改用新派"
+                                err_f = f"Conversation {target_conv_id} is running. Send this as a new task"
                             else:
                                 code = c_code if c_code != 0 else EXIT_CODE_CONV_UNHEALTHY
-                                raw_err = str(c_resp.get("error") or c_resp.get("message") or "同一对话追问失败")
-                                if "防串话护栏拦截" in raw_err or "目录标签不匹配" in raw_err:
+                                raw_err = str(c_resp.get("error") or c_resp.get("message") or "Could not send the follow-up to the same conversation")
+                                if "Stopped to avoid sending to the wrong conversation" in raw_err:
                                     entry = pool.get("conversations", {}).get(target_conv_id)
                                     if isinstance(entry, dict):
                                         entry["last_done"] = False
                                         entry["last_outcome"] = "mount_mismatch"
                                         save_pool(pool)
-                                err_f = f"{raw_err}，请改用新派"
+                                err_f = f"{raw_err}. Send this as a new task"
                             resp = {"ok": False, "code": code, "error": err_f, "conv_id": target_conv_id}
                             resp.update(extract_ax_lock_diagnostics(c_resp))
     else:
@@ -7467,11 +7524,11 @@ def cmd_run(args) -> int:
         while True:
             if (pool_busy_retries > 0 or redispatch_count > 0) and gemini_was_running and not get_gemini_app_pids():
                 code = 13
-                resp = {"ok": False, "code": 13, "error": "检测到 Gemini.app 已被手动关闭，主动停止派发重试并避免强制拉起。"}
+                resp = {"ok": False, "code": 13, "error": "Gemini was closed, so nothing was sent."}
                 break
             if time.time() >= dispatch_deadline_ts:
                 code = 13
-                resp = {"ok": False, "code": 13, "error": f"派发阶段超时（超过 {fmt_duration(dispatch_timeout_sec)} 未拿到会话）"}
+                resp = {"ok": False, "code": 13, "error": f"Could not prepare a Gemini conversation within {fmt_duration(dispatch_timeout_sec)}"}
                 break
 
             # 第 1 步（短锁）：读取会话池并回收死租约，立刻放锁
@@ -7480,7 +7537,7 @@ def cmd_run(args) -> int:
             with fair_lock("pool-read", LOCK_PRIORITY_LOW, deadline_ts=dispatch_deadline_ts) as locked:
                 if not locked:
                     code = 13
-                    resp = {"ok": False, "code": 13, "error": f"等待派发锁超时（超过 {fmt_duration(dispatch_timeout_sec)} 未拿到会话）"}
+                    resp = {"ok": False, "code": 13, "error": f"Another task was still being sent, so this one could not start within {fmt_duration(dispatch_timeout_sec)}"}
                     break
                 if dispatch_enter_ts is None:
                     dispatch_enter_ts = time.time()
@@ -7516,7 +7573,7 @@ def cmd_run(args) -> int:
                         chk_code, chk_data = run_helper_json(["conv-status", "--conv-id", cid], timeout_sec=chk_timeout)
                         if chk_data.get("timeout"):
                             prechecked_bad.add(cid)
-                            eprint(f"[gemini-app-run] 跳过候选复用会话 {cid}：实时 conv-status 查询超时。")
+                            eprint(f"[gemini-app-run] Skipping conversation {cid}: its state could not be read.")
                         elif (
                             chk_code == 0
                             and chk_data.get("ok")
@@ -7525,7 +7582,7 @@ def cmd_run(args) -> int:
                             and "未能读取" not in str(chk_data.get("message") or "")
                         ):
                             prechecked_bad.add(cid)
-                            eprint(f"[gemini-app-run] 跳过候选复用会话 {cid}：侧边栏未找到该会话。")
+                            eprint(f"[gemini-app-run] Skipping conversation {cid}: it is not in the sidebar.")
                         elif chk_code == 0 and chk_data.get("ok") and chk_data.get("conv_found"):
                             if chk_data.get("needs_attention"):
                                 prechecked_bad.add(cid)
@@ -7535,10 +7592,10 @@ def cmd_run(args) -> int:
                                     entry["last_done"] = False
                                     entry["last_outcome"] = "needs_attention"
                                     save_pool(p_now)
-                                eprint(f"[gemini-app-run] 跳过候选复用会话 {cid}：实时状态为「需要注意」(等人确认)。")
+                                eprint(f"[gemini-app-run] Skipping conversation {cid}: it is waiting for confirmation.")
                             elif chk_data.get("in_progress"):
                                 prechecked_bad.add(cid)
-                                eprint(f"[gemini-app-run] 跳过候选复用会话 {cid}：实时状态仍为「进行中」。")
+                                eprint(f"[gemini-app-run] Skipping conversation {cid}: it is running.")
                             else:
                                 found_healthy = True
                         else:
@@ -7546,14 +7603,14 @@ def cmd_run(args) -> int:
 
             if time.time() >= dispatch_deadline_ts:
                 code = 13
-                resp = {"ok": False, "code": 13, "error": f"派发阶段超时（超过 {fmt_duration(dispatch_timeout_sec)} 未拿到会话）"}
+                resp = {"ok": False, "code": 13, "error": f"Could not prepare a Gemini conversation within {fmt_duration(dispatch_timeout_sec)}"}
                 break
 
             # 第 3 步（短锁派发）：重新读池过滤间隙被抢走的会话，--skip-post-wait 把等生成开始移出锁外
             with fair_lock("dispatch", LOCK_PRIORITY_LOW, deadline_ts=dispatch_deadline_ts) as locked:
                 if not locked:
                     code = 13
-                    resp = {"ok": False, "code": 13, "error": f"等待派发锁超时（超过 {fmt_duration(dispatch_timeout_sec)} 未拿到会话）"}
+                    resp = {"ok": False, "code": 13, "error": f"Another task was still being sent, so this one could not start within {fmt_duration(dispatch_timeout_sec)}"}
                     break
                 pool = load_pool()
                 if reap_dead_pool_leases(pool):
@@ -7575,7 +7632,7 @@ def cmd_run(args) -> int:
                 rem_dispatch = dispatch_deadline_ts - time.time()
                 if rem_dispatch <= 0:
                     code = 13
-                    resp = {"ok": False, "code": 13, "error": f"派发阶段超时（超过 {fmt_duration(dispatch_timeout_sec)} 未拿到会话）"}
+                    resp = {"ok": False, "code": 13, "error": f"Could not prepare a Gemini conversation within {fmt_duration(dispatch_timeout_sec)}"}
                 else:
                     helper_args = ["dispatch", "--dir", str(project_dir), "--prompt", prompt, "--skip-post-wait"]
                     if mount_dir:
@@ -7600,7 +7657,7 @@ def cmd_run(args) -> int:
                             state["model_tier"] = str(resp.get("model_tier"))
                             state["model_readable"] = bool(resp.get("model_readable", True))
                             if resp.get("model_changed"):
-                                eprint(f"[gemini-app-run] 已零弹窗切换模型 -> {state['model_tier']}")
+                                eprint(f"[gemini-app-run] Switched model -> {state['model_tier']}")
                         cid = resp.get("conv_id") or ""
                         actual_mount_now = os.path.realpath(resp.get("mount_dir") or mount_dir or str(project_dir))
                         if cid:
@@ -7646,21 +7703,21 @@ def cmd_run(args) -> int:
                                     dirty_pool = True
                             if dirty_pool:
                                 save_pool(pool)
-                            eprint(f"[gemini-app-run] 已从复用候选剔除目录不匹配槽位：{', '.join(invalid_list)}")
+                            eprint(f"[gemini-app-run] Removed conversations for a different folder: {', '.join(invalid_list)}")
 
             if code == 0 and resp.get("ok"):
                 break
             if time.time() >= dispatch_deadline_ts:
                 code = 13
                 if not resp.get("error"):
-                    resp = {"ok": False, "code": 13, "error": f"派发阶段超时（超过 {fmt_duration(dispatch_timeout_sec)} 未拿到会话）"}
+                    resp = {"ok": False, "code": 13, "error": f"Could not prepare a Gemini conversation within {fmt_duration(dispatch_timeout_sec)}"}
                 break
             if code == 14 and resp.get("dispatch_mode", "reuse") != "new_menu" and not is_maybe_sent(resp) and redispatch_count < MAX_REDISPATCH_NEW_CONV:
                 redispatch_count += 1
                 force_new_conv = True
                 eprint(
-                    f"[gemini-app-run] 警告：任务 {task_id} 派发发送失败（退出码 14），"
-                    f"改开新对话重派（第 {redispatch_count}/{MAX_REDISPATCH_NEW_CONV} 次）。"
+                    f"[gemini-app-run] Could not send task {task_id} (code 14). "
+                    f"Retrying in a new conversation ({redispatch_count}/{MAX_REDISPATCH_NEW_CONV})."
                 )
                 continue
             if code == 13 and resp.get("pool_all_busy") and time.time() < dispatch_deadline_ts:
@@ -7673,16 +7730,16 @@ def cmd_run(args) -> int:
                         "code": 13,
                         "pool_all_busy": True,
                         "error": (
-                            f"派发中止：连续 {pool_busy_retries} 次扫描未找到可用空闲复用槽位（pool_all_busy），"
-                            f"已停止重试避免持续切换侧边栏。可等待当前任务完成后重试，或执行 "
-                            f"\`gemini-app-run prepare-pool --dir {mount_dir or project_dir}\` 补充槽位。"
+                            f"No idle conversation was found after {pool_busy_retries} tries. "
+                            f"Try again after the running tasks finish (or add conversations with "
+                            f"\`gemini-app-run prepare-pool --dir {mount_dir or project_dir}\`)."
                         ),
                     }
                     break
                 wait_sec = min(pool_busy_wait_sec, max(0.0, dispatch_deadline_ts - time.time()))
                 eprint(
-                    f"[gemini-app-run] 复用槽位全忙（第 {pool_busy_retries}/{max_pool_busy_retries} 次），"
-                    f"{wait_sec:.1f}s 后重试..."
+                    f"[gemini-app-run] All conversations are busy ({pool_busy_retries}/{max_pool_busy_retries}). "
+                    f"Trying again in {wait_sec:.1f} seconds..."
                 )
                 wait_until = time.monotonic() + wait_sec
                 app_closed_during_wait = False
@@ -7692,17 +7749,17 @@ def cmd_run(args) -> int:
                         break
                     time.sleep(min(0.5, max(0.0, wait_until - time.monotonic())))
                 if app_closed_during_wait or (gemini_was_running and not get_gemini_app_pids()):
-                    resp = {"ok": False, "code": 13, "error": "检测到 Gemini.app 已被手动关闭，主动停止派发重试并避免强制拉起。"}
+                    resp = {"ok": False, "code": 13, "error": "Gemini was closed, so nothing was sent."}
                     break
                 continue
             break
 
     if code == 0 and resp.get("ok") and not (leased_conv_id or resp.get("conv_id")):
         code = 13
-        resp = {"ok": False, "error": "派发未拿到 conv_id"}
+        resp = {"ok": False, "error": "Could not identify the conversation that was sent"}
     if code != 0 or not resp.get("ok"):
         release_pool_lease(leased_conv_id, my_pid, last_done=False, last_outcome="failed")
-        err_msg = resp.get("error") or f"派发任务失败（退出码 {code}）"
+        err_msg = resp.get("error") or f"Could not send the request (code {code})"
         diag = extract_ax_lock_diagnostics(resp)
         state["status"] = "failed"
         state["app_state"] = "failed"
@@ -7715,7 +7772,7 @@ def cmd_run(args) -> int:
             state.update(diag)
         save_state(state_file, state)
         diag_note = f" [{format_ax_lock_diagnostics(diag)}]" if diag else ""
-        eprint(f"派发失败（退出码 {state['exit_code']}）：{err_msg}{diag_note}")
+        eprint(f"Could not send (code {state['exit_code']}): {err_msg}{diag_note}")
         return state["exit_code"]
 
     fg_sec = float(resp.get("foreground_sec", 0.0) or 0.0)
@@ -7926,7 +7983,7 @@ def cmd_run(args) -> int:
                 lease_last_outcome = "timeout"
                 state["stop_verified"] = stop_active_conversation(active_conv_id)
                 elapsed = round(now - started_ts, 2)
-                reason = f"等待超时（已等 {args.timeout} 分钟，实际 {fmt_duration(elapsed)}）：{detail}"
+                reason = f"Did not finish in time (limit {args.timeout} minutes, elapsed {fmt_duration(elapsed)}): {detail}"
                 state["status"] = "timeout"
                 if state.get("app_state") != "lost":
                     state["app_state"] = "failed"
@@ -7941,9 +7998,9 @@ def cmd_run(args) -> int:
                 state["elapsed_sec"] = elapsed
                 state["generate_seconds"] = elapsed
                 save_state(state_file, state)
-                eprint(f"错误（退出码 124）：{reason}")
-                eprint(f"  任务书副本：{brief_dst}")
-                eprint(f"  期望结果路径：{result_path}")
+                eprint(f"Error (code 124): {reason}")
+                eprint(f"  Request copy: {brief_dst}")
+                eprint(f"  Result file: {result_path}")
                 return 124
 
             if now - last_backup_check_ts >= backup_check_sec:
@@ -8054,7 +8111,7 @@ def cmd_run(args) -> int:
                             lease_last_outcome = "needs_attention"
                             state["stop_verified"] = stop_active_conversation(active_conv_id)
                             elapsed = round(now - started_ts, 2)
-                            reason = f"Gemini App 对话在等人确认(需要注意),会话 {active_conv_id}"
+                            reason = f"Gemini is waiting for your confirmation (conversation {active_conv_id})"
                             state["status"] = "failed"
                             state["app_state"] = "needs_attention"
                             state["finished_at"] = checked_iso
@@ -8062,7 +8119,7 @@ def cmd_run(args) -> int:
                             state["exit_code"] = EXIT_CODE_NEEDS_ATTENTION
                             state["elapsed_sec"] = elapsed
                             save_state(state_file, state)
-                            eprint(f"错误（退出码 {EXIT_CODE_NEEDS_ATTENTION}）：{reason}")
+                            eprint(f"Error (code {EXIT_CODE_NEEDS_ATTENTION}): {reason}")
                             return EXIT_CODE_NEEDS_ATTENTION
                         save_state(state_file, state)
                     elif chk_data.get("in_progress"):
@@ -8146,19 +8203,19 @@ def cmd_run(args) -> int:
                                 save_state(state_file, state)
                                 last_continue_check_ts = time.time()
                                 eprint(
-                                    f"[gemini-app-run] 任务 {task_id} 续跑提示可能已在会话 {active_conv_id} 发出（界面未刷新），"
-                                    f"按第 {continue_count}/{MAX_CONTINUE_COUNT} 次续跑处理，不再重发。"
+                                    f"[gemini-app-run] The request to continue task {task_id} may have reached conversation {active_conv_id}. "
+                                    f"Not sending it again to avoid a duplicate ({continue_count}/{MAX_CONTINUE_COUNT})."
                                 )
                             else:
                                 continue_send_fail_count += 1
-                                err_detail = c_data.get("error") or f"续跑发送失败（退出码 {c_code}）"
+                                err_detail = c_data.get("error") or f"Could not ask Gemini to continue (code {c_code})"
                                 state["app_state"] = "stopped_retrying"
                                 state["app_checked_at"] = datetime.datetime.now().isoformat(timespec="seconds")
                                 state["last_continue_error"] = err_detail
                                 save_state(state_file, state)
                                 eprint(
-                                    f"[gemini-app-run] 警告：任务 {task_id} 尝试在会话 {active_conv_id} 续跑失败"
-                                    f"（连续第 {continue_send_fail_count}/{MAX_CONTINUE_SEND_FAILS} 次）：{err_detail}"
+                                    f"[gemini-app-run] Could not continue task {task_id} in conversation {active_conv_id}"
+                                    f"（{continue_send_fail_count}/{MAX_CONTINUE_SEND_FAILS} 回目）: {err_detail}"
                                 )
                                 if continue_send_fail_count >= MAX_CONTINUE_SEND_FAILS:
                                     if redispatch_count < MAX_REDISPATCH_NEW_CONV:
@@ -8197,15 +8254,15 @@ def cmd_run(args) -> int:
                                             save_state(state_file, state)
                                             last_continue_check_ts = time.time()
                                             eprint(
-                                                f"[gemini-app-run] 任务 {task_id} 在会话 {old_cid} 连续 {MAX_CONTINUE_SEND_FAILS} 次续跑发送失败，"
-                                                f"已改开新对话 {active_conv_id} 重派（第 {redispatch_count}/{MAX_REDISPATCH_NEW_CONV} 次）。"
+                                                f"[gemini-app-run] Could not continue task {task_id} in conversation {old_cid} after {MAX_CONTINUE_SEND_FAILS} tries. "
+                                                f"Sent it again in new conversation {active_conv_id} ({redispatch_count}/{MAX_REDISPATCH_NEW_CONV})."
                                             )
                                         else:
                                             exit_code = r_code if r_code != 0 else 14
                                             elapsed = round(time.time() - started_ts, 2)
                                             reason = (
-                                                f"会话 {old_cid} 连续 {MAX_CONTINUE_SEND_FAILS} 次续跑发送失败，"
-                                                f"改开新对话重派仍失败：{r_resp.get('error') or f'退出码 {exit_code}'}"
+                                                f"Could not continue in conversation {old_cid} after {MAX_CONTINUE_SEND_FAILS} tries, "
+                                                f"and sending in a new conversation also failed: {r_resp.get('error') or f'code {exit_code}'}"
                                             )
                                             lease_last_done = False
                                             lease_last_outcome = "failed"
@@ -8217,14 +8274,14 @@ def cmd_run(args) -> int:
                                             state["redispatch_count"] = redispatch_count
                                             state["elapsed_sec"] = elapsed
                                             save_state(state_file, state)
-                                            eprint(f"错误（退出码 {exit_code}）：{reason}")
+                                            eprint(f"Error (code {exit_code}): {reason}")
                                             return exit_code
                                     else:
                                         exit_code = c_code if c_code != 0 else EXIT_CODE_CONTINUE_EXHAUSTED
                                         elapsed = round(time.time() - started_ts, 2)
                                         reason = (
-                                            f"会话 {active_conv_id} 连续 {continue_send_fail_count} 次续跑发送失败"
-                                            f"（已换新对话重派 {redispatch_count}/{MAX_REDISPATCH_NEW_CONV} 次仍失败）：{err_detail}"
+                                            f"Could not continue in conversation {active_conv_id} after {continue_send_fail_count} tries"
+                                            f" (new conversations tried: {redispatch_count}/{MAX_REDISPATCH_NEW_CONV}): {err_detail}"
                                         )
                                         lease_last_done = False
                                         lease_last_outcome = "continue_exhausted"
@@ -8237,7 +8294,7 @@ def cmd_run(args) -> int:
                                         state["redispatch_count"] = redispatch_count
                                         state["elapsed_sec"] = elapsed
                                         save_state(state_file, state)
-                                        eprint(f"错误（退出码 {exit_code}）：{reason}")
+                                        eprint(f"Error (code {exit_code}): {reason}")
                                         return exit_code
                         else:
                             final_chk_ok, final_chk_data = try_check_conv_status_nonblocking(active_conv_id, allow_tool=True)
@@ -8265,9 +8322,9 @@ def cmd_run(args) -> int:
                             lease_last_outcome = "continue_exhausted"
                             elapsed = round(time.time() - started_ts, 2)
                             reason = (
-                                f"会话 {active_conv_id} 提前停止，已续跑 {no_progress_continue_count}/{MAX_CONTINUE_COUNT} 次"
-                                f"（累计 {continue_count}/{max_total_continue_count} 次）仍未写出末行 DONE"
-                                f"（已运行 {fmt_duration(elapsed)}）：{detail_now}"
+                                f"Conversation {active_conv_id} stopped partway. Asked it to continue {no_progress_continue_count}/{MAX_CONTINUE_COUNT} times"
+                                f" (total {continue_count}/{max_total_continue_count}), but it did not finish"
+                                f"（経過 {fmt_duration(elapsed)}）: {detail_now}"
                             )
                             state["status"] = "failed"
                             state["app_state"] = "failed"
@@ -8279,9 +8336,9 @@ def cmd_run(args) -> int:
                             state["redispatch_count"] = redispatch_count
                             state["elapsed_sec"] = elapsed
                             save_state(state_file, state)
-                            eprint(f"错误（退出码 {EXIT_CODE_CONTINUE_EXHAUSTED}）：{reason}")
-                            eprint(f"  任务书副本：{brief_dst}")
-                            eprint(f"  期望结果路径：{result_path}")
+                            eprint(f"Error (code {EXIT_CODE_CONTINUE_EXHAUSTED}): {reason}")
+                            eprint(f"  Request copy: {brief_dst}")
+                            eprint(f"  Result file: {result_path}")
                             return EXIT_CODE_CONTINUE_EXHAUSTED
 
             sleep_for = min(poll_sec, max(0.2, deadline_ts - now))
@@ -8304,7 +8361,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("roots", nargs="*", help="配合 setup-roots 使用，自定义要预连的父目录列表")
     p.add_argument("--dir", help="项目文件夹路径（或 connect-folder / resolve-mount / prepare-pool / pool-free 的目标目录）")
     p.add_argument("--brief", help="任务书文件路径（将拷贝到 <项目文件夹>/.gemini-task/<时间戳>/brief.md）")
-    p.add_argument("--model", help="指定 Gemini.app 使用的模型名称（如 Neon / Hydrogen），不传则读取 GEMINI_APP_DEFAULT_MODEL 或沿用界面当前模型")
+    p.add_argument("--model", help="指定 Gemini.app 使用的模型名称（如 Neon / Helium），不传则读取 GEMINI_APP_DEFAULT_MODEL 或沿用界面当前模型")
     p.add_argument("--conv-id", help="指定复用或检查的会话 ID（followup 追问或 conv-health / rename-conv 使用）")
     p.add_argument("--conv-title", help="派发后把侧栏会话改成的标题（≤28 字）")
     p.add_argument("--title", help="配合 rename-conv 子命令使用的目标标题")
@@ -8649,7 +8706,7 @@ TOOLS = [
                 },
                 "model": {
                     "type": "string",
-                    "description": "可选：指定 Gemini.app 使用的模型名称（如 Neon / Hydrogen）；不传则沿用 GEMINI_APP_DEFAULT_MODEL 或当前界面模型",
+                    "description": "可选：指定 Gemini.app 使用的模型名称（如 Neon / Helium）；不传则沿用 GEMINI_APP_DEFAULT_MODEL 或当前界面模型",
                 },
                 "background": {
                     "type": "boolean",
@@ -8684,7 +8741,7 @@ TOOLS = [
                 },
                 "model": {
                     "type": "string",
-                    "description": "可选：指定 Gemini.app 使用的模型名称（如 Neon / Hydrogen）；不传则沿用 GEMINI_APP_DEFAULT_MODEL 或当前界面模型",
+                    "description": "可选：指定 Gemini.app 使用的模型名称（如 Neon / Helium）；不传则沿用 GEMINI_APP_DEFAULT_MODEL 或当前界面模型",
                 },
                 "background": {
                     "type": "boolean",
@@ -8787,7 +8844,7 @@ def _resolve_timeout_minutes(args: dict) -> float:
         return 15.0
     val = float(raw)
     if val <= 0:
-        raise ValueError("timeout/timeout_min 必须大于 0")
+        raise ValueError("timeout/timeout_min must be greater than 0")
     return val
 
 
@@ -8801,7 +8858,7 @@ def _resolve_wait_seconds(args: dict) -> float:
 def _require_str_arg(args: dict, key: str) -> str:
     val = args.get(key)
     if not isinstance(val, str) or not val.strip():
-        raise ValueError(f"缺少必填字符串参数: {key}")
+        raise ValueError(f"Missing required string argument: {key}")
     return val
 
 
@@ -8912,7 +8969,7 @@ def _run_dispatch(
 
     if rc != 0:
         err = stderr_text or stdout_text or f"exit {rc}"
-        return {"isError": True, "content": [{"type": "text", "text": f"执行失败 (exit {rc}): {err}"}]}
+        return {"isError": True, "content": [{"type": "text", "text": f"Could not run (exit {rc}): {err}"}]}
 
     # stdout 与 stderr 已分离，优先取 stdout 最后一行，再回退 task_meta.result_path，彻底不受 stderr 提示日志干扰
     result_path = ""
@@ -8960,7 +9017,7 @@ def _run_status(show_all: bool = False, task_id: str = "") -> dict:
     if tid:
         meta = _find_task_by_id(tid)
         if not meta:
-            return {"isError": True, "content": [{"type": "text", "text": f"未找到任务记录：{tid}"}]}
+            return {"isError": True, "content": [{"type": "text", "text": f"No record of this task: {tid}"}]}
         status_val = str(meta.get("status") or meta.get("app_state") or "unknown")
         error_val = str(meta.get("error") or "")
         pid_raw = meta.get("pid")
@@ -8977,7 +9034,7 @@ def _run_status(show_all: bool = False, task_id: str = "") -> dict:
                 error_val = str(meta.get("error") or "")
             if status_val in ("queued", "dispatching", "running"):
                 status_val = "exited"
-                error_val = error_val or "轮询进程已异常退出"
+                error_val = error_val or "The process watching the task stopped unexpectedly"
         result_path = str(meta.get("result_path") or "")
         result_text = _read_text_safe(result_path)
         payload = {
@@ -8989,6 +9046,8 @@ def _run_status(show_all: bool = False, task_id: str = "") -> dict:
             "elapsed_sec": meta.get("elapsed_sec"),
             "error": error_val,
             "exit_code": meta.get("exit_code"),
+            "backup_skipped": bool(meta.get("backup_skipped")),
+            "stop_verified": meta.get("stop_verified"),
             "result_path": result_path,
             "result": result_text,
         }

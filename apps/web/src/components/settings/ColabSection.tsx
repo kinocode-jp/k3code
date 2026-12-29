@@ -31,6 +31,7 @@ import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Spinner } from "../ui/spinner";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
+import { GeminiDockSection } from "./GeminiDockSection";
 import {
   GeminiAccountsSection,
   GoogleCloudSection,
@@ -39,7 +40,7 @@ import {
 import { SettingsRow, SettingsSection } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
 
-type GoogleManagementTab = "gemini" | "colab" | "workspace" | "cloud";
+type GoogleManagementTab = "gemini" | "dock" | "colab" | "workspace" | "cloud";
 
 declare module "@tanstack/react-router" {
   interface HistoryState {
@@ -85,7 +86,10 @@ export function ColabSection({
   );
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- ホストのサインイン待ち受けを持つ要求を、画面を離れたときに閉じる。
   useEffect(() => () => signIn?.controller.abort(), [signIn]);
-  const requestedTab = useLocation({ select: (location) => location.state.googleTab });
+  const requestedTab = useLocation({
+    select: ({ state, hash }) =>
+      state.googleTab ?? (hash.replace(/^#/, "") === "gemini-management" ? "dock" : undefined),
+  });
   const [selectedTab, setSelectedTab] = useState<{
     readonly requested: GoogleManagementTab | undefined;
     readonly tab: GoogleManagementTab;
@@ -269,6 +273,7 @@ export function ColabSection({
 
   const tabOptions: readonly { readonly id: GoogleManagementTab; readonly label: string }[] = [
     { id: "gemini", label: "Antigravity" },
+    { id: "dock", label: "GeminiDock" },
     { id: "colab", label: gt`Google Colab GPU` },
     { id: "workspace", label: gt`Google Workspace` },
     { id: "cloud", label: gt`Google Cloud` },
@@ -279,7 +284,7 @@ export function ColabSection({
       <SettingsSection
         {...searchable("colab-gpu")}
         variant="plain"
-        description={gt`Antigravity, Colab, Workspace and Cloud each manage their own sign-ins on this host.`}
+        description={gt`Antigravity, the Gemini app, Colab, Workspace and Cloud each manage their own sign-ins on this host.`}
       >
         <div className="px-3 sm:px-4">
           <ToggleGroup
@@ -300,6 +305,7 @@ export function ColabSection({
         </div>
       </SettingsSection>
       {tab === "gemini" && <GeminiAccountsSection environmentId={environmentId} />}
+      {tab === "dock" && <GeminiDockSection environmentId={environmentId} />}
       {tab === "workspace" && <GoogleWorkspaceSection environmentId={environmentId} />}
       {tab === "cloud" && <GoogleCloudSection environmentId={environmentId} />}
       {tab === "colab" && (

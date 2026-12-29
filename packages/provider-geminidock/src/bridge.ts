@@ -1,7 +1,9 @@
+import { appModels, defaultModel } from "./models.ts";
+
 // Inline so packaged desktop and headless servers use the same ACP stdio entry.
 // Python runs isolated (-I). Only the trusted installation directory is imported.
 export const bridge = String.raw`
-import json, os, subprocess, sys, uuid, time
+import json, os, queue, signal, subprocess, sys, threading, time, uuid
 from pathlib import Path
 
 frozen = getattr(sys, "frozen", False)
@@ -20,7 +22,16 @@ else:
     sys.path.insert(0, str(root))
 os.environ["GEMINI_APP_RUN_ALLOW_FOLDER_MENU"] = "1"
 os.environ["GEMINI_APP_RUN_ALLOW_OPEN_PANEL"] = "0"
+# 途中で止まるたびに続きを頼む回数の合計。長い作業を既定の 12 回で打ち切らない。
+os.environ["GEMINI_APP_RUN_MAX_TOTAL_CONTINUE"] = "200"
 import mcp_server as dock
+
+# 子プロセスに引き継がせると、依頼を横取りされたり起動が止まったりする。
+stdin = os.fdopen(os.dup(0), encoding="utf-8")
+os.dup2(os.open(os.devnull, os.O_RDONLY), 0)
+
+DEFAULT_MODEL = "${defaultModel}"
+MODELS = ${JSON.stringify([defaultModel, ...appModels])}
 
 def emit(**fields):
     print(json.dumps(dict(jsonrpc="2.0", **fields)), flush=True)
@@ -35,7 +46,39 @@ def call(name, **args):
         raise ValueError(text)
     return json.loads(text)
 
+def say(text):
+    emit(method="session/update",params=dict(sessionId=session,update=dict(sessionUpdate="agent_message_chunk",content=dict(type="text",text=text))))
+
+def notice(text):
+    # 画面側が英語の文を見て翻訳する（client-runtime の systemNoticeText）。
+    emit(method="session/update",params=dict(sessionId=session,update=dict(sessionUpdate="notice",severity="warning",title=text)))
+
+def without_marker(text):
+    lines = text.rstrip().split("\n")
+    return "\n".join(lines[:-1] if lines[-1].strip("\x60*_ \t\r") == "DONE" else lines).strip()
+
+def hide_task_files():
+    # Gemini との受け渡し用のファイルを、プロジェクトの Git の変更に出さない。
+    ignore = Path.cwd() / ".gemini-task" / ".gitignore"
+    try:
+        ignore.parent.mkdir(exist_ok=True)
+        if not ignore.exists():
+            ignore.write_bytes(b"*\n")
+    except OSError:
+        pass
+
+def stop(task):
+    # SIGTERM を受けた実行役が、Gemini の会話を止めてから終了する。
+    if task.get("status") in RUNNING and task.get("pid"):
+        try:
+            os.kill(int(task["pid"]), signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+
+RUNNING = ("running", "queued", "dispatching")
+
 def prompt(params):
+    global backup_noted
     if params["sessionId"] != session or not session:
         raise ValueError("Unknown GeminiDock session")
     blocks = params["prompt"]
@@ -52,40 +95,90 @@ def prompt(params):
         check = subprocess.run([sys.executable, "-I", str(cli), "check"], capture_output=True, text=True, timeout=180)
         if check.returncode:
             raise ValueError("Check Xcode Command Line Tools and Accessibility on the Mac. " + check.stderr[-1200:])
-    task = call("dispatch", dir=str(Path.cwd()), brief_text=brief, background=True)
-    deadline = time.monotonic() + 930
-    while task.get("status") in ("running", "queued", "dispatching"):
-        if not task.get("task_id") or time.monotonic() >= deadline:
-            raise ValueError("Check GeminiDock before retrying. Task " + str(task.get("task_id")))
-        time.sleep(2)
-        task = call("status", task_id=task["task_id"])
+    if cancelled.is_set():
+        return history, "cancelled"
+    hide_task_files()
+    # 分単位。成果が出続けている間は、部品がこの 3 倍（24 時間）まで延ばす。
+    task = call("dispatch", timeout=480, dir=str(Path.cwd()), brief_text=brief, background=True, **(dict() if model == DEFAULT_MODEL else dict(model=model)))
+    task_id, shown, stopping, signalled = task.get("task_id"), "", 0, False
+    while task.get("status") in RUNNING:
+        if not task_id:
+            raise ValueError("GeminiDock did not report a task. Check the Gemini app before retrying.")
+        if closed.is_set():
+            sys.exit(0)
+        if cancelled.is_set() and not stopping:
+            stopping = time.monotonic()
+        # 送信の途中で止めると、依頼だけが Gemini に残ることがある。送信が済むのを少し待つ。
+        if stopping and not signalled and (task["status"] == "running" or time.monotonic() - stopping > 25):
+            signalled = True
+            stop(task)
+        (closed if stopping else cancelled).wait(1 if stopping else 2)
+        task = call("status", task_id=task_id)
+        # 最後の行は書きかけか終わりの印かもしれないので、次の行が来るまで出さない。
+        ready = without_marker((task.get("result") or "").rpartition("\n")[0])
+        if not stopping and len(ready) > len(shown) and ready.startswith(shown):
+            say(ready[len(shown):])
+            shown = ready
+    if stopping and task.get("status") != "done":
+        if signalled and task.get("stop_verified") is not True:
+            notice("Could not confirm that Gemini stopped. Check Gemini on the Mac.")
+        return (history + "\nUser: " + text + "\nAssistant (stopped): " + shown)[-32000:], "cancelled"
     if task.get("status") != "done":
-        raise ValueError(task.get("error") or task.get("message") or "GeminiDock task failed")
-    answer = task["result"].rstrip().removesuffix("\nDONE").strip()
+        detail = task.get("error") or task.get("message") or "GeminiDock task failed"
+        code = task.get("exit_code")
+        raise ValueError(f"(exit {code}) {detail}" if code else detail)
+    answer = without_marker(task["result"])
     if not answer:
         raise ValueError("Empty GeminiDock result")
-    emit(method="session/update",params=dict(sessionId=session,update=dict(sessionUpdate="agent_message_chunk",content=dict(type="text",text=answer))))
-    return (history + "\nUser: " + text + "\nAssistant: " + answer)[-32000:]
+    # Gemini が途中の文を書き直した場合は、つなげずに完成版を出し直す。
+    rest = answer[len(shown):] if answer.startswith(shown) else "\n\n---\n\n" + answer
+    if rest:
+        say(rest)
+    if task.get("backup_skipped") and not backup_noted:
+        backup_noted = True
+        notice("Gemini ran this task without a backup. To undo its changes, use your own copy, such as Git.")
+    return (history + "\nUser: " + text + "\nAssistant: " + answer)[-32000:], "end_turn"
 
-session, history = None, ""
-for line in sys.stdin:
-    request = json.loads(line)
-    if "id" not in request:
-        continue
+session, history, model = None, "", DEFAULT_MODEL
+backup_noted = False
+requests, cancelled, closed = queue.Queue(), threading.Event(), threading.Event()
+
+def read_requests():
+    # 依頼の実行中も停止を受け取れるよう、読み取りだけを別に動かす。
+    for line in stdin:
+        request = json.loads(line)
+        if request.get("method") == "session/cancel":
+            cancelled.set()
+        elif "id" in request:
+            if request["method"] == "session/prompt":
+                cancelled.clear()
+            requests.put(request)
+    closed.set()
+    cancelled.set()
+    requests.put(None)
+
+threading.Thread(target=read_requests, daemon=True).start()
+while (request := requests.get()) is not None:
     method, params = request["method"], request.get("params", {})
     try:
         if method == "initialize":
             result = dict(protocolVersion=1,agentCapabilities={},authMethods=[])
         elif method == "session/new":
-            session, history = str(uuid.uuid4()), ""
-            result = dict(sessionId=session)
+            session, history, model, backup_noted = str(uuid.uuid4()), "", DEFAULT_MODEL, False
+            result = dict(sessionId=session,models=dict(currentModelId=model,availableModels=[dict(modelId=m,name=m) for m in MODELS]))
+        elif method == "session/set_model":
+            if params["sessionId"] != session or params["modelId"] not in MODELS:
+                emit(id=request["id"],error=dict(code=-32602,message="Unknown GeminiDock model"))
+                continue
+            model, result = params["modelId"], dict()
         elif method == "session/prompt":
-            history = prompt(params)
-            result = dict(stopReason="end_turn")
+            history, reason = prompt(params)
+            result = dict(stopReason=reason)
         else:
             emit(id=request["id"],error=dict(code=-32601,message="Method not found"))
             continue
         emit(id=request["id"],result=result)
     except Exception as error:
-        emit(id=request["id"],error=dict(code=-32000,message=str(error)))
+        # -32000 は ACP の「サインインが必要」専用。使うと本当の理由が隠れる。
+        emit(id=request["id"],error=dict(code=-32603,message=str(error)))
 `;

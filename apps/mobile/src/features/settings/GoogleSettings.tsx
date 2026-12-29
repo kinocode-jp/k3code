@@ -10,14 +10,16 @@ import {
   matchesColabTransport,
   type ColabLocation,
 } from "@t3tools/client-runtime/colab-storage";
-import { ProviderAccount } from "./SettingsProviderAccountsRouteScreen";
+import { GeminiDockSettings, ProviderAccount } from "./SettingsProviderAccountsRouteScreen";
 import { useSeenHighlight } from "./useSeenHighlight";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation } from "@react-navigation/native";
 import {
   AuthProvidersManageScope,
   AuthFilesystemReadScope,
+  ProviderDriverKind,
   ProviderInstanceId,
+  defaultInstanceIdForDriver,
   isManagedDriverAllowed,
   isManagedSettingPath,
   type GoogleWorkspaceService,
@@ -84,6 +86,20 @@ export function GoogleSettings({ targets }: { readonly targets: readonly Setting
 }
 
 const defaultAccount = ProviderInstanceId.make("antigravity");
+
+const dockDriver = ProviderDriverKind.make("geminidock");
+const dockInstance = defaultInstanceIdForDriver(dockDriver);
+
+function GeminiDock({ target }: { readonly target: SettingsTarget }) {
+  const { environmentId, serverConfig } = target;
+  const provider = useAtomValue(serverEnvironment.providersValueAtom(environmentId))?.find(
+    (candidate) => candidate.instanceId === dockInstance && candidate.driver === dockDriver,
+  );
+  const canManage = useEnvironmentScope(environmentId, AuthProvidersManageScope);
+  if (!provider || !canManage || !isManagedDriverAllowed(serverConfig.managedPolicy, dockDriver))
+    return null;
+  return <GeminiDockSettings environment={target} provider={provider} />;
+}
 
 function AntigravityAccounts({ target }: { readonly target: SettingsTarget }) {
   const gt = useGT();
@@ -534,6 +550,7 @@ function GoogleHost({ target }: { readonly target: SettingsTarget }) {
   const account = dashboard?.account;
   return (
     <>
+      <GeminiDock target={target} />
       <AntigravityAccounts target={target} />
       <SettingsSection title={gt`Kinocode`}>
         {row(gt`Google accounts`, () =>

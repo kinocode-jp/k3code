@@ -2,7 +2,7 @@ import {
   ProviderAdapterProtocolError,
   type ProviderAdapterSessionRuntime,
 } from "@t3tools/provider-core/server/ProviderAdapter";
-import { TextGenerationError } from "@t3tools/contracts";
+import { type ServerProvider, TextGenerationError } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { resolveSelfInvocation } from "@t3tools/shared/nodeRuntime";
 import { createModelCapabilities } from "@t3tools/shared/model";
@@ -27,7 +27,7 @@ import { makeManagedServerProvider } from "@t3tools/provider-core/server/managed
 import { makeManualOnlyProviderMaintenanceCapabilities } from "@t3tools/provider-core/server/maintenanceResolver";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
-import { setupStep } from "./setup.ts";
+import { setupReport } from "./setup.ts";
 import { buildServerProvider, spawnAndCollect } from "@t3tools/provider-core/server/snapshotProbe";
 import {
   haveProviderSnapshotSettingsChanged,
@@ -37,6 +37,8 @@ import type { ProviderTextGeneration } from "@t3tools/provider-core/server/textG
 import { GeminiDockSettings, kind } from "./settings.ts";
 import { prepareRuntime } from "./runtime.ts";
 import { bridge } from "./bridge.ts";
+import { appModels, defaultModel } from "./models.ts";
+import { geminiDockPromptFailure } from "./failure.ts";
 const unsupportedTextGeneration: ProviderTextGeneration = (() => {
   const unsupported = (operation: string) =>
     Effect.fail(
@@ -57,12 +59,11 @@ const unsupportedTextGeneration: ProviderTextGeneration = (() => {
 const capabilities = {
   ...base,
   threads: { ...base.threads, canRollbackThread: false },
-  turns: { ...base.turns, supportsInterrupt: false, supportsSteeringByInterruptRestart: false },
+  turns: { ...base.turns, supportsSteeringByInterruptRestart: false },
   streaming: {
     ...base.streaming,
     streamsReasoning: false,
     streamsToolOutput: false,
-    streamsAssistantText: false,
   },
   tools: {
     ...base.tools,
@@ -128,7 +129,7 @@ const create = Effect.fn("GeminiDock.create")(function* (input: MakeInput) {
       yield* run(python, ["-I", root + "/gemini-app-run", "check"]);
     }
     const report = yield* run(helper, ["check"]);
-    const step = yield* setupStep(report.stdout);
+    const { step, folders } = yield* setupReport(report.stdout);
     if (step === "accessibility" || step === "open") {
       // Reserve each first-run action exclusively across restarts and concurrent probes.
       const dir = home + "/Library/Application Support/K3 Code/GeminiDock";
@@ -143,12 +144,13 @@ const create = Effect.fn("GeminiDock.create")(function* (input: MakeInput) {
         );
       }).pipe(Effect.ignore);
     }
-    return step;
-  }).pipe(Effect.orElseSucceed(() => "error" as const));
+    return { step, folders };
+  }).pipe(Effect.orElseSucceed(() => ({ step: "error" as const, folders: undefined })));
   const check = Effect.fn("GeminiDock.check")(function* (probe: boolean) {
     const hasApp = supported && (yield* exists("/Applications/Gemini.app"));
     const installed = hasApp && (yield* Effect.forEach(binaries, exists)).every(Boolean);
-    const step = !supported
+    const report = hasApp && enabled && installed && probe ? yield* inspect : undefined;
+    const step: ServerProvider["geminiDockSetup"] = !supported
       ? "unsupported"
       : !hasApp
         ? "install"
@@ -156,9 +158,7 @@ const create = Effect.fn("GeminiDock.create")(function* (input: MakeInput) {
           ? undefined
           : !installed
             ? "error"
-            : probe
-              ? yield* inspect
-              : undefined;
+            : report?.step;
     return stamp({
       ...buildServerProvider({
         driver: kind,
@@ -172,12 +172,18 @@ const create = Effect.fn("GeminiDock.create")(function* (input: MakeInput) {
         },
         models: [
           {
-            slug: "default",
+            slug: defaultModel,
             name: "Gemini Task",
             isCustom: false,
             isDefault: true,
             capabilities: createModelCapabilities({ optionDescriptors: [] }),
           },
+          ...appModels.map((name) => ({
+            slug: name,
+            name,
+            isCustom: false,
+            capabilities: createModelCapabilities({ optionDescriptors: [] }),
+          })),
         ],
         probe: {
           installed,
@@ -200,6 +206,7 @@ const create = Effect.fn("GeminiDock.create")(function* (input: MakeInput) {
         },
       }),
       geminiDockSetup: step,
+      geminiDockFolders: report?.folders,
       supportsTextGeneration: false,
     });
   });
@@ -229,6 +236,9 @@ const create = Effect.fn("GeminiDock.create")(function* (input: MakeInput) {
     flavor: {
       driver: kind,
       capabilities,
+      promptFailure: geminiDockPromptFailure,
+      // 会話の文脈はこのプロセスだけが持つ。終わらせると要約からのやり直しになる。
+      idleTimeoutMs: 24 * 60 * 60_000,
       makeRuntime: Effect.fn("GeminiDock.runtime")(function* ({
         runtimePolicy,
         processEnvironment: _env,
@@ -261,6 +271,9 @@ const create = Effect.fn("GeminiDock.create")(function* (input: MakeInput) {
         const context = yield* Layer.build(
           Runtime.layer({
             ...options,
+            // 停止は Gemini 側の会話が止まるまで待つ。画面の操作なので、既定の 15 秒では足りない。
+            cancelBehavior: "wait-for-prompt",
+            cancelTimeout: "60 seconds",
             mcpServers: [],
             acpMcpServers: [],
             httpMcpServers: [],

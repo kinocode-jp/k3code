@@ -170,6 +170,7 @@ vi.mock(import("../ProviderUpdatesAction"), async (original) => ({
 
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { providerManualRefreshStampAtom } from "../../state/server";
+import { GeminiDockSection } from "./GeminiDockSection";
 import { EnvironmentProviderSettings } from "./ProviderSettingsPanel";
 
 const environmentId = EnvironmentId.make("remote-device");
@@ -224,6 +225,14 @@ function panel(options?: {
   );
 }
 
+function dockPanel() {
+  return (
+    <RegistryContext.Provider value={appAtomRegistry}>
+      <GeminiDockSection environmentId={environmentId} />
+    </RegistryContext.Provider>
+  );
+}
+
 // The section header and the end of the provider list both offer Add provider.
 
 async function setup() {
@@ -259,7 +268,7 @@ describe("EnvironmentProviderSettings routing", () => {
     expect(state.updateSettings).not.toHaveBeenCalled();
   });
 
-  it("enables GeminiDock from Gemini management on the selected environment", async () => {
+  it("enables GeminiDock on the selected environment", async () => {
     await setup();
     const instanceId = ProviderInstanceId.make("geminidock");
     const driver = ProviderDriverKind.make("geminidock");
@@ -273,8 +282,7 @@ describe("EnvironmentProviderSettings routing", () => {
         geminiDockSetup: "install",
       },
     ]);
-    await using _screen = await render(panel());
-    await expect.element(page.getByText("Gemini management")).toBeVisible();
+    await using _screen = await render(dockPanel());
     await expect
       .element(page.getByRole("link", { name: "Download Gemini for Mac" }))
       .toHaveAttribute("href", "https://gemini.google/desktop/");
@@ -282,13 +290,14 @@ describe("EnvironmentProviderSettings routing", () => {
     const toggle = page.getByRole("switch", { name: "GeminiDock", exact: true });
     await expect.element(toggle).not.toBeChecked();
     await userEvent.click(toggle);
-    expect(state.mutateProviderInstance).toHaveBeenCalledWith(
-      { operation: "upsert", instanceId, instance: { driver, enabled: true } },
-      {},
-    );
+    expect(state.mutateProviderInstance).toHaveBeenCalledWith({
+      operation: "upsert",
+      instanceId,
+      instance: { driver, enabled: true },
+    });
   });
 
-  it("turns off GeminiDock without losing the existing instance settings", async () => {
+  it("lists connected folders and turns off GeminiDock without losing the existing instance settings", async () => {
     await setup();
     const instanceId = ProviderInstanceId.make("geminidock");
     const driver = ProviderDriverKind.make("geminidock");
@@ -296,16 +305,24 @@ describe("EnvironmentProviderSettings routing", () => {
     state.settings = { ...DEFAULT_UNIFIED_SETTINGS, providerInstances: { [instanceId]: instance } };
     await setProviders([
       provider(),
-      { ...provider(), instanceId, driver, supportsTextGeneration: false },
+      {
+        ...provider(),
+        instanceId,
+        driver,
+        supportsTextGeneration: false,
+        geminiDockFolders: ["/Users/me/projects"],
+      },
     ]);
-    await using _screen = await render(panel());
+    await using _screen = await render(dockPanel());
+    await expect.element(page.getByText("/Users/me/projects")).toBeVisible();
     const toggle = page.getByRole("switch", { name: "GeminiDock", exact: true });
     await expect.element(toggle).toBeChecked();
     await userEvent.click(toggle);
-    expect(state.mutateProviderInstance).toHaveBeenCalledWith(
-      { operation: "upsert", instanceId, instance: { ...instance, enabled: false } },
-      {},
-    );
+    expect(state.mutateProviderInstance).toHaveBeenCalledWith({
+      operation: "upsert",
+      instanceId,
+      instance: { ...instance, enabled: false },
+    });
   });
 
   it("updates one provider instance without sending a stale whole map", async () => {
