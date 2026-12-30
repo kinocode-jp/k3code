@@ -79,12 +79,21 @@ def handle_request(request):
                 None,
             ][step]
             return reply(status="running" if waiting else "done",task_id="ask",result="ok\nDONE\n",**(dict(waiting,needs_attention=True,attention_read_at=step) if waiting else dict()))
+        if args["task_id"] == "missed":
+            # 答えは 2 回とも届かない。1 枚目は残り、2 枚目はもう片付いている。
+            if answers:
+                polls.append(1)
+            card = None if len(answers) > 1 else "Stuck" if len(polls) < 3 else "Gone"
+            return reply(status="running" if card else "done",task_id="missed",result="ok\nDONE\n",**(dict(needs_attention=True,attention_text=card,attention_details="d",attention_choices=["Stop","Continue"],attention_read_at=len(answers)) if card else dict()))
         if args["task_id"] == "steps":
             polls.append(1)
             return reply(status="running" if len(polls) == 1 else "done",task_id="steps",result="alpha\nbeta\nDONE\n")
         running = long.poll() is None
         return reply(status="running" if running else "cancelled",task_id="t",pid=long.pid,conv_id="c",result="one\ntwo\nhalf")
     if request["params"]["name"] == "answer":
+        if args["task_id"] == "missed":
+            answers.append(1)
+            return reply(answered=False)
         assert args == dict(task_id="ask",card="Use a remote computer?\nDon't allow / Allow once",details="It runs in the cloud.",choice="Allow once")
         answers.append(1)
         return reply(answered=True)
@@ -100,6 +109,10 @@ def handle_request(request):
     if text.endswith("ask"):
         polls.clear()
         return reply(status="running",task_id="ask")
+    if text.endswith("missed"):
+        polls.clear()
+        answers.clear()
+        return reply(status="running",task_id="missed")
     if text.endswith("steps"):
         return reply(status="running",task_id="steps")
     if text == "fail":
@@ -139,9 +152,17 @@ def handle_request(request):
         Effect.forkScoped,
       );
       const asked: Array<string> = [];
+      const missed: Array<string> = [];
       const withdrawn: Array<string> = [];
       yield* runtime.handleElicitation((request, { requestId }) => {
         asked.push(requestId);
+        if (request.message !== "Use a remote computer?\n\nIt runs in the cloud.") {
+          missed.push(request.message);
+          const again = missed.filter((message) => message === request.message).length > 1;
+          return again || !request.message.endsWith("\n\nd")
+            ? Effect.never
+            : Effect.succeed({ action: "accept", content: { answer: "Continue" } });
+        }
         if (asked.length > 1) return Effect.never;
         expect(request.message).toBe("Use a remote computer?\n\nIt runs in the cloud.");
         expect(
@@ -193,6 +214,11 @@ def handle_request(request):
       expect(answer).toContain("Unreadable card");
       expect(asked).toHaveLength(2);
       expect(withdrawn).toEqual([asked[1]]);
+      missed.length = 0;
+      answer = "";
+      yield* send("missed");
+      expect(missed).toEqual(["Stuck\n\nd", "Stuck\n\nd", "Gone\n\nd"]);
+      expect(answer.split("waiting for your confirmation")).toHaveLength(2);
       yield* runtime.newSession();
       const failure = yield* Effect.flip(send("fail"));
       expect(failure.message).toContain("no available slot");

@@ -83,6 +83,7 @@ export const checkStoreVersion = Effect.fn("MicrosoftStore.checkVersion")(functi
 // Windows.Services.Store の StoreContext で、ストアが配っている自分の更新を確認なしで取り込む。
 // 子プロセスはアプリのパッケージの身元を受け継ぐので、PowerShell からでもこのアプリの更新として扱われる。
 // 取り込みが終わるとストアがアプリを閉じるため、最後の行は届かないことがある。
+// 更新の一覧は System.__ComObject で届き、Count は常に 1、取り込みの引数にも渡せない。型付きの List に移して使う。
 const STORE_INSTALL_SCRIPT = `
 $ErrorActionPreference = 'Stop'
 try {
@@ -95,7 +96,11 @@ try {
   $progress = $methods | Where-Object { $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperationWithProgress\`2' } | Select-Object -First 1
   $context = [Windows.Services.Store.StoreContext]::GetDefault()
   $task = $op.MakeGenericMethod([System.Collections.Generic.IReadOnlyList[Windows.Services.Store.StorePackageUpdate]]).Invoke($null, @($context.GetAppAndOptionalStorePackageUpdatesAsync()))
-  $updates = $task.GetAwaiter().GetResult()
+  $offered = $task.GetAwaiter().GetResult()
+  $count = [System.Collections.Generic.IReadOnlyCollection[Windows.Services.Store.StorePackageUpdate]].GetProperty('Count').GetValue($offered)
+  $item = [System.Collections.Generic.IReadOnlyList[Windows.Services.Store.StorePackageUpdate]].GetProperty('Item')
+  $updates = New-Object 'System.Collections.Generic.List[Windows.Services.Store.StorePackageUpdate]'
+  for ($i = 0; $i -lt $count; $i++) { $updates.Add($item.GetValue($offered, @($i))) }
   if ($updates.Count -eq 0) { [Console]::Out.WriteLine('none'); exit 0 }
   if (-not $context.CanSilentlyDownloadStorePackageUpdates) { [Console]::Out.WriteLine('blocked'); exit 0 }
   [Console]::Out.WriteLine('started')

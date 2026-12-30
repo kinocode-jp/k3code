@@ -3976,6 +3976,7 @@ if cmd == "conv-status" {
     let sel = isElementOrRowSelected(item.element)
     let isSelected = sel.btnSelected || sel.btnValueSelected || sel.parentRowSelected
     var toolAllowed: String?
+    var backupSkipped: Bool?
     var attention: AttentionCard?
     if needsAttention && allowTool {
         if !isSelected { axPress(item.element) }
@@ -3984,7 +3985,9 @@ if cmd == "conv-status" {
         }
         if selected, let window = getMainWindow(axApp) {
             toolAllowed = allowToolConfirmation(window)
-            if toolAllowed == nil { attention = readAttentionCard(window) }
+            // バックアップの警告は人に聞かずに続ける。押せなかったときだけ質問に回す。
+            if toolAllowed == nil && dismissBackupLimitCardIfPresent(axApp) { backupSkipped = true }
+            if toolAllowed == nil && backupSkipped == nil { attention = readAttentionCard(window) }
         }
     }
     let tStop0 = CFAbsoluteTimeGetCurrent()
@@ -4002,6 +4005,7 @@ if cmd == "conv-status" {
         code: 0,
         message: needsAttention ? "会话需要注意(等待确认)" : (inProgress ? "会话进行中" : "会话已停止"),
         gemini_running: true,
+        backup_skipped: backupSkipped,
         conv_id: convId,
         conv_found: true,
         in_progress: inProgress,
@@ -8225,7 +8229,7 @@ def cmd_run(args) -> int:
                     if (
                         chk_ok
                         and chk_data.get("conv_found")
-                        and not any(chk_data.get(key) for key in ("needs_attention", "in_progress", "tool_allowed"))
+                        and not any(chk_data.get(key) for key in ("needs_attention", "in_progress", "tool_allowed", "backup_skipped"))
                     ):
                         # 答えた直後の短い空白を停止と取り違えて、続きを頼まない。
                         needs_attention_since = None
@@ -8300,8 +8304,14 @@ def cmd_run(args) -> int:
                         if no_progress_continue_count > 0:
                             no_progress_continue_count = 0
                     state["continue_count"] = continue_count
-                    if chk_data.get("tool_allowed"):
-                        eprint(f"[gemini-app-run] [{checked_iso}] 会话 {active_conv_id} 已允许工具 {chk_data['tool_allowed']}")
+                    if chk_data.get("tool_allowed") or chk_data.get("backup_skipped"):
+                        if chk_data.get("backup_skipped"):
+                            # 片付けた直後は印が残ることがあり、確認待ちと取り違える。
+                            last_attention_check_ts = now
+                            state["backup_skipped"] = True
+                            state["backup_skipped_count"] = int(state.get("backup_skipped_count", 0)) + 1
+                        else:
+                            eprint(f"[gemini-app-run] [{checked_iso}] 会话 {active_conv_id} 已允许工具 {chk_data['tool_allowed']}")
                         if no_progress_continue_count > 0:
                             no_progress_continue_count = 0
                         last_progress_file_activity = max(last_progress_file_activity, latest_file_activity)
@@ -8525,7 +8535,11 @@ def cmd_run(args) -> int:
                         else:
                             final_chk_ok, final_chk_data = try_check_conv_status_nonblocking(active_conv_id, allow_tool=True)
                             if final_chk_ok and final_chk_data.get("conv_found"):
-                                if final_chk_data.get("tool_allowed") or final_chk_data.get("in_progress"):
+                                if final_chk_data.get("backup_skipped"):
+                                    last_attention_check_ts = time.time()
+                                    state["backup_skipped"] = True
+                                    state["backup_skipped_count"] = int(state.get("backup_skipped_count", 0)) + 1
+                                if any(final_chk_data.get(key) for key in ("tool_allowed", "backup_skipped", "in_progress")):
                                     no_progress_continue_count = 0
                                     state["no_progress_continue_count"] = no_progress_continue_count
                                     state["app_state"] = "working"
