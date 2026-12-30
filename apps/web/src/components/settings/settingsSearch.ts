@@ -1349,11 +1349,15 @@ const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "gemini-management",
-    title: msg("GeminiDock"),
+    title: msg("Gemini Web"),
     to: "/settings/tools",
     scope: "environment",
     environmentOnly: true,
-    searchTerms: [msg("Connected folders"), msg("Gemini app for Mac Gemini Task")],
+    searchTerms: [
+      msg("GeminiDock"),
+      msg("Connected folders"),
+      msg("Gemini app for Mac Gemini Task"),
+    ],
   },
   {
     id: "colab-gpu",

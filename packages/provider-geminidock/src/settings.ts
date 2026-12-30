@@ -2,7 +2,7 @@ import { makeProviderSettingsSchema, ProviderDriverKind } from "@t3tools/contrac
 import * as Schema from "effect/Schema";
 import * as Effect from "effect/Effect";
 
-export const kind = ProviderDriverKind.make("geminidock");
+export const kind = ProviderDriverKind.make("geminiWeb");
 export const GeminiDockSettings = makeProviderSettingsSchema(
   {
     enabled: Schema.Boolean.pipe(

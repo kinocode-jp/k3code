@@ -3,7 +3,7 @@ import { GeminiDockSettings, kind } from "./settings.ts";
 
 export const geminiDockClient = defineProviderClient({
   driverKind: kind,
-  label: "GeminiDock",
+  label: "Gemini Web",
   featured: false,
   settingsSchema: GeminiDockSettings,
   icon: {

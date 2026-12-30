@@ -25,7 +25,7 @@ import { Switch } from "../ui/switch";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
 
-const driver = ProviderDriverKind.make("geminidock");
+const driver = ProviderDriverKind.make("geminiWeb");
 const instanceId = defaultInstanceIdForDriver(driver);
 
 export function GeminiDockSection({ environmentId }: { environmentId: EnvironmentId }) {
@@ -52,7 +52,7 @@ export function GeminiDockSection({ environmentId }: { environmentId: Environmen
     return (
       <SettingsSection {...section}>
         <SettingsRow
-          title="GeminiDock"
+          title={gt`Gemini Web`}
           description={gt`This environment does not support this setting. Update K3 Code on it.`}
         />
       </SettingsSection>
@@ -70,7 +70,7 @@ export function GeminiDockSection({ environmentId }: { environmentId: Environmen
     open: gt`Open Gemini on the Mac and sign in.`,
     folder: gt`In Gemini on the Mac, sign in and add your project under Settings → Tasks → Connected folders.`,
     ready: gt`Folder access detected. Choose Gemini Task and Full access in a connected project.`,
-    error: gt`Could not check GeminiDock. Restart K3 Code on the Mac and try again.`,
+    error: gt`Could not check Gemini Web. Restart K3 Code on the Mac and try again.`,
   };
   async function setEnabled(next: boolean) {
     setSaving(true);
@@ -90,7 +90,7 @@ export function GeminiDockSection({ environmentId }: { environmentId: Environmen
   return (
     <SettingsSection {...section}>
       <SettingsRow
-        title="GeminiDock"
+        title={gt`Gemini Web`}
         description={
           step
             ? guidance[step]
@@ -98,7 +98,7 @@ export function GeminiDockSection({ environmentId }: { environmentId: Environmen
         }
         control={
           <Switch
-            aria-label="GeminiDock"
+            aria-label={gt`Gemini Web`}
             checked={enabled}
             disabled={
               saving ||

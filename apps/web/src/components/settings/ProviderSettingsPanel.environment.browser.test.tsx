@@ -270,8 +270,8 @@ describe("EnvironmentProviderSettings routing", () => {
 
   it("enables GeminiDock on the selected environment", async () => {
     await setup();
-    const instanceId = ProviderInstanceId.make("geminidock");
-    const driver = ProviderDriverKind.make("geminidock");
+    const instanceId = ProviderInstanceId.make("geminiWeb");
+    const driver = ProviderDriverKind.make("geminiWeb");
     await setProviders([
       {
         ...provider(),
@@ -287,7 +287,7 @@ describe("EnvironmentProviderSettings routing", () => {
       .element(page.getByRole("link", { name: "Download Gemini for Mac" }))
       .toHaveAttribute("href", "https://gemini.google/desktop/");
     await expect.element(page.getByText(/Install Gemini in Applications/)).toBeVisible();
-    const toggle = page.getByRole("switch", { name: "GeminiDock", exact: true });
+    const toggle = page.getByRole("switch", { name: "Gemini Web", exact: true });
     await expect.element(toggle).not.toBeChecked();
     await userEvent.click(toggle);
     expect(state.mutateProviderInstance).toHaveBeenCalledWith({
@@ -299,8 +299,8 @@ describe("EnvironmentProviderSettings routing", () => {
 
   it("lists connected folders and turns off GeminiDock without losing the existing instance settings", async () => {
     await setup();
-    const instanceId = ProviderInstanceId.make("geminidock");
-    const driver = ProviderDriverKind.make("geminidock");
+    const instanceId = ProviderInstanceId.make("geminiWeb");
+    const driver = ProviderDriverKind.make("geminiWeb");
     const instance = { driver, enabled: true, displayName: "Work Mac" };
     state.settings = { ...DEFAULT_UNIFIED_SETTINGS, providerInstances: { [instanceId]: instance } };
     await setProviders([
@@ -315,7 +315,7 @@ describe("EnvironmentProviderSettings routing", () => {
     ]);
     await using _screen = await render(dockPanel());
     await expect.element(page.getByText("/Users/me/projects")).toBeVisible();
-    const toggle = page.getByRole("switch", { name: "GeminiDock", exact: true });
+    const toggle = page.getByRole("switch", { name: "Gemini Web", exact: true });
     await expect.element(toggle).toBeChecked();
     await userEvent.click(toggle);
     expect(state.mutateProviderInstance).toHaveBeenCalledWith({

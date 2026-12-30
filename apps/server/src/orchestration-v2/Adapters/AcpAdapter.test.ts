@@ -4323,6 +4323,43 @@ describe("AcpAdapter", () => {
       }).pipe(Effect.provide(layerTest)),
   );
 
+  it.effect("closes a question the agent withdraws without ending the turn", () =>
+    Effect.gen(function* () {
+      let withdraw: AcpAdapterExtensionContext["withdrawUserInput"] | undefined;
+      const acp = yield* openAcpHarness({
+        runtimeMode: "full-access",
+        flavor: {
+          registerExtensions: (ctx) => Effect.sync(() => void (withdraw = ctx.withdrawUserInput)),
+        },
+        runtime: {
+          onPrompt: Effect.fn("withdraw.onPrompt")(function* (_p, _o, ctrl) {
+            const response = yield* ctrl.requestElicitation({
+              sessionId: SESSION_ID,
+              message: "Allow?",
+              mode: "form",
+              requestedSchema: {
+                type: "object",
+                properties: { answer: { type: "string", enum: ["Yes", "No"] } },
+                required: ["answer"],
+              },
+            });
+            assert.deepStrictEqual(response, { action: "cancel" });
+            return END_TURN;
+          }),
+        },
+      });
+      const turn = yield* acp.thread.startTurn("go");
+      yield* turn.awaitRequest();
+      yield* withdraw!("another-request");
+      yield* withdraw!("fake-req-1");
+      assert.equal((yield* turn.awaitTerminal()).status, "completed");
+      assert.deepEqual(
+        acp.eventsOf("runtime_request.updated").map((event) => event.runtimeRequest.status),
+        ["pending", "cancelled"],
+      );
+    }).pipe(Effect.provide(layerTest)),
+  );
+
   it.effect("retains finalized ACP prompts until every wire call settles", () =>
     Effect.gen(function* () {
       const prompts =

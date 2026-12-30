@@ -151,6 +151,9 @@ struct JSONResult: Codable {
     var stopped: Bool?
     var tool_allowed: String?
     var attention_text: String?
+    var attention_details: String?
+    var attention_choices: [String]?
+    var attention_answered: Bool?
     var renamed: Bool?
     var conv_title: String?
     var model_tier: String?
@@ -3749,8 +3752,18 @@ func allowToolConfirmation(_ window: AXUIElement) -> String? {
     return nil
 }
 
-// 確認カードの見出しと選択肢を読むだけで、何も押さない。
-func attentionCardText(_ window: AXUIElement) -> String? {
+struct AttentionCard {
+    let heading: String
+    let details: String
+    let choices: [(name: String, button: AXUIElement)]
+    var text: String {
+        let names = choices.map { $0.name }.joined(separator: " / ")
+        return String((names.isEmpty ? heading : heading + "\\n" + names).prefix(600))
+    }
+}
+
+// 確認カードを読むだけで、何も押さない。
+func readAttentionCard(_ window: AXUIElement) -> AttentionCard? {
     func label(_ el: AXUIElement) -> String {
         return [kAXTitleAttribute, kAXValueAttribute, kAXDescriptionAttribute]
             .map { axString(el, $0).trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -3773,12 +3786,86 @@ func attentionCardText(_ window: AXUIElement) -> String? {
         if let heading = headings.last.map(label), !heading.isEmpty {
             var buttons: [AXUIElement] = []
             axFindAll(card, maxDepth: 4, pred: isChoice, out: &buttons)
-            let names = buttons.map(label).filter { !$0.isEmpty }.joined(separator: " / ")
-            return String((names.isEmpty ? heading : heading + "\\n" + names).prefix(600))
+            let named = buttons.map { (name: label($0), button: $0) }.filter { !$0.name.isEmpty }
+            var texts: [AXUIElement] = []
+            axFindAll(card, maxDepth: 8, pred: { axString($0, kAXRoleAttribute) == "AXStaticText" }, out: &texts)
+            var seen = Set(named.map { $0.name } + [heading])
+            let details = texts.map(label).filter { !$0.isEmpty && seen.insert($0).inserted }
+            return AttentionCard(
+                heading: heading,
+                details: String(details.joined(separator: "\\n").prefix(2000)),
+                choices: named
+            )
         }
         container = axParent(card)
     }
     return nil
+}
+
+func isConversationSelected(_ axApp: AXUIElement, convId: String) -> Bool {
+    guard let window = getMainWindow(axApp),
+          let current = findSidebarConversationById(window, convId: convId) else { return false }
+    let state = isElementOrRowSelected(current.element)
+    return state.btnSelected || state.btnValueSelected || state.parentRowSelected
+}
+
+// K3 Code で選ばれた答えを押す。読んだときと同じカードで、同じ名前のボタンが 1 つのときだけ押す。
+// 同じ見出しで別の操作を聞くことがあるので、説明まで一致しなければ押さない。
+if cmd == "answer-attention" {
+    var values: [String: String] = [:]
+    var i = 1
+    while i + 1 < args.count {
+        values[args[i]] = args[i + 1]
+        i += 2
+    }
+    let convId = values["--conv-id"] ?? ""
+    let expected = values["--card"] ?? ""
+    let expectedDetails = values["--details"] ?? ""
+    let choice = values["--choice"] ?? ""
+    func fail(_ code: Int, _ message: String) -> Never {
+        emitAndExit(JSONResult(ok: false, code: code, error: message, conv_id: convId, attention_answered: false))
+    }
+    if convId.isEmpty || expected.isEmpty || choice.isEmpty {
+        fail(2, "answer-attention needs --conv-id, --card and --choice")
+    }
+    guard let app = getGeminiApp() else { fail(11, "Gemini is not running") }
+    let axApp = AXUIElementCreateApplication(app.processIdentifier)
+    guard case .window = getMainWindowWithSafeWakeDetailed(axApp), ensureSidebarVisible(axApp) else {
+        fail(11, "The Gemini window could not be read")
+    }
+    let search = findSidebarConversationWithScroll(axApp, convId: convId)
+    func finish(_ code: Int, _ message: String) -> Never {
+        _ = restoreSidebarScrollPosition(axApp, scrollBefore: search.scrollBefore, didScroll: search.scrolled)
+        if code != 0 { fail(code, message) }
+        emitAndExit(JSONResult(ok: true, code: 0, message: message, conv_id: convId, attention_answered: true))
+    }
+    guard let item = search.item, isSidebarItemNeedsAttention(item.desc) else {
+        finish(13, "This conversation is not waiting for an answer")
+    }
+    if !isConversationSelected(axApp, convId: convId) {
+        axPress(item.element)
+        guard waitUntil(timeoutSec: kConvSwitchTimeoutSec, { isConversationSelected(axApp, convId: convId) }) else {
+            finish(14, "The conversation could not be opened")
+        }
+        // 切り替えた直後は、前の会話のカードが残っていることがある。
+        usleep(1_000_000)
+    }
+    guard let window = getMainWindow(axApp), let card = readAttentionCard(window), card.text == expected, card.details == expectedDetails else {
+        finish(13, "Gemini is now showing something else")
+    }
+    let matches = card.choices.filter { $0.name == choice }
+    guard matches.count == 1, axBool(matches[0].button, kAXEnabledAttribute) == true else {
+        finish(14, "The button could not be pressed")
+    }
+    // 押せても失敗が返ることがある。戻り値ではなくカードの変化で判断し、押し直さない。
+    axPress(matches[0].button)
+    let changed = waitUntil(timeoutSec: 5.0) {
+        guard let now = getMainWindow(axApp) else { return false }
+        let next = readAttentionCard(now)
+        return next?.text != expected || next?.details != expectedDetails
+    }
+    if !changed { finish(14, "The card is still showing") }
+    finish(0, "Answered")
 }
 
 if cmd == "conv-status" {
@@ -3889,18 +3976,15 @@ if cmd == "conv-status" {
     let sel = isElementOrRowSelected(item.element)
     let isSelected = sel.btnSelected || sel.btnValueSelected || sel.parentRowSelected
     var toolAllowed: String?
-    var attentionText: String?
+    var attention: AttentionCard?
     if needsAttention && allowTool {
         if !isSelected { axPress(item.element) }
         let selected = waitUntil(timeoutSec: kConvSwitchTimeoutSec) {
-            guard let window = getMainWindow(axApp),
-                  let current = findSidebarConversationById(window, convId: convId) else { return false }
-            let state = isElementOrRowSelected(current.element)
-            return state.btnSelected || state.btnValueSelected || state.parentRowSelected
+            isConversationSelected(axApp, convId: convId)
         }
         if selected, let window = getMainWindow(axApp) {
             toolAllowed = allowToolConfirmation(window)
-            if toolAllowed == nil { attentionText = attentionCardText(window) }
+            if toolAllowed == nil { attention = readAttentionCard(window) }
         }
     }
     let tStop0 = CFAbsoluteTimeGetCurrent()
@@ -3929,7 +4013,9 @@ if cmd == "conv-status" {
         sidebar_scroll_before: search.scrollBefore,
         sidebar_scroll_after: scrollAfter,
         tool_allowed: toolAllowed,
-        attention_text: attentionText,
+        attention_text: attention?.text,
+        attention_details: attention?.details,
+        attention_choices: attention?.choices.map { $0.name },
         step_timings_ms: [
             "ensure_sidebar_ms": ensureSidebarMs,
             "find_conv_ms": findConvMs,
@@ -4982,6 +5068,10 @@ MIN_BACKUP_CHECK_INTERVAL_SEC = 0.2
 CONTINUE_CHECK_INTERVAL_SEC = 60.0
 # 確認待ちだけを早く見つけるための間隔。続きを頼む判定は早めない。
 ATTENTION_CHECK_INTERVAL_SEC = 10.0
+# カードを読むには Gemini の表示をその会話に切り替える。待っている間は、たまにしか読み直さない。
+ATTENTION_REREAD_SEC = 300.0
+ANSWER_LOCK_WAIT_SEC = 20.0
+ANSWER_HELPER_TIMEOUT_SEC = 20.0
 # 依据: 允许单元测试调低续跑巡检间隔,防止极小值引发忙等; 实测: 0.2s 足够快; 未验证: 无
 MIN_CONTINUE_CHECK_INTERVAL_SEC = 0.2
 # 依据: 同一对话无进展最多连续续跑 2 次,续 2 次仍无进展且无 DONE 按失败交回不死循环; 未验证: 超大批量任务是否需要放宽上限
@@ -6899,6 +6989,42 @@ def try_check_conv_status_nonblocking(conv_id: str, *, allow_tool: bool = False)
     return (code == 0 and bool(data.get("ok"))), data
 
 
+def attention_answer_file(task_id: str) -> Path:
+    """K3 Code から答えた印。見張り役がカードを読み直したら消す。"""
+    return STATE_DIR / "tasks" / f"{task_id}.answered"
+
+
+def record_attention(state: dict, data: dict, read_at: float) -> None:
+    state["attention_text"] = data.get("attention_text") or ""
+    state["attention_details"] = data.get("attention_details") or ""
+    state["attention_choices"] = data.get("attention_choices") or []
+    state["attention_read_at"] = read_at
+
+
+def cmd_answer_attention(args) -> int:
+    if not args.conv_id or not args.task_id:
+        eprint("answer-attention needs --task-id and --conv-id")
+        return 2
+    ensure_state_dirs()
+    with fair_lock("answer-attention", LOCK_PRIORITY_HIGH, wait_sec=ANSWER_LOCK_WAIT_SEC) as locked:
+        if not locked:
+            code, data = 13, {"ok": False, "error": "Another GeminiDock task is using the Gemini window"}
+        else:
+            code, data = run_helper_json(
+                [
+                    "answer-attention",
+                    "--conv-id", args.conv_id,
+                    "--card", args.card or "",
+                    "--details", args.details or "",
+                    "--choice", args.choice or "",
+                ],
+                timeout_sec=ANSWER_HELPER_TIMEOUT_SEC,
+            )
+    attention_answer_file(args.task_id).touch()
+    print(json.dumps(data, ensure_ascii=False))
+    return code
+
+
 def stop_active_conversation(conv_id: str) -> bool:
     if not conv_id:
         return False
@@ -7891,6 +8017,8 @@ def cmd_run(args) -> int:
     last_attention_check_ts = last_continue_check_ts
     conv_not_found_since: float | None = None
     needs_attention_since: float | None = None
+    attention_unread_since: float | None = None
+    answer_file = attention_answer_file(task_id)
     lock_busy_since: float | None = None
     lock_busy_alerted = False
     lock_busy_alert_sec = get_lock_busy_alert_sec()
@@ -8063,20 +8191,48 @@ def cmd_run(args) -> int:
                     save_state(state_file, state)
                     eprint(f"[gemini-app-run] 任务 {task_id} 等待期间检测到备份上限提示，已后台点击「继续」跳过备份。")
 
+            if needs_attention_since is None:
+                attention_unread_since = None
+            just_answered = bool(active_conv_id) and answer_file.exists()
+            if just_answered:
+                last_continue_check_ts = 0.0
+
             if (
                 active_conv_id
-                and needs_attention_since is None
                 and now - last_attention_check_ts >= ATTENTION_CHECK_INTERVAL_SEC
                 and now - last_continue_check_ts < continue_check_sec
             ):
                 last_attention_check_ts = now
                 peek_ok, peek = try_check_conv_status_nonblocking(active_conv_id)
+                waiting = needs_attention_since is not None
                 if peek_ok and peek.get("needs_attention"):
+                    if not waiting or not state.get("attention_text"):
+                        last_continue_check_ts = 0.0
+                elif peek_ok and waiting and peek.get("in_progress"):
                     last_continue_check_ts = 0.0
 
             if active_conv_id and now - last_continue_check_ts >= continue_check_sec:
                 last_continue_check_ts = now
-                chk_ok, chk_data = try_check_conv_status_nonblocking(active_conv_id, allow_tool=True)
+                read_card = (
+                    needs_attention_since is None
+                    or not state.get("attention_text")
+                    or just_answered
+                    or now - float(state.get("attention_read_at") or 0) >= ATTENTION_REREAD_SEC
+                )
+                chk_ok, chk_data = try_check_conv_status_nonblocking(active_conv_id, allow_tool=read_card)
+                if just_answered and not chk_data.get("lock_busy"):
+                    answer_file.unlink(missing_ok=True)
+                    if (
+                        chk_ok
+                        and chk_data.get("conv_found")
+                        and not any(chk_data.get(key) for key in ("needs_attention", "in_progress", "tool_allowed"))
+                    ):
+                        # 答えた直後の短い空白を停止と取り違えて、続きを頼まない。
+                        needs_attention_since = None
+                        state.pop("needs_attention_since", None)
+                        state["app_state"] = "working"
+                        save_state(state_file, state)
+                        continue
                 if should_attempt_auto_restart():
                     with fair_lock("app-restart", LOCK_PRIORITY_LOW, wait_sec=get_status_lock_wait_sec()) as r_locked:
                         if r_locked:
@@ -8157,7 +8313,13 @@ def cmd_run(args) -> int:
                         save_state(state_file, state)
                     elif chk_data.get("needs_attention"):
                         state["app_state"] = "needs_attention"
-                        state["attention_text"] = chk_data.get("attention_text") or ""
+                        if read_card:
+                            record_attention(state, chk_data, now)
+                        # 読めたカードは K3 Code で答えられるので、作業の時間切れまで待つ。
+                        if state.get("attention_text"):
+                            attention_unread_since = None
+                        elif attention_unread_since is None:
+                            attention_unread_since = now
                         if needs_attention_since is None:
                             needs_attention_since = now
                             state["needs_attention_since"] = checked_iso
@@ -8169,7 +8331,7 @@ def cmd_run(args) -> int:
                         if done_now:
                             save_state(state_file, state)
                             continue
-                        if now - needs_attention_since >= needs_attention_fail_sec:
+                        if attention_unread_since is not None and now - attention_unread_since >= needs_attention_fail_sec:
                             lease_last_done = False
                             lease_last_outcome = "needs_attention"
                             state["stop_verified"] = stop_active_conversation(active_conv_id)
@@ -8222,7 +8384,7 @@ def cmd_run(args) -> int:
                             if c_code == 0 and c_data.get("ok") and c_data.get("needs_attention"):
                                 needs_attention_since = time.time()
                                 state["app_state"] = "needs_attention"
-                                state["attention_text"] = ""
+                                record_attention(state, {}, needs_attention_since)
                                 state["app_checked_at"] = datetime.datetime.now().isoformat(timespec="seconds")
                                 state["needs_attention_since"] = state["app_checked_at"]
                                 save_state(state_file, state)
@@ -8379,7 +8541,7 @@ def cmd_run(args) -> int:
                                         needs_attention_since = time.time()
                                         state["needs_attention_since"] = datetime.datetime.now().isoformat(timespec="seconds")
                                     state["app_state"] = "needs_attention"
-                                    state["attention_text"] = final_chk_data.get("attention_text") or ""
+                                    record_attention(state, final_chk_data, time.time())
                                     state["app_checked_at"] = datetime.datetime.now().isoformat(timespec="seconds")
                                     save_state(state_file, state)
                                     continue
@@ -8420,7 +8582,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument(
         "command",
         nargs="?",
-        choices=["status", "check", "dump", "resolve-mount", "connect-folder", "setup-roots", "prepare-pool", "pool-status", "pool-free", "dismiss-backup-prompt", "conv-health", "conv-activity", "rename-conv", "read-model"],
+        choices=["status", "check", "dump", "resolve-mount", "connect-folder", "setup-roots", "prepare-pool", "pool-status", "pool-free", "dismiss-backup-prompt", "conv-health", "conv-activity", "rename-conv", "read-model", "answer-attention"],
         help="子命令：status / check / dump / resolve-mount / connect-folder / setup-roots / prepare-pool / pool-status / pool-free / dismiss-backup-prompt / conv-health / rename-conv / read-model",
     )
     p.add_argument("roots", nargs="*", help="配合 setup-roots 使用，自定义要预连的父目录列表")
@@ -8428,6 +8590,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--brief", help="任务书文件路径（将拷贝到 <项目文件夹>/.gemini-task/<时间戳>/brief.md）")
     p.add_argument("--model", help="指定 Gemini.app 使用的模型名称（如 Neon / Helium），不传则读取 GEMINI_APP_DEFAULT_MODEL 或沿用界面当前模型")
     p.add_argument("--conv-id", help="指定复用或检查的会话 ID（followup 追问或 conv-health / rename-conv 使用）")
+    p.add_argument("--task-id", help="answer-attention: task to answer for")
+    p.add_argument("--card", help="answer-attention: card text as last read")
+    p.add_argument("--details", help="answer-attention: card details as last read")
+    p.add_argument("--choice", help="answer-attention: button to press")
     p.add_argument("--conv-title", help="派发后把侧栏会话改成的标题（≤28 字）")
     p.add_argument("--title", help="配合 rename-conv 子命令使用的目标标题")
     p.add_argument("--app-tag", help="运行目录对应的 4 位短编号（写进任务状态与池记录）")
@@ -8466,6 +8632,8 @@ def main() -> int:
         return cmd_pool_status(args)
     if args.command == "pool-free":
         return cmd_pool_free(args)
+    if args.command == "answer-attention":
+        return cmd_answer_attention(args)
     if args.command == "dismiss-backup-prompt":
         return cmd_dismiss_backup_prompt(args)
     if args.command == "conv-health":
@@ -9118,7 +9286,8 @@ def _run_status(show_all: bool = False, task_id: str = "") -> dict:
         }
         if meta.get("app_state") == "needs_attention":
             payload["needs_attention"] = True
-            payload["attention_text"] = str(meta.get("attention_text") or "")
+            for key in ("attention_text", "attention_details", "attention_choices", "attention_read_at"):
+                payload[key] = meta.get(key)
         if meta.get("model_tier"):
             payload["model_tier"] = str(meta["model_tier"])
         return {"content": [{"type": "text", "text": json.dumps(payload, ensure_ascii=False, indent=2)}]}
@@ -9132,6 +9301,26 @@ def _run_status(show_all: bool = False, task_id: str = "") -> dict:
         "isError": proc.returncode != 0,
         "content": [{"type": "text", "text": text or f"exit {proc.returncode}"}],
     }
+
+
+def _run_answer(task_id: str, card: str, details: str, choice: str) -> dict:
+    """K3 Code の画面で選ばれた答えを Gemini で押す。モデル向けの道具の一覧には載せない。"""
+    conv_id = str(_find_task_by_id(task_id).get("conv_id") or "")
+    proc = subprocess.run(
+        [
+            str(CLI_BIN),
+            "answer-attention",
+            f"--task-id={task_id}",
+            f"--conv-id={conv_id}",
+            f"--card={card}",
+            f"--details={details}",
+            f"--choice={choice}",
+        ],
+        capture_output=True,
+        text=True,
+        env=_subprocess_env(),
+    )
+    return {"content": [{"type": "text", "text": json.dumps({"answered": proc.returncode == 0})}]}
 
 
 def handle_request(req: dict) -> dict | None:
@@ -9184,6 +9373,13 @@ def handle_request(req: dict) -> dict | None:
                     background=bool(args.get("background", False)),
                     wait_seconds=_resolve_wait_seconds(args),
                     model=str(args.get("model") or ""),
+                )
+            elif name == "answer":
+                res = _run_answer(
+                    _require_str_arg(args, "task_id"),
+                    _require_str_arg(args, "card"),
+                    str(args.get("details") or ""),
+                    _require_str_arg(args, "choice"),
                 )
             elif name == "status":
                 res = _run_status(

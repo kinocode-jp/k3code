@@ -26,7 +26,7 @@ const texts = new Map<string, string>([
   ],
   [
     "The GeminiDock helper did not run on the Mac.",
-    msg("The GeminiDock helper did not run on the Mac."),
+    msg("The Gemini Web helper did not run on the Mac."),
   ],
   ["Gemini stopped partway through the task.", msg("Gemini stopped partway through the task.")],
   [
