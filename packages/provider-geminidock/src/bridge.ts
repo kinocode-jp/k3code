@@ -118,7 +118,8 @@ def prompt(params):
     task = call("dispatch", timeout=480, dir=str(Path.cwd()), brief_text=brief, background=True, **(dict() if model == DEFAULT_MODEL else dict(model=model)))
     task_id, shown, stopping, signalled = task.get("task_id"), "", 0, False
     # asked は今のカード、answered は答えたときの読み取り時刻。読み直されるまでは古いカードとみなす。
-    asked, answered = None, None
+    # failed は答えが届かなかったカード。読み直しても残っているときだけ Mac を開くよう知らせる。
+    asked, answered, failed = None, None, None
     while task.get("status") in RUNNING:
         if not task_id:
             raise ValueError("GeminiDock did not report a task. Check the Gemini app before retrying.")
@@ -140,14 +141,16 @@ def prompt(params):
             read_at = task.get("attention_read_at")
             if not task.get("needs_attention"):
                 withdraw()
-                asked, answered = None, None
+                asked, answered, failed = None, None, None
             elif (asked is None or (card and (card, details) != asked)) and (answered is None or read_at != answered):
                 withdraw()
                 asked = (card, details)
-                if card and choices and len(set(choices)) == len(choices):
-                    ask(card, details, choices)
-                else:
+                readable = card and choices and len(set(choices)) == len(choices)
+                if failed == asked or not readable:
                     notice(OPEN_GEMINI, card)
+                failed = None
+                if readable:
+                    ask(card, details, choices)
             reply = replies.pop(asking, None) if asking else None
             if reply is not None:
                 asking = None
@@ -156,7 +159,7 @@ def prompt(params):
                     notice(OPEN_GEMINI, card)
                 else:
                     if not call("answer", task_id=task_id, card=card, details=details, choice=choice).get("answered"):
-                        notice(OPEN_GEMINI, card)
+                        failed = (card, details)
                     asked, answered = None, read_at
         # 最後の行は書きかけか終わりの印かもしれないので、次の行が来るまで出さない。
         ready = without_marker((task.get("result") or "").rpartition("\n")[0])
