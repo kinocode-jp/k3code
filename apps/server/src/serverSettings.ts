@@ -14,6 +14,7 @@ import {
   isProviderDriverKind,
   ProviderDriverKind,
   ProviderInstanceId,
+  RENAMED_PROVIDER_SLUG,
   resolveProviderInstanceEnabled,
   ResponseStreamingMode,
   ServerSettings,
@@ -80,6 +81,7 @@ import {
 import {
   mapSettingsSecrets,
   mapSettingsSecretValues,
+  renamedProviderSecretMoves,
   withoutRemovedSecretProviderReferences,
   withoutRedirectedSecrets,
   SECRET_REDACTED,
@@ -155,6 +157,21 @@ function migrateProviderDisplayNames(settings: ServerSettings): ServerSettings {
     ]),
   );
   return { ...settings, providerInstances, providerDisplayNamesMigrated: true };
+}
+
+/** 読み込んだ設定はすでに今の名前なので、書き直しが必要かは元のファイルで判断する。 */
+function hasRenamedProvider(file: unknown): boolean {
+  if (!Predicate.isObject(file) || !Predicate.hasProperty(file, "providerInstances")) return false;
+  const instances = file.providerInstances;
+  return (
+    Predicate.isObject(instances) &&
+    Object.entries(instances).some(
+      ([id, instance]) =>
+        id === RENAMED_PROVIDER_SLUG.from ||
+        (Predicate.hasProperty(instance, "driver") &&
+          instance.driver === RENAMED_PROVIDER_SLUG.from),
+    )
+  );
 }
 
 // 利用者が起動引数を書き換えた場合は、本人の設定とみなして残す。
@@ -1126,6 +1143,9 @@ const make = Effect.gen(function* () {
     },
   );
 
+  // 管理ポリシーは元のファイルの値を残すことがあり、そのたびに書き直すと監視と合わせて繰り返す。
+  let renamedProviderSaved = false;
+
   const loadSettingsFromDisk = Effect.gen(function* () {
     // 廃止した Gemini 連携の Google ログイン情報を消す。
     yield* secretStore.remove("google-gemini-web-oauth").pipe(Effect.ignore);
@@ -1139,9 +1159,14 @@ const make = Effect.gen(function* () {
     let legacyProviders: Readonly<Record<string, unknown>> | undefined;
     let legacySourceControl: Parameters<typeof migrateLegacySourceControlSettings>[1] = {};
     let parseFailure = Option.none<unknown>();
+    let renamedProvider = false;
 
     if (yield* readConfigExists) {
-      const file = decodeSettingsFile(yield* readRawConfig, managed);
+      const raw = yield* readRawConfig;
+      const file = decodeSettingsFile(raw, managed);
+      const parsed = decodeSettingsFileJsonExit(raw);
+      renamedProvider =
+        !renamedProviderSaved && Exit.isSuccess(parsed) && hasRenamedProvider(parsed.value);
       if (file.legacy !== undefined) {
         legacyProviders = file.legacy.providers;
         legacySourceControl = { bitbucket: file.legacy.bitbucket, github: file.legacy.github };
@@ -1224,10 +1249,15 @@ const make = Effect.gen(function* () {
     const folded = settingsFileTrusted
       ? removeRetiredGeminiWeb(foldLegacyProjectSettings(loaded, legacyProjectRows))
       : loaded;
+    const renamedSecretMoves =
+      settingsFileTrusted && renamedProvider ? renamedProviderSecretMoves(folded) : [];
     // Remove retired keys only after copying secrets and writing the new file; failures retry on next load.
     const legacySecretsCopied = yield* Effect.forEach(
       settingsFileTrusted
-        ? migrateLegacySourceControlSettings(folded, legacySourceControl).secretMoves
+        ? [
+            ...migrateLegacySourceControlSettings(folded, legacySourceControl).secretMoves,
+            ...renamedSecretMoves,
+          ]
         : [],
       (move) =>
         secretStore.get(move.from).pipe(
@@ -1236,7 +1266,7 @@ const make = Effect.gen(function* () {
           ),
           Effect.as(true),
           Effect.catch(() =>
-            Effect.logWarning("failed to copy a source control secret to its new name", {
+            Effect.logWarning("failed to copy a settings secret to its new name", {
               secretName: move.to,
             }).pipe(Effect.as(false)),
           ),
@@ -1252,13 +1282,19 @@ const make = Effect.gen(function* () {
     const migrated = settingsFileTrusted
       ? yield* moveInlineSettingsSecrets(sourceControlMigration.settings)
       : folded;
+    const saveRenamedProvider = settingsFileTrusted && renamedProvider && legacySecretsCopied;
     if (
       migrated !== loaded ||
+      saveRenamedProvider ||
       (settingsFileTrusted && legacyProviders !== undefined) ||
       hasLegacySourceControl
     ) {
       yield* writeSettingsAtomically(migrated);
-      for (const move of sourceControlMigration.secretMoves) {
+      if (saveRenamedProvider) renamedProviderSaved = true;
+      for (const move of [
+        ...sourceControlMigration.secretMoves,
+        ...(saveRenamedProvider ? renamedSecretMoves : []),
+      ]) {
         yield* secretStore.remove(move.from).pipe(Effect.ignore);
       }
     }

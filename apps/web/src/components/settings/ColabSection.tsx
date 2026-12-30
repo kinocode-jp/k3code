@@ -273,7 +273,7 @@ export function ColabSection({
 
   const tabOptions: readonly { readonly id: GoogleManagementTab; readonly label: string }[] = [
     { id: "gemini", label: "Antigravity" },
-    { id: "dock", label: "GeminiDock" },
+    { id: "dock", label: gt`Gemini Web` },
     { id: "colab", label: gt`Google Colab GPU` },
     { id: "workspace", label: gt`Google Workspace` },
     { id: "cloud", label: gt`Google Cloud` },

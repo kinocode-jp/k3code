@@ -208,7 +208,7 @@ export function GeminiDockSettings({
   provider: ServerProvider;
 }) {
   const gt = useGT();
-  const { pending, error, run } = useProviderInstanceMutation(environment, "GeminiDock");
+  const { pending, error, run } = useProviderInstanceMutation(environment, "Gemini Web");
   const { instanceId, driver } = provider;
   const instance = environment.serverConfig.settings.providerInstances[instanceId] ?? { driver };
   const step = provider.geminiDockSetup;
@@ -220,7 +220,7 @@ export function GeminiDockSettings({
     open: gt`Open Gemini on the Mac and sign in.`,
     folder: gt`In Gemini on the Mac, sign in and add your project under Settings → Tasks → Connected folders.`,
     ready: gt`Folder access detected. Choose Gemini Task and Full access in a connected project.`,
-    error: gt`Could not check GeminiDock. Restart K3 Code on the Mac and try again.`,
+    error: gt`Could not check Gemini Web. Restart K3 Code on the Mac and try again.`,
   };
   const hint = step
     ? guidance[step]
@@ -232,9 +232,9 @@ export function GeminiDockSettings({
   const [notice, setNotice] = useState<string | null>(null);
   if (instance.driver !== driver) return null;
   return (
-    <SettingsSection title="GeminiDock" footer={error ?? notice ?? hint}>
+    <SettingsSection title={gt`Gemini Web`} footer={error ?? notice ?? hint}>
       <SettingsSwitchRow
-        label="GeminiDock"
+        label={gt`Gemini Web`}
         subtitle={environment.label}
         disabled={
           pending ||

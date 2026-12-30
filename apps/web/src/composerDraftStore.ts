@@ -27,6 +27,7 @@ import {
   ProviderInstanceId,
   ProviderInteractionMode,
   ProviderDriverKind,
+  currentProviderSlug,
   ProviderOptionSelection,
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
   ProviderOptionSelections,
@@ -1148,7 +1149,7 @@ function shouldRemoveDraft(draft: ComposerThreadDraftState): boolean {
 }
 
 function normalizeProviderDriverKind(value: unknown): ProviderDriverKind | null {
-  return isProviderDriverKind(value) ? value : null;
+  return isProviderDriverKind(value) ? ProviderDriverKind.make(currentProviderSlug(value)) : null;
 }
 
 /** The schema owns validation; this permissive pattern keeps Effect Schema off the hot path. */
@@ -1157,7 +1158,7 @@ const PROVIDER_INSTANCE_ID_PATTERN = /^[a-zA-Z][a-zA-Z0-9_-]{0,63}$/;
 function normalizeProviderInstanceId(value: unknown): ProviderInstanceId | null {
   if (typeof value !== "string") return null;
   if (!PROVIDER_INSTANCE_ID_PATTERN.test(value)) return null;
-  return value as ProviderInstanceId;
+  return currentProviderSlug(value) as ProviderInstanceId;
 }
 
 function coerceProviderOptionSelections(

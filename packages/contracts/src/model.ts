@@ -131,7 +131,7 @@ const CLAUDE_DRIVER_KIND = ProviderDriverKind.make("claudeAgent");
 const CURSOR_DRIVER_KIND = ProviderDriverKind.make("cursor");
 const GROK_DRIVER_KIND = ProviderDriverKind.make("grok");
 const FX_DRIVER_KIND = ProviderDriverKind.make("fx");
-const GEMINIDOCK_DRIVER_KIND = ProviderDriverKind.make("geminidock");
+const GEMINI_WEB_DRIVER_KIND = ProviderDriverKind.make("geminiWeb");
 const KIRO_DRIVER_KIND = ProviderDriverKind.make("kiro");
 const MUSE_DRIVER_KIND = ProviderDriverKind.make("muse");
 const OPEN_DESIGN_DRIVER_KIND = ProviderDriverKind.make("opendesign");
@@ -161,7 +161,7 @@ export const DEFAULT_MODEL_BY_PROVIDER: Partial<Record<ProviderDriverKind, strin
   [CLAUDE_DRIVER_KIND]: "claude-opus-5-5",
   [CURSOR_DRIVER_KIND]: "auto",
   [FX_DRIVER_KIND]: "default",
-  [GEMINIDOCK_DRIVER_KIND]: "default",
+  [GEMINI_WEB_DRIVER_KIND]: "default",
   // Keeps the Kiro session's current model; real models come from its `model` config option.
   [KIRO_DRIVER_KIND]: "default",
   [MUSE_DRIVER_KIND]: MUSE_DEFAULT_MODEL,
@@ -216,7 +216,7 @@ export const PROVIDER_DISPLAY_NAMES: Partial<Record<ProviderDriverKind, string>>
   [CURSOR_DRIVER_KIND]: "Grok Build",
   [GROK_DRIVER_KIND]: "Grok Build (legacy ACP)",
   [FX_DRIVER_KIND]: "fx",
-  [GEMINIDOCK_DRIVER_KIND]: "GeminiDock",
+  [GEMINI_WEB_DRIVER_KIND]: "Gemini Web",
   [KIRO_DRIVER_KIND]: "Kiro",
   [MUSE_DRIVER_KIND]: "Muse Code",
   [ACP_REGISTRY_DRIVER_KIND]: "ACP Registry",

@@ -6,7 +6,9 @@ import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
+import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
+import { parseElicitationForm } from "@t3tools/provider-acp/server/elicitationForm";
 import * as Runtime from "@t3tools/provider-acp/server/AcpSessionRuntime";
 import { prepareRuntime } from "./runtime.ts";
 import { setupReport } from "./setup.ts";
@@ -58,6 +60,7 @@ Path("gemini-ax-helper").touch()
 import json,os,subprocess,sys
 long = None
 polls = []
+answers = []
 def reply(**fields):
     return dict(result=dict(content=[dict(text=json.dumps(fields))]))
 def handle_request(request):
@@ -65,14 +68,26 @@ def handle_request(request):
     args = request["params"]["arguments"]
     if request["params"]["name"] == "status":
         if args["task_id"] == "ask":
-            polls.append(1)
-            waiting = dict(needs_attention=True,attention_text="Use a remote computer?\nDon't allow / Allow once") if len(polls) < 5 else dict()
-            return reply(status="running" if waiting else "done",task_id="ask",result="ok\nDONE\n",**waiting)
+            # 1 枚目は答えるまで、2 枚目は少しの間だけ、3 枚目はボタンを読めないまま出る。
+            if answers:
+                polls.append(1)
+            step = 0 if not answers else 1 if len(polls) < 3 else 2 if len(polls) < 5 else 3
+            waiting = [
+                dict(attention_text="Use a remote computer?\nDon't allow / Allow once",attention_details="It runs in the cloud.",attention_choices=["Don't allow","Allow once"]),
+                dict(attention_text="Use a remote computer?\nDon't allow / Allow once",attention_choices=["Don't allow","Allow once"]),
+                dict(attention_text="Unreadable card"),
+                None,
+            ][step]
+            return reply(status="running" if waiting else "done",task_id="ask",result="ok\nDONE\n",**(dict(waiting,needs_attention=True,attention_read_at=step) if waiting else dict()))
         if args["task_id"] == "steps":
             polls.append(1)
             return reply(status="running" if len(polls) == 1 else "done",task_id="steps",result="alpha\nbeta\nDONE\n")
         running = long.poll() is None
         return reply(status="running" if running else "cancelled",task_id="t",pid=long.pid,conv_id="c",result="one\ntwo\nhalf")
+    if request["params"]["name"] == "answer":
+        assert args == dict(task_id="ask",card="Use a remote computer?\nDon't allow / Allow once",details="It runs in the cloud.",choice="Allow once")
+        answers.append(1)
+        return reply(answered=True)
     assert request["params"]["name"] == "dispatch"
     assert args["dir"] == os.getcwd()
     assert os.path.isfile("gemini-ax-helper")
@@ -83,6 +98,7 @@ def handle_request(request):
         long = subprocess.Popen([getattr(sys, "_base_executable", sys.executable), "-c", "import time; time.sleep(60)"], stdout=subprocess.DEVNULL)
         return reply(status="running",task_id="t",pid=long.pid)
     if text.endswith("ask"):
+        polls.clear()
         return reply(status="running",task_id="ask")
     if text.endswith("steps"):
         return reply(status="running",task_id="steps")
@@ -98,6 +114,7 @@ def handle_request(request):
         Runtime.layer({
           cwd,
           clientInfo: { name: "K3", version: "1" },
+          clientCapabilities: { elicitation: { form: {} } },
           cancelBehavior: "wait-for-prompt",
           spawn: { command: "python3", args: ["-I", "-u", "-c", bridge, cwd], cwd },
         }),
@@ -120,6 +137,25 @@ def handle_request(request):
             : Effect.void,
         ),
         Effect.forkScoped,
+      );
+      const asked: Array<string> = [];
+      const withdrawn: Array<string> = [];
+      yield* runtime.handleElicitation((request, { requestId }) => {
+        asked.push(requestId);
+        if (asked.length > 1) return Effect.never;
+        expect(request.message).toBe("Use a remote computer?\n\nIt runs in the cloud.");
+        expect(
+          parseElicitationForm(
+            "requestedSchema" in request && request.requestedSchema,
+            "",
+          )?.questions[0]?.options.map((option) => option.label),
+        ).toEqual(["Don't allow", "Allow once"]);
+        return Effect.succeed({ action: "accept", content: { answer: "Allow once" } });
+      });
+      yield* runtime.handleExtNotification(
+        "_geminidock/confirmation_withdrawn",
+        Schema.Struct({ requestId: Schema.String }),
+        ({ requestId }) => Effect.sync(() => void withdrawn.push(requestId)),
       );
       yield* runtime.start();
       const send = (text: string) => runtime.prompt({ prompt: [{ type: "text", text }] });
@@ -154,7 +190,9 @@ def handle_request(request):
       answer = "";
       yield* send("ask");
       expect(answer.split("waiting for your confirmation")).toHaveLength(2);
-      expect(answer).toContain("Allow once");
+      expect(answer).toContain("Unreadable card");
+      expect(asked).toHaveLength(2);
+      expect(withdrawn).toEqual([asked[1]]);
       yield* runtime.newSession();
       const failure = yield* Effect.flip(send("fail"));
       expect(failure.message).toContain("no available slot");

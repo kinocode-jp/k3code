@@ -6,6 +6,7 @@ import {
   EasDeviceHostConfig,
   type ProviderInstanceConfig,
   type ProviderInstanceId,
+  RENAMED_PROVIDER_SLUG,
   type ServerSettings,
   type SettingsSecretValue,
   SimlockDeviceHostConfig,
@@ -55,6 +56,25 @@ export interface SettingsSecret {
   readonly sensitive: boolean;
   readonly providerInstanceId?: string;
   readonly environmentVariable?: string;
+}
+
+/** 環境変数の秘密は接続の名前で保管されるため、名前が変わった接続の分を移す。 */
+export function renamedProviderSecretMoves(settings: ServerSettings) {
+  const moves: Array<{ readonly from: string; readonly to: string }> = [];
+  mapSettingsSecrets(settings, (secret) => {
+    if (
+      secret.redacted &&
+      secret.providerInstanceId === RENAMED_PROVIDER_SLUG.to &&
+      secret.environmentVariable !== undefined
+    ) {
+      moves.push({
+        from: `provider-env-${encode(RENAMED_PROVIDER_SLUG.from)}-${encode(secret.environmentVariable)}`,
+        to: secret.secretName,
+      });
+    }
+    return secret;
+  });
+  return moves;
 }
 
 type SecretValue = Pick<SettingsSecret, "value" | "redacted">;

@@ -54,6 +54,21 @@ def notice(text, detail=""):
     extra = dict(description=detail) if detail else dict()
     emit(method="session/update",params=dict(sessionId=session,update=dict(sessionUpdate="notice",severity="warning",title=text,**extra)))
 
+def ask(card, details, choices):
+    # K3 Code の「対応待ち」に出す。答えは read_requests が受け取る。
+    global asking
+    asking = "confirm-" + str(uuid.uuid4())
+    emit(id=asking,method="elicitation/create",params=dict(sessionId=session,mode="form",
+        message=card.split("\n")[0] + ("\n\n" + details if details else ""),
+        requestedSchema=dict(type="object",required=["answer"],properties=dict(answer=dict(type="string",title="Gemini",enum=choices)))))
+
+def withdraw():
+    # Mac の Gemini で先に答えた場合など、もう答える必要のない確認を下げる。
+    global asking
+    if asking:
+        emit(method="_geminidock/confirmation_withdrawn",params=dict(requestId=asking))
+        asking = None
+
 def without_marker(text):
     lines = text.rstrip().split("\n")
     return "\n".join(lines[:-1] if lines[-1].strip("\x60*_ \t\r") == "DONE" else lines).strip()
@@ -79,7 +94,7 @@ def stop(task):
 RUNNING = ("running", "queued", "dispatching")
 
 def prompt(params):
-    global backup_noted
+    global asking, backup_noted
     if params["sessionId"] != session or not session:
         raise ValueError("Unknown GeminiDock session")
     blocks = params["prompt"]
@@ -102,7 +117,8 @@ def prompt(params):
     # 分単位。成果が出続けている間は、部品がこの 3 倍（24 時間）まで延ばす。
     task = call("dispatch", timeout=480, dir=str(Path.cwd()), brief_text=brief, background=True, **(dict() if model == DEFAULT_MODEL else dict(model=model)))
     task_id, shown, stopping, signalled = task.get("task_id"), "", 0, False
-    asked = None
+    # asked は今のカード、answered は答えたときの読み取り時刻。読み直されるまでは古いカードとみなす。
+    asked, answered = None, None
     while task.get("status") in RUNNING:
         if not task_id:
             raise ValueError("GeminiDock did not report a task. Check the Gemini app before retrying.")
@@ -119,11 +135,29 @@ def prompt(params):
         if not stopping and task.get("status") in RUNNING:
             # 同じ確認のお知らせは繰り返さない。別の確認に変わったら知らせ直す。
             card = task.get("attention_text") or ""
+            details = task.get("attention_details") or ""
+            choices = task.get("attention_choices") or []
+            read_at = task.get("attention_read_at")
             if not task.get("needs_attention"):
-                asked = None
-            elif asked is None or (card and card != asked):
-                notice("Gemini is waiting for your confirmation. Open Gemini on the Mac.", card)
-                asked = card
+                withdraw()
+                asked, answered = None, None
+            elif (asked is None or (card and (card, details) != asked)) and (answered is None or read_at != answered):
+                withdraw()
+                asked = (card, details)
+                if card and choices and len(set(choices)) == len(choices):
+                    ask(card, details, choices)
+                else:
+                    notice(OPEN_GEMINI, card)
+            reply = replies.pop(asking, None) if asking else None
+            if reply is not None:
+                asking = None
+                choice = (reply.get("content") or {}).get("answer") if reply.get("action") == "accept" else None
+                if choice not in choices:
+                    notice(OPEN_GEMINI, card)
+                else:
+                    if not call("answer", task_id=task_id, card=card, details=details, choice=choice).get("answered"):
+                        notice(OPEN_GEMINI, card)
+                    asked, answered = None, read_at
         # 最後の行は書きかけか終わりの印かもしれないので、次の行が来るまで出さない。
         ready = without_marker((task.get("result") or "").rpartition("\n")[0])
         if not stopping and len(ready) > len(shown) and ready.startswith(shown):
@@ -149,6 +183,8 @@ def prompt(params):
         notice("Gemini ran this task without a backup. To undo its changes, use your own copy, such as Git.")
     return (history + "\nUser: " + text + "\nAssistant: " + answer)[-32000:], "end_turn"
 
+OPEN_GEMINI = "Gemini is waiting for your confirmation. Open Gemini on the Mac."
+asking, replies = None, {}
 session, history, model = None, "", DEFAULT_MODEL
 backup_noted = False
 requests, cancelled, closed = queue.Queue(), threading.Event(), threading.Event()
@@ -159,6 +195,8 @@ def read_requests():
         request = json.loads(line)
         if request.get("method") == "session/cancel":
             cancelled.set()
+        elif "method" not in request:
+            replies[request.get("id")] = request.get("result") or {}
         elif "id" in request:
             if request["method"] == "session/prompt":
                 cancelled.clear()
@@ -182,7 +220,10 @@ while (request := requests.get()) is not None:
                 continue
             model, result = params["modelId"], dict()
         elif method == "session/prompt":
-            history, reason = prompt(params)
+            try:
+                history, reason = prompt(params)
+            finally:
+                withdraw()
             result = dict(stopReason=reason)
         else:
             emit(id=request["id"],error=dict(code=-32601,message="Method not found"))

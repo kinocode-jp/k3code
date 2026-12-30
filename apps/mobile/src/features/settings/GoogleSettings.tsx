@@ -87,7 +87,7 @@ export function GoogleSettings({ targets }: { readonly targets: readonly Setting
 
 const defaultAccount = ProviderInstanceId.make("antigravity");
 
-const dockDriver = ProviderDriverKind.make("geminidock");
+const dockDriver = ProviderDriverKind.make("geminiWeb");
 const dockInstance = defaultInstanceIdForDriver(dockDriver);
 
 function GeminiDock({ target }: { readonly target: SettingsTarget }) {

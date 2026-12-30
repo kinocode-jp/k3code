@@ -1237,7 +1237,7 @@ export function EnvironmentProviderSettings({
                   {/* Flat sections run dividers edge to edge and inset text like the list beside them. */}
                   <div className="space-y-6 py-4">
                     {renderProviderInstance(selectedRow, "editor")}
-                    {selectedRow.driver === "geminidock" ? (
+                    {selectedRow.driver === "geminiWeb" ? (
                       <div className="px-3 sm:px-4">
                         <Button
                           size="sm"

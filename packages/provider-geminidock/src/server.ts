@@ -44,7 +44,7 @@ const unsupportedTextGeneration: ProviderTextGeneration = (() => {
     Effect.fail(
       new TextGenerationError({
         operation,
-        detail: "GeminiDock does not provide application text generation.",
+        detail: "Gemini Web does not provide application text generation.",
       }),
     );
   return {
@@ -82,7 +82,7 @@ const capabilities = {
     ...base.planning,
     emitsPlanUpdated: false,
     emitsTodoList: false,
-    supportsStructuredQuestions: false,
+    supportsStructuredQuestions: true,
   },
   context: { ...base.context, canGenerateSummaries: false },
 };
@@ -165,7 +165,7 @@ const create = Effect.fn("GeminiDock.create")(function* (input: MakeInput) {
         enabled,
         checkedAt: DateTime.formatIso(yield* DateTime.now),
         presentation: {
-          displayName: "GeminiDock",
+          displayName: "Gemini Web",
           showInteractionModeToggle: false,
           supportedRuntimeModes: ["full-access"],
           supportsConversationRollback: false,
@@ -191,14 +191,14 @@ const create = Effect.fn("GeminiDock.create")(function* (input: MakeInput) {
           status: !installed || step === "error" ? "error" : step === "ready" ? "ready" : "warning",
           auth: { status: "unknown" },
           message: !enabled
-            ? "GeminiDock is disabled."
+            ? "Gemini Web is disabled."
             : !supported
               ? "Requires an Apple Silicon Mac with macOS 15+."
               : !hasApp
                 ? "Install Gemini.app in Applications on the host Mac."
                 : step === "error"
                   ? bundled
-                    ? "Check the bundled GeminiDock runtime on the host Mac."
+                    ? "Check the bundled Gemini Web runtime on the host Mac."
                     : "Check Python 3 and Xcode Command Line Tools on the host Mac."
                   : step === "ready"
                     ? "Uses Gemini.app permissions. Stopping K3 Code does not cancel dispatched tasks."
@@ -215,7 +215,7 @@ const create = Effect.fn("GeminiDock.create")(function* (input: MakeInput) {
     new ProviderDriverError({
       driver: kind,
       instanceId,
-      detail: "Could not initialize GeminiDock.",
+      detail: "Could not initialize Gemini Web.",
       cause,
     });
   const snapshot = yield* makeManagedServerProvider({
@@ -237,6 +237,12 @@ const create = Effect.fn("GeminiDock.create")(function* (input: MakeInput) {
       driver: kind,
       capabilities,
       promptFailure: geminiDockPromptFailure,
+      registerExtensions: ({ runtime, withdrawUserInput }) =>
+        runtime.handleExtNotification(
+          "_geminidock/confirmation_withdrawn",
+          Schema.Struct({ requestId: Schema.String }),
+          ({ requestId }) => withdrawUserInput(requestId),
+        ),
       // 会話の文脈はこのプロセスだけが持つ。終わらせると要約からのやり直しになる。
       idleTimeoutMs: 24 * 60 * 60_000,
       makeRuntime: Effect.fn("GeminiDock.runtime")(function* ({
@@ -253,7 +259,7 @@ const create = Effect.fn("GeminiDock.create")(function* (input: MakeInput) {
           return yield* new AcpRequestError({
             code: -32602,
             errorMessage:
-              "GeminiDock needs an enabled Apple Silicon Mac host and Full Access in default mode.",
+              "Gemini Web needs an enabled Apple Silicon Mac host and Full Access in default mode.",
           });
         }
         const root =
@@ -264,7 +270,7 @@ const create = Effect.fn("GeminiDock.create")(function* (input: MakeInput) {
                 new AcpRequestError({
                   code: -32603,
                   errorMessage:
-                    "Could not prepare the bundled GeminiDock runtime: " + cause.message,
+                    "Could not prepare the bundled Gemini Web runtime: " + cause.message,
                 }),
             ),
           ));
@@ -320,7 +326,7 @@ const create = Effect.fn("GeminiDock.create")(function* (input: MakeInput) {
                 return Effect.fail(
                   new ProviderAdapterProtocolError({
                     driver: kind,
-                    detail: "GeminiDock accepts text only in Full Access, default mode.",
+                    detail: "Gemini Web accepts text only in Full Access, default mode.",
                   }),
                 );
               }
@@ -336,7 +342,7 @@ export type GeminiDockDriverEnv = Effect.Services<ReturnType<typeof create>>;
 const decodeSettings = Schema.decodeSync(GeminiDockSettings);
 export const GeminiDockDriver: ProviderDriver<GeminiDockSettings, GeminiDockDriverEnv> = {
   driverKind: kind,
-  metadata: { displayName: "GeminiDock", supportsMultipleInstances: false },
+  metadata: { displayName: "Gemini Web", supportsMultipleInstances: false },
   configSchema: GeminiDockSettings,
   defaultConfig: () => decodeSettings({}),
   create,

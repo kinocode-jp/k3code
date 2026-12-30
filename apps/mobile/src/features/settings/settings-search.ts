@@ -226,6 +226,7 @@ const SETTINGS_SEARCH_TERMS = {
   cloudStorage: [msg("Google Drive OneDrive Dropbox iCloud Drive")],
   google: [
     msg("Google accounts"),
+    msg("Gemini Web"),
     msg("GeminiDock"),
     msg("Connected folders"),
     msg("Colab Google Cloud API"),
