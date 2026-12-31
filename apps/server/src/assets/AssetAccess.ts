@@ -61,12 +61,14 @@ import { toHostDrivePath } from "../workspace/hostDrivePath.ts";
 import * as NativeAppIconResolver from "./NativeAppIconResolver.ts";
 import { sourceControlDefinitions } from "../sourceControl/sourceControlDefinitions.ts";
 import { extractIcnsPng } from "./icns.ts";
+import { IMAGE_PREVIEW_MAX_SOURCE_BYTES, makeImagePreview } from "./imagePreview.ts";
 import {
   HEADER_IMAGE_EXTENSIONS,
   mediaFileRevision,
   openMediaFile,
   readImageDimensionsFromHeader,
   readImageDimensionsFromOpenFile,
+  readMediaFileHeader,
   realPathWithoutNativeResolver,
   type OpenMediaFile,
 } from "./MediaFile.ts";
@@ -232,6 +234,7 @@ export type ResolvedAsset =
       readonly kind: "bytes";
       readonly bytes: Uint8Array;
       readonly mimeType: string;
+      readonly imagePreview?: true;
     }
   | {
       readonly kind: "source-control-media";
@@ -637,6 +640,8 @@ export const issueAssetUrl = Effect.fn("AssetAccess.issueAssetUrl")(function* (i
    * signed URL (spec §12).
    */
   readonly relayDeviceId?: string | undefined;
+  /** 本文に表示する縮小版でよいか。回線を分け合うリレー経由の端末にだけ効く。 */
+  readonly imagePreview?: true | undefined;
 }) {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -996,10 +1001,13 @@ export const issueAssetUrl = Effect.fn("AssetAccess.issueAssetUrl")(function* (i
     const handle = yield* issueRelayHandle({
       deviceId: input.relayDeviceId,
       kind: "asset",
-      claims:
-        claims.kind === "media-file-exact" && fileRevision !== undefined
-          ? { ...claims, relayRevision: fileRevision }
-          : claims,
+      claims: {
+        asset:
+          claims.kind === "media-file-exact" && fileRevision !== undefined
+            ? { ...claims, relayRevision: fileRevision }
+            : claims,
+        ...(input.imagePreview ? { imagePreview: true } : {}),
+      } satisfies RelayAssetClaims,
       expiresAt,
     });
     return {
@@ -1054,7 +1062,29 @@ export const resolveAsset = Effect.fn("AssetAccess.resolveAsset")(function* (
   return yield* resolveAssetClaims(claims, relativePath, encodedPayload);
 });
 
-const isAssetClaims = Schema.is(AssetClaimsSchema);
+const RelayAssetClaims = Schema.Struct({
+  asset: AssetClaimsSchema,
+  imagePreview: Schema.optionalKey(Schema.Literal(true)),
+});
+type RelayAssetClaims = typeof RelayAssetClaims.Type;
+const isRelayAssetClaims = Schema.is(RelayAssetClaims);
+
+const PREVIEW_SOURCE_PATTERN = /\.(?:png|jpe?g)$/iu;
+
+/** 縮小版を作れる画像の中身。大きすぎるファイルや、ほかの種類のファイルは読まない。 */
+const readPreviewSource = Effect.fn("AssetAccess.readPreviewSource")(function* (
+  asset: ResolvedAsset,
+) {
+  if (asset.kind === "bytes") return asset.bytes;
+  if (asset.kind !== "file" || !PREVIEW_SOURCE_PATTERN.test(asset.path)) return null;
+  const fileSystem = yield* FileSystem.FileSystem;
+  const { file } = asset;
+  const size = file ? file.info.size : (yield* fileSystem.stat(asset.path)).size;
+  if (size > IMAGE_PREVIEW_MAX_SOURCE_BYTES) return null;
+  return file
+    ? yield* readMediaFileHeader(asset.path, file, Number(size))
+    : yield* fileSystem.readFile(asset.path);
+});
 
 /** The asset behind a relay handle, for the device it was issued to (see `relayHandles.ts`). */
 export const resolveRelayAsset = Effect.fn("AssetAccess.resolveRelayAsset")(function* (
@@ -1063,8 +1093,14 @@ export const resolveRelayAsset = Effect.fn("AssetAccess.resolveRelayAsset")(func
   relativePath: string,
 ) {
   const claims = yield* redeemRelayHandle(request, "asset", handle);
-  if (!isAssetClaims(claims)) return null;
-  return yield* resolveAssetClaims(claims, relativePath);
+  if (!isRelayAssetClaims(claims)) return null;
+  const asset = yield* resolveAssetClaims(claims.asset, relativePath);
+  if (asset === null || !claims.imagePreview) return asset;
+  const source = yield* readPreviewSource(asset).pipe(Effect.orElseSucceed(() => null));
+  const preview = source === null ? null : yield* makeImagePreview(source);
+  return preview === null
+    ? asset
+    : ({ kind: "bytes", ...preview, imagePreview: true } as const satisfies ResolvedAsset);
 });
 
 const resolveAssetClaims = Effect.fn("AssetAccess.resolveAssetClaims")(function* (

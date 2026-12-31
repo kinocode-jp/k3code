@@ -3,14 +3,14 @@ import * as Effect from "effect/Effect";
 import type { MuxClient } from "./client.ts";
 import { MuxResetCode, MuxStreamStateError } from "./errors.ts";
 import type { MuxHeaders } from "./open.ts";
-import type { MuxStream } from "./session.ts";
+import type { MuxOpenOptions, MuxStream } from "./session.ts";
 
 /** Where relative URLs resolve. Only path and query reach the host; the host name never leaves the device. */
 export const MUX_DEFAULT_BASE_URL = "http://mux.invalid";
 
 export type MuxFetch = (
   input: Request | string | URL,
-  init?: RequestInit & { readonly maxBufferedBytes?: number },
+  init?: RequestInit & { readonly maxBufferedBytes?: number } & MuxOpenOptions,
 ) => Promise<Response>;
 
 export interface MuxFetchOptions {
@@ -193,12 +193,15 @@ export const makeMuxFetch = (client: MuxClient, options: MuxFetchOptions = {}): 
     // Not tied to the signal: once OPEN is queued the stream exists and must be reset if we abort.
     const stream = await client
       .runPromise(
-        client.open({
-          kind: "http",
-          method: request.method,
-          path: url.pathname + url.search,
-          headers,
-        }),
+        client.open(
+          {
+            kind: "http",
+            method: request.method,
+            path: url.pathname + url.search,
+            headers,
+          },
+          { background: init?.background },
+        ),
       )
       .catch((error: unknown) => {
         throw networkError(error);

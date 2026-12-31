@@ -144,6 +144,43 @@ describe("mux session", () => {
       }),
   );
 
+  it.effect("画像の中身は、チャットに送るものがなくなってから送る", () =>
+    Effect.gen(function* () {
+      const gate = Semaphore.makeUnsafe(0);
+      const pair = yield* makeMemorySocketPair({
+        beforeWriteFromA: () => Semaphore.take(gate, 1),
+      });
+      const queued = { asset: Deferred.makeUnsafe<void>(), chat: Deferred.makeUnsafe<void>() };
+      yield* makeMuxSession({
+        socket: pair.a,
+        role: "host",
+        handler: (open, stream) =>
+          Effect.gen(function* () {
+            yield* stream.respond({ status: 200, headers: [] });
+            const asset = open.path.startsWith("/api/assets/");
+            for (let i = 0; i < 4; i += 1) yield* stream.send(new Uint8Array(asset ? 1024 : 1));
+            yield* Deferred.succeed(asset ? queued.asset : queued.chat, undefined);
+          }),
+      });
+      const peer = yield* makeRawPeer(pair.b);
+      const open = (streamId: number, path: string): MuxFrame => ({
+        streamId,
+        type: MuxFrameType.Open,
+        payload: encoder.encode(JSON.stringify({ kind: "http", method: "GET", path, headers: [] })),
+      });
+      yield* peer.write(open(1, "/api/assets/file-handle/a.png"));
+      yield* Deferred.await(queued.asset);
+      yield* peer.write(open(3, "/api/orchestration/threads/a"));
+      yield* Deferred.await(queued.chat);
+      yield* Semaphore.release(gate, 1000);
+
+      const order: Array<number> = [];
+      while (order.filter((id) => id === 1).length < 6) order.push((yield* peer.read).streamId);
+      // チャットが届く前にソケットへ渡った画像は、多くても 1 フレーム。
+      assert.isAtMost(order.slice(0, order.lastIndexOf(3)).filter((id) => id === 1).length, 1);
+    }),
+  );
+
   it.effect("stops at the window, sends whole frames, and resumes on credit", () =>
     Effect.gen(function* () {
       const frame = MUX_DATA_CHUNK_BYTES;
@@ -249,14 +286,12 @@ describe("mux session", () => {
         limits: { maxBufferedBytes: 4 * 1024 * 1024 },
       });
       const peer = yield* makeRawPeer(pair.b);
-      const openAsset = (contentType = "image/png") =>
+      const openAsset = (contentType = "image/png", background = false) =>
         Effect.gen(function* () {
-          const stream = yield* client.open({
-            kind: "http",
-            method: "GET",
-            path: "/a",
-            headers: [],
-          });
+          const stream = yield* client.open(
+            { kind: "http", method: "GET", path: "/a", headers: [] },
+            { background },
+          );
           yield* peer.readType(MuxFrameType.Open);
           yield* peer.write({
             streamId: stream.id,
@@ -276,8 +311,11 @@ describe("mux session", () => {
           }
           return decodeWindowPayload((yield* peer.readType(MuxFrameType.Window)).payload);
         });
-      const first = yield* openAsset();
       const consumed = 9 * MUX_DATA_CHUNK_BYTES;
+      const background = yield* openAsset("image/png", true);
+      assert.equal(yield* readCredit(background), consumed);
+      yield* background.reset();
+      const first = yield* openAsset();
       assert.equal(yield* readCredit(first), consumed + 2 * 1024 * 1024 - WINDOW);
       assert.equal(yield* readCredit(first), consumed);
       assert.equal(yield* readCredit(yield* openAsset()), consumed);

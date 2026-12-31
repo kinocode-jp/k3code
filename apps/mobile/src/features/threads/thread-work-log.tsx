@@ -125,7 +125,7 @@ import Animated, {
   useSharedValue,
   withTiming,
 } from "react-native-reanimated";
-import { useAssetUrl } from "../../state/assets";
+import { useImagePreviewUrl } from "../../state/assets";
 import { PullRequestGlyph } from "../pull-requests/pullRequestGlyphs";
 import { useOpenLinkedThread, useOpenLinkedThreadRead } from "./useOpenLinkedThread";
 import { environmentThreadShells } from "../../state/threads";
@@ -1946,7 +1946,7 @@ function NativeAppToolActivityIcon(props: {
   readonly color: ColorValue;
   readonly themeAppearance: "light" | "dark";
 }) {
-  const source = useAssetUrl(props.environmentId, {
+  const source = useImagePreviewUrl(props.environmentId, {
     _tag: "native-app-icon",
     app: props.app,
   });

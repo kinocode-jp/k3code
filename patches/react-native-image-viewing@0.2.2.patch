@@ -1,5 +1,5 @@
 diff --git a/dist/ImageViewing.js b/dist/ImageViewing.js
-index c3d681a..d6f01ae 100644
+index 3d7641a9a94864415d207c678b71f8c592c90aa1..034d7a721a0c01a26e67387b653f986a7a63b5bb 100644
 --- a/dist/ImageViewing.js
 +++ b/dist/ImageViewing.js
 @@ -5,8 +5,8 @@
@@ -20,7 +20,7 @@ index c3d681a..d6f01ae 100644
 -const SCREEN_WIDTH = SCREEN.width;
 -function ImageViewing({ images, keyExtractor, imageIndex, visible, onRequestClose, onLongPress = () => { }, onImageIndexChange, animationType = DEFAULT_ANIMATION_TYPE, backgroundColor = DEFAULT_BG_COLOR, presentationStyle, swipeToCloseEnabled, doubleTapToZoomEnabled, delayLongPress = DEFAULT_DELAY_LONG_PRESS, HeaderComponent, FooterComponent, }) {
 +const useViewingDimensions = Platform.OS === "android" ? useWindowDimensions : () => SCREEN;
-+function ImageViewing({ images, keyExtractor, imageIndex, visible, onRequestClose, onLongPress = () => { }, onImageIndexChange, animationType = DEFAULT_ANIMATION_TYPE, backgroundColor = DEFAULT_BG_COLOR, presentationStyle, swipeToCloseEnabled, doubleTapToZoomEnabled, delayLongPress = DEFAULT_DELAY_LONG_PRESS, HeaderComponent, FooterComponent, imageInsets, }) {
++function ImageViewing({ images, keyExtractor, imageIndex, visible, onRequestClose, onLongPress = () => { }, onImageIndexChange, animationType = DEFAULT_ANIMATION_TYPE, backgroundColor = DEFAULT_BG_COLOR, presentationStyle, swipeToCloseEnabled, doubleTapToZoomEnabled, delayLongPress = DEFAULT_DELAY_LONG_PRESS, HeaderComponent, FooterComponent, imageInsets, ImageOverlayComponent, }) {
 +    const window = useViewingDimensions();
 +    const viewport = imageInsets ? { ...window, height: Math.max(1, window.height - imageInsets.top - imageInsets.bottom), top: imageInsets.top } : window;
 +    const SCREEN_WIDTH = viewport.width;
@@ -67,12 +67,12 @@ index c3d681a..d6f01ae 100644
          offset: SCREEN_WIDTH * index,
          index,
 -    })} renderItem={({ item: imageSrc }) => (<ImageItem onZoom={onZoom} imageSrc={imageSrc} onRequestClose={onRequestCloseEnhanced} onLongPress={onLongPress} delayLongPress={delayLongPress} swipeToCloseEnabled={swipeToCloseEnabled} doubleTapToZoomEnabled={doubleTapToZoomEnabled}/>)} onMomentumScrollEnd={onScroll} 
-+    })} renderItem={({ item: imageSrc }) => (<ImageItem viewport={viewport} onZoom={onZoom} imageSrc={imageSrc} onRequestClose={onRequestCloseEnhanced} onLongPress={onLongPress} delayLongPress={delayLongPress} swipeToCloseEnabled={swipeToCloseEnabled} doubleTapToZoomEnabled={doubleTapToZoomEnabled} onTap={imageInsets ? undefined : toggleBars}/>)} onMomentumScrollEnd={onScroll}
++    })} renderItem={({ item: imageSrc, index }) => (<ImageItem imageIndex={index} ImageOverlayComponent={ImageOverlayComponent} viewport={viewport} onZoom={onZoom} imageSrc={imageSrc} onRequestClose={onRequestCloseEnhanced} onLongPress={onLongPress} delayLongPress={delayLongPress} swipeToCloseEnabled={swipeToCloseEnabled} doubleTapToZoomEnabled={doubleTapToZoomEnabled} onTap={imageInsets ? undefined : toggleBars}/>)} onMomentumScrollEnd={onScroll}
      //@ts-ignore
      keyExtractor={(imageSrc, index) => keyExtractor
          ? keyExtractor(imageSrc, index)
 diff --git a/dist/components/ImageItem/ImageItem.android.d.ts b/dist/components/ImageItem/ImageItem.android.d.ts
-index 743031b..feccc77 100644
+index 0b1aa96dce0f1f9336934be1f44c4e30687454e5..cba7d2d28e1435f37d4287e20c4d02f30ea4940a 100644
 --- a/dist/components/ImageItem/ImageItem.android.d.ts
 +++ b/dist/components/ImageItem/ImageItem.android.d.ts
 @@ -15,6 +15,7 @@ declare type Props = {
@@ -85,7 +85,7 @@ index 743031b..feccc77 100644
 +declare const _default: React.MemoExoticComponent<({ imageSrc, onZoom, onRequestClose, onLongPress, delayLongPress, swipeToCloseEnabled, doubleTapToZoomEnabled, onTap, }: Props) => JSX.Element>;
  export default _default;
 diff --git a/dist/components/ImageItem/ImageItem.android.js b/dist/components/ImageItem/ImageItem.android.js
-index ae205b9..9b5b848 100644
+index 5fcaa9f9a7d893817fee89b85186ee3936118e69..6ae453a989ec4880a055ba4966d3e233471c1aa8 100644
 --- a/dist/components/ImageItem/ImageItem.android.js
 +++ b/dist/components/ImageItem/ImageItem.android.js
 @@ -5,20 +5,42 @@
@@ -108,7 +108,7 @@ index ae205b9..9b5b848 100644
 -const SCREEN_HEIGHT = SCREEN.height;
 -const ImageItem = ({ imageSrc, onZoom, onRequestClose, onLongPress, delayLongPress, swipeToCloseEnabled = true, doubleTapToZoomEnabled = true, }) => {
 +const AnimatedExpoImage = Animated.createAnimatedComponent(ExpoImage);
-+const ImageItem = ({ imageSrc, onZoom, onRequestClose, onLongPress, delayLongPress, swipeToCloseEnabled = true, doubleTapToZoomEnabled = true, onTap, viewport, }) => {
++const ImageItem = ({ imageSrc, onZoom, onRequestClose, onLongPress, delayLongPress, swipeToCloseEnabled = true, doubleTapToZoomEnabled = true, onTap, viewport, imageIndex, ImageOverlayComponent, }) => {
 +    const SCREEN = viewport ?? Dimensions.get("window");
 +    const SCREEN_WIDTH = SCREEN.width;
 +    const SCREEN_HEIGHT = SCREEN.height;
@@ -159,7 +159,7 @@ index ae205b9..9b5b848 100644
      });
      const imagesStyles = getImageStyles(imageDimensions, translateValue, scaleValue);
      const imageOpacity = scrollValueY.interpolate({
-@@ -64,21 +87,15 @@ const ImageItem = ({ imageSrc, onZoom, onRequestClose, onLongPress, delayLongPre
+@@ -64,21 +87,17 @@ const ImageItem = ({ imageSrc, onZoom, onRequestClose, onLongPress, delayLongPre
          const offsetY = (_c = (_b = (_a = nativeEvent) === null || _a === void 0 ? void 0 : _a.contentOffset) === null || _b === void 0 ? void 0 : _b.y, (_c !== null && _c !== void 0 ? _c : 0));
          scrollValueY.setValue(offsetY);
      };
@@ -173,6 +173,8 @@ index ae205b9..9b5b848 100644
 +      {/* Pinch from anywhere on screen, not only on the fitted image. */}
 +      <View {...panHandlers} pointerEvents={isLoaded && imageDimensions ? "auto" : "none"} style={{ width: SCREEN_WIDTH, height: SCREEN_HEIGHT }}>
 +        {fallbackUri ? (fallback?.image && <AnimatedExpoImage source={fallback.image} style={imageStylesWithOpacity} onLoad={onLoaded}/>) : (sizedDimensions && <Animated.Image source={imageSrc} resizeMethod={fullResolution ? "none" : "auto"} style={imageStylesWithOpacity} onLoad={onLoaded}/>)}
++        {/* Draws a sharper copy over the loaded image; changing imageSrc instead would reset the zoom. */}
++        {ImageOverlayComponent && isLoaded && imageDimensions && <ImageOverlayComponent imageIndex={imageIndex} style={[imageStylesWithOpacity, { position: "absolute", top: 0, left: 0 }]}/>}
 +        {(!isLoaded || !imageDimensions) && !fallback?.failed && <ImageLoading />}
 +      </View>
      </ScrollView>);
@@ -188,7 +190,7 @@ index ae205b9..9b5b848 100644
 -});
  export default React.memo(ImageItem);
 diff --git a/dist/components/ImageItem/ImageLoading.js b/dist/components/ImageItem/ImageLoading.js
-index 9307cd0..951e076 100644
+index 9770f7db158a2fb2b1c69a49e5fcbc89d8624603..995fab7524bb8673258d44e5eda361c62dae0324 100644
 --- a/dist/components/ImageItem/ImageLoading.js
 +++ b/dist/components/ImageItem/ImageLoading.js
 @@ -6,25 +6,17 @@
@@ -223,7 +225,7 @@ index 9307cd0..951e076 100644
 -    },
  });
 diff --git a/dist/hooks/useAnimatedComponents.d.ts b/dist/hooks/useAnimatedComponents.d.ts
-index c09fe4d..f3bbd8a 100644
+index de5957458fea62f33743103acaa170a2c90d3638..16519797ee3da81cde2712d14aff117668d9675d 100644
 --- a/dist/hooks/useAnimatedComponents.d.ts
 +++ b/dist/hooks/useAnimatedComponents.d.ts
 @@ -6,9 +6,9 @@
@@ -239,7 +241,7 @@ index c09fe4d..f3bbd8a 100644
 +}[], (isVisible: boolean) => void, () => void];
  export default useAnimatedComponents;
 diff --git a/dist/hooks/useAnimatedComponents.js b/dist/hooks/useAnimatedComponents.js
-index 1d0cf56..c6756bb 100644
+index 4730fe40735bd80afc97abdd14150a2fb4abf3e5..dacd69487ec88b152bede0fbcd1b6394a3a4ba56 100644
 --- a/dist/hooks/useAnimatedComponents.js
 +++ b/dist/hooks/useAnimatedComponents.js
 @@ -5,16 +5,24 @@
@@ -285,7 +287,7 @@ index 1d0cf56..c6756bb 100644
  };
  export default useAnimatedComponents;
 diff --git a/dist/hooks/useImageIndexChange.js b/dist/hooks/useImageIndexChange.js
-index e2d4f23..f66e0b8 100644
+index cb5f0f798e5cfeedf459b7d22e92871db3092020..97ca2c9c326b1c53e6a5d90c3bb95d53342088d1 100644
 --- a/dist/hooks/useImageIndexChange.js
 +++ b/dist/hooks/useImageIndexChange.js
 @@ -5,16 +5,34 @@
@@ -328,7 +330,7 @@ index e2d4f23..f66e0b8 100644
  };
  export default useImageIndexChange;
 diff --git a/dist/hooks/usePanResponder.d.ts b/dist/hooks/usePanResponder.d.ts
-index e66cdab..ddaa630 100644
+index a4e41f0aaab61e029088f4efbdf940b1d23357c1..20f4929b66dce1d7647eb0690b2c097b9ed1c490 100644
 --- a/dist/hooks/usePanResponder.d.ts
 +++ b/dist/hooks/usePanResponder.d.ts
 @@ -14,6 +14,7 @@ declare type Props = {
@@ -341,7 +343,7 @@ index e66cdab..ddaa630 100644
 +declare const usePanResponder: ({ initialScale, initialTranslate, onZoom, doubleTapToZoomEnabled, onLongPress, delayLongPress, onTap, }: Props) => readonly [GestureResponderHandlers, Animated.Value, Animated.ValueXY];
  export default usePanResponder;
 diff --git a/dist/hooks/usePanResponder.js b/dist/hooks/usePanResponder.js
-index 88b1638..9153191 100644
+index 99dcbc7efea4eba86a8bc2bad71dde73c8ebf1b4..91531912833a49c13b4030ad7b48c72952680255 100644
 --- a/dist/hooks/usePanResponder.js
 +++ b/dist/hooks/usePanResponder.js
 @@ -5,17 +5,17 @@

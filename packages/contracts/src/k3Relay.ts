@@ -60,6 +60,9 @@ export const K3_RELAY_NOTIFY_PATH = "/api/relay/notify";
  * redeems only for the E2E-authenticated device it was issued to, inside the mux.
  */
 export const K3_RELAY_ASSET_ROUTE_PREFIX = "/api/assets/file";
+
+/** 資産の応答が原寸ではなく、縮小した画像であることを示す。 */
+export const K3_RELAY_IMAGE_PREVIEW_HEADER = "x-k3-image-preview";
 export const K3_RELAY_UPLOAD_ROUTE_PREFIX = "/api/attachments/upload/relay";
 
 /** The `code` of a host's answer to a request that cannot work through the relay. */

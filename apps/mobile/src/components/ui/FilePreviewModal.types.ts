@@ -32,6 +32,8 @@ export interface ResolvedFilePreviewDocument extends FilePreviewMetadata {
 export interface FilePreviewImage extends FilePreviewMetadata {
   readonly uri?: string;
   readonly failed?: boolean;
+  /** `uri` が縮小版かもしれないとき、原寸を取り直すための情報。 */
+  readonly original?: { readonly environmentId: EnvironmentId; readonly resource: AssetResource };
 }
 
 /** Opens before every URL resolves; images keep their slot as URLs arrive. */
