@@ -86,6 +86,8 @@
         "transcribe-cpp",
         // Required by name inside the cleanup tagger's inline worker.
         "onnxruntime-node",
+        // 画像の縮小版を作るワーカーが名前で読み込む。
+        "jpeg-js",
       ],
     },
     "apps/desktop": {

@@ -16,7 +16,7 @@ import {
 } from "../../lib/attachmentDownload";
 import { usePreviewPresentation } from "../../lib/previewPresentation";
 import { translatableError } from "@t3tools/client-runtime/errors";
-import { refreshAssetUrl } from "../../state/assets";
+import { refreshAssetUrl, usesImagePreviews } from "../../state/assets";
 import {
   filePreviewGallery,
   filePreviewKey,
@@ -33,7 +33,10 @@ import type {
 } from "./FilePreviewModal.types";
 
 interface FilePreviewSessionOptions {
-  /** Opens before every image resolves; the viewer takes later URLs as they arrive. */
+  /**
+   * Opens before every image resolves; the viewer takes later URLs as they arrive. Without it,
+   * relayed images open as previews, and the viewer loads the original of the page on screen.
+   */
   readonly progressiveGallery: boolean;
   readonly Viewer: ComponentType<FilePreviewViewerProps>;
 }
@@ -69,6 +72,7 @@ interface ResolvedPreviewUri {
 async function resolvePreviewUri(
   item: FilePreviewItem,
   signal: AbortSignal,
+  imagePreview: boolean,
 ): Promise<ResolvedPreviewUri | null> {
   const m = await getMessages();
   if ("uri" in item) return { uri: item.uri };
@@ -81,7 +85,12 @@ async function resolvePreviewUri(
     });
   }
   // Refresh expired URLs before handing them to Quick Look or ACTION_VIEW, which retain them.
-  const url = await refreshAssetUrl(item.environmentId, item.resource, signal)
+  const url = await refreshAssetUrl(
+    item.environmentId,
+    item.resource,
+    signal,
+    imagePreview ? { imagePreview: true } : {},
+  )
     .then((value) => {
       if (!value) throw translatableError(msg("Reconnect to this environment and try again."));
       return value;
@@ -98,6 +107,15 @@ async function resolvePreviewUri(
       });
     });
   return { uri: url + (item.srcFragment ?? "") };
+}
+
+function opensAsPreview(item: FilePreviewItem, progressiveGallery: boolean) {
+  return (
+    !progressiveGallery &&
+    item.kind === "image" &&
+    "resource" in item &&
+    usesImagePreviews(item.environmentId)
+  );
 }
 
 // Shares from the unresolved item so remote URLs refresh and draft files take their own lease.
@@ -133,6 +151,7 @@ function ResolvedFilePreview(
   const [uris, setUris] = useState<readonly (string | null | undefined)[]>(() =>
     items.map((item) => ("uri" in item ? item.uri : undefined)),
   );
+  const [previewed] = useState(() => items.map((item) => opensAsPreview(item, progressiveGallery)));
   const onResolutionError = useEffectEvent((error: PreviewResolutionError) => {
     if (props.onOpenError) props.onOpenError(error.cause);
     else Dialog.alert(gt`Could not open preview`, error.fallbackMessage);
@@ -145,9 +164,9 @@ function ResolvedFilePreview(
     const leases: (() => void)[] = [];
     const settle = (index: number, uri: string | null) =>
       setUris((current) => current.map((value, at) => (at === index ? uri : value)));
-    items.forEach((item, index) => {
-      if ("uri" in item) return;
-      void resolvePreviewUri(item, controller.signal).then(
+    const resolve = (item: FilePreviewItem, index: number): Promise<void> => {
+      if ("uri" in item) return Promise.resolve();
+      return resolvePreviewUri(item, controller.signal, previewed[index]!).then(
         (resolved) => {
           if (controller.signal.aborted) return resolved?.dispose?.();
           if (resolved?.dispose) leases.push(resolved.dispose);
@@ -167,12 +186,22 @@ function ResolvedFilePreview(
           );
         },
       );
-    });
+    };
+    const resolveInTurn = async () => {
+      // 原寸は大きいので、選んだ画像を先に取り、残りは閉じるまで 1 枚ずつ取る。
+      await resolve(items[selectedIndex]!, selectedIndex);
+      for (const [index, item] of items.entries()) {
+        if (controller.signal.aborted) return;
+        if (index !== selectedIndex) await resolve(item, index);
+      }
+    };
+    if (progressiveGallery) void resolveInTurn();
+    else items.forEach((item, index) => void resolve(item, index));
     return () => {
       controller.abort();
       for (const dispose of leases) dispose();
     };
-  }, [items, selectedIndex]);
+  }, [items, selectedIndex, previewed, progressiveGallery]);
   const selected = { ...items[selectedIndex]!, name: filePreviewName(items[selectedIndex]!) };
   if (selected.kind === "image") {
     // A viewer that resets image gestures when its sources change waits for every image.
@@ -184,6 +213,9 @@ function ResolvedFilePreview(
         name: filePreviewName(item),
         sourceIdentifier: filePreviewSourceIdentifier(item),
         ...(uri ? { uri } : uri === null ? { failed: true } : {}),
+        ...(previewed[index] && "resource" in item
+          ? { original: { environmentId: item.environmentId, resource: item.resource } }
+          : {}),
       };
     });
     return (

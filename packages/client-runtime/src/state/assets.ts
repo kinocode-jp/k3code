@@ -165,11 +165,11 @@ export function retainShownAssetUrl(
 
 type AssetUrlTarget = {
   readonly environmentId: EnvironmentId;
-  readonly input: { readonly resource: AssetResource };
+  readonly input: AssetCreateUrlInput;
 };
 
 const parseRevisionedAssetUrlKey = (key: string) =>
-  JSON.parse(key) as readonly [EnvironmentId, AssetResource, string | null];
+  JSON.parse(key) as readonly [EnvironmentId, AssetCreateUrlInput, string | null];
 
 const isSettled = (result: AsyncResult.AsyncResult<unknown, unknown>) =>
   !AsyncResult.isInitial(result) && !result.waiting;
@@ -227,9 +227,9 @@ export function makeRevisionedAssetUrlFamily(
     Map<string, AsyncResult.AsyncResult<AssetCreateUrlResult, unknown>>
   >();
   const family = Atom.family((key: string) => {
-    const [environmentId, resource, revision] = parseRevisionedAssetUrlKey(key);
-    const resourceKey = JSON.stringify([environmentId, resource]);
-    const query = createUrl({ environmentId, input: { resource } });
+    const [environmentId, input, revision] = parseRevisionedAssetUrlKey(key);
+    const resourceKey = JSON.stringify([environmentId, input]);
+    const query = createUrl({ environmentId, input });
     return Atom.transform(
       query,
       (get) => {
@@ -272,7 +272,7 @@ export function makeRevisionedAssetUrlFamily(
     ).pipe(Atom.setIdleTTL(0));
   });
   return (target: AssetUrlTarget & { readonly revision: string | null }) =>
-    family(JSON.stringify([target.environmentId, target.input.resource, target.revision]));
+    family(JSON.stringify([target.environmentId, target.input, target.revision]));
 }
 
 const encodeRelayAssetKey = Schema.encodeSync(
@@ -326,7 +326,7 @@ export function createAssetEnvironmentAtoms<R, E>(
       // Behind a relay the minted URL is reachable only over the mux: hand out a local copy.
       // Keyed by resource and revision, so a re-mint (every 30 minutes, with a new handle) of
       // an unchanged file keeps its copy and URL instead of fetching it again.
-      const key = relayAssetKey(
+      const originalKey = relayAssetKey(
         supervisor.target.environmentId,
         input.resource,
         result.success.fileRevision ?? "",
@@ -335,7 +335,7 @@ export function createAssetEnvironmentAtoms<R, E>(
         relayAssets,
         prepared.value,
         result.success.relativeUrl,
-        key,
+        input.imagePreview ? `preview:${originalKey}` : originalKey,
         input.resource._tag === "attachment" ? input.resource.mimeType : undefined,
         result.success.fileRevision !== undefined || input.resource._tag === "attachment"
           ? (signal) =>
@@ -353,6 +353,7 @@ export function createAssetEnvironmentAtoms<R, E>(
                 { signal },
               )
           : undefined,
+        input.imagePreview ? originalKey : undefined,
       );
       return { ...result.success, relativeUrl: local };
     }

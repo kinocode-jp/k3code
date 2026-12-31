@@ -1,3 +1,4 @@
+import { K3_RELAY_IMAGE_PREVIEW_HEADER } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
@@ -38,6 +39,8 @@ export interface RelayAssetLimits {
   readonly maxEntries: number;
   /** Assets fetched at once over one relay channel, which images share with the RPC socket. */
   readonly maxInFlight: number;
+  /** 本文の縮小画像はチャットの表示を遅らせないよう、別枠でさらに絞る。 */
+  readonly maxPreviewsInFlight: number;
 }
 
 export const RELAY_ASSET_LIMITS: RelayAssetLimits = {
@@ -45,6 +48,7 @@ export const RELAY_ASSET_LIMITS: RelayAssetLimits = {
   maxCacheBytes: 256 * 1024 * 1024,
   maxEntries: 512,
   maxInFlight: 4,
+  maxPreviewsInFlight: 2,
 };
 
 export class RelayAssetFetchError extends Schema.TaggedError<RelayAssetFetchError>()(
@@ -243,8 +247,12 @@ export const makeRelayAssetCache = (
   const localUrls = new Set<string>();
   const inFlight = new Map<string, Promise<string>>();
   let cachedBytes = 0;
-  let running = 0;
-  const waiting: Array<() => void> = [];
+  const originals = { limit: limits.maxInFlight, running: 0, waiting: new Array<() => void>() };
+  const previews = {
+    limit: limits.maxPreviewsInFlight,
+    running: 0,
+    waiting: new Array<() => void>(),
+  };
 
   const evictFor = (incoming: number) => {
     for (const [key, entry] of entries) {
@@ -258,22 +266,30 @@ export const makeRelayAssetCache = (
     }
   };
 
-  const withSlot = async <A>(run: () => Promise<A>): Promise<A> => {
-    if (running >= limits.maxInFlight) await new Promise<void>((resume) => waiting.push(resume));
-    running += 1;
+  const withSlot = async <A>(slots: typeof originals, run: () => Promise<A>): Promise<A> => {
+    if (slots.running >= slots.limit) {
+      await new Promise<void>((resume) => slots.waiting.push(resume));
+    }
+    slots.running += 1;
     try {
       return await run();
     } finally {
-      running -= 1;
-      waiting.shift()?.();
+      slots.running -= 1;
+      slots.waiting.shift()?.();
     }
   };
 
-  const load = (key: string, url: string, fetch: PreparedConnectionFetch) =>
-    withSlot(async () => {
+  const load = (
+    key: string,
+    originalKey: string | undefined,
+    url: string,
+    fetch: PreparedConnectionFetch,
+  ) =>
+    withSlot(originalKey === undefined ? originals : previews, async () => {
       let response: Response;
       try {
-        response = await fetch(url);
+        const init = { background: originalKey !== undefined };
+        response = await fetch(url, init);
       } catch {
         throw new RelayAssetFetchError({ reason: "unreachable" });
       }
@@ -298,8 +314,18 @@ export const makeRelayAssetCache = (
       } catch {
         throw new RelayAssetFetchError({ reason: "store" });
       }
+      // 縮小せずに返ってきた画像は原寸として覚え、拡大するときに取り直さない。
+      const storedKey =
+        originalKey !== undefined && !response.headers.has(K3_RELAY_IMAGE_PREVIEW_HEADER)
+          ? originalKey
+          : key;
+      const existing = entries.get(storedKey);
+      if (existing !== undefined) {
+        store.release(local);
+        return existing.url;
+      }
       evictFor(bytes.byteLength);
-      entries.set(key, { url: local, bytes: bytes.byteLength });
+      entries.set(storedKey, { url: local, bytes: bytes.byteLength });
       localUrls.add(local);
       cachedBytes += bytes.byteLength;
       return local;
@@ -312,21 +338,24 @@ export const makeRelayAssetCache = (
      */
     resolve: (input: {
       readonly key: string;
+      // 縮小版を求めるときだけ渡す。entries に原寸があれば、fetch せずにそれを使う。
+      readonly originalKey?: string | undefined;
       readonly url: string;
       readonly fetch: PreparedConnectionFetch;
       readonly mimeType?: string | undefined;
     }): Effect.Effect<string, RelayAssetFetchError> =>
       Effect.tryPromise({
         try: () => {
-          const cached = entries.get(input.key);
-          if (cached !== undefined) {
-            entries.delete(input.key);
-            entries.set(input.key, cached);
+          for (const key of [input.key, input.originalKey]) {
+            const cached = key === undefined ? undefined : entries.get(key);
+            if (key === undefined || cached === undefined) continue;
+            entries.delete(key);
+            entries.set(key, cached);
             return Promise.resolve(cached.url);
           }
           const pending = inFlight.get(input.key);
           if (pending !== undefined) return pending;
-          const started = load(input.key, input.url, input.fetch).finally(() =>
+          const started = load(input.key, input.originalKey, input.url, input.fetch).finally(() =>
             inFlight.delete(input.key),
           );
           inFlight.set(input.key, started);
@@ -358,7 +387,11 @@ export const makeRelayAssetCache = (
     },
     isEvicted: (url: string) =>
       (url.startsWith("blob:") || url.startsWith("file:")) && !localUrls.has(url),
-    stats: () => ({ entries: entries.size, bytes: cachedBytes, inFlight: running }),
+    stats: () => ({
+      entries: entries.size,
+      bytes: cachedBytes,
+      inFlight: originals.running + previews.running,
+    }),
   };
 };
 
@@ -377,6 +410,7 @@ export const resolveRelayAssetUrl = (
   key?: string,
   mimeType?: string,
   renew?: (signal: AbortSignal | undefined) => Promise<string | null>,
+  originalKey?: string,
 ): Effect.Effect<string, RelayAssetFetchError> => {
   const absolute = new URL(relativeUrl, prepared.httpBaseUrl).href;
   const transport = prepared.transport;
@@ -384,6 +418,7 @@ export const resolveRelayAssetUrl = (
   let current = absolute;
   return cache.resolve({
     key: key ?? absolute,
+    originalKey,
     url: absolute,
     mimeType,
     fetch:

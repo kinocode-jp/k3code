@@ -100,11 +100,17 @@ export interface MuxSessionStats {
   readonly queuedFrames: number;
 }
 
+export interface MuxOpenOptions {
+  /** 急がない受信。受信枠を広げず、回線に先送りされる量を最初の枠までに抑える。 */
+  readonly background?: boolean | undefined;
+}
+
 export interface MuxSession {
   readonly role: MuxRole;
   readonly limits: MuxLimits;
   readonly open: (
     open: MuxOpen,
+    options?: MuxOpenOptions,
   ) => Effect.Effect<
     MuxStream,
     MuxStreamLimitError | MuxConnectionClosedError | MuxStreamStateError
@@ -150,6 +156,8 @@ interface StreamState {
   readonly id: number;
   /** This side opened the stream and expects a response head. */
   readonly initiator: boolean;
+  /** 画像やファイルの中身。ほかの stream に送るものがないときだけ送る。 */
+  readonly bulk: boolean;
   readonly head: Deferred.Deferred<MuxResponseHead, MuxStreamError>;
   responded: boolean;
   localClosed: boolean;
@@ -202,6 +210,7 @@ export const makeMuxSession = Effect.fn("MuxSession.make")(function* <E = never,
   const streams = new Map<number, StreamState>();
   const control: Array<Uint8Array> = [];
   const ready: Array<StreamState> = [];
+  const bulkReady: Array<StreamState> = [];
   const writerWaiters = new Waiters();
   const closedSignal = Deferred.makeUnsafe<MuxConnectionClosedError>();
   const creditThreshold = Math.max(1, Math.floor(limits.streamWindowBytes / 2));
@@ -227,28 +236,31 @@ export const makeMuxSession = Effect.fn("MuxSession.make")(function* <E = never,
     stream.outbox.push(encodeFrame(frame));
     if (!stream.inReady) {
       stream.inReady = true;
-      ready.push(stream);
+      (stream.bulk ? bulkReady : ready).push(stream);
     }
     writerWaiters.wake();
   };
 
-  /** Control frames first, then one frame per ready stream in turn, so a bulk stream never starves the others. */
-  const nextFrame = (): Uint8Array | undefined => {
-    const frame = control.shift();
-    if (frame !== undefined) return frame;
-    for (let stream = ready.shift(); stream !== undefined; stream = ready.shift()) {
+  const nextFrameOf = (queue: Array<StreamState>): Uint8Array | undefined => {
+    for (let stream = queue.shift(); stream !== undefined; stream = queue.shift()) {
       const next = stream.outbox.shift();
       if (next === undefined) {
         stream.inReady = false;
         continue;
       }
       stream.framesWritten += 1;
-      if (stream.outbox.length > 0) ready.push(stream);
+      if (stream.outbox.length > 0) queue.push(stream);
       else stream.inReady = false;
       return next;
     }
     return undefined;
   };
+
+  /**
+   * Control frames first, then one frame per ready stream in turn, so a large stream never starves
+   * the others. Asset bodies wait for all of those.
+   */
+  const nextFrame = () => control.shift() ?? nextFrameOf(ready) ?? nextFrameOf(bulkReady);
 
   const releaseBuffered = (stream: StreamState) => {
     totalBuffered -= stream.buffered;
@@ -368,13 +380,15 @@ export const makeMuxSession = Effect.fn("MuxSession.make")(function* <E = never,
     for (const stream of streams.values()) failStream(stream, reason, true);
     control.length = 0;
     ready.length = 0;
+    bulkReady.length = 0;
     Deferred.doneUnsafe(closedSignal, Effect.succeed(reason));
     writerWaiters.wake();
   };
 
-  const newStream = (id: number, initiator: boolean): StreamState => ({
+  const newStream = (id: number, initiator: boolean, bulk = false): StreamState => ({
     id,
     initiator,
+    bulk,
     head: Deferred.makeUnsafe<MuxResponseHead, MuxStreamError>(),
     responded: false,
     localClosed: false,
@@ -577,9 +591,14 @@ export const makeMuxSession = Effect.fn("MuxSession.make")(function* <E = never,
     }
     const decoded = decodeOpen(frame.payload);
     if (Result.isFailure(decoded)) return refuse(MuxResetCode.Protocol, decoded.failure.detail);
-    const state = newStream(id, false);
+    const { success: request } = decoded;
+    const state = newStream(
+      id,
+      false,
+      request.kind === "http" && request.path.startsWith("/api/assets/"),
+    );
     streams.set(id, state);
-    const open = { ...decoded.success, headers: sanitizeForwardedHeaders(decoded.success.headers) };
+    const open = { ...request, headers: sanitizeForwardedHeaders(request.headers) };
     state.fiber = runFork(
       Effect.suspend(() => handler(open, makeStream(state))).pipe(
         Effect.exit,
@@ -685,7 +704,9 @@ export const makeMuxSession = Effect.fn("MuxSession.make")(function* <E = never,
     while (true) {
       const frame = nextFrame();
       if (frame === undefined) {
-        yield* writerWaiters.waitUntil(() => control.length > 0 || ready.length > 0);
+        yield* writerWaiters.waitUntil(
+          () => control.length > 0 || ready.length > 0 || bulkReady.length > 0,
+        );
         continue;
       }
       yield* writer
@@ -715,7 +736,7 @@ export const makeMuxSession = Effect.fn("MuxSession.make")(function* <E = never,
   const session: MuxSession = {
     role,
     limits,
-    open: (open) =>
+    open: (open, options) =>
       Effect.suspend((): ReturnType<MuxSession["open"]> => {
         if (closedReason !== undefined) return Effect.fail(closedReason);
         if (streams.size >= limits.maxStreams) {
@@ -733,14 +754,17 @@ export const makeMuxSession = Effect.fn("MuxSession.make")(function* <E = never,
         nextLocalId += 2;
         streams.set(state.id, state);
         enqueue(state, { streamId: state.id, type: MuxFrameType.Open, payload });
-        prepareDownload(state, open);
+        if (!options?.background) prepareDownload(state, open);
         return Effect.succeed(makeStream(state));
       }),
     closed: Deferred.await(closedSignal),
     stats: Effect.sync(() => ({
       activeStreams: streams.size,
       bufferedBytes: totalBuffered,
-      queuedFrames: ready.reduce((sum, stream) => sum + stream.outbox.length, control.length),
+      queuedFrames: [...ready, ...bulkReady].reduce(
+        (sum, stream) => sum + stream.outbox.length,
+        control.length,
+      ),
     })),
   };
   return session;

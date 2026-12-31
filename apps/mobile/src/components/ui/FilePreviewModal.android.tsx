@@ -2,16 +2,25 @@ import { T, useGT } from "gt-react-native";
 
 import { Button } from "./Button";
 import * as Dialog from "./Dialog";
-import { createContext, useContext, useEffect, useEffectEvent, useRef, useState } from "react";
-import { Modal, View } from "react-native";
+import {
+  type ComponentProps,
+  createContext,
+  useContext,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+} from "react";
+import { Animated, Image, Modal, View } from "react-native";
 import ImageViewing from "react-native-image-viewing";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { openAttachmentInViewer } from "../../lib/attachmentDownload";
 import { nativeSvgPreviewUri } from "../../lib/svgDataUrl";
-import { useRefreshAssetUrl } from "../../state/assets";
+import { refreshAssetUrl, useRefreshAssetUrl } from "../../state/assets";
 import { useMediaActions } from "../../state/mediaActions";
 import type {
+  FilePreviewImage,
   FilePreviewImages,
   FilePreviewModalProps,
   FilePreviewViewerProps,
@@ -171,6 +180,7 @@ const ImagePreviewContext = createContext<
   | (ImagePreviewProps & {
       readonly getSaveImageSignal: () => AbortSignal;
       readonly setHeaderHeight: (height: number) => void;
+      readonly currentIndex: number;
     })
   | null
 >(null);
@@ -205,6 +215,54 @@ function ImagePreviewPageHeader(header: { readonly imageIndex: number }) {
   );
 }
 
+/** Android はこれより大きいビットマップを描けない。 */
+const MAX_BITMAP_BYTES = 100 * 1024 * 1024;
+
+async function loadOriginalImage(image: FilePreviewImage, signal: AbortSignal) {
+  if (image.original === undefined) return null;
+  const { environmentId, resource } = image.original;
+  const uri = await refreshAssetUrl(environmentId, resource, signal);
+  // 縮小されなかった画像は、表示中のものがすでに原寸である。
+  if (uri === null || image.uri?.startsWith(uri)) return null;
+  const { width, height } = await Image.getSize(uri);
+  return {
+    uri,
+    resizeMethod: width * height * 4 <= MAX_BITMAP_BYTES ? ("none" as const) : ("auto" as const),
+  };
+}
+
+/** 縮小版で開いたページに、表示中だけ原寸を取って重ねる。 */
+function OriginalImageOverlay(props: {
+  readonly imageIndex: number;
+  readonly style: ComponentProps<typeof Animated.Image>["style"];
+}) {
+  const { source, currentIndex } = useContext(ImagePreviewContext)!;
+  const image = source.images[props.imageIndex];
+  const wanted = currentIndex === props.imageIndex ? image : undefined;
+  const [original, setOriginal] = useState<Awaited<ReturnType<typeof loadOriginalImage>>>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- ページが表示されたら原寸を取り、離れたら反映をやめる
+  useEffect(() => {
+    if (wanted === undefined) return;
+    const controller = new AbortController();
+    void loadOriginalImage(wanted, controller.signal).then(
+      (loaded) => {
+        if (loaded !== null && !controller.signal.aborted) setOriginal(loaded);
+      },
+      // 縮小版は表示できているので、原寸が取れなくてもそのまま見せる。
+      () => undefined,
+    );
+    return () => controller.abort();
+  }, [wanted]);
+  if (original === null) return null;
+  return (
+    <Animated.Image
+      source={{ uri: original.uri }}
+      resizeMethod={original.resizeMethod}
+      style={props.style}
+    />
+  );
+}
+
 // Images still resolving show the viewer's loading page, and remount by key once their URL arrives.
 function imageViewingProps(source: FilePreviewImages) {
   return {
@@ -218,6 +276,7 @@ function imageViewingProps(source: FilePreviewImages) {
 function ImagePreview(props: ImagePreviewProps) {
   const insets = useSafeAreaInsets();
   const [headerHeight, setHeaderHeight] = useState(0);
+  const [currentIndex, setCurrentIndex] = useState(props.source.selectedIndex);
   const saveController = useRef<AbortController | null>(null);
   const getSaveImageSignal = () => {
     if (saveController.current === null) {
@@ -234,12 +293,14 @@ function ImagePreview(props: ImagePreviewProps) {
     [],
   );
   return (
-    <ImagePreviewContext value={{ ...props, getSaveImageSignal, setHeaderHeight }}>
+    <ImagePreviewContext value={{ ...props, getSaveImageSignal, setHeaderHeight, currentIndex }}>
       <ImageViewing
         {...imageViewingProps(props.source)}
         {...{
           imageInsets: { top: Math.max(headerHeight, insets.top + 64), bottom: insets.bottom + 16 },
+          ImageOverlayComponent: OriginalImageOverlay,
         }}
+        onImageIndexChange={setCurrentIndex}
         visible
         presentationStyle="fullScreen"
         onRequestClose={props.onRequestClose}

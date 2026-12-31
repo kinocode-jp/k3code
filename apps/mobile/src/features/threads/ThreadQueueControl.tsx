@@ -44,7 +44,7 @@ import { SymbolView } from "../../components/ui/AppSymbol";
 import { Menu } from "../../components/ui/Menu";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { scopedThreadKey } from "../../lib/scopedEntities";
-import { useAssetUrl } from "../../state/assets";
+import { useImagePreviewUrl } from "../../state/assets";
 import { armAgentAwarenessLiveActivityForLocalWork } from "../agent-awareness/remoteRegistration";
 import { useMissingWorkspace } from "./useThreadWorkspace";
 import { useQuietThreadShell } from "../../state/entities";
@@ -586,7 +586,7 @@ function QueueAttachmentThumbnail(props: {
   readonly onPress: () => void;
 }) {
   const resource = queueAttachmentResource(props.attachment);
-  const url = useAssetUrl(props.environmentId, resource);
+  const url = useImagePreviewUrl(props.environmentId, resource);
   const gt = useGT();
   return (
     // Its own press target, so tapping an image previews it instead of editing the message.

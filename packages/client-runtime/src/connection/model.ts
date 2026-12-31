@@ -1,4 +1,4 @@
-import type { FetchEventSourceConstructor, MuxHeaders } from "@t3tools/shared/mux";
+import type { FetchEventSourceConstructor, MuxHeaders, MuxOpenOptions } from "@t3tools/shared/mux";
 import { EnvironmentId, type ExecutionEnvironmentDescriptor } from "@t3tools/contracts";
 import { RelayEnvironmentEndpointFailure } from "@t3tools/contracts/relay";
 import type * as Effect from "effect/Effect";
@@ -207,7 +207,10 @@ export interface DirectDpopConnection {
  * network directly, such as through a K3 Relay's multiplexed E2EE channel.
  */
 export interface ConnectionTransport {
-  readonly fetch: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
+  readonly fetch: (
+    input: RequestInfo | URL,
+    init?: RequestInit & MuxOpenOptions,
+  ) => Promise<Response>;
   readonly webSocketConstructor: (
     url: string,
     protocols?: string | ReadonlyArray<string>,

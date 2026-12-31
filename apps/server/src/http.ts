@@ -7,6 +7,7 @@ import {
   AuthOrchestrationReadScope,
   EnvironmentHttpApi,
   K3_RELAY_ASSET_ROUTE_PREFIX,
+  K3_RELAY_IMAGE_PREVIEW_HEADER,
   K3_RELAY_UPLOAD_ROUTE_PREFIX,
   k3RelayUnsupportedResponse,
   PROVIDER_SEND_TURN_MAX_FILE_BYTES,
@@ -911,6 +912,7 @@ export const layerAssetRoute = HttpRouter.add(
         "cache-control": "private, max-age=3600",
         "x-content-type-options": "nosniff",
         etag,
+        ...("imagePreview" in asset ? { [K3_RELAY_IMAGE_PREVIEW_HEADER]: "1" } : {}),
       };
       if (matchesIfNoneMatch(request.headers["if-none-match"], etag)) {
         return HttpServerResponse.empty({

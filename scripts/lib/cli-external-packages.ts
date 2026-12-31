@@ -18,6 +18,9 @@ const CLI_RUNTIME_EXTERNAL_PREFIXES = [
   "onnxruntime-common",
   // The local speech worker imports it from disk to encode MP3 off the server's thread.
   "@breezystack/lamejs",
+  // 画像の縮小版を作るワーカーがディスクから読み込む。
+  "jpeg-js",
+  "pngjs",
   // Speech Rule Engine reads its rule files from beside its module, and requires these.
   "speech-rule-engine",
   "@xmldom/xmldom",

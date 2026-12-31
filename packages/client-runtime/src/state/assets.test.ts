@@ -4,6 +4,7 @@ import {
   type AssetResource,
   AssetWorkspaceAssetNotFoundError,
   EnvironmentId,
+  K3_RELAY_IMAGE_PREVIEW_HEADER,
   ThreadId,
   WS_METHODS,
 } from "@t3tools/contracts";
@@ -417,6 +418,58 @@ describe("assets through a K3 relay", () => {
       relayAssets.invalidateUrl(local);
       expect(relayAssets.isEvicted(local)).toBe(true);
       expect(fetched).toEqual(["https://k3host.invalid/api/assets/token/image.png"]);
+    }),
+  );
+
+  it.effect("本文の縮小画像は 2 枚ずつ取り、原寸とは別に持つ", () =>
+    Effect.gen(function* () {
+      const opened: Array<{ readonly path: string; readonly init: unknown }> = [];
+      const responses: Array<PromiseWithResolvers<Response>> = [];
+      let kept = 0;
+      const cache = makeRelayAssetCache({
+        put: async () => `file:///cache/${(kept += 1)}`,
+        release: () => {},
+      });
+      const resolve = (name: string, preview: boolean) =>
+        cache
+          .resolve({
+            key: preview ? `preview:${name}` : name,
+            originalKey: preview ? name : undefined,
+            url: `https://k3host.invalid/${name}`,
+            fetch: (url, init) => {
+              opened.push({ path: new URL(String(url)).pathname, init });
+              const response = Promise.withResolvers<Response>();
+              responses.push(response);
+              return response.promise;
+            },
+          })
+          .pipe(Effect.forkChild({ startImmediately: true }));
+      const reduced = () =>
+        new Response("p", { headers: { [K3_RELAY_IMAGE_PREVIEW_HEADER]: "1" } });
+
+      const previewA = yield* resolve("a", true);
+      const previewB = yield* resolve("b", true);
+      const previewC = yield* resolve("c", true);
+      expect(opened).toEqual([
+        { path: "/a", init: { background: true } },
+        { path: "/b", init: { background: true } },
+      ]);
+      // 縮小版が枠を使い切っていても、タップした画像の原寸は待たない。
+      const original = yield* resolve("a", false);
+      expect(opened[2]).toEqual({ path: "/a", init: { background: false } });
+
+      responses[0]!.resolve(reduced());
+      // 縮小しなかった画像と、縮小を知らないサーバーの応答には印がない。
+      responses[1]!.resolve(new Response("original"));
+      responses[2]!.resolve(new Response("original"));
+      const a = yield* Fiber.join(previewA);
+      const b = yield* Fiber.join(previewB);
+      expect(yield* Fiber.join(original)).not.toBe(a);
+      responses[3]!.resolve(reduced());
+      yield* Fiber.join(previewC);
+
+      expect(yield* Fiber.join(yield* resolve("b", false))).toBe(b);
+      expect(opened).toHaveLength(4);
     }),
   );
 });
