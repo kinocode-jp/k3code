@@ -18,6 +18,7 @@ import { bridge } from "./bridge.ts";
 import { geminiDockPromptFailure } from "./failure.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { windowsHost, windowsSpawn } from "./windows.ts";
+import { windowsFolderRules } from "./windowsTask.ts";
 import { windowsQueryMatcher } from "./windowsBridge.ts";
 import { GeminiDockDriver } from "./server.ts";
 
@@ -38,6 +39,7 @@ $body = @{Current=@{ClassName=''; Name='別の依頼'}}
   Test-QueryText @($label) '接続確認OK'
   Test-QueryText @($label,$body) '接続確認OK とだけ返してください'
   Test-QueryText @($label,$body) '別の依頼'
+  Test-QueryText @($label) ('接続確認OK' + [char]10 + 'とだけ返してください')
 ) | ConvertTo-Json -Compress
 `;
       const report = yield* spawnAndCollect(
@@ -45,7 +47,31 @@ $body = @{Current=@{ClassName=''; Name='別の依頼'}}
         ChildProcess.make(host.command, ["-NoProfile", "-NonInteractive", "-Command", script]),
       );
       expect(report.code).toBe(0);
-      expect(report.stdout.trim()).toBe("[true,false,false,false,true]");
+      expect(report.stdout.trim()).toBe("[true,false,false,false,true,true]");
+    }),
+  );
+  it.effect("matches Windows folder menu paths by ancestry, not by name or prefix", () =>
+    Effect.gen(function* () {
+      if ((yield* HostProcess.Platform) !== "win32") return;
+      const host = windowsHost(yield* HostProcess.Environment, yield* HostProcess.HomeDirectory);
+      const script = String.raw`
+${windowsFolderRules}
+$folder = Get-FolderPath 'My project ~\My project'
+@(
+  Test-ParentFolder $folder ($env:USERPROFILE + '\My project')
+  Test-ParentFolder $folder ($env:USERPROFILE + '\My project-copy')
+  Test-ParentFolder $folder 'D:\Other\My project'
+  Test-ParentFolder $env:SystemRoot ($env:SystemRoot + '\System32')
+  [bool](Get-FolderPath 'My project C:\Other')
+  [bool](Get-FolderPath 'My project C:\Work\My project')
+) | ConvertTo-Json -Compress
+`;
+      const report = yield* spawnAndCollect(
+        host.command,
+        ChildProcess.make(host.command, ["-NoProfile", "-NonInteractive", "-Command", script]),
+      );
+      expect(report.code).toBe(0);
+      expect(report.stdout.trim()).toBe("[true,false,false,true,false,true]");
     }),
   );
   it.effect("refuses Windows requests without a matching Gemini window", () =>
@@ -66,6 +92,9 @@ $body = @{Current=@{ClassName=''; Name='別の依頼'}}
         Effect.provide(context),
       );
       yield* runtime.start();
+      yield* runtime.setSessionModel("Neon");
+      const invalid = yield* Effect.flip(runtime.setSessionModel("Neon.*"));
+      expect(invalid.message).toContain("could not switch models");
       const error = yield* Effect.flip(
         runtime.prompt({ prompt: [{ type: "text", text: "日本語" }] }),
       );
@@ -183,7 +212,11 @@ def handle_request(request):
           clientInfo: { name: "K3", version: "1" },
           clientCapabilities: { elicitation: { form: {} } },
           cancelBehavior: "wait-for-prompt",
-          spawn: { command: "python3", args: ["-I", "-u", "-c", bridge, cwd], cwd },
+          spawn: {
+            command: (yield* HostProcess.Platform) === "win32" ? "python" : "python3",
+            args: ["-I", "-u", "-c", bridge, cwd],
+            cwd,
+          },
         }),
       );
       const runtime = yield* Effect.service(Runtime.AcpSessionRuntime).pipe(Effect.provide(c));

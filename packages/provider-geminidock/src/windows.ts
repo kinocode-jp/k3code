@@ -1,3 +1,4 @@
+import { windowsFolderRules } from "./windowsTask.ts";
 import { windowsBridge } from "./windowsBridge.ts";
 
 export function windowsHost(env: NodeJS.ProcessEnv, home: string) {
@@ -74,6 +75,13 @@ function Get-View($window) {
   } finally { $cache.Pop() }
   $edit = @()
   $folder = $null
+  $picker = $null
+  $newChat = $null
+  $taskMode = $null
+  $model = $null
+  $paths = @()
+  $settings = $false
+  $previousText = ''
   $document = $null
   $query = $null
   $response = $null
@@ -99,7 +107,18 @@ function Get-View($window) {
     if ($c.ControlType -eq [System.Windows.Automation.ControlType]::Edit -and $c.ClassName -match '\bql-editor\b' -and $c.IsEnabled) {
       $edit += $item
     }
+    if ($c.ControlType -eq [System.Windows.Automation.ControlType]::Hyperlink -and $c.Name -match '^(チャットを新規作成|新しいチャット|New chat|新建对话|新对话|发起新对话)$') { $newChat = $item }
+    if ($c.ClassName -match '\btab-content active\b' -and $c.Name -match 'Task|タスク|任务') { $settings = $true }
+    if ($c.ClassName -match '\bbtn-disconnect-folder\b' -and $previousText -match '^[A-Za-z]:\\') { $paths += $previousText }
+    if ($c.ControlType -eq [System.Windows.Automation.ControlType]::Text) { $previousText = $c.Name }
+    if ($c.ClassName -match '^folder-menu-item\b') {
+      $path = Get-FolderPath $c.Name
+      if ($path) { $paths += $path }
+    }
     if ($c.ControlType -ne [System.Windows.Automation.ControlType]::Button) { continue }
+    if ($c.ClassName -match '^folder-chip\b') { $picker = $item }
+    if ($c.ClassName -match '\binput-area-switch\b') { $model = $item }
+    if ($c.ClassName -match '\bgem-segmented-button-action\b' -and $c.Name -match '^(Task|タスク|任务)$') { $taskMode = $item }
     if ($c.ClassName -match '^folder-chip\b.*\bhas-selection\b') { $folder = $item }
     if (!$c.IsEnabled) { continue }
     if ($c.Name -match '^(Send( message| prompt)?|送信(する)?|プロンプトを送信|メッセージを送信|发送(消息|提示|提示词)?|傳送)$') { $send += $item }
@@ -110,6 +129,7 @@ function Get-View($window) {
     edit=$edit; send=$send; stop=$stop; folder=$folder; signedOut=$signedOut; fresh=$fresh
     document=$document; query=$query; response=$response; prior=$prior
     cancelPrompt=$cancelPrompt; confirm=$confirm
+    picker=$picker; taskMode=$taskMode; model=$model; newChat=$newChat; paths=$paths; settings=$settings
   }
 }
 
@@ -117,12 +137,20 @@ function Test-Blank($view) {
   return $view.edit.Count -eq 1 -and $view.edit[0].Current.ClassName -match '\bql-blank\b' -and !$view.stop.Count
 }
 
+${windowsFolderRules}
+# 定期確認ではメニューを開かず、ユーザーが開いている一覧か添付フォルダーだけを返す。
 function Get-Setup {
   $window = Get-GeminiWindow
-  if (!$window) { return 'open' }
+  if (!$window) { return @{step='open'} }
   $view = Get-View $window
-  if ($view.signedOut) { return 'open' }
-  if (!(Test-Blank $view) -or !$view.folder) { return 'folder' }
-  return 'ready'
+  if ($view.signedOut) { return @{step='open'} }
+  $report = @{step='folder'}
+  if ($view.paths.Count -or $view.settings) {
+    $report.folders = @($view.paths | Select-Object -Unique)
+  } elseif ($view.folder) {
+    $report.folders = @($view.folder.Current.Name)
+  }
+  if (($view.settings -and $view.paths.Count) -or (!$view.settings -and (Test-Blank $view) -and ($view.folder -or $view.paths.Count))) { $report.step = 'ready' }
+  return $report
 }
 `;

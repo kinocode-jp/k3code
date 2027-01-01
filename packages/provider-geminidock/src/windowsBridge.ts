@@ -1,3 +1,6 @@
+import { appModels, defaultModel } from "./models.ts";
+import { windowsTask } from "./windowsTask.ts";
+
 // 短文では読み上げ用ラベルだけがあり、長文では省略されたラベルと本文が並ぶ。
 export const windowsQueryMatcher = String.raw`
 function Test-QueryText($nodes, $text) {
@@ -11,7 +14,8 @@ function Test-QueryText($nodes, $text) {
     return (($parts -join '') -creplace '\s','') -ceq ($text -creplace '\s','')
   }
   if ($label -cmatch '^(?:あなたが送信したメッセージ|You said|Your message|你说|您说|你发送的消息|您发送的消息)[:：]?\s+([\s\S]+)$') {
-    return [string]::Equals($Matches[1], $text, [StringComparison]::Ordinal)
+    $prompt = $Matches[1] -creplace '\s+', ' '
+    return [string]::Equals($prompt, ($text -creplace '\s+', ' '), [StringComparison]::Ordinal)
   }
   return $false
 }
@@ -36,44 +40,17 @@ function Test-Conversation($view) {
   if ($lastResponse) { return $view.response.Current.AutomationId -ceq $lastResponse }
   return $view.fresh -and !$view.query
 }
-# チップは末尾の名前しか持たない。メニューの選択済み項目で絶対パスも照合する。
-function Confirm-Folder($window) {
+${windowsTask}
+function Invoke-Task($window, $instruction, $folder) {
   $view = Get-View $window
-  if (!(Test-Blank $view) -or !$view.folder -or !(Test-Conversation $view)) { throw $setupError }
-  $leaf = [IO.Path]::GetFileName($project)
-  if (!$leaf -or $view.folder.Current.Name -ne $leaf) { throw $setupError }
-  $menu = $view.folder.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern)
-  $menu.Expand()
-  try {
-    for ($i=0; $i -lt 10; $i++) {
-      Start-Sleep -Milliseconds 150
-      $rows = $window.FindAll([System.Windows.Automation.TreeScope]::Descendants,
-        [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ControlTypeProperty,
-          [System.Windows.Automation.ControlType]::ListItem))
-      foreach ($row in $rows) {
-        if ($row.Current.ClassName -notmatch '^folder-menu-item\b') { continue }
-        if (!$row.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Current.IsSelected) { continue }
-        $name = $row.Current.Name
-        if (!$name.StartsWith("$leaf ", [StringComparison]::OrdinalIgnoreCase)) { throw $setupError }
-        $full = $name.Substring($leaf.Length + 1).Trim()
-        if ($full.StartsWith('~\')) { $full = $env:USERPROFILE + $full.Substring(1) }
-        if ($full -ne $project) { throw $setupError }
-        return
-      }
-    }
-    throw $setupError
-  } finally { $menu.Collapse() }
-}
-function Invoke-Task($window, $instruction) {
-  $view = Get-View $window
-  $leaf = [IO.Path]::GetFileName($project)
-  if (!(Test-Blank $view) -or !(Test-Conversation $view) -or $view.folder.Current.Name -ne $leaf) { throw $setupError }
+  $leaf = [IO.Path]::GetFileName($folder)
+  if ($view.settings -or !(Test-Model $view) -or !(Test-Blank $view) -or !(Test-Conversation $view) -or $view.folder.Current.Name -ne $leaf) { throw $setupError }
   $value = $view.edit[0].GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
   $value.SetValue($instruction)
   for ($i=0; $i -lt 12; $i++) {
     Start-Sleep -Milliseconds 200
     $next = Get-View $window
-    if (!(Test-Conversation $next) -or $next.edit.Count -ne 1 -or $next.stop.Count -or $next.folder.Current.Name -ne $leaf) { throw $setupError }
+    if ($next.settings -or !(Test-Model $next) -or !(Test-Conversation $next) -or $next.edit.Count -ne 1 -or $next.stop.Count -or $next.folder.Current.Name -ne $leaf) { throw $setupError }
     if ($next.edit[0].Current.ClassName -match '\bql-blank\b') { continue }
     $current = $next.edit[0].GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
     if (($current.Current.Value.Trim() -replace '\r\n?', [char]10) -cne $instruction) { throw $setupError }
@@ -114,6 +91,21 @@ function Stop-Task($window, $text, $responseId) {
   } catch {}
   Send-Update @{sessionUpdate='notice'; severity='warning'; title='Check Gemini on Windows. The task may still be running.'}
 }
+function Test-Cancel {
+  while ($pending.IsCompleted) {
+    $line = $pending.Result
+    if ($null -eq $line) { exit }
+    $script:pending = $reader.ReadLineAsync()
+    $incoming = ConvertFrom-Json -InputObject $line
+    if ($incoming.method -eq 'session/cancel' -and $incoming.params.sessionId -eq $session) {
+      return $true
+    }
+    if ($null -ne $incoming.id) {
+      Write-Frame @{jsonrpc='2.0'; id=$incoming.id; error=@{code=-32600; message=$busyError}}
+    }
+  }
+  return $false
+}
 function Start-Task($request) {
   $window = Get-GeminiWindow
   if (!$window) { throw $setupError }
@@ -123,25 +115,29 @@ function Start-Task($request) {
   }
   $text = ($blocks -join [char]10).Trim() -replace '\r\n?', [char]10
   if (!$text) { throw $setupError }
-  Confirm-Folder $window
-  Invoke-Task $window $text
+  Open-Task $window
+  $folder = Confirm-Folder $window
+  Select-Model $window
+  $requestText = $text
+  if (!$lastResponse -and $history) {
+    $text = "Previous messages (context only):$nl$history$nl" + "Current request:$nl$text"
+  }
+  if ($folder -ne $project) {
+    $relative = $project.Substring($folder.Length + 1)
+    $text = "Work only in the subfolder $relative of the attached folder.$nl$text"
+  }
+  # フォルダーやモデルを選んでいる間に中止された場合は、入力前に止める。
+  if (Test-Cancel) { return @{stopReason='cancelled'} }
+  Invoke-Task $window $text $folder
   $clock = [Diagnostics.Stopwatch]::StartNew()
   $responseId = $null
   $shown = ''
   $missing = 0
-  while ($clock.Elapsed.TotalHours -lt 8) {
-    if ($pending.Wait(1200)) {
-      $line = $pending.Result
-      if ($null -eq $line) { exit }
-      $script:pending = $reader.ReadLineAsync()
-      $incoming = ConvertFrom-Json -InputObject $line
-      if ($incoming.method -eq 'session/cancel' -and $incoming.params.sessionId -eq $session) {
-        Stop-Task $window $text $responseId
-        return @{stopReason='cancelled'}
-      }
-      if ($null -ne $incoming.id) {
-        Write-Frame @{jsonrpc='2.0'; id=$incoming.id; error=@{code=-32600; message=$busyError}}
-      }
+  $progress = [TimeSpan]::Zero
+  while ($clock.Elapsed.TotalHours -lt 24 -and ($clock.Elapsed - $progress).TotalHours -lt 8) {
+    if ($pending.Wait(1200) -and (Test-Cancel)) {
+      Stop-Task $window $text $responseId
+      return @{stopReason='cancelled'}
     }
     try { $view = Get-View $window } catch { throw $resultError }
     if (!(Test-Request $view $text $responseId)) {
@@ -163,6 +159,7 @@ function Start-Task($request) {
     if ($view.stop.Count) {
       $end = $answer.LastIndexOf([char]10)
       if ($end -gt $shown.Length -and $answer.StartsWith($shown,[StringComparison]::Ordinal)) {
+        $progress = $clock.Elapsed
         Send-Text $answer.Substring($shown.Length,$end-$shown.Length)
         $shown = $answer.Substring(0,$end)
       }
@@ -172,14 +169,20 @@ function Start-Task($request) {
       if ($answer.Length -gt $shown.Length) { Send-Text $answer.Substring($shown.Length) }
     } else { Send-Text "$nl$nl$answer" }
     $script:lastResponse = $responseId
+    $context = "$history$nl" + "User: $requestText$nl" + "Assistant: $answer"
+    $script:history = $context.Substring([Math]::Max(0, $context.Length - 32000))
     return @{stopReason='end_turn'}
   }
-  throw $resultError
+  throw $timeoutError
 }
 
-$nl = [Environment]::NewLine
+$nl = [string][char]10
+$models = ConvertFrom-Json '${JSON.stringify([defaultModel, ...appModels])}'
+$modelError = 'Gemini could not switch models or send the request.'
+$folderError = "Gemini could not use this project's folder. Check that Gemini management lists it as connected."
 $setupError = 'Open an empty Gemini task on Windows and attach this project folder. Leave the input box empty.'
 $busyError = 'Another Gemini task is running on Windows. Wait for it to finish.'
+$timeoutError = 'The task did not finish in time. It may still be running in Gemini.'
 $resultError = 'Gemini did not return a complete result. Check the task on Windows.'
 $pending = $reader.ReadLineAsync()
 while ($null -ne ($line = $pending.GetAwaiter().GetResult())) {
@@ -194,10 +197,14 @@ while ($null -ne ($line = $pending.GetAwaiter().GetResult())) {
       'session/new' {
         $session = [Guid]::NewGuid().ToString()
         $lastResponse = $null
-        $response.result = @{sessionId=$session; models=@{currentModelId='default'; availableModels=@(@{modelId='default'; name='Gemini Task'})}}
+        $model = 'default'
+        $history = ''
+        $available = foreach ($id in $models) { @{modelId=$id; name=$(if ($id -eq 'default') { 'Gemini Task' } else { $id })} }
+        $response.result = @{sessionId=$session; models=@{currentModelId=$model; availableModels=@($available)}}
       }
       'session/set_model' {
-        if (!$session -or $params.sessionId -ne $session -or $params.modelId -ne 'default') { throw $setupError }
+        if (!$session -or $params.sessionId -ne $session -or $params.modelId -cnotin $models) { throw $modelError }
+        $model = $params.modelId
         $response.result = @{}
       }
       'session/prompt' {
@@ -210,7 +217,7 @@ while ($null -ne ($line = $pending.GetAwaiter().GetResult())) {
     }
   } catch {
     $detail = $_.Exception.Message
-    if ($detail -notin @($setupError,$busyError,$resultError)) { $detail = $setupError }
+    if ($detail -notin @($setupError,$busyError,$resultError,$folderError,$modelError,$timeoutError)) { $detail = $setupError }
     $response.error = @{code=-32603; message=$detail}
   }
   Write-Frame $response
