@@ -48,6 +48,9 @@ const decodeWindowsReport = Schema.decodeUnknownEffect(
     }),
   ),
 );
+const encodeHostEnvironment = Schema.encodeSync(
+  Schema.fromJsonString(Schema.Record(Schema.String, Schema.String)),
+);
 const unsupportedTextGeneration: ProviderTextGeneration = (() => {
   const unsupported = (operation: string) =>
     Effect.fail(
@@ -73,13 +76,6 @@ const capabilities = {
     ...base.streaming,
     streamsReasoning: false,
     streamsToolOutput: false,
-  },
-  tools: {
-    ...base.tools,
-    exposesToolItemIds: false,
-    emitsToolStarted: false,
-    emitsToolCompleted: false,
-    emitsToolOutput: false,
   },
   approvals: {
     ...base.approvals,
@@ -271,8 +267,17 @@ const create = Effect.fn("GeminiDock.create")(function* (input: MakeInput) {
     checkProvider: check(true),
   }).pipe(Effect.mapError(fail));
   const selfInvocation = yield* resolveSelfInvocation().pipe(Effect.mapError(fail));
-  const makeSpawn = Effect.fn("GeminiDock.makeSpawn")(function* (cwd: string) {
-    if (windows) return windowsSpawn(windows, cwd);
+  const makeSpawn = Effect.fn("GeminiDock.makeSpawn")(function* (
+    cwd: string,
+    processEnvironment: NodeJS.ProcessEnv | undefined,
+  ) {
+    // 大文字と小文字だけが違う名前は、Windows では同じ変数。後から渡された値を使う。
+    const variables = new Map<string, readonly [string, string]>();
+    for (const [name, value] of Object.entries({ ...env, ...processEnvironment })) {
+      if (value !== undefined) variables.set(windows ? name.toUpperCase() : name, [name, value]);
+    }
+    const hostEnvironment = encodeHostEnvironment(Object.fromEntries(variables.values()));
+    if (windows) return windowsSpawn(windows, cwd, hostEnvironment);
     const root =
       bundled ||
       (yield* prepareRuntime(fs, home).pipe(
@@ -293,6 +298,7 @@ const create = Effect.fn("GeminiDock.create")(function* (input: MakeInput) {
         // ターンごとの送信で会話の枠を占有し続けない。
         GEMINI_APP_RUN_RESERVE_SEC: "0",
         PATH: "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin",
+        K3_HOST_ENV: hostEnvironment,
       },
     };
   });
@@ -313,7 +319,7 @@ const create = Effect.fn("GeminiDock.create")(function* (input: MakeInput) {
       idleTimeoutMs: 24 * 60 * 60_000,
       makeRuntime: Effect.fn("GeminiDock.runtime")(function* ({
         runtimePolicy,
-        processEnvironment: _env,
+        processEnvironment,
         ...options
       }) {
         if (
@@ -337,7 +343,7 @@ const create = Effect.fn("GeminiDock.create")(function* (input: MakeInput) {
             mcpServers: [],
             acpMcpServers: [],
             httpMcpServers: [],
-            spawn: yield* makeSpawn(options.cwd),
+            spawn: yield* makeSpawn(options.cwd, processEnvironment),
           }),
         );
         return yield* Effect.service(Runtime.AcpSessionRuntime).pipe(Effect.provide(context));
@@ -364,13 +370,12 @@ const create = Effect.fn("GeminiDock.create")(function* (input: MakeInput) {
               if (
                 policy.runtimeMode !== "full-access" ||
                 policy.interactionMode === "plan" ||
-                (policy.maxRuntimeMode !== undefined && policy.maxRuntimeMode !== "full-access") ||
-                turn.message.attachments.length > 0
+                (policy.maxRuntimeMode !== undefined && policy.maxRuntimeMode !== "full-access")
               ) {
                 return Effect.fail(
                   new ProviderAdapterProtocolError({
                     driver: kind,
-                    detail: "Gemini Web accepts text only in Full Access, default mode.",
+                    detail: "Gemini Web needs Full Access in default mode.",
                   }),
                 );
               }

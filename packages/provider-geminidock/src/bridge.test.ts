@@ -16,6 +16,7 @@ import * as Runtime from "@t3tools/provider-acp/server/AcpSessionRuntime";
 import { prepareRuntime } from "./runtime.ts";
 import { setupReport } from "./setup.ts";
 import { bridge } from "./bridge.ts";
+import { hostRelay } from "./relay.ts";
 import { geminiDockPromptFailure } from "./failure.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { windowsHost, windowsSetup, windowsSpawn } from "./windows.ts";
@@ -23,7 +24,10 @@ import { windowsFolderRules, windowsTask } from "./windowsTask.ts";
 import { windowsCards } from "./windowsCards.ts";
 import { windowsChats } from "./windowsChats.ts";
 import { windowsText, windowsTurn } from "./windowsBridge.ts";
+import { windowsRelay } from "./windowsRelay.ts";
 import { GeminiDockDriver } from "./server.ts";
+
+const decodeJson = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown));
 
 it("requires opt-in", () => expect(GeminiDockDriver.defaultConfig().enabled).toBe(false));
 
@@ -588,6 +592,113 @@ for pid, expected in [(os.getpid(), True), (os.getppid(), False)]:
         ChildProcess.make("python3", ["-I", "-c", script, root + "/gemini-app-run", home]),
       );
       expect(report.code).toBe(0);
+    }),
+  );
+  it.effect("Mac の外側でコマンドと K3 の道具を動かし、中止時に終了して片付ける", () =>
+    Effect.gen(function* () {
+      if ((yield* HostProcess.Platform) === "win32") return;
+      const fs = yield* FileSystem.FileSystem;
+      const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "k3 relay-" });
+      const tool = cwd + "/tool";
+      yield* fs.writeFileString(
+        tool,
+        `#!/bin/sh
+echo '{"content":[{"type":"text","text":"'"$1 $2 $(wc -c | tr -d ' ')"'"},{"type":"image","mimeType":"image/png","data":"aGk="}]}'
+`,
+      );
+      yield* fs.chmod(tool, 0o755);
+      const script = String.raw`
+import sys
+${hostRelay}
+events = []
+relay = Relay(sys.argv[1], dict(os.environ, T3_ACP_MCP_NODE=sys.argv[2]), lambda **event: events.append(event))
+def k3(*args, **options):
+    done = subprocess.run(["sh", str(relay.command), *args], cwd=sys.argv[1], capture_output=True, encoding="utf-8", **options)
+    return [done.returncode, done.stdout, done.stderr]
+shell = k3("sh", "-", input="echo \"it's 日本語\"; echo bad >&2; exit 3")
+called = k3("tool", "task_status", '{"a":"b c"}')
+image = Path(json.loads(called[1])["content"][1]["text"].removeprefix("Image saved to "))
+waiting = subprocess.Popen(["sh", str(relay.command), "sh", "sleep 60"], stderr=subprocess.PIPE)
+while len(events) < 5:
+    time.sleep(0.05)
+started = time.monotonic()
+relay.close(True)
+print(json.dumps([shell, json.loads(called[1])["content"][0]["text"], image.read_text(), waiting.wait(10), time.monotonic() - started < 10,
+    [event["status"] for event in events], events[2]["rawInput"]["command"], os.listdir(relay.folder) == [image.name]], ensure_ascii=False))
+`;
+      const report = yield* spawnAndCollect(
+        "python3",
+        ChildProcess.make("python3", ["-I", "-c", script, cwd, tool]),
+      );
+      expect(report.code, report.stderr).toBe(0);
+      expect(yield* decodeJson(report.stdout)).toEqual([
+        [3, "it's 日本語\n", "bad\n"],
+        "acp-mcp-call task_status 11",
+        "hi",
+        1,
+        true,
+        ["in_progress", "failed", "in_progress", "completed", "in_progress", "failed"],
+        'acp-mcp-call task_status - <<\'K3_JSON\'\n{"a":"b c"}\nK3_JSON',
+        true,
+      ]);
+    }),
+  );
+  it.effect("Windows の外側でコマンドと K3 の道具を動かし、中止時に終了して片付ける", () =>
+    Effect.gen(function* () {
+      if ((yield* HostProcess.Platform) !== "win32") return;
+      const fs = yield* FileSystem.FileSystem;
+      const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "k3 relay-" });
+      const environment = yield* HostProcess.Environment;
+      const host = windowsHost(environment, yield* HostProcess.HomeDirectory);
+      const tool = cwd + "\\tool.cmd";
+      yield* fs.writeFileString(
+        tool,
+        '@echo {"content":[{"type":"text","text":"%1 %2"},{"type":"image","mimeType":"image/png","data":"aGk="}]}\r\n',
+      );
+      const script = String.raw`
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = $utf8 = [Text.UTF8Encoding]::new($false)
+. ([scriptblock]::Create($env:K3_GEMINI_RELAY))
+$project = $env:K3_GEMINI_PROJECT
+$session = 's'
+$hostEnv = [pscustomobject]@{SystemRoot=$env:SystemRoot;PATH="$env:SystemRoot\System32";T3_ACP_MCP_CALL="$project\tool.cmd"}
+$guide = Open-Relay
+$file = (Get-ChildItem "$project\.gemini-task\k3-*\k3.ps1").FullName
+$k3 = [scriptblock]::Create([IO.File]::ReadAllText($file))
+Set-Location -LiteralPath $project
+$shell = @(& $k3 sh 'Write-Output "it''s 日本語"; exit 3') + $LASTEXITCODE
+$called = (ConvertFrom-Json (& $k3 tool task_status '{"a":"b c"}')).content
+$image = $called[1].text -replace '^Image saved to ', ''
+$dir = [IO.Path]::GetDirectoryName($file)
+$null = [IO.Directory]::CreateDirectory("$dir\x.new")
+[IO.File]::WriteAllText("$dir\x.new\cwd", $project)
+[IO.File]::WriteAllText("$dir\x.new\input", 'Start-Sleep 60')
+[IO.Directory]::Move("$dir\x.new", "$dir\x.run")
+while (![IO.File]::Exists("$dir\x.run\out")) { Start-Sleep -Milliseconds 50 }
+$clock = [Diagnostics.Stopwatch]::StartNew()
+$cancelled = $true
+Close-Relay
+ConvertTo-Json -Compress @($guide.Contains([IO.Path]::GetFileName($dir)),$shell,$called[0].text,[IO.File]::ReadAllText($image),($clock.Elapsed.TotalSeconds -lt 20),@(Get-ChildItem $dir).Count)
+`;
+      const report = yield* spawnAndCollect(
+        host.command,
+        ChildProcess.make(host.command, ["-NoProfile", "-NonInteractive", "-Command", script], {
+          env: { ...host.env, K3_GEMINI_PROJECT: cwd, K3_GEMINI_RELAY: windowsRelay },
+        }),
+      );
+      expect(report.code, report.stderr).toBe(0);
+      const result = report.stdout.trim().split("\n").at(-1);
+      expect(yield* decodeJson(result)).toEqual([
+        true,
+        ["it's 日本語", "Exit code: 3", 3],
+        "acp-mcp-call task_status",
+        "hi",
+        true,
+        1,
+      ]);
+      expect(Array.from(report.stdout.matchAll(/"status":"(\w+)"/gu), (match) => match[1])).toEqual(
+        ["in_progress", "failed", "in_progress", "completed", "in_progress", "failed"],
+      );
     }),
   );
   it.effect("keeps context within one session and removes the completion marker", () =>
