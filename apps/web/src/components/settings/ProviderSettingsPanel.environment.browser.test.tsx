@@ -295,6 +295,20 @@ describe("EnvironmentProviderSettings routing", () => {
       instanceId,
       instance: { driver, enabled: true },
     });
+    await setProviders([
+      {
+        ...provider(),
+        instanceId,
+        driver,
+        enabled: true,
+        geminiDockPlatform: "win32",
+        geminiDockSetup: "folder",
+      },
+    ]);
+    await expect
+      .element(page.getByRole("link", { name: "Download Gemini for Windows" }))
+      .toBeVisible();
+    await expect.element(page.getByText(/attach your project folder/)).toBeVisible();
   });
 
   it("lists connected folders and turns off GeminiDock without losing the existing instance settings", async () => {

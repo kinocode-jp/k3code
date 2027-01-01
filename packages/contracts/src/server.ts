@@ -300,6 +300,7 @@ export const ServerProvider = Schema.Struct({
   supportsTextGeneration: Schema.optional(Schema.Boolean),
   /** Its text generation can read a checkout, which review guides need. */
   investigatesCheckout: Schema.optional(Schema.Boolean),
+  geminiDockPlatform: Schema.optional(Schema.Literals(["win32", "darwin"])),
   geminiDockSetup: Schema.optional(
     Schema.Literals([
       "unsupported",

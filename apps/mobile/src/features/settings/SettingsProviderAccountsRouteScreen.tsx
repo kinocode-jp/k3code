@@ -1,3 +1,4 @@
+import { geminiDockGuidance } from "@t3tools/client-runtime/gemini-dock-copy";
 import { providerAuthText } from "@t3tools/client-runtime/contract-labels";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { T, useGT, useMessages, Var } from "gt-react-native";
@@ -212,19 +213,7 @@ export function GeminiDockSettings({
   const { instanceId, driver } = provider;
   const instance = environment.serverConfig.settings.providerInstances[instanceId] ?? { driver };
   const step = provider.geminiDockSetup;
-  const guidance = {
-    unsupported: gt`Select an Apple Silicon Mac with macOS 15 or later.`,
-    install: gt`Install Gemini in Applications on the Mac, then check again.`,
-    locked: gt`Unlock the Mac, then check again.`,
-    accessibility: gt`On the Mac, open System Settings → Privacy & Security → Accessibility. Allow K3 Code and gemini-ax-helper if listed.`,
-    open: gt`Open Gemini on the Mac and sign in.`,
-    folder: gt`In Gemini on the Mac, sign in and add your project under Settings → Tasks → Connected folders.`,
-    ready: gt`Folder access detected. Choose Gemini Task and Full access in a connected project.`,
-    error: gt`Could not check Gemini Web. Restart K3 Code on the Mac and try again.`,
-  };
-  const hint = step
-    ? guidance[step]
-    : gt`Run Gemini Task on an Apple Silicon Mac. Requires the Gemini app and Full access.`;
+  const guidance = geminiDockGuidance(provider, useMessages());
   const { environmentId } = environment;
   const canRead = useEnvironmentScope(environmentId, AuthOrchestrationReadScope);
   const refresh = useAtomCommand(serverEnvironment.refreshProviders);
@@ -232,7 +221,7 @@ export function GeminiDockSettings({
   const [notice, setNotice] = useState<string | null>(null);
   if (instance.driver !== driver) return null;
   return (
-    <SettingsSection title={gt`Gemini Web`} footer={error ?? notice ?? hint}>
+    <SettingsSection title={gt`Gemini Web`} footer={error ?? notice ?? guidance.hint}>
       <SettingsSwitchRow
         label={gt`Gemini Web`}
         subtitle={environment.label}
@@ -271,7 +260,7 @@ export function GeminiDockSettings({
       {step !== "unsupported" && (
         <SettingsActionRow
           icon="arrow.up.right"
-          label={gt`Download Gemini for Mac`}
+          label={guidance.download}
           onPress={() => {
             void tryOpenExternalUrl("https://gemini.google/desktop/").then((opened) =>
               setNotice(opened ? null : "https://gemini.google/desktop/"),

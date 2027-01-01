@@ -1,3 +1,4 @@
+import { geminiDockGuidance } from "@t3tools/client-runtime/gemini-dock-copy";
 import { useAtomValue } from "@effect/atom-react";
 import {
   AuthOrchestrationReadScope,
@@ -9,7 +10,7 @@ import {
   resolveProviderInstanceEnabled,
   type EnvironmentId,
 } from "@t3tools/contracts";
-import { useGT } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import { useState } from "react";
 
 import {
@@ -30,6 +31,7 @@ const instanceId = defaultInstanceIdForDriver(driver);
 
 export function GeminiDockSection({ environmentId }: { environmentId: EnvironmentId }) {
   const gt = useGT();
+  const m = useMessages();
   const searchable = useSearchableSetting();
   const settings = useEnvironmentSettings(environmentId);
   const policy = useAtomValue(serverEnvironment.configValueAtom(environmentId))?.managedPolicy;
@@ -62,16 +64,7 @@ export function GeminiDockSection({ environmentId }: { environmentId: Environmen
   const enabled = resolveProviderInstanceEnabled(instance);
   const step = provider.geminiDockSetup;
   const folders = provider.geminiDockFolders;
-  const guidance = {
-    unsupported: gt`Select an Apple Silicon Mac with macOS 15 or later.`,
-    install: gt`Install Gemini in Applications on the Mac, then check again.`,
-    locked: gt`Unlock the Mac, then check again.`,
-    accessibility: gt`On the Mac, open System Settings → Privacy & Security → Accessibility. Allow K3 Code and gemini-ax-helper if listed.`,
-    open: gt`Open Gemini on the Mac and sign in.`,
-    folder: gt`In Gemini on the Mac, sign in and add your project under Settings → Tasks → Connected folders.`,
-    ready: gt`Folder access detected. Choose Gemini Task and Full access in a connected project.`,
-    error: gt`Could not check Gemini Web. Restart K3 Code on the Mac and try again.`,
-  };
+  const guidance = geminiDockGuidance(provider, m);
   async function setEnabled(next: boolean) {
     setSaving(true);
     await persist({
@@ -91,11 +84,7 @@ export function GeminiDockSection({ environmentId }: { environmentId: Environmen
     <SettingsSection {...section}>
       <SettingsRow
         title={gt`Gemini Web`}
-        description={
-          step
-            ? guidance[step]
-            : gt`Run Gemini Task on an Apple Silicon Mac. Requires the Gemini app and Full access.`
-        }
+        description={guidance.hint}
         control={
           <Switch
             aria-label={gt`Gemini Web`}
@@ -137,7 +126,9 @@ export function GeminiDockSection({ environmentId }: { environmentId: Environmen
             target="_blank"
             rel="noopener noreferrer"
             className="text-primary underline underline-offset-4"
-          >{gt`Download Gemini for Mac`}</a>
+          >
+            {guidance.download}
+          </a>
           {provider.enabled && (
             <Button
               size="xs"

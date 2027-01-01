@@ -14,11 +14,38 @@ import { prepareRuntime } from "./runtime.ts";
 import { setupReport } from "./setup.ts";
 import { bridge } from "./bridge.ts";
 import { geminiDockPromptFailure } from "./failure.ts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import { windowsHost, windowsSpawn } from "./windows.ts";
 import { GeminiDockDriver } from "./server.ts";
 
 it("requires opt-in", () => expect(GeminiDockDriver.defaultConfig().enabled).toBe(false));
 
 it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("GeminiDock ACP", (it) => {
+  it.effect("refuses Windows requests without a matching Gemini window", () =>
+    Effect.gen(function* () {
+      if ((yield* HostProcess.Platform) !== "win32") return;
+      const fs = yield* FileSystem.FileSystem;
+      const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "k3-windows-" });
+      const home = yield* fs.makeTempDirectoryScoped({ prefix: "k3-profile-" });
+      const host = windowsHost({ ...(yield* HostProcess.Environment), LOCALAPPDATA: home }, home);
+      const context = yield* Layer.build(
+        Runtime.layer({
+          cwd,
+          clientInfo: { name: "K3", version: "1" },
+          spawn: windowsSpawn(host, cwd),
+        }),
+      );
+      const runtime = yield* Effect.service(Runtime.AcpSessionRuntime).pipe(
+        Effect.provide(context),
+      );
+      yield* runtime.start();
+      const error = yield* Effect.flip(
+        runtime.prompt({ prompt: [{ type: "text", text: "日本語" }] }),
+      );
+      expect(error.message).toContain("Open an empty Gemini task on Windows");
+      expect(yield* fs.readDirectory(cwd)).toEqual([]);
+    }),
+  );
   it.effect(
     "prepares a self-contained runtime in a fresh home without touching existing installs",
     () =>
