@@ -370,6 +370,34 @@ foreach ($mode in @('cancel','stopOld','receive')) {
         expect((yield* fs.stat(root + "/ax_helper.swift")).mtime).toEqual(before.mtime);
       }),
   );
+  it.effect("Mac の停止処理が同じプロセスの待機票で止まらず、他のプロセスの順番を守る", () =>
+    Effect.gen(function* () {
+      if ((yield* HostProcess.Platform) === "win32") return;
+      const fs = yield* FileSystem.FileSystem;
+      const home = yield* fs.makeTempDirectoryScoped({ prefix: "k3-dock-queue-" });
+      const root = yield* prepareRuntime(fs, home);
+      const script = String.raw`
+import os, runpy, sys
+os.environ["GEMINI_APP_RUN_STATE_DIR"] = sys.argv[2]
+app = runpy.run_path(sys.argv[1])
+queue = app["LOCK_QUEUE_DIR"]
+queue.mkdir()
+priority = app["LOCK_PRIORITY_HIGH"]
+for pid, expected in [(os.getpid(), True), (os.getppid(), False)]:
+    ticket = queue / f"{priority}_0000000000000000000_{pid}_000001.ticket"
+    ticket.touch()
+    with app["fair_lock"]("release-lease", priority, wait_sec=0.1) as acquired:
+        assert acquired is expected
+    assert list(queue.iterdir()) == [ticket]
+    ticket.unlink()
+`;
+      const report = yield* spawnAndCollect(
+        "python3",
+        ChildProcess.make("python3", ["-I", "-c", script, root + "/gemini-app-run", home]),
+      );
+      expect(report.code).toBe(0);
+    }),
+  );
   it.effect("keeps context within one session and removes the completion marker", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
