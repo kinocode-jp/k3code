@@ -6097,7 +6097,9 @@ def fair_lock(
             while True:
                 now_ts = time.time()
                 live = _list_live_tickets(now_ts)
-                is_head = (not live) or (live[0].name == ticket_name) or (ticket_path not in live)
+                # 順番待ちに割り込んだ停止処理は、同じプロセスの先頭の票を使う。
+                # 元の処理は停止処理が戻るまで動けない。排他は従来どおり flock で行う。
+                is_head = (not live) or (_parse_ticket_pid(live[0].name) == os.getpid()) or (ticket_path not in live)
                 if is_head:
                     try:
                         fcntl.flock(lf.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)

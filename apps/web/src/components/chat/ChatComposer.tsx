@@ -3167,7 +3167,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     suggestion: promptSuggestion,
     alternatives: promptAlternatives,
     dismiss: dismissPromptSuggestion,
-  } = usePromptSuggestion(environmentId, activeThread, activeThreadRuns);
+    displayRef: suggestionDisplay,
+  } = usePromptSuggestion(environmentId, activeThread, activeThreadRuns, providerStatuses);
   // After /clear the next message starts a fresh session that cannot see what the suggestion refers to.
   const freshSessionArmed = useFreshSessionArmed(scopedThreadKey(routeThreadRef));
   // Offered only where the default placeholder would show, so it never hides a pending question.
@@ -4999,7 +5000,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   ) : showProviderUnavailable ? (
                     gt`Enable a provider in Settings`
                   ) : prompt.length === 0 && offeredPromptSuggestion !== null ? (
-                    <span dir="auto" className="block truncate text-start">
+                    <span ref={suggestionDisplay} dir="auto" className="block truncate text-start">
                       {offeredPromptSuggestion}
                     </span>
                   ) : (
@@ -5156,6 +5157,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   ? [offeredPromptSuggestion, ...promptAlternatives].map((candidate, index) => (
                       <button
                         key={candidate}
+                        ref={index === 0 ? suggestionDisplay : undefined}
                         type="button"
                         aria-label={
                           promptAlternatives.length ? candidate : gt`Use suggested prompt`
@@ -5242,6 +5244,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                       offeredPromptSuggestion !== null && promptAlternatives.length === 0 ? (
                         // The placeholder ignores pointer events so clicks reach the editor; only this hint opts back in.
                         <button
+                          ref={suggestionDisplay}
                           type="button"
                           tabIndex={-1}
                           aria-label={gt`Use suggested prompt`}
