@@ -1,5 +1,6 @@
 import { windowsFolderRules } from "./windowsTask.ts";
 import { windowsBridge } from "./windowsBridge.ts";
+import { windowsCards } from "./windowsCards.ts";
 
 export function windowsHost(env: NodeJS.ProcessEnv, home: string) {
   const system = env.SystemRoot || env.SYSTEMROOT || "C:\\Windows";
@@ -35,22 +36,37 @@ export function windowsProbe(host: WindowsHost, launch = false) {
 export function windowsSpawn(host: WindowsHost, cwd: string) {
   return {
     command: host.command,
-    // Windows のコマンドライン上限に収める。埋め込むスクリプトに複数行リテラルはない。
+    // Windows のコマンドライン上限を避ける。専用の環境変数には同梱の定義だけを渡す。
     args: args(
-      (automation + windowsBridge)
-        .split("\n")
-        .map((line) => line.trim())
-        .filter((line) => line && !line.startsWith("#"))
-        .map((line) => line.replace(/^(\$[\w.:]+) = /u, "$1="))
-        .join("\n"),
+      "$ErrorActionPreference = 'Stop'\n. ([scriptblock]::Create($env:K3_GEMINI_UI))\n" +
+        windowsBridge,
     ),
     cwd: host.env.SystemRoot,
-    env: { ...host.env, K3_GEMINI_PROJECT: cwd },
+    env: { ...host.env, K3_GEMINI_PROJECT: cwd, K3_GEMINI_UI: automation + windowsCards },
     shell: false as const,
   };
 }
 
 export const windowsSetup = String.raw`
+$permissionActions = @(
+  "Don['’]t allow|許可しない|不允许",
+  'Allow once|今回のみ許可|今回だけ許可|一度だけ許可|1\s*回のみ許可|仅允许一次|仅本次允许',
+  'Always allow|常に許可|始终允许'
+)
+$permissionAction = $permissionActions -join '|'
+# アプリの権限確認は最新の応答の直下にある。過去の確認や本文中の同名の文字列は対象外。
+function Get-PermissionBanners($response) {
+  if (!$response) { return }
+  $scope = [System.Windows.Automation.TreeScope]::Children
+  $any = [System.Windows.Automation.Condition]::TrueCondition
+  foreach ($child in $response.FindAll($scope,$any)) {
+    if ($child.Current.ClassName -notmatch '(?:^|\s)gem-banner-container(?:\s|$)') { continue }
+    foreach ($row in $child.FindAll($scope,$any)) {
+      if ($row.Current.ClassName -match '\bbody-row--disclosure\b') { $child; break }
+    }
+  }
+}
+
 function Test-Blank($view) {
   return !$view.settings -and !$view.cards.Count -and $view.edit.Count -eq 1 -and $view.edit[0].Current.ClassName -match '\bql-blank\b' -and !$view.stop.Count
 }
@@ -124,6 +140,7 @@ function Get-View($window) {
   $sidebar = $null
   $closeBar = $null
   $cards = @()
+  $hasBanner = $false
   $folder = $null
   $picker = $null
   $newChat = @()
@@ -167,6 +184,7 @@ function Get-View($window) {
       if ($path) { $paths += $path }
     }
     if ($c.ClassName -match '(?:^|\s)(qa|(?:tool-|backup-)?confirmation|approval|permission)-card(?:\s|$)') { $cards += $item }
+    if ($c.ClassName -match '(?:^|\s)gem-banner-container(?:\s|$)') { $hasBanner = $true }
     if ($c.ControlType -ne [System.Windows.Automation.ControlType]::Button) { continue }
     if ($c.ClassName -match '^folder-chip\b') { $picker = $item }
     if ($c.ClassName -match '\binput-area-switch\b') { $model = $item }
@@ -179,6 +197,7 @@ function Get-View($window) {
     if ($c.Name -match '^(キャンセルする|Cancel response|取消生成)$') { $confirm = $item }
     if ($c.Name -match '^(Stop( generating| response)?|回答を停止|停止(する)?|回答の生成を停止|生成を停止|停止生成)$') { $stop += $item }
   }
+  if ($hasBanner) { $cards += @(Get-PermissionBanners $response) }
   return @{
     sidebar=$sidebar; closeBar=$closeBar; draft=$draft; cards=$cards
     edit=$edit; send=$send; stop=$stop; folder=$folder; signedOut=$signedOut; fresh=$fresh
