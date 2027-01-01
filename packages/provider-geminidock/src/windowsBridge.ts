@@ -179,6 +179,7 @@ function Start-Task($request) {
     $relative = $project.Substring($folder.Length + 1)
     $text = "Work only in the subfolder $relative of the attached folder.$nl$text"
   }
+  if ($hostEnv) { $text = Convert-TaskText ((Open-Relay) + $text) }
   # フォルダーやモデルを選んでいる間に中止された場合は、入力前に止める。
   if (Test-Cancel) { return @{stopReason='cancelled'} }
   if (!(Invoke-Task $window $text $folder)) { return @{stopReason='cancelled'} }
@@ -268,13 +269,15 @@ function Start-Task($request) {
 `;
 
 // 配布版でも Windows 標準の PowerShell 5.1 だけで ACP を処理する。
-// 指示と回答はアプリの入力欄と応答領域で受け渡し、作業フォルダーにファイルを残さない。
+// 指示と回答はアプリの入力欄と応答領域で受け渡す。
 export const windowsBridge = String.raw`
 $utf8 = [Text.UTF8Encoding]::new($false)
 $reader = [IO.StreamReader]::new([Console]::OpenStandardInput(), $utf8)
 $project = [IO.Path]::GetFullPath($env:K3_GEMINI_PROJECT).TrimEnd('\')
 $session = $null
 $lastResponse = $null
+$relay = $null
+$hostEnv = if ($env:K3_HOST_ENV) { ConvertFrom-Json -InputObject $env:K3_HOST_ENV }
 $lock = [Threading.Mutex]::new($false, 'Local\K3Code-GeminiWeb-Task')
 function Send-Update($update) {
   Write-Frame @{jsonrpc='2.0'; method='session/update'; params=@{sessionId=$session; update=$update}}
@@ -326,6 +329,7 @@ while ($null -ne ($line = $pending.GetAwaiter().GetResult())) {
           Withdraw-Card
           if ($lease) { $lease.Dispose() }
           Exit-UI
+          Close-Relay
         }
       }
       default { $response.error = @{code=-32601; message='Method not found'} }

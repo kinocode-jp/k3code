@@ -1,6 +1,7 @@
 import { windowsFolderRules } from "./windowsTask.ts";
 import { windowsBridge } from "./windowsBridge.ts";
 import { windowsCards } from "./windowsCards.ts";
+import { windowsRelay } from "./windowsRelay.ts";
 
 export function windowsHost(env: NodeJS.ProcessEnv, home: string) {
   const system = env.SystemRoot || env.SYSTEMROOT || "C:\\Windows";
@@ -33,16 +34,23 @@ export function windowsProbe(host: WindowsHost, launch = false) {
   };
 }
 
-export function windowsSpawn(host: WindowsHost, cwd: string) {
+export function windowsSpawn(host: WindowsHost, cwd: string, hostEnvironment?: string) {
   return {
     command: host.command,
     // Windows のコマンドライン上限を避ける。専用の環境変数には同梱の定義だけを渡す。
     args: args(
       "$ErrorActionPreference = 'Stop'\n. ([scriptblock]::Create($env:K3_GEMINI_UI))\n" +
+        ". ([scriptblock]::Create($env:K3_GEMINI_RELAY))\n" +
         windowsBridge,
     ),
     cwd: host.env.SystemRoot,
-    env: { ...host.env, K3_GEMINI_PROJECT: cwd, K3_GEMINI_UI: automation + windowsCards },
+    env: {
+      ...host.env,
+      K3_GEMINI_PROJECT: cwd,
+      K3_GEMINI_UI: automation + windowsCards,
+      K3_GEMINI_RELAY: windowsRelay,
+      ...(hostEnvironment === undefined ? {} : { K3_HOST_ENV: hostEnvironment }),
+    },
     shell: false as const,
   };
 }

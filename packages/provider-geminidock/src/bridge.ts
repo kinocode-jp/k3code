@@ -1,4 +1,5 @@
 import { appModels, defaultModel } from "./models.ts";
+import { hostRelay } from "./relay.ts";
 
 // Inline so packaged desktop and headless servers use the same ACP stdio entry.
 // Python runs isolated (-I). Only the trusted installation directory is imported.
@@ -25,6 +26,9 @@ os.environ["GEMINI_APP_RUN_ALLOW_OPEN_PANEL"] = "0"
 # 途中で止まるたびに続きを頼む回数の合計。長い作業を既定の 12 回で打ち切らない。
 os.environ["GEMINI_APP_RUN_MAX_TOTAL_CONTINUE"] = "200"
 import mcp_server as dock
+${hostRelay}
+# 外側で動かすコマンドにだけ渡す。Gemini を操作する部品には引き継がない。
+host_env = json.loads(os.environ.pop("K3_HOST_ENV", "null"))
 
 # 子プロセスに引き継がせると、依頼を横取りされたり起動が止まったりする。
 stdin = os.fdopen(os.dup(0), encoding="utf-8")
@@ -33,8 +37,11 @@ os.dup2(os.open(os.devnull, os.O_RDONLY), 0)
 DEFAULT_MODEL = "${defaultModel}"
 MODELS = ${JSON.stringify([defaultModel, ...appModels])}
 
+emitting = threading.Lock()
+
 def emit(**fields):
-    print(json.dumps(dict(jsonrpc="2.0", **fields)), flush=True)
+    with emitting:
+        print(json.dumps(dict(jsonrpc="2.0", **fields)), flush=True)
 
 def call(name, **args):
     response = dock.handle_request(dict(id=1, method="tools/call", params=dict(name=name, arguments=args)))
@@ -53,6 +60,15 @@ def notice(text, detail=""):
     # 画面側が英語の文を見て翻訳する（client-runtime の systemNoticeText）。
     extra = dict(description=detail) if detail else dict()
     emit(method="session/update",params=dict(sessionId=session,update=dict(sessionUpdate="notice",severity="warning",title=text,**extra)))
+
+def update(**fields):
+    emit(method="session/update",params=dict(sessionId=session,update=fields))
+
+def close_relay():
+    global relay
+    if relay:
+        relay.close(cancelled.is_set() or closed.is_set())
+        relay = None
 
 def ask(card, details, choices):
     # K3 Code の「対応待ち」に出す。答えは read_requests が受け取る。
@@ -94,7 +110,7 @@ def stop(task):
 RUNNING = ("running", "queued", "dispatching")
 
 def prompt(params):
-    global asking, backup_noted
+    global asking, backup_noted, relay
     if params["sessionId"] != session or not session:
         raise ValueError("Unknown GeminiDock session")
     blocks = params["prompt"]
@@ -114,6 +130,9 @@ def prompt(params):
     if cancelled.is_set():
         return history, "cancelled"
     hide_task_files()
+    if host_env:
+        relay = Relay(Path.cwd(), host_env, update)
+        brief = relay.guide() + brief
     # 分単位。成果が出続けている間は、部品がこの 3 倍（24 時間）まで延ばす。
     task = call("dispatch", timeout=480, dir=str(Path.cwd()), brief_text=brief, background=True, **(dict() if model == DEFAULT_MODEL else dict(model=model)))
     task_id, shown, stopping, signalled = task.get("task_id"), "", 0, False
@@ -190,6 +209,7 @@ OPEN_GEMINI = "Gemini is waiting for your confirmation. Open Gemini on the Mac."
 asking, replies = None, {}
 session, history, model = None, "", DEFAULT_MODEL
 backup_noted = False
+relay = None
 requests, cancelled, closed = queue.Queue(), threading.Event(), threading.Event()
 
 def read_requests():
@@ -227,6 +247,7 @@ while (request := requests.get()) is not None:
                 history, reason = prompt(params)
             finally:
                 withdraw()
+                close_relay()
             result = dict(stopReason=reason)
         else:
             emit(id=request["id"],error=dict(code=-32601,message="Method not found"))
