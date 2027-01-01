@@ -1356,7 +1356,7 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [
       msg("GeminiDock"),
       msg("Connected folders"),
-      msg("Gemini app for Mac Gemini Task"),
+      msg("Gemini app Windows Mac Gemini Task"),
     ],
   },
   {

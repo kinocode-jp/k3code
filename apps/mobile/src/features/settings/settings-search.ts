@@ -228,6 +228,7 @@ const SETTINGS_SEARCH_TERMS = {
     msg("Google accounts"),
     msg("Gemini Web"),
     msg("GeminiDock"),
+    msg("Gemini app Windows Mac Gemini Task"),
     msg("Connected folders"),
     msg("Colab Google Cloud API"),
   ],

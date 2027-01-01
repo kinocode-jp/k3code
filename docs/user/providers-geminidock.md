@@ -1,6 +1,16 @@
 # Gemini Web
 
-Use Gemini Task from a K3 Code client connected to an Apple Silicon Mac running macOS 15 or later. Gemini Web is disabled by default. The Mac needs a signed-in Gemini app with Tasks enabled.
+Windows PC または macOS 15 以降の Apple シリコン搭載 Mac で、デスクトップ版 Gemini のタスクを K3 Code から実行できます。初期設定では無効です。
+
+## Windows で接続する
+
+1. 作業する PC に [Windows 版 Gemini](https://gemini.google/desktop/) をインストールし、ログインします。タスクが使えるアカウントと Windows PowerShell が必要です。
+2. Gemini の新しいチャットで **Task** を選び、**フォルダ** から K3 Code で開いたプロジェクトと同じフォルダーを添付します。親フォルダーや別の作業ツリーは使えません。モデルは Gemini で選び、入力欄は空にします。
+3. K3 Code で **設定 → Gemini 管理 → Gemini Web** を開き、Windows の接続先を選んで有効にします。スマホなどから使う場合も Windows PC 側で Gemini を開いてください。WSL で動くサーバーは対象外です。
+4. **再確認** で準備状況を確認し、スレッドで **Gemini Task** と **フルアクセス** を選んで文章を送ります。送信の直前に選択中のフォルダーのパスを照合します。
+5. Gemini を開いたままにし、承認や質問には Windows 上の Gemini で答えてください。同時に実行できるのは 1 件です。処理中は会話やフォルダーを切り替えないでください。停止を確認できなかった場合は Gemini 側でも確認してください。
+
+Windows では Gemini の入力欄に直接依頼を送り、回答をテキストで取り込みます。同じスレッドで続けるときはその会話を開いたままにします。別のスレッドに移るときや K3 Code の再起動後は、新しいタスクにフォルダーを添付し直してください。接続を解除するには K3 Code のスイッチをオフにし、Gemini の設定で不要なフォルダーへのアクセスを解除します。
 
 ## Set up the Mac
 
@@ -12,7 +22,7 @@ K3 Code includes the GeminiDock runtime that drives the Gemini app. No separate 
 4. In Gemini, open **Settings → Tasks → Connected folders** and add only folders you want Gemini to access. A parent folder includes its child projects. Use **Check again** after each step to update the status immediately. Gemini management lists the folders Gemini reports as connected. You can only add or remove them in Gemini.
 5. Choose **Gemini Task** and **Full access** in a thread for a connected project. The setup check detects whether any folder is connected. It does not verify your subscription or access to a specific project.
 
-## Before sending a task
+## Mac でタスクを送る前に
 
 Choose **Gemini Task** to use the model currently selected in the Gemini app, or pick a model by name. Picking one also changes the selection in the Gemini app. If your account cannot use that model, the task is not sent and the error lists what the app offered.
 
