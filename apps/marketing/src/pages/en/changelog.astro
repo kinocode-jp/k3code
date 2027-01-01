@@ -11,7 +11,14 @@ const description =
 
 const milestones = [
   {
-    badge: "Latest · v0.2.67",
+    badge: "Latest · v0.2.68",
+    title: "Better folder selection and permission prompts in Gemini Web",
+    detail:
+      "On Mac, sending could fail when Gemini did not list a connected folder, for example while an external drive was busy. K3 Code now waits and tries again. If a task is not sent, the error tells you whether the folder or the queue was the problem. On Windows, replies now appear as they are written, and you can answer permission requests from the Gemini app in your thread.",
+    zh: "改进了 Gemini Web 的文件夹选择和权限确认。在 Mac 上，外置硬盘繁忙等情况下，Gemini 可能不显示已连接的文件夹，导致发送失败。现在 K3 Code 会稍等后自动重试。任务未发送时，错误提示会区分文件夹问题和排队问题。在 Windows 上，回答会边生成边显示，也可以在会话中回应 Gemini 应用的权限请求。",
+  },
+  {
+    badge: "v0.2.67",
     title: "More reliable prompt suggestions and sending in Gemini Web",
     detail:
       "On Mac and Windows, we fixed an issue that could leave a suggested prompt at the end of a reply or prevent it from appearing in the composer. Even with Separate request selected, Gemini Web now takes up to one suggestion from the same reply. We also fixed issues that could cause a send to fail when the Windows app updated slowly or leave the next task waiting after you stopped a task on Mac.",
