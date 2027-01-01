@@ -8747,6 +8747,8 @@
   "9dcc3b743d425084": "K3 Code no pudo abrir la ventana de Gemini. Desbloquea el Mac, abre Gemini e inténtalo de nuevo.",
   "6f9eaab222908b60": "Gemini no pudo iniciar una tarea nueva. Comprueba en el Mac que las tareas estén disponibles en Gemini.",
   "a208fc503987af1c": "Gemini no pudo usar la carpeta de este proyecto. Comprueba que la gestión de Gemini la muestre como conectada.",
+  "906a1e040e74191b": "Gemini no mostró la carpeta de este proyecto. Si está en una unidad externa, puede que la unidad esté ocupada. Espera y vuelve a intentarlo. Si el problema continúa, cierra Gemini en el Mac y vuelve a abrirlo.",
+  "92ac1f2b686dcbe9": "Esta tarea no se envió a Gemini. Espera un momento y vuelve a intentarlo.",
   "002b614d28065812": "Gemini no pudo cambiar de modelo o enviar la solicitud.",
   "fd99c9c3b9605345": "El programa auxiliar de Gemini Web no se ejecutó en el Mac.",
   "ec882a5435a635fd": "Gemini se detuvo a mitad de la tarea.",

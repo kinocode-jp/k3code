@@ -9778,6 +9778,8 @@
   "9dcc3b743d425084": "Nie udało się otworzyć okna Gemini. Odblokuj Maca, otwórz Gemini i spróbuj ponownie.",
   "6f9eaab222908b60": "Gemini nie może rozpocząć nowego zadania. Sprawdź na Macu, czy zadania są dostępne w Gemini.",
   "a208fc503987af1c": "Gemini nie może użyć folderu tego projektu. Sprawdź, czy w zarządzaniu Gemini widnieje jako połączony.",
+  "906a1e040e74191b": "Gemini nie wyświetlił folderu tego projektu. Jeśli znajduje się on na dysku zewnętrznym, dysk może być zajęty. Poczekaj i spróbuj ponownie. Jeśli problem się powtarza, zamknij i ponownie otwórz Gemini na Macu.",
+  "92ac1f2b686dcbe9": "To zadanie nie zostało wysłane do Gemini. Poczekaj chwilę i spróbuj ponownie.",
   "002b614d28065812": "Gemini nie może zmienić modelu lub wysłać prośby.",
   "fd99c9c3b9605345": "Program pomocniczy Gemini Web nie uruchomił się na Macu.",
   "ec882a5435a635fd": "Gemini przerwało pracę w trakcie zadania.",

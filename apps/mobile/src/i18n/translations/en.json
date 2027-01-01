@@ -8707,6 +8707,8 @@
   "9dcc3b743d425084": "K3 Code could not open the Gemini window. Unlock the Mac, open Gemini, then try again.",
   "6f9eaab222908b60": "Gemini could not start a new task. Check on the Mac that tasks are available in Gemini.",
   "a208fc503987af1c": "Gemini could not use this project's folder. Check that Gemini management lists it as connected.",
+  "906a1e040e74191b": "Gemini did not list this project's folder. If it is on an external drive, the drive may be busy. Wait, then try again. If this continues, quit and reopen Gemini on the Mac.",
+  "92ac1f2b686dcbe9": "This task was not sent to Gemini. Wait a moment, then try again.",
   "002b614d28065812": "Gemini could not switch models or send the request.",
   "fd99c9c3b9605345": "The Gemini Web helper did not run on the Mac.",
   "ec882a5435a635fd": "Gemini stopped partway through the task.",

@@ -17,10 +17,24 @@ const reasons: Readonly<Record<string, string>> = {
   124: "The task did not finish in time. It may still be running in Gemini.",
 };
 
+// 13 はフォルダの設定のほか、順番待ちの時間切れなど、送信前に終わった場合にも使われる。
+const beforeSending = [
+  [
+    /is not in Gemini's folder list|Gemini's folder list is empty/u,
+    "Gemini did not list this project's folder. If it is on an external drive, the drive may be busy. Wait, then try again. If this continues, quit and reopen Gemini on the Mac.",
+  ],
+  [
+    /^\(exit 13\) (?:Another task was still being sent|Could not prepare a Gemini conversation|Gemini was closed|Interrupted before sending)/u,
+    "This task was not sent to Gemini. Wait a moment, then try again.",
+  ],
+] as const;
+
 export const geminiDockPromptFailure = (cause: unknown) => {
   if (!isRequestError(cause)) return undefined;
   const detail = cause.errorMessage.trim();
-  const reason = reasons[/\bexit (\d+)\b/u.exec(detail)?.[1] ?? ""];
+  const reason =
+    beforeSending.find(([pattern]) => pattern.test(detail))?.[1] ??
+    reasons[/\bexit (\d+)\b/u.exec(detail)?.[1] ?? ""];
   return makeProviderFailure({
     class: "provider_error",
     message: reason ? `${reason}\n\n${detail}` : detail || undefined,

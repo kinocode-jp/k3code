@@ -23,7 +23,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 */
 // Embedded as text for the single-file server build. Keep the original source line breaks.
-// 元のソースとの違い: Gemini アプリの日本語表示（1.159.5 の文言）と「Choose model」を画面の判定に追加。新しい会話でもモデルの指定を反映。Gemini に送る文とエラーを英語に変更（画面では client-runtime の geminiDockCopy が翻訳）。
+// 元のソースとの違い: Gemini アプリの日本語表示（1.159.5 の文言）と「Choose model」を画面の判定に追加。新しい会話でもモデルの指定を反映。フォルダメニューが開き損ねたときと、接続済みのフォルダが一覧に無いときのリトライを追加。停止時の会話の返却待ちに上限を追加。Gemini に送る文とエラーを英語に変更（画面では client-runtime の geminiDockCopy が翻訳）。
 export const revision = "e0f7c71e9387062ebeb22c651f088eb21c1ef572";
 export const sources = {
   LICENSE: `MIT License
@@ -85,6 +85,8 @@ let kMenuPollIntervalMs: UInt32 = 25 // 依据: 仅在显式 prepare-pool / --al
 let kFolderMenuPressTimeoutSec: Float = 4.0 // 依据: ConnectedFolderNSMenu 走同步 NSMenu.popUp 会阻塞 AXPress 返回,仅限显式建槽路径使用; 实测: 点选后 0.34-0.61s 返回; 未验证: 目录 >50 个时耗时
 let kFolderMenuAppearTimeoutSec: Double = 2.5 // 依据: 显式建槽路径等待 AXMenu 出现上限; 实测: 0.16-0.33s 出现; 未验证: 极高负载首次弹窗上限
 let kMenuCloseWaitSec: Double = 3.0 // 依据: 显式建槽路径点选或取消菜单后等待异步 AXPress 收尾; 实测: 0.16-0.27s 返回; 未验证: 异常卡死场景
+let kFolderMenuOpenMaxAttempts = 3 // フォーカス切替などでフォルダ一覧が開き損ねたときの再試行上限
+let kFolderMenuRetryDelayUs: UInt32 = 300_000 // 再試行前の待機（0.3s）
 let kMainWindowMinHeight: CGFloat = 200 // 依据: 过滤迷你对话/工具浮层窗口; 实测: 主窗口高度 882-893px; 未验证: 极小缩放窗口
 let kAppLaunchTimeoutSec: Double = 15.0 // 依据: 冷启动 Gemini.app 预留; 实测: 已运行时 0s; 未验证: 冷机首次启动耗时
 let kWindowAppearTimeoutSec: Double = 5.0 // 依据: 无主窗口时后台重建主窗口等待上限; 实测: 已有窗口 0s; 未验证: 关窗重建极限耗时
@@ -2076,59 +2078,66 @@ func withBackgroundFolderMenu<T>(
     _ axApp: AXUIElement,
     _ handler: (AXUIElement, [AXUIElement]) -> (result: T, keepOpenForOpenPanel: Bool)
 ) -> (ok: Bool, value: T?, error: String?) {
-    guard let mw = getMainWindow(axApp) else {
-        return (false, nil, "The Gemini window was not found")
-    }
-    guard let folderBtn = findFolderButton(mw) else {
-        return (false, nil, "The Folders button was not found in the task view")
-    }
-
-    let sem = DispatchSemaphore(value: 0)
-    DispatchQueue.global(qos: .userInteractive).async {
-        AXUIElementSetMessagingTimeout(folderBtn, kFolderMenuPressTimeoutSec)
-        _ = AXUIElementPerformAction(folderBtn, kAXPressAction as CFString)
-        sem.signal()
-    }
-
-    var foundMenu: AXUIElement? = nil
-    var items: [AXUIElement] = []
-    let appeared = waitUntil(timeoutSec: kFolderMenuAppearTimeoutSec, intervalMs: kMenuPollIntervalMs) {
-        guard let w = getMainWindow(axApp) else { return false }
-        var menus: [AXUIElement] = []
-        axFindAll(w, maxDepth: 15, pred: { axString($0, kAXRoleAttribute) == "AXMenu" }, out: &menus)
-        for m in menus {
-            var curItems: [AXUIElement] = []
-            axFindAll(m, maxDepth: 8, pred: { axString($0, kAXRoleAttribute) == "AXMenuItem" }, out: &curItems)
-            let hasFolderContent = curItems.contains { it in
-                !axString(it, kAXValueAttribute).isEmpty || axString(it, "AXIdentifier") == "performAction"
-            }
-            if hasFolderContent {
-                foundMenu = m
-                items = curItems
-                return true
-            }
+    for attempt in 1...kFolderMenuOpenMaxAttempts {
+        guard let mw = getMainWindow(axApp) else {
+            return (false, nil, "The Gemini window was not found")
         }
-        return false
-    }
+        guard let folderBtn = findFolderButton(mw) else {
+            return (false, nil, "The Folders button was not found in the task view")
+        }
 
-    guard appeared, let menu = foundMenu else {
-        if let w = getMainWindow(axApp),
-           let staleMenu = axFind(w, maxDepth: 15, pred: { axString($0, kAXRoleAttribute) == "AXMenu" }) {
-            axCancel(staleMenu)
+        let sem = DispatchSemaphore(value: 0)
+        DispatchQueue.global(qos: .userInteractive).async {
+            AXUIElementSetMessagingTimeout(folderBtn, kFolderMenuPressTimeoutSec)
+            _ = AXUIElementPerformAction(folderBtn, kAXPressAction as CFString)
+            sem.signal()
+        }
+
+        var foundMenu: AXUIElement? = nil
+        var items: [AXUIElement] = []
+        let appeared = waitUntil(timeoutSec: kFolderMenuAppearTimeoutSec, intervalMs: kMenuPollIntervalMs) {
+            guard let w = getMainWindow(axApp) else { return false }
+            var menus: [AXUIElement] = []
+            axFindAll(w, maxDepth: 15, pred: { axString($0, kAXRoleAttribute) == "AXMenu" }, out: &menus)
+            for m in menus {
+                var curItems: [AXUIElement] = []
+                axFindAll(m, maxDepth: 8, pred: { axString($0, kAXRoleAttribute) == "AXMenuItem" }, out: &curItems)
+                let hasFolderContent = curItems.contains { it in
+                    !axString(it, kAXValueAttribute).isEmpty || axString(it, "AXIdentifier") == "performAction"
+                }
+                if hasFolderContent {
+                    foundMenu = m
+                    items = curItems
+                    return true
+                }
+            }
+            return false
+        }
+
+        guard appeared, let menu = foundMenu else {
+            if let w = getMainWindow(axApp),
+               let staleMenu = axFind(w, maxDepth: 15, pred: { axString($0, kAXRoleAttribute) == "AXMenu" }) {
+                axCancel(staleMenu)
+            }
+            let pressReturned = sem.wait(timeout: .now() + kMenuCloseWaitSec)
+            if attempt < kFolderMenuOpenMaxAttempts && pressReturned == .success {
+                usleep(kFolderMenuRetryDelayUs)
+                continue
+            }
+            return (false, nil, "The folder list did not open after pressing Folders")
+        }
+
+        let (val, keepOpen) = handler(menu, items)
+        if !keepOpen {
+            if let w = getMainWindow(axApp),
+               let stillMenu = axFind(w, maxDepth: 15, pred: { axString($0, kAXRoleAttribute) == "AXMenu" }) {
+                axCancel(stillMenu)
+            }
         }
         _ = sem.wait(timeout: .now() + kMenuCloseWaitSec)
-        return (false, nil, "The folder list did not open after pressing Folders")
+        return (true, val, nil)
     }
-
-    let (val, keepOpen) = handler(menu, items)
-    if !keepOpen {
-        if let w = getMainWindow(axApp),
-           let stillMenu = axFind(w, maxDepth: 15, pred: { axString($0, kAXRoleAttribute) == "AXMenu" }) {
-            axCancel(stillMenu)
-        }
-    }
-    _ = sem.wait(timeout: .now() + kMenuCloseWaitSec)
-    return (true, val, nil)
+    return (false, nil, "The folder list did not open after pressing Folders")
 }
 
 func handleAllowSheetIfPresent(_ axApp: AXUIElement, expectedBase: String) -> (ok: Bool, error: String?) {
@@ -2384,7 +2393,8 @@ func connectFolderViaMenu(_ axApp: AXUIElement, targetDir: String, preferredMoun
     }
 
     guard menuRes.ok, let pick = menuRes.value else {
-        return FolderConnectOutcome(ok: false, mode: "", mountDir: "", foregroundSec: 0, prevAppName: prevName, error: menuRes.error)
+        let failMode = (menuRes.error == "The folder list did not open after pressing Folders") ? "menu_open_failed" : ""
+        return FolderConnectOutcome(ok: false, mode: failMode, mountDir: "", foregroundSec: 0, prevAppName: prevName, error: menuRes.error)
     }
 
     guard let matchedPath = pick.matchedPath else {
@@ -5090,6 +5100,11 @@ MAX_REDISPATCH_NEW_CONV = 1
 # 依据: Issue #10 — pool_all_busy 时限制最大重试次数与退避间隔，避免在 480s 内每 2 秒狂点侧边栏
 DEFAULT_MAX_POOL_BUSY_RETRIES = 3
 DEFAULT_POOL_BUSY_RETRY_WAIT_SECS = 10.0
+# フォルダ一覧が開き損ねたときや、接続済みのフォルダが一覧に無いときは、ロックを一度放して再試行する。
+# 外付けディスクが混んで応答が遅い間、Gemini はそのフォルダを一覧から外す。
+DEFAULT_MAX_FOLDER_MENU_RETRIES = 4
+DEFAULT_FOLDER_MENU_RETRY_WAIT_SECS = 1.0
+DEFAULT_FOLDER_MISSING_RETRY_WAIT_SECS = 20.0
 
 
 def get_max_pool_busy_retries() -> int:
@@ -5110,6 +5125,26 @@ def get_pool_busy_retry_wait_sec() -> float:
         except ValueError:
             pass
     return DEFAULT_POOL_BUSY_RETRY_WAIT_SECS
+
+
+def get_max_folder_menu_retries() -> int:
+    raw = os.environ.get("GEMINI_APP_MAX_FOLDER_MENU_RETRIES", "").strip()
+    if raw:
+        try:
+            return max(0, int(raw))
+        except ValueError:
+            pass
+    return DEFAULT_MAX_FOLDER_MENU_RETRIES
+
+
+def get_folder_menu_retry_wait_sec(missing: bool) -> float:
+    raw = os.environ.get("GEMINI_APP_FOLDER_MENU_RETRY_WAIT_SECS", "").strip()
+    if raw:
+        try:
+            return max(0.05, float(raw))
+        except ValueError:
+            pass
+    return DEFAULT_FOLDER_MISSING_RETRY_WAIT_SECS if missing else DEFAULT_FOLDER_MENU_RETRY_WAIT_SECS
 
 
 # ax_helper 在 code 11 等窗口/锁屏失败场景返回的诊断字段，派发或建槽失败时须透传至任务状态与错误日志便于排障
@@ -6747,7 +6782,10 @@ def release_pool_lease(
         return
     ensure_state_dirs()
     try:
-        with fair_lock("release-lease", LOCK_PRIORITY_HIGH):
+        # 無期限に待つと、このプロセスの票が残って全員の送信が止まる。返せなくても、終了後に reap_dead_pool_leases が回収する。
+        with fair_lock("release-lease", LOCK_PRIORITY_HIGH, wait_sec=get_stop_lock_wait_sec()) as locked:
+            if not locked:
+                return
             pool = load_pool()
             entry = pool.get("conversations", {}).get(conv_id)
             if isinstance(entry, dict) and int(entry.get("busy_pid") or 0) == owner_pid:
@@ -7688,11 +7726,13 @@ def cmd_run(args) -> int:
                             resp.update(extract_ax_lock_diagnostics(c_resp))
     else:
         pool_busy_retries = 0
+        folder_menu_retries = 0
         max_pool_busy_retries = get_max_pool_busy_retries()
         pool_busy_wait_sec = get_pool_busy_retry_wait_sec()
+        max_folder_menu_retries = get_max_folder_menu_retries()
         gemini_was_running = bool(get_gemini_app_pids())
         while True:
-            if (pool_busy_retries > 0 or redispatch_count > 0) and gemini_was_running and not get_gemini_app_pids():
+            if (pool_busy_retries > 0 or folder_menu_retries > 0 or redispatch_count > 0) and gemini_was_running and not get_gemini_app_pids():
                 code = 13
                 resp = {"ok": False, "code": 13, "error": "Gemini was closed, so nothing was sent."}
                 break
@@ -7889,6 +7929,31 @@ def cmd_run(args) -> int:
                     f"[gemini-app-run] Could not send task {task_id} (code 14). "
                     f"Retrying in a new conversation ({redispatch_count}/{MAX_REDISPATCH_NEW_CONV})."
                 )
+                continue
+            if (
+                code == 13
+                and resp.get("folder_mode") in ("menu_open_failed", "menu_mismatch", "menu_empty")
+                and folder_menu_retries < max_folder_menu_retries
+                and time.time() < dispatch_deadline_ts
+            ):
+                if get_gemini_app_pids():
+                    gemini_was_running = True
+                folder_menu_retries += 1
+                wait_sec = min(get_folder_menu_retry_wait_sec(resp["folder_mode"] != "menu_open_failed"), max(0.0, dispatch_deadline_ts - time.time()))
+                eprint(
+                    f"[gemini-app-run] Could not pick the folder for task {task_id} ({resp['folder_mode']}) "
+                    f"({folder_menu_retries}/{max_folder_menu_retries}). Retrying in {wait_sec:.1f} seconds..."
+                )
+                wait_until = time.monotonic() + wait_sec
+                app_closed_during_wait = False
+                while time.monotonic() < wait_until:
+                    if gemini_was_running and not get_gemini_app_pids():
+                        app_closed_during_wait = True
+                        break
+                    time.sleep(min(0.2, max(0.0, wait_until - time.monotonic())))
+                if app_closed_during_wait or (gemini_was_running and not get_gemini_app_pids()):
+                    resp = {"ok": False, "code": 13, "error": "Gemini was closed, so nothing was sent."}
+                    break
                 continue
             if code == 13 and resp.get("pool_all_busy") and time.time() < dispatch_deadline_ts:
                 if get_gemini_app_pids():

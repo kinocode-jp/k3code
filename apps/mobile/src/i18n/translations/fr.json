@@ -8737,6 +8737,8 @@
   "9dcc3b743d425084": "K3 Code n’a pas pu ouvrir la fenêtre de Gemini. Déverrouillez le Mac, ouvrez Gemini, puis réessayez.",
   "6f9eaab222908b60": "Gemini n’a pas pu démarrer une nouvelle tâche. Vérifiez sur le Mac que les tâches sont disponibles dans Gemini.",
   "a208fc503987af1c": "Gemini n’a pas pu utiliser le dossier de ce projet. Vérifiez que la gestion de Gemini l’indique comme connecté.",
+  "906a1e040e74191b": "Gemini n’a pas affiché le dossier de ce projet. S’il se trouve sur un disque externe, celui-ci est peut-être occupé. Patientez, puis réessayez. Si le problème persiste, quittez puis rouvrez Gemini sur le Mac.",
+  "92ac1f2b686dcbe9": "Cette tâche n’a pas été envoyée à Gemini. Patientez un instant, puis réessayez.",
   "002b614d28065812": "Gemini n’a pas pu changer de modèle ou envoyer la demande.",
   "fd99c9c3b9605345": "Le programme auxiliaire de Gemini Web ne s’est pas exécuté sur le Mac.",
   "ec882a5435a635fd": "Gemini s’est arrêté au milieu de la tâche.",
