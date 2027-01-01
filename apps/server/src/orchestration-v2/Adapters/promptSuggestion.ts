@@ -104,6 +104,54 @@ function geminiArray(raw: string): unknown {
   }
 }
 
+// 通常のコード例はそのまま残し、末尾の候補だけを囲んだフェンスは外す。
+function geminiTrailer(lines: string[], start: number, streaming: boolean, fence?: string) {
+  let end = fence ? start + 1 : start;
+  const plain = (lines[end] ?? "")
+    .trim()
+    .replace(/^[`*＊]+|[`*＊]+$/gu, "")
+    .trim();
+  const prefix = geminiPrefix.exec(plain);
+  if (!prefix) {
+    if (
+      streaming &&
+      end === lines.length - 1 &&
+      plain &&
+      ["K3_NEXT:", marker].some((key) => key.toLowerCase().startsWith(plain.toLowerCase()))
+    ) {
+      return { end, raw: "" };
+    }
+    return;
+  }
+  let raw = plain.slice(prefix[0].length).replace(/^[`*＊]+\s*/u, "");
+  if (!raw && lines[end + 1]?.trimStart().startsWith("[")) raw = lines[++end]?.trim() ?? "";
+  if (!/^\[\s*(?:["“＂\]]|$)/u.test(raw) && !(streaming && !raw)) return;
+  // 文字列中の角括弧で切らず、配列要素や閉じ括弧が続く行だけを読む。
+  while (
+    !/\]\s*(?:<\/k3-suggestions>|$)/iu.test(raw) &&
+    raw.length < 4096 &&
+    end + 1 < lines.length
+  ) {
+    const next = lines[end + 1]?.trim() ?? "";
+    if (!/^["“＂\]]/u.test(next)) break;
+    raw += "\n" + next;
+    end++;
+  }
+  if (lines[end + 1]?.trim().toLowerCase() === closing) end++;
+  if (fence) {
+    const next = lines[end + 1]?.trim() ?? "";
+    // 中断時は閉じフェンスが途中でも、後続の本文がなければ候補を戻さない。
+    if (!fence.startsWith(next)) return;
+    if (end + 2 < lines.length && lines.slice(end + 2).some((line) => line.trim())) return;
+    end++;
+  }
+  const tag = raw.lastIndexOf("<");
+  if (tag >= 0 && closing.startsWith(raw.slice(tag).toLowerCase())) raw = raw.slice(0, tag);
+  // 配列に説明やリンクが続く行は、記法を紹介する本文としてそのまま残す。
+  if (/["”＂]\s*\]\s*\S/u.test(raw) && !Array.isArray(geminiArray(raw))) return;
+  return { end, raw };
+}
+
 export function splitGeminiSuggestions(
   text: string,
   streaming: boolean,
@@ -111,49 +159,33 @@ export function splitGeminiSuggestions(
   excluded?: string,
 ) {
   const body: string[] = [];
-  let suggestions: string[] = [];
-  let detected = false;
+  let fence = "";
+  let trailer: string | undefined;
   const lines = text.split("\n");
   for (let i = 0; i < lines.length; i++) {
-    const line = lines[i]!;
-    const plain = line
-      .trim()
-      .replace(/^[`*]+|[`*]+$/gu, "")
-      .trim();
-    const prefix = geminiPrefix.exec(plain);
-    if (!prefix) {
-      if (
-        streaming &&
-        i === lines.length - 1 &&
-        plain &&
-        ["K3_NEXT:", marker].some((key) => key.startsWith(plain))
-      )
-        continue;
+    const line = lines[i] ?? "";
+    if (fence) {
+      body.push(line);
+      if (line.trim() === fence) fence = "";
+      continue;
+    }
+    const boundary = /^\s*(`{3,}|~{3,})(.*)$/u.exec(line);
+    const parsed =
+      boundary && !/^(?:json|text)?$/iu.test(boundary[2]?.trim() ?? "")
+        ? undefined
+        : geminiTrailer(lines, i, streaming, boundary?.[1]);
+    if (!parsed) {
+      fence = boundary?.[1] ?? "";
       body.push(line);
       continue;
     }
-    let raw = plain.slice(prefix[0].length);
-    if (!raw && lines[i + 1]?.trimStart().startsWith("[")) raw = lines[++i]!.trim();
-    if (!raw.startsWith("[") && !(streaming && !raw)) {
-      body.push(line);
-      continue;
-    }
-    const close = raw.toLowerCase().indexOf(closing);
-    const after = close < 0 ? "" : raw.slice(close + closing.length).trim();
-    if (close >= 0) raw = raw.slice(0, close);
-    detected = true;
-    const fenced = /^```(?:json|text)?\s*$/iu.test(body.at(-1)?.trim() ?? "");
-    if (fenced && (lines[i + 1]?.trim() === "```" || (streaming && i === lines.length - 1))) {
-      body.pop();
-      if (lines[i + 1]?.trim() === "```") i++;
-    }
-    if (after) body.push(after);
-    // 最後の候補だけを採用する。旧形式のタグや壊れたメタデータを本文へ戻さない。
-    if (!streaming) {
-      const items = geminiArray(raw.trim());
-      suggestions = Array.isArray(items) ? filterSuggestions(items, count, excluded) : [];
-    }
+    trailer = parsed.raw;
+    i = parsed.end;
   }
-  const clean = body.join("\n");
-  return { text: detected ? clean.trimEnd() : clean, suggestions, detected };
+  const items = !streaming && trailer ? geminiArray(trailer) : null;
+  return {
+    text: trailer === undefined ? text : body.join("\n").trimEnd(),
+    suggestions: Array.isArray(items) ? filterSuggestions(items, count, excluded) : [],
+    detected: trailer !== undefined,
+  };
 }

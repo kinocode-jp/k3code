@@ -1,5 +1,7 @@
-import type { EnvironmentId, OrchestrationV2Run, RunId } from "@t3tools/contracts";
-import { useSyncExternalStore } from "react";
+import type { EnvironmentId, OrchestrationV2Run, RunId, ServerProvider } from "@t3tools/contracts";
+import { useRef, useSyncExternalStore } from "react";
+import * as Effect from "effect/Effect";
+import { runtime } from "../../lib/runtime";
 
 import type { Thread } from "../../types";
 import { useServerConfigs } from "../../state/entities";
@@ -18,6 +20,29 @@ const subscribeDismissed = (listener: () => void) => {
 const readDismissed = () => dismissedKeys;
 const dismissKey = (environmentId: EnvironmentId, runId: RunId) => `${environmentId}\u0000${runId}`;
 
+// 受信時に下書きや承認画面があると候補はまだ見えない。実際に画面内に入った時だけ記録する。
+function useSuggestionDisplay(runId: RunId | undefined) {
+  const last = useRef<RunId | undefined>(undefined);
+  return (element: HTMLElement | null) => {
+    if (!element || !runId || last.current === runId) return;
+    const observer = new IntersectionObserver((entries) => {
+      if (!entries.some((entry) => entry.isIntersecting) || !element.isConnected) return;
+      observer.disconnect();
+      if (last.current === runId) return;
+      last.current = runId;
+      runtime.runFork(
+        Effect.void.pipe(
+          Effect.withSpan("geminiWeb.prompt-suggestion.displayed", {
+            attributes: { runId },
+          }),
+        ),
+      );
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  };
+}
+
 /**
  * The suggestion to insert when Tab or the hint accepts it. The hint unmounts a render after
  * typing starts, so a late accept must not prepend the suggestion to a draft that has text.
@@ -34,7 +59,9 @@ export function usePromptSuggestion(
   environmentId: EnvironmentId,
   thread: Thread | undefined,
   runs: ReadonlyArray<OrchestrationV2Run>,
+  providers: ReadonlyArray<ServerProvider>,
 ): {
+  readonly displayRef: (element: HTMLElement | null) => void | (() => void);
   readonly suggestion: string | null;
   readonly alternatives: readonly string[];
   readonly dismiss: () => void;
@@ -52,7 +79,16 @@ export function usePromptSuggestion(
   );
   const dismissed = useSyncExternalStore(subscribeDismissed, readDismissed);
   const offered = offeredPromptSuggestion(data, thread?.latestRun, runs);
+  const source = offered && runs.findLast((run) => run.id === offered.runId);
+  const gemini =
+    source &&
+    providers.some(
+      (provider) =>
+        provider.instanceId === source.providerInstanceId && provider.driver === "geminiWeb",
+    );
+  const displayRef = useSuggestionDisplay(gemini ? offered?.runId : undefined);
   return {
+    displayRef,
     suggestion:
       offered && !dismissed.has(dismissKey(environmentId, offered.runId)) ? offered.text : null,
     alternatives: offered?.alternatives ?? [],
