@@ -9,21 +9,24 @@ function Convert-TaskText([string]$text) {
   return $text.Trim() -replace '\r\n?', [char]10
 }
 
-function Test-QueryText($nodes, $text) {
+function Get-QueryText($nodes) {
   $label = $null
   $parts = foreach ($node in $nodes) {
     $item = $node.Current
     if ($item.ClassName -match 'screen-reader-user-query') { $label = $item.Name }
     else { $item.Name }
   }
-  if ($parts) {
-    return (($parts -join '') -creplace '\s','') -ceq ($text -creplace '\s','')
-  }
+  if ($parts) { return @{body=$true;text=($parts -join ' ')} }
   if ($label -cmatch '^(?:あなたが送信したメッセージ|You said|Your message|你说|您说|你发送的消息|您发送的消息)[:：]?\s+([\s\S]+)$') {
-    $prompt = $Matches[1] -creplace '\s+', ' '
-    return [string]::Equals($prompt, ($text -creplace '\s+', ' '), [StringComparison]::Ordinal)
+    return @{text=$Matches[1]}
   }
-  return $false
+}
+
+function Test-QueryText($nodes, $text) {
+  $query = Get-QueryText $nodes
+  if (!$query) { return $false }
+  if ($query.body) { return ($query.text -creplace '\s','') -ceq ($text -creplace '\s','') }
+  return [string]::Equals(($query.text -creplace '\s+', ' '), ($text -creplace '\s+', ' '), [StringComparison]::Ordinal)
 }
 
 function Get-ResponseId($view) {
@@ -37,17 +40,16 @@ function Test-QuestionReply($nodes, $prior) {
   if (!$chat -or !$prior) { return $false }
   if ($prior -ceq $answered.prior) { return Test-QueryText $nodes $answered.text }
   if ($prior -cne $follow.prior -or !$follow.question) { return $false }
-  foreach ($node in $nodes) {
-    if ($node.Current.ClassName -notmatch 'screen-reader-user-query') { continue }
-    if ($node.Current.Name -notmatch '^(?:あなたが送信したメッセージ|You said|Your message|你说|您说)[:：]?\s+((?:1\s*件の質問に回答しました|Answered 1 question|1 question answered|已回答\s*1\s*个问题)\s+(.+))$') { continue }
-    $line = $Matches[1]
-    $tail = $Matches[2]
-    if (!$tail.StartsWith($follow.question+' ',[StringComparison]::Ordinal)) { continue }
-    if ($follow.choice -and $tail -cne ($follow.question+' '+$follow.choice)) { continue }
-    $script:answered = @{prior=$prior;text=$line}
-    return $true
-  }
-  return $false
+  $query = Get-QueryText $nodes
+  if (!$query) { return $false }
+  $line = $query.text.Trim() -replace '\s+', ' '
+  if ($line -notmatch '^(?:1\s*件の質問に回答しました|Answered 1 question|1 question answered|已回答\s*1\s*个问题)\s+(.+)$') { return $false }
+  $tail = $Matches[1]
+  $question = $follow.question.Trim() -replace '\s+', ' '
+  if (!$tail.StartsWith($question+' ',[StringComparison]::Ordinal)) { return $false }
+  if ($follow.choice -and $tail -cne ($question+' '+($follow.choice -replace '\s+', ' '))) { return $false }
+  $script:answered = @{prior=$prior;text=$line}
+  return $true
 }`;
 
 // 配布版でも Windows 標準の PowerShell 5.1 だけで ACP を処理する。

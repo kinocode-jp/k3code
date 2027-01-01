@@ -53,6 +53,15 @@ $view.response.Current.AutomationId = 'response2'
 if (Get-ResponseId $view) { throw 'unmatched answer' }
 if (!(Test-QuestionReply @($summary) 'card1')) { throw 'missing selection' }
 if ((Get-ResponseId $view) -cne 'response2') { throw 'missing final response' }
+$answered = $null
+$full = @{Current=@{ClassName='';Name='1 件の質問に回答しました 好きな色はどちらですか？'}}
+$option = @{Current=@{ClassName='';Name='緑'}}
+if (Test-QuestionReply @($summary,$full,$option) 'card1') { throw 'conflicting body' }
+$summary.Current.Name = 'あなたが送信したメッセージ 1 件の質問に回答しました 好きな…'
+$option.Current.Name = '青'
+for ($i=0; $i -lt 2; $i++) {
+  if (!(Test-QuestionReply @($summary,$full,$option) 'card1')) { throw 'truncated label' }
+}
 @(
   $answer -ceq ("one" + $lf + "two" + $lf + "three")
   Test-QueryText @($label) '接続確認OK とだけ返してください'
