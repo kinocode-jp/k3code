@@ -137,21 +137,38 @@ function Test-Cancel {
   }
   return $false
 }
+# ACP で 1 ブロックが切り詰められないよう、UTF-16 の文字境界で分割する。
+function Send-Answer($answer,$shown,$id) {
+  $append = $answer.StartsWith($shown,[StringComparison]::Ordinal)
+  $i = if ($append) { $shown.Length } else { 0 }
+  while ($i -lt $answer.Length) {
+    $n = [Math]::Min(65536,$answer.Length-$i)
+    if ($i+$n -lt $answer.Length -and [char]::IsHighSurrogate($answer[$i+$n-1])) { $n-- }
+    $block = @{type='text';text=$answer.Substring($i,$n)}
+    if ($append) {
+      Send-Update @{sessionUpdate='agent_message_chunk';messageId=$id;content=$block}
+    } else {
+      Send-Update @{sessionUpdate='agent_message';messageId=$id;content=@($block)}
+      $append = $true
+    }
+    $i += $n
+  }
+}
 function Start-Task($request) {
   Enter-UI
   if (!$held) { throw $busyError }
   if (Test-Cancel) { return @{stopReason='cancelled'} }
   $window = Open-Gemini
   if (!$window) { throw $setupError }
-  $null = Wait-View $window {param($v) $v.edit.Count -or $v.stop.Count -or $v.cards.Count -or $v.signedOut}
   $blocks = foreach ($part in $request.prompt) {
     if ($part.type -ne 'text') { throw $setupError }
     $part.text
   }
   $text = Convert-TaskText ($blocks -join [char]10)
   if (!$text) { throw $setupError }
-  if (!(Wait-Dispatch $window)) { return @{stopReason='cancelled'} }
-  $known = @(Open-Task $window)
+  $ready = Wait-Dispatch $window
+  if (!$ready) { return @{stopReason='cancelled'} }
+  $known = @(Open-Task $window $ready)
   $folder = Confirm-Folder $window
   Select-Model $window
   $requestText = $text
@@ -168,12 +185,18 @@ function Start-Task($request) {
   $clock = [Diagnostics.Stopwatch]::StartNew()
   $responseId = $null
   $shown = ''
+  $messageId = [Guid]::NewGuid().ToString()
   $missing = 0
   $progress = [TimeSpan]::Zero
   $final = $null
+  $delay = 400
   while ($clock.Elapsed.TotalHours -lt 24 -and ($clock.Elapsed - $progress).TotalHours -lt 8) {
     if ($chat) { Exit-UI }
-    if (!$cancelled) { $null = $pending.Wait(1200) }
+    if (!$cancelled) { $null = $pending.Wait($delay) }
+    $previous = $final
+    $final = $null
+    # 他のタスクとの競合、確認画面、読み取り失敗では従来の間隔に戻す。
+    $delay = 1200
     $null = Test-Cancel
     if (!$held) {
       Enter-UI 1500
@@ -206,12 +229,12 @@ function Start-Task($request) {
       $script:lease = [Threading.EventWaitHandle]::new($true,'ManualReset',"Local\K3Gemini/$chat")
     }
     if (Sync-Card $view) {
-      $final = $null
       $progress = $clock.Elapsed
       $responseId = $null
       continue
     }
     $responseId = Get-ResponseId $view
+    if (!$view.switched -and ($clock.Elapsed - $progress).TotalSeconds -lt 20) { $delay = 400 }
     if (!$responseId) {
       if (!$view.stop.Count -and ($clock.Elapsed - $progress).TotalSeconds -gt 30) { throw $resultError }
       continue
@@ -222,20 +245,15 @@ function Start-Task($request) {
       if (!$view.stop.Count -and ($clock.Elapsed - $progress).TotalSeconds -gt 30) { throw $resultError }
       continue
     }
-    if ($view.stop.Count) {
-      $final = $null
-      $end = $answer.LastIndexOf([char]10)
-      if ($end -gt $shown.Length -and $answer.StartsWith($shown,[StringComparison]::Ordinal)) {
-        $progress = $clock.Elapsed
-        Send-Text $answer.Substring($shown.Length,$end-$shown.Length)
-        $shown = $answer.Substring(0,$end)
-      }
-      continue
+    # 表示は改行や確定を待たない。末尾の書き直しは同じメッセージを置換する。
+    if (![string]::Equals($answer,$shown,[StringComparison]::Ordinal)) {
+      Send-Answer $answer $shown $messageId
+      $shown = $answer
+      $progress = $clock.Elapsed
     }
-    if ($final -cne $answer) { $final = $answer; continue }
-    if ($answer.StartsWith($shown,[StringComparison]::Ordinal)) {
-      if ($answer.Length -gt $shown.Length) { Send-Text $answer.Substring($shown.Length) }
-    } else { Send-Text "$nl$nl$answer" }
+    # 生成停止後、同じ本文を連続して確認した時だけ完了する。
+    if ($view.stop.Count) { continue }
+    if (![string]::Equals($previous,$answer,[StringComparison]::Ordinal)) { $final = $answer; continue }
     $script:lastChat = $chat
     $script:lastResponse = $responseId
     $context = "$history$nl" + "User: $requestText$nl" + "Assistant: $answer"
@@ -258,9 +276,6 @@ $lastResponse = $null
 $lock = [Threading.Mutex]::new($false, 'Local\K3Code-GeminiWeb-Task')
 function Send-Update($update) {
   Write-Frame @{jsonrpc='2.0'; method='session/update'; params=@{sessionId=$session; update=$update}}
-}
-function Send-Text($text) {
-  Send-Update @{sessionUpdate='agent_message_chunk'; content=@{type='text'; text=$text}}
 }
 ${windowsTask}
 ${windowsChats}

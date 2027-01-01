@@ -36,7 +36,14 @@ export function windowsSpawn(host: WindowsHost, cwd: string) {
   return {
     command: host.command,
     // Windows のコマンドライン上限に収める。埋め込むスクリプトに複数行リテラルはない。
-    args: args((automation + windowsBridge).replace(/^[ \t]+/gm, "").replace(/^#.*$/gm, "")),
+    args: args(
+      (automation + windowsBridge)
+        .split("\n")
+        .map((line) => line.trim())
+        .filter((line) => line && !line.startsWith("#"))
+        .map((line) => line.replace(/^(\$[\w.:]+) = /u, "$1="))
+        .join("\n"),
+    ),
     cwd: host.env.SystemRoot,
     env: { ...host.env, K3_GEMINI_PROJECT: cwd },
     shell: false as const,

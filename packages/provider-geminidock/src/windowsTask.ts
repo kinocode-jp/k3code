@@ -23,8 +23,8 @@ function Test-ParentFolder($path, $cwd) {
 // Gemini が公開している操作だけを使用し、新規フォルダーの追加や権限変更は行わない。
 export const windowsTask = String.raw`
 function Wait-View($window, $condition) {
-  for ($try=0; $try -lt 20; $try++) {
-    Start-Sleep -Milliseconds 150
+  for ($try=0; $try -le 20; $try++) {
+    if ($try) { Start-Sleep -Milliseconds 150 }
     $snapshot = Get-View $window
     if (& $condition $snapshot) { return $snapshot }
   }
@@ -43,8 +43,7 @@ function Get-NewChat($links) {
   if ($parent.Current.ClassName -match '(?:^|\s)gds-sidenav-list(?:\s|$)') { return $link }
 }
 
-function Open-Task($window) {
-  $view = Get-View $window
+function Open-Task($window, $view) {
   if (!(Test-Switch $view)) { throw $setupError }
   if ($lastResponse -and (Test-Conversation $view)) { return }
   # 新規送信前に見えていた会話 ID を返し、同じ文の古い会話を受信・停止の対象から除く。
