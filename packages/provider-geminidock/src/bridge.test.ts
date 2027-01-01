@@ -8,6 +8,8 @@ import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
+import * as ChildProcess from "effect/process/ChildProcess";
+import { spawnAndCollect } from "@t3tools/provider-core/server/snapshotProbe";
 import { parseElicitationForm } from "@t3tools/provider-acp/server/elicitationForm";
 import * as Runtime from "@t3tools/provider-acp/server/AcpSessionRuntime";
 import { prepareRuntime } from "./runtime.ts";
@@ -16,11 +18,36 @@ import { bridge } from "./bridge.ts";
 import { geminiDockPromptFailure } from "./failure.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { windowsHost, windowsSpawn } from "./windows.ts";
+import { windowsQueryMatcher } from "./windowsBridge.ts";
 import { GeminiDockDriver } from "./server.ts";
 
 it("requires opt-in", () => expect(GeminiDockDriver.defaultConfig().enabled).toBe(false));
 
 it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("GeminiDock ACP", (it) => {
+  it.effect("matches a label-only Windows prompt without accepting a partial or stale label", () =>
+    Effect.gen(function* () {
+      if ((yield* HostProcess.Platform) !== "win32") return;
+      const host = windowsHost(yield* HostProcess.Environment, yield* HostProcess.HomeDirectory);
+      const script = String.raw`
+${windowsQueryMatcher}
+$label = @{Current=@{ClassName='cdk-visually-hidden screen-reader-user-query-label'; Name='あなたが送信したメッセージ 接続確認OK とだけ返してください'}}
+$body = @{Current=@{ClassName=''; Name='別の依頼'}}
+@(
+  Test-QueryText @($label) '接続確認OK とだけ返してください'
+  Test-QueryText @($label) 'とだけ返してください'
+  Test-QueryText @($label) '接続確認OK'
+  Test-QueryText @($label,$body) '接続確認OK とだけ返してください'
+  Test-QueryText @($label,$body) '別の依頼'
+) | ConvertTo-Json -Compress
+`;
+      const report = yield* spawnAndCollect(
+        host.command,
+        ChildProcess.make(host.command, ["-NoProfile", "-NonInteractive", "-Command", script]),
+      );
+      expect(report.code).toBe(0);
+      expect(report.stdout.trim()).toBe("[true,false,false,false,true]");
+    }),
+  );
   it.effect("refuses Windows requests without a matching Gemini window", () =>
     Effect.gen(function* () {
       if ((yield* HostProcess.Platform) !== "win32") return;

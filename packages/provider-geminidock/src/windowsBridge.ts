@@ -1,3 +1,22 @@
+// 短文では読み上げ用ラベルだけがあり、長文では省略されたラベルと本文が並ぶ。
+export const windowsQueryMatcher = String.raw`
+function Test-QueryText($nodes, $text) {
+  $label = $null
+  $parts = foreach ($node in $nodes) {
+    $item = $node.Current
+    if ($item.ClassName -match 'screen-reader-user-query') { $label = $item.Name }
+    else { $item.Name }
+  }
+  if ($parts) {
+    return (($parts -join '') -creplace '\s','') -ceq ($text -creplace '\s','')
+  }
+  if ($label -cmatch '^(?:あなたが送信したメッセージ|You said|Your message|你说|您说|你发送的消息|您发送的消息)[:：]?\s+([\s\S]+)$') {
+    return [string]::Equals($Matches[1], $text, [StringComparison]::Ordinal)
+  }
+  return $false
+}
+`;
+
 // 配布版でも Windows 標準の PowerShell 5.1 だけで ACP を処理する。
 // 指示と回答はアプリの入力欄と応答領域で受け渡し、作業フォルダーにファイルを残さない。
 export const windowsBridge = String.raw`
@@ -66,16 +85,14 @@ function Invoke-Task($window, $instruction) {
   throw $setupError
 }
 # 別の会話に切り替えたあとで、他の回答を取り込んだり停止したりしない。
+${windowsQueryMatcher}
 function Test-Request($view, $text, $responseId) {
   if (!$view.query -or $view.prior.Current.AutomationId -cne $lastResponse) { return $false }
   if ($responseId -and $view.response.Current.AutomationId -cne $responseId) { return $false }
   $nodes = $view.query.FindAll([System.Windows.Automation.TreeScope]::Descendants,
     [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ControlTypeProperty,
       [System.Windows.Automation.ControlType]::Text))
-  $parts = foreach ($node in $nodes) {
-    if ($node.Current.ClassName -notmatch 'screen-reader-user-query') { $node.Current.Name }
-  }
-  return (($parts -join '') -creplace '\s','') -ceq ($text -creplace '\s','')
+  return Test-QueryText $nodes $text
 }
 
 function Stop-Task($window, $text, $responseId) {
