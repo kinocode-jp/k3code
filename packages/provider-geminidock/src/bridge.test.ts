@@ -112,6 +112,69 @@ $folder = Get-FolderPath 'My project ~\My project'
       expect(report.stdout.trim()).toBe("[false,true,true,true,false,false,true,false,true]");
     }),
   );
+  it.effect("Windows の応答内の権限確認を本文と区別し、選んだ操作だけを一度返す", () =>
+    Effect.gen(function* () {
+      if ((yield* HostProcess.Platform) !== "win32") return;
+      const host = windowsHost(yield* HostProcess.Environment, yield* HostProcess.HomeDirectory);
+      const script = String.raw`
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+${windowsSetup}
+${windowsCards}
+$nl = [char]10
+function Node($type,$class,$label,$children=@()) {
+  $n = [pscustomobject]@{Current=@{ControlType=[System.Windows.Automation.ControlType]::$type;ClassName=$class;Name=$label;IsEnabled=$true};children=$children}
+  $n | Add-Member ScriptMethod FindAll { return ,$this.children }
+  $n | Add-Member ScriptMethod GetRuntimeId { 123 }
+  $n | Add-Member ScriptMethod GetCurrentPattern { return $this }
+  $n | Add-Member ScriptMethod Invoke { $script:clicked += $this.Current.Name }
+  $n
+}
+$title = Node Button 'body-row body-row--disclosure' 'Let Gemini use Read a K3 thread?'
+$buttons = foreach ($name in @("Don't allow",'Allow once','Always allow')) {
+  $style = if ($name -eq 'Always allow') { 'primary' } else { 'secondary' }
+  Node Group "$style-button gem-button" '' @((Node Button 'mdc-button' $name))
+}
+$plain = Node Text '' 'Allow once'
+$banner = Node Group 'gem-banner-container ng-star-inserted' '' @($plain)
+$response = Node Group 'markdown' '' @($plain,$banner)
+$response.Current.AutomationId = 'response-1'
+if (Get-PermissionBanners $response) { throw 'text treated as approval' }
+$banner.children = @((Node Text 'header-text' 'K3'),$title,(Node Hyperlink '' 'Review permissions')) + $buttons
+$v = @{response=$response;cards=@(Get-PermissionBanners $response)}
+if ($v.cards.Count -ne 1) { throw 'missing banner' }
+function Get-View { return $v }
+function Get-RequestChat { return 'app/abcdefgh' }
+function Test-Cancel { return $false }
+function Send-Update { $script:notices++ }
+function Write-Frame($frame) { if ($frame.method -eq 'elicitation/create') { $script:forms += $frame.params } }
+function Read-Card($view) { Read-PermissionBanner $view.cards[0] $view.response }
+$forms = $clicked = @()
+if (!(Sync-Card $v) -or !(Sync-Card $v) -or $forms.Count -ne 1) { throw 'not waiting' }
+$reply = @{result=@{action='accept';content=@{answer='Always allow'}}}
+$response.Current.AutomationId = 'response-2'
+$null = Sync-Card $v
+if ($forms.Count -ne 2 -or $clicked.Count) { throw 'reused approval' }
+$reply = @{result=@{action='accept';content=@{answer='Allow once'}}}
+$null = Sync-Card $v
+$null = Sync-Card $v
+if ($clicked.Count -ne 1 -or $clicked[0] -cne 'Allow once') { throw 'wrong action' }
+$buttons[1].children[0].Current.IsEnabled = $false
+if (!(Sync-Card $v) -or $asking -or $notices -ne 1) { throw 'disabled action' }
+$forms[0] | ConvertTo-Json -Depth 8 -Compress
+`;
+      const report = yield* spawnAndCollect(
+        host.command,
+        ChildProcess.make(host.command, ["-NoProfile", "-NonInteractive", "-Command", script]),
+      );
+      expect(report.code, report.stderr).toBe(0);
+      const form = JSON.parse(report.stdout);
+      expect(form.message).toBe("K3\nLet Gemini use Read a K3 thread?");
+      expect(
+        parseElicitationForm(form.requestedSchema, "")?.questions[0]?.options.map((o) => o.label),
+      ).toEqual(["Don't allow", "Allow once", "Always allow"]);
+    }),
+  );
   it.effect(
     "routes Windows approvals only to the unchanged card and releases the UI between turns",
     () =>
@@ -230,7 +293,7 @@ $url = 'https://example.org/app/abcdefgh'
           host.command,
           ChildProcess.make(host.command, ["-NoProfile", "-NonInteractive", "-Command", script]),
         );
-        expect(report.code).toBe(0);
+        expect(report.code, report.stderr).toBe(0);
         expect(report.stdout.trim()).toBe(
           '[false,true,false,false,false,"Deny","elicitation/create,_geminidock/confirmation_withdrawn,elicitation/create,elicitation/create,notice,elicitation/create,_geminidock/confirmation_withdrawn,elicitation/create"]',
         );
@@ -326,6 +389,7 @@ foreach ($mode in @('cancel','stopOld','receive')) {
       const script = String.raw`
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+${windowsSetup}
 ${windowsText}
 ${windowsTurn}
 $project = 'C:\Work'
@@ -399,6 +463,7 @@ try {
       const host = windowsHost({ ...(yield* HostProcess.Environment), LOCALAPPDATA: home }, home);
       const spawn = windowsSpawn(host, cwd);
       expect(JSON.stringify([spawn.command, ...spawn.args]).length).toBeLessThan(32767);
+      expect(spawn.env.K3_GEMINI_UI.length).toBeLessThan(32767);
       const context = yield* Layer.build(
         Runtime.layer({
           cwd,

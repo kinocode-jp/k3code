@@ -1,4 +1,3 @@
-import { windowsCards } from "./windowsCards.ts";
 import { windowsChats } from "./windowsChats.ts";
 import { appModels, defaultModel } from "./models.ts";
 import { windowsTask } from "./windowsTask.ts";
@@ -241,6 +240,8 @@ function Start-Task($request) {
     }
     $doc = $view.document.GetCurrentPattern([System.Windows.Automation.TextPattern]::Pattern)
     $answer = Convert-TaskText ($doc.RangeFromChild($view.response).GetText(-1))
+    # 画面取得後に権限確認が現れた場合も、選択肢を本文として配信しない。
+    if ($answer -match $permissionAction -and (Get-PermissionBanners $view.response)) { continue }
     if (!$answer -or $answer -eq [string][char]0xfffc) {
       if (!$view.stop.Count -and ($clock.Elapsed - $progress).TotalSeconds -gt 30) { throw $resultError }
       continue
@@ -279,7 +280,6 @@ function Send-Update($update) {
 }
 ${windowsTask}
 ${windowsChats}
-${windowsCards}
 ${windowsText}
 ${windowsTurn}
 $nl = [string][char]10

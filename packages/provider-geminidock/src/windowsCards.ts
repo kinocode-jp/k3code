@@ -3,10 +3,52 @@ export const windowsCards = String.raw`
 function Read-Card($v) {
   try { return Read-VisibleCard $v } catch { return @{key='unreadable'} }
 }
+function Read-PermissionBanner($card,$response) {
+  $manual = @{key='manual:permission'}
+  $scope = [System.Windows.Automation.TreeScope]::Children
+  $any = [System.Windows.Automation.Condition]::TrueCondition
+  $lines = @()
+  $labels = @()
+  $actions = @()
+  $headers = $disclosures = 0
+  foreach ($row in $card.FindAll($scope,$any)) {
+    $c = $row.Current
+    $name = $c.Name.Trim()
+    if ($c.ControlType -eq [System.Windows.Automation.ControlType]::Text -and $name) {
+      if ($c.ClassName -match '\bheader-text\b') { $headers++ }
+      $lines += $name
+    } elseif ($c.ControlType -eq [System.Windows.Automation.ControlType]::Button -and
+              $c.ClassName -match '\bbody-row--disclosure\b' -and $name) {
+      # 開閉ボタンは許可を求める操作の説明。選択肢には含めない。
+      $disclosures++
+      $lines += $name
+    } elseif ($c.ControlType -eq [System.Windows.Automation.ControlType]::Group -and
+              $c.ClassName -match '^(primary|secondary)-button gem-button\b') {
+      $buttons = $row.FindAll($scope,$any)
+      if ($buttons.Count -ne 1 -or $actions.Count -ge $permissionActions.Count) { return $manual }
+      $button = $buttons[0].Current
+      $pattern = $permissionActions[$actions.Count]
+      if (!$button.IsEnabled -or $button.ControlType -ne [System.Windows.Automation.ControlType]::Button -or
+          $button.ClassName -notmatch '^mdc-button\b' -or $button.Name.Trim() -notmatch "^(?:$pattern)$") { return $manual }
+      $actions += $buttons[0]
+      $labels += $button.Name.Trim()
+    } elseif ($c.ControlType -ne [System.Windows.Automation.ControlType]::Hyperlink) { return $manual }
+  }
+  if ($headers -ne 1 -or $disclosures -ne 1 -or $actions.Count -ne 3) { return $manual }
+  $message = $lines -join $nl
+  $key = ConvertTo-Json @($response.Current.AutomationId,$card.GetRuntimeId(),$message,$labels) -Compress -Depth 4
+  return @{key=$key;banner=$true;message=$message;labels=$labels;actions=$actions}
+}
 function Read-VisibleCard($v) {
   if (!$v.cards.Count) { return }
   if ($v.cards.Count -ne 1) { return @{key='ambiguous'} }
   $card = $v.cards[0]
+  if ($card.Current.ClassName -match '(?:^|\s)gem-banner-container(?:\s|$)') {
+    if (!$v.response -or ![System.Windows.Automation.TreeWalker]::ControlViewWalker.GetParent($card).Equals($v.response)) {
+      return @{key='untrusted'}
+    }
+    return Read-PermissionBanner $card $v.response
+  }
   $parent = $card
   for ($i=0; $i -lt 6 -and $parent; $i++) {
     $parent = [System.Windows.Automation.TreeWalker]::ControlViewWalker.GetParent($parent)
@@ -95,6 +137,11 @@ function Sync-Card($view) {
     $script:asking = $null
     if (!$ok -or $card.selected.Count) { Card-Notice; return $true }
     try {
+      if ($card.banner) {
+        $view = Get-View $window
+        $card = Read-Card $view
+        if (!$card.banner -or $card.key -cne $key) { throw $resultError }
+      }
       if (!(Get-RequestChat $view $text $responseId)) { throw $resultError }
       $index = [array]::IndexOf($card.labels,$answer)
       if ($index -lt 0) { throw $resultError }
