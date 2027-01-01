@@ -41,14 +41,18 @@ function Test-Managed($view) {
   $event.Dispose()
   return $true
 }
-function Test-Switch($view) {
+function Test-Switch($view, [bool]$leaveApproval = $false) {
   if ($view.settings -or $view.signedOut -or $view.draft -or $view.cancelPrompt) { return $false }
-  # 画面の再構築で確認カードの識別子が変わるため、回答が届くまで切り替えない。
-  if ($view.cards.Count) { return $false }
+  if ($view.cards.Count) {
+    # 保存された会話で、操作を判別できる承認だけを残して離れる。入力途中の質問には触れない。
+    if (!$leaveApproval -or $view.fresh -or !$view.query -or !(Get-ChatId $view.document)) { return $false }
+    $card = Read-Card $view
+    return !$card.qa -and $card.labels.Count -ge 2
+  }
   return (Test-Blank $view) -or ((Test-Managed $view) -and $view.stop.Count -eq 1)
 }
 
-# 先行タスクが回答を待っている間は、新しい依頼をまだ入力しない。
+# 質問や未確定の画面では、先行タスクが入力を処理できるようロックを解放する。
 function Wait-Dispatch($window) {
   $clock = [Diagnostics.Stopwatch]::StartNew()
   while ($clock.Elapsed.TotalHours -lt 8) {
@@ -58,7 +62,7 @@ function Wait-Dispatch($window) {
       if (!$held) { continue }
     }
     $v = Wait-View $window {param($v) $v.edit.Count -or $v.stop.Count -or $v.cards.Count -or $v.signedOut}
-    if (!$v.cards.Count -or !(Test-Managed $v)) {
+    if (!$v.cards.Count -or !(Test-Managed $v) -or (Test-Switch $v $true)) {
       if (Test-Cancel) { return $false }
       return $v
     }
@@ -71,7 +75,10 @@ function Wait-Dispatch($window) {
 function Select-Chat($window,$id) {
   $v = Get-View $window
   if (!$id -or (Get-ChatId $v.document) -ceq $id) { return $v }
-  if (!(Test-Switch $v)) { return @{blocked=$true} }
+  # 定期確認では表示中の承認から離れず、回答待ちの会話が別の処理を遮らないようにする。
+  $explicit = $reply -or $cancelled
+  if (!$explicit -and $asking -and (Test-Managed $v)) { return @{blocked=$true} }
+  if (!(Test-Switch $v $explicit)) { return @{blocked=$true} }
   $open = $v.sidebar
   try {
     if ($open) {
@@ -80,7 +87,7 @@ function Select-Chat($window,$id) {
     }
     foreach ($row in (Get-Items $window ([System.Windows.Automation.ControlType]::Hyperlink))) {
       if ($row.Current.ClassName -notmatch '(?:^|\s)gem-nav-list-item(?:\s|$)' -or (Get-ChatId $row) -cne $id) { continue }
-      if (!(Test-Switch (Get-View $window))) { return @{blocked=$true} }
+      if (!(Test-Switch (Get-View $window) $explicit)) { return @{blocked=$true} }
       $row.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
       $null = Wait-View $window {param($next) (Get-ChatId $next.document) -ceq $id -and $next.query}
       break
