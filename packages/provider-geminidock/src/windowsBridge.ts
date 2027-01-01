@@ -168,6 +168,7 @@ function Start-Task($request) {
   $ready = Wait-Dispatch $window
   if (!$ready) { return @{stopReason='cancelled'} }
   $known = @(Open-Task $window $ready)
+  if (Test-Cancel) { return @{stopReason='cancelled'} }
   $folder = Confirm-Folder $window
   Select-Model $window
   $requestText = $text

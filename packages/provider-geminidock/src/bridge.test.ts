@@ -121,12 +121,14 @@ $folder = Get-FolderPath 'My project ~\My project'
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
 ${windowsSetup}
+${windowsChats}
 ${windowsCards}
 $nl = [char]10
+$runtimeId = 123
 function Node($type,$class,$label,$children=@()) {
   $n = [pscustomobject]@{Current=@{ControlType=[System.Windows.Automation.ControlType]::$type;ClassName=$class;Name=$label;IsEnabled=$true};children=$children}
   $n | Add-Member ScriptMethod FindAll { return ,$this.children }
-  $n | Add-Member ScriptMethod GetRuntimeId { 123 }
+  $n | Add-Member ScriptMethod GetRuntimeId { $script:runtimeId }
   $n | Add-Member ScriptMethod GetCurrentPattern { return $this }
   $n | Add-Member ScriptMethod Invoke { $script:clicked += $this.Current.Name }
   $n
@@ -144,7 +146,7 @@ if (Get-PermissionBanners $response) { throw 'text treated as approval' }
 $banner.children = @((Node Text 'header-text' 'K3'),$title,(Node Hyperlink '' 'Review permissions')) + $buttons
 $v = @{response=$response;cards=@(Get-PermissionBanners $response)}
 if ($v.cards.Count -ne 1) { throw 'missing banner' }
-function Get-View { return $v }
+function Get-View { return $script:v }
 function Get-RequestChat { return 'app/abcdefgh' }
 function Test-Cancel { return $false }
 function Send-Update { $script:notices++ }
@@ -156,6 +158,21 @@ $reply = @{result=@{action='accept';content=@{answer='Always allow'}}}
 $response.Current.AutomationId = 'response-2'
 $null = Sync-Card $v
 if ($forms.Count -ne 2 -or $clicked.Count) { throw 'reused approval' }
+# B から A に戻ると同じ承認でも表示要素が再作成される。再提示中に B が画面を奪ってはいけない。
+$v.document = 'app/abcdefgh'
+$v.query = @{}
+$original = $v
+$v = @{document='app/ijklmnop';edit=@(@{Current=@{ClassName='ql-blank'}})}
+function Wait-View { return $script:v }
+function Get-Items { return $nav }
+$nav = Node Hyperlink 'gem-nav-list-item' 'A'
+$nav | Add-Member ScriptMethod Invoke { $script:v = $script:original; $script:runtimeId++ } -Force
+function Get-ChatId($doc) { if ($doc -eq $nav) { return 'app/abcdefgh' }; return $doc }
+$reply = @{result=@{action='accept';content=@{answer='Always allow'}}}
+$back = Select-Chat $null 'app/abcdefgh'
+if (!$back.switched -or !(Sync-Card $back) -or $forms.Count -ne 3 -or $clicked.Count) { throw 'recreated approval' }
+function Poll-Other { $asking = $null; Select-Chat $null 'app/ijklmnop' }
+if (!(Poll-Other).blocked) { throw 'approval displaced before choice' }
 $reply = @{result=@{action='accept';content=@{answer='Allow once'}}}
 $null = Sync-Card $v
 $null = Sync-Card $v
@@ -228,9 +245,44 @@ $pending | Add-Member ScriptMethod Wait {
   $script:v.cards = @()
 }
 $v.cards = @(1)
+$v.query = @{}
+$prompt = @{qa=$true;labels=@('青','緑')}
 if (!(Wait-Dispatch $null) -or !$waited -or !$held) { throw 'dispatch' }
-Exit-UI
+$v.cards = @(1)
+$v.stop = @()
+$prompt = @{banner=$true;labels=@('拒否','今回のみ許可','常に許可')}
+$waited = $false
+$asking = 'confirm-first'
+$v.cards = @()
+$v.stop = @(1)
+if (!(Select-Chat $null 'app/other1234').blocked) { throw 'background approval stole focus' }
+$asking = $null
+$v.stop = @()
+$v.cards = @(1)
+$v.draft = $true
+if (Test-Switch $v $true) { throw 'draft on approval' }
+$v.draft = $false
+$ready = Wait-Dispatch $null
+if ($waited -or !$ready.cards.Count -or !$held) { throw 'approval blocked dispatch' }
 $lease.Dispose()
+if (!(Test-Switch $v $true)) { throw 'unmanaged approval' }
+if (!(Select-Chat $null 'app/other1234').blocked) { throw 'left unmanaged approval' }
+function Get-Items {}
+function Get-NewChat { return $linkButton }
+$linkButton = New-Object PSObject
+$linkButton | Add-Member ScriptMethod GetCurrentPattern { return $this }
+$linkButton | Add-Member ScriptMethod Invoke {
+  $script:opened++
+  $script:v = @{fresh=$true;picker=$true;edit=@(@{Current=@{ClassName='ql-blank'}})}
+}
+$v.response = @{Current=@{AutomationId=$lastResponse}}
+$parked = @(Open-Task $null $ready)
+if ($opened -ne 1 -or $parked -cnotcontains 'app/abcdefgh' -or !$v.fresh -or $lastResponse -or $lastChat) { throw 'approval reused' }
+$v = $ready
+$v.cards = @()
+$v.query = $null
+$v.response = $null
+Exit-UI
 $lock.Dispose()
 $lastResponse = $null
 $lastChat = $null

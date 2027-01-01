@@ -44,16 +44,22 @@ function Get-NewChat($links) {
 }
 
 function Open-Task($window, $view) {
-  if (!(Test-Switch $view)) { throw $setupError }
-  if ($lastResponse -and (Test-Conversation $view)) { return }
+  if (!(Test-Switch $view $true)) { throw $setupError }
+  if (!$view.cards.Count -and $lastResponse -and (Test-Conversation $view)) { return }
   # 新規送信前に見えていた会話 ID を返し、同じ文の古い会話を受信・停止の対象から除く。
   Get-ChatId $view.document
   foreach ($row in (Get-Items $window ([System.Windows.Automation.ControlType]::Hyperlink))) {
     if ($row.Current.ClassName -match '\bgem-nav-list-item\b') { Get-ChatId $row }
   }
   if (!$view.fresh) {
+    if ($view.cards.Count) {
+      $id = Get-ChatId $view.document
+      $view = Get-View $window
+      if (!(Test-Switch $view $true) -or (Get-ChatId $view.document) -cne $id) { throw $setupError }
+    }
     $link = Get-NewChat $view.newChat
     if (!$link -or !$view.query) { throw $setupError }
+    if (Test-Cancel) { return }
     $link.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
     $view = Wait-View $window { param($v) $v.fresh -and !$v.query -and (Test-Blank $v) }
   }
