@@ -64,16 +64,25 @@ function Card-Notice {
 function Sync-Card($view) {
   $card = Read-Card $view
   if (!$card) { Withdraw-Card; return $false }
-  if ($card.question -and $view.response) {
-    $prior = $view.response.Current.AutomationId
+  $prior = $view.response.Current.AutomationId
+  # 質問が先に表示された場合、回答を追跡できるまで選択肢を出さない。
+  if ($card.qa -and $card.question -and !$prior) {
+    # 初回だけ進捗として扱い、以降は応答待ちのタイムアウトを適用する。
+    if ($cardKey -eq 'pending') { return $false }
+    Withdraw-Card
+    $script:cardKey = 'pending'
+    return $true
+  }
+  if ($card.question -and $prior) {
     if ($prior -cne $follow.prior -or $card.question -cne $follow.question) {
       $script:follow = @{prior=$prior;question=$card.question}
     }
   }
-  if ($card.key -cne $cardKey) {
+  $key = if ($card.qa) { $prior + '|' + $card.key } else { $card.key }
+  if ($key -cne $cardKey) {
     Withdraw-Card
-    $script:cardKey = $card.key
-    if (!$card.labels -or $card.selected.Count) { Card-Notice; return $true }
+    $script:cardKey = $key
+    if (!$card.labels -or $card.selected.Count -or ($card.qa -and !$card.question)) { Card-Notice; return $true }
     $script:asking = 'confirm-' + [Guid]::NewGuid().ToString()
     $field = @{type='string';title='Gemini';enum=$card.labels}
     $schema = @{type='object';required=@('answer');properties=@{answer=$field}}
@@ -86,7 +95,7 @@ function Sync-Card($view) {
     $script:asking = $null
     if (!$ok -or $card.selected.Count) { Card-Notice; return $true }
     try {
-      if (!(Test-Request $view $text $responseId)) { throw $resultError }
+      if (!(Get-RequestChat $view $text $responseId)) { throw $resultError }
       $index = [array]::IndexOf($card.labels,$answer)
       if ($index -lt 0) { throw $resultError }
       if (Test-Cancel) { return $true }
@@ -96,8 +105,8 @@ function Sync-Card($view) {
         $v = Get-View $window
         $updated = Read-Card $v
         if (!$updated) { return $true }
-        if ($updated.key -cne $cardKey -or $updated.selected.Count -ne 1 -or $updated.selected[0] -cne $answer -or
-            $updated.send.Count -ne 1 -or !(Test-Request $v $text $responseId)) { throw $resultError }
+        if ($v.response.Current.AutomationId -cne $prior -or $updated.key -cne $card.key -or $updated.selected.Count -ne 1 -or $updated.selected[0] -cne $answer -or
+            $updated.send.Count -ne 1 -or !(Get-RequestChat $v $text $responseId)) { throw $resultError }
         if (Test-Cancel) { return $true }
         $updated.send[0].GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
         if ($card.question -and $follow) { $script:follow.choice = $answer -replace '^\d+\s+', '' }

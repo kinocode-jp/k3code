@@ -124,9 +124,9 @@ Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
 ${windowsSetup}
 ${windowsChats}
 ${windowsCards}
+${windowsText}
 function Write-Frame($frame) { $script:events += $frame.method }
 function Send-Update($update) { $script:events += $update.sessionUpdate }
-function Test-Request { return $true }
 function Test-Cancel { return $cancelled }
 function Get-View { return $v }
 if ((Read-Card @{cards=@(@{})}).key -ne 'unreadable') { throw 'detached card' }
@@ -136,6 +136,13 @@ $doc = New-Object PSObject
 $doc | Add-Member ScriptMethod GetCurrentPattern { @{Current=@{Value=$script:url}} }
 $url = 'https://gemini.google.com/app/abcdefgh?pli=1'
 $v = @{document=$doc;stop=@(1);edit=@()}
+$lastResponse = 'response-0'
+$v.response = @{Current=@{AutomationId=$lastResponse}}
+$lastChat = 'app/other1234'
+if (Test-Conversation $v) { throw 'same response ID in another chat' }
+$lastChat = 'app/abcdefgh'
+if (!(Test-Conversation $v)) { throw 'same chat' }
+$v.response = $null
 $lock = [Threading.Mutex]::new($false)
 Enter-UI
 $unowned = Test-Switch $v
@@ -160,7 +167,19 @@ if (!(Wait-Dispatch $null) -or !$waited -or !$held) { throw 'dispatch' }
 Exit-UI
 $lease.Dispose()
 $lock.Dispose()
-$url = 'https://example.org/app/abcdefgh'
+$lastResponse = $null
+$lastChat = $null
+$text = '動作確認'
+$v.query = New-Object PSObject
+$v.query | Add-Member ScriptMethod FindAll { @{Current=@{Name='動作確認'}} }
+$url = 'https://gemini.google.com/app'
+if (Get-RequestChat $v $text $null) { throw 'chat not assigned' }
+$url = 'https://gemini.google.com/app/abcdefgh'
+$chat = Get-RequestChat $v $text $null
+if ($chat -cne 'app/abcdefgh') { throw 'chat not found' }
+$url = 'https://gemini.google.com/app/other1234'
+if (Get-RequestChat $v $text $null) { throw 'identical prompt in another chat' }
+$url = 'https://gemini.google.com/app/abcdefgh'
 $buttons = foreach ($name in @('Allow','Deny')) {
   $b = New-Object PSObject -Property @{label=$name}
   $b | Add-Member ScriptMethod GetCurrentPattern { return $this }
@@ -188,6 +207,19 @@ $null = Sync-Card $v
 $v.response = @{Current=@{AutomationId='response-4'}}
 $null = Sync-Card $v
 if ($follow.prior -cne 'response-4' -or $follow.question -cne '色は？' -or $asking) { throw 'manual follow' }
+$cancelled = $false
+$v.response = $null
+$prompt = @{key='delayed';qa=$true;question='色は？';labels=@('青','緑');actions=@($buttons)}
+if (!(Sync-Card $v) -or (Sync-Card $v) -or $asking) { throw 'untracked question' }
+$v.response = @{Current=@{AutomationId='response-5'}}
+$null = Sync-Card $v
+if (!$asking -or $follow.prior -cne 'response-5') { throw 'delayed response' }
+$old = $asking
+$reply = @{result=@{action='accept';content=@{answer='青'}}}
+$v.response.Current.AutomationId = 'response-6'
+$null = Sync-Card $v
+if (!$asking -or $asking -eq $old -or $clicked.Count -ne 1) { throw 'stale question' }
+$url = 'https://example.org/app/abcdefgh'
 @($unowned,$owned,$draft,$held,[bool](Get-ChatId $doc),($clicked -join ','),($events -join ',')) | ConvertTo-Json -Compress
 `;
         const report = yield* spawnAndCollect(
@@ -196,7 +228,7 @@ if ($follow.prior -cne 'response-4' -or $follow.question -cne '色は？' -or $a
         );
         expect(report.code).toBe(0);
         expect(report.stdout.trim()).toBe(
-          '[false,true,false,false,false,"Deny","elicitation/create,_geminidock/confirmation_withdrawn,elicitation/create,elicitation/create,notice"]',
+          '[false,true,false,false,false,"Deny","elicitation/create,_geminidock/confirmation_withdrawn,elicitation/create,elicitation/create,notice,elicitation/create,_geminidock/confirmation_withdrawn,elicitation/create"]',
         );
       }),
   );

@@ -59,6 +59,7 @@ function Open-Task($window) {
     if ($mode.Current.ToggleState -eq 'Off') { $mode.Toggle() }
     $view = Wait-View $window { param($v) $v.fresh -and $v.picker -and (Test-Blank $v) }
   }
+  $script:lastChat = $null
   $script:lastResponse = $null
 }
 
