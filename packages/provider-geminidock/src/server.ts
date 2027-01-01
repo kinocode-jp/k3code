@@ -143,12 +143,12 @@ const create = Effect.fn("GeminiDock.create")(function* (input: MakeInput) {
       const probe = windowsProbe(windows);
       const report = yield* run(probe.command, probe.args);
       const state = yield* decodeWindowsReport(report.stdout);
-      if (state.step !== "open") return state;
-      // Mac と同じく初期設定での自動起動は一度だけ。定期確認では開き直さない。
+      // 初回に既に開いていた場合も記録し、後の定期確認では開き直さない。
       const dir = windows.env.LOCALAPPDATA + "\\K3 Code\\GeminiDock";
       return yield* Effect.gen(function* () {
         yield* fs.makeDirectory(dir, { recursive: true });
         yield* fs.makeDirectory(dir + "\\setup-open");
+        if (state.step !== "open") return state;
         const launch = windowsProbe(windows, true);
         return yield* decodeWindowsReport((yield* run(launch.command, launch.args)).stdout);
       }).pipe(Effect.orElseSucceed(() => state));

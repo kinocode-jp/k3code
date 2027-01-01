@@ -13,6 +13,25 @@ function Get-ChatId($element) {
   $url = $element.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value
   if ($url -cmatch '^https://gemini\.google\.com/((?:u/\d+/)?app/[\w-]{8,80})(?:[?#].*)?$') { return $Matches[1] }
 }
+# 別の会話に切り替えたあとで、他の回答を取り込んだり停止したりしない。
+function Get-RequestChat($view, $text, $responseId) {
+  $id = Get-ChatId $view.document
+  $expected = if ($chat) { $chat } else { $lastChat }
+  if (!$id -or !$view.query -or ($expected -and $id -cne $expected)) { return }
+  if ($responseId -and $view.response.Current.AutomationId -cne $responseId) { return }
+  $nodes = $view.query.FindAll([System.Windows.Automation.TreeScope]::Descendants,
+    [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ControlTypeProperty,
+      [System.Windows.Automation.ControlType]::Text))
+  $prior = $view.prior.Current.AutomationId
+  if ($prior -ceq $lastResponse) {
+    if (Test-QueryText $nodes $text) { return $id }
+  } elseif (Test-QuestionReply $nodes $prior) { return $id }
+}
+
+function Test-Conversation($view) {
+  if ($lastResponse) { return $lastChat -and (Get-ChatId $view.document) -ceq $lastChat -and $view.response.Current.AutomationId -ceq $lastResponse }
+  return $view.fresh -and !$view.query
+}
 function Test-Managed($view) {
   $id = Get-ChatId $view.document
   if (!$id) { return $false }

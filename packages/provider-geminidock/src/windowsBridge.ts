@@ -67,10 +67,6 @@ function Send-Update($update) {
 function Send-Text($text) {
   Send-Update @{sessionUpdate='agent_message_chunk'; content=@{type='text'; text=$text}}
 }
-function Test-Conversation($view) {
-  if ($lastResponse) { return $view.response.Current.AutomationId -ceq $lastResponse }
-  return $view.fresh -and !$view.query
-}
 ${windowsTask}
 ${windowsChats}
 ${windowsCards}
@@ -95,23 +91,10 @@ function Invoke-Task($window, $instruction, $folder) {
   }
   throw $setupError
 }
-# 別の会話に切り替えたあとで、他の回答を取り込んだり停止したりしない。
-function Test-Request($view, $text, $responseId) {
-  if ($chat -and (Get-ChatId $view.document) -cne $chat) { return $false }
-  if (!$view.query) { return $false }
-  if ($responseId -and $view.response.Current.AutomationId -cne $responseId) { return $false }
-  $nodes = $view.query.FindAll([System.Windows.Automation.TreeScope]::Descendants,
-    [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ControlTypeProperty,
-      [System.Windows.Automation.ControlType]::Text))
-  $prior = $view.prior.Current.AutomationId
-  if ($prior -ceq $lastResponse) { return Test-QueryText $nodes $text }
-  return Test-QuestionReply $nodes $prior
-}
-
 function Stop-Task($window, $text, $responseId) {
   try {
     $view = Get-View $window
-    if ($view.stop.Count -eq 1 -and (Test-Request $view $text $responseId)) {
+    if ($view.stop.Count -eq 1 -and (Get-RequestChat $view $text $responseId)) {
       $view.stop[0].GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
       Start-Sleep -Milliseconds 450
       $after = Get-View $window
@@ -121,7 +104,7 @@ function Stop-Task($window, $text, $responseId) {
       for ($i=0; $i -lt 5; $i++) {
         Start-Sleep -Milliseconds 500
         $after = Get-View $window
-        if (!$after.stop.Count -and (Test-Request $after $text $responseId)) { return }
+        if (!$after.stop.Count -and (Get-RequestChat $after $text $responseId)) { return }
       }
     }
   } catch {}
@@ -200,16 +183,15 @@ function Start-Task($request) {
       return @{stopReason='cancelled'}
     }
     if ($view.blocked) { continue }
-    if (!$view -or !(Test-Request $view $text $responseId)) {
+    $matched = if ($view) { Get-RequestChat $view $text $responseId }
+    if (!$matched) {
       if (++$missing -gt 12) { throw $resultError }
       continue
     }
     $missing = 0
     if (!$chat) {
-      $script:chat = Get-ChatId $view.document
-      if ($chat) {
-        $script:lease = [Threading.EventWaitHandle]::new($true,'ManualReset',"Local\K3Gemini/$chat")
-      }
+      $script:chat = $matched
+      $script:lease = [Threading.EventWaitHandle]::new($true,'ManualReset',"Local\K3Gemini/$chat")
     }
     if (Sync-Card $view) {
       $final = $null
@@ -242,6 +224,7 @@ function Start-Task($request) {
     if ($answer.StartsWith($shown,[StringComparison]::Ordinal)) {
       if ($answer.Length -gt $shown.Length) { Send-Text $answer.Substring($shown.Length) }
     } else { Send-Text "$nl$nl$answer" }
+    $script:lastChat = $chat
     $script:lastResponse = $responseId
     $context = "$history$nl" + "User: $requestText$nl" + "Assistant: $answer"
     $script:history = $context.Substring([Math]::Max(0, $context.Length - 32000))
@@ -270,6 +253,7 @@ while ($null -ne ($line = $pending.GetAwaiter().GetResult())) {
       'initialize' { $response.result = @{protocolVersion=1; agentCapabilities=@{}; authMethods=@()} }
       'session/new' {
         $session = [Guid]::NewGuid().ToString()
+        $lastChat = $null
         $lastResponse = $null
         $model = 'default'
         $history = ''
