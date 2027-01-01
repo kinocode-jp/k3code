@@ -11,7 +11,14 @@ const description =
 
 const milestones = [
   {
-    badge: "Latest · v0.2.66",
+    badge: "Latest · v0.2.67",
+    title: "More reliable prompt suggestions and sending in Gemini Web",
+    detail:
+      "On Mac and Windows, we fixed an issue that could leave a suggested prompt at the end of a reply or prevent it from appearing in the composer. Even with Separate request selected, Gemini Web now takes up to one suggestion from the same reply. We also fixed issues that could cause a send to fail when the Windows app updated slowly or leave the next task waiting after you stopped a task on Mac.",
+    zh: "改进了 Gemini Web 的输入建议和任务发送。在 Mac 和 Windows 上，修复了输入建议混在回答末尾或未显示在输入框中的问题。即使选择单独请求，Gemini Web 也会从同一条回答中提取最多一条建议。还修复了 Windows 应用界面更新较慢时发送失败，以及在 Mac 上停止任务后下一个任务一直等待的问题。",
+  },
+  {
+    badge: "v0.2.66",
     title: "Gemini Web now supports Windows",
     detail:
       "Sign in to Gemini for Windows, connect your project folder, and enable Gemini Web in K3 Code under Gemini management. Gemini opens automatically when you send a task. You can choose a model, run tasks in parallel, and answer questions and confirmation requests in your thread. For free-text answers, use Gemini on your PC.",
