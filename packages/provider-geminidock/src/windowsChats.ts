@@ -57,8 +57,11 @@ function Wait-Dispatch($window) {
       Enter-UI 1500
       if (!$held) { continue }
     }
-    $v = Get-View $window
-    if (!$v.cards.Count -or !(Test-Managed $v)) { return !(Test-Cancel) }
+    $v = Wait-View $window {param($v) $v.edit.Count -or $v.stop.Count -or $v.cards.Count -or $v.signedOut}
+    if (!$v.cards.Count -or !(Test-Managed $v)) {
+      if (Test-Cancel) { return $false }
+      return $v
+    }
     Exit-UI
     $null = $pending.Wait(1200)
   }
@@ -89,6 +92,6 @@ function Select-Chat($window,$id) {
     }
   }
   $v = Get-View $window
-  if ((Get-ChatId $v.document) -ceq $id) { return $v }
+  if ((Get-ChatId $v.document) -ceq $id) { $v.switched = $true; return $v }
 }
 `;

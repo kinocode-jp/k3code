@@ -122,6 +122,7 @@ $folder = Get-FolderPath 'My project ~\My project'
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
 ${windowsSetup}
+${windowsTask}
 ${windowsChats}
 ${windowsCards}
 ${windowsText}
@@ -317,6 +318,77 @@ foreach ($mode in @('cancel','stopOld','receive')) {
         expect(report.code, report.stderr).toBe(0);
         expect(report.stdout.trim()).toBe('[3,2,"app/new12345"]');
       }),
+  );
+  it.effect("Windows で改行前に応答を届け、書き直しと確定を同じメッセージに反映する", () =>
+    Effect.gen(function* () {
+      if ((yield* HostProcess.Platform) !== "win32") return;
+      const host = windowsHost(yield* HostProcess.Environment, yield* HostProcess.HomeDirectory);
+      const script = String.raw`
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+${windowsText}
+${windowsTurn}
+$project = 'C:\Work'
+$pending = New-Object PSObject
+$ticks = 0
+$events = @()
+$pending | Add-Member ScriptMethod Wait {
+  if (++$script:ticks -gt 8) { throw 'stuck' }
+  if ($script:ticks -eq 2 -and ($args[0] -gt 500 -or $script:events.Count -ne 1)) { throw 'first chunk delayed' }
+}
+function Enter-UI { $script:held = $true }
+function Exit-UI { $script:held = $false }
+function Open-Gemini { 1 }
+function Wait-Dispatch { @{} }
+function Open-Task {}
+function Confirm-Folder { $project }
+function Select-Model {}
+function Invoke-Task { $true }
+function Get-RequestChat { 'app/k3-latency-test' }
+function Sync-Card { $false }
+function Send-Update($update) { $script:events += $update }
+$doc = New-Object PSObject
+$doc | Add-Member ScriptMethod GetCurrentPattern { $this }
+$doc | Add-Member ScriptMethod RangeFromChild { $this }
+$doc | Add-Member ScriptMethod GetText { @('ab','abc','abc','abX','abX','abX','abX')[$script:ticks-1] }
+function Select-Chat {
+  if ($ticks -eq 5) { return @{blocked=$true} }
+  $view = @{document=$doc;response=@{Current=@{AutomationId='r'}};stop=@()}
+  if ($ticks -le 2) { $view.stop = @(1) }
+  return $view
+}
+try {
+  $result = Start-Task @{prompt=@(@{type='text';text='question'})}
+  if ($result.stopReason -ne 'end_turn' -or $ticks -ne 7) { throw 'premature completion' }
+  if (!$events[0].messageId -or @($events.messageId | Select-Object -Unique).Count -ne 1) { throw 'message id' }
+  $events | ConvertTo-Json -Depth 5 -Compress
+  $long = ('X' * 65535) + [char]::ConvertFromUtf32(0x1f308) + 'tail'
+  foreach ($old in @('', 'old')) {
+    $events = @()
+    Send-Answer $long $old 'same'
+    $first = if ($old) { 'agent_message' } else { 'agent_message_chunk' }
+    if ($events.Count -ne 2 -or $events[0].sessionUpdate -ne $first -or
+        $events[1].sessionUpdate -ne 'agent_message_chunk' -or $events[0].messageId -ne 'same' -or
+        $events[1].messageId -ne 'same') { throw 'long update' }
+    $head = @($events[0].content)[0].text
+    if ($head.Length -ne 65535 -or ($head + $events[1].content.text) -cne $long) { throw 'split' }
+  }
+} finally {
+  if ($lease) { $lease.Dispose() }
+}
+`;
+      const report = yield* spawnAndCollect(
+        host.command,
+        ChildProcess.make(host.command, ["-NoProfile", "-NonInteractive", "-Command", script]),
+      );
+      expect(report.code, report.stderr).toBe(0);
+      const block = (text: string) => ({ type: "text", text });
+      expect(JSON.parse(report.stdout)).toMatchObject([
+        { sessionUpdate: "agent_message_chunk", content: block("ab") },
+        { sessionUpdate: "agent_message_chunk", content: block("c") },
+        { sessionUpdate: "agent_message", content: [block("abX")] },
+      ]);
+    }),
   );
   it.effect("refuses Windows requests without a matching Gemini window", () =>
     Effect.gen(function* () {
