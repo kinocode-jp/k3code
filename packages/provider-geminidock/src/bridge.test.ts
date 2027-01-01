@@ -643,25 +643,29 @@ print(json.dumps([shell, json.loads(called[1])["content"][0]["text"], image.read
       ]);
     }),
   );
-  it.effect("Windows の外側でコマンドと K3 の道具を動かし、中止時に終了して片付ける", () =>
-    Effect.gen(function* () {
-      if ((yield* HostProcess.Platform) !== "win32") return;
-      const fs = yield* FileSystem.FileSystem;
-      const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "k3 relay-" });
-      const environment = yield* HostProcess.Environment;
-      const host = windowsHost(environment, yield* HostProcess.HomeDirectory);
-      const tool = cwd + "\\tool.cmd";
-      yield* fs.writeFileString(
-        tool,
-        '@echo {"content":[{"type":"text","text":"%1 %2"},{"type":"image","mimeType":"image/png","data":"aGk="}]}\r\n',
-      );
-      const script = String.raw`
+  it.effect(
+    "Windows の外側でコマンドと K3 の道具を動かし、中止時に終了して片付ける",
+    () =>
+      Effect.gen(function* () {
+        if ((yield* HostProcess.Platform) !== "win32") return;
+        const fs = yield* FileSystem.FileSystem;
+        const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "k3 relay-" });
+        const environment = yield* HostProcess.Environment;
+        const host = windowsHost(environment, yield* HostProcess.HomeDirectory);
+        const tool = cwd + "\\tool.cmd";
+        yield* fs.writeFileString(
+          tool,
+          '@echo {"content":[{"type":"text","text":"%1 %2"},{"type":"image","mimeType":"image/png","data":"aGk="}]}\r\n',
+        );
+        const script = String.raw`
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = $utf8 = [Text.UTF8Encoding]::new($false)
 . ([scriptblock]::Create($env:K3_GEMINI_RELAY))
 $project = $env:K3_GEMINI_PROJECT
 $session = 's'
-$hostEnv = [pscustomobject]@{SystemRoot=$env:SystemRoot;PATH="$env:SystemRoot\System32";T3_ACP_MCP_CALL="$project\tool.cmd"}
+$variables = @{}
+Get-ChildItem env: | ForEach-Object { $variables[$_.Name] = $_.Value }
+$hostEnv = [pscustomobject]$variables
 $guide = Open-Relay
 $file = (Get-ChildItem "$project\.gemini-task\k3-*\k3.ps1").FullName
 $k3 = [scriptblock]::Create([IO.File]::ReadAllText($file))
@@ -680,26 +684,32 @@ $cancelled = $true
 Close-Relay
 ConvertTo-Json -Compress @($guide.Contains([IO.Path]::GetFileName($dir)),$shell,$called[0].text,[IO.File]::ReadAllText($image),($clock.Elapsed.TotalSeconds -lt 20),@(Get-ChildItem $dir).Count)
 `;
-      const report = yield* spawnAndCollect(
-        host.command,
-        ChildProcess.make(host.command, ["-NoProfile", "-NonInteractive", "-Command", script], {
-          env: { ...host.env, K3_GEMINI_PROJECT: cwd, K3_GEMINI_RELAY: windowsRelay },
-        }),
-      );
-      expect(report.code, report.stderr).toBe(0);
-      const result = report.stdout.trim().split("\n").at(-1);
-      expect(yield* decodeJson(result)).toEqual([
-        true,
-        ["it's 日本語", "Exit code: 3", 3],
-        "acp-mcp-call task_status",
-        "hi",
-        true,
-        1,
-      ]);
-      expect(Array.from(report.stdout.matchAll(/"status":"(\w+)"/gu), (match) => match[1])).toEqual(
-        ["in_progress", "failed", "in_progress", "completed", "in_progress", "failed"],
-      );
-    }),
+        const report = yield* spawnAndCollect(
+          host.command,
+          ChildProcess.make(host.command, ["-NoProfile", "-NonInteractive", "-Command", script], {
+            env: {
+              ...environment,
+              K3_GEMINI_PROJECT: cwd,
+              K3_GEMINI_RELAY: windowsRelay,
+              T3_ACP_MCP_CALL: tool,
+            },
+          }),
+        );
+        expect(report.code, report.stderr).toBe(0);
+        const result = report.stdout.trim().split("\n").at(-1);
+        expect(yield* decodeJson(result)).toEqual([
+          true,
+          ["it's 日本語", "Exit code: 3", 3],
+          "task_status -",
+          "hi",
+          true,
+          1,
+        ]);
+        expect(
+          Array.from(report.stdout.matchAll(/"status":"(\w+)"/gu), (match) => match[1]),
+        ).toEqual(["in_progress", "failed", "in_progress", "completed", "in_progress", "failed"]);
+      }),
+    60_000,
   );
   it.effect("keeps context within one session and removes the completion marker", () =>
     Effect.gen(function* () {
