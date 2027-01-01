@@ -253,7 +253,7 @@ export function GeminiDockSettings({
             </Text>
           )}
           <Text textRole="footnote" className="text-foreground-muted">
-            {gt`Gemini can read and edit these folders and everything inside them. Add or remove folders in Gemini on the Mac.`}
+            {guidance.folders}
           </Text>
         </View>
       ) : null}

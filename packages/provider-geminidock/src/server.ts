@@ -40,8 +40,13 @@ import { prepareRuntime } from "./runtime.ts";
 import { bridge } from "./bridge.ts";
 import { appModels, defaultModel } from "./models.ts";
 import { geminiDockPromptFailure } from "./failure.ts";
-const decodeWindowsStep = Schema.decodeUnknownEffect(
-  Schema.fromJsonString(Schema.Literals(["open", "folder", "ready", "error"])),
+const decodeWindowsReport = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(
+    Schema.Struct({
+      step: Schema.Literals(["open", "folder", "ready", "error"]),
+      folders: Schema.optional(Schema.Array(Schema.String)),
+    }),
+  ),
 );
 const unsupportedTextGeneration: ProviderTextGeneration = (() => {
   const unsupported = (operation: string) =>
@@ -137,7 +142,7 @@ const create = Effect.fn("GeminiDock.create")(function* (input: MakeInput) {
     if (windows) {
       const probe = windowsProbe(windows);
       const report = yield* run(probe.command, probe.args);
-      return { step: yield* decodeWindowsStep(report.stdout), folders: undefined };
+      return yield* decodeWindowsReport(report.stdout);
     }
     const root = bundled ?? (yield* prepareRuntime(fs, home));
     const helper = root + "/gemini-ax-helper";
@@ -216,7 +221,7 @@ const create = Effect.fn("GeminiDock.create")(function* (input: MakeInput) {
             isDefault: true,
             capabilities: createModelCapabilities({ optionDescriptors: [] }),
           },
-          ...(windows ? [] : appModels).map((name) => ({
+          ...appModels.map((name) => ({
             slug: name,
             name,
             isCustom: false,

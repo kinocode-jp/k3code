@@ -102,10 +102,7 @@ export function GeminiDockSection({ environmentId }: { environmentId: Environmen
         }
       />
       {provider.enabled && folders && (
-        <SettingsRow
-          title={gt`Connected folders`}
-          description={gt`Gemini can read and edit these folders and everything inside them. Add or remove folders in Gemini on the Mac.`}
-        >
+        <SettingsRow title={gt`Connected folders`} description={guidance.folders}>
           {folders.length > 0 ? (
             <ul className="grid gap-1 py-2">
               {folders.map((folder) => (

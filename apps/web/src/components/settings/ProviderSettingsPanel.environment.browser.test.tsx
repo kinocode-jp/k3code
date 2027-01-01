@@ -303,12 +303,15 @@ describe("EnvironmentProviderSettings routing", () => {
         enabled: true,
         geminiDockPlatform: "win32",
         geminiDockSetup: "folder",
+        geminiDockFolders: ["C:\\Work\\My project"],
       },
     ]);
     await expect
       .element(page.getByRole("link", { name: "Download Gemini for Windows" }))
       .toBeVisible();
-    await expect.element(page.getByText(/attach your project folder/)).toBeVisible();
+    await expect.element(page.getByText(/Close settings in Gemini on Windows/)).toBeVisible();
+    await expect.element(page.getByText(/Settings → Tasks in Gemini on Windows/)).toBeVisible();
+    await expect.element(page.getByText("C:\\Work\\My project")).toBeVisible();
   });
 
   it("lists connected folders and turns off GeminiDock without losing the existing instance settings", async () => {

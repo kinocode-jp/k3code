@@ -17,15 +17,17 @@ export function geminiDockGuidance(provider: ServerProvider, resolve: M) {
       ? msg("Open Gemini on Windows and sign in.")
       : msg("Open Gemini on the Mac and sign in."),
     folder: windows
-      ? msg(
-          "In Gemini on Windows, start a new task and attach your project folder. Leave the input box empty, then check again.",
-        )
+      ? provider.geminiDockFolders?.length
+        ? msg("Close settings in Gemini on Windows and leave the input empty before sending.")
+        : msg(
+            "In Gemini on Windows, attach your project folder once in Task. Leave the input empty. K3 Code can reuse connected folders.",
+          )
       : msg(
           "In Gemini on the Mac, sign in and add your project under Settings → Tasks → Connected folders.",
         ),
     ready: windows
       ? msg(
-          "Choose Gemini Task and Full access for the attached folder. Keep Gemini open and review requests there.",
+          "Choose Gemini Task or a specific model and Full access. Keep Gemini open on Windows to review requests.",
         )
       : msg("Folder access detected. Choose Gemini Task and Full access in a connected project."),
     error: windows
@@ -41,6 +43,15 @@ export function geminiDockGuidance(provider: ServerProvider, resolve: M) {
           : msg(
               "Run Gemini Task on an Apple Silicon Mac. Requires the Gemini app and Full access.",
             ),
+    ),
+    folders: resolve(
+      windows
+        ? msg(
+            "Gemini can read and edit everything in a connected folder. For the full list, open Settings → Tasks in Gemini on Windows and check again.",
+          )
+        : msg(
+            "Gemini can read and edit these folders and everything inside them. Add or remove folders in Gemini on the Mac.",
+          ),
     ),
     error: resolve(guidance.error),
     download: resolve(
