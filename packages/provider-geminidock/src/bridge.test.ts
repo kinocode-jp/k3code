@@ -17,9 +17,9 @@ import { setupReport } from "./setup.ts";
 import { bridge } from "./bridge.ts";
 import { geminiDockPromptFailure } from "./failure.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
-import { windowsHost, windowsSpawn } from "./windows.ts";
-import { windowsFolderRules } from "./windowsTask.ts";
-import { windowsQueryMatcher } from "./windowsBridge.ts";
+import { windowsHost, windowsSetup, windowsSpawn } from "./windows.ts";
+import { windowsFolderRules, windowsTask } from "./windowsTask.ts";
+import { windowsText } from "./windowsBridge.ts";
 import { GeminiDockDriver } from "./server.ts";
 
 it("requires opt-in", () => expect(GeminiDockDriver.defaultConfig().enabled).toBe(false));
@@ -30,10 +30,14 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("GeminiDock ACP",
       if ((yield* HostProcess.Platform) !== "win32") return;
       const host = windowsHost(yield* HostProcess.Environment, yield* HostProcess.HomeDirectory);
       const script = String.raw`
-${windowsQueryMatcher}
+${windowsText}
+$lf = [string][char]10
+$cr = [string][char]13
+$answer = Convert-TaskText ("one" + $cr + $lf + "two" + $cr + "three")
 $label = @{Current=@{ClassName='cdk-visually-hidden screen-reader-user-query-label'; Name='あなたが送信したメッセージ 接続確認OK とだけ返してください'}}
 $body = @{Current=@{ClassName=''; Name='別の依頼'}}
 @(
+  $answer -ceq ("one" + $lf + "two" + $lf + "three")
   Test-QueryText @($label) '接続確認OK とだけ返してください'
   Test-QueryText @($label) 'とだけ返してください'
   Test-QueryText @($label) '接続確認OK'
@@ -47,7 +51,7 @@ $body = @{Current=@{ClassName=''; Name='別の依頼'}}
         ChildProcess.make(host.command, ["-NoProfile", "-NonInteractive", "-Command", script]),
       );
       expect(report.code).toBe(0);
-      expect(report.stdout.trim()).toBe("[true,false,false,false,true,true]");
+      expect(report.stdout.trim()).toBe("[true,true,false,false,false,true,true]");
     }),
   );
   it.effect("matches Windows folder menu paths by ancestry, not by name or prefix", () =>
@@ -56,8 +60,16 @@ $body = @{Current=@{ClassName=''; Name='別の依頼'}}
       const host = windowsHost(yield* HostProcess.Environment, yield* HostProcess.HomeDirectory);
       const script = String.raw`
 ${windowsFolderRules}
+${windowsSetup}
+${windowsTask}
+$view = @{settings=$true; edit=@(@{Current=@{ClassName='ql-blank'}}); stop=@(); paths=@('C:\Work\My project')}
+$report = Get-SetupReport $view
+$view.settings = $false
 $folder = Get-FolderPath 'My project ~\My project'
 @(
+  [bool](Get-NewChat @('navigation','answer'))
+  ($report.step -eq 'folder' -and $report.folders[0] -eq 'C:\Work\My project')
+  (Get-SetupReport $view).step -eq 'ready'
   Test-ParentFolder $folder ($env:USERPROFILE + '\My project')
   Test-ParentFolder $folder ($env:USERPROFILE + '\My project-copy')
   Test-ParentFolder $folder 'D:\Other\My project'
@@ -71,7 +83,7 @@ $folder = Get-FolderPath 'My project ~\My project'
         ChildProcess.make(host.command, ["-NoProfile", "-NonInteractive", "-Command", script]),
       );
       expect(report.code).toBe(0);
-      expect(report.stdout.trim()).toBe("[true,false,false,true,false,true]");
+      expect(report.stdout.trim()).toBe("[false,true,true,true,false,false,true,false,true]");
     }),
   );
   it.effect("refuses Windows requests without a matching Gemini window", () =>

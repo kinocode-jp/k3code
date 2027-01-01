@@ -40,6 +40,25 @@ export function windowsSpawn(host: WindowsHost, cwd: string) {
   };
 }
 
+export const windowsSetup = String.raw`
+function Test-Blank($view) {
+  return !$view.settings -and $view.edit.Count -eq 1 -and $view.edit[0].Current.ClassName -match '\bql-blank\b' -and !$view.stop.Count
+}
+
+# 定期確認ではメニューを開かず、ユーザーが開いている一覧か添付フォルダーだけを返す。
+function Get-SetupReport($view) {
+  if ($view.signedOut) { return @{step='open'} }
+  $report = @{step='folder'}
+  if ($view.paths.Count -or $view.settings) {
+    $report.folders = @($view.paths | Select-Object -Unique)
+  } elseif ($view.folder) {
+    $report.folders = @($view.folder.Current.Name)
+  }
+  if ((Test-Blank $view) -and ($view.folder -or $view.paths.Count)) { $report.step = 'ready' }
+  return $report
+}
+`;
+
 // 対象を公式アプリのウィンドウに限定し、前面ウィンドウやクリップボードを使わない。
 const automation = String.raw`
 $ErrorActionPreference = 'Stop'
@@ -76,7 +95,7 @@ function Get-View($window) {
   $edit = @()
   $folder = $null
   $picker = $null
-  $newChat = $null
+  $newChat = @()
   $taskMode = $null
   $model = $null
   $paths = @()
@@ -107,7 +126,7 @@ function Get-View($window) {
     if ($c.ControlType -eq [System.Windows.Automation.ControlType]::Edit -and $c.ClassName -match '\bql-editor\b' -and $c.IsEnabled) {
       $edit += $item
     }
-    if ($c.ControlType -eq [System.Windows.Automation.ControlType]::Hyperlink -and $c.Name -match '^(チャットを新規作成|新しいチャット|New chat|新建对话|新对话|发起新对话)$') { $newChat = $item }
+    if ($c.IsEnabled -and $c.ControlType -eq [System.Windows.Automation.ControlType]::Hyperlink -and $c.Name -match '^(チャットを新規作成|新しいチャット|New chat|新建对话|新对话|发起新对话)$') { $newChat += $item }
     if ($c.ClassName -match '\btab-content active\b' -and $c.Name -match 'Task|タスク|任务') { $settings = $true }
     if ($c.ClassName -match '\bbtn-disconnect-folder\b' -and $previousText -match '^[A-Za-z]:\\') { $paths += $previousText }
     if ($c.ControlType -eq [System.Windows.Automation.ControlType]::Text) { $previousText = $c.Name }
@@ -133,24 +152,11 @@ function Get-View($window) {
   }
 }
 
-function Test-Blank($view) {
-  return $view.edit.Count -eq 1 -and $view.edit[0].Current.ClassName -match '\bql-blank\b' -and !$view.stop.Count
-}
-
 ${windowsFolderRules}
-# 定期確認ではメニューを開かず、ユーザーが開いている一覧か添付フォルダーだけを返す。
+${windowsSetup}
 function Get-Setup {
   $window = Get-GeminiWindow
   if (!$window) { return @{step='open'} }
-  $view = Get-View $window
-  if ($view.signedOut) { return @{step='open'} }
-  $report = @{step='folder'}
-  if ($view.paths.Count -or $view.settings) {
-    $report.folders = @($view.paths | Select-Object -Unique)
-  } elseif ($view.folder) {
-    $report.folders = @($view.folder.Current.Name)
-  }
-  if (($view.settings -and $view.paths.Count) -or (!$view.settings -and (Test-Blank $view) -and ($view.folder -or $view.paths.Count))) { $report.step = 'ready' }
-  return $report
+  return Get-SetupReport (Get-View $window)
 }
 `;

@@ -31,13 +31,26 @@ function Wait-View($window, $condition) {
   throw $setupError
 }
 
+# 折りたたみ時はアイコンの親、展開時はリンク自身がナビゲーション項目。
+function Get-NewChat($links) {
+  if ($links.Count -ne 1) { return }
+  $link = $links[0]
+  $walker = [System.Windows.Automation.TreeWalker]::ControlViewWalker
+  $parent = $walker.GetParent($link)
+  if ($parent.Current.ClassName -match '(?:^|\s)gem-nav-list-item-icon-button(?:\s|$)') {
+    $parent = $walker.GetParent($parent)
+  } elseif ($link.Current.ClassName -notmatch '(?:^|\s)gem-nav-list-item(?:\s|$)') { return }
+  if ($parent.Current.ClassName -match '(?:^|\s)gds-sidenav-list(?:\s|$)') { return $link }
+}
+
 function Open-Task($window) {
   $view = Get-View $window
-  if ($view.settings -or !(Test-Blank $view)) { throw $setupError }
+  if (!(Test-Blank $view)) { throw $setupError }
   if ($lastResponse -and (Test-Conversation $view)) { return }
   if (!$view.fresh) {
-    if (!$view.newChat -or !$view.query) { throw $setupError }
-    $view.newChat.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    $link = Get-NewChat $view.newChat
+    if (!$link -or !$view.query) { throw $setupError }
+    $link.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
     $view = Wait-View $window { param($v) $v.fresh -and !$v.query -and (Test-Blank $v) }
   }
   if (!$view.picker) {

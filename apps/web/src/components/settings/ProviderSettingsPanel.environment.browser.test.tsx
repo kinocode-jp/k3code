@@ -309,7 +309,7 @@ describe("EnvironmentProviderSettings routing", () => {
     await expect
       .element(page.getByRole("link", { name: "Download Gemini for Windows" }))
       .toBeVisible();
-    await expect.element(page.getByText(/attach your project folder/)).toBeVisible();
+    await expect.element(page.getByText(/Close settings in Gemini on Windows/)).toBeVisible();
     await expect.element(page.getByText(/Settings → Tasks in Gemini on Windows/)).toBeVisible();
     await expect.element(page.getByText("C:\\Work\\My project")).toBeVisible();
   });

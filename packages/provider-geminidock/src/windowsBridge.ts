@@ -2,7 +2,11 @@ import { appModels, defaultModel } from "./models.ts";
 import { windowsTask } from "./windowsTask.ts";
 
 // 短文では読み上げ用ラベルだけがあり、長文では省略されたラベルと本文が並ぶ。
-export const windowsQueryMatcher = String.raw`
+export const windowsText = String.raw`
+function Convert-TaskText([string]$text) {
+  return $text.Trim() -replace '\r\n?', [char]10
+}
+
 function Test-QueryText($nodes, $text) {
   $label = $null
   $parts = foreach ($node in $nodes) {
@@ -41,10 +45,11 @@ function Test-Conversation($view) {
   return $view.fresh -and !$view.query
 }
 ${windowsTask}
+${windowsText}
 function Invoke-Task($window, $instruction, $folder) {
   $view = Get-View $window
   $leaf = [IO.Path]::GetFileName($folder)
-  if ($view.settings -or !(Test-Model $view) -or !(Test-Blank $view) -or !(Test-Conversation $view) -or $view.folder.Current.Name -ne $leaf) { throw $setupError }
+  if (!(Test-Model $view) -or !(Test-Blank $view) -or !(Test-Conversation $view) -or $view.folder.Current.Name -ne $leaf) { throw $setupError }
   $value = $view.edit[0].GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
   $value.SetValue($instruction)
   for ($i=0; $i -lt 12; $i++) {
@@ -53,7 +58,7 @@ function Invoke-Task($window, $instruction, $folder) {
     if ($next.settings -or !(Test-Model $next) -or !(Test-Conversation $next) -or $next.edit.Count -ne 1 -or $next.stop.Count -or $next.folder.Current.Name -ne $leaf) { throw $setupError }
     if ($next.edit[0].Current.ClassName -match '\bql-blank\b') { continue }
     $current = $next.edit[0].GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
-    if (($current.Current.Value.Trim() -replace '\r\n?', [char]10) -cne $instruction) { throw $setupError }
+    if ((Convert-TaskText $current.Current.Value) -cne $instruction) { throw $setupError }
     if ($next.send.Count -eq 1) {
       $next.send[0].GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
       return
@@ -62,7 +67,6 @@ function Invoke-Task($window, $instruction, $folder) {
   throw $setupError
 }
 # 別の会話に切り替えたあとで、他の回答を取り込んだり停止したりしない。
-${windowsQueryMatcher}
 function Test-Request($view, $text, $responseId) {
   if (!$view.query -or $view.prior.Current.AutomationId -cne $lastResponse) { return $false }
   if ($responseId -and $view.response.Current.AutomationId -cne $responseId) { return $false }
@@ -113,7 +117,7 @@ function Start-Task($request) {
     if ($part.type -ne 'text') { throw $setupError }
     $part.text
   }
-  $text = ($blocks -join [char]10).Trim() -replace '\r\n?', [char]10
+  $text = Convert-TaskText ($blocks -join [char]10)
   if (!$text) { throw $setupError }
   Open-Task $window
   $folder = Confirm-Folder $window
@@ -151,7 +155,7 @@ function Start-Task($request) {
     }
     $responseId = $view.response.Current.AutomationId
     $doc = $view.document.GetCurrentPattern([System.Windows.Automation.TextPattern]::Pattern)
-    $answer = $doc.RangeFromChild($view.response).GetText(-1).Trim()
+    $answer = Convert-TaskText ($doc.RangeFromChild($view.response).GetText(-1))
     if (!$answer) {
       if (!$view.stop.Count -and $clock.Elapsed.TotalSeconds -gt 30) { throw $resultError }
       continue

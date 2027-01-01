@@ -24107,6 +24107,7 @@
   "717c259342fe3bc1": "Sur le Mac, ouvrez Réglages Système → Confidentialité et sécurité → Accessibilité. Autorisez K3 Code et gemini-ax-helper si présent.",
   "cdd802cbee63fd6a": "Open Gemini on Windows and sign in.",
   "696abe30392d0ef7": "Ouvrez Gemini sur le Mac et connectez-vous.",
+  "3e448ec902dd912b": "Close settings in Gemini on Windows and leave the input empty before sending.",
   "b8525dd910bac928": "In Gemini on Windows, attach your project folder once in Task. Leave the input empty. K3 Code can reuse connected folders.",
   "4c7b4452c26150ea": "Connectez-vous à Gemini sur le Mac et ajoutez le projet dans Paramètres → Tâches → Dossiers connectés.",
   "3f7c3cc3821d6f87": "Choose Gemini Task or a specific model and Full access. Keep Gemini open on Windows to review requests.",

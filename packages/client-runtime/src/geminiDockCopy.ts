@@ -17,9 +17,11 @@ export function geminiDockGuidance(provider: ServerProvider, resolve: M) {
       ? msg("Open Gemini on Windows and sign in.")
       : msg("Open Gemini on the Mac and sign in."),
     folder: windows
-      ? msg(
-          "In Gemini on Windows, attach your project folder once in Task. Leave the input empty. K3 Code can reuse connected folders.",
-        )
+      ? provider.geminiDockFolders?.length
+        ? msg("Close settings in Gemini on Windows and leave the input empty before sending.")
+        : msg(
+            "In Gemini on Windows, attach your project folder once in Task. Leave the input empty. K3 Code can reuse connected folders.",
+          )
       : msg(
           "In Gemini on the Mac, sign in and add your project under Settings → Tasks → Connected folders.",
         ),
