@@ -11,7 +11,14 @@ const description =
 
 const milestones = [
   {
-    badge: "Latest · v0.2.65",
+    badge: "Latest · v0.2.66",
+    title: "Gemini Web now supports Windows",
+    detail:
+      "Sign in to Gemini for Windows, connect your project folder, and enable Gemini Web in K3 Code under Gemini management. Gemini opens automatically when you send a task. You can choose a model, run tasks in parallel, and answer questions and confirmation requests in your thread. For free-text answers, use Gemini on your PC.",
+    zh: "Gemini Web 现已支持 Windows。登录 Windows 版 Gemini 并连接项目文件夹，然后在 K3 Code 的“Gemini 管理”中启用 Gemini Web。发送任务时，Gemini 会自动打开。你可以选择模型、并行运行多个任务，并在线程中回答问题和处理确认请求。如需输入文字，请在电脑上的 Gemini 中回答。",
+  },
+  {
+    badge: "v0.2.65",
     title: "Less data on mobile for threads with many images",
     detail:
       "When the mobile app connects through a K3 relay, threads now show scaled-down images and load the original when you tap one. Chat content is sent ahead of images. Update K3 Code on both your computer and your phone to use this.",
@@ -366,6 +373,12 @@ const formatEnDate = (iso: string) =>
             <span class="cl-badge">{item.badge}</span>
             <h3>{item.title}</h3>
             <p>{item.detail}</p>
+            {item.zh && (
+              <details lang="zh-Hans">
+                <summary>简体中文</summary>
+                <p>{item.zh}</p>
+              </details>
+            )}
           </div>
         ))}
       </div>
