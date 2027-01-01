@@ -21,7 +21,7 @@ import { windowsHost, windowsSetup, windowsSpawn } from "./windows.ts";
 import { windowsFolderRules, windowsTask } from "./windowsTask.ts";
 import { windowsCards } from "./windowsCards.ts";
 import { windowsChats } from "./windowsChats.ts";
-import { windowsText } from "./windowsBridge.ts";
+import { windowsText, windowsTurn } from "./windowsBridge.ts";
 import { GeminiDockDriver } from "./server.ts";
 
 it("requires opt-in", () => expect(GeminiDockDriver.defaultConfig().enabled).toBe(false));
@@ -175,6 +175,9 @@ $v.query | Add-Member ScriptMethod FindAll { @{Current=@{Name='動作確認'}} }
 $url = 'https://gemini.google.com/app'
 if (Get-RequestChat $v $text $null) { throw 'chat not assigned' }
 $url = 'https://gemini.google.com/app/abcdefgh'
+$known = @('app/abcdefgh')
+if (Get-RequestChat $v $text $null) { throw 'existing chat before dispatch' }
+$known = @()
 $chat = Get-RequestChat $v $text $null
 if ($chat -cne 'app/abcdefgh') { throw 'chat not found' }
 $url = 'https://gemini.google.com/app/other1234'
@@ -230,6 +233,89 @@ $url = 'https://example.org/app/abcdefgh'
         expect(report.stdout.trim()).toBe(
           '[false,true,false,false,false,"Deny","elicitation/create,_geminidock/confirmation_withdrawn,elicitation/create,elicitation/create,notice,elicitation/create,_geminidock/confirmation_withdrawn,elicitation/create"]',
         );
+      }),
+  );
+  it.effect(
+    "waits through stale Windows views without duplicating or sending a cancelled prompt",
+    () =>
+      Effect.gen(function* () {
+        if ((yield* HostProcess.Platform) !== "win32") return;
+        const host = windowsHost(yield* HostProcess.Environment, yield* HostProcess.HomeDirectory);
+        const script = String.raw`
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+${windowsSetup}
+${windowsTask}
+${windowsChats}
+${windowsText}
+${windowsTurn}
+$project = 'C:\Work'
+$model = 'default'
+$lock = [Threading.Mutex]::new($false)
+$field = @{Current=@{ClassName='ql-blank'; Value=''}}
+$field | Add-Member ScriptMethod GetCurrentPattern { return $this }
+$field | Add-Member ScriptMethod SetValue {
+  if ($args[0]) { $script:writes++ } else { $this.Current.ClassName = 'ql-blank' }
+  $this.Current.Value = $args[0]
+}
+$button = New-Object PSObject
+$button | Add-Member ScriptMethod GetCurrentPattern { $script:cancelled = $abort; return $this }
+$button | Add-Member ScriptMethod Invoke { $script:sends++ }
+$doc = New-Object PSObject
+$doc | Add-Member ScriptMethod GetCurrentPattern { @{Current=@{Value=$script:url}} }
+$old = @{Current=@{ClassName='gem-nav-list-item'}}
+$old | Add-Member ScriptMethod GetCurrentPattern { @{Current=@{Value='https://gemini.google.com/app/old12345'}} }
+$query = New-Object PSObject
+$query | Add-Member ScriptMethod FindAll { @{Current=@{Name='one'}} }
+$v = @{document=$doc; fresh=$true; picker=$true; edit=@($field); folder=@{Current=@{Name='Work'}}; send=@($button)}
+$pending = New-Object PSObject
+$pending | Add-Member ScriptMethod Wait {
+  if (++$script:ticks -gt 50) { throw 'stuck' }
+  if ($script:ticks -eq 16) { $script:field.Current.ClassName = 'ql-editor' }
+  if ($script:ticks -eq 32) {
+    $script:v.fresh = $false
+    $script:v.query = $script:query
+    $script:url = 'https://gemini.google.com/app/old12345'
+    $script:v.stop = @($script:button)
+    if ($script:stopOld) { $script:cancelled = $true }
+  }
+  if ($script:ticks -eq 33) { $script:url = 'https://gemini.google.com/app/new12345' }
+}
+function Open-Gemini { return 1 }
+function Get-Items { return $old }
+function Get-View { return $v }
+function Wait-View { return $v }
+function Confirm-Folder { return $project }
+function Sync-Card { $script:observed = $chat; $script:cancelled = $true; $script:v.stop = @(); return $true }
+function Send-Update {}
+$request = @{prompt=@(@{type='text';text='one'})}
+$writes = $sends = 0
+foreach ($mode in @('cancel','stopOld','receive')) {
+  $abort = $mode -eq 'cancel'
+  $stopOld = $mode -eq 'stopOld'
+  $url = 'https://gemini.google.com/app'
+  $v.fresh = $true
+  $v.query = $null
+  $v.stop = @()
+  $cancelled = $false
+  $ticks = 0
+  try {
+    $result = Start-Task $request
+    if ($result.stopReason -ne 'cancelled' -or ($abort -and ($sends -or $field.Current.Value))) { throw 'cancel' }
+    if ($stopOld) { $field.SetValue('') }
+  } finally {
+    Exit-UI
+    if ($lease) { $lease.Dispose() }
+  }
+}
+@($writes,$sends,$observed) | ConvertTo-Json -Compress
+`;
+        const report = yield* spawnAndCollect(
+          host.command,
+          ChildProcess.make(host.command, ["-NoProfile", "-NonInteractive", "-Command", script]),
+        );
+        expect(report.code, report.stderr).toBe(0);
+        expect(report.stdout.trim()).toBe('[3,2,"app/new12345"]');
       }),
   );
   it.effect("refuses Windows requests without a matching Gemini window", () =>

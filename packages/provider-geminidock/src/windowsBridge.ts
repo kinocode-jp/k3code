@@ -52,42 +52,48 @@ function Test-QuestionReply($nodes, $prior) {
   return $true
 }`;
 
-// 配布版でも Windows 標準の PowerShell 5.1 だけで ACP を処理する。
-// 指示と回答はアプリの入力欄と応答領域で受け渡し、作業フォルダーにファイルを残さない。
-export const windowsBridge = String.raw`
-$utf8 = [Text.UTF8Encoding]::new($false)
-$reader = [IO.StreamReader]::new([Console]::OpenStandardInput(), $utf8)
-$project = [IO.Path]::GetFullPath($env:K3_GEMINI_PROJECT).TrimEnd('\')
-$session = $null
-$lastResponse = $null
-$lock = [Threading.Mutex]::new($false, 'Local\K3Code-GeminiWeb-Task')
-function Send-Update($update) {
-  Write-Frame @{jsonrpc='2.0'; method='session/update'; params=@{sessionId=$session; update=$update}}
-}
-function Send-Text($text) {
-  Send-Update @{sessionUpdate='agent_message_chunk'; content=@{type='text'; text=$text}}
-}
-${windowsTask}
-${windowsChats}
-${windowsCards}
-${windowsText}
+export const windowsTurn = String.raw`
+$renderLimit = 240
 function Invoke-Task($window, $instruction, $folder) {
   $view = Get-View $window
   $leaf = [IO.Path]::GetFileName($folder)
   if (!(Test-Model $view) -or !(Test-Blank $view) -or !(Test-Conversation $view) -or $view.folder.Current.Name -ne $leaf) { throw $setupError }
   $value = $view.edit[0].GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
+  if (Test-Cancel) { return $false }
+  # 背景の Gemini では入力後も古い画面が残る。入力と送信は一度ずつに限る。
   $value.SetValue($instruction)
-  for ($i=0; $i -lt 12; $i++) {
-    Start-Sleep -Milliseconds 200
+  $timer = [Diagnostics.Stopwatch]::StartNew()
+  while ($timer.Elapsed.TotalSeconds -lt $renderLimit) {
+    $delay = if ($timer.Elapsed.TotalSeconds -lt 3) { 200 } else { 1200 }
+    $null = $pending.Wait($delay)
+    if (Test-Cancel) { break }
     $next = Get-View $window
-    if ($next.settings -or !(Test-Model $next) -or !(Test-Conversation $next) -or $next.edit.Count -ne 1 -or $next.stop.Count -or $next.folder.Current.Name -ne $leaf) { throw $setupError }
+    if ($next.settings -or $next.cards.Count -or !(Test-Model $next) -or !(Test-Conversation $next) -or $next.edit.Count -ne 1 -or $next.stop.Count -or $next.folder.Current.Name -ne $leaf) { throw $setupError }
+    if (!$view.edit[0].Equals($next.edit[0]) -or !$view.folder.Equals($next.folder)) { throw $setupError }
     if ($next.edit[0].Current.ClassName -match '\bql-blank\b') { continue }
     $current = $next.edit[0].GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
-    if ((Convert-TaskText $current.Current.Value) -cne $instruction) { throw $setupError }
+    if (![string]::Equals((Convert-TaskText $current.Current.Value),$instruction,[StringComparison]::Ordinal)) { throw $setupError }
     if ($next.send.Count -eq 1) {
-      $next.send[0].GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
-      return
+      $button = $next.send[0].GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern)
+      if (Test-Cancel) { break }
+      if ($timer.Elapsed.TotalSeconds -ge $renderLimit) { throw $setupError }
+      $button.Invoke()
+      return $true
     }
+  }
+  if ($cancelled) {
+    # 中止後にユーザーが変更した下書きには触れない。
+    try {
+      $n = Get-View $window
+      if (!$n.settings -and !$n.stop.Count -and !$n.cards.Count -and (Test-Conversation $n) -and $n.edit.Count -eq 1 -and
+          $view.edit[0].Equals($n.edit[0]) -and $view.folder.Equals($n.folder) -and $n.folder.Current.Name -eq $leaf -and
+          [string]::Equals($value.Current.Value,$instruction,[StringComparison]::Ordinal)) {
+        $value.SetValue('')
+        return $false
+      }
+    } catch {}
+    Send-Update @{sessionUpdate='notice';severity='warning';title=$setupError}
+    return $false
   }
   throw $setupError
 }
@@ -145,7 +151,7 @@ function Start-Task($request) {
   $text = Convert-TaskText ($blocks -join [char]10)
   if (!$text) { throw $setupError }
   if (!(Wait-Dispatch $window)) { return @{stopReason='cancelled'} }
-  Open-Task $window
+  $known = @(Open-Task $window)
   $folder = Confirm-Folder $window
   Select-Model $window
   $requestText = $text
@@ -158,7 +164,7 @@ function Start-Task($request) {
   }
   # フォルダーやモデルを選んでいる間に中止された場合は、入力前に止める。
   if (Test-Cancel) { return @{stopReason='cancelled'} }
-  Invoke-Task $window $text $folder
+  if (!(Invoke-Task $window $text $folder)) { return @{stopReason='cancelled'} }
   $clock = [Diagnostics.Stopwatch]::StartNew()
   $responseId = $null
   $shown = ''
@@ -185,11 +191,17 @@ function Start-Task($request) {
     if ($view.blocked) { continue }
     $matched = if ($view) { Get-RequestChat $view $text $responseId }
     if (!$matched) {
+      # 送信直後は元の入力画面が数分間残ることがある。追跡済みの会話には適用しない。
+      if (!$chat -and $view -and (Test-Conversation $view)) {
+        if ($clock.Elapsed.TotalSeconds -ge $renderLimit) { throw $resultError }
+        continue
+      }
       if (++$missing -gt 12) { throw $resultError }
       continue
     }
     $missing = 0
     if (!$chat) {
+      $progress = $clock.Elapsed
       $script:chat = $matched
       $script:lease = [Threading.EventWaitHandle]::new($true,'ManualReset',"Local\K3Gemini/$chat")
     }
@@ -233,6 +245,28 @@ function Start-Task($request) {
   throw $timeoutError
 }
 
+`;
+
+// 配布版でも Windows 標準の PowerShell 5.1 だけで ACP を処理する。
+// 指示と回答はアプリの入力欄と応答領域で受け渡し、作業フォルダーにファイルを残さない。
+export const windowsBridge = String.raw`
+$utf8 = [Text.UTF8Encoding]::new($false)
+$reader = [IO.StreamReader]::new([Console]::OpenStandardInput(), $utf8)
+$project = [IO.Path]::GetFullPath($env:K3_GEMINI_PROJECT).TrimEnd('\')
+$session = $null
+$lastResponse = $null
+$lock = [Threading.Mutex]::new($false, 'Local\K3Code-GeminiWeb-Task')
+function Send-Update($update) {
+  Write-Frame @{jsonrpc='2.0'; method='session/update'; params=@{sessionId=$session; update=$update}}
+}
+function Send-Text($text) {
+  Send-Update @{sessionUpdate='agent_message_chunk'; content=@{type='text'; text=$text}}
+}
+${windowsTask}
+${windowsChats}
+${windowsCards}
+${windowsText}
+${windowsTurn}
 $nl = [string][char]10
 $models = ConvertFrom-Json '${JSON.stringify([defaultModel, ...appModels])}'
 $modelError = 'Gemini could not switch models or send the request.'

@@ -18,6 +18,7 @@ function Get-RequestChat($view, $text, $responseId) {
   $id = Get-ChatId $view.document
   $expected = if ($chat) { $chat } else { $lastChat }
   if (!$id -or !$view.query -or ($expected -and $id -cne $expected)) { return }
+  if (!$expected -and ($known -ccontains $id -or ($folder -and $view.folder -and $view.folder.Current.Name -ne [IO.Path]::GetFileName($folder)))) { return }
   if ($responseId -and $view.response.Current.AutomationId -cne $responseId) { return }
   $nodes = $view.query.FindAll([System.Windows.Automation.TreeScope]::Descendants,
     [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ControlTypeProperty,
