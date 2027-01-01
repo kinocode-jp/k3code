@@ -9,6 +9,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import { spawnAndCollect } from "@t3tools/provider-core/server/snapshotProbe";
 import { parseElicitationForm } from "@t3tools/provider-acp/server/elicitationForm";
 import * as Runtime from "@t3tools/provider-acp/server/AcpSessionRuntime";
@@ -516,6 +517,7 @@ try {
       const script = String.raw`
 import os, runpy, sys
 os.environ["GEMINI_APP_RUN_STATE_DIR"] = sys.argv[2]
+os.environ["GEMINI_APP_STOP_LOCK_WAIT_SEC"] = "0.1"
 app = runpy.run_path(sys.argv[1])
 queue = app["LOCK_QUEUE_DIR"]
 queue.mkdir()
@@ -525,6 +527,7 @@ for pid, expected in [(os.getpid(), True), (os.getppid(), False)]:
     ticket.touch()
     with app["fair_lock"]("release-lease", priority, wait_sec=0.1) as acquired:
         assert acquired is expected
+    app["release_pool_lease"]("conv", os.getpid())
     assert list(queue.iterdir()) == [ticket]
     ticket.unlink()
 `;
@@ -611,6 +614,8 @@ def handle_request(request):
         return reply(status="running",task_id="steps")
     if text == "fail":
         return dict(result=dict(isError=True, content=[dict(text="no available slot")]))
+    if text == "busy":
+        return dict(result=dict(content=[dict(text=json.dumps(dict(status="failed",exit_code=13,error="Another task was still being sent, so this one could not start within 8m00s")))]))
     if text == "stop":
         return dict(result=dict(content=[dict(text=json.dumps(dict(status="failed",exit_code=17,error="wait")))]))
     result = dict(status="done",result=text+"\nmodel="+args.get("model","app")+"\nDONE\n")
@@ -723,6 +728,8 @@ def handle_request(request):
       expect(geminiDockPromptFailure(failure)?.message).toBe("no available slot");
       const stopped = yield* Effect.flip(send("stop"));
       expect(geminiDockPromptFailure(stopped)?.message).toContain("waiting for your confirmation");
+      const busy = yield* Effect.flip(send("busy"));
+      expect(geminiDockPromptFailure(busy)?.message).toMatch(/^This task was not sent/u);
     }),
   );
 });
@@ -753,4 +760,121 @@ it.effect("guides setup and lists folders without exposing the account", () =>
     expect(yield* step({ ok: false })).toBe("error");
     expect(yield* Effect.isFailure(setupReport("{}"))).toBe(true);
   }),
+);
+
+it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))(
+  "GeminiDock folder menu retry",
+  (it) => {
+    it.effect("retries when the folder list does not open or misses a connected folder", () =>
+      Effect.gen(function* () {
+        if ((yield* HostProcess.Platform) === "win32") return;
+        const fs = yield* FileSystem.FileSystem;
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: "k3-dock-retry-home-" });
+        const root = yield* prepareRuntime(fs, home);
+        const project = yield* fs.makeTempDirectoryScoped({ prefix: "k3-dock-retry-proj-" });
+        const stateDir = yield* fs.makeTempDirectoryScoped({ prefix: "k3-dock-retry-state-" });
+        const helper = home + "/fake-helper";
+        const callsFile = home + "/dispatch-calls.txt";
+        yield* fs.writeFileString(
+          helper,
+          String.raw`#!/usr/bin/env python3
+import json, os, pathlib, re, sys
+
+cmd = sys.argv[1] if len(sys.argv) > 1 else ""
+if cmd == "resolve-mount":
+    dir_arg = sys.argv[sys.argv.index("--dir") + 1]
+    print(json.dumps({"ok": True, "code": 0, "mount_dir": dir_arg, "folder_mode": "exact"}))
+    sys.exit(0)
+if cmd == "dispatch":
+    calls_path = pathlib.Path(os.environ["TEST_CALLS_FILE"])
+    count = int(calls_path.read_text()) + 1 if calls_path.exists() else 1
+    calls_path.write_text(str(count))
+    mode = os.environ["TEST_MODE"]
+    if count <= 2:
+        print(json.dumps({
+            "ok": False,
+            "code": 13,
+            "folder_mode": mode,
+            "error": "folder list",
+        }))
+        sys.exit(13)
+    dir_arg = sys.argv[sys.argv.index("--dir") + 1]
+    prompt = sys.argv[sys.argv.index("--prompt") + 1]
+    m = re.search(r"\.gemini-task/([^/]+)/brief\.md", prompt)
+    assert m, prompt
+    res_path = pathlib.Path(dir_arg) / ".gemini-task" / m.group(1) / "result.md"
+    res_path.write_text("ok\nDONE\n", encoding="utf-8")
+    print(json.dumps({
+        "ok": True,
+        "code": 0,
+        "conv_id": "sidebar.conversation.c_test",
+        "mount_dir": dir_arg,
+        "folder_mode": "exact",
+        "dispatch_mode": "new_menu",
+    }))
+    sys.exit(0)
+if cmd == "conv-status":
+    print(json.dumps({"ok": True, "code": 0, "gemini_running": True, "conv_found": True, "in_progress": False}))
+    sys.exit(0)
+print(json.dumps({"ok": True, "code": 0}))
+`,
+        );
+        yield* fs.chmod(helper, 0o755);
+
+        const briefFile = home + "/brief.md";
+        yield* fs.writeFileString(briefFile, "ping\n");
+        const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+
+        const runCli = (mode: "menu_open_failed" | "menu_mismatch") =>
+          Effect.scoped(
+            Effect.gen(function* () {
+              const child = yield* spawner.spawn(
+                ChildProcess.make(
+                  "python3",
+                  [
+                    "-I",
+                    root + "/gemini-app-run",
+                    "--dir",
+                    project,
+                    "--brief",
+                    briefFile,
+                    "--allow-folder-menu",
+                    "--poll",
+                    "0.5",
+                  ],
+                  {
+                    extendEnv: true,
+                    env: {
+                      HOME: home,
+                      GEMINI_APP_RUN_HELPER_BIN: helper,
+                      GEMINI_APP_RUN_STATE_DIR: stateDir,
+                      GEMINI_APP_FOLDER_MENU_RETRY_WAIT_SECS: "0.05",
+                      GEMINI_APP_MAX_FOLDER_MENU_RETRIES: "2",
+                      TEST_CALLS_FILE: callsFile,
+                      TEST_MODE: mode,
+                    },
+                  },
+                ),
+              );
+              const [, stderr, code] = yield* Effect.all(
+                [
+                  Stream.runDrain(child.stdout),
+                  Stream.mkString(Stream.decodeText(child.stderr)),
+                  child.exitCode.pipe(Effect.map(Number)),
+                ],
+                { concurrency: "unbounded" },
+              );
+              return { status: code, stderr };
+            }),
+          );
+
+        for (const mode of ["menu_open_failed", "menu_mismatch"] as const) {
+          const run = yield* runCli(mode);
+          expect(run.status, run.stderr).toBe(0);
+          expect(yield* fs.readFileString(callsFile)).toBe("3");
+          yield* fs.remove(callsFile);
+        }
+      }),
+    );
+  },
 );

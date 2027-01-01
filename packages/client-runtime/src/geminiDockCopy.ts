@@ -98,6 +98,16 @@ const texts = new Map<string, string>([
     ),
   ],
   [
+    "Gemini did not list this project's folder. If it is on an external drive, the drive may be busy. Wait, then try again. If this continues, quit and reopen Gemini on the Mac.",
+    msg(
+      "Gemini did not list this project's folder. If it is on an external drive, the drive may be busy. Wait, then try again. If this continues, quit and reopen Gemini on the Mac.",
+    ),
+  ],
+  [
+    "This task was not sent to Gemini. Wait a moment, then try again.",
+    msg("This task was not sent to Gemini. Wait a moment, then try again."),
+  ],
+  [
     "Gemini could not switch models or send the request.",
     msg("Gemini could not switch models or send the request."),
   ],

@@ -8687,6 +8687,8 @@
   "9dcc3b743d425084": "K3 Code konnte das Gemini-Fenster nicht öffnen. Entsperre den Mac, öffne Gemini und versuche es erneut.",
   "6f9eaab222908b60": "Gemini konnte keine neue Aufgabe starten. Prüfe auf dem Mac, ob Aufgaben in Gemini verfügbar sind.",
   "a208fc503987af1c": "Gemini konnte den Ordner dieses Projekts nicht verwenden. Prüfe, ob die Gemini-Verwaltung ihn als verbunden anzeigt.",
+  "906a1e040e74191b": "Gemini hat den Ordner dieses Projekts nicht aufgelistet. Liegt er auf einem externen Laufwerk, ist das Laufwerk möglicherweise ausgelastet. Warte kurz und versuche es erneut. Wenn das Problem bestehen bleibt, beende Gemini auf dem Mac und öffne es wieder.",
+  "92ac1f2b686dcbe9": "Diese Aufgabe wurde nicht an Gemini gesendet. Warte einen Moment und versuche es erneut.",
   "002b614d28065812": "Gemini konnte das Modell nicht wechseln oder die Anfrage nicht senden.",
   "fd99c9c3b9605345": "Das Gemini-Web-Hilfsprogramm wurde auf dem Mac nicht ausgeführt.",
   "ec882a5435a635fd": "Gemini hat die Aufgabe vorzeitig abgebrochen.",

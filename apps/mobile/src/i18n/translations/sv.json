@@ -8742,6 +8742,8 @@
   "9dcc3b743d425084": "K3 Code kunde inte öppna Gemini-fönstret. Lås upp Mac-datorn, öppna Gemini och försök igen.",
   "6f9eaab222908b60": "Gemini kunde inte starta en ny uppgift. Kontrollera på Mac-datorn att uppgifter är tillgängliga i Gemini.",
   "a208fc503987af1c": "Gemini kunde inte använda projektets mapp. Kontrollera att Gemini-hanteringen visar den som ansluten.",
+  "906a1e040e74191b": "Gemini visade inte projektets mapp i listan. Om den ligger på en extern enhet kan enheten vara upptagen. Vänta och försök sedan igen. Om problemet kvarstår avslutar du Gemini på din Mac och öppnar det igen.",
+  "92ac1f2b686dcbe9": "Uppgiften skickades inte till Gemini. Vänta en stund och försök sedan igen.",
   "002b614d28065812": "Gemini kunde inte byta modell eller skicka begäran.",
   "fd99c9c3b9605345": "Gemini Webs hjälpprogram kördes inte på Mac-datorn.",
   "ec882a5435a635fd": "Gemini stannade mitt i uppgiften.",
