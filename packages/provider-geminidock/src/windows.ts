@@ -23,17 +23,20 @@ type WindowsHost = ReturnType<typeof windowsHost>;
 
 const args = (source: string) => ["-NoLogo", "-NonInteractive", "-NoProfile", "-Command", source];
 
-export function windowsProbe(host: WindowsHost) {
+export function windowsProbe(host: WindowsHost, launch = false) {
   return {
     command: host.command,
-    args: args(automation + "\nWrite-Frame (Get-Setup)"),
+    args: args(
+      automation + (launch ? "\n$null = Open-Gemini\n" : "\n") + "Write-Frame (Get-Setup)",
+    ),
   };
 }
 
 export function windowsSpawn(host: WindowsHost, cwd: string) {
   return {
     command: host.command,
-    args: args(automation + windowsBridge),
+    // Windows のコマンドライン上限に収める。埋め込むスクリプトに複数行リテラルはない。
+    args: args((automation + windowsBridge).replace(/^[ \t]+/gm, "").replace(/^#.*$/gm, "")),
     cwd: host.env.SystemRoot,
     env: { ...host.env, K3_GEMINI_PROJECT: cwd },
     shell: false as const,
@@ -42,7 +45,7 @@ export function windowsSpawn(host: WindowsHost, cwd: string) {
 
 export const windowsSetup = String.raw`
 function Test-Blank($view) {
-  return !$view.settings -and $view.edit.Count -eq 1 -and $view.edit[0].Current.ClassName -match '\bql-blank\b' -and !$view.stop.Count
+  return !$view.settings -and !$view.cards.Count -and $view.edit.Count -eq 1 -and $view.edit[0].Current.ClassName -match '\bql-blank\b' -and !$view.stop.Count
 }
 
 # 定期確認ではメニューを開かず、ユーザーが開いている一覧か添付フォルダーだけを返す。
@@ -80,6 +83,23 @@ function Get-GeminiWindow {
   }
 }
 
+# 検証した公式ランチャーだけを通常のデスクトップ環境で開く。
+function Open-Gemini {
+  $window = Get-GeminiWindow
+  if ($window) { return $window }
+  $app = [IO.Path]::Combine($env:LOCALAPPDATA,'Google','Gemini','Gemini.exe')
+  if (![IO.File]::Exists($app)) { return }
+  $sig = Get-AuthenticodeSignature -LiteralPath $app
+  if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch '^CN=Google LLC,') { return }
+  $shell = New-Object -ComObject Shell.Application
+  $shell.ShellExecute($app, '', [IO.Path]::GetDirectoryName($app), 'open', 1)
+  for ($i=0; $i -lt 28; $i++) {
+    Start-Sleep -Milliseconds 400
+    $window = Get-GeminiWindow
+    if ($window -and (Get-View $window).document) { return $window }
+  }
+}
+
 function Get-View($window) {
   # 会話が長くなっても要素ごとに別プロセスと往復しない。
   $cache = [System.Windows.Automation.CacheRequest]::new()
@@ -93,6 +113,10 @@ function Get-View($window) {
     $all = $window.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
   } finally { $cache.Pop() }
   $edit = @()
+  $draft = $false
+  $sidebar = $null
+  $closeBar = $null
+  $cards = @()
   $folder = $null
   $picker = $null
   $newChat = @()
@@ -123,8 +147,9 @@ function Get-View($window) {
     }
     if ($c.AutomationId -like 'model-response-message-content*') { $response = $item }
     if ($c.Name -match '^(回答の生成をキャンセルしますか？|Cancel response generation\?|要取消生成回答吗？)$') { $cancelPrompt = $true }
-    if ($c.ControlType -eq [System.Windows.Automation.ControlType]::Edit -and $c.ClassName -match '\bql-editor\b' -and $c.IsEnabled) {
-      $edit += $item
+    if ($c.ControlType -eq [System.Windows.Automation.ControlType]::Edit -and $c.ClassName -match '\bql-editor\b') {
+      if ($c.ClassName -notmatch '\bql-blank\b') { $draft = $true }
+      if ($c.IsEnabled) { $edit += $item }
     }
     if ($c.IsEnabled -and $c.ControlType -eq [System.Windows.Automation.ControlType]::Hyperlink -and $c.Name -match '^(チャットを新規作成|新しいチャット|New chat|新建对话|新对话|发起新对话)$') { $newChat += $item }
     if ($c.ClassName -match '\btab-content active\b' -and $c.Name -match 'Task|タスク|任务') { $settings = $true }
@@ -134,17 +159,21 @@ function Get-View($window) {
       $path = Get-FolderPath $c.Name
       if ($path) { $paths += $path }
     }
+    if ($c.ClassName -match '(?:^|\s)(qa|(?:tool-|backup-)?confirmation|approval|permission)-card(?:\s|$)') { $cards += $item }
     if ($c.ControlType -ne [System.Windows.Automation.ControlType]::Button) { continue }
     if ($c.ClassName -match '^folder-chip\b') { $picker = $item }
     if ($c.ClassName -match '\binput-area-switch\b') { $model = $item }
     if ($c.ClassName -match '\bgem-segmented-button-action\b' -and $c.Name -match '^(Task|タスク|任务)$') { $taskMode = $item }
     if ($c.ClassName -match '^folder-chip\b.*\bhas-selection\b') { $folder = $item }
     if (!$c.IsEnabled) { continue }
+    if ($c.Name -match '^(サイドバーを開く|Open sidebar|Expand menu|打开侧边栏|展开菜单)$') { $sidebar = $item }
+    if ($c.Name -match '^(サイドバーを閉じる|Close sidebar|Collapse menu|关闭侧边栏|收起菜单)$') { $closeBar = $item }
     if ($c.Name -match '^(Send( message| prompt)?|送信(する)?|プロンプトを送信|メッセージを送信|发送(消息|提示|提示词)?|傳送)$') { $send += $item }
     if ($c.Name -match '^(キャンセルする|Cancel response|取消生成)$') { $confirm = $item }
     if ($c.Name -match '^(Stop( generating| response)?|回答を停止|停止(する)?|回答の生成を停止|生成を停止|停止生成)$') { $stop += $item }
   }
   return @{
+    sidebar=$sidebar; closeBar=$closeBar; draft=$draft; cards=$cards
     edit=$edit; send=$send; stop=$stop; folder=$folder; signedOut=$signedOut; fresh=$fresh
     document=$document; query=$query; response=$response; prior=$prior
     cancelPrompt=$cancelPrompt; confirm=$confirm

@@ -19,6 +19,8 @@ import { geminiDockPromptFailure } from "./failure.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { windowsHost, windowsSetup, windowsSpawn } from "./windows.ts";
 import { windowsFolderRules, windowsTask } from "./windowsTask.ts";
+import { windowsCards } from "./windowsCards.ts";
+import { windowsChats } from "./windowsChats.ts";
 import { windowsText } from "./windowsBridge.ts";
 import { GeminiDockDriver } from "./server.ts";
 
@@ -36,6 +38,21 @@ $cr = [string][char]13
 $answer = Convert-TaskText ("one" + $cr + $lf + "two" + $cr + "three")
 $label = @{Current=@{ClassName='cdk-visually-hidden screen-reader-user-query-label'; Name='あなたが送信したメッセージ 接続確認OK とだけ返してください'}}
 $body = @{Current=@{ClassName=''; Name='別の依頼'}}
+$chat = 'app/12345678'
+$follow = @{prior='card1';question='好きな色はどちらですか？';choice='青'}
+$summary = @{Current=@{ClassName='screen-reader-user-query-label';Name='あなたが送信したメッセージ 1 件の質問に回答しました 好きな色はどちらですか？ 青'}}
+$view = @{response=@{Current=@{AutomationId='card1'}}}
+for ($i=0; $i -lt 2; $i++) {
+  if (Get-ResponseId $view) { throw 'stale question response' }
+}
+if (Test-QuestionReply @($summary) 'other') { throw 'wrong turn' }
+$summary.Current.Name = $summary.Current.Name.Replace('青','緑')
+if (Test-QuestionReply @($summary) 'card1') { throw 'wrong answer' }
+$summary.Current.Name = $summary.Current.Name.Replace('緑','青')
+$view.response.Current.AutomationId = 'response2'
+if (Get-ResponseId $view) { throw 'unmatched answer' }
+if (!(Test-QuestionReply @($summary) 'card1')) { throw 'missing selection' }
+if ((Get-ResponseId $view) -cne 'response2') { throw 'missing final response' }
 @(
   $answer -ceq ("one" + $lf + "two" + $lf + "three")
   Test-QueryText @($label) '接続確認OK とだけ返してください'
@@ -86,6 +103,94 @@ $folder = Get-FolderPath 'My project ~\My project'
       expect(report.stdout.trim()).toBe("[false,true,true,true,false,false,true,false,true]");
     }),
   );
+  it.effect(
+    "routes Windows approvals only to the unchanged card and releases the UI between turns",
+    () =>
+      Effect.gen(function* () {
+        if ((yield* HostProcess.Platform) !== "win32") return;
+        const host = windowsHost(yield* HostProcess.Environment, yield* HostProcess.HomeDirectory);
+        const script = String.raw`
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+${windowsSetup}
+${windowsChats}
+${windowsCards}
+function Write-Frame($frame) { $script:events += $frame.method }
+function Send-Update($update) { $script:events += $update.sessionUpdate }
+function Test-Request { return $true }
+function Test-Cancel { return $cancelled }
+function Get-View { return $v }
+if ((Read-Card @{cards=@(@{})}).key -ne 'unreadable') { throw 'detached card' }
+function Read-Card { return $script:prompt }
+$events = @()
+$doc = New-Object PSObject
+$doc | Add-Member ScriptMethod GetCurrentPattern { @{Current=@{Value=$script:url}} }
+$url = 'https://gemini.google.com/app/abcdefgh?pli=1'
+$v = @{document=$doc;stop=@(1);edit=@()}
+$lock = [Threading.Mutex]::new($false)
+Enter-UI
+$unowned = Test-Switch $v
+$lease = [Threading.EventWaitHandle]::new($true,'ManualReset',"Local\K3Gemini/$(Get-ChatId $doc)")
+Exit-UI
+$owned = Test-Switch $v
+$v.draft = $true
+$draft = Test-Switch $v
+for ($i=0; $i -lt 15; $i++) {
+  if (!(Select-Chat $null 'app/other1234').blocked) { throw 'draft' }
+}
+$v.draft = $false
+if ((Select-Chat $null 'app/abcdefgh').document -ne $doc) { throw 'resume' }
+$pending = New-Object PSObject
+$pending | Add-Member ScriptMethod Wait {
+  if ($script:held) { throw 'lock held during question' }
+  $script:waited = $true
+  $script:v.cards = @()
+}
+$v.cards = @(1)
+if (!(Wait-Dispatch $null) -or !$waited -or !$held) { throw 'dispatch' }
+Exit-UI
+$lease.Dispose()
+$lock.Dispose()
+$url = 'https://example.org/app/abcdefgh'
+$buttons = foreach ($name in @('Allow','Deny')) {
+  $b = New-Object PSObject -Property @{label=$name}
+  $b | Add-Member ScriptMethod GetCurrentPattern { return $this }
+  $b | Add-Member ScriptMethod Invoke { $script:clicked += $this.label }
+  $b
+}
+$clicked = @()
+$prompt = @{key='first';labels=@('Allow','Deny');actions=@($buttons);message='A'}
+$null = Sync-Card $v
+$old = $asking
+$reply = @{result=@{action='accept';content=@{answer='Allow'}}}
+$prompt.key = 'second'
+$null = Sync-Card $v
+if (!$asking -or $asking -eq $old -or $clicked.Count) { throw 'stale' }
+$reply = @{result=@{action='accept';content=@{answer='Deny'}}}
+$null = Sync-Card $v
+$null = Sync-Card $v
+$prompt.key = 'third'
+$null = Sync-Card $v
+$cancelled = $true
+$reply = @{result=@{action='accept';content=@{answer='Allow'}}}
+$null = Sync-Card $v
+$prompt = @{key='manual';question='色は？'}
+$null = Sync-Card $v
+$v.response = @{Current=@{AutomationId='response-4'}}
+$null = Sync-Card $v
+if ($follow.prior -cne 'response-4' -or $follow.question -cne '色は？' -or $asking) { throw 'manual follow' }
+@($unowned,$owned,$draft,$held,[bool](Get-ChatId $doc),($clicked -join ','),($events -join ',')) | ConvertTo-Json -Compress
+`;
+        const report = yield* spawnAndCollect(
+          host.command,
+          ChildProcess.make(host.command, ["-NoProfile", "-NonInteractive", "-Command", script]),
+        );
+        expect(report.code).toBe(0);
+        expect(report.stdout.trim()).toBe(
+          '[false,true,false,false,false,"Deny","elicitation/create,_geminidock/confirmation_withdrawn,elicitation/create,elicitation/create,notice"]',
+        );
+      }),
+  );
   it.effect("refuses Windows requests without a matching Gemini window", () =>
     Effect.gen(function* () {
       if ((yield* HostProcess.Platform) !== "win32") return;
@@ -93,11 +198,13 @@ $folder = Get-FolderPath 'My project ~\My project'
       const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "k3-windows-" });
       const home = yield* fs.makeTempDirectoryScoped({ prefix: "k3-profile-" });
       const host = windowsHost({ ...(yield* HostProcess.Environment), LOCALAPPDATA: home }, home);
+      const spawn = windowsSpawn(host, cwd);
+      expect(JSON.stringify([spawn.command, ...spawn.args]).length).toBeLessThan(32767);
       const context = yield* Layer.build(
         Runtime.layer({
           cwd,
           clientInfo: { name: "K3", version: "1" },
-          spawn: windowsSpawn(host, cwd),
+          spawn,
         }),
       );
       const runtime = yield* Effect.service(Runtime.AcpSessionRuntime).pipe(
