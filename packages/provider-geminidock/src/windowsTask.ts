@@ -45,7 +45,7 @@ function Get-NewChat($links) {
 
 function Open-Task($window) {
   $view = Get-View $window
-  if (!(Test-Blank $view)) { throw $setupError }
+  if (!(Test-Switch $view)) { throw $setupError }
   if ($lastResponse -and (Test-Conversation $view)) { return }
   if (!$view.fresh) {
     $link = Get-NewChat $view.newChat

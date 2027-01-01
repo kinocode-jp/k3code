@@ -1,3 +1,5 @@
+import { windowsCards } from "./windowsCards.ts";
+import { windowsChats } from "./windowsChats.ts";
 import { appModels, defaultModel } from "./models.ts";
 import { windowsTask } from "./windowsTask.ts";
 
@@ -7,23 +9,48 @@ function Convert-TaskText([string]$text) {
   return $text.Trim() -replace '\r\n?', [char]10
 }
 
-function Test-QueryText($nodes, $text) {
+function Get-QueryText($nodes) {
   $label = $null
   $parts = foreach ($node in $nodes) {
     $item = $node.Current
     if ($item.ClassName -match 'screen-reader-user-query') { $label = $item.Name }
     else { $item.Name }
   }
-  if ($parts) {
-    return (($parts -join '') -creplace '\s','') -ceq ($text -creplace '\s','')
-  }
+  if ($parts) { return @{body=$true;text=($parts -join ' ')} }
   if ($label -cmatch '^(?:あなたが送信したメッセージ|You said|Your message|你说|您说|你发送的消息|您发送的消息)[:：]?\s+([\s\S]+)$') {
-    $prompt = $Matches[1] -creplace '\s+', ' '
-    return [string]::Equals($prompt, ($text -creplace '\s+', ' '), [StringComparison]::Ordinal)
+    return @{text=$Matches[1]}
   }
-  return $false
 }
-`;
+
+function Test-QueryText($nodes, $text) {
+  $query = Get-QueryText $nodes
+  if (!$query) { return $false }
+  if ($query.body) { return ($query.text -creplace '\s','') -ceq ($text -creplace '\s','') }
+  return [string]::Equals(($query.text -creplace '\s+', ' '), ($text -creplace '\s+', ' '), [StringComparison]::Ordinal)
+}
+
+function Get-ResponseId($view) {
+  # 質問が消えた直後は、選択結果の発言より先に元の応答だけが残ることがある。
+  if ($follow.prior -and $answered.prior -cne $follow.prior) { return }
+  return $view.response.Current.AutomationId
+}
+
+function Test-QuestionReply($nodes, $prior) {
+  # Gemini は選択結果を自動で次のユーザー発言として追加する。
+  if (!$chat -or !$prior) { return $false }
+  if ($prior -ceq $answered.prior) { return Test-QueryText $nodes $answered.text }
+  if ($prior -cne $follow.prior -or !$follow.question) { return $false }
+  $query = Get-QueryText $nodes
+  if (!$query) { return $false }
+  $line = $query.text.Trim() -replace '\s+', ' '
+  if ($line -notmatch '^(?:1\s*件の質問に回答しました|Answered 1 question|1 question answered|已回答\s*1\s*个问题)\s+(.+)$') { return $false }
+  $tail = $Matches[1]
+  $question = $follow.question.Trim() -replace '\s+', ' '
+  if (!$tail.StartsWith($question+' ',[StringComparison]::Ordinal)) { return $false }
+  if ($follow.choice -and $tail -cne ($question+' '+($follow.choice -replace '\s+', ' '))) { return $false }
+  $script:answered = @{prior=$prior;text=$line}
+  return $true
+}`;
 
 // 配布版でも Windows 標準の PowerShell 5.1 だけで ACP を処理する。
 // 指示と回答はアプリの入力欄と応答領域で受け渡し、作業フォルダーにファイルを残さない。
@@ -45,6 +72,8 @@ function Test-Conversation($view) {
   return $view.fresh -and !$view.query
 }
 ${windowsTask}
+${windowsChats}
+${windowsCards}
 ${windowsText}
 function Invoke-Task($window, $instruction, $folder) {
   $view = Get-View $window
@@ -68,12 +97,15 @@ function Invoke-Task($window, $instruction, $folder) {
 }
 # 別の会話に切り替えたあとで、他の回答を取り込んだり停止したりしない。
 function Test-Request($view, $text, $responseId) {
-  if (!$view.query -or $view.prior.Current.AutomationId -cne $lastResponse) { return $false }
+  if ($chat -and (Get-ChatId $view.document) -cne $chat) { return $false }
+  if (!$view.query) { return $false }
   if ($responseId -and $view.response.Current.AutomationId -cne $responseId) { return $false }
   $nodes = $view.query.FindAll([System.Windows.Automation.TreeScope]::Descendants,
     [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ControlTypeProperty,
       [System.Windows.Automation.ControlType]::Text))
-  return Test-QueryText $nodes $text
+  $prior = $view.prior.Current.AutomationId
+  if ($prior -ceq $lastResponse) { return Test-QueryText $nodes $text }
+  return Test-QuestionReply $nodes $prior
 }
 
 function Stop-Task($window, $text, $responseId) {
@@ -96,13 +128,19 @@ function Stop-Task($window, $text, $responseId) {
   Send-Update @{sessionUpdate='notice'; severity='warning'; title='Check Gemini on Windows. The task may still be running.'}
 }
 function Test-Cancel {
+  if ($cancelled) { return $true }
   while ($pending.IsCompleted) {
     $line = $pending.Result
     if ($null -eq $line) { exit }
     $script:pending = $reader.ReadLineAsync()
     $incoming = ConvertFrom-Json -InputObject $line
     if ($incoming.method -eq 'session/cancel' -and $incoming.params.sessionId -eq $session) {
+      $script:cancelled = $true
       return $true
+    }
+    if (!$incoming.method) {
+      if ($asking -and $incoming.id -ceq $asking) { $script:reply = $incoming }
+      continue
     }
     if ($null -ne $incoming.id) {
       Write-Frame @{jsonrpc='2.0'; id=$incoming.id; error=@{code=-32600; message=$busyError}}
@@ -111,14 +149,19 @@ function Test-Cancel {
   return $false
 }
 function Start-Task($request) {
-  $window = Get-GeminiWindow
+  Enter-UI
+  if (!$held) { throw $busyError }
+  if (Test-Cancel) { return @{stopReason='cancelled'} }
+  $window = Open-Gemini
   if (!$window) { throw $setupError }
+  $null = Wait-View $window {param($v) $v.edit.Count -or $v.stop.Count -or $v.cards.Count -or $v.signedOut}
   $blocks = foreach ($part in $request.prompt) {
     if ($part.type -ne 'text') { throw $setupError }
     $part.text
   }
   $text = Convert-TaskText ($blocks -join [char]10)
   if (!$text) { throw $setupError }
+  if (!(Wait-Dispatch $window)) { return @{stopReason='cancelled'} }
   Open-Task $window
   $folder = Confirm-Folder $window
   Select-Model $window
@@ -138,29 +181,55 @@ function Start-Task($request) {
   $shown = ''
   $missing = 0
   $progress = [TimeSpan]::Zero
+  $final = $null
   while ($clock.Elapsed.TotalHours -lt 24 -and ($clock.Elapsed - $progress).TotalHours -lt 8) {
-    if ($pending.Wait(1200) -and (Test-Cancel)) {
+    if ($chat) { Exit-UI }
+    if (!$cancelled) { $null = $pending.Wait(1200) }
+    $null = Test-Cancel
+    if (!$held) {
+      Enter-UI 1500
+      if (!$held) {
+        if (!$cancelled) { continue }
+        Send-Update @{sessionUpdate='notice'; severity='warning'; title='Check Gemini on Windows. The task may still be running.'}
+        return @{stopReason='cancelled'}
+      }
+    }
+    try { $view = Select-Chat $window $chat } catch { $view = $null }
+    if (Test-Cancel) {
       Stop-Task $window $text $responseId
       return @{stopReason='cancelled'}
     }
-    try { $view = Get-View $window } catch { throw $resultError }
-    if (!(Test-Request $view $text $responseId)) {
+    if ($view.blocked) { continue }
+    if (!$view -or !(Test-Request $view $text $responseId)) {
       if (++$missing -gt 12) { throw $resultError }
       continue
     }
     $missing = 0
-    if (!$view.response) {
-      if (!$view.stop.Count -and $clock.Elapsed.TotalSeconds -gt 30) { throw $resultError }
+    if (!$chat) {
+      $script:chat = Get-ChatId $view.document
+      if ($chat) {
+        $script:lease = [Threading.EventWaitHandle]::new($true,'ManualReset',"Local\K3Gemini/$chat")
+      }
+    }
+    if (Sync-Card $view) {
+      $final = $null
+      $progress = $clock.Elapsed
+      $responseId = $null
       continue
     }
-    $responseId = $view.response.Current.AutomationId
+    $responseId = Get-ResponseId $view
+    if (!$responseId) {
+      if (!$view.stop.Count -and ($clock.Elapsed - $progress).TotalSeconds -gt 30) { throw $resultError }
+      continue
+    }
     $doc = $view.document.GetCurrentPattern([System.Windows.Automation.TextPattern]::Pattern)
     $answer = Convert-TaskText ($doc.RangeFromChild($view.response).GetText(-1))
-    if (!$answer) {
-      if (!$view.stop.Count -and $clock.Elapsed.TotalSeconds -gt 30) { throw $resultError }
+    if (!$answer -or $answer -eq [string][char]0xfffc) {
+      if (!$view.stop.Count -and ($clock.Elapsed - $progress).TotalSeconds -gt 30) { throw $resultError }
       continue
     }
     if ($view.stop.Count) {
+      $final = $null
       $end = $answer.LastIndexOf([char]10)
       if ($end -gt $shown.Length -and $answer.StartsWith($shown,[StringComparison]::Ordinal)) {
         $progress = $clock.Elapsed
@@ -169,6 +238,7 @@ function Start-Task($request) {
       }
       continue
     }
+    if ($final -cne $answer) { $final = $answer; continue }
     if ($answer.StartsWith($shown,[StringComparison]::Ordinal)) {
       if ($answer.Length -gt $shown.Length) { Send-Text $answer.Substring($shown.Length) }
     } else { Send-Text "$nl$nl$answer" }
@@ -213,9 +283,16 @@ while ($null -ne ($line = $pending.GetAwaiter().GetResult())) {
       }
       'session/prompt' {
         if (!$session -or $params.sessionId -ne $session) { throw $setupError }
-        try { $held = $lock.WaitOne(0) } catch [Threading.AbandonedMutexException] { $held = $true }
-        if (!$held) { throw $busyError }
-        try { $response.result = Start-Task $params } finally { $lock.ReleaseMutex() }
+        $cancelled = $false
+        $follow = $null
+        $answered = $null
+        $chat = $null
+        $lease = $null
+        try { $response.result = Start-Task $params } finally {
+          Withdraw-Card
+          if ($lease) { $lease.Dispose() }
+          Exit-UI
+        }
       }
       default { $response.error = @{code=-32601; message='Method not found'} }
     }

@@ -27,7 +27,7 @@ export function geminiDockGuidance(provider: ServerProvider, resolve: M) {
         ),
     ready: windows
       ? msg(
-          "Choose Gemini Task or a specific model and Full access. Keep Gemini open on Windows to review requests.",
+          "Choose a model and Full access. Gemini opens automatically. Answer questions in K3 Code or in Gemini on Windows.",
         )
       : msg("Folder access detected. Choose Gemini Task and Full access in a connected project."),
     error: windows
@@ -106,6 +106,10 @@ const texts = new Map<string, string>([
     msg("The Gemini Web helper did not run on the Mac."),
   ],
   ["Gemini stopped partway through the task.", msg("Gemini stopped partway through the task.")],
+  [
+    "Gemini is waiting for your confirmation. Open Gemini on Windows.",
+    msg("Gemini is waiting for your confirmation. Open Gemini on Windows."),
+  ],
   [
     "Gemini is waiting for your confirmation. Open Gemini on the Mac.",
     msg("Gemini is waiting for your confirmation. Open Gemini on the Mac."),

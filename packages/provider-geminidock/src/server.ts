@@ -142,7 +142,16 @@ const create = Effect.fn("GeminiDock.create")(function* (input: MakeInput) {
     if (windows) {
       const probe = windowsProbe(windows);
       const report = yield* run(probe.command, probe.args);
-      return yield* decodeWindowsReport(report.stdout);
+      const state = yield* decodeWindowsReport(report.stdout);
+      if (state.step !== "open") return state;
+      // Mac と同じく初期設定での自動起動は一度だけ。定期確認では開き直さない。
+      const dir = windows.env.LOCALAPPDATA + "\\K3 Code\\GeminiDock";
+      return yield* Effect.gen(function* () {
+        yield* fs.makeDirectory(dir, { recursive: true });
+        yield* fs.makeDirectory(dir + "\\setup-open");
+        const launch = windowsProbe(windows, true);
+        return yield* decodeWindowsReport((yield* run(launch.command, launch.args)).stdout);
+      }).pipe(Effect.orElseSucceed(() => state));
     }
     const root = bundled ?? (yield* prepareRuntime(fs, home));
     const helper = root + "/gemini-ax-helper";
@@ -183,7 +192,7 @@ const create = Effect.fn("GeminiDock.create")(function* (input: MakeInput) {
           : "Check Python 3 and Xcode Command Line Tools on the host Mac.";
       case "ready":
         return windows
-          ? "Keep Gemini open on Windows and review requests there."
+          ? "Answer questions in K3 Code or in Gemini on Windows."
           : "Uses Gemini.app permissions. Stopping K3 Code does not cancel dispatched tasks.";
       default:
         return "Finish setup in Gemini management.";
@@ -292,12 +301,7 @@ const create = Effect.fn("GeminiDock.create")(function* (input: MakeInput) {
     selfInvocation,
     flavor: {
       driver: kind,
-      capabilities: windows
-        ? {
-            ...capabilities,
-            planning: { ...capabilities.planning, supportsStructuredQuestions: false },
-          }
-        : capabilities,
+      capabilities,
       promptFailure: geminiDockPromptFailure,
       registerExtensions: ({ runtime, withdrawUserInput }) =>
         runtime.handleExtNotification(
