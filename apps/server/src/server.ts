@@ -1554,7 +1554,7 @@ const layerMakeServer = Layer.unwrap(
           Layer.succeed(RuntimeLoad, readLoad),
           Layer.succeed(
             StartupAdmission,
-            makeAdmission(readLoad, { none: 6, elevated: 3, severe: 2 }),
+            makeAdmission(readLoad, { none: 6, elevated: 3, severe: 2 }, "30 seconds"),
           ),
         ),
       ),

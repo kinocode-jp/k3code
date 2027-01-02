@@ -107,3 +107,50 @@ it.effect("先頭の処理が終わらなくても、負荷が戻れば待って
     assert.deepEqual(started, ["a", "b"]);
   }),
 );
+
+it.effect("続けて枠を使う処理がいても、先に待つ処理を追い越さない", () =>
+  Effect.gen(function* () {
+    const admit = makeAdmission(() => "none", { none: 1, elevated: 1, severe: 1 });
+    const order: Array<string> = [];
+    const use = (id: string) =>
+      Effect.yieldNow.pipe(Effect.andThen(Effect.sync(() => order.push(id))), admit);
+    const busy = yield* use("busy").pipe(
+      Effect.repeat({ times: 19 }),
+      Effect.forkScoped({ startImmediately: true }),
+    );
+    yield* use("late");
+    yield* Fiber.join(busy);
+    assert.equal(order.length, 21);
+    assert.isBelow(order.indexOf("late"), 3);
+  }),
+);
+
+it.effect("保持の上限を過ぎた処理は、続けたまま枠を一度だけ返す", () =>
+  Effect.gen(function* () {
+    const admit = makeAdmission(() => "none", { none: 1, elevated: 1, severe: 1 }, "30 seconds");
+    const active = new Set<string>();
+    const hold = Effect.fnUntraced(function* (id: string) {
+      const gate = yield* Deferred.make<void>();
+      const fiber = yield* Effect.sync(() => active.add(id)).pipe(
+        Effect.andThen(Deferred.await(gate)),
+        Effect.ensuring(Effect.sync(() => active.delete(id))),
+        admit,
+        Effect.forkScoped,
+      );
+      return Deferred.succeed(gate, undefined).pipe(Effect.andThen(Fiber.join(fiber)));
+    });
+    const finishFirst = yield* hold("first");
+    yield* TestClock.adjust(0);
+    const finishSecond = yield* hold("second");
+    yield* TestClock.adjust("29 seconds");
+    assert.deepEqual([...active], ["first"]);
+    yield* TestClock.adjust("1 second");
+    assert.deepEqual([...active], ["first", "second"]);
+    yield* finishFirst;
+    const finishThird = yield* hold("third");
+    yield* TestClock.adjust("1 second");
+    assert.deepEqual([...active], ["second"]);
+    yield* finishSecond;
+    yield* finishThird;
+  }),
+);

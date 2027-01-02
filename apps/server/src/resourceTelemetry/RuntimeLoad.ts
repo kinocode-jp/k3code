@@ -2,9 +2,9 @@ import * as NodeModule from "node:module";
 import * as NodeOS from "node:os";
 import type { HostPressureLevel } from "@t3tools/contracts";
 import * as Context from "effect/Context";
+import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
-import * as Option from "effect/Option";
 import * as Semaphore from "effect/Semaphore";
 
 /** CPU とメモリの厳しい方を返す。`"memory"` を渡すとメモリだけを見る。 */
@@ -130,27 +130,51 @@ export function makeLoadReader(
 export function makeAdmission(
   read: ReadLoad,
   capacity: Readonly<Record<HostPressureLevel, number>>,
+  /** 過ぎた処理は続けたまま枠だけ返す。応答しない処理が残りを止め続けないようにする。 */
+  maxHold?: Duration.Input,
 ): Admission {
   const permits = Semaphore.makeUnsafe(capacity.none);
   let limit = capacity.none;
+  let waiting = 0;
   const refresh = Effect.suspend(() => {
     const next = capacity[read()];
     if (limit === next) return Effect.void;
     limit = next;
     return permits.resize(next);
-  }).pipe(Effect.uninterruptible);
-  const watchLoad = refresh.pipe(Effect.delay("1 second"), Effect.forever);
-  return (work) => {
-    const admitted = work.pipe(Effect.ensuring(refresh));
-    const queued = Effect.acquireUseRelease(
-      Effect.forkChild(watchLoad),
-      (watching) =>
-        permits.withPermits(1)(Fiber.interrupt(watching).pipe(Effect.andThen(admitted))),
-      Fiber.interrupt,
+  });
+  const watchLoad = refresh.pipe(Effect.uninterruptible, Effect.delay("1 second"), Effect.forever);
+  return (work) =>
+    Effect.uninterruptibleMask(
+      Effect.fnUntraced(function* (restore) {
+        yield* refresh;
+        // 空きだけを見て取ると、続けて枠を使う処理が先に待つ処理を追い越し続ける。
+        if (waiting > 0 || !(yield* permits.takeIfAvailable(1))) {
+          waiting++;
+          const watching = yield* Effect.forkChild(watchLoad);
+          yield* restore(permits.take(1)).pipe(
+            Effect.ensuring(
+              Effect.suspend(() => {
+                waiting--;
+                return Fiber.interrupt(watching);
+              }),
+            ),
+          );
+        }
+        let held = true;
+        const giveBack = Effect.suspend(() => {
+          if (!held) return Effect.void;
+          held = false;
+          return refresh.pipe(Effect.andThen(permits.release(1)), Effect.asVoid);
+        });
+        if (maxHold === undefined) return yield* restore(work).pipe(Effect.ensuring(giveBack));
+        const expiry = yield* giveBack.pipe(
+          Effect.uninterruptible,
+          Effect.delay(maxHold),
+          Effect.forkChild,
+        );
+        return yield* restore(work).pipe(
+          Effect.ensuring(Fiber.interrupt(expiry).pipe(Effect.andThen(giveBack))),
+        );
+      }),
     );
-    return refresh.pipe(
-      Effect.andThen(permits.withPermitsIfAvailable(1)(admitted)),
-      Effect.flatMap(Option.match({ onNone: () => queued, onSome: Effect.succeed })),
-    );
-  };
 }
