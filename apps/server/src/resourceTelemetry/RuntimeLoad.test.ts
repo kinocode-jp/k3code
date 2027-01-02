@@ -30,6 +30,7 @@ it("CPU 時間の差分を全接続で共有し、古い計測値や取得失敗
   assert.equal(read(), "none");
   assert.equal(advance(30), "severe");
   for (let i = 0; i < 32; i++) assert.equal(read(), "severe");
+  assert.equal(read("memory"), "none");
   assert.equal(samples, 2);
   assert.equal(advance(80), "severe");
   assert.equal(advance(200), "elevated");
@@ -37,6 +38,7 @@ it("CPU 時間の差分を全接続で共有し、古い計測値や取得失敗
   assert.equal(advance(0, 60_000), "none");
   commitFree = 1.25 * 1024 ** 3;
   assert.equal(advance(900), "severe");
+  assert.equal(read("memory"), "severe");
   commitFree = undefined;
   assert.equal(advance(900), "none");
   free = 1;
@@ -86,5 +88,22 @@ it.effect("32 件の起動待ちで枠を縮小しても実行中の処理を維
     for (const fiber of fibers) yield* Fiber.join(fiber);
     assert.equal(started.size, 32);
     assert.equal(active.size, 0);
+  }),
+);
+
+it.effect("先頭の処理が終わらなくても、負荷が戻れば待っている処理を始める", () =>
+  Effect.gen(function* () {
+    let load: HostPressureLevel = "severe";
+    const admit = makeAdmission(() => load, { none: 6, elevated: 2, severe: 1 });
+    const started: Array<string> = [];
+    yield* Effect.never.pipe(admit, Effect.forkScoped);
+    yield* TestClock.adjust(0);
+    for (const id of ["a", "b"])
+      yield* Effect.sync(() => started.push(id)).pipe(admit, Effect.forkScoped);
+    yield* TestClock.adjust("5 seconds");
+    assert.deepEqual(started, []);
+    load = "none";
+    yield* TestClock.adjust("1 second");
+    assert.deepEqual(started, ["a", "b"]);
   }),
 );

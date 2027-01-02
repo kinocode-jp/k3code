@@ -1096,6 +1096,8 @@ export class ProviderAdapter extends Context.Service<
     readonly superseded?: Effect.Effect<void>;
     /** The running process loads helpers from the installation that an update replaces. */
     readonly requiresInstallationWhileRunning?: boolean;
+    /** 開始時ではなくターン内でプロセスを起動し、起動枠もアダプター自身が取る。 */
+    readonly admitsOwnStartup?: boolean;
     /** Start importing code in the background without constructing a session or running the CLI. */
     readonly preload?: Effect.Effect<void>;
     /** Captured before opening each shared runtime. */

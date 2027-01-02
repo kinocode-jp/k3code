@@ -75,11 +75,14 @@ import * as RuntimeLayer from "./runtimeLayer.ts";
 import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
 import * as ThreadViewers from "./ThreadViewers.ts";
 import * as ProviderSessionManager from "./ProviderSessionManager.ts";
-import { RuntimeLoad } from "../resourceTelemetry/RuntimeLoad.ts";
+import { makeAdmission, RuntimeLoad, StartupAdmission } from "../resourceTelemetry/RuntimeLoad.ts";
 import * as CommandOutputHub from "./CommandOutputHub.ts";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 
 const layerTestDatabase = SqlitePersistence.layerMemory;
+const layerSingleStartup = Layer.sync(StartupAdmission, () =>
+  makeAdmission(() => "none", { none: 1, elevated: 1, severe: 1 }),
+);
 const layerTestStores = Layer.merge(EventStore.layer, ProjectionStore.layer).pipe(
   Layer.provide(layerTestDatabase),
 );
@@ -1289,7 +1292,7 @@ it.effect("別の起動が枠を占めている間は再開待ちのセッショ
             blockOpen
               ? Deferred.succeed(started, undefined).pipe(Effect.andThen(Deferred.await(release)))
               : Effect.void,
-        }).pipe(Layer.provide(Layer.succeed(RuntimeLoad, () => "severe"))),
+        }).pipe(Layer.provide(layerSingleStartup)),
       ),
     );
   }),
@@ -1359,7 +1362,7 @@ it.effect("更新待ちの起動は枠を持たず、動作中のセッション
             ProviderInstallationGate.ProviderInstallationGate,
             gate,
           ),
-        }).pipe(Layer.provide(Layer.succeed(RuntimeLoad, () => "severe"))),
+        }).pipe(Layer.provide(layerSingleStartup)),
       ),
     );
   }).pipe(Effect.provide(ProviderInstallationGate.layer)),
@@ -1988,7 +1991,11 @@ it.effect.each([
             ...(canResumeAfterRestart === undefined ? {} : { canResumeAfterRestart }),
             ...(runtimeIdleTimeoutMs === undefined ? {} : { runtimeIdleTimeoutMs }),
           }).pipe(
-            Layer.provide(Layer.succeed(RuntimeLoad, () => (loadedHost ? "severe" : "none"))),
+            Layer.provide(
+              Layer.succeed(RuntimeLoad, (resource) =>
+                loadedHost && resource === "memory" ? "severe" : "none",
+              ),
+            ),
           ),
         ),
       );

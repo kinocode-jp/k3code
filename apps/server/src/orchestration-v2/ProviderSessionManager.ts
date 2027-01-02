@@ -42,6 +42,7 @@ import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as FiberSet from "effect/FiberSet";
 import * as FileSystem from "effect/FileSystem";
+import { identity } from "effect/Function";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
@@ -72,7 +73,7 @@ import {
   type McpProviderSessionTools,
 } from "@t3tools/provider-core/server/mcpSession";
 import * as HostProcess from "@t3tools/shared/HostProcess";
-import { makeAdmission, RuntimeLoad } from "../resourceTelemetry/RuntimeLoad.ts";
+import { RuntimeLoad, StartupAdmission } from "../resourceTelemetry/RuntimeLoad.ts";
 import * as McpGateway from "../mcp/McpGateway.ts";
 import { agentTools, resolveAgentTools } from "../mcp/resolveAgentTools.ts";
 import {
@@ -530,7 +531,7 @@ export const layerWithOptions = (
     Effect.gen(function* () {
       const registry = yield* ProviderAdapterRegistry.ProviderAdapterRegistryV2;
       const readLoad = yield* RuntimeLoad;
-      const admitStartup = makeAdmission(readLoad, { none: 6, elevated: 2, severe: 1 });
+      const admitStartup = yield* StartupAdmission;
       const platform = yield* HostProcess.Platform;
       const fileSystem = yield* FileSystem.FileSystem;
       const prepareTextCache = yield* DocumentText.makeAttachmentTextPreparer();
@@ -767,7 +768,8 @@ export const layerWithOptions = (
             yield* Effect.sleep(Duration.millis(delay));
             elapsed += delay;
             if (elapsed >= timeout) break;
-            const load = readLoad();
+            // CPU の混雑では解放しない。続きの送信で起動し直すと、さらに CPU を使う。
+            const load = readLoad("memory");
             if (load === "none" || (load === "elevated" && elapsed < 60_000)) continue;
             const entry = (yield* Ref.get(sessions)).get(sessionKey(runtime.providerSessionId));
             if (entry?.runtime !== runtime) return false;
@@ -2871,10 +2873,12 @@ export const layerWithOptions = (
         eventSubscribers: LiveSessionEntry["eventSubscribers"],
         preparingCompactions: LiveSessionEntry["preparingCompactions"],
         readyCompactions: LiveSessionEntry["readyCompactions"],
+        admitsOwnStartup: boolean,
       ): ProviderAdapter.ProviderAdapterSessionRuntime => {
         const providerSessionId = runtime.providerSessionId;
         // 起動待ちがアイドル期限を超えても、この要求が使うプロセスは解放しない。
         const startThread = Effect.fnUntraced(function* <A, E, R>(work: Effect.Effect<A, E, R>) {
+          if (admitsOwnStartup) return yield* work;
           const key = `startup:${yield* Effect.fiberId}`;
           return yield* Effect.acquireUseRelease(
             markBusy(providerSessionId, key, runtime).pipe(Effect.orElseSucceed(() => false)),
@@ -3966,7 +3970,7 @@ export const layerWithOptions = (
                               input.initialProviderItemIdentityVersion,
                           }),
                     })
-                    .pipe(admitStartup),
+                    .pipe(adapter.admitsOwnStartup ? identity : admitStartup),
                   requestIdleRelease && adapter.requiresInstallationWhileRunning
                     ? { scope: sessionScope, requestIdleRelease, closed: sessionClosed }
                     : undefined,
@@ -4014,6 +4018,7 @@ export const layerWithOptions = (
                 eventSubscribers,
                 preparingCompactions,
                 readyCompactions,
+                adapter.admitsOwnStartup === true,
               );
               const shared =
                 runtime.providerSession.capabilities.sessions

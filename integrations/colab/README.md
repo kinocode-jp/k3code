@@ -13,7 +13,7 @@ Web 版とデスクトップ版では、設定またはコマンドパレット�
 & $python -I -S -X utf8 -u $entry --prepare $uv $script
 ```
 
-3. `t3_mcp_server_update` に対象の `projectId` と名前 `colab-gpu` を指定し、コマンドを `$python`、引数を `["-I", "-S", "-X", "utf8", "-u", $entry, $uv, $script]` とします。環境変数は元の設定を引き継ぎます。変更は新たな接続から有効です。
+3. `t3_mcp_server_update` に対象の `projectId` と名前 `colab-gpu` を指定し、コマンドを `$python`、引数を `["-I", "-S", "-X", "utf8", "-u", $entry, $uv, $script]` とします。`env` は自動では引き継がれません。元の設定にある `K3_COLAB_HOME` と、`K3_COLAB_STORAGE`、`K3_COLAB_DRIVE_ROOT`、`K3_COLAB_DRIVE_FOLDER` のうち設定済みのものを、同じ値で `env` に指定します。変更は新たな接続から有効です。
 
 プロジェクトの設定は共通設定に優先します。保存先や有効状態を共通設定で変える前に、同じプロジェクトと名前を指定して `server: null` で個別設定を外します。元のスクリプトの更新後は通常起動に戻るので、再度一覧を作成します。
 

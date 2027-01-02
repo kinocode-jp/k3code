@@ -100,6 +100,7 @@ import {
 } from "../../provider/ClaudeModelCatalog.ts";
 import { resolveProviderCatalog } from "../../provider/ModelManifest.ts";
 import * as ProviderInstallationGate from "../../provider/ProviderInstallationGate.ts";
+import { StartupAdmission } from "../../resourceTelemetry/RuntimeLoad.ts";
 import { withInlineContext } from "../ContextHandoffDelivery.ts";
 import { WorkflowAgentTranscriptReadObserver } from "../workflowAgentTranscript.ts";
 import * as ClaudeAdapter from "./ClaudeAdapter.ts";
@@ -1160,13 +1161,18 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
                 if (input.onStartupPhase !== undefined) yield* input.onStartupPhase("mcp");
               }),
           },
-        });
+        }).pipe(
+          Effect.provideService(StartupAdmission, (work) =>
+            Effect.sync(() => log.push("admit")).pipe(Effect.andThen(work)),
+          ),
+        );
         assert.deepStrictEqual(log, []);
         assert.equal(h.runtime.providerSession.startupPhase, "launch");
 
         yield* h.startTurn("Hello");
         assert.deepStrictEqual(log, [
           `enter ${ClaudeAdapter.CLAUDE_DEFAULT_INSTANCE_ID}`,
+          "admit",
           "open query",
           "exit",
         ]);

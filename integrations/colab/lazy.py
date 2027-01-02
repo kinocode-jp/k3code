@@ -137,6 +137,9 @@ if __name__ == "__main__":
     if sys.argv[1:2] == ["--prepare"]:
         prepare(command, target)
     else:
+        # 一覧は保存済みの内容で答えるため、設定漏れは最初のツール実行まで表に出ない。
+        if not os.environ.get("K3_COLAB_HOME"):
+            sys.exit("K3_COLAB_HOME を MCP 設定の env に指定してください")
         # 入力スレッドがプロセス終了時に標準入力のバッファをロックしないようにする。
         import io
         source = io.BufferedReader(io.FileIO(sys.stdin.fileno(), "rb", closefd=False))
