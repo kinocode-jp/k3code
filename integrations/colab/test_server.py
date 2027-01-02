@@ -1,5 +1,6 @@
 """実際の計算枠を使わず、ジョブごとの回収・解放と送信範囲を検証する。"""
 
+import io
 import json
 import os
 import posixpath
@@ -10,11 +11,52 @@ from unittest.mock import MagicMock, patch
 
 os.environ.setdefault("K3_COLAB_HOME", os.getcwd())
 import server
+import lazy
 
 run_cli = server.command
 
 
 class ColabTest(unittest.TestCase):
+    def test_discovery_without_worker_and_single_handoff(self):
+        with TemporaryDirectory() as root:
+            script = Path(root, "colab-gpu.py")
+            script.write_text("1")
+            catalog = Path(root, "catalog.json")
+            tools = {"tools": [{"name": "colab_status"}]}
+            catalog.write_bytes(lazy.wire({
+                "digest": lazy.fingerprint(script),
+                "hello": {"protocolVersion": "2025-11-25"},
+                "responses": {"tools/list": tools, "ping": {}},
+            }))
+            init = lazy.wire({"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {
+                "protocolVersion": "2025-06-18", "clientInfo": {"name": "test", "version": "1"},
+                "capabilities": {},
+            }})
+            ready = lazy.wire({"jsonrpc": "2.0", "method": "notifications/initialized"})
+            listing = lazy.wire({"jsonrpc": "2.0", "id": "list", "method": "tools/list"})
+            call = lazy.wire({"jsonrpc": "2.0", "id": 0, "method": "tools/call", "params": {
+                "name": "colab_status", "arguments": {},
+            }})
+            discovery = init + ready + listing
+            command = ["uv", str(script)]
+            output = io.BytesIO()
+            with patch.object(lazy, "forward") as forward:
+                lazy.serve(command, catalog, io.BytesIO(discovery), output)
+                forward.assert_not_called()
+                first, second = map(json.loads, output.getvalue().splitlines())
+                self.assertEqual(first["result"]["protocolVersion"], "2025-06-18")
+                self.assertEqual(second, {"jsonrpc": "2.0", "id": "list", "result": tools})
+                source = io.BytesIO(discovery + call)
+                lazy.serve(command, catalog, source, output)
+                forward.assert_called_once_with(command, call, [init, ready], source, output)
+                self.assertEqual(source.read(), b"")
+                forward.reset_mock()
+                script.write_text("2")
+                source = io.BytesIO(discovery)
+                lazy.serve(command, catalog, source, output)
+                forward.assert_called_once_with(command, b"", [], source, output)
+                self.assertEqual(source.read(), discovery)
+
     def test_browser_login_keeps_colab_separate_from_drive(self):
         import io
         client = {"client_id": "test", "client_secret": "test"}

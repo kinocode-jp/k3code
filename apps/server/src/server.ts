@@ -258,6 +258,12 @@ import * as ServiceLauncherClient from "./cloud/serviceLauncherClient.ts";
 import * as ProcessDiagnostics from "./diagnostics/ProcessDiagnostics.ts";
 import * as HistoryReads from "./diagnostics/HistoryReads.ts";
 import * as HostResources from "./resourceTelemetry/HostResources.ts";
+import {
+  makeAdmission,
+  makeLoadReader,
+  RuntimeLoad,
+  StartupAdmission,
+} from "./resourceTelemetry/RuntimeLoad.ts";
 import * as ProcessResourceMonitor from "./diagnostics/ProcessResourceMonitor.ts";
 import * as TraceDiagnostics from "./diagnostics/TraceDiagnostics.ts";
 import * as TriageService from "./triage/TriageService.ts";
@@ -1162,6 +1168,7 @@ const layerMakeRoutes = Layer.mergeAll(
 
 const layerMakeServer = Layer.unwrap(
   Effect.gen(function* () {
+    const readLoad = makeLoadReader(yield* HostProcess.Platform);
     const config = yield* ServerConfig.ServerConfig;
     // Before anything opens the database: one server per K3 home.
     const ownership = yield* ServerOwnership.acquireServerOwnership(config.serverRuntimeStatePath);
@@ -1542,6 +1549,15 @@ const layerMakeServer = Layer.unwrap(
       Layer.provide(VcsProcess.layer),
       Layer.provideMerge(AgentScopeLive.layer),
       Layer.provideMerge(layerPlatformServices),
+      Layer.provide(
+        Layer.merge(
+          Layer.succeed(RuntimeLoad, readLoad),
+          Layer.succeed(
+            StartupAdmission,
+            makeAdmission(readLoad, { none: 6, elevated: 3, severe: 2 }, "30 seconds"),
+          ),
+        ),
+      ),
       Layer.provideMerge(FeatureFlags.layer),
       Layer.provide(Layer.succeed(HostProcess.InvokedAs, invokedAs)),
     );

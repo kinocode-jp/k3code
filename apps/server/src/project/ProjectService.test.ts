@@ -228,6 +228,67 @@ const layerProjectServiceDependencies = Layer.mergeAll(
   Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
 );
 
+it.effect("遅いフォルダー探索の完了から次の探索まで間隔を空ける", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const fs = yield* FileSystem.FileSystem;
+    const projectId = ProjectId.make("project:slow-scan");
+    const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped());
+    yield* sql`INSERT INTO projection_projects ${sql.insert({
+      project_id: projectId,
+      title: "test",
+      workspace_root: root,
+      scripts_json: "[]",
+      created_at: "2026-10-01T00:00:00.000Z",
+      updated_at: "2026-10-01T00:00:00.000Z",
+      deleted_at: null,
+      auto_pull: 0,
+    })}`;
+    const started = yield* Deferred.make<void>();
+    const release = yield* Deferred.make<void>();
+    const completed = yield* Queue.unbounded<void>();
+    let scans = 0;
+    const service = yield* ProjectService.make.pipe(
+      Effect.provideService(FileSystem.FileSystem, {
+        ...fs,
+        readDirectoryEntries: () =>
+          Effect.gen(function* () {
+            scans++;
+            yield* Deferred.succeed(started, undefined);
+            yield* Deferred.await(release);
+            return [];
+          }),
+      }),
+    );
+    const tracer = Tracer.make({
+      span(options) {
+        const span = new Tracer.NativeSpan(options);
+        const end = span.end.bind(span);
+        span.end = (...args) => {
+          end(...args);
+          if (span.name === "ProjectService.syncFolders") Queue.offerUnsafe(completed, undefined);
+        };
+        return span;
+      },
+    });
+    const read = service.getById(projectId).pipe(Effect.withTracer(tracer));
+    yield* read;
+    yield* Deferred.await(started);
+    yield* TestClock.adjust("1 minute");
+    yield* read;
+    yield* Deferred.succeed(release, undefined);
+    yield* Queue.take(completed);
+    yield* TestClock.adjust("1 second");
+    yield* read;
+    yield* TestClock.adjust("1 second");
+    assert.equal(scans, 1);
+    yield* TestClock.adjust("30 seconds");
+    yield* read;
+    yield* Queue.take(completed);
+    assert.equal(scans, 2);
+  }).pipe(Effect.provide(layerProjectServiceDependencies)),
+);
+
 it.effect("a retry finishes saving project actions after a settings write failure", () =>
   Effect.gen(function* () {
     const settings = yield* ServerSettings.ServerSettingsService;

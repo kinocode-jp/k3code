@@ -45,6 +45,9 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
+import * as Schedule from "effect/Schedule";
+import * as Sink from "effect/Sink";
+import { RuntimeLoad } from "./resourceTelemetry/RuntimeLoad.ts";
 import { rpcInitialItems } from "./rpcInitialItems.ts";
 import { subscribeChatGptHandoff } from "./provider/CodexChatGptHandoff.ts";
 import {
@@ -1889,10 +1892,23 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
       );
     });
 
+    const readLoad = yield* RuntimeLoad;
+    // 一覧の再取得だけを調整する。開いている会話の差分は別の購読で直送する。
+    const shellSchedule = Schedule.forever.pipe(
+      Schedule.addDelay(() =>
+        Effect.sync(() => {
+          const load = readLoad();
+          return Duration.millis(load === "severe" ? 200 : load === "elevated" ? 100 : 50);
+        }),
+      ),
+    );
     const toShellStream = <E, R>(stream: Stream.Stream<ShellApplicationEvent, E, R>) =>
       stream.pipe(
-        Stream.groupedWithin(SHELL_EVENT_BATCH_SIZE, Duration.millis(50)),
-        Stream.mapEffect((events) => projectShellItems(Array.from(events))),
+        Stream.aggregateWithin(
+          Sink.take<ShellApplicationEvent>(SHELL_EVENT_BATCH_SIZE),
+          shellSchedule,
+        ),
+        Stream.mapEffect(projectShellItems),
         Stream.flatMap(Stream.fromIterable),
       );
 
