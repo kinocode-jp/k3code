@@ -657,7 +657,9 @@ print(json.dumps([shell, json.loads(called[1])["content"][0]["text"], image.read
       );
       const script = String.raw`
 $ErrorActionPreference = 'Stop'
-[Console]::OutputEncoding = $utf8 = [Text.UTF8Encoding]::new($false)
+$utf8 = [Text.UTF8Encoding]::new($false)
+# 日本語版 Windows の既定から始め、k3 が自分で UTF-8 に切り替えることを確かめる。
+[Console]::OutputEncoding = [Text.Encoding]::GetEncoding(932)
 . ([scriptblock]::Create($env:K3_GEMINI_RELAY))
 $project = $env:K3_GEMINI_PROJECT
 $session = 's'

@@ -3,6 +3,8 @@
 const client = String.raw`
 $dir = '__FOLDER__'
 $utf8 = [Text.UTF8Encoding]::new($false)
+# Gemini は UTF-8 以外の出力をエラーにするため、日本語版 Windows の既定のままにしない。
+[Console]::OutputEncoding = $utf8
 $verb, $rest = $args
 if ($verb -eq 'wait') { $id = $rest }
 elseif ($verb -in 'sh','tool') {
