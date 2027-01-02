@@ -43,6 +43,12 @@ $cr = [string][char]13
 $answer = Convert-TaskText ("one" + $cr + $lf + "two" + $cr + "three")
 $label = @{Current=@{ClassName='cdk-visually-hidden screen-reader-user-query-label'; Name='あなたが送信したメッセージ 接続確認OK とだけ返してください'}}
 $body = @{Current=@{ClassName=''; Name='別の依頼'}}
+$url = @{Current=@{ClassName='';Name='https://example.org/1';ControlType=@{ProgrammaticName='ControlType.Hyperlink'}}}
+$spoken = @{Current=@{ClassName='screen-reader-user-query-label';Name='あなたが送信したメッセージ https://example.org/1 を確認'}}
+if (!(Test-QueryText @($spoken,$url) 'https://example.org/1 を確認')) { throw 'label beside link' }
+if (Test-QueryText @($spoken,$url) 'https://example.org/1') { throw 'partial link prompt' }
+$spoken.Current.Name = 'あなたが送信したメッセージ https://exam…'
+if (!(Test-QueryText @($spoken,$url) 'https://example.org/1')) { throw 'truncated link label' }
 $chat = 'app/12345678'
 $follow = @{prior='card1';question='好きな色はどちらですか？';choice='青'}
 $summary = @{Current=@{ClassName='screen-reader-user-query-label';Name='あなたが送信したメッセージ 1 件の質問に回答しました 好きな色はどちらですか？ 青'}}
@@ -301,6 +307,18 @@ if (Get-RequestChat $v $text $null) { throw 'existing chat before dispatch' }
 $known = @()
 $chat = Get-RequestChat $v $text $null
 if ($chat -cne 'app/abcdefgh') { throw 'chat not found' }
+$linked = New-Object PSObject
+$linked | Add-Member ScriptMethod FindAll {
+  $types = @($args[1].GetConditions() | ForEach-Object { $_.Value })
+  foreach ($part in @(@('Text','[PR #133]('),@('Hyperlink','https://example.org/pull/133'),@('Text',') を確認'))) {
+    if ($types -contains [System.Windows.Automation.ControlType]::($part[0]).Id) { @{Current=@{Name=$part[1]}} }
+  }
+}
+$plain = $v.query
+$v.query = $linked
+if (!(Get-RequestChat $v '[PR #133](https://example.org/pull/133) を確認' $null)) { throw 'linked prompt lost' }
+if (Get-RequestChat $v '[PR #133](https://example.org/pull/134) を確認' $null) { throw 'another link matched' }
+$v.query = $plain
 $url = 'https://gemini.google.com/app/other1234'
 if (Get-RequestChat $v $text $null) { throw 'identical prompt in another chat' }
 $url = 'https://gemini.google.com/app/abcdefgh'

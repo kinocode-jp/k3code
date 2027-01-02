@@ -20,9 +20,12 @@ function Get-RequestChat($view, $text, $responseId) {
   if (!$id -or !$view.query -or ($expected -and $id -cne $expected)) { return }
   if (!$expected -and ($known -ccontains $id -or ($folder -and $view.folder -and $view.folder.Current.Name -ne [IO.Path]::GetFileName($folder)))) { return }
   if ($responseId -and $view.response.Current.AutomationId -cne $responseId) { return }
+  # Gemini は依頼の URL をリンクに変える。リンクの文字は Text としては現れない。
+  $type = [System.Windows.Automation.AutomationElement]::ControlTypeProperty
   $nodes = $view.query.FindAll([System.Windows.Automation.TreeScope]::Descendants,
-    [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ControlTypeProperty,
-      [System.Windows.Automation.ControlType]::Text))
+    [System.Windows.Automation.OrCondition]::new(
+      [System.Windows.Automation.PropertyCondition]::new($type,[System.Windows.Automation.ControlType]::Text),
+      [System.Windows.Automation.PropertyCondition]::new($type,[System.Windows.Automation.ControlType]::Hyperlink)))
   $prior = $view.prior.Current.AutomationId
   if ($prior -ceq $lastResponse) {
     if (Test-QueryText $nodes $text) { return $id }

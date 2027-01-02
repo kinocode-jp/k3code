@@ -10,15 +10,19 @@ function Convert-TaskText([string]$text) {
 
 function Get-QueryText($nodes) {
   $label = $null
+  $plain = $false
   $parts = foreach ($node in $nodes) {
     $item = $node.Current
-    if ($item.ClassName -match 'screen-reader-user-query') { $label = $item.Name }
-    else { $item.Name }
+    if ($item.ClassName -match 'screen-reader-user-query') { $label = $item.Name; continue }
+    if ($item.ControlType.ProgrammaticName -ne 'ControlType.Hyperlink') { $plain = $true }
+    $item.Name
   }
-  if ($parts) { return @{body=$true;text=($parts -join ' ')} }
-  if ($label -cmatch '^(?:あなたが送信したメッセージ|You said|Your message|你说|您说|你发送的消息|您发送的消息)[:：]?\s+([\s\S]+)$') {
-    return @{text=$Matches[1]}
+  $spoken = if ($label -cmatch '^(?:あなたが送信したメッセージ|You said|Your message|你说|您说|你发送的消息|您发送的消息)[:：]?\s+([\s\S]+)$') { $Matches[1] }
+  # 短文のリンクだけが要素として現れても、ラベルにある残りの文を落とさない。
+  if ($parts -and ($plain -or !$spoken -or @($parts | Where-Object { !$spoken.Contains($_) }).Count)) {
+    return @{body=$true;text=($parts -join ' ')}
   }
+  if ($spoken) { return @{text=$spoken} }
 }
 
 function Test-QueryText($nodes, $text) {
@@ -335,6 +339,8 @@ while ($null -ne ($line = $pending.GetAwaiter().GetResult())) {
       default { $response.error = @{code=-32601; message='Method not found'} }
     }
   } catch {
+    # 画面の文だけでは失敗した箇所が分からない。例外の文は依頼の内容を含みうるので、種類と場所だけを残す。
+    [Console]::Error.WriteLine("$($_.Exception.GetBaseException().GetType().FullName) $($_.ScriptStackTrace -replace '\r?\n',' < ')")
     $detail = $_.Exception.Message
     if ($detail -notin @($setupError,$busyError,$resultError,$folderError,$modelError,$timeoutError)) { $detail = $setupError }
     $response.error = @{code=-32603; message=$detail}

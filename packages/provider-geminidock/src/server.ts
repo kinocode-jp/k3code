@@ -344,6 +344,12 @@ const create = Effect.fn("GeminiDock.create")(function* (input: MakeInput) {
             acpMcpServers: [],
             httpMcpServers: [],
             spawn: yield* makeSpawn(options.cwd, processEnvironment),
+            ...(windows
+              ? {
+                  onStderr: (detail: string) =>
+                    Effect.logWarning("Gemini Web bridge failed", { detail: detail.trim() }),
+                }
+              : {}),
           }),
         );
         return yield* Effect.service(Runtime.AcpSessionRuntime).pipe(Effect.provide(context));
