@@ -11,7 +11,14 @@ const description =
 
 const milestones = [
   {
-    badge: "Latest · v0.2.69",
+    badge: "Latest · v0.2.70",
+    title: "Fewer Gemini Web failures on Windows, and limits under heavy load",
+    detail:
+      "On Windows, Gemini Web tasks could fail when the request contained a link, or stop before sending because a new chat was not ready yet. Both are fixed. If the Gemini window is blank, K3 Code now tells you how to recover. When many threads run at once and your computer is under heavy load, K3 Code now limits how many agents start and how many Git operations run at the same time.",
+    zh: "修复了 Windows 版 Gemini Web 的两个问题：请求中包含链接时任务可能失败，以及新会话尚未准备好时可能在发送前中止。如果 Gemini 窗口一片空白，K3 Code 现在会提示恢复方法。此外，同时运行大量会话导致电脑负载较高时，K3 Code 会限制同时启动的智能体和同时执行的 Git 操作数量。",
+  },
+  {
+    badge: "v0.2.69",
     title: "Use GitHub and K3 Code tools from Gemini Web",
     detail:
       "Gemini Web threads can now run commands that need your computer's sign-ins, such as GitHub commands and git push. They can also use K3 Code tools, including the browser and thread tools. This works on Mac and Windows, and fixes an issue on Japanese Windows where command output containing Japanese text could fail. On Windows, you can now start a task in another thread while a permission request from the Gemini app is waiting for your answer.",
