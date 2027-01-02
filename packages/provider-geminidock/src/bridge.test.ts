@@ -220,7 +220,10 @@ ${windowsText}
 function Write-Frame($frame) { $script:events += $frame.method }
 function Send-Update($update) { $script:events += $update.sessionUpdate }
 function Test-Cancel { return $cancelled }
-function Get-View { return $v }
+function Get-View {
+  if ($late -and !--$script:late) { $script:v.picker = $true }
+  return $v
+}
 if ((Read-Card @{cards=@(@{})}).key -ne 'unreadable') { throw 'detached card' }
 function Read-Card { return $script:prompt }
 $events = @()
@@ -283,11 +286,22 @@ $linkButton = New-Object PSObject
 $linkButton | Add-Member ScriptMethod GetCurrentPattern { return $this }
 $linkButton | Add-Member ScriptMethod Invoke {
   $script:opened++
-  $script:v = @{fresh=$true;picker=$true;edit=@(@{Current=@{ClassName='ql-blank'}})}
+  $script:v = @{fresh=$true;edit=@(@{Current=@{ClassName='ql-blank'}})}
+  $script:late = 3
 }
 $v.response = @{Current=@{AutomationId=$lastResponse}}
 $parked = @(Open-Task $null $ready)
 if ($opened -ne 1 -or $parked -cnotcontains 'app/abcdefgh' -or !$v.fresh -or $lastResponse -or $lastChat) { throw 'approval reused' }
+$setupError = 'setup'
+$blankError = 'blank'
+$chatUrl = $url
+foreach ($case in @(@('app://bundle/src/top_bar/top_bar.html','blank'),@('https://gemini.google.com/app','setup'))) {
+  $url = $case[0]
+  $v = @{document=$doc;edit=@();stop=@();cards=@()}
+  $problem = & { function Start-Sleep {}; try { Wait-Dispatch $null } catch { $_.Exception.Message } }
+  if ($problem -cne $case[1]) { throw "wrong guidance: $problem" }
+}
+$url = $chatUrl
 $v = $ready
 $v.cards = @()
 $v.query = $null

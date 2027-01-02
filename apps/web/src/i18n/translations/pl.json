@@ -40207,6 +40207,7 @@
   "5e67389348caf97d": "Gemini did not return a complete result. Check the task on Windows.",
   "f5578416c2669af2": "Another Gemini task is running on Windows. Wait for it to finish.",
   "db9da2c43f8c5ee5": "Open an empty Gemini task on Windows and attach this project folder. Leave the input box empty.",
+  "bf415ac2037b81eb": "Gemini's window is blank. Bring it to the front once on Windows, then try again.",
   "caba0d2991f8a230": "Zaawansowane",
   "f1dda22dd1fee9bf": "Install newer provider CLIs when no agent is working. Needs provider update checks; pinned or manually installed CLIs are left alone.",
   "f3198ade4e95d5ae": "Ten interwał konfiguruje się tutaj, a następnie współdzielona zasada aktywności w tle decyduje, czy sondy dostawców mogą działać, gdy uruchomi się licznik. Niestandardowe interwały pojawiają się jako Zaawansowane w ustawieniach utrzymania.",

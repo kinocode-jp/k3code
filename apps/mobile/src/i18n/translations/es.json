@@ -24266,6 +24266,7 @@
   "5e67389348caf97d": "Gemini did not return a complete result. Check the task on Windows.",
   "f5578416c2669af2": "Another Gemini task is running on Windows. Wait for it to finish.",
   "db9da2c43f8c5ee5": "Open an empty Gemini task on Windows and attach this project folder. Leave the input box empty.",
+  "bf415ac2037b81eb": "Gemini's window is blank. Bring it to the front once on Windows, then try again.",
   "e127a4080352792f": "Conéctate para cargar los modelos",
   "4a5edce8eacf5f5a": "Quitar conexión incompleta",
   "76a590ec14e574b9": "No se pudo abrir la documentación del proveedor.",

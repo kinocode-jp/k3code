@@ -30611,6 +30611,7 @@
   "5e67389348caf97d": "未收到 Gemini 的完整结果。请在 Windows 上检查任务。",
   "f5578416c2669af2": "Windows 上有其他 Gemini 任务正在运行。请等待任务完成。",
   "db9da2c43f8c5ee5": "请在 Windows 版 Gemini 中新建任务并附加此项目文件夹。请保持输入框为空。",
+  "bf415ac2037b81eb": "Gemini 窗口一片空白。请在 Windows 上将 Gemini 窗口切换到前台一次，然后重试。",
   "caba0d2991f8a230": "高级",
   "f1dda22dd1fee9bf": "Install newer provider CLIs when no agent is working. Needs provider update checks; pinned or manually installed CLIs are left alone.",
   "f3198ade4e95d5ae": "在此设置间隔；计时结束后，由共享的后台活动策略决定是否检查提供方。自定义间隔在维护设置中显示为“高级”。",

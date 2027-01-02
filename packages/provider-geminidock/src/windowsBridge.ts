@@ -295,6 +295,7 @@ $models = ConvertFrom-Json '${JSON.stringify([defaultModel, ...appModels])}'
 $modelError = 'Gemini could not switch models or send the request.'
 $folderError = "Gemini could not use this project's folder. Check that Gemini management lists it as connected."
 $setupError = 'Open an empty Gemini task on Windows and attach this project folder. Leave the input box empty.'
+$blankError = "Gemini's window is blank. Bring it to the front once on Windows, then try again."
 $busyError = 'Another Gemini task is running on Windows. Wait for it to finish.'
 $timeoutError = 'The task did not finish in time. It may still be running in Gemini.'
 $resultError = 'Gemini did not return a complete result. Check the task on Windows.'
@@ -342,7 +343,7 @@ while ($null -ne ($line = $pending.GetAwaiter().GetResult())) {
     # 画面の文だけでは失敗した箇所が分からない。例外の文は依頼の内容を含みうるので、種類と場所だけを残す。
     [Console]::Error.WriteLine("$($_.Exception.GetBaseException().GetType().FullName) $($_.ScriptStackTrace -replace '\r?\n',' < ')")
     $detail = $_.Exception.Message
-    if ($detail -notin @($setupError,$busyError,$resultError,$folderError,$modelError,$timeoutError)) { $detail = $setupError }
+    if ($detail -notin @($setupError,$blankError,$busyError,$resultError,$folderError,$modelError,$timeoutError)) { $detail = $setupError }
     $response.error = @{code=-32603; message=$detail}
   }
   Write-Frame $response

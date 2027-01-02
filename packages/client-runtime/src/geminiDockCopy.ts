@@ -80,6 +80,10 @@ const texts = new Map<string, string>([
     ),
   ],
   [
+    "Gemini's window is blank. Bring it to the front once on Windows, then try again.",
+    msg("Gemini's window is blank. Bring it to the front once on Windows, then try again."),
+  ],
+  [
     "Allow K3 Code under Accessibility in System Settings on the Mac, then try again.",
     msg("Allow K3 Code under Accessibility in System Settings on the Mac, then try again."),
   ],
