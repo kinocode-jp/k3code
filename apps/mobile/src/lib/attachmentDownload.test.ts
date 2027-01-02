@@ -1,3 +1,4 @@
+import { retainRelayPlayback } from "./relayPlayback";
 import { it } from "@effect/vitest";
 import { afterEach, beforeEach, describe, expect, vi } from "vite-plus/test";
 
@@ -140,10 +141,14 @@ it.effect("Androidのリレー動画は再生要求まで取得せず、URL再�
     const complete = Promise.withResolvers<Uint8Array>();
     const addListener = vi.fn();
     const videoAuthority = vi.fn().mockReturnValue("app.relayvideo");
+    const startMediaServer = vi.fn().mockResolvedValue(0);
     mocks.videoBridge.mockReturnValueOnce({
+      startMediaServer,
       addListener,
       videoAuthority,
-      completeVideoRead: (_id: string, bytes: Uint8Array) => complete.resolve(bytes),
+      completeVideoRead: (id: string, bytes: Uint8Array) => {
+        if (id === "1") complete.resolve(bytes);
+      },
     });
     const source = {
       key: "stream",
@@ -154,6 +159,46 @@ it.effect("Androidのリレー動画は再生要求まで取得せず、URL再�
     try {
       const uri = yield* relayAssets.resolve(source);
       expect(uri).toMatch(/^content:\/\/app\.relayvideo\//u);
+      for (const audio of [
+        { key: "voice", url: "https://host/voice", mimeType: "audio/aac" },
+        { key: "song", url: "https://host/song.mp3?revision=2" },
+      ]) {
+        const audioUri = yield* relayAssets.resolve({ ...audio, fetch: source.fetch });
+        expect(audioUri).toMatch(/^content:\/\/app\.relayvideo\//u);
+        relayAssets.invalidate(audio.key);
+      }
+      expect(source.fetch).not.toHaveBeenCalled();
+      startMediaServer.mockResolvedValueOnce(49152);
+      const ios = yield* relayAssets.resolve({
+        ...source,
+        key: "ios",
+        url: "https://host/clip.mp4",
+      });
+      expect(ios).toMatch(/^http:\/\/127\.0\.0\.1:49152\/[^/]+\/clip\.mp4$/u);
+      expect(source.fetch).not.toHaveBeenCalled();
+      const cancelled = Promise.withResolvers<void>();
+      const started = Promise.withResolvers<void>();
+      source.fetch.mockImplementationOnce(
+        (_, init) =>
+          new Promise((_, reject) => {
+            started.resolve();
+            init.signal.addEventListener("abort", () => {
+              cancelled.resolve();
+              reject(new Error("シークで中断"));
+            });
+          }),
+      );
+      addListener.mock.calls[0]?.[1]({
+        id: "seek",
+        token: new URL(ios).pathname.split("/")[1],
+        offset: 0,
+        size: 524288,
+      });
+      yield* Effect.promise(() => started.promise);
+      addListener.mock.calls[1]?.[1]({ id: "seek" });
+      yield* Effect.promise(() => cancelled.promise);
+      source.fetch.mockClear();
+      relayAssets.invalidate("ios");
       const token = new URL(uri).pathname.split("/")[1];
       const fetch = vi.fn(
         async () =>
@@ -166,6 +211,15 @@ it.effect("Androidのリレー動画は再生要求まで取得せず、URL再�
         uri,
       );
       expect(fetch).not.toHaveBeenCalled();
+      const release = retainRelayPlayback(uri);
+      try {
+        for (let i = 0; i < 513; i++) {
+          yield* relayAssets.resolve({ ...source, key: "other-" + i });
+        }
+      } finally {
+        release?.();
+        for (let i = 0; i < 513; i++) relayAssets.invalidate("other-" + i);
+      }
       addListener.mock.calls[0]?.[1]({ id: "1", token, offset: 0, size: 524288 });
       expect(yield* Effect.promise(() => complete.promise)).toEqual(new Uint8Array([7]));
       expect(source.fetch).not.toHaveBeenCalled();

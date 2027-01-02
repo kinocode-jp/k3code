@@ -94,12 +94,14 @@ describe("buildThreadActionMenuItems", () => {
         (item) => item.id,
       );
       expect(ids.includes("hand-off")).toBe(offered);
+      expect(ids.includes("hand-off-model")).toBe(offered);
     },
   );
 
   it("disables continuing in a new thread without permission", () => {
     const items = buildThreadActionMenuItems({ ...baseState, canOperate: false, canHandOff: true });
     expect(items.find((item) => item.id === "hand-off")?.disabled).toBe(true);
+    expect(items.find((item) => item.id === "hand-off-model")?.disabled).toBe(true);
   });
 
   it("offers split-pane actions when enabled and keeps them enabled for read-only clients", () => {

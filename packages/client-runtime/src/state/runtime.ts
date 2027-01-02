@@ -108,6 +108,7 @@ interface EnvironmentQueryAtomOptions<Input, A, E, R> extends Omit<
     previous: Option.Option<A>,
   ) => Effect.Effect<A, E, R>;
   readonly persistence?: QueryPersistence<A>;
+  readonly isInvalidated?: (value: A) => boolean;
   readonly staleTimeMs?: number;
   readonly idleTtlMs?: number;
   readonly refreshIntervalMs?: number;
@@ -650,15 +651,17 @@ const isStale = (result: AsyncResult.AsyncResult<unknown, unknown>, staleTimeMs:
  * It reads `self` as a dependency, not a subscription, so `self` goes idle with its last reader.
  */
 export const revalidateOnMount =
-  (staleTimeMs: number) =>
-  <A, E>(
+  <Value = unknown>(staleTimeMs: number, isInvalidated?: (value: Value) => boolean) =>
+  <A extends Value, E>(
     self: Atom.Atom<AsyncResult.AsyncResult<A, E>>,
   ): Atom.Atom<AsyncResult.AsyncResult<A, E>> =>
     Atom.transform(
       self,
       (get) => {
         const current = get(self);
-        if (Option.isNone(get.self()) && isStale(current, staleTimeMs)) {
+        const invalid = (value: AsyncResult.AsyncResult<A, E>) =>
+          value._tag === "Success" && isInvalidated?.(value.value) === true;
+        if (Option.isNone(get.self()) && (isStale(current, staleTimeMs) || invalid(current))) {
           let active = true;
           get.addFinalizer(() => {
             active = false;
@@ -666,10 +669,13 @@ export const revalidateOnMount =
           // Deferred out of the build, which runs while React renders. A plain read drops this
           // node before the task runs, so only a mount refetches.
           get.registry.schedulerAsync.makeDispatcher().scheduleTask(() => {
-            if (active && isStale(get.once(self), staleTimeMs)) get.refresh(self);
+            if (!active) return;
+            const latest = get.once(self);
+            if (!latest.waiting && (isStale(latest, staleTimeMs) || invalid(latest)))
+              get.refresh(self);
           }, 0);
         }
-        return current;
+        return invalid(current) ? AsyncResult.initial(true) : current;
       },
       { initialValueTarget: self },
     );
@@ -928,7 +934,7 @@ export function createEnvironmentQueryAtomFamily<R, ER, Input, A, E>(
     const existing = entry.members.get(mountScope);
     if (existing !== undefined) return existing;
     const member = entry.active.pipe(
-      revalidateOnMount(options.staleTimeMs ?? 30_000),
+      revalidateOnMount(options.staleTimeMs ?? 30_000, options.isInvalidated),
       Atom.withLabel(`${options.label}:${key}${mountScope === undefined ? "" : `:${mountScope}`}`),
     );
     entry.members.set(mountScope, member);

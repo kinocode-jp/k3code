@@ -5,7 +5,7 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import { ThreadId } from "@t3tools/contracts";
+import { type ModelSelection, ThreadId } from "@t3tools/contracts";
 import { useGT } from "gt-react-native";
 
 import * as Dialog from "../../components/ui/Dialog";
@@ -29,12 +29,16 @@ export function canHandOffThread(thread: EnvironmentThreadShell): boolean {
 export function useHandOffThread() {
   const gt = useGT();
   const handOff = useAtomCommand(threadEnvironment.handOff, { reportFailure: false });
-  return async (thread: EnvironmentThreadShell): Promise<EnvironmentThreadShell | null> => {
+  return async (
+    thread: EnvironmentThreadShell,
+    modelSelection?: ModelSelection,
+  ): Promise<EnvironmentThreadShell | null> => {
     const targetThreadId = ThreadId.make(uuidv4());
     const result = await handOff({
       environmentId: thread.environmentId,
       input: {
         sourceThreadId: thread.id,
+        modelSelection,
         resolve: m,
         targetThreadId,
         title: thread.title,

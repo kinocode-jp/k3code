@@ -383,7 +383,7 @@ export function SettingsExternalMcpRouteScreen(props: {
                 >
                   <View className="gap-2 px-4 py-3">
                     <Text className="text-sm font-t3-medium text-foreground">
-                      {gt`Claude, ChatGPT, Gemini Web, or any remote MCP client`}
+                      {gt`Claude, ChatGPT, or another remote MCP client`}
                     </Text>
                     <Text className="text-sm leading-normal text-foreground-muted">
                       {gt`1. Turn on “External MCP endpoint (/mcp)” above and copy the public MCP URL.`}
@@ -393,9 +393,6 @@ export function SettingsExternalMcpRouteScreen(props: {
                     </Text>
                     <Text className="text-sm leading-normal text-foreground-muted">
                       {gt`3. Add the copied URL as a remote MCP server in your external app and complete OAuth sign-in when prompted.`}
-                    </Text>
-                    <Text className="text-sm leading-normal text-foreground-muted">
-                      {gt`Gemini Web saves the app only after you click Connect on its “save custom app” screen.`}
                     </Text>
                   </View>
                 </SettingsSection>

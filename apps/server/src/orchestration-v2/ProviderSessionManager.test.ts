@@ -2,7 +2,9 @@ import * as NetAddress from "effect/net/NetAddress";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
+  geminiSuggestionInstruction,
   inlineSuggestionInstruction,
+  splitGeminiSuggestions,
   splitInlineSuggestions,
 } from "./Adapters/promptSuggestion.ts";
 import { assert, it } from "@effect/vitest";
@@ -1086,6 +1088,66 @@ it("候補のタグはストリーミング中も隠し、選択した件数ま�
   assert.deepEqual(splitInlineSuggestions("本文\n<k3-suggestions>記法の説明", false, 1), {
     text: "本文\n<k3-suggestions>記法の説明",
     suggestions: [],
+  });
+});
+
+it("Gemini Web で結果ファイルと直接入力を区別し、候補だけを本文から取り出す", () => {
+  assert.include(geminiSuggestionInstruction(1, true), "BEFORE the final DONE");
+  assert.notInclude(geminiSuggestionInstruction(1, false), "DONE");
+  const line = 'K3_NEXT: ["次へ","次へ","検証して"]';
+  for (let i = 1; i <= line.length; i++) {
+    const partial = splitGeminiSuggestions("本文\n" + line.slice(0, i), true, 2);
+    assert.equal(partial.text.trimEnd(), "本文");
+    assert.deepEqual(partial.suggestions, []);
+  }
+  for (const trailer of [
+    line,
+    "  `" + line + "`",
+    "＊＊K3_NEXT： [“次へ”，＂検証して＂]＊＊",
+    'K3_NEXT:\n[\n  "次へ",\n  "検証して"\n]',
+    "```json\n" + line + "\n```",
+    '  <k3-suggestions>["次へ","検証して"]</k3-suggestions>',
+  ]) {
+    const result = splitGeminiSuggestions("本文\n" + trailer, false, 2);
+    assert.deepEqual(result, { text: "本文", suggestions: ["次へ", "検証して"], detected: true });
+  }
+  const note = "本文\n" + line + "\n補足";
+  assert.equal(splitGeminiSuggestions(note, false, 1, "次へ").text, "本文\n補足");
+  assert.deepEqual(splitGeminiSuggestions(note, false, 1, "次へ").suggestions, ["検証して"]);
+  const sample = '["配列"]\n```ts\n' + line + "\n```\n通常の説明";
+  assert.equal(splitGeminiSuggestions(sample, false, 1).text, sample);
+  const example = "例\n```text\n" + line + "\n```\nK3_NEXT: [参照](url)";
+  assert.equal(splitGeminiSuggestions(example, false, 1).text, example);
+  for (const prose of ["`" + line + "` と書きます。", line + " [参照](url)"]) {
+    assert.equal(splitGeminiSuggestions(prose, false, 1).text, prose);
+  }
+  const legacy = '<k3-suggestions>["次へ"]</k3-suggestions>';
+  for (let i = 1; i <= legacy.length; i++) {
+    assert.equal(
+      splitGeminiSuggestions("本文\n" + legacy.slice(0, i), true, 1).text.trimEnd(),
+      "本文",
+    );
+  }
+  const wrapped = '本文\n```json\nK3_NEXT: [\n  "[設定]を開いて",\n  "次へ"\n]\n```';
+  for (let n = 0; n <= 3; n++) {
+    assert.equal(
+      splitGeminiSuggestions(wrapped.slice(0, wrapped.length - n), true, 2).text,
+      "本文",
+    );
+  }
+  assert.deepEqual(splitGeminiSuggestions(wrapped, false, 2).suggestions, [
+    "[設定]を開いて",
+    "次へ",
+  ]);
+  assert.deepEqual(splitGeminiSuggestions('本文\nK3_NEXT: ["途中', false, 1), {
+    text: "本文",
+    suggestions: [],
+    detected: true,
+  });
+  assert.deepEqual(splitGeminiSuggestions('本文\n```json\nK3_NEXT: ["途中', false, 1), {
+    text: "本文",
+    suggestions: [],
+    detected: true,
   });
 });
 

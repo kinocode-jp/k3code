@@ -18,6 +18,7 @@ import {
   getThreadListRowAppearance,
 } from "./thread-list-row-appearance";
 import { RowPressable } from "../../components/ui/RowPressable";
+import { ModelHandoffSheet } from "./ModelHandoffSheet";
 import { CustomSnoozeSheet } from "./CustomSnoozeSheet";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { threadArrangementOpenAtom } from "../../state/thread-order";
@@ -1675,6 +1676,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
     [onRegenerateThreadTitle, thread],
   );
   const handleSettle = useCallback(() => onSettleThread(thread), [onSettleThread, thread]);
+  const [modelHandoffOpen, setModelHandoffOpen] = useState(false);
   const [customSnoozeOpen, setCustomSnoozeOpen] = useState(false);
   // Recycling changes identity without remounting; clear local UI directly because equality may skip the render closure.
   const rowIdentity = `${thread.environmentId}:${thread.id}`;
@@ -1682,6 +1684,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
   if (boundIdentity !== rowIdentity) {
     setBoundIdentity(rowIdentity);
     setCustomSnoozeOpen(false);
+    setModelHandoffOpen(false);
   }
   const handleSnooze = useCallback(
     (snoozedUntil: string) => onSnoozeThread(thread, snoozedUntil),
@@ -1920,6 +1923,11 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
               title: gt`Continue in new thread`,
               image: "arrow.triangle.branch",
             },
+            {
+              id: "hand-off-model",
+              title: gt`Continue in new thread with a different model`,
+              image: "arrow.triangle.branch",
+            },
           ]
         : []),
       ...(canContinueElsewhere
@@ -2049,6 +2057,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
         return;
       }
       if (nativeEvent.event === "new-thread-on-branch") onNewThreadOnBranch(thread);
+      if (nativeEvent.event === "hand-off-model") setModelHandoffOpen(true);
       if (nativeEvent.event === "hand-off") {
         void handOffThread(thread).then((target) => {
           if (target) onSelectThread(target);
@@ -2187,6 +2196,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
       markThreadUnread,
       onShowWorkingSection,
       setCustomSnoozeOpen,
+      setModelHandoffOpen,
       snoozePresets,
       props.snoozePresets,
     ],
@@ -2839,6 +2849,18 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
   if (!primaryAction) return withMenu(() => {});
   return (
     <View collapsable={false}>
+      {modelHandoffOpen && (
+        <ModelHandoffSheet
+          thread={thread}
+          onClose={() => setModelHandoffOpen(false)}
+          onContinue={(selection) => {
+            setModelHandoffOpen(false);
+            void handOffThread(thread, selection).then((target) => {
+              if (target) onSelectThread(target);
+            });
+          }}
+        />
+      )}
       {customSnoozeOpen && (
         <CustomSnoozeSheet onClose={() => setCustomSnoozeOpen(false)} onSnooze={handleSnooze} />
       )}

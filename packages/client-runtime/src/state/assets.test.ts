@@ -4,6 +4,7 @@ import {
   type AssetResource,
   AssetWorkspaceAssetNotFoundError,
   EnvironmentId,
+  K3_RELAY_IMAGE_PREVIEW_HEADER,
   ThreadId,
   WS_METHODS,
 } from "@t3tools/contracts";
@@ -25,7 +26,12 @@ import {
   type SupervisorConnectionState,
 } from "../connection/model.ts";
 import * as EnvironmentRegistry from "../connection/registry.ts";
-import { makeRelayAssetCache, type RelayAssetCache } from "../k3relay/relayAssets.ts";
+import {
+  makeRelayAssetCache,
+  resolveRelayAssetUrl,
+  readRelayAssetRange,
+  type RelayAssetCache,
+} from "../k3relay/relayAssets.ts";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import { resolveMediaSource } from "../mediaSource.ts";
 import type * as RpcSession from "../rpc/session.ts";
@@ -322,6 +328,55 @@ describe("asset URL requests", () => {
 describe("assets through a K3 relay", () => {
   const relayed = EnvironmentId.make("asset-relayed");
 
+  it.effect("再生中に失効したハンドルを一度だけ更新し、次の範囲でも再利用する", () =>
+    Effect.gen(function* () {
+      const fetched: string[] = [];
+      const cache: RelayAssetCache = {
+        isEvicted: () => false,
+        stats: () => ({ entries: 0, bytes: 0, inFlight: 0 }),
+        invalidate: () => {},
+        invalidateUrl: () => {},
+        resolve: (source) =>
+          Effect.promise(async (signal) => {
+            for (const offset of [0, 1]) {
+              const block = await readRelayAssetRange(source, offset, 1, signal);
+              expect(block.total).toBe(2);
+            }
+            return source.url;
+          }),
+      };
+      yield* resolveRelayAssetUrl(
+        cache,
+        {
+          httpBaseUrl: "https://k3host.invalid",
+          transport: {
+            fetch: async (url, init) => {
+              fetched.push(String(url));
+              if (String(url).endsWith("/old")) {
+                if (!init || !("maxBufferedBytes" in init) || Number(init.maxBufferedBytes) < 9)
+                  throw new RangeError("受信上限超過");
+                return new Response("Not Found", { status: 404 });
+              }
+              const range = new Headers(init?.headers).get("range")?.replace("=", " ");
+              return new Response(new Uint8Array([1]), {
+                status: 206,
+                headers: { "Content-Range": range + "/2" },
+              });
+            },
+            webSocketConstructor: () => {
+              throw new Error("unused");
+            },
+          },
+        },
+        "/old",
+        "video",
+        "video/mp4",
+        async () => "/new",
+      );
+      expect(fetched.map((url) => new URL(url).pathname)).toEqual(["/old", "/new", "/new"]);
+    }),
+  );
+
   it.effect.each(["stream", "mobile"])("リレーから画像の全バイトを取得する (%s)", (platform) =>
     Effect.gen(function* () {
       const fetched: Array<string> = [];
@@ -359,7 +414,62 @@ describe("assets through a K3 relay", () => {
       // The page loads the local copy; the host's virtual origin never reaches an <img>.
       expect(local).toBe("blob:local/1");
       expect(kept.get(local)).toEqual(new Uint8Array([1, 2, 3]));
+      expect(relayAssets.isEvicted(local)).toBe(false);
+      relayAssets.invalidateUrl(local);
+      expect(relayAssets.isEvicted(local)).toBe(true);
       expect(fetched).toEqual(["https://k3host.invalid/api/assets/token/image.png"]);
+    }),
+  );
+
+  it.effect("本文の縮小画像は 2 枚ずつ取り、原寸とは別に持つ", () =>
+    Effect.gen(function* () {
+      const opened: Array<{ readonly path: string; readonly init: unknown }> = [];
+      const responses: Array<PromiseWithResolvers<Response>> = [];
+      let kept = 0;
+      const cache = makeRelayAssetCache({
+        put: async () => `file:///cache/${(kept += 1)}`,
+        release: () => {},
+      });
+      const resolve = (name: string, preview: boolean) =>
+        cache
+          .resolve({
+            key: preview ? `preview:${name}` : name,
+            originalKey: preview ? name : undefined,
+            url: `https://k3host.invalid/${name}`,
+            fetch: (url, init) => {
+              opened.push({ path: new URL(String(url)).pathname, init });
+              const response = Promise.withResolvers<Response>();
+              responses.push(response);
+              return response.promise;
+            },
+          })
+          .pipe(Effect.forkChild({ startImmediately: true }));
+      const reduced = () =>
+        new Response("p", { headers: { [K3_RELAY_IMAGE_PREVIEW_HEADER]: "1" } });
+
+      const previewA = yield* resolve("a", true);
+      const previewB = yield* resolve("b", true);
+      const previewC = yield* resolve("c", true);
+      expect(opened).toEqual([
+        { path: "/a", init: { background: true } },
+        { path: "/b", init: { background: true } },
+      ]);
+      // 縮小版が枠を使い切っていても、タップした画像の原寸は待たない。
+      const original = yield* resolve("a", false);
+      expect(opened[2]).toEqual({ path: "/a", init: { background: false } });
+
+      responses[0]!.resolve(reduced());
+      // 縮小しなかった画像と、縮小を知らないサーバーの応答には印がない。
+      responses[1]!.resolve(new Response("original"));
+      responses[2]!.resolve(new Response("original"));
+      const a = yield* Fiber.join(previewA);
+      const b = yield* Fiber.join(previewB);
+      expect(yield* Fiber.join(original)).not.toBe(a);
+      responses[3]!.resolve(reduced());
+      yield* Fiber.join(previewC);
+
+      expect(yield* Fiber.join(yield* resolve("b", false))).toBe(b);
+      expect(opened).toHaveLength(4);
     }),
   );
 });
@@ -535,6 +645,21 @@ function setup(initial: MintResult) {
 }
 
 describe("makeRevisionedAssetUrlFamily", () => {
+  it("同じファイル版でも再発行前のリレー再生URLを残さない", () => {
+    const { mount, settle, url } = setup(
+      AsyncResult.success({
+        relativeUrl:
+          "https://app.example/__k3_media__/10000000-0000-4000-8000-000000000000/audio.wav",
+        fileRevision: "file-a",
+        expiresAt: 3600000,
+      }),
+    );
+    const stop = mount("mutation-1");
+    settle("file-a");
+    expect(url("mutation-1")).toBe("/a/2");
+    stop();
+  });
+
   it("re-mints a settled URL on first read and on each new revision, not on remount", () => {
     const { mount, settle, mints } = setup(minted(0));
 

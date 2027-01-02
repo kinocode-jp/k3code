@@ -220,7 +220,9 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
       : featured.find(
           ({ item }) =>
             item.to === locationPath &&
-            ((item.targetId ?? item.id) === currentHash || (item.id === "bots" && !currentHash)),
+            ((item.targetId ?? item.id) === currentHash ||
+              (item.id === "colab-gpu" && currentHash === "gemini-management") ||
+              (item.id === "bots" && !currentHash)),
         )?.item.id;
   const [seen, setSeen] = useLocalStorage("k3code.settings.seenHighlights", [], seenSchema);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Persist visits from search, shortcuts and direct links only after navigation.

@@ -2,8 +2,24 @@ import ExpoModulesCore
 import Foundation
 
 public final class T3PreviewTunnelModule: Module {
+  private let media = RelayMediaServer()
+
   public func definition() -> ModuleDefinition {
     Name("T3PreviewTunnel")
+    Events("onVideoRead", "onVideoCancel")
+    AsyncFunction("startMediaServer") { (promise: Promise) in
+      self.media.start(request: { [weak self] id, token, offset, size in
+        self?.sendEvent("onVideoRead", [
+          "id": id, "token": token, "offset": offset, "size": size
+        ])
+      }, cancel: { [weak self] id in
+        self?.sendEvent("onVideoCancel", ["id": id])
+      }, ready: { port in promise.resolve(port) })
+    }
+    Function("completeVideoRead") { (id: String, bytes: ArrayBuffer, total: Double) in
+      self.media.complete(id, bytes: bytes.data, total: Int(total))
+    }
+    OnDestroy { self.media.stop() }
 
     Function("resolveAccess") { (requestId: String, url: String?) in
       T3TunnelAccess.shared.resolve(requestId: requestId, url: url)

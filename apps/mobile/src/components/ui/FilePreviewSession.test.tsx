@@ -14,7 +14,15 @@ import type { useMediaActions } from "../../state/mediaActions";
 
 const harness = vi.hoisted(() => ({
   refreshAssetUrl:
-    vi.fn<(environmentId: string, resource: { url: string }) => Promise<string | null>>(),
+    vi.fn<
+      (
+        environmentId: string,
+        resource: { url: string },
+        signal?: AbortSignal,
+        options?: { imagePreview?: true },
+      ) => Promise<string | null>
+    >(),
+  relayed: false,
   alert: vi.fn(),
   share: vi.fn<typeof downloadAndShareAttachment>(),
   download: vi.fn<typeof downloadAttachmentForPreview>(),
@@ -25,6 +33,7 @@ const harness = vi.hoisted(() => ({
 
 vi.mock("../../state/assets", () => ({
   refreshAssetUrl: harness.refreshAssetUrl,
+  usesImagePreviews: () => harness.relayed,
   useRefreshAssetUrl: (environmentId: string, resource: { url: string }) => () =>
     harness.refreshAssetUrl(environmentId, resource),
 }));
@@ -93,6 +102,10 @@ vi.mock("expo", () => ({ requireNativeModule: vi.fn() }));
 vi.mock("expo-clipboard", () => ({ setStringAsync: vi.fn() }));
 vi.mock("expo-haptics", () => ({ notificationAsync: vi.fn() }));
 vi.mock("react-native", () => ({
+  Animated: {
+    Image: ({ source }: { source: { uri: string } }) => <img alt="original" src={source.uri} />,
+  },
+  Image: { getSize: async () => ({ width: 2752, height: 1536 }) },
   Modal: ({ children }: { children: ReactNode }) => children,
   Platform: { OS: "android", Version: 35 },
   View: ({ children }: { children: ReactNode }) => children,
@@ -103,6 +116,8 @@ vi.mock("react-native-image-viewing", () => ({
     images: readonly { uri?: string }[];
     imageIndex: number;
     HeaderComponent?: ComponentType<{ imageIndex: number }>;
+    ImageOverlayComponent?: ComponentType<{ imageIndex: number }>;
+    onImageIndexChange?: (index: number) => void;
   }) {
     useState(() => harness.mounts++);
     harness.previews.push({
@@ -112,12 +127,23 @@ vi.mock("react-native-image-viewing", () => ({
     });
     const [index, setIndex] = useState(props.imageIndex);
     const Header = props.HeaderComponent;
-    if (!Header) return null;
+    const Overlay = props.ImageOverlayComponent;
+    if (!Header || !Overlay) return null;
     return (
       <>
         <Header imageIndex={index} />
         {props.images.map(({ uri }, imageIndex) => (
-          <button key={uri} data-page={imageIndex} onClick={() => setIndex(imageIndex)} />
+          <button
+            key={uri}
+            data-page={imageIndex}
+            onClick={() => {
+              setIndex(imageIndex);
+              props.onImageIndexChange?.(imageIndex);
+            }}
+          />
+        ))}
+        {props.images.map(({ uri }, imageIndex) => (
+          <Overlay key={uri} imageIndex={imageIndex} />
         ))}
       </>
     );
@@ -212,6 +238,44 @@ it.each([true, false])(
     expect(harness.mounts).toBe(1);
   },
 );
+
+it("opens relayed images as previews and loads the original of each page once it is shown", async () => {
+  harness.relayed = true;
+  const originals: string[] = [];
+  harness.refreshAssetUrl.mockImplementation(async (_environmentId, resource, _signal, options) => {
+    const name = resource.url.split("/").pop()!;
+    // The server did not scale small.png down, so its preview is already the original.
+    if (options?.imagePreview)
+      return `file:///${name === "small.png" ? "original" : "preview"}/${name}`;
+    originals.push(name);
+    return `file:///original/${name}`;
+  });
+  const selected = image("https://github.com/a.png");
+  await using preview = await openGallery(
+    selected,
+    [selected, image("https://github.com/b.png"), image("https://github.com/small.png")],
+    false,
+  );
+  const shown = () => [...preview.container.querySelectorAll("img")].map((img) => img.src);
+  const show = (page: number) =>
+    act(async () =>
+      preview.container.querySelector<HTMLButtonElement>(`[data-page="${page}"]`)!.click(),
+    );
+
+  expect(harness.previews.at(-1)).toMatchObject({
+    images: [
+      { uri: "file:///preview/a.png" },
+      { uri: "file:///preview/b.png" },
+      { uri: "file:///original/small.png" },
+    ],
+  });
+  expect(originals).toEqual(["a.png"]);
+  expect(shown()).toEqual(["file:///original/a.png"]);
+  await show(1);
+  await show(2);
+  expect(shown()).toEqual(["file:///original/a.png", "file:///original/b.png"]);
+  harness.relayed = false;
+});
 
 it.each([
   // The progressive viewer already gave the missing image a page; a viewer that waits opens without it.

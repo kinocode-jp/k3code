@@ -25,6 +25,18 @@ import { makeThreadProjectionFixture } from "../../test-fixtures";
 import { GuestPage } from "./GuestPage";
 import { type GuestTransport, GuestTransportContext } from "./guestTransport";
 
+// モジュールの読み込み中にも接続の初期化が始まる。通常画面への接続が始まると、
+// その再試行が後続の通信検査に混ざるため、guest.html と同じ状態で読み込む。
+const restoreDocument = vi.hoisted(() => {
+  const root = document.documentElement;
+  const marked = root.hasAttribute("data-guest-page");
+  if (!marked) root.setAttribute("data-guest-page", "");
+  return () => {
+    if (!marked) root.removeAttribute("data-guest-page");
+  };
+});
+restoreDocument();
+
 const SHARE_ID = "share-1";
 const encodeEvent = Schema.encodeSync(Schema.fromJsonString(Schema.toCodecJson(GuestStreamEvent)));
 const encodeHistoryPage = Schema.encodeSync(
@@ -471,6 +483,7 @@ describe("GuestPage", () => {
   // 持ち主が共有を一時的に止めると、ストリームは断られる。招待は一回限りなので、覚えたセッションを
   // 捨てず、やり直せるようにする。
   it("keeps the session when the stream is refused, and lets the guest try again", async () => {
+    using _guestDocument = guestDocument();
     let streams = 0;
     let ended = 0;
     const transport: GuestTransport = {

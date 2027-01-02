@@ -1,7 +1,7 @@
 import type { AssetResource, EnvironmentId } from "@t3tools/contracts";
 import { use, useEffect, useRef, useState } from "react";
 
-import { useAssetUrlState } from "~/assets/assetUrls";
+import { useAssetUrlRefresh, useAssetUrlState } from "~/assets/assetUrls";
 
 import { WorkspaceMutationIdContext } from "../chat/ChatMarkdownMedia";
 
@@ -27,6 +27,7 @@ export function InlineAudioPreview(props: {
   const threadWorkspaceMutationId = use(WorkspaceMutationIdContext);
   const workspaceMutationId = props.workspaceMutationId ?? threadWorkspaceMutationId;
   const resource = props.resource;
+  const refresh = useAssetUrlRefresh(props.environmentId ?? null, resource ?? null);
   const asset = useAssetUrlState(
     visible ? (props.environmentId ?? null) : null,
     visible ? (resource ?? null) : null,
@@ -46,7 +47,7 @@ export function InlineAudioPreview(props: {
     ? undefined
     : asset._tag !== "Success"
       ? props.src
-      : fileRevision === undefined
+      : fileRevision === undefined || asset.url.startsWith("blob:")
         ? asset.url
         : `${asset.url}${asset.url.includes("?") ? "&" : "?"}file-revision=${encodeURIComponent(fileRevision)}`;
   const source = useVoiceSource(props.name, props.voiceDuration, props.file, src);
@@ -89,7 +90,10 @@ export function InlineAudioPreview(props: {
         }
         failed={failed}
         onOpen={props.onOpen}
-        onRetry={() => setFailedSrc(null)}
+        onRetry={() => {
+          setFailedSrc(null);
+          if (resource) void refresh().catch(() => setFailedSrc(source.url ?? null));
+        }}
         onError={() => setFailedSrc(source.url ?? null)}
       />
     </span>

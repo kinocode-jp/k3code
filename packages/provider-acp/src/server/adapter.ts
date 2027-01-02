@@ -354,6 +354,8 @@ export interface AcpAdapterExtensionContext {
     },
     EffectAcpErrors.AcpError
   >;
+  /** Closes a question the agent no longer needs answered, by its JSON-RPC request id. */
+  readonly withdrawUserInput: (requestId: string) => Effect.Effect<void>;
   readonly captureProposedPlan: (input: { readonly planMarkdown: string }) => Effect.Effect<void>;
   readonly lastProposedPlanMarkdown: Effect.Effect<string | undefined>;
 }
@@ -9243,6 +9245,44 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
           ),
         );
 
+        const cancelRuntimeRequest = Effect.fnUntraced(function* (request: PendingRuntimeRequest) {
+          const cancelled = yield* request.type === "approval"
+            ? Deferred.succeed(request.decision, "cancel")
+            : Deferred.succeed(request.answers, null);
+          if (!cancelled) return;
+
+          const now = yield* DateTime.now;
+          yield* emitProviderEvent({
+            type: "runtime_request.updated",
+            driver,
+            threadId: request.node.threadId,
+            runtimeRequest: {
+              ...request.runtimeRequest,
+              status: "cancelled",
+              resolvedAt: now,
+            },
+          });
+          yield* emitProviderEvent({
+            type: "node.updated",
+            driver,
+            node: {
+              ...request.node,
+              status: "cancelled",
+              completedAt: now,
+            },
+          });
+          yield* emitProviderEvent({
+            type: "turn_item.updated",
+            driver,
+            turnItem: {
+              ...request.turnItem,
+              status: "cancelled",
+              completedAt: now,
+              updatedAt: now,
+            },
+          });
+        });
+
         const cancelPendingRuntimeRequests = Effect.fnUntraced(function* (
           options: { readonly stopMcpCalls: boolean } = { stopMcpCalls: true },
         ) {
@@ -9257,50 +9297,7 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
             [...current.values()],
             new Map<string, PendingRuntimeRequest>(),
           ]);
-          if (requests.length === 0) return;
-
-          const now = yield* DateTime.now;
-          yield* Effect.forEach(
-            requests,
-            (request) =>
-              Effect.gen(function* () {
-                const cancelled = yield* request.type === "approval"
-                  ? Deferred.succeed(request.decision, "cancel")
-                  : Deferred.succeed(request.answers, null);
-                if (!cancelled) return;
-
-                yield* emitProviderEvent({
-                  type: "runtime_request.updated",
-                  driver,
-                  threadId: request.node.threadId,
-                  runtimeRequest: {
-                    ...request.runtimeRequest,
-                    status: "cancelled",
-                    resolvedAt: now,
-                  },
-                });
-                yield* emitProviderEvent({
-                  type: "node.updated",
-                  driver,
-                  node: {
-                    ...request.node,
-                    status: "cancelled",
-                    completedAt: now,
-                  },
-                });
-                yield* emitProviderEvent({
-                  type: "turn_item.updated",
-                  driver,
-                  turnItem: {
-                    ...request.turnItem,
-                    status: "cancelled",
-                    completedAt: now,
-                    updatedAt: now,
-                  },
-                });
-              }),
-            { concurrency: 1, discard: true },
-          );
+          yield* Effect.forEach(requests, cancelRuntimeRequest, { concurrency: 1, discard: true });
         });
 
         const mutateCarryoverSubagentStatus = Effect.fnUntraced(function* (
@@ -10342,6 +10339,17 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
                   Effect.asVoid,
                 ),
               requestUserInput,
+              withdrawUserInput: (requestId) =>
+                runRuntimeCallbackAtGeneration(
+                  handlerGeneration,
+                  Effect.gen(function* () {
+                    const pending = [...(yield* Ref.get(pendingRuntimeRequests)).values()].find(
+                      (request) =>
+                        request.type === "user_input" && request.transportRequestId === requestId,
+                    );
+                    if (pending !== undefined) yield* cancelRuntimeRequest(pending);
+                  }),
+                ).pipe(Effect.asVoid),
               captureProposedPlan,
               lastProposedPlanMarkdown,
               finishSubagent: (notice) =>

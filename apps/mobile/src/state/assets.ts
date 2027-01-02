@@ -14,7 +14,7 @@ import {
 import { executeAtomQuery, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { msg, useMessages } from "gt-react-native";
 import { useState } from "react";
-import type { AssetResource, EnvironmentId } from "@t3tools/contracts";
+import type { AssetCreateUrlInput, AssetResource, EnvironmentId } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -55,19 +55,25 @@ export function useAssetUrlState(
   resource: AssetResource | null,
   revision?: string | null,
 ): AssetUrlState {
-  return useDerivedAssetUrlState(environmentId, resource, revision, true);
+  return useDerivedAssetUrlState(environmentId, resource && { resource }, revision, true);
 }
 
 /**
  * {@link useAssetUrlState} for an image shown in place: once resolved, the URL stays through a
- * dropped connection, so the loaded image stays on screen until the host refuses it.
+ * dropped connection, so the loaded image stays on screen until the host refuses it. Through a
+ * relay the image is scaled down; open or share it with {@link refreshAssetUrl}.
  */
 export function useImageAssetUrlState(
   environmentId: EnvironmentId | null,
   resource: AssetResource | null,
   revision?: string | null,
 ): AssetUrlState {
-  const state = useDerivedAssetUrlState(environmentId, resource, revision, false);
+  const state = useDerivedAssetUrlState(
+    environmentId,
+    resource && { resource, imagePreview: true },
+    revision,
+    false,
+  );
   const key = JSON.stringify([environmentId, resource]);
   const [shown, setShown] = useState<ShownAssetUrl | null>(null);
   const next = retainShownAssetUrl(
@@ -82,7 +88,7 @@ export function useImageAssetUrlState(
 
 function useDerivedAssetUrlState(
   environmentId: EnvironmentId | null,
-  resource: AssetResource | null,
+  input: AssetCreateUrlInput | null,
   revision: string | null | undefined,
   requiresConnection: boolean,
 ): AssetUrlState {
@@ -100,15 +106,15 @@ function useDerivedAssetUrlState(
     },
     messages,
   );
-  const blocked = blockedAssetUrlState(resource, fileAccess);
+  const blocked = blockedAssetUrlState(input?.resource ?? null, fileAccess);
   const preparedConnection = usePreparedConnection(environmentId);
   const connectionPhase = fileEnvironment.connection?.phase ?? "available";
   const result = useAtomValue(
-    blocked !== null || environmentId === null || resource === null
+    blocked !== null || environmentId === null || input === null
       ? EMPTY_ASSET_URL_ATOM
       : revision === undefined
-        ? assetEnvironment.createUrl({ environmentId, input: { resource } })
-        : revisionedAssetUrl({ environmentId, input: { resource }, revision }),
+        ? assetEnvironment.createUrl({ environmentId, input })
+        : revisionedAssetUrl({ environmentId, input, revision }),
   );
   const shared =
     blocked ??
@@ -123,20 +129,29 @@ function useDerivedAssetUrlState(
   });
 }
 
-export function useAssetUrl(
+// リレー経由では縮小版になるため、開く・共有するときは useRefreshAssetUrl で原寸を取り直す。
+export function useImagePreviewUrl(
   environmentId: EnvironmentId | null,
   resource: AssetResource | null,
 ): string | null {
-  const state = useAssetUrlState(environmentId, resource);
+  const state = useDerivedAssetUrlState(
+    environmentId,
+    resource && { resource, imagePreview: true },
+    undefined,
+    true,
+  );
   return state._tag === "Success" ? state.url : null;
 }
+
+type AssetUrlOptions = Omit<AssetCreateUrlInput, "resource">;
 
 /** Explicit playback and sharing must reauthorize files that may have been replaced on disk. */
 export function useRefreshAssetUrl(
   environmentId: EnvironmentId | null,
   resource: AssetResource | null,
+  options: AssetUrlOptions = {},
 ): () => Promise<string | null> {
-  const refresh = useRefreshAssetUrlSuccess(environmentId, resource);
+  const refresh = useRefreshAssetUrlSuccess(environmentId, resource, options);
   return async () => (await refresh())?.url ?? null;
 }
 
@@ -144,6 +159,7 @@ export function useRefreshAssetUrl(
 export function useRefreshAssetUrlSuccess(
   environmentId: EnvironmentId | null,
   resource: AssetResource | null,
+  options: AssetUrlOptions = {},
 ) {
   const connection = usePreparedConnection(environmentId);
   const httpBaseUrl = connection._tag === "Some" ? connection.value.httpBaseUrl : null;
@@ -154,7 +170,7 @@ export function useRefreshAssetUrlSuccess(
   return async () => {
     if (environmentId === null || resource === null || httpBaseUrl === null) return null;
     const state = assetUrlStateFromResult(
-      await createUrl({ environmentId, input: { resource } }),
+      await createUrl({ environmentId, input: { resource, ...options } }),
       httpBaseUrl,
     );
     return state._tag === "Success" ? state : null;
@@ -169,10 +185,11 @@ export async function refreshAssetUrl(
   environmentId: EnvironmentId,
   resource: AssetResource,
   signal?: AbortSignal,
+  options: AssetUrlOptions = {},
 ): Promise<string | null> {
   const connectionAtom = environmentSession.preparedConnectionValueAtom(environmentId);
   if (appAtomRegistry.get(connectionAtom)._tag === "None") return null;
-  const atom = assetEnvironment.createUrl({ environmentId, input: { resource } });
+  const atom = assetEnvironment.createUrl({ environmentId, input: { resource, ...options } });
   const result = await executeAtomQuery(appAtomRegistry, atom, {
     label: atom.label?.[0] ?? "asset url",
     refresh: true,
@@ -185,6 +202,14 @@ export async function refreshAssetUrl(
   if (connection._tag === "None") return null;
   const state = assetUrlStateFromResult(result, connection.value.httpBaseUrl);
   return state._tag === "Success" ? state.url : null;
+}
+
+/** リレー経由では画像を縮小版で表示し、開いたときに原寸を取る。直接つながる端末は常に原寸を読む。 */
+export function usesImagePreviews(environmentId: EnvironmentId): boolean {
+  const connection = appAtomRegistry.get(
+    environmentSession.preparedConnectionValueAtom(environmentId),
+  );
+  return connection._tag === "Some" && connection.value.transport !== undefined;
 }
 
 export interface AuthorizedAssetUrl {

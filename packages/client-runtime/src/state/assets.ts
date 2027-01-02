@@ -15,6 +15,7 @@ import {
   isProjectFaviconFallbackUrl,
 } from "@t3tools/shared/projectFavicon";
 import * as Cause from "effect/Cause";
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
@@ -164,11 +165,11 @@ export function retainShownAssetUrl(
 
 type AssetUrlTarget = {
   readonly environmentId: EnvironmentId;
-  readonly input: { readonly resource: AssetResource };
+  readonly input: AssetCreateUrlInput;
 };
 
 const parseRevisionedAssetUrlKey = (key: string) =>
-  JSON.parse(key) as readonly [EnvironmentId, AssetResource, string | null];
+  JSON.parse(key) as readonly [EnvironmentId, AssetCreateUrlInput, string | null];
 
 const isSettled = (result: AsyncResult.AsyncResult<unknown, unknown>) =>
   !AsyncResult.isInitial(result) && !result.waiting;
@@ -189,6 +190,12 @@ function keepUnchangedFile(
     next._tag !== "Success" ||
     next.value.fileRevision === undefined ||
     next.value.fileRevision !== shown.value.fileRevision ||
+    (shown.value.relativeUrl !== next.value.relativeUrl &&
+      /^(?:blob|file):/u.test(shown.value.relativeUrl)) ||
+    (shown.value.relativeUrl !== next.value.relativeUrl &&
+      /^(?:https?:\/\/[^/]+\/__k3_media__\/|http:\/\/127\.0\.0\.1:\d+\/|content:\/\/)[^?]*[a-f0-9-]{36}\//iu.test(
+        shown.value.relativeUrl,
+      )) ||
     shown.value.expiresAt - now <= KEEP_URL_MIN_LIFE_MS
   ) {
     return next;
@@ -220,9 +227,9 @@ export function makeRevisionedAssetUrlFamily(
     Map<string, AsyncResult.AsyncResult<AssetCreateUrlResult, unknown>>
   >();
   const family = Atom.family((key: string) => {
-    const [environmentId, resource, revision] = parseRevisionedAssetUrlKey(key);
-    const resourceKey = JSON.stringify([environmentId, resource]);
-    const query = createUrl({ environmentId, input: { resource } });
+    const [environmentId, input, revision] = parseRevisionedAssetUrlKey(key);
+    const resourceKey = JSON.stringify([environmentId, input]);
+    const query = createUrl({ environmentId, input });
     return Atom.transform(
       query,
       (get) => {
@@ -265,7 +272,7 @@ export function makeRevisionedAssetUrlFamily(
     ).pipe(Atom.setIdleTTL(0));
   });
   return (target: AssetUrlTarget & { readonly revision: string | null }) =>
-    family(JSON.stringify([target.environmentId, target.input.resource, target.revision]));
+    family(JSON.stringify([target.environmentId, target.input, target.revision]));
 }
 
 const encodeRelayAssetKey = Schema.encodeSync(
@@ -319,7 +326,7 @@ export function createAssetEnvironmentAtoms<R, E>(
       // Behind a relay the minted URL is reachable only over the mux: hand out a local copy.
       // Keyed by resource and revision, so a re-mint (every 30 minutes, with a new handle) of
       // an unchanged file keeps its copy and URL instead of fetching it again.
-      const key = relayAssetKey(
+      const originalKey = relayAssetKey(
         supervisor.target.environmentId,
         input.resource,
         result.success.fileRevision ?? "",
@@ -328,8 +335,25 @@ export function createAssetEnvironmentAtoms<R, E>(
         relayAssets,
         prepared.value,
         result.success.relativeUrl,
-        key,
+        input.imagePreview ? `preview:${originalKey}` : originalKey,
         input.resource._tag === "attachment" ? input.resource.mimeType : undefined,
+        result.success.fileRevision !== undefined || input.resource._tag === "attachment"
+          ? (signal) =>
+              Effect.runPromiseWith(
+                Context.make(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+              )(
+                Effect.gen(function* () {
+                  const current = yield* SubscriptionRef.get(supervisor.prepared);
+                  if (Option.isNone(current) || current.value !== prepared.value) return null;
+                  const next = yield* mint(supervisor.target.environmentId, input);
+                  return next.fileRevision === result.success.fileRevision
+                    ? next.relativeUrl
+                    : null;
+                }),
+                { signal },
+              )
+          : undefined,
+        input.imagePreview ? originalKey : undefined,
       );
       return { ...result.success, relativeUrl: local };
     }
@@ -364,6 +388,7 @@ export function createAssetEnvironmentAtoms<R, E>(
     execute,
     // Each mint signs a new URL, so a remounted reader reuses its URL until renewal is due.
     staleTimeMs: ASSET_URL_REFRESH_INTERVAL_MS,
+    isInvalidated: (value) => relayAssets?.isEvicted(value.relativeUrl) === true,
     idleTtlMs: ASSET_URL_IDLE_TTL_MS,
     refreshIntervalMs: ASSET_URL_REFRESH_INTERVAL_MS,
     refreshTrigger: ({ input }) =>

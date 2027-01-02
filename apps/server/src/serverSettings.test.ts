@@ -229,6 +229,44 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
     }).pipe(Effect.provide(layerServerSettings())),
   );
 
+  it.effect("saves the renamed Gemini Web provider under its new name with its secrets", () =>
+    Effect.gen(function* () {
+      const config = yield* ServerConfig.ServerConfig;
+      const fs = yield* FileSystem.FileSystem;
+      const store = yield* ServerSecretStore.ServerSecretStore;
+      const service = yield* ServerSettingsModule.ServerSettingsService;
+      const secretName = (id: string) =>
+        `provider-env-${Buffer.from(id).toString("base64url")}-${Buffer.from("TOKEN").toString("base64url")}`;
+      yield* store.set(secretName("geminidock"), new TextEncoder().encode("kept"));
+      yield* fs.writeFileString(
+        config.settingsPath,
+        `{
+          "providerInstances": {
+            "geminidock": {
+              "driver": "geminidock",
+              "enabled": true,
+              "environment": [
+                { "name": "TOKEN", "value": "", "sensitive": true, "valueRedacted": true }
+              ]
+            }
+          },
+          "defaultModelSelection": { "instanceId": "geminidock", "model": "default" }
+        }`,
+      );
+
+      const settings = yield* service.getSettings;
+      const instance = settings.providerInstances[ProviderInstanceId.make("geminiWeb")];
+      assert.equal(instance?.driver, "geminiWeb");
+      assert.isTrue(instance?.enabled);
+      assert.equal(instance?.environment?.[0]?.value, "kept");
+      assert.equal(settings.defaultModelSelection?.instanceId, "geminiWeb");
+      const saved = yield* fs.readFileString(config.settingsPath);
+      assert.notInclude(saved, "geminidock");
+      assert.include(saved, "geminiWeb");
+      assert.isTrue(Option.isNone(yield* store.get(secretName("geminidock"))));
+    }).pipe(Effect.provide(layerServerSettingsWithSecrets())),
+  );
+
   it.effect("rejects late mobile changes while a host has individual settings", () =>
     Effect.gen(function* () {
       const service = yield* ServerSettingsModule.ServerSettingsService;

@@ -104,7 +104,7 @@ export const ko: Messages = {
     mcpBadge: "외부 에이전트 & 비용/품질 가드",
     mcpTitle: "External Code MCP·비용 상한·2단계 코드 리뷰",
     mcpBody:
-      "Gemini Web, ChatGPT, Claude Code 등 외부 클라이언트가 OAuth 2.1을 통해 안전하게 코드를 읽고 자동 롤백이 포함된 패치를 실행하며, 비용 상한과 보조 모델, 2단계 검증 리뷰로 품질을 지킵니다.",
+      "ChatGPT, Claude Code 등 외부 클라이언트가 OAuth 2.1을 통해 안전하게 코드를 읽고 자동 롤백이 포함된 패치를 실행하며, 비용 상한과 보조 모델, 2단계 검증 리뷰로 품질을 지킵니다.",
     mcpPoints: [
       "External Code MCP(ext_*) 및 로컬 stdio MCP Hub: 4단계 프로필(Off / Read-only / Standard / Power)과 즉시 쓰기 일시정지",
       "세션/일일/월별 비용 상한(+25% 연장 지원), 경량 작업용 보조 모델 분리, 수동/자동 프로바이더 폴백",

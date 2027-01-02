@@ -5,21 +5,24 @@ import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
 import type { getQuestionAnswerHistory } from "@t3tools/client-runtime/work-log/user-input";
 import { AppText as Text } from "../../components/ui/AppText";
 import { assetImageSource } from "../../lib/assetImageSource";
-import { useAssetUrl } from "../../state/assets";
+import { useImagePreviewUrl, useRefreshAssetUrl } from "../../state/assets";
 
 function AnswerFile(props: {
   environmentId: EnvironmentId;
   attachment: UserInputAttachments[string][number];
 }) {
   const resource = { _tag: "attachment", attachmentId: props.attachment.id } as const;
-  const url = useAssetUrl(props.environmentId, resource);
+  const url = useImagePreviewUrl(props.environmentId, resource);
+  const refreshAssetUrl = useRefreshAssetUrl(props.environmentId, resource);
   return (
     <Pressable
       accessibilityRole="link"
       accessibilityLabel={props.attachment.name}
       disabled={!url}
       onPress={() => {
-        if (url) void tryOpenExternalUrl(url);
+        void refreshAssetUrl().then((original) => {
+          if (original !== null) void tryOpenExternalUrl(original);
+        });
       }}
       className="gap-1"
     >

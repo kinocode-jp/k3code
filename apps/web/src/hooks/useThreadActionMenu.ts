@@ -44,7 +44,11 @@ import { buildThreadRouteParams } from "../threadRoutes";
 import { threadChipCopyTarget } from "@t3tools/client-runtime/thread-reference";
 import { threadCanStartHandoff } from "@t3tools/client-runtime/state/peerLinks";
 import { openThreadWorkspaceDialog, readCanMoveThreadWorkspace } from "../state/threadWorkspace";
-import { openThreadHandoffDialog, readCanMoveThreads } from "../state/threadHandoff";
+import {
+  openModelHandoffDialog,
+  openThreadHandoffDialog,
+  readCanMoveThreads,
+} from "../state/threadHandoff";
 import { threadEnvironment } from "../state/threads";
 import { threadTriagePermitted, useOrchestrationCommand } from "../state/use-orchestration-command";
 import { readEnvironmentScope } from "../state/session";
@@ -291,6 +295,9 @@ export function useThreadActionMenu(input: {
           }
           return;
         }
+        case "hand-off-model":
+          openModelHandoffDialog(threadRef);
+          return;
         case "hand-off":
           await handOffThread(threadRef, thread.title);
           return;

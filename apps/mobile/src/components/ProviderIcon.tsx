@@ -17,6 +17,7 @@ import {
 } from "@t3tools/contracts";
 import { useAppearancePreferences } from "../features/settings/appearance/AppearancePreferencesProvider";
 import { AppText as Text } from "./ui/AppText";
+import { SymbolView } from "./ui/AppSymbol";
 import {
   elevenLabsIcon,
   getProviderClient,
@@ -102,7 +103,7 @@ export function ProviderIcon(props: ProviderIconProps) {
     return <AcpRegistryProviderIcon color={mono} iconUrl={props.iconUrl} size={size} />;
   }
 
-  if (props.provider === "claudeAgent") {
+  if (props.provider === "claudeAgent" || props.provider === "anthropic") {
     return (
       <Svg width={size} height={size} viewBox="0 0 256 257" fill="none">
         <Path
@@ -161,6 +162,9 @@ export function ProviderIcon(props: ProviderIconProps) {
     );
   }
 
+  if (props.provider !== "codex" && props.provider !== "openai") {
+    return <SymbolView name="cube" size={size} tintColor={mono} />;
+  }
   return (
     <Svg width={size} height={size} viewBox="100 100 411 411" fill="none">
       <Path

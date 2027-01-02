@@ -182,7 +182,7 @@ export function K3RelaySettingsSection(props: {
             {mcpProblem ??
               (state.mcp && state.mcpIngress.mcpUrl !== null
                 ? gt`Public MCP URL: ${{ url: state.mcpIngress.mcpUrl }}`
-                : gt`Exposes a public HTTPS URL for external AI apps (such as Gemini Web or Claude Web). Off by default; forwards OAuth and MCP traffic over TLS without storing or logging requests or tokens.`)}
+                : gt`Exposes a public HTTPS URL for external AI apps (such as ChatGPT or Claude Web). Off by default; forwards OAuth and MCP traffic over TLS without storing or logging requests or tokens.`)}
           </Text>
           {state.mcp && state.mcpIngress.mcpUrl !== null ? (
             <Pressable

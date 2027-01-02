@@ -4798,11 +4798,16 @@ const layerWsRpc = (
                   path.isAbsolute(input.resource.path) &&
                   !isNetworkPath(input.resource.path))
               ) {
-                return yield* issueAssetUrl({ resource: input.resource, relayDeviceId });
+                return yield* issueAssetUrl({
+                  resource: input.resource,
+                  relayDeviceId,
+                  imagePreview: input.imagePreview,
+                });
               }
               if (input.resource._tag === "draft-workspace-file") {
                 return yield* issueAssetUrl({
                   relayDeviceId,
+                  imagePreview: input.imagePreview,
                   resource: input.resource,
                   workspaceRoot: input.resource.cwd,
                 });
@@ -4828,6 +4833,7 @@ const layerWsRpc = (
                 const clone = yield* projectCloneTracker.get(project.value.projectId);
                 return yield* issueAssetUrl({
                   relayDeviceId,
+                  imagePreview: input.imagePreview,
                   resource: input.resource,
                   ...(project.value.faviconPath
                     ? { projectFaviconPath: project.value.faviconPath }
@@ -4864,6 +4870,7 @@ const layerWsRpc = (
               }
               return yield* issueAssetUrl({
                 relayDeviceId,
+                imagePreview: input.imagePreview,
                 resource: input.resource,
                 workspaceRoot: thread.thread.worktreePath ?? project.value.workspaceRoot,
               });

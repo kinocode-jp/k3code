@@ -16,6 +16,7 @@ import {
   databaseMigrationProgress,
   DATABASE_MIGRATION_PROGRESS_MESSAGE,
 } from "@t3tools/shared/databaseMigrationLog";
+import RenameGeminiWeb from "./K3Migrations/006_RenameGeminiWeb.ts";
 import * as DatabaseMigrationProgress from "./DatabaseMigrationProgress.ts";
 
 import { k3MigrationManifest, migrationManifest, runMigrations } from "./Migrations.ts";
@@ -251,6 +252,38 @@ describe("runMigrations", () => {
           k3MigrationManifest,
         );
       }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+  );
+
+  it.effect("renames Gemini Web in the columns that queries compare", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* runMigrations();
+      for (const [id, name] of [
+        ["old", "geminidock"],
+        ["other", "codex"],
+      ] as const) {
+        const payload = JSON.stringify({ modelSelection: { instanceId: name, model: "default" } });
+        yield* sql`
+          INSERT INTO orchestration_v2_projection_runs (
+            run_id, thread_id, ordinal, provider, provider_instance_id, status, requested_at,
+            payload_json
+          ) VALUES (${id}, 'thread', ${id === "old" ? 1 : 2}, ${name}, ${name}, 'completed',
+            '2026-12-30T00:00:00.000Z', ${payload})
+        `;
+      }
+      yield* RenameGeminiWeb;
+      assert.deepStrictEqual(
+        yield* sql`
+          SELECT provider, provider_instance_id AS instance,
+            json_extract(payload_json, '$.modelSelection.instanceId') AS selected
+          FROM orchestration_v2_projection_runs ORDER BY ordinal
+        `,
+        [
+          { provider: "geminiWeb", instance: "geminiWeb", selected: "geminiWeb" },
+          { provider: "codex", instance: "codex", selected: "codex" },
+        ],
+      );
+    }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
   );
 
   it.effect("strips image bytes stored before #49136 from tool rows with a viewedImagePath", () =>

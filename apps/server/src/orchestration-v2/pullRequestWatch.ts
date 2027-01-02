@@ -10,9 +10,18 @@ import * as DateTime from "effect/DateTime";
 /** Bounds consecutive comment-only wakes to stop bot reply loops; check, conflict, or push news resets it. */
 export const PULL_REQUEST_WATCH_WAKE_LIMIT = 10;
 /** How long a head may go without any check before the agent is told none reported. */
-export const PULL_REQUEST_WATCH_NO_CHECKS_MS = 15 * 60_000;
+const PULL_REQUEST_WATCH_NO_CHECKS_MS = 15 * 60_000;
+export const missingCheckTimeout = (
+  watch: Pick<ThreadPullRequestWatch, "checksPreviouslyRunning">,
+) => (watch.checksPreviouslyRunning ? 2 * 60_000 : PULL_REQUEST_WATCH_NO_CHECKS_MS);
 const LISTED_ITEMS = 10;
 const SNIPPET_LENGTH = 200;
+
+// 初回登録待ちでも checksPending は true になるため、実行を確認した履歴と区別する。
+export const hadRunningChecks = (watch: ThreadPullRequestWatch) =>
+  watch.headSha !== null &&
+  (watch.checksPreviouslyRunning === true ||
+    (watch.checksPending === true && watch.checksAwaitedSince == null));
 
 export type PullRequestWatchChange =
   | { readonly kind: "checks-failed"; readonly failed: ReadonlyArray<PullRequestCheck> }
@@ -25,6 +34,7 @@ export type PullRequestWatchChange =
   | { readonly kind: "checks-awaiting-approval"; readonly checks: ReadonlyArray<PullRequestCheck> }
   | { readonly kind: "remarks"; readonly remarks: ReadonlyArray<PullRequestComment> }
   | { readonly kind: "no-checks"; readonly minutes: number }
+  | { readonly kind: "checks-disappeared"; readonly minutes: number }
   | { readonly kind: "conflicting" }
   | { readonly kind: "needs-rebase" }
   | { readonly kind: "merge-queue-removed"; readonly reason: string | null };
@@ -212,22 +222,36 @@ export function evaluatePullRequestWatch(
           : [...new Set([...told, ...gateNames])];
   }
 
-  // Only a head never read with checks waits for them; a legacy watch's clock starts at its next
-  // push. CI can register late on any host, so every host waits, but running out of time is news
-  // only where a host always reports checks: elsewhere an empty list can mean there are none.
+  // 手動実行のワークフローは終了時に PR の一覧から消えることがある。
+  // 同じコミットで空の応答が続いたら、成功扱いせずエージェントに確認を戻す。
+  const previouslyRunning =
+    !headMoved &&
+    checks.length === 0 &&
+    detail.capabilities.checksAlwaysReport === true &&
+    hadRunningChecks(watch);
+  const disappeared = previouslyRunning && !unread && detail.headSha !== undefined;
   const awaitedBefore =
-    headMoved || watch.awaitingBaseline === "all"
+    headMoved ||
+    watch.awaitingBaseline === "all" ||
+    (disappeared && watch.checksAwaitedSince == null)
       ? DateTime.formatIso(DateTime.makeUnsafe(now))
       : (watch.checksAwaitedSince ?? null);
   let checksAwaitedSince = checks.length > 0 ? null : awaitedBefore;
   const awaitedMs = checksAwaitedSince === null ? 0 : now - Date.parse(checksAwaitedSince);
-  if (!unread && awaitedMs >= PULL_REQUEST_WATCH_NO_CHECKS_MS) {
+  if (
+    !unread &&
+    (!previouslyRunning || disappeared) &&
+    awaitedMs >= missingCheckTimeout({ checksPreviouslyRunning: previouslyRunning })
+  ) {
     if (detail.capabilities.checksAlwaysReport === true) {
-      changes.push({ kind: "no-checks", minutes: Math.round(awaitedMs / 60_000) });
+      changes.push({
+        kind: disappeared ? "checks-disappeared" : "no-checks",
+        minutes: Math.round(awaitedMs / 60_000),
+      });
     }
     checksAwaitedSince = null;
     checksPending = false;
-  } else if (checksAwaitedSince !== null) {
+  } else if (checksAwaitedSince !== null || previouslyRunning) {
     checksPending = true;
   }
 
@@ -309,6 +333,7 @@ export function evaluatePullRequestWatch(
           awaitingBaseline: "checks" as const,
         }),
       checksAwaitedSince,
+      ...(previouslyRunning && checksPending && { checksPreviouslyRunning: true }),
       checksPending,
       ...(watch.until !== undefined && { until: watch.until }),
     },
@@ -444,6 +469,10 @@ function changeLines(
           return `  - ${remark.author?.login ?? "someone"}${where}: ${said}${remark.url ? ` ${remark.url}` : ""}`;
         }),
       ];
+    case "checks-disappeared":
+      return [
+        `- 実行中だったチェックが PR の一覧から消え、${change.minutes}分後も結果を確認できません。手動起動した CI は完了後に一覧から消えることがあります。成功と判断する前に、PR の最新コミットに対応するワークフローの実行結果を確認してください。`,
+      ];
     case "no-checks":
       return [
         `- No checks have reported${context.commit} after ${change.minutes} minutes. None may be configured to run on this change.`,
@@ -466,6 +495,7 @@ const SUMMARY: Record<PullRequestWatchChange["kind"], string> = {
   "checks-awaiting-approval": "checks await approval",
   remarks: "new comments",
   "no-checks": "no checks reported",
+  "checks-disappeared": "CI の結果を要確認",
   conflicting: "merge conflict",
   "needs-rebase": "rebase required",
   "merge-queue-removed": "removed from merge queue",

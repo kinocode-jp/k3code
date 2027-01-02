@@ -421,6 +421,23 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
       }).pipe(Effect.provide(layerEnvironmentAuth({ mode: "web", host: "192.168.1.50" }))),
     );
 
+    it.effect("rejects existing Gemini Web MCP sessions without affecting Gemini CLI", () =>
+      Effect.gen(function* () {
+        const auth = yield* EnvironmentAuth.EnvironmentAuth;
+        for (const label of ["Gemini", "Gemini Web", "Gemini CLI"]) {
+          const session = yield* auth.issueMcpClientSession({
+            label,
+            access: "auto",
+            peerLink: false,
+            client: requestMetadata,
+          });
+          const request = auth.authenticateMcpClient(makeBearerRequest(session.token));
+          if (label === "Gemini CLI") expect((yield* request).label).toBe(label);
+          else expect((yield* Effect.flip(request))._tag).toBe("ServerAuthInvalidCredentialError");
+        }
+      }).pipe(Effect.provide(layerEnvironmentAuth({ mode: "web", host: "192.168.1.50" }))),
+    );
+
     it.effect("renews a peer link's session while it is used, and no other MCP client's", () =>
       Effect.gen(function* () {
         const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;

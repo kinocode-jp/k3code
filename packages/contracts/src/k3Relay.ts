@@ -60,6 +60,9 @@ export const K3_RELAY_NOTIFY_PATH = "/api/relay/notify";
  * redeems only for the E2E-authenticated device it was issued to, inside the mux.
  */
 export const K3_RELAY_ASSET_ROUTE_PREFIX = "/api/assets/file";
+
+/** 資産の応答が原寸ではなく、縮小した画像であることを示す。 */
+export const K3_RELAY_IMAGE_PREVIEW_HEADER = "x-k3-image-preview";
 export const K3_RELAY_UPLOAD_ROUTE_PREFIX = "/api/attachments/upload/relay";
 
 /** The `code` of a host's answer to a request that cannot work through the relay. */
@@ -167,7 +170,7 @@ export const K3RelaySettings = Schema.Struct({
    */
   webhooks: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
   /**
-   * 外部 AI クライアント（Gemini Web / Claude Web 等）向けの `/mcp` 公開 HTTPS 受け口。
+   * 外部 AI クライアント（Claude Web 等）向けの `/mcp` 公開 HTTPS 受け口。
    * この受け口だけは E2E の外で、リレーが TLS 終端・認証ヘッダー/本文を中継する（既定オフ）。
    */
   mcp: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
@@ -363,7 +366,7 @@ export type K3RelayHookIngress = typeof K3RelayHookIngress.Type;
 
 export const K3RelayMcpIngress = Schema.Struct({
   status: K3RelayHookIngressStatus,
-  /** `https://<relay>/m/<ingressKey>/mcp`。外部 AI クライアント（Claude / Gemini 等）が使う公開 URL。 */
+  /** `https://<relay>/m/<ingressKey>/mcp`。外部 AI クライアント（Claude / ChatGPT 等）が使う公開 URL。 */
   mcpUrl: Schema.NullOr(TrimmedNonEmptyString),
 });
 export type K3RelayMcpIngress = typeof K3RelayMcpIngress.Type;

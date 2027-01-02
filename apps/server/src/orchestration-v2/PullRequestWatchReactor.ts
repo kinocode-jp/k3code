@@ -52,7 +52,7 @@ import { isTerminalRunStatus } from "./ThreadManagementService.ts";
 import {
   combinePullRequestWatchWakes,
   evaluatePullRequestWatch,
-  PULL_REQUEST_WATCH_NO_CHECKS_MS,
+  missingCheckTimeout,
   pullRequestWatchEndMessage,
   pullRequestWatchMessage,
 } from "./pullRequestWatch.ts";
@@ -231,7 +231,7 @@ function planRead(
     ({ watch }) =>
       watch.checksPending === undefined ||
       (watch.checksAwaitedSince != null &&
-        now - Date.parse(watch.checksAwaitedSince) >= PULL_REQUEST_WATCH_NO_CHECKS_MS),
+        now - Date.parse(watch.checksAwaitedSince) >= missingCheckTimeout(watch)),
   );
   if (fingerprint === null) {
     const read =
@@ -279,6 +279,7 @@ function watchesEqual(left: ThreadPullRequestWatch, right: ThreadPullRequestWatc
     left.wakes === right.wakes &&
     left.awaitingBaseline === right.awaitingBaseline &&
     left.checksAwaitedSince === right.checksAwaitedSince &&
+    left.checksPreviouslyRunning === right.checksPreviouslyRunning &&
     left.checksPending === right.checksPending &&
     left.until === right.until
   );

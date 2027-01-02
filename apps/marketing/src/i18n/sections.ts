@@ -92,7 +92,7 @@ const SECTIONS: Record<Locale, HomeSectionsCopy> = {
     tabDaily: "日常・学習に使う",
     devTitle: "複数エージェントを最大 8 ペインで並列駆動 & K3 Connect でどこからでも操作",
     devDesc:
-      "Claude Code・Codex・Grok Build を 1 画面に並べて実装・テスト・2 段階レビュー（t3_code_review）を同時進行。K3 Connect（Kinocode Cloud / 自前 k3-relay）で外出先から操作でき、External Code MCP で Gemini Web 等の外部 AI とも安全に連携できます。",
+      "Claude Code・Codex・Grok Build を 1 画面に並べて実装・テスト・2 段階レビュー（t3_code_review）を同時進行。K3 Connect（Kinocode Cloud / 自前 k3-relay）で外出先から操作でき、External Code MCP で ChatGPT 等の外部 AI とも安全に連携できます。",
     devPointBots: "おすすめ Bot: PR シニアレビュアー / テスト監視 / 開発日報",
     devPointFeatures:
       "推し機能: 最大 8 ペイン分割 + K3 Connect（E2E） + External Code MCP + コスト上限管理",

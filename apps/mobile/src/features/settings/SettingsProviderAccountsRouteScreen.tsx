@@ -1,3 +1,4 @@
+import { geminiDockGuidance } from "@t3tools/client-runtime/gemini-dock-copy";
 import { providerAuthText } from "@t3tools/client-runtime/contract-labels";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { T, useGT, useMessages, Var } from "gt-react-native";
@@ -8,8 +9,11 @@ import {
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
 import {
+  AuthOrchestrationReadScope,
   AuthProvidersManageScope,
   AuthSettingsWriteScope,
+  isManagedSettingPath,
+  resolveProviderInstanceEnabled,
   isManagedDriverAllowed,
   PROVIDER_DISPLAY_NAMES,
   type ProviderAuthResponse,
@@ -34,14 +38,15 @@ import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
 import { environmentPresentations } from "../../state/presentation";
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
-import { useEnvironmentsWithScope } from "../../state/session";
+import { useEnvironmentScope, useEnvironmentsWithScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { ListActionRow as SettingsActionRow } from "../../components/ui/ListActionRow";
 import { useSettingsEnvironmentMenu } from "./components/SettingsEnvironmentFilterHeader";
 import { SettingsScreen } from "./components/SettingsScreen";
 import { SettingsRow } from "./components/SettingsRow";
 import { SettingsSection } from "./components/SettingsSection";
-import { AddClaudeAccount, ClaudeAccount } from "./ClaudeAccounts";
+import { SettingsSwitchRow } from "./components/SettingsSwitchRow";
+import { AddClaudeAccount, ClaudeAccount, useProviderInstanceMutation } from "./ClaudeAccounts";
 import { CLAUDE_DRIVER } from "./claude-accounts";
 import { MobileProviderFallbackSection } from "./MobileProviderFallbackSection";
 import { useSettingsEnvironmentFilter, type SettingsTarget } from "./settings-environment-filter";
@@ -193,6 +198,95 @@ export function SettingsProviderAccountsRouteScreen() {
         )}
       </ScreenScrollView>
     </SettingsScreen>
+  );
+}
+
+export function GeminiDockSettings({
+  environment,
+  provider,
+}: {
+  environment: SettingsTarget;
+  provider: ServerProvider;
+}) {
+  const gt = useGT();
+  const { pending, error, run } = useProviderInstanceMutation(environment, "Gemini Web");
+  const { instanceId, driver } = provider;
+  const instance = environment.serverConfig.settings.providerInstances[instanceId] ?? { driver };
+  const step = provider.geminiDockSetup;
+  const guidance = geminiDockGuidance(provider, useMessages());
+  const { environmentId } = environment;
+  const canRead = useEnvironmentScope(environmentId, AuthOrchestrationReadScope);
+  const refresh = useAtomCommand(serverEnvironment.refreshProviders);
+  const [checking, setChecking] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  if (instance.driver !== driver) return null;
+  return (
+    <SettingsSection title={gt`Gemini Web`} footer={error ?? notice ?? guidance.hint}>
+      <SettingsSwitchRow
+        label={gt`Gemini Web`}
+        subtitle={environment.label}
+        disabled={
+          pending ||
+          (step === "unsupported" && !resolveProviderInstanceEnabled(instance)) ||
+          isManagedSettingPath(
+            environment.serverConfig.managedPolicy,
+            `providerInstances.${instanceId}`,
+          )
+        }
+        value={resolveProviderInstanceEnabled(instance)}
+        onValueChange={(enabled) =>
+          void run({ operation: "upsert", instanceId, instance: { ...instance, enabled } })
+        }
+      />
+      {provider.enabled && provider.geminiDockFolders ? (
+        <View className="gap-1 border-t border-border-subtle p-4">
+          <Text className="text-foreground">{gt`Connected folders`}</Text>
+          {provider.geminiDockFolders.length > 0 ? (
+            provider.geminiDockFolders.map((folder) => (
+              <Text key={folder} selectable textRole="footnote" className="text-foreground-muted">
+                {folder}
+              </Text>
+            ))
+          ) : (
+            <Text textRole="footnote" className="text-foreground-muted">
+              {gt`No connected folders`}
+            </Text>
+          )}
+          <Text textRole="footnote" className="text-foreground-muted">
+            {guidance.folders}
+          </Text>
+        </View>
+      ) : null}
+      {step !== "unsupported" && (
+        <SettingsActionRow
+          icon="arrow.up.right"
+          label={guidance.download}
+          onPress={() => {
+            void tryOpenExternalUrl("https://gemini.google/desktop/").then((opened) =>
+              setNotice(opened ? null : "https://gemini.google/desktop/"),
+            );
+          }}
+        />
+      )}
+      {provider.enabled && step !== "unsupported" && (
+        <SettingsActionRow
+          icon="arrow.clockwise"
+          label={gt`Check again`}
+          disabled={!canRead || pending}
+          loading={checking}
+          onPress={() => {
+            setChecking(true);
+            setNotice(null);
+            void refresh({ environmentId, input: { refreshModels: true } })
+              .then((result) => {
+                if (result._tag === "Failure" && !isAtomCommandInterrupted(result))
+                  setNotice(guidance.error);
+              })
+              .finally(() => setChecking(false));
+          }}
+        />
+      )}
+    </SettingsSection>
   );
 }
 

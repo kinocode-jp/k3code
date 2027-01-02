@@ -1,5 +1,7 @@
 import {
+  geminiSuggestionInstruction,
   inlineSuggestionInstruction,
+  splitGeminiSuggestions,
   splitInlineSuggestions,
 } from "./Adapters/promptSuggestion.ts";
 import { AgentScope } from "@t3tools/shared/AgentScope";
@@ -529,6 +531,7 @@ export const layerWithOptions = (
       const registry = yield* ProviderAdapterRegistry.ProviderAdapterRegistryV2;
       const readLoad = yield* RuntimeLoad;
       const admitStartup = makeAdmission(readLoad, { none: 6, elevated: 2, severe: 1 });
+      const platform = yield* HostProcess.Platform;
       const fileSystem = yield* FileSystem.FileSystem;
       const prepareTextCache = yield* DocumentText.makeAttachmentTextPreparer();
       const mcpSessionRegistry = yield* McpSessionRegistry.McpSessionRegistry;
@@ -3099,9 +3102,10 @@ export const layerWithOptions = (
                 Effect.andThen(turnSettings),
                 Effect.flatMap((settings) => {
                   const agentFeedback = settings?.agentFeedback.mode ?? "off";
+                  const gemini = runtime.driver === "geminiWeb";
                   if (
                     !settings?.promptSuggestionsEnabled ||
-                    settings.promptSuggestionMode !== "inline" ||
+                    (!gemini && settings.promptSuggestionMode !== "inline") ||
                     input.resume ||
                     isDelegatedAppThread(input.appThread) ||
                     input.message.text.trimStart().startsWith("/")
@@ -3116,7 +3120,14 @@ export const layerWithOptions = (
                           : "off",
                     });
                   }
-                  const count = settings.promptSuggestionCount;
+                  // Gemini Web は別リクエストの通知に未対応なので、追加送信せず回答から 1 件を受け取る。
+                  const count =
+                    settings.promptSuggestionMode === "separate"
+                      ? 1
+                      : settings.promptSuggestionCount;
+                  const instruction = gemini
+                    ? geminiSuggestionInstruction(count, platform === "darwin")
+                    : inlineSuggestionInstruction(count);
                   inlineRuns.set(input.threadId, {
                     runId: input.runId,
                     count,
@@ -3137,7 +3148,7 @@ export const layerWithOptions = (
                       promptSuggestionMode: "inline",
                       message: {
                         ...input.message,
-                        text: input.message.text + inlineSuggestionInstruction(count),
+                        text: input.message.text + instruction,
                       },
                     })
                     .pipe(
@@ -3540,12 +3551,14 @@ export const layerWithOptions = (
                 nativeEvent.type === "message.updated" ? nativeEvent.message : nativeEvent.turnItem;
               const run = entry.inlineRuns.get(item.threadId);
               if (run && run.runId === item.runId && "text" in item && "streaming" in item) {
-                const { text, suggestions } = splitInlineSuggestions(
+                const gemini = entry.runtime.driver === "geminiWeb";
+                const parsed = (gemini ? splitGeminiSuggestions : splitInlineSuggestions)(
                   item.text,
                   item.streaming,
                   run.count,
                   run.excluded,
                 );
+                const { text, suggestions } = parsed;
                 const [first, ...alternatives] = suggestions;
                 if (first && nativeEvent.type === "message.updated") {
                   publish = saveSuggestion(item.threadId, {
@@ -3553,6 +3566,17 @@ export const layerWithOptions = (
                     text: first,
                     alternatives,
                   });
+                }
+                if (gemini && !item.streaming && nativeEvent.type === "message.updated") {
+                  publish = publish.pipe(
+                    Effect.andThen(
+                      Effect.logInfo("geminiWeb.prompt-suggestion", {
+                        runId: run.runId,
+                        markerDetected: "detected" in parsed && parsed.detected,
+                        extracted: suggestions.length,
+                      }),
+                    ),
+                  );
                 }
                 if (text !== item.text) {
                   if (nativeEvent.type === "message.updated") {

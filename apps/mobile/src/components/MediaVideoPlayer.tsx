@@ -16,6 +16,7 @@ import { type MediaActionsSource } from "../lib/mediaActionsSource";
 import { useMediaVideoPlayback } from "../lib/useMediaVideoPlayback";
 import { MediaActionsMenu } from "./MediaActionsMenu";
 import { createAudioPlaybackSession } from "../lib/audioSession";
+import { retainRelayPlayback } from "../lib/relayPlayback";
 
 function LoadedMediaVideo(props: {
   readonly uri: string;
@@ -75,6 +76,8 @@ function LoadedMediaVideo(props: {
     const uri = props.resolvePlaybackUri ? await props.resolvePlaybackUri() : props.uri;
     if (signal.aborted) return;
     if (uri === null) throw new Error("Video unavailable");
+    const release = retainRelayPlayback(uri);
+    if (release) signal.addEventListener("abort", release, { once: true });
     playback.pause();
     previousPlaybackRequested.current = false;
     await player.replaceAsync({ uri, contentType: "progressive" });

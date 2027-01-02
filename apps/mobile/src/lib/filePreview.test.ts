@@ -35,6 +35,7 @@ const audio = vi.hoisted(() => ({
     seekTo: vi.fn(async () => {}),
   },
   refresh: vi.fn<() => Promise<string | null>>(),
+  refreshSubscription: vi.fn(),
   setAudioMode: vi.fn(async (_mode: unknown) => {}),
   setActive: vi.fn(async (_active: boolean) => {}),
   setSessionOwner: vi.fn((_owned: boolean) => {}),
@@ -157,7 +158,7 @@ vi.mock("./videoAudioSession", () => ({
   useMediaAudioSessionHold() {},
   useFullscreenVideoOpen: () => false,
 }));
-vi.mock("../state/assets", () => ({
+vi.mock("../state/assets", async () => ({
   useRefreshAssetUrl: () => audio.refresh,
   useRefreshAssetUrlSuccess: () => async () => {
     const url = await audio.refresh();
@@ -165,7 +166,11 @@ vi.mock("../state/assets", () => ({
   },
   useAssetUrlState: () => ({ _tag: "Success", url: "https://example.com/clip.mp4" }),
   useImageAssetUrlState: () => ({ _tag: "Success", url: "https://example.com/clip.mp4" }),
-  assetEnvironment: {},
+  assetEnvironment: {
+    createUrl: audio.refreshSubscription.mockReturnValue(
+      (await import("effect/reactivity")).Atom.make(null),
+    ),
+  },
 }));
 vi.mock("../features/threads/ThreadMarkdownVideo", async (importOriginal) => {
   const { createContext } = await import("react");
@@ -449,6 +454,34 @@ describe("ThreadInlineFilePreview playback", () => {
       duration: 10,
       isBuffering: false,
     };
+  });
+
+  it("スレッド内のリレー音声を初めて再生した時点で認証の自動更新を開始する", async () => {
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    const container = document.createElement("div");
+    root = createRoot(container);
+    const environmentId = EnvironmentId.make("environment-1");
+    const resource = {
+      _tag: "media-file" as const,
+      threadId: ThreadId.make("thread-1"),
+      path: "/sound.mp3",
+    };
+    audio.refresh.mockResolvedValueOnce(
+      "http://127.0.0.1:49152/10000000-0000-4000-8000-000000000000/sound.mp3",
+    );
+    await act(async () =>
+      root!.render(
+        createElement(ThreadInlineFilePreview, {
+          source: { kind: "document", name: "sound.mp3", environmentId, resource },
+          onOpen() {},
+        }),
+      ),
+    );
+    expect(audio.refreshSubscription).not.toHaveBeenCalled();
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>('button[aria-label="Play audio"]')!.click(),
+    );
+    expect(audio.refreshSubscription).toHaveBeenCalledWith({ environmentId, input: { resource } });
   });
 
   it("plays inline, opens the file viewer, and yields viewer playback to recording", async () => {

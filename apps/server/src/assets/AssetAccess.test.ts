@@ -8,6 +8,7 @@ import {
   AssetPreviewTypeValidationError,
   CommandId,
   EventId,
+  K3_RELAY_ASSET_ROUTE_PREFIX,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -17,8 +18,9 @@ import {
 } from "@t3tools/contracts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import { PROJECT_FAVICON_FALLBACK_MARKER } from "@t3tools/shared/projectFavicon";
+import { readImageDimensions } from "@t3tools/shared/imageDimensions";
 import { MCP_APP_MAX_HTML_BYTES } from "@t3tools/shared/mcpApp";
-import { describe, expect, it } from "@effect/vitest";
+import { assert, describe, expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -28,6 +30,7 @@ import * as PlatformError from "effect/PlatformError";
 import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
 import { HttpClientRequest, HttpClientResponse, HttpRouter, HttpServerResponse } from "effect/http";
+import { PNG } from "pngjs";
 
 import * as AssetSigner from "./AssetSigner.ts";
 import * as WorkspacePreviewRevisions from "./WorkspacePreviewRevisions.ts";
@@ -42,7 +45,14 @@ import * as ProjectFaviconResolver from "../project/ProjectFaviconResolver.ts";
 import * as T3ProjectFileLoader from "../project/T3ProjectFileLoader.ts";
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
 import { assetFileResponse, layerAssetRoute } from "../http.ts";
-import { ASSET_ROUTE_PREFIX, issueAssetUrl, readMcpAppHtml, resolveAsset } from "./AssetAccess.ts";
+import { markRelayRequest } from "../auth/transportSecurity.ts";
+import {
+  ASSET_ROUTE_PREFIX,
+  issueAssetUrl,
+  readMcpAppHtml,
+  resolveAsset,
+  resolveRelayAsset,
+} from "./AssetAccess.ts";
 import * as NativeAppIconResolver from "./NativeAppIconResolver.ts";
 import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolver.ts";
 import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
@@ -880,8 +890,15 @@ it.layer(layerOrchestrator, { excludeTestServices: true })("AssetAccess", (it) =
       expect(renewed.relativeUrl).not.toBe(original.relativeUrl);
       expect(renewed.fileRevision).toBe(original.fileRevision);
 
+      const deviceId = "player";
+      const relay = yield* issueAssetUrl({ ...input, relayDeviceId: deviceId });
+      const handle = relay.relativeUrl.slice(K3_RELAY_ASSET_ROUTE_PREFIX.length + 1).split("/")[0]!;
+      const request = markRelayRequest({ source: {} }, { deviceId });
+      const read = resolveRelayAsset(request, handle, "recording.mp4").pipe(Effect.scoped);
+      expect((yield* read)?.kind).toBe("file");
       yield* fs.writeFileString(filePath, "modified");
       yield* fs.utimes(filePath, secondTime, secondTime);
+      expect(yield* read).toBeNull();
       const edited = yield* issueAssetUrl(input);
       expect(edited.fileRevision).not.toBe(original.fileRevision);
 
@@ -892,6 +909,43 @@ it.layer(layerOrchestrator, { excludeTestServices: true })("AssetAccess", (it) =
       const replaced = yield* issueAssetUrl(input);
       expect(replaced.fileRevision).not.toBe(edited.fileRevision);
     }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect("リレー端末が求めたときだけ、画像を縮小して返す", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-image-preview-" });
+      const photo = new PNG({ width: 2000, height: 1000 });
+      photo.data.fill(255);
+      for (let i = 0; i < photo.data.length; i += 4) photo.data[i] = (i * 7919) >> 5;
+      yield* fs.writeFile(path.join(root, "photo.png"), PNG.sync.write(photo));
+      yield* fs.writeFile(path.join(root, "broken.png"), new Uint8Array(300 * 1024));
+
+      const deviceId = "phone";
+      const read = (name: string, imagePreview?: true) =>
+        Effect.gen(function* () {
+          const { relativeUrl } = yield* issueAssetUrl({
+            resource: {
+              _tag: "media-file",
+              threadId: ThreadId.make("thread-1"),
+              path: path.join(root, name),
+            },
+            relayDeviceId: deviceId,
+            imagePreview,
+          });
+          const handle = relativeUrl.slice(K3_RELAY_ASSET_ROUTE_PREFIX.length + 1).split("/")[0]!;
+          const request = markRelayRequest({ source: {} }, { deviceId });
+          return yield* resolveRelayAsset(request, handle, name);
+        });
+
+      const preview = yield* read("photo.png", true);
+      assert(preview?.kind === "bytes");
+      expect(preview).toMatchObject({ mimeType: "image/jpeg", imagePreview: true });
+      expect(readImageDimensions(preview.bytes)).toEqual({ width: 1280, height: 640 });
+      expect((yield* read("photo.png"))?.kind).toBe("file");
+      expect((yield* read("broken.png", true))?.kind).toBe("file");
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
   it.effect("keeps in-place edits readable but requires a new URL after atomic replacement", () =>

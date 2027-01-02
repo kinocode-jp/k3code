@@ -100,7 +100,7 @@ export const ja: Messages = {
     mcpBadge: "外部 AI 連携 & コスト・品質ガード",
     mcpTitle: "External Code MCP・Spend Limits・2 段階レビュー",
     mcpBody:
-      "Gemini Web・ChatGPT・Claude Code などの外部クライアントから OAuth 2.1 経由でリポジトリ調査や自動ロールバック付き編集を安全に許可。同時に利用上限（Spend Limits）・補助モデル・2 段階対立レビューで予算とコード品質を守ります。",
+      "ChatGPT・Claude Code などの外部クライアントから OAuth 2.1 経由でリポジトリ調査や自動ロールバック付き編集を安全に許可。同時に利用上限（Spend Limits）・補助モデル・2 段階対立レビューで予算とコード品質を守ります。",
     mcpPoints: [
       "External Code MCP（ext_*）＆ローカル stdio MCP Hub：4 段階プロファイル（Off / Read-only / Standard / Power）と即時書き込み停止",
       "セッション/日別/月別 Spend Limits（+25% 延長可）に加え、軽量タスク向け補助モデル分離と手動・自動フォールバックを搭載",

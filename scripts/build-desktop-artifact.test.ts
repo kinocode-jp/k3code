@@ -367,6 +367,34 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     ),
   );
 
+  it.effect("ships the GeminiDock runtime only on Macs supporting arm64", () =>
+    Effect.gen(function* () {
+      for (const [platform, arch, target, included] of [
+        ["mac", "arm64", "dmg", true],
+        ["mac", "universal", "dmg", true],
+        ["mac", "x64", "dmg", false],
+        ["linux", "arm64", "AppImage", false],
+      ] as const) {
+        const config = yield* createBuildConfig(
+          platform,
+          target,
+          "0.0.33",
+          false,
+          false,
+          undefined,
+          undefined,
+          false,
+          arch,
+        );
+        const resources = config.extraResources as ReadonlyArray<{ readonly to: string }>;
+        assert.equal(
+          resources.some((resource) => resource.to === "geminidock"),
+          included,
+        );
+      }
+    }),
+  );
+
   it.effect("packages every platform with Node inspector flags off and run-as-Node left on", () =>
     Effect.gen(function* () {
       const fuses = (platform: "mac" | "linux" | "win", target: string, signed: boolean) =>

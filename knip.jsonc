@@ -86,12 +86,15 @@
         "transcribe-cpp",
         // Required by name inside the cleanup tagger's inline worker.
         "onnxruntime-node",
+        // 画像の縮小版を作るワーカーが名前で読み込む。
+        "jpeg-js",
       ],
     },
     "apps/desktop": {
       // Electron loads these bundles by filename rather than importing them.
       "entry": [
         "gnome-extension/extension.js!",
+        "scripts/build-geminidock.mjs",
         "src/backend/DesktopBackendRecoveryWorker.ts!",
         "src/electron/WindowsForegroundFocusWorker.ts!",
         "src/snapShot/GlobalShiftShortcutWorker.ts!",
@@ -117,6 +120,7 @@
       // guest.html は、GitHub Pages に置く K3 Relay のゲストのページの入口（K3CODE_GUEST_PAGE_BUILD）。
       "entry": [
         "src/epubPreviewMain.tsx!",
+        "public/k3-media-worker.js!",
         "scripts/warm-dep-cache.ts",
         "test/fixtures/**/*.mjs",
         "guest.html",

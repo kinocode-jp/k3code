@@ -170,6 +170,7 @@ vi.mock(import("../ProviderUpdatesAction"), async (original) => ({
 
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { providerManualRefreshStampAtom } from "../../state/server";
+import { GeminiDockSection } from "./GeminiDockSection";
 import { EnvironmentProviderSettings } from "./ProviderSettingsPanel";
 
 const environmentId = EnvironmentId.make("remote-device");
@@ -224,6 +225,14 @@ function panel(options?: {
   );
 }
 
+function dockPanel() {
+  return (
+    <RegistryContext.Provider value={appAtomRegistry}>
+      <GeminiDockSection environmentId={environmentId} />
+    </RegistryContext.Provider>
+  );
+}
+
 // The section header and the end of the provider list both offer Add provider.
 
 async function setup() {
@@ -257,6 +266,80 @@ describe("EnvironmentProviderSettings routing", () => {
       .element(page.getByText("This provider instance is no longer available on this device."))
       .toBeVisible();
     expect(state.updateSettings).not.toHaveBeenCalled();
+  });
+
+  it("enables GeminiDock on the selected environment", async () => {
+    await setup();
+    const instanceId = ProviderInstanceId.make("geminiWeb");
+    const driver = ProviderDriverKind.make("geminiWeb");
+    await setProviders([
+      {
+        ...provider(),
+        instanceId,
+        driver,
+        enabled: false,
+        status: "disabled",
+        geminiDockSetup: "install",
+      },
+    ]);
+    await using _screen = await render(dockPanel());
+    await expect
+      .element(page.getByRole("link", { name: "Download Gemini for Mac" }))
+      .toHaveAttribute("href", "https://gemini.google/desktop/");
+    await expect.element(page.getByText(/Install Gemini in Applications/)).toBeVisible();
+    const toggle = page.getByRole("switch", { name: "Gemini Web", exact: true });
+    await expect.element(toggle).not.toBeChecked();
+    await userEvent.click(toggle);
+    expect(state.mutateProviderInstance).toHaveBeenCalledWith({
+      operation: "upsert",
+      instanceId,
+      instance: { driver, enabled: true },
+    });
+    await setProviders([
+      {
+        ...provider(),
+        instanceId,
+        driver,
+        enabled: true,
+        geminiDockPlatform: "win32",
+        geminiDockSetup: "folder",
+        geminiDockFolders: ["C:\\Work\\My project"],
+      },
+    ]);
+    await expect
+      .element(page.getByRole("link", { name: "Download Gemini for Windows" }))
+      .toBeVisible();
+    await expect.element(page.getByText(/Close settings in Gemini on Windows/)).toBeVisible();
+    await expect.element(page.getByText(/Settings → Tasks in Gemini on Windows/)).toBeVisible();
+    await expect.element(page.getByText("C:\\Work\\My project")).toBeVisible();
+  });
+
+  it("lists connected folders and turns off GeminiDock without losing the existing instance settings", async () => {
+    await setup();
+    const instanceId = ProviderInstanceId.make("geminiWeb");
+    const driver = ProviderDriverKind.make("geminiWeb");
+    const instance = { driver, enabled: true, displayName: "Work Mac" };
+    state.settings = { ...DEFAULT_UNIFIED_SETTINGS, providerInstances: { [instanceId]: instance } };
+    await setProviders([
+      provider(),
+      {
+        ...provider(),
+        instanceId,
+        driver,
+        supportsTextGeneration: false,
+        geminiDockFolders: ["/Users/me/projects"],
+      },
+    ]);
+    await using _screen = await render(dockPanel());
+    await expect.element(page.getByText("/Users/me/projects")).toBeVisible();
+    const toggle = page.getByRole("switch", { name: "Gemini Web", exact: true });
+    await expect.element(toggle).toBeChecked();
+    await userEvent.click(toggle);
+    expect(state.mutateProviderInstance).toHaveBeenCalledWith({
+      operation: "upsert",
+      instanceId,
+      instance: { ...instance, enabled: false },
+    });
   });
 
   it("updates one provider instance without sending a stale whole map", async () => {

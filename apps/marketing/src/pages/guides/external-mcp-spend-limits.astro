@@ -5,7 +5,7 @@ import { articleJsonLd, breadcrumbJsonLd, faqJsonLd } from "../../lib/seo";
 const path = "/guides/external-mcp-spend-limits";
 const title = "External Code MCP 連携とコスト上限・2 段階コードレビュー運用 | K3 Code";
 const description =
-  "Gemini Web や ChatGPT など外部クライアントからローカルコードベースへ安全に繋ぐ External Code MCP（OAuth 2.1・機密自動マスク）と、Spend Limits（利用上限管理）・補助モデル・2 段階対立レビューの運用ガイド。";
+  "ChatGPT など外部クライアントからローカルコードベースへ安全に繋ぐ External Code MCP（OAuth 2.1・機密自動マスク）と、Spend Limits（利用上限管理）・補助モデル・2 段階対立レビューの運用ガイド。";
 
 const faqs = [
   {
@@ -66,7 +66,7 @@ const jsonLd = [
     <section class="article-body">
       <h2>1. External Code MCP &amp; ローカル stdio MCP Hub</h2>
       <p>
-        K3 Code の <strong>External Code MCP</strong> を有効にすると、Gemini Web・ChatGPT・Claude Code などの外部クライアントから、
+        K3 Code の <strong>External Code MCP</strong> を有効にすると、ChatGPT・Claude Code などの外部クライアントから、
         OAuth 2.1 認証付きの公開エンドポイント（<code>/mcp</code>）経由でローカルリポジトリを安全に参照・編集できます。
       </p>
       <ul>

@@ -304,6 +304,19 @@ describe("V2 environment commands", () => {
         assert.include(launch?.initialMessage?.text ?? "", v2ThreadId);
         assert.include(launch?.initialMessage?.text ?? "", "Do not load the entire conversation");
         assert.include(launch?.initialMessage?.text ?? "", "Start at the end");
+        const modelSelection = {
+          instanceId: v2Projection.thread.modelSelection.instanceId,
+          model: "another-model",
+        };
+        yield* handOffThread({
+          commandId: CommandId.make("handoff-2"),
+          sourceThreadId: v2ThreadId,
+          targetThreadId: ThreadId.make("handoff-other-model"),
+          title: "継続",
+          resolve: mSource,
+          modelSelection,
+        }).pipe(Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor));
+        assert.deepEqual(launches[1]?.modelSelection, modelSelection);
       }).pipe(Effect.provide(layerTestRandom)),
   );
 

@@ -5,6 +5,7 @@
   "exports": {
     "./antigravity-accounts": "./src/antigravityAccounts.ts",
     "./colab-storage": "./src/colabStorage.ts",
+    "./gemini-dock-copy": "./src/geminiDockCopy.ts",
     "./external-bots": "./src/externalBots.ts",
     "./read-aloud": "./src/readAloud.ts",
     "./welcome-motion": "./src/welcomeMotion.ts",
@@ -951,6 +952,7 @@
     "@t3tools/provider-core": "workspace:*",
     "@t3tools/provider-cursor": "workspace:*",
     "@t3tools/provider-fx": "workspace:*",
+    "@t3tools/provider-geminidock": "workspace:*",
     "@t3tools/provider-kiro": "workspace:*",
     "@t3tools/provider-muse": "workspace:*",
     "@t3tools/provider-opencode": "workspace:*",

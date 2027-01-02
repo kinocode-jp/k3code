@@ -120,6 +120,8 @@ export const ThreadPullRequestWatch = Schema.Struct({
    * none did. Null once either happened; absent on watches saved before it existed.
    */
   checksAwaitedSince: Schema.optional(Schema.NullOr(IsoDateTime)),
+  /** 実行中のチェックが一覧から消えた場合は、初回登録待ちより早く再確認する。 */
+  checksPreviouslyRunning: Schema.optional(Schema.Boolean),
   /**
    * Whether the host was still running checks on the head at the last read. Only then does the
    * watch keep its thread waiting; absent on watches not read since it existed.

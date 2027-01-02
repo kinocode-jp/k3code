@@ -1348,12 +1348,25 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("Google Drive OneDrive Dropbox iCloud Drive")],
   },
   {
-    id: "colab-gpu",
-    title: msg("Google accounts"),
+    id: "gemini-management",
+    title: msg("Gemini Web"),
     to: "/settings/tools",
     scope: "environment",
     environmentOnly: true,
     searchTerms: [
+      msg("GeminiDock"),
+      msg("Connected folders"),
+      msg("Gemini app Windows Mac Gemini Task"),
+    ],
+  },
+  {
+    id: "colab-gpu",
+    title: msg("Gemini management"),
+    to: "/settings/tools",
+    scope: "environment",
+    environmentOnly: true,
+    searchTerms: [
+      msg("Google accounts"),
       msg(
         "Antigravity Google Drive Gmail Calendar Docs Sheets Workspace Google One GCP Cloud credits Colab GPU Google AI Ultra CUDA L4 A100 H100 compute units jobs",
       ),
@@ -1745,9 +1758,7 @@ const SETTINGS_SEARCH_ITEMS = [
       msg("External Code MCP"),
       msg("One-time approval code"),
       msg("Use in another app (MCP)"),
-      msg(
-        "gemini web antigravity external mcp endpoint remote connector claude chatgpt token connect",
-      ),
+      msg("external mcp endpoint remote connector claude chatgpt token connect"),
     ],
   },
   {

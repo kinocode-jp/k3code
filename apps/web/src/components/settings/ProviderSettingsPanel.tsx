@@ -9,6 +9,7 @@ import {
 } from "@t3tools/contracts";
 import { useEnvironmentScope, readEnvironmentScope } from "../../state/session";
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
+import { Link } from "@tanstack/react-router";
 import { connectionErrorText, connectionStatusTitle } from "@t3tools/client-runtime/connection";
 import {
   errorDisplayMessage,
@@ -1236,6 +1237,21 @@ export function EnvironmentProviderSettings({
                   {/* Flat sections run dividers edge to edge and inset text like the list beside them. */}
                   <div className="space-y-6 py-4">
                     {renderProviderInstance(selectedRow, "editor")}
+                    {selectedRow.driver === "geminiWeb" ? (
+                      <div className="px-3 sm:px-4">
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          render={
+                            <Link
+                              to="/settings/tools"
+                              hash="gemini-management"
+                              search={{ machine: environmentId }}
+                            />
+                          }
+                        >{gt`Gemini management`}</Button>
+                      </div>
+                    ) : null}
                   </div>
                 </ScrollArea>
               ) : (

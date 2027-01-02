@@ -1,6 +1,6 @@
 # 外部 MCP（`/mcp` + OAuth 2.1）の受け口
 
-Gemini Web や Claude Web などのクラウド AI クライアントからローカルの K3 Code（`/mcp`）へ接続するための、K3 Relay 上の公開 HTTPS 受け口です。
+Claude Web などのクラウド AI クライアントからローカルの K3 Code（`/mcp`）へ接続するための、K3 Relay 上の公開 HTTPS 受け口です。
 
 **この受け口は E2E の例外です。** リレーは TLS 終端として OAuth 2.1 メタデータ・トークン交換・MCP Streamable HTTP / SSE をホストへ中継します。本文・トークン・クッキー・IP アドレスは DB にもログにも `/metrics` にも保存・記録しません。
 

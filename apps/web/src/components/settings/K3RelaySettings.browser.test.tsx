@@ -43,7 +43,7 @@ function setup() {
       Result.succeed({
         id: "code-1",
         credential: "ABCD1234EFGH",
-        label: "Gemini Web",
+        label: "ChatGPT",
         expiresAt: DateTime.makeUnsafe(NOW + 300_000),
       }),
     ),
@@ -685,7 +685,7 @@ describe("K3RelaySettingsView", () => {
 });
 
 describe("ExternalMcpSpotlightSection", () => {
-  it("enables K3 Connect and external MCP in one click, connects Gemini Web, issues & copies a code inline, and resets on environment switch", async () => {
+  it("enables K3 Connect and external MCP in one click, issues & copies a code inline, resets on environment switch, and offers a generic connection wizard", async () => {
     const { login, ExternalMcpSpotlightSection } = setup();
     using _shell = vi
       .spyOn(ensureLocalApi().shell, "openExternal")
@@ -705,7 +705,7 @@ describe("ExternalMcpSpotlightSection", () => {
         />,
       );
 
-      await screen.getByRole("button", { name: "Connect Gemini Web" }).click();
+      await screen.getByRole("button", { name: "Enable K3 Connect & MCP" }).click();
       expect(login.setEnabled).toHaveBeenCalledWith(true);
       expect(login.setMcp).toHaveBeenCalledWith(true);
 
@@ -717,7 +717,6 @@ describe("ExternalMcpSpotlightSection", () => {
         mcpIngress: { status: "open", mcpUrl },
       };
       using writeText = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
-      // The press carries on by itself once the URL is published.
       await screen.rerender(
         <ExternalMcpSpotlightSection
           state={login.host}
@@ -727,19 +726,20 @@ describe("ExternalMcpSpotlightSection", () => {
           canWrite
         />,
       );
-      await expect
-        .poll(() => login.openExternal.mock.calls)
-        .toContainEqual([
-          `https://gemini.google.com/customize/connectors?mcp_url=${encodeURIComponent(mcpUrl)}`,
-        ]);
-      await screen.getByRole("button", { name: "Issue new code" }).click();
+      await screen.getByRole("button", { name: "Issue & copy code" }).click();
 
       expect(login.mintCode).toHaveBeenCalledWith(EnvironmentId.make("local"), "auto");
       await expect
         .element(screen.getByRole("textbox", { name: "One-time approval code" }))
         .toHaveValue("ABCD1234EFGH");
-      expect(writeText).toHaveBeenCalledTimes(2);
-      expect(writeText).toHaveBeenLastCalledWith("ABCD1234EFGH");
+      expect(writeText).toHaveBeenCalledTimes(1);
+      expect(writeText).toHaveBeenCalledWith("ABCD1234EFGH");
+
+      expect(screen.getByRole("button", { name: /Gemini Web/ }).query()).toBeNull();
+      await expect
+        .element(screen.getByRole("button", { name: "Open connection wizard" }))
+        .toBeVisible();
+      expect(login.openExternal).not.toHaveBeenCalled();
 
       // Switching environments remounts the spotlight section and clears the previous code.
       await screen.rerender(
@@ -830,7 +830,7 @@ describe("ExternalMcpSpotlightSection", () => {
       Result.succeed({
         id: "stale",
         credential: "STALE1234567",
-        label: "Gemini Web",
+        label: "ChatGPT",
         expiresAt: DateTime.makeUnsafe(NOW + 300_000),
       }),
     );

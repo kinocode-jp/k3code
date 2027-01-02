@@ -11,7 +11,89 @@ const description =
 
 const milestones = [
   {
-    badge: "Latest · v0.2.55",
+    badge: "Latest · v0.2.69",
+    title: "Use GitHub and K3 Code tools from Gemini Web",
+    detail:
+      "Gemini Web threads can now run commands that need your computer's sign-ins, such as GitHub commands and git push. They can also use K3 Code tools, including the browser and thread tools. This works on Mac and Windows, and fixes an issue on Japanese Windows where command output containing Japanese text could fail. On Windows, you can now start a task in another thread while a permission request from the Gemini app is waiting for your answer.",
+    zh: "Gemini Web 会话现在可以运行需要使用电脑登录信息的命令，例如 GitHub 操作和 git push，也可以使用 K3 Code 的浏览器、会话等工具。Mac 和 Windows 均支持，并修复了在日文版 Windows 上命令输出包含日文等字符时报错的问题。在 Windows 上，即使 Gemini 应用的权限请求尚未回应，也可以在其他会话中开始任务。",
+  },
+  {
+    badge: "v0.2.68",
+    title: "Better folder selection and permission prompts in Gemini Web",
+    detail:
+      "On Mac, sending could fail when Gemini did not list a connected folder, for example while an external drive was busy. K3 Code now waits and tries again. If a task is not sent, the error tells you whether the folder or the queue was the problem. On Windows, replies now appear as they are written, and you can answer permission requests from the Gemini app in your thread.",
+    zh: "改进了 Gemini Web 的文件夹选择和权限确认。在 Mac 上，外置硬盘繁忙等情况下，Gemini 可能不显示已连接的文件夹，导致发送失败。现在 K3 Code 会稍等后自动重试。任务未发送时，错误提示会区分文件夹问题和排队问题。在 Windows 上，回答会边生成边显示，也可以在会话中回应 Gemini 应用的权限请求。",
+  },
+  {
+    badge: "v0.2.67",
+    title: "More reliable prompt suggestions and sending in Gemini Web",
+    detail:
+      "On Mac and Windows, we fixed an issue that could leave a suggested prompt at the end of a reply or prevent it from appearing in the composer. Even with Separate request selected, Gemini Web now takes up to one suggestion from the same reply. We also fixed issues that could cause a send to fail when the Windows app updated slowly or leave the next task waiting after you stopped a task on Mac.",
+    zh: "改进了 Gemini Web 的输入建议和任务发送。在 Mac 和 Windows 上，修复了输入建议混在回答末尾或未显示在输入框中的问题。即使选择单独请求，Gemini Web 也会从同一条回答中提取最多一条建议。还修复了 Windows 应用界面更新较慢时发送失败，以及在 Mac 上停止任务后下一个任务一直等待的问题。",
+  },
+  {
+    badge: "v0.2.66",
+    title: "Gemini Web now supports Windows",
+    detail:
+      "Sign in to Gemini for Windows, connect your project folder, and enable Gemini Web in K3 Code under Gemini management. Gemini opens automatically when you send a task. You can choose a model, run tasks in parallel, and answer questions and confirmation requests in your thread. For free-text answers, use Gemini on your PC.",
+    zh: "Gemini Web 现已支持 Windows。登录 Windows 版 Gemini 并连接项目文件夹，然后在 K3 Code 的“Gemini 管理”中启用 Gemini Web。发送任务时，Gemini 会自动打开。你可以选择模型、并行运行多个任务，并在线程中回答问题和处理确认请求。如需输入文字，请在电脑上的 Gemini 中回答。",
+  },
+  {
+    badge: "v0.2.65",
+    title: "Less data on mobile for threads with many images",
+    detail:
+      "When the mobile app connects through a K3 relay, threads now show scaled-down images and load the original when you tap one. Chat content is sent ahead of images. Update K3 Code on both your computer and your phone to use this.",
+  },
+  {
+    badge: "v0.2.64",
+    title: "Auto-continue Gemini Web backup alerts and fix Windows Store updates",
+    detail:
+      "When Gemini Web hits a file-count backup warning during a task, K3 Code now continues automatically instead of pausing for confirmation (asking only if continuing fails). Also fixed an issue where in-app updates failed on the Microsoft Store build; update from 0.2.63 to 0.2.64 once via Microsoft Store Library.",
+  },
+  {
+    badge: "v0.2.63",
+    title: "Answer Gemini for Mac from K3 Code",
+    detail:
+      "When Gemini asks for confirmation during a task, you can now answer in K3 Code and the task continues. GeminiDock is now called Gemini Web, and your existing settings and threads keep working. If you use Gemini Web, update K3 Code on the Mac and on your other devices.",
+  },
+  {
+    badge: "v0.2.62",
+    title: "See when Gemini for Mac needs an answer",
+    detail:
+      "When Gemini asks for confirmation during a task, the thread now shows the question and its choices right away. Answer in Gemini on the Mac within 5 minutes to keep the task going. The Mac's display stays on during a task, so a screen saver is less likely to hold it up.",
+  },
+  {
+    badge: "v0.2.61",
+    title: "A better way to use Gemini for Mac",
+    detail:
+      "Choose a Gemini model from K3 Code. Replies now appear as Gemini works, and stopping a turn also stops the task in Gemini. A task can run for 8 hours, or up to 24 hours while it keeps producing results. Errors and notices follow your display language, and Gemini management lists your connected folders.",
+  },
+  {
+    badge: "v0.2.60",
+    title: "Run tasks in Gemini for Mac",
+    detail:
+      "On Apple silicon Macs, GeminiDock can send tasks to the Gemini app. You can enable it and check setup from your phone under Gemini management. K3 Code no longer supports external MCP connections from Gemini Web.",
+  },
+  {
+    badge: "v0.2.58",
+    title: "Continue in a new thread with a different model",
+    detail:
+      "Choose a model for the new thread without changing the original thread’s model. We also fixed a case where threads kept waiting after CI checks finished.",
+  },
+  {
+    badge: "v0.2.57",
+    title: "Faster threads and smoother playback for large videos and audio files",
+    detail:
+      "Thread lists and conversations open faster over K3 Relay. Web and mobile players now fetch the parts of a video or audio file needed for playback first. On Android, manual update checks now offer an APK once it’s available to download.",
+  },
+  {
+    badge: "v0.2.56",
+    title: "Faster image loading on phones and other computers",
+    detail:
+      "Large images load faster over K3 Relay. Just update the app on the device you use to view them. On mobile, it's also easier to tell model speed and reasoning effort apart.",
+  },
+  {
+    badge: "v0.2.55",
     title: "A lighter built-in browser",
     detail:
       "On Windows and Mac, the built-in browser now renders on the GPU, which reduces CPU load. A browser with all its tabs closed now quits after 5 minutes, and you stay signed in.",
@@ -312,6 +394,12 @@ const formatEnDate = (iso: string) =>
             <span class="cl-badge">{item.badge}</span>
             <h3>{item.title}</h3>
             <p>{item.detail}</p>
+            {item.zh && (
+              <details lang="zh-Hans">
+                <summary>简体中文</summary>
+                <p>{item.zh}</p>
+              </details>
+            )}
           </div>
         ))}
       </div>

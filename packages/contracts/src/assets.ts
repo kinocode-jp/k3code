@@ -83,6 +83,11 @@ export type AssetResource = typeof AssetResource.Type;
 
 export const AssetCreateUrlInput = Schema.Struct({
   resource: AssetResource,
+  /**
+   * リレー経由の端末が本文に表示するための縮小版を求める。対応しない画像と古いサーバーは原寸を
+   * 返すので、縮小版かどうかは応答の {@link K3_RELAY_IMAGE_PREVIEW_HEADER} で見分ける。
+   */
+  imagePreview: Schema.optionalKey(Schema.Literal(true)),
 });
 export type AssetCreateUrlInput = typeof AssetCreateUrlInput.Type;
 

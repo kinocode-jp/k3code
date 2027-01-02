@@ -31,6 +31,7 @@ export type ThreadActionMenuId =
   | "mark-unread"
   | "organize"
   | "hand-off"
+  | "hand-off-model"
   | "hand-off-menu"
   | "share-guest"
   | "move-workspace"
@@ -495,6 +496,11 @@ export function buildSidebarThreadMenuItems(
             label: resolve(msg("Continue in new thread")),
             disabled: state.isRunning,
           },
+          {
+            id: "hand-off-model" as const,
+            label: resolve(msg("Continue in new thread with a different model")),
+            disabled: state.isRunning,
+          },
         ]
       : []),
     ...(state.canContinueElsewhere
@@ -662,6 +668,11 @@ export function buildThreadActionMenuItems(
             id: "hand-off" as const,
             label: resolve(msg("Continue in new thread")),
             detail: resolve(msg("Continues this thread with fewer tokens")),
+            icon: "git-fork",
+          },
+          {
+            id: "hand-off-model" as const,
+            label: resolve(msg("Continue in new thread with a different model")),
             icon: "git-fork",
           },
         ]

@@ -4,7 +4,7 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import type { ModelSelection, ScopedThreadRef } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import { msg } from "gt-react";
 
@@ -31,31 +31,42 @@ function failureToast(description: string) {
 export function useHandOffThread() {
   const navigate = useNavigate();
   const handOff = useAtomCommand(threadEnvironment.handOff, { reportFailure: false });
-  return useStableCallback(async (threadRef: ScopedThreadRef, title: string) => {
-    const targetThreadId = newThreadId();
-    const result = await handOff({
-      environmentId: threadRef.environmentId,
-      input: { sourceThreadId: threadRef.threadId, targetThreadId, title, resolve: m },
-    });
-    if (result._tag === "Failure") {
-      if (!isAtomCommandInterrupted(result)) {
-        failureToast(
-          thrownErrorMessage(squashAtomCommandFailure(result), m) ?? m(msg("An error occurred.")),
-        );
+  return useStableCallback(
+    async (threadRef: ScopedThreadRef, title: string, modelSelection?: ModelSelection) => {
+      const targetThreadId = newThreadId();
+      const result = await handOff({
+        environmentId: threadRef.environmentId,
+        input: {
+          sourceThreadId: threadRef.threadId,
+          targetThreadId,
+          title,
+          modelSelection,
+          resolve: m,
+        },
+      });
+      if (result._tag === "Failure") {
+        if (!isAtomCommandInterrupted(result)) {
+          failureToast(
+            thrownErrorMessage(squashAtomCommandFailure(result), m) ?? m(msg("An error occurred.")),
+          );
+        }
+        return;
       }
-      return;
-    }
-    const targetRef = scopeThreadRef(threadRef.environmentId, targetThreadId);
-    if (!(await waitForThreadShell(targetRef))) {
-      failureToast(
-        m(
-          msg(
-            "The new thread was created, but its data did not reach this client. Reconnect and open it from the sidebar.",
+      const targetRef = scopeThreadRef(threadRef.environmentId, targetThreadId);
+      if (!(await waitForThreadShell(targetRef))) {
+        failureToast(
+          m(
+            msg(
+              "The new thread was created, but its data did not reach this client. Reconnect and open it from the sidebar.",
+            ),
           ),
-        ),
-      );
-      return;
-    }
-    await navigate({ to: "/$environmentId/$threadId", params: buildThreadRouteParams(targetRef) });
-  });
+        );
+        return;
+      }
+      await navigate({
+        to: "/$environmentId/$threadId",
+        params: buildThreadRouteParams(targetRef),
+      });
+    },
+  );
 }

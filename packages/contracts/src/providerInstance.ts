@@ -1,7 +1,7 @@
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SchemaTransformation from "effect/SchemaTransformation";
-import { TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { isNonBlank, TrimmedNonEmptyString } from "./baseSchemas.ts";
 import { SecretReference } from "./secretReference.ts";
 
 const PROVIDER_SLUG_MAX_CHARS = 64;
@@ -9,7 +9,25 @@ const PROVIDER_SLUG_PATTERN = /^[a-zA-Z][a-zA-Z0-9_-]*$/;
 const ENVIRONMENT_VARIABLE_NAME_MAX_CHARS = 128;
 const ENVIRONMENT_VARIABLE_NAME_PATTERN = /^[a-zA-Z_][a-zA-Z0-9_]*$/;
 
-const slugSchema = TrimmedNonEmptyString.check(
+/** v0.2.62 までの名前。保存済みの設定・履歴・下書きに残るため、読むたびに今の名前へ直す。 */
+export const RENAMED_PROVIDER_SLUG = { from: "geminidock", to: "geminiWeb" } as const;
+
+export const currentProviderSlug = (slug: string): string =>
+  slug === RENAMED_PROVIDER_SLUG.from ? RENAMED_PROVIDER_SLUG.to : slug;
+
+const normalizeSlug = (value: string) => {
+  const trimmed = value.trim();
+  // Hermes は `trim()` のたびに複製するため、変わらない文字列は元のまま返す。
+  return currentProviderSlug(trimmed.length === value.length ? value : trimmed);
+};
+
+const slugSchema = Schema.String.pipe(
+  Schema.decodeTo(
+    Schema.String,
+    SchemaTransformation.transform({ decode: normalizeSlug, encode: normalizeSlug }),
+  ),
+).check(
+  isNonBlank,
   Schema.isMaxLength(PROVIDER_SLUG_MAX_CHARS),
   Schema.isPattern(PROVIDER_SLUG_PATTERN),
 );
