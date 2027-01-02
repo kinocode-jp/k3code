@@ -30440,6 +30440,7 @@
   "5e67389348caf97d": "Gemini did not return a complete result. Check the task on Windows.",
   "f5578416c2669af2": "Another Gemini task is running on Windows. Wait for it to finish.",
   "db9da2c43f8c5ee5": "Open an empty Gemini task on Windows and attach this project folder. Leave the input box empty.",
+  "bf415ac2037b81eb": "Gemini's window is blank. Bring it to the front once on Windows, then try again.",
   "caba0d2991f8a230": "고급",
   "f1dda22dd1fee9bf": "Install newer provider CLIs when no agent is working. Needs provider update checks; pinned or manually installed CLIs are left alone.",
   "f3198ade4e95d5ae": "이 간격은 여기에서 구성하며, 타이머가 실행될 때 제공자 검사를 실행할지는 공통 백그라운드 활동 정책이 결정합니다. 사용자 지정 간격은 유지 관리 설정에 고급으로 표시됩니다.",

@@ -28,7 +28,14 @@ function Wait-View($window, $condition) {
     $snapshot = Get-View $window
     if (& $condition $snapshot) { return $snapshot }
   }
+  if (Test-Unrendered $snapshot) { throw $blankError }
   throw $setupError
+}
+
+# Gemini は裏にある間に自分で読み込み直すと、前面に出るまで会話の画面を描かず、上部バーだけが残る。
+function Test-Unrendered($view) {
+  if (!$view.document -or $view.edit.Count) { return $false }
+  return $view.document.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value -match '^app://'
 }
 
 # 折りたたみ時はアイコンの親、展開時はリンク自身がナビゲーション項目。
@@ -63,8 +70,11 @@ function Open-Task($window, $view) {
     $link.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
     $view = Wait-View $window { param($v) $v.fresh -and !$v.query -and (Test-Blank $v) }
   }
+  # 切り替えた直後は、入力欄だけが先に現れる。
   if (!$view.picker) {
-    if (!$view.taskMode) { throw $setupError }
+    $view = Wait-View $window { param($v) $v.fresh -and ($v.picker -or $v.taskMode) -and (Test-Blank $v) }
+  }
+  if (!$view.picker) {
     $mode = $view.taskMode.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
     if ($mode.Current.ToggleState -eq 'Off') { $mode.Toggle() }
     $view = Wait-View $window { param($v) $v.fresh -and $v.picker -and (Test-Blank $v) }
