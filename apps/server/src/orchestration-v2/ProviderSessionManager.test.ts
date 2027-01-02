@@ -1295,6 +1295,76 @@ it.effect("別の起動が枠を占めている間は再開待ちのセッショ
   }),
 );
 
+it.effect("更新待ちの起動は枠を持たず、動作中のセッションの再開を妨げない", () =>
+  Effect.gen(function* () {
+    const state = yield* Ref.make(emptyState);
+    const gate = yield* ProviderInstallationGate.ProviderInstallationGate;
+    yield* Effect.gen(function* () {
+      const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+      const eventSink = yield* EventSink.EventSinkV2;
+      const idAllocator = yield* IdAllocator.IdAllocatorV2;
+      const now = yield* DateTime.now;
+      const running = ThreadId.make("thread-running-during-update");
+      const queued = ThreadId.make("thread-queued-behind-update");
+      yield* eventSink.write({
+        events: [
+          yield* makeThreadCreatedEvent({ idAllocator, threadId: running, now }),
+          yield* makeThreadCreatedEvent({ idAllocator, threadId: queued, now }),
+        ],
+      });
+      const open = Effect.fnUntraced(function* (threadId: ThreadId) {
+        const providerSessionId = yield* idAllocator.allocate.providerSession({
+          providerInstanceId: modelSelection.instanceId,
+          threadId,
+        });
+        const runtime = yield* manager.open({
+          threadId,
+          providerSessionId,
+          modelSelection,
+          runtimePolicy,
+        });
+        return { runtime, providerSessionId };
+      });
+      const { runtime, providerSessionId } = yield* open(running);
+      const providerThread = makeProviderThread({
+        idAllocator,
+        threadId: running,
+        providerSessionId,
+        now,
+      });
+      const { update, opening } = yield* manager.holdForTurnStart(
+        { providerSessionId, providerThreadId: providerThread.id, runOrdinal: 1 },
+        Effect.gen(function* () {
+          const update = yield* gate
+            .update([modelSelection.instanceId], Effect.void)
+            .pipe(Effect.forkScoped({ startImmediately: true }));
+          const opening = yield* open(queued).pipe(Effect.forkScoped);
+          yield* TestClock.adjust("1 second");
+          yield* runtime.resumeThread({ providerThread }).pipe(Effect.forkScoped);
+          yield* TestClock.adjust("1 second");
+          assert.equal((yield* Ref.get(state)).resumeCount, 1);
+          assert.equal((yield* Ref.get(state)).openCount, 1);
+          return { update, opening };
+        }),
+      );
+      yield* Fiber.join(update);
+      yield* Fiber.join(opening);
+      assert.equal((yield* Ref.get(state)).openCount, 2);
+    }).pipe(
+      Effect.provide(
+        layerTest({
+          state,
+          idleTimeoutMs: 60_000,
+          installationGateLayer: Layer.succeed(
+            ProviderInstallationGate.ProviderInstallationGate,
+            gate,
+          ),
+        }).pipe(Layer.provide(Layer.succeed(RuntimeLoad, () => "severe"))),
+      ),
+    );
+  }).pipe(Effect.provide(ProviderInstallationGate.layer)),
+);
+
 it.effect("ProviderSessionManagerV2 closes every live session for a provider instance", () =>
   Effect.gen(function* () {
     const state = yield* Ref.make(emptyState);
